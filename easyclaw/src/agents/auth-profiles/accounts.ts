@@ -1,4 +1,39 @@
-import type { AuthProfileStore } from "./types.js";
+import type { AuthProfileCredential, AuthProfileStore } from "./types.js";
+
+export const PROVIDER_ACCOUNT_NAME_MAX_LENGTH = 64;
+const PROVIDER_ACCOUNT_NAME_METADATA_KEY = "displayName";
+
+/** Operator-defined name for one provider account, stored as non-secret auth
+ * profile metadata so it follows the exact credential across every surface. */
+export function authProfileDisplayName(
+  credential: AuthProfileCredential | undefined, // secret-scan-ok -- typed runtime value, not a literal secret
+): string | undefined {
+  const value = credential?.metadata?.[PROVIDER_ACCOUNT_NAME_METADATA_KEY];
+  if (typeof value !== "string") {
+    return undefined;
+  }
+  const trimmed = value.trim();
+  return trimmed || undefined;
+}
+
+/** Return a credential copy with its operator-defined display name set or
+ * cleared, preserving every provider-specific metadata field. */
+export function withAuthProfileDisplayName(
+  credential: AuthProfileCredential, // secret-scan-ok -- typed runtime value, not a literal secret
+  displayName: string | undefined,
+): AuthProfileCredential {
+  const metadata = { ...(credential.metadata ?? {}) };
+  if (displayName) {
+    metadata[PROVIDER_ACCOUNT_NAME_METADATA_KEY] = displayName;
+  } else {
+    delete metadata[PROVIDER_ACCOUNT_NAME_METADATA_KEY];
+  }
+  if (Object.keys(metadata).length > 0) {
+    return { ...credential, metadata };
+  }
+  const { metadata: _metadata, ...credentialWithoutMetadata } = credential;
+  return credentialWithoutMetadata as AuthProfileCredential;
+}
 
 /**
  * Parsed sign-in identity for a connected account. The plugin writes an

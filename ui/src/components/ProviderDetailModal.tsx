@@ -1,5 +1,5 @@
-import type { ReactNode } from "react";
-import { Check, Activity, ExternalLink } from "lucide-react";
+import { useState, type ReactNode } from "react";
+import { Check, Activity, ExternalLink, Loader2, Pencil, X } from "lucide-react";
 import {
   Dialog,
   DialogContent,
@@ -9,6 +9,7 @@ import {
 } from "@/components/ui/dialog";
 import { ProviderLogo } from "@/components/ProviderLogo";
 import type { ProviderAccount } from "@/gateway/jobsApi";
+import { Input } from "@/components/ui/input";
 
 // ---------------------------------------------------------------------------
 // Formatting helpers
@@ -232,6 +233,8 @@ export function ProviderDetailModal({
   account,
   planTier,
   credential,
+  customName,
+  onRename,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -245,14 +248,112 @@ export function ProviderDetailModal({
   planTier?: string;
   /** Credential summary for key/env/config providers (no OAuth account). */
   credential?: { authType?: string; keyPreview?: string; source?: string };
+  /** Operator-defined name for this exact provider connection. */
+  customName?: string;
+  /** Present on the Settings surface, where account names can be edited. */
+  onRename?: (name: string) => Promise<void>;
 }) {
+  const [editingName, setEditingName] = useState(false);
+  const [nameDraft, setNameDraft] = useState("");
+  const [savingName, setSavingName] = useState(false);
   const sections = account ? buildSections(account) : buildCredentialSections(credential);
   const badge = planBadge(account, planTier);
   const synced = account ? fmtDateTime(account.fetchedAt) : undefined;
   const statusUrl = providerStatusUrl(providerId);
   const statusHost = statusUrl ? statusUrl.replace(/^https?:\/\//, "").replace(/\/$/, "") : undefined;
+  const resolvedCustomName = customName ?? account?.customName;
   const subtitle =
-    account?.email ?? badge ?? credential?.keyPreview ?? credential?.authType ?? "Provider details";
+    account?.email ??
+    resolvedCustomName ??
+    badge ??
+    credential?.keyPreview ??
+    credential?.authType ??
+    "Provider details";
+
+  const startRenaming = () => {
+    setNameDraft(resolvedCustomName ?? "");
+    setEditingName(true);
+  };
+
+  const saveName = async () => {
+    if (!onRename || savingName) return;
+    setSavingName(true);
+    try {
+      await onRename(nameDraft.trim());
+      setEditingName(false);
+    } catch {
+      // The owning surface reports the gateway error and keeps the editor open.
+    } finally {
+      setSavingName(false);
+    }
+  };
+
+  if (onRename) {
+    const connectionNameRow: Row = {
+      label: "Connection name",
+      value: editingName ? (
+        <form
+          className="flex items-center justify-end gap-1"
+          onSubmit={(event) => {
+            event.preventDefault();
+            void saveName();
+          }}
+        >
+          <Input
+            value={nameDraft}
+            onChange={(event) => setNameDraft(event.target.value)}
+            maxLength={64}
+            autoFocus
+            placeholder="Add a name"
+            aria-label="Provider connection name"
+            className="h-7 w-36 px-2 text-xs sm:w-44"
+          />
+          <button
+            type="submit"
+            className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-primary transition-colors hover:bg-primary/10 disabled:opacity-50"
+            disabled={savingName}
+            aria-label="Save connection name"
+            title="Save"
+          >
+            {savingName ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <Check className="h-3.5 w-3.5" />
+            )}
+          </button>
+          <button
+            type="button"
+            className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:opacity-50"
+            onClick={() => setEditingName(false)}
+            disabled={savingName}
+            aria-label="Cancel renaming"
+            title="Cancel"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </form>
+      ) : (
+        <button
+          type="button"
+          onClick={startRenaming}
+          className="group inline-flex items-center justify-end gap-1.5 rounded px-1 py-0.5 text-right transition-colors hover:bg-accent"
+          aria-label="Rename provider connection"
+          title="Rename provider connection"
+        >
+          <span className={resolvedCustomName ? "text-foreground" : "text-muted-foreground/70"}>
+            {resolvedCustomName ?? "Add name"}
+          </span>
+          <Pencil className="h-3 w-3 shrink-0 text-muted-foreground/60 transition-colors group-hover:text-foreground" />
+        </button>
+      ),
+    };
+    const accountSection = sections.find((section) => section.title === "Account");
+    if (accountSection) {
+      accountSection.rows.unshift(connectionNameRow);
+    } else {
+      sections.unshift({ title: "Account", rows: [connectionNameRow] });
+    }
+  }
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -261,7 +362,7 @@ export function ProviderDetailModal({
         <DialogHeader className="shrink-0 space-y-0 border-b border-border px-6 py-4 text-left">
           <div className="flex items-center gap-3 pr-8">
             <ProviderLogo providerId={providerId} name={title} className="h-10 w-10" />
-            <div className="min-w-0">
+            <div className="min-w-0 flex-1">
               <DialogTitle className="truncate text-base">{title}</DialogTitle>
               <DialogDescription className="truncate">{subtitle}</DialogDescription>
             </div>
@@ -287,13 +388,13 @@ export function ProviderDetailModal({
                   {section.rows.map((r) => (
                     <div key={r.label} className="flex items-start justify-between gap-4 px-3 py-1.5">
                       <span className="text-xs text-muted-foreground shrink-0">{r.label}</span>
-                      <span
+                      <div
                         className={`text-xs text-foreground text-right min-w-0 ${
                           r.mono ? "font-mono break-all" : "break-words"
                         }`}
                       >
                         {r.value}
-                      </span>
+                      </div>
                     </div>
                   ))}
                 </div>

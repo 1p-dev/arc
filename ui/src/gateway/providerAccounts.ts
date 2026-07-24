@@ -10,6 +10,8 @@ export type ProviderAccount = {
   /** Stable auth-profile id (`provider:default` / `provider:<slug>`), from
    *  onboard.status. Distinguishes two accounts of the same provider. */
   profileId?: string;
+  /** Operator-defined name for this exact provider connection. */
+  customName?: string;
   profileSource: "oauth" | "api_key";
   email?: string;
   name?: string;
@@ -47,6 +49,7 @@ type OnboardProvider = {
   source?: string;
   type?: string;
   account?: ProviderAccount;
+  customName?: string;
 };
 
 // onboard.status reads from disk (plus a cooldown-guarded backfill), so it's
@@ -113,14 +116,22 @@ export async function loadProviderAccounts(
           // Record EVERY configured provider id (even keyless/account-less ones),
           // so the header can decide whether a standing indicator is set up here.
           if (p.provider && !providerIds.includes(p.provider)) providerIds.push(p.provider);
-          if (!p.account) continue;
+          if (!p.account && !p.customName) continue;
           // Tag the account with its profile id (onboard's per-profile entry id)
           // and provider so a chip can be matched back to it.
-          const account: ProviderAccount = { ...p.account, provider: p.provider, profileId: p.id };
+          const account: ProviderAccount = {
+            ...(p.account ?? {
+              profileSource: p.type === "oauth" ? "oauth" : "api_key",
+              fetchedAt: 0,
+            }),
+            provider: p.provider,
+            profileId: p.id,
+            customName: p.customName,
+          };
           // byProfile keeps EVERY account (the per-chip join source).
           byProfile[p.id] = account;
           // byProvider keeps the labelled compat view (last account wins).
-          if (account.email || account.planLabel) {
+          if (account.customName || account.email || account.planLabel) {
             byProvider[p.provider] = account;
           }
         }

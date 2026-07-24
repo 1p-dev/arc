@@ -38,7 +38,12 @@ describe("loadProviderAccounts per-profile de-collapse", () => {
 
   it("keeps EVERY connected account in byProfile (two Anthropic accounts survive)", async () => {
     const gw = fakeGw([
-      { id: "anthropic:default", provider: "anthropic", account: account("primary@example.com", "Claude Max 20x") },
+      {
+        id: "anthropic:default",
+        provider: "anthropic",
+        customName: "D2",
+        account: account("primary@example.com", "Claude Max 20x"),
+      },
       { id: "anthropic:work", provider: "anthropic", account: account("work@acme.io", "Claude Pro") },
     ]);
 
@@ -47,11 +52,31 @@ describe("loadProviderAccounts per-profile de-collapse", () => {
     expect(data).toBeTruthy();
     expect(Object.keys(data!.byProfile).sort()).toEqual(["anthropic:default", "anthropic:work"]);
     expect(data!.byProfile["anthropic:default"]?.email).toBe("primary@example.com");
+    expect(data!.byProfile["anthropic:default"]?.customName).toBe("D2");
     expect(data!.byProfile["anthropic:work"]?.email).toBe("work@acme.io");
     // The account is tagged with its profile id so a chip can match it back.
     expect(data!.byProfile["anthropic:work"]?.profileId).toBe("anthropic:work");
     // byProvider stays the single-account compat view (last wins).
     expect(Object.keys(data!.byProvider)).toEqual(["anthropic"]);
+  });
+
+  it("keeps a named API-key profile available without an OAuth account", async () => {
+    const gw = fakeGw([
+      {
+        id: "openrouter:work",
+        provider: "openrouter",
+        type: "api_key",
+        customName: "Work router",
+      },
+    ]);
+
+    const data = await loadProviderAccounts(gw, { force: true });
+
+    expect(data!.byProfile["openrouter:work"]).toMatchObject({
+      provider: "openrouter",
+      profileSource: "api_key",
+      customName: "Work router",
+    });
   });
 
   it("captures EVERY configured provider id (incl. keyless/account-less) in providerIds", async () => {

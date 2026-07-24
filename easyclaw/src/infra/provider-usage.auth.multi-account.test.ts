@@ -41,7 +41,12 @@ describe("resolveProviderAuths multi-account fan-out", () => {
       version: 1,
       profiles: {
         "anthropic:default": { type: "token", provider: "anthropic", token: "tkn-default" },
-        "anthropic:work": { type: "token", provider: "anthropic", token: "tkn-work" },
+        "anthropic:work": {
+          type: "token",
+          provider: "anthropic",
+          token: "tkn-work",
+          metadata: { displayName: "D2" },
+        },
       },
       // A cooled second account must still produce an auth (the chip stays
       // visible, greyed) -- "always show" inactive accounts.
@@ -83,6 +88,7 @@ describe("resolveProviderAuths multi-account fan-out", () => {
     expect(byId["anthropic:work"]).toMatchObject({
       provider: "anthropic",
       token: "tkn-work",
+      displayName: "D2",
       account: { email: "work@acme.io", planLabel: "Claude Pro" },
     });
   });

@@ -114,6 +114,7 @@ describe("checkOnboardStatus -- providers-store overlay (#94)", () => {
         type: "api_key",
         provider: "openai",
         keyRef: { source: "vault", provider: "easy", id: "key-item" },
+        metadata: { displayName: "D2" },
       },
       "operator-provider:slot": {
         type: "token",
@@ -145,6 +146,7 @@ describe("checkOnboardStatus -- providers-store overlay (#94)", () => {
           provider: "openai",
           source: "profile",
           preview: "Vault key",
+          customName: "D2",
         }),
         expect.objectContaining({
           id: "operator-provider:slot",

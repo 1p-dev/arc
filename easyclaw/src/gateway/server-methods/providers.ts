@@ -4,6 +4,12 @@ import {
   setAuthProfileOrder,
   upsertAuthProfileWithLock,
 } from "../../agents/auth-profiles.js";
+import {
+  authProfileDisplayName,
+  PROVIDER_ACCOUNT_NAME_MAX_LENGTH,
+  withAuthProfileDisplayName,
+} from "../../agents/auth-profiles/accounts.js";
+import { updateAuthProfileStoreWithLock } from "../../agents/auth-profiles/store.js";
 import { normalizeProviderId } from "../../agents/model-selection.js";
 import { discoverProviderModels } from "../../agents/providers/discover.js";
 import {
@@ -23,6 +29,7 @@ import {
   upsertProvider,
 } from "../../agents/providers/store.js";
 import { loadConfig } from "../../config/config.js";
+import { invalidateProviderUsageSummaryCache } from "../../infra/provider-usage.load.js";
 import { buildApiKeyCredential } from "../../plugins/provider-auth-helpers.js";
 import { resolvePluginProviders } from "../../plugins/providers.runtime.js";
 import { VAULT_CUTOVER_MARKER } from "../../vault/migration/auth-profiles.js";
@@ -44,6 +51,7 @@ import {
   validateProvidersSetEnabledParams,
   validateProvidersSetOrderParams,
   validateProvidersSetAccountOrderParams,
+  validateProvidersSetAccountNameParams,
   validateProvidersSetParams,
   validateProvidersTestParams,
   validateProvidersDiscoverParams,
@@ -434,6 +442,66 @@ export const providersHandlers: GatewayRequestHandlers = {
       await setAuthProfileOrder({ provider, order, agentDir: resolveOpenClawAgentDir() });
       emitCatalogChanged("providers.setAccountOrder");
       respond(true, { ok: true }, undefined);
+    } catch (err) {
+      respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, String(err)));
+    }
+  },
+
+  // A custom name belongs to the ACCOUNT, not the provider brand: two Claude
+  // subscriptions can therefore be named independently. It is non-secret
+  // auth-profile metadata, so every account-scoped projection can reuse it.
+  "providers.setAccountName": async ({ params, respond }) => {
+    if (!validateProvidersSetAccountNameParams(params)) {
+      respond(
+        false,
+        undefined,
+        errorShape(
+          ErrorCodes.INVALID_REQUEST,
+          `invalid providers.setAccountName params: ${formatValidationErrors(
+            validateProvidersSetAccountNameParams.errors,
+          )}`,
+        ),
+      );
+      return;
+    }
+    const { profileId, name } = params as { profileId: string; name: string | null };
+    const displayName = name?.trim() || undefined;
+    if (displayName && displayName.length > PROVIDER_ACCOUNT_NAME_MAX_LENGTH) {
+      respond(
+        false,
+        undefined,
+        errorShape(
+          ErrorCodes.INVALID_REQUEST,
+          `provider account name must be ${PROVIDER_ACCOUNT_NAME_MAX_LENGTH} characters or fewer`,
+        ),
+      );
+      return;
+    }
+    try {
+      let found = false;
+      const updated = await updateAuthProfileStoreWithLock({
+        agentDir: resolveOpenClawAgentDir(),
+        updater: (store) => {
+          const credential = store.profiles[profileId]; // secret-scan-ok -- profile lookup, not a literal secret
+          if (!credential) return false;
+          found = true;
+          if (authProfileDisplayName(credential) === displayName) return false;
+          const next = withAuthProfileDisplayName(credential, displayName);
+          store.profiles[profileId] = next;
+          return true;
+        },
+      });
+      if (!updated || !found) {
+        respond(
+          false,
+          undefined,
+          errorShape(ErrorCodes.INVALID_REQUEST, `unknown provider account: ${profileId}`),
+        );
+        return;
+      }
+      invalidateProviderUsageSummaryCache();
+      emitCatalogChanged("providers.setAccountName");
+      respond(true, { ok: true, profileId, name: displayName ?? null }, undefined);
     } catch (err) {
       respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, String(err)));
     }

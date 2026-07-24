@@ -1,7 +1,8 @@
-import { normalizeProviderId } from "../../agents/model-selection.js";
+import { authProfileDisplayName } from "../../agents/auth-profiles/accounts.js";
 import { loadAuthProfileStoreForRuntime } from "../../agents/auth-profiles/store.js";
 import { clearProfileUsageCooldown } from "../../agents/auth-profiles/usage.js";
 import { emitCooldownEvent } from "../../agents/cooldown/events.js";
+import { normalizeProviderId } from "../../agents/model-selection.js";
 import { ErrorCodes, errorShape } from "../protocol/index.js";
 import type { GatewayRequestHandlers } from "./types.js";
 
@@ -48,7 +49,7 @@ export const cooldownsHandlers: GatewayRequestHandlers = {
       cooldowns.push({
         profileId,
         provider: store.profiles[profileId]?.provider ?? profileId.split(":")[0] ?? profileId,
-        label: accountLabel(profileId),
+        label: authProfileDisplayName(store.profiles[profileId]) ?? accountLabel(profileId),
         until,
         reason: stats?.usageCooldownReason ?? "rate-limit",
       });

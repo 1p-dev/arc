@@ -137,6 +137,7 @@ describe("provider-usage.load", () => {
           provider: "anthropic",
           token: "tkn-work",
           profileId: "anthropic:work",
+          displayName: "D2",
           account: { email: "work@acme.io", planLabel: "Claude Pro" },
         },
       ] as unknown as ProviderAuth[],
@@ -148,7 +149,7 @@ describe("provider-usage.load", () => {
     expect(anthropic).toHaveLength(2);
     const byId = Object.fromEntries(anthropic.map((p) => [p.profileId, p]));
     expect(byId["anthropic:default"]?.accountLabel).toBe("primary@example.com");
-    expect(byId["anthropic:work"]?.accountLabel).toBe("work@acme.io");
+    expect(byId["anthropic:work"]?.accountLabel).toBe("D2");
   });
 
   it("renders a signed-out chip for a known account with no resolvable token", async () => {

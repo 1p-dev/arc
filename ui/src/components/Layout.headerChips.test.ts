@@ -127,7 +127,13 @@ describe("consolidated header status", () => {
       byProvider: {},
       byProfile: {
         "anthropic:default": { provider: "anthropic", profileSource: "oauth", email: "primary@example.com", fetchedAt: 0 },
-        "anthropic:work": { provider: "anthropic", profileSource: "oauth", email: "work@example.com", fetchedAt: 0 },
+        "anthropic:work": {
+          provider: "anthropic",
+          profileSource: "oauth",
+          customName: "D2",
+          email: "work@example.com",
+          fetchedAt: 0,
+        },
       },
       providerIds: ["anthropic", "xai"],
     };
@@ -135,7 +141,7 @@ describe("consolidated header status", () => {
     const chips = buildHeaderChips({ providers, accounts, ollamaTokens: null, grokTokens: null });
     const tabs = buildHeaderStatusTabs(chips);
 
-    expect(tabs.map((tab) => tab.label)).toEqual(["Claude 1", "Claude 2", "Grok"]);
+    expect(tabs.map((tab) => tab.label)).toEqual(["Claude 1", "D2", "Grok"]);
     expect(tabs.map((tab) => tab.chip.key)).toEqual([
       "anthropic:default",
       "anthropic:work",

@@ -144,7 +144,8 @@ function stampAccountIdentity(
   return {
     ...snapshot,
     profileId: snapshot.profileId ?? auth.profileId,
-    accountLabel: snapshot.accountLabel ?? auth.account?.email ?? auth.account?.name,
+    accountLabel:
+      snapshot.accountLabel ?? auth.displayName ?? auth.account?.email ?? auth.account?.name,
     accountId: snapshot.accountId ?? auth.account?.accountId ?? auth.accountId,
     plan: snapshot.plan ?? auth.account?.planLabel ?? auth.account?.plan,
   };

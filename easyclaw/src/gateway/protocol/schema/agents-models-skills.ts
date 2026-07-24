@@ -306,6 +306,15 @@ export const ProvidersSetAccountOrderParamsSchema = Type.Object(
   { additionalProperties: false },
 );
 
+/** Operator-defined display name for one provider account. Null clears it. */
+export const ProvidersSetAccountNameParamsSchema = Type.Object(
+  {
+    profileId: NonEmptyString,
+    name: Type.Union([Type.String({ maxLength: 64 }), Type.Null()]),
+  },
+  { additionalProperties: false },
+);
+
 export const ProvidersTestParamsSchema = Type.Object(
   {
     /** Probe a stored provider by id, or pass an unsaved `provider` to test. */

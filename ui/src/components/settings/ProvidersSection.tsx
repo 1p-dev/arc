@@ -46,6 +46,8 @@ type ProviderInfo = {
   type?: string;
   preview?: string;
   account?: AccountProfile;
+  /** Operator-defined name for this exact provider connection. */
+  customName?: string;
   /** Canonical provider id for env rows (e.g. GEMINI_API_KEY -> "google"). */
   canonicalProvider?: string;
   /** env rows: "config" = openclaw.json env.vars (config-removable); "process" =
@@ -921,6 +923,31 @@ export function ProvidersSection({
     if (onProviderAdded) setTimeout(onProviderAdded, 2000);
   }, [closeModal, onProviderAdded]);
 
+  const handleRenameAccount = useCallback(
+    async (profileId: string, name: string) => {
+      const customName = name.trim();
+      const response = await gw.request("providers.setAccountName", {
+        profileId,
+        name: customName || null,
+      });
+      if (!response.ok) {
+        const message = response.error?.message ?? "The connection name could not be saved.";
+        toast.error(message);
+        throw new Error(message);
+      }
+
+      const applyName = (provider: ProviderInfo): ProviderInfo =>
+        provider.id === profileId
+          ? { ...provider, customName: customName || undefined }
+          : provider;
+      setProviders((current) => current.map(applyName));
+      setDetailProvider((current) => (current ? applyName(current) : current));
+      notifyProvidersChanged();
+      toast.success(customName ? `Connection named ${customName}.` : "Connection name removed.");
+    },
+    [gw],
+  );
+
   return (
     <div
       className={embedded
@@ -1128,18 +1155,26 @@ export function ProvidersSection({
                       {/* Signed-in account (OAuth subscriptions: Claude / ChatGPT).
                           Email + plan badge, with org / rate tier underneath.
                           Email is optional -- some tokens expose only the plan. */}
-                      {p.account && (p.account.email || p.account.planLabel) && (
+                      {(p.customName || p.account?.email || p.account?.planLabel) && (
                         <div className="mt-1 space-y-0.5">
                           <div className="flex items-center gap-1.5">
-                            {p.account.email && (
+                            {p.customName && (
+                              <span className="truncate text-[11px] font-medium text-foreground" title={p.customName}>
+                                {p.customName}
+                              </span>
+                            )}
+                            {p.account?.email && (
                               // Masked on the list (hover too -- a title would
                               // leak the full address); the detail panel shows
                               // the real value.
-                              <span className="text-[11px] text-foreground truncate" title={maskAccountIdentity(p.account.email)}>
+                              <span
+                                className={`truncate text-[11px] ${p.customName ? "text-muted-foreground" : "text-foreground"}`}
+                                title={maskAccountIdentity(p.account.email)}
+                              >
                                 {maskAccountIdentity(p.account.email)}
                               </span>
                             )}
-                            {p.account.planLabel && (
+                            {p.account?.planLabel && (
                               <span className="shrink-0 rounded-full bg-primary/10 text-primary text-[10px] font-semibold px-1.5 py-0.5 leading-none">
                                 {p.account.planLabel}
                               </span>
@@ -1404,6 +1439,12 @@ export function ProvidersSection({
           providerId={detailProvider.provider}
           title={providerDisplayName(detailProvider.provider)}
           account={detailProvider.account ?? null}
+          customName={detailProvider.customName}
+          onRename={
+            detailProvider.source === "profile"
+              ? (name) => handleRenameAccount(detailProvider.id, name)
+              : undefined
+          }
           credential={{
             authType: credTypeBadge(detailProvider),
             keyPreview: detailProvider.preview,

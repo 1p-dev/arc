@@ -23,7 +23,12 @@ function store(): AuthProfileStore {
   return {
     version: 1,
     profiles: {
-      "zai:default": { type: "api_key", provider: "zai", key: "test" },
+      "zai:default": {
+        type: "api_key",
+        provider: "zai",
+        key: "test",
+        metadata: { displayName: "Primary Z.AI" },
+      },
       "openai-codex:default": {
         type: "oauth",
         provider: "openai-codex",
@@ -87,6 +92,7 @@ describe("provider health RPC", () => {
       title: "Z.AI balance exhausted",
       action: "add_credits",
       source: "disabled",
+      label: "Primary Z.AI",
     });
   });
 

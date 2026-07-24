@@ -191,7 +191,9 @@ export function createWhoamiTool(registrationCtx?: WhoamiRegistrationContext) {
           // how it was resolved ("session" = this session's account, "last-served"
           // = the provider's last successful account, "first-match" = a guess).
           accountId: match?.id ?? null,
-          accountLabel: match?.id?.includes(":") ? match.id.slice(match.id.indexOf(":") + 1) : null,
+          accountLabel:
+            match?.customName ??
+            (match?.id?.includes(":") ? match.id.slice(match.id.indexOf(":") + 1) : null),
           accountSource,
           providerAccountCount,
           note: notes.length > 0 ? notes.join(" ") : undefined,

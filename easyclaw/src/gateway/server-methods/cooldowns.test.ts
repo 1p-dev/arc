@@ -26,7 +26,12 @@ function makeStore(usageStats: AuthProfileStore["usageStats"]): AuthProfileStore
     version: 1,
     profiles: {
       "anthropic:default": { type: "api_key", provider: "anthropic", key: "k" },
-      "anthropic:work": { type: "api_key", provider: "anthropic", key: "k2" },
+      "anthropic:work": {
+        type: "api_key",
+        provider: "anthropic",
+        key: "k2",
+        metadata: { displayName: "Work Claude" },
+      },
       "openai:default": { type: "api_key", provider: "openai", key: "o" },
     },
     usageStats,
@@ -73,7 +78,7 @@ describe("cooldowns RPC handlers (per-account)", () => {
       {
         profileId: "anthropic:work",
         provider: "anthropic",
-        label: "work",
+        label: "Work Claude",
         until: FUTURE,
         reason: "weekly-limit",
       },

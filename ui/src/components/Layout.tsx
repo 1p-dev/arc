@@ -215,7 +215,7 @@ function AccountStatusLine({ account }: { account: ProviderAccount }) {
   );
 }
 
-/** Signed-in identity block for a subscription provider: email (or plan tier
+/** Signed-in identity block for a subscription provider: custom name, email (or plan tier
  *  when the email is absent), the branded plan tier as a badge, org name, and
  *  the status line. The raw rate tier is intentionally not shown -- the plan
  *  tier ("Max 20x", "Pro", ...) conveys it in human terms. */
@@ -232,7 +232,7 @@ function AccountSummary({
   const verified = !!account.email && detailFlag(account, "emailVerified");
   // Never render a blank identity row: fall back to the plan tier when a
   // sign-in path returned no email.
-  const primary = account.email ?? tier ?? account.planLabel;
+  const primary = account.customName ?? account.email ?? tier ?? account.planLabel;
 
   // The whole block opens the full-detail modal; the chevron signals it.
   return (
@@ -254,7 +254,7 @@ function AccountSummary({
           {primary}
         </span>
         {/* Branded plan tier -- a separate chip only when an email leads. */}
-        {tier && account.email && (
+        {tier && (account.customName || account.email) && (
           <span className="shrink-0 rounded-full bg-primary/10 text-primary text-[10px] font-semibold px-1.5 py-0.5 leading-none">
             {tier}
           </span>
@@ -527,8 +527,11 @@ export function buildHeaderStatusTabs(chips: HeaderChip[]): HeaderStatusTab[] {
   return chips.map((chip): HeaderStatusTab => {
     const index = (seen.get(chip.family) ?? 0) + 1;
     seen.set(chip.family, index);
-    const label = (totals.get(chip.family) ?? 0) > 1 ? `${chip.family} ${index}` : chip.family;
-    const identity = chip.account?.email ?? chip.account?.planLabel;
+    const label =
+      chip.account?.customName?.trim() ||
+      ((totals.get(chip.family) ?? 0) > 1 ? `${chip.family} ${index}` : chip.family);
+    const identity =
+      chip.account?.customName ?? chip.account?.email ?? chip.account?.planLabel;
     return {
       value: `provider:${chip.key}`,
       label,
@@ -801,7 +804,7 @@ function ProviderStatusTab({
 
   return (
     <div>
-      {chip.account && (chip.account.email || chip.account.planLabel) ? (
+      {chip.account && (chip.account.customName || chip.account.email || chip.account.planLabel) ? (
         <AccountSummary
           account={chip.account}
           heading={panelTitle}
@@ -1336,7 +1339,8 @@ function HeaderStatusIndicator() {
         </PopoverContent>
       </Popover>
 
-      {detailsChip?.account && (detailsChip.account.email || detailsChip.account.planLabel) && (
+      {detailsChip?.account &&
+        (detailsChip.account.customName || detailsChip.account.email || detailsChip.account.planLabel) && (
         <ProviderDetailModal
           open={Boolean(detailsChipKey)}
           onOpenChange={(nextOpen) => {

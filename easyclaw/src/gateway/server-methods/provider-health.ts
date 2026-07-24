@@ -1,3 +1,4 @@
+import { authProfileDisplayName } from "../../agents/auth-profiles/accounts.js";
 import { loadAuthProfileStoreForRuntime } from "../../agents/auth-profiles/store.js";
 import type { AuthProfileStore, ProfileUsageStats } from "../../agents/auth-profiles/types.js";
 import { resolveProfilesUnavailableReason } from "../../agents/auth-profiles/usage.js";
@@ -96,7 +97,7 @@ export function buildProviderHealthSnapshot(
       ...presentation,
       profileId,
       provider: credential.provider,
-      label: accountLabel(profileId),
+      label: authProfileDisplayName(credential) ?? accountLabel(profileId),
       credentialType: credential.type,
       source: active.source,
       until: active.until,
