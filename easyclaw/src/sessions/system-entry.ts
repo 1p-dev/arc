@@ -64,6 +64,7 @@ export const SYSTEM_ENTRY_TYPE_VALUES = [
   "connection-status", // an adapter/account connection changed state
   "connection-setup", // a trusted connection setup workflow requested action in its chat
   "session-input-failed", // durable automatic input was dropped after bounded retries
+  "job-completion", // a delegated job finished and its originating chat should resume
   "timer-callback", // a scheduled callback injected into its originating chat
   "browser-handback", // a person returned a managed browser profile to the agent
 ] as const;

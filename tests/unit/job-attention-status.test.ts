@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { closeDb, setDbPathForTests } from "../../plugin/src/db.js";
 import {
@@ -35,15 +35,17 @@ afterEach(() => {
 
 describe("job attention status", () => {
   it("records a clean job completion as positive operator news", async () => {
-    const job = fixtureJob();
+    const job = fixtureJob({ createdBySession: "agent:origin:aa:operator-chat" });
+    const deliver = vi.fn().mockResolvedValue({ deliveryId: "delivery-1", status: "queued" });
     await saveJob(job);
     await saveRuns(job.id, [fixtureRun(job.id, "active")]);
 
-    await createRunCompleteTool().execute("tool", {
+    const result = await createRunCompleteTool(deliver).execute("tool", {
       jobId: job.id,
       runId: "run-attention-1",
       summary: "Everything finished successfully.",
     });
+    const payload = JSON.parse(result.content[0].text);
 
     const operatorMessage = (await listMessages(job.id)).find(
       (message) => message.toAgentId === "operator",
@@ -52,6 +54,15 @@ describe("job attention status", () => {
       subject: "Job complete: Attention job",
       inputNeeded: false,
     });
+    expect(payload.completionTurn).toBe("queued");
+    expect(deliver).toHaveBeenCalledWith(
+      expect.objectContaining({
+        sessionKey: "agent:origin:aa:operator-chat",
+        idempotencyKey: "job-completion:job-attention-1",
+        input: expect.objectContaining({ kind: "system", type: "job-completion" }),
+      }),
+    );
+    expect((await getJob(job.id))?.orchestrator?.completionNotifiedAt).toBeTruthy();
   });
 
   it("keeps a dirty terminal job marked for operator review", async () => {

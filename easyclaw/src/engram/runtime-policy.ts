@@ -42,6 +42,7 @@ const ORDINARY_TOOL_CAPABLE_SYSTEM_ENTRY_TYPES = new Set<SystemEntryType>([
   "browser-handback",
   "connection-status",
   "connection-setup",
+  "job-completion",
 ]);
 
 export function isEngramAgentId(agentId: string | undefined): boolean {

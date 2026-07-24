@@ -79,7 +79,34 @@ function buildJobMetadata(input: { title: string; description: string; slug?: st
   return { slug, title, shortDescription, description };
 }
 
-export function createJobCreateTool(callerAgentId?: string, callerSessionKey?: string, maxSpawnDepth?: number) {
+export function resolveJobCreatedBySession(
+  callerSessionKey: string | undefined,
+  teamChat:
+    | {
+        direction?: string;
+        fromSessionKey?: string;
+        toSessionKey?: string;
+      }
+    | undefined,
+): string | undefined {
+  const fromSessionKey = teamChat?.fromSessionKey?.trim();
+  if (
+    callerSessionKey &&
+    teamChat?.direction === "incoming" &&
+    teamChat.toSessionKey === callerSessionKey &&
+    fromSessionKey
+  ) {
+    return fromSessionKey;
+  }
+  return callerSessionKey;
+}
+
+export function createJobCreateTool(
+  callerAgentId?: string,
+  callerSessionKey?: string,
+  maxSpawnDepth?: number,
+  createdBySessionKey?: string,
+) {
   return {
     name: "job_create",
     label: "Create Job",
@@ -291,7 +318,7 @@ export function createJobCreateTool(callerAgentId?: string, callerSessionKey?: s
         },
         runs: [],
         createdByAgent: callerAgentId || undefined,
-        createdBySession: callerSessionKey || undefined,
+        createdBySession: createdBySessionKey || callerSessionKey || undefined,
         plan: undefined,
         planUpdatedAt: undefined,
       };

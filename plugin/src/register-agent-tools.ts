@@ -4,7 +4,7 @@ import { createEngramStatusTool } from "openclaw/plugin-sdk/engram";
 import { createJobCloseTool } from "./tools/job-close.js";
 import { createJobCancelTool } from "./tools/job-cancel.js";
 import { createJobDeleteTool } from "./tools/job-delete.js";
-import { createJobCreateTool } from "./tools/job-create.js";
+import { createJobCreateTool, resolveJobCreatedBySession } from "./tools/job-create.js";
 import { createJobListTool } from "./tools/job-list.js";
 import { createJobResumeTool } from "./tools/job-resume.js";
 import { createJobStatusTool } from "./tools/job-status.js";
@@ -221,7 +221,14 @@ export function registerAgentTools(api: OpenClawPluginApi): void {
   api.registerTool((_ctx: any) => createJobCloseTool());
   api.registerTool((ctx: any) => createJobCancelTool(ctx.sessionKey, subagentRunForWake));
   api.registerTool((_ctx: any) => createJobDeleteTool());
-  api.registerTool((ctx: any) => createJobCreateTool(ctx.agentId, ctx.sessionKey, ctx.config?.agents?.defaults?.subagents?.maxSpawnDepth));
+  api.registerTool((ctx: any) =>
+    createJobCreateTool(
+      ctx.agentId,
+      ctx.sessionKey,
+      ctx.config?.agents?.defaults?.subagents?.maxSpawnDepth,
+      resolveJobCreatedBySession(ctx.sessionKey, ctx.teamChat?.record),
+    ),
+  );
   api.registerTool((_ctx: any) => createJobListTool());
   api.registerTool((_ctx: any) => createJobResumeTool());
   api.registerTool((_ctx: any) => createJobStatusTool());
@@ -229,7 +236,9 @@ export function registerAgentTools(api: OpenClawPluginApi): void {
   api.registerTool((ctx: any) => createJobRunTool(ctx.config?.agents?.defaults?.subagents?.maxSpawnDepth));
   api.registerTool((_ctx: any) => createRunCreateTool());
   api.registerTool((ctx: any) => createRunStartTool(ctx.config?.agents?.defaults?.subagents?.maxSpawnDepth));
-  api.registerTool((_ctx: any) => createRunCompleteTool());
+  api.registerTool((_ctx: any) =>
+    createRunCompleteTool((params) => api.runtime.sessionInput.deliver(params)),
+  );
   api.registerTool((ctx: any) => createTaskAddTool(ctx.agentId, ctx.sessionKey));
 
   api.registerTool((ctx: any) => createTaskClaimTool(ctx.agentId, ctx.sessionKey));

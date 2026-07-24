@@ -965,6 +965,15 @@ export function SystemNoticeCard({ system, text }: { system: SystemNoticeMeta; t
       />
     );
   }
+  if (system.type === "job-completion") {
+    const title =
+      typeof system.data?.jobTitle === "string" && system.data.jobTitle.trim()
+        ? system.data.jobTitle.trim()
+        : "Completed job";
+    const summary =
+      typeof system.data?.summary === "string" ? system.data.summary.trim() : "";
+    return <JobCompletionCard title={title} summary={summary} />;
+  }
   if (system.type === "connection-status") {
     return <ConnectionStatusCard text={text} data={system.data} />;
   }

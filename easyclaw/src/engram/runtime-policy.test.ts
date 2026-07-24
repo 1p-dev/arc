@@ -92,6 +92,7 @@ describe("Engram runtime policy", () => {
       "browser-handback",
       "connection-status",
       "connection-setup",
+      "job-completion",
     ] as const) {
       expect(
         resolveSystemEntryToolDisable({

@@ -257,15 +257,6 @@ export type OrchestratorState = {
    */
   taskResumeNudges?: TaskResumeNudge[];
   /**
-   * Server-side delivery queue for completion nudges targeted at the
-   * originating webchat session. Enqueued when a job hits status=completed
-   * with a live createdBySession; drained by the orchestrator tick when
-   * the target session is idle (chat.inject writes a card immediately, but
-   * an assistant-role inject doesn't trigger an LLM turn -- the nudge here
-   * is the directive that wakes the agent so it actually responds).
-   */
-  pendingCompletionDeliveries?: CompletionDelivery[];
-  /**
    * Set when the coordinator hit a decision only the operator can make (an
    * external dependency that cannot be safely defaulted -- a roster/contact
    * list, an account, a source that does not exist). The coordinator calls
@@ -302,21 +293,6 @@ export type TaskResumeNudge = {
   queuedAt: string;
   /** Set once the UI has fired the agent message; kept briefly for dedupe. */
   deliveredAt?: string;
-};
-
-export type CompletionDelivery = {
-  /** Webchat session we're nudging (job.createdBySession). */
-  sessionKey: string;
-  /** Job title used in the nudge text (for context, not display). */
-  jobTitle: string;
-  /** Coordinator's last-run summary, used as the recap payload. */
-  summary: string;
-  /** When the delivery was queued. */
-  queuedAt: string;
-  /** Idempotency key so a retry doesn't double-fire. */
-  idempotencyKey: string;
-  /** Number of orchestrator ticks that have observed the target busy. */
-  attempts?: number;
 };
 
 export type Job = {

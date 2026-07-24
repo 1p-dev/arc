@@ -3,8 +3,12 @@ import { RunCompleteInput } from "../tool-schemas.js";
 import { getJob, listMessages, listRuns, saveJob, saveMessages, updateRun } from "../registry.js";
 import { withJobLock } from "../job-mutex.js";
 import { classifyTerminal } from "../job-safety.js";
+import {
+  queueJobCompletionTurn,
+  type SessionInputDeliver,
+} from "../job-completion-turn.js";
 
-export function createRunCompleteTool() {
+export function createRunCompleteTool(completionDeliver?: SessionInputDeliver) {
   return {
     name: "run_complete",
     label: "Complete Run",
@@ -93,6 +97,25 @@ export function createRunCompleteTool() {
 
       const { run, runs, unblockedRuns, allTerminal, cleanlyComplete } = result;
       const dirtyClose = allTerminal && !cleanlyComplete;
+      let completionTurn: "queued" | "retry" | "skipped" = "skipped";
+
+      if (cleanlyComplete && completionDeliver) {
+        try {
+          completionTurn = await queueJobCompletionTurn({
+            job,
+            summary,
+            deliver: completionDeliver,
+          });
+          if (completionTurn === "queued") {
+            job.updatedAt = new Date().toISOString();
+            await saveJob(job);
+          }
+        } catch {
+          // The durable orchestrator sweep retries any completion that was not
+          // accepted here. Completing the job itself must still succeed.
+          completionTurn = "retry";
+        }
+      }
 
       const unblockedDescriptions = unblockedRuns
         .map((id) => runs.find((candidate) => candidate.id === id))
@@ -154,6 +177,7 @@ export function createRunCompleteTool() {
             runId: run.id,
             summary: run.summary,
             unblockedRuns,
+            completionTurn,
             hint: "Now present deliverables to the operator. For EVERY output file, show both: (a) the full workspace location -- workspace name and relative path, e.g. `main / haikus.md` -- and (b) a `workspace://workspaceId/path` link using the `workspaceLink` returned by `workspace_write_file`. The workspaceId is the UUID from the tool result; never substitute the workspace name, slug, or agent ID. If you delegated and have no tool-returned link, say so in words rather than inventing one. Include inline previews for small files. Replace every bare filename with a link before sending.",
           }, null, 2),
         }],

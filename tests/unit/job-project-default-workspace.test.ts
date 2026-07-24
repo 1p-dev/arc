@@ -9,7 +9,10 @@ import { closeDb, setDbPathForTests } from "../../plugin/src/db.js";
 import { createProject, setProjectLink } from "../../plugin/src/projects.js";
 import { createProvisionedProject } from "../../plugin/src/project-setup.js";
 import { listJobs } from "../../plugin/src/registry.js";
-import { createJobCreateTool } from "../../plugin/src/tools/job-create.js";
+import {
+  createJobCreateTool,
+  resolveJobCreatedBySession,
+} from "../../plugin/src/tools/job-create.js";
 import { workspaceCreate } from "../../plugin/src/tools/workspace-manager.js";
 
 let directory: string;
@@ -36,6 +39,21 @@ afterEach(() => {
   if (previousWorkspaceBase === undefined) delete process.env.WORKSPACE_BASE_PATH;
   else process.env.WORKSPACE_BASE_PATH = previousWorkspaceBase;
   rmSync(directory, { recursive: true, force: true });
+});
+
+describe("job completion origin", () => {
+  it("returns a team-chat job to the session that asked for it", () => {
+    const caller = "agent:main:subagent:a2a-thread";
+
+    expect(
+      resolveJobCreatedBySession(caller, {
+        direction: "incoming",
+        fromSessionKey: "agent:origin:aa:operator-chat",
+        toSessionKey: caller,
+      }),
+    ).toBe("agent:origin:aa:operator-chat");
+    expect(resolveJobCreatedBySession(caller, undefined)).toBe(caller);
+  });
 });
 
 describe("job Project default Workspace", () => {

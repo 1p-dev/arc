@@ -3,15 +3,12 @@ import type { PluginLogger } from "openclaw/plugin-sdk";
 import {
   appendActivity,
   buildActivity,
-  clearSessionNudges,
   getJob,
-  getSessionNudgeState,
   listActivities,
   listJobs,
   listMessages,
   listRuns,
   listTasks,
-  recordSessionNudge,
   saveJob,
   saveMessages,
   updateTaskFields,
@@ -27,11 +24,14 @@ import { governorCheck, governorHoldsRecovery } from "./resource-governor.js";
 import {
   ENGAGEMENT_WINDOW_MS,
   isOperatorEngaged,
-  lastOperatorMessageMs,
   wasSessionInterruptedByOperator,
 } from "./operator-engagement.js";
 import { runDbMaintenance } from "./events/store.js";
-import type { CompletionDelivery, Job, Task, TaskResumeNudge } from "./types.js";
+import type { Job, Task, TaskResumeNudge } from "./types.js";
+import {
+  queueJobCompletionTurn,
+  type SessionInputDeliver,
+} from "./job-completion-turn.js";
 import {
   hasProgressAfter,
   hasSupersedingWork,
@@ -63,8 +63,6 @@ const RESUME_COOLDOWN_MS = 90_000;
 const MAX_RESUME_ATTEMPTS = 3;
 const AGENT = "orchestrator";
 
-/** Heuristic busy window: transcript modified within this many ms => session is mid-turn. */
-const SESSION_BUSY_WINDOW_MS = 5_000;
 /**
  * Grace period before declaring a run "stale active" (all tasks terminal,
  * run still active). The coordinator legitimately needs time to react to
@@ -75,13 +73,6 @@ const SESSION_BUSY_WINDOW_MS = 5_000;
  * before flagging the run as stuck.
  */
 const STALE_RUN_GRACE_MS = 90_000;
-/** Stop retrying a queued completion delivery after this many failed busy-checks. */
-const MAX_COMPLETION_DELIVERY_ATTEMPTS = 60; // 60 * 30s ≈ 30 minutes of "still busy"
-/** Hard cap on nudges per webchat session before user input resets it. */
-const MAX_NUDGES_PER_SESSION_QUIET = 3;
-/** Prefix on every server-side nudge -- used to skip our own messages when scanning the transcript for "did the user actually speak?". */
-const NUDGE_PREFIX = "[Job complete]";
-
 /**
  * Server-side agent dispatcher injected at service construction. Mirrors
  * `api.runtime.subagent.run` so the orchestrator can wake a coordinator
@@ -249,8 +240,7 @@ async function bubbleAttentionToCaller(
     `- "retry" -> call \`job_resume({jobId: "${job.id}", reason: "<what was fixed>"})\` to clear the flags and arm a fresh coordinator run.\n` +
     `- "close" -> call \`job_close({jobId: "${job.id}", summary: "..."})\` to mark it done and clear the badge.\n` +
     `- "cancel" -> call \`job_cancel({jobId: "${job.id}", reason: "..."})\` if they want to abandon the work entirely.`;
-  // Mirror the completion-nudge call pattern in drainCompletionDeliveries:
-  // pass neither `deliver` nor `channel`. The runtime default fires a turn
+  // Pass neither `deliver` nor `channel`. The runtime default fires a turn
   // without requiring a channel hint (which is mandatory only when
   // deliver:true is explicit and the install has more than one channel
   // configured -- the first cut of this code tripped on that and lost the
@@ -358,175 +348,6 @@ async function resetTask(job: Job, task: Task, _tasks: Task[], reason: string, l
     { evt: "task-reset", job: job.id, task: task.id, attempt: String(attempt), status: task.status },
     reason,
   );
-}
-
-/**
- * Did the user post anything to this session after `since`? Used to decide
- * whether to reset the per-session nudge counter -- if the user re-engaged,
- * the quiet window is over and we can nudge again on fresh completions.
- *
- * Scans the transcript tail and counts only USER-role messages that aren't
- * one of our own server-side nudges (those carry the `[Job complete]`
- * prefix). We stop scanning as soon as we hit a message older than `since`
- * because transcripts are append-only chronological -- nothing earlier
- * than that timestamp is relevant.
- */
-function userSpokeAfter(sessionKey: string, since: string): boolean {
-  const latest = lastOperatorMessageMs(sessionKey);
-  if (latest === null) return false;
-  const sinceMs = new Date(since).getTime();
-  if (Number.isNaN(sinceMs)) return false;
-  return latest > sinceMs;
-}
-
-/**
- * Heuristic "is this session mid-turn?" check.
- *
- * Server-side we can't reliably reach the gateway's in-memory
- * `chatAbortControllers` (the authoritative source for activeRunId), so we
- * fall back to the transcript file's mtime: if it was written within the
- * busy window, the LLM is almost certainly mid-stream. False-negatives
- * (says idle when busy) drop us back to the existing race we already have
- * for coordinator resume; false-positives (says busy when idle) just delay
- * delivery by one orchestrator tick. Either is acceptable for completion
- * nudges, which aren't time-critical.
- */
-function isSessionBusy(sessionKey: string): boolean {
-  const age = transcriptAgeMs(sessionKey);
-  if (age === null) return false; // unknown -> don't gate
-  return age < SESSION_BUSY_WINDOW_MS;
-}
-
-/**
- * Build the directive-shaped completion nudge. Phrased as an instruction to
- * the LLM (not an auto-notification) so `nano-silent-reply` does not
- * suppress -- that skill is for "nothing to add" cases, this message has
- * explicit work to do. The "recap if already announced" line keeps the
- * response short when the LLM already surfaced the result via the natural
- * sessions_spawn return.
- */
-function buildCompletionNudge(delivery: CompletionDelivery): string {
-  return (
-    `[Job complete] The job "${delivery.jobTitle}" you delegated has finished.\n\n` +
-    `Summary: ${delivery.summary}\n\n` +
-    `Brief the operator on the result. If you already announced this completion ` +
-    `earlier in the conversation, just give a one-line recap rather than repeating ` +
-    `yourself. If there was unfinished work you paused to delegate this job, pick ` +
-    `it back up now.`
-  );
-}
-
-/**
- * Drain queued completion deliveries for a job. Each tick:
- *   - skip entries whose target session is busy (retry next tick)
- *   - skip + drop entries past MAX_COMPLETION_DELIVERY_ATTEMPTS (give up)
- *   - dispatch the rest via subagentRun + remove from queue
- *
- * Returns true if the job row was mutated (caller saves).
- */
-async function drainCompletionDeliveries(
-  job: Job,
-  subagentRun: SubagentRun,
-  log: TaggedLogger,
-): Promise<boolean> {
-  const queue = job.orchestrator?.pendingCompletionDeliveries ?? [];
-  if (queue.length === 0) return false;
-
-  const kept: CompletionDelivery[] = [];
-  let mutated = false;
-
-  for (const delivery of queue) {
-    if ((delivery.attempts ?? 0) >= MAX_COMPLETION_DELIVERY_ATTEMPTS) {
-      log.warn(
-        { evt: "completion-delivery-abandoned", job: job.id, session: delivery.sessionKey, attempts: String(delivery.attempts ?? 0) },
-        "target session busy too long; dropping queued delivery",
-      );
-      mutated = true;
-      continue;
-    }
-    if (isSessionBusy(delivery.sessionKey)) {
-      kept.push({ ...delivery, attempts: (delivery.attempts ?? 0) + 1 });
-      mutated = true;
-      continue;
-    }
-
-    // Per-session cap with user-activity reset. If we've already nudged
-    // this session N times since the user last spoke, hold this delivery
-    // back. The next genuine user message will clear the counter and let
-    // queued deliveries flow again. Without this, a chatty job stream
-    // could machine-gun nudges into an unattended session.
-    const nudgeState = getSessionNudgeState(delivery.sessionKey);
-    if (nudgeState) {
-      if (userSpokeAfter(delivery.sessionKey, nudgeState.lastNudgeAt)) {
-        clearSessionNudges(delivery.sessionKey);
-        log.info(
-          { evt: "nudge-counter-reset", session: delivery.sessionKey },
-          "user re-engaged",
-        );
-      } else if (nudgeState.count >= MAX_NUDGES_PER_SESSION_QUIET) {
-        log.infoDedup(
-          { evt: "nudge-cap-reached", job: job.id, session: delivery.sessionKey, count: String(nudgeState.count), sig: delivery.sessionKey },
-          "holding completion nudge until user re-engages",
-        );
-        kept.push({ ...delivery, attempts: (delivery.attempts ?? 0) + 1 });
-        mutated = true;
-        continue;
-      }
-    }
-
-    try {
-      await subagentRun({
-        sessionKey: delivery.sessionKey,
-        message: buildCompletionNudge(delivery),
-        idempotencyKey: delivery.idempotencyKey,
-      });
-      recordSessionNudge(delivery.sessionKey);
-      log.info(
-        { evt: "completion-nudge-dispatched", job: job.id, session: delivery.sessionKey, attempts: String(delivery.attempts ?? 0) },
-        delivery.jobTitle,
-      );
-      mutated = true;
-    } catch (err: any) {
-      log.error(
-        { evt: "completion-nudge-failed", job: job.id, session: delivery.sessionKey, error: err?.message ?? String(err) },
-        delivery.jobTitle,
-      );
-      kept.push({ ...delivery, attempts: (delivery.attempts ?? 0) + 1 });
-      mutated = true;
-    }
-  }
-
-  if (mutated) {
-    job.orchestrator = {
-      ...job.orchestrator,
-      pendingCompletionDeliveries: kept,
-    };
-  }
-  return mutated;
-}
-
-/**
- * Enqueue a completion delivery for a job if one isn't already queued.
- * Called from the gateway's `job.healthCheck` RPC at the same point we
- * push the chat.inject card. The card is purely visual (assistant-role
- * inject; doesn't fire a turn); this entry is what wakes the LLM once the
- * target session is idle.
- */
-export function enqueueCompletionDelivery(job: Job, payload: { jobTitle: string; summary: string; sessionKey: string }): void {
-  const existing = job.orchestrator?.pendingCompletionDeliveries ?? [];
-  // Dedupe: one outstanding delivery per (sessionKey) per job.
-  if (existing.some((d) => d.sessionKey === payload.sessionKey)) return;
-  const entry: CompletionDelivery = {
-    sessionKey: payload.sessionKey,
-    jobTitle: payload.jobTitle,
-    summary: payload.summary,
-    queuedAt: new Date().toISOString(),
-    idempotencyKey: randomUUID(),
-  };
-  job.orchestrator = {
-    ...job.orchestrator,
-    pendingCompletionDeliveries: [...existing, entry],
-  };
 }
 
 /**
@@ -1294,6 +1115,43 @@ async function startupRecovery(log: TaggedLogger): Promise<void> {
 export interface OrchestrationServiceDeps {
   /** Server-side agent dispatcher; required for autonomous resume. */
   subagentRun?: SubagentRun;
+  /** Durable per-chat FIFO for trusted automatic callbacks. */
+  sessionInputDeliver?: SessionInputDeliver;
+}
+
+async function deliverCompletedJobTurn(
+  job: Job,
+  deliver: SessionInputDeliver,
+  log: TaggedLogger,
+): Promise<void> {
+  const runs = await listRuns(job.id);
+  const summary = [...runs].reverse().find((run) => run.status === "done")?.summary ??
+    "Job completed.";
+  try {
+    const result = await queueJobCompletionTurn({ job, summary, deliver });
+    if (result === "queued") {
+      job.updatedAt = new Date().toISOString();
+      await saveJob(job);
+      log.info(
+        { evt: "job-completion-turn-queued", job: job.id, session: job.createdBySession },
+        job.title,
+      );
+    } else if (result === "retry") {
+      log.warn(
+        { evt: "job-completion-turn-dropped", job: job.id, session: job.createdBySession },
+        "durable session-input queue dropped the completion callback; retrying next tick",
+      );
+    }
+  } catch (error) {
+    log.warn(
+      {
+        evt: "job-completion-turn-failed",
+        job: job.id,
+        session: job.createdBySession,
+      },
+      error instanceof Error ? error.message : String(error),
+    );
+  }
 }
 
 export function createOrchestrationService(deps: OrchestrationServiceDeps = {}) {
@@ -1326,15 +1184,13 @@ export function createOrchestrationService(deps: OrchestrationServiceDeps = {}) 
           }
           const jobs = await listJobs();
           for (const job of jobs) {
-            // Drain queued completion deliveries regardless of job.status --
-            // a completion is by definition for a job that's no longer
-            // active, and the queue can outlive job.status transitions.
-            if (deps.subagentRun && (job.orchestrator?.pendingCompletionDeliveries?.length ?? 0) > 0) {
-              const mutated = await drainCompletionDeliveries(job, deps.subagentRun, log);
-              if (mutated) {
-                job.updatedAt = new Date().toISOString();
-                await saveJob(job);
-              }
+            if (
+              job.status === "completed" &&
+              job.createdBySession &&
+              !job.orchestrator?.completionNotifiedAt &&
+              deps.sessionInputDeliver
+            ) {
+              await deliverCompletedJobTurn(job, deps.sessionInputDeliver, log);
             }
 
             if (job.status !== "active") continue;

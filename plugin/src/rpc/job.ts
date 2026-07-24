@@ -1102,16 +1102,6 @@ export function registerJobRpcs(api: OpenClawPluginApi): void {
     const healthLog = createTaggedLogger(api.logger, "health-check");
     const jobs = await listJobs();
 
-    // Completion notifications for jobs that finished but haven't notified
-    // the originating session. UI still does the chat.inject -- this needs
-    // a live webchat session, so server-side dispatch isn't a fit.
-    const completions: Array<{
-      jobId: string;
-      jobTitle: string;
-      createdBySession: string;
-      summary: string;
-    }> = [];
-
     // Task-level resume nudges: tell an existing worker session to continue
     // (preserves working context, avoids spawning a fresh worker). Drained
     // here and handed to the UI -- the worker resume goes through the
@@ -1126,45 +1116,6 @@ export function registerJobRpcs(api: OpenClawPluginApi): void {
     }> = [];
 
     for (const job of jobs) {
-      if (
-        job.status === "completed" &&
-        job.createdBySession &&
-        !job.orchestrator?.completionNotifiedAt
-      ) {
-        const runs = await listRuns(job.id);
-        const lastDoneRun = [...runs].reverse().find((r) => r.status === "done");
-        const summary = lastDoneRun?.summary ?? "Job completed.";
-
-        // UI side: render the JobCompletionCard via chat.inject. This writes
-        // an assistant-role transcript entry; it shows the card but does
-        // NOT trigger an LLM turn.
-        //
-        // We deliberately do NOT enqueue a server-side completion nudge
-        // here. The natural sessions_spawn / job-tool return path already
-        // delivers a tool result to the calling LLM, which IS a user-role
-        // event that wakes the model. Firing an additional nudge caused
-        // the assistant to duplicate its completion announcement.
-        //
-        // The pendingCompletionDeliveries queue + drainCompletionDeliveries
-        // infrastructure stays in place (see orchestrator.ts) for future
-        // fire-and-forget scenarios where the originating session moved on
-        // before the job finished. Call `enqueueCompletionDelivery(job, ...)`
-        // from that code path to opt in.
-        completions.push({
-          jobId: job.id,
-          jobTitle: job.title,
-          createdBySession: job.createdBySession,
-          summary,
-        });
-
-        job.orchestrator = {
-          ...job.orchestrator,
-          completionNotifiedAt: new Date().toISOString(),
-        };
-        job.updatedAt = new Date().toISOString();
-        await saveJob(job);
-      }
-
       const pendingNudges = (job.orchestrator?.taskResumeNudges ?? []).filter((n) => !n.deliveredAt);
       if (pendingNudges.length > 0) {
         for (const n of pendingNudges) {
@@ -1204,6 +1155,6 @@ export function registerJobRpcs(api: OpenClawPluginApi): void {
 
     // `alerts` retained as empty for one release so older UI bundles that
     // still expect the field do not crash; remove once UI is past v?.?.?.
-    respond(true, { alerts: [], completions, taskResumeAlerts });
+    respond(true, { alerts: [], taskResumeAlerts });
   });
 }

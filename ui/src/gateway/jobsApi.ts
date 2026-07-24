@@ -3059,12 +3059,9 @@ export function useJobHealthCheck() {
 
   // Coordinator resume is now dispatched server-side by the orchestrator
   // (plugin/src/orchestrator.ts) so jobs progress with no browser open.
-  // This hook is kept for two things still client-side:
-  //   1. Completion notifications -- a chat.inject into the originating
-  //      webchat session, which needs a live UI to deliver the message.
-  //   2. Worker-session resume nudges after a gateway restart -- only the
-  //      browser-driven agent RPC has the right channel routing for the
-  //      worker's webchat-shaped sessionKey.
+  // This hook is kept for worker-session resume nudges after a gateway
+  // restart. Only the browser-driven agent RPC has the right channel routing
+  // for the worker's webchat-shaped sessionKey.
   // The `alerts` array is intentionally ignored; older server bundles may
   // still emit it but the server now also fires those resumes itself.
   useEffect(() => {
@@ -3073,13 +3070,7 @@ export function useJobHealthCheck() {
       try {
         const res = await gw.request("job.healthCheck");
         if (!res.ok) return;
-        const { completions, taskResumeAlerts } = res.payload as {
-          completions?: Array<{
-            jobId: string;
-            jobTitle: string;
-            createdBySession: string;
-            summary: string;
-          }>;
+        const { taskResumeAlerts } = res.payload as {
           taskResumeAlerts?: Array<{
             jobId: string;
             jobTitle: string;
@@ -3089,14 +3080,6 @@ export function useJobHealthCheck() {
             reason: string;
           }>;
         };
-
-        for (const c of completions ?? []) {
-          gw.request("chat.inject", {
-            sessionKey: c.createdBySession,
-            message: `**Job complete: ${c.jobTitle}**\n\n${c.summary}`,
-            label: "job-completion",
-          });
-        }
 
         for (const t of taskResumeAlerts ?? []) {
           // Lead with an [[oc:gateway-restart]] marker so the webchat UI can
