@@ -664,22 +664,14 @@ function SkipUpdateDialog({
             <div className="min-w-0 space-y-1">
               <AlertDialogTitle>Skip this update?</AlertDialogTitle>
               <AlertDialogDescription>
-                Easy may remain partially working until this update is completed.
+                Skipping may leave Easy partly updated and cause serious system problems.
               </AlertDialogDescription>
             </div>
           </div>
         </AlertDialogHeader>
-        <div className="rounded-xl border border-amber-500/25 bg-amber-500/5 px-4 py-3 text-sm">
-          <p className="font-semibold text-foreground">
-            We strongly recommend that you do not skip this update.
-          </p>
-          <p className="mt-1 text-muted-foreground">
-            Skipping it may leave Easy partly updated and can seriously damage your system.
-          </p>
-          <p className="mt-3 text-foreground">
-            Your main agent will be told to resume the update from <span className="font-semibold tabular-nums">{from}</span> to <span className="font-semibold tabular-nums">{to}</span> as soon as possible.
-          </p>
-        </div>
+        <p className="text-sm text-muted-foreground">
+          Your main agent will be told to resume <span className="font-semibold tabular-nums text-foreground">{from}</span> <span aria-hidden="true">→</span> <span className="font-semibold tabular-nums text-foreground">{to}</span> as soon as possible.
+        </p>
         {error && (
           <p role="alert" className="text-sm font-medium text-destructive">
             {error}

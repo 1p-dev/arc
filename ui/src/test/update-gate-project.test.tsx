@@ -89,10 +89,8 @@ describe("UpdateGate Project assignment", () => {
     expect(await screen.findByText("Follow the walkthrough now to complete the required update.")).toBeInTheDocument();
     fireEvent.click(await screen.findByRole("button", { name: "Skip update" }));
     const dialog = await screen.findByRole("alertdialog");
-    expect(within(dialog).getByText("Easy may remain partially working until this update is completed.")).toBeInTheDocument();
-    expect(within(dialog).getByText("We strongly recommend that you do not skip this update.")).toBeInTheDocument();
-    expect(within(dialog).getByText("Skipping it may leave Easy partly updated and can seriously damage your system.")).toBeInTheDocument();
-    expect(within(dialog).getByText(/told to resume the update from/)).toBeInTheDocument();
+    expect(within(dialog).getByText("Skipping may leave Easy partly updated and cause serious system problems.")).toBeInTheDocument();
+    expect(within(dialog).getByText(/main agent will be told to resume/)).toBeInTheDocument();
     const keepUpdating = within(dialog).getByRole("button", { name: "Keep updating" });
     const skipUpdate = within(dialog).getByRole("button", { name: "Skip update" });
     expect(keepUpdating).toHaveClass("bg-primary", "text-primary-foreground");
