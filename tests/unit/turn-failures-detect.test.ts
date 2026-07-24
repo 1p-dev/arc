@@ -40,6 +40,20 @@ describe("detectToolFailure — structured details envelope", () => {
     expect(failure?.exploratory).toBe(false);
   });
 
+  it("prefers the structured code over the human error message for media validation", () => {
+    const failure = detectToolFailure({
+      isError: false,
+      details: {
+        status: "error",
+        code: "local_media_path_not_allowed",
+        error: "Local image path is outside the authorised media roots.",
+        errorContext: { kind: "unsupported" },
+      },
+    });
+    expect(failure).not.toBeNull();
+    expect(failure?.exploratory).toBe(true);
+  });
+
   it("reads the envelope from a nested result.details too", () => {
     const failure = detectToolFailure({
       isError: false,
@@ -106,6 +120,32 @@ describe("detectToolFailure — envelope-absent fallback is unchanged", () => {
 
   it("still returns null for a plain successful text result", () => {
     expect(detectToolFailure({ content: [{ type: "text", text: "done, 3 rows updated" }] })).toBeNull();
+  });
+
+  it("suppresses lesson prompts for a thrown structured Workspace media denial", () => {
+    const failure = detectToolFailure({
+      isError: true,
+      result: JSON.stringify({
+        status: "error",
+        code: "workspace_media_access_denied",
+        error: "Workspace media could not be authorised for this chat.",
+      }),
+    });
+    expect(failure).not.toBeNull();
+    expect(failure?.exploratory).toBe(true);
+  });
+
+  it("keeps a staging failure learnable because it may indicate an infrastructure fault", () => {
+    const failure = detectToolFailure({
+      isError: true,
+      result: JSON.stringify({
+        status: "error",
+        code: "workspace_media_stage_failed",
+        error: "Workspace media could not be staged for analysis.",
+      }),
+    });
+    expect(failure).not.toBeNull();
+    expect(failure?.exploratory).toBe(false);
   });
 });
 

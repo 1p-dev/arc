@@ -17,6 +17,7 @@ import {
 } from "./image-tool.helpers.js";
 import {
   applyImageModelConfigDefaults,
+  buildLocalMediaPathErrorResult,
   buildTextToolResult,
   createProtectedMediaSourceReadFile,
   resolveMediaToolLocalRoots,
@@ -282,9 +283,11 @@ export function createImageTool(options?: {
 
   // If model has native vision, images in the prompt are auto-injected
   // so this tool is only needed when image wasn't provided in the prompt
-  const description = options?.modelHasVision
-    ? "Analyze one or more images with a vision model. Use image for a single path/URL, or images for multiple (up to 20). Only use this tool when images were NOT already provided in the user's message. Images mentioned in the prompt are automatically visible to you."
-    : "Analyze one or more images with the configured image model (agents.defaults.imageModel). Use image for a single path/URL, or images for multiple (up to 20). Provide a prompt describing what to analyze.";
+  const description =
+    (options?.modelHasVision
+      ? "Analyze one or more images with a vision model. Use image for a single path/URL, or images for multiple (up to 20). Only use this tool when images were NOT already provided in the user's message. Images mentioned in the prompt are automatically visible to you."
+      : "Analyze one or more images with the configured image model (agents.defaults.imageModel). Use image for a single path/URL, or images for multiple (up to 20). Provide a prompt describing what to analyze.") +
+    " Easy accepts authorized workspace:// links. Put generated scratch media under /tmp/easy.";
 
   const localRoots = resolveMediaToolLocalRoots(options?.workspaceDir, {
     workspaceOnly: options?.fsPolicy?.workspaceOnly === true,
@@ -443,19 +446,32 @@ export function createImageTool(options?: {
               };
         const resolvedPath = isDataUrl ? null : resolvedPathInfo.resolved;
 
-        const media = isDataUrl
-          ? decodeDataUrl(resolvedImage)
-          : sandboxConfig
-            ? await loadWebMedia(resolvedPath ?? resolvedImage, {
-                maxBytes,
-                sandboxValidated: true,
-                readFile: readSourceFile,
-              })
-            : await loadWebMedia(resolvedPath ?? resolvedImage, {
-                maxBytes,
-                localRoots,
-                readFile: readSourceFile,
-              });
+        let media: ReturnType<typeof decodeDataUrl> | Awaited<ReturnType<typeof loadWebMedia>>;
+        try {
+          media = isDataUrl
+            ? decodeDataUrl(resolvedImage)
+            : sandboxConfig
+              ? await loadWebMedia(resolvedPath ?? resolvedImage, {
+                  maxBytes,
+                  sandboxValidated: true,
+                  readFile: readSourceFile,
+                })
+              : await loadWebMedia(resolvedPath ?? resolvedImage, {
+                  maxBytes,
+                  localRoots,
+                  readFile: readSourceFile,
+                });
+        } catch (error) {
+          const pathError = buildLocalMediaPathErrorResult({
+            error,
+            mediaType: "image",
+            reference: imageRawInput,
+          });
+          if (pathError) {
+            return pathError;
+          }
+          throw error;
+        }
         if (media.kind !== "image") {
           throw new Error(`Unsupported media type: ${media.kind}`);
         }

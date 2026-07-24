@@ -81,6 +81,10 @@ export default defineConfig({
         replacement: resolve(__dirname, "../easyclaw/src/plugin-sdk/memory-spaces.ts"),
       },
       {
+        find: /^openclaw\/plugin-sdk\/temp-path$/,
+        replacement: resolve(__dirname, "../easyclaw/src/plugin-sdk/temp-path.ts"),
+      },
+      {
         find: /^openclaw\/plugin-sdk$/,
         replacement: resolve(__dirname, "../easyclaw/dist/plugin-sdk/index.js"),
       },

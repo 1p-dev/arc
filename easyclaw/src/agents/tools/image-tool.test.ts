@@ -806,7 +806,17 @@ describe("image tool implicit imageModel config", () => {
             prompt: "Describe the image.",
             image: imagePath,
           }),
-        ).rejects.toThrow(/Local media path is not under an allowed directory/i);
+        ).resolves.toMatchObject({
+          details: {
+            status: "error",
+            code: "local_media_path_not_allowed",
+            errorContext: {
+              kind: "unsupported",
+              remedy: expect.stringContaining("workspace://"),
+              retriable: false,
+            },
+          },
+        });
 
         const withWorkspace = createRequiredImageTool({ config: cfg, agentDir, workspaceDir });
 
@@ -841,7 +851,12 @@ describe("image tool implicit imageModel config", () => {
         try {
           await expect(
             tool.execute("t2", { prompt: "Describe.", image: outsideImage }),
-          ).rejects.toThrow(/not under an allowed directory/i);
+          ).resolves.toMatchObject({
+            details: {
+              status: "error",
+              code: "local_media_path_not_allowed",
+            },
+          });
         } finally {
           await fs.rm(outsideDir, { recursive: true, force: true });
         }

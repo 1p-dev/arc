@@ -1,0 +1,140 @@
+import { describe, expect, it, vi } from "vitest";
+
+import {
+  parseWorkspaceMediaReference,
+  registerMediaWorkspaceReferenceHooks,
+  rewriteMediaWorkspaceReferences,
+  type WorkspaceMediaReferenceDeps,
+} from "../../plugin/src/media-workspace-references.js";
+
+function createDeps(): WorkspaceMediaReferenceDeps {
+  let sequence = 0;
+  return {
+    read: vi.fn(async (reference) => ({
+      fileName: reference.fileName,
+      content: Buffer.from(reference.relativePath),
+    })),
+    stage: vi.fn(async (file) => `/tmp/easy/staged-${++sequence}-${file.fileName}`),
+    remove: vi.fn(async () => {}),
+  };
+}
+
+describe("workspace media references", () => {
+  it("parses a Workspace link without treating preview query data as a file path", () => {
+    expect(
+      parseWorkspaceMediaReference(
+        "workspace://project-files/jobs/2026/Jul/report/page-1.png?preview=wide",
+      ),
+    ).toEqual({
+      workspaceIdOrSlug: "project-files",
+      relativePath: "jobs/2026/Jul/report/page-1.png",
+      basePath: "jobs/2026/Jul/report",
+      fileName: "page-1.png",
+    });
+  });
+
+  it.each([
+    "workspace://project-files/../secret.png",
+    "workspace://project-files/%2e%2e%2fsecret.png",
+    "workspace://project-files/",
+  ])("rejects invalid or traversing link %s", (value) => {
+    expect(() => parseWorkspaceMediaReference(value)).toThrow("Invalid workspace media reference");
+  });
+
+  it("authorises and stages image references while preserving ordinary URLs", async () => {
+    const deps = createDeps();
+    const context = {
+      agentId: "main",
+      sessionKey: "agent:main:project:alpha",
+      sessionId: "session-1",
+    };
+    const result = await rewriteMediaWorkspaceReferences(
+      "oc_image",
+      {
+        image: "workspace://project-files/jobs/report/cover.png",
+        images: [
+          "https://example.com/reference.png",
+          "workspace://project-files/jobs/report/page-2.png",
+        ],
+        prompt: "Check the layout",
+      },
+      context,
+      deps,
+    );
+
+    expect(result.outcome).toBe("ready");
+    if (result.outcome !== "ready") return;
+    expect(result.params).toMatchObject({
+      image: "/tmp/easy/staged-1-cover.png",
+      images: ["https://example.com/reference.png", "/tmp/easy/staged-2-page-2.png"],
+      prompt: "Check the layout",
+    });
+    expect(deps.read).toHaveBeenNthCalledWith(
+      1,
+      {
+        workspaceIdOrSlug: "project-files",
+        relativePath: "jobs/report/cover.png",
+        basePath: "jobs/report",
+        fileName: "cover.png",
+      },
+      context,
+    );
+  });
+
+  it("returns a structured policy error and removes an earlier staged file on denial", async () => {
+    const deps = createDeps();
+    vi.mocked(deps.read)
+      .mockResolvedValueOnce({ fileName: "first.png", content: Buffer.from("first") })
+      .mockRejectedValueOnce(new Error("workspace_not_found_or_inaccessible"));
+
+    const result = await rewriteMediaWorkspaceReferences(
+      "image",
+      {
+        images: [
+          "workspace://project-files/first.png",
+          "workspace://private/second.png",
+        ],
+      },
+      { sessionKey: "agent:main:project:alpha" },
+      deps,
+    );
+
+    expect(result.outcome).toBe("blocked");
+    if (result.outcome !== "blocked") return;
+    expect(JSON.parse(result.blockReason)).toMatchObject({
+      status: "error",
+      code: "workspace_media_access_denied",
+      errorContext: { kind: "policy", retriable: false },
+    });
+    expect(deps.remove).toHaveBeenCalledWith("/tmp/easy/staged-1-first.png");
+  });
+
+  it("cleans staged files after the analyser finishes", async () => {
+    const deps = createDeps();
+    const handlers = new Map<string, Array<(event: any, context?: any) => any>>();
+    registerMediaWorkspaceReferenceHooks(
+      {
+        on(event, handler) {
+          handlers.set(event, [...(handlers.get(event) ?? []), handler]);
+        },
+      },
+      deps,
+    );
+    const before = handlers.get("before_tool_call")?.[0];
+    const after = handlers.get("after_tool_call")?.[0];
+    expect(before).toBeTypeOf("function");
+    expect(after).toBeTypeOf("function");
+
+    const adjusted = await before?.(
+      {
+        toolName: "pdf",
+        params: { pdf: "workspace://project-files/report.pdf" },
+      },
+      { toolName: "pdf", sessionKey: "agent:main:project:alpha" },
+    );
+    expect(adjusted?.params.pdf).toBe("/tmp/easy/staged-1-report.pdf");
+
+    await after?.({ toolName: "pdf", params: adjusted.params });
+    expect(deps.remove).toHaveBeenCalledWith("/tmp/easy/staged-1-report.pdf");
+  });
+});

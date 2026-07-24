@@ -1,7 +1,9 @@
 import { type Api, type Model } from "@mariozechner/pi-ai";
 import type { OpenClawConfig } from "../../config/config.js";
 import { createAgentProtectedPathPolicy } from "../../infra/agent-protected-path.js";
-import { getDefaultLocalRoots } from "../../media/web-media.js";
+import { POSIX_OPENCLAW_TMP_DIR } from "../../infra/tmp-openclaw-dir.js";
+import { getDefaultLocalRoots, LocalMediaAccessError } from "../../media/web-media.js";
+import { errorResult } from "./common.js";
 import type { ImageModelConfig } from "./image-tool.helpers.js";
 import type { ToolModelConfig } from "./model-config.helpers.js";
 import {
@@ -119,6 +121,30 @@ export function createProtectedMediaSourceReadFile(params: {
     }
     return await readSandboxFile(filePath);
   };
+}
+
+export function buildLocalMediaPathErrorResult(params: {
+  error: unknown;
+  mediaType: "image" | "PDF";
+  reference: string;
+}) {
+  if (
+    !(params.error instanceof LocalMediaAccessError) ||
+    params.error.code !== "path-not-allowed"
+  ) {
+    return null;
+  }
+
+  return errorResult({
+    message: `Local ${params.mediaType} path is outside the authorized media roots.`,
+    kind: "unsupported",
+    remedy: `Use a workspace:// link returned by a Workspace tool, or place generated scratch media under ${POSIX_OPENCLAW_TMP_DIR}.`,
+    retriable: false,
+    details: {
+      code: "local_media_path_not_allowed",
+      reference: params.reference,
+    },
+  });
 }
 
 export function resolvePromptAndModelOverride(

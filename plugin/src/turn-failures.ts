@@ -149,6 +149,10 @@ function coerceErrorKind(value: unknown): string | undefined {
  */
 const ABORT_SYNTHETIC_MESSAGE_REGEX = /^\s*(?:Not run:|Aborted\b)/;
 
+/** Media path validation is actionable input guidance, not a reusable lesson. */
+const NON_LEARNABLE_MEDIA_VALIDATION_REGEX =
+  /\b(?:local_media_path_not_allowed|workspace_media_reference_invalid|workspace_media_access_denied)\b/;
+
 const EXPLORATORY_ERROR_CODES: ReadonlySet<string> = new Set([
   // Resource probes: file/path doesn't exist, search returned nothing.
   // workspace_read_file / workspace_search / context_search / agent_inspect
@@ -162,6 +166,12 @@ const EXPLORATORY_ERROR_CODES: ReadonlySet<string> = new Set([
   // Dependency check during planning: task A depends on B; B isn't done;
   // claim is correctly blocked. Expected during multi-phase orchestration.
   "blocked",
+  // Media validation: the caller should use the authorised Workspace link or
+  // the trusted scratch root named in the remedy. Re-saving that fixed product
+  // contract as a skill lesson creates contradictory notes.
+  "local_media_path_not_allowed",
+  "workspace_media_reference_invalid",
+  "workspace_media_access_denied",
 ]);
 
 export interface FailureDetection {
@@ -214,14 +224,20 @@ export function detectToolFailure(input: {
       summary,
       exploratory:
         TOOL_NOT_FOUND_MESSAGE_REGEX.test(summary) ||
-        ABORT_SYNTHETIC_MESSAGE_REGEX.test(summary),
+        ABORT_SYNTHETIC_MESSAGE_REGEX.test(summary) ||
+        NON_LEARNABLE_MEDIA_VALIDATION_REGEX.test(summary),
     };
   }
   if (input?.error) {
     const summary = summariseError(input.error);
     // A thrown AbortError lands here as a plain error field; same abort
     // synthetic, same classification (see ABORT_SYNTHETIC_MESSAGE_REGEX).
-    return { summary, exploratory: ABORT_SYNTHETIC_MESSAGE_REGEX.test(summary) };
+    return {
+      summary,
+      exploratory:
+        ABORT_SYNTHETIC_MESSAGE_REGEX.test(summary) ||
+        NON_LEARNABLE_MEDIA_VALIDATION_REGEX.test(summary),
+    };
   }
   // Structured details envelope — the authoritative discriminator for tools that
   // RETURN a failure ({status:"error"}) rather than throw. The content/text scan
@@ -244,12 +260,12 @@ export function detectToolFailure(input: {
     const isFailureStatus = status === "error" || status === "timeout";
     if (errorKind || isFailureStatus) {
       const code =
-        typeof envelope.error === "string"
-          ? envelope.error
+        typeof envelope.code === "string"
+          ? envelope.code
           : typeof envelope.error?.code === "string"
             ? envelope.error.code
-            : typeof envelope.code === "string"
-              ? envelope.code
+            : typeof envelope.error === "string"
+              ? envelope.error
               : "";
       // "missing" (unloaded/unknown tool) is owned by the loop tracker — keep it
       // exploratory so it does not also fire the save-the-lesson hint, matching
@@ -267,12 +283,12 @@ export function detectToolFailure(input: {
   if (result && typeof result === "object" && !Array.isArray(result)) {
     const r = result as any;
     if (r.status === "error" || r.error || r.isError === true) {
-      const code = typeof r.error === "string"
-        ? r.error
+      const code = typeof r.code === "string"
+        ? r.code
         : typeof r.error?.code === "string"
           ? r.error.code
-          : typeof r.code === "string"
-            ? r.code
+          : typeof r.error === "string"
+            ? r.error
             : "";
       return {
         summary: summariseError(r.error?.message ?? r.message ?? r.error ?? r),
@@ -299,7 +315,12 @@ export function detectToolFailure(input: {
       .join("\n");
   }
   if (text && /^\s*error\b|unexpected EOF|command not found|permission denied|connection refused|HTTP\/[\d.]+\s+[45]\d\d|\(Command exited with code [^0]/i.test(text)) {
-    return { summary: summariseError(text), exploratory: TOOL_NOT_FOUND_MESSAGE_REGEX.test(text) };
+    return {
+      summary: summariseError(text),
+      exploratory:
+        TOOL_NOT_FOUND_MESSAGE_REGEX.test(text) ||
+        NON_LEARNABLE_MEDIA_VALIDATION_REGEX.test(text),
+    };
   }
   // "Tool X not found" on its own doesn't match the shell-error markers above,
   // but it IS a failure the loop tracker must see surfaced as exploratory.
@@ -310,6 +331,9 @@ export function detectToolFailure(input: {
   // non-run, not a success -- classify it exploratory so the success-after-
   // failure hint cannot fire on it.
   if (text && ABORT_SYNTHETIC_MESSAGE_REGEX.test(text)) {
+    return { summary: summariseError(text), exploratory: true };
+  }
+  if (text && NON_LEARNABLE_MEDIA_VALIDATION_REGEX.test(text)) {
     return { summary: summariseError(text), exploratory: true };
   }
   return null;

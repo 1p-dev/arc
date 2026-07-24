@@ -12,6 +12,7 @@ import {
 } from "./image-tool.helpers.js";
 import {
   applyImageModelConfigDefaults,
+  buildLocalMediaPathErrorResult,
   buildTextToolResult,
   createProtectedMediaSourceReadFile,
   resolveModelFromRegistry,
@@ -303,7 +304,7 @@ export function createPdfTool(options?: {
   });
 
   const description =
-    "Analyze one or more PDF documents with a model. Supports native PDF analysis for Anthropic and Google models, with text/image extraction fallback for other providers. Use pdf for a single path/URL, or pdfs for multiple (up to 10). Provide a prompt describing what to analyze.";
+    "Analyze one or more PDF documents with a model. Supports native PDF analysis for Anthropic and Google models, with text/image extraction fallback for other providers. Use pdf for a single path/URL, or pdfs for multiple (up to 10). Provide a prompt describing what to analyze. Easy accepts authorized workspace:// links. Put generated scratch media under /tmp/easy.";
 
   return {
     label: "PDF",
@@ -449,17 +450,30 @@ export function createPdfTool(options?: {
                 : resolvedPdf,
             };
 
-        const media = sandboxConfig
-          ? await loadWebMediaRaw(resolvedPathInfo.resolved, {
-              maxBytes,
-              sandboxValidated: true,
-              readFile: readSourceFile,
-            })
-          : await loadWebMediaRaw(resolvedPathInfo.resolved, {
-              maxBytes,
-              localRoots,
-              readFile: readSourceFile,
-            });
+        let media: Awaited<ReturnType<typeof loadWebMediaRaw>>;
+        try {
+          media = sandboxConfig
+            ? await loadWebMediaRaw(resolvedPathInfo.resolved, {
+                maxBytes,
+                sandboxValidated: true,
+                readFile: readSourceFile,
+              })
+            : await loadWebMediaRaw(resolvedPathInfo.resolved, {
+                maxBytes,
+                localRoots,
+                readFile: readSourceFile,
+              });
+        } catch (error) {
+          const pathError = buildLocalMediaPathErrorResult({
+            error,
+            mediaType: "PDF",
+            reference: pdfRaw,
+          });
+          if (pathError) {
+            return pathError;
+          }
+          throw error;
+        }
 
         if (media.kind !== "document") {
           // Check MIME type more specifically
