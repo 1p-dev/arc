@@ -193,6 +193,61 @@ describe("guardSessionManager transcript updates", () => {
     expect(JSON.stringify(updates[0])).not.toContain("private model-facing envelope");
   });
 
+  it("broadcasts typed provenance and team-chat metadata for a mid-turn projection", () => {
+    const updates: SessionTranscriptUpdate[] = [];
+    listeners.push(onSessionTranscriptUpdate((update) => updates.push(update)));
+
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "openclaw-mid-turn-team-chat-push-"));
+    cleanupPaths.push(dir);
+    const raw = SessionManager.create(dir, dir);
+    raw.appendMessage({ role: "user", content: "initial turn", timestamp: 1 });
+    const sm = guardSessionManager(raw, {
+      agentId: "main",
+      sessionKey: "agent:main:main",
+    });
+
+    sm.appendCustomMessageEntry(
+      "openclaw.mid_turn_message",
+      "[Team chat: message from agent \"general\", not the operator]",
+      false,
+      {
+        source: "user",
+        displayText: "The teammate replied.",
+        inputProvenance: {
+          kind: "inter_session",
+          sourceSessionKey: "agent:general:worker",
+          sourceTool: "oc_agent_chat",
+        },
+        teamChat: {
+          threadId: "thread-1",
+          fromAgentId: "general",
+          fromSessionKey: "agent:general:worker",
+          toAgentId: "main",
+          toSessionKey: "agent:main:main",
+          deliveryMode: "wake",
+          direction: "incoming",
+          runId: "target-run-1",
+        },
+      },
+    );
+
+    expect(updates).toHaveLength(1);
+    expect(updates[0]?.message).toMatchObject({
+      role: "user",
+      content: "The teammate replied.",
+      provenance: {
+        kind: "inter_session",
+        sourceSessionKey: "agent:general:worker",
+        sourceTool: "oc_agent_chat",
+      },
+      teamChat: {
+        direction: "incoming",
+        runId: "target-run-1",
+      },
+    });
+    expect(JSON.stringify(updates[0])).not.toContain("[Team chat:");
+  });
+
   it("broadcasts exact sequences after a new disk session performs its initial flush", () => {
     const updates: SessionTranscriptUpdate[] = [];
     listeners.push(onSessionTranscriptUpdate((update) => updates.push(update)));

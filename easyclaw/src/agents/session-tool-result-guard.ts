@@ -14,6 +14,8 @@ import { emitSessionTranscriptUpdate } from "../sessions/transcript-events.js";
 import {
   readDisplayedMidTurnText,
   readMidTurnClientMessageId,
+  readMidTurnInputProvenance,
+  readMidTurnTeamChatRecord,
 } from "../sessions/transcript-records.js";
 import {
   getSessionTranscriptSeqForEntry,
@@ -368,6 +370,8 @@ export function installSessionToolResultGuard(
     const customRecord = { customType, details };
     const displayText = readDisplayedMidTurnText(customRecord);
     const clientMessageId = readMidTurnClientMessageId(customRecord);
+    const inputProvenance = readMidTurnInputProvenance(customRecord);
+    const teamChat = readMidTurnTeamChatRecord(customRecord);
     const sessionFile = sessionManager.getSessionFile();
     if (displayText && sessionFile) {
       const messageSeq = getSessionTranscriptSeqForEntry(sessionManager, messageId);
@@ -387,6 +391,8 @@ export function installSessionToolResultGuard(
           content: displayText,
           timestamp,
           ...(clientMessageId ? { clientMessageId } : {}),
+          ...(inputProvenance ? { provenance: inputProvenance } : {}),
+          ...(teamChat ? { teamChat } : {}),
         },
         messageId,
         ...(messageSeq === undefined ? {} : { messageSeq }),
