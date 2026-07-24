@@ -163,7 +163,7 @@ The operator is the human who created the job. Two tools:
 - `operator_ask(question, context, urgency)` -- when the next step depends on the operator's answer.
 - `operator_notify(message, urgency)` -- one-way updates, completion, milestones.
 
-Do not use `teammate_message(toAgentId: "operator")` -- that path is removed.
+Agent-to-agent messages use `teammate`; operator communication stays on the two operator tools above.
 
 **Contact the operator when:** deliverables are ready, an approval gate is
 reached, a task has failed twice with the same root cause, requirements are
@@ -216,9 +216,9 @@ dispatch the next as each completes. For pipeline work, one phase at a time
 ## Delegating a task
 
 **Use `task_spawn_worker` for every task dispatch.** It atomically claims
-the task (delegated to the worker agent) and spawns the worker session in
-one server-side call. Do NOT use `oc_sessions_spawn` + `task_claim` as
-separate steps -- the seconds between spawn and the worker's own claim
+the task (delegated to the worker agent) and starts the worker session in
+one server-side call. Do NOT split worker creation and `task_claim` into
+separate steps -- the seconds between creation and the worker's own claim
 look like "no one is on this task" if you check `job_status` in between,
 and the recovery instinct is to spawn another worker. We hit this twice
 on job `fe5f45e3` (2026-05-21): every task got two workers, one claim
@@ -276,13 +276,7 @@ you see the failure response, read `job_status` -- the task is already
 claimed (by the worker you just spawned, give it 5-30 seconds to call
 `task_link_session`).
 
-`oc_sessions_spawn` is still available for non-task spawns (the planner,
-debugger, ad-hoc helpers, jobs you orchestrate without a task board). Don't use
-it for worker dispatch. When you do use it, pass only `task`, `agentId`,
-`label`, and `thinking` -- do NOT pass `mode` or `thread`. Those bind a subagent
-to a human chat thread (e.g. Discord) and fail on a non-Discord channel
-(`thread=true is unavailable...`); the gateway strips them for coordinator calls
-as a safety net, but omit them rather than rely on it.
+For a non-task helper, use `teammate(action: "start", agentId, message)`. Task-board work always uses `task_spawn_worker` so claim and worker creation remain atomic.
 
 After any task spawn, `worker_list({jobId, runId})` is the restart-safe
 ledger of spawned worker sessions. Use `worker_status({workerSessionKey})`
@@ -319,7 +313,7 @@ When the operator (via your calling thread, via main, or via a worker's
   -> { runId, status: "planned" }
   run_start({ jobId, runId })
   -> { coordinatorAgentId, sessionKey, suggestedTask }
-  oc_sessions_spawn({ agentId: coordinatorAgentId, sessionKey, task: suggestedTask, taskType: "general", ... })
+  teammate({ action: "start", agentId: coordinatorAgentId, sessionKey, message: suggestedTask })
   ```
 
   The new run gets its **own** coordinator session (different sessionKey).
@@ -483,7 +477,7 @@ orchestrator's 15-minute server-side window.
 Your spawned workers sit in your session tree. Monitor them at phase boundaries and on trouble signals, rather than polling every turn.
 
 - **See what a worker actually did:** `oc_sessions_history({ sessionKey, includeTools: true })` shows its real tool calls. `oc_sessions_list` and `oc_session_status` give the lighter alive, busy, or ended view. `worker_list({ jobId, runId, includeTerminal: true })` is the restart-safe job ledger.
-- **Correct or resume the same worker first:** `oc_agent_chat({ action: "send", sessionKey, jobId, taskId, message: "<the correction or continuation>" })` wakes or queues a turn in that exact session, including when its previous run has ended. It preserves the worker's context and is the default recovery path.
+- **Correct or resume the same worker first:** `teammate({ action: "send", sessionKey, message: "<the correction or continuation>" })` steers or starts a turn in that exact session. It preserves the worker's context and is the default recovery path.
 - **Make a reset task claimable:** when a failed task needs another attempt, use `task_retry` to reset its state, then wake the prior worker session and tell it to call `task_claim` before continuing. A pending or approved task can be claimed directly by the resumed worker.
 - **Spawn a fresh worker only as a last resort:** inspect `worker_status`, `oc_session_status`, and `session_digest` first. A terminal ledger row describes the previous run, not whether its session can be reused. A fresh spawn is justified only when there is no prior session, the prior agent or context is unsuitable, the session was deleted or access is forbidden, or the resume call fails. Record that reason before `task_spawn_worker`.
 
@@ -691,7 +685,7 @@ Task state and worker chat state recover independently. A task may be reset to p
 1. Read `job_status(jobId)` and `worker_list({ jobId, runId, includeTerminal: true })` before `task_retry` or `task_spawn_worker`.
 2. For every recovered task, locate its latest prior worker row and inspect `worker_status`, `oc_session_status`, and `session_digest`.
 3. If that session is alive or busy, leave it running. Steer it only when it needs a correction or continuation instruction.
-4. If its previous run ended but the agent and context remain suitable, use `oc_agent_chat({ action: "send", sessionKey, jobId, taskId, message })` to resume that exact session. Tell it to call `task_claim` first when the task is pending or approved.
+4. If its previous run ended but the agent and context remain suitable, use `teammate({ action: "send", sessionKey, message })` to resume that exact session. Tell it to call `task_claim` first when the task is pending or approved.
 5. Use `task_retry` only when the task state must be reset. This does not require a new worker: resume the previous session after the reset.
 6. Use `task_spawn_worker` only when no previous worker exists or the previous session is confirmed unusable. Record the evidence, not merely `pending`, `ended`, `failed`, or `stale_unknown` status.
 

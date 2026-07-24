@@ -1,6 +1,6 @@
 ---
 name: academic-deep-research
-description: Transparent, rigorous research with full methodology — not a black-box API wrapper. Conducts exhaustive investigation through mandated 2-cycle research per theme, APA 7th citations, evidence hierarchy, and 3 user checkpoints. Self-contained using native Easy tools (web_search, web_fetch, sessions_spawn). Use for literature reviews, competitive intelligence, or any research requiring academic rigor and reproducibility.
+description: Transparent, rigorous research with full methodology — not a black-box API wrapper. Conducts exhaustive investigation through mandated 2-cycle research per theme, APA 7th citations, evidence hierarchy, and 3 user checkpoints. Self-contained using native Easy tools (web_search, web_fetch, teammate). Use for literature reviews, competitive intelligence, or any research requiring academic rigour and reproducibility.
 homepage: https://github.com/kesslerio/academic-deep-research-clawhub-skill
 metadata:
   openclaw:
@@ -28,7 +28,7 @@ Use `/research` or trigger this skill when:
 |------|---------|---------------|
 | `web_search` | Broad context gathering | `count=20` for comprehensive coverage |
 | `web_fetch` | Deep extraction from specific sources | Use for detailed page analysis |
-| `sessions_spawn` | Parallel research tracks | For investigating multiple themes simultaneously |
+| `teammate` | Parallel research tracks | Start separate researcher chats and receive explicit results |
 | `memory_search` / `memory_get` | Cross-reference prior knowledge | Check MEMORY.md for related context |
 
 ## Core Structure (Three Stop Points)
@@ -387,7 +387,7 @@ Smith, R. (2020). Protein requirements for muscle preservation during
 
 ## Parallel Research Strategy
 
-For independent themes, use `sessions_spawn` to research in parallel. This is appropriate when themes don't depend on each other's findings.
+For independent themes, use `teammate(action:"start")` to start separate researcher chats. This is appropriate when themes do not depend on each other's findings.
 
 ### When to Use Parallel Research
 - Themes investigate distinct aspects (e.g., "market landscape" vs "technical capabilities")
@@ -397,34 +397,37 @@ For independent themes, use `sessions_spawn` to research in parallel. This is ap
 
 ### Parallel Research Workflow
 
-**Step 1: Spawn Sub-Agents for Each Theme**
+**Step 1: Start a Researcher Chat for Each Theme**
 
 ```
 Theme A (Market Landscape):
-→ sessions_spawn(
-    taskType="research",
-    task="Research AI coding assistant market landscape. Complete 2 cycles:
+→ teammate(
+    action="start",
+    agentId="researcher",
+    message="Research AI coding assistant market landscape. Complete 2 cycles:
     Cycle 1: web_search count=20 on market share, key players, trends.
     Analyze findings, identify gaps.
     Cycle 2: web_fetch on top 5 sources, deep dive on contradictions.
-    Return: Key findings, confidence levels, gaps remaining, source list."
+    Return key findings, confidence levels, gaps remaining, and the source list with teammate(action=send) to this incoming message's fromSessionKey. Include this message's replyId in replyTo if useful."
   )
 
 Theme B (Security):
-→ sessions_spawn(
-    taskType="research",
-    task="Research security & compliance for AI coding assistants. Complete 2 cycles:
+→ teammate(
+    action="start",
+    agentId="researcher",
+    message="Research security & compliance for AI coding assistants. Complete 2 cycles:
     Cycle 1: web_search count=20 on SOC 2, HIPAA, data handling.
     Analyze findings, identify gaps.
     Cycle 2: web_fetch on security whitepapers, compliance docs.
-    Return: Key findings, confidence levels, gaps remaining, source list."
+    Return key findings, confidence levels, gaps remaining, and the source list with teammate(action=send) to this incoming message's fromSessionKey. Include this message's replyId in replyTo if useful."
   )
 ```
-(`taskType` is required on every `sessions_spawn`; research sub-agents use `"research"` so they get a reasoning-strong model.)
+
+Each start returns a canonical `sessionKey` and cosmetic `replyId`. Keep both for inspection and optional correlation. Delivery and replies route only by session key.
 
 **Step 2: Synthesize Results**
 
-When all sub-agents complete, integrate their findings:
+When all researcher chats explicitly return their results, integrate their findings:
 - Combine key findings from each theme
 - Identify cross-theme patterns and contradictions
 - Normalize confidence levels across sub-agents

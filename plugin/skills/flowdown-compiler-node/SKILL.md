@@ -90,10 +90,10 @@ The lifecycle:
 ## Drive claw-code
 
 Drive claw through the **`claw-code` skill — its Pattern 2
-(`sessions_spawn` + `cli_mirror`)** for this minutes-long run. That skill
+(`teammate` + `cli_mirror`)** for this minutes-long run. That skill
 owns *how* to invoke claw (the `OPENAI_*` env vars, `--model openai/proxy`,
-`--dangerously-skip-permissions`, live streaming, the no-poll completion
-handoff). Don't restate any of that here — load it and follow it.
+`--dangerously-skip-permissions`, live streaming, and the explicit teammate
+result). Don't restate any of that here — load it and follow it.
 
 What's compile-specific is the **prompt** and the **read-list**. `claw`
 cannot load Easy skills; it only reads files you point it at, in a
@@ -112,18 +112,16 @@ fresh context, so the read-list IS its entire knowledge:
 Resolve `<runtime>` once: `find / -path '*/flowdown/runtime/js/lib/CATALOGUE.md' 2>/dev/null | head -1`. Hand claw this prompt, wrapped in the claw-code Pattern 2 invocation:
 
 ```
-sessions_spawn {
-  task: "Run claw via the claw-code Pattern 2 cli_mirror invocation (it owns the env vars, --model openai/proxy, --dangerously-skip-permissions, --output-format json), cd'd into <flow-dir>, with this prompt:\n\n'Read these files first, in order: <basePath>/plan.md (the spec — implement exactly this), <runtime>/lib/CATALOGUE.md, every file under <runtime>/lib/examples/approval-request/ (the reference shape to copy), and FLOW.md. Then write a v5 Flowdown artifact as SEPARATE files, mirroring the reference layout — NOT one monolithic file, and do NOT collapse artifact.mjs into a thin shim that re-exports one big module: artifact.mjs (orchestration / wake-loop ONLY — the dispatch and primitive wiring live here directly), business-logic.mjs (pure rules — validation, formatting, decisions), a dedicated module per external IO surface (e.g. accounting-api.mjs / tickets-api.mjs / email-io is NOT allowed — use HumanConversation for email), business-logic.test.mjs (unit tests for the pure rules), and scenarios.test.mjs (drive the artifact through the primitives test hooks — ScenarioRunner from flowdown-runtime/scenario-runner, or AgentConversation.__test.feed + resetConversationTestState directly). Import primitives as bare specifiers (flowdown-runtime/inbound, /conversation, /state, /fanout). Route inbound via normaliseInbound + an AgentConversation router — never regex on text. Then run node business-logic.test.mjs AND node scenarios.test.mjs; fix and re-run until BOTH pass with zero failures. IMPORTANT: the bash tool timeout is in MILLISECONDS — for node test runs omit the timeout (it then runs unbounded) or pass at least 120000; NEVER pass a small number like 10 or 30 (that means 10ms/30ms and the command is killed instantly, which makes you loop and hang). Once both test files report zero failures, you are done — exit; do not keep re-running.'\n\nReport: claw exit status, files changed, and the final test output from the JSON envelope. One run only — do not loop.",
-  taskType: "coding",
-  label: "claw: compile <flow-name>",
-  model: "anthropic/claude-haiku-4-5-20251001",
-  runTimeoutSeconds: 1800
+teammate {
+  action: "start",
+  agentId: "coder",
+  message: "Run claw via the claw-code Pattern 2 cli_mirror invocation (it owns the env vars, --model openai/proxy, --dangerously-skip-permissions, --output-format json), cd'd into <flow-dir>, with this prompt:\n\n'Read these files first, in order: <basePath>/plan.md (the spec — implement exactly this), <runtime>/lib/CATALOGUE.md, every file under <runtime>/lib/examples/approval-request/ (the reference shape to copy), and FLOW.md. Then write a v5 Flowdown artifact as SEPARATE files, mirroring the reference layout — NOT one monolithic file, and do NOT collapse artifact.mjs into a thin shim that re-exports one big module: artifact.mjs (orchestration / wake-loop ONLY — the dispatch and primitive wiring live here directly), business-logic.mjs (pure rules — validation, formatting, decisions), a dedicated module per external IO surface (e.g. accounting-api.mjs / tickets-api.mjs / email-io is NOT allowed — use HumanConversation for email), business-logic.test.mjs (unit tests for the pure rules), and scenarios.test.mjs (drive the artifact through the primitives test hooks — ScenarioRunner from flowdown-runtime/scenario-runner, or AgentConversation.__test.feed + resetConversationTestState directly). Import primitives as bare specifiers (flowdown-runtime/inbound, /conversation, /state, /fanout). Route inbound via normaliseInbound + an AgentConversation router — never regex on text. Then run node business-logic.test.mjs AND node scenarios.test.mjs; fix and re-run until BOTH pass with zero failures. IMPORTANT: the bash tool timeout is in MILLISECONDS — for node test runs omit the timeout (it then runs unbounded) or pass at least 120000; NEVER pass a small number like 10 or 30 (that means 10ms/30ms and the command is killed instantly, which makes you loop and hang). Once both test files report zero failures, you are done — exit; do not keep re-running.'\n\nWhen finished, send one teammate(action=send) result to this incoming message's fromSessionKey. Report the claw exit status, files changed, and final test output; include this message's replyId in replyTo if useful. One run only — do not loop."
 }
 ```
 
-`sessions_spawn` returns a run id immediately. End your turn; when the
-subagent finishes you receive a completion handoff with claw's result.
-Then move to Verify.
+`teammate` returns a canonical `sessionKey` and cosmetic `replyId` immediately.
+When the coder explicitly sends its result back, move to Verify. Do not infer
+completion from its final assistant text.
 
 Plan's `## Primitives` and `## Scenarios` sections tell claw-code which
 primitives and which behavioural cases to implement — they're in

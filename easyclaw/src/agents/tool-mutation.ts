@@ -6,6 +6,7 @@ const MUTATING_TOOL_NAMES = new Set([
   "bash",
   "process",
   "message",
+  "teammate",
   "sessions_send",
   "agent_chat",
   "cron",
@@ -110,6 +111,7 @@ export function isMutatingToolCall(toolName: string, args: unknown): boolean {
     case "exec":
     case "bash":
     case "sessions_send":
+    case "teammate":
       return true;
     case "agent_chat":
       return action == null || (action !== "status" && action !== "wait");

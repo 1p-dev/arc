@@ -9,6 +9,7 @@ export type MessagingToolSend = {
 };
 
 const CORE_MESSAGING_TOOLS = new Set([
+  "teammate",
   "agent_chat",
   "oc_agent_chat",
   "sessions_send",
@@ -32,6 +33,9 @@ export function isMessagingToolSendAction(
   const action = typeof args.action === "string" ? args.action.trim() : "";
   if (toolName === "sessions_send" || toolName === "oc_sessions_send") {
     return true;
+  }
+  if (toolName === "teammate") {
+    return action === "start" || action === "send";
   }
   if (toolName === "agent_chat" || toolName === "oc_agent_chat") {
     return !action || action === "send" || action === "post";

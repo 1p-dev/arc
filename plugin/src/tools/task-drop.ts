@@ -1,7 +1,7 @@
 import { TaskDropInput } from "../tool-schemas.js";
 import { appendActivity, buildActivity, getJob, listTasks, recordTaskSession, saveJob, updateTaskFields } from "../registry.js";
 import { getTaggedLogger } from "../log.js";
-import { type SubagentRunFn, wakeCoordinatorForTaskEvent } from "../coordinator-wake.js";
+import { type SessionInputDeliverFn, wakeCoordinatorForTaskEvent } from "../coordinator-wake.js";
 import { authoriseTaskMutation, refusedContent } from "./task-authorise.js";
 import { clearWorkerInFlight } from "./worker-inflight-tracker.js";
 import { markWorkerTerminal, workerCancellationRequested } from "../worker-ledger.js";
@@ -25,7 +25,7 @@ const log = getTaggedLogger("task-drop");
  * Unlike task_fail, this does NOT send an operator alert -- a dropped
  * task is an intentional orchestration decision, not an error condition.
  */
-export function createTaskDropTool(agentId?: string, ctxSessionKey?: string, subagentRun?: SubagentRunFn) {
+export function createTaskDropTool(agentId?: string, ctxSessionKey?: string, sessionInputDeliver?: SessionInputDeliverFn) {
   return {
     name: "task_drop",
     label: "Drop Task",
@@ -106,7 +106,7 @@ export function createTaskDropTool(agentId?: string, ctxSessionKey?: string, sub
         eventType: "dropped",
         reason,
         workerSessionKey: ctxSessionKey,
-        subagentRun,
+        sessionInputDeliver,
         logger: log,
       });
 

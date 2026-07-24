@@ -801,6 +801,8 @@ describe("message-converter team-chat identity", () => {
       toSessionKey: "agent:researcher:main",
       deliveryMode: "wake" as const,
       direction: "outgoing" as const,
+      replyId: "reply-live",
+      replyTo: ["reply-parent-a", "reply-parent-b"],
       runId: "target-run",
     };
     const preview = convertToThreadMessages([
@@ -822,6 +824,10 @@ describe("message-converter team-chat identity", () => {
     ]);
 
     expect(preview[0]?.id).toBe(durable[0]?.id);
+    expect(preview[0]?.metadata?.custom?.teamChat).toMatchObject({
+      replyId: "reply-live",
+      replyTo: ["reply-parent-a", "reply-parent-b"],
+    });
   });
 
   it("never emits duplicate ids when a preview and its durable row coexist", () => {

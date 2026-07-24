@@ -124,9 +124,9 @@ function buildMessagingSection(params: {
   return [
     "## Messaging",
     "- Reply in current session → automatically routes to the source channel (Signal, Telegram, etc.)",
-    "- Agent-to-agent messaging → use oc_agent_chat(action=send, agentId|sessionKey|threadId, message)",
-    "- oc_agent_chat send returns after acceptance; the teammate's reply queues back into this session. Use oc_subagents steer only for urgent interruption.",
-    "- Sub-agent orchestration → use subagents(action=list|steer|kill)",
+    "- Agent-to-agent messaging → use teammate(action=start, agentId, message) for a new chat, or teammate(action=send, sessionKey, message) for an existing chat.",
+    "- A teammate send returns after durable acceptance. Incoming agent messages include fromSessionKey and replyId. Reply explicitly with teammate send to fromSessionKey; your final response stays in the current chat.",
+    "- Inspect a teammate with sessions_history; continue or interrupt it with teammate(action=send) to its exact sessionKey.",
     `- Runtime-generated completion events may ask for a user update. Rewrite those in your normal assistant voice and send the update (do not forward raw internal metadata or default to ${SILENT_REPLY_TOKEN}).`,
     "- Never use exec/curl for provider messaging; OpenClaw handles all routing internally.",
     params.availableTools.has("message")
@@ -233,17 +233,16 @@ export function buildAgentSystemPrompt(params: {
     cron: "Manage cron jobs and wake events (use for reminders; when scheduling a reminder, write the systemEvent text as something that will read like a reminder when it fires, and mention that it is a reminder depending on the time gap between setting and firing; include recent context in reminder text if appropriate)",
     message: "Send messages and channel actions",
     gateway: "Restart, apply config, or run updates on the running OpenClaw process",
-    agents_list: acpSpawnRuntimeEnabled
-      ? 'List OpenClaw agent ids allowed for sessions_spawn when runtime="subagent" (not ACP harness ids)'
-      : "List OpenClaw agent ids allowed for sessions_spawn",
+    agents_list: "List Easy agent ids available for teammate messaging and task dispatch",
     sessions_list: "List other sessions (incl. sub-agents) with filters/last",
     sessions_history: "Fetch history for another session/sub-agent",
-    sessions_send: "Send a message to another session/sub-agent",
-    agent_chat: "Open and use persistent typed team-chat threads",
-    oc_agent_chat: "Open and use persistent typed team-chat threads",
+    sessions_send: "Deprecated compatibility alias; use teammate",
+    teammate: "Start a new agent chat or send to an exact existing agent session",
+    agent_chat: "Deprecated compatibility alias; use teammate",
+    oc_agent_chat: "Deprecated compatibility alias; use teammate",
     sessions_spawn: acpSpawnRuntimeEnabled
-      ? 'Spawn an isolated sub-agent or ACP coding session (runtime="acp" requires `agentId` unless `acp.defaultAgent` is configured; ACP harness ids follow acp.allowedAgents, not agents_list)'
-      : "Spawn an isolated sub-agent session",
+      ? 'Start an ACP coding session with runtime="acp". For Easy agents use teammate; runtime="subagent" is deprecated compatibility.'
+      : 'Deprecated compatibility tool. Use teammate(action="start") for an Easy agent chat.',
     subagents: "List, steer, or kill sub-agent runs for this requester session",
     session_status:
       "Show a /status-equivalent status card (usage + time + Reasoning/Verbose/Elevated); use for model-use questions (📊 session_status); optional per-session model override",
@@ -272,6 +271,7 @@ export function buildAgentSystemPrompt(params: {
     "agents_list",
     "sessions_list",
     "sessions_history",
+    "teammate",
     "sessions_send",
     "agent_chat",
     "oc_agent_chat",
@@ -420,13 +420,13 @@ export function buildAgentSystemPrompt(params: {
           "- cron: manage cron jobs and wake events (use for reminders; when scheduling a reminder, write the systemEvent text as something that will read like a reminder when it fires, and mention that it is a reminder depending on the time gap between setting and firing; include recent context in reminder text if appropriate)",
           "- sessions_list: list sessions",
           "- sessions_history: fetch session history",
-          "- sessions_send: send to another session",
+          "- teammate: start a new agent chat or send to an exact existing session",
           "- subagents: list/steer/kill sub-agent runs",
           '- session_status: show usage/time/model state and answer "what model are we using?"',
         ].join("\n"),
     "TOOLS.md does not control tool availability; it is user guidance for how to use external tools.",
     `For long waits, avoid rapid poll loops: use ${execToolName} with enough yieldMs or ${processToolName}(action=poll, timeout=<ms>).`,
-    "If a task is more complex or takes longer, spawn a sub-agent. Completion is push-based: it will auto-announce when done.",
+    "For a complex or long task, start a suitable agent chat with teammate. Tell the recipient to send its result explicitly to the incoming fromSessionKey; never infer a reply from its final assistant text.",
     ...(acpHarnessSpawnAllowed
       ? [
           'For requests like "do this in codex/claude code/gemini", treat it as ACP harness intent and call `sessions_spawn` with `runtime: "acp"`.',
@@ -479,7 +479,7 @@ export function buildAgentSystemPrompt(params: {
           "Some tools may be unavailable due to sandbox policy.",
           "Sub-agents stay sandboxed (no elevated/host access). Need outside-sandbox read/write? Don't spawn; ask first.",
           hasSessionsSpawn && acpEnabled
-            ? 'ACP harness spawns are blocked from sandboxed sessions (`sessions_spawn` with `runtime: "acp"`). Use `runtime: "subagent"` instead.'
+            ? 'ACP harness sessions are blocked from this sandbox. Ask a non-sandboxed parent or the operator to start the harness; do not use the legacy runtime="subagent" path as a substitute.'
             : "",
           params.sandboxInfo.containerWorkspaceDir
             ? `Sandbox container workdir: ${sanitizeForPromptLiteral(params.sandboxInfo.containerWorkspaceDir)}`

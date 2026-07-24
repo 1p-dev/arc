@@ -32,6 +32,7 @@ import { createSessionsSpawnTool } from "./tools/sessions-spawn-tool.js";
 import { createSessionsYieldTool } from "./tools/sessions-yield-tool.js";
 import { createSubagentsTool } from "./tools/subagents-tool.js";
 import { createSummariseFileTool } from "./tools/summarise-file-tool.js";
+import { createTeammateTool } from "./tools/teammate-tool.js";
 import { createTimerTool } from "./tools/timer-tool.js";
 import { createTtsTool } from "./tools/tts-tool.js";
 import { createWebFetchTool, createWebSearchTool } from "./tools/web-tools.js";
@@ -263,6 +264,22 @@ export function createOpenClawTools(
       config: resolvedConfig,
       callGateway: openClawToolsDeps.callGateway,
     }),
+    createTeammateTool({
+      agentSessionKey: options?.agentSessionKey,
+      teamChatChain: options?.teamChatChain,
+      agentChannel: options?.agentChannel,
+      agentAccountId: options?.agentAccountId,
+      agentTo: options?.agentTo,
+      agentThreadId: options?.agentThreadId,
+      agentGroupId: options?.agentGroupId,
+      agentGroupChannel: options?.agentGroupChannel,
+      agentGroupSpace: options?.agentGroupSpace,
+      workspaceDir: spawnWorkspaceDir,
+      sandboxed: options?.sandboxed,
+      config: resolvedConfig,
+      loadConfig: loadTeamChatConfig,
+      callGateway: openClawToolsDeps.callGateway,
+    }),
     createSessionsSendTool({
       agentSessionKey: options?.agentSessionKey,
       teamChatChain: options?.teamChatChain,
@@ -367,6 +384,7 @@ export function createOpenClawTools(
     "connections",
     "summarise_file",
     "timer",
+    "teammate",
   ]);
   for (const tool of tools) {
     if (!KEEP_NAMES.has(tool.name)) {

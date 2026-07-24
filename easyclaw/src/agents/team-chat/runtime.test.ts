@@ -117,49 +117,83 @@ describe("agent chat runtime", () => {
     expect(listPendingTeamChatPosts("agent:researcher:main")).toEqual([]);
   });
 
-  it("returns after first-contact acceptance even when legacy wait inputs are present", async () => {
-    const thread = openPair();
-    const gateway = vi.fn();
-    const spawn = vi.fn(async () => ({
-      status: "accepted" as const,
-      runId: "run-1",
-      childSessionKey: thread.targetSessionKey,
+  it("creates first-contact sessions and delivers through the central input queue", async () => {
+    const gateway = vi.fn(async (request: { method: string }) => {
+      if (request.method === "sessions.create" || request.method === "sessions.patch") {
+        return { ok: true };
+      }
+      throw new Error(`unexpected method ${request.method}`);
+    });
+    const deliverSessionInput = vi.fn(async (_params: DeliverSessionInputParams) => ({
+      deliveryId: "delivery-1",
+      status: "queued" as const,
     }));
+    const inheritSessionProjectId = vi.fn(() => "default");
     const execute = createAgentChatRuntime(
       {
         agentSessionKey: "agent:main:main",
         config: config(),
         callGateway: gateway as never,
       },
-      { spawnSubagent: spawn as never },
+      { deliverSessionInput, inheritSessionProjectId },
     );
 
     const result = await execute({
-      action: "send",
-      threadId: thread.threadId,
+      action: "start",
+      agentId: "researcher",
       message: "Find the answer",
       wait: true,
       timeoutSeconds: 300,
     });
+    const targetSessionKey = (result.details as { sessionKey: string }).sessionKey;
+    const threadId = (result.details as { thread: { threadId: string } }).thread.threadId;
 
-    expect(spawn).toHaveBeenCalledWith(
+    expect(gateway).toHaveBeenNthCalledWith(
+      1,
       expect.objectContaining({
-        task: "Find the answer",
-        agentId: "researcher",
-        sessionKey: thread.targetSessionKey,
-        cleanup: "keep",
-        expectsCompletionMessage: false,
-        suppressCompletionAnnounce: true,
-        teamChat: expect.objectContaining({
-          captureReply: true,
-          replyRoute: { deliver: false, channel: "webchat" },
+        method: "sessions.create",
+        params: expect.objectContaining({
+          key: targetSessionKey,
+          agentId: "researcher",
+          parentSessionKey: "agent:main:main",
+          failIfExists: true,
         }),
       }),
-      expect.objectContaining({ agentSessionKey: "agent:main:main" }),
+    );
+    expect(gateway).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({
+        method: "sessions.patch",
+        params: expect.objectContaining({
+          key: targetSessionKey,
+          spawnedBy: "agent:main:main",
+        }),
+      }),
+    );
+    expect(inheritSessionProjectId).toHaveBeenCalledWith(
+      "agent:main:main",
+      targetSessionKey,
+    );
+    expect(deliverSessionInput).toHaveBeenCalledWith(
+      expect.objectContaining({
+        sessionKey: targetSessionKey,
+        input: expect.objectContaining({
+          kind: "user",
+          text: "Find the answer",
+          teamChat: {
+            record: expect.objectContaining({
+              direction: "incoming",
+              replyId: expect.any(String),
+            }),
+          },
+        }),
+      }),
     );
     expect(result.details).toMatchObject({
       status: "accepted",
-      runId: "run-1",
+      runId: expect.any(String),
+      replyId: expect.any(String),
+      deliveryId: "delivery-1",
       teamChatMessages: [
         {
           message: "Find the answer",
@@ -172,13 +206,40 @@ describe("agent chat runtime", () => {
     });
     expect((result.details as { reply?: unknown }).reply).toBeUndefined();
     expect(JSON.stringify(result.content)).not.toContain("teamChatMessages");
-    expect(getTeamChatThread(thread.threadId)).toMatchObject({ lastRunId: "run-1" });
-    expect(getTeamChatThread(thread.threadId)).not.toHaveProperty("state");
-    expect(getTeamChatThread(thread.threadId)).not.toHaveProperty("turnsUsed");
+    expect((result.details as { runId: string; replyId: string }).runId).toBe(
+      (result.details as { replyId: string }).replyId,
+    );
+    expect(getTeamChatThread(threadId)).toMatchObject({
+      lastRunId: (result.details as { replyId: string }).replyId,
+    });
+    expect(getTeamChatThread(threadId)).not.toHaveProperty("state");
+    expect(getTeamChatThread(threadId)).not.toHaveProperty("turnsUsed");
+    expect(gateway).toHaveBeenCalledTimes(3);
+  });
+
+  it("rejects a requested start key that is not a canonical subagent key", async () => {
+    const gateway = vi.fn();
+    const execute = createAgentChatRuntime({
+      agentSessionKey: "agent:main:main",
+      config: config(),
+      callGateway: gateway as never,
+    });
+
+    const result = await execute({
+      action: "start",
+      agentId: "researcher",
+      sessionKey: "agent:researcher:main",
+      message: "Do not overwrite the main chat",
+    });
+
+    expect(result.details).toMatchObject({
+      status: "error",
+      error: "The requested new sessionKey must be a canonical agent subagent key.",
+    });
     expect(gateway).not.toHaveBeenCalled();
   });
 
-  it("captures the exact external route without polling after an existing-target send", async () => {
+  it("sends to an existing target through the central queue with cosmetic correlation", async () => {
     const thread = openTeamChatThread({
       kind: "explicit",
       requesterAgentId: "main",
@@ -216,50 +277,47 @@ describe("agent chat runtime", () => {
       timeoutSeconds: 300,
       jobId: "job-1",
       taskId: "task-1",
+      replyTo: ["reply-a", "reply-b"],
+      __deliveryIdempotencyKey: "delivery-key-1",
     });
 
     expect(result.details).toMatchObject({
       status: "accepted",
       runId: expect.any(String),
+      replyId: expect.any(String),
+      deliveryId: "delivery-1",
       teamChatMessages: [{ message: "Work in the background" }],
     });
     expect(gateway).not.toHaveBeenCalled();
     expect(deliverSessionInput).toHaveBeenCalledOnce();
     expect(deliverSessionInput.mock.calls[0]?.[0]).toMatchObject({
       sessionKey: thread.targetSessionKey,
-      idempotencyKey: expect.any(String),
-      steerMode: "defer",
+      idempotencyKey: "delivery-key-1",
       input: {
         kind: "user",
         text: "Work in the background",
         inputProvenance: {
           kind: "inter_session",
           sourceSessionKey: "agent:main:main",
-          sourceTool: "oc_agent_chat",
+          sourceTool: "teammate",
         },
         teamChat: {
-          captureReply: true,
           record: {
             deliveryMode: "wake",
             direction: "incoming",
+            replyId: expect.any(String),
+            replyTo: ["reply-a", "reply-b"],
             jobId: "job-1",
             taskId: "task-1",
-          },
-          replyRoute: {
-            deliver: true,
-            channel: "telegram",
-            accountId: "ops",
-            to: "telegram:operator-chat",
-            threadId: "42",
-            groupId: "operator-group",
-            groupChannel: "telegram",
-            groupSpace: "operator-space",
           },
         },
       },
     });
-    expect((result.details as { runId: string }).runId).toBe(
-      deliverSessionInput.mock.calls[0]?.[0]?.idempotencyKey,
+    expect(deliverSessionInput.mock.calls[0]?.[0]).not.toHaveProperty("steerMode");
+    const deliveredInput = deliverSessionInput.mock.calls[0]?.[0]?.input;
+    expect(deliveredInput?.kind).toBe("user");
+    expect((result.details as { replyId: string }).replyId).toBe(
+      deliveredInput?.kind === "user" ? deliveredInput.teamChat?.record.replyId : undefined,
     );
   });
 

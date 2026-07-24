@@ -12,7 +12,7 @@ export function createJobRunTool(maxSpawnDepth?: number) {
     name: "job_run",
     label: "Run Job",
     description:
-      "Start a NEW run on a job and return a coordinator prompt to pass to sessions_spawn -- use for a fresh, separate batch of work. " +
+      "Start a NEW run on a job and return a coordinator prompt to pass to teammate(action=start) -- use for a fresh, separate batch of work. " +
       "For a FOLLOW-UP or REVISION of work already done on the job, do NOT start a new run: pass `resumeRunId` (the existing run id from job_status) so that run re-opens and its original coordinator continues in the SAME run, workspace and report.",
     parameters: JobRunInput,
     async execute(_id: string, params: Record<string, unknown>) {
@@ -140,7 +140,7 @@ export function createJobRunTool(maxSpawnDepth?: number) {
       }
       const { run, sessionKey, reused, resumed } = lockResult;
 
-      // Build a short task for sessions_spawn. The coordinator's full protocol
+      // Build a short first message for the new coordinator chat. Its full protocol
       // and job context are injected server-side via the before_prompt_build
       // hook (appendSystemContext), so we only need to pass the essentials.
       const suggestedTask = [
@@ -151,33 +151,29 @@ export function createJobRunTool(maxSpawnDepth?: number) {
         `Instruction: ${task}`,
       ].join("\n");
 
-      // Label includes run id so re-spawn attempts after a coordinator goes silent
-      // don't collide with the original session's label. sessions.patch rejects
-      // duplicate labels with "label already in use", and the resulting retry
-      // storm has melted down tenants (see engram 2026-04-02 and 2026-04-19).
-      const label = `${job.title} — ${run.id.slice(0, 8)}`;
-
       const headline = resumed
         ? `Resuming run ${run.id} for job "${job.title}" (${jobId}) -- the follow-up continues in the SAME run + workspace; its original coordinator picks up where it left off.`
         : reused
         ? `Run ${run.id} is already active for job "${job.title}" (${jobId}); reusing it instead of starting a duplicate.`
         : `Run ${run.id} started for job "${job.title}" (${jobId}).`;
+      const nextAction = reused ? "send" : "start";
 
       const summary = [
         headline,
         "",
-        "Next step: call sessions_spawn with:",
-        `  agentId: "${job.team.coordinator.agentId}"`,
+        "Next step: call teammate with:",
+        `  action: "${nextAction}"`,
+        ...(nextAction === "start"
+          ? [`  agentId: "${job.team.coordinator.agentId}"`]
+          : []),
         `  sessionKey: "${sessionKey}"`,
-        `  task: <the suggestedTask value below>`,
-        `  taskType: "general"`,
-        `  label: "${label}"`,
+        `  message: <the suggestedTask value below>`,
       ].join("\n");
 
       return {
         content: [
           { type: "text", text: summary },
-          { type: "text", text: JSON.stringify({ coordinatorAgentId: job.team.coordinator.agentId, runId: run.id, coordinationSessionKey: sessionKey, mode: "run", suggestedTask, sessionKey, reused, resumed }) },
+          { type: "text", text: JSON.stringify({ coordinatorAgentId: job.team.coordinator.agentId, runId: run.id, coordinationSessionKey: sessionKey, suggestedTask, sessionKey, reused, resumed, nextTool: "teammate", nextAction }) },
         ],
       };
     },

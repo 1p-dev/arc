@@ -52,7 +52,7 @@ Not every agent does every category. The wrong agent will struggle, take longer,
 | Category of work | Right agent |
 |---|---|
 | Orchestration -- jobs, agent / skill / flow creation, channels, credentials, platform config | **main** (you, if you're main) |
-| Coordinated multi-agent work | a **coordinator** spawned via `job_create` + `sessions_spawn` |
+| Coordinated multi-agent work | a **coordinator** started via `job_create` + the returned `teammate(action:"start")` call |
 | Code, builds, refactors, tests | **coder** worker |
 | Writing, docs, articles, CVs | **writer** worker |
 | Visual design, UI, creative output | **designer** worker |

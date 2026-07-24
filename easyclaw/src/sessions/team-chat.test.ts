@@ -2,10 +2,8 @@ import { describe, expect, it } from "vitest";
 import {
   applyTeamChatToPersistedMessage,
   buildTeamChatModelText,
-  buildTeamChatReplyRecord,
   buildTeamChatTranscriptMessage,
   extractTeamChatMessageDescriptors,
-  isSilentTeamChatReply,
   normalizeTeamChatMessageDescriptor,
   normalizeTeamChatRecord,
   normalizeTeamChatRunContext,
@@ -20,6 +18,7 @@ const incoming: TeamChatRecord = {
   toSessionKey: "agent:researcher:subagent:a2a-thread-1",
   deliveryMode: "wake",
   direction: "incoming",
+  replyId: "reply-1",
   runId: "run-1",
 };
 
@@ -44,14 +43,17 @@ describe("team chat transcript metadata", () => {
     );
   });
 
-  it("centralizes legacy control-token suppression", () => {
-    expect(isSilentTeamChatReply(" NO_REPLY ")).toBe(true);
-    expect(isSilentTeamChatReply("REPLY_SKIP")).toBe(true);
-    expect(isSilentTeamChatReply("ANNOUNCE_SKIP")).toBe(true);
-    expect(isSilentTeamChatReply("A substantive reply")).toBe(false);
+  it("normalizes cosmetic reply correlation without making it required", () => {
+    expect(
+      normalizeTeamChatRecord({
+        ...incoming,
+        replyTo: [" earlier-1 ", "earlier-1", "earlier-2", ""],
+      }),
+    ).toMatchObject({ replyId: "reply-1", replyTo: ["earlier-1", "earlier-2"] });
+    expect(normalizeTeamChatRecord({ ...incoming, replyId: undefined })?.replyId).toBeUndefined();
   });
 
-  it("normalizes the private reply route used by callback delivery", () => {
+  it("can still read a deprecated reply route from persisted history", () => {
     expect(
       normalizeTeamChatRunContext({
         record: incoming,
@@ -83,7 +85,7 @@ describe("team chat transcript metadata", () => {
     ).toBeUndefined();
   });
 
-  it("preserves an explicit callback-only captureReply false", () => {
+  it("preserves deprecated captureReply metadata without acting on it", () => {
     expect(
       normalizeTeamChatRunContext({
         record: incoming,
@@ -101,7 +103,7 @@ describe("team chat transcript metadata", () => {
     expect(message.teamChat).toEqual(incoming);
   });
 
-  it("keeps a tools_load continuation internal while preserving reply capture", () => {
+  it("keeps a tools_load continuation and every assistant message unannotated", () => {
     const context = {
       record: incoming,
       captureReply: true,
@@ -131,15 +133,10 @@ describe("team chat transcript metadata", () => {
     ) as unknown as Record<string, unknown>;
 
     expect(continuation.teamChat).toBeUndefined();
-    expect(reply.teamChat).toEqual(
-      buildTeamChatReplyRecord(incoming, {
-        runId: "continuation-run",
-        sessionKey: incoming.toSessionKey,
-      }),
-    );
+    expect(reply.teamChat).toBeUndefined();
   });
 
-  it("attaches swapped metadata only to the final assistant reply", () => {
+  it("never annotates assistant history, including final text", () => {
     const intermediate = applyTeamChatToPersistedMessage(
       {
         role: "assistant",
@@ -163,20 +160,7 @@ describe("team chat transcript metadata", () => {
         sessionKey: "agent:researcher:subagent:a2a-thread-1",
       },
     ) as unknown as Record<string, unknown>;
-    expect(final.teamChat).toEqual(
-      buildTeamChatReplyRecord(incoming, {
-        runId: "run-1",
-        sessionKey: "agent:researcher:subagent:a2a-thread-1",
-      }),
-    );
-  });
-
-  it("keeps the same causal hop on the reply and callback", () => {
-    const record = { ...incoming, chain: { id: "chain-1", hop: 9 } };
-    expect(buildTeamChatReplyRecord(record, { runId: "run-1" })).toMatchObject({
-      direction: "outgoing",
-      chain: { id: "chain-1", hop: 9 },
-    });
+    expect(final.teamChat).toBeUndefined();
   });
 
   it("does not tag assistant commentary on a receive-only wake run", () => {
@@ -227,12 +211,12 @@ describe("team chat transcript metadata", () => {
     });
   });
 
-  it("builds direction-aware model annotations", () => {
-    expect(buildTeamChatModelText("Hello", incoming)).toContain(
-      'message from agent "main", not the operator',
-    );
-    expect(buildTeamChatModelText("Hello", { ...incoming, direction: "outgoing" })).toContain(
-      'you sent this to agent "researcher"',
-    );
+  it("annotates only incoming team-chat text for the model", () => {
+    const annotated = buildTeamChatModelText("Hello", incoming);
+    expect(annotated).toContain('message from agent "main", not the operator');
+    expect(annotated).toContain("fromSessionKey=agent:main:main");
+    expect(annotated).toContain("replyId=reply-1");
+    expect(buildTeamChatModelText("Hello", { ...incoming, direction: "outgoing" })).toBe("Hello");
+    expect(buildTeamChatModelText("Hello", { ...incoming, direction: "notice" })).toBe("Hello");
   });
 });

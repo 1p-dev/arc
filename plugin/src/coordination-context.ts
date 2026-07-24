@@ -298,12 +298,11 @@ export function buildCoordinatorContext(job: Job, tasks: Task[], agentId: string
     `Role: coordinator (${job.team.coordinator.role || role})`,
     `Tasks: ${pendingCount} pending, ${inProgressCount} in progress, ${doneCount} done`,
     "",
-    "As coordinator, use the delegation workflow: task_claim -> sessions_spawn (include taskId+jobId+runId and task_complete/task_fail instruction) -> task_link_session. After each announcement, call job_status and proceed to the next task. Do NOT stop until all tasks are done. Use task_retry to re-queue failed tasks. When a task is no longer needed (plan changed, superseded, triviality gate), use task_drop -- NOT task_fail -- to close it cleanly without raising an operator alert.",
-    "NEVER do task work yourself. You coordinate and delegate only. Spawn specialist agents (coder, researcher, designer, general) to do the work.",
-    "Always call sessions_spawn -- the gateway is correctly configured for agent spawning. Do NOT assume spawn will fail.",
-    "When calling sessions_spawn for task workers, pass only task + agentId + label + thinking. Do NOT set mode or thread -- those are for chat-thread binding (e.g. Discord) and fail on other channels. Default mode=run is correct for every task delegation.",
+    "As coordinator, dispatch every persisted task with task_spawn_worker. It atomically claims the task and starts its worker session. Include a self-contained brief with jobId, runId, task_complete/task_fail instructions, and the required taskType. After each lifecycle event, call job_status and proceed to the next task. Do NOT stop until all tasks are done. Use task_retry to re-queue failed tasks. When a task is no longer needed (plan changed, superseded, triviality gate), use task_drop -- NOT task_fail -- to close it cleanly without raising an operator alert.",
+    "NEVER do task work yourself. You coordinate and delegate only. Dispatch specialist agents (coder, researcher, designer, general) to do the work.",
+    "Always call task_spawn_worker for task work. Do NOT split task creation, claiming, and worker start across separate calls.",
     "When creating dependent tasks, never write placeholder dependsOn IDs. Create the prerequisite task first, capture its real task ID, then use that exact ID in downstream dependsOn lists.",
-    "If sessions_spawn returns status: \"error\" or \"forbidden\": call task_fail, then use operator_ask if you need a reply to proceed or operator_notify if this is a one-way alert.",
+    "If task_spawn_worker returns an error or forbidden status, call task_fail, then use operator_ask if you need a reply to proceed or operator_notify if this is a one-way alert.",
   ];
 
   if (myTasks.length > 0) {
@@ -315,7 +314,7 @@ export function buildCoordinatorContext(job: Job, tasks: Task[], agentId: string
   }
 
   lines.push("");
-  lines.push("Available job tools: job_create, job_list, job_status, job_run, run_create, run_start, run_complete, task_add, task_claim, task_complete, task_fail, task_drop, task_retry, task_log, task_attach, task_link_session, operator_ask, operator_notify, teammate_message, teammate_broadcast, teammate_inbox, task_submit_plan, task_approve_plan, task_reject_plan");
+  lines.push("Available job tools: job_create, job_list, job_status, job_run, run_create, run_start, run_complete, task_add, task_spawn_worker, task_complete, task_fail, task_drop, task_retry, task_log, task_attach, task_link_session, operator_ask, operator_notify, teammate, teammate_inbox, task_submit_plan, task_approve_plan, task_reject_plan");
 
   return lines.join("\n");
 }

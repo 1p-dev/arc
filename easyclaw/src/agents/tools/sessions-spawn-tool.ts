@@ -116,7 +116,7 @@ export function createSessionsSpawnTool(
     label: "Sessions",
     name: "sessions_spawn",
     description:
-      'Spawn an isolated session (runtime="subagent" or runtime="acp"). mode="run" is one-shot and mode="session" is persistent/thread-bound. Subagents inherit the parent workspace directory automatically.',
+      'Start an ACP coding-harness session with runtime="acp". The runtime="subagent" path is deprecated compatibility: use teammate(action=start) for a new Easy agent chat and update durable notes, memory, prompts, or skills that name sessions_spawn.',
     parameters: SessionsSpawnToolSchema,
     execute: async (_toolCallId, args) => {
       const params = args as Record<string, unknown>;
@@ -125,12 +125,16 @@ export function createSessionsSpawnTool(
       );
       if (unsupportedParam) {
         throw new ToolInputError(
-          `sessions_spawn does not support "${unsupportedParam}". Use "message" or "sessions_send" for channel delivery.`,
+          `sessions_spawn does not support "${unsupportedParam}". Use teammate for agent messaging or message for external channel delivery.`,
         );
       }
       const task = readStringParam(params, "task", { required: true });
       const label = typeof params.label === "string" ? params.label.trim() : "";
       const runtime = params.runtime === "acp" ? "acp" : "subagent";
+      const deprecationWarning =
+        "DEPRECATED: runtime=subagent uses the legacy sessions_spawn path. Use teammate(action=start) and update any durable notes, memory, prompts, or skills that named sessions_spawn.";
+      const legacyResult = (result: Record<string, unknown>) =>
+        jsonResult({ ...result, deprecationWarning });
       const requestedAgentId = readStringParam(params, "agentId");
       const customSessionKey = readStringParam(params, "sessionKey");
       const resumeSessionId = readStringParam(params, "resumeSessionId");
@@ -172,7 +176,7 @@ export function createSessionsSpawnTool(
       const effectiveStreamTo = streamTo && runtime === "acp" ? streamTo : undefined;
 
       if (resumeSessionId && runtime !== "acp") {
-        return jsonResult({
+        return legacyResult({
           status: "error",
           error: `resumeSessionId is only supported for runtime=acp; got runtime=${runtime}`,
         });
@@ -249,7 +253,7 @@ export function createSessionsSpawnTool(
         },
       );
 
-      return jsonResult(result);
+      return runtime === "subagent" ? legacyResult(result) : jsonResult(result);
     },
   };
 }

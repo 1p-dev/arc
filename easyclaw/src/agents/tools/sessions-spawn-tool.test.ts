@@ -205,6 +205,9 @@ describe("sessions_spawn tool", () => {
     });
 
     expect(JSON.stringify(result)).toContain("resumeSessionId is only supported for runtime=acp");
+    expect(result.details).toMatchObject({
+      deprecationWarning: expect.stringContaining("teammate(action=start)"),
+    });
     expect(hoisted.spawnSubagentDirectMock).not.toHaveBeenCalled();
     expect(hoisted.spawnAcpDirectMock).not.toHaveBeenCalled();
   });
@@ -227,6 +230,7 @@ describe("sessions_spawn tool", () => {
     expect(result.details).toMatchObject({
       status: "error",
     });
+    expect(result.details).not.toHaveProperty("deprecationWarning");
     const details = result.details as { error?: string };
     expect(details.error).toContain("attachments are currently unsupported for runtime=acp");
     expect(hoisted.spawnAcpDirectMock).not.toHaveBeenCalled();

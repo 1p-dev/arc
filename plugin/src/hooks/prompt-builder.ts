@@ -816,8 +816,8 @@ export function installPromptBuilderHook(api: OpenClawPluginApi): void {
 
         // Match coordinator session → job by session key.
         // The key always contains the job ID: agent:coordinator:subagent:job-<jobId>-<runId>.
-        // This is guaranteed by the sessionKey parameter on sessions_spawn (G1 patch)
-        // and the direct agent RPC from the UI. Once matched on first turn, the key
+        // This is guaranteed by the explicit sessionKey passed to teammate(action=start)
+        // and by the direct agent RPC from the UI. Once matched on first turn, the key
         // is persisted on the job so subsequent turns match by exact equality.
         const matchedJob = coordinatorJobs.find((job) => {
           if (job.team.coordinator.sessionKey && job.team.coordinator.sessionKey === sessionKey)

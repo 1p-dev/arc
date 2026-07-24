@@ -81,6 +81,7 @@ export type SubagentSpawnParams = {
   routeRole?: string;
   cleanup?: "delete" | "keep";
   expectsCompletionMessage?: boolean;
+  suppressCompletionAnnounce?: boolean;
   inputProvenance?: InputProvenance;
   teamChat?: TeamChatRunContext;
 };
@@ -114,6 +115,8 @@ export type SubagentSendParams = {
   teamChatChain?: TeamChatCausalChain;
   jobId?: string;
   taskId?: string;
+  replyTo?: string[];
+  idempotencyKey?: string;
   channel?: GatewayMessageChannel;
   accountId?: string;
   to?: string;
@@ -126,6 +129,8 @@ export type SubagentSendParams = {
 export type SubagentSendResult = {
   status: "accepted";
   runId: string;
+  replyId: string;
+  deliveryId: string;
   threadId: string;
   sessionKey?: string;
   teamChatMessages?: TeamChatMessageDescriptor[];

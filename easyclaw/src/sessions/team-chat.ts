@@ -9,7 +9,6 @@ export const TEAM_CHAT_DELIVERY_MODES = ["wake", "next-turn"] as const;
 export const TEAM_CHAT_DIRECTIONS = ["incoming", "outgoing", "notice"] as const;
 export const TEAM_CHAT_SYNC_WAIT_MAX_SECONDS = 30;
 export const TEAM_CHAT_MAX_CAUSAL_HOPS = 14;
-const TEAM_CHAT_SILENT_REPLIES = new Set(["NO_REPLY", "REPLY_SKIP", "ANNOUNCE_SKIP"]);
 
 export type TeamChatDeliveryMode = (typeof TEAM_CHAT_DELIVERY_MODES)[number];
 export type TeamChatDirection = (typeof TEAM_CHAT_DIRECTIONS)[number];
@@ -19,12 +18,12 @@ export type TeamChatCausalChain = {
   hop: number;
 };
 
-export function isSilentTeamChatReply(value: string): boolean {
-  return TEAM_CHAT_SILENT_REPLIES.has(value.trim());
-}
-
 export type TeamChatRecord = {
   threadId: string;
+  /** Public correlation for this message. Routing never depends on it. */
+  replyId?: string;
+  /** Optional correlations to one or more earlier agent messages. */
+  replyTo?: string[];
   fromAgentId: string;
   fromSessionKey: string;
   toAgentId: string;
@@ -50,15 +49,12 @@ export type TeamChatReplyRoute = {
 
 export type TeamChatRunContext = {
   record: TeamChatRecord;
+  /** Deprecated wire compatibility. Explicit teammate sends own every reply. */
   captureReply?: boolean;
-  /**
-   * With captureReply=true this is the canonical target run. On the receive-only
-   * callback it remains that originating message correlation, so it deliberately
-   * differs from the callback delivery run registered by the gateway.
-   */
+  /** Legacy run correlation retained for old persisted input records. */
   runId?: string;
   sessionKey?: string;
-  /** Exact originating route used when the persisted reply queues back. */
+  /** Deprecated wire compatibility. Routing never reads this for new messages. */
   replyRoute?: TeamChatReplyRoute;
 };
 
@@ -78,6 +74,20 @@ function readOptionalString(value: unknown): string | undefined {
 
 function readRequiredString(value: unknown): string | undefined {
   return readOptionalString(value);
+}
+
+function readOptionalStrings(value: unknown): string[] | undefined {
+  if (!Array.isArray(value)) {
+    return undefined;
+  }
+  const values = [
+    ...new Set(
+      value
+        .map((item) => readOptionalString(item))
+        .filter((item): item is string => Boolean(item)),
+    ),
+  ];
+  return values.length > 0 ? values : undefined;
 }
 
 function isDeliveryMode(value: unknown): value is TeamChatDeliveryMode {
@@ -120,6 +130,8 @@ export function normalizeTeamChatRecord(value: unknown): TeamChatRecord | undefi
   }
   return {
     threadId,
+    replyId: readOptionalString(record.replyId),
+    replyTo: readOptionalStrings(record.replyTo),
     fromAgentId,
     fromSessionKey,
     toAgentId,
@@ -171,63 +183,6 @@ function normalizeTeamChatReplyRoute(value: unknown): TeamChatReplyRoute | undef
   };
 }
 
-function hasTextContent(message: AgentMessage): boolean {
-  const content = (message as { content?: unknown }).content;
-  if (typeof content === "string") {
-    return content.trim().length > 0;
-  }
-  if (!Array.isArray(content)) {
-    return false;
-  }
-  return content.some((block) => {
-    if (!block || typeof block !== "object") {
-      return false;
-    }
-    const raw = block as { type?: unknown; text?: unknown };
-    return raw.type === "text" && typeof raw.text === "string" && raw.text.trim().length > 0;
-  });
-}
-
-function hasToolCallContent(message: AgentMessage): boolean {
-  const content = (message as { content?: unknown }).content;
-  if (!Array.isArray(content)) {
-    return false;
-  }
-  return content.some((block) => {
-    if (!block || typeof block !== "object") {
-      return false;
-    }
-    const type = (block as { type?: unknown }).type;
-    return type === "toolCall" || type === "tool_use";
-  });
-}
-
-function isFinalAssistantReply(message: AgentMessage): boolean {
-  if ((message as { role?: unknown }).role !== "assistant") {
-    return false;
-  }
-  const stopReason = (message as { stopReason?: unknown }).stopReason;
-  if (stopReason === "error" || stopReason === "aborted" || stopReason === "toolUse") {
-    return false;
-  }
-  return hasTextContent(message) && !hasToolCallContent(message);
-}
-
-export function buildTeamChatReplyRecord(
-  incoming: TeamChatRecord,
-  params: { runId?: string; sessionKey?: string },
-): TeamChatRecord {
-  return {
-    ...incoming,
-    fromAgentId: incoming.toAgentId,
-    fromSessionKey: params.sessionKey ?? incoming.toSessionKey ?? incoming.fromSessionKey,
-    toAgentId: incoming.fromAgentId,
-    toSessionKey: incoming.fromSessionKey,
-    direction: "outgoing",
-    runId: params.runId ?? incoming.runId,
-  };
-}
-
 export function applyTeamChatToPersistedMessage(
   message: AgentMessage,
   context: TeamChatRunContext | undefined,
@@ -240,7 +195,7 @@ export function applyTeamChatToPersistedMessage(
     return message;
   }
   const role = raw.role;
-  if (role === "user") {
+  if (role === "user" && context.record.direction === "incoming") {
     if (isToolsLoadContinuationInputProvenance(raw.provenance)) {
       return message;
     }
@@ -252,16 +207,9 @@ export function applyTeamChatToPersistedMessage(
       },
     } as unknown as AgentMessage;
   }
-  if (role !== "assistant" || context.captureReply !== true || !isFinalAssistantReply(message)) {
-    return message;
-  }
-  return {
-    ...raw,
-    teamChat: buildTeamChatReplyRecord(context.record, {
-      runId: context.runId,
-      sessionKey: context.sessionKey,
-    }),
-  } as unknown as AgentMessage;
+  // Assistant history is never transport. Replies are explicit teammate
+  // sends, so annotating a final answer would recreate turn-based capture.
+  return message;
 }
 
 export function normalizeTeamChatMessageDescriptor(
@@ -329,24 +277,24 @@ export function buildTeamChatTranscriptMessage(
 }
 
 export function buildTeamChatModelText(message: string, teamChat: TeamChatRecord): string {
+  if (teamChat.direction !== "incoming") {
+    return message;
+  }
   const metadata = [
     `thread=${teamChat.threadId}`,
-    teamChat.runId ? `run=${teamChat.runId}` : undefined,
+    `fromSessionKey=${teamChat.fromSessionKey}`,
+    teamChat.replyId ? `replyId=${teamChat.replyId}` : undefined,
+    teamChat.replyTo?.length ? `replyTo=${teamChat.replyTo.join(",")}` : undefined,
   ]
     .filter(Boolean)
     .join(" ");
-  const prefix =
-    teamChat.direction === "outgoing"
-      ? `[Team chat: you sent this to agent "${teamChat.toAgentId}"]`
-      : teamChat.direction === "notice"
-        ? "[Team chat notice]"
-        : `[Team chat: message from agent "${teamChat.fromAgentId}", not the operator]`;
+  const prefix = `[Team chat: message from agent "${teamChat.fromAgentId}", not the operator]`;
   return `${prefix}\n[${metadata}]\n\n${message}`;
 }
 
 const RESERVED_TEAM_CHAT_HEADER_RE =
   /^(?:\[Team chat notice\]|\[Team chat: (?:you sent this to agent "[^"\r\n]+"|message from agent "[^"\r\n]+", not the operator|message from another agent, not the operator)\])(?:[ \t].*)?$/;
-const RESERVED_TEAM_CHAT_METADATA_RE = /^\[thread=[^\]\r\n]+\]$/;
+const RESERVED_TEAM_CHAT_METADATA_RE = /^\[thread=[^\]\r\n]+(?: [^\]\r\n]+)*\]$/;
 
 /** Remove a copied model-only team-chat envelope from the start of assistant prose. */
 export function stripTeamChatModelEnvelope(text: string): string {

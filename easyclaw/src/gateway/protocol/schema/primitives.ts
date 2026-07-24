@@ -35,6 +35,8 @@ export const InputProvenanceSchema = Type.Object(
 export const TeamChatRecordSchema = Type.Object(
   {
     threadId: NonEmptyString,
+    replyId: Type.Optional(NonEmptyString),
+    replyTo: Type.Optional(Type.Array(NonEmptyString, { maxItems: 50 })),
     fromAgentId: NonEmptyString,
     fromSessionKey: NonEmptyString,
     toAgentId: NonEmptyString,

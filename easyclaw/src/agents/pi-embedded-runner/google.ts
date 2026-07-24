@@ -112,6 +112,10 @@ function annotateInterSessionUserMessages(messages: AgentMessage[]): AgentMessag
       continue;
     }
     const teamChat = normalizeTeamChatRecord((msg as unknown as { teamChat?: unknown }).teamChat);
+    if (teamChat && teamChat.direction !== "incoming") {
+      out.push(msg);
+      continue;
+    }
     if (
       !teamChat &&
       !hasInterSessionUserProvenance(msg as { role?: unknown; provenance?: unknown })

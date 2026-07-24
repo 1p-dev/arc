@@ -133,6 +133,8 @@ export type RawChatMessage = {
 
 export type UiTeamChatRecord = {
   threadId: string;
+  replyId?: string;
+  replyTo?: string[];
   fromAgentId: string;
   fromSessionKey: string;
   toAgentId: string;
@@ -194,6 +196,15 @@ function readTeamChatRecord(value: unknown): UiTeamChatRecord | undefined {
   }
   const optionalString = (item: unknown) =>
     typeof item === "string" && item.trim() ? item.trim() : undefined;
+  const replyTo = Array.isArray(record.replyTo)
+    ? [
+        ...new Set(
+          record.replyTo
+            .map(optionalString)
+            .filter((item): item is string => Boolean(item)),
+        ),
+      ]
+    : undefined;
   const rawChain =
     record.chain && typeof record.chain === "object" && !Array.isArray(record.chain)
       ? (record.chain as Record<string, unknown>)
@@ -206,6 +217,8 @@ function readTeamChatRecord(value: unknown): UiTeamChatRecord | undefined {
       : undefined;
   return {
     threadId: (record.threadId as string).trim(),
+    replyId: optionalString(record.replyId),
+    replyTo: replyTo?.length ? replyTo : undefined,
     fromAgentId: (record.fromAgentId as string).trim(),
     fromSessionKey: (record.fromSessionKey as string).trim(),
     toAgentId: (record.toAgentId as string).trim(),
@@ -399,18 +412,19 @@ function stripHiddenMarkers(text: string): string {
  * Model-facing team-chat delivery block, as composed by the gateway's
  * buildTeamChatModelText:
  *
- *   [Team chat: you sent this to agent "X"]      (or "message from agent
- *   [thread=<id> run=<id>]                         ...", or "notice")
+ *   [Team chat: message from agent "X", not the operator]
+ *   [thread=<id> fromSessionKey=<key> replyId=<id>]
  *
  *   <message>
  *
- * Embedded-runner sessions compose this at request time and store the plain
+ * Embedded-runner sessions compose this only for incoming user-role messages at request time and store the plain
  * message with a structured `teamChat` record. CLI-provider sessions hand the
  * composed text to the CLI as the prompt itself, so their transcripts persist
  * the marker block verbatim with NO record attached -- rendered raw, it leaks
  * model-facing plumbing into the chat. Parse it back into a record so those
  * transcripts render the same team-chat card, and strip the block from display.
  */
+// The outgoing and notice alternatives remain solely to read historical CLI transcripts.
 const TEAM_CHAT_MODEL_TEXT_RE =
   /^\[Team chat(?:: you sent this to agent "([^"]+)"|: message from agent "([^"]+)", not the operator| notice)\]\r?\n\[thread=([^\s\]]+)([^\]]*)\]\s*/;
 
@@ -421,14 +435,22 @@ function parseTeamChatModelText(
   if (!m) return null;
   const [, toAgent, fromAgent, threadId, metaRest] = m;
   const runId = metaRest.match(/\brun=(\S+)/)?.[1];
+  const fromSessionKey = metaRest.match(/\bfromSessionKey=(\S+)/)?.[1] ?? "";
+  const replyId = metaRest.match(/\breplyId=(\S+)/)?.[1];
+  const replyToValue = metaRest.match(/\breplyTo=(\S+)/)?.[1];
+  const replyTo = replyToValue
+    ? replyToValue.split(",").map((value) => value.trim()).filter(Boolean)
+    : undefined;
   return {
     text: text.slice(m[0].length),
     record: {
       threadId,
+      replyId,
+      replyTo,
       // The marker names only the OTHER end; TeamChatMessageCard fills the
       // blank side from the current chat's agent.
       fromAgentId: fromAgent ?? "",
-      fromSessionKey: "",
+      fromSessionKey,
       toAgentId: toAgent ?? "",
       deliveryMode: "next-turn",
       direction: toAgent ? "outgoing" : fromAgent ? "incoming" : "notice",

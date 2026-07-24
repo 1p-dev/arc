@@ -9,6 +9,7 @@ describe("sessions_yield tool", () => {
     expect(result.details).toMatchObject({
       status: "error",
       error: "No session context",
+      deprecationWarning: expect.stringContaining("DEPRECATED"),
     });
     expect(onYield).not.toHaveBeenCalled();
   });
@@ -17,7 +18,11 @@ describe("sessions_yield tool", () => {
     const onYield = vi.fn();
     const tool = createSessionsYieldTool({ sessionId: "test-session", onYield });
     const result = await tool.execute("call-1", {});
-    expect(result.details).toMatchObject({ status: "yielded", message: "Turn yielded." });
+    expect(result.details).toMatchObject({
+      status: "yielded",
+      message: "Turn yielded.",
+      deprecationWarning: expect.stringContaining("DEPRECATED"),
+    });
     expect(onYield).toHaveBeenCalledOnce();
     expect(onYield).toHaveBeenCalledWith("Turn yielded.");
   });
@@ -29,6 +34,7 @@ describe("sessions_yield tool", () => {
     expect(result.details).toMatchObject({
       status: "yielded",
       message: "Waiting for fact-checker",
+      deprecationWarning: expect.stringContaining("DEPRECATED"),
     });
     expect(onYield).toHaveBeenCalledOnce();
     expect(onYield).toHaveBeenCalledWith("Waiting for fact-checker");
@@ -40,6 +46,7 @@ describe("sessions_yield tool", () => {
     expect(result.details).toMatchObject({
       status: "error",
       error: "Yield not supported in this context",
+      deprecationWarning: expect.stringContaining("DEPRECATED"),
     });
   });
 });

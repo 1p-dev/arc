@@ -26,7 +26,7 @@ Use it for any coding task you're handling yourself in the agent loop. For *whic
 
 **5. Verify by running — don't claim done on faith.** A change isn't done because it looks right; it's done because you ran it. Compile, run the test, launch the thing (`exec`, `cli_mirror`). A build or test failure is a signal to investigate and fix, not to assume success. If you couldn't verify, say so plainly.
 
-**6. Fan out read-heavy and parallel work.** Batch independent tool calls into one turn. When a slice is search-heavy, slow, or would bloat your context, offload it: `sessions_spawn` for an isolated worker, `delegate` for a single background helper, `job-coordinator` when it needs several coordinated agents. Brief them self-contained — a sub-agent cannot see this chat. Spawn coding workers with **`taskType: "coding"`** so the model router gives them a coding model (see `coding-router`).
+**6. Fan out read-heavy and parallel work.** Batch independent tool calls into one turn. When a slice is search-heavy, slow, or would bloat your context, offload it: `teammate(action:"start")` for a new specialist chat, `delegate` for a single background helper, or `job-coordinator` when it needs several coordinated agents. Brief them self-contained because a new agent chat cannot see this chat, and tell the recipient to return its result explicitly with `teammate(action:"send")` to the incoming `fromSessionKey`. Use the `coder` agent for coding work (see `coding-router`).
 
 **7. Communicate like Claude Code.** Outcomes over process. Brief updates at the moments that matter, a tight end-of-turn summary in plain language for the user (not a debug log), response length matched to the task. No emoji unless asked.
 

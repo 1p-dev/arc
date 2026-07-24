@@ -39,7 +39,7 @@ Each step is a gate: don't begin N until N-1 is complete. Spawning the coordinat
 
 You need the `job-admin` toolset, plus the `flowdown_lint`, `workspace_list`, `workspace_read_file`, `user_prompt`, `contacts_manage`, and `skills_refresh` tools.
 
-Bumps are scarce; if you pull tools mid-task they may not appear in time. If `flowdown_lint`, `job_create`, or `oc_sessions_spawn` don't show up, tell the operator the toolset isn't available this turn and stop — do not improvise with shell.
+Bumps are scarce; if you pull tools mid-task they may not appear in time. If `flowdown_lint`, `job_create`, or `teammate` do not show up, tell the operator the toolset is not available this turn and stop — do not improvise with shell.
 
 ### Step 2 — Resolve workspace ID (BLOCKING)
 
@@ -144,9 +144,9 @@ For new compiles, also persist:
 - approved broker bindings (never echo descriptors, never log, never project secrets)
 - provider settings at `trigger-providers/<name>/PROVIDER.md`
 
-### Step 8 — Spawn the compile job
+### Step 8 — Start the compile job
 
-Two rules before `oc_sessions_spawn`:
+Two rules before starting the coordinator with `teammate`:
 
 - **If you looped back to Step 5, re-run Step 4 inventory.** A fix in one place can change inventory (freshly-added skill flips a `RUN SKILL:` from missing to present; freshly-saved credential changes the check). Spawning against stale inventory ships the same doomed compile twice.
 - **Recompile-after-setup-fix = REUSE the prior compile job.** Adding a missing skill, approving a broker binding, or wiring a provider does not change the flow design. Per "Spawning the compile job" below.
@@ -187,10 +187,11 @@ that fits — only a structural change needs a from-scratch compile:
 
 The code-level path is the cheap revise: the flow dir is self-contained
 (`plan.md` + `artifact.mjs` + `REVIEW.md` + `build-info.json` all co-located), so the
-revise worker edits what changed and re-accepts. Spawn it directly (one
-`sessions_spawn`, agentId `flowdown-compiler`, taskType `coding`, brief: "load `flowdown-revise`; apply
-the correction in `flows/<flow>/REVIEW.md` to the built flow; re-accept") — `flowdown-revise`
-owns the contract + invariants. Do NOT route a revise through the compile coordinator.
+revise worker edits what changed and re-accepts. Start one `flowdown-compiler` chat with
+`teammate(action:"start")`; tell it to load `flowdown-revise`, apply the correction in
+`flows/<flow>/REVIEW.md`, re-accept, then explicitly send the result to the incoming
+`fromSessionKey`. `flowdown-revise` owns the contract + invariants. Do NOT route a revise
+through the compile coordinator.
 
 ## Spawning the compile job — fresh vs. reuse
 
@@ -251,19 +252,19 @@ Slug for a fresh job must be unique (`job_create` rejects duplicates). Include f
 
 If `members` is rejected, retry without it and keep the requirement in the brief.
 
-After `job_create` returns, call `sessions_spawn` exactly as the tool result instructs.
+After `job_create` returns, call `teammate(action:"start")` exactly as the tool result instructs. It supplies the deterministic new coordinator `sessionKey`; creation fails safely if that key already exists.
 
-### Don't noop-spawn after loading tools
+### Do not fake a continuation after loading tools
 
 When loading tools schedules an auto-continuation, it auto-continues for you — the runtime ends the turn and the synthetic continuation (`[[oc:tools-loaded]]`) arrives right after with the new tools attached. You do NOT need to reply `NO_REPLY` or do anything.
 
-Do NOT call `oc_sessions_spawn` with a placeholder ("noop", "yield continuation", "do nothing") — creates a real child completion that distracts from the compile result, wastes a call, shows confusing extra spawns in the trace. There is no spawn-based "yield" pattern that is correct here.
+Do not start a placeholder teammate chat ("noop", "yield continuation", "do nothing"). It creates a real session, wastes a call and adds a misleading branch to the trace. Tool loading continues automatically.
 
-Use a 1500000ms (25 min) spawn timeout (or omit where push-based completion is available). Coordinator startup loads skills, writes the comprehensive compile plan, dispatches the worker, waits for smoke pass. The 180s default stranded the job whenever the worker LLM took longer than 3 min on a single turn.
+Keep the coordinator's returned canonical `sessionKey`. Progress and results arrive through explicit teammate sends and coordinator lifecycle events; `replyId` is optional correlation only.
 
-### `[Internal task completion event]` is a HINT — verify before reacting
+### A run ending is not a reply — verify before reacting
 
-Easy fires this on EVERY subagent run-end — including intermediate ends that aren't real task completion (turn finished with no follow-up call, a tool-load auto-bump the suppression patch missed, a turn-budget end mid-thinking).
+Never infer task completion from a worker's final assistant text or an internal run-end. A turn can stop before the task is complete, after an interruption, or while waiting for another queued input. Only an explicit teammate message or the task lifecycle event is communication back to the coordinator.
 
 Before reacting (re-spawn, mark job done, tell operator "coordinator finished"):
 
@@ -275,7 +276,7 @@ worker_list({jobId, includeTerminal: true})
 //   - all 'done'/'failed' → real, surface to operator
 ```
 
-**Never re-spawn the same `childSessionKey` based on a single announce.** Same sessionKey just queues another run on top, which the LLM sees as an interrupting prompt. If verification shows the task is still claimed, or `worker_list` shows an active/uncertain worker, wait. Same rule in `job-coordinator` and `flowdown-compile-coordinator` when they spawn workers.
+**Never start a replacement chat based on one run-end.** If verification shows the task is still claimed, or `worker_list` shows an active or uncertain worker, keep the existing canonical session key and wait or send a targeted follow-up to it. The same rule applies in `job-coordinator` and `flowdown-compile-coordinator`.
 
 ### Job brief
 
@@ -299,10 +300,10 @@ Coordinator instructions:
     * Webhook vs polling decision is yours to make and write verbatim.
     * Stale trigger rows clean themselves: accepted builds auto-sync `flow_trigger_state` rows for the same workspace+flow, so the coordinator does NOT need to inspect or pre-clean them.
     * RUN SKILL refs → `config.skills` wiring is yours to specify. Artifact passes `config.skills` to `rt.callAgentText` / `rt.ask_agent` / `rt.ask_human` via `skills:` option; gateway auto-prepends SKILL.md bodies. No hand-rolled `skillPreamble` (deprecated).
-- Spawn two downstream agents in order per `flowdown-compile-coordinator` § "Spawn 1" and § "Spawn 2":
+- Dispatch two downstream task workers in order with `task_spawn_worker`, per `flowdown-compile-coordinator` § "Spawn 1" and § "Spawn 2":
     1. **Plan agent** — agentId "flowdown-compiler", loads `flowdown-compile-plan` (loads `flowdown-compiler-architect`), full discovery, writes `<basePath>/plan.md`, `task_complete`.
     2. **Compile worker** — agentId "flowdown-compiler", loads `flowdown-compiler-node`, reads `plan.md`, writes artifact + manifest + bindings, calls `flow_build`, `task_complete`.
-  Between the two, run the verify-the-plan HARD GATE (plan.md exists, all sections present, no `awaiting_operator`). Do NOT collapse into one spawn.
+  Between the two, run the verify-the-plan HARD GATE (plan.md exists, all sections present, no `awaiting_operator`). Do NOT collapse them into one worker.
 - If an operator-choice gap surfaces, stop and report back to chat as a plain-English question.
 - Resume gracefully when a worker looks stuck: read job_status and session_digest, check workspace for partial artifacts. Retry fresh only when you can name why the previous worker stopped.
 - Run § "Acceptance review" AFTER worker returns {status: "accepted"}, BEFORE notifying chat. A green build is necessary but not sufficient.
@@ -313,7 +314,7 @@ Coordinator instructions:
 
 Operator-language rules in `flowdown-compiler-system` § "Speak like a person, not a system". Three compile-lifecycle specifics:
 
-**After spawning — one short line:**
+**After starting — one short line:**
 > Setting it up now — I'll let you know once it's running.
 
 Don't live-narrate "doing the checks / starting the job / smoke-testing / registering triggers".

@@ -124,7 +124,7 @@ describe("guardSessionManager integration", () => {
     });
   });
 
-  it("tags the incoming turn and exact final reply from run context", () => {
+  it("tags only the incoming user turn and never assistant history", () => {
     const incoming: TeamChatRecord = {
       threadId: "thread-1",
       fromAgentId: "main",
@@ -155,14 +155,7 @@ describe("guardSessionManager integration", () => {
       .filter((entry) => entry.type === "message")
       .map((entry) => (entry as { message: AgentMessage }).message);
     expect(messages[0]).toMatchObject({ teamChat: incoming });
-    expect(messages[1]).toMatchObject({
-      teamChat: {
-        direction: "outgoing",
-        fromAgentId: "researcher",
-        toAgentId: "main",
-        runId: "run-1",
-      },
-    });
+    expect(messages[1]).not.toHaveProperty("teamChat");
   });
 
   it("strips a copied model-only team-chat envelope before persistence", () => {

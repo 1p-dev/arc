@@ -34,11 +34,13 @@ import { loadGatewaySessionRow, loadSessionEntry } from "./session-utils.js";
 import { formatForLog } from "./ws-log.js";
 
 const TEAM_CHAT_TOOL_NAMES = new Set([
+  "teammate",
   "agent_chat",
   "oc_agent_chat",
   "sessions_send",
   "oc_sessions_send",
   "teammate_message",
+  "teammate_broadcast",
 ]);
 
 function readTeamChatToolMessages(data: Record<string, unknown>): TeamChatMessageDescriptor[] {

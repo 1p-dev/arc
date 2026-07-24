@@ -55,19 +55,21 @@ For anything beyond a one-file preview, load **`website-builder`** (via `hosting
 
 Inline or harnessed, load the working method: `claudeish` (plan → search Fold → read → surgical diff → verify), `codexish` (scope → decompose → verify → durable guidance), or `geminish` (reason-act-observe loop → ground in live sources → load real context). They map the best coding agents' discipline onto Easy's tools. Don't re-derive it.
 
-## Step 3 — Coding workers get a coding model automatically
+## Step 3 — Send coding work to a coding agent
 
-When you spawn a worker for coding (inline Tier 1, or "stay inline" Tier 2), set **`taskType: "coding"`** so the **model router assigns a coding-capable model** instead of the agent's normal chat model. `taskType` is a REQUIRED parameter on `sessions_spawn` (and the coordinator's `task_spawn_worker`) — every spawn declares one (`coding` / `research` / `general`):
+For inline Tier 1, or "stay inline" Tier 2, start a chat with the `coder` agent through the canonical teammate transport. Give it a self-contained brief and require an explicit reply to the incoming `fromSessionKey` when the work is complete:
 
 ```
-sessions_spawn({
-  task: "<self-contained coding brief>",
-  taskType: "coding",
-  ...
+teammate({
+  action: "start",
+  agentId: "coder",
+  message: "<self-contained coding brief>. When complete, send the result back with teammate(action=send) to this message's fromSessionKey."
 })
 ```
 
-`taskType: "coding"` declares a coding capability **scope** on the worker run (`routingScope: "coding"`), so the model router gives it whatever the catalogue currently grades as a coding-capable, agentic model — resolved at run time, with no model id baked in (it follows the catalogue and the instance's connected providers). It sits **below operator rules**: an operator's own Coding route (Settings → Routing → "Coding") wins, and it's visible there as a scenario. For the bundled `claw` path, `claw-code` already routes its own LLM calls through the gateway proxy, so the model the worker runs on matters only for native spawned workers.
+`teammate` returns immediately with the new canonical `sessionKey` and a cosmetic `replyId`. Delivery uses the durable input queue: an idle recipient starts a turn, and later sends to an active recipient steer that turn. The reply is never inferred from the worker's final assistant text.
+
+For a persisted job task, use the coordinator's atomic `task_spawn_worker` path instead. It owns task claim, worker creation and lifecycle delivery; do not replace it with a generic teammate chat.
 
 ## Step 4 — A harness runs on its OWN provider's models — the platform now picks it for you
 
@@ -136,4 +138,4 @@ Prove the change by running it (compile / tests / launch the app) via `exec` or 
 - **Silently grind a Tier 2 job through the general loop.** The user should hear the harness recommendation and choose.
 - **Force a harness on the user.** It's a recommendation; "stay inline" is a valid choice — honour it.
 - **Over-orchestrate a one-file fix.** Tier 1 stays inline; no harness, no ceremony.
-- **Spawn a coding worker with the wrong `taskType`** (e.g. `general` for real code work) — that hands it the chat model instead of a coding one. Code work is `taskType: "coding"`.
+- **Send coding work to a general chat agent when a `coder` agent is available.** Choose the specialist deliberately.

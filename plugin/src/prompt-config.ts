@@ -501,6 +501,9 @@ export function getCacheSharedSkillNames(): CacheSharedSkillNames {
  * (see plugin/src/tools/context-search.ts).
  */
 export const TOOLS_DISCOVERY_KERNEL = [
+  // Every agent must be able to answer an incoming teammate message without
+  // loading another tool first.
+  "teammate",
   "context_search",
   "summarise_file",
   "skills_search",
@@ -558,7 +561,7 @@ const WORKER_TOOL_KERNEL: string[] = [
  */
 export const ROLE_TOOL_FORCE_DEFAULTS: Record<string, string[]> = {
   // main = discovery kernel + exec. Everything else (read/write/edit,
-  // workspace_*, oc_sessions_spawn, job/session/web/etc.) loads on demand
+  // workspace_*, jobs, session inspection, web, etc.) loads on demand
   // via tools_load. Frank's intent: keep the base prompt minimal; the
   // agent has the search + load + run primitives and pulls in whatever
   // it needs for the current task.
@@ -596,7 +599,6 @@ export const ROLE_TOOL_FORCE_DEFAULTS: Record<string, string[]> = {
     "operator_ask",
     "operator_notify",
     "operator_open_chat",
-    "oc_sessions_spawn",
   ],
   worker: WORKER_TOOL_KERNEL,
   // `general` is the catch-all worker shape: the literal agent named

@@ -449,7 +449,7 @@ export function registerJobRpcs(api: OpenClawPluginApi): void {
     const sessionKey = makeCoordinationSessionKey(job.team.coordinator.agentId, jobId, run.id);
     await updateRun(run.id, { status: "active", coordinatorSessionKey: sessionKey });
 
-    // Short task for sessions_spawn -- the full coordinator protocol is
+    // Short first message for the new coordinator chat. The full protocol is
     // injected server-side via the before_prompt_build hook.
     const prompt = [
       `Coordinate job "${job.title}".`,
@@ -908,7 +908,7 @@ export function registerJobRpcs(api: OpenClawPluginApi): void {
       return { run, sessionKey: run.coordinatorSessionKey! };
     });
 
-    // Short task for sessions_spawn -- the full coordinator protocol is
+    // Short first message for the new coordinator chat. The full protocol is
     // injected server-side via the before_prompt_build hook.
     const prompt = [
       `Coordinate job "${job.title}".`,

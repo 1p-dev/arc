@@ -2,7 +2,7 @@
 //
 // Background. The coordinator's "spawn then check" pattern races:
 //
-//   T0   oc_sessions_spawn(agentId, task=...) -- returns sessionKey immediately
+//   T0   create worker session -- returns sessionKey immediately
 //   T0+  worker session boots, loads prompt
 //   T0+  ... LLM call to choose first tool ...
 //   T5+  worker calls task_claim -- only NOW is the claim visible
@@ -36,9 +36,8 @@
 //   4. If the spawn fails, the claim is rolled back (status back to
 //      pending/approved, assignedTo/sessionKey cleared, activity logged).
 //
-// Coordinator does NOT call oc_sessions_spawn for task work -- this tool
-// replaces that pattern. oc_sessions_spawn remains available for non-task
-// spawns (debugger, ad-hoc helpers, etc.) where there's no taskId to claim.
+// Coordinator does not split generic session creation from task_claim for task
+// work. This atomic tool owns both. Ad-hoc agent conversations use `teammate`.
 
 import { randomUUID } from "node:crypto";
 
@@ -118,6 +117,7 @@ type SpawnFn = (params: {
   routeRole?: string;
   cleanup?: "delete" | "keep";
   expectsCompletionMessage?: boolean;
+  suppressCompletionAnnounce?: boolean;
   inputProvenance?: {
     kind: string;
     sourceSessionKey?: string;
@@ -126,6 +126,8 @@ type SpawnFn = (params: {
   teamChat?: {
     record: {
       threadId: string;
+      replyId?: string;
+      replyTo?: string[];
       fromAgentId: string;
       fromSessionKey: string;
       toAgentId: string;
@@ -191,11 +193,11 @@ export function createTaskSpawnWorkerTool(
     label: "Spawn Task Worker",
     description:
       "Atomically claim a task (delegated to a worker agent) and spawn the worker subagent in one server-side call. " +
-      "Use this instead of oc_sessions_spawn + task_claim for dispatching task work. It eliminates the spawn-then-check " +
+      "Use this instead of creating a generic agent chat and claiming separately. It eliminates the start-then-check " +
       "race where the coordinator sees a still-`pending` task in the seconds between spawn and the worker's own claim, " +
       "and accidentally spawns a duplicate worker. By the time this tool returns, the task is already claimed; a " +
       "concurrent claim attempt will fail with invalid_status. Before using this tool to replace a prior worker, call " +
-      "worker_list with includeTerminal=true and prefer continuing or waking the existing session with oc_agent_chat. Spawn a replacement " +
+      "worker_list with includeTerminal=true and prefer continuing or waking the existing session with teammate(action=send). Start a replacement " +
       "only when no reusable worker session exists.",
     parameters: TaskSpawnWorkerInput,
     async execute(_id: string, params: Record<string, unknown>) {
@@ -296,7 +298,7 @@ export function createTaskSpawnWorkerTool(
       // surfaces with nowhere to go and jams the worker. The trailing uuid keeps
       // each worker session unique (multiple tasks per run).
       const workerSessionKey = `agent:${agentId}:subagent:job-${jobId}-${claim.task.runId}-${randomUUID()}`;
-      const spawnIdempotencyKey = `task-spawn:${jobId}:${taskId}:${randomUUID()}`;
+      const replyId = randomUUID();
       recordWorkerSpawn({
         jobId,
         runId: claim.task.runId,
@@ -305,7 +307,9 @@ export function createTaskSpawnWorkerTool(
         workerSessionKey,
         parentSessionKey: callerSessionKey,
         coordinatorSessionKey: callerSessionKey,
-        spawnIdempotencyKey,
+        // Legacy column name; the value is now the cosmetic reply correlation
+        // exposed to the worker and coordinator.
+        spawnIdempotencyKey: replyId,
       });
       // Resolve the job's workspace and inject the authoritative workspace
       // contract into the header. This pins the worker to the workspace tools
@@ -324,6 +328,10 @@ export function createTaskSpawnWorkerTool(
           ...(routeRole ? { routeRole } : {}),
           cleanup: "keep",
           expectsCompletionMessage: false,
+          // task_complete/task_fail/task_drop deliver the authoritative event
+          // through the durable session-input queue. Never infer a second
+          // completion from the worker's final assistant text.
+          suppressCompletionAnnounce: true,
           inputProvenance: {
             kind: "inter_session",
             sourceSessionKey: callerSessionKey,
@@ -332,17 +340,16 @@ export function createTaskSpawnWorkerTool(
           teamChat: {
             record: {
               threadId: `job:${jobId}:task:${taskId}`,
+              replyId,
               fromAgentId: callerAgentId || "coordinator",
               fromSessionKey: callerSessionKey,
               toAgentId: agentId,
               toSessionKey: workerSessionKey,
               deliveryMode: "wake",
               direction: "incoming",
-              runId: spawnIdempotencyKey,
               jobId,
               taskId,
             },
-            captureReply: false,
           },
         });
         if (result.childSessionKey !== workerSessionKey) {
@@ -366,9 +373,9 @@ export function createTaskSpawnWorkerTool(
           role: "spawn",
         });
 
-        // Record the worker as in flight for this coordinator so its
-        // imminent `oc_sessions_yield` (wait-for-worker) run-end doesn't
-        // post a false "task completed" announce up to the operator chat.
+        // Record the worker as in flight for this coordinator so ending the
+        // dispatch turn cannot post a false "task completed" announce to the
+        // operator chat.
         // Cleared when the worker calls task_complete/fail/drop. See
         // worker-inflight-tracker.ts + patches/suppress-coordinator-yield-announce.md.
         markWorkerInFlight(callerSessionKey, workerSessionKey);
@@ -388,12 +395,13 @@ export function createTaskSpawnWorkerTool(
           claimDelegated: true,
           workerSessionKey,
           runId: result.runId,
+          replyId,
           label: label ?? null,
           task,
           plan: claim.plan,
           message:
             `Task ${taskId} claimed (delegated to ${agentId}) and worker session spawned at ${workerSessionKey}. ` +
-            `Wait for the worker's task_completion announce before considering this task done. Do NOT call task_spawn_worker or oc_sessions_spawn for the same task again -- the claim is already held and a second spawn would fail to claim and exit.`,
+            `Wait for the worker's task lifecycle event before considering this task done. Do NOT call task_spawn_worker again for the same task -- the claim is already held and a second worker would fail to claim and exit.`,
         });
       } catch (error) {
         // Spawn failed but the claim already succeeded. Roll it back so

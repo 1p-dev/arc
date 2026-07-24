@@ -8,6 +8,9 @@ import {
 } from "../teammate-post.js";
 import type { MailboxMessage } from "../types.js";
 
+const DEPRECATION_WARNING =
+  "DEPRECATED: use teammate(action=send) with the recipient sessionKey. Update any durable notes, memory, prompts, or skills that told you to call teammate_message.";
+
 export function createTeammateMessageTool(
   agentId?: string,
   callerSessionKey?: string,
@@ -16,8 +19,7 @@ export function createTeammateMessageTool(
   return {
     name: "teammate_message",
     label: "Send Message",
-    description:
-      "Send a private typed team-chat message to a job team member. It wakes an idle recipient or queues behind their active turn; their reply does the same for the sender. Use oc_subagents steer for urgent interruption. teammate_inbox remains an audit view only. To reach the human operator, use operator_ask or operator_notify.",
+    description: `${DEPRECATION_WARNING} This compatibility wrapper remains temporarily callable.`,
     parameters: TeammateMessageInput,
     async execute(toolCallId: string, params: Record<string, unknown>) {
       const input = params as {
@@ -126,13 +128,17 @@ export function createTeammateMessageTool(
           message: formatTeammatePost(input.subject, input.body),
           jobId: input.jobId,
           taskId: input.taskId,
+          idempotencyKey: `legacy-teammate-message:${toolCallId || msg.id}`,
         });
 
         const payload = {
+          deprecationWarning: DEPRECATION_WARNING,
           status: sent.status,
           messageId: msg.id,
           sentAt: msg.sentAt,
           runId: sent.runId,
+          replyId: sent.replyId,
+          deliveryId: sent.deliveryId,
           threadId: sent.threadId,
           deliveryMode: "wake",
         };

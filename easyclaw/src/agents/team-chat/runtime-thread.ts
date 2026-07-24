@@ -1,13 +1,17 @@
 import crypto from "node:crypto";
 import type { callGateway } from "../../gateway/call.js";
+import { loadSessionEntry } from "../../gateway/session-utils.js";
 import type { PluginRuntime } from "../../plugins/runtime/types.js";
+import { inheritSessionProjectId } from "../../projects/store.js";
+import {
+  isSubagentSessionKey,
+  resolveAgentIdFromSessionKey,
+} from "../../routing/session-key.js";
 import type {
   TeamChatCausalChain,
   TeamChatRecord,
-  TeamChatReplyRoute,
   TeamChatRunContext,
 } from "../../sessions/team-chat.js";
-import type { spawnSubagentDirect } from "../subagent-spawn.js";
 import { jsonResult } from "../tools/common.js";
 import {
   resolveAgentChatTarget,
@@ -26,8 +30,8 @@ import {
 
 export type TeamChatRuntimeDeps = {
   callGateway: typeof callGateway;
-  spawnSubagent: typeof spawnSubagentDirect;
   deliverSessionInput: PluginRuntime["sessionInput"]["deliver"];
+  inheritSessionProjectId: typeof inheritSessionProjectId;
 };
 
 type OrientedThread = {
@@ -42,6 +46,8 @@ type OrientedThread = {
 export type StartedTeamChatExchange = {
   thread: TeamChatThread;
   runId: string;
+  replyId: string;
+  deliveryId: string;
   outgoing: TeamChatRecord;
   incoming: TeamChatRecord;
 };
@@ -88,11 +94,86 @@ export async function resolveTeamChatThread(params: {
   args: Record<string, unknown>;
   context: AgentChatToolContext;
   deps: TeamChatRuntimeDeps;
+  forceNew?: boolean;
 }): Promise<
   | { ok: true; oriented: OrientedThread; created: boolean }
   | { ok: false; result: ReturnType<typeof jsonResult> }
 > {
   const threadId = typeof params.args.threadId === "string" ? params.args.threadId.trim() : "";
+  if (params.forceNew) {
+    const agentId = typeof params.args.agentId === "string" ? params.args.agentId.trim() : "";
+    if (!agentId || threadId || params.args.label) {
+      return {
+        ok: false,
+        result: jsonResult({
+          status: "error",
+          error: "start requires agentId and does not accept threadId or label.",
+        }),
+      };
+    }
+    const target = await resolveAgentChatTarget({
+      context: params.context,
+      agentId,
+      callGateway: params.deps.callGateway,
+    });
+    if (!target.ok) {
+      return {
+        ok: false,
+        result: jsonResult({ status: target.status, error: target.error }),
+      };
+    }
+    const requestedSessionKey =
+      typeof params.args.sessionKey === "string" ? params.args.sessionKey.trim() : "";
+    if (requestedSessionKey && !isSubagentSessionKey(requestedSessionKey)) {
+      return {
+        ok: false,
+        result: jsonResult({
+          status: "error",
+          error: "The requested new sessionKey must be a canonical agent subagent key.",
+        }),
+      };
+    }
+    if (
+      requestedSessionKey &&
+      resolveAgentIdFromSessionKey(requestedSessionKey) !== target.target.targetAgentId
+    ) {
+      return {
+        ok: false,
+        result: jsonResult({
+          status: "error",
+          error: "The requested new sessionKey belongs to a different agent.",
+        }),
+      };
+    }
+    if (requestedSessionKey && loadSessionEntry(requestedSessionKey).entry?.sessionId) {
+      return {
+        ok: false,
+        result: jsonResult({
+          status: "error",
+          error: "start requires a new sessionKey; use send for an existing chat.",
+        }),
+      };
+    }
+    const targetSessionKey =
+      requestedSessionKey ||
+      `agent:${target.target.targetAgentId}:subagent:a2a-${crypto.randomUUID()}`;
+    const opened = openTeamChatThread({
+      kind: "explicit",
+      requesterAgentId: params.context.requesterAgentId,
+      requesterSessionKey: params.context.requesterSessionKey,
+      targetAgentId: target.target.targetAgentId,
+      targetSessionKey,
+      createdBy: params.context.requesterSessionKey,
+    });
+    const oriented = orientThread(opened.thread, params.context);
+    if (!oriented) {
+      return {
+        ok: false,
+        result: jsonResult({ status: "error", error: "Could not orient the new thread." }),
+      };
+    }
+    return { ok: true, oriented: { ...oriented, firstContact: true }, created: true };
+  }
   if (threadId) {
     const thread = getTeamChatThread(threadId);
     if (!thread) {
@@ -146,11 +227,68 @@ export async function resolveTeamChatThread(params: {
   return { ok: true, oriented, created: opened.created };
 }
 
-function buildRunContext(
-  record: TeamChatRecord,
-  replyRoute: TeamChatReplyRoute,
-): TeamChatRunContext {
-  return { record, captureReply: true, replyRoute };
+function buildRunContext(record: TeamChatRecord): TeamChatRunContext {
+  return { record };
+}
+
+async function createTeamChatSession(params: {
+  oriented: OrientedThread;
+  deps: TeamChatRuntimeDeps;
+}): Promise<void> {
+  const label = `team-chat-${params.oriented.senderAgentId}-${params.oriented.thread.threadId.slice(0, 8)}`;
+  await params.deps.callGateway({
+    method: "sessions.create",
+    params: {
+      key: params.oriented.recipientSessionKey,
+      agentId: params.oriented.recipientAgentId,
+      parentSessionKey: params.oriented.senderSessionKey,
+      label,
+      failIfExists: true,
+    },
+    timeoutMs: 10_000,
+  });
+  try {
+    await params.deps.callGateway({
+      method: "sessions.patch",
+      params: {
+        key: params.oriented.recipientSessionKey,
+        spawnedBy: params.oriented.senderSessionKey,
+      },
+      timeoutMs: 10_000,
+    });
+    params.deps.inheritSessionProjectId(
+      params.oriented.senderSessionKey,
+      params.oriented.recipientSessionKey,
+    );
+  } catch (error) {
+    try {
+      await params.deps.callGateway({
+        method: "sessions.delete",
+        params: {
+          key: params.oriented.recipientSessionKey,
+          internalDeleteKind: "ephemeral",
+          deleteTranscript: true,
+          emitLifecycleHooks: false,
+        },
+        timeoutMs: 10_000,
+      });
+    } catch {
+      // Best-effort rollback of a session that never received its first input.
+    }
+    throw error;
+  }
+  try {
+    await params.deps.callGateway({
+      method: "sessions.patch",
+      params: {
+        key: params.oriented.senderSessionKey,
+        appendChildSessionKey: params.oriented.recipientSessionKey,
+      },
+      timeoutMs: 10_000,
+    });
+  } catch {
+    // parentSessionKey + spawnedBy remain authoritative if the forward index fails.
+  }
 }
 
 export async function startTeamChatExchange(params: {
@@ -159,14 +297,19 @@ export async function startTeamChatExchange(params: {
   context: AgentChatToolContext;
   options: AgentChatRuntimeOptions;
   deps: TeamChatRuntimeDeps;
-  replyRoute: TeamChatReplyRoute;
   chain: TeamChatCausalChain;
+  replyTo?: string[];
+  idempotencyKey?: string;
   jobId?: string;
   taskId?: string;
 }): Promise<
   | { ok: true; exchange: StartedTeamChatExchange }
   | { ok: false; result: ReturnType<typeof jsonResult> }
 > {
+  // `start` creates an explicit thread, so orienting the persisted thread
+  // again inside the lock cannot infer first contact from `kind`. Preserve the
+  // start decision made before the lock and create the target session once.
+  const shouldCreateSession = params.oriented.firstContact;
   return await withTeamChatThreadLock(params.oriented.thread.threadId, async () => {
     const current = getTeamChatThread(params.oriented.thread.threadId);
     if (!current) {
@@ -179,16 +322,18 @@ export async function startTeamChatExchange(params: {
         result: jsonResult({ status: "forbidden", error: "This session is not a participant." }),
       };
     }
-    const runSeed = crypto.randomUUID();
+    const replyId = crypto.randomUUID();
+    const idempotencyKey = params.idempotencyKey?.trim() || crypto.randomUUID();
     const incoming: TeamChatRecord = {
       threadId: current.threadId,
+      replyId,
+      replyTo: params.replyTo,
       fromAgentId: oriented.senderAgentId,
       fromSessionKey: oriented.senderSessionKey,
       toAgentId: oriented.recipientAgentId,
       toSessionKey: oriented.recipientSessionKey,
       deliveryMode: "wake",
       direction: "incoming",
-      runId: runSeed,
       jobId: params.jobId,
       taskId: params.taskId,
       chain: params.chain,
@@ -197,57 +342,39 @@ export async function startTeamChatExchange(params: {
       kind: "inter_session" as const,
       sourceSessionKey: oriented.senderSessionKey,
       sourceChannel: params.options.agentChannel,
-      sourceTool: "oc_agent_chat",
+      sourceTool: "teammate",
     };
 
-    let runId: string = runSeed;
     try {
-      if (oriented.firstContact) {
-        const spawned = await params.deps.spawnSubagent(
-          {
-            task: params.message,
-            label: `team-chat-${oriented.senderAgentId}-${current.threadId.slice(0, 8)}`,
-            agentId: oriented.recipientAgentId,
-            sessionKey: oriented.recipientSessionKey,
-            mode: "run",
-            cleanup: "keep",
-            expectsCompletionMessage: false,
-            suppressCompletionAnnounce: true,
-            inputProvenance: provenance,
-            teamChat: buildRunContext(incoming, params.replyRoute),
-          },
-          {
-            agentSessionKey: oriented.senderSessionKey,
-            agentChannel: params.options.agentChannel,
-            agentAccountId: params.options.agentAccountId,
-            agentTo: params.options.agentTo,
-            agentThreadId: params.options.agentThreadId,
-            agentGroupId: params.options.agentGroupId,
-            agentGroupChannel: params.options.agentGroupChannel,
-            agentGroupSpace: params.options.agentGroupSpace,
-            workspaceDir: params.options.workspaceDir,
-          },
-        );
-        if (spawned.status !== "accepted" || !spawned.runId) {
-          throw new Error(spawned.error ?? "Team chat target failed to spawn.");
-        }
-        runId = spawned.runId;
-      } else {
-        const delivery = await params.deps.deliverSessionInput({
-          sessionKey: oriented.recipientSessionKey,
-          idempotencyKey: runSeed,
-          steerMode: "defer",
-          input: {
-            kind: "user",
-            text: params.message,
-            inputProvenance: provenance,
-            teamChat: buildRunContext(incoming, params.replyRoute),
-          },
-        });
-        if (delivery.status === "dropped") {
-          throw new Error("Team chat target input was dropped before it could start.");
-        }
+      if (shouldCreateSession) {
+        await createTeamChatSession({ oriented, deps: params.deps });
       }
+      const delivery = await params.deps.deliverSessionInput({
+        sessionKey: oriented.recipientSessionKey,
+        idempotencyKey,
+        input: {
+          kind: "user",
+          text: params.message,
+          inputProvenance: provenance,
+          teamChat: buildRunContext(incoming),
+        },
+      });
+      if (delivery.status === "dropped") {
+        throw new Error("Team chat target input was dropped before it could start.");
+      }
+
+      const updated = recordTeamChatRun(current.threadId, replyId) ?? current;
+      return {
+        ok: true,
+        exchange: {
+          thread: updated,
+          runId: replyId,
+          replyId,
+          deliveryId: delivery.deliveryId,
+          incoming,
+          outgoing: { ...incoming, direction: "outgoing" },
+        },
+      };
     } catch (error) {
       return {
         ok: false,
@@ -260,16 +387,6 @@ export async function startTeamChatExchange(params: {
       };
     }
 
-    const updated = recordTeamChatRun(current.threadId, runId) ?? current;
-    return {
-      ok: true,
-      exchange: {
-        thread: updated,
-        runId,
-        incoming: { ...incoming, runId },
-        outgoing: { ...incoming, direction: "outgoing", runId },
-      },
-    };
   });
 }
 
@@ -331,6 +448,8 @@ export async function queueTeamChatPost(params: {
           exchange: {
             thread: current,
             runId: existing.postId,
+            replyId: incoming.replyId ?? existing.postId,
+            deliveryId: existing.postId,
             incoming,
             outgoing: { ...incoming, direction: "outgoing" },
           },
@@ -340,6 +459,7 @@ export async function queueTeamChatPost(params: {
     const postId = params.postId?.trim() || crypto.randomUUID();
     const incoming: TeamChatRecord = {
       threadId: current.threadId,
+      replyId: crypto.randomUUID(),
       fromAgentId: oriented.senderAgentId,
       fromSessionKey: oriented.senderSessionKey,
       toAgentId: oriented.recipientAgentId,
@@ -362,7 +482,7 @@ export async function queueTeamChatPost(params: {
           provenance: {
             kind: "inter_session",
             sourceSessionKey: oriented.senderSessionKey,
-            sourceTool: "oc_agent_chat",
+            sourceTool: "teammate",
           },
         },
       });
@@ -388,6 +508,8 @@ export async function queueTeamChatPost(params: {
       exchange: {
         thread: current,
         runId: postId,
+        replyId: incoming.replyId ?? postId,
+        deliveryId: postId,
         incoming,
         outgoing: { ...incoming, direction: "outgoing" },
       },

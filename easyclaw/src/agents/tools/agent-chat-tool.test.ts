@@ -7,7 +7,7 @@ afterEach(() => {
 });
 
 describe("agent chat tool surface", () => {
-  it("registers the prefixed core tool with thread actions", () => {
+  it("keeps the prefixed compatibility tool callable but marked deprecated", () => {
     const tool = createOpenClawTools({ agentSessionKey: "agent:main:main" }).find(
       (candidate) => candidate.name === "oc_agent_chat",
     );
@@ -20,6 +20,7 @@ describe("agent chat tool surface", () => {
     const actions = schema.properties?.action?.anyOf?.map((entry) => entry.const);
     expect(actions).toEqual(["send", "post", "wait", "open", "status", "set-label"]);
     expect(schema.properties).not.toHaveProperty("turnBudget");
+    expect(tool?.description).toContain("DEPRECATED");
   });
 
   it("honours an injected static config over the production live loader", async () => {
@@ -47,6 +48,9 @@ describe("agent chat tool surface", () => {
       action: "open",
       agentId: "researcher",
     });
-    expect(result?.details).toMatchObject({ status: "forbidden" });
+    expect(result?.details).toMatchObject({
+      status: "forbidden",
+      deprecationWarning: expect.stringContaining("teammate(action=start|send)"),
+    });
   });
 });

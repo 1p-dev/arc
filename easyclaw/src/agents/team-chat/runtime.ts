@@ -2,22 +2,17 @@ import crypto from "node:crypto";
 import type { AgentToolUpdateCallback } from "@mariozechner/pi-agent-core";
 import { callGateway } from "../../gateway/call.js";
 import { createPluginRuntime } from "../../plugins/runtime/index.js";
+import { inheritSessionProjectId } from "../../projects/store.js";
 import { normalizeAgentId } from "../../routing/session-key.js";
 import type {
   TeamChatCausalChain,
   TeamChatMessageDescriptor,
-  TeamChatReplyRoute,
 } from "../../sessions/team-chat.js";
 import {
   normalizeTeamChatCausalChain,
   TEAM_CHAT_MAX_CAUSAL_HOPS,
   TEAM_CHAT_SYNC_WAIT_MAX_SECONDS,
 } from "../../sessions/team-chat.js";
-import {
-  INTERNAL_MESSAGE_CHANNEL,
-  isDeliverableMessageChannel,
-} from "../../utils/message-channel.js";
-import { spawnSubagentDirect } from "../subagent-spawn.js";
 import { jsonResult, textResult } from "../tools/common.js";
 import {
   queueTeamChatPost,
@@ -33,7 +28,15 @@ import {
 } from "./target.js";
 import { findPairTeamChatThread } from "./thread-store.js";
 
-const TEAM_CHAT_ACTIONS = new Set(["send", "post", "wait", "open", "status", "set-label"]);
+const TEAM_CHAT_ACTIONS = new Set([
+  "start",
+  "send",
+  "post",
+  "wait",
+  "open",
+  "status",
+  "set-label",
+]);
 const gatewaySessionInput = createPluginRuntime({
   allowGatewaySessionInputBinding: true,
 }).sessionInput;
@@ -45,27 +48,6 @@ function nextWakeChain(current: TeamChatCausalChain | undefined): TeamChatCausal
   };
 }
 
-function buildReplyRoute(options: AgentChatRuntimeOptions): TeamChatReplyRoute {
-  const channel = options.agentChannel;
-  const to = options.agentTo?.trim();
-  const deliver = Boolean(channel && isDeliverableMessageChannel(channel) && to);
-  if (!deliver) {
-    return { deliver: false, channel: INTERNAL_MESSAGE_CHANNEL };
-  }
-  const threadId =
-    options.agentThreadId == null ? undefined : String(options.agentThreadId).trim() || undefined;
-  return {
-    deliver: true,
-    channel,
-    to,
-    accountId: options.agentAccountId?.trim() || undefined,
-    threadId,
-    groupId: options.agentGroupId?.trim() || undefined,
-    groupChannel: options.agentGroupChannel?.trim() || undefined,
-    groupSpace: options.agentGroupSpace?.trim() || undefined,
-  };
-}
-
 function publicResult(
   payload: Record<string, unknown>,
   teamChatMessages?: TeamChatMessageDescriptor[],
@@ -74,6 +56,19 @@ function publicResult(
     ...payload,
     ...(teamChatMessages && teamChatMessages.length > 0 ? { teamChatMessages } : {}),
   });
+}
+
+function normalizeReplyTo(value: unknown): string[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const replyTo = [
+    ...new Set(
+      value
+        .filter((item): item is string => typeof item === "string")
+        .map((item) => item.trim())
+        .filter(Boolean),
+    ),
+  ];
+  return replyTo.length > 0 ? replyTo : undefined;
 }
 
 async function waitForRunStatus(params: {
@@ -108,9 +103,10 @@ export function createAgentChatRuntime(
 ) {
   const deps: TeamChatRuntimeDeps = {
     callGateway: overrides?.callGateway ?? options.callGateway ?? callGateway,
-    spawnSubagent: overrides?.spawnSubagent ?? spawnSubagentDirect,
     deliverSessionInput:
       overrides?.deliverSessionInput ?? ((params) => gatewaySessionInput.deliver(params)),
+    inheritSessionProjectId:
+      overrides?.inheritSessionProjectId ?? inheritSessionProjectId,
   };
   return async (args: Record<string, unknown>, _onUpdate?: AgentToolUpdateCallback<unknown>) => {
     // Tool instances live for the whole embedded attempt, but site_admin can
@@ -122,7 +118,11 @@ export function createAgentChatRuntime(
       return jsonResult({ status: "error", error: `Unsupported action: ${action}` });
     }
     const parentChain = normalizeTeamChatCausalChain(options.teamChatChain);
-    if (action === "send" && parentChain && parentChain.hop >= TEAM_CHAT_MAX_CAUSAL_HOPS) {
+    if (
+      (action === "start" || action === "send") &&
+      parentChain &&
+      parentChain.hop >= TEAM_CHAT_MAX_CAUSAL_HOPS
+    ) {
       return jsonResult({
         status: "error",
         code: "team_chat_causal_hop_limit",
@@ -150,6 +150,7 @@ export function createAgentChatRuntime(
       args,
       context,
       deps,
+      forceNew: action === "start",
     });
     if (!resolved.ok) {
       return resolved.result;
@@ -170,8 +171,15 @@ export function createAgentChatRuntime(
         thread: teamChatThreadStatus(oriented.thread),
       });
     }
-    if (action === "set-label" || action === "wait" || action === "send" || action === "post") {
+    if (
+      action === "set-label" ||
+      action === "wait" ||
+      action === "send" ||
+      action === "post"
+    ) {
       // Resolving by agentId/sessionKey checks access while opening the thread.
+      // start already checked agent-level access before creating its new key;
+      // an existence-aware session guard cannot validate that key yet.
       // Existing threadIds must be checked again before any remote read or
       // mutation so later A2A revocations take effect within the same attempt.
       const access = await checkAgentChatTargetAccess({
@@ -228,7 +236,7 @@ export function createAgentChatRuntime(
         sessionKey: oriented.recipientSessionKey,
       });
     }
-    if (action !== "send" && action !== "post") {
+    if (action !== "start" && action !== "send" && action !== "post") {
       return jsonResult({ status: "error", error: `Unsupported action: ${action}` });
     }
 
@@ -263,7 +271,7 @@ export function createAgentChatRuntime(
             provenance: {
               kind: "inter_session",
               sourceSessionKey: posted.exchange.outgoing.fromSessionKey,
-              sourceTool: "oc_agent_chat",
+              sourceTool: "teammate",
             },
           },
         ],
@@ -278,8 +286,14 @@ export function createAgentChatRuntime(
       context,
       options,
       deps,
-      replyRoute: buildReplyRoute(options),
       chain,
+      replyTo: normalizeReplyTo(args.replyTo),
+      idempotencyKey:
+        typeof args.__deliveryIdempotencyKey === "string"
+          ? args.__deliveryIdempotencyKey
+          : typeof args.idempotencyKey === "string"
+            ? args.idempotencyKey
+            : undefined,
       jobId,
       taskId,
     });
@@ -293,7 +307,7 @@ export function createAgentChatRuntime(
       provenance: {
         kind: "inter_session",
         sourceSessionKey: exchange.outgoing.fromSessionKey,
-        sourceTool: "oc_agent_chat",
+        sourceTool: "teammate",
       },
     };
 
@@ -301,6 +315,8 @@ export function createAgentChatRuntime(
       {
         status: "accepted",
         runId: exchange.runId,
+        replyId: exchange.replyId,
+        deliveryId: exchange.deliveryId,
         thread: teamChatThreadStatus(exchange.thread),
         sessionKey: exchange.incoming.toSessionKey,
       },

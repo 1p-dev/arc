@@ -377,6 +377,29 @@ describe("gateway server sessions", () => {
     ws.close();
   });
 
+  test("sessions.create can require an explicit key to be new", async () => {
+    await createSessionStoreDir();
+    const { ws } = await openClient();
+    const key = "agent:researcher:subagent:a2a-create-only";
+
+    const first = await rpcReq(ws, "sessions.create", {
+      key,
+      agentId: "researcher",
+      failIfExists: true,
+    });
+    const duplicate = await rpcReq(ws, "sessions.create", {
+      key,
+      agentId: "researcher",
+      failIfExists: true,
+    });
+
+    expect(first.ok).toBe(true);
+    expect(duplicate.ok).toBe(false);
+    expect(duplicate.error?.message).toContain("session already exists");
+
+    ws.close();
+  });
+
   test("sessions.create does not upgrade an existing legacy key when creating its transcript", async () => {
     const { dir } = await createSessionStoreDir();
     const key = "agent:main:dashboard:legacy-explicit";

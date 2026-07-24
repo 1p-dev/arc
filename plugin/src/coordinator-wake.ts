@@ -33,37 +33,42 @@ import { randomUUID } from "node:crypto";
 import { listRuns, listTasks } from "./registry.js";
 import { markAutoBumpPending } from "./tools/auto-bump-pending.js";
 import { type TaggedLogger } from "./log.js";
+import { getWorkerRunBySession } from "./worker-ledger.js";
 
 export const TASK_EVENT_MARKER = "[[oc:task-event]]";
 
 type TaskEventType = "completed" | "failed" | "dropped";
 
-export type SubagentRunFn = (params: {
+export type SessionInputDeliverFn = (params: {
   sessionKey: string;
-  message: string;
-  deliver: boolean;
-  idempotencyKey?: string;
-  inputProvenance?: {
-    kind: string;
-    sourceSessionKey?: string;
-    sourceTool?: string;
-  };
-  teamChat?: {
-    record: {
-      threadId: string;
-      fromAgentId: string;
-      fromSessionKey: string;
-      toAgentId: string;
-      toSessionKey?: string;
-      deliveryMode: "wake" | "next-turn";
-      direction: "incoming" | "outgoing" | "notice";
+  idempotencyKey: string;
+  input: {
+    kind: "user";
+    text: string;
+    inputProvenance?: Record<string, unknown>;
+    teamChat?: {
+      record: {
+        threadId: string;
+        replyId?: string;
+        replyTo?: string[];
+        fromAgentId: string;
+        fromSessionKey: string;
+        toAgentId: string;
+        toSessionKey?: string;
+        deliveryMode: "wake" | "next-turn";
+        direction: "incoming" | "outgoing" | "notice";
+        runId?: string;
+        jobId?: string;
+        taskId?: string;
+      };
+      captureReply?: boolean;
       runId?: string;
-      jobId?: string;
-      taskId?: string;
     };
-    captureReply?: boolean;
   };
-}) => Promise<{ runId?: string }>;
+}) => Promise<{
+  deliveryId: string;
+  status: "queued" | "duplicate" | "processed" | "dropped";
+}>;
 
 function agentIdFromSessionKey(sessionKey: string | null | undefined, fallback: string): string {
   const match = sessionKey?.match(/^agent:([^:]+):/);
@@ -135,7 +140,7 @@ export function wakeCoordinatorForTaskEvent(input: {
   eventType: TaskEventType;
   reason?: string;
   workerSessionKey?: string | null;
-  subagentRun?: SubagentRunFn;
+  sessionInputDeliver?: SessionInputDeliverFn;
   logger: TaggedLogger;
 }): void {
   const {
@@ -145,19 +150,19 @@ export function wakeCoordinatorForTaskEvent(input: {
     eventType,
     reason,
     workerSessionKey,
-    subagentRun,
+    sessionInputDeliver,
     logger,
   } = input;
 
-  if (!subagentRun) {
+  if (!sessionInputDeliver) {
     // Some tool-factory contexts (tests, edge boot phases) don't get the
     // subagent runtime. Falling back to the orchestrator's stale-active
     // path is acceptable -- worst case the wake takes ~2min instead of
     // ~5s. Log so the regression is visible if it starts happening in
     // prod.
     logger.warn(
-      { evt: "coord-wake-subagent-missing", job: jobId, task: taskId },
-      `coordinator-wake: subagentRun unavailable for ${eventType} of task ${taskId}; falling back to orchestrator stale-active nudge`,
+      { evt: "coord-wake-session-input-missing", job: jobId, task: taskId },
+      `coordinator-wake: session input unavailable for ${eventType} of task ${taskId}; falling back to orchestrator stale-active nudge`,
     );
     return;
   }
@@ -191,34 +196,43 @@ export function wakeCoordinatorForTaskEvent(input: {
 
     const message = buildEventMessage({ eventType, taskId, jobId, taskTitle, reason });
     const eventId = `task-event:${jobId}:${taskId}:${eventType}:${randomUUID()}`;
+    const replyId = randomUUID();
     const sourceSessionKey = workerSessionKey || `agent:job:internal:${jobId}`;
+    const originalReplyId = workerSessionKey
+      ? getWorkerRunBySession(workerSessionKey)?.spawnIdempotencyKey
+      : undefined;
     try {
-      await subagentRun({
+      const receipt = await sessionInputDeliver({
         sessionKey: coordinatorSessionKey,
-        message,
-        deliver: false,
         idempotencyKey: eventId,
-        inputProvenance: {
-          kind: "inter_session",
-          sourceSessionKey,
-          sourceTool: "task_event",
-        },
-        teamChat: {
-          record: {
-            threadId: `job:${jobId}:events`,
-            fromAgentId: agentIdFromSessionKey(workerSessionKey, "job"),
-            fromSessionKey: sourceSessionKey,
-            toAgentId: agentIdFromSessionKey(coordinatorSessionKey, "coordinator"),
-            toSessionKey: coordinatorSessionKey,
-            deliveryMode: "wake",
-            direction: "incoming",
-            runId: eventId,
-            jobId,
-            taskId,
+        input: {
+          kind: "user",
+          text: message,
+          inputProvenance: {
+            kind: "inter_session",
+            sourceSessionKey,
+            sourceTool: "task_event",
           },
-          captureReply: false,
+          teamChat: {
+            record: {
+              threadId: `job:${jobId}:events`,
+              replyId,
+              ...(originalReplyId ? { replyTo: [originalReplyId] } : {}),
+              fromAgentId: agentIdFromSessionKey(workerSessionKey, "job"),
+              fromSessionKey: sourceSessionKey,
+              toAgentId: agentIdFromSessionKey(coordinatorSessionKey, "coordinator"),
+              toSessionKey: coordinatorSessionKey,
+              deliveryMode: "wake",
+              direction: "incoming",
+              jobId,
+              taskId,
+            },
+          },
         },
       });
+      if (receipt.status === "dropped") {
+        throw new Error("coordinator session input was dropped");
+      }
       logger.info(
         { evt: "coord-wake-delivered", job: jobId, task: taskId, session: coordinatorSessionKey },
         `coordinator-wake: ${eventType} nudge delivered to ${coordinatorSessionKey} for task ${taskId}`,

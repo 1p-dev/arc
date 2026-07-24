@@ -24,7 +24,7 @@ For *which* mechanism a coding request belongs to, that's `coding-router`'s call
 
 **4. Durable guidance over repeated prompting.** Codex's AGENTS.md philosophy is that standing conventions belong in files the agent always reads, merged root-to-leaf with the closest file winning — not re-typed each turn. On Easy the durable layer is **engram** (the living memory) and **skills**: when you discover a convention worth keeping, write it where it persists (a dev-skill or `engram/inbox/`), don't bury it in one chat. Heed the workspace-memory cascade: `claw` silently loads `CLAUDE.md` / `CLAW.md` / `AGENTS.md` from the working dir up — stale ones cause wrong-task behaviour (see `claw-code`).
 
-**5. Set a measurable goal and hold it.** Codex's "goal mode" treats a clear, measurable objective as both the starting prompt and the completion test. For long or unattended runs, give a `sessions_spawn` worker that goal plus a generous `runTimeoutSeconds`, and let it grind to the criteria rather than babysitting each turn.
+**5. Set a measurable goal and hold it.** Codex's "goal mode" treats a clear, measurable objective as both the starting prompt and the completion test. For long or unattended runs, start a suitable agent chat with `teammate(action:"start")`, give it that goal and require an explicit `teammate(action:"send")` result back to the incoming `fromSessionKey` when the criteria are met.
 
 **6. Keep the main thread lean.** When context gets large the platform compacts it (summarise, discard). Help it: push heavy, noisy, or exploratory slices to a `delegate` helper so your own thread stays focused on the decision-making, and fold back only the result.
 

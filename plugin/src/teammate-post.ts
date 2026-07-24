@@ -20,9 +20,13 @@ export type TeamChatSendFn = (params: {
   message: string;
   jobId?: string;
   taskId?: string;
+  replyTo?: string[];
+  idempotencyKey?: string;
 }) => Promise<{
   status: "accepted";
   runId: string;
+  replyId: string;
+  deliveryId: string;
   threadId: string;
   sessionKey?: string;
   teamChatMessages?: Array<Record<string, unknown>>;

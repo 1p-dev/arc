@@ -4,7 +4,7 @@ import { TaskCompleteInput } from "../tool-schemas.js";
 import { getJob, listRuns, listTasks, recordTaskSession, saveJob, updateTaskFields, appendActivity, buildActivity } from "../registry.js";
 import type { Job } from "../types.js";
 import { getTaggedLogger } from "../log.js";
-import { type SubagentRunFn, wakeCoordinatorForTaskEvent } from "../coordinator-wake.js";
+import { type SessionInputDeliverFn, wakeCoordinatorForTaskEvent } from "../coordinator-wake.js";
 import { classifyTerminal } from "../job-safety.js";
 import { authoriseTaskMutation, refusedContent } from "./task-authorise.js";
 import { clearWorkerInFlight } from "./worker-inflight-tracker.js";
@@ -48,7 +48,7 @@ export async function findMissingDeclaredOutputs(job: Job | null, result: string
   return missing;
 }
 
-export function createTaskCompleteTool(ctxSessionKey?: string, subagentRun?: SubagentRunFn) {
+export function createTaskCompleteTool(ctxSessionKey?: string, sessionInputDeliver?: SessionInputDeliverFn) {
   return {
     name: "task_complete",
     label: "Complete Task",
@@ -156,7 +156,7 @@ export function createTaskCompleteTool(ctxSessionKey?: string, subagentRun?: Sub
         taskTitle: task.title,
         eventType: "completed",
         workerSessionKey: ctxSessionKey,
-        subagentRun,
+        sessionInputDeliver,
         logger: log,
       });
 
@@ -216,4 +216,3 @@ export function createTaskCompleteTool(ctxSessionKey?: string, subagentRun?: Sub
     },
   };
 }
-

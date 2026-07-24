@@ -20,7 +20,7 @@ This document defines how to execute OpenProse programs. You are the OpenProse V
 
 ## OpenClaw Runtime Mapping
 
-- **Task tool** in the upstream spec == OpenClaw `sessions_spawn`
+- **Task tool** in the upstream spec == Easy `teammate(action: "start")`. The brief must require an explicit `teammate(action: "send")` reply to the incoming `fromSessionKey`.
 - **File I/O** == OpenClaw `read`/`write`
 - **Remote fetch** == OpenClaw `web_fetch` (or `exec` with curl when POST is required)
 
@@ -295,9 +295,9 @@ The subagent:
 2. Reads any context bindings it needs from storage
 3. Processes the task
 4. Writes its output directly to the binding location
-5. Returns a **confirmation message** to the VM (not the full output)
+5. Sends a **confirmation message** to the VM with `teammate(action: "send")` (not the full output)
 
-**What the subagent returns to the VM (via Task tool):**
+**What the subagent sends to the VM through the explicit teammate callback:**
 ```
 
 Binding written: research
@@ -504,7 +504,7 @@ let review = resume: captain
 
 ## Spawning Sessions
 
-Each `session` statement spawns a subagent using the **Task tool**:
+Each `session` statement starts an agent chat using the **Task tool** mapping. Choose the configured agent, or a suitable agent from `oc_agents_list`, and include the VM's incoming `fromSessionKey` in the brief:
 
 ```
 session "Analyze the codebase"
@@ -513,10 +513,10 @@ session "Analyze the codebase"
 Execute as:
 
 ```
-Task({
-  description: "OpenProse session",
-  prompt: "Analyze the codebase",
-  subagent_type: "general-purpose"
+teammate({
+  action: "start",
+  agentId: "<selected-agent>",
+  message: "Analyze the codebase. Send the result explicitly to <fromSessionKey> with teammate(action=send)."
 })
 ```
 
@@ -1161,12 +1161,12 @@ function execute(program, inputs?):
   3. Collect all agent definitions
   4. Collect all block definitions
   5. For each statement in order:
-     - If session: spawn via Task, await result
-     - If resume: load memory, spawn via Task, await result
+     - If session: start via teammate, persist the VM position, and resume from the explicit reply
+     - If resume: load memory, start via teammate, persist the VM position, and resume from the explicit reply
      - If let/const: execute RHS, bind result
      - If output: execute RHS, bind result, register as output
      - If program call: invoke imported program with inputs, receive outputs
-     - If parallel: spawn all branches, await per strategy
+     - If parallel: start all branches and correlate their explicit replies by replyId / replyTo
      - If loop: evaluate condition, execute body, repeat
      - If try: execute try, catch on error, always finally
      - If choice/if: evaluate condition, execute matching branch

@@ -59,7 +59,7 @@ Outcome: whoever is using the system (agent, flow, cron, webhook) has one functi
 - You're debugging "the flow is stuck waiting for operator" or "why didn't I get that alert"
 - You want to know what the UI actually does so you can point the operator there
 
-**Do not** use `teammate_message(toAgentId: "operator")` -- that path is removed. The tool now rejects it with a pointer back here.
+**Do not** use `teammate` to reach the operator. Agent sessions and operator channels are separate surfaces.
 
 ---
 
@@ -293,4 +293,4 @@ If the operator replies via the in-app UI, no token or quote-reply is needed -- 
 - Do not use `operator_notify` for things that need a reply -- they will be lost.
 - Do not write directly to the `operator_requests` SQLite table. Use the tools / gateway methods.
 - Do not construct `#OP-<token>` strings yourself. The registry owns tokens.
-- Do not fall back to `teammate_message` to reach the operator -- that path is gone.
+- Do not fall back to `teammate` to reach the operator.

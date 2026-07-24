@@ -345,6 +345,7 @@ function createGatewaySubagentRuntime(): PluginRuntime["subagent"] {
           mode: "run",
           cleanup: params.cleanup ?? "keep",
           expectsCompletionMessage: params.expectsCompletionMessage,
+          suppressCompletionAnnounce: params.suppressCompletionAnnounce,
           inputProvenance: params.inputProvenance,
           teamChat: params.teamChat,
         },
@@ -420,11 +421,15 @@ function createGatewaySubagentRuntime(): PluginRuntime["subagent"] {
         message: params.message,
         jobId: params.jobId,
         taskId: params.taskId,
+        replyTo: params.replyTo,
+        idempotencyKey: params.idempotencyKey,
       });
       const details = result.details as
         | {
             status?: unknown;
             runId?: unknown;
+            replyId?: unknown;
+            deliveryId?: unknown;
             sessionKey?: unknown;
             thread?: { threadId?: unknown };
             teamChatMessages?: unknown;
@@ -434,6 +439,8 @@ function createGatewaySubagentRuntime(): PluginRuntime["subagent"] {
       if (
         details?.status !== "accepted" ||
         typeof details.runId !== "string" ||
+        typeof details.replyId !== "string" ||
+        typeof details.deliveryId !== "string" ||
         typeof details.thread?.threadId !== "string"
       ) {
         throw new Error(
@@ -443,6 +450,8 @@ function createGatewaySubagentRuntime(): PluginRuntime["subagent"] {
       return {
         status: "accepted",
         runId: details.runId,
+        replyId: details.replyId,
+        deliveryId: details.deliveryId,
         threadId: details.thread.threadId,
         ...(typeof details.sessionKey === "string" ? { sessionKey: details.sessionKey } : {}),
         ...(Array.isArray(details.teamChatMessages)

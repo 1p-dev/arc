@@ -34,6 +34,7 @@ import {
   TOOLS_ORCHESTRATION,
   TOOLS_COORDINATOR_ONLY,
   TOOLS_SESSIONS,
+  TOOLS_ACP_HARNESS,
   TOOLS_TIER_MANAGEMENT,
   TOOLS_WORKER_TASK,
   TOOLS_WORKSPACE_CLOUD,
@@ -85,7 +86,7 @@ describe("agent tool allowlists", () => {
     expect(resolved.profile).toBeUndefined();
     expect(allow).toEqual([]);
     expect(resolved.alsoAllow ?? []).toEqual([]);
-    expect(ENGRAM_NATIVE_TOOL_NAMES).toHaveLength(12);
+    expect(ENGRAM_NATIVE_TOOL_NAMES).toHaveLength(13);
     expect(ENGRAM_NATIVE_TOOL_NAMES).not.toContain("summarise_file");
     for (const nativeName of ENGRAM_NATIVE_TOOL_NAMES) {
       expect(allow).not.toContain(nativeName);
@@ -186,18 +187,34 @@ describe("agent tool allowlists", () => {
 
   describe("typed team chat", () => {
     it("is available to every active internal role but not support", () => {
-      expect(TOOLS_COMMUNICATION).toContain("oc_agent_chat");
-      expect(MAIN_EXTRA_TOOLS).toContain("oc_agent_chat");
-      expect(COORDINATOR_TOOLS).toContain("oc_agent_chat");
-      expect(WORKER_TOOLS).toContain("oc_agent_chat");
-      expect(SUPPORT_TOOLS).not.toContain("oc_agent_chat");
-      expect(SANDBOX_BUILTINS).not.toContain("oc_agent_chat");
+      expect(TOOLS_COMMUNICATION).toContain("teammate");
+      expect(MAIN_EXTRA_TOOLS).toContain("teammate");
+      expect(COORDINATOR_TOOLS).toContain("teammate");
+      expect(WORKER_TOOLS).toContain("teammate");
+      expect(SUPPORT_TOOLS).not.toContain("teammate");
+      expect(SANDBOX_BUILTINS).not.toContain("teammate");
     });
 
-    it("loads through both teammate and session discovery paths", () => {
-      expect(getToolset("teammates")?.tools).toContain("oc_agent_chat");
-      expect(getToolset("sessions")?.tools).toContain("oc_agent_chat");
-      expect(getToolset("sessions")?.tools).toContain("oc_sessions_send");
+    it("loads only the canonical messaging tool through current discovery paths", () => {
+      expect(getToolset("teammates")?.tools).toContain("teammate");
+      expect(getToolset("sessions")?.tools).toContain("teammate");
+      expect(getToolset("teammates")?.tools).not.toContain("oc_agent_chat");
+      expect(getToolset("sessions")?.tools).not.toContain("oc_agent_chat");
+      expect(getToolset("sessions")?.tools).not.toContain("oc_sessions_send");
+      expect(getToolset("sessions")?.tools).not.toContain("oc_sessions_yield");
+      expect(getToolset("sessions")?.tools).not.toContain("oc_sessions_spawn");
+    });
+  });
+
+  describe("ACP coding harness", () => {
+    it("keeps ACP launch permission separate from Easy-agent messaging", () => {
+      expect(TOOLS_ACP_HARNESS).toEqual(["oc_sessions_spawn"]);
+      expect(MAIN_EXTRA_TOOLS).toContain("oc_sessions_spawn");
+      expect(COORDINATOR_TOOLS).toContain("oc_sessions_spawn");
+      expect(WORKER_TOOLS).toContain("oc_sessions_spawn");
+      expect(SUPPORT_TOOLS).not.toContain("oc_sessions_spawn");
+      expect(SANDBOX_BUILTINS).not.toContain("oc_sessions_spawn");
+      expect(getToolset("coding-harness")?.tools).toEqual(["oc_sessions_spawn"]);
     });
   });
 

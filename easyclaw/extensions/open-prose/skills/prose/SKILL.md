@@ -10,7 +10,7 @@ OpenProse is a programming language for AI sessions. LLMs are simulators—when 
 
 ## OpenClaw Runtime Mapping
 
-- **Task tool** in the upstream spec == OpenClaw `sessions_spawn`
+- **Task tool** in the upstream spec == Easy `teammate(action: "start")`. Include a self-contained brief and require an explicit `teammate(action: "send")` reply to the incoming `fromSessionKey`.
 - **File I/O** == OpenClaw `read`/`write`
 - **Remote fetch** == OpenClaw `web_fetch` (or `exec` with curl when POST is required)
 
@@ -249,7 +249,7 @@ To execute a `.prose` file, you become the OpenProse VM:
 
 1. **Read `prose.md`** — this document defines how you embody the VM
 2. **You ARE the VM** — your conversation is its memory, your tools are its instructions
-3. **Spawn sessions** — each `session` statement triggers a Task tool call
+3. **Start sessions:** each `session` statement triggers a `teammate(action: "start")` call and resumes from the recipient's explicit callback
 4. **Narrate state** — use the narration protocol to track execution ([Position], [Binding], [Success], etc.)
 5. **Evaluate intelligently** — `**...**` markers require your judgment
 

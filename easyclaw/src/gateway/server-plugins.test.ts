@@ -191,6 +191,8 @@ beforeEach(() => {
       details: {
         status: "accepted",
         runId: "team-run-1",
+        replyId: "reply-1",
+        deliveryId: "delivery-1",
         sessionKey: "agent:worker:subagent:job-1-task-1",
         thread: { threadId: "thread-send" },
         teamChatMessages: [{ message: "Act now", teamChat: { direction: "outgoing" } }],
@@ -330,6 +332,7 @@ describe("loadGatewayPlugins", () => {
       routeRole: "coding",
       cleanup: "keep",
       expectsCompletionMessage: false,
+      suppressCompletionAnnounce: true,
       inputProvenance: {
         kind: "inter_session",
         sourceSessionKey: "agent:coordinator:subagent:job-1",
@@ -364,6 +367,7 @@ describe("loadGatewayPlugins", () => {
         mode: "run",
         cleanup: "keep",
         expectsCompletionMessage: false,
+        suppressCompletionAnnounce: true,
         teamChat: expect.objectContaining({
           record: expect.objectContaining({ jobId: "job-1", taskId: "task-1" }),
         }),
@@ -380,6 +384,8 @@ describe("loadGatewayPlugins", () => {
       message: "Act now",
       jobId: "job-1",
       taskId: "task-1",
+      replyTo: ["reply-parent-a", "reply-parent-b"],
+      idempotencyKey: "legacy-message-1",
       channel: "telegram",
       accountId: "ops",
       to: "telegram:operator-chat",
@@ -407,10 +413,14 @@ describe("loadGatewayPlugins", () => {
       message: "Act now",
       jobId: "job-1",
       taskId: "task-1",
+      replyTo: ["reply-parent-a", "reply-parent-b"],
+      idempotencyKey: "legacy-message-1",
     });
     expect(result).toMatchObject({
       status: "accepted",
       runId: "team-run-1",
+      replyId: "reply-1",
+      deliveryId: "delivery-1",
       threadId: "thread-send",
       sessionKey: "agent:worker:subagent:job-1-task-1",
       teamChatMessages: [{ message: "Act now" }],

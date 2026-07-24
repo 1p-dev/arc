@@ -46,7 +46,7 @@ If this is an older session and previous tool results contain loaded skill text,
    Frame it as a suggestion, not a redirect: "There is an existing session on [agent] from [time] that was working on [topic] -- would you like to continue there? It already has [context] loaded." Let the operator decide.
 
 4. **Check whether you are the right agent.** Not every request needs orchestration -- sometimes it just needs a different agent. Your `context_search` results already include `[fts5:agent]` hits (agents on the team) and `[forge_templates:template]` hits (catalogue templates that can be created). Read them. Follow `nano-delegate`:
-   - If a specialist agent exists and the work fits their domain, delegate it -- spawn them as a background helper (load `delegate`; `oc_sessions_spawn` with their `agentId`) and give the operator a clickable card; you stay in the conversation and fold the result back.
+   - If a specialist agent exists and the work fits their domain, delegate it -- load `delegate`, then call `teammate(action: "start")` with their `agentId`; you stay in the conversation and fold in their explicit reply.
    - If a specialist exists but the slice is trivial, suggest the operator swaps via the sidebar.
    - If no agent exists but a matching catalogue template does, offer to create one from the Forge.
    - If the work needs coordination across multiple agents, that is a JOB -- do not delegate piecemeal, classify it in Step 1.
@@ -61,7 +61,7 @@ If this is an older session and previous tool results contain loaded skill text,
 
 Most requests resolve in this **decision test** -- take the first branch that applies. The detailed tier sections below are the reference for signals, examples, and the exact action.
 
-**Coding work (build, implement, refactor, debug, fix a test)?** Read `coding-router` first -- whether you'll do it inline OR hand it to a worker/helper. It picks the coding mechanism -- bounded work inline with a coding model, or a specialised harness (Claude Code / Codex) when that will do materially better -- and makes sure the user is told and gets to choose. It also sets the spawn's `taskType: "coding"` so a delegated coding worker lands on a coding model, not the chat default. Then return here to place it as INLINE or JOB.
+**Coding work (build, implement, refactor, debug, fix a test)?** Read `coding-router` first. It picks the coding mechanism -- bounded work inline, the right specialist, or a specialised harness when that will do materially better -- and makes sure the user is told and gets to choose. Then return here to place it as INLINE or JOB.
 
 1. **No deliverable needed** -- a question, lookup, status check, or opinion? -> **ANSWER**.
 2. **Changing a platform primitive** -- a skill, agent, flow-as-artefact, trigger, memory entry, or credential? -> **META**.
@@ -167,11 +167,11 @@ A focused piece of work you can handle in this conversation. One agent, no coord
 
 ### DELEGATE -- offload a slice to a background helper
 
-INLINE, but with one heavy slice sent off to a sub-agent so it does not bloat this session. You keep the conversation and stay in charge; a helper runs the slow, noisy, or parallel part in its own isolated context and announces the result back when it is done. No coordinator, no plan, no team -- one helper. The rung between INLINE and JOB.
+INLINE, but with one heavy slice sent to another agent chat so it does not bloat this session. You keep the conversation and stay in charge; the helper explicitly sends its result back. No coordinator, no plan, no team -- one helper. The rung between INLINE and JOB.
 
-**Make it a first-class default.** Whenever a self-contained slice (deep research, a big generation, a long tool chain, verbose logs) would pollute your context if run here, offshoot it and keep your own thread clean. One or two helpers is DELEGATE; the moment it needs a plan, sequencing, or several coordinated agents, it is a JOB. A delegate spawn keeps *you* in the conversation -- the helper does its slice off to the side and announces back; to route a slice to a different specialist agent, pass their `agentId` when you spawn (`nano-delegate` covers detecting them).
+**Make it a first-class default.** Whenever a self-contained slice would pollute your context if run here, offshoot it and keep your own thread clean. One or two helpers is DELEGATE; the moment it needs a plan, sequencing or several coordinated agents, it is a JOB. `nano-delegate` covers choosing the target agent.
 
-**Action:** read **`delegate`** for the method: spawn with `oc_sessions_spawn`, brief a helper that cannot see this chat, check on it (`oc_sessions_history` / `oc_agent_chat`), and fold in the result it announces back (the announce is a *hint*; check its `Status`).
+**Action:** read **`delegate`** for the method: start with `teammate`, brief a helper that cannot see this chat, inspect it with `oc_sessions_history`, and fold in the explicit message it sends back.
 
 ---
 
@@ -228,7 +228,7 @@ The work has multiple distinct parts, benefits from planning, or needs more than
 **Action:**
 1. Call `job_create` with a clear title and description. Leave `members: []` -- the coordinator assigns agents. It inherits this chat's project; if the operator names another project, call `project_list` and pass its id or exact name as `project_id`.
 2. If the operator asked to plan together, set `config.requirePlanning: true`.
-3. Pass the response to `sessions_spawn` to start the coordinator.
+3. Follow the response's `teammate(action: "start", agentId, sessionKey, message)` instruction to start the coordinator.
 4. You are done -- the coordinator takes over. Read the `job-coordinator` skill if you need to understand what happens next.
 
 **More work on a job that already exists (follow-up / revision)?** Do NOT create a new job or a new run. Call `job_run` with `resumeRunId` set to the existing run (from `job_status` -- the run that holds the report/findings): it re-opens that run and its original coordinator continues in the SAME run, workspace and report. A new run is only for a genuinely separate batch.
@@ -427,8 +427,8 @@ Operator says "do X"
    route respond  do it  do it here  schedule  job_create   compile/
    to    direct   here   + offload   (cron     + spawn      accept/run
    meta-                 a slice via  tool)     coordinator  artifact
-   skill                 oc_sessions_           (execute only;
-                         spawn                  authoring=META)
+   skill                 teammate               (execute only;
+                         start                  authoring=META)
          |
          v
   [Step 2] Check upgrade path
@@ -452,7 +452,7 @@ Operator says "do X"
 | META path (agents) | `agent-ops` |
 | META path (memory) | `memory-router` |
 | META path (credentials) | `vault-use` |
-| DELEGATE path (offload a slice to a background helper) | `delegate`, then `oc_sessions_spawn` |
+| DELEGATE path (offload a slice to a background helper) | `delegate`, then `teammate(action: "start")` |
 | CRON path (simple recurring task) | `cron-scheduling`, then the `cron` tool |
 | JOB path | `job-coordinator` (how the coordinator works), `job-worker` (how workers execute) |
 | FLOW path execution | `flow-select` → `flow-router`, then `flowdown`; compile/recompile via `flowdown-compile`, then `flow.runs.start` for accepted builds |

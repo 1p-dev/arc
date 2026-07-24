@@ -12,7 +12,7 @@ export function createRunStartTool(maxSpawnDepth?: number) {
     name: "run_start",
     label: "Start Run",
     description:
-      "Start a planned or pending run. Returns the coordinator prompt for sessions_spawn.",
+      "Start a planned or pending run. Returns the coordinator prompt for teammate(action=start).",
     parameters: RunStartInput,
     async execute(_id: string, params: Record<string, unknown>) {
       const { jobId, runId, strategy: rawStrategy } = params as {
@@ -134,19 +134,17 @@ export function createRunStartTool(maxSpawnDepth?: number) {
       const summary = [
         `Run ${run.id} ready for job "${job.title}" (${job.id}).`,
         "",
-        "Next step: call sessions_spawn with:",
+        "Next step: call teammate with:",
+        `  action: "start"`,
         `  agentId: "${job.team.coordinator.agentId}"`,
         `  sessionKey: "${sessionKey}"`,
-        `  task: <the suggestedTask value below>`,
-        `  taskType: "general"`,
-        `  thinking: "${suggestedThinking}"`,
-        `  label: "${job.title}"`,
+        `  message: <the suggestedTask value below>`,
       ].join("\n");
 
       return {
         content: [
           { type: "text", text: summary },
-          { type: "text", text: JSON.stringify({ coordinatorAgentId: job.team.coordinator.agentId, runId: run.id, coordinationSessionKey: sessionKey, mode: "run", suggestedTask, suggestedThinking, sessionKey }) },
+          { type: "text", text: JSON.stringify({ coordinatorAgentId: job.team.coordinator.agentId, runId: run.id, coordinationSessionKey: sessionKey, suggestedTask, suggestedThinking, sessionKey, nextTool: "teammate", nextAction: "start" }) },
         ],
       };
     },

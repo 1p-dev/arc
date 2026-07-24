@@ -3,7 +3,7 @@ import { TaskFailInput } from "../tool-schemas.js";
 import { appendActivity, buildActivity, getJob, listMessages, listTasks, recordTaskSession, saveJob, saveMessages, updateTaskFields } from "../registry.js";
 import type { MailboxMessage } from "../types.js";
 import { getTaggedLogger } from "../log.js";
-import { type SubagentRunFn, wakeCoordinatorForTaskEvent } from "../coordinator-wake.js";
+import { type SessionInputDeliverFn, wakeCoordinatorForTaskEvent } from "../coordinator-wake.js";
 import { authoriseTaskMutation, refusedContent } from "./task-authorise.js";
 import { clearWorkerInFlight } from "./worker-inflight-tracker.js";
 import { markWorkerTerminal, workerCancellationRequested } from "../worker-ledger.js";
@@ -23,7 +23,7 @@ const log = getTaggedLogger("task-fail");
  */
 export const OPERATOR_INPUT_BUBBLE_MARKER = "OPERATOR INPUT NEEDED";
 
-export function createTaskFailTool(agentId?: string, ctxSessionKey?: string, subagentRun?: SubagentRunFn) {
+export function createTaskFailTool(agentId?: string, ctxSessionKey?: string, sessionInputDeliver?: SessionInputDeliverFn) {
   return {
     name: "task_fail",
     label: "Fail Task",
@@ -93,7 +93,7 @@ export function createTaskFailTool(agentId?: string, ctxSessionKey?: string, sub
         eventType: "failed",
         reason,
         workerSessionKey: ctxSessionKey,
-        subagentRun,
+        sessionInputDeliver,
         logger: log,
       });
 
@@ -136,4 +136,3 @@ export function createTaskFailTool(agentId?: string, ctxSessionKey?: string, sub
     },
   };
 }
-

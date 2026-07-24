@@ -37,7 +37,7 @@ export function createAgentsListTool(
     label: "Agents",
     name: "agents_list",
     description:
-      'List agent ids in the current Project that you can target with `sessions_spawn` when `runtime="subagent"` (based on Project membership and subagent allowlists).',
+      "List Easy agent ids in the current Project that are available for teammate start and task dispatch, based on Project membership and agent-to-agent policy.",
     parameters: AgentsListToolSchema,
     execute: async () => {
       const cfg = (dependencies.loadConfig ?? loadConfig)();

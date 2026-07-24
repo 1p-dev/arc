@@ -395,17 +395,17 @@ export function createJobCreateTool(
         `Job "${job.title}" created (ID: ${job.id}).`,
         `Run ${run.id} is active.`,
         "",
-        "Next step: call sessions_spawn with:",
+        "Next step: call teammate with:",
+        `  action: "start"`,
         `  agentId: "${job.team.coordinator.agentId}"`,
         `  sessionKey: "${runSessionKey}"`,
-        `  task: <the suggestedTask value below>`,
-        `  label: "${job.title}"`,
+        `  message: <the suggestedTask value below>`,
       ].join("\n");
 
       return {
         content: [
           { type: "text", text: summary },
-          { type: "text", text: JSON.stringify({ coordinatorAgentId: job.team.coordinator.agentId, runId: run.id, coordinationSessionKey: runSessionKey, mode: "run", suggestedTask, sessionKey: runSessionKey }) },
+          { type: "text", text: JSON.stringify({ coordinatorAgentId: job.team.coordinator.agentId, runId: run.id, coordinationSessionKey: runSessionKey, suggestedTask, sessionKey: runSessionKey, nextTool: "teammate", nextAction: "start" }) },
         ],
       };
     },

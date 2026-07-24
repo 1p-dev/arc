@@ -1077,6 +1077,10 @@ export function buildSubagentSystemPrompt(params: {
   const parentLabel = childDepth >= 2 ? "parent orchestrator" : "main agent";
 
   if (params.teamChat) {
+    const isJobTask = Boolean(params.teamChat.jobId && params.teamChat.taskId);
+    const replyCorrelation = params.teamChat.replyId
+      ? `, replyTo: ["${params.teamChat.replyId}"]`
+      : "";
     return [
       "# Team Chat Context",
       "",
@@ -1086,8 +1090,14 @@ export function buildSubagentSystemPrompt(params: {
       `Requester session: ${params.teamChat.fromSessionKey}.`,
       `Your session: ${params.childSessionKey}.`,
       "",
-      "Respond to the request directly in your final response. The runtime captures that response as the team chat reply.",
-      "Do not call a messaging tool merely to return the reply. Do not send acknowledgements, thanks, or sign-offs.",
+      ...(isJobTask
+        ? [
+            "This is a job task. Report its terminal outcome with task_complete, task_fail or task_drop. That durable lifecycle event wakes the coordinator. Do not send a separate teammate completion.",
+          ]
+        : [
+            `A final response stays in this session. To answer the requester directly, call teammate({ action: "send", sessionKey: "${params.teamChat.fromSessionKey}", message: "..."${replyCorrelation} }).`,
+          ]),
+      "Do not send acknowledgements, thanks, or sign-offs.",
       "This session is retained for later messages in the same thread.",
       "Stay within the request, use tools when needed, and keep the response concise but complete.",
       "",
@@ -1129,26 +1139,19 @@ export function buildSubagentSystemPrompt(params: {
 
   if (canSpawn) {
     lines.push(
-      "## Sub-Agent Spawning",
-      "You CAN spawn your own sub-agents for parallel or complex work using `sessions_spawn`.",
-      "Use the `subagents` tool to steer, kill, or do an on-demand status check for your spawned sub-agents.",
-      "Your sub-agents will announce their results back to you automatically (not to the main agent).",
-      "Default workflow: spawn work, continue orchestrating, and wait for auto-announced completions.",
-      "Auto-announce is push-based. After spawning children, do NOT call sessions_list, sessions_history, exec sleep, or any polling tool.",
-      "Wait for completion events to arrive as user messages.",
-      "Track expected child session keys and only send your final answer after completion events for ALL expected children arrive.",
-      "If a child completion event arrives AFTER you already sent your final answer, reply ONLY with NO_REPLY.",
-      "Do NOT repeatedly poll `subagents list` in a loop unless you are actively debugging or intervening.",
-      "Coordinate their work and synthesize results before reporting back.",
+      "## Teammate Delegation",
+      "You CAN start a new specialist chat with `teammate({ action: \"start\", agentId, message })`.",
+      "Give each recipient a self-contained brief and tell it to send the result explicitly to the incoming `fromSessionKey` with `teammate({ action: \"send\", sessionKey, message })`.",
+      "Keep every returned canonical sessionKey. Use sessions_history for inspection and teammate(action=send) for follow-up instructions.",
+      "A recipient's final assistant text stays in its own chat. Never wait for or infer an automatic completion reply.",
+      "Coordinate returned messages and synthesize the results before reporting back.",
       ...(acpEnabled
         ? [
             'For ACP harness sessions (codex/claudecode/gemini), use `sessions_spawn` with `runtime: "acp"` (set `agentId` unless `acp.defaultAgent` is configured).',
-            '`agents_list` and `subagents` apply to OpenClaw sub-agents (`runtime: "subagent"`); ACP harness ids are controlled by `acp.allowedAgents`.',
+            '`agents_list` applies to Easy agents targeted by `teammate`; ACP harness ids are controlled by `acp.allowedAgents`.',
             "Do not ask users to run slash commands or CLI when `sessions_spawn` can do it directly.",
             "Do not use `exec` (`openclaw ...`, `acpx ...`) to spawn ACP sessions.",
-            'Use `subagents` only for OpenClaw subagents (`runtime: "subagent"`).',
-            "Subagent results auto-announce back to you; ACP sessions continue in their bound thread.",
-            "Avoid polling loops; spawn, orchestrate, and synthesize results.",
+            "ACP sessions continue in their bound thread; this is separate from Easy agent messaging.",
           ]
         : []),
       "",
@@ -1218,7 +1221,7 @@ function buildDescendantWakeMessage(params: { findings: string; taskLabel: strin
   return [
     "[Subagent Context] Your prior run ended while waiting for descendant subagent completions.",
     "[Subagent Context] All pending descendants for that run have now settled.",
-    "[Subagent Context] Continue your workflow using these results. Spawn more subagents if needed, otherwise send your final answer.",
+    "[Subagent Context] Continue your workflow using these results. Start another teammate chat if needed, otherwise send your final answer.",
     "",
     `Task: ${params.taskLabel}`,
     "",
@@ -1358,12 +1361,12 @@ export async function runSubagentAnnounceFlow(params: {
   }
   // [G1 PATCH] Suppress this announce when the child is a job coordinator that
   // currently has a worker in flight. A coordinator dispatches a task via the
-  // plugin's task_spawn_worker and then calls oc_sessions_yield to wait for the
-  // worker; that yield ENDS the coordinator's run, and announcing here posts a
+  // plugin's task_spawn_worker and then ends its dispatch turn. Announcing that
+  // run as complete posts a
   // false "task completed" to the parent (operator chat) the instant the worker
   // goes active -- the run we're announcing is a wait, not a real completion.
   // The coordinator's LATER run (woken by the [[oc:task-event]] once the worker
-  // finishes) fires the genuine completion announce. This is a LIVE, in-memory,
+  // finishes) delivers the genuine lifecycle event. This is a LIVE, in-memory,
   // fail-open check published by the plugin's worker-inflight-tracker: it resets
   // on restart, so it can never wedge a real completion -- worst case a leaked
   // marker just lets a false announce through (status quo). The operator's

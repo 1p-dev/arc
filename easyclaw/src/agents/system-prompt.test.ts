@@ -192,14 +192,13 @@ describe("buildAgentSystemPrompt", () => {
     expect(prompt).toContain("<final>...</final>");
   });
 
-  it("includes a CLI quick reference section", () => {
+  it("leaves CLI reference guidance to the platform skill layer", () => {
     const prompt = buildAgentSystemPrompt({
       workspaceDir: "/tmp/openclaw",
     });
 
-    expect(prompt).toContain("## OpenClaw CLI Quick Reference");
-    expect(prompt).toContain("openclaw gateway restart");
-    expect(prompt).toContain("Do not invent commands");
+    expect(prompt).not.toContain("## OpenClaw CLI Quick Reference");
+    expect(prompt).not.toContain("openclaw gateway restart");
   });
 
   it("guides runtime completion events without exposing internal metadata", () => {
@@ -220,7 +219,9 @@ describe("buildAgentSystemPrompt", () => {
     expect(prompt).toContain(
       "For long waits, avoid rapid poll loops: use exec with enough yieldMs or process(action=poll, timeout=<ms>).",
     );
-    expect(prompt).toContain("Completion is push-based: it will auto-announce when done.");
+    expect(prompt).toContain(
+      "For a complex or long task, start a suitable agent chat with teammate.",
+    );
     expect(prompt).toContain("Do not poll `subagents list` / `sessions_list` in a loop");
     expect(prompt).toContain(
       "When a first-class tool exists for an action, use the tool directly instead of asking the user to run equivalent CLI or slash commands.",
@@ -237,9 +238,7 @@ describe("buildAgentSystemPrompt", () => {
     expect(prompt).toContain("sessions_list");
     expect(prompt).toContain("sessions_history");
     expect(prompt).toContain("sessions_send");
-    expect(prompt).toContain(
-      "oc_agent_chat send returns after acceptance; the teammate's reply queues back into this session",
-    );
+    expect(prompt).toContain("sessions_send: Deprecated compatibility alias; use teammate");
   });
 
   it("documents ACP sessions_spawn agent targeting requirements", () => {
@@ -249,10 +248,8 @@ describe("buildAgentSystemPrompt", () => {
     });
 
     expect(prompt).toContain("sessions_spawn");
-    expect(prompt).toContain(
-      'runtime="acp" requires `agentId` unless `acp.defaultAgent` is configured',
-    );
-    expect(prompt).toContain("not agents_list");
+    expect(prompt).toContain("Set `agentId` explicitly unless `acp.defaultAgent` is configured");
+    expect(prompt).toContain("do not route ACP harness requests through `subagents`/`agents_list`");
   });
 
   it("guides harness requests to ACP thread-bound spawns", () => {
@@ -285,10 +282,13 @@ describe("buildAgentSystemPrompt", () => {
     expect(prompt).not.toContain(
       'For requests like "do this in codex/claude code/gemini", treat it as ACP harness intent',
     );
-    expect(prompt).not.toContain('runtime="acp" requires `agentId`');
-    expect(prompt).not.toContain("not ACP harness ids");
-    expect(prompt).toContain("- sessions_spawn: Spawn an isolated sub-agent session");
-    expect(prompt).toContain("- agents_list: List OpenClaw agent ids allowed for sessions_spawn");
+    expect(prompt).not.toContain("Set `agentId` explicitly unless `acp.defaultAgent` is configured");
+    expect(prompt).toContain(
+      '- sessions_spawn: Deprecated compatibility tool. Use teammate(action="start") for an Easy agent chat.',
+    );
+    expect(prompt).toContain(
+      "- agents_list: List Easy agent ids available for teammate messaging and task dispatch",
+    );
   });
 
   it("omits ACP harness spawn guidance for sandboxed sessions and shows ACP block note", () => {
@@ -300,17 +300,17 @@ describe("buildAgentSystemPrompt", () => {
       },
     });
 
-    expect(prompt).not.toContain('runtime="acp" requires `agentId`');
-    expect(prompt).not.toContain("ACP harness ids follow acp.allowedAgents");
+    expect(prompt).not.toContain("Set `agentId` explicitly unless `acp.defaultAgent` is configured");
     expect(prompt).not.toContain(
       'For requests like "do this in codex/claude code/gemini", treat it as ACP harness intent',
     );
     expect(prompt).not.toContain(
       'do not call `message` with `action=thread-create`; use `sessions_spawn` (`runtime: "acp"`, `thread: true`) as the single thread creation path',
     );
-    expect(prompt).toContain("ACP harness spawns are blocked from sandboxed sessions");
-    expect(prompt).toContain('`runtime: "acp"`');
-    expect(prompt).toContain('Use `runtime: "subagent"` instead.');
+    expect(prompt).toContain(
+      '- sessions_spawn: Deprecated compatibility tool. Use teammate(action="start") for an Easy agent chat.',
+    );
+    expect(prompt).not.toContain('Use `runtime: "subagent"` instead.');
   });
 
   it("preserves tool casing in the prompt", () => {
@@ -423,17 +423,17 @@ describe("buildAgentSystemPrompt", () => {
     expect(prompt).toContain("- Opus: anthropic/claude-opus-4-5");
   });
 
-  it("adds ClaudeBot self-update guidance when gateway tool is available", () => {
+  it("leaves self-update guidance to the platform skill layer", () => {
     const prompt = buildAgentSystemPrompt({
       workspaceDir: "/tmp/openclaw",
       toolNames: ["gateway", "exec"],
     });
 
-    expect(prompt).toContain("## OpenClaw Self-Update");
-    expect(prompt).toContain("config.schema.lookup");
-    expect(prompt).toContain("config.apply");
-    expect(prompt).toContain("config.patch");
-    expect(prompt).toContain("update.run");
+    expect(prompt).not.toContain("## OpenClaw Self-Update");
+    expect(prompt).not.toContain("config.schema.lookup");
+    expect(prompt).not.toContain("config.apply");
+    expect(prompt).not.toContain("config.patch");
+    expect(prompt).not.toContain("update.run");
     expect(prompt).not.toContain("Use config.schema to");
     expect(prompt).not.toContain("config.schema, config.apply");
   });
@@ -680,8 +680,32 @@ describe("buildSubagentSystemPrompt", () => {
 
     expect(prompt).toContain("# Team Chat Context");
     expect(prompt).toContain("message is from that agent, not from the operator");
-    expect(prompt).toContain("runtime captures that response as the team chat reply");
+    expect(prompt).toContain("A final response stays in this session");
+    expect(prompt).toContain('teammate({ action: "send"');
     expect(prompt).not.toContain("automatically reported");
+  });
+
+  it("routes job-worker completion only through the task lifecycle event", () => {
+    const prompt = buildSubagentSystemPrompt({
+      childSessionKey: "agent:researcher:subagent:job-1-task-1",
+      task: "Inspect this",
+      teamChat: {
+        threadId: "job:job-1:task:task-1",
+        replyId: "reply-1",
+        fromAgentId: "coordinator",
+        fromSessionKey: "agent:coordinator:subagent:job-1",
+        toAgentId: "researcher",
+        toSessionKey: "agent:researcher:subagent:job-1-task-1",
+        deliveryMode: "wake",
+        direction: "incoming",
+        jobId: "job-1",
+        taskId: "task-1",
+      },
+    });
+
+    expect(prompt).toContain("task_complete, task_fail or task_drop");
+    expect(prompt).toContain("Do not send a separate teammate completion");
+    expect(prompt).not.toContain('teammate({ action: "send"');
   });
 
   it("renders depth-1 orchestrator guidance, labels, and recovery notes", () => {
@@ -692,9 +716,9 @@ describe("buildSubagentSystemPrompt", () => {
       maxSpawnDepth: 2,
     });
 
-    expect(prompt).toContain("## Sub-Agent Spawning");
+    expect(prompt).toContain("## Teammate Delegation");
     expect(prompt).toContain(
-      "You CAN spawn your own sub-agents for parallel or complex work using `sessions_spawn`.",
+      'You CAN start a new specialist chat with `teammate({ action: "start", agentId, message })`.',
     );
     expect(prompt).toContain("sessions_spawn");
     expect(prompt).toContain('runtime: "acp"');
@@ -702,18 +726,7 @@ describe("buildSubagentSystemPrompt", () => {
     expect(prompt).toContain("set `agentId` unless `acp.defaultAgent` is configured");
     expect(prompt).toContain("Do not ask users to run slash commands or CLI");
     expect(prompt).toContain("Do not use `exec` (`openclaw ...`, `acpx ...`)");
-    expect(prompt).toContain("Use `subagents` only for OpenClaw subagents");
-    expect(prompt).toContain("Subagent results auto-announce back to you");
-    expect(prompt).toContain(
-      "After spawning children, do NOT call sessions_list, sessions_history, exec sleep, or any polling tool.",
-    );
-    expect(prompt).toContain(
-      "Track expected child session keys and only send your final answer after completion events for ALL expected children arrive.",
-    );
-    expect(prompt).toContain(
-      "If a child completion event arrives AFTER you already sent your final answer, reply ONLY with NO_REPLY.",
-    );
-    expect(prompt).toContain("Avoid polling loops");
+    expect(prompt).toContain("Never wait for or infer an automatic completion reply");
     expect(prompt).toContain("spawned by the main agent");
     expect(prompt).toContain("reported to the main agent");
     expect(prompt).toContain("[compacted: tool output removed to free context]");
@@ -734,7 +747,8 @@ describe("buildSubagentSystemPrompt", () => {
     expect(prompt).not.toContain('runtime: "acp"');
     expect(prompt).not.toContain("For ACP harness sessions (codex/claudecode/gemini)");
     expect(prompt).not.toContain("set `agentId` unless `acp.defaultAgent` is configured");
-    expect(prompt).toContain("You CAN spawn your own sub-agents");
+    expect(prompt).toContain("You CAN start a new specialist chat");
+    expect(prompt).not.toContain("sessions_spawn");
   });
 
   it("renders depth-2 leaf guidance with parent orchestrator labels", () => {
@@ -776,15 +790,15 @@ describe("buildSubagentSystemPrompt", () => {
     }
   });
 
-  it("includes spawning guidance for a depth-1 child under the default spawn depth", () => {
+  it("includes teammate delegation guidance for a depth-1 child under the default spawn depth", () => {
     // DEFAULT_SUBAGENT_MAX_SPAWN_DEPTH is 3, so a depth-1 child (1 < 3) is an
     // orchestrator that CAN spawn its own helpers, and it is spawned by main.
     const prompt = buildSubagentSystemPrompt({
       childSessionKey: "agent:main:subagent:abc",
       task: "basic task",
     });
-    expect(prompt).toContain("## Sub-Agent Spawning");
-    expect(prompt).toContain("You CAN spawn");
+    expect(prompt).toContain("## Teammate Delegation");
+    expect(prompt).toContain("You CAN start a new specialist chat");
     expect(prompt).toContain("spawned by the main agent");
   });
 });

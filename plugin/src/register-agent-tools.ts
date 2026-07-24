@@ -30,7 +30,7 @@ import { createTaskSubmitPlanTool } from "./tools/task-submit-plan.js";
 import { createTeammateBroadcastTool } from "./tools/teammate-broadcast.js";
 import { createTeammateInboxTool } from "./tools/teammate-inbox.js";
 import { createTeammateMessageTool } from "./tools/teammate-message.js";
-import { bindTeammatePost, bindTeammateSend } from "./teammate-runtime-bindings.js";
+import { bindTeammateSend } from "./teammate-runtime-bindings.js";
 import { createOperatorAskTool } from "./tools/operator-ask.js";
 import { createOperatorNotifyTool } from "./tools/operator-notify.js";
 import { createOperatorOpenChatTool } from "./tools/operator-open-chat.js";
@@ -205,10 +205,13 @@ function workspaceCallerContext(ctx: any): WorkspaceCallerContext {
  * with is more readable than centralising every registerTool call.
  */
 export function registerAgentTools(api: OpenClawPluginApi): void {
-  // The subagent.run binding is shared by job_cancel, task completion wake-ups,
-  // and worker_cancel. task_spawn_worker uses subagent.spawn below.
+  // The subagent.run binding is retained for job cancellation, worker
+  // cancellation and operator-input flows. Task lifecycle wakes use the
+  // central session-input delivery service below.
   const subagentRunForWake = (params: { sessionKey: string; message: string; deliver: boolean; idempotencyKey?: string }) =>
     api.runtime.subagent.run(params);
+  const sessionInputForWake = (params: Parameters<typeof api.runtime.sessionInput.deliver>[0]) =>
+    api.runtime.sessionInput.deliver(params);
   // The plugin is evaluated in gateway-bound and hook-only contexts. Retain one
   // candidate per evaluation so a later hook-only registration cannot strand a
   // tools_load continuation that needs the gateway runtime.
@@ -242,9 +245,9 @@ export function registerAgentTools(api: OpenClawPluginApi): void {
   api.registerTool((ctx: any) => createTaskAddTool(ctx.agentId, ctx.sessionKey));
 
   api.registerTool((ctx: any) => createTaskClaimTool(ctx.agentId, ctx.sessionKey));
-  api.registerTool((ctx: any) => createTaskCompleteTool(ctx.sessionKey, subagentRunForWake));
-  api.registerTool((ctx: any) => createTaskFailTool(ctx.agentId, ctx.sessionKey, subagentRunForWake));
-  api.registerTool((ctx: any) => createTaskDropTool(ctx.agentId, ctx.sessionKey, subagentRunForWake));
+  api.registerTool((ctx: any) => createTaskCompleteTool(ctx.sessionKey, sessionInputForWake));
+  api.registerTool((ctx: any) => createTaskFailTool(ctx.agentId, ctx.sessionKey, sessionInputForWake));
+  api.registerTool((ctx: any) => createTaskDropTool(ctx.agentId, ctx.sessionKey, sessionInputForWake));
   api.registerTool((ctx: any) =>
     createTaskSpawnWorkerTool(
       ctx.agentId,
@@ -270,7 +273,7 @@ export function registerAgentTools(api: OpenClawPluginApi): void {
     createTeammateBroadcastTool(
       ctx.agentId,
       ctx.sessionKey,
-      bindTeammatePost((params) => api.runtime.subagent.post(params), ctx),
+      bindTeammateSend((params) => api.runtime.subagent.send(params), ctx),
     ),
   );
   api.registerTool((ctx: any) => createTeammateInboxTool(ctx.agentId));

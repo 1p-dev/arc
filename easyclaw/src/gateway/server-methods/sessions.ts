@@ -1057,6 +1057,15 @@ export const sessionsHandlers: GatewayRequestHandlers = {
       return;
     }
     const created = await updateSessionStore(target.storePath, async (store) => {
+      if (p.failIfExists === true && store[target.canonicalKey]) {
+        return {
+          ok: false as const,
+          error: errorShape(
+            ErrorCodes.INVALID_REQUEST,
+            `session already exists: ${target.canonicalKey}`,
+          ),
+        };
+      }
       const patched = await applySessionsPatchToStore({
         cfg,
         store,

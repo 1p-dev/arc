@@ -13,7 +13,7 @@ disable-model-invocation: true
 
 Your `context_search` results include `[fts5:agent]` (team agents) and `[forge_templates:template]` (catalogue) -- skim them before starting domain work. Specialists do their domain better because they accumulate its memories; don't do badly what one of them would do well.
 
-When work fits another agent better -- it's their domain, they'd do it better, or only they can do it (e.g. only `main`/coordinator create jobs, agents, shared skills, config, channels) -- **delegate it**: spawn them as a background helper (`oc_sessions_spawn` with their `agentId`) and carry on. You keep the conversation; the operator stays here and gets a clickable card with the helper's transcript inline, and you fold the result back when it announces. (There is no "move the whole conversation away" path -- you stay in charge.)
+When work fits another agent better -- it is their domain, they would do it better, or only they can do it -- **delegate it**: start a background chat with `teammate({ action: "start", agentId, message })` and carry on. You keep the conversation and fold in the helper's explicit reply. There is no "move this whole conversation" path.
 
 ## Pick a target
 
@@ -24,6 +24,6 @@ When work fits another agent better -- it's their domain, they'd do it better, o
 
 ## Delegate
 
-When a specialist exists and the work fits their domain, load **`delegate`** for the full surface and spawn them with `oc_sessions_spawn`, passing the specialist's `agentId` (from `oc_agents_list` or the `[fts5:agent]` hits). Every spawn needs a `taskType` (`coding` / `research` / `general`) — for code work use `coding` so the helper gets a coding model (load `coding-router`). Brief them in the spawn message -- the helper cannot see this chat. The platform shows the operator the card; fold the result back when the helper announces it.
+When a specialist exists and the work fits their domain, load **`delegate`** for the full surface and start them with `teammate`, using their `agentId` from `oc_agents_list` or the `[fts5:agent]` hits. Brief them in the message because they cannot see this chat, and tell them to send the result back to the incoming `fromSessionKey`.
 
 Skip it for trivial questions (say "switch to X in the sidebar"), and for multi-agent work (that is a JOB -- the coordinator assigns via tasks, not this). Chaining A -> B -> C signals a missing spec; stop and ask. Never block work on this.

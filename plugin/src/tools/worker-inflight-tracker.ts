@@ -1,15 +1,14 @@
 // In-flight worker tracker.
 //
 // Background: a job coordinator dispatches a task with `task_spawn_worker`
-// and then calls `oc_sessions_yield` to wait for the worker's
-// task_complete / task_fail / task_drop. `oc_sessions_yield` ENDS the
-// coordinator's current run. EasyClaw's subagent registry treats every
+// and then ends its current turn while the worker runs. EasyClaw's legacy
+// subagent registry treats every
 // run-end as "subagent task completed" and posts an announce to the
 // coordinator's parent (the operator chat). The result: a false "Task
 // completed" bubble in the operator's chat the moment the worker goes
 // active -- ~tens of seconds before any work is actually done. The
-// coordinator's LATER run (woken by the [[oc:task-event]] once the worker
-// really finishes) fires the genuine completion announce.
+// coordinator's later run is delivered through the durable session-input
+// queue when task_complete / task_fail / task_drop records the real outcome.
 //
 // This module is the signal channel between the plugin's task-lifecycle
 // tools and EasyClaw's `runSubagentAnnounceFlow` (G1 fork side). While a

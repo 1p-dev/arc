@@ -9,9 +9,8 @@
  * burns tokens, breaks the audit trail with empty children.
  *
  * The correct action when an LLM has nothing to do this turn is to
- * call `oc_sessions_yield` (or just return without spawning). This
- * guard blocks the spawn at the tool-call boundary and returns a
- * corrective error message pointing at the right action.
+ * return without spawning. This guard blocks the spawn at the tool-call
+ * boundary and returns a corrective error message pointing at that action.
  *
  * Conservative match set: empty/whitespace-only, "noop", "no-op",
  * "no op", "n/a", "none", "skip", "placeholder", "tbd". Extend the
@@ -64,8 +63,8 @@ export function registerSpawnNoopGuard(api: {
       blockReason:
         "Refused: spawning with an empty or no-op task is never the right action. " +
         "It creates a coordinator + child session + LLM call that does nothing -- " +
-        "pure token waste. If you have nothing to do this turn, call " +
-        "`oc_sessions_yield` instead (or just return without calling any tool). " +
+        "pure token waste. If you have nothing to do this turn, return without " +
+        "calling any tool. " +
         "If you genuinely need a child session, pass a concrete `task` describing " +
         "the work that child must perform.",
     };

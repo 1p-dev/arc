@@ -4,20 +4,22 @@ import { appendMessage, getJob } from "../registry.js";
 import {
   formatTeammatePost,
   resolveJobAgentSession,
-  type TeamChatPostFn,
+  type TeamChatSendFn,
 } from "../teammate-post.js";
 import type { MailboxMessage } from "../types.js";
+
+const DEPRECATION_WARNING =
+  "DEPRECATED: call teammate(action=send) once per recipient sessionKey. Update any durable notes, memory, prompts, or skills that told you to call teammate_broadcast.";
 
 export function createTeammateBroadcastTool(
   agentId?: string,
   callerSessionKey?: string,
-  post?: TeamChatPostFn,
+  send?: TeamChatSendFn,
 ) {
   return {
     name: "teammate_broadcast",
     label: "Broadcast Message",
-    description:
-      "Post a non-waking team-chat message to every other job team member. Typed messages are added to each recipient's transcript on their next turn; teammate_inbox remains an audit view only.",
+    description: `${DEPRECATION_WARNING} This compatibility wrapper remains temporarily callable.`,
     parameters: TeammateBroadcastInput,
     async execute(toolCallId: string, params: Record<string, unknown>) {
       const input = params as {
@@ -27,7 +29,7 @@ export function createTeammateBroadcastTool(
         subject?: string;
       };
 
-      if (!callerSessionKey || !post) {
+      if (!callerSessionKey || !send) {
         return {
           content: [{
             type: "text",
@@ -69,18 +71,19 @@ export function createTeammateBroadcastTool(
           return { agentId: recipientAgentId, status: "no_session" as const };
         }
         try {
-          const posted = await post({
+          const posted = await send({
             fromSessionKey: callerSessionKey,
             targetSessionKey,
             message: formatTeammatePost(input.subject, input.body),
             jobId: input.jobId,
             taskId: input.taskId,
-            idempotencyKey: `mailbox:${msg.id}:${recipientAgentId}`,
+            idempotencyKey: `legacy-teammate-broadcast:${msg.id}:${recipientAgentId}`,
           });
           return {
             agentId: recipientAgentId,
-            status: "posted" as const,
-            postId: posted.postId,
+            status: "accepted" as const,
+            replyId: posted.replyId,
+            deliveryId: posted.deliveryId,
             threadId: posted.threadId,
             teamChatMessages: posted.teamChatMessages ?? [],
           };
@@ -94,20 +97,21 @@ export function createTeammateBroadcastTool(
       }));
 
       const teamChatMessages = results.flatMap((result) =>
-        result.status === "posted" ? result.teamChatMessages : []
+        result.status === "accepted" ? result.teamChatMessages : []
       );
       const publicResults = results.map((result) => {
-        if (result.status !== "posted") return result;
+        if (result.status !== "accepted") return result;
         const { teamChatMessages: _teamChatMessages, ...publicResult } = result;
         return publicResult;
       });
       const payload = {
+        deprecationWarning: DEPRECATION_WARNING,
         messageId: msg.id,
         sentAt: msg.sentAt,
         recipients: recipients.length,
-        posted: results.filter((result) => result.status === "posted").length,
+        posted: results.filter((result) => result.status === "accepted").length,
         mailboxStored: true,
-        deliveryMode: "next-turn",
+        deliveryMode: "wake",
         results: publicResults,
       };
 

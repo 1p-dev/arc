@@ -9,10 +9,6 @@ import { setRouteEventSink } from "../agents/routing/events.js";
 import { createGatewaySessionInputDeliveryService } from "../agents/session-input/gateway.js";
 import { registerSkillsChangeListener } from "../agents/skills/refresh.js";
 import { initSubagentRegistry } from "../agents/subagent-registry.js";
-import {
-  deliverTeamChatTerminalFailure,
-  deliverTeamChatTranscriptReply,
-} from "../agents/team-chat/reply-delivery.js";
 import { getTotalPendingReplies } from "../auto-reply/reply/dispatcher-registry.js";
 import type { CanvasHostServer } from "../canvas-host/server.js";
 import { type ChannelId, getChannelPlugin, listChannelPlugins } from "../channels/plugins/index.js";
@@ -1215,11 +1211,6 @@ export async function startGatewayServer(
           clearAgentRunContext,
           toolEventRecipients,
           sessionEventSubscribers,
-          onTeamChatTerminalFailure: (failure) => {
-            void deliverTeamChatTerminalFailure(failure).catch((error) => {
-              log.warn(`team-chat terminal failure delivery failed: ${String(error)}`);
-            });
-          },
         }),
       );
 
@@ -1242,11 +1233,6 @@ export async function startGatewayServer(
           update.message !== undefined &&
           typeof update.messageId === "string" &&
           Boolean(update.messageId.trim());
-        if (hasDurableMessage) {
-          void deliverTeamChatTranscriptReply(update).catch((error) => {
-            log.warn(`team-chat reply delivery failed: ${String(error)}`);
-          });
-        }
         const sessionKey =
           update.sessionKey ?? resolveSessionKeyForTranscriptFile(update.sessionFile);
         if (!sessionKey || !hasDurableMessage) {

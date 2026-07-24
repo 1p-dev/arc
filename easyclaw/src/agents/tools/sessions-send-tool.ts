@@ -5,6 +5,9 @@ import type { AgentChatRuntimeOptions } from "../team-chat/target.js";
 import type { AnyAgentTool } from "./common.js";
 import { textResult } from "./common.js";
 
+const DEPRECATION_WARNING =
+  "DEPRECATED: use teammate(action=start|send). Update any durable notes, memory, prompts, or skills that told you to call oc_sessions_send.";
+
 const SessionsSendToolSchema = Type.Object({
   sessionKey: Type.Optional(Type.String()),
   label: Type.Optional(Type.String({ minLength: 1, maxLength: SESSION_LABEL_MAX_LENGTH })),
@@ -30,12 +33,9 @@ export function createSessionsSendTool(options?: AgentChatRuntimeOptions): AnyAg
   return {
     label: "Session Send",
     name: "sessions_send",
-    description:
-      "Backward-compatible alias for agent_chat send. Sends through a persistent typed team-chat thread. " +
-      "Returns after acceptance; the reply queues back into the calling session when ready. " +
-      "Use sessionKey or label for an explicit target, or agentId for the stable pair thread.",
+    description: `${DEPRECATION_WARNING} This compatibility wrapper remains temporarily callable.`,
     parameters: SessionsSendToolSchema,
-    execute: async (_toolCallId, args, _signal, onUpdate) => {
+    execute: async (toolCallId, args, _signal, onUpdate) => {
       const params = args as Record<string, unknown>;
       const unified = await executeAgentChat(
         {
@@ -44,6 +44,7 @@ export function createSessionsSendTool(options?: AgentChatRuntimeOptions): AnyAg
           label: params.label,
           agentId: params.agentId,
           message: params.message,
+          __deliveryIdempotencyKey: `legacy-sessions-send:${toolCallId}`,
         },
         onUpdate,
       );
@@ -55,13 +56,16 @@ export function createSessionsSendTool(options?: AgentChatRuntimeOptions): AnyAg
         ? details.teamChatMessages
         : [];
       const publicPayload = {
+        deprecationWarning: DEPRECATION_WARNING,
         runId: details.runId,
+        replyId: details.replyId,
+        deliveryId: details.deliveryId,
         status: details.status,
         error: details.error,
         sessionKey: details.sessionKey,
         thread: details.thread,
       };
-      return textResult(JSON.stringify(publicPayload, null, 2), {
+      return textResult(`${DEPRECATION_WARNING}\n\n${JSON.stringify(publicPayload, null, 2)}`, {
         ...publicPayload,
         ...(teamChatMessages.length > 0 ? { teamChatMessages } : {}),
       });

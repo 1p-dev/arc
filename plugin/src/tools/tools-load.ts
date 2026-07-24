@@ -572,7 +572,7 @@ function bumpMessage(bump: { scheduled: boolean; remaining: number; batched: boo
       : "";
     return (
       `Loaded silently. ${batchedNote}Continuing automatically with the new tools attached (${bump.remaining} continuation${bump.remaining === 1 ? "" : "s"} remaining) -- no action needed from you. ` +
-      `Do NOT \`exec\` to simulate the tool you just loaded; do NOT call oc_sessions_spawn or any other tool to "yield"; do NOT tell the user to send "continue". ` +
+      `Do NOT \`exec\` to simulate the tool you just loaded; do not start another agent chat or call another tool to "yield"; do not tell the user to send "continue". ` +
       `(If your turn does not end on its own, reply with exactly \`NO_REPLY\` and nothing else.)`
     );
   }

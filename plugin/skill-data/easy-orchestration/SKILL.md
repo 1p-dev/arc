@@ -17,7 +17,7 @@ When work is too big for a single turn — spans multiple agents, takes minutes 
 - **Run** — an execution phase inside a job. Runs can depend on each other so you get sequential phases with parallel tasks inside.
 - **Task** — a unit of work inside a run, assigned to a specific agent.
 - **Activity** — the audit trail. Every state change leaves a row.
-- **Message**: typed team chat within the job. A direct `teammate_message` wakes an idle recipient or queues behind its active turn. Use `oc_subagents steer` when urgent work must interrupt a running recipient. A `teammate_broadcast` is a non-waking post for each recipient's next turn. The mailbox is an audit view, not a queue agents need to poll.
+- **Message**: typed agent chat. Use `teammate(action: "start")` for a new chat and `teammate(action: "send")` with the exact existing `sessionKey` for follow-up. The central queue steers an active recipient or starts a turn when idle. Send separately to each recipient for a broadcast.
 
 Status flows: `planned → active → done` (or `failed` / `cancelled`). Tasks also have `planning` and `approved` states so plans can be reviewed before execution.
 
@@ -38,7 +38,7 @@ Status flows: `planned → active → done` (or `failed` / `cancelled`). Tasks a
 6. **Iterate.** The coordinator updates the living `plan.md` in the job workspace after every state change.
 7. **Finish.** The job moves to `done` once all runs complete.
 
-Throughout, the operator can read `plan.md`, intervene in chat, send messages to specific agents (`teammate_message`) or all of them (`teammate_broadcast`), or cancel the job.
+Throughout, the operator can read `plan.md`, intervene in chat, message agents with `teammate`, or cancel the job.
 
 ## When to use a job
 
@@ -60,7 +60,7 @@ Use a quick chat handoff or a Flowdown flow when the work is smaller or more rep
 | A written, repeatable, auditable process that runs on a schedule or event, especially if it is used a lot, loops, or needs ordering / approvals / multi-party steps | **Flow** (Flowdown) |
 | A one-off piece of coordinated multi-agent work with planning and approval gates | **Job** |
 | A short linear sequence you can do once in chat | Inline work in the current session |
-| A small hand-off from one agent to another | `oc_sessions_spawn` — no job overhead |
+| A small hand-off from one agent to another | `teammate(action: "start")` — no job overhead |
 
 Jobs and flows compose: a flow can call `**RUN JOB:**` to hand off a chunk to a coordinator-run job, then continue.
 
@@ -93,12 +93,10 @@ Tools agents invoke to participate in orchestration:
 | `task_complete` / `task_fail` | Worker | Marks the task done or failed with a reason |
 | `task_log` | Worker / coordinator | Appends a note to the task's activity trail |
 | `task_attach` | Worker | Attaches an artifact (file, URL) to a task |
-| `oc_sessions_spawn` | Main / coordinator | Spawns a sub-session (main spawns the coord; coord spawns workers via `task_spawn_worker`) |
+| `teammate` | Any active agent | Starts a new agent chat or sends to an exact existing session. Replies are explicit sends back to the incoming `fromSessionKey`. |
 | `worker_list` / `worker_status` | Main / coordinator | Reads the restart-safe spawned-worker ledger (operator-driven debug + coord-driven oversight) |
 | `worker_cancel` | Main / coordinator | Requests one worker to stop without deleting its session |
 | `session_digest` | Any active agent | Reads a session transcript as clean markdown |
-| `teammate_message` | Any active agent | Sends a direct typed message through the recipient's normal follow-up queue. An idle recipient wakes immediately; a busy one processes it after current work. Replies use the sender's same queue. Use `oc_subagents steer` when urgent work must interrupt a running recipient. |
-| `teammate_broadcast` | Coordinator | Posts the same non-waking typed message to every other agent on a job for their next turn. |
 | `task_approve_plan` / `task_reject_plan` | **Operator via UI (RPC), not main's LLM** | The UI fires the gateway RPC `job.approvePlan` / `job.rejectPlan` directly. The LLM tool exists for coordinator-side pre-approval flows only; main does NOT have it. |
 
 ## Creative compositions
