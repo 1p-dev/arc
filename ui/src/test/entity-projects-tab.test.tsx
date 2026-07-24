@@ -17,6 +17,14 @@ const state = vi.hoisted(() => ({
   unlink: vi.fn(),
   refreshMonitor: vi.fn(),
   selectedProjectId: "project-a",
+  projects: [] as Array<{
+    id: string;
+    name: string;
+    description: string | null;
+    createdAt: string;
+    updatedAt: string;
+    counts: Record<string, number>;
+  }>,
   RequestError: class extends Error {
     issues: Array<{ code: string }>;
 
@@ -36,9 +44,9 @@ const projects = [
 vi.mock("@/contexts/ProjectContext", () => ({
   useProject: () => ({
     enabled: state.enabled,
-    projects,
+    projects: state.projects,
     selectedProjectId: state.selectedProjectId,
-    selectedProject: projects.find(
+    selectedProject: state.projects.find(
       (project) => project.id === state.selectedProjectId,
     ),
     setSelectedProjectId: vi.fn(),
@@ -66,6 +74,7 @@ beforeEach(() => {
   state.enabled = true;
   state.membership = ["project-a"];
   state.selectedProjectId = "project-a";
+  state.projects = projects;
   state.bulk.mockReset().mockImplementation(async () => ({
     "agent-1": [...state.membership],
     "memory-1": [...state.membership],
@@ -268,6 +277,31 @@ describe("EntityProjectsTab", () => {
     await waitFor(() => expect(alpha).not.toBeChecked());
     expect(state.link).not.toHaveBeenCalled();
     expect(state.unlink).not.toHaveBeenCalled();
+  });
+
+  it("keeps the project rows mounted while the project catalogue refreshes", async () => {
+    const props = {
+      entityType: "agent" as const,
+      entityId: "agent-1",
+      entityLabel: "this agent",
+    };
+    const view = renderTab(props);
+
+    const list = await screen.findByTestId("entity-projects-list");
+    expect(screen.getByRole("checkbox", { name: "Alpha" })).toBeChecked();
+    expect(state.contextEntityProjects).toHaveBeenCalledOnce();
+    state.projects = [...projects];
+
+    view.rerender(
+      <MemoryRouter>
+        <EntityProjectsTab {...props} />
+        <LocationProbe />
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByTestId("entity-projects-list")).toBe(list);
+    expect(screen.queryByText("Loading projects...")).not.toBeInTheDocument();
+    expect(state.contextEntityProjects).toHaveBeenCalledOnce();
   });
 
   it("locks project controls when the authoritative agent membership is immutable", async () => {

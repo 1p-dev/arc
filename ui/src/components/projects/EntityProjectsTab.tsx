@@ -92,6 +92,13 @@ export function EntityProjectsTab({
     ownerAgentId !== null &&
     (entityType === "memory" || entityType === "workspace");
   const eligibilityKey = `${entityType}:${entityId}:${ownerAgentId ?? ""}`;
+  const dataScopeKey = `${enabled ? "enabled" : "disabled"}:${eligibilityKey}`;
+  const [projectIdsScopeKey, setProjectIdsScopeKey] = useState(dataScopeKey);
+  if (projectIdsScopeKey !== dataScopeKey) {
+    setProjectIdsScopeKey(dataScopeKey);
+    setProjectIds(null);
+    setError(null);
+  }
   const currentAuthority = authority?.key === eligibilityKey ? authority : null;
   const eligibilityValue: Eligibility = followsOwner
     ? "owner-bound"
@@ -108,6 +115,7 @@ export function EntityProjectsTab({
     () => new Set(currentAuthority?.lockedProjectIds ?? []),
     [currentAuthority?.lockedProjectIds],
   );
+  const projectIdSignature = projects.map((project) => project.id).join("\u0000");
 
   const refresh = useCallback(async () => {
     if (!enabled || followsOwner) return;
@@ -159,7 +167,7 @@ export function EntityProjectsTab({
             sandboxed: item?.entityType === "agent" && item.sandboxed,
             lockedProjectIds:
               item && !item.membershipMutable
-                ? projects.map((project) => project.id)
+                ? projectIdSignature.split("\u0000").filter(Boolean)
                 : [],
             owner: null,
           });
@@ -187,13 +195,11 @@ export function EntityProjectsTab({
     entityType,
     followsOwner,
     gateway,
-    projects,
+    projectIdSignature,
     selectedProjectId,
   ]);
 
   useEffect(() => {
-    setProjectIds(null);
-    setError(null);
     void refresh();
     return () => {
       fetchIdRef.current += 1;
