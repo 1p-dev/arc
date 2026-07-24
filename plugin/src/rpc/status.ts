@@ -1,10 +1,31 @@
 import * as nodePath from "path";
+import * as fs from "node:fs/promises";
 import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
 import { getWorkspacesDir, workspaceStatePath } from "../openclaw-paths.js";
 
 import { getBuildInfo } from "../build-info.js";
 import { ensureGatewayWarmup, getGatewayWarmupState } from "../gateway-warmup.js";
-import { clearUpdateGate, readUpdateStatus } from "../update-gate.js";
+import { clearUpdateGate, compareSemver, readUpdateStatus, skipUpdateGate, updateDbPath } from "../update-gate.js";
+
+type DevUpdatePreview = {
+  fromVersion: string;
+  toVersion: string;
+  workspace: string;
+  pending: boolean;
+  clearedReason: string | null;
+};
+
+function devPreview(): DevUpdatePreview | null {
+  return (globalThis as any).__updateGateDevPreview ?? null;
+}
+
+function validPreviewVersion(value: unknown): value is string {
+  return typeof value === "string" && /^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$/.test(value);
+}
+
+function isDevUpdatePreviewEnabled(): boolean {
+  return (process.env.EASY_DEV_FAKE_PROVIDER ?? "").trim() === "1";
+}
 
 /**
  * Register the health / readiness / onboarding / update RPCs:
@@ -16,6 +37,10 @@ import { clearUpdateGate, readUpdateStatus } from "../update-gate.js";
  *     blocking modal. Never mutates.
  *   - update.clear — explicit operator exit from the reduced update site.
  *     Records a deferred terminal outcome before releasing the gate.
+ *   - update.skip — durable UI deferral. Prepends the continuation reminder
+ *     to main's AGENTS.md before releasing the gate.
+ *   - update.dev.preview — dev-fake-only isolated update preview. It never
+ *     touches the real gate database or main workspace.
  *   - health.ready — Kubernetes readiness probe target; kicks the
  *     gateway warmup if idle, then reports current warmup state + uptime
  *
@@ -25,8 +50,8 @@ import { clearUpdateGate, readUpdateStatus } from "../update-gate.js";
  * `getBuildInfo().version` if the gate didn't run.
  *
  * The agent records every terminal walkthrough through `site_admin`, including
- * partial results. The UI's explicit Continue action uses `update.clear` so an
- * operator can always return to the full site while follow-up work remains.
+ * partial results. The UI's explicit Skip action uses `update.skip`, which
+ * persists the main-agent reminder before the operator returns to the site.
  */
 export function registerStatusRpcs(api: OpenClawPluginApi): void {
   // --- Onboarding status (cached -- instant response) ---
@@ -54,6 +79,21 @@ export function registerStatusRpcs(api: OpenClawPluginApi): void {
   // blocking modal without triggering any mutation.
   api.registerGatewayMethod("update.status", async ({ respond }: any) => {
     try {
+      const preview = devPreview();
+      if (preview) {
+        respond(true, {
+          pending: preview.pending,
+          lastVersion: preview.fromVersion,
+          currentVersion: preview.toVersion,
+          clearedReason: preview.clearedReason,
+          clearedOutcome: preview.pending ? null : "operator-deferred",
+          disabledReason: null,
+          pendingVersions: [preview.toVersion],
+          inProgress: null,
+          devPreview: true,
+        });
+        return;
+      }
       const mainWs = (globalThis as any).__updateGateMainWorkspace as string | undefined
         ?? nodePath.join(getWorkspacesDir(), "main");
       const currentVersion = (globalThis as any).__updateGateCurrentVersion as string | undefined
@@ -84,6 +124,83 @@ export function registerStatusRpcs(api: OpenClawPluginApi): void {
       respond(true, { ...result, clearedReason: reason });
     } catch (err: any) {
       respond(false, { message: err?.message ?? "update.clear failed" });
+    }
+  });
+
+  api.registerGatewayMethod("update.skip", async ({ respond }: any) => {
+    try {
+      const preview = devPreview();
+      if (preview?.pending) {
+        const result = await skipUpdateGate({
+          mainWorkspace: preview.workspace,
+          currentVersion: preview.toVersion,
+        });
+        preview.pending = false;
+        preview.clearedReason = "dev-preview-operator-skipped";
+        respond(true, { ...result, devPreview: true });
+        return;
+      }
+      const mainWs = (globalThis as any).__updateGateMainWorkspace as string | undefined
+        ?? nodePath.join(getWorkspacesDir(), "main");
+      const currentVersion = (globalThis as any).__updateGateCurrentVersion as string | undefined
+        ?? getBuildInfo().version;
+      const result = await skipUpdateGate({ mainWorkspace: mainWs, currentVersion });
+      api.logger.info(
+        `[update-gate] operator skipped update ${result.fromVersion} -> ${result.lastVersion} ` +
+          `outcome=operator-deferred alreadySkipped=${result.alreadySkipped}`,
+      );
+      respond(true, result);
+    } catch (err: any) {
+      respond(false, { message: err?.message ?? "update.skip failed" });
+    }
+  });
+
+  api.registerGatewayMethod("update.dev.preview", async ({ params, respond }: any) => {
+    try {
+      if (!isDevUpdatePreviewEnabled()) {
+        respond(false, { message: "Update previews are available only in the dev test environment" });
+        return;
+      }
+
+      const mainWs = (globalThis as any).__updateGateMainWorkspace as string | undefined
+        ?? nodePath.join(getWorkspacesDir(), "main");
+      const workspace = nodePath.join(mainWs, ".openclaw", "dev-update-preview");
+      if (params?.action === "clear") {
+        delete (globalThis as any).__updateGateDevPreview;
+        await fs.rm(workspace, { recursive: true, force: true });
+        respond(true, { ok: true, active: false });
+        return;
+      }
+
+      const fromVersion = params?.fromVersion ?? "0.3.56";
+      const toVersion = params?.toVersion ?? "0.3.87";
+      if (
+        !validPreviewVersion(fromVersion) ||
+        !validPreviewVersion(toVersion) ||
+        compareSemver(fromVersion, toVersion) >= 0
+      ) {
+        respond(false, { message: "Preview versions must be valid and increase from source to target" });
+        return;
+      }
+
+      await fs.rm(workspace, { recursive: true, force: true });
+      await fs.mkdir(nodePath.dirname(updateDbPath(workspace)), { recursive: true });
+      await fs.writeFile(
+        updateDbPath(workspace),
+        `${JSON.stringify({ lastVersion: fromVersion, updatedAt: new Date().toISOString() }, null, 2)}\n`,
+        "utf-8",
+      );
+      await fs.writeFile(nodePath.join(workspace, "AGENTS.md"), "# Isolated update preview\n", "utf-8");
+      (globalThis as any).__updateGateDevPreview = {
+        fromVersion,
+        toVersion,
+        workspace,
+        pending: true,
+        clearedReason: null,
+      } satisfies DevUpdatePreview;
+      respond(true, { ok: true, active: true, fromVersion, toVersion, reloadRequired: true });
+    } catch (err: any) {
+      respond(false, { message: err?.message ?? "update.dev.preview failed" });
     }
   });
 

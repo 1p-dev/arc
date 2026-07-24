@@ -6,6 +6,8 @@ import * as path from "node:path";
 import { registerStatusRpcs } from "../../plugin/src/rpc/status.js";
 import { updateDbPath } from "../../plugin/src/update-gate.js";
 
+const originalDevFakeProvider = process.env.EASY_DEV_FAKE_PROVIDER;
+
 describe("update.clear RPC", () => {
   let tmpDir: string;
   const handlers = new Map<string, (ctx: any) => Promise<void>>();
@@ -26,6 +28,9 @@ describe("update.clear RPC", () => {
   afterEach(() => {
     delete (globalThis as any).__updateGateMainWorkspace;
     delete (globalThis as any).__updateGateCurrentVersion;
+    delete (globalThis as any).__updateGateDevPreview;
+    if (originalDevFakeProvider === undefined) delete process.env.EASY_DEV_FAKE_PROVIDER;
+    else process.env.EASY_DEV_FAKE_PROVIDER = originalDevFakeProvider;
     fs.rmSync(tmpDir, { recursive: true, force: true });
   });
 
@@ -57,6 +62,96 @@ describe("update.clear RPC", () => {
       lastVersion: "1.2.3",
       clearedOutcome: "operator-deferred",
       clearedReason: "operator-continued-to-site",
+    });
+  });
+
+  it("records a durable main-agent reminder before skipping an update", async () => {
+    fs.mkdirSync(path.dirname(updateDbPath(tmpDir)), { recursive: true });
+    fs.writeFileSync(
+      updateDbPath(tmpDir),
+      `${JSON.stringify({ lastVersion: "1.0.0", updatedAt: "2026-01-01T00:00:00.000Z" })}\n`,
+    );
+    fs.writeFileSync(path.join(tmpDir, "AGENTS.md"), "# Main agent\n\nExisting instructions.\n");
+    const responses: Array<{ ok: boolean; payload: any }> = [];
+    const invokeSkip = () => handlers.get("update.skip")!({
+      params: {},
+      respond(ok: boolean, payload: any) {
+        responses.push({ ok, payload });
+      },
+    });
+
+    await invokeSkip();
+    await invokeSkip();
+
+    expect(responses[0]).toMatchObject({
+      ok: true,
+      payload: {
+        ok: true,
+        fromVersion: "1.0.0",
+        lastVersion: "1.2.3",
+        outcome: "operator-deferred",
+        alreadySkipped: false,
+      },
+    });
+    expect(responses[1]).toMatchObject({
+      ok: true,
+      payload: { alreadySkipped: true },
+    });
+    const agents = fs.readFileSync(path.join(tmpDir, "AGENTS.md"), "utf8");
+    const reminder =
+      "Update from 1.0.0 -> 1.2.3 was skipped and must be resumed as soon as possible.";
+    expect(agents.startsWith(`${reminder}\n# Main agent`)).toBe(true);
+    expect(agents.match(new RegExp(reminder.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "g"))).toHaveLength(1);
+    expect(JSON.parse(fs.readFileSync(updateDbPath(tmpDir), "utf8"))).toMatchObject({
+      lastVersion: "1.2.3",
+      clearedOutcome: "operator-deferred",
+      clearedReason: "operator-skipped-update-1.0.0-to-1.2.3",
+    });
+  });
+
+  it("runs the dev preview against an isolated workspace", async () => {
+    process.env.EASY_DEV_FAKE_PROVIDER = "1";
+    const responses: Array<{ ok: boolean; payload: any }> = [];
+    const invoke = (method: string, params: Record<string, unknown> = {}) => handlers.get(method)!({
+      params,
+      respond(ok: boolean, payload: any) {
+        responses.push({ ok, payload });
+      },
+    });
+
+    await invoke("update.dev.preview", { fromVersion: "0.3.56", toVersion: "0.3.87" });
+    await invoke("update.status");
+
+    expect(responses[0]).toMatchObject({
+      ok: true,
+      payload: { active: true, reloadRequired: true },
+    });
+    expect(responses[1]).toMatchObject({
+      ok: true,
+      payload: {
+        pending: true,
+        lastVersion: "0.3.56",
+        currentVersion: "0.3.87",
+        devPreview: true,
+      },
+    });
+
+    await invoke("update.skip");
+    const previewWorkspace = path.join(tmpDir, ".openclaw", "dev-update-preview");
+    const previewAgents = fs.readFileSync(path.join(previewWorkspace, "AGENTS.md"), "utf8");
+    expect(previewAgents).toMatch(
+      /^Update from 0\.3\.56 -> 0\.3\.87 was skipped and must be resumed as soon as possible\./,
+    );
+    expect(fs.existsSync(path.join(tmpDir, "AGENTS.md"))).toBe(false);
+    expect(responses[2]).toMatchObject({
+      ok: true,
+      payload: { outcome: "operator-deferred", devPreview: true },
+    });
+
+    await invoke("update.status");
+    expect(responses[3]).toMatchObject({
+      ok: true,
+      payload: { pending: false, clearedOutcome: "operator-deferred", devPreview: true },
     });
   });
 });

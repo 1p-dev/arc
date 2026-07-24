@@ -13,6 +13,7 @@ disable-model-invocation: true
 Load this skill when any of these is true:
 
 - Your system prompt shows a **"Platform update pending"** directive at the top. The platform has been upgraded since you last caught up and there are release notes to walk the user through.
+- The first line of main's `AGENTS.md` says **"Update from X -> Y was skipped and must be resumed as soon as possible."** Treat that line as a durable instruction to resume the exact `(X, Y]` range now.
 - The user asks you to check for or run platform updates (e.g. on a host where `OPENCLAW_UPDATE_GATE=off` disables the automatic directive).
 - The user asks you to **rerun a specific version range** -- "run update from 0.1.10 to 0.1.13", "process 0.1.11 and 0.1.12", "rerun 0.1.8 through 0.1.10", etc. See **Invocation modes** below; the flow is the same but the filter in Step 1 is derived from the user's words instead of `update-db.json`.
 
@@ -66,7 +67,7 @@ A session model switch is non-destructive, but Step 0a still requires the operat
 
 ## Invocation modes
 
-Three ways this skill gets called. The flow (Steps 1-6) is the same in all three; what differs is how Step 1's **filter** (the set of release-note files to walk through) is derived.
+Four ways this skill gets called. The flow (Steps 1-6) is the same in all four; what differs is how Step 1's **filter** (the set of release-note files to walk through) is derived.
 
 ### Mode 1 -- Automatic (directive present)
 
@@ -89,6 +90,12 @@ User said something like *"run update from 0.1.10 to 0.1.13"*, *"process 0.1.11 
 **Always record the terminal result, even for reruns.** At the end of Step 5, call `site_admin(clear_update)` like every other mode. The action is **non-decreasing by construction**: if you rerun `0.1.8` on a host already at `0.2.19`, the marker stays at `0.2.19`. You never have to ask the user whether to update the marker. Use a mode-tagged reason and the truthful outcome.
 
 **Ambiguous parsing**: if you're not sure what range the user meant ("run the last few", "redo the recent ones"), ask before proceeding. Do not guess a range.
+
+### Mode 4 -- Resume a UI-skipped update
+
+Main's `AGENTS.md` starts with `Update from X -> Y was skipped and must be resumed as soon as possible.` The update screen wrote this before releasing the reduced site. Use `(X, Y]` as the exact filter even though `update-db.json` is already at Y, then run the normal claim, model check, planning, application, report and verification flow.
+
+Keep the reminder while any work remains. After a complete verified run, remove only the matching reminder line from main's `AGENTS.md`; preserve every other line and every reminder for another range. If the run is partial or deferred again, leave it as the first line. Record the terminal result through `site_admin(clear_update)` as usual.
 
 ## Paths
 
@@ -242,13 +249,13 @@ If any read-only model check is unavailable, do not guess or claim the model is 
 
 This entire step is read-only. Run it without asking for permission. Identify the invocation mode (see "Invocation modes" above) first, then:
 
-1. **Mode 1 or 2:** Read the **update state file** at the path shown in the directive (or manual-run fallback: `~/.openclaw/workspaces/main/.openclaw/update-db.json`). Note `lastVersion`. If the file does not exist, assume `"0.0.0"`. **Mode 3:** skip this -- the user's range is your filter.
+1. **Mode 1 or 2:** Read the **update state file** at the path shown in the directive (or manual-run fallback: `~/.openclaw/workspaces/main/.openclaw/update-db.json`). Note `lastVersion`. If the file does not exist, assume `"0.0.0"`. **Mode 3 or 4:** skip this -- the explicit or first-line reminder range is your filter.
 2. List files under the **shipped updates folder** from the directive (recursively through year folders). Collect filenames that match `<semver>.md`.
 3. Sort them by semver (ascending). `0.1.9.md` comes after `0.1.8.md`. `0.1.10.md` comes after `0.1.9.md` (numeric compare, not lexicographic).
 4. Apply the filter:
    - **Mode 1 or 2:** keep files whose version is **strictly greater than** `lastVersion` and **not greater than** `currentVersion`.
-   - **Mode 3:** keep files that match the user's explicit range (per "Invocation modes" parsing). If a requested version has no shipped file, note it to report in Step 4 -- do not guess.
-5. If the filtered list is empty, there's nothing to apply. Tell the user briefly ("Already up to date" for Mode 1/2; "No shipped files match that range" for Mode 3) and stop. Do not touch `update-db.json`.
+   - **Mode 3 or 4:** keep files that match the explicit or first-line reminder range (per "Invocation modes" parsing). If a requested version has no shipped file, note it to report in Step 4 -- do not guess.
+5. If the filtered list is empty, there's nothing to apply. Tell the user briefly ("Already up to date" for Mode 1/2; "No shipped files match that range" for Mode 3/4) and stop. Do not touch `update-db.json`. For Mode 4, do not remove the reminder unless you verify that the range genuinely has no required shipped work.
 6. Read the **full content** of every file in the filtered list (not just the filenames). You need the whole picture before Step 2.
 
 ### Step 2 -- Plan across the full set
@@ -400,6 +407,8 @@ When anything remains, maintain this lean section in the main workspace's `AGENT
 ```
 
 Merge with an existing section instead of adding duplicates. Do not include secret values, raw provider responses or operator data. Remove an item when a later run verifies it is fixed; remove the heading when no items remain. Complete runs with no earlier open items do not add the section.
+
+For Mode 4, the first-line skipped-update reminder is separate from this managed section. Leave it in place for partial and operator-deferred outcomes. Remove the matching `Update from X -> Y was skipped and must be resumed as soon as possible.` line only after every required action for that range has been verified complete. Never remove another range's reminder.
 
 This note is the system's durable continuation path when Fold or a provider is unavailable. It is not a reason to keep the gate open.
 

@@ -1,6 +1,6 @@
 /** @vitest-environment jsdom */
 
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { UpdateGate } from "@/components/setup/UpdateGate";
@@ -62,13 +62,11 @@ describe("UpdateGate Project assignment", () => {
     vi.restoreAllMocks();
   });
 
-  it("lets the operator release the reduced site and records a deferred outcome", async () => {
-    vi.spyOn(window, "confirm").mockReturnValue(true);
-    vi.spyOn(window, "alert").mockImplementation(() => undefined);
+  it("warns before skipping and records the durable deferred outcome", async () => {
     const request = vi.fn(async (method: string, _params?: Record<string, unknown>) => {
       if (method === "update.status") return pendingStatus();
       if (method === "session_index.assignInitial") return { ok: true, payload: { ok: true } };
-      if (method === "update.clear") {
+      if (method === "update.skip") {
         return {
           ok: true,
           payload: { ok: true, outcome: "operator-deferred", lastVersion: "1.1.0" },
@@ -83,10 +81,36 @@ describe("UpdateGate Project assignment", () => {
       </GatewayContext.Provider>,
     );
 
-    fireEvent.click(await screen.findByRole("button", { name: "Continue to site" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Skip update" }));
+    const dialog = await screen.findByRole("alertdialog");
+    expect(within(dialog).getByText("Easy may remain partially working until this update is completed.")).toBeInTheDocument();
+    expect(within(dialog).getByText(/told to resume the update from/)).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Skip update" }));
 
     expect(await screen.findByText("Application")).toBeInTheDocument();
-    expect(request).toHaveBeenCalledWith("update.clear", {});
+    expect(request).toHaveBeenCalledWith("update.skip", {});
+  });
+
+  it("keeps the update open when the skip reminder cannot be saved", async () => {
+    const request = vi.fn(async (method: string) => {
+      if (method === "update.status") return pendingStatus();
+      if (method === "session_index.assignInitial") return { ok: true, payload: { ok: true } };
+      if (method === "update.skip") return { ok: false, error: { message: "Workspace is busy" } };
+      throw new Error(`Unexpected RPC: ${method}`);
+    });
+
+    render(
+      <GatewayContext.Provider value={{ request } as never}>
+        <UpdateGate><div>Application</div></UpdateGate>
+      </GatewayContext.Provider>,
+    );
+
+    fireEvent.click(await screen.findByRole("button", { name: "Skip update" }));
+    const dialog = await screen.findByRole("alertdialog");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Skip update" }));
+
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent("Workspace is busy");
+    expect(screen.queryByText("Application")).not.toBeInTheDocument();
   });
 
   it("assigns a fresh update session to Default Project before mounting its auto-sending chat", async () => {
@@ -125,6 +149,28 @@ describe("UpdateGate Project assignment", () => {
       sessionKey,
       autoSendMessage: "The platform has been updated -- please walk me through the release notes.",
     });
+  });
+
+  it("renders an isolated dev preview without creating or messaging a real chat", async () => {
+    const request = vi.fn(async (method: string) => {
+      if (method === "update.status") {
+        return {
+          ...pendingStatus(),
+          payload: { ...pendingStatus().payload, devPreview: true },
+        };
+      }
+      throw new Error(`Unexpected RPC: ${method}`);
+    });
+
+    render(
+      <GatewayContext.Provider value={{ request } as never}>
+        <UpdateGate><div>Application</div></UpdateGate>
+      </GatewayContext.Provider>,
+    );
+
+    await screen.findByTestId("update-chat");
+    expect(request).not.toHaveBeenCalledWith("session_index.assignInitial", expect.anything());
+    expect(mocks.chatProps.at(-1)?.autoSendMessage).toBeUndefined();
   });
 
   it("fails closed and retries the same Default Project assignment", async () => {
@@ -188,7 +234,10 @@ describe("UpdateGate Project assignment", () => {
       </GatewayContext.Provider>,
     );
 
-    fireEvent.click(await screen.findByRole("button", { name: "Continue here instead" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Manage providers" }));
+    expect(await screen.findByRole("heading", { name: "Manage providers" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Continue here instead" }));
+
     await screen.findByTestId("update-chat");
 
     expect(request).toHaveBeenCalledWith(

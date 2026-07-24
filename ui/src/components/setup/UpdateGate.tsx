@@ -1,10 +1,18 @@
 import { useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { BrowserRouter } from "react-router-dom";
-import { ArrowRight, CheckCircle2, Plug2, RefreshCw, X } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Plug2, RefreshCw, SkipForward, X } from "lucide-react";
 import { GatewayContext } from "@/gateway/store";
 import { useGatewayStatus } from "@/gateway/hooks";
 import ChatArtifactWorkspace from "@/components/chat-artifacts/ChatArtifactWorkspace";
 import { ProvidersSection } from "@/components/settings/ProvidersSection";
+import {
+  AlertDialog,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { createChatKickoffSessionKey } from "@/lib/chatKickoff";
 import { assignInitialSessionProject, DEFAULT_PROJECT_ID } from "@/monitors/projects";
 
@@ -17,9 +25,9 @@ import { assignInitialSessionProject, DEFAULT_PROJECT_ID } from "@/monitors/proj
 // with the main agent when an update is pending.
 //
 // The chat path runs the main-update skill, which records every terminal result
-// before releasing the gate. Operators can also explicitly continue to the
-// full site; update.clear records that deferred outcome so follow-up is not
-// mistaken for a completed repair.
+// before releasing the gate. Operators can also explicitly skip the update;
+// update.skip first leaves a durable instruction at the top of main's AGENTS.md
+// and then records the deferred outcome.
 //
 // The top bar carries a "Manage providers" button that opens the same modal
 // the Settings page uses (list + add + remove + re-auth). Operators sometimes
@@ -46,6 +54,8 @@ interface UpdateStatus {
    *  null. Staleness is computed server-side: a quiet/crashed walkthrough
    *  stops reporting here by itself, so this screen can never stick. */
   inProgress?: { sessionKey: string; startedAt: string; lastSeenAt: string } | null;
+  /** Isolated server-side fixture exposed only when the dev fake provider is enabled. */
+  devPreview?: boolean;
 }
 
 const POLL_INTERVAL_MS = 4000;
@@ -77,6 +87,8 @@ export function UpdateGate({ children }: { children: ReactNode }) {
   // waiting screen — mount the chat with the takeover message.
   const [takeover, setTakeover] = useState(false);
   const [releasing, setReleasing] = useState(false);
+  const [skipDialogOpen, setSkipDialogOpen] = useState(false);
+  const [skipError, setSkipError] = useState<string | null>(null);
   const pollTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   // Preview hack: force the gate to render without a real pending update, so the
   // walkthrough UI can be eyeballed. Drives the same render path as a real
@@ -98,32 +110,41 @@ export function UpdateGate({ children }: { children: ReactNode }) {
     }
   }, [gw]);
 
-  const continueToSite = useCallback(async () => {
-    const confirmed = window.confirm(
-      "Continue to the full site now?\n\n" +
-        "Easy will record that the update needs follow-up. You can return to this conversation later.",
-    );
-    if (!confirmed) return;
-
+  const skipUpdate = useCallback(async () => {
     setReleasing(true);
+    setSkipError(null);
     try {
-      const res = await gw.request("update.clear", {});
-      if (!res.ok) {
-        window.alert(
-          "Easy could not save the update follow-up. The site will open now, but this update screen may return after a reload.",
-        );
+      if (forcedSnapshot) {
+        setForcedSnapshot({
+          ...forcedSnapshot,
+          pending: false,
+          clearedReason: "preview-operator-skipped",
+          clearedOutcome: "operator-deferred",
+        });
+        setSkipDialogOpen(false);
+        return;
       }
-    } catch {
-      window.alert(
-        "Easy could not save the update follow-up. The site will open now, but this update screen may return after a reload.",
-      );
-    } finally {
-      // Explicit operator choice wins even if persistence is temporarily
-      // unavailable. A reload may re-show the gate, but this session opens.
+      const res = await gw.request("update.skip", {});
+      if (!res.ok) {
+        const message = (res as { error?: { message?: string }; payload?: { message?: string } }).error?.message
+          ?? (res as { payload?: { message?: string } }).payload?.message
+          ?? "Easy could not save the update reminder. Please try again.";
+        setSkipError(message);
+        return;
+      }
+      setSkipDialogOpen(false);
       setDismissed(true);
+    } catch {
+      setSkipError("Easy could not save the update reminder. Please try again.");
+    } finally {
       setReleasing(false);
     }
-  }, [gw]);
+  }, [forcedSnapshot, gw]);
+
+  const openSkipDialog = useCallback(() => {
+    setSkipError(null);
+    setSkipDialogOpen(true);
+  }, []);
 
   useEffect(() => {
     if (status !== "connected") return;
@@ -193,7 +214,9 @@ export function UpdateGate({ children }: { children: ReactNode }) {
         disabledReason: null,
       });
     };
-    w.__clearUpdateGate = () => setForcedSnapshot(null);
+    w.__clearUpdateGate = () => {
+      setForcedSnapshot(null);
+    };
     return () => {
       delete w.__forceUpdateGate;
       delete w.__clearUpdateGate;
@@ -203,7 +226,30 @@ export function UpdateGate({ children }: { children: ReactNode }) {
   // Preview hack short-circuit: render the live walkthrough regardless of the
   // real probe/pending state.
   if (forcedSnapshot) {
-    return <UpdateChat snapshot={forcedSnapshot} />;
+    if (!forcedSnapshot.pending) {
+      return (
+        <BrowserRouter>
+          <UpdateCompleteScreen
+            snapshot={forcedSnapshot}
+            onDismiss={() => setForcedSnapshot(null)}
+          />
+        </BrowserRouter>
+      );
+    }
+    return (
+      <>
+        <UpdateChat snapshot={forcedSnapshot} onSkip={openSkipDialog} />
+        <SkipUpdateDialog
+          open={skipDialogOpen}
+          from={forcedSnapshot.lastVersion ?? "?"}
+          to={forcedSnapshot.currentVersion}
+          error={skipError}
+          skipping={releasing}
+          onOpenChange={setSkipDialogOpen}
+          onConfirm={skipUpdate}
+        />
+      </>
+    );
   }
 
   if (!probeDone) {
@@ -219,24 +265,44 @@ export function UpdateGate({ children }: { children: ReactNode }) {
   // of auto-starting a second one. The operator can explicitly pull it here.
   if (inProgressElsewhere) {
     return (
-      <UpdateInProgressScreen
-        snapshot={snapshot}
-        onTakeover={() => setTakeover(true)}
-        onContinue={continueToSite}
-        releasing={releasing}
-      />
+      <BrowserRouter>
+        <UpdateInProgressScreen
+          snapshot={snapshot}
+          onTakeover={() => setTakeover(true)}
+          onSkip={openSkipDialog}
+        />
+        <SkipUpdateDialog
+          open={skipDialogOpen}
+          from={snapshot?.lastVersion ?? "?"}
+          to={snapshot?.currentVersion ?? "?"}
+          error={skipError}
+          skipping={releasing}
+          onOpenChange={setSkipDialogOpen}
+          onConfirm={skipUpdate}
+        />
+      </BrowserRouter>
     );
   }
 
   // Live walkthrough — the gate is rendered and the chat is active.
   if (pending) {
     return (
-      <UpdateChat
-        snapshot={snapshot}
-        autoSendMessage={takeover ? TAKEOVER_MESSAGE : WALKTHROUGH_MESSAGE}
-        onContinue={continueToSite}
-        releasing={releasing}
-      />
+      <>
+        <UpdateChat
+          snapshot={snapshot}
+          autoSendMessage={takeover ? TAKEOVER_MESSAGE : WALKTHROUGH_MESSAGE}
+          onSkip={openSkipDialog}
+        />
+        <SkipUpdateDialog
+          open={skipDialogOpen}
+          from={snapshot?.lastVersion ?? "?"}
+          to={snapshot?.currentVersion ?? "?"}
+          error={skipError}
+          skipping={releasing}
+          onOpenChange={setSkipDialogOpen}
+          onConfirm={skipUpdate}
+        />
+      </>
     );
   }
 
@@ -246,10 +312,12 @@ export function UpdateGate({ children }: { children: ReactNode }) {
   // hand-off instead of having the chat yanked away.
   if (hasShownGate) {
     return (
-      <UpdateCompleteScreen
-        snapshot={snapshot}
-        onDismiss={() => setDismissed(true)}
-      />
+      <BrowserRouter>
+        <UpdateCompleteScreen
+          snapshot={snapshot}
+          onDismiss={() => setDismissed(true)}
+        />
+      </BrowserRouter>
     );
   }
 
@@ -260,19 +328,19 @@ export function UpdateGate({ children }: { children: ReactNode }) {
 function UpdateChat({
   snapshot,
   autoSendMessage = WALKTHROUGH_MESSAGE,
-  onContinue,
-  releasing = false,
+  onSkip,
 }: {
   snapshot: UpdateStatus | null;
   autoSendMessage?: string;
-  onContinue?: () => void;
-  releasing?: boolean;
+  onSkip?: () => void;
 }) {
   const gw = useContext(GatewayContext);
   const [providersOpen, setProvidersOpen] = useState(false);
   const [sessionKey] = useState(() => createChatKickoffSessionKey("main"));
   const [preparationAttempt, setPreparationAttempt] = useState(0);
-  const [sessionState, setSessionState] = useState<"preparing" | "ready" | "error">("preparing");
+  const [sessionState, setSessionState] = useState<"preparing" | "ready" | "error">(
+    snapshot?.devPreview ? "ready" : "preparing",
+  );
   const from = snapshot?.lastVersion ?? "?";
   const to = snapshot?.currentVersion ?? "?";
 
@@ -280,6 +348,10 @@ function UpdateChat({
   // fixed session in Default Project before mounting the chat so its automatic
   // first message cannot race the operator's currently selected Project.
   useEffect(() => {
+    if (snapshot?.devPreview) {
+      setSessionState("ready");
+      return;
+    }
     let cancelled = false;
     setSessionState("preparing");
     void assignInitialSessionProject(gw, sessionKey, DEFAULT_PROJECT_ID).then(
@@ -293,7 +365,7 @@ function UpdateChat({
     return () => {
       cancelled = true;
     };
-  }, [gw, preparationAttempt, sessionKey]);
+  }, [gw, preparationAttempt, sessionKey, snapshot?.devPreview]);
 
   return (
     <BrowserRouter>
@@ -302,14 +374,13 @@ function UpdateChat({
           from={from}
           to={to}
           onManageProviders={() => setProvidersOpen(true)}
-          onContinue={onContinue}
-          releasing={releasing}
+          onSkip={onSkip}
         />
         {sessionState === "ready" ? (
           <ChatArtifactWorkspace
             agentName="main"
             sessionKey={sessionKey}
-            autoSendMessage={autoSendMessage}
+            autoSendMessage={snapshot?.devPreview ? undefined : autoSendMessage}
             placeholder="Type a message..."
             centerOnEmpty
             hideAttachments
@@ -382,14 +453,12 @@ function UpdateBanner({
   from,
   to,
   onManageProviders,
-  onContinue,
-  releasing,
+  onSkip,
 }: {
   from: string;
   to: string;
   onManageProviders: () => void;
-  onContinue?: () => void;
-  releasing: boolean;
+  onSkip?: () => void;
 }) {
   return (
     // Red alert header with white writing keeps the pending update visible
@@ -405,7 +474,7 @@ function UpdateBanner({
             </span>
           </p>
           <p className="text-sm text-white/90">
-            Follow the walkthrough now, or continue to the site and finish it later.
+            Follow the walkthrough now, or skip it and let your agents resume it later.
           </p>
         </div>
         <button
@@ -416,19 +485,14 @@ function UpdateBanner({
           <Plug2 className="w-3.5 h-3.5" />
           <span>Manage providers</span>
         </button>
-        {onContinue && (
+        {onSkip && (
           <button
             type="button"
-            onClick={onContinue}
-            disabled={releasing}
+            onClick={onSkip}
             className="shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium rounded-xl bg-white text-red-700 hover:bg-white/90 disabled:opacity-60 transition-colors"
           >
-            {releasing ? (
-              <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-            ) : (
-              <ArrowRight className="w-3.5 h-3.5" />
-            )}
-            <span>Continue to site</span>
+            <SkipForward className="w-3.5 h-3.5" />
+            <span>Skip update</span>
           </button>
         )}
       </div>
@@ -439,39 +503,38 @@ function UpdateBanner({
 function UpdateInProgressScreen({
   snapshot,
   onTakeover,
-  onContinue,
-  releasing,
+  onSkip,
 }: {
   snapshot: UpdateStatus | null;
   onTakeover: () => void;
-  onContinue: () => void;
-  releasing: boolean;
+  onSkip: () => void;
 }) {
+  const [providersOpen, setProvidersOpen] = useState(false);
   const to = snapshot?.currentVersion ?? "the latest version";
   return (
-    <div className="fixed inset-0 bg-background z-50 flex items-center justify-center px-4">
-      <div className="w-full max-w-md text-center">
-        <div className="bg-card border border-border rounded-2xl p-8 space-y-5 shadow-sm">
-          <div className="flex justify-center">
-            <div className="w-14 h-14 rounded-full bg-primary/10 flex items-center justify-center">
-              <RefreshCw className="w-7 h-7 text-primary animate-spin [animation-duration:2.5s]" />
+    <>
+      <div className="fixed inset-0 bg-background z-50 flex items-center justify-center px-4">
+        <div className="w-full max-w-md text-center">
+          <div className="bg-card border border-border rounded-2xl p-8 space-y-5 shadow-sm">
+            <div className="flex justify-center">
+              <div className="w-14 h-14 rounded-full bg-primary/10 flex items-center justify-center">
+                <RefreshCw className="w-7 h-7 text-primary animate-spin [animation-duration:2.5s]" />
+              </div>
             </div>
-          </div>
-          <div>
-            <h2 className="text-lg font-semibold text-foreground">
-              Update in progress
-            </h2>
-            <p className="text-sm text-muted-foreground mt-2">
-              The update to{" "}
-              <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-primary/10 text-primary text-xs font-semibold tabular-nums align-middle">
-                {to}
-              </span>{" "}
-              is already being walked through in another window or chat. This
-              screen will refresh by itself when it&apos;s done.
-            </p>
-          </div>
-          <div className="space-y-2">
             <div>
+              <h2 className="text-lg font-semibold text-foreground">
+                Update in progress
+              </h2>
+              <p className="text-sm text-muted-foreground mt-2">
+                The update to{" "}
+                <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-primary/10 text-primary text-xs font-semibold tabular-nums align-middle">
+                  {to}
+                </span>{" "}
+                is already being walked through in another window or chat. This
+                screen will refresh by itself when it&apos;s done.
+              </p>
+            </div>
+            <div className="space-y-2">
               <button
                 type="button"
                 onClick={onTakeover}
@@ -482,20 +545,32 @@ function UpdateInProgressScreen({
               <p className="mt-2 text-xs text-muted-foreground">
                 Use this if the other window is closed or stuck.
               </p>
+              <div className="grid grid-cols-1 gap-2 pt-2 sm:grid-cols-2">
+                <button
+                  type="button"
+                  onClick={() => setProvidersOpen(true)}
+                  className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-full border border-border px-4 py-2 text-sm font-semibold text-foreground transition-colors hover:bg-accent"
+                >
+                  <Plug2 className="h-4 w-4" />
+                  Manage providers
+                </button>
+                <button
+                  type="button"
+                  onClick={onSkip}
+                  className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-full bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary/90"
+                >
+                  <SkipForward className="h-4 w-4" />
+                  Skip update
+                </button>
+              </div>
             </div>
-            <button
-              type="button"
-              onClick={onContinue}
-              disabled={releasing}
-              className="w-full inline-flex items-center justify-center gap-1.5 px-4 py-2 text-sm font-semibold rounded-full bg-primary text-primary-foreground hover:bg-primary/90 disabled:opacity-60 transition-colors"
-            >
-              {releasing ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <ArrowRight className="w-3.5 h-3.5" />}
-              Continue to site
-            </button>
           </div>
         </div>
       </div>
-    </div>
+      {providersOpen && (
+        <ManageProvidersModal onClose={() => setProvidersOpen(false)} />
+      )}
+    </>
   );
 }
 
@@ -506,6 +581,7 @@ function UpdateCompleteScreen({
   snapshot: UpdateStatus | null;
   onDismiss: () => void;
 }) {
+  const [providersOpen, setProvidersOpen] = useState(false);
   const to = snapshot?.currentVersion ?? "the latest version";
   const needsFollowUp = snapshot?.clearedOutcome === "partial" || snapshot?.clearedOutcome === "operator-deferred";
   return (
@@ -534,16 +610,94 @@ function UpdateCompleteScreen({
               </p>
             )}
           </div>
-          <button
-            type="button"
-            onClick={onDismiss}
-            className="w-full inline-flex items-center justify-center gap-1.5 px-4 py-2 text-sm font-semibold rounded-full bg-primary text-primary-foreground hover:bg-primary/90 transition-colors"
-          >
-            Continue
-          </button>
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+            <button
+              type="button"
+              onClick={() => setProvidersOpen(true)}
+              className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-full border border-border px-4 py-2 text-sm font-semibold text-foreground transition-colors hover:bg-accent"
+            >
+              <Plug2 className="h-4 w-4" />
+              Manage providers
+            </button>
+            <button
+              type="button"
+              onClick={onDismiss}
+              className="inline-flex min-h-11 items-center justify-center rounded-full bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary/90"
+            >
+              Continue
+            </button>
+          </div>
         </div>
       </div>
+      {providersOpen && (
+        <ManageProvidersModal onClose={() => setProvidersOpen(false)} />
+      )}
     </div>
+  );
+}
+
+function SkipUpdateDialog({
+  open,
+  from,
+  to,
+  error,
+  skipping,
+  onOpenChange,
+  onConfirm,
+}: {
+  open: boolean;
+  from: string;
+  to: string;
+  error: string | null;
+  skipping: boolean;
+  onOpenChange: (open: boolean) => void;
+  onConfirm: () => void;
+}) {
+  return (
+    <AlertDialog open={open} onOpenChange={(next) => { if (!skipping) onOpenChange(next); }}>
+      <AlertDialogContent className="max-w-lg">
+        <AlertDialogHeader>
+          <div className="flex items-start gap-3">
+            <div className="mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-500/10 text-amber-600 dark:text-amber-400">
+              <AlertTriangle className="h-5 w-5" />
+            </div>
+            <div className="min-w-0 space-y-1">
+              <AlertDialogTitle>Skip this update?</AlertDialogTitle>
+              <AlertDialogDescription>
+                Easy may remain partially working until this update is completed.
+              </AlertDialogDescription>
+            </div>
+          </div>
+        </AlertDialogHeader>
+        <div className="rounded-xl border border-amber-500/25 bg-amber-500/5 px-4 py-3 text-sm text-foreground">
+          Your main agent will be told to resume the update from <span className="font-semibold tabular-nums">{from}</span> to <span className="font-semibold tabular-nums">{to}</span> as soon as possible.
+        </div>
+        {error && (
+          <p role="alert" className="text-sm font-medium text-destructive">
+            {error}
+          </p>
+        )}
+        <AlertDialogFooter>
+          <button
+            type="button"
+            disabled={skipping}
+            onClick={() => onOpenChange(false)}
+            className="inline-flex min-h-11 items-center justify-center rounded-full border border-border px-4 py-2 text-sm font-semibold text-foreground transition-colors hover:bg-accent disabled:opacity-60"
+          >
+            Keep updating
+          </button>
+          <button
+            type="button"
+            disabled={skipping}
+            onClick={onConfirm}
+            className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-full bg-destructive px-4 py-2 text-sm font-semibold text-destructive-foreground transition-colors hover:bg-destructive/90 disabled:opacity-60"
+          >
+            {skipping ? <RefreshCw className="h-4 w-4 animate-spin" /> : <SkipForward className="h-4 w-4" />}
+            Skip update
+          </button>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
   );
 }
 
