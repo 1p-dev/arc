@@ -1,6 +1,7 @@
 import type { AgentToolResult } from "@mariozechner/pi-agent-core";
 import {
   addAllowlistEntry,
+  analyzeShellCommand,
   type ExecAsk,
   type ExecSecurity,
   buildEnforcedShellCommand,
@@ -89,15 +90,15 @@ export type ProcessGatewayAllowlistResult = {
 
 function isDirectEasyVaultReferenceCommand(
   params: ProcessGatewayAllowlistParams,
-  analysis: ReturnType<typeof evaluateShellAllowlist>,
+  segments: ReturnType<typeof analyzeShellCommand>["segments"],
 ): boolean {
-  if (!params.vaultReferenceUse || !analysis.analysisOk || analysis.segments.length !== 1) {
+  if (!params.vaultReferenceUse || segments.length !== 1) {
     return false;
   }
   if (splitCommandChainWithOperators(params.command)) {
     return false;
   }
-  const executable = analysis.segments[0]?.argv[0];
+  const executable = segments[0]?.argv[0];
   return executable === "easy-vault" || executable === "/usr/local/bin/easy-vault";
 }
 
@@ -124,7 +125,26 @@ export async function processGatewayAllowlist(
   const analysisOk = allowlistEval.analysisOk;
   const allowlistSatisfied =
     hostSecurity === "allowlist" && analysisOk ? allowlistEval.allowlistSatisfied : false;
-  const directVaultReferenceCommand = isDirectEasyVaultReferenceCommand(params, allowlistEval);
+  // Allowlist analysis deliberately rejects any line continuation, including one
+  // inside an opaque, quoted `sh -c` argument. Re-analyze only the shell shape so
+  // a direct easy-vault wrapper can still be identified without accepting a
+  // top-level chain, pipeline, redirect, malformed quote, or heredoc silently.
+  const shellShapeAnalysis = analysisOk
+    ? null
+    : analyzeShellCommand({
+        command: params.command,
+        cwd: params.workdir,
+        env: params.env,
+        // easy-vault is a Linux/POSIX runtime boundary even when this source is
+        // exercised by the Windows development test runner.
+        platform: "linux",
+      });
+  const securitySegments = analysisOk
+    ? allowlistEval.segments
+    : shellShapeAnalysis?.ok
+      ? shellShapeAnalysis.segments
+      : [];
+  const directVaultReferenceCommand = isDirectEasyVaultReferenceCommand(params, securitySegments);
   // All mediated forms fail closed before process spawn. Immutable refs and
   // connected-tool refs are checked by the trusted bridge, while structured
   // bindings are opened and registered with the destination-scoped broker.
@@ -136,7 +156,7 @@ export async function processGatewayAllowlist(
     params.vaultConnectionUse === true;
   const inlineEvalHit =
     params.strictInlineEval === true
-      ? (allowlistEval.segments
+      ? (securitySegments
           .map((segment) =>
             detectInterpreterInlineEvalArgv(segment.resolution?.effectiveArgv ?? segment.argv),
           )
@@ -179,7 +199,7 @@ export async function processGatewayAllowlist(
       recordAllowlistUse(approvals.file, params.agentId, match, params.command, resolvedPath);
     }
   };
-  const hasHeredocSegment = allowlistEval.segments.some((segment) =>
+  const hasHeredocSegment = securitySegments.some((segment) =>
     segment.argv.some((token) => token.startsWith("<<")),
   );
   const requiresHeredocApproval =

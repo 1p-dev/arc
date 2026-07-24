@@ -564,6 +564,87 @@ describe("exec approvals", () => {
     },
   );
 
+  it("uses Vault access for a direct multiline shell payload", async () => {
+    const calls: string[] = [];
+    vi.mocked(callGatewayTool).mockImplementation(async (method) => {
+      calls.push(method);
+      return { ok: true };
+    });
+    const command = [
+      "easy-vault env SECRET='vault:{item-1}' sh -c '",
+      "helper=$(mktemp)",
+      'printf "%s\\n" "$SECRET" > "$helper"',
+      "tool \\",
+      '  --credential-file "$helper"',
+      "'",
+    ].join("\n");
+
+    const result = await processGatewayAllowlist({
+      command,
+      workdir: process.cwd(),
+      env: { PATH: process.env.PATH ?? "" },
+      pty: false,
+      defaultTimeoutSec: 30,
+      security: "allowlist",
+      ask: "always",
+      safeBins: new Set(),
+      safeBinProfiles: {},
+      agentId: "main",
+      sessionKey: "agent:main:test-vault-reference-multiline",
+      warnings: [],
+      approvalRunningNoticeMs: 0,
+      maxOutput: 1_000,
+      pendingMaxOutput: 1_000,
+      waitForApproval: true,
+      vaultReferenceUse: true,
+    });
+
+    expect(result).toEqual({ execCommandOverride: undefined });
+    expect(calls).toEqual([]);
+  });
+
+  it("keeps generic exec approval for a pipeline outside a multiline easy-vault wrapper", async () => {
+    const calls: string[] = [];
+    vi.mocked(callGatewayTool).mockImplementation(async (method, _opts, params) => {
+      calls.push(method);
+      if (method === "exec.approval.request") {
+        return acceptedApprovalResponse(params);
+      }
+      if (method === "exec.approval.waitDecision") {
+        return { decision: "allow-once" };
+      }
+      return { ok: true };
+    });
+    const command = [
+      "easy-vault tool vault:{item-1} sh -c '",
+      "tool \\",
+      "  --safe-flag",
+      "' | cat",
+    ].join("\n");
+
+    await processGatewayAllowlist({
+      command,
+      workdir: process.cwd(),
+      env: { PATH: process.env.PATH ?? "" },
+      pty: false,
+      defaultTimeoutSec: 30,
+      security: "allowlist",
+      ask: "always",
+      safeBins: new Set(),
+      safeBinProfiles: {},
+      agentId: "main",
+      sessionKey: "agent:main:test-vault-reference-multiline-pipeline",
+      warnings: [],
+      approvalRunningNoticeMs: 0,
+      maxOutput: 1_000,
+      pendingMaxOutput: 1_000,
+      waitForApproval: true,
+      vaultReferenceUse: true,
+    });
+
+    expect(calls).toEqual(["exec.approval.request", "exec.approval.waitDecision"]);
+  });
+
   it("uses an approved structured Vault binding instead of generic exec approval", async () => {
     const calls: string[] = [];
     vi.mocked(callGatewayTool).mockImplementation(async (method) => {
