@@ -669,8 +669,16 @@ function SkipUpdateDialog({
             </div>
           </div>
         </AlertDialogHeader>
-        <div className="rounded-xl border border-amber-500/25 bg-amber-500/5 px-4 py-3 text-sm text-foreground">
-          Your main agent will be told to resume the update from <span className="font-semibold tabular-nums">{from}</span> to <span className="font-semibold tabular-nums">{to}</span> as soon as possible.
+        <div className="rounded-xl border border-amber-500/25 bg-amber-500/5 px-4 py-3 text-sm">
+          <p className="font-semibold text-foreground">
+            We strongly recommend that you do not skip this update.
+          </p>
+          <p className="mt-1 text-muted-foreground">
+            Skipping it may leave Easy partly updated and can seriously damage your system.
+          </p>
+          <p className="mt-3 text-foreground">
+            Your main agent will be told to resume the update from <span className="font-semibold tabular-nums">{from}</span> to <span className="font-semibold tabular-nums">{to}</span> as soon as possible.
+          </p>
         </div>
         {error && (
           <p role="alert" className="text-sm font-medium text-destructive">

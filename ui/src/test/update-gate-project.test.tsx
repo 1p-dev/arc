@@ -90,6 +90,8 @@ describe("UpdateGate Project assignment", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Skip update" }));
     const dialog = await screen.findByRole("alertdialog");
     expect(within(dialog).getByText("Easy may remain partially working until this update is completed.")).toBeInTheDocument();
+    expect(within(dialog).getByText("We strongly recommend that you do not skip this update.")).toBeInTheDocument();
+    expect(within(dialog).getByText("Skipping it may leave Easy partly updated and can seriously damage your system.")).toBeInTheDocument();
     expect(within(dialog).getByText(/told to resume the update from/)).toBeInTheDocument();
     fireEvent.click(within(dialog).getByRole("button", { name: "Skip update" }));
 
