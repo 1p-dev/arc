@@ -1339,6 +1339,61 @@ describe("runSentryOnce", () => {
     }
   });
 
+  it("isolates trusted owner cron content from ordinary queued notices", async () => {
+    const tmpDir = await createCaseDir("hb-cron-owner-mixed-queue");
+    const storePath = path.join(tmpDir, "sessions.json");
+    const cfg: OpenClawConfig = {
+      agents: {
+        defaults: {
+          workspace: tmpDir,
+          sentry: { every: "5m", target: "none" },
+        },
+      },
+      session: { store: storePath },
+    };
+    const sessionKey = resolveMainSessionKey(cfg);
+    await fs.writeFile(
+      storePath,
+      JSON.stringify({
+        [sessionKey]: {
+          sessionId: "sid",
+          updatedAt: Date.now(),
+        },
+      }),
+    );
+    enqueueSystemEvent("Model switched to openai-codex/gpt-5.6-terra.", {
+      sessionKey,
+      contextKey: "model:openai-codex/gpt-5.6-terra",
+    });
+    enqueueSystemEvent("Issue 203 owner cron probe", {
+      sessionKey,
+      contextKey: "cron:issue-203",
+      runAuthority: "owner",
+    });
+
+    const replySpy = vi.spyOn(replyModule, "getReplyFromConfig");
+    replySpy.mockResolvedValue({ text: "Handled internally" });
+
+    try {
+      const res = await runSentryOnce({
+        cfg,
+        reason: "cron:issue-203",
+      });
+      expect(res.status).toBe("ran");
+      const calledCtx = replySpy.mock.calls[0]?.[0] as {
+        Provider?: string;
+        Body?: string;
+        TrustedRunAuthority?: string;
+      };
+      expect(calledCtx.Provider).toBe("cron-event");
+      expect(calledCtx.TrustedRunAuthority).toBe("owner");
+      expect(calledCtx.Body).toContain("Issue 203 owner cron probe");
+      expect(calledCtx.Body).not.toContain("Model switched");
+    } finally {
+      replySpy.mockRestore();
+    }
+  });
+
   it("uses an internal-only exec prompt when sentry delivery target is none", async () => {
     const tmpDir = await createCaseDir("hb-exec-target-none");
     const storePath = path.join(tmpDir, "sessions.json");

@@ -490,11 +490,15 @@ export function createToolsLoadTool(
             toLoad = toLoad.filter((name) => !isOwnerOnlyTool(name));
             if (toLoad.length === 0 && acceptedToolsets.length === 0) {
               const one = ownerOnlyBlocked.length === 1;
+              const runOrigin = deliveryContext?.channel?.trim();
+              const authorityFailure =
+                `Owner authority was not present when this${runOrigin ? ` ${runOrigin}` : ""} run registered its tools. ` +
+                "This is expected for a non-owner sender or subagent; for an owner-initiated internal run, it means delegated owner authority was not preserved to this point. ";
               return err(
                 "owner_only",
                 `Owner-only, cannot load in this session: ${ownerOnlyBlocked.join(", ")}. ` +
-                  `${one ? "This tool is" : "These tools are"} dispatchable only in an owner session; this ` +
-                  "session is not the owner (e.g. a spawned subagent), so loading cannot attach " +
+                  authorityFailure +
+                  `${one ? "This tool is" : "These tools are"} dispatchable only with owner authority, so loading cannot attach ` +
                   `${one ? "it" : "them"} -- ${one ? "it" : "they"} would return "not found" at call time. ` +
                   `Do NOT retry. Achieve the goal another way, or hand it back to the owner / operator agent to run ${one ? "it" : "them"}.`,
               );
@@ -502,7 +506,7 @@ export function createToolsLoadTool(
           }
         }
         const ownerOnlyNote = ownerOnlyBlocked.length
-          ? ` NOTE: ${ownerOnlyBlocked.join(", ")} ${ownerOnlyBlocked.length === 1 ? "is an owner-only tool" : "are owner-only tools"} and ${ownerOnlyBlocked.length === 1 ? "was" : "were"} NOT loaded -- this session is not the owner, so ${ownerOnlyBlocked.length === 1 ? "it is" : "they are"} not dispatchable here. Do not retry ${ownerOnlyBlocked.length === 1 ? "it" : "them"}; hand owner-only work back to the operator agent.`
+          ? ` NOTE: ${ownerOnlyBlocked.join(", ")} ${ownerOnlyBlocked.length === 1 ? "is an owner-only tool" : "are owner-only tools"} and ${ownerOnlyBlocked.length === 1 ? "was" : "were"} NOT loaded -- owner authority was not present when this${deliveryContext?.channel?.trim() ? ` ${deliveryContext.channel.trim()}` : ""} run registered its tools, so ${ownerOnlyBlocked.length === 1 ? "it is" : "they are"} not dispatchable here. This is expected for a non-owner sender or subagent; an owner-initiated internal run has lost delegated authority if it reaches this result. Do not retry ${ownerOnlyBlocked.length === 1 ? "it" : "them"}; hand owner-only work back to the operator agent.`
           : "";
 
         // ── Apply ────────────────────────────────────────────────────────

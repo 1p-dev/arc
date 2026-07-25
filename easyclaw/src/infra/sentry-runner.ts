@@ -495,23 +495,27 @@ function resolveSentryRunPrompt(params: {
   const pendingEvents = params.preflight.shouldInspectPendingEvents
     ? pendingEventEntries.map((event) => event.text)
     : [];
-  const cronEventEntries = pendingEventEntries.filter(
+  const candidateCronEventEntries = pendingEventEntries.filter(
     (event) =>
       (params.preflight.isCronEventReason || event.contextKey?.startsWith("cron:")) &&
       isCronSystemEvent(event.text),
   );
-  const cronEvents = cronEventEntries.map((event) => event.text);
+  const trustedCronEventEntries = candidateCronEventEntries.filter(
+    (event) => event.runAuthority === "owner",
+  );
   const hasExecCompletion = pendingEvents.some(isExecCompletionEvent);
-  const hasCronEvents = cronEvents.length > 0;
-  // Fail closed for legacy or mixed-origin entries. Only a run selected as a
-  // cron turn, whose contributing cron events all came from the trusted cron
-  // service, may inherit the owner's authority.
+  // A cron wake can share the queue with model-change notices and other
+  // unrelated system events. Once the trusted cron service has supplied an
+  // owner-authorised event, build the privileged turn only from those marked
+  // entries. The authority-aware drain applies the same filter later, so
+  // ordinary notices remain queued for an ordinary turn.
   const trustedRunAuthority =
-    !hasExecCompletion &&
-    hasCronEvents &&
-    cronEventEntries.every((event) => event.runAuthority === "owner")
-      ? ("owner" as const)
-      : undefined;
+    !hasExecCompletion && trustedCronEventEntries.length > 0 ? ("owner" as const) : undefined;
+  const cronEventEntries = trustedRunAuthority
+    ? trustedCronEventEntries
+    : candidateCronEventEntries;
+  const cronEvents = cronEventEntries.map((event) => event.text);
+  const hasCronEvents = cronEvents.length > 0;
   const basePrompt = hasExecCompletion
     ? buildExecEventPrompt({ deliverToUser: params.canRelayToUser })
     : hasCronEvents
