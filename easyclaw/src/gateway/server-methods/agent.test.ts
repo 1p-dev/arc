@@ -1487,6 +1487,42 @@ describe("gateway agent handler", () => {
     });
   });
 
+  it("records authenticated operator-write agent requests as external user turns", async () => {
+    primeMainAgentRun();
+    mocks.recordExternalUserActivity.mockClear();
+
+    await invokeAgent(
+      {
+        message: "operator probe",
+        sessionKey: "agent:main:main",
+        idempotencyKey: "test-operator-write-client",
+      },
+      {
+        reqId: "operator-write-client-1",
+        client: {
+          connect: {
+            role: "operator",
+            scopes: ["operator.write"],
+            client: { id: "gateway-client", mode: "backend" },
+          },
+        } as AgentHandlerArgs["client"],
+      },
+    );
+
+    await waitForAssertion(() => expect(mocks.agentCommand).toHaveBeenCalled());
+    const callArgs = mocks.agentCommand.mock.calls.at(-1)?.[0] as {
+      inputProvenance?: { kind?: string; sourceChannel?: string };
+    };
+    expect(callArgs.inputProvenance).toEqual({
+      kind: "external_user",
+      sourceChannel: "webchat",
+    });
+    expect(mocks.recordExternalUserActivity).toHaveBeenCalledWith({
+      sessionKey: "agent:main:main",
+      agentId: "main",
+    });
+  });
+
   it("forwards explicit Model Router context without deriving voice from the session key", async () => {
     primeMainAgentRun();
 

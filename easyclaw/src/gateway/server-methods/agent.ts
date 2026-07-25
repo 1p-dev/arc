@@ -476,6 +476,9 @@ export const agentHandlers: GatewayRequestHandlers = {
     const cfg = loadConfig();
     const idem = request.idempotencyKey;
     const chatUiClient = isChatUiClient(client?.connect?.client);
+    const operatorWriteClient =
+      client?.connect?.role === "operator" &&
+      client.connect.scopes?.includes("operator.write") === true;
     const clientMessageId = chatUiClient ? idem : request.clientMessageId?.trim() || undefined;
     traceChat("agent.send.received", {
       requestedSessionKey: request.sessionKey,
@@ -498,7 +501,9 @@ export const agentHandlers: GatewayRequestHandlers = {
     let spawnedByValue: string | undefined;
     const inputProvenance =
       normalizeInputProvenance(request.inputProvenance) ??
-      (chatUiClient ? { kind: "external_user" as const, sourceChannel: "webchat" } : undefined);
+      (chatUiClient || operatorWriteClient
+        ? { kind: "external_user" as const, sourceChannel: "webchat" }
+        : undefined);
     const teamChat = normalizeTeamChatRunContext(request.teamChat);
     const teamChatRunId =
       teamChat?.captureReply === false && teamChat.runId ? teamChat.runId : idem;
