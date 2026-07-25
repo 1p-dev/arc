@@ -21,7 +21,8 @@ const MEMORY_SPACE_BASELINE_MAINTENANCE_SCHEMA_VERSION =
 const EASY_BROWSER_PROFILE_RENAME_SCHEMA_VERSION =
   MEMORY_SPACE_BASELINE_MAINTENANCE_SCHEMA_VERSION + 1;
 const SESSION_EXTERNAL_USER_AT_SCHEMA_VERSION = EASY_BROWSER_PROFILE_RENAME_SCHEMA_VERSION + 1;
-const EASY_DB_SCHEMA_VERSION = SESSION_EXTERNAL_USER_AT_SCHEMA_VERSION;
+const SESSION_ARCHIVED_SCHEMA_VERSION = SESSION_EXTERNAL_USER_AT_SCHEMA_VERSION + 1;
+const EASY_DB_SCHEMA_VERSION = SESSION_ARCHIVED_SCHEMA_VERSION;
 
 function normalizeFoldEndpointUrl(value: unknown): string | null {
   if (typeof value !== "string" || !value.trim()) return null;
@@ -69,10 +70,15 @@ function ensureFoldSourceIdentityColumns(db: DatabaseSync): void {
   }
 }
 
-function ensureSessionIndexActivityColumns(db: DatabaseSync): void {
+function ensureSessionIndexMetadataColumns(db: DatabaseSync): void {
   const columns = db.prepare("PRAGMA table_info(session_index)").all() as Array<{ name: string }>;
   if (!columns.some((column) => column.name === "lastExternalUserAt")) {
     db.exec("ALTER TABLE session_index ADD COLUMN lastExternalUserAt TEXT");
+  }
+  if (!columns.some((column) => column.name === "isArchived")) {
+    db.exec(
+      "ALTER TABLE session_index ADD COLUMN isArchived INTEGER NOT NULL DEFAULT 0 CHECK (isArchived IN (0, 1))",
+    );
   }
 }
 
@@ -867,6 +873,7 @@ export function migrateEasyDb(db: DatabaseSync): void {
       projectId     TEXT NOT NULL DEFAULT '${DEFAULT_PROJECT_ID}',
       title         TEXT,
       isPinned      INTEGER NOT NULL DEFAULT 0 CHECK (isPinned IN (0, 1)),
+      isArchived    INTEGER NOT NULL DEFAULT 0 CHECK (isArchived IN (0, 1)),
       unread        INTEGER NOT NULL DEFAULT 0 CHECK (unread IN (0, 1)),
       unreadAgentCount INTEGER NOT NULL DEFAULT 0 CHECK (unreadAgentCount >= 0),
       pinLabel      TEXT,
@@ -1150,7 +1157,7 @@ export function migrateEasyDb(db: DatabaseSync): void {
   ensureProjectDefaultWorkspaceColumn(db);
   ensureProjectLinkAccessColumn(db);
   ensureChatHistoryColumns(db);
-  ensureSessionIndexActivityColumns(db);
+  ensureSessionIndexMetadataColumns(db);
   ensureFoldSourceIdentityColumns(db);
   ensureEngramTargetBindingColumns(db);
   ensureEngramFailureColumns(db);

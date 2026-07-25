@@ -275,6 +275,21 @@ describe("gateway chat catalogue", () => {
     expect(getChat("agent:general:alpha")).toBeNull();
   });
 
+  it("filters archived chats without letting catalogue refreshes clear the flag", () => {
+    const sessionKey = "agent:general:archived";
+    importChats([chat(sessionKey, "generation-archived")]);
+    getChatCatalogDb()
+      .prepare("UPDATE session_index SET isArchived = 1 WHERE sessionKey = ?")
+      .run(sessionKey);
+
+    expect(getChat(sessionKey)).toMatchObject({ isArchived: true });
+    expect(listChats({ isArchived: false })).toEqual([]);
+    expect(listChats({ isArchived: true }).map((item) => item.sessionKey)).toEqual([sessionKey]);
+
+    importChats([chat(sessionKey, "generation-archived", { title: "Refreshed" })]);
+    expect(getChat(sessionKey)).toMatchObject({ title: "Refreshed", isArchived: true });
+  });
+
   it("joins authoritative Project membership and pages in stable recency order", () => {
     const project = createProject({ name: "Catalogue project" });
     setSessionProjectId("agent:general:bravo", project.id);

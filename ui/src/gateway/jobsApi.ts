@@ -868,6 +868,7 @@ export type SessionIndexRow = {
   agentId: string;
   title: string | null;
   isPinned: boolean;
+  isArchived?: boolean;
   unread?: boolean;
   unreadAgentCount?: number;
   pinLabel: string | null;
@@ -897,6 +898,7 @@ export type SessionIndexListParams = {
   excludeAgentIds?: string[];
   excludeSessionKeyContains?: string[];
   isPinned?: boolean;
+  isArchived?: boolean;
   unread?: boolean;
   includeDeleted?: boolean;
   limit?: number;

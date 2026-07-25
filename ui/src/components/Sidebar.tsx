@@ -305,6 +305,7 @@ function useSidebarSessions(
         ...projectScope,
         unread: unreadOnly ? true : undefined,
         isPinned: false,
+        isArchived: false,
         limit: recentLimit, // paged: one page on load, grows on scroll (loadMore)
         orderBy: "lastTextAt",
         order: "desc",
@@ -321,6 +322,7 @@ function useSidebarSessions(
         ...agentScope,
         ...projectScope,
         isPinned: true,
+        isArchived: false,
         limit: PINNED_FETCH_LIMIT,
         orderBy: "updatedAt",
         order: "desc",
@@ -448,7 +450,7 @@ function displayTitle(raw: string): string {
   return raw === "..." || raw === "\u2026" ? "Unknown chat" : raw;
 }
 
-type SessionMenuAction = "pin" | "unpin" | "rename" | "fork" | "delete";
+type SessionMenuAction = "pin" | "unpin" | "rename" | "fork" | "hide" | "delete";
 
 // One action list drives both the hover ⋮ dropdown and the row's right-click menu.
 function sessionRowActions(isPinned: boolean, onAction: (a: SessionMenuAction) => void): RowAction[] {
@@ -456,6 +458,7 @@ function sessionRowActions(isPinned: boolean, onAction: (a: SessionMenuAction) =
     { key: "pin", label: isPinned ? "Unpin" : "Pin", icon: Pin, onSelect: () => onAction(isPinned ? "unpin" : "pin") },
     { key: "rename", label: "Rename", icon: Pencil, onSelect: () => onAction("rename") },
     { key: "fork", label: "Fork", icon: GitFork, onSelect: () => onAction("fork") },
+    { key: "hide", label: "Hide", icon: Archive, onSelect: () => onAction("hide") },
     { key: "delete", label: "Delete", icon: Trash2, destructive: true, separatorBefore: true, onSelect: () => onAction("delete") },
   ];
 }
@@ -641,6 +644,24 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
     });
   };
 
+  const handleHide = (key: string) => {
+    setBusyKeys((previous) => new Set(previous).add(key));
+    void gw.request("session_index.archive", { sessionKey: key }).then((response) => {
+      if (!response.ok) {
+        throw new Error(response.error?.message || "Could not hide chat");
+      }
+      toast.success("Chat hidden from the sidebar");
+    }).catch((error: unknown) => {
+      toast.error(errorMessage(error, "The chat could not be hidden."));
+    }).finally(() => {
+      setBusyKeys((previous) => {
+        const next = new Set(previous);
+        next.delete(key);
+        return next;
+      });
+    });
+  };
+
   const [deleteTarget, setDeleteTarget] = useState<{
     key: string;
     title: string;
@@ -740,6 +761,7 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
       case "unpin": handleUnpin(key); break;
       case "rename": startRename(key, title); break;
       case "fork": handleFork(key); break;
+      case "hide": handleHide(key); break;
       case "delete": {
         const session = sessions.find((row) => row.key === key) ?? pinned.find((row) => row.key === key);
         setDeleteTarget({

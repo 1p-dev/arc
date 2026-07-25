@@ -9,6 +9,7 @@ const NOW = new Date("2026-07-13T12:00:00.000Z");
 
 const state = vi.hoisted(() => ({
   agents: [{ id: "researcher", name: "Research Agent" }],
+  archived: false,
   chatTitle: "Roadmap review",
   continueSession: vi.fn(),
   forkSession: vi.fn(),
@@ -110,6 +111,7 @@ async function openActions() {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  state.archived = false;
   state.chatTitle = "Roadmap review";
   state.showInline = false;
   state.group = {
@@ -129,6 +131,7 @@ beforeEach(() => {
             lastTextAt: "2026-07-13T10:00:00.000Z",
             messageCount: 8,
             model: "openai/gpt-5",
+            isArchived: state.archived,
             title: "Roadmap review",
           },
         },
@@ -227,7 +230,27 @@ describe("ChatHeaderControls", () => {
     expect(screen.getByRole("menuitem", { name: "Rename" })).toBeInTheDocument();
     expect(screen.getByRole("menuitem", { name: "Fork" })).toBeInTheDocument();
     expect(screen.getByRole("menuitem", { name: "Pin" })).toBeInTheDocument();
+    expect(screen.getByRole("menuitem", { name: "Hide from sidebar" })).toBeInTheDocument();
     expect(screen.queryByText(/Subagent chats:/)).not.toBeInTheDocument();
+  });
+
+  it.each([
+    { archived: false, label: "Hide from sidebar", method: "session_index.archive" },
+    { archived: true, label: "Unhide", method: "session_index.unarchive" },
+  ])("uses the existing chat metadata request to $label", async ({ archived, label, method }) => {
+    state.archived = archived;
+    renderControls();
+    await waitForSessionMeta();
+    await openActions();
+
+    fireEvent.click(screen.getByRole("menuitem", { name: label }));
+
+    await waitFor(() => {
+      expect(state.gateway.request).toHaveBeenCalledWith(method, { sessionKey: SESSION_KEY });
+    });
+    expect(
+      state.gateway.request.mock.calls.filter(([calledMethod]) => calledMethod === "session_index.get"),
+    ).toHaveLength(1);
   });
 
   it("keeps chat information open when switching directly from the actions menu", async () => {

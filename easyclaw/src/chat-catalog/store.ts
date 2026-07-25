@@ -20,6 +20,7 @@ type ChatRow = {
   projectId: string;
   title: string | null;
   isPinned: number;
+  isArchived: number;
   unread: number;
   unreadAgentCount: number;
   pinLabel: string | null;
@@ -55,7 +56,10 @@ type ChatRow = {
   deletedAt: string | null;
 };
 
-type NormalizedChatEntry = Omit<ChatRecord, "projectId" | "titleSetByUser" | "titleSetByAuto">;
+type NormalizedChatEntry = Omit<
+  ChatRecord,
+  "projectId" | "isArchived" | "titleSetByUser" | "titleSetByAuto"
+>;
 
 type SqlValue = string | number | null;
 
@@ -312,6 +316,7 @@ function rowToChat(row: ChatRow): ChatRecord {
   return {
     ...row,
     isPinned: row.isPinned === 1,
+    isArchived: row.isArchived === 1,
     unread: row.unreadAgentCount > 0,
     titleSource,
     titleSetByUser: titleSource === "user",
@@ -322,7 +327,7 @@ function rowToChat(row: ChatRow): ChatRecord {
 function selectChatsSql(): string {
   return `SELECT chat.sessionKey, chat.sessionId, chat.agentId,
                  COALESCE(project.project_id, '${DEFAULT_PROJECT_ID}') AS projectId,
-                 chat.title, chat.isPinned, chat.unread, chat.unreadAgentCount,
+                 chat.title, chat.isPinned, chat.isArchived, chat.unread, chat.unreadAgentCount,
                  chat.pinLabel, chat.kind, chat.model, chat.modelProvider,
                  chat.messageCount, chat.durationMs, chat.firstText, chat.lastText,
                  chat.firstTextAt, chat.lastTextAt, chat.inputTokens, chat.outputTokens,
@@ -386,6 +391,10 @@ function buildWhere(options: ChatListOptions): { sql: string; values: SqlValue[]
     conditions.push("chat.isPinned = ?");
     values.push(options.isPinned ? 1 : 0);
   }
+  if (options.isArchived !== undefined) {
+    conditions.push("chat.isArchived = ?");
+    values.push(options.isArchived ? 1 : 0);
+  }
   if (options.unread !== undefined) {
     conditions.push(options.unread ? "chat.unreadAgentCount > 0" : "chat.unreadAgentCount = 0");
   }
@@ -404,6 +413,7 @@ function buildWhere(options: ChatListOptions): { sql: string; values: SqlValue[]
 function recordToImportEntry(record: ChatRecord): ChatImportEntry {
   const {
     projectId: _projectId,
+    isArchived: _isArchived,
     titleSetByUser: _titleSetByUser,
     titleSetByAuto: _titleSetByAuto,
     ...entry
@@ -474,9 +484,7 @@ export type EngramSessionContextChatInput = {
  * injected Memory Space content into catalogue previews. This is intentionally
  * narrower than the plugin's general transcript observers.
  */
-export function recordEngramSessionContextChat(
-  input: EngramSessionContextChatInput,
-): ChatRecord {
+export function recordEngramSessionContextChat(input: EngramSessionContextChatInput): ChatRecord {
   const sessionKey = requiredText(input.sessionKey, "engram_chat_session_key_required");
   if (!sessionKey.startsWith(`agent:${ENGRAM_AGENT_ID}:sleep:`)) {
     throw new Error("engram_chat_session_key_invalid");

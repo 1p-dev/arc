@@ -24,6 +24,7 @@ export type SessionIndexRow = {
   projectId: string;
   title: string | null;
   isPinned: boolean;
+  isArchived: boolean;
   unread: boolean;
   unreadAgentCount: number;
   pinLabel: string | null;
@@ -101,6 +102,7 @@ export type SessionIndexListOptions = {
   /** Keep matching keys even when they also match an excluded fragment. */
   allowSessionKeyContains?: string[];
   isPinned?: boolean;
+  isArchived?: boolean;
   unread?: boolean;
   includeDeleted?: boolean;
   /** Return only rows currently in the trash. Takes precedence over includeDeleted. */
@@ -329,6 +331,7 @@ function rowToSessionIndex(row: Record<string, unknown>): SessionIndexRow {
     projectId: row.projectId != null ? String(row.projectId) : DEFAULT_PROJECT_ID,
     title: row.title != null ? String(row.title) : null,
     isPinned: row.isPinned === 1 || row.isPinned === true,
+    isArchived: row.isArchived === 1 || row.isArchived === true,
     unread: unreadAgentCount > 0 || row.unread === 1 || row.unread === true,
     unreadAgentCount,
     pinLabel: row.pinLabel != null ? String(row.pinLabel) : null,
@@ -620,6 +623,21 @@ export function sessionIndexSetPinned(
   db.prepare(
     `UPDATE session_index SET isPinned = ?, pinLabel = ? WHERE sessionKey = ?`,
   ).run(...sqlParams(isPinned ? 1 : 0, label ?? null, sessionKey));
+}
+
+/** Hide or restore one chat in sidebar queries without changing its transcript. */
+export function sessionIndexSetArchived(sessionKey: string, isArchived: boolean): void {
+  const db = getDb();
+  const ts = now();
+  const agentId = deriveAgentId(sessionKey);
+
+  db.prepare(
+    `INSERT INTO session_index (sessionKey, agentId, createdAt, updatedAt, isArchived)
+     VALUES (?, ?, ?, ?, ?)
+     ON CONFLICT(sessionKey) DO UPDATE SET
+       agentId    = COALESCE(session_index.agentId, excluded.agentId),
+       isArchived = excluded.isArchived`,
+  ).run(...sqlParams(sessionKey, agentId, ts, ts, isArchived ? 1 : 0));
 }
 
 export type SessionProjectAssignment = {
@@ -1219,6 +1237,10 @@ export function sessionIndexList(opts?: SessionIndexListOptions): SessionIndexRo
     conditions.push("isPinned = ?");
     bindings.push(opts.isPinned ? 1 : 0);
   }
+  if (opts?.isArchived !== undefined) {
+    conditions.push("isArchived = ?");
+    bindings.push(opts.isArchived ? 1 : 0);
+  }
   if (opts?.unread !== undefined) {
     conditions.push(opts.unread ? "unreadAgentCount > 0" : "unreadAgentCount = 0");
   }
@@ -1349,7 +1371,7 @@ export function sessionIndexCountsByKeys(keys: string[]): Record<string, number>
 }
 
 /** Count sessions matching filter. */
-export function sessionIndexCount(opts?: Pick<SessionIndexListOptions, "agentId" | "projectId" | "sessionKeys" | "excludeAgentIds" | "excludeSessionKeyContains" | "allowSessionKeyContains" | "isPinned" | "unread" | "includeDeleted" | "onlyDeleted">): number {
+export function sessionIndexCount(opts?: Pick<SessionIndexListOptions, "agentId" | "projectId" | "sessionKeys" | "excludeAgentIds" | "excludeSessionKeyContains" | "allowSessionKeyContains" | "isPinned" | "isArchived" | "unread" | "includeDeleted" | "onlyDeleted">): number {
   const db = getDb();
   const conditions: string[] = [];
   const bindings: unknown[] = [];
@@ -1376,6 +1398,10 @@ export function sessionIndexCount(opts?: Pick<SessionIndexListOptions, "agentId"
   if (opts?.isPinned !== undefined) {
     conditions.push("isPinned = ?");
     bindings.push(opts.isPinned ? 1 : 0);
+  }
+  if (opts?.isArchived !== undefined) {
+    conditions.push("isArchived = ?");
+    bindings.push(opts.isArchived ? 1 : 0);
   }
   if (opts?.unread !== undefined) {
     conditions.push(opts.unread ? "unreadAgentCount > 0" : "unreadAgentCount = 0");

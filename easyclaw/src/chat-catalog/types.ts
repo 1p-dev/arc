@@ -10,6 +10,7 @@ export type ChatRecord = {
   projectId: string;
   title: string | null;
   isPinned: boolean;
+  isArchived: boolean;
   /** Compatibility mirror. New readers should use unreadAgentCount. */
   unread: boolean;
   unreadAgentCount: number;
@@ -104,6 +105,7 @@ export type ChatListOptions = {
   /** Match only these exact session keys. An explicit empty array matches none. */
   sessionKeys?: readonly string[];
   isPinned?: boolean;
+  isArchived?: boolean;
   unread?: boolean;
   minimumMessageCount?: number;
   /** Include rows represented in Trash. Active lists exclude them by default. */

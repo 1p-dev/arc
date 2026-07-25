@@ -289,6 +289,9 @@ export function createSearchIndexerSink(logger?: PluginLogger): DomainEventSink 
           const sessionKey = event.entityId;
           const agentId = typeof event.payload?.agentId === "string" ? event.payload.agentId : undefined;
           const action = typeof event.payload?.action === "string" ? event.payload.action : undefined;
+          // Archiving changes sidebar visibility only. The transcript remains
+          // searchable, so do not spend a search-indexer request reingesting it.
+          if (action === "archive" || action === "unarchive") return;
           if ((action === "trash_bulk" || action === "restore_bulk") && Array.isArray(event.payload?.sessionKeys)) {
             const sessionKeys = [...new Set(event.payload.sessionKeys
               .filter((key): key is string => typeof key === "string")

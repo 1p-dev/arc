@@ -8,6 +8,8 @@ import {
 } from "react";
 import { useNavigate } from "react-router-dom";
 import {
+  Archive,
+  ArchiveRestore,
   Check,
   GitFork,
   Info,
@@ -62,6 +64,7 @@ interface SessionMeta {
   messageCount?: number;
   model?: string;
   isPinned?: boolean;
+  isArchived?: boolean;
   pinLabel?: string;
   title?: string;
 }
@@ -100,6 +103,7 @@ export function ChatHeaderControls({ sessionKey, readOnly = false }: ChatHeaderC
   const [renameValue, setRenameValue] = useState("");
   const [renameBusy, setRenameBusy] = useState(false);
   const [pinBusy, setPinBusy] = useState(false);
+  const [archiveBusy, setArchiveBusy] = useState(false);
   const [forkBusy, setForkBusy] = useState(false);
   const renameInputRef = useRef<HTMLInputElement>(null);
   const infoTriggerRef = useRef<HTMLButtonElement>(null);
@@ -127,6 +131,16 @@ export function ChatHeaderControls({ sessionKey, readOnly = false }: ChatHeaderC
 
   useOrchestrationEvents(useCallback((event) => {
     if (event.type === "session_index.updated" && event.entityId === sessionKey) {
+      if (
+        (event.payload?.action === "archive" || event.payload?.action === "unarchive")
+        && typeof event.payload?.isArchived === "boolean"
+      ) {
+        const isArchived = event.payload.isArchived;
+        setMeta((current) => current
+          ? { ...current, isArchived }
+          : { isArchived });
+        return;
+      }
       fetchSessionMeta();
     }
   }, [fetchSessionMeta, sessionKey]));
@@ -155,6 +169,7 @@ export function ChatHeaderControls({ sessionKey, readOnly = false }: ChatHeaderC
       : null;
   }, [lastMessageAt, now]);
   const pinned = meta?.isPinned === true;
+  const archived = meta?.isArchived === true;
   const activeKey = group?.activeKey;
   const participatingAgentCount = useMemo(() => {
     const ids = new Set<string>([agentId]);
@@ -213,6 +228,28 @@ export function ChatHeaderControls({ sessionKey, readOnly = false }: ChatHeaderC
       setPinBusy(false);
     }
   }, [gw, pinBusy, pinned, sessionKey, title]);
+
+  const handleArchive = useCallback(async () => {
+    if (archiveBusy) return;
+    setArchiveBusy(true);
+    try {
+      const response = await gw.request(
+        archived ? "session_index.unarchive" : "session_index.archive",
+        { sessionKey },
+      );
+      if (!response.ok) {
+        throw new Error(response.error?.message || `Could not ${archived ? "unhide" : "hide"} chat`);
+      }
+      setMeta((current) => current
+        ? { ...current, isArchived: !archived }
+        : { isArchived: !archived });
+      toast.success(archived ? "Chat restored to the sidebar" : "Chat hidden from the sidebar");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : String(error));
+    } finally {
+      setArchiveBusy(false);
+    }
+  }, [archiveBusy, archived, gw, sessionKey]);
 
   const handleFork = useCallback(async () => {
     if (forkBusy) return;
@@ -372,6 +409,15 @@ export function ChatHeaderControls({ sessionKey, readOnly = false }: ChatHeaderC
               : <Pin className={`mr-2 h-4 w-4 ${pinned ? "fill-current" : ""}`} />
             }
             {pinned ? "Unpin" : "Pin"}
+          </DropdownMenuItem>
+          <DropdownMenuItem disabled={archiveBusy} onSelect={() => void handleArchive()}>
+            {archiveBusy
+              ? <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+              : archived
+                ? <ArchiveRestore className="mr-2 h-4 w-4" />
+                : <Archive className="mr-2 h-4 w-4" />
+            }
+            {archived ? "Unhide" : "Hide from sidebar"}
           </DropdownMenuItem>
           {hasSubagentChats && (
             <>

@@ -60,6 +60,8 @@ import {
   sessionIndexReconcile,
   sessionIndexRepairSessionIds,
   sessionIndexRestore,
+  sessionIndexSearch,
+  sessionIndexSetArchived,
   sessionIndexTitlesByKeys,
 } from "../../plugin/src/session-index.js";
 import {
@@ -188,6 +190,7 @@ function insertRow(params: {
   agentId?: string;
   title?: string;
   isPinned?: boolean;
+  isArchived?: boolean;
   messageCount?: number;
   projectId?: string;
   updatedAt?: string;
@@ -197,8 +200,8 @@ function insertRow(params: {
 }) {
   getChatCatalogDb().prepare(
     `INSERT INTO session_index
-       (sessionKey, sessionId, agentId, projectId, title, isPinned, messageCount, unread, unreadAgentCount, createdAt, updatedAt, lastTextAt)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       (sessionKey, sessionId, agentId, projectId, title, isPinned, isArchived, messageCount, unread, unreadAgentCount, createdAt, updatedAt, lastTextAt)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   ).run(
     params.sessionKey,
     params.sessionId ?? `sid-${params.sessionKey.replace(/[^a-z0-9]+/gi, "-")}`,
@@ -206,6 +209,7 @@ function insertRow(params: {
     params.projectId ?? DEFAULT_PROJECT_ID,
     params.title ?? null,
     params.isPinned ? 1 : 0,
+    params.isArchived ? 1 : 0,
     params.messageCount ?? 1,
     params.unread ? 1 : 0,
     params.unreadAgentCount ?? (params.unread ? 1 : 0),
@@ -511,6 +515,27 @@ describe("session unread state", () => {
     ]);
   });
 
+  it("filters archived chats in the existing indexed query and keeps count aligned", () => {
+    const visibleKey = "agent:main:aa:visible";
+    const archivedKey = "agent:main:aa:archived";
+    insertRow({ sessionKey: visibleKey });
+    insertRow({ sessionKey: archivedKey });
+
+    sessionIndexSetArchived(archivedKey, true);
+
+    expect(sessionIndexList({ isArchived: false }).map((row) => row.sessionKey)).toEqual([
+      visibleKey,
+    ]);
+    expect(sessionIndexList({ isArchived: true })).toMatchObject([
+      { sessionKey: archivedKey, isArchived: true },
+    ]);
+    expect(sessionIndexCount({ isArchived: false })).toBe(1);
+    expect(sessionIndexCount({ isArchived: true })).toBe(1);
+
+    sessionIndexSetArchived(archivedKey, false);
+    expect(sessionIndexCount({ isArchived: false })).toBe(2);
+  });
+
   it("keeps assistant output read while a dynamic webchat viewer is attached", () => {
     const sessionKey = "agent:main:aa:watched";
     const instanceId = "viewer-1";
@@ -642,6 +667,44 @@ describe("session_index.titles RPC", () => {
       ok: true,
       payload: { titles: { [sessionKey]: "Saved RPC title" } },
     });
+  });
+});
+
+describe("session archive RPCs", () => {
+  it("hides and restores one indexed chat without removing it from search", async () => {
+    const sessionKey = "agent:main:aa:rpc-archive";
+    insertRow({ sessionKey, title: "Archive searchable" });
+    const methods = new Map<string, (request: any) => Promise<void>>();
+    registerSessionIndexRpcs({
+      registerGatewayMethod(name: string, handler: (request: any) => Promise<void>) {
+        methods.set(name, handler);
+      },
+    } as any);
+    const call = async (method: "session_index.archive" | "session_index.unarchive") => {
+      let response: { ok: boolean; payload: any } | undefined;
+      await methods.get(method)!({
+        params: { sessionKey },
+        respond: (ok: boolean, payload: any) => { response = { ok, payload }; },
+      });
+      return response;
+    };
+
+    expect(await call("session_index.archive")).toEqual({
+      ok: true,
+      payload: { ok: true },
+    });
+    expect(sessionIndexList({ isArchived: false })).toEqual([]);
+    expect(sessionIndexSearch("Archive searchable")).toMatchObject([
+      { sessionKey, isArchived: true },
+    ]);
+
+    expect(await call("session_index.unarchive")).toEqual({
+      ok: true,
+      payload: { ok: true },
+    });
+    expect(sessionIndexList({ isArchived: false })).toMatchObject([
+      { sessionKey, isArchived: false },
+    ]);
   });
 });
 
