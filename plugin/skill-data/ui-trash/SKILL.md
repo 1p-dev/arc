@@ -12,6 +12,8 @@ disable-model-invocation: true
 
 Trash holds deleted chats until they are restored or permanently removed. It opens across **All projects** and can narrow to the project selected in the global header. Rows are grouped by project, with search-free infinite loading, counted selection and project-wide actions.
 
+**Hide is not deletion.** Hiding a chat removes only its sidebar row, leaves the chat live and searchable, and offers **Unhide** from the open chat's action menu. Only deleted chats appear here.
+
 Deleting a parent chat moves its complete linked child-chat tree with it. Restore and permanent deletion use the immutable generation captured when the chat entered Trash. A different newer generation at the same chat key is preserved and causes the old Trash action to refuse rather than overwrite or delete current work.
 
 ## Acting on this page

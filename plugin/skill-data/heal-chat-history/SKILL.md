@@ -94,7 +94,7 @@ Apply only reviewed proposals. `transcript-already-absent` is a clean skip. `tra
 | Chat opens with only model-switch lines | Valid reset stub replaced the useful generation | Run `oc_sessions_find_reset_stubs`, inspect the archive, then restore it. |
 | Messages appear then vanish after refresh | Binding cache points at an old path | Confirm disk and database identities, then run `oc_sessions_reload`. |
 | Two URLs write to one transcript | Two runtime keys share a generation | Decide ownership and repoint one key. Never leave both writers attached. |
-| Search finds chats but sidebar does not | Derived search and bounded catalogue view differ | Inspect active catalogue filtering and recency before touching transcripts. |
+| Search finds chats but sidebar does not | The chat may be intentionally hidden, or the derived search and bounded catalogue view differ | Open the result and check for **Unhide** first. Only inspect catalogue filtering and recency after ruling out an intentional hide; do not touch transcripts. |
 | Trash restore misses a child | Incomplete group restore or parent-link verification | Stop and use `oc_sessions_restore_from_trash` on the group; do not clear markers manually. |
 | Permanent delete reports a missing transcript | Could be already absent or a failed probe | Accept only `already_absent` with every verification true. Treat `unverified` as failure. |
 | Permanent delete reports a generation or parent mismatch | The Trash proof is stale or its old hierarchy is broken | Preserve the current generation. With explicit operator approval, use `force_permanent` to purge only the immutable Trash generations. |

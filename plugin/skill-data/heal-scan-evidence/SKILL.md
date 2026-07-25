@@ -153,7 +153,7 @@ $HOME/.openclaw/jobs/orchestration.db
 Tables to know:
 
 - `session_index` — sessionKey → sessionId, title, messageCount, createdAt, updatedAt, deletedAt. Cross-check against `$OPENCLAW_STATE_DIR/sessions.db`; disagreement on `sessionId` is a chat-history fault (see `heal-chat-history`).
-- Sidebar recents are served from `session_index.list`. Search results are served from the search-indexer DB. If search and disk show the chats but the sidebar shows only a few, inspect the `session_index.list` window before assuming transcripts are missing; hidden system sessions can consume the limited first page.
+- Sidebar recents are served from `session_index.list`. Search results are served from the search-indexer DB. If Search finds a chat that the sidebar omits, first open it and check whether **Unhide** shows that it was intentionally hidden. If the sidebar still shows only a few unexplained chats, inspect the `session_index.list` window before assuming transcripts are missing; hidden system sessions can consume the limited first page.
 - `jobs`, `runs`, `tasks`, `activities` — what `debug_job_trace` reads. Useful directly for "show me every task claimed by worker X" / "list active jobs by status".
 
 Common quick checks:

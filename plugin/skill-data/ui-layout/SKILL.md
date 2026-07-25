@@ -36,12 +36,13 @@ The left navigation, grouped:
 
 Only one section opens at a time -- opening one collapses the rest.
 
-Below the nav sits the **recent-chats list** (pin, rename, fork, delete a chat), and just above it an **agent scope switcher**:
+Below the nav sits the **recent-chats list** (pin, rename, fork, hide or delete a chat), and just above it an **agent scope switcher**:
 
 - The switcher shows who the chat list is scoped to -- **All agents** (every agent's chats) or a single agent, with its avatar and name. Tap it to pick.
 - Picking an agent filters the recent and pinned lists to that agent and -- on a new or blank chat -- also aims the composer at them, so **New chat** starts a chat with that agent (the New-chat label then carries the agent's name). **All agents** is a list filter only; it never changes who a chat is with.
 - Opening an agent -- its card in the gallery, or its detail page -- scopes the sidebar to that agent the same way, so its recent chats and the New-chat target follow you there.
 - The picker follows the one-open-menu rule: opening it closes any open nav section, and a nav click closes it.
+- **Hide** removes a chat from the recent and pinned lists without deleting it. Hidden chats remain available through Search and open normally. Open one from Search and choose **Unhide** in the chat actions to restore it to the sidebar. **Delete** is separate and moves the chat to Trash.
 
 The account footer sits at the bottom. Trash sits beside it with the deleted-chat count; its menu can empty Trash after confirmation. The operator can see all of this; to send them somewhere, name the destination and link it with the route from the `web-ui-pages` skill rather than describing where to click.
 

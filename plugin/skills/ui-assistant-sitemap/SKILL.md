@@ -30,7 +30,7 @@ The web UI's main areas, one line each, with their assist coverage. This is the 
 | Usage (`/usage`) | Token and cost usage dashboards (read-only) | info | -- |
 | Dashboard (`/dashboard`) | The operator overview and launchpad: active work, recent agents, Memory Space health and quick actions. The live Agents figure opens Active agents, and memory warnings can start guided repair | partial | -- |
 | Messages (`/activity`) | Cross-job activity feed: the operator inbox and agent-to-agent traffic | info | -- |
-| Search (`/search`) | Manual cross-index search (chats, agents, sessions, files); the assistant searches the same content with its tool | info | -- |
+| Search (`/search`) | Manual cross-index search (chats, agents, sessions, files), including chats hidden from the sidebar; open one and use Unhide to restore its sidebar row. The assistant searches the same content with its tool | info | -- |
 | Backups (`/backups`) | Project-aware export/import of project bundles or selected resources, with dependency planning, project and Fold-source connection mapping, merge-by-default apply and an audit log | info | `ui-backups` |
 | Devices (`/devices`) | Devices paired to this instance; pairing/revoking is operator-managed | info | -- |
 | Trash (`/trash`) | Deleted chats across projects: preview, restore, counted selection, project-wide actions and permanent deletion with linked-child and generation safety | partial | `ui-trash` |

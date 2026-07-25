@@ -58,8 +58,8 @@ Always use real markdown links. Never paste a bare path like `/jobs` as plain te
 | `/jobs/<jobId>/team/<taskId>/<sessionId>` | Team tab deep link (exact session) | Same as above but selects one specific session. `<sessionId>` is the trailing UUID of the worker's sessionKey (the part after the last `:`). Needed because one task can have several sessions — a coordinator that re-spawns a worker it thinks stalled links multiple sessions to the same task. The UI mints this form when the operator clicks a sibling session so reload / share lands on exactly that conversation. |
 | `/activity` | Messages | Cross-job activity feed — operator inbox and agent-to-agent traffic. |
 | `/skills` | Skills | Skill catalogue. Browse, search, enable / configure. To reference one skill, name it in `code` and link this catalogue. |
-| `/search` | Search | Cross-index search (jobs, agents, sessions, files). |
-| `/search?scope=<scope>` | Search scoped | Scopes: `all`, `jobs`, `agents`, `sessions`, `files`. Add `&pinned=1` on `sessions` to see only pinned chats. |
+| `/search` | Search | Cross-index search (jobs, agents, sessions, files). Chats hidden from the sidebar remain searchable; open one and use **Unhide** in its chat actions to return it to the sidebar. |
+| `/search?scope=<scope>` | Search scoped | Scopes: `all`, `jobs`, `agents`, `sessions`, `files`. Use `sessions` to narrow recovery of a chat hidden from the sidebar. Add `&pinned=1` on `sessions` to see only pinned chats. |
 | `/usage` | Usage | Token / cost usage by provider, agent, session. Time-range filter. |
 | `/voice` | Voice | Standalone voice-chat page (dev-mode). |
 
