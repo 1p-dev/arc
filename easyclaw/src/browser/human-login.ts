@@ -391,21 +391,21 @@ export async function finishBrowserLogin(params: {
     if (params.resumeAutomation !== false) {
       return { ok: true, profile, resumed: false };
     }
+    await stopVisualBrowserBackend(profile);
     forgetSession(session);
-    await stopVisualBrowserBackend(profile).catch(() => {});
     return { ok: true, profile, resumed: false };
   }
-  tokenByProfile.delete(profile);
   const resumeAutomation = params.resumeAutomation !== false;
   if (resumeAutomation) {
+    tokenByProfile.delete(profile);
     session.viewOnly = true;
     delete session.agentSessionKey;
     observerTokenByProfile.set(profile, session.token);
     scheduleSessionExpiry(session, DEFAULT_LOGIN_TTL_MS);
     await browserLoginDeps.browserStart(undefined, { profile });
   } else {
+    await stopVisualBrowserBackend(profile);
     forgetSession(session);
-    await stopVisualBrowserBackend(profile).catch(() => {});
   }
   return { ok: true, profile, resumed: resumeAutomation };
 }
@@ -897,7 +897,7 @@ async function startLocalBrowserLoginBackend(params: {
       noVncPassword: tigerVnc.password, // secret-scan-ok: generated ephemeral VNC credential
       stop: async () => {
         stopChild(websockify);
-        if (chrome) await stopOpenClawChrome(chrome).catch(() => stopChild(chrome?.proc));
+        if (chrome) await stopOpenClawChrome(chrome);
         stopChild(openbox);
         stopChild(tigerVnc.child);
         RESERVED_DISPLAY_NUMBERS.delete(tigerVnc.displayNumber);
@@ -955,8 +955,35 @@ async function stopDockerBrowserLoginContainer(
   await requestBrowserClose?.().catch(() => {});
   try {
     await run(docker, ["stop", "--time", "15", containerId], 20_000);
-  } catch {
-    await run(docker, ["rm", "-f", containerId]).catch(() => {});
+    return;
+  } catch (stopError) {
+    try {
+      await run(docker, ["rm", "-f", containerId]);
+      return;
+    } catch (removeError) {
+      let remainingContainers: string;
+      try {
+        remainingContainers = await run(docker, [
+          "ps",
+          "-aq",
+          "--no-trunc",
+          "--filter",
+          `id=${containerId}`,
+        ]);
+      } catch (verifyError) {
+        throw new AggregateError(
+          [stopError, removeError, verifyError],
+          `Failed to stop or verify browser login container ${containerId}.`,
+        );
+      }
+      const stillExists = remainingContainers.split(/\s+/).filter(Boolean).includes(containerId);
+      if (stillExists) {
+        throw new AggregateError(
+          [stopError, removeError],
+          `Failed to stop browser login container ${containerId}; it is still present.`,
+        );
+      }
+    }
   }
 }
 

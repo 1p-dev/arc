@@ -489,20 +489,18 @@ export async function stopOpenClawChrome(
   running: RunningChrome,
   timeoutMs = CHROME_STOP_TIMEOUT_MS,
 ) {
-  const cdpUrl = cdpUrlForPort(running.cdpPort);
-  if (
-    await closeOwnedChromeByCdp({
-      cdpUrl,
-      cdpPort: running.cdpPort,
-      userDataDir: running.userDataDir,
-      timeoutMs,
-    })
-  ) {
+  if (hasRunningChromeExited(running)) {
     return;
   }
+  const cdpUrl = cdpUrlForPort(running.cdpPort);
+  await closeOwnedChromeByCdp({
+    cdpUrl,
+    cdpPort: running.cdpPort,
+    userDataDir: running.userDataDir,
+    timeoutMs,
+  });
 
-  const proc = running.proc;
-  if (proc.exitCode != null || proc.signalCode != null) {
+  if (hasRunningChromeExited(running)) {
     return;
   }
   signalRunningChrome(running, "SIGTERM");

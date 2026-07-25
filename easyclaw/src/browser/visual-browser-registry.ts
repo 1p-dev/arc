@@ -24,8 +24,10 @@ export async function stopVisualBrowserBackend(profile: string): Promise<boolean
   if (!backend) {
     return false;
   }
-  backendsByProfile.delete(profile);
   await backend.stop();
+  if (backendsByProfile.get(profile) === backend) {
+    backendsByProfile.delete(profile);
+  }
   return true;
 }
 

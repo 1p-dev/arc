@@ -90,17 +90,41 @@ export function createProfileAvailability({
     return await isChromeReachable(profile.cdpUrl, httpTimeoutMs, state().resolved.ssrfPolicy);
   };
 
+  const stoppingByRunning = new WeakMap<
+    NonNullable<ProfileRuntimeState["running"]>,
+    Promise<void>
+  >();
+  const stopOwnedRunning = (
+    running: NonNullable<ProfileRuntimeState["running"]>,
+  ): Promise<void> => {
+    const existing = stoppingByRunning.get(running);
+    if (existing) {
+      return existing;
+    }
+    const stopping = stopOpenClawChrome(running).finally(() => {
+      if (stoppingByRunning.get(running) === stopping) {
+        stoppingByRunning.delete(running);
+      }
+    });
+    stoppingByRunning.set(running, stopping);
+    return stopping;
+  };
+
   const attachRunning = (running: NonNullable<ProfileRuntimeState["running"]>) => {
     setProfileRunning(running);
     running.proc.on("exit", () => {
-      // Guard against server teardown (e.g., SIGUSR1 restart)
       if (!opts.getState()) {
         return;
       }
-      const profileState = getProfileState();
-      if (profileState.running?.pid === running.pid) {
-        setProfileRunning(null);
-      }
+      void stopOwnedRunning(running)
+        .then(() => {
+          if (opts.getState() && getProfileState().running === running) {
+            setProfileRunning(null);
+          }
+        })
+        .catch(() => {
+          // Retain ownership so an explicit stop or relaunch can retry cleanup.
+        });
     });
   };
 
@@ -119,13 +143,15 @@ export function createProfileAvailability({
     if (!reconcile) {
       return;
     }
-    profileState.reconcile = null;
     profileState.lastTargetId = null;
 
     const previousProfile = reconcile.previousProfile;
     if (profileState.running) {
-      await stopOpenClawChrome(profileState.running).catch(() => {});
-      setProfileRunning(null);
+      const previousRunning = profileState.running;
+      await stopOwnedRunning(previousRunning);
+      if (getProfileState().running === previousRunning) {
+        setProfileRunning(null);
+      }
     }
     if (getBrowserProfileCapabilities(previousProfile).usesChromeMcp) {
       await closeChromeMcpSession(previousProfile.name).catch(() => false);
@@ -133,6 +159,10 @@ export function createProfileAvailability({
     await closePlaywrightBrowserConnectionForProfile(previousProfile.cdpUrl);
     if (previousProfile.cdpUrl !== profile.cdpUrl) {
       await closePlaywrightBrowserConnectionForProfile(profile.cdpUrl);
+    }
+    const currentProfileState = getProfileState();
+    if (currentProfileState.reconcile === reconcile) {
+      currentProfileState.reconcile = null;
     }
   };
 
@@ -227,13 +257,24 @@ export function createProfileAvailability({
             : `Browser attachOnly is enabled and profile "${profile.name}" is not running.`,
         );
       }
+      const previousRunning = profileState.running;
+      if (previousRunning) {
+        // The Chromium root can exit before descendants in its detached process group.
+        // Retain and reap that ownership before launching a replacement browser.
+        await stopOwnedRunning(previousRunning);
+        if (getProfileState().running === previousRunning) {
+          setProfileRunning(null);
+        }
+      }
       const launched = await launchOpenClawChrome(current.resolved, profile);
       attachRunning(launched);
       try {
         await waitForCdpReadyAfterLaunch();
       } catch (err) {
-        await stopOpenClawChrome(launched).catch(() => {});
-        setProfileRunning(null);
+        await stopOwnedRunning(launched);
+        if (getProfileState().running === launched) {
+          setProfileRunning(null);
+        }
         throw err;
       }
       return;
@@ -289,8 +330,11 @@ export function createProfileAvailability({
       );
     }
 
-    await stopOpenClawChrome(profileState.running);
-    setProfileRunning(null);
+    const previousRunning = profileState.running;
+    await stopOwnedRunning(previousRunning);
+    if (getProfileState().running === previousRunning) {
+      setProfileRunning(null);
+    }
 
     const relaunched = await launchOpenClawChrome(current.resolved, profile);
     attachRunning(relaunched);
@@ -317,8 +361,11 @@ export function createProfileAvailability({
     if (!profileState.running) {
       return { stopped: await stopUntrackedOpenClawChrome(state().resolved, profile) };
     }
-    await stopOpenClawChrome(profileState.running);
-    setProfileRunning(null);
+    const previousRunning = profileState.running;
+    await stopOwnedRunning(previousRunning);
+    if (getProfileState().running === previousRunning) {
+      setProfileRunning(null);
+    }
     return { stopped: true };
   };
 

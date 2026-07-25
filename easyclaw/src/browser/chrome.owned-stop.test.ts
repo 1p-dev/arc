@@ -2,6 +2,7 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { WebSocketServer } from "ws";
+import type { RunningChrome } from "./chrome.js";
 
 vi.hoisted(() => {
   vi.resetModules();
@@ -26,6 +27,7 @@ vi.mock("./chrome.process-singleton.js", async (importOriginal) => {
 
 let closeOwnedChromeByCdp: typeof import("./chrome.js").closeOwnedChromeByCdp;
 let isOwnedChromeByCdp: typeof import("./chrome.js").isOwnedChromeByCdp;
+let stopOpenClawChrome: typeof import("./chrome.js").stopOpenClawChrome;
 
 async function withOwnedChromeCdpServer(params: {
   browserPid?: number;
@@ -111,7 +113,7 @@ async function withOwnedChromeCdpServer(params: {
 }
 
 beforeEach(async () => {
-  ({ closeOwnedChromeByCdp, isOwnedChromeByCdp } = await import("./chrome.js"));
+  ({ closeOwnedChromeByCdp, isOwnedChromeByCdp, stopOpenClawChrome } = await import("./chrome.js"));
   processMocks.ownerPid = 42;
   processMocks.alivePids.clear();
   processMocks.alivePids.add(42);
@@ -177,6 +179,59 @@ describe("owned Chromium recovery", () => {
     });
 
     expect(closeCalls).toBe(1);
+  });
+
+  it("reaps the owned process group after CDP reports its browser processes gone", async () => {
+    const platformDescriptor = Object.getOwnPropertyDescriptor(process, "platform");
+    Object.defineProperty(process, "platform", { value: "linux" });
+    let groupAlive = true;
+    const killSpy = vi.spyOn(process, "kill").mockImplementation(((
+      pid: number,
+      signal?: NodeJS.Signals | number,
+    ) => {
+      if (pid !== -processMocks.ownerPid) {
+        return true;
+      }
+      if (signal === "SIGTERM") {
+        groupAlive = false;
+        return true;
+      }
+      if (signal === 0 && groupAlive) {
+        return true;
+      }
+      const err = new Error("process group exited") as NodeJS.ErrnoException;
+      err.code = "ESRCH";
+      throw err;
+    }) as typeof process.kill);
+
+    try {
+      await withOwnedChromeCdpServer({
+        onClose: () => processMocks.alivePids.clear(),
+        run: async (baseUrl) => {
+          const cdpPort = Number(new URL(baseUrl).port);
+          const running: RunningChrome = {
+            pid: processMocks.ownerPid,
+            exe: { kind: "chromium", path: "/usr/bin/chromium" },
+            userDataDir: "/tmp/owned-profile",
+            cdpPort,
+            startedAt: Date.now(),
+            proc: {
+              exitCode: 0,
+              signalCode: null,
+              kill: vi.fn(),
+            } as unknown as RunningChrome["proc"],
+          };
+
+          await stopOpenClawChrome(running, 500);
+        },
+      });
+
+      expect(killSpy).toHaveBeenCalledWith(-processMocks.ownerPid, "SIGTERM");
+    } finally {
+      if (platformDescriptor) {
+        Object.defineProperty(process, "platform", platformDescriptor);
+      }
+    }
   });
 
   it("refuses a CDP browser whose PID does not own the managed profile lock", async () => {

@@ -400,6 +400,46 @@ describe("browser chrome helpers", () => {
     expect(proc.kill).not.toHaveBeenCalled();
   });
 
+  it("stopOpenClawChrome reaps the isolated process group after its root already exited", async () => {
+    const platformDescriptor = Object.getOwnPropertyDescriptor(process, "platform");
+    Object.defineProperty(process, "platform", { value: "linux" });
+    try {
+      const pid = 42_423;
+      const proc = makeChromeTestProc({ killed: true, exitCode: 0 });
+      let groupAlive = true;
+      const killSpy = vi.spyOn(process, "kill").mockImplementation(((
+        targetPid: number,
+        signal?: NodeJS.Signals | number,
+      ) => {
+        if (targetPid !== -pid) {
+          return true;
+        }
+        if (signal === "SIGTERM") {
+          return true;
+        }
+        if (signal === "SIGKILL") {
+          groupAlive = false;
+          return true;
+        }
+        if (signal === 0 && groupAlive) {
+          return true;
+        }
+        const err = new Error("process group exited") as NodeJS.ErrnoException;
+        err.code = "ESRCH";
+        throw err;
+      }) as typeof process.kill);
+
+      await stopChromeWithProc(proc, 1, pid);
+
+      expect(killSpy).toHaveBeenCalledWith(-pid, "SIGTERM");
+      expect(killSpy).toHaveBeenCalledWith(-pid, "SIGKILL");
+    } finally {
+      if (platformDescriptor) {
+        Object.defineProperty(process, "platform", platformDescriptor);
+      }
+    }
+  });
+
   it("stopOpenClawChrome sends SIGTERM and returns once CDP is down", async () => {
     vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("down")));
     const proc = makeChromeTestProc();

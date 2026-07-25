@@ -149,6 +149,30 @@ describe("human browser login", () => {
     expect(run).toHaveBeenNthCalledWith(2, "docker", ["rm", "-f", "container-id"]);
   });
 
+  it("fails Docker handoff cleanup when the container survives stop and force removal", async () => {
+    const run = vi
+      .fn<(command: string, args: string[], timeoutMs?: number) => Promise<string>>()
+      .mockRejectedValueOnce(new Error("stop failed"))
+      .mockRejectedValueOnce(new Error("remove failed"))
+      .mockResolvedValueOnce("container-id");
+
+    await expect(
+      __testing.stopDockerBrowserLoginContainer("docker", "container-id", run),
+    ).rejects.toThrow("container-id");
+  });
+
+  it("accepts a Docker handoff that disappeared during graceful shutdown", async () => {
+    const run = vi
+      .fn<(command: string, args: string[], timeoutMs?: number) => Promise<string>>()
+      .mockRejectedValueOnce(new Error("container already exited"))
+      .mockRejectedValueOnce(new Error("container no longer exists"))
+      .mockResolvedValueOnce("");
+
+    await expect(
+      __testing.stopDockerBrowserLoginContainer("docker", "container-id", run),
+    ).resolves.toBeUndefined();
+  });
+
   it("waits for noVNC HTTP assets instead of accepting an open port", async () => {
     let attempts = 0;
     const upstream = createServer((_req, res) => {
@@ -262,6 +286,21 @@ describe("human browser login", () => {
     ).resolves.toEqual({ ok: true, profile: "client-one", resumed: false });
     expect(backendStop).toHaveBeenCalledOnce();
     expect(getBrowserLoginStatus("client-one")).toBeNull();
+  });
+
+  it("keeps a view-only session retryable when its browser tree does not stop", async () => {
+    backendStop.mockRejectedValueOnce(new Error("browser tree is still alive"));
+    await startBrowserObserve({ profile: "client-one" });
+
+    await expect(
+      finishBrowserLogin({ profile: "client-one", resumeAutomation: false }),
+    ).rejects.toThrow("browser tree is still alive");
+
+    expect(getBrowserLoginStatus("client-one")).toMatchObject({
+      active: false,
+      viewOnly: true,
+      profile: "client-one",
+    });
   });
 
   it("returns browser control and wakes the originating agent", async () => {

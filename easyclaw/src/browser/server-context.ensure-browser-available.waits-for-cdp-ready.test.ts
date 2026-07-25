@@ -85,6 +85,7 @@ function setupEnsureBrowserAvailableHarness() {
     isChromeCdpReady,
     isOwnedChromeByCdp,
     profile,
+    state,
   };
 }
 
@@ -123,6 +124,79 @@ describe("browser server-context ensureBrowserAvailable", () => {
 
     expect(launchOpenClawChrome).toHaveBeenCalledTimes(1);
     expect(stopOpenClawChrome).toHaveBeenCalledTimes(1);
+  });
+
+  it("reaps a retained Chromium process group before relaunching after its root exits", async () => {
+    const { launchOpenClawChrome, stopOpenClawChrome, isChromeCdpReady, profile } =
+      setupEnsureBrowserAvailableHarness();
+    isChromeCdpReady.mockResolvedValue(true);
+    const firstProc = new EventEmitter() as unknown as ChildProcessWithoutNullStreams;
+    const first: RunningChrome = {
+      pid: 123,
+      exe: { kind: "chromium", path: "/usr/bin/chromium" },
+      userDataDir: "/tmp/openclaw-test",
+      cdpPort: 18800,
+      startedAt: Date.now(),
+      proc: firstProc,
+    };
+    const replacement: RunningChrome = {
+      ...first,
+      pid: 456,
+      proc: new EventEmitter() as unknown as ChildProcessWithoutNullStreams,
+    };
+    launchOpenClawChrome.mockResolvedValueOnce(first).mockResolvedValueOnce(replacement);
+
+    await profile.ensureBrowserAvailable();
+    firstProc.emit("exit");
+    await profile.ensureBrowserAvailable();
+
+    expect(stopOpenClawChrome).toHaveBeenCalledWith(first);
+    expect(launchOpenClawChrome).toHaveBeenCalledTimes(2);
+  });
+
+  it("retains browser ownership and reconciliation state when cleanup fails", async () => {
+    const { launchOpenClawChrome, stopOpenClawChrome, isChromeCdpReady, profile, state } =
+      setupEnsureBrowserAvailableHarness();
+    isChromeCdpReady.mockResolvedValue(true);
+    mockLaunchedChrome(launchOpenClawChrome, 123);
+    await profile.ensureBrowserAvailable();
+
+    const runtime = state.profiles.get("openclaw");
+    expect(runtime?.running?.pid).toBe(123);
+    runtime!.reconcile = {
+      previousProfile: runtime!.profile,
+      reason: "test profile change",
+    };
+    stopOpenClawChrome.mockRejectedValueOnce(new Error("browser tree is still alive"));
+
+    await expect(profile.ensureBrowserAvailable()).rejects.toThrow("browser tree is still alive");
+    expect(runtime?.running?.pid).toBe(123);
+    expect(runtime?.reconcile?.reason).toBe("test profile change");
+  });
+
+  it("retains browser ownership when root-exit cleanup fails", async () => {
+    const { launchOpenClawChrome, stopOpenClawChrome, isChromeCdpReady, profile, state } =
+      setupEnsureBrowserAvailableHarness();
+    isChromeCdpReady.mockResolvedValue(true);
+    const proc = new EventEmitter() as unknown as ChildProcessWithoutNullStreams;
+    const running: RunningChrome = {
+      pid: 123,
+      exe: { kind: "chromium", path: "/usr/bin/chromium" },
+      userDataDir: "/tmp/openclaw-test",
+      cdpPort: 18800,
+      startedAt: Date.now(),
+      proc,
+    };
+    launchOpenClawChrome.mockResolvedValue(running);
+    await profile.ensureBrowserAvailable();
+    stopOpenClawChrome.mockRejectedValueOnce(new Error("browser tree is still alive"));
+
+    proc.emit("exit");
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(stopOpenClawChrome).toHaveBeenCalledWith(running);
+    expect(state.profiles.get("openclaw")?.running).toBe(running);
   });
 
   it("reuses a pre-existing loopback browser after an initial short probe miss", async () => {
