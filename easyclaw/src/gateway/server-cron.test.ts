@@ -100,6 +100,7 @@ describe("buildGatewayCronService", () => {
         "hello",
         expect.objectContaining({
           sessionKey: "agent:main:discord:channel:ops",
+          runAuthority: "owner",
         }),
       );
       expect(requestHeartbeatNowMock).toHaveBeenCalledWith(

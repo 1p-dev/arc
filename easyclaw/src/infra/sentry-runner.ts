@@ -12,6 +12,7 @@ import {
 import { appendCronStyleCurrentTimeLine } from "../agents/current-time.js";
 import { resolveEffectiveMessagesConfig } from "../agents/identity.js";
 import { DEFAULT_SENTRY_FILENAME, LEGACY_SENTRY_FILENAME } from "../agents/workspace.js";
+import { getReplyFromConfig } from "../auto-reply/reply.js";
 import { resolveSentryReplyPayload } from "../auto-reply/sentry-reply-payload.js";
 import {
   DEFAULT_SENTRY_ACK_MAX_CHARS,
@@ -19,7 +20,6 @@ import {
   resolveSentryPrompt as resolveSentryPromptText,
   stripSentryToken,
 } from "../auto-reply/sentry.js";
-import { getReplyFromConfig } from "../auto-reply/reply.js";
 import { SENTRY_TOKEN } from "../auto-reply/tokens.js";
 import type { ReplyPayload } from "../auto-reply/types.js";
 import { getChannelPlugin } from "../channels/plugins/index.js";
@@ -47,6 +47,10 @@ import {
 import { defaultRuntime, type RuntimeEnv } from "../runtime.js";
 import { escapeRegExp } from "../utils.js";
 import { formatErrorMessage, hasErrnoCode } from "./errors.js";
+import type { OutboundSendDeps } from "./outbound/deliver.js";
+import { deliverOutboundPayloads } from "./outbound/deliver.js";
+import { buildOutboundSessionContext } from "./outbound/session-context.js";
+import { resolveSentryDeliveryTarget, resolveSentrySenderContext } from "./outbound/targets.js";
 import { isWithinActiveHours } from "./sentry-active-hours.js";
 import {
   buildExecEventPrompt,
@@ -71,13 +75,6 @@ import {
   setSentryEnabled,
   setSentryWakeHandler,
 } from "./sentry-wake.js";
-import type { OutboundSendDeps } from "./outbound/deliver.js";
-import { deliverOutboundPayloads } from "./outbound/deliver.js";
-import { buildOutboundSessionContext } from "./outbound/session-context.js";
-import {
-  resolveSentryDeliveryTarget,
-  resolveSentrySenderContext,
-} from "./outbound/targets.js";
 import { peekSystemEventEntries } from "./system-events.js";
 
 export type SentryDeps = OutboundSendDeps &
@@ -123,10 +120,7 @@ function hasExplicitSentryAgents(cfg: OpenClawConfig) {
   return list.some((entry) => Boolean(entry?.sentry));
 }
 
-function resolveSentryConfig(
-  cfg: OpenClawConfig,
-  agentId?: string,
-): SentryConfig | undefined {
+function resolveSentryConfig(cfg: OpenClawConfig, agentId?: string): SentryConfig | undefined {
   const defaults = cfg.agents?.defaults?.sentry;
   if (!agentId) {
     return defaults;
@@ -286,10 +280,7 @@ async function restoreSentryUpdatedAt(params: {
  * This removes the user+assistant turns that were written during a SENTRY_OK run,
  * preventing context pollution from zero-information exchanges.
  */
-async function pruneSentryTranscript(params: {
-  transcriptPath?: string;
-  preSentrySize?: number;
-}) {
+async function pruneSentryTranscript(params: { transcriptPath?: string; preSentrySize?: number }) {
   const { transcriptPath, preSentrySize } = params;
   if (!transcriptPath || typeof preSentrySize !== "number" || preSentrySize < 0) {
     return;
@@ -478,6 +469,7 @@ type SentryPromptResolution = {
   prompt: string;
   hasExecCompletion: boolean;
   hasCronEvents: boolean;
+  trustedRunAuthority?: "owner";
 };
 
 function appendSentryWorkspacePathHint(prompt: string, workspaceDir: string): string {
@@ -503,15 +495,23 @@ function resolveSentryRunPrompt(params: {
   const pendingEvents = params.preflight.shouldInspectPendingEvents
     ? pendingEventEntries.map((event) => event.text)
     : [];
-  const cronEvents = pendingEventEntries
-    .filter(
-      (event) =>
-        (params.preflight.isCronEventReason || event.contextKey?.startsWith("cron:")) &&
-        isCronSystemEvent(event.text),
-    )
-    .map((event) => event.text);
+  const cronEventEntries = pendingEventEntries.filter(
+    (event) =>
+      (params.preflight.isCronEventReason || event.contextKey?.startsWith("cron:")) &&
+      isCronSystemEvent(event.text),
+  );
+  const cronEvents = cronEventEntries.map((event) => event.text);
   const hasExecCompletion = pendingEvents.some(isExecCompletionEvent);
   const hasCronEvents = cronEvents.length > 0;
+  // Fail closed for legacy or mixed-origin entries. Only a run selected as a
+  // cron turn, whose contributing cron events all came from the trusted cron
+  // service, may inherit the owner's authority.
+  const trustedRunAuthority =
+    !hasExecCompletion &&
+    hasCronEvents &&
+    cronEventEntries.every((event) => event.runAuthority === "owner")
+      ? ("owner" as const)
+      : undefined;
   const basePrompt = hasExecCompletion
     ? buildExecEventPrompt({ deliverToUser: params.canRelayToUser })
     : hasCronEvents
@@ -519,7 +519,7 @@ function resolveSentryRunPrompt(params: {
       : resolveSentryPrompt(params.cfg, params.sentry);
   const prompt = appendSentryWorkspacePathHint(basePrompt, params.workspaceDir);
 
-  return { prompt, hasExecCompletion, hasCronEvents };
+  return { prompt, hasExecCompletion, hasCronEvents, trustedRunAuthority };
 }
 
 export async function runSentryOnce(opts: {
@@ -636,7 +636,7 @@ export async function runSentryOnce(opts: {
     delivery.channel !== "none" && delivery.to && visibility.showAlerts,
   );
   const workspaceDir = resolveAgentWorkspaceDir(cfg, agentId);
-  const { prompt, hasExecCompletion, hasCronEvents } = resolveSentryRunPrompt({
+  const { prompt, hasExecCompletion, hasCronEvents, trustedRunAuthority } = resolveSentryRunPrompt({
     cfg,
     sentry,
     preflight,
@@ -654,6 +654,7 @@ export async function runSentryOnce(opts: {
     // Run-origin tag consumed by the reply/model-routing layer; kept as the
     // stable internal "heartbeat" class so the model router still identifies it.
     Provider: hasExecCompletion ? "exec-event" : hasCronEvents ? "cron-event" : "heartbeat",
+    ...(trustedRunAuthority ? { TrustedRunAuthority: trustedRunAuthority } : {}),
     SessionKey: runSessionKey,
   };
   if (!visibility.showAlerts && !visibility.showOk && !visibility.useIndicator) {

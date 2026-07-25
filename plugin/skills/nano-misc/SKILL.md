@@ -29,7 +29,7 @@ disable-model-invocation: true
 
 - `printf: --: invalid option` → first arg started with `--`. Fix: `printf '%s\n' "$value"` or `printf -- "$value"`.
 
-- Check if a tool is loaded → `tools_search({name})`. Reads `loaded: true|false`. Don't probe by calling the tool with fake args — that fires the real RPC and pollutes notes with nothing.
+- Check a tool's stored load state → `tools_search({name})`. `loaded: true` does not prove it is dispatchable in this turn; follow `nano-tool-naming` when its live schema is absent. Don't probe with fake arguments because that fires the real RPC and pollutes notes.
 
 - Asked about this chat's current prompt, latest-turn token/cache use, or totals since compaction → call `oc_context_usage`; use `whoami` for the provider account or plan.
 

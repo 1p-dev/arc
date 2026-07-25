@@ -4,8 +4,8 @@ import path from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { parseTelegramTarget } from "../../extensions/telegram/src/targets.js";
 import { whatsappOutbound } from "../../test/channel-outbounds.js";
-import { SENTRY_PROMPT } from "../auto-reply/sentry.js";
 import * as replyModule from "../auto-reply/reply.js";
+import { SENTRY_PROMPT } from "../auto-reply/sentry.js";
 import type { OpenClawConfig } from "../config/config.js";
 import {
   resolveAgentIdFromSessionKey,
@@ -17,6 +17,7 @@ import { getActivePluginRegistry, setActivePluginRegistry } from "../plugins/run
 import { buildAgentPeerSessionKey } from "../routing/session-key.js";
 import { createOutboundTestPlugin, createTestRegistry } from "../test-utils/channel-plugins.js";
 import { typedCases } from "../test-utils/typed-cases.js";
+import { resolveSentryDeliveryTarget, resolveSentrySenderContext } from "./outbound/targets.js";
 import {
   type SentryDeps,
   isSentryEnabledForAgent,
@@ -24,10 +25,6 @@ import {
   resolveSentryPrompt,
   runSentryOnce,
 } from "./sentry-runner.js";
-import {
-  resolveSentryDeliveryTarget,
-  resolveSentrySenderContext,
-} from "./outbound/targets.js";
 import { enqueueSystemEvent, resetSystemEventsForTest } from "./system-events.js";
 
 let previousRegistry: ReturnType<typeof getActivePluginRegistry> | null = null;
@@ -173,11 +170,9 @@ describe("resolveSentryIntervalMs", () => {
 
   it("uses explicit sentry overrides when provided", () => {
     expect(
-      resolveSentryIntervalMs(
-        { agents: { defaults: { sentry: { every: "30m" } } } },
-        undefined,
-        { every: "5m" },
-      ),
+      resolveSentryIntervalMs({ agents: { defaults: { sentry: { every: "30m" } } } }, undefined, {
+        every: "5m",
+      }),
     ).toBe(5 * 60_000);
   });
 });
@@ -1268,9 +1263,14 @@ describe("runSentryOnce", () => {
         expect(replySpy, testCase.name).toHaveBeenCalledTimes(testCase.expectedReplyCalls);
         expect(sendWhatsApp, testCase.name).toHaveBeenCalledTimes(testCase.expectedSendCalls);
         if (testCase.expectCronContext) {
-          const calledCtx = replySpy.mock.calls[0]?.[0] as { Provider?: string; Body?: string };
+          const calledCtx = replySpy.mock.calls[0]?.[0] as {
+            Provider?: string;
+            Body?: string;
+            TrustedRunAuthority?: string;
+          };
           expect(calledCtx.Provider, testCase.name).toBe("cron-event");
           expect(calledCtx.Body, testCase.name).toContain("scheduled reminder has been triggered");
+          expect(calledCtx.TrustedRunAuthority, testCase.name).toBeUndefined();
         }
       } finally {
         replySpy.mockRestore();
@@ -1306,6 +1306,7 @@ describe("runSentryOnce", () => {
     enqueueSystemEvent("Cron: rotate logs", {
       sessionKey,
       contextKey: "cron:rotate-logs",
+      runAuthority: "owner",
     });
 
     const replySpy = vi.spyOn(replyModule, "getReplyFromConfig");
@@ -1324,8 +1325,13 @@ describe("runSentryOnce", () => {
       });
       expect(res.status).toBe("ran");
       expect(sendWhatsApp).toHaveBeenCalledTimes(0);
-      const calledCtx = replySpy.mock.calls[0]?.[0] as { Provider?: string; Body?: string };
+      const calledCtx = replySpy.mock.calls[0]?.[0] as {
+        Provider?: string;
+        Body?: string;
+        TrustedRunAuthority?: string;
+      };
       expect(calledCtx.Provider).toBe("cron-event");
+      expect(calledCtx.TrustedRunAuthority).toBe("owner");
       expect(calledCtx.Body).toContain("Handle this reminder internally");
       expect(calledCtx.Body).not.toContain("Please relay this reminder to the user");
     } finally {

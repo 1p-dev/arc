@@ -1,10 +1,11 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { drainFormattedSystemEvents } from "../auto-reply/reply/session-updates.js";
+import { drainFormattedSystemEvents } from "../auto-reply/reply/session-system-events.js";
 import type { OpenClawConfig } from "../config/config.js";
 import { resolveMainSessionKey } from "../config/sessions.js";
 import { isCronSystemEvent } from "./sentry-runner.js";
 import {
   drainSystemEventEntries,
+  drainSystemEvents,
   enqueueSystemEvent,
   hasSystemEvents,
   isSystemEventContextChanged,
@@ -72,6 +73,25 @@ describe("system events (session routing)", () => {
     expect(second).toBe(false);
   });
 
+  it("does not deduplicate the same text across different authority or context", () => {
+    const key = "agent:main:test-authority-dedup";
+    expect(enqueueSystemEvent("Same text", { sessionKey: key, contextKey: "hook:1" })).toBe(true);
+    expect(
+      enqueueSystemEvent("Same text", {
+        sessionKey: key,
+        contextKey: "cron:1",
+        runAuthority: "owner",
+      }),
+    ).toBe(true);
+
+    const entries = peekSystemEventEntries(key);
+    expect(entries).toEqual([
+      expect.objectContaining({ contextKey: "hook:1" }),
+      expect.objectContaining({ contextKey: "cron:1", runAuthority: "owner" }),
+    ]);
+    expect(entries[0]).not.toHaveProperty("runAuthority");
+  });
+
   it("normalizes context keys when checking for context changes", () => {
     const key = "agent:main:test-context";
     expect(isSystemEventContextChanged(key, " build:123 ")).toBe(true);
@@ -91,18 +111,47 @@ describe("system events (session routing)", () => {
     enqueueSystemEvent("Node connected", {
       sessionKey: key,
       contextKey: "build:123",
+      runAuthority: "owner",
     });
 
     const peeked = peekSystemEventEntries(key);
     expect(hasSystemEvents(key)).toBe(true);
     expect(peeked).toHaveLength(1);
+    expect(peeked[0].runAuthority).toBe("owner");
     peeked[0].text = "mutated";
     expect(peekSystemEvents(key)).toEqual(["Node connected"]);
 
-    expect(drainSystemEventEntries(key).map((entry) => entry.text)).toEqual(["Node connected"]);
+    expect(drainSystemEventEntries(key)).toEqual([
+      expect.objectContaining({
+        text: "Node connected",
+        runAuthority: "owner",
+      }),
+    ]);
     expect(hasSystemEvents(key)).toBe(false);
 
     expect(enqueueSystemEvent("Node connected", { sessionKey: key })).toBe(true);
+  });
+
+  it("formats and drains only events matching a delegated run authority", async () => {
+    const key = "agent:main:test-authority-drain";
+    enqueueSystemEvent("Ordinary hook event", { sessionKey: key, contextKey: "hook:1" });
+    enqueueSystemEvent("Trusted cron event", {
+      sessionKey: key,
+      contextKey: "cron:1",
+      runAuthority: "owner",
+    });
+
+    const ownerBlock = await drainFormattedSystemEvents({
+      cfg,
+      sessionKey: key,
+      isMainSession: false,
+      isNewSession: false,
+      runAuthority: "owner",
+    });
+    expect(ownerBlock).toContain("Trusted cron event");
+    expect(ownerBlock).not.toContain("Ordinary hook event");
+    expect(peekSystemEvents(key)).toEqual(["Ordinary hook event"]);
+    expect(drainSystemEvents(key)).toEqual(["Ordinary hook event"]);
   });
 
   it("keeps only the newest 20 queued events", () => {

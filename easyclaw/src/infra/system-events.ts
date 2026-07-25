@@ -4,7 +4,15 @@
 
 import { resolveGlobalMap } from "../shared/global-singleton.js";
 
-export type SystemEvent = { text: string; ts: number; contextKey?: string | null };
+export type SystemEventRunAuthority = "owner";
+
+export type SystemEvent = {
+  text: string;
+  ts: number;
+  contextKey?: string | null;
+  /** Trusted authority delegated by the internal producer for the turn this event starts. */
+  runAuthority?: SystemEventRunAuthority;
+};
 
 const MAX_EVENTS = 20;
 
@@ -12,6 +20,7 @@ type SessionQueue = {
   queue: SystemEvent[];
   lastText: string | null;
   lastContextKey: string | null;
+  lastRunAuthority: SystemEventRunAuthority | null;
 };
 
 const SYSTEM_EVENT_QUEUES_KEY = Symbol.for("openclaw.systemEvents.queues");
@@ -21,6 +30,7 @@ const queues = resolveGlobalMap<string, SessionQueue>(SYSTEM_EVENT_QUEUES_KEY);
 type SystemEventOptions = {
   sessionKey: string;
   contextKey?: string | null;
+  runAuthority?: SystemEventRunAuthority;
 };
 
 function requireSessionKey(key?: string | null): string {
@@ -56,6 +66,7 @@ function getOrCreateSessionQueue(sessionKey: string): SessionQueue {
     queue: [],
     lastText: null,
     lastContextKey: null,
+    lastRunAuthority: null,
   };
   queues.set(key, created);
   return created;
@@ -78,15 +89,22 @@ export function enqueueSystemEvent(text: string, options: SystemEventOptions) {
     return false;
   }
   const normalizedContextKey = normalizeContextKey(options?.contextKey);
-  entry.lastContextKey = normalizedContextKey;
-  if (entry.lastText === cleaned) {
+  const runAuthority = options.runAuthority ?? null;
+  if (
+    entry.lastText === cleaned &&
+    entry.lastContextKey === normalizedContextKey &&
+    entry.lastRunAuthority === runAuthority
+  ) {
     return false;
   } // skip consecutive duplicates
   entry.lastText = cleaned;
+  entry.lastContextKey = normalizedContextKey;
+  entry.lastRunAuthority = runAuthority;
   entry.queue.push({
     text: cleaned,
     ts: Date.now(),
     contextKey: normalizedContextKey,
+    ...(options.runAuthority ? { runAuthority: options.runAuthority } : {}),
   });
   if (entry.queue.length > MAX_EVENTS) {
     entry.queue.shift();
@@ -94,16 +112,36 @@ export function enqueueSystemEvent(text: string, options: SystemEventOptions) {
   return true;
 }
 
-export function drainSystemEventEntries(sessionKey: string): SystemEvent[] {
+export function drainSystemEventEntries(
+  sessionKey: string,
+  options?: { runAuthority?: SystemEventRunAuthority },
+): SystemEvent[] {
   const key = requireSessionKey(sessionKey);
   const entry = getSessionQueue(key);
   if (!entry || entry.queue.length === 0) {
     return [];
   }
+  const runAuthority = options?.runAuthority;
+  if (runAuthority) {
+    const out = entry.queue.filter((event) => event.runAuthority === runAuthority);
+    if (out.length === 0) {
+      return [];
+    }
+    entry.queue = entry.queue.filter((event) => event.runAuthority !== runAuthority);
+    const last = entry.queue.at(-1);
+    entry.lastText = last?.text ?? null;
+    entry.lastContextKey = last?.contextKey ?? null;
+    entry.lastRunAuthority = last?.runAuthority ?? null;
+    if (entry.queue.length === 0) {
+      queues.delete(key);
+    }
+    return out;
+  }
   const out = entry.queue.slice();
   entry.queue.length = 0;
   entry.lastText = null;
   entry.lastContextKey = null;
+  entry.lastRunAuthority = null;
   queues.delete(key);
   return out;
 }

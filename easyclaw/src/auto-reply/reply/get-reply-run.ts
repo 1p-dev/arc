@@ -389,6 +389,7 @@ export async function runPreparedReply(
     sessionKey,
     isMainSession,
     isNewSession,
+    runAuthority: ctx.TrustedRunAuthority,
   });
   const prependEvents = (body: string) => (eventsBlock ? `${eventsBlock}\n\n${body}` : body);
   const bodyWithEvents = prependEvents(effectiveBaseBody);

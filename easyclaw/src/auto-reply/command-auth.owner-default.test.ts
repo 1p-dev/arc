@@ -136,4 +136,36 @@ describe("senderIsOwner only reflects explicit owner authorization", () => {
 
     expect(auth.senderIsOwner).toBe(true);
   });
+
+  it("senderIsOwner is true for a trusted owner cron run", () => {
+    const cfg = {} as OpenClawConfig;
+    const ctx = {
+      Provider: "cron-event",
+      TrustedRunAuthority: "owner",
+    } as MsgContext;
+
+    const auth = resolveCommandAuthorization({
+      ctx,
+      cfg,
+      commandAuthorized: true,
+    });
+
+    expect(auth.senderIsOwner).toBe(true);
+  });
+
+  it("does not apply trusted cron authority to another run class", () => {
+    const cfg = {} as OpenClawConfig;
+    const ctx = {
+      Provider: "heartbeat",
+      TrustedRunAuthority: "owner",
+    } as MsgContext;
+
+    const auth = resolveCommandAuthorization({
+      ctx,
+      cfg,
+      commandAuthorized: true,
+    });
+
+    expect(auth.senderIsOwner).toBe(false);
+  });
 });
