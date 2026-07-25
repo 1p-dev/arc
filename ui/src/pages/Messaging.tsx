@@ -140,13 +140,13 @@ const MESSAGING_ASSIST_DEF = defineAssist({
     level: "partial",
     notes:
       "The assistant can read channel status and walk the operator through setup, but the final connect " +
-      "step (scanning a QR, an OAuth sign-in, entering a token) happens in the operator's browser or on " +
-      "their phone.",
+      "step (scanning a QR, completing a sign-in or supplying a secret) happens in the operator's browser " +
+      "or on their phone.",
   },
   summary:
-    "The Messaging page: which chat apps the assistant is connected to (Telegram, WhatsApp, email, " +
-    "Discord, Signal, iMessage, LINE, in-app), each one's status, and connect/disconnect/test. The " +
-    "assistant can report status and guide setup; the final connect step is the operator's.",
+    "The Messaging page shows every registered messaging and email connection, each one's status, and " +
+    "connect, disconnect and test controls. The assistant can report status and guide setup; the final " +
+    "credential or sign-in step is the operator's.",
   skills: ["ui-messaging"],
   panel: {
     title: "Messaging",

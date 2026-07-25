@@ -1,6 +1,6 @@
 ---
 name: ui-cron
-description: "The Scheduled Jobs page (/cron): recurring jobs that fire on a schedule -- create, edit, run now, delete. The oc_cron tool manages these; the cron-scheduling skill has the schedule syntax and patterns; the flow-router skill takes over when the work is too shaped for a plain schedule."
+description: "The Scheduled Jobs page (/cron): ordinary scheduled jobs plus short current-chat timers. Create, edit, run now or delete ordinary jobs; timer rows show callback progress and stay read-only. The oc_cron and timer tools manage them; the cron-scheduling skill has full schedule semantics."
 parent: ui-manage
 metadata:
   openclaw:
@@ -10,13 +10,17 @@ disable-model-invocation: true
 
 # Scheduled Jobs (/cron)
 
-Recurring jobs that run themselves on a schedule -- a daily summary, a weekly cleanup, an hourly check. The page lists each job with its schedule and lets the operator create, edit, run-now, and delete. Talk to the operator about "things that run on a schedule", not cron expressions, unless they go technical.
+Ordinary jobs that run themselves on a schedule, such as a daily summary, weekly cleanup or hourly check, share this list with short timers created for a specific chat. The page lists when each will run. It lets the operator create, edit, run now and delete ordinary jobs. Talk about "things that run on a schedule", not cron expressions, unless the operator goes technical.
 
 Opening a job (its row, or the `/cron/<jobId>` route) shows its **run history** -- past fires with their outcome; the `/cron/<jobId>/<runTs>` route links straight to one specific run. Use these when the operator asks "did last night's job run" or "what happened on that run" -- point them at the exact run rather than the whole list.
 
+## Current-chat timers
+
+A timer row is a quick reminder, poll or callback created from one chat. Its **timer completed/max** badge shows how many callbacks have fired. It survives a restart and removes itself after its final callback, with at most ten callbacks. Timer rows cannot be edited or cloned on this page; their run history and delete action remain available. Use the `timer` tool to create one for the current chat. Use an ordinary Scheduled Job for an absolute date, a cron-style schedule, a longer workflow or a different session.
+
 ## Acting on this page
 
-The `oc_cron` tool is the schedule surface, and the `cron-scheduling` skill has the syntax and the common patterns. The agent owns this surface end to end: you can create a job, change its schedule, run it now, and remove it, and the page reflects the change. Prefer translating the operator's intent ("every Monday at 9") into the schedule yourself rather than making them write it.
+The `oc_cron` tool is the ordinary schedule surface, the `timer` tool creates short callbacks for the current chat, and the `cron-scheduling` skill has the syntax and common patterns. The agent owns this surface end to end: create a job, change its schedule, run it now or remove it, and the page reflects the change. Prefer translating the operator's intent ("every Monday at 9") into the schedule rather than making them write it.
 
 Deleting or disabling a job stops future runs -- treat it as a change worth confirming first, the same as any destructive edit.
 
@@ -38,4 +42,5 @@ The `web-ui-pages` skill is the authority for any route not listed here -- never
 ## Deep material
 
 - The `cron-scheduling` skill -- schedule syntax, patterns, and the `oc_cron` tool's actions.
+- The `nano-misc` skill -- the current-chat timer callback contract and when to use the `timer` tool.
 - The `flow-router` skill -- when the work is too shaped for a plain schedule.

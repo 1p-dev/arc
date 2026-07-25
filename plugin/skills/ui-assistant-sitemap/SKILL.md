@@ -22,7 +22,7 @@ The web UI's main areas, one line each, with their assist coverage. This is the 
 | Jobs (`/jobs`) | Background multi-agent work: a coordinator plans, dispatches workers, reports back; list plus a job's team/tasks/plan/files | partial | `ui-jobs` |
 | Automations (`/automations`) | One feed of everything running by itself -- jobs, flows, scheduled tasks; opens each item, and the work-router skill explains/starts new ones | partial | `ui-automations` |
 | Skills (`/skills`) | The catalogue of skills agents can use: browse, search, enable, install | partial | `ui-skills` |
-| Manage and System (`/manage/*`, `/cron`) | Operational pages including messaging, memories, contacts and scheduled jobs, plus Active agents, flows, webhooks, alerts and the Resources monitor | partial | `ui-manage` |
+| Manage and System (`/manage/*`, `/cron`) | Operational pages including registered messaging and email connections, memories, contacts, scheduled jobs and chat timers, plus Active agents, flows, webhooks, alerts and the Resources monitor | partial | `ui-manage` |
 | Memories (`/manage/memories`) | Project-scoped Memory Spaces with contracts, files, semantic search, access, sleep settings, project connections, creation, rescan and recoverable trash | partial | `ui-memories` |
 | Engram (`/manage/engram`) | Global Memory Space sleep queue, run history, health checks, scheduling and operator-only safety recovery | partial | `ui-engram` |
 | Vault (`/manage/vault`) | Encrypted credentials and secure notes: the Items inventory with tag search, pending operator access requests (Requests tab), sharing history and audit (Activity tab); per-item sharing as chips with project scopes including all projects. Stored values are never shown | partial | `ui-vault` |

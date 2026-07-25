@@ -47,13 +47,14 @@ const CRON_ASSIST_DEF = defineAssist({
   coverage: {
     level: "full",
     notes:
-      "The assistant manages schedules end to end (create, edit, run now, delete); deleting or disabling " +
-      "a job is treated as a change worth confirming first.",
+      "The assistant manages ordinary schedules end to end (create, edit, run now, delete). Short " +
+      "current-chat timers also appear here; their rows are read-only apart from run history and removal. " +
+      "Deleting or disabling either kind is treated as a change worth confirming first.",
   },
   summary:
-    "The Scheduled Jobs page: recurring jobs that run on a schedule (create, edit, run now, delete). The " +
-    "assistant manages them with its scheduling tool and reflects changes on the page; describe the " +
-    "timing in plain words and it sets the schedule.",
+    "The Scheduled Jobs page shows recurring jobs and short timers tied to a chat. Ordinary jobs can be " +
+    "created, edited, run now or deleted. Timer rows show completed callbacks but cannot be " +
+    "edited or cloned here. The assistant manages both kinds; describe the timing in plain words.",
   skills: ["ui-cron"],
   panel: {
     title: "Scheduled Jobs",

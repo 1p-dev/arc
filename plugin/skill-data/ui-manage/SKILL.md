@@ -15,12 +15,12 @@ The Manage expander contains direct Manage entries plus nested System and Advanc
 | Page | Skill | For |
 |---|---|---|
 | Active agents (`/manage/active-agents/by-project`, under System) | the `ui-active-agents` skill | genuinely live agent conversations, grouped or filtered by project; open or stop a run |
-| Messaging (`/manage/messaging`) | the `ui-messaging` skill | which chat apps the assistant is connected to; connect/test |
+| Messaging (`/manage/messaging`) | the `ui-messaging` skill | registered messaging and email connections; status, connect and test |
 | Vault (`/manage/vault`, under System) | the `ui-vault` skill | searchable encrypted credentials and secure notes, safe metadata, access, rotation, deletion, lock status and migration controls |
 | LLM Endpoints (`/manage/endpoints`, under Advanced) | the `ui-endpoints` skill | OpenAI-compatible external model endpoint, quickstarts and operator-managed API keys |
 | Memories (`/manage/memories`) | the `ui-memories` skill | saved long-term memories and per-agent memory |
 | Contacts (`/manage/contacts`) | the `ui-contacts` skill | the address book |
-| Scheduled jobs (`/cron`) | the `ui-cron` skill | recurring jobs: create, edit, run now, delete |
+| Scheduled jobs (`/cron`) | the `ui-cron` skill | ordinary recurring jobs plus read-only current-chat timer rows |
 | Flows (`/manage/flows`) | the `flow-router` skill (and the `easy-flows` skill) | Flowdown runs (live + history), library, providers, configs |
 | Webhooks (`/manage/webhooks`) | the `webhooks` skill | inbound webhook endpoints that trigger flows/agents |
 | Alerts (`/manage/alerts`) | the `communication` skill | operator alert rules (how the platform reaches the operator) |

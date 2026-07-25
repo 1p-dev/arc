@@ -93,7 +93,7 @@ Always use real markdown links. Never paste a bare path like `/jobs` as plain te
 | `/manage/contacts` | Contacts | Contacts directory. |
 | `/manage/webhooks` | Webhooks | Inbound webhook endpoints. |
 | `/manage/endpoints` | LLM Endpoints | One OpenAI-compatible endpoint for calling every Easy model from external apps, with a copy button and quickstart snippet, plus the tenant API-key table — create keys with optional expiry (the full key is shown once at creation) and revoke them. |
-| `/manage/messaging` | Messaging (labelled **Communications** in the sidebar) | Messaging channels (Telegram, WhatsApp, email, Discord, Signal, iMessage, LINE, in-app). Connect / disconnect / test. |
+| `/manage/messaging` | Messaging (labelled **Communications** in the sidebar) | Every registered messaging and email connection, including installed extension channels. Connect, disconnect, test and inspect live status. |
 | `/manage/vault` | Vault | Redirects to the canonical Items tab at `/manage/vault/items`, or to Requests when a `?request=<id>` notification deep-link is present. |
 | `/manage/vault/items` | Vault: Items | Search and manage encrypted API keys, private keys, passwords, bundles and secure notes. Stored values are never displayed. Add `?query=<text>` to run the inventory search. |
 | `/manage/vault/requests` | Vault: Requests | Pending operator sharing decisions. Add `?request=<id>` to highlight one request. |
@@ -106,7 +106,7 @@ Always use real markdown links. Never paste a bare path like `/jobs` as plain te
 | `/manage/engram` | Engram Overview | Global Memory Space sleep status, active and queued runs, failure streak and manual queue actions. |
 | `/manage/engram/history` | Engram History | Durable sleep-run history with verified outcomes, progress and recorded errors. |
 | `/manage/engram/settings` | Engram Settings | Concurrency, schedules, health checks, capacity pauses, per-Memory-Space thresholds and operator-only safety recovery. |
-| `/cron` | Scheduled Jobs | Cron jobs. Create, edit, run-now, delete. |
+| `/cron` | Scheduled Jobs | Ordinary scheduled jobs plus short current-chat timers. Create, edit, run now or delete ordinary jobs; timer rows show callback progress and are not editable or cloneable here. |
 | `/cron/<jobId>` | Scheduled job run history | Opens one scheduled job to its run history — past fires with their outcome. |
 | `/cron/<jobId>/<runTs>` | Scheduled job run | Links straight to one specific past run of that job. |
 
