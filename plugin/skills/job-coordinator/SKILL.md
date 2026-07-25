@@ -461,12 +461,10 @@ A task that has been `claimed` for **under 15 minutes** is not stale. Modern
 planners and compile workers run a single LLM turn for 3-8 minutes; silence
 is not death. Before any `task_fail(reason: "timed out")`:
 
-1. `session_digest` on the worker session -- recent tool calls/text means it
-   is alive; wait.
-2. `workspace_list_files` on the job's basePath -- partial output means
-   mid-flight.
-3. Only after **15 minutes of measured silence** (no transcript activity, no
-   workspace writes), fail with a reason naming what you checked.
+1. Read the latest `worker_list` row, or point-check it with `worker_status` if the ledger result may have changed. Recent `lastSeenAt` means wait.
+2. `workspace_list_files` on the job's basePath. Partial output means mid-flight.
+3. If those signals are genuinely ambiguous and recent conversation would change the decision, read only a bounded tail with `oc_sessions_history({ sessionKey, limit: 6, includeTools: true })`.
+4. Only after **15 minutes of measured silence** across the available signals, fail with a reason naming what you checked.
 
 Operator-confirmed precedent (job df80a3df, 2026-05-17): a planner was failed
 at 3m 53s but the worker session kept streaming for another 3 min. Match the
@@ -476,12 +474,11 @@ orchestrator's 15-minute server-side window.
 
 Your spawned workers sit in your session tree. Monitor them at phase boundaries and on trouble signals, rather than polling every turn.
 
-- **See what a worker actually did:** `oc_sessions_history({ sessionKey, includeTools: true })` shows its real tool calls. `oc_sessions_list` and `oc_session_status` give the lighter alive, busy, or ended view. `worker_list({ jobId, runId, includeTerminal: true })` is the restart-safe job ledger.
-- **Correct or resume the same worker first:** `teammate({ action: "send", sessionKey, message: "<the correction or continuation>" })` steers or starts a turn in that exact session. It preserves the worker's context and is the default recovery path.
+- **Read worker state from the ledger:** `worker_list({ jobId, runId, includeTerminal: true })` is the restart-safe source. Use `worker_status` only to refresh one ambiguous row. `oc_session_status` reports usage and model settings; it does not prove alive, busy or ended.
+- **Correct or resume the same worker first:** `teammate({ action: "send", sessionKey, message: "<the correction or continuation>" })` uses the durable session-input path. It safely reaches an active turn or starts an idle turn in that exact session, preserving the worker's context.
 - **Make a reset task claimable:** when a failed task needs another attempt, use `task_retry` to reset its state, then wake the prior worker session and tell it to call `task_claim` before continuing. A pending or approved task can be claimed directly by the resumed worker.
-- **Spawn a fresh worker only as a last resort:** inspect `worker_status`, `oc_session_status`, and `session_digest` first. A terminal ledger row describes the previous run, not whether its session can be reused. A fresh spawn is justified only when there is no prior session, the prior agent or context is unsuitable, the session was deleted or access is forbidden, or the resume call fails. Record that reason before `task_spawn_worker`.
-
-Keep it light: one history check at a phase boundary can catch a misplaced output before the synthesis step inherits it.
+- **Inspect recent content only when necessary:** if ledger and workspace evidence cannot answer a material question, use `oc_sessions_history({ sessionKey, limit: 6, includeTools: true })`. Do not use unbounded history or `session_digest` as a routine health check.
+- **Spawn a fresh worker only as a last resort:** a fresh spawn is justified only when there is no prior session, the prior agent or context is unsuitable, the session was deleted or access is forbidden, or the resume call fails. Record that reason before `task_spawn_worker`.
 
 ### Operator-engaged tasks: hands off
 
@@ -683,13 +680,13 @@ The plan and the task board must agree.
 Task state and worker chat state recover independently. A task may be reset to pending while its worker session remains reusable. Recovery order is fixed: continue a live worker, wake or restart its existing session, then spawn a fresh worker only as a last resort.
 
 1. Read `job_status(jobId)` and `worker_list({ jobId, runId, includeTerminal: true })` before `task_retry` or `task_spawn_worker`.
-2. For every recovered task, locate its latest prior worker row and inspect `worker_status`, `oc_session_status`, and `session_digest`.
-3. If that session is alive or busy, leave it running. Steer it only when it needs a correction or continuation instruction.
-4. If its previous run ended but the agent and context remain suitable, use `teammate({ action: "send", sessionKey, message })` to resume that exact session. Tell it to call `task_claim` first when the task is pending or approved.
+2. For every recovered task, locate its latest prior worker row. Use `worker_status` only when that row needs an exact refresh.
+3. If the ledger shows recent life, leave the worker running. Steer it only when it needs a correction or continuation instruction.
+4. Otherwise use `teammate({ action: "send", sessionKey, message })` to resume that exact session. The delivery path handles an active or idle recipient. Tell the worker to call `task_claim` first when the task is pending or approved.
 5. Use `task_retry` only when the task state must be reset. This does not require a new worker: resume the previous session after the reset.
-6. Use `task_spawn_worker` only when no previous worker exists or the previous session is confirmed unusable. Record the evidence, not merely `pending`, `ended`, `failed`, or `stale_unknown` status.
+6. Use `task_spawn_worker` only when no suitable previous worker exists or the resume call fails. Record the evidence, not merely `pending`, `ended`, `failed`, or `stale_unknown` status.
 
-If a previous coordinator session key is included in the spawn brief, call `session_digest(sessionKey: "<old-key>")` once to recover prior decisions, then reconcile with plan.md and job status.
+If a previous coordinator session key is included in the spawn brief, recover state from `job_status`, `worker_list` and `plan.md`. A full `session_digest` requires explicit operator confirmation and is not part of normal recovery.
 
 Long-running coordinator sessions are compacted automatically. **plan.md in the workspace is the durable record.** Record every operator decision there immediately.
 

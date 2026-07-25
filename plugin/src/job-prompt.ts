@@ -317,7 +317,7 @@ export async function buildJobResumePrompt(
       "## Previous Session",
       "",
       `A previous coordinator session existed at: \`${previousSessionKey}\``,
-      "If you cannot resume in that session directly, call `session_digest(sessionKey: \"" + previousSessionKey + "\")` to recover the conversation history, operator decisions, and context. Do this before dispatching any new work.",
+      "Recover prior state from `job_status`, `worker_list({ jobId, runId, includeTerminal: true })`, and `plan.md`. Do not call `session_digest` automatically: it reads the full transcript and requires explicit operator confirmation.",
     );
   }
 

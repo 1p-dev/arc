@@ -218,12 +218,11 @@ The coordinator does not retry the whole compile autonomously — one job, one a
 Before spawning a fresh one:
 
 - Read `job_status`. Treat abrupt ends with no `task_fail` reason (gateway restart, generic timeout) as recoverable.
-- Read `worker_list({jobId, runId, includeTerminal: true})`. If a worker row is
-  `running` or `stale_unknown`, inspect it before spawning another worker.
-- Read `session_digest` of prior worker.
+- Read `worker_list({jobId, runId, includeTerminal: true})`. Treat the latest worker row as the primary state; use `worker_status` only for an ambiguous point recheck.
+- If ledger and workspace evidence cannot answer a material question, read only a bounded recent tail with `oc_sessions_history({ sessionKey, limit: 6, includeTools: true })`. Do not use `session_digest` as a routine health check.
 - Check workspace for partial artifacts.
 
-Resume the existing session if usable work survived. Only retry fresh when you can name why the previous worker stopped.
+Resume the exact session with `teammate({ action: "send", sessionKey, message })` when its agent and context remain suitable. Only retry fresh when no suitable prior session exists or that resume call fails, and name the evidence.
 
 ## Constraints
 
