@@ -513,7 +513,7 @@ async function handleSendAction(ctx: ResolvedActionContext): Promise<MessageActi
         outboundRoute && !dryRun
           ? {
               sessionKey: outboundRoute.sessionKey,
-              agentId,
+              agentId: outboundRoute.agentId ?? agentId,
               text: message,
               mediaUrls: mirrorMediaUrls,
             }

@@ -1,10 +1,10 @@
 /**
  * Wires the operator-channel module into EasyClaw:
  *   - sync config reader from openclaw.json "operator" section
- *   - outbound sender via openclaw/infra/outbound/message
+ *   - outbound sender via EasyClaw's session-aware channel runtime
  *   - gateway methods (operator.*)
- *   - inbound_claim hook -- token-matched replies are routed to the registry
- *     and swallowed so the agent pipeline never sees them
+ *   - inbound_claim hook -- matching replies update the request registry but
+ *     remain normal conversation unless an active flow owns the chat
  *   - timeout sweep on a 60s timer
  */
 
@@ -34,6 +34,7 @@ import {
   type Urgency,
 } from "./operatorChannel.js";
 import { inAppAdapter } from "./operatorChannels/inApp.js";
+import { createConversationReplyAdapter } from "./operatorChannels/conversation.js";
 import { createTelegramAdapter } from "./operatorChannels/telegram.js";
 import { emitProviderEvent } from "./flowProviderRuntime.js";
 import { isConversationLocked } from "./flowConversationLocks.js";
@@ -122,7 +123,13 @@ export function setupOperatorChannel(api: OpenClawPluginApi): void {
       idempotencyKey: `op_${request.id}_${channel}`,
       sessionKeyPrefix: "operator",
     });
-    return result.ok ? { ok: true } : result;
+    if (!result.ok) return result;
+    return {
+      ok: true,
+      messageId: result.messageId,
+      accountId: result.accountId ?? undefined,
+      conversationId: result.conversationId,
+    };
   });
 
   // Callers are responsible for polling operator.getRequest or using the v2
@@ -310,8 +317,8 @@ export function setupOperatorChannel(api: OpenClawPluginApi): void {
   });
 
   // -- per-channel return adapters ----------------------------------------
-  // Each adapter owns its platform's return path (binding/quote-reply/
-  // token/etc.). Registered before the inbound_claim hook so the router
+  // Each adapter owns its platform's reply correlation (native Reply,
+  // token, etc.). Registered before the inbound_claim hook so the router
   // can find them. See planning/operator-channel-return-paths/README.md.
   opRegisterAdapter(inAppAdapter);
   api.logger.info(
@@ -326,129 +333,87 @@ export function setupOperatorChannel(api: OpenClawPluginApi): void {
         info: (msg: string) => api.logger.info(`[operator-channel/telegram] ${msg}`),
         warn: (msg: string) => api.logger.warn(`[operator-channel/telegram] ${msg}`),
       },
-      sendAck: async ({ chatId, accountId, text, idempotencyKey }) => {
-        const sendFn = (api as any)?.runtime?.channel?.telegram?.sendMessageTelegram;
-        if (typeof sendFn !== "function") {
-          throw new Error("sendMessageTelegram not available on runtime");
-        }
-        await sendFn(chatId, text, { accountId, idempotencyKey });
-      },
     }),
   );
 
-  // -- inbound_claim hook (delegating router) -----------------------------
-  // EasyClaw fires inbound_claim only for conversations already bound to
-  // our plugin. The Telegram adapter binds the chat at outbound time (via
-  // createConversationBindingRecord) so subsequent inbound on that chat
-  // arrives here. We try in order:
-  //   1. operator-ask match — if a pending request matches, route + claim
-  //   2. flow bridge — emit `channel.message` against the channel-adapter
-  //      provider; if any active flow subscription matches, claim
-  //   3. otherwise, fall through (returning `handled: false`) so the
-  //      agent pipeline can handle it as ordinary chat
+  // -- inbound_claim hook (observer + flow ownership) ---------------------
+  // EasyClaw runs this synchronously for every inbound conversation. A
+  // matching operator reply updates the waiting request, but deliberately
+  // returns handled:false so the channel agent sees and understands it as an
+  // ordinary turn. Only an active flow conversation lock claims the message.
   api.on(
     "inbound_claim",
     async (event: any) => {
       try {
         const channel = typeof event?.channel === "string" ? event.channel : "";
         if (!channel) return { handled: false };
-        const adapter = opGetAdapter(channel);
-        if (!adapter || !adapter.enabled()) {
-          api.logger.info(
-            `[operator-channel] inbound_claim: no adapter for channel='${channel}' (skip)`,
-          );
-          return { handled: false };
-        }
-        api.logger.info(
-          `[operator-channel] inbound_claim: channel=${channel} chat=${event?.conversationId ?? "?"} -> delegating to adapter`,
-        );
+        const adapter =
+          opGetAdapter(channel) ??
+          createConversationReplyAdapter({
+            channel,
+            log: {
+              info: (message) =>
+                api.logger.info(`[operator-channel/${channel}] ${message}`),
+            },
+          });
+        if (adapter?.enabled()) {
+          const result = await adapter.onInbound({
+            channel,
+            content: typeof event.content === "string" ? event.content : "",
+            accountId: typeof event.accountId === "string" ? event.accountId : undefined,
+            conversationId:
+              typeof event.conversationId === "string" ? event.conversationId : undefined,
+            senderId: typeof event.senderId === "string" ? event.senderId : undefined,
+            messageId: typeof event.messageId === "string" ? event.messageId : undefined,
+            replyToMessageId:
+              typeof event?.metadata?.replyToMessageId === "string"
+                ? event.metadata.replyToMessageId
+                : undefined,
+            isGroup: !!event?.isGroup,
+            raw: event,
+          });
 
-        const result = await adapter.onInbound({
-          channel,
-          content: typeof event.content === "string" ? event.content : "",
-          accountId: typeof event.accountId === "string" ? event.accountId : undefined,
-          conversationId: typeof event.conversationId === "string" ? event.conversationId : undefined,
-          senderId: typeof event.senderId === "string" ? event.senderId : undefined,
-          messageId: typeof event.messageId === "string" ? event.messageId : undefined,
-          replyToMessageId:
-            typeof event?.metadata?.replyToMessageId === "string"
-              ? event.metadata.replyToMessageId
-              : undefined,
-          isGroup: !!event?.isGroup,
-          raw: event,
-        });
-
-        if (!result.matched) {
-          // No operator-ask matched. Try the flow bridge: if any active
-          // flow subscription matches the channel.message event we'd
-          // emit, claim the inbound away from the agent pipeline.
-          // Two responsibilities here:
-          //
-          // 1. Best-effort bridge: emit a channel.message event for any
-          //    plugin/listener that didn't already pick this up via the
-          //    flowdown dispatcher's message_received hook (priority 80).
-          //    Dedup on messageId keeps this from double-firing.
-          //
-          // 2. Claim decision: check our own conversation lock. If the
-          //    chat is locked by an active flow, return handled:true so
-          //    EasyClaw stops routing this inbound to the agent. The
-          //    flows have already fired through the message_received
-          //    path at priority 80; we just need to tell EasyClaw
-          //    "we're handling this" so the agent stays silent.
-          await tryBridgeInboundToFlowDispatcher(api, event, channel);
-          const lockChannel = channel;
-          const lockAccountId = typeof event?.accountId === "string" ? event.accountId : null;
-          const lockConversationId = typeof event?.conversationId === "string" ? event.conversationId : "";
-          if (lockChannel && lockConversationId) {
-            const lock = isConversationLocked({
-              channel: lockChannel,
-              accountId: lockAccountId,
-              conversationId: lockConversationId,
-            });
-            if (lock) {
-              api.logger.info(
-                `[flow-conversation-lock] inbound_claim swallowing inbound on ${lockChannel}/${lockAccountId ?? "*"}/${lockConversationId} — owned by flow ${lock.flowName} (run ${lock.runId ?? "?"})`,
-              );
-              return { handled: true };
-            }
-          }
-          return { handled: false };
-        }
-
-        const matchedRequest = opGetRequest(result.requestId);
-
-        await opRespondToRequest({
-          requestId: result.requestId,
-          answer: result.answer,
-          via: channel,
-          from: {
-            conversationId: typeof event.conversationId === "string" ? event.conversationId : undefined,
-            senderId: result.senderRef ?? (typeof event.senderId === "string" ? event.senderId : undefined),
-          },
-        });
-
-        // Best-effort: send a short ack back on the same channel so the
-        // operator sees their reply landed. Failures are swallowed.
-        if (matchedRequest && adapter.acknowledgeInbound) {
-          try {
-            await adapter.acknowledgeInbound({
-              request: matchedRequest,
-              event: {
-                channel,
-                content: typeof event.content === "string" ? event.content : "",
-                accountId: typeof event.accountId === "string" ? event.accountId : undefined,
-                conversationId: typeof event.conversationId === "string" ? event.conversationId : undefined,
-                senderId: typeof event.senderId === "string" ? event.senderId : undefined,
+          if (result.matched) {
+            await opRespondToRequest({
+              requestId: result.requestId,
+              answer: result.answer,
+              via: channel,
+              from: {
+                conversationId:
+                  typeof event.conversationId === "string"
+                    ? event.conversationId
+                    : undefined,
+                senderId:
+                  result.senderRef ??
+                  (typeof event.senderId === "string" ? event.senderId : undefined),
               },
             });
-          } catch (err) {
-            api.logger.warn(
-              `[operator-channel] acknowledgeInbound failed: ${(err as Error).message}`,
+            api.logger.info(
+              `[operator-channel] observed reply for request=${result.requestId}; continuing normal ${channel} conversation`,
             );
           }
         }
 
-        return { handled: true };
+        // Emit channel.message for flows, then claim only if an active flow
+        // has explicitly locked this conversation.
+        await tryBridgeInboundToFlowDispatcher(api, event, channel);
+        const lockAccountId = typeof event?.accountId === "string" ? event.accountId : null;
+        const lockConversationId =
+          typeof event?.conversationId === "string" ? event.conversationId : "";
+        if (lockConversationId) {
+          const lock = isConversationLocked({
+            channel,
+            accountId: lockAccountId,
+            conversationId: lockConversationId,
+          });
+          if (lock) {
+            api.logger.info(
+              `[flow-conversation-lock] inbound_claim swallowing inbound on ${channel}/${lockAccountId ?? "*"}/${lockConversationId} — owned by flow ${lock.flowName} (run ${lock.runId ?? "?"})`,
+            );
+            return { handled: true };
+          }
+        }
+        return { handled: false };
       } catch (err) {
         api.logger.warn(`[operator-channel] inbound_claim error: ${(err as Error).message}`);
         return { handled: false };
@@ -457,83 +422,17 @@ export function setupOperatorChannel(api: OpenClawPluginApi): void {
     { priority: 100 },
   );
 
-  // -- message_received hook (fire-and-forget safety net) -----------------
-  // EasyClaw's inbound_claim only fires for conversations that its plugin-
-  // dispatch layer has successfully resolved against the loaded-plugin
-  // registry. That resolution is failing for us in production even though
-  // the plugin is loaded and the hook is registered -- symptom: EasyClaw
-  // sends "The bound plugin Job Orchestration is not currently loaded" and
-  // falls through to the main agent. Investigation ongoing.
-  //
-  // Until that's root-caused, register a message_received hook too. It
-  // runs fire-and-forget on every inbound, CAN'T claim/swallow the
-  // message, but CAN wake our waiting flow. The main agent will still see
-  // the reply and may respond briefly; the flow advances regardless.
-  //
-  // The hook short-circuits on the same path the adapter uses, so once
-  // the binding dispatch is fixed we can keep or drop this cheaply.
+  // -- message_received hook (flow bridge safety net) ---------------------
+  // The synchronous inbound_claim hook owns operator-request observation.
+  // This fire-and-forget hook only preserves the existing flow event bridge;
+  // message-id deduplication prevents a second channel.message emission.
   api.on(
     "message_received",
     async (event: any) => {
       try {
         const channel = typeof event?.channel === "string" ? event.channel : "";
         if (!channel) return;
-        const adapter = opGetAdapter(channel);
-        if (!adapter || !adapter.enabled()) return;
-
-        const result = await adapter.onInbound({
-          channel,
-          content: typeof event.content === "string" ? event.content : "",
-          accountId: typeof event.accountId === "string" ? event.accountId : undefined,
-          conversationId: typeof event.conversationId === "string" ? event.conversationId : undefined,
-          senderId: typeof event.senderId === "string" ? event.senderId : undefined,
-          messageId: typeof event.messageId === "string" ? event.messageId : undefined,
-          replyToMessageId:
-            typeof event?.metadata?.replyToMessageId === "string"
-              ? event.metadata.replyToMessageId
-              : undefined,
-          isGroup: !!event?.isGroup,
-          raw: event,
-        });
-
-        if (!result.matched) {
-          // No operator-ask matched. Best-effort safety-net bridge:
-          // emit channel.message for flows. Cannot claim here (this hook
-          // is fire-and-forget); the inbound_claim hook does the
-          // claiming when EasyClaw routes through it.
-          await tryBridgeInboundToFlowDispatcher(api, event, channel);
-          return;
-        }
-
-        const matchedRequest = opGetRequest(result.requestId);
-        await opRespondToRequest({
-          requestId: result.requestId,
-          answer: result.answer,
-          via: channel,
-          from: {
-            conversationId: typeof event.conversationId === "string" ? event.conversationId : undefined,
-            senderId: result.senderRef ?? (typeof event.senderId === "string" ? event.senderId : undefined),
-          },
-        });
-
-        if (matchedRequest && adapter.acknowledgeInbound) {
-          try {
-            await adapter.acknowledgeInbound({
-              request: matchedRequest,
-              event: {
-                channel,
-                content: typeof event.content === "string" ? event.content : "",
-                accountId: typeof event.accountId === "string" ? event.accountId : undefined,
-                conversationId: typeof event.conversationId === "string" ? event.conversationId : undefined,
-                senderId: typeof event.senderId === "string" ? event.senderId : undefined,
-              },
-            });
-          } catch (err) {
-            api.logger.warn(
-              `[operator-channel] message_received ack failed: ${(err as Error).message}`,
-            );
-          }
-        }
+        await tryBridgeInboundToFlowDispatcher(api, event, channel);
       } catch (err) {
         api.logger.warn(
           `[operator-channel] message_received error: ${(err as Error).message}`,

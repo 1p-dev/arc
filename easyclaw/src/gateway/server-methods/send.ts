@@ -1,5 +1,6 @@
 import { resolveSendableOutboundReplyParts } from "openclaw/plugin-sdk/reply-payload";
 import { resolveSessionAgentId } from "../../agents/agent-scope.js";
+import { resolveChannelDefaultAccountId } from "../../channels/plugins/helpers.js";
 import { normalizeChannelId } from "../../channels/plugins/index.js";
 import { createOutboundSendDeps } from "../../cli/deps.js";
 import { loadConfig } from "../../config/config.js";
@@ -161,7 +162,7 @@ export const sendHandlers: GatewayRequestHandlers = {
       return;
     }
     const { cfg, channel } = resolvedChannel;
-    const accountId =
+    const requestedAccountId =
       typeof request.accountId === "string" && request.accountId.trim().length
         ? request.accountId.trim()
         : undefined;
@@ -179,6 +180,7 @@ export const sendHandlers: GatewayRequestHandlers = {
       );
       return;
     }
+    const accountId = requestedAccountId ?? resolveChannelDefaultAccountId({ plugin, cfg });
 
     const work = (async (): Promise<InflightResult> => {
       try {
@@ -242,7 +244,7 @@ export const sendHandlers: GatewayRequestHandlers = {
         if (derivedRoute) {
           await ensureOutboundSessionEntry({
             cfg,
-            agentId: effectiveAgentId,
+            agentId: derivedRoute.agentId ?? effectiveAgentId,
             channel,
             accountId,
             route: derivedRoute,
@@ -274,7 +276,7 @@ export const sendHandlers: GatewayRequestHandlers = {
             : derivedRoute
               ? {
                   sessionKey: derivedRoute.sessionKey,
-                  agentId: effectiveAgentId,
+                  agentId: derivedRoute.agentId ?? effectiveAgentId,
                   text: mirrorText || message,
                   mediaUrls: mirrorMediaUrls.length > 0 ? mirrorMediaUrls : undefined,
                   idempotencyKey: idem,

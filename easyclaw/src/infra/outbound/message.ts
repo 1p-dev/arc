@@ -31,7 +31,7 @@ export type MessageGatewayOptions = {
   mode?: GatewayClientMode;
 };
 
-type MessageSendParams = {
+export type MessageSendParams = {
   to: string;
   content: string;
   /** Email subject line (email channel only). */
@@ -67,6 +67,9 @@ export type MessageSendResult = {
   mediaUrl: string | null;
   mediaUrls?: string[];
   result?: OutboundDeliveryResult | { messageId: string };
+  /** Account and session actually used after default routing resolution. */
+  accountId?: string;
+  sessionKey?: string;
   dryRun?: boolean;
 };
 
@@ -199,6 +202,7 @@ export async function sendMessage(params: MessageSendParams): Promise<MessageSen
   const cfg = params.cfg ?? loadConfig();
   const channel = await resolveRequiredChannel({ cfg, channel: params.channel });
   const plugin = resolveRequiredPlugin(channel, cfg);
+  const accountId = params.accountId;
   const deliveryMode = plugin.outbound?.deliveryMode ?? "direct";
   const normalizedPayloads = normalizeReplyPayloadsForDelivery([
     {
@@ -233,7 +237,7 @@ export async function sendMessage(params: MessageSendParams): Promise<MessageSen
       channel: outboundChannel,
       to: params.to,
       cfg,
-      accountId: params.accountId,
+      accountId,
       mode: "explicit",
     });
     if (!resolvedTarget.ok) {
@@ -253,7 +257,7 @@ export async function sendMessage(params: MessageSendParams): Promise<MessageSen
       cc: params.cc,
       bcc: params.bcc,
       session: outboundSession,
-      accountId: params.accountId,
+      accountId,
       payloads: normalizedPayloads,
       replyToId: params.replyToId,
       threadId: params.threadId,
@@ -280,6 +284,8 @@ export async function sendMessage(params: MessageSendParams): Promise<MessageSen
       mediaUrl: primaryMediaUrl,
       mediaUrls: mirrorMediaUrls.length ? mirrorMediaUrls : undefined,
       result: results.at(-1),
+      accountId,
+      sessionKey: params.mirror?.sessionKey,
     };
   }
 
@@ -292,7 +298,7 @@ export async function sendMessage(params: MessageSendParams): Promise<MessageSen
       mediaUrl: params.mediaUrl,
       mediaUrls: mirrorMediaUrls.length ? mirrorMediaUrls : params.mediaUrls,
       gifPlayback: params.gifPlayback,
-      accountId: params.accountId,
+      accountId,
       agentId: params.agentId,
       channel,
       sessionKey: params.mirror?.sessionKey,
@@ -307,6 +313,8 @@ export async function sendMessage(params: MessageSendParams): Promise<MessageSen
     mediaUrl: primaryMediaUrl,
     mediaUrls: mirrorMediaUrls.length ? mirrorMediaUrls : undefined,
     result,
+    accountId,
+    sessionKey: params.mirror?.sessionKey,
   };
 }
 

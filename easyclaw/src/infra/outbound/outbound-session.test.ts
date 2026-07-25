@@ -335,6 +335,23 @@ describe("resolveOutboundSessionRoute", () => {
     });
   });
 
+  it("aligns a named Telegram account DM with its canonical inbound session", async () => {
+    const route = await resolveOutboundSessionRoute({
+      cfg: {} as OpenClawConfig,
+      channel: "telegram",
+      accountId: "main",
+      agentId: "main",
+      target: "123456789",
+    });
+
+    expect(route).toMatchObject({
+      agentId: "main",
+      sessionKey: "agent:main:telegram:main:direct:123456789",
+      baseSessionKey: "agent:main:telegram:main:direct:123456789",
+      chatType: "direct",
+    });
+  });
+
   it("rejects bare numeric Discord targets when the caller has no kind hint", async () => {
     await expect(
       resolveOutboundSessionRoute({

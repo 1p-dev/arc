@@ -2048,7 +2048,7 @@ describe("dispatchReplyFromConfig", () => {
     );
   });
 
-  it("does not broadcast inbound claims without a core-owned plugin binding", async () => {
+  it("runs inbound claims for an unbound conversation and stops when claimed", async () => {
     setNoAbort();
     hookMocks.runner.hasHooks.mockImplementation(
       ((hookName?: string) =>
@@ -2079,37 +2079,63 @@ describe("dispatchReplyFromConfig", () => {
 
     const result = await dispatchReplyFromConfig({ ctx, cfg, dispatcher, replyResolver });
 
-    expect(result).toEqual({ queuedFinal: true, counts: { tool: 0, block: 0, final: 0 } });
-    expect(hookMocks.runner.runInboundClaim).not.toHaveBeenCalled();
-    expect(hookMocks.runner.runMessageReceived).toHaveBeenCalledWith(
+    expect(result).toEqual({ queuedFinal: false, counts: { tool: 0, block: 0, final: 0 } });
+    expect(hookMocks.runner.runInboundClaim).toHaveBeenCalledWith(
       expect.objectContaining({
-        from: ctx.From,
+        channel: "telegram",
         content: "who are you",
-        metadata: expect.objectContaining({
-          messageId: "msg-claim-1",
-          originatingChannel: "telegram",
-          originatingTo: "telegram:-10099",
-          senderId: "user-9",
-          senderUsername: "ada",
-          threadId: 77,
-        }),
+        accountId: "default",
+        conversationId: "-10099:topic:77",
       }),
       expect.objectContaining({
         channelId: "telegram",
         accountId: "default",
-        conversationId: "telegram:-10099",
+        conversationId: "-10099:topic:77",
       }),
     );
-    expect(internalHookMocks.triggerInternalHook).toHaveBeenCalledWith(
-      expect.objectContaining({
-        type: "message",
-        action: "received",
-        sessionKey: "agent:main:telegram:group:-10099:77",
-      }),
+    expect(hookMocks.runner.runMessageReceived).not.toHaveBeenCalled();
+    expect(internalHookMocks.triggerInternalHook).not.toHaveBeenCalled();
+    expect(replyResolver).not.toHaveBeenCalled();
+    expect(dispatcher.sendFinalReply).not.toHaveBeenCalled();
+  });
+
+  it("continues normal agent dispatch when an unbound inbound claim only observes", async () => {
+    setNoAbort();
+    hookMocks.runner.hasHooks.mockImplementation(
+      ((hookName?: string) =>
+        hookName === "inbound_claim" || hookName === "message_received") as () => boolean,
     );
+    hookMocks.runner.runInboundClaim.mockResolvedValue(undefined);
+    const dispatcher = createDispatcher();
+    const ctx = buildTestCtx({
+      Provider: "telegram",
+      Surface: "telegram",
+      OriginatingChannel: "telegram",
+      OriginatingTo: "telegram:123",
+      To: "telegram:123",
+      AccountId: "main",
+      SenderId: "user-9",
+      CommandBody: "yes",
+      RawBody: "yes",
+      Body: "yes",
+      MessageSid: "msg-observe-1",
+      SessionKey: "agent:main:telegram:main:direct:123",
+    });
+    const replyResolver = vi.fn(async () => ({ text: "understood" }) satisfies ReplyPayload);
+
+    const result = await dispatchReplyFromConfig({
+      ctx,
+      cfg: emptyConfig,
+      dispatcher,
+      replyResolver,
+    });
+
+    expect(result).toEqual({ queuedFinal: true, counts: { tool: 0, block: 0, final: 0 } });
+    expect(hookMocks.runner.runInboundClaim).toHaveBeenCalledTimes(1);
+    expect(hookMocks.runner.runMessageReceived).toHaveBeenCalledTimes(1);
     expect(replyResolver).toHaveBeenCalledTimes(1);
     expect(dispatcher.sendFinalReply).toHaveBeenCalledWith(
-      expect.objectContaining({ text: "core reply" }),
+      expect.objectContaining({ text: "understood" }),
     );
   });
 

@@ -1,83 +1,43 @@
-/**
- * Unit tests for the Telegram operator-channel return adapter.
- *
- * Mocks `openclaw/plugin-sdk/conversation-runtime` (the binding API)
- * so the tests don't depend on a live OpenClaw runtime adapter. Drives
- * onOutbound + onInbound + onCancel against a temp SQLite DB.
- */
+/** Unit tests for Telegram operator-reply correlation without chat ownership. */
 
-import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import * as nodeFs from "node:fs";
-import * as nodePath from "node:path";
 import * as nodeOs from "node:os";
-
-// Mock BEFORE the adapter is imported.
-const bindCalls: Array<unknown> = [];
-const unbindCalls: Array<unknown> = [];
-const resolveCalls: Array<unknown> = [];
-let resolveReturn: unknown = null;
-
-vi.mock("openclaw/plugin-sdk/conversation-runtime", () => ({
-  createConversationBindingRecord: vi.fn(async (input: unknown) => {
-    bindCalls.push(input);
-    return {
-      bindingId: "fake-binding-id",
-      ...((input as Record<string, unknown>) ?? {}),
-    };
-  }),
-  resolveConversationBindingRecord: vi.fn((conv: unknown) => {
-    resolveCalls.push(conv);
-    return resolveReturn;
-  }),
-  unbindConversationBindingRecord: vi.fn(async (input: unknown) => {
-    unbindCalls.push(input);
-    return [];
-  }),
-}));
-
-import { setDbPathForTests, closeDb } from "../../plugin/src/db.js";
+import * as nodePath from "node:path";
+import { closeDb, setDbPathForTests } from "../../plugin/src/db.js";
 import {
   askOperator,
+  clearOperatorChannelAdapters,
+  registerOperatorChannelAdapter,
+  respondToOperatorRequest,
   setOperatorConfigReader,
   setOperatorOutboundSender,
-  registerOperatorChannelAdapter,
-  clearOperatorChannelAdapters,
-  getOperatorRequest,
   type OperatorConfig,
 } from "../../plugin/src/operatorChannel.js";
 import { createTelegramAdapter } from "../../plugin/src/operatorChannels/telegram.js";
 
 let tmpDb: string;
+let nextMessageId: number;
 
 beforeEach(() => {
-  bindCalls.length = 0;
-  unbindCalls.length = 0;
-  resolveCalls.length = 0;
-  resolveReturn = null;
-
   const dir = nodeFs.mkdtempSync(nodePath.join(nodeOs.tmpdir(), "operator-tg-"));
   tmpDb = nodePath.join(dir, "test.db");
   setDbPathForTests(tmpDb);
+  nextMessageId = 0;
 
-  // Configure operator with one telegram chat.
   const cfg: OperatorConfig = {
-    channels: { telegram: [{ chat_id: "5551212" }] },
+    channels: { telegram: [{ chat_id: "5551212", account: "main" }] },
     routing: { default: ["telegram"] },
   };
   setOperatorConfigReader(() => cfg);
-
-  // Stub outbound sender that always succeeds (don't actually call Telegram).
-  setOperatorOutboundSender(async () => ({ ok: true }));
-
-  // Register the adapter under test.
+  setOperatorOutboundSender(async () => ({
+    ok: true,
+    messageId: `out-${++nextMessageId}`,
+    accountId: "main",
+    conversationId: "5551212",
+  }));
   clearOperatorChannelAdapters();
-  registerOperatorChannelAdapter(
-    createTelegramAdapter({
-      pluginId: "team-orchestration-test",
-      pluginName: "Team Orchestration Test",
-      pluginRoot: "/fake/plugin/root",
-    }),
-  );
+  registerOperatorChannelAdapter(createTelegramAdapter());
 });
 
 afterEach(() => {
@@ -86,244 +46,162 @@ afterEach(() => {
   setOperatorConfigReader(null);
   setOperatorOutboundSender(null);
   clearOperatorChannelAdapters();
-  try { nodeFs.rmSync(nodePath.dirname(tmpDb), { recursive: true, force: true }); } catch {}
+  try {
+    nodeFs.rmSync(nodePath.dirname(tmpDb), { recursive: true, force: true });
+  } catch {}
 });
 
-// ---------------------------------------------------------------------------
-// onOutbound
-// ---------------------------------------------------------------------------
-
-describe("TelegramAdapter -- onOutbound", () => {
-  it("registers a plugin-owned binding when the prompt is sent", async () => {
-    await askOperator({
-      question: "approve?",
-      source: { kind: "agent", agentId: "main" },
-    });
-
-    expect(bindCalls.length).toBe(1);
-    const call = bindCalls[0] as Record<string, unknown>;
-    expect(call.targetKind).toBe("session");
-    expect((call.conversation as { channel: string }).channel).toBe("telegram");
-    expect((call.conversation as { conversationId: string }).conversationId).toBe("5551212");
-    const meta = call.metadata as Record<string, unknown>;
-    expect(meta.pluginBindingOwner).toBe("plugin");
-    expect(meta.pluginId).toBe("team-orchestration-test");
-    expect(meta.purpose).toBe("operator-reply");
+describe("Telegram operator reply matcher", () => {
+  it("does not create or expose conversation ownership", () => {
+    const adapter = createTelegramAdapter({ pluginId: "legacy-compatible" });
+    expect(adapter.onOutbound).toBeUndefined();
+    expect(adapter.onCancel).toBeUndefined();
   });
 
-  it("uses the provided ttlMs (clamped to 7d max)", async () => {
-    await askOperator({
-      question: "approve?",
-      source: { kind: "agent", agentId: "main" },
-      timeoutMs: 60_000, // 1 minute
-    });
-    expect((bindCalls[0] as { ttlMs: number }).ttlMs).toBe(60_000);
-
-    bindCalls.length = 0;
-    await askOperator({
-      question: "approve big?",
-      source: { kind: "agent", agentId: "main" },
-      timeoutMs: 30 * 24 * 60 * 60 * 1000, // 30 days
-    });
-    expect((bindCalls[0] as { ttlMs: number }).ttlMs).toBe(7 * 24 * 60 * 60 * 1000);
-  });
-
-  it("falls back to 24h default when no timeoutMs is given", async () => {
-    await askOperator({
-      question: "approve?",
-      source: { kind: "agent", agentId: "main" },
-    });
-    expect((bindCalls[0] as { ttlMs: number }).ttlMs).toBe(24 * 60 * 60 * 1000);
-  });
-
-  it("does not call bind when the target has no chat_id", async () => {
-    setOperatorConfigReader(() => ({
-      channels: { telegram: [{ label: "broken" }] }, // missing chat_id
-      routing: { default: ["telegram"] },
-    }));
-
-    // The send still happens (the fake sender accepts anything), but the
-    // adapter's onOutbound should bail before calling bind.
-    const result = await askOperator({
-      question: "approve?",
-      source: { kind: "agent", agentId: "main" },
-    });
-
-    expect(result.notifiedChannels).toContain("telegram");
-    expect(bindCalls.length).toBe(0);
-  });
-});
-
-// ---------------------------------------------------------------------------
-// onInbound -- the 5-rule matcher
-// ---------------------------------------------------------------------------
-
-describe("TelegramAdapter -- onInbound", () => {
-  it("Rule 1: token match wins", async () => {
-    const { token, requestId } = await askOperator({
+  it("uses native Reply to select the exact outbound request", async () => {
+    const first = await askOperator({
       question: "approve A?",
       source: { kind: "agent", agentId: "main" },
     });
-    // Add a SECOND pending request -- token match must still pin to the
-    // exact one whose token we pass.
     await askOperator({
       question: "approve B?",
       source: { kind: "agent", agentId: "main" },
     });
 
-    const adapter = createTelegramAdapter({
-      pluginId: "test", pluginRoot: "/r",
-    });
-    const result = await adapter.onInbound({
+    const result = await createTelegramAdapter().onInbound({
       channel: "telegram",
-      content: `yes do it #OP-${token}`,
+      accountId: "main",
       conversationId: "5551212",
-      senderId: "u-frank",
+      senderId: "operator-1",
+      replyToMessageId: "out-1",
+      content: "yes, use A",
     });
 
-    expect(result.matched).toBe(true);
-    if (result.matched) {
-      expect(result.requestId).toBe(requestId);
-      expect(result.answer).toBe("yes do it"); // token stripped
-      expect(result.senderRef).toBe("u-frank");
-    }
+    expect(result).toEqual({
+      matched: true,
+      requestId: first.requestId,
+      answer: "yes, use A",
+      senderRef: "operator-1",
+    });
   });
 
-  it("Rule 3-4: plain message on configured chat matches latest pending", async () => {
-    await askOperator({
+  it("uses a request token when several requests are pending", async () => {
+    const first = await askOperator({
       question: "approve A?",
       source: { kind: "agent", agentId: "main" },
     });
-    await new Promise((r) => setTimeout(r, 5));
-    const { requestId: bId } = await askOperator({
+    await askOperator({
       question: "approve B?",
       source: { kind: "agent", agentId: "main" },
     });
 
-    const adapter = createTelegramAdapter({ pluginId: "test", pluginRoot: "/r" });
-    const result = await adapter.onInbound({
+    const result = await createTelegramAdapter().onInbound({
       channel: "telegram",
-      content: "yes",
+      accountId: "main",
       conversationId: "5551212",
-      senderId: "u-frank",
+      content: `yes #OP-${first.token}`,
     });
 
-    expect(result.matched).toBe(true);
-    if (result.matched) {
-      expect(result.requestId).toBe(bId); // latest wins
-      expect(result.answer).toBe("yes");
-    }
+    expect(result).toEqual({
+      matched: true,
+      requestId: first.requestId,
+      answer: "yes",
+      senderRef: undefined,
+    });
   });
 
-  it("does NOT match a plain message on a non-configured chat", async () => {
+  it("accepts a plain reply when exactly one recent request is pending", async () => {
+    const request = await askOperator({
+      question: "approve?",
+      source: { kind: "agent", agentId: "main" },
+    });
+
+    const result = await createTelegramAdapter().onInbound({
+      channel: "telegram",
+      accountId: "main",
+      conversationId: "5551212",
+      content: "yes",
+    });
+
+    expect(result).toEqual({
+      matched: true,
+      requestId: request.requestId,
+      answer: "yes",
+      senderRef: undefined,
+    });
+  });
+
+  it("leaves an ambiguous plain reply as ordinary conversation", async () => {
+    await askOperator({
+      question: "approve A?",
+      source: { kind: "agent", agentId: "main" },
+    });
+    await askOperator({
+      question: "approve B?",
+      source: { kind: "agent", agentId: "main" },
+    });
+
+    const result = await createTelegramAdapter().onInbound({
+      channel: "telegram",
+      accountId: "main",
+      conversationId: "5551212",
+      content: "yes",
+    });
+
+    expect(result).toEqual({ matched: false });
+  });
+
+  it("rejects a different chat, account, or empty answer", async () => {
     await askOperator({
       question: "approve?",
       source: { kind: "agent", agentId: "main" },
     });
+    const adapter = createTelegramAdapter();
 
-    const adapter = createTelegramAdapter({ pluginId: "test", pluginRoot: "/r" });
-    const result = await adapter.onInbound({
-      channel: "telegram",
-      content: "yes",
-      conversationId: "9999999", // not in operator config
-      senderId: "u-stranger",
-    });
-
-    expect(result.matched).toBe(false);
-  });
-
-  it("returns no match on empty content", async () => {
-    await askOperator({
-      question: "approve?",
-      source: { kind: "agent", agentId: "main" },
-    });
-
-    const adapter = createTelegramAdapter({ pluginId: "test", pluginRoot: "/r" });
-    const result = await adapter.onInbound({
-      channel: "telegram",
-      content: "",
-      conversationId: "5551212",
-    });
-
-    // Empty content: token extractor returns null. Latest-pending
-    // fallback still matches because there's a pending request on this
-    // configured target. The "answer" is empty string.
-    expect(result.matched).toBe(true);
-    if (result.matched) expect(result.answer).toBe("");
-  });
-
-  it("does not match an answered request via token", async () => {
-    const { token, requestId } = await askOperator({
-      question: "approve?",
-      source: { kind: "agent", agentId: "main" },
-    });
-    // Mark answered out-of-band by sneaking a SQL update -- simulates a
-    // prior reply that already resolved this request.
-    const { setDbPathForTests: _ } = await import("../../plugin/src/db.js");
-    void _;
-    await import("../../plugin/src/operatorChannel.js").then(async (m) => {
-      await m.respondToOperatorRequest({
-        requestId,
-        answer: "earlier yes",
-        via: "in-app",
-      });
-    });
-
-    const adapter = createTelegramAdapter({ pluginId: "test", pluginRoot: "/r" });
-    const result = await adapter.onInbound({
-      channel: "telegram",
-      content: `late yes #OP-${token}`,
-      conversationId: "5551212",
-    });
-
-    // Token points at an answered request -> token rule misses, fallback
-    // also misses (no pending), so unmatched.
-    expect(result.matched).toBe(false);
-  });
-});
-
-// ---------------------------------------------------------------------------
-// onCancel
-// ---------------------------------------------------------------------------
-
-describe("TelegramAdapter -- onCancel", () => {
-  it("does not throw when called on a request whose channel was never bound", async () => {
-    // Configure ONLY in-app, so telegram is never notified.
-    setOperatorConfigReader(() => ({
-      channels: {},
-      routing: { default: [] },
-    }));
-
-    const { requestId } = await askOperator({
-      question: "approve?",
-      source: { kind: "agent", agentId: "main" },
-    });
-
-    const adapter = createTelegramAdapter({ pluginId: "test", pluginRoot: "/r" });
     await expect(
-      adapter.onCancel!({
-        request: getOperatorRequest(requestId)!,
-        reason: "answered",
+      adapter.onInbound({
+        channel: "telegram",
+        accountId: "main",
+        conversationId: "other-chat",
+        content: "yes",
       }),
-    ).resolves.toBeUndefined();
+    ).resolves.toEqual({ matched: false });
+    await expect(
+      adapter.onInbound({
+        channel: "telegram",
+        accountId: "other-bot",
+        conversationId: "5551212",
+        content: "yes",
+      }),
+    ).resolves.toEqual({ matched: false });
+    await expect(
+      adapter.onInbound({
+        channel: "telegram",
+        accountId: "main",
+        conversationId: "5551212",
+        content: "   ",
+      }),
+    ).resolves.toEqual({ matched: false });
   });
 
-  it("v1 leaves bindings to expire via TTL (no proactive unbind)", async () => {
-    // The current adapter implementation defers unbind to TTL so concurrent
-    // requests on the same chat share the binding safely. Document that
-    // explicitly so a later refactor that adds proactive unbind can fail
-    // this test loudly and force a behaviour discussion.
-    const { requestId } = await askOperator({
+  it("does not match an already answered request", async () => {
+    const request = await askOperator({
       question: "approve?",
       source: { kind: "agent", agentId: "main" },
     });
-
-    const adapter = createTelegramAdapter({ pluginId: "test", pluginRoot: "/r" });
-    await adapter.onCancel!({
-      request: getOperatorRequest(requestId)!,
-      reason: "answered",
+    await respondToOperatorRequest({
+      requestId: request.requestId,
+      answer: "earlier yes",
+      via: "in-app",
     });
 
-    expect(unbindCalls.length).toBe(0);
+    const result = await createTelegramAdapter().onInbound({
+      channel: "telegram",
+      accountId: "main",
+      conversationId: "5551212",
+      content: `late yes #OP-${request.token}`,
+    });
+
+    expect(result).toEqual({ matched: false });
   });
 });

@@ -134,8 +134,7 @@ export async function getReplyFromConfig(
   if (opts?.isSentry) {
     // Prefer the resolved per-agent sentry model passed from the sentry runner,
     // fall back to the global defaults sentry model for backward compatibility.
-    const heartbeatRaw =
-      opts.sentryModelOverride?.trim() ?? agentCfg?.sentry?.model?.trim() ?? "";
+    const heartbeatRaw = opts.sentryModelOverride?.trim() ?? agentCfg?.sentry?.model?.trim() ?? "";
     const heartbeatRef = heartbeatRaw
       ? resolveModelRefFromString({
           raw: heartbeatRaw,
@@ -166,6 +165,9 @@ export async function getReplyFromConfig(
     onReplyStart: opts?.onReplyStart,
     onCleanup: opts?.onTypingCleanup,
     typingIntervalSeconds,
+    // The run lifecycle is the source of truth. Keep the indicator alive for
+    // the full permitted run, then let the runner's finally block stop it.
+    typingTtlMs: timeoutMs,
     silentToken: SILENT_REPLY_TOKEN,
     log: defaultRuntime.log,
   });

@@ -148,7 +148,14 @@ export type OperatorOutboundSender = (params: {
   target: OperatorChannelTarget;
   text: string;
   request: OperatorRequest;
-}) => Promise<{ ok: boolean; error?: string }>;
+}) => Promise<{
+  ok: boolean;
+  error?: string;
+  /** Provider-native delivery identity used for exact Reply correlation. */
+  messageId?: string;
+  accountId?: string;
+  conversationId?: string;
+}>;
 
 export type OperatorSourceCallback = (
   source: OperatorRequestSource,
@@ -443,6 +450,38 @@ function rowToRequest(row: Row): OperatorRequest {
   };
 }
 
+export type OperatorRequestDelivery = {
+  requestId: string;
+  channel: string;
+  accountId?: string;
+  conversationId: string;
+  messageId: string;
+};
+
+/** Persist provider addressing for native reply-to correlation. */
+export function recordOperatorRequestDelivery(delivery: OperatorRequestDelivery): void {
+  const channel = delivery.channel.trim().toLowerCase();
+  const conversationId = delivery.conversationId.trim();
+  const messageId = delivery.messageId.trim();
+  if (!delivery.requestId || !channel || !conversationId || !messageId) return;
+  getDb()
+    .prepare(
+      `INSERT OR REPLACE INTO operator_request_deliveries
+        (requestId, channel, accountId, conversationId, messageId, createdAt)
+       VALUES (?, ?, ?, ?, ?, ?)`,
+    )
+    .run(
+      ...sqlParams(
+        delivery.requestId,
+        channel,
+        delivery.accountId?.trim().toLowerCase() ?? "",
+        conversationId,
+        messageId,
+        new Date().toISOString(),
+      ),
+    );
+}
+
 // ---------------------------------------------------------------------------
 // askOperator
 // ---------------------------------------------------------------------------
@@ -589,6 +628,25 @@ export async function askOperator(params: AskOperatorParams): Promise<AskOperato
         if (result.ok) {
           channelOk = true;
           if (!successfulTarget) successfulTarget = target;
+          if (expectReply && result.messageId) {
+            const conversationId =
+              result.conversationId ??
+              target.chat_id ??
+              target.user_id ??
+              target.address ??
+              target.jid ??
+              target.phone ??
+              target.to;
+            if (conversationId) {
+              recordOperatorRequestDelivery({
+                requestId: request.id,
+                channel: channelId,
+                accountId: result.accountId ?? target.account ?? target.accountId,
+                conversationId,
+                messageId: result.messageId,
+              });
+            }
+          }
         } else failed.push({ channel: tag, error: result.error ?? "send_failed" });
       } catch (err) {
         failed.push({ channel: tag, error: err instanceof Error ? err.message : String(err) });
@@ -1097,6 +1155,93 @@ export function getOperatorRequestByToken(token: string): OperatorRequest | null
   return row ? rowToRequest(row) : null;
 }
 
+/** Resolve a provider-native Reply to the exact pending operator request. */
+export function findPendingOperatorRequestForReply(params: {
+  channel: string;
+  accountId?: string;
+  conversationId: string;
+  replyToMessageId: string;
+}): OperatorRequest | null {
+  const row = getDb()
+    .prepare(
+      `SELECT r.*
+       FROM operator_request_deliveries d
+       JOIN operator_requests r ON r.id = d.requestId
+       WHERE d.channel = ?
+         AND d.accountId = ?
+         AND d.conversationId = ?
+         AND d.messageId = ?
+         AND r.status = 'pending'
+       ORDER BY d.createdAt DESC
+       LIMIT 1`,
+    )
+    .get(
+      ...sqlParams(
+        params.channel.trim().toLowerCase(),
+        params.accountId?.trim().toLowerCase() ?? "",
+        params.conversationId.trim(),
+        params.replyToMessageId.trim(),
+      ),
+    ) as Row | undefined;
+  return row ? rowToRequest(row) : null;
+}
+
+export function isConfiguredOperatorChannelTarget(params: {
+  channel: string;
+  accountId?: string;
+  conversationId: string;
+}): boolean {
+  const configuredTargets = readConfig().channels[params.channel];
+  if (!configuredTargets || configuredTargets.length === 0) return false;
+  const inboundAccount = params.accountId?.trim().toLowerCase();
+  return configuredTargets.some((target) => {
+    const candidates = [
+      target.chat_id,
+      target.user_id,
+      target.address,
+      target.jid,
+      target.phone,
+      target.to,
+    ].filter((value): value is string => typeof value === "string");
+    if (!candidates.includes(params.conversationId)) return false;
+    const configuredAccount = (target.account ?? target.accountId)?.trim().toLowerCase();
+    return !configuredAccount || !inboundAccount || configuredAccount === inboundAccount;
+  });
+}
+
+/**
+ * Plain replies are safe only while one recent request is pending for the
+ * configured conversation. Multiple asks require a native Reply or token.
+ */
+export function findSolePendingForChannelTarget(params: {
+  channel: string;
+  accountId?: string;
+  conversationId: string;
+  maxAgeMs?: number;
+}): OperatorRequest | null {
+  const channel = params.channel.trim().toLowerCase();
+  const conversationId = params.conversationId.trim();
+  if (!channel || !conversationId) return null;
+  if (!isConfiguredOperatorChannelTarget({ ...params, channel, conversationId })) return null;
+
+  const ageCutoff = Date.now() - (params.maxAgeMs ?? 60 * 60 * 1000);
+  const rows = getDb()
+    .prepare(
+      "SELECT * FROM operator_requests WHERE status = 'pending' ORDER BY createdAt DESC LIMIT 50",
+    )
+    .all() as Row[];
+  const matches = rows
+    .map(rowToRequest)
+    .filter((request) => {
+      const createdMs = Date.parse(request.createdAt);
+      return (
+        (!Number.isFinite(createdMs) || createdMs >= ageCutoff) &&
+        request.channels.includes(channel)
+      );
+    });
+  return matches.length === 1 ? matches[0] : null;
+}
+
 /**
  * Fallback reply matcher for channels where a "reply" is just a plain
  * follow-up message (not a Telegram quote-reply, not an email threaded
@@ -1123,16 +1268,7 @@ export function findLatestPendingForChannelTarget(params: {
 }): OperatorRequest | null {
   if (!params.channel || !params.conversationId) return null;
 
-  const config = readConfig();
-  const configuredTargets = config.channels[params.channel];
-  if (!configuredTargets || configuredTargets.length === 0) return null;
-
-  const targetMatch = configuredTargets.some((t) => {
-    const candidates = [t.chat_id, t.user_id, t.address, t.jid, t.phone, t.to]
-      .filter((v): v is string => typeof v === "string");
-    return candidates.includes(params.conversationId);
-  });
-  if (!targetMatch) return null;
+  if (!isConfiguredOperatorChannelTarget(params)) return null;
 
   const db = getDb();
   const ageCutoff = Date.now() - (params.maxAgeMs ?? 24 * 60 * 60 * 1000);

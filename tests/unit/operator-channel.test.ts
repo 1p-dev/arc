@@ -28,11 +28,15 @@ import {
   registerOperatorSourceCallback,
   formatForChannel,
   findLatestPendingForChannelTarget,
+  findPendingOperatorRequestForReply,
+  findSolePendingForChannelTarget,
   finaliseOperatorRequestAction,
   notifySiteAssist,
+  recordOperatorRequestDelivery,
   releaseOperatorRequestAction,
   type OperatorConfig,
 } from "../../plugin/src/operatorChannel.js";
+import { createConversationReplyAdapter } from "../../plugin/src/operatorChannels/conversation.js";
 
 let tmpDb: string;
 
@@ -344,6 +348,113 @@ describe("operator-channel: findLatestPendingForChannelTarget (plain-reply fallb
     expect(got).not.toContain("\\n");
     expect(got).toContain("**"); // kept for Telegram's HTML renderer
     expect(got).toBe("Email from Frank:\n\n1. **Explain flows** — walkthrough\n2. **Email sam** — external action");
+  });
+});
+
+describe("operator-channel: safe reply correlation", () => {
+  it("finds a provider-native reply by its exact delivered message", async () => {
+    configureOperator({ telegram: { chat_id: "5551212", account: "main" } }, {
+      default: ["telegram"],
+    });
+    const { requestId } = await askOperator({
+      question: "approve?",
+      source: { kind: "agent", agentId: "main" },
+    });
+    recordOperatorRequestDelivery({
+      requestId,
+      channel: "telegram",
+      accountId: "main",
+      conversationId: "5551212",
+      messageId: "outbound-42",
+    });
+
+    expect(
+      findPendingOperatorRequestForReply({
+        channel: "telegram",
+        accountId: "main",
+        conversationId: "5551212",
+        replyToMessageId: "outbound-42",
+      })?.id,
+    ).toBe(requestId);
+    expect(
+      findPendingOperatorRequestForReply({
+        channel: "telegram",
+        accountId: "main",
+        conversationId: "5551212",
+        replyToMessageId: "another-message",
+      }),
+    ).toBeNull();
+  });
+
+  it("returns a plain-reply candidate only when exactly one request is pending", async () => {
+    configureOperator({ telegram: { chat_id: "5551212", account: "main" } }, {
+      default: ["telegram"],
+    });
+    const first = await askOperator({
+      question: "approve A?",
+      source: { kind: "agent", agentId: "main" },
+    });
+
+    expect(
+      findSolePendingForChannelTarget({
+        channel: "telegram",
+        accountId: "main",
+        conversationId: "5551212",
+      })?.id,
+    ).toBe(first.requestId);
+
+    await askOperator({
+      question: "approve B?",
+      source: { kind: "agent", agentId: "main" },
+    });
+    expect(
+      findSolePendingForChannelTarget({
+        channel: "telegram",
+        accountId: "main",
+        conversationId: "5551212",
+      }),
+    ).toBeNull();
+  });
+
+  it("rejects a configured conversation reached through the wrong account", async () => {
+    configureOperator({ telegram: { chat_id: "5551212", account: "main" } }, {
+      default: ["telegram"],
+    });
+    await askOperator({
+      question: "approve?",
+      source: { kind: "agent", agentId: "main" },
+    });
+
+    expect(
+      findSolePendingForChannelTarget({
+        channel: "telegram",
+        accountId: "other",
+        conversationId: "5551212",
+      }),
+    ).toBeNull();
+  });
+
+  it("applies the same sole-reply observation to WhatsApp conversations", async () => {
+    configureOperator({ whatsapp: { jid: "447700900123@s.whatsapp.net" } }, {
+      default: ["whatsapp"],
+    });
+    const request = await askOperator({
+      question: "continue?",
+      source: { kind: "agent", agentId: "main" },
+    });
+
+    const result = await createConversationReplyAdapter({ channel: "whatsapp" }).onInbound({
+      channel: "whatsapp",
+      conversationId: "447700900123@s.whatsapp.net",
+      content: "yes",
+    });
+
+    expect(result).toEqual({
+      matched: true,
+      requestId: request.requestId,
+      answer: "yes",
+      senderRef: undefined,
+    });
   });
 });
 

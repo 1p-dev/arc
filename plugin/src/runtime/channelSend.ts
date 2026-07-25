@@ -2,16 +2,6 @@ import { existsSync, readFileSync } from "node:fs";
 import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
 import { getConfigPath } from "../openclaw-paths.js";
 
-const LEGACY_CHANNEL_SEND_FN: Record<string, string> = {
-  telegram: "sendMessageTelegram",
-  slack: "sendMessageSlack",
-  discord: "sendMessageDiscord",
-  signal: "sendMessageSignal",
-  whatsapp: "sendMessageWhatsApp",
-  imessage: "sendMessageIMessage",
-  line: "sendMessageLine",
-};
-
 type RuntimeChannelSendParams = {
   channel: string;
   to: string;
@@ -23,7 +13,15 @@ type RuntimeChannelSendParams = {
 };
 
 type RuntimeChannelSendResult =
-  | { ok: true; channel: string; to: string; accountId: string | null }
+  | {
+      ok: true;
+      channel: string;
+      to: string;
+      accountId: string | null;
+      conversationId: string;
+      messageId?: string;
+      sessionKey?: string;
+    }
   | { ok: false; error: string };
 
 type GatewayOutboundSender = (params: {
@@ -34,6 +32,29 @@ type GatewayOutboundSender = (params: {
   subject?: string;
   idempotencyKey: string;
 }) => Promise<unknown>;
+
+function readStringField(value: unknown, field: string): string | undefined {
+  if (!value || typeof value !== "object") return undefined;
+  const candidate = (value as Record<string, unknown>)[field];
+  if (typeof candidate === "string" && candidate.trim()) return candidate.trim();
+  if (typeof candidate === "number" && Number.isFinite(candidate)) return String(candidate);
+  return undefined;
+}
+
+function extractSendMetadata(value: unknown): {
+  messageId?: string;
+  accountId?: string;
+  sessionKey?: string;
+} {
+  const nested = value && typeof value === "object"
+    ? (value as Record<string, unknown>).result
+    : undefined;
+  return {
+    messageId: readStringField(value, "messageId") ?? readStringField(nested, "messageId"),
+    accountId: readStringField(value, "accountId"),
+    sessionKey: readStringField(value, "sessionKey"),
+  };
+}
 
 type EmailSendInput = {
   sessionKey: string;
@@ -148,7 +169,13 @@ async function sendViaLegacyEmailRuntime(params: {
         error: `email send failed: ${(outcome as { error?: string }).error ?? "unknown"}`,
       };
     }
-    return { ok: true, channel: "email", to: params.to, accountId: params.accountId };
+    return {
+      ok: true,
+      channel: "email",
+      to: params.to,
+      accountId: params.accountId,
+      conversationId: params.to,
+    };
   } catch (error) {
     return {
       ok: false,
@@ -158,8 +185,9 @@ async function sendViaLegacyEmailRuntime(params: {
 }
 
 /**
- * Send through the gateway's registered channel adapter. The legacy paths keep
- * a rolling upgrade compatible with older gateways and older email bundles.
+ * Send conversational channels through the session-aware gateway runtime.
+ * Email alone retains its native runtime because older email bundles are not
+ * registered as ordinary chat-channel transports.
  */
 export async function sendRuntimeChannelMessage(
   api: OpenClawPluginApi,
@@ -176,13 +204,13 @@ export async function sendRuntimeChannelMessage(
     process.env.FLOWDOWN_DISABLE_EXTERNAL_SIDE_EFFECTS === "1" ||
     process.env.FLOWDOWN_ACCEPTANCE_SMOKE === "1"
   ) {
-    return { ok: true, channel, to, accountId };
+    return { ok: true, channel, to, accountId, conversationId: to };
   }
 
   const gatewaySend = getGatewayOutboundSender(api);
   if (gatewaySend) {
     try {
-      await gatewaySend({
+      const outcome = await gatewaySend({
         channel,
         to,
         content: params.text,
@@ -193,7 +221,16 @@ export async function sendRuntimeChannelMessage(
             : params.subject,
         idempotencyKey: params.idempotencyKey,
       });
-      return { ok: true, channel, to, accountId };
+      const metadata = extractSendMetadata(outcome);
+      return {
+        ok: true,
+        channel,
+        to,
+        accountId: metadata.accountId ?? accountId,
+        conversationId: to,
+        messageId: metadata.messageId,
+        sessionKey: metadata.sessionKey,
+      };
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       if (channel !== "email" || !isMissingEmailTransportError(message)) {
@@ -213,28 +250,8 @@ export async function sendRuntimeChannelMessage(
     });
   }
 
-  const functionName = LEGACY_CHANNEL_SEND_FN[channel];
-  if (!functionName) {
-    return { ok: false, error: `channel '${channel}' has no supported send function` };
-  }
-  const channelRuntime = (api as unknown as {
-    runtime?: { channel?: Record<string, Record<string, unknown>> };
-  }).runtime?.channel?.[channel];
-  if (!channelRuntime) {
-    return { ok: false, error: `channel '${channel}' not available on this gateway build` };
-  }
-  const send = channelRuntime[functionName];
-  if (typeof send !== "function") {
-    return { ok: false, error: `'${functionName}' not exposed on api.runtime.channel.${channel}` };
-  }
-  try {
-    await (send as (to: string, text: string, options: Record<string, unknown>) => Promise<unknown>)(
-      to,
-      params.text,
-      { accountId: accountId ?? undefined, idempotencyKey: params.idempotencyKey },
-    );
-    return { ok: true, channel, to, accountId };
-  } catch (error) {
-    return { ok: false, error: error instanceof Error ? error.message : String(error) };
-  }
+  return {
+    ok: false,
+    error: `session-aware outbound runtime unavailable for channel '${channel}'`,
+  };
 }

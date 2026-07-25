@@ -86,9 +86,10 @@ export async function prepareOutboundMirrorRoute(params: {
         })
       : null;
   if (outboundRoute && params.agentId && !params.dryRun) {
+    const routeAgentId = outboundRoute.agentId ?? params.agentId;
     await params.ensureOutboundSessionEntry({
       cfg: params.cfg,
-      agentId: params.agentId,
+      agentId: routeAgentId,
       channel: params.channel,
       accountId: params.accountId,
       route: outboundRoute,
@@ -98,7 +99,7 @@ export async function prepareOutboundMirrorRoute(params: {
     params.actionParams.__sessionKey = outboundRoute.sessionKey;
   }
   if (params.agentId) {
-    params.actionParams.__agentId = params.agentId;
+    params.actionParams.__agentId = outboundRoute?.agentId ?? params.agentId;
   }
   return {
     resolvedThreadId,

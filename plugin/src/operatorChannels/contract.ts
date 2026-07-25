@@ -3,12 +3,12 @@
  *
  * Per-channel module that knows how to route an inbound operator reply
  * back to its pending operator_requests row. Each adapter owns the
- * quirks of its platform (Telegram binding, email reply-to, SMS body
+ * quirks of its platform (Telegram native Reply, email reply-to, SMS body
  * token, etc.) behind a common interface so the central plugin doesn't
  * have to special-case anything.
  *
  * See planning/operator-channel-return-paths/README.md for the full
- * design and rule order (token > binding > latest-pending > give up).
+ * design and rule order (exact reply > token > sole pending > give up).
  */
 
 import type { OperatorChannelTarget, OperatorRequest } from "../operatorChannel.js";
@@ -87,10 +87,6 @@ export interface OperatorChannelReturnAdapter {
   /**
    * Optional setup step called once per successful outbound send.
    *
-   * Telegram / WhatsApp / Discord / Signal / Slack / iMessage / LINE /
-   * Matrix use this to register a plugin-owned conversation binding so
-   * future inbound on the conversation flows through inbound_claim.
-   *
    * Email uses it to register a unique reply-to alias.
    *
    * SMS has no setup -- token in body is the binding.
@@ -112,12 +108,11 @@ export interface OperatorChannelReturnAdapter {
    * decide whether the event is a reply to one of OUR pending requests.
    *
    * Standard rule order (implement in the adapter as appropriate):
-   *   1. Token match -- #OP-<token> in content
-   *   2. Quote-reply / thread match -- replyToMessageId on our outbound
-   *   3. Binding match -- pre-registered plugin conversation binding
-   *   4. Latest-pending fallback -- exactly one pending on this
+   *   1. Quote-reply / thread match -- replyToMessageId on our outbound
+   *   2. Token match -- #OP-<token> in content
+   *   3. Sole-pending fallback -- exactly one pending on this
    *      channel+conversationId within a short window (default 1h)
-   *   5. Give up -- return { matched: false }
+   *   4. Give up -- return { matched: false }
    *
    * Adapters are free to skip rules that don't apply to their channel.
    */

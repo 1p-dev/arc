@@ -511,7 +511,7 @@ describe("flow runtime gateway", () => {
 
   it("sends messages through configured channel runtime tools", async () => {
     const run = createTestRun();
-    const api = makeApi();
+    const api = makeApi({ gatewayOutbound: true });
 
     const response = await api.call("flow.runtime.tools.call", {
       runId: run.id,
@@ -538,12 +538,10 @@ describe("flow runtime gateway", () => {
     expect(api.sentMessages[0]).toMatchObject({
       channel: "telegram",
       to: "555000123",
-      text: "SHA-256: abc123",
-      opts: {
-        accountId: "main",
-      },
+      content: "SHA-256: abc123",
+      accountId: "main",
     });
-    expect(typeof api.sentMessages[0].opts.idempotencyKey).toBe("string");
+    expect(typeof api.sentMessages[0].idempotencyKey).toBe("string");
   });
 
   it("sends email through the gateway's registered channel adapter", async () => {

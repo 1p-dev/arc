@@ -348,6 +348,20 @@ export async function dispatchReplyFromConfig(params: {
     | "plugin-bound-fallback-no-handler"
     | undefined;
 
+  // Unbound conversations still need a synchronous observation point before
+  // normal agent dispatch. Operator-request hooks use this to record an
+  // answer, then return handled:false so the message remains ordinary chat.
+  // A hook may claim only when it genuinely owns the conversation (for
+  // example, an active flow lock).
+  if (!pluginOwnedBinding && hookRunner?.hasHooks("inbound_claim")) {
+    const claim = await hookRunner.runInboundClaim(inboundClaimEvent, inboundClaimContext);
+    if (claim?.handled) {
+      markIdle("plugin_inbound_claim");
+      recordProcessed("completed", { reason: "plugin-inbound-claimed" });
+      return { queuedFinal: false, counts: dispatcher.getQueuedCounts() };
+    }
+  }
+
   if (pluginOwnedBinding) {
     touchConversationBindingRecord(pluginOwnedBinding.bindingId);
     logVerbose(

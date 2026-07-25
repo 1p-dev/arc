@@ -26,6 +26,7 @@ export type CanonicalInboundMessageHookContext = {
   accountId?: string;
   conversationId?: string;
   messageId?: string;
+  replyToMessageId?: string;
   senderId?: string;
   senderName?: string;
   senderUsername?: string;
@@ -95,6 +96,7 @@ export function deriveInboundMessageHookContext(
       ctx.MessageSid ??
       ctx.MessageSidFirst ??
       ctx.MessageSidLast,
+    replyToMessageId: ctx.ReplyToIdFull ?? ctx.ReplyToId,
     senderId: ctx.SenderId,
     senderName: ctx.SenderName,
     senderUsername: ctx.SenderUsername,
@@ -275,6 +277,7 @@ export function toPluginInboundClaimEvent(
       guildId: canonical.guildId,
       channelName: canonical.channelName,
       groupId: canonical.groupId,
+      replyToMessageId: canonical.replyToMessageId,
     },
   };
 }
@@ -294,6 +297,7 @@ export function toPluginMessageReceivedEvent(
       originatingChannel: canonical.originatingChannel,
       originatingTo: canonical.originatingTo,
       messageId: canonical.messageId,
+      replyToMessageId: canonical.replyToMessageId,
       senderId: canonical.senderId,
       senderName: canonical.senderName,
       senderUsername: canonical.senderUsername,
@@ -331,6 +335,7 @@ export function toInternalMessageReceivedContext(
       provider: canonical.provider,
       surface: canonical.surface,
       threadId: canonical.threadId,
+      replyToMessageId: canonical.replyToMessageId,
       senderId: canonical.senderId,
       senderName: canonical.senderName,
       senderUsername: canonical.senderUsername,

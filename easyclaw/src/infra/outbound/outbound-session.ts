@@ -25,11 +25,18 @@ import type { ChannelId } from "../../channels/plugins/types.js";
 import type { OpenClawConfig } from "../../config/config.js";
 import { recordSessionMetaFromInbound, resolveStorePath } from "../../config/sessions.js";
 import { isWhatsAppGroupJid, normalizeWhatsAppTarget } from "../../plugin-sdk/whatsapp-shared.js";
-import { buildAgentSessionKey, type RoutePeer } from "../../routing/resolve-route.js";
+import {
+  buildAgentSessionKey,
+  resolveAgentRoute,
+  type RoutePeer,
+} from "../../routing/resolve-route.js";
+import { DEFAULT_ACCOUNT_ID } from "../../routing/session-key.js";
 import { resolveThreadSessionKeys } from "../../routing/session-key.js";
 import type { ResolvedMessagingTarget } from "./target-resolver.js";
 
 export type OutboundSessionRoute = {
+  /** Agent that owns the canonical inbound session for this destination. */
+  agentId?: string;
   sessionKey: string;
   baseSessionKey: string;
   peer: RoutePeer;
@@ -957,10 +964,50 @@ export async function resolveOutboundSessionRoute(
   }
   const nextParams = { ...params, target };
   const resolver = OUTBOUND_SESSION_RESOLVERS[params.channel];
-  if (!resolver) {
-    return resolveFallbackSession(nextParams);
+  const route = resolver ? await resolver(nextParams) : resolveFallbackSession(nextParams);
+  if (!route) {
+    return null;
   }
-  return await resolver(nextParams);
+
+  // Outbound messages belong to the same session that a future inbound from
+  // this destination will use. This keeps proactive sends and replies in one
+  // conversation, even when the caller is a plugin or a different agent.
+  const inboundRoute = resolveAgentRoute({
+    cfg: params.cfg,
+    channel: params.channel,
+    accountId: params.accountId,
+    peer: route.peer,
+  });
+  let canonicalBaseSessionKey = inboundRoute.sessionKey;
+
+  // Telegram deliberately isolates named-account DMs when no explicit route
+  // binding exists. Mirror the inbound special case so proactive messages do
+  // not land in agent:main:main while the reply lands in an account peer key.
+  if (
+    params.channel === "telegram" &&
+    route.chatType === "direct" &&
+    inboundRoute.accountId !== DEFAULT_ACCOUNT_ID &&
+    inboundRoute.matchedBy === "default"
+  ) {
+    canonicalBaseSessionKey = buildAgentSessionKey({
+      agentId: inboundRoute.agentId,
+      channel: "telegram",
+      accountId: inboundRoute.accountId,
+      peer: route.peer,
+      dmScope: "per-account-channel-peer",
+      identityLinks: params.cfg.session?.identityLinks,
+    }).toLowerCase();
+  }
+
+  const threadSuffix = route.sessionKey.startsWith(route.baseSessionKey)
+    ? route.sessionKey.slice(route.baseSessionKey.length)
+    : "";
+  return {
+    ...route,
+    agentId: inboundRoute.agentId,
+    baseSessionKey: canonicalBaseSessionKey,
+    sessionKey: `${canonicalBaseSessionKey}${threadSuffix}`,
+  };
 }
 
 export async function ensureOutboundSessionEntry(params: {
@@ -970,8 +1017,9 @@ export async function ensureOutboundSessionEntry(params: {
   accountId?: string | null;
   route: OutboundSessionRoute;
 }): Promise<void> {
+  const agentId = params.route.agentId ?? params.agentId;
   const storePath = resolveStorePath(params.cfg.session?.store, {
-    agentId: params.agentId,
+    agentId,
   });
   const ctx: MsgContext = {
     From: params.route.from,

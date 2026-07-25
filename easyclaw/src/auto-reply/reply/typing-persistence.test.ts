@@ -81,6 +81,24 @@ describe("typing persistence bug fix", () => {
     expect(onCleanupSpy).toHaveBeenCalledTimes(1);
   });
 
+  it("keeps pulsing beyond the former two-minute ceiling while the run is active", async () => {
+    controller = createTypingController({
+      onReplyStart: onReplyStartSpy,
+      onCleanup: onCleanupSpy,
+      typingIntervalSeconds: 6,
+      typingTtlMs: 10 * 60_000,
+    });
+
+    await controller.startTypingLoop();
+    await vi.advanceTimersByTimeAsync(2 * 60_000 + 6_000);
+
+    expect(onReplyStartSpy.mock.calls.length).toBeGreaterThan(20);
+    expect(onCleanupSpy).not.toHaveBeenCalled();
+    controller.markRunComplete();
+    controller.markDispatchIdle();
+    expect(onCleanupSpy).toHaveBeenCalledTimes(1);
+  });
+
   it("returns an inert controller when typing callbacks are absent", async () => {
     const inert = createTypingController({});
 

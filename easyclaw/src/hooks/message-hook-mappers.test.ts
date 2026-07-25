@@ -30,6 +30,7 @@ function makeInboundCtx(overrides: Partial<FinalizedMsgContext> = {}): Finalized
     OriginatingTo: "telegram:chat:456",
     AccountId: "acc-1",
     MessageSid: "msg-1",
+    ReplyToId: "msg-0",
     SenderId: "sender-1",
     SenderName: "User One",
     SenderUsername: "userone",
@@ -52,6 +53,7 @@ describe("message hook mappers", () => {
     expect(canonical.channelId).toBe("telegram");
     expect(canonical.conversationId).toBe("telegram:chat:456");
     expect(canonical.messageId).toBe("msg-1");
+    expect(canonical.replyToMessageId).toBe("msg-0");
     expect(canonical.isGroup).toBe(true);
     expect(canonical.groupId).toBe("telegram:chat:456");
     expect(canonical.guildId).toBe("guild-1");
@@ -81,6 +83,7 @@ describe("message hook mappers", () => {
       timestamp: 1710000000,
       metadata: expect.objectContaining({
         messageId: "msg-1",
+        replyToMessageId: "msg-0",
         senderName: "User One",
         threadId: 42,
       }),
@@ -96,6 +99,7 @@ describe("message hook mappers", () => {
       metadata: expect.objectContaining({
         senderUsername: "userone",
         senderE164: "+15551234567",
+        replyToMessageId: "msg-0",
       }),
     });
   });
