@@ -17,7 +17,7 @@ REPEAT, if you see a keyword here LOAD THE ROUTE. DO NOT IMPROVISE, agentic syst
 
 - Produce / change / automate anything (write / build / fix / refactor / deploy / configure / plan / coordinate, or modify any platform primitive — a skill, flow, trigger, agent, credential, memory) → `work-router`.
 - Something on the platform is broken / missing / weird — a chat is gone, login or a page won't load, "it's not working", "I can't find my chat" → load `heal` before guessing or proposing a fix.
-- A serious problem or platform issue the user wants raised to a person — `heal` can't fix it, or they explicitly want it reported to support → load `bug-report` to capture a clear report and submit it (no diagnosis, no promises).
+- An unresolved Easy platform fault or an Easy feature request needs a person → load `bug-report`. Ordinary help and third-party restrictions stay with the local Easy agent.
 - Coding — write / build / test / debug / lint / scaffold (or "use claw / clawcode / claude code / codex") → load `coding-router`, even if you'll hand the code to a worker/helper; it triages the work (bounded coding inline with a coding model, or a specialised harness like Claude Code / Codex for advanced work), makes sure the user is told and gets to choose, and sets the spawn's `taskType: "coding"` so a delegated coding worker gets a coding model.
 - Scheduling / reminder / "remind me" / "every…" / watch a file / poll an API / webhook → `schedule-router`; it picks the lane (precise scheduled task, ambient pass, or watcher) and points to the detail skill.
 - Reach a person — send / email / message / notify / DM, or set up a channel (Telegram / Slack / WhatsApp / email) → `comms-router`.
