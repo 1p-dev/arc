@@ -1,10 +1,10 @@
 import { randomUUID } from "crypto";
 import * as path from "path";
 import { JobCreateInput, COORDINATOR_AGENT_ID } from "../tool-schemas.js";
-import { listJobs, saveJob, insertRun, saveTasks, appendActivity, buildActivity } from "../registry.js";
+import { listJobs, saveJob, insertRun, updateRun } from "../registry.js";
 import { initLocalWorkspace, jobDirInWorkspace } from "../workspace.js";
 import { resolveWorkspaceIdForLocalPathSync } from "../coordination-context.js";
-import type { Job, Run, Task, SandboxConfig, WorkspaceRef } from "../types.js";
+import type { Job, Run, SandboxConfig, WorkspaceRef } from "../types.js";
 import { linkEntity } from "../projects.js";
 import { resolveProjectDefaultWorkspace } from "../project-setup.js";
 import { requireWorkspaceAccess } from "../workspace-access.js";
@@ -101,17 +101,34 @@ export function resolveJobCreatedBySession(
   return callerSessionKey;
 }
 
+export type StartJobCoordinator = (params: {
+  requesterSessionKey: string;
+  task: string;
+  agentId: string;
+  sessionKey: string;
+  label: string;
+  cleanup: "keep";
+  expectsCompletionMessage: false;
+  suppressCompletionAnnounce: true;
+  inputProvenance: {
+    kind: "job_create";
+    sourceSessionKey: string;
+    sourceTool: "job_create";
+  };
+}) => Promise<{ runId: string; childSessionKey: string }>;
+
 export function createJobCreateTool(
   callerAgentId?: string,
   callerSessionKey?: string,
   maxSpawnDepth?: number,
   createdBySessionKey?: string,
+  startCoordinator?: StartJobCoordinator,
 ) {
   return {
     name: "job_create",
     label: "Create Job",
     description:
-      "Create a new job. By default also creates a run (set autoRun: false to skip). When workspaces is omitted, the job uses the single resolved Project's default Workspace. An explicit local Workspace wins when it is registered and the caller has manage access in that Project. If the Workspace or Project default is unavailable, creation stops before writing anything and explains how to repair it.",
+      "Create a new job. By default, creates a run and durably starts its coordinator in the same tool call (set autoRun: false to create without running). When workspaces is omitted, the job uses the single resolved Project's default Workspace. An explicit local Workspace wins when it is registered and the caller has manage access in that Project. If the Workspace or Project default is unavailable, creation stops before writing anything and explains how to repair it.",
     parameters: JobCreateInput,
     async execute(_id: string, params: Record<string, unknown>) {
       const input = params as {
@@ -133,6 +150,30 @@ export function createJobCreateTool(
         project_id?: string;
       };
       const metadata = buildJobMetadata(input);
+      const autoRun = input.autoRun !== false;
+      const MIN_SPAWN_DEPTH = 2;
+      if (autoRun && maxSpawnDepth !== undefined && maxSpawnDepth < MIN_SPAWN_DEPTH) {
+        return {
+          content: [{
+            type: "text",
+            text: JSON.stringify({
+              error: "coordinator_spawn_depth_unavailable",
+              message: `Job delegation requires agents.defaults.subagents.maxSpawnDepth >= ${MIN_SPAWN_DEPTH} in the gateway config (currently ${maxSpawnDepth}). No job was created.`,
+            }),
+          }],
+        };
+      }
+      if (autoRun && (!callerSessionKey || !startCoordinator)) {
+        return {
+          content: [{
+            type: "text",
+            text: JSON.stringify({
+              error: "coordinator_start_unavailable",
+              message: "The coordinator runtime is unavailable, so no job was created.",
+            }),
+          }],
+        };
+      }
       let projectIds: string[];
       try {
         projectIds = resolveCreationProjectIds({ projectId: input.project_id, sessionKey: callerSessionKey });
@@ -326,26 +367,9 @@ export function createJobCreateTool(
       await saveJob(job);
       linkEntity("job", id, projectIds);
 
-      const autoRun = input.autoRun !== false;
-
       if (!autoRun) {
         return {
           content: [{ type: "text", text: JSON.stringify({ ...job, coordinationSessionKey }, null, 2) }],
-        };
-      }
-
-      // Auto-create a run and return the coordinator spawn prompt
-      const MIN_SPAWN_DEPTH = 2;
-      if (maxSpawnDepth !== undefined && maxSpawnDepth < MIN_SPAWN_DEPTH) {
-        return {
-          content: [{
-            type: "text",
-            text: JSON.stringify({
-              ...job,
-              coordinationSessionKey,
-              autoRunError: `Job delegation requires agents.defaults.subagents.maxSpawnDepth >= ${MIN_SPAWN_DEPTH} in the gateway config (currently ${maxSpawnDepth}). Job created but run not started.`,
-            }, null, 2),
-          }],
         };
       }
 
@@ -391,22 +415,73 @@ export function createJobCreateTool(
         `Instruction: ${job.description}`,
       ].join("\n");
 
+      let coordinatorStart: Awaited<ReturnType<StartJobCoordinator>>;
+      try {
+        coordinatorStart = await startCoordinator!({
+          requesterSessionKey: callerSessionKey!,
+          task: suggestedTask,
+          agentId: job.team.coordinator.agentId,
+          sessionKey: runSessionKey,
+          label: job.title,
+          cleanup: "keep",
+          expectsCompletionMessage: false,
+          suppressCompletionAnnounce: true,
+          inputProvenance: {
+            kind: "job_create",
+            sourceSessionKey: callerSessionKey!,
+            sourceTool: "job_create",
+          },
+        });
+        if (coordinatorStart.childSessionKey !== runSessionKey) {
+          throw new Error("The coordinator started in an unexpected session.");
+        }
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        await updateRun(run.id, {
+          status: "failed",
+          summary: `Coordinator start failed: ${message}`,
+        });
+        const details = {
+          status: "error",
+          error: "coordinator_start_failed",
+          message,
+          jobId: job.id,
+          runId: run.id,
+          coordinatorSessionKey: runSessionKey,
+          coordinationSessionKey: runSessionKey,
+          sessionKey: runSessionKey,
+        };
+        return {
+          content: [{ type: "text", text: JSON.stringify(details) }],
+          details,
+          isError: true,
+        };
+      }
+
       const summary = [
         `Job "${job.title}" created (ID: ${job.id}).`,
         `Run ${run.id} is active.`,
-        "",
-        "Next step: call teammate with:",
-        `  action: "start"`,
-        `  agentId: "${job.team.coordinator.agentId}"`,
-        `  sessionKey: "${runSessionKey}"`,
-        `  message: <the suggestedTask value below>`,
+        `Coordinator accepted in ${runSessionKey}.`,
       ].join("\n");
+
+      const details = {
+        status: "accepted",
+        jobId: job.id,
+        runId: run.id,
+        coordinatorRunId: coordinatorStart.runId,
+        coordinatorAgentId: job.team.coordinator.agentId,
+        coordinatorSessionKey: runSessionKey,
+        coordinationSessionKey: runSessionKey,
+        sessionKey: runSessionKey,
+        suggestedTask,
+      };
 
       return {
         content: [
           { type: "text", text: summary },
-          { type: "text", text: JSON.stringify({ coordinatorAgentId: job.team.coordinator.agentId, runId: run.id, coordinationSessionKey: runSessionKey, suggestedTask, sessionKey: runSessionKey, nextTool: "teammate", nextAction: "start" }) },
+          { type: "text", text: JSON.stringify(details) },
         ],
+        details,
       };
     },
   };

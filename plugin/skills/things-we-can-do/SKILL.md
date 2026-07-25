@@ -54,7 +54,7 @@ Not every agent does every category. The wrong agent will struggle, take longer,
 | Job creation and caller-side lifecycle | **any trusted main, coordinator or worker**, following `nano-jobs` |
 | Tasks, scoped skill work and secure credential capture/use/owner grants | **any trusted main, coordinator or worker**, following the relevant router and effective tool policy |
 | Platform administration -- agent / flow creation, channels, platform config, cross-workspace changes | **main** |
-| Coordinated multi-agent work | a **coordinator** started via `job_create` + the returned `teammate(action:"start")` call |
+| Coordinated multi-agent work | a **coordinator** started atomically by `job_create` |
 | Code, builds, refactors, tests | **coder** worker |
 | Writing, docs, articles, CVs | **writer** worker |
 | Visual design, UI, creative output | **designer** worker |

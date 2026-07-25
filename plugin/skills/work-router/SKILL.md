@@ -229,7 +229,7 @@ The work has multiple distinct parts, benefits from planning, or needs more than
 1. Search for an equivalent open job before creating another.
 2. Call `job_create` with a clear title and description. Leave `members: []` so the coordinator assigns agents. It inherits this chat's Project; if the operator names another Project and you can resolve it, pass its id or exact name as `project_id`.
 3. If the operator asked to plan together, set `config.requirePlanning: true`.
-4. Keep `autoRun` at its default. Follow the response's `teammate(action: "start", agentId, sessionKey, message)` instruction exactly to start the coordinator. Do not call `job_run` for the initial run.
+4. Keep `autoRun` at its default. `job_create` creates the initial Run, sends the full brief and starts its coordinator atomically. Treat only `status: "accepted"` as started; on an error, tell the operator that no background work is running. Do not call `job_run` for the initial run.
 5. Return control to the operator. The coordinator takes over and reports back to this originating session.
 
 **More work on a job that already exists (follow-up / revision)?** Do not create a new job or run. Call `job_run` with `resumeRunId` set to the existing run from `job_status`; its original coordinator continues in the same run, Workspace and report. Start a new run only for a genuinely separate batch.

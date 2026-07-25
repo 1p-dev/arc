@@ -15,6 +15,7 @@ import { registerHttpRoutes } from "./src/register/http-routes.js";
 // Hooks
 import { installAgentBootstrapHook } from "./src/hooks/agent-bootstrap.js";
 import { installSilentExitReminderHook } from "./src/silent-exit-reminder.js";
+import { installUnattendedPromiseGuard } from "./src/unattended-promise-guard.js";
 import { installLlmCaptureHooks } from "./src/hooks/llm-capture.js";
 import { installPassthroughHook } from "./src/hooks/passthrough.js";
 import { installSessionIndexHooks } from "./src/hooks/session-index-hooks.js";
@@ -256,6 +257,10 @@ const teamOrchestration = {
 
     // agent:bootstrap hook moved to src/hooks/agent-bootstrap.ts.
     installAgentBootstrapHook(api);
+
+    // Keep user-facing background-work claims tied to a coordinator or helper
+    // turn that the gateway durably accepted during this conversation turn.
+    installUnattendedPromiseGuard(api);
 
     // subagent_ended hook: nudge a worker that ended its run without
     // closing a claimed task (silent-exit recovery). Reuses the

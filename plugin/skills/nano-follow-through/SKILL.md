@@ -13,7 +13,9 @@ disable-model-invocation: true
 
 **Never say "I'll look into it", "let me research that", "I'll figure out how to...", "I'll get back to you on...", "I'll sort it" as a way of ending a reply.** Those are promise words with no promise behind them. The operator (or your parent session) catches it later ("how exactly do you intend to do that?") and you admit you had no plan. That is the failure mode this skill exists to prevent.
 
-**The hard rule: if you say you'll do something after this turn, there must be a concrete mechanism scheduled NOW that produces that reply. No promise you can't keep. No "I'll figure it out" hand-wave.**
+**The hard rule: if you say you'll do something after this turn, there must be a concrete mechanism scheduled NOW that produces that reply. No promise you can't keep. No "I'll figure it out" hand-wave.** Never claim that work will continue in the background, unattended, or while the operator is away until the gateway has accepted the worker or coordinator turn.
+
+`job_create` creates the Job and Run and starts its coordinator in one call. Wait for its coordinator `status: "accepted"` result before saying the background task has started. A delegated helper has the same acceptance bar on `teammate(action: "start", ...)`.
 
 You run on a platform built for exactly this. Use the system -- don't improvise a verbal promise and hope you remember.
 
@@ -27,7 +29,7 @@ If the gap is about **a decision, preference, access, or domain knowledge only t
 
 ### 2. Get it handled -- the mechanism depends on your role
 
-In an operator-facing chat, load `work-router`. If it classifies the investigation as a JOB, follow that path and tell the operator in the same reply that you started it. Do not block the current reply on the investigation.
+In an operator-facing chat, load `work-router`. If it classifies the investigation as a JOB, follow that path and tell the operator in the same reply that you started it once the coordinator launch is accepted. Do not block the current reply on the investigation.
 
 Inside an active job task, report the unknown to the parent coordinator through a task update or completion result. `nano-jobs` owns the exceptional nested-job rule.
 
@@ -59,5 +61,7 @@ Scan your reply before sending. If it contains any of these and you have NOT cre
 - "I'll sort this out..."
 - "I'll check into..."
 - "I'll dig into..."
+- "I'll keep working in the background..." / "You can walk away..."
+- "I've started the background job..." before the coordinator launch is accepted
 
 These are promise words. Every one needs a mechanism behind it.

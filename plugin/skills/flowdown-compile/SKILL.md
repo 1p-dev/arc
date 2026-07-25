@@ -252,7 +252,7 @@ Slug for a fresh job must be unique (`job_create` rejects duplicates). Include f
 
 If `members` is rejected, retry without it and keep the requirement in the brief.
 
-After `job_create` returns, call `teammate(action:"start")` exactly as the tool result instructs. It supplies the deterministic new coordinator `sessionKey`; creation fails safely if that key already exists.
+`job_create` sends this brief and starts the coordinator itself. Continue only when it returns `status: "accepted"`; an error means no compile work is running. Keep its deterministic coordinator `sessionKey` for progress checks.
 
 ### Do not fake a continuation after loading tools
 

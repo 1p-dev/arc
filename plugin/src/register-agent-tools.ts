@@ -230,6 +230,7 @@ export function registerAgentTools(api: OpenClawPluginApi): void {
       ctx.sessionKey,
       ctx.config?.agents?.defaults?.subagents?.maxSpawnDepth,
       resolveJobCreatedBySession(ctx.sessionKey, ctx.teamChat?.record),
+      (params) => api.runtime.subagent.spawn(params),
     ),
   );
   api.registerTool((_ctx: any) => createJobListTool());

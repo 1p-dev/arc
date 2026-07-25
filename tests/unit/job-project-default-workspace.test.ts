@@ -2,13 +2,13 @@ import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { closeEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/database.js";
 import { closeDb, setDbPathForTests } from "../../plugin/src/db.js";
 import { createProject, setProjectLink } from "../../plugin/src/projects.js";
 import { createProvisionedProject } from "../../plugin/src/project-setup.js";
-import { listJobs } from "../../plugin/src/registry.js";
+import { listJobs, listRuns } from "../../plugin/src/registry.js";
 import {
   createJobCreateTool,
   resolveJobCreatedBySession,
@@ -57,6 +57,76 @@ describe("job completion origin", () => {
 });
 
 describe("job Project default Workspace", () => {
+  it("creates the run and starts its coordinator in one tool call", async () => {
+    const setup = await createProvisionedProject({ name: "Atomic start" });
+    const callerSessionKey = "agent:main:aa:atomic-job";
+    const startCoordinator = vi.fn(async (params: { sessionKey?: string }) => ({
+      runId: "coordinator-runtime-run",
+      childSessionKey: params.sessionKey!,
+    }));
+
+    const result = await createJobCreateTool(
+      "main",
+      callerSessionKey,
+      2,
+      callerSessionKey,
+      startCoordinator,
+    ).execute("tool-atomic", {
+      title: "Prepare launch",
+      description: "Prepare and verify the launch.",
+      project_id: setup.project.id,
+    });
+
+    expect(startCoordinator).toHaveBeenCalledOnce();
+    expect(startCoordinator).toHaveBeenCalledWith(expect.objectContaining({
+      requesterSessionKey: callerSessionKey,
+      agentId: "coordinator",
+      sessionKey: expect.stringMatching(/^agent:coordinator:subagent:job-/),
+      task: expect.stringContaining("Instruction: Prepare and verify the launch."),
+      label: "Prepare launch",
+      cleanup: "keep",
+      expectsCompletionMessage: false,
+      suppressCompletionAnnounce: true,
+    }));
+    expect((result as any).details).toMatchObject({
+      status: "accepted",
+      coordinatorRunId: "coordinator-runtime-run",
+      coordinatorSessionKey: expect.stringMatching(/^agent:coordinator:subagent:job-/),
+      coordinationSessionKey: expect.stringMatching(/^agent:coordinator:subagent:job-/),
+      sessionKey: expect.stringMatching(/^agent:coordinator:subagent:job-/),
+    });
+    expect(result.content.map((item) => item.text).join("\n")).not.toContain("Next step");
+  });
+
+  it("reports coordinator launch failure and marks the persisted run failed", async () => {
+    const setup = await createProvisionedProject({ name: "Failed start" });
+    const startCoordinator = vi.fn(async () => {
+      throw new Error("coordinator unavailable");
+    });
+
+    const result = await createJobCreateTool(
+      "main",
+      "agent:main:aa:failed-start-job",
+      2,
+      "agent:main:aa:failed-start-job",
+      startCoordinator,
+    ).execute("tool-failed", {
+      title: "Cannot launch",
+      description: "This coordinator launch will fail.",
+      project_id: setup.project.id,
+    });
+
+    expect((result as any).details).toMatchObject({
+      status: "error",
+      error: "coordinator_start_failed",
+    });
+    expect(result.content.map((item) => item.text).join("\n")).toContain("coordinator unavailable");
+    expect((await listRuns((await listJobs())[0].id))[0]).toMatchObject({
+      status: "failed",
+      summary: expect.stringContaining("coordinator unavailable"),
+    });
+  });
+
   it("uses the resolved Project default when no Workspace is supplied", async () => {
     const setup = await createProvisionedProject({ name: "Delivery" });
     const result = await createJobCreateTool("main", "agent:main:aa:new-job").execute("tool", {
