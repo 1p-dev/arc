@@ -18,6 +18,7 @@ import {
   resolveOllamaCompatNumCtxEnabled,
   resolvePromptBuildHookResult,
   resolvePromptModeForSession,
+  resolveToolsLoadContinuationResumeTask,
   stripSessionsYieldArtifacts,
   shouldInjectOllamaCompatNumCtx,
   decodeHtmlEntitiesInObject,
@@ -165,6 +166,20 @@ describe("resolveEngramPromptBuildResult", () => {
 });
 
 describe("sessions_yield helpers", () => {
+  it.each([
+    { trigger: "heartbeat", expected: "Check scheduled state" },
+    { trigger: "cron", expected: "Check scheduled state" },
+    { trigger: "user", expected: undefined },
+    { trigger: undefined, expected: undefined },
+  ])("resolves transient tools_load task for $trigger", ({ trigger, expected }) => {
+    expect(
+      resolveToolsLoadContinuationResumeTask({
+        trigger,
+        prompt: "  Check scheduled state  ",
+      }),
+    ).toBe(expected);
+  });
+
   it("builds a hidden follow-up context note", () => {
     expect(buildSessionsYieldContextMessage("Waiting for subagent")).toContain(
       "Waiting for subagent",

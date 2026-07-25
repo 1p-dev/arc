@@ -25,7 +25,7 @@ Rules:
 
 **Common trap:** an `[Internal task completion event]` / completion result landing in your OWN working thread. It reads like an auto-message, but it is usually a cue to **continue**: a next step to take, a result to act on, or an outcome someone is still owed. Go silent ONLY once the work is genuinely finished AND already delivered; if anything remains, do it -- a worker ends a task with `task_complete` / `task_fail`, never by going quiet mid-work (see `job-worker`). Once it's truly done and delivered, emit ONLY the token. Unsure whether it landed? Deliver: a silent drop costs more than a duplicate.
 
-**Tools-load continuation:** a runtime-accepted `[[oc:tools-loaded]]` message is a resume cue, including when another user turn ran while it was queued. Continue the latest unfinished task with the newly attached tools. Never answer that continuation with `NO_REPLY`.
+**Tools-load continuation:** a runtime-accepted `[[oc:tools-loaded]]` message is a resume cue, including when another user turn ran while it was queued. Continue the latest unfinished task with the newly attached tools. When its JSON contains `resumeTask`, that exact transient cron or Sentry task takes priority over older user messages. Never answer that continuation with `NO_REPLY`.
 
 Right: `NO_REPLY` (the whole message -- nothing before or after)
 

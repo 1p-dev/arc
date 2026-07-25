@@ -239,6 +239,20 @@ type SessionYieldTriggerOptions = {
   source?: string;
 };
 
+type SessionYieldTriggerResult = {
+  resumeTask?: string;
+};
+
+export function resolveToolsLoadContinuationResumeTask(params: {
+  trigger?: string;
+  prompt: string;
+}): string | undefined {
+  if (params.trigger !== "heartbeat" && params.trigger !== "cron") {
+    return undefined;
+  }
+  return params.prompt.trim() || undefined;
+}
+
 // Persist a hidden context reminder so the next turn knows why the runner stopped.
 export function buildSessionsYieldContextMessage(message: string): string {
   return `${message}\n\n[Context: The previous turn ended intentionally via sessions_yield while waiting for a follow-up event.]`;
@@ -2512,11 +2526,18 @@ export async function runEmbeddedAttempt(
         const g = globalThis as Record<string, unknown>;
         const registry = (g.__g1_sessionYieldTriggers ??= new Map()) as Map<
           string,
-          (message?: string, options?: SessionYieldTriggerOptions) => void
+          (
+            message?: string,
+            options?: SessionYieldTriggerOptions,
+          ) => SessionYieldTriggerResult | void
         >;
-        const trigger = (message?: string, options?: SessionYieldTriggerOptions) => {
+        const resumeTask = resolveToolsLoadContinuationResumeTask(params);
+        const trigger = (
+          message?: string,
+          options?: SessionYieldTriggerOptions,
+        ): SessionYieldTriggerResult | void => {
           if (yieldDetected) {
-            return;
+            return resumeTask ? { resumeTask } : undefined;
           }
           yieldDetected = true;
           yieldMessage = message ?? "Tools loaded — continuing with the new tools attached.";
@@ -2530,6 +2551,7 @@ export async function runEmbeddedAttempt(
           queueYieldInterruptForSession?.();
           runAbortController.abort("sessions_yield");
           abortSessionForYield?.();
+          return resumeTask ? { resumeTask } : undefined;
         };
         const keys = Array.from(
           new Set([params.sessionKey, sandboxSessionKey].filter((k): k is string => !!k)),

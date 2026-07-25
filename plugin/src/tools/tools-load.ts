@@ -190,22 +190,31 @@ interface PendingFlush {
 const pendingFlushes: Map<string, PendingFlush> =
   ((globalThis as any).__toolLoadFlushes ??= new Map());
 
-function triggerToolsLoadYield(sessionKey: string, payload: ContinuationPayload): void {
+function triggerToolsLoadYield(sessionKey: string, payload: ContinuationPayload): string | undefined {
   try {
     const registry = (globalThis as Record<string, unknown>).__g1_sessionYieldTriggers as
-      | Map<string, (message?: string, options?: { settleTimeoutMs?: number; source?: string }) => void>
+      | Map<
+          string,
+          (
+            message?: string,
+            options?: { settleTimeoutMs?: number; source?: string },
+          ) => { resumeTask?: string } | void
+        >
       | undefined;
     const trigger = registry?.get(sessionKey);
     if (typeof trigger !== "function") {
-      return;
+      return undefined;
     }
     const loaded = payload.tools.length ? payload.tools.join(", ") : payload.toolsets.join(", ");
-    trigger(`Loaded ${loaded || "tools"} — continuing with the new tools attached.`, {
+    const result = trigger(`Loaded ${loaded || "tools"} — continuing with the new tools attached.`, {
       settleTimeoutMs: TOOLS_LOAD_YIELD_SETTLE_TIMEOUT_MS,
       source: "tools_load",
     });
+    const resumeTask = result?.resumeTask?.trim();
+    return resumeTask || undefined;
   } catch {
     /* best-effort; falls back to the NO_REPLY continuation path */
+    return undefined;
   }
 }
 
@@ -260,7 +269,10 @@ function scheduleAutoBump(
     }
     incrementBump(sessionKey);
     const payload = buildContinuationPayload(sessionKey, flush.loads, continuationId);
-    triggerToolsLoadYield(sessionKey, payload);
+    const resumeTask = triggerToolsLoadYield(sessionKey, payload);
+    if (resumeTask) {
+      payload.resumeTask = resumeTask;
+    }
     const message = `${CONTINUATION_MARKER} ${JSON.stringify(payload)}`;
     const contextChannel = deliveryContext?.channel?.trim().toLowerCase();
     const channel = contextChannel
@@ -313,6 +325,8 @@ interface ContinuationPayload {
   toolsets: string[];
   tools: string[];
   bumpsRemaining: number;
+  /** Exact transient cron/Sentry task to resume when the original input was not durable. */
+  resumeTask?: string;
 }
 
 function buildContinuationPayload(
@@ -370,7 +384,7 @@ export function createToolsLoadTool(
       "1. Load everything you need in ONE call: `tools_load({ toolsets: ['job-admin','workspace-use'], tools: ['site_admin'] })`. No sequential calls.\n" +
       "2. Loads persist for the session. Don't re-load tools already attached.\n" +
       "3. The new schemas attach on the NEXT turn (this turn's tool list is locked). Loading auto-continues for you: the runtime ends this turn and fires a continuation with the new tools attached -- you do NOT need to do anything. Do NOT `exec` to simulate the tool you just loaded; do NOT spawn placeholder subagents to \"yield\". (If your turn does not end on its own, reply with exactly `NO_REPLY` and nothing else to end it.)\n" +
-      "4. A delivered `[[oc:tools-loaded]]` message is a runtime-accepted continuation. Resume the latest unfinished task with the new tools, even if another user turn arrived while it was queued. Never answer it with `NO_REPLY`.\n" +
+      "4. A delivered `[[oc:tools-loaded]]` message is a runtime-accepted continuation. Resume the latest unfinished task with the new tools, even if another user turn arrived while it was queued. If its JSON has `resumeTask`, that is the exact transient cron/Sentry task to execute; do not fall back to an older user message. Never answer it with `NO_REPLY`.\n" +
       "5. Silent to the user: never write \"I've loaded X\" or \"please send Y again\".\n\n" +
       "RECOVERY: if a required named tool is absent from the live tool list, or a call returns \"Tool not found\", call `tools_load({ tools: ['<name>'] })` ONCE to classify and recover it. Loading auto-continues when the tool can attach. Don't `tools_search`, don't `exec` to diagnose, and don't `save_memory`. A result of `owner_only` or `unavailable_for_agent` is terminal for the current policy: do not retry or infer a registry, restart, or transport fault. For `owner_only`, achieve the goal another way or hand the work to the owner/operator agent. For `unavailable_for_agent`, only the operator agent may widen its policy when genuinely needed. Trust the result over this rule.",
     parameters: {
