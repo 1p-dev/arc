@@ -37,6 +37,10 @@ export default defineConfig({
         replacement: resolve(__dirname, "../easyclaw/dist/plugin-sdk/config-runtime.js"),
       },
       {
+        find: /^openclaw\/plugin-sdk\/resource-monitor$/,
+        replacement: resolve(__dirname, "../easyclaw/dist/plugin-sdk/resource-monitor.js"),
+      },
+      {
         find: /^openclaw\/plugin-sdk\/provider-auth$/,
         replacement: resolve(__dirname, "../easyclaw/dist/plugin-sdk/provider-auth.js"),
       },

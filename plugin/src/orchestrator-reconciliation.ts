@@ -24,6 +24,7 @@ export function hasProgressAfter(
   since: string | undefined,
   tasks: Task[],
   activities: TaskActivity[],
+  runs: Run[] = [],
 ): boolean {
   if (!since) return false;
   const sinceMs = new Date(since).getTime();
@@ -31,12 +32,14 @@ export function hasProgressAfter(
 
   if (
     tasks.some((task) => {
-      const timestamp = task.completedAt ?? task.claimedAt;
-      return timestamp ? new Date(timestamp).getTime() > sinceMs : false;
+      const timestamps = [task.createdAt, task.claimedAt, task.completedAt];
+      return timestamps.some((timestamp) => timestamp && new Date(timestamp).getTime() > sinceMs);
     })
   ) {
     return true;
   }
+
+  if (runs.some((run) => new Date(run.createdAt).getTime() > sinceMs)) return true;
 
   return activities.some((activity) => new Date(activity.timestamp).getTime() > sinceMs);
 }

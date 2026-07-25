@@ -22,6 +22,7 @@
 
 import { randomUUID } from "node:crypto";
 
+import { withJobLock } from "../job-mutex.js";
 import { getJob, saveJob } from "../registry.js";
 import { getTaggedLogger } from "../log.js";
 
@@ -73,31 +74,38 @@ export function createJobRequestInputTool(subagentRun?: SubagentRunFn) {
         summary: string;
         questions: string[];
       };
-      const job = await getJob(jobId);
-      if (!job) {
-        return err("not_found", `Job ${jobId} not found.`);
-      }
       const qs = Array.isArray(questions) ? questions.filter((q) => typeof q === "string" && q.trim()) : [];
       if (qs.length === 0) {
         return err("missing_questions", "Provide at least one specific operator question with concrete choices.");
       }
 
-      const callingSession = job.createdBySession || undefined;
-      job.orchestrator = {
-        ...job.orchestrator,
-        pendingReview: {
-          summary,
-          questions: qs,
-          requestedAt: new Date().toISOString(),
-          callingSession,
-        },
-        // Clear any in-flight resume bookkeeping so the orchestrator doesn't
-        // fight the pending-review state.
-        needsResume: false,
-        needsResumeReason: undefined,
-      };
-      job.updatedAt = new Date().toISOString();
-      await saveJob(job);
+      const transition = await withJobLock(jobId, async () => {
+        const job = await getJob(jobId);
+        if (!job) return { error: "not_found" as const };
+
+        const callingSession = job.createdBySession || undefined;
+        job.orchestrator = {
+          ...job.orchestrator,
+          pendingReview: {
+            summary,
+            questions: qs,
+            requestedAt: new Date().toISOString(),
+            callingSession,
+          },
+          // Clear any in-flight resume bookkeeping so the orchestrator doesn't
+          // fight the pending-review state.
+          needsResume: false,
+          needsResumeReason: undefined,
+          needsResumeSince: undefined,
+        };
+        job.updatedAt = new Date().toISOString();
+        await saveJob(job);
+        return { job, callingSession };
+      });
+      if ("error" in transition) {
+        return err("not_found", `Job ${jobId} not found.`);
+      }
+      const { job, callingSession } = transition;
       log.info(
         { evt: "job-pending-review", job: jobId, calling: callingSession ?? "(none)" },
         summary,
@@ -171,38 +179,41 @@ export function createJobProvideInputTool(subagentRun?: SubagentRunFn) {
     parameters: JobProvideInputInput,
     async execute(_id: string, params: Record<string, unknown>) {
       const { jobId, answer } = params as { jobId: string; answer: string };
-      const job = await getJob(jobId);
-      if (!job) {
-        return err("not_found", `Job ${jobId} not found.`);
-      }
-      const pending = job.orchestrator?.pendingReview;
-      if (!pending) {
-        return err("not_pending", `Job ${jobId} is not awaiting operator input.`);
-      }
+      const transition = await withJobLock(jobId, async () => {
+        const job = await getJob(jobId);
+        if (!job) return { error: "not_found" as const };
+        const pending = job.orchestrator?.pendingReview;
+        if (!pending) return { error: "not_pending" as const };
 
-      // Clear the block and arm a resume carrying the answer. The resume
-      // prompt (built by buildJobResumePrompt / dispatched by the
-      // orchestrator) surfaces needsResumeReason to the coordinator, so we
-      // pack the answer there. We also stash it on pendingReview.answer for
-      // durability / audit before clearing the block flag.
-      const resumeReason =
-        `Operator answered the pending-review question for this job. ` +
-        `Apply this decision, resolve the dependency it unblocks, and continue the compile:\n\n` +
-        `Question(s): ${pending.questions.join(" | ")}\n` +
-        `Operator's answer: ${answer}`;
-      job.orchestrator = {
-        ...job.orchestrator,
-        pendingReview: undefined,
-        needsResume: true,
-        needsResumeReason: resumeReason,
-        needsResumeSince: new Date().toISOString(),
-        resumeAttempts: 0,
-        operatorAlertedAt: undefined,
-        bailedOutAt: undefined,
-      };
-      if (job.status !== "active") job.status = "active";
-      job.updatedAt = new Date().toISOString();
-      await saveJob(job);
+        // Clear the block and arm a resume carrying the answer. The resume
+        // prompt (built by buildJobResumePrompt / dispatched by the
+        // orchestrator) surfaces needsResumeReason to the coordinator, so we
+        // pack the answer there.
+        const resumeReason =
+          `Operator answered the pending-review question for this job. ` +
+          `Apply this decision, resolve the dependency it unblocks, and continue the compile:\n\n` +
+          `Question(s): ${pending.questions.join(" | ")}\n` +
+          `Operator's answer: ${answer}`;
+        job.orchestrator = {
+          ...job.orchestrator,
+          pendingReview: undefined,
+          needsResume: true,
+          needsResumeReason: resumeReason,
+          needsResumeSince: new Date().toISOString(),
+          resumeAttempts: 0,
+          operatorAlertedAt: undefined,
+          bailedOutAt: undefined,
+        };
+        if (job.status !== "active") job.status = "active";
+        job.updatedAt = new Date().toISOString();
+        await saveJob(job);
+        return { resumeReason };
+      });
+      if ("error" in transition) {
+        return transition.error === "not_found"
+          ? err("not_found", `Job ${jobId} not found.`)
+          : err("not_pending", `Job ${jobId} is not awaiting operator input.`);
+      }
       log.info({ evt: "job-input-provided", job: jobId }, answer.slice(0, 200));
 
       return ok({

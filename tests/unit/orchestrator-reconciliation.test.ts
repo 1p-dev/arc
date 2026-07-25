@@ -4,7 +4,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { closeDb, setDbPathForTests } from "../../plugin/src/db.js";
 import type { TaggedLogger } from "../../plugin/src/log.js";
-import { checkJob } from "../../plugin/src/orchestrator.js";
+import { checkJob, resumeJob } from "../../plugin/src/orchestrator.js";
 import {
   getJob,
   insertTask,
@@ -12,6 +12,10 @@ import {
   saveRuns,
   saveTasks,
 } from "../../plugin/src/registry.js";
+import {
+  createJobProvideInputTool,
+  createJobRequestInputTool,
+} from "../../plugin/src/tools/job-operator-input.js";
 import type { Job, Run, Task } from "../../plugin/src/types.js";
 
 const JOB_ID = "job-orchestrator-reconciliation";
@@ -166,5 +170,100 @@ describe("orchestrator state reconciliation", () => {
     await checkJob(job, makeLogger());
 
     expect((await getJob(JOB_ID))?.status).toBe("active");
+  });
+
+  it("keeps an answered approval resumable when the planning work is already done (#150)", async () => {
+    const job = makeJob({
+      workspaces: [{ provider: "local", uri: tmpDir }],
+      orchestrator: {
+        pendingReview: {
+          summary: "Approve the plan before the build starts.",
+          questions: ["Proceed with the approved plan?"],
+          requestedAt: OLD,
+        },
+      },
+    });
+    await saveJob(job);
+    await saveRuns(JOB_ID, [makeRun("done")]);
+    await saveTasks(JOB_ID, [makeTask("planning", "done", { completedAt: OLD })]);
+
+    const result = await createJobProvideInputTool().execute("tool", {
+      jobId: JOB_ID,
+      answer: "Approved. Proceed with the build.",
+    });
+    expect(JSON.parse(result.content[0].text)).toMatchObject({ status: "ok", state: "resuming" });
+
+    const answered = await getJob(JOB_ID);
+    expect(answered).not.toBeNull();
+    await checkJob(answered!, makeLogger());
+
+    const stored = await getJob(JOB_ID);
+    expect(stored?.status).toBe("active");
+    expect(stored?.orchestrator?.pendingReview).toBeUndefined();
+    expect(stored?.orchestrator?.needsResume).toBe(true);
+    expect(stored?.orchestrator?.needsResumeReason).toContain("Approved. Proceed with the build.");
+
+    const subagentRun = vi.fn(async () => ({ runId: "approval-resume" }));
+    await resumeJob(stored!, subagentRun, makeLogger());
+
+    expect(subagentRun).toHaveBeenCalledTimes(1);
+    expect(subagentRun.mock.calls[0][0].message).toContain("Approved. Proceed with the build.");
+    let resumed = await getJob(JOB_ID);
+    expect(resumed?.status).toBe("active");
+    expect(resumed?.orchestrator?.pendingReview).toBeUndefined();
+    expect(resumed?.orchestrator?.needsResume).toBe(true);
+
+    // Queueing the coordinator is not progress by itself. A poll in this gap
+    // must keep the job resumable rather than completing the finished plan.
+    await checkJob(resumed!, makeLogger());
+    resumed = await getJob(JOB_ID);
+    expect(resumed?.status).toBe("active");
+    expect(resumed?.orchestrator?.needsResume).toBe(true);
+
+    // Once the resumed coordinator records execution work, reconciliation can
+    // retire the request without reviving the answered review.
+    await saveRuns(JOB_ID, [
+      makeRun("done"),
+      {
+        ...makeRun("active"),
+        id: "run-execution",
+        instruction: "Execute the approved plan",
+        createdAt: "2999-01-01T00:00:00.000Z",
+      },
+    ]);
+    await checkJob(resumed!, makeLogger());
+
+    const progressing = await getJob(JOB_ID);
+    expect(progressing?.status).toBe("active");
+    expect(progressing?.orchestrator?.pendingReview).toBeUndefined();
+    expect(progressing?.orchestrator?.needsResume).toBe(false);
+  });
+
+  it("does not overwrite a review raised during terminal-state reconciliation (#150)", async () => {
+    const job = makeJob({ createdBySession: "agent:main:aa:approval-test" });
+    await saveJob(job);
+    await saveRuns(JOB_ID, [makeRun("done")]);
+    await saveTasks(JOB_ID, [makeTask("planning", "done", { completedAt: OLD })]);
+
+    const checking = checkJob(job, makeLogger());
+    let requesting: Promise<unknown> | undefined;
+    queueMicrotask(() => {
+      requesting = createJobRequestInputTool().execute("tool", {
+        jobId: JOB_ID,
+        summary: "Approve the plan before the build starts.",
+        questions: ["Proceed with the approved plan?"],
+      });
+    });
+
+    await checking;
+    await requesting;
+
+    const stored = await getJob(JOB_ID);
+    expect(stored?.status).toBe("active");
+    expect(stored?.orchestrator?.pendingReview).toMatchObject({
+      summary: "Approve the plan before the build starts.",
+      questions: ["Proceed with the approved plan?"],
+    });
+    expect(stored?.orchestrator?.needsResume).toBe(false);
   });
 });

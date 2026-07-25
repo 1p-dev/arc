@@ -159,11 +159,12 @@ async function clearSupersededResumeRequest(job: Job, log: TaggedLogger): Promis
     const currentJob = await getJob(job.id);
     if (!currentJob?.orchestrator?.needsResume || currentJob.status !== "active") return;
     const currentSince = currentJob.orchestrator.needsResumeSince;
-    const [tasks, activities] = await Promise.all([
+    const [tasks, runs, activities] = await Promise.all([
       listTasks(job.id),
+      listRuns(job.id),
       listActivities(job.id),
     ]);
-    if (!hasProgressAfter(currentSince, tasks, activities)) return;
+    if (!hasProgressAfter(currentSince, tasks, activities, runs)) return;
 
     currentJob.orchestrator = {
       ...currentJob.orchestrator,
@@ -357,9 +358,10 @@ async function resetTask(job: Job, task: Task, _tasks: Task[], reason: string, l
  * whether the coordinator did anything useful with it); false if dispatch
  * threw -- the caller should keep `needsResume` set so we retry next tick.
  *
- * Sets `lastResumedAt`, bumps `resumeAttempts`, clears `needsResume` and
- * `needsResumeSince` (fix for the bookkeeping bug where `needsResumeSince`
- * stayed pinned to the very first detection forever).
+ * Sets `lastResumedAt` and bumps `resumeAttempts`. The resume request remains
+ * armed until a later reconciliation sees durable run/task progress. This
+ * prevents a terminal-looking planning phase from completing the job in the
+ * gap between queueing the coordinator and its first state write (#150).
  */
 export async function resumeJob(job: Job, subagentRun: SubagentRun, log: TaggedLogger): Promise<boolean> {
   // Load governor (#138 Phase 3): at shed/halt (enforce mode) hold resumes.
@@ -468,9 +470,6 @@ export async function resumeJob(job: Job, subagentRun: SubagentRun, log: TaggedL
 
   job.orchestrator = {
     ...job.orchestrator,
-    needsResume: false,
-    needsResumeReason: undefined,
-    needsResumeSince: undefined,
     lastResumedAt: new Date().toISOString(),
     resumeAttempts: (job.orchestrator?.resumeAttempts ?? 0) + 1,
   };
@@ -619,6 +618,16 @@ export async function checkJob(
     return;
   }
 
+  // An explicit resume request outranks terminal-looking work. This is the
+  // answered-approval hand-off: the planning run may already be done, but the
+  // coordinator still has to consume the answer and start the execution phase.
+  // Reconcile first so genuine progress can retire a stale request; otherwise
+  // leave it armed for the service's resume dispatcher below (#150).
+  if (job.orchestrator?.needsResume) {
+    await clearSupersededResumeRequest(job, log);
+    if (job.orchestrator?.needsResume) return;
+  }
+
   const tasks = await listTasks(job.id);
   const runs = await listRuns(job.id);
   const activities = await listActivities(job.id);
@@ -630,13 +639,36 @@ export async function checkJob(
   {
     const term = classifyTerminal(runs, tasks);
     if (term.allClean) {
-      job.status = "completed";
-      // Clean completion clears any stale operator-attention flag so the
-      // finished job does not keep showing "Needs attention" (dd90e750).
-      job.orchestrator = clearOperatorAttention(job.orchestrator);
-      job.updatedAt = new Date().toISOString();
-      await saveJob(job);
-      log.info({ evt: "job-auto-completed", job: job.id }, "all runs done");
+      // The snapshots above can race with job_request_input/job_provide_input.
+      // Re-read under the same per-job lock those tools use before committing
+      // a terminal transition, otherwise a stale whole-row save can erase a
+      // newly raised review or an answered review's resume request.
+      await withJobLock(job.id, async () => {
+        const currentJob = await getJob(job.id);
+        if (!currentJob || currentJob.status !== "active") return;
+        if (currentJob.orchestrator?.pendingReview || currentJob.orchestrator?.needsResume) {
+          syncJobSnapshot(job, currentJob);
+          return;
+        }
+
+        const [currentRuns, currentTasks] = await Promise.all([
+          listRuns(job.id),
+          listTasks(job.id),
+        ]);
+        if (!classifyTerminal(currentRuns, currentTasks).allClean) {
+          syncJobSnapshot(job, currentJob);
+          return;
+        }
+
+        currentJob.status = "completed";
+        // Clean completion clears any stale operator-attention flag so the
+        // finished job does not keep showing "Needs attention" (dd90e750).
+        currentJob.orchestrator = clearOperatorAttention(currentJob.orchestrator);
+        currentJob.updatedAt = new Date().toISOString();
+        await saveJob(currentJob);
+        syncJobSnapshot(job, currentJob);
+        log.info({ evt: "job-auto-completed", job: job.id }, "all runs done");
+      });
       return;
     }
     if (term.allTerminal && term.hasFailures) {
@@ -963,6 +995,7 @@ export async function checkJob(
           currentJob.orchestrator.needsResumeSince,
           latestTasks,
           latestActivities,
+          latestRuns,
         )
       ) {
         currentJob.orchestrator = {
