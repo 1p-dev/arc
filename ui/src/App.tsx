@@ -28,9 +28,9 @@ import { TrashActionProvider } from "./contexts/TrashActionContext";
 import { VoiceSessionProvider } from "./contexts/VoiceSessionContext";
 import { VoiceSettingsProvider } from "./contexts/VoiceSettingsContext";
 import { GatewayProvider } from "./gateway/store";
-import { SiteAssistProvider } from "./site-assist/SiteAssistContext";
+import { SiteAssistProvider, useSiteAssist } from "./site-assist/SiteAssistContext";
 import SiteAssistButton from "./site-assist/SiteAssistButton";
-import SiteAssistPanel from "./site-assist/SiteAssistPanel";
+import { useIsMobile } from "./hooks/use-mobile";
 import { lazyWithRetry } from "./lib/lazyWithRetry";
 import { PROJECT_ROUTE } from "./lib/project-routes";
 // Route pages are lazy-loaded so each one (and its heavy deps — recharts on
@@ -77,6 +77,20 @@ const SystemResources = lazyWithRetry(() => import("./pages/SystemResources"));
 const EngramCoordinator = lazyWithRetry(() => import("./pages/EngramCoordinator"));
 const Vault = lazyWithRetry(() => import("./pages/Vault"));
 const Projects = lazyWithRetry(() => import("./pages/Projects"));
+const SiteAssistPanel = lazyWithRetry(() => import("./site-assist/SiteAssistPanel"));
+
+function DeferredSiteAssistPanel() {
+  const { isOpen } = useSiteAssist();
+  const isMobile = useIsMobile();
+
+  if (!isOpen || isMobile) return null;
+
+  return (
+    <Suspense fallback={null}>
+      <SiteAssistPanel />
+    </Suspense>
+  );
+}
 
 const queryClient = new QueryClient();
 
@@ -193,7 +207,7 @@ const App = () => (
                 </HeaderSearchProvider>
                 </ClipboardProvider>
                 <SiteAssistButton />
-                <SiteAssistPanel />
+                <DeferredSiteAssistPanel />
                 <ChatDebugPanel />
                 <StickyLayer />
               </BrowserRouter>

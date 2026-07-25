@@ -1,17 +1,25 @@
-import { useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { Suspense, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { BrowserRouter } from "react-router-dom";
 import { AlertTriangle, Loader2, Radio, RefreshCw, X } from "lucide-react";
 import { GatewayContext } from "@/gateway/store";
 import { useGatewayStatus } from "@/gateway/hooks";
-import ChatArtifactWorkspace from "@/components/chat-artifacts/ChatArtifactWorkspace";
 import type { RunCompleteInfo } from "@/hooks/useChatSync";
-import { ProvidersSection } from "@/components/settings/ProvidersSection";
 import { isSafeUiPath } from "@/lib/safe-ui-path";
+import { lazyWithRetry } from "@/lib/lazyWithRetry";
 import {
   ONBOARDING_SESSION_KEY,
   ONBOARDING_SESSION_PATH,
   ONBOARDING_KICKOFF,
 } from "@/lib/onboardingSession";
+
+const ChatArtifactWorkspace = lazyWithRetry(
+  () => import("@/components/chat-artifacts/ChatArtifactWorkspace"),
+);
+const ProvidersSection = lazyWithRetry(() =>
+  import("@/components/settings/ProvidersSection").then((module) => ({
+    default: module.ProvidersSection,
+  })),
+);
 
 type OnboardingStatusPayload = {
   onboarded?: boolean;
@@ -143,25 +151,27 @@ export function BootstrapGate({ children }: { children: ReactNode }) {
 export function TestBootstrapChat() {
   return (
     <div className="fixed inset-0 bg-background z-50 flex flex-col">
-      <ChatArtifactWorkspace
-        agentName="main"
-        autoSendMessage="Hello, where do I begin?"
-        placeholder="Type a message..."
-        centerOnEmpty
-        hideAttachments
-        hideAudioActions
-        hideVoiceCall
-        welcomeMessage={
-          <div className="w-full max-w-[795px] mx-auto px-3 pb-4 text-center">
-            <h2 className="text-lg font-semibold text-foreground">
-              Welcome to Easy
-            </h2>
-            <p className="text-sm text-muted-foreground mt-1">
-              Let's get you set up. (TEST MODE)
-            </p>
-          </div>
-        }
-      />
+      <Suspense fallback={null}>
+        <ChatArtifactWorkspace
+          agentName="main"
+          autoSendMessage="Hello, where do I begin?"
+          placeholder="Type a message..."
+          centerOnEmpty
+          hideAttachments
+          hideAudioActions
+          hideVoiceCall
+          welcomeMessage={
+            <div className="w-full max-w-[795px] mx-auto px-3 pb-4 text-center">
+              <h2 className="text-lg font-semibold text-foreground">
+                Welcome to Easy
+              </h2>
+              <p className="text-sm text-muted-foreground mt-1">
+                Let's get you set up. (TEST MODE)
+              </p>
+            </div>
+          }
+        />
+      </Suspense>
     </div>
   );
 }
@@ -229,27 +239,29 @@ function BootstrapChat({ onOnboarded }: { onOnboarded: (path?: string) => void }
           onManageProviders={() => setShowModal(true)}
         />
       )}
-      <ChatArtifactWorkspace
-        agentName="main"
-        sessionKey={ONBOARDING_SESSION_KEY}
-        autoSendMessage={ONBOARDING_KICKOFF}
-        placeholder="Type a message..."
-        centerOnEmpty
-        hideAttachments
-        hideAudioActions
-        hideVoiceCall
-        onRunComplete={handleRunComplete}
-        welcomeMessage={
-          <div className="w-full max-w-[795px] mx-auto px-3 pb-4 text-center">
-            <h2 className="text-lg font-semibold text-foreground">
-              Welcome to Easy
-            </h2>
-            <p className="text-sm text-muted-foreground mt-1">
-              Let's get you set up.
-            </p>
-          </div>
-        }
-      />
+      <Suspense fallback={null}>
+        <ChatArtifactWorkspace
+          agentName="main"
+          sessionKey={ONBOARDING_SESSION_KEY}
+          autoSendMessage={ONBOARDING_KICKOFF}
+          placeholder="Type a message..."
+          centerOnEmpty
+          hideAttachments
+          hideAudioActions
+          hideVoiceCall
+          onRunComplete={handleRunComplete}
+          welcomeMessage={
+            <div className="w-full max-w-[795px] mx-auto px-3 pb-4 text-center">
+              <h2 className="text-lg font-semibold text-foreground">
+                Welcome to Easy
+              </h2>
+              <p className="text-sm text-muted-foreground mt-1">
+                Let's get you set up.
+              </p>
+            </div>
+          }
+        />
+      </Suspense>
       {showModal && (
         <ProviderFixModal onClose={() => setShowModal(false)} />
       )}
@@ -358,7 +370,9 @@ function ProviderFixModal({ onClose }: { onClose: () => void }) {
 
         {/* ProvidersSection */}
         <div className="px-4 pb-5 pt-2">
-          <ProvidersSection embedded />
+          <Suspense fallback={null}>
+            <ProvidersSection embedded />
+          </Suspense>
         </div>
       </div>
     </div>

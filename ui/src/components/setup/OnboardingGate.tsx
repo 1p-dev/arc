@@ -1,7 +1,13 @@
 /* eslint-disable react-refresh/only-export-components */
-import { createContext, useContext, type ReactNode } from "react";
+import { createContext, Suspense, useContext, type ReactNode } from "react";
 import { useGatewayReadiness, type GatewayReadiness } from "@/gateway/useGatewayReadiness";
-import { ProvidersSection } from "@/components/settings/ProvidersSection";
+import { lazyWithRetry } from "@/lib/lazyWithRetry";
+
+const ProvidersSection = lazyWithRetry(() =>
+  import("@/components/settings/ProvidersSection").then((module) => ({
+    default: module.ProvidersSection,
+  })),
+);
 
 // ---------------------------------------------------------------------------
 // Readiness context -- lifted above both the gates and the ConnectionManager so
@@ -48,7 +54,9 @@ export function OnboardingGate({ children }: { children: ReactNode }) {
     return (
       <div className="min-h-screen bg-background p-4 flex items-center justify-center">
         <div className="w-full max-w-4xl">
-          <ProvidersSection onProviderAdded={readiness.recheck} />
+          <Suspense fallback={null}>
+            <ProvidersSection onProviderAdded={readiness.recheck} />
+          </Suspense>
         </div>
       </div>
     );

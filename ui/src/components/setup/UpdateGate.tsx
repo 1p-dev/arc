@@ -1,10 +1,8 @@
-import { useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { Suspense, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { BrowserRouter } from "react-router-dom";
 import { AlertTriangle, CheckCircle2, Plug2, RefreshCw, SkipForward, X } from "lucide-react";
 import { GatewayContext } from "@/gateway/store";
 import { useGatewayStatus } from "@/gateway/hooks";
-import ChatArtifactWorkspace from "@/components/chat-artifacts/ChatArtifactWorkspace";
-import { ProvidersSection } from "@/components/settings/ProvidersSection";
 import {
   AlertDialog,
   AlertDialogContent,
@@ -14,7 +12,17 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { createChatKickoffSessionKey } from "@/lib/chatKickoff";
+import { lazyWithRetry } from "@/lib/lazyWithRetry";
 import { assignInitialSessionProject, DEFAULT_PROJECT_ID } from "@/monitors/projects";
+
+const ChatArtifactWorkspace = lazyWithRetry(
+  () => import("@/components/chat-artifacts/ChatArtifactWorkspace"),
+);
+const ProvidersSection = lazyWithRetry(() =>
+  import("@/components/settings/ProvidersSection").then((module) => ({
+    default: module.ProvidersSection,
+  })),
+);
 
 // ---------------------------------------------------------------------------
 // UpdateGate -- blocks the app until the platform-update walkthrough is done.
@@ -377,28 +385,30 @@ function UpdateChat({
           onSkip={onSkip}
         />
         {sessionState === "ready" ? (
-          <ChatArtifactWorkspace
-            agentName="main"
-            sessionKey={sessionKey}
-            autoSendMessage={snapshot?.devPreview ? undefined : autoSendMessage}
-            placeholder="Type a message..."
-            centerOnEmpty
-            hideAttachments
-            hideVoiceCall
-            welcomeMessage={
-              <div className="w-full max-w-[795px] mx-auto px-3 pb-4 text-center">
-                <h2 className="text-lg font-semibold text-foreground">
-                  Let&apos;s get you up to date
-                </h2>
-                <p className="text-sm text-muted-foreground mt-1 flex items-center justify-center gap-2 flex-wrap">
-                  <span>A new version of Easy is ready.</span>
-                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-primary/10 text-primary text-xs font-semibold tabular-nums">
-                    {from} <span aria-hidden="true">→</span> {to}
-                  </span>
-                </p>
-              </div>
-            }
-          />
+          <Suspense fallback={null}>
+            <ChatArtifactWorkspace
+              agentName="main"
+              sessionKey={sessionKey}
+              autoSendMessage={snapshot?.devPreview ? undefined : autoSendMessage}
+              placeholder="Type a message..."
+              centerOnEmpty
+              hideAttachments
+              hideVoiceCall
+              welcomeMessage={
+                <div className="w-full max-w-[795px] mx-auto px-3 pb-4 text-center">
+                  <h2 className="text-lg font-semibold text-foreground">
+                    Let&apos;s get you up to date
+                  </h2>
+                  <p className="text-sm text-muted-foreground mt-1 flex items-center justify-center gap-2 flex-wrap">
+                    <span>A new version of Easy is ready.</span>
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-primary/10 text-primary text-xs font-semibold tabular-nums">
+                      {from} <span aria-hidden="true">→</span> {to}
+                    </span>
+                  </p>
+                </div>
+              }
+            />
+          </Suspense>
         ) : (
           <UpdateSessionPreparation
             failed={sessionState === "error"}
@@ -721,7 +731,9 @@ function ManageProvidersModal({ onClose }: { onClose: () => void }) {
           </button>
         </div>
         <div className="px-6 py-5 overflow-y-auto">
-          <ProvidersSection embedded />
+          <Suspense fallback={null}>
+            <ProvidersSection embedded />
+          </Suspense>
         </div>
       </div>
     </div>
