@@ -87,6 +87,11 @@ describe("job Project default Workspace", () => {
       cleanup: "keep",
       expectsCompletionMessage: false,
       suppressCompletionAnnounce: true,
+      inputProvenance: {
+        kind: "inter_session",
+        sourceSessionKey: callerSessionKey,
+        sourceTool: "job_create",
+      },
     }));
     expect((result as any).details).toMatchObject({
       status: "accepted",

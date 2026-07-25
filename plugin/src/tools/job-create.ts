@@ -111,7 +111,7 @@ export type StartJobCoordinator = (params: {
   expectsCompletionMessage: false;
   suppressCompletionAnnounce: true;
   inputProvenance: {
-    kind: "job_create";
+    kind: "inter_session";
     sourceSessionKey: string;
     sourceTool: "job_create";
   };
@@ -427,7 +427,7 @@ export function createJobCreateTool(
           expectsCompletionMessage: false,
           suppressCompletionAnnounce: true,
           inputProvenance: {
-            kind: "job_create",
+            kind: "inter_session",
             sourceSessionKey: callerSessionKey!,
             sourceTool: "job_create",
           },
