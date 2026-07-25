@@ -66,7 +66,7 @@ type CommonCtx = {
 function resolveCommon(ctx: CommonCtx, label: string) {
   const to = parseRecipients(ctx.to);
   if (to.length === 0) throw new Error(`email ${label}: no recipients in \`to\``);
-  const accountId = ctx.accountId ?? getEmailChannelRuntime()?.listAccountIds()[0];
+  const accountId = ctx.accountId ?? getEmailChannelRuntime()?.defaultAccountId();
   if (!accountId) throw new Error(`email ${label}: no account id and no default account`);
   const subject = ctx.subject?.trim() || defaultSubject(ctx.text);
   const cc = ctx.cc ? parseRecipients(ctx.cc) : undefined;

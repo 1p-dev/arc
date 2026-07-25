@@ -24,6 +24,7 @@ const h = vi.hoisted(() => {
       startAccount: async () => {},
       sessionKeyForOutbound: (_accountId: string, addr: string) => `agent:main:email:dm:${addr}`,
       listAccountIds: () => ["default"],
+      defaultAccountId: () => "preferred",
     },
   };
 });
@@ -80,6 +81,14 @@ describe("emailOutbound.sendText optional fields", () => {
     expect(input.bcc).toEqual([{ address: "b@example.com" }]);
     expect(input.body).toBe("Hi there\nbody line");
     expect(input.sessionKey).toBe("agent:main:email:dm:a@example.com");
+  });
+
+  it("uses the configured default account when accountId is omitted", async () => {
+    await (emailOutbound as unknown as { sendText: (c: any) => Promise<any> }).sendText({
+      to: "a@example.com",
+      text: "Body",
+    });
+    expect(h.sent[0]!.accountId).toBe("preferred");
   });
 
   it("omits cc/bcc when not supplied", async () => {

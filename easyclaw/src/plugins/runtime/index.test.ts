@@ -61,6 +61,11 @@ describe("plugin runtime command execution", () => {
     expect(runtime.events.onSessionTranscriptUpdate).toBe(onSessionTranscriptUpdate);
   });
 
+  it("exposes the registered-channel outbound sender", () => {
+    const runtime = createPluginRuntime();
+    expect(typeof runtime.channel.outbound.sendMessage).toBe("function");
+  });
+
   it("exposes runtime.mediaUnderstanding helpers and keeps stt as an alias", () => {
     const runtime = createPluginRuntime();
     expect(typeof runtime.mediaUnderstanding.runFile).toBe("function");

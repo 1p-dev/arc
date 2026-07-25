@@ -48,6 +48,7 @@ import {
   updateLastRoute,
 } from "../../config/sessions.js";
 import { getChannelActivity, recordChannelActivity } from "../../infra/channel-activity.js";
+import { sendMessage as sendOutboundMessage } from "../../infra/outbound/message.js";
 import { convertMarkdownTables } from "../../markdown/tables.js";
 import { fetchRemoteMedia } from "../../media/fetch.js";
 import { saveMediaBuffer } from "../../media/store.js";
@@ -107,6 +108,9 @@ function defineCachedValue<T extends object, K extends PropertyKey>(
 
 export function createRuntimeChannel(): PluginRuntime["channel"] {
   const channelRuntime = {
+    outbound: {
+      sendMessage: sendOutboundMessage,
+    },
     text: {
       chunkByNewline,
       chunkMarkdownText,

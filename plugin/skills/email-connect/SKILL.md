@@ -163,6 +163,8 @@ gateway({ action: "config.patch", raw: JSON.stringify({
 
 `config.patch` is a root JSON merge-patch (RFC 7386) and has **no `path` argument** — you must send the full nested object so the account lands under `channels.email.accounts.<short-label>`. Passing a bare account object (or a `path`) drops the fields at config root and the gateway rejects it with `<root>: Unrecognized keys: "address", ...`.
 
+Email has no `enabled` flag at channel or account level. An account exists and is active when it is present under `channels.email.accounts`; remove that account to disconnect it. Never write `channels.email.enabled` or `channels.email.accounts.<short-label>.enabled` because the email schema discards both fields.
+
 Per-provider hosts/ports (don't quote these at the operator; they don't care):
 
 | Provider | Inbound | Outbound |

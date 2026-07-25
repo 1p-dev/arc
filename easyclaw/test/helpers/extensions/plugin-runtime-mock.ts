@@ -150,6 +150,10 @@ export function createPluginRuntimeMock(overrides: DeepPartial<PluginRuntime> = 
       registerMemoryCli: vi.fn() as unknown as PluginRuntime["tools"]["registerMemoryCli"],
     },
     channel: {
+      outbound: {
+        sendMessage:
+          vi.fn() as unknown as PluginRuntime["channel"]["outbound"]["sendMessage"],
+      },
       text: {
         chunkByNewline: vi.fn((text: string) => (text ? [text] : [])),
         chunkMarkdownText: vi.fn((text: string) => [text]),

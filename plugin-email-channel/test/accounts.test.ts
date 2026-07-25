@@ -103,6 +103,21 @@ describe("config parsing + account resolution", () => {
     expect(parsed.accounts.support.inbound.mode).toBe("imap");
   });
 
+  it("discards unsupported enabled flags", () => {
+    const parsed = parseEmailChannelConfig({
+      ...cfg,
+      enabled: true,
+      accounts: {
+        support: {
+          ...cfg.accounts.support,
+          enabled: true,
+        },
+      },
+    });
+    expect(parsed).not.toHaveProperty("enabled");
+    expect(parsed.accounts.support).not.toHaveProperty("enabled");
+  });
+
   it("lists account ids and resolves default", () => {
     const parsed = parseEmailChannelConfig(cfg);
     expect(listAccountIds(parsed)).toEqual(["support"]);

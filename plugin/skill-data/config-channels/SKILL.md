@@ -61,7 +61,7 @@ Inlining tokens is the #1 way agents accidentally commit secrets via config. Don
 The exact strict schemas live in the schema files; the common shape across providers is:
 
 ```
-channels.<provider>.enabled               -- bool (some channels gate by token presence instead)
+channels.<provider>.enabled               -- bool only when that provider's strict schema defines it
 channels.<provider>.token / botToken
 channels.<provider>.baseUrl / apiUrl      -- e.g. self-hosted Mattermost
 channels.<provider>.accounts[]            -- multi-account setups
@@ -190,4 +190,5 @@ Token rotations restart the channel listener for that provider. Policy changes (
 - **Wrong token shape.** `channels.discord.token: "abcd"` (raw string) works for the schema but exposes the secret. Always SecretRef.
 - **`dmPolicy: "allowlist"` with empty `dmAllowFrom`.** Schema rejects. Fix: add IDs or change policy.
 - **Unknown extension channel name.** `channels.matrix` is fine because of passthrough, but a typo like `channels.matriix` silently does nothing -- check the actual channel id.
+- **Invented `enabled` field.** Provider schemas differ. Email is account-presence based and discards both `channels.email.enabled` and per-account `enabled`; remove an email account to disconnect it.
 - **Multi-account confusion.** When a channel has `accounts[]`, `bindings[].match.accountId` must reference the account `id` field, not the operator's name.

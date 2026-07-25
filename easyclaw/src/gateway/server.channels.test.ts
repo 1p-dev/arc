@@ -161,6 +161,58 @@ describe("gateway server channels", () => {
     }
   });
 
+  test("channels.status exposes failed channel plugins with an actionable error", async () => {
+    const failedRegistry = createRegistry([]);
+    failedRegistry.plugins.push({
+      id: "email",
+      name: "Email",
+      source: "test/email/index.js",
+      origin: "global",
+      enabled: true,
+      status: "error",
+      error: "Cannot find module 'mail-runtime'\nstack detail",
+      toolNames: [],
+      hookNames: [],
+      declaredChannelIds: ["email"],
+      channelIds: [],
+      providerIds: [],
+      speechProviderIds: [],
+      mediaUnderstandingProviderIds: [],
+      imageGenerationProviderIds: [],
+      webSearchProviderIds: [],
+      gatewayMethods: [],
+      cliCommands: [],
+      services: [],
+      commands: [],
+      httpRoutes: 0,
+      hookCount: 0,
+      configSchema: true,
+    });
+    setRegistry(failedRegistry);
+
+    try {
+      const res = await rpcReq<{
+        channelOrder?: string[];
+        channelLabels?: Record<string, string>;
+        channels?: Record<
+          string,
+          { configured?: boolean; available?: boolean; lastError?: string }
+        >;
+      }>(ws, "channels.status", { probe: false, timeoutMs: 2000 });
+
+      expect(res.ok).toBe(true);
+      expect(res.payload?.channelOrder).toContain("email");
+      expect(res.payload?.channelLabels?.email).toBe("Email");
+      expect(res.payload?.channels?.email).toEqual({
+        configured: false,
+        available: false,
+        lastError: "Channel plugin failed to load: Cannot find module 'mail-runtime'",
+      });
+    } finally {
+      setRegistry(defaultRegistry);
+    }
+  });
+
   test("channels.logout reports no session when missing", async () => {
     setRegistry(defaultRegistry);
     const res = await rpcReq<{ cleared?: boolean; channel?: string }>(ws, "channels.logout", {

@@ -181,6 +181,8 @@ export type PluginRecord = {
   error?: string;
   toolNames: string[];
   hookNames: string[];
+  /** Channel ids declared by the manifest, including when registration fails. */
+  declaredChannelIds?: string[];
   channelIds: string[];
   providerIds: string[];
   speechProviderIds: string[];

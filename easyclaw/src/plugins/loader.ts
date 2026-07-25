@@ -380,6 +380,7 @@ function createPluginRecord(params: {
   workspaceDir?: string;
   enabled: boolean;
   configSchema: boolean;
+  declaredChannelIds?: string[];
 }): PluginRecord {
   return {
     id: params.id,
@@ -397,6 +398,7 @@ function createPluginRecord(params: {
     status: params.enabled ? "loaded" : "disabled",
     toolNames: [],
     hookNames: [],
+    declaredChannelIds: params.declaredChannelIds ?? [],
     channelIds: [],
     providerIds: [],
     speechProviderIds: [],
@@ -1024,6 +1026,7 @@ export function loadOpenClawPlugins(options: PluginLoadOptions = {}): PluginRegi
         workspaceDir: candidate.workspaceDir,
         enabled: false,
         configSchema: Boolean(manifestRecord.configSchema),
+        declaredChannelIds: manifestRecord.channels,
       });
       record.status = "disabled";
       record.error = `overridden by ${existingOrigin} plugin`;
@@ -1053,6 +1056,7 @@ export function loadOpenClawPlugins(options: PluginLoadOptions = {}): PluginRegi
       workspaceDir: candidate.workspaceDir,
       enabled: enableState.enabled,
       configSchema: Boolean(manifestRecord.configSchema),
+      declaredChannelIds: manifestRecord.channels,
     });
     record.kind = manifestRecord.kind;
     record.configUiHints = manifestRecord.configUiHints;

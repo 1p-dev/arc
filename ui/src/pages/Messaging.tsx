@@ -41,7 +41,12 @@ type ChannelAccount = {
   mode?: string;
 };
 
-type ChannelSummary = { configured?: boolean; [k: string]: unknown };
+type ChannelSummary = {
+  configured?: boolean;
+  available?: boolean;
+  lastError?: string | null;
+  [k: string]: unknown;
+};
 
 type StatusPayload = {
   ts?: number;
@@ -264,7 +269,7 @@ export default function Messaging() {
     return order.filter((id) => {
       if ((status.channels ?? {})[id] === undefined) return false;
       const norm = id.toLowerCase();
-      if (norm === "email" || norm === "imessage") return false;
+      if (norm === "imessage") return false;
       return true;
     });
   }, [status]);
@@ -343,17 +348,26 @@ export default function Messaging() {
               {visibleChannels.map((id) => {
                 const label = status?.channelLabels?.[id] ?? id;
                 const accounts = status?.channelAccounts?.[id] ?? [];
-                const channelConfigured = status?.channels?.[id]?.configured ?? false;
-                const isOpen = expanded[id] ?? accounts.some((a) => bucketFor(a) === "error");
+                const channelSummary = status?.channels?.[id];
+                const channelConfigured = channelSummary?.configured ?? false;
+                const channelError = channelSummary?.lastError?.trim() || null;
+                const channelUnavailable = channelSummary?.available === false;
+                const channelHasError =
+                  channelUnavailable || (!!channelError && !isSetupStateMessage(channelError));
+                const isOpen =
+                  expanded[id] ??
+                  (channelHasError || accounts.some((a) => bucketFor(a) === "error"));
 
                 // Card-level summary bucket = best of any account, or unconfigured.
                 const bestBucket: Bucket =
+                  channelHasError ? "error" :
                   accounts.some((a) => bucketFor(a) === "connected") ? "connected" :
                   accounts.some((a) => bucketFor(a) === "error") ? "error" :
                   accounts.some((a) => bucketFor(a) === "configured") ? "configured" :
                   "unconfigured";
                 const meta = BUCKET_META[bestBucket];
                 const enabled = bestBucket !== "unconfigured";
+                const canSetUp = bestBucket === "unconfigured" && !channelUnavailable;
 
                 return (
                   <div
@@ -386,9 +400,14 @@ export default function Messaging() {
                               <span className="text-[11px] text-muted-foreground">{accounts.length} accounts</span>
                             )}
                           </div>
-                          {!enabled && (
+                          {canSetUp && (
                             <p className="text-xs text-muted-foreground mt-0.5">
                               Available for secure setup.
+                            </p>
+                          )}
+                          {channelHasError && accounts.length === 0 && (
+                            <p className="text-xs text-destructive mt-0.5">
+                              Channel service needs attention.
                             </p>
                           )}
                           {enabled && accounts.length === 1 && (
@@ -402,7 +421,7 @@ export default function Messaging() {
                           className={`w-3.5 h-3.5 text-muted-foreground transition-transform ${isOpen ? "" : "-rotate-90"}`}
                         />
                       </button>
-                      {!enabled && (
+                      {canSetUp && (
                         <AssistPromptButton
                           prompt={`Help me set up ${label}. Follow the secure channel configuration guidance, store credentials with a SecretRef, and tell me exactly which operator-only step I need to complete.`}
                           mode="send"
@@ -488,9 +507,16 @@ export default function Messaging() {
 
                     {isOpen && accounts.length === 0 && (
                       <div id={`channel-panel-${id}`} className="border-t border-border/50 px-4 py-3 text-xs text-muted-foreground">
-                        {channelConfigured
-                          ? "The channel is configured but has no accounts yet. Use Set up to finish."
-                          : "No account has been configured yet. Use Set up to add one securely."}
+                        {channelHasError && channelError ? (
+                          <span className="inline-flex items-start gap-1.5 text-destructive">
+                            <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" aria-hidden="true" />
+                            <span>{channelError}</span>
+                          </span>
+                        ) : channelConfigured ? (
+                          "The channel is configured but has no accounts yet. Use Set up to finish."
+                        ) : (
+                          "No account has been configured yet. Use Set up to add one securely."
+                        )}
                       </div>
                     )}
                   </div>

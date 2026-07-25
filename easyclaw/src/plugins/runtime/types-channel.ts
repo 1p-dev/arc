@@ -21,6 +21,10 @@ type UpsertChannelPairingRequestForAccount = (
 ) => ReturnType<UpsertChannelPairingRequest>;
 
 export type PluginRuntimeChannel = {
+  outbound: {
+    /** Send through any registered channel plugin's standard outbound adapter. */
+    sendMessage: typeof import("../../infra/outbound/message.js").sendMessage;
+  };
   text: {
     chunkByNewline: typeof import("../../auto-reply/chunk.js").chunkByNewline;
     chunkMarkdownText: typeof import("../../auto-reply/chunk.js").chunkMarkdownText;

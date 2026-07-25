@@ -48,4 +48,46 @@ describe("Messaging channel catalogue", () => {
     );
     expect(state.openWithPrompt.mock.calls[0]?.[0]).toContain("SecretRef");
   });
+
+  it("shows email as a first-class communications channel", async () => {
+    state.request.mockResolvedValue({
+      ok: true,
+      payload: {
+        channelOrder: ["email"],
+        channelLabels: { email: "Email" },
+        channels: { email: { configured: false } },
+        channelAccounts: { email: [] },
+        channelDefaultAccountId: { email: "default" },
+      },
+    });
+
+    render(<Messaging />);
+
+    expect(await screen.findByRole("button", { name: "Set up Email" })).toBeInTheDocument();
+  });
+
+  it("surfaces a failed channel plugin instead of offering setup", async () => {
+    state.request.mockResolvedValue({
+      ok: true,
+      payload: {
+        channelOrder: ["email"],
+        channelLabels: { email: "Email" },
+        channels: {
+          email: {
+            configured: false,
+            available: false,
+            lastError: "Channel plugin failed to load: missing module",
+          },
+        },
+        channelAccounts: { email: [] },
+        channelDefaultAccountId: { email: "default" },
+      },
+    });
+
+    render(<Messaging />);
+
+    expect(await screen.findByText("Error")).toBeInTheDocument();
+    expect(screen.getByText("Channel plugin failed to load: missing module")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Set up Email" })).not.toBeInTheDocument();
+  });
 });

@@ -38,6 +38,7 @@ import { createTelegramAdapter } from "./operatorChannels/telegram.js";
 import { emitProviderEvent } from "./flowProviderRuntime.js";
 import { isConversationLocked } from "./flowConversationLocks.js";
 import { projectIdForOperatorRequest } from "./notification-projects.js";
+import { sendRuntimeChannelMessage } from "./runtime/channelSend.js";
 
 function withProjectId<T extends {
   source: OperatorRequestSource;
@@ -98,14 +99,10 @@ export function setupOperatorChannel(api: OpenClawPluginApi): void {
   });
 
   // -- outbound sender --------------------------------------------------
-  // EasyClaw doesn't export a unified send from its plugin-sdk -- only
-  // per-channel SDKs. We route to whichever `sendMessage<Channel>(to, text,
-  // opts?)` function is exposed on `api.runtime.channel.<id>`.
-
+  // Route every configured operator target through EasyClaw's standard
+  // registered-channel transport. This keeps operator alerts on the same
+  // adapter path as agents, cron delivery, and the message tool.
   setOperatorOutboundSender(async ({ channel, target, text, request }) => {
-    // Pick the most likely "to" field. Each channel plugin defines its own
-    // target shape, but conventionally one of these is the destination.
-    // `label` is UI-only and never a target.
     const to =
       target.chat_id ??
       target.user_id ??
@@ -117,53 +114,15 @@ export function setupOperatorChannel(api: OpenClawPluginApi): void {
     if (!to) return { ok: false, error: "no_target_field" };
 
     const accountId = target.account ?? target.accountId ?? undefined;
-    const idempotencyKey = `op_${request.id}_${channel}`;
-
-    // Per-channel send via the plugin runtime surface. EasyClaw exposes
-    // per-channel SDK methods on `api.runtime.channel.<id>` with the shape
-    // `sendMessage<Channel>(to, text, opts?)`. Channel ids and function
-    // names were verified from a live mai build:
-    //   telegram:  sendMessageTelegram
-    //   slack:     sendMessageSlack
-    //   discord:   sendMessageDiscord
-    //   signal:    sendMessageSignal
-    //   whatsapp:  sendMessageWhatsApp  (capital A)
-    //   imessage:  sendMessageIMessage  (capital I)
-    //   line:      sendMessageLine
-    //   matrix:    thread-bindings only, no send function
-    //   email:     not a runtime channel on this build
-    const CHANNEL_SEND_FN: Record<string, string> = {
-      telegram: "sendMessageTelegram",
-      slack:    "sendMessageSlack",
-      discord:  "sendMessageDiscord",
-      signal:   "sendMessageSignal",
-      whatsapp: "sendMessageWhatsApp",
-      imessage: "sendMessageIMessage",
-      line:     "sendMessageLine",
-    };
-    const runtime = (api as any)?.runtime;
-    const channelRuntime = runtime?.channel?.[channel];
-
-    try {
-      const fnName = CHANNEL_SEND_FN[channel];
-      const sendFn = fnName ? channelRuntime?.[fnName] : undefined;
-      if (typeof sendFn !== "function") {
-        if (!channelRuntime) {
-          return { ok: false, error: `channel '${channel}' not available on this gateway build` };
-        }
-        return {
-          ok: false,
-          error: fnName
-            ? `'${fnName}' not exposed on api.runtime.channel.${channel}`
-            : `channel '${channel}' has no supported send function`,
-        };
-      }
-      // Plugin-sdk send functions are positional: (to, text, opts?).
-      await sendFn(to, text, { accountId, idempotencyKey });
-      return { ok: true };
-    } catch (err) {
-      return { ok: false, error: err instanceof Error ? err.message : String(err) };
-    }
+    const result = await sendRuntimeChannelMessage(api, {
+      channel,
+      to,
+      text,
+      accountId,
+      idempotencyKey: `op_${request.id}_${channel}`,
+      sessionKeyPrefix: "operator",
+    });
+    return result.ok ? { ok: true } : result;
   });
 
   // Callers are responsible for polling operator.getRequest or using the v2

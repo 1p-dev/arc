@@ -21,7 +21,7 @@
 // Keeping the wiring here means both consumers share the same lifecycle and
 // the same contract: bounces surface to the operator, every reject is visible.
 
-import { normaliseAddress, resolveAccount } from "./accounts.js";
+import { normaliseAddress, resolveAccount, resolveDefaultAccountId } from "./accounts.js";
 import { buildSessionKey } from "./route/session-key.js";
 import { ImapMonitor, type ImapClientFactory } from "./inbound/imap-monitor.js";
 import { mkdir, readFile, writeFile, rename } from "node:fs/promises";
@@ -80,6 +80,10 @@ export class EmailChannelRuntime {
 
   listAccountIds(): string[] {
     return Object.keys(this.opts.channelConfig.accounts);
+  }
+
+  defaultAccountId(): string {
+    return resolveDefaultAccountId(this.opts.channelConfig);
   }
 
   /** Update the underlying channel config so subsequent startAccount calls see fresh accounts. */

@@ -54,7 +54,7 @@ function createTestRun() {
   });
 }
 
-function makeApi(options: { assistantText?: string } = {}) {
+function makeApi(options: { assistantText?: string; gatewayOutbound?: boolean } = {}) {
   const handlers = new Map<string, any>();
   const subagentRuns: any[] = [];
   const sentMessages: any[] = [];
@@ -64,6 +64,15 @@ function makeApi(options: { assistantText?: string } = {}) {
     },
     runtime: {
       channel: {
+        ...(options.gatewayOutbound
+          ? {
+              outbound: {
+                sendMessage: async (params: Record<string, unknown>) => {
+                  sentMessages.push(params);
+                },
+              },
+            }
+          : {}),
         telegram: {
           sendMessageTelegram: async (to: string, text: string, opts?: Record<string, unknown>) => {
             sentMessages.push({ channel: "telegram", to, text, opts });
@@ -535,6 +544,40 @@ describe("flow runtime gateway", () => {
       },
     });
     expect(typeof api.sentMessages[0].opts.idempotencyKey).toBe("string");
+  });
+
+  it("sends email through the gateway's registered channel adapter", async () => {
+    const run = createTestRun();
+    const api = makeApi({ gatewayOutbound: true });
+
+    const response = await api.call("flow.runtime.tools.call", {
+      runId: run.id,
+      name: "channel_send",
+      input: {
+        channel: "email",
+        to: "person@example.com",
+        text: "Daily safety report\nEverything is healthy.",
+        accountId: "mail",
+      },
+    });
+
+    expect(response).toMatchObject({
+      ok: true,
+      payload: {
+        tool: "channel_send",
+        status: "sent",
+        channel: "email",
+        to: "person@example.com",
+        accountId: "mail",
+      },
+    });
+    expect(api.sentMessages[0]).toMatchObject({
+      channel: "email",
+      to: "person@example.com",
+      content: "Daily safety report\nEverything is healthy.",
+      subject: "Daily safety report",
+      accountId: "mail",
+    });
   });
 
   it("rejects accepted builds when smokeInput is missing", async () => {

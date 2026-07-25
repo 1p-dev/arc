@@ -12,6 +12,7 @@ import { listChatChannels } from "../../channels/registry.js";
 import type { OpenClawConfig } from "../../config/config.js";
 import { loadConfig, readConfigFileSnapshot } from "../../config/config.js";
 import { getChannelActivity } from "../../infra/channel-activity.js";
+import { getActivePluginRegistry } from "../../plugins/runtime.js";
 import { DEFAULT_ACCOUNT_ID } from "../../routing/session-key.js";
 import { defaultRuntime } from "../../runtime.js";
 import {
@@ -30,6 +31,20 @@ type ChannelLogoutPayload = {
   cleared: boolean;
   [key: string]: unknown;
 };
+
+function channelLabelFromId(id: string): string {
+  return id
+    .split(/[-_\s]+/)
+    .filter(Boolean)
+    .map((part) => `${part.slice(0, 1).toUpperCase()}${part.slice(1)}`)
+    .join(" ");
+}
+
+function concisePluginError(error: string | undefined): string {
+  const firstLine = error?.split(/\r?\n/, 1)[0]?.trim();
+  const detail = firstLine ? firstLine.slice(0, 500) : "Unknown plugin load error";
+  return `Channel plugin failed to load: ${detail}`;
+}
 
 export async function logoutChannelAccount(params: {
   channelId: ChannelId;
@@ -91,6 +106,16 @@ export const channelsHandlers: GatewayRequestHandlers = {
     const pluginMap = new Map<ChannelId, ChannelPlugin>(
       plugins.map((plugin) => [plugin.id, plugin]),
     );
+    const failedChannelPlugins = new Map<
+      string,
+      NonNullable<ReturnType<typeof getActivePluginRegistry>>["plugins"][number]
+    >();
+    for (const record of getActivePluginRegistry()?.plugins ?? []) {
+      if (record.status !== "error") continue;
+      for (const channelId of record.declaredChannelIds ?? []) {
+        if (channelId.trim()) failedChannelPlugins.set(channelId.trim().toLowerCase(), record);
+      }
+    }
 
     const resolveRuntimeSnapshot = (
       channelId: ChannelId,
@@ -205,6 +230,21 @@ export const channelsHandlers: GatewayRequestHandlers = {
     for (const plugin of plugins) {
       catalogSources.set(plugin.id, plugin);
     }
+    for (const [channelId, record] of failedChannelPlugins) {
+      if (catalogSources.has(channelId)) continue;
+      const label = channelLabelFromId(channelId);
+      catalogSources.set(channelId, {
+        id: channelId,
+        meta: {
+          id: channelId,
+          label,
+          selectionLabel: label,
+          detailLabel: label,
+          docsPath: `/channels/${channelId}`,
+          blurb: record.description ?? "This channel is currently unavailable.",
+        },
+      });
+    }
     const uiCatalog = buildChannelUiCatalog(Array.from(catalogSources.values()));
     const payload: Record<string, unknown> = {
       ts: Date.now(),
@@ -261,6 +301,14 @@ export const channelsHandlers: GatewayRequestHandlers = {
       channelsMap[plugin.id] = summary;
       accountsMap[plugin.id] = accounts;
       defaultAccountIdMap[plugin.id] = defaultAccountId;
+    }
+    for (const [channelId, record] of failedChannelPlugins) {
+      channelsMap[channelId] = {
+        ...((channelsMap[channelId] as Record<string, unknown> | undefined) ?? {}),
+        configured: false,
+        available: false,
+        lastError: concisePluginError(record.error),
+      };
     }
 
     respond(true, payload, undefined);

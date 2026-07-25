@@ -2,6 +2,10 @@ import { randomUUID } from "crypto";
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { getConfigPath } from "./openclaw-paths.js";
+import {
+  resolveDefaultEmailAccountId,
+  sendRuntimeChannelMessage,
+} from "./runtime/channelSend.js";
 import { completeAskWithReply } from "./runtime/dispatcher.js";
 import { listAsks } from "./runtime/pendingAsks.js";
 import {
@@ -92,7 +96,7 @@ const RUNTIME_TOOL_DESCRIPTORS = {
   channel_send: {
     name: "channel_send",
     description:
-      "Send a text message through an already configured Easy channel, such as Telegram, Slack, WhatsApp, Discord, Signal, iMessage, or Line.",
+      "Send a text message through an already configured Easy channel, such as Telegram, Slack, WhatsApp, Discord, Signal, iMessage, Line, or email.",
     parameters: {
       type: "object",
       required: ["channel", "to", "text"],
@@ -100,7 +104,7 @@ const RUNTIME_TOOL_DESCRIPTORS = {
         channel: {
           type: "string",
           description:
-            "Normalised channel id, such as telegram, slack, whatsapp, discord, signal, imessage, or line.",
+            "Normalised channel id, such as telegram, slack, whatsapp, discord, signal, imessage, line, or email.",
         },
         to: {
           type: "string",
@@ -2993,64 +2997,6 @@ function responseShapeForRuntimeTool(name: RuntimeToolName): Record<string, unkn
   };
 }
 
-const CHANNEL_SEND_FN: Record<string, string> = {
-  telegram: "sendMessageTelegram",
-  slack: "sendMessageSlack",
-  discord: "sendMessageDiscord",
-  signal: "sendMessageSignal",
-  whatsapp: "sendMessageWhatsApp",
-  imessage: "sendMessageIMessage",
-  line: "sendMessageLine",
-};
-
-/**
- * Last-resort email subject when a send/ask supplies none. Derives a short,
- * human-readable subject from the first meaningful line of the body (markdown
- * markers stripped, whitespace collapsed, truncated to an RFC-friendly
- * length). This is a safety net — flows SHOULD pass an explicit subject — but
- * it guarantees no outbound email ever leaves with an empty subject line,
- * which reads as broken and trips spam filters.
- */
-function deriveEmailSubject(body: string): string {
-  const firstLine = (body ?? "")
-    .split(/\r?\n/)
-    .map((l) => l.trim())
-    .find((l) => l.length > 0);
-  const cleaned = (firstLine ?? "")
-    .replace(/^[#>\-*+\s]+/, "") // leading markdown block markers
-    .replace(/^\d+[.)]\s+/, "") // leading ordered-list marker
-    .replace(/[*_`]+/g, "") // inline emphasis / code markers
-    .replace(/\s+/g, " ")
-    .trim();
-  if (!cleaned) return "Message from your assistant";
-  const MAX = 78;
-  return cleaned.length > MAX ? `${cleaned.slice(0, MAX - 1).trimEnd()}…` : cleaned;
-}
-
-/**
- * Resolve the workspace's default email account id from openclaw.json
- * (channels.email): the configured `defaultAccount` if valid, else the sole
- * account when exactly one is configured, else null (ambiguous → caller errors).
- * Mirrors the email plugin's resolveDefaultAccountId without coupling to it.
- */
-function resolveDefaultEmailAccountId(): string | null {
-  try {
-    const cfgPath = getConfigPath();
-    if (!existsSync(cfgPath)) return null;
-    const cfg = JSON.parse(readFileSync(cfgPath, "utf8")) as {
-      channels?: { email?: { defaultAccount?: string; accounts?: Record<string, unknown> } };
-    };
-    const email = cfg.channels?.email;
-    const accounts =
-      email?.accounts && typeof email.accounts === "object" ? Object.keys(email.accounts) : [];
-    if (email?.defaultAccount && accounts.includes(email.defaultAccount))
-      return email.defaultAccount;
-    return accounts.length === 1 ? accounts[0] : null;
-  } catch {
-    return null;
-  }
-}
-
 /**
  * Would an inbound email FROM `address` be let through the account's allowFrom
  * spam gate? Mirrors the email channel's filter: allowFrom is a case-insensitive
@@ -3088,169 +3034,6 @@ export function isEmailSenderAllowed(
   } catch {
     return true;
   }
-}
-
-export async function sendRuntimeChannelMessage(
-  api: OpenClawPluginApi,
-  params: {
-    channel: string;
-    to: string;
-    text: string;
-    accountId?: string;
-    subject?: string;
-    idempotencyKey: string;
-  },
-): Promise<
-  { ok: true; channel: string; to: string; accountId: string | null } | { ok: false; error: string }
-> {
-  const channel = params.channel.trim().toLowerCase();
-  const to = params.to.trim();
-  const text = params.text;
-
-  // Build/smoke: suppress the actual outbound (no real email/telegram leaves the
-  // box) but report success, so the CALLER still registers its pending ask + wait.
-  // This is what lets the live-resume build check exercise the real suspend→resume
-  // without sending — "test mode suppresses the SEND, not the ASK". Live runs never
-  // set these flags. (Also protects against a flow that forgets its isTestMode
-  // guard from emailing real people during a build.)
-  if (
-    process.env.FLOWDOWN_DISABLE_EXTERNAL_SIDE_EFFECTS === "1" ||
-    process.env.FLOWDOWN_ACCEPTANCE_SMOKE === "1"
-  ) {
-    return { ok: true, channel, to, accountId: params.accountId ?? null };
-  }
-
-  // Email is a separate plugin (@openclaw/email) whose runtime singleton
-  // is reachable via globalThis (the cross-plugin coordination pattern
-  // both plugins use to survive openclaw's multi-evaluation model). We
-  // can't directly import the email module from the main plugin without
-  // adding a package dependency that would break the independent
-  // build/deploy story; reading the globalThis singleton is the same
-  // thing without the coupling.
-  if (channel === "email") {
-    // Default to the workspace's configured email account when the caller gives
-    // none — the common case (one account). This lets a flow send email without
-    // hardcoding the account (e.g. the committed agent backbone, which reads its
-    // account from config, not a baked-in name). Ambiguous (multiple, no
-    // default) still errors so we never guess.
-    const accountId = params.accountId?.trim() || resolveDefaultEmailAccountId();
-    if (!accountId) {
-      return {
-        ok: false,
-        error:
-          "email send requires accountId (none given and no single default email account is configured)",
-      };
-    }
-    const runtime = getEmailChannelRuntimeFromGlobal();
-    if (!runtime) {
-      return {
-        ok: false,
-        error:
-          "email channel runtime not initialised — is the @openclaw/email plugin loaded and an account configured?",
-      };
-    }
-    try {
-      // The email-channel sendEmail expects: to is an array of
-      // {address, name?} (not bare strings); the body is markdown
-      // (rendered to text+html before SMTP); a sessionKey scopes thread
-      // tracking (groups subsequent Re: replies onto the same outbound
-      // thread record). For a runtime-driven send like this we derive
-      // a stable sessionKey from the idempotencyKey so two send
-      // attempts for the same correlation share threading state.
-      const outcome = await runtime.send(accountId, {
-        sessionKey: `flow:${params.idempotencyKey}`,
-        to: [{ address: to }],
-        subject: params.subject?.trim() || deriveEmailSubject(text),
-        body: text,
-      });
-      if (outcome && typeof outcome === "object" && (outcome as { ok?: unknown }).ok === false) {
-        return {
-          ok: false,
-          error: `email send failed: ${(outcome as { error?: string }).error ?? "unknown"}`,
-        };
-      }
-      return { ok: true, channel, to, accountId };
-    } catch (err) {
-      return {
-        ok: false,
-        error: `email send threw: ${err instanceof Error ? err.message : String(err)}`,
-      };
-    }
-  }
-
-  const fnName = CHANNEL_SEND_FN[channel];
-  if (!fnName) {
-    return {
-      ok: false,
-      error: `channel '${channel}' has no supported send function`,
-    };
-  }
-
-  const runtime = (api as any)?.runtime;
-  const channelRuntime = runtime?.channel?.[channel];
-  if (!channelRuntime) {
-    return {
-      ok: false,
-      error: `channel '${channel}' not available on this gateway build`,
-    };
-  }
-
-  const sendFn = channelRuntime[fnName];
-  if (typeof sendFn !== "function") {
-    return {
-      ok: false,
-      error: `'${fnName}' not exposed on api.runtime.channel.${channel}`,
-    };
-  }
-
-  try {
-    await sendFn(to, text, {
-      accountId: params.accountId,
-      idempotencyKey: params.idempotencyKey,
-    });
-    return {
-      ok: true,
-      channel,
-      to,
-      accountId: params.accountId ?? null,
-    };
-  } catch (err) {
-    return {
-      ok: false,
-      error: err instanceof Error ? err.message : String(err),
-    };
-  }
-}
-
-/**
- * Read the EmailChannelRuntime singleton off globalThis. The email
- * plugin (@openclaw/email) stashes its runtime there to survive
- * openclaw's multi-evaluation of plugin default exports; reading from
- * the same key here is the cross-plugin coordination contract.
- *
- * If the key isn't set yet (the email plugin hasn't bootstrapped), this
- * returns null and the caller surfaces a clear error. Returns `unknown`-
- * typed to avoid having to import the email-channel types from a sibling
- * package; the caller only uses the `.send(accountId, msg)` shape.
- */
-type EmailSendInput = {
-  sessionKey: string;
-  to: Array<{ address: string; name?: string }>;
-  subject: string;
-  body: string;
-};
-
-function getEmailChannelRuntimeFromGlobal(): {
-  send: (accountId: string, msg: EmailSendInput) => Promise<unknown>;
-} | null {
-  const GKEY = "__openclawEmailChannelGlobals__";
-  const g = globalThis as unknown as Record<string, { runtimeSingleton?: unknown } | undefined>;
-  const holder = g[GKEY];
-  const rt = holder?.runtimeSingleton;
-  if (!rt || typeof rt !== "object") return null;
-  const send = (rt as { send?: unknown }).send;
-  if (typeof send !== "function") return null;
-  return rt as { send: (accountId: string, msg: EmailSendInput) => Promise<unknown> };
 }
 
 function parseUrgency(value: unknown): Urgency {
