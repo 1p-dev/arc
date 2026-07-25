@@ -1,8 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
-  hasExternalUserProvenance: vi.fn((message: { role?: unknown; provenance?: { kind?: unknown } }) =>
-    message.role === "user" && message.provenance?.kind === "external_user"),
   sessionIndexAddTokens: vi.fn(),
   sessionIndexGetUsage: vi.fn(),
   sessionIndexOnCompaction: vi.fn(),
@@ -17,7 +15,6 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("../../plugin/src/session-index.js", () => ({
   SESSION_USAGE_SCHEMA_VERSION: 1,
-  hasExternalUserProvenance: mocks.hasExternalUserProvenance,
   sessionIndexAddTokens: mocks.sessionIndexAddTokens, // secret-scan-ok -- mocked usage counter
   sessionIndexGetUsage: mocks.sessionIndexGetUsage,
   sessionIndexOnCompaction: mocks.sessionIndexOnCompaction,
@@ -74,47 +71,6 @@ beforeEach(() => {
 });
 
 describe("session-index usage hooks", () => {
-  it("indexes engagement only for typed external-user messages", () => {
-    const handlers = installHooks();
-    const context = { sessionKey: "agent:general:subagent:job-1", agentId: "general" };
-
-    handlers.before_message_write(
-      {
-        message: {
-          role: "user",
-          content: [{ type: "text", text: "A real operator message" }],
-          provenance: { kind: "external_user", sourceChannel: "webchat" },
-        },
-      },
-      context,
-    );
-    expect(mocks.sessionIndexOnMessage).toHaveBeenLastCalledWith(
-      expect.objectContaining({
-        sessionKey: context.sessionKey,
-        role: "user",
-        externalUser: true,
-      }),
-    );
-
-    handlers.before_message_write(
-      {
-        message: {
-          role: "user",
-          content: [{ type: "text", text: "[Team Chat Message]: worker kickoff" }],
-          provenance: { kind: "inter_session" },
-        },
-      },
-      context,
-    );
-    expect(mocks.sessionIndexOnMessage).toHaveBeenLastCalledWith(
-      expect.objectContaining({
-        sessionKey: context.sessionKey,
-        role: "user",
-        externalUser: false,
-      }),
-    );
-  });
-
   it("uses a spawned subagent's label instead of its synthetic task envelope", () => {
     const handlers = installHooks();
     mocks.sessionIndexSetTitle.mockReturnValue(true);

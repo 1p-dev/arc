@@ -434,6 +434,34 @@ export function getChat(sessionKeyValue: string): ChatRecord | null {
   return row ? rowToChat(row) : null;
 }
 
+export type ExternalUserActivityInput = {
+  sessionKey: string;
+  agentId: string;
+  activityAtMs?: number;
+};
+
+/** Record a genuine external-user ingress on one exact canonical session. */
+export function recordExternalUserActivity(input: ExternalUserActivityInput): string {
+  const sessionKey = requiredText(input.sessionKey, "chat_session_key_required");
+  const agentId = requiredText(input.agentId, "chat_agent_id_required");
+  const activityAtMs = input.activityAtMs ?? Date.now();
+  if (!Number.isFinite(activityAtMs)) {
+    throw new Error("chat_external_user_activity_time_invalid");
+  }
+  const activityAt = new Date(activityAtMs).toISOString();
+  getChatCatalogDb()
+    .prepare(
+      `INSERT INTO session_index
+       (sessionKey, sessionId, agentId, lastExternalUserAt, createdAt, updatedAt)
+     VALUES (?, '', ?, ?, ?, ?)
+     ON CONFLICT(sessionKey) DO UPDATE SET
+       lastExternalUserAt = excluded.lastExternalUserAt,
+       updatedAt = excluded.updatedAt`,
+    )
+    .run(sessionKey, agentId, activityAt, activityAt, activityAt);
+  return activityAt;
+}
+
 export type EngramSessionContextChatInput = {
   sessionKey: string;
   sessionId: string;

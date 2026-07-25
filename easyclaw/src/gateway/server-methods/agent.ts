@@ -7,6 +7,7 @@ import {
 } from "../../agents/spawned-context.js";
 import { getSubagentRunByChildSessionKey } from "../../agents/subagent-registry.js";
 import { buildBareSessionResetPrompt } from "../../auto-reply/reply/session-reset-prompt.js";
+import { recordExternalUserActivity } from "../../chat-catalog/store.js";
 import { agentCommandFromIngress } from "../../commands/agent.js";
 import { loadConfig } from "../../config/config.js";
 import {
@@ -1085,6 +1086,19 @@ export const agentHandlers: GatewayRequestHandlers = {
           ...(resolvedGroupSpace ? { groupSpace: resolvedGroupSpace } : {}),
         },
       });
+    }
+
+    if (resolvedSessionKey && inputProvenance?.kind === "external_user") {
+      try {
+        recordExternalUserActivity({
+          sessionKey: resolvedSessionKey,
+          agentId: resolveAgentIdFromSessionKey(resolvedSessionKey),
+        });
+      } catch (error) {
+        context.logGateway.warn(
+          `external-user activity index failed: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      }
     }
 
     const accepted = {

@@ -14,6 +14,7 @@ import {
   getChatCatalogDb,
   importChats,
   listChats,
+  recordExternalUserActivity,
   recordEngramSessionContextChat,
   reconcileChatProjectMirror,
   setChatCatalogDbPathForTests,
@@ -78,6 +79,54 @@ function trashItem(sessionKey: string, sessionId: string): TrashItemInput<"chat"
 }
 
 describe("gateway chat catalogue", () => {
+  it("records external-user activity on only the exact canonical session", () => {
+    const targetKey = "agent:main:aa:target";
+    const otherKey = "agent:main:aa:other";
+    importChats([
+      chat(targetKey, "target-session", { agentId: "main", title: "Keep this title" }),
+      chat(otherKey, "other-session", { agentId: "main" }),
+    ]);
+    const activityAtMs = Date.parse("2026-07-25T12:00:00.000Z");
+
+    expect(
+      recordExternalUserActivity({ sessionKey: targetKey, agentId: "main", activityAtMs }),
+    ).toBe("2026-07-25T12:00:00.000Z");
+
+    expect(
+      getChatCatalogDb()
+        .prepare(
+          "SELECT sessionKey, lastExternalUserAt FROM session_index WHERE sessionKey IN (?, ?) ORDER BY sessionKey",
+        )
+        .all(otherKey, targetKey),
+    ).toEqual([
+      { sessionKey: otherKey, lastExternalUserAt: null },
+      { sessionKey: targetKey, lastExternalUserAt: "2026-07-25T12:00:00.000Z" },
+    ]);
+    expect(getChat(targetKey)?.title).toBe("Keep this title");
+  });
+
+  it("seeds an index row when an external user starts a new canonical session", () => {
+    const sessionKey = "agent:general:aa:new-chat";
+
+    recordExternalUserActivity({
+      sessionKey,
+      agentId: "general",
+      activityAtMs: Date.parse("2026-07-25T12:01:00.000Z"),
+    });
+
+    expect(
+      getChatCatalogDb()
+        .prepare(
+          "SELECT sessionId, agentId, lastExternalUserAt FROM session_index WHERE sessionKey = ?",
+        )
+        .get(sessionKey),
+    ).toEqual({
+      sessionId: "",
+      agentId: "general",
+      lastExternalUserAt: "2026-07-25T12:01:00.000Z",
+    });
+  });
+
   it("records safe Engram activity and preserves existing catalogue metadata", () => {
     const sessionKey = "agent:engram:sleep:legal-memory:run-1";
     const firstActivity = Date.parse("2026-07-22T10:00:00.000Z");

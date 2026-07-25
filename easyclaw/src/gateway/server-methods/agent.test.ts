@@ -14,6 +14,7 @@ import type { GatewayRequestContext } from "./types.js";
 const mocks = vi.hoisted(() => ({
   loadSessionEntry: vi.fn(),
   loadGatewaySessionRow: vi.fn(),
+  recordExternalUserActivity: vi.fn(),
   updateSessionStore: vi.fn(),
   agentCommand: vi.fn(),
   persistChatRequestFailureInSessionLane: vi.fn(),
@@ -27,6 +28,10 @@ const mocks = vi.hoisted(() => ({
   resolveAgentIdFromSessionKey: vi.fn(() => "main"),
   listAgentIds: vi.fn(() => ["main"]),
   loadConfigReturn: {} as Record<string, unknown>,
+}));
+
+vi.mock("../../chat-catalog/store.js", () => ({
+  recordExternalUserActivity: mocks.recordExternalUserActivity,
 }));
 
 vi.mock("../active-runs.js", () => ({
@@ -476,6 +481,7 @@ describe("gateway agent handler", () => {
   });
 
   it("records a pre-lifecycle dispatch failure before releasing its terminal event", async () => {
+    mocks.recordExternalUserActivity.mockClear();
     const runId = "agent-pre-lifecycle-failure";
     const persistence = deferred<{ ok: true; recorded: true }>();
     const inputProvenance = {
@@ -517,6 +523,7 @@ describe("gateway agent handler", () => {
       rawError: "dispatch failed before lifecycle",
     });
     expect(persistedFailure).not.toHaveProperty("clientMessageId");
+    expect(mocks.recordExternalUserActivity).not.toHaveBeenCalled();
     expect(respond).toHaveBeenCalledTimes(1);
     expect(respond).toHaveBeenLastCalledWith(
       true,
@@ -1384,6 +1391,7 @@ describe("gateway agent handler", () => {
   });
 
   it("keeps origin messageChannel as webchat while delivery channel uses last session channel", async () => {
+    mocks.recordExternalUserActivity.mockClear();
     mockMainSessionEntry({
       sessionId: "existing-session-id",
       lastChannel: "telegram",
@@ -1436,9 +1444,14 @@ describe("gateway agent handler", () => {
     });
     expect(callArgs.messageChannel).toBe("webchat");
     expect(callArgs.runContext?.messageChannel).toBe("webchat");
+    expect(mocks.recordExternalUserActivity).toHaveBeenCalledWith({
+      sessionKey: "agent:main:main",
+      agentId: "main",
+    });
   });
 
   it("carries client correlation for the browser control UI identity", async () => {
+    mocks.recordExternalUserActivity.mockClear();
     primeMainAgentRun();
 
     await invokeAgent(
@@ -1467,6 +1480,10 @@ describe("gateway agent handler", () => {
     expect(callArgs.inputProvenance).toEqual({
       kind: "external_user",
       sourceChannel: "webchat",
+    });
+    expect(mocks.recordExternalUserActivity).toHaveBeenCalledWith({
+      sessionKey: "agent:main:main",
+      agentId: "main",
     });
   });
 

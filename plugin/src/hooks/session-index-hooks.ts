@@ -2,7 +2,6 @@ import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
 
 import {
   SESSION_USAGE_SCHEMA_VERSION,
-  hasExternalUserProvenance,
   sessionIndexAddTokens,
   sessionIndexGetUsage,
   sessionIndexOnCompaction,
@@ -163,7 +162,6 @@ export function installSessionIndexHooks(api: OpenClawPluginApi): void {
     // as user-role messages with internal_system provenance -- bookkeeping,
     // not conversation, so they must not drive titles or previews.
     const internal = (msg as { provenance?: { kind?: string } }).provenance?.kind === "internal_system";
-    const externalUser = hasExternalUserProvenance(msg);
     try {
       // An assistant reply makes an unattended thread unread. Presence is an
       // in-memory point lookup; the decision is folded into the existing
@@ -176,7 +174,6 @@ export function installSessionIndexHooks(api: OpenClawPluginApi): void {
         text,
         role,
         agentId: ctx.agentId,
-        externalUser,
         internal,
         unread,
       });

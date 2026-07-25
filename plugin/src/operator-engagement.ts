@@ -5,11 +5,11 @@
 // the silent-exit reminder to back off while the operator is driving a
 // worker session directly.
 //
-// Signal source: session_index.lastExternalUserAt. The existing message-index
-// write records it only for user messages carrying external_user provenance.
-// Engagement checks are therefore O(1) exact-session lookups and never scan a
-// transcript. The older text-prefix helpers remain only as delivery guards for
-// legacy synthetic injection sites.
+// Signal source: session_index.lastExternalUserAt. Gateway operator-ingress
+// paths record it directly for typed external_user turns; inter-session and
+// internal-system deliveries never touch it. Engagement checks are therefore
+// O(1) exact-session lookups and never scan a transcript. The older text-prefix
+// helpers remain only as delivery guards for legacy synthetic injection sites.
 //
 // Why a timestamp rather than a stored boolean: the operator's signal of
 // engagement is the act of typing into the worker session. The index records
