@@ -74,9 +74,6 @@ export function resolveGatewayStartupPluginIds(params: {
       if (plugin.channels.some((channelId) => configuredChannelIds.has(channelId))) {
         return true;
       }
-      if (plugin.channels.length > 0) {
-        return false;
-      }
       const enabled = resolveEffectiveEnableState({
         id: plugin.id,
         origin: plugin.origin,
@@ -86,6 +83,12 @@ export function resolveGatewayStartupPluginIds(params: {
       }).enabled;
       if (!enabled) {
         return false;
+      }
+      if (plugin.channels.length > 0) {
+        // Built-in channels already have a static setup catalogue and stay lazy
+        // until configured. Enabled external channels must register, however, so
+        // their setup metadata appears before the first account exists.
+        return plugin.origin !== "bundled";
       }
       if (plugin.origin !== "bundled") {
         return true;

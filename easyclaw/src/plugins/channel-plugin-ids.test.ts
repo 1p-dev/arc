@@ -43,12 +43,18 @@ describe("resolveGatewayStartupPluginIds", () => {
           origin: "global",
           enabledByDefault: undefined,
         },
+        {
+          id: "email",
+          channels: ["email"],
+          origin: "global",
+          enabledByDefault: undefined,
+        },
       ],
       diagnostics: [],
     });
   });
 
-  it("includes configured channels, explicit bundled sidecars, and enabled non-bundled sidecars", () => {
+  it("includes configured channels, enabled external channels, explicit bundled sidecars, and enabled non-bundled sidecars", () => {
     const config = {
       plugins: {
         entries: {
@@ -63,11 +69,29 @@ describe("resolveGatewayStartupPluginIds", () => {
         workspaceDir: "/tmp",
         env: process.env,
       }),
-    ).toEqual(["discord", "diagnostics-otel", "custom-sidecar"]);
+    ).toEqual(["discord", "diagnostics-otel", "custom-sidecar", "email"]);
   });
 
   it("does not pull default-on bundled non-channel plugins into startup", () => {
     const config = {} as OpenClawConfig;
+
+    expect(
+      resolveGatewayStartupPluginIds({
+        config,
+        workspaceDir: "/tmp",
+        env: process.env,
+      }),
+    ).toEqual(["discord", "custom-sidecar", "email"]);
+  });
+
+  it("does not load an explicitly disabled external channel", () => {
+    const config = {
+      plugins: {
+        entries: {
+          email: { enabled: false },
+        },
+      },
+    } as OpenClawConfig;
 
     expect(
       resolveGatewayStartupPluginIds({
