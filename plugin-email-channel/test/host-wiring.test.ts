@@ -17,11 +17,11 @@ import type { SmtpSendInput, SmtpSendResult, SmtpTransport } from "../src/outbou
 import type { EmailChannelConfig } from "../src/types.js";
 
 class FakeImap extends EventEmitter implements ImapClient {
-  private batches: Array<Array<{ uid: number; raw: string; internalDate: Date; seq: number }>> = [];
+  private messages: Array<{ uid: number; raw: string; internalDate: Date; seq: number }> = [];
   private idleResolver: (() => void) | null = null;
 
   queue(batch: Array<{ uid: number; raw: string }>) {
-    this.batches.push(batch.map((b, i) => ({ ...b, internalDate: new Date(), seq: i + 1 })));
+    this.messages.push(...batch.map((b, i) => ({ ...b, internalDate: new Date(), seq: i + 1 })));
   }
   async connect() {}
   async close() {
@@ -29,15 +29,18 @@ class FakeImap extends EventEmitter implements ImapClient {
     this.idleResolver = null;
   }
   async mailboxOpen() {
-    return {};
+    const highestUid = this.messages.reduce((max, item) => Math.max(max, item.uid), 0);
+    return { uidValidity: 1, uidNext: highestUid + 1, exists: this.messages.length };
   }
   async fetchOne() {
     return undefined;
   }
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  async *fetch(): AsyncIterable<any> {
-    const batch = this.batches.shift() ?? [];
-    for (const m of batch) {
+  async *fetch(range: string | object): AsyncIterable<any> {
+    const match = typeof range === "string" ? range.match(/^(\d+):/) : null;
+    const startUid = match ? Number(match[1]) : 1;
+    for (const m of this.messages) {
+      if (m.uid < startUid) continue;
       yield {
         uid: m.uid,
         seq: m.seq,
@@ -194,6 +197,42 @@ describe("EmailChannelRuntime — end-to-end", () => {
     });
   });
 
+  it("surfaces direct dispatch failures in account health and clears them after retry", async () => {
+    await withEnv("pw", async () => {
+      let attempts = 0;
+      const rt = new EmailChannelRuntime({
+        channelConfig: baseConfig(),
+        agentIdFor: () => "main",
+        alerts: new InMemoryAlertEmitter(),
+        dispatch: async () => {
+          attempts += 1;
+          if (attempts === 1) throw new Error("agent route unavailable");
+        },
+        imapClientFactory: () => new FakeImap(),
+        transportFor: () => fakeTransport(),
+        threadStoreFor: () => new InMemoryThreadStore(),
+      });
+      await rt.start();
+
+      const raw = `From: alice@example.com\nTo: support@example.com\nMessage-ID: <health@h>\nSubject: Q\n\nHello`;
+      await expect(rt.ingestRaw("support", raw)).rejects.toThrow("agent route unavailable");
+      expect(rt.getAccountStatus("support")).toMatchObject({
+        connected: false,
+        healthState: "error",
+        lastError: "agent route unavailable",
+      });
+
+      await expect(rt.ingestRaw("support", raw)).resolves.toMatchObject({ outcome: "accept" });
+      expect(rt.getAccountStatus("support")).toMatchObject({
+        connected: true,
+        healthState: "connected",
+        lastError: null,
+      });
+      expect(rt.getAccountStatus("support").lastInboundAt).not.toBeNull();
+      await rt.stop();
+    });
+  });
+
   it("routes bounces to operator inbox and does NOT dispatch to agent", async () => {
     await withEnv("pw", async () => {
       const dispatched: Array<unknown> = [];
@@ -271,6 +310,43 @@ describe("EmailChannelRuntime — end-to-end", () => {
         "agent:main:email:dm:alice@customer.com",
         "agent:main:email:dm:bob@customer.com",
       ]);
+    });
+  });
+
+  it("retries a failed monitor dispatch without rerunning the accepted pipeline", async () => {
+    await withEnv("pw", async () => {
+      const fake = new FakeImap();
+      fake.queue([
+        { uid: 1, raw: `From: alice@example.com\nTo: support@example.com\nMessage-ID: <retry@h>\nSubject: retry\n\nbody` },
+      ]);
+      const attempts: unknown[] = [];
+      const errors: string[] = [];
+
+      const rt = new EmailChannelRuntime({
+        channelConfig: baseConfig(),
+        agentIdFor: () => "main",
+        alerts: new InMemoryAlertEmitter(),
+        dispatch: async (outcome) => {
+          attempts.push(outcome);
+          if (attempts.length === 1) throw new Error("dispatch unavailable");
+        },
+        transportFor: () => fakeTransport(),
+        threadStoreFor: () => new InMemoryThreadStore(),
+        imapClientFactory: () => fake,
+        stateDir: mkdtempSync(join(tmpdir(), "email-ch-host-retry-")),
+        onMonitorError: (err) => errors.push(err.message),
+      });
+
+      await rt.start();
+      const deadline = Date.now() + 1000;
+      while (attempts.length < 2 && Date.now() < deadline) {
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+      await rt.stop();
+
+      expect(attempts).toHaveLength(2);
+      expect(attempts[1]).toBe(attempts[0]);
+      expect(errors).toContain("dispatch unavailable");
     });
   });
 });

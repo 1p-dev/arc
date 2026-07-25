@@ -50,7 +50,7 @@ export type EmailChannelRuntimeOptions = {
   channelConfig: EmailChannelConfig;
   agentIdFor: (accountId: string, peer: { kind: string; id: string }) => string;
   alerts: OperatorAlertEmitter;
-  /** Called when the pipeline accepts a message. Default is a no-op; host wiring supplies dispatch into openclaw's inbound-envelope. */
+  /** Called when the pipeline accepts a message. The captured gateway runtime is used when omitted. */
   dispatch?: AcceptedEmailDispatcher;
   /** Override for tests. */
   imapClientFactory?: ImapClientFactory;
@@ -72,8 +72,31 @@ type AccountRuntime = {
   threadStore: ThreadStore;
 };
 
+export type EmailAccountRuntimeStatus = {
+  running: boolean;
+  connected: boolean;
+  healthState: "stopped" | "connecting" | "connected" | "error";
+  lastError: string | null;
+  lastConnectedAt: number | null;
+  lastInboundAt: number | null;
+  lastOutboundAt: number | null;
+};
+
+function stoppedStatus(): EmailAccountRuntimeStatus {
+  return {
+    running: false,
+    connected: false,
+    healthState: "stopped",
+    lastError: null,
+    lastConnectedAt: null,
+    lastInboundAt: null,
+    lastOutboundAt: null,
+  };
+}
+
 export class EmailChannelRuntime {
   private accounts = new Map<string, AccountRuntime>();
+  private accountStatus = new Map<string, EmailAccountRuntimeStatus>();
   private started = false;
 
   constructor(private readonly opts: EmailChannelRuntimeOptions) {}
@@ -84,6 +107,10 @@ export class EmailChannelRuntime {
 
   defaultAccountId(): string {
     return resolveDefaultAccountId(this.opts.channelConfig);
+  }
+
+  getAccountStatus(accountId: string): EmailAccountRuntimeStatus {
+    return { ...(this.accountStatus.get(accountId) ?? stoppedStatus()) };
   }
 
   /** Update the underlying channel config so subsequent startAccount calls see fresh accounts. */
@@ -115,7 +142,18 @@ export class EmailChannelRuntime {
     if (this.accounts.has(accountId)) {
       await this.stopAccount(accountId);
     }
-    await this.bringUpAccount(accountId);
+    this.updateAccountStatus(accountId, {
+      running: true,
+      connected: false,
+      healthState: "connecting",
+      lastError: null,
+    });
+    try {
+      await this.bringUpAccount(accountId);
+    } catch (err) {
+      this.markAccountError(accountId, err);
+      throw err;
+    }
   }
 
   /** Stop the monitor + close SMTP for one account. No-op if already stopped. */
@@ -127,15 +165,30 @@ export class EmailChannelRuntime {
     }
     await rt.transport.close().catch(() => undefined);
     this.accounts.delete(accountId);
+    this.updateAccountStatus(accountId, {
+      running: false,
+      connected: false,
+      healthState: "stopped",
+    });
   }
 
   async send(accountId: string, msg: OutboundSendInput): Promise<OutboundSendOutcome> {
     const rt = this.accounts.get(accountId);
     if (!rt) throw new Error(`email account not started: ${accountId}`);
-    return sendEmail(
-      { account: rt.account, transport: rt.transport, threadStore: rt.threadStore },
-      msg,
-    );
+    try {
+      const outcome = await sendEmail(
+        { account: rt.account, transport: rt.transport, threadStore: rt.threadStore },
+        msg,
+      );
+      this.updateAccountStatus(accountId, {
+        lastOutboundAt: Date.now(),
+        lastError: null,
+      });
+      return outcome;
+    } catch (err) {
+      this.markAccountError(accountId, err);
+      throw err;
+    }
   }
 
   /**
@@ -160,9 +213,51 @@ export class EmailChannelRuntime {
     if (!rt) throw new Error(`email account not started: ${accountId}`);
     const outcome = await runInboundPipeline(rt.pipeline, { source, accountId, raw });
     if (outcome.outcome === "accept" || outcome.outcome === "autoreply") {
-      await this.opts.dispatch?.(outcome);
+      try {
+        await this.dispatchAcceptedOutcome(accountId, outcome);
+      } catch (err) {
+        // Direct ingestion has no IMAP UID retry state, so undo the pipeline
+        // dedupe record before returning the failure to its caller.
+        rt.pipeline.dedupe.forget(outcome.message.messageId);
+        throw err;
+      }
     }
     return outcome;
+  }
+
+  private async dispatchAcceptedOutcome(
+    accountId: string,
+    outcome: Extract<InboundOutcome, { outcome: "accept" | "autoreply" }>,
+  ): Promise<"host" | "runtime"> {
+    try {
+      let path: "host" | "runtime";
+      if (this.opts.dispatch) {
+        await this.opts.dispatch(outcome);
+        path = "host";
+      } else {
+        if (!hasEmailRuntime()) {
+          throw new Error(
+            `accepted email has no dispatch path (host callback unset and gateway runtime unavailable) account=${accountId}`,
+          );
+        }
+        await dispatchAcceptedEmail({
+          runtime: getEmailRuntime(),
+          accountId,
+          outcome,
+        });
+        path = "runtime";
+      }
+      this.updateAccountStatus(accountId, {
+        connected: true,
+        healthState: "connected",
+        lastError: null,
+        lastInboundAt: Date.now(),
+      });
+      return path;
+    } catch (err) {
+      this.markAccountError(accountId, err);
+      throw err;
+    }
   }
 
   private async bringUpAccount(accountId: string): Promise<void> {
@@ -191,59 +286,60 @@ export class EmailChannelRuntime {
       // cursor hooks; this host stores them in a tiny JSON file alongside
       // the existing thread store.
       const cursorPath = this.defaultCursorPath(accountId);
+      let pendingDispatch: {
+        uid: number;
+        outcome: Extract<InboundOutcome, { outcome: "accept" | "autoreply" }>;
+      } | null = null;
       monitor = new ImapMonitor(
         account,
         async (bytes, acct) => {
           console.log(`[email-channel] imap fetched uid=${bytes.uid} bytes=${bytes.raw.length} account=${acct.accountId}`);
-          try {
-            const outcome = await runInboundPipeline(pipeline, {
-              source: "imap",
-              accountId: acct.accountId,
-              raw: bytes.raw,
-            });
-            const reason = (outcome as { reason?: string }).reason ?? "";
-            const stage = (outcome as { stage?: string }).stage ?? "";
-            console.log(`[email-channel] pipeline outcome=${outcome.outcome}${stage ? " stage=" + stage : ""}${reason ? " reason=" + reason : ""} account=${acct.accountId}`);
-            if (outcome.outcome === "accept" || outcome.outcome === "autoreply") {
-              // Two delivery paths, in priority order:
-              //
-              // 1. Host-supplied `dispatch` callback (legacy, used by
-              //    tests + alternative hosts that want raw outcomes).
-              // 2. The standard openclaw inbound entry point via
-              //    `runtime.channel.reply.dispatchReplyFromConfig`. This
-              //    is the same call every other channel plugin makes; it
-              //    fires `message_received` so flow-trigger systems
-              //    pick up the inbound and dispatch matching flows.
-              if (this.opts.dispatch) {
-                await this.opts.dispatch(outcome);
-                console.log(`[email-channel] dispatched accepted message via host callback account=${acct.accountId}`);
-              } else if (hasEmailRuntime()) {
-                try {
-                  await dispatchAcceptedEmail({
-                    runtime: getEmailRuntime(),
-                    accountId: acct.accountId,
-                    outcome,
-                  });
-                  console.log(`[email-channel] dispatched via runtime.channel.reply account=${acct.accountId} from=${outcome.message.from.address} subject=${JSON.stringify(outcome.message.subject)}`);
-                } catch (err) {
-                  console.warn(`[email-channel] runtime dispatch failed account=${acct.accountId}: ${(err as Error).message}`);
-                }
-              } else {
-                console.warn(`[email-channel] outcome=${outcome.outcome} but no dispatch path available (host callback unset + runtime not captured) account=${acct.accountId}`);
-              }
+          const outcome =
+            pendingDispatch?.uid === bytes.uid
+              ? pendingDispatch.outcome
+              : await runInboundPipeline(pipeline, {
+                  source: "imap",
+                  accountId: acct.accountId,
+                  raw: bytes.raw,
+                });
+          const reason = (outcome as { reason?: string }).reason ?? "";
+          const stage = (outcome as { stage?: string }).stage ?? "";
+          console.log(`[email-channel] pipeline outcome=${outcome.outcome}${stage ? " stage=" + stage : ""}${reason ? " reason=" + reason : ""} account=${acct.accountId}`);
+          if (outcome.outcome === "accept" || outcome.outcome === "autoreply") {
+            // Retain the accepted outcome until dispatch succeeds. A failed
+            // handler leaves the IMAP cursor untouched, and the next drain
+            // reuses this outcome without repeating filters or rate limits.
+            pendingDispatch = { uid: bytes.uid, outcome };
+            const path = await this.dispatchAcceptedOutcome(acct.accountId, outcome);
+            pendingDispatch = null;
+            if (path === "host") {
+              console.log(`[email-channel] dispatched accepted message via host callback account=${acct.accountId}`);
+            } else {
+              console.log(`[email-channel] dispatched via runtime.channel.reply account=${acct.accountId} from=${outcome.message.from.address} subject=${JSON.stringify(outcome.message.subject)}`);
             }
-          } catch (err) {
-            this.opts.onMonitorError?.(err as Error, accountId);
           }
         },
         {
           onConnect: (acct) => {
+            this.updateAccountStatus(accountId, {
+              running: true,
+              connected: true,
+              healthState: "connected",
+              lastError: null,
+              lastConnectedAt: Date.now(),
+            });
             console.log(`[email-channel] imap connected account=${acct.accountId} host=${acct.inbound?.mode === "imap" ? acct.inbound.imap.host : "?"}`);
           },
           onDisconnect: (acct) => {
+            const current = this.getAccountStatus(accountId);
+            this.updateAccountStatus(accountId, {
+              connected: false,
+              healthState: current.lastError ? "error" : current.running ? "connecting" : "stopped",
+            });
             console.log(`[email-channel] imap disconnected account=${acct.accountId}`);
           },
           onError: (err) => {
+            this.markAccountError(accountId, err);
             console.warn(`[email-channel] imap error account=${accountId}: ${err.message}`);
             this.opts.onMonitorError?.(err, accountId);
           },
@@ -257,7 +353,34 @@ export class EmailChannelRuntime {
     }
 
     this.accounts.set(accountId, { account, monitor, pipeline, transport, threadStore });
-    if (monitor) await monitor.start();
+    if (monitor) {
+      await monitor.start();
+    } else {
+      this.updateAccountStatus(accountId, {
+        running: true,
+        healthState: "connected",
+        lastError: null,
+      });
+    }
+  }
+
+  private updateAccountStatus(
+    accountId: string,
+    patch: Partial<EmailAccountRuntimeStatus>,
+  ): void {
+    this.accountStatus.set(accountId, {
+      ...(this.accountStatus.get(accountId) ?? stoppedStatus()),
+      ...patch,
+    });
+  }
+
+  private markAccountError(accountId: string, err: unknown): void {
+    const message = err instanceof Error ? err.message : String(err);
+    this.updateAccountStatus(accountId, {
+      connected: false,
+      healthState: "error",
+      lastError: message,
+    });
   }
 
   private defaultThreadStorePath(accountId: string): string {

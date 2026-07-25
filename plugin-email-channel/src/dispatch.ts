@@ -4,12 +4,11 @@
 // EasyClaw's standard `dispatchReplyFromConfig` -- the same entry point
 // every other channel plugin (Telegram, Mattermost, Feishu, Matrix, Signal)
 // uses. That call:
-//   1. Builds the per-agent session key + routes to the right agent
-//   2. Fires the `message_received` plugin hook -- this is the hook every
+//   1. Fires the `message_received` plugin hook -- this is the hook every
 //      flow-trigger system listens on. Once it fires, any flow with
 //      `triggerSubscriptions: [{ channel: "email", accountId, ... }]`
 //      gets dispatched and runs against the inbound.
-//   3. Runs the agent's normal inbound processing (with our no-op dispatcher
+//   2. Runs the agent's normal inbound processing (with our no-op dispatcher
 //      so agent-generated replies don't actually go out; SMTP replies are
 //      a separate path through plugin-email-channel's outbound side).
 //
@@ -21,6 +20,7 @@
 
 import type { PluginRuntime } from "openclaw/plugin-sdk/core";
 import type { AcceptedInbound, AutoReplyOutcome } from "./inbound/pipeline.js";
+import { buildSessionKey } from "./route/session-key.js";
 import type { NormalisedInboundEmail } from "./types.js";
 
 /** No-op dispatcher (same shape used by feishu's observer-agent path). */
@@ -88,7 +88,6 @@ export async function dispatchAcceptedEmail(params: {
 }): Promise<void> {
   const { runtime, accountId, outcome } = params;
   const email = outcome.message;
-  const sessionKey = outcome.sessionKey;
 
   // Load fresh config -- it can change between when the plugin was
   // registered and when this email arrives (operator edits openclaw.json).
@@ -96,6 +95,25 @@ export async function dispatchAcceptedEmail(params: {
 
   const fromAddress = email.from.address || "";
   const toAddress = email.to[0]?.address || "";
+
+  // Resolve account and peer bindings through the gateway before building
+  // the email-specific session key. The pipeline deliberately has no access
+  // to the live gateway config.
+  const route = runtime.channel.routing.resolveAgentRoute({
+    cfg,
+    channel: "email",
+    accountId,
+    peer: { kind: "direct", id: outcome.peer.id },
+  });
+  if ((route as typeof route & { dropped?: boolean }).dropped) {
+    throw new Error(
+      `email route rejected for account=${accountId}: matched binding agent is unavailable`,
+    );
+  }
+
+  // Keep email's DM/thread/list conversation semantics while using the
+  // agent selected by the platform binding resolver.
+  const sessionKey = buildSessionKey(outcome.peer, { agentId: route.agentId });
 
   const agentBody = composeAgentBody(email);
 
@@ -113,7 +131,7 @@ export async function dispatchAcceptedEmail(params: {
     From: fromAddress,
     To: toAddress,
     SessionKey: sessionKey,
-    AccountId: accountId,
+    AccountId: route.accountId,
     ChatType: "direct" as const,
     SenderId: fromAddress,
     SenderName: email.from.name ?? undefined,

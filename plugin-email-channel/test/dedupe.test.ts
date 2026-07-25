@@ -30,6 +30,17 @@ describe("DedupeCache", () => {
     expect(cache.has("never@host", hashBody("x"))).toBe(false);
   });
 
+  it("forgets a recorded message so downstream failures can retry", () => {
+    const cache = new DedupeCache(100);
+    const bodyHash = hashBody("retry me");
+    cache.record("retry@host", bodyHash);
+
+    expect(cache.forget("retry@host")).toBe(true);
+    expect(cache.has("retry@host", bodyHash)).toBe(false);
+    expect(cache.size()).toBe(0);
+    expect(cache.record("retry@host", bodyHash)).toBe(true);
+  });
+
   it("snapshot + restore round-trips", () => {
     const a = new DedupeCache(100);
     a.record("1@h", hashBody("one"));

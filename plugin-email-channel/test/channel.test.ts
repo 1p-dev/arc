@@ -102,6 +102,34 @@ describe("emailChannelPlugin — SDK shape", () => {
     expect(emailChannelPlugin.outbound.chunkerMode).toBe("markdown");
   });
 
+  it("publishes runtime failures through channel status", async () => {
+    const account = emailChannelPlugin.config.resolveAccount(exampleCfg as never, "support");
+    const snapshot = await emailChannelPlugin.status!.buildAccountSnapshot!({
+      account,
+      cfg: exampleCfg as never,
+    });
+    expect(snapshot).toMatchObject({
+      accountId: "support",
+      configured: true,
+      running: false,
+      healthState: "stopped",
+      lastError: null,
+    });
+
+    expect(
+      emailChannelPlugin.status!.collectStatusIssues!([
+        { ...snapshot, lastError: "agent route unavailable" },
+      ]),
+    ).toEqual([
+      {
+        channel: "email",
+        accountId: "support",
+        kind: "runtime",
+        message: "agent route unavailable",
+      },
+    ]);
+  });
+
   it("reload config prefixes scoped to channels.email", () => {
     expect(emailChannelPlugin.reload.configPrefixes).toEqual(["channels.email"]);
   });

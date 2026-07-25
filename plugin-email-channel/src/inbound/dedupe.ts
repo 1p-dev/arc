@@ -56,6 +56,19 @@ export class DedupeCache {
     return true;
   }
 
+  /** Forget a recorded message so a failed downstream dispatch can retry. */
+  forget(messageId: string): boolean {
+    const entry = this.byId.get(messageId);
+    if (!entry) return false;
+    this.byId.delete(messageId);
+    if (this.byBodyHash.get(entry.bodyHash) === messageId) {
+      this.byBodyHash.delete(entry.bodyHash);
+    }
+    const index = this.order.indexOf(messageId);
+    if (index >= 0) this.order.splice(index, 1);
+    return true;
+  }
+
   size(): number {
     return this.order.length;
   }

@@ -237,9 +237,11 @@ export const emailChannelPlugin = {
       return !!account.address;
     },
     isConfigured(account: ResolvedEmailAccount) {
-      // outbound.smtp.host + a verified `from` is enough -- a send-only service
-      // relay account (Brevo/SendGrid/Mailgun/Postmark/SES) has no inbound IMAP.
-      return !!(account.outbound?.smtp?.host && account.outbound?.from);
+      // Either direction is sufficient. A relay account may be send-only,
+      // while an inbox connected to an agent may deliberately be receive-only.
+      const inboundConfigured = account.inbound?.mode === "imap";
+      const outboundConfigured = !!(account.outbound?.smtp?.host && account.outbound?.from);
+      return inboundConfigured || outboundConfigured;
     },
     describeAccount(account: ResolvedEmailAccount) {
       return {
@@ -252,6 +254,38 @@ export const emailChannelPlugin = {
       const parsed = readEmailConfig(cfg);
       const id = accountId ?? resolveDefaultAccountId(parsed);
       return parsed.accounts[id]?.filters.allowFrom;
+    },
+  },
+  status: {
+    buildAccountSnapshot({ account }: { account: ResolvedEmailAccount }) {
+      const live = emailGlobals().runtimeSingleton?.getAccountStatus(account.accountId);
+      const inboundConfigured = account.inbound?.mode === "imap";
+      const outboundConfigured = !!(account.outbound?.smtp?.host && account.outbound?.from);
+      return {
+        accountId: account.accountId,
+        name: account.displayName || account.address,
+        enabled: !!account.address,
+        configured: inboundConfigured || outboundConfigured,
+        running: live?.running ?? false,
+        connected: live?.connected ?? false,
+        healthState: live?.healthState ?? "stopped",
+        lastError: live?.lastError ?? null,
+        lastConnectedAt: live?.lastConnectedAt ?? null,
+        lastInboundAt: live?.lastInboundAt ?? null,
+        lastOutboundAt: live?.lastOutboundAt ?? null,
+      };
+    },
+    collectStatusIssues(accounts) {
+      return accounts.flatMap((account) =>
+        account.lastError
+          ? [{
+              channel: CHANNEL_ID,
+              accountId: account.accountId,
+              kind: "runtime" as const,
+              message: account.lastError,
+            }]
+          : [],
+      );
     },
   },
   outbound: emailOutbound,
