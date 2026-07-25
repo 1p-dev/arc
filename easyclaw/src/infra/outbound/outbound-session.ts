@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { parseDiscordTarget } from "../../../extensions/discord/api.js";
 import {
   looksLikeUuid,
@@ -23,7 +24,11 @@ import { normalizeIMessageHandle, parseIMessageTarget } from "../../channels/ime
 import { getChannelPlugin } from "../../channels/plugins/index.js";
 import type { ChannelId } from "../../channels/plugins/types.js";
 import type { OpenClawConfig } from "../../config/config.js";
-import { recordSessionMetaFromInbound, resolveStorePath } from "../../config/sessions.js";
+import {
+  recordSessionMetaFromInbound,
+  resolveStorePath,
+  updateSessionStoreEntry,
+} from "../../config/sessions.js";
 import { isWhatsAppGroupJid, normalizeWhatsAppTarget } from "../../plugin-sdk/whatsapp-shared.js";
 import {
   buildAgentSessionKey,
@@ -1033,13 +1038,19 @@ export async function ensureOutboundSessionEntry(params: {
     OriginatingChannel: params.channel,
     OriginatingTo: params.route.to,
   };
-  try {
-    await recordSessionMetaFromInbound({
+  const entry = await recordSessionMetaFromInbound({
+    storePath,
+    sessionKey: params.route.sessionKey,
+    ctx,
+  });
+  // Project assignment may create a metadata-only placeholder before the
+  // first turn. Give that entry a real transcript identity so the delivery
+  // mirror can append the opening assistant message.
+  if (entry && !entry.sessionId?.trim()) {
+    await updateSessionStoreEntry({
       storePath,
       sessionKey: params.route.sessionKey,
-      ctx,
+      update: async (current) => (current.sessionId?.trim() ? null : { sessionId: randomUUID() }),
     });
-  } catch {
-    // Do not block outbound sends on session meta writes.
   }
 }

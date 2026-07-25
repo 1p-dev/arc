@@ -796,12 +796,15 @@ async function deliverOutboundPayloadsCore(
       mediaUrls: params.mirror.mediaUrls,
     });
     if (mirrorText) {
-      await appendAssistantMessageToSessionTranscript({
+      const mirrored = await appendAssistantMessageToSessionTranscript({
         agentId: params.mirror.agentId,
         sessionKey: params.mirror.sessionKey,
         text: mirrorText,
         idempotencyKey: params.mirror.idempotencyKey,
       });
+      if (!mirrored.ok) {
+        throw new Error(`Outbound delivered but transcript mirror failed: ${mirrored.reason}`);
+      }
     }
   }
 

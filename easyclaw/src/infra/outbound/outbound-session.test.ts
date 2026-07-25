@@ -1,7 +1,11 @@
+import crypto from "node:crypto";
+import os from "node:os";
+import path from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 import { setDefaultChannelPluginRegistryForTests } from "../../commands/channel-test-helpers.js";
 import type { OpenClawConfig } from "../../config/config.js";
-import { resolveOutboundSessionRoute } from "./outbound-session.js";
+import { getSessionEntry, resolveStorePath, saveSessionStore } from "../../config/sessions.js";
+import { ensureOutboundSessionEntry, resolveOutboundSessionRoute } from "./outbound-session.js";
 
 describe("resolveOutboundSessionRoute", () => {
   beforeEach(() => {
@@ -350,6 +354,46 @@ describe("resolveOutboundSessionRoute", () => {
       baseSessionKey: "agent:main:telegram:main:direct:123456789",
       chatType: "direct",
     });
+  });
+
+  it("gives a project-assignment placeholder a transcript identity", async () => {
+    const sessionKey = `agent:main:telegram:main:direct:${crypto.randomUUID()}`;
+    const store = path.join(
+      os.tmpdir(),
+      "outbound-session-placeholder",
+      "agents",
+      "main",
+      "sessions",
+      "sessions.json",
+    );
+    const cfg = { session: { store } } as OpenClawConfig;
+    const storePath = resolveStorePath(cfg.session?.store, { agentId: "main" });
+    await saveSessionStore(storePath, {
+      [sessionKey]: {
+        sessionId: "",
+        chatType: "direct",
+        updatedAt: Date.now(),
+      },
+    });
+
+    await ensureOutboundSessionEntry({
+      cfg,
+      agentId: "main",
+      channel: "telegram",
+      accountId: "main",
+      route: {
+        agentId: "main",
+        sessionKey,
+        baseSessionKey: sessionKey,
+        peer: { kind: "direct", id: "123456789" },
+        chatType: "direct",
+        from: "telegram:123456789",
+        to: "telegram:123456789",
+      },
+    });
+
+    expect(getSessionEntry(storePath, sessionKey)?.sessionId).toMatch(/\S/);
+    expect(getSessionEntry(storePath, sessionKey)?.chatType).toBe("direct");
   });
 
   it("rejects bare numeric Discord targets when the caller has no kind hint", async () => {
