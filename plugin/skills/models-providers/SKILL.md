@@ -18,12 +18,16 @@ on the `models-providers` toolset.
 ## The three tools
 
 - **`models`** — the catalogue and the switch.
-  - `action: "list"` (default): every model the instance can run, grouped by
-    provider, with context window, reasoning/vision flags, whether the provider
-    has a credential (`connected`), and what THIS session is currently on
-    (`current`). Narrow with `provider` (exact id, e.g. `anthropic`,
-    `openai-codex`, `xai`) and/or `search` (substring across provider and model
-    ids/names, e.g. `"opus"`, `"grok"`).
+  - `action: "list"` (default): connected providers' models, grouped by
+    provider and paged (`page`/`pageSize`). Compact one-line rows carry the
+    essentials — id, name, context window, capability/billing flags, cost
+    tier, default effort — with a legend in the reply; `format: "full"` returns
+    complete per-model metadata (capability grades, accepted thinking levels,
+    taglines, input modes), best combined with `provider` or `search`. Narrow
+    with `provider` (exact id, e.g. `anthropic`, `openai-codex`, `xai`) and/or
+    `search` (substring across provider and model ids/names/taglines, e.g.
+    `"opus"`, `"grok"`); any filter searches the full catalogue, including
+    providers without credentials. `current` shows what THIS session is on.
   - `action: "switch", model: "provider/model-id"` (or a bare id from the list,
     or `"default"` to clear the override): switches THIS session — the same
     validated path as the operator's model picker, so disallowed ids are

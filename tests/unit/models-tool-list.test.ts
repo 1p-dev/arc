@@ -1,0 +1,187 @@
+import { describe, expect, it } from "vitest";
+import { vi } from "vitest";
+
+const CATALOG = [
+  {
+    id: "claude-fable-5",
+    name: "Claude Fable 5",
+    provider: "anthropic",
+    contextWindow: 1_000_000,
+    reasoning: true,
+    input: ["text", "image"],
+    capabilities: {
+      agentic: "native",
+      "tool-use": "native",
+      coding: "native",
+      vision: "native",
+    },
+    recommended: true,
+    tokenUsage: "high",
+    tagline: "Frontier coding and agentic work",
+    effort: { levels: ["low", "medium", "high"], default: "high" },
+  },
+  {
+    id: "claude-opus-5",
+    name: "Claude Opus 5",
+    provider: "anthropic",
+    contextWindow: 1_000_000,
+    reasoning: true,
+    capabilities: { agentic: "native", "tool-use": "native" },
+    tokenUsage: "average",
+    effort: { levels: ["low", "medium", "high"], default: "medium" },
+    configuredEffort: "high",
+  },
+  {
+    id: "claude-haiku-4-5",
+    name: "Claude Haiku 4.5",
+    provider: "anthropic",
+    contextWindow: 200_000,
+    reasoning: false,
+    capabilities: { agentic: "limited" },
+    tokenUsage: "low",
+  },
+  {
+    id: "gpt-5.6-terra",
+    name: "GPT-5.6 Terra",
+    provider: "openai",
+    contextWindow: 400_000,
+    reasoning: true,
+  },
+  {
+    id: "gpt-image-1",
+    name: "GPT Image 1",
+    provider: "openai",
+    capabilities: { image: "native" },
+  },
+  {
+    id: "glm-5",
+    name: "GLM-5",
+    provider: "zai",
+    contextWindow: 200_000,
+    reasoning: true,
+  },
+];
+
+vi.mock("../../plugin/src/gateway-loopback.js", () => ({
+  withLoopbackGateway: async (fn: (client: unknown) => Promise<unknown>) =>
+    fn({
+      request: async (method: string) => {
+        if (method === "models.list") return { models: CATALOG };
+        return {};
+      },
+    }),
+}));
+
+vi.mock("../../plugin/src/onboard-auth.js", () => ({
+  checkOnboardStatus: () => ({ providers: [{ provider: "anthropic" }, { provider: "zai" }] }),
+}));
+
+vi.mock("../../plugin/src/openclaw-paths.js", () => ({
+  getStateDir: () => "/tmp/state",
+}));
+
+vi.mock("../../plugin/src/tools/model-billing.js", () => ({
+  isSubscriptionServed: (pid: string) => pid === "anthropic",
+}));
+
+vi.mock("../../plugin/src/session-context-usage.js", () => ({
+  getSessionContextUsage: async () => null,
+}));
+
+vi.mock("../../plugin/src/tools/session-effort.js", () => ({
+  getResolvedSessionEffort: async () => null,
+}));
+
+vi.mock("../../plugin/src/provider-display.js", () => ({
+  resolveProviderDisplay: (provider: string) => ({ name: provider, vendor: null }),
+}));
+
+import { createModelsTool } from "../../plugin/src/tools/models.js";
+
+type ListResult = {
+  status: string;
+  format?: string;
+  providers?: Array<{ provider: string; connected: boolean; models: unknown[] }>;
+  totalModels?: number;
+  page?: { page: number; pageSize: number; totalPages: number };
+  legend?: string;
+  note?: string;
+};
+
+const list = (params: Record<string, unknown> = {}) =>
+  createModelsTool().execute("models-test", { action: "list", ...params }) as Promise<ListResult>;
+
+describe("models list compact/paged", () => {
+  it("defaults to compact one-line rows for connected providers with a legend", async () => {
+    const result = await list();
+
+    expect(result.status).toBe("ok");
+    expect(result.format).toBe("compact");
+    expect(result.providers?.map((p) => p.provider)).toEqual(["anthropic", "zai"]);
+    expect(result.totalModels).toBe(4);
+    expect(result.page).toEqual({ page: 1, pageSize: 60, totalPages: 1 });
+    expect(result.legend).toContain("sub=plan-billed");
+    expect(result.note).toContain("1 more provider(s) (2 models)");
+
+    const rows = result.providers?.[0]?.models as string[];
+    expect(rows.every((r) => typeof r === "string")).toBe(true);
+    const fable = rows.find((r) => r.startsWith("claude-fable-5"));
+    expect(fable).toContain("(Claude Fable 5)");
+    expect(fable).toContain("1m");
+    expect(fable).toContain("sub rec think agentic tools code vision");
+    expect(fable).toContain("cost:high");
+    expect(fable).toContain("eff:high");
+
+    // configuredEffort outranks the catalogue default in the eff: segment.
+    const opus = rows.find((r) => r.startsWith("claude-opus-5"));
+    expect(opus).toContain("eff:high");
+
+    // agentic:limited must stay visible -- it is the do-not-route signal.
+    const haiku = rows.find((r) => r.startsWith("claude-haiku-4-5"));
+    expect(haiku).toContain("agentic:ltd");
+    expect(haiku).toContain("200k");
+  });
+
+  it("pages across the flat model list and points at the next page", async () => {
+    const first = await list({ pageSize: 3 });
+    expect(first.totalModels).toBe(4);
+    expect(first.page).toEqual({ page: 1, pageSize: 3, totalPages: 2 });
+    expect(first.providers?.flatMap((p) => p.models)).toHaveLength(3);
+    expect(first.note).toContain("Pass page:2");
+
+    const second = await list({ pageSize: 3, page: 2 });
+    expect(second.page).toEqual({ page: 2, pageSize: 3, totalPages: 2 });
+    expect(second.providers?.flatMap((p) => p.models)).toHaveLength(1);
+    expect(second.note).not.toContain("Pass page:");
+  });
+
+  it("clamps an out-of-range page to the last page and says so", async () => {
+    const result = await list({ pageSize: 3, page: 9 });
+    expect(result.page).toEqual({ page: 2, pageSize: 3, totalPages: 2 });
+    expect(result.note).toContain("past the end");
+    expect(result.providers?.flatMap((p) => p.models)).toHaveLength(1);
+  });
+
+  it("returns full metadata objects with format=full", async () => {
+    const result = await list({ format: "full", provider: "anthropic" });
+    expect(result.format).toBe("full");
+    const models = result.providers?.[0]?.models as Array<Record<string, unknown>>;
+    expect(models).toHaveLength(3);
+    const fable = models.find((m) => m.id === "claude-fable-5");
+    expect(fable?.capabilities).toEqual(CATALOG[0].capabilities);
+    expect(fable?.effort).toEqual(CATALOG[0].effort);
+    expect(fable?.subscription).toBe(true);
+    expect(result.legend).toBeUndefined();
+  });
+
+  it("search matches taglines and reaches non-connected catalogue providers", async () => {
+    const byTagline = await list({ search: "frontier" });
+    expect(byTagline.totalModels).toBe(1);
+    expect((byTagline.providers?.[0]?.models as string[])[0]).toContain("claude-fable-5");
+
+    const catalogueOnly = await list({ search: "gpt" });
+    expect(catalogueOnly.totalModels).toBe(2);
+    expect(catalogueOnly.providers?.[0]?.provider).toBe("openai");
+    expect(catalogueOnly.providers?.[0]?.connected).toBe(false);
+  });
+});

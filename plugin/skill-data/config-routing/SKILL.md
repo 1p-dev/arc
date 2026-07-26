@@ -170,8 +170,9 @@ Fold's indexer/memory calls hit the OpenAI-compatible
 
 Every curated model carries `capabilities` -- role grades, each
 `native` | `limited` | `unsupported` (absent = unknown = allowed). Read them
-from the `models` tool (action `list`); never infer a model's fitness, the
-data is explicit. The roles: `agentic`, `chat`, `tool-use`, `coding`,
+from the `models` tool (action `list` with `format: "full"`; the default
+compact rows carry only native-grade flags); never infer a model's fitness,
+the data is explicit. The roles: `agentic`, `chat`, `tool-use`, `coding`,
 `reasoning`, `passthrough`, `vision`.
 
 **`agentic` is the master flag.** It answers: can this model DRIVE an
@@ -210,7 +211,7 @@ Model quality and effort are separate controls. Higher effort cannot make a weak
 
 Within models that are genuinely eligible for the same lane, bias effort slightly upwards as capability falls. Give the less capable model about one meaningful supported step more than a stronger peer for equivalent work, for example `medium` to `high` or `high` to `xhigh`; use live capability grades and catalogue evidence rather than price or model-name intuition. Apply this after the workload's effort floor, and keep bounded utilities within their sensible range. This is compensation, not rescue: extra effort never admits a non-recommended or non-agentic model into an autonomous chain, and a model already at its highest level should be replaced when it still cannot do the work reliably.
 
-Route rules contain model chains only. Effort defaults are separate instance settings and follow this precedence: explicit chat/session override, per-model default, global default, agent-specific default, then catalogue default. Use `models` action `list` to read each candidate's supported `effort.levels`, catalogue default, and resolved `configuredEffort`; use action `effort_defaults` to distinguish the raw global and per-model settings. Never infer support from another model in the same family.
+Route rules contain model chains only. Effort defaults are separate instance settings and follow this precedence: explicit chat/session override, per-model default, global default, agent-specific default, then catalogue default. Use `models` action `list` with `format: "full"` to read each candidate's supported `effort.levels`, catalogue default, and resolved `configuredEffort` (the compact default collapses these into a single `eff:` value); use action `effort_defaults` to distinguish the raw global and per-model settings. Never infer support from another model in the same family.
 
 Apply these effort lanes when designing or auditing routes:
 
@@ -220,14 +221,14 @@ Apply these effort lanes when designing or auditing routes:
 
 A per-model default applies everywhere that model runs, not only to one route. If one model serves both a cheap utility and a coordinator, keep the shared default safe for the coordinator and use a different suitable model for the utility. An explicit chat override is appropriate only for that chat; it is not a route-wide setting. When the requested route needs a different effort but changing the model default would affect other lanes, state the limitation and blast radius before writing.
 
-Treat an effort change as a separate write. Use `models` action `set_effort_default` with a model ref for a per-model default, or without one for the global default; pass `thinkingLevel: "default"` to clear it. Do not silently change instance effort when the operator asked only for a route change. For a routing setup or optimisation request, include the intended effort and its scope beside every proposed driver, then apply approved route and effort writes through their respective tools. After writing, simulate the route and read back `models` action `list` plus `effort_defaults`; route simulation proves the chain, not its effective effort.
+Treat an effort change as a separate write. Use `models` action `set_effort_default` with a model ref for a per-model default, or without one for the global default; pass `thinkingLevel: "default"` to clear it. Do not silently change instance effort when the operator asked only for a route change. For a routing setup or optimisation request, include the intended effort and its scope beside every proposed driver, then apply approved route and effort writes through their respective tools. After writing, simulate the route and read back `models` action `list` (`format: "full"` for the effort surface) plus `effort_defaults`; route simulation proves the chain, not its effective effort.
 
 ## Set up or repair routing from live truth
 
 When the operator asks to set up, review, optimise, or repair routing, ALWAYS take one complete live inventory before proposing or making a write:
 
 1. Use `routing` with `action: "get"` to read the current default chain, provider order, lists, agent lanes, and every rule. Existing defaults are part of the operator's intent, not disposable setup debris.
-2. Use `models` with an unfiltered `action: "list"` to inventory the whole current catalogue, including `connected`, `subscription`, `recommended`, `tokenUsage`, capability grades, supported `effort.levels`, catalogue effort defaults, and resolved `configuredEffort`. Then use `action: "effort_defaults"` to read the raw global and per-model settings. Do not inspect only the current provider or the model family named in the request.
+2. Use `models` with an unfiltered `action: "list"` and `format: "full"` to inventory the whole current catalogue, including `connected`, `subscription`, `recommended`, `tokenUsage`, capability grades, supported `effort.levels`, catalogue effort defaults, and resolved `configuredEffort`. Full results are paged; raise `pageSize` (up to 200) or follow the paging note until every model has been read. Then use `action: "effort_defaults"` to read the raw global and per-model settings. Do not inspect only the current provider or the model family named in the request.
 3. Use `providers_info` to identify the accounts and plans behind the connected providers. When the `providers` tool is available, use `action: "list"` as well and account for active provider/account issues. `connected: true` means a credential exists; it does not by itself prove a provider is healthy.
 4. Reconcile every `provider/model-id` in the routing table against the live catalogue. A reference absent from the catalogue is stale and must be replaced or removed. Also flag an older family member that remains pinned while its provider now has a newer `recommended` model; preserve it only when the route is deliberately specialised or the operator chooses it.
 
