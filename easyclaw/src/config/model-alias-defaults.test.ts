@@ -63,7 +63,7 @@ describe("applyModelDefaults", () => {
       agents: {
         defaults: {
           models: {
-            "anthropic/claude-opus-4-6": {},
+            "anthropic/claude-opus-5": {},
             "openai/gpt-5.6-terra": {},
           },
         },
@@ -71,7 +71,7 @@ describe("applyModelDefaults", () => {
     } satisfies OpenClawConfig;
     const next = applyModelDefaults(cfg);
 
-    expect(next.agents?.defaults?.models?.["anthropic/claude-opus-4-6"]?.alias).toBe("opus");
+    expect(next.agents?.defaults?.models?.["anthropic/claude-opus-5"]?.alias).toBe("opus");
     expect(next.agents?.defaults?.models?.["openai/gpt-5.6-terra"]?.alias).toBe("gpt");
   });
 
@@ -96,9 +96,8 @@ describe("applyModelDefaults", () => {
       agents: {
         defaults: {
           models: {
-            "google/gemini-3.1-pro-preview": { alias: "" },
-            "google/gemini-3-flash-preview": {},
-            "google/gemini-3.1-flash-lite-preview": {},
+            "google/gemini-3.6-flash": { alias: "" },
+            "google/gemini-3.5-flash-lite": {},
           },
         },
       },
@@ -106,11 +105,8 @@ describe("applyModelDefaults", () => {
 
     const next = applyModelDefaults(cfg);
 
-    expect(next.agents?.defaults?.models?.["google/gemini-3.1-pro-preview"]?.alias).toBe("");
-    expect(next.agents?.defaults?.models?.["google/gemini-3-flash-preview"]?.alias).toBe(
-      "gemini-flash",
-    );
-    expect(next.agents?.defaults?.models?.["google/gemini-3.1-flash-lite-preview"]?.alias).toBe(
+    expect(next.agents?.defaults?.models?.["google/gemini-3.6-flash"]?.alias).toBe("");
+    expect(next.agents?.defaults?.models?.["google/gemini-3.5-flash-lite"]?.alias).toBe(
       "gemini-flash-lite",
     );
   });

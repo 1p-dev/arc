@@ -18,18 +18,18 @@ let defaultWarnState: WarnState = { warned: false };
 type AnthropicAuthDefaultsMode = "api_key" | "oauth";
 
 const DEFAULT_MODEL_ALIASES: Readonly<Record<string, string>> = {
-  // Anthropic (pi-ai catalog uses "latest" ids without date suffix)
-  opus: "anthropic/claude-opus-4-6",
-  sonnet: "anthropic/claude-sonnet-4-6",
+  // Anthropic (pi-ai catalog uses the current dateless snapshot ids)
+  opus: "anthropic/claude-opus-5",
+  sonnet: "anthropic/claude-sonnet-5",
 
   // OpenAI
   gpt: "openai/gpt-5.6-terra",
   "gpt-mini": "openai/gpt-5-mini",
 
-  // Google Gemini (3.x are preview ids in the catalog)
-  gemini: "google/gemini-3.1-pro-preview",
-  "gemini-flash": "google/gemini-3-flash-preview",
-  "gemini-flash-lite": "google/gemini-3.1-flash-lite-preview",
+  // Google Gemini
+  gemini: "google/gemini-3.6-flash",
+  "gemini-flash": "google/gemini-3.6-flash",
+  "gemini-flash-lite": "google/gemini-3.5-flash-lite",
 };
 
 const DEFAULT_MODEL_COST: ModelDefinitionConfig["cost"] = {

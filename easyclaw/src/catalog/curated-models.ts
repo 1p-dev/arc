@@ -347,18 +347,14 @@ export function toModelDefinition(m: CuratedModel): CuratedModelDefinition {
 }
 
 // ── Anthropic ───────────────────────────────────────────────────────────────
-// Opus 4.8: same pricing + context as 4.6 (cloned from pi-ai's bundled
-// 4-6 row). Sonnet 4.6 and Haiku 4.5 use their published values
-// (https://platform.claude.com/docs/en/about-claude/models/overview). Fable 5
-// (Mythos-class, the tier above Opus) is published at $10/$50 in/out. Cache
-// reads are 0.1x input. Every curated Anthropic model uses the one-hour cache
-// policy below, whose writes are 2x input.
-// ORDER (operator decision 2026-07-09): Fable leads the curated list (capability
-// first), Opus 4.8 second, then the older Opus tiers, then the Sonnets under the
-// full Opus series, Haiku last. This is PRESENTATION only -- opus-4-8 remains the
-// routing flagship / platform default via `recommended: true` (flagshipForProvider,
-// firstModelByProvider and curatedModelsForRole all prefer the recommended row,
-// so routing chains and the claude coding-harness default are unchanged).
+// Opus 5 and 4.8 share $5/$25 input/output pricing and a 1M-token context.
+// Sonnet 4.6 and Haiku 4.5 use their published values. Fable 5 (Mythos-class,
+// the tier above Opus) is published at $10/$50 in/out. Cache reads are 0.1x
+// input. Every curated Anthropic model uses the one-hour cache policy below,
+// whose writes are 2x input.
+// ORDER: Fable leads by capability, then the recommended Opus 5, Opus 4.8,
+// Sonnets and Haiku. This is PRESENTATION only; `recommended` owns routing and
+// provider defaults.
 const ANTHROPIC: CuratedModel[] = [
   // Re-enabled 2026-07-01 (operator decision; was parked in DISABLED). Leads the
   // list as the most capable model, but is deliberately NOT `recommended`: 2x
@@ -376,11 +372,11 @@ const ANTHROPIC: CuratedModel[] = [
     contextWindow: 1_000_000,
     maxTokens: 128_000,
     releasedAt: "2026-06-09",
-    // "high" like Opus: 2x Opus pricing must never win the budget picker.
+    // "high" like Opus: 2x Opus 5 pricing must never win the budget picker.
     tokenUsage: "high",
-    tagline: "The best model available right now — at 2x the price of Opus 4.8",
+    tagline: "The best model available right now — at 2x the price of Opus 5",
     description:
-      "Claude Fable 5 (9 Jun 2026): the most capable model available right now. Anthropic's Mythos-class tier above Opus, state-of-the-art on nearly all tested benchmarks; works autonomously for longer than any previous Claude and stays focused across millions of tokens in long-running tasks. Strong on software engineering, codebase migrations, complex analysis and vision. 1M-token context — but TWICE the price of Opus 4.8 ($10/$50 vs $5/$25 per 1M tokens), so route it at work that earns it.",
+      "Claude Fable 5 (9 Jun 2026): the most capable model available right now. Anthropic's Mythos-class tier above Opus, state-of-the-art on nearly all tested benchmarks; works autonomously for longer than any previous Claude and stays focused across millions of tokens in long-running tasks. Strong on software engineering, codebase migrations, complex analysis and vision. 1M-token context — but TWICE the price of Opus 5 ($10/$50 vs $5/$25 per 1M tokens), so route it at work that earns it.",
     // Graded for the coding + reasoning capability routes (coder + researcher
     // worker domains). Without this the row is invisible to curatedModelsForRole
     // -- capability roles do NOT default (only `agentic` does).
@@ -396,9 +392,37 @@ const ANTHROPIC: CuratedModel[] = [
     },
   },
   {
+    id: "claude-opus-5",
+    name: "Claude Opus 5",
+    recommended: true,
+    provider: "anthropic",
+    api: "anthropic-messages",
+    params: { cache_control: { type: "ephemeral", ttl: "1h" } },
+    reasoning: true,
+    input: ["text", "image", "document"],
+    cost: { input: 5, output: 25, cacheRead: 0.5, cacheWrite: 10 },
+    contextWindow: 1_000_000,
+    maxTokens: 128_000,
+    releasedAt: "2026-07-24",
+    tokenUsage: "high",
+    tagline: "Flagship Claude for complex agentic coding and enterprise work",
+    description:
+      "Claude Opus 5 (24 Jul 2026): Anthropic's latest Opus, a step-change over Opus 4.8 for deep reasoning, long-horizon agentic coding, tool use and vision. It has a 1M-token context, 128K output cap and adaptive thinking on by default. It converts additional effort through max into stronger results while retaining Opus 4.8's $5/$25 per 1M token pricing.",
+    capabilities: { coding: "native", reasoning: "native" },
+    // Thinking is on by default. It can be disabled only through high effort;
+    // xhigh and max require thinking to remain enabled.
+    effort: {
+      levels: ["off", "low", "medium", "high", "xhigh", "max", "adaptive"],
+      native: "adaptive",
+      default: "medium",
+      adaptive: true,
+      toggles: { fast: true },
+      note: "Thinking is on by default; disabling it is limited to high effort or below.",
+    },
+  },
+  {
     id: "claude-opus-4-8",
     name: "Claude Opus 4.8",
-    recommended: true,
     provider: "anthropic",
     api: "anthropic-messages",
     params: { cache_control: { type: "ephemeral", ttl: "1h" } },
@@ -413,9 +437,9 @@ const ANTHROPIC: CuratedModel[] = [
     // Sonnet ("average") below it. Grading Opus "average" alongside Sonnet made
     // "Keep costs low" resolve to the flagship. Do not flatten back to "average".
     tokenUsage: "high",
-    tagline: "Flagship Claude: top reasoning and agentic coding at half Fable's price",
+    tagline: "Previous flagship Claude for advanced reasoning and agentic coding",
     description:
-      "Anthropic's flagship and the recommended default (28 May 2026). Adds effort controls (defaults to high), a dynamic-workflow tool, and a fast mode up to 2.5x faster output at premium pricing, with better honesty and substantially lower misaligned behaviour. 1M-token context. Best value for complex reasoning and agentic coding.",
+      "Claude Opus 4.8 (28 May 2026): the previous Opus flagship, retained for version pinning and fallback. It adds effort controls, a dynamic-workflow tool and a fast mode up to 2.5x faster output at premium pricing, with better honesty and substantially lower misaligned behaviour. 1M-token context.",
     // Graded for the `coding` + `reasoning` roles so it feeds those capability
     // routes (the coder + researcher worker domains). Agentic flagship, so it's
     // safe to drive a worker loop.
@@ -430,62 +454,6 @@ const ANTHROPIC: CuratedModel[] = [
       adaptive: true,
       toggles: { fast: true },
       note: "Fast mode is a gated research preview at ~2x pricing.",
-    },
-  },
-  // Older Opus tiers, kept as SELECTABLE + ROUTABLE (not cheaper -- all three
-  // Opus versions are $5/$25 in/out; the cheaper tiers are Sonnet/Haiku below).
-  // recommended:false + tokenUsage:"high" so neither is auto-picked as a default
-  // or a budget model (RoutingDefaultsStep) -- they exist for fallback chains
-  // (4.8 rate-limited -> 4.7/4.6, same capability tier) and version pinning.
-  {
-    id: "claude-opus-4-7",
-    name: "Claude Opus 4.7",
-    provider: "anthropic",
-    api: "anthropic-messages",
-    params: { cache_control: { type: "ephemeral", ttl: "1h" } },
-    reasoning: true,
-    input: ["text", "image", "document"],
-    cost: { input: 5, output: 25, cacheRead: 0.5, cacheWrite: 10 },
-    contextWindow: 1_000_000,
-    maxTokens: 128_000,
-    releasedAt: "2026-04-16",
-    tokenUsage: "high",
-    tagline: "Strong coding, vision and self-verifying outputs",
-    description:
-      "Opus 4.7 (16 Apr 2026): 87.6% on SWE-bench Verified, 3x higher image resolution, and verifies its own outputs with cleaner code. 1M-token context. Strong on difficult professional knowledge work.",
-    // Same adaptive+effort surface as 4.8. NO fast toggle: 4.7's fast mode is
-    // deprecated and removed on 2026-07-24 (requests then hard-error).
-    effort: {
-      levels: ["off", "minimal", "low", "medium", "high", "xhigh", "max", "adaptive"],
-      native: "off",
-      default: "medium",
-      adaptive: true,
-    },
-  },
-  {
-    id: "claude-opus-4-6",
-    name: "Claude Opus 4.6",
-    provider: "anthropic",
-    api: "anthropic-messages",
-    params: { cache_control: { type: "ephemeral", ttl: "1h" } },
-    reasoning: true,
-    input: ["text", "image", "document"],
-    cost: { input: 5, output: 25, cacheRead: 0.5, cacheWrite: 10 },
-    contextWindow: 1_000_000,
-    maxTokens: 128_000,
-    // releasedAt intentionally omitted: 4.6's exact ship date isn't verified
-    // here, and a guessed date is worse than none (an undated row sorts oldest
-    // in the picker, which is correct for the oldest Opus). Fill in when known.
-    tokenUsage: "high",
-    tagline: "Earlier Opus; adaptive thinking, 1M context",
-    description:
-      "Claude Opus 4.6: an earlier Opus-tier model with adaptive thinking, a 1M-token context and up to 128K output tokens. Same $5/$25 in/out pricing as Opus 4.7 and 4.8 (not a cheaper tier); superseded by them. Useful as a routing fallback or a pinned older Opus.",
-    // 4.6 generation: effort tops out at "max" with NO xhigh tier.
-    effort: {
-      levels: ["off", "minimal", "low", "medium", "high", "max", "adaptive"],
-      native: "off",
-      default: "medium",
-      adaptive: true,
     },
   },
   {
@@ -1107,14 +1075,36 @@ const googleRow = (
   ...meta,
 });
 
-// Verified against https://ai.google.dev/gemini-api/docs/models (2026-07-14):
-// gemini-3.1-flash-lite-PREVIEW and gemini-3-pro-preview are SHUT DOWN (the
-// lite tier's stable id replaced its preview); gemini-3.5-flash is the new
-// stable frontier flash. Re-verify against that page when refreshing.
+// Verified against https://ai.google.dev/gemini-api/docs/models (2026-07-26):
+// Gemini 3.6 Flash and 3.5 Flash-Lite are the current stable Flash models.
+// Gemini 3.1 Flash-Lite and Gemini 3 Flash preview remain separately curated.
 // Gemini 3.x effort = thinking_level (no true off anywhere in the generation;
 // "high" is dynamic thinking). Per-model level sets + provider defaults are
 // verified in planning/effort-control-research.md.
 const GOOGLE: CuratedModel[] = [
+  {
+    ...googleRow(
+      "gemini-3.6-flash",
+      "Gemini 3.6 Flash",
+      {
+        releasedAt: "2026-07-21",
+        tokenUsage: "average",
+        tagline: "Google's current balanced model for agentic and multimodal work",
+        description:
+          "Gemini 3.6 Flash (GA 21 Jul 2026): Google's current balanced Flash model for code generation, spatial and multimodal reasoning, and multi-step agentic work. It supports a 1M-token context, 64K output, thinking, function calling and Computer Use. It supersedes Gemini 3.5 Flash at lower output cost.",
+      },
+      { coding: "native", "tool-use": "native" },
+      true,
+      { input: 1.5, output: 7.5, cacheRead: 0.15, cacheWrite: 0 },
+    ),
+    effort: {
+      levels: ["minimal", "low", "medium", "high", "adaptive"],
+      native: "medium",
+      default: "medium",
+      adaptive: true,
+      note: "Minimal is near-off, not guaranteed silent.",
+    },
+  },
   {
     ...googleRow(
       "gemini-3.1-pro-preview",
@@ -1127,7 +1117,7 @@ const GOOGLE: CuratedModel[] = [
           "Gemini 3.1 Pro (preview, 19 Feb 2026): Google's most capable model for complex tasks, with a 1M-token context and native multimodal reasoning over text, audio, images, video, PDFs and whole code repositories. 77.1% on ARC-AGI-2 (more than double Gemini 3 Pro), stronger agentic and coding behaviour, and a new MEDIUM thinking level.",
       },
       undefined,
-      true,
+      undefined,
       { input: 2.5, output: 15, cacheRead: 0.25, cacheWrite: 0 },
     ),
     effort: {
@@ -1144,7 +1134,7 @@ const GOOGLE: CuratedModel[] = [
       "Gemini 3.5 Flash",
       {
         releasedAt: "2026-05-20",
-        tokenUsage: "low",
+        tokenUsage: "average",
         tagline: "Frontier agentic performance at flash speed and cost",
         description:
           "Gemini 3.5 Flash (stable): Google's most intelligent flash-tier model, built for sustained frontier performance on agentic and coding tasks at low latency and cost.",
@@ -1153,11 +1143,34 @@ const GOOGLE: CuratedModel[] = [
       // for sustained agentic work explicitly).
       undefined,
       undefined,
-      { input: 0.3, output: 2.5, cacheRead: 0.03, cacheWrite: 0 },
+      { input: 1.5, output: 9, cacheRead: 0.15, cacheWrite: 0 },
     ),
     effort: {
       levels: ["minimal", "low", "medium", "high", "adaptive"],
       native: "medium",
+      default: "medium",
+      adaptive: true,
+      note: "Minimal is near-off, not guaranteed silent.",
+    },
+  },
+  {
+    ...googleRow(
+      "gemini-3.5-flash-lite",
+      "Gemini 3.5 Flash-Lite",
+      {
+        releasedAt: "2026-07-21",
+        tokenUsage: "low",
+        tagline: "Low-latency, low-cost Gemini for high-throughput subagent work",
+        description:
+          "Gemini 3.5 Flash-Lite (GA 21 Jul 2026): Google's fast, cost-efficient model for high-volume automation, document extraction, structured output and autonomous subagent tasks. It has a 1M-token context, 64K output, thinking, function calling and Computer Use, at $0.30/$2.50 per 1M input/output tokens.",
+      },
+      { agentic: "limited", "tool-use": "native", reasoning: "limited", chat: "native" },
+      false,
+      { input: 0.3, output: 2.5, cacheRead: 0.03, cacheWrite: 0 },
+    ),
+    effort: {
+      levels: ["minimal", "low", "medium", "high", "adaptive"],
+      native: "minimal",
       default: "medium",
       adaptive: true,
       note: "Minimal is near-off, not guaranteed silent.",
@@ -1226,7 +1239,7 @@ const GOOGLE: CuratedModel[] = [
       // Smallest tier: high-volume single-shot work, not an agentic driver.
       { agentic: "limited", reasoning: "limited", chat: "native" },
       undefined,
-      { input: 0.1, output: 0.4, cacheRead: 0.01, cacheWrite: 0 },
+      { input: 0.25, output: 1.5, cacheRead: 0.025, cacheWrite: 0 },
     ),
     // The only 3.x tier that defaults near-off (provider default: minimal).
     effort: {

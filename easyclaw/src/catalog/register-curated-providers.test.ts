@@ -60,6 +60,26 @@ describe("registerCuratedProviders (wired through discoverModels)", () => {
     expect(terra?.reasoning).toBe(true);
   });
 
+  it("uses Claude Opus 5 as the Anthropic flagship and omits superseded Opus rows", () => {
+    const anthropicIds = CURATED.anthropic.map((model) => model.id);
+    const opus = CURATED.anthropic.find((model) => model.id === "claude-opus-5");
+
+    expect(recommendedModelForProvider("anthropic")).toBe("claude-opus-5");
+    expect(anthropicIds).not.toEqual(
+      expect.arrayContaining(["claude-opus-4-6", "claude-opus-4-7"]),
+    );
+    expect(opus).toMatchObject({
+      contextWindow: 1_000_000,
+      maxTokens: 128_000,
+      cost: { input: 5, output: 25, cacheRead: 0.5, cacheWrite: 10 },
+    });
+    expect(toModelEntry(opus!).capabilities).toMatchObject({
+      agentic: "native",
+      coding: "native",
+      reasoning: "native",
+    });
+  });
+
   it("omits bare GPT-5.4 while retaining its named direct-API variants", () => {
     const openaiIds = CURATED.openai.map((model) => model.id);
     expect(openaiIds).not.toContain("gpt-5.4");
@@ -90,11 +110,26 @@ describe("registerCuratedProviders (wired through discoverModels)", () => {
   it("carries the current Google, xAI, Z.AI and Ollama catalogue facts", () => {
     expect(CURATED.google.map((model) => model.id)).toEqual(
       expect.arrayContaining([
+        "gemini-3.6-flash",
+        "gemini-3.5-flash-lite",
         "gemini-3.1-flash-image",
         "gemini-3.1-flash-lite-image",
         "gemini-3-pro-image",
       ]),
     );
+    expect(recommendedModelForProvider("google")).toBe("gemini-3.6-flash");
+    expect(CURATED.google.find((model) => model.id === "gemini-3.6-flash")?.cost).toEqual({
+      input: 1.5,
+      output: 7.5,
+      cacheRead: 0.15,
+      cacheWrite: 0,
+    });
+    expect(CURATED.google.find((model) => model.id === "gemini-3.5-flash-lite")?.cost).toEqual({
+      input: 0.3,
+      output: 2.5,
+      cacheRead: 0.03,
+      cacheWrite: 0,
+    });
     expect(CURATED.google.map((model) => model.id)).not.toEqual(
       expect.arrayContaining(["gemini-3.1-flash-image-preview", "gemini-3-pro-image-preview"]),
     );
@@ -133,7 +168,7 @@ describe("registerCuratedProviders (wired through discoverModels)", () => {
       cacheRead: 1,
       cacheWrite: 20,
     });
-    expect(CURATED.anthropic.find((model) => model.id === "claude-opus-4-8")?.cost).toEqual({
+    expect(CURATED.anthropic.find((model) => model.id === "claude-opus-5")?.cost).toEqual({
       input: 5,
       output: 25,
       cacheRead: 0.5,

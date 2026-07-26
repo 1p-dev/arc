@@ -63,10 +63,19 @@ describe("EffortSpec catalogue invariants", () => {
   });
 
   it("ships the spec on the wire via the display projection", () => {
-    const opus = CURATED.anthropic.find((m) => m.id === "claude-opus-4-8");
+    const opus = CURATED.anthropic.find((m) => m.id === "claude-opus-5");
     expect(opus).toBeDefined();
     const entry = toModelEntry(opus!);
-    expect(entry.effort?.levels).toContain("max");
+    expect(entry.effort?.levels).toEqual([
+      "off",
+      "low",
+      "medium",
+      "high",
+      "xhigh",
+      "max",
+      "adaptive",
+    ]);
+    expect(entry.effort?.native).toBe("adaptive");
     expect(entry.effort?.toggles?.fast).toBe(true);
   });
 
@@ -149,9 +158,8 @@ describe("thinking surface reads the catalogue", () => {
   });
 
   it("lists per-model levels from the spec", () => {
-    expect(listThinkingLevels("anthropic", "claude-opus-4-8")).toEqual([
+    expect(listThinkingLevels("anthropic", "claude-opus-5")).toEqual([
       "off",
-      "minimal",
       "low",
       "medium",
       "high",
@@ -181,9 +189,9 @@ describe("thinking surface reads the catalogue", () => {
   });
 
   it("resolves platform defaults from the spec", () => {
-    expect(
-      resolveThinkingDefaultForModel({ provider: "anthropic", model: "claude-opus-4-8" }),
-    ).toBe("medium");
+    expect(resolveThinkingDefaultForModel({ provider: "anthropic", model: "claude-opus-5" })).toBe(
+      "medium",
+    );
     expect(
       resolveThinkingDefaultForModel({ provider: "anthropic", model: "claude-haiku-4-5-20251001" }),
     ).toBe("medium");
@@ -198,7 +206,7 @@ describe("thinking surface reads the catalogue", () => {
 
   it("reconciles session levels onto the model surface", () => {
     expect(
-      reconcileThinkLevel({ level: "max", provider: "anthropic", model: "claude-opus-4-8" }),
+      reconcileThinkLevel({ level: "max", provider: "anthropic", model: "claude-opus-5" }),
     ).toMatchObject({ level: "max", changed: false });
     expect(
       reconcileThinkLevel({ level: "xhigh", provider: "xai", model: "grok-4.3" }),
