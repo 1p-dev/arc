@@ -1,0 +1,103 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { loadTools } from "../../plugin/src/tools-visibility.js";
+import {
+  clearAutoContinuationPending,
+  markAutoContinuationPending,
+  peekAutoContinuationPending,
+} from "../../plugin/src/tools/auto-bump-pending.js";
+import { createToolsLoadTool } from "../../plugin/src/tools/tools-load.js";
+
+vi.mock("../../plugin/src/tools-visibility.js", () => ({
+  loadTools: vi.fn(),
+}));
+
+const mockedLoadTools = vi.mocked(loadTools);
+
+describe("tools_load live attach", () => {
+  beforeEach(() => {
+    mockedLoadTools.mockResolvedValue({ added: ["web_search"], alreadyPresent: [] });
+  });
+
+  afterEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("returns a same-turn result with the deferred-loading marker and no continuation", async () => {
+    const sessionKey = "agent:main:aa:live-attach-success";
+    const tool = createToolsLoadTool(undefined, undefined, "main", true);
+
+    const result = await tool.execute(
+      "call-live-attach",
+      { tools: ["web_search"] },
+      { sessionKey, agentId: "main" },
+    );
+
+    expect(result).toMatchObject({
+      status: "ok",
+      loaded: ["web_search"],
+      addedToolNames: ["web_search"],
+      autoBump: { scheduled: false, skipped: "live-attach" },
+    });
+    expect(result.message).toContain("Now available:");
+    expect(result.message).toContain("current run");
+    expect(result.message).not.toContain("[[oc:tools-loaded]]");
+    expect(result.message).not.toContain("NO_REPLY");
+  });
+
+  it("no-ops an already-loaded tool without a marker", async () => {
+    mockedLoadTools.mockResolvedValue({ added: [], alreadyPresent: ["web_search"] });
+    const sessionKey = "agent:main:aa:live-attach-noop";
+    const tool = createToolsLoadTool(undefined, undefined, "main", true);
+
+    const result = await tool.execute(
+      "call-live-attach-noop",
+      { tools: ["web_search"] },
+      { sessionKey, agentId: "main" },
+    );
+
+    expect(result).toMatchObject({
+      status: "ok",
+      loaded: [],
+      autoBump: { scheduled: false, skipped: "noop" },
+    });
+    expect(result).not.toHaveProperty("addedToolNames");
+    expect(result.message).toContain("Already loaded");
+  });
+
+  it("explains missing owner authority and the run origin", async () => {
+    const sessionKey = "agent:main:aa:owner-authority-diagnostic";
+    const tool = createToolsLoadTool(undefined, undefined, "main", false, {
+      channel: "cron-event",
+    });
+
+    const result = await tool.execute(
+      "call-owner-only",
+      { tools: ["oc_cron"] },
+      { sessionKey, agentId: "main" },
+    );
+
+    expect(result).toMatchObject({
+      status: "error",
+      error: "owner_only",
+    });
+    expect(result.message).toContain(
+      "Owner authority was not present when this cron-event run registered its tools",
+    );
+    expect(result.message).toContain("Do NOT retry");
+    expect(mockedLoadTools).not.toHaveBeenCalled();
+  });
+
+  it("does not let an older continuation clear the current pending state", () => {
+    // auto-bump-pending survives for coordinator-wake and silent-exit-reminder;
+    // tools_load itself no longer schedules continuations.
+    const sessionKey = "agent:main:aa:correlated-clear";
+    markAutoContinuationPending(sessionKey, "tools_load", "current-continuation");
+
+    clearAutoContinuationPending(sessionKey, "older-continuation");
+    expect(peekAutoContinuationPending(sessionKey)?.continuationId).toBe("current-continuation");
+
+    clearAutoContinuationPending(sessionKey, "current-continuation");
+    expect(peekAutoContinuationPending(sessionKey)).toBeNull();
+  });
+});

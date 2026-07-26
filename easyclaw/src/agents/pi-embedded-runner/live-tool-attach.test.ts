@@ -132,3 +132,31 @@ describe("createLiveToolAttach", () => {
     await expect(runToolsLoad(wrapped)).rejects.toThrow("load blew up");
   });
 });
+
+describe("createLiveToolAttach unresolved annotation", () => {
+  it("annotates the result when a loaded name cannot attach to this run", async () => {
+    const attach = createLiveToolAttach<TestTool>({
+      resolveDefs: () => [],
+      allowedToolNames: new Set(["tools_load"]),
+      loadableToolNames: new Set(),
+    });
+    const loadResult = {
+      status: "ok",
+      addedToolNames: ["ghost_tool"],
+      content: [{ type: "text", text: "{}" }],
+    };
+    const wrapped = attach.wrapTools([
+      { name: "tools_load", execute: async () => loadResult },
+    ]);
+    attach.setAgent({ state: { tools: [] } });
+
+    const result = (await (wrapped[0]!.execute as () => Promise<unknown>)()) as {
+      content: Array<{ type: string; text?: string }>;
+    };
+
+    const note = result.content.find((block) => block.text?.includes("could not attach"));
+    expect(note).toBeDefined();
+    expect(note?.text).toContain("ghost_tool");
+    expect(note?.text).toContain("next turn");
+  });
+});

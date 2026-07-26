@@ -346,8 +346,8 @@ updates) and the orchestrator's stale-active fallback (~2 minutes).
 what its guidance says.
 
 When you see `[[oc:task-event]]` with `type: "completed"`, the worker's
-later run-end announce for the SAME task gets suppressed (the same
-auto-bump marker the tool-load path uses, applied to the worker
+later run-end announce for the SAME task gets suppressed (a
+run-end announce suppression marker applied to the worker
 session). You will NOT get a duplicate `[Internal task completion
 event]` for this task. If you do see one, treat it as the legacy
 fallback (something failed to suppress); reconcile via `job_status`
@@ -358,8 +358,7 @@ either way.
 Easy fires `[Internal task completion event] status: completed
 successfully` to you on EVERY child run-end, including intermediate
 ones that aren't real task completion (model finished a turn with no
-follow-up tool call, a tool-load auto-bump that slipped past
-suppression, turn-budget end mid-thinking). **Never react to this
+follow-up tool call, turn-budget end mid-thinking). **Never react to this
 announce without verifying actual task state.**
 
 Before re-spawning the same child, marking a task done, or telling the

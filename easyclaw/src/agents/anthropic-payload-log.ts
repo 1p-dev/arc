@@ -31,7 +31,24 @@ type PayloadLogEvent = {
 type PayloadLogConfig = {
   enabled: boolean;
   filePath: string;
+  cacheDiagnosis: boolean;
 };
+
+// previous_message_id per session for the cache-diagnosis beta. Debug-scoped
+// and bounded: entries are tiny and the cap only matters on long-lived
+// gateways with the payload log left on.
+const lastResponseIdBySession = new Map<string, string>();
+const LAST_RESPONSE_ID_CAP = 512;
+
+function rememberResponseId(sessionKey: string, responseId: string): void {
+  if (lastResponseIdBySession.size >= LAST_RESPONSE_ID_CAP && !lastResponseIdBySession.has(sessionKey)) {
+    const oldest = lastResponseIdBySession.keys().next().value;
+    if (oldest !== undefined) {
+      lastResponseIdBySession.delete(oldest);
+    }
+  }
+  lastResponseIdBySession.set(sessionKey, responseId);
+}
 
 type PayloadLogWriter = QueuedFileWriter;
 
@@ -44,7 +61,11 @@ function resolvePayloadLogConfig(env: NodeJS.ProcessEnv): PayloadLogConfig {
   const filePath = fileOverride
     ? resolveUserPath(fileOverride)
     : path.join(resolveStateDir(env), "logs", "anthropic-payload.jsonl");
-  return { enabled, filePath };
+  // Threads the cache-diagnosis beta (previous_message_id in, cache_miss_reason
+  // out) through logged requests. Needs the postinstall pi-ai patch, which
+  // pushes the beta header for the same env flag.
+  const cacheDiagnosis = parseBooleanValue(env.OPENCLAW_ANTHROPIC_CACHE_DIAGNOSIS) ?? false;
+  return { enabled, filePath, cacheDiagnosis };
 }
 
 function getWriter(filePath: string): PayloadLogWriter {
@@ -79,11 +100,26 @@ function isAnthropicModel(model: Model<Api> | undefined | null): boolean {
   return (model as { api?: unknown })?.api === "anthropic-messages";
 }
 
-function findLastAssistantUsage(messages: AgentMessage[]): Record<string, unknown> | null {
+type LastAssistant = {
+  usage: Record<string, unknown>;
+  responseId?: string;
+  cacheDiagnostics?: unknown;
+};
+
+function findLastAssistant(messages: AgentMessage[]): LastAssistant | null {
   for (let i = messages.length - 1; i >= 0; i -= 1) {
-    const msg = messages[i] as { role?: unknown; usage?: unknown };
+    const msg = messages[i] as {
+      role?: unknown;
+      usage?: unknown;
+      responseId?: unknown;
+      cacheDiagnostics?: unknown;
+    };
     if (msg?.role === "assistant" && msg.usage && typeof msg.usage === "object") {
-      return msg.usage as Record<string, unknown>;
+      return {
+        usage: msg.usage as Record<string, unknown>,
+        responseId: typeof msg.responseId === "string" ? msg.responseId : undefined,
+        cacheDiagnostics: msg.cacheDiagnostics,
+      };
     }
   }
   return null;
@@ -136,8 +172,19 @@ export function createAnthropicPayloadLogger(params: {
       if (!isAnthropicModel(model)) {
         return streamFn(model, context, options);
       }
-      const nextOnPayload = (payload: unknown) => {
-        const redactedPayload = redactImageDataForDiagnostics(payload);
+      const nextOnPayload = async (payload: unknown) => {
+        let effective = payload;
+        if (cfg.cacheDiagnosis && payload && typeof payload === "object") {
+          effective = {
+            ...(payload as Record<string, unknown>),
+            diagnostics: {
+              previous_message_id: params.sessionKey
+                ? (lastResponseIdBySession.get(params.sessionKey) ?? null)
+                : null,
+            },
+          };
+        }
+        const redactedPayload = redactImageDataForDiagnostics(effective);
         record({
           ...base,
           ts: new Date().toISOString(),
@@ -145,7 +192,8 @@ export function createAnthropicPayloadLogger(params: {
           payload: redactedPayload,
           payloadDigest: digest(redactedPayload),
         });
-        return options?.onPayload?.(payload, model);
+        const next = await options?.onPayload?.(effective, model);
+        return next ?? (cfg.cacheDiagnosis ? effective : undefined);
       };
       return streamFn(model, context, {
         ...options,
@@ -156,9 +204,9 @@ export function createAnthropicPayloadLogger(params: {
   };
 
   const recordUsage: AnthropicPayloadLogger["recordUsage"] = (messages, error) => {
-    const usage = findLastAssistantUsage(messages);
+    const last = findLastAssistant(messages);
     const errorMessage = formatError(error);
-    if (!usage) {
+    if (!last) {
       if (errorMessage) {
         record({
           ...base,
@@ -169,17 +217,33 @@ export function createAnthropicPayloadLogger(params: {
       }
       return;
     }
+    if (cfg.cacheDiagnosis && params.sessionKey && last.responseId) {
+      rememberResponseId(params.sessionKey, last.responseId);
+    }
+    const diagnostics = last.cacheDiagnostics;
     record({
       ...base,
       ts: new Date().toISOString(),
       stage: "usage",
-      usage,
+      usage: last.usage,
+      ...(diagnostics !== undefined ? { diagnostics } : {}),
       error: errorMessage,
     });
+    const reason = (diagnostics as { cache_miss_reason?: { type?: string; cache_missed_input_tokens?: number } } | null)
+      ?.cache_miss_reason;
+    if (reason?.type) {
+      log.warn(
+        `cache_miss_reason: ${reason.type}` +
+          (typeof reason.cache_missed_input_tokens === "number"
+            ? ` (~${reason.cache_missed_input_tokens} input tokens after divergence)`
+            : "") +
+          ` sessionKey=${params.sessionKey ?? "?"} runId=${params.runId ?? "?"}`,
+      );
+    }
     log.info("anthropic usage", {
       runId: params.runId,
       sessionId: params.sessionId,
-      usage,
+      usage: last.usage,
     });
   };
 

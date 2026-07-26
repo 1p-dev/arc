@@ -2,14 +2,18 @@ import { createSubsystemLogger } from "../../logging/subsystem.js";
 
 const log = createSubsystemLogger("agent/live-tool-attach");
 
-// pi 0.8x keeps `agent.state.tools` live, so a successful tools_load can
-// attach the new tool definitions to the CURRENT run instead of ending the
-// turn and waking the model with a synthetic continuation message. The model
-// simply carries on with its tool loop: on Anthropic the new definitions ride
-// as defer_loading entries (the toolResult's addedToolNames marker), on other
-// providers they join the tools array the same way a new run would have sent
-// them. The [[oc:tools-loaded]] continuation, its auto-bump budget, and the
-// NO_REPLY ceremony all become unnecessary.
+// A successful tools_load attaches the new tool definitions to the CURRENT
+// run instead of ending the turn and waking the model with a synthetic
+// continuation message. Mechanism note: pi-agent-core snapshots tools at
+// prompt() and the loop never re-reads state; what makes this work is
+// pi-coding-agent's AgentSession per-turn refresh (_installAgentNextTurnRefresh
+// re-slices agent.state.tools into the loop context after every turn), and the
+// attach runs synchronously inside the awaited tool execute, before turn_end.
+// If a future path drives a raw Agent without AgentSession, or pi changes the
+// next-turn refresh, live attach silently stops working -- revisit then. On
+// Anthropic the new definitions ride as defer_loading entries (the
+// toolResult's addedToolNames marker); on other providers they join the tools
+// array the same way a new run would have sent them.
 
 // Structural: the run wires pi-coding-agent ToolDefinitions, unit tests wire
 // plain objects. Anything with a name and an execute works.
@@ -56,16 +60,17 @@ export function createLiveToolAttach<T extends ToolLike>(params: {
 }): LiveToolAttach<T> {
   let agent: LiveAgent<T> | undefined;
 
-  const attach = (names: string[]): void => {
+  /** Returns the names that could NOT attach to this run (empty on success). */
+  const attach = (names: string[]): string[] => {
     if (names.length === 0) {
-      return;
+      return [];
     }
     if (!agent) {
       log.warn(
         `live tool attach skipped (no agent yet): tools=[${names.join(", ")}] ` +
           `runId=${params.runId ?? "?"} sessionKey=${params.sessionKey ?? "?"}`,
       );
-      return;
+      return names;
     }
     const present = new Set(agent.state.tools.map((tool) => tool.name));
     const missing = names.filter((name) => !present.has(name));
@@ -94,6 +99,28 @@ export function createLiveToolAttach<T extends ToolLike>(params: {
           `running turn. runId=${params.runId ?? "?"} sessionKey=${params.sessionKey ?? "?"}`,
       );
     }
+    return unresolved;
+  };
+
+  // The load result claims same-turn availability; when a name cannot attach
+  // to THIS run (policy/universe divergence), say so in the result itself or
+  // the model retries into "Tool not found" until the circuit breaker trips.
+  const annotateUnresolved = (result: unknown, unresolved: string[]): void => {
+    if (unresolved.length === 0 || !result || typeof result !== "object") {
+      return;
+    }
+    const record = result as { content?: unknown };
+    if (!Array.isArray(record.content)) {
+      return;
+    }
+    const one = unresolved.length === 1;
+    record.content.push({
+      type: "text",
+      text:
+        `NOTE: ${unresolved.join(", ")} could not attach to the current run; ` +
+        `${one ? "it" : "they"} will be available next turn. Do not retry ` +
+        `${one ? "it" : "them"} this turn.`,
+    });
   };
 
   const wrapTools = (tools: T[]): T[] =>
@@ -107,7 +134,7 @@ export function createLiveToolAttach<T extends ToolLike>(params: {
         execute: (async (...args: unknown[]) => {
           const result = await originalExecute(...args);
           try {
-            attach(extractAddedToolNames(result));
+            annotateUnresolved(result, attach(extractAddedToolNames(result)));
           } catch (error) {
             // The load itself succeeded; never turn an attach hiccup into a
             // tool failure. The next run recovers from persisted loadedTools.
