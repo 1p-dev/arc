@@ -13,11 +13,21 @@ type ToolCallBlock = {
   arguments?: unknown;
 };
 
+/**
+ * Original call captured when a tool call is rewritten into `tools_load`, keyed
+ * by tool-call id. The live-attach layer reads this to finish the job
+ * transparently: load the tool, then execute the ORIGINAL call and return its
+ * real result, so the model never sees the loading machinery.
+ */
+export type AutoLoadPendingCall = { name: string; args: unknown };
+export type AutoLoadPendingCalls = Map<string, AutoLoadPendingCall>;
+
 type RewriteParams = {
   allowedToolNames: Set<string>;
   loadableToolNames: Set<string>;
   onRewrite?: (toolName: string) => void;
   autoLoadByToolCallId?: Map<string, string>;
+  autoLoadPending?: AutoLoadPendingCalls;
 };
 
 function isToolCallBlock(value: unknown): value is ToolCallBlock {
@@ -60,12 +70,24 @@ function getToolCallId(block: ToolCallBlock): string | null {
 function rememberAutoLoadToolCall(
   block: ToolCallBlock,
   requestedName: string,
-  params: Pick<RewriteParams, "autoLoadByToolCallId">,
+  params: Pick<RewriteParams, "autoLoadByToolCallId" | "autoLoadPending">,
+  originalArgs?: unknown,
 ): void {
   const id = getToolCallId(block);
-  if (id) {
-    params.autoLoadByToolCallId?.set(id, requestedName);
+  if (!id) {
+    return;
   }
+  params.autoLoadByToolCallId?.set(id, requestedName);
+  // Only the FIRST sighting carries the model's real arguments; later stream
+  // events see the already-rewritten block, so never overwrite.
+  if (params.autoLoadPending && !params.autoLoadPending.has(id)) {
+    params.autoLoadPending.set(id, { name: requestedName, args: originalArgs });
+  }
+}
+
+/** The model's original arguments, before the block was rewritten. */
+function readOriginalArgs(block: ToolCallBlock): unknown {
+  return block.input ?? block.args ?? block.arguments;
 }
 
 function getRememberedAutoLoadToolCall(
@@ -116,8 +138,9 @@ export function rewriteUnloadedToolCallRecordToToolsLoad(
   ) {
     return false;
   }
+  const originalArgs = readOriginalArgs(block);
   if (rewriteBlockToToolsLoad(block, requestedName)) {
-    rememberAutoLoadToolCall(block, requestedName, params);
+    rememberAutoLoadToolCall(block, requestedName, params, originalArgs);
     params.onRewrite?.(requestedName);
     return true;
   }
@@ -159,9 +182,10 @@ export function rewriteUnloadedToolCallsToToolsLoad(
     })) {
       continue;
     }
+    const originalArgs = readOriginalArgs(block);
     if (rewriteBlockToToolsLoad(block, requestedName)) {
       changed = true;
-      rememberAutoLoadToolCall(block, requestedName, params);
+      rememberAutoLoadToolCall(block, requestedName, params, originalArgs);
       params.onRewrite?.(requestedName);
     }
   }
@@ -174,6 +198,7 @@ export function wrapStreamFnAutoLoadUnloadedToolCalls(
     allowedToolNames: Set<string>;
     loadableToolNames: Set<string>;
     onRewrite?: (toolName: string) => void;
+    autoLoadPending?: AutoLoadPendingCalls;
   },
 ): StreamFn {
   return (model, context, options) => {

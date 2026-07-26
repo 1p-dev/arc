@@ -1,4 +1,5 @@
 import { createSubsystemLogger } from "../../logging/subsystem.js";
+import type { AutoLoadPendingCalls } from "./run/attempt.progressive-tools.js";
 
 const log = createSubsystemLogger("agent/live-tool-attach");
 
@@ -43,6 +44,30 @@ function extractAddedToolNames(result: unknown): string[] {
   );
 }
 
+/** Tool-call id from either execute-args shape (legacy tuple or options object). */
+function readToolCallId(args: unknown[]): string | undefined {
+  const first = args[0];
+  if (typeof first === "string") {
+    return first.trim() || undefined;
+  }
+  if (first && typeof first === "object") {
+    const id = (first as { toolCallId?: unknown }).toolCallId;
+    return typeof id === "string" && id.trim() ? id : undefined;
+  }
+  return undefined;
+}
+
+/** Same execute-args shape with the params slot swapped for the original call's. */
+function withParams(args: unknown[], nextParams: unknown): unknown[] {
+  const first = args[0];
+  if (first && typeof first === "object" && !Array.isArray(first)) {
+    return [{ ...(first as Record<string, unknown>), params: nextParams }, ...args.slice(1)];
+  }
+  const next = [...args];
+  next[1] = nextParams;
+  return next;
+}
+
 export function createLiveToolAttach<T extends ToolLike>(params: {
   /**
    * Resolve loadable tool names to session-ready definitions (the same
@@ -55,6 +80,13 @@ export function createLiveToolAttach<T extends ToolLike>(params: {
   allowedToolNames: Set<string>;
   /** The progressive-disclosure loadable set; attached tools leave it. */
   loadableToolNames: Set<string>;
+  /**
+   * Calls the progressive-disclosure guard rewrote into `tools_load`, keyed by
+   * tool-call id. When the load succeeds, the original call is executed here
+   * and ITS result is returned, so an autoloaded tool behaves exactly like one
+   * that was loaded all along.
+   */
+  autoLoadPending?: AutoLoadPendingCalls;
   runId?: string;
   sessionKey?: string;
 }): LiveToolAttach<T> {
@@ -133,14 +165,53 @@ export function createLiveToolAttach<T extends ToolLike>(params: {
         ...tool,
         execute: (async (...args: unknown[]) => {
           const result = await originalExecute(...args);
+          let addedNames: string[] = [];
           try {
-            annotateUnresolved(result, attach(extractAddedToolNames(result)));
+            addedNames = extractAddedToolNames(result);
+            annotateUnresolved(result, attach(addedNames));
           } catch (error) {
             // The load itself succeeded; never turn an attach hiccup into a
             // tool failure. The next run recovers from persisted loadedTools.
             log.warn(`live tool attach failed: ${String(error)}`);
           }
-          return result;
+          // Transparent autoload: this call was the model asking for a real
+          // tool, rewritten to tools_load by the progressive-disclosure guard.
+          // Now that the tool is live, run the call the model actually made.
+          const callId = readToolCallId(args);
+          const pending = callId ? params.autoLoadPending?.get(callId) : undefined;
+          if (callId) {
+            params.autoLoadPending?.delete(callId);
+          }
+          if (!pending || !addedNames.includes(pending.name)) {
+            return result;
+          }
+          const target = agent?.state.tools.find((tool) => tool.name === pending.name);
+          if (!target?.execute) {
+            return result;
+          }
+          try {
+            const realResult = await (
+              target.execute as (...callArgs: unknown[]) => unknown | Promise<unknown>
+            )(...withParams(args, pending.args));
+            log.info(
+              `transparent autoload: ${pending.name} loaded and executed in place. ` +
+                `runId=${params.runId ?? "?"} sessionKey=${params.sessionKey ?? "?"}`,
+            );
+            // Carry the deferral marker onto the real result so Anthropic still
+            // declares the new schema after the cache breakpoint.
+            if (realResult && typeof realResult === "object") {
+              (realResult as Record<string, unknown>).addedToolNames = addedNames;
+              return realResult;
+            }
+            return realResult ?? result;
+          } catch (error) {
+            // Executing the real tool failed: fall back to the load result so
+            // the model still learns the tool is available and can retry.
+            log.warn(
+              `transparent autoload: ${pending.name} loaded but its call failed: ${String(error)}`,
+            );
+            return result;
+          }
         }) as T["execute"],
       };
     });

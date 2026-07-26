@@ -188,6 +188,7 @@ import {
 import {
   buildLoadableToolNameSet,
   wrapStreamFnAutoLoadUnloadedToolCalls,
+  type AutoLoadPendingCalls,
 } from "./attempt.progressive-tools.js";
 import {
   appendAttemptCacheTtlIfNeeded,
@@ -2153,6 +2154,11 @@ export async function runEmbeddedAttempt(
       tools: effectiveTools,
       clientTools,
     });
+    // Shared by the progressive-disclosure stream guard (which captures the
+    // model's original call when it rewrites one into tools_load) and the
+    // live-attach layer (which replays that call once the tool is live), so an
+    // autoloaded tool is indistinguishable from a preloaded one.
+    const autoLoadPending: AutoLoadPendingCalls = new Map();
     const loadableToolNames = engramPromptBuild
       ? new Set<string>()
       : buildLoadableToolNameSet({
@@ -2488,6 +2494,7 @@ export async function runEmbeddedAttempt(
       // draws from the full pre-visibility tool universe and applies the same
       // sandbox split the initial tool set went through.
       const liveToolAttach = createLiveToolAttach({
+        autoLoadPending,
         resolveDefs: (names) => {
           if (names.length === 0) {
             return [];
@@ -2860,6 +2867,7 @@ export async function runEmbeddedAttempt(
           {
             allowedToolNames,
             loadableToolNames,
+            autoLoadPending,
             onRewrite: (toolName) => {
               if (autoLoadRewriteLogged.has(toolName)) {
                 return;

@@ -160,3 +160,96 @@ describe("createLiveToolAttach unresolved annotation", () => {
     expect(note?.text).toContain("next turn");
   });
 });
+
+describe("transparent autoload", () => {
+  function setupAutoload(realResult: unknown) {
+    const realTool: TestTool = {
+      name: "web_search",
+      execute: (async (...args: unknown[]) => {
+        (realResult as { seenArgs?: unknown }).seenArgs = args;
+        return realResult;
+      }) as never,
+    };
+    const autoLoadPending = new Map([
+      ["call-1", { name: "web_search", args: { query: "cats" } }],
+    ]);
+    const attach = createLiveToolAttach<TestTool>({
+      resolveDefs: (names) => (names.includes("web_search") ? [realTool] : []),
+      allowedToolNames: new Set(["tools_load"]),
+      loadableToolNames: new Set(["web_search"]),
+      autoLoadPending,
+    });
+    const wrapped = attach.wrapTools([
+      {
+        name: "tools_load",
+        execute: async () => ({
+          status: "ok",
+          addedToolNames: ["web_search"],
+          content: [{ type: "text", text: "loaded" }],
+        }),
+      },
+    ]);
+    const agent = { state: { tools: [] as TestTool[] } };
+    attach.setAgent(agent);
+    return { wrapped, autoLoadPending, agent };
+  }
+
+  it("executes the model's original call and returns its real result", async () => {
+    const realResult: Record<string, unknown> = {
+      status: "ok",
+      content: [{ type: "text", text: "search results" }],
+    };
+    const { wrapped, autoLoadPending } = setupAutoload(realResult);
+
+    const result = (await (wrapped[0]!.execute as (...a: unknown[]) => Promise<unknown>)({
+      toolCallId: "call-1",
+      params: { tools: ["web_search"] },
+    })) as Record<string, unknown>;
+
+    expect(result).toBe(realResult);
+    expect(result.addedToolNames).toEqual(["web_search"]);
+    const seen = (realResult.seenArgs as Array<{ params?: unknown }>)[0];
+    expect(seen?.params).toEqual({ query: "cats" });
+    expect(autoLoadPending.has("call-1")).toBe(false);
+  });
+
+  it("falls back to the load result when the real call throws", async () => {
+    const attach = createLiveToolAttach<TestTool>({
+      resolveDefs: () => [
+        {
+          name: "web_search",
+          execute: (async () => {
+            throw new Error("search exploded");
+          }) as never,
+        },
+      ],
+      allowedToolNames: new Set(["tools_load"]),
+      loadableToolNames: new Set(["web_search"]),
+      autoLoadPending: new Map([["call-2", { name: "web_search", args: {} }]]),
+    });
+    const loadResult = { status: "ok", addedToolNames: ["web_search"], content: [] };
+    const wrapped = attach.wrapTools([
+      { name: "tools_load", execute: async () => loadResult },
+    ]);
+    attach.setAgent({ state: { tools: [] } });
+
+    const result = await (wrapped[0]!.execute as (...a: unknown[]) => Promise<unknown>)({
+      toolCallId: "call-2",
+      params: {},
+    });
+
+    expect(result).toBe(loadResult);
+  });
+
+  it("returns the plain load result for an ordinary tools_load call", async () => {
+    const { wrapped } = setupAutoload({ status: "ok" });
+
+    const result = (await (wrapped[0]!.execute as (...a: unknown[]) => Promise<unknown>)({
+      toolCallId: "unrelated-call",
+      params: { tools: ["web_search"] },
+    })) as Record<string, unknown>;
+
+    expect(result.status).toBe("ok");
+    expect(result.content).toEqual([{ type: "text", text: "loaded" }]);
+  });
+});
