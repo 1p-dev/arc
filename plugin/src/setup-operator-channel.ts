@@ -317,9 +317,9 @@ export function setupOperatorChannel(api: OpenClawPluginApi): void {
   });
 
   // -- per-channel return adapters ----------------------------------------
-  // Each adapter owns its platform's reply correlation (native Reply,
-  // token, etc.). Registered before the inbound_claim hook so the router
-  // can find them. See planning/operator-channel-return-paths/README.md.
+  // Each adapter owns its platform's reply correlation (native Reply or the
+  // sole pending delivered request). Registered before the inbound_claim hook
+  // so the router can find them.
   opRegisterAdapter(inAppAdapter);
   api.logger.info(
     `[operator-channel] registering telegram adapter with pluginId='${api.id}' pluginName='${api.name}' pluginRoot='${api.rootDir ?? api.source}'`,

@@ -79,16 +79,19 @@ Agent / flow / cron / webhook
            └─────────────► ...any Easy channel plugin
 
 Operator replies from any channel ────────► inbound_claim hook
-                                              │ matches #OP-<token>
+                                              │ observes Reply metadata or
+                                              │ the sole pending request
                                               ▼
                                       routes answer back to asker
                                       (flow resumes, agent unblocks, etc.)
+                                              │
+                                              └──► normal channel agent turn
 ```
 
 Two facts worth internalising:
 
 1. **In-app is always included.** Even if the operator routes notifications to Telegram, the in-app bell also flashes. This is deliberate -- audit trail + fallback when external channels are down.
-2. **The token (`#OP-<token>`) is how replies are correlated.** When an external channel carries an outbound ask, the message text contains a token. When the operator replies, the inbound hook scans for that token and swallows the message so the normal agent pipeline never sees it.
+2. **External messages belong to their channel conversation.** The delivered message is added as an assistant turn in the same session that receives later replies. The reply observer may also resolve a pending request, but the channel agent still sees the human turn and continues the conversation with the full context.
 
 ---
 
@@ -264,14 +267,15 @@ operator_channel_config({
 
 ## When replies come in
 
-You do not write the reply-matching code. The plugin registers an `inbound_claim` hook at init time that scans every incoming channel message for `#OP-<token>`. If matched, the text gets routed to the registry and the message is swallowed before it reaches any agent pipeline. This means:
+You do not write the reply-matching code. Every external prompt is recorded as an assistant turn in the channel's canonical agent session, and every inbound reply continues that normal conversation. A reply observer separately resolves a pending request when the answer is unambiguous:
 
-- You will never see a stray operator reply appear as a normal inbound message in your chat
-- An operator answering a question on Telegram does NOT also trigger your agent on Telegram
+1. A provider-native Reply to the delivered message selects that exact request.
+2. An ordinary new message selects the request only when exactly one recent pending request was delivered to that channel, account and conversation.
+3. If several requests are pending, the operator must use the channel's Reply feature on the intended message. The observer does not guess, but the message still reaches the channel agent as an ordinary turn.
 
-Outbound prompts on Telegram / Slack / WhatsApp / Discord / Signal / iMessage / LINE automatically include a short "reply to this message" instruction so the operator knows to use the platform's quote-reply feature -- that's what carries the token back through the channel's reply-to metadata. A plain unquoted follow-up can't be matched reliably.
+Outbound prompts on Telegram / Slack / WhatsApp / Discord / Signal / iMessage / LINE include a short Reply hint because native Reply is the reliable way to disambiguate concurrent asks. They contain no visible correlation marker.
 
-If the operator replies via the in-app UI, no token or quote-reply is needed -- the Communication page posts directly to `operator.respondToRequest` with the request id.
+The in-app UI posts directly to `operator.respondToRequest` with the request ID.
 
 ---
 
@@ -280,7 +284,7 @@ If the operator replies via the in-app UI, no token or quote-reply is needed -- 
 | Symptom | Check |
 |--------|-------|
 | Flow stuck waiting for operator, operator says they saw nothing | `/manage/messaging` -> Pending requests. If the row is there but channels list is empty, no channel is configured. If channels are listed, test each one. |
-| Operator replied on Telegram but the flow did not resume | Look at the inbound message -- did it contain the `#OP-<token>`? Forwarding or quote-stripping can remove it. Ask them to reply directly. |
+| Operator replied on Telegram but the flow did not resume | If several requests were pending, check that they used Telegram Reply on the intended prompt. An ordinary message resolves only the sole pending request in that conversation. |
 | `operator_ask` returned `pending` but the operator claims they answered | Check `operator.getRequest({ requestId })`. If status is still `pending`, the inbound never reached the plugin. Check the per-channel inbound log. |
 | `channel:operator` capability check failing on a flow | The operator has no configured channels. Tell them to add at least one (`/manage/messaging`). |
 | Pending-request count growing with no replies | Agent is over-asking. Consider whether `operator_notify` is more appropriate, or batch questions. |
@@ -292,5 +296,5 @@ If the operator replies via the in-app UI, no token or quote-reply is needed -- 
 - Do not call `operator_ask` in a tight loop. It is a human interaction surface.
 - Do not use `operator_notify` for things that need a reply -- they will be lost.
 - Do not write directly to the `operator_requests` SQLite table. Use the tools / gateway methods.
-- Do not construct `#OP-<token>` strings yourself. The registry owns tokens.
+- Do not add visible request IDs or correlation markers to channel messages. The runtime uses delivery metadata and conversation-scoped pending state.
 - Do not fall back to `teammate` to reach the operator.

@@ -1,10 +1,7 @@
 import {
-  extractTokenFromText,
   findPendingOperatorRequestForReply,
   findSolePendingForChannelTarget,
-  getOperatorRequestByToken,
   isConfiguredOperatorChannelTarget,
-  stripToken,
 } from "../operatorChannel.js";
 import type {
   AdapterInboundMatch,
@@ -55,20 +52,6 @@ export function createConversationReplyAdapter(
             matched: true,
             requestId: request.id,
             answer: content.trim(),
-            senderRef: event.senderId,
-          };
-        }
-      }
-
-      const token = extractTokenFromText(content); // secret-scan-ok: operator reply token parser
-      if (token) {
-        const request = getOperatorRequestByToken(token);
-        if (request?.status === "pending" && request.channels.includes(channel)) {
-          cfg.log?.info(`token match request=${request.id}`);
-          return {
-            matched: true,
-            requestId: request.id,
-            answer: stripToken(content),
             senderRef: event.senderId,
           };
         }

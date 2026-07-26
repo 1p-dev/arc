@@ -3,12 +3,10 @@
  *
  * Per-channel module that knows how to route an inbound operator reply
  * back to its pending operator_requests row. Each adapter owns the
- * quirks of its platform (Telegram native Reply, email reply-to, SMS body
- * token, etc.) behind a common interface so the central plugin doesn't
+ * quirks of its platform (Telegram native Reply, email reply-to, etc.)
+ * behind a common interface so the central plugin doesn't
  * have to special-case anything.
- *
- * See planning/operator-channel-return-paths/README.md for the full
- * design and rule order (exact reply > token > sole pending > give up).
+ * The rule order is exact Reply > sole pending > give up.
  */
 
 import type { OperatorChannelTarget, OperatorRequest } from "../operatorChannel.js";
@@ -89,8 +87,6 @@ export interface OperatorChannelReturnAdapter {
    *
    * Email uses it to register a unique reply-to alias.
    *
-   * SMS has no setup -- token in body is the binding.
-   *
    * In-app has no setup -- UI reads the DB directly.
    *
    * Failures are logged but DO NOT fail the ask -- the prompt was already
@@ -109,10 +105,9 @@ export interface OperatorChannelReturnAdapter {
    *
    * Standard rule order (implement in the adapter as appropriate):
    *   1. Quote-reply / thread match -- replyToMessageId on our outbound
-   *   2. Token match -- #OP-<token> in content
-   *   3. Sole-pending fallback -- exactly one pending on this
+   *   2. Sole-pending fallback -- exactly one pending on this
    *      channel+conversationId within a short window (default 1h)
-   *   4. Give up -- return { matched: false }
+   *   3. Give up -- return { matched: false }
    *
    * Adapters are free to skip rules that don't apply to their channel.
    */

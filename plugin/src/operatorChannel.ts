@@ -5,7 +5,7 @@
  *
  * This module owns:
  *   - the operator_requests table
- *   - token generation + correlation
+ *   - request identity and delivery correlation
  *   - the reply router (source.kind -> callback)
  *   - the outbound fan-out (delegates to an injected sender)
  *
@@ -190,9 +190,8 @@ export function registerOperatorSourceCallback(
 
 /**
  * Register a return-path adapter for a specific channel. The adapter
- * owns binding / token / sender matching for its platform. See
- * `operatorChannels/contract.ts` for the interface and
- * `planning/operator-channel-return-paths/README.md` for the design.
+ * owns provider-native Reply and conversation matching for its platform.
+ * See `operatorChannels/contract.ts` for the interface.
  *
  * Registering twice for the same channel id replaces the earlier
  * adapter -- last registration wins. That is what lets plugin/index.ts
@@ -248,10 +247,10 @@ function readConfig(): OperatorConfig {
 }
 
 // ---------------------------------------------------------------------------
-// Token + id helpers
+// Request identity helpers
 // ---------------------------------------------------------------------------
 
-/** URL-safe 8-char token -- included in outbound text as #OP-<token>. */
+/** Opaque request token retained for programmatic API compatibility. */
 function generateToken(): string {
   return randomBytes(6).toString("base64url").replace(/[^A-Za-z0-9_-]/g, "").slice(0, 8);
 }
@@ -259,17 +258,6 @@ function generateToken(): string {
 function generateRequestId(): string {
   // Prefix for quick grep / log inspection.
   return `op_${Date.now().toString(36)}_${randomBytes(4).toString("hex")}`;
-}
-
-const TOKEN_REGEX = /#OP-([A-Za-z0-9_-]{6,})/;
-
-export function extractTokenFromText(text: string): string | null {
-  const match = text.match(TOKEN_REGEX);
-  return match ? match[1] : null;
-}
-
-export function stripToken(text: string): string {
-  return text.replace(TOKEN_REGEX, "").trim();
 }
 
 // ---------------------------------------------------------------------------
@@ -587,7 +575,7 @@ export async function askOperator(params: AskOperatorParams): Promise<AskOperato
   const notified: string[] = [];
   const failed: Array<{ channel: string; error: string }> = [];
   const config = readConfig();
-  const text = `${params.question}\n\n#OP-${token}`;
+  const text = params.question;
 
   for (const channelId of channels) {
     if (channelId === "in-app") {
@@ -608,8 +596,7 @@ export async function askOperator(params: AskOperatorParams): Promise<AskOperato
     // with its label so the operator can tell which one broke.
     // Per-channel text: markdown stripped for plain channels, escaped
     // newlines normalised everywhere, and a quote-reply instruction footer
-    // appended on channels where a plain follow-up message can't be matched
-    // back to this request.
+    // appended on channels where native Reply disambiguates concurrent asks.
     // Footer is only meaningful when we actually want a reply. One-way
     // notifications (operator_notify) pass expectReply: false so the text
     // reads as an alert, not an approval ask with a dangling instruction.
@@ -1211,7 +1198,7 @@ export function isConfiguredOperatorChannelTarget(params: {
 
 /**
  * Plain replies are safe only while one recent request is pending for the
- * configured conversation. Multiple asks require a native Reply or token.
+ * configured conversation. Multiple asks require a native Reply.
  */
 export function findSolePendingForChannelTarget(params: {
   channel: string;
@@ -1251,11 +1238,11 @@ export function findSolePendingForChannelTarget(params: {
  * follow-up message (not a Telegram quote-reply, not an email threaded
  * reply).
  *
- * Rationale: every outbound operator prompt ends with `#OP-<token>`. The
- * LAST prompt we sent to a given (channel, conversationId) is the one
- * the operator is looking at on their screen. If they send any message
- * back without quoting, treat it as the answer to that latest prompt.
- * This mirrors how humans actually reply on Telegram / WhatsApp / etc.
+ * The last prompt sent to a given (channel, conversationId) is normally the
+ * one the operator is looking at. This legacy helper treats a plain follow-up
+ * as its answer after applying the guards below. New conversational adapters
+ * use findSolePendingForChannelTarget instead so concurrent asks are never
+ * guessed.
  *
  * Guards:
  *   - Channel must be configured by the operator

@@ -85,31 +85,6 @@ describe("Telegram operator reply matcher", () => {
     });
   });
 
-  it("uses a request token when several requests are pending", async () => {
-    const first = await askOperator({
-      question: "approve A?",
-      source: { kind: "agent", agentId: "main" },
-    });
-    await askOperator({
-      question: "approve B?",
-      source: { kind: "agent", agentId: "main" },
-    });
-
-    const result = await createTelegramAdapter().onInbound({
-      channel: "telegram",
-      accountId: "main",
-      conversationId: "5551212",
-      content: `yes #OP-${first.token}`,
-    });
-
-    expect(result).toEqual({
-      matched: true,
-      requestId: first.requestId,
-      answer: "yes",
-      senderRef: undefined,
-    });
-  });
-
   it("accepts a plain reply when exactly one recent request is pending", async () => {
     const request = await askOperator({
       question: "approve?",
@@ -199,7 +174,7 @@ describe("Telegram operator reply matcher", () => {
       channel: "telegram",
       accountId: "main",
       conversationId: "5551212",
-      content: `late yes #OP-${request.token}`,
+      content: "late yes",
     });
 
     expect(result).toEqual({ matched: false });

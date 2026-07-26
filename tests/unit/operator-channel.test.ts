@@ -21,8 +21,6 @@ import {
   getOperatorRequestByToken,
   listOperatorRequests,
   timeoutPastDeadline,
-  extractTokenFromText,
-  stripToken,
   setOperatorConfigReader,
   setOperatorOutboundSender,
   registerOperatorSourceCallback,
@@ -65,20 +63,6 @@ function configureOperator(channels: Record<string, Record<string, string>>, rou
   setOperatorConfigReader(() => ({ channels: normalised, routing }));
 }
 
-describe("operator-channel: token helpers", () => {
-  it("extracts tokens in the #OP-<token> format", () => {
-    expect(extractTokenFromText("yes send it #OP-abc123")).toBe("abc123");
-    expect(extractTokenFromText("no token here")).toBeNull();
-    // Too short (< 6 chars) -- rejected.
-    expect(extractTokenFromText("#OP-xy")).toBeNull();
-  });
-
-  it("strips the token and trims the remainder", () => {
-    expect(stripToken("yes send it #OP-abc123")).toBe("yes send it");
-    expect(stripToken("#OP-abc123 approve")).toBe("approve");
-  });
-});
-
 describe("operator-channel: formatForChannel", () => {
   it("normalises escaped newlines to real newlines", () => {
     const input = "line one\\nline two\\n\\nline three";
@@ -111,11 +95,6 @@ describe("operator-channel: formatForChannel", () => {
 
   it("collapses 3+ consecutive newlines to a double newline", () => {
     expect(formatForChannel("a\\n\\n\\n\\nb", "telegram")).toBe("a\n\nb");
-  });
-
-  it("preserves the #OP-token trailer", () => {
-    const input = "approve?\\n\\n#OP-abc123";
-    expect(formatForChannel(input, "telegram")).toBe("approve?\n\n#OP-abc123");
   });
 
   it("handles fenced code blocks by keeping the body (non-native channel)", () => {
@@ -153,9 +132,8 @@ describe("operator-channel: prompt footer on external channels", () => {
     // The old demanding footer is gone.
     expect(sentText!).not.toContain("REPLY TO THIS MESSAGE");
     expect(sentText!).not.toContain("tap and hold");
-    // Still includes the token + question.
     expect(sentText!).toContain("approve?");
-    expect(sentText!).toMatch(/#OP-[A-Za-z0-9_-]{6,}/);
+    expect(sentText!).toContain("approve?\n\n—\n");
   });
 
   it("does NOT append the footer for in-app only", async () => {
@@ -199,10 +177,7 @@ describe("operator-channel: prompt footer on external channels", () => {
     expect(sentText).not.toBeNull();
     expect(sentText!).not.toContain("REPLY TO THIS MESSAGE");
     expect(sentText!).not.toContain("tap and hold");
-    // Body + token still present -- the token is kept for audit, even though
-    // we don't expect a reply.
-    expect(sentText!).toContain("Daily report uploaded.");
-    expect(sentText!).toMatch(/#OP-[A-Za-z0-9_-]{6,}/);
+    expect(sentText!).toBe("Daily report uploaded.");
   });
 
   it("appends the footer on every external channel", async () => {
@@ -563,7 +538,7 @@ describe("operator-channel: askOperator + in-app mirroring", () => {
     expect(sent[0].channel).toBe("telegram");
     expect(sent[0].target).toEqual({ chat_id: "123" });
     expect(sent[0].text).toContain("ship it?");
-    expect(sent[0].text).toMatch(/#OP-[A-Za-z0-9_-]+/);
+    expect(sent[0].text).toContain("ship it?\n\n—\n");
   });
 
   it("records failure when a channel has no configured target", async () => {
