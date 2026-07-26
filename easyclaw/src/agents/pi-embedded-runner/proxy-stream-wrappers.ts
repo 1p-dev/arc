@@ -110,11 +110,15 @@ function markLastEntryWithAnthropicCacheControl(
 }
 
 // pi 0.8x marks the last IMMEDIATE tool itself (supportsCacheControlOnTools)
-// and appends deferred (defer_loading) tools after the cache breakpoint. Only
-// add our marker when pi left the array unmarked, and never on a deferred
-// tool: a breakpoint there wastes one of Anthropic's four slots and pushed
-// requests over the limit ("A maximum of 4 blocks with cache_control may be
-// provided. Found 5.") the first time a tools_load deferred a tool.
+// with the default short TTL, and appends deferred (defer_loading) tools after
+// the breakpoint. Two failure modes if we naively add our own marker on the
+// last array entry: with a deferred tail the request carries five breakpoints
+// ("A maximum of 4 blocks with cache_control may be provided. Found 5."), and
+// leaving pi's short-TTL marker while our system blocks carry ttl 1h violates
+// Anthropic's TTL ordering ("a ttl='1h' cache_control block must not come
+// after a ttl='5m' cache_control block" — tools precede system in the prefix).
+// So: strip every existing tool marker and place exactly one, carrying OUR
+// resolved control, on the last non-deferred tool.
 function markLastImmediateAnthropicTool(arr: unknown[], cacheControl: AnthropicCacheControl): void {
   const entries = arr.filter(
     (entry): entry is Record<string, unknown> =>
@@ -123,8 +127,10 @@ function markLastImmediateAnthropicTool(arr: unknown[], cacheControl: AnthropicC
   if (entries.length === 0) {
     return;
   }
-  if (entries.some((entry) => "cache_control" in entry)) {
-    return;
+  for (const entry of entries) {
+    if ("cache_control" in entry) {
+      delete entry.cache_control;
+    }
   }
   const target = [...entries].reverse().find((entry) => entry.defer_loading !== true);
   if (target) {

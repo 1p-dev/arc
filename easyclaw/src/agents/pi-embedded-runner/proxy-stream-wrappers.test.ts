@@ -254,15 +254,21 @@ describe("proxy stream wrappers", () => {
       expect(payload.tools?.[1].cache_control).toEqual({ type: "ephemeral" });
     });
 
-    it("leaves the tools array alone when pi already marked an immediate tool", () => {
-      // pi 0.8x marks the last immediate tool itself; adding a second marker
-      // (which used to land on the deferred tail) breached Anthropic's
-      // four-breakpoint budget ("Found 5").
+    it("replaces pi's short-TTL tool marker with the payload control", () => {
+      // pi 0.8x marks the last immediate tool with the default short TTL.
+      // Keeping it while our system blocks carry ttl 1h violates Anthropic's
+      // TTL ordering; adding a second marker on the deferred tail breaches
+      // the four-breakpoint budget ("Found 5"). The wrapper must therefore
+      // strip and re-place exactly one marker on the last immediate tool.
       const baseStreamFn: StreamFn = (_model, _context, options) => {
         options?.onPayload?.(
           {
             system: [
-              { type: "text", text: "you are helpful", cache_control: { type: "ephemeral" } },
+              {
+                type: "text",
+                text: "you are helpful",
+                cache_control: { type: "ephemeral", ttl: "1h" },
+              },
             ],
             tools: [
               { name: "tool_a" },
@@ -285,9 +291,10 @@ describe("proxy stream wrappers", () => {
       void wrapped(model, { messages: [] }, { onPayload: (p) => (observed = p) });
 
       const payload = observed as {
-        tools?: Array<{ name: string; cache_control?: { type: string } }>;
+        tools?: Array<{ name: string; cache_control?: { type: string; ttl?: string } }>;
       };
       expect(payload.tools?.filter((tool) => tool.cache_control)).toHaveLength(1);
+      expect(payload.tools?.[1].cache_control).toEqual({ type: "ephemeral", ttl: "1h" });
       expect(payload.tools?.[2].cache_control).toBeUndefined();
     });
 
