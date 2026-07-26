@@ -167,6 +167,58 @@ function UsageBreakdown({ usage }: { usage: ResolvedUsage }) {
   );
 }
 
+/**
+ * Compact usage line for activity/tool info bars, matching the assistant
+ * footer's format: paid input (direct + cache writes), output, and the cache
+ * hit rate, with the full per-turn breakdown in a tooltip. Activity bars have
+ * no since-compaction accounting, so only the turn section is shown.
+ */
+export function InlineTurnUsage({ usage }: { usage: AssistantMessageUsage }) {
+  const turn = resolveUsage(usage);
+  if (turn.total <= 0) return null;
+
+  const cacheRate = turn.input > 0 && turn.cacheRead > 0
+    ? Math.round((turn.cacheRead / turn.input) * 100)
+    : 0;
+  const cacheSummary = turn.cacheRead > 0 ? `${cacheRate}% cached` : null;
+  const details = (
+    <div className="space-y-2.5">
+      <UsageBreakdown usage={turn} />
+      <p className="border-t border-border/70 pt-2">
+        Input is direct input plus cache writes. Cache writes and reads use provider-specific
+        rates; reads are usually cheaper.
+      </p>
+    </div>
+  );
+
+  return (
+    <ComposerActionTooltip
+      icon={<Gauge className="h-4 w-4" />}
+      title="Token usage"
+      description={details}
+      badge={turn.cacheRead > 0 ? "Cache hit" : turn.cacheWrite > 0 ? "Cache write" : undefined}
+      panelClassName="w-80"
+      descriptionBelowHeader
+    >
+      <span
+        tabIndex={0}
+        aria-label={`Token usage: ${formatExactTokens(turn.newInput)} input and ${formatExactTokens(turn.output)} output${cacheSummary ? `, ${cacheSummary}` : ""}`}
+        className="inline-flex cursor-help items-center gap-1 rounded-sm tabular-nums outline-none transition-colors hover:text-foreground focus-visible:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
+      >
+        <span>{formatTokenCount(turn.newInput)} in</span>
+        <span aria-hidden="true">·</span>
+        <span>{formatTokenCount(turn.output)} out</span>
+        {cacheSummary ? (
+          <>
+            <span aria-hidden="true">·</span>
+            <span>{cacheSummary}</span>
+          </>
+        ) : null}
+      </span>
+    </ComposerActionTooltip>
+  );
+}
+
 function UsageDetails({
   usage,
   accounting,
