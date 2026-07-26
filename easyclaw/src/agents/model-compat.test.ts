@@ -339,7 +339,7 @@ describe("normalizeModelCompat", () => {
 });
 
 describe("applyXaiModelCompat", () => {
-  const xaiModel = (): Model<Api> =>
+  const xaiModel = (): Model<"openai-completions"> =>
     ({
       id: "grok-4.3",
       name: "grok-4.3",
@@ -351,7 +351,7 @@ describe("applyXaiModelCompat", () => {
       cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
       contextWindow: 1_000_000,
       maxTokens: 8_192,
-    }) as Model<Api>;
+    }) as Model<"openai-completions">;
 
   it("opts xAI into streaming usage so include_usage is requested", () => {
     const model = xaiModel();

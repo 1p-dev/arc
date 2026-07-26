@@ -1,4 +1,5 @@
-import { loginOpenAICodex, type OAuthCredentials } from "@earendil-works/pi-ai/oauth";
+import type { AuthEvent, AuthPrompt, OAuthCredentials } from "@earendil-works/pi-ai";
+import { builtinProviders } from "@earendil-works/pi-ai/providers/all";
 import { ensureGlobalUndiciEnvProxyDispatcher } from "../infra/net/undici-global-dispatcher.js";
 import type { RuntimeEnv } from "../runtime.js";
 import type { WizardPrompter } from "../wizard/prompts.js";
@@ -58,19 +59,47 @@ export async function loginOpenAICodexOAuth(params: {
       manualPromptMessage: manualInputPromptMessage,
     });
 
-    const creds = await loginOpenAICodex({
-      onAuth: baseOnAuth,
-      onPrompt,
-      onManualCodeInput: isRemote
-        ? async () =>
-            await onPrompt({
-              message: manualInputPromptMessage,
-            })
-        : undefined,
-      onProgress: (msg: string) => spin.update(msg),
+    // pi 0.8x replaced loginOpenAICodex with the provider's OAuthAuth flow
+    // driven through an AuthInteraction. The adapter below preserves the old
+    // behaviour: browser flow on both paths, VPS pastes the code manually,
+    // local waits for the loopback callback.
+    const flow = builtinProviders().find((provider) => provider.id === "openai-codex")?.auth?.oauth;
+    if (!flow) {
+      throw new Error("openai-codex OAuth flow is unavailable in pi-ai");
+    }
+    const credential = await flow.login({
+      prompt: async (p: AuthPrompt) => {
+        if (p.type === "select") {
+          return "browser";
+        }
+        if (isRemote) {
+          return await onPrompt({ message: manualInputPromptMessage });
+        }
+        // Local: the loopback callback resolves the flow; park the manual-code
+        // prompt until the flow aborts it, as the old onManualCodeInput:
+        // undefined did.
+        return await new Promise<string>((_resolve, reject) => {
+          const abort = () => reject(new Error("manual code entry unused"));
+          if (p.signal?.aborted) {
+            abort();
+            return;
+          }
+          p.signal?.addEventListener("abort", abort, { once: true });
+        });
+      },
+      notify: (event: AuthEvent) => {
+        if (event.type === "auth_url") {
+          void baseOnAuth({ url: event.url });
+          return;
+        }
+        if (event.type === "info") {
+          spin.update(event.message);
+        }
+      },
     });
     spin.stop("OpenAI OAuth complete");
-    return creds ?? null;
+    const { type: _type, ...creds } = credential;
+    return creds;
   } catch (err) {
     spin.stop("OpenAI OAuth failed");
     runtime.error(String(err));

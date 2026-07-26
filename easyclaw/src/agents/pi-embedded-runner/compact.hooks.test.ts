@@ -1,6 +1,6 @@
-import type { AgentMessage } from "@earendil-works/pi-agent-core";
-import { getApiProvider, unregisterApiProviders } from "@earendil-works/pi-ai";
 import { resolve } from "node:path";
+import type { AgentMessage } from "@earendil-works/pi-agent-core";
+import { getApiProvider, unregisterApiProviders } from "@earendil-works/pi-ai/compat";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { ENGRAM_COMPLETION_ONLY_SYSTEM_PROMPT } from "../../engram/runtime-policy.js";
 import { getCustomApiRegistrySourceId } from "../custom-api-registry.js";

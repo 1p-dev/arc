@@ -60,9 +60,7 @@ function appendToolsUnavailableNotice(content: unknown): unknown {
 function withToolsUnavailableModelNotice(entry: AgentMessage): AgentMessage {
   const raw = entry as unknown as Record<string, unknown>;
   const content = appendToolsUnavailableNotice(raw.content);
-  return content === raw.content
-    ? entry
-    : ({ ...raw, content } as unknown as AgentMessage);
+  return content === raw.content ? entry : ({ ...raw, content } as unknown as AgentMessage);
 }
 
 /**
@@ -161,7 +159,7 @@ export async function runInputSystemEntryTurn(params: {
   params.sessionManager.appendMessage(entry);
   params.onCanonicalEntry?.(entry);
   const modelEntry = params.disableTools ? withToolsUnavailableModelNotice(entry) : entry;
-  params.session.agent.appendMessage(modelEntry);
+  params.session.agent.state.messages = [...params.session.agent.state.messages, modelEntry];
 
   await params.session.agent.continue();
   await waitForAutomaticRetry(params.session);

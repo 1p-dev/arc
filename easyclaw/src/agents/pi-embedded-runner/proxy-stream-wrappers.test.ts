@@ -1,5 +1,5 @@
 import type { StreamFn } from "@earendil-works/pi-agent-core";
-import type { Context, Model } from "@earendil-works/pi-ai";
+import type { Context, Model, ProviderHeaders } from "@earendil-works/pi-ai";
 import { createAssistantMessageEventStream } from "@earendil-works/pi-ai";
 import { describe, expect, it } from "vitest";
 import {
@@ -12,7 +12,7 @@ import { withFinalSystemContextForCache } from "./system-prompt-cache-context.js
 
 describe("proxy stream wrappers", () => {
   it("adds OpenRouter attribution headers to stream options", () => {
-    const calls: Array<{ headers?: Record<string, string> }> = [];
+    const calls: Array<{ headers?: ProviderHeaders }> = [];
     const baseStreamFn: StreamFn = (_model, _context, options) => {
       calls.push({
         headers: options?.headers,

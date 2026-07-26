@@ -10,14 +10,31 @@ import {
 } from "./input-system-entry.js";
 
 function createSession(messages: unknown[] = []) {
+  // pi 0.8x appends via `state.messages = [...state.messages, m]`; the setter
+  // detects the append (identity-preserving prefix, length + 1) and routes it
+  // through the spy so the assertions keep their intent.
   const appendMessage = vi.fn((message: unknown) => messages.push(message));
   const prompt = vi.fn(async () => undefined);
   const continueTurn = vi.fn(async () => undefined);
   const waitForRetry = vi.fn(async () => undefined);
+  const state = {
+    get messages() {
+      return messages;
+    },
+    set messages(nextMessages: unknown[]) {
+      const isAppend =
+        nextMessages.length === messages.length + 1 &&
+        messages.every((message, index) => nextMessages[index] === message);
+      if (isAppend) {
+        appendMessage(nextMessages[nextMessages.length - 1]);
+      } else {
+        messages.splice(0, messages.length, ...nextMessages);
+      }
+    },
+  };
   const session = {
     agent: {
-      state: { messages },
-      appendMessage,
+      state,
       prompt,
       continue: continueTurn,
     },
@@ -151,12 +168,10 @@ describe("runInputSystemEntryTurn", () => {
 
     expect(retryMessages).not.toBe(messages);
     expect(entry.content).toBe("[system] Voice call started.");
-    const retryText = (
-      retryMessages[0] as unknown as { content: Array<{ text: string }> }
-    ).content[0]?.text;
-    const originalText = (
-      modelHistoryEntry as unknown as { content: Array<{ text: string }> }
-    ).content[0]?.text;
+    const retryText = (retryMessages[0] as unknown as { content: Array<{ text: string }> })
+      .content[0]?.text;
+    const originalText = (modelHistoryEntry as unknown as { content: Array<{ text: string }> })
+      .content[0]?.text;
     expect(retryText).toContain(SYSTEM_ENTRY_TOOLS_UNAVAILABLE_MODEL_NOTICE);
     expect(originalText).not.toContain(SYSTEM_ENTRY_TOOLS_UNAVAILABLE_MODEL_NOTICE);
   });

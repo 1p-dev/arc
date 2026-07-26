@@ -1,4 +1,4 @@
-import { codingTools, readTool } from "@earendil-works/pi-coding-agent";
+import { createCodingTools, createReadTool } from "@earendil-works/pi-coding-agent";
 import type { OpenClawConfig } from "../config/config.js";
 import type { ModelCompatConfig } from "../config/types.models.js";
 import type { ToolLoopDetectionConfig } from "../config/types.tools.js";
@@ -63,6 +63,12 @@ import {
   resolveToolProfilePolicy,
 } from "./tool-policy.js";
 import { resolveWorkspaceRoot } from "./workspace-dir.js";
+
+// pi 0.82.0 removed the prebuilt `codingTools`/`readTool` constants in favour of
+// factories. Recreate the old process.cwd()-based constants; every tool we keep
+// from this set is replaced or wrapped with an explicit workspace root below.
+const codingTools = createCodingTools(process.cwd());
+const readTool = createReadTool(process.cwd());
 
 function isOpenAIProvider(provider?: string) {
   const normalized = provider?.trim().toLowerCase();

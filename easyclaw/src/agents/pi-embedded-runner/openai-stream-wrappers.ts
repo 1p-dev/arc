@@ -1,13 +1,13 @@
 import type { StreamFn } from "@earendil-works/pi-agent-core";
 import type { SimpleStreamOptions } from "@earendil-works/pi-ai";
-import { streamSimple } from "@earendil-works/pi-ai";
-import { resolveProviderAttributionHeaders } from "../provider-attribution.js";
-import { log } from "./logger.js";
+import { streamSimple } from "@earendil-works/pi-ai/compat";
 import {
   clampEffortLevel,
   curatedEffortSpec,
   type EffortLevel,
 } from "../../catalog/curated-models.js";
+import { resolveProviderAttributionHeaders } from "../provider-attribution.js";
+import { log } from "./logger.js";
 import { streamWithPayloadPatch } from "./stream-payload-utils.js";
 
 type OpenAIServiceTier = "auto" | "default" | "flex" | "priority";
@@ -95,13 +95,21 @@ function shouldApplyOpenAIAttributionHeaders(model: {
 // of the provider's enforced window -- much later than the 70% server-side
 // trigger -- so a gauge reading on a non-OpenAI-direct session means
 // something different than on a direct-OpenAI one.
+function compatDisablesStore(compat: unknown): boolean {
+  return (
+    !!compat &&
+    typeof compat === "object" &&
+    (compat as { supportsStore?: unknown }).supportsStore === false
+  );
+}
+
 function shouldForceResponsesStore(model: {
   api?: unknown;
   provider?: unknown;
   baseUrl?: unknown;
-  compat?: { supportsStore?: boolean };
+  compat?: unknown;
 }): boolean {
-  if (model.compat?.supportsStore === false) {
+  if (compatDisablesStore(model.compat)) {
     return false;
   }
   if (typeof model.api !== "string" || typeof model.provider !== "string") {
@@ -153,7 +161,7 @@ function shouldEnableOpenAIResponsesServerCompaction(
     api?: unknown;
     provider?: unknown;
     baseUrl?: unknown;
-    compat?: { supportsStore?: boolean };
+    compat?: unknown;
   },
   extraParams: Record<string, unknown> | undefined,
 ): boolean {
@@ -171,7 +179,7 @@ function shouldEnableOpenAIResponsesServerCompaction(
 }
 
 function shouldStripResponsesStore(
-  model: { api?: unknown; compat?: { supportsStore?: boolean } },
+  model: { api?: unknown; compat?: unknown },
   forceStore: boolean,
 ): boolean {
   if (forceStore) {
@@ -180,7 +188,7 @@ function shouldStripResponsesStore(
   if (typeof model.api !== "string") {
     return false;
   }
-  return OPENAI_RESPONSES_APIS.has(model.api) && model.compat?.supportsStore === false;
+  return OPENAI_RESPONSES_APIS.has(model.api) && compatDisablesStore(model.compat);
 }
 
 function shouldStripResponsesPromptCache(model: { api?: unknown; baseUrl?: unknown }): boolean {

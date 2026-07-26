@@ -5,13 +5,14 @@ import {
   type Model,
 } from "@earendil-works/pi-ai";
 import {
-  AuthStorage,
   createAgentSession,
   DefaultResourceLoader,
+  ModelRuntime,
   SessionManager,
   SettingsManager,
 } from "@earendil-works/pi-coding-agent";
 import { describe, expect, it, vi } from "vitest";
+import { AuthProfilesCredentialStore } from "../../pi-model-discovery.js";
 import {
   installAgentReplyTimeContext,
   REPLY_TIME_CONTEXT_CUSTOM_TYPE,
@@ -269,6 +270,7 @@ describe("agent reply time context with the real Pi loop", () => {
     const settingsManager = SettingsManager.inMemory({ retry: { enabled: false } });
     const resourceLoader = new DefaultResourceLoader({
       cwd: process.cwd(),
+      agentDir: process.cwd(),
       settingsManager,
       noExtensions: true,
       noSkills: true,
@@ -278,8 +280,11 @@ describe("agent reply time context with the real Pi loop", () => {
     const sessionManager = SessionManager.inMemory("reply-time-context");
     const { session } = await createAgentSession({
       cwd: process.cwd(),
-      authStorage: AuthStorage.inMemory({
-        [testModel.provider]: { type: "api_key", key: "test-key" },
+      modelRuntime: await ModelRuntime.create({
+        credentials: new AuthProfilesCredentialStore({
+          [testModel.provider]: { type: "api_key", key: "test-key" },
+        }),
+        modelsPath: null,
       }),
       model: testModel,
       tools: [],
@@ -287,7 +292,7 @@ describe("agent reply time context with the real Pi loop", () => {
       sessionManager,
       settingsManager,
     });
-    session.agent.streamFn = streamFn;
+    session.agent.streamFunction = streamFn;
     await session.sendCustomMessage(
       {
         customType: "openclaw.inbound_context",

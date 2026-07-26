@@ -177,7 +177,9 @@ export function appendSystemEntryToSessionManager(
       ...(params.now !== undefined ? { now: params.now } : {}),
     });
     const appended = params.sessionManager.appendMessage(message);
-    params.agent?.appendMessage(message);
+    if (params.agent) {
+      params.agent.state.messages = [...params.agent.state.messages, message];
+    }
     return {
       ok: true,
       ...(typeof appended === "string" ? { messageId: appended } : {}),

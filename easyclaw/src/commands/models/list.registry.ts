@@ -80,10 +80,7 @@ function validateAvailableModels(availableModels: unknown): Model<Api>[] {
   return availableModels as Model<Api>[];
 }
 
-function loadAvailableModels(
-  registry: ModelRegistry,
-  cfg?: OpenClawConfig,
-): Model<Api>[] {
+function loadAvailableModels(registry: ModelRegistry, cfg?: OpenClawConfig): Model<Api>[] {
   let availableModels: unknown;
   try {
     availableModels = registry.getAvailable();
@@ -110,7 +107,7 @@ export async function loadModelRegistry(
 ) {
   const agentDir = resolveOpenClawAgentDir();
   const authStorage = discoverAuthStorage(agentDir);
-  const registry = discoverModels(authStorage, agentDir);
+  const registry = await discoverModels(authStorage, agentDir);
   const models = registry
     .getAll()
     .filter(

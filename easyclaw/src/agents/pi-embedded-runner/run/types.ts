@@ -1,6 +1,5 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import type { Api, AssistantMessage, Model } from "@earendil-works/pi-ai";
-import type { AuthStorage, ModelRegistry } from "@earendil-works/pi-coding-agent";
 import type { ThinkLevel } from "../../../auto-reply/thinking.js";
 import type { SessionSystemPromptReport } from "../../../config/sessions/types.js";
 import type { ContextEngine } from "../../../context-engine/types.js";
@@ -8,6 +7,10 @@ import type { PluginHookBeforeAgentStartResult } from "../../../plugins/types.js
 import type { AbortReason } from "../../abort-reason.js";
 import type { ResolvedProviderAuth } from "../../model-auth.js";
 import type { MessagingToolSend } from "../../pi-embedded-messaging.js";
+import type {
+  AuthProfilesCredentialStore,
+  DiscoveredModelRegistry,
+} from "../../pi-model-discovery.js";
 import type { ToolErrorContext } from "../../tools/tool-error-context.js";
 import type { NormalizedUsage } from "../../usage.js";
 import type { RunEmbeddedPiAgentParams } from "./params.js";
@@ -31,8 +34,8 @@ export type EmbeddedRunAttemptParams = EmbeddedRunAttemptBase & {
   provider: string;
   modelId: string;
   model: Model<Api>;
-  authStorage: AuthStorage;
-  modelRegistry: ModelRegistry;
+  authStorage: AuthProfilesCredentialStore;
+  modelRegistry: DiscoveredModelRegistry;
   thinkLevel: ThinkLevel;
   legacyBeforeAgentStartResult?: PluginHookBeforeAgentStartResult;
 };

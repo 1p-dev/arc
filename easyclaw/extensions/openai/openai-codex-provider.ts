@@ -127,9 +127,7 @@ function resolveCodexForwardCompatModel(
 async function refreshOpenAICodexOAuthCredential(cred: ResolvedOAuthCredential) {
   try {
     const { getOAuthApiKey } = await import("./openai-codex-provider.runtime.js");
-    const refreshed = await getOAuthApiKey("openai-codex", {
-      "openai-codex": cred,
-    });
+    const refreshed = await getOAuthApiKey("openai-codex", cred);
     if (!refreshed) {
       throw new Error("OpenAI Codex OAuth refresh returned no credentials.");
     }

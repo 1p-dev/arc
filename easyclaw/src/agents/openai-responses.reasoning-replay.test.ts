@@ -1,5 +1,5 @@
 import type { AssistantMessage, Model, ToolResultMessage } from "@earendil-works/pi-ai";
-import { streamOpenAIResponses } from "@earendil-works/pi-ai";
+import { streamOpenAIResponses } from "@earendil-works/pi-ai/compat";
 import { Type } from "@sinclair/typebox";
 import { describe, expect, it } from "vitest";
 

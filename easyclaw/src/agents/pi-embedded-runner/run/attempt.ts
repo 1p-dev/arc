@@ -1,7 +1,7 @@
 import fs from "node:fs/promises";
 import os from "node:os";
 import type { AgentMessage, StreamFn } from "@earendil-works/pi-agent-core";
-import { streamSimple } from "@earendil-works/pi-ai";
+import { streamSimple } from "@earendil-works/pi-ai/compat";
 import { createAgentSession, SessionManager } from "@earendil-works/pi-coding-agent";
 import {
   resolveTelegramInlineButtonsScope,
@@ -12,6 +12,7 @@ import { recordEngramSessionContextChat } from "../../../chat-catalog/store.js";
 import { resolveChannelCapabilities } from "../../../config/channel-capabilities.js";
 import type { OpenClawConfig } from "../../../config/config.js";
 import { getSessionEntry, resolveStorePath } from "../../../config/sessions.js";
+import type { ModelCompatConfig } from "../../../config/types.models.js";
 import { resolveEngramPromptBuildResult } from "../../../engram/prompt-boundary.js";
 import {
   clampEngramTools,
@@ -396,7 +397,7 @@ export async function persistSessionsYieldContextMessage(
 // Remove the synthetic yield interrupt + aborted assistant entry from the live transcript.
 export function stripSessionsYieldArtifacts(activeSession: {
   messages: AgentMessage[];
-  agent: { replaceMessages: (messages: AgentMessage[]) => void };
+  agent: { state: { messages: AgentMessage[] } };
   sessionManager?: unknown;
 }) {
   const strippedMessages = activeSession.messages.slice();
@@ -419,7 +420,7 @@ export function stripSessionsYieldArtifacts(activeSession: {
     break;
   }
   if (strippedMessages.length !== activeSession.messages.length) {
-    activeSession.agent.replaceMessages(strippedMessages);
+    activeSession.agent.state.messages = strippedMessages;
   }
 
   const sessionManager = activeSession.sessionManager as
@@ -1991,7 +1992,9 @@ export async function runEmbeddedAttempt(
           abortSignal: runAbortController.signal,
           modelProvider: params.model.provider,
           modelId: params.modelId,
-          modelCompat: params.model.compat,
+          // pi 0.82 narrows Model.compat to per-API pi compat shapes; our runtime
+          // values still carry the OpenClaw compat fields this config type names.
+          modelCompat: params.model.compat as ModelCompatConfig | undefined,
           modelContextWindowTokens: params.model.contextWindow,
           modelAuthMode: resolveModelAuthMode(params.model.provider, params.config),
           currentChannelId: params.currentChannelId,
@@ -2435,7 +2438,7 @@ export async function runEmbeddedAttempt(
         systemPrompt: systemPromptText,
       });
 
-      const { builtInTools, customTools } = splitSdkTools({
+      const { customTools } = splitSdkTools({
         tools: effectiveTools,
         sandboxEnabled: !!sandbox?.enabled,
       });
@@ -2467,11 +2470,15 @@ export async function runEmbeddedAttempt(
       ({ session } = await createAgentSession({
         cwd: resolvedWorkspace,
         agentDir,
-        authStorage: params.authStorage,
-        modelRegistry: params.modelRegistry,
+        // pi 0.82: createAgentSession takes the composed ModelRuntime instead
+        // of authStorage/modelRegistry; the discovered registry carries it.
+        modelRuntime: params.modelRegistry.modelRuntime,
         model: params.model,
         thinkingLevel: mapThinkingLevel(params.thinkLevel),
-        tools: builtInTools,
+        // pi 0.82: `tools` is now a name allowlist (an empty one would disable
+        // custom tools too). Everything goes through customTools here, so just
+        // disable pi's default built-in coding tools.
+        noTools: "builtin",
         customTools: allCustomTools,
         sessionManager,
         settingsManager,
@@ -2501,7 +2508,7 @@ export async function runEmbeddedAttempt(
       // message per seam (pi default "one-at-a-time"). So when several mid-turn
       // messages are queued, they all land at the first seam together rather
       // than trickling out across successive tool calls.
-      activeSession.agent.setSteeringMode("all");
+      activeSession.agent.steeringMode = "all";
       removeReplyTimeContext = installAttemptReplyTimeContext({
         agentId: sessionAgentId,
         agent: activeSession.agent,
@@ -2613,25 +2620,32 @@ export async function runEmbeddedAttempt(
           // the model's accepted `think` form (bool / "high" / "max" / omitted).
           thinkingLevel: params.thinkLevel,
         });
-        activeSession.agent.streamFn = ollamaStreamFn;
+        activeSession.agent.streamFunction = ollamaStreamFn;
         ensureCustomApiRegistered(params.model.api, ollamaStreamFn);
       } else if (params.model.api === "openai-responses" && params.provider === "openai") {
-        const wsApiKey = await params.authStorage.getApiKey(params.provider);
+        // pi 0.82: the credential store no longer exposes getApiKey; read the
+        // stored (auth-profile-injected) credential and use its api key.
+        const wsCredential = await params.authStorage.read(params.provider); // secret-scan-ok: store read, no literal
+        const wsApiKey = wsCredential?.type === "api_key" ? wsCredential.key : undefined; // secret-scan-ok: store read
         if (wsApiKey) {
-          activeSession.agent.streamFn = createOpenAIWebSocketStreamFn(wsApiKey, params.sessionId, {
-            signal: runAbortController.signal,
-          });
+          activeSession.agent.streamFunction = createOpenAIWebSocketStreamFn(
+            wsApiKey,
+            params.sessionId,
+            {
+              signal: runAbortController.signal,
+            },
+          );
         } else {
           log.warn(`[ws-stream] no API key for provider=${params.provider}; using HTTP transport`);
-          activeSession.agent.streamFn = streamSimple;
+          activeSession.agent.streamFunction = streamSimple;
         }
       } else if (params.model.provider === "anthropic-vertex") {
         // Anthropic Vertex AI: inject AnthropicVertex client into pi-ai's
         // streamAnthropic for GCP IAM auth instead of Anthropic API keys.
-        activeSession.agent.streamFn = createAnthropicVertexStreamFnForModel(params.model);
+        activeSession.agent.streamFunction = createAnthropicVertexStreamFnForModel(params.model);
       } else {
         // Force a stable streamFn reference so vitest can reliably mock @earendil-works/pi-ai.
-        activeSession.agent.streamFn = streamSimple;
+        activeSession.agent.streamFunction = streamSimple;
       }
 
       // Ollama with OpenAI-compatible API needs num_ctx in payload.options.
@@ -2652,11 +2666,23 @@ export async function runEmbeddedAttempt(
             params.model.contextWindow ?? params.model.maxTokens ?? DEFAULT_CONTEXT_TOKENS,
           ),
         );
-        activeSession.agent.streamFn = wrapOllamaCompatNumCtx(activeSession.agent.streamFn, numCtx);
+        activeSession.agent.streamFunction = wrapOllamaCompatNumCtx(
+          activeSession.agent.streamFunction,
+          numCtx,
+        );
       }
 
+      // pi 0.82 renamed Agent.streamFn -> streamFunction; applyExtraParamsToAgent
+      // still mutates a structural `streamFn` slot, so bridge it with accessors.
       applyExtraParamsToAgent(
-        activeSession.agent,
+        {
+          get streamFn(): StreamFn {
+            return activeSession.agent.streamFunction;
+          },
+          set streamFn(fn: StreamFn) {
+            activeSession.agent.streamFunction = fn;
+          },
+        },
         params.config,
         params.provider,
         params.modelId,
@@ -2675,7 +2701,9 @@ export async function runEmbeddedAttempt(
           system: systemPromptText,
           note: "after session create",
         });
-        activeSession.agent.streamFn = cacheTrace.wrapStreamFn(activeSession.agent.streamFn);
+        activeSession.agent.streamFunction = cacheTrace.wrapStreamFn(
+          activeSession.agent.streamFunction,
+        );
       }
 
       // Anthropic Claude endpoints can reject replayed `thinking` blocks
@@ -2683,8 +2711,8 @@ export async function runEmbeddedAttempt(
       // call, including tool continuations. Wrap the stream function so every
       // outbound request sees sanitized messages.
       if (transcriptPolicy.dropThinkingBlocks) {
-        const inner = activeSession.agent.streamFn;
-        activeSession.agent.streamFn = (model, context, options) => {
+        const inner = activeSession.agent.streamFunction;
+        activeSession.agent.streamFunction = (model, context, options) => {
           const ctx = context as unknown as { messages?: unknown };
           const messages = ctx?.messages;
           if (!Array.isArray(messages)) {
@@ -2708,9 +2736,9 @@ export async function runEmbeddedAttempt(
       // tool result cycles bypass that path. Wrap streamFn so every outbound request
       // sees sanitized tool call IDs.
       if (transcriptPolicy.sanitizeToolCallIds && transcriptPolicy.toolCallIdMode) {
-        const inner = activeSession.agent.streamFn;
+        const inner = activeSession.agent.streamFunction;
         const mode = transcriptPolicy.toolCallIdMode;
-        activeSession.agent.streamFn = (model, context, options) => {
+        activeSession.agent.streamFunction = (model, context, options) => {
           const ctx = context as unknown as { messages?: unknown };
           const messages = ctx?.messages;
           if (!Array.isArray(messages)) {
@@ -2732,8 +2760,8 @@ export async function runEmbeddedAttempt(
         params.model.api === "openai-responses" ||
         params.model.api === "openai-codex-responses"
       ) {
-        const inner = activeSession.agent.streamFn;
-        activeSession.agent.streamFn = (model, context, options) => {
+        const inner = activeSession.agent.streamFunction;
+        activeSession.agent.streamFunction = (model, context, options) => {
           const ctx = context as unknown as { messages?: unknown };
           const messages = ctx?.messages;
           if (!Array.isArray(messages)) {
@@ -2751,8 +2779,8 @@ export async function runEmbeddedAttempt(
         };
       }
 
-      const innerStreamFn = activeSession.agent.streamFn;
-      activeSession.agent.streamFn = (model, context, options) => {
+      const innerStreamFn = activeSession.agent.streamFunction;
+      activeSession.agent.streamFunction = (model, context, options) => {
         const signal = runAbortController.signal as AbortSignal;
         // Short-circuit EVERY provider call once this attempt's run signal has
         // tripped -- not just the sessions_yield pre-empt this guard was built
@@ -2778,8 +2806,8 @@ export async function runEmbeddedAttempt(
       // tool_result, orphaning Anthropic history on the next turn.
       const autoLoadRewriteLogged = new Set<string>();
       if (allowedToolNames.has("tools_load") && loadableToolNames.size > 0) {
-        activeSession.agent.streamFn = wrapStreamFnAutoLoadUnloadedToolCalls(
-          activeSession.agent.streamFn,
+        activeSession.agent.streamFunction = wrapStreamFnAutoLoadUnloadedToolCalls(
+          activeSession.agent.streamFunction,
           {
             allowedToolNames,
             loadableToolNames,
@@ -2800,13 +2828,13 @@ export async function runEmbeddedAttempt(
       // Some models emit tool names with surrounding whitespace (e.g. " read ").
       // pi-agent-core dispatches tool calls with exact string matching, so normalize
       // names on the live response stream before tool execution.
-      activeSession.agent.streamFn = wrapStreamFnSanitizeMalformedToolCalls(
-        activeSession.agent.streamFn,
+      activeSession.agent.streamFunction = wrapStreamFnSanitizeMalformedToolCalls(
+        activeSession.agent.streamFunction,
         allowedToolNames,
         transcriptPolicy,
       );
-      activeSession.agent.streamFn = wrapStreamFnTrimToolCallNames(
-        activeSession.agent.streamFn,
+      activeSession.agent.streamFunction = wrapStreamFnTrimToolCallNames(
+        activeSession.agent.streamFunction,
         allowedToolNames,
       );
 
@@ -2814,40 +2842,43 @@ export async function runEmbeddedAttempt(
         params.model.api === "anthropic-messages" &&
         shouldRepairMalformedAnthropicToolCallArguments(params.provider)
       ) {
-        activeSession.agent.streamFn = wrapStreamFnRepairMalformedToolCallArguments(
-          activeSession.agent.streamFn,
+        activeSession.agent.streamFunction = wrapStreamFnRepairMalformedToolCallArguments(
+          activeSession.agent.streamFunction,
         );
       }
 
       if (resolveToolCallArgumentsEncoding(params.model) === "html-entities") {
-        activeSession.agent.streamFn = wrapStreamFnDecodeXaiToolCallArguments(
-          activeSession.agent.streamFn,
+        activeSession.agent.streamFunction = wrapStreamFnDecodeXaiToolCallArguments(
+          activeSession.agent.streamFunction,
         );
       }
 
       if (anthropicPayloadLogger) {
-        activeSession.agent.streamFn = anthropicPayloadLogger.wrapStreamFn(
-          activeSession.agent.streamFn,
+        activeSession.agent.streamFunction = anthropicPayloadLogger.wrapStreamFn(
+          activeSession.agent.streamFunction,
         );
       }
 
       // G1 patch (turn-timing): outermost streamFn wrap — logs provider
       // request -> first stream event (time-to-first-token) per LLM call.
-      activeSession.agent.streamFn = wrapStreamFnTurnTiming(
-        activeSession.agent.streamFn,
+      activeSession.agent.streamFunction = wrapStreamFnTurnTiming(
+        activeSession.agent.streamFunction,
         params.sessionKey,
       );
-      activeSession.agent.streamFn = wrapStreamFnFirstContentTimeout(activeSession.agent.streamFn, {
-        timeoutMs: resolveProviderFirstContentTimeoutMs(),
-        onTimeout: ({ provider, model, timeoutMs }) => {
-          log.warn(
-            `provider first-content stall: runId=${params.runId} sessionId=${params.sessionId} ` +
-              `provider=${provider} model=${model} timeoutMs=${timeoutMs}`,
-          );
+      activeSession.agent.streamFunction = wrapStreamFnFirstContentTimeout(
+        activeSession.agent.streamFunction,
+        {
+          timeoutMs: resolveProviderFirstContentTimeoutMs(),
+          onTimeout: ({ provider, model, timeoutMs }) => {
+            log.warn(
+              `provider first-content stall: runId=${params.runId} sessionId=${params.sessionId} ` +
+                `provider=${provider} model=${model} timeoutMs=${timeoutMs}`,
+            );
+          },
         },
-      });
-      activeSession.agent.streamFn = wrapStreamFnAnnotateIncomingTeamChat(
-        activeSession.agent.streamFn,
+      );
+      activeSession.agent.streamFunction = wrapStreamFnAnnotateIncomingTeamChat(
+        activeSession.agent.streamFunction,
         params.teamChat?.record,
       );
 
@@ -2885,7 +2916,7 @@ export async function runEmbeddedAttempt(
           : truncated;
         cacheTrace?.recordStage("session:limited", { messages: limited });
         if (limited.length > 0) {
-          activeSession.agent.replaceMessages(limited);
+          activeSession.agent.state.messages = limited;
         }
 
         if (attemptContextEngine) {
@@ -2903,7 +2934,7 @@ export async function runEmbeddedAttempt(
               throw new Error("context engine assemble returned no result");
             }
             if (assembled.messages !== activeSession.messages) {
-              activeSession.agent.replaceMessages(assembled.messages);
+              activeSession.agent.state.messages = assembled.messages;
             }
             if (assembled.systemPromptAddition) {
               systemPromptText = prependSystemPromptAddition({
@@ -3258,8 +3289,8 @@ export async function runEmbeddedAttempt(
 
             const finalSystemContext = hookResult?.appendFinalSystemContext?.trim();
             if (finalSystemContext) {
-              const innerStreamFn = activeSession.agent.streamFn;
-              activeSession.agent.streamFn = (model, context, options) =>
+              const innerStreamFn = activeSession.agent.streamFunction;
+              activeSession.agent.streamFunction = (model, context, options) =>
                 innerStreamFn(
                   model,
                   withFinalSystemContextForCache(context, finalSystemContext),
@@ -3282,7 +3313,7 @@ export async function runEmbeddedAttempt(
         // dropping the message from the chain -- see run/interrupted-turn.ts.
         if (!params.resumeFailedTurn && closeInterruptedTurnIfNeeded(sessionManager)) {
           const sessionContext = sessionManager.buildSessionContext();
-          activeSession.agent.replaceMessages(sessionContext.messages);
+          activeSession.agent.state.messages = sessionContext.messages;
           log.warn(
             `Closed interrupted turn with an assistant notice (previous run produced no reply). ` +
               `runId=${params.runId} sessionId=${params.sessionId}`,
@@ -3299,7 +3330,7 @@ export async function runEmbeddedAttempt(
               ? false
               : pruneProcessedHistoryImages(activeSession.messages);
           if (didPruneImages) {
-            activeSession.agent.replaceMessages(activeSession.messages);
+            activeSession.agent.state.messages = activeSession.messages;
           }
 
           // Detect and load images referenced in the prompt for vision-capable models.
@@ -3413,7 +3444,7 @@ export async function runEmbeddedAttempt(
                 disableTools: params.disableTools,
               });
               if (retryMessages !== activeSession.agent.state.messages) {
-                activeSession.agent.replaceMessages(retryMessages);
+                activeSession.agent.state.messages = retryMessages;
               }
             }
             if (params.fallbackTransition && !fallbackSystemEntry?.idempotencyKey) {

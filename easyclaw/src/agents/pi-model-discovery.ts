@@ -1,10 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
-import * as PiCodingAgent from "@earendil-works/pi-coding-agent";
-import type {
-  AuthStorage as PiAuthStorage,
-  ModelRegistry as PiModelRegistry,
-} from "@earendil-works/pi-coding-agent";
+import type { Credential, CredentialInfo, CredentialStore } from "@earendil-works/pi-ai";
+import { ModelRegistry, ModelRuntime } from "@earendil-works/pi-coding-agent";
 import { registerCuratedProviders } from "../catalog/register-curated-providers.js";
 import { resolveStateDir } from "../config/paths.js";
 import { ensureAuthProfileStore } from "./auth-profiles.js";
@@ -12,38 +9,93 @@ import { resolvePiCredentialMapFromStore, type PiCredentialMap } from "./pi-auth
 import { getDiscoveredModels, maybeRefreshProviderDiscovery } from "./providers/discovery-cache.js";
 import { readProviders } from "./providers/store.js";
 
-const PiAuthStorageClass = PiCodingAgent.AuthStorage;
-const PiModelRegistryClass = PiCodingAgent.ModelRegistry;
+export { ModelRegistry };
 
-export { PiAuthStorageClass as AuthStorage, PiModelRegistryClass as ModelRegistry };
+/**
+ * In-memory pi-ai CredentialStore seeded from auth-profiles. Replaces the old
+ * AuthStorage in-memory shim: pi 0.8x takes a caller-supplied CredentialStore
+ * via ModelRuntime.create, so the version-probing adapter is gone. Dispatch
+ * auth still resolves per request through auth-profiles; this store exists so
+ * pi's availability/auth-status surfaces see the same credentials, and so the
+ * runtime API key override keeps its old synchronous write path.
+ */
+export class AuthProfilesCredentialStore implements CredentialStore {
+  private readonly credentials = new Map<string, Credential>();
+  private readonly chains = new Map<string, Promise<unknown>>();
 
-type InMemoryAuthStorageBackendLike = {
-  withLock<T>(
-    update: (current: string) => {
-      result: T;
-      next?: string;
-    },
-  ): T;
-};
+  constructor(initial: PiCredentialMap) {
+    for (const [provider, credential] of Object.entries(initial)) {
+      this.credentials.set(provider, credential as Credential);
+    }
+  }
 
-function createInMemoryAuthStorageBackend(
-  initialData: PiCredentialMap,
-): InMemoryAuthStorageBackendLike {
-  let snapshot = JSON.stringify(initialData, null, 2);
-  return {
-    withLock<T>(
-      update: (current: string) => {
-        result: T;
-        next?: string;
-      },
-    ): T {
-      const { result, next } = update(snapshot);
-      if (typeof next === "string") {
-        snapshot = next;
+  /** Serialize modify()/delete() per provider so refreshes cannot interleave. */
+  private enqueue<T>(providerId: string, task: () => Promise<T>): Promise<T> {
+    const prev = this.chains.get(providerId) ?? Promise.resolve();
+    const next = prev.then(task, task);
+    this.chains.set(
+      providerId,
+      next.catch(() => undefined),
+    );
+    return next;
+  }
+
+  read(providerId: string): Promise<Credential | undefined> {
+    return Promise.resolve(this.credentials.get(providerId));
+  }
+
+  list(): Promise<readonly CredentialInfo[]> {
+    return Promise.resolve(
+      [...this.credentials.entries()].map(([providerId, credential]) => ({
+        providerId,
+        type: credential.type,
+      })),
+    );
+  }
+
+  modify(
+    providerId: string,
+    fn: (current: Credential | undefined) => Promise<Credential | undefined>,
+  ): Promise<Credential | undefined> {
+    return this.enqueue(providerId, async () => {
+      const next = await fn(this.credentials.get(providerId));
+      if (next === undefined) {
+        this.credentials.delete(providerId);
+      } else {
+        this.credentials.set(providerId, next);
       }
-      return result;
-    },
-  };
+      return next;
+    });
+  }
+
+  delete(providerId: string): Promise<void> {
+    return this.enqueue(providerId, async () => {
+      this.credentials.delete(providerId);
+    });
+  }
+
+  /**
+   * Synchronous runtime override, preserved from the old AuthStorage shim:
+   * run/compact resolve the per-request key from auth-profiles and inject it
+   * here so pi request preparation sees it immediately.
+   */
+  setRuntimeApiKey(provider: string, apiKey: string): void {
+    this.credentials.set(provider, { type: "api_key", key: apiKey });
+  }
+}
+
+/**
+ * Registry facade handed to callers. pi 0.8x's ModelRegistry wraps a
+ * ModelRuntime; createAgentSession wants the runtime itself, so carry it
+ * (and the seeded credential store) alongside the synchronous facade.
+ */
+export class DiscoveredModelRegistry extends ModelRegistry {
+  constructor(
+    readonly modelRuntime: ModelRuntime,
+    readonly profileCredentials: AuthProfilesCredentialStore, // secret-scan-ok: type annotation only
+  ) {
+    super(modelRuntime);
+  }
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -91,51 +143,6 @@ function scrubLegacyStaticAuthJsonEntries(pathname: string): void {
 
   fs.writeFileSync(pathname, `${JSON.stringify(parsed, null, 2)}\n`, "utf8");
   fs.chmodSync(pathname, 0o600);
-}
-
-function createAuthStorage(AuthStorageLike: unknown, path: string, creds: PiCredentialMap) {
-  const withInMemory = AuthStorageLike as { inMemory?: (data?: unknown) => unknown };
-  if (typeof withInMemory.inMemory === "function") {
-    return withInMemory.inMemory(creds) as PiAuthStorage;
-  }
-
-  const withFromStorage = AuthStorageLike as {
-    fromStorage?: (storage: unknown) => unknown;
-  };
-  if (typeof withFromStorage.fromStorage === "function") {
-    const backendCtor = (
-      PiCodingAgent as { InMemoryAuthStorageBackend?: new () => InMemoryAuthStorageBackendLike }
-    ).InMemoryAuthStorageBackend;
-    const backend =
-      typeof backendCtor === "function"
-        ? new backendCtor()
-        : createInMemoryAuthStorageBackend(creds);
-    backend.withLock(() => ({
-      result: undefined,
-      next: JSON.stringify(creds, null, 2),
-    }));
-    return withFromStorage.fromStorage(backend) as PiAuthStorage;
-  }
-
-  const withFactory = AuthStorageLike as { create?: (path: string) => unknown };
-  const withRuntimeOverride = (
-    typeof withFactory.create === "function"
-      ? withFactory.create(path)
-      : new (AuthStorageLike as { new (path: string): unknown })(path)
-  ) as PiAuthStorage & {
-    setRuntimeApiKey?: (provider: string, apiKey: string) => void; // pragma: allowlist secret
-  };
-  const hasRuntimeApiKeyOverride = typeof withRuntimeOverride.setRuntimeApiKey === "function"; // pragma: allowlist secret
-  if (hasRuntimeApiKeyOverride) {
-    for (const [provider, credential] of Object.entries(creds)) {
-      if (credential.type === "api_key") {
-        withRuntimeOverride.setRuntimeApiKey(provider, credential.key);
-        continue;
-      }
-      withRuntimeOverride.setRuntimeApiKey(provider, credential.access);
-    }
-  }
-  return withRuntimeOverride;
 }
 
 function resolvePiCredentials(agentDir: string): PiCredentialMap {
@@ -255,11 +262,13 @@ function resolveCuratedProviderGates(agentDir: string): {
 }
 
 // Compatibility helpers for pi-coding-agent 0.50+ (discover* helpers removed).
-export function discoverAuthStorage(agentDir: string): PiAuthStorage {
+// The name predates pi 0.8x: what is "discovered" is the auth-profiles
+// credential snapshot, returned as a pi-ai CredentialStore.
+export function discoverAuthStorage(agentDir: string): AuthProfilesCredentialStore {
   const credentials = resolvePiCredentials(agentDir);
   const authPath = path.join(agentDir, "auth.json");
   scrubLegacyStaticAuthJsonEntries(authPath);
-  return createAuthStorage(PiAuthStorageClass, authPath, credentials);
+  return new AuthProfilesCredentialStore(credentials);
 }
 
 // Inert per-provider key for discovered custom-URL providers (model-system v2
@@ -268,7 +277,7 @@ export function discoverAuthStorage(agentDir: string): PiAuthStorage {
 // key for a non-empty models[]). authHeader is never set, so it is not sent.
 const DISCOVERED_REGISTRATION_API_KEY = "easy-discovered-registration"; // pragma: allowlist secret
 
-type DiscoveredProviderConfigInput = Parameters<PiModelRegistry["registerProvider"]>[1];
+type DiscoveredProviderConfigInput = Parameters<ModelRegistry["registerProvider"]>[1];
 
 /**
  * Register custom-URL providers' DISCOVERED models into the per-run registry from
@@ -277,7 +286,7 @@ type DiscoveredProviderConfigInput = Parameters<PiModelRegistry["registerProvide
  * the config -- this is how they resolve via registry.find(). Sync (reads the
  * cache + store, no network); a background refresh is kicked separately. Fail-open.
  */
-function registerDiscoveredProviders(registry: Pick<PiModelRegistry, "registerProvider">): void {
+function registerDiscoveredProviders(registry: Pick<ModelRegistry, "registerProvider">): void {
   let providers: ReturnType<typeof readProviders>;
   try {
     providers = readProviders();
@@ -328,8 +337,19 @@ function registerDiscoveredProviders(registry: Pick<PiModelRegistry, "registerPr
 // (curated-models.ts) + custom-URL discovered (providers store + discovery
 // cache). Do NOT add a third source, a display-only registry, or a per-provider
 // catalog hook; that fragmentation is what the model-system v2 unification removed.
-export function discoverModels(authStorage: PiAuthStorage, agentDir: string): PiModelRegistry {
-  const registry = new PiModelRegistryClass(authStorage, path.join(agentDir, "models.json"));
+export async function discoverModels(
+  credentials: AuthProfilesCredentialStore, // secret-scan-ok: type annotation only
+  agentDir: string,
+): Promise<DiscoveredModelRegistry> {
+  // pi 0.8x: the registry facade wraps an async-created ModelRuntime. Network
+  // model refresh stays off — parity with the old constructor, which only read
+  // models.json.
+  const runtime = await ModelRuntime.create({
+    credentials,
+    modelsPath: path.join(agentDir, "models.json"),
+    allowModelNetwork: false,
+  });
+  const registry = new DiscoveredModelRegistry(runtime, credentials);
   // Register the curated providers from the gateway catalogue so curated model
   // ids resolve via registry.find() with no openclaw.json row (model-system v2
   // stage 2). Behaviour-neutral while the boot injector still runs -- inline

@@ -1,6 +1,6 @@
-import type { Context } from "@earendil-works/pi-ai";
+import type { Context, Model } from "@earendil-works/pi-ai";
 import { describe, expect, it } from "vitest";
-import { convertMessages } from "../../node_modules/@earendil-works/pi-ai/dist/providers/google-shared.js";
+import { convertMessages } from "../../node_modules/@earendil-works/pi-ai/dist/api/google-shared.js";
 import {
   asRecord,
   expectConvertedRoles,
@@ -68,7 +68,10 @@ describe("google-shared convertTools", () => {
       ],
     } as unknown as Context;
 
-    const contents = convertMessages(model, context);
+    // pi 0.82's convertMessages is typed for the built-in Google APIs only;
+    // the runtime id-stripping behaviour is keyed on the model id, so the
+    // gemini-cli model is safe to pass through with a type-level cast.
+    const contents = convertMessages(model as unknown as Model<"google-generative-ai">, context);
     const parts = contents.flatMap((content) => content.parts ?? []);
     const toolCallPart = parts.find(
       (part) => typeof part === "object" && part !== null && "functionCall" in part,

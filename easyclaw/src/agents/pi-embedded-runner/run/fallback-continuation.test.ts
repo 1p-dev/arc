@@ -26,14 +26,27 @@ function createHarness(messages: AgentMessage[]) {
   });
   const continueRun = vi.fn(async () => undefined);
   const waitForRetry = vi.fn(async () => undefined);
+  const agentState = {
+    get messages() {
+      return currentMessages;
+    },
+    set messages(nextMessages: AgentMessage[]) {
+      const isAppend =
+        nextMessages.length === currentMessages.length + 1 &&
+        currentMessages.every((message, index) => nextMessages[index] === message);
+      if (isAppend) {
+        appendToAgent(nextMessages[nextMessages.length - 1]!);
+      } else {
+        replaceAgentMessages(nextMessages);
+      }
+    },
+  };
   const session = {
     agent: {
       get state() {
-        return { messages: currentMessages };
+        return agentState;
       },
-      appendMessage: appendToAgent,
       steer: steerAgent,
-      replaceMessages: replaceAgentMessages,
       continue: continueRun,
     },
     waitForRetry,
@@ -118,14 +131,13 @@ describe("fallback continuation", () => {
     let currentMessages = sessionManager.buildSessionContext().messages;
     const session = {
       agent: {
-        get state() {
-          return { messages: currentMessages };
-        },
-        appendMessage(message: AgentMessage) {
-          currentMessages = [...currentMessages, message];
-        },
-        replaceMessages(messages: AgentMessage[]) {
-          currentMessages = [...messages];
+        state: {
+          get messages() {
+            return currentMessages;
+          },
+          set messages(messages: AgentMessage[]) {
+            currentMessages = [...messages];
+          },
         },
       },
     } as unknown as AgentSession;
@@ -269,11 +281,13 @@ describe("fallback continuation", () => {
     const waitForRetry = vi.fn(async () => undefined);
     const session = {
       agent: {
-        get state() {
-          return { messages: currentMessages };
-        },
-        replaceMessages(messages: AgentMessage[]) {
-          currentMessages = [...messages];
+        state: {
+          get messages() {
+            return currentMessages;
+          },
+          set messages(messages: AgentMessage[]) {
+            currentMessages = [...messages];
+          },
         },
         continue: continueRun,
       },
@@ -331,7 +345,7 @@ describe("fallback continuation", () => {
     });
     const sanitized = prepareSystemMessagesForModel(harness.session.agent.state.messages);
     expect(sanitized.at(-1)).not.toHaveProperty("openclawSystem");
-    harness.session.agent.replaceMessages(sanitized);
+    harness.session.agent.state.messages = sanitized;
 
     await continueFailedTurn(harness.session, "run-sanitized:model-fallback");
 

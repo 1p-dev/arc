@@ -70,6 +70,7 @@ function stubSessionManager(): ExtensionContext["sessionManager"] {
     getEntry: () => undefined,
     getLabel: () => undefined,
     getBranch: () => [],
+    buildContextEntries: () => [],
     getHeader: () => null,
     getEntries: () => [],
     getTree: () => [],

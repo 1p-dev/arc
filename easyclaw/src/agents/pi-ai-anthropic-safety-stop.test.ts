@@ -1,5 +1,5 @@
 import type { Model } from "@earendil-works/pi-ai";
-import { streamAnthropic } from "@earendil-works/pi-ai/anthropic";
+import { streamAnthropic } from "@earendil-works/pi-ai/compat";
 import { describe, expect, it } from "vitest";
 
 type AnthropicOptions = NonNullable<Parameters<typeof streamAnthropic>[2]>;

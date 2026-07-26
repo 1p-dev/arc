@@ -1,6 +1,7 @@
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
+import type { Provider } from "@earendil-works/pi-ai";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { upsertAuthProfile } from "../agents/auth-profiles.js";
 import { discoverAuthStorage, discoverModels } from "../agents/pi-model-discovery.js";
@@ -21,8 +22,8 @@ describe("registerCuratedProviders (wired through discoverModels)", () => {
     fs.rmSync(dir, { recursive: true, force: true });
   });
 
-  it("resolves the curated flagship of every fixed-connection provider with no config row", () => {
-    const registry = discoverModels(discoverAuthStorage(dir), dir);
+  it("resolves the curated flagship of every fixed-connection provider with no config row", async () => {
+    const registry = await discoverModels(discoverAuthStorage(dir), dir);
     const cases = [
       { provider: "anthropic", catalogueProvider: "anthropic" },
       { provider: "openai", catalogueProvider: "openai" },
@@ -202,30 +203,30 @@ describe("registerCuratedProviders (wired through discoverModels)", () => {
     });
   });
 
-  it("resolves claude-opus-4-8 with a calculateCost-safe cost", () => {
-    const registry = discoverModels(discoverAuthStorage(dir), dir);
+  it("resolves claude-opus-4-8 with a calculateCost-safe cost", async () => {
+    const registry = await discoverModels(discoverAuthStorage(dir), dir);
     const model = registry.find("anthropic", "claude-opus-4-8");
     expect(model).toBeTruthy();
     // pi-ai's calculateCost reads model.cost.input with no null guard.
     expect(model?.cost?.input).toBeTypeOf("number");
   });
 
-  it("registers the curated set as a full replacement (registry == curated for the provider)", () => {
-    const registry = discoverModels(discoverAuthStorage(dir), dir);
+  it("registers the curated set as a full replacement (registry == curated for the provider)", async () => {
+    const registry = await discoverModels(discoverAuthStorage(dir), dir);
     const expectedAnthropic = CURATED.anthropic.filter((m) => m.api && m.cost).length;
     const inRegistry = registry.getAll().filter((m) => m.provider === "anthropic").length;
     expect(inRegistry).toBe(expectedAnthropic);
   });
 
-  it("does not register the auth-gated providers when no credential is present", () => {
+  it("does not register the auth-gated providers when no credential is present", async () => {
     // Empty temp dir => no google/cloud-ollama credential => gates are off.
-    const registry = discoverModels(discoverAuthStorage(dir), dir);
+    const registry = await discoverModels(discoverAuthStorage(dir), dir);
     const flagship = recommendedModelForProvider("cloudOllama");
     expect(flagship).toBeTruthy();
     expect(registry.find("cloud-ollama", flagship!)).toBeFalsy();
   });
 
-  it("registers cloud-ollama from an auth-profile credential", () => {
+  it("registers cloud-ollama from an auth-profile credential", async () => {
     const agentDir = fs.mkdtempSync(path.join(os.tmpdir(), "curated-cloud-ollama-"));
     try {
       upsertAuthProfile({
@@ -237,7 +238,7 @@ describe("registerCuratedProviders (wired through discoverModels)", () => {
         },
         agentDir,
       });
-      const registry = discoverModels(discoverAuthStorage(agentDir), agentDir);
+      const registry = await discoverModels(discoverAuthStorage(agentDir), agentDir);
       const flagship = recommendedModelForProvider("cloudOllama");
       expect(flagship).toBeTruthy();
       expect(registry.find("cloud-ollama", flagship!)).toBeTruthy();
@@ -252,8 +253,8 @@ describe("registerCuratedProviders auth-gated providers", () => {
     const registered: string[] = [];
     return {
       registered,
-      registerProvider(name: string) {
-        registered.push(name);
+      registerProvider(nameOrProvider: string | Provider) {
+        registered.push(typeof nameOrProvider === "string" ? nameOrProvider : nameOrProvider.id);
       },
     };
   }

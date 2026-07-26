@@ -843,7 +843,8 @@ export default function compactionSafeguardExtension(api: ExtensionAPI): void {
       return { cancel: true };
     }
 
-    const apiKey = await ctx.modelRegistry.getApiKey(model);
+    const auth = await ctx.modelRegistry.getApiKeyAndHeaders(model);
+    const apiKey = auth.ok ? auth.apiKey : undefined;
     if (!apiKey) {
       log.warn(
         "Compaction safeguard: no API key available; cancelling compaction to preserve history.",

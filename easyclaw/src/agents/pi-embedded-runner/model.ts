@@ -1,5 +1,5 @@
 import type { Api, Model } from "@earendil-works/pi-ai";
-import type { AuthStorage, ModelRegistry } from "@earendil-works/pi-coding-agent";
+import type { ModelRegistry } from "@earendil-works/pi-coding-agent";
 import type { OpenClawConfig } from "../../config/config.js";
 import type { ModelDefinitionConfig } from "../../config/types.js";
 import {
@@ -18,7 +18,12 @@ import {
   buildSuppressedBuiltInModelError,
   shouldSuppressBuiltInModel,
 } from "../model-suppression.js";
-import { discoverAuthStorage, discoverModels } from "../pi-model-discovery.js";
+import {
+  discoverAuthStorage,
+  discoverModels,
+  type AuthProfilesCredentialStore,
+  type DiscoveredModelRegistry,
+} from "../pi-model-discovery.js";
 import { normalizeResolvedProviderModel } from "./model.provider-normalization.js";
 
 type InlineModelEntry = ModelDefinitionConfig & {
@@ -418,25 +423,28 @@ export function resolveModelWithRegistry(params: {
   return resolveConfiguredFallbackModel(params);
 }
 
+// Sync variant: registry discovery is async under pi 0.8x (ModelRuntime.create),
+// so callers must hand in the registry. Production dispatch uses
+// resolveModelAsync; this remains for callers that already hold a registry.
 export function resolveModel(
   provider: string,
   modelId: string,
-  agentDir?: string,
-  cfg?: OpenClawConfig,
-  options?: {
-    authStorage?: AuthStorage;
-    modelRegistry?: ModelRegistry;
+  agentDir: string | undefined,
+  cfg: OpenClawConfig | undefined,
+  options: {
+    authStorage?: AuthProfilesCredentialStore;
+    modelRegistry: DiscoveredModelRegistry;
     runtimeHooks?: ProviderRuntimeHooks;
   },
 ): {
   model?: Model<Api>;
   error?: string;
-  authStorage: AuthStorage;
-  modelRegistry: ModelRegistry;
+  authStorage: AuthProfilesCredentialStore;
+  modelRegistry: DiscoveredModelRegistry;
 } {
   const resolvedAgentDir = agentDir ?? resolveOpenClawAgentDir();
-  const authStorage = options?.authStorage ?? discoverAuthStorage(resolvedAgentDir);
-  const modelRegistry = options?.modelRegistry ?? discoverModels(authStorage, resolvedAgentDir);
+  const authStorage = options.authStorage ?? discoverAuthStorage(resolvedAgentDir);
+  const modelRegistry = options.modelRegistry;
   const model = resolveModelWithRegistry({
     provider,
     modelId,
@@ -462,20 +470,21 @@ export async function resolveModelAsync(
   agentDir?: string,
   cfg?: OpenClawConfig,
   options?: {
-    authStorage?: AuthStorage;
-    modelRegistry?: ModelRegistry;
+    authStorage?: AuthProfilesCredentialStore;
+    modelRegistry?: DiscoveredModelRegistry;
     retryTransientProviderRuntimeMiss?: boolean;
     runtimeHooks?: ProviderRuntimeHooks;
   },
 ): Promise<{
   model?: Model<Api>;
   error?: string;
-  authStorage: AuthStorage;
-  modelRegistry: ModelRegistry;
+  authStorage: AuthProfilesCredentialStore;
+  modelRegistry: DiscoveredModelRegistry;
 }> {
   const resolvedAgentDir = agentDir ?? resolveOpenClawAgentDir();
   const authStorage = options?.authStorage ?? discoverAuthStorage(resolvedAgentDir);
-  const modelRegistry = options?.modelRegistry ?? discoverModels(authStorage, resolvedAgentDir);
+  const modelRegistry =
+    options?.modelRegistry ?? (await discoverModels(authStorage, resolvedAgentDir));
   const explicitModel = resolveExplicitModelWithRegistry({
     provider,
     modelId,
@@ -559,11 +568,7 @@ const LOCAL_PROVIDER_HINTS: Record<string, string> = {
     "See: https://docs.openclaw.ai/providers/vllm",
 };
 
-function buildUnknownModelError(
-  provider: string,
-  modelId: string,
-  cfg?: OpenClawConfig,
-): string {
+function buildUnknownModelError(provider: string, modelId: string, cfg?: OpenClawConfig): string {
   const suppressed = buildSuppressedBuiltInModelError({
     provider,
     id: modelId,

@@ -93,7 +93,8 @@ export function createEngramWorkspaceListFilesTool(
         },
       },
     },
-    async execute(_id: string, params: ToolParams, signal?: AbortSignal) {
+    async execute(_id: string, rawParams: unknown, signal?: AbortSignal) {
+      const params = rawParams as ToolParams;
       try {
         signal?.throwIfAborted();
         const result = await withActiveTarget(caller, dependencies, async (active) => {
@@ -132,7 +133,8 @@ export function createEngramWorkspaceInspectTool(
         },
       },
     },
-    async execute(_id: string, params: ToolParams, signal?: AbortSignal) {
+    async execute(_id: string, rawParams: unknown, signal?: AbortSignal) {
+      const params = rawParams as ToolParams;
       try {
         signal?.throwIfAborted();
         const result = await withActiveTarget(caller, dependencies, async (active) => {
@@ -191,7 +193,8 @@ export function createEngramWorkspaceSearchTool(
         path: { ...pathProperty, description: "Optional subdirectory to search." },
       },
     },
-    async execute(_id: string, params: ToolParams, signal?: AbortSignal) {
+    async execute(_id: string, rawParams: unknown, signal?: AbortSignal) {
+      const params = rawParams as ToolParams;
       try {
         signal?.throwIfAborted();
         const query = requiredString(params, "query");
@@ -227,7 +230,8 @@ export function createEngramWorkspaceReadFileTool(
       required: ["path"],
       properties: { path: pathProperty },
     },
-    async execute(_id: string, params: ToolParams, signal?: AbortSignal) {
+    async execute(_id: string, rawParams: unknown, signal?: AbortSignal) {
+      const params = rawParams as ToolParams;
       try {
         signal?.throwIfAborted();
         const path = requiredString(params, "path");
@@ -265,7 +269,8 @@ export function createEngramWorkspaceWriteFileTool(
         content: { type: "string", description: "Complete UTF-8 text content." },
       },
     },
-    async execute(_id: string, params: ToolParams, signal?: AbortSignal) {
+    async execute(_id: string, rawParams: unknown, signal?: AbortSignal) {
+      const params = rawParams as ToolParams;
       try {
         signal?.throwIfAborted();
         const path = requiredString(params, "path");
@@ -309,7 +314,8 @@ export function createEngramWorkspaceEditFileTool(
         replace_all: { type: "boolean", description: "Replace every occurrence." },
       },
     },
-    async execute(_id: string, params: ToolParams, signal?: AbortSignal) {
+    async execute(_id: string, rawParams: unknown, signal?: AbortSignal) {
+      const params = rawParams as ToolParams;
       try {
         signal?.throwIfAborted();
         const path = requiredString(params, "path");
@@ -353,7 +359,8 @@ export function createEngramWorkspaceMoveFileTool(
         destinationPath: { ...pathProperty, description: "New target-relative file path." },
       },
     },
-    async execute(_id: string, params: ToolParams, signal?: AbortSignal) {
+    async execute(_id: string, rawParams: unknown, signal?: AbortSignal) {
+      const params = rawParams as ToolParams;
       try {
         signal?.throwIfAborted();
         const path = requiredString(params, "path");
@@ -392,7 +399,8 @@ export function createEngramWorkspaceDeleteFileTool(
       required: ["path"],
       properties: { path: pathProperty },
     },
-    async execute(_id: string, params: ToolParams, signal?: AbortSignal) {
+    async execute(_id: string, rawParams: unknown, signal?: AbortSignal) {
+      const params = rawParams as ToolParams;
       try {
         signal?.throwIfAborted();
         const path = requiredString(params, "path");
@@ -429,7 +437,8 @@ export function createEngramWorkspaceCreateDirectoryTool(
       required: ["path"],
       properties: { path: pathProperty },
     },
-    async execute(_id: string, params: ToolParams, signal?: AbortSignal) {
+    async execute(_id: string, rawParams: unknown, signal?: AbortSignal) {
+      const params = rawParams as ToolParams;
       try {
         signal?.throwIfAborted();
         const path = requiredString(params, "path");
@@ -466,7 +475,8 @@ export function createEngramWorkspaceDeleteDirectoryTool(
       required: ["path"],
       properties: { path: pathProperty },
     },
-    async execute(_id: string, params: ToolParams, signal?: AbortSignal) {
+    async execute(_id: string, rawParams: unknown, signal?: AbortSignal) {
+      const params = rawParams as ToolParams;
       try {
         signal?.throwIfAborted();
         const path = requiredString(params, "path");

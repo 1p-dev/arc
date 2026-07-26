@@ -1,5 +1,5 @@
 import type { StreamFn } from "@earendil-works/pi-agent-core";
-import type { Context, Model } from "@earendil-works/pi-ai";
+import type { Context, Model, ProviderHeaders } from "@earendil-works/pi-ai";
 import { describe, expect, it } from "vitest";
 import {
   createXaiEffortWrapper,
@@ -13,8 +13,8 @@ function captureWrappedHeaders(params: {
   sessionId?: string;
   headers?: Record<string, string>;
   modelHeaders?: Record<string, string>;
-}): Record<string, string> | undefined {
-  let capturedHeaders: Record<string, string> | undefined;
+}): ProviderHeaders | undefined {
+  let capturedHeaders: ProviderHeaders | undefined;
   const baseStreamFn: StreamFn = (_model, _context, options) => {
     capturedHeaders = options?.headers;
     return {} as ReturnType<StreamFn>;
