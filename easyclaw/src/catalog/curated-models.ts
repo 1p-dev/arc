@@ -193,6 +193,28 @@ export interface EffortSpec {
   note?: string;
 }
 
+/**
+ * Wire-level compatibility overrides carried verbatim onto the dispatch
+ * registry row and from there onto pi-ai's `Model.compat` (see
+ * register-curated-providers.ts toRegistryModels). A dependency-free mirror of
+ * the pi-ai compat fields the catalogue sets -- keep field names identical to
+ * pi-ai's so the passthrough stays structural. Display projections ignore it.
+ */
+export interface CuratedModelCompat {
+  /**
+   * OpenAI Responses client-executed tool search (gpt-5.4+). With this set,
+   * pi-ai (0.82+) splits tools loaded mid-session (marked by
+   * `addedToolNames` on the tools_load toolResult) out of the request's
+   * `tools` array and replays their definitions at the load point as
+   * synthetic `tool_search_call`/`tool_search_output` input items with
+   * `defer_loading: true` -- so a mid-session tools_load extends the prompt
+   * instead of rewriting its head, preserving the prompt cache (the OpenAI
+   * twin of Anthropic's tool-references mechanism). pi defaults this to
+   * false and has no per-model detection; the catalogue row is the switch.
+   */
+  supportsToolSearch?: boolean;
+}
+
 /** Display metadata shared by every curated row. */
 export interface CuratedModelMeta {
   /** Public release date, ISO YYYY-MM-DD. Drives picker sort + the date chip. */
@@ -238,6 +260,8 @@ export interface CuratedModel extends CuratedModelMeta {
   capabilities?: Partial<Record<ModelRole, CapabilityGrade>>;
   /** Per-model effort surface; absent = derived from `reasoning` (see effortSpecForModel). */
   effort?: EffortSpec;
+  /** Wire-level compat overrides forwarded onto pi-ai Model.compat (dispatch only). */
+  compat?: CuratedModelCompat;
   /**
    * Model accepts mid-conversation `{"role": "system"}` messages inside
    * `messages` (Anthropic GA feature: Opus 4.8, Opus 5, Fable 5, Mythos 5 —
@@ -275,6 +299,7 @@ export interface CuratedModelDefinition extends CuratedModelMeta {
   maxTokens?: number;
   capabilities?: Partial<Record<ModelRole, CapabilityGrade>>;
   effort?: EffortSpec;
+  compat?: CuratedModelCompat;
 }
 
 /**
@@ -347,6 +372,7 @@ export function toModelDefinition(m: CuratedModel): CuratedModelDefinition {
     maxTokens: m.maxTokens,
     capabilities: effectiveCapabilities(m),
     effort: effectiveEffortSpec(m),
+    compat: m.compat,
     releasedAt: m.releasedAt,
     tagline: m.tagline,
     description: m.description,
@@ -611,6 +637,11 @@ const openaiRow = (
   cost: {
     ...(OPENAI_API_COSTS[id as keyof typeof OPENAI_API_COSTS] ?? ZERO_COST),
   },
+  // tool_search / defer_loading is a gpt-5.4+ Responses feature, and every
+  // current row built here is gpt-5.4+ (pre-5.4 ids are retired), so the
+  // builder sets it. A pre-5.4 row must override compat (see DISABLED
+  // gpt-5.3). Mechanism detail: CuratedModelCompat.supportsToolSearch.
+  compat: { supportsToolSearch: true },
   ...(large ? { contextWindow: OPENAI_LARGE_CONTEXT, maxTokens: OPENAI_LARGE_MAX } : {}),
   ...meta,
 });
@@ -787,6 +818,11 @@ const codexRow = (id: string, name: string, meta: CuratedModelMeta): CuratedMode
   cost: { ...ZERO_COST },
   contextWindow: CODEX_CONTEXT_TOKENS,
   maxTokens: CODEX_MAX_TOKENS,
+  // Same gpt-5.4+ tool_search gate as openaiRow above: every codex row is
+  // gpt-5.5+. NOTE the codex transport (chatgpt.com backend) has not yet been
+  // live-probed with defer_loading -- if the backend rejects it, drop this
+  // here first. Mechanism detail: CuratedModelCompat.supportsToolSearch.
+  compat: { supportsToolSearch: true },
   ...meta,
   // Codex models are strong coders, so they feed the `coding` capability route.
   // This is not a coding-only restriction: effectiveCapabilities also projects
@@ -2222,12 +2258,16 @@ const DISABLED: CuratedModel[] = [
   // /deprecations (see planning/effort-control-research.md). Listed here so the
   // inject reconcile also deletes any already-deployed config row. Do not
   // re-enable; delete outright once no deployed config still carries the id.
-  openaiRow("gpt-5.3", "GPT-5.3", false, {
-    tokenUsage: "average",
-    tagline: "Earlier GPT-5 series model; tone-focused update",
-    description:
-      "GPT-5.3: an earlier GPT-5.x release focused on tone, relevance and conversational flow, since superseded by GPT-5.4 and GPT-5.5. Exact release date unconfirmed.",
-  }),
+  {
+    ...openaiRow("gpt-5.3", "GPT-5.3", false, {
+      tokenUsage: "average",
+      tagline: "Earlier GPT-5 series model; tone-focused update",
+      description:
+        "GPT-5.3: an earlier GPT-5.x release focused on tone, relevance and conversational flow, since superseded by GPT-5.4 and GPT-5.5. Exact release date unconfirmed.",
+    }),
+    // Pre-5.4: no tool_search/defer_loading (the openaiRow builder assumes 5.4+).
+    compat: undefined,
+  },
 ];
 
 export const DISABLED_MODEL_IDS: readonly string[] = DISABLED.map((m) => `${m.provider}/${m.id}`);

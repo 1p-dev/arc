@@ -185,6 +185,10 @@ function toRegistryModels(
         cost: def.cost,
         contextWindow: def.contextWindow,
         maxTokens: def.maxTokens,
+        // Wire-level compat overrides (e.g. supportsToolSearch on gpt-5.4+):
+        // provider-composer spreads the definition onto the composed model, so
+        // this lands on pi-ai Model.compat for dispatch.
+        compat: def.compat,
       };
     }) as NonNullable<ProviderConfigInput["models"]>;
 }
