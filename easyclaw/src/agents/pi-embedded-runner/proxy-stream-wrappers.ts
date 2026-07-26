@@ -109,6 +109,29 @@ function markLastEntryWithAnthropicCacheControl(
   }
 }
 
+// pi 0.8x marks the last IMMEDIATE tool itself (supportsCacheControlOnTools)
+// and appends deferred (defer_loading) tools after the cache breakpoint. Only
+// add our marker when pi left the array unmarked, and never on a deferred
+// tool: a breakpoint there wastes one of Anthropic's four slots and pushed
+// requests over the limit ("A maximum of 4 blocks with cache_control may be
+// provided. Found 5.") the first time a tools_load deferred a tool.
+function markLastImmediateAnthropicTool(arr: unknown[], cacheControl: AnthropicCacheControl): void {
+  const entries = arr.filter(
+    (entry): entry is Record<string, unknown> =>
+      !!entry && typeof entry === "object" && !Array.isArray(entry),
+  );
+  if (entries.length === 0) {
+    return;
+  }
+  if (entries.some((entry) => "cache_control" in entry)) {
+    return;
+  }
+  const target = [...entries].reverse().find((entry) => entry.defer_loading !== true);
+  if (target) {
+    target.cache_control = { ...cacheControl };
+  }
+}
+
 function visitAnthropicContentBlocks(
   payload: Record<string, unknown>,
   visit: (block: Record<string, unknown>) => void,
@@ -418,7 +441,7 @@ function createAnthropicCacheControlWrapper(
           if (Array.isArray(tools)) {
             const cacheControl = nativeCacheControl ?? findAnthropicPayloadCacheControl(payloadObj);
             if (cacheControl) {
-              markLastEntryWithAnthropicCacheControl(tools, cacheControl);
+              markLastImmediateAnthropicTool(tools, cacheControl);
             }
           }
         }
