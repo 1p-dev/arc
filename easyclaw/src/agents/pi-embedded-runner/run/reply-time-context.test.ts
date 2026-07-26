@@ -12,7 +12,7 @@ import {
   SettingsManager,
 } from "@earendil-works/pi-coding-agent";
 import { describe, expect, it, vi } from "vitest";
-import { AuthProfilesCredentialStore } from "../../pi-model-discovery.js";
+import { createTestModelRuntime } from "../../test-helpers/pi-test-model-runtime.js";
 import {
   installAgentReplyTimeContext,
   REPLY_TIME_CONTEXT_CUSTOM_TYPE,
@@ -57,15 +57,21 @@ function createHarness(params?: {
       listeners.add(listener);
       return () => listeners.delete(listener);
     },
-    dequeueSteeringMessages: () => {
-      const result = steering;
-      steering = [];
-      return result;
+    // pi 0.8x shape: the loop drains PendingMessageQueue objects on stable
+    // instance fields instead of calling dequeue* methods.
+    steeringQueue: {
+      drain: () => {
+        const result = steering;
+        steering = [];
+        return result;
+      },
     },
-    dequeueFollowUpMessages: () => {
-      const result = followUps;
-      followUps = [];
-      return result;
+    followUpQueue: {
+      drain: () => {
+        const result = followUps;
+        followUps = [];
+        return result;
+      },
     },
   };
   const remove = installAgentReplyTimeContext({ agent, now: () => now });
@@ -111,7 +117,7 @@ describe("agent reply time context", () => {
     });
 
     harness.emit(agentStartEvent());
-    const queued = harness.agent.dequeueSteeringMessages();
+    const queued = harness.agent.steeringQueue.drain();
 
     expect(queued).toHaveLength(1);
     expect(queued[0]).toMatchObject({
@@ -136,7 +142,7 @@ describe("agent reply time context", () => {
     });
 
     harness.emit(agentStartEvent());
-    expect(harness.agent.dequeueSteeringMessages()).toEqual([]);
+    expect(harness.agent.steeringQueue.drain()).toEqual([]);
     harness.remove();
   });
 
@@ -151,7 +157,7 @@ describe("agent reply time context", () => {
     });
 
     harness.emit(agentStartEvent());
-    const firstReply = harness.agent.dequeueSteeringMessages();
+    const firstReply = harness.agent.steeringQueue.drain();
     expect(readContext(firstReply.at(-1))).toBe(
       "[system] time: 1:31:00pm 6/Jul/2026 UTC [/system]",
     );
@@ -159,7 +165,7 @@ describe("agent reply time context", () => {
 
     harness.setNow(minuteStart + 120_000);
     harness.emit(turnEndEvent(1));
-    const toolLoopReply = harness.agent.dequeueSteeringMessages();
+    const toolLoopReply = harness.agent.steeringQueue.drain();
     expect(readContext(toolLoopReply.at(-1))).toBe(
       "[system] time: 1:32:00pm 6/Jul/2026 UTC [/system]",
     );
@@ -176,7 +182,7 @@ describe("agent reply time context", () => {
     });
 
     harness.emit(turnEndEvent(0));
-    expect(harness.agent.dequeueSteeringMessages()).toEqual([]);
+    expect(harness.agent.steeringQueue.drain()).toEqual([]);
     harness.remove();
   });
 
@@ -196,7 +202,7 @@ describe("agent reply time context", () => {
       now: minuteStart + 75_000,
     });
 
-    expect(harness.agent.dequeueSteeringMessages()).toEqual([pendingUser]);
+    expect(harness.agent.steeringQueue.drain()).toEqual([pendingUser]);
     harness.remove();
   });
 
@@ -214,7 +220,7 @@ describe("agent reply time context", () => {
       now: minuteStart + 60_000,
     });
 
-    const queued = harness.agent.dequeueFollowUpMessages();
+    const queued = harness.agent.followUpQueue.drain();
     expect(queued[0]).toBe(pendingUser);
     expect(readContext(queued[1])).toBe("[system] time: 1:31:00pm 6/Jul/2026 UTC [/system]");
     harness.remove();
@@ -280,12 +286,7 @@ describe("agent reply time context with the real Pi loop", () => {
     const sessionManager = SessionManager.inMemory("reply-time-context");
     const { session } = await createAgentSession({
       cwd: process.cwd(),
-      modelRuntime: await ModelRuntime.create({
-        credentials: new AuthProfilesCredentialStore({
-          [testModel.provider]: { type: "api_key", key: "test-key" },
-        }),
-        modelsPath: null,
-      }),
+      modelRuntime: (await createTestModelRuntime(testModel)).runtime,
       model: testModel,
       tools: [],
       resourceLoader,

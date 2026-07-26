@@ -18,9 +18,16 @@ type ReplyTimeAgent = {
   subscribe: (listener: (event: AgentEvent) => void) => () => void;
 };
 
+// pi 0.8x: the dequeueSteeringMessages/dequeueFollowUpMessages methods became
+// PendingMessageQueue objects on stable instance fields; every loop steering
+// poll and continue() drains through queue.drain(), so that is the seam.
+type PendingMessageQueueLike = {
+  drain: () => AgentMessage[];
+};
+
 type ReplyTimeAgentRuntime = ReplyTimeAgent & {
-  dequeueSteeringMessages: () => AgentMessage[];
-  dequeueFollowUpMessages: () => AgentMessage[];
+  steeringQueue?: PendingMessageQueueLike;
+  followUpQueue?: PendingMessageQueueLike;
 };
 
 function readCustomText(message: AgentMessage): string | undefined {
@@ -88,14 +95,18 @@ export function installAgentReplyTimeContext(params: {
 }): () => void {
   const now = params.now ?? Date.now;
   const agent = params.agent as ReplyTimeAgentRuntime;
-  const originalDequeueSteeringMessages = agent.dequeueSteeringMessages;
-  const originalDequeueFollowUpMessages = agent.dequeueFollowUpMessages;
+  const steeringQueue = agent.steeringQueue;
+  const followUpQueue = agent.followUpQueue;
   if (
-    typeof originalDequeueSteeringMessages !== "function" ||
-    typeof originalDequeueFollowUpMessages !== "function"
+    !steeringQueue ||
+    typeof steeringQueue.drain !== "function" ||
+    !followUpQueue ||
+    typeof followUpQueue.drain !== "function"
   ) {
     throw new Error("Pi agent reply-time queue seam is unavailable");
   }
+  const originalSteeringDrain = steeringQueue.drain;
+  const originalFollowUpDrain = followUpQueue.drain;
 
   let forceNextReply = !agent.state.messages.some((message) => message.role === "assistant");
   let steeringPollPrecedesReply = false;
@@ -116,19 +127,19 @@ export function installAgentReplyTimeContext(params: {
     return [...messages, buildReplyTimeMessage(timestamp, context)];
   };
 
-  const dequeueSteeringMessages = () => {
-    const messages = originalDequeueSteeringMessages.call(agent);
+  const wrappedSteeringDrain = () => {
+    const messages = originalSteeringDrain.call(steeringQueue);
     const replyWillFollow = steeringPollPrecedesReply || messages.length > 0;
     steeringPollPrecedesReply = false;
     return addReplyContext(messages, replyWillFollow);
   };
-  const dequeueFollowUpMessages = () => {
-    const messages = originalDequeueFollowUpMessages.call(agent);
+  const wrappedFollowUpDrain = () => {
+    const messages = originalFollowUpDrain.call(followUpQueue);
     return addReplyContext(messages, messages.length > 0);
   };
 
-  agent.dequeueSteeringMessages = dequeueSteeringMessages;
-  agent.dequeueFollowUpMessages = dequeueFollowUpMessages;
+  steeringQueue.drain = wrappedSteeringDrain;
+  followUpQueue.drain = wrappedFollowUpDrain;
   const unsubscribe = agent.subscribe((event) => {
     if (event.type === "agent_start") {
       steeringPollPrecedesReply = true;
@@ -139,11 +150,11 @@ export function installAgentReplyTimeContext(params: {
 
   return () => {
     unsubscribe();
-    if (agent.dequeueSteeringMessages === dequeueSteeringMessages) {
-      agent.dequeueSteeringMessages = originalDequeueSteeringMessages;
+    if (steeringQueue.drain === wrappedSteeringDrain) {
+      steeringQueue.drain = originalSteeringDrain;
     }
-    if (agent.dequeueFollowUpMessages === dequeueFollowUpMessages) {
-      agent.dequeueFollowUpMessages = originalDequeueFollowUpMessages;
+    if (followUpQueue.drain === wrappedFollowUpDrain) {
+      followUpQueue.drain = originalFollowUpDrain;
     }
   };
 }

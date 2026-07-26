@@ -81,6 +81,10 @@ import {
   validateGeminiTurns,
 } from "../../pi-embedded-helpers.js";
 import { subscribeEmbeddedPiSession } from "../../pi-embedded-subscribe.js";
+import {
+  ensureRuntimeAuthForModel,
+  installRuntimeApiKeyResolver,
+} from "../../pi-model-discovery.js";
 import { createPreparedEmbeddedPiSettingsManager } from "../../pi-project-settings.js";
 import { applyPiAutoCompactionGuard } from "../../pi-settings.js";
 import { toClientToolDefinitions } from "../../pi-tool-definition-adapter.js";
@@ -2467,6 +2471,10 @@ export async function runEmbeddedAttempt(
 
       const allCustomTools = [...customTools, ...clientToolDefs];
 
+      // pi 0.82 gates prompt() on the runtime knowing the model's provider;
+      // inline-config and plugin-dynamic models need a minimal registration.
+      await ensureRuntimeAuthForModel(params.modelRegistry, params.model);
+
       ({ session } = await createAgentSession({
         cwd: resolvedWorkspace,
         agentDir,
@@ -2488,6 +2496,10 @@ export async function runEmbeddedAttempt(
       if (!session) {
         throw new Error("Embedded agent session missing");
       }
+      // pi 0.82: per-call api keys reach a custom streamFunction only through
+      // the agent's getApiKey callback; wire it to the credential store that
+      // run.ts injects runtime keys into.
+      installRuntimeApiKeyResolver(session.agent, params.authStorage);
       assertEngramSessionIsolation({
         agentId: sessionAgentId,
         session,

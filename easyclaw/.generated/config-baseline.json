@@ -41204,7 +41204,10 @@
     {
       "path": "hooks.token",
       "kind": "core",
-      "type": "string",
+      "type": [
+        "object",
+        "string"
+      ],
       "required": false,
       "deprecated": false,
       "sensitive": true,
@@ -41214,6 +41217,36 @@
       ],
       "label": "Hooks Auth Token",
       "help": "Shared bearer token checked by hooks ingress for request authentication before mappings run. Treat holders as full-trust callers for the hook ingress surface, not as a separate non-owner role. Use environment substitution and rotate regularly when webhook endpoints are internet-accessible.",
+      "hasChildren": true
+    },
+    {
+      "path": "hooks.token.id",
+      "kind": "core",
+      "type": "string",
+      "required": true,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": false
+    },
+    {
+      "path": "hooks.token.provider",
+      "kind": "core",
+      "type": "string",
+      "required": true,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": false
+    },
+    {
+      "path": "hooks.token.source",
+      "kind": "core",
+      "type": "string",
+      "required": true,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
       "hasChildren": false
     },
     {
@@ -44609,7 +44642,7 @@
         "advanced"
       ],
       "label": "MCP Servers",
-      "help": "Named MCP server definitions to inject into ACPX-backed session bootstrap. Each entry needs a command and can include args and env.",
+      "help": "Named MCP server definitions to inject into ACPX-backed session bootstrap. Each entry needs a command and can include args. Plaintext environment values are forbidden.",
       "hasChildren": true
     },
     {
@@ -44647,26 +44680,6 @@
       "kind": "plugin",
       "type": "string",
       "required": true,
-      "deprecated": false,
-      "sensitive": false,
-      "tags": [],
-      "hasChildren": false
-    },
-    {
-      "path": "plugins.entries.acpx.config.mcpServers.*.env",
-      "kind": "plugin",
-      "type": "object",
-      "required": false,
-      "deprecated": false,
-      "sensitive": false,
-      "tags": [],
-      "hasChildren": true
-    },
-    {
-      "path": "plugins.entries.acpx.config.mcpServers.*.env.*",
-      "kind": "plugin",
-      "type": "string",
-      "required": false,
       "deprecated": false,
       "sensitive": false,
       "tags": [],
@@ -44751,6 +44764,30 @@
       ],
       "label": "Prompt Timeout Seconds",
       "help": "Optional acpx timeout for each runtime turn.",
+      "hasChildren": false
+    },
+    {
+      "path": "plugins.entries.acpx.config.vaultBindings",
+      "kind": "plugin",
+      "type": "object",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "advanced"
+      ],
+      "label": "Vault Bindings",
+      "help": "Approved easy-vault binding IDs keyed by ACP harness, for example gemini. Values are references, never credentials.",
+      "hasChildren": true
+    },
+    {
+      "path": "plugins.entries.acpx.config.vaultBindings.*",
+      "kind": "plugin",
+      "type": "string",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
       "hasChildren": false
     },
     {
@@ -58887,8 +58924,43 @@
     {
       "path": "skills.entries.*.env.*",
       "kind": "core",
-      "type": "string",
+      "type": [
+        "object",
+        "string"
+      ],
       "required": false,
+      "deprecated": false,
+      "sensitive": true,
+      "tags": [
+        "security"
+      ],
+      "hasChildren": true
+    },
+    {
+      "path": "skills.entries.*.env.*.id",
+      "kind": "core",
+      "type": "string",
+      "required": true,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": false
+    },
+    {
+      "path": "skills.entries.*.env.*.provider",
+      "kind": "core",
+      "type": "string",
+      "required": true,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": false
+    },
+    {
+      "path": "skills.entries.*.env.*.source",
+      "kind": "core",
+      "type": "string",
+      "required": true,
       "deprecated": false,
       "sensitive": false,
       "tags": [],

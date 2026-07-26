@@ -6,14 +6,30 @@ import { classifyFailoverReason, isTimeoutErrorMessage } from "./pi-embedded-hel
 // which would silently skip the retry ladder; these tests pin the mapping.
 describe("pi 0.8x error shapes", () => {
   it("classifies the bare retry-delay cap message as a rate limit", () => {
-    // 0.61.1 appended the provider body (which matched on its own); 0.82.0's
-    // RetryDelayExceededError carries only this wording.
+    // 0.61.1 appended the provider body (which matched on its own); the 0.82.0
+    // codex path carries only this wording.
     expect(classifyFailoverReason("Server requested 65s retry delay (max: 60s)")).toBe(
       "rate_limit",
     );
     expect(classifyFailoverReason("Server requested 120s retry delay (max: 60s).")).toBe(
       "rate_limit",
     );
+  });
+
+  it("classifies a suffixed retry-delay cap by its underlying error", () => {
+    // The shared provider-retry cap fires for ANY retryable status with a
+    // Retry-After header and appends the body: a 5xx suffix must stay a
+    // timeout, not become a rate limit.
+    expect(
+      classifyFailoverReason(
+        "Server requested 300s retry delay (max: 60s). 503 Service Unavailable",
+      ),
+    ).toBe("timeout");
+    expect(
+      classifyFailoverReason(
+        'Server requested 90s retry delay (max: 60s). 429 {"type":"rate_limit_error","message":"tokens per minute exceeded"}',
+      ),
+    ).toBe("rate_limit");
   });
 
   it("classifies truncated-stream guards as retryable timeouts", () => {

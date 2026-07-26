@@ -29,8 +29,9 @@ const {
   discoverModelsMock,
 } = hoisted;
 
-vi.mock("@earendil-works/pi-ai", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@earendil-works/pi-ai")>();
+// image.ts imports complete from the pi 0.8x /compat entrypoint.
+vi.mock("@earendil-works/pi-ai/compat", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@earendil-works/pi-ai/compat")>();
   return {
     ...actual,
     complete: completeMock,

@@ -13,7 +13,7 @@ import {
 } from "@earendil-works/pi-coding-agent";
 import { Type } from "@sinclair/typebox";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { AuthProfilesCredentialStore } from "../pi-model-discovery.js";
+import { createTestModelRuntime } from "../test-helpers/pi-test-model-runtime.js";
 import {
   assertEngramSessionIsolation,
   createEmbeddedResourceLoader,
@@ -109,14 +109,11 @@ describe("Engram Pi resource isolation", () => {
     const { session } = await createAgentSession({
       cwd,
       agentDir,
-      modelRuntime: await ModelRuntime.create({
-        credentials: new AuthProfilesCredentialStore({
-          [model.provider]: { type: "api_key", key: "test-key" },
-        }),
-        modelsPath: null,
-      }),
+      modelRuntime: (await createTestModelRuntime(model)).runtime,
       model,
-      tools: [],
+      // pi 0.8x: tools is an allowlist; an empty one would disable the custom
+      // tools too. Disable only the built-in coding tools.
+      noTools: "builtin",
       customTools: expectedToolNames.map(customTool),
       resourceLoader,
       sessionManager: SessionManager.inMemory("engram-resource-isolation"),

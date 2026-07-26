@@ -363,3 +363,85 @@ export async function discoverModels(
   maybeRefreshProviderDiscovery();
   return registry;
 }
+
+/**
+ * pi 0.8x gates AgentSession.prompt on the model's provider being known to the
+ * ModelRuntime (hasConfiguredAuth/checkAuth); a stored credential alone is not
+ * enough for a provider the runtime has never heard of. Models resolved from
+ * inline openclaw.json rows or plugin dynamic hooks are exactly that case, so
+ * register a minimal provider row before a session runs. Real request auth
+ * still flows through auth-profiles into stream options; the inert key only
+ * satisfies provider-config validation, mirroring the discovered-provider
+ * registration above.
+ */
+export async function ensureRuntimeAuthForModel(
+  registry: DiscoveredModelRegistry,
+  model: {
+    provider: string;
+    id: string;
+    name?: string;
+    api?: string;
+    baseUrl?: string;
+    reasoning?: boolean;
+    input?: unknown;
+    cost?: unknown;
+    contextWindow?: number;
+    maxTokens?: number;
+  },
+): Promise<void> {
+  const runtime = registry.modelRuntime;
+  try {
+    if (runtime.hasConfiguredAuth(model.provider)) {
+      return;
+    }
+    if ((await runtime.checkAuth(model.provider)) !== undefined) {
+      return;
+    }
+    runtime.registerProvider(model.provider, {
+      baseUrl: model.baseUrl,
+      api: (model.api ?? "openai-completions") as DiscoveredProviderConfigInput["api"],
+      apiKey: DISCOVERED_REGISTRATION_API_KEY, // secret-scan-ok: inert registration marker
+      models: [
+        {
+          id: model.id,
+          name: model.name ?? model.id,
+          api: model.api,
+          reasoning: model.reasoning ?? false,
+          input: model.input ?? ["text"],
+          cost: model.cost ?? { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+          contextWindow: model.contextWindow ?? 128_000,
+          maxTokens: model.maxTokens ?? 8_192, // secret-scan-ok: model row field
+        },
+      ] as NonNullable<DiscoveredProviderConfigInput["models"]>,
+    });
+  } catch (err) {
+    // Fail-open: a registration problem must not block the run; the provider
+    // call itself will surface any real auth failure.
+    console.error(
+      `[pi-model-discovery] ensureRuntimeAuthForModel(${model.provider}) failed: ${
+        err instanceof Error ? err.message : String(err)
+      }`,
+    );
+  }
+}
+
+/**
+ * Wire pi 0.8x's per-call api-key resolution to the auth-profiles credential
+ * store. pi 0.61's agent loop resolved options.apiKey from AuthStorage before
+ * every provider call, which is how the runtime keys injected by run/compact
+ * (setRuntimeApiKey) reached the wire. 0.8x replaced that with an Agent-level
+ * getApiKey callback that createAgentSession leaves unset, so a custom
+ * streamFunction chain would otherwise dispatch with no key at all.
+ */
+export function installRuntimeApiKeyResolver(
+  agent: { getApiKey?: (provider: string) => Promise<string | undefined> | string | undefined },
+  credentials: AuthProfilesCredentialStore, // secret-scan-ok: type annotation only
+): void {
+  agent.getApiKey = async (provider: string) => {
+    const credential = await credentials.read(provider);
+    if (!credential) {
+      return undefined;
+    }
+    return credential.type === "api_key" ? credential.key : credential.access;
+  };
+}

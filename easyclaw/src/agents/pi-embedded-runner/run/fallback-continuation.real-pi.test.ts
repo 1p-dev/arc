@@ -22,7 +22,11 @@ import {
 import { Type } from "@sinclair/typebox";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { runWithModelFallback, type ModelFallbackTransition } from "../../model-fallback.js";
-import { AuthProfilesCredentialStore } from "../../pi-model-discovery.js";
+import {
+  AuthProfilesCredentialStore,
+  installRuntimeApiKeyResolver,
+} from "../../pi-model-discovery.js";
+import { createTestModelRuntime } from "../../test-helpers/pi-test-model-runtime.js";
 import { wrapStreamFnFirstContentTimeout } from "../provider-first-content-timeout.js";
 import {
   appendFallbackTransitionSystemEntry,
@@ -201,13 +205,8 @@ function createRealPiHarness(baseStreamFn: StreamFn, onTimeout = vi.fn()) {
   return { agent, entry, onTimeout, probeExecute, session };
 }
 
-function testModelRuntime() {
-  return ModelRuntime.create({
-    credentials: new AuthProfilesCredentialStore({
-      [fallbackModel.provider]: { type: "api_key", key: "test-key" },
-    }),
-    modelsPath: null,
-  });
+async function testModelRuntime() {
+  return (await createTestModelRuntime(fallbackModel)).runtime;
 }
 
 async function createRetryAwareSession(streamFn: StreamFn) {
@@ -315,7 +314,7 @@ describe("fallback continuation with the real Pi agent loop", () => {
 
   it("reads a rotated runtime key for the model call after a tool result", async () => {
     const credentials = new AuthProfilesCredentialStore({});
-    credentials.setRuntimeApiKey(fallbackModel.provider, "old-runtime-key");
+    credentials.setRuntimeApiKey(fallbackModel.provider, "old-runtime-key"); // secret-scan-ok: fake test key
     const settingsManager = SettingsManager.inMemory({
       retry: { enabled: false },
     });
@@ -354,14 +353,19 @@ describe("fallback continuation with the real Pi agent loop", () => {
     } satisfies ToolDefinition;
     const { session } = await createAgentSession({
       cwd: process.cwd(),
-      modelRuntime: await ModelRuntime.create({ credentials, modelsPath: null }),
+      modelRuntime: (await createTestModelRuntime(fallbackModel, credentials)).runtime,
       model: fallbackModel,
-      tools: [],
+      // pi 0.8x: tools is an allowlist; an empty one would disable the custom
+      // probe tool too. Disable only the built-in coding tools.
+      noTools: "builtin",
       customTools: [probeTool],
       resourceLoader,
       sessionManager,
       settingsManager,
     });
+    // Production (attempt.ts) wires getApiKey to the injected credential
+    // store; mirror that wiring so the rotation contract is what dispatch sees.
+    installRuntimeApiKeyResolver(session.agent, credentials);
     const observedApiKeys: Array<string | undefined> = []; // secret-scan-ok: fake test keys
     let callCount = 0;
     const streamFn = vi.fn<StreamFn>((_model, _context, options) => {

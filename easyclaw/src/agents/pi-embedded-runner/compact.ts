@@ -76,7 +76,12 @@ import {
   validateAnthropicTurns,
   validateGeminiTurns,
 } from "../pi-embedded-helpers.js";
-import type { DiscoveredModelRegistry } from "../pi-model-discovery.js";
+import {
+  ensureRuntimeAuthForModel,
+  installRuntimeApiKeyResolver,
+  type AuthProfilesCredentialStore,
+  type DiscoveredModelRegistry,
+} from "../pi-model-discovery.js";
 import { createPreparedEmbeddedPiSettingsManager } from "../pi-project-settings.js";
 import { createOpenClawCodingTools } from "../pi-tools.js";
 import { ensureRuntimePluginsLoaded } from "../runtime-plugins.js";
@@ -1098,6 +1103,10 @@ export async function compactEmbeddedPiSessionDirect(
         sandboxEnabled: !!sandbox?.enabled,
       });
 
+      // pi 0.8x gates prompt() on the runtime knowing the model's provider;
+      // inline-config and plugin-dynamic models need a minimal registration.
+      await ensureRuntimeAuthForModel(modelRegistry as DiscoveredModelRegistry, effectiveModel);
+
       const { session } = await createAgentSession({
         cwd: effectiveWorkspace,
         agentDir,
@@ -1114,6 +1123,10 @@ export async function compactEmbeddedPiSessionDirect(
         settingsManager,
         resourceLoader,
       });
+      // pi 0.82: per-call api keys reach a custom streamFunction only through
+      // the agent's getApiKey callback; wire it to the credential store the
+      // runtime keys are injected into.
+      installRuntimeApiKeyResolver(session.agent, authStorage as AuthProfilesCredentialStore);
       applySystemPromptOverrideToSession(session, systemPromptOverride());
       assertEngramSessionIsolation({
         agentId: sessionAgentId,
