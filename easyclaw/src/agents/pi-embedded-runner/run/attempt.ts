@@ -2137,6 +2137,17 @@ export async function runEmbeddedAttempt(
       tools: [...baseTools, ...(bundleMcpRuntime?.tools ?? []), ...(bundleLspRuntime?.tools ?? [])],
       canonicalPromptAvailable: engramPromptBuild?.canonicalPromptAvailable ?? false,
     });
+    // Dynamically loaded tools stay dispatchable but are kept out of the
+    // system prompt so a mid-session tools_load cannot rewrite the cached
+    // system segment (the tools_load result announces them instead).
+    const sessionLoadedToolNames = params.sessionKey
+      ? ((
+          getSessionEntry(
+            resolveStorePath(params.config?.session?.store, { agentId: sessionAgentId }),
+            params.sessionKey,
+          ) as { loadedTools?: string[] } | undefined
+        )?.loadedTools ?? [])
+      : [];
     const allowedToolNames = collectAllowedToolNames({
       tools: effectiveTools,
       clientTools,
@@ -2277,6 +2288,7 @@ export async function runEmbeddedAttempt(
           messageToolHints,
           sandboxInfo,
           tools: effectiveTools,
+          sessionLoadedToolNames,
           modelAliasLines: buildModelAliasLines(params.config),
           userTimezone,
           userTime,

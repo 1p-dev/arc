@@ -1039,6 +1039,10 @@ export async function compactEmbeddedPiSessionDirect(
           messageToolHints,
           sandboxInfo,
           tools: effectiveTools,
+          // Must mirror attempt.ts: the compaction prompt has to stay
+          // byte-identical to the run prompt or compaction requests miss cache.
+          sessionLoadedToolNames:
+            (headerSessionEntry as { loadedTools?: string[] } | undefined)?.loadedTools ?? [],
           modelAliasLines: buildModelAliasLines(params.config),
           userTimezone,
           userTime,

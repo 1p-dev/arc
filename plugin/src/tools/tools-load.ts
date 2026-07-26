@@ -565,6 +565,15 @@ export function createToolsLoadTool(
             )
           : { scheduled: false, remaining: bumpsRemaining(sessionKey), batched: false };
 
+        // Loaded tools are deliberately absent from the base system prompt
+        // (listing them there would rewrite the cached system segment on every
+        // load), so this result is the model's durable announcement of what
+        // just became available.
+        const nowAvailableLines = diff.added.map((name) => {
+          const summary = toolSummaryLine(getTool(name)?.description);
+          return summary ? `- ${name}: ${summary}` : `- ${name}`;
+        });
+
         return ok({
           loaded: diff.added,
           // pi 0.8x deferred tool loading: the runtime lifts this onto the
@@ -578,13 +587,31 @@ export function createToolsLoadTool(
           ...(unavailableTools.length ? { unavailableTools } : {}),
           ...(ownerOnlyBlocked.length ? { ownerOnlyBlocked } : {}),
           autoBump: bump,
-          message: bumpMessage(bump) + unavailNote + ownerOnlyNote,
+          message:
+            `Now available:\n${nowAvailableLines.join("\n")}\n\n` +
+            bumpMessage(bump) +
+            unavailNote +
+            ownerOnlyNote,
         });
       } catch (error) {
         return err("load_failed", (error as Error).message);
       }
     },
   };
+}
+
+/**
+ * First sentence of a tool description, capped, for the "Now available" list
+ * in the load result. The full description travels with the deferred tool
+ * schema, so this is orientation, not documentation.
+ */
+function toolSummaryLine(description: string | undefined): string | undefined {
+  const firstLine = description?.trim().split("\n", 1)[0]?.trim();
+  if (!firstLine) {
+    return undefined;
+  }
+  const sentence = firstLine.match(/^.*?[.!?](?:\s|$)/)?.[0]?.trim() ?? firstLine;
+  return sentence.length > 140 ? `${sentence.slice(0, 137)}...` : sentence;
 }
 
 function bumpMessage(bump: { scheduled: boolean; remaining: number; batched: boolean }): string {
