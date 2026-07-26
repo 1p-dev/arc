@@ -567,6 +567,10 @@ export function createToolsLoadTool(
 
         return ok({
           loaded: diff.added,
+          // pi 0.8x deferred tool loading: the runtime lifts this onto the
+          // ToolResultMessage so supporting Anthropic models declare the newly
+          // loaded tools with defer_loading and the cached prefix survives.
+          addedToolNames: diff.added,
           toolsets: acceptedToolsets,
           ...(diff.alreadyPresent.length ? { alreadyPresent: diff.alreadyPresent } : {}),
           ...(unknownTools.length ? { unknownTools } : {}),

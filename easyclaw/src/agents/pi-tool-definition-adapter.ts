@@ -61,6 +61,23 @@ function describeToolExecutionError(err: unknown): {
   return { message: String(err) };
 }
 
+// pi 0.8x deferred tool loading: a tool result may name tools that became
+// available from this transcript point (tools_load returns the loaded names).
+// The loop copies AgentToolResult.addedToolNames onto the ToolResultMessage,
+// which lets the Anthropic serializer declare those tools with defer_loading
+// and keep the cached prefix intact. Lift the field when a tool returns it in
+// a coerced (non-standard) result shape.
+function extractAddedToolNames(record: Record<string, unknown>): string[] | undefined {
+  const raw = record.addedToolNames;
+  if (!Array.isArray(raw)) {
+    return undefined;
+  }
+  const names = raw.filter(
+    (name): name is string => typeof name === "string" && name.trim().length > 0,
+  );
+  return names.length > 0 ? names : undefined;
+}
+
 function normalizeToolExecutionResult(params: {
   toolName: string;
   result: unknown;
@@ -74,7 +91,9 @@ function normalizeToolExecutionResult(params: {
     logDebug(`tools: ${toolName} returned non-standard result (missing content[]); coercing`);
     const details = "details" in record ? record.details : record;
     const safeDetails = details ?? { status: "ok", tool: toolName };
-    return payloadTextResult(safeDetails);
+    const coerced = payloadTextResult(safeDetails);
+    const addedToolNames = extractAddedToolNames(record);
+    return addedToolNames ? { ...coerced, addedToolNames } : coerced;
   }
   const safeDetails = result ?? { status: "ok", tool: toolName };
   return payloadTextResult(safeDetails);
