@@ -387,6 +387,13 @@ describe("operator-channel: safe reply correlation", () => {
   });
 
   it("returns a plain-reply candidate only when exactly one request is pending", async () => {
+    let message = 0;
+    setOperatorOutboundSender(async ({ target }) => ({
+      ok: true,
+      messageId: `outbound-${++message}`,
+      accountId: target.account,
+      conversationId: target.chat_id,
+    }));
     configureOperator({ telegram: { chat_id: "5551212", account: "main" } }, {
       default: ["telegram"],
     });
@@ -417,6 +424,12 @@ describe("operator-channel: safe reply correlation", () => {
   });
 
   it("rejects a configured conversation reached through the wrong account", async () => {
+    setOperatorOutboundSender(async ({ target }) => ({
+      ok: true,
+      messageId: "outbound-1",
+      accountId: target.account,
+      conversationId: target.chat_id,
+    }));
     configureOperator({ telegram: { chat_id: "5551212", account: "main" } }, {
       default: ["telegram"],
     });
@@ -434,7 +447,67 @@ describe("operator-channel: safe reply correlation", () => {
     ).toBeNull();
   });
 
+  it("isolates plain-reply candidates by delivered conversation", async () => {
+    let message = 0;
+    setOperatorOutboundSender(async ({ target }) => ({
+      ok: true,
+      messageId: `outbound-${++message}`,
+      accountId: target.account,
+      conversationId: target.chat_id,
+    }));
+    configureOperator({ telegram: { chat_id: "111", account: "main" } }, {
+      default: ["telegram"],
+    });
+    const first = await askOperator({
+      question: "approve first?",
+      source: { kind: "agent", agentId: "main" },
+    });
+    configureOperator({ telegram: { chat_id: "222", account: "main" } }, {
+      default: ["telegram"],
+    });
+    const second = await askOperator({
+      question: "approve second?",
+      source: { kind: "agent", agentId: "main" },
+    });
+    setOperatorConfigReader(() => ({
+      channels: {
+        telegram: [
+          { chat_id: "111", account: "main" },
+          { chat_id: "222", account: "main" },
+        ],
+      },
+      routing: { default: ["telegram"] },
+    }));
+
+    expect(
+      findSolePendingForChannelTarget({
+        channel: "telegram",
+        accountId: "main",
+        conversationId: "111",
+      })?.id,
+    ).toBe(first.requestId);
+    expect(
+      findSolePendingForChannelTarget({
+        channel: "telegram",
+        accountId: "main",
+        conversationId: "222",
+      })?.id,
+    ).toBe(second.requestId);
+    expect(
+      findSolePendingForChannelTarget({
+        channel: "telegram",
+        accountId: "main",
+        conversationId: "333",
+      }),
+    ).toBeNull();
+  });
+
   it("applies the same sole-reply observation to WhatsApp conversations", async () => {
+    setOperatorOutboundSender(async ({ target }) => ({
+      ok: true,
+      messageId: "outbound-1",
+      conversationId: target.jid,
+    }));
     configureOperator({ whatsapp: { jid: "447700900123@s.whatsapp.net" } }, {
       default: ["whatsapp"],
     });

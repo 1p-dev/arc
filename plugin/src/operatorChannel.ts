@@ -1225,20 +1225,24 @@ export function findSolePendingForChannelTarget(params: {
   if (!isConfiguredOperatorChannelTarget({ ...params, channel, conversationId })) return null;
 
   const ageCutoff = Date.now() - (params.maxAgeMs ?? 60 * 60 * 1000);
+  const accountId = params.accountId?.trim().toLowerCase() ?? "";
   const rows = getDb()
     .prepare(
-      "SELECT * FROM operator_requests WHERE status = 'pending' ORDER BY createdAt DESC LIMIT 50",
+      `SELECT DISTINCT r.*
+       FROM operator_request_deliveries d
+       JOIN operator_requests r ON r.id = d.requestId
+       WHERE d.channel = ?
+         AND d.accountId = ?
+         AND d.conversationId = ?
+         AND r.status = 'pending'
+         AND r.createdAt >= ?
+       ORDER BY r.createdAt DESC
+       LIMIT 50`,
     )
-    .all() as Row[];
-  const matches = rows
-    .map(rowToRequest)
-    .filter((request) => {
-      const createdMs = Date.parse(request.createdAt);
-      return (
-        (!Number.isFinite(createdMs) || createdMs >= ageCutoff) &&
-        request.channels.includes(channel)
-      );
-    });
+    .all(
+      ...sqlParams(channel, accountId, conversationId, new Date(ageCutoff).toISOString()),
+    ) as Row[];
+  const matches = rows.map(rowToRequest);
   return matches.length === 1 ? matches[0] : null;
 }
 
