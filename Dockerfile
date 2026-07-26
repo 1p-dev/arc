@@ -126,7 +126,8 @@ RUN pnpm canvas:a2ui:bundle || \
      echo "stub" > src/canvas-host/a2ui/.bundle.hash && \
      rm -rf vendor/a2ui apps/shared/OpenClawKit/Tools/CanvasA2UI)
 ARG BUILD_COMMIT
-RUN GIT_COMMIT="${BUILD_COMMIT}" pnpm build:docker
+RUN pnpm typecheck \
+    && GIT_COMMIT="${BUILD_COMMIT}" pnpm build:docker
 
 # Stamp the PLATFORM version over the sentinel version, matching how the
 # plugin/UI are versioned. CI passes BUILD_VERSION (the release tag), which

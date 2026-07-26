@@ -51,6 +51,15 @@ describe("Dockerfile", () => {
     expect(dockerfile).not.toContain("last-known-good-versions-with-downloads.json");
   });
 
+  it("type-checks EasyClaw before the release image build", async () => {
+    const dockerfile = await readFile(releaseDockerfilePath, "utf8");
+    const typecheckIndex = dockerfile.indexOf("RUN pnpm typecheck");
+    const buildIndex = dockerfile.indexOf('GIT_COMMIT="${BUILD_COMMIT}" pnpm build:docker');
+
+    expect(typecheckIndex).toBeGreaterThan(-1);
+    expect(buildIndex).toBeGreaterThan(typecheckIndex);
+  });
+
   it("prunes runtime dependencies after the build stage", async () => {
     const dockerfile = await readFile(dockerfilePath, "utf8");
     expect(dockerfile).toContain("FROM build AS runtime-assets");
