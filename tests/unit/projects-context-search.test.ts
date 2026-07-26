@@ -165,7 +165,7 @@ describe("agent context_search project scope", () => {
     expect(output).not.toContain("C:\\state");
   });
 
-  it("preserves path metadata for non-project skill hits", () => {
+  it("shows the logical name instead of the path for non-project skill hits", () => {
     const skill = {
       name: "shared-skill",
       description: "Shared skill.",
@@ -175,6 +175,6 @@ describe("agent context_search project scope", () => {
     };
 
     expect(publicSkillLocationFields(skill)).toEqual({ path: skill.path });
-    expect(formatSearchableSkillLocation(skill)).toBe(`shared-skill -> ${skill.path}`);
+    expect(formatSearchableSkillLocation(skill)).toBe("shared-skill");
   });
 });
