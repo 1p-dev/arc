@@ -201,7 +201,7 @@ export function createModelsTool(registrationCtx?: { sessionKey?: string }) {
     name: "models",
     label: "Models (list / switch / effort defaults)",
     description:
-      "The live model catalogue, this session's model switch, and instance-wide effort defaults. action=list (default): every model the instance can run, grouped by provider, with context window, reasoning flag, effort surface (`effort`: accepted thinking levels + catalogue default; `configuredEffort`: this model's resolved instance default; `current` carries this session's effective thinkingLevel, its override provenance, and fastMode), credential state, and the model THIS session is on; narrow with provider and/or search. Curated models also carry routing metadata: `capabilities` (role grades native|limited|unsupported -- KEY one is `agentic`: if `agentic` is `limited` the model canNOT reliably drive tool-using agent loops, so do not route autonomous work at it), `recommended`, `tokenUsage`, and `subscription`. Strongly prefer subscription models when routing or suggesting; non-subscription models bill per token and need explicit operator confirmation. action=switch changes only THIS session's model and/or thinkingLevel from the next run; use model='default' or thinkingLevel='default' to clear a session override. action=effort_defaults reads INSTANCE-WIDE global and per-model effort defaults. action=set_effort_default changes an INSTANCE-WIDE default: omit model for the global default, or pass provider/model for one model; thinkingLevel='default' clears that setting. Per-model defaults outrank the global default, while an explicit chat/session effort override outranks both. These actions do not change routing or the current session override. Use providers_info for account/plan detail and whoami for current identity.",
+      "The live model catalogue, this session's model switch, and instance-wide effort defaults. action=list (default): CONNECTED providers' models in full (grouped by provider) with context window, reasoning flag, effort surface (`effort`: accepted thinking levels + catalogue default; `configuredEffort`: this model's resolved instance default; `current` carries this session's effective thinkingLevel, its override provenance, and fastMode), credential state, and the model THIS session is on. Unconnected catalogue providers appear as modelCount summaries only; pass provider and/or search (or capabilities/usage filters) to expand them. Curated models also carry routing metadata: `capabilities` (role grades native|limited|unsupported -- KEY one is `agentic`: if `agentic` is `limited` the model canNOT reliably drive tool-using agent loops, so do not route autonomous work at it), `recommended`, `tokenUsage`, and `subscription`. Strongly prefer subscription models when routing or suggesting; non-subscription models bill per token and need explicit operator confirmation. action=switch changes only THIS session's model and/or thinkingLevel from the next run; use model='default' or thinkingLevel='default' to clear a session override. action=effort_defaults reads INSTANCE-WIDE global and per-model effort defaults. action=set_effort_default changes an INSTANCE-WIDE default: omit model for the global default, or pass provider/model for one model; thinkingLevel='default' clears that setting. Per-model defaults outrank the global default, while an explicit chat/session effort override outranks both. These actions do not change routing or the current session override. Use providers_info for account/plan detail and whoami for current identity.",
     parameters: {
       type: "object",
       properties: {
@@ -475,6 +475,13 @@ async function executeList(sessionKey: string, params: Record<string, unknown>) 
     sessionKey ? getResolvedSessionEffort(sessionKey) : Promise.resolve(null),
   ]);
   const connected = connectedProviderIds();
+  // Unfiltered list: full rows for CONNECTED providers only; the unconnected
+  // long tail (a thousand-plus catalogue models) collapses to per-provider
+  // counts. The full dump blew a ~400K-char tool result (~100K tokens) into
+  // the context for one "what models are available?" question. Any filter
+  // (provider/search/capabilities/usage) restores full rows for its matches.
+  const hasFilters =
+    !!providerFilter || !!needle || capabilityFilters.length > 0 || usageFilters.length > 0;
 
   // Group in catalogue order -- the curated ordering is deliberate.
   const groups = new Map<
@@ -512,6 +519,10 @@ async function executeList(sessionKey: string, params: Record<string, unknown>) 
       };
       groups.set(pid, group);
     }
+    if (!hasFilters && !group.connected) {
+      totalModels += 1;
+      continue;
+    }
     group.models.push({
       id: m.id,
       name: m.name ?? m.id,
@@ -544,6 +555,15 @@ async function executeList(sessionKey: string, params: Record<string, unknown>) 
     null;
 
   const notes: string[] = [];
+  if (!hasFilters) {
+    const summarised = [...groups.values()].filter((g) => !g.connected).length;
+    if (summarised > 0) {
+      notes.push(
+        `${summarised} unconnected provider(s) are summarised as modelCount only; ` +
+          "pass provider:'<id>' (or search/capabilities filters) to list their models.",
+      );
+    }
+  }
   if (totalModels === 0) {
     const available = [...new Set(catalog.map((m) => m.provider))].sort();
     notes.push(
@@ -565,7 +585,19 @@ async function executeList(sessionKey: string, params: Record<string, unknown>) 
           fastMode: usage?.fastMode ?? null,
         }
       : null,
-    providers: [...groups.values()],
+    providers: [...groups.values()].map((group) =>
+      group.models.length === 0 && !group.connected
+        ? {
+            provider: group.provider,
+            name: group.name,
+            vendor: group.vendor,
+            connected: false,
+            subscription: group.subscription,
+            modelCount: catalog.filter((m) => m.provider.toLowerCase() === group.provider.toLowerCase())
+              .length,
+          }
+        : group,
+    ),
     totalModels,
     note: notes.length > 0 ? notes.join(" ") : undefined,
   });
