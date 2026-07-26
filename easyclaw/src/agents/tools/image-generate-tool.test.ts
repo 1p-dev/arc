@@ -64,10 +64,20 @@ function stubImageGenerationProviders() {
 
 describe("createImageGenerateTool", () => {
   beforeEach(() => {
-    vi.stubEnv("OPENAI_API_KEY", "");
-    vi.stubEnv("OPENAI_API_KEYS", "");
-    vi.stubEnv("GEMINI_API_KEY", "");
-    vi.stubEnv("GEMINI_API_KEYS", "");
+    // Selection is auth-aware; blank every image-provider key so a dev
+    // machine's real env cannot change which providers count as connected.
+    for (const envVar of [
+      "OPENAI_API_KEY",
+      "OPENAI_API_KEYS",
+      "GEMINI_API_KEY",
+      "GEMINI_API_KEYS",
+      "GOOGLE_API_KEY",
+      "XAI_API_KEY",
+      "FAL_KEY",
+      "OPENROUTER_API_KEY",
+    ]) {
+      vi.stubEnv(envVar, "");
+    }
   });
 
   afterEach(() => {
@@ -258,6 +268,7 @@ describe("createImageGenerateTool", () => {
   });
 
   it("forwards reference images and inferred resolution for edit mode", async () => {
+    vi.stubEnv("GEMINI_API_KEY", "gemini-test");
     const generateImage = vi.spyOn(imageGenerationRuntime, "generateImage").mockResolvedValue({
       provider: "google",
       model: "gemini-3-pro-image",
@@ -324,6 +335,7 @@ describe("createImageGenerateTool", () => {
   });
 
   it("forwards explicit aspect ratio and supports up to 5 reference images", async () => {
+    vi.stubEnv("GEMINI_API_KEY", "gemini-test");
     const generateImage = vi.spyOn(imageGenerationRuntime, "generateImage").mockResolvedValue({
       provider: "google",
       model: "gemini-3-pro-image",
@@ -550,6 +562,7 @@ describe("createImageGenerateTool", () => {
   });
 
   it("rejects provider-specific edit limits before runtime", async () => {
+    vi.stubEnv("FAL_KEY", "fal-test");
     vi.spyOn(imageGenerationRuntime, "listRuntimeImageGenerationProviders").mockReturnValue([
       {
         id: "fal",
@@ -610,6 +623,7 @@ describe("createImageGenerateTool", () => {
   });
 
   it("rejects unsupported provider-specific edit aspect ratio overrides before runtime", async () => {
+    vi.stubEnv("FAL_KEY", "fal-test");
     vi.spyOn(imageGenerationRuntime, "listRuntimeImageGenerationProviders").mockReturnValue([
       {
         id: "fal",
@@ -671,5 +685,313 @@ describe("createImageGenerateTool", () => {
       }),
     ).rejects.toThrow("fal edit does not support aspectRatio overrides");
     expect(generateImage).not.toHaveBeenCalled();
+  });
+
+  it("routes around a configured-but-unkeyed default to a connected provider that supports the request", async () => {
+    // The reported bug: config pins openai (no key, no aspectRatio support)
+    // while google is keyed. aspectRatio with no pinned model must neither
+    // report "aspectRatio unsupported" nor "no API key" -- it must generate.
+    vi.stubEnv("GEMINI_API_KEY", "gemini-test");
+    const generateImage = vi.spyOn(imageGenerationRuntime, "generateImage").mockResolvedValue({
+      provider: "google",
+      model: "gemini-3.1-flash-image",
+      attempts: [],
+      images: [{ buffer: Buffer.from("png-out"), mimeType: "image/png", fileName: "out.png" }],
+    });
+    vi.spyOn(mediaStore, "saveMediaBuffer").mockResolvedValue({
+      path: "/tmp/out.png",
+      id: "out.png",
+      size: 7,
+      contentType: "image/png",
+    });
+
+    const tool = createImageGenerateTool({
+      config: {
+        agents: {
+          defaults: {
+            imageGenerationModel: {
+              primary: "openai/gpt-image-1",
+            },
+          },
+        },
+      },
+    });
+
+    const result = await tool.execute("call-reroute", {
+      prompt: "a wide landscape",
+      aspectRatio: "3:2",
+    });
+
+    expect(generateImage).toHaveBeenCalledWith(
+      expect.objectContaining({ aspectRatio: "3:2", modelOverride: undefined }),
+    );
+    const selection = (
+      result.details as {
+        selection: {
+          pinned: boolean;
+          candidates: string[];
+          excluded?: Array<{ ref: string; reason: string }>;
+        };
+      }
+    ).selection;
+    expect(selection.pinned).toBe(false);
+    // openai was excluded for capability, and the runtime chain leads with a
+    // provider that can actually honor aspectRatio.
+    expect(selection.candidates[0]).toBe("google/gemini-3.1-flash-image");
+    expect(selection.excluded).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ ref: "openai/gpt-image-1", reason: "unsupported-params" }),
+      ]),
+    );
+  });
+
+  it("reports the credential problem, never a parameter error, when no provider has a key", async () => {
+    const generateImage = vi.spyOn(imageGenerationRuntime, "generateImage");
+
+    const tool = createImageGenerateTool({
+      config: {
+        agents: {
+          defaults: {
+            imageGenerationModel: {
+              primary: "openai/gpt-image-1",
+            },
+          },
+        },
+      },
+    });
+
+    const result = await tool.execute("call-no-keys", {
+      prompt: "a wide landscape",
+      aspectRatio: "3:2",
+    });
+
+    expect(result).toMatchObject({
+      content: [
+        { type: "text", text: expect.stringContaining("Image generation is not configured") },
+      ],
+      details: { unconfigured: true },
+    });
+    expect((result.content[0] as { text: string }).text).not.toContain("aspectRatio");
+    expect(generateImage).not.toHaveBeenCalled();
+  });
+
+  it("explains what connected providers support when parameters fit none of them", async () => {
+    // Only openai is keyed; aspectRatio is requested. The parameter error is
+    // now legitimate (credentials are fine) and must say what openai takes.
+    vi.stubEnv("OPENAI_API_KEY", "openai-test");
+    const generateImage = vi.spyOn(imageGenerationRuntime, "generateImage");
+
+    const tool = createImageGenerateTool({
+      config: {
+        agents: {
+          defaults: {
+            imageGenerationModel: {
+              primary: "openai/gpt-image-1",
+            },
+          },
+        },
+      },
+    });
+
+    await expect(
+      tool.execute("call-openai-only-aspect", { prompt: "wide", aspectRatio: "3:2" }),
+    ).rejects.toThrow(/openai generate does not support aspectRatio overrides/);
+    await expect(
+      tool.execute("call-openai-only-aspect-2", { prompt: "wide", aspectRatio: "3:2" }),
+    ).rejects.toThrow(/openai supports size \(1024x1024, 1024x1536, 1536x1024\)/);
+    expect(generateImage).not.toHaveBeenCalled();
+  });
+
+  it("lets the runtime report the credential failure for a pinned unkeyed model instead of a parameter error", async () => {
+    // openai is pinned without fallback and has no key; google is keyed. The
+    // parameter must NOT be validated first (that hid the real cause), and the
+    // pinned model must not be silently substituted.
+    vi.stubEnv("GEMINI_API_KEY", "gemini-test");
+    const keyError = new Error(
+      'No API key found for provider "openai". You are authenticated with OpenAI Codex OAuth.',
+    );
+    const generateImage = vi
+      .spyOn(imageGenerationRuntime, "generateImage")
+      .mockRejectedValue(keyError);
+
+    const tool = createImageGenerateTool({
+      config: {
+        agents: {
+          defaults: {
+            imageGenerationModel: {
+              primary: "openai/gpt-image-1",
+            },
+          },
+        },
+      },
+    });
+
+    await expect(
+      tool.execute("call-pinned-unkeyed", {
+        prompt: "wide",
+        model: "openai/gpt-image-1",
+        aspectRatio: "3:2",
+      }),
+    ).rejects.toThrow(/No API key found for provider "openai"/);
+    expect(generateImage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        modelOverride: "openai/gpt-image-1",
+        allowFallback: false,
+        aspectRatio: "3:2",
+      }),
+    );
+  });
+
+  it("still validates parameters for a pinned model whose provider is keyed", async () => {
+    vi.stubEnv("OPENAI_API_KEY", "openai-test");
+    const generateImage = vi.spyOn(imageGenerationRuntime, "generateImage");
+
+    const tool = createImageGenerateTool({
+      config: {
+        agents: {
+          defaults: {
+            imageGenerationModel: {
+              primary: "openai/gpt-image-1",
+            },
+          },
+        },
+      },
+    });
+
+    await expect(
+      tool.execute("call-pinned-keyed-aspect", {
+        prompt: "wide",
+        model: "openai/gpt-image-1",
+        aspectRatio: "3:2",
+      }),
+    ).rejects.toThrow("openai generate does not support aspectRatio overrides.");
+    expect(generateImage).not.toHaveBeenCalled();
+  });
+
+  it("generates on an openai-only-keyed instance for servable requests (AC5 openai branch)", async () => {
+    vi.stubEnv("OPENAI_API_KEY", "openai-test");
+    const generateImage = vi.spyOn(imageGenerationRuntime, "generateImage").mockResolvedValue({
+      provider: "openai",
+      model: "gpt-image-1",
+      attempts: [],
+      images: [{ buffer: Buffer.from("png-out"), mimeType: "image/png", fileName: "out.png" }],
+    });
+    vi.spyOn(mediaStore, "saveMediaBuffer").mockResolvedValue({
+      path: "/tmp/out.png",
+      id: "out.png",
+      size: 7,
+      contentType: "image/png",
+    });
+
+    const tool = createImageGenerateTool({
+      config: {
+        agents: {
+          defaults: {
+            imageGenerationModel: {
+              primary: "openai/gpt-image-1",
+            },
+          },
+        },
+      },
+    });
+
+    const bare = await tool.execute("call-openai-only-bare", { prompt: "a cat" });
+    const sized = await tool.execute("call-openai-only-size", {
+      prompt: "a cat",
+      size: "1536x1024",
+    });
+    expect(generateImage).toHaveBeenCalledTimes(2);
+
+    for (const result of [bare, sized]) {
+      const selection = (result.details as { selection: { pinned: boolean; candidates: string[] } })
+        .selection;
+      expect(selection.pinned).toBe(false);
+      expect(selection.candidates[0]).toBe("openai/gpt-image-1");
+    }
+  });
+
+  it("leads with the parameter issue for a keyed custom connection, not a false credential error", async () => {
+    const generateImage = vi.spyOn(imageGenerationRuntime, "generateImage");
+
+    const tool = createImageGenerateTool({
+      config: {
+        models: {
+          providers: {
+            myhost: {
+              baseUrl: "https://myhost.example/v1",
+              models: [],
+              api: "openai-completions",
+              apiKey: "custom-test-key", // secret-scan-ok
+            },
+          },
+        },
+        agents: {
+          defaults: {
+            imageGenerationModel: {
+              primary: "myhost/img-x",
+            },
+          },
+        },
+      },
+    });
+
+    // The custom connection is keyed; only aspectRatio is unsupported. The
+    // old defect class inverted: this must NEVER claim "no provider has a
+    // key" / return the unconfigured result.
+    await expect(
+      tool.execute("call-custom-aspect", { prompt: "wide", aspectRatio: "3:2" }),
+    ).rejects.toThrow(/myhost generate does not support aspectRatio overrides/);
+    await expect(
+      tool.execute("call-custom-aspect-2", { prompt: "wide", aspectRatio: "3:2" }),
+    ).rejects.toThrow(/myhost supports size/);
+    expect(generateImage).not.toHaveBeenCalled();
+  });
+
+  it("passes host-dependent sizes through for pinned custom connections instead of enforcing an allowlist", async () => {
+    const generateImage = vi.spyOn(imageGenerationRuntime, "generateImage").mockResolvedValue({
+      provider: "myhost",
+      model: "dall-e-3",
+      attempts: [],
+      images: [{ buffer: Buffer.from("png-out"), mimeType: "image/png", fileName: "out.png" }],
+    });
+    vi.spyOn(mediaStore, "saveMediaBuffer").mockResolvedValue({
+      path: "/tmp/out.png",
+      id: "out.png",
+      size: 7,
+      contentType: "image/png",
+    });
+
+    const tool = createImageGenerateTool({
+      config: {
+        models: {
+          providers: {
+            myhost: {
+              baseUrl: "https://myhost.example/v1",
+              models: [],
+              api: "openai-completions",
+              apiKey: "custom-test-key", // secret-scan-ok
+            },
+          },
+        },
+        agents: {
+          defaults: {
+            imageGenerationModel: {
+              primary: "myhost/dall-e-3",
+            },
+          },
+        },
+      },
+    });
+
+    // 1792x1024 is valid for dall-e-3 hosts; the generic adapter passes size
+    // through verbatim, so no local allowlist may reject it.
+    await tool.execute("call-custom-size", {
+      prompt: "wide",
+      model: "myhost/dall-e-3",
+      size: "1792x1024",
+    });
+    expect(generateImage).toHaveBeenCalledWith(
+      expect.objectContaining({ modelOverride: "myhost/dall-e-3", size: "1792x1024" }),
+    );
   });
 });

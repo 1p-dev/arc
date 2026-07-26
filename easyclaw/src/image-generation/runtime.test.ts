@@ -10,11 +10,27 @@ let listRuntimeImageGenerationProviders: typeof import("./runtime.js").listRunti
 describe("image-generation runtime helpers", () => {
   afterEach(() => {
     setActivePluginRegistry(createEmptyPluginRegistry());
+    vi.unstubAllEnvs();
+    vi.restoreAllMocks();
   });
 
   beforeEach(async () => {
     vi.resetModules();
     ({ generateImage, listRuntimeImageGenerationProviders } = await import("./runtime.js"));
+    // Candidate planning is auth-aware; blank the image-provider keys so a dev
+    // machine's real env cannot change which providers count as connected.
+    for (const envVar of [
+      "OPENAI_API_KEY",
+      "OPENAI_API_KEYS",
+      "GEMINI_API_KEY",
+      "GEMINI_API_KEYS",
+      "GOOGLE_API_KEY",
+      "XAI_API_KEY",
+      "FAL_KEY",
+      "OPENROUTER_API_KEY",
+    ]) {
+      vi.stubEnv(envVar, "");
+    }
   });
 
   it("generates images through the active image-generation registry", async () => {
@@ -243,5 +259,342 @@ describe("image-generation runtime helpers", () => {
       allowFallback: true,
     });
     expect(result.provider).toBe("google");
+  });
+
+  it("falls through a configured-but-unkeyed default to a connected provider", async () => {
+    const pluginRegistry = createEmptyPluginRegistry();
+    const openaiGenerate = vi.fn(async () => {
+      throw new Error('No API key found for provider "openai".');
+    });
+    const googleGenerate = vi.fn(async () => ({
+      images: [{ buffer: Buffer.from("g"), mimeType: "image/png" }],
+      model: "gemini-test-1",
+    }));
+    pluginRegistry.imageGenerationProviders.push(
+      {
+        pluginId: "openai",
+        pluginName: "OpenAI",
+        source: "test",
+        provider: {
+          id: "openai",
+          defaultModel: "gpt-image-1",
+          capabilities: { generate: {}, edit: { enabled: false } },
+          generateImage: openaiGenerate,
+        },
+      },
+      {
+        pluginId: "google",
+        pluginName: "Google",
+        source: "test",
+        provider: {
+          id: "google",
+          defaultModel: "gemini-test-1",
+          capabilities: { generate: {}, edit: { enabled: false } },
+          generateImage: googleGenerate,
+        },
+      },
+    );
+    setActivePluginRegistry(pluginRegistry);
+    vi.stubEnv("GEMINI_API_KEY", "gemini-test");
+
+    // The configured default has no key; only google is connected. The bare
+    // request must still succeed instead of dying on openai's missing key.
+    const cfg = {
+      agents: { defaults: { imageGenerationModel: { primary: "openai/gpt-image-1" } } },
+    } as OpenClawConfig;
+
+    const result = await generateImage({ cfg, prompt: "draw a cat" });
+    expect(result.provider).toBe("google");
+    expect(googleGenerate).toHaveBeenCalledOnce();
+    // The unkeyed configured default was attempted and its credential failure
+    // recorded, so the substitution is visible, not silent.
+    expect(result.attempts).toHaveLength(1);
+    expect(result.attempts[0]).toMatchObject({ provider: "openai" });
+    expect(String(result.attempts[0]?.error)).toMatch(/API key/i);
+  });
+
+  it("skips providers that cannot honor requested parameters instead of generating wrong geometry", async () => {
+    const pluginRegistry = createEmptyPluginRegistry();
+    const openaiGenerate = vi.fn(async () => ({
+      images: [{ buffer: Buffer.from("o"), mimeType: "image/png" }],
+    }));
+    const googleGenerate = vi.fn(async () => ({
+      images: [{ buffer: Buffer.from("g"), mimeType: "image/png" }],
+    }));
+    pluginRegistry.imageGenerationProviders.push(
+      {
+        pluginId: "openai",
+        pluginName: "OpenAI",
+        source: "test",
+        provider: {
+          id: "openai",
+          defaultModel: "gpt-image-1",
+          capabilities: {
+            generate: { supportsSize: true, supportsAspectRatio: false },
+            edit: { enabled: false },
+          },
+          generateImage: openaiGenerate,
+        },
+      },
+      {
+        pluginId: "google",
+        pluginName: "Google",
+        source: "test",
+        provider: {
+          id: "google",
+          defaultModel: "gemini-test-1",
+          capabilities: {
+            generate: { supportsAspectRatio: true },
+            edit: { enabled: false },
+            geometry: { aspectRatios: ["1:1", "3:2"] },
+          },
+          generateImage: googleGenerate,
+        },
+      },
+    );
+    setActivePluginRegistry(pluginRegistry);
+    // BOTH providers are keyed: the exclusion under test is capability, not auth.
+    vi.stubEnv("OPENAI_API_KEY", "openai-test");
+    vi.stubEnv("GEMINI_API_KEY", "gemini-test");
+
+    const cfg = {
+      agents: { defaults: { imageGenerationModel: { primary: "openai/gpt-image-1" } } },
+    } as OpenClawConfig;
+
+    const result = await generateImage({ cfg, prompt: "draw a cat", aspectRatio: "3:2" });
+    expect(result.provider).toBe("google");
+    // openai ignores aspectRatio, so attempting it would have produced a square
+    // image silently -- it must not be called at all.
+    expect(openaiGenerate).not.toHaveBeenCalled();
+    expect(result.attempts).toEqual([]);
+  });
+
+  it("names the credential problem, not the parameters, when no provider has a usable key", async () => {
+    const pluginRegistry = createEmptyPluginRegistry();
+    pluginRegistry.imageGenerationProviders.push({
+      pluginId: "openai",
+      pluginName: "OpenAI",
+      source: "test",
+      provider: {
+        id: "openai",
+        defaultModel: "gpt-image-1",
+        capabilities: {
+          generate: { supportsSize: true, supportsAspectRatio: false },
+          edit: { enabled: false },
+        },
+        generateImage: async () => {
+          throw new Error("must not be reached");
+        },
+      },
+    });
+    setActivePluginRegistry(pluginRegistry);
+
+    const cfg = {
+      agents: { defaults: { imageGenerationModel: { primary: "openai/gpt-image-1" } } },
+    } as OpenClawConfig;
+
+    // aspectRatio is unsupported by openai AND openai has no key. The key
+    // problem must lead; the caller should never have to fix a parameter to
+    // discover a missing credential.
+    await expect(generateImage({ cfg, prompt: "draw a cat", aspectRatio: "3:2" })).rejects.toThrow(
+      /no image-generation provider has a usable api key/i,
+    );
+  });
+
+  it("keeps a pinned unkeyed provider's failure loud instead of substituting a connected one", async () => {
+    const pluginRegistry = createEmptyPluginRegistry();
+    const openaiGenerate = vi.fn(async () => {
+      throw new Error('No API key found for provider "openai".');
+    });
+    const googleGenerate = vi.fn(async () => ({
+      images: [{ buffer: Buffer.from("g"), mimeType: "image/png" }],
+    }));
+    pluginRegistry.imageGenerationProviders.push(
+      {
+        pluginId: "openai",
+        pluginName: "OpenAI",
+        source: "test",
+        provider: {
+          id: "openai",
+          defaultModel: "gpt-image-1",
+          capabilities: { generate: {}, edit: { enabled: false } },
+          generateImage: openaiGenerate,
+        },
+      },
+      {
+        pluginId: "google",
+        pluginName: "Google",
+        source: "test",
+        provider: {
+          id: "google",
+          defaultModel: "gemini-test-1",
+          capabilities: { generate: {}, edit: { enabled: false } },
+          generateImage: googleGenerate,
+        },
+      },
+    );
+    setActivePluginRegistry(pluginRegistry);
+    vi.stubEnv("GEMINI_API_KEY", "gemini-test");
+
+    await expect(
+      generateImage({
+        cfg: {} as OpenClawConfig,
+        prompt: "draw a cat",
+        modelOverride: "openai/gpt-image-1",
+      }),
+    ).rejects.toThrow('No API key found for provider "openai".');
+    expect(googleGenerate).not.toHaveBeenCalled();
+  });
+
+  it("serves via openai when it is the only keyed provider (AC5 openai branch)", async () => {
+    const pluginRegistry = createEmptyPluginRegistry();
+    const openaiGenerate = vi.fn(async () => ({
+      images: [{ buffer: Buffer.from("o"), mimeType: "image/png" }],
+      model: "gpt-image-1",
+    }));
+    pluginRegistry.imageGenerationProviders.push({
+      pluginId: "openai",
+      pluginName: "OpenAI",
+      source: "test",
+      provider: {
+        id: "openai",
+        defaultModel: "gpt-image-1",
+        capabilities: {
+          generate: { supportsSize: true },
+          edit: { enabled: false, maxCount: 0, maxInputImages: 0 },
+        },
+        generateImage: openaiGenerate,
+      },
+    });
+    setActivePluginRegistry(pluginRegistry);
+    vi.stubEnv("OPENAI_API_KEY", "openai-test");
+
+    const cfg = {
+      agents: { defaults: { imageGenerationModel: { primary: "openai/gpt-image-1" } } },
+    } as OpenClawConfig;
+
+    const result = await generateImage({ cfg, prompt: "draw a cat", size: "1536x1024" });
+    expect(result.provider).toBe("openai");
+    expect(openaiGenerate).toHaveBeenCalledOnce();
+    expect(result.attempts).toEqual([]);
+  });
+
+  it("does not widen a keyed configured chain: a primary failure surfaces instead of re-submitting elsewhere", async () => {
+    const pluginRegistry = createEmptyPluginRegistry();
+    const googleGenerate = vi.fn(async () => {
+      throw new Error("google refused this prompt (content policy)");
+    });
+    const openaiGenerate = vi.fn(async () => ({
+      images: [{ buffer: Buffer.from("o"), mimeType: "image/png" }],
+    }));
+    pluginRegistry.imageGenerationProviders.push(
+      {
+        pluginId: "google",
+        pluginName: "Google",
+        source: "test",
+        provider: {
+          id: "google",
+          defaultModel: "gemini-test-1",
+          capabilities: { generate: {}, edit: { enabled: false } },
+          generateImage: googleGenerate,
+        },
+      },
+      {
+        pluginId: "openai",
+        pluginName: "OpenAI",
+        source: "test",
+        provider: {
+          id: "openai",
+          defaultModel: "gpt-image-1",
+          capabilities: { generate: {}, edit: { enabled: false } },
+          generateImage: openaiGenerate,
+        },
+      },
+    );
+    setActivePluginRegistry(pluginRegistry);
+    // BOTH providers keyed; only google is configured. The operator's chain
+    // must keep its failure semantics -- no silent re-submission to openai.
+    vi.stubEnv("GEMINI_API_KEY", "gemini-test");
+    vi.stubEnv("OPENAI_API_KEY", "openai-test");
+
+    const cfg = {
+      agents: { defaults: { imageGenerationModel: { primary: "google/gemini-test-1" } } },
+    } as OpenClawConfig;
+
+    await expect(generateImage({ cfg, prompt: "draw a cat" })).rejects.toThrow(
+      "google refused this prompt (content policy)",
+    );
+    expect(openaiGenerate).not.toHaveBeenCalled();
+  });
+
+  it("reports the parameter issue, not a credential problem, for a keyed custom connection", async () => {
+    setActivePluginRegistry(createEmptyPluginRegistry());
+    const cfg = {
+      models: {
+        providers: {
+          myhost: {
+            baseUrl: "https://myhost.example/v1",
+            models: [],
+            api: "openai-completions",
+            apiKey: "custom-test-key", // secret-scan-ok
+          },
+        },
+      },
+      agents: { defaults: { imageGenerationModel: { primary: "myhost/img-x" } } },
+    } as OpenClawConfig;
+
+    // The custom connection IS keyed; only the parameter is wrong. The error
+    // must lead with the capability issue, never "no provider has a key".
+    await expect(generateImage({ cfg, prompt: "draw a cat", aspectRatio: "3:2" })).rejects.toThrow(
+      "myhost generate does not support aspectRatio overrides.",
+    );
+  });
+
+  it("does not exclude providers over an INFERRED resolution", async () => {
+    const pluginRegistry = createEmptyPluginRegistry();
+    const editGenerate = vi.fn(async () => ({
+      images: [{ buffer: Buffer.from("e"), mimeType: "image/png" }],
+    }));
+    pluginRegistry.imageGenerationProviders.push({
+      pluginId: "plugin-img",
+      pluginName: "Plugin Img",
+      source: "test",
+      provider: {
+        id: "plugin-img",
+        defaultModel: "img-v1",
+        // Edit-capable but declares no resolution support -- must stay
+        // eligible when the resolution was inferred, not caller-requested.
+        capabilities: { generate: {}, edit: { enabled: true, maxInputImages: 3 } },
+        generateImage: editGenerate,
+      },
+    });
+    setActivePluginRegistry(pluginRegistry);
+
+    const cfg = {
+      // Inline key makes plugin-img "connected", so the explicit-resolution
+      // control below yields the parameter error, not the credential one.
+      models: {
+        providers: {
+          "plugin-img": { baseUrl: "https://plugin-img.example/v1", models: [], apiKey: "k" },
+        },
+      },
+      agents: { defaults: { imageGenerationModel: { primary: "plugin-img/img-v1" } } },
+    } as OpenClawConfig;
+    const inputImages = [{ buffer: Buffer.from("ref"), mimeType: "image/png" }];
+
+    const result = await generateImage({
+      cfg,
+      prompt: "edit this",
+      resolution: "1K",
+      resolutionInferred: true,
+      inputImages,
+    });
+    expect(result.provider).toBe("plugin-img");
+
+    // Control: the SAME resolution requested explicitly is a real constraint
+    // and still excludes the provider.
+    await expect(
+      generateImage({ cfg, prompt: "edit this", resolution: "1K", inputImages }),
+    ).rejects.toThrow("plugin-img edit does not support resolution overrides.");
   });
 });

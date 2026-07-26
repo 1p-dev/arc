@@ -132,6 +132,49 @@ export function hasUsableCustomProviderApiKey(
   return Boolean(resolveUsableCustomProviderApiKey({ cfg, provider, env }));
 }
 
+/**
+ * Cheap availability check: does `provider` have SOME static credential source
+ * (env var, inline config key, keyless local/aws-sdk auth, or an auth
+ * profile)? Unlike resolveApiKeyForProvider this never refreshes OAuth tokens,
+ * never prompts a keychain, and only consults the auth-profile store when an
+ * agentDir is provided -- callers without one (tool factories, tests) stay
+ * env/config-only and deterministic. "Has auth" is not "auth works": a
+ * present-but-broken profile still counts here; real resolution decides at
+ * request time. Note profiles are matched by this provider id, so e.g. Codex
+ * OAuth (stored under "openai-codex") correctly does NOT count as auth for
+ * "openai".
+ */
+export function hasStaticProviderAuth(params: {
+  provider: string;
+  cfg?: OpenClawConfig;
+  agentDir?: string;
+}): boolean {
+  const authOverride = resolveProviderAuthOverride(params.cfg, params.provider);
+  if (authOverride === "aws-sdk") {
+    return true;
+  }
+  if (resolveEnvApiKey(params.provider)?.apiKey) {
+    return true;
+  }
+  if (resolveUsableCustomProviderApiKey({ cfg: params.cfg, provider: params.provider })) {
+    return true;
+  }
+  // Keyless-but-usable providers: local custom connections (llama.cpp, vLLM,
+  // LocalAI, ollama) synthesize an auth marker instead of needing a key.
+  if (resolveSyntheticLocalProviderAuth({ cfg: params.cfg, provider: params.provider })) {
+    return true;
+  }
+  if (authOverride === undefined && normalizeProviderId(params.provider) === "amazon-bedrock") {
+    return true;
+  }
+  const agentDir = params.agentDir?.trim();
+  if (!agentDir) {
+    return false;
+  }
+  const store = ensureAuthProfileStore(agentDir, { allowKeychainPrompt: false });
+  return listProfilesForProvider(store, params.provider).length > 0;
+}
+
 function resolveProviderAuthOverride(
   cfg: OpenClawConfig | undefined,
   provider: string,
