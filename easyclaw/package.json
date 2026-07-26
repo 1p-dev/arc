@@ -19,7 +19,8 @@
     "README-header.png",
     "README.md",
     "assets/",
-    "dist/"
+    "dist/",
+    "scripts/patch-pi-ai-oauth-urls.mjs"
   ],
   "type": "module",
   "main": "dist/index.js",
