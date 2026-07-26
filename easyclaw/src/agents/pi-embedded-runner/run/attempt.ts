@@ -3835,6 +3835,13 @@ export async function runEmbeddedAttempt(
                   (lastAssistant as { usage?: unknown } | undefined)?.usage as UsageLike,
                 ),
               ),
+              // Full final-sub-call usage trio. Per-turn cache figures must
+              // come from the LAST call only: each sub-call re-reports the
+              // cached prefix in cacheRead, so the summed totals above
+              // overstate it N-fold on tool-loop turns.
+              lastCallUsage: normalizeUsage(
+                (lastAssistant as { usage?: unknown } | undefined)?.usage as UsageLike,
+              ),
             },
             {
               agentId: hookAgentId,

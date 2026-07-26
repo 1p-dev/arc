@@ -54,7 +54,7 @@ export type TokenUsageTracking =
   | {
       supported: true;
       schemaVersion: typeof SESSION_USAGE_SCHEMA_VERSION;
-      /** Provider totals across every model call folded into the last completed reply. */
+      /** Last completed reply: prompt-side figures (input/cacheRead/cacheWrite) are the FINAL sub-call only (context truth); output is summed across the turn (generation truth). */
       lastTurn: TokenUsageTotals;
       /** Provider totals accumulated since the most recent compaction hook. */
       sinceCompaction: TokenUsageTotals & { turnCount: number };

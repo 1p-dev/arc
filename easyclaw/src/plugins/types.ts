@@ -1689,6 +1689,19 @@ export type PluginHookLlmOutputEvent = {
    * carried no usage.
    */
   lastCallPromptTokens?: number;
+  /**
+   * Full usage of the FINAL sub-call only. The per-turn session-index columns
+   * (`lastTurnInputTokens`/`lastTurnCacheReadTokens`/`lastTurnCacheWriteTokens`)
+   * must come from this trio, not from the summed `usage` above, for the same
+   * cached-prefix re-counting reason as `lastCallPromptTokens`.
+   */
+  lastCallUsage?: {
+    input?: number;
+    output?: number;
+    cacheRead?: number;
+    cacheWrite?: number;
+    total?: number;
+  };
 };
 
 // agent_end hook
