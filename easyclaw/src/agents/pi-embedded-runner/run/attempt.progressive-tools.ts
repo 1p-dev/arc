@@ -1,5 +1,5 @@
-import type { AgentMessage, StreamFn } from "@mariozechner/pi-agent-core";
-import type { AssistantMessageEventStream } from "@mariozechner/pi-ai";
+import type { AgentMessage, StreamFn } from "@earendil-works/pi-agent-core";
+import type { AssistantMessageEventStream } from "@earendil-works/pi-ai";
 
 const TOOL_CALL_BLOCK_TYPES = new Set(["toolCall", "toolUse", "functionCall"]);
 const TOOLS_LOAD_NAME = "tools_load";

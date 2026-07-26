@@ -5,7 +5,7 @@ import {
   type ExtensionFactory,
   type ResourceLoader,
   type SettingsManager,
-} from "@mariozechner/pi-coding-agent";
+} from "@earendil-works/pi-coding-agent";
 import { isEngramAgentId } from "../../engram/runtime-policy.js";
 
 class EngramResourceLoader implements ResourceLoader {

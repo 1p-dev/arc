@@ -29,8 +29,8 @@ const {
   discoverModelsMock,
 } = hoisted;
 
-vi.mock("@mariozechner/pi-ai", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@mariozechner/pi-ai")>();
+vi.mock("@earendil-works/pi-ai", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@earendil-works/pi-ai")>();
   return {
     ...actual,
     complete: completeMock,
@@ -67,8 +67,8 @@ let describeImageWithModel: typeof import("./image.js").describeImageWithModel;
 describe("describeImageWithModel", () => {
   beforeEach(async () => {
     vi.resetModules();
-    vi.doMock("@mariozechner/pi-ai", async (importOriginal) => {
-      const actual = await importOriginal<typeof import("@mariozechner/pi-ai")>();
+    vi.doMock("@earendil-works/pi-ai", async (importOriginal) => {
+      const actual = await importOriginal<typeof import("@earendil-works/pi-ai")>();
       return {
         ...actual,
         complete: completeMock,

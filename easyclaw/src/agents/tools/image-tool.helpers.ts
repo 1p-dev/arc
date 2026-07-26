@@ -1,4 +1,4 @@
-import type { AssistantMessage } from "@mariozechner/pi-ai";
+import type { AssistantMessage } from "@earendil-works/pi-ai";
 import type { OpenClawConfig } from "../../config/config.js";
 import { MINIMAX_VLM_MODEL_ID } from "../minimax-vlm.js";
 import { extractAssistantText } from "../pi-embedded-utils.js";

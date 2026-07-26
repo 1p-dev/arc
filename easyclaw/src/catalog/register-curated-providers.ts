@@ -21,7 +21,7 @@
 // non-curated built-ins via the easy-models suppress hooks. Off-menu pins are
 // healed by model-routing-check and the model-fallback chain.
 
-import type { ModelRegistry as PiModelRegistry } from "@mariozechner/pi-coding-agent";
+import type { ModelRegistry as PiModelRegistry } from "@earendil-works/pi-coding-agent";
 import { CURATED, toModelDefinition, type CuratedModel } from "./curated-models.js";
 
 type ProviderConfigInput = Parameters<PiModelRegistry["registerProvider"]>[1];

@@ -1,4 +1,4 @@
-import type { AgentEvent } from "@mariozechner/pi-agent-core";
+import type { AgentEvent } from "@earendil-works/pi-agent-core";
 import { appendSystemEntry } from "../gateway/system-entry.js";
 import { emitAgentEvent } from "../infra/agent-events.js";
 import {

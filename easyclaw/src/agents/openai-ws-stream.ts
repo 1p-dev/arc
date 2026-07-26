@@ -22,8 +22,8 @@
  */
 
 import { randomUUID } from "node:crypto";
-import type { StreamFn } from "@mariozechner/pi-agent-core";
-import * as piAi from "@mariozechner/pi-ai";
+import type { StreamFn } from "@earendil-works/pi-agent-core";
+import * as piAi from "@earendil-works/pi-ai";
 import type {
   AssistantMessage,
   AssistantMessageEvent,
@@ -33,7 +33,7 @@ import type {
   StopReason,
   TextContent,
   ToolCall,
-} from "@mariozechner/pi-ai";
+} from "@earendil-works/pi-ai";
 import {
   OpenAIWebSocketManager,
   type ContentPart,

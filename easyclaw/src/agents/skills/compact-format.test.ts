@@ -1,5 +1,5 @@
 import os from "node:os";
-import { formatSkillsForPrompt, type Skill } from "@mariozechner/pi-coding-agent";
+import { formatSkillsForPrompt, type Skill } from "@earendil-works/pi-coding-agent";
 import { describe, expect, it } from "vitest";
 import type { SkillEntry } from "./types.js";
 import {

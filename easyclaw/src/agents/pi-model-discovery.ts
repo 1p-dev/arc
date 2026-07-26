@@ -1,10 +1,10 @@
 import fs from "node:fs";
 import path from "node:path";
-import * as PiCodingAgent from "@mariozechner/pi-coding-agent";
+import * as PiCodingAgent from "@earendil-works/pi-coding-agent";
 import type {
   AuthStorage as PiAuthStorage,
   ModelRegistry as PiModelRegistry,
-} from "@mariozechner/pi-coding-agent";
+} from "@earendil-works/pi-coding-agent";
 import { registerCuratedProviders } from "../catalog/register-curated-providers.js";
 import { resolveStateDir } from "../config/paths.js";
 import { ensureAuthProfileStore } from "./auth-profiles.js";

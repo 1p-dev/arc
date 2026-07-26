@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
-import type { Agent } from "@mariozechner/pi-agent-core";
-import type { SessionManager } from "@mariozechner/pi-coding-agent";
+import type { Agent } from "@earendil-works/pi-agent-core";
+import type { SessionManager } from "@earendil-works/pi-coding-agent";
 import { resolveSessionLane } from "../agents/pi-embedded-runner/lanes.js";
 import {
   ensureSessionTranscriptHeader,

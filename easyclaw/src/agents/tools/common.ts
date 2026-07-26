@@ -1,4 +1,4 @@
-import type { AgentTool, AgentToolResult } from "@mariozechner/pi-agent-core";
+import type { AgentTool, AgentToolResult } from "@earendil-works/pi-agent-core";
 import { createAgentProtectedPathPolicy } from "../../infra/agent-protected-path.js";
 import { getDefaultMediaLocalRoots } from "../../media/local-roots.js";
 import { detectMime } from "../../media/mime.js";

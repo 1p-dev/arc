@@ -1,4 +1,4 @@
-import { codingTools, readTool } from "@mariozechner/pi-coding-agent";
+import { codingTools, readTool } from "@earendil-works/pi-coding-agent";
 import type { OpenClawConfig } from "../config/config.js";
 import type { ModelCompatConfig } from "../config/types.models.js";
 import type { ToolLoopDetectionConfig } from "../config/types.tools.js";

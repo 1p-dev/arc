@@ -17,7 +17,7 @@
  * merge any consecutive user-role messages per provider.
  */
 
-import type { SessionManager } from "@mariozechner/pi-coding-agent";
+import type { SessionManager } from "@earendil-works/pi-coding-agent";
 import { buildGatewayInjectedAssistantMessage } from "../../../gateway/server-methods/chat-transcript-inject.js";
 import {
   normalizeSystemEntryMeta,

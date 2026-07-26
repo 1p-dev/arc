@@ -1,5 +1,5 @@
-import type { Agent } from "@mariozechner/pi-agent-core";
-import type { SessionManager } from "@mariozechner/pi-coding-agent";
+import type { Agent } from "@earendil-works/pi-agent-core";
+import type { SessionManager } from "@earendil-works/pi-coding-agent";
 import {
   appendSystemEntryToSessionManager,
   appendSystemEntryToTranscript,

@@ -1,4 +1,4 @@
-import { streamSimpleOpenAICompletions, type Model } from "@mariozechner/pi-ai";
+import { streamSimpleOpenAICompletions, type Model } from "@earendil-works/pi-ai";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { withFetchPreconnect } from "../test-utils/fetch-mock.js";
 import type { AuthProfileStore } from "./auth-profiles.js";

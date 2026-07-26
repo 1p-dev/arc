@@ -1,4 +1,4 @@
-import { type Context, complete } from "@mariozechner/pi-ai";
+import { type Context, complete } from "@earendil-works/pi-ai";
 import { Type } from "@sinclair/typebox";
 import { curatedMediaFallbackChain } from "../../catalog/curated-models.js";
 import type { OpenClawConfig } from "../../config/config.js";

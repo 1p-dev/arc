@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { SessionManager } from "@mariozechner/pi-coding-agent";
+import { SessionManager } from "@earendil-works/pi-coding-agent";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createEasySessionTranscriptHeader } from "../config/sessions/transcript-header.js";
 import { appendTranscriptMessage } from "./session-transcript.js";
