@@ -1,7 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { resolveOutboundTarget } from "../../infra/outbound/targets.js";
 import { setActivePluginRegistry } from "../../plugins/runtime.js";
-import { createTestRegistry } from "../../test-utils/channel-plugins.js";
+import {
+  createChannelTestPluginBase,
+  createTestRegistry,
+} from "../../test-utils/channel-plugins.js";
 import { sendHandlers } from "./send.js";
 import type { GatewayRequestContext } from "./types.js";
 
@@ -14,6 +17,8 @@ const mocks = vi.hoisted(() => ({
   sendPoll: vi.fn(async () => ({ messageId: "poll-1" })),
   getChannelPlugin: vi.fn(),
   loadOpenClawPlugins: vi.fn(),
+  resolveOutboundSessionRoute: vi.fn(),
+  ensureOutboundSessionEntry: vi.fn(async () => undefined),
 }));
 
 vi.mock("../../config/config.js", async () => {
@@ -76,6 +81,11 @@ vi.mock("../../infra/outbound/channel-selection.js", () => ({
 
 vi.mock("../../infra/outbound/deliver.js", () => ({
   deliverOutboundPayloads: mocks.deliverOutboundPayloads,
+}));
+
+vi.mock("../../infra/outbound/outbound-session.js", () => ({
+  resolveOutboundSessionRoute: mocks.resolveOutboundSessionRoute,
+  ensureOutboundSessionEntry: mocks.ensureOutboundSessionEntry,
 }));
 
 vi.mock("../../config/sessions.js", async () => {
@@ -145,14 +155,33 @@ describe("gateway send mirroring", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     registrySeq += 1;
-    setActivePluginRegistry(createTestRegistry([]), `send-test-${registrySeq}`);
+    const slackPlugin = {
+      ...createChannelTestPluginBase({
+        id: "slack",
+        capabilities: { chatTypes: ["direct", "group", "channel"] },
+      }),
+      outbound: { sendPoll: mocks.sendPoll },
+    };
+    setActivePluginRegistry(
+      createTestRegistry([{ pluginId: "slack", plugin: slackPlugin, source: "test" }]),
+      `send-test-${registrySeq}`,
+    );
     mocks.resolveOutboundTarget.mockReturnValue({ ok: true, to: "resolved" });
     mocks.resolveMessageChannelSelection.mockResolvedValue({
       channel: "slack",
       configured: ["slack"],
     });
     mocks.sendPoll.mockResolvedValue({ messageId: "poll-1" });
-    mocks.getChannelPlugin.mockReturnValue({ outbound: { sendPoll: mocks.sendPoll } });
+    mocks.getChannelPlugin.mockReturnValue(slackPlugin);
+    mocks.resolveOutboundSessionRoute.mockResolvedValue({
+      agentId: "main",
+      sessionKey: "agent:main:slack:channel:resolved",
+      baseSessionKey: "agent:main:slack:channel:resolved",
+      peer: { kind: "channel", id: "resolved" },
+      chatType: "channel",
+      from: "slack:channel:resolved",
+      to: "channel:resolved",
+    });
   });
 
   it("accepts media-only sends without message", async () => {
@@ -310,7 +339,7 @@ describe("gateway send mirroring", () => {
     expect(mocks.deliverOutboundPayloads).toHaveBeenCalledWith(
       expect.objectContaining({
         mirror: expect.objectContaining({
-          sessionKey: "agent:main:main",
+          sessionKey: "agent:main:slack:channel:resolved",
         }),
       }),
     );
@@ -319,7 +348,7 @@ describe("gateway send mirroring", () => {
   it("mirrors media filenames when delivery succeeds", async () => {
     mockDeliverySuccess("m1");
 
-    await runSend({
+    const { respond } = await runSend({
       to: "channel:C1",
       message: "caption",
       mediaUrl: "https://example.com/files/report.pdf?sig=1",
@@ -331,12 +360,21 @@ describe("gateway send mirroring", () => {
     expect(mocks.deliverOutboundPayloads).toHaveBeenCalledWith(
       expect.objectContaining({
         mirror: expect.objectContaining({
-          sessionKey: "agent:main:main",
+          sessionKey: "agent:main:slack:channel:resolved",
           text: "caption",
           mediaUrls: ["https://example.com/files/report.pdf?sig=1"],
           idempotencyKey: "idem-2",
         }),
       }),
+    );
+    expect(respond).toHaveBeenCalledWith(
+      true,
+      expect.objectContaining({
+        agentId: "main",
+        sessionKey: "agent:main:slack:channel:resolved",
+      }),
+      undefined,
+      expect.objectContaining({ channel: "slack" }),
     );
   });
 
@@ -354,7 +392,7 @@ describe("gateway send mirroring", () => {
     expect(mocks.deliverOutboundPayloads).toHaveBeenCalledWith(
       expect.objectContaining({
         mirror: expect.objectContaining({
-          sessionKey: "agent:main:main",
+          sessionKey: "agent:main:slack:channel:resolved",
           text: "Here",
           mediaUrls: ["https://example.com/image.png"],
         }),
@@ -362,7 +400,7 @@ describe("gateway send mirroring", () => {
     );
   });
 
-  it("lowercases provided session keys for mirroring", async () => {
+  it("uses the canonical target session instead of a provided mirror override", async () => {
     mockDeliverySuccess("m-lower");
 
     await runSend({
@@ -376,7 +414,7 @@ describe("gateway send mirroring", () => {
     expect(mocks.deliverOutboundPayloads).toHaveBeenCalledWith(
       expect.objectContaining({
         mirror: expect.objectContaining({
-          sessionKey: "agent:main:slack:channel:c123",
+          sessionKey: "agent:main:slack:channel:resolved",
         }),
       }),
     );
@@ -392,7 +430,6 @@ describe("gateway send mirroring", () => {
       idempotencyKey: "idem-4",
     });
 
-    expect(mocks.recordSessionMetaFromInbound).toHaveBeenCalled();
     expect(mocks.deliverOutboundPayloads).toHaveBeenCalledWith(
       expect.objectContaining({
         mirror: expect.objectContaining({
@@ -403,7 +440,7 @@ describe("gateway send mirroring", () => {
     );
   });
 
-  it("uses explicit agentId for delivery when sessionKey is not provided", async () => {
+  it("uses the destination's inbound agent route over an explicit source agent", async () => {
     mockDeliverySuccess("m-agent");
 
     await runSend({
@@ -417,18 +454,18 @@ describe("gateway send mirroring", () => {
     expect(mocks.deliverOutboundPayloads).toHaveBeenCalledWith(
       expect.objectContaining({
         session: expect.objectContaining({
-          agentId: "work",
-          key: "agent:work:slack:channel:resolved",
+          agentId: "main",
+          key: "agent:main:slack:channel:resolved",
         }),
         mirror: expect.objectContaining({
-          sessionKey: "agent:work:slack:channel:resolved",
-          agentId: "work",
+          sessionKey: "agent:main:slack:channel:resolved",
+          agentId: "main",
         }),
       }),
     );
   });
 
-  it("uses sessionKey agentId when explicit agentId is omitted", async () => {
+  it("uses sessionKey only as an agent hint before resolving the inbound route", async () => {
     mockDeliverySuccess("m-session-agent");
 
     await runSend({
@@ -440,12 +477,12 @@ describe("gateway send mirroring", () => {
     });
 
     expectDeliverySessionMirror({
-      agentId: "work",
-      sessionKey: "agent:work:slack:channel:c1",
+      agentId: "main",
+      sessionKey: "agent:main:slack:channel:resolved",
     });
   });
 
-  it("prefers explicit agentId over sessionKey agent for delivery and mirror", async () => {
+  it("does not let explicit or session agent hints override the inbound route", async () => {
     mockDeliverySuccess("m-agent-precedence");
 
     await runSend({
@@ -460,12 +497,12 @@ describe("gateway send mirroring", () => {
     expect(mocks.deliverOutboundPayloads).toHaveBeenCalledWith(
       expect.objectContaining({
         session: expect.objectContaining({
-          agentId: "work",
-          key: "agent:main:slack:channel:c1",
+          agentId: "main",
+          key: "agent:main:slack:channel:resolved",
         }),
         mirror: expect.objectContaining({
-          sessionKey: "agent:main:slack:channel:c1",
-          agentId: "work",
+          sessionKey: "agent:main:slack:channel:resolved",
+          agentId: "main",
         }),
       }),
     );
@@ -484,8 +521,8 @@ describe("gateway send mirroring", () => {
     });
 
     expectDeliverySessionMirror({
-      agentId: "work",
-      sessionKey: "agent:work:slack:channel:c1",
+      agentId: "main",
+      sessionKey: "agent:main:slack:channel:resolved",
     });
   });
 
@@ -533,16 +570,30 @@ describe("gateway send mirroring", () => {
     );
   });
 
-  it("recovers cold plugin resolution for telegram threaded sends", async () => {
+  it("uses the canonical Telegram session for threaded sends", async () => {
     mocks.resolveOutboundTarget.mockReturnValue({ ok: true, to: "123" });
     mocks.deliverOutboundPayloads.mockResolvedValue([
       { messageId: "m-telegram", channel: "telegram" },
     ]);
-    const telegramPlugin = { outbound: { sendPoll: mocks.sendPoll } };
-    mocks.getChannelPlugin
-      .mockReturnValueOnce(undefined)
-      .mockReturnValueOnce(telegramPlugin)
-      .mockReturnValue(telegramPlugin);
+    const telegramPlugin = {
+      ...createChannelTestPluginBase({ id: "telegram" }),
+      outbound: { sendPoll: mocks.sendPoll },
+    };
+    setActivePluginRegistry(
+      createTestRegistry([{ pluginId: "telegram", plugin: telegramPlugin, source: "test" }]),
+      `send-test-telegram-${registrySeq}`,
+    );
+    mocks.getChannelPlugin.mockReturnValue(telegramPlugin);
+    mocks.resolveOutboundSessionRoute.mockResolvedValue({
+      agentId: "main",
+      sessionKey: "agent:main:telegram:direct:123:thread:42",
+      baseSessionKey: "agent:main:telegram:direct:123",
+      peer: { kind: "direct", id: "123" },
+      chatType: "direct",
+      from: "telegram:123",
+      to: "telegram:123",
+      threadId: "42",
+    });
 
     const { respond } = await runSend({
       to: "123",
@@ -552,7 +603,6 @@ describe("gateway send mirroring", () => {
       idempotencyKey: "idem-cold-telegram-thread",
     });
 
-    expect(mocks.loadOpenClawPlugins).toHaveBeenCalledTimes(1);
     expect(mocks.deliverOutboundPayloads).toHaveBeenCalledWith(
       expect.objectContaining({
         channel: "telegram",

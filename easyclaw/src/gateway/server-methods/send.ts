@@ -229,31 +229,34 @@ export const sendHandlers: GatewayRequestHandlers = {
           : undefined;
         const defaultAgentId = resolveSessionAgentId({ config: cfg });
         const effectiveAgentId = explicitAgentId ?? sessionAgentId ?? defaultAgentId;
-        // If callers omit sessionKey, derive a target session key from the outbound route.
-        const derivedRoute = !providedSessionKey
-          ? await resolveOutboundSessionRoute({
-              cfg,
-              channel,
-              agentId: effectiveAgentId,
-              accountId,
-              target: deliveryTarget,
-              resolvedTarget: idLikeTarget,
-              threadId,
-            })
-          : null;
-        if (derivedRoute) {
-          await ensureOutboundSessionEntry({
-            cfg,
-            agentId: derivedRoute.agentId ?? effectiveAgentId,
-            channel,
-            accountId,
-            route: derivedRoute,
-          });
+        // A human-visible outbound message always belongs to the same canonical
+        // channel session that a future inbound message will use. A supplied
+        // sessionKey remains an agent-selection hint for older callers, but it
+        // must not redirect the transcript mirror into a different conversation.
+        const route = await resolveOutboundSessionRoute({
+          cfg,
+          channel,
+          agentId: effectiveAgentId,
+          accountId,
+          target: deliveryTarget,
+          resolvedTarget: idLikeTarget,
+          threadId,
+        });
+        if (!route) {
+          throw new Error(`Unable to resolve the ${channel} conversation for ${deliveryTarget}`);
         }
+        const routeAgentId = route.agentId ?? effectiveAgentId;
+        await ensureOutboundSessionEntry({
+          cfg,
+          agentId: routeAgentId,
+          channel,
+          accountId,
+          route,
+        });
         const outboundSession = buildOutboundSessionContext({
           cfg,
-          agentId: effectiveAgentId,
-          sessionKey: providedSessionKey ?? derivedRoute?.sessionKey,
+          agentId: routeAgentId,
+          sessionKey: route.sessionKey,
         });
         const results = await deliverOutboundPayloads({
           cfg,
@@ -265,23 +268,13 @@ export const sendHandlers: GatewayRequestHandlers = {
           gifPlayback: request.gifPlayback,
           threadId: threadId ?? null,
           deps: outboundDeps,
-          mirror: providedSessionKey
-            ? {
-                sessionKey: providedSessionKey,
-                agentId: effectiveAgentId,
-                text: mirrorText || message,
-                mediaUrls: mirrorMediaUrls.length > 0 ? mirrorMediaUrls : undefined,
-                idempotencyKey: idem,
-              }
-            : derivedRoute
-              ? {
-                  sessionKey: derivedRoute.sessionKey,
-                  agentId: derivedRoute.agentId ?? effectiveAgentId,
-                  text: mirrorText || message,
-                  mediaUrls: mirrorMediaUrls.length > 0 ? mirrorMediaUrls : undefined,
-                  idempotencyKey: idem,
-                }
-              : undefined,
+          mirror: {
+            sessionKey: route.sessionKey,
+            agentId: routeAgentId,
+            text: mirrorText || message,
+            mediaUrls: mirrorMediaUrls.length > 0 ? mirrorMediaUrls : undefined,
+            idempotencyKey: idem,
+          },
         });
 
         const result = results.at(-1);
@@ -292,6 +285,8 @@ export const sendHandlers: GatewayRequestHandlers = {
           runId: idem,
           messageId: result.messageId,
           channel,
+          agentId: routeAgentId,
+          sessionKey: route.sessionKey,
         };
         if ("chatId" in result) {
           payload.chatId = result.chatId;
