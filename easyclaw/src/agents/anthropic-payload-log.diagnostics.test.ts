@@ -27,10 +27,14 @@ async function capturePayload(
   payload: Record<string, unknown>,
 ): Promise<unknown> {
   let sent: unknown;
-  const fakeStream: StreamFn = (async (_model, _context, options) => {
-    sent = await options?.onPayload?.(payload, MODEL as never);
+  const fakeStream = (async (
+    _model: unknown,
+    _context: unknown,
+    options?: { onPayload?: (payload: unknown, model: unknown) => unknown },
+  ) => {
+    sent = await options?.onPayload?.(payload, MODEL);
     return {} as never;
-  }) as never;
+  }) as unknown as StreamFn;
   await logger.wrapStreamFn(fakeStream)(MODEL as never, { messages: [] } as never, {});
   return sent;
 }
