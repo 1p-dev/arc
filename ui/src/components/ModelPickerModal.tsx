@@ -133,10 +133,9 @@ export function formatContextWindow(n: number | undefined): string {
 
 /** Higher = shown first. Tested against model id and name. */
 const TIER_HINTS: [RegExp, number][] = [
-  // Anthropic family (by tier). Fable is Mythos-class — the tier above Opus —
-  // so it must outrank opus(100) or it falls through to the reasoning default
-  // (70) and sorts below Haiku despite being the newest flagship.
-  [/fable/i, 110],
+  // Anthropic family. Fable shares the Opus tier, then its release date puts
+  // it directly after Opus 5 and ahead of Opus 4.8.
+  [/fable/i, 100],
   [/opus/i, 100],
   [/sonnet/i, 90],
   [/haiku/i, 80],

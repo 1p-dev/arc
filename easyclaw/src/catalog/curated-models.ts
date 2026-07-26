@@ -360,14 +360,43 @@ export function toModelDefinition(m: CuratedModel): CuratedModelDefinition {
 // the tier above Opus) is published at $10/$50 in/out. Cache reads are 0.1x
 // input. Every curated Anthropic model uses the one-hour cache policy below,
 // whose writes are 2x input.
-// ORDER: Fable leads by capability, then the recommended Opus 5, Opus 4.8,
-// Sonnets and Haiku. This is PRESENTATION only; `recommended` owns routing and
+// ORDER: the recommended Opus 5 leads, followed by Fable, Opus 4.8, Sonnets
+// and Haiku. This is PRESENTATION only; `recommended` owns routing and
 // provider defaults.
 const ANTHROPIC: CuratedModel[] = [
-  // Re-enabled 2026-07-01 (operator decision; was parked in DISABLED). Leads the
-  // list as the most capable model, but is deliberately NOT `recommended`: 2x
-  // Opus pricing must not become the silent default -- Fable is selectable +
-  // routable (e.g. the smart-jobs fallback chain) for work that earns it.
+  {
+    id: "claude-opus-5",
+    name: "Claude Opus 5",
+    recommended: true,
+    provider: "anthropic",
+    api: "anthropic-messages",
+    params: { cache_control: { type: "ephemeral", ttl: "1h" } },
+    reasoning: true,
+    input: ["text", "image", "document"],
+    cost: { input: 5, output: 25, cacheRead: 0.5, cacheWrite: 10 },
+    contextWindow: 1_000_000,
+    maxTokens: 128_000,
+    releasedAt: "2026-07-24",
+    tokenUsage: "high",
+    tagline: "Flagship Claude for complex agentic coding and enterprise work",
+    description:
+      "Claude Opus 5 (24 Jul 2026): Anthropic's latest Opus, a step-change over Opus 4.8 for deep reasoning, long-horizon agentic coding, tool use and vision. It has a 1M-token context, 128K output cap and adaptive thinking on by default. It converts additional effort through max into stronger results while retaining Opus 4.8's $5/$25 per 1M token pricing.",
+    capabilities: { coding: "native", reasoning: "native" },
+    // Thinking is on by default. It can be disabled only through high effort;
+    // xhigh and max require thinking to remain enabled.
+    effort: {
+      levels: ["off", "low", "medium", "high", "xhigh", "max", "adaptive"],
+      native: "adaptive",
+      default: "medium",
+      adaptive: true,
+      toggles: { fast: true },
+      note: "Thinking is on by default; disabling it is limited to high effort or below.",
+    },
+    systemRoleMessages: true,
+  },
+  // Re-enabled 2026-07-01 (operator decision; was parked in DISABLED). It is
+  // deliberately NOT `recommended`: 2x Opus pricing must not become the silent
+  // default. Fable remains selectable and routable for work that earns it.
   {
     id: "claude-fable-5",
     name: "Claude Fable 5",
@@ -397,36 +426,6 @@ const ANTHROPIC: CuratedModel[] = [
       default: "medium",
       adaptive: true,
       note: "Always thinks — reasoning cannot be switched off.",
-    },
-    systemRoleMessages: true,
-  },
-  {
-    id: "claude-opus-5",
-    name: "Claude Opus 5",
-    recommended: true,
-    provider: "anthropic",
-    api: "anthropic-messages",
-    params: { cache_control: { type: "ephemeral", ttl: "1h" } },
-    reasoning: true,
-    input: ["text", "image", "document"],
-    cost: { input: 5, output: 25, cacheRead: 0.5, cacheWrite: 10 },
-    contextWindow: 1_000_000,
-    maxTokens: 128_000,
-    releasedAt: "2026-07-24",
-    tokenUsage: "high",
-    tagline: "Flagship Claude for complex agentic coding and enterprise work",
-    description:
-      "Claude Opus 5 (24 Jul 2026): Anthropic's latest Opus, a step-change over Opus 4.8 for deep reasoning, long-horizon agentic coding, tool use and vision. It has a 1M-token context, 128K output cap and adaptive thinking on by default. It converts additional effort through max into stronger results while retaining Opus 4.8's $5/$25 per 1M token pricing.",
-    capabilities: { coding: "native", reasoning: "native" },
-    // Thinking is on by default. It can be disabled only through high effort;
-    // xhigh and max require thinking to remain enabled.
-    effort: {
-      levels: ["off", "low", "medium", "high", "xhigh", "max", "adaptive"],
-      native: "adaptive",
-      default: "medium",
-      adaptive: true,
-      toggles: { fast: true },
-      note: "Thinking is on by default; disabling it is limited to high effort or below.",
     },
     systemRoleMessages: true,
   },
