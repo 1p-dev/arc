@@ -116,6 +116,79 @@ describe("prepareSessionManagerForRun session metadata", () => {
     expect(sessionManager.labelsById.size).toBe(0);
   });
 
+  it("lets pi's exclusive-create first flush recreate a header-only session file", async () => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "session-manager-header-only-"));
+    const sessionFile = path.join(dir, "session.jsonl");
+    const sessionId = "subagent-session";
+    await fs.writeFile(
+      sessionFile,
+      `${JSON.stringify(
+        createEasySessionTranscriptHeader({
+          sessionId,
+          cwd: dir,
+          timestamp: "2026-07-20T00:00:00.000Z",
+        }),
+      )}\n`,
+      "utf8",
+    );
+
+    try {
+      const sessionManager = SessionManager.open(sessionFile);
+      await prepareSessionManagerForRun({
+        sessionManager,
+        sessionFile,
+        hadSessionFile: true,
+        sessionId,
+        cwd: dir,
+        easySessionVersion: CURRENT_EASY_SESSION_VERSION,
+      });
+
+      sessionManager.appendMessage({
+        role: "user",
+        content: "Delegated task",
+        timestamp: 1,
+      });
+      // pi 0.82's first flush opens the file with "wx" (exclusive create). It
+      // threw EEXIST here before the reset branch removed the pre-created file.
+      expect(() =>
+        sessionManager.appendMessage({
+          role: "assistant",
+          content: [{ type: "text", text: "Reply" }],
+          api: "openai-responses",
+          provider: "openclaw",
+          model: "test",
+          usage: {
+            input: 0,
+            output: 0,
+            cacheRead: 0,
+            cacheWrite: 0,
+            totalTokens: 0,
+            cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+          },
+          stopReason: "stop",
+          timestamp: 2,
+        }),
+      ).not.toThrow();
+
+      const rows = (await fs.readFile(sessionFile, "utf8"))
+        .split("\n")
+        .filter((line) => line.trim().length > 0)
+        .map((line) => JSON.parse(line) as Record<string, unknown>);
+      expect(rows).toHaveLength(3);
+      expect(rows[0]).toMatchObject({ type: "session", id: sessionId });
+      expect(rows[1]).toMatchObject({
+        type: "message",
+        message: { role: "user", content: "Delegated task" },
+      });
+      expect(rows[2]).toMatchObject({
+        type: "message",
+        message: { role: "assistant", content: [{ type: "text", text: "Reply" }] },
+      });
+    } finally {
+      await fs.rm(dir, { recursive: true, force: true });
+    }
+  });
+
   it("preserves injected user-only history when the first agent turn starts", async () => {
     const dir = await fs.mkdtemp(path.join(os.tmpdir(), "session-manager-user-history-"));
     const sessionFile = path.join(dir, "session.jsonl");

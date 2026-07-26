@@ -102,8 +102,9 @@ export async function prepareSessionManagerForRun(params: {
       preserveExistingUnansweredBranch(sm);
       return;
     }
-    // Reset file so the first assistant flush includes header+user+assistant in order.
-    await fs.writeFile(params.sessionFile, "", "utf-8");
+    // Remove the pre-created file so pi's exclusive-create first flush ("wx")
+    // can recreate it with header+user+assistant in order.
+    await fs.rm(params.sessionFile, { force: true });
     sm.fileEntries = [header];
     sm.byId?.clear?.();
     sm.labelsById?.clear?.();
