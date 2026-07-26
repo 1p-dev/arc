@@ -14,6 +14,10 @@ const GENUINE_RATE_LIMIT_SPECIFICS_RE =
 const ERROR_PATTERNS = {
   rateLimit: [
     /rate[_ ]limit|too many requests|429/,
+    // pi 0.8x RetryDelayExceededError: a retryable 429/5xx carried a Retry-After
+    // above the cap. 0.61.1 appended the provider body (which matched on its
+    // own); 0.82.0's message is just "Server requested Ns retry delay (max: Ms)".
+    /server requested \d+(?:\.\d+)?s? retry delay/i,
     "model_cooldown",
     "exceeded your current quota",
     "resource has been exhausted",
@@ -64,6 +68,12 @@ const ERROR_PATTERNS = {
     /\beai_again\b/i,
     /without sending (?:any )?chunks?/i,
     /provider response stalled before first content/i,
+    // pi 0.8x guards that turn a mid-stream provider disconnect into an error
+    // (0.61.1 completed silently with a truncated message, or via the SDK):
+    // "... stream ended before a terminal response event", "... stream ended
+    // without a terminal event", "Anthropic stream ended before message_stop",
+    // "Stream ended without finish_reason". Retryable transport failures.
+    /stream ended (?:before|without) (?:a terminal|message_stop|finish_reason)/i,
     /\bstop reason:\s*(?:abort|error|malformed_response|network_error)\b/i,
     /\breason:\s*(?:abort|error|malformed_response|network_error)\b/i,
     /\bunhandled stop reason:\s*(?:abort|error|malformed_response|network_error)\b/i,
@@ -215,13 +225,9 @@ export function isTransientProviderLimitMessage(raw: string): boolean {
     return false;
   }
   const lower = raw.toLowerCase();
-  if (
-    lower.includes("not your usage limit") ||
-    lower.includes("temporarily limiting requests")
-  ) {
+  if (lower.includes("not your usage limit") || lower.includes("temporarily limiting requests")) {
     return true;
   }
-  const looksRateLimited =
-    lower.includes("rate_limit_error") || /\brate[ _]?limited\b/.test(lower);
+  const looksRateLimited = lower.includes("rate_limit_error") || /\brate[ _]?limited\b/.test(lower);
   return looksRateLimited && !GENUINE_RATE_LIMIT_SPECIFICS_RE.test(lower);
 }

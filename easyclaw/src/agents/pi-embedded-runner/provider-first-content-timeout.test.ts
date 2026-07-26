@@ -158,4 +158,41 @@ describe("provider first-content timeout", () => {
     expect(harness.onTimeout).not.toHaveBeenCalled();
     expect(harness.signal()?.aborted).toBe(false);
   });
+
+  it("turns an instantly-closed empty stream into a retryable provider error", async () => {
+    // pi 0.61.1 raised "... without sending any chunks" itself; pi 0.8x
+    // completes with an empty success, so the wrapper restores the error.
+    const harness = createHarness(60_000);
+    const eventsPromise = collectEvents(harness.output);
+    const empty = assistantMessage();
+    empty.usage = {
+      input: 0,
+      output: 0,
+      cacheRead: 0,
+      cacheWrite: 0,
+      totalTokens: 0,
+      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+    };
+
+    harness.upstream.push({ type: "done", reason: "stop", message: empty });
+    const events = await eventsPromise;
+
+    const last = events.at(-1);
+    expect(last?.type).toBe("error");
+    if (last?.type === "error") {
+      expect(last.error.errorMessage).toContain("without sending any chunks");
+      expect(last.error.stopReason).toBe("error");
+    }
+  });
+
+  it("passes through a legitimately empty completion that carries usage", async () => {
+    const harness = createHarness(60_000);
+    const eventsPromise = collectEvents(harness.output);
+
+    // Zero content but non-zero usage: the provider genuinely responded.
+    harness.upstream.push({ type: "done", reason: "stop", message: assistantMessage() });
+    const events = await eventsPromise;
+
+    expect(events.at(-1)?.type).toBe("done");
+  });
 });

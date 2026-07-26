@@ -33,6 +33,30 @@ export function formatProviderFirstContentStallMessage(timeoutMs: number): strin
   return `Provider response stalled before first content (${seconds}s).`;
 }
 
+// pi 0.61.1 turned an instantly-closed empty 200 stream into an error ("...
+// without sending any chunks"), which classified as a retryable timeout. pi
+// 0.8x returns an empty successful message instead, which would end the turn
+// silently with no failover. Zero content AND zero usage distinguishes the
+// pathological empty stream from a legitimately empty completion (which still
+// carries input-token usage from the provider's start event).
+export function formatEmptyProviderResponseMessage(provider: string): string {
+  return `Provider ${provider} response ended without sending any chunks.`;
+}
+
+function isEmptyProviderResponse(message: AssistantMessage | undefined): boolean {
+  if (!message || message.stopReason !== "stop") {
+    return false;
+  }
+  if (message.content.length > 0) {
+    return false;
+  }
+  const usage = message.usage;
+  if (!usage) {
+    return true;
+  }
+  return usage.input === 0 && usage.output === 0 && usage.totalTokens === 0;
+}
+
 function isMeaningfulProviderEvent(event: AssistantMessageEvent): boolean {
   switch (event.type) {
     case "text_delta":
@@ -175,6 +199,10 @@ export function wrapStreamFnFirstContentTimeout(
           }
           if (isMeaningfulProviderEvent(event)) {
             clearDeadline();
+          }
+          if (event.type === "done" && isEmptyProviderResponse(event.message)) {
+            finishWithError(new Error(formatEmptyProviderResponseMessage(model.provider)), "error");
+            return;
           }
           output.push(event);
           if (event.type === "done" || event.type === "error") {
