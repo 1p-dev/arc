@@ -3,7 +3,7 @@ import { useState, useEffect, useMemo, useRef } from "react";
 import { createPortal } from "react-dom";
 import { X, Search, Check, Brain, Shield, Globe, Key, AlertTriangle, Info } from "lucide-react";
 import type { ModelChoice, ProviderMeta } from "@/monitors/hooks";
-import { groupModelsByFamily, resolveProviderFamily, displayModelName, compareOllamaModels, isSubscriptionServed, formatReleaseDate, NON_REASONING_AGENTIC_WARNING } from "@/components/modelProviders";
+import { groupModelsByFamily, resolveProviderFamily, displayModelName, compareOllamaModels, compareModelsByRelease, isSubscriptionServed, formatReleaseDate, NON_REASONING_AGENTIC_WARNING } from "@/components/modelProviders";
 import { ModelCapabilityBadges } from "@/components/ModelCapabilityBadges";
 import { ModelInfoModal } from "@/components/ModelInfoModal";
 import { ProviderLogo } from "@/components/ProviderLogo";
@@ -47,22 +47,24 @@ function credTypeBadge(meta: ProviderMeta): string {
 // ---------------------------------------------------------------------------
 
 /**
- * Inline badge shown next to a model name in the picker. Used to steer
- * operators towards the current default (Opus 4.8) without removing older
- * releases from the list.
+ * Inline badge shown next to a model name in the picker. Driven by the
+ * catalogue's `recommended` flag (one row per provider, over the wire) -- NEVER
+ * a hardcoded model id. Pinning a specific id here is exactly the drift that
+ * left this badge stuck on Opus 4.8 after Opus 5 shipped as the recommended
+ * default: the gateway curated-models.ts is the sole source of the default pick.
  */
-function getRecommendation(
-  modelId: string,
+export function getRecommendation(
+  model: Pick<ModelChoice, "recommended" | "tagline">,
 ): { label: string; tooltip: string; className: string } | null {
-  if (/(^|\/)claude-opus-4[.-]8(\b|$)/i.test(modelId)) {
-    return {
-      label: "Recommended",
-      tooltip:
-        "Opus 4.8 is the current recommended default. Anthropic's most capable model for complex reasoning and agentic coding.",
-      className: "bg-[hsl(var(--status-done)/0.12)] text-[hsl(var(--status-done))] dark:text-[hsl(var(--status-done))]",
-    };
-  }
-  return null;
+  if (model.recommended !== true) return null;
+  const tagline = model.tagline?.trim();
+  return {
+    label: "Recommended",
+    tooltip: tagline
+      ? `${tagline} — the recommended default for this provider.`
+      : "The recommended default for this provider.",
+    className: "bg-[hsl(var(--status-done)/0.12)] text-[hsl(var(--status-done))] dark:text-[hsl(var(--status-done))]",
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -200,6 +202,12 @@ export function modelVersion(m: { id: string }): number {
   // Match date-based versions like 20250301
   const dateMatch = m.id.match(/(\d{8})/);
   if (dateMatch) return Number(dateMatch[1]) / 100000;
+  // Single-segment version (e.g. `claude-opus-5`): major only, no minor. Scale
+  // as MAJOR.0 (5 -> 500) so it slots correctly against MAJOR-MINOR ids
+  // (`claude-opus-4-8` -> 408). Without this it fell through to 0 and read as
+  // the OLDEST row in ProvidersSection's oldest-first connectivity-test pick.
+  const majorMatch = m.id.match(/(\d+)/);
+  if (majorMatch) return Number(majorMatch[1]) * 100;
   return 0;
 }
 
@@ -228,13 +236,17 @@ export function isModelFresh(m: { id: string; provider: string }): boolean {
   return true;
 }
 
-function sortModels(models: ModelChoice[]): ModelChoice[] {
+export function sortModels(models: ModelChoice[]): ModelChoice[] {
   return [...models].sort((a, b) => {
     const tierDiff = modelTier(b) - modelTier(a);
     if (tierDiff !== 0) return tierDiff;
-    // Within same tier, prefer newer versions
-    const verDiff = modelVersion(b) - modelVersion(a);
-    if (verDiff !== 0) return verDiff;
+    // Within a tier, order by catalogue release date (newest first) -- the same
+    // canonical sorter the chat popover uses (compareModelsByRelease reads the
+    // `releasedAt` that travels over the wire). The previous id-parsing
+    // tie-break (modelVersion) returned 0 for single-segment versions like
+    // `claude-opus-5`, sinking the newest Opus below `claude-opus-4-8` (408).
+    const relDiff = compareModelsByRelease(a, b);
+    if (relDiff !== 0) return relDiff;
     return a.name.localeCompare(b.name);
   });
 }
@@ -658,7 +670,7 @@ export function ModelPickerModal({
                       const selected =
                         currentModel === qualifiedId ||
                         currentModel === m.id;
-                      const recommendation = getRecommendation(m.id);
+                      const recommendation = getRecommendation(m);
                       const fit = getModelFitStatus(m, currentSessionTokens, sourceContextWindow);
                       // Never disable the currently-active model: if the
                       // thread grew past its window after selection, the user
