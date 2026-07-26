@@ -170,6 +170,8 @@ export type MemorySpaceContextSearchHit = {
   snippet: string;
   sections?: Array<{ range: string; score?: number; snippet?: string }>;
   angle?: number;
+  angles?: number[];
+  queryScores?: Array<{ angle: number; score: number }>;
 };
 
 export type MemorySpaceContextSearchResult = {

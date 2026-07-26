@@ -218,6 +218,9 @@ type UnifiedResult = {
    * plus a short snippet so the agent can pick the right span before reading.
    */
   sections?: Array<{ range: string; score?: number; snippet?: string }>;
+  /** Zero-based query buckets which produced this canonical result. Scores
+   * stay per query because one merged row may rank differently by angle. */
+  queryMatches?: Array<{ angle: number; score?: number }>;
 };
 
 export type ProjectContextSearchScope = ProjectSearchMembership & {
@@ -910,29 +913,35 @@ export type ContextSearchHit = {
   score?: number;
   snippet: string;
   sections?: Array<{ range: string; score?: number; snippet?: string }>;
-  /** Bucket index in two-query mode (absent on single-angle searches). */
+  /** Sole bucket index in two-query mode, retained for compatibility. */
   angle?: number;
+  /** Every bucket which produced this canonical hit. */
+  angles?: number[];
+  /** Scores supplied by scored providers, kept separate for each query. */
+  query_scores?: Array<{ angle: number; score: number }>;
 };
 
-function collectHits(buckets: Array<{ results: UnifiedResult[] }>): ContextSearchHit[] {
-  const hits: ContextSearchHit[] = [];
-  buckets.forEach((b, angle) => {
-    for (const r of b.results) {
-      hits.push({
-        provider: r.provider,
-        ...(r.type ? { type: r.type } : {}),
-        path: r.path,
-        ...(r.filePath ? { file_path: r.filePath } : {}),
-        ...(r.lineStart != null ? { line_start: r.lineStart } : {}),
-        ...(r.lineEnd != null ? { line_end: r.lineEnd } : {}),
-        ...(r.score != null ? { score: r.score } : {}),
-        snippet: r.snippet,
-        ...(r.sections && r.sections.length > 0 ? { sections: r.sections } : {}),
-        ...(buckets.length > 1 ? { angle } : {}),
-      });
-    }
+function collectHits(results: UnifiedResult[], multi: boolean): ContextSearchHit[] {
+  return results.map((r) => {
+    const matches = r.queryMatches ?? [];
+    const queryScores = matches.flatMap((match) =>
+      match.score == null ? [] : [{ angle: match.angle, score: match.score }],
+    );
+    return {
+      provider: r.provider,
+      ...(r.type ? { type: r.type } : {}),
+      path: r.path,
+      ...(r.filePath ? { file_path: r.filePath } : {}),
+      ...(r.lineStart != null ? { line_start: r.lineStart } : {}),
+      ...(r.lineEnd != null ? { line_end: r.lineEnd } : {}),
+      ...(r.score != null ? { score: r.score } : {}),
+      snippet: r.snippet,
+      ...(r.sections && r.sections.length > 0 ? { sections: r.sections } : {}),
+      ...(multi && matches.length === 1 ? { angle: matches[0].angle } : {}),
+      ...(multi && matches.length > 0 ? { angles: matches.map((match) => match.angle) } : {}),
+      ...(multi && queryScores.length > 0 ? { query_scores: queryScores } : {}),
+    };
   });
-  return hits;
 }
 
 export async function handleSearch(
@@ -1087,9 +1096,10 @@ export async function handleSearchWithHits(
 
   // Two query buckets: q1 always runs, q2 runs only when params.query2 is set.
   // Each bucket gets its own result/error set so output can group them under
-  // "Angle 1" / "Angle 2" headers. Within a bucket: existing dedup +
-  // interleave. Across buckets: no dedup -- a file hitting from two angles
-  // is signal, not noise.
+  // Each bucket keeps its own dedup, interleave and cap so both framings get a
+  // fair chance to surface. The final display then aggregates the buckets;
+  // queryMatches retains convergence and per-angle scores without duplicate
+  // rows.
   const buckets: Array<{
     query?: string;
     keywords?: string;
@@ -1286,11 +1296,15 @@ export async function handleSearchWithHits(
     const deduped = deduplicateResults(b.results);
     b.results = interleaveAndCap(deduped, perBucketLimit);
   }
+  const results = hasQuery2
+    ? aggregateQueryBuckets(buckets.map((bucket) => bucket.results))
+    : (buckets[0]?.results ?? []);
 
   const elapsed = Math.round(performance.now() - startTime);
 
   const text = formatResults({
     buckets,
+    results,
     skipped,
     elapsed,
     agentId,
@@ -1298,7 +1312,7 @@ export async function handleSearchWithHits(
     trimmedSources,
     memoryProvenanceByFoldSlug: resourceSnapshot.memoryProvenanceByFoldSlug,
   });
-  return { text, hits: collectHits(buckets) };
+  return { text, hits: collectHits(results, hasQuery2) };
 }
 
 // ---------------------------------------------------------------------------
@@ -1858,6 +1872,8 @@ function formatResults(opts: {
     results: UnifiedResult[];
     errors: string[];
   }>;
+  /** Canonical display rows after cross-query aggregation. */
+  results: UnifiedResult[];
   skipped: string[];
   elapsed: number;
   agentId: string;
@@ -1882,7 +1898,7 @@ function formatResults(opts: {
     .filter(Boolean)
     .join(" | ");
 
-  const totalResults = opts.buckets.reduce((n, b) => n + b.results.length, 0);
+  const totalResults = opts.results.length;
   const totalErrors = opts.buckets.reduce((n, b) => n + b.errors.length, 0);
 
   const flags: string[] = [];
@@ -1909,7 +1925,7 @@ function formatResults(opts: {
   // model to route the work to a matching specialist (delegate/spawn) before
   // doing it itself. Placed in the tool result (not the system prompt) so it
   // lands in the model's immediate context.
-  const allResults = opts.buckets.flatMap((b) => b.results);
+  const allResults = opts.results;
   const hasLiveAgentHits = allResults.some(
     (r) => r.provider === "agents",
   );
@@ -1977,60 +1993,61 @@ function formatResults(opts: {
     }
   }
 
-  for (let i = 0; i < opts.buckets.length; i++) {
-    const b = opts.buckets[i];
+  if (multi) {
+    lines.push(`--- Aggregated results (${opts.results.length}) ---`);
+    lines.push("");
+  }
 
-    if (multi) {
-      const label = b.query ?? b.keywords ?? "";
-      lines.push(`--- Angle ${i + 1}: "${label}" (${b.results.length} results) ---`);
-      lines.push("");
+  for (const r of opts.results) {
+    const providerTag =
+      r.type && r.provider === "fts5"
+        ? `${r.provider}:${r.type}`
+        : r.provider;
+    const scoreStr = multi
+      ? formatQueryMatches(r.queryMatches)
+      : r.score != null
+        ? ` ${r.score.toFixed(2)}`
+        : "";
+    lines.push(`[${providerTag}]${scoreStr} | ${r.path}`);
+    if (r.snippet.includes("\n")) {
+      // Multi-line snippet (verbose template sections, catalogue listings):
+      // render as an indented block so the markdown structure survives.
+      for (const snippetLine of r.snippet.split("\n")) {
+        lines.push(snippetLine ? `  ${snippetLine}` : "");
+      }
+    } else {
+      lines.push(`  ${r.snippet}`);
     }
-
-    for (const r of b.results) {
-      const providerTag =
-        r.type && r.provider === "fts5"
-          ? `${r.provider}:${r.type}`
-          : r.provider;
-      const scoreStr = r.score != null ? ` ${r.score.toFixed(2)}` : "";
-      lines.push(`[${providerTag}]${scoreStr} | ${r.path}`);
-      if (r.snippet.includes("\n")) {
-        // Multi-line snippet (verbose template sections, catalogue listings):
-        // render as an indented block so the markdown structure survives.
-        for (const snippetLine of r.snippet.split("\n")) {
-          lines.push(snippetLine ? `  ${snippetLine}` : "");
+    // Same-file sections Fold grouped under this hit: list the extra spans so
+    // the agent can read each directly instead of re-searching the file.
+    // Most relevant first, trimmed to a few; note the overflow so the agent
+    // knows more exist without us flooding the result line. When sections
+    // carry snippets, one span per line so the agent can pick the right one
+    // before reading; otherwise the compact single-line span list.
+    if (r.sections && r.sections.length > 0) {
+      const ordered = [...r.sections].sort((a, b) => (b.score ?? -1) - (a.score ?? -1));
+      const shown = ordered.slice(0, FOLD_SECTIONS_SHOWN);
+      const overflow =
+        ordered.length > shown.length ? ` (+${ordered.length - shown.length} more)` : "";
+      if (shown.some((s) => s.snippet)) {
+        lines.push(`  ↳ also in this file${overflow}:`);
+        for (const s of shown) {
+          const score = s.score != null ? ` ${s.score.toFixed(2)}` : "";
+          lines.push(`    ${s.range}${score}${s.snippet ? ` — ${s.snippet}` : ""}`);
         }
       } else {
-        lines.push(`  ${r.snippet}`);
+        const spans = shown
+          .map((s) => `${s.range}${s.score != null ? ` ${s.score.toFixed(2)}` : ""}`)
+          .join(", ");
+        lines.push(`  ↳ also in this file: ${spans}${overflow}`);
       }
-      // Same-file sections Fold grouped under this hit: list the extra spans so
-      // the agent can read each directly instead of re-searching the file.
-      // Most relevant first, trimmed to a few; note the overflow so the agent
-      // knows more exist without us flooding the result line. When sections
-      // carry snippets, one span per line so the agent can pick the right one
-      // before reading; otherwise the compact single-line span list.
-      if (r.sections && r.sections.length > 0) {
-        const ordered = [...r.sections].sort((a, b) => (b.score ?? -1) - (a.score ?? -1));
-        const shown = ordered.slice(0, FOLD_SECTIONS_SHOWN);
-        const overflow =
-          ordered.length > shown.length ? ` (+${ordered.length - shown.length} more)` : "";
-        if (shown.some((s) => s.snippet)) {
-          lines.push(`  ↳ also in this file${overflow}:`);
-          for (const s of shown) {
-            const score = s.score != null ? ` ${s.score.toFixed(2)}` : "";
-            lines.push(`    ${s.range}${score}${s.snippet ? ` — ${s.snippet}` : ""}`);
-          }
-        } else {
-          const spans = shown
-            .map((s) => `${s.range}${s.score != null ? ` ${s.score.toFixed(2)}` : ""}`)
-            .join(", ");
-          lines.push(`  ↳ also in this file: ${spans}${overflow}`);
-        }
-      }
-      lines.push("");
     }
+    lines.push("");
+  }
 
-    for (const e of b.errors) {
-      lines.push(e);
+  for (let i = 0; i < opts.buckets.length; i++) {
+    for (const error of opts.buckets[i].errors) {
+      lines.push(multi ? `[query ${i + 1}] ${error}` : error);
       lines.push("");
     }
   }
@@ -2046,6 +2063,21 @@ function formatResults(opts: {
 
 function formatError(message: string): string {
   return `context_search: error | ${message}`;
+}
+
+/** Compact query provenance for an aggregated row. Unscored single-query
+ * matches stay unlabelled; convergence and provider scores remain visible. */
+function formatQueryMatches(matches: UnifiedResult["queryMatches"]): string {
+  if (!matches || matches.length === 0) return "";
+  const hasScore = matches.some((match) => match.score != null);
+  if (matches.length === 1 && !hasScore) return "";
+  return ` ${matches
+    .map((match) =>
+      match.score == null
+        ? `q${match.angle + 1}`
+        : `q${match.angle + 1}:${match.score.toFixed(2)}`,
+    )
+    .join(" ")}`;
 }
 
 // ---------------------------------------------------------------------------
@@ -2081,6 +2113,25 @@ function mergeSections(
   return [...byRange.values()];
 }
 
+/** Union query provenance by angle, keeping the best score for each query. */
+function mergeQueryMatches(
+  a: UnifiedResult["queryMatches"],
+  b: UnifiedResult["queryMatches"],
+): UnifiedResult["queryMatches"] {
+  const byAngle = new Map<number, { angle: number; score?: number }>();
+  for (const match of [...(a ?? []), ...(b ?? [])]) {
+    const existing = byAngle.get(match.angle);
+    if (!existing) {
+      byAngle.set(match.angle, { ...match });
+    } else if ((match.score ?? -1) > (existing.score ?? -1)) {
+      existing.score = match.score;
+    }
+  }
+  return byAngle.size > 0
+    ? [...byAngle.values()].sort((left, right) => left.angle - right.angle)
+    : undefined;
+}
+
 /**
  * Merge two results that normalise to the same file. The winner's identity
  * (score, provider order) stands, but no line information is discarded:
@@ -2093,6 +2144,7 @@ function mergeSameFileResults(winner: UnifiedResult, loser: UnifiedResult): Unif
   const loserRange = pathLineRange(loser.path);
   const adoptLoserSpan = !winnerRange && !!loserRange;
   const sections = mergeSections(winner.sections, loser.sections);
+  const queryMatches = mergeQueryMatches(winner.queryMatches, loser.queryMatches);
   if (
     winnerRange &&
     loserRange &&
@@ -2120,6 +2172,7 @@ function mergeSameFileResults(winner: UnifiedResult, loser: UnifiedResult): Unif
     snippet:
       winner.snippet.length >= loser.snippet.length ? winner.snippet : loser.snippet,
     ...(sections.length > 0 ? { sections } : {}),
+    ...(queryMatches ? { queryMatches } : {}),
   };
 }
 
@@ -2163,12 +2216,14 @@ function deduplicateResults(results: UnifiedResult[]): UnifiedResult[] {
               seen.delete(dupKey);
               seenKeyByResult.delete(dup);
             }
+            const queryMatches = mergeQueryMatches(r.queryMatches, dup.queryMatches);
             r = {
               ...r,
               provider:
                 dup.provider !== r.provider
                   ? `${r.provider}+${dup.provider}`
                   : r.provider,
+              ...(queryMatches ? { queryMatches } : {}),
             };
             snippetSeen.set(snippetKey, r);
           } else {
@@ -2176,6 +2231,8 @@ function deduplicateResults(results: UnifiedResult[]): UnifiedResult[] {
             if (dup.provider !== r.provider) {
               dup.provider = `${dup.provider}+${r.provider}`;
             }
+            const queryMatches = mergeQueryMatches(dup.queryMatches, r.queryMatches);
+            if (queryMatches) dup.queryMatches = queryMatches;
             continue;
           }
         }
@@ -2207,6 +2264,28 @@ function deduplicateResults(results: UnifiedResult[]): UnifiedResult[] {
   }
 
   return [...seen.values()];
+}
+
+/** Round-robin query buckets before canonical deduplication. This preserves
+ * angle fairness whilst emitting one row for a result found by both queries. */
+function aggregateQueryBuckets(
+  buckets: ReadonlyArray<ReadonlyArray<UnifiedResult>>,
+): UnifiedResult[] {
+  const tagged: UnifiedResult[] = [];
+  const maxLength = Math.max(0, ...buckets.map((bucket) => bucket.length));
+  for (let rank = 0; rank < maxLength; rank++) {
+    for (let angle = 0; angle < buckets.length; angle++) {
+      const result = buckets[angle][rank];
+      if (!result) continue;
+      tagged.push({
+        ...result,
+        queryMatches: mergeQueryMatches(result.queryMatches, [
+          { angle, ...(result.score != null ? { score: result.score } : {}) },
+        ]),
+      });
+    }
+  }
+  return deduplicateResults(tagged);
 }
 
 // ---------------------------------------------------------------------------
