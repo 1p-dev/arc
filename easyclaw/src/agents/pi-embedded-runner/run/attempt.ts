@@ -164,6 +164,7 @@ import {
   createSystemPromptOverride,
 } from "../system-prompt.js";
 import { dropThinkingBlocks } from "../thinking.js";
+import { createLiveToolAttach } from "../live-tool-attach.js";
 import { collectAllowedToolNames } from "../tool-name-allowlist.js";
 import { installToolResultContextGuard } from "../tool-result-context-guard.js";
 import { splitSdkTools } from "../tool-split.js";
@@ -2481,7 +2482,30 @@ export async function runEmbeddedAttempt(
           )
         : [];
 
-      const allCustomTools = [...customTools, ...clientToolDefs];
+      // Continuation-free tool loading: a successful tools_load attaches the
+      // new definitions to the live agent so the model keeps its current turn
+      // (no [[oc:tools-loaded]] wake-up, no NO_REPLY ceremony). The resolver
+      // draws from the full pre-visibility tool universe and applies the same
+      // sandbox split the initial tool set went through.
+      const liveToolAttach = createLiveToolAttach({
+        resolveDefs: (names) => {
+          if (names.length === 0) {
+            return [];
+          }
+          const wanted = new Set(names);
+          const universeDefs = tools.filter((tool) => wanted.has(tool.name));
+          return splitSdkTools({
+            tools: universeDefs,
+            sandboxEnabled: !!sandbox?.enabled,
+          }).customTools;
+        },
+        allowedToolNames,
+        loadableToolNames,
+        runId: params.runId,
+        sessionKey: params.sessionKey,
+      });
+
+      const allCustomTools = liveToolAttach.wrapTools([...customTools, ...clientToolDefs]);
 
       // pi 0.82 gates prompt() on the runtime knowing the model's provider;
       // inline-config and plugin-dynamic models need a minimal registration.
@@ -2508,6 +2532,7 @@ export async function runEmbeddedAttempt(
       if (!session) {
         throw new Error("Embedded agent session missing");
       }
+      liveToolAttach.setAgent(session.agent);
       // pi 0.82: per-call api keys reach a custom streamFunction only through
       // the agent's getApiKey callback; wire it to the credential store that
       // run.ts injects runtime keys into.
