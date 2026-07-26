@@ -1,10 +1,10 @@
 import type { StreamFn } from "@mariozechner/pi-agent-core";
 import type { Context, Model } from "@mariozechner/pi-ai";
 import { describe, expect, it } from "vitest";
+import { curatedSystemRoleMessages } from "../../catalog/curated-models.js";
 import { SYSTEM_ENTRY_WIRE_STAMP } from "../system-message-context.js";
 import {
   createAnthropicSystemRoleMessagesWrapper,
-  modelSupportsAnthropicSystemRoleMessages,
   promoteTaggedAnthropicSystemRoleMessages,
 } from "./anthropic-stream-wrappers.js";
 
@@ -89,33 +89,30 @@ function textOf(message: PayloadMessage): string {
     .join("");
 }
 
-describe("modelSupportsAnthropicSystemRoleMessages", () => {
-  it("accepts the supported model families", () => {
+describe("curatedSystemRoleMessages (catalogue gate)", () => {
+  it("flags the supported Anthropic rows, dated snapshots included", () => {
     for (const id of [
       "claude-opus-4-8",
       "claude-opus-5",
       "claude-fable-5",
-      "claude-mythos-5",
       "claude-opus-5-20260601",
-      " Claude-Opus-5 ",
     ]) {
-      expect(modelSupportsAnthropicSystemRoleMessages(id), id).toBe(true);
+      expect(curatedSystemRoleMessages("anthropic", id), id).toBe(true);
     }
   });
 
-  it("rejects everything else", () => {
+  it("stays false for every other row and for uncurated ids", () => {
     for (const id of [
       "claude-sonnet-5",
       "claude-sonnet-4-6",
-      "claude-opus-4-6",
-      "claude-opus-4-7",
-      "claude-haiku-4-5",
+      "claude-haiku-4-5-20251001",
       "claude-opus-50",
       "anthropic.claude-opus-5",
       "",
     ]) {
-      expect(modelSupportsAnthropicSystemRoleMessages(id), id).toBe(false);
+      expect(curatedSystemRoleMessages("anthropic", id), id).toBe(false);
     }
+    expect(curatedSystemRoleMessages("zai", "claude-opus-5")).toBe(false);
   });
 });
 

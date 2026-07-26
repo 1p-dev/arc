@@ -238,6 +238,14 @@ export interface CuratedModel extends CuratedModelMeta {
   capabilities?: Partial<Record<ModelRole, CapabilityGrade>>;
   /** Per-model effort surface; absent = derived from `reasoning` (see effortSpecForModel). */
   effort?: EffortSpec;
+  /**
+   * Model accepts mid-conversation `{"role": "system"}` messages inside
+   * `messages` (Anthropic GA feature: Opus 4.8, Opus 5, Fable 5, Mythos 5 —
+   * NOT Sonnet 5 or the 4.6/4.7 line; unsupported ids 400). Read via
+   * curatedSystemRoleMessages; the Anthropic wire wrapper promotes typed
+   * system entries to the system role only when this is set.
+   */
+  systemRoleMessages?: boolean;
 }
 
 /** Display projection (provider catalog hooks / picker metadata). */
@@ -390,6 +398,7 @@ const ANTHROPIC: CuratedModel[] = [
       adaptive: true,
       note: "Always thinks — reasoning cannot be switched off.",
     },
+    systemRoleMessages: true,
   },
   {
     id: "claude-opus-5",
@@ -419,6 +428,7 @@ const ANTHROPIC: CuratedModel[] = [
       toggles: { fast: true },
       note: "Thinking is on by default; disabling it is limited to high effort or below.",
     },
+    systemRoleMessages: true,
   },
   {
     id: "claude-opus-4-8",
@@ -455,6 +465,7 @@ const ANTHROPIC: CuratedModel[] = [
       toggles: { fast: true },
       note: "Fast mode is a gated research preview at ~2x pricing.",
     },
+    systemRoleMessages: true,
   },
   {
     id: "claude-sonnet-5",
@@ -2333,6 +2344,16 @@ export function effortSpecForModel(params: {
 export function curatedEffortSpec(provider: string, id: string): EffortSpec | undefined {
   const row = findCuratedRowFuzzy(provider, id);
   return row ? effectiveEffortSpec(row) : undefined;
+}
+
+/**
+ * True when the curated row accepts mid-conversation `role: "system"`
+ * messages (dated snapshot ids resolve to their row). Uncurated ids are
+ * false: sending the role to a model that rejects it is a hard 400, so the
+ * gate stays allowlist-shaped.
+ */
+export function curatedSystemRoleMessages(provider: string, id: string): boolean {
+  return findCuratedRowFuzzy(provider, id)?.systemRoleMessages === true;
 }
 
 /**
