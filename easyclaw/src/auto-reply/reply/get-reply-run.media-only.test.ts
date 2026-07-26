@@ -310,6 +310,36 @@ describe("runPreparedReply media-only handling", () => {
     expect(call?.followupRun.run.messageProvider).toBe("webchat");
   });
 
+  it("reply-to-message: marks a provider-native reply without adding reply text metadata", async () => {
+    await runPreparedReply(
+      baseParams({
+        ctx: {
+          Body: "answer",
+          RawBody: "answer",
+          CommandBody: "answer",
+          ReplyToId: "42",
+          ReplyToBody: "older message",
+          Provider: "telegram",
+          OriginatingChannel: "telegram",
+          OriginatingTo: "telegram:123",
+        },
+        sessionCtx: {
+          Body: "answer",
+          BodyStripped: "answer",
+          ReplyToId: "42",
+          ReplyToBody: "older message",
+          Provider: "telegram",
+          OriginatingChannel: "telegram",
+          OriginatingTo: "telegram:123",
+        },
+      }),
+    );
+
+    const call = vi.mocked(runReplyAgent).mock.calls[0]?.[0];
+    expect(call?.followupRun.run.replyToMessage).toBe(true);
+    expect(JSON.stringify(call?.followupRun.run)).not.toContain("older message");
+  });
+
   it("prefers Provider over Surface when origin channel is missing", async () => {
     await runPreparedReply(
       baseParams({

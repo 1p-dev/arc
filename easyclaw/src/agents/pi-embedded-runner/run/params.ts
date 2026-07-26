@@ -101,6 +101,8 @@ export type RunEmbeddedPiAgentParams = {
   suppressAssistantDisplay?: boolean;
   /** Browser-generated identity attached only to the persisted user-message copy. */
   clientMessageId?: string;
+  /** Provider-native Reply marker attached only to the persisted user-message copy. */
+  replyToMessage?: boolean;
   /**
    * System-provided request context injected as a HIDDEN custom_message
    * immediately before the turn. The model reads it this turn and on replay,

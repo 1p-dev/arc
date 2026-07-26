@@ -614,6 +614,14 @@ export async function runPreparedReply(
       blockReplyBreak: resolvedBlockStreamingBreak,
       ownerNumbers: command.ownerList.length > 0 ? command.ownerList : undefined,
       clientMessageId: ctx.ClientMessageId ?? sessionCtx.ClientMessageId,
+      replyToMessage: Boolean(
+        ctx.ReplyToIdFull ??
+        ctx.ReplyToId ??
+        ctx.ReplyToBody ??
+        sessionCtx.ReplyToIdFull ??
+        sessionCtx.ReplyToId ??
+        sessionCtx.ReplyToBody,
+      ),
       inputProvenance: ctx.InputProvenance ?? sessionCtx.InputProvenance,
       extraSystemPrompt: extraSystemPromptParts.join("\n\n") || undefined,
       ...(isReasoningTagProvider(provider) ? { enforceFinalTag: true } : {}),

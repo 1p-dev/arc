@@ -36,6 +36,7 @@ import type { SQLInputValue } from "node:sqlite";
 import { normalizeUsage, type UsageLike } from "../agents/usage.js";
 import { getEasyDb } from "../easy-db/database.js";
 import { readClientMessageId } from "../sessions/client-message-id.js";
+import { readReplyToMessageFlag } from "../sessions/reply-to-message.js";
 import type {
   SessionTranscriptAppendCertificate,
   SessionTranscriptMutation,
@@ -46,6 +47,7 @@ import {
   classifyTranscriptSeqEntry,
   readDisplayedMidTurnText,
   readMidTurnClientMessageId,
+  readMidTurnReplyToMessageFlag,
   type TranscriptSeqEntryKind,
 } from "../sessions/transcript-records.js";
 import {
@@ -1514,13 +1516,16 @@ function attachOpenClawMeta(message: unknown, meta: Record<string, unknown>): un
       ? (rec.__openclaw as Record<string, unknown>)
       : {};
   const clientMessageId = readClientMessageId(rec);
+  const replyToMessage = readReplyToMessageFlag(rec);
   const projected = { ...rec };
   delete projected.clientMessageId;
+  delete projected.replyToMessage;
   return {
     ...projected,
     __openclaw: {
       ...existing,
       ...(clientMessageId ? { clientMessageId } : {}),
+      ...(replyToMessage ? { replyToMessage: true } : {}),
       ...meta,
     },
   };
@@ -1654,6 +1659,7 @@ function reconstruct(
     parsed.type === "custom_message" ? readDisplayedMidTurnText(parsed) : null;
   if (projectedMidTurnText) {
     const clientMessageId = readMidTurnClientMessageId(parsed);
+    const replyToMessage = readMidTurnReplyToMessageFlag(parsed);
     return {
       role: "user",
       content: projectedMidTurnText,
@@ -1662,6 +1668,7 @@ function reconstruct(
         ...(typeof parsed.id === "string" ? { id: parsed.id } : {}),
         seq,
         ...(clientMessageId ? { clientMessageId } : {}),
+        ...(replyToMessage ? { replyToMessage: true } : {}),
       },
     };
   }

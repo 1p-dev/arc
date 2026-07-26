@@ -338,4 +338,22 @@ Mobile-width message.`,
     expect(mobileAvatar.parentElement).toHaveClass("md:hidden");
     expect(screen.getByText("Mobile-width message.")).toBeInTheDocument();
   });
+
+  it("shows a reply icon on a replied user bubble", () => {
+    testState.message = {
+      content: `[[e:voice-interrupt]] The user interrupted while you were saying: "One moment."
+
+Reply message.`,
+      createdAt: new Date("2026-07-26T03:10:00Z"),
+      metadata: { custom: { replyToMessage: true } },
+    };
+
+    render(
+      <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+        <UserMessage />
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByLabelText("Reply")).toBeInTheDocument();
+  });
 });

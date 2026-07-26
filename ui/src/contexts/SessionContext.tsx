@@ -52,6 +52,8 @@ export interface SessionMessage {
   /** Compaction boundary marker -- carried so a seeded `system` row renders the
    *  divider on the first paint rather than flicking in on the later fetch. */
   compaction?: { id?: string };
+  /** Provider-native Reply marker for the user bubble. */
+  replyToMessage?: boolean;
 }
 
 export interface ActiveSession {

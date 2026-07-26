@@ -79,6 +79,26 @@ describe("guardSessionManager integration", () => {
     });
   });
 
+  it("persists reply-to metadata without changing the in-memory user message", () => {
+    const sm = guardSessionManager(SessionManager.inMemory(), {
+      replyToMessage: true,
+    });
+    const appendMessage = sm.appendMessage.bind(sm) as unknown as (message: AgentMessage) => void;
+    const incoming = { role: "user", content: "clean reply text" } as AgentMessage;
+
+    appendMessage(incoming);
+
+    const persisted = sm.getEntries().find((entry) => entry.type === "message") as
+      | { message?: AgentMessage & { replyToMessage?: boolean } }
+      | undefined;
+    expect(incoming).not.toHaveProperty("replyToMessage");
+    expect(persisted?.message).toMatchObject({
+      role: "user",
+      content: "clean reply text",
+      replyToMessage: true,
+    });
+  });
+
   it("persists synthetic toolResult before subsequent assistant message", () => {
     const sm = guardSessionManager(SessionManager.inMemory());
     const appendMessage = sm.appendMessage.bind(sm) as unknown as (message: AgentMessage) => void;

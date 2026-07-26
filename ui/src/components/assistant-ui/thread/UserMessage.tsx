@@ -2,7 +2,7 @@
 // text bubbles, and the action row.
 
 import { memo, useContext, useMemo } from "react";
-import { AudioLines } from "lucide-react";
+import { AudioLines, Reply } from "lucide-react";
 import { MessagePrimitive, useMessage } from "@assistant-ui/react";
 import { ToolsLoadedCard, parseToolsLoadedMarker } from "@/components/chat/ToolsLoadedCard";
 import {
@@ -63,6 +63,19 @@ import {
 import { VoiceTranscriptionReveal } from "./VoiceTranscriptionReveal";
 import { shouldSuppressTaskEvent, useJobAttentionState } from "@/hooks/useJobAttentionState";
 
+function ReplyIndicator() {
+  return (
+    <span
+      role="img"
+      aria-label="Reply"
+      title="Reply"
+      className="absolute -left-2 -top-2 z-10 flex h-5 w-5 items-center justify-center rounded-full border border-border bg-card text-muted-foreground shadow-sm"
+    >
+      <Reply aria-hidden="true" className="h-3 w-3" strokeWidth={2.25} />
+    </span>
+  );
+}
+
 export const UserMessage = memo(function UserMessage() {
   const message = useMessage();
   const squeezed = useContext(CompactLayoutContext);
@@ -86,6 +99,9 @@ export const UserMessage = memo(function UserMessage() {
   const voiceTranscriptionPending = (
     message.metadata?.custom as Record<string, unknown> | undefined
   )?.voiceTranscriptionPending === true;
+  const replyToMessage = (
+    message.metadata?.custom as Record<string, unknown> | undefined
+  )?.replyToMessage === true;
 
   // Hoisted ABOVE the early-return cascade so the hook fires
   // unconditionally on every render (Rules of Hooks). The same parsed
@@ -401,7 +417,8 @@ export const UserMessage = memo(function UserMessage() {
         <div className="hidden text-xs font-semibold text-foreground leading-tight pt-3 mr-1 tracking-tight md:block">
           {operatorName}
         </div>
-        <div className="text-foreground text-base max-w-full">
+        <div className="relative text-foreground text-base max-w-full">
+          {replyToMessage ? <ReplyIndicator /> : null}
           {hasText && (
             <div className="bg-[hsl(var(--brand-icon)/0.08)] text-foreground rounded-t-2xl px-3.5 py-2 leading-relaxed border border-b-0 border-[hsl(var(--brand-icon)/0.12)]">
               <OperatorText text={textContent} />
@@ -477,7 +494,8 @@ export const UserMessage = memo(function UserMessage() {
         <div className="hidden text-xs font-semibold text-foreground leading-tight pt-3 mr-1 tracking-tight md:block">
           {operatorName}
         </div>
-        <div className="text-foreground text-base max-w-full">
+        <div className="relative text-foreground text-base max-w-full">
+          {replyToMessage ? <ReplyIndicator /> : null}
           {hasText && (
             <div className="bg-[hsl(var(--brand-icon)/0.08)] text-foreground rounded-t-2xl px-3.5 py-2 leading-relaxed border border-b-0 border-[hsl(var(--brand-icon)/0.12)]">
               <OperatorText text={textContent} />
@@ -538,8 +556,9 @@ export const UserMessage = memo(function UserMessage() {
         </div>
       )}
       <div
-        className="mt-2 bg-card text-foreground rounded-lg px-3.5 py-2 text-base leading-relaxed max-w-[95vw] sm:max-w-[80%] shadow-[0_1px_2px_0_hsl(var(--gray-900)/0.04)] border border-border"
+        className="relative mt-2 bg-card text-foreground rounded-lg px-3.5 py-2 text-base leading-relaxed max-w-[95vw] sm:max-w-[80%] shadow-[0_1px_2px_0_hsl(var(--gray-900)/0.04)] border border-border"
       >
+        {replyToMessage ? <ReplyIndicator /> : null}
         <VoiceTranscriptionReveal pending={voiceTranscriptionPending}>
           {interruptedAt ? (
             <OperatorText text={textContent} />

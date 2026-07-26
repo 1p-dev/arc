@@ -85,6 +85,8 @@ export type RawChatMessage = {
   coveredSeqs?: number[];
   /** Client-generated UUID carried in structured metadata (legacy comments remain readable). */
   clientId?: string;
+  /** True when the external provider reports that this turn used its native Reply action. */
+  replyToMessage?: boolean;
   /**
    * Set when this is a compaction boundary marker (gateway emits a system
    * message tagged `__openclaw.kind:"compaction"`). `id` is the compaction
@@ -328,6 +330,7 @@ export interface SeedMessageMeta {
   messageId?: string;
   transcriptSeqs?: number[];
   clientId?: string;
+  replyToMessage?: boolean;
   model?: string;
   provider?: string;
   usage?: RawChatMessage["usage"];
@@ -362,6 +365,7 @@ export function extractSeedMeta(msg: Record<string, unknown>): SeedMessageMeta {
         credentialType?: string;
         thinkingLevel?: string;
         clientMessageId?: string;
+        replyToMessage?: boolean;
         usageLedger?: unknown;
       }
     | undefined;
@@ -376,6 +380,9 @@ export function extractSeedMeta(msg: Record<string, unknown>): SeedMessageMeta {
         ? msg.clientMessageId.trim()
         : undefined;
   if (clientId) meta.clientId = clientId;
+  if (oc?.replyToMessage === true || msg.replyToMessage === true) {
+    meta.replyToMessage = true;
+  }
   if (oc?.kind === "compaction") {
     meta.compaction = { id: typeof oc.id === "string" ? oc.id : undefined };
   }
@@ -489,6 +496,7 @@ export function mapRawChatMessages(raw: Record<string, unknown>[]): RawChatMessa
           reason?: string;
           bytes?: number;
           clientMessageId?: string;
+          replyToMessage?: boolean;
         }
       | undefined;
     const ocSeq = typeof ocMeta?.seq === "number" ? ocMeta.seq : undefined;
@@ -550,6 +558,12 @@ export function mapRawChatMessages(raw: Record<string, unknown>[]): RawChatMessa
       content,
       createdAt,
     };
+    if (
+      role === "user" &&
+      (ocMeta?.replyToMessage === true || msg.replyToMessage === true)
+    ) {
+      entry.replyToMessage = true;
+    }
 
     // Preserve provider, model name, and usage for assistant messages.
     if (role === "assistant") {
@@ -1360,6 +1374,7 @@ function convertMessage(
     if (seqs?.length) userCustom.transcriptSeqs = seqs;
     if (msg.interSession) userCustom.interSession = msg.interSession;
     if (msg.teamChat) userCustom.teamChat = msg.teamChat;
+    if (msg.replyToMessage) userCustom.replyToMessage = true;
     if (msg.voiceTranscriptionPending) userCustom.voiceTranscriptionPending = true;
     if (convertedTimeline?.length) userCustom.timelineAfter = convertedTimeline;
     const metadata = Object.keys(userCustom).length > 0 ? { custom: userCustom } : undefined;
@@ -1526,6 +1541,7 @@ function fingerprint(
     : msg.interSession
       ? "team:legacy:"
       : "";
+  const reply = msg.replyToMessage ? "reply:" : "";
   const provider = msg.provider ?? "";
   const model = msg.model ?? "";
   const usage = msg.usage
@@ -1580,7 +1596,7 @@ function fingerprint(
   } else {
     contentSig = "0";
   }
-  return `${role}:${mid}:${ts}:${team}${provider}/${model}:${usage}:${usageAccounting}:${systemSig}:${timelineSig}:${contentSig}`;
+  return `${role}:${mid}:${ts}:${team}${reply}${provider}/${model}:${usage}:${usageAccounting}:${systemSig}:${timelineSig}:${contentSig}`;
 }
 
 type FoldedTimelineRow = {

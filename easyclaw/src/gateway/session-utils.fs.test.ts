@@ -548,6 +548,7 @@ describe("readSessionMessages", () => {
             source: "user",
             displayText: "clean text",
             clientMessageId: "send-steer-1",
+            replyToMessage: true,
             inputProvenance: {
               kind: "inter_session",
               sourceSessionKey: "agent:researcher:main",
@@ -589,6 +590,7 @@ describe("readSessionMessages", () => {
           id: "steer-1",
           seq: 1,
           clientMessageId: "send-steer-1",
+          replyToMessage: true,
         },
       }),
     ]);
@@ -604,6 +606,7 @@ describe("readSessionMessages", () => {
           role: "user",
           content: "clean user text",
           clientMessageId: "send-user-1",
+          replyToMessage: true,
         },
       },
     ]);
@@ -617,10 +620,12 @@ describe("readSessionMessages", () => {
           id: "user-1",
           seq: 1,
           clientMessageId: "send-user-1",
+          replyToMessage: true,
         },
       }),
     ]);
     expect(messages[0]).not.toHaveProperty("clientMessageId");
+    expect(messages[0]).not.toHaveProperty("replyToMessage");
   });
 
   test("reads cross-agent absolute sessionFile across store-root layouts", () => {

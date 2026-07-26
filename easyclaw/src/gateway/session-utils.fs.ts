@@ -18,12 +18,14 @@ import {
   normalizeInputProvenance,
 } from "../sessions/input-provenance.js";
 import { isAssistantMessageHidden } from "../sessions/message-display.js";
+import { readReplyToMessageFlag } from "../sessions/reply-to-message.js";
 import { normalizeSystemEntryMeta } from "../sessions/system-entry.js";
 import { invalidateSessionTranscriptMutation } from "../sessions/transcript-mutations.js";
 import {
   readDisplayedMidTurnText,
   readMidTurnClientMessageId,
   readMidTurnInputProvenance,
+  readMidTurnReplyToMessageFlag,
   readMidTurnTeamChatRecord,
 } from "../sessions/transcript-records.js";
 import { stripReasoningTagsFromText } from "../shared/text/reasoning-tags.js";
@@ -99,13 +101,16 @@ export function attachOpenClawTranscriptMeta(
       ? (record.__openclaw as Record<string, unknown>)
       : {};
   const clientMessageId = readClientMessageId(record);
+  const replyToMessage = readReplyToMessageFlag(record);
   const projected = { ...record };
   delete projected.clientMessageId;
+  delete projected.replyToMessage;
   return {
     ...projected,
     __openclaw: {
       ...existing,
       ...(clientMessageId ? { clientMessageId } : {}),
+      ...(replyToMessage ? { replyToMessage: true } : {}),
       ...meta,
     },
   };
@@ -246,6 +251,7 @@ function processTranscriptLine(line: string, st: TranscriptParseState): void {
     st.messageSeq += 1;
     const rawTimestamp = (parsed as Record<string, unknown>).timestamp;
     const clientMessageId = readMidTurnClientMessageId(parsed);
+    const replyToMessage = readMidTurnReplyToMessageFlag(parsed);
     const inputProvenance = readMidTurnInputProvenance(parsed);
     const teamChat = readMidTurnTeamChatRecord(parsed);
     const timestamp =
@@ -264,6 +270,7 @@ function processTranscriptLine(line: string, st: TranscriptParseState): void {
         id: typeof parsed.id === "string" ? parsed.id : undefined,
         seq: st.messageSeq,
         ...(clientMessageId ? { clientMessageId } : {}),
+        ...(replyToMessage ? { replyToMessage: true } : {}),
       },
     });
     return;

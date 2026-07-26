@@ -1,5 +1,6 @@
 import { normalizeClientMessageId } from "./client-message-id.js";
 import { normalizeInputProvenance, type InputProvenance } from "./input-provenance.js";
+import { readReplyToMessageFlag } from "./reply-to-message.js";
 import { normalizeTeamChatRecord, type TeamChatRecord } from "./team-chat.js";
 
 /** Transcript record kinds that occupy one positional chat-history sequence slot. */
@@ -64,6 +65,10 @@ export function readMidTurnTeamChatRecord(entry: unknown): TeamChatRecord | unde
 
 export function readMidTurnInputProvenance(entry: unknown): InputProvenance | undefined {
   return normalizeInputProvenance(readMidTurnDetails(entry)?.inputProvenance);
+}
+
+export function readMidTurnReplyToMessageFlag(entry: unknown): boolean {
+  return readReplyToMessageFlag(readMidTurnDetails(entry));
 }
 
 /**

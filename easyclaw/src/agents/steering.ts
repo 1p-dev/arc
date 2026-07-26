@@ -62,6 +62,7 @@ export function steerIntoActiveRun(
     source?: MidTurnSteerSource;
     steerId?: string;
     clientMessageId?: string;
+    replyToMessage?: boolean;
     onDrained?: () => void | Promise<void>;
     onLost?: (reason: MidTurnSteerLostReason) => void | Promise<void>;
     origin?: EmbeddedRunOrigin;
@@ -86,6 +87,7 @@ export function steerIntoActiveRun(
         source,
         ...(displayText ? { displayText } : {}),
         ...(opts?.clientMessageId ? { clientMessageId: opts.clientMessageId } : {}),
+        ...(opts?.replyToMessage === true ? { replyToMessage: true } : {}),
         ...(opts?.inputProvenance ? { inputProvenance: opts.inputProvenance } : {}),
         ...(opts?.teamChat ? { teamChat: opts.teamChat } : {}),
       },

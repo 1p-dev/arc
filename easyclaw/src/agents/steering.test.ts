@@ -44,7 +44,7 @@ describe("mid-turn steering", () => {
     expect(wrapped).toBe(`${MID_TURN_RUNTIME_HEADER}\n\ntask finished`);
   });
 
-  it("user steers carry clean display text on the pi-owned custom record", () => {
+  it("reply-to-message: user steers carry clean display text on the pi-owned custom record", () => {
     const steerCustom = vi.fn((message) => ({ role: "custom", ...message }));
     setActiveEmbeddedRun("session-steer", createRunHandle({ steerCustom }));
     const onDrained = vi.fn();
@@ -52,6 +52,7 @@ describe("mid-turn steering", () => {
     const steered = steerIntoActiveRun("session-steer", "new instructions", {
       steerId: "run-1",
       clientMessageId: "send-1",
+      replyToMessage: true,
       onDrained,
       displayText: "new instructions",
     });
@@ -66,6 +67,7 @@ describe("mid-turn steering", () => {
         source: "user",
         displayText: "new instructions",
         clientMessageId: "send-1",
+        replyToMessage: true,
       },
     });
     expect(message.content).toBe(`${MID_TURN_USER_HEADER}\n\nnew instructions`);

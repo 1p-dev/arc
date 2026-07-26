@@ -13,6 +13,7 @@ import {
   type InputProvenance,
 } from "../sessions/input-provenance.js";
 import { hideAssistantMessageForInternalTurn } from "../sessions/message-display.js";
+import { applyReplyToMessageFlag } from "../sessions/reply-to-message.js";
 import {
   applyTeamChatToPersistedMessage,
   stripTeamChatModelEnvelopeFromAssistantMessage,
@@ -39,6 +40,7 @@ export function guardSessionManager(
     agentId?: string;
     sessionKey?: string;
     clientMessageId?: string;
+    replyToMessage?: boolean;
     inputProvenance?: InputProvenance;
     teamChat?: TeamChatRunContext;
     suppressAssistantDisplay?: boolean;
@@ -96,7 +98,10 @@ export function guardSessionManager(
       const transformed = applyTeamChatToPersistedMessage(
         stripTeamChatModelEnvelopeFromAssistantMessage(
           applyInputProvenanceToUserMessage(
-            applyClientMessageIdToUserMessage(message, opts?.clientMessageId),
+            applyReplyToMessageFlag(
+              applyClientMessageIdToUserMessage(message, opts?.clientMessageId),
+              opts?.replyToMessage,
+            ),
             opts?.inputProvenance,
           ),
         ),

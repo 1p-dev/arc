@@ -330,6 +330,7 @@ export function AgentRuntimeProvider({
       model: m.model,
       usage: m.usage,
       compaction: m.compaction,
+      replyToMessage: m.replyToMessage,
     }));
   }, [initialMessages]);
 

@@ -295,6 +295,7 @@ const runDefaultEmbeddedTurn = async (
   prompt: string,
   sessionKey: string,
   clientMessageId?: string,
+  replyToMessage?: boolean,
 ) => {
   const cfg = createEmbeddedPiRunnerOpenAiConfig(["mock-error"]);
   runEmbeddedAttemptMock.mockResolvedValueOnce(
@@ -319,21 +320,26 @@ const runDefaultEmbeddedTurn = async (
     runId: nextRunId("default-turn"),
     enqueue: immediateEnqueue,
     clientMessageId,
+    replyToMessage,
   });
 };
 
 describe("runEmbeddedPiAgent", () => {
-  it("forwards client correlation metadata to the embedded attempt", async () => {
+  it("reply-to-message: forwards client correlation metadata to the embedded attempt", async () => {
     const sessionFile = nextSessionFile();
     await runDefaultEmbeddedTurn(
       sessionFile,
       "metadata turn",
       nextSessionKey(),
       "send-client-metadata-1",
+      true,
     );
 
     expect(runEmbeddedAttemptMock).toHaveBeenCalledWith(
-      expect.objectContaining({ clientMessageId: "send-client-metadata-1" }),
+      expect.objectContaining({
+        clientMessageId: "send-client-metadata-1",
+        replyToMessage: true,
+      }),
     );
   });
 

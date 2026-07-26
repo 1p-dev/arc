@@ -15,6 +15,7 @@ import {
   readDisplayedMidTurnText,
   readMidTurnClientMessageId,
   readMidTurnInputProvenance,
+  readMidTurnReplyToMessageFlag,
   readMidTurnTeamChatRecord,
 } from "../sessions/transcript-records.js";
 import {
@@ -262,8 +263,7 @@ export function installSessionToolResultGuard(
         opts?.onToolResultPersisted?.({
           message: persisted,
           toolCallId: id ?? undefined,
-          toolName:
-            trimNonEmptyString((persisted as { toolName?: unknown }).toolName) ?? toolName,
+          toolName: trimNonEmptyString((persisted as { toolName?: unknown }).toolName) ?? toolName,
         });
       } catch {
         // Persistence already succeeded. Follow-up observers must not alter its result.
@@ -371,6 +371,7 @@ export function installSessionToolResultGuard(
     const displayText = readDisplayedMidTurnText(customRecord);
     const clientMessageId = readMidTurnClientMessageId(customRecord);
     const inputProvenance = readMidTurnInputProvenance(customRecord);
+    const replyToMessage = readMidTurnReplyToMessageFlag(customRecord);
     const teamChat = readMidTurnTeamChatRecord(customRecord);
     const sessionFile = sessionManager.getSessionFile();
     if (displayText && sessionFile) {
@@ -391,6 +392,7 @@ export function installSessionToolResultGuard(
           content: displayText,
           timestamp,
           ...(clientMessageId ? { clientMessageId } : {}),
+          ...(replyToMessage ? { replyToMessage: true } : {}),
           ...(inputProvenance ? { provenance: inputProvenance } : {}),
           ...(teamChat ? { teamChat } : {}),
         },

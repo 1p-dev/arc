@@ -110,6 +110,8 @@ export type AgentCommandOpts = {
   suppressAssistantDisplay?: boolean;
   /** Browser-generated identity persisted as per-message metadata, never message text. */
   clientMessageId?: string;
+  /** True when the inbound user turn used the provider's native Reply action. */
+  replyToMessage?: boolean;
   inputProvenance?: InputProvenance;
   teamChat?: TeamChatRunContext;
   /**

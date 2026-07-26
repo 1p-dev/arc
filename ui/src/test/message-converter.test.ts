@@ -1314,6 +1314,27 @@ describe("message-converter typed team chat", () => {
 });
 
 describe("message-converter user command display cleaning", () => {
+  it("carries reply-to metadata into user-message rendering", () => {
+    const raw = {
+      role: "user",
+      content: "answer",
+      __openclaw: {
+        id: "user-reply-1",
+        seq: 21,
+        replyToMessage: true,
+      },
+    };
+
+    expect(mapRawChatMessages([raw])[0]).toMatchObject({
+      content: "answer",
+      replyToMessage: true,
+    });
+    expect(extractSeedMeta(raw).replyToMessage).toBe(true);
+    expect(convertToThreadMessages(mapRawChatMessages([raw]))[0].metadata?.custom).toMatchObject({
+      replyToMessage: true,
+    });
+  });
+
   it("reads the client id from structured metadata without changing clean text", () => {
     const raw = {
       role: "user",

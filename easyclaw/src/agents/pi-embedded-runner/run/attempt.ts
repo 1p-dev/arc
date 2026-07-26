@@ -2361,6 +2361,7 @@ export async function runEmbeddedAttempt(
         agentId: sessionAgentId,
         sessionKey: params.sessionKey,
         clientMessageId: params.clientMessageId,
+        replyToMessage: params.replyToMessage,
         inputProvenance: params.inputProvenance,
         teamChat: params.teamChat,
         suppressAssistantDisplay: params.suppressAssistantDisplay,
