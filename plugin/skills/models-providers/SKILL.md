@@ -12,8 +12,11 @@ disable-model-invocation: true
 
 # Models & providers — the runtime surface
 
-Everything an agent needs to see and steer what this instance runs on. It runs
-on the `models-providers` toolset.
+Everything an agent needs to see and steer what this instance runs on. Attach
+only the tool the task needs with `tools_load` -- `whoami` for "what model am
+I on", `models` for the catalogue or a switch, `providers_info` for accounts
+-- each is a fraction of the size of the whole `models-providers` set, and a
+single tool loads in the same turn.
 
 ## The three tools
 
