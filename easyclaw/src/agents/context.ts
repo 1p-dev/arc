@@ -207,7 +207,12 @@ function ensureContextWindowCacheLoaded(): Promise<void> {
         await import("./pi-model-discovery-runtime.js");
       const agentDir = resolveOpenClawAgentDir();
       const authStorage = discoverAuthStorage(agentDir);
-      const modelRegistry = discoverModels(authStorage, agentDir) as unknown as ModelRegistryLike;
+      // discoverModels is async under pi 0.8x; without the await the cast hid
+      // a Promise and the catch silently dropped discovered context windows.
+      const modelRegistry = (await discoverModels(
+        authStorage,
+        agentDir,
+      )) as unknown as ModelRegistryLike;
       const models =
         typeof modelRegistry.getAvailable === "function"
           ? modelRegistry.getAvailable()
