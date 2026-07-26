@@ -14,6 +14,7 @@ import {
   createAnthropicEffortWrapper,
   createAnthropicFastModeWrapper,
   createAnthropicOAuthPreambleWrapper,
+  createAnthropicSystemRoleMessagesWrapper,
   createAnthropicToolPayloadCompatibilityWrapper,
   isAnthropicBedrockModel,
   resolveAnthropicFastMode,
@@ -345,6 +346,13 @@ export function applyExtraParamsToAgent(
   // Fable 5 and Sonnet 5 reject its legacy budget shape and were silently
   // failing over to thinking-off (planning/effort-control.md §6.1).
   agent.streamFn = createAnthropicEffortWrapper(agent.streamFn, thinkingLevel);
+
+  // Re-emit typed system transcript entries as mid-conversation
+  // `role: "system"` messages on Anthropic models that support them (Opus
+  // 4.8/5, Fable 5, Mythos 5). Wire-only; self-gates on api/provider/model and
+  // enforces the API's placement rules on the exact payload, so every other
+  // model keeps the labeled user-role fallback unchanged.
+  agent.streamFn = createAnthropicSystemRoleMessagesWrapper(agent.streamFn);
 
   // Send xAI's top-level reasoning_effort per the catalogue spec (pi-ai drops
   // the level for xai models entirely; grok-4.3 always ran at provider-default
