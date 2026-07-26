@@ -13,6 +13,17 @@ export const SYSTEM_MESSAGE_MODEL_PREFIX = "[System message]";
 export const SYSTEM_MESSAGE_MODEL_EXPLANATION =
   "System messages provide platform context. The operator interface may omit them for convenience. Use their contents normally when relevant.";
 
+/**
+ * Wire-only stamp set on messages this adapter converted from typed system
+ * entries. Provider seams that support an operator-authority role for
+ * mid-conversation messages (Anthropic system-role messages) key on it, so
+ * promotion tracks the typed-entry conversion exactly — identically for live
+ * in-memory entries and transcript replays — instead of `provenance`, which
+ * run inputs only receive at persistence time. Serializers rebuild payload
+ * messages, so the field never reaches a provider or the transcript.
+ */
+export const SYSTEM_ENTRY_WIRE_STAMP = "openclawSystemEntry";
+
 const SYSTEM_MESSAGE_TEXT_BLOCK = Symbol("openclaw-system-message-text-block");
 const LEGACY_MODEL_CONTEXT_LIMIT_BY_ROLLUP_KEY = new Map<string, number>([
   ["mode:speak-back", 1],
@@ -110,6 +121,7 @@ function convertSystemMessage(message: AgentMessage): AgentMessage {
   next.role = "user";
   next.content = markSystemMessageContent(raw.content);
   next.provenance = { ...provenance, kind: "internal_system" };
+  next[SYSTEM_ENTRY_WIRE_STAMP] = true;
   return next as unknown as AgentMessage;
 }
 

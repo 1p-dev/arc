@@ -1,6 +1,7 @@
 import type { StreamFn } from "@mariozechner/pi-agent-core";
 import type { Context, Model } from "@mariozechner/pi-ai";
 import { describe, expect, it } from "vitest";
+import { SYSTEM_ENTRY_WIRE_STAMP } from "../system-message-context.js";
 import {
   createAnthropicSystemRoleMessagesWrapper,
   modelSupportsAnthropicSystemRoleMessages,
@@ -9,10 +10,12 @@ import {
 
 type PayloadMessage = { role: string; content: unknown };
 
+/** The shape finalizeSystemMessagesForModel emits for a typed system entry. */
 const systemEntry = (text: string) => ({
   role: "user",
   content: [{ type: "text", text }],
   provenance: { kind: "internal_system" },
+  [SYSTEM_ENTRY_WIRE_STAMP]: true,
 });
 const user = (text: string) => ({ role: "user", content: [{ type: "text", text }] });
 const assistant = (text: string) => ({ role: "assistant", content: [{ type: "text", text }] });
@@ -211,6 +214,7 @@ describe("anthropic system-role messages wrapper", () => {
             { type: "image", data: "abc", mimeType: "image/png" },
           ],
           provenance: { kind: "internal_system" },
+          [SYSTEM_ENTRY_WIRE_STAMP]: true,
         },
         assistant("ok"),
       ],
@@ -230,6 +234,24 @@ describe("anthropic system-role messages wrapper", () => {
     expect(payloadMessages.map((message) => message.role)).toEqual(["user", "user", "assistant"]);
   });
 
+  it("never promotes provenance-only internal messages (e.g. tools_load markers)", () => {
+    // Run inputs receive internal_system provenance only at persistence time,
+    // so keying on it would flip the role between a run and its replay. Only
+    // the finalize adapter's stamp promotes.
+    const { payloadMessages } = runWrapper({
+      messages: [
+        user("a"),
+        {
+          role: "user",
+          content: '[[oc:tools-loaded]] {"continuationId":"x"}',
+          provenance: { kind: "internal_system", sourceTool: "tools_load" },
+        },
+        assistant("ok"),
+      ],
+    });
+    expect(payloadMessages.map((message) => message.role)).toEqual(["user", "user", "assistant"]);
+  });
+
   it("never promotes inter_session input", () => {
     const { payloadMessages } = runWrapper({
       messages: [
@@ -243,6 +265,23 @@ describe("anthropic system-role messages wrapper", () => {
       ],
     });
     expect(payloadMessages.map((message) => message.role)).toEqual(["user", "user", "assistant"]);
+  });
+
+  it("promotes a typed entry that went through the real finalize adapter", async () => {
+    const { finalizeSystemMessagesForModel } = await import("../system-message-context.js");
+    const finalized = finalizeSystemMessagesForModel([
+      user("hello"),
+      {
+        role: "user",
+        content: "[system] terse mode enabled",
+        provenance: { kind: "internal_system" },
+        openclawSystem: { type: "mode-change", severity: "info", forwardToModel: true },
+      } as never,
+      assistant("ok"),
+    ] as never[]);
+    const { payloadMessages } = runWrapper({ messages: finalized });
+    expect(payloadMessages.map((message) => message.role)).toEqual(["user", "system", "assistant"]);
+    expect(textOf(payloadMessages[1]!)).toContain("terse mode enabled");
   });
 
   it("does not mutate the caller's context messages", () => {
