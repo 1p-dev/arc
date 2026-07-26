@@ -37,7 +37,8 @@ import { formatBytes } from "@/lib/bytes";
 import { isToolResultOmission, type ToolResultOmission } from "@/lib/tool-result-omission";
 import { CopyablePre, expandedStore } from "./disclosure";
 import { ActivityDetail } from "./ActivityDetail";
-import { formatModelLabel, formatTokenCount, maskSecrets } from "./utils";
+import { InlineTurnUsage } from "./AssistantMessageFooterMetadata";
+import { formatModelLabel, maskSecrets } from "./utils";
 
 /** Derive a stable key for an ActivityGroup from its parts. */
 function activityGroupStableKey(parts: ActivityPart[]): string | null {
@@ -569,14 +570,7 @@ export const ActivityGroup = ({
               {(model || usage) && (
                 <div className="flex items-center gap-2 pt-1.5 mt-1 border-t border-border text-[11px] text-muted-foreground/70">
                   {model && <span>{formatModelLabel(model, true)}</span>}
-                  {usage &&
-                    (() => {
-                      const parts: string[] = [];
-                      if (usage.input) parts.push(`${formatTokenCount(usage.input)} in`);
-                      if (usage.output) parts.push(`${formatTokenCount(usage.output)} out`);
-                      if (usage.cacheRead) parts.push(`${formatTokenCount(usage.cacheRead)} cache`);
-                      return parts.length > 0 ? <span>{parts.join(" · ")}</span> : null;
-                    })()}
+                  {usage && <InlineTurnUsage usage={usage} />}
                 </div>
               )}
             </div>
