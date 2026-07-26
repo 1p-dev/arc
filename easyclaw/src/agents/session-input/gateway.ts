@@ -15,7 +15,7 @@ import { readClientMessageId } from "../../sessions/client-message-id.js";
 import { readMidTurnClientMessageId } from "../../sessions/transcript-records.js";
 import { resolveSessionAgentId } from "../agent-scope.js";
 import { steerIntoActiveRun, steerSystemEntryIntoActiveRun } from "../steering.js";
-import { createSessionInputDeliveryService } from "./service.js";
+import { createSessionInputDeliveryService, type SessionInputSteerCallbacks } from "./service.js";
 import { createSessionInputQueueStore, type SessionInputQueueStore } from "./store.js";
 import {
   SessionInputTargetNotFoundError,
@@ -102,6 +102,34 @@ function resolveTranscriptPath(sessionKey: string): string | undefined {
   }
 }
 
+function steerQueuedSessionInputIntoActiveRun(params: {
+  sessionId: string;
+  item: QueuedSessionInput;
+  callbacks: SessionInputSteerCallbacks;
+}): boolean {
+  const { sessionId, item, callbacks } = params;
+  const input = item.payload.input;
+  if (input.kind === "user") {
+    return steerIntoActiveRun(sessionId, input.text, {
+      source: input.inputProvenance?.kind === "inter_session" ? "inter_session" : "user",
+      steerId: item.deliveryId,
+      clientMessageId: item.idempotencyKey,
+      displayText: input.text,
+      ...(input.inputProvenance ? { inputProvenance: input.inputProvenance } : {}),
+      ...(input.teamChat ? { teamChat: input.teamChat.record } : {}),
+      onDrained: callbacks.onDrained,
+      onLost: callbacks.onLost,
+      ...(item.payload.origin ? { origin: item.payload.origin } : {}),
+    });
+  }
+  return steerSystemEntryIntoActiveRun(sessionId, toInputSystemEntry(input, item.idempotencyKey), {
+    steerId: item.deliveryId,
+    onDrained: callbacks.onDrained,
+    onLost: callbacks.onLost,
+    ...(item.payload.origin ? { origin: item.payload.origin } : {}),
+  });
+}
+
 async function abortable<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
   if (signal.aborted) throw new Error("session input service stopped");
   let onAbort: (() => void) | undefined;
@@ -143,7 +171,6 @@ export function createGatewaySessionInputDeliveryService(params: {
     trySteer: (item, callbacks) => {
       const sessionId = loadSessionEntry(item.sessionKey).entry?.sessionId;
       if (!sessionId) return false;
-      const input = item.payload.input;
       const admission = engramAdmissions.get(item.deliveryId);
       const guardedCallbacks = admission
         ? {
@@ -157,28 +184,11 @@ export function createGatewaySessionInputDeliveryService(params: {
             },
           }
         : callbacks;
-      if (input.kind === "user") {
-        return steerIntoActiveRun(sessionId, input.text, {
-          steerId: item.deliveryId,
-          clientMessageId: item.idempotencyKey,
-          displayText: input.text,
-          ...(input.inputProvenance ? { inputProvenance: input.inputProvenance } : {}),
-          ...(input.teamChat ? { teamChat: input.teamChat.record } : {}),
-          onDrained: guardedCallbacks.onDrained,
-          onLost: guardedCallbacks.onLost,
-          ...(item.payload.origin ? { origin: item.payload.origin } : {}),
-        });
-      }
-      return steerSystemEntryIntoActiveRun(
+      return steerQueuedSessionInputIntoActiveRun({
         sessionId,
-        toInputSystemEntry(input, item.idempotencyKey),
-        {
-          steerId: item.deliveryId,
-          onDrained: guardedCallbacks.onDrained,
-          onLost: guardedCallbacks.onLost,
-          ...(item.payload.origin ? { origin: item.payload.origin } : {}),
-        },
-      );
+        item,
+        callbacks: guardedCallbacks,
+      });
     },
     runTurn: async (item, signal) => {
       if (!loadSessionEntry(item.sessionKey).entry?.sessionId) {
@@ -319,3 +329,7 @@ export function createGatewaySessionInputDeliveryService(params: {
     },
   };
 }
+
+export const __testing = {
+  steerQueuedSessionInputIntoActiveRun,
+};
