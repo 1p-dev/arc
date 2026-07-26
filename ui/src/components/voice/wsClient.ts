@@ -220,7 +220,14 @@ registerProcessor("play-processor", PlayProcessor);
 
 // ── Protobuf helpers ────────────────────────────────────────────────
 
-function serializeAudio(pcm16: ArrayBuffer, sampleRate: number): Uint8Array {
+function toWebSocketBytes(bytes: Uint8Array<ArrayBufferLike>): Uint8Array<ArrayBuffer> {
+  if (bytes.buffer instanceof ArrayBuffer) {
+    return new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  }
+  return new Uint8Array(bytes);
+}
+
+function serializeAudio(pcm16: ArrayBuffer, sampleRate: number): Uint8Array<ArrayBuffer> {
   const frame = Frame.create({
     frame: {
       oneofKind: "audio",
@@ -233,17 +240,17 @@ function serializeAudio(pcm16: ArrayBuffer, sampleRate: number): Uint8Array {
       },
     },
   });
-  return Frame.toBinary(frame);
+  return toWebSocketBytes(Frame.toBinary(frame));
 }
 
-function serializeMessage(msg: RTVIMessage): Uint8Array {
+function serializeMessage(msg: RTVIMessage): Uint8Array<ArrayBuffer> {
   const frame = Frame.create({
     frame: {
       oneofKind: "message",
       message: { data: JSON.stringify(msg) },
     },
   });
-  return Frame.toBinary(frame);
+  return toWebSocketBytes(Frame.toBinary(frame));
 }
 
 type DeserializedFrame =
