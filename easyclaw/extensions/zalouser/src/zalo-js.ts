@@ -3,7 +3,10 @@ import fs from "node:fs";
 import fsp from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { resolveStateDir as resolvePluginStateDir } from "openclaw/plugin-sdk/state-paths";
+import {
+  resolveCredentialLayout,
+  resolveStateDir as resolvePluginStateDir,
+} from "openclaw/plugin-sdk/state-paths";
 import { loadOutboundMediaFromUrl } from "../runtime-api.js";
 import { normalizeZaloReactionIcon } from "./reaction.js";
 import type {
@@ -88,7 +91,10 @@ function resolveStateDir(env: NodeJS.ProcessEnv = process.env): string {
 }
 
 function resolveCredentialsDir(env: NodeJS.ProcessEnv = process.env): string {
-  return path.join(resolveStateDir(env), "credentials", "zalouser");
+  return path.join(
+    resolveCredentialLayout({ env, stateDir: resolveStateDir(env) }).stateCredentialsDir,
+    "zalouser",
+  );
 }
 
 function credentialsFilename(profile: string): string {

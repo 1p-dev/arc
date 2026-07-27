@@ -27,7 +27,7 @@ Three ways a skill reaches an agent:
 
 The default is to keep skills lean and searchable. Only promote a skill to hinted or force-loaded if it's genuinely always-useful for the role.
 
-Per-session tool and skill loads (persistent ones) are persisted on the session record itself — `SessionEntry.loadedTools` / `SessionEntry.loadedSkills` in `~/.openclaw/agents/<agentId>/sessions/sessions.json`. They survive gateway restart, fork naturally with the session, and don't leak to other sessions. Each turn rebuilds the prompt from `role defaults + session.loadedTools/loadedSkills`.
+Per-session tool and skill loads are persisted on the session record itself, under `<state-dir>/agents/<agentId>/sessions/`. They survive gateway restart, fork naturally with the session, and do not leak to other sessions. Each turn rebuilds the prompt from `role defaults + session.loadedTools/loadedSkills`.
 
 ## Tiers
 

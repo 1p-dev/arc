@@ -7,10 +7,12 @@
  */
 
 import { mkdir, open, readFile, readdir, rename, unlink } from "fs/promises";
-import { homedir } from "os";
 import path from "path";
+import { resolveCredentialLayout } from "openclaw/plugin-sdk/state-paths";
 
-const CREDENTIALS_ROOT = path.join(homedir(), ".openclaw", "credentials", "user-prompt");
+function resolveCredentialsRoot(): string {
+  return resolveCredentialLayout().legacyUserPromptCredentialsDir;
+}
 
 /**
  * Names are taken from agent-supplied schema or user input. Restrict to
@@ -39,7 +41,7 @@ export function assertValidUserPromptCredentialName(name: string): void {
 
 function pathFor(name: string): string {
   assertValidUserPromptCredentialName(name);
-  return path.join(CREDENTIALS_ROOT, name);
+  return path.join(resolveCredentialsRoot(), name);
 }
 
 /**
@@ -53,7 +55,7 @@ export async function saveUserPromptCredential(name: string, value: string): Pro
     throw new Error("Credential value must be a non-empty string.");
   }
 
-  await mkdir(CREDENTIALS_ROOT, { recursive: true, mode: 0o700 });
+  await mkdir(resolveCredentialsRoot(), { recursive: true, mode: 0o700 });
 
   const dest = pathFor(name);
   const tmp = `${dest}.tmp`;
@@ -96,7 +98,7 @@ export async function readUserPromptCredential(name: string): Promise<string | n
 export async function listUserPromptCredentials(): Promise<SavedCredentialMeta[]> {
   let entries: string[];
   try {
-    entries = await readdir(CREDENTIALS_ROOT);
+    entries = await readdir(resolveCredentialsRoot());
   } catch (err: any) {
     if (err && err.code === "ENOENT") return [];
     throw err;
@@ -106,7 +108,7 @@ export async function listUserPromptCredentials(): Promise<SavedCredentialMeta[]
   for (const entry of entries) {
     if (!USER_PROMPT_CREDENTIAL_NAME_RE.test(entry)) continue;
     if (entry.endsWith(".tmp")) continue;
-    const full = path.join(CREDENTIALS_ROOT, entry);
+    const full = path.join(resolveCredentialsRoot(), entry);
     try {
       const buf = await readFile(full);
       out.push({ name: entry, path: full, size: buf.byteLength, updatedAt: 0 });
@@ -131,5 +133,5 @@ export async function deleteUserPromptCredential(name: string): Promise<boolean>
 
 /** Path where credentials are stored. Exposed so tools can return it as a SecretRef. */
 export function credentialsRoot(): string {
-  return CREDENTIALS_ROOT;
+  return resolveCredentialsRoot();
 }

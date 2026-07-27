@@ -1,0 +1,784 @@
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { afterEach, describe, expect, it } from "vitest";
+import {
+  centraliseAuthProfileFile,
+  copyFileAtomicMissingOnly,
+  mergeAuthProfileStores,
+  migrateDirectoryToSymlink,
+  recoverMissingFilesystemEntries,
+  replacePathWithSymlink,
+  runOneTimeFilesystemRecovery,
+} from "../../plugin/shared/filesystem-migrations.mjs";
+
+const temporaryRoots: string[] = [];
+
+function temporaryRoot(): string {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "easy-filesystem-migrations-"));
+  temporaryRoots.push(root);
+  return root;
+}
+
+function authStore(profiles: Record<string, unknown>, extra: Record<string, unknown> = {}) {
+  return { version: 1, profiles, ...extra };
+}
+
+afterEach(() => {
+  for (const root of temporaryRoots.splice(0)) {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+describe("auth profile store migration", () => {
+  it("keeps boot available when an agent-store root cannot be enumerated", async () => {
+    const root = temporaryRoot();
+    const home = path.join(root, "home");
+    const stateDir = path.join(root, "state");
+    fs.mkdirSync(stateDir, { recursive: true });
+    fs.writeFileSync(path.join(stateDir, "agents"), "not-a-directory", "utf8");
+    const { centraliseAuth } = await import("../../plugin/scripts/docker-setup.mjs");
+
+    const result = centraliseAuth({ home, stateDir });
+
+    expect(result.failed).toBeGreaterThanOrEqual(1);
+    expect(
+      JSON.parse(
+        fs.readFileSync(
+          path.join(home, ".openclaw", "agents", "default", "agent", "auth-profiles.json"),
+          "utf8",
+        ),
+      ),
+    ).toEqual(authStore({}));
+  });
+
+  it("merges unique profiles and preserves store metadata", () => {
+    const canonical = authStore(
+      { "anthropic:one": { type: "oauth", provider: "anthropic", expires: 10 } },
+      { externalCliRemoved: { retired: { removedAt: 10 } } },
+    );
+    const source = authStore(
+      { "openai:one": { type: "oauth", provider: "openai", expires: 20 } },
+      {
+        version: 2,
+        order: { openai: ["openai:one"] },
+        externalCliRemoved: { other: { removedAt: 20 } },
+      },
+    );
+
+    const result = mergeAuthProfileStores(canonical, source);
+
+    expect(result.changed).toBe(true);
+    expect(result.store.version).toBe(2);
+    expect(result.store.profiles).toMatchObject({
+      "anthropic:one": { provider: "anthropic" },
+      "openai:one": { provider: "openai" },
+    });
+    expect(result.store.order).toEqual({ openai: ["openai:one"] });
+    expect(result.store.externalCliRemoved).toEqual({
+      retired: { removedAt: 10 },
+      other: { removedAt: 20 },
+    });
+  });
+
+  it("retains a colliding credential under a deterministic recovery id", () => {
+    const canonical = authStore({
+      "provider:default": { type: "api_key", provider: "provider", key: "canonical-value" },
+    });
+    const source = authStore(
+      { "provider:default": { type: "api_key", provider: "provider", key: "source-value" } },
+      { order: { provider: ["provider:default"] } },
+    );
+
+    const first = mergeAuthProfileStores(canonical, source);
+    const second = mergeAuthProfileStores(first.store, source);
+    const collision = first.collisions[0];
+
+    expect(collision).toMatchObject({ profileId: "provider:default", selected: "canonical" });
+    expect(first.store.profiles["provider:default"]).toMatchObject({ key: "canonical-value" });
+    expect(first.store.profiles[collision.recoveredId]).toMatchObject({ key: "source-value" });
+    expect(first.store.order).toEqual({
+      provider: [collision.recoveredId, "provider:default"],
+    });
+    expect(second.store).toEqual(first.store);
+  });
+
+  it("keeps the later OAuth credential on the stable id and preserves the older one", () => {
+    const canonical = authStore(
+      { "anthropic:account": { type: "oauth", provider: "anthropic", expires: 100 } },
+      { usageStats: { "anthropic:account": { cooldownUntil: 300, errorCount: 2 } } },
+    );
+    const source = authStore(
+      { "anthropic:account": { type: "oauth", provider: "anthropic", expires: 200 } },
+      { usageStats: { "anthropic:account": { lastUsed: 150 } } },
+    );
+
+    const result = mergeAuthProfileStores(canonical, source);
+    const collision = result.collisions[0];
+
+    expect(collision.selected).toBe("source");
+    expect(result.store.profiles["anthropic:account"]).toMatchObject({ expires: 200 });
+    expect(result.store.profiles[collision.recoveredId]).toMatchObject({ expires: 100 });
+    expect(result.store.usageStats).toEqual({
+      "anthropic:account": { lastUsed: 150 },
+      [collision.recoveredId]: { cooldownUntil: 300, errorCount: 2 },
+    });
+  });
+
+  it.skipIf(process.platform === "win32")(
+    "does not replace an unreadable source store with a symlink",
+    () => {
+      const root = temporaryRoot();
+      const canonicalPath = path.join(root, "canonical", "auth-profiles.json");
+      const sourcePath = path.join(root, "source", "auth-profiles.json");
+      fs.mkdirSync(path.dirname(canonicalPath), { recursive: true });
+      fs.mkdirSync(path.dirname(sourcePath), { recursive: true });
+      fs.writeFileSync(canonicalPath, JSON.stringify(authStore({})), "utf8");
+      fs.writeFileSync(sourcePath, "{broken", "utf8");
+
+      expect(() => centraliseAuthProfileFile(sourcePath, canonicalPath)).toThrow(/cannot read/);
+      expect(fs.lstatSync(sourcePath).isFile()).toBe(true);
+      expect(fs.readFileSync(sourcePath, "utf8")).toBe("{broken");
+      expect(JSON.parse(fs.readFileSync(canonicalPath, "utf8"))).toEqual(authStore({}));
+    },
+  );
+
+  it.skipIf(process.platform === "win32")(
+    "writes the canonical store before replacing a valid source with a symlink",
+    () => {
+      const root = temporaryRoot();
+      const canonicalPath = path.join(root, "canonical", "auth-profiles.json");
+      const sourcePath = path.join(root, "source", "auth-profiles.json");
+      fs.mkdirSync(path.dirname(canonicalPath), { recursive: true });
+      fs.mkdirSync(path.dirname(sourcePath), { recursive: true });
+      fs.writeFileSync(canonicalPath, JSON.stringify(authStore({})), "utf8");
+      fs.writeFileSync(
+        sourcePath,
+        JSON.stringify(
+          authStore({ "openai:test": { type: "oauth", provider: "openai", expires: 20 } }),
+        ),
+        "utf8",
+      );
+
+      expect(centraliseAuthProfileFile(sourcePath, canonicalPath).status).toBe("merged-and-linked");
+      expect(fs.lstatSync(sourcePath).isSymbolicLink()).toBe(true);
+      expect(fs.realpathSync(sourcePath)).toBe(fs.realpathSync(canonicalPath));
+      expect(JSON.parse(fs.readFileSync(canonicalPath, "utf8")).profiles).toHaveProperty(
+        "openai:test",
+      );
+    },
+  );
+
+  it.skipIf(process.platform === "win32")(
+    "merges a readable alternate symlink store before relinking it",
+    () => {
+      const root = temporaryRoot();
+      const canonicalPath = path.join(root, "canonical", "auth-profiles.json");
+      const alternatePath = path.join(root, "alternate", "auth-profiles.json");
+      const sourcePath = path.join(root, "source", "auth-profiles.json");
+      fs.mkdirSync(path.dirname(canonicalPath), { recursive: true });
+      fs.mkdirSync(path.dirname(alternatePath), { recursive: true });
+      fs.mkdirSync(path.dirname(sourcePath), { recursive: true });
+      fs.writeFileSync(canonicalPath, JSON.stringify(authStore({})), "utf8");
+      fs.writeFileSync(
+        alternatePath,
+        JSON.stringify(
+          authStore({ "openai:test": { type: "oauth", provider: "openai", expires: 20 } }),
+        ),
+        "utf8",
+      );
+      fs.symlinkSync(alternatePath, sourcePath);
+
+      expect(centraliseAuthProfileFile(sourcePath, canonicalPath).status).toBe(
+        "merged-and-linked",
+      );
+      expect(fs.realpathSync(sourcePath)).toBe(fs.realpathSync(canonicalPath));
+      expect(JSON.parse(fs.readFileSync(canonicalPath, "utf8")).profiles).toHaveProperty(
+        "openai:test",
+      );
+      expect(JSON.parse(fs.readFileSync(alternatePath, "utf8")).profiles).toHaveProperty(
+        "openai:test",
+      );
+    },
+  );
+
+  it.skipIf(process.platform === "win32")(
+    "keeps an unreadable alternate auth symlink untouched",
+    () => {
+      const root = temporaryRoot();
+      const canonicalPath = path.join(root, "canonical", "auth-profiles.json");
+      const missingPath = path.join(root, "alternate", "missing.json");
+      const sourcePath = path.join(root, "source", "auth-profiles.json");
+      fs.mkdirSync(path.dirname(canonicalPath), { recursive: true });
+      fs.mkdirSync(path.dirname(sourcePath), { recursive: true });
+      fs.writeFileSync(canonicalPath, JSON.stringify(authStore({})), "utf8");
+      fs.symlinkSync(missingPath, sourcePath);
+
+      expect(() => centraliseAuthProfileFile(sourcePath, canonicalPath)).toThrow(/cannot read/);
+      expect(fs.lstatSync(sourcePath).isSymbolicLink()).toBe(true);
+      expect(fs.readlinkSync(sourcePath)).toBe(missingPath);
+    },
+  );
+
+  it.skipIf(process.platform === "win32")(
+    "removes a newly staged link when target verification fails",
+    () => {
+      const root = temporaryRoot();
+      const linkPath = path.join(root, "home", "auth-profiles.json");
+      const missingTarget = path.join(root, "state", "missing.json");
+
+      expect(() => replacePathWithSymlink(linkPath, missingTarget)).toThrow(/verification failed/);
+      expect(fs.existsSync(linkPath)).toBe(false);
+      expect(() => fs.lstatSync(linkPath)).toThrow();
+    },
+  );
+});
+
+describe("durable CLI home migration", () => {
+  it("keeps the source directory when a same-name target file differs", () => {
+    const root = temporaryRoot();
+    const sourcePath = path.join(root, "home", ".claude");
+    const targetPath = path.join(root, "state", "claude");
+    fs.mkdirSync(sourcePath, { recursive: true });
+    fs.mkdirSync(targetPath, { recursive: true });
+    fs.writeFileSync(path.join(sourcePath, "settings.json"), "source", "utf8");
+    fs.writeFileSync(path.join(targetPath, "settings.json"), "target", "utf8");
+
+    expect(() => migrateDirectoryToSymlink(sourcePath, targetPath)).toThrow(/collision/);
+    expect(fs.lstatSync(sourcePath).isDirectory()).toBe(true);
+    expect(fs.readFileSync(path.join(sourcePath, "settings.json"), "utf8")).toBe("source");
+    expect(fs.readFileSync(path.join(targetPath, "settings.json"), "utf8")).toBe("target");
+  });
+
+  it.skipIf(process.platform === "win32")(
+    "copies and verifies every source file before linking the CLI home",
+    () => {
+      const root = temporaryRoot();
+      const sourcePath = path.join(root, "home", ".codex");
+      const targetPath = path.join(root, "state", "codex");
+      fs.mkdirSync(path.join(sourcePath, "nested"), { recursive: true });
+      fs.mkdirSync(targetPath, { recursive: true });
+      fs.writeFileSync(path.join(sourcePath, "auth.json"), "source-auth", "utf8");
+      fs.writeFileSync(path.join(sourcePath, "nested", "settings.json"), "settings", "utf8");
+      fs.writeFileSync(path.join(targetPath, "existing.json"), "existing", "utf8");
+
+      expect(migrateDirectoryToSymlink(sourcePath, targetPath)).toMatchObject({
+        status: "merged-and-linked",
+        copiedFiles: 2,
+      });
+      expect(fs.lstatSync(sourcePath).isSymbolicLink()).toBe(true);
+      expect(fs.readFileSync(path.join(targetPath, "auth.json"), "utf8")).toBe("source-auth");
+      expect(fs.readFileSync(path.join(targetPath, "nested", "settings.json"), "utf8")).toBe(
+        "settings",
+      );
+      expect(fs.readFileSync(path.join(targetPath, "existing.json"), "utf8")).toBe("existing");
+    },
+  );
+});
+
+describe("state config reconciliation", () => {
+  it.skipIf(process.platform === "win32")(
+    "keeps state values, fills missing home values and preserves both originals",
+    async () => {
+      const root = temporaryRoot();
+      const stateDir = path.join(root, "state");
+      const configFile = path.join(stateDir, "openclaw.json");
+      const homeConfigFile = path.join(root, "home", ".openclaw", "openclaw.json");
+      const backupDir = path.join(stateDir, ".merge-backup-v2");
+      const state = { agents: { defaults: { model: "state-model" } } };
+      const home = {
+        agents: { defaults: { model: "home-model", extra: true } },
+        plugins: { allow: ["example"] },
+      };
+      const stateRaw = JSON.stringify(state, null, 2);
+      const homeRaw = JSON.stringify(home, null, 2);
+      fs.mkdirSync(path.dirname(configFile), { recursive: true });
+      fs.mkdirSync(path.dirname(homeConfigFile), { recursive: true });
+      fs.writeFileSync(configFile, stateRaw, "utf8");
+      fs.writeFileSync(homeConfigFile, homeRaw, "utf8");
+
+      const { mergeStateTreesOnce } = await import("../../plugin/scripts/docker-setup.mjs");
+      mergeStateTreesOnce({ stateDir, configFile, homeConfigFile, backupDir });
+
+      expect(JSON.parse(fs.readFileSync(configFile, "utf8"))).toEqual({
+        agents: { defaults: { model: "state-model", extra: true } },
+        plugins: { allow: ["example"] },
+      });
+      expect(fs.lstatSync(homeConfigFile).isSymbolicLink()).toBe(true);
+      expect(fs.realpathSync(homeConfigFile)).toBe(fs.realpathSync(configFile));
+      expect(fs.readFileSync(path.join(backupDir, "state-openclaw.json"), "utf8")).toBe(
+        stateRaw,
+      );
+      expect(fs.readFileSync(path.join(backupDir, "home-openclaw.json"), "utf8")).toBe(
+        homeRaw,
+      );
+      expect(fs.existsSync(path.join(stateDir, ".state-merge-v2.done"))).toBe(true);
+    },
+  );
+
+  it("preserves both paths and leaves the marker absent when either config is invalid", async () => {
+    const root = temporaryRoot();
+    const stateDir = path.join(root, "state");
+    const configFile = path.join(stateDir, "openclaw.json");
+    const homeConfigFile = path.join(root, "home", ".openclaw", "openclaw.json");
+    fs.mkdirSync(path.dirname(configFile), { recursive: true });
+    fs.mkdirSync(path.dirname(homeConfigFile), { recursive: true });
+    fs.writeFileSync(configFile, JSON.stringify({ state: true }), "utf8");
+    fs.writeFileSync(homeConfigFile, "{invalid", "utf8");
+
+    const { mergeStateTreesOnce } = await import("../../plugin/scripts/docker-setup.mjs");
+    mergeStateTreesOnce({ stateDir, configFile, homeConfigFile });
+
+    expect(JSON.parse(fs.readFileSync(configFile, "utf8"))).toEqual({ state: true });
+    expect(fs.readFileSync(homeConfigFile, "utf8")).toBe("{invalid");
+    expect(fs.lstatSync(homeConfigFile).isFile()).toBe(true);
+    expect(fs.existsSync(path.join(stateDir, ".state-merge-v2.done"))).toBe(false);
+  });
+
+  it.skipIf(process.platform === "win32")(
+    "links a missing compatibility path to an existing state config",
+    async () => {
+      const root = temporaryRoot();
+      const stateDir = path.join(root, "state");
+      const configFile = path.join(stateDir, "openclaw.json");
+      const homeConfigFile = path.join(root, "home", ".openclaw", "openclaw.json");
+      fs.mkdirSync(path.dirname(configFile), { recursive: true });
+      fs.writeFileSync(configFile, JSON.stringify({ state: true }), "utf8");
+
+      const { mergeStateTreesOnce } = await import("../../plugin/scripts/docker-setup.mjs");
+      mergeStateTreesOnce({ stateDir, configFile, homeConfigFile });
+
+      expect(fs.lstatSync(homeConfigFile).isSymbolicLink()).toBe(true);
+      expect(fs.realpathSync(homeConfigFile)).toBe(fs.realpathSync(configFile));
+      expect(fs.existsSync(path.join(stateDir, ".state-merge-v2.done"))).toBe(true);
+    },
+  );
+
+  it("does not mark an unseeded first boot complete", async () => {
+    const root = temporaryRoot();
+    const stateDir = path.join(root, "state");
+    const configFile = path.join(stateDir, "openclaw.json");
+    const homeConfigFile = path.join(root, "home", ".openclaw", "openclaw.json");
+
+    const { mergeStateTreesOnce } = await import("../../plugin/scripts/docker-setup.mjs");
+    mergeStateTreesOnce({ stateDir, configFile, homeConfigFile });
+
+    expect(fs.existsSync(homeConfigFile)).toBe(false);
+    expect(fs.existsSync(path.join(stateDir, ".state-merge-v2.done"))).toBe(false);
+  });
+
+  it.skipIf(process.platform === "win32")(
+    "keeps a distinct backup when a later reconciliation sees changed source bytes",
+    async () => {
+      const root = temporaryRoot();
+      const stateDir = path.join(root, "state");
+      const configFile = path.join(stateDir, "openclaw.json");
+      const homeConfigFile = path.join(root, "home", ".openclaw", "openclaw.json");
+      const backupDir = path.join(stateDir, ".merge-backup-v2");
+      const markerPath = path.join(stateDir, ".state-merge-v2.done");
+      fs.mkdirSync(path.dirname(configFile), { recursive: true });
+      fs.mkdirSync(path.dirname(homeConfigFile), { recursive: true });
+      fs.writeFileSync(configFile, JSON.stringify({ state: 1 }), "utf8");
+      fs.writeFileSync(homeConfigFile, JSON.stringify({ home: 1 }), "utf8");
+
+      const { mergeStateTreesOnce } = await import("../../plugin/scripts/docker-setup.mjs");
+      mergeStateTreesOnce({ stateDir, configFile, homeConfigFile, backupDir, markerPath });
+      fs.rmSync(markerPath);
+      fs.unlinkSync(homeConfigFile);
+      fs.writeFileSync(homeConfigFile, JSON.stringify({ home: 2 }), "utf8");
+      mergeStateTreesOnce({ stateDir, configFile, homeConfigFile, backupDir, markerPath });
+
+      expect(fs.readFileSync(path.join(backupDir, "home-openclaw.json"), "utf8")).toBe(
+        JSON.stringify({ home: 1 }),
+      );
+      expect(
+        fs.readFileSync(path.join(backupDir, "home-openclaw.recovered-2.json"), "utf8"),
+      ).toBe(JSON.stringify({ home: 2 }));
+    },
+  );
+});
+
+describe("historical path recovery", () => {
+  it("keeps the first verified backup when the destination already exists", () => {
+    const root = temporaryRoot();
+    const source = path.join(root, "source.json");
+    const target = path.join(root, "backup", "source.json");
+    fs.writeFileSync(source, "first", "utf8");
+
+    expect(copyFileAtomicMissingOnly(source, target)).toBe("recovered");
+    fs.writeFileSync(source, "later", "utf8");
+    expect(copyFileAtomicMissingOnly(source, target)).toBe("retained");
+
+    expect(fs.readFileSync(target, "utf8")).toBe("first");
+  });
+
+  it("copies missing files, retains conflicts and preserves every source", () => {
+    const root = temporaryRoot();
+    const source = path.join(root, "home", "credentials");
+    const target = path.join(root, "state", "credentials");
+    fs.mkdirSync(path.join(source, "nested"), { recursive: true });
+    fs.mkdirSync(target, { recursive: true });
+    fs.writeFileSync(path.join(source, "missing"), "recover", "utf8");
+    fs.writeFileSync(path.join(source, "nested", "missing"), "nested", "utf8");
+    fs.writeFileSync(path.join(source, "retained"), "old", "utf8");
+    fs.writeFileSync(path.join(target, "retained"), "current", "utf8");
+
+    const result = recoverMissingFilesystemEntries([
+      { kind: "tree", source, target, label: "credentials" },
+    ]);
+
+    expect(result.total).toEqual({ recovered: 2, retained: 1, skippedLinks: 0, failed: 0 });
+    expect(fs.readFileSync(path.join(target, "missing"), "utf8")).toBe("recover");
+    expect(fs.readFileSync(path.join(target, "nested", "missing"), "utf8")).toBe("nested");
+    expect(fs.readFileSync(path.join(target, "retained"), "utf8")).toBe("current");
+    expect(fs.readFileSync(path.join(source, "retained"), "utf8")).toBe("old");
+  });
+
+  it.skipIf(process.platform === "win32")(
+    "atomically publishes recovered files with their source mode",
+    () => {
+      const root = temporaryRoot();
+      const source = path.join(root, "home", "credentials", "secret.json");
+      const target = path.join(root, "state", "credentials", "secret.json");
+      fs.mkdirSync(path.dirname(source), { recursive: true });
+      fs.writeFileSync(source, "preserve", { mode: 0o640 });
+
+      const result = recoverMissingFilesystemEntries([
+        { kind: "file", source, target, label: "credentials" },
+      ]);
+
+      expect(result.total).toEqual({ recovered: 1, retained: 0, skippedLinks: 0, failed: 0 });
+      expect(fs.readFileSync(target, "utf8")).toBe("preserve");
+      expect(fs.statSync(target).mode & 0o777).toBe(0o640);
+      expect(fs.statSync(path.dirname(target)).mode & 0o777).toBe(0o700);
+      expect(fs.readdirSync(path.dirname(target))).toEqual(["secret.json"]);
+    },
+  );
+
+  it("continues to later entries after one copy fails", () => {
+    const root = temporaryRoot();
+    const blockedSource = path.join(root, "home", "blocked");
+    const goodSource = path.join(root, "home", "good");
+    const blockedParent = path.join(root, "state", "blocked-parent");
+    const goodTarget = path.join(root, "state", "good");
+    fs.mkdirSync(path.dirname(blockedSource), { recursive: true });
+    fs.mkdirSync(path.dirname(blockedParent), { recursive: true });
+    fs.writeFileSync(blockedSource, "preserve", "utf8");
+    fs.writeFileSync(goodSource, "recover", "utf8");
+    fs.writeFileSync(blockedParent, "not-a-directory", "utf8");
+
+    const result = recoverMissingFilesystemEntries([
+      {
+        kind: "file",
+        source: blockedSource,
+        target: path.join(blockedParent, "child"),
+        label: "state files",
+      },
+      { kind: "file", source: goodSource, target: goodTarget, label: "state files" },
+    ]);
+
+    expect(result.total).toEqual({ recovered: 1, retained: 0, skippedLinks: 0, failed: 1 });
+    expect(fs.readFileSync(blockedSource, "utf8")).toBe("preserve");
+    expect(fs.readFileSync(goodTarget, "utf8")).toBe("recover");
+  });
+
+  it("copies a missing base-only SQLite database atomically", () => {
+    const root = temporaryRoot();
+    const source = path.join(root, "home", "sessions.db");
+    const target = path.join(root, "state", "sessions.db");
+    fs.mkdirSync(path.dirname(source), { recursive: true });
+    fs.writeFileSync(source, "database", "utf8");
+
+    const result = recoverMissingFilesystemEntries([
+      { kind: "sqlite", source, target, label: "state databases" },
+    ]);
+
+    expect(result.total).toEqual({ recovered: 1, retained: 0, skippedLinks: 0, failed: 0 });
+    expect(fs.readFileSync(target, "utf8")).toBe("database");
+    expect(fs.readFileSync(source, "utf8")).toBe("database");
+  });
+
+  it("preserves a SQLite family with sidecars instead of publishing a partial database", () => {
+    const root = temporaryRoot();
+    const source = path.join(root, "home", "sessions.db");
+    const target = path.join(root, "state", "sessions.db");
+    fs.mkdirSync(path.dirname(source), { recursive: true });
+    fs.writeFileSync(source, "database", "utf8");
+    fs.writeFileSync(`${source}-wal`, "write-ahead-log", "utf8");
+
+    const result = recoverMissingFilesystemEntries([
+      { kind: "sqlite", source, target, label: "state databases" },
+    ]);
+
+    expect(result.total).toEqual({ recovered: 0, retained: 0, skippedLinks: 0, failed: 2 });
+    expect(fs.readFileSync(source, "utf8")).toBe("database");
+    expect(fs.readFileSync(`${source}-wal`, "utf8")).toBe("write-ahead-log");
+    expect(fs.existsSync(target)).toBe(false);
+    expect(fs.existsSync(`${target}-wal`)).toBe(false);
+  });
+
+  it("does not mix a source SQLite family with any existing target member", () => {
+    const root = temporaryRoot();
+    const source = path.join(root, "home", "sessions.db");
+    const target = path.join(root, "state", "sessions.db");
+    fs.mkdirSync(path.dirname(source), { recursive: true });
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    fs.writeFileSync(source, "source-database", "utf8");
+    fs.writeFileSync(`${source}-wal`, "source-log", "utf8");
+    fs.writeFileSync(`${target}-shm`, "target-generation", "utf8");
+
+    const result = recoverMissingFilesystemEntries([
+      { kind: "sqlite", source, target, label: "state databases" },
+    ]);
+
+    expect(result.total).toEqual({ recovered: 0, retained: 2, skippedLinks: 0, failed: 0 });
+    expect(fs.existsSync(target)).toBe(false);
+    expect(fs.existsSync(`${target}-wal`)).toBe(false);
+    expect(fs.readFileSync(`${target}-shm`, "utf8")).toBe("target-generation");
+  });
+
+  it.skipIf(process.platform === "win32")("does not follow historical symlinks", () => {
+    const root = temporaryRoot();
+    const real = path.join(root, "real");
+    const source = path.join(root, "home", "linked");
+    const target = path.join(root, "state", "linked");
+    fs.mkdirSync(path.dirname(source), { recursive: true });
+    fs.writeFileSync(real, "secret", "utf8");
+    fs.symlinkSync(real, source);
+
+    const result = recoverMissingFilesystemEntries([
+      { kind: "file", source, target, label: "state files" },
+    ]);
+
+    expect(result.total).toEqual({ recovered: 0, retained: 0, skippedLinks: 1, failed: 0 });
+    expect(fs.existsSync(target)).toBe(false);
+  });
+
+  it.skipIf(process.platform === "win32")("does not follow a symlink used as a tree root", () => {
+    const root = temporaryRoot();
+    const real = path.join(root, "real");
+    const source = path.join(root, "home", "linked-tree");
+    const target = path.join(root, "state", "linked-tree");
+    fs.mkdirSync(real, { recursive: true });
+    fs.mkdirSync(path.dirname(source), { recursive: true });
+    fs.writeFileSync(path.join(real, "secret"), "preserve", "utf8");
+    fs.symlinkSync(real, source, "dir");
+
+    const result = recoverMissingFilesystemEntries([
+      { kind: "tree", source, target, label: "credentials" },
+    ]);
+
+    expect(result.total).toEqual({ recovered: 0, retained: 0, skippedLinks: 1, failed: 0 });
+    expect(fs.existsSync(target)).toBe(false);
+  });
+
+  it.skipIf(process.platform === "win32")("does not follow a symlink in the target tree", () => {
+    const root = temporaryRoot();
+    const source = path.join(root, "home", "credentials");
+    const target = path.join(root, "state", "credentials");
+    const redirected = path.join(root, "outside");
+    fs.mkdirSync(source, { recursive: true });
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    fs.mkdirSync(redirected, { recursive: true });
+    fs.writeFileSync(path.join(source, "secret"), "preserve", "utf8");
+    fs.symlinkSync(redirected, target, "dir");
+
+    const result = recoverMissingFilesystemEntries([
+      { kind: "tree", source, target, label: "credentials" },
+    ]);
+
+    expect(result.total).toEqual({ recovered: 0, retained: 0, skippedLinks: 1, failed: 0 });
+    expect(fs.existsSync(path.join(redirected, "secret"))).toBe(false);
+    expect(fs.readFileSync(path.join(source, "secret"), "utf8")).toBe("preserve");
+  });
+
+  it("writes the one-time completion marker even when one file fails", () => {
+    const root = temporaryRoot();
+    const source = path.join(root, "home", "source");
+    const blockedParent = path.join(root, "state", "blocked-parent");
+    const markerPath = path.join(root, "state", ".recovery.done");
+    fs.mkdirSync(path.dirname(source), { recursive: true });
+    fs.mkdirSync(path.dirname(blockedParent), { recursive: true });
+    fs.writeFileSync(source, "preserve", "utf8");
+    fs.writeFileSync(blockedParent, "not-a-directory", "utf8");
+
+    const first = runOneTimeFilesystemRecovery({
+      markerPath,
+      entries: [
+        {
+          kind: "file",
+          source,
+          target: path.join(blockedParent, "child"),
+          label: "state files",
+        },
+      ],
+      completedAt: "2026-01-01T00:00:00.000Z",
+    });
+
+    expect(first).toMatchObject({
+      status: "completed",
+      markerWritten: true,
+      total: { recovered: 0, failed: 1 },
+    });
+    expect(fs.existsSync(markerPath)).toBe(true);
+    expect(fs.readFileSync(source, "utf8")).toBe("preserve");
+    expect(
+      runOneTimeFilesystemRecovery({ markerPath, entries: [], completedAt: "later" }),
+    ).toEqual({ status: "already-complete" });
+  });
+});
+
+describe("orchestration database path recovery", () => {
+  it("publishes a coherent WAL-backed snapshot and preserves the source family", async () => {
+    const root = temporaryRoot();
+    const home = path.join(root, "home");
+    const stateDir = path.join(root, "state");
+    const source = path.join(home, ".openclaw", "jobs", "orchestration.db");
+    const target = path.join(stateDir, "jobs", "orchestration.db");
+    fs.mkdirSync(path.dirname(source), { recursive: true });
+    const sourceDb = new DatabaseSync(source);
+    try {
+      sourceDb.exec(
+        "PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0; CREATE TABLE records (value TEXT NOT NULL); INSERT INTO records VALUES ('preserved');",
+      );
+      expect(fs.existsSync(`${source}-wal`)).toBe(true);
+
+      const { migrateOrchestrationDbOnce } = await import(
+        "../../plugin/scripts/docker-setup.mjs"
+      );
+      const result = await migrateOrchestrationDbOnce({ home, stateDir });
+
+      expect(result).toMatchObject({
+        status: "completed",
+        markerWritten: true,
+        outcome: "recovered",
+        failed: 0,
+      });
+      const targetDb = new DatabaseSync(target, { readOnly: true });
+      try {
+        expect(targetDb.prepare("SELECT value FROM records").get()).toEqual({
+          value: "preserved",
+        });
+      } finally {
+        targetDb.close();
+      }
+      expect(fs.existsSync(source)).toBe(true);
+      expect(fs.existsSync(`${source}-wal`)).toBe(true);
+    } finally {
+      sourceDb.close();
+    }
+  });
+
+  it("retains both databases when the canonical target already exists", async () => {
+    const root = temporaryRoot();
+    const home = path.join(root, "home");
+    const stateDir = path.join(root, "state");
+    const source = path.join(home, ".openclaw", "jobs", "orchestration.db");
+    const target = path.join(stateDir, "jobs", "orchestration.db");
+    fs.mkdirSync(path.dirname(source), { recursive: true });
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    const sourceDb = new DatabaseSync(source);
+    sourceDb.exec("CREATE TABLE records (value TEXT); INSERT INTO records VALUES ('source');");
+    sourceDb.close();
+    const targetDb = new DatabaseSync(target);
+    targetDb.exec("CREATE TABLE records (value TEXT); INSERT INTO records VALUES ('target');");
+    targetDb.close();
+
+    const { migrateOrchestrationDbOnce } = await import(
+      "../../plugin/scripts/docker-setup.mjs"
+    );
+    const result = await migrateOrchestrationDbOnce({ home, stateDir });
+
+    expect(result).toMatchObject({ outcome: "target-retained", failed: 0 });
+    const sourceCheck = new DatabaseSync(source, { readOnly: true });
+    const targetCheck = new DatabaseSync(target, { readOnly: true });
+    try {
+      expect(sourceCheck.prepare("SELECT value FROM records").get()).toEqual({ value: "source" });
+      expect(targetCheck.prepare("SELECT value FROM records").get()).toEqual({ value: "target" });
+    } finally {
+      sourceCheck.close();
+      targetCheck.close();
+    }
+  });
+
+  it("preserves an invalid target and selects a healthy legacy database", async () => {
+    const root = temporaryRoot();
+    const home = path.join(root, "home");
+    const stateDir = path.join(root, "state");
+    const source = path.join(home, ".openclaw", "jobs", "orchestration.db");
+    const target = path.join(stateDir, "jobs", "orchestration.db");
+    fs.mkdirSync(path.dirname(source), { recursive: true });
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    const sourceDb = new DatabaseSync(source);
+    sourceDb.exec("CREATE TABLE records (value TEXT); INSERT INTO records VALUES ('source');");
+    sourceDb.close();
+    fs.writeFileSync(target, "not a database", "utf8");
+
+    const { migrateOrchestrationDbOnce } = await import(
+      "../../plugin/scripts/docker-setup.mjs"
+    );
+    const result = await migrateOrchestrationDbOnce({ home, stateDir });
+
+    expect(result).toMatchObject({
+      outcome: "target-invalid-legacy-selected",
+      failed: 1,
+      sourceUsable: true,
+      targetUsable: false,
+    });
+    expect(fs.readFileSync(target, "utf8")).toBe("not a database");
+    const sourceCheck = new DatabaseSync(source, { readOnly: true });
+    try {
+      expect(sourceCheck.prepare("SELECT value FROM records").get()).toEqual({ value: "source" });
+    } finally {
+      sourceCheck.close();
+    }
+    const { resolveOrchestrationDbPath } = await import("../../plugin/src/db.js");
+    expect(resolveOrchestrationDbPath({ homeDir: home, stateDir })).toBe(source);
+  });
+
+  it("marks one failed attempt complete while preserving the unusable source", async () => {
+    const root = temporaryRoot();
+    const home = path.join(root, "home");
+    const stateDir = path.join(root, "state");
+    const source = path.join(home, ".openclaw", "jobs", "orchestration.db");
+    const target = path.join(stateDir, "jobs", "orchestration.db");
+    const marker = path.join(stateDir, ".orchestration-db-migrate-v1.done");
+    fs.mkdirSync(path.dirname(source), { recursive: true });
+    fs.writeFileSync(source, "not a database", "utf8");
+
+    const { migrateOrchestrationDbOnce } = await import(
+      "../../plugin/scripts/docker-setup.mjs"
+    );
+    const result = await migrateOrchestrationDbOnce({ home, stateDir });
+
+    expect(result).toMatchObject({
+      status: "completed",
+      markerWritten: true,
+      outcome: "source-preserved-after-failure",
+      failed: 1,
+    });
+    expect(fs.readFileSync(source, "utf8")).toBe("not a database");
+    expect(fs.existsSync(target)).toBe(false);
+    expect(JSON.parse(fs.readFileSync(marker, "utf8"))).toMatchObject({ failed: 1 });
+    const { resolveOrchestrationDbPath } = await import("../../plugin/src/db.js");
+    expect(resolveOrchestrationDbPath({ homeDir: home, stateDir })).toBe(target);
+  });
+
+  it("falls back to a preserved legacy database only while state has no copy", async () => {
+    const root = temporaryRoot();
+    const homeDir = path.join(root, "home");
+    const stateDir = path.join(root, "state");
+    const legacy = path.join(homeDir, ".openclaw", "jobs", "orchestration.db");
+    const canonical = path.join(stateDir, "jobs", "orchestration.db");
+    fs.mkdirSync(path.dirname(legacy), { recursive: true });
+    fs.writeFileSync(legacy, "legacy", "utf8");
+
+    const { resolveOrchestrationDbPath } = await import("../../plugin/src/db.js");
+    expect(resolveOrchestrationDbPath({ homeDir, stateDir })).toBe(legacy);
+
+    fs.mkdirSync(path.dirname(canonical), { recursive: true });
+    fs.writeFileSync(canonical, "canonical", "utf8");
+    expect(resolveOrchestrationDbPath({ homeDir, stateDir })).toBe(canonical);
+  });
+});

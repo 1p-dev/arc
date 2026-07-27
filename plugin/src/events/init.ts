@@ -10,6 +10,7 @@ import { createDomainEventStoreSink } from "./store.js";
 import { createWorkspaceSyncSink } from "./workspace-sync.js";
 import { emitAgentsUpdated, emitSkillsUpdated } from "./publishers.js";
 import { bootTimeSync } from "../boot/boot-profiler.js";
+import { getConfigPath } from "../openclaw-paths.js";
 
 // Recursive watchers on skill / session trees consume one kernel inotify
 // watch per subdirectory. Without filtering, descending into `.git/`,
@@ -135,15 +136,7 @@ let agentConfigDebounceTimer: ReturnType<typeof setTimeout> | null = null;
 let agentConfigWatcher: fs.FSWatcher | null = null;
 
 function startAgentConfigWatcher(logger?: OpenClawPluginApi["logger"]): void {
-  // Resolve the config path the way openclaw does (openclaw
-  // src/config/paths.ts -> resolveCanonicalConfigPath): OPENCLAW_CONFIG_PATH
-  // wins, else $OPENCLAW_STATE_DIR/openclaw.json, else $HOME/.openclaw/openclaw.json.
-  // This previously hardcoded $HOME, so on k8s (where the gateway reads
-  // $OPENCLAW_STATE_DIR/openclaw.json) it watched the wrong file and never
-  // emitted agents.updated on config changes.
-  const homeDir = process.env.HOME || process.env.USERPROFILE || "";
-  const stateDir = process.env.OPENCLAW_STATE_DIR?.trim() || nodePath.join(homeDir, ".openclaw");
-  const configPath = process.env.OPENCLAW_CONFIG_PATH?.trim() || nodePath.join(stateDir, "openclaw.json");
+  const configPath = getConfigPath();
   if (!fs.existsSync(configPath)) return;
 
   try {

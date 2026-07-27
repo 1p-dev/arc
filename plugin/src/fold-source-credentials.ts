@@ -1,5 +1,6 @@
 import { timingSafeEqual } from "node:crypto";
 import { readFile, unlink } from "node:fs/promises";
+import path from "node:path";
 import {
   getVaultService,
   getVaultInstallationProfile,
@@ -9,12 +10,13 @@ import {
   type VaultService,
   type VaultStoredItem,
 } from "openclaw/plugin-sdk/vault";
+import { resolveCredentialLayout } from "openclaw/plugin-sdk/state-paths";
 import {
   FoldSourcesError,
   optionalFoldSourceCredentialRef,
   parseFoldSourceCredentialRef,
 } from "./fold-sources/types.js";
-import { statePath } from "./openclaw-paths.js";
+import { getStateDir, statePath } from "./openclaw-paths.js";
 
 const SOURCE_TYPE = "fold-source";
 let migrationPromise: Promise<void> | null = null;
@@ -146,7 +148,10 @@ async function saveLegacyCredential(
 }
 
 async function migrateLegacyStore(): Promise<void> {
-  const legacyPath = statePath("credentials", "fold-sources.json");
+  const legacyPath = path.join(
+    resolveCredentialLayout({ stateDir: getStateDir() }).stateCredentialsDir,
+    "fold-sources.json",
+  );
   let credentials: Record<string, string>; // secret-scan-ok
   try {
     const parsed = JSON.parse(await readFile(legacyPath, "utf8")) as {

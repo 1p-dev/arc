@@ -8,10 +8,6 @@
  *   - timeout sweep on a 60s timer
  */
 
-import * as fs from "fs/promises";
-import fsSync from "node:fs";
-import * as os from "os";
-import * as path from "path";
 import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
 import {
   askOperator as opAskOperator,
@@ -40,6 +36,10 @@ import { emitProviderEvent } from "./flowProviderRuntime.js";
 import { isConversationLocked } from "./flowConversationLocks.js";
 import { projectIdForOperatorRequest } from "./notification-projects.js";
 import { sendRuntimeChannelMessage } from "./runtime/channelSend.js";
+import {
+  readOperatorChannelConfig,
+  writeOperatorChannelConfig,
+} from "./operator-channel-store.js";
 
 function withProjectId<T extends {
   source: OperatorRequestSource;
@@ -65,38 +65,13 @@ function coerceTarget(obj: Record<string, unknown>): Record<string, string> {
 }
 
 export function setupOperatorChannel(api: OpenClawPluginApi): void {
-  // EasyClaw's own openclaw.json has a strict Zod schema that rejects unknown
-  // top-level keys; writing `operator` there crashes the gateway on boot. We
-  // keep operator config in its own sibling file.
-  const CONFIG_PATH = path.join(os.homedir(), ".openclaw", "operator.json");
-
-  // Read + parse operator.json defensively. An empty file (zero bytes from
-  // an interrupted write, or a manually-touched file) made JSON.parse throw
-  // "Unexpected end of JSON input" and surfaced as a user-visible save error.
-  // Treat empty or malformed contents the same as a missing file.
-  async function readOperatorConfig(): Promise<{ channels?: unknown; routing?: Record<string, any> }> {
-    let raw: string;
-    try {
-      raw = await fs.readFile(CONFIG_PATH, "utf-8");
-    } catch {
-      return {};
-    }
-    if (!raw.trim()) return {};
-    try { return JSON.parse(raw); } catch { return {}; }
-  }
-
   // -- sync config reader -------------------------------------------------
   setOperatorConfigReader((): OperatorConfig => {
-    try {
-      const raw = fsSync.readFileSync(CONFIG_PATH, "utf-8");
-      const parsed = JSON.parse(raw) as { channels?: unknown; routing?: Record<string, string[]> };
-      return {
-        channels: opNormaliseChannelTargets(parsed.channels),
-        routing: (parsed.routing ?? {}) as OperatorConfig["routing"],
-      };
-    } catch {
-      return { channels: {}, routing: {} };
-    }
+    const parsed = readOperatorChannelConfig();
+    return {
+      channels: opNormaliseChannelTargets(parsed.channels),
+      routing: (parsed.routing ?? {}) as OperatorConfig["routing"],
+    };
   });
 
   // -- outbound sender --------------------------------------------------
@@ -238,7 +213,7 @@ export function setupOperatorChannel(api: OpenClawPluginApi): void {
 
   api.registerGatewayMethod("operator.getConfig", async ({ respond }: any) => {
     try {
-      const parsed = await readOperatorConfig();
+      const parsed = readOperatorChannelConfig();
       respond(true, {
         channels: opNormaliseChannelTargets(parsed.channels),
         routing: parsed.routing ?? {},
@@ -255,7 +230,7 @@ export function setupOperatorChannel(api: OpenClawPluginApi): void {
   // Routing is merged per urgency tier.
   api.registerGatewayMethod("operator.setConfig", async ({ params, respond }: any) => {
     try {
-      const existing = await readOperatorConfig();
+      const existing = readOperatorChannelConfig();
       const mergedChannels = opNormaliseChannelTargets(existing.channels);
 
       if (params?.channels && typeof params.channels === "object") {
@@ -280,7 +255,7 @@ export function setupOperatorChannel(api: OpenClawPluginApi): void {
       }
 
       const next = { channels: mergedChannels, routing: mergedRouting };
-      await fs.writeFile(CONFIG_PATH, JSON.stringify(next, null, 2) + "\n", "utf-8");
+      await writeOperatorChannelConfig(next);
       respond(true, next);
     } catch (e: any) {
       respond(false, { error: "set_config_failed", message: e?.message ?? String(e) });

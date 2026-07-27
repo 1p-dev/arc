@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import { resolveStateDir } from "openclaw/plugin-sdk/state-paths";
 import { indexedDB as fakeIndexedDB } from "fake-indexeddb";
 import { LogService } from "./logger.js";
 
@@ -189,9 +190,7 @@ async function restoreIndexedDatabases(snapshot: IdbDatabaseSnapshot[]): Promise
 }
 
 function resolveDefaultIdbSnapshotPath(): string {
-  const stateDir =
-    process.env.OPENCLAW_STATE_DIR || path.join(process.env.HOME || "/tmp", ".openclaw");
-  return path.join(stateDir, "matrix", "crypto-idb-snapshot.json");
+  return path.join(resolveStateDir(), "matrix", "crypto-idb-snapshot.json");
 }
 
 export async function restoreIdbFromDisk(snapshotPath?: string): Promise<boolean> {

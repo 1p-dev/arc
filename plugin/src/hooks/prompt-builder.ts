@@ -315,8 +315,7 @@ export function installPromptBuilderHook(api: OpenClawPluginApi): void {
     // identical across roles and belongs in the reusable cache prefix; the
     // workspace block follows role-specific content.
     const stateDir = getStateDir();
-    const configFile =
-      process.env.OPENCLAW_CONFIG_PATH?.trim() || nodePath.join(stateDir, "openclaw.json");
+    const configFile = getConfigPath();
     const persistenceNoteOff = /^(1|true|yes|on)$/i.test(
       (process.env.OPENCLAW_HIDE_PERSISTENCE_NOTE ?? "").trim(),
     );

@@ -26,6 +26,8 @@ describe("security fix", () => {
 
   const createFixEnv = (stateDir: string, configPath: string) => ({
     ...process.env,
+    HOME: path.join(fixtureRoot, "home"),
+    EASY_VAULT_INSTALLATION_PROFILE: "vault-native",
     OPENCLAW_STATE_DIR: stateDir,
     OPENCLAW_CONFIG_PATH: configPath,
   });
@@ -47,7 +49,7 @@ describe("security fix", () => {
 
   const runFixAndReadChannels = async (stateDir: string, configPath: string) => {
     const env = createFixEnv(stateDir, configPath);
-    const res = await fixSecurityFootguns({ env, stateDir, configPath });
+    const res = await fixSecurityFootguns({ env, stateDir, configPath, platform: "linux" });
     const parsed = await readParsedConfig(configPath);
     return {
       res,
@@ -114,7 +116,7 @@ describe("security fix", () => {
     await writeWhatsAppAllowFromStore(stateDir, [" +15551234567 "]);
     const env = createFixEnv(stateDir, configPath);
 
-    const res = await fixSecurityFootguns({ env, stateDir, configPath });
+    const res = await fixSecurityFootguns({ env, stateDir, configPath, platform: "linux" });
     expect(res.ok).toBe(true);
     expect(res.configWritten).toBe(true);
     expect(res.changes).toEqual(
@@ -191,7 +193,7 @@ describe("security fix", () => {
 
     const env = createFixEnv(stateDir, configPath);
 
-    const res = await fixSecurityFootguns({ env, stateDir, configPath });
+    const res = await fixSecurityFootguns({ env, stateDir, configPath, platform: "linux" });
     expect(res.ok).toBe(false);
 
     await expectTightenedStateAndConfigPerms(stateDir, configPath);
@@ -239,13 +241,9 @@ describe("security fix", () => {
     await fs.writeFile(transcriptPath, '{"type":"session"}\n', "utf-8");
     await fs.chmod(transcriptPath, 0o644);
 
-    const env = {
-      ...process.env,
-      OPENCLAW_STATE_DIR: stateDir,
-      OPENCLAW_CONFIG_PATH: configPath,
-    };
+    const env = createFixEnv(stateDir, configPath);
 
-    const res = await fixSecurityFootguns({ env, stateDir, configPath });
+    const res = await fixSecurityFootguns({ env, stateDir, configPath, platform: "linux" });
     expect(res.ok).toBe(true);
 
     expectPerms((await fs.stat(credsDir)).mode & 0o777, 0o700);
@@ -254,5 +252,33 @@ describe("security fix", () => {
     expectPerms((await fs.stat(sessionsStorePath)).mode & 0o777, 0o600);
     expectPerms((await fs.stat(transcriptPath)).mode & 0o777, 0o600);
     expectPerms((await fs.stat(includePath)).mode & 0o777, 0o600);
+  });
+
+  it("preserves the read-only ACL mask for legacy-compatible credentials", async () => {
+    const stateDir = await createStateDir("legacy-credentials");
+    const configPath = path.join(stateDir, "openclaw.json");
+    await writeJsonConfig(configPath, {});
+    const env = {
+      ...createFixEnv(stateDir, configPath),
+      EASY_VAULT_INSTALLATION_PROFILE: "legacy-compatible",
+    };
+    const credentialsDir = path.join(stateDir, "credentials");
+    const credentialFile = path.join(credentialsDir, "legacy.json");
+    await fs.mkdir(credentialsDir, { recursive: true });
+    await fs.writeFile(credentialFile, "{}\n", "utf8");
+
+    const result = await fixSecurityFootguns({
+      env,
+      stateDir,
+      configPath,
+      platform: "linux",
+    });
+
+    expect(result.actions).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ path: credentialsDir, mode: 0o750 }),
+        expect.objectContaining({ path: credentialFile, mode: 0o640 }),
+      ]),
+    );
   });
 });

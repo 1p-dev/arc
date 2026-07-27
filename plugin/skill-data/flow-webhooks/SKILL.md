@@ -302,7 +302,7 @@ Three places to look when a webhook didn't fire:
 
 | Symptom | Where to look |
 |---|---|
-| Artifact never resumed | `sqlite3 ~/.openclaw/jobs/orchestration.db "SELECT name, runId, expiresAt, revokedAt, revokedReason, fireCount, lastFiredAt FROM webhook_registrations WHERE runId='<runId>';"` — was the row created? Is it revoked already? |
+| Artifact never resumed | `sqlite3 "${OPENCLAW_STATE_DIR:-$HOME/.openclaw}/jobs/orchestration.db" "SELECT name, runId, expiresAt, revokedAt, revokedReason, fireCount, lastFiredAt FROM webhook_registrations WHERE runId='<runId>';"` — was the row created? Is it revoked already? |
 | External service POSTed but row didn't see it | `journalctl --user -u openclaw-gateway` — grep for `[runtime webhook]` and the `name`. The handler logs every call. Also check Traefik / reverse-proxy logs to confirm the request actually reached the gateway. |
 | `register()` returned `{ok:false}` | Read `result.error` and `result.reason`. `feature_unavailable` means `OPENCLAW_PUBLIC_URL` isn't set; `invalid_input` means `expiryMs` was missing/invalid; `name_in_use` is essentially impossible (collision on 16 bytes of entropy) but indicates retry. |
 

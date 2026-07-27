@@ -14,6 +14,7 @@ import {
   type VaultRef,
   type VaultService,
 } from "openclaw/plugin-sdk/vault";
+import { resolveCredentialLayout } from "openclaw/plugin-sdk/state-paths";
 import {
   listVoiceCredentials,
   listProviderVoices,
@@ -205,7 +206,10 @@ async function revokeVoiceUseGrants(
 }
 
 function voiceBindingsPath(stateDir: string): string {
-  return path.join(stateDir, "credentials", VOICE_BINDINGS_FILENAME);
+  return path.join(
+    resolveCredentialLayout({ stateDir }).stateCredentialsDir,
+    VOICE_BINDINGS_FILENAME,
+  );
 }
 
 function readVoiceBindings(stateDir: string): VoiceBindingStore {

@@ -19,6 +19,10 @@
 import * as fs from "fs";
 import * as path from "path";
 import { getCanonicalAuthDir, statePath } from "./openclaw-paths.js";
+import {
+  centraliseAuthProfileFile,
+  normaliseCanonicalAuthProfileStore,
+} from "../shared/filesystem-migrations.mjs";
 
 const AUTH_PROFILE_FILENAME = "auth-profiles.json";
 
@@ -53,31 +57,8 @@ function canonicalPath(): string {
 export function ensureAuthProfileSymlink(dirPath: string): void {
   const target = canonicalPath();
   const linkPath = path.join(dirPath, AUTH_PROFILE_FILENAME);
-
-  // Don't link the canonical file to itself.
-  try {
-    if (fs.realpathSync(linkPath) === fs.realpathSync(target)) return;
-  } catch {
-    // One or both paths don't exist yet -- continue.
-  }
-
-  // If a real file exists, merge its profiles into the canonical file first.
-  try {
-    const stat = fs.lstatSync(linkPath);
-    if (stat.isFile()) {
-      mergeIntoCanonical(linkPath, target);
-    }
-    // Remove the existing file or broken symlink.
-    fs.unlinkSync(linkPath);
-  } catch (err: any) {
-    if (err.code !== "ENOENT") throw err;
-  }
-
-  // Ensure parent directory exists.
-  fs.mkdirSync(path.dirname(linkPath), { recursive: true });
-
-  // Create the symlink.
-  fs.symlinkSync(target, linkPath);
+  normaliseCanonicalAuthProfileStore(target);
+  centraliseAuthProfileFile(linkPath, target);
 }
 
 /**
@@ -89,9 +70,13 @@ export function ensureAuthProfileSymlinks(log?: { info(msg: string): void; warn(
 
   // Make sure the canonical file exists.
   const target = canonicalPath();
-  if (!fs.existsSync(target)) {
-    fs.mkdirSync(path.dirname(target), { recursive: true });
-    fs.writeFileSync(target, JSON.stringify({ version: 1, profiles: {} }, null, 2) + "\n", "utf-8");
+  try {
+    normaliseCanonicalAuthProfileStore(target);
+  } catch (err) {
+    log?.warn(
+      `[auth-profiles-link] canonical store is unavailable; existing auth paths were left untouched: ${err}`,
+    );
+    return;
   }
 
   let linked = 0;
@@ -144,15 +129,10 @@ export function ensureAuthProfileSymlinks(log?: { info(msg: string): void; warn(
 
 /**
  * ONE-TIME migration of an old (symlink-centralised) install to the single
- * canonical auth store. Folds every per-agent `auth-profiles.json`'s credentials
- * into the canonical (so single-store, which reads ONLY the canonical, loses
- * nothing), then writes a marker so this never re-runs on subsequent boots --
- * the old per-boot symlink sweep is replaced by this one-shot. Idempotent and
- * best-effort: a partial run simply retries next boot (no marker written).
- *
- * Per-agent files/symlinks are intentionally LEFT in place here (single-store
- * ignores them); a later step removes them once the plugin write paths no longer
- * target per-agent locations.
+ * canonical auth store. Folds every per-agent `auth-profiles.json` into the
+ * canonical, verifies the write, then replaces that file with a symlink. Any
+ * unreadable store is left intact and prevents the marker, so the migration
+ * retries next boot instead of declaring a partial run complete.
  */
 export function migrateAuthProfilesToSingleStore(log?: {
   info(msg: string): void;
@@ -167,19 +147,16 @@ export function migrateAuthProfilesToSingleStore(log?: {
   }
 
   const target = canonicalPath();
-  if (!fs.existsSync(target)) {
-    fs.mkdirSync(path.dirname(target), { recursive: true });
-    fs.writeFileSync(target, JSON.stringify({ version: 1, profiles: {} }, null, 2) + "\n", "utf-8");
-  }
-
-  let canonicalRealPath: string;
   try {
-    canonicalRealPath = fs.realpathSync(target);
-  } catch {
-    canonicalRealPath = target;
+    normaliseCanonicalAuthProfileStore(target);
+  } catch (err) {
+    log?.warn(`[auth-single-store] canonical store is unreadable; migration deferred: ${err}`);
+    return;
   }
 
   let mergedStores = 0;
+  let failedStores = 0;
+  let collisions = 0;
   try {
     const agents = fs.readdirSync(agentsRoot, { withFileTypes: true });
     for (const entry of agents) {
@@ -189,24 +166,32 @@ export function migrateAuthProfilesToSingleStore(log?: {
           ? path.join(agentsRoot, entry.name, sub)
           : path.join(agentsRoot, entry.name);
         const filePath = path.join(dir, AUTH_PROFILE_FILENAME);
+        if (path.resolve(filePath) === path.resolve(target)) continue;
         try {
           const stat = fs.lstatSync(filePath);
-          if (stat.isSymbolicLink()) continue; // a symlink already reaches the canonical
-          if (!stat.isFile()) continue;
-          if (fs.realpathSync(filePath) === canonicalRealPath) continue; // this IS the canonical
-          // A real per-agent store: fold its credentials into the canonical so
-          // single-store doesn't lose them, then leave the file (ignored).
-          mergeIntoCanonical(filePath, target);
-          mergedStores++;
-        } catch (err: any) {
-          if (err?.code !== "ENOENT") {
-            log?.warn(`[auth-single-store] could not merge ${filePath}: ${err}`);
-          }
+          if (!stat.isFile() && !stat.isSymbolicLink()) continue;
+          const result = centraliseAuthProfileFile(filePath, target);
+          if (result.status === "merged-and-linked") mergedStores++;
+          collisions += result.collisions.length;
+        } catch (err: unknown) {
+          if (isMissingPathError(err)) continue;
+          failedStores++;
+          log?.warn(`[auth-single-store] kept ${filePath} untouched; migration will retry: ${err}`);
         }
       }
     }
-  } catch {
-    // agentsRoot missing (fresh install) -- nothing to merge.
+  } catch (err) {
+    if (!isMissingPathError(err)) {
+      log?.warn(`[auth-single-store] could not enumerate ${agentsRoot}; migration will retry: ${err}`);
+      failedStores++;
+    }
+  }
+
+  if (failedStores > 0) {
+    log?.warn(
+      `[auth-single-store] migration incomplete: ${failedStores} store(s) were left intact; marker not written`,
+    );
+    return;
   }
 
   try {
@@ -218,41 +203,10 @@ export function migrateAuthProfilesToSingleStore(log?: {
     return;
   }
   log?.info(
-    `[auth-single-store] migrated to canonical store: merged ${mergedStores} per-agent store(s); marker written (won't re-run)`,
+    `[auth-single-store] migrated to canonical store: merged ${mergedStores} per-agent store(s), preserved ${collisions} collision(s); marker written (won't re-run)`,
   );
 }
 
-// ---------------------------------------------------------------------------
-// Internal helpers
-// ---------------------------------------------------------------------------
-
-function mergeIntoCanonical(sourcePath: string, canonicalFilePath: string): void {
-  try {
-    const source = JSON.parse(fs.readFileSync(sourcePath, "utf-8"));
-    const canonical = JSON.parse(fs.readFileSync(canonicalFilePath, "utf-8"));
-
-    let changed = false;
-    for (const [profileId, cred] of Object.entries(source.profiles ?? {})) {
-      const existing = canonical.profiles?.[profileId] as Record<string, unknown> | undefined;
-      if (!existing) {
-        canonical.profiles[profileId] = cred;
-        changed = true;
-      } else if (
-        typeof cred === "object" && cred !== null &&
-        (cred as Record<string, unknown>).type === "oauth" &&
-        typeof (cred as Record<string, unknown>).expires === "number" &&
-        (cred as Record<string, unknown>).expires! > (existing.expires ?? 0)
-      ) {
-        // Keep the newer OAuth credential.
-        canonical.profiles[profileId] = cred;
-        changed = true;
-      }
-    }
-
-    if (changed) {
-      fs.writeFileSync(canonicalFilePath, JSON.stringify(canonical, null, 2) + "\n", "utf-8");
-    }
-  } catch {
-    // Best effort -- don't block symlink creation if merge fails.
-  }
+function isMissingPathError(error: unknown): boolean {
+  return typeof error === "object" && error !== null && "code" in error && error.code === "ENOENT";
 }

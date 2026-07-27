@@ -6,6 +6,7 @@ import type {
   ModelRegistry as PiModelRegistry,
 } from "@mariozechner/pi-coding-agent";
 import { registerCuratedProviders } from "../catalog/register-curated-providers.js";
+import { resolveCredentialLayout } from "../config/credential-paths.js";
 import { resolveStateDir } from "../config/paths.js";
 import { ensureAuthProfileStore } from "./auth-profiles.js";
 import { resolvePiCredentialMapFromStore, type PiCredentialMap } from "./pi-auth-credentials.js";
@@ -151,7 +152,11 @@ const CLOUD_OLLAMA_API_KEY_FILE = "cloud-ollama-api-key";
 // case: most instances never configured cloud-ollama). Fail-open.
 function readCloudOllamaApiKey(): string | undefined {
   try {
-    const file = path.join(resolveStateDir(), "credentials", CLOUD_OLLAMA_API_KEY_FILE);
+    const stateDir = resolveStateDir();
+    const file = path.join(
+      resolveCredentialLayout({ stateDir }).stateCredentialsDir,
+      CLOUD_OLLAMA_API_KEY_FILE,
+    );
     const raw = fs.readFileSync(file, "utf8").trim();
     return raw.length > 0 ? raw : undefined;
   } catch {

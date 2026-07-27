@@ -1,6 +1,6 @@
-import os from "node:os";
 import path from "node:path";
 import { resolveAgentWorkspaceDir, resolveDefaultAgentId } from "../agents/agent-scope.js";
+import { listAgentWorkspaceDirs } from "../agents/workspace-dirs.js";
 import { setCooldownEventSink } from "../agents/cooldown/events.js";
 import { getActiveEmbeddedRunCount } from "../agents/pi-embedded-runner/runs.js";
 import { setCatalogChangedSink } from "../agents/providers/events.js";
@@ -577,7 +577,7 @@ export async function startGatewayServer(
     if (vaultInstallation.profile === "legacy-compatible") {
       const legacyAgentCredentialFileInput = {
         stateDir: resolveStateDir(),
-        workspacesDir: path.join(os.homedir(), ".openclaw", "workspaces"),
+        workspaceDirs: listAgentWorkspaceDirs(configSnapshot.config),
         configPath: resolveConfigPath(),
       };
       try {

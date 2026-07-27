@@ -129,16 +129,15 @@ export function registerHttpRoutes(api: OpenClawPluginApi, stateDir: string): vo
       // Resolve workspace dir and join with the configured avatar filename
       // from openclaw.json. Default to 'avatar.webp' if not specified.
       //
-      // Try the plugin's stateDir first so `--profile dev`
-      // (stateDir=~/.openclaw-dev) finds dev agents. Then fall back to the
-      // EasyClaw home dir, because on K8s deployments OPENCLAW_STATE_DIR is
-      // set to a per-pod data volume (e.g. /data/state) but the gateway core
-      // still writes openclaw.json under $HOME/.openclaw — without this
-      // fallback the avatar handler 404s every agent on every tenant.
+      // Use the gateway's explicit config override or captured stateDir first.
+      // Retain the historical HOME copy as a read-only fallback so a failed
+      // one-time reconciliation cannot make existing avatars disappear.
       const openclawHome =
         process.env.OPENCLAW_HOME?.trim() ||
         nodePath.join(process.env.HOME || process.env.USERPROFILE || os.homedir(), ".openclaw");
-      const configCandidates = [nodePath.join(stateDir, "openclaw.json")];
+      const configCandidates = [
+        process.env.OPENCLAW_CONFIG_PATH?.trim() || nodePath.join(stateDir, "openclaw.json"),
+      ];
       const homeConfig = nodePath.join(openclawHome, "openclaw.json");
       if (homeConfig !== configCandidates[0]) configCandidates.push(homeConfig);
       let avatarFilename = "avatar.webp";

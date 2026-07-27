@@ -42,6 +42,7 @@ import {
   readTranscript,
   resolveSessionFile,
 } from "./debug-utils.js";
+import { getStateDir } from "../openclaw-paths.js";
 
 function ok(data: Record<string, unknown>) {
   return { status: "ok", ...data };
@@ -1526,9 +1527,8 @@ export function createSessionsFindResetStubsTool() {
 
       const fs = await import("node:fs");
       const path = await import("node:path");
-      const os = await import("node:os");
 
-      const stateDir = process.env.OPENCLAW_STATE_DIR?.trim() || path.join(os.homedir(), ".openclaw");
+      const stateDir = getStateDir();
       const sessionsDir = path.join(stateDir, "agents", agentId, "sessions");
       // The per-agent session entries now live in the shared SQLite store (the
       // sessions.json file was migrated away). Read this agent's entries from

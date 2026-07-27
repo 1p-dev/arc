@@ -1,23 +1,14 @@
 /**
  * Persistent NDJSON debug logging for OAuth refresh events.
  *
- * Writes to /data/oauth-debug.log (Docker) or ~/.openclaw/oauth-debug.log.
- * Read: `cat /data/oauth-debug.log | jq .` or `tail -f ~/.openclaw/oauth-debug.log | jq .`
+ * Writes to <stateDir>/oauth-debug.log so custom and split state layouts keep
+ * the refresh history on the same durable storage as the auth runtime.
  */
-import { appendFileSync, existsSync } from "node:fs";
-import { homedir } from "node:os";
-import { join } from "node:path";
+import { appendFileSync } from "node:fs";
+import path from "node:path";
+import { resolveStateDir } from "../../config/paths.js";
 
-const logPath = (() => {
-  try {
-    if (existsSync("/data/state")) {
-      return "/data/oauth-debug.log";
-    }
-    return join(homedir(), ".openclaw", "oauth-debug.log");
-  } catch {
-    return "/tmp/oauth-debug.log";
-  }
-})();
+const logPath = path.join(resolveStateDir(), "oauth-debug.log");
 
 export function oauthDebugLog(event: string, data: Record<string, unknown>): void {
   try {

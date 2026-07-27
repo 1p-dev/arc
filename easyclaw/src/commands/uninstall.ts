@@ -157,8 +157,15 @@ export async function uninstallCommand(runtime: RuntimeEnv, opts: UninstallOptio
   }
 
   const dryRun = Boolean(opts.dryRun);
-  const { stateDir, configPath, oauthDir, configInsideState, oauthInsideState, workspaceDirs } =
-    resolveCleanupPlanFromDisk();
+  const {
+    stateDir,
+    configPath,
+    oauthDir,
+    credentialDirs,
+    configInsideState,
+    oauthInsideState,
+    workspaceDirs,
+  } = resolveCleanupPlanFromDisk();
 
   if (scopes.has("state") || scopes.has("workspace")) {
     logBackupRecommendation(runtime);
@@ -174,7 +181,14 @@ export async function uninstallCommand(runtime: RuntimeEnv, opts: UninstallOptio
 
   if (scopes.has("state")) {
     await removeStateAndLinkedPaths(
-      { stateDir, configPath, oauthDir, configInsideState, oauthInsideState },
+      {
+        stateDir,
+        configPath,
+        oauthDir,
+        credentialDirs,
+        configInsideState,
+        oauthInsideState,
+      },
       runtime,
       { dryRun },
     );

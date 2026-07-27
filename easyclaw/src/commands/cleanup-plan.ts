@@ -2,7 +2,7 @@ import type { OpenClawConfig } from "../config/config.js";
 import {
   loadConfig,
   resolveConfigPath,
-  resolveOAuthDir,
+  resolveCredentialLayout,
   resolveStateDir,
 } from "../config/config.js";
 import { buildCleanupPlan } from "./cleanup-utils.js";
@@ -12,6 +12,7 @@ export function resolveCleanupPlanFromDisk(): {
   stateDir: string;
   configPath: string;
   oauthDir: string;
+  credentialDirs: string[];
   configInsideState: boolean;
   oauthInsideState: boolean;
   workspaceDirs: string[];
@@ -19,7 +20,15 @@ export function resolveCleanupPlanFromDisk(): {
   const cfg = loadConfig();
   const stateDir = resolveStateDir();
   const configPath = resolveConfigPath();
-  const oauthDir = resolveOAuthDir();
+  const credentialLayout = resolveCredentialLayout({ stateDir });
+  const oauthDir = credentialLayout.oauthDir;
   const plan = buildCleanupPlan({ cfg, stateDir, configPath, oauthDir });
-  return { cfg, stateDir, configPath, oauthDir, ...plan };
+  return {
+    cfg,
+    stateDir,
+    configPath,
+    oauthDir,
+    credentialDirs: credentialLayout.allCredentialDirs,
+    ...plan,
+  };
 }

@@ -90,6 +90,34 @@ describe("cleanup path removals", () => {
     expect(joinedLogs).not.toContain("openclaw.json");
   });
 
+  it("removes every distinct credential root outside state", async () => {
+    const runtime = createRuntimeMock();
+    const tmpRoot = path.join(path.parse(process.cwd()).root, "tmp", "openclaw-cleanup-roots");
+    await removeStateAndLinkedPaths(
+      {
+        stateDir: path.join(tmpRoot, "state"),
+        configPath: path.join(tmpRoot, "state", "openclaw.json"),
+        oauthDir: path.join(tmpRoot, "oauth"),
+        credentialDirs: [
+          path.join(tmpRoot, "state", "credentials"),
+          path.join(tmpRoot, "oauth"),
+          path.join(tmpRoot, "home", ".openclaw", "credentials"),
+        ],
+        configInsideState: true,
+        oauthInsideState: false,
+      },
+      runtime,
+      { dryRun: true },
+    );
+
+    const joinedLogs = runtime.log.mock.calls
+      .map(([line]) => line.replaceAll("\\", "/"))
+      .join("\n");
+    expect(joinedLogs).toContain("/tmp/openclaw-cleanup-roots/oauth");
+    expect(joinedLogs).toContain("/tmp/openclaw-cleanup-roots/home/.openclaw/credentials");
+    expect(joinedLogs.match(/state\/credentials/g)).toBeNull();
+  });
+
   it("removes every workspace directory", async () => {
     const runtime = createRuntimeMock();
     const workspaces = ["/tmp/openclaw-workspace-1", "/tmp/openclaw-workspace-2"];

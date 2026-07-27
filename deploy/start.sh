@@ -115,41 +115,62 @@ chown node:node /home/node/.openclaw/workspaces
 EASY_VAULT_UID="$(id -u easy-vault 2>/dev/null || true)"
 RUNTIME_PRINCIPAL_STATE="${OPENCLAW_STATE_DIR:-/data/state}/runtime-principals"
 reclaim_gateway_files() {
+    # Never dereference a symlink while repairing its owner. Its target may be
+    # broker-owned or outside these roots even when the link itself is stale.
     if [ -n "$EASY_VAULT_UID" ]; then
         find "$@" \
             \( -path "$RUNTIME_PRINCIPAL_STATE" -o -path "$RUNTIME_PRINCIPAL_STATE/*" \) -prune -o \
-            ! -uid 1000 ! -uid +19999 ! -uid "$EASY_VAULT_UID" -exec chown node:node {} +
+            ! -uid 1000 ! -uid +19999 ! -uid "$EASY_VAULT_UID" -exec chown -h node:node {} +
     else
         find "$@" \
             \( -path "$RUNTIME_PRINCIPAL_STATE" -o -path "$RUNTIME_PRINCIPAL_STATE/*" \) -prune -o \
-            ! -uid 1000 ! -uid +19999 -exec chown node:node {} +
+            ! -uid 1000 ! -uid +19999 -exec chown -h node:node {} +
     fi
 }
 
-# v3 (2026-07-13): force one fleet-wide deep repair after the workspace subPath
-# marker gap. Subsequent boots keep this marker and run only the O(1) mount-point
-# repair above.
-OWNERSHIP_MARKER=/home/node/.openclaw/.easy-volume-ownership-v3
-if [ -f "$OWNERSHIP_MARKER" ]; then
-    log "Volume ownership already normalised (marker present); skipping ownership sweep."
+reclaim_all_persistent_gateway_files() {
+    case "$VAULT_STATE_DIR" in
+        /data|/data/*) reclaim_gateway_files /home/node/.openclaw /data ;;
+        *) reclaim_gateway_files /home/node/.openclaw /data "$VAULT_STATE_DIR" ;;
+    esac
+}
+
+# v4: home and state can be restored independently, so each persistent root owns
+# its own marker. A marker in HOME alone must never hide a replaced state subPath.
+HOME_OWNERSHIP_MARKER=/home/node/.openclaw/.easy-volume-ownership-v4
+STATE_OWNERSHIP_MARKER="$VAULT_STATE_DIR/.easy-volume-ownership-v4"
+ownership_markers_present() {
+    [ -f "$HOME_OWNERSHIP_MARKER" ] && [ -f "$STATE_OWNERSHIP_MARKER" ]
+}
+
+if ownership_markers_present; then
+    log "Volume ownership already normalised (home and state markers present); skipping ownership sweep."
 else
-    log "Reclaiming wrong-owned files (/home/node/.openclaw, /data; preserving broker and principal uids)..."
-    if reclaim_gateway_files /home/node/.openclaw /data; then
-        printf 'ownership normalised %s\n' "$(date -u '+%Y-%m-%dT%H:%M:%SZ')" > "$OWNERSHIP_MARKER" \
-            && chown node:node "$OWNERSHIP_MARKER"
+    log "Reclaiming wrong-owned files (/home/node/.openclaw, /data and state; preserving broker and principal uids)..."
+    if reclaim_all_persistent_gateway_files; then
+        ownership_stamp="$(date -u '+%Y-%m-%dT%H:%M:%SZ')"
+        if printf 'ownership normalised %s\n' "$ownership_stamp" > "$HOME_OWNERSHIP_MARKER" \
+            && printf 'ownership normalised %s\n' "$ownership_stamp" > "$STATE_OWNERSHIP_MARKER" \
+            && chown node:node "$HOME_OWNERSHIP_MARKER" "$STATE_OWNERSHIP_MARKER"; then
+            log "Ownership sweep done; wrote home and state markers (skipped next boot)."
+        else
+            rm -f "$HOME_OWNERSHIP_MARKER" "$STATE_OWNERSHIP_MARKER"
+            log "WARNING: ownership marker write failed; markers removed, will retry next boot."
+        fi
         rm -f /home/node/.openclaw/.easy-volume-ownership-v1 \
-            /home/node/.openclaw/.easy-volume-ownership-v2
-        log "Ownership sweep done; wrote marker $OWNERSHIP_MARKER (skipped next boot)."
+            /home/node/.openclaw/.easy-volume-ownership-v2 \
+            /home/node/.openclaw/.easy-volume-ownership-v3
     else
-        log "WARNING: ownership sweep reported errors (see above); marker NOT written, will retry next boot."
+        rm -f "$HOME_OWNERSHIP_MARKER" "$STATE_OWNERSHIP_MARKER"
+        log "WARNING: ownership sweep reported errors (see above); markers NOT written, will retry next boot."
     fi
 fi
-# Persistent, user-controlled tool installs live on the PVC (/data/state/tools), so
+# Persistent, user-controlled tool installs live below the resolved state dir, so
 # anything the user or their agent installs (npm -g, pip, cargo, go, or a downloaded
 # binary) survives restarts and image rolls. The old /data/tools was the overlay and
 # was wiped on every roll. Created here at boot because the PVC mounts over
 # /data/state at runtime (a build-time mkdir under it would be hidden).
-# /data/state/gws holds gws's persisted credentials (GOOGLE_WORKSPACE_CLI_CONFIG_DIR).
+# <state>/gws holds gws's persisted credentials (GOOGLE_WORKSPACE_CLI_CONFIG_DIR).
 # Own the DIRECTORIES only, non-recursively. start.sh runs as root, so mkdir makes
 # these dirs root-owned and they need fixing -- but the CONTENTS are installed by the
 # user/agent as `node` and are already node-owned. A recursive `chown -R` here re-walks
@@ -160,24 +181,31 @@ fi
 # caches. A marker gate is wrong here (unlike the static volume): the tool-set changes
 # over image versions, so a gated skip would strand newly-added root-owned dirs. The
 # first-boot safety net for any stray root-owned CONTENT is the gated recursive
-# `chown -R /data/state` after pre-flight below.
-TOOL_DIRS="/data/state/tools/bin /data/state/tools/npm /data/state/tools/pip \
-  /data/state/tools/cargo /data/state/tools/rustup /data/state/tools/go \
-  /data/state/tools/uv/tools /data/state/tools/uv/python /data/state/tools/uv/cache \
-  /data/state/gws"
-mkdir -p $TOOL_DIRS
-chown node:node /data/state/tools /data/state/tools/uv $TOOL_DIRS
+# `chown -R <state>` after pre-flight below.
+TOOLS_ROOT="$VAULT_STATE_DIR/tools"
+GWS_STATE_DIR="$VAULT_STATE_DIR/gws"
+mkdir -p \
+  "$TOOLS_ROOT/bin" "$TOOLS_ROOT/npm" "$TOOLS_ROOT/pip" \
+  "$TOOLS_ROOT/cargo" "$TOOLS_ROOT/rustup" "$TOOLS_ROOT/go" \
+  "$TOOLS_ROOT/uv/tools" "$TOOLS_ROOT/uv/python" "$TOOLS_ROOT/uv/cache" \
+  "$GWS_STATE_DIR"
+chown node:node \
+  "$TOOLS_ROOT" "$TOOLS_ROOT/uv" \
+  "$TOOLS_ROOT/bin" "$TOOLS_ROOT/npm" "$TOOLS_ROOT/pip" \
+  "$TOOLS_ROOT/cargo" "$TOOLS_ROOT/rustup" "$TOOLS_ROOT/go" \
+  "$TOOLS_ROOT/uv/tools" "$TOOLS_ROOT/uv/python" "$TOOLS_ROOT/uv/cache" \
+  "$GWS_STATE_DIR"
 
 # Make the Flowdown runtime CLI available to generated flow artifacts and
 # provider processes in both documented forms:
 # - FLOWDOWN_CLI_PATH points at the Node module
 # - `flowdown` is available on PATH for non-JavaScript callers
-cat > /data/state/tools/bin/flowdown <<'EOF'
+cat > "$TOOLS_ROOT/bin/flowdown" <<'EOF'
 #!/usr/bin/env sh
 exec node /app/team-orchestration/flowdown/runtime/cli/flowdown.mjs "$@"
 EOF
-chmod 755 /data/state/tools/bin/flowdown
-chown node:node /data/state/tools/bin/flowdown
+chmod 755 "$TOOLS_ROOT/bin/flowdown"
+chown node:node "$TOOLS_ROOT/bin/flowdown"
 export FLOWDOWN_CLI_PATH="${FLOWDOWN_CLI_PATH:-/app/team-orchestration/flowdown/runtime/cli/flowdown.mjs}"
 
 # ── IP protection: gateway home must be mode 700 so agents (as their
@@ -272,8 +300,8 @@ log "Pre-flight setup finished."
 # pre-flight's node-owned files need no fix; if that sweep FAILED (no marker),
 # this still runs as the backup. Same uid rules as above: never steal
 # broker-owned files and runtime-principal files (uid >= 20000).
-if [ ! -f "$OWNERSHIP_MARKER" ]; then
-    reclaim_gateway_files /home/node/.openclaw /data/state || true
+if ! ownership_markers_present; then
+    reclaim_gateway_files /home/node/.openclaw "$VAULT_STATE_DIR" || true
 fi
 
 # ── Jiti cache: symlink /tmp/jiti to the image-layer cache ─────────

@@ -23,9 +23,9 @@
 // stale browser state never desynchronises from the backend's view.
 
 import { closeSync, openSync, readSync, statSync } from "node:fs";
-import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
 import { SessionStore } from "openclaw/plugin-sdk/config-runtime";
+import { getStateDir, statePath } from "./openclaw-paths.js";
 import { sessionIndexGetLastExternalUserAt } from "./session-index.js";
 
 /**
@@ -84,16 +84,17 @@ function resolveTranscriptPathForSession(sessionKey: string): string | null {
   const m = sessionKey.match(/^agent:([^:]+)/);
   const agentId = m ? m[1] : (sessionKey.includes(":") ? null : sessionKey);
   if (!agentId) return null;
-  const storePath = join(homedir(), ".openclaw", "agents", agentId, "sessions", "sessions.json");
+  const sessionsDir = statePath("agents", agentId, "sessions");
+  const storePath = join(sessionsDir, "sessions.json");
   try {
     const entry = SessionStore.get(storePath, sessionKey) as
       | { sessionFile?: string; sessionId?: string }
       | undefined;
     if (!entry) return null;
     const sessionFile = entry.sessionFile
-      ?? (entry.sessionId ? join(homedir(), ".openclaw", "agents", agentId, "sessions", `${entry.sessionId}.jsonl`) : undefined);
+      ?? (entry.sessionId ? join(sessionsDir, `${entry.sessionId}.jsonl`) : undefined);
     if (!sessionFile) return null;
-    return isAbsolute(sessionFile) ? sessionFile : join(homedir(), ".openclaw", sessionFile);
+    return isAbsolute(sessionFile) ? sessionFile : join(getStateDir(), sessionFile);
   } catch {
     return null;
   }

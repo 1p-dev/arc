@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import path from "node:path";
 import { DEFAULT_ACCOUNT_ID, normalizeAccountId } from "openclaw/plugin-sdk/account-id";
+import { resolveCredentialLayout } from "openclaw/plugin-sdk/state-paths";
 
 export function sanitizeMatrixPathSegment(value: string): string {
   const cleaned = value
@@ -33,7 +34,7 @@ export function resolveMatrixCredentialsFilename(accountId?: string | null): str
 }
 
 export function resolveMatrixCredentialsDir(stateDir: string): string {
-  return path.join(stateDir, "credentials", "matrix");
+  return path.join(resolveCredentialLayout({ stateDir }).stateCredentialsDir, "matrix");
 }
 
 export function resolveMatrixCredentialsPath(params: {

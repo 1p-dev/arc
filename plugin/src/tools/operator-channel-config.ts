@@ -12,14 +12,11 @@
  *   - test: send a test notification on a single channel
  */
 
-import * as fs from "fs/promises";
-import * as path from "path";
-import * as os from "os";
 import { askOperator, cancelOperatorRequest, normaliseChannelTargets, type OperatorChannelTarget } from "../operatorChannel.js";
-
-// Operator config lives in its own file because openclaw.json's schema
-// rejects unknown keys and crashes the gateway.
-const CONFIG_PATH = path.join(os.homedir(), ".openclaw", "operator.json");
+import {
+  readOperatorChannelConfig,
+  writeOperatorChannelConfig,
+} from "../operator-channel-store.js";
 
 const OperatorChannelConfigInput = {
   type: "object",
@@ -58,19 +55,15 @@ const OperatorChannelConfigInput = {
 type ConfigShape = { channels: Record<string, OperatorChannelTarget[]>; routing: Record<string, string[]> };
 
 async function readConfig(): Promise<ConfigShape> {
-  try {
-    const parsed = JSON.parse(await fs.readFile(CONFIG_PATH, "utf-8")) as { channels?: unknown; routing?: Record<string, string[]> };
-    return {
-      channels: normaliseChannelTargets(parsed.channels),
-      routing: parsed.routing ?? {},
-    };
-  } catch {
-    return { channels: {}, routing: {} };
-  }
+  const parsed = readOperatorChannelConfig();
+  return {
+    channels: normaliseChannelTargets(parsed.channels),
+    routing: parsed.routing ?? {},
+  };
 }
 
 async function writeConfig(c: ConfigShape): Promise<void> {
-  await fs.writeFile(CONFIG_PATH, JSON.stringify(c, null, 2) + "\n", "utf-8");
+  await writeOperatorChannelConfig(c);
 }
 
 export function createOperatorChannelConfigTool() {

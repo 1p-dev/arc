@@ -138,8 +138,14 @@ allocate_gid() {
 # this script runs on every deployment (bare-metal, docker, k8s tenants)
 # and the gateway user differs per host.
 detect_openclaw_config() {
+  if [ -n "${OPENCLAW_CONFIG_PATH:-}" ] && [ -f "$OPENCLAW_CONFIG_PATH" ]; then
+    echo "$OPENCLAW_CONFIG_PATH"; return 0
+  fi
   if [ -n "${OPENCLAW_CONFIG:-}" ] && [ -f "$OPENCLAW_CONFIG" ]; then
     echo "$OPENCLAW_CONFIG"; return 0
+  fi
+  if [ -n "${OPENCLAW_STATE_DIR:-}" ] && [ -f "${OPENCLAW_STATE_DIR%/}/openclaw.json" ]; then
+    echo "${OPENCLAW_STATE_DIR%/}/openclaw.json"; return 0
   fi
   # Under sudo, the invoking user IS the gateway user -- probe their home.
   if [ -n "${SUDO_USER:-}" ] && [ "$SUDO_USER" != "root" ]; then
@@ -165,8 +171,8 @@ detect_openclaw_config() {
 # is /root, so it must never be used directly: keys written there are
 # unreadable by the gateway (live failure shape: ssh-keygen "Saving key
 # ... Permission denied" during provisioning). Priority: SUDO_USER's home,
-# then the config file's grandparent (openclaw.json lives at
-# <home>/.openclaw/openclaw.json), then $HOME. Optional $1: an
+# then the config owner's passwd home, then a legacy config grandparent when
+# it really is a .openclaw directory, then $HOME. Optional $1: an
 # already-known config path, consulted before re-running detection.
 resolve_gateway_home() {
   local cfg="${1:-}"
@@ -176,7 +182,16 @@ resolve_gateway_home() {
   fi
   [ -n "$cfg" ] && [ -f "$cfg" ] || cfg=$(detect_openclaw_config 2>/dev/null || true)
   if [ -n "$cfg" ] && [ -f "$cfg" ]; then
-    dirname "$(dirname "$cfg")"; return 0
+    local cfg_owner cfg_owner_home cfg_parent
+    cfg_owner=$(stat -c %U "$cfg" 2>/dev/null || true)
+    cfg_owner_home=$(getent passwd "$cfg_owner" 2>/dev/null | cut -d: -f6)
+    if [ -n "$cfg_owner_home" ] && [ -d "$cfg_owner_home" ]; then
+      echo "$cfg_owner_home"; return 0
+    fi
+    cfg_parent=$(dirname "$cfg")
+    if [ "$(basename "$cfg_parent")" = ".openclaw" ]; then
+      dirname "$cfg_parent"; return 0
+    fi
   fi
   echo "$HOME"
 }

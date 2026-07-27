@@ -12,8 +12,10 @@
  *
  * STATE DIR vs CONFIG FILE (read this before touching paths):
  *   - The "state dir" is OPENCLAW_STATE_DIR (=/data/state in the image). It is
- *     the root for everything mutable openclaw owns: the config file, devices/,
- *     agents/, credentials/, canvas/, cron/, identity/, sessions, etc.
+ *     the root for gateway-owned runtime state: the config file, devices/,
+ *     agents/, state credentials, canvas/, cron/, identity/, sessions, etc.
+ *     Workspaces, installed skills, canonical auth and legacy user-prompt
+ *     credentials have intentional HOME/platform-resolved locations.
  *   - The config file openclaw.json lives INSIDE the state dir. openclaw resolves
  *     it as OPENCLAW_CONFIG_PATH ?? $OPENCLAW_STATE_DIR/openclaw.json ??
  *     $HOME/.openclaw/openclaw.json (openclaw/src/config/paths.ts).
@@ -28,6 +30,15 @@ import * as path from "path";
 import { pathToFileURL } from "url";
 import { pinBundledPlugins } from "./pin-bundled-plugins.mjs";
 import { computeBundledSafeAllow } from "./plugins-allow.mjs";
+import {
+  centraliseAuthProfileFile,
+  copyFileAtomicMissingOnly,
+  migrateDirectoryToSymlink,
+  normaliseCanonicalAuthProfileStore,
+  replacePathWithSymlink,
+  runOneTimeFilesystemRecovery,
+  writeJsonFileAtomic,
+} from "../shared/filesystem-migrations.mjs";
 
 const HOME = process.env.HOME || "/home/node";
 const CONFIG_DIR = path.join(HOME, ".openclaw");
@@ -61,45 +72,28 @@ const DURABLE_CLI_HOMES = [".claude", ".codex"];
  * re-asserts it across rolls. Fully fault-isolated: NEVER throws out of boot (a throw
  * here would fail the whole box at start.sh).
  */
-function ensureCliHomeDurable(homeName) {
+export function ensureCliHomeDurable(homeName, options = {}) {
   const stateName = homeName.replace(/^\./, "");
-  const durableDir = path.join(STATE_DIR, stateName);
-  const homeDir = path.join(HOME, homeName);
+  const stateDir = options.stateDir ?? STATE_DIR;
+  const home = options.home ?? HOME;
+  const durableDir = path.join(stateDir, stateName);
+  const homeDir = path.join(home, homeName);
   try {
     // Bare-metal: state lives under home -> home is durable, no symlink needed.
-    if (path.resolve(STATE_DIR).startsWith(path.resolve(HOME))) return;
+    const relativeState = path.relative(path.resolve(home), path.resolve(stateDir));
+    if (relativeState === "" || (!relativeState.startsWith("..") && !path.isAbsolute(relativeState))) {
+      return;
+    }
     // Opt-in only: do nothing for tenants that never set this harness up.
     if (!fs.existsSync(durableDir) && !fs.existsSync(homeDir)) return;
-    fs.mkdirSync(durableDir, { recursive: true });
-    try {
-      fs.chmodSync(durableDir, 0o700);
-    } catch {}
-    let isLink = false;
-    try {
-      isLink = fs.lstatSync(homeDir).isSymbolicLink();
-    } catch {}
-    if (isLink) {
-      try {
-        if (fs.realpathSync(homeDir) === fs.realpathSync(durableDir)) return;
-      } catch {}
-      fs.unlinkSync(homeDir); // a symlink: safe to unlink
-    } else if (fs.existsSync(homeDir)) {
-      // A real dir from a pre-durability login: migrate non-clobbering, then replace.
-      // Never unlink a real dir directly (EISDIR).
-      try {
-        fs.cpSync(homeDir, durableDir, {
-          recursive: true,
-          force: false,
-          errorOnExist: false,
-        });
-      } catch {}
-      fs.rmSync(homeDir, { recursive: true, force: true });
+    const result = migrateDirectoryToSymlink(homeDir, durableDir);
+    if (result.status !== "already-linked" && result.status !== "absent") {
+      console.log(`[cli-durable] ~/${homeName} -> ${durableDir} (${result.status})`);
     }
-    fs.mkdirSync(path.dirname(homeDir), { recursive: true });
-    fs.symlinkSync(durableDir, homeDir);
-    console.log(`[cli-durable] ~/${homeName} -> ${durableDir}`);
   } catch (err) {
-    console.error(`[cli-durable] ${homeName} skipped (non-fatal): ${err?.message || err}`);
+    console.error(
+      `[cli-durable] ${homeName} kept in place; migration will retry (non-fatal): ${err?.message || err}`,
+    );
   }
 }
 
@@ -636,76 +630,87 @@ function migrateConfig() {
 // the same file to prevent cross-file credential divergence (Anthropic
 // rotates refresh tokens, so separate copies revoke each other).
 
-function centraliseAuth() {
-  const canonicalDir = path.join(HOME, ".openclaw/agents/default/agent");
+export function centraliseAuth(options = {}) {
+  const home = options.home ?? HOME;
+  const stateDir = options.stateDir ?? STATE_DIR;
+  const canonicalDir = path.join(home, ".openclaw/agents/default/agent");
   const canonical = path.join(canonicalDir, "auth-profiles.json");
-  fs.mkdirSync(canonicalDir, { recursive: true });
-
-  // Seed canonical file if missing (merge from /data/state/main if it exists)
-  if (!fs.existsSync(canonical) || isSymlink(canonical)) {
-    const dataMain = path.join(STATE_DIR, "agents/main/agent/auth-profiles.json");
-    if (fs.existsSync(dataMain) && !isSymlink(dataMain)) {
-      console.log("Seeding canonical auth from /data/state/main");
-      fs.copyFileSync(dataMain, canonical);
-    } else {
-      fs.writeFileSync(canonical, '{"version":1,"profiles":{}}');
-    }
+  try {
+    normaliseCanonicalAuthProfileStore(canonical);
+  } catch (err) {
+    console.error(
+      `[auth-centralise] canonical store is unreadable; every existing store was left untouched: ${err?.message || err}`,
+    );
+    return { linked: 0, failed: 1, collisions: 0 };
   }
 
-  const canonicalReal = fs.realpathSync(canonical);
+  const targets = new Set();
+  let linked = 0;
+  let failed = 0;
+  let collisions = 0;
 
   // Link /data/state/agents/*/agent/auth-profiles.json
-  const stateAgentsDir = path.join(STATE_DIR, "agents");
-  if (fs.existsSync(stateAgentsDir)) {
-    for (const entry of fs.readdirSync(stateAgentsDir, { withFileTypes: true })) {
-      if (!entry.isDirectory()) continue;
-      const target = path.join(stateAgentsDir, entry.name, "agent/auth-profiles.json");
-      linkAuth(target, canonical, canonicalReal);
+  const stateAgentsDir = path.join(stateDir, "agents");
+  try {
+    if (fs.existsSync(stateAgentsDir)) {
+      for (const entry of fs.readdirSync(stateAgentsDir, { withFileTypes: true })) {
+        if (!entry.isDirectory()) continue;
+        targets.add(path.join(stateAgentsDir, entry.name, "agent/auth-profiles.json"));
+      }
     }
+  } catch (err) {
+    failed += 1;
+    console.error(
+      `[auth-centralise] could not inspect state agent stores; existing files were left untouched: ${err?.message || err}`,
+    );
   }
 
   // Link ~/.openclaw/agents/*/auth-profiles.json and ~/.openclaw/agents/*/agent/auth-profiles.json
-  const openclawAgentsDir = path.join(HOME, ".openclaw/agents");
-  if (fs.existsSync(openclawAgentsDir)) {
-    for (const entry of fs.readdirSync(openclawAgentsDir, { withFileTypes: true })) {
-      if (!entry.isDirectory()) continue;
-      const agentPath = path.join(openclawAgentsDir, entry.name);
+  const openclawAgentsDir = path.join(home, ".openclaw/agents");
+  try {
+    if (fs.existsSync(openclawAgentsDir)) {
+      for (const entry of fs.readdirSync(openclawAgentsDir, { withFileTypes: true })) {
+        if (!entry.isDirectory()) continue;
+        const agentPath = path.join(openclawAgentsDir, entry.name);
 
-      // Top-level auth-profiles.json
-      linkAuth(path.join(agentPath, "auth-profiles.json"), canonical, canonicalReal);
+        // Top-level auth-profiles.json
+        targets.add(path.join(agentPath, "auth-profiles.json"));
 
-      // agent/ subdir (skip the canonical file itself)
-      const sub = path.join(agentPath, "agent/auth-profiles.json");
-      if (fs.existsSync(path.join(agentPath, "agent"))) {
-        try {
-          const subReal = fs.realpathSync(sub);
-          if (subReal === canonicalReal) continue;
-        } catch { /* file doesn't exist yet */ }
-        linkAuth(sub, canonical, canonicalReal);
+        // agent/ subdir (skip the canonical file itself)
+        const sub = path.join(agentPath, "agent/auth-profiles.json");
+        if (fs.existsSync(path.join(agentPath, "agent"))) {
+          targets.add(sub);
+        }
       }
+    }
+  } catch (err) {
+    failed += 1;
+    console.error(
+      `[auth-centralise] could not inspect HOME agent stores; existing files were left untouched: ${err?.message || err}`,
+    );
+  }
+
+  for (const target of targets) {
+    if (path.resolve(target) === path.resolve(canonical)) continue;
+    try {
+      const result = centraliseAuthProfileFile(target, canonical);
+      collisions += result.collisions.length;
+      if (result.status !== "already-linked") linked += 1;
+    } catch (err) {
+      failed += 1;
+      console.error(
+        `[auth-centralise] kept ${target} untouched; migration will retry: ${err?.message || err}`,
+      );
     }
   }
 
-  console.log(`Auth centralised: all agents -> ${canonical}`);
-}
-
-function isSymlink(p) {
-  try { return fs.lstatSync(p).isSymbolicLink(); } catch { return false; }
-}
-
-function linkAuth(target, canonical, canonicalReal) {
-  // Already a correct symlink?
-  if (isSymlink(target)) {
-    try {
-      if (fs.realpathSync(target) === canonicalReal) return;
-    } catch { /* broken symlink */ }
-    fs.unlinkSync(target);
-  } else if (fs.existsSync(target)) {
-    fs.unlinkSync(target);
-  }
-
-  fs.mkdirSync(path.dirname(target), { recursive: true });
-  fs.symlinkSync(canonical, target);
+  const conflictSummary = collisions > 0
+    ? `; preserved ${collisions} colliding credential(s) under recovery profile ids`
+    : "";
+  console.log(
+    `Auth centralisation checked ${targets.size} path(s): ${linked} linked, ${failed} kept for retry${conflictSummary}`,
+  );
+  return { linked, failed, collisions };
 }
 
 // ── Workspace template seeding ─────────────────────────────────────
@@ -1020,9 +1025,6 @@ function pinBundledPluginsForThisHost() {
 //
 // Gated by its own marker so it runs exactly once, independent of first-run.
 // Bump the -vN suffix if a revised merge ever needs to re-run.
-const MERGE_MARKER = path.join(STATE_DIR, ".state-merge-v1.done");
-const MERGE_BACKUP_DIR = path.join(STATE_DIR, ".merge-backup-v1");
-
 // Deep "fill-in" merge: copy keys from src that are MISSING in dst. Never
 // overwrites an existing dst leaf -- dst (the live state config) wins on every
 // conflict. Returns true if anything was added.
@@ -1043,167 +1045,414 @@ function fillMissingKeys(dst, src) {
   return changed;
 }
 
-function backupForMerge(absPath, label) {
+function backupForMerge(absPath, label, backupDir) {
   if (!fs.existsSync(absPath)) return;
-  const dest = path.join(MERGE_BACKUP_DIR, label);
-  fs.mkdirSync(path.dirname(dest), { recursive: true });
-  fs.copyFileSync(absPath, dest);
-}
-
-// Recursively copy files from src into dst that do NOT already exist in dst.
-// Never overwrites; skips symlinks (so the centralised-auth symlink web is
-// never duplicated or clobbered).
-function copyMissingTree(src, dst, label) {
-  let entries;
-  try { entries = fs.readdirSync(src, { withFileTypes: true }); } catch { return; }
-  for (const ent of entries) {
-    if (ent.isSymbolicLink()) continue;
-    const s = path.join(src, ent.name);
-    const d = path.join(dst, ent.name);
-    if (ent.isDirectory()) {
-      copyMissingTree(s, d, label);
-    } else if (ent.isFile() && !fs.existsSync(d)) {
-      fs.mkdirSync(path.dirname(d), { recursive: true });
-      fs.copyFileSync(s, d);
-      console.log(`[state-merge] ${label}: copied home-only file ${path.relative(src, s) || ent.name}`);
+  const source = fs.lstatSync(absPath).isSymbolicLink() ? fs.realpathSync(absPath) : absPath;
+  const extension = path.extname(label);
+  const stem = extension ? label.slice(0, -extension.length) : label;
+  let generation = 1;
+  while (true) {
+    const filename = generation === 1
+      ? label
+      : `${stem}.recovered-${generation}${extension}`;
+    const destination = path.join(backupDir, filename);
+    try {
+      const destinationStat = fs.lstatSync(destination);
+      if (
+        destinationStat.isFile() &&
+        fs.readFileSync(source).equals(fs.readFileSync(destination))
+      ) {
+        return destination;
+      }
+      generation += 1;
+      continue;
+    } catch (error) {
+      if (error?.code !== "ENOENT") {
+        generation += 1;
+        continue;
+      }
     }
+    if (copyFileAtomicMissingOnly(source, destination) === "recovered") {
+      return destination;
+    }
+    // Another process won the no-clobber publication race. Re-check that
+    // generation and choose another name if its bytes differ.
   }
 }
 
-function mergeStateTreesOnce() {
-  if (fs.existsSync(MERGE_MARKER)) return;
+export function mergeStateTreesOnce(options = {}) {
+  const stateDir = options.stateDir ?? STATE_DIR;
+  const configFile = options.configFile ?? CONFIG_FILE;
+  const homeConfigFile = options.homeConfigFile ?? HOME_CONFIG_FILE;
+  const markerPath = options.markerPath ?? path.join(stateDir, ".state-merge-v2.done");
+  const backupDir = options.backupDir ?? path.join(stateDir, ".merge-backup-v2");
+  if (fs.existsSync(markerPath)) return;
+  let complete = true;
 
   // No divergence to fix when the home path and the resolved config path are the
   // same file (e.g. OPENCLAW_STATE_DIR unset). Just stamp the marker.
-  const sameTarget = path.resolve(HOME_CONFIG_FILE) === path.resolve(CONFIG_FILE);
+  const sameTarget = path.resolve(homeConfigFile) === path.resolve(configFile);
   if (!sameTarget) {
-    const homeIsSymlink = (() => {
-      try { return fs.lstatSync(HOME_CONFIG_FILE).isSymbolicLink(); } catch { return false; }
-    })();
-    const homeExists = fs.existsSync(HOME_CONFIG_FILE);
-    const stateExists = fs.existsSync(CONFIG_FILE);
+    const homeExists = fs.existsSync(homeConfigFile);
+    const stateExists = fs.existsSync(configFile);
 
-    if (homeExists && !homeIsSymlink) {
-      fs.mkdirSync(path.dirname(CONFIG_FILE), { recursive: true });
-      if (stateExists) {
-        // Both exist: STATE is the gateway's live config (authoritative). Fold in
-        // only the keys STATE is missing (docker-setup heals like plugins.allow,
-        // skills.entries.*). migrateConfig() re-applies the rest afterwards.
-        try {
-          const state = JSON.parse(fs.readFileSync(CONFIG_FILE, "utf-8"));
-          const home = JSON.parse(fs.readFileSync(HOME_CONFIG_FILE, "utf-8"));
-          backupForMerge(CONFIG_FILE, "state-openclaw.json");
-          backupForMerge(HOME_CONFIG_FILE, "home-openclaw.json");
+    if (homeExists) {
+      fs.mkdirSync(path.dirname(configFile), { recursive: true });
+      let reconciled = false;
+      try {
+        if (stateExists) {
+          // Both exist: STATE is the gateway's live config (authoritative). Fold in
+          // only the keys STATE is missing (docker-setup heals like plugins.allow,
+          // skills.entries.*). migrateConfig() re-applies the rest afterwards.
+          const state = JSON.parse(fs.readFileSync(configFile, "utf-8"));
+          const home = JSON.parse(fs.readFileSync(homeConfigFile, "utf-8"));
+          backupForMerge(configFile, "state-openclaw.json", backupDir);
+          backupForMerge(homeConfigFile, "home-openclaw.json", backupDir);
           if (fillMissingKeys(state, home)) {
-            writeConfigFileAtomic(CONFIG_FILE, JSON.stringify(state, null, 2));
+            writeConfigFileAtomic(configFile, JSON.stringify(state, null, 2));
             console.log("[state-merge] folded home-only config keys into the state config");
           } else {
             console.log("[state-merge] state config already contained all home keys");
           }
-        } catch (err) {
-          console.log(`[state-merge] config merge skipped (parse error): ${err}`);
+        } else {
+          // Only the legacy home config exists: promote a parsed, normalised copy
+          // to the state path before changing the source path.
+          const home = JSON.parse(fs.readFileSync(homeConfigFile, "utf-8"));
+          backupForMerge(homeConfigFile, "home-openclaw.json", backupDir);
+          writeConfigFileAtomic(configFile, JSON.stringify(home, null, 2));
+          console.log("[state-merge] promoted legacy home config to the state path");
         }
-      } else {
-        // Only the legacy home config exists: promote it to the state path.
-        backupForMerge(HOME_CONFIG_FILE, "home-openclaw.json");
-        fs.copyFileSync(HOME_CONFIG_FILE, CONFIG_FILE);
-        console.log("[state-merge] promoted legacy home config to the state path");
+        JSON.parse(fs.readFileSync(configFile, "utf-8"));
+        reconciled = true;
+      } catch (err) {
+        complete = false;
+        console.log(`[state-merge] config merge deferred; both paths were kept: ${err}`);
       }
 
-      // Replace the legacy home config with a symlink to the state config so any
-      // straggler reader/writer converges on one file.
-      try {
-        fs.rmSync(HOME_CONFIG_FILE, { force: true });
-        fs.symlinkSync(CONFIG_FILE, HOME_CONFIG_FILE);
-        console.log(`[state-merge] symlinked ${HOME_CONFIG_FILE} -> ${CONFIG_FILE}`);
-      } catch (err) {
-        console.log(`[state-merge] could not symlink home config: ${err}`);
+      if (reconciled) {
+        try {
+          replacePathWithSymlink(homeConfigFile, configFile);
+          console.log(`[state-merge] symlinked ${homeConfigFile} -> ${configFile}`);
+        } catch (err) {
+          complete = false;
+          console.log(`[state-merge] could not symlink home config; source was restored: ${err}`);
+        }
       }
+    } else if (stateExists) {
+      try {
+        JSON.parse(fs.readFileSync(configFile, "utf-8"));
+        replacePathWithSymlink(homeConfigFile, configFile);
+        console.log(`[state-merge] symlinked missing home config to ${configFile}`);
+      } catch (err) {
+        complete = false;
+        console.log(`[state-merge] home compatibility link deferred; state config was kept: ${err}`);
+      }
+    } else {
+      // First boot seeds the state config later in main(). Do not stamp a
+      // completion marker before that file exists; main retries immediately
+      // after seeding so the compatibility link is still created this boot.
+      complete = false;
+      console.log("[state-merge] no config exists yet; deferring until initial config seed");
     }
 
-    // Credentials: STATE is authoritative; fold in any home-only files
-    // (non-destructive -- never overwrites a state credential, never touches
-    // symlinks). agents/ is intentionally left alone (centralised-auth web).
-    copyMissingTree(path.join(CONFIG_DIR, "credentials"), path.join(STATE_DIR, "credentials"), "credentials");
   }
 
-  fs.mkdirSync(STATE_DIR, { recursive: true });
-  fs.writeFileSync(MERGE_MARKER, new Date().toISOString());
-  console.log("[state-merge] complete (marker written)");
+  if (!complete) {
+    console.log("[state-merge] incomplete; marker not written and migration will retry next boot");
+    return;
+  }
+  fs.mkdirSync(stateDir, { recursive: true });
+  try {
+    writeJsonFileAtomic(markerPath, { completedAt: new Date().toISOString() });
+    console.log("[state-merge] complete (marker written)");
+  } catch (error) {
+    console.log(`[state-merge] complete but marker unavailable; startup will continue: ${error}`);
+  }
 }
 
-// One-time relocation of the plugin's orchestration.db (jobs, session_index,
+// ── One-time historical-path recovery sweep ──────────────────────
+//
+// Several older callers wrote a small number of durable files under
+// $HOME/.openclaw even when OPENCLAW_STATE_DIR pointed elsewhere. Recover only
+// paths whose old writer and new reader are both known. In particular, do not
+// copy transient active-run state, authoritative gateway databases, agent
+// sessions, or the intentional HOME credential/workspace/skills trees: doing so
+// could resurrect stale state or duplicate plaintext credentials. This is a
+// fail-open sweep: every source is preserved, destination files are never
+// overwritten, individual failures are logged without paths or contents, and
+// the completion marker is written after the attempt so a bad file cannot add
+// recurring boot work.
+const HISTORICAL_PATH_RECOVERY_MARKER = path.join(
+  STATE_DIR,
+  ".historical-path-recovery-v1.done",
+);
+
+function isVaultNativeInstallation() {
+  try {
+    const marker = JSON.parse(
+      fs.readFileSync(path.join(STATE_DIR, "vault-installation.json"), "utf8"),
+    );
+    return marker?.profile === "vault-native";
+  } catch {
+    // Missing or uncertain installation metadata keeps the compatibility path.
+    return false;
+  }
+}
+
+function logRecoveryStats(label, stats) {
+  const attempted = stats.recovered + stats.retained + stats.skippedLinks + stats.failed;
+  if (attempted === 0) return;
+  console.log(
+    `[path-recovery] ${label}: recovered=${stats.recovered} retained=${stats.retained} skippedLinks=${stats.skippedLinks} failed=${stats.failed}`,
+  );
+}
+
+function recoverHistoricalPathsOnce() {
+  if (fs.existsSync(HISTORICAL_PATH_RECOVERY_MARKER)) return;
+  if (isVaultNativeInstallation()) {
+    const result = runOneTimeFilesystemRecovery({
+      markerPath: HISTORICAL_PATH_RECOVERY_MARKER,
+      entries: [],
+    });
+    if (result.status === "completed" && result.markerWritten) {
+      console.log("[path-recovery] skipped for vault-native installation; marker written");
+    } else if (result.status === "completed") {
+      console.log(
+        "[path-recovery] vault-native skip marker could not be written; startup will continue",
+      );
+    }
+    return;
+  }
+
+  const entries = [];
+  const preflightFailures = [];
+
+  if (path.resolve(CONFIG_DIR) !== path.resolve(STATE_DIR)) {
+    // operator.json was historically HOME-owned. Its current store also has a
+    // runtime fallback, but recovering the missing canonical copy here keeps
+    // every later reader and writer on one path.
+    entries.push({
+      kind: "file",
+      source: path.join(CONFIG_DIR, "operator.json"),
+      target: path.join(STATE_DIR, "operator.json"),
+      label: "operator config",
+    });
+
+    // The pre-SQLite orchestration service wrote one JSON family per job under
+    // HOME. The current importer reads beside the state-owned orchestration DB,
+    // so recover only those regular JSON records and leave the originals.
+    try {
+      const legacyJobsDir = path.join(CONFIG_DIR, "jobs");
+      for (const entry of fs.readdirSync(legacyJobsDir, { withFileTypes: true })) {
+        if (!entry.name.endsWith(".json")) continue;
+        entries.push({
+          kind: "file",
+          source: path.join(legacyJobsDir, entry.name),
+          target: path.join(STATE_DIR, "jobs", entry.name),
+          label: "legacy job records",
+        });
+      }
+    } catch (error) {
+      if (error?.code !== "ENOENT") preflightFailures.push("legacy job records");
+    }
+
+    // Older OAuth refresh logging used either this Docker-specific PVC root or
+    // the HOME tree. Preserve both as missing-only sources, without assuming
+    // that STATE_DIR is /data/state.
+    const resolvedOAuthDebugLog = path.join(STATE_DIR, "oauth-debug.log");
+    for (const historicalOAuthDebugLog of [
+      "/data/oauth-debug.log",
+      path.join(CONFIG_DIR, "oauth-debug.log"),
+    ]) {
+      if (path.resolve(historicalOAuthDebugLog) === path.resolve(resolvedOAuthDebugLog)) {
+        continue;
+      }
+      entries.push({
+        kind: "file",
+        source: historicalOAuthDebugLog,
+        target: resolvedOAuthDebugLog,
+        label: "OAuth diagnostics",
+      });
+    }
+  }
+
+  const result = runOneTimeFilesystemRecovery({
+    markerPath: HISTORICAL_PATH_RECOVERY_MARKER,
+    entries,
+    preflightFailures,
+  });
+  if (result.status === "already-complete") return;
+  for (const [label, stats] of Object.entries(result.labels)) {
+    logRecoveryStats(label, stats);
+  }
+  const { total } = result;
+  if (result.markerWritten) {
+    console.log(
+      `[path-recovery] sweep complete: recovered=${total.recovered} retained=${total.retained} skippedLinks=${total.skippedLinks} failed=${total.failed}`,
+    );
+  } else {
+    console.log(
+      "[path-recovery] sweep completed but its marker could not be written; startup will continue",
+    );
+  }
+}
+
+// One-time recovery of the plugin's orchestration.db (jobs, session_index,
 // the chat-history byte-offset index, pinned sessions, nudge state) from the
 // legacy $HOME/.openclaw/jobs tree into the state dir the plugin now resolves
 // via statePath(). Hosts where $HOME/.openclaw != OPENCLAW_STATE_DIR (every k8s
 // tenant) otherwise kept this DB in a different tree from everything else the
-// gateway persists -- the divergence behind the chat.history.page misfires.
-// Runs at pre-flight (gateway not started), so the DB is closed and safe to
-// move with its WAL/SHM sidecars. Marker-gated so it runs exactly once,
-// independent of first-run; bump the -vN suffix if a revised move must re-run.
-const ORCH_DB_MIGRATE_MARKER = path.join(STATE_DIR, ".orchestration-db-migrate-v1.done");
-
-function migrateOrchestrationDbOnce() {
+// gateway persists. A SQLite backup snapshot folds any committed WAL contents
+// into one verified database file, publishes it without clobbering a target,
+// and leaves the complete legacy family untouched. Marker-gated so it runs
+// exactly once, independent of first-run; bump the -vN suffix if a revised
+// recovery must re-run.
+async function snapshotSqliteMissingOnly(source, target) {
+  const { backup, DatabaseSync } = await import("node:sqlite");
+  fs.mkdirSync(path.dirname(target), { recursive: true, mode: 0o700 });
+  const snapshot = path.join(
+    path.dirname(target),
+    `.${path.basename(target)}.${process.pid}.${Date.now()}.snapshot`,
+  );
+  let sourceUsable = false;
   try {
-    if (fs.existsSync(ORCH_DB_MIGRATE_MARKER)) return;
-    const legacyDb = path.join(HOME, ".openclaw", "jobs", "orchestration.db");
-    const stateDb = path.join(STATE_DIR, "jobs", "orchestration.db");
-    // Same target (bare-metal: $HOME/.openclaw IS the state dir) -> nothing to move.
-    if (path.resolve(legacyDb) !== path.resolve(stateDb)) {
-      const legacyIsSymlink = (() => {
+    let sourceDb;
+    try {
+      sourceDb = new DatabaseSync(source, { readOnly: true });
+      const sourceRows = sourceDb.prepare("PRAGMA quick_check").all();
+      if (sourceRows.length !== 1 || sourceRows[0]?.quick_check !== "ok") {
+        throw new Error("legacy SQLite quick_check failed");
+      }
+      sourceUsable = true;
+      await backup(sourceDb, snapshot);
+    } finally {
+      try { sourceDb?.close(); } catch {}
+    }
+    const snapshotStat = fs.statSync(snapshot);
+    const sourceStat = fs.statSync(source);
+    fs.chmodSync(snapshot, sourceStat.mode & 0o777);
+    const checkDb = new DatabaseSync(snapshot, { readOnly: true });
+    try {
+      const rows = checkDb.prepare("PRAGMA quick_check").all();
+      if (rows.length !== 1 || rows[0]?.quick_check !== "ok") {
+        throw new Error("SQLite snapshot quick_check failed");
+      }
+    } finally {
+      checkDb.close();
+    }
+    if (snapshotStat.size === 0) throw new Error("SQLite snapshot is empty");
+    return copyFileAtomicMissingOnly(snapshot, target);
+  } catch (error) {
+    if (error && typeof error === "object") error.sourceUsable = sourceUsable;
+    throw error;
+  } finally {
+    try { fs.rmSync(snapshot, { force: true }); } catch {}
+  }
+}
+
+async function assertSqliteUsable(filePath, label) {
+  const stat = fs.lstatSync(filePath);
+  if (!stat.isFile() || stat.isSymbolicLink()) {
+    throw new Error(`${label} SQLite database is not a regular file`);
+  }
+  const { DatabaseSync } = await import("node:sqlite");
+  const database = new DatabaseSync(filePath, { readOnly: true });
+  try {
+    const rows = database.prepare("PRAGMA quick_check").all();
+    if (rows.length !== 1 || rows[0]?.quick_check !== "ok") {
+      throw new Error(`${label} SQLite quick_check failed`);
+    }
+  } finally {
+    database.close();
+  }
+}
+
+export async function migrateOrchestrationDbOnce(options = {}) {
+  const home = options.home ?? HOME;
+  const stateDir = options.stateDir ?? STATE_DIR;
+  const markerPath = options.markerPath ?? path.join(
+    stateDir,
+    ".orchestration-db-migrate-v1.done",
+  );
+  if (fs.existsSync(markerPath)) return { status: "already-complete" };
+
+  const legacyDb = path.join(home, ".openclaw", "jobs", "orchestration.db");
+  const stateDb = path.join(stateDir, "jobs", "orchestration.db");
+  let outcome = "absent";
+  let failed = 0;
+  let sourceUsable = null;
+  let targetUsable = null;
+  try {
+    if (path.resolve(legacyDb) === path.resolve(stateDb)) {
+      outcome = "same-path";
+    } else {
+      let legacyStat;
+      try {
+        legacyStat = fs.lstatSync(legacyDb);
+      } catch (error) {
+        if (error?.code !== "ENOENT") throw error;
+      }
+      if (legacyStat?.isSymbolicLink()) {
+        outcome = "link-preserved";
+      } else if (legacyStat && !legacyStat.isFile()) {
+        throw new Error("legacy orchestration database is not a regular file");
+      } else if (legacyStat && fs.existsSync(stateDb)) {
         try {
-          return fs.lstatSync(legacyDb).isSymbolicLink();
+          await assertSqliteUsable(stateDb, "state");
+          targetUsable = true;
+          outcome = "target-retained";
         } catch {
-          return false;
-        }
-      })();
-      const legacyExists = fs.existsSync(legacyDb);
-      const stateExists = fs.existsSync(stateDb);
-      if (legacyExists && !legacyIsSymlink && !stateExists) {
-        fs.mkdirSync(path.dirname(stateDb), { recursive: true });
-        let moved = false;
-        // Move the DB + its WAL/SHM sidecars together. rename within the same
-        // volume; copy+unlink fallback if the trees are on different filesystems.
-        for (const suffix of ["", "-wal", "-shm"]) {
-          const src = legacyDb + suffix;
-          if (!fs.existsSync(src)) continue;
-          const dst = stateDb + suffix;
+          targetUsable = false;
           try {
-            fs.renameSync(src, dst);
+            await assertSqliteUsable(legacyDb, "legacy");
+            sourceUsable = true;
+            failed = 1;
+            outcome = "target-invalid-legacy-selected";
+            console.log(
+              "[orch-db-migrate] state database is unusable; preserving both and selecting the healthy legacy database",
+            );
           } catch {
-            fs.copyFileSync(src, dst);
-            fs.rmSync(src, { force: true });
-          }
-          if (suffix === "") moved = true;
-        }
-        if (moved) {
-          console.log(`[orch-db-migrate] moved orchestration.db ${legacyDb} -> ${stateDb}`);
-          // Leave a symlink at the legacy path so any straggler that still
-          // resolves $HOME/.openclaw opens the same DB (mirrors state-merge).
-          try {
-            fs.symlinkSync(stateDb, legacyDb);
-          } catch (err) {
-            console.log(`[orch-db-migrate] could not symlink legacy db: ${err}`);
+            sourceUsable = false;
+            throw new Error("both state and legacy orchestration databases are unusable");
           }
         }
-      } else if (legacyExists && !legacyIsSymlink && stateExists) {
-        // Both are real files: never clobber. The gateway uses the state-dir DB;
-        // the legacy file is left intact for manual recovery rather than risk
-        // destroying data we cannot safely merge.
-        console.log(
-          `[orch-db-migrate] both legacy and state orchestration.db exist; leaving legacy ${legacyDb} untouched (state db wins)`,
-        );
+      } else if (legacyStat) {
+        outcome = await snapshotSqliteMissingOnly(legacyDb, stateDb);
+        sourceUsable = true;
+        targetUsable = true;
       }
     }
-    fs.writeFileSync(ORCH_DB_MIGRATE_MARKER, new Date().toISOString());
-  } catch (err) {
-    console.log(`[orch-db-migrate] skipped (continuing): ${err}`);
+  } catch (error) {
+    failed = 1;
+    if (error && typeof error === "object" && "sourceUsable" in error) {
+      sourceUsable = error.sourceUsable === true;
+    }
+    outcome = "source-preserved-after-failure";
+    console.log(`[orch-db-migrate] recovery failed; legacy database preserved: ${error}`);
   }
+
+  let markerWritten = false;
+  try {
+    writeJsonFileAtomic(markerPath, {
+      completedAt: new Date().toISOString(),
+      outcome,
+      failed,
+      sourceUsable,
+      targetUsable,
+    });
+    markerWritten = true;
+  } catch (error) {
+    console.log(`[orch-db-migrate] completion marker unavailable; startup will continue: ${error}`);
+  }
+  if (failed === 0) {
+    console.log(`[orch-db-migrate] recovery complete (${outcome}); legacy database preserved`);
+  }
+  return { status: "completed", markerWritten, outcome, failed, sourceUsable, targetUsable };
 }
 
 // ── Main ───────────────────────────────────────────────────────────
 
-function main() {
+async function main() {
   const SETUP_MARKER = path.join(STATE_DIR, ".setup-done");
   const isFirstRun = !fs.existsSync(SETUP_MARKER);
 
@@ -1211,14 +1460,18 @@ function main() {
   // state-dir tree the gateway reads. Runs before seed/migrate, gated by its own
   // marker, regardless of first-run status.
   mergeStateTreesOnce();
-  // Relocate the plugin DB out of the legacy $HOME/.openclaw/jobs tree into the
+  // Recover files stranded by historical HOME-vs-state path bypasses. This is
+  // deliberately fail-open and marks the sweep complete after one attempt.
+  recoverHistoricalPathsOnce();
+  // Recover the plugin DB from the legacy $HOME/.openclaw/jobs tree into the
   // state dir (once). Must run before the gateway/plugin opens the DB.
-  migrateOrchestrationDbOnce();
+  await migrateOrchestrationDbOnce();
 
   if (isFirstRun) {
     console.log("Running pre-flight setup...");
 
     seedConfig();
+    mergeStateTreesOnce();
     migrateConfig();
 
     // Ensure agent state directory exists
@@ -1253,7 +1506,7 @@ function main() {
 // for tests must not trigger setup against the host filesystem.
 if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
   try {
-    main();
+    await main();
   } catch (err) {
     // Any failure here leaves the instance part-configured. Concretely: an
     // EACCES in seedTemplates() before BOOTSTRAP.md lands makes the onboarding

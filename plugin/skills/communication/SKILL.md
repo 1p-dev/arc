@@ -144,7 +144,7 @@ Use this to *guide* the operator into a conversation rather than just telling th
 
 ### `operator_channel_config({ action, ... })`
 
-Reads and writes the operator's channel configuration in `~/.openclaw/operator.json`. Use this when the operator tells you to set up / change / remove a channel. (Note: this is a sibling file next to `openclaw.json`, not a section of it -- the underlying config schema rejects unknown keys.)
+Reads and writes the operator's channel configuration through the platform state-path resolver, with automatic recovery from the legacy home-tree file. Use this when the operator tells you to set up, change or remove a channel. The registry stays separate from `openclaw.json` because that config has a strict schema.
 
 Actions:
 - `get` -- return current config (channels + routing)

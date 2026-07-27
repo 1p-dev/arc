@@ -23,8 +23,8 @@ You're an agent running inside the gateway container. You do not have the source
 
 | Path | What's there |
 | --- | --- |
-| `$OPENCLAW_STATE_DIR` | Agent state: the shared `sessions.db`, transcripts, auth profiles and workspaces. On k8s this is commonly a different mount from `$HOME/.openclaw`; treat it as the transcript root. |
-| `$HOME/.openclaw` | Gateway home: jobs DB, plugin state, skill-data snapshots, `cron/jobs.json`, `cron/runs/<jobId>.jsonl`. Do not assume this is also the transcript root. |
+| The State directory in your system prompt (`$OPENCLAW_STATE_DIR` when set) | Gateway runtime: config, sessions, transcripts, jobs DB, plugin state and cron state. On k8s this is commonly a different mount from `$HOME/.openclaw`; treat it as authoritative. |
+| `$HOME/.openclaw` | Intentional home-managed data such as workspaces, installed skills and the canonical auth store, plus legacy copies awaiting checked recovery. Never keep using a legacy copy after recovering a missing file into its resolved location. |
 | Workspace dirs under `$HOME/.openclaw/workspaces/` | Per-workspace files, attachments, `.prompt-capture.json` |
 | `localhost:18789` (gateway) | The gateway WS endpoint (your own process) |
 | `localhost:3030` (fold) | Fold admin API (when fold is co-deployed) |
@@ -147,7 +147,7 @@ Structured indexes. Read with `sqlite3` — never mutate from here.
 **Plugin orchestration DB:**
 
 ```
-$HOME/.openclaw/jobs/orchestration.db
+<state-dir>/jobs/orchestration.db
 ```
 
 Tables to know:
@@ -159,11 +159,11 @@ Tables to know:
 Common quick checks:
 
 ```
-sqlite3 -header "$HOME/.openclaw/jobs/orchestration.db" \
+sqlite3 -header "${OPENCLAW_STATE_DIR:-$HOME/.openclaw}/jobs/orchestration.db" \
   "SELECT sessionKey, sessionId, messageCount, datetime(updatedAt) updated, deletedAt
    FROM session_index WHERE sessionKey LIKE '%<fragment>%';"
 
-sqlite3 -header "$HOME/.openclaw/jobs/orchestration.db" \
+sqlite3 -header "${OPENCLAW_STATE_DIR:-$HOME/.openclaw}/jobs/orchestration.db" \
   "SELECT id, status, datetime(createdAt) created FROM jobs ORDER BY createdAt DESC LIMIT 20;"
 ```
 

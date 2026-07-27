@@ -26,7 +26,7 @@ Agents have **no tool that invokes the `fold.*` gateway methods**, and attaching
 
 ## Workspace attachment state (the part the raw API can't see)
 
-`workspace_get` does **not** return Fold fields -- it looks like no Fold is attached even when one is. The authoritative source is the `workspaces` table in the gateway's SQLite DB at `~/.openclaw/jobs/orchestration.db` (`<state-dir>/jobs/orchestration.db`). Relevant columns: `id`, `slug`, `name`, `localPath`, `agentId`, `kind`, `foldProjectId`, `foldSubdir`. Read with `sqlite3`.
+`workspace_get` does **not** return Fold fields -- it looks like no Fold is attached even when one is. The authoritative source is the `workspaces` table in `<state-dir>/jobs/orchestration.db`, using the State directory from your system prompt. Relevant columns: `id`, `slug`, `name`, `localPath`, `agentId`, `kind`, `foldProjectId`, `foldSubdir`. Read with `sqlite3`.
 
 Interpretation:
 

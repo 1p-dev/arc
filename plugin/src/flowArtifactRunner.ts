@@ -37,6 +37,7 @@ import {
 // module), so there is no cycle. (Replaces an ESM-fragile lazy `require`.)
 import { listOpenWaits } from "./runtime/runWaits.js";
 import { getDb } from "./db.js";
+import { statePath } from "./openclaw-paths.js";
 import {
   DEFAULT_PROJECT_ID,
   flowProjectEntityId,
@@ -1740,11 +1741,7 @@ function resolveFlowConfigPath(
 }
 
 function resolveFlowdownAppDataDir(workspaceId: string, flowName: string): string {
-  const root =
-    process.env.FLOWDOWN_APP_DATA_ROOT ||
-    (process.env.OPENCLAW_STATE_DIR
-      ? nodePath.join(process.env.OPENCLAW_STATE_DIR, "flowdown-app-data")
-      : nodePath.join(homedir(), ".openclaw", "flowdown-app-data"));
+  const root = process.env.FLOWDOWN_APP_DATA_ROOT || statePath("flowdown-app-data");
   return nodePath.join(root, safePathPart(workspaceId), safePathPart(flowName));
 }
 

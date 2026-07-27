@@ -110,8 +110,15 @@ export async function resetCommand(runtime: RuntimeEnv, opts: ResetOptions) {
   }
 
   const dryRun = Boolean(opts.dryRun);
-  const { stateDir, configPath, oauthDir, configInsideState, oauthInsideState, workspaceDirs } =
-    resolveCleanupPlanFromDisk();
+  const {
+    stateDir,
+    configPath,
+    oauthDir,
+    credentialDirs,
+    configInsideState,
+    oauthInsideState,
+    workspaceDirs,
+  } = resolveCleanupPlanFromDisk();
 
   if (scope !== "config") {
     logBackupRecommendation(runtime);
@@ -129,7 +136,9 @@ export async function resetCommand(runtime: RuntimeEnv, opts: ResetOptions) {
 
   if (scope === "config+creds+sessions") {
     await removePath(configPath, runtime, { dryRun, label: configPath });
-    await removePath(oauthDir, runtime, { dryRun, label: oauthDir });
+    for (const credentialDir of credentialDirs) {
+      await removePath(credentialDir, runtime, { dryRun, label: credentialDir });
+    }
     const sessionDirs = await listAgentSessionDirs(stateDir);
     for (const dir of sessionDirs) {
       await removePath(dir, runtime, { dryRun, label: dir });
@@ -140,7 +149,14 @@ export async function resetCommand(runtime: RuntimeEnv, opts: ResetOptions) {
 
   if (scope === "full") {
     await removeStateAndLinkedPaths(
-      { stateDir, configPath, oauthDir, configInsideState, oauthInsideState },
+      {
+        stateDir,
+        configPath,
+        oauthDir,
+        credentialDirs,
+        configInsideState,
+        oauthInsideState,
+      },
       runtime,
       { dryRun },
     );

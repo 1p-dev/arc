@@ -330,7 +330,7 @@ address, or kick off via a different channel.
 ## When the adapter is misbehaving — debug ladder
 
 1. **Sender allowlisted?** Check `openclaw.json` → `channels.email.accounts.<id>.filters.allowFrom`. If your test address isn't there, the inbound was rejected.
-2. **Provider active?** `sqlite3 ~/.openclaw/jobs/orchestration.db "SELECT state FROM flow_providers WHERE id='channel-message-email-<accountId>'"` should return `active`. If not, check `openclaw.json.channels.email.accounts.<id>.enabled !== false` (the reconciler reads this).
+2. **Provider active?** `sqlite3 "${OPENCLAW_STATE_DIR:-$HOME/.openclaw}/jobs/orchestration.db" "SELECT state FROM flow_providers WHERE id='channel-message-email-<accountId>'"` should return `active`. If not, check `openclaw.json.channels.email.accounts.<id>.enabled !== false` (the reconciler reads this).
 3. **IMAP connected?** `journalctl --user -u openclaw-gateway | grep "imap connected.*<accountId>"` — should appear within 5s of provider activation.
 4. **Fetch happening?** `... | grep "imap fetched uid="` — if no fetches after sending a known-good test email, the cursor may be ahead of your message (rare; would need a restart bug) OR Gmail hasn't delivered yet (wait 30s).
 5. **Pipeline outcome?** `... | grep "pipeline outcome="` — possible: `accept`, `reject stage=self-loop`, `reject stage=allowlist`, `reject stage=dedupe`. Each one tells you exactly why.

@@ -18,11 +18,12 @@ import { formatCliCommand } from "../cli/command-format.js";
 import { MANIFEST_KEY } from "../compat/legacy-names.js";
 import { resolveNativeSkillsEnabled } from "../config/commands.js";
 import type { OpenClawConfig, ConfigFileSnapshot } from "../config/config.js";
+import { resolveCredentialLayout } from "../config/credential-paths.js";
 import { collectIncludePathsRecursive } from "../config/includes-scan.js";
-import { resolveOAuthDir } from "../config/paths.js";
 import { hasConfiguredSecretInput } from "../config/types.secrets.js";
 import type { AgentToolsConfig } from "../config/types.tools.js";
 import { normalizePluginsConfig } from "../plugins/config-state.js";
+import { allowsLegacyCredentialGroupRead } from "../secrets/legacy-credential-path-policy.js";
 import { normalizeAgentId } from "../routing/session-key.js";
 import {
   formatPermissionDetail,
@@ -986,42 +987,56 @@ export async function collectStateDeepFilesystemFindings(params: {
   execIcacls?: ExecFn;
 }): Promise<SecurityAuditFinding[]> {
   const findings: SecurityAuditFinding[] = [];
-  const oauthDir = resolveOAuthDir(params.env, params.stateDir);
-
-  const oauthPerms = await inspectPathPermissions(oauthDir, {
+  const credentialDirs = resolveCredentialLayout({
     env: params.env,
-    platform: params.platform,
-    exec: params.execIcacls,
-  });
-  if (oauthPerms.ok && oauthPerms.isDir) {
-    if (oauthPerms.worldWritable || oauthPerms.groupWritable) {
-      findings.push({
-        checkId: "fs.credentials_dir.perms_writable",
-        severity: "critical",
-        title: "Credentials dir is writable by others",
-        detail: `${formatPermissionDetail(oauthDir, oauthPerms)}; another user could drop/modify credential files.`,
-        remediation: formatPermissionRemediation({
-          targetPath: oauthDir,
-          perms: oauthPerms,
-          isDir: true,
-          posixMode: 0o700,
-          env: params.env,
-        }),
+    stateDir: params.stateDir,
+  }).allCredentialDirs;
+
+  for (const credentialDir of credentialDirs) {
+    // eslint-disable-next-line no-await-in-loop
+    const credentialPerms = await inspectPathPermissions(credentialDir, {
+      env: params.env,
+      platform: params.platform,
+      exec: params.execIcacls,
+    });
+    if (credentialPerms.ok && credentialPerms.isDir) {
+      const permittedLegacyGroupRead = allowsLegacyCredentialGroupRead({
+        targetPath: credentialDir,
+        env: params.env,
+        stateDir: params.stateDir,
       });
-    } else if (oauthPerms.groupReadable || oauthPerms.worldReadable) {
-      findings.push({
-        checkId: "fs.credentials_dir.perms_readable",
-        severity: "warn",
-        title: "Credentials dir is readable by others",
-        detail: `${formatPermissionDetail(oauthDir, oauthPerms)}; credentials and allowlists can be sensitive.`,
-        remediation: formatPermissionRemediation({
-          targetPath: oauthDir,
-          perms: oauthPerms,
-          isDir: true,
-          posixMode: 0o700,
-          env: params.env,
-        }),
-      });
+      if (credentialPerms.worldWritable || credentialPerms.groupWritable) {
+        findings.push({
+          checkId: "fs.credentials_dir.perms_writable",
+          severity: "critical",
+          title: "Credentials dir is writable by others",
+          detail: `${formatPermissionDetail(credentialDir, credentialPerms)}; another user could drop/modify credential files.`,
+          remediation: formatPermissionRemediation({
+            targetPath: credentialDir,
+            perms: credentialPerms,
+            isDir: true,
+            posixMode: permittedLegacyGroupRead ? 0o750 : 0o700,
+            env: params.env,
+          }),
+        });
+      } else if (
+        credentialPerms.worldReadable ||
+        (credentialPerms.groupReadable && !permittedLegacyGroupRead)
+      ) {
+        findings.push({
+          checkId: "fs.credentials_dir.perms_readable",
+          severity: "warn",
+          title: "Credentials dir is readable by others",
+          detail: `${formatPermissionDetail(credentialDir, credentialPerms)}; credentials and allowlists can be sensitive.`,
+          remediation: formatPermissionRemediation({
+            targetPath: credentialDir,
+            perms: credentialPerms,
+            isDir: true,
+            posixMode: 0o700,
+            env: params.env,
+          }),
+        });
+      }
     }
   }
 

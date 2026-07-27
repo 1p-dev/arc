@@ -2,32 +2,14 @@ import {
   evaluateStoredCredentialEligibility,
   type AuthProfileCredential,
 } from "openclaw/plugin-sdk/provider-auth";
+import { resolveAuthStorePathForDisplay } from "openclaw/plugin-sdk/agent-runtime";
 import * as fs from "node:fs";
-import * as os from "node:os";
-import * as nodePath from "node:path";
 
 export type AuthState = "present" | "absent" | "unknown";
 
-function resolveAuthProfilesPath(): string | null {
-  const candidates = [
-    nodePath.join(os.homedir(), ".openclaw", "agents", "default", "agent", "auth-profiles.json"),
-    "/data/state/agents/default/agent/auth-profiles.json",
-  ];
-  for (const candidate of candidates) {
-    try {
-      if (fs.existsSync(candidate)) return candidate;
-    } catch {
-      // Try the next known compatibility path.
-    }
-  }
-  return null;
-}
-
 function readAuthProfiles(): Record<string, AuthProfileCredential> | null {
-  const authPath = resolveAuthProfilesPath();
-  if (!authPath) return null;
   try {
-    const raw = fs.readFileSync(authPath, "utf8");
+    const raw = fs.readFileSync(resolveAuthStorePathForDisplay(), "utf8");
     const parsed = JSON.parse(raw) as {
       profiles?: Record<string, AuthProfileCredential>;
     };

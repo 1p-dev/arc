@@ -86,6 +86,40 @@ describe("backup commands", () => {
     expectWorkspaceCoveredByState(plan);
   });
 
+  it("includes historical HOME credentials when managed state uses another mount", async () => {
+    const stateDir = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-split-state-"));
+    process.env.OPENCLAW_STATE_DIR = stateDir;
+    const legacyCredentialsDir = path.join(tempHome.home, ".openclaw", "credentials");
+    try {
+      await fs.writeFile(path.join(stateDir, "openclaw.json"), JSON.stringify({}), "utf8");
+      await fs.mkdir(path.join(stateDir, "credentials"), { recursive: true });
+      await fs.mkdir(path.join(legacyCredentialsDir, "user-prompt"), { recursive: true });
+      await fs.writeFile(
+        path.join(legacyCredentialsDir, "user-prompt", "legacy-test"),
+        "test-value",
+        "utf8",
+      );
+
+      const plan = await resolveBackupPlanFromDisk({ includeWorkspace: false, nowMs: 123 });
+      const canonicalStateDir = await fs.realpath(stateDir);
+      const canonicalLegacyCredentialsDir = await fs.realpath(legacyCredentialsDir);
+
+      expect(plan.included).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ kind: "state", sourcePath: canonicalStateDir }),
+          expect.objectContaining({
+            kind: "credentials",
+            sourcePath: canonicalLegacyCredentialsDir,
+          }),
+        ]),
+      );
+      expect(plan.credentialDirs).toContain(path.resolve(legacyCredentialsDir));
+    } finally {
+      delete process.env.OPENCLAW_STATE_DIR;
+      await fs.rm(stateDir, { recursive: true, force: true });
+    }
+  });
+
   it("orders coverage checks by canonical path so symlinked workspaces do not duplicate state", async () => {
     if (process.platform === "win32") {
       return;

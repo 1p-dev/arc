@@ -3,7 +3,7 @@ import path from "node:path";
 import {
   readConfigFileSnapshot,
   resolveConfigPath,
-  resolveOAuthDir,
+  resolveCredentialLayout,
   resolveStateDir,
 } from "../config/config.js";
 import { formatSessionArchiveTimestamp } from "../config/sessions/artifacts.js";
@@ -32,6 +32,7 @@ export type BackupPlan = {
   stateDir: string;
   configPath: string;
   oauthDir: string;
+  credentialDirs: string[];
   workspaceDirs: string[];
   included: BackupAsset[];
   skipped: SkippedBackupAsset[];
@@ -114,7 +115,8 @@ export async function resolveBackupPlanFromDisk(
   const onlyConfig = params.onlyConfig ?? false;
   const stateDir = resolveStateDir();
   const configPath = resolveConfigPath();
-  const oauthDir = resolveOAuthDir();
+  const credentialLayout = resolveCredentialLayout({ stateDir });
+  const oauthDir = credentialLayout.oauthDir;
   const archiveRoot = buildBackupArchiveRoot(params.nowMs);
 
   if (onlyConfig) {
@@ -124,6 +126,7 @@ export async function resolveBackupPlanFromDisk(
         stateDir,
         configPath,
         oauthDir,
+        credentialDirs: credentialLayout.allCredentialDirs,
         workspaceDirs: [],
         included: [],
         skipped: [
@@ -142,6 +145,7 @@ export async function resolveBackupPlanFromDisk(
       stateDir,
       configPath,
       oauthDir,
+      credentialDirs: credentialLayout.allCredentialDirs,
       workspaceDirs: [],
       included: [
         {
@@ -174,9 +178,10 @@ export async function resolveBackupPlanFromDisk(
     ...(cleanupPlan.configInsideState
       ? []
       : [{ kind: "config" as const, sourcePath: path.resolve(configPath) }]),
-    ...(cleanupPlan.oauthInsideState
-      ? []
-      : [{ kind: "credentials" as const, sourcePath: path.resolve(oauthDir) }]),
+    ...credentialLayout.allCredentialDirs.map((sourcePath) => ({
+      kind: "credentials" as const,
+      sourcePath,
+    })),
     ...(includeWorkspace
       ? workspaceDirs.map((workspaceDir) => ({
           kind: "workspace" as const,
@@ -247,6 +252,7 @@ export async function resolveBackupPlanFromDisk(
     stateDir,
     configPath,
     oauthDir,
+    credentialDirs: credentialLayout.allCredentialDirs,
     workspaceDirs: workspaceDirs.map((entry) => path.resolve(entry)),
     included,
     skipped,

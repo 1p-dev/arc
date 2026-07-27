@@ -101,7 +101,7 @@ graded), and pass it: `acpx claude --model <id>` / `acpx codex --model '<id>[hig
 
 ## Harness setup is one-time — record it ready, don't re-run it
 
-A harness's setup **persists per instance**: the CLI (in `/data/state/tools`), the acpx
+A harness's setup **persists per instance**: the CLI (in the tools directory shown in the system prompt), the acpx
 config, and the projected/injected credential all survive restarts and image rolls. So once
 a harness is installed and verified, do NOT re-run the whole install + smoke test every
 session:

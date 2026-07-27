@@ -3,11 +3,11 @@ import type { FileHandle } from "node:fs/promises";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { resolveCredentialLayout } from "../config/credential-paths.js";
 import {
   resolveCanonicalConfigPath,
   resolveConfigPath,
   resolveDefaultConfigCandidates,
-  resolveOAuthDir,
   resolveStateDir,
 } from "../config/paths.js";
 import { resolveBoundaryPath, type ResolvedBoundaryPathKind } from "./boundary-path.js";
@@ -200,7 +200,11 @@ function buildDefaultProtectedPathSpecs(params: {
     resolveConfigPath(params.env, stateDir, params.homedir),
     ...resolveDefaultConfigCandidates(params.env, params.homedir),
   ]);
-  const oauthDir = resolveOAuthDir(params.env, stateDir);
+  const credentialLayout = resolveCredentialLayout({
+    env: params.env,
+    stateDir,
+    legacyHomeDir: params.homedir(),
+  });
   const canonicalAuthDir = path.join(params.homedir(), ".openclaw", "agents", "default", "agent");
   const explicitVaultKey = params.env.OPENCLAW_VAULT_KEY_FILE?.trim();
   const vaultKeyPath = explicitVaultKey
@@ -210,7 +214,6 @@ function buildDefaultProtectedPathSpecs(params: {
   return [
     treePathSpec(stateDir, "gateway state", true),
     treePathSpec(path.join(stateDir, "agents"), "agent auth and runtime stores"),
-    treePathSpec(path.join(stateDir, "credentials"), "gateway credential store"),
     treePathSpec(path.join(stateDir, "vault-keys"), "vault key material"),
     treePathSpec(path.join(stateDir, "identity"), "gateway identity store"),
     treePathSpec(path.join(stateDir, "config-backups"), "gateway config backups"),
@@ -218,7 +221,9 @@ function buildDefaultProtectedPathSpecs(params: {
     ...sqlitePathSpecs(path.join(stateDir, "vault.db"), "vault database"),
     ...sqlitePathSpecs(path.join(stateDir, "providers.db"), "provider store"),
     ...[...configPaths].map((configPath) => exactPathSpec(configPath, "gateway config")),
-    treePathSpec(oauthDir, "OAuth credential store"),
+    ...credentialLayout.allCredentialDirs.map((credentialDir) =>
+      treePathSpec(credentialDir, "gateway credential store"),
+    ),
     treePathSpec(canonicalAuthDir, "provider auth store"),
     exactPathSpec(vaultKeyPath, "vault key material"),
   ];

@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { resolveOAuthDir } from "./config/paths.js";
+import { resolveCredentialLayout } from "./config/credential-paths.js";
 import { logVerbose, shouldLogVerbose } from "./globals.js";
 import {
   resolveEffectiveHomeDir,
@@ -142,8 +142,9 @@ function resolveLidMappingDirs(opts?: JidToE164Options): string[] {
   for (const dir of opts?.lidMappingDirs ?? []) {
     addDir(dir);
   }
-  addDir(resolveOAuthDir());
-  addDir(path.join(CONFIG_DIR, "credentials"));
+  for (const credentialDir of resolveCredentialLayout().allCredentialDirs) {
+    addDir(credentialDir);
+  }
   return [...dirs];
 }
 

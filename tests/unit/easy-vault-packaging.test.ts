@@ -133,8 +133,41 @@ describe("easy-vault packaging contract", () => {
     );
     expect(start).toContain('-path "$RUNTIME_PRINCIPAL_STATE/*"');
     expect(start).toContain('! -uid +19999 ! -uid "$EASY_VAULT_UID"');
-    expect(start).toContain("reclaim_gateway_files /home/node/.openclaw /data");
-    expect(start).toContain("reclaim_gateway_files /home/node/.openclaw /data/state");
+    expect(start).toContain("-exec chown -h node:node {} +");
+    expect(start).toContain("reclaim_all_persistent_gateway_files");
+    expect(start).toContain('/data|/data/*) reclaim_gateway_files /home/node/.openclaw /data');
+    expect(start).toContain(
+      '*) reclaim_gateway_files /home/node/.openclaw /data "$VAULT_STATE_DIR"',
+    );
+    expect(start).toContain('reclaim_gateway_files /home/node/.openclaw "$VAULT_STATE_DIR"');
+    expect(start).toContain(
+      'HOME_OWNERSHIP_MARKER=/home/node/.openclaw/.easy-volume-ownership-v4',
+    );
+    expect(start).toContain(
+      'STATE_OWNERSHIP_MARKER="$VAULT_STATE_DIR/.easy-volume-ownership-v4"',
+    );
+  });
+
+  it("limits historical path recovery to proven durable-path changes", () => {
+    const setup = read("plugin/scripts/docker-setup.mjs");
+    const recovery = setup.slice(
+      setup.indexOf("const HISTORICAL_PATH_RECOVERY_MARKER"),
+      setup.indexOf("// One-time recovery of the plugin's orchestration.db"),
+    );
+
+    expect(recovery).toContain('source: path.join(CONFIG_DIR, "operator.json")');
+    expect(recovery).toContain('label: "legacy job records"');
+    expect(recovery).toContain('"/data/oauth-debug.log"');
+    for (const staleOrIntentionalPath of [
+      "active-runs.json",
+      "plugin-state.json",
+      "routing.db",
+      "providers.db",
+      "sessions.db",
+      "flowdown-app-data",
+    ]) {
+      expect(recovery).not.toContain(staleOrIntentionalPath);
+    }
   });
 
   it("forwards container shutdown signals directly to the gateway", () => {

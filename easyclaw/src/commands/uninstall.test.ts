@@ -31,6 +31,7 @@ describe("uninstallCommand", () => {
       stateDir: "/tmp/.openclaw",
       configPath: "/tmp/.openclaw/openclaw.json",
       oauthDir: "/tmp/.openclaw/credentials",
+      credentialDirs: ["/tmp/.openclaw/credentials"],
       configInsideState: true,
       oauthInsideState: true,
       workspaceDirs: ["/tmp/.openclaw/workspace"],

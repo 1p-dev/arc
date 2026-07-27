@@ -14,6 +14,7 @@ export type CleanupResolvedPaths = {
   stateDir: string;
   configPath: string;
   oauthDir: string;
+  credentialDirs?: string[];
   configInsideState: boolean;
   oauthInsideState: boolean;
 };
@@ -119,10 +120,20 @@ export async function removeStateAndLinkedPaths(
       label: cleanup.configPath,
     });
   }
-  if (!cleanup.oauthInsideState) {
-    await removePath(cleanup.oauthDir, runtime, {
+  const credentialDirs = cleanup.credentialDirs ?? [cleanup.oauthDir];
+  const removedCredentialDirs = new Set<string>();
+  for (const credentialDir of credentialDirs) {
+    const resolvedCredentialDir = path.resolve(credentialDir);
+    if (
+      isPathWithin(resolvedCredentialDir, cleanup.stateDir) ||
+      removedCredentialDirs.has(resolvedCredentialDir)
+    ) {
+      continue;
+    }
+    removedCredentialDirs.add(resolvedCredentialDir);
+    await removePath(resolvedCredentialDir, runtime, {
       dryRun: opts?.dryRun,
-      label: cleanup.oauthDir,
+      label: resolvedCredentialDir,
     });
   }
 }

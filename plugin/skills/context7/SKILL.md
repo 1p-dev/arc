@@ -44,7 +44,7 @@ mcporter call --http-url https://mcp.context7.com/mcp --name context7 --tool res
 mcporter call --http-url https://mcp.context7.com/mcp --name context7 --tool query-docs \
   --args '{"libraryId":"/vercel/next.js","query":"middleware matching, current syntax"}' --output text
 ```
-If `mcporter` isn't on `PATH` (older image or a bare-metal host), install it once — it persists: `npm install -g mcporter` lands in the PVC toolbox (`$NPM_CONFIG_PREFIX` = `/data/state/tools/npm`) and survives restarts and image rolls. Run `hash -r` afterwards before `command -v mcporter`, as the shell caches a negative lookup. (If you ever see `/data/tools/npm` instead of `/data/state/tools/npm`, that's the old container overlay — wiped on the next roll, so reinstall after.)
+If `mcporter` isn't on `PATH` (older image or a bare-metal host), install it once with `npm install -g mcporter`. It lands under the configured persistent `$NPM_CONFIG_PREFIX` and survives restarts and image rolls. Run `hash -r` afterwards before `command -v mcporter`, as the shell caches a negative lookup. If `$NPM_CONFIG_PREFIX` points at the legacy `/data/tools/npm` container overlay, fix the environment and reinstall because that location is wiped on the next roll.
 
 **2. Raw HTTP** — the dependency-free fallback: `curl` ships in the image, so this always works with nothing to install. Context7 speaks HTTP MCP over SSE, so every response body is an `event-stream` frame: parse the `data:` line, never the whole body. Handshake: `initialize` (no session header — it mints one) → read `MCP-Session-Id` from the response headers → `notifications/initialized` with that id → `tools/call` with the same id.
 ```bash

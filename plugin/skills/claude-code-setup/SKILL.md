@@ -34,7 +34,7 @@ You install only the `claude` CLI, and you never need sudo.
 
 ### 1. Install the `claude` CLI (if missing)
 
-Persistent, sudo-free — it lands in `/data/state/tools` and survives restarts:
+Persistent and sudo-free. It lands in the configured tools directory and survives restarts:
 
 ```bash
 command -v claude || npm i -g @anthropic-ai/claude-code

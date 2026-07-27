@@ -3,11 +3,13 @@ import path from "node:path";
 import { resolveDefaultAgentId } from "../agents/agent-scope.js";
 import type { OpenClawConfig } from "../config/config.js";
 import { createConfigIO } from "../config/config.js";
+import { resolveCredentialLayout } from "../config/credential-paths.js";
 import { collectIncludePathsRecursive } from "../config/includes-scan.js";
-import { resolveConfigPath, resolveOAuthDir, resolveStateDir } from "../config/paths.js";
+import { resolveConfigPath, resolveStateDir } from "../config/paths.js";
 import { readChannelAllowFromStore } from "../pairing/pairing-store.js";
 import { runExec } from "../process/exec.js";
 import { DEFAULT_ACCOUNT_ID, normalizeAgentId } from "../routing/session-key.js";
+import { allowsLegacyCredentialGroupRead } from "../secrets/legacy-credential-path-policy.js";
 import { createIcaclsResetCommand, formatIcaclsResetCommand, type ExecFn } from "./windows-acl.js";
 
 export type SecurityFixChmodAction = {
@@ -313,20 +315,37 @@ async function chmodCredentialsAndAgentState(params: {
     require: "dir" | "file";
   }) => Promise<SecurityFixAction>;
 }): Promise<void> {
-  const credsDir = resolveOAuthDir(params.env, params.stateDir);
-  params.actions.push(await safeChmod({ path: credsDir, mode: 0o700, require: "dir" }));
-
-  const credsEntries = await fs.readdir(credsDir, { withFileTypes: true }).catch(() => []);
-  for (const entry of credsEntries) {
-    if (!entry.isFile()) {
-      continue;
-    }
-    if (!entry.name.endsWith(".json")) {
-      continue;
-    }
-    const p = path.join(credsDir, entry.name);
+  const credentialDirs = resolveCredentialLayout({
+    env: params.env,
+    stateDir: params.stateDir,
+  }).allCredentialDirs;
+  for (const credsDir of credentialDirs) {
+    // Legacy-compatible credentials deliberately retain read-only agent ACLs.
+    // chmod 700/600 would reduce the POSIX ACL mask and silently disable those
+    // named grants, so preserve the group-read mask while removing all writes.
+    const preserveLegacyGroupRead = allowsLegacyCredentialGroupRead({
+      targetPath: credsDir,
+      env: params.env,
+      stateDir: params.stateDir,
+    });
+    const directoryMode = preserveLegacyGroupRead ? 0o750 : 0o700;
+    const fileMode = preserveLegacyGroupRead ? 0o640 : 0o600;
     // eslint-disable-next-line no-await-in-loop
-    params.actions.push(await safeChmod({ path: p, mode: 0o600, require: "file" }));
+    params.actions.push(
+      await safeChmod({ path: credsDir, mode: directoryMode, require: "dir" }),
+    );
+
+    // Keep this deliberately shallow. Legacy compatibility can attach named,
+    // read-only ACLs below these roots; a recursive chmod would mask those ACLs
+    // and break already-authorised agents.
+    // eslint-disable-next-line no-await-in-loop
+    const credsEntries = await fs.readdir(credsDir, { withFileTypes: true }).catch(() => []);
+    for (const entry of credsEntries) {
+      if (!entry.isFile() || !entry.name.endsWith(".json")) continue;
+      const p = path.join(credsDir, entry.name);
+      // eslint-disable-next-line no-await-in-loop
+      params.actions.push(await safeChmod({ path: p, mode: fileMode, require: "file" }));
+    }
   }
 
   const ids = new Set<string>();

@@ -1,5 +1,4 @@
-import os from "node:os";
-import path from "node:path";
+import { resolveCredentialLayout } from "../config/credential-paths.js";
 import { resolveStateDir } from "../config/paths.js";
 import { isPathInside } from "../security/scan-paths.js";
 import {
@@ -13,9 +12,10 @@ export function resolveLegacyCredentialRoot(
     homeDir?: string;
   } = {},
 ): string {
-  const env = params.env ?? process.env;
-  const homeDir = params.homeDir ?? env.HOME?.trim() ?? os.homedir();
-  return path.join(homeDir, ".openclaw", "credentials");
+  return resolveCredentialLayout({
+    env: params.env,
+    legacyHomeDir: params.homeDir,
+  }).legacyHomeCredentialsDir;
 }
 
 export function allowsLegacyCredentialGroupRead(params: {
@@ -36,9 +36,10 @@ export function allowsLegacyCredentialGroupRead(params: {
   // gateway state tree uses <state>/credentials, while user-prompt and channel
   // credentials retain their canonical ~/.openclaw/credentials paths. The
   // runtime-principal helper grants its named, read-only ACL on the latter.
-  const roots = [
-    path.join(stateDir, "credentials"),
-    resolveLegacyCredentialRoot({ env, homeDir: params.homeDir }),
-  ];
+  const roots = resolveCredentialLayout({
+    env,
+    stateDir,
+    legacyHomeDir: params.homeDir,
+  }).allCredentialDirs;
   return roots.some((root) => isPathInside(root, params.targetPath));
 }

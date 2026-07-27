@@ -1,0 +1,806 @@
+import * as crypto from "node:crypto";
+import * as fs from "node:fs";
+import * as path from "node:path";
+
+function isPlainObject(value) {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function clone(value) {
+  return structuredClone(value);
+}
+
+function stableValue(value) {
+  if (Array.isArray(value)) return value.map(stableValue);
+  if (!isPlainObject(value)) return value;
+  return Object.fromEntries(
+    Object.keys(value)
+      .sort()
+      .map((key) => [key, stableValue(value[key])]),
+  );
+}
+
+function stableJson(value) {
+  return JSON.stringify(stableValue(value));
+}
+
+function sameValue(left, right) {
+  return stableJson(left) === stableJson(right);
+}
+
+function assertAuthStore(value, filePath = "auth store") {
+  if (!isPlainObject(value) || !isPlainObject(value.profiles)) {
+    throw new Error(`${filePath} is not a valid auth profile store`);
+  }
+  return value;
+}
+
+function readAuthStore(filePath) {
+  let parsed;
+  try {
+    parsed = JSON.parse(fs.readFileSync(filePath, "utf8"));
+  } catch (error) {
+    throw new Error(`cannot read ${filePath}: ${error instanceof Error ? error.message : String(error)}`);
+  }
+  return assertAuthStore(parsed, filePath);
+}
+
+function collisionProfileId(profileId, credential, profiles) {
+  const base = `${profileId}:recovered`;
+  let candidate = base;
+  let suffix = 2;
+  while (profiles[candidate] && !sameValue(profiles[candidate], credential)) {
+    candidate = `${base}:${suffix}`;
+    suffix += 1;
+  }
+  return candidate;
+}
+
+function credentialExpires(credential) {
+  return credential?.type === "oauth" && typeof credential.expires === "number"
+    ? credential.expires
+    : Number.NEGATIVE_INFINITY;
+}
+
+function appendUnique(values, value) {
+  if (!values.includes(value)) values.push(value);
+}
+
+function mergeObjectMissing(target, source) {
+  for (const [key, value] of Object.entries(source)) {
+    if (!(key in target)) {
+      target[key] = clone(value);
+    } else if (isPlainObject(target[key]) && isPlainObject(value)) {
+      mergeObjectMissing(target[key], value);
+    }
+  }
+}
+
+/**
+ * Merge two auth stores without dropping colliding credentials. The canonical
+ * profile id stays stable. A different credential is retained under a
+ * deterministic recovery id; for OAuth, the later expiry remains on the stable
+ * id because it is the best available freshness signal.
+ */
+export function mergeAuthProfileStores(canonicalInput, sourceInput) {
+  const canonical = clone(assertAuthStore(canonicalInput));
+  const source = assertAuthStore(sourceInput);
+  const profileIdMap = new Map();
+  const collisions = [];
+  let changed = false;
+
+  const mergedVersion = Math.max(
+    Number.isFinite(Number(canonical.version)) ? Number(canonical.version) : 1,
+    Number.isFinite(Number(source.version)) ? Number(source.version) : 1,
+  );
+  if (canonical.version !== mergedVersion) {
+    canonical.version = mergedVersion;
+    changed = true;
+  }
+
+  for (const [profileId, sourceCredential] of Object.entries(source.profiles)) {
+    const canonicalCredential = canonical.profiles[profileId]; // secret-scan-ok: runtime data, not a literal
+    if (!canonicalCredential) {
+      canonical.profiles[profileId] = clone(sourceCredential);
+      profileIdMap.set(profileId, profileId);
+      changed = true;
+      continue;
+    }
+    if (sameValue(canonicalCredential, sourceCredential)) {
+      profileIdMap.set(profileId, profileId);
+      continue;
+    }
+
+    const sourceIsNewer = credentialExpires(sourceCredential) > credentialExpires(canonicalCredential);
+    if (sourceIsNewer) {
+      const recoveredId = collisionProfileId(profileId, canonicalCredential, canonical.profiles);
+      if (!canonical.profiles[recoveredId]) {
+        canonical.profiles[recoveredId] = clone(canonicalCredential);
+      }
+      // Usage metadata belongs to the credential, not the stable profile id.
+      // When a fresher OAuth credential takes that id, move the old
+      // credential's cooldown/history with its recovered copy. Otherwise a
+      // stale cooldown can disable the newly selected login.
+      if (
+        isPlainObject(canonical.usageStats) &&
+        Object.prototype.hasOwnProperty.call(canonical.usageStats, profileId)
+      ) {
+        const displacedStats = canonical.usageStats[profileId];
+        if (!Object.prototype.hasOwnProperty.call(canonical.usageStats, recoveredId)) {
+          canonical.usageStats[recoveredId] = clone(displacedStats);
+        } else if (
+          isPlainObject(canonical.usageStats[recoveredId]) &&
+          isPlainObject(displacedStats)
+        ) {
+          mergeObjectMissing(canonical.usageStats[recoveredId], displacedStats);
+        }
+        delete canonical.usageStats[profileId];
+      }
+      canonical.profiles[profileId] = clone(sourceCredential);
+      profileIdMap.set(profileId, profileId);
+      collisions.push({ profileId, recoveredId, selected: "source" });
+    } else {
+      const recoveredId = collisionProfileId(profileId, sourceCredential, canonical.profiles);
+      if (!canonical.profiles[recoveredId]) {
+        canonical.profiles[recoveredId] = clone(sourceCredential);
+      }
+      profileIdMap.set(profileId, recoveredId);
+      collisions.push({ profileId, recoveredId, selected: "canonical" });
+    }
+    changed = true;
+  }
+
+  if (isPlainObject(source.order)) {
+    if (!isPlainObject(canonical.order)) canonical.order = {};
+    for (const [provider, sourceOrder] of Object.entries(source.order)) {
+      if (!Array.isArray(sourceOrder)) continue;
+      const targetOrder = Array.isArray(canonical.order[provider])
+        ? [...canonical.order[provider]]
+        : [];
+      for (const sourceProfileId of sourceOrder) {
+        if (typeof sourceProfileId !== "string") continue;
+        appendUnique(targetOrder, profileIdMap.get(sourceProfileId) ?? sourceProfileId);
+      }
+      if (!sameValue(canonical.order[provider], targetOrder)) {
+        canonical.order[provider] = targetOrder;
+        changed = true;
+      }
+    }
+  }
+
+  for (const collision of collisions) {
+    const credential = canonical.profiles[collision.recoveredId]; // secret-scan-ok: runtime data, not a literal
+    const provider = isPlainObject(credential) && typeof credential.provider === "string"
+      ? credential.provider
+      : collision.profileId.split(":", 1)[0];
+    if (!provider) continue;
+    if (!isPlainObject(canonical.order)) canonical.order = {};
+    const targetOrder = Array.isArray(canonical.order[provider])
+      ? [...canonical.order[provider]]
+      : [];
+    appendUnique(targetOrder, collision.profileId);
+    appendUnique(targetOrder, collision.recoveredId);
+    canonical.order[provider] = targetOrder;
+  }
+
+  if (isPlainObject(source.lastGood)) {
+    if (!isPlainObject(canonical.lastGood)) canonical.lastGood = {};
+    for (const [provider, sourceProfileId] of Object.entries(source.lastGood)) {
+      if (typeof sourceProfileId !== "string" || provider in canonical.lastGood) continue;
+      canonical.lastGood[provider] = profileIdMap.get(sourceProfileId) ?? sourceProfileId;
+      changed = true;
+    }
+  }
+
+  if (isPlainObject(source.usageStats)) {
+    if (!isPlainObject(canonical.usageStats)) canonical.usageStats = {};
+    for (const [sourceProfileId, sourceStats] of Object.entries(source.usageStats)) {
+      const targetProfileId = profileIdMap.get(sourceProfileId) ?? sourceProfileId;
+      if (!canonical.usageStats[targetProfileId]) {
+        canonical.usageStats[targetProfileId] = clone(sourceStats);
+        changed = true;
+      } else if (isPlainObject(canonical.usageStats[targetProfileId]) && isPlainObject(sourceStats)) {
+        const before = stableJson(canonical.usageStats[targetProfileId]);
+        mergeObjectMissing(canonical.usageStats[targetProfileId], sourceStats);
+        changed ||= before !== stableJson(canonical.usageStats[targetProfileId]);
+      }
+    }
+  }
+
+  for (const [key, value] of Object.entries(source)) {
+    if (["version", "profiles", "order", "lastGood", "usageStats"].includes(key)) continue;
+    if (!(key in canonical)) {
+      canonical[key] = clone(value);
+      changed = true;
+    } else if (isPlainObject(canonical[key]) && isPlainObject(value)) {
+      const before = stableJson(canonical[key]);
+      mergeObjectMissing(canonical[key], value);
+      changed ||= before !== stableJson(canonical[key]);
+    }
+  }
+
+  return { store: canonical, changed, collisions };
+}
+
+export function writeJsonFileAtomic(filePath, value) {
+  fs.mkdirSync(path.dirname(filePath), { recursive: true, mode: 0o700 });
+  const tempPath = path.join(
+    path.dirname(filePath),
+    `.${path.basename(filePath)}.${process.pid}.${crypto.randomBytes(6).toString("hex")}.tmp`,
+  );
+  let fd;
+  try {
+    fd = fs.openSync(tempPath, "wx", 0o600);
+    fs.writeFileSync(fd, `${JSON.stringify(value, null, 2)}\n`, "utf8");
+    fs.fsyncSync(fd);
+    fs.closeSync(fd);
+    fd = undefined;
+    fs.renameSync(tempPath, filePath);
+    fs.chmodSync(filePath, 0o600);
+    try {
+      const dirFd = fs.openSync(path.dirname(filePath), "r");
+      try {
+        fs.fsyncSync(dirFd);
+      } finally {
+        fs.closeSync(dirFd);
+      }
+    } catch {
+      // Directory fsync is not available on every platform. The file itself is durable.
+    }
+  } finally {
+    if (fd !== undefined) fs.closeSync(fd);
+    try {
+      fs.rmSync(tempPath, { force: true });
+    } catch {}
+  }
+}
+
+/** Ensure the canonical path is a validated regular file, never a symlink. */
+export function normaliseCanonicalAuthProfileStore(canonicalPath) {
+  const stat = lstatOrNull(canonicalPath);
+  if (!stat) {
+    writeJsonFileAtomic(canonicalPath, { version: 1, profiles: {} });
+    return { status: "created" };
+  }
+  if (stat.isSymbolicLink()) {
+    let store;
+    try {
+      store = readAuthStore(canonicalPath);
+    } catch (error) {
+      try {
+        fs.realpathSync(canonicalPath);
+      } catch {
+        store = { version: 1, profiles: {} };
+      }
+      if (!store) throw error;
+    }
+    writeJsonFileAtomic(canonicalPath, store);
+    return { status: "materialised" };
+  }
+  if (!stat.isFile()) throw new Error(`${canonicalPath} is not a regular auth profile file`);
+  readAuthStore(canonicalPath);
+  return { status: "validated" };
+}
+
+function lstatOrNull(filePath) {
+  try {
+    return fs.lstatSync(filePath);
+  } catch (error) {
+    if (error?.code === "ENOENT") return null;
+    throw error;
+  }
+}
+
+function pathsResolveTogether(left, right) {
+  try {
+    return fs.realpathSync(left) === fs.realpathSync(right);
+  } catch {
+    return false;
+  }
+}
+
+function replaceWithSymlink(linkPath, targetPath) {
+  fs.mkdirSync(path.dirname(linkPath), { recursive: true, mode: 0o700 });
+  const nonce = `${process.pid}-${crypto.randomBytes(6).toString("hex")}`;
+  const stagedLink = path.join(path.dirname(linkPath), `.${path.basename(linkPath)}.${nonce}.link`);
+  const backupPath = path.join(path.dirname(linkPath), `.${path.basename(linkPath)}.${nonce}.backup`);
+  const existing = lstatOrNull(linkPath);
+  let backedUp = false;
+  let installed = false;
+  try {
+    fs.symlinkSync(path.resolve(targetPath), stagedLink);
+    if (existing) {
+      fs.renameSync(linkPath, backupPath);
+      backedUp = true;
+    }
+    fs.renameSync(stagedLink, linkPath);
+    installed = true;
+    if (!pathsResolveTogether(linkPath, targetPath)) {
+      throw new Error(`symlink verification failed for ${linkPath}`);
+    }
+    if (backedUp) fs.rmSync(backupPath, { recursive: true, force: true });
+  } catch (error) {
+    try {
+      fs.rmSync(stagedLink, { force: true });
+    } catch {}
+    if (installed) {
+      try {
+        fs.rmSync(linkPath, { recursive: true, force: true });
+      } catch {}
+    }
+    if (backedUp) {
+      try {
+        fs.renameSync(backupPath, linkPath);
+      } catch {}
+    }
+    throw error;
+  }
+}
+
+/** Replace an already-reconciled path with a verified symlink, with rollback. */
+export function replacePathWithSymlink(linkPath, targetPath) {
+  replaceWithSymlink(linkPath, targetPath);
+}
+
+/** Merge one auth file into the canonical store, verify it, then symlink it. */
+export function centraliseAuthProfileFile(sourcePath, canonicalPath) {
+  if (path.resolve(sourcePath) === path.resolve(canonicalPath)) {
+    return { status: "canonical", collisions: [] };
+  }
+  const sourceStat = lstatOrNull(sourcePath);
+  if (sourceStat?.isSymbolicLink() && pathsResolveTogether(sourcePath, canonicalPath)) {
+    return { status: "already-linked", collisions: [] };
+  }
+
+  const canonical = readAuthStore(canonicalPath);
+  if (!sourceStat) {
+    replaceWithSymlink(sourcePath, canonicalPath);
+    return { status: "linked", collisions: [] };
+  }
+  if (!sourceStat.isFile() && !sourceStat.isSymbolicLink()) {
+    throw new Error(`${sourcePath} is not a regular auth profile file`);
+  }
+
+  // A symlink to another readable store can contain the only copy of a login.
+  // Treat it as a source, merge it, then replace the link. An unreadable or
+  // broken link throws and remains untouched.
+  const source = readAuthStore(sourcePath);
+  const merged = mergeAuthProfileStores(canonical, source);
+  if (merged.changed) {
+    writeJsonFileAtomic(canonicalPath, merged.store);
+    const verified = readAuthStore(canonicalPath);
+    if (!sameValue(verified, merged.store)) {
+      throw new Error(`canonical auth store verification failed for ${canonicalPath}`);
+    }
+  }
+  replaceWithSymlink(sourcePath, canonicalPath);
+  return {
+    status: merged.changed ? "merged-and-linked" : sourceStat.isSymbolicLink() ? "relinked" : "linked",
+    collisions: merged.collisions,
+  };
+}
+
+function scanDirectoryMerge(sourceRoot, targetRoot, relativePath, operations) {
+  const sourceDir = path.join(sourceRoot, relativePath);
+  const targetDir = path.join(targetRoot, relativePath);
+  const targetStat = lstatOrNull(targetDir);
+  if (targetStat && !targetStat.isDirectory()) {
+    throw new Error(`durable CLI path collision at ${targetDir}`);
+  }
+  if (!targetStat) operations.directories.push({ source: sourceDir, target: targetDir });
+
+  for (const entry of fs.readdirSync(sourceDir, { withFileTypes: true })) {
+    const relative = path.join(relativePath, entry.name);
+    const sourcePath = path.join(sourceRoot, relative);
+    const targetPath = path.join(targetRoot, relative);
+    if (entry.isSymbolicLink()) {
+      throw new Error(`durable CLI migration keeps ${sourceRoot}: symlink entry ${relative} needs review`);
+    }
+    if (entry.isDirectory()) {
+      scanDirectoryMerge(sourceRoot, targetRoot, relative, operations);
+      continue;
+    }
+    if (!entry.isFile()) {
+      throw new Error(`durable CLI migration keeps ${sourceRoot}: unsupported entry ${relative}`);
+    }
+    const targetEntry = lstatOrNull(targetPath);
+    if (!targetEntry) {
+      operations.files.push({ source: sourcePath, target: targetPath });
+      continue;
+    }
+    if (!targetEntry.isFile()) {
+      throw new Error(`durable CLI path collision at ${targetPath}`);
+    }
+    if (!filesEqualByChunks(sourcePath, targetPath)) {
+      throw new Error(`durable CLI file collision at ${targetPath}`);
+    }
+  }
+}
+
+function applyDirectoryMerge(operations) {
+  for (const operation of operations.directories.sort((a, b) => a.target.length - b.target.length)) {
+    fs.mkdirSync(operation.target, {
+      recursive: true,
+      mode: fs.statSync(operation.source).mode & 0o777,
+    });
+  }
+  for (const operation of operations.files) {
+    copyRegularFileAtomicMissingOnly(
+      operation.source,
+      operation.target,
+      fs.statSync(operation.source),
+    );
+    if (!filesEqualByChunks(operation.source, operation.target)) {
+      throw new Error(`durable CLI copy verification failed at ${operation.target}`);
+    }
+  }
+}
+
+/**
+ * Merge a real CLI home into its durable target. Any collision leaves the
+ * source directory in place; replacement occurs only after every file verifies.
+ */
+export function migrateDirectoryToSymlink(sourcePath, targetPath) {
+  const sourceStat = lstatOrNull(sourcePath);
+  const targetStat = lstatOrNull(targetPath);
+  if (!sourceStat && !targetStat) return { status: "absent" };
+  if (sourceStat?.isSymbolicLink() && pathsResolveTogether(sourcePath, targetPath)) {
+    return { status: "already-linked" };
+  }
+
+  if (sourceStat?.isSymbolicLink()) {
+    let resolvedSource;
+    try {
+      resolvedSource = fs.realpathSync(sourcePath);
+    } catch {
+      if (!targetStat) {
+        throw new Error(`broken CLI home symlink ${sourcePath} has no durable target`);
+      }
+    }
+    if (resolvedSource) {
+      const resolvedStat = fs.statSync(resolvedSource);
+      if (!resolvedStat.isDirectory()) throw new Error(`${sourcePath} does not resolve to a directory`);
+      fs.mkdirSync(targetPath, { recursive: true, mode: 0o700 });
+      const operations = { directories: [], files: [] };
+      scanDirectoryMerge(resolvedSource, targetPath, "", operations);
+      applyDirectoryMerge(operations);
+    }
+    replaceWithSymlink(sourcePath, targetPath);
+    return { status: "relinked" };
+  }
+
+  if (!sourceStat) {
+    if (!targetStat?.isDirectory()) throw new Error(`${targetPath} is not a durable CLI directory`);
+    replaceWithSymlink(sourcePath, targetPath);
+    return { status: "linked" };
+  }
+  if (!sourceStat.isDirectory()) throw new Error(`${sourcePath} is not a CLI home directory`);
+
+  fs.mkdirSync(targetPath, { recursive: true, mode: 0o700 });
+  const operations = { directories: [], files: [] };
+  scanDirectoryMerge(sourcePath, targetPath, "", operations);
+  applyDirectoryMerge(operations);
+  replaceWithSymlink(sourcePath, targetPath);
+  return { status: "merged-and-linked", copiedFiles: operations.files.length };
+}
+
+function newRecoveryStats() {
+  return { recovered: 0, retained: 0, skippedLinks: 0, failed: 0 };
+}
+
+function addRecoveryStats(total, next) {
+  total.recovered += next.recovered;
+  total.retained += next.retained;
+  total.skippedLinks += next.skippedLinks;
+  total.failed += next.failed;
+}
+
+function filesEqualByChunks(left, right) {
+  const leftStat = fs.statSync(left);
+  const rightStat = fs.statSync(right);
+  if (leftStat.size !== rightStat.size) return false;
+  const leftFd = fs.openSync(left, "r");
+  const rightFd = fs.openSync(right, "r");
+  const leftBuffer = Buffer.allocUnsafe(64 * 1024);
+  const rightBuffer = Buffer.allocUnsafe(64 * 1024);
+  try {
+    let position = 0;
+    while (position < leftStat.size) {
+      const length = Math.min(leftBuffer.length, leftStat.size - position);
+      const leftRead = fs.readSync(leftFd, leftBuffer, 0, length, position);
+      const rightRead = fs.readSync(rightFd, rightBuffer, 0, length, position);
+      if (
+        leftRead !== rightRead ||
+        !leftBuffer.subarray(0, leftRead).equals(rightBuffer.subarray(0, rightRead))
+      ) {
+        return false;
+      }
+      if (leftRead === 0) break;
+      position += leftRead;
+    }
+    return position === leftStat.size;
+  } finally {
+    fs.closeSync(leftFd);
+    fs.closeSync(rightFd);
+  }
+}
+
+function fsyncFile(filePath) {
+  const fd = fs.openSync(filePath, "r");
+  try {
+    try {
+      fs.fsyncSync(fd);
+    } catch (error) {
+      // Windows does not permit fsync on the read-only descriptor used here.
+      // Production publication is Linux-only and must fail closed if fsync
+      // cannot establish durability.
+      if (process.platform !== "win32" || error?.code !== "EPERM") throw error;
+    }
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
+function fsyncDirectory(directoryPath) {
+  try {
+    const fd = fs.openSync(directoryPath, "r");
+    try {
+      fs.fsyncSync(fd);
+    } finally {
+      fs.closeSync(fd);
+    }
+  } catch {
+    // Directory fsync is unavailable on some platforms. The copied file was
+    // still fsynced before publication.
+  }
+}
+
+/**
+ * Publish a verified copy without ever exposing a partial target or replacing
+ * an entry that appeared concurrently. The hard link is an atomic no-clobber
+ * publication because the temporary file lives in the target directory.
+ */
+function copyRegularFileAtomicMissingOnly(source, target, sourceStat) {
+  const targetDirectory = path.dirname(target);
+  fs.mkdirSync(targetDirectory, { recursive: true, mode: 0o700 });
+  const tempPath = path.join(
+    targetDirectory,
+    `.${path.basename(target)}.${process.pid}.${crypto.randomBytes(6).toString("hex")}.recovery`,
+  );
+  let published = false;
+  try {
+    fs.copyFileSync(source, tempPath, fs.constants.COPYFILE_EXCL);
+    fs.chmodSync(tempPath, sourceStat.mode & 0o777);
+    if (!filesEqualByChunks(source, tempPath)) throw new Error("copy verification failed");
+    fsyncFile(tempPath);
+    fs.linkSync(tempPath, target);
+    published = true;
+    if (!filesEqualByChunks(source, target)) throw new Error("published copy verification failed");
+    fsyncDirectory(targetDirectory);
+    return "recovered";
+  } catch (error) {
+    if (error?.code === "EEXIST" && !published) return "retained";
+    if (published) {
+      try {
+        fs.rmSync(target, { force: true });
+      } catch {}
+    }
+    throw error;
+  } finally {
+    try {
+      fs.rmSync(tempPath, { force: true });
+    } catch {}
+  }
+}
+
+/** Copy one regular file with verified, durable, no-clobber publication. */
+export function copyFileAtomicMissingOnly(source, target) {
+  const sourceStat = fs.lstatSync(source);
+  if (!sourceStat.isFile() || sourceStat.isSymbolicLink()) {
+    throw new Error(`${source} is not a regular file`);
+  }
+  return copyRegularFileAtomicMissingOnly(source, target, sourceStat);
+}
+
+function recoverMissingFile(source, target, stats) {
+  let sourceStat;
+  try {
+    sourceStat = fs.lstatSync(source);
+  } catch (error) {
+    if (error?.code !== "ENOENT") stats.failed += 1;
+    return;
+  }
+  if (sourceStat.isSymbolicLink()) {
+    stats.skippedLinks += 1;
+    return;
+  }
+  if (!sourceStat.isFile()) return;
+  let targetStat;
+  try {
+    targetStat = lstatOrNull(target);
+  } catch {
+    stats.failed += 1;
+    return;
+  }
+  if (targetStat) {
+    stats.retained += 1;
+    return;
+  }
+
+  try {
+    const status = copyRegularFileAtomicMissingOnly(source, target, sourceStat);
+    stats[status] += 1;
+  } catch {
+    stats.failed += 1;
+  }
+}
+
+function recoverMissingTree(source, target, stats) {
+  let sourceStat;
+  try {
+    sourceStat = fs.lstatSync(source);
+  } catch (error) {
+    if (error?.code !== "ENOENT") stats.failed += 1;
+    return;
+  }
+  if (sourceStat.isSymbolicLink()) {
+    stats.skippedLinks += 1;
+    return;
+  }
+  if (!sourceStat.isDirectory()) return;
+
+  let targetStat;
+  try {
+    targetStat = lstatOrNull(target);
+  } catch {
+    stats.failed += 1;
+    return;
+  }
+  if (targetStat?.isSymbolicLink()) {
+    stats.skippedLinks += 1;
+    return;
+  }
+  if (targetStat && !targetStat.isDirectory()) {
+    stats.failed += 1;
+    return;
+  }
+  if (!targetStat) {
+    try {
+      fs.mkdirSync(target, { recursive: true, mode: sourceStat.mode & 0o777 });
+      fs.chmodSync(target, sourceStat.mode & 0o777);
+    } catch {
+      stats.failed += 1;
+      return;
+    }
+  }
+
+  let entries;
+  try {
+    entries = fs.readdirSync(source, { withFileTypes: true });
+  } catch (error) {
+    if (error?.code !== "ENOENT") stats.failed += 1;
+    return;
+  }
+  for (const entry of entries) {
+    const sourcePath = path.join(source, entry.name);
+    const targetPath = path.join(target, entry.name);
+    if (entry.isSymbolicLink()) {
+      stats.skippedLinks += 1;
+    } else if (entry.isDirectory()) {
+      recoverMissingTree(sourcePath, targetPath, stats);
+    } else if (entry.isFile()) {
+      recoverMissingFile(sourcePath, targetPath, stats);
+    }
+  }
+}
+
+function inspectSqliteFamily(basePath, stats, source) {
+  const members = [];
+  for (const suffix of ["", "-wal", "-shm"]) {
+    const memberPath = `${basePath}${suffix}`;
+    try {
+      const stat = fs.lstatSync(memberPath);
+      if (source && stat.isSymbolicLink()) {
+        stats.skippedLinks += 1;
+        return { safe: false, members: [] };
+      }
+      if (source && !stat.isFile()) {
+        stats.failed += 1;
+        return { safe: false, members: [] };
+      }
+      members.push({ path: memberPath, suffix, stat });
+    } catch (error) {
+      if (error?.code !== "ENOENT") {
+        stats.failed += 1;
+        return { safe: false, members: [] };
+      }
+    }
+  }
+  return { safe: true, members };
+}
+
+/**
+ * Recover only a closed, base-only SQLite database. A WAL/SHM family cannot be
+ * published atomically at three paths, so preserving the source is safer than
+ * exposing a partial database after a process or machine failure.
+ */
+function recoverMissingSqliteFamily(source, target, stats) {
+  const sourceFamily = inspectSqliteFamily(source, stats, true);
+  if (!sourceFamily.safe || sourceFamily.members.length === 0) return;
+  if (!sourceFamily.members.some((member) => member.suffix === "")) {
+    // Orphaned sidecars are not a recoverable database.
+    stats.failed += 1;
+    return;
+  }
+  const targetFamily = inspectSqliteFamily(target, stats, false);
+  if (!targetFamily.safe) return;
+  if (targetFamily.members.length > 0) {
+    // Never combine members from two database generations.
+    stats.retained += sourceFamily.members.length;
+    return;
+  }
+  if (sourceFamily.members.some((member) => member.suffix !== "")) {
+    stats.failed += sourceFamily.members.length;
+    return;
+  }
+  recoverMissingFile(source, target, stats);
+}
+
+/**
+ * Copy missing regular files from historical paths without overwriting targets
+ * or following symlinks. Every source remains in place. Errors are counted and
+ * do not stop later entries, allowing callers to implement a fail-open one-time
+ * sweep and write their completion marker after the attempt.
+ */
+export function recoverMissingFilesystemEntries(entries) {
+  const total = newRecoveryStats();
+  const labels = {};
+  for (const entry of entries) {
+    const stats = labels[entry.label] ?? newRecoveryStats();
+    labels[entry.label] = stats;
+    if (entry.kind === "tree") {
+      recoverMissingTree(entry.source, entry.target, stats);
+    } else if (entry.kind === "sqlite") {
+      recoverMissingSqliteFamily(entry.source, entry.target, stats);
+    } else {
+      recoverMissingFile(entry.source, entry.target, stats);
+    }
+  }
+  for (const stats of Object.values(labels)) addRecoveryStats(total, stats);
+  return { total, labels };
+}
+
+/** Run a marker-gated recovery exactly once and attempt the marker even when files fail. */
+export function runOneTimeFilesystemRecovery({
+  markerPath,
+  entries,
+  preflightFailures = [],
+  completedAt = new Date().toISOString(),
+}) {
+  if (fs.existsSync(markerPath)) return { status: "already-complete" };
+
+  let result;
+  try {
+    result = recoverMissingFilesystemEntries(entries);
+  } catch {
+    result = {
+      total: { recovered: 0, retained: 0, skippedLinks: 0, failed: 1 },
+      labels: { sweep: { recovered: 0, retained: 0, skippedLinks: 0, failed: 1 } },
+    };
+  }
+  for (const label of preflightFailures) {
+    const stats = result.labels[label] ?? newRecoveryStats();
+    stats.failed += 1;
+    result.labels[label] = stats;
+    result.total.failed += 1;
+  }
+
+  let markerWritten = false;
+  try {
+    writeJsonFileAtomic(markerPath, { completedAt, ...result.total });
+    markerWritten = true;
+  } catch {
+    // Recovery is fail-open. The caller reports the marker failure and continues.
+  }
+  return { status: "completed", markerWritten, ...result };
+}

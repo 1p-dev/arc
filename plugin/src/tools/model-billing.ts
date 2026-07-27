@@ -13,30 +13,22 @@
 // two tables in step.
 
 import * as fs from "node:fs";
-import * as os from "node:os";
-import * as nodePath from "node:path";
+import { resolveAuthStorePathForDisplay } from "openclaw/plugin-sdk/agent-runtime";
 
 const ALWAYS_SUBSCRIPTION = new Set(["openai-codex", "cloud-ollama", "kimi"]);
 const OAUTH_SUBSCRIPTION = new Set(["anthropic", "xai"]);
 
 function readProfileType(provider: string): string | undefined {
-  // Same store candidates the easy-models auth gate probes (the per-agent
-  // dirs are symlinked to one shared store by boot's ensureAuthProfileSymlinks).
-  const candidates = [
-    nodePath.join(os.homedir(), ".openclaw", "agents", "default", "agent", "auth-profiles.json"),
-    nodePath.join(os.homedir(), ".openclaw", "agents", "main", "agent", "auth-profiles.json"),
-    "/data/state/agents/default/agent/auth-profiles.json",
-  ];
-  for (const p of candidates) {
-    try {
-      const parsed = JSON.parse(fs.readFileSync(p, "utf-8")) as {
-        profiles?: Record<string, { type?: string }>;
-      };
-      const prof = parsed.profiles?.[`${provider}:default`];
-      if (prof?.type) return String(prof.type);
-    } catch {
-      // unreadable/missing store: try the next candidate
-    }
+  try {
+    const parsed = JSON.parse(
+      fs.readFileSync(resolveAuthStorePathForDisplay(), "utf-8"),
+    ) as {
+      profiles?: Record<string, { type?: string }>;
+    };
+    const prof = parsed.profiles?.[`${provider}:default`];
+    if (prof?.type) return String(prof.type);
+  } catch {
+    // Missing or unreadable auth state leaves the provider unclassified.
   }
   return undefined;
 }

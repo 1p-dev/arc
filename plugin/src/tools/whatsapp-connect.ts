@@ -19,8 +19,9 @@ import * as fs from "fs/promises";
 import * as fsSync from "fs";
 import * as path from "path";
 import * as os from "os";
+import { resolveCredentialLayout } from "openclaw/plugin-sdk/state-paths";
 import { serveFilePath, removeServedFile } from "./serve-file.js";
-import { getConfigPath, statePath } from "../openclaw-paths.js";
+import { getConfigPath, getStateDir, statePath } from "../openclaw-paths.js";
 
 
 // ── Dynamic import of whatsapp extension ─────────────────────────────────
@@ -35,11 +36,15 @@ import { getConfigPath, statePath } from "../openclaw-paths.js";
 // Docker image:    /app/dist/extensions/whatsapp/login-qr-api.js (ESM dist, always present)
 // Docker install:  /data/state/extensions/whatsapp/login-qr-api.js (symlink to dist, created by auto-install)
 // Bare metal:      ~/.openclaw/extensions/whatsapp/login-qr-api.js (symlink to dist, created by openclaw plugins install)
-const WHATSAPP_PATHS = [
-  "/app/dist/extensions/whatsapp/login-qr-api.js",
-  "/data/state/extensions/whatsapp/login-qr-api.js",
-  statePath("extensions", "whatsapp", "login-qr-api.js"),
-];
+function whatsappModulePaths(): string[] {
+  return [
+    "/app/dist/extensions/whatsapp/login-qr-api.js",
+    statePath("extensions", "whatsapp", "login-qr-api.js"),
+    // Read-only fallback for images installed before the state-dir resolver was
+    // wired through this tool. New installs always use the resolved path above.
+    "/data/state/extensions/whatsapp/login-qr-api.js",
+  ].filter((candidate, index, all) => all.indexOf(candidate) === index);
+}
 
 interface LoginResult {
   qrDataUrl?: string;
@@ -73,7 +78,7 @@ async function getWhatsAppApi(): Promise<WhatsAppLoginApi | null> {
   if (_waApiChecked) return _waApi;
   _waApiChecked = true;
 
-  for (const p of WHATSAPP_PATHS) {
+  for (const p of whatsappModulePaths()) {
     try {
       if (!fsSync.existsSync(p)) continue;
 
@@ -185,9 +190,7 @@ export function createWhatsAppConnectTool(_sessionKey?: string) {
             // Check dmPolicy BEFORE generating QR.
             // Refuse if it's "pairing" (default) or not configured.
             try {
-              const configPath = fsSync.existsSync(getConfigPath())
-                ? getConfigPath()
-                : "/data/state/openclaw.json";
+              const configPath = getConfigPath();
               const configRaw = fsSync.readFileSync(configPath, "utf-8");
               const config = JSON.parse(configRaw);
               const wa = config?.channels?.whatsapp;
@@ -320,14 +323,12 @@ export function createWhatsAppConnectTool(_sessionKey?: string) {
             // Fallback (bridge unavailable -- e.g. older gateway): delete the
             // auth directories directly. This cannot stop the in-memory
             // listener, hence the restart recommendation.
-            const credBase = statePath("credentials", "whatsapp");
-            const stateBase = path.join(
-              process.env.OPENCLAW_STATE_DIR || "/data/state",
-              "credentials", "whatsapp",
-            );
+            const credentialDirs = resolveCredentialLayout({
+              stateDir: getStateDir(),
+            }).allCredentialDirs.map((root) => path.join(root, "whatsapp"));
 
             let cleared = 0;
-            for (const dir of [credBase, stateBase]) {
+            for (const dir of credentialDirs) {
               if (fsSync.existsSync(dir)) {
                 await fs.rm(dir, { recursive: true, force: true });
                 cleared++;

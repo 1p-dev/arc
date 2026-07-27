@@ -27,9 +27,10 @@ export function buildSystemPathPromptSections(
     "## System paths",
     "",
     `State dir (gateway runtime; read freely; do NOT write \`openclaw.json\` directly, use \`site_admin\` action=\`update_config\` or \`update_agent\`): \`${stateDir}\``,
-    "  openclaw.json (gateway config), agents/ (per-agent sessions + auth-profiles), skills/ + skill-data/ (force-loaded skill bodies), workspaces/ (per-agent dirs), config-backups/ (atomic .bak ring), engram/ (platform memory), services.json (registered services), models.json (auto), jobs/ (flow runs)",
+    "  openclaw.json (gateway config), agents/ (per-agent runtime state), config-backups/ (atomic .bak ring), engram/ (platform memory), services.json (registered services), models.json (auto), jobs/ (flow runs)",
     "",
     `Config file (single source of truth, ${configLivesInState ? "lives inside the state dir above" : "explicit override via OPENCLAW_CONFIG_PATH"}): \`${configFile}\``,
+    "Keep runtime state in the State directory, your own files in the Workspace directory, and skills or credentials in their platform-managed locations. If a required file is missing, check its old location once, recover and verify it in the resolved location, then remove the old copy; never keep using a legacy path, and preserve the old copy if recovery is uncertain.",
   ];
 
   if (options.showPersistenceNote) {
@@ -38,8 +39,9 @@ export function buildSystemPathPromptSections(
       "",
       "## What survives a restart",
       "Only the following locations persist across restarts and redeploys:",
-      "  - the State directory (and the Config file inside it): config, agents, skills, engram and jobs",
+      "  - the State directory (and the Config file inside it): config, agents, engram and jobs",
       "  - your agent Workspace directory, shown in the agent-specific section below",
+      "  - platform-managed skill and credential locations; use their tools and resolved paths rather than guessing a directory",
       `  - the tools directory \`${toolsDir}\`: tools you install survive too (\`npm i -g\`, \`pnpm add -g\`, \`pip install\`, \`pipx install\`, \`uv tool install\`, or a binary placed in \`${toolsDir}/bin\`; these managers and your PATH already point here)`,
       "Everything else is temporary scratch space and is wiped on every restart: the home directory (including `~/.config`), app code, `/tmp`, the legacy `/data/tools`, and anything installed or saved outside the persistent locations above.",
       `Install durable tools into \`${toolsDir}\`, and keep files you need under the State or Workspace directory.`,

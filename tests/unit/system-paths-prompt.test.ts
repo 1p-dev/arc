@@ -24,6 +24,10 @@ describe("cache-ordered system paths", () => {
     expect(main.shared).toContain("## System paths");
     expect(main.shared).toContain("/data/state/openclaw.json");
     expect(main.shared).toContain("https://easy.example");
+    expect(main.shared).toContain("platform-managed skill and credential locations");
+    expect(main.shared).toContain("If a required file is missing");
+    expect(main.shared).toContain("never keep using a legacy path");
+    expect(main.shared).not.toContain("skills/ + skill-data/");
     expect(main.shared).not.toContain("/data/state/workspaces/main");
     expect(main.shared).not.toContain("/data/state/workspaces/general");
     expect(main.agentSpecific).toContain("/data/state/workspaces/main");

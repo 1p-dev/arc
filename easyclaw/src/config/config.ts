@@ -19,6 +19,7 @@ export {
 } from "./io.js";
 export { migrateLegacyConfig } from "./legacy-migrate.js";
 export * from "./paths.js";
+export * from "./credential-paths.js";
 export * from "./runtime-overrides.js";
 export * from "./types.js";
 export {

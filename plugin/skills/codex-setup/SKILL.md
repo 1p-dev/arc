@@ -32,7 +32,7 @@ install only the `codex` CLI, sudo-free.
 
 ### 1. Install the `codex` CLI (if missing)
 
-Persistent, sudo-free (lands in `/data/state/tools`, survives restarts):
+Persistent and sudo-free. It lands in the configured tools directory and survives restarts:
 
 ```bash
 command -v codex || npm i -g @openai/codex
