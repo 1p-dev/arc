@@ -49,6 +49,8 @@ The operator-facing main agent can load `project-admin-set`. It includes `projec
 
 Treat a request to move a chat as a request to review its conversation worktree. Inspect its descendant subagent chats, associated jobs or runs, and durable resources created or used for that work. Include confirmed descendant chats in the `project_sessions` dry run, and reassign single-project jobs or scheduled tasks separately with `project_membership`. A reference alone does not prove ownership: list shared agents, Memory Spaces, Workspaces, flows and contact lists separately, then preserve or change each membership according to the operator's confirmed scope. `project_sessions` moves only the exact keys supplied and does not discover or cascade related work automatically.
 
+Vault items and grants do not move with a chat or entity. Before applying the move, identify the Vault items the work relies on, report which will be unavailable in the destination Project, and ask the operator whether access should be shared there; never reassign ownership or broaden access automatically. Existing Global grants remain unchanged, and approved cross-project access follows the Vault UI request flow.
+
 Load `setup-project` for the guided hand-off after creating a Project. It inspects the generated default Workspace, offers existing Agents, shared Knowledge, standalone Workspaces, chats and Automations as explicit choices, and applies only the operator's confirmed setup.
 
 Load `organize-projects` for an instance-wide review. It audits every Project, finds likely misplaced work, checks default Workspaces and context connections, then prepares one confirmation-gated organisation plan without silently moving anything.
