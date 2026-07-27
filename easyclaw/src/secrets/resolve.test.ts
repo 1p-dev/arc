@@ -216,10 +216,61 @@ describe("secret ref resolver", () => {
       );
       expect(value).toBe("legacy-value");
     } finally {
-      if (previousStateDir === undefined) delete process.env.OPENCLAW_STATE_DIR;
-      else process.env.OPENCLAW_STATE_DIR = previousStateDir;
-      if (previousProfile === undefined) delete process.env.EASY_VAULT_INSTALLATION_PROFILE;
-      else process.env.EASY_VAULT_INSTALLATION_PROFILE = previousProfile;
+      if (previousStateDir === undefined) {
+        delete process.env.OPENCLAW_STATE_DIR;
+      } else {
+        process.env.OPENCLAW_STATE_DIR = previousStateDir;
+      }
+      if (previousProfile === undefined) {
+        delete process.env.EASY_VAULT_INSTALLATION_PROFILE;
+      } else {
+        process.env.EASY_VAULT_INSTALLATION_PROFILE = previousProfile;
+      }
+    }
+  });
+
+  itPosix("accepts agent-readable credentials in the canonical legacy home", async () => {
+    const root = await createCaseDir("legacy-home");
+    const homeDir = path.join(root, "home");
+    const stateDir = path.join(root, "state");
+    const filePath = path.join(homeDir, ".openclaw", "credentials", "user-prompt", "brave");
+    await writeSecureFile(
+      filePath,
+      JSON.stringify({ apiKey: "legacy-value" }), // secret-scan-ok: synthetic fixture
+      0o640,
+    );
+    const previousHome = process.env.HOME;
+    const previousStateDir = process.env.OPENCLAW_STATE_DIR;
+    const previousProfile = process.env.EASY_VAULT_INSTALLATION_PROFILE;
+    process.env.HOME = homeDir;
+    process.env.OPENCLAW_STATE_DIR = stateDir;
+    process.env.EASY_VAULT_INSTALLATION_PROFILE = "legacy-compatible";
+    try {
+      const value = await resolveSecretRefString(
+        { source: "file", provider: "filemain", id: "/apiKey" },
+        {
+          config: {
+            secrets: { providers: { filemain: createFileProviderConfig(filePath) } },
+          },
+        },
+      );
+      expect(value).toBe("legacy-value");
+    } finally {
+      if (previousHome === undefined) {
+        delete process.env.HOME;
+      } else {
+        process.env.HOME = previousHome;
+      }
+      if (previousStateDir === undefined) {
+        delete process.env.OPENCLAW_STATE_DIR;
+      } else {
+        process.env.OPENCLAW_STATE_DIR = previousStateDir;
+      }
+      if (previousProfile === undefined) {
+        delete process.env.EASY_VAULT_INSTALLATION_PROFILE;
+      } else {
+        process.env.EASY_VAULT_INSTALLATION_PROFILE = previousProfile;
+      }
     }
   });
 
