@@ -49,6 +49,10 @@ export type ModelCatalogEntry = {
    *  model from routing does not hide it (#181). Absent when routing state
    *  was unavailable at list time. */
   routed?: boolean;
+  /** Stamped by models.list ONLY: true when the provider has a usable static
+   *  credential source or an enabled keyless runtime auth path. This lets
+   *  clients retain runtime-only providers that do not appear in onboard.status. */
+  connected?: boolean;
 };
 
 type DiscoveredModel = {

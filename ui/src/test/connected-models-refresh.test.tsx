@@ -29,6 +29,10 @@ function ConnectedModelsProbe() {
 
 afterEach(() => {
   cleanup();
+  state.gateway.request.mockReset();
+  state.provider = "alpha";
+  invalidateServerConfig();
+  markModelCatalogChanged();
 });
 
 describe("useConnectedModels", () => {
@@ -70,5 +74,35 @@ describe("useConnectedModels", () => {
       expect(screen.getByText("beta-model")).toBeInTheDocument();
     });
     expect(state.gateway.request).toHaveBeenCalledWith("models.list", {});
+  });
+
+  it("shows a gateway-connected runtime provider without an onboard status row", async () => {
+    state.gateway.request.mockImplementation(async (method: string) => {
+      if (method === "models.list") {
+        return {
+          ok: true,
+          payload: {
+            models: [
+              {
+                id: "responses-128k",
+                provider: "easy-test-harness",
+                connected: true,
+              },
+            ],
+          },
+        };
+      }
+      if (method === "onboard.status") {
+        return { ok: true, payload: { providers: [] } };
+      }
+      if (method === "config.get") {
+        return { ok: true, payload: { config: {} } };
+      }
+      return { ok: false, error: { message: `Unexpected method: ${method}` } };
+    });
+
+    render(<ConnectedModelsProbe />);
+
+    expect(await screen.findByText("responses-128k")).toBeInTheDocument();
   });
 });

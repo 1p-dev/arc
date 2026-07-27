@@ -27,6 +27,8 @@ export const ModelChoiceSchema = Type.Object(
     tokenUsage: Type.Optional(
       Type.Union([Type.Literal("low"), Type.Literal("average"), Type.Literal("high")]),
     ),
+    /** Provider auth is available, including enabled keyless runtime providers. */
+    connected: Type.Optional(Type.Boolean()),
   },
   { additionalProperties: false },
 );

@@ -91,6 +91,7 @@ type ModelCatalogRpcEntry = {
   provider: string;
   contextWindow?: number;
   configuredEffort?: string;
+  connected?: boolean;
 };
 
 type PiCatalogFixtureEntry = {
@@ -291,9 +292,37 @@ describe("gateway server models + voicewake", () => {
     const refs = models.map((model) => `${model.provider}/${model.id}`);
     expect(new Set(refs).size).toBe(refs.length);
     expect(models.every((model) => typeof model.configuredEffort === "string")).toBe(true);
+    expect(models.every((model) => typeof model.connected === "boolean")).toBe(true);
     expect(res2.payload?.models).toEqual(models);
 
     expect(piSdkMock.discoverCalls).toBeLessThanOrEqual(1);
+  });
+
+  test("models.list marks the enabled test harness provider as connected", async () => {
+    await withEnvAsync({ EASY_TEST_HARNESS_PROVIDER: "1" }, async () => {
+      piSdkMock.enabled = true;
+      piSdkMock.models = [
+        {
+          id: "responses-128k",
+          name: "Test Harness responses 128k",
+          provider: "easy-test-harness",
+          contextWindow: 128_000,
+        },
+      ];
+
+      const res = await listModels();
+
+      expect(res.ok).toBe(true);
+      expect(res.payload?.models).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            provider: "easy-test-harness",
+            id: "responses-128k",
+            connected: true,
+          }),
+        ]),
+      );
+    });
   });
 
   test("models.list is not narrowed by agents.defaults.models entries", async () => {

@@ -441,6 +441,9 @@ export interface ModelChoice {
    *  bug when it stays selectable (#181). Absent = unknown (older gateway or
    *  routing state unavailable) — show nothing. */
   routed?: boolean;
+  /** From models.list: the gateway has a usable auth source for this provider.
+   * Runtime-only providers use this because they have no onboard.status row. */
+  connected?: boolean;
 }
 
 /** UI mirror of the gateway's catalogue EffortSpec (curated-models.ts). */
@@ -617,6 +620,9 @@ function fetchConnectedModels(gw: GatewayClient): Promise<void> {
 
       // Build set of connected provider names (with aliases expanded).
       const connectedSet = new Set<string>();
+      for (const model of allModels) {
+        if (model.connected === true) connectedSet.add(model.provider);
+      }
       for (const p of providerInfos) {
         // Skip ONLY our keyless curated injection (anthropic/openai/openai-codex,
         // source "config", no apiKey). Any other keyless config provider (Ollama

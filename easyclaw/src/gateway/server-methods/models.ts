@@ -1,5 +1,7 @@
+import { resolveOpenClawAgentDir } from "../../agents/agent-paths.js";
 import { DEFAULT_PROVIDER } from "../../agents/defaults.js";
 import type { ModelCatalogEntry } from "../../agents/model-catalog.js";
+import { hasStaticProviderAuth } from "../../agents/model-auth.js";
 import {
   buildAllowedModelSet,
   modelKey,
@@ -65,8 +67,22 @@ export const modelsHandlers: GatewayRequestHandlers = {
           return null;
         }
       })();
+      const connectedByProvider = new Map<string, boolean>();
+      const agentDir = resolveOpenClawAgentDir();
+      for (const entry of base) {
+        if (connectedByProvider.has(entry.provider)) continue;
+        try {
+          connectedByProvider.set(
+            entry.provider,
+            hasStaticProviderAuth({ provider: entry.provider, cfg, agentDir }),
+          );
+        } catch {
+          connectedByProvider.set(entry.provider, false);
+        }
+      }
       const models = base.map((entry) => ({
         ...withConfiguredEffort({ entry, cfg, catalog }),
+        connected: connectedByProvider.get(entry.provider) ?? false,
         ...(routedKeys ? { routed: routedKeys.has(modelKey(entry.provider, entry.id)) } : {}),
       }));
       respond(true, { models }, undefined);
