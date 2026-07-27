@@ -106,6 +106,9 @@ describe("context_search query aggregation", () => {
     expect(mocks.searchForgeTemplates.mock.calls[0]?.[1]).toBe(3);
     expect(result.text).not.toContain("SPECIALIST CHECK");
     expect(result.text).not.toContain("SKILL LOAD");
+    expect(result.text.match(/^\[skills\]$/gm)).toHaveLength(1);
+    expect(result.text).toContain("[skills]\n- skill-0");
+    expect(result.text.match(/^\[forge_templates\]$/gm)).toHaveLength(1);
   });
 
   it("renders one canonical row with per-query provenance and scores", async () => {
@@ -128,11 +131,11 @@ describe("context_search query aggregation", () => {
     expect(result.text).toContain("2 queries | 2 results");
     expect(result.text).toContain("--- Aggregated results (2) ---");
     expect(result.text).not.toContain("--- Angle");
-    expect(result.text.match(/\[tools\]/g)).toHaveLength(1);
-    expect(result.text).toContain("[tools] q1 q2 | models");
+    expect(result.text.match(/^\[tools\]$/gm)).toHaveLength(1);
+    expect(result.text).toContain("[tools]\n- q1 q2 | models");
     expect(result.text.match(/^\[forge_templates\]/gm)).toHaveLength(1);
     expect(result.text).toContain(
-      "[forge_templates] q1:2.11 q2:1.75 | Nora (engineering)",
+      "[forge_templates]\n- q1:2.11 q2:1.75 | Nora (engineering)",
     );
 
     expect(result.hits).toHaveLength(2);

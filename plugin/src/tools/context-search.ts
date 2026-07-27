@@ -1732,7 +1732,7 @@ async function searchFoldSource(
         ? `${r.title}${foldLineRange(r)}`
         : "";
     const snippet = truncate(
-      r.snippet || r.content || r.title || "",
+      r.content || r.snippet || r.title || "",
       FOLD_SNIPPET_LENGTH,
     );
 
@@ -2002,48 +2002,58 @@ function formatResults(opts: {
     lines.push("");
   }
 
-  for (const r of opts.results) {
-    const providerTag = formatResultProviderTag(r, opts.memoryProvenanceByFoldSlug);
-    const scoreStr = multi
-      ? formatQueryMatches(r.queryMatches)
-      : r.score != null
-        ? ` ${r.score.toFixed(2)}`
-        : "";
-    lines.push(`[${providerTag}]${scoreStr} | ${r.path}`);
-    if (r.snippet.includes("\n")) {
-      // Multi-line snippet (verbose template sections, catalogue listings):
-      // render as an indented block so the markdown structure survives.
-      for (const snippetLine of r.snippet.split("\n")) {
-        lines.push(snippetLine ? `  ${snippetLine}` : "");
-      }
-    } else {
-      lines.push(`  ${r.snippet}`);
-    }
-    // Same-file sections Fold grouped under this hit: list the extra spans so
-    // the agent can read each directly instead of re-searching the file.
-    // Most relevant first, trimmed to a few; note the overflow so the agent
-    // knows more exist without us flooding the result line. When sections
-    // carry snippets, one span per line so the agent can pick the right one
-    // before reading; otherwise the compact single-line span list.
-    if (r.sections && r.sections.length > 0) {
-      const ordered = [...r.sections].sort((a, b) => (b.score ?? -1) - (a.score ?? -1));
-      const shown = ordered.slice(0, FOLD_SECTIONS_SHOWN);
-      const overflow =
-        ordered.length > shown.length ? ` (+${ordered.length - shown.length} more)` : "";
-      if (shown.some((s) => s.snippet)) {
-        lines.push(`  ↳ also in this file${overflow}:`);
-        for (const s of shown) {
-          const score = s.score != null ? ` ${s.score.toFixed(2)}` : "";
-          lines.push(`    ${s.range}${score}${s.snippet ? ` — ${s.snippet}` : ""}`);
+  const resultGroups = new Map<string, UnifiedResult[]>();
+  for (const result of opts.results) {
+    const providerTag = formatResultProviderTag(result, opts.memoryProvenanceByFoldSlug);
+    const group = resultGroups.get(providerTag);
+    if (group) group.push(result);
+    else resultGroups.set(providerTag, [result]);
+  }
+
+  for (const [providerTag, results] of resultGroups) {
+    lines.push(`[${providerTag}]`);
+    for (const r of results) {
+      const score = multi
+        ? formatQueryMatches(r.queryMatches).trim()
+        : r.score != null
+          ? r.score.toFixed(2)
+          : "";
+      lines.push(`- ${score ? `${score} | ` : ""}${r.path}`);
+      if (r.snippet.includes("\n")) {
+        // Multi-line snippet (verbose template sections, catalogue listings):
+        // render as an indented block so the markdown structure survives.
+        for (const snippetLine of r.snippet.split("\n")) {
+          lines.push(snippetLine ? `  ${snippetLine}` : "");
         }
       } else {
-        const spans = shown
-          .map((s) => `${s.range}${s.score != null ? ` ${s.score.toFixed(2)}` : ""}`)
-          .join(", ");
-        lines.push(`  ↳ also in this file: ${spans}${overflow}`);
+        lines.push(`  ${r.snippet}`);
       }
+      // Same-file sections Fold grouped under this hit: list the extra spans so
+      // the agent can read each directly instead of re-searching the file.
+      // Most relevant first, trimmed to a few; note the overflow so the agent
+      // knows more exist without us flooding the result line. When sections
+      // carry snippets, one span per line so the agent can pick the right one
+      // before reading; otherwise the compact single-line span list.
+      if (r.sections && r.sections.length > 0) {
+        const ordered = [...r.sections].sort((a, b) => (b.score ?? -1) - (a.score ?? -1));
+        const shown = ordered.slice(0, FOLD_SECTIONS_SHOWN);
+        const overflow =
+          ordered.length > shown.length ? ` (+${ordered.length - shown.length} more)` : "";
+        if (shown.some((s) => s.snippet)) {
+          lines.push(`  ↳ also in this file${overflow}:`);
+          for (const s of shown) {
+            const sectionScore = s.score != null ? ` ${s.score.toFixed(2)}` : "";
+            lines.push(`    ${s.range}${sectionScore}${s.snippet ? ` — ${s.snippet}` : ""}`);
+          }
+        } else {
+          const spans = shown
+            .map((s) => `${s.range}${s.score != null ? ` ${s.score.toFixed(2)}` : ""}`)
+            .join(", ");
+          lines.push(`  ↳ also in this file: ${spans}${overflow}`);
+        }
+      }
+      lines.push("");
     }
-    lines.push("");
   }
 
   for (let i = 0; i < opts.buckets.length; i++) {

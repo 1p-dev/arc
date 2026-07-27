@@ -191,6 +191,7 @@ describe("context_search project source policy", () => {
   it("labels Memory Space Fold hits and emits their root once across all queries", async () => {
     const { projectId, indexedRoot } = seedLabelledMemorySource();
     const longSummary = "A".repeat(300);
+    const truncatedFoldSnippet = "B".repeat(200);
     contextSourceMocks.getClientForSource.mockResolvedValue({
       search: vi.fn().mockResolvedValue({
         query: "local overview",
@@ -198,8 +199,8 @@ describe("context_search project source policy", () => {
           {
             id: "memory-hit",
             title: "Local overview",
-            content: "The local overview.",
-            snippet: longSummary,
+            content: longSummary,
+            snippet: truncatedFoldSnippet,
             score: 0.82,
             strength: 1,
             combined_score: 0.82,
@@ -224,8 +225,11 @@ describe("context_search project source policy", () => {
     );
 
     expect(result.text).toContain(
-      "[fold:mai memory-space:engram] q1:0.82 q2:0.82 | knowledge/local-one/overview.md:1-52",
+      "[fold:mai memory-space:engram]\n- q1:0.82 q2:0.82 | knowledge/local-one/overview.md:1-52",
     );
+    expect(result.text.match(/^\[fold:mai memory-space:engram\]$/gm)).toHaveLength(1);
+    expect(result.text).toContain(longSummary);
+    expect(result.text).not.toContain(truncatedFoldSnippet);
     expect(result.text).toContain("Roots (Fold file paths above are relative):");
     expect(result.text).toContain(`  [fold:mai memory-space:engram] ${indexedRoot}`);
     expect(result.text.split(indexedRoot)).toHaveLength(2);
