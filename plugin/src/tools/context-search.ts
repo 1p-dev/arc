@@ -1971,53 +1971,7 @@ function formatResults(opts: {
     lines.push("");
   }
 
-  // Specialist nudge: if agent or template results are present, remind the
-  // model to route the work to a matching specialist (delegate/spawn) before
-  // doing it itself. Placed in the tool result (not the system prompt) so it
-  // lands in the model's immediate context.
   const allResults = opts.results;
-  const hasLiveAgentHits = allResults.some(
-    (r) => r.provider === "agents",
-  );
-  const hasFts5AgentHits = allResults.some(
-    (r) => r.provider === "fts5" && r.type === "agent",
-  );
-  const hasTemplateHits = allResults.some(
-    (r) => r.provider === "forge_templates",
-  );
-  if (hasLiveAgentHits || hasFts5AgentHits || hasTemplateHits) {
-    const parts: string[] = [];
-    if (hasLiveAgentHits || hasFts5AgentHits) parts.push("[agents] existing team agents");
-    if (hasTemplateHits) parts.push("[forge_templates] gallery templates");
-    lines.push(`⚠️ SPECIALIST CHECK: ${parts.join(" and ")} found. Before loading skills and doing this yourself, consider delegating the work to a matching specialist -- spawn them as a background helper (see nano-delegate) -- or forge one if only a template fits.`);
-    lines.push("");
-  }
-
-  // Skill-loading nudge: any skill hit (from the skills provider or an FTS5
-  // skill doc) must be loaded with `skills_load`, never with the file-reading
-  // tool. Non-project hits retain a debug path breadcrumb; project hits expose
-  // only logical ownership metadata.
-  const skillHits = allResults.filter(
-    (r) => r.provider === "skills" || (r.provider === "fts5" && r.type === "skill") || r.provider.startsWith("skills+") || r.provider.includes("+skills"),
-  );
-  if (skillHits.length > 0) {
-    const names = skillHits
-      .map((r) => {
-        // skills provider: "name -> path" or "name [project/...]";
-        // fts5:skill: "skill:key".
-        if (r.provider === "fts5" && r.type === "skill") return r.path.replace(/^skill:/, "");
-        return r.path.split(" -> ")[0].replace(/ \[project\/.*$/, "");
-      })
-      .filter((n, i, a) => n && a.indexOf(n) === i);
-    const loadCall =
-      names.length === 1
-        ? `skills_load({ skill: "${names[0]}" })`
-        : `skills_load({ skills: [${names.slice(0, 5).map((n) => `"${n}"`).join(", ")}${names.length > 5 ? ", ..." : ""}] })`;
-    lines.push(
-      `⚠️ SKILL LOAD: ${skillHits.length} skill hit(s) -- load with \`skills_load\` by name (NEVER use the file tool). This preserves routed entries and skill notes. Batch many in one call: ${loadCall}. See \`nano-skill-loading\`.`,
-    );
-    lines.push("");
-  }
 
   // Memory-system provenance — ONE light line, and only when it adds info:
   // a hit from another agent's memory, a shared system, or a PUBLIC one (trust

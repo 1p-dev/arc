@@ -90,7 +90,7 @@ afterEach(() => {
 
 describe("context_search query aggregation", () => {
   it("uses three ordinary skill and Forge results by default", async () => {
-    await handleSearchWithHits("main", {
+    const result = await handleSearchWithHits("main", {
       query: "catalogue search",
       providers: {
         fold: 0,
@@ -104,6 +104,8 @@ describe("context_search query aggregation", () => {
 
     expect(mocks.searchSkills.mock.calls[0]?.[1]).toBe(3);
     expect(mocks.searchForgeTemplates.mock.calls[0]?.[1]).toBe(3);
+    expect(result.text).not.toContain("SPECIALIST CHECK");
+    expect(result.text).not.toContain("SKILL LOAD");
   });
 
   it("renders one canonical row with per-query provenance and scores", async () => {
