@@ -100,20 +100,29 @@ describe("prepareSecretsRuntimeSnapshot — optional channel secrets", () => {
     expect(snapshot.warnings.some((entry) => entry.code === CHANNEL_DEGRADED)).toBe(false);
   });
 
-  it("still fails closed when a required non-integration secret cannot resolve", async () => {
+  it("disables a non-integration consumer when its credential cannot resolve", async () => {
     const config = asConfig({
       cron: {
         webhookToken: envRef("TEST_CRON_TOKEN_DEFINITELY_MISSING"),
       },
     });
 
-    await expect(
-      prepareSecretsRuntimeSnapshot({
-        config,
-        env: {},
-        loadAuthStore: emptyAuthStore,
-      }),
-    ).rejects.toThrow(/TEST_CRON_TOKEN_DEFINITELY_MISSING|missing or empty/);
+    const snapshot = await prepareSecretsRuntimeSnapshot({
+      config,
+      env: {},
+      loadAuthStore: emptyAuthStore,
+    });
+
+    expect(snapshot.config.cron?.webhookToken).toBeUndefined();
+    expect(snapshot.warnings).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          code: "SECRET_UNRESOLVED_DISABLED",
+          path: "cron.webhookToken",
+          message: expect.stringContaining("TEST_CRON_TOKEN_DEFINITELY_MISSING"),
+        }),
+      ]),
+    );
   });
 
   it("does not emit a degraded warning for a disabled channel's missing secret", async () => {

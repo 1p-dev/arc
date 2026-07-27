@@ -351,6 +351,10 @@ function collectHooksAssignments(params: {
     apply: (value) => {
       hooks.token = value;
     },
+    disable: () => {
+      hooks.enabled = false;
+      hooks.token = undefined;
+    },
   });
 }
 

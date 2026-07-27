@@ -224,15 +224,22 @@ describe("ensureGatewayStartupAuth", () => {
     });
   });
 
-  it("fails when gateway.auth.token SecretRef is active and unresolved", async () => {
-    await expect(
-      ensureGatewayStartupAuth({
-        cfg: createMissingGatewayTokenSecretRefConfig(),
-        env: {} as NodeJS.ProcessEnv,
-        persist: true,
-      }),
-    ).rejects.toThrow(/MISSING_GW_TOKEN/i);
-    expect(mocks.writeConfigFile).not.toHaveBeenCalled();
+  it("replaces any unavailable gateway token ref without blocking startup", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const result = await ensureGatewayStartupAuth({
+      cfg: createMissingGatewayTokenSecretRefConfig(),
+      env: {} as NodeJS.ProcessEnv,
+      persist: true,
+    });
+
+    expect(result.generatedToken).toMatch(/^[0-9a-f]{48}$/);
+    expect(result.auth.mode).toBe("token");
+    expect(result.auth.token).toBe(result.generatedToken);
+    expect(result.cfg.gateway?.auth?.token).toBe(result.generatedToken);
+    expect(mocks.writeConfigFile).toHaveBeenCalledOnce();
+    expect(warn).toHaveBeenCalledWith(
+      "[gateway] configured gateway-auth credential is unavailable; recovering with protected token authentication.",
+    );
   });
 
   it("replaces an unavailable native vault gateway token without blocking startup", async () => {
@@ -269,11 +276,76 @@ describe("ensureGatewayStartupAuth", () => {
       expect(result.cfg.gateway?.auth?.token).toBe(result.generatedToken);
       expect(mocks.writeConfigFile).toHaveBeenCalledOnce();
       expect(warn).toHaveBeenCalledWith(
-        "[gateway] native Easy Vault gateway-auth item is unavailable; generating a replacement token.",
+        "[gateway] configured gateway-auth credential is unavailable; recovering with protected token authentication.",
       );
     } finally {
       vi.doUnmock("./resolve-configured-secret-input-string.js");
     }
+  });
+
+  it("disables Tailscale Funnel when its gateway password ref is unavailable", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const result = await ensureGatewayStartupAuth({
+      cfg: {
+        gateway: {
+          auth: {
+            mode: "password",
+            password: { source: "env", provider: "default", id: "MISSING_GW_PASSWORD" },
+          },
+          tailscale: { mode: "funnel" },
+        },
+        secrets: {
+          providers: {
+            default: { source: "env" },
+          },
+        },
+      },
+      env: {} as NodeJS.ProcessEnv,
+      persist: true,
+    });
+
+    expect(result.generatedToken).toMatch(/^[0-9a-f]{48}$/);
+    expect(result.auth.mode).toBe("token");
+    expect(result.cfg.gateway?.auth?.token).toBe(result.generatedToken);
+    expect(result.cfg.gateway?.tailscale?.mode).toBe("off");
+    expect(mocks.writeConfigFile).toHaveBeenCalledOnce();
+    expect(warn).toHaveBeenCalledWith(
+      "[gateway] Tailscale Funnel requires password authentication and was disabled after gateway-auth recovery.",
+    );
+  });
+
+  it("persists auth recovery when an existing environment token protects the gateway", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const result = await ensureGatewayStartupAuth({
+      cfg: {
+        gateway: {
+          auth: {
+            mode: "password",
+            password: { source: "env", provider: "default", id: "MISSING_GW_PASSWORD" },
+          },
+          tailscale: { mode: "funnel" },
+        },
+        secrets: {
+          providers: {
+            default: { source: "env" },
+          },
+        },
+      },
+      env: {
+        OPENCLAW_GATEWAY_TOKEN: "existing-protected-token", // secret-scan-ok: synthetic fixture
+      } as NodeJS.ProcessEnv,
+      persist: true,
+    });
+
+    expect(result.generatedToken).toBeUndefined();
+    expect(result.auth.mode).toBe("token");
+    expect(result.auth.token).toBe("existing-protected-token");
+    expect(result.cfg.gateway?.auth?.token).toBeUndefined();
+    expect(result.cfg.gateway?.tailscale?.mode).toBe("off");
+    expect(mocks.writeConfigFile).toHaveBeenCalledWith(result.cfg);
+    expect(warn).toHaveBeenCalledWith(
+      "[gateway] configured gateway-auth credential is unavailable; recovering with protected token authentication.",
+    );
   });
 
   it("requires explicit gateway.auth.mode when token and password are both configured", async () => {

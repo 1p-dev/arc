@@ -657,6 +657,7 @@ describe("runtime web tools resolution", () => {
     });
     expect(metadata.search.selectedProvider).toBe("gemini");
     expect(metadata.search.selectedProviderKeySource).toBe("missing");
+    expect(readProviderKey(resolvedConfig, "gemini")).toBeUndefined();
     expect(context.warnings).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
@@ -817,7 +818,7 @@ describe("runtime web tools resolution", () => {
     expect(resolvedConfig.tools?.web?.fetch?.firecrawl?.apiKey).not.toBe("must-not-be-used");
   });
 
-  it("fails fast when active Firecrawl SecretRef is unresolved with no fallback", async () => {
+  it("disables Firecrawl when its active SecretRef is unresolved with no fallback", async () => {
     const sourceConfig = asConfig({
       tools: {
         web: {
@@ -835,13 +836,14 @@ describe("runtime web tools resolution", () => {
       env: {},
     });
 
-    await expect(
-      resolveRuntimeWebTools({
-        sourceConfig,
-        resolvedConfig,
-        context,
-      }),
-    ).rejects.toThrow("[WEB_FETCH_FIRECRAWL_KEY_UNRESOLVED_NO_FALLBACK]");
+    const metadata = await resolveRuntimeWebTools({
+      sourceConfig,
+      resolvedConfig,
+      context,
+    });
+
+    expect(metadata.fetch.firecrawl.apiKeySource).toBe("missing");
+    expect(resolvedConfig.tools?.web?.fetch?.firecrawl?.apiKey).toBeUndefined();
     expect(context.warnings).toEqual(
       expect.arrayContaining([
         expect.objectContaining({

@@ -18,23 +18,18 @@ import {
   collectCommandSecretAssignmentsFromSnapshot,
   type CommandSecretAssignment,
 } from "./command-config.js";
-import { resolveSecretRefValue, resolveSecretRefValues } from "./resolve.js";
+import { describeSafeSecretResolutionError, resolveSecretRefValue } from "./resolve.js";
 import { collectAuthStoreAssignments } from "./runtime-auth-collectors.js";
 import { collectConfigAssignments } from "./runtime-config-collectors.js";
 import {
-  applyResolvedAssignments,
   createResolverContext,
   isNativeEasyVaultRef,
-  isOptionalSecretAssignmentPath,
   pushWarning,
   type SecretResolverWarning,
 } from "./runtime-shared.js";
 import { resolveRuntimeWebTools, type RuntimeWebToolsMetadata } from "./runtime-web-tools.js";
 import { assertExpectedResolvedSecretValue } from "./secret-value.js";
-import {
-  createVaultResolverForSecretPath,
-  vaultConsumerForSecretPath,
-} from "./vault-resolution.js";
+import { createVaultResolverForSecretPath } from "./vault-resolution.js";
 
 export type { SecretResolverWarning } from "./runtime-shared.js";
 
@@ -140,7 +135,7 @@ function mergeSecretsRuntimeEnv(
   return merged;
 }
 
-async function resolveNativeVaultAssignmentOrDisable(params: {
+async function resolveAssignmentOrDisable(params: {
   assignment: import("./runtime-shared.js").SecretAssignment;
   sourceConfig: OpenClawConfig;
   context: ReturnType<typeof createResolverContext>;
@@ -165,16 +160,30 @@ async function resolveNativeVaultAssignmentOrDisable(params: {
           : `${assignment.path} resolved to an unsupported value type.`,
     });
     assignment.apply(value);
-  } catch {
+  } catch (error) {
     const warningPath = assignment.warningPath ?? assignment.path;
     assignment.disable?.();
     if (!assignment.disable) {
       assignment.apply(undefined);
     }
+    const nativeVaultRef = isNativeEasyVaultRef(assignment.ref);
+    const modelProvider = assignment.path.startsWith("models.providers.");
+    const channel = assignment.path.startsWith("channels.");
+    const code = nativeVaultRef
+      ? "NATIVE_VAULT_REF_UNRESOLVED_DISABLED"
+      : modelProvider
+        ? "MODEL_PROVIDER_SECRET_UNRESOLVED_DISABLED"
+        : channel
+          ? "CHANNEL_SECRET_UNRESOLVED_DISABLED"
+          : "SECRET_UNRESOLVED_DISABLED";
+    const consumer = modelProvider ? "model-provider" : channel ? "channel" : "runtime consumer";
+    const safeDetail = describeSafeSecretResolutionError(error);
     pushWarning(context, {
-      code: "NATIVE_VAULT_REF_UNRESOLVED_DISABLED",
+      code,
       path: warningPath,
-      message: `${warningPath}: native Easy Vault item is unavailable; this runtime consumer is disabled until the item is restored.`,
+      message: nativeVaultRef
+        ? `${warningPath}: native Easy Vault item is unavailable; this runtime consumer is disabled until the item is restored.`
+        : `${warningPath}: credential is unavailable; this ${consumer} is disabled until the credential is restored.${safeDetail ? ` ${safeDetail}` : ""}`,
     });
   }
 }
@@ -220,93 +229,10 @@ export async function prepareSecretsRuntimeSnapshot(params: {
     authStores.push({ agentDir, store });
   }
 
-  // Channel and model-provider secrets degrade instead of bricking boot: a
-  // missing integration credential disables only that surface. Other source
-  // types stay fail-closed, except native Vault refs handled independently below.
+  // Every configured credential resolves independently. A missing or unreadable
+  // credential disables only its runtime consumer and must never brick boot.
   for (const assignment of context.assignments) {
-    if (isOptionalSecretAssignmentPath(assignment.path)) {
-      assignment.optional = true;
-    }
-  }
-  const requiredAssignments = context.assignments.filter((assignment) => !assignment.optional);
-  const optionalAssignments = context.assignments.filter((assignment) => assignment.optional);
-
-  // A missing native Vault item is a local configuration problem, not a reason
-  // to take down the entire gateway. Resolve it independently so only that
-  // runtime consumer is disabled; it never falls back to a legacy source.
-  const nativeVaultAssignments = requiredAssignments.filter((assignment) =>
-    isNativeEasyVaultRef(assignment.ref),
-  );
-  const remainingRequiredAssignments = requiredAssignments.filter(
-    (assignment) => !isNativeEasyVaultRef(assignment.ref),
-  );
-
-  if (remainingRequiredAssignments.length > 0) {
-    const assignmentsByConsumer = new Map<string, typeof remainingRequiredAssignments>();
-    for (const assignment of remainingRequiredAssignments) {
-      const consumer = assignment.vaultConsumer ?? vaultConsumerForSecretPath(assignment.path);
-      const group = assignmentsByConsumer.get(consumer) ?? [];
-      group.push(assignment);
-      assignmentsByConsumer.set(consumer, group);
-    }
-    for (const [consumer, assignments] of assignmentsByConsumer) {
-      const refs = assignments.map((assignment) => assignment.ref);
-      const resolved = await resolveSecretRefValues(refs, {
-        config: sourceConfig,
-        env: context.env,
-        cache: context.cache,
-        vaultResolver: createVaultResolverForSecretPath({
-          path: assignments[0].path,
-          consumer,
-          purpose: `resolve ${assignments.length} runtime secret assignment${assignments.length === 1 ? "" : "s"}`,
-        }),
-      });
-      applyResolvedAssignments({ assignments, resolved });
-    }
-  }
-
-  for (const assignment of nativeVaultAssignments) {
-    await resolveNativeVaultAssignmentOrDisable({ assignment, sourceConfig, context });
-  }
-
-  // Optional integration secrets resolve one ref at a time so a single missing
-  // credential degrades just that surface rather than the whole batch. Mirrors
-  // the graceful downgrade already used for web-tool keys (runtime-web-tools.ts).
-  for (const assignment of optionalAssignments) {
-    try {
-      const value = await resolveSecretRefValue(assignment.ref, {
-        config: sourceConfig,
-        env: context.env,
-        cache: context.cache,
-        vaultResolver: createVaultResolverForSecretPath({
-          path: assignment.path,
-          consumer: assignment.vaultConsumer,
-        }),
-      });
-      assertExpectedResolvedSecretValue({
-        value,
-        expected: assignment.expected,
-        errorMessage:
-          assignment.expected === "string"
-            ? `${assignment.path} resolved to a non-string or empty value.`
-            : `${assignment.path} resolved to an unsupported value type.`,
-      });
-      assignment.apply(value);
-    } catch (err) {
-      // Clear the surface so downstream startup sees "no secret" instead of an
-      // unresolved SecretRef object, and record why it degraded.
-      assignment.apply(undefined);
-      const isModelProvider = assignment.path.startsWith("models.providers.");
-      pushWarning(context, {
-        code: isModelProvider
-          ? "MODEL_PROVIDER_SECRET_UNRESOLVED_DISABLED"
-          : "CHANNEL_SECRET_UNRESOLVED_DISABLED",
-        path: assignment.path,
-        message: `${assignment.path}: ${String(
-          err,
-        )} -- ${isModelProvider ? "model-provider" : "channel"} secret unresolved; this surface is disabled until it is provided.`,
-      });
-    }
+    await resolveAssignmentOrDisable({ assignment, sourceConfig, context });
   }
 
   const snapshot = {
