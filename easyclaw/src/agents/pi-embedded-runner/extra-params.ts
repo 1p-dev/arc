@@ -8,6 +8,7 @@ import {
   prepareProviderExtraParams as prepareProviderExtraParamsRuntime,
   wrapProviderStreamFn as wrapProviderStreamFnRuntime,
 } from "../../plugins/provider-runtime.js";
+import { isTestHarnessAnthropicModel } from "../test-harness/catalog.js";
 import {
   createAnthropicBetaHeadersWrapper,
   createBedrockNoCacheWrapper,
@@ -315,7 +316,7 @@ export function applyExtraParamsToAgent(
   const providerWrapperHandled =
     pluginWrappedStreamFn !== undefined && pluginWrappedStreamFn !== providerStreamBase;
 
-  if (provider === "anthropic") {
+  if (provider === "anthropic" || isTestHarnessAnthropicModel(provider, modelId)) {
     // Catalogue params stay provider-native. Anthropic owns cache_control;
     // absent native params leave pi-ai's default prompt caching enabled.
     agent.streamFn = createAnthropicNativeCacheControlWrapper(agent.streamFn, effectiveExtraParams);

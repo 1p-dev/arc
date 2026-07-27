@@ -9,6 +9,7 @@ import { ensureAuthProfileStore } from "./auth-profiles.js";
 import { resolvePiCredentialMapFromStore, type PiCredentialMap } from "./pi-auth-credentials.js";
 import { getDiscoveredModels, maybeRefreshProviderDiscovery } from "./providers/discovery-cache.js";
 import { readProviders } from "./providers/store.js";
+import { registerTestHarnessProvider } from "./test-harness/registry.js";
 
 export { ModelRegistry };
 
@@ -338,10 +339,12 @@ function registerDiscoveredProviders(registry: Pick<ModelRegistry, "registerProv
 //               picker via this SAME function, then overlays curated display
 //               metadata. (It used to build a bare `new ModelRegistry(...)`,
 //               which is why custom-discovered providers were invisible.)
-// Models therefore come from exactly two registrations below -- curated
-// (curated-models.ts) + custom-URL discovered (providers store + discovery
-// cache). Do NOT add a third source, a display-only registry, or a per-provider
-// catalog hook; that fragmentation is what the model-system v2 unification removed.
+// Production models therefore come from exactly two registrations below --
+// curated (curated-models.ts) + custom-URL discovered (providers store +
+// discovery cache). The explicitly gated easy-test-harness registration is a
+// dev-only fixture on this same registry path. Do NOT add a display-only
+// registry or per-provider catalog hook; that fragmentation is what the
+// model-system v2 unification removed.
 export async function discoverModels(
   credentials: AuthProfilesCredentialStore, // secret-scan-ok: type annotation only
   agentDir: string,
@@ -361,6 +364,18 @@ export async function discoverModels(
   // config rows win resolution first. Fail-open inside the helper. google and
   // cloud-ollama register only when a real credential exists (stage 5 gate).
   registerCuratedProviders(registry, resolveCuratedProviderGates(agentDir));
+  // Dev-only protocol harness. It is a gateway-owned registration rather than
+  // an openclaw.json row, and is absent unless its explicit environment gate is
+  // enabled. All three shipped wire adapters share one loopback server.
+  try {
+    registerTestHarnessProvider(registry);
+  } catch (err) {
+    console.error(
+      `[test-harness] provider registration failed: ${
+        err instanceof Error ? err.message : String(err)
+      }`,
+    );
+  }
   // Register custom-URL providers' discovered models from the cache (step 6), so
   // their models resolve after the connection scrub removes them from config.
   registerDiscoveredProviders(registry);

@@ -113,6 +113,7 @@ import { finalizeSystemMessagesForModel } from "../../system-message-context.js"
 import { buildSystemPromptParams } from "../../system-prompt-params.js";
 import { buildSystemPromptReport } from "../../system-prompt-report.js";
 import { drainPendingTeamChatPostsIntoSessionManager } from "../../team-chat/post-delivery.js";
+import { createTestHarnessContextWrapper } from "../../test-harness/stream-wrapper.js";
 import { sanitizeToolCallIdsForCloudCodeAssist } from "../../tool-call-id.js";
 import { resolveEffectiveToolFsWorkspaceOnly } from "../../tool-fs-policy.js";
 import { isOwnerOnlyToolName, normalizeToolName } from "../../tool-policy.js";
@@ -2749,6 +2750,14 @@ export async function runEmbeddedAttempt(
         params.thinkLevel,
         sessionAgentId,
         effectiveWorkspace,
+      );
+
+      // The loopback harness control plane scripts and captures by real gateway
+      // session/run identifiers. Attach them out of band so test directives do
+      // not need to pollute user messages or transcripts.
+      activeSession.agent.streamFunction = createTestHarnessContextWrapper(
+        activeSession.agent.streamFunction,
+        { sessionKey: params.sessionKey, runId: params.runId },
       );
 
       if (cacheTrace) {

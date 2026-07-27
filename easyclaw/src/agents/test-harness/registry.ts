@@ -1,0 +1,98 @@
+import type { ModelRegistry } from "@earendil-works/pi-coding-agent";
+import {
+  TEST_HARNESS_MODELS,
+  TEST_HARNESS_PROVIDER_ID,
+  isTestHarnessProviderEnabled,
+  resolveTestHarnessPort,
+  testHarnessBaseUrl,
+} from "./catalog.js";
+import { createTestHarnessServer, type TestHarnessServerHandle } from "./server.js";
+
+type ProviderConfigInput = Parameters<ModelRegistry["registerProvider"]>[1];
+
+const INERT_TEST_HARNESS_API_KEY = "easy-test-harness-local"; // secret-scan-ok: inert loopback fixture
+
+interface GlobalHarnessState {
+  handle?: TestHarnessServerHandle;
+  port?: number;
+}
+
+function globalHarnessState(): GlobalHarnessState {
+  const globals = globalThis as typeof globalThis & {
+    __easyTestHarnessProvider?: GlobalHarnessState;
+  };
+  globals.__easyTestHarnessProvider ??= {};
+  return globals.__easyTestHarnessProvider;
+}
+
+export function ensureTestHarnessServerStarted(): TestHarnessServerHandle | undefined {
+  if (!isTestHarnessProviderEnabled()) return undefined;
+  const globals = globalHarnessState();
+  if (globals.handle) return globals.handle;
+
+  const port = resolveTestHarnessPort();
+  const handle = createTestHarnessServer({
+    logger: {
+      info: (message) => console.info(message),
+      warn: (message) => console.warn(message),
+    },
+  });
+  globals.handle = handle;
+  globals.port = port;
+  handle.server.on("error", (error) => {
+    console.warn(
+      `[test-harness] server error on 127.0.0.1:${port}: ${
+        error instanceof Error ? error.message : String(error)
+      }`,
+    );
+  });
+  handle.server.listen(port, "127.0.0.1", () => {
+    console.info(`[test-harness] listening on http://127.0.0.1:${port}`);
+  });
+  handle.server.unref();
+  return handle;
+}
+
+export function registerTestHarnessProvider(
+  registry: Pick<ModelRegistry, "registerProvider">,
+): boolean {
+  if (!isTestHarnessProviderEnabled()) return false;
+  ensureTestHarnessServerStarted();
+  registry.registerProvider(TEST_HARNESS_PROVIDER_ID, buildTestHarnessProviderConfig());
+  return true;
+}
+
+export function buildTestHarnessProviderConfig(
+  port: number = resolveTestHarnessPort(),
+): ProviderConfigInput {
+  const models = TEST_HARNESS_MODELS.map((model) => ({
+    id: model.id,
+    name: model.name,
+    api: model.api,
+    baseUrl: testHarnessBaseUrl(model.api, port),
+    reasoning: false,
+    input: ["text"] as Array<"text">,
+    cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+    contextWindow: model.contextWindow,
+    maxTokens: model.maxTokens, // secret-scan-ok: model output-token limit
+    compat: model.compat,
+  })) as NonNullable<ProviderConfigInput["models"]>;
+  return {
+    name: "Easy Test Harness",
+    baseUrl: testHarnessBaseUrl("openai-completions", port),
+    api: "openai-completions",
+    apiKey: INERT_TEST_HARNESS_API_KEY, // secret-scan-ok: inert loopback fixture
+    models,
+  };
+}
+
+export async function stopTestHarnessServer(): Promise<void> {
+  const globals = globalHarnessState();
+  const server = globals.handle?.server;
+  globals.handle = undefined;
+  globals.port = undefined;
+  if (!server?.listening) return;
+  await new Promise<void>((resolve, reject) => {
+    server.close((error) => (error ? reject(error) : resolve()));
+  });
+}
