@@ -13,7 +13,10 @@ export {
 export {
   CHAT_CATALOGUE_TRANSCRIPT_METADATA_BACKFILL_KEY,
   backfillChatCatalogueTranscriptMetadataOnce,
+  readChatCatalogueTranscriptMetadata,
+  type ChatCatalogueTranscriptMetadata,
   type ChatCatalogueTranscriptMetadataBackfillResult,
+  type ChatCatalogueTranscriptMetadataReadResult,
 } from "../chat-catalog/transcript-metadata-backfill.js";
 export {
   CHAT_TITLE_SOURCES,

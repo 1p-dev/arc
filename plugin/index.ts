@@ -254,15 +254,15 @@ const teamOrchestration = {
         const reasonSummary = result.reasons.slice(0, 8).join(",") || "none";
         if (result.alreadyAttempted) {
           api.logger?.info?.(
-            `[chat-catalogue] transcript metadata backfill v1 previous attempt present: completed=${result.completed} repaired=${result.repaired} skipped=${result.skipped} reasons=${reasonSummary}`,
+            `[chat-catalogue] transcript metadata backfill v1 previous attempt present: completed=${result.completed} repaired=${result.repaired} titlesRestored=${result.titlesRestored} skipped=${result.skipped} reasons=${reasonSummary}`,
           );
         } else if (!result.completed) {
           api.logger?.warn?.(
-            `[chat-catalogue] transcript metadata backfill v1 completed a bounded partial pass: candidates=${result.candidates} scanned=${result.scanned} repaired=${result.repaired} unchanged=${result.unchanged} skipped=${result.skipped} reasons=${reasonSummary}`,
+            `[chat-catalogue] transcript metadata backfill v1 completed a bounded partial pass: candidates=${result.candidates} scanned=${result.scanned} repaired=${result.repaired} titlesRestored=${result.titlesRestored} unchanged=${result.unchanged} skipped=${result.skipped} reasons=${reasonSummary}`,
           );
         } else {
           api.logger?.info?.(
-            `[chat-catalogue] transcript metadata backfill v1 complete: candidates=${result.candidates} scanned=${result.scanned} repaired=${result.repaired} unchanged=${result.unchanged}`,
+            `[chat-catalogue] transcript metadata backfill v1 complete: candidates=${result.candidates} scanned=${result.scanned} repaired=${result.repaired} titlesRestored=${result.titlesRestored} unchanged=${result.unchanged}`,
           );
         }
         if (result.affectedSessionKeys.length > 0) {
