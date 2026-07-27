@@ -1,4 +1,4 @@
-import { Fragment, type ComponentType, type ReactElement, type ReactNode } from "react";
+import { Fragment, useCallback, useRef, type ComponentType, type ReactElement, type ReactNode } from "react";
 import { MoreVertical } from "lucide-react";
 import {
   ContextMenu,
@@ -66,9 +66,19 @@ export function RowActionsContextMenu({
   children: ReactNode;
   onOpenChange?: (open: boolean) => void;
 }) {
+  const openRef = useRef(false);
+  const handleOpenChange = useCallback((open: boolean) => {
+    // Radix can report a cancelled touch gesture as `false` even though the
+    // context menu never opened. Forward only real transitions so row-level
+    // post-close guards do not swallow the tap that follows that cancellation.
+    if (open === openRef.current) return;
+    openRef.current = open;
+    onOpenChange?.(open);
+  }, [onOpenChange]);
+
   if (items.length === 0) return <>{children}</>;
   return (
-    <ContextMenu onOpenChange={onOpenChange}>
+    <ContextMenu onOpenChange={handleOpenChange}>
       <ContextMenuTrigger asChild>{children}</ContextMenuTrigger>
       <ContextMenuContent className="w-44">
         {items.map((action) => (
