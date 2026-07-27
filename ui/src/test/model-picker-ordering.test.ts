@@ -36,11 +36,11 @@ describe("ModelPickerModal ordering", () => {
     expect(sorted).toEqual(["claude-opus-5", "claude-opus-4-8"]);
   });
 
-  it("keeps tier grouping (Fable > Opus > Sonnet) with newest-first inside a tier", () => {
+  it("places Fable after Opus 5 and before Opus 4.8", () => {
     const sorted = sortModels([OPUS_4_8, SONNET_5, OPUS_5, FABLE_5]).map((m) => m.id);
     expect(sorted).toEqual([
-      "claude-fable-5", // Mythos tier leads
       "claude-opus-5", // Opus tier, newest first
+      "claude-fable-5",
       "claude-opus-4-8",
       "claude-sonnet-5", // Sonnet tier below Opus
     ]);

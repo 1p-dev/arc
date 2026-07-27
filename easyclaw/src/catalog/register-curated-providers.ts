@@ -21,7 +21,7 @@
 // non-curated built-ins via the easy-models suppress hooks. Off-menu pins are
 // healed by model-routing-check and the model-fallback chain.
 
-import type { ModelRegistry as PiModelRegistry } from "@mariozechner/pi-coding-agent";
+import type { ModelRegistry as PiModelRegistry } from "@earendil-works/pi-coding-agent";
 import { CURATED, toModelDefinition, type CuratedModel } from "./curated-models.js";
 
 type ProviderConfigInput = Parameters<PiModelRegistry["registerProvider"]>[1];
@@ -185,6 +185,10 @@ function toRegistryModels(
         cost: def.cost,
         contextWindow: def.contextWindow,
         maxTokens: def.maxTokens,
+        // Wire-level compat overrides (e.g. supportsToolSearch on gpt-5.4+):
+        // provider-composer spreads the definition onto the composed model, so
+        // this lands on pi-ai Model.compat for dispatch.
+        compat: def.compat,
       };
     }) as NonNullable<ProviderConfigInput["models"]>;
 }

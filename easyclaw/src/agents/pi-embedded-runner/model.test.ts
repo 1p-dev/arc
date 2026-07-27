@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { discoverModels } from "../pi-model-discovery.js";
+import { discoverModels, type DiscoveredModelRegistry } from "../pi-model-discovery.js";
 import { createProviderRuntimeTestMock } from "./model.provider-runtime.test-support.js";
 
 vi.mock("../pi-model-discovery.js", () => ({
@@ -66,7 +66,11 @@ function resolveModelForTest(
   const resolvedAgentDir = agentDir ?? "/tmp/agent";
   return resolveModel(provider, modelId, agentDir, cfg, {
     authStorage: { mocked: true } as never,
-    modelRegistry: discoverModels({ mocked: true } as never, resolvedAgentDir),
+    // The mocked discoverModels returns the registry object synchronously.
+    modelRegistry: discoverModels(
+      { mocked: true } as never,
+      resolvedAgentDir,
+    ) as unknown as DiscoveredModelRegistry,
     runtimeHooks: createRuntimeHooks(),
   });
 }
@@ -81,7 +85,11 @@ function resolveModelAsyncForTest(
   const resolvedAgentDir = agentDir ?? "/tmp/agent";
   return resolveModelAsync(provider, modelId, agentDir, cfg, {
     authStorage: { mocked: true } as never,
-    modelRegistry: discoverModels({ mocked: true } as never, resolvedAgentDir),
+    // The mocked discoverModels returns the registry object synchronously.
+    modelRegistry: discoverModels(
+      { mocked: true } as never,
+      resolvedAgentDir,
+    ) as unknown as DiscoveredModelRegistry,
     ...options,
     runtimeHooks: createRuntimeHooks(),
   });

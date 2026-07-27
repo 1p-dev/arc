@@ -105,15 +105,18 @@ describe("models tool switching", () => {
     };
   });
 
+  // The unfiltered list only shows CONNECTED providers (none in this mock);
+  // a provider filter reaches the catalogue, and format:"full" keeps the
+  // per-model effort objects these assertions inspect.
   it("reveals each model's supported thinking levels", async () => {
-    const result = await run({ action: "list" });
+    const result = await run({ action: "list", provider: "anthropic", format: "full" });
     const providers = result.providers as Array<{ models: Array<{ effort?: { levels?: string[] } }> }>;
 
     expect(providers[0]?.models[0]?.effort?.levels).toEqual(["low", "medium", "high", "max"]);
   });
 
   it("reports configured model defaults and the current effort provenance", async () => {
-    const result = await run({ action: "list" });
+    const result = await run({ action: "list", provider: "anthropic", format: "full" });
     const providers = result.providers as Array<{
       models: Array<{ id: string; configuredEffort?: string }>;
     }>;

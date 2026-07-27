@@ -3,6 +3,7 @@ import { stripEnvelope } from "../shared/chat-envelope.js";
 import { __testing, setActiveEmbeddedRun } from "./pi-embedded-runner/runs.js";
 import { __testingPendingSteers, notifyMidTurnSteerDrained } from "./steering-pending.js";
 import {
+  buildMidTurnInterSessionHeader,
   buildMidTurnSteeringPromptSection,
   formatMidTurnSteerText,
   MID_TURN_RUNTIME_HEADER,
@@ -42,6 +43,33 @@ describe("mid-turn steering", () => {
   it("wraps runtime text with the runtime header", () => {
     const wrapped = formatMidTurnSteerText("task finished", "runtime");
     expect(wrapped).toBe(`${MID_TURN_RUNTIME_HEADER}\n\ntask finished`);
+  });
+
+  it("wraps inter-session text with a named non-user header", () => {
+    const wrapped = formatMidTurnSteerText("answer ready", "inter_session", "researcher");
+    expect(wrapped).toBe(`${buildMidTurnInterSessionHeader("researcher")}\n\nanswer ready`);
+    expect(wrapped).toContain('from agent "researcher"');
+    expect(wrapped).toContain("not user speech");
+    expect(wrapped).not.toContain("the user sent this");
+  });
+
+  it("derives an inter-session sender label from provenance without team-chat metadata", () => {
+    const steerCustom = vi.fn((message) => ({ role: "custom", ...message }));
+    setActiveEmbeddedRun("session-provenance", createRunHandle({ steerCustom }));
+
+    expect(
+      steerIntoActiveRun("session-provenance", "answer ready", {
+        source: "inter_session",
+        inputProvenance: {
+          kind: "inter_session",
+          sourceSessionKey: "agent:researcher:subagent:worker",
+        },
+      }),
+    ).toBe(true);
+
+    expect(steerCustom.mock.calls[0]?.[0].content).toContain(
+      '[Mid-turn message from agent "researcher"',
+    );
   });
 
   it("reply-to-message: user steers carry clean display text on the pi-owned custom record", () => {
@@ -112,6 +140,7 @@ describe("mid-turn steering", () => {
 
     expect(
       steerIntoActiveRun("session-team-chat", "Finished answer", {
+        source: "inter_session",
         displayText: "Finished answer",
         inputProvenance: {
           kind: "inter_session",
@@ -124,14 +153,20 @@ describe("mid-turn steering", () => {
 
     const message = steerCustom.mock.calls[0]?.[0];
     expect(message.details).toMatchObject({
+      source: "inter_session",
       displayText: "Finished answer",
       teamChat,
       inputProvenance: { kind: "inter_session", sourceTool: "oc_agent_chat" },
     });
     expect(message.content).toContain(
+      '[Mid-turn message from agent "researcher" — it arrived while you were working;',
+    );
+    expect(message.content).toContain(
       '[Team chat: message from agent "researcher", not the operator]',
     );
-    expect(message.content).toContain("[thread=thread-1 run=run-1]");
+    expect(message.content).toContain("[thread=thread-1 fromSessionKey=agent:researcher:main]");
+    expect(message.content).not.toContain("the user sent this");
+    expect(__testingPendingSteers.size()).toBe(1);
   });
 
   it("steers a typed system entry without losing its transcript metadata", () => {
@@ -192,12 +227,17 @@ describe("mid-turn steering", () => {
     expect(stripEnvelope(formatMidTurnSteerText("internal event", "runtime"))).toBe(
       "internal event",
     );
+    expect(
+      stripEnvelope(formatMidTurnSteerText("agent answer", "inter_session", "researcher")),
+    ).toBe("agent answer");
   });
 
-  it("prompt section names both markers", () => {
+  it("prompt section distinguishes user, inter-session, and runtime markers", () => {
     const section = buildMidTurnSteeringPromptSection().join("\n");
     expect(section).toContain("## Mid-turn messages");
-    expect(section).toContain("[Mid-turn message");
+    expect(section).toContain("[Mid-turn message —");
+    expect(section).toContain("[Mid-turn message from");
+    expect(section).toContain("teammate context, not user speech");
     expect(section).toContain("[Mid-turn runtime event");
   });
 });

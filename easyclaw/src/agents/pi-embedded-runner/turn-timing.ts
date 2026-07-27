@@ -22,7 +22,7 @@
 // the gateway method handler and read from the embedded runner, which are
 // different modules in the same process.
 
-import type { StreamFn } from "@mariozechner/pi-agent-core";
+import type { StreamFn } from "@earendil-works/pi-agent-core";
 import { log } from "./logger.js";
 
 type TurnTimingMarks = {

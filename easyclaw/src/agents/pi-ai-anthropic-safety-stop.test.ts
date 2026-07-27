@@ -1,6 +1,16 @@
-import type { Model } from "@mariozechner/pi-ai";
-import { streamAnthropic } from "@mariozechner/pi-ai/anthropic";
+import { existsSync, readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+
+import type { Model } from "@earendil-works/pi-ai";
+import { streamAnthropic } from "@earendil-works/pi-ai/compat";
 import { describe, expect, it } from "vitest";
+
+// Covers the postinstall safety-stop patch (scripts/patch-pi-ai-oauth-urls.mjs):
+// upstream pi 0.8x maps Anthropic `refusal` stops to the raw explanation (or a
+// generic fallback) and legacy `sensitive` stops to an error with no message.
+// The patch restores Easy's pre-0.8x texts, which classification and
+// operator-facing copy rely on. These tests run against the patched
+// node_modules, so they fail if the patch stops applying.
 
 type AnthropicOptions = NonNullable<Parameters<typeof streamAnthropic>[2]>;
 type AnthropicClient = NonNullable<AnthropicOptions["client"]>;
@@ -20,36 +30,60 @@ function buildModel(): Model<"anthropic-messages"> {
   };
 }
 
+function sseEvent(name: string, data: Record<string, unknown>): string {
+  return `event: ${name}\ndata: ${JSON.stringify(data)}\n\n`;
+}
+
+// pi 0.8x consumes `client.messages.create({stream: true}).asResponse()` and
+// parses the SSE body itself (the 0.61-era `messages.stream()` async-iterator
+// transport is gone), so the mock serves a real SSE Response.
 function buildClient(params: {
   stopReason: "refusal" | "sensitive";
   explanation?: string;
 }): AnthropicClient {
-  const event = {
-    type: "message_delta",
-    delta: {
-      stop_reason: params.stopReason,
-      stop_sequence: null,
-      ...(params.stopReason === "refusal"
-        ? {
-            stop_details: params.explanation
-              ? {
-                  type: "refusal",
-                  category: "cyber",
-                  explanation: params.explanation,
-                }
-              : null,
-          }
-        : {}),
-    },
-    usage: { output_tokens: 0 },
-  };
+  const body =
+    sseEvent("message_start", {
+      type: "message_start",
+      message: {
+        id: "msg_test",
+        type: "message",
+        role: "assistant",
+        content: [],
+        model: "claude-fable-5",
+        stop_reason: null,
+        stop_sequence: null,
+        usage: { input_tokens: 1, output_tokens: 0 },
+      },
+    }) +
+    sseEvent("message_delta", {
+      type: "message_delta",
+      delta: {
+        stop_reason: params.stopReason,
+        stop_sequence: null,
+        ...(params.stopReason === "refusal"
+          ? {
+              stop_details: params.explanation
+                ? {
+                    type: "refusal",
+                    category: "cyber",
+                    explanation: params.explanation,
+                  }
+                : null,
+            }
+          : {}),
+      },
+      usage: { output_tokens: 0 },
+    }) +
+    sseEvent("message_stop", { type: "message_stop" });
 
   return {
     messages: {
-      stream: () => ({
-        async *[Symbol.asyncIterator]() {
-          yield event;
-        },
+      create: () => ({
+        asResponse: async () =>
+          new Response(body, {
+            status: 200,
+            headers: { "content-type": "text/event-stream" },
+          }),
       }),
     },
   } as unknown as AnthropicClient;
@@ -95,5 +129,24 @@ describe("pi-ai Anthropic safety stop errors", () => {
     expect(result.errorMessage).toBe(
       "Anthropic blocked the response because its safety filters marked the request as sensitive.",
     );
+  });
+});
+
+// The postinstall entry alone is not enough: the published tarball must ship
+// the script, or production installs silently skip the patch ("|| true"
+// swallows the missing file). That exact failure shipped once, so the
+// publish-side plumbing is pinned here alongside the behavioural contract.
+describe("pi-ai patch packaging", () => {
+  const packageRoot = fileURLToPath(new URL("../..", import.meta.url));
+
+  it("ships and wires the postinstall patch script", () => {
+    const pkg = JSON.parse(readFileSync(`${packageRoot}/package.json`, "utf-8")) as {
+      files: string[];
+      scripts: Record<string, string>;
+    };
+
+    expect(pkg.files).toContain("scripts/patch-pi-ai-oauth-urls.mjs");
+    expect(pkg.scripts.postinstall).toContain("scripts/patch-pi-ai-oauth-urls.mjs");
+    expect(existsSync(`${packageRoot}/scripts/patch-pi-ai-oauth-urls.mjs`)).toBe(true);
   });
 });

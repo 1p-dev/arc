@@ -393,6 +393,8 @@ export type ContextSearchHit = {
   snippet: string;
   sections?: Array<{ range: string; score?: number; snippet?: string }>;
   angle?: number;
+  angles?: number[];
+  query_scores?: Array<{ angle: number; score: number }>;
 };
 
 export type WorkspaceMountPoint = {

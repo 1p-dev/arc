@@ -72,7 +72,7 @@ Each curated row carries, beyond dispatch fields, the metadata that drives selec
 - **`recommended`** — exactly one per provider; the provider's default pick, what the implicit default leads with.
 - **`tokenUsage`** — `low|average|high`, relative cost WITHIN that provider (subscription quota for the subsidised subs — Claude / ChatGPT / xAI / Ollama Cloud — or API dollars otherwise).
 - **`releasedAt` / `tagline` / `description`** — display metadata (picker sort, the one-liner, the expanded detail).
-- **`subscription`** (DERIVED, not a row field) — whether the model is plan-billed on this instance. Computed from provider + connected credential (openai-codex and cloud-ollama always; anthropic/xai only when connected via OAuth subscription; API-key providers never). The `models` tool reports it per row; routing must strongly prefer `subscription: true` models — per-token routes need explicit operator consent.
+- **`subscription`** (DERIVED, not a row field) — whether the model is plan-billed on this instance. Computed from provider + connected credential (openai-codex and cloud-ollama always; anthropic/xai only when connected via OAuth subscription; API-key providers never). The `models` tool reports it per row (the `sub` flag on compact rows, a `subscription` field with `format: "full"`); routing must strongly prefer subscription models — per-token routes need explicit operator consent.
 
 These are fixed in the gateway build (dispatch + display read the same source), so changing a grade or adding a model is a gateway code change + redeploy — NOT something to do on the instance. On the instance you can only READ them (the `models` tool) and route around them.
 

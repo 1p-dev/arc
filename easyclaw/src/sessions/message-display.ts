@@ -1,4 +1,4 @@
-import type { AgentMessage } from "@mariozechner/pi-agent-core";
+import type { AgentMessage } from "@earendil-works/pi-agent-core";
 
 export const INTERNAL_SYSTEM_TURN_DISPLAY_REASON = "internal-system-entry-turn";
 

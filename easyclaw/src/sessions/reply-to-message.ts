@@ -1,4 +1,4 @@
-import type { AgentMessage } from "@mariozechner/pi-agent-core";
+import type { AgentMessage } from "@earendil-works/pi-agent-core";
 
 export function readReplyToMessageFlag(value: unknown): boolean {
   if (!value || typeof value !== "object" || Array.isArray(value)) {

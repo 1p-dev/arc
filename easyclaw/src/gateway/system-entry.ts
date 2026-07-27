@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
-import type { Agent } from "@mariozechner/pi-agent-core";
-import type { SessionManager } from "@mariozechner/pi-coding-agent";
+import type { Agent } from "@earendil-works/pi-agent-core";
+import type { SessionManager } from "@earendil-works/pi-coding-agent";
 import { resolveSessionLane } from "../agents/pi-embedded-runner/lanes.js";
 import {
   ensureSessionTranscriptHeader,
@@ -177,7 +177,9 @@ export function appendSystemEntryToSessionManager(
       ...(params.now !== undefined ? { now: params.now } : {}),
     });
     const appended = params.sessionManager.appendMessage(message);
-    params.agent?.appendMessage(message);
+    if (params.agent) {
+      params.agent.state.messages = [...params.agent.state.messages, message];
+    }
     return {
       ok: true,
       ...(typeof appended === "string" ? { messageId: appended } : {}),

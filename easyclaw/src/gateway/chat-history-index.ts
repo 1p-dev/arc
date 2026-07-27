@@ -47,7 +47,9 @@ import {
   classifyTranscriptSeqEntry,
   readDisplayedMidTurnText,
   readMidTurnClientMessageId,
+  readMidTurnInputProvenance,
   readMidTurnReplyToMessageFlag,
+  readMidTurnTeamChatRecord,
   type TranscriptSeqEntryKind,
 } from "../sessions/transcript-records.js";
 import {
@@ -1660,10 +1662,14 @@ function reconstruct(
   if (projectedMidTurnText) {
     const clientMessageId = readMidTurnClientMessageId(parsed);
     const replyToMessage = readMidTurnReplyToMessageFlag(parsed);
+    const inputProvenance = readMidTurnInputProvenance(parsed);
+    const teamChat = readMidTurnTeamChatRecord(parsed);
     return {
       role: "user",
       content: projectedMidTurnText,
       timestamp: toMs(parsed.timestamp) ?? Date.now(),
+      ...(inputProvenance ? { provenance: inputProvenance } : {}),
+      ...(teamChat ? { teamChat } : {}),
       __openclaw: {
         ...(typeof parsed.id === "string" ? { id: parsed.id } : {}),
         seq,

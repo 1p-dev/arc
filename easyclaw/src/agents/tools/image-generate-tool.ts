@@ -2,12 +2,22 @@ import { Type } from "@sinclair/typebox";
 import type { OpenClawConfig } from "../../config/config.js";
 import { loadConfig } from "../../config/config.js";
 import {
+  describeImageGenerationGeometrySupport,
+  findImageGenerationCapabilityIssue,
+  IMAGE_GENERATION_MAX_COUNT,
+  IMAGE_GENERATION_MAX_INPUT_IMAGES,
+  type ImageGenerationRequestShape,
+} from "../../image-generation/capabilities.js";
+import {
   discoverCustomImageModels,
   isOpenAiCompatibleImageConnection,
 } from "../../image-generation/openai-compatible-provider.js";
+import { getImageGenerationProvider } from "../../image-generation/provider-registry.js";
 import {
   generateImage,
   listRuntimeImageGenerationProviders,
+  resolveImageGenerationSelectionPlan,
+  type ImageGenerationSelectionPlan,
 } from "../../image-generation/runtime.js";
 import type {
   ImageGenerationProvider,
@@ -42,8 +52,8 @@ import {
 } from "./tool-runtime.helpers.js";
 
 const DEFAULT_COUNT = 1;
-const MAX_COUNT = 4;
-const MAX_INPUT_IMAGES = 5;
+const MAX_COUNT = IMAGE_GENERATION_MAX_COUNT;
+const MAX_INPUT_IMAGES = IMAGE_GENERATION_MAX_INPUT_IMAGES;
 const DEFAULT_RESOLUTION: ImageGenerationResolution = "1K";
 const SUPPORTED_ASPECT_RATIOS = new Set([
   "1:1",
@@ -88,19 +98,19 @@ const ImageGenerateToolSchema = Type.Object({
   size: Type.Optional(
     Type.String({
       description:
-        "Optional size hint like 1024x1024, 1536x1024, 1024x1536, 1024x1792, or 1792x1024.",
+        'Optional size hint like 1024x1024, 1536x1024, or 1024x1536. Provider-dependent: openai (and OpenAI-compatible custom endpoints) takes size and does NOT take aspectRatio; google and fal accept size too. Run action="list" for each provider\'s options.',
     }),
   ),
   aspectRatio: Type.Optional(
     Type.String({
       description:
-        "Optional aspect ratio hint: 1:1, 2:3, 3:2, 3:4, 4:3, 4:5, 5:4, 9:16, 16:9, or 21:9.",
+        "Optional aspect ratio hint: 1:1, 2:3, 3:2, 3:4, 4:3, 4:5, 5:4, 9:16, 16:9, or 21:9. Provider-dependent: google, xai, fal and openrouter accept aspectRatio; openai does NOT (use size instead, e.g. 3:2 -> 1536x1024). With no model pinned, a connected provider that supports the requested parameters is selected automatically.",
     }),
   ),
   resolution: Type.Optional(
     Type.String({
       description:
-        "Optional resolution hint: 1K, 2K, or 4K. Useful for Google edit/generation flows.",
+        "Optional resolution hint: 1K, 2K, or 4K. Provider-dependent: google, xai, fal and openrouter accept it; openai does NOT.",
     }),
   ),
   count: Type.Optional(
@@ -113,7 +123,7 @@ const ImageGenerateToolSchema = Type.Object({
   allowFallback: Type.Optional(
     Type.Boolean({
       description:
-        "Default false. When you pin a `model` and it is unavailable, not keyed, or broken, the failure is REPORTED so you (and the user) know the chosen model didn't work -- it is NOT silently swapped for the configured default. Set true ONLY when you explicitly want to allow falling back to the configured default image model if your pinned model fails.",
+        "Default false. When you pin a `model` and it is unavailable, not keyed, or broken, the failure is REPORTED so you (and the user) know the chosen model didn't work -- it is NOT silently swapped for the configured default. Set true ONLY when you explicitly want to allow falling back to the configured default image model (or, when nothing configured is usable, another connected provider) if your pinned model fails.",
     }),
   ),
 });
@@ -165,6 +175,7 @@ export function resolveImageGenerationModelConfigForTool(params: {
   return buildToolModelConfigFromCandidates({
     explicit,
     agentDir: params.agentDir,
+    cfg: params.cfg,
     candidates: resolveImageGenerationModelCandidates(params.cfg),
   });
 }
@@ -263,102 +274,47 @@ function parseImageGenerationModelRef(
   };
 }
 
-function resolveSelectedImageGenerationProvider(params: {
-  config?: OpenClawConfig;
-  imageGenerationModelConfig: ToolModelConfig;
-  modelOverride?: string;
-}): ImageGenerationProvider | undefined {
-  const selectedRef =
-    parseImageGenerationModelRef(params.modelOverride) ??
-    parseImageGenerationModelRef(params.imageGenerationModelConfig.primary);
-  if (!selectedRef) {
-    return undefined;
+function throwOnImageGenerationCapabilityIssue(
+  provider: ImageGenerationProvider,
+  request: ImageGenerationRequestShape,
+): void {
+  const issue = findImageGenerationCapabilityIssue(provider, request);
+  if (issue) {
+    throw new ToolInputError(issue);
   }
-  return listRuntimeImageGenerationProviders({ config: params.config }).find(
-    (provider) =>
-      provider.id === selectedRef.provider ||
-      (provider.aliases ?? []).includes(selectedRef.provider),
-  );
 }
 
-function validateImageGenerationCapabilities(params: {
-  provider: ImageGenerationProvider | undefined;
-  count: number;
-  inputImageCount: number;
-  size?: string;
-  aspectRatio?: string;
-  resolution?: ImageGenerationResolution;
-}) {
-  const provider = params.provider;
-  if (!provider) {
-    return;
-  }
-  const isEdit = params.inputImageCount > 0;
-  const modeCaps = isEdit ? provider.capabilities.edit : provider.capabilities.generate;
-  const geometry = provider.capabilities.geometry;
-  const maxCount = modeCaps.maxCount ?? MAX_COUNT;
-  if (params.count > maxCount) {
-    throw new ToolInputError(
-      `${provider.id} ${isEdit ? "edit" : "generate"} supports at most ${maxCount} output image${maxCount === 1 ? "" : "s"}.`,
-    );
-  }
-
-  if (isEdit) {
-    if (!provider.capabilities.edit.enabled) {
-      throw new ToolInputError(`${provider.id} does not support reference-image edits.`);
-    }
-    const maxInputImages = provider.capabilities.edit.maxInputImages ?? MAX_INPUT_IMAGES;
-    if (params.inputImageCount > maxInputImages) {
-      throw new ToolInputError(
-        `${provider.id} edit supports at most ${maxInputImages} reference image${maxInputImages === 1 ? "" : "s"}.`,
-      );
-    }
-  }
-
-  if (params.size) {
-    if (!modeCaps.supportsSize) {
-      throw new ToolInputError(
-        `${provider.id} ${isEdit ? "edit" : "generate"} does not support size overrides.`,
-      );
-    }
-    if ((geometry?.sizes?.length ?? 0) > 0 && !geometry?.sizes?.includes(params.size)) {
-      throw new ToolInputError(
-        `${provider.id} ${isEdit ? "edit" : "generate"} size must be one of ${geometry?.sizes?.join(", ")}.`,
-      );
-    }
-  }
-
-  if (params.aspectRatio) {
-    if (!modeCaps.supportsAspectRatio) {
-      throw new ToolInputError(
-        `${provider.id} ${isEdit ? "edit" : "generate"} does not support aspectRatio overrides.`,
-      );
-    }
-    if (
-      (geometry?.aspectRatios?.length ?? 0) > 0 &&
-      !geometry?.aspectRatios?.includes(params.aspectRatio)
-    ) {
-      throw new ToolInputError(
-        `${provider.id} ${isEdit ? "edit" : "generate"} aspectRatio must be one of ${geometry?.aspectRatios?.join(", ")}.`,
-      );
-    }
-  }
-
-  if (params.resolution) {
-    if (!modeCaps.supportsResolution) {
-      throw new ToolInputError(
-        `${provider.id} ${isEdit ? "edit" : "generate"} does not support resolution overrides.`,
-      );
-    }
-    if (
-      (geometry?.resolutions?.length ?? 0) > 0 &&
-      !geometry?.resolutions?.includes(params.resolution)
-    ) {
-      throw new ToolInputError(
-        `${provider.id} ${isEdit ? "edit" : "generate"} resolution must be one of ${geometry?.resolutions?.join("/")}.`,
-      );
-    }
-  }
+/**
+ * Error for "some provider is connected, but none supports these parameters".
+ * Leads with a connected provider's exact capability issue, then says what the
+ * connected providers DO support so the caller can adjust (e.g. swap
+ * aspectRatio for a size on openai) or connect a capable provider.
+ */
+function buildUnsupportedParamsMessage(params: {
+  selection: ImageGenerationSelectionPlan;
+  cfg: OpenClawConfig;
+  request: ImageGenerationRequestShape;
+}): string {
+  const { selection } = params;
+  const connected = new Set(selection.connectedProviders);
+  const issues = selection.excluded.filter((entry) => entry.reason === "unsupported-params");
+  const lead = issues.find((entry) => connected.has(entry.provider)) ?? issues[0];
+  const supportSummaries = selection.connectedProviders
+    .map((providerId) => {
+      const provider = getImageGenerationProvider(providerId, params.cfg);
+      return provider
+        ? `${providerId} supports ${describeImageGenerationGeometrySupport(provider, params.request)}`
+        : undefined;
+    })
+    .filter((entry): entry is string => Boolean(entry))
+    .slice(0, 4);
+  return [
+    lead?.detail ?? "No connected image provider supports the requested parameters.",
+    ...(supportSummaries.length > 0
+      ? [`Connected providers: ${supportSummaries.join("; ")}.`]
+      : []),
+    'Adjust the parameters, pin a capable `model`, or connect a capable provider with the `providers` tool (see action="list").',
+  ].join(" ");
 }
 
 type ImageGenerateSandboxConfig = {
@@ -556,7 +512,7 @@ export function createImageGenerateTool(options?: {
     label: "Image Generation",
     name: "image_generate",
     description:
-      'Generate new images or edit reference images with the configured or inferred image-generation model. Set agents.defaults.imageGenerationModel.primary to pick a provider/model. If you want openai/*, google/*, fal/*, or another provider, configure that provider auth/API key first. Use action="list" to inspect available providers, models, and auth hints. Generated images are delivered automatically from the tool result as MEDIA paths.',
+      'Generate new images or edit reference images with the configured or inferred image-generation model. Set agents.defaults.imageGenerationModel.primary to pick a provider/model. If you want openai/*, google/*, fal/*, or another provider, configure that provider auth/API key first. Parameter support varies by provider (openai takes size; google/xai/fal/openrouter take aspectRatio and resolution); with no `model` pinned, a connected provider that supports the requested parameters is selected automatically. Use action="list" to inspect available providers, models, capabilities, and auth hints. Generated images are delivered automatically from the tool result as MEDIA paths.',
     parameters: ImageGenerateToolSchema,
     execute: async (_toolCallId, args) => {
       const params = args as Record<string, unknown>;
@@ -569,7 +525,11 @@ export function createImageGenerateTool(options?: {
             ...(provider.defaultModel ? { defaultModel: provider.defaultModel } : {}),
             models: provider.models ?? (provider.defaultModel ? [provider.defaultModel] : []),
             authEnvVars: getImageGenerationProviderAuthEnvVars(provider.id),
-            connected: hasAuthForProvider({ provider: provider.id, agentDir: options?.agentDir }),
+            connected: hasAuthForProvider({
+              provider: provider.id,
+              agentDir: options?.agentDir,
+              cfg: effectiveCfg,
+            }),
             capabilities: provider.capabilities,
           }),
         );
@@ -719,19 +679,64 @@ export function createImageGenerateTool(options?: {
           : inputImages.length > 0
             ? await inferResolutionFromInputImages(inputImages)
             : undefined);
-      const selectedProvider = resolveSelectedImageGenerationProvider({
-        config: effectiveCfg,
-        imageGenerationModelConfig,
-        modelOverride: model,
-      });
-      validateImageGenerationCapabilities({
-        provider: selectedProvider,
+      const resolutionInferred = Boolean(resolution) && !explicitResolution;
+      const request: ImageGenerationRequestShape = {
         count,
         inputImageCount: inputImages.length,
-        size,
-        aspectRatio,
-        resolution,
+        ...(size ? { size } : {}),
+        ...(aspectRatio ? { aspectRatio } : {}),
+        ...(resolution ? { resolution } : {}),
+      };
+      // Inferred resolution (derived from reference images, not requested by
+      // the caller) is passed to the serving provider but must not narrow the
+      // candidate set -- a provider without resolution support stays eligible.
+      const planRequest: ImageGenerationRequestShape = resolutionInferred
+        ? {
+            count,
+            inputImageCount: inputImages.length,
+            ...(size ? { size } : {}),
+            ...(aspectRatio ? { aspectRatio } : {}),
+          }
+        : request;
+      // Establish that a usable provider exists BEFORE validating
+      // provider-specific parameter support: a caller must never have to fix a
+      // parameter in order to discover a missing credential.
+      const selection = resolveImageGenerationSelectionPlan({
+        cfg: effectiveCfg,
+        agentDir: options?.agentDir,
+        modelOverride: model,
+        allowFallback,
+        request: planRequest,
       });
+      if (selection.pinned) {
+        // Pinned without fallback: parameters are validated only when the
+        // pinned provider has a credential; otherwise skip straight to the
+        // runtime so the credential problem (not a parameter) is the reported
+        // failure, and the pinned model is never silently substituted.
+        const pinnedRef = parseImageGenerationModelRef(model);
+        const pinnedProvider = pinnedRef
+          ? getImageGenerationProvider(pinnedRef.provider, effectiveCfg)
+          : undefined;
+        if (
+          pinnedProvider &&
+          hasAuthForProvider({
+            provider: pinnedProvider.id,
+            agentDir: options?.agentDir,
+            cfg: effectiveCfg,
+          })
+        ) {
+          throwOnImageGenerationCapabilityIssue(pinnedProvider, request);
+        }
+      } else if (selection.candidates.length === 0) {
+        if (selection.connectedProviders.length === 0) {
+          // No provider has a usable key: report the credential problem, never
+          // a parameter error.
+          return buildImageGenerationUnconfiguredResult(effectiveCfg);
+        }
+        throw new ToolInputError(
+          buildUnsupportedParamsMessage({ selection, cfg: effectiveCfg, request: planRequest }),
+        );
+      }
 
       const result = await generateImage({
         cfg: effectiveCfg,
@@ -742,6 +747,7 @@ export function createImageGenerateTool(options?: {
         size,
         aspectRatio,
         resolution,
+        ...(resolutionInferred ? { resolutionInferred: true } : {}),
         count,
         inputImages,
       });
@@ -794,6 +800,19 @@ export function createImageGenerateTool(options?: {
           ...(size ? { size } : {}),
           ...(aspectRatio ? { aspectRatio } : {}),
           ...(filename ? { filename } : {}),
+          selection: {
+            pinned: selection.pinned,
+            candidates: selection.candidates.map((entry) => `${entry.provider}/${entry.model}`),
+            ...(selection.excluded.length > 0
+              ? {
+                  excluded: selection.excluded.map((entry) => ({
+                    ref: `${entry.provider}/${entry.model}`,
+                    reason: entry.reason,
+                    detail: entry.detail,
+                  })),
+                }
+              : {}),
+          },
           attempts: result.attempts,
           metadata: result.metadata,
           ...(revisedPrompts.length > 0 ? { revisedPrompts } : {}),

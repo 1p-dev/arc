@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { closeSync, fstatSync, openSync, readFileSync, readSync, statSync } from "node:fs";
 import path from "node:path";
-import type { SessionEntry, SessionManager } from "@mariozechner/pi-coding-agent";
+import type { SessionEntry, SessionManager } from "@earendil-works/pi-coding-agent";
 import {
   getSessionTranscriptMutationCursor,
   invalidateSessionTranscriptMutation,

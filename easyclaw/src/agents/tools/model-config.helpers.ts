@@ -4,9 +4,8 @@ import {
   resolveAgentModelPrimaryValue,
 } from "../../config/model-input.js";
 import type { AgentModelConfig } from "../../config/types.agents-shared.js";
-import { ensureAuthProfileStore, listProfilesForProvider } from "../auth-profiles.js";
 import { DEFAULT_MODEL, DEFAULT_PROVIDER } from "../defaults.js";
-import { resolveEnvApiKey } from "../model-auth.js";
+import { hasStaticProviderAuth } from "../model-auth.js";
 import { resolveConfiguredModelRef } from "../model-selection.js";
 
 export type ToolModelConfig = { primary?: string; fallbacks?: string[] };
@@ -29,18 +28,12 @@ export function resolveDefaultModelRef(cfg?: OpenClawConfig): { provider: string
   return { provider: DEFAULT_PROVIDER, model: DEFAULT_MODEL };
 }
 
-export function hasAuthForProvider(params: { provider: string; agentDir?: string }): boolean {
-  if (resolveEnvApiKey(params.provider)?.apiKey) {
-    return true;
-  }
-  const agentDir = params.agentDir?.trim();
-  if (!agentDir) {
-    return false;
-  }
-  const store = ensureAuthProfileStore(agentDir, {
-    allowKeychainPrompt: false,
-  });
-  return listProfilesForProvider(store, params.provider).length > 0;
+export function hasAuthForProvider(params: {
+  provider: string;
+  agentDir?: string;
+  cfg?: OpenClawConfig;
+}): boolean {
+  return hasStaticProviderAuth(params);
 }
 
 export function coerceToolModelConfig(model?: AgentModelConfig): ToolModelConfig {
@@ -55,6 +48,7 @@ export function coerceToolModelConfig(model?: AgentModelConfig): ToolModelConfig
 export function buildToolModelConfigFromCandidates(params: {
   explicit: ToolModelConfig;
   agentDir?: string;
+  cfg?: OpenClawConfig;
   candidates: Array<string | null | undefined>;
 }): ToolModelConfig | null {
   if (hasToolModelConfig(params.explicit)) {
@@ -68,7 +62,10 @@ export function buildToolModelConfigFromCandidates(params: {
       continue;
     }
     const provider = trimmed.slice(0, trimmed.indexOf("/")).trim();
-    if (!provider || !hasAuthForProvider({ provider, agentDir: params.agentDir })) {
+    if (
+      !provider ||
+      !hasAuthForProvider({ provider, agentDir: params.agentDir, cfg: params.cfg })
+    ) {
       continue;
     }
     if (!deduped.includes(trimmed)) {

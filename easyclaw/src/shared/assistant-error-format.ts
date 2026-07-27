@@ -1,7 +1,11 @@
 const ERROR_PAYLOAD_PREFIX_RE =
   /^(?:error|(?:[a-z][\w-]*\s+)?api\s*error|apierror|openai\s*error|anthropic\s*error|gateway\s*error)(?:\s+\d{3})?[:\s-]+/i;
 const HTTP_STATUS_PREFIX_RE = /^(?:http\s*)?(\d{3})\s+(.+)$/i;
-const HTTP_STATUS_CODE_PREFIX_RE = /^(?:http\s*)?(\d{3})(?:\s+([\s\S]+))?$/i;
+const HTTP_STATUS_CODE_PREFIX_RE = /^(?:http\s*)?(\d{3})(?:[\s:]\s*([\s\S]+))?$/i;
+// pi 0.8x openai wrappers prefix the status instead of leading with it:
+// "OpenAI API error (502): ..." — capture the parenthesised code so 5xx
+// classification (isTransientHttpError) keeps working.
+const HTTP_STATUS_VENDOR_PREFIX_RE = /^[a-z][\w\s.-]*?\berror\s*\((\d{3})\)\s*:?\s*([\s\S]*)$/i;
 const HTML_ERROR_PREFIX_RE = /^\s*(?:<!doctype\s+html\b|<html\b)/i;
 const CLOUDFLARE_HTML_ERROR_CODES = new Set([521, 522, 523, 524, 525, 526, 530]);
 
@@ -70,7 +74,7 @@ export function parseApiErrorPayload(raw?: string): ErrorPayload | null {
 }
 
 export function extractLeadingHttpStatus(raw: string): { code: number; rest: string } | null {
-  const match = raw.match(HTTP_STATUS_CODE_PREFIX_RE);
+  const match = raw.match(HTTP_STATUS_CODE_PREFIX_RE) ?? raw.match(HTTP_STATUS_VENDOR_PREFIX_RE);
   if (!match) {
     return null;
   }

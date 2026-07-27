@@ -403,7 +403,17 @@ export default definePluginEntry({
       label: "Voice Call",
       description: "Make phone calls and have voice conversations via the voice-call plugin.",
       parameters: VoiceCallToolSchema,
-      async execute(_toolCallId, params) {
+      async execute(_toolCallId, rawParams) {
+        // pi 0.82 types tool params as unknown; the schema above still
+        // validates the payload before execute runs.
+        const params = rawParams as {
+          action?: string;
+          to?: string;
+          message?: string;
+          mode?: string;
+          callId?: string;
+          sid?: string;
+        };
         const json = (payload: unknown) => ({
           content: [{ type: "text" as const, text: JSON.stringify(payload, null, 2) }],
           details: payload,

@@ -73,9 +73,24 @@ export function createContextUsageTool(registrationCtx?: { sessionKey?: string }
 
       try {
         const value = await getSessionContextUsage(sessionKey);
-        if (!value) return err("not_found", "no session_index row for this session");
+        if (!value) {
+          return err(
+            "not_found",
+            "No usage recorded for this session yet. On a brand-new session this is normal, " +
+              "not a fault: model and token figures populate once the first reply completes. " +
+              "Continue with the task and retry later if you still need the numbers.",
+          );
+        }
         cache.set(sessionKey, { at: now, value });
-        return ok({ ...toAgentVisibleUsage(value), cached: false });
+        const firstTurnNote =
+          value.model == null && value.source === "none"
+            ? {
+                note:
+                  "This session has no completed turns yet; model and token figures populate " +
+                  "after the first reply. This is normal for a fresh session, not an error.",
+              }
+            : {};
+        return ok({ ...toAgentVisibleUsage(value), ...firstTurnNote, cached: false });
       } catch (e) {
         return err("usage_lookup_failed", e instanceof Error ? e.message : String(e));
       }

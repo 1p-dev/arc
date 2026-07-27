@@ -1,6 +1,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import {
   resolveAgentConfig,
+  resolveAgentDir,
   resolveAgentWorkspaceDir,
   resolveDefaultAgentId,
 } from "../agents/agent-scope.js";
@@ -361,9 +362,17 @@ export async function handleToolsInvokeHttpRequest(
   // session, so fall back to the default agent's workspace (matching how the
   // sandbox gate above treats an absent agentId as the default).
   const workspaceDir = resolveAgentWorkspaceDir(cfg, agentId ?? resolveDefaultAgentId(cfg));
+  // Bind the calling agent's auth scope too: without agentDir, tools that
+  // consult auth profiles (image_generate provider selection, image/pdf tools)
+  // cannot see providers connected via the `providers` tool -- generation
+  // would still resolve the key from the main store, but selection and
+  // action="list" would falsely report "needs key configuration" (or return a
+  // false "no provider has a key" result) on this HTTP path.
+  const agentDir = resolveAgentDir(cfg, agentId ?? resolveDefaultAgentId(cfg));
 
   const allTools = createOpenClawTools({
     workspaceDir,
+    agentDir,
     agentSessionKey: sessionKey,
     agentChannel: messageChannel ?? undefined,
     agentAccountId: accountId,

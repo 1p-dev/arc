@@ -1,6 +1,6 @@
-import type { StreamFn } from "@mariozechner/pi-agent-core";
-import type { Context, Model } from "@mariozechner/pi-ai";
-import { createAssistantMessageEventStream } from "@mariozechner/pi-ai";
+import type { StreamFn } from "@earendil-works/pi-agent-core";
+import type { Context, Model, ProviderHeaders } from "@earendil-works/pi-ai";
+import { createAssistantMessageEventStream } from "@earendil-works/pi-ai";
 import { describe, expect, it } from "vitest";
 import {
   createAnthropicNativeCacheControlWrapper,
@@ -12,7 +12,7 @@ import { withFinalSystemContextForCache } from "./system-prompt-cache-context.js
 
 describe("proxy stream wrappers", () => {
   it("adds OpenRouter attribution headers to stream options", () => {
-    const calls: Array<{ headers?: Record<string, string> }> = [];
+    const calls: Array<{ headers?: ProviderHeaders }> = [];
     const baseStreamFn: StreamFn = (_model, _context, options) => {
       calls.push({
         headers: options?.headers,
@@ -252,6 +252,84 @@ describe("proxy stream wrappers", () => {
       const payload = observed as { tools?: Array<{ cache_control?: { type: string } }> };
       expect(payload.tools?.[0].cache_control).toBeUndefined();
       expect(payload.tools?.[1].cache_control).toEqual({ type: "ephemeral" });
+    });
+
+    it("replaces pi's short-TTL tool marker with the payload control", () => {
+      // pi 0.8x marks the last immediate tool with the default short TTL.
+      // Keeping it while our system blocks carry ttl 1h violates Anthropic's
+      // TTL ordering; adding a second marker on the deferred tail breaches
+      // the four-breakpoint budget ("Found 5"). The wrapper must therefore
+      // strip and re-place exactly one marker on the last immediate tool.
+      const baseStreamFn: StreamFn = (_model, _context, options) => {
+        options?.onPayload?.(
+          {
+            system: [
+              {
+                type: "text",
+                text: "you are helpful",
+                cache_control: { type: "ephemeral", ttl: "1h" },
+              },
+            ],
+            tools: [
+              { name: "tool_a" },
+              { name: "tool_b", cache_control: { type: "ephemeral" } },
+              { name: "loaded_late", defer_loading: true },
+            ],
+          },
+          {} as Model<"openai-completions">,
+        );
+        return createAssistantMessageEventStream();
+      };
+
+      const wrapped = createAnthropicToolsCacheWrapper(baseStreamFn);
+      const model = {
+        api: "anthropic",
+        provider: "anthropic",
+        id: "claude-opus-4-8",
+      } as Model<"anthropic">;
+      let observed: unknown;
+      void wrapped(model, { messages: [] }, { onPayload: (p) => (observed = p) });
+
+      const payload = observed as {
+        tools?: Array<{ name: string; cache_control?: { type: string; ttl?: string } }>;
+      };
+      expect(payload.tools?.filter((tool) => tool.cache_control)).toHaveLength(1);
+      expect(payload.tools?.[1].cache_control).toEqual({ type: "ephemeral", ttl: "1h" });
+      expect(payload.tools?.[2].cache_control).toBeUndefined();
+    });
+
+    it("marks the last immediate tool, never a deferred one", () => {
+      const baseStreamFn: StreamFn = (_model, _context, options) => {
+        options?.onPayload?.(
+          {
+            system: [
+              { type: "text", text: "you are helpful", cache_control: { type: "ephemeral" } },
+            ],
+            tools: [
+              { name: "tool_a" },
+              { name: "tool_b" },
+              { name: "loaded_late", defer_loading: true },
+            ],
+          },
+          {} as Model<"openai-completions">,
+        );
+        return createAssistantMessageEventStream();
+      };
+
+      const wrapped = createAnthropicToolsCacheWrapper(baseStreamFn);
+      const model = {
+        api: "anthropic",
+        provider: "anthropic",
+        id: "claude-opus-4-8",
+      } as Model<"anthropic">;
+      let observed: unknown;
+      void wrapped(model, { messages: [] }, { onPayload: (p) => (observed = p) });
+
+      const payload = observed as {
+        tools?: Array<{ name: string; cache_control?: { type: string } }>;
+      };
+      expect(payload.tools?.[1].cache_control).toEqual({ type: "ephemeral" });
+      expect(payload.tools?.[2].cache_control).toBeUndefined();
     });
 
     it("copies a direct Anthropic one-hour payload control without reading stream options", () => {

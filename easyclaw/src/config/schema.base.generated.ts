@@ -1282,6 +1282,14 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
                               },
                               {
                                 type: "string",
+                                const: "deepseek",
+                              },
+                              {
+                                type: "string",
+                                const: "together",
+                              },
+                              {
+                                type: "string",
                                 const: "zai",
                               },
                               {
@@ -1290,7 +1298,19 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
                               },
                               {
                                 type: "string",
+                                const: "chat-template",
+                              },
+                              {
+                                type: "string",
                                 const: "qwen-chat-template",
+                              },
+                              {
+                                type: "string",
+                                const: "string-thinking",
+                              },
+                              {
+                                type: "string",
+                                const: "ant-ling",
                               },
                             ],
                           },

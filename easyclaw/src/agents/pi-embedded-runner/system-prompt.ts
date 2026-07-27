@@ -1,5 +1,5 @@
-import type { AgentTool } from "@mariozechner/pi-agent-core";
-import type { AgentSession } from "@mariozechner/pi-coding-agent";
+import type { AgentTool } from "@earendil-works/pi-agent-core";
+import type { AgentSession } from "@earendil-works/pi-coding-agent";
 import type { MemoryCitationsMode } from "../../config/types.memory.js";
 import type { ResolvedTimeFormat } from "../date-time.js";
 import type { EmbeddedContextFile } from "../pi-embedded-helpers.js";
@@ -45,6 +45,14 @@ export function buildEmbeddedSystemPrompt(params: {
   messageToolHints?: string[];
   sandboxInfo?: EmbeddedSandboxInfo;
   tools: AgentTool[];
+  /**
+   * Tools the session loaded dynamically (SessionEntry.loadedTools). They are
+   * excluded from the prompt's Tooling list: listing them would rewrite the
+   * cached system segment on every mid-session tools_load. Their schemas
+   * travel as deferred tool definitions and the tools_load result announces
+   * them, so the base prompt stays byte-stable across loads.
+   */
+  sessionLoadedToolNames?: string[];
   modelAliasLines: string[];
   userTimezone: string;
   userTime?: string;
@@ -54,6 +62,12 @@ export function buildEmbeddedSystemPrompt(params: {
   /** Section names to suppress (e.g. "replyTags", "messaging", "heartbeats"). */
   suppressSections?: Set<string>;
 }): string {
+  const loadedNames = new Set(
+    (params.sessionLoadedToolNames ?? []).map((name) => name.trim().toLowerCase()),
+  );
+  const promptTools = loadedNames.size
+    ? params.tools.filter((tool) => !loadedNames.has(tool.name.toLowerCase()))
+    : params.tools;
   return buildAgentSystemPrompt({
     workspaceDir: params.workspaceDir,
     defaultThinkLevel: params.defaultThinkLevel,
@@ -73,8 +87,8 @@ export function buildEmbeddedSystemPrompt(params: {
     runtimeInfo: params.runtimeInfo,
     messageToolHints: params.messageToolHints,
     sandboxInfo: params.sandboxInfo,
-    toolNames: params.tools.map((tool) => tool.name),
-    toolSummaries: buildToolSummaryMap(params.tools),
+    toolNames: promptTools.map((tool) => tool.name),
+    toolSummaries: buildToolSummaryMap(promptTools),
     modelAliasLines: params.modelAliasLines,
     userTimezone: params.userTimezone,
     userTime: params.userTime,
@@ -97,7 +111,7 @@ export function applySystemPromptOverrideToSession(
   override: string | ((defaultPrompt?: string) => string),
 ) {
   const prompt = typeof override === "function" ? override() : override.trim();
-  session.agent.setSystemPrompt(prompt);
+  session.agent.state.systemPrompt = prompt;
   const mutableSession = session as unknown as {
     _baseSystemPrompt?: string;
     _rebuildSystemPrompt?: (toolNames: string[]) => string;

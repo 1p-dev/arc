@@ -251,6 +251,19 @@ export function installSessionIndexHooks(api: OpenClawPluginApi): void {
         (_event.lastAssistant as { usage?: unknown } | undefined)?.usage,
       );
     }
+    // Last-call trio for the per-turn columns: same reasoning as
+    // lastTurnPromptTokens above -- the summed cacheRead re-counts the cached
+    // prefix once per sub-call, so a two-call turn reports ~2x the real prefix.
+    // Newer gateways ship it as `lastCallUsage`; absent that, the summed
+    // figures remain the (legacy, inflated) fallback below.
+    const lastCall = _event.lastCallUsage as
+      | { input?: number; cacheRead?: number; cacheWrite?: number }
+      | undefined;
+    const lastTurnInput = typeof lastCall?.input === "number" ? lastCall.input : undefined;
+    const lastTurnCacheRead =
+      typeof lastCall?.cacheRead === "number" ? lastCall.cacheRead : undefined;
+    const lastTurnCacheWrite =
+      typeof lastCall?.cacheWrite === "number" ? lastCall.cacheWrite : undefined;
     if (
       input === 0 &&
       output === 0 &&
@@ -274,6 +287,9 @@ export function installSessionIndexHooks(api: OpenClawPluginApi): void {
         cacheRead,
         cacheWrite,
         lastTurnPromptTokens: lastTurnPromptTokens || undefined, // secret-scan-ok -- numeric usage count
+        lastTurnInput,
+        lastTurnCacheRead,
+        lastTurnCacheWrite,
       });
       invalidateContextUsageCache(sessionKey);
     } catch (err) {

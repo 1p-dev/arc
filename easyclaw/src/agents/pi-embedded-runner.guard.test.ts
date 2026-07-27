@@ -1,5 +1,5 @@
-import type { AgentMessage, StreamFn } from "@mariozechner/pi-agent-core";
-import { SessionManager } from "@mariozechner/pi-coding-agent";
+import type { AgentMessage, StreamFn } from "@earendil-works/pi-agent-core";
+import { SessionManager } from "@earendil-works/pi-coding-agent";
 import { describe, expect, it } from "vitest";
 import type { TeamChatRecord } from "../sessions/team-chat.js";
 import { wrapStreamFnAnnotateIncomingTeamChat } from "./pi-embedded-runner/google.js";

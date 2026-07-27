@@ -18,8 +18,6 @@ import type {
 // Services with bespoke shapes (google `:generateContent`, fal's model-path API,
 // openrouter's chat-modality images) keep their own dedicated adapters.
 
-const DEFAULT_SIZES = ["1024x1024", "1024x1536", "1536x1024"] as const;
-
 type OpenAIImageApiResponse = {
   data?: Array<{
     b64_json?: string;
@@ -271,9 +269,10 @@ export function buildOpenAICompatibleImageGenerationProvider(
         supportsAspectRatio: false,
         supportsResolution: false,
       },
-      geometry: {
-        sizes: [...DEFAULT_SIZES],
-      },
+      // No geometry.sizes allowlist: supported sizes are HOST-dependent (an
+      // Azure dall-e-3 takes 1792x1024, gpt-image hosts take 1536x1024) and
+      // the adapter passes `size` through verbatim -- enumerating sizes here
+      // would make capability validation reject requests the host accepts.
     },
     async generateImage(req): Promise<ImageGenerationResult> {
       const baseUrl = resolveCustomBaseUrl(req.cfg, providerId);

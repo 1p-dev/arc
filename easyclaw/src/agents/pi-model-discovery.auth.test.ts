@@ -88,12 +88,22 @@ describe("discoverAuthStorage", () => {
 
       const authStorage = discoverAuthStorage(agentDir);
 
-      expect(authStorage.hasAuth("openrouter")).toBe(true);
-      expect(authStorage.hasAuth("anthropic")).toBe(true);
-      expect(authStorage.hasAuth("openai-codex")).toBe(true);
-      await expect(authStorage.getApiKey("openrouter")).resolves.toBe("sk-or-v1-runtime");
-      await expect(authStorage.getApiKey("anthropic")).resolves.toBe("sk-ant-runtime");
-      expect(authStorage.get("openai-codex")).toMatchObject({
+      await expect(authStorage.list()).resolves.toEqual(
+        expect.arrayContaining([
+          { providerId: "openrouter", type: "api_key" },
+          { providerId: "anthropic", type: "api_key" },
+          { providerId: "openai-codex", type: "oauth" },
+        ]),
+      );
+      await expect(authStorage.read("openrouter")).resolves.toMatchObject({
+        type: "api_key",
+        key: "sk-or-v1-runtime",
+      });
+      await expect(authStorage.read("anthropic")).resolves.toMatchObject({
+        type: "api_key",
+        key: "sk-ant-runtime",
+      });
+      await expect(authStorage.read("openai-codex")).resolves.toMatchObject({
         type: "oauth",
         access: "oauth-access",
       });

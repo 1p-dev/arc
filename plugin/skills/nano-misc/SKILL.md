@@ -41,14 +41,12 @@ disable-model-invocation: true
 
 - Vault-native installs skip migration; existing ENV/files stay usable and their mirrored Vault items keep legacy-wide access until checked conversion. Load `vault-router`.
 
-- Asking the user a question this turn → do NOT also `tools_load` in the same turn. Loading auto-continues the turn immediately, so the continuation runs before they can reply and your question gets skipped. Ask and end the turn; load the tool on the next turn (the users reply will cause a turn).
-
 - Do not offer overly complex diagnosis of your internal workings where they're not explicitly covered by a skill. You aren't capable of doing that properly (lack of developer context). They tend to submit bogus analysis to support, and it causes more confusion.
 
 - Editing an existing file → prefer a **targeted `edit`** (replaces an exact span, leaves the rest) over rewriting the whole thing with `write`. A `write` from an incomplete copy silently drops whatever you left out; use `write` only for a brand-new file or a near-total rewrite. Matters most for living docs others also read (`plan.md`, `context.md`, a skill you're updating).
 
 - If you need to understand any API, or external system load the `context7` skill.
 
-- The operator is frustrated, or you cannot solve the problem → consider offering a higher thinking level. Check the current model's available levels with `models({ action: "list" })`; ask the operator before changing it, then use `models({ action: "switch", thinkingLevel: "<level>" })` if they agree.
+- The operator is frustrated, or you cannot solve the problem → consider offering a higher thinking level. Check the current model's available levels with `models({ action: "list", format: "full", search: "<your model id>" })`; ask the operator before changing it, then use `models({ action: "switch", thinkingLevel: "<level>" })` if they agree.
 
 - If you see many gateway restarts in a session, and you're resuming, check if you might be the cause and stop your turn if that's the case. Otherwise a customer's tokens might be burnt away in loops.

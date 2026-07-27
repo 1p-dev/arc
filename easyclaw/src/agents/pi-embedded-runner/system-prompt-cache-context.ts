@@ -1,4 +1,4 @@
-import type { Context } from "@mariozechner/pi-ai";
+import type { Context } from "@earendil-works/pi-ai";
 
 const FINAL_SYSTEM_CONTEXT = Symbol("openclaw.final-system-context");
 

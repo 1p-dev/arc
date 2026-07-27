@@ -1,6 +1,6 @@
 ---
 name: image-generation
-description: "How to generate images here with the image_generate tool (and native model output): picking a provider, connecting a provider's key via the `providers` tool (NEVER env/config), the per-provider capability quirks (OpenAI takes size NOT aspectRatio; Google/fal take aspectRatio + resolution), and the action=\"list\" recovery move. Use whenever asked to generate, draw, make, edit, or compose an image from a prompt."
+description: "How to generate images here with the image_generate tool (and native model output): picking a provider, connecting a provider's key via the `providers` tool (NEVER env/config), the per-provider capability quirks (OpenAI takes size NOT aspectRatio; Google/xai/fal/OpenRouter take aspectRatio + resolution; with no model pinned the tool auto-picks a connected provider that supports your parameters), and the action=\"list\" recovery move. Use whenever asked to generate, draw, make, edit, or compose an image from a prompt."
 metadata:
   {"openclaw": {"emoji": "🖼️", "always": true}}
 tier: deferred
@@ -43,7 +43,7 @@ A provider marked **`needs key configuration`** (or one that isn't listed) needs
 
 - **NEVER** write a provider's key into `env` / config via `site_admin update_config`, and **NEVER restart the gateway** to pick up a key. The `providers` tool applies immediately. Existing deployment ENV keys are legacy migration inputs, not a storage path for new credentials.
 - OAuth / subscription providers (browser sign-in) can't be connected from chat — tell the user to use **Settings → Providers**.
-- The persistent **default** model is `agents.defaults.imageGenerationModel.primary` (the user picks it in **Settings → Image Models**). With nothing pinned, the tool auto-picks a configured provider.
+- The persistent **default** model is `agents.defaults.imageGenerationModel.primary` (the user picks it in **Settings → Image Models**). With nothing pinned, the tool auto-picks a **connected provider that supports your parameters** — a configured default that has no usable key (or can't take your `aspectRatio`/`size`/`resolution`) is routed around, and the substitution shows up in the result's `selection`/`attempts` details.
 
 ## A service we have no built-in for — adapter-bound, read this
 
@@ -60,12 +60,12 @@ Its limits: OpenAI Images shape **only** — `size` works, `aspectRatio` / `reso
 ## The gotchas that actually bite — this is why the skill exists
 
 - **`configured with key` means a key is PRESENT, not VALID.** `action="list"` marks each built-in `configured with key` when its vault-backed profile, OAuth account or legacy-compatible source is present. Pin a `model:` only from a configured provider, or omit `model` to auto-pick one. If generation then fails with **"API key not valid"** (or 401/403), ask for a correct key, reconnect through `providers` and verify it. Do not loop on the same bad key.
-- **Geometry differs by provider. Do not send `aspectRatio` to OpenAI.** OpenAI takes `size` only and *rejects* `aspectRatio` ("openai generate does not support aspectRatio overrides"). Google and fal take `aspectRatio` + `resolution`. Unsure → `action="list"` first, or `size` for OpenAI and `aspectRatio` for Google/fal.
-- **OpenAI image gen needs an OpenAI API key — Codex / ChatGPT OAuth does NOT grant it.** If `openai/*` fails with "No API key found for provider openai" even though OpenAI chat works, connect an OpenAI key via the `providers` tool. Never assume OpenAI images work just because OpenAI chat does.
+- **Geometry differs by provider. Do not send `aspectRatio` to a pinned OpenAI model.** OpenAI takes `size` only and *rejects* `aspectRatio` ("openai generate does not support aspectRatio overrides"). Google, xai, fal and OpenRouter take `aspectRatio` + `resolution`. With **no `model` pinned** you can just pass the parameters you want — the tool selects a connected provider that supports them. Unsure → `action="list"` first, or `size` for OpenAI and `aspectRatio` elsewhere.
+- **OpenAI image gen needs an OpenAI API key — Codex / ChatGPT OAuth does NOT grant it.** If a pinned `openai/*` fails with "No API key found for provider openai" even though OpenAI chat works, connect an OpenAI key via the `providers` tool. Never assume OpenAI images work just because OpenAI chat does. (Unpinned calls skip unkeyed providers automatically, so this mainly bites when you pin `openai/*` yourself.)
 - **`action="list"` is the discovery + recovery move.** Which providers are present, their default model, connection status, and per-provider capabilities. Run it when unsure, and the moment a call fails.
 - **Never loop on a failing provider.** Not configured / invalid key → switch to a configured one (from the list), connect the right key via the `providers` tool, or tell the user — don't retry the same call. If **nothing** is configured, relay the tool's "configure a provider" result and stop.
-- **A pinned `model` that fails is REPORTED, not silently swapped.** A bad `model:` returns THAT model's error (e.g. asking for `fal/...` with no fal key errors, rather than quietly serving Google). Relay the error, or pick a different model. Pass `allowFallback: true` to opt into auto-fallback to the configured default.
-- **Edit mode** uses `image` / `images` reference inputs. Max references vary (fal allows 1; Google/OpenAI allow more — `action="list"` shows each provider's max). Resolution is inferred from the input image when you don't set it.
+- **A pinned `model` that fails is REPORTED, not silently swapped.** A bad `model:` returns THAT model's error (e.g. asking for `fal/...` with no fal key errors, rather than quietly serving Google) — and a missing key is reported as the key problem, not as a parameter problem. Relay the error, or pick a different model. Pass `allowFallback: true` to opt into auto-fallback to the configured default (or, when nothing configured is usable, another connected provider).
+- **Edit mode** uses `image` / `images` reference inputs. Not every provider edits (OpenAI's adapter does not); max references vary (fal allows 1; Google and OpenRouter allow up to 5 — `action="list"` shows each provider's support). Resolution is inferred from the input image when you don't set it.
 
 ## Native model output (fast-path, only when your model truly emits images)
 

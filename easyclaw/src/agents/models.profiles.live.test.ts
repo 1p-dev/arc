@@ -1,4 +1,5 @@
-import { type Api, completeSimple, type Model } from "@mariozechner/pi-ai";
+import type { Api, Model } from "@earendil-works/pi-ai";
+import { completeSimple } from "@earendil-works/pi-ai/compat";
 import { Type } from "@sinclair/typebox";
 import { describe, expect, it } from "vitest";
 import { loadConfig } from "../config/config.js";
@@ -357,7 +358,7 @@ describeLive("live models (profile keys)", () => {
 
       const agentDir = resolveOpenClawAgentDir();
       const authStorage = discoverAuthStorage(agentDir);
-      const modelRegistry = discoverModels(authStorage, agentDir);
+      const modelRegistry = await discoverModels(authStorage, agentDir);
       const models = modelRegistry.getAll();
 
       const rawModels = process.env.OPENCLAW_LIVE_MODELS?.trim();

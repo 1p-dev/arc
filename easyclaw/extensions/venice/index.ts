@@ -1,7 +1,15 @@
+import type { ProviderRuntimeModel } from "openclaw/plugin-sdk/plugin-entry";
 import { defineSingleProviderPluginEntry } from "openclaw/plugin-sdk/provider-entry";
 import { applyXaiModelCompat } from "openclaw/plugin-sdk/provider-models";
 import { applyVeniceConfig, VENICE_DEFAULT_MODEL_REF } from "./onboard.js";
 import { buildVeniceProvider } from "./provider-catalog.js";
+
+/**
+ * pi 0.82 widens Model<Api>["compat"] to a union of per-API compat shapes, so
+ * the runtime model no longer satisfies applyXaiModelCompat's constraint
+ * directly; intersect it with the helper's parameter type for the call.
+ */
+type XaiCompatModel = ProviderRuntimeModel & Parameters<typeof applyXaiModelCompat>[0];
 
 const PROVIDER_ID = "venice";
 
@@ -42,6 +50,6 @@ export default defineSingleProviderPluginEntry({
       buildProvider: buildVeniceProvider,
     },
     normalizeResolvedModel: ({ modelId, model }) =>
-      isXaiBackedVeniceModel(modelId) ? applyXaiModelCompat(model) : undefined,
+      isXaiBackedVeniceModel(modelId) ? applyXaiModelCompat(model as XaiCompatModel) : undefined,
   },
 });
