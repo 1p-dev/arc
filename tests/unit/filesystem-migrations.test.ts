@@ -2,7 +2,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   centraliseAuthProfileFile,
   copyFileAtomicMissingOnly,
@@ -26,6 +26,7 @@ function authStore(profiles: Record<string, unknown>, extra: Record<string, unkn
 }
 
 afterEach(() => {
+  vi.restoreAllMocks();
   for (const root of temporaryRoots.splice(0)) {
     fs.rmSync(root, { recursive: true, force: true });
   }
@@ -702,12 +703,13 @@ describe("orchestration database path recovery", () => {
     }
   });
 
-  it("preserves an invalid target and selects a healthy legacy database", async () => {
+  it("preserves both databases and requires manual recovery for an invalid target", async () => {
     const root = temporaryRoot();
     const home = path.join(root, "home");
     const stateDir = path.join(root, "state");
     const source = path.join(home, ".openclaw", "jobs", "orchestration.db");
     const target = path.join(stateDir, "jobs", "orchestration.db");
+    const marker = path.join(stateDir, ".orchestration-db-migrate-v2.done");
     fs.mkdirSync(path.dirname(source), { recursive: true });
     fs.mkdirSync(path.dirname(target), { recursive: true });
     const sourceDb = new DatabaseSync(source);
@@ -718,14 +720,17 @@ describe("orchestration database path recovery", () => {
     const { migrateOrchestrationDbOnce } = await import(
       "../../plugin/scripts/docker-setup.mjs"
     );
-    const result = await migrateOrchestrationDbOnce({ home, stateDir });
+    const errorLog = vi.spyOn(console, "error").mockImplementation(() => undefined);
 
-    expect(result).toMatchObject({
-      outcome: "target-invalid-legacy-selected",
-      failed: 1,
-      sourceUsable: true,
-      targetUsable: false,
+    await expect(migrateOrchestrationDbOnce({ home, stateDir })).rejects.toMatchObject({
+      code: "ORCHESTRATION_DB_MANUAL_RECOVERY_REQUIRED",
     });
+    expect(errorLog).toHaveBeenCalledWith(
+      expect.stringContaining(
+        "automatic replacement was refused to prevent data loss. Manual recovery is required",
+      ),
+    );
+    expect(fs.existsSync(marker)).toBe(false);
     expect(fs.readFileSync(target, "utf8")).toBe("not a database");
     const sourceCheck = new DatabaseSync(source, { readOnly: true });
     try {
@@ -734,7 +739,7 @@ describe("orchestration database path recovery", () => {
       sourceCheck.close();
     }
     const { resolveOrchestrationDbPath } = await import("../../plugin/src/db.js");
-    expect(resolveOrchestrationDbPath({ homeDir: home, stateDir })).toBe(source);
+    expect(resolveOrchestrationDbPath({ stateDir })).toBe(target);
   });
 
   it("marks one failed attempt complete while preserving the unusable source", async () => {
@@ -743,7 +748,7 @@ describe("orchestration database path recovery", () => {
     const stateDir = path.join(root, "state");
     const source = path.join(home, ".openclaw", "jobs", "orchestration.db");
     const target = path.join(stateDir, "jobs", "orchestration.db");
-    const marker = path.join(stateDir, ".orchestration-db-migrate-v1.done");
+    const marker = path.join(stateDir, ".orchestration-db-migrate-v2.done");
     fs.mkdirSync(path.dirname(source), { recursive: true });
     fs.writeFileSync(source, "not a database", "utf8");
 
@@ -762,10 +767,10 @@ describe("orchestration database path recovery", () => {
     expect(fs.existsSync(target)).toBe(false);
     expect(JSON.parse(fs.readFileSync(marker, "utf8"))).toMatchObject({ failed: 1 });
     const { resolveOrchestrationDbPath } = await import("../../plugin/src/db.js");
-    expect(resolveOrchestrationDbPath({ homeDir: home, stateDir })).toBe(target);
+    expect(resolveOrchestrationDbPath({ stateDir })).toBe(target);
   });
 
-  it("falls back to a preserved legacy database only while state has no copy", async () => {
+  it("always resolves the canonical database and never opens the legacy path", async () => {
     const root = temporaryRoot();
     const homeDir = path.join(root, "home");
     const stateDir = path.join(root, "state");
@@ -775,10 +780,37 @@ describe("orchestration database path recovery", () => {
     fs.writeFileSync(legacy, "legacy", "utf8");
 
     const { resolveOrchestrationDbPath } = await import("../../plugin/src/db.js");
-    expect(resolveOrchestrationDbPath({ homeDir, stateDir })).toBe(legacy);
+    expect(resolveOrchestrationDbPath({ stateDir })).toBe(canonical);
 
     fs.mkdirSync(path.dirname(canonical), { recursive: true });
     fs.writeFileSync(canonical, "canonical", "utf8");
-    expect(resolveOrchestrationDbPath({ homeDir, stateDir })).toBe(canonical);
+    expect(resolveOrchestrationDbPath({ stateDir })).toBe(canonical);
+  });
+
+  it("runs the corrected recovery even when the v1 marker exists", async () => {
+    const root = temporaryRoot();
+    const home = path.join(root, "home");
+    const stateDir = path.join(root, "state");
+    const source = path.join(home, ".openclaw", "jobs", "orchestration.db");
+    const target = path.join(stateDir, "jobs", "orchestration.db");
+    fs.mkdirSync(path.dirname(source), { recursive: true });
+    fs.mkdirSync(stateDir, { recursive: true });
+    const sourceDb = new DatabaseSync(source);
+    sourceDb.exec("CREATE TABLE records (value TEXT); INSERT INTO records VALUES ('source');");
+    sourceDb.close();
+    fs.writeFileSync(
+      path.join(stateDir, ".orchestration-db-migrate-v1.done"),
+      "{}",
+      "utf8",
+    );
+
+    const { migrateOrchestrationDbOnce } = await import(
+      "../../plugin/scripts/docker-setup.mjs"
+    );
+    const result = await migrateOrchestrationDbOnce({ home, stateDir });
+
+    expect(result).toMatchObject({ outcome: "recovered", failed: 0 });
+    expect(fs.existsSync(target)).toBe(true);
+    expect(fs.existsSync(path.join(stateDir, ".orchestration-db-migrate-v2.done"))).toBe(true);
   });
 });

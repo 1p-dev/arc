@@ -1306,7 +1306,8 @@ function recoverHistoricalPathsOnce() {
 // into one verified database file, publishes it without clobbering a target,
 // and leaves the complete legacy family untouched. Marker-gated so it runs
 // exactly once, independent of first-run; bump the -vN suffix if a revised
-// recovery must re-run.
+// recovery must re-run. The legacy path is recovery input only: runtime never
+// opens it after this preflight.
 async function snapshotSqliteMissingOnly(source, target) {
   const { backup, DatabaseSync } = await import("node:sqlite");
   fs.mkdirSync(path.dirname(target), { recursive: true, mode: 0o700 });
@@ -1367,12 +1368,26 @@ async function assertSqliteUsable(filePath, label) {
   }
 }
 
+export const ORCHESTRATION_DB_MANUAL_RECOVERY_CODE =
+  "ORCHESTRATION_DB_MANUAL_RECOVERY_REQUIRED";
+
+function refuseInvalidCanonicalOrchestrationDb() {
+  console.error(
+    "[orch-db-migrate] FATAL: canonical State orchestration database failed validation. Canonical and historical database files were preserved unchanged; automatic replacement was refused to prevent data loss. Manual recovery is required before startup can continue.",
+  );
+  const error = new Error(
+    "canonical State orchestration database failed validation; manual recovery required",
+  );
+  error.code = ORCHESTRATION_DB_MANUAL_RECOVERY_CODE;
+  throw error;
+}
+
 export async function migrateOrchestrationDbOnce(options = {}) {
   const home = options.home ?? HOME;
   const stateDir = options.stateDir ?? STATE_DIR;
   const markerPath = options.markerPath ?? path.join(
     stateDir,
-    ".orchestration-db-migrate-v1.done",
+    ".orchestration-db-migrate-v2.done",
   );
   if (fs.existsSync(markerPath)) return { status: "already-complete" };
 
@@ -1384,7 +1399,27 @@ export async function migrateOrchestrationDbOnce(options = {}) {
   let targetUsable = null;
   try {
     if (path.resolve(legacyDb) === path.resolve(stateDb)) {
-      outcome = "same-path";
+      if (fs.existsSync(stateDb)) {
+        try {
+          await assertSqliteUsable(stateDb, "state");
+          targetUsable = true;
+          outcome = "same-path-retained";
+        } catch {
+          targetUsable = false;
+          refuseInvalidCanonicalOrchestrationDb();
+        }
+      } else {
+        outcome = "same-path";
+      }
+    } else if (fs.existsSync(stateDb)) {
+      try {
+        await assertSqliteUsable(stateDb, "state");
+        targetUsable = true;
+        outcome = "target-retained";
+      } catch {
+        targetUsable = false;
+        refuseInvalidCanonicalOrchestrationDb();
+      }
     } else {
       let legacyStat;
       try {
@@ -1396,33 +1431,20 @@ export async function migrateOrchestrationDbOnce(options = {}) {
         outcome = "link-preserved";
       } else if (legacyStat && !legacyStat.isFile()) {
         throw new Error("legacy orchestration database is not a regular file");
-      } else if (legacyStat && fs.existsSync(stateDb)) {
-        try {
-          await assertSqliteUsable(stateDb, "state");
-          targetUsable = true;
-          outcome = "target-retained";
-        } catch {
-          targetUsable = false;
-          try {
-            await assertSqliteUsable(legacyDb, "legacy");
-            sourceUsable = true;
-            failed = 1;
-            outcome = "target-invalid-legacy-selected";
-            console.log(
-              "[orch-db-migrate] state database is unusable; preserving both and selecting the healthy legacy database",
-            );
-          } catch {
-            sourceUsable = false;
-            throw new Error("both state and legacy orchestration databases are unusable");
-          }
-        }
       } else if (legacyStat) {
         outcome = await snapshotSqliteMissingOnly(legacyDb, stateDb);
         sourceUsable = true;
-        targetUsable = true;
+        try {
+          await assertSqliteUsable(stateDb, "state");
+          targetUsable = true;
+        } catch {
+          targetUsable = false;
+          refuseInvalidCanonicalOrchestrationDb();
+        }
       }
     }
   } catch (error) {
+    if (error?.code === ORCHESTRATION_DB_MANUAL_RECOVERY_CODE) throw error;
     failed = 1;
     if (error && typeof error === "object" && "sourceUsable" in error) {
       sourceUsable = error.sourceUsable === true;
