@@ -665,6 +665,7 @@ describe("secrets runtime snapshot", () => {
     });
 
     expect(snapshot.webTools.search.selectedProviderKeySource).toBe("missing");
+    expect(snapshot.config.tools?.web?.search?.gemini?.apiKey).toBeUndefined();
     expect(snapshot.warnings).toEqual(
       expect.arrayContaining([
         expect.objectContaining({ code: "WEB_SEARCH_KEY_UNRESOLVED_NO_FALLBACK" }),
@@ -770,7 +771,7 @@ describe("secrets runtime snapshot", () => {
     }
   });
 
-  it("fails when file provider payload is not a JSON object", async () => {
+  it("disables a consumer when file provider payload is not a JSON object", async () => {
     if (process.platform === "win32") {
       return;
     }
@@ -780,26 +781,34 @@ describe("secrets runtime snapshot", () => {
       await fs.writeFile(secretsPath, JSON.stringify(["not-an-object"]), "utf8");
       await fs.chmod(secretsPath, 0o600);
 
-      await expect(
-        prepareSecretsRuntimeSnapshot({
-          config: asConfig({
-            secrets: {
-              providers: {
-                default: {
-                  source: "file",
-                  path: secretsPath,
-                  mode: "json",
-                },
+      const snapshot = await prepareSecretsRuntimeSnapshot({
+        config: asConfig({
+          secrets: {
+            providers: {
+              default: {
+                source: "file",
+                path: secretsPath,
+                mode: "json",
               },
             },
-            models: {
-              ...createOpenAiFileModelsConfig(),
-            },
-          }),
-          agentDirs: ["/tmp/openclaw-agent-main"],
-          loadAuthStore: () => ({ version: 1, profiles: {} }),
+          },
+          models: {
+            ...createOpenAiFileModelsConfig(),
+          },
         }),
-      ).rejects.toThrow("payload is not a JSON object");
+        agentDirs: ["/tmp/openclaw-agent-main"],
+        loadAuthStore: () => ({ version: 1, profiles: {} }),
+      });
+
+      expect(snapshot.config.models?.providers?.openai?.apiKey).toBeUndefined();
+      expect(snapshot.warnings).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            code: "MODEL_PROVIDER_SECRET_UNRESOLVED_DISABLED",
+            path: "models.providers.openai.apiKey",
+          }),
+        ]),
+      );
     } finally {
       await fs.rm(root, { recursive: true, force: true });
     }
@@ -988,22 +997,31 @@ describe("secrets runtime snapshot", () => {
     expect(snapshot.warnings.map((warning) => warning.path)).toContain("gateway.auth.token");
   });
 
-  it("fails when gateway.auth.token ref is active and unresolved", async () => {
-    await expect(
-      prepareSecretsRuntimeSnapshot({
-        config: asConfig({
-          gateway: {
-            auth: {
-              mode: "token",
-              token: { source: "env", provider: "default", id: "MISSING_GATEWAY_TOKEN_REF" },
-            },
+  it("disables an unresolved active gateway auth token for safe startup recovery", async () => {
+    const snapshot = await prepareSecretsRuntimeSnapshot({
+      config: asConfig({
+        gateway: {
+          auth: {
+            mode: "token",
+            token: { source: "env", provider: "default", id: "MISSING_GATEWAY_TOKEN_REF" },
           },
-        }),
-        env: {},
-        agentDirs: ["/tmp/openclaw-agent-main"],
-        loadAuthStore: () => ({ version: 1, profiles: {} }),
+        },
       }),
-    ).rejects.toThrow(/MISSING_GATEWAY_TOKEN_REF/i);
+      env: {},
+      agentDirs: ["/tmp/openclaw-agent-main"],
+      loadAuthStore: () => ({ version: 1, profiles: {} }),
+    });
+
+    expect(snapshot.config.gateway?.auth?.token).toBeUndefined();
+    expect(snapshot.warnings).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          code: "SECRET_UNRESOLVED_DISABLED",
+          path: "gateway.auth.token",
+          message: expect.stringContaining("MISSING_GATEWAY_TOKEN_REF"),
+        }),
+      ]),
+    );
   });
 
   it("resolves the shared HTTP hook token when hooks are enabled", async () => {
@@ -1036,27 +1054,61 @@ describe("secrets runtime snapshot", () => {
     expect(snapshot.warnings.map((warning) => warning.path)).toContain("hooks.token");
   });
 
-  it("fails when an active exec ref id contains traversal segments", async () => {
-    await expect(
-      prepareSecretsRuntimeSnapshot({
-        config: asConfig({
-          talk: {
-            apiKey: { source: "exec", provider: "vault", id: "a/../b" },
-          },
-          secrets: {
-            providers: {
-              vault: {
-                source: "exec",
-                command: process.execPath,
-              },
+  it("disables HTTP hooks when their active credential is unavailable", async () => {
+    const snapshot = await prepareSecretsRuntimeSnapshot({
+      config: asConfig({
+        hooks: {
+          enabled: true,
+          token: { source: "env", provider: "default", id: "MISSING_HOOK_TOKEN_REF" },
+        },
+      }),
+      env: {},
+      agentDirs: ["/tmp/openclaw-agent-main"],
+      loadAuthStore: () => ({ version: 1, profiles: {} }),
+    });
+
+    expect(snapshot.config.hooks?.enabled).toBe(false);
+    expect(snapshot.config.hooks?.token).toBeUndefined();
+    expect(snapshot.warnings).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          code: "SECRET_UNRESOLVED_DISABLED",
+          path: "hooks.token",
+        }),
+      ]),
+    );
+  });
+
+  it("disables a consumer when an active exec ref id is invalid", async () => {
+    const snapshot = await prepareSecretsRuntimeSnapshot({
+      config: asConfig({
+        talk: {
+          apiKey: { source: "exec", provider: "vault", id: "a/../b" },
+        },
+        secrets: {
+          providers: {
+            vault: {
+              source: "exec",
+              command: process.execPath,
             },
           },
-        }),
-        env: {},
-        agentDirs: ["/tmp/openclaw-agent-main"],
-        loadAuthStore: () => ({ version: 1, profiles: {} }),
+        },
       }),
-    ).rejects.toThrow(/must not include "\." or "\.\." path segments/i);
+      env: {},
+      agentDirs: ["/tmp/openclaw-agent-main"],
+      loadAuthStore: () => ({ version: 1, profiles: {} }),
+    });
+
+    expect(snapshot.config.talk?.apiKey).toBeUndefined();
+    expect(snapshot.warnings).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          code: "SECRET_UNRESOLVED_DISABLED",
+          path: "talk.apiKey",
+        }),
+      ]),
+    );
+    expect(snapshot.warnings.map((warning) => warning.message).join(" ")).not.toContain("a/../b");
   });
 
   it("treats gateway.auth.password ref as inactive when auth mode is trusted-proxy", async () => {

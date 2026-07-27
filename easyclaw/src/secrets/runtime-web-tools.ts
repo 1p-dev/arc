@@ -11,7 +11,7 @@ import { resolvePluginWebSearchProviders } from "../plugins/web-search-providers
 import { sortWebSearchProvidersForAutoDetect } from "../plugins/web-search-providers.shared.js";
 import { normalizeSecretInput } from "../utils/normalize-secret-input.js";
 import { secretRefKey } from "./ref-contract.js";
-import { isProviderScopedSecretResolutionError, resolveSecretRefValues } from "./resolve.js";
+import { describeSafeSecretResolutionError, resolveSecretRefValues } from "./resolve.js";
 import {
   pushInactiveSurfaceWarning,
   pushWarning,
@@ -127,15 +127,6 @@ function buildUnresolvedReason(params: {
   return `${params.path} SecretRef is unresolved (${params.refLabel}).${detail}`;
 }
 
-function safePathPermissionDetail(error: unknown): string | undefined {
-  if (!isProviderScopedSecretResolutionError(error)) {
-    return undefined;
-  }
-  return /permissions (?:are too open|could not be verified)/i.test(error.message)
-    ? error.message
-    : undefined;
-}
-
 async function resolveSecretInputWithEnvFallback(params: {
   sourceConfig: OpenClawConfig;
   context: ResolverContext;
@@ -210,7 +201,7 @@ async function resolveSecretInputWithEnvFallback(params: {
       path: params.path,
       kind: "unresolved",
       refLabel,
-      safeDetail: safePathPermissionDetail(error),
+      safeDetail: describeSafeSecretResolutionError(error),
     });
   }
 
@@ -260,7 +251,7 @@ function ensureObject(target: Record<string, unknown>, key: string): Record<stri
 function setResolvedWebSearchApiKey(params: {
   resolvedConfig: OpenClawConfig;
   provider: PluginWebSearchProviderEntry;
-  value: string;
+  value: unknown;
 }): void {
   const tools = ensureObject(params.resolvedConfig as Record<string, unknown>, "tools");
   const web = ensureObject(tools, "web");
@@ -273,7 +264,7 @@ function setResolvedWebSearchApiKey(params: {
 
 function setResolvedFirecrawlApiKey(params: {
   resolvedConfig: OpenClawConfig;
-  value: string;
+  value: unknown;
 }): void {
   const tools = ensureObject(params.resolvedConfig as Record<string, unknown>, "tools");
   const web = ensureObject(tools, "web");
@@ -507,6 +498,14 @@ export async function resolveRuntimeWebTools(params: {
     if (configuredProvider) {
       const unresolved = unresolvedWithoutFallback[0];
       if (unresolved) {
+        const provider = providers.find((entry) => entry.id === unresolved.provider);
+        if (provider) {
+          setResolvedWebSearchApiKey({
+            resolvedConfig: params.resolvedConfig,
+            provider,
+            value: undefined,
+          });
+        }
         recordUnresolvedSearchNoFallback(unresolved);
       }
     } else {
@@ -649,6 +648,11 @@ export async function resolveRuntimeWebTools(params: {
         resolvedConfig: params.resolvedConfig,
         value: firecrawlResolution.value,
       });
+    } else if (firecrawlResolution.secretRefConfigured) {
+      setResolvedFirecrawlApiKey({
+        resolvedConfig: params.resolvedConfig,
+        value: undefined,
+      });
     }
 
     if (firecrawlResolution.secretRefConfigured) {
@@ -682,11 +686,6 @@ export async function resolveRuntimeWebTools(params: {
           path: firecrawlPath,
           message: firecrawlResolution.unresolvedRefReason,
         });
-        if (!firecrawlResolution.nativeVaultRef) {
-          throw new Error(
-            `[WEB_FETCH_FIRECRAWL_KEY_UNRESOLVED_NO_FALLBACK] ${firecrawlResolution.unresolvedRefReason}`,
-          );
-        }
       }
     }
   } else {

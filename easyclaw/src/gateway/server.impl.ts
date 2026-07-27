@@ -343,7 +343,7 @@ async function prepareGatewayStartupConfig(params: {
 }): Promise<Awaited<ReturnType<typeof ensureGatewayStartupAuth>>> {
   assertValidGatewayStartupConfigSnapshot(params.configSnapshot);
 
-  // Fail fast before startup auth persists anything if required refs are unresolved.
+  // Preflight every active ref before startup auth persists any recovery change.
   const startupPreflightConfig = applyGatewayAuthOverridesForStartupPreflight(
     params.runtimeConfig,
     {
@@ -365,7 +365,7 @@ async function prepareGatewayStartupConfig(params: {
   });
   const runtimeStartupConfig = applyGatewayAuthOverridesForStartupPreflight(authBootstrap.cfg, {
     auth: params.authOverride,
-    tailscale: params.tailscaleOverride,
+    tailscale: authBootstrap.tailscaleOverride,
   });
   const activatedConfig = (
     await params.activateRuntimeSecrets(runtimeStartupConfig, {
@@ -627,7 +627,7 @@ export async function startGatewayServer(
     log.warn(`gateway: agent-files migration failed: ${String(err)}`);
   }
 
-  let secretsDegradedMode: "last-known-good" | "optional-surfaces" | null = null;
+  let secretsDegradedMode: "last-known-good" | "disabled-consumers" | null = null;
   const emitSecretsStateEvent = (
     code: "SECRETS_RELOADER_DEGRADED" | "SECRETS_RELOADER_RECOVERED",
     message: string,
@@ -684,30 +684,43 @@ export async function startGatewayServer(
                 code: "WEB_SEARCH_SECRET_UNRESOLVED",
                 message: warning.message,
               });
+            } else if (warning.code === "WEB_FETCH_FIRECRAWL_KEY_UNRESOLVED_NO_FALLBACK") {
+              markStartupDegraded({
+                code: "WEB_FETCH_SECRET_UNRESOLVED",
+                message: warning.message,
+              });
+            } else if (warning.code === "SECRET_UNRESOLVED_DISABLED") {
+              markStartupDegraded({
+                code: "CREDENTIAL_UNRESOLVED",
+                message: warning.message,
+              });
             }
           }
         }
-        const optionalWarnings = prepared.warnings.filter(
+        const credentialWarnings = prepared.warnings.filter(
           (warning) =>
             warning.code === "CHANNEL_SECRET_UNRESOLVED_DISABLED" ||
             warning.code === "MODEL_PROVIDER_SECRET_UNRESOLVED_DISABLED" ||
-            warning.code === "WEB_SEARCH_KEY_UNRESOLVED_NO_FALLBACK",
+            warning.code === "NATIVE_VAULT_REF_UNRESOLVED_DISABLED" ||
+            warning.code === "WEB_SEARCH_KEY_UNRESOLVED_NO_FALLBACK" ||
+            warning.code === "WEB_FETCH_FIRECRAWL_KEY_UNRESOLVED_NO_FALLBACK" ||
+            warning.code === "SECRET_UNRESOLVED_DISABLED",
         );
-        if (optionalWarnings.length > 0) {
+        if (credentialWarnings.length > 0) {
           if (secretsDegradedMode === null && params.reason !== "startup") {
             emitSecretsStateEvent(
               "SECRETS_RELOADER_DEGRADED",
-              `Optional secret resolution failed; affected surfaces were disabled. ${optionalWarnings
+              `Credential resolution failed; affected consumers were disabled. ${credentialWarnings
                 .map((warning) => warning.message)
                 .join(" ")}`,
               prepared.config,
             );
           }
-          secretsDegradedMode = "optional-surfaces";
+          secretsDegradedMode = "disabled-consumers";
         } else if (secretsDegradedMode !== null) {
           const recoveredMessage =
-            secretsDegradedMode === "optional-surfaces"
-              ? "Optional secret resolution recovered; affected surfaces were restored."
+            secretsDegradedMode === "disabled-consumers"
+              ? "Credential resolution recovered; affected consumers were restored."
               : "Secret resolution recovered; runtime remained on last-known-good during the outage.";
           logSecrets.info(`[SECRETS_RELOADER_RECOVERED] ${recoveredMessage}`);
           emitSecretsStateEvent("SECRETS_RELOADER_RECOVERED", recoveredMessage, prepared.config);
@@ -730,7 +743,7 @@ export async function startGatewayServer(
         }
         secretsDegradedMode = "last-known-good";
         if (params.reason === "startup") {
-          throw new Error(`Startup failed: required secrets are unavailable. ${details}`, {
+          throw new Error(`Startup failed while preparing the secrets runtime. ${details}`, {
             cause: err,
           });
         }
@@ -883,7 +896,7 @@ export async function startGatewayServer(
     openAiChatCompletionsEnabled: opts.openAiChatCompletionsEnabled,
     openResponsesEnabled: opts.openResponsesEnabled,
     auth: opts.auth,
-    tailscale: opts.tailscale,
+    tailscale: authBootstrap.tailscaleOverride,
   });
   const {
     bindHost,

@@ -106,6 +106,19 @@ export function isProviderScopedSecretResolutionError(
   return value instanceof SecretProviderResolutionError;
 }
 
+export function describeSafeSecretResolutionError(value: unknown): string | undefined {
+  if (!isSecretResolutionError(value)) {
+    return undefined;
+  }
+  if (value.source === "env") {
+    return value.message;
+  }
+  return isProviderScopedSecretResolutionError(value) &&
+    /permissions (?:are too open|could not be verified)/i.test(value.message)
+    ? value.message
+    : undefined;
+}
+
 function isSecretResolutionError(
   value: unknown,
 ): value is SecretProviderResolutionError | SecretRefResolutionError {

@@ -5,7 +5,7 @@ import type {
   OpenClawConfig,
 } from "../config/config.js";
 import { writeConfigFile } from "../config/config.js";
-import { hasConfiguredSecretInput, resolveSecretInputRef } from "../config/types.secrets.js";
+import { hasConfiguredSecretInput } from "../config/types.secrets.js";
 import { assertExplicitGatewayAuthModeWhenBothConfigured } from "./auth-mode-policy.js";
 import { resolveGatewayAuth, type ResolvedGatewayAuth } from "./auth.js";
 import {
@@ -96,19 +96,20 @@ function shouldPersistGeneratedToken(params: {
   return true;
 }
 
-function hasNativeEasyVaultSecretRef(params: { cfg: OpenClawConfig; value: unknown }): boolean {
-  const { ref } = resolveSecretInputRef({
-    value: params.value,
-    defaults: params.cfg.secrets?.defaults,
-  });
-  return ref?.source === "vault" && ref.provider === "easy";
-}
-
-function replaceUnavailableGatewayAuthRef(cfg: OpenClawConfig): OpenClawConfig {
+function replaceUnavailableGatewayAuthRef(
+  cfg: OpenClawConfig,
+  options: { disableTailscaleFunnel: boolean },
+): OpenClawConfig {
   return {
     ...cfg,
     gateway: {
       ...cfg.gateway,
+      tailscale: options.disableTailscaleFunnel
+        ? {
+            ...cfg.gateway?.tailscale,
+            mode: "off",
+          }
+        : cfg.gateway?.tailscale,
       auth: {
         ...cfg.gateway?.auth,
         mode: "token",
@@ -249,46 +250,50 @@ export async function ensureGatewayStartupAuth(params: {
   auth: ReturnType<typeof resolveGatewayAuth>;
   generatedToken?: string;
   persistedGeneratedToken: boolean;
+  tailscaleOverride?: GatewayTailscaleConfig;
 }> {
   assertExplicitGatewayAuthModeWhenBothConfigured(params.cfg);
   const env = params.env ?? process.env;
   const persistRequested = params.persist === true;
-  let unavailableNativeVaultRef = false;
-  const resolveOrRecoverNativeVaultRef = async (params: {
-    nativeVaultRef: boolean;
-    resolve: () => Promise<string | undefined>;
-  }) => {
+  let unavailableGatewayAuthRef = false;
+  const resolveOrRecoverGatewayAuthRef = async (resolve: () => Promise<string | undefined>) => {
     try {
-      return await params.resolve();
-    } catch (error) {
-      if (!params.nativeVaultRef) {
-        throw error;
-      }
-      unavailableNativeVaultRef = true;
+      return await resolve();
+    } catch {
+      unavailableGatewayAuthRef = true;
       return undefined;
     }
   };
   const [resolvedTokenRefValue, resolvedPasswordRefValue] = await Promise.all([
-    resolveOrRecoverNativeVaultRef({
-      nativeVaultRef: hasNativeEasyVaultSecretRef({
-        cfg: params.cfg,
-        value: params.cfg.gateway?.auth?.token,
-      }),
-      resolve: () => resolveGatewayTokenSecretRef(params.cfg, env, params.authOverride),
-    }),
-    resolveOrRecoverNativeVaultRef({
-      nativeVaultRef: hasNativeEasyVaultSecretRef({
-        cfg: params.cfg,
-        value: params.cfg.gateway?.auth?.password,
-      }),
-      resolve: () => resolveGatewayPasswordSecretRef(params.cfg, env, params.authOverride),
-    }),
+    resolveOrRecoverGatewayAuthRef(() =>
+      resolveGatewayTokenSecretRef(params.cfg, env, params.authOverride),
+    ),
+    resolveOrRecoverGatewayAuthRef(() =>
+      resolveGatewayPasswordSecretRef(params.cfg, env, params.authOverride),
+    ),
   ]);
-  const cfg = unavailableNativeVaultRef ? replaceUnavailableGatewayAuthRef(params.cfg) : params.cfg;
-  if (unavailableNativeVaultRef) {
+  const effectiveTailscaleMode = mergeGatewayTailscaleConfig(
+    params.cfg.gateway?.tailscale ?? {},
+    params.tailscaleOverride ?? {},
+  ).mode;
+  const disableTailscaleFunnel = unavailableGatewayAuthRef && effectiveTailscaleMode === "funnel";
+  const cfg = unavailableGatewayAuthRef
+    ? replaceUnavailableGatewayAuthRef(params.cfg, { disableTailscaleFunnel })
+    : params.cfg;
+  const tailscaleOverride = disableTailscaleFunnel
+    ? params.tailscaleOverride
+      ? { ...params.tailscaleOverride, mode: "off" as const }
+      : undefined
+    : params.tailscaleOverride;
+  if (unavailableGatewayAuthRef) {
     console.warn(
-      "[gateway] native Easy Vault gateway-auth item is unavailable; generating a replacement token.",
+      "[gateway] configured gateway-auth credential is unavailable; generating a replacement token.",
     );
+    if (disableTailscaleFunnel) {
+      console.warn(
+        "[gateway] Tailscale Funnel requires password authentication and was disabled after gateway-auth recovery.",
+      );
+    }
   }
   const authOverride: GatewayAuthConfig | undefined =
     params.authOverride || resolvedTokenRefValue || resolvedPasswordRefValue
@@ -302,11 +307,11 @@ export async function ensureGatewayStartupAuth(params: {
     cfg,
     env,
     authOverride,
-    tailscaleOverride: params.tailscaleOverride,
+    tailscaleOverride,
   });
   if (resolved.mode !== "token" || (resolved.token?.trim().length ?? 0) > 0) {
     assertHooksTokenSeparateFromGatewayAuth({ cfg: params.cfg, auth: resolved });
-    return { cfg, auth: resolved, persistedGeneratedToken: false };
+    return { cfg, auth: resolved, persistedGeneratedToken: false, tailscaleOverride };
   }
 
   const generatedToken = crypto.randomBytes(24).toString("hex");
@@ -333,7 +338,7 @@ export async function ensureGatewayStartupAuth(params: {
     cfg: nextCfg,
     env,
     authOverride: params.authOverride,
-    tailscaleOverride: params.tailscaleOverride,
+    tailscaleOverride,
   });
   assertHooksTokenSeparateFromGatewayAuth({ cfg: nextCfg, auth: nextAuth });
   return {
@@ -341,6 +346,7 @@ export async function ensureGatewayStartupAuth(params: {
     auth: nextAuth,
     generatedToken,
     persistedGeneratedToken: persist,
+    tailscaleOverride,
   };
 }
 

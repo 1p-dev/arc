@@ -1,6 +1,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { resolveAuthStorePathForDisplay } from "../agents/auth-profiles.js";
 import { resolveMainSessionKeyFromConfig } from "../config/sessions.js";
 import { getStartupDegradedState } from "../infra/startup-degraded.js";
 import { drainSystemEvents } from "../infra/system-events.js";
@@ -359,11 +360,7 @@ describe("gateway hot reload", () => {
   }
 
   async function writeAuthProfileEnvRefStore() {
-    const stateDir = process.env.OPENCLAW_STATE_DIR;
-    if (!stateDir) {
-      throw new Error("OPENCLAW_STATE_DIR is not set");
-    }
-    const authStorePath = path.join(stateDir, "agents", "main", "agent", "auth-profiles.json");
+    const authStorePath = resolveAuthStorePathForDisplay();
     await fs.mkdir(path.dirname(authStorePath), { recursive: true });
     await fs.writeFile(
       authStorePath,
@@ -417,12 +414,7 @@ describe("gateway hot reload", () => {
   }
 
   async function removeMainAuthProfileStore() {
-    const stateDir = process.env.OPENCLAW_STATE_DIR;
-    if (!stateDir) {
-      return;
-    }
-    const authStorePath = path.join(stateDir, "agents", "main", "agent", "auth-profiles.json");
-    await fs.rm(authStorePath, { force: true });
+    await fs.rm(resolveAuthStorePathForDisplay(), { force: true });
   }
 
   async function expectOneShotSecretReloadEvents(params: {
@@ -592,24 +584,65 @@ describe("gateway hot reload", () => {
     });
   });
 
-  it("fails startup when a required non-integration secret ref is unresolved", async () => {
+  it("boots degraded when a non-integration credential is unresolved", async () => {
     await writeTalkApiKeyEnvRefConfig("MISSING_REQUIRED_TALK_KEY");
     delete process.env.MISSING_REQUIRED_TALK_KEY;
-    await expect(withGatewayServer(async () => {})).rejects.toThrow(
-      "Startup failed: required secrets are unavailable",
-    );
+    await withGatewayServer(async () => {
+      expect(getStartupDegradedState()).toEqual(
+        expect.objectContaining({
+          active: true,
+          entries: expect.arrayContaining([
+            expect.objectContaining({
+              code: "CREDENTIAL_UNRESOLVED",
+              message: expect.stringContaining("MISSING_REQUIRED_TALK_KEY"),
+            }),
+          ]),
+        }),
+      );
+    });
   });
 
-  it("fails startup when an active exec ref id contains traversal segments", async () => {
+  it("boots with HTTP hooks disabled when their credential is unresolved", async () => {
+    await writeConfigFile({
+      hooks: {
+        enabled: true,
+        token: { source: "env", provider: "default", id: "MISSING_STARTUP_HOOK_TOKEN" },
+      },
+    });
+    delete process.env.MISSING_STARTUP_HOOK_TOKEN;
+
+    await withGatewayServer(async () => {
+      expect(getStartupDegradedState()).toEqual(
+        expect.objectContaining({
+          active: true,
+          entries: expect.arrayContaining([
+            expect.objectContaining({
+              code: "CREDENTIAL_UNRESOLVED",
+              message: expect.stringContaining("MISSING_STARTUP_HOOK_TOKEN"),
+            }),
+          ]),
+        }),
+      );
+    });
+  });
+
+  it("replaces an unavailable gateway credential rather than crash-looping", async () => {
     await writeGatewayTraversalExecRefConfig();
     const previousGatewayAuth = testState.gatewayAuth;
     const previousGatewayTokenEnv = process.env.OPENCLAW_GATEWAY_TOKEN;
     testState.gatewayAuth = undefined;
     delete process.env.OPENCLAW_GATEWAY_TOKEN;
     try {
-      await expect(withGatewayServer(async () => {})).rejects.toThrow(
-        /must not include "\." or "\.\." path segments/i,
-      );
+      await expect(withGatewayServer(async () => {})).resolves.toBeUndefined();
+      const configPath = process.env.OPENCLAW_CONFIG_PATH;
+      if (!configPath) {
+        throw new Error("OPENCLAW_CONFIG_PATH is not set");
+      }
+      const persisted = JSON.parse(await fs.readFile(configPath, "utf8")) as {
+        gateway?: { auth?: { mode?: string; token?: unknown } };
+      };
+      expect(persisted.gateway?.auth?.mode).toBe("token");
+      expect(persisted.gateway?.auth?.token).toEqual(expect.stringMatching(/^[0-9a-f]{48}$/));
     } finally {
       testState.gatewayAuth = previousGatewayAuth;
       if (previousGatewayTokenEnv === undefined) {
@@ -642,15 +675,68 @@ describe("gateway hot reload", () => {
     ).resolves.toBeUndefined();
   });
 
-  it("fails startup when auth-profile secret refs are unresolved", async () => {
+  it("boots degraded when auth-profile credential refs are unresolved", async () => {
     await writeAuthProfileEnvRefStore();
     delete process.env.MISSING_OPENCLAW_AUTH_REF;
     try {
-      await expect(withGatewayServer(async () => {})).rejects.toThrow(
-        'Environment variable "MISSING_OPENCLAW_AUTH_REF" is missing or empty.',
-      );
+      await withGatewayServer(async () => {
+        expect(getStartupDegradedState()).toEqual(
+          expect.objectContaining({
+            active: true,
+            entries: expect.arrayContaining([
+              expect.objectContaining({
+                code: "CREDENTIAL_UNRESOLVED",
+                message: expect.stringContaining("MISSING_OPENCLAW_AUTH_REF"),
+              }),
+            ]),
+          }),
+        );
+      });
     } finally {
       await removeMainAuthProfileStore();
+    }
+  });
+
+  it("disables and restores a non-integration consumer during hot reload", async () => {
+    delete process.env.MISSING_RELOAD_TALK_KEY;
+    try {
+      await withGatewayServer(async () => {
+        const onHotReload = hoisted.getOnHotReload();
+        expect(onHotReload).toBeTypeOf("function");
+        const sessionKey = resolveMainSessionKeyFromConfig();
+        const plan = {
+          changedPaths: ["talk.apiKey"],
+          restartGateway: false,
+          restartReasons: [],
+          hotReasons: ["talk.apiKey"],
+          reloadHooks: false,
+          restartGmailWatcher: false,
+          restartBrowserControl: false,
+          restartCron: false,
+          restartSentry: false,
+          restartChannels: new Set(),
+          noopPaths: [],
+        };
+        const nextConfig = {
+          talk: {
+            apiKey: { source: "env", provider: "default", id: "MISSING_RELOAD_TALK_KEY" },
+          },
+        };
+
+        await expectOneShotOptionalSecretWarning({
+          applyReload: () => onHotReload?.(plan, nextConfig),
+          sessionKey,
+          expectedWarning: 'Environment variable "MISSING_RELOAD_TALK_KEY" is missing or empty.',
+        });
+
+        process.env.MISSING_RELOAD_TALK_KEY = "recovered-talk-key"; // pragma: allowlist secret
+        await expectSecretReloadRecovered({
+          applyReload: () => onHotReload?.(plan, nextConfig),
+          sessionKey,
+        });
+      });
+    } finally {
+      delete process.env.MISSING_RELOAD_TALK_KEY;
     }
   });
 
