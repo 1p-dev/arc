@@ -498,12 +498,12 @@ export function createContextSearchTool(
         after: {
           type: "string",
           description:
-            "ISO date, e.g. \"2026-04-01\" (a full RFC 3339 datetime also works). Only return results created/updated on or after this date; a bare date is read as 00:00 UTC, so the named day is included. Disables skills search (no timestamps).",
+            "ISO date, e.g. \"2026-04-01\" (a full RFC 3339 datetime also works). Only return timestamped FTS5 and Fold results on or after this date; a bare date is read as 00:00 UTC, so the named day is included. Catalogue providers without timestamps are skipped.",
         },
         before: {
           type: "string",
           description:
-            "ISO date, e.g. \"2026-04-01\" (a full RFC 3339 datetime also works). Only return results created/updated before this date; a bare date is read as 00:00 UTC, so the named day onward is excluded. Disables skills search (no timestamps).",
+            "ISO date, e.g. \"2026-04-01\" (a full RFC 3339 datetime also works). Only return timestamped FTS5 and Fold results before this date; a bare date is read as 00:00 UTC, so the named day onward is excluded. Catalogue providers without timestamps are skipped.",
         },
         providers: {
           type: "object",

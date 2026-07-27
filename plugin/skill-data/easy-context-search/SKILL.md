@@ -43,12 +43,16 @@ Behaviour:
 | `keywords` only | Skipped | Uses `keywords` |
 | Both | Uses `query` | Uses `keywords` |
 
+### Recency
+
+Words such as "today", "recent" and "latest" in `query` are semantic terms, not date constraints. To find recent work about a subject, describe the subject and pass `after` and/or `before`; use `query2` only for a second subject angle. A date range searches timestamped full-text and Fold sources and skips catalogue providers. Results remain relevance-ranked within the range, so an unscoped "what changed today?" audit needs a source's chronological list or history surface when one is available.
+
 Other knobs the agent rarely needs, but useful for tuning:
 
 - `limit` — overall result cap.
 - `timeout` — milliseconds before a slow source gets dropped. Overrides every per-source default (2000; Fold 3500; full-text 5000 — Fold and full-text measure it after backend admission).
 - `types` — narrow the full-text layer to specific document types (e.g. `sessions`, `workspace_file`).
-- `after` / `before` — ISO dates for time-range filtering. Disables skill search (skills have no timestamps).
+- `after` / `before` — ISO dates for time-range filtering. Restricts the search to timestamped full-text and Fold sources.
 - `providers` — per-provider limits, or 0 to skip a source.
 - `sources` — specific Fold source IDs to include. This narrows your eligible
   primary, Global, project or legacy sources; it never widens access. Eligible
