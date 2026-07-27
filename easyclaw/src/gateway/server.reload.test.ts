@@ -738,10 +738,10 @@ describe("gateway hot reload", () => {
       };
 
       delete process.env.GEMINI_API_KEY;
-      await expectOneShotSecretReloadEvents({
+      await expectOneShotOptionalSecretWarning({
         applyReload: () => onHotReload?.(plan, nextConfig),
         sessionKey,
-        expectedError: "[WEB_SEARCH_KEY_UNRESOLVED_NO_FALLBACK]",
+        expectedWarning: "SecretRef is unresolved",
       });
 
       process.env.GEMINI_API_KEY = "gemini-recovered-key"; // pragma: allowlist secret

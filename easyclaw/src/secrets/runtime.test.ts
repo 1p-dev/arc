@@ -640,31 +640,36 @@ describe("secrets runtime snapshot", () => {
     );
   });
 
-  it("fails fast at startup when selected web search provider ref is unresolved", async () => {
-    await expect(
-      prepareSecretsRuntimeSnapshot({
-        config: asConfig({
-          tools: {
-            web: {
-              search: {
-                enabled: true,
-                provider: "gemini",
-                gemini: {
-                  apiKey: {
-                    source: "env",
-                    provider: "default",
-                    id: "MISSING_WEB_SEARCH_GEMINI_API_KEY",
-                  },
+  it("starts degraded when the selected web search provider ref is unresolved", async () => {
+    const snapshot = await prepareSecretsRuntimeSnapshot({
+      config: asConfig({
+        tools: {
+          web: {
+            search: {
+              enabled: true,
+              provider: "gemini",
+              gemini: {
+                apiKey: {
+                  source: "env",
+                  provider: "default",
+                  id: "MISSING_WEB_SEARCH_GEMINI_API_KEY",
                 },
               },
             },
           },
-        }),
-        env: {},
-        agentDirs: ["/tmp/openclaw-agent-main"],
-        loadAuthStore: () => ({ version: 1, profiles: {} }),
+        },
       }),
-    ).rejects.toThrow("[WEB_SEARCH_KEY_UNRESOLVED_NO_FALLBACK]");
+      env: {},
+      agentDirs: ["/tmp/openclaw-agent-main"],
+      loadAuthStore: () => ({ version: 1, profiles: {} }),
+    });
+
+    expect(snapshot.webTools.search.selectedProviderKeySource).toBe("missing");
+    expect(snapshot.warnings).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ code: "WEB_SEARCH_KEY_UNRESOLVED_NO_FALLBACK" }),
+      ]),
+    );
   });
 
   it("exposes active runtime web tool metadata as a defensive clone", async () => {

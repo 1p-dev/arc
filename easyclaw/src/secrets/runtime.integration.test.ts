@@ -264,7 +264,7 @@ describe("secrets runtime snapshot integration", () => {
     });
   });
 
-  it("keeps last-known-good web runtime snapshot when reload introduces unresolved active web refs", async () => {
+  it("activates a degraded web runtime snapshot when reload introduces an unresolved web ref", async () => {
     await withTempHome("openclaw-secrets-runtime-web-reload-lkg-", async (home) => {
       const prepared = await prepareSecretsRuntimeSnapshot({
         config: asConfig({
@@ -288,29 +288,13 @@ describe("secrets runtime snapshot integration", () => {
 
       activateSecretsRuntimeSnapshot(prepared);
 
-      await expect(
-        writeConfigFile({
-          ...loadConfig(),
-          plugins: {
-            entries: {
-              google: {
-                config: {
-                  webSearch: {
-                    apiKey: {
-                      source: "env",
-                      provider: "default",
-                      id: "MISSING_WEB_SEARCH_GEMINI_API_KEY",
-                    },
-                  },
-                },
-              },
-            },
-          },
-          tools: {
-            web: {
-              search: {
-                provider: "gemini",
-                gemini: {
+      await writeConfigFile({
+        ...loadConfig(),
+        plugins: {
+          entries: {
+            google: {
+              config: {
+                webSearch: {
                   apiKey: {
                     source: "env",
                     provider: "default",
@@ -320,20 +304,39 @@ describe("secrets runtime snapshot integration", () => {
               },
             },
           },
-        }),
-      ).rejects.toThrow(
-        /runtime snapshot refresh failed: .*WEB_SEARCH_KEY_UNRESOLVED_NO_FALLBACK/i,
-      );
+        },
+        tools: {
+          web: {
+            search: {
+              provider: "gemini",
+              gemini: {
+                apiKey: {
+                  source: "env",
+                  provider: "default",
+                  id: "MISSING_WEB_SEARCH_GEMINI_API_KEY",
+                },
+              },
+            },
+          },
+        },
+      });
 
-      const activeAfterFailure = getActiveSecretsRuntimeSnapshot();
-      expect(activeAfterFailure).not.toBeNull();
-      expect(loadConfig().tools?.web?.search?.gemini?.apiKey).toBe("web-search-gemini-runtime-key");
-      expect(activeAfterFailure?.sourceConfig.tools?.web?.search?.gemini?.apiKey).toEqual({
+      const activeAfterReload = getActiveSecretsRuntimeSnapshot();
+      expect(activeAfterReload).not.toBeNull();
+      expect(loadConfig().tools?.web?.search?.gemini?.apiKey).toBeUndefined();
+      const activeGoogleWebSearchConfig = activeAfterReload?.sourceConfig.plugins?.entries?.google
+        ?.config as { webSearch?: { apiKey?: unknown } } | undefined;
+      expect(activeGoogleWebSearchConfig?.webSearch?.apiKey).toEqual({
         source: "env",
         provider: "default",
-        id: "WEB_SEARCH_GEMINI_API_KEY",
+        id: "MISSING_WEB_SEARCH_GEMINI_API_KEY",
       });
       expect(getActiveRuntimeWebToolsMetadata()?.search.selectedProvider).toBe("gemini");
+      expect(activeAfterReload?.warnings).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ code: "WEB_SEARCH_KEY_UNRESOLVED_NO_FALLBACK" }),
+        ]),
+      );
 
       const persistedConfig = JSON.parse(
         await fs.readFile(path.join(home, ".openclaw", "openclaw.json"), "utf8"),

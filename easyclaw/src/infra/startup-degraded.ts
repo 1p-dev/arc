@@ -18,7 +18,8 @@ export type StartupDegradedCode =
   | "CONFIG_SANITIZED"
   | "NATIVE_VAULT_REF_UNRESOLVED"
   | "CHANNEL_SECRET_UNRESOLVED"
-  | "MODEL_PROVIDER_SECRET_UNRESOLVED";
+  | "MODEL_PROVIDER_SECRET_UNRESOLVED"
+  | "WEB_SEARCH_SECRET_UNRESOLVED";
 
 export type StartupDegradedEntry = {
   code: StartupDegradedCode;

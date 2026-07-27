@@ -11,7 +11,7 @@ import { resolvePluginWebSearchProviders } from "../plugins/web-search-providers
 import { sortWebSearchProvidersForAutoDetect } from "../plugins/web-search-providers.shared.js";
 import { normalizeSecretInput } from "../utils/normalize-secret-input.js";
 import { secretRefKey } from "./ref-contract.js";
-import { resolveSecretRefValues } from "./resolve.js";
+import { isProviderScopedSecretResolutionError, resolveSecretRefValues } from "./resolve.js";
 import {
   pushInactiveSurfaceWarning,
   pushWarning,
@@ -115,6 +115,7 @@ function buildUnresolvedReason(params: {
   path: string;
   kind: "unresolved" | "non-string" | "empty";
   refLabel: string;
+  safeDetail?: string;
 }): string {
   if (params.kind === "non-string") {
     return `${params.path} SecretRef resolved to a non-string value.`;
@@ -122,7 +123,17 @@ function buildUnresolvedReason(params: {
   if (params.kind === "empty") {
     return `${params.path} SecretRef resolved to an empty value.`;
   }
-  return `${params.path} SecretRef is unresolved (${params.refLabel}).`;
+  const detail = params.safeDetail ? ` ${params.safeDetail}` : "";
+  return `${params.path} SecretRef is unresolved (${params.refLabel}).${detail}`;
+}
+
+function safePathPermissionDetail(error: unknown): string | undefined {
+  if (!isProviderScopedSecretResolutionError(error)) {
+    return undefined;
+  }
+  return /permissions (?:are too open|could not be verified)/i.test(error.message)
+    ? error.message
+    : undefined;
 }
 
 async function resolveSecretInputWithEnvFallback(params: {
@@ -194,11 +205,12 @@ async function resolveSecretInputWithEnvFallback(params: {
         });
       }
     }
-  } catch {
+  } catch (error) {
     unresolvedRefReason = buildUnresolvedReason({
       path: params.path,
       kind: "unresolved",
       refLabel,
+      safeDetail: safePathPermissionDetail(error),
     });
   }
 
@@ -477,11 +489,7 @@ export async function resolveRuntimeWebTools(params: {
       };
     }
 
-    const failUnresolvedSearchNoFallback = (unresolved: {
-      path: string;
-      reason: string;
-      nativeVaultRef: boolean;
-    }) => {
+    const recordUnresolvedSearchNoFallback = (unresolved: { path: string; reason: string }) => {
       const diagnostic: RuntimeWebDiagnostic = {
         code: "WEB_SEARCH_KEY_UNRESOLVED_NO_FALLBACK",
         message: unresolved.reason,
@@ -494,20 +502,16 @@ export async function resolveRuntimeWebTools(params: {
         path: unresolved.path,
         message: unresolved.reason,
       });
-      if (unresolved.nativeVaultRef) {
-        return;
-      }
-      throw new Error(`[WEB_SEARCH_KEY_UNRESOLVED_NO_FALLBACK] ${unresolved.reason}`);
     };
 
     if (configuredProvider) {
       const unresolved = unresolvedWithoutFallback[0];
       if (unresolved) {
-        failUnresolvedSearchNoFallback(unresolved);
+        recordUnresolvedSearchNoFallback(unresolved);
       }
     } else {
       if (!selectedProvider && unresolvedWithoutFallback.length > 0) {
-        failUnresolvedSearchNoFallback(unresolvedWithoutFallback[0]);
+        recordUnresolvedSearchNoFallback(unresolvedWithoutFallback[0]);
       }
 
       if (selectedProvider) {
