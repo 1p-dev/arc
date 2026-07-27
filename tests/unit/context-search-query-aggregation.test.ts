@@ -1,0 +1,155 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const mocks = vi.hoisted(() => ({
+  searchForgeTemplates: vi.fn(),
+  searchSkills: vi.fn(),
+  searchTools: vi.fn(),
+}));
+
+vi.mock("../../plugin/src/subagentRuntimeFallback.js", () => ({
+  createPluginSubagentBackend: () => ({ run: async () => ({}), close: async () => undefined }),
+  createLoopbackGatewaySubagentBackend: async () => ({
+    run: async () => ({}),
+    close: async () => undefined,
+  }),
+  shouldFallbackToLoopbackSubagent: () => false,
+}));
+
+vi.mock("../../plugin/src/tool-registry.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../plugin/src/tool-registry.js")>()),
+  searchTools: mocks.searchTools,
+}));
+
+vi.mock("../../plugin/src/skills-sync.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../plugin/src/skills-sync.js")>()),
+  searchSkills: mocks.searchSkills,
+}));
+
+vi.mock("../../plugin/src/forge-templates.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../plugin/src/forge-templates.js")>()),
+  searchForgeTemplates: mocks.searchForgeTemplates,
+}));
+
+import {
+  closeEasyDb,
+  setEasyDbPathForTests,
+} from "../../easyclaw/src/easy-db/database.js";
+import { closeDb, setDbPathForTests } from "../../plugin/src/db.js";
+import { handleSearchWithHits } from "../../plugin/src/tools/context-search.js";
+
+let directory: string;
+
+beforeEach(() => {
+  directory = mkdtempSync(join(tmpdir(), "context-search-query-aggregation-"));
+  setEasyDbPathForTests(join(directory, "easy.db"));
+  setDbPathForTests(join(directory, "orchestration.db"));
+
+  mocks.searchTools.mockReset().mockReturnValue([
+    {
+      name: "models",
+      source: "plugin",
+      description: "The live model catalogue and this session's model switch.",
+    },
+  ]);
+  mocks.searchSkills.mockReset().mockImplementation((_query: string, limit: number) =>
+    Array.from({ length: limit }, (_, index) => ({
+      name: `skill-${index}`,
+      description: `Skill result ${index}.`,
+      tags: [],
+      tier: "deferred" as const,
+      path: `/skills/skill-${index}/SKILL.md`,
+    })));
+  mocks.searchForgeTemplates.mockReset().mockImplementation(async (query: string) => [
+    {
+      template: {
+        id: "frontend-developer",
+        name: "Nora",
+        title: "Nora",
+        category: "Engineering",
+        domain: "frontend",
+        description: "Owns the browser-facing layer end to end.",
+        skills: { forceLoaded: ["frontend-core"], hinted: [] },
+      },
+      score: query.includes("current runtime") ? 2.11 : 1.75,
+    },
+  ]);
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  closeDb();
+  closeEasyDb();
+  setDbPathForTests(null);
+  setEasyDbPathForTests(null);
+  rmSync(directory, { recursive: true, force: true });
+});
+
+describe("context_search query aggregation", () => {
+  it("uses three ordinary skill and Forge results by default", async () => {
+    const result = await handleSearchWithHits("main", {
+      query: "catalogue search",
+      providers: {
+        fold: 0,
+        fts5: 0,
+        tools: 0,
+        flows: 0,
+        triggers: 0,
+        agents: 0,
+      },
+    });
+
+    expect(mocks.searchSkills.mock.calls[0]?.[1]).toBe(3);
+    expect(mocks.searchForgeTemplates.mock.calls[0]?.[1]).toBe(3);
+    expect(result.text).not.toContain("SPECIALIST CHECK");
+    expect(result.text).not.toContain("SKILL LOAD");
+    expect(result.text.match(/^\[skills\]$/gm)).toHaveLength(1);
+    expect(result.text).toContain("[skills]\n- skill-0");
+    expect(result.text.match(/^\[forge_templates\]$/gm)).toHaveLength(1);
+  });
+
+  it("renders one canonical row with per-query provenance and scores", async () => {
+    const result = await handleSearchWithHits("main", {
+      query: "current runtime model identity and provider",
+      query2: "how to inspect the model used by this chat",
+      limit: 4,
+      providers: {
+        fold: 0,
+        fts5: 0,
+        skills: 0,
+        tools: 2,
+        flows: 0,
+        triggers: 0,
+        forge_templates: 2,
+        agents: 0,
+      },
+    });
+
+    expect(result.text).toContain("2 queries | 2 results");
+    expect(result.text).toContain("--- Aggregated results (2) ---");
+    expect(result.text).not.toContain("--- Angle");
+    expect(result.text.match(/^\[tools\]$/gm)).toHaveLength(1);
+    expect(result.text).toContain("[tools]\n- q1 q2 | models");
+    expect(result.text.match(/^\[forge_templates\]/gm)).toHaveLength(1);
+    expect(result.text).toContain(
+      "[forge_templates]\n- q1:2.11 q2:1.75 | Nora (engineering)",
+    );
+
+    expect(result.hits).toHaveLength(2);
+    expect(result.hits.find((hit) => hit.path === "models")).toMatchObject({
+      angles: [0, 1],
+    });
+    expect(result.hits.find((hit) => hit.path === "models")?.angle).toBeUndefined();
+    expect(result.hits.find((hit) => hit.path === "Nora (engineering)")).toMatchObject({
+      score: 2.11,
+      angles: [0, 1],
+      query_scores: [
+        { angle: 0, score: 2.11 },
+        { angle: 1, score: 1.75 },
+      ],
+    });
+  });
+});

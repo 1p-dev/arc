@@ -1,5 +1,5 @@
-import type { StreamFn } from "@mariozechner/pi-agent-core";
-import { streamSimple } from "@mariozechner/pi-ai";
+import type { StreamFn } from "@earendil-works/pi-agent-core";
+import { streamSimple } from "@earendil-works/pi-ai/compat";
 import type { ThinkLevel } from "../../auto-reply/thinking.js";
 import { resolveProviderAttributionHeaders } from "../provider-attribution.js";
 import { getFinalSystemContextForCache } from "./system-prompt-cache-context.js";
@@ -106,6 +106,35 @@ function markLastEntryWithAnthropicCacheControl(
   const last = arr[arr.length - 1];
   if (last && typeof last === "object" && !Array.isArray(last)) {
     (last as Record<string, unknown>).cache_control = { ...cacheControl };
+  }
+}
+
+// pi 0.8x marks the last IMMEDIATE tool itself (supportsCacheControlOnTools)
+// with the default short TTL, and appends deferred (defer_loading) tools after
+// the breakpoint. Two failure modes if we naively add our own marker on the
+// last array entry: with a deferred tail the request carries five breakpoints
+// ("A maximum of 4 blocks with cache_control may be provided. Found 5."), and
+// leaving pi's short-TTL marker while our system blocks carry ttl 1h violates
+// Anthropic's TTL ordering ("a ttl='1h' cache_control block must not come
+// after a ttl='5m' cache_control block" — tools precede system in the prefix).
+// So: strip every existing tool marker and place exactly one, carrying OUR
+// resolved control, on the last non-deferred tool.
+function markLastImmediateAnthropicTool(arr: unknown[], cacheControl: AnthropicCacheControl): void {
+  const entries = arr.filter(
+    (entry): entry is Record<string, unknown> =>
+      !!entry && typeof entry === "object" && !Array.isArray(entry),
+  );
+  if (entries.length === 0) {
+    return;
+  }
+  for (const entry of entries) {
+    if ("cache_control" in entry) {
+      delete entry.cache_control;
+    }
+  }
+  const target = [...entries].reverse().find((entry) => entry.defer_loading !== true);
+  if (target) {
+    target.cache_control = { ...cacheControl };
   }
 }
 
@@ -418,7 +447,7 @@ function createAnthropicCacheControlWrapper(
           if (Array.isArray(tools)) {
             const cacheControl = nativeCacheControl ?? findAnthropicPayloadCacheControl(payloadObj);
             if (cacheControl) {
-              markLastEntryWithAnthropicCacheControl(tools, cacheControl);
+              markLastImmediateAnthropicTool(tools, cacheControl);
             }
           }
         }

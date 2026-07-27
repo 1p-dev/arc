@@ -1,3 +1,4 @@
+import type { ProviderRuntimeModel } from "openclaw/plugin-sdk/core";
 import { defineSingleProviderPluginEntry } from "openclaw/plugin-sdk/provider-entry";
 import { applyXaiModelCompat } from "openclaw/plugin-sdk/provider-models";
 import { createToolStreamWrapper } from "openclaw/plugin-sdk/provider-stream";
@@ -9,6 +10,13 @@ import {
   createXaiToolPayloadCompatibilityWrapper,
 } from "./stream.js";
 import { refreshXaiOAuthCredential } from "./xai-oauth.js";
+
+/**
+ * pi 0.82 widens Model<Api>["compat"] to a union of per-API compat shapes, so
+ * the runtime model no longer satisfies applyXaiModelCompat's constraint
+ * directly; intersect it with the helper's parameter type for the call.
+ */
+type XaiCompatModel = ProviderRuntimeModel & Parameters<typeof applyXaiModelCompat>[0];
 
 const PROVIDER_ID = "xai";
 
@@ -55,7 +63,7 @@ export default defineSingleProviderPluginEntry({
         ),
         ctx.extraParams?.tool_stream !== false,
       ),
-    normalizeResolvedModel: ({ model }) => applyXaiModelCompat(model),
+    normalizeResolvedModel: ({ model }) => applyXaiModelCompat(model as XaiCompatModel),
     resolveDynamicModel: (ctx) => resolveXaiForwardCompatModel({ providerId: PROVIDER_ID, ctx }),
     // Renew an expired xAI OAuth access token from its refresh token. The Easy
     // UI obtains the initial token via the plugin's onboard.oauth flow; core

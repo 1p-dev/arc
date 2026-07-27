@@ -1,5 +1,5 @@
-import type { StreamFn } from "@mariozechner/pi-agent-core";
-import { streamSimple } from "@mariozechner/pi-ai";
+import type { StreamFn } from "@earendil-works/pi-agent-core";
+import { streamSimple } from "@earendil-works/pi-ai/compat";
 
 function stripUnsupportedStrictFlag(tool: unknown): unknown {
   if (!tool || typeof tool !== "object") {
@@ -22,7 +22,7 @@ function stripUnsupportedStrictFlag(tool: unknown): unknown {
 export function createXaiToolPayloadCompatibilityWrapper(
   baseStreamFn: StreamFn | undefined,
 ): StreamFn {
-  const underlying = baseStreamFn ?? streamSimple;
+  const underlying: StreamFn = baseStreamFn ?? streamSimple;
   return (model, context, options) => {
     const originalOnPayload = options?.onPayload;
     return underlying(model, context, {

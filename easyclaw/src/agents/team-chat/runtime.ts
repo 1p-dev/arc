@@ -1,5 +1,5 @@
 import crypto from "node:crypto";
-import type { AgentToolUpdateCallback } from "@mariozechner/pi-agent-core";
+import type { AgentToolUpdateCallback } from "@earendil-works/pi-agent-core";
 import { callGateway } from "../../gateway/call.js";
 import { createPluginRuntime } from "../../plugins/runtime/index.js";
 import { inheritSessionProjectId } from "../../projects/store.js";

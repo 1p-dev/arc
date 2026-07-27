@@ -1,4 +1,4 @@
-import type { SessionManager } from "@mariozechner/pi-coding-agent";
+import type { SessionManager } from "@earendil-works/pi-coding-agent";
 import { settlePersistedEngramSleepCompletion } from "../engram/adapter-registry.js";
 import {
   ENGRAM_COMPLETION_TOOL_NAME,
@@ -56,7 +56,7 @@ export function guardSessionManager(
     load: getGlobalHookRunner,
   });
   const beforeMessageWrite = hookRunner?.hasHooks("before_message_write")
-    ? (event: { message: import("@mariozechner/pi-agent-core").AgentMessage }) => {
+    ? (event: { message: import("@earendil-works/pi-agent-core").AgentMessage }) => {
         const result = hookRunner.runBeforeMessageWrite(event, {
           agentId: opts?.agentId,
           sessionKey: opts?.sessionKey,

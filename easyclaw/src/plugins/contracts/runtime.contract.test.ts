@@ -27,9 +27,9 @@ const getOAuthProvidersMock = vi.hoisted(() =>
 );
 const refreshQwenPortalCredentialsMock = vi.hoisted(() => vi.fn());
 
-vi.mock("@mariozechner/pi-ai/oauth", async () => {
-  const actual = await vi.importActual<typeof import("@mariozechner/pi-ai/oauth")>(
-    "@mariozechner/pi-ai/oauth",
+vi.mock("@earendil-works/pi-ai/oauth", async () => {
+  const actual = await vi.importActual<typeof import("@earendil-works/pi-ai/oauth")>(
+    "@earendil-works/pi-ai/oauth",
   );
   return {
     ...actual,
@@ -37,6 +37,13 @@ vi.mock("@mariozechner/pi-ai/oauth", async () => {
     getOAuthProviders: getOAuthProvidersMock,
   };
 });
+
+// pi 0.8x removed getOAuthApiKey from pi-ai/oauth; the extension re-implements
+// it over the provider OAuthAuth flow, so the refresh seam to mock is the
+// extension runtime module itself.
+vi.mock("../../../extensions/openai/openai-codex-provider.runtime.js", () => ({
+  getOAuthApiKey: getOAuthApiKeyMock, // secret-scan-ok: vi mock wiring
+}));
 
 vi.mock("../../../extensions/qwen-portal-auth/refresh.js", async () => {
   const actual = await vi.importActual<object>("../../../extensions/qwen-portal-auth/refresh.js");

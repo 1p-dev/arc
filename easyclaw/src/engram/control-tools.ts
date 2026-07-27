@@ -37,7 +37,8 @@ export function createEngramSleepCheckpointTool(
         },
       },
     },
-    async execute(_id: string, params: Record<string, unknown>) {
+    async execute(_id: string, rawParams: unknown) {
+      const params = rawParams as Record<string, unknown>;
       try {
         const message =
           typeof params.message === "string" && params.message.trim()
@@ -134,7 +135,8 @@ export function createEngramSleepCompleteTool(
         },
       },
     },
-    async execute(toolCallId: string, params: Record<string, unknown>) {
+    async execute(toolCallId: string, rawParams: unknown) {
+      const params = rawParams as Record<string, unknown>;
       try {
         const summary =
           params.summary && typeof params.summary === "object"

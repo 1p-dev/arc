@@ -781,7 +781,8 @@ export function createSummariseFileTool(
     description:
       "Inspect and summarise a large LLM-readable file without loading raw chunks into this chat. Call with path only to get the chunk count, then call again with limit (1-5). Supports text, source files, DOCX, XLSX, PPTX, PDF, EPUB and MSG. Rejects images, executables, archives and unreadable binary files. Results arrive later as # SUMMARY OF CHUNK N messages. Set lazy=true for representative partial coverage.",
     parameters: SummariseFileSchema,
-    async execute(_id: string, params: Record<string, unknown>) {
+    async execute(_id: string, rawParams: unknown) {
+      const params = rawParams as Record<string, unknown>;
       const filePath = requiredPath(params);
       const limit = optionalInteger(params, "limit", 1, SUMMARISE_FILE_MAX_SUMMARIES);
       const startChunk = optionalInteger(params, "start_chunk", 1) ?? 1;

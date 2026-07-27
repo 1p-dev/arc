@@ -3,25 +3,30 @@ import {
   type AgentMessage,
   type AgentTool,
   type StreamFn,
-} from "@mariozechner/pi-agent-core";
+} from "@earendil-works/pi-agent-core";
 import {
   createAssistantMessageEventStream,
   type AssistantMessage,
   type Model,
-} from "@mariozechner/pi-ai";
+} from "@earendil-works/pi-ai";
 import {
-  AuthStorage,
   createAgentSession,
   DefaultResourceLoader,
+  ModelRuntime,
   SessionManager,
   SettingsManager,
   type AgentSession,
   type AgentSessionEvent,
   type ToolDefinition,
-} from "@mariozechner/pi-coding-agent";
+} from "@earendil-works/pi-coding-agent";
 import { Type } from "@sinclair/typebox";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { runWithModelFallback, type ModelFallbackTransition } from "../../model-fallback.js";
+import {
+  AuthProfilesCredentialStore,
+  installRuntimeApiKeyResolver,
+} from "../../pi-model-discovery.js";
+import { createTestModelRuntime } from "../../test-helpers/pi-test-model-runtime.js";
 import { wrapStreamFnFirstContentTimeout } from "../provider-first-content-timeout.js";
 import {
   appendFallbackTransitionSystemEntry,
@@ -200,12 +205,17 @@ function createRealPiHarness(baseStreamFn: StreamFn, onTimeout = vi.fn()) {
   return { agent, entry, onTimeout, probeExecute, session };
 }
 
+async function testModelRuntime() {
+  return (await createTestModelRuntime(fallbackModel)).runtime;
+}
+
 async function createRetryAwareSession(streamFn: StreamFn) {
   const settingsManager = SettingsManager.inMemory({
     retry: { enabled: true, maxRetries: 1, baseDelayMs: 1 },
   });
   const resourceLoader = new DefaultResourceLoader({
     cwd: process.cwd(),
+    agentDir: process.cwd(),
     settingsManager,
     noExtensions: true,
     noSkills: true,
@@ -215,16 +225,14 @@ async function createRetryAwareSession(streamFn: StreamFn) {
   const sessionManager = SessionManager.inMemory("real-pi-stall-fallback");
   const { session } = await createAgentSession({
     cwd: process.cwd(),
-    authStorage: AuthStorage.inMemory({
-      [fallbackModel.provider]: { type: "api_key", key: "test-key" },
-    }),
+    modelRuntime: await testModelRuntime(),
     model: fallbackModel,
     tools: [],
     resourceLoader,
     sessionManager,
     settingsManager,
   });
-  session.agent.streamFn = streamFn;
+  session.agent.streamFunction = streamFn;
   return session;
 }
 
@@ -237,6 +245,7 @@ describe("fallback continuation with the real Pi agent loop", () => {
     const settingsManager = SettingsManager.inMemory({ retry: { enabled: false } });
     const resourceLoader = new DefaultResourceLoader({
       cwd: process.cwd(),
+      agentDir: process.cwd(),
       settingsManager,
       noExtensions: true,
       noSkills: true,
@@ -246,9 +255,7 @@ describe("fallback continuation with the real Pi agent loop", () => {
     const sessionManager = SessionManager.inMemory("real-pi-pre-prompt-fallback");
     const { session } = await createAgentSession({
       cwd: process.cwd(),
-      authStorage: AuthStorage.inMemory({
-        [fallbackModel.provider]: { type: "api_key", key: "test-key" },
-      }),
+      modelRuntime: await testModelRuntime(),
       model: fallbackModel,
       tools: [],
       resourceLoader,
@@ -260,7 +267,7 @@ describe("fallback continuation with the real Pi agent loop", () => {
       contexts.push(context.messages.map((message) => ({ ...message })));
       return completedStream(stopMessage("FINAL_OK"));
     });
-    session.agent.streamFn = streamFn;
+    session.agent.streamFunction = streamFn;
 
     const [entry] = stageFallbackTransitionSystemEntriesForPrompt({
       session,
@@ -306,13 +313,14 @@ describe("fallback continuation with the real Pi agent loop", () => {
   });
 
   it("reads a rotated runtime key for the model call after a tool result", async () => {
-    const authStorage = AuthStorage.inMemory();
-    authStorage.setRuntimeApiKey(fallbackModel.provider, "old-runtime-key");
+    const credentials = new AuthProfilesCredentialStore({});
+    credentials.setRuntimeApiKey(fallbackModel.provider, "old-runtime-key"); // secret-scan-ok: fake test key
     const settingsManager = SettingsManager.inMemory({
       retry: { enabled: false },
     });
     const resourceLoader = new DefaultResourceLoader({
       cwd: process.cwd(),
+      agentDir: process.cwd(),
       settingsManager,
       noExtensions: true,
       noSkills: true,
@@ -345,14 +353,19 @@ describe("fallback continuation with the real Pi agent loop", () => {
     } satisfies ToolDefinition;
     const { session } = await createAgentSession({
       cwd: process.cwd(),
-      authStorage,
+      modelRuntime: (await createTestModelRuntime(fallbackModel, credentials)).runtime,
       model: fallbackModel,
-      tools: [],
+      // pi 0.8x: tools is an allowlist; an empty one would disable the custom
+      // probe tool too. Disable only the built-in coding tools.
+      noTools: "builtin",
       customTools: [probeTool],
       resourceLoader,
       sessionManager,
       settingsManager,
     });
+    // Production (attempt.ts) wires getApiKey to the injected credential
+    // store; mirror that wiring so the rotation contract is what dispatch sees.
+    installRuntimeApiKeyResolver(session.agent, credentials);
     const observedApiKeys: Array<string | undefined> = []; // secret-scan-ok: fake test keys
     let callCount = 0;
     const streamFn = vi.fn<StreamFn>((_model, _context, options) => {
@@ -360,11 +373,11 @@ describe("fallback continuation with the real Pi agent loop", () => {
       callCount += 1;
       return completedStream(callCount === 1 ? toolUseMessage() : stopMessage("FINAL_OK"));
     });
-    session.agent.streamFn = streamFn;
+    session.agent.streamFunction = streamFn;
 
     const prompt = session.prompt("original task");
     await toolStarted;
-    authStorage.setRuntimeApiKey(fallbackModel.provider, "fresh-runtime-key");
+    credentials.setRuntimeApiKey(fallbackModel.provider, "fresh-runtime-key");
     releaseTool();
     await prompt;
 

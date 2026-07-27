@@ -1,5 +1,5 @@
 import { Type } from "@sinclair/typebox";
-import type { AgentToolResult } from "@mariozechner/pi-agent-core";
+import type { AgentToolResult } from "@earendil-works/pi-agent-core";
 import type { SandboxFsBridge } from "./sandbox/fs-bridge.js";
 import { assertSandboxPath } from "./sandbox-paths.js";
 import { jsonResult } from "./tools/common.js";

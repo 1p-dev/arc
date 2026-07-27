@@ -1,4 +1,4 @@
-import { SessionManager } from "@mariozechner/pi-coding-agent";
+import { SessionManager } from "@earendil-works/pi-coding-agent";
 import { flushSessionManagerWithoutAssistant } from "../../agents/pi-embedded-runner/session-manager-init.js";
 import { guardSessionManager } from "../../agents/session-tool-result-guard-wrapper.js";
 import { ensureSessionTranscriptHeader } from "../../config/sessions/transcript.js";

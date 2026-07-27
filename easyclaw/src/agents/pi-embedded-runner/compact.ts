@@ -1,16 +1,17 @@
 import fs from "node:fs/promises";
 import os from "node:os";
-import type { AgentMessage } from "@mariozechner/pi-agent-core";
+import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import {
   createAgentSession,
   estimateTokens,
   SessionManager,
-} from "@mariozechner/pi-coding-agent";
+} from "@earendil-works/pi-coding-agent";
 import { resolveSentryPrompt } from "../../auto-reply/sentry.js";
 import type { ReasoningLevel, ThinkLevel } from "../../auto-reply/thinking.js";
 import { resolveChannelCapabilities } from "../../config/channel-capabilities.js";
 import type { OpenClawConfig } from "../../config/config.js";
 import { getSessionEntry, resolveStorePath } from "../../config/sessions.js";
+import type { ModelCompatConfig } from "../../config/types.models.js";
 import { assertEngramExecutionAdmission } from "../../engram/admission.js";
 import {
   resolveEngramPromptBuildResult,
@@ -75,6 +76,12 @@ import {
   validateAnthropicTurns,
   validateGeminiTurns,
 } from "../pi-embedded-helpers.js";
+import {
+  ensureRuntimeAuthForModel,
+  installRuntimeApiKeyResolver,
+  type AuthProfilesCredentialStore,
+  type DiscoveredModelRegistry,
+} from "../pi-model-discovery.js";
 import { createPreparedEmbeddedPiSettingsManager } from "../pi-project-settings.js";
 import { createOpenClawCodingTools } from "../pi-tools.js";
 import { ensureRuntimePluginsLoaded } from "../runtime-plugins.js";
@@ -873,7 +880,7 @@ export async function compactEmbeddedPiSessionDirect(
       abortSignal: runAbortController.signal,
       modelProvider: model.provider,
       modelId,
-      modelCompat: effectiveModel.compat,
+      modelCompat: effectiveModel.compat as ModelCompatConfig | undefined,
       modelContextWindowTokens: ctxInfo.tokens,
       modelAuthMode: resolveModelAuthMode(model.provider, params.config),
     });
@@ -1032,6 +1039,10 @@ export async function compactEmbeddedPiSessionDirect(
           messageToolHints,
           sandboxInfo,
           tools: effectiveTools,
+          // Must mirror attempt.ts: the compaction prompt has to stay
+          // byte-identical to the run prompt or compaction requests miss cache.
+          sessionLoadedToolNames:
+            (headerSessionEntry as { loadedTools?: string[] } | undefined)?.loadedTools ?? [],
           modelAliasLines: buildModelAliasLines(params.config),
           userTimezone,
           userTime,
@@ -1091,24 +1102,35 @@ export async function compactEmbeddedPiSessionDirect(
         systemPrompt: systemPromptOverride(),
       });
 
-      const { builtInTools, customTools } = splitSdkTools({
+      const { customTools } = splitSdkTools({
         tools: effectiveTools,
         sandboxEnabled: !!sandbox?.enabled,
       });
 
+      // pi 0.8x gates prompt() on the runtime knowing the model's provider;
+      // inline-config and plugin-dynamic models need a minimal registration.
+      await ensureRuntimeAuthForModel(modelRegistry as DiscoveredModelRegistry, effectiveModel);
+
       const { session } = await createAgentSession({
         cwd: effectiveWorkspace,
         agentDir,
-        authStorage,
-        modelRegistry,
+        // pi 0.8x: createAgentSession takes the composed ModelRuntime instead
+        // of authStorage/modelRegistry; the discovered registry carries it.
+        modelRuntime: (modelRegistry as DiscoveredModelRegistry).modelRuntime,
         model: effectiveModel,
         thinkingLevel: mapThinkingLevel(params.thinkLevel),
-        tools: builtInTools,
+        // splitSdkTools always routes every tool through customTools; disable
+        // pi's default built-in tools while keeping custom tools enabled.
+        noTools: "builtin",
         customTools,
         sessionManager,
         settingsManager,
         resourceLoader,
       });
+      // pi 0.82: per-call api keys reach a custom streamFunction only through
+      // the agent's getApiKey callback; wire it to the credential store the
+      // runtime keys are injected into.
+      installRuntimeApiKeyResolver(session.agent, authStorage as AuthProfilesCredentialStore);
       applySystemPromptOverrideToSession(session, systemPromptOverride());
       assertEngramSessionIsolation({
         agentId: sessionAgentId,
@@ -1171,7 +1193,7 @@ export async function compactEmbeddedPiSessionDirect(
           : validatedGemini;
         // Apply validated transcript to the live session even when no history limit is configured,
         // so compaction and hook metrics are based on the same message set.
-        session.agent.replaceMessages(validated);
+        session.agent.state.messages = validated;
         // "Original" compaction metrics should describe the validated transcript that enters
         // limiting/compaction, not the raw on-disk session snapshot.
         const originalMessages = session.messages.slice();
@@ -1187,7 +1209,7 @@ export async function compactEmbeddedPiSessionDirect(
           : truncated;
         const modelVisible = finalizeSystemMessagesForModel(limited);
         if (modelVisible.length > 0) {
-          session.agent.replaceMessages(modelVisible);
+          session.agent.state.messages = modelVisible;
         }
         const hookRunner = asCompactionHookRunner(
           resolveGenericPluginHookRunner({

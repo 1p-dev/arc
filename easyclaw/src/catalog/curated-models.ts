@@ -193,6 +193,28 @@ export interface EffortSpec {
   note?: string;
 }
 
+/**
+ * Wire-level compatibility overrides carried verbatim onto the dispatch
+ * registry row and from there onto pi-ai's `Model.compat` (see
+ * register-curated-providers.ts toRegistryModels). A dependency-free mirror of
+ * the pi-ai compat fields the catalogue sets -- keep field names identical to
+ * pi-ai's so the passthrough stays structural. Display projections ignore it.
+ */
+export interface CuratedModelCompat {
+  /**
+   * OpenAI Responses client-executed tool search (gpt-5.4+). With this set,
+   * pi-ai (0.82+) splits tools loaded mid-session (marked by
+   * `addedToolNames` on the tools_load toolResult) out of the request's
+   * `tools` array and replays their definitions at the load point as
+   * synthetic `tool_search_call`/`tool_search_output` input items with
+   * `defer_loading: true` -- so a mid-session tools_load extends the prompt
+   * instead of rewriting its head, preserving the prompt cache (the OpenAI
+   * twin of Anthropic's tool-references mechanism). pi defaults this to
+   * false and has no per-model detection; the catalogue row is the switch.
+   */
+  supportsToolSearch?: boolean;
+}
+
 /** Display metadata shared by every curated row. */
 export interface CuratedModelMeta {
   /** Public release date, ISO YYYY-MM-DD. Drives picker sort + the date chip. */
@@ -238,6 +260,8 @@ export interface CuratedModel extends CuratedModelMeta {
   capabilities?: Partial<Record<ModelRole, CapabilityGrade>>;
   /** Per-model effort surface; absent = derived from `reasoning` (see effortSpecForModel). */
   effort?: EffortSpec;
+  /** Wire-level compat overrides forwarded onto pi-ai Model.compat (dispatch only). */
+  compat?: CuratedModelCompat;
   /**
    * Model accepts mid-conversation `{"role": "system"}` messages inside
    * `messages` (Anthropic GA feature: Opus 4.8, Opus 5, Fable 5, Mythos 5 —
@@ -275,6 +299,7 @@ export interface CuratedModelDefinition extends CuratedModelMeta {
   maxTokens?: number;
   capabilities?: Partial<Record<ModelRole, CapabilityGrade>>;
   effort?: EffortSpec;
+  compat?: CuratedModelCompat;
 }
 
 /**
@@ -347,6 +372,7 @@ export function toModelDefinition(m: CuratedModel): CuratedModelDefinition {
     maxTokens: m.maxTokens,
     capabilities: effectiveCapabilities(m),
     effort: effectiveEffortSpec(m),
+    compat: m.compat,
     releasedAt: m.releasedAt,
     tagline: m.tagline,
     description: m.description,
@@ -360,14 +386,43 @@ export function toModelDefinition(m: CuratedModel): CuratedModelDefinition {
 // the tier above Opus) is published at $10/$50 in/out. Cache reads are 0.1x
 // input. Every curated Anthropic model uses the one-hour cache policy below,
 // whose writes are 2x input.
-// ORDER: Fable leads by capability, then the recommended Opus 5, Opus 4.8,
-// Sonnets and Haiku. This is PRESENTATION only; `recommended` owns routing and
+// ORDER: the recommended Opus 5 leads, followed by Fable, Opus 4.8, Sonnets
+// and Haiku. This is PRESENTATION only; `recommended` owns routing and
 // provider defaults.
 const ANTHROPIC: CuratedModel[] = [
-  // Re-enabled 2026-07-01 (operator decision; was parked in DISABLED). Leads the
-  // list as the most capable model, but is deliberately NOT `recommended`: 2x
-  // Opus pricing must not become the silent default -- Fable is selectable +
-  // routable (e.g. the smart-jobs fallback chain) for work that earns it.
+  {
+    id: "claude-opus-5",
+    name: "Claude Opus 5",
+    recommended: true,
+    provider: "anthropic",
+    api: "anthropic-messages",
+    params: { cache_control: { type: "ephemeral", ttl: "1h" } },
+    reasoning: true,
+    input: ["text", "image", "document"],
+    cost: { input: 5, output: 25, cacheRead: 0.5, cacheWrite: 10 },
+    contextWindow: 1_000_000,
+    maxTokens: 128_000,
+    releasedAt: "2026-07-24",
+    tokenUsage: "high",
+    tagline: "Flagship Claude for complex agentic coding and enterprise work",
+    description:
+      "Claude Opus 5 (24 Jul 2026): Anthropic's latest Opus, a step-change over Opus 4.8 for deep reasoning, long-horizon agentic coding, tool use and vision. It has a 1M-token context, 128K output cap and adaptive thinking on by default. It converts additional effort through max into stronger results while retaining Opus 4.8's $5/$25 per 1M token pricing.",
+    capabilities: { coding: "native", reasoning: "native" },
+    // Thinking is on by default. It can be disabled only through high effort;
+    // xhigh and max require thinking to remain enabled.
+    effort: {
+      levels: ["off", "low", "medium", "high", "xhigh", "max", "adaptive"],
+      native: "adaptive",
+      default: "medium",
+      adaptive: true,
+      toggles: { fast: true },
+      note: "Thinking is on by default; disabling it is limited to high effort or below.",
+    },
+    systemRoleMessages: true,
+  },
+  // Re-enabled 2026-07-01 (operator decision; was parked in DISABLED). It is
+  // deliberately NOT `recommended`: 2x Opus pricing must not become the silent
+  // default. Fable remains selectable and routable for work that earns it.
   {
     id: "claude-fable-5",
     name: "Claude Fable 5",
@@ -397,36 +452,6 @@ const ANTHROPIC: CuratedModel[] = [
       default: "medium",
       adaptive: true,
       note: "Always thinks — reasoning cannot be switched off.",
-    },
-    systemRoleMessages: true,
-  },
-  {
-    id: "claude-opus-5",
-    name: "Claude Opus 5",
-    recommended: true,
-    provider: "anthropic",
-    api: "anthropic-messages",
-    params: { cache_control: { type: "ephemeral", ttl: "1h" } },
-    reasoning: true,
-    input: ["text", "image", "document"],
-    cost: { input: 5, output: 25, cacheRead: 0.5, cacheWrite: 10 },
-    contextWindow: 1_000_000,
-    maxTokens: 128_000,
-    releasedAt: "2026-07-24",
-    tokenUsage: "high",
-    tagline: "Flagship Claude for complex agentic coding and enterprise work",
-    description:
-      "Claude Opus 5 (24 Jul 2026): Anthropic's latest Opus, a step-change over Opus 4.8 for deep reasoning, long-horizon agentic coding, tool use and vision. It has a 1M-token context, 128K output cap and adaptive thinking on by default. It converts additional effort through max into stronger results while retaining Opus 4.8's $5/$25 per 1M token pricing.",
-    capabilities: { coding: "native", reasoning: "native" },
-    // Thinking is on by default. It can be disabled only through high effort;
-    // xhigh and max require thinking to remain enabled.
-    effort: {
-      levels: ["off", "low", "medium", "high", "xhigh", "max", "adaptive"],
-      native: "adaptive",
-      default: "medium",
-      adaptive: true,
-      toggles: { fast: true },
-      note: "Thinking is on by default; disabling it is limited to high effort or below.",
     },
     systemRoleMessages: true,
   },
@@ -612,6 +637,11 @@ const openaiRow = (
   cost: {
     ...(OPENAI_API_COSTS[id as keyof typeof OPENAI_API_COSTS] ?? ZERO_COST),
   },
+  // tool_search / defer_loading is a gpt-5.4+ Responses feature, and every
+  // current row built here is gpt-5.4+ (pre-5.4 ids are retired), so the
+  // builder sets it. A pre-5.4 row must override compat (see DISABLED
+  // gpt-5.3). Mechanism detail: CuratedModelCompat.supportsToolSearch.
+  compat: { supportsToolSearch: true },
   ...(large ? { contextWindow: OPENAI_LARGE_CONTEXT, maxTokens: OPENAI_LARGE_MAX } : {}),
   ...meta,
 });
@@ -788,6 +818,11 @@ const codexRow = (id: string, name: string, meta: CuratedModelMeta): CuratedMode
   cost: { ...ZERO_COST },
   contextWindow: CODEX_CONTEXT_TOKENS,
   maxTokens: CODEX_MAX_TOKENS,
+  // Same gpt-5.4+ tool_search gate as openaiRow above: every codex row is
+  // gpt-5.5+. NOTE the codex transport (chatgpt.com backend) has not yet been
+  // live-probed with defer_loading -- if the backend rejects it, drop this
+  // here first. Mechanism detail: CuratedModelCompat.supportsToolSearch.
+  compat: { supportsToolSearch: true },
   ...meta,
   // Codex models are strong coders, so they feed the `coding` capability route.
   // This is not a coding-only restriction: effectiveCapabilities also projects
@@ -2223,12 +2258,16 @@ const DISABLED: CuratedModel[] = [
   // /deprecations (see planning/effort-control-research.md). Listed here so the
   // inject reconcile also deletes any already-deployed config row. Do not
   // re-enable; delete outright once no deployed config still carries the id.
-  openaiRow("gpt-5.3", "GPT-5.3", false, {
-    tokenUsage: "average",
-    tagline: "Earlier GPT-5 series model; tone-focused update",
-    description:
-      "GPT-5.3: an earlier GPT-5.x release focused on tone, relevance and conversational flow, since superseded by GPT-5.4 and GPT-5.5. Exact release date unconfirmed.",
-  }),
+  {
+    ...openaiRow("gpt-5.3", "GPT-5.3", false, {
+      tokenUsage: "average",
+      tagline: "Earlier GPT-5 series model; tone-focused update",
+      description:
+        "GPT-5.3: an earlier GPT-5.x release focused on tone, relevance and conversational flow, since superseded by GPT-5.4 and GPT-5.5. Exact release date unconfirmed.",
+    }),
+    // Pre-5.4: no tool_search/defer_loading (the openaiRow builder assumes 5.4+).
+    compat: undefined,
+  },
 ];
 
 export const DISABLED_MODEL_IDS: readonly string[] = DISABLED.map((m) => `${m.provider}/${m.id}`);

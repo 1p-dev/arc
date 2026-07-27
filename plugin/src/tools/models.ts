@@ -137,8 +137,93 @@ function connectedProviderIds(): Set<string> {
 
 function matchesSearch(model: CatalogModel, display: string, needle: string): boolean {
   const haystack =
-    `${model.provider} ${display} ${model.id} ${model.name ?? ""}`.toLowerCase();
+    `${model.provider} ${display} ${model.id} ${model.name ?? ""} ${model.tagline ?? ""} ${model.description ?? ""}`.toLowerCase();
   return haystack.includes(needle);
+}
+
+// Paging bounds. Compact rows are ~80 chars, full entries ~600, so the
+// defaults land both formats at a similar result size.
+const COMPACT_PAGE_SIZE = 60;
+const FULL_PAGE_SIZE = 12;
+const MAX_PAGE_SIZE = 200;
+
+function readPositiveInt(value: unknown): number | undefined {
+  const n = typeof value === "number" ? value : typeof value === "string" ? Number(value) : NaN;
+  return Number.isInteger(n) && n >= 1 ? n : undefined;
+}
+
+function formatContextWindow(n: number | undefined): string | null {
+  if (!n || n <= 0) return null;
+  if (n >= 1_000_000) {
+    const m = n / 1_000_000;
+    return `${Number.isInteger(m) ? m : m.toFixed(1)}m`;
+  }
+  if (n < 1000) return String(n);
+  return `${Math.round(n / 1000)}k`;
+}
+
+// One line per model; the legend in the list response explains the segments.
+function compactModelRow(m: CatalogModel, pid: string): string {
+  const flags: string[] = [];
+  if (isSubscriptionServed(pid)) flags.push("sub");
+  if (m.recommended) flags.push("rec");
+  if (m.reasoning) flags.push("think");
+  const agentic = m.capabilities?.agentic;
+  if (agentic === "native") flags.push("agentic");
+  else if (agentic === "limited") flags.push("agentic:ltd");
+  else if (agentic === "unsupported") flags.push("agentic:no");
+  if (m.capabilities?.["tool-use"] === "native") flags.push("tools");
+  if (m.capabilities?.coding === "native") flags.push("code");
+  if (m.capabilities?.vision === "native" || (m.input ?? []).includes("image")) flags.push("vision");
+  if ((m.input ?? []).includes("audio")) flags.push("audio");
+  if ((m.input ?? []).includes("video")) flags.push("video");
+  if (m.capabilities?.image === "native") flags.push("image");
+
+  const name = m.name ?? m.id;
+  const parts = [name && name !== m.id ? `${m.id} (${name})` : m.id];
+  const ctx = formatContextWindow(m.contextWindow);
+  if (ctx) parts.push(ctx);
+  if (flags.length > 0) parts.push(flags.join(" "));
+  if (m.tokenUsage) parts.push(`cost:${m.tokenUsage === "average" ? "avg" : m.tokenUsage}`);
+  const effort = m.configuredEffort ?? m.effort?.default;
+  if (effort) parts.push(`eff:${effort}`);
+  return parts.join(" · ");
+}
+
+const COMPACT_LEGEND =
+  "Row: id (name) · context · flags · cost:tier · eff:default-effort. Flags: sub=plan-billed " +
+  "(STRONGLY prefer for routing; others bill per token and need operator confirmation) · " +
+  "rec=provider's default pick · think=reasoning · agentic=drives tool-using agent loops " +
+  "(agentic:ltd / agentic:no = do NOT route autonomous work here; no agentic flag = " +
+  "uncurated, no grades) · tools/code=native tool-use/coding · vision/audio/video=accepted " +
+  "inputs · image=GENERATES images. cost=relative within the provider (usage filter values: " +
+  "low|average|high). format:'full' adds capability grades, accepted effort levels, taglines " +
+  "and input modes.";
+
+function fullModelEntry(m: CatalogModel, pid: string): object {
+  return {
+    id: m.id,
+    name: m.name ?? m.id,
+    contextWindow: m.contextWindow ?? null,
+    reasoning: m.reasoning ?? false,
+    subscription: isSubscriptionServed(pid),
+    ...(m.input && m.input.length > 0 ? { input: m.input } : {}),
+    // Curated routing/selection metadata. `agentic` is the master flag:
+    // capabilities.agentic === "limited" => do NOT route autonomous
+    // tool-using work at this model (it is specialised or weak); it is also
+    // skipped as an implicit default. Other capability keys grade specific
+    // roles (tool-use / coding / reasoning / vision / chat / passthrough)
+    // as native|limited|unsupported. recommended = the provider's default
+    // pick. tokenUsage = relative cost WITHIN the provider (low|average|high).
+    ...(m.capabilities ? { capabilities: m.capabilities } : {}),
+    ...(m.recommended ? { recommended: true } : {}),
+    ...(m.tokenUsage ? { tokenUsage: m.tokenUsage } : {}),
+    ...(m.tagline ? { tagline: m.tagline } : {}),
+    // Effort surface: the thinking levels this model accepts + its default,
+    // so an agent can see what /think-style control is available per model.
+    ...(m.effort ? { effort: m.effort } : {}),
+    ...(m.configuredEffort ? { configuredEffort: m.configuredEffort } : {}),
+  };
 }
 
 // Capability filter keys -- the SAME set the UI model picker offers
@@ -201,7 +286,7 @@ export function createModelsTool(registrationCtx?: { sessionKey?: string }) {
     name: "models",
     label: "Models (list / switch / effort defaults)",
     description:
-      "The live model catalogue, this session's model switch, and instance-wide effort defaults. action=list (default): every model the instance can run, grouped by provider, with context window, reasoning flag, effort surface (`effort`: accepted thinking levels + catalogue default; `configuredEffort`: this model's resolved instance default; `current` carries this session's effective thinkingLevel, its override provenance, and fastMode), credential state, and the model THIS session is on; narrow with provider and/or search. Curated models also carry routing metadata: `capabilities` (role grades native|limited|unsupported -- KEY one is `agentic`: if `agentic` is `limited` the model canNOT reliably drive tool-using agent loops, so do not route autonomous work at it), `recommended`, `tokenUsage`, and `subscription`. Strongly prefer subscription models when routing or suggesting; non-subscription models bill per token and need explicit operator confirmation. action=switch changes only THIS session's model and/or thinkingLevel from the next run; use model='default' or thinkingLevel='default' to clear a session override. action=effort_defaults reads INSTANCE-WIDE global and per-model effort defaults. action=set_effort_default changes an INSTANCE-WIDE default: omit model for the global default, or pass provider/model for one model; thinkingLevel='default' clears that setting. Per-model defaults outrank the global default, while an explicit chat/session effort override outranks both. These actions do not change routing or the current session override. Use providers_info for account/plan detail and whoami for current identity.",
+      "The live model catalogue, this session's model switch, and instance-wide effort defaults. action=list (default): CONNECTED providers' models, grouped by provider and paged (page/pageSize). Compact rows (default) carry the routing essentials -- `id (name) · context · flags · cost:tier · eff:default` -- with a legend in the reply; format='full' returns complete metadata per model (capability grades, accepted thinking levels + effort defaults, tagline, input modes) -- combine it with provider/search to keep the result small. `current` carries this session's model, effective thinkingLevel with override provenance, and fastMode. Routing rules: STRONGLY prefer subscription (`sub`) models -- non-subscription models bill per token and need explicit operator confirmation; do NOT route autonomous tool-using work at a model graded `agentic` limited or unsupported (a model with no agentic flag is simply uncurated -- no grades exist for it). Only providers with active credentials list by default; any provider/search/capabilities/usage filter searches the full catalogue regardless of connection state (search also matches names and taglines). action=switch changes only THIS session's model and/or thinkingLevel from the next run; use model='default' or thinkingLevel='default' to clear a session override. action=effort_defaults reads INSTANCE-WIDE global and per-model effort defaults. action=set_effort_default changes an INSTANCE-WIDE default: omit model for the global default, or pass provider/model for one model; thinkingLevel='default' clears that setting. Per-model defaults outrank the global default, while an explicit chat/session effort override outranks both. These actions do not change routing or the current session override. Use providers_info for account/plan detail and whoami for current identity.",
     parameters: {
       type: "object",
       properties: {
@@ -217,7 +302,21 @@ export function createModelsTool(registrationCtx?: { sessionKey?: string }) {
         search: {
           type: "string",
           description:
-            "list only: case-insensitive substring matched against provider id/brand and model id/name (e.g. 'opus', 'grok', 'gpt').",
+            "list only: case-insensitive substring matched against provider id/brand and model id/name/tagline/description (e.g. 'opus', 'grok', 'gpt').",
+        },
+        format: {
+          type: "string",
+          enum: ["compact", "full"],
+          description:
+            "list only: 'compact' (default) = one line per model with flags; 'full' = complete metadata (capability grades, accepted thinking levels, tagline, input modes). Use 'full' with provider/search to keep the result small.",
+        },
+        page: {
+          type: "number",
+          description: "list only: 1-based page number (default 1).",
+        },
+        pageSize: {
+          type: "number",
+          description: "list only: models per page (default 60 compact / 12 full, max 200).",
         },
         capabilities: {
           type: "array",
@@ -240,7 +339,7 @@ export function createModelsTool(registrationCtx?: { sessionKey?: string }) {
           type: "string",
           enum: [...THINKING_LEVELS],
           description:
-            "switch: thinking level for this session. set_effort_default: instance-wide global or per-model default. Use 'default' to clear the relevant setting. Unsupported per-model levels fail without changing config; use action=list to inspect effort.levels first.",
+            "switch: thinking level for this session. set_effort_default: instance-wide global or per-model default. Use 'default' to clear the relevant setting. Unsupported per-model levels fail without changing config; use action=list with format:'full' to inspect effort.levels first.",
         },
       },
     },
@@ -468,6 +567,12 @@ async function executeList(sessionKey: string, params: Record<string, unknown>) 
   const needle = typeof params.search === "string" ? params.search.trim().toLowerCase() : "";
   const capabilityFilters = toFilterList(params.capabilities);
   const usageFilters = toFilterList(params.usage);
+  const format = params.format === "full" ? "full" : "compact";
+  const requestedPage = readPositiveInt(params.page) ?? 1;
+  const pageSize = Math.min(
+    readPositiveInt(params.pageSize) ?? (format === "full" ? FULL_PAGE_SIZE : COMPACT_PAGE_SIZE),
+    MAX_PAGE_SIZE,
+  );
 
   const [catalog, usage, resolvedEffort] = await Promise.all([
     fetchCatalog(),
@@ -475,20 +580,21 @@ async function executeList(sessionKey: string, params: Record<string, unknown>) 
     sessionKey ? getResolvedSessionEffort(sessionKey) : Promise.resolve(null),
   ]);
   const connected = connectedProviderIds();
+  // Unfiltered list: CONNECTED providers only. pi ships a baked-in catalogue
+  // of ~40 providers / 1,000+ models the instance has no credentials for;
+  // listing it blew a ~400K-char tool result (~100K tokens) into the context
+  // for one "what models are available?" question. The catalogue stays
+  // reachable explicitly: any provider/search/capabilities/usage filter lists
+  // matching models regardless of connection state.
+  const hasFilters =
+    !!providerFilter || !!needle || capabilityFilters.length > 0 || usageFilters.length > 0;
 
-  // Group in catalogue order -- the curated ordering is deliberate.
-  const groups = new Map<
-    string,
-    {
-      provider: string;
-      name: string;
-      vendor: string | null;
-      connected: boolean;
-      subscription: boolean;
-      models: object[];
-    }
-  >();
-  let totalModels = 0;
+  // Filter first (catalogue order -- the curated ordering is deliberate),
+  // page across the flat list, then group the page by provider.
+  const matched: { model: CatalogModel; pid: string }[] = [];
+  let catalogueOnlyProviders = 0;
+  let catalogueOnlyModels = 0;
+  const countedCatalogueProviders = new Set<string>();
   for (const m of catalog) {
     const pid = m.provider.toLowerCase();
     if (providerFilter && pid !== providerFilter) continue;
@@ -497,8 +603,37 @@ async function executeList(sessionKey: string, params: Record<string, unknown>) 
     if (capabilityFilters.length > 0 && !capabilityFilters.every((k) => matchesCapability(m, pid, k)))
       continue;
     if (usageFilters.length > 0 && !(m.tokenUsage && usageFilters.includes(m.tokenUsage))) continue;
+    if (!hasFilters && !connected.has(pid)) {
+      catalogueOnlyModels += 1;
+      if (!countedCatalogueProviders.has(pid)) {
+        countedCatalogueProviders.add(pid);
+        catalogueOnlyProviders += 1;
+      }
+      continue;
+    }
+    matched.push({ model: m, pid });
+  }
+
+  const totalModels = matched.length;
+  const totalPages = Math.max(1, Math.ceil(totalModels / pageSize));
+  const page = Math.min(requestedPage, totalPages);
+  const pageRows = matched.slice((page - 1) * pageSize, page * pageSize);
+
+  const groups = new Map<
+    string,
+    {
+      provider: string;
+      name: string;
+      vendor: string | null;
+      connected: boolean;
+      subscription: boolean;
+      models: (string | object)[];
+    }
+  >();
+  for (const { model: m, pid } of pageRows) {
     let group = groups.get(pid);
     if (!group) {
+      const display = resolveProviderDisplay(m.provider);
       group = {
         provider: m.provider,
         name: display.name,
@@ -512,30 +647,7 @@ async function executeList(sessionKey: string, params: Record<string, unknown>) 
       };
       groups.set(pid, group);
     }
-    group.models.push({
-      id: m.id,
-      name: m.name ?? m.id,
-      contextWindow: m.contextWindow ?? null,
-      reasoning: m.reasoning ?? false,
-      subscription: isSubscriptionServed(pid),
-      ...(m.input && m.input.length > 0 ? { input: m.input } : {}),
-      // Curated routing/selection metadata. `agentic` is the master flag:
-      // capabilities.agentic === "limited" => do NOT route autonomous
-      // tool-using work at this model (it is specialised or weak); it is also
-      // skipped as an implicit default. Other capability keys grade specific
-      // roles (tool-use / coding / reasoning / vision / chat / passthrough)
-      // as native|limited|unsupported. recommended = the provider's default
-      // pick. tokenUsage = relative cost WITHIN the provider (low|average|high).
-      ...(m.capabilities ? { capabilities: m.capabilities } : {}),
-      ...(m.recommended ? { recommended: true } : {}),
-      ...(m.tokenUsage ? { tokenUsage: m.tokenUsage } : {}),
-      ...(m.tagline ? { tagline: m.tagline } : {}),
-      // Effort surface: the thinking levels this model accepts + its default,
-      // so an agent can see what /think-style control is available per model.
-      ...(m.effort ? { effort: m.effort } : {}),
-      ...(m.configuredEffort ? { configuredEffort: m.configuredEffort } : {}),
-    });
-    totalModels += 1;
+    group.models.push(format === "full" ? fullModelEntry(m, pid) : compactModelRow(m, pid));
   }
 
   const currentModel = usage?.modelOverride ?? usage?.model ?? null;
@@ -544,10 +656,27 @@ async function executeList(sessionKey: string, params: Record<string, unknown>) 
     null;
 
   const notes: string[] = [];
+  if (!hasFilters && catalogueOnlyProviders > 0) {
+    notes.push(
+      `Connected providers only. The catalogue holds ${catalogueOnlyProviders} more provider(s) ` +
+        `(${catalogueOnlyModels} models) this instance has no credentials for; pass ` +
+        "provider:'<id>' or a search/capabilities filter to inspect them, or use providers_info " +
+        "for connection options.",
+    );
+  }
+  if (requestedPage > totalPages) {
+    notes.push(`Page ${requestedPage} is past the end; showing the last page (${totalPages}).`);
+  }
+  if (totalPages > 1) {
+    notes.push(
+      `Page ${page} of ${totalPages} (${totalModels} models, ${pageSize} per page).` +
+        (page < totalPages ? ` Pass page:${page + 1} for the next page.` : ""),
+    );
+  }
   if (totalModels === 0) {
     const available = [...new Set(catalog.map((m) => m.provider))].sort();
     notes.push(
-      providerFilter || needle || capabilityFilters.length > 0 || usageFilters.length > 0
+      hasFilters
         ? `No models matched. Providers in the catalogue: ${available.join(", ") || "none"}.`
         : "The model catalogue is empty -- no providers are configured on this instance.",
     );
@@ -565,8 +694,11 @@ async function executeList(sessionKey: string, params: Record<string, unknown>) 
           fastMode: usage?.fastMode ?? null,
         }
       : null,
+    format,
     providers: [...groups.values()],
     totalModels,
+    page: { page, pageSize, totalPages },
+    ...(format === "compact" && totalModels > 0 ? { legend: COMPACT_LEGEND } : {}),
     note: notes.length > 0 ? notes.join(" ") : undefined,
   });
 }

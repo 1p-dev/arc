@@ -322,7 +322,10 @@ export async function loadModelCatalog(params?: {
       // both gaps in one place. Do NOT add a second, display-only registry or a
       // per-provider catalog hook -- that fragmentation is exactly what this
       // unification removed. See easyclaw/src/catalog/curated-models.ts.
-      const registry = piSdk.discoverModels(authStorage, agentDir) as unknown as {
+      // discoverModels is async under pi 0.8x (ModelRuntime.create); the
+      // dynamic import + cast hid the missing await from the compiler and the
+      // catch below silently degraded the picker to bare config rows.
+      const registry = (await piSdk.discoverModels(authStorage, agentDir)) as unknown as {
         getAll: () => Array<DiscoveredModel>;
       };
       logStage("registry-ready");

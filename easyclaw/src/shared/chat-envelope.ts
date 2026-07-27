@@ -16,8 +16,8 @@ const ENVELOPE_CHANNELS = [
 ];
 
 const MESSAGE_ID_LINE = /^\s*\[message_id:\s*[^\]]+\]\s*$/i;
-// AI-facing mid-turn steering markers (src/agents/steering.ts
-// MID_TURN_USER_HEADER / MID_TURN_RUNTIME_HEADER) -- never shown to humans.
+// AI-facing mid-turn steering markers (src/agents/steering.ts user,
+// inter-session, and runtime headers) -- never shown to humans.
 const MID_TURN_HEADER_PREFIXES = ["Mid-turn message", "Mid-turn runtime event"];
 
 function isMidTurnHeader(header: string): boolean {

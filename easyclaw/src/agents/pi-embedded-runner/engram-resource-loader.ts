@@ -3,9 +3,10 @@ import {
   DefaultResourceLoader,
   type AgentSession,
   type ExtensionFactory,
+  type PathMetadata,
   type ResourceLoader,
   type SettingsManager,
-} from "@mariozechner/pi-coding-agent";
+} from "@earendil-works/pi-coding-agent";
 import { isEngramAgentId } from "../../engram/runtime-policy.js";
 
 class EngramResourceLoader implements ResourceLoader {
@@ -47,7 +48,7 @@ class EngramResourceLoader implements ResourceLoader {
     return [];
   }
 
-  getPathMetadata(): ReturnType<ResourceLoader["getPathMetadata"]> {
+  getPathMetadata(): Map<string, PathMetadata> {
     return this.pathMetadata;
   }
 

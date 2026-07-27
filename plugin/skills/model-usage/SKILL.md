@@ -26,10 +26,10 @@ role lacks this surface — tell the operator, do not self-grant.
   **plan**, org.
 - **`providers_info`** — every provider and the account behind each (subscription
   vs API key).
-- **`models`** (action `list`) — per row: `subscription: true|false` (plan quota
-  vs per-token dollars — `cloud-ollama` is a *paid* plan, not free),
-  `tokenUsage: low|average|high` (relative cost within that provider), `current`
-  (what you are on).
+- **`models`** (action `list`) — compact rows carry billing per model: the
+  `sub` flag = plan quota, otherwise per-token dollars (`cloud-ollama` is a
+  *paid* plan, not free), and `cost:low|avg|high` (relative cost within that
+  provider). `current` = what you are on.
 - **`sessions_list`** — the core tool. Every session with `model`, `totalTokens`,
   `contextTokens`, `updatedAt`, and **`kind`** (`main | group | cron | hook |
   node | other`). Sort by `totalTokens`, narrow with `activeMinutes`, filter by

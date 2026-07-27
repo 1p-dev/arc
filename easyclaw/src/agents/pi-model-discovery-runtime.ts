@@ -1,5 +1,6 @@
 export {
-  AuthStorage,
+  AuthProfilesCredentialStore,
+  DiscoveredModelRegistry,
   discoverAuthStorage,
   discoverModels,
   ModelRegistry,

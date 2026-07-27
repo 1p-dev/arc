@@ -1,7 +1,7 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { SessionManager } from "@mariozechner/pi-coding-agent";
+import { SessionManager } from "@earendil-works/pi-coding-agent";
 import { resolveSessionFilePath } from "../../config/sessions/paths.js";
 import { createSessionTranscriptHeader } from "../../config/sessions/transcript-header.js";
 import type { SessionEntry } from "../../config/sessions/types.js";

@@ -1,6 +1,6 @@
 import syncFs from "node:fs";
 import path from "node:path";
-import type { AgentTool } from "@mariozechner/pi-agent-core";
+import type { AgentTool } from "@earendil-works/pi-agent-core";
 import { Type } from "@sinclair/typebox";
 import {
   createAgentProtectedPathPolicy,

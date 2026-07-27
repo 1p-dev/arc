@@ -1,4 +1,4 @@
-import type { AgentMessage } from "@mariozechner/pi-agent-core";
+import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import { stripSentryToken } from "../auto-reply/sentry.js";
 import { isSilentReplyText } from "../auto-reply/tokens.js";
 

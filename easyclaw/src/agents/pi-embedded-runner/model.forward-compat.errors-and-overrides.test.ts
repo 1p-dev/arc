@@ -7,6 +7,7 @@ vi.mock("../pi-model-discovery.js", () => ({
 }));
 
 import type { OpenClawConfig } from "../../config/config.js";
+import { discoverModels, type DiscoveredModelRegistry } from "../pi-model-discovery.js";
 import {
   expectResolvedForwardCompatFallbackResult,
   expectUnknownModelErrorResult,
@@ -36,6 +37,11 @@ function resolveModelForTest(
   cfg?: OpenClawConfig,
 ) {
   return resolveModel(provider, modelId, agentDir, cfg, {
+    // The mocked discoverModels returns the registry object synchronously.
+    modelRegistry: discoverModels(
+      { mocked: true } as never,
+      agentDir ?? "/tmp/agent",
+    ) as unknown as DiscoveredModelRegistry,
     runtimeHooks: createRuntimeHooks(),
   });
 }

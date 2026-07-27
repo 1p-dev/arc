@@ -1,17 +1,19 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createAssistantMessageEventStream, type Model } from "@mariozechner/pi-ai";
+import type { StreamFn } from "@earendil-works/pi-agent-core";
+import { createAssistantMessageEventStream, type Model } from "@earendil-works/pi-ai";
 import {
-  AuthStorage,
   createAgentSession,
+  ModelRuntime,
   SessionManager,
   SettingsManager,
   type ExtensionFactory,
   type ToolDefinition,
-} from "@mariozechner/pi-coding-agent";
+} from "@earendil-works/pi-coding-agent";
 import { Type } from "@sinclair/typebox";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { createTestModelRuntime } from "../test-helpers/pi-test-model-runtime.js";
 import {
   assertEngramSessionIsolation,
   createEmbeddedResourceLoader,
@@ -107,11 +109,11 @@ describe("Engram Pi resource isolation", () => {
     const { session } = await createAgentSession({
       cwd,
       agentDir,
-      authStorage: AuthStorage.inMemory({
-        [model.provider]: { type: "api_key", key: "test-key" },
-      }),
+      modelRuntime: (await createTestModelRuntime(model)).runtime,
       model,
-      tools: [],
+      // pi 0.8x: tools is an allowlist; an empty one would disable the custom
+      // tools too. Disable only the built-in coding tools.
+      noTools: "builtin",
       customTools: expectedToolNames.map(customTool),
       resourceLoader,
       sessionManager: SessionManager.inMemory("engram-resource-isolation"),
@@ -137,7 +139,7 @@ describe("Engram Pi resource isolation", () => {
     expect(session.resourceLoader.getAppendSystemPrompt()).toEqual([]);
 
     let outboundSystemPrompt: string | undefined;
-    session.agent.streamFn = (_model, context) => {
+    const fakeStreamFn: StreamFn = (_model, context) => {
       outboundSystemPrompt = context.systemPrompt;
       const stream = createAssistantMessageEventStream();
       stream.push({
@@ -164,6 +166,7 @@ describe("Engram Pi resource isolation", () => {
       stream.end();
       return stream;
     };
+    session.agent.streamFunction = fakeStreamFn;
     await session.prompt("exact run brief");
     expect(outboundSystemPrompt).toBe(canonicalPrompt);
   });

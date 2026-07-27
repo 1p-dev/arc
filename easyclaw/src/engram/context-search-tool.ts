@@ -41,7 +41,8 @@ export function createEngramFoldSearchTool(
         limit: { type: "number", description: "Maximum results. Default 5." },
       },
     },
-    async execute(_id: string, params: Record<string, unknown>, signal?: AbortSignal) {
+    async execute(_id: string, rawParams: unknown, signal?: AbortSignal) {
+      const params = rawParams as Record<string, unknown>;
       let release: (() => Promise<void>) | undefined;
       try {
         signal?.throwIfAborted();

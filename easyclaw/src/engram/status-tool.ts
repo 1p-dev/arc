@@ -1,6 +1,6 @@
 import type { AnyAgentTool } from "../agents/tools/common.js";
-import { getEngramCoordinator } from "./coordinator.js";
 import { engramToolResult } from "./control-tools.js";
+import { getEngramCoordinator } from "./coordinator.js";
 
 /** Read-only native coordinator diagnostics. Role/tool visibility remains in
  * the general plugin catalogue until EasyClaw owns that catalogue too. */
@@ -27,7 +27,8 @@ export function createEngramStatusTool(): AnyAgentTool {
         },
       },
     },
-    async execute(_id = "", params: Record<string, unknown> = {}) {
+    async execute(_id = "", rawParams: unknown = {}) {
+      const params = rawParams as Record<string, unknown>;
       try {
         const memoryLimit =
           typeof params.memoryLimit === "number" ? Math.trunc(params.memoryLimit) : undefined;

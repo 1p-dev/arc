@@ -1063,6 +1063,15 @@ export function sessionIndexAddTokens(params: {
   cacheRead?: number;
   cacheWrite?: number;
   lastTurnPromptTokens?: number;
+  /**
+   * Final-sub-call figures for the per-turn columns. The summed input/cacheRead/
+   * cacheWrite above are correct for the cumulative (billing) columns but
+   * re-count the cached prefix once per sub-call; when these are provided they
+   * are stored as the turn's prompt-side truth instead.
+   */
+  lastTurnInput?: number;
+  lastTurnCacheRead?: number;
+  lastTurnCacheWrite?: number;
 }): boolean {
   const sessionKey = params.sessionKey.trim();
   const sessionId = params.sessionId.trim();
@@ -1075,6 +1084,16 @@ export function sessionIndexAddTokens(params: {
   const cacheRead = normalizeTokenCount(params.cacheRead);
   const cacheWrite = normalizeTokenCount(params.cacheWrite);
   const lastTurnPromptTokens = normalizeTokenCount(params.lastTurnPromptTokens); // secret-scan-ok -- numeric usage count
+  const lastTurnInput =
+    params.lastTurnInput !== undefined ? normalizeTokenCount(params.lastTurnInput) : input;
+  const lastTurnCacheRead =
+    params.lastTurnCacheRead !== undefined
+      ? normalizeTokenCount(params.lastTurnCacheRead)
+      : cacheRead;
+  const lastTurnCacheWrite =
+    params.lastTurnCacheWrite !== undefined
+      ? normalizeTokenCount(params.lastTurnCacheWrite)
+      : cacheWrite;
   if (input + output + cacheRead + cacheWrite + lastTurnPromptTokens === 0) return false;
   // Ensure the row exists without letting a stale event resurrect another generation.
   db.prepare(
@@ -1110,10 +1129,10 @@ export function sessionIndexAddTokens(params: {
     output,
     lastTurnPromptTokens,
     lastTurnPromptTokens,
-    input,
+    lastTurnInput,
     output,
-    cacheRead,
-    cacheWrite,
+    lastTurnCacheRead,
+    lastTurnCacheWrite,
     input,
     output,
     cacheRead,

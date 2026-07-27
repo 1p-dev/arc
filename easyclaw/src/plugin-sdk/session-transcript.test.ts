@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { SessionManager } from "@mariozechner/pi-coding-agent";
+import { SessionManager } from "@earendil-works/pi-coding-agent";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createEasySessionTranscriptHeader } from "../config/sessions/transcript-header.js";
 import { appendTranscriptMessage } from "./session-transcript.js";
@@ -57,6 +57,14 @@ describe("appendTranscriptMessage", () => {
 
   it("throws when the first message was not persisted", () => {
     const sessionFilePath = createHeaderOnlyTranscript();
+    // pi 0.8x has two write paths out of open(): _persist appends directly
+    // (open() marks the manager flushed) and _rewriteFile rewrites the full
+    // file (used by flushSessionManagerWithoutAssistant). Simulating a
+    // persistence failure means stubbing both.
+    vi.spyOn(
+      SessionManager.prototype as unknown as { _persist: () => void },
+      "_persist",
+    ).mockImplementation(() => undefined);
     vi.spyOn(
       SessionManager.prototype as unknown as { _rewriteFile: () => void },
       "_rewriteFile",

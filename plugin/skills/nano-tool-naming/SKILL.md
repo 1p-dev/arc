@@ -17,9 +17,9 @@ Use the exact name in the live tool list. Do not add or remove `oc_` by guess; i
 
 # Progressive Disclosure -- not every tool is attached
 
-Your role's force-loaded set is small. The full surface is attached on demand via `tools_load`. After loading, schemas attach on the NEXT turn (this turn's list is locked). Loading auto-continues for you -- the runtime ends the turn and resumes with the new tools attached, so you do NOT need to reply `NO_REPLY` or do anything. A delivered `[[oc:tools-loaded]]` message is a runtime-accepted resume cue: continue the latest unfinished task even if another user turn ran while it was queued, and never answer the continuation with `NO_REPLY`. If its JSON contains `resumeTask`, execute that exact transient cron or Sentry task instead of returning to an older user message. Just call `tools_load` and carry on; never `exec` to simulate the tool you just loaded. (If your turn somehow does not end on its own, reply `NO_REPLY` to end it.)
+Your role's force-loaded set is small. The full surface is attached on demand via `tools_load`. Loaded tools attach to your current run immediately: call them right away, in this same turn, and carry on with the task.
 
-If a required tool is absent from the live tool list or returns "Tool not found", call `tools_load({ tools: ["<name>"] })` ONCE. This classifies whether it can attach and auto-continues when loading succeeds. Full mechanics are in the `tools_load` tool description.
+If a required tool is absent from the live tool list or returns "Tool not found", call `tools_load({ tools: ["<name>"] })` ONCE. On success, retry the call in the same turn. If the result notes a tool could not attach to the current run, it becomes available next turn. Full mechanics are in the `tools_load` tool description.
 
 If loading replies `owner_only`, stop retrying. A loaded name is not proof of dispatchability: only an owner turn can attach or call that tool. Achieve the goal another way or hand the owner-only work to the operator agent. Do not infer a registry, restart or transport fault.
 

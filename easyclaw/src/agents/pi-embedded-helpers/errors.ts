@@ -1,4 +1,4 @@
-import type { AssistantMessage } from "@mariozechner/pi-ai";
+import type { AssistantMessage } from "@earendil-works/pi-ai";
 import type { OpenClawConfig } from "../../config/config.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import {
@@ -258,6 +258,8 @@ export function isContextOverflowError(errorMessage?: string): boolean {
   );
 }
 
+const RETRY_DELAY_CAP_PREFIX_RE =
+  /^server requested \d+(?:\.\d+)?s? retry delay \(max: [^)]+\)\.?\s*/i;
 const CONTEXT_WINDOW_TOO_SMALL_RE = /context window.*(too small|minimum is)/i;
 const CONTEXT_OVERFLOW_HINT_RE =
   /context.*overflow|context window.*(too (?:large|long)|exceed|over|limit|max(?:imum)?|requested|sent|tokens)|prompt.*(too (?:large|long)|exceed|over|limit|max(?:imum)?)|(?:request|input).*(?:context|window|length|token).*(too (?:large|long)|exceed|over|limit|max(?:imum)?)/i;
@@ -948,7 +950,10 @@ export function isModelNotFoundErrorMessage(raw: string): boolean {
   // is not available in your region."'): the credential is fine and other
   // models on the provider still work, so this is model-scoped. Requires the
   // word "model" so endpoint/account-level region blocks keep their own class.
-  if (lower.includes("model") && /not (?:available|supported) in your (?:region|country)/.test(lower)) {
+  if (
+    lower.includes("model") &&
+    /not (?:available|supported) in your (?:region|country)/.test(lower)
+  ) {
     return true;
   }
 
@@ -997,6 +1002,22 @@ export function classifyFailoverReason(raw: string): FailoverReason | null {
   const reasonFrom402Text = classifyFailoverReasonFrom402Text(raw);
   if (reasonFrom402Text) {
     return reasonFrom402Text;
+  }
+  // pi 0.8x retry-delay cap ("Server requested Ns retry delay (max: Ms)."):
+  // the shared provider-retry path fires for ANY retryable status carrying a
+  // Retry-After and may append the underlying error. Classify by the appended
+  // body when present (a 503 suffix is a timeout, a 429 body a rate limit);
+  // only the bare cap message defaults to rate_limit.
+  const retryCapMatch = raw.match(RETRY_DELAY_CAP_PREFIX_RE);
+  if (retryCapMatch) {
+    const rest = raw.slice(retryCapMatch[0].length).trim();
+    if (rest) {
+      const inner = classifyFailoverReason(rest);
+      if (inner) {
+        return inner;
+      }
+    }
+    return "rate_limit";
   }
   if (isPeriodicUsageLimitErrorMessage(raw)) {
     return isBillingErrorMessage(raw) ? "billing" : "rate_limit";

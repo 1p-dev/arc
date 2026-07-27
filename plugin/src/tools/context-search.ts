@@ -110,7 +110,7 @@ const DEFAULT_FOLD_TIMEOUT_MS = 3500;
  */
 export const MAX_SEARCH_SOURCES = 8;
 const DEFAULT_FTS5_LIMIT = 5;
-const DEFAULT_SKILLS_LIMIT = 2;
+const DEFAULT_SKILLS_LIMIT = 3;
 const DEFAULT_FLOWS_LIMIT = 2;
 const DEFAULT_TRIGGERS_LIMIT = 2;
 const DEFAULT_FOLD_LIMIT = 5;
@@ -131,6 +131,11 @@ const FOLD_RAW_FETCH = 10;
 const FOLD_BAND_WIDTH = 0.05;
 /** Hard ceiling per source even if banding wants more */
 const FOLD_HARD_CEILING = 10;
+/** Weak semantic-only rows are fallback recall, not an unlimited result class. */
+const FOLD_RESULT_TARGET = 10;
+const FOLD_WEAK_RESULT_LIMIT = 5;
+const FOLD_STRONG_SCORE = 0.70;
+const FOLD_SNIPPET_LENGTH = 440;
 /**
  * How many grouped same-file sections to list under a hit. Each is just a
  * pointer (line range + score), not a full snippet, so it's cheap -- show all
@@ -218,6 +223,9 @@ type UnifiedResult = {
    * plus a short snippet so the agent can pick the right span before reading.
    */
   sections?: Array<{ range: string; score?: number; snippet?: string }>;
+  /** Zero-based query buckets which produced this canonical result. Scores
+   * stay per query because one merged row may rank differently by angle. */
+  queryMatches?: Array<{ angle: number; score?: number }>;
 };
 
 export type ProjectContextSearchScope = ProjectSearchMembership & {
@@ -510,7 +518,7 @@ export function createContextSearchTool(
             },
             skills: {
               type: "number",
-              description: "Max skill results (0 = skip). Default: 2.",
+              description: "Max skill results (0 = skip). Default: 3.",
             },
             flows: {
               type: "number",
@@ -910,29 +918,35 @@ export type ContextSearchHit = {
   score?: number;
   snippet: string;
   sections?: Array<{ range: string; score?: number; snippet?: string }>;
-  /** Bucket index in two-query mode (absent on single-angle searches). */
+  /** Sole bucket index in two-query mode, retained for compatibility. */
   angle?: number;
+  /** Every bucket which produced this canonical hit. */
+  angles?: number[];
+  /** Scores supplied by scored providers, kept separate for each query. */
+  query_scores?: Array<{ angle: number; score: number }>;
 };
 
-function collectHits(buckets: Array<{ results: UnifiedResult[] }>): ContextSearchHit[] {
-  const hits: ContextSearchHit[] = [];
-  buckets.forEach((b, angle) => {
-    for (const r of b.results) {
-      hits.push({
-        provider: r.provider,
-        ...(r.type ? { type: r.type } : {}),
-        path: r.path,
-        ...(r.filePath ? { file_path: r.filePath } : {}),
-        ...(r.lineStart != null ? { line_start: r.lineStart } : {}),
-        ...(r.lineEnd != null ? { line_end: r.lineEnd } : {}),
-        ...(r.score != null ? { score: r.score } : {}),
-        snippet: r.snippet,
-        ...(r.sections && r.sections.length > 0 ? { sections: r.sections } : {}),
-        ...(buckets.length > 1 ? { angle } : {}),
-      });
-    }
+function collectHits(results: UnifiedResult[], multi: boolean): ContextSearchHit[] {
+  return results.map((r) => {
+    const matches = r.queryMatches ?? [];
+    const queryScores = matches.flatMap((match) =>
+      match.score == null ? [] : [{ angle: match.angle, score: match.score }],
+    );
+    return {
+      provider: r.provider,
+      ...(r.type ? { type: r.type } : {}),
+      path: r.path,
+      ...(r.filePath ? { file_path: r.filePath } : {}),
+      ...(r.lineStart != null ? { line_start: r.lineStart } : {}),
+      ...(r.lineEnd != null ? { line_end: r.lineEnd } : {}),
+      ...(r.score != null ? { score: r.score } : {}),
+      snippet: r.snippet,
+      ...(r.sections && r.sections.length > 0 ? { sections: r.sections } : {}),
+      ...(multi && matches.length === 1 ? { angle: matches[0].angle } : {}),
+      ...(multi && matches.length > 0 ? { angles: matches.map((match) => match.angle) } : {}),
+      ...(multi && queryScores.length > 0 ? { query_scores: queryScores } : {}),
+    };
   });
-  return hits;
 }
 
 export async function handleSearch(
@@ -979,7 +993,7 @@ export async function handleSearchWithHits(
   // provider caps always win.
   const hasQuery2 = !!params.query2;
   const providerDefaults = hasQuery2
-    ? { fts5: 3, skills: 1, tools: 1, flows: 1, triggers: 1, fold: 3, forge_templates: 2, agents: 2 }
+    ? { fts5: 3, skills: 2, tools: 1, flows: 1, triggers: 1, fold: 3, forge_templates: 2, agents: 2 }
     : {
         fts5: DEFAULT_FTS5_LIMIT,
         skills: DEFAULT_SKILLS_LIMIT,
@@ -1055,6 +1069,13 @@ export async function handleSearchWithHits(
   if (foldSources.length > MAX_SEARCH_SOURCES) {
     trimmedSources = foldSources.splice(MAX_SEARCH_SOURCES).map((s) => s.id);
   }
+  const foldRootPathBySlug = new Map<string, string>();
+  for (const source of foldSources) {
+    const config = source.config as { rootPath?: string };
+    const slug = foldSourceSlug(source);
+    const rootPath = config.rootPath?.trim();
+    if (slug && rootPath) foldRootPathBySlug.set(slug, rootPath);
+  }
 
   const agentRole = resolveAgentSkillRole(agentId) ?? undefined;
   const projectSkillNames = projectId
@@ -1087,9 +1108,10 @@ export async function handleSearchWithHits(
 
   // Two query buckets: q1 always runs, q2 runs only when params.query2 is set.
   // Each bucket gets its own result/error set so output can group them under
-  // "Angle 1" / "Angle 2" headers. Within a bucket: existing dedup +
-  // interleave. Across buckets: no dedup -- a file hitting from two angles
-  // is signal, not noise.
+  // Each bucket keeps its own dedup, interleave and cap so both framings get a
+  // fair chance to surface. The final display then aggregates the buckets;
+  // queryMatches retains convergence and per-angle scores without duplicate
+  // rows.
   const buckets: Array<{
     query?: string;
     keywords?: string;
@@ -1286,19 +1308,25 @@ export async function handleSearchWithHits(
     const deduped = deduplicateResults(b.results);
     b.results = interleaveAndCap(deduped, perBucketLimit);
   }
+  const aggregatedResults = hasQuery2
+    ? aggregateQueryBuckets(buckets.map((bucket) => bucket.results))
+    : (buckets[0]?.results ?? []);
+  const results = filterFoldFallbackResults(aggregatedResults);
 
   const elapsed = Math.round(performance.now() - startTime);
 
   const text = formatResults({
     buckets,
+    results,
     skipped,
     elapsed,
     agentId,
     backpressureSkips,
     trimmedSources,
+    foldRootPathBySlug,
     memoryProvenanceByFoldSlug: resourceSnapshot.memoryProvenanceByFoldSlug,
   });
-  return { text, hits: collectHits(buckets) };
+  return { text, hits: collectHits(results, hasQuery2) };
 }
 
 // ---------------------------------------------------------------------------
@@ -1661,6 +1689,11 @@ function foldLineRange(r: { line_start?: number; line_end?: number }): string {
   return "";
 }
 
+function foldSourceSlug(source: ContextSource): string {
+  const config = source.config as { slug?: string };
+  return config.slug?.trim() || source.name.trim();
+}
+
 async function searchFoldSource(
   source: ContextSource,
   query: string,
@@ -1672,7 +1705,7 @@ async function searchFoldSource(
   const client = await getClientForSource(source);
   if (!client) return [];
   const config = source.config as { slug?: string; projectId?: string };
-  const slug = config.slug ?? source.name;
+  const slug = foldSourceSlug(source);
   // Durable UUID wins so a Fold-side rename cannot silently break recall.
   // Legacy discovered rows may still have only the slug.
   const foldProject = source.foldProjectId ?? config.projectId ?? config.slug ?? "";
@@ -1699,8 +1732,8 @@ async function searchFoldSource(
         ? `${r.title}${foldLineRange(r)}`
         : "";
     const snippet = truncate(
-      r.snippet || r.content || r.title || "",
-      220,
+      r.content || r.snippet || r.title || "",
+      FOLD_SNIPPET_LENGTH,
     );
 
     // Same-file sibling sections the server grouped under this best hit
@@ -1851,6 +1884,35 @@ function buildFts5Snippet(hit: Record<string, unknown>, docType: string): string
 // Output formatting
 // ---------------------------------------------------------------------------
 
+function foldProjectSlugFromProvider(provider: string): string | null {
+  return /(?:^|\+)fold:([^+\s]+)/.exec(provider)?.[1] ?? null;
+}
+
+function formatResultProviderTag(
+  result: UnifiedResult,
+  memoryProvenanceByFoldSlug: ReadonlyMap<string, MemoryProvenance>,
+): string {
+  const base =
+    result.type && result.provider === "fts5"
+      ? `${result.provider}:${result.type}`
+      : result.provider;
+  const foldSlug = foldProjectSlugFromProvider(result.provider);
+  const memorySlug = foldSlug
+    ? memoryProvenanceByFoldSlug.get(foldSlug)?.slug
+    : undefined;
+  return memorySlug ? `${base} memory-space:${memorySlug}` : base;
+}
+
+function formatFoldSourceTag(
+  foldSlug: string,
+  memoryProvenanceByFoldSlug: ReadonlyMap<string, MemoryProvenance>,
+): string {
+  const memorySlug = memoryProvenanceByFoldSlug.get(foldSlug)?.slug;
+  return memorySlug
+    ? `fold:${foldSlug} memory-space:${memorySlug}`
+    : `fold:${foldSlug}`;
+}
+
 function formatResults(opts: {
   buckets: Array<{
     query?: string;
@@ -1858,6 +1920,8 @@ function formatResults(opts: {
     results: UnifiedResult[];
     errors: string[];
   }>;
+  /** Canonical display rows after cross-query aggregation. */
+  results: UnifiedResult[];
   skipped: string[];
   elapsed: number;
   agentId: string;
@@ -1865,6 +1929,8 @@ function formatResults(opts: {
   backpressureSkips?: number;
   /** Source ids dropped by the MAX_SEARCH_SOURCES priority trim. */
   trimmedSources?: string[];
+  /** Registered Fold roots, keyed by the slug rendered in result tags. */
+  foldRootPathBySlug: ReadonlyMap<string, string>;
   /** Provenance captured with the same resource facts used by source policy. */
   memoryProvenanceByFoldSlug: ReadonlyMap<string, MemoryProvenance>;
 }): string {
@@ -1882,7 +1948,7 @@ function formatResults(opts: {
     .filter(Boolean)
     .join(" | ");
 
-  const totalResults = opts.buckets.reduce((n, b) => n + b.results.length, 0);
+  const totalResults = opts.results.length;
   const totalErrors = opts.buckets.reduce((n, b) => n + b.errors.length, 0);
 
   const flags: string[] = [];
@@ -1905,53 +1971,7 @@ function formatResults(opts: {
     lines.push("");
   }
 
-  // Specialist nudge: if agent or template results are present, remind the
-  // model to route the work to a matching specialist (delegate/spawn) before
-  // doing it itself. Placed in the tool result (not the system prompt) so it
-  // lands in the model's immediate context.
-  const allResults = opts.buckets.flatMap((b) => b.results);
-  const hasLiveAgentHits = allResults.some(
-    (r) => r.provider === "agents",
-  );
-  const hasFts5AgentHits = allResults.some(
-    (r) => r.provider === "fts5" && r.type === "agent",
-  );
-  const hasTemplateHits = allResults.some(
-    (r) => r.provider === "forge_templates",
-  );
-  if (hasLiveAgentHits || hasFts5AgentHits || hasTemplateHits) {
-    const parts: string[] = [];
-    if (hasLiveAgentHits || hasFts5AgentHits) parts.push("[agents] existing team agents");
-    if (hasTemplateHits) parts.push("[forge_templates] gallery templates");
-    lines.push(`⚠️ SPECIALIST CHECK: ${parts.join(" and ")} found. Before loading skills and doing this yourself, consider delegating the work to a matching specialist -- spawn them as a background helper (see nano-delegate) -- or forge one if only a template fits.`);
-    lines.push("");
-  }
-
-  // Skill-loading nudge: any skill hit (from the skills provider or an FTS5
-  // skill doc) must be loaded with `skills_load`, never with the file-reading
-  // tool. Non-project hits retain a debug path breadcrumb; project hits expose
-  // only logical ownership metadata.
-  const skillHits = allResults.filter(
-    (r) => r.provider === "skills" || (r.provider === "fts5" && r.type === "skill") || r.provider.startsWith("skills+") || r.provider.includes("+skills"),
-  );
-  if (skillHits.length > 0) {
-    const names = skillHits
-      .map((r) => {
-        // skills provider: "name -> path" or "name [project/...]";
-        // fts5:skill: "skill:key".
-        if (r.provider === "fts5" && r.type === "skill") return r.path.replace(/^skill:/, "");
-        return r.path.split(" -> ")[0].replace(/ \[project\/.*$/, "");
-      })
-      .filter((n, i, a) => n && a.indexOf(n) === i);
-    const loadCall =
-      names.length === 1
-        ? `skills_load({ skill: "${names[0]}" })`
-        : `skills_load({ skills: [${names.slice(0, 5).map((n) => `"${n}"`).join(", ")}${names.length > 5 ? ", ..." : ""}] })`;
-    lines.push(
-      `⚠️ SKILL LOAD: ${skillHits.length} skill hit(s) -- load with \`skills_load\` by name (NEVER use the file tool). This preserves routed entries and skill notes. Batch many in one call: ${loadCall}. See \`nano-skill-loading\`.`,
-    );
-    lines.push("");
-  }
+  const allResults = opts.results;
 
   // Memory-system provenance — ONE light line, and only when it adds info:
   // a hit from another agent's memory, a shared system, or a PUBLIC one (trust
@@ -1961,38 +1981,44 @@ function formatResults(opts: {
   if (provenance.size > 0) {
     const seen = new Map<string, MemoryProvenance>();
     for (const r of allResults) {
-      const m = /fold:([^\s+]+)/.exec(r.provider);
-      if (!m) continue;
-      const info = provenance.get(m[1]);
+      const foldSlug = foldProjectSlugFromProvider(r.provider);
+      if (!foldSlug) continue;
+      const info = provenance.get(foldSlug);
       if (!info) continue;
       const ownInternal = info.audience === "internal" && info.owners.includes(opts.agentId);
       if (!ownInternal) seen.set(info.slug, info);
     }
     if (seen.size > 0) {
       const labels = [...seen.values()].map(
-        (info) => `[fold:${info.foldProject}] ${info.title ?? info.slug} (${info.audience})${info.summary ? ` — ${info.summary}` : ""}`,
+        (info) => `[fold:${info.foldProject} memory-space:${info.slug}] ${info.title ?? info.slug} (${info.audience})${info.summary ? ` — ${info.summary}` : ""}`,
       );
       lines.push(`Memory sources: ${labels.join(" · ")}`);
       lines.push("");
     }
   }
 
-  for (let i = 0; i < opts.buckets.length; i++) {
-    const b = opts.buckets[i];
+  if (multi) {
+    lines.push(`--- Aggregated results (${opts.results.length}) ---`);
+    lines.push("");
+  }
 
-    if (multi) {
-      const label = b.query ?? b.keywords ?? "";
-      lines.push(`--- Angle ${i + 1}: "${label}" (${b.results.length} results) ---`);
-      lines.push("");
-    }
+  const resultGroups = new Map<string, UnifiedResult[]>();
+  for (const result of opts.results) {
+    const providerTag = formatResultProviderTag(result, opts.memoryProvenanceByFoldSlug);
+    const group = resultGroups.get(providerTag);
+    if (group) group.push(result);
+    else resultGroups.set(providerTag, [result]);
+  }
 
-    for (const r of b.results) {
-      const providerTag =
-        r.type && r.provider === "fts5"
-          ? `${r.provider}:${r.type}`
-          : r.provider;
-      const scoreStr = r.score != null ? ` ${r.score.toFixed(2)}` : "";
-      lines.push(`[${providerTag}]${scoreStr} | ${r.path}`);
+  for (const [providerTag, results] of resultGroups) {
+    lines.push(`[${providerTag}]`);
+    for (const r of results) {
+      const score = multi
+        ? formatQueryMatches(r.queryMatches).trim()
+        : r.score != null
+          ? r.score.toFixed(2)
+          : "";
+      lines.push(`- ${score ? `${score} | ` : ""}${r.path}`);
       if (r.snippet.includes("\n")) {
         // Multi-line snippet (verbose template sections, catalogue listings):
         // render as an indented block so the markdown structure survives.
@@ -2016,8 +2042,8 @@ function formatResults(opts: {
         if (shown.some((s) => s.snippet)) {
           lines.push(`  ↳ also in this file${overflow}:`);
           for (const s of shown) {
-            const score = s.score != null ? ` ${s.score.toFixed(2)}` : "";
-            lines.push(`    ${s.range}${score}${s.snippet ? ` — ${s.snippet}` : ""}`);
+            const sectionScore = s.score != null ? ` ${s.score.toFixed(2)}` : "";
+            lines.push(`    ${s.range}${sectionScore}${s.snippet ? ` — ${s.snippet}` : ""}`);
           }
         } else {
           const spans = shown
@@ -2028,9 +2054,11 @@ function formatResults(opts: {
       }
       lines.push("");
     }
+  }
 
-    for (const e of b.errors) {
-      lines.push(e);
+  for (let i = 0; i < opts.buckets.length; i++) {
+    for (const error of opts.buckets[i].errors) {
+      lines.push(multi ? `[query ${i + 1}] ${error}` : error);
       lines.push("");
     }
   }
@@ -2041,11 +2069,48 @@ function formatResults(opts: {
     lines.push("");
   }
 
+  const roots = new Map<string, string | null>();
+  for (const result of opts.results) {
+    if (!result.filePath) continue;
+    const foldSlug = foldProjectSlugFromProvider(result.provider);
+    if (!foldSlug) continue;
+    const label = formatFoldSourceTag(foldSlug, opts.memoryProvenanceByFoldSlug);
+    const rootPath =
+      opts.memoryProvenanceByFoldSlug.get(foldSlug)?.indexedRoot ??
+      opts.foldRootPathBySlug.get(foldSlug) ??
+      null;
+    if (!roots.has(label) || (roots.get(label) === null && rootPath !== null)) {
+      roots.set(label, rootPath);
+    }
+  }
+  if (roots.size > 0) {
+    lines.push("Roots (Fold file paths above are relative):");
+    for (const [label, rootPath] of roots) {
+      lines.push(`  [${label}] ${rootPath ?? "(unavailable; do not guess)"}`);
+    }
+    lines.push("");
+  }
+
   return lines.join("\n").trimEnd();
 }
 
 function formatError(message: string): string {
   return `context_search: error | ${message}`;
+}
+
+/** Compact query provenance for an aggregated row. Unscored single-query
+ * matches stay unlabelled; convergence and provider scores remain visible. */
+function formatQueryMatches(matches: UnifiedResult["queryMatches"]): string {
+  if (!matches || matches.length === 0) return "";
+  const hasScore = matches.some((match) => match.score != null);
+  if (matches.length === 1 && !hasScore) return "";
+  return ` ${matches
+    .map((match) =>
+      match.score == null
+        ? `q${match.angle + 1}`
+        : `q${match.angle + 1}:${match.score.toFixed(2)}`,
+    )
+    .join(" ")}`;
 }
 
 // ---------------------------------------------------------------------------
@@ -2081,6 +2146,25 @@ function mergeSections(
   return [...byRange.values()];
 }
 
+/** Union query provenance by angle, keeping the best score for each query. */
+function mergeQueryMatches(
+  a: UnifiedResult["queryMatches"],
+  b: UnifiedResult["queryMatches"],
+): UnifiedResult["queryMatches"] {
+  const byAngle = new Map<number, { angle: number; score?: number }>();
+  for (const match of [...(a ?? []), ...(b ?? [])]) {
+    const existing = byAngle.get(match.angle);
+    if (!existing) {
+      byAngle.set(match.angle, { ...match });
+    } else if ((match.score ?? -1) > (existing.score ?? -1)) {
+      existing.score = match.score;
+    }
+  }
+  return byAngle.size > 0
+    ? [...byAngle.values()].sort((left, right) => left.angle - right.angle)
+    : undefined;
+}
+
 /**
  * Merge two results that normalise to the same file. The winner's identity
  * (score, provider order) stands, but no line information is discarded:
@@ -2093,6 +2177,7 @@ function mergeSameFileResults(winner: UnifiedResult, loser: UnifiedResult): Unif
   const loserRange = pathLineRange(loser.path);
   const adoptLoserSpan = !winnerRange && !!loserRange;
   const sections = mergeSections(winner.sections, loser.sections);
+  const queryMatches = mergeQueryMatches(winner.queryMatches, loser.queryMatches);
   if (
     winnerRange &&
     loserRange &&
@@ -2120,6 +2205,7 @@ function mergeSameFileResults(winner: UnifiedResult, loser: UnifiedResult): Unif
     snippet:
       winner.snippet.length >= loser.snippet.length ? winner.snippet : loser.snippet,
     ...(sections.length > 0 ? { sections } : {}),
+    ...(queryMatches ? { queryMatches } : {}),
   };
 }
 
@@ -2163,12 +2249,14 @@ function deduplicateResults(results: UnifiedResult[]): UnifiedResult[] {
               seen.delete(dupKey);
               seenKeyByResult.delete(dup);
             }
+            const queryMatches = mergeQueryMatches(r.queryMatches, dup.queryMatches);
             r = {
               ...r,
               provider:
                 dup.provider !== r.provider
                   ? `${r.provider}+${dup.provider}`
                   : r.provider,
+              ...(queryMatches ? { queryMatches } : {}),
             };
             snippetSeen.set(snippetKey, r);
           } else {
@@ -2176,6 +2264,8 @@ function deduplicateResults(results: UnifiedResult[]): UnifiedResult[] {
             if (dup.provider !== r.provider) {
               dup.provider = `${dup.provider}+${r.provider}`;
             }
+            const queryMatches = mergeQueryMatches(dup.queryMatches, r.queryMatches);
+            if (queryMatches) dup.queryMatches = queryMatches;
             continue;
           }
         }
@@ -2207,6 +2297,73 @@ function deduplicateResults(results: UnifiedResult[]): UnifiedResult[] {
   }
 
   return [...seen.values()];
+}
+
+/** Round-robin query buckets before canonical deduplication. This preserves
+ * angle fairness whilst emitting one row for a result found by both queries. */
+function aggregateQueryBuckets(
+  buckets: ReadonlyArray<ReadonlyArray<UnifiedResult>>,
+): UnifiedResult[] {
+  const tagged: UnifiedResult[] = [];
+  const maxLength = Math.max(0, ...buckets.map((bucket) => bucket.length));
+  for (let rank = 0; rank < maxLength; rank++) {
+    for (let angle = 0; angle < buckets.length; angle++) {
+      const result = buckets[angle][rank];
+      if (!result) continue;
+      tagged.push({
+        ...result,
+        queryMatches: mergeQueryMatches(result.queryMatches, [
+          { angle, ...(result.score != null ? { score: result.score } : {}) },
+        ]),
+      });
+    }
+  }
+  return deduplicateResults(tagged);
+}
+
+function bestResultScore(result: UnifiedResult): number | null {
+  const scores = [
+    result.score,
+    ...(result.queryMatches ?? []).map((match) => match.score),
+  ].filter((score): score is number => score != null && Number.isFinite(score));
+  return scores.length > 0 ? Math.max(...scores) : null;
+}
+
+/** Weak Fold-only rows fill a bounded fallback budget after full cross-query
+ * deduplication. Strong, unscored and mixed-provider rows are protected. */
+function filterFoldFallbackResults(results: UnifiedResult[]): UnifiedResult[] {
+  const protectedFoldResults: UnifiedResult[] = [];
+  const weakFoldResults: Array<{ result: UnifiedResult; score: number; index: number }> = [];
+  results.forEach((result, index) => {
+    if (foldProjectSlugFromProvider(result.provider) === null) return;
+    const providers = result.provider.split("+");
+    const foldOnly = providers.length > 0 && providers.every((provider) => provider.startsWith("fold:"));
+    const score = bestResultScore(result);
+    if (!foldOnly || score === null || score >= FOLD_STRONG_SCORE) {
+      protectedFoldResults.push(result);
+      return;
+    }
+    weakFoldResults.push({ result, score, index });
+  });
+
+  const weakBudget = Math.min(
+    FOLD_WEAK_RESULT_LIMIT,
+    Math.max(0, FOLD_RESULT_TARGET - protectedFoldResults.length),
+  );
+  if (weakFoldResults.length <= weakBudget) return results;
+
+  const keptWeak = new Set(
+    weakFoldResults
+      .sort((left, right) =>
+        right.score - left.score ||
+        (right.result.queryMatches?.length ?? 0) - (left.result.queryMatches?.length ?? 0) ||
+        left.index - right.index)
+      .slice(0, weakBudget)
+      .map(({ result }) => result),
+  );
+  const weakResults = new Set(weakFoldResults.map(({ result }) => result));
+  return results.filter((result) =>
+    !weakResults.has(result) || keptWeak.has(result));
 }
 
 // ---------------------------------------------------------------------------

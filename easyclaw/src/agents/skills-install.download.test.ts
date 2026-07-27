@@ -1,6 +1,7 @@
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { createSyntheticSourceInfo } from "@earendil-works/pi-coding-agent";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { installDownloadSpec } from "./skills-install-download.js";
 import { setTempStateDir } from "./skills-install.download-test-utils.js";
@@ -54,12 +55,13 @@ const TAR_GZ_TRAVERSAL_BUFFER = Buffer.from(
 
 function buildEntry(name: string): SkillEntry {
   const skillDir = path.join(workspaceDir, "skills", name);
+  const filePath = path.join(skillDir, "SKILL.md");
   return {
     skill: {
       name,
       description: `${name} test skill`,
-      source: "openclaw-workspace",
-      filePath: path.join(skillDir, "SKILL.md"),
+      sourceInfo: createSyntheticSourceInfo(filePath, { source: "openclaw-workspace" }),
+      filePath,
       baseDir: skillDir,
       disableModelInvocation: false,
     },

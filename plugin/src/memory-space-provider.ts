@@ -516,6 +516,15 @@ export function createMemorySpaceProvider(): MemorySpaceProvider {
           snippet: hit.snippet,
           ...(hit.sections ? { sections: hit.sections } : {}),
           ...(hit.angle !== undefined ? { angle: hit.angle } : {}),
+          ...(hit.angles ? { angles: hit.angles } : {}),
+          ...(hit.query_scores
+            ? {
+                queryScores: hit.query_scores.map((entry) => ({
+                  angle: entry.angle,
+                  score: entry.score,
+                })),
+              }
+            : {}),
         })),
       };
     },

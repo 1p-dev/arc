@@ -254,12 +254,6 @@ If `members` is rejected, retry without it and keep the requirement in the brief
 
 `job_create` sends this brief and starts the coordinator itself. Continue only when it returns `status: "accepted"`; an error means no compile work is running. Keep its deterministic coordinator `sessionKey` for progress checks.
 
-### Do not fake a continuation after loading tools
-
-When loading tools schedules an auto-continuation, it auto-continues for you — the runtime ends the turn and the synthetic continuation (`[[oc:tools-loaded]]`) arrives right after with the new tools attached. You do NOT need to reply `NO_REPLY` or do anything.
-
-Do not start a placeholder teammate chat ("noop", "yield continuation", "do nothing"). It creates a real session, wastes a call and adds a misleading branch to the trace. Tool loading continues automatically.
-
 Keep the coordinator's returned canonical `sessionKey`. Progress and results arrive through explicit teammate sends and coordinator lifecycle events; `replyId` is optional correlation only.
 
 ### A run ending is not a reply — verify before reacting

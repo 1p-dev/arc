@@ -1,4 +1,4 @@
-import type { StreamFn } from "@mariozechner/pi-agent-core";
+import type { StreamFn } from "@earendil-works/pi-agent-core";
 import {
   definePluginEntry,
   type ProviderResolveDynamicModelContext,
@@ -15,6 +15,13 @@ import {
 } from "openclaw/plugin-sdk/provider-stream";
 import { applyOpenrouterConfig, OPENROUTER_DEFAULT_MODEL_REF } from "./onboard.js";
 import { buildOpenrouterProvider } from "./provider-catalog.js";
+
+/**
+ * pi 0.82 widens Model<Api>["compat"] to a union of per-API compat shapes, so
+ * the runtime model no longer satisfies applyXaiModelCompat's constraint
+ * directly; intersect it with the helper's parameter type for the call.
+ */
+type XaiCompatModel = ProviderRuntimeModel & Parameters<typeof applyXaiModelCompat>[0];
 
 const PROVIDER_ID = "openrouter";
 const OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1";
@@ -134,7 +141,7 @@ export default definePluginEntry({
         geminiThoughtSignatureModelHints: ["gemini"],
       },
       normalizeResolvedModel: ({ modelId, model }) =>
-        isXaiOpenRouterModel(modelId) ? applyXaiModelCompat(model) : undefined,
+        isXaiOpenRouterModel(modelId) ? applyXaiModelCompat(model as XaiCompatModel) : undefined,
       isModernModelRef: () => true,
       wrapStreamFn: (ctx) => {
         let streamFn = ctx.streamFn;

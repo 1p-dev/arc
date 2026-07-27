@@ -34,7 +34,7 @@ import {
   type FoldProject,
 } from "./tools/fold-client.js";
 import { resolveFoldEndpointCredential } from "./fold-endpoint-credentials.js";
-import { listMemorySystems } from "./memory-systems.js";
+import { foldIndexedRoot, listMemorySystems } from "./memory-systems.js";
 import { DEFAULT_PROJECT_ID, listProjectsForEntity, projectMembershipSet } from "./projects.js";
 import {
   resolveMemorySystemAccess,
@@ -692,6 +692,7 @@ export interface MemoryProvenance {
   audience: string;
   owners: string[];
   foldProject: string;
+  indexedRoot: string;
 }
 
 function addMemorySystemProvenance(
@@ -706,6 +707,7 @@ function addMemorySystemProvenance(
     audience: system.audience,
     owners: system.access_json.owners,
     foldProject: system.fold_project,
+    indexedRoot: foldIndexedRoot(system.system_root),
   });
 }
 

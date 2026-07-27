@@ -1,4 +1,4 @@
-import type { AgentSession, SessionManager } from "@mariozechner/pi-coding-agent";
+import type { AgentSession, SessionManager } from "@earendil-works/pi-coding-agent";
 import {
   buildSystemEntryMessage,
   normalizeSystemEntryMeta,
@@ -82,7 +82,7 @@ export function stripTrailingFailedAssistantMessages(session: AgentSession): voi
   if (keepCount < messages.length) {
     // Keep provider failures in the durable transcript for diagnosis, but
     // remove the failed retry suffix from the next provider request.
-    session.agent.replaceMessages(messages.slice(0, keepCount));
+    session.agent.state.messages = messages.slice(0, keepCount);
   }
 }
 
@@ -203,7 +203,10 @@ export function stageFallbackTransitionSystemEntriesForPrompt(params: {
         matchesFallbackTransition({ message, transition, runId: params.runId }),
       ) as SystemEntryAgentMessage | undefined;
     if (transcriptMatch) {
-      params.session.agent.appendMessage(transcriptMatch);
+      params.session.agent.state.messages = [
+        ...params.session.agent.state.messages,
+        transcriptMatch,
+      ];
       resolvedEntries.push(transcriptMatch);
       continue;
     }
@@ -258,7 +261,7 @@ export function appendFallbackTransitionSystemEntry(params: {
   if (transcriptMatch) {
     // A compaction can omit the existing entry from the reconstructed model
     // context. Re-add it in memory without writing a duplicate transcript card.
-    params.session.agent.appendMessage(transcriptMatch);
+    params.session.agent.state.messages = [...params.session.agent.state.messages, transcriptMatch];
     return transcriptMatch;
   }
 
@@ -270,7 +273,7 @@ export function appendFallbackTransitionSystemEntry(params: {
   });
 
   params.sessionManager.appendMessage(entry);
-  params.session.agent.appendMessage(entry);
+  params.session.agent.state.messages = [...params.session.agent.state.messages, entry];
   return entry;
 }
 
