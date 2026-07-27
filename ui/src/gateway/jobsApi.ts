@@ -2689,8 +2689,18 @@ export function useProviderUsage(): {
   // coalesces the header chips and the open "/" panel into one RPC per window).
   useVisiblePolling(doFetch, status === "connected");
 
-  // Force a refresh the instant a provider is added/removed in Settings.
-  useEffect(() => subscribeProviderUsageRefresh(() => doFetch(true)), [doFetch]);
+  // Force a refresh after any server-confirmed credential add, remove or re-auth.
+  useEffect(
+    () =>
+      subscribeProviderUsageRefresh(() => {
+        // The old snapshot describes the credential that was just replaced or
+        // removed. Drop it before the provider API answers so stale errors and
+        // meters cannot remain visible when that one refresh is slow or fails.
+        setData(null);
+        doFetch(true);
+      }),
+    [doFetch],
+  );
 
   return { data, loading, error, refetch: () => doFetch(true) };
 }
@@ -2788,7 +2798,15 @@ export function useProviderCooldownState(): {
 
   // A credential change can clear/alter cooldowns -- refresh on the same signal
   // the usage chips use.
-  useEffect(() => subscribeProviderUsageRefresh(doFetch), [doFetch]);
+  useEffect(
+    () =>
+      subscribeProviderUsageRefresh(() => {
+        knownRef.current = null;
+        setMap({});
+        doFetch();
+      }),
+    [doFetch],
+  );
 
   return { data: map, refetch: doFetch };
 }
@@ -2842,7 +2860,14 @@ export function useProviderHealth(): {
 
   useEffect(() => doFetch(), [doFetch]);
   useVisiblePolling(doFetch, status === "connected", PROVIDER_HEALTH_POLL_INTERVAL_MS);
-  useEffect(() => subscribeProviderUsageRefresh(() => doFetch(true)), [doFetch]);
+  useEffect(
+    () =>
+      subscribeProviderUsageRefresh(() => {
+        setData(null);
+        doFetch(true);
+      }),
+    [doFetch],
+  );
   const refetch = useCallback(() => doFetch(true), [doFetch]);
 
   return { data, loading, refetch };

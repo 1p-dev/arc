@@ -440,9 +440,10 @@ export type HeaderChip = {
  * snapshot per account, each carrying a `profileId`. Each becomes a chip; the
  * chips are deliberately unlabelled (the account is shown in the dropdown), so
  * multiple accounts of one provider read as a tight cluster of usage numbers.
- * A family with no snapshot contributes no chip. Ollama / Grok aren't rate-limit
- * providers (no snapshot), so they stay a single token-aggregate chip each with
- * no account concept.
+ * The cheap account projection owns immediate add/remove topology. An OAuth
+ * subscription without a usage snapshot still gets a neutral placeholder until
+ * the single rate-limit-sensitive usage read completes. API-key connections do
+ * not gain a usage panel. Ollama / Grok stay a single token-aggregate chip each.
  *
  * Pure (no hooks) so the per-account fan-out can be unit-tested directly.
  */
@@ -454,27 +455,68 @@ export function buildHeaderChips(args: {
 }): HeaderChip[] {
   const { providers, accounts, ollamaTokens, grokTokens } = args;
 
-  // A family contributes a chip ONLY for the accounts whose usage snapshot has
-  // arrived -- no zero-state placeholder. The chip zooms in when it appears.
   const familyChips = (family: "Claude" | "ChatGPT"): HeaderChip[] => {
     const ids = CHIP_PROVIDER_IDS[family] ?? [];
-    const snaps = providers.filter((p) => ids.includes(p.provider));
-    return snaps.map((snap) => {
-      const account = snap.profileId
-        ? (accounts?.byProfile[snap.profileId] ?? null)
-        : accountForDropdown(family, accounts?.byProvider ?? null);
-      const percents = snap.windows.length > 0 ? pickHeaderWindows(snap.windows) : [0, 0];
+    const matchesFamily = (provider: string) => ids.includes(provider.toLowerCase());
+    const snaps = providers.filter((provider) => matchesFamily(provider.provider));
+    const makeChip = (
+      snap: ProviderUsageSnapshot | null,
+      account: ProviderAccount | null,
+      profileId?: string,
+    ): HeaderChip => {
+      const percents = snap?.windows.length ? pickHeaderWindows(snap.windows) : [];
       return {
-        key: snap.profileId ?? `${family}:${snap.provider}`,
+        key: profileId ?? snap?.profileId ?? `${family}:${snap?.provider ?? account?.provider}`,
         family,
-        profileId: snap.profileId,
+        profileId: profileId ?? snap?.profileId,
         provider: snap,
         percents,
         max: percents.length > 0 ? Math.max(...percents) : 0,
         tokenUsage: null,
         account,
       };
+    };
+
+    if (!accounts) {
+      return snaps.map((snap) => makeChip(snap, null, snap.profileId));
+    }
+
+    const familyAccounts = Object.entries(accounts.byProfile).filter(
+      ([, account]) => account.profileSource === "oauth" && matchesFamily(account.provider),
+    );
+    const configured = accounts.providerIds.some(matchesFamily);
+
+    // Some older gateway snapshots had no profileId. When exactly one account
+    // exists, attach that legacy snapshot to it instead of rendering a duplicate.
+    const legacySnap =
+      familyAccounts.length === 1 ? snaps.find((snap) => !snap.profileId) : undefined;
+    const usedSnaps = new Set<ProviderUsageSnapshot>();
+    const chips = familyAccounts.map(([profileId, account]) => {
+      const snap = snaps.find((candidate) => candidate.profileId === profileId) ?? legacySnap ?? null;
+      if (snap) usedSnaps.add(snap);
+      return makeChip(snap, account, profileId);
     });
+
+    // A configured key-based profile may have no account identity row. Preserve
+    // its usage snapshot. Once account rows exist for this family they are the
+    // authority, so unmatched stale profile snapshots are dropped immediately.
+    if (familyAccounts.length === 0 && configured) {
+      for (const snap of snaps) {
+        if (!usedSnaps.has(snap)) {
+          chips.push(
+            makeChip(
+              snap,
+              snap.profileId
+                ? (accounts.byProfile[snap.profileId] ?? null)
+                : accountForDropdown(family, accounts.byProvider),
+              snap.profileId,
+            ),
+          );
+        }
+      }
+    }
+
+    return chips;
   };
 
   // Ollama / Grok have no rate-limit windows like Claude/ChatGPT. They show as a
@@ -894,6 +936,10 @@ function ProviderStatusTab({
 
       {chip.provider ? (
         <ProviderUsagePanel provider={chip.provider} />
+      ) : chip.account ? (
+        <div className="px-3 py-3">
+          <p className="text-xs text-muted-foreground">Usage information is not available yet.</p>
+        </div>
       ) : (
         <TokenUsagePanel name={chip.family} tokenUsage={chip.tokenUsage} />
       )}

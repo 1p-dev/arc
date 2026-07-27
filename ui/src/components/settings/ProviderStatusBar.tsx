@@ -65,8 +65,8 @@ export function ProviderStatusBar() {
     if (status === "connected") void load();
   }, [status, load]);
 
-  // Refetch the instant a provider is added/removed (ProvidersSection fires this
-  // via notifyProvidersChanged) and on any hot config change.
+  // Refetch the instant the shared provider state reports a credential change,
+  // and on any hot config change that can alter the configured provider set.
   useEffect(() => subscribeProviderUsageRefresh(() => void load()), [load]);
   useEffect(() => gw.on("config.changed", () => void load()), [gw, load]);
 

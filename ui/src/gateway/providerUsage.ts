@@ -108,7 +108,7 @@ const dbg = (..._args: unknown[]) => {};
 
 const refreshListeners = new Set<() => void>();
 
-/** Subscribe to forced-refresh signals (a provider was added or removed).
+/** Subscribe to forced-refresh signals (a provider was added, removed or re-authenticated).
  *  Returns an unsubscribe function. The usage hooks subscribe so a credential
  *  change in Settings refreshes the header chips and the "/" usage panel
  *  immediately, without waiting for the next poll. */
@@ -120,7 +120,7 @@ export function subscribeProviderUsageRefresh(fn: () => void): () => void {
 }
 
 /** Drop the cache and clear any timeout backoff, then notify subscribers to
- *  refetch now. Call after a provider is added or removed. */
+ *  refetch now. Call after a provider credential changes. */
 export function invalidateProviderUsage(): void {
   usageEpoch += 1;
   usageCache = null;

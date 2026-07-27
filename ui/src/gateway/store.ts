@@ -8,6 +8,7 @@ import { createEasyAuthApi } from "./easyAuthApi";
 import { invalidateServerConfig } from "./serverConfigCache";
 import { markModelCatalogChanged } from "./modelCatalogRevision";
 import { invalidateWorkspaceList } from "./workspaceCache";
+import { refreshProvidersAfterConfigChange } from "./providerChanges";
 import { agentsMonitor } from "../monitors/instances";
 import { checkUiBuildStale, uiBuildKnownStale } from "../lib/ui-build-check";
 
@@ -274,11 +275,12 @@ gatewayClient.onStatus((status) => {
 // each agent's *resolved* model can change. Refresh the agents monitor so
 // useAgentList consumers (incl. the chat model picker's agentModel) reflect it
 // without a page reload.
-gatewayClient.on("config.changed", () => {
+gatewayClient.on("config.changed", (event) => {
   // The snapshot just changed server-side -- drop the cache before the monitor
   // refetches so it sees the new config (and not the 5 s-TTL'd old copy).
   invalidateServerConfig();
   markModelCatalogChanged();
+  refreshProvidersAfterConfigChange(event);
   void agentsMonitor.refresh().catch(() => {});
 });
 

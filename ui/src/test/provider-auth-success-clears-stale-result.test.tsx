@@ -12,7 +12,6 @@ const state = vi.hoisted(() => {
     emit(event: string, payload: unknown = {}) {
       for (const listener of listeners.get(event) ?? []) listener(payload);
     },
-    invalidateAccounts: vi.fn(),
     invalidateUsage: vi.fn(),
     providerUsage: { updatedAt: Date.now(), providers: [] } as {
       updatedAt: number;
@@ -51,10 +50,6 @@ vi.mock("@/gateway/routing", () => ({
 vi.mock("@/gateway/providerUsage", () => ({
   invalidateProviderUsage: state.invalidateUsage,
   clearAccountCooldown: vi.fn(async () => undefined),
-}));
-
-vi.mock("@/gateway/providerAccounts", () => ({
-  invalidateProviderAccounts: state.invalidateAccounts,
 }));
 
 vi.mock("@/gateway/jobsApi", () => ({
@@ -104,7 +99,6 @@ describe("ProvidersSection credential changes", () => {
     state.request.mockReset();
     state.listeners.clear();
     state.gateway.on.mockClear();
-    state.invalidateAccounts.mockReset();
     state.invalidateUsage.mockReset();
     state.providerUsage = { updatedAt: Date.now(), providers: [] };
     state.request.mockImplementation(async (method: string) => {
@@ -178,8 +172,6 @@ describe("ProvidersSection credential changes", () => {
     await waitFor(() => {
       expect(screen.queryByText("ChatGPT sign-in expired")).not.toBeInTheDocument();
     });
-    expect(state.invalidateUsage).toHaveBeenCalled();
-    expect(state.invalidateAccounts).toHaveBeenCalled();
   });
 
   it("still allows an exact-account test while an old usage snapshot says signed out", async () => {

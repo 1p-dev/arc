@@ -79,6 +79,89 @@ describe("buildHeaderChips (per-account header fan-out)", () => {
     expect(chips).toHaveLength(0);
   });
 
+  it("shows a connected account immediately while its usage snapshot catches up", () => {
+    const accounts: ProviderAccountsMap = {
+      byProvider: {},
+      byProfile: {
+        "anthropic:default": {
+          provider: "anthropic",
+          profileSource: "oauth",
+          email: "primary@example.com",
+          fetchedAt: 0,
+        },
+      },
+      providerIds: ["anthropic"],
+    };
+
+    const [chip] = buildHeaderChips({
+      providers: [],
+      accounts,
+      ollamaTokens: null,
+      grokTokens: null,
+    });
+
+    expect(chip).toMatchObject({
+      key: "anthropic:default",
+      family: "Claude",
+      profileId: "anthropic:default",
+      provider: null,
+      percents: [],
+    });
+    expect(formatHeaderChipValue(chip)).toBe("·");
+  });
+
+  it("does not invent a subscription usage panel for an API-key account", () => {
+    const accounts: ProviderAccountsMap = {
+      byProvider: {},
+      byProfile: {
+        "anthropic:api-key": {
+          provider: "anthropic",
+          profileSource: "api_key",
+          customName: "Direct API",
+          fetchedAt: 0,
+        },
+      },
+      providerIds: ["anthropic"],
+    };
+
+    const chips = buildHeaderChips({
+      providers: [],
+      accounts,
+      ollamaTokens: null,
+      grokTokens: null,
+    });
+
+    expect(chips).toHaveLength(0);
+  });
+
+  it("drops a removed account without waiting for a new provider usage response", () => {
+    const providers = [
+      claudeSnap({ profileId: "anthropic:default" }),
+      claudeSnap({ profileId: "anthropic:removed" }),
+    ];
+    const accounts: ProviderAccountsMap = {
+      byProvider: {},
+      byProfile: {
+        "anthropic:default": {
+          provider: "anthropic",
+          profileSource: "oauth",
+          email: "primary@example.com",
+          fetchedAt: 0,
+        },
+      },
+      providerIds: ["anthropic"],
+    };
+
+    const chips = buildHeaderChips({
+      providers,
+      accounts,
+      ollamaTokens: null,
+      grokTokens: null,
+    });
+
+    expect(chips.map((chip) => chip.key)).toEqual(["anthropic:default"]);
+  });
+
   it("Ollama/Grok show ONLY when configured (onboard.status providerIds), idle or not", () => {
     const idle = { hour: z(), day: z(), week: z() };
     const active = { hour: z(), day: { totalTokens: 1234, sessionCount: 2 }, week: z() };

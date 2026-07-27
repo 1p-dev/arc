@@ -10,7 +10,6 @@ import {
   type ProviderIssue,
 } from "@/gateway/providerUsage";
 import { useProviderCooldowns, useProviderHealth, useProviderUsage } from "@/gateway/jobsApi";
-import { invalidateProviderAccounts } from "@/gateway/providerAccounts";
 import { ProviderDetailModal } from "@/components/ProviderDetailModal";
 import { ProviderSetupScreen } from "@/components/setup/ProviderSetupScreen";
 import { ProviderLogo } from "@/components/ProviderLogo";
@@ -283,14 +282,6 @@ function pickTestModel(models: ModelEntry[], provider: string): ModelEntry | und
   }
 
   return undefined;
-}
-
-/** A credential change here must show up in the header usage chips and the "/"
- *  usage panel right away -- not on their next 2-min poll. Drop the cached
- *  usage/account snapshots and nudge their subscribed hooks to refetch. */
-function notifyProvidersChanged() {
-  invalidateProviderUsage();
-  invalidateProviderAccounts();
 }
 
 /** Toast a provider-remove failure. The control-plane write rate limit returns
@@ -717,7 +708,6 @@ export function ProvidersSection({
               if (patchRes.ok) {
                 setProviders(prev => prev.filter(p => p.id !== profileId));
                 setTestResults(prev => { const next = { ...prev }; delete next[profileId]; return next; });
-                notifyProvidersChanged();
               } else {
                 showRemoveError(provider.provider, patchRes.error?.message);
               }
@@ -727,7 +717,6 @@ export function ProvidersSection({
             if (res.ok) {
               setProviders(prev => prev.filter(p => p.id !== profileId));
               setTestResults(prev => { const next = { ...prev }; delete next[profileId]; return next; });
-              notifyProvidersChanged();
             } else {
               showRemoveError(provider?.provider ?? profileId, res.error?.message);
             }
@@ -887,7 +876,6 @@ export function ProvidersSection({
           return next;
         });
         setTimeout(() => setRefreshMsg((prev) => { const next = { ...prev }; delete next[p.id]; return next; }), 8000);
-        notifyProvidersChanged();
         await loadProviders();
         return;
       }
@@ -915,7 +903,6 @@ export function ProvidersSection({
     // though the newly issued credential is already working.
     setTestResults({});
     setRefreshMsg({});
-    notifyProvidersChanged();
     onProviderAdded?.();
     // ProviderSetupScreen follows onSuccess with recheck(loadProviders), while
     // config.changed covers external changes. Only the first-run readiness gate
@@ -942,7 +929,6 @@ export function ProvidersSection({
           : provider;
       setProviders((current) => current.map(applyName));
       setDetailProvider((current) => (current ? applyName(current) : current));
-      notifyProvidersChanged();
       toast.success(customName ? `Connection named ${customName}.` : "Connection name removed.");
     },
     [gw],
