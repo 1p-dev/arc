@@ -24,12 +24,22 @@ export type ProcessToolDefaults = {
   scopeKey?: string;
 };
 
+export type ProcessToolDeps = {
+  supervisor?: Pick<
+    ReturnType<typeof getProcessSupervisor>,
+    "cancel" | "getRecord" | "listRecords"
+  >;
+  killProcessTree?: typeof killProcessTree;
+};
+
 type WritableStdin = {
   write: (data: string, cb?: (err?: Error | null) => void) => void;
   end: () => void;
   destroyed?: boolean;
 };
 const DEFAULT_LOG_TAIL_LINES = 200;
+const PROCESS_TERMINATION_CONFIRM_TIMEOUT_MS = 5000;
+const PROCESS_TERMINATION_POLL_MS = 25;
 
 function resolveLogSliceWindow(offset?: number, limit?: number) {
   const usingDefaultTail = offset === undefined && limit === undefined;
@@ -118,23 +128,34 @@ function resetPollRetrySuggestion(sessionId: string): void {
 
 export function createProcessTool(
   defaults?: ProcessToolDefaults,
+  deps: ProcessToolDeps = {},
   // oxlint-disable-next-line typescript/no-explicit-any
 ): AgentTool<any, unknown> {
   if (defaults?.cleanupMs !== undefined) {
     setJobTtlMs(defaults.cleanupMs);
   }
   const scopeKey = defaults?.scopeKey;
-  const supervisor = getProcessSupervisor();
+  const supervisor = deps.supervisor ?? getProcessSupervisor();
+  const terminateProcessTree = deps.killProcessTree ?? killProcessTree;
   const isInScope = (session?: { scopeKey?: string } | null) =>
     !scopeKey || session?.scopeKey === scopeKey;
 
-  const cancelManagedSession = (sessionId: string) => {
+  const cancelManagedSession = async (
+    sessionId: string,
+  ): Promise<"not-managed" | "confirmed" | "pending"> => {
     const record = supervisor.getRecord(sessionId);
     if (!record || record.state === "exited") {
-      return false;
+      return "not-managed";
     }
     supervisor.cancel(sessionId, "manual-cancel");
-    return true;
+    const deadline = Date.now() + PROCESS_TERMINATION_CONFIRM_TIMEOUT_MS;
+    while (Date.now() < deadline) {
+      if (supervisor.getRecord(sessionId)?.state === "exited") {
+        return "confirmed";
+      }
+      await new Promise((resolve) => setTimeout(resolve, PROCESS_TERMINATION_POLL_MS));
+    }
+    return supervisor.getRecord(sessionId)?.state === "exited" ? "confirmed" : "pending";
   };
 
   const terminateSessionFallback = (session: ProcessSession) => {
@@ -142,8 +163,28 @@ export function createProcessTool(
     if (typeof pid !== "number" || !Number.isFinite(pid) || pid <= 0) {
       return false;
     }
-    killProcessTree(pid);
-    return true;
+    terminateProcessTree(pid, { graceMs: 0 });
+    return pid;
+  };
+
+  const isProcessAlive = (pid: number) => {
+    try {
+      process.kill(pid, 0);
+      return true;
+    } catch (err) {
+      return (err as NodeJS.ErrnoException).code === "EPERM";
+    }
+  };
+
+  const waitForProcessExit = async (pid: number) => {
+    const deadline = Date.now() + PROCESS_TERMINATION_CONFIRM_TIMEOUT_MS;
+    while (Date.now() < deadline) {
+      if (!isProcessAlive(pid)) {
+        return true;
+      }
+      await new Promise((resolve) => setTimeout(resolve, PROCESS_TERMINATION_POLL_MS));
+    }
+    return !isProcessAlive(pid);
   };
 
   return {
@@ -179,7 +220,7 @@ export function createProcessTool(
       };
 
       if (params.action === "list") {
-        const running = listRunningSessions()
+        const registeredRunning = listRunningSessions()
           .filter((s) => isInScope(s))
           .map((s) => ({
             sessionId: s.id,
@@ -193,6 +234,29 @@ export function createProcessTool(
             tail: s.tail,
             truncated: s.truncated,
           }));
+        const registeredIds = new Set(registeredRunning.map((session) => session.sessionId));
+        const recoveredManaged = supervisor
+          .listRecords()
+          .filter(
+            (record) =>
+              record.state !== "exited" && isInScope(record) && !registeredIds.has(record.runId),
+          )
+          .map((record) => ({
+            sessionId: record.runId,
+            status: record.state,
+            pid: record.pid,
+            startedAt: record.startedAtMs,
+            runtimeMs: Date.now() - record.startedAtMs,
+            cwd: undefined,
+            command: record.commandLabel ?? "",
+            name: record.commandLabel
+              ? deriveSessionName(record.commandLabel)
+              : "managed exec process",
+            tail: "",
+            truncated: false,
+            recovered: true,
+          }));
+        const running = [...registeredRunning, ...recoveredManaged];
         const finished = listFinishedSessions()
           .filter((s) => isInScope(s))
           .map((s) => ({
@@ -237,6 +301,11 @@ export function createProcessTool(
       const finished = getFinishedSession(params.sessionId);
       const scopedSession = isInScope(session) ? session : undefined;
       const scopedFinished = isInScope(finished) ? finished : undefined;
+      const managedRecord = supervisor.getRecord(params.sessionId);
+      const scopedManagedRecord =
+        managedRecord && managedRecord.state !== "exited" && isInScope(managedRecord)
+          ? managedRecord
+          : undefined;
 
       const failedResult = (text: string): AgentToolResult<unknown> => ({
         content: [{ type: "text", text }],
@@ -538,18 +607,29 @@ export function createProcessTool(
         }
 
         case "kill": {
-          if (!scopedSession) {
+          if (!scopedSession && !scopedManagedRecord) {
             return failText(`No active session found for ${params.sessionId}`);
           }
-          if (!scopedSession.backgrounded) {
+          if (scopedSession && !scopedSession.backgrounded) {
             return failText(`Session ${params.sessionId} is not backgrounded.`);
           }
-          const canceled = cancelManagedSession(scopedSession.id);
-          if (!canceled) {
-            const terminated = terminateSessionFallback(scopedSession);
-            if (!terminated) {
+          if (scopedManagedRecord) {
+            const cancellation = await cancelManagedSession(params.sessionId);
+            if (cancellation !== "confirmed") {
+              return failText(
+                `Termination did not complete for session ${params.sessionId}; the process remains registered.`,
+              );
+            }
+          } else if (scopedSession) {
+            const pid = terminateSessionFallback(scopedSession);
+            if (!pid) {
               return failText(
                 `Unable to terminate session ${params.sessionId}: no active supervisor run or process id.`,
+              );
+            }
+            if (!(await waitForProcessExit(pid))) {
+              return failText(
+                `Termination did not complete for session ${params.sessionId}; the process remains registered.`,
               );
             }
             markExited(scopedSession, null, "SIGKILL", "failed");
@@ -559,13 +639,11 @@ export function createProcessTool(
             content: [
               {
                 type: "text",
-                text: canceled
-                  ? `Termination requested for session ${params.sessionId}.`
-                  : `Killed session ${params.sessionId}.`,
+                text: `Killed session ${params.sessionId}.`,
               },
             ],
             details: {
-              status: "failed",
+              status: "completed",
               name: scopedSession ? deriveSessionName(scopedSession.command) : undefined,
             },
           };
@@ -592,34 +670,45 @@ export function createProcessTool(
         }
 
         case "remove": {
-          if (scopedSession) {
-            const canceled = cancelManagedSession(scopedSession.id);
-            if (canceled) {
-              // Keep remove semantics deterministic: drop from process registry now.
-              scopedSession.backgrounded = false;
-              deleteSession(params.sessionId);
-            } else {
-              const terminated = terminateSessionFallback(scopedSession);
-              if (!terminated) {
+          if (scopedSession || scopedManagedRecord) {
+            if (scopedSession && !scopedSession.backgrounded) {
+              return failText(`Session ${params.sessionId} is not backgrounded.`);
+            }
+            if (scopedManagedRecord) {
+              const cancellation = await cancelManagedSession(params.sessionId);
+              if (cancellation !== "confirmed") {
+                return failText(
+                  `Unable to remove session ${params.sessionId}: termination was not confirmed.`,
+                );
+              }
+            } else if (scopedSession) {
+              const pid = terminateSessionFallback(scopedSession);
+              if (!pid) {
                 return failText(
                   `Unable to remove session ${params.sessionId}: no active supervisor run or process id.`,
                 );
               }
+              if (!(await waitForProcessExit(pid))) {
+                return failText(
+                  `Unable to remove session ${params.sessionId}: termination was not confirmed.`,
+                );
+              }
               markExited(scopedSession, null, "SIGKILL", "failed");
-              deleteSession(params.sessionId);
             }
+            if (scopedSession) {
+              scopedSession.backgrounded = false;
+            }
+            deleteSession(params.sessionId);
             resetPollRetrySuggestion(params.sessionId);
             return {
               content: [
                 {
                   type: "text",
-                  text: canceled
-                    ? `Removed session ${params.sessionId} (termination requested).`
-                    : `Removed session ${params.sessionId}.`,
+                  text: `Removed session ${params.sessionId}.`,
                 },
               ],
               details: {
-                status: "failed",
+                status: "completed",
                 name: scopedSession ? deriveSessionName(scopedSession.command) : undefined,
               },
             };

@@ -6,28 +6,22 @@ import {
   resetProcessRegistryForTests,
 } from "./bash-process-registry.js";
 import { createProcessSessionFixture } from "./bash-process-registry.test-helpers.js";
-import { createProcessTool } from "./bash-tools.process.js";
+import { createProcessTool, type ProcessToolDeps } from "./bash-tools.process.js";
 
 const { supervisorMock } = vi.hoisted(() => ({
   supervisorMock: {
     spawn: vi.fn(),
     cancel: vi.fn(),
     cancelScope: vi.fn(),
+    cancelAll: vi.fn(),
     reconcileOrphans: vi.fn(),
     getRecord: vi.fn(),
+    listRecords: vi.fn((): unknown[] => []),
   },
 }));
 
 const { killProcessTreeMock } = vi.hoisted(() => ({
   killProcessTreeMock: vi.fn(),
-}));
-
-vi.mock("../process/supervisor/index.js", () => ({
-  getProcessSupervisor: () => supervisorMock,
-}));
-
-vi.mock("../process/kill-tree.js", () => ({
-  killProcessTree: (...args: unknown[]) => killProcessTreeMock(...args),
 }));
 
 function createBackgroundSession(id: string, pid?: number) {
@@ -39,14 +33,23 @@ function createBackgroundSession(id: string, pid?: number) {
   });
 }
 
+function createTestProcessTool() {
+  return createProcessTool(undefined, {
+    supervisor: supervisorMock as unknown as ProcessToolDeps["supervisor"],
+    killProcessTree: killProcessTreeMock as ProcessToolDeps["killProcessTree"],
+  });
+}
+
 describe("process tool supervisor cancellation", () => {
   beforeEach(() => {
-    supervisorMock.spawn.mockClear();
-    supervisorMock.cancel.mockClear();
-    supervisorMock.cancelScope.mockClear();
-    supervisorMock.reconcileOrphans.mockClear();
-    supervisorMock.getRecord.mockClear();
-    killProcessTreeMock.mockClear();
+    supervisorMock.spawn.mockReset();
+    supervisorMock.cancel.mockReset();
+    supervisorMock.cancelScope.mockReset();
+    supervisorMock.cancelAll.mockReset();
+    supervisorMock.reconcileOrphans.mockReset();
+    supervisorMock.getRecord.mockReset();
+    supervisorMock.listRecords.mockReset().mockReturnValue([]);
+    killProcessTreeMock.mockReset();
   });
 
   afterEach(() => {
@@ -54,12 +57,13 @@ describe("process tool supervisor cancellation", () => {
   });
 
   it("routes kill through supervisor when run is managed", async () => {
-    supervisorMock.getRecord.mockReturnValue({
-      runId: "sess",
-      state: "running",
+    let state = "running";
+    supervisorMock.getRecord.mockImplementation(() => ({ runId: "sess", state }));
+    supervisorMock.cancel.mockImplementation(() => {
+      state = "exited";
     });
     addSession(createBackgroundSession("sess"));
-    const processTool = createProcessTool();
+    const processTool = createTestProcessTool();
 
     const result = await processTool.execute("toolcall", {
       action: "kill",
@@ -71,17 +75,66 @@ describe("process tool supervisor cancellation", () => {
     expect(getSession("sess")?.exited).toBe(false);
     expect(result.content[0]).toMatchObject({
       type: "text",
-      text: "Termination requested for session sess.",
+      text: "Killed session sess.",
+    });
+    expect(result.details).toMatchObject({ status: "completed" });
+  });
+
+  it("preserves the session when supervisor cancellation does not settle", async () => {
+    vi.useFakeTimers();
+    try {
+      supervisorMock.getRecord.mockReturnValue({ runId: "sess", state: "exiting" });
+      addSession(createBackgroundSession("sess"));
+      const processTool = createTestProcessTool();
+
+      const resultPromise = processTool.execute("toolcall", {
+        action: "kill",
+        sessionId: "sess",
+      });
+      await vi.advanceTimersByTimeAsync(5000);
+      const result = await resultPromise;
+
+      expect(supervisorMock.cancel).toHaveBeenCalledWith("sess", "manual-cancel");
+      expect(getSession("sess")).toBeDefined();
+      expect(result.details).toMatchObject({ status: "failed" });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("lists active supervisor records whose friendly handle was lost", async () => {
+    supervisorMock.listRecords.mockReturnValue([
+      {
+        runId: "recovered-run",
+        state: "exiting",
+        startedAtMs: Date.now() - 1000,
+        commandLabel: "sleep 999",
+      },
+    ]);
+    const processTool = createTestProcessTool();
+
+    const result = await processTool.execute("toolcall", { action: "list" });
+
+    expect(result.details).toMatchObject({
+      status: "completed",
+      sessions: [
+        expect.objectContaining({
+          sessionId: "recovered-run",
+          recovered: true,
+          status: "exiting",
+        }),
+      ],
     });
   });
 
-  it("remove drops running session immediately when cancellation is requested", async () => {
-    supervisorMock.getRecord.mockReturnValue({
-      runId: "sess",
-      state: "running",
+  it("remove drops a running session only after cancellation is confirmed", async () => {
+    let state = "running";
+    supervisorMock.getRecord.mockImplementation(() => ({ runId: "sess", state }));
+    supervisorMock.cancel.mockImplementation(() => {
+      state = "exited";
     });
     addSession(createBackgroundSession("sess"));
-    const processTool = createProcessTool();
+    const processTool = createTestProcessTool();
 
     const result = await processTool.execute("toolcall", {
       action: "remove",
@@ -93,21 +146,22 @@ describe("process tool supervisor cancellation", () => {
     expect(getFinishedSession("sess")).toBeUndefined();
     expect(result.content[0]).toMatchObject({
       type: "text",
-      text: "Removed session sess (termination requested).",
+      text: "Removed session sess.",
     });
+    expect(result.details).toMatchObject({ status: "completed" });
   });
 
   it("falls back to process-tree kill when supervisor record is missing", async () => {
     supervisorMock.getRecord.mockReturnValue(undefined);
     addSession(createBackgroundSession("sess-fallback", 4242));
-    const processTool = createProcessTool();
+    const processTool = createTestProcessTool();
 
     const result = await processTool.execute("toolcall", {
       action: "kill",
       sessionId: "sess-fallback",
     });
 
-    expect(killProcessTreeMock).toHaveBeenCalledWith(4242);
+    expect(killProcessTreeMock).toHaveBeenCalledWith(4242, { graceMs: 0 });
     expect(getSession("sess-fallback")).toBeUndefined();
     expect(getFinishedSession("sess-fallback")).toBeDefined();
     expect(result.content[0]).toMatchObject({
@@ -119,7 +173,7 @@ describe("process tool supervisor cancellation", () => {
   it("fails remove when no supervisor record and no pid is available", async () => {
     supervisorMock.getRecord.mockReturnValue(undefined);
     addSession(createBackgroundSession("sess-no-pid"));
-    const processTool = createProcessTool();
+    const processTool = createTestProcessTool();
 
     const result = await processTool.execute("toolcall", {
       action: "remove",

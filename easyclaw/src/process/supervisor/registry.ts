@@ -21,7 +21,9 @@ export type RunRegistry = {
   updateState: (
     runId: string,
     state: RunState,
-    patch?: Partial<Pick<RunRecord, "pid" | "terminationReason" | "exitCode" | "exitSignal">>,
+    patch?: Partial<
+      Pick<RunRecord, "pid" | "processGroupId" | "terminationReason" | "exitCode" | "exitSignal">
+    >,
   ) => RunRecord | undefined;
   touchOutput: (runId: string) => void;
   finalize: (

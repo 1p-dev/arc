@@ -36,6 +36,7 @@ import {
   TOOLS_SESSIONS,
   TOOLS_ACP_HARNESS,
   TOOLS_TIER_MANAGEMENT,
+  TOOLS_EXEC_RECOVERY,
   TOOLS_WORKER_TASK,
   TOOLS_WORKSPACE_CLOUD,
 } from "../../plugin/src/agent-tool-groups";
@@ -108,13 +109,16 @@ describe("agent tool allowlists", () => {
       expect(COORDINATOR_TOOLS).not.toContain("memory_system_sleep_candidates");
     });
 
-    it("keeps skill loading on every ordinary active role", () => {
+    it("gives exec reservation recovery to every non-sandboxed role", () => {
       expect(TOOLS_TIER_MANAGEMENT).toContain("skills_load");
-      expect(MAIN_EXTRA_TOOLS).toContain("skills_load");
-      expect(COORDINATOR_TOOLS).toContain("skills_load");
-      expect(WORKER_TOOLS).toContain("skills_load");
-      expect(SUPPORT_TOOLS).not.toContain("skills_load");
-      expect(SANDBOX_BUILTINS).not.toContain("skills_load");
+      expect(TOOLS_EXEC_RECOVERY).toEqual(["oc_resource_status", "process", "skills_load"]);
+      for (const tool of TOOLS_EXEC_RECOVERY) {
+        expect(MAIN_EXTRA_TOOLS).toContain(tool);
+        expect(COORDINATOR_TOOLS).toContain(tool);
+        expect(WORKER_TOOLS).toContain(tool);
+        expect(SUPPORT_TOOLS).toContain(tool);
+        expect(SANDBOX_BUILTINS).not.toContain(tool);
+      }
     });
 
     it("limits open-chat invitations to trusted main and coordinator roles", () => {

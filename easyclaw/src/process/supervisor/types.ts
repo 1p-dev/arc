@@ -46,6 +46,7 @@ export type RunExit = {
 export type ManagedRun = {
   runId: string;
   pid?: number;
+  processGroupId?: number;
   startedAtMs: number;
   stdin?: ManagedRunStdin;
   wait: () => Promise<RunExit>;
@@ -63,6 +64,7 @@ export type ManagedRunStdin = {
 
 export type SpawnProcessAdapter<WaitSignal = NodeJS.Signals | number | null> = {
   pid?: number;
+  processGroupId?: number;
   stdin?: ManagedRunStdin;
   onStdout: (listener: (chunk: string) => void) => void;
   onStderr: (listener: (chunk: string) => void) => void;

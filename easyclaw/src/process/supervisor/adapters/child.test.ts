@@ -99,17 +99,25 @@ describe("createChildAdapter", () => {
     expect(killMock).toHaveBeenCalledWith("SIGTERM");
   });
 
-  it("disables detached mode in service-managed runtime", async () => {
+  it("keeps a private process group in service-managed runtime", async () => {
+    const originalPlatform = Object.getOwnPropertyDescriptor(process, "platform");
+    Object.defineProperty(process, "platform", { value: "linux", configurable: true });
     process.env.OPENCLAW_SERVICE_MARKER = "openclaw";
+    try {
+      const { adapter } = await createAdapterHarness({ pid: 7777 });
 
-    await createAdapterHarness({ pid: 7777 });
-
-    const spawnArgs = spawnWithFallbackMock.mock.calls[0]?.[0] as {
-      options?: { detached?: boolean };
-      fallbacks?: Array<{ options?: { detached?: boolean } }>;
-    };
-    expect(spawnArgs.options?.detached).toBe(false);
-    expect(spawnArgs.fallbacks ?? []).toEqual([]);
+      const spawnArgs = spawnWithFallbackMock.mock.calls[0]?.[0] as {
+        options?: { detached?: boolean };
+        fallbacks?: Array<{ options?: { detached?: boolean } }>;
+      };
+      expect(spawnArgs.options?.detached).toBe(true);
+      expect(spawnArgs.fallbacks?.[0]?.options?.detached).toBe(false);
+      expect(adapter.processGroupId).toBe(7777);
+    } finally {
+      if (originalPlatform) {
+        Object.defineProperty(process, "platform", originalPlatform);
+      }
+    }
   });
 
   it("keeps inherited env when no override env is provided", async () => {

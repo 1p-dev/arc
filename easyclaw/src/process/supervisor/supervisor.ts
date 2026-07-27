@@ -160,7 +160,10 @@ export function createProcessSupervisor(options?: {
               stdinMode: input.stdinMode,
             });
 
-      registry.updateState(runId, "running", { pid: adapter.pid });
+      registry.updateState(runId, "running", {
+        pid: adapter.pid,
+        processGroupId: adapter.processGroupId,
+      });
 
       const clearTimers = () => {
         if (timeoutTimer) {
@@ -299,6 +302,7 @@ export function createProcessSupervisor(options?: {
       const managedRun: ManagedRun = {
         runId,
         pid: adapter.pid,
+        processGroupId: adapter.processGroupId,
         startedAtMs,
         stdin: adapter.stdin,
         wait: async () => await waitPromise,

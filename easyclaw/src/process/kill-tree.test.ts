@@ -1,11 +1,16 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const { spawnMock } = vi.hoisted(() => ({
+const { spawnMock, listUnixProcessTreePidsMock } = vi.hoisted(() => ({
   spawnMock: vi.fn(),
+  listUnixProcessTreePidsMock: vi.fn(),
 }));
 
 vi.mock("node:child_process", () => ({
   spawn: (...args: unknown[]) => spawnMock(...args),
+}));
+
+vi.mock("./unix-process-tree.js", () => ({
+  listUnixProcessTreePids: (...args: unknown[]) => listUnixProcessTreePidsMock(...args),
 }));
 
 let killProcessTree: typeof import("./kill-tree.js").killProcessTree;
@@ -29,6 +34,8 @@ describe("killProcessTree", () => {
     vi.resetModules();
     ({ killProcessTree } = await import("./kill-tree.js"));
     spawnMock.mockClear();
+    listUnixProcessTreePidsMock.mockReset();
+    listUnixProcessTreePidsMock.mockReturnValue([]);
     killSpy = vi.spyOn(process, "kill");
     vi.useFakeTimers();
   });
@@ -129,6 +136,30 @@ describe("killProcessTree", () => {
 
       expect(killSpy).toHaveBeenCalledWith(-4444, "SIGTERM");
       expect(killSpy).toHaveBeenCalledWith(-4444, "SIGKILL");
+    });
+  });
+
+  it("on Unix kills captured descendants when the root has no private process group", async () => {
+    listUnixProcessTreePidsMock.mockImplementation((pid: number) =>
+      pid === 5555 ? [5557, 5556] : [],
+    );
+    killSpy.mockImplementation(((pid: number, signal?: NodeJS.Signals | number) => {
+      if (pid === -5555) {
+        throw Object.assign(new Error("ESRCH"), { code: "ESRCH" });
+      }
+      return true;
+    }) as typeof process.kill);
+
+    await withPlatform("linux", async () => {
+      killProcessTree(5555, { graceMs: 0 });
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(killSpy).toHaveBeenCalledWith(5555, "SIGTERM");
+      expect(killSpy).toHaveBeenCalledWith(5557, "SIGTERM");
+      expect(killSpy).toHaveBeenCalledWith(5556, "SIGTERM");
+      expect(killSpy).toHaveBeenCalledWith(5555, "SIGKILL");
+      expect(killSpy).toHaveBeenCalledWith(5557, "SIGKILL");
+      expect(killSpy).toHaveBeenCalledWith(5556, "SIGKILL");
     });
   });
 });

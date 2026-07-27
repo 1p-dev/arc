@@ -20,6 +20,7 @@ Everything on this instance -- every chat, job, and background process -- shares
 
 ## The way we do it
 
+- **Protected exec reservation without real memory pressure:** load `heal-exec-reservation`. It owns exact-session termination and accounting verification; do not shed unrelated jobs or processes to work around an admission block.
 - **Never stop interactive chats.** People come first; only background work is shed.
 - **Smallest loss first.** Pause/cancel resumable jobs before cancelling workers, workers before killing subagents, and kill a raw process last -- that one loses its work outright.
 - **Re-measure after every action** and stop shedding as soon as the state drops below high. Do not start new work or spawn subagents while pressure is high or critical.

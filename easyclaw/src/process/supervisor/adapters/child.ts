@@ -14,10 +14,6 @@ function resolveCommand(command: string): string {
 
 export type ChildAdapter = SpawnProcessAdapter<NodeJS.Signals | null>;
 
-function isServiceManagedRuntime(): boolean {
-  return Boolean(process.env.OPENCLAW_SERVICE_MARKER?.trim());
-}
-
 export async function createChildAdapter(params: {
   argv: string[];
   cwd?: string;
@@ -31,10 +27,10 @@ export async function createChildAdapter(params: {
 
   const stdinMode = params.stdinMode ?? (params.input !== undefined ? "pipe-closed" : "inherit");
 
-  // In service-managed mode keep children attached so systemd/launchd can
-  // stop the full process tree reliably. Outside service mode preserve the
-  // existing POSIX detached behavior.
-  const useDetached = process.platform !== "win32" && !isServiceManagedRuntime();
+  // Every POSIX run needs its own process group. Service managers still retain
+  // cgroup/job ownership, while the private group lets Easy terminate one run
+  // without either orphaning its descendants or signalling the gateway group.
+  const useDetached = process.platform !== "win32";
 
   const options: SpawnOptions = {
     cwd: params.cwd,
@@ -147,6 +143,7 @@ export async function createChildAdapter(params: {
 
   return {
     pid: child.pid ?? undefined,
+    processGroupId: useDetached && !spawned.usedFallback ? child.pid : undefined,
     stdin,
     onStdout,
     onStderr,
