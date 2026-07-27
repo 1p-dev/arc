@@ -121,9 +121,15 @@ const hoisted = vi.hoisted(() => {
   const reloaderStop = vi.fn(async () => {});
   let onHotReload: ((plan: unknown, nextConfig: unknown) => Promise<void>) | null = null;
   let onRestart: ((plan: unknown, nextConfig: unknown) => void) | null = null;
+  let reloaderOptions: { initialSourceConfig: unknown } | null = null;
 
   const startGatewayConfigReloader = vi.fn(
-    (opts: { onHotReload: typeof onHotReload; onRestart: typeof onRestart }) => {
+    (opts: {
+      initialSourceConfig: unknown;
+      onHotReload: typeof onHotReload;
+      onRestart: typeof onRestart;
+    }) => {
+      reloaderOptions = opts;
       onHotReload = opts.onHotReload;
       onRestart = opts.onRestart;
       return { stop: reloaderStop };
@@ -146,6 +152,7 @@ const hoisted = vi.hoisted(() => {
     reloaderStop,
     getOnHotReload: () => onHotReload,
     getOnRestart: () => onRestart,
+    getReloaderOptions: () => reloaderOptions,
   };
 });
 
@@ -460,6 +467,32 @@ describe("gateway hot reload", () => {
     await expect(params.applyReload()).resolves.toBeUndefined();
     expect(drainSystemEvents(params.sessionKey)).toEqual([]);
   }
+
+  it("uses a source-shaped reload baseline from the active secrets snapshot", async () => {
+    await writeEnvRefConfig();
+    process.env.OPENAI_API_KEY = "runtime-resolved-value"; // secret-scan-ok: synthetic test value
+
+    await withGatewayServer(async () => {
+      const options = hoisted.getReloaderOptions();
+      expect(options).not.toBeNull();
+      expect(options?.initialSourceConfig).toMatchObject({
+        models: {
+          providers: {
+            openai: {
+              apiKey: { source: "env", provider: "default", id: "OPENAI_API_KEY" },
+            },
+          },
+        },
+      });
+      expect(
+        (
+          options?.initialSourceConfig as {
+            models?: { providers?: { openai?: { apiKey?: unknown } } };
+          }
+        ).models?.providers?.openai?.apiKey,
+      ).not.toBe("runtime-resolved-value");
+    });
+  });
 
   it("applies hot reload actions and emits restart signal", async () => {
     await withGatewayServer(async () => {

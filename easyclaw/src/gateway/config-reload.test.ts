@@ -298,7 +298,10 @@ function makeSnapshot(partial: Partial<ConfigFileSnapshot> = {}): ConfigFileSnap
   };
 }
 
-function createReloaderHarness(readSnapshot: () => Promise<ConfigFileSnapshot>) {
+function createReloaderHarness(
+  readSnapshot: () => Promise<ConfigFileSnapshot>,
+  initialSourceConfig = { gateway: { reload: { debounceMs: 0 } } },
+) {
   const watcher = createWatcherMock();
   vi.spyOn(chokidar, "watch").mockReturnValue(watcher as unknown as never);
   const onHotReload = vi.fn(async () => {});
@@ -309,7 +312,7 @@ function createReloaderHarness(readSnapshot: () => Promise<ConfigFileSnapshot>) 
     error: vi.fn(),
   };
   const reloader = startGatewayConfigReloader({
-    initialConfig: { gateway: { reload: { debounceMs: 0 } } },
+    initialSourceConfig,
     readSnapshot,
     onHotReload,
     onRestart,
@@ -327,6 +330,42 @@ describe("startGatewayConfigReloader", () => {
   afterEach(() => {
     vi.useRealTimers();
     vi.restoreAllMocks();
+  });
+
+  it("uses a source-shaped reload baseline for unchanged SecretRefs and omitted defaults", async () => {
+    const initialSourceConfig = {
+      gateway: { reload: { debounceMs: 0 } },
+      plugins: {
+        entries: {
+          google: {
+            config: {
+              webSearch: {
+                apiKey: { source: "env" as const, provider: "default", id: "GEMINI_API_KEY" },
+              },
+            },
+          },
+        },
+      },
+    };
+    const readSnapshot = vi.fn<() => Promise<ConfigFileSnapshot>>().mockResolvedValue(
+      makeSnapshot({
+        config: structuredClone(initialSourceConfig),
+        hash: "unchanged-source",
+      }),
+    );
+    const { watcher, onHotReload, onRestart, log, reloader } = createReloaderHarness(
+      readSnapshot,
+      initialSourceConfig,
+    );
+
+    watcher.emit("change");
+    await vi.runOnlyPendingTimersAsync();
+
+    expect(onHotReload).not.toHaveBeenCalled();
+    expect(onRestart).not.toHaveBeenCalled();
+    expect(log.info).not.toHaveBeenCalledWith(expect.stringContaining("config change detected"));
+
+    await reloader.stop();
   });
 
   it("retries missing snapshots and reloads once config file reappears", async () => {

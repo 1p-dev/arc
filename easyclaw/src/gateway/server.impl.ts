@@ -1,6 +1,5 @@
 import path from "node:path";
 import { resolveAgentWorkspaceDir, resolveDefaultAgentId } from "../agents/agent-scope.js";
-import { listAgentWorkspaceDirs } from "../agents/workspace-dirs.js";
 import { setCooldownEventSink } from "../agents/cooldown/events.js";
 import { getActiveEmbeddedRunCount } from "../agents/pi-embedded-runner/runs.js";
 import { setCatalogChangedSink } from "../agents/providers/events.js";
@@ -9,6 +8,7 @@ import { setRouteEventSink } from "../agents/routing/events.js";
 import { createGatewaySessionInputDeliveryService } from "../agents/session-input/gateway.js";
 import { registerSkillsChangeListener } from "../agents/skills/refresh.js";
 import { initSubagentRegistry } from "../agents/subagent-registry.js";
+import { listAgentWorkspaceDirs } from "../agents/workspace-dirs.js";
 import { getTotalPendingReplies } from "../auto-reply/reply/dispatcher-registry.js";
 import type { CanvasHostServer } from "../canvas-host/server.js";
 import { type ChannelId, getChannelPlugin, listChannelPlugins } from "../channels/plugins/index.js";
@@ -1949,7 +1949,12 @@ export async function startGatewayServer(
         });
 
         return startGatewayConfigReloader({
-          initialConfig: cfgAtStart,
+          // File snapshots retain SecretRefs and omit read-time composition such
+          // as agents.list. Seed the diff from the matching source snapshot, not
+          // the resolved runtime config, or every watcher event sees phantom
+          // secret/default changes and can schedule a restart forever.
+          initialSourceConfig:
+            getActiveSecretsRuntimeSnapshot()?.sourceConfig ?? configSnapshot.config,
           readSnapshot: readConfigFileSnapshot,
           onHotReload: async (plan, nextConfig) => {
             const previousSnapshot = getActiveSecretsRuntimeSnapshot();
