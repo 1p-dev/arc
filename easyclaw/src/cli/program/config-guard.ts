@@ -75,8 +75,7 @@ export async function ensureConfigReady(params: {
   const allowInvalid = commandName
     ? ALLOWED_INVALID_COMMANDS.has(commandName) ||
       (commandName === "gateway" &&
-        subcommandName &&
-        ALLOWED_INVALID_GATEWAY_SUBCOMMANDS.has(subcommandName))
+        (!subcommandName || ALLOWED_INVALID_GATEWAY_SUBCOMMANDS.has(subcommandName)))
     : false;
   const { formatConfigIssueLines } = await import("../../config/issue-format.js");
   const issues =
