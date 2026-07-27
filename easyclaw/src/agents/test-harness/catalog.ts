@@ -1,4 +1,5 @@
 export const TEST_HARNESS_PROVIDER_ID = "easy-test-harness";
+export const TEST_HARNESS_API_KEY = "easy-test-harness-local"; // secret-scan-ok: inert loopback fixture
 export const TEST_HARNESS_DEFAULT_PORT = 19791;
 
 export const TEST_HARNESS_APIS = [

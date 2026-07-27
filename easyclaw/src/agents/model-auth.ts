@@ -31,6 +31,11 @@ import {
   OLLAMA_LOCAL_AUTH_MARKER,
 } from "./model-auth-markers.js";
 import { normalizeProviderId } from "./model-selection.js";
+import {
+  TEST_HARNESS_API_KEY,
+  TEST_HARNESS_PROVIDER_ID,
+  isTestHarnessProviderEnabled,
+} from "./test-harness/catalog.js";
 
 export { ensureAuthProfileStore, resolveAuthProfileOrder } from "./auth-profiles.js";
 
@@ -149,6 +154,9 @@ export function hasStaticProviderAuth(params: {
   cfg?: OpenClawConfig;
   agentDir?: string;
 }): boolean {
+  if (params.provider === TEST_HARNESS_PROVIDER_ID && isTestHarnessProviderEnabled()) {
+    return true;
+  }
   const authOverride = resolveProviderAuthOverride(params.cfg, params.provider);
   if (authOverride === "aws-sdk") {
     return true;
@@ -371,6 +379,13 @@ export async function resolveApiKeyForProvider(params: {
   agentDir?: string;
 }): Promise<ResolvedProviderAuth> {
   const { provider, cfg, profileId, preferredProfile } = params;
+  if (provider === TEST_HARNESS_PROVIDER_ID && isTestHarnessProviderEnabled()) {
+    return {
+      apiKey: TEST_HARNESS_API_KEY, // secret-scan-ok: inert loopback fixture
+      source: "env-gated Easy test harness",
+      mode: "api-key",
+    };
+  }
   const store = params.store ?? ensureAuthProfileStore(params.agentDir);
   const vaultCutover = hasVaultCutoverForProvider(store, provider);
 
@@ -533,6 +548,10 @@ export function resolveModelAuthMode(
     return undefined;
   }
 
+  if (resolved === TEST_HARNESS_PROVIDER_ID && isTestHarnessProviderEnabled()) {
+    return "api-key";
+  }
+
   const authOverride = resolveProviderAuthOverride(cfg, resolved);
   if (authOverride === "aws-sdk") {
     return "aws-sdk";
@@ -587,6 +606,9 @@ export async function hasAvailableAuthForProvider(params: {
   agentDir?: string;
 }): Promise<boolean> {
   const { provider, cfg, preferredProfile } = params;
+  if (provider === TEST_HARNESS_PROVIDER_ID && isTestHarnessProviderEnabled()) {
+    return true;
+  }
   const store = params.store ?? ensureAuthProfileStore(params.agentDir);
 
   const authOverride = resolveProviderAuthOverride(cfg, provider);

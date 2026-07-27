@@ -10,6 +10,8 @@ import {
 } from "./model-auth-markers.js";
 import {
   applyLocalNoAuthHeaderOverride,
+  hasAvailableAuthForProvider,
+  hasStaticProviderAuth,
   hasVaultCutoverForProvider,
   hasUsableCustomProviderApiKey,
   requireApiKey,
@@ -18,6 +20,47 @@ import {
   resolveModelAuthMode,
   resolveUsableCustomProviderApiKey,
 } from "./model-auth.js";
+import { TEST_HARNESS_API_KEY, TEST_HARNESS_PROVIDER_ID } from "./test-harness/catalog.js";
+
+describe("test harness provider auth", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it("resolves inert runtime auth only while the provider gate is enabled", async () => {
+    vi.stubEnv("EASY_TEST_HARNESS_PROVIDER", "1");
+
+    expect(hasStaticProviderAuth({ provider: TEST_HARNESS_PROVIDER_ID })).toBe(true);
+    expect(
+      resolveModelAuthMode(TEST_HARNESS_PROVIDER_ID, undefined, { version: 1, profiles: {} }),
+    ).toBe("api-key");
+    await expect(
+      hasAvailableAuthForProvider({
+        provider: TEST_HARNESS_PROVIDER_ID,
+        store: { version: 1, profiles: {} },
+      }),
+    ).resolves.toBe(true);
+    await expect(
+      resolveApiKeyForProvider({
+        provider: TEST_HARNESS_PROVIDER_ID,
+        store: { version: 1, profiles: {} },
+      }),
+    ).resolves.toEqual({
+      apiKey: TEST_HARNESS_API_KEY, // secret-scan-ok: inert loopback fixture
+      source: "env-gated Easy test harness",
+      mode: "api-key",
+    });
+
+    vi.stubEnv("EASY_TEST_HARNESS_PROVIDER", "0");
+    expect(hasStaticProviderAuth({ provider: TEST_HARNESS_PROVIDER_ID })).toBe(false);
+    await expect(
+      resolveApiKeyForProvider({
+        provider: TEST_HARNESS_PROVIDER_ID,
+        store: { version: 1, profiles: {} },
+      }),
+    ).rejects.toThrow(`No API key found for provider "${TEST_HARNESS_PROVIDER_ID}"`);
+  });
+});
 
 describe("hasVaultCutoverForProvider", () => {
   const store = (metadata: Record<string, string>): AuthProfileStore => ({

@@ -1,5 +1,6 @@
 import type { ModelRegistry } from "@earendil-works/pi-coding-agent";
 import {
+  TEST_HARNESS_API_KEY,
   TEST_HARNESS_MODELS,
   TEST_HARNESS_PROVIDER_ID,
   isTestHarnessProviderEnabled,
@@ -9,8 +10,6 @@ import {
 import { createTestHarnessServer, type TestHarnessServerHandle } from "./server.js";
 
 type ProviderConfigInput = Parameters<ModelRegistry["registerProvider"]>[1];
-
-const INERT_TEST_HARNESS_API_KEY = "easy-test-harness-local"; // secret-scan-ok: inert loopback fixture
 
 interface GlobalHarnessState {
   handle?: TestHarnessServerHandle;
@@ -81,7 +80,7 @@ export function buildTestHarnessProviderConfig(
     name: "Easy Test Harness",
     baseUrl: testHarnessBaseUrl("openai-completions", port),
     api: "openai-completions",
-    apiKey: INERT_TEST_HARNESS_API_KEY, // secret-scan-ok: inert loopback fixture
+    apiKey: TEST_HARNESS_API_KEY, // secret-scan-ok: inert loopback fixture
     models,
   };
 }
