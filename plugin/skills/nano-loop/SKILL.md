@@ -46,6 +46,8 @@ Operator reports something is broken / unexpected fault / you need to diagnose a
 
 **Tools.** If you need a tool that is not visible, use `tools_search`. Never guess.
 
+**Fold paths.** A `[fold:<project> memory-space:<slug>]` hit is relative to the matching entry in the result's `Roots` block. Resolve it from that root rather than the workspace root; use only the `memory-space` slug as `save_memory.target_slug`.
+
 ## 2. Do the work
 
 Before going down a diagnostic path, or handling a reasonably complex request, make absolutely sure you understand the operator, if it's ambiguous ASK THEM FIRST, confirm and clarify a bit (just don't over do it).

@@ -110,7 +110,7 @@ const DEFAULT_FOLD_TIMEOUT_MS = 3500;
  */
 export const MAX_SEARCH_SOURCES = 8;
 const DEFAULT_FTS5_LIMIT = 5;
-const DEFAULT_SKILLS_LIMIT = 2;
+const DEFAULT_SKILLS_LIMIT = 3;
 const DEFAULT_FLOWS_LIMIT = 2;
 const DEFAULT_TRIGGERS_LIMIT = 2;
 const DEFAULT_FOLD_LIMIT = 5;
@@ -131,6 +131,11 @@ const FOLD_RAW_FETCH = 10;
 const FOLD_BAND_WIDTH = 0.05;
 /** Hard ceiling per source even if banding wants more */
 const FOLD_HARD_CEILING = 10;
+/** Weak semantic-only rows are fallback recall, not an unlimited result class. */
+const FOLD_RESULT_TARGET = 10;
+const FOLD_WEAK_RESULT_LIMIT = 5;
+const FOLD_STRONG_SCORE = 0.70;
+const FOLD_SNIPPET_LENGTH = 440;
 /**
  * How many grouped same-file sections to list under a hit. Each is just a
  * pointer (line range + score), not a full snippet, so it's cheap -- show all
@@ -513,7 +518,7 @@ export function createContextSearchTool(
             },
             skills: {
               type: "number",
-              description: "Max skill results (0 = skip). Default: 2.",
+              description: "Max skill results (0 = skip). Default: 3.",
             },
             flows: {
               type: "number",
@@ -988,7 +993,7 @@ export async function handleSearchWithHits(
   // provider caps always win.
   const hasQuery2 = !!params.query2;
   const providerDefaults = hasQuery2
-    ? { fts5: 3, skills: 1, tools: 1, flows: 1, triggers: 1, fold: 3, forge_templates: 2, agents: 2 }
+    ? { fts5: 3, skills: 2, tools: 1, flows: 1, triggers: 1, fold: 3, forge_templates: 2, agents: 2 }
     : {
         fts5: DEFAULT_FTS5_LIMIT,
         skills: DEFAULT_SKILLS_LIMIT,
@@ -1063,6 +1068,13 @@ export async function handleSearchWithHits(
   let trimmedSources: string[] = [];
   if (foldSources.length > MAX_SEARCH_SOURCES) {
     trimmedSources = foldSources.splice(MAX_SEARCH_SOURCES).map((s) => s.id);
+  }
+  const foldRootPathBySlug = new Map<string, string>();
+  for (const source of foldSources) {
+    const config = source.config as { rootPath?: string };
+    const slug = foldSourceSlug(source);
+    const rootPath = config.rootPath?.trim();
+    if (slug && rootPath) foldRootPathBySlug.set(slug, rootPath);
   }
 
   const agentRole = resolveAgentSkillRole(agentId) ?? undefined;
@@ -1296,9 +1308,10 @@ export async function handleSearchWithHits(
     const deduped = deduplicateResults(b.results);
     b.results = interleaveAndCap(deduped, perBucketLimit);
   }
-  const results = hasQuery2
+  const aggregatedResults = hasQuery2
     ? aggregateQueryBuckets(buckets.map((bucket) => bucket.results))
     : (buckets[0]?.results ?? []);
+  const results = filterFoldFallbackResults(aggregatedResults);
 
   const elapsed = Math.round(performance.now() - startTime);
 
@@ -1310,6 +1323,7 @@ export async function handleSearchWithHits(
     agentId,
     backpressureSkips,
     trimmedSources,
+    foldRootPathBySlug,
     memoryProvenanceByFoldSlug: resourceSnapshot.memoryProvenanceByFoldSlug,
   });
   return { text, hits: collectHits(results, hasQuery2) };
@@ -1675,6 +1689,11 @@ function foldLineRange(r: { line_start?: number; line_end?: number }): string {
   return "";
 }
 
+function foldSourceSlug(source: ContextSource): string {
+  const config = source.config as { slug?: string };
+  return config.slug?.trim() || source.name.trim();
+}
+
 async function searchFoldSource(
   source: ContextSource,
   query: string,
@@ -1686,7 +1705,7 @@ async function searchFoldSource(
   const client = await getClientForSource(source);
   if (!client) return [];
   const config = source.config as { slug?: string; projectId?: string };
-  const slug = config.slug ?? source.name;
+  const slug = foldSourceSlug(source);
   // Durable UUID wins so a Fold-side rename cannot silently break recall.
   // Legacy discovered rows may still have only the slug.
   const foldProject = source.foldProjectId ?? config.projectId ?? config.slug ?? "";
@@ -1714,7 +1733,7 @@ async function searchFoldSource(
         : "";
     const snippet = truncate(
       r.snippet || r.content || r.title || "",
-      220,
+      FOLD_SNIPPET_LENGTH,
     );
 
     // Same-file sibling sections the server grouped under this best hit
@@ -1865,6 +1884,35 @@ function buildFts5Snippet(hit: Record<string, unknown>, docType: string): string
 // Output formatting
 // ---------------------------------------------------------------------------
 
+function foldProjectSlugFromProvider(provider: string): string | null {
+  return /(?:^|\+)fold:([^+\s]+)/.exec(provider)?.[1] ?? null;
+}
+
+function formatResultProviderTag(
+  result: UnifiedResult,
+  memoryProvenanceByFoldSlug: ReadonlyMap<string, MemoryProvenance>,
+): string {
+  const base =
+    result.type && result.provider === "fts5"
+      ? `${result.provider}:${result.type}`
+      : result.provider;
+  const foldSlug = foldProjectSlugFromProvider(result.provider);
+  const memorySlug = foldSlug
+    ? memoryProvenanceByFoldSlug.get(foldSlug)?.slug
+    : undefined;
+  return memorySlug ? `${base} memory-space:${memorySlug}` : base;
+}
+
+function formatFoldSourceTag(
+  foldSlug: string,
+  memoryProvenanceByFoldSlug: ReadonlyMap<string, MemoryProvenance>,
+): string {
+  const memorySlug = memoryProvenanceByFoldSlug.get(foldSlug)?.slug;
+  return memorySlug
+    ? `fold:${foldSlug} memory-space:${memorySlug}`
+    : `fold:${foldSlug}`;
+}
+
 function formatResults(opts: {
   buckets: Array<{
     query?: string;
@@ -1881,6 +1929,8 @@ function formatResults(opts: {
   backpressureSkips?: number;
   /** Source ids dropped by the MAX_SEARCH_SOURCES priority trim. */
   trimmedSources?: string[];
+  /** Registered Fold roots, keyed by the slug rendered in result tags. */
+  foldRootPathBySlug: ReadonlyMap<string, string>;
   /** Provenance captured with the same resource facts used by source policy. */
   memoryProvenanceByFoldSlug: ReadonlyMap<string, MemoryProvenance>;
 }): string {
@@ -1977,16 +2027,16 @@ function formatResults(opts: {
   if (provenance.size > 0) {
     const seen = new Map<string, MemoryProvenance>();
     for (const r of allResults) {
-      const m = /fold:([^\s+]+)/.exec(r.provider);
-      if (!m) continue;
-      const info = provenance.get(m[1]);
+      const foldSlug = foldProjectSlugFromProvider(r.provider);
+      if (!foldSlug) continue;
+      const info = provenance.get(foldSlug);
       if (!info) continue;
       const ownInternal = info.audience === "internal" && info.owners.includes(opts.agentId);
       if (!ownInternal) seen.set(info.slug, info);
     }
     if (seen.size > 0) {
       const labels = [...seen.values()].map(
-        (info) => `[fold:${info.foldProject}] ${info.title ?? info.slug} (${info.audience})${info.summary ? ` — ${info.summary}` : ""}`,
+        (info) => `[fold:${info.foldProject} memory-space:${info.slug}] ${info.title ?? info.slug} (${info.audience})${info.summary ? ` — ${info.summary}` : ""}`,
       );
       lines.push(`Memory sources: ${labels.join(" · ")}`);
       lines.push("");
@@ -1999,10 +2049,7 @@ function formatResults(opts: {
   }
 
   for (const r of opts.results) {
-    const providerTag =
-      r.type && r.provider === "fts5"
-        ? `${r.provider}:${r.type}`
-        : r.provider;
+    const providerTag = formatResultProviderTag(r, opts.memoryProvenanceByFoldSlug);
     const scoreStr = multi
       ? formatQueryMatches(r.queryMatches)
       : r.score != null
@@ -2055,6 +2102,28 @@ function formatResults(opts: {
   // Skipped providers (shared across buckets)
   if (opts.skipped.length > 0) {
     lines.push(`Skipped: ${opts.skipped.join(", ")}`);
+    lines.push("");
+  }
+
+  const roots = new Map<string, string | null>();
+  for (const result of opts.results) {
+    if (!result.filePath) continue;
+    const foldSlug = foldProjectSlugFromProvider(result.provider);
+    if (!foldSlug) continue;
+    const label = formatFoldSourceTag(foldSlug, opts.memoryProvenanceByFoldSlug);
+    const rootPath =
+      opts.memoryProvenanceByFoldSlug.get(foldSlug)?.indexedRoot ??
+      opts.foldRootPathBySlug.get(foldSlug) ??
+      null;
+    if (!roots.has(label) || (roots.get(label) === null && rootPath !== null)) {
+      roots.set(label, rootPath);
+    }
+  }
+  if (roots.size > 0) {
+    lines.push("Roots (Fold file paths above are relative):");
+    for (const [label, rootPath] of roots) {
+      lines.push(`  [${label}] ${rootPath ?? "(unavailable; do not guess)"}`);
+    }
     lines.push("");
   }
 
@@ -2286,6 +2355,51 @@ function aggregateQueryBuckets(
     }
   }
   return deduplicateResults(tagged);
+}
+
+function bestResultScore(result: UnifiedResult): number | null {
+  const scores = [
+    result.score,
+    ...(result.queryMatches ?? []).map((match) => match.score),
+  ].filter((score): score is number => score != null && Number.isFinite(score));
+  return scores.length > 0 ? Math.max(...scores) : null;
+}
+
+/** Weak Fold-only rows fill a bounded fallback budget after full cross-query
+ * deduplication. Strong, unscored and mixed-provider rows are protected. */
+function filterFoldFallbackResults(results: UnifiedResult[]): UnifiedResult[] {
+  const protectedFoldResults: UnifiedResult[] = [];
+  const weakFoldResults: Array<{ result: UnifiedResult; score: number; index: number }> = [];
+  results.forEach((result, index) => {
+    if (foldProjectSlugFromProvider(result.provider) === null) return;
+    const providers = result.provider.split("+");
+    const foldOnly = providers.length > 0 && providers.every((provider) => provider.startsWith("fold:"));
+    const score = bestResultScore(result);
+    if (!foldOnly || score === null || score >= FOLD_STRONG_SCORE) {
+      protectedFoldResults.push(result);
+      return;
+    }
+    weakFoldResults.push({ result, score, index });
+  });
+
+  const weakBudget = Math.min(
+    FOLD_WEAK_RESULT_LIMIT,
+    Math.max(0, FOLD_RESULT_TARGET - protectedFoldResults.length),
+  );
+  if (weakFoldResults.length <= weakBudget) return results;
+
+  const keptWeak = new Set(
+    weakFoldResults
+      .sort((left, right) =>
+        right.score - left.score ||
+        (right.result.queryMatches?.length ?? 0) - (left.result.queryMatches?.length ?? 0) ||
+        left.index - right.index)
+      .slice(0, weakBudget)
+      .map(({ result }) => result),
+  );
+  const weakResults = new Set(weakFoldResults.map(({ result }) => result));
+  return results.filter((result) =>
+    !weakResults.has(result) || keptWeak.has(result));
 }
 
 // ---------------------------------------------------------------------------

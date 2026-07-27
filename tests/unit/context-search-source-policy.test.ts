@@ -1,8 +1,23 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const contextSourceMocks = vi.hoisted(() => ({
+  getClientForSource: vi.fn(),
+  searchTools: vi.fn(),
+}));
+
+vi.mock("../../plugin/src/context-sources.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../plugin/src/context-sources.js")>()),
+  getClientForSource: contextSourceMocks.getClientForSource,
+}));
+
+vi.mock("../../plugin/src/tool-registry.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../plugin/src/tool-registry.js")>()),
+  searchTools: contextSourceMocks.searchTools,
+}));
 
 vi.mock("../../plugin/src/subagentRuntimeFallback.js", () => ({
   createPluginSubagentBackend: () => ({ run: async () => ({}), close: async () => undefined }),
@@ -31,6 +46,7 @@ import {
   buildProjectContextSearchScope,
   createContextSearchTool,
   handleSearch,
+  handleSearchWithHits,
   resolveContextSearchSources,
 } from "../../plugin/src/tools/context-search.js";
 
@@ -40,6 +56,8 @@ beforeEach(() => {
   directory = mkdtempSync(join(tmpdir(), "context-search-policy-"));
   setEasyDbPathForTests(join(directory, "easy.db"));
   setDbPathForTests(join(directory, "orchestration.db"));
+  contextSourceMocks.getClientForSource.mockReset().mockResolvedValue(null);
+  contextSourceMocks.searchTools.mockReset().mockReturnValue([]);
 });
 
 afterEach(() => {
@@ -101,6 +119,45 @@ function seedMemorySource(): { projectA: string; projectB: string } {
   return { projectA, projectB };
 }
 
+function seedLabelledMemorySource(): { projectId: string; indexedRoot: string } {
+  const projectId = createProject({ name: "Memory labels" }).id;
+  const systemRoot = join(directory, "main-memory");
+  const indexedRoot = join(systemRoot, "memory");
+  mkdirSync(join(indexedRoot, "inbox"), { recursive: true });
+  const now = new Date().toISOString();
+  getDb()
+    .prepare(`INSERT INTO memory_systems (
+      slug, workspace_path, system_root, audience, purpose, categories, access_json,
+      fold_project, fold_project_id, is_legacy_engram, created_at, updated_at
+    ) VALUES (?, ?, ?, 'internal', NULL, '[]', ?, ?, ?, 0, ?, ?)`)
+    .run(
+      "engram",
+      join(directory, "main-workspace"),
+      systemRoot,
+      JSON.stringify({
+        audience: "internal",
+        owners: [],
+        agents: { "*": { r: false, w: false, s: false } },
+      }),
+      "mai",
+      "fold-mai",
+      now,
+      now,
+    );
+  setProjectMemoryAccess({ projectId, memoryId: "engram", linkPolicy: "use" });
+  upsertSource({
+    id: "fold:mai",
+    type: "fold",
+    name: "Main memory corpus",
+    config: {
+      slug: "mai",
+      projectId: "fold-mai",
+      rootPath: "/fold-container/main-memory",
+    },
+  });
+  return { projectId, indexedRoot };
+}
+
 const noProviders = {
   fold: 0,
   fts5: 0,
@@ -131,6 +188,176 @@ function expectOneResourceSnapshot(preparedSql: readonly string[]): void {
 }
 
 describe("context_search project source policy", () => {
+  it("labels Memory Space Fold hits and emits their root once across all queries", async () => {
+    const { projectId, indexedRoot } = seedLabelledMemorySource();
+    const longSummary = "A".repeat(300);
+    contextSourceMocks.getClientForSource.mockResolvedValue({
+      search: vi.fn().mockResolvedValue({
+        query: "local overview",
+        results: [
+          {
+            id: "memory-hit",
+            title: "Local overview",
+            content: "The local overview.",
+            snippet: longSummary,
+            score: 0.82,
+            strength: 1,
+            combined_score: 0.82,
+            metadata: { file_path: "knowledge/local-one/overview.md" },
+            created_at: new Date().toISOString(),
+            line_start: 1,
+            line_end: 52,
+          },
+        ],
+      }),
+    });
+
+    const result = await handleSearchWithHits(
+      "main",
+      {
+        query: "local overview",
+        query2: "overview details",
+        providers: { ...noProviders, fold: 3 },
+      },
+      undefined,
+      projectId,
+    );
+
+    expect(result.text).toContain(
+      "[fold:mai memory-space:engram] q1:0.82 q2:0.82 | knowledge/local-one/overview.md:1-52",
+    );
+    expect(result.text).toContain("Roots (Fold file paths above are relative):");
+    expect(result.text).toContain(`  [fold:mai memory-space:engram] ${indexedRoot}`);
+    expect(result.text.split(indexedRoot)).toHaveLength(2);
+    expect(result.hits[0]).toMatchObject({
+      provider: "fold:mai",
+      file_path: "knowledge/local-one/overview.md",
+      line_start: 1,
+      line_end: 52,
+      angles: [0, 1],
+      snippet: longSummary,
+    });
+  });
+
+  it("drops weak Fold-only hits when strong rows fill the ten-result target", async () => {
+    const { projectId } = seedLabelledMemorySource();
+    contextSourceMocks.getClientForSource.mockResolvedValue({
+      search: vi.fn().mockImplementation((_project: string, params: { query: string }) => {
+        const prefix = params.query.includes("first") ? "first" : "second";
+        return Promise.resolve({
+          query: params.query,
+          results: Array.from({ length: 6 }, (_, index) => ({
+            id: `${prefix}-${index}`,
+            title: `${prefix} ${index}`,
+            content: `${prefix} result ${index}`,
+            snippet: `${prefix} result ${index}`,
+            score: index === 5 ? 0.69 : 0.80,
+            strength: 1,
+            combined_score: index === 5 ? 0.69 : 0.80,
+            metadata: { file_path: `knowledge/${prefix}-${index}.md` },
+            created_at: new Date().toISOString(),
+          })),
+        });
+      }),
+    });
+
+    const result = await handleSearchWithHits(
+      "main",
+      {
+        query: "first angle",
+        query2: "second angle",
+        providers: { ...noProviders, fold: 10 },
+      },
+      undefined,
+      projectId,
+    );
+
+    expect(result.text).toContain("2 queries | 10 results");
+    expect(result.text).not.toContain("knowledge/first-5.md");
+    expect(result.text).not.toContain("knowledge/second-5.md");
+    expect(result.hits).toHaveLength(10);
+    expect(result.text.match(/^Roots \(Fold file paths above are relative\):$/gm)).toHaveLength(1);
+  });
+
+  it("does not trigger Fold score filtering from non-Fold result volume", async () => {
+    const { projectId } = seedLabelledMemorySource();
+    contextSourceMocks.getClientForSource.mockResolvedValue({
+      search: vi.fn().mockResolvedValue({
+        query: "mixed results",
+        results: [
+          {
+            id: "low-fold-hit",
+            title: "Low Fold hit",
+            content: "Low Fold hit",
+            snippet: "Low Fold hit",
+            score: 0.69,
+            strength: 1,
+            combined_score: 0.69,
+            metadata: { file_path: "knowledge/low-fold.md" },
+            created_at: new Date().toISOString(),
+          },
+        ],
+      }),
+    });
+    contextSourceMocks.searchTools.mockReturnValue(
+      Array.from({ length: 10 }, (_, index) => ({
+        name: `tool-${index}`,
+        source: "plugin",
+        description: `Tool result ${index}`,
+      })),
+    );
+
+    const result = await handleSearchWithHits(
+      "main",
+      {
+        query: "mixed results",
+        limit: 20,
+        providers: { ...noProviders, fold: 3, tools: 10 },
+      },
+      undefined,
+      projectId,
+    );
+
+    expect(result.text).toContain("11 results");
+    expect(result.text).toContain("knowledge/low-fold.md");
+    expect(result.hits).toHaveLength(11);
+  });
+
+  it("caps below-0.70 Fold fallback rows at five even in a sparse search", async () => {
+    const { projectId } = seedLabelledMemorySource();
+    contextSourceMocks.getClientForSource.mockResolvedValue({
+      search: vi.fn().mockResolvedValue({
+        query: "weak recall",
+        results: Array.from({ length: 6 }, (_, index) => ({
+          id: `weak-${index}`,
+          title: `Weak ${index}`,
+          content: `Weak result ${index}`,
+          snippet: `Weak result ${index}`,
+          score: 0.60 + index * 0.01,
+          strength: 1,
+          combined_score: 0.60 + index * 0.01,
+          metadata: { file_path: `knowledge/weak-${index}.md` },
+          created_at: new Date().toISOString(),
+        })),
+      }),
+    });
+
+    const result = await handleSearchWithHits(
+      "main",
+      {
+        query: "weak recall",
+        limit: 20,
+        providers: { ...noProviders, fold: 10 },
+      },
+      undefined,
+      projectId,
+    );
+
+    expect(result.text).toContain("5 results");
+    expect(result.text).not.toContain("knowledge/weak-0.md");
+    expect(result.hits).toHaveLength(5);
+  });
+
   it("rejects a wrong-project explicit source before any provider request", async () => {
     const { projectA } = seedMemorySource();
     const preparedSql = observePreparedSql();

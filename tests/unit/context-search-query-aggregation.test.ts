@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   searchForgeTemplates: vi.fn(),
+  searchSkills: vi.fn(),
   searchTools: vi.fn(),
 }));
 
@@ -21,6 +22,11 @@ vi.mock("../../plugin/src/subagentRuntimeFallback.js", () => ({
 vi.mock("../../plugin/src/tool-registry.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../plugin/src/tool-registry.js")>()),
   searchTools: mocks.searchTools,
+}));
+
+vi.mock("../../plugin/src/skills-sync.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../plugin/src/skills-sync.js")>()),
+  searchSkills: mocks.searchSkills,
 }));
 
 vi.mock("../../plugin/src/forge-templates.js", async (importOriginal) => ({
@@ -49,6 +55,14 @@ beforeEach(() => {
       description: "The live model catalogue and this session's model switch.",
     },
   ]);
+  mocks.searchSkills.mockReset().mockImplementation((_query: string, limit: number) =>
+    Array.from({ length: limit }, (_, index) => ({
+      name: `skill-${index}`,
+      description: `Skill result ${index}.`,
+      tags: [],
+      tier: "deferred" as const,
+      path: `/skills/skill-${index}/SKILL.md`,
+    })));
   mocks.searchForgeTemplates.mockReset().mockImplementation(async (query: string) => [
     {
       template: {
@@ -75,6 +89,23 @@ afterEach(() => {
 });
 
 describe("context_search query aggregation", () => {
+  it("uses three ordinary skill and Forge results by default", async () => {
+    await handleSearchWithHits("main", {
+      query: "catalogue search",
+      providers: {
+        fold: 0,
+        fts5: 0,
+        tools: 0,
+        flows: 0,
+        triggers: 0,
+        agents: 0,
+      },
+    });
+
+    expect(mocks.searchSkills.mock.calls[0]?.[1]).toBe(3);
+    expect(mocks.searchForgeTemplates.mock.calls[0]?.[1]).toBe(3);
+  });
+
   it("renders one canonical row with per-query provenance and scores", async () => {
     const result = await handleSearchWithHits("main", {
       query: "current runtime model identity and provider",
