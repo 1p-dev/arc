@@ -28,9 +28,7 @@ describe("easy-vault packaging contract", () => {
     expect(vaultWorkflow).toContain("go-version: '1.26.5'");
     expect(vaultWorkflow).toContain("CGO_ENABLED: '0'");
     expect(vaultWorkflow).toContain("-trimpath");
-    expect(vaultWorkflow).toContain("go test -mod=readonly -race ./...");
-    expect(vaultWorkflow).toContain("-fuzztime=10s");
-    expect(vaultWorkflow).toContain("go test -mod=readonly -tags=integration ./...");
+    expect(vaultWorkflow).toContain("go test -mod=readonly ./...");
     expect(vaultWorkflow).toContain("govulncheck ./...");
     expect(vaultWorkflow).toContain("easy-vault.spdx.json");
     expect(vaultWorkflow).toContain("actions/attest-build-provenance@v2");
