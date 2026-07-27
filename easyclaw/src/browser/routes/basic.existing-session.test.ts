@@ -15,6 +15,22 @@ beforeEach(async () => {
 });
 
 describe("basic browser routes", () => {
+  it("forwards the caller abort signal while listing profiles", async () => {
+    const { app, getHandlers } = createBrowserRouteApp();
+    const listProfiles = vi.fn(async () => []);
+    registerBrowserBasicRoutes(app, {
+      listProfiles,
+    } as never);
+    const handler = getHandlers.get("/profiles");
+    const response = createBrowserRouteResponse();
+    const controller = new AbortController();
+
+    await handler?.({ params: {}, query: {}, signal: controller.signal }, response.res);
+
+    expect(listProfiles).toHaveBeenCalledWith(controller.signal);
+    expect(response.body).toEqual({ profiles: [] });
+  });
+
   it("maps existing-session status failures to JSON browser errors", async () => {
     const { app, getHandlers } = createBrowserRouteApp();
     registerBrowserBasicRoutes(app, {

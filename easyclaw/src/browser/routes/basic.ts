@@ -49,10 +49,9 @@ async function withProfilesServiceMutation(params: {
 
 export function registerBrowserBasicRoutes(app: BrowserRouteRegistrar, ctx: BrowserRouteContext) {
   // List all profiles with their status
-  app.get("/profiles", async (_req, res) => {
+  app.get("/profiles", async (req, res) => {
     try {
-      const service = createBrowserProfilesService(ctx);
-      const profiles = await service.listProfiles();
+      const profiles = await ctx.listProfiles(req.signal);
       res.json({ profiles });
     } catch (err) {
       jsonError(res, 500, String(err));

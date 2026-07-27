@@ -1,12 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   buildChromeMcpArgs,
+  CHROME_MCP_FAILURE_RETRY_DELAY_MS,
   evaluateChromeMcpScript,
   listChromeMcpTabs,
   openChromeMcpTab,
   resetChromeMcpSessionsForTest,
   setChromeMcpSessionFactoryForTest,
 } from "./chrome-mcp.js";
+import { CHROME_MCP_ATTACH_READY_WINDOW_MS } from "./cdp-timeouts.js";
 
 type ToolCall = {
   name: string;
@@ -290,21 +292,50 @@ describe("chrome MCP page parsing", () => {
     expect(closeMocks[1]).not.toHaveBeenCalled();
   });
 
-  it("clears failed pending sessions so the next call can retry", async () => {
-    let factoryCalls = 0;
-    const factory: ChromeMcpSessionFactory = async () => {
-      factoryCalls += 1;
-      if (factoryCalls === 1) {
-        throw new Error("attach failed");
-      }
-      return createFakeSession();
-    };
-    setChromeMcpSessionFactoryForTest(factory);
+  it("backs off briefly after a failed attach before allowing a retry", async () => {
+    vi.useFakeTimers();
+    try {
+      let factoryCalls = 0;
+      const factory: ChromeMcpSessionFactory = async () => {
+        factoryCalls += 1;
+        if (factoryCalls === 1) {
+          throw new Error("attach failed");
+        }
+        return createFakeSession();
+      };
+      setChromeMcpSessionFactoryForTest(factory);
 
-    await expect(listChromeMcpTabs("chrome-live")).rejects.toThrow(/attach failed/);
+      await expect(listChromeMcpTabs("chrome-live")).rejects.toThrow(/attach failed/);
+      await expect(listChromeMcpTabs("chrome-live")).rejects.toThrow(/attach failed/);
+      expect(factoryCalls).toBe(1);
 
-    const tabs = await listChromeMcpTabs("chrome-live");
-    expect(factoryCalls).toBe(2);
-    expect(tabs).toHaveLength(2);
+      await vi.advanceTimersByTimeAsync(CHROME_MCP_FAILURE_RETRY_DELAY_MS);
+      const tabs = await listChromeMcpTabs("chrome-live");
+      expect(factoryCalls).toBe(2);
+      expect(tabs).toHaveLength(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("closes a Chrome MCP session whose attach readiness exceeds the budget", async () => {
+    vi.useFakeTimers();
+    try {
+      const session = createFakeSession();
+      const close = vi.fn().mockResolvedValue(undefined);
+      session.client.close = close as typeof session.client.close;
+      session.ready = new Promise<void>(() => {});
+      setChromeMcpSessionFactoryForTest(async () => session);
+
+      const tabsPromise = listChromeMcpTabs("chrome-live");
+      const rejection = expect(tabsPromise).rejects.toThrow(/timed out after 8000ms/);
+      await vi.advanceTimersByTimeAsync(0);
+      await vi.advanceTimersByTimeAsync(CHROME_MCP_ATTACH_READY_WINDOW_MS);
+
+      await rejection;
+      expect(close).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

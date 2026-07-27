@@ -9,6 +9,7 @@ import {
 import {
   closeChromeMcpSession,
   ensureChromeMcpAvailable,
+  isChromeMcpSessionReady,
   listChromeMcpTabs,
 } from "./chrome-mcp.js";
 import {
@@ -69,9 +70,7 @@ export function createProfileAvailability({
 
   const isReachable = async (timeoutMs?: number) => {
     if (capabilities.usesChromeMcp) {
-      // listChromeMcpTabs creates the session if needed — no separate ensureChromeMcpAvailable call required
-      await listChromeMcpTabs(profile.name, profile.userDataDir);
-      return true;
+      return isChromeMcpSessionReady(profile.name, profile.userDataDir);
     }
     const { httpTimeoutMs, wsTimeoutMs } = resolveTimeouts(timeoutMs);
     return await isChromeCdpReady(

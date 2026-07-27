@@ -1,4 +1,5 @@
 import { SsrFBlockedError } from "../infra/net/ssrf.js";
+import { isChromeMcpSessionReady } from "./chrome-mcp.js";
 import { isChromeReachable, resolveOpenClawUserDataDir } from "./chrome.js";
 import type { ResolvedBrowserProfile } from "./config.js";
 import { resolveProfile } from "./config.js";
@@ -145,7 +146,8 @@ export function createBrowserRouteContext(opts: ContextOptions): BrowserRouteCon
     return createProfileContext(opts, profile);
   };
 
-  const listProfiles = async (): Promise<ProfileStatus[]> => {
+  const listProfiles = async (signal?: AbortSignal): Promise<ProfileStatus[]> => {
+    signal?.throwIfAborted();
     const current = state();
     refreshResolvedBrowserConfigFromDisk({
       current,
@@ -155,6 +157,7 @@ export function createBrowserRouteContext(opts: ContextOptions): BrowserRouteCon
     const result: ProfileStatus[] = [];
 
     for (const name of listKnownProfileNames(current)) {
+      signal?.throwIfAborted();
       const profileState = current.profiles.get(name);
       const profile = resolveProfile(current.resolved, name) ?? profileState?.profile;
       if (!profile) {
@@ -167,15 +170,9 @@ export function createBrowserRouteContext(opts: ContextOptions): BrowserRouteCon
       const profileCtx = createProfileContext(opts, profile);
 
       if (capabilities.usesChromeMcp) {
-        try {
-          running = await profileCtx.isReachable(300);
-          if (running) {
-            const tabs = await profileCtx.listTabs();
-            tabCount = tabs.filter((t) => t.type === "page").length;
-          }
-        } catch {
-          // Chrome MCP not available
-        }
+        // Profile enumeration must remain side-effect free. Attaching here can
+        // cold-start npx and consume the caller's whole request budget.
+        running = isChromeMcpSessionReady(profile.name, profile.userDataDir);
       } else if (profileState?.running) {
         running = true;
         try {
@@ -218,6 +215,7 @@ export function createBrowserRouteContext(opts: ContextOptions): BrowserRouteCon
       });
     }
 
+    signal?.throwIfAborted();
     return result;
   };
 

@@ -6,6 +6,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import type { ChromeMcpSnapshotNode } from "./chrome-mcp.snapshot.js";
 import type { BrowserTab } from "./client.js";
+import { CHROME_MCP_ATTACH_READY_WINDOW_MS } from "./cdp-timeouts.js";
 import { BrowserProfileUnavailableError, BrowserTabNotFoundError } from "./errors.js";
 
 type ChromeMcpStructuredPage = {
@@ -43,7 +44,11 @@ const DEFAULT_CHROME_MCP_ARGS = [
 
 const sessions = new Map<string, ChromeMcpSession>();
 const pendingSessions = new Map<string, Promise<ChromeMcpSession>>();
+const readySessions = new Set<string>();
+const failedSessions = new Map<string, { error: Error; retryAfterMs: number }>();
 let sessionFactory: ChromeMcpSessionFactory | null = null;
+
+export const CHROME_MCP_FAILURE_RETRY_DELAY_MS = 2000;
 
 function asRecord(value: unknown): Record<string, unknown> | null {
   return value && typeof value === "object" && !Array.isArray(value)
@@ -198,13 +203,23 @@ async function closeChromeMcpSessionsForProfile(
   for (const key of Array.from(pendingSessions.keys())) {
     if (key !== keepKey && cacheKeyMatchesProfileName(key, profileName)) {
       pendingSessions.delete(key);
+      readySessions.delete(key);
+      failedSessions.delete(key);
       closed = true;
+    }
+  }
+
+  for (const key of Array.from(failedSessions.keys())) {
+    if (key !== keepKey && cacheKeyMatchesProfileName(key, profileName)) {
+      failedSessions.delete(key);
     }
   }
 
   for (const [key, session] of Array.from(sessions.entries())) {
     if (key !== keepKey && cacheKeyMatchesProfileName(key, profileName)) {
       sessions.delete(key);
+      readySessions.delete(key);
+      failedSessions.delete(key);
       closed = true;
       await session.client.close().catch(() => {});
     }
@@ -271,9 +286,17 @@ async function getSession(profileName: string, userDataDir?: string): Promise<Ch
   let session = sessions.get(cacheKey);
   if (session && session.transport.pid === null) {
     sessions.delete(cacheKey);
+    readySessions.delete(cacheKey);
     session = undefined;
   }
   if (!session) {
+    const previousFailure = failedSessions.get(cacheKey);
+    if (previousFailure) {
+      if (previousFailure.retryAfterMs > Date.now()) {
+        throw previousFailure.error;
+      }
+      failedSessions.delete(cacheKey);
+    }
     let pending = pendingSessions.get(cacheKey);
     if (!pending) {
       pending = (async () => {
@@ -289,6 +312,14 @@ async function getSession(profileName: string, userDataDir?: string): Promise<Ch
     }
     try {
       session = await pending;
+    } catch (err) {
+      const failure =
+        err instanceof Error ? err : new BrowserProfileUnavailableError(String(err));
+      failedSessions.set(cacheKey, {
+        error: failure,
+        retryAfterMs: Date.now() + CHROME_MCP_FAILURE_RETRY_DELAY_MS,
+      });
+      throw failure;
     } finally {
       if (pendingSessions.get(cacheKey) === pending) {
         pendingSessions.delete(cacheKey);
@@ -296,14 +327,39 @@ async function getSession(profileName: string, userDataDir?: string): Promise<Ch
     }
   }
   try {
-    await session.ready;
+    let timeout: NodeJS.Timeout | undefined;
+    await Promise.race([
+      session.ready,
+      new Promise<never>((_resolve, reject) => {
+        timeout = setTimeout(() => {
+          reject(
+            new BrowserProfileUnavailableError(
+              `Chrome MCP existing-session attach for profile "${profileName}" timed out after ${CHROME_MCP_ATTACH_READY_WINDOW_MS}ms.`,
+            ),
+          );
+        }, CHROME_MCP_ATTACH_READY_WINDOW_MS);
+      }),
+    ]).finally(() => {
+      if (timeout) {
+        clearTimeout(timeout);
+      }
+    });
+    readySessions.add(cacheKey);
+    failedSessions.delete(cacheKey);
     return session;
   } catch (err) {
     const current = sessions.get(cacheKey);
     if (current?.transport === session.transport) {
       sessions.delete(cacheKey);
     }
-    throw err;
+    readySessions.delete(cacheKey);
+    void session.client.close().catch(() => {});
+    const failure = err instanceof Error ? err : new BrowserProfileUnavailableError(String(err));
+    failedSessions.set(cacheKey, {
+      error: failure,
+      retryAfterMs: Date.now() + CHROME_MCP_FAILURE_RETRY_DELAY_MS,
+    });
+    throw failure;
   }
 }
 
@@ -324,6 +380,7 @@ async function callTool(
   } catch (err) {
     // Transport/connection error — tear down session so it reconnects on next call
     sessions.delete(cacheKey);
+    readySessions.delete(cacheKey);
     await session.client.close().catch(() => {});
     throw err;
   }
@@ -372,6 +429,12 @@ export function getChromeMcpPid(profileName: string): number | null {
     }
   }
   return null;
+}
+
+export function isChromeMcpSessionReady(profileName: string, userDataDir?: string): boolean {
+  const cacheKey = buildChromeMcpSessionCacheKey(profileName, userDataDir);
+  const session = sessions.get(cacheKey);
+  return Boolean(session && session.transport.pid !== null && readySessions.has(cacheKey));
 }
 
 export async function closeChromeMcpSession(profileName: string): Promise<boolean> {
@@ -647,4 +710,6 @@ export async function resetChromeMcpSessionsForTest(): Promise<void> {
   sessionFactory = null;
   pendingSessions.clear();
   await stopAllChromeMcpSessions();
+  readySessions.clear();
+  failedSessions.clear();
 }

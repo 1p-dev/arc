@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import { resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { BrowserServerState } from "./server-context.js";
 
@@ -17,10 +18,12 @@ vi.mock("./chrome-mcp.js", () => ({
   })),
   closeChromeMcpTab: vi.fn(async () => {}),
   getChromeMcpPid: vi.fn(() => 4321),
+  isChromeMcpSessionReady: vi.fn(() => true),
 }));
 
 let createBrowserRouteContext: typeof import("./server-context.js").createBrowserRouteContext;
 let chromeMcp: typeof import("./chrome-mcp.js");
+const expectedUserDataDir = resolve("/tmp/brave-profile");
 
 function makeState(): BrowserServerState {
   return {
@@ -66,11 +69,31 @@ beforeEach(async () => {
   vi.resetModules();
   ({ createBrowserRouteContext } = await import("./server-context.js"));
   chromeMcp = await import("./chrome-mcp.js");
+  vi.mocked(chromeMcp.isChromeMcpSessionReady).mockReturnValue(true);
 });
 
 describe("browser server-context existing-session profile", () => {
+  it("lists an unattached profile without starting Chrome MCP", async () => {
+    const state = makeState();
+    const ctx = createBrowserRouteContext({ getState: () => state });
+    vi.mocked(chromeMcp.isChromeMcpSessionReady).mockReturnValue(false);
+
+    const profiles = await ctx.listProfiles();
+
+    expect(profiles).toEqual([
+      expect.objectContaining({
+        name: "chrome-live",
+        transport: "chrome-mcp",
+        running: false,
+        tabCount: 0,
+      }),
+    ]);
+    expect(chromeMcp.ensureChromeMcpAvailable).not.toHaveBeenCalled();
+    expect(chromeMcp.listChromeMcpTabs).not.toHaveBeenCalled();
+  });
+
   it("routes tab operations through the Chrome MCP backend", async () => {
-    fs.mkdirSync("/tmp/brave-profile", { recursive: true });
+    fs.mkdirSync(expectedUserDataDir, { recursive: true });
     const state = makeState();
     const ctx = createBrowserRouteContext({ getState: () => state });
     const live = ctx.forProfile("chrome-live");
@@ -110,18 +133,21 @@ describe("browser server-context existing-session profile", () => {
 
     expect(chromeMcp.ensureChromeMcpAvailable).toHaveBeenCalledWith(
       "chrome-live",
-      "/tmp/brave-profile",
+      expectedUserDataDir,
     );
-    expect(chromeMcp.listChromeMcpTabs).toHaveBeenCalledWith("chrome-live", "/tmp/brave-profile");
+    expect(chromeMcp.listChromeMcpTabs).toHaveBeenCalledWith(
+      "chrome-live",
+      expectedUserDataDir,
+    );
     expect(chromeMcp.openChromeMcpTab).toHaveBeenCalledWith(
       "chrome-live",
       "https://openclaw.ai",
-      "/tmp/brave-profile",
+      expectedUserDataDir,
     );
     expect(chromeMcp.focusChromeMcpTab).toHaveBeenCalledWith(
       "chrome-live",
       "7",
-      "/tmp/brave-profile",
+      expectedUserDataDir,
     );
     expect(chromeMcp.closeChromeMcpSession).toHaveBeenCalledWith("chrome-live");
   });
