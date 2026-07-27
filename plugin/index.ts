@@ -3,6 +3,7 @@ import * as os from "os";
 
 import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
 import { emptyPluginConfigSchema } from "openclaw/plugin-sdk";
+import { backfillChatCatalogueTranscriptMetadataOnce } from "openclaw/plugin-sdk/chat-catalog";
 
 // Boot + glue: each helper owns its block end-to-end. The slim register()
 // below is just a top-to-bottom orchestration of these calls.
@@ -240,6 +241,40 @@ const teamOrchestration = {
       } catch (error) {
         api.logger?.warn?.(
           `[chat-catalogue] migration v2 failed without changing legacy data: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      }
+    }
+
+    if (!(globalThis as any).__chatCatalogueTranscriptMetadataBackfillV1Started) {
+      (globalThis as any).__chatCatalogueTranscriptMetadataBackfillV1Started = true;
+      try {
+        const result = bootTimeSync("chat-catalogue:backfill-transcript-metadata-v1", () =>
+          backfillChatCatalogueTranscriptMetadataOnce(stateDir),
+        );
+        const reasonSummary = result.reasons.slice(0, 8).join(",") || "none";
+        if (result.alreadyAttempted) {
+          api.logger?.info?.(
+            `[chat-catalogue] transcript metadata backfill v1 previous attempt present: completed=${result.completed} repaired=${result.repaired} skipped=${result.skipped} reasons=${reasonSummary}`,
+          );
+        } else if (!result.completed) {
+          api.logger?.warn?.(
+            `[chat-catalogue] transcript metadata backfill v1 completed a bounded partial pass: candidates=${result.candidates} scanned=${result.scanned} repaired=${result.repaired} unchanged=${result.unchanged} skipped=${result.skipped} reasons=${reasonSummary}`,
+          );
+        } else {
+          api.logger?.info?.(
+            `[chat-catalogue] transcript metadata backfill v1 complete: candidates=${result.candidates} scanned=${result.scanned} repaired=${result.repaired} unchanged=${result.unchanged}`,
+          );
+        }
+        if (result.affectedSessionKeys.length > 0) {
+          emitSessionIndexUpdated("*", {
+            action: "reindex",
+            sessionKeys: result.affectedSessionKeys,
+            updated: result.repaired,
+          });
+        }
+      } catch (error) {
+        api.logger?.warn?.(
+          `[chat-catalogue] transcript metadata backfill v1 failed without changing transcripts or runtime state: ${error instanceof Error ? error.message : String(error)}`,
         );
       }
     }

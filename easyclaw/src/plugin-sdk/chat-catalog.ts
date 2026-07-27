@@ -11,6 +11,11 @@ export {
   updateChat,
 } from "../chat-catalog/store.js";
 export {
+  CHAT_CATALOGUE_TRANSCRIPT_METADATA_BACKFILL_KEY,
+  backfillChatCatalogueTranscriptMetadataOnce,
+  type ChatCatalogueTranscriptMetadataBackfillResult,
+} from "../chat-catalog/transcript-metadata-backfill.js";
+export {
   CHAT_TITLE_SOURCES,
   type ChatImportEntry,
   type ChatImportResult,
