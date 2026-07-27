@@ -287,7 +287,7 @@ export async function ensureGatewayStartupAuth(params: {
     : params.tailscaleOverride;
   if (unavailableGatewayAuthRef) {
     console.warn(
-      "[gateway] configured gateway-auth credential is unavailable; generating a replacement token.",
+      "[gateway] configured gateway-auth credential is unavailable; recovering with protected token authentication.",
     );
     if (disableTailscaleFunnel) {
       console.warn(
@@ -310,6 +310,15 @@ export async function ensureGatewayStartupAuth(params: {
     tailscaleOverride,
   });
   if (resolved.mode !== "token" || (resolved.token?.trim().length ?? 0) > 0) {
+    if (
+      unavailableGatewayAuthRef &&
+      resolved.mode === "token" &&
+      (resolved.token?.trim().length ?? 0) > 0 &&
+      persistRequested &&
+      !params.authOverride
+    ) {
+      await writeConfigFile(cfg);
+    }
     assertHooksTokenSeparateFromGatewayAuth({ cfg: params.cfg, auth: resolved });
     return { cfg, auth: resolved, persistedGeneratedToken: false, tailscaleOverride };
   }

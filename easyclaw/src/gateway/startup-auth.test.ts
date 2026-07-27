@@ -238,7 +238,7 @@ describe("ensureGatewayStartupAuth", () => {
     expect(result.cfg.gateway?.auth?.token).toBe(result.generatedToken);
     expect(mocks.writeConfigFile).toHaveBeenCalledOnce();
     expect(warn).toHaveBeenCalledWith(
-      "[gateway] configured gateway-auth credential is unavailable; generating a replacement token.",
+      "[gateway] configured gateway-auth credential is unavailable; recovering with protected token authentication.",
     );
   });
 
@@ -276,7 +276,7 @@ describe("ensureGatewayStartupAuth", () => {
       expect(result.cfg.gateway?.auth?.token).toBe(result.generatedToken);
       expect(mocks.writeConfigFile).toHaveBeenCalledOnce();
       expect(warn).toHaveBeenCalledWith(
-        "[gateway] configured gateway-auth credential is unavailable; generating a replacement token.",
+        "[gateway] configured gateway-auth credential is unavailable; recovering with protected token authentication.",
       );
     } finally {
       vi.doUnmock("./resolve-configured-secret-input-string.js");
@@ -311,6 +311,40 @@ describe("ensureGatewayStartupAuth", () => {
     expect(mocks.writeConfigFile).toHaveBeenCalledOnce();
     expect(warn).toHaveBeenCalledWith(
       "[gateway] Tailscale Funnel requires password authentication and was disabled after gateway-auth recovery.",
+    );
+  });
+
+  it("persists auth recovery when an existing environment token protects the gateway", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const result = await ensureGatewayStartupAuth({
+      cfg: {
+        gateway: {
+          auth: {
+            mode: "password",
+            password: { source: "env", provider: "default", id: "MISSING_GW_PASSWORD" },
+          },
+          tailscale: { mode: "funnel" },
+        },
+        secrets: {
+          providers: {
+            default: { source: "env" },
+          },
+        },
+      },
+      env: {
+        OPENCLAW_GATEWAY_TOKEN: "existing-protected-token", // secret-scan-ok: synthetic fixture
+      } as NodeJS.ProcessEnv,
+      persist: true,
+    });
+
+    expect(result.generatedToken).toBeUndefined();
+    expect(result.auth.mode).toBe("token");
+    expect(result.auth.token).toBe("existing-protected-token");
+    expect(result.cfg.gateway?.auth?.token).toBeUndefined();
+    expect(result.cfg.gateway?.tailscale?.mode).toBe("off");
+    expect(mocks.writeConfigFile).toHaveBeenCalledWith(result.cfg);
+    expect(warn).toHaveBeenCalledWith(
+      "[gateway] configured gateway-auth credential is unavailable; recovering with protected token authentication.",
     );
   });
 
