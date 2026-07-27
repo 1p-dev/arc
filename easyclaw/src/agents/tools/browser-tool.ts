@@ -397,6 +397,7 @@ function resolveBrowserBaseUrl(params: {
   target?: "sandbox" | "host";
   sandboxBridgeUrl?: string;
   allowHostControl?: boolean;
+  allowProjectHostControl?: boolean;
 }): string | undefined {
   const cfg = loadConfig();
   const resolved = resolveBrowserConfig(cfg.browser, cfg);
@@ -412,7 +413,7 @@ function resolveBrowserBaseUrl(params: {
     return normalizedSandbox.replace(/\/$/, "");
   }
 
-  if (params.allowHostControl === false) {
+  if (params.allowHostControl === false && params.allowProjectHostControl !== true) {
     throw new Error("Host browser control is disabled by sandbox policy.");
   }
   if (!resolved.enabled) {
@@ -423,18 +424,18 @@ function resolveBrowserBaseUrl(params: {
   return undefined;
 }
 
-function shouldPreferHostForProfile(profileName: string | undefined) {
+function resolveConfiguredHostProfileRoute(profileName: string | undefined) {
   if (!profileName) {
-    return false;
+    return null;
   }
   const cfg = browserToolDeps.loadConfig();
   const resolved = resolveBrowserConfig(cfg.browser, cfg);
   const profile = resolveProfile(resolved, profileName);
   if (!profile) {
-    return false;
+    return null;
   }
   const capabilities = getBrowserProfileCapabilities(profile);
-  return capabilities.usesChromeMcp;
+  return { requiresLocalHost: capabilities.usesChromeMcp };
 }
 
 const BROWSER_PROFILE_ADMIN_ACTIONS = new Set([
@@ -480,7 +481,9 @@ export function createBrowserTool(opts?: {
 }): AnyAgentTool {
   const targetDefault = opts?.sandboxBridgeUrl ? "sandbox" : "host";
   const hostHint =
-    opts?.allowHostControl === false ? "Host target blocked by policy." : "Host target allowed.";
+    opts?.allowHostControl === false
+      ? "Host access is limited to this Project's managed profiles."
+      : "Host target allowed.";
   return {
     label: "Browser",
     name: "browser",
@@ -488,6 +491,7 @@ export function createBrowserTool(opts?: {
       "Control persistent managed browsers, named profiles, human login handoffs, tabs, snapshots, screenshots and actions.",
       "Omit profile to use this Project's default browser profile, falling back to `easy`.",
       "Profiles are instance-wide and may be linked to several Projects; agents sharing one profile also share its browser and tabs.",
+      "Sandboxed agents may use `easy` and profiles linked to this Project without broad host-browser access.",
       "Use create_profile, link_profile, set_default_profile and delete_profile to manage them.",
       "Routine browser work should stay unobserved. Use observe only when a person asks to watch, giving them a view-only noVNC link while automation continues on that same visible browser. Use start_login when they need mouse and keyboard control. During human control, status, tabs, snapshots, screenshots and console inspection remain available, but actions that could change the page are blocked. Easy's Hand back signal says the person is finished, releases the interaction lock and wakes this session; use finish_login when the person confirms through chat instead.",
       'For the logged-in user browser on the local host, use profile="user". A supported Chromium-based browser (v144+) must be running. Use only when existing logins/cookies matter and the user is present.',
@@ -508,6 +512,13 @@ export function createBrowserTool(opts?: {
       const projectId = browserToolDeps.getSessionProjectId(opts?.agentSessionKey ?? "");
       const projectDefaultProfile =
         browserToolDeps.getProjectDefaultBrowserProfile(projectId) ?? undefined;
+      const projectProfileBindings = browserToolDeps.listProjectBrowserProfiles(projectId);
+      const projectProfileNames = new Set([
+        DEFAULT_OPENCLAW_BROWSER_PROFILE_NAME,
+        ...projectProfileBindings.map((entry) => entry.profileName.toLowerCase()),
+      ]);
+      const isProjectProfile = (profileName: string | undefined) =>
+        Boolean(profileName && projectProfileNames.has(profileName.toLowerCase()));
       let profile = explicitProfile;
       if (!profile && !requestedNode && target !== "sandbox" && target !== "node") {
         profile = projectDefaultProfile;
@@ -524,6 +535,10 @@ export function createBrowserTool(opts?: {
         if (opts?.allowHostControl === false) {
           throw new Error("Host browser control is disabled by sandbox policy.");
         }
+        target = "host";
+      }
+
+      if (action === "profiles" && !target && !requestedNode) {
         target = "host";
       }
 
@@ -636,9 +651,11 @@ export function createBrowserTool(opts?: {
       if (profile) {
         browserToolDeps.touchBrowserObserve(profile);
       }
-      // User-browser profiles (existing-session) are host-only.
-      const isUserBrowserProfile = shouldPreferHostForProfile(profile);
-      if (isUserBrowserProfile) {
+      // Configured managed profiles default to the gateway host. A caller can
+      // still select its sandbox explicitly for ordinary CDP profiles, while
+      // existing-session profiles must remain on this local host.
+      const configuredHostProfile = resolveConfiguredHostProfileRoute(profile);
+      if (configuredHostProfile?.requiresLocalHost) {
         if (requestedNode || target === "node") {
           throw new Error(`profile="${profile}" only supports the local host browser.`);
         }
@@ -650,6 +667,20 @@ export function createBrowserTool(opts?: {
         if (!target && !requestedNode) {
           target = "host";
         }
+      } else if (profile && !target && !requestedNode) {
+        target = "host";
+      }
+
+      const effectiveHostProfile = profile ?? DEFAULT_OPENCLAW_BROWSER_PROFILE_NAME;
+      if (
+        target === "host" &&
+        opts?.allowHostControl === false &&
+        action !== "profiles" &&
+        !isProjectProfile(effectiveHostProfile)
+      ) {
+        throw new Error(
+          `browser profile "${effectiveHostProfile}" is not linked to this Project`,
+        );
       }
 
       const nodeTarget = await resolveBrowserNodeTarget({
@@ -665,6 +696,10 @@ export function createBrowserTool(opts?: {
             target: resolvedTarget,
             sandboxBridgeUrl: opts?.sandboxBridgeUrl,
             allowHostControl: opts?.allowHostControl,
+            allowProjectHostControl:
+              resolvedTarget === "host" &&
+              (action === "profiles" ||
+                isProjectProfile(profile ?? DEFAULT_OPENCLAW_BROWSER_PROFILE_NAME)),
           });
 
       const proxyRequest = nodeTarget
@@ -737,7 +772,7 @@ export function createBrowserTool(opts?: {
           }
           await browserToolDeps.browserStop(baseUrl, { profile });
           return jsonResult(await browserToolDeps.browserStatus(baseUrl, { profile }));
-        case "profiles":
+        case "profiles": {
           if (proxyRequest) {
             const result = await proxyRequest({
               method: "GET",
@@ -745,14 +780,22 @@ export function createBrowserTool(opts?: {
             });
             return jsonResult(result);
           }
+          const availableProfiles = await browserToolDeps.browserProfiles(baseUrl);
           return jsonResult({
-            profiles: await browserToolDeps.browserProfiles(baseUrl),
+            profiles:
+              opts?.allowHostControl === false && resolvedTarget === "host"
+                ? availableProfiles.filter(
+                    (entry) =>
+                      typeof entry.name === "string" && isProjectProfile(entry.name),
+                  )
+                : availableProfiles,
             project: {
               id: projectId,
               defaultProfile: projectDefaultProfile ?? null,
-              profiles: browserToolDeps.listProjectBrowserProfiles(projectId),
+              profiles: projectProfileBindings,
             },
           });
+        }
         case "tabs":
           return await executeTabsAction({ baseUrl, profile, proxyRequest });
         case "open": {

@@ -498,6 +498,91 @@ describe("browser tool snapshot maxChars", () => {
     expect(browserClientMocks.browserProfiles).toHaveBeenCalledWith(undefined);
   });
 
+  it("lists only Project-scoped host profiles from a sandboxed session", async () => {
+    browserClientMocks.browserProfiles.mockResolvedValueOnce([
+      { name: "easy", running: true },
+      { name: "private", running: true },
+    ]);
+    const tool = createBrowserTool({
+      sandboxBridgeUrl: "http://127.0.0.1:9999",
+      allowHostControl: false,
+      agentSessionKey: "agent:bay:subagent:a2a-test",
+    });
+
+    const result = await tool.execute?.("call-1", { action: "profiles" });
+
+    expect(browserClientMocks.browserProfiles).toHaveBeenCalledWith(undefined);
+    expect(result?.details).toMatchObject({
+      profiles: [{ name: "easy", running: true }],
+    });
+  });
+
+  it("navigates the shared easy profile from a sandboxed Project without broad host control", async () => {
+    setResolvedBrowserProfiles({
+      easy: { driver: "openclaw", cdpPort: 18800, color: "#FF4500" },
+    });
+    const tool = createBrowserTool({
+      sandboxBridgeUrl: "http://127.0.0.1:9999",
+      allowHostControl: false,
+      agentSessionKey: "agent:bay:subagent:a2a-test",
+    });
+
+    await tool.execute?.("call-1", {
+      action: "open",
+      profile: "easy",
+      url: "https://example.test/shared",
+    });
+
+    expect(browserClientMocks.browserOpenTab).toHaveBeenCalledWith(
+      undefined,
+      "https://example.test/shared",
+      expect.objectContaining({ profile: "easy" }),
+    );
+  });
+
+  it("uses a Project-linked profile from a sandboxed session", async () => {
+    setResolvedBrowserProfiles({
+      shared: { driver: "openclaw", cdpPort: 18801, color: "#123456" },
+    });
+    projectBrowserProfileMocks.listProjectBrowserProfiles.mockReturnValue([
+      {
+        projectId: "project-1",
+        profileName: "shared",
+        isDefault: false,
+        createdAt: "2026-07-23T10:00:00.000Z",
+        updatedAt: "2026-07-23T10:00:00.000Z",
+      },
+    ] as never);
+    const tool = createBrowserTool({
+      sandboxBridgeUrl: "http://127.0.0.1:9999",
+      allowHostControl: false,
+      agentSessionKey: "agent:bay:subagent:a2a-test",
+    });
+
+    await tool.execute?.("call-1", { action: "status", profile: "shared" });
+
+    expect(browserClientMocks.browserStatus).toHaveBeenCalledWith(
+      undefined,
+      expect.objectContaining({ profile: "shared" }),
+    );
+  });
+
+  it("blocks an unlinked host profile when broad host control is disabled", async () => {
+    setResolvedBrowserProfiles({
+      private: { driver: "openclaw", cdpPort: 18802, color: "#654321" },
+    });
+    const tool = createBrowserTool({
+      sandboxBridgeUrl: "http://127.0.0.1:9999",
+      allowHostControl: false,
+      agentSessionKey: "agent:bay:subagent:a2a-test",
+    });
+
+    await expect(
+      tool.execute?.("call-1", { action: "status", profile: "private" }),
+    ).rejects.toThrow(/not linked to this Project/i);
+    expect(browserClientMocks.browserStatus).not.toHaveBeenCalled();
+  });
+
   it("passes refs mode through to browser snapshot", async () => {
     const tool = createBrowserTool();
     await tool.execute?.("call-1", {
