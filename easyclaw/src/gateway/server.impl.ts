@@ -679,13 +679,19 @@ export async function startGatewayServer(
                 code: "NATIVE_VAULT_REF_UNRESOLVED",
                 message: warning.message,
               });
+            } else if (warning.code === "WEB_SEARCH_KEY_UNRESOLVED_NO_FALLBACK") {
+              markStartupDegraded({
+                code: "WEB_SEARCH_SECRET_UNRESOLVED",
+                message: warning.message,
+              });
             }
           }
         }
         const optionalWarnings = prepared.warnings.filter(
           (warning) =>
             warning.code === "CHANNEL_SECRET_UNRESOLVED_DISABLED" ||
-            warning.code === "MODEL_PROVIDER_SECRET_UNRESOLVED_DISABLED",
+            warning.code === "MODEL_PROVIDER_SECRET_UNRESOLVED_DISABLED" ||
+            warning.code === "WEB_SEARCH_KEY_UNRESOLVED_NO_FALLBACK",
         );
         if (optionalWarnings.length > 0) {
           if (secretsDegradedMode === null && params.reason !== "startup") {

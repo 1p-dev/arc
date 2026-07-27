@@ -193,6 +193,60 @@ describe("secret ref resolver", () => {
     expect(value).toBe("sk-file-value");
   });
 
+  itPosix("accepts agent-readable legacy credential files", async () => {
+    const stateDir = await createCaseDir("legacy-state");
+    const filePath = path.join(stateDir, "credentials", "user-prompt", "brave");
+    await writeSecureFile(
+      filePath,
+      JSON.stringify({ apiKey: "legacy-value" }), // secret-scan-ok: synthetic fixture
+      0o640,
+    );
+    const previousStateDir = process.env.OPENCLAW_STATE_DIR;
+    const previousProfile = process.env.EASY_VAULT_INSTALLATION_PROFILE;
+    process.env.OPENCLAW_STATE_DIR = stateDir;
+    process.env.EASY_VAULT_INSTALLATION_PROFILE = "legacy-compatible";
+    try {
+      const value = await resolveSecretRefString(
+        { source: "file", provider: "filemain", id: "/apiKey" },
+        {
+          config: {
+            secrets: { providers: { filemain: createFileProviderConfig(filePath) } },
+          },
+        },
+      );
+      expect(value).toBe("legacy-value");
+    } finally {
+      if (previousStateDir === undefined) delete process.env.OPENCLAW_STATE_DIR;
+      else process.env.OPENCLAW_STATE_DIR = previousStateDir;
+      if (previousProfile === undefined) delete process.env.EASY_VAULT_INSTALLATION_PROFILE;
+      else process.env.EASY_VAULT_INSTALLATION_PROFILE = previousProfile;
+    }
+  });
+
+  itPosix(
+    "rejects group-readable files outside the legacy credential root with mode detail",
+    async () => {
+      const root = await createCaseDir("group-readable-file");
+      const filePath = path.join(root, "secrets.json");
+      await writeSecureFile(
+        filePath,
+        JSON.stringify({ apiKey: "value" }), // secret-scan-ok: synthetic fixture
+        0o640,
+      );
+
+      await expect(
+        resolveSecretRefString(
+          { source: "file", provider: "filemain", id: "/apiKey" },
+          {
+            config: {
+              secrets: { providers: { filemain: createFileProviderConfig(filePath) } },
+            },
+          },
+        ),
+      ).rejects.toThrow(/mode=640; expected owner-only mode 600/);
+    },
+  );
+
   itPosix("resolves exec refs with protocolVersion 1 response", async () => {
     const value = await resolveExecSecret(execProtocolV1ScriptPath);
     expect(value).toBe("value:openai/api-key");

@@ -9,11 +9,12 @@ import type {
   SecretRef,
   SecretRefSource,
 } from "../config/types.secrets.js";
-import { inspectPathPermissions, safeStat } from "../security/audit-fs.js";
+import { formatOctal, inspectPathPermissions, safeStat } from "../security/audit-fs.js";
 import { isPathInside } from "../security/scan-paths.js";
 import { resolveUserPath } from "../utils.js";
 import { runTasksWithConcurrency } from "../utils/run-with-concurrency.js";
 import { readJsonPointer } from "./json-pointer.js";
+import { allowsLegacyCredentialGroupRead } from "./legacy-credential-path-policy.js";
 import {
   formatExecSecretRefIdValidationMessage,
   isValidExecSecretRefId,
@@ -227,6 +228,7 @@ async function assertSecurePath(params: {
   trustedDirs?: string[];
   allowInsecurePath?: boolean;
   allowReadableByOthers?: boolean;
+  allowLegacyCredentialGroupRead?: boolean;
   allowSymlinkPath?: boolean;
 }): Promise<string> {
   if (!isAbsolutePathname(params.targetPath)) {
@@ -270,8 +272,21 @@ async function assertSecurePath(params: {
   }
   const writableByOthers = perms.worldWritable || perms.groupWritable;
   const readableByOthers = perms.worldReadable || perms.groupReadable;
-  if (writableByOthers || (!params.allowReadableByOthers && readableByOthers)) {
-    throw new Error(`${params.label} permissions are too open: ${effectivePath}`);
+  const permittedLegacyGroupRead =
+    params.allowLegacyCredentialGroupRead === true &&
+    perms.source === "posix" &&
+    perms.groupReadable &&
+    !perms.worldReadable &&
+    allowsLegacyCredentialGroupRead({ targetPath: effectivePath });
+  if (
+    writableByOthers ||
+    (!params.allowReadableByOthers && readableByOthers && !permittedLegacyGroupRead)
+  ) {
+    const detail =
+      perms.source === "posix"
+        ? `mode=${formatOctal(perms.bits)}; expected owner-only mode 600`
+        : `ACL=${perms.aclSummary ?? "unverified"}; expected owner-only access`;
+    throw new Error(`${params.label} permissions are too open: ${effectivePath} (${detail})`);
   }
 
   if (process.platform === "win32" && perms.source === "unknown") {
@@ -307,6 +322,7 @@ async function readFileProviderPayload(params: {
     const secureFilePath = await assertSecurePath({
       targetPath: filePath,
       label: `secrets.providers.${params.providerName}.path`,
+      allowLegacyCredentialGroupRead: true,
     });
     const timeoutMs = normalizePositiveInt(
       params.providerConfig.timeoutMs,

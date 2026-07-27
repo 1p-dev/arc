@@ -622,7 +622,7 @@ describe("runtime web tools resolution", () => {
     );
   });
 
-  it("fails fast when configured provider ref is unresolved with no fallback", async () => {
+  it("disables configured search when its ref is unresolved with no fallback", async () => {
     const sourceConfig = asConfig({
       tools: {
         web: {
@@ -650,13 +650,13 @@ describe("runtime web tools resolution", () => {
       env: {},
     });
 
-    await expect(
-      resolveRuntimeWebTools({
-        sourceConfig,
-        resolvedConfig,
-        context,
-      }),
-    ).rejects.toThrow("[WEB_SEARCH_KEY_UNRESOLVED_NO_FALLBACK]");
+    const metadata = await resolveRuntimeWebTools({
+      sourceConfig,
+      resolvedConfig,
+      context,
+    });
+    expect(metadata.search.selectedProvider).toBe("gemini");
+    expect(metadata.search.selectedProviderKeySource).toBe("missing");
     expect(context.warnings).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
