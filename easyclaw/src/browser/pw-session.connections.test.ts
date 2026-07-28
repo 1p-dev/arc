@@ -159,17 +159,23 @@ describe("pw-session connection scoping", () => {
     await listPagesViaPlaywright({ cdpUrl: "http://127.0.0.1:9222" });
 
     expect(connectOverCdpSpy).toHaveBeenCalledTimes(2);
+    expect(connectOverCdpSpy).toHaveBeenNthCalledWith(
+      1,
+      "http://127.0.0.1:9222",
+      expect.objectContaining({ noDefaults: true }),
+    );
     expect(onAutomationAttached).toHaveBeenCalledTimes(2);
     expect(browser.browserSessionSend).toHaveBeenNthCalledWith(2, "Browser.setDownloadBehavior", {
       behavior: "allow",
       downloadPath: "/home/sandbox/.chrome/Easy Downloads/session",
     });
-    expect(browser.browserSessionDetach).toHaveBeenCalledTimes(2);
+    expect(browser.browserSessionDetach).not.toHaveBeenCalled();
   });
 
-  it("configures a visual backend registered after a cached Playwright connection", async () => {
-    const browser = makeBrowser("A", "https://a.example");
-    connectOverCdpSpy.mockResolvedValue(browser.browser);
+  it("reconnects without Playwright defaults when a visual backend is registered late", async () => {
+    const initialBrowser = makeBrowser("A", "https://a.example");
+    const visualBrowser = makeBrowser("A", "https://a.example");
+    connectOverCdpSpy.mockResolvedValueOnce(initialBrowser.browser);
     getChromeWebSocketUrlSpy.mockResolvedValue(null);
     await listPagesViaPlaywright({ cdpUrl: "http://127.0.0.1:9222" });
 
@@ -183,10 +189,16 @@ describe("pw-session connection scoping", () => {
       stop: vi.fn(async () => {}),
     });
 
+    connectOverCdpSpy.mockResolvedValueOnce(visualBrowser.browser);
     await listPagesViaPlaywright({ cdpUrl: "http://127.0.0.1:9222" });
 
-    expect(connectOverCdpSpy).toHaveBeenCalledTimes(1);
+    expect(connectOverCdpSpy).toHaveBeenCalledTimes(2);
+    expect(initialBrowser.browserClose).toHaveBeenCalledTimes(1);
+    expect(connectOverCdpSpy).toHaveBeenLastCalledWith(
+      "http://127.0.0.1:9222",
+      expect.objectContaining({ noDefaults: true }),
+    );
     expect(onAutomationAttached).toHaveBeenCalledTimes(1);
-    expect(browser.browserSessionDetach).toHaveBeenCalledTimes(1);
+    expect(visualBrowser.browserSessionDetach).not.toHaveBeenCalled();
   });
 });
