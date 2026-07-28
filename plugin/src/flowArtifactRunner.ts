@@ -184,12 +184,74 @@ const flowVaultInvocations = new Map<string, FlowVaultInvocation>();
 type FlowConnectionRuntime = {
   prepareUse: OpenClawPluginApi["runtime"]["connections"]["prepareUse"];
 };
-let flowConnectionRuntime: FlowConnectionRuntime | undefined;
+type FlowConnectionRuntimeStore = {
+  candidates: FlowConnectionRuntime[];
+  preferred?: FlowConnectionRuntime;
+};
+
+const UNAVAILABLE_CONNECTIONS_RUNTIME_MESSAGE =
+  "Plugin runtime connections are only available while the gateway is running.";
+// Plugin register() runs in gateway-bound and hook-only contexts. Retain every
+// candidate process-wide so a later unavailable context cannot replace the
+// gateway facade used by accepted flows.
+const flowConnectionRuntimeStore: FlowConnectionRuntimeStore =
+  ((globalThis as any).__g1_flowConnectionRuntime ??= { candidates: [] });
 
 export class FlowConnectionApprovalRequiredError extends Error {}
 
 export function configureFlowConnectionRuntime(runtime: FlowConnectionRuntime | undefined): void {
-  flowConnectionRuntime = runtime;
+  if (!runtime) {
+    flowConnectionRuntimeStore.candidates = [];
+    flowConnectionRuntimeStore.preferred = undefined;
+    return;
+  }
+  if (!flowConnectionRuntimeStore.candidates.includes(runtime)) {
+    flowConnectionRuntimeStore.candidates.unshift(runtime);
+  }
+}
+
+function isUnavailableFlowConnectionRuntime(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error);
+  return message === UNAVAILABLE_CONNECTIONS_RUNTIME_MESSAGE;
+}
+
+async function prepareFlowConnectionUse(
+  params: Parameters<FlowConnectionRuntime["prepareUse"]>[0],
+): ReturnType<FlowConnectionRuntime["prepareUse"]> {
+  const candidates = [
+    ...flowConnectionRuntimeStore.candidates,
+    ...(flowConnectionRuntimeStore.preferred ? [flowConnectionRuntimeStore.preferred] : []),
+  ].filter((runtime, index, all) => all.indexOf(runtime) === index);
+  if (candidates.length === 0) {
+    throw new Error("Flowdown connection resolution is unavailable while the gateway is starting");
+  }
+
+  let unavailableError: unknown;
+  for (const runtime of candidates) {
+    try {
+      const prepared = await runtime.prepareUse(params);
+      flowConnectionRuntimeStore.preferred = runtime;
+      flowConnectionRuntimeStore.candidates = [runtime];
+      return prepared;
+    } catch (error) {
+      if (!isUnavailableFlowConnectionRuntime(error)) {
+        flowConnectionRuntimeStore.preferred = runtime;
+        throw error;
+      }
+      unavailableError = error;
+      flowConnectionRuntimeStore.candidates = flowConnectionRuntimeStore.candidates.filter(
+        (candidate) => candidate !== runtime,
+      );
+      if (flowConnectionRuntimeStore.preferred === runtime) {
+        flowConnectionRuntimeStore.preferred = undefined;
+      }
+    }
+  }
+
+  throw (
+    unavailableError ??
+    new Error("Flowdown connection resolution is unavailable while the gateway is starting")
+  );
 }
 
 export function formatFlowVaultSetupFailure(principalId: string, cause: unknown): string {
@@ -395,10 +457,7 @@ export async function resolveFlowVaultBindingDefinition(params: {
   if (!definition.connectionRef || !definition.capability) {
     throw new Error(`Flowdown credential binding '${definition.name}' is incomplete`);
   }
-  if (!flowConnectionRuntime) {
-    throw new Error("Flowdown connection resolution is unavailable while the gateway is starting");
-  }
-  const prepared = await flowConnectionRuntime.prepareUse({
+  const prepared = await prepareFlowConnectionUse({
     connectionRef: definition.connectionRef,
     capability: definition.capability,
     access: definition.access,

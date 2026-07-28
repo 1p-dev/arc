@@ -174,6 +174,94 @@ describe("flow artifact runner", () => {
     });
   });
 
+  it("retains the gateway connection runtime after a later hook-only registration", async () => {
+    const [definition] = parseFlowVaultBindingDefinitions({
+      credentials: [
+        {
+          name: "calendar",
+          connectionRef: {
+            source: "connection",
+            provider: "easy",
+            adapter: "google-workspace",
+            id: "connected-account-1",
+          },
+          capability: "calendar",
+        },
+      ],
+    });
+    let gatewayCalls = 0;
+    let unavailableCalls = 0;
+    configureFlowConnectionRuntime({
+      prepareUse: async () => {
+        gatewayCalls += 1;
+        return {
+          status: "ready",
+          connectionRef: definition.connectionRef!,
+          bindingId: "binding-calendar",
+          consumer: "google-workspace",
+          purpose: "use Google Calendar from Flowdown",
+        };
+      },
+    } as any);
+    configureFlowConnectionRuntime({
+      prepareUse: async () => {
+        unavailableCalls += 1;
+        throw new Error(
+          "Plugin runtime connections are only available while the gateway is running.",
+        );
+      },
+    } as any);
+
+    const resolve = () =>
+      resolveFlowVaultBindingDefinition({
+        definition,
+        principalId: "flow:workspace:calendar",
+        projectId: "project-1",
+        sessionKey: "flow-run:run-1",
+      });
+    await expect(resolve()).resolves.toMatchObject({ bindingId: "binding-calendar" });
+    await expect(resolve()).resolves.toMatchObject({ bindingId: "binding-calendar" });
+    expect(unavailableCalls).toBe(1);
+    expect(gatewayCalls).toBe(2);
+  });
+
+  it("does not retry a genuine connection failure through another runtime", async () => {
+    const [definition] = parseFlowVaultBindingDefinitions({
+      credentials: [
+        {
+          name: "calendar",
+          connectionRef: {
+            source: "connection",
+            provider: "easy",
+            adapter: "google-workspace",
+            id: "connected-account-1",
+          },
+          capability: "calendar",
+        },
+      ],
+    });
+    const olderRuntime = {
+      prepareUse: async () => {
+        throw new Error("older runtime must not receive this request");
+      },
+    };
+    configureFlowConnectionRuntime(olderRuntime as any);
+    configureFlowConnectionRuntime({
+      prepareUse: async () => {
+        throw new Error("Vault access denied");
+      },
+    } as any);
+
+    await expect(
+      resolveFlowVaultBindingDefinition({
+        definition,
+        principalId: "flow:workspace:calendar",
+        projectId: "project-1",
+        sessionKey: "flow-run:run-1",
+      }),
+    ).rejects.toThrow("Vault access denied");
+  });
+
   it("projects only binding names and expiry to an artifact", () => {
     const metadata = serialiseFlowVaultChildMetadata({
       billing: { expiresAt: 1_700_000_000_000 },
