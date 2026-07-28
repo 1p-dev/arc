@@ -322,6 +322,17 @@ async function runSnapshotToolCall(params: {
 describe("browser tool managed profiles", () => {
   registerBrowserToolAfterEachReset();
 
+  it("states the complete model-facing handoff and preview sequence", () => {
+    const description = String(createBrowserTool().description);
+
+    expect(description).toContain("load the browser-login skill before calling start_login");
+    expect(description).toContain('tools_load({ tools: ["preview_url"] })');
+    expect(description).toContain(
+      'preview_url({ url: "<returned url>", mode: "wide", cacheBust: true })',
+    );
+    expect(description).toContain("before saying the browser is ready");
+  });
+
   it("uses the current Project's default profile when profile is omitted", async () => {
     projectBrowserProfileMocks.getProjectDefaultBrowserProfile.mockReturnValue("client-one");
     const tool = createBrowserTool({ agentSessionKey: "agent:main:aa:test" });

@@ -189,6 +189,17 @@ describe("agent tool allowlists", () => {
     });
   });
 
+  describe("browser handoff toolset", () => {
+    it("loads the preview tool with browser access", () => {
+      expect(getToolset("web")?.tools).toEqual([
+        "web_search",
+        "web_fetch",
+        "oc_browser",
+        "preview_url",
+      ]);
+    });
+  });
+
   describe("typed team chat", () => {
     it("is available to every active internal role but not support", () => {
       expect(TOOLS_COMMUNICATION).toContain("teammate");
