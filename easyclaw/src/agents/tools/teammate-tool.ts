@@ -17,7 +17,7 @@ const TeammateToolSchema = Type.Object({
     Type.String({
       minLength: 1,
       description:
-        "Exact existing target for action=send, or an optional new canonical key to create for action=start.",
+        "Exact existing target for action=send, or an optional new canonical key to create for action=start. For an incoming team-chat reply, use its typed fromSessionKey.",
     }),
   ),
   message: Type.String({
@@ -40,7 +40,7 @@ export function createTeammateTool(options?: AgentChatRuntimeOptions): AnyAgentT
     label: "Teammate",
     name: "teammate",
     description:
-      "Send an explicit message to another agent session. Use action=start with agentId to create a new chat, or action=send with the exact sessionKey from authoritative incoming team-chat metadata or an earlier tool result. Delivery is durable: an active target is interrupted/steered and an idle target starts a turn. The gateway attaches the sender's return route outside the message body, so never copy a callback or return sessionKey into action=start message text. Recipients reply with another teammate send to the typed incoming fromSessionKey. The returned replyId and optional replyTo are cosmetic correlation only.",
+      "Send an explicit message to another agent session. Use action=start with agentId to create a new chat, or action=send with the exact sessionKey from authoritative incoming team-chat metadata or an earlier tool result. Delivery is durable: an active target is interrupted/steered and an idle target starts a turn. For ordinary incoming team-chat work, final assistant text stays in the current session and is not delivered; return the substantive result before ending with action=send to the typed incoming fromSessionKey. Job-tagged tasks and events use their task lifecycle contract instead. The gateway attaches the sender's return route outside the message body, so never copy a callback or return sessionKey into action=start message text. The returned replyId and optional replyTo are cosmetic correlation only.",
     parameters: TeammateToolSchema,
     execute: async (toolCallId, args, _signal, onUpdate) => {
       const input = args as Record<string, unknown>;

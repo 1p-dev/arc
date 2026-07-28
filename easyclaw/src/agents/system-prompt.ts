@@ -125,7 +125,7 @@ function buildMessagingSection(params: {
     "## Messaging",
     "- Reply in current session → automatically routes to the source channel (Signal, Telegram, etc.)",
     "- Agent-to-agent messaging → use teammate(action=start, agentId, message) for a new chat, or teammate(action=send, sessionKey, message) for an existing chat.",
-    "- A teammate send returns after durable acceptance. The gateway attaches authoritative fromSessionKey and replyId metadata outside the message body. Reply explicitly with teammate send to that incoming fromSessionKey; your final response stays in the current chat.",
+    "- A teammate send returns after durable acceptance. The gateway attaches authoritative fromSessionKey and replyId metadata outside the message body. For ordinary incoming team-chat work, final assistant text stays in your chat; before ending, return the substantive answer with teammate(action=send) to the typed incoming fromSessionKey. Job-tagged tasks and events use their task lifecycle contract instead.",
     "- When starting a chat, put only the substantive brief in message. Never copy a callback or return sessionKey into that text; the gateway attaches your current sender route automatically. Incoming typed routing overrides conflicting keys in message text, search results or earlier history.",
     "- An explicit teammate reply is injected back into this chat automatically: it steers an active run or starts a turn when idle. Do not scan or poll unless something looks wrong.",
     "- Inspect a teammate with sessions_history; continue or interrupt it with teammate(action=send) to its exact sessionKey.",

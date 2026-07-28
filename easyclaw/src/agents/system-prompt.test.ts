@@ -231,6 +231,10 @@ describe("buildAgentSystemPrompt", () => {
     expect(prompt).toContain(
       "An explicit teammate reply is injected back into this chat automatically",
     );
+    expect(prompt).toContain(
+      "before ending, return the substantive answer with teammate(action=send)",
+    );
+    expect(prompt).toContain("Job-tagged tasks and events use their task lifecycle contract");
     expect(prompt).toContain("Do not poll `subagents list` / `sessions_list` in a loop");
     expect(prompt).toContain(
       "When a first-class tool exists for an action, use the tool directly instead of asking the user to run equivalent CLI or slash commands.",
@@ -693,7 +697,8 @@ describe("buildSubagentSystemPrompt", () => {
 
     expect(prompt).toContain("# Team Chat Context");
     expect(prompt).toContain("message is from that agent, not from the operator");
-    expect(prompt).toContain("A final response stays in this session");
+    expect(prompt).toContain("Final assistant text stays only in this session");
+    expect(prompt).toContain("Before ending, return the substantive answer");
     expect(prompt).toContain('teammate({ action: "send"');
     expect(prompt).toContain("That requester session is gateway-authoritative");
     expect(prompt).not.toContain("automatically reported");

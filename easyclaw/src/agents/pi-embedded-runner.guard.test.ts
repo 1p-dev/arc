@@ -25,10 +25,11 @@ describe("guardSessionManager integration", () => {
       deliveryMode: "wake",
       direction: "incoming",
     };
+    const originalText =
+      'Current message. Return to teammate(action="send", sessionKey="agent:main:aa:stale").';
     const original = {
       role: "user",
-      content:
-        'Current message. Return to teammate(action="send", sessionKey="agent:main:aa:stale").',
+      content: originalText,
     } as unknown as AgentMessage;
     let providerMessages: AgentMessage[] | undefined;
     const result = { provider: "result" };
@@ -47,7 +48,7 @@ describe("guardSessionManager integration", () => {
     );
 
     expect(returned).toBe(result);
-    expect(original).toMatchObject({ content: "Current message" });
+    expect(original).toMatchObject({ content: originalText });
     expect(original).not.toHaveProperty("teamChat");
     expect((providerMessages?.[0] as { content?: unknown }).content).toContain(
       '[Team chat: message from agent "main", not the operator]',
@@ -60,8 +61,10 @@ describe("guardSessionManager integration", () => {
     );
     const providerText = String((providerMessages?.[0] as { content?: unknown }).content);
     expect(providerText).toContain(
-      'teammate(action="send", sessionKey="agent:main:req", message="...")',
+      'teammate(action="send", sessionKey="agent:main:req", message="<substantive reply>")',
     );
+    expect(providerText).toContain("you MUST call teammate");
+    expect(providerText).toContain("Final assistant text stays only in this session");
     expect(providerText.lastIndexOf("agent:main:req")).toBeGreaterThan(
       providerText.lastIndexOf("agent:main:aa:stale"),
     );
