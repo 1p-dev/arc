@@ -1,5 +1,4 @@
 import { describe, expect, it, vi } from "vitest";
-
 import {
   connectGoogleDriveForWorkspace,
   googleDriveSetupInstruction,
@@ -10,7 +9,7 @@ import { buildGoogleDriveSetupSessionKey } from "../../plugin/src/google-workspa
 
 function dependencies(status: string) {
   return {
-    readiness: vi.fn(async () => ({ status } as never)),
+    readiness: vi.fn(async () => ({ status }) as never),
     rcloneStatus: vi.fn(async () => ({ running: true })),
     connectRemote: vi.fn(() => ({
       id: "remote-1",
@@ -26,14 +25,15 @@ function dependencies(status: string) {
 describe("Google Drive workspace connection coordinator", () => {
   it("injects one idempotent system turn into the project setup chat", async () => {
     const deps = dependencies("missing_scope");
+    const sessionKey = buildGoogleDriveSetupSessionKey("project-a");
 
-    await expect(
-      connectGoogleDriveForWorkspace({ projectId: "project-a" }, deps),
-    ).resolves.toEqual({
-      status: "setup_required",
-      reason: "missing_scope",
-      sessionKey: buildGoogleDriveSetupSessionKey("project-a"),
-    });
+    await expect(connectGoogleDriveForWorkspace({ projectId: "project-a" }, deps)).resolves.toEqual(
+      {
+        status: "setup_required",
+        reason: "missing_scope",
+        sessionKey: buildGoogleDriveSetupSessionKey("project-a"),
+      },
+    );
     expect(deps.assignInitialSessionProject).toHaveBeenCalledWith(
       buildGoogleDriveSetupSessionKey("project-a"),
       "project-a",
@@ -42,8 +42,13 @@ describe("Google Drive workspace connection coordinator", () => {
       deps.deliver.mock.invocationCallOrder[0],
     );
     expect(deps.deliver).toHaveBeenCalledWith({
-      sessionKey: buildGoogleDriveSetupSessionKey("project-a"),
-      idempotencyKey: expect.stringContaining("missing_scope"),
+      sessionKey,
+      idempotencyKey: [
+        "workspace-google-drive-setup-v3",
+        sessionKey.slice(-36),
+        "missing_scope",
+        "none",
+      ].join(":"),
       input: {
         kind: "system",
         type: "connection-setup",

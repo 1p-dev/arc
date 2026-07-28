@@ -407,7 +407,9 @@ export const agentHandlers: GatewayRequestHandlers = {
       inputProvenance?: InputProvenance;
       teamChat?: TeamChatRunContext;
     };
-    const senderIsOwner = resolveSenderIsOwnerFromClient(client);
+    const senderIsOwner =
+      resolveSenderIsOwnerFromClient(client) ||
+      (request.inputSystemEntry !== undefined && client?.internal?.trustedRunAuthority === "owner");
     const allowModelOverride = resolveAllowModelOverrideFromClient(client);
     const allowInternalSystemEntry = resolveAllowInternalSystemEntryFromClient(client);
     const canResetSession = resolveCanResetSessionFromClient(client);

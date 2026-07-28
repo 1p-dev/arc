@@ -47,6 +47,7 @@ export type SessionInputRunDelivery = {
 };
 
 export type SessionInputSteerMode = "allow" | "defer";
+export type SessionInputRunAuthority = "owner";
 
 export type DeliverSessionInputParams = {
   sessionKey: string;
@@ -86,11 +87,32 @@ export class SessionInputTargetNotFoundError extends Error {
 export type StoredSessionInputPayload = {
   version: 1;
   input: SessionInput;
+  /** Store-generated agent-run identity. Never accepted from or returned to callers. */
+  runDispatchId?: string;
   origin?: SessionInputOrigin;
   delivery?: SessionInputRunDelivery;
   steerMode?: SessionInputSteerMode;
   consumeOnClaim?: true;
+  /** Gateway-stamped authority for a trusted deferred run. Never caller supplied. */
+  runAuthority?: SessionInputRunAuthority;
 };
+
+/** Exact durable shape that may restore an owner-authorised queued turn. */
+export function hasTrustedOwnerRunAuthority(payload: {
+  input?: unknown;
+  runDispatchId?: unknown;
+  steerMode?: unknown;
+  runAuthority?: unknown;
+}): boolean {
+  const input = payload.input;
+  return (
+    payload.runAuthority === "owner" &&
+    typeof payload.runDispatchId === "string" &&
+    payload.runDispatchId.trim().length > 0 &&
+    payload.steerMode === "defer" &&
+    Boolean(input && typeof input === "object" && (input as { kind?: unknown }).kind === "system")
+  );
+}
 
 export type QueuedSessionInput = {
   deliveryId: string;
@@ -108,6 +130,13 @@ export type QueuedSessionInput = {
   /** The store committed the consume-on-claim receipt before returning this item. */
   consumedOnClaim?: true;
 };
+
+/** Stable internal agent-run identity, with a rolling-upgrade fallback for old rows. */
+export function resolveSessionInputRunDispatchId(
+  item: Pick<QueuedSessionInput, "idempotencyKey" | "payload">,
+): string {
+  return item.payload.runDispatchId?.trim() || item.idempotencyKey;
+}
 
 export function toInputSystemEntry(
   input: SessionSystemInput,

@@ -10,7 +10,11 @@ import { normalizePluginsConfig } from "../plugins/config-state.js";
 import { loadOpenClawPlugins } from "../plugins/loader.js";
 import { getPluginRuntimeGatewayRequestScope } from "../plugins/runtime/gateway-request-scope.js";
 import { setGatewaySubagentRuntime } from "../plugins/runtime/index.js";
-import type { PluginRuntime } from "../plugins/runtime/types.js";
+import type {
+  PluginRuntime,
+  SubagentRunParams,
+  SubagentRunResult,
+} from "../plugins/runtime/types.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import { ADMIN_SCOPE, WRITE_SCOPE } from "./method-scopes.js";
 import { GATEWAY_CLIENT_IDS, GATEWAY_CLIENT_MODES } from "./protocol/client-info.js";
@@ -218,6 +222,7 @@ function createSyntheticOperatorClient(params?: {
   allowInternalSystemEntry?: boolean;
   allowEphemeralSessionDelete?: boolean;
   engramAdmission?: object;
+  trustedRunAuthority?: "owner";
   scopes?: string[];
 }): GatewayRequestOptions["client"] {
   return {
@@ -237,6 +242,7 @@ function createSyntheticOperatorClient(params?: {
       allowModelOverride: params?.allowModelOverride === true,
       allowInternalSystemEntry: params?.allowInternalSystemEntry === true,
       allowEphemeralSessionDelete: params?.allowEphemeralSessionDelete === true,
+      ...(params?.trustedRunAuthority ? { trustedRunAuthority: params.trustedRunAuthority } : {}),
       ...(params?.engramAdmission ? { engramAdmission: params.engramAdmission } : {}),
     },
   };
@@ -251,6 +257,19 @@ function canClientUseModelOverride(client: GatewayRequestOptions["client"]): boo
   return hasAdminScope(client) || client?.internal?.allowModelOverride === true;
 }
 
+function withoutAmbientTrustedRunAuthority(
+  client: GatewayRequestOptions["client"],
+): GatewayRequestOptions["client"] {
+  if (!client?.internal?.trustedRunAuthority) {
+    return client;
+  }
+  const { trustedRunAuthority: _trustedRunAuthority, ...internal } = client.internal;
+  return {
+    ...client,
+    internal,
+  };
+}
+
 async function dispatchGatewayMethod<T>(
   method: string,
   params: Record<string, unknown>,
@@ -259,7 +278,9 @@ async function dispatchGatewayMethod<T>(
     allowInternalSystemEntry?: boolean;
     allowEphemeralSessionDelete?: boolean;
     engramAdmission?: object;
+    trustedRunAuthority?: "owner";
     syntheticScopes?: string[];
+    forceSyntheticClient?: boolean;
   },
 ): Promise<T> {
   const scope = getPluginRuntimeGatewayRequestScope();
@@ -271,19 +292,22 @@ async function dispatchGatewayMethod<T>(
     );
   }
 
-  const baseClient =
-    scope?.client ??
-    createSyntheticOperatorClient({
-      allowModelOverride: options?.allowSyntheticModelOverride === true,
-      allowInternalSystemEntry: options?.allowInternalSystemEntry === true,
-      allowEphemeralSessionDelete: options?.allowEphemeralSessionDelete === true,
-      engramAdmission: options?.engramAdmission,
-      scopes: options?.syntheticScopes,
-    });
+  const baseClient = withoutAmbientTrustedRunAuthority(
+    (options?.forceSyntheticClient ? undefined : scope?.client) ??
+      createSyntheticOperatorClient({
+        allowModelOverride: options?.allowSyntheticModelOverride === true,
+        allowInternalSystemEntry: options?.allowInternalSystemEntry === true,
+        allowEphemeralSessionDelete: options?.allowEphemeralSessionDelete === true,
+        engramAdmission: options?.engramAdmission,
+        trustedRunAuthority: options?.trustedRunAuthority,
+        scopes: options?.syntheticScopes,
+      }),
+  );
   const addInternalPermission =
     options?.allowInternalSystemEntry === true ||
     options?.allowEphemeralSessionDelete === true ||
-    options?.engramAdmission !== undefined;
+    options?.engramAdmission !== undefined ||
+    options?.trustedRunAuthority !== undefined;
   const requestClient =
     addInternalPermission && baseClient
       ? {
@@ -293,6 +317,9 @@ async function dispatchGatewayMethod<T>(
             ...(options?.allowInternalSystemEntry ? { allowInternalSystemEntry: true } : {}),
             ...(options?.allowEphemeralSessionDelete ? { allowEphemeralSessionDelete: true } : {}),
             ...(options?.engramAdmission ? { engramAdmission: options.engramAdmission } : {}),
+            ...(options?.trustedRunAuthority
+              ? { trustedRunAuthority: options.trustedRunAuthority }
+              : {}),
           },
         }
       : baseClient;
@@ -324,7 +351,10 @@ async function dispatchGatewayMethod<T>(
   return result.payload as T;
 }
 
-function createGatewaySubagentRuntime(): PluginRuntime["subagent"] {
+function createGatewaySubagentRuntime(options?: {
+  /** Present only while dispatching one validated durable session-input row. */
+  sessionInputRow?: { runAuthority?: "owner" };
+}): PluginRuntime["subagent"] {
   const getSessionMessages: PluginRuntime["subagent"]["getSessionMessages"] = async (params) => {
     const payload = await dispatchGatewayMethod<{ messages?: unknown[] }>("sessions.get", {
       key: params.sessionKey,
@@ -527,6 +557,8 @@ function createGatewaySubagentRuntime(): PluginRuntime["subagent"] {
             params.suppressAssistantDisplay !== undefined ||
             params.clientMessageId !== undefined,
           engramAdmission: params.engramAdmission,
+          trustedRunAuthority: options?.sessionInputRow?.runAuthority,
+          forceSyntheticClient: options?.sessionInputRow !== undefined,
         },
       );
       const runId = payload?.runId;
@@ -574,6 +606,19 @@ function createGatewaySubagentRuntime(): PluginRuntime["subagent"] {
       );
     },
   };
+}
+
+/**
+ * Gateway-only dispatch for a durable session-input row. Ambient request
+ * authority is ignored; only the validated authority stored on that row is
+ * delegated to the typed system-entry turn.
+ */
+export async function runGatewaySubagentFromSessionInput(
+  params: SubagentRunParams,
+  runAuthority?: "owner",
+): Promise<SubagentRunResult> {
+  const sessionInputRow = runAuthority ? { runAuthority } : {};
+  return await createGatewaySubagentRuntime({ sessionInputRow }).run(params);
 }
 
 // ── Plugin loading ──────────────────────────────────────────────────

@@ -34,9 +34,14 @@ import type {
   DeliverSessionInputParams,
   DeliverSessionInputResult,
   QueuedSessionInput,
+  SessionInputRunAuthority,
   SessionSystemInput,
 } from "../agents/session-input/types.js";
-import { SessionInputTargetNotFoundError } from "../agents/session-input/types.js";
+import {
+  hasTrustedOwnerRunAuthority,
+  resolveSessionInputRunDispatchId,
+  SessionInputTargetNotFoundError,
+} from "../agents/session-input/types.js";
 import { resolveStateDir } from "../config/paths.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { resolveAgentIdFromSessionKey } from "../routing/session-key.js";
@@ -59,9 +64,14 @@ type ActiveRun = {
   runId: string;
   instanceId: string;
   startedAt: number;
+  runAuthority?: SessionInputRunAuthority;
   recovery?: "gateway-restart";
   recoveryRootRunId?: string;
   recoveryRestartCount?: number;
+};
+
+type StoredActiveRun = Omit<ActiveRun, "runAuthority"> & {
+  runAuthority?: unknown;
 };
 
 type GatewayRestartChainMetadata = {
@@ -77,6 +87,10 @@ type GatewayRestartRecoveryRegistration = GatewayRestartChainMetadata & {
 };
 
 const gatewayRestartRecoveryRuns = new Map<string, GatewayRestartRecoveryRegistration>();
+const gatewayRunAuthorityRegistrations = new Map<
+  string,
+  { sessionKey: string; runAuthority: SessionInputRunAuthority }
+>();
 const gatewayRestartOperatorTurnSessions = new Set<string>();
 
 export type InterruptedRunRecoverySummary = {
@@ -91,11 +105,19 @@ type DeliverInterruptedRun = (
   params: DeliverSessionInputParams,
 ) => DeliverSessionInputResult | Promise<DeliverSessionInputResult>;
 
+type InterruptedRunDelivery = {
+  deliver: DeliverInterruptedRun;
+  deliverWithRunAuthority: (
+    params: DeliverSessionInputParams,
+    runAuthority: SessionInputRunAuthority,
+  ) => DeliverSessionInputResult | Promise<DeliverSessionInputResult>;
+};
+
 function activeRunsPath(): string {
   return path.join(resolveStateDir(), "active-runs.json");
 }
 
-function isActiveRun(value: unknown): value is ActiveRun {
+function isStoredActiveRun(value: unknown): value is StoredActiveRun {
   if (!value || typeof value !== "object") {
     return false;
   }
@@ -114,6 +136,22 @@ function isActiveRun(value: unknown): value is ActiveRun {
         Number.isInteger(r.recoveryRestartCount) &&
         r.recoveryRestartCount > 0))
   );
+}
+
+function normalizeActiveRun(value: unknown): ActiveRun | undefined {
+  if (!isStoredActiveRun(value)) {
+    return undefined;
+  }
+  return {
+    sessionKey: value.sessionKey,
+    runId: value.runId,
+    instanceId: value.instanceId,
+    startedAt: value.startedAt,
+    ...(value.runAuthority === "owner" ? { runAuthority: value.runAuthority } : {}),
+    ...(value.recovery ? { recovery: value.recovery } : {}),
+    ...(value.recoveryRootRunId ? { recoveryRootRunId: value.recoveryRootRunId } : {}),
+    ...(value.recoveryRestartCount ? { recoveryRestartCount: value.recoveryRestartCount } : {}),
+  };
 }
 
 function isGatewayRestartRecoveryRun(run: ActiveRun): boolean {
@@ -145,6 +183,24 @@ function newestRun(runs: ActiveRun[]): ActiveRun {
 export function registerGatewayRestartRecoveryRun(
   item: QueuedSessionInput,
 ): (() => void) | undefined {
+  const runDispatchId = resolveSessionInputRunDispatchId(item);
+  const authorityRegistration = hasTrustedOwnerRunAuthority(item.payload)
+    ? {
+        sessionKey: item.sessionKey,
+        runAuthority: "owner" as const,
+      }
+    : undefined;
+  if (authorityRegistration) {
+    gatewayRunAuthorityRegistrations.set(runDispatchId, authorityRegistration);
+  }
+  const finishAuthorityRegistration = authorityRegistration
+    ? () => {
+        if (gatewayRunAuthorityRegistrations.get(runDispatchId) === authorityRegistration) {
+          gatewayRunAuthorityRegistrations.delete(runDispatchId);
+        }
+      }
+    : undefined;
+
   const input = item.payload.input;
   const data = input.kind === "system" ? input.data : undefined;
   const interruptedRunId = typeof data?.runId === "string" ? data.runId : undefined;
@@ -171,7 +227,7 @@ export function registerGatewayRestartRecoveryRun(
     typeof interruptedRunId !== "string" ||
     (!isCurrentRestartItem && !isLegacyRestartItem)
   ) {
-    return undefined;
+    return finishAuthorityRegistration;
   }
   const chain: GatewayRestartChainMetadata = isCurrentRestartItem
     ? { rootRunId: rootRunId!, restartCount: restartCount! }
@@ -194,13 +250,14 @@ export function registerGatewayRestartRecoveryRun(
     started: false,
     superseded: gatewayRestartOperatorTurnSessions.has(item.sessionKey),
   };
-  gatewayRestartRecoveryRuns.set(item.idempotencyKey, metadata);
+  gatewayRestartRecoveryRuns.set(runDispatchId, metadata);
   if (metadata.superseded) {
     surfaceGatewayRestartEntry({ entry: metadata.entry, mode: "after-active-run" });
   }
   return () => {
-    if (gatewayRestartRecoveryRuns.get(item.idempotencyKey) === metadata) {
-      gatewayRestartRecoveryRuns.delete(item.idempotencyKey);
+    finishAuthorityRegistration?.();
+    if (gatewayRestartRecoveryRuns.get(runDispatchId) === metadata) {
+      gatewayRestartRecoveryRuns.delete(runDispatchId);
     }
   };
 }
@@ -208,7 +265,12 @@ export function registerGatewayRestartRecoveryRun(
 function readActiveRuns(): ActiveRun[] {
   try {
     const parsed = JSON.parse(fs.readFileSync(activeRunsPath(), "utf-8")) as unknown;
-    return Array.isArray(parsed) ? parsed.filter(isActiveRun) : [];
+    return Array.isArray(parsed)
+      ? parsed.flatMap((value) => {
+          const run = normalizeActiveRun(value);
+          return run ? [run] : [];
+        })
+      : [];
   } catch {
     return [];
   }
@@ -465,7 +527,7 @@ export function isGatewayRestartRecoveryRunSuperseded(runId: string): boolean {
  * covers the cross-store crash window before the JSON marker is removed.
  */
 export async function recoverInterruptedRuns(
-  deliver: DeliverInterruptedRun,
+  delivery: InterruptedRunDelivery,
 ): Promise<InterruptedRunRecoverySummary> {
   const runs = readActiveRuns();
   const staleBySession = new Map<string, ActiveRun[]>();
@@ -491,12 +553,16 @@ export async function recoverInterruptedRuns(
     const marker = newestRun(sessionRuns);
     const recovery = buildGatewayRestartInput(marker);
     try {
-      const result = await deliver({
+      const params = {
         sessionKey,
         idempotencyKey: recovery.idempotencyKey,
         input: recovery.input,
         consumeOnClaim: recovery.consumeOnClaim,
-      });
+      };
+      const result =
+        marker.runAuthority === "owner"
+          ? await delivery.deliverWithRunAuthority(params, marker.runAuthority)
+          : await delivery.deliver(params);
       if (result.status === "dropped") {
         summary.failed += 1;
         log.warn(
@@ -550,6 +616,11 @@ export function markRunActive(params: { sessionKey: string; runId: string }): vo
   }
   try {
     const recovery = gatewayRestartRecoveryRuns.get(params.runId);
+    const authorityRegistration = gatewayRunAuthorityRegistrations.get(params.runId);
+    const runAuthority =
+      authorityRegistration?.sessionKey === params.sessionKey
+        ? authorityRegistration.runAuthority
+        : undefined;
     if (recovery) {
       recovery.started = true;
     }
@@ -565,6 +636,7 @@ export function markRunActive(params: { sessionKey: string; runId: string }): vo
       runId: params.runId,
       instanceId: CURRENT_INSTANCE_ID,
       startedAt: Date.now(),
+      ...(runAuthority ? { runAuthority } : {}),
       ...(recovery
         ? {
             recovery: "gateway-restart" as const,
@@ -585,6 +657,7 @@ export function markRunEnded(params: { runId: string }): void {
     return;
   }
   gatewayRestartRecoveryRuns.delete(params.runId);
+  gatewayRunAuthorityRegistrations.delete(params.runId);
   try {
     const runs = readActiveRuns();
     const next = runs.filter((r) => r.runId !== params.runId);

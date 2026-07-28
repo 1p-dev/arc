@@ -286,6 +286,10 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "engram.coordinator.settings.update",
     "engram.coordinator.cooldown.clear",
     "engram.coordinator.reenable",
+    // Starts an owner-facing connection setup turn whose `connections` tool is
+    // itself owner-only. A write-only request must not seed an ordinary durable
+    // row under the stable setup idempotency key before an owner retries.
+    "workspace.googleDrive.connect",
   ],
 };
 

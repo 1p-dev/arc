@@ -597,6 +597,114 @@ describe("loadGatewayPlugins", () => {
     expect(getLastDispatchedClientInternal()).toMatchObject({
       allowInternalSystemEntry: true,
     });
+    expect(getLastDispatchedClientInternal()).not.toHaveProperty("trustedRunAuthority");
+  });
+
+  test("does not let ambient admin authority elevate an ordinary queued row", async () => {
+    const scope = {
+      context: createTestContext("ambient-admin-session-input"),
+      client: {
+        connect: {
+          scopes: ["operator.admin"],
+        },
+      } as GatewayRequestOptions["client"],
+      isWebchatConnect: () => false,
+    } satisfies PluginRuntimeGatewayRequestScope;
+
+    await gatewayRequestScopeModule.withPluginRuntimeGatewayRequestScope(scope, () =>
+      serverPluginsModule.runGatewaySubagentFromSessionInput({
+        sessionKey: "agent:main:main",
+        message: "Ordinary queued input",
+        deliver: false,
+        inputSystemEntry: {
+          type: "connection-status",
+          text: "Ordinary queued input",
+          idempotencyKey: "ordinary-status:attempt-1",
+        },
+        clientMessageId: "ordinary-status:attempt-1",
+      }),
+    );
+
+    expect(getLastDispatchedClientScopes()).toEqual(["operator.write"]);
+    expect(getLastDispatchedClientInternal()).toMatchObject({
+      allowInternalSystemEntry: true,
+    });
+    expect(getLastDispatchedClientInternal()).not.toHaveProperty("trustedRunAuthority");
+  });
+
+  test("does not transitively forward ambient owner authority through ordinary subagent runs", async () => {
+    const runtime = await createSubagentRuntime(serverPluginsModule);
+    const engramAdmission = {};
+    const scope = {
+      context: createTestContext("ambient-owner-subagent"),
+      client: {
+        connect: {
+          role: "operator",
+          scopes: ["operator.write"],
+        },
+        internal: {
+          allowInternalSystemEntry: true,
+          trustedRunAuthority: "owner",
+          engramAdmission,
+        },
+      } as GatewayRequestOptions["client"],
+      isWebchatConnect: () => false,
+    } satisfies PluginRuntimeGatewayRequestScope;
+
+    await gatewayRequestScopeModule.withPluginRuntimeGatewayRequestScope(scope, () =>
+      runtime.run({
+        sessionKey: "agent:main:main",
+        message: "Nested ordinary callback",
+        deliver: false,
+        inputSystemEntry: {
+          type: "connection-status",
+          text: "Nested ordinary callback",
+          idempotencyKey: "nested-ordinary-status:attempt-1",
+        },
+        clientMessageId: "nested-ordinary-status:attempt-1",
+      }),
+    );
+
+    expect(getLastDispatchedClientInternal()).not.toHaveProperty("trustedRunAuthority");
+    expect(getLastDispatchedClientInternal()).toMatchObject({
+      allowInternalSystemEntry: true,
+      engramAdmission,
+    });
+  });
+
+  test("preserves a trusted owner row despite an ambient write-only scope", async () => {
+    const scope = {
+      context: createTestContext("trusted-connection-system-entry"),
+      client: {
+        connect: {
+          scopes: ["operator.write"],
+        },
+      } as GatewayRequestOptions["client"],
+      isWebchatConnect: () => false,
+    } satisfies PluginRuntimeGatewayRequestScope;
+
+    await gatewayRequestScopeModule.withPluginRuntimeGatewayRequestScope(scope, () =>
+      serverPluginsModule.runGatewaySubagentFromSessionInput(
+        {
+          sessionKey: "agent:main:main",
+          message: "Connection ready",
+          deliver: false,
+          inputSystemEntry: {
+            type: "connection-status",
+            text: "Connection ready",
+            idempotencyKey: "connection-status:attempt-1",
+          },
+          clientMessageId: "connection-status:attempt-1",
+        },
+        "owner",
+      ),
+    );
+
+    expect(getLastDispatchedClientScopes()).toEqual(["operator.write"]);
+    expect(getLastDispatchedClientInternal()).toMatchObject({
+      allowInternalSystemEntry: true,
+      trustedRunAuthority: "owner",
+    });
   });
 
   test("rejects provider/model overrides for fallback runs without explicit authorization", async () => {

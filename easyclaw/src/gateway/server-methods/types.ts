@@ -27,6 +27,8 @@ export type GatewayClient = {
     allowModelOverride?: boolean;
     allowInternalSystemEntry?: boolean;
     allowEphemeralSessionDelete?: boolean;
+    /** Internal-only authority delegated to one typed system-entry turn. */
+    trustedRunAuthority?: "owner";
     localRuntimeCapability?: LocalRuntimeGatewayCapabilityMetadata;
     /** In-process only. Opaque coordinator authority for an Engram run. */
     engramAdmission?: object;

@@ -1,9 +1,11 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
+import { hasTrustedOwnerRunAuthority } from "./types.js";
 import type {
   DeliverSessionInputParams,
   DeliverSessionInputResult,
   QueuedSessionInput,
+  SessionInputRunAuthority,
   StoredSessionInputPayload,
 } from "./types.js";
 
@@ -109,17 +111,36 @@ export function createSessionInputQueueStore(db: DatabaseSync) {
   return {
     enqueue(
       params: DeliverSessionInputParams,
-      options: { now?: number; deliveryId?: string } = {},
+      options: {
+        now?: number;
+        deliveryId?: string;
+        /** Trusted gateway stamp. This is deliberately separate from caller params. */
+        runAuthority?: SessionInputRunAuthority;
+      } = {},
     ): DeliverSessionInputResult {
       const now = options.now ?? Date.now();
       const deliveryId = options.deliveryId ?? randomUUID();
+      const runDispatchId = randomUUID();
+      if (
+        options.runAuthority &&
+        !hasTrustedOwnerRunAuthority({
+          input: params.input,
+          runDispatchId,
+          steerMode: params.steerMode,
+          runAuthority: options.runAuthority,
+        })
+      ) {
+        throw new Error("session input run authority requires a deferred system input");
+      }
       const payload: StoredSessionInputPayload = {
         version: 1,
         input: params.input,
+        runDispatchId,
         ...(params.origin ? { origin: params.origin } : {}),
         ...(params.delivery ? { delivery: params.delivery } : {}),
         ...(params.steerMode ? { steerMode: params.steerMode } : {}),
         ...(params.consumeOnClaim ? { consumeOnClaim: true } : {}),
+        ...(options.runAuthority ? { runAuthority: options.runAuthority } : {}),
       };
       const payloadJson = JSON.stringify(payload);
 

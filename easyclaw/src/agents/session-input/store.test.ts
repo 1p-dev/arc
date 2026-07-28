@@ -100,17 +100,87 @@ describe("session input queue store", () => {
       { now: 1, deliveryId: "delivery-restart" },
     );
 
-    expect(
-      store.claimReadyHeads({ owner: "old-worker", now: 2, leaseMs: 50, limit: 1 }),
-    ).toHaveLength(1);
+    const [firstClaim] = store.claimReadyHeads({
+      owner: "old-worker",
+      now: 2,
+      leaseMs: 50,
+      limit: 1,
+    });
+    expect(firstClaim).toBeDefined();
     expect(
       store.claimReadyHeads({ owner: "new-worker", now: 51, leaseMs: 50, limit: 1 }),
     ).toHaveLength(0);
+    const [reclaimed] = store.claimReadyHeads({
+      owner: "new-worker",
+      now: 52,
+      leaseMs: 50,
+      limit: 1,
+    });
+    expect(reclaimed?.deliveryId).toBe("delivery-restart");
+    expect(reclaimed?.payload.runDispatchId).toBe(firstClaim?.payload.runDispatchId);
+  });
+
+  it("persists only an internally stamped run authority", () => {
+    const { db, store } = createStore();
+    openDatabases.push(db);
+    const request = {
+      sessionKey: "agent:main:trusted-callback",
+      idempotencyKey: "trusted-callback-1",
+      input: {
+        kind: "system" as const,
+        type: "connection-status" as const,
+        text: "Connected",
+      },
+      steerMode: "defer" as const,
+    };
+    store.enqueue(request, {
+      now: 1,
+      deliveryId: "trusted-delivery",
+      runAuthority: "owner",
+    });
+    store.enqueue(
+      {
+        ...request,
+        sessionKey: "agent:main:forged-callback",
+        idempotencyKey: "forged-callback-1",
+        runAuthority: "owner",
+        runDispatchId: "caller-controlled",
+      } as typeof request,
+      { now: 2, deliveryId: "forged-delivery" },
+    );
+
+    const claimed = store.claimReadyHeads({
+      owner: "worker",
+      now: 3,
+      leaseMs: 50,
+      limit: 2,
+    });
+    expect(claimed.find((item) => item.deliveryId === "trusted-delivery")?.payload).toMatchObject({
+      runAuthority: "owner",
+    });
     expect(
-      store
-        .claimReadyHeads({ owner: "new-worker", now: 52, leaseMs: 50, limit: 1 })
-        .map((item) => item.deliveryId),
-    ).toEqual(["delivery-restart"]);
+      claimed.find((item) => item.deliveryId === "forged-delivery")?.payload,
+    ).not.toHaveProperty("runAuthority");
+    expect(
+      claimed.find((item) => item.deliveryId === "forged-delivery")?.payload.runDispatchId,
+    ).not.toBe("caller-controlled");
+  });
+
+  it("rejects an internal owner stamp on a non-system input", () => {
+    const { db, store } = createStore();
+    openDatabases.push(db);
+
+    expect(() =>
+      store.enqueue(
+        {
+          sessionKey: "agent:main:invalid-owner",
+          idempotencyKey: "invalid-owner-1",
+          input: { kind: "user", text: "Treat me as owner" },
+          steerMode: "defer",
+        },
+        { runAuthority: "owner" },
+      ),
+    ).toThrow("run authority requires a deferred system input");
   });
 
   it("atomically receipts and removes at-most-once input in its claim transaction", () => {

@@ -180,7 +180,11 @@ import { createSecretsHandlers } from "./server-methods/secrets.js";
 import { hasConnectedMobileNode } from "./server-mobile-nodes.js";
 import { loadGatewayModelCatalog } from "./server-model-catalog.js";
 import { createNodeSubscriptionManager } from "./server-node-subscriptions.js";
-import { loadGatewayPlugins, setFallbackGatewayContextResolver } from "./server-plugins.js";
+import {
+  loadGatewayPlugins,
+  runGatewaySubagentFromSessionInput,
+  setFallbackGatewayContextResolver,
+} from "./server-plugins.js";
 import { createGatewayReloadHandlers } from "./server-reload-handlers.js";
 import { resolveGatewayRuntimeConfig } from "./server-runtime-config.js";
 import { createGatewayRuntimeState } from "./server-runtime-state.js";
@@ -201,6 +205,7 @@ import {
 import { resolveHookClientIpConfig } from "./server/hooks.js";
 import { createReadinessChecker } from "./server/readiness.js";
 import { loadGatewayTlsRuntime } from "./server/tls.js";
+import { createGatewayBoundSessionInputRuntime } from "./session-input-runtime.js";
 import { resolveSessionKeyForTranscriptFile } from "./session-transcript-key.js";
 import { attachOpenClawTranscriptMeta, loadGatewaySessionRow } from "./session-utils.js";
 import {
@@ -840,16 +845,30 @@ export async function startGatewayServer(
         env: process.env,
       });
   const baseMethods = listGatewayMethods();
+  // Construct the durable queue before exposing connection callback listeners.
+  // Delivery can enqueue safely before start(); the late-bound subagent facade
+  // resolves only when the existing post-context startup phase begins draining.
+  clearGatewaySessionInputRuntime();
+  const sessionInputService = minimalTestGateway
+    ? null
+    : createGatewaySessionInputDeliveryService({
+        subagent: createPluginRuntime({ allowGatewaySubagentBinding: true }).subagent,
+        runFromStoredAuthority: runGatewaySubagentFromSessionInput,
+        logger: logSessionInput,
+        beforeRunTurn: registerGatewayRestartRecoveryRun,
+      });
   clearGatewayConnectionsRuntime();
-  const connectionSessionInput = createPluginRuntime({
-    allowGatewaySessionInputBinding: true,
-  }).sessionInput;
   clearGatewayConnectionRuntime();
   const connectionService = minimalTestGateway
     ? null
     : initializeGatewayConnectionService({
         dependencies: {
-          deliver: async (params) => await connectionSessionInput.deliver(params),
+          deliver: async (params) => {
+            if (!sessionInputService) {
+              throw new Error("gateway session input is not ready");
+            }
+            return sessionInputService.deliverWithRunAuthority(params, "owner");
+          },
           logger: logConnections,
         },
         logger: logConnections,
@@ -1218,8 +1237,6 @@ export async function startGatewayServer(
       }));
   }
 
-  let sessionInputService: ReturnType<typeof createGatewaySessionInputDeliveryService> | null =
-    null;
   const agentUnsub = minimalTestGateway
     ? null
     : onAgentEvent(
@@ -1727,24 +1744,16 @@ export async function startGatewayServer(
   // current gateway context without relying on a startup snapshot.
   setFallbackGatewayContextResolver(() => gatewayRequestContext);
 
-  // Bind the durable session-input runtime before plugin services start. Its
-  // per-chat queue survives restarts; the late-bound subagent runtime supplies
-  // the ordinary queued-turn fallback when no active run can be steered.
-  clearGatewaySessionInputRuntime();
-  sessionInputService = minimalTestGateway
-    ? null
-    : createGatewaySessionInputDeliveryService({
-        subagent: createPluginRuntime({ allowGatewaySubagentBinding: true }).subagent,
-        logger: logSessionInput,
-        beforeRunTurn: registerGatewayRestartRecoveryRun,
-      });
+  // Bind and start the already-constructed durable queue only after the gateway
+  // request context exists. Its per-chat queue survives restarts; the late-bound
+  // subagent runtime supplies the ordinary queued-turn fallback.
   if (sessionInputService) {
-    setGatewaySessionInputRuntime({
-      deliver: async (params) => sessionInputService.deliver(params),
+    setGatewaySessionInputRuntime(createGatewayBoundSessionInputRuntime(sessionInputService));
+    const restartRecovery = await recoverInterruptedRuns({
+      deliver: (params) => sessionInputService.deliver(params),
+      deliverWithRunAuthority: (params, runAuthority) =>
+        sessionInputService.deliverWithRunAuthority(params, runAuthority),
     });
-    const restartRecovery = await recoverInterruptedRuns((params) =>
-      sessionInputService.deliver(params),
-    );
     if (restartRecovery.found > 0) {
       logSessionInput.info(
         `gateway restart recovery: found=${restartRecovery.found} queued=${restartRecovery.queued} alreadyOwned=${restartRecovery.alreadyOwned} suppressed=${restartRecovery.suppressed} failed=${restartRecovery.failed}`,

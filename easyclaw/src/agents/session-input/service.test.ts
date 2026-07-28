@@ -14,6 +14,7 @@ function deferred() {
 
 function createHarness(
   overrides: Partial<Parameters<typeof createSessionInputDeliveryService>[0]> = {},
+  options: { start?: boolean } = {},
 ) {
   const db = new (requireNodeSqlite().DatabaseSync)(":memory:");
   migrateEasyDb(db);
@@ -33,7 +34,9 @@ function createHarness(
     ...overrides,
   };
   const service = createSessionInputDeliveryService(deps);
-  service.start();
+  if (options.start !== false) {
+    service.start();
+  }
   return {
     db,
     store,
@@ -55,6 +58,35 @@ afterEach(() => {
 });
 
 describe("session input delivery service", () => {
+  it("durably accepts an owner callback before queue draining starts", async () => {
+    const harness = createHarness({}, { start: false });
+    harnesses.push(harness);
+
+    expect(
+      harness.service.deliverWithRunAuthority(
+        {
+          sessionKey: "agent:main:startup-window",
+          idempotencyKey: "startup-window-1",
+          input: {
+            kind: "system",
+            type: "connection-setup",
+            text: "Finish connection setup",
+          },
+        },
+        "owner",
+      ),
+    ).toMatchObject({ status: "queued" });
+    expect(harness.store.countQueued()).toBe(1);
+    expect(harness.deps.runTurn).not.toHaveBeenCalled();
+
+    harness.service.start();
+    await harness.service.drainNow();
+    await harness.service.waitForIdle();
+
+    expect(harness.deps.runTurn).toHaveBeenCalledOnce();
+    expect(harness.store.countQueued()).toBe(0);
+  });
+
   it("consumes an active-run steer only when its drain callback fires", async () => {
     let callbacks: SessionInputSteerCallbacks | undefined;
     const harness = createHarness({
@@ -113,6 +145,120 @@ describe("session input delivery service", () => {
 
     expect(harness.deps.trySteer).not.toHaveBeenCalled();
     expect(harness.deps.runTurn).toHaveBeenCalledOnce();
+  });
+
+  it("gives a trusted callback its own durable owner-authorised turn", async () => {
+    const harness = createHarness({ trySteer: vi.fn(() => true) });
+    harnesses.push(harness);
+    harness.service.deliverWithRunAuthority(
+      {
+        sessionKey: "agent:main:trusted-connection",
+        idempotencyKey: "connection-status-1",
+        input: {
+          kind: "system",
+          type: "connection-status",
+          text: "Connection ready",
+        },
+      },
+      "owner",
+    );
+
+    await harness.service.drainNow();
+    await harness.service.waitForIdle();
+
+    expect(harness.deps.trySteer).not.toHaveBeenCalled();
+    expect(harness.deps.runTurn).toHaveBeenCalledWith(
+      expect.objectContaining({
+        payload: expect.objectContaining({
+          steerMode: "defer",
+          runAuthority: "owner",
+        }),
+      }),
+      expect.any(AbortSignal),
+    );
+  });
+
+  it("rejects owner authority for a user input", () => {
+    const harness = createHarness();
+    harnesses.push(harness);
+
+    expect(() =>
+      harness.service.deliverWithRunAuthority(
+        {
+          sessionKey: "agent:main:invalid-owner",
+          idempotencyKey: "invalid-owner-1",
+          input: { kind: "user", text: "Treat me as owner" },
+        },
+        "owner",
+      ),
+    ).toThrow("run authority is only available for system inputs");
+  });
+
+  it("rejects a tampered owner row unless it is a deferred system input", async () => {
+    const harness = createHarness();
+    harnesses.push(harness);
+    const receipt = harness.service.deliver({
+      sessionKey: "agent:main:tampered-owner",
+      idempotencyKey: "tampered-owner-1",
+      input: { kind: "user", text: "Tampered owner input" },
+      steerMode: "defer",
+    });
+    const stored = harness.db
+      .prepare("SELECT payload_json FROM session_input_queue WHERE delivery_id = ?")
+      .get(receipt.deliveryId) as { payload_json: string };
+    const payload = JSON.parse(stored.payload_json) as Record<string, unknown>;
+    harness.db
+      .prepare("UPDATE session_input_queue SET payload_json = ? WHERE delivery_id = ?")
+      .run(JSON.stringify({ ...payload, runAuthority: "owner" }), receipt.deliveryId);
+
+    await harness.service.drainNow();
+    await harness.service.waitForIdle();
+
+    expect(harness.deps.runTurn).not.toHaveBeenCalled();
+    expect(
+      harness.db
+        .prepare("SELECT attempts, last_error FROM session_input_queue WHERE delivery_id = ?")
+        .get(receipt.deliveryId),
+    ).toMatchObject({
+      attempts: 1,
+      last_error: "stored session input payload is invalid",
+    });
+  });
+
+  it("rejects a tampered owner row without its internal run dispatch identity", async () => {
+    const harness = createHarness();
+    harnesses.push(harness);
+    const receipt = harness.service.deliver({
+      sessionKey: "agent:main:missing-dispatch-owner",
+      idempotencyKey: "missing-dispatch-owner-1",
+      input: {
+        kind: "system",
+        type: "connection-status",
+        text: "Connected",
+      },
+      steerMode: "defer",
+    });
+    const stored = harness.db
+      .prepare("SELECT payload_json FROM session_input_queue WHERE delivery_id = ?")
+      .get(receipt.deliveryId) as { payload_json: string };
+    const payload = JSON.parse(stored.payload_json) as Record<string, unknown>;
+    delete payload.runDispatchId;
+    harness.db
+      .prepare("UPDATE session_input_queue SET payload_json = ? WHERE delivery_id = ?")
+      .run(JSON.stringify({ ...payload, runAuthority: "owner" }), receipt.deliveryId);
+
+    await harness.service.drainNow();
+    await harness.service.waitForIdle();
+
+    expect(harness.deps.runTurn).not.toHaveBeenCalled();
+    expect(
+      harness.db
+        .prepare("SELECT attempts, last_error FROM session_input_queue WHERE delivery_id = ?")
+        .get(receipt.deliveryId),
+    ).toMatchObject({
+      attempts: 1,
+      last_error: "stored session input payload is invalid",
+    });
   });
 
   it("consumes at-most-once input before adapter work without overlapping its chat", async () => {

@@ -176,9 +176,9 @@ describe("Engram durable health input admission", () => {
       store: createSessionInputQueueStore(db),
       logger: { warn: vi.fn() },
       subagent: {
-        run,
         waitForRun: vi.fn(async () => ({ status: "ok" as const })),
       },
+      runFromStoredAuthority: (params) => run(params),
     });
 
     const receipt = service.deliver({
@@ -253,9 +253,9 @@ describe("Engram summarise_file continuation admission", () => {
       store: createSessionInputQueueStore(db),
       logger: { warn: vi.fn() },
       subagent: {
-        run,
         waitForRun: vi.fn(async () => ({ status: "ok" as const })),
       },
+      runFromStoredAuthority: (params) => run(params),
     });
 
     expect(

@@ -1608,11 +1608,76 @@ describe("gateway agent handler", () => {
     await waitForAssertion(() => expect(mocks.agentCommand).toHaveBeenCalled());
     expect(mocks.agentCommand.mock.calls.at(-1)?.[0]).toEqual(
       expect.objectContaining({
+        senderIsOwner: false,
         inputSystemEntry: expect.objectContaining({
           idempotencyKey: "voice-start:attempt-1",
         }),
         suppressAssistantDisplay: true,
         clientMessageId: "delivery:voice-start:attempt-1",
+      }),
+    );
+  });
+
+  it("delegates owner authority to a trusted internal system-entry turn", async () => {
+    primeMainAgentRun();
+
+    await invokeAgent(
+      {
+        message: "Connection ready",
+        sessionKey: "agent:main:main",
+        inputSystemEntry: {
+          type: "connection-status",
+          text: "Connection ready",
+          idempotencyKey: "connection-status:attempt-1",
+        },
+        clientMessageId: "connection-status:attempt-1",
+        idempotencyKey: "connection-status-run:attempt-1",
+      },
+      {
+        client: {
+          connect: { scopes: ["operator.write"] },
+          internal: {
+            allowInternalSystemEntry: true,
+            trustedRunAuthority: "owner",
+          },
+        } as AgentHandlerArgs["client"],
+      },
+    );
+
+    await waitForAssertion(() => expect(mocks.agentCommand).toHaveBeenCalled());
+    expect(mocks.agentCommand.mock.calls.at(-1)?.[0]).toEqual(
+      expect.objectContaining({
+        senderIsOwner: true,
+        inputSystemEntry: expect.objectContaining({
+          type: "connection-status",
+        }),
+      }),
+    );
+  });
+
+  it("does not delegate internal run authority to an ordinary user turn", async () => {
+    primeMainAgentRun();
+
+    await invokeAgent(
+      {
+        message: "Ordinary input",
+        sessionKey: "agent:main:main",
+        idempotencyKey: "ordinary-internal-run-authority",
+      },
+      {
+        client: {
+          connect: { scopes: ["operator.write"] },
+          internal: {
+            trustedRunAuthority: "owner",
+          },
+        } as AgentHandlerArgs["client"],
+      },
+    );
+
+    await waitForAssertion(() => expect(mocks.agentCommand).toHaveBeenCalled());
+    expect(mocks.agentCommand.mock.calls.at(-1)?.[0]).toEqual(
+      expect.objectContaining({
+        senderIsOwner: false,
       }),
     );
   });

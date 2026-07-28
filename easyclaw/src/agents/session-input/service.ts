@@ -2,11 +2,13 @@ import { randomUUID } from "node:crypto";
 import { SYSTEM_ENTRY_TYPE_VALUES, SYSTEM_SEVERITY_VALUES } from "../../sessions/system-entry.js";
 import { normalizeTeamChatRunContext } from "../../sessions/team-chat.js";
 import type { SessionInputQueueStore } from "./store.js";
+import { hasTrustedOwnerRunAuthority } from "./types.js";
 import type {
   DeliverSessionInputParams,
   DeliverSessionInputResult,
   QueuedSessionInput,
   SessionInput,
+  SessionInputRunAuthority,
   StoredSessionInputPayload,
 } from "./types.js";
 
@@ -204,10 +206,13 @@ function validateStoredPayload(payload: unknown): payload is StoredSessionInputP
     return false;
   }
   return (
+    (payload.runDispatchId === undefined ||
+      (typeof payload.runDispatchId === "string" && payload.runDispatchId.trim().length > 0)) &&
     (payload.steerMode === undefined ||
       payload.steerMode === "allow" ||
       payload.steerMode === "defer") &&
-    (payload.consumeOnClaim === undefined || payload.consumeOnClaim === true)
+    (payload.consumeOnClaim === undefined || payload.consumeOnClaim === true) &&
+    (payload.runAuthority === undefined || hasTrustedOwnerRunAuthority(payload))
   );
 }
 
@@ -264,6 +269,31 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
   const heartbeatTimers = new Map<string, NodeJS.Timeout>();
   const deliveryControllers = new Map<string, AbortController>();
   const inFlightSessions = new Set<string>();
+
+  const deliver = (
+    params: DeliverSessionInputParams,
+    runAuthority?: SessionInputRunAuthority,
+  ): DeliverSessionInputResult => {
+    if (runAuthority && params.input.kind !== "system") {
+      throw new Error("session input run authority is only available for system inputs");
+    }
+    const normalized = normalizeDelivery(
+      runAuthority
+        ? {
+            ...params,
+            // Authority cannot be added to an already-running turn. Give the
+            // trusted callback its own queued turn so the stamp is effective.
+            steerMode: "defer",
+          }
+        : params,
+    );
+    const result = deps.store.enqueue(normalized, {
+      now: now(),
+      ...(runAuthority ? { runAuthority } : {}),
+    });
+    if (result.status === "queued" || result.status === "duplicate") kick();
+    return result;
+  };
 
   const finish = (item: QueuedSessionInput, outcome: "processed" | "dropped"): void => {
     if (item.consumedOnClaim) {
@@ -490,9 +520,15 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
 
   return {
     deliver(params: DeliverSessionInputParams): DeliverSessionInputResult {
-      const result = deps.store.enqueue(normalizeDelivery(params), { now: now() });
-      if (result.status === "queued" || result.status === "duplicate") kick();
-      return result;
+      return deliver(params);
+    },
+
+    /** Gateway-only authority seam. Public runtime delivery never calls this method. */
+    deliverWithRunAuthority(
+      params: DeliverSessionInputParams,
+      runAuthority: SessionInputRunAuthority,
+    ): DeliverSessionInputResult {
+      return deliver(params, runAuthority);
     },
 
     start(): void {

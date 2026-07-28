@@ -9,9 +9,9 @@
 
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
+import ts from "typescript";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
-  cleanupJob,
   createTestContext,
   expectToolCalled,
   expectToolNotCalled,
@@ -26,17 +26,33 @@ import { permanentlyDeleteTestChats } from "./helpers/chat-trash.js";
 const ADAPTER_ID = "easy-test-service";
 const CAPABILITY = "scheduler";
 const RECEIVER_URL_ENV = "EASY_TEST_CONNECTION_RECEIVER_URL";
-const RECEIVER_ORIGIN = (() => {
+const RECEIVER_CONFIG = (() => {
   const configured = process.env[RECEIVER_URL_ENV]?.trim();
-  if (!configured) return "";
+  if (!configured) return undefined;
   try {
     const parsed = new URL(configured);
-    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") throw new Error();
-    return parsed.toString().replace(/\/+$/u, "");
+    const port = Number(parsed.port);
+    if (
+      parsed.protocol !== "http:" ||
+      parsed.hostname !== "127.0.0.1" ||
+      !parsed.port ||
+      !Number.isSafeInteger(port) ||
+      port < 1 ||
+      port > 65_535 ||
+      parsed.username !== "" ||
+      parsed.password !== "" ||
+      parsed.pathname !== "/" ||
+      parsed.search !== "" ||
+      parsed.hash !== ""
+    ) {
+      throw new Error();
+    }
+    return { origin: parsed.origin, port };
   } catch {
-    throw new Error(`${RECEIVER_URL_ENV} must be a valid HTTP or HTTPS URL`);
+    throw new Error(`${RECEIVER_URL_ENV} must be an explicit http://127.0.0.1:<port>/ URL`);
   }
 })();
+const RECEIVER_ORIGIN = RECEIVER_CONFIG?.origin ?? "";
 const RECEIVER_CONTROL_URL = `${RECEIVER_ORIGIN}/control/state`;
 const API_PATH = "/api/v1/availability";
 const POLICY_PATH_PREFIX = "/api/v1/";
@@ -159,6 +175,23 @@ type FlowRun = {
   startedAt: string;
 };
 
+type HistoryPage = {
+  messages?: unknown[];
+  hasMore?: boolean;
+  oldestSeq?: number | null;
+};
+
+type JobRecord = {
+  id: string;
+  slug?: string;
+};
+
+type WorkspaceDirEntry = {
+  name: string;
+  path: string;
+  kind: "directory" | "file";
+};
+
 type ReceiverState = {
   ok: boolean;
   oauth: {
@@ -200,7 +233,9 @@ let clientId = "";
 let clientSecret = "";
 let workspaceId = "";
 let flowName = "";
+let jobSlug = "";
 let canonicalSessionKey = "";
+let acceptedBuildId = "";
 let credentialRef: VaultRef | undefined;
 let connectionRef: ConnectionRef | undefined;
 const jobIds = new Set<string>();
@@ -210,6 +245,13 @@ function requiredEnvironment(name: string): string {
   const value = process.env[name]?.trim();
   if (!value) throw new Error(`${name} is required for the generic connection live E2E`);
   return value;
+}
+
+function requiredReceiverPort(): number {
+  if (!RECEIVER_CONFIG) {
+    throw new Error(`${RECEIVER_URL_ENV} is required for the generic connection live E2E`);
+  }
+  return RECEIVER_CONFIG.port;
 }
 
 function isRecord(value: unknown): value is JsonRecord {
@@ -302,29 +344,154 @@ function findConnectionRef(value: unknown): ConnectionRef | undefined {
   return found;
 }
 
-function rootToolEvents(trace: Trace, toolName: string, type: TraceEvent["type"]): TraceEvent[] {
-  return trace.events.filter((event) => event.type === type && event.toolName === toolName);
+function runToolEvents(
+  trace: Trace,
+  runId: string,
+  toolName: string,
+  type: TraceEvent["type"],
+): TraceEvent[] {
+  return trace.events.filter(
+    (event) => event.runId === runId && event.type === type && event.toolName === toolName,
+  );
 }
 
-function toolCompleted(trace: Trace, toolName: string): boolean {
-  let callIndex = -1;
-  for (let index = trace.events.length - 1; index >= 0; index -= 1) {
-    const event = trace.events[index];
-    if (event.type === "tool_call" && event.toolName === toolName) {
-      callIndex = index;
-      break;
-    }
+function directNamedString(value: unknown, names: readonly string[]): string | undefined {
+  if (!isRecord(value)) return undefined;
+  for (const name of names) {
+    const candidate = value[name];
+    if (typeof candidate === "string" && candidate.trim()) return candidate.trim();
   }
+  return undefined;
+}
+
+function traceToolCallId(event: TraceEvent): string | undefined {
+  const raw = isRecord(event.raw) ? event.raw : undefined;
+  const data = isRecord(raw?.data) ? raw.data : undefined;
+  const payload = isRecord(raw?.payload) ? raw.payload : undefined;
   return (
-    callIndex >= 0 &&
-    trace.events.slice(callIndex + 1).some((event) => event.type === "lifecycle:end")
+    directNamedString(data, ["toolCallId", "tool_call_id", "callId", "call_id"]) ??
+    directNamedString(payload, ["toolCallId", "tool_call_id", "callId", "call_id"]) ??
+    directNamedString(raw, ["toolCallId", "tool_call_id", "callId", "call_id"])
+  );
+}
+
+function requireToolCallId(call: TraceEvent): string {
+  const callId = traceToolCallId(call);
+  if (!callId) {
+    throw new Error(`The ${call.toolName ?? "unknown"} tool call had no exact toolCallId`);
+  }
+  return callId;
+}
+
+function assertNoClientSecret(value: unknown, label: string): void {
+  const serialised = JSON.stringify(value);
+  if (clientSecret && serialised?.includes(clientSecret)) {
+    throw new Error(`The runtime-only receiver client secret leaked into ${label}`);
+  }
+}
+
+function streamedResultsForCall(trace: Trace, call: TraceEvent): TraceEvent[] {
+  const callId = requireToolCallId(call);
+  if (!call.runId) throw new Error(`The ${call.toolName ?? "unknown"} tool call had no runId`);
+  return trace.events.filter(
+    (event) =>
+      event.runId === call.runId &&
+      event.type === "tool_result" &&
+      event.toolName === call.toolName &&
+      traceToolCallId(event) === callId,
+  );
+}
+
+async function findPersistedMessageOnce(
+  matches: (entry: JsonRecord) => boolean,
+  exceededLabel: string,
+): Promise<JsonRecord | undefined> {
+  let before: number | undefined;
+  for (let pageNumber = 0; pageNumber < 50; pageNumber += 1) {
+    const page = await ctx.client.request<HistoryPage>("chat.history.page", {
+      sessionKey: canonicalSessionKey,
+      limit: 100,
+      ...(before === undefined ? {} : { before }),
+    });
+    assertNoClientSecret(page, "recovered chat history");
+
+    const persisted = [...(page.messages ?? [])]
+      .reverse()
+      .find((entry): entry is JsonRecord => isRecord(entry) && matches(entry));
+    if (persisted) return persisted;
+    if (!page.hasMore) return undefined;
+    if (
+      typeof page.oldestSeq !== "number" ||
+      !Number.isFinite(page.oldestSeq) ||
+      page.oldestSeq <= 0 ||
+      page.oldestSeq === before
+    ) {
+      throw new Error("Paginated chat history did not provide a valid earlier-page cursor");
+    }
+    before = page.oldestSeq;
+  }
+  throw new Error(`${exceededLabel} exceeded 50 paginated history pages`);
+}
+
+async function persistedResultForCallOnce(
+  toolName: string,
+  callId: string,
+): Promise<JsonRecord | undefined> {
+  return findPersistedMessageOnce((entry) => {
+    if (entry.role !== "toolResult") return false;
+    const entryToolName =
+      typeof entry.toolName === "string"
+        ? entry.toolName
+        : typeof entry.name === "string"
+          ? entry.name
+          : undefined;
+    return (
+      entryToolName === toolName &&
+      directNamedString(entry, ["toolCallId", "tool_call_id", "callId", "call_id"]) === callId
+    );
+  }, "Exact tool-result lookup");
+}
+
+async function resultPayloadsForCall(trace: Trace, call: TraceEvent): Promise<unknown[]> {
+  const callId = requireToolCallId(call);
+  const streamed = streamedResultsForCall(trace, call);
+  assertNoClientSecret(streamed, "streamed tool results");
+
+  const persisted = await pollUntil(
+    `Persisted ${call.toolName ?? "unknown"} result ${callId}`,
+    30_000,
+    () => persistedResultForCallOnce(call.toolName ?? "", callId),
+  );
+  return [...streamed, persisted];
+}
+
+function lifecycleBounds(trace: Trace, runId: string): { start: number; end: number } | undefined {
+  const start = trace.events.findIndex(
+    (event) => event.runId === runId && event.type === "lifecycle:start",
+  );
+  if (start < 0) return undefined;
+  const relativeEnd = trace.events
+    .slice(start + 1)
+    .findIndex((event) => event.runId === runId && event.type === "lifecycle:end");
+  if (relativeEnd < 0) return undefined;
+  return { start, end: start + 1 + relativeEnd };
+}
+
+function toolCompleted(trace: Trace, toolName: string, runId: string): boolean {
+  const bounds = lifecycleBounds(trace, runId);
+  if (!bounds) return false;
+  return trace.events.some(
+    (event, index) =>
+      index > bounds.start &&
+      index < bounds.end &&
+      event.runId === runId &&
+      event.type === "tool_call" &&
+      event.toolName === toolName,
   );
 }
 
 function recordTrace(trace: Trace): Trace {
-  if (clientSecret && JSON.stringify(trace).includes(clientSecret)) {
-    throw new Error("The runtime-only receiver client secret leaked into an agent trace");
-  }
+  assertNoClientSecret(trace, "an agent trace");
   collectedTraces.push(trace);
   return trace;
 }
@@ -351,18 +518,116 @@ async function pollUntil<T>(
 
 async function waitForToolTurn(
   toolName: string,
+  runId: string,
   timeoutMs = AGENT_TURN_TIMEOUT_MS,
 ): Promise<Trace> {
   return recordTrace(
-    await pollUntil(`Agent turn containing ${toolName}`, timeoutMs, () => {
+    await pollUntil(`Agent run ${runId} containing ${toolName}`, timeoutMs, () => {
       const trace = ctx.collector.getTrace();
-      return trace && toolCompleted(trace, toolName) ? trace : undefined;
+      return trace && toolCompleted(trace, toolName, runId) ? trace : undefined;
     }),
   );
 }
 
-function promptFromTrace(trace: Trace, requiredFieldId: string): PromptTurn {
-  const promptCalls = rootToolEvents(trace, "user_prompt", "tool_call");
+async function waitForTurnEnd(runId: string, timeoutMs = AGENT_TURN_TIMEOUT_MS): Promise<Trace> {
+  return recordTrace(
+    await pollUntil(`Agent run ${runId} completion`, timeoutMs, () => {
+      const trace = ctx.collector.getTrace();
+      return trace && lifecycleBounds(trace, runId) ? trace : undefined;
+    }),
+  );
+}
+
+async function waitForCallbackStatus(
+  connectionId: string,
+  expectedConnectionRefId: string,
+): Promise<{ trace: Trace; call: TraceEvent; runId: string }> {
+  const matched = await pollUntil(
+    "OAuth callback run with correlated connections status",
+    AGENT_TURN_TIMEOUT_MS,
+    () => {
+      const trace = ctx.collector.getTrace();
+      if (!trace) return undefined;
+      for (const call of trace.events) {
+        if (
+          call.type !== "tool_call" ||
+          call.toolName !== "connections" ||
+          call.toolArgs?.action !== "status" ||
+          !call.runId
+        ) {
+          continue;
+        }
+        const suppliedConnectionRef = findConnectionRef(call.toolArgs);
+        const suppliedCredentialRef = isRecord(call.toolArgs?.credentialRef)
+          ? call.toolArgs.credentialRef
+          : undefined;
+        if ((call.toolArgs?.adapter ?? suppliedConnectionRef?.adapter) !== ADAPTER_ID) continue;
+        const targetsExpectedConnection =
+          call.toolArgs.connectionId === connectionId ||
+          suppliedConnectionRef?.id === expectedConnectionRefId ||
+          suppliedCredentialRef?.id === expectedConnectionRefId;
+        if (!targetsExpectedConnection || !toolCompleted(trace, "connections", call.runId))
+          continue;
+        return { trace, call, runId: call.runId };
+      }
+      return undefined;
+    },
+  );
+  recordTrace(matched.trace);
+  return matched;
+}
+
+function persistedHistorySequence(entry: unknown, label: string): number {
+  if (!isRecord(entry) || !isRecord(entry.__openclaw)) {
+    throw new Error(`${label} had no durable transcript metadata`);
+  }
+  const sequence = entry.__openclaw.seq;
+  if (typeof sequence !== "number" || !Number.isSafeInteger(sequence) || sequence <= 0) {
+    throw new Error(`${label} had no valid durable transcript sequence`);
+  }
+  return sequence;
+}
+
+async function waitForDurableConnectionStatusEntry(
+  connectionId: string,
+  expectedConnectionRef: ConnectionRef,
+): Promise<JsonRecord> {
+  const idempotencyKey = `${ADAPTER_ID}:${connectionId}:connected`;
+  return pollUntil(`Durable typed connection-status entry ${idempotencyKey}`, 30_000, () =>
+    findPersistedMessageOnce((entry) => {
+      const transcriptMeta = isRecord(entry.__openclaw) ? entry.__openclaw : undefined;
+      const systemMeta = isRecord(transcriptMeta?.system)
+        ? transcriptMeta.system
+        : isRecord(entry.openclawSystem)
+          ? entry.openclawSystem
+          : undefined;
+      const data = isRecord(systemMeta?.data) ? systemMeta.data : undefined;
+      const provenance = isRecord(entry.provenance) ? entry.provenance : undefined;
+      const connection = findConnectionRef(data);
+      return (
+        entry.role === "user" &&
+        entry.idempotencyKey === idempotencyKey &&
+        provenance?.kind === "internal_system" &&
+        transcriptMeta?.kind === "system" &&
+        systemMeta?.type === "connection-status" &&
+        systemMeta?.rollupKey === `connection:${ADAPTER_ID}` &&
+        data?.adapter === ADAPTER_ID &&
+        data?.status === "connected" &&
+        connection?.source === expectedConnectionRef.source &&
+        connection?.provider === expectedConnectionRef.provider &&
+        connection?.adapter === expectedConnectionRef.adapter &&
+        connection?.id === expectedConnectionRef.id
+      );
+    }, "Exact durable connection-status lookup"),
+  );
+}
+
+async function promptFromTrace(
+  trace: Trace,
+  requiredFieldId: string,
+  runId: string,
+): Promise<PromptTurn> {
+  const promptCalls = runToolEvents(trace, runId, "user_prompt", "tool_call");
   const call = [...promptCalls].reverse().find((event) => {
     const fields = event.toolArgs?.fields;
     return (
@@ -374,13 +639,48 @@ function promptFromTrace(trace: Trace, requiredFieldId: string): PromptTurn {
     throw new Error(`The expected ${requiredFieldId} user_prompt field was not rendered`);
   }
 
-  const promptResults = rootToolEvents(trace, "user_prompt", "tool_result");
-  const promptId = findNamedString(promptResults, ["promptId"]);
-  if (!promptId) throw new Error("The user_prompt result did not return a prompt ID");
+  const callId = requireToolCallId(call);
+  const recovered = await pollUntil("Exactly correlated user prompt metadata", 30_000, async () => {
+    const streamed = streamedResultsForCall(trace, call);
+    const streamedPromptId = findNamedString(streamed, ["promptId"]);
+    if (streamedPromptId) return streamedPromptId;
 
-  const data = isRecord(call.raw?.data) ? call.raw.data : undefined;
-  const capturePromptId =
-    findNamedString(data, ["toolCallId", "tool_call_id", "callId", "id"]) ?? promptId;
+    const persisted = await persistedResultForCallOnce("user_prompt", callId);
+    const persistedPromptId = findNamedString(persisted, ["promptId"]);
+    if (persistedPromptId) return persistedPromptId;
+
+    const response = await ctx.client.request<{
+      activity?: {
+        prompt?: {
+          toolName?: string;
+          toolCallId?: string;
+          promptId?: string;
+          status?: string;
+        };
+      } | null;
+      sessionActivity?: {
+        prompt?: {
+          toolName?: string;
+          toolCallId?: string;
+          promptId?: string;
+          status?: string;
+        };
+      } | null;
+    }>("chat.activity", { sessionKey: canonicalSessionKey });
+    assertNoClientSecret(response, "recovered chat activity");
+    const activePrompt = (response.sessionActivity ?? response.activity)?.prompt;
+    const activeCallId = activePrompt?.toolCallId ?? activePrompt?.promptId;
+    if (
+      activePrompt?.toolName !== "user_prompt" ||
+      activePrompt.status !== "waiting" ||
+      !activePrompt.promptId ||
+      activeCallId !== callId
+    ) {
+      return undefined;
+    }
+    return activePrompt.promptId;
+  });
+
   const fields = call.toolArgs.fields.filter(isRecord).map((field) => ({
     type: String(field.type ?? ""),
     id: String(field.id ?? ""),
@@ -408,7 +708,14 @@ function promptFromTrace(trace: Trace, requiredFieldId: string): PromptTurn {
         }
       : undefined,
   }));
-  return { promptId, capturePromptId, fields };
+  return { promptId: recovered, capturePromptId: callId, fields };
+}
+
+async function sendTrackedMessage(sessionKey: string, message: string): Promise<string> {
+  const sent = await ctx.client.sendMessage(sessionKey, message);
+  const runId = isRecord(sent) ? directNamedString(sent, ["runId"]) : undefined;
+  if (!runId) throw new Error("chat.send returned no runId for exact lifecycle correlation");
+  return runId;
 }
 
 async function sendPromptResponse(
@@ -417,13 +724,13 @@ async function sendPromptResponse(
   answers: JsonRecord,
   readableText: string,
   persisted?: Record<string, unknown>,
-): Promise<void> {
+): Promise<string> {
   const payload = {
     skipped: false,
     answers,
     ...(persisted ? { persisted } : {}),
   };
-  await ctx.client.sendMessage(
+  return sendTrackedMessage(
     sessionKey,
     `${readableText}\n\n<!-- user_prompt_response:${prompt.promptId} ${JSON.stringify(payload)} -->`,
   );
@@ -546,6 +853,8 @@ async function waitForPendingUseRequest(itemId: string): Promise<VaultUseRequest
     return response.requests?.find(
       (request) =>
         request.itemId === itemId &&
+        request.projectId === projectId &&
+        request.principalId === `flow:${workspaceId}:${flowName}` &&
         request.consumer === ADAPTER_ID &&
         request.policy.pathPrefixes?.includes(POLICY_PATH_PREFIX),
     );
@@ -586,26 +895,400 @@ async function readWorkspaceFile(path: string): Promise<string> {
   return result.content;
 }
 
-async function cleanupFlowRuns(): Promise<void> {
-  if (!workspaceId || !flowName) return;
-  const response = await ctx.client.request<{ runs: FlowRun[] }>("flow.runs.list", {
-    workspaceId,
-    flowName,
+function runtimeCredentialsCall(
+  expression: ts.Expression | undefined,
+): ts.CallExpression | undefined {
+  if (!expression || !ts.isCallExpression(expression)) return undefined;
+  const method = expression.expression;
+  if (
+    !ts.isPropertyAccessExpression(method) ||
+    (method.name.text !== "use" && method.name.text !== "request")
+  ) {
+    return undefined;
+  }
+  const credentials = method.expression; // secret-scan-ok: TypeScript AST node, not credential material
+  if (
+    !ts.isPropertyAccessExpression(credentials) ||
+    credentials.name.text !== "credentials" ||
+    !ts.isIdentifier(credentials.expression) ||
+    credentials.expression.text !== "rt"
+  ) {
+    return undefined;
+  }
+  return expression;
+}
+
+function directFunctionBodyStatement(
+  node: ts.Node,
+): { block: ts.Block; statement: ts.Statement } | undefined {
+  let current = node;
+  while (current.parent && !ts.isBlock(current.parent)) current = current.parent;
+  if (!current.parent || !ts.isBlock(current.parent)) return undefined;
+  const block = current.parent;
+  const statement = block.statements.find((candidate) => candidate === current);
+  if (!statement) return undefined;
+  const owner = block.parent;
+  if (
+    !ts.isFunctionDeclaration(owner) &&
+    !ts.isFunctionExpression(owner) &&
+    !ts.isArrowFunction(owner) &&
+    !ts.isMethodDeclaration(owner)
+  ) {
+    return undefined;
+  }
+  return { block, statement };
+}
+
+function joinedRequestAwait(node: ts.AwaitExpression): ts.ArrayLiteralExpression | undefined {
+  const call = node.expression;
+  if (!ts.isCallExpression(call) || call.arguments.length !== 1) return undefined;
+  const method = call.expression;
+  if (
+    !ts.isPropertyAccessExpression(method) ||
+    !ts.isIdentifier(method.expression) ||
+    method.expression.text !== "Promise" ||
+    method.name.text !== "all"
+  ) {
+    return undefined;
+  }
+  const requests = call.arguments[0];
+  if (
+    !ts.isArrayLiteralExpression(requests) ||
+    requests.elements.length !== 2 ||
+    !ts.isIdentifier(requests.elements[0]) ||
+    requests.elements[0].text !== "firstRequest" ||
+    !ts.isIdentifier(requests.elements[1]) ||
+    requests.elements[1].text !== "secondRequest"
+  ) {
+    return undefined;
+  }
+  return requests;
+}
+
+function assertConcurrentRequestShape(artifactSource: string): void {
+  const sourceFile = ts.createSourceFile(
+    "artifact.mjs",
+    artifactSource,
+    ts.ScriptTarget.Latest,
+    true,
+    ts.ScriptKind.JS,
+  );
+  const parseDiagnostics = (
+    sourceFile as ts.SourceFile & { parseDiagnostics?: readonly ts.Diagnostic[] }
+  ).parseDiagnostics;
+  if (parseDiagnostics && parseDiagnostics.length > 0) {
+    throw new Error("Generated artifact could not be parsed for concurrency verification");
+  }
+
+  const declarations = new Map<string, ts.VariableDeclaration[]>();
+  const joins: Array<{ awaitExpression: ts.AwaitExpression; requests: ts.ArrayLiteralExpression }> =
+    [];
+  const visit = (node: ts.Node): void => {
+    if (
+      ts.isVariableDeclaration(node) &&
+      ts.isIdentifier(node.name) &&
+      (node.name.text === "firstRequest" || node.name.text === "secondRequest")
+    ) {
+      const matches = declarations.get(node.name.text) ?? [];
+      matches.push(node);
+      declarations.set(node.name.text, matches);
+    }
+    if (ts.isAwaitExpression(node)) {
+      const requests = joinedRequestAwait(node);
+      if (requests) joins.push({ awaitExpression: node, requests });
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(sourceFile);
+
+  const firstDeclarations = declarations.get("firstRequest") ?? [];
+  const secondDeclarations = declarations.get("secondRequest") ?? [];
+  if (firstDeclarations.length !== 1 || secondDeclarations.length !== 1 || joins.length !== 1) {
+    throw new Error(
+      "Generated artifact must contain exactly one firstRequest, one secondRequest and one joined Promise.all await",
+    );
+  }
+
+  const firstDeclaration = firstDeclarations[0]!;
+  const secondDeclaration = secondDeclarations[0]!;
+  const join = joins[0]!;
+  const firstCall = runtimeCredentialsCall(firstDeclaration.initializer);
+  const secondCall = runtimeCredentialsCall(secondDeclaration.initializer);
+  if (!firstCall || !secondCall) {
+    throw new Error(
+      "Generated artifact request variables must directly call rt.credentials.use or request",
+    );
+  }
+  if (
+    !ts.isVariableDeclarationList(firstDeclaration.parent) ||
+    !ts.isVariableDeclarationList(secondDeclaration.parent) ||
+    (firstDeclaration.parent.flags & ts.NodeFlags.Const) === 0 ||
+    (secondDeclaration.parent.flags & ts.NodeFlags.Const) === 0
+  ) {
+    throw new Error("Generated artifact request promises must be immutable const declarations");
+  }
+
+  const firstLocation = directFunctionBodyStatement(firstDeclaration);
+  const secondLocation = directFunctionBodyStatement(secondDeclaration);
+  const joinLocation = directFunctionBodyStatement(join.awaitExpression);
+  if (
+    !firstLocation ||
+    !secondLocation ||
+    !joinLocation ||
+    firstLocation.block !== secondLocation.block ||
+    firstLocation.block !== joinLocation.block
+  ) {
+    throw new Error(
+      "Generated artifact request creation and joined await must be direct statements in one function body",
+    );
+  }
+  const joinIsDirect =
+    (ts.isExpressionStatement(joinLocation.statement) &&
+      joinLocation.statement.expression === join.awaitExpression) ||
+    (ts.isVariableStatement(joinLocation.statement) &&
+      joinLocation.statement.declarationList.declarations.some(
+        (declaration) => declaration.initializer === join.awaitExpression,
+      ));
+  if (!joinIsDirect) {
+    throw new Error(
+      "Generated artifact Promise.all await must be an unconditional direct statement",
+    );
+  }
+
+  const statements = firstLocation.block.statements;
+  const firstIndex = statements.indexOf(firstLocation.statement);
+  const secondIndex = statements.indexOf(secondLocation.statement);
+  const joinIndex = statements.indexOf(joinLocation.statement);
+  if (!(firstIndex < secondIndex && secondIndex < joinIndex)) {
+    throw new Error("Generated artifact did not start both requests before their joined await");
+  }
+
+  const allowedRequestIdentifiers = new Set<ts.Node>([
+    firstDeclaration.name,
+    secondDeclaration.name,
+    join.requests.elements[0]!,
+    join.requests.elements[1]!,
+  ]);
+  const firstStart = firstLocation.statement.getStart(sourceFile);
+  const joinStart = join.awaitExpression.getStart(sourceFile);
+  let interveningAwait = false;
+  let prematureConsumption: string | undefined;
+  const inspectPreJoin = (node: ts.Node): void => {
+    const start = node.getStart(sourceFile);
+    if (
+      node !== join.awaitExpression &&
+      ts.isAwaitExpression(node) &&
+      start >= firstStart &&
+      start < joinStart
+    ) {
+      interveningAwait = true;
+    }
+    if (
+      ts.isIdentifier(node) &&
+      (node.text === "firstRequest" || node.text === "secondRequest") &&
+      start >= firstStart &&
+      start < joinStart &&
+      !allowedRequestIdentifiers.has(node)
+    ) {
+      prematureConsumption = node.text;
+    }
+    ts.forEachChild(node, inspectPreJoin);
+  };
+  inspectPreJoin(sourceFile);
+  if (interveningAwait) {
+    throw new Error(
+      "Generated artifact awaited work before both credential requests reached Promise.all",
+    );
+  }
+  if (prematureConsumption) {
+    throw new Error(`Generated artifact consumed ${prematureConsumption} before the joined await`);
+  }
+
+  expect(firstCall.getText(sourceFile)).toContain(":first");
+  expect(secondCall.getText(sourceFile)).toContain(":second");
+}
+
+async function listExactFixtureJobs(): Promise<JobRecord[]> {
+  if (!jobSlug || !projectId) return [];
+  const response = await ctx.client.request<{ jobs?: JobRecord[] }>("job.list", {
+    projectId,
+    search: jobSlug,
     limit: 100,
   });
-  for (const run of response.runs) {
-    if (run.status === "running" || run.status === "suspended" || run.status === "awaiting_child") {
+  return (response.jobs ?? []).filter((job) => job.slug === jobSlug);
+}
+
+async function cleanupJobs(): Promise<void> {
+  for (const job of await listExactFixtureJobs()) jobIds.add(job.id);
+  const failures: Error[] = [];
+  for (const jobId of jobIds) {
+    try {
+      await ctx.client.request("job.delete", { jobId });
+    } catch (error) {
+      failures.push(error instanceof Error ? error : new Error(String(error)));
+    }
+  }
+
+  const remaining = await listExactFixtureJobs();
+  if (remaining.length > 0) {
+    failures.push(new Error(`Scoped cleanup left ${remaining.length} exact compile job(s) behind`));
+  }
+  if (failures.length > 0) {
+    throw new AggregateError(failures, `${failures.length} exact job cleanup operation(s) failed`);
+  }
+}
+
+async function cleanupFlowRuns(): Promise<void> {
+  if (!workspaceId || !flowName) return;
+  await pollUntil("Fixture Flowdown runs becoming terminal", 30_000, async () => {
+    const response = await ctx.client.request<{ runs: FlowRun[] }>("flow.runs.list", {
+      workspaceId,
+      flowName,
+      projectId,
+      limit: 100,
+    });
+    const active = response.runs.filter(
+      (run) =>
+        run.status === "running" || run.status === "suspended" || run.status === "awaiting_child",
+    );
+    for (const run of active) {
       await ctx.client.request("flow.runs.stop", {
         runId: run.id,
         reason: "generic_connection_e2e_cleanup",
       });
     }
-  }
+    return active.length === 0 ? true : undefined;
+  });
   await ctx.client.request("flow.runs.clear", {
     workspaceId,
     flowName,
     status: ["completed", "failed", "stopped", "cancelled"],
   });
+  await pollUntil("Exact fixture Flowdown run cleanup", 30_000, async () => {
+    const response = await ctx.client.request<{ runs: FlowRun[] }>("flow.runs.list", {
+      workspaceId,
+      flowName,
+      projectId,
+      limit: 100,
+    });
+    return response.runs.length === 0 ? true : undefined;
+  });
+}
+
+function exactFixtureFlowRoot(): string {
+  if (!workspaceId || !/^generic-connection-e2e-\d+-[0-9a-f]{8}$/u.test(flowName)) {
+    throw new Error("Refusing flow cleanup outside the exact disposable E2E fixture");
+  }
+  return `flows/${flowName}`;
+}
+
+async function listWorkspaceDirectoryEntries(
+  path: string,
+  allowMissing: boolean,
+): Promise<WorkspaceDirEntry[]> {
+  const result = await ctx.client.invokeTool<
+    WorkspaceDirEntry[] | { error?: string; message?: string }
+  >(
+    "workspace_list_files",
+    {
+      workspaceId,
+      path,
+    },
+    canonicalSessionKey,
+  );
+  if (Array.isArray(result)) {
+    if (
+      !result.every(
+        (entry) =>
+          entry &&
+          typeof entry.name === "string" &&
+          typeof entry.path === "string" &&
+          (entry.kind === "directory" || entry.kind === "file"),
+      )
+    ) {
+      throw new Error(`Workspace listing returned invalid entries beneath ${path}`);
+    }
+    return result;
+  }
+  const message = typeof result.message === "string" ? result.message : "";
+  if (allowMissing && /(?:ENOENT|no such file|not found)/iu.test(message)) return [];
+  throw new Error(
+    `Could not enumerate exact fixture path ${path}: ${result.error ?? "unknown"} ${message}`.trim(),
+  );
+}
+
+async function collectExactFixtureFlowFiles(root: string): Promise<string[]> {
+  const directories = [root];
+  const visited = new Set<string>();
+  const files: string[] = [];
+  while (directories.length > 0) {
+    const directory = directories.shift()!;
+    if (visited.has(directory)) continue;
+    visited.add(directory);
+    const entries = await listWorkspaceDirectoryEntries(directory, directory === root);
+    for (const entry of entries) {
+      const entryPath = entry.path.replaceAll("\\", "/");
+      if (
+        entryPath !== entry.path ||
+        !entryPath.startsWith(`${root}/`) ||
+        entryPath.split("/").some((segment) => segment === "." || segment === "..")
+      ) {
+        throw new Error(`Refusing out-of-scope fixture cleanup path: ${entry.path}`);
+      }
+      if (entry.kind === "directory") directories.push(entryPath);
+      else files.push(entryPath);
+    }
+  }
+  return files;
+}
+
+async function cleanupExactFixtureFlowFiles(): Promise<void> {
+  if (!workspaceId || !flowName) return;
+  const root = exactFixtureFlowRoot();
+  const files = await collectExactFixtureFlowFiles(root);
+  const orderedFiles = files.sort((left, right) => right.length - left.length);
+  for (let offset = 0; offset < orderedFiles.length; offset += 8) {
+    await Promise.all(
+      orderedFiles.slice(offset, offset + 8).map(async (path) => {
+        const deleted = await ctx.client.invokeTool<{
+          deleted?: boolean;
+          path?: string;
+          error?: string;
+          message?: string;
+        }>(
+          "workspace_delete_file",
+          {
+            workspaceId,
+            path,
+          },
+          canonicalSessionKey,
+        );
+        if (deleted.deleted !== true || deleted.path !== path) {
+          throw new Error(
+            `Exact fixture file deletion was not verified for ${path}: ${deleted.error ?? "unknown"} ${deleted.message ?? ""}`.trim(),
+          );
+        }
+      }),
+    );
+  }
+  const remaining = await collectExactFixtureFlowFiles(root);
+  if (remaining.length > 0) {
+    throw new Error(`Scoped cleanup left ${remaining.length} exact generated flow file(s) behind`);
+  }
+}
+
+async function assertExpectedRetainedBuildHistory(): Promise<void> {
+  if (!acceptedBuildId) return;
+  const response = await ctx.client.request<{ build?: FlowBuild }>("flow.builds.get", {
+    buildId: acceptedBuildId,
+  });
+  if (
+    response.build?.id !== acceptedBuildId ||
+    response.build.workspaceId !== workspaceId ||
+    response.build.flowName !== flowName
+  ) {
+    throw new Error("The exact retained Flowdown build-history record was not verifiable");
+  }
 }
 
 async function cleanupVaultFixture(): Promise<void> {
@@ -639,6 +1322,20 @@ async function cleanupVaultFixture(): Promise<void> {
     }
   }
 
+  const remainingSessions = await vaultAdmin<{ sessions?: VaultUseSession[] }>({
+    action: "sessions",
+  });
+  if ((remainingSessions.sessions ?? []).some((session) => session.itemId === ref.id)) {
+    throw new Error("Scoped Vault cleanup left an exact use session behind");
+  }
+  const remainingBindings = await vaultAdmin<{ bindings?: VaultUseBinding[] }>({
+    action: "bindings",
+    ref,
+  });
+  if ((remainingBindings.bindings ?? []).some((binding) => !binding.revokedAt)) {
+    throw new Error("Scoped Vault cleanup left an active exact binding behind");
+  }
+
   await vaultAdmin({
     action: "delete",
     ref,
@@ -670,15 +1367,24 @@ afterAll(async () => {
   };
 
   await attempt(cleanupFlowRuns);
-  for (const jobId of jobIds) {
-    await attempt(async () => cleanupJob(ctx.client, jobId));
-  }
+  await attempt(cleanupJobs);
+  let fixtureFlowFilesCleaned = false;
+  await attempt(async () => {
+    await cleanupExactFixtureFlowFiles();
+    fixtureFlowFilesCleaned = true;
+  });
   await attempt(cleanupVaultFixture);
-  if (workspaceId) {
+  if (workspaceId && fixtureFlowFilesCleaned) {
     await attempt(async () => {
       await ctx.client.request("workspace.delete", { id: workspaceId });
+      const workspaces = await ctx.client.request<Array<{ id: string }>>("workspace.list", {});
+      if (workspaces.some((workspace) => workspace.id === workspaceId)) {
+        throw new Error("Scoped cleanup left the exact disposable workspace catalogue row behind");
+      }
     });
   }
+  // Build history has no exact-delete RPC. Verify the one retained row instead of using global retention cleanup.
+  await attempt(assertExpectedRetainedBuildHistory);
   if (canonicalSessionKey) {
     await attempt(async () => {
       await permanentlyDeleteTestChats(ctx.client, [canonicalSessionKey]);
@@ -695,12 +1401,79 @@ afterAll(async () => {
   }
 }, 180_000);
 
+describe("generated artifact concurrency proof", () => {
+  it("accepts two direct request promises joined by one Promise.all await", () => {
+    expect(() =>
+      assertConcurrentRequestShape(`
+        async function main() {
+          const firstRequest = rt.credentials.use("scheduler:first");
+          const secondRequest = rt.credentials.request("scheduler:second");
+          const [first, second] = await Promise.all([firstRequest, secondRequest]);
+          return [first, second];
+        }
+      `),
+    ).not.toThrow();
+  });
+
+  it.each([
+    [
+      "awaiting the first request before the join",
+      `
+        async function main() {
+          const firstRequest = rt.credentials.use("scheduler:first");
+          const secondRequest = rt.credentials.request("scheduler:second");
+          await firstRequest;
+          await Promise.all([firstRequest, secondRequest]);
+        }
+      `,
+    ],
+    [
+      "consuming a request through then before the join",
+      `
+        async function main() {
+          const firstRequest = rt.credentials.use("scheduler:first");
+          const secondRequest = rt.credentials.request("scheduler:second");
+          firstRequest.then(() => undefined);
+          await Promise.all([firstRequest, secondRequest]);
+        }
+      `,
+    ],
+    [
+      "hiding the expected shape in a comment",
+      `
+        async function main() {
+          // const firstRequest = rt.credentials.use("scheduler:first");
+          // const secondRequest = rt.credentials.request("scheduler:second");
+          // await Promise.all([firstRequest, secondRequest]);
+          return "not concurrent";
+        }
+      `,
+    ],
+    [
+      "declaring a duplicate request identifier",
+      `
+        async function main() {
+          const firstRequest = rt.credentials.use("scheduler:first");
+          const secondRequest = rt.credentials.request("scheduler:second");
+          await Promise.all([firstRequest, secondRequest]);
+        }
+        async function decoy() {
+          const firstRequest = rt.credentials.use("scheduler:first");
+          return firstRequest;
+        }
+      `,
+    ],
+  ])("rejects %s", (_label, artifactSource) => {
+    expect(() => assertConcurrentRequestShape(artifactSource)).toThrow();
+  });
+});
+
 describe.skipIf(!LIVE_ENABLED)("generic connection Flowdown live E2E", () => {
   it("connects, compiles, approves and queues two concurrent credential requests in one chat", async () => {
     const suffix = `${Date.now()}-${randomUUID().slice(0, 8)}`;
     flowName = `generic-connection-e2e-${suffix}`;
     const flowPath = `flows/${flowName}/FLOW.md`;
-    const jobSlug = `compile-${flowName}`;
+    jobSlug = `compile-${flowName}`;
     const sessionKey = `e2e:generic-connection-flowdown:${suffix}`;
     canonicalSessionKey = `agent:main:${sessionKey}`;
     const source = readFileSync(
@@ -726,34 +1499,79 @@ describe.skipIf(!LIVE_ENABLED)("generic connection Flowdown live E2E", () => {
     expect(indexed.session?.projectId).toBe(projectId);
 
     beginTrace();
-    await ctx.client.sendMessage(
+    const optionsRunId = await sendTrackedMessage(
       sessionKey,
       "[TEST MODE: the expected natural pause is the first catalogue setup form.] " +
         `Connect the catalogue adapter '${ADAPTER_ID}' through the normal generic connection workflow. ` +
         "Call connections catalogue first. Render only its first staged setup form through user_prompt exactly as returned, then stop. " +
-        "Do not choose an access level for me, do not ask for a secret in chat, and do not start the connection yet.",
+        "Do not choose an access level for me, do not ask for a secret in chat, and do not start the connection yet. " +
+        "After the later OAuth completion, its typed callback turn must itself call connections status and surface the stable connectionRef; do not wait for another user turn.",
     );
-    const optionsTrace = await waitForToolTurn("user_prompt");
+    const optionsTrace = await waitForToolTurn("user_prompt", optionsRunId);
     expectToolCalled(optionsTrace, "connections");
-    const catalogueCall = rootToolEvents(optionsTrace, "connections", "tool_call").find(
-      (event) => event.toolArgs?.action === "catalogue",
-    );
+    const catalogueCall = runToolEvents(
+      optionsTrace,
+      optionsRunId,
+      "connections",
+      "tool_call",
+    ).find((event) => event.toolArgs?.action === "catalogue");
     expect(catalogueCall?.toolArgs).toMatchObject({ action: "catalogue" });
-    const optionsPrompt = promptFromTrace(optionsTrace, "access");
+    const optionsPrompt = await promptFromTrace(optionsTrace, "access", optionsRunId);
     const accessField = optionsPrompt.fields.find((field) => field.id === "access");
     expect(accessField?.type).toBe("choice");
     expect(accessField?.options).toContainEqual(expect.objectContaining({ value: "readonly" }));
     expect(optionsPrompt.fields.some((field) => field.type === "secret")).toBe(false);
 
     beginTrace();
-    await sendPromptResponse(
+    const accessRunId = await sendPromptResponse(
       sessionKey,
       optionsPrompt,
       { access: "readonly" },
       `**${accessField?.label ?? "Access"}:** Read only`,
     );
-    const credentialPromptTrace = await waitForToolTurn("user_prompt");
-    const credentialPrompt = promptFromTrace(credentialPromptTrace, "credentialRef");
+    let credentialPromptTrace = await waitForTurnEnd(accessRunId);
+    let credentialPromptRunId = accessRunId;
+    const accessRunPromptCalls = runToolEvents(
+      credentialPromptTrace,
+      accessRunId,
+      "user_prompt",
+      "tool_call",
+    );
+    const renderedCredentialPrompt = accessRunPromptCalls.some(
+      (event) =>
+        Array.isArray(event.toolArgs?.fields) &&
+        event.toolArgs.fields.some((field) => isRecord(field) && field.id === "credentialRef"),
+    );
+    if (!renderedCredentialPrompt) {
+      if (accessRunPromptCalls.length > 0) {
+        throw new Error(
+          "Access response reached a different waiting user_prompt; refusing to steer past it",
+        );
+      }
+      const prematurelyStarted = runToolEvents(
+        credentialPromptTrace,
+        accessRunId,
+        "connections",
+        "tool_call",
+      ).some((event) => event.toolArgs?.action === "start");
+      if (prematurelyStarted) {
+        throw new Error("Connection started before the catalogue credentials form was completed");
+      }
+
+      beginTrace();
+      credentialPromptRunId = await sendTrackedMessage(
+        sessionKey,
+        `The access-stage response immediately above is complete. Continue only '${ADAPTER_ID}' catalogue staging in this same chat: ` +
+          "render its next credentials-stage form through user_prompt exactly as returned, then stop. " +
+          "Preserve readonly access. Do not start, switch workflows, or bypass a waiting form.",
+      );
+      credentialPromptTrace = await waitForToolTurn("user_prompt", credentialPromptRunId);
+    }
+    const credentialPrompt = await promptFromTrace(
+      credentialPromptTrace,
+      "credentialRef",
+      credentialPromptRunId,
+    );
     const credentialField = credentialPrompt.fields.find((field) => field.id === "credentialRef");
     expect(credentialField).toMatchObject({
       id: "credentialRef",
@@ -766,15 +1584,15 @@ describe.skipIf(!LIVE_ENABLED)("generic connection Flowdown live E2E", () => {
     expect(captured.persisted?.ref).toEqual(credentialRef);
 
     beginTrace();
-    await sendPromptResponse(
+    const startRunId = await sendPromptResponse(
       sessionKey,
       credentialPrompt,
       { credentialRef },
-      `**${credentialField?.label ?? "OAuth client"}:** ******`,
+      `**${credentialField?.label ?? "OAuth client"}:** ******\n\nAfter the external OAuth callback arrives, call connections status in that callback turn and surface its stable connectionRef without waiting for another user message.`,
       captured.persisted ? { credentialRef: captured.persisted } : undefined,
     );
-    const startTrace = await waitForToolTurn("connections");
-    const startCall = rootToolEvents(startTrace, "connections", "tool_call").find(
+    const startTrace = await waitForToolTurn("connections", startRunId);
+    const startCall = runToolEvents(startTrace, startRunId, "connections", "tool_call").find(
       (event) => event.toolArgs?.action === "start",
     );
     expect(startCall?.toolArgs).toMatchObject({
@@ -782,25 +1600,37 @@ describe.skipIf(!LIVE_ENABLED)("generic connection Flowdown live E2E", () => {
       adapter: ADAPTER_ID,
       credentialRef,
     });
-    const authorisationUrl = findUrl(
-      rootToolEvents(startTrace, "connections", "tool_result"),
-      "/oauth/authorize",
-    );
+    if (!startCall) throw new Error("Credential response made no connections start call");
+    const startOptions = isRecord(startCall.toolArgs?.options) ? startCall.toolArgs.options : {};
+    expect(startOptions.access ?? startCall.toolArgs?.access).toBe("readonly");
+    const startResults = await resultPayloadsForCall(startTrace, startCall!);
+    const authorisationUrl = findUrl(startResults, "/oauth/authorize");
     if (!authorisationUrl) throw new Error("Connection start returned no authorisation URL");
     const connectionId =
-      findNamedString(rootToolEvents(startTrace, "connections", "tool_result"), ["connectionId"]) ??
+      findNamedString(startResults, ["connectionId"]) ??
       new URL(authorisationUrl).searchParams.get("state");
     if (!connectionId) throw new Error("Connection start returned no connection ID");
 
     beginTrace();
     await followAuthorisation(authorisationUrl);
-    const callbackTrace = recordTrace(
-      await pollUntil("Same-chat OAuth callback continuation", AGENT_TURN_TIMEOUT_MS, () => {
-        const trace = ctx.collector.getTrace();
-        return trace?.events.some((event) => event.type === "lifecycle:end") ? trace : undefined;
-      }),
+    const callback = await waitForCallbackStatus(connectionId, credentialRef.id);
+    const callbackTrace = callback.trace;
+    const expectedConnectionRef: ConnectionRef = {
+      source: "connection",
+      provider: "easy",
+      adapter: ADAPTER_ID,
+      id: credentialRef.id,
+    };
+    const durableCallbackEntry = await waitForDurableConnectionStatusEntry(
+      connectionId,
+      expectedConnectionRef,
     );
     expect(callbackTrace.sessionKey).toBe(canonicalSessionKey);
+    expect(callback.call.runId).toBe(callback.runId);
+    expect(callback.runId).not.toBe(startRunId);
+    expect(callback.call.toolArgs?.action).toBe("status");
+    const callbackConnectionRef = findConnectionRef(callback.call.toolArgs);
+    expect(callback.call.toolArgs?.adapter ?? callbackConnectionRef?.adapter).toBe(ADAPTER_ID);
 
     const oauthState = await receiverState();
     expect(oauthState.oauth.authorize).toMatchObject({
@@ -814,38 +1644,21 @@ describe.skipIf(!LIVE_ENABLED)("generic connection Flowdown live E2E", () => {
       failed: 0,
     });
 
-    beginTrace();
-    await ctx.client.sendMessage(
-      sessionKey,
-      `The external authorisation for connection ID ${connectionId} has completed. ` +
-        `Check '${ADAPTER_ID}' status in this same chat and return its stable connectionRef. ` +
-        "Do not begin another connection and do not create another chat.",
-    );
-    const statusTrace = await waitForToolTurn("connections");
-    const statusCall = rootToolEvents(statusTrace, "connections", "tool_call").find(
-      (event) => event.toolArgs?.action === "status",
-    );
-    expect(statusCall?.toolArgs).toMatchObject({
-      action: "status",
-      adapter: ADAPTER_ID,
-      connectionId,
-    });
-    const activeConnectionRef = findConnectionRef(
-      rootToolEvents(statusTrace, "connections", "tool_result"),
-    );
+    const callbackResults = await resultPayloadsForCall(callbackTrace, callback.call);
+    const activeConnectionRef = findConnectionRef(callbackResults);
     if (!activeConnectionRef) {
-      throw new Error("Connection status returned no stable connection reference");
+      throw new Error("OAuth callback status returned no stable connection reference");
     }
+    expect(
+      persistedHistorySequence(durableCallbackEntry, "Typed connection-status entry"),
+    ).toBeLessThan(
+      persistedHistorySequence(callbackResults.at(-1), "Correlated callback tool result"),
+    );
     connectionRef = activeConnectionRef;
-    expect(activeConnectionRef).toEqual({
-      source: "connection",
-      provider: "easy",
-      adapter: ADAPTER_ID,
-      id: credentialRef.id,
-    });
+    expect(activeConnectionRef).toEqual(expectedConnectionRef);
 
     beginTrace();
-    await ctx.client.sendMessage(
+    const authorRunId = await sendTrackedMessage(
       sessionKey,
       [
         `Create the disposable Flowdown source at '${flowPath}' in workspace '${workspaceId}'.`,
@@ -856,35 +1669,39 @@ describe.skipIf(!LIVE_ENABLED)("generic connection Flowdown live E2E", () => {
         "END FLOW SOURCE",
       ].join("\n\n"),
     );
-    const authorTrace = await waitForToolTurn("workspace_write_file");
+    const authorTrace = await waitForToolTurn("workspace_write_file", authorRunId);
     expectToolNotCalled(authorTrace, "job_create");
     expectToolNotCalled(authorTrace, "flow_build");
     const writtenSource = await readWorkspaceFile(flowPath);
     expect(writtenSource.replaceAll("\r\n", "\n").trim()).toBe(source.trim());
 
     beginTrace();
-    await ctx.client.sendMessage(
+    const compileRunId = await sendTrackedMessage(
       sessionKey,
       [
         `Compile the existing Flowdown source '${flowPath}' in workspace '${workspaceId}' through the normal managed Flowdown compile job.`,
         `Use the exact job slug '${jobSlug}'. All operator choices are resolved; do not ask another question.`,
         `The connected account is ${JSON.stringify(activeConnectionRef)}.`,
         `The generated manifest must declare one semantic credential named 'scheduler' with that connectionRef, capability '${CAPABILITY}', and access 'readonly'. It must not contain a raw binding ID.`,
-        `For real direct runs, the Node artifact must start two rt.credentials.use('scheduler', ...) GET requests to '${RECEIVER_ORIGIN}${API_PATH}' before awaiting them together with Promise.all. Add the input correlation as the 'x-easy-test-correlation' header on both requests. Never set an authorisation header.`,
+        `For real direct runs, the Node artifact must assign const firstRequest = rt.credentials.use('scheduler', ...) and then const secondRequest = rt.credentials.use('scheduler', ...) as GET requests to '${RECEIVER_ORIGIN}${API_PATH}', without awaiting either call. Give firstRequest the 'x-easy-test-correlation' header value \`\${input.correlation}:first\` and secondRequest the value \`\${input.correlation}:second\`. Only after both calls have started, use exactly await Promise.all([firstRequest, secondRequest]). Never set an authorisation header.`,
         "The acceptance-smoke branch must stay inert and must not contact the receiver or open the connection. It should only prove that the artifact loads and returns a deterministic smoke result.",
         "Follow flowdown-compile: main must not write the generated artifact or call flow_build itself. Dispatch the coordinator and compiler workers through job_create, then report the accepted result back here.",
       ].join("\n\n"),
     );
-    const compileTrace = await waitForToolTurn("job_create");
+    const compileTrace = await waitForToolTurn("job_create", compileRunId);
     expectToolCalled(compileTrace, "job_create");
     expectToolNotCalled(compileTrace, "flow_build");
-    const jobId = findNamedString(rootToolEvents(compileTrace, "job_create", "tool_result"), [
-      "jobId",
-    ]);
+    const jobCreateCall = runToolEvents(compileTrace, compileRunId, "job_create", "tool_call").at(
+      -1,
+    );
+    if (!jobCreateCall) throw new Error("Managed compile dispatch made no job_create call");
+    const jobCreateResults = await resultPayloadsForCall(compileTrace, jobCreateCall);
+    const jobId = findNamedString(jobCreateResults, ["jobId"]);
     if (!jobId) throw new Error("Managed compile dispatch returned no job ID");
     jobIds.add(jobId);
 
     const build = await waitForBuild();
+    acceptedBuildId = build.id;
     expect(build).toMatchObject({
       workspaceId,
       flowName,
@@ -906,20 +1723,19 @@ describe.skipIf(!LIVE_ENABLED)("generic connection Flowdown live E2E", () => {
     expect(JSON.stringify(definitions)).not.toContain("bindingId");
 
     const artifactSource = await readWorkspaceFile(`flows/${flowName}/artifact.mjs`);
-    expect(artifactSource).toMatch(/Promise\.all\s*\(/u);
-    expect(artifactSource).toMatch(/rt\.credentials\.(?:use|request)\s*\(/u);
+    assertConcurrentRequestShape(artifactSource);
     expect(artifactSource).toContain(API_PATH);
     expect(artifactSource).not.toMatch(/\bAuthorization\b|\bauthorization\b/u);
 
     const approvalCorrelation = `approval-${suffix}`;
     beginTrace();
-    await ctx.client.sendMessage(
+    const approvalRunId = await sendTrackedMessage(
       sessionKey,
       `Run the accepted '${flowName}' flow now in workspace '${workspaceId}' with correlation '${approvalCorrelation}'. ` +
         "Call flow_describe first, then flow_runs_start. If exact Vault approval is required, report its request ID and stop. " +
         "Stay in this chat and do not create a job or another chat.",
     );
-    const approvalRunTrace = await waitForToolTurn("flow_runs_start");
+    const approvalRunTrace = await waitForToolTurn("flow_runs_start", approvalRunId);
     expectToolCalled(approvalRunTrace, "flow_describe");
     expectToolNotCalled(approvalRunTrace, "job_create");
 
@@ -937,7 +1753,7 @@ describe.skipIf(!LIVE_ENABLED)("generic connection Flowdown live E2E", () => {
         transport: "structured",
         scheme: "http",
         host: "127.0.0.1",
-        port: 19792,
+        port: requiredReceiverPort(),
         injection: {
           type: "bearer",
         },
@@ -946,7 +1762,16 @@ describe.skipIf(!LIVE_ENABLED)("generic connection Flowdown live E2E", () => {
     });
     expect(request.policy.methods).toContain("GET");
     expect(request.policy.pathPrefixes).toContain(POLICY_PATH_PREFIX);
-    expect(request.principalId).toMatch(/^flow:/u);
+    expect(request.principalId).toBe(`flow:${workspaceId}:${flowName}`);
+
+    const beforeApproval = await receiverState();
+    expect(beforeApproval.api.availability).toMatchObject({
+      requests: 0,
+      active: 0,
+      peakActive: 0,
+      completed: 0,
+      recent: [],
+    });
 
     const approved = await vaultAdmin<{ request: VaultUseRequest }>({
       action: "request_decide",
@@ -961,13 +1786,15 @@ describe.skipIf(!LIVE_ENABLED)("generic connection Flowdown live E2E", () => {
     expect(approved.request.bindingId).toBeTruthy();
 
     const finalCorrelation = `approved-${suffix}`;
+    const firstCorrelation = `${finalCorrelation}:first`;
+    const secondCorrelation = `${finalCorrelation}:second`;
     beginTrace();
-    await ctx.client.sendMessage(
+    const retryRunId = await sendTrackedMessage(
       sessionKey,
       `Owner approval request '${request.id}' is complete. In this same chat, retry the already-built '${flowName}' flow in workspace '${workspaceId}' with correlation '${finalCorrelation}'. ` +
         "Do not create a new connection, job, workspace or chat. Use the existing connectionRef and accepted build.",
     );
-    const retryTrace = await waitForToolTurn("flow_runs_start");
+    const retryTrace = await waitForToolTurn("flow_runs_start", retryRunId);
     expectToolNotCalled(retryTrace, "connections");
     expectToolNotCalled(retryTrace, "job_create");
     expectToolNotCalled(retryTrace, "workspace_create");
@@ -978,19 +1805,20 @@ describe.skipIf(!LIVE_ENABLED)("generic connection Flowdown live E2E", () => {
     expect((runResult.match(/slot-morning/gu) ?? []).length).toBeGreaterThanOrEqual(2);
     expect((runResult.match(/slot-afternoon/gu) ?? []).length).toBeGreaterThanOrEqual(2);
 
-    const receiver = await receiverState(finalCorrelation);
+    const receiver = await receiverState();
+    expect(receiver.api.availability.requests).toBe(2);
     expect(receiver.api.availability.active).toBe(0);
     expect(receiver.api.availability.peakActive).toBe(1);
+    expect(receiver.api.availability.completed).toBe(2);
     expect(receiver.api.availability.recent).toHaveLength(2);
-    expect(
-      receiver.api.availability.recent.every(
-        (entry) =>
-          entry.correlation === finalCorrelation &&
-          entry.activeAtStart === 1 &&
-          Boolean(entry.completedAt),
-      ),
-    ).toBe(true);
     const [first, second] = receiver.api.availability.recent;
+    expect(first.correlation).toBe(firstCorrelation);
+    expect(second.correlation).toBe(secondCorrelation);
+    expect(first.arrivalSequence).toBeLessThan(second.arrivalSequence);
+    expect(first.activeAtStart).toBe(1);
+    expect(second.activeAtStart).toBe(1);
+    expect(first.completedAt).toBeTruthy();
+    expect(second.completedAt).toBeTruthy();
     expect(Date.parse(second.startedAt)).toBeGreaterThanOrEqual(Date.parse(first.completedAt!));
     expect(receiver.oauth.token.refresh).toBeGreaterThanOrEqual(1);
     expect(receiver.oauth.token.accessIssued).toBeGreaterThanOrEqual(2);
@@ -1016,25 +1844,26 @@ describe.skipIf(!LIVE_ENABLED)("generic connection Flowdown live E2E", () => {
     expect(finalIndex.session?.projectId).toBe(projectId);
 
     beginTrace();
-    await ctx.client.sendMessage(
+    const disconnectRunId = await sendTrackedMessage(
       sessionKey,
       `Disconnect the '${ADAPTER_ID}' connection ${JSON.stringify(activeConnectionRef)} now. ` +
         "Use the existing connectionRef in this chat. Do not create a replacement connection.",
     );
-    const disconnectTrace = await waitForToolTurn("connections");
-    const disconnectCall = rootToolEvents(disconnectTrace, "connections", "tool_call").find(
-      (event) => event.toolArgs?.action === "disconnect",
-    );
+    const disconnectTrace = await waitForToolTurn("connections", disconnectRunId);
+    const disconnectCall = runToolEvents(
+      disconnectTrace,
+      disconnectRunId,
+      "connections",
+      "tool_call",
+    ).find((event) => event.toolArgs?.action === "disconnect");
     expect(disconnectCall?.toolArgs).toMatchObject({
       action: "disconnect",
       adapter: ADAPTER_ID,
       connectionRef: activeConnectionRef,
     });
-    expect(
-      findNamedString(rootToolEvents(disconnectTrace, "connections", "tool_result"), [
-        "remoteRevocation",
-      ]),
-    ).toBe("revoked");
+    if (!disconnectCall) throw new Error("Disconnect turn made no connections disconnect call");
+    const disconnectResults = await resultPayloadsForCall(disconnectTrace, disconnectCall!);
+    expect(findNamedString(disconnectResults, ["remoteRevocation"])).toBe("revoked");
     const revokedReceiver = await pollUntil(
       "Receiver refresh-token revocation",
       30_000,

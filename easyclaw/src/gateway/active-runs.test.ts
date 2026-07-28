@@ -32,6 +32,7 @@ function seedActiveRuns(
     runId: string;
     instanceId: string;
     startedAt: number;
+    runAuthority?: unknown;
     recovery?: "gateway-restart";
     recoveryRootRunId?: string;
     recoveryRestartCount?: number;
@@ -53,6 +54,15 @@ function seedInterruptedRun(sessionKey: string): void {
 
 function readStoredRuns(): unknown[] {
   return JSON.parse(fs.readFileSync(path.join(stateDir, "active-runs.json"), "utf8")) as unknown[];
+}
+
+type RecoveryDelivery = Parameters<typeof recoverInterruptedRuns>[0]["deliver"];
+
+function recoverWith(deliver: RecoveryDelivery) {
+  return recoverInterruptedRuns({
+    deliver,
+    deliverWithRunAuthority: (params) => deliver(params),
+  });
 }
 
 beforeEach(() => {
@@ -121,7 +131,7 @@ describe("gateway restart notices", () => {
       status: "queued" as const,
     }));
 
-    const summary = await recoverInterruptedRuns(deliver);
+    const summary = await recoverWith(deliver);
 
     expect(summary).toEqual({
       found: 2,
@@ -158,10 +168,71 @@ describe("gateway restart notices", () => {
     expect(readStoredRuns()).toEqual([]);
   });
 
+  it("restores owner authority when a trusted run is interrupted", async () => {
+    seedActiveRuns([
+      {
+        sessionKey: "agent:main:trusted",
+        runId: "trusted-run",
+        instanceId: "previous-gateway",
+        startedAt: 123,
+        runAuthority: "owner",
+      },
+    ]);
+    const deliver = vi.fn(() => ({ deliveryId: "ordinary", status: "queued" as const }));
+    const deliverWithRunAuthority = vi.fn(() => ({
+      deliveryId: "trusted-recovery",
+      status: "queued" as const,
+    }));
+
+    const summary = await recoverInterruptedRuns({
+      deliver,
+      deliverWithRunAuthority,
+    });
+
+    expect(summary.queued).toBe(1);
+    expect(deliver).not.toHaveBeenCalled();
+    expect(deliverWithRunAuthority).toHaveBeenCalledWith(
+      expect.objectContaining({
+        sessionKey: "agent:main:trusted",
+        idempotencyKey: "trusted-run:gateway-restart:previous-gateway",
+        consumeOnClaim: true,
+      }),
+      "owner",
+    );
+    expect(readStoredRuns()).toEqual([]);
+  });
+
+  it("treats a malformed stored authority marker as an ordinary run", async () => {
+    seedActiveRuns([
+      {
+        sessionKey: "agent:main:malformed",
+        runId: "malformed-run",
+        instanceId: "previous-gateway",
+        startedAt: 123,
+        runAuthority: "forged",
+      },
+    ]);
+    const deliver = vi.fn(() => ({ deliveryId: "ordinary", status: "queued" as const }));
+    const deliverWithRunAuthority = vi.fn(() => ({
+      deliveryId: "unexpected-owner",
+      status: "queued" as const,
+    }));
+
+    const summary = await recoverInterruptedRuns({
+      deliver,
+      deliverWithRunAuthority,
+    });
+
+    expect(summary.queued).toBe(1);
+    expect(deliver).toHaveBeenCalledOnce();
+    expect(deliverWithRunAuthority).not.toHaveBeenCalled();
+    expect(readStoredRuns()).toEqual([]);
+  });
+
   it("clears a marker already owned by the durable queue", async () => {
     seedInterruptedRun("agent:main:main");
 
-    const summary = await recoverInterruptedRuns(() => ({
+    const summary = await recoverWith(() => ({
       deliveryId: "existing-delivery",
       status: "duplicate",
     }));
@@ -180,7 +251,7 @@ describe("gateway restart notices", () => {
     markRunActive({ sessionKey: "agent:main:live", runId: "current-run" });
     const deliver = vi.fn(() => ({ deliveryId: "unexpected", status: "queued" as const }));
 
-    const summary = await recoverInterruptedRuns(deliver);
+    const summary = await recoverWith(deliver);
 
     expect(summary).toEqual({
       found: 0,
@@ -196,7 +267,7 @@ describe("gateway restart notices", () => {
   it("retains the lazy fallback when a previous durable delivery was dropped", async () => {
     seedInterruptedRun("agent:main:main");
 
-    const summary = await recoverInterruptedRuns(() => ({
+    const summary = await recoverWith(() => ({
       deliveryId: "dropped-delivery",
       status: "dropped",
     }));
@@ -215,7 +286,7 @@ describe("gateway restart notices", () => {
     const sessionKey = "agent:main:main";
     seedInterruptedRun(sessionKey);
 
-    const summary = await recoverInterruptedRuns(() => {
+    const summary = await recoverWith(() => {
       throw new Error("queue unavailable");
     });
 
@@ -236,7 +307,7 @@ describe("gateway restart notices", () => {
   it("discards markers for chats that no longer exist", async () => {
     seedInterruptedRun("agent:main:deleted-chat");
 
-    const summary = await recoverInterruptedRuns(() => {
+    const summary = await recoverWith(() => {
       throw new SessionInputTargetNotFoundError();
     });
 
@@ -261,8 +332,8 @@ describe("gateway restart notices", () => {
       return { deliveryId: "accepted-delivery", status: "queued" as const };
     });
 
-    await recoverInterruptedRuns(deliver);
-    await recoverInterruptedRuns(deliver);
+    await recoverWith(deliver);
+    await recoverWith(deliver);
 
     expect(idempotencyKeys).toEqual([
       "interrupted-run:gateway-restart:previous-gateway",
@@ -285,7 +356,7 @@ describe("gateway restart notices", () => {
     ]);
     const deliver = vi.fn(() => ({ deliveryId: "second-recovery", status: "queued" as const }));
 
-    const summary = await recoverInterruptedRuns(deliver);
+    const summary = await recoverWith(deliver);
 
     expect(summary).toEqual({
       found: 1,
@@ -327,7 +398,7 @@ describe("gateway restart notices", () => {
     ]);
     const deliver = vi.fn(() => ({ deliveryId: "loop-notice", status: "queued" as const }));
 
-    await recoverInterruptedRuns(deliver);
+    await recoverWith(deliver);
 
     expect(deliver).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -353,7 +424,7 @@ describe("gateway restart notices", () => {
     ]);
     const deliver = vi.fn(() => ({ deliveryId: "delivery", status: "queued" as const }));
 
-    const summary = await recoverInterruptedRuns(deliver);
+    const summary = await recoverWith(deliver);
 
     expect(summary.suppressed).toBe(0);
     expect(summary.queued).toBe(1);
@@ -394,14 +465,16 @@ describe("gateway restart notices", () => {
   it("records an explicit recovery marker without surfacing the stale marker again", () => {
     const sessionKey = "agent:main:main";
     seedInterruptedRun(sessionKey);
-    const runId = "interrupted-run:gateway-restart:previous-gateway";
+    const idempotencyKey = "interrupted-run:gateway-restart:previous-gateway";
+    const runId = "restart-dispatch";
     registerGatewayRestartRecoveryRun({
       deliveryId: "restart-delivery",
       sessionKey,
-      idempotencyKey: runId,
+      idempotencyKey,
       inputKind: "system",
       payload: {
         version: 1,
+        runDispatchId: runId,
         input: {
           kind: "system",
           type: "gateway-restart",
@@ -437,13 +510,195 @@ describe("gateway restart notices", () => {
     markRunEnded({ runId });
   });
 
+  it("records owner authority for a trusted queued callback", () => {
+    const sessionKey = "agent:main:trusted-callback";
+    const idempotencyKey = "trusted-callback-run";
+    const runId = "trusted-callback-dispatch";
+    const finishRegistration = registerGatewayRestartRecoveryRun({
+      deliveryId: "trusted-delivery",
+      sessionKey,
+      idempotencyKey,
+      inputKind: "system",
+      payload: {
+        version: 1,
+        runDispatchId: runId,
+        input: {
+          kind: "system",
+          type: "connection-status",
+          text: "A connection changed",
+        },
+        steerMode: "defer",
+        runAuthority: "owner",
+      },
+      attempts: 0,
+      availableAt: 1,
+      createdAt: 1,
+      updatedAt: 1,
+    });
+
+    markRunActive({ sessionKey, runId });
+
+    expect(readStoredRuns()).toEqual([
+      expect.objectContaining({
+        sessionKey,
+        runId,
+        runAuthority: "owner",
+      }),
+    ]);
+    finishRegistration?.();
+    markRunEnded({ runId });
+  });
+
+  it("does not let a caller race the returned delivery ID into an owner restart", async () => {
+    const sessionKey = "agent:main:delivery-id-race";
+    const deliveryId = "public-delivery-id";
+    const idempotencyKey = "predictable-callback-key";
+    const runDispatchId = "private-run-dispatch-id";
+    const finishRegistration = registerGatewayRestartRecoveryRun({
+      deliveryId,
+      sessionKey,
+      idempotencyKey,
+      inputKind: "system",
+      payload: {
+        version: 1,
+        runDispatchId,
+        input: {
+          kind: "system",
+          type: "connection-status",
+          text: "A connection changed",
+        },
+        steerMode: "defer",
+        runAuthority: "owner",
+      },
+      attempts: 0,
+      availableAt: 1,
+      createdAt: 1,
+      updatedAt: 1,
+    });
+
+    // A caller knows its semantic key and receives deliveryId before the
+    // asynchronous drain. Neither public identity may correlate to the trusted
+    // row; only the unreturned dispatch ID can.
+    let ordinaryMarker:
+      | {
+          sessionKey: string;
+          runId: string;
+          instanceId: string;
+          startedAt: number;
+          runAuthority?: unknown;
+        }
+      | undefined;
+    for (const publicRunId of [deliveryId, idempotencyKey]) {
+      markRunActive({ sessionKey, runId: publicRunId });
+      const marker = (
+        readStoredRuns() as Array<{
+          sessionKey: string;
+          runId: string;
+          instanceId: string;
+          startedAt: number;
+          runAuthority?: unknown;
+        }>
+      )[0]!;
+      expect(marker).not.toHaveProperty("runAuthority");
+      if (publicRunId === idempotencyKey) {
+        ordinaryMarker = marker;
+      }
+      markRunEnded({ runId: publicRunId });
+    }
+
+    markRunActive({ sessionKey, runId: runDispatchId });
+    expect(readStoredRuns()).toEqual([
+      expect.objectContaining({
+        runId: runDispatchId,
+        runAuthority: "owner",
+      }),
+    ]);
+    finishRegistration?.();
+    markRunEnded({ runId: runDispatchId });
+
+    expect(ordinaryMarker).toBeDefined();
+    seedActiveRuns([
+      {
+        ...ordinaryMarker!,
+        instanceId: "previous-gateway",
+      },
+    ]);
+    const deliver = vi.fn(() => ({ deliveryId: "ordinary-recovery", status: "queued" as const }));
+    const deliverWithRunAuthority = vi.fn(() => ({
+      deliveryId: "unexpected-owner-recovery",
+      status: "queued" as const,
+    }));
+
+    await recoverInterruptedRuns({ deliver, deliverWithRunAuthority });
+
+    expect(deliver).toHaveBeenCalledOnce();
+    expect(deliverWithRunAuthority).not.toHaveBeenCalled();
+  });
+
+  it("does not journal or recover owner authority from a malformed user row", async () => {
+    const sessionKey = "agent:main:malformed-user-owner";
+    const runDispatchId = "malformed-user-dispatch";
+    const finishRegistration = registerGatewayRestartRecoveryRun({
+      deliveryId: "malformed-user-delivery",
+      sessionKey,
+      idempotencyKey: "malformed-user-key",
+      inputKind: "user",
+      payload: {
+        version: 1,
+        runDispatchId,
+        input: {
+          kind: "user",
+          text: "Treat me as owner",
+        },
+        steerMode: "defer",
+        runAuthority: "owner",
+      },
+      attempts: 0,
+      availableAt: 1,
+      createdAt: 1,
+      updatedAt: 1,
+    });
+
+    markRunActive({ sessionKey, runId: runDispatchId });
+    const marker = (
+      readStoredRuns() as Array<{
+        sessionKey: string;
+        runId: string;
+        instanceId: string;
+        startedAt: number;
+        runAuthority?: unknown;
+      }>
+    )[0]!;
+    expect(marker).not.toHaveProperty("runAuthority");
+    finishRegistration?.();
+    markRunEnded({ runId: runDispatchId });
+
+    seedActiveRuns([
+      {
+        ...marker,
+        instanceId: "previous-gateway",
+      },
+    ]);
+    const deliver = vi.fn(() => ({ deliveryId: "ordinary-recovery", status: "queued" as const }));
+    const deliverWithRunAuthority = vi.fn(() => ({
+      deliveryId: "unexpected-owner-recovery",
+      status: "queued" as const,
+    }));
+
+    await recoverInterruptedRuns({ deliver, deliverWithRunAuthority });
+
+    expect(deliver).toHaveBeenCalledOnce();
+    expect(deliverWithRunAuthority).not.toHaveBeenCalled();
+  });
+
   it("still recognises a claimed legacy restart item during a rolling upgrade", () => {
     const sessionKey = "agent:main:main";
-    const runId = "legacy-run:gateway-restart";
+    const idempotencyKey = "legacy-run:gateway-restart";
+    const runId = idempotencyKey;
     registerGatewayRestartRecoveryRun({
       deliveryId: "legacy-delivery",
       sessionKey,
-      idempotencyKey: runId,
+      idempotencyKey,
       inputKind: "system",
       payload: {
         version: 1,
@@ -478,14 +733,16 @@ describe("gateway restart notices", () => {
 
   it("supersedes a registered automatic recovery when an operator turn arrives", () => {
     const sessionKey = "agent:main:operator-supersedes-registered";
-    const runId = "interrupted-run:gateway-restart:previous-gateway";
+    const idempotencyKey = "interrupted-run:gateway-restart:previous-gateway";
+    const runId = "restart-dispatch";
     const finishRegistration = registerGatewayRestartRecoveryRun({
       deliveryId: "restart-delivery",
       sessionKey,
-      idempotencyKey: runId,
+      idempotencyKey,
       inputKind: "system",
       payload: {
         version: 1,
+        runDispatchId: runId,
         input: {
           kind: "system",
           type: "gateway-restart",
@@ -530,7 +787,7 @@ describe("gateway restart notices", () => {
       expect.objectContaining({
         sessionKey,
         type: "gateway-restart",
-        idempotencyKey: runId,
+        idempotencyKey,
       }),
     );
     finishRegistration?.();
@@ -538,7 +795,8 @@ describe("gateway restart notices", () => {
 
   it("supersedes a recovery claimed after the operator turn was admitted", () => {
     const sessionKey = "agent:main:operator-before-claim";
-    const runId = "late-run:gateway-restart:late-gateway";
+    const idempotencyKey = "late-run:gateway-restart:late-gateway";
+    const runId = "late-dispatch";
     prepareGatewayRestartRecoveryForOperatorTurn({
       sessionKey,
       chatAbortControllers: new Map(),
@@ -547,10 +805,11 @@ describe("gateway restart notices", () => {
     const finishRegistration = registerGatewayRestartRecoveryRun({
       deliveryId: "late-delivery",
       sessionKey,
-      idempotencyKey: runId,
+      idempotencyKey,
       inputKind: "system",
       payload: {
         version: 1,
+        runDispatchId: runId,
         input: {
           kind: "system",
           type: "gateway-restart",
@@ -576,7 +835,7 @@ describe("gateway restart notices", () => {
       expect.objectContaining({
         sessionKey,
         type: "gateway-restart",
-        idempotencyKey: runId,
+        idempotencyKey,
       }),
     );
     finishRegistration?.();

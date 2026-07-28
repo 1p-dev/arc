@@ -18,15 +18,23 @@ import { steerIntoActiveRun, steerSystemEntryIntoActiveRun } from "../steering.j
 import { createSessionInputDeliveryService, type SessionInputSteerCallbacks } from "./service.js";
 import { createSessionInputQueueStore, type SessionInputQueueStore } from "./store.js";
 import {
+  resolveSessionInputRunDispatchId,
   SessionInputTargetNotFoundError,
   toInputSystemEntry,
+  type DeliverSessionInputParams,
   type QueuedSessionInput,
+  type SessionInputRunAuthority,
 } from "./types.js";
 
 const TRANSCRIPT_IDENTITY_TAIL_BYTES = 1024 * 1024;
 const WAIT_SLICE_MS = 30_000;
 
-type SessionInputSubagentRuntime = Pick<PluginRuntime["subagent"], "run" | "waitForRun">;
+type SessionInputSubagentRuntime = Pick<PluginRuntime["subagent"], "waitForRun">;
+type RunSessionInputTurn = PluginRuntime["subagent"]["run"];
+type RunSessionInputTurnFromStoredAuthority = (
+  params: Parameters<RunSessionInputTurn>[0],
+  runAuthority?: SessionInputRunAuthority,
+) => ReturnType<RunSessionInputTurn>;
 
 type Logger = {
   debug?: (message: string) => void;
@@ -146,6 +154,8 @@ async function abortable<T>(promise: Promise<T>, signal: AbortSignal): Promise<T
 
 export function createGatewaySessionInputDeliveryService(params: {
   subagent: SessionInputSubagentRuntime;
+  /** Gateway-internal row-authority dispatch. Never exposed through PluginRuntime. */
+  runFromStoredAuthority: RunSessionInputTurnFromStoredAuthority;
   logger: Logger;
   store?: SessionInputQueueStore;
   beforeRunTurn?: (item: QueuedSessionInput) => (() => void) | undefined;
@@ -200,37 +210,38 @@ export function createGatewaySessionInputDeliveryService(params: {
       engramAdmissions.delete(item.deliveryId);
       const finishRunRegistration = params.beforeRunTurn?.(item);
       try {
-        const started = await abortable(
-          params.subagent.run({
-            sessionKey: item.sessionKey,
-            message: input.text,
-            deliver: delivery?.deliver ?? false,
-            ...(delivery?.channel ? { channel: delivery.channel } : {}),
-            ...(delivery?.accountId ? { accountId: delivery.accountId } : {}),
-            ...(delivery?.to ? { to: delivery.to } : {}),
-            ...(delivery?.threadId !== undefined ? { threadId: delivery.threadId } : {}),
-            ...(delivery?.groupId ? { groupId: delivery.groupId } : {}),
-            ...(delivery?.groupChannel ? { groupChannel: delivery.groupChannel } : {}),
-            ...(delivery?.groupSpace ? { groupSpace: delivery.groupSpace } : {}),
-            ...(engramAdmission ? { lane: "engram" } : {}),
-            idempotencyKey: item.idempotencyKey,
-            clientMessageId: item.idempotencyKey,
-            ...(input.kind === "user" && input.inputProvenance
-              ? { inputProvenance: input.inputProvenance }
-              : {}),
-            ...(input.kind === "user" && input.teamChat ? { teamChat: input.teamChat } : {}),
-            ...(input.kind === "system"
-              ? {
-                  inputSystemEntry: toInputSystemEntry(input, item.idempotencyKey),
-                  ...(input.suppressAssistantDisplay !== undefined
-                    ? { suppressAssistantDisplay: input.suppressAssistantDisplay }
-                    : {}),
-                }
-              : {}),
-            ...(engramAdmission ? { engramAdmission } : {}),
-          }),
-          signal,
-        );
+        const runDispatchId = resolveSessionInputRunDispatchId(item);
+        const runParams: Parameters<RunSessionInputTurn>[0] = {
+          sessionKey: item.sessionKey,
+          message: input.text,
+          deliver: delivery?.deliver ?? false,
+          ...(delivery?.channel ? { channel: delivery.channel } : {}),
+          ...(delivery?.accountId ? { accountId: delivery.accountId } : {}),
+          ...(delivery?.to ? { to: delivery.to } : {}),
+          ...(delivery?.threadId !== undefined ? { threadId: delivery.threadId } : {}),
+          ...(delivery?.groupId ? { groupId: delivery.groupId } : {}),
+          ...(delivery?.groupChannel ? { groupChannel: delivery.groupChannel } : {}),
+          ...(delivery?.groupSpace ? { groupSpace: delivery.groupSpace } : {}),
+          ...(engramAdmission ? { lane: "engram" } : {}),
+          // Separate the agent run ID from both public queue identities.
+          idempotencyKey: runDispatchId,
+          clientMessageId: item.idempotencyKey,
+          ...(input.kind === "user" && input.inputProvenance
+            ? { inputProvenance: input.inputProvenance }
+            : {}),
+          ...(input.kind === "user" && input.teamChat ? { teamChat: input.teamChat } : {}),
+          ...(input.kind === "system"
+            ? {
+                inputSystemEntry: toInputSystemEntry(input, item.idempotencyKey),
+                ...(input.suppressAssistantDisplay !== undefined
+                  ? { suppressAssistantDisplay: input.suppressAssistantDisplay }
+                  : {}),
+              }
+            : {}),
+          ...(engramAdmission ? { engramAdmission } : {}),
+        };
+        const startedPromise = params.runFromStoredAuthority(runParams, item.payload.runAuthority);
+        const started = await abortable(startedPromise, signal);
         if (
           engramAdmission &&
           input.kind === "user" &&
@@ -285,49 +296,61 @@ export function createGatewaySessionInputDeliveryService(params: {
         releaseEngramAdmission(deliveryId);
       }
     },
-    deliver(delivery: Parameters<typeof service.deliver>[0]) {
-      const loaded = loadSessionEntry(delivery.sessionKey);
-      if (!loaded.entry?.sessionId) {
-        throw new SessionInputTargetNotFoundError();
-      }
-      const canonicalDelivery = {
-        ...delivery,
-        sessionKey: loaded.canonicalKey,
-      };
-      const agentId = resolveSessionAgentId({
-        sessionKey: loaded.canonicalKey,
-        config: loaded.cfg,
-      });
-      const admission = delivery.engramAdmission;
-      preflightEngramRunAdmission({
-        agentId,
-        sessionKey: loaded.canonicalKey,
-        capability: admission,
-      });
-      if (admission) {
-        reserveEngramSessionInputAdmission({
-          agentId,
-          sessionKey: loaded.canonicalKey,
-          idempotencyKey: delivery.idempotencyKey,
-          capability: admission,
-        });
-      }
-      try {
-        // Aliases of one chat must share one FIFO rather than advancing as
-        // apparently separate queues.
-        const result = service.deliver(canonicalDelivery);
-        if (admission && result.status === "queued") {
-          engramAdmissions.set(result.deliveryId, admission);
-        } else if (admission) {
-          releaseReservedEngramSessionInputAdmission(admission);
-        }
-        return result;
-      } catch (error) {
-        releaseReservedEngramSessionInputAdmission(admission);
-        throw error;
-      }
+    deliver(delivery: DeliverSessionInputParams) {
+      return deliver(delivery);
+    },
+    deliverWithRunAuthority(
+      delivery: DeliverSessionInputParams,
+      runAuthority: SessionInputRunAuthority,
+    ) {
+      return deliver(delivery, runAuthority);
     },
   };
+
+  function deliver(delivery: DeliverSessionInputParams, runAuthority?: SessionInputRunAuthority) {
+    const loaded = loadSessionEntry(delivery.sessionKey);
+    if (!loaded.entry?.sessionId) {
+      throw new SessionInputTargetNotFoundError();
+    }
+    const canonicalDelivery = {
+      ...delivery,
+      sessionKey: loaded.canonicalKey,
+    };
+    const agentId = resolveSessionAgentId({
+      sessionKey: loaded.canonicalKey,
+      config: loaded.cfg,
+    });
+    const admission = delivery.engramAdmission;
+    preflightEngramRunAdmission({
+      agentId,
+      sessionKey: loaded.canonicalKey,
+      capability: admission,
+    });
+    if (admission) {
+      reserveEngramSessionInputAdmission({
+        agentId,
+        sessionKey: loaded.canonicalKey,
+        idempotencyKey: delivery.idempotencyKey,
+        capability: admission,
+      });
+    }
+    try {
+      // Aliases of one chat must share one FIFO rather than advancing as
+      // apparently separate queues.
+      const result = runAuthority
+        ? service.deliverWithRunAuthority(canonicalDelivery, runAuthority)
+        : service.deliver(canonicalDelivery);
+      if (admission && result.status === "queued") {
+        engramAdmissions.set(result.deliveryId, admission);
+      } else if (admission) {
+        releaseReservedEngramSessionInputAdmission(admission);
+      }
+      return result;
+    } catch (error) {
+      releaseReservedEngramSessionInputAdmission(admission);
+      throw error;
+    }
+  }
 }
 
 export const __testing = {
