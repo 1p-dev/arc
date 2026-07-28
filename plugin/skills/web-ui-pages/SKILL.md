@@ -98,7 +98,7 @@ Always use real markdown links. Never paste a bare path like `/jobs` as plain te
 | `/manage/vault/items` | Vault: Items | Search and manage encrypted API keys, private keys, passwords, bundles and secure notes. Stored values are never displayed. Add `?query=<text>` to run the inventory search. |
 | `/manage/vault/requests` | Vault: Requests | Pending operator sharing decisions. Add `?request=<id>` to highlight one request. |
 | `/manage/vault/activity` | Vault: Activity | Append-only sharing history and redacted audit records. |
-| `/manage/vault/<itemId>` | Vault item: Overview | The canonical Overview route for one secure item's safe metadata, sharing and approved access; stored values remain hidden. |
+| `/manage/vault/<itemId>` | Vault item: Overview | The canonical Overview route for one secure item's safe metadata, sharing and assigned access; stored values remain hidden. |
 | `/manage/vault/<itemId>/overview` | Vault item: Overview alias | Accepted explicit form of the same Overview surface. Prefer the shorter canonical route when creating a link. |
 | `/manage/vault/<itemId>/requests` | Vault item: Requests | Pending decisions for one item. Add `?request=<id>` to highlight one request. |
 | `/manage/vault/<itemId>/activity` | Vault item: Activity | Sharing history and redacted audit records for one item. |

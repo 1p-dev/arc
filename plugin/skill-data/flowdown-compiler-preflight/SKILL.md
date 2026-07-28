@@ -1,6 +1,6 @@
 ---
 name: flowdown-compiler-preflight
-description: Mandatory pre-flight checks the Flowdown Node compile worker must run before calling flow_build. Hard gates cover static helper scans, catalogue connections or approved direct broker bindings, credential-safety lint and real-helper dry-runs. Load alongside flowdown-compiler-node when compiling any flow.
+description: Mandatory pre-flight checks the Flowdown Node compile worker must run before calling flow_build. Hard gates cover static helper scans, catalogue connections or ready direct broker bindings, credential-safety lint and real-helper dry-runs. Load alongside flowdown-compiler-node when compiling any flow.
 color: indigo
 emoji: "✅"
 disable-model-invocation: true
@@ -70,14 +70,14 @@ skill that may not be present). Either is a blocking error.
 
 Every external integration must use one supported form in `manifest.bindings.credentials`:
 
-- A catalogue integration declares `{name,connectionRef,capability,access}`. Verify the stable connection exists and the capability/access match the flow. Approval may be created on the first real run, after build acceptance.
-- A long-tail integration without a catalogue adapter declares `{name,bindingId,consumer,purpose}`. Verify the approved binding exists and its structured HTTP policy covers the exact host, methods and paths the artifact needs.
+- A catalogue integration declares `{name,connectionRef,capability,access}`. Verify the stable connection exists, is durably assigned to the flow's agent/project, and the capability/access match the flow. The first run derives its broker binding automatically and never creates another credential approval.
+- A long-tail integration without a catalogue adapter declares `{name,bindingId,consumer,purpose}`. Verify the binding exists and its structured HTTP policy covers the exact host, methods and paths the artifact needs.
 
 Prefer the catalogue form whenever an adapter exists. Reject and return to the build chat when the referenced connection is missing, a direct binding is stale, or artifact/helper code reads a credential file, uses a raw key environment variable, interpolates an authentication header, resolves a vault value, or passes `process.env` to a child process. Artifacts use only `rt.credentials.request/use/release`; the broker injects authentication. There is no plaintext fallback.
 
 This gate applies to new or recompiled artefacts. Leave a running legacy flow and its source intact until its consumers have been inventoried and the secure replacement passes the migration workflow.
 
-Do not migrate dormant or lazy integrations during compile. They remain excluded until a live configured consumer needs a separate approved binding.
+Do not migrate dormant or lazy integrations during compile. They remain excluded until a live configured consumer needs a binding.
 
 ## Check 4 — Real-helper dry-run (`FLOWDOWN_DRY_RUN=1`)
 
@@ -86,7 +86,7 @@ execution. That hides Checks 1-3. To close the gap, BEFORE
 `flow_build`, spawn each `**RUN HELPER**` helper with
 `FLOWDOWN_DRY_RUN=1` set. Helper scripts honour this by:
 
-1. Validating non-secret configuration and approved binding names (without
+1. Validating non-secret configuration and binding names (without
    exiting on error; return `{"ok": true, "dryRun": true, "checks": [...]}`)
 2. Probing all binaries they will spawn (`command -v <bin>` checks)
 3. Probing all paths they will read or write
@@ -139,7 +139,7 @@ the worker. Examples:
   resolve on this host. The path looks like it was copied from a
   container. Rewriting the script to use the Zendesk REST API
   directly, OK?"*
-- *"Pre-flight check 2: the Zendesk helper reads `process.env.ZENDESK_API_TOKEN`; this artifact needs a catalogue connection reference (or an approved direct broker binding when no adapter exists) and `rt.credentials`, not ENV or a credential file. Returning it for migration before build."*
+- *"Pre-flight check 2: the Zendesk helper reads `process.env.ZENDESK_API_TOKEN`; this artifact needs a catalogue connection reference (or a direct broker binding when no adapter exists) and `rt.credentials`, not ENV or a credential file. Returning it for migration before build."*
 - *"Pre-flight check 4: dry-run of `post-draft-note.sh` reports
   missing `jq` binary on the target host. Either install jq or
   rewrite the helper in Node."*

@@ -91,13 +91,7 @@ matter for pre-flight, in this order:
 
 ## 2. Inventory what's actually there
 
-For each declared requirement (`## What This Process Needs`) and each Setup
-expectation (`## Setup`), check the live state: providers (`flow.providers.list`),
-declared `manifest.bindings.credentials` and approved binding availability,
-contacts directory (`flow.runtime.contacts.find` / `.primary`), skills
-(workspace + global), and any non-secret data file the flow declares (`*Path`
-in expected bindings). Existing ENV or credential-file consumers go through
-`heal-vault-migration` before compilation.
+For each declared requirement (`## What This Process Needs`) and each Setup expectation (`## Setup`), check the live state: providers (`flow.providers.list`), declared `manifest.bindings.credentials`, durable credential assignment and binding readiness, contacts directory (`flow.runtime.contacts.find` / `.primary`), skills (workspace + global), and any non-secret data file the flow declares (`*Path` in expected bindings). Existing ENV or credential-file consumers go through `heal-vault-migration` before compilation.
 
 **ALSO inventory operator routing if the flow notifies the operator.** If the
 FLOW.md (any step body, or `## On Flow Error`) contains "notify the operator",
@@ -133,9 +127,7 @@ Two classes of gap, handle differently:
   `bindings.json` if the operator hasn't decided. Confirm the default with the
   operator in one short message ("I'll use 1000 as the high-value threshold —
   OK?"), then proceed.
-- **Un-defaultable** (recipient/roster/credential binding): no safe default. Resolve
-  WITH the operator before continuing. A missing contact list, a missing
-  approved binding, a missing list member — all need an answer or an action.
+- **Un-defaultable** (recipient/roster/credential binding): no safe default. Resolve WITH the operator before continuing. A missing contact list, missing durable credential access, a stale binding or a missing list member all need an answer or an action.
 
 Execute the `## Setup` steps the same way: read the instruction, ask the
 operator any answers it needs, take the actions you can (populate `list_team`,
@@ -146,8 +138,7 @@ operator any answers it needs, take the actions you can (populate `list_team`,
 
 - Operator answers (a chosen threshold, a list they nominated, a credential
   binding name).
-- Actions you took (populated `list_team` with 5 people, created
-  an approved `zendesk-api` binding).
+- Actions you took (populated `list_team` with 5 people, prepared a `zendesk-api` binding from durable assignment).
 - One short line per amendment, dated, plain English.
 
 If the decision is a `bindings.json` value, prefer `flow_patch({set, note})` —

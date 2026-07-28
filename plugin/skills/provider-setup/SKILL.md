@@ -81,12 +81,7 @@ query, etc.).
 
 Concrete, copy-pasteable instructions in plain English.
 
-If a credential is needed, prompt with `user_prompt` `secret` field
-*before* sending the operator into the source admin (so they have it
-to paste). Use `persist` with a stable name and searchable metadata so
-the credential survives in the encrypted vault. Use the returned native
-reference to request an exact provider binding for the destination and
-operations. Store only that binding ID in `credentialBindings`.
+If a credential is needed, prompt with `user_prompt` `secret` field *before* sending the operator into the source admin (so they have it to paste). Use `persist` with a stable name and searchable metadata so the credential survives in the encrypted vault. The creating agent has immediate access in the current project; assign another target once only if needed, then prepare an exact provider binding for the destination and operations. Binding preparation is enforcement, not another operator approval. Store only that binding ID in `credentialBindings`.
 
 For "which mailbox / which channel / which Slack workspace" choices,
 use `user_prompt` `choice` fields with the actual options, not
@@ -184,8 +179,7 @@ implementation jargon), `eventTypes`.
 Optional: `projectId`, `configPath`, `configDescription`, `allowedHosts`,
 `rateLimit`, `artifact`, `signature`, `schedule`, `credentialBindings`.
 
-An authenticated provider declares exact approved bindings at the top
-level so the provider manifest parser can preserve them:
+An authenticated provider declares exact broker bindings at the top level so the provider manifest parser can preserve them:
 
 ```yaml
 credentialBindings:
@@ -205,7 +199,7 @@ that it exists for one specific flow.
    events but must not start real flow runs.
 2. Only the operator promotes to `active`. No self-promotion, no
    inference, no "looks good".
-3. Declare every approved binding under `credentialBindings`; never declare a credential value or path.
+3. Declare every broker binding under `credentialBindings`; never declare a credential value or path.
 4. Declare every network destination under `allowedHosts`.
 5. Never log secrets, never pass secrets in emitted payloads.
 6. Smallest credential scope possible.

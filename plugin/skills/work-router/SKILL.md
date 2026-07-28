@@ -118,7 +118,7 @@ The request is to change *how the agent platform works*, not to produce a delive
 | Messaging — operator wants a flow that responds to Telegram / Slack / email / WhatsApp / etc. messages ("when I get X, do Y", "reply to Telegram with Z") | `flow-select` (this is a flow with a `channel.message` trigger; the channel adapter already exists, **don't** load `communication`) |
 | Messaging — operator wants the system to send THEM notifications on Telegram / Slack / etc. ("send my alerts here", "stop pinging me on Slack") | `communication` |
 | Memory (recall, save, memory systems, access) | `memory-router` |
-| Credentials / secrets / API keys | `vault-use` (secure entry, metadata search, exact approval and broker-backed use) |
+| Credentials / secrets / API keys | `vault-use` (secure entry, metadata search, one durable assignment and broker-backed use) |
 
 **A standalone scheduled task is not META.** "Run this simple thing every morning" is the CRON tier below -- one agent, one recurring prompt, the `cron` tool, no workshop. META scheduling is only when you are wiring a trigger that fires a *flow*.
 

@@ -1,6 +1,6 @@
 ---
 name: flowdown-compiler-credentials
-description: How a Flowdown Node artifact uses approved opaque vault bindings through `rt.credentials`, and how RUN SKILL references reach the bound LLM. Load when the source flow needs an external integration or references skills via RUN SKILL.
+description: How a Flowdown Node artifact uses opaque vault bindings through `rt.credentials`, and how RUN SKILL references reach the bound LLM. Load when the source flow needs an external integration or references skills via RUN SKILL.
 color: indigo
 emoji: "🔑"
 disable-model-invocation: true
@@ -19,15 +19,15 @@ Artifacts never read credential files, raw key environment variables, vault valu
 { "credentials": [{ "name": "calendar", "connectionRef": { "source": "connection", "provider": "easy", "adapter": "google-workspace", "id": "connected-account-id" }, "capability": "calendar", "access": "readwrite" }] }
 ```
 
-The gateway translates that semantic declaration into an exact Vault destination policy and approved broker binding when the run starts. If approval is required, the run returns the pending request ID clearly; approve it and start the flow again. Do not replace the connection with a copied access token.
+The gateway translates that semantic declaration into an exact Vault destination policy and broker binding when the run starts. Durable agent/project assignment is the only credential approval; a run never creates a second purpose or destination approval. If assignment is missing, return the connection to the build chat, assign it once, then start the flow again. Do not replace the connection with a copied access token.
 
-For a long-tail service without a connection adapter, declare an approved opaque broker binding directly:
+For a long-tail service without a connection adapter, declare an opaque broker binding prepared from an existing durable assignment:
 
 ```json
 { "credentials": [{ "name": "zendesk", "bindingId": "binding_…", "consumer": "flowdown:zendesk", "purpose": "create ticket notes" }] }
 ```
 
-Find the item with `oc_vault`, then use its `request` action with the exact structured HTTP policy needed by the flow. An existing durable use grant creates the binding immediately. Missing use returns one pending access request; retry after it is approved in the Vault UI. Do not create a new agent tool for each business connection.
+Find the item with `oc_vault`, then use its `request` action with the exact structured HTTP policy needed by the flow. An existing durable assignment creates the binding immediately. If access is missing, make one `access_request`, wait for assignment in the Vault UI, then retry `request`. Do not create a new agent tool for each business connection.
 
 Use the named binding only through the runtime. The broker injects authentication and enforces its destination, method and path policy:
 
@@ -42,7 +42,7 @@ await rt.credentials.release("zendesk");
 
 `request` is an equivalent structured HTTP verb. Never set `Authorization`, `x-api-key` or similar headers. Do not access `process.env` for credentials, spread it into a child process, or resolve a vault item directly.
 
-Parallel calls through the same binding are safe. The runtime admits them through a bounded FIFO queue whose width matches the approved Vault concurrency, so `Promise.all` does not lose a request merely because the default width is one. The queue does not bypass request-count or rate limits, and it does not wait forever. Release a binding only after all of its queued calls have settled.
+Parallel calls through the same binding are safe. The runtime admits them through a bounded FIFO queue whose width matches the configured Vault concurrency, so `Promise.all` does not lose a request merely because the default width is one. The queue does not bypass request-count or rate limits, and it does not wait forever. Release a binding only after all of its queued calls have settled.
 
 New artifacts use `rt.credentials`. `rt.vault` remains the compatibility alias for already-built safe artifacts.
 

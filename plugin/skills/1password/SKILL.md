@@ -68,7 +68,7 @@ tmux -S "$SOCKET" kill-session -t "$SESSION"
 ## Guardrails
 
 - Never paste secrets into logs, chat, or code.
-- Never resolve or project a 1Password item directly. Capture it into Easy vault before approved command use.
+- Never resolve or project a 1Password item directly. Capture it into Easy vault before authorised command use.
 - If sign-in without app integration is needed, use `op account add`.
 - If a command returns "account is not signed in", re-run `op signin` inside tmux and authorize in the app.
 - Do not run `op` outside tmux; stop and ask if tmux is unavailable.

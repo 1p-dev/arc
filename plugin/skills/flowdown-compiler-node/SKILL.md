@@ -218,7 +218,7 @@ skills_load({names: [
 
 | Sub-skill | Why every compile needs it |
 |---|---|
-| `flowdown-compiler-preflight` | The 4 mandatory gates before `flow_build` (static script scan, approved bindings, forbidden secret-projection scan, real-helper dry-run). Smoke alone doesn't catch this class of failure. |
+| `flowdown-compiler-preflight` | The 4 mandatory gates before `flow_build` (static script scan, credential assignment and binding readiness, forbidden secret-projection scan, real-helper dry-run). Smoke alone doesn't catch this class of failure. |
 | `flowdown-compiler-artifact` | Manifest contract (incl. `entryPoint` for direct-callable flows), smoke tape responsibilities, `flow_build` call shape, worker-context anti-patterns, runtime contract (three-way `rt.reason` branch — `trigger` / `resume` / `direct` — `main()` shape, smoke guards, long-loop patterns), shared helpers (`validateEntryPointInput`, `sanitiseAgentText`, ...), gotchas. |
 | `flowdown-compiler-config` | What goes in `defaultConfig` (everything operator-tunable), what stays in code (control flow, schemas), per-call entry-point args (NOT config), what NEVER goes in config (secrets), files the compiler emits, durable state. |
 | `flowdown-compiler-logging` | Required log points, helper-script log relay, operator-tunable `config.logLevel`. Dense logging is mandatory — silent happy-path runs are broken on their own merits. |
@@ -273,7 +273,7 @@ endpoints, arbitrary HTTP APIs — is normal language code:
 
 - `import` a real npm package (e.g. `import { ZendeskClient } from
   "node-zendesk"`) or `fetch` directly
-- Use the service's approved opaque broker binding through `rt.credentials`; never read credential files or raw secret environment variables.
+- Use the service's opaque broker binding through `rt.credentials`; never read credential files or raw secret environment variables.
   See `flowdown-compiler-credentials` for the exact manifest and runtime contract.
 - Honour `FLOWDOWN_DISABLE_EXTERNAL_SIDE_EFFECTS=1` by stubbing the
   real client during smoke
@@ -298,17 +298,17 @@ in.
 flow_compilation_notes({
   flowName: "<flow>",
   sourceHash: "<hash you computed>",
-  packages: [{ name: "imapflow", why: "IMAP APPEND-to-Drafts" }, ...],
-  credentials: [{ name: "imap.json", why: "Gmail login for drafts" }],
+  packages: [{ name: "zod", why: "Validate external response shapes" }, ...],
+  credentials: [{ name: "gmail", why: "Connected Gmail API access through rt.credentials" }],
   samples: ["sample-events/channel.message.json"],
   decisions: [
-    "Send route: append to operator's Gmail Drafts via IMAP, never SMTP",
+    "External Gmail calls use rt.credentials, never credential files or raw environment variables",
     "Filter: subject contains 'test' case-insensitive",
     "ask_human target: kind:'operator' (resolves via contacts directory)",
     "Smoke tape: covers approve and decline branches via smokeRuns"
   ],
   pitfalls: [
-    { kind: "safe_to_heal", description: "Wrong Drafts folder name (try \\Drafts, then Drafts, INBOX/Drafts, [Gmail]/Drafts)" },
+    { kind: "safe_to_heal", description: "Connected Gmail capability or access does not match the requested operation" },
     { kind: "warn_operator", description: "Any change that would send mail automatically instead of draft-only" }
   ],
 })
@@ -329,8 +329,7 @@ notes.
   provider name to the build chat. Don't fabricate a provider, don't
   embed listener code in the flow artifact.
 - Sample event not captured → stop, return to the build chat.
-- Credential file missing → stop, return to the build chat with the
-  service name.
+- Credential assignment or broker binding missing → stop, return to the build chat with the service name.
 - Operator-choice gap (which schedule, which addresses, etc.) → stop,
   return the question to the build chat in plain English.
 - Contacts directory has no primary operator AND the FLOW.md uses

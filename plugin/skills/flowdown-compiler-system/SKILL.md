@@ -85,16 +85,7 @@ skill, no architecture change.
 - `compilation-notes.md` is the compiler's notebook between runs —
   decisions, package choices, operator-specific quirks. It is not a
   contract the platform validates.
-- `bindings.json` (production) + `bindings.smoke.json` (test) at
-  `<flow-dir>/` are the operator-tunable surface. Anything that
-  isn't a secret and could reasonably change without rebuild lives
-  there: timeouts, recipients, prompts, greetings, channel names,
-  thresholds, URLs, category lists. The runtime resolves the right
-  file and exposes it via `FLOWDOWN_FLOW_CONFIG_PATH`. Operators
-  edit at `/manage/flows → Configs`. If you find yourself
-  recompiling to change a number or a recipient, that knob should
-  have been in `defaultConfig`. Secrets stay in
-  approved broker bindings — never in `bindings.json`, environment variables or credential files.
+- `bindings.json` (production) + `bindings.smoke.json` (test) at `<flow-dir>/` are the operator-tunable surface. Anything that isn't a secret and could reasonably change without rebuild lives there: timeouts, recipients, prompts, greetings, channel names, thresholds, URLs, category lists. The runtime resolves the right file and exposes it via `FLOWDOWN_FLOW_CONFIG_PATH`. Operators edit at `/manage/flows → Configs`. If you find yourself recompiling to change a number or a recipient, that knob should have been in `defaultConfig`. Secrets stay behind opaque broker bindings derived from durable assignment, never in `bindings.json`, environment variables or credential files.
 - The runtime owns: run records, logs, events, stop requests, the run
   state store (`rt.state.*`), `pending_asks` + `flow_run_waits` for
   suspension/resume, the contacts directory (per-workspace primary

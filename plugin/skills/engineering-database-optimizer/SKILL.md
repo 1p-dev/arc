@@ -139,7 +139,7 @@ CREATE INDEX idx_posts_view_count ON posts(view_count);
 5. **Connection Pooling**
 ```typescript
 // Supabase with connection pooling. These are non-secret runtime inputs;
-// authenticated calls must run through the approved connector or vault binding.
+// authenticated calls use a trusted connector or broker binding derived from durable assignment.
 import { createClient } from '@supabase/supabase-js';
 
 const supabase = createClient(

@@ -94,10 +94,7 @@ the caller might override.
 
 ## Secrets do NOT go in `defaultConfig` or `bindings.json`
 
-`bindings.json` is editable in the UI by anyone with workspace access. It must
-not contain keys, passwords, tokens, secret paths or vault session descriptors.
-The manifest declares an approved broker binding; artifact code names that
-binding with `rt.credentials.use`. See `flowdown-compiler-credentials`.
+`bindings.json` is editable in the UI by anyone with workspace access. It must not contain keys, passwords, tokens, secret paths or vault session descriptors. The manifest declares an opaque broker binding; artifact code names that binding with `rt.credentials.use`. See `flowdown-compiler-credentials`.
 
 ## Files the compiler emits
 

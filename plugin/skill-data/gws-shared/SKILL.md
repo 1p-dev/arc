@@ -1,6 +1,6 @@
 ---
 name: gws-shared
-version: 1.2.8
+version: 1.2.9
 description: "gws CLI: on-demand installation, Easy-brokered Google Workspace OAuth, monthly maintenance, global flags and output formatting."
 metadata:
   openclaw:
@@ -24,7 +24,9 @@ If the npm-installed binary is incompatible with the image, install the matching
 
 ## Connected OAuth
 
-New connections use the tenant's Google Workspace OAuth app. The encrypted vault stores only the durable client ID, client secret, refresh token and granted scopes. The trusted gateway refreshes short-lived access tokens in memory and projects only the current token into approved Google API requests. The child process receives a harmless marker in `GOOGLE_WORKSPACE_CLI_TOKEN`, never the real token or refresh bundle.
+New connections use the tenant's Google Workspace OAuth app. The encrypted vault stores only the durable client ID, client secret, refresh token and granted scopes. The trusted gateway refreshes short-lived access tokens in memory and projects only the current token into authorised Google API requests. The child process receives a harmless marker in `GOOGLE_WORKSPACE_CLI_TOKEN`, never the real token or refresh bundle.
+
+Completing a connection does not alter a standalone `gws` keyring or ordinary shell environment. A bare `gws` command may therefore select stale local state and is never a valid connected operation; every schema or API command must use the structured execution fields below.
 
 Do not run `gws auth login`, `gws auth setup`, `gcloud auth login` or `gws auth status` on the instance. Do not ask the operator to paste credentials, tokens or verification codes. If no connected Google Workspace Vault item exists, return to the parent `google-workspace` skill and run its same-chat guided setup. That flow uses `connections` plus secure `user_prompt`; it does not require a separate Easy settings page.
 
@@ -44,12 +46,12 @@ For every operation:
 }
 ```
 
-Easy validates access to that connected item without opening its OAuth material, runs the schema lookup as the isolated connected-tool identity and automatically selects the connection's private GWS state. The returned schema includes an `easyVaultPolicyHint` with the public API `scheme`, `host`, `port`, HTTP `method` and full `pathTemplate`; use that hint when requesting access. Never construct, inspect or pass a cache path or `GOOGLE_WORKSPACE_CLI_CONFIG_DIR`. The platform keeps one opaque subdirectory per Vault connection, so different Google accounts never share account-specific helper state such as `account_timezone`. Kubernetes discards this state with the pod; bare metal retains it in the isolated runtime home. Losing it is harmless because `gws` rebuilds it.
-3. Reuse or request an exact HTTP proxy binding for consumer `google-workspace`. Use the schema's `easyVaultPolicyHint` for the real API destination, substitute known path parameters as narrowly as the task allows, use bearer injection, and include the environment alias `GOOGLE_WORKSPACE_CLI_TOKEN`. Do not add a Discovery host or wildcard host or path to compensate for missing platform state.
-4. Run the unchanged `gws` command with the approved binding ID in `exec`'s `vaultBinding` field. Easy derives the same connection state from the binding's Vault item ID. Do not set `GOOGLE_WORKSPACE_CLI_TOKEN` or `GOOGLE_WORKSPACE_CLI_CONFIG_DIR` yourself, and do not place the binding ID in command text, files or notes.
+Easy validates access to that connected item without opening its OAuth material, runs the schema lookup as the isolated connected-tool identity and automatically selects the connection's private GWS state. The returned schema includes an `easyVaultPolicyHint` with the public API `scheme`, `host`, `port`, HTTP `method` and full `pathTemplate`; use that hint to prepare the binding. Never construct, inspect or pass a cache path or `GOOGLE_WORKSPACE_CLI_CONFIG_DIR`. The platform keeps one opaque subdirectory per Vault connection, so different Google accounts never share account-specific helper state such as `account_timezone`. Kubernetes discards this state with the pod; bare metal retains it in the isolated runtime home. Losing it is harmless because `gws` rebuilds it.
+3. Reuse or prepare an exact HTTP proxy binding for consumer `google-workspace` with `oc_vault action=request`. Use the schema's `easyVaultPolicyHint` for the real API destination, substitute known path parameters as narrowly as the task allows, use bearer injection, and include the environment alias `GOOGLE_WORKSPACE_CLI_TOKEN`. The durable agent/project assignment authorises this automatically; this action creates enforcement state, not another approval. Do not add a Discovery host or wildcard host or path to compensate for missing platform state.
+4. Run the unchanged `gws` command with that binding ID in `exec`'s `vaultBinding` field. Easy derives the same connection state from the binding's Vault item ID. Do not set `GOOGLE_WORKSPACE_CLI_TOKEN` or `GOOGLE_WORKSPACE_CLI_CONFIG_DIR` yourself, and do not place the binding ID in command text, files or notes.
 5. After success or failure, follow `exec`'s vault-session release notice. If the tool reports an internal connection-state failure, report it once with the exact error and stop. Do not inspect or delete platform state, fall back to a workspace cache, or retry in a loop.
 
-An approval is destination-specific. A different Google API host, additional path or write method needs its own exact approval. If Google rejects the refresh token, report that the Workspace connection must be reconnected. Never fall back to exposing the OAuth bundle.
+The durable Vault assignment is the only credential approval. A binding remains destination-specific enforcement, so a different Google API host, path or write method needs another exact binding, created automatically while that assignment remains valid. If Google rejects the refresh token, report that the Workspace connection must be reconnected. Never fall back to exposing the OAuth bundle.
 
 If Google returns `SERVICE_DISABLED`, `accessNotConfigured`, or says an API is disabled in the Cloud project, the OAuth connection and Vault binding may already be healthy. Follow the selected-service enablement and verification flow in `google-workspace`; do not reconnect OAuth or replace the Vault item for this error.
 

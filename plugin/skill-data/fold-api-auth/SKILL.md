@@ -12,11 +12,11 @@ disable-model-invocation: true
 
 # Fold API: authentication
 
-Every protected route needs a Fold bearer credential. The agent sees only metadata and immutable references; `easy-vault` replaces an approved command reference when it starts the child. A token's public prefix may appear in listings, but its secret half stays outside model context.
+Every protected route needs a Fold bearer credential. The agent sees only metadata and immutable references; `easy-vault` replaces an authorised command reference when it starts the child. A token's public prefix may appear in listings, but its secret half stays outside model context.
 
 ## Find the existing authority
 
-The gateway is provisioned with the Fold credential. Search `oc_vault` metadata for the Fold item and keep its command reference. Existing permission is reused; otherwise the first `easy-vault` command asks `main` automatically.
+The gateway is provisioned with the Fold credential. Search `oc_vault` metadata for the Fold item and keep its command reference. Existing durable assignment works immediately; if it is absent, request it once with `oc_vault` and retry after assignment. `easy-vault` never asks Main to approve each command.
 
 The Fold URL is non-secret integration metadata. Read it through `fold-tools` or the configured integration, not by inspecting gateway ENV or config. If no Fold integration or item exists, tell the user that Fold is not configured rather than trying to mint a token.
 
@@ -32,7 +32,7 @@ Returns your user record on success. Do this once at the start rather than disco
 
 ## Mint a token (needs an existing valid token)
 
-Token creation returns new secret material once, so a model-visible command response is not acceptable. Ask main or the operator to use a trusted Fold management surface that captures the returned token directly into the vault and returns only item metadata. List and revoke operations may use approved `easy-vault` commands because they do not return token material.
+Token creation returns new secret material once, so a model-visible command response is not acceptable. Ask main or the operator to use a trusted Fold management surface that captures the returned token directly into the vault and returns only item metadata. List and revoke operations may use authorised `easy-vault` commands because they do not return token material.
 
 Give every machine its own named token. When a machine is decommissioned, revoke by id, don't rotate everything.
 

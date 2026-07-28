@@ -29,7 +29,7 @@ Infrastructure-managed credentials are native, not legacy. For example, the gate
 
 1. Produce a short impact list and identify the immutable vault reference for each value.
 2. Update both the active consumer and any template or generator that recreates it. Trusted platform integrations store native references; shell and CLI consumers run through `easy-vault` with literal `vault:{item-id}` arguments; Flowdown artefacts use `rt.credentials.request/use/release`.
-3. Test the real operation. Migrated legacy items retain broad trusted-agent use to match their previous exposure; otherwise request missing access in `oc_vault` and retry after operator approval. Vault-backed CLI and Flowdown executions use a separate clean runtime identity. Include the normal schedule or trigger and a restart where relevant.
+3. Test the real operation. Migrated legacy items retain broad trusted-agent use to match their previous exposure; otherwise obtain one durable assignment through `oc_vault`, using the Vault UI only for cross-project or operator-controlled access, then retry. Vault-backed CLI and Flowdown executions use a separate clean runtime identity. Include the normal schedule or trigger and a restart where relevant.
 4. Re-run the usage search and repeat for every consumer.
 
 Retire the old source only after the final scan is clear, all consumers pass securely, and the operator explicitly approves binding-aware deletion. There is no global cutover action. `migration_import` may make a non-destructive copy only when the item is missing and the operator has confirmed the source.
