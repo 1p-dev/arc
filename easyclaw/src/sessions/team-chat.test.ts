@@ -223,6 +223,11 @@ describe("team chat transcript metadata", () => {
       'teammate(action="send", sessionKey="agent:main:main", message="<substantive reply>")',
     );
     expect(annotated).toContain("you MUST call teammate");
+    expect(annotated).toContain("send only substantive new information");
+    expect(annotated).toContain("a necessary question or action request, or a correction");
+    expect(annotated).toContain("Never call teammate merely to acknowledge");
+    expect(annotated).toContain("end this local turn with NO_REPLY");
+    expect(annotated).toContain("Silence ends the exchange");
     expect(annotated).toContain(
       "Final assistant text stays only in this session and is not delivered to the sender",
     );
@@ -234,6 +239,17 @@ describe("team chat transcript metadata", () => {
     expect(stripTeamChatModelEnvelope(annotated)).toBe(`Hello\n\n${staleRoute}`);
     expect(buildTeamChatModelText("Hello", { ...incoming, direction: "outgoing" })).toBe("Hello");
     expect(buildTeamChatModelText("Hello", { ...incoming, direction: "notice" })).toBe("Hello");
+  });
+
+  it("ends acknowledgement-only team-chat turns locally without another send", () => {
+    const annotated = buildTeamChatModelText("Closing acknowledged.", incoming);
+    const routeFooter = annotated.slice(annotated.lastIndexOf("[Team chat reply route:"));
+    expect(routeFooter).toContain("Never call teammate merely to acknowledge");
+    expect(routeFooter).toContain("announce closure");
+    expect(routeFooter).toContain("call no teammate and end this local turn with NO_REPLY");
+    expect(routeFooter).toContain(
+      'teammate(action="send", sessionKey="agent:main:main", message="<substantive reply>")',
+    );
   });
 
   it("keeps job-task completion on task lifecycle tools", () => {

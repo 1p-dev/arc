@@ -1096,9 +1096,9 @@ export function buildSubagentSystemPrompt(params: {
             "This is a job task. Report its terminal outcome with task_complete, task_fail or task_drop. That durable lifecycle event wakes the coordinator. Do not send a separate teammate completion.",
           ]
         : [
-            `Final assistant text stays only in this session and is not sent to the requester. Before ending, return the substantive answer by calling teammate({ action: "send", sessionKey: "${params.teamChat.fromSessionKey}", message: "..."${replyCorrelation} }).`,
+            `Final assistant text stays only in this session and is not sent to the requester. If a substantive answer, result, necessary question, action request, correction or new information is owed, return it before ending by calling teammate({ action: "send", sessionKey: "${params.teamChat.fromSessionKey}", message: "..."${replyCorrelation} }).`,
+            `Never call teammate merely to acknowledge, agree, thank, restate, sign off, announce closure or say no reply is needed. If nothing substantive remains, call no teammate and end this local turn with ${SILENT_REPLY_TOKEN}; do not narrate the silence. Silence ends the exchange.`,
           ]),
-      "Do not send acknowledgements, thanks, or sign-offs.",
       "This session is retained for later messages in the same thread.",
       "Stay within the request, use tools when needed, and keep the response concise but complete.",
       "",

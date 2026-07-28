@@ -64,6 +64,9 @@ describe("guardSessionManager integration", () => {
       'teammate(action="send", sessionKey="agent:main:req", message="<substantive reply>")',
     );
     expect(providerText).toContain("you MUST call teammate");
+    expect(providerText).toContain("Never call teammate merely to acknowledge");
+    expect(providerText).toContain("end this local turn with NO_REPLY");
+    expect(providerText).toContain("Silence ends the exchange");
     expect(providerText).toContain("Final assistant text stays only in this session");
     expect(providerText.lastIndexOf("agent:main:req")).toBeGreaterThan(
       providerText.lastIndexOf("agent:main:aa:stale"),

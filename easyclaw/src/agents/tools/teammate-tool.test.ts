@@ -28,10 +28,15 @@ describe("teammate tool", () => {
     expect(schema.properties).toHaveProperty("replyTo");
     expect(tool.description).toContain("never copy a callback or return sessionKey");
     expect(tool.description).toContain("final assistant text stays in the current session");
-    expect(tool.description).toContain("return the substantive result before ending");
+    expect(tool.description).toContain("necessary question, action request, correction");
+    expect(tool.description).toContain("Never use send merely to acknowledge");
+    expect(tool.description).toContain("end the local turn with NO_REPLY");
     expect(tool.description).toContain("Job-tagged tasks and events use their task lifecycle");
     expect(schema.properties?.message?.description).toContain(
       "gateway attaches the authoritative sender route separately",
+    );
+    expect(schema.properties?.message?.description).toContain(
+      "Never send a mere acknowledgement, bare agreement, thanks",
     );
   });
 
