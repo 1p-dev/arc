@@ -34,6 +34,10 @@ function mib(bytes: number | null | undefined): number | null {
 function execReservationPayload(nowMs: number) {
   const diagnostics = getExecMemoryReservationDiagnostics({ nowMs });
   return {
+    snapshotAtMs: nowMs,
+    note:
+      "This is the current reservation snapshot. A later zero does not disprove an earlier " +
+      "admission refusal; it can mean the competing execs have finished.",
     count: diagnostics.reservationCount,
     reservedMiB: mib(diagnostics.activeReservedBytes),
     reservations: diagnostics.reservations.map((reservation) => ({
@@ -195,8 +199,9 @@ export function createResourceStatusTool(): AnyAgentTool {
       "cleanup; ordinary reads use the cached monitor value and are cheap. Check it before spawning " +
       "subagents, starting parallel jobs, or running memory-heavy commands (transcription, video, large " +
       "builds), and whenever the system warns about memory or disk pressure. Includes active protected " +
-      "exec reservations with their safe ownership diagnostics, plus a plain " +
-      "recommendation for the current level.",
+      "exec reservations with their safe ownership diagnostics, plus a plain recommendation for the " +
+      "current level. Reservation data is a current snapshot; a later zero can mean earlier contention " +
+      "has already cleared.",
     parameters: ResourceStatusToolSchema,
     execute: async (_toolCallId, args) => {
       if ((args as { refresh?: boolean }).refresh === true) {

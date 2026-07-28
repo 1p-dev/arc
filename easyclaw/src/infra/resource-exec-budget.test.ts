@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { OpenClawConfig } from "../config/config.js";
 import {
   applyExecNodeHeap,
@@ -9,6 +9,7 @@ import {
   releaseExecMemoryReservationWhenSettled,
   reconcileExecMemoryReservations,
   reserveExecMemoryBudget,
+  reserveExecMemoryBudgetWithWait,
   resetExecMemoryReservationsForTests,
   resolveExecMemoryAdmission,
   resolveExecMemoryConfig,
@@ -70,11 +71,13 @@ describe("exec memory admission", () => {
   it("explains whether measured memory, reservations, or both blocked admission", () => {
     const measured = decide({ containerWorkingSetBytes: 5.5 * GIB });
     expect(!measured.allowed && measured.reason).toContain("Measured cgroup memory");
+    expect(!measured.allowed && measured.constraint).toBe("measured-memory");
 
     const reservations = decide({ activeReservedBytes: Math.floor(6 * GIB * 0.5) });
     expect(!reservations.allowed && reservations.reason).toContain(
       "Active protected-exec reservations",
     );
+    expect(!reservations.allowed && reservations.constraint).toBe("reservations");
 
     const both = decide({
       containerWorkingSetBytes: 5.5 * GIB,
@@ -83,6 +86,17 @@ describe("exec memory admission", () => {
     expect(!both.allowed && both.reason).toContain(
       "Both measured cgroup memory and active protected-exec reservations",
     );
+    expect(!both.allowed && both.constraint).toBe("mixed");
+
+    const policy = decide({
+      cfg: {
+        resources: { exec: { aggregateMemoryFraction: 0.1 } },
+      } as unknown as OpenClawConfig,
+      containerLimitBytes: 2 * GIB,
+      containerWorkingSetBytes: 0,
+    });
+    expect(!policy.allowed && policy.constraint).toBe("policy");
+    expect(!policy.allowed && policy.reason).toContain("configured per-command");
   });
 
   it("admits a second command within the protected pool on a 4 GiB instance", () => {
@@ -241,6 +255,130 @@ describe("exec memory admission", () => {
     const rejected = reserveExecMemoryBudget(params);
     expect(rejected.allowed).toBe(false);
     expect(getExecMemoryReservationDiagnostics({ nowMs: Date.now() }).reservationCount).toBe(2);
+  });
+
+  it("waits for transient reservation contention and admits without retrying a command", async () => {
+    const params = {
+      containerLimitBytes: 4 * GIB,
+      containerWorkingSetBytes: 0.8 * GIB,
+    };
+    const first = reserveExecMemoryBudget(params);
+    const second = reserveExecMemoryBudget(params);
+    if (!first.allowed || !second.allowed) {
+      throw new Error("expected two test reservations");
+    }
+
+    let reads = 0;
+    const pending = reserveExecMemoryBudgetWithWait({
+      readAdmissionInput: () => {
+        reads += 1;
+        return params;
+      },
+      maxWaitMs: 1_000,
+    });
+    await Promise.resolve();
+    expect(reads).toBe(1);
+
+    releaseExecMemoryReservation(first.reservationId);
+    const admission = await pending;
+    expect(admission.allowed).toBe(true);
+    expect(admission.allowed && admission.waitedMs).toBeTypeOf("number");
+    expect(reads).toBe(2);
+    expect(getExecMemoryReservationDiagnostics({ nowMs: Date.now() }).reservationCount).toBe(2);
+  });
+
+  it("re-samples measured memory after reservation capacity changes", async () => {
+    const base = {
+      containerLimitBytes: 4 * GIB,
+      containerWorkingSetBytes: 0.8 * GIB,
+    };
+    const first = reserveExecMemoryBudget(base);
+    const second = reserveExecMemoryBudget(base);
+    if (!first.allowed || !second.allowed) {
+      throw new Error("expected two test reservations");
+    }
+
+    let workingSetBytes = base.containerWorkingSetBytes;
+    const pending = reserveExecMemoryBudgetWithWait({
+      readAdmissionInput: () => ({ ...base, containerWorkingSetBytes: workingSetBytes }),
+      maxWaitMs: 1_000,
+    });
+    await Promise.resolve();
+    workingSetBytes = 3.8 * GIB;
+    releaseExecMemoryReservation(first.reservationId);
+
+    const admission = await pending;
+    expect(admission.allowed).toBe(false);
+    expect(!admission.allowed && admission.constraint).toBe("measured-memory");
+  });
+
+  it("bounds reservation waiting and explains why a later status can differ", async () => {
+    vi.useFakeTimers();
+    try {
+      const params = {
+        containerLimitBytes: 4 * GIB,
+        containerWorkingSetBytes: 0.8 * GIB,
+      };
+      reserveExecMemoryBudget(params);
+      reserveExecMemoryBudget(params);
+      const pending = reserveExecMemoryBudgetWithWait({
+        readAdmissionInput: () => params,
+        maxWaitMs: 100,
+      });
+
+      await vi.advanceTimersByTimeAsync(100);
+      const admission = await pending;
+      expect(admission.allowed).toBe(false);
+      if (!admission.allowed) {
+        expect(admission.constraint).toBe("reservations");
+        expect(admission.waitedMs).toBe(100);
+        expect(admission.reason).toContain("waited up to 100 ms");
+        expect(admission.reason).toContain("later resource status");
+        expect(admission.reason).toContain("command was never started");
+        expect(admission.reason).toContain("Do not immediately repeat");
+      }
+      expect(getExecMemoryReservationDiagnostics({ nowMs: Date.now() }).reservationCount).toBe(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("cancels reservation waiting without starting or reserving a command", async () => {
+    const params = {
+      containerLimitBytes: 4 * GIB,
+      containerWorkingSetBytes: 0.8 * GIB,
+    };
+    reserveExecMemoryBudget(params);
+    reserveExecMemoryBudget(params);
+    const controller = new AbortController();
+    const pending = reserveExecMemoryBudgetWithWait({
+      readAdmissionInput: () => params,
+      signal: controller.signal,
+      maxWaitMs: 1_000,
+    });
+    controller.abort();
+
+    const admission = await pending;
+    expect(admission.allowed).toBe(false);
+    expect(!admission.allowed && admission.constraint).toBe("cancelled");
+    expect(getExecMemoryReservationDiagnostics({ nowMs: Date.now() }).reservationCount).toBe(2);
+  });
+
+  it("does not wait when measured memory rather than reservations blocks admission", async () => {
+    let reads = 0;
+    const admission = await reserveExecMemoryBudgetWithWait({
+      readAdmissionInput: () => {
+        reads += 1;
+        return {
+          containerLimitBytes: 4 * GIB,
+          containerWorkingSetBytes: 3.8 * GIB,
+        };
+      },
+      maxWaitMs: 1_000,
+    });
+    expect(admission.allowed).toBe(false);
+    expect(!admission.allowed && admission.constraint).toBe("measured-memory");
+    expect(reads).toBe(1);
   });
 
   it("reconciles settled, orphaned and expired-unbound reservations deterministically", () => {

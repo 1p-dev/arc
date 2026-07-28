@@ -19,7 +19,7 @@ import {
   bindExecMemoryReservation,
   releaseExecMemoryReservation,
   releaseExecMemoryReservationWhenSettled,
-  reserveExecMemoryBudget,
+  reserveExecMemoryBudgetWithWait,
   type ExecMemoryBudget,
 } from "../infra/resource-exec-budget.js";
 import {
@@ -834,18 +834,22 @@ export function createExecTool(
       let run: Awaited<ReturnType<typeof runExecProcess>>;
       if (!sandbox) {
         try {
-          const memory = new CgroupReader().readMemory();
-          const admission = reserveExecMemoryBudget(
-            {
-              cfg: loadConfig(),
-              containerLimitBytes: memory?.limitBytes,
-              containerWorkingSetBytes: memory?.workingSetBytes,
+          const cgroupReader = new CgroupReader();
+          const admission = await reserveExecMemoryBudgetWithWait({
+            readAdmissionInput: () => {
+              const memory = cgroupReader.readMemory();
+              return {
+                cfg: loadConfig(),
+                containerLimitBytes: memory?.limitBytes,
+                containerWorkingSetBytes: memory?.workingSetBytes,
+              };
             },
-            {
+            owner: {
               agentId,
               sessionKey: defaults?.sessionKey ?? notifySessionKey,
             },
-          );
+            signal,
+          });
           if (!admission.allowed) {
             return failedTextResult(`${getWarningText()}${admission.reason}`, {
               status: "failed",
@@ -857,6 +861,11 @@ export function createExecTool(
           }
           memoryBudget = admission.budget;
           memoryReservationId = admission.reservationId;
+          if (admission.waitedMs !== undefined) {
+            logInfo(
+              `exec: protected memory admission waited ${admission.waitedMs}ms for reservation capacity`,
+            );
+          }
           if (memoryBudget) {
             applyExecNodeHeap(env, memoryBudget.nodeHeapMiB);
           }

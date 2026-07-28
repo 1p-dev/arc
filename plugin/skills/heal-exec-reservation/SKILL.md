@@ -16,6 +16,7 @@ Restore exec capacity without discarding useful work or editing memory accountin
 
 - Every non-sandboxed agent can load this skill and use its recovery tools. Sandboxed agents deliberately cannot inspect or control host processes.
 - `oc_resource_status` reports actual memory pressure and protected exec reservations. Use `refresh: true` so stale ownership is reconciled before acting.
+- Reservation data is a current snapshot. A later zero means earlier contention has cleared; normal exec waits briefly for reservation-only contention before returning a refusal.
 - `process` lists the background exec sessions owned by this chat. Its list also recovers active supervisor-managed commands whose friendly session handle was lost.
 - `process kill` terminates the complete managed process tree and succeeds only after the supervisor confirms exit.
 - `process remove` also deletes the session record, but only after termination is confirmed. Prefer `kill` when the record is still useful for diagnosis.

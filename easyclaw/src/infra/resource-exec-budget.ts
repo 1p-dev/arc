@@ -11,6 +11,7 @@ export const DEFAULT_EXEC_RESERVE_FRACTION = 0.25;
 export const DEFAULT_EXEC_MIN_RESERVE_MIB = 1024;
 export const DEFAULT_EXEC_MEMORY_MIN_MIB = 384;
 export const DEFAULT_EXEC_MEMORY_SAMPLE_MS = 500;
+export const DEFAULT_EXEC_MEMORY_ADMISSION_WAIT_MS = 10_000;
 const EXEC_NODE_HEADROOM_MIB = 256;
 /** A reservation should bind to a supervisor run almost immediately after spawn. */
 export const EXEC_MEMORY_RESERVATION_PENDING_TTL_MS = 60_000;
@@ -75,18 +76,30 @@ export interface ExecMemoryReservationDiagnostics {
   };
 }
 
+export type ExecMemoryAdmissionConstraint =
+  | "reservations"
+  | "measured-memory"
+  | "mixed"
+  | "policy"
+  | "cancelled";
+
 export type ExecMemoryAdmission =
   | {
       allowed: true;
       /** Null means protection is disabled or cgroup readings are unavailable. */
       budget: ExecMemoryBudget | null;
       reservationId?: string;
+      /** Present when admission waited for an earlier command to release capacity. */
+      waitedMs?: number;
     }
   | {
       allowed: false;
       reason: string;
       availableBytes: number;
       minimumBytes: number;
+      activeReservedBytes: number;
+      constraint: ExecMemoryAdmissionConstraint;
+      waitedMs?: number;
     };
 
 export interface ExecMemoryAdmissionInput {
@@ -155,23 +168,58 @@ function mib(bytes: number): number {
   return Math.max(0, Math.floor(bytes / MIB));
 }
 
+function resolveAdmissionConstraint(params: {
+  activeReservedBytes: number;
+  aggregateRemainingBytes: number;
+  safeHeadroomBytes: number;
+  policyAvailableBytes: number;
+  minimumBytes: number;
+}): Exclude<ExecMemoryAdmissionConstraint, "cancelled"> {
+  const reservationsConstrain =
+    params.activeReservedBytes > 0 && params.aggregateRemainingBytes < params.minimumBytes;
+  const measuredMemoryConstrains = params.safeHeadroomBytes < params.minimumBytes;
+  const policyConstrains = params.policyAvailableBytes < params.minimumBytes;
+  if (reservationsConstrain && !measuredMemoryConstrains && !policyConstrains) {
+    return "reservations";
+  }
+  if (!reservationsConstrain && measuredMemoryConstrains && !policyConstrains) {
+    return "measured-memory";
+  }
+  if (reservationsConstrain || (measuredMemoryConstrains && policyConstrains)) {
+    return "mixed";
+  }
+  return "policy";
+}
+
 function admissionConstraintNote(params: {
+  constraint: Exclude<ExecMemoryAdmissionConstraint, "cancelled">;
+  activeReservedBytes: number;
   aggregateRemainingBytes: number;
   safeHeadroomBytes: number;
   minimumBytes: number;
 }): string {
-  const reservationsConstrain = params.aggregateRemainingBytes < params.minimumBytes;
+  const reservationsConstrain =
+    params.activeReservedBytes > 0 && params.aggregateRemainingBytes < params.minimumBytes;
   const measuredMemoryConstrains = params.safeHeadroomBytes < params.minimumBytes;
+  if (params.constraint === "reservations") {
+    return "Active protected-exec reservations consume the remaining shared budget.";
+  }
+  if (params.constraint === "measured-memory") {
+    return "Measured cgroup memory leaves insufficient protected headroom.";
+  }
+  if (params.constraint === "policy") {
+    return "The configured per-command protected-exec policy limits this command.";
+  }
   if (reservationsConstrain && measuredMemoryConstrains) {
     return "Both measured cgroup memory and active protected-exec reservations consume the budget.";
   }
   if (reservationsConstrain) {
-    return "Active protected-exec reservations consume the remaining shared budget.";
+    return "Active protected-exec reservations and the configured policy both limit this command.";
   }
   if (measuredMemoryConstrains) {
-    return "Measured cgroup memory leaves insufficient protected headroom.";
+    return "Measured cgroup memory and the configured policy both limit this command.";
   }
-  return "The configured per-command protected-exec policy limits this command.";
+  return "Multiple protected-exec limits constrain this command.";
 }
 
 export function resolveExecMemoryAdmission(params: ExecMemoryAdmissionInput): ExecMemoryAdmission {
@@ -194,10 +242,10 @@ export function resolveExecMemoryAdmission(params: ExecMemoryAdmissionInput): Ex
     containerLimitBytes * resolved.reserveFraction,
   );
   const perCommandBytes = containerLimitBytes * resolved.memoryFraction;
+  const aggregatePoolBytes = containerLimitBytes * resolved.aggregateMemoryFraction;
   const aggregateRemainingBytes = Math.max(
     0,
-    containerLimitBytes * resolved.aggregateMemoryFraction -
-      Math.max(0, params.activeReservedBytes),
+    aggregatePoolBytes - Math.max(0, params.activeReservedBytes),
   );
   const safeHeadroomBytes = Math.max(
     0,
@@ -206,19 +254,35 @@ export function resolveExecMemoryAdmission(params: ExecMemoryAdmissionInput): Ex
   const operatorCeilingBytes = resolved.maxMemoryMiB
     ? resolved.maxMemoryMiB * MIB
     : Number.POSITIVE_INFINITY;
+  const policyAvailableBytes = Math.min(perCommandBytes, aggregatePoolBytes, operatorCeilingBytes);
   const availableBytes = Math.floor(
     Math.min(perCommandBytes, aggregateRemainingBytes, safeHeadroomBytes, operatorCeilingBytes),
   );
   const minimumBytes = resolved.minMemoryMiB * MIB;
   if (availableBytes < minimumBytes) {
+    const constraint = resolveAdmissionConstraint({
+      activeReservedBytes: params.activeReservedBytes,
+      aggregateRemainingBytes,
+      safeHeadroomBytes,
+      policyAvailableBytes,
+      minimumBytes,
+    });
     return {
       allowed: false,
       availableBytes,
       minimumBytes,
+      activeReservedBytes: Math.max(0, params.activeReservedBytes),
+      constraint,
       reason:
         `Command not started: ${mib(availableBytes)} MiB remains in Easy's protected exec ` +
         `budget, below the ${resolved.minMemoryMiB} MiB command minimum. ` +
-        `${admissionConstraintNote({ aggregateRemainingBytes, safeHeadroomBytes, minimumBytes })} ` +
+        `${admissionConstraintNote({
+          constraint,
+          activeReservedBytes: params.activeReservedBytes,
+          aggregateRemainingBytes,
+          safeHeadroomBytes,
+          minimumBytes,
+        })} ` +
         "This is an admission limit, not a report of free system memory. " +
         "Wait for other commands to finish or reduce memory load, then try again.",
     };
@@ -247,9 +311,39 @@ type ExecMemoryReservation = {
   owner: ExecMemoryReservationOwner;
 };
 
-const reservationState = resolveGlobalSingleton(EXEC_MEMORY_RESERVATIONS_KEY, () => ({
-  reservations: new Map<string, ExecMemoryReservation>(),
-}));
+type ExecMemoryReservationStateStore = {
+  reservations: Map<string, ExecMemoryReservation>;
+  releaseGeneration?: number;
+  releaseWaiters?: Set<() => void>;
+};
+
+const reservationState = resolveGlobalSingleton<ExecMemoryReservationStateStore>(
+  EXEC_MEMORY_RESERVATIONS_KEY,
+  () => ({
+    reservations: new Map<string, ExecMemoryReservation>(),
+    releaseGeneration: 0,
+    releaseWaiters: new Set(),
+  }),
+);
+
+function currentReleaseGeneration(): number {
+  return reservationState.releaseGeneration ?? 0;
+}
+
+function releaseWaiters(): Set<() => void> {
+  reservationState.releaseWaiters ??= new Set();
+  return reservationState.releaseWaiters;
+}
+
+function notifyExecMemoryReservationReleased(): void {
+  reservationState.releaseGeneration = currentReleaseGeneration() + 1;
+  const waiters = releaseWaiters();
+  const pending = Array.from(waiters);
+  waiters.clear();
+  for (const wake of pending) {
+    wake();
+  }
+}
 
 function activeReservedBytes(): number {
   let total = 0;
@@ -353,6 +447,9 @@ export function reconcileExecMemoryReservations(
     }
   }
 
+  if (released.length > 0) {
+    notifyExecMemoryReservationReleased();
+  }
   return { checkedAtMs, released };
 }
 
@@ -406,6 +503,148 @@ export function reserveExecMemoryBudget(
   return { ...admission, reservationId };
 }
 
+type ExecMemoryReservationWaitOutcome = "released" | "timeout" | "aborted";
+
+function waitForExecMemoryReservationRelease(params: {
+  observedGeneration: number;
+  timeoutMs: number;
+  signal?: AbortSignal;
+}): Promise<ExecMemoryReservationWaitOutcome> {
+  if (params.signal?.aborted) {
+    return Promise.resolve("aborted");
+  }
+  if (currentReleaseGeneration() !== params.observedGeneration) {
+    return Promise.resolve("released");
+  }
+  if (params.timeoutMs <= 0) {
+    return Promise.resolve("timeout");
+  }
+
+  return new Promise((resolve) => {
+    let settled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const waiters = releaseWaiters();
+    const finish = (outcome: ExecMemoryReservationWaitOutcome) => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      if (timer) {
+        clearTimeout(timer);
+      }
+      waiters.delete(onRelease);
+      params.signal?.removeEventListener("abort", onAbort);
+      resolve(outcome);
+    };
+    const onRelease = () => finish("released");
+    const onAbort = () => finish("aborted");
+
+    waiters.add(onRelease);
+    params.signal?.addEventListener("abort", onAbort, { once: true });
+    if (currentReleaseGeneration() !== params.observedGeneration) {
+      finish("released");
+      return;
+    }
+    if (params.signal?.aborted) {
+      finish("aborted");
+      return;
+    }
+    timer = setTimeout(() => finish("timeout"), params.timeoutMs);
+  });
+}
+
+function cancelledExecMemoryAdmission(
+  previous: Extract<ExecMemoryAdmission, { allowed: false }> | undefined,
+  waitedMs: number,
+): ExecMemoryAdmission {
+  return {
+    allowed: false,
+    reason: "Command not started because the request was cancelled before exec admission.",
+    availableBytes: previous?.availableBytes ?? 0,
+    minimumBytes: previous?.minimumBytes ?? 0,
+    activeReservedBytes: activeReservedBytes(),
+    constraint: "cancelled",
+    waitedMs,
+  };
+}
+
+function timedOutExecMemoryAdmission(
+  admission: Extract<ExecMemoryAdmission, { allowed: false }>,
+  waitedMs: number,
+  maxWaitMs: number,
+): ExecMemoryAdmission {
+  const waitLabel =
+    maxWaitMs >= 1000
+      ? `${Math.ceil(maxWaitMs / 1000)} seconds`
+      : `${Math.max(1, Math.ceil(maxWaitMs))} ms`;
+  return {
+    ...admission,
+    waitedMs,
+    reason:
+      `Easy waited up to ${waitLabel} for active protected-exec reservations to release, ` +
+      `but capacity did not become available. ${admission.reason} ` +
+      "The command was never started. A later resource status can show fewer reservations " +
+      "because it reports the current snapshot, not this earlier admission attempt. " +
+      "Do not immediately repeat the unchanged command.",
+  };
+}
+
+/**
+ * Wait briefly for reservation-only contention before refusing a command.
+ * The command itself is never started or retried here. Every wake-up performs
+ * a fresh cgroup/config read and an atomic reservation attempt.
+ */
+export async function reserveExecMemoryBudgetWithWait(params: {
+  readAdmissionInput: () => Omit<ExecMemoryAdmissionInput, "activeReservedBytes">;
+  owner?: ExecMemoryReservationOwner;
+  signal?: AbortSignal;
+  maxWaitMs?: number;
+}): Promise<ExecMemoryAdmission> {
+  const startedAtMs = Date.now();
+  const maxWaitMs = Math.max(
+    0,
+    Math.min(
+      60_000,
+      Math.floor(finiteNumber(params.maxWaitMs, DEFAULT_EXEC_MEMORY_ADMISSION_WAIT_MS)),
+    ),
+  );
+  const deadlineMs = startedAtMs + maxWaitMs;
+  let previous: Extract<ExecMemoryAdmission, { allowed: false }> | undefined;
+  let waitedForRelease = false;
+  let waitTimedOut = false;
+
+  while (true) {
+    const waitedMs = Math.max(0, Date.now() - startedAtMs);
+    if (params.signal?.aborted) {
+      return cancelledExecMemoryAdmission(previous, waitedMs);
+    }
+
+    const admission = reserveExecMemoryBudget(params.readAdmissionInput(), params.owner);
+    if (admission.allowed) {
+      return waitedForRelease ? { ...admission, waitedMs } : admission;
+    }
+    previous = admission;
+    if (admission.constraint !== "reservations" || maxWaitMs === 0) {
+      return waitedForRelease ? { ...admission, waitedMs } : admission;
+    }
+    if (waitTimedOut || Date.now() >= deadlineMs) {
+      return timedOutExecMemoryAdmission(admission, waitedMs, maxWaitMs);
+    }
+
+    const observedGeneration = currentReleaseGeneration();
+    waitedForRelease = true;
+    const outcome = await waitForExecMemoryReservationRelease({
+      observedGeneration,
+      timeoutMs: Math.max(0, deadlineMs - Date.now()),
+      signal: params.signal,
+    });
+    if (outcome === "aborted") {
+      return cancelledExecMemoryAdmission(previous, Math.max(0, Date.now() - startedAtMs));
+    }
+    waitTimedOut = outcome === "timeout";
+  }
+}
+
 /** Bind the pre-spawn reservation to the supervisor run that now owns it. */
 export function bindExecMemoryReservation(
   reservationId: string | undefined,
@@ -424,8 +663,8 @@ export function bindExecMemoryReservation(
 }
 
 export function releaseExecMemoryReservation(reservationId: string | undefined): void {
-  if (reservationId) {
-    reservationState.reservations.delete(reservationId);
+  if (reservationId && reservationState.reservations.delete(reservationId)) {
+    notifyExecMemoryReservationReleased();
   }
 }
 
@@ -441,7 +680,11 @@ export function releaseExecMemoryReservationWhenSettled(
 }
 
 export function resetExecMemoryReservationsForTests(): void {
+  const changed = reservationState.reservations.size > 0 || releaseWaiters().size > 0;
   reservationState.reservations.clear();
+  if (changed) {
+    notifyExecMemoryReservationReleased();
+  }
 }
 
 const NODE_HEAP_FLAG = /(?:^|\s)--max-old-space-size(?:=|\s+)\d+(?=\s|$)/g;

@@ -48,12 +48,17 @@ describe("resource status protected exec diagnostics", () => {
 
     const payload = buildResourceStatusPayload(Date.now()) as {
       execReservations: {
+        snapshotAtMs: number;
+        note: string;
         count: number;
         reservedMiB: number;
         reservations: Array<{ owner: { agentId?: string; pid?: number } }>;
       };
     };
     expect(payload.execReservations).toMatchObject({ count: 1, reservedMiB: 1638 });
+    expect(payload.execReservations.snapshotAtMs).toBeTypeOf("number");
+    expect(payload.execReservations.note).toContain("current reservation snapshot");
+    expect(payload.execReservations.note).toContain("later zero");
     expect(payload.execReservations.reservations[0]?.owner).toEqual({ agentId: "worker" });
     expect(JSON.stringify(payload.execReservations)).not.toContain("command");
   });
