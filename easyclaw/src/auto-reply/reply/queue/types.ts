@@ -19,6 +19,33 @@ export type QueueSettings = {
 
 export type QueueDedupeMode = "message-id" | "prompt" | "none";
 
+export type QueuedFollowupCancellationDisposition = "cancelled" | "paused";
+
+export class QueuedFollowupCancelledError extends Error {
+  readonly code = "queued_followup_cancelled";
+
+  constructor(
+    readonly runId: string,
+    readonly disposition: QueuedFollowupCancellationDisposition,
+  ) {
+    super(`Queued follow-up ${disposition}`);
+    this.name = "QueuedFollowupCancelledError";
+  }
+}
+
+export function isQueuedFollowupCancelledError(
+  error: unknown,
+): error is QueuedFollowupCancelledError {
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    (error as { code?: unknown }).code === "queued_followup_cancelled" &&
+    typeof (error as { runId?: unknown }).runId === "string" &&
+    ((error as { disposition?: unknown }).disposition === "cancelled" ||
+      (error as { disposition?: unknown }).disposition === "paused")
+  );
+}
+
 export type FollowupRun = {
   prompt: string;
   /**
@@ -55,6 +82,8 @@ export type FollowupRun = {
     runId?: string;
     abortSignal?: AbortSignal;
     onAgentRunStart?: (runId: string) => void;
+    /** Set synchronously before the follow-up runner reaches its first await. */
+    started?: boolean;
     settle: (error?: unknown) => void;
   };
   run: {

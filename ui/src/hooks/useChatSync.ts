@@ -4051,6 +4051,13 @@ export function useChatSync(
           }
         | undefined;
       if (!evt) return;
+      if (evt.state === "cancelled") {
+        if (evt.sessionKey !== sessionKey || !evt.runId) return;
+        syncPendingSends(
+          pendingSendsRef.current.filter((pending) => pending.id !== evt.runId),
+        );
+        return;
+      }
       // The gateway rejected the interrupt but retained the message on its safe
       // next-turn lane. Keep awaiting the durable row, while replacing the
       // misleading "Delivering into the current run" label with the real cause.
@@ -4385,10 +4392,10 @@ export function useChatSync(
   }, [gateway, clearAutoContinuationPending, setIsRunning, resetStreamState, syncTranscriptDelta]);
   cancelRunCoreRef.current = cancelRunCore;
 
-  // Mid-run delivery: steer the queue head into the running turn. Only the
-  // HEAD is considered (FIFO order must hold), and only plain text messages --
-  // commands, attachments and override-carrying sends keep today's
-  // hold-until-run-end behaviour. chat.send routes into the auto-reply
+  // Mid-run delivery: steer the contiguous plain-text queue prefix into the
+  // running turn as one submission window. Commands, attachments and queued
+  // settings remain boundaries and keep the hold-until-run-end behaviour.
+  // chat.send routes each stable queue item into the auto-reply
   // pipeline where queue mode "steer" (webchat default) injects the message
   // at the next tool-call seam; idempotencyKey doubles as the runId the
   // gateway's durable transcript row carries the same client id and clears the
@@ -4396,96 +4403,132 @@ export function useChatSync(
   const steerSendMidRun = useCallback(async () => {
     if (steerSendBusyRef.current || isQueuePausedRef.current) return;
     const activeKey = sessionKeyRef.current;
-    // Steer the first NOT-YET-delivering item so the self-chain below drains
-    // the ENTIRE queue mid-run, not just the head (already-delivering rows are
-    // in flight; skipping them lets the next queued message steer immediately).
-    const head = pendingSendsRef.current.find(
-      (p) => p.sessionKey === activeKey && p.status !== "delivering",
-    );
-    // A settings control is a hard turn boundary. Do not inspect or steer a
-    // later message past it; the control applies after this run ends.
-    if (!head || !isPendingSend(head)) return;
-    const text = head.text.trim();
-    // A mid-run steer can only carry TEXT into the running turn. Commands need
-    // the command layer (sendSlashCommand) and attachments/images need the
-    // full run path, so those keep the hold-until-run-end behaviour.
-    // extraSystemPrompt / sessionOverrides (model/effort) cannot apply to an
-    // already-running turn anyway, so we do NOT block on them -- they'd only
-    // ever matter for a fresh turn, which the user can start when idle.
-    const reasons = {
-      textLen: text.length,
-      isCommand: text.startsWith("/"),
-      hasAttach: !!head.attachments?.length,
-      hasExtra: !!head.extraSystemPrompt,
-      hasOverrides: !!head.sessionOverrides,
-      overrides: head.sessionOverrides ?? null,
-    };
-    const eligible = text.length > 0 && !reasons.isCommand && !reasons.hasAttach;
-    if (!eligible) return;
+    // Snapshot every currently deliverable text item and submit the snapshot
+    // together. This gives pi one steering window instead of letting a seam land
+    // between item-by-item acknowledgements. Settings, commands and attachments
+    // remain hard batch boundaries because they need a fresh turn.
+    const batch: PendingSend[] = [];
+    for (const pending of pendingSendsRef.current) {
+      if (pending.sessionKey !== activeKey || pending.status === "delivering") {
+        continue;
+      }
+      if (!isPendingSend(pending)) {
+        break;
+      }
+      const text = pending.text.trim();
+      const eligible =
+        text.length > 0 &&
+        !text.startsWith("/") &&
+        !pending.attachments?.length;
+      if (!eligible) {
+        break;
+      }
+      batch.push(pending);
+    }
+    if (batch.length === 0) return;
 
     steerSendBusyRef.current = true;
+    const batchIds = new Set(batch.map((pending) => pending.id));
     syncPendingSends(pendingSendsRef.current.map((p) =>
-      p.id === head.id
+      batchIds.has(p.id)
         ? { ...p, status: "delivering" as const, deliveryIssue: undefined }
         : p,
     ));
-    chatDebug.log(
-      "ui",
-      "steer-send",
-      {
-        sessionKey: activeKey ?? "",
-        runId: head.id,
-        data: { clientId: head.id, transport: "chat.send", messageChars: head.text.length },
-      },
-      `id=${head.id}`,
-    );
-    try {
-      const res = await gateway.request("chat.send", {
-        sessionKey: head.sessionKey,
-        // Preserve the same durable correlation used by idle sends. If the
-        // gateway steers this message, or falls back to a queued follow-up,
-        // the eventual transcript row acknowledges this exact client item.
-        message: head.text,
-        idempotencyKey: head.id,
-      });
-      if (!res.ok) {
-        if (responseHasPersistedChatFailure(res)) {
-          syncPendingSends(pendingSendsRef.current.filter((pending) => pending.id !== head.id));
-          void syncTranscriptDelta("steer-send-rejected");
-        } else {
-          restoreUnpersistedSend(head, res.error);
-        }
-        return;
-      }
-      const runId = (res.payload as { runId?: string } | undefined)?.runId;
-      if (!runId) {
-        restoreUnpersistedSend(head, "invalid response: no runId");
-        return;
-      }
+    for (const [index, pending] of batch.entries()) {
       chatDebug.log(
         "ui",
-        "steer-response",
+        "steer-send",
         {
           sessionKey: activeKey ?? "",
-          runId,
-          data: { clientId: head.id, transport: "chat.send", ok: true },
+          runId: pending.id,
+          data: {
+            batchIndex: index,
+            batchSize: batch.length,
+            clientId: pending.id,
+            transport: "chat.send",
+            messageChars: pending.text.length,
+          },
         },
-        `id=${head.id}`,
+        `id=${pending.id} batch=${index + 1}/${batch.length}`,
       );
-      // Next queued item (if any) can steer too; pi drains them in order.
-      if (isMountedRef.current && isRunningRef.current) {
+    }
+    try {
+      const outcomes = await Promise.all(batch.map(async (pending) => {
+        try {
+          const response = await gateway.request("chat.send", {
+            sessionKey: pending.sessionKey,
+            // Preserve the same durable correlation used by idle sends. If the
+            // gateway steers this message, or falls back to a queued follow-up,
+            // the eventual transcript row acknowledges this exact client item.
+            message: pending.text,
+            idempotencyKey: pending.id,
+          });
+          return { pending, response };
+        } catch (error) {
+          return { pending, error };
+        }
+      }));
+      const restore: Array<{ pending: PendingSend; error: unknown }> = [];
+      for (const outcome of outcomes) {
+        if ("error" in outcome) {
+          chatDebug.log(
+            "ui",
+            "steer-send-failed",
+            { sessionKey: activeKey ?? "", runId: outcome.pending.id },
+            outcome.error instanceof Error ? outcome.error.message : String(outcome.error),
+          );
+          restore.push({ pending: outcome.pending, error: outcome.error });
+          continue;
+        }
+        const res = outcome.response;
+        if (!res.ok) {
+          if (responseHasPersistedChatFailure(res)) {
+            syncPendingSends(
+              pendingSendsRef.current.filter((pending) => pending.id !== outcome.pending.id),
+            );
+            void syncTranscriptDelta("steer-send-rejected");
+          } else {
+            restore.push({ pending: outcome.pending, error: res.error });
+          }
+          continue;
+        }
+        const runId = (res.payload as { runId?: string } | undefined)?.runId;
+        if (!runId) {
+          restore.push({
+            pending: outcome.pending,
+            error: "invalid response: no runId",
+          });
+          continue;
+        }
+        chatDebug.log(
+          "ui",
+          "steer-response",
+          {
+            sessionKey: activeKey ?? "",
+            runId,
+            data: {
+              batchSize: batch.length,
+              clientId: outcome.pending.id,
+              transport: "chat.send",
+              ok: true,
+            },
+          },
+          `id=${outcome.pending.id}`,
+        );
+      }
+      // restoreUnpersistedSend prepends. Reverse iteration preserves the
+      // original FIFO order when more than one request failed.
+      for (let index = restore.length - 1; index >= 0; index -= 1) {
+        const failed = restore[index]!;
+        restoreUnpersistedSend(failed.pending, failed.error);
+      }
+    } finally {
+      steerSendBusyRef.current = false;
+      if (isMountedRef.current && isRunningRef.current && !isQueuePausedRef.current) {
         queueMicrotask(() => {
           void steerSendMidRun();
         });
       }
-    } catch (err) {
-      chatDebug.log("ui", "steer-send-failed", { sessionKey: activeKey ?? "" },
-        err instanceof Error ? err.message : String(err));
-      // The transport outcome is ambiguous. Keep the original idempotency key
-      // and park the message for an explicit retry instead of losing it.
-      restoreUnpersistedSend(head, err);
-    } finally {
-      steerSendBusyRef.current = false;
     }
   }, [gateway, restoreUnpersistedSend, syncPendingSends, syncTranscriptDelta]);
 
@@ -4677,19 +4720,40 @@ export function useChatSync(
     return true;
   }, [syncPendingSends]);
 
-  // A "delivering" row was already steered into the running turn; there is no
-  // server-side retraction, so remove/edit/reorder on it would be a false
-  // cancel (the message still injects). Guard every mutation at the source.
+  // A delivering row without a delivery issue was already accepted into the
+  // running turn and cannot be retracted. A "Next turn" row is still pending in
+  // the server follow-up queue and can be cancelled by its stable run id.
   const isDelivering = (id: string) =>
     pendingSendsRef.current.find((pending) => pending.id === id)?.status === "delivering";
 
   const removeQueuedMessage = useCallback((id: string) => {
     const item = pendingSendsRef.current.find((pending) => pending.id === id);
-    if (!item || !isPendingSend(item) || isDelivering(id)) return;
+    if (!item || !isPendingSend(item)) return;
+    if (isDelivering(id)) {
+      if (!item.deliveryIssue) return;
+      void gateway.request("chat.abort", {
+        sessionKey: item.sessionKey,
+        runId: item.id,
+      }).then((response) => {
+        const cancelled =
+          response.ok &&
+          (response.payload as { cancelled?: boolean } | undefined)?.cancelled === true;
+        if (!cancelled) {
+          toast.error("This message has already started, so it can’t be removed.");
+          return;
+        }
+        syncPendingSends(
+          pendingSendsRef.current.filter((pending) => pending.id !== item.id),
+        );
+      }).catch(() => {
+        toast.error("Couldn’t remove this message. Please try again.");
+      });
+      return;
+    }
     syncPendingSends(
       pendingSendsRef.current.filter((pending) => pending.id !== id),
     );
-  }, [syncPendingSends]);
+  }, [gateway, syncPendingSends]);
 
   const updateQueuedMessage = useCallback((id: string, text: string, displayText?: string) => {
     if (!id || isDelivering(id)) return;
@@ -5223,6 +5287,7 @@ export function useChatSync(
     // and an unpaused idle pump drops the in-flight rows and sends the rest --
     // which wiped the whole queue on Stop. setQueuePaused flips the ref
     // immediately, so any racing pump early-returns and the queue survives.
+    setQueuePaused(true);
     if (hasQueued) {
       // Revert any in-flight ("delivering") steer back to a normal queued row
       // and hold the whole queue. Nothing auto-restarts; the user resumes when
@@ -5235,7 +5300,6 @@ export function useChatSync(
             : p,
         ),
       );
-      setQueuePaused(true);
     }
     await cancelRunCore();
     if (!isMountedRef.current) return;

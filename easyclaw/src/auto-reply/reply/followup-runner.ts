@@ -147,6 +147,9 @@ export function createFollowupRunner(params: {
   };
 
   return async (queued: FollowupRun) => {
+    if (queued.deferredDispatch) {
+      queued.deferredDispatch.started = true;
+    }
     let deferredError: unknown;
     const runId = queued.deferredDispatch?.runId ?? crypto.randomUUID();
     let lifecycleEnded = false;

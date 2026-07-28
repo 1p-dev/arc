@@ -267,6 +267,15 @@ export async function runReplyAgent(params: {
     // only applies to the pure path.
     const pureSteer = !shouldFollowup;
     const steerHooks = pureSteer ? opts?.midTurnSteer : undefined;
+    const steerOrigin = steerHooks?.origin ?? {
+      provider: replyToChannel,
+      accountId: sessionCtx.AccountId,
+      to: resolveOriginMessageTo({
+        originatingTo: sessionCtx.OriginatingTo,
+        to: sessionCtx.To,
+      }),
+      threadId: sessionCtx.MessageThreadId,
+    };
     let resolveSteerSettlement: (() => void) | undefined;
     let rejectSteerSettlement: ((error: unknown) => void) | undefined;
     const steerSettlement = steerHooks
@@ -295,15 +304,7 @@ export async function runReplyAgent(params: {
             clientMessageId: followupRun.run.clientMessageId,
             replyToMessage: followupRun.run.replyToMessage,
             displayText: followupRun.summaryLine,
-            origin: {
-              provider: replyToChannel,
-              accountId: sessionCtx.AccountId,
-              to: resolveOriginMessageTo({
-                originatingTo: sessionCtx.OriginatingTo,
-                to: sessionCtx.To,
-              }),
-              threadId: sessionCtx.MessageThreadId,
-            },
+            origin: steerOrigin,
             onRejected: steerHooks?.onRejected,
             onDrained: steerHooks
               ? () => settleSteer(async () => await steerHooks.onDrained?.())
@@ -347,15 +348,7 @@ export async function runReplyAgent(params: {
             source: "user",
             replyToMessage: followupRun.run.replyToMessage,
             displayText: followupRun.summaryLine,
-            origin: {
-              provider: replyToChannel,
-              accountId: sessionCtx.AccountId,
-              to: resolveOriginMessageTo({
-                originatingTo: sessionCtx.OriginatingTo,
-                to: sessionCtx.To,
-              }),
-              threadId: sessionCtx.MessageThreadId,
-            },
+            origin: steerOrigin,
           },
     );
     if (steered && pureSteer) {

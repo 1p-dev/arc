@@ -168,4 +168,70 @@ describe("chat.send server failure persistence", () => {
     ]);
     expect(context.chatAbortControllers.has("chat-sync-failure")).toBe(false);
   });
+
+  it("treats queued follow-up cancellation as control flow, not a chat failure", async () => {
+    const cancellation = Object.assign(new Error("Queued follow-up cancelled"), {
+      code: "queued_followup_cancelled",
+      runId: "chat-cancelled-followup",
+      disposition: "cancelled",
+    });
+    state.dispatchInboundMessage.mockRejectedValueOnce(cancellation);
+    const context = createContext(() => undefined);
+    const respond = vi.fn();
+
+    await invokeChatSend({
+      runId: "chat-cancelled-followup",
+      context,
+      respond,
+    });
+
+    await vi.waitFor(() => {
+      expect(context.broadcast).toHaveBeenCalledWith(
+        "chat",
+        expect.objectContaining({
+          runId: "chat-cancelled-followup",
+          sessionKey: "main",
+          state: "cancelled",
+        }),
+      );
+    });
+    expect(state.persistChatRequestFailureInSessionLane).not.toHaveBeenCalled();
+    expect(context.dedupe.get("chat:chat-cancelled-followup")).toMatchObject({
+      ok: true,
+      payload: {
+        runId: "chat-cancelled-followup",
+        status: "cancelled",
+      },
+    });
+  });
+
+  it("leaves a paused follow-up resumable with the same stable client ID", async () => {
+    const cancellation = Object.assign(new Error("Queued follow-up paused"), {
+      code: "queued_followup_cancelled",
+      runId: "chat-paused-followup",
+      disposition: "paused",
+    });
+    state.dispatchInboundMessage.mockRejectedValueOnce(cancellation);
+    const context = createContext(() => undefined);
+    const respond = vi.fn();
+
+    await invokeChatSend({
+      runId: "chat-paused-followup",
+      context,
+      respond,
+    });
+
+    await vi.waitFor(() => {
+      expect(context.broadcast).toHaveBeenCalledWith(
+        "chat",
+        expect.objectContaining({
+          runId: "chat-paused-followup",
+          sessionKey: "main",
+          state: "paused",
+        }),
+      );
+    });
+    expect(state.persistChatRequestFailureInSessionLane).not.toHaveBeenCalled();
+    expect(context.dedupe.has("chat:chat-paused-followup")).toBe(false);
+  });
 });

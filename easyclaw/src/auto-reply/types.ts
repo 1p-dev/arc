@@ -1,4 +1,5 @@
 import type { ImageContent } from "@earendil-works/pi-ai";
+import type { EmbeddedRunOrigin } from "../agents/pi-embedded-runner/runs.js";
 import type { MidTurnSteerLostReason } from "../agents/steering-pending.js";
 import type { MidTurnSteerRejectReason } from "../agents/steering.js";
 import type { InteractiveReply } from "../interactive/payload.js";
@@ -42,6 +43,8 @@ export type GetReplyOptions = {
    * followup) or "aborted" (user Stop / timeout; the runner does NOT requeue).
    */
   midTurnSteer?: {
+    /** Canonical ingress source captured before mutable session routing is applied. */
+    origin?: EmbeddedRunOrigin;
     onAccepted?: () => void;
     onRejected?: (reason: MidTurnSteerRejectReason) => void;
     onDrained?: () => void | Promise<void>;

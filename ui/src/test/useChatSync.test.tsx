@@ -23,6 +23,9 @@ class MockGatewayClient {
   orchestrationEvents: Record<string, unknown>[] = [];
   historyPageGate: Promise<void> | null = null;
   agentGate: Promise<void> | null = null;
+  chatSendGate: Promise<void> | null = null;
+  chatSendRequestsInFlight = 0;
+  maxChatSendRequestsInFlight = 0;
   historyPageGatesBySession = new Map<string, Promise<void>>();
   historyPageRequestsInFlight = 0;
   maxHistoryPageRequestsInFlight = 0;
@@ -96,7 +99,7 @@ class MockGatewayClient {
   request = vi.fn(async (method: string, params: Record<string, unknown> = {}) => {
     switch (method) {
       case "chat.abort":
-        return { ok: true, payload: { aborted: true } };
+        return { ok: true, payload: { aborted: true, cancelled: true } };
       case "sessions.messages.subscribe":
         return this.targetedMessageSubscriptionsSupported
           ? { ok: true, payload: { subscribed: true } }
@@ -172,7 +175,17 @@ class MockGatewayClient {
         if (this.agentGate) await this.agentGate;
         return { ok: true, payload: { runId: "run-2" } };
       case "chat.send":
-        return { ok: true, payload: { runId: String(params.idempotencyKey ?? "chat-send-run") } };
+        this.chatSendRequestsInFlight += 1;
+        this.maxChatSendRequestsInFlight = Math.max(
+          this.maxChatSendRequestsInFlight,
+          this.chatSendRequestsInFlight,
+        );
+        try {
+          if (this.chatSendGate) await this.chatSendGate;
+          return { ok: true, payload: { runId: String(params.idempotencyKey ?? "chat-send-run") } };
+        } finally {
+          this.chatSendRequestsInFlight -= 1;
+        }
       default:
         return { ok: true, payload: params };
     }
@@ -667,6 +680,16 @@ describe("useChatSync", () => {
       deliveryIssue:
         "Couldn’t add this message to the current reply. It will be sent next.",
     });
+
+    await act(async () => {
+      result.current.removeQueuedMessage(idempotencyKey!);
+      await Promise.resolve();
+    });
+    expect(gateway.request).toHaveBeenCalledWith("chat.abort", {
+      sessionKey,
+      runId: idempotencyKey,
+    });
+    await waitFor(() => expect(result.current.queuedCount).toBe(0));
   });
 
   it("settles a delivering steer from its durable transcript push", async () => {
@@ -1322,6 +1345,29 @@ describe("useChatSync", () => {
       "agent",
       expect.objectContaining({ message: expect.stringContaining("after stop") }),
     );
+  });
+
+  it("always pauses the queue when Stop is pressed", async () => {
+    const gateway = new MockGatewayClient();
+    const sessionKey = "agent:test:aa:stop-always-pauses";
+    const { result } = renderHook(
+      () => useChatSync(sessionKey, { agentId: "test" }),
+      { wrapper: createWrapper(gateway) },
+    );
+
+    act(() => {
+      gateway.emit("sessions.changed", {
+        sessionKey,
+        phase: "start",
+        runId: "run-with-empty-queue",
+      });
+    });
+    await act(async () => {
+      await result.current.cancelRun();
+    });
+
+    expect(result.current.queuedCount).toBe(0);
+    expect(result.current.isQueuePaused).toBe(true);
   });
 
   it("treats a deliberate new send as resuming a paused queue", async () => {
@@ -3364,6 +3410,37 @@ describe("useChatSync", () => {
       "agent",
       expect.objectContaining({ message: expect.stringContaining("second") }),
     );
+  });
+
+  it("submits every currently deliverable item in one steering batch", async () => {
+    const gateway = new MockGatewayClient();
+    const gate = deferred();
+    gateway.chatSendGate = gate.promise;
+    const sessionKey = "agent:test:aa:steer-batch";
+    seedPausedQueue(sessionKey, [
+      { id: "batch-first", text: "first" },
+      { id: "batch-second", text: "second" },
+      { id: "batch-third", text: "third" },
+    ]);
+    const { result } = renderHook(
+      () => useChatSync(sessionKey, { agentId: "test" }),
+      { wrapper: createWrapper(gateway) },
+    );
+
+    act(() => {
+      result.current.resumeQueue();
+    });
+
+    await waitFor(() => {
+      expect(gateway.maxChatSendRequestsInFlight).toBe(2);
+    });
+    const batchCalls = gateway.request.mock.calls.filter(([method]) => method === "chat.send");
+    expect(batchCalls.map(([, params]) => params.message)).toEqual(["second", "third"]);
+
+    await act(async () => {
+      gate.resolve();
+      await gate.promise;
+    });
   });
 
   it("applies a queued settings boundary before dispatching the following message", async () => {

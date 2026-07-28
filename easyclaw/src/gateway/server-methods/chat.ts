@@ -17,6 +17,10 @@ import { resolveAgentTimeoutMs } from "../../agents/timeout.js";
 import { resolveTextCommand } from "../../auto-reply/commands-registry.js";
 import { dispatchInboundMessage } from "../../auto-reply/dispatch.js";
 import { stopSubagentsForRequester } from "../../auto-reply/reply/abort.js";
+import {
+  cancelPendingFollowupRuns,
+  isQueuedFollowupCancelledError,
+} from "../../auto-reply/reply/queue.js";
 import { createReplyDispatcher } from "../../auto-reply/reply/reply-dispatcher.js";
 import type { MsgContext } from "../../auto-reply/templating.js";
 import type { ReplyPayload } from "../../auto-reply/types.js";
@@ -807,10 +811,34 @@ function resolveAuthorizedRunIdsForSession(params: {
   };
 }
 
+function cancelAuthorizedPendingChatFollowups(params: {
+  context: GatewayRequestContext;
+  queueKey: string;
+  sessionKey: string;
+  runIds: ReadonlySet<string>;
+  disposition: "cancelled" | "paused";
+}): string[] {
+  const cancelledRunIds = cancelPendingFollowupRuns({
+    key: params.queueKey,
+    runIds: params.runIds,
+    disposition: params.disposition,
+  });
+  for (const runId of cancelledRunIds) {
+    params.context.chatAbortControllers.delete(runId);
+    params.context.chatRunBuffers.delete(runId);
+    params.context.chatDeltaSentAt.delete(runId);
+    params.context.chatDeltaLastBroadcastLen.delete(runId);
+    params.context.removeChatRun(runId, runId, params.sessionKey);
+    params.context.agentRunSeq.delete(runId);
+  }
+  return cancelledRunIds;
+}
+
 function abortChatRunsForSessionKeyWithPartials(params: {
   context: GatewayRequestContext;
   ops: ChatAbortOps;
   sessionKey: string;
+  queueKey: string;
   abortOrigin: AbortOrigin;
   stopReason?: string;
   requester: ChatAbortRequester;
@@ -824,10 +852,20 @@ function abortChatRunsForSessionKeyWithPartials(params: {
     return {
       aborted: false,
       runIds: [],
+      pausedRunIds: [],
       unauthorized: matchedSessionRuns > 0,
     };
   }
-  const authorizedRunIdSet = new Set(authorizedRunIds);
+  const pausedRunIds = cancelAuthorizedPendingChatFollowups({
+    context: params.context,
+    queueKey: params.queueKey,
+    sessionKey: params.sessionKey,
+    runIds: new Set(authorizedRunIds),
+    disposition: "paused",
+  });
+  const pausedRunIdSet = new Set(pausedRunIds);
+  const activeRunIds = authorizedRunIds.filter((runId) => !pausedRunIdSet.has(runId));
+  const authorizedRunIdSet = new Set(activeRunIds);
   const snapshots = collectSessionAbortPartials({
     chatAbortControllers: params.context.chatAbortControllers,
     chatRunBuffers: params.context.chatRunBuffers,
@@ -839,7 +877,7 @@ function abortChatRunsForSessionKeyWithPartials(params: {
   // controller entry, and the notice needs each run's sessionId even when
   // there is no buffered partial (snapshots only cover non-empty buffers).
   const noticeTargets = new Map<string, AbortNoticeTarget>();
-  for (const runId of authorizedRunIds) {
+  for (const runId of activeRunIds) {
     const active = params.context.chatAbortControllers.get(runId);
     noticeTargets.set(runId, {
       runId,
@@ -849,7 +887,7 @@ function abortChatRunsForSessionKeyWithPartials(params: {
     });
   }
   const runIds: string[] = [];
-  for (const runId of authorizedRunIds) {
+  for (const runId of activeRunIds) {
     const res = abortChatRunById(params.ops, {
       runId,
       sessionKey: params.sessionKey,
@@ -860,7 +898,12 @@ function abortChatRunsForSessionKeyWithPartials(params: {
       runIds.push(runId);
     }
   }
-  const res = { aborted: runIds.length > 0, runIds, unauthorized: false };
+  const res = {
+    aborted: runIds.length > 0,
+    runIds,
+    pausedRunIds,
+    unauthorized: false,
+  };
   if (res.aborted) {
     // Drop aborted runs from the in-flight set. The lifecycle end/error handler
     // also clears these, but an abort does not always emit that phase, so an
@@ -1273,12 +1316,14 @@ export const chatHandlers: GatewayRequestHandlers = {
 
     const ops = createChatAbortOps(context);
     const requester = resolveChatAbortRequester(client);
+    const abortQueueKey = loadSessionEntry(rawSessionKey).canonicalKey;
 
     if (!runId) {
       const res = abortChatRunsForSessionKeyWithPartials({
         context,
         ops,
         sessionKey: rawSessionKey,
+        queueKey: abortQueueKey,
         abortOrigin: "rpc",
         stopReason: "rpc",
         requester,
@@ -1295,7 +1340,13 @@ export const chatHandlers: GatewayRequestHandlers = {
           // Best-effort: sub-agent stop failures should not block the abort response.
         }
       }
-      respond(true, { ok: true, aborted: res.aborted, runIds: res.runIds });
+      respond(true, {
+        ok: true,
+        aborted: res.aborted,
+        cancelled: false,
+        pausedRunIds: res.pausedRunIds,
+        runIds: res.runIds,
+      });
       return;
     }
 
@@ -1317,6 +1368,35 @@ export const chatHandlers: GatewayRequestHandlers = {
       return;
     }
 
+    const cancelledRunIds = cancelAuthorizedPendingChatFollowups({
+      context,
+      queueKey: abortQueueKey,
+      sessionKey: rawSessionKey,
+      runIds: new Set([runId]),
+      disposition: "cancelled",
+    });
+    if (cancelledRunIds.length > 0) {
+      respond(true, {
+        ok: true,
+        aborted: false,
+        cancelled: true,
+        runIds: [],
+      });
+      return;
+    }
+
+    const authorizedSessionRuns = resolveAuthorizedRunIdsForSession({
+      chatAbortControllers: context.chatAbortControllers,
+      sessionKey: rawSessionKey,
+      requester,
+    });
+    const pausedRunIds = cancelAuthorizedPendingChatFollowups({
+      context,
+      queueKey: abortQueueKey,
+      sessionKey: rawSessionKey,
+      runIds: new Set(authorizedSessionRuns.authorizedRunIds),
+      disposition: "paused",
+    });
     const partialText = context.chatRunBuffers.get(runId);
     const res = abortChatRunById(ops, {
       runId,
@@ -1372,6 +1452,8 @@ export const chatHandlers: GatewayRequestHandlers = {
     respond(true, {
       ok: true,
       aborted: res.aborted,
+      cancelled: false,
+      pausedRunIds,
       runIds: res.aborted ? [runId] : [],
     });
   },
@@ -1523,6 +1605,7 @@ export const chatHandlers: GatewayRequestHandlers = {
         context,
         ops: createChatAbortOps(context),
         sessionKey: rawSessionKey,
+        queueKey: sessionKey,
         abortOrigin: "stop-command",
         stopReason: "stop",
         requester: resolveChatAbortRequester(client),
@@ -1788,7 +1871,7 @@ export const chatHandlers: GatewayRequestHandlers = {
       // "paused" -> the run was aborted before delivery (user Stop), so revert
       // the row to queued and hold the queue; the user resumes when they want.
       const broadcastSteerState = (
-        state: "steered" | "queued" | "paused",
+        state: "steered" | "queued" | "paused" | "cancelled",
         reason?: string,
       ) => {
         const payload = {
@@ -1819,6 +1902,12 @@ export const chatHandlers: GatewayRequestHandlers = {
           abortSignal: abortController.signal,
           images: parsedImages.length > 0 ? parsedImages : undefined,
           midTurnSteer: {
+            origin: {
+              provider: originatingChannel,
+              accountId,
+              to: originatingTo,
+              threadId: messageThreadId,
+            },
             onAccepted: () => {
               steerAccepted = true;
               traceChat("chat.steer.accepted", {
@@ -1984,6 +2073,27 @@ export const chatHandlers: GatewayRequestHandlers = {
           });
         })
         .catch(async (err) => {
+      if (isQueuedFollowupCancelledError(err)) {
+            // A removed item is terminal and should stay deduplicated. A paused
+            // item is intentionally resumable with the same stable client ID,
+            // so leave no completed entry that would swallow its retry.
+            if (err.disposition === "cancelled") {
+              setGatewayDedupeEntry({
+                dedupe: context.dedupe,
+                key: `chat:${clientRunId}`,
+                entry: {
+                  ts: Date.now(),
+                  ok: true,
+                  payload: {
+                    runId: clientRunId,
+                    status: err.disposition,
+                  },
+                },
+              });
+            }
+            broadcastSteerState(err.disposition);
+            return;
+          }
           const failureMessage = err instanceof Error ? err.message : String(err);
           const error = errorShape(ErrorCodes.UNAVAILABLE, failureMessage);
           setGatewayDedupeEntry({

@@ -10,7 +10,11 @@ import { normalizeInboundTextNewlines } from "./inbound-text.js";
 import { parseLineDirectives, hasLineDirectives } from "./line-directives.js";
 import type { FollowupRun, QueueSettings } from "./queue.js";
 import {
+  cancelPendingFollowupRuns,
+  clearFollowupQueue,
   enqueueFollowupRun,
+  getFollowupQueueDepth,
+  isQueuedFollowupCancelledError,
   resetRecentQueuedMessageIdDedupe,
   scheduleFollowupDrain,
 } from "./queue.js";
@@ -800,6 +804,41 @@ function createRun(params: {
 describe("followup queue deduplication", () => {
   beforeEach(() => {
     resetRecentQueuedMessageIdDedupe();
+  });
+
+  it("cancels an RPC-owned follow-up only before its run starts", () => {
+    const key = `test-cancel-pending-${Date.now()}`;
+    const settle = vi.fn();
+    const queued = createRun({ prompt: "cancel me" });
+    queued.deferredDispatch = {
+      runId: "queued-run",
+      settle,
+    };
+    expect(enqueueFollowupRun(key, queued, { mode: "steer", debounceMs: 0 })).toBe(true);
+
+    expect(cancelPendingFollowupRuns({
+      key,
+      runIds: new Set(["queued-run"]),
+      disposition: "cancelled",
+    })).toEqual(["queued-run"]);
+    expect(getFollowupQueueDepth(key)).toBe(0);
+    expect(settle).toHaveBeenCalledTimes(1);
+    expect(isQueuedFollowupCancelledError(settle.mock.calls[0]?.[0])).toBe(true);
+
+    const started = createRun({ prompt: "already started" });
+    started.deferredDispatch = {
+      runId: "started-run",
+      started: true,
+      settle,
+    };
+    expect(enqueueFollowupRun(key, started, { mode: "steer", debounceMs: 0 })).toBe(true);
+    expect(cancelPendingFollowupRuns({
+      key,
+      runIds: new Set(["started-run"]),
+      disposition: "cancelled",
+    })).toEqual([]);
+    expect(getFollowupQueueDepth(key)).toBe(1);
+    clearFollowupQueue(key);
   });
 
   it("deduplicates messages with same Discord message_id", async () => {

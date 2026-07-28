@@ -375,14 +375,14 @@ export const QueuedMessagesPanel = ({
                 <button
                   type="button"
                   onClick={() => removeQueuedMessage(queued.id)}
-                  disabled={queued.status === "delivering"}
+                  disabled={queued.status === "delivering" && !deliveryIssue}
                   className={cn(
                     "inline-flex h-5 w-5 shrink-0 items-center justify-center rounded text-muted-foreground/50 transition-colors hover:bg-accent hover:text-foreground",
-                    queued.status === "delivering" && "pointer-events-none opacity-40",
+                    queued.status === "delivering" && !deliveryIssue && "pointer-events-none opacity-40",
                   )}
                   title={queued.status === "delivering"
                     ? deliveryIssue
-                      ? "Already queued on the server for the next turn"
+                      ? "Remove from the next turn"
                       : "Already delivering into the current run"
                     : "Remove"}
                 >

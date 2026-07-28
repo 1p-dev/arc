@@ -24,17 +24,21 @@ const runCliAgentMock = vi.fn();
 const runWithModelFallbackMock = vi.fn();
 const runtimeErrorMock = vi.fn();
 
-vi.mock("../../agents/model-fallback.js", () => ({
-  runWithModelFallback: (params: {
-    provider: string;
-    model: string;
-    run: (
-      provider: string,
-      model: string,
-      options?: { fallbackTransition?: Record<string, unknown> },
-    ) => Promise<unknown>;
-  }) => runWithModelFallbackMock(params),
-}));
+vi.mock("../../agents/model-fallback.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../agents/model-fallback.js")>();
+  return {
+    ...actual,
+    runWithModelFallback: (params: {
+      provider: string;
+      model: string;
+      run: (
+        provider: string,
+        model: string,
+        options?: { fallbackTransition?: Record<string, unknown> },
+      ) => Promise<unknown>;
+    }) => runWithModelFallbackMock(params),
+  };
+});
 
 vi.mock("../../agents/pi-embedded.js", async () => {
   const actual = await vi.importActual<typeof import("../../agents/pi-embedded.js")>(
@@ -238,7 +242,7 @@ describe("runReplyAgent onAgentRunStart", () => {
 describe("runReplyAgent deferred webchat steering", () => {
   const sessionId = "session-deferred-webchat";
 
-  function createActiveHandle(origin: { provider: string; accountId: string; to: string }) {
+  function createActiveHandle(origin: { provider: string; accountId?: string; to?: string }) {
     return {
       queueMessage: vi.fn(async () => undefined),
       steerCustom: vi.fn((message: object) => message),
@@ -317,7 +321,12 @@ describe("runReplyAgent deferred webchat steering", () => {
             runId: "client-run-deferred",
             abortSignal: abortController.signal,
             onAgentRunStart,
-            midTurnSteer: { onAccepted, onDrained, onLost },
+            midTurnSteer: {
+              origin: { provider: "webchat" },
+              onAccepted,
+              onDrained,
+              onLost,
+            },
           },
           typing,
           sessionCtx,
@@ -377,13 +386,9 @@ describe("runReplyAgent deferred webchat steering", () => {
     }
   });
 
-  it("keeps a final-seam lost steer alive through its replacement run", async () => {
+  it("uses the canonical browser source instead of hydrated session routing", async () => {
     runQueuedFollowupImmediately();
-    const handle = createActiveHandle({
-      provider: "webchat",
-      accountId: "primary",
-      to: "webchat:main",
-    });
+    const handle = createActiveHandle({ provider: "webchat" });
     setActiveEmbeddedRun(sessionId, handle, "agent:main:main");
     const deferred = createDeferredRun();
 
