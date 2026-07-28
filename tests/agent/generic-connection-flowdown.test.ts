@@ -1054,7 +1054,7 @@ async function waitForRun(correlation: string): Promise<FlowRun> {
 async function readRunResult(runId: string): Promise<unknown> {
   const response = await ctx.client.request<{
     events: Array<{ kind: string; payload?: unknown }>;
-  }>("flow.runs.events", { runId, limit: 100 });
+  }>("flow.runs.events", { runId, limit: 10_000 });
   const saved = [...response.events].reverse().find((event) => event.kind === "result_saved");
   if (!isRecord(saved?.payload) || !("result" in saved.payload)) {
     throw new Error(`Flowdown run ${runId} has no durable result_saved event`);

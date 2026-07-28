@@ -30,4 +30,12 @@ docker build -t easy-oauth-connection-receiver .\tests\fixtures\oauth-connection
 docker run --rm -e HOST=0.0.0.0 -e OAUTH_CLIENT_SECRET='<inert-test-value>' -e OAUTH_REDIRECT_URI='https://<gateway-host>/oauth/easy-test-service/callback' -p 127.0.0.1:19792:19792 easy-oauth-connection-receiver
 ```
 
+For a reusable host fixture, run the same image detached with a stable container name, no `--rm`, and a restart policy. Keep the published port on loopback:
+
+```powershell
+docker run -d --name easy-oauth-connection-e2e --restart unless-stopped -e HOST=0.0.0.0 -e OAUTH_CLIENT_SECRET='<inert-test-value>' -e OAUTH_REDIRECT_URI='https://<gateway-host>/oauth/easy-test-service/callback' -p 127.0.0.1:19792:19792 easy-oauth-connection-receiver
+```
+
+Reset fixture counters and tokens with `DELETE http://127.0.0.1:19792/control/state` before and after each run. Retain the named container and image for later acceptance tests, and keep the temporary gateway test adapter disabled outside an active run.
+
 Endpoints are `GET /oauth/authorize`, `POST /oauth/token`, `POST /oauth/revoke`, authenticated `GET /api/v1/availability`, write-scoped `POST /api/v1/appointments`, and `GET` or `DELETE /control/state`. Appointment creation accepts a JSON object of up to 64 KiB with a `scheduler.write` bearer token and returns the same disposable appointment fixture without storing or echoing the request. Revocation accepts a form-encoded `token`, invalidates a known refresh token and returns `200` for known or unknown tokens. The control response contains counts, token generations, availability order, and appointment request and completion totals only. It never contains request bodies, codes, access tokens, refresh tokens or the client secret.
