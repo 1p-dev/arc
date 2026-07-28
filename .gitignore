@@ -80,3 +80,4 @@ application_default_credentials.json
 
 /native/easy-vault/.gocache
 /native/easy-vault/.gocache-final
+.pnpm-store/**
