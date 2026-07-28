@@ -3,6 +3,7 @@ export type VisualBrowserBackend = {
   noVncPort: number;
   noVncPassword?: string;
   downloadDir: string;
+  cdpDownloadDir: string;
   stop: () => Promise<void>;
 };
 

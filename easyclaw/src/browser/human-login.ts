@@ -94,6 +94,7 @@ const browserLoginDeps = {
   loadConfig,
   notifyHandBack: notifyBrowserLoginHandBack,
   startBackend: startBrowserLoginBackend,
+  configureDownloads: configureVisualBrowserDownloads,
 };
 
 function normalizeProfileName(value: string): string {
@@ -335,6 +336,11 @@ async function ensureVisualBackend(params: {
   if (existing) {
     if (params.startUrl) {
       await browserLoginDeps.browserStart(undefined, { profile: params.profile.name });
+      await browserLoginDeps.configureDownloads({
+        resolved: params.resolved,
+        profile: params.profile,
+        downloadPath: existing.cdpDownloadDir,
+      });
       await browserLoginDeps.browserNavigate(undefined, {
         profile: params.profile.name,
         url: params.startUrl,
@@ -372,6 +378,11 @@ async function ensureVisualBackend(params: {
       backend = await browserLoginDeps.startBackend({ ...params, startUrl });
       registerVisualBrowserBackend(params.profile.name, backend);
       await browserLoginDeps.browserStart(undefined, { profile: params.profile.name });
+      await browserLoginDeps.configureDownloads({
+        resolved: params.resolved,
+        profile: params.profile,
+        downloadPath: backend.cdpDownloadDir,
+      });
       return backend;
     } catch (error) {
       if (backend) await stopVisualBrowserBackend(params.profile.name).catch(() => {});
@@ -1039,11 +1050,6 @@ async function startLocalBrowserLoginBackend(params: {
         initialUrl: params.startUrl,
       },
     );
-    await configureVisualBrowserDownloads({
-      resolved: params.resolved,
-      profile: params.profile,
-      downloadPath: downloads.hostPath,
-    });
     const windows = await runCommand(
       process.env.EASY_WMCTRL_PATH?.trim() || "wmctrl",
       ["-lx"],
@@ -1075,6 +1081,7 @@ async function startLocalBrowserLoginBackend(params: {
       noVncPort,
       noVncPassword: tigerVnc.password, // secret-scan-ok: generated ephemeral VNC credential
       downloadDir: downloads.hostPath,
+      cdpDownloadDir: downloads.hostPath,
       stop: async () => {
         stopChild(websockify);
         if (chrome) await stopOpenClawChrome(chrome);
@@ -1334,16 +1341,12 @@ async function startDockerBrowserLoginBackend(params: {
     if (!noVncPort) throw new Error("Docker did not publish the browser login noVNC port");
     await waitForNoVncHttp(noVncPort, 15_000);
     await runCommand(docker, ["exec", containerId, "mkdir", "-p", containerDownloadDir]);
-    await configureVisualBrowserDownloads({
-      resolved: params.resolved,
-      profile: params.profile,
-      downloadPath: containerDownloadDir,
-    });
     return {
       mode: "docker",
       noVncPort,
       noVncPassword,
       downloadDir,
+      cdpDownloadDir: containerDownloadDir,
       stop: async () => {
         await stopDockerBrowserLoginContainer(docker, containerId, runCommand, async () => {
           await requestVisualBrowserCloseByCdp({
@@ -1392,6 +1395,7 @@ export const __testing = {
       loadConfig: typeof loadConfig;
       notifyHandBack: typeof notifyBrowserLoginHandBack;
       startBackend: typeof startBrowserLoginBackend;
+      configureDownloads: typeof configureVisualBrowserDownloads;
     }> | null,
   ) {
     browserLoginDeps.browserStart = overrides?.browserStart ?? browserStart;
@@ -1401,6 +1405,8 @@ export const __testing = {
     browserLoginDeps.loadConfig = overrides?.loadConfig ?? loadConfig;
     browserLoginDeps.notifyHandBack = overrides?.notifyHandBack ?? notifyBrowserLoginHandBack;
     browserLoginDeps.startBackend = overrides?.startBackend ?? startBrowserLoginBackend;
+    browserLoginDeps.configureDownloads =
+      overrides?.configureDownloads ?? configureVisualBrowserDownloads;
   },
   reset: stopAllBrowserLoginSessions,
 };

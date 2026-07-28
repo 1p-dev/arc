@@ -23,6 +23,7 @@ const browserTabs = vi.fn(async (): Promise<BrowserTab[]> => []);
 const browserNavigate = vi.fn(async () => ({ ok: true }));
 const backendStop = vi.fn(async () => {});
 const notifyHandBack = vi.fn(async () => {});
+const configureDownloads = vi.fn(async () => {});
 let downloadDir = "";
 const startBackend = vi.fn(
   async (): Promise<{
@@ -30,11 +31,13 @@ const startBackend = vi.fn(
     noVncPort: number;
     noVncPassword?: string;
     downloadDir: string;
+    cdpDownloadDir: string;
     stop: typeof backendStop;
   }> => ({
     mode: "local",
     noVncPort: 1,
     downloadDir,
+    cdpDownloadDir: downloadDir,
     stop: backendStop,
   }),
 );
@@ -59,6 +62,7 @@ beforeEach(() => {
     loadConfig: loadConfig as never,
     notifyHandBack: notifyHandBack as never,
     startBackend: startBackend as never,
+    configureDownloads: configureDownloads as never,
   });
 });
 
@@ -226,6 +230,15 @@ describe("human browser login", () => {
     );
     expect(info.path).toMatch(/^\/v1\/browser-login\/[A-Za-z0-9_-]+\/$/);
     expect(getBrowserLoginStatus("client-one")).toMatchObject({ active: true });
+    expect(configureDownloads).toHaveBeenCalledWith(
+      expect.objectContaining({
+        profile: expect.objectContaining({ name: "client-one" }),
+        downloadPath: downloadDir,
+      }),
+    );
+    expect(browserStart.mock.invocationCallOrder[0]).toBeLessThan(
+      configureDownloads.mock.invocationCallOrder[0] ?? Number.POSITIVE_INFINITY,
+    );
 
     await expect(
       finishBrowserLogin({ profile: "client-one", resumeAutomation: true }),
@@ -452,6 +465,7 @@ describe("human browser login", () => {
       noVncPort: upstreamPort,
       noVncPassword: "a1B2c3D4",
       downloadDir,
+      cdpDownloadDir: downloadDir,
       stop: backendStop,
     });
     const info = await startBrowserLogin({ profile: "client-one" });
@@ -513,6 +527,7 @@ describe("human browser login", () => {
       mode: "docker",
       noVncPort: upstreamPort,
       downloadDir,
+      cdpDownloadDir: downloadDir,
       stop: backendStop,
     });
     const info = await startBrowserObserve({ profile: "client-one" });
@@ -555,6 +570,7 @@ describe("human browser login", () => {
       mode: "local",
       noVncPort: upstreamPort,
       downloadDir,
+      cdpDownloadDir: downloadDir,
       stop: backendStop,
     });
     const info = await startBrowserLogin({ profile: "client-one" });
