@@ -347,6 +347,7 @@ describe("human browser login", () => {
         method: "POST",
       });
       expect(response.status).toBe(200);
+      expect(response.headers.get("access-control-allow-origin")).toBe("*");
       await expect(response.json()).resolves.toMatchObject({
         ok: true,
         profile: "client-one",
@@ -384,7 +385,19 @@ describe("human browser login", () => {
     try {
       const active = await fetch(statusUrl);
       expect(active.status).toBe(200);
+      expect(active.headers.get("access-control-allow-origin")).toBe("*");
       await expect(active.json()).resolves.toEqual({ active: true, downloads: [] });
+
+      const preflight = await fetch(statusUrl, {
+        method: "OPTIONS",
+        headers: {
+          Origin: "http://localhost:3248",
+          "Access-Control-Request-Method": "GET",
+        },
+      });
+      expect(preflight.status).toBe(204);
+      expect(preflight.headers.get("access-control-allow-origin")).toBe("*");
+      expect(preflight.headers.get("access-control-allow-methods")).toContain("GET");
 
       await stopVisualBrowserBackend("client-one");
 
@@ -436,6 +449,7 @@ describe("human browser login", () => {
 
       const downloaded = await fetch(`${origin}${body.downloads[0]?.url}`);
       expect(downloaded.status).toBe(200);
+      expect(downloaded.headers.get("access-control-allow-origin")).toBe("*");
       expect(downloaded.headers.get("content-type")).toBe("application/octet-stream");
       expect(downloaded.headers.get("content-disposition")).toContain(
         'filename="quarterly report.csv"',

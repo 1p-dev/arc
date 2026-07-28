@@ -22,6 +22,8 @@ const BROWSER_LOGIN_STATUS_POLL_MS = 2_000;
 const BROWSER_LOGIN_STATUS_TIMEOUT_MS = 5_000;
 const BROWSER_LOGIN_PATH_PATTERN = /^(.*\/v1\/browser-login\/[A-Za-z0-9_-]+)\/(?:.*)?$/;
 const BROWSER_CLIPBOARD_CHANNEL = "easy.browser.clipboard.v1";
+const AUTO_SAVED_BROWSER_DOWNLOAD_LIMIT = 100;
+const automaticallySavedBrowserDownloads = new Set<string>();
 
 type BrowserLoginDownload = {
   name: string;
@@ -62,6 +64,24 @@ function formatFileSize(bytes: number): string {
   return `${(bytes / 1_048_576).toFixed(bytes < 10_485_760 ? 1 : 0)} MB`;
 }
 
+function saveBrowserDownloadToThisDevice(download: BrowserLoginDownload): void {
+  const key = `${download.url}\u0000${download.modifiedAt}`;
+  if (automaticallySavedBrowserDownloads.has(key)) return;
+  automaticallySavedBrowserDownloads.add(key);
+  if (automaticallySavedBrowserDownloads.size > AUTO_SAVED_BROWSER_DOWNLOAD_LIMIT) {
+    const oldest = automaticallySavedBrowserDownloads.values().next().value;
+    if (oldest) automaticallySavedBrowserDownloads.delete(oldest);
+  }
+
+  const link = document.createElement("a");
+  link.href = download.url;
+  link.download = download.name;
+  link.style.display = "none";
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+}
+
 function BrowserDownloadsMenu({ downloads }: { downloads: BrowserLoginDownload[] }) {
   const label = `${downloads.length} downloaded file${downloads.length === 1 ? "" : "s"}`;
   return (
@@ -74,13 +94,15 @@ function BrowserDownloadsMenu({ downloads }: { downloads: BrowserLoginDownload[]
           aria-label={label}
         >
           <Download className="h-3.5 w-3.5" />
-          <span>{downloads.length}</span>
+          <span>Save {downloads.length}</span>
         </button>
       </PopoverTrigger>
       <PopoverContent align="end" side="bottom" className="z-[80] w-80 p-2">
         <div className="px-2 pb-1.5 pt-1">
           <div className="text-sm font-medium text-foreground">Downloaded files</div>
-          <div className="text-xs text-muted-foreground">Save a copy to this device.</div>
+          <div className="text-xs text-muted-foreground">
+            New files save automatically. Click one to save it again.
+          </div>
         </div>
         <div className="max-h-64 space-y-0.5 overflow-y-auto">
           {downloads.map((download) => (
@@ -402,7 +424,14 @@ export default function UrlPreviewPane({
             downloads?: unknown;
           } | null;
           if (!cancelled) {
-            setBrowserDownloads(parseBrowserLoginDownloads(payload?.downloads, browserLoginStatusUrl));
+            const downloads = parseBrowserLoginDownloads(
+              payload?.downloads,
+              browserLoginStatusUrl,
+            );
+            setBrowserDownloads(downloads);
+            for (const download of downloads) {
+              saveBrowserDownloadToThisDevice(download);
+            }
           }
         }
       } catch {

@@ -163,15 +163,32 @@ function encodeContentDispositionFilename(name: string): string {
   return `attachment; filename="${fallback || "download"}"; filename*=UTF-8''${encoded}`;
 }
 
+function handleBrowserLoginCapabilityCors(
+  req: IncomingMessage,
+  res: ServerResponse,
+  methods: string,
+): boolean {
+  const allowedMethods = `${methods}, OPTIONS`;
+  res.setHeader("Access-Control-Allow-Origin", "*");
+  res.setHeader("Access-Control-Allow-Methods", allowedMethods);
+  res.setHeader("Access-Control-Allow-Headers", "Accept, Content-Type");
+  if (req.method !== "OPTIONS") return false;
+  res.statusCode = 204;
+  res.setHeader("Allow", allowedMethods);
+  res.end();
+  return true;
+}
+
 function serveBrowserLoginDownload(
   req: IncomingMessage,
   res: ServerResponse,
   session: BrowserLoginSession,
   suffix: string,
 ): void {
+  if (handleBrowserLoginCapabilityCors(req, res, "GET, HEAD")) return;
   if (req.method !== "GET" && req.method !== "HEAD") {
     res.statusCode = 405;
-    res.setHeader("Allow", "GET, HEAD");
+    res.setHeader("Allow", "GET, HEAD, OPTIONS");
     res.end("Method Not Allowed");
     return;
   }
@@ -617,9 +634,10 @@ export function handleBrowserLoginHttpRequest(req: IncomingMessage, res: ServerR
   const parsed = parseLoginRequest(req.url);
   if (!parsed) return false;
   if (parsed.suffix === "/status") {
+    if (handleBrowserLoginCapabilityCors(req, res, "GET, HEAD")) return true;
     if (req.method !== "GET" && req.method !== "HEAD") {
       res.statusCode = 405;
-      res.setHeader("Allow", "GET, HEAD");
+      res.setHeader("Allow", "GET, HEAD, OPTIONS");
       res.end("Method Not Allowed");
       return true;
     }
@@ -664,9 +682,10 @@ export function handleBrowserLoginHttpRequest(req: IncomingMessage, res: ServerR
     return true;
   }
   if (parsed.suffix === "/hand-back") {
+    if (handleBrowserLoginCapabilityCors(req, res, "POST")) return true;
     if (req.method !== "POST") {
       res.statusCode = 405;
-      res.setHeader("Allow", "POST");
+      res.setHeader("Allow", "POST, OPTIONS");
       res.end("Method Not Allowed");
       return true;
     }
