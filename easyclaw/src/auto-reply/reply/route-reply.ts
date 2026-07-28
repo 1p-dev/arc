@@ -48,7 +48,10 @@ export type RouteReplyParams = {
   cfg: OpenClawConfig;
   /** Optional abort signal for cooperative cancellation. */
   abortSignal?: AbortSignal;
-  /** Mirror reply into session transcript (default: true when sessionKey is set). */
+  /**
+   * Append a synthetic assistant turn after delivery. Use only when the payload
+   * is not already persisted in the target session.
+   */
   mirror?: boolean;
   /** Whether this message is being sent in a group/channel context */
   isGroup?: boolean;
@@ -190,7 +193,7 @@ export async function routeReply(params: RouteReplyParams): Promise<RouteReplyRe
       session: outboundSession,
       abortSignal,
       mirror:
-        params.mirror !== false && params.sessionKey
+        params.mirror === true && params.sessionKey
           ? {
               sessionKey: params.sessionKey,
               agentId: resolvedAgentId,

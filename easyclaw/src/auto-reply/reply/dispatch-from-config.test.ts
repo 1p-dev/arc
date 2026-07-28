@@ -409,6 +409,7 @@ describe("dispatchReplyFromConfig", () => {
         to: "telegram:999",
         accountId: "acc-1",
         threadId: 123,
+        mirror: false,
         isGroup: true,
         groupId: "telegram:999",
       }),

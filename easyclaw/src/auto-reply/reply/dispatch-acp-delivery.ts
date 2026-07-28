@@ -158,6 +158,7 @@ export function createAcpDispatchDeliveryCoordinator(params: {
         accountId: params.ctx.AccountId,
         threadId: params.ctx.MessageThreadId,
         cfg: params.cfg,
+        mirror: true,
       });
       if (!result.ok) {
         logVerbose(

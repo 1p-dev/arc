@@ -274,7 +274,7 @@ export async function dispatchReplyFromConfig(params: {
   const sendPayloadAsync = async (
     payload: ReplyPayload,
     abortSignal?: AbortSignal,
-    mirror?: boolean,
+    mirror = false,
   ): Promise<void> => {
     // TypeScript doesn't narrow these from the shouldRouteToOriginating check,
     // but they're guaranteed non-null when this function is called.
@@ -315,6 +315,7 @@ export async function dispatchReplyFromConfig(params: {
         accountId: ctx.AccountId,
         threadId: routeThreadId,
         cfg,
+        mirror: true,
         isGroup,
         groupId,
       });
@@ -474,6 +475,7 @@ export async function dispatchReplyFromConfig(params: {
           accountId: ctx.AccountId,
           threadId: routeThreadId,
           cfg,
+          mirror: true,
           isGroup,
           groupId,
         });
@@ -712,6 +714,7 @@ export async function dispatchReplyFromConfig(params: {
           accountId: ctx.AccountId,
           threadId: routeThreadId,
           cfg,
+          mirror: false,
           isGroup,
           groupId,
         });
@@ -764,6 +767,7 @@ export async function dispatchReplyFromConfig(params: {
               accountId: ctx.AccountId,
               threadId: routeThreadId,
               cfg,
+              mirror: false,
               isGroup,
               groupId,
             });

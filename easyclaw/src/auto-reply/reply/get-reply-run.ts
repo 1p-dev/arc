@@ -144,6 +144,7 @@ async function sendResetSessionNotice(params: {
     accountId: params.accountId,
     threadId: params.threadId,
     cfg: params.cfg,
+    mirror: true,
   });
 }
 

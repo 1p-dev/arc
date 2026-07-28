@@ -1,12 +1,12 @@
 import fs from "node:fs/promises";
 import { resetConfiguredBindingTargetInPlace } from "../../channels/plugins/binding-targets.js";
+import { SessionStore } from "../../config/sessions.js";
 import { logVerbose } from "../../globals.js";
 import { createInternalHookEvent, triggerInternalHook } from "../../hooks/internal-hooks.js";
 import { getGlobalHookRunner } from "../../plugins/hook-runner-global.js";
 import { isAcpSessionKey, resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
 import { resolveSendPolicy } from "../../sessions/send-policy.js";
 import { shouldHandleTextCommands } from "../commands-registry.js";
-import { SessionStore } from "../../config/sessions.js";
 import { resolveBoundAcpThreadSessionKey } from "./commands-acp/targets.js";
 import type {
   CommandHandler,
@@ -75,6 +75,7 @@ export async function emitResetCommandHooks(params: {
         accountId: params.ctx.AccountId,
         threadId: params.ctx.MessageThreadId,
         cfg: params.cfg,
+        mirror: true,
       });
     }
   }

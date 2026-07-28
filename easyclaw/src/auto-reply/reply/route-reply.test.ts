@@ -571,7 +571,23 @@ describe("routeReply", () => {
     );
   });
 
-  it("passes mirror data when sessionKey is set", async () => {
+  it("does not mirror an already-persisted reply by default", async () => {
+    mocks.deliverOutboundPayloads.mockResolvedValue([]);
+    await routeReply({
+      payload: { text: "hi" },
+      channel: "slack",
+      to: "channel:C123",
+      sessionKey: "agent:main:main",
+      cfg: {} as never,
+    });
+    expect(mocks.deliverOutboundPayloads).toHaveBeenCalledWith(
+      expect.objectContaining({
+        mirror: undefined,
+      }),
+    );
+  });
+
+  it("passes mirror data when a synthetic transcript turn is requested", async () => {
     mocks.deliverOutboundPayloads.mockResolvedValue([]);
     await routeReply({
       payload: { text: "hi" },
@@ -580,6 +596,7 @@ describe("routeReply", () => {
       sessionKey: "agent:main:main",
       isGroup: true,
       groupId: "channel:C123",
+      mirror: true,
       cfg: {} as never,
     });
     expect(mocks.deliverOutboundPayloads).toHaveBeenCalledWith(
