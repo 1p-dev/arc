@@ -17,6 +17,7 @@ describe("visual browser registry", () => {
     const backend: VisualBrowserBackend = {
       mode: "local",
       noVncPort: 6080,
+      downloadDir: "/tmp/easy-browser-downloads/first",
       stop,
     };
     registerVisualBrowserBackend("client-one", backend);
@@ -33,6 +34,7 @@ describe("visual browser registry", () => {
     const first: VisualBrowserBackend = {
       mode: "local",
       noVncPort: 6080,
+      downloadDir: "/tmp/easy-browser-downloads/first",
       stop: vi.fn(
         () =>
           new Promise<void>((resolve) => {
@@ -43,6 +45,7 @@ describe("visual browser registry", () => {
     const replacement: VisualBrowserBackend = {
       mode: "local",
       noVncPort: 6081,
+      downloadDir: "/tmp/easy-browser-downloads/replacement",
       stop: vi.fn(async () => {}),
     };
     registerVisualBrowserBackend("client-one", first);

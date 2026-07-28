@@ -9,7 +9,7 @@ import { generateNoVncPassword, NOVNC_PASSWORD_ENV_KEY } from "../agents/sandbox
 import { loadConfig } from "../config/config.js";
 import { createPluginRuntime } from "../plugins/runtime/index.js";
 import { killProcessTree } from "../process/kill-tree.js";
-import { withCdpSocket } from "./cdp.helpers.js";
+import { withCdpSocket, type CdpSendFn } from "./cdp.helpers.js";
 import { resolveBrowserExecutableForPlatform } from "./chrome.executables.js";
 import {
   getChromeWebSocketUrl,
@@ -45,7 +45,10 @@ const DEFAULT_LOGIN_TTL_MS = 30 * 60_000;
 const LOGIN_SCREEN_WIDTH = 1440;
 const LOGIN_SCREEN_HEIGHT = 900;
 const DOCKER_BROWSER_RUNTIME_DIR = "/opt/easy-browser-runtime";
+const DOCKER_BROWSER_USER_DATA_DIR = "/home/sandbox/.chrome";
 const DOCKER_BROWSER_CLOSE_TIMEOUT_MS = 5_000;
+const BROWSER_DOWNLOADS_DIRECTORY = "Easy Downloads";
+const BROWSER_DOWNLOADS_CDP_TIMEOUT_MS = 10_000;
 const RESERVED_DISPLAY_NUMBERS = new Set<number>();
 
 type BrowserLoginBackend = VisualBrowserBackend;
@@ -68,6 +71,13 @@ export type BrowserLoginInfo = {
   startedAt: string;
   expiresAt: string;
   path: string;
+  url: string;
+};
+
+type BrowserLoginDownload = {
+  name: string;
+  size: number;
+  modifiedAt: string;
   url: string;
 };
 
@@ -94,6 +104,120 @@ function normalizeProfileName(value: string): string {
 
 function loginPath(token: string): string {
   return `${LOGIN_PATH_PREFIX}/${token}/`;
+}
+
+function downloadUrl(token: string, name: string): string {
+  return `${loginPath(token)}downloads/${encodeURIComponent(name)}`;
+}
+
+function listBrowserLoginDownloads(session: BrowserLoginSession): BrowserLoginDownload[] {
+  try {
+    return fs
+      .readdirSync(session.downloadDir, { withFileTypes: true })
+      .filter((entry) => entry.isFile() && !entry.name.toLowerCase().endsWith(".crdownload"))
+      .flatMap((entry) => {
+        try {
+          const stats = fs.statSync(path.join(session.downloadDir, entry.name));
+          return [
+            {
+              name: entry.name,
+              size: stats.size,
+              modifiedAt: stats.mtime.toISOString(),
+              url: downloadUrl(session.token, entry.name),
+            },
+          ];
+        } catch {
+          return [];
+        }
+      })
+      .sort((left, right) => right.modifiedAt.localeCompare(left.modifiedAt));
+  } catch {
+    return [];
+  }
+}
+
+function decodeDownloadName(suffix: string): string | null {
+  const encodedName = suffix.slice("/downloads/".length);
+  if (!encodedName || encodedName.includes("/")) return null;
+  try {
+    const name = decodeURIComponent(encodedName);
+    if (!name || name === "." || name === ".." || name.includes("/") || name.includes("\\")) {
+      return null;
+    }
+    return name;
+  } catch {
+    return null;
+  }
+}
+
+function encodeContentDispositionFilename(name: string): string {
+  const fallback = name
+    .replace(/[^\x20-\x7e]/g, "_")
+    .replace(/["\\]/g, "_")
+    .trim();
+  const encoded = encodeURIComponent(name).replace(
+    /['()*]/g,
+    (character) => `%${character.charCodeAt(0).toString(16).toUpperCase()}`,
+  );
+  return `attachment; filename="${fallback || "download"}"; filename*=UTF-8''${encoded}`;
+}
+
+function serveBrowserLoginDownload(
+  req: IncomingMessage,
+  res: ServerResponse,
+  session: BrowserLoginSession,
+  suffix: string,
+): void {
+  if (req.method !== "GET" && req.method !== "HEAD") {
+    res.statusCode = 405;
+    res.setHeader("Allow", "GET, HEAD");
+    res.end("Method Not Allowed");
+    return;
+  }
+  const name = decodeDownloadName(suffix);
+  if (!name || name.toLowerCase().endsWith(".crdownload")) {
+    res.statusCode = 404;
+    res.end("Not Found");
+    return;
+  }
+  const filePath = path.join(session.downloadDir, name);
+  let stats: fs.Stats;
+  let fileDescriptor: number;
+  try {
+    const entryStats = fs.lstatSync(filePath);
+    if (!entryStats.isFile() || entryStats.isSymbolicLink()) {
+      throw new Error("download is not a regular file");
+    }
+    fileDescriptor = fs.openSync(filePath, "r");
+    stats = fs.fstatSync(fileDescriptor);
+  } catch {
+    res.statusCode = 404;
+    res.end("Not Found");
+    return;
+  }
+  if (!stats.isFile()) {
+    fs.closeSync(fileDescriptor);
+    res.statusCode = 404;
+    res.end("Not Found");
+    return;
+  }
+
+  res.statusCode = 200;
+  res.setHeader("Cache-Control", "no-store");
+  res.setHeader("Content-Type", "application/octet-stream");
+  res.setHeader("Content-Length", String(stats.size));
+  res.setHeader("Content-Disposition", encodeContentDispositionFilename(name));
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  if (req.method === "HEAD") {
+    fs.closeSync(fileDescriptor);
+    res.end();
+    return;
+  }
+  const stream = fs.createReadStream(filePath, { fd: fileDescriptor, autoClose: true });
+  stream.once("error", () => {
+    res.destroy();
+  });
+  stream.pipe(res);
 }
 
 function resolvePublicLoginUrl(path: string): string {
@@ -491,10 +615,11 @@ export function handleBrowserLoginHttpRequest(req: IncomingMessage, res: ServerR
       return true;
     }
     const active = Boolean(parsed.session && getVisualBrowserBackend(parsed.session.profile));
+    const downloads = active && parsed.session ? listBrowserLoginDownloads(parsed.session) : [];
     res.statusCode = active ? 200 : 410;
     res.setHeader("Cache-Control", "no-store");
     res.setHeader("Content-Type", "application/json");
-    res.end(req.method === "HEAD" ? undefined : JSON.stringify({ active }));
+    res.end(req.method === "HEAD" ? undefined : JSON.stringify({ active, downloads }));
     return true;
   }
   if (!parsed.session) {
@@ -523,6 +648,10 @@ export function handleBrowserLoginHttpRequest(req: IncomingMessage, res: ServerR
       `${path}vnc.html?${query.toString()}${fragment.size > 0 ? `#${fragment.toString()}` : ""}`,
     );
     res.end();
+    return true;
+  }
+  if (parsed.suffix.startsWith("/downloads/")) {
+    serveBrowserLoginDownload(req, res, parsed.session, parsed.suffix);
     return true;
   }
   if (parsed.suffix === "/hand-back") {
@@ -835,11 +964,56 @@ function spawnService(
   });
 }
 
+function createVisualBrowserDownloadDirectory(userDataDir: string): {
+  directoryName: string;
+  hostPath: string;
+} {
+  const directoryName = randomBytes(8).toString("hex");
+  const hostPath = path.join(userDataDir, BROWSER_DOWNLOADS_DIRECTORY, directoryName);
+  fs.mkdirSync(hostPath, { recursive: true });
+  return { directoryName, hostPath };
+}
+
+async function applyVisualBrowserDownloadBehavior(
+  send: CdpSendFn,
+  downloadPath: string,
+): Promise<void> {
+  await send("Browser.setDownloadBehavior", {
+    behavior: "allow",
+    downloadPath,
+    eventsEnabled: true,
+  });
+}
+
+async function configureVisualBrowserDownloads(params: {
+  resolved: ResolvedBrowserConfig;
+  profile: ResolvedBrowserProfile;
+  downloadPath: string;
+}): Promise<void> {
+  const wsUrl = await getChromeWebSocketUrl(
+    params.profile.cdpUrl,
+    BROWSER_DOWNLOADS_CDP_TIMEOUT_MS,
+    params.resolved.ssrfPolicy,
+  );
+  if (!wsUrl) {
+    throw new Error("The visible browser did not expose a CDP endpoint for downloads");
+  }
+  await withCdpSocket(
+    wsUrl,
+    async (send) => {
+      await applyVisualBrowserDownloadBehavior(send, params.downloadPath);
+    },
+    { handshakeTimeoutMs: BROWSER_DOWNLOADS_CDP_TIMEOUT_MS },
+  );
+}
+
 async function startLocalBrowserLoginBackend(params: {
   resolved: ResolvedBrowserConfig;
   profile: ResolvedBrowserProfile;
   startUrl?: string;
 }): Promise<BrowserLoginBackend> {
+  const userDataDir = resolveOpenClawUserDataDir(params.profile.name, params.profile.userDataDir);
+  const downloads = createVisualBrowserDownloadDirectory(userDataDir);
   const tigerVnc = await startTigerVnc();
   let chrome: Awaited<ReturnType<typeof launchOpenClawChrome>> | null = null;
   let openbox: ChildProcess | null = null;
@@ -865,6 +1039,11 @@ async function startLocalBrowserLoginBackend(params: {
         initialUrl: params.startUrl,
       },
     );
+    await configureVisualBrowserDownloads({
+      resolved: params.resolved,
+      profile: params.profile,
+      downloadPath: downloads.hostPath,
+    });
     const windows = await runCommand(
       process.env.EASY_WMCTRL_PATH?.trim() || "wmctrl",
       ["-lx"],
@@ -895,6 +1074,7 @@ async function startLocalBrowserLoginBackend(params: {
       mode: "local",
       noVncPort,
       noVncPassword: tigerVnc.password, // secret-scan-ok: generated ephemeral VNC credential
+      downloadDir: downloads.hostPath,
       stop: async () => {
         stopChild(websockify);
         if (chrome) await stopOpenClawChrome(chrome);
@@ -1110,6 +1290,13 @@ async function startDockerBrowserLoginBackend(params: {
   const docker = process.env.EASY_BROWSER_LOGIN_DOCKER_PATH?.trim() || "docker";
   const userDataDir = resolveOpenClawUserDataDir(params.profile.name, params.profile.userDataDir);
   fs.mkdirSync(userDataDir, { recursive: true });
+  const downloadDirectoryName = randomBytes(8).toString("hex");
+  const downloadDir = path.join(userDataDir, BROWSER_DOWNLOADS_DIRECTORY, downloadDirectoryName);
+  const containerDownloadDir = path.posix.join(
+    DOCKER_BROWSER_USER_DATA_DIR,
+    BROWSER_DOWNLOADS_DIRECTORY,
+    downloadDirectoryName,
+  );
   const profileLabel = `easy.browser-login.profile=${params.profile.name}`;
   const orphanedContainers = await runCommand(docker, [
     "ps",
@@ -1146,10 +1333,17 @@ async function startDockerBrowserLoginBackend(params: {
     }
     if (!noVncPort) throw new Error("Docker did not publish the browser login noVNC port");
     await waitForNoVncHttp(noVncPort, 15_000);
+    await runCommand(docker, ["exec", containerId, "mkdir", "-p", containerDownloadDir]);
+    await configureVisualBrowserDownloads({
+      resolved: params.resolved,
+      profile: params.profile,
+      downloadPath: containerDownloadDir,
+    });
     return {
       mode: "docker",
       noVncPort,
       noVncPassword,
+      downloadDir,
       stop: async () => {
         await stopDockerBrowserLoginContainer(docker, containerId, runCommand, async () => {
           await requestVisualBrowserCloseByCdp({
@@ -1183,6 +1377,7 @@ async function startBrowserLoginBackend(params: {
 }
 
 export const __testing = {
+  applyVisualBrowserDownloadBehavior,
   buildDockerBrowserLoginArgs,
   resolveDockerBrowserRuntime,
   requestVisualBrowserCloseByCdp,

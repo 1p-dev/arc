@@ -201,6 +201,52 @@ describe("UrlPreviewPane", () => {
     expect(screen.queryByRole("button", { name: "Copy from browser" })).not.toBeInTheDocument();
   });
 
+  it("lets the operator save completed remote-browser downloads to this device", async () => {
+    const fetchMock = vi.fn(async () => ({
+      status: 200,
+      json: async () => ({
+        active: true,
+        downloads: [
+          {
+            name: "quarterly report.csv",
+            size: 19,
+            modifiedAt: "2026-07-28T10:00:00.000Z",
+            url: "/v1/browser-login/token/downloads/quarterly%20report.csv",
+          },
+          {
+            name: "wrong-origin.txt",
+            size: 10,
+            modifiedAt: "2026-07-28T10:00:00.000Z",
+            url: "https://untrusted.example/wrong-origin.txt",
+          },
+        ],
+      }),
+    }));
+    vi.stubGlobal("fetch", fetchMock);
+    render(
+      <UrlPreviewPane
+        url="https://gateway.example/v1/browser-login/token/?mode=observe"
+        onClose={() => {}}
+      />,
+    );
+
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    fireEvent.click(screen.getByRole("button", { name: "1 downloaded file" }));
+
+    const download = screen.getByRole("link", {
+      name: "Save quarterly report.csv to this device",
+    });
+    expect(download).toHaveAttribute(
+      "href",
+      "https://gateway.example/v1/browser-login/token/downloads/quarterly%20report.csv",
+    );
+    expect(download).toHaveAttribute("download", "quarterly report.csv");
+    expect(screen.getByText("19 B")).toBeInTheDocument();
+  });
+
   it("pastes local clipboard text into a browser-login preview", async () => {
     const readText = vi.fn(async () => "text from this computer");
     vi.stubGlobal("navigator", {

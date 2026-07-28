@@ -23,15 +23,18 @@ const browserTabs = vi.fn(async (): Promise<BrowserTab[]> => []);
 const browserNavigate = vi.fn(async () => ({ ok: true }));
 const backendStop = vi.fn(async () => {});
 const notifyHandBack = vi.fn(async () => {});
+let downloadDir = "";
 const startBackend = vi.fn(
   async (): Promise<{
     mode: "local" | "docker";
     noVncPort: number;
     noVncPassword?: string;
+    downloadDir: string;
     stop: typeof backendStop;
   }> => ({
     mode: "local",
     noVncPort: 1,
+    downloadDir,
     stop: backendStop,
   }),
 );
@@ -47,6 +50,7 @@ const loadConfig = vi.fn(() => ({
 
 beforeEach(() => {
   vi.clearAllMocks();
+  downloadDir = fs.mkdtempSync(path.join(os.tmpdir(), "easy-browser-downloads-"));
   __testing.setDepsForTest({
     browserStart: browserStart as never,
     browserStop: browserStop as never,
@@ -61,9 +65,22 @@ beforeEach(() => {
 afterEach(async () => {
   await __testing.reset();
   __testing.setDepsForTest(null);
+  fs.rmSync(downloadDir, { recursive: true, force: true });
 });
 
 describe("human browser login", () => {
+  it("configures Chromium to save completed downloads into the handoff directory", async () => {
+    const send = vi.fn(async () => ({}));
+
+    await __testing.applyVisualBrowserDownloadBehavior(send, "/data/browser/downloads/session");
+
+    expect(send).toHaveBeenCalledWith("Browser.setDownloadBehavior", {
+      behavior: "allow",
+      downloadPath: "/data/browser/downloads/session",
+      eventsEnabled: true,
+    });
+  });
+
   it("runs Docker handoffs with the same browser executable as normal automation", () => {
     const runtimeRoot = fs.mkdtempSync(path.join(os.tmpdir(), "easy-browser-runtime-"));
     const executablePath = path.join(runtimeRoot, "chrome");
@@ -358,13 +375,61 @@ describe("human browser login", () => {
     try {
       const active = await fetch(statusUrl);
       expect(active.status).toBe(200);
-      await expect(active.json()).resolves.toEqual({ active: true });
+      await expect(active.json()).resolves.toEqual({ active: true, downloads: [] });
 
       await stopVisualBrowserBackend("client-one");
 
       const stopped = await fetch(statusUrl);
       expect(stopped.status).toBe(410);
-      await expect(stopped.json()).resolves.toEqual({ active: false });
+      await expect(stopped.json()).resolves.toEqual({ active: false, downloads: [] });
+    } finally {
+      await new Promise<void>((resolve) => gateway.close(() => resolve()));
+    }
+  });
+
+  it("lists and streams completed remote-browser downloads through the handoff capability", async () => {
+    fs.writeFileSync(path.join(downloadDir, "quarterly report.csv"), "name,value\nEasy,42\n");
+    fs.writeFileSync(path.join(downloadDir, "still-downloading.zip.crdownload"), "partial");
+    fs.mkdirSync(path.join(downloadDir, "folder"));
+    const info = await startBrowserLogin({ profile: "client-one" });
+    const gateway = createServer((req, res) => {
+      if (!handleBrowserLoginHttpRequest(req, res)) {
+        res.statusCode = 404;
+        res.end();
+      }
+    });
+    await new Promise<void>((resolve) => gateway.listen(0, "127.0.0.1", resolve));
+    const gatewayPort = (gateway.address() as AddressInfo).port;
+    const origin = `http://127.0.0.1:${gatewayPort}`;
+    try {
+      const status = await fetch(`${origin}${info.path}status`);
+      const body = (await status.json()) as {
+        downloads: Array<{ name: string; size: number; modifiedAt: string; url: string }>;
+      };
+      expect(body.downloads).toEqual([
+        expect.objectContaining({
+          name: "quarterly report.csv",
+          size: 19,
+          url: `${info.path}downloads/quarterly%20report.csv`,
+        }),
+      ]);
+      expect(Number.isNaN(Date.parse(body.downloads[0]?.modifiedAt ?? ""))).toBe(false);
+
+      const downloaded = await fetch(`${origin}${body.downloads[0]?.url}`);
+      expect(downloaded.status).toBe(200);
+      expect(downloaded.headers.get("content-type")).toBe("application/octet-stream");
+      expect(downloaded.headers.get("content-disposition")).toContain(
+        'filename="quarterly report.csv"',
+      );
+      expect(downloaded.headers.get("x-content-type-options")).toBe("nosniff");
+      expect(await downloaded.text()).toBe("name,value\nEasy,42\n");
+
+      const head = await fetch(`${origin}${body.downloads[0]?.url}`, { method: "HEAD" });
+      expect(head.status).toBe(200);
+      expect(head.headers.get("content-length")).toBe("19");
+
+      const traversal = await fetch(`${origin}${info.path}downloads/..%5Csecret`);
+      expect(traversal.status).toBe(404);
     } finally {
       await new Promise<void>((resolve) => gateway.close(() => resolve()));
     }
@@ -386,6 +451,7 @@ describe("human browser login", () => {
       mode: "docker",
       noVncPort: upstreamPort,
       noVncPassword: "a1B2c3D4",
+      downloadDir,
       stop: backendStop,
     });
     const info = await startBrowserLogin({ profile: "client-one" });
@@ -446,6 +512,7 @@ describe("human browser login", () => {
     startBackend.mockResolvedValueOnce({
       mode: "docker",
       noVncPort: upstreamPort,
+      downloadDir,
       stop: backendStop,
     });
     const info = await startBrowserObserve({ profile: "client-one" });
@@ -487,6 +554,7 @@ describe("human browser login", () => {
     startBackend.mockResolvedValueOnce({
       mode: "local",
       noVncPort: upstreamPort,
+      downloadDir,
       stop: backendStop,
     });
     const info = await startBrowserLogin({ profile: "client-one" });

@@ -2,6 +2,7 @@ export type VisualBrowserBackend = {
   mode: "local" | "docker";
   noVncPort: number;
   noVncPassword?: string;
+  downloadDir: string;
   stop: () => Promise<void>;
 };
 

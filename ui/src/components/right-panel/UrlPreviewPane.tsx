@@ -3,6 +3,7 @@ import {
   Bot,
   ClipboardCopy,
   ClipboardPaste,
+  Download,
   ExternalLink,
   GripVertical,
   Loader2,
@@ -10,6 +11,7 @@ import {
   ShieldAlert,
   X,
 } from "lucide-react";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { useOrchestrationEvents } from "@/gateway/useOrchestrationEvents";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { usePillPosition, savePillPos } from "./preview-pill-position";
@@ -20,6 +22,89 @@ const BROWSER_LOGIN_STATUS_POLL_MS = 2_000;
 const BROWSER_LOGIN_STATUS_TIMEOUT_MS = 5_000;
 const BROWSER_LOGIN_PATH_PATTERN = /^(.*\/v1\/browser-login\/[A-Za-z0-9_-]+)\/(?:.*)?$/;
 const BROWSER_CLIPBOARD_CHANNEL = "easy.browser.clipboard.v1";
+
+type BrowserLoginDownload = {
+  name: string;
+  size: number;
+  modifiedAt: string;
+  url: string;
+};
+
+function parseBrowserLoginDownloads(value: unknown, statusUrl: string): BrowserLoginDownload[] {
+  if (!Array.isArray(value)) return [];
+  const statusOrigin = new URL(statusUrl, window.location.href).origin;
+  return value.flatMap((item) => {
+    if (
+      !item ||
+      typeof item !== "object" ||
+      typeof (item as BrowserLoginDownload).name !== "string" ||
+      typeof (item as BrowserLoginDownload).size !== "number" ||
+      typeof (item as BrowserLoginDownload).modifiedAt !== "string" ||
+      typeof (item as BrowserLoginDownload).url !== "string"
+    ) {
+      return [];
+    }
+    try {
+      const url = new URL((item as BrowserLoginDownload).url, statusUrl);
+      if (url.origin !== statusOrigin || (url.protocol !== "http:" && url.protocol !== "https:")) {
+        return [];
+      }
+      return [{ ...(item as BrowserLoginDownload), url: url.toString() }];
+    } catch {
+      return [];
+    }
+  });
+}
+
+function formatFileSize(bytes: number): string {
+  if (bytes < 1_024) return `${bytes} B`;
+  if (bytes < 1_048_576) return `${(bytes / 1_024).toFixed(bytes < 10_240 ? 1 : 0)} KB`;
+  return `${(bytes / 1_048_576).toFixed(bytes < 10_485_760 ? 1 : 0)} MB`;
+}
+
+function BrowserDownloadsMenu({ downloads }: { downloads: BrowserLoginDownload[] }) {
+  const label = `${downloads.length} downloaded file${downloads.length === 1 ? "" : "s"}`;
+  return (
+    <Popover>
+      <PopoverTrigger asChild>
+        <button
+          type="button"
+          className="inline-flex h-7 items-center justify-center gap-1 rounded-full px-2 text-xs font-medium text-white/80 transition-colors hover:bg-white/10 hover:text-white"
+          title={`${label} ready to save`}
+          aria-label={label}
+        >
+          <Download className="h-3.5 w-3.5" />
+          <span>{downloads.length}</span>
+        </button>
+      </PopoverTrigger>
+      <PopoverContent align="end" side="bottom" className="z-[80] w-80 p-2">
+        <div className="px-2 pb-1.5 pt-1">
+          <div className="text-sm font-medium text-foreground">Downloaded files</div>
+          <div className="text-xs text-muted-foreground">Save a copy to this device.</div>
+        </div>
+        <div className="max-h-64 space-y-0.5 overflow-y-auto">
+          {downloads.map((download) => (
+            <a
+              key={`${download.url}:${download.modifiedAt}`}
+              href={download.url}
+              download={download.name}
+              className="flex items-center gap-2 rounded-xl px-2 py-2 text-left transition-colors hover:bg-muted"
+              aria-label={`Save ${download.name} to this device`}
+            >
+              <Download className="h-4 w-4 shrink-0 text-muted-foreground" />
+              <span className="min-w-0 flex-1 truncate text-sm text-foreground">
+                {download.name}
+              </span>
+              <span className="shrink-0 text-xs text-muted-foreground">
+                {formatFileSize(download.size)}
+              </span>
+            </a>
+          ))}
+        </div>
+      </PopoverContent>
+    </Popover>
+  );
+}
 
 function browserLoginEndpointUrl(url: string, endpoint: "hand-back" | "status"): string | null {
   try {
@@ -120,6 +205,7 @@ export default function UrlPreviewPane({
   const [clipboardBusy, setClipboardBusy] = useState<"copy" | "paste" | null>(null);
   const [clipboardNotice, setClipboardNotice] = useState<string | null>(null);
   const [remoteClipboardText, setRemoteClipboardText] = useState<string | null>(null);
+  const [browserDownloads, setBrowserDownloads] = useState<BrowserLoginDownload[]>([]);
   const clipboardNoticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const fileEventTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const onCloseRef = useRef(onClose);
@@ -286,6 +372,7 @@ export default function UrlPreviewPane({
   useOrchestrationEvents(handleFileEvent);
 
   useEffect(() => {
+    setBrowserDownloads([]);
     if (!browserLoginStatusUrl) return;
     let cancelled = false;
     let pollTimer: number | null = null;
@@ -309,6 +396,14 @@ export default function UrlPreviewPane({
         if (!cancelled && response.status === 410) {
           onCloseRef.current();
           return;
+        }
+        if (!cancelled && response.status === 200) {
+          const payload = (await response.json().catch(() => null)) as {
+            downloads?: unknown;
+          } | null;
+          if (!cancelled) {
+            setBrowserDownloads(parseBrowserLoginDownloads(payload?.downloads, browserLoginStatusUrl));
+          }
         }
       } catch {
         // Temporary gateway and network failures are not proof that this session ended.
@@ -410,6 +505,9 @@ export default function UrlPreviewPane({
           style={{ top: pillPos.top, right: pillPos.right }}
         >
           <GripVertical className="h-3.5 w-3.5 text-white/50" />
+          {browserLoginStatusUrl && browserDownloads.length > 0 && !block ? (
+            <BrowserDownloadsMenu downloads={browserDownloads} />
+          ) : null}
           {handBackUrl && !block && (
             <>
               <button
@@ -482,6 +580,11 @@ export default function UrlPreviewPane({
           </button>
         </div>
       )}
+      {isMobile && browserLoginStatusUrl && browserDownloads.length > 0 && !block ? (
+        <div className="absolute right-2 top-2 z-20 rounded-full border border-white/10 bg-gray-900/80 px-1 py-0.5 shadow-sm backdrop-blur-md">
+          <BrowserDownloadsMenu downloads={browserDownloads} />
+        </div>
+      ) : null}
 
       {block ? (
         <BlockedCard url={url} block={block} />
