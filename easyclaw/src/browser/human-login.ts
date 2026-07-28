@@ -1002,6 +1002,55 @@ function createVisualBrowserDownloadDirectory(userDataDir: string): {
   return { directoryName, hostPath };
 }
 
+function prepareVisualBrowserDownloadPreferences(userDataDir: string, downloadPath: string): void {
+  const defaultProfileDir = path.join(userDataDir, "Default");
+  const preferencesPath = path.join(defaultProfileDir, "Preferences");
+  fs.mkdirSync(defaultProfileDir, { recursive: true });
+
+  let preferences: Record<string, unknown> = {};
+  if (fs.existsSync(preferencesPath)) {
+    const parsed = JSON.parse(fs.readFileSync(preferencesPath, "utf8")) as unknown;
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      throw new Error(`Chromium preferences are not an object: ${preferencesPath}`);
+    }
+    preferences = parsed as Record<string, unknown>;
+  }
+
+  const download =
+    preferences.download &&
+    typeof preferences.download === "object" &&
+    !Array.isArray(preferences.download)
+      ? (preferences.download as Record<string, unknown>)
+      : {};
+  download.default_directory = downloadPath;
+  download.directory_upgrade = true;
+  download.prompt_for_download = false;
+  preferences.download = download;
+
+  const savefile =
+    preferences.savefile &&
+    typeof preferences.savefile === "object" &&
+    !Array.isArray(preferences.savefile)
+      ? (preferences.savefile as Record<string, unknown>)
+      : {};
+  savefile.default_directory = downloadPath;
+  preferences.savefile = savefile;
+
+  const temporaryPath = path.join(
+    defaultProfileDir,
+    `.Preferences.easy-download-${process.pid}-${randomBytes(4).toString("hex")}.tmp`,
+  );
+  try {
+    fs.writeFileSync(temporaryPath, `${JSON.stringify(preferences)}\n`, {
+      encoding: "utf8",
+      mode: 0o600,
+    });
+    fs.renameSync(temporaryPath, preferencesPath);
+  } finally {
+    fs.rmSync(temporaryPath, { force: true });
+  }
+}
+
 async function applyVisualBrowserDownloadBehavior(
   send: CdpSendFn,
   downloadPath: string,
@@ -1020,6 +1069,7 @@ async function startLocalBrowserLoginBackend(params: {
 }): Promise<BrowserLoginBackend> {
   const userDataDir = resolveOpenClawUserDataDir(params.profile.name, params.profile.userDataDir);
   const downloads = createVisualBrowserDownloadDirectory(userDataDir);
+  prepareVisualBrowserDownloadPreferences(userDataDir, downloads.hostPath);
   const tigerVnc = await startTigerVnc();
   let chrome: Awaited<ReturnType<typeof launchOpenClawChrome>> | null = null;
   let openbox: ChildProcess | null = null;
@@ -1172,6 +1222,30 @@ async function stopDockerBrowserLoginContainer(
   }
 }
 
+async function configureDockerBrowserDownloadFallback(
+  docker: string,
+  containerId: string,
+  containerDownloadDir: string,
+  run: typeof runCommand = runCommand,
+): Promise<void> {
+  const script = [
+    "set -eu",
+    'target="$1"',
+    'fallback="$HOME/Downloads"',
+    'mkdir -p "$target"',
+    'if [ -L "$fallback" ]; then rm "$fallback";',
+    'elif [ -d "$fallback" ]; then rmdir "$fallback";',
+    'elif [ -e "$fallback" ]; then echo "download fallback is not a directory" >&2; exit 1;',
+    "fi",
+    'ln -s "$target" "$fallback"',
+  ].join(" ");
+  await run(
+    docker,
+    ["exec", containerId, "sh", "-c", script, "easy-download-fallback", containerDownloadDir],
+    10_000,
+  );
+}
+
 async function requestVisualBrowserCloseByCdp(params: {
   resolved: ResolvedBrowserConfig;
   profile: ResolvedBrowserProfile;
@@ -1313,6 +1387,7 @@ async function startDockerBrowserLoginBackend(params: {
     await runCommand(docker, ["rm", "-f", containerId]).catch(() => {});
   }
   purgeStaleChromiumProcessSingleton(userDataDir);
+  prepareVisualBrowserDownloadPreferences(userDataDir, containerDownloadDir);
   const containerName = `easy-browser-login-${randomBytes(8).toString("hex")}`;
   const noVncPassword = generateNoVncPassword(); // secret-scan-ok -- generated for this handoff only
   const runtime = resolveDockerBrowserRuntime(params.resolved);
@@ -1338,7 +1413,7 @@ async function startDockerBrowserLoginBackend(params: {
     }
     if (!noVncPort) throw new Error("Docker did not publish the browser login noVNC port");
     await waitForNoVncHttp(noVncPort, 15_000);
-    await runCommand(docker, ["exec", containerId, "mkdir", "-p", containerDownloadDir]);
+    await configureDockerBrowserDownloadFallback(docker, containerId, containerDownloadDir);
     return {
       mode: "docker",
       noVncPort,
@@ -1383,6 +1458,8 @@ async function startBrowserLoginBackend(params: {
 export const __testing = {
   applyVisualBrowserDownloadBehavior,
   buildDockerBrowserLoginArgs,
+  configureDockerBrowserDownloadFallback,
+  prepareVisualBrowserDownloadPreferences,
   resolveDockerBrowserRuntime,
   requestVisualBrowserCloseByCdp,
   stopDockerBrowserLoginContainer,

@@ -86,6 +86,71 @@ describe("human browser login", () => {
     });
   });
 
+  it("sets the persistent Chromium download preferences without losing existing settings", () => {
+    const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), "easy-browser-profile-"));
+    const preferencesDir = path.join(userDataDir, "Default");
+    const preferencesPath = path.join(preferencesDir, "Preferences");
+    fs.mkdirSync(preferencesDir, { recursive: true });
+    fs.writeFileSync(
+      preferencesPath,
+      JSON.stringify({
+        homepage: "https://example.com",
+        download: { existing_setting: true },
+      }),
+    );
+    try {
+      __testing.prepareVisualBrowserDownloadPreferences(
+        userDataDir,
+        "/home/sandbox/.chrome/Easy Downloads/session",
+      );
+
+      const preferences = JSON.parse(fs.readFileSync(preferencesPath, "utf8"));
+      expect(preferences).toMatchObject({
+        homepage: "https://example.com",
+        download: {
+          default_directory: "/home/sandbox/.chrome/Easy Downloads/session",
+          directory_upgrade: true,
+          prompt_for_download: false,
+          existing_setting: true,
+        },
+        savefile: {
+          default_directory: "/home/sandbox/.chrome/Easy Downloads/session",
+        },
+      });
+      if (process.platform !== "win32") {
+        expect(fs.statSync(preferencesPath).mode & 0o777).toBe(0o600);
+      }
+    } finally {
+      fs.rmSync(userDataDir, { recursive: true, force: true });
+    }
+  });
+
+  it("redirects Docker's default Downloads folder into the managed session directory", async () => {
+    const run = vi.fn<(command: string, args: string[], timeoutMs?: number) => Promise<string>>(
+      async () => "",
+    );
+
+    await __testing.configureDockerBrowserDownloadFallback(
+      "docker",
+      "container-id",
+      "/home/sandbox/.chrome/Easy Downloads/session",
+      run,
+    );
+
+    expect(run).toHaveBeenCalledOnce();
+    expect(run).toHaveBeenCalledWith(
+      "docker",
+      expect.arrayContaining([
+        "exec",
+        "container-id",
+        "easy-download-fallback",
+        "/home/sandbox/.chrome/Easy Downloads/session",
+      ]),
+      10_000,
+    );
+    expect(run.mock.calls[0]?.[1]?.join(" ")).toContain('ln -s "$target" "$fallback"');
+  });
+
   it("runs Docker handoffs with the same browser executable as normal automation", () => {
     const runtimeRoot = fs.mkdtempSync(path.join(os.tmpdir(), "easy-browser-runtime-"));
     const executablePath = path.join(runtimeRoot, "chrome");
@@ -532,6 +597,9 @@ describe("human browser login", () => {
       expect(bridgeSource).toContain("navigator.clipboard.readText()");
       expect(bridgeSource).toContain("navigator.clipboard.writeText(text)");
       expect(bridgeSource).toContain('sendRemoteControlShortcut(UI.rfb, 0x0076, "KeyV")');
+      expect(bridgeSource).toContain('const DOWNLOAD_STATUS_URL = new URL("status"');
+      expect(bridgeSource).toContain('tray.id = "easy_browser_downloads"');
+      expect(bridgeSource).toContain("void pollDownloads()");
     } finally {
       await new Promise<void>((resolve) => gateway.close(() => resolve()));
       await new Promise<void>((resolve) => upstream.close(() => resolve()));

@@ -202,14 +202,6 @@ describe("UrlPreviewPane", () => {
   });
 
   it("lets the operator save completed remote-browser downloads to this device", async () => {
-    const automaticallySaved: string[] = [];
-    const captureAutomaticSave = (event: MouseEvent) => {
-      if (event.target instanceof HTMLAnchorElement) {
-        event.preventDefault();
-        automaticallySaved.push(event.target.href);
-      }
-    };
-    document.addEventListener("click", captureAutomaticSave, true);
     const fetchMock = vi.fn(async () => ({
       status: 200,
       json: async () => ({
@@ -242,14 +234,7 @@ describe("UrlPreviewPane", () => {
       await Promise.resolve();
       await Promise.resolve();
     });
-    expect(automaticallySaved).toEqual([
-      "https://gateway.example/v1/browser-login/token/downloads/quarterly%20report.csv",
-    ]);
-
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(2_000);
-    });
-    expect(automaticallySaved).toHaveLength(1);
+    expect(screen.getByTitle("URL Preview").getAttribute("sandbox")).toContain("allow-downloads");
 
     fireEvent.click(screen.getByRole("button", { name: "1 downloaded file" }));
     expect(screen.getByText("Save 1")).toBeInTheDocument();
@@ -263,7 +248,6 @@ describe("UrlPreviewPane", () => {
     );
     expect(download).toHaveAttribute("download", "quarterly report.csv");
     expect(screen.getByText("19 B")).toBeInTheDocument();
-    document.removeEventListener("click", captureAutomaticSave, true);
   });
 
   it("pastes local clipboard text into a browser-login preview", async () => {

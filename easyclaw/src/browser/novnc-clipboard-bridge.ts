@@ -8,12 +8,124 @@ import UI from "./ui.js";
 
 const CHANNEL = "easy.browser.clipboard.v1";
 const ALLOW_INPUT = __EASY_ALLOW_INPUT__;
+const DOWNLOAD_STATUS_URL = new URL("status", window.location.href).toString();
+const DOWNLOAD_POLL_MS = 2000;
+const handledDownloads = new Set();
 let attachedRfb = null;
 let pendingPaste = null;
 let observerResizeSignature = null;
+let downloadPollTimer = null;
 
 function send(action, detail = {}) {
   window.parent.postMessage({ channel: CHANNEL, action, ...detail }, "*");
+}
+
+function parseDownloads(value) {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((item) => {
+    if (
+      !item ||
+      typeof item !== "object" ||
+      typeof item.name !== "string" ||
+      typeof item.modifiedAt !== "string" ||
+      typeof item.url !== "string"
+    ) {
+      return [];
+    }
+    try {
+      const url = new URL(item.url, DOWNLOAD_STATUS_URL);
+      if (url.origin !== window.location.origin) return [];
+      return [{ name: item.name, modifiedAt: item.modifiedAt, url: url.toString() }];
+    } catch {
+      return [];
+    }
+  });
+}
+
+function downloadKey(download) {
+  return download.url + "\u0000" + download.modifiedAt;
+}
+
+function saveDownload(download) {
+  const link = document.createElement("a");
+  link.href = download.url;
+  link.download = download.name;
+  link.style.display = "none";
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+}
+
+function updateDownloadTray(downloads) {
+  let tray = document.getElementById("easy_browser_downloads");
+  if (downloads.length === 0) {
+    tray?.remove();
+    return;
+  }
+  if (!tray) {
+    tray = document.createElement("details");
+    tray.id = "easy_browser_downloads";
+    tray.style.cssText =
+      "position:fixed;right:12px;bottom:12px;z-index:2147483647;max-width:min(340px,calc(100vw - 24px));" +
+      "border:1px solid rgba(255,255,255,.28);border-radius:12px;background:#111827;color:#fff;" +
+      "box-shadow:0 12px 30px rgba(0,0,0,.35);font:13px/1.35 system-ui,sans-serif";
+    const summary = document.createElement("summary");
+    summary.style.cssText =
+      "cursor:pointer;list-style:none;padding:9px 12px;font-weight:600;white-space:nowrap";
+    tray.appendChild(summary);
+    const list = document.createElement("div");
+    list.dataset.easyBrowserDownloadList = "true";
+    list.style.cssText = "display:grid;gap:3px;padding:0 6px 6px";
+    tray.appendChild(list);
+    document.body.appendChild(tray);
+  }
+
+  const summary = tray.querySelector("summary");
+  if (summary) {
+    summary.textContent =
+      downloads.length === 1 ? "Save downloaded file" : "Save " + downloads.length + " files";
+  }
+  const list = tray.querySelector("[data-easy-browser-download-list]");
+  if (!list) return;
+  list.replaceChildren(
+    ...downloads.map((download) => {
+      const link = document.createElement("a");
+      link.href = download.url;
+      link.download = download.name;
+      link.textContent = download.name;
+      link.title = "Save " + download.name + " to this device";
+      link.style.cssText =
+        "display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;border-radius:8px;" +
+        "padding:7px 8px;background:rgba(255,255,255,.09);color:#fff;text-decoration:none";
+      return link;
+    }),
+  );
+}
+
+async function pollDownloads() {
+  try {
+    const response = await fetch(DOWNLOAD_STATUS_URL, {
+      method: "GET",
+      credentials: "same-origin",
+      cache: "no-store",
+      headers: { Accept: "application/json" },
+    });
+    if (response.status === 410) return;
+    if (response.ok) {
+      const payload = await response.json();
+      const downloads = parseDownloads(payload?.downloads);
+      updateDownloadTray(downloads);
+      for (const download of downloads) {
+        const key = downloadKey(download);
+        if (handledDownloads.has(key)) continue;
+        handledDownloads.add(key);
+        saveDownload(download);
+      }
+    }
+  } catch {
+    // Keep polling through transient gateway or network failures.
+  }
+  downloadPollTimer = window.setTimeout(pollDownloads, DOWNLOAD_POLL_MS);
 }
 
 function clipboardText() {
@@ -149,8 +261,16 @@ window.addEventListener("message", (event) => {
 });
 
 const attachTimer = window.setInterval(attachClipboard, 200);
-window.addEventListener("pagehide", () => window.clearInterval(attachTimer), { once: true });
+window.addEventListener(
+  "pagehide",
+  () => {
+    window.clearInterval(attachTimer);
+    if (downloadPollTimer !== null) window.clearTimeout(downloadPollTimer);
+  },
+  { once: true },
+);
 attachClipboard();
+void pollDownloads();
 `;
 
 export function renderNoVncClipboardBridge(allowInput: boolean): string {
