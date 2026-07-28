@@ -24,6 +24,16 @@ export type AgentStreamParams = {
 export type AgentRunContext = {
   messageChannel?: string;
   accountId?: string;
+  /**
+   * Canonical ingress identity for the turn. This stays separate from mutable
+   * outbound delivery fields so mid-turn steering can guard the actual source.
+   */
+  turnSource?: {
+    provider?: string;
+    accountId?: string;
+    to?: string;
+    threadId?: string | number;
+  };
   groupId?: string | null;
   groupChannel?: string | null;
   groupSpace?: string | null;

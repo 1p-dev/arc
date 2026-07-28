@@ -2559,6 +2559,26 @@ describe("agentCommand", () => {
     expect(callArgs?.agentAccountId).toBe("acct-2");
   });
 
+  it("keeps the canonical turn source separate from outbound routing", async () => {
+    const callArgs = await runEmbeddedWithTempConfig({
+      args: {
+        message: "hi",
+        to: "telegram:12345",
+        channel: "telegram",
+        accountId: "telegram-main",
+        runContext: {
+          messageChannel: "webchat",
+          accountId: "telegram-main",
+          turnSource: { provider: "webchat" },
+        },
+      },
+    });
+    expect(callArgs?.messageChannel).toBe("webchat");
+    expect(callArgs?.messageTo).toBe("telegram:12345");
+    expect(callArgs?.agentAccountId).toBe("telegram-main");
+    expect(callArgs?.origin).toEqual({ provider: "webchat" });
+  });
+
   it("forwards accountId to embedded runs", async () => {
     const callArgs = await runEmbeddedWithTempConfig({
       args: { message: "hi", to: "+1555", accountId: "kev" },

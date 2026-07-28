@@ -12,6 +12,7 @@ import type { ModelFallbackTransition } from "../../model-fallback.js";
 import type { BlockReplyPayload } from "../../pi-embedded-payloads.js";
 import type { BlockReplyChunking, ToolResultFormat } from "../../pi-embedded-subscribe.js";
 import type { SkillSnapshot } from "../../skills.js";
+import type { EmbeddedRunOrigin } from "../runs.js";
 
 // Simplified tool definition for client-provided tools (OpenResponses hosted tools)
 export type ClientToolDefinition = {
@@ -30,6 +31,8 @@ export type RunEmbeddedPiAgentParams = {
   messageChannel?: string;
   messageProvider?: string;
   agentAccountId?: string;
+  /** Canonical ingress source used only for mid-turn steering isolation. */
+  origin?: EmbeddedRunOrigin;
   /** What initiated this agent run, for example "user", "heartbeat", or "cron". */
   trigger?: string;
   /** Delivery target (e.g. telegram:group:123:topic:456) for topic/thread routing. */

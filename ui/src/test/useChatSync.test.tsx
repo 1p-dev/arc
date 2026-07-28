@@ -665,7 +665,7 @@ describe("useChatSync", () => {
     expect(result.current.queuedMessages[0]).toMatchObject({
       status: "delivering",
       deliveryIssue:
-        "Interrupt failed: the message source did not match the active run. Queued for the next turn.",
+        "Couldn’t add this message to the current reply. It will be sent next.",
     });
   });
 

@@ -150,6 +150,7 @@ import {
 } from "../provider-first-content-timeout.js";
 import {
   clearActiveEmbeddedRun,
+  createEmbeddedRunSourceId,
   type EmbeddedPiQueueHandle,
   setActiveEmbeddedRun,
   updateActiveEmbeddedRunSnapshot,
@@ -3174,13 +3175,14 @@ export async function runEmbeddedAttempt(
         isStreaming: () => activeSession.isStreaming,
         isCompacting: () => subscription.isCompacting(),
         abort: abortRun,
-        origin: {
+        origin: params.origin ?? {
           provider: params.messageChannel ?? params.messageProvider,
           accountId: params.agentAccountId,
           to: params.messageTo,
           threadId: params.messageThreadId,
         },
       };
+      queueHandle.sourceId = createEmbeddedRunSourceId(queueHandle.origin);
       setActiveEmbeddedRun(params.sessionId, queueHandle, params.sessionKey, params.agentId);
 
       let abortWarnTimer: NodeJS.Timeout | undefined;

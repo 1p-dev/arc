@@ -222,14 +222,14 @@ type StoredPendingQueueItem = StoredPendingSend | StoredPendingSessionSettingsCh
 function describeSteerRejection(reason: string | undefined): string {
   switch (reason) {
     case "origin_mismatch":
-      return "Interrupt failed: the message source did not match the active run. Queued for the next turn.";
+      return "Couldn’t add this message to the current reply. It will be sent next.";
     case "compacting":
-      return "Interrupt unavailable while the chat is compacting. Queued for the next turn.";
+      return "This chat is tidying its context, so your message will be sent next.";
     case "no_active_run":
     case "not_streaming":
-      return "Interrupt missed the active run. Queued for the next turn.";
+      return "The current reply finished before this message could be added. It will be sent next.";
     default:
-      return "Interrupt failed. Queued for the next turn.";
+      return "Couldn’t add this message to the current reply. It will be sent next.";
   }
 }
 

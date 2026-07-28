@@ -677,6 +677,7 @@ function runAgentAttempt(params: {
     trigger: "user",
     messageChannel: params.messageChannel,
     agentAccountId: params.runContext.accountId,
+    origin: params.runContext.turnSource,
     messageTo: params.opts.replyTo ?? params.opts.to,
     messageThreadId: params.opts.threadId,
     groupId: params.runContext.groupId,

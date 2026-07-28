@@ -1180,6 +1180,12 @@ export const agentHandlers: GatewayRequestHandlers = {
         runContext: {
           messageChannel: originMessageChannel,
           accountId: resolvedAccountId,
+          turnSource: {
+            provider: originMessageChannel,
+            ...(turnSourceAccountId ? { accountId: turnSourceAccountId } : {}),
+            ...(turnSourceTo ? { to: turnSourceTo } : {}),
+            ...(explicitThreadId !== undefined ? { threadId: explicitThreadId } : {}),
+          },
           groupId: resolvedGroupId,
           groupChannel: resolvedGroupChannel,
           groupSpace: resolvedGroupSpace,

@@ -46,6 +46,8 @@ type EmbeddedPiQueueHandle = {
   isCompacting: () => boolean;
   abort: () => void;
   origin?: EmbeddedRunOrigin;
+  /** Canonical source identity captured when the run starts. */
+  sourceId?: string;
 };
 
 export type ActiveEmbeddedRunSnapshot = {
@@ -136,7 +138,7 @@ export function steerCustomEmbeddedPiMessage(
     opts?.onRejected?.("compacting");
     return null;
   }
-  if (opts?.origin && !areEmbeddedRunOriginsEqual(handle.origin, opts.origin)) {
+  if (opts?.origin && !doesEmbeddedRunSourceMatch(handle, opts.origin)) {
     diag.debug(`steer custom failed: sessionId=${sessionId} reason=origin_mismatch`);
     opts.onRejected?.("origin_mismatch");
     return null;
@@ -168,7 +170,7 @@ export function steerEmbeddedPiAgentMessage(
     diag.debug(`steer message failed: sessionId=${sessionId} reason=compacting`);
     return null;
   }
-  if (opts?.origin && !areEmbeddedRunOriginsEqual(handle.origin, opts.origin)) {
+  if (opts?.origin && !doesEmbeddedRunSourceMatch(handle, opts.origin)) {
     diag.debug(`steer message failed: sessionId=${sessionId} reason=origin_mismatch`);
     return null;
   }
@@ -193,21 +195,37 @@ function normalizeEmbeddedRunOrigin(origin: EmbeddedRunOrigin | undefined): Embe
   };
 }
 
+export function createEmbeddedRunSourceId(
+  origin: EmbeddedRunOrigin | undefined,
+): string | undefined {
+  if (!origin) {
+    return undefined;
+  }
+  const normalized = normalizeEmbeddedRunOrigin(origin);
+  return JSON.stringify([
+    normalized.provider ?? null,
+    normalized.accountId ?? null,
+    normalized.to ?? null,
+    normalized.threadId ?? null,
+  ]);
+}
+
 export function areEmbeddedRunOriginsEqual(
   active: EmbeddedRunOrigin | undefined,
   incoming: EmbeddedRunOrigin | undefined,
 ): boolean {
-  if (!active || !incoming) {
-    return false;
-  }
-  const left = normalizeEmbeddedRunOrigin(active);
-  const right = normalizeEmbeddedRunOrigin(incoming);
-  return (
-    left.provider === right.provider &&
-    left.accountId === right.accountId &&
-    left.to === right.to &&
-    left.threadId === right.threadId
-  );
+  const activeSourceId = createEmbeddedRunSourceId(active);
+  const incomingSourceId = createEmbeddedRunSourceId(incoming);
+  return Boolean(activeSourceId && incomingSourceId && activeSourceId === incomingSourceId);
+}
+
+function doesEmbeddedRunSourceMatch(
+  handle: EmbeddedPiQueueHandle,
+  incoming: EmbeddedRunOrigin | undefined,
+): boolean {
+  const activeSourceId = handle.sourceId ?? createEmbeddedRunSourceId(handle.origin);
+  const incomingSourceId = createEmbeddedRunSourceId(incoming);
+  return Boolean(activeSourceId && incomingSourceId && activeSourceId === incomingSourceId);
 }
 
 /**
@@ -224,7 +242,7 @@ export function isEmbeddedPiRunSteerEligible(
     handle &&
     handle.isStreaming() &&
     !handle.isCompacting() &&
-    areEmbeddedRunOriginsEqual(handle.origin, origin),
+    doesEmbeddedRunSourceMatch(handle, origin),
   );
 }
 

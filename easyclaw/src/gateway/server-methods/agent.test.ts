@@ -1434,7 +1434,15 @@ describe("gateway agent handler", () => {
       clientMessageId?: string;
       inputProvenance?: { kind?: string; sourceChannel?: string };
       messageChannel?: string;
-      runContext?: { messageChannel?: string };
+      runContext?: {
+        messageChannel?: string;
+        turnSource?: {
+          provider?: string;
+          accountId?: string;
+          to?: string;
+          threadId?: string | number;
+        };
+      };
     };
     expect(callArgs.channel).toBe("telegram");
     expect(callArgs.clientMessageId).toBe("test-webchat-origin-channel");
@@ -1444,6 +1452,7 @@ describe("gateway agent handler", () => {
     });
     expect(callArgs.messageChannel).toBe("webchat");
     expect(callArgs.runContext?.messageChannel).toBe("webchat");
+    expect(callArgs.runContext?.turnSource).toEqual({ provider: "webchat" });
     expect(mocks.recordExternalUserActivity).toHaveBeenCalledWith({
       sessionKey: "agent:main:main",
       agentId: "main",
