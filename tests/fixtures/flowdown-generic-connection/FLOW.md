@@ -14,7 +14,7 @@ This disposable verification flow checks that one connected scheduling service c
 
 Called with:
 
-- `correlation` (string, required), a test-run label that is returned with the result.
+- `correlation` (string, required) -- a test-run label that is returned with the result.
 
 Example call:
 
@@ -23,6 +23,21 @@ Example call:
 ## What This Process Needs
 
 - One connected Easy test scheduling service with read-only scheduler access.
+
+## Healing
+
+### Safe to fix
+
+- Generated artifact defects that preserve this read-only comparison, its two concurrent requests and its complete returned results.
+
+### Warn operator
+
+- Any proposed change to connection access, request paths, concurrency, external side effects or returned results.
+- Repeated connection or service failures.
+
+### Notes
+
+This is a disposable verification flow. It must never create, change or delete calendar data, expose connection material, or turn either availability check into a prerequisite for the other.
 
 ## Steps
 
