@@ -20,7 +20,11 @@ const TeammateToolSchema = Type.Object({
         "Exact existing target for action=send, or an optional new canonical key to create for action=start.",
     }),
   ),
-  message: Type.String({ minLength: 1 }),
+  message: Type.String({
+    minLength: 1,
+    description:
+      "The substantive message. For action=start, do not put a callback or return sessionKey in this text: the gateway attaches the authoritative sender route separately.",
+  }),
   replyTo: Type.Optional(
     Type.Array(Type.String({ minLength: 1 }), {
       maxItems: 50,
@@ -36,7 +40,7 @@ export function createTeammateTool(options?: AgentChatRuntimeOptions): AnyAgentT
     label: "Teammate",
     name: "teammate",
     description:
-      "Send an explicit message to another agent session. Use action=start with agentId to create a new chat, or action=send with the exact sessionKey from an incoming message or earlier result. Delivery is durable: an active target is interrupted/steered and an idle target starts a turn. Replies are another teammate send to the original fromSessionKey. The returned replyId and optional replyTo are cosmetic correlation only.",
+      "Send an explicit message to another agent session. Use action=start with agentId to create a new chat, or action=send with the exact sessionKey from authoritative incoming team-chat metadata or an earlier tool result. Delivery is durable: an active target is interrupted/steered and an idle target starts a turn. The gateway attaches the sender's return route outside the message body, so never copy a callback or return sessionKey into action=start message text. Recipients reply with another teammate send to the typed incoming fromSessionKey. The returned replyId and optional replyTo are cosmetic correlation only.",
     parameters: TeammateToolSchema,
     execute: async (toolCallId, args, _signal, onUpdate) => {
       const input = args as Record<string, unknown>;

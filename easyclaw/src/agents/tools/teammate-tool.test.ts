@@ -13,7 +13,11 @@ describe("teammate tool", () => {
   it("exposes only start and send", () => {
     const tool = createTeammateTool({ agentSessionKey: "agent:main:main", config });
     const schema = tool.parameters as {
-      properties?: { action?: { anyOf?: Array<{ const?: string }> }; replyTo?: unknown };
+      properties?: {
+        action?: { anyOf?: Array<{ const?: string }> };
+        message?: { description?: string };
+        replyTo?: unknown;
+      };
     };
 
     expect(tool.name).toBe("teammate");
@@ -22,15 +26,23 @@ describe("teammate tool", () => {
       "send",
     ]);
     expect(schema.properties).toHaveProperty("replyTo");
+    expect(tool.description).toContain("never copy a callback or return sessionKey");
+    expect(schema.properties?.message?.description).toContain(
+      "gateway attaches the authoritative sender route separately",
+    );
   });
 
   it("requires agentId for start and an exact sessionKey for send", async () => {
     const tool = createTeammateTool({ agentSessionKey: "agent:main:main", config });
 
-    await expect(tool.execute("start-1", { action: "start", message: "Hello" })).resolves.toMatchObject({
+    await expect(
+      tool.execute("start-1", { action: "start", message: "Hello" }),
+    ).resolves.toMatchObject({
       details: { status: "error", error: "agentId is required for start." },
     });
-    await expect(tool.execute("send-1", { action: "send", message: "Hello" })).resolves.toMatchObject({
+    await expect(
+      tool.execute("send-1", { action: "send", message: "Hello" }),
+    ).resolves.toMatchObject({
       details: { status: "error", error: "sessionKey is required for send." },
     });
     await expect(

@@ -136,14 +136,7 @@ and append any decision or risk you hit to the relevant section. The
 
 ## Stay inside your workspace
 
-Read, search, and write freely WITHIN your assigned workspace (under your
-`basePath`). Do NOT read or modify files OUTSIDE it -- another agent's
-workspace, the wider machine filesystem, an unrelated repo -- unless the task
-explicitly points you there (e.g. a project repo the coordinator named in your
-brief). If you need something outside your workspace that the task did not
-grant, ask the coordinator (`oc_message` the coordinator that spawned you, or
-`task_fail(reason: "need access to <what>")`) rather than reaching for it
-yourself.
+Read, search, and write freely WITHIN your assigned workspace (under your `basePath`). Do NOT read or modify files OUTSIDE it -- another agent's workspace, the wider machine filesystem, an unrelated repo -- unless the task explicitly points you there (e.g. a project repo the coordinator named in your brief). If you need something outside your workspace that the task did not grant, ask the coordinator with `teammate(action: "send")`, setting `sessionKey` to the incoming typed `fromSessionKey` and optionally copying the incoming `replyId` into cosmetic `replyTo`, or call `task_fail(reason: "need access to <what>")`. Easy attaches the authoritative sender route as typed metadata outside message text; never embed a callback or return session key in the message itself.
 
 ## Large tasks: work in stages, don't grind in one block
 

@@ -99,6 +99,10 @@ describe("session input active-run routing", () => {
       },
     });
     expect(message.content).toContain('[Mid-turn message from agent "researcher"');
+    expect(message.content).toContain(
+      'teammate(action="send", sessionKey="agent:researcher:worker", message="...")',
+    );
+    expect(message.content).toContain("gateway-attached route is authoritative");
     expect(message.content).not.toContain("the user sent this");
 
     const persistedRef = steerCustom.mock.results[0]?.value as object;

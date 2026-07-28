@@ -7,6 +7,7 @@ import {
   normalizeTeamChatMessageDescriptor,
   normalizeTeamChatRecord,
   normalizeTeamChatRunContext,
+  stripTeamChatModelEnvelope,
   type TeamChatRecord,
 } from "./team-chat.js";
 
@@ -212,11 +213,29 @@ describe("team chat transcript metadata", () => {
   });
 
   it("annotates only incoming team-chat text for the model", () => {
-    const annotated = buildTeamChatModelText("Hello", incoming);
+    const staleRoute =
+      'Reply with teammate(action="send", sessionKey="agent:main:aa:stale", message="...").';
+    const annotated = buildTeamChatModelText(`Hello\n\n${staleRoute}`, incoming);
     expect(annotated).toContain('message from agent "main", not the operator');
     expect(annotated).toContain("fromSessionKey=agent:main:main");
     expect(annotated).toContain("replyId=reply-1");
+    expect(annotated).toContain(
+      'teammate(action="send", sessionKey="agent:main:main", message="...")',
+    );
+    expect(annotated).toContain("gateway-attached route is authoritative");
+    expect(annotated.lastIndexOf("agent:main:main")).toBeGreaterThan(
+      annotated.lastIndexOf("agent:main:aa:stale"),
+    );
+    expect(stripTeamChatModelEnvelope(annotated)).toBe(`Hello\n\n${staleRoute}`);
     expect(buildTeamChatModelText("Hello", { ...incoming, direction: "outgoing" })).toBe("Hello");
     expect(buildTeamChatModelText("Hello", { ...incoming, direction: "notice" })).toBe("Hello");
+  });
+
+  it("strips a copied route footer without removing substantive assistant text", () => {
+    const annotated = buildTeamChatModelText("Inspect this.", incoming);
+    const routeFooter = annotated.slice(annotated.lastIndexOf("[Team chat reply route:"));
+    expect(stripTeamChatModelEnvelope(`Substantive reply\n\n${routeFooter}`)).toBe(
+      "Substantive reply",
+    );
   });
 });

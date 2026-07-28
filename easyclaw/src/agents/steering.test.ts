@@ -165,6 +165,12 @@ describe("mid-turn steering", () => {
       '[Team chat: message from agent "researcher", not the operator]',
     );
     expect(message.content).toContain("[thread=thread-1 fromSessionKey=agent:researcher:main]");
+    expect(message.content).toContain(
+      'teammate(action="send", sessionKey="agent:researcher:main", message="...")',
+    );
+    expect(message.content.lastIndexOf("agent:researcher:main")).toBeGreaterThan(
+      message.content.lastIndexOf("Finished answer"),
+    );
     expect(message.content).not.toContain("the user sent this");
     expect(__testingPendingSteers.size()).toBe(1);
   });

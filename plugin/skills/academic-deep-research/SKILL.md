@@ -389,6 +389,8 @@ Smith, R. (2020). Protein requirements for muscle preservation during
 
 For independent themes, use `teammate(action:"start")` to start separate researcher chats. This is appropriate when themes do not depend on each other's findings.
 
+Easy attaches the authoritative sender route to each start as typed metadata outside `message`. Never include a callback or return session key in the brief. The researcher replies with `teammate(action:"send")` to the incoming typed `fromSessionKey`; it may copy the incoming `replyId` into cosmetic `replyTo`.
+
 ### When to Use Parallel Research
 - Themes investigate distinct aspects (e.g., "market landscape" vs "technical capabilities")
 - No cross-theme dependencies in early phases
@@ -408,7 +410,7 @@ Theme A (Market Landscape):
     Cycle 1: web_search count=20 on market share, key players, trends.
     Analyze findings, identify gaps.
     Cycle 2: web_fetch on top 5 sources, deep dive on contradictions.
-    Return key findings, confidence levels, gaps remaining, and the source list with teammate(action=send) to this incoming message's fromSessionKey. Include this message's replyId in replyTo if useful."
+    Return key findings, confidence levels, gaps remaining, and the source list."
   )
 
 Theme B (Security):
@@ -419,7 +421,7 @@ Theme B (Security):
     Cycle 1: web_search count=20 on SOC 2, HIPAA, data handling.
     Analyze findings, identify gaps.
     Cycle 2: web_fetch on security whitepapers, compliance docs.
-    Return key findings, confidence levels, gaps remaining, and the source list with teammate(action=send) to this incoming message's fromSessionKey. Include this message's replyId in replyTo if useful."
+    Return key findings, confidence levels, gaps remaining, and the source list."
   )
 ```
 

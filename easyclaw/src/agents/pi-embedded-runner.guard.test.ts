@@ -27,7 +27,8 @@ describe("guardSessionManager integration", () => {
     };
     const original = {
       role: "user",
-      content: "Current message",
+      content:
+        'Current message. Return to teammate(action="send", sessionKey="agent:main:aa:stale").',
     } as unknown as AgentMessage;
     let providerMessages: AgentMessage[] | undefined;
     const result = { provider: "result" };
@@ -56,6 +57,13 @@ describe("guardSessionManager integration", () => {
     );
     expect((providerMessages?.[0] as { content?: unknown }).content).toContain(
       "replyId=reply-provider",
+    );
+    const providerText = String((providerMessages?.[0] as { content?: unknown }).content);
+    expect(providerText).toContain(
+      'teammate(action="send", sessionKey="agent:main:req", message="...")',
+    );
+    expect(providerText.lastIndexOf("agent:main:req")).toBeGreaterThan(
+      providerText.lastIndexOf("agent:main:aa:stale"),
     );
   });
 

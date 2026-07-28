@@ -185,13 +185,7 @@ that fits — only a structural change needs a from-scratch compile:
 | **Code-level** — a new branch, a fixed condition, a reworded hard-coded step, a new output field | Write the correction to `REVIEW.md`, then spawn ONE `flowdown-compiler` worker that loads **`flowdown-revise`** and edits the existing build in place (no coordinator, no plan/build split). |
 | **Structural** — steps added/removed/reordered, trigger-kind change, the first `RUN SKILL`/`RUN FLOW` in a step, ask-schema shape change, template switch | Full compile — the coordinator path below. |
 
-The code-level path is the cheap revise: the flow dir is self-contained
-(`plan.md` + `artifact.mjs` + `REVIEW.md` + `build-info.json` all co-located), so the
-revise worker edits what changed and re-accepts. Start one `flowdown-compiler` chat with
-`teammate(action:"start")`; tell it to load `flowdown-revise`, apply the correction in
-`flows/<flow>/REVIEW.md`, re-accept, then explicitly send the result to the incoming
-`fromSessionKey`. `flowdown-revise` owns the contract + invariants. Do NOT route a revise
-through the compile coordinator.
+The code-level path is the cheap revise: the flow dir is self-contained (`plan.md` + `artifact.mjs` + `REVIEW.md` + `build-info.json` all co-located), so the revise worker edits what changed and re-accepts. Start one `flowdown-compiler` chat with `teammate(action:"start")`; its brief should tell it to load `flowdown-revise`, apply the correction in `flows/<flow>/REVIEW.md`, and re-accept. Easy attaches the authoritative sender route as typed metadata outside `message`, so never embed a callback or return session key in the brief. The worker replies to the incoming typed `fromSessionKey` and may copy the incoming `replyId` into cosmetic `replyTo`. `flowdown-revise` owns the contract + invariants. Do NOT route a revise through the compile coordinator.
 
 ## Spawning the compile job — fresh vs. reuse
 

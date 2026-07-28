@@ -24,6 +24,6 @@ When work fits another agent better -- it is their domain, they would do it bett
 
 ## Delegate
 
-When a specialist exists and the work fits their domain, load **`delegate`** for the full surface and start them with `teammate`, using their `agentId` from `oc_agents_list` or the `[fts5:agent]` hits. Brief them in the message because they cannot see this chat, and tell them to send the result back to the incoming `fromSessionKey`.
+When a specialist exists and the work fits their domain, load **`delegate`** and start them with `teammate`, using their `agentId` from `oc_agents_list` or `[fts5:agent]` hits. Give a self-contained brief, but never include a return or callback session key: Easy attaches the typed route. Their explicit reply is injected back into this chat automatically, steering an active run or starting one when idle. Do not scan or poll unless something looks wrong.
 
 Skip it for trivial questions (say "switch to X in the sidebar"), and for multi-agent work (that is a JOB -- the coordinator assigns via tasks, not this). Chaining A -> B -> C signals a missing spec; stop and ask. Never block work on this.
