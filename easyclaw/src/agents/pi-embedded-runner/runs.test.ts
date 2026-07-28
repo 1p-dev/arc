@@ -250,6 +250,45 @@ describe("pi-embedded runner run registry", () => {
     expect(onRejected).toHaveBeenCalledWith("origin_mismatch");
   });
 
+  it("allows an authorized browser RPC to steer the exact canonical session", () => {
+    const activeOrigin = {
+      provider: "telegram",
+      accountId: "default",
+      to: "telegram:123",
+    };
+    const handle = createRunHandle({ origin: activeOrigin });
+    setActiveEmbeddedRun(
+      "session-browser-steer",
+      handle,
+      "agent:main:telegram:groupREDACTED",
+    );
+
+    expect(
+      steerCustomEmbeddedPiMessage(
+        "session-browser-steer",
+        { customType: "test", content: "change direction" },
+        {
+          origin: { provider: "webchat" },
+          sessionKey: "agent:main:telegram:groupREDACTED",
+        },
+      ),
+    ).not.toBeNull();
+
+    const onRejected = vi.fn();
+    expect(
+      steerCustomEmbeddedPiMessage(
+        "session-browser-steer",
+        { customType: "test", content: "wrong session" },
+        {
+          origin: { provider: "webchat" },
+          sessionKey: "agent:other:main",
+          onRejected,
+        },
+      ),
+    ).toBeNull();
+    expect(onRejected).toHaveBeenCalledWith("origin_mismatch");
+  });
+
   it("fails closed when active-run origin metadata is missing", () => {
     setActiveEmbeddedRun("session-originless", createRunHandle());
     expect(

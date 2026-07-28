@@ -323,6 +323,7 @@ describe("runReplyAgent deferred webchat steering", () => {
             onAgentRunStart,
             midTurnSteer: {
               origin: { provider: "webchat" },
+              sessionKey: "agent:main:main",
               onAccepted,
               onDrained,
               onLost,
@@ -358,14 +359,14 @@ describe("runReplyAgent deferred webchat steering", () => {
     });
   }
 
-  it("keeps an origin-mismatched webchat dispatch alive through its queued run", async () => {
+  it("keeps a different-session webchat dispatch alive through its queued run", async () => {
     runQueuedFollowupImmediately();
     const handle = createActiveHandle({
       provider: "telegram",
       accountId: "primary",
       to: "telegram:123",
     });
-    setActiveEmbeddedRun(sessionId, handle, "agent:main:main");
+    setActiveEmbeddedRun(sessionId, handle, "agent:main:other");
     const deferred = createDeferredRun();
 
     try {
@@ -382,13 +383,17 @@ describe("runReplyAgent deferred webchat steering", () => {
         }),
       );
     } finally {
-      clearActiveEmbeddedRun(sessionId, handle, "agent:main:main");
+      clearActiveEmbeddedRun(sessionId, handle, "agent:main:other");
     }
   });
 
-  it("uses the canonical browser source instead of hydrated session routing", async () => {
+  it("uses the authorized session identity across browser and channel transports", async () => {
     runQueuedFollowupImmediately();
-    const handle = createActiveHandle({ provider: "webchat" });
+    const handle = createActiveHandle({
+      provider: "telegram",
+      accountId: "primary",
+      to: "telegram:123",
+    });
     setActiveEmbeddedRun(sessionId, handle, "agent:main:main");
     const deferred = createDeferredRun();
 

@@ -32,6 +32,7 @@ const mockState = vi.hoisted(() => ({
   lastSteerOrigin: undefined as
     | { provider?: string; accountId?: string; to?: string; threadId?: string | number }
     | undefined,
+  lastSteerSessionKey: undefined as string | undefined,
   lastDispatchImages: undefined as Array<{ mimeType: string; data: string }> | undefined,
   emittedTranscriptUpdates: [] as Array<{
     sessionFile: string;
@@ -92,6 +93,7 @@ vi.mock("../../auto-reply/dispatch.js", () => ({
       replyOptions?: {
         onAgentRunStart?: (runId: string) => void;
         midTurnSteer?: {
+          sessionKey?: string;
           origin?: {
             provider?: string;
             accountId?: string;
@@ -109,6 +111,7 @@ vi.mock("../../auto-reply/dispatch.js", () => ({
     }) => {
       mockState.lastDispatchCtx = params.ctx;
       mockState.lastSteerOrigin = params.replyOptions?.midTurnSteer?.origin;
+      mockState.lastSteerSessionKey = params.replyOptions?.midTurnSteer?.sessionKey;
       mockState.lastDispatchImages = params.replyOptions?.images;
       if (mockState.triggerAgentRunStart) {
         params.replyOptions?.onAgentRunStart?.(mockState.agentRunId);
@@ -360,6 +363,7 @@ describe("chat directive tag stripping for non-streaming final payloads", () => 
     mockState.sessionEntry = {};
     mockState.lastDispatchCtx = undefined;
     mockState.lastSteerOrigin = undefined;
+    mockState.lastSteerSessionKey = undefined;
     mockState.lastDispatchImages = undefined;
     mockState.emittedTranscriptUpdates = [];
     mockState.savedMediaResults = [];
@@ -1079,6 +1083,9 @@ describe("chat directive tag stripping for non-streaming final payloads", () => 
       }),
     );
     expect(mockState.lastSteerOrigin).toEqual({ provider: "webchat" });
+    expect(mockState.lastSteerSessionKey).toBe(
+      "agent:main:discord:direct:1234567890",
+    );
   });
 
   it("chat.send does not inherit external routes for webchat clients on channel-scoped sessions", async () => {

@@ -105,6 +105,8 @@ export function steerIntoActiveRun(
     onDrained?: () => void | Promise<void>;
     onLost?: (reason: MidTurnSteerLostReason) => void | Promise<void>;
     origin?: EmbeddedRunOrigin;
+    /** Canonical session key from an already-authorized session-scoped ingress. */
+    sessionKey?: string;
     /** Clean visible text projected by transcript readers; model-only context stays in content. */
     displayText?: string;
     inputProvenance?: InputProvenance;
@@ -135,6 +137,7 @@ export function steerIntoActiveRun(
     },
     {
       origin: opts?.origin,
+      sessionKey: opts?.sessionKey,
       onRejected: opts?.onRejected,
     },
   );

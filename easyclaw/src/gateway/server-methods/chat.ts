@@ -1902,6 +1902,7 @@ export const chatHandlers: GatewayRequestHandlers = {
           abortSignal: abortController.signal,
           images: parsedImages.length > 0 ? parsedImages : undefined,
           midTurnSteer: {
+            sessionKey,
             origin: {
               provider: originatingChannel,
               accountId,

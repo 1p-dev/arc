@@ -4266,13 +4266,9 @@ export function useChatSync(
       `text=${pending.text.length} attachments=${pending.attachments?.length ?? 0}`,
     );
 
-    if (pending.preview) {
-      setServerMessages((prev) => [...prev, pending.preview]);
-      lastMsgCountRef.current += 1;
-    }
-
     // Reset streaming state -- don't create an empty placeholder message.
-    // The streaming overlay will appear once actual content arrives.
+    // The queue row remains visible until the durable user record arrives, and
+    // the streaming overlay will appear once actual assistant content arrives.
     resetStreamState();
     streamGenRef.current += 1;
     queuedSendGraceUntilRef.current = Date.now() + QUEUED_SEND_GRACE_MS;
@@ -4483,9 +4479,9 @@ export function useChatSync(
         const res = outcome.response;
         if (!res.ok) {
           if (responseHasPersistedChatFailure(res)) {
-            syncPendingSends(
-              pendingSendsRef.current.filter((pending) => pending.id !== outcome.pending.id),
-            );
+            // The gateway says it wrote the failure, but the browser still
+            // needs to observe that sequenced transcript row before retiring
+            // its durable outbox copy.
             void syncTranscriptDelta("steer-send-rejected");
           } else {
             restore.push({ pending: outcome.pending, error: res.error });
@@ -4625,9 +4621,22 @@ export function useChatSync(
         syncPendingSends(pendingSendsRef.current.filter((pending) => pending.id !== next.id));
         dequeued = true;
       } else {
-        syncPendingSends(rest);
-        dequeued = true;
+        // This row is the browser's durable outbox copy. Keep it visible and
+        // persisted until a sequenced transcript row acknowledges the same
+        // client ID. Removing it before the RPC completed created a loss
+        // window when the gateway or page restarted between dequeue and
+        // transcript persistence.
+        syncPendingSends(pendingSendsRef.current.map((pending) =>
+          pending.id === next.id
+            ? { ...pending, status: "delivering" as const, deliveryIssue: undefined }
+            : pending,
+        ));
         await performSendMessageNow(next);
+        // Continue the pump after the initial request starts. The running path
+        // skips this delivering outbox row and submits every remaining
+        // deliverable text item together in one steering batch. A failure
+        // pauses the queue first, so the scheduled pump safely no-ops.
+        dequeued = true;
       }
     } finally {
       sendBusyRef.current = false;
@@ -4825,7 +4834,7 @@ export function useChatSync(
 
   const sendNowFromQueue = useCallback(async (id: string) => {
     const item = pendingSendsRef.current.find((p) => p.id === id);
-    if (!item || !isPendingSend(item)) return;
+    if (!item || !isPendingSend(item) || item.status === "delivering") return;
     // Origin-bound (#119): "send now" delivers to the chat the message was
     // composed in. A foreign item (stale queue during a chat switch) is
     // re-homed to its origin's stored queue rather than sent anywhere.
@@ -4836,11 +4845,14 @@ export function useChatSync(
       rehomePendingToOrigin(item);
       return;
     }
-    // Pull it out of the queue -- no optimistic message. The item was
-    // visible in the queue panel; it will appear in the chat thread once
-    // the next fetch picks it up from the server (~200ms). This avoids
-    // duplication from mismatched client/server message IDs.
-    syncPendingSends(pendingSendsRef.current.filter((p) => p.id !== id));
+    // Keep the row as the browser's durable outbox copy until the sequenced
+    // transcript record with this client ID arrives. This avoids both
+    // duplicate optimistic chat rows and any loss window before persistence.
+    syncPendingSends(pendingSendsRef.current.map((pending) =>
+      pending.id === id
+        ? { ...pending, status: "delivering" as const, deliveryIssue: undefined }
+        : pending,
+    ));
     // Fire the RPC. The server appends it to the transcript.
     const gatewayAttachments = item.attachments
       ?.filter((att) => att.content && (att.mimeType.startsWith("image/") || att.mimeType.startsWith("audio/")))

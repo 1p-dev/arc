@@ -119,6 +119,8 @@ export function steerCustomEmbeddedPiMessage(
   message: EmbeddedSteerCustomMessage,
   opts?: {
     origin?: EmbeddedRunOrigin;
+    /** Canonical session key supplied by an already-authorized session-scoped caller. */
+    sessionKey?: string;
     onRejected?: (reason: EmbeddedSteerRejectReason) => void;
   },
 ): object | null {
@@ -138,7 +140,15 @@ export function steerCustomEmbeddedPiMessage(
     opts?.onRejected?.("compacting");
     return null;
   }
-  if (opts?.origin && !doesEmbeddedRunSourceMatch(handle, opts.origin)) {
+  if (
+    (opts?.origin || opts?.sessionKey) &&
+    !doesEmbeddedRunSourceMatch(
+      handle,
+      opts?.origin,
+      ACTIVE_EMBEDDED_RUN_INFO.get(sessionId)?.sessionKey,
+      opts?.sessionKey,
+    )
+  ) {
     diag.debug(`steer custom failed: sessionId=${sessionId} reason=origin_mismatch`);
     opts.onRejected?.("origin_mismatch");
     return null;
@@ -155,7 +165,11 @@ export function steerCustomEmbeddedPiMessage(
 export function steerEmbeddedPiAgentMessage(
   sessionId: string,
   message: AgentMessage,
-  opts?: { origin?: EmbeddedRunOrigin },
+  opts?: {
+    origin?: EmbeddedRunOrigin;
+    /** Canonical session key supplied by an already-authorized session-scoped caller. */
+    sessionKey?: string;
+  },
 ): object | null {
   const handle = ACTIVE_EMBEDDED_RUNS.get(sessionId);
   if (!handle || !handle.steerMessage) {
@@ -170,7 +184,15 @@ export function steerEmbeddedPiAgentMessage(
     diag.debug(`steer message failed: sessionId=${sessionId} reason=compacting`);
     return null;
   }
-  if (opts?.origin && !doesEmbeddedRunSourceMatch(handle, opts.origin)) {
+  if (
+    (opts?.origin || opts?.sessionKey) &&
+    !doesEmbeddedRunSourceMatch(
+      handle,
+      opts?.origin,
+      ACTIVE_EMBEDDED_RUN_INFO.get(sessionId)?.sessionKey,
+      opts?.sessionKey,
+    )
+  ) {
     diag.debug(`steer message failed: sessionId=${sessionId} reason=origin_mismatch`);
     return null;
   }
@@ -222,7 +244,18 @@ export function areEmbeddedRunOriginsEqual(
 function doesEmbeddedRunSourceMatch(
   handle: EmbeddedPiQueueHandle,
   incoming: EmbeddedRunOrigin | undefined,
+  activeSessionKey?: string,
+  incomingSessionKey?: string,
 ): boolean {
+  const normalizedActiveSessionKey = normalizeOriginPart(activeSessionKey);
+  const normalizedIncomingSessionKey = normalizeOriginPart(incomingSessionKey);
+  if (
+    normalizedActiveSessionKey &&
+    normalizedIncomingSessionKey &&
+    normalizedActiveSessionKey === normalizedIncomingSessionKey
+  ) {
+    return true;
+  }
   const activeSourceId = handle.sourceId ?? createEmbeddedRunSourceId(handle.origin);
   const incomingSourceId = createEmbeddedRunSourceId(incoming);
   return Boolean(activeSourceId && incomingSourceId && activeSourceId === incomingSourceId);

@@ -45,6 +45,8 @@ export type GetReplyOptions = {
   midTurnSteer?: {
     /** Canonical ingress source captured before mutable session routing is applied. */
     origin?: EmbeddedRunOrigin;
+    /** Canonical session identity from the authorized browser RPC. */
+    sessionKey?: string;
     onAccepted?: () => void;
     onRejected?: (reason: MidTurnSteerRejectReason) => void;
     onDrained?: () => void | Promise<void>;

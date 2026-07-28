@@ -268,7 +268,7 @@ describe("useChatSync", () => {
     mocks.toastError.mockClear();
   });
 
-  it("paints an idle send before the gateway accepts the run", async () => {
+  it("keeps an idle send in the durable outbox until its transcript row arrives", async () => {
     const gateway = new MockGatewayClient();
     const accepted = deferred();
     gateway.agentGate = accepted.promise;
@@ -291,13 +291,42 @@ describe("useChatSync", () => {
         idempotencyKey: expect.any(String),
       }),
     );
-    expect(JSON.stringify(result.current.messages)).toContain("visible before acceptance");
-    expect(result.current.queuedCount).toBe(0);
+    const sendCall = gateway.request.mock.calls.find(([method]) => method === "agent");
+    const idempotencyKey = (sendCall?.[1] as { idempotencyKey?: string } | undefined)
+      ?.idempotencyKey;
+    expect(idempotencyKey).toBeTruthy();
+    expect(result.current.queuedCount).toBe(1);
+    expect(result.current.queuedMessages[0]?.status).toBe("delivering");
+    expect(JSON.stringify(result.current.messages)).not.toContain("visible before acceptance");
+    expect(window.localStorage.getItem(`agency-agent:chat-queue:${sessionKey}`))
+      .toContain("visible before acceptance");
 
     accepted.resolve();
     await act(async () => {
       await send;
     });
+    expect(result.current.queuedCount).toBe(1);
+
+    act(() => {
+      gateway.emit("session.message", {
+        sessionKey,
+        messageId: "durable-idle-message",
+        messageSeq: 1,
+        message: {
+          role: "user",
+          content: "visible before acceptance",
+          timestamp: Date.now(),
+          __openclaw: {
+            id: "durable-idle-message",
+            seq: 1,
+            clientMessageId: idempotencyKey,
+          },
+        },
+      });
+    });
+
+    await waitFor(() => expect(result.current.queuedCount).toBe(0));
+    expect(JSON.stringify(result.current.messages).match(/visible before acceptance/g)).toHaveLength(1);
   });
 
   it("keeps a browser-side agent failure in the queue and shows a toast", async () => {
@@ -500,6 +529,47 @@ describe("useChatSync", () => {
     expect(mocks.toastError).toHaveBeenCalledWith("Not connected. Message kept in queue.");
   });
 
+  it("keeps Queue Send now visible until its durable transcript row arrives", async () => {
+    const gateway = new MockGatewayClient();
+    const sessionKey = "agent:test:aa:browser-send-now-durable";
+    seedPausedQueue(sessionKey, [{ id: "send-now-durable-id", text: "send this safely" }]);
+    const { result } = renderHook(
+      () => useChatSync(sessionKey, { agentId: "test" }),
+      { wrapper: createWrapper(gateway) },
+    );
+
+    await waitFor(() => expect(result.current.queuedCount).toBe(1));
+    await act(async () => {
+      await result.current.sendNowFromQueue("send-now-durable-id");
+    });
+
+    expect(result.current.queuedCount).toBe(1);
+    expect(result.current.queuedMessages[0]?.status).toBe("delivering");
+    expect(window.localStorage.getItem(`agency-agent:chat-queue:${sessionKey}`))
+      .toContain("send this safely");
+
+    act(() => {
+      gateway.emit("session.message", {
+        sessionKey,
+        messageId: "durable-send-now-message",
+        messageSeq: 1,
+        message: {
+          role: "user",
+          content: "send this safely",
+          timestamp: Date.now(),
+          __openclaw: {
+            id: "durable-send-now-message",
+            seq: 1,
+            clientMessageId: "send-now-durable-id",
+          },
+        },
+      });
+    });
+
+    await waitFor(() => expect(result.current.queuedCount).toBe(0));
+    expect(JSON.stringify(result.current.messages).match(/send this safely/g)).toHaveLength(1);
+  });
+
   it("uses a persisted server rejection without a client toast", async () => {
     const gateway = new MockGatewayClient();
     const originalRequest = gateway.request.getMockImplementation()!;
@@ -525,9 +595,33 @@ describe("useChatSync", () => {
       await result.current.sendMessage("server rejected this");
     });
 
-    expect(result.current.queuedCount).toBe(0);
+    const sendCall = gateway.request.mock.calls.find(([method]) => method === "agent");
+    const idempotencyKey = (sendCall?.[1] as { idempotencyKey?: string } | undefined)
+      ?.idempotencyKey;
+    expect(idempotencyKey).toBeTruthy();
+    expect(result.current.queuedCount).toBe(1);
+    expect(result.current.queuedMessages[0]?.status).toBe("delivering");
     expect(mocks.toastError).not.toHaveBeenCalled();
     expect(JSON.stringify(result.current.messages)).not.toContain("**Error:**");
+
+    act(() => {
+      gateway.emit("session.message", {
+        sessionKey,
+        messageId: "durable-rejected-message",
+        messageSeq: 1,
+        message: {
+          role: "user",
+          content: "server rejected this",
+          timestamp: Date.now(),
+          __openclaw: {
+            id: "durable-rejected-message",
+            seq: 1,
+            clientMessageId: idempotencyKey,
+          },
+        },
+      });
+    });
+    await waitFor(() => expect(result.current.queuedCount).toBe(0));
   });
 
   it("parks an unpersisted server rejection and shows a local toast", async () => {
@@ -1396,7 +1490,30 @@ describe("useChatSync", () => {
     });
 
     expect(result.current.isQueuePaused).toBe(false);
-    expect(result.current.queuedCount).toBe(0);
+    expect(result.current.queuedCount).toBe(1);
+    expect(result.current.queuedMessages[0]?.status).toBe("delivering");
+
+    const sendCall = gateway.request.mock.calls.find(([method]) => method === "agent");
+    const idempotencyKey = (sendCall?.[1] as { idempotencyKey?: string } | undefined)
+      ?.idempotencyKey;
+    act(() => {
+      gateway.emit("session.message", {
+        sessionKey,
+        messageId: "durable-resumed-message",
+        messageSeq: 1,
+        message: {
+          role: "user",
+          content: "send later",
+          timestamp: Date.now(),
+          __openclaw: {
+            id: "durable-resumed-message",
+            seq: 1,
+            clientMessageId: idempotencyKey,
+          },
+        },
+      });
+    });
+    await waitFor(() => expect(result.current.queuedCount).toBe(0));
   });
 
   it("reorders queued messages before resuming", async () => {
@@ -1499,8 +1616,31 @@ describe("useChatSync", () => {
       expect(applyQueuedSessionSettings).toHaveBeenCalledWith(sessionKey, {
         model: "anthropic/claude-sonnet-4-6",
       });
-      expect(result.current.queuedCount).toBe(0);
+      expect(result.current.queuedCount).toBe(1);
+      expect(result.current.queuedMessages[0]?.status).toBe("delivering");
     });
+
+    const sendCall = gateway.request.mock.calls.find(([method]) => method === "agent");
+    const idempotencyKey = (sendCall?.[1] as { idempotencyKey?: string } | undefined)
+      ?.idempotencyKey;
+    act(() => {
+      gateway.emit("session.message", {
+        sessionKey,
+        messageId: "durable-settings-message",
+        messageSeq: 1,
+        message: {
+          role: "user",
+          content: "continue with the restored model",
+          timestamp: Date.now(),
+          __openclaw: {
+            id: "durable-settings-message",
+            seq: 1,
+            clientMessageId: idempotencyKey,
+          },
+        },
+      });
+    });
+    await waitFor(() => expect(result.current.queuedCount).toBe(0));
   });
 
   it("keeps the thread active after tools_load while the automatic continuation is pending", async () => {
@@ -3350,6 +3490,29 @@ describe("useChatSync", () => {
         "agent",
         expect.objectContaining({ message: expect.stringContaining("first") }),
       );
+    });
+    const firstCall = gateway.request.mock.calls.find(
+      ([method, params]) =>
+        method === "agent" &&
+        String((params as { message?: unknown } | undefined)?.message).includes("first"),
+    );
+    const firstId = (firstCall?.[1] as { idempotencyKey?: string } | undefined)?.idempotencyKey;
+    act(() => {
+      gateway.emit("session.message", {
+        sessionKey,
+        messageId: "durable-first",
+        messageSeq: 1,
+        message: {
+          role: "user",
+          content: "first",
+          timestamp: Date.now(),
+          __openclaw: {
+            id: "durable-first",
+            seq: 1,
+            clientMessageId: firstId,
+          },
+        },
+      });
     });
 
     act(() => {

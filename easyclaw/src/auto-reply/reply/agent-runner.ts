@@ -305,6 +305,7 @@ export async function runReplyAgent(params: {
             replyToMessage: followupRun.run.replyToMessage,
             displayText: followupRun.summaryLine,
             origin: steerOrigin,
+            sessionKey: steerHooks?.sessionKey,
             onRejected: steerHooks?.onRejected,
             onDrained: steerHooks
               ? () => settleSteer(async () => await steerHooks.onDrained?.())
