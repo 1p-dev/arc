@@ -266,6 +266,48 @@ describe("flow artifact runner", () => {
     }
   });
 
+  it("strips compile-time vault definitions from a legacy acceptance child", async () => {
+    setFlowArtifactRuntimeDependenciesForTests({
+      platform: "win32",
+      installationProfile: "legacy-compatible",
+    });
+    const scriptPath = nodePath.join(tmpDir, "print-legacy-smoke-env.js");
+    nodeFs.writeFileSync(
+      scriptPath,
+      `console.log(JSON.stringify({ vaultBindings: process.env.FLOWDOWN_VAULT_BINDINGS_JSON ?? null }));`,
+    );
+
+    const api = makeApi();
+    const started = await api.call("flow.runs.start", {
+      workspaceId: "ws_test",
+      flowName: "legacy-acceptance-environment-test",
+      artifact: {
+        command: process.execPath,
+        args: [scriptPath],
+        cwd: tmpDir,
+        env: {
+          FLOWDOWN_ACCEPTANCE_SMOKE: "1",
+          FLOWDOWN_VAULT_BINDINGS_JSON: JSON.stringify([
+            {
+              name: "calendar",
+              bindingId: "binding-calendar",
+              consumer: "calendar",
+              purpose: "read availability",
+            },
+          ]),
+        },
+      },
+    });
+    if (!started.ok) throw new Error(JSON.stringify(started.payload));
+    const runId = started.payload.run.id;
+    await waitFor(() => getRun(runId)?.status === "completed");
+    const output = listEvents({ runId })
+      .filter((event) => event.kind === "artifact_stdout")
+      .map((event) => String(event.payload.text ?? ""))
+      .join("");
+    expect(output).toContain(JSON.stringify({ vaultBindings: null }));
+  });
+
   // TODO: this test feeds flow.build a v3-style request; v4 acceptance now
   // requires the worker to write compilation-notes.md (with the filled-in
   // Coverage Contract) via flow_compilation_notes BEFORE flow.build. Skipped

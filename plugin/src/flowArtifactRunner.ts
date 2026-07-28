@@ -794,6 +794,10 @@ function buildFlowInvocationEnvironment(params: {
     FLOWDOWN_APP_DATA_DIR: params.appDataDir,
     ...(params.configPath ? { FLOWDOWN_FLOW_CONFIG_PATH: params.configPath } : {}),
   };
+  // The artifact spec carries compile-time binding definitions in this key.
+  // Never expose those definitions to the child as runtime metadata. Only the
+  // trusted invocation descriptors below may populate the runtime shape.
+  delete env[FLOWDOWN_VAULT_BINDINGS_ENV];
   if (params.vaultDescriptors && Object.keys(params.vaultDescriptors).length > 0) {
     // Names and expiry are informational only. Binding IDs and broker
     // capabilities remain in the gateway-memory invocation registry.

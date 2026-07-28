@@ -77,7 +77,7 @@ For each dependency from step 3, check in order:
 
 1. source-adjacent `compilation-notes.md` (prior decisions)
 2. `flow.providers.list({workspaceId})` (channels + external sources, also workspace `*` for channel adapters)
-3. approved exact broker bindings for each active external integration
+3. catalogue connection references or approved direct broker bindings for each active external integration
 4. contacts directory via `flow.runtime.contacts.primary` / `flow.runtime.contacts.find` — primary operator in `list_main`, named contacts FLOW.md mentions, plus any list the flow is wired to (`bindings.listId` or `contactListId` Entry Point arg). For CRUD load [[contacts-manage]] — it has the batch-paste-and-add recipe (dedup, cohort-list suggestion, channel attachment). Read [[contacts-system]] first for the mental model.
 5. skills FLOW.md references via `**RUN SKILL:**` — present in workspace skills dir or global catalogue?
 6. existing flow config / accepted build manifest in this workspace
@@ -89,7 +89,7 @@ Output a single "have X / missing Y" summary to yourself (not yet shown to opera
 
 | Gap | Action |
 |---|---|
-| **Missing connection** — provider/credential not set up | Run the `provider-setup` ritual IN THIS CHAT. Don't defer to coordinator. |
+| **Missing connection** — provider/credential not set up | Run the catalogue connection or `provider-setup` ritual IN THIS CHAT. Don't defer to coordinator. |
 | **Missing contact** — primary operator absent, or named contact missing | Load [[contacts-manage]] and use `contacts_manage` / `contact_lists_manage` IN THIS CHAT. For a batch, follow the "Batch add" recipe (parse, dedup against chosen list, surface collisions, confirm, write). If cohort is bounded (event/project/customer/campaign), suggest a new list per "Recommending a new list". |
 | **Missing skill** — `RUN SKILL:` target not in catalogue | `skills_refresh`. If still missing, install (workspace skills dir). |
 | **Operator choice** — business decision (which Gmail, what schedule, what threshold) | One `user_prompt` per gap. Plain English. Persist to `compilation-notes.md` BEFORE moving on, AND record durably in `REVIEW.md` (the layer the compiler honours on any future recompile). |
@@ -141,7 +141,7 @@ entry-point:
 This is the breadcrumb back to the design conversation. Three months from now, the next agent walks flow dir → `compilation-notes.md` → chat URL → full design context.
 
 For new compiles, also persist:
-- approved broker bindings (never echo descriptors, never log, never project secrets)
+- stable catalogue connection references or approved direct broker-binding choices (never echo descriptors, never log, never project secrets)
 - provider settings at `trigger-providers/<name>/PROVIDER.md`
 
 ### Step 8 — Start the compile job
@@ -211,7 +211,7 @@ A fresh job is not free:
 - Fixing a typo or rephrasing prose
 - Raising/lowering a numeric threshold
 - Adding / removing a single skill name from a step that already had a `**RUN SKILL:**` reference
-- **Recompile after setup fix** — installed a missing skill, approved a broker binding or wired a provider, and FLOW.md itself did not change. The previous coordinator's plan is still valid.
+- **Recompile after setup fix** — installed a missing skill, connected a catalogue service, approved a direct broker binding or wired a provider, and FLOW.md itself did not change. The previous coordinator's plan is still valid.
 
 > "Small change — I'll reuse the existing compile job (id `<job-id>`) so we keep the worker's context. Recompiling now."
 
@@ -284,7 +284,8 @@ Flow path: <FLOW.md path>
 Flow name: <flow name>
 
 Chat pre-flight findings (INPUTS to coordinator's Section 0 — NOT a free pass to skip it):
-- Credentials verified by chat: <list each <SERVICE>.json that exists, OR "none referenced">
+- Catalogue connections verified by chat: <list stable connection references and requested capability/access, OR "none referenced">
+- Direct broker bindings verified by chat: <list binding name, consumer and purpose, OR "none referenced">
 - Contacts verified by chat: <list each contact id confirmed, OR "none referenced">
 - Operator-choice answers from chat: <list operator decisions captured, OR "none">
 - Pending operator-choice gaps: <list ambiguities, OR "none">

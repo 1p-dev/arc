@@ -1,6 +1,6 @@
 ---
 name: flowdown-compiler-preflight
-description: Mandatory pre-flight checks the Flowdown Node compile worker must run before calling flow_build. Hard gates cover static helper scans, approved broker bindings, credential-safety lint and real-helper dry-runs. Load alongside flowdown-compiler-node when compiling any flow.
+description: Mandatory pre-flight checks the Flowdown Node compile worker must run before calling flow_build. Hard gates cover static helper scans, catalogue connections or approved direct broker bindings, credential-safety lint and real-helper dry-runs. Load alongside flowdown-compiler-node when compiling any flow.
 color: indigo
 emoji: "✅"
 disable-model-invocation: true
@@ -66,11 +66,14 @@ Example findings the scanner catches: a helper script calling
 AND an `external_skill_ref` finding (depends on a workspace-installed
 skill that may not be present). Either is a blocking error.
 
-## Check 2 — Approved broker bindings and credential safety
+## Check 2 — Connection declarations and credential safety
 
-Every external integration must declare `{ name, bindingId, consumer, purpose }` in `manifest.bindings.credentials`. Verify that its binding exists and its structured HTTP policy covers the exact host, methods and paths the artifact needs.
+Every external integration must use one supported form in `manifest.bindings.credentials`:
 
-Reject and return to the build chat through `heal-vault-migration` when artifact or helper code reads a credential file, uses a raw key environment variable, interpolates an authentication header, resolves a vault value, or passes `process.env` to a child process. Artifacts use only `rt.credentials.request/use/release`; the broker injects authentication. There is no plaintext fallback.
+- A catalogue integration declares `{name,connectionRef,capability,access}`. Verify the stable connection exists and the capability/access match the flow. Approval may be created on the first real run, after build acceptance.
+- A long-tail integration without a catalogue adapter declares `{name,bindingId,consumer,purpose}`. Verify the approved binding exists and its structured HTTP policy covers the exact host, methods and paths the artifact needs.
+
+Prefer the catalogue form whenever an adapter exists. Reject and return to the build chat when the referenced connection is missing, a direct binding is stale, or artifact/helper code reads a credential file, uses a raw key environment variable, interpolates an authentication header, resolves a vault value, or passes `process.env` to a child process. Artifacts use only `rt.credentials.request/use/release`; the broker injects authentication. There is no plaintext fallback.
 
 This gate applies to new or recompiled artefacts. Leave a running legacy flow and its source intact until its consumers have been inventoried and the secure replacement passes the migration workflow.
 
@@ -136,10 +139,7 @@ the worker. Examples:
   resolve on this host. The path looks like it was copied from a
   container. Rewriting the script to use the Zendesk REST API
   directly, OK?"*
-- *"Pre-flight check 2: the Zendesk helper reads
-  `process.env.ZENDESK_API_TOKEN`; this artifact needs an approved
-  `zendesk-api` broker binding and `rt.credentials`, not ENV or a
-  credential file. Returning it for migration before build."*
+- *"Pre-flight check 2: the Zendesk helper reads `process.env.ZENDESK_API_TOKEN`; this artifact needs a catalogue connection reference (or an approved direct broker binding when no adapter exists) and `rt.credentials`, not ENV or a credential file. Returning it for migration before build."*
 - *"Pre-flight check 4: dry-run of `post-draft-note.sh` reports
   missing `jq` binary on the target host. Either install jq or
   rewrite the helper in Node."*

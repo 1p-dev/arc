@@ -276,7 +276,7 @@ Each answer is a verbatim line under the question. If you can't answer, apply th
 
 **Existing trigger rows?** Skip the check. Accepting a new build auto-syncs trigger rows for the same workspace+flow (delete-then-insert sweep inside `registerFlowTriggerStatesForFlow`); no manual cleanup step is required and stale `recompile and accept` rows clear themselves on the next accepted build.
 
-**Credentials?** Grep FLOW.md + sibling scripts for credential-file reads, raw key environment variables, `Authorization` interpolation and direct vault resolution. Each is a blocking migration gap. Plan an exact approved broker binding (`name`, `bindingId`, `consumer`, `purpose`) and use `rt.credentials`; missing or stale bindings return to the coordinator through `heal-vault-migration`.
+**Credentials?** Grep FLOW.md + sibling scripts for credential-file reads, raw key environment variables, `Authorization` interpolation and direct vault resolution. Each is a blocking migration gap. Catalogue integrations declare `{name,connectionRef,capability,access}` and may request approval on the first real run. Long-tail integrations without an adapter declare an already-approved `{name,bindingId,consumer,purpose}`. Prefer the catalogue form when available; both use `rt.credentials`.
 
 **Skills (RUN SKILL refs)?** Grep FLOW.md for `**RUN SKILL:**`. Verify each skill installed (workspace + global catalog). List them; they go into `config.skills` and pass via `skills:` option on every LLM-bound `ask_*` / `callAgent*`. Gateway auto-prepends bodies. No hand-rolled `skillPreamble`. Per `flowdown-compiler-credentials` § 2.
 
@@ -352,13 +352,13 @@ Read `flowdown-compiler-artifact` § "Gotchas this system has actually hit" and 
 Per `flowdown-compiler-preflight`. Pre-populate with what each will check for THIS flow:
 
 - **Check 1 — static helper-script scan** (`flowdown_scan_scripts`): list every `scripts/<name>.{sh,py,mjs,...}` the artifact spawns.
-- **Check 2 — approved bindings**: list each `{name,bindingId,consumer,purpose}` and the exact destination, methods and paths it permits.
+- **Check 2 — connection declarations**: list each catalogue `{name,connectionRef,capability,access}` or direct `{name,bindingId,consumer,purpose}`. For direct bindings, include the exact destination, methods and paths permitted.
 - **Check 3 — secret-projection scan**: reject credential files, raw key environment names, authentication-header interpolation and direct vault resolution.
 - **Check 4 — real-helper dry-run** (`FLOWDOWN_DRY_RUN=1`): list helpers that already honour it; worker adds the branch to any that don't.
 
-### 7.5 Worker writes the artifact with `claw-code`
+### 7.5 Worker writes the artifact
 
-Pre-populate with the exact `exec` invocation per `claw-code` SKILL.md (pattern 2) and the prompt referencing FLOW.md, this plan, and the Coverage Contract rows. Worker reads the async completion event, fills in row implementation refs from `artifact.mjs` line numbers, then calls `flow_build`. Fallback: hand-typed if `claw doctor` is red — note in `compilation-notes.md`.
+The compile worker writes the artifact directly from FLOW.md, this plan and the Coverage Contract. It may use `claw-code` as an optional drafting aid when available, but the worker remains responsible for inspecting the generated files, filling the implementation references and calling `flow_build`.
 
 ### 8. Files to write
 
