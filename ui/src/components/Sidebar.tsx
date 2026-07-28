@@ -1,9 +1,20 @@
-import { useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import {
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type MouseEvent as ReactMouseEvent,
+  type PointerEvent as ReactPointerEvent,
+  type ReactNode,
+} from "react";
 import { NavLink, useLocation, useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import { OverlayScrollbar } from "@/components/OverlayScrollbar";
-import { Activity, Archive, BarChart3, Bell, Bot, Brain, Briefcase, Bug, CheckSquare, ChevronDown, ChevronLeft, ChevronRight, Clock, Contact, Cpu, FileKey2, FileText, FlaskConical, FolderOpen, GitFork, HardDrive, HelpCircle, Home, KeyRound, LayoutGrid, Loader2, LogOut, Menu, MessageCircle, MessageSquare, MonitorSmartphone, MoonStar, MoreHorizontal, PanelLeft, Pencil, Pin, PlugZap, Search, Server, Settings, Sparkles, SquarePen, Trash2, Users, Webhook, Workflow, Wrench, X, Phone, Zap } from "lucide-react";
+import { Activity, Archive, BarChart3, Bell, Bot, Brain, Briefcase, Bug, Check, CheckSquare, ChevronDown, ChevronLeft, ChevronRight, Clock, Contact, Cpu, FileKey2, FileText, FlaskConical, FolderInput, FolderOpen, GitFork, HardDrive, HelpCircle, Home, KeyRound, LayoutGrid, Loader2, LogOut, Menu, MessageCircle, MessageSquare, MonitorSmartphone, MoonStar, MoreHorizontal, PanelLeft, Pencil, Pin, PlugZap, Search, Server, Settings, Sparkles, SquarePen, Trash2, Users, Webhook, Workflow, Wrench, X, Phone, Zap } from "lucide-react";
 import { useActiveFlowRunCount } from "@/hooks/useFlowRuns";
+import { useActiveSessionKeys } from "@/hooks/useActiveSessionKeys";
 import { useDevMode } from "@/contexts/DevModeContext";
 import { DEVELOPMENT_ENABLED, useDevelopmentMode } from "@/contexts/DevelopmentModeContext";
 import {
@@ -51,9 +62,22 @@ import { useOrchestrationEvents } from "@/gateway/useOrchestrationEvents";
 import { sessionTitle, cleanTitle } from "@/components/session-helpers";
 import { RowActionsContextMenu, RowActionsDropdown, type RowAction } from "@/components/RowActionsMenu";
 import { TrashIconContextMenu } from "@/components/TrashIconContextMenu";
+import {
+  SidebarChatSelectionControls,
+  type SidebarDeleteProgress,
+  type SidebarSelectionBusyAction,
+} from "@/components/sidebar/SidebarChatSelectionControls";
 import { useProject } from "@/contexts/ProjectContext";
 import { PROJECT_ROUTE } from "@/lib/project-routes";
-import { listAllTrashedChats, moveChatToTrash, permanentlyDeleteChat, trashSubtreeRoots } from "@/lib/chat-trash";
+import {
+  listAllTrashedChats,
+  moveChatToTrash,
+  permanentlyDeleteChat,
+  resolveChatTrashSelectionRoots,
+  trashSubtreeRoots,
+  type ChatTrashCandidate,
+} from "@/lib/chat-trash";
+import { nextSidebarChatSelection } from "@/lib/sidebar-chat-selection";
 import {
   describeTrashFailures,
   errorMessage,
@@ -450,12 +474,36 @@ function displayTitle(raw: string): string {
   return raw === "..." || raw === "\u2026" ? "Unknown chat" : raw;
 }
 
-type SessionMenuAction = "pin" | "unpin" | "rename" | "fork" | "hide" | "delete";
+function SidebarSelectionCheckbox({
+  selected,
+  disabled,
+}: {
+  selected: boolean;
+  disabled: boolean;
+}) {
+  return (
+    <span
+      aria-hidden="true"
+      className={`flex h-4 w-4 shrink-0 items-center justify-center rounded border transition-colors ${
+        disabled
+          ? "border-muted-foreground/25 bg-muted/30"
+          : selected
+            ? "border-primary bg-primary text-primary-foreground"
+            : "border-muted-foreground/60 bg-background"
+      }`}
+    >
+      {selected ? <Check className="h-3 w-3" strokeWidth={3} /> : null}
+    </span>
+  );
+}
+
+type SessionMenuAction = "select" | "pin" | "unpin" | "rename" | "fork" | "hide" | "delete";
 
 // One action list drives both the hover ⋮ dropdown and the row's right-click menu.
 function sessionRowActions(isPinned: boolean, onAction: (a: SessionMenuAction) => void): RowAction[] {
   return [
-    { key: "pin", label: isPinned ? "Unpin" : "Pin", icon: Pin, onSelect: () => onAction(isPinned ? "unpin" : "pin") },
+    { key: "select", label: "Select", icon: CheckSquare, onSelect: () => onAction("select") },
+    { key: "pin", label: isPinned ? "Unpin" : "Pin", icon: Pin, separatorBefore: true, onSelect: () => onAction(isPinned ? "unpin" : "pin") },
     { key: "rename", label: "Rename", icon: Pencil, onSelect: () => onAction("rename") },
     { key: "fork", label: "Fork", icon: GitFork, onSelect: () => onAction("fork") },
     { key: "hide", label: "Hide", icon: Archive, onSelect: () => onAction("hide") },
@@ -492,7 +540,23 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
     ? (sessionKeyFromChatPath(location.pathname) ?? activeSession?.key)?.toLowerCase()
     : undefined;
 
-  const { enabled: projectsEnabled, selectedProjectId } = useProject();
+  const {
+    enabled: projectsEnabled,
+    projects,
+    selectedProjectId,
+    setSelectedProjectId,
+  } = useProject();
+  const [selectionMode, setSelectionMode] = useState(false);
+  const [selectedKeys, setSelectedKeys] = useState<Set<string>>(new Set());
+  const [selectionBusyAction, setSelectionBusyAction] = useState<SidebarSelectionBusyAction>(null);
+  const [moveChooserOpen, setMoveChooserOpen] = useState(false);
+  const [moveDestinationId, setMoveDestinationId] = useState<string | null>(null);
+  const [deleteSelectionOpen, setDeleteSelectionOpen] = useState(false);
+  const [deleteProgress, setDeleteProgress] = useState<SidebarDeleteProgress | null>(null);
+  const {
+    activeSessionKeys,
+    refresh: refreshActiveSessionKeys,
+  } = useActiveSessionKeys(selectionMode);
   const routeAgentId = sidebarAgentIdForPath(location.pathname, null);
   const requestedAgentId = routeAgentId ?? selectedAgentId;
   const agentScope = resolveSidebarAgentScope(sidebarAgents, requestedAgentId, agentsReady);
@@ -611,6 +675,168 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
   const [pinsExpanded, setPinsExpanded] = useState(false);
   const visiblePins = pinnedSessions.slice(0, pinsExpanded ? PINS_EXPANDED : PINS_COLLAPSED);
   const hasMorePins = pinnedSessions.length > PINS_COLLAPSED;
+  const displayedSessions = useMemo(
+    () => [...visiblePins, ...groups.flatMap((group) => group.sessions)],
+    [groups, visiblePins],
+  );
+  const displayedSessionsByKey = useMemo(
+    () => new Map(displayedSessions.map((session) => [session.key, session])),
+    [displayedSessions],
+  );
+  const activeKeyLookup = useMemo(
+    () => new Set([...activeSessionKeys].map((key) => key.toLowerCase())),
+    [activeSessionKeys],
+  );
+  const selectionOrder = useMemo(
+    () => displayedSessions
+      .filter((session) => (
+        !isEngramSession(session.key, session.agentId)
+        && !activeKeyLookup.has(session.key.toLowerCase())
+      ))
+      .map((session) => session.key),
+    [activeKeyLookup, displayedSessions],
+  );
+  const selectionAnchorRef = useRef<string | null>(null);
+  const selectionDragRef = useRef<{ selecting: boolean } | null>(null);
+  const suppressSelectionClickRef = useRef<string | null>(null);
+  const deleteCancelRequestedRef = useRef(false);
+  const selectionScopeRef = useRef(
+    `${selectedProjectId}:${projectSelectedAgentId ?? "*"}:${unreadOnly}`,
+  );
+
+  const clearSelection = useCallback(() => {
+    selectionAnchorRef.current = null;
+    selectionDragRef.current = null;
+    suppressSelectionClickRef.current = null;
+    setSelectedKeys(new Set());
+    setSelectionMode(false);
+    setMoveChooserOpen(false);
+    setMoveDestinationId(null);
+    setDeleteSelectionOpen(false);
+  }, []);
+
+  const setChatSelected = useCallback((sessionKey: string, selected: boolean) => {
+    const session = displayedSessionsByKey.get(sessionKey);
+    if (
+      !session
+      || isEngramSession(session.key, session.agentId)
+      || activeKeyLookup.has(sessionKey.toLowerCase())
+    ) {
+      return;
+    }
+    setSelectedKeys((previous) => {
+      if (previous.has(sessionKey) === selected) return previous;
+      const next = new Set(previous);
+      if (selected) next.add(sessionKey);
+      else next.delete(sessionKey);
+      return next;
+    });
+  }, [activeKeyLookup, displayedSessionsByKey]);
+
+  const beginSelectionDrag = useCallback((
+    event: ReactPointerEvent<HTMLElement>,
+    sessionKey: string,
+    selected: boolean,
+  ) => {
+    if (
+      event.pointerType === "touch"
+      || event.button > 0
+      || event.shiftKey
+      || event.ctrlKey
+      || event.metaKey
+      || selectionBusyAction !== null
+    ) {
+      return;
+    }
+    event.preventDefault();
+    const selecting = !selected;
+    selectionDragRef.current = { selecting };
+    suppressSelectionClickRef.current = sessionKey;
+    selectionAnchorRef.current = sessionKey;
+    setChatSelected(sessionKey, selecting);
+  }, [selectionBusyAction, setChatSelected]);
+
+  const continueSelectionDrag = useCallback((
+    event: ReactPointerEvent<HTMLElement>,
+    sessionKey: string,
+  ) => {
+    const drag = selectionDragRef.current;
+    if (
+      !drag
+      || event.pointerType === "touch"
+      || ((event.buttons || 1) & 1) === 0
+      || selectionBusyAction !== null
+    ) {
+      return;
+    }
+    event.preventDefault();
+    suppressSelectionClickRef.current = sessionKey;
+    setChatSelected(sessionKey, drag.selecting);
+  }, [selectionBusyAction, setChatSelected]);
+
+  const clickSelection = useCallback((
+    event: ReactMouseEvent<HTMLElement>,
+    sessionKey: string,
+  ) => {
+    if (selectionBusyAction !== null) return;
+    if (suppressSelectionClickRef.current === sessionKey) {
+      suppressSelectionClickRef.current = null;
+      return;
+    }
+    setSelectedKeys((previous) => nextSidebarChatSelection({
+      selectedKeys: previous,
+      selectionOrder,
+      sessionKey,
+      anchorKey: selectionAnchorRef.current,
+      shiftKey: event.shiftKey,
+      additive: event.ctrlKey || event.metaKey,
+    }));
+    selectionAnchorRef.current = sessionKey;
+  }, [selectionBusyAction, selectionOrder]);
+
+  useEffect(() => {
+    const endSelectionDrag = () => {
+      selectionDragRef.current = null;
+      window.setTimeout(() => {
+        suppressSelectionClickRef.current = null;
+      }, 0);
+    };
+    window.addEventListener("pointerup", endSelectionDrag);
+    window.addEventListener("pointercancel", endSelectionDrag);
+    window.addEventListener("blur", endSelectionDrag);
+    return () => {
+      window.removeEventListener("pointerup", endSelectionDrag);
+      window.removeEventListener("pointercancel", endSelectionDrag);
+      window.removeEventListener("blur", endSelectionDrag);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!selectionMode) return;
+    setSelectedKeys((previous) => {
+      const next = new Set(
+        [...previous].filter((key) => (
+          displayedSessionsByKey.has(key)
+          && !activeKeyLookup.has(key.toLowerCase())
+        )),
+      );
+      return next.size === previous.size ? previous : next;
+    });
+  }, [activeKeyLookup, displayedSessionsByKey, selectionMode]);
+
+  useEffect(() => {
+    const scope = `${selectedProjectId}:${projectSelectedAgentId ?? "*"}:${unreadOnly}`;
+    if (scope === selectionScopeRef.current) return;
+    selectionScopeRef.current = scope;
+    if (selectionMode && selectionBusyAction === null) clearSelection();
+  }, [
+    clearSelection,
+    projectSelectedAgentId,
+    selectedProjectId,
+    selectionBusyAction,
+    selectionMode,
+    unreadOnly,
+  ]);
 
   // Stops a context-menu-dismissing click from also opening the session
   // under the cursor (same guard as WorkspaceEntry's menuClosedAtRef).
@@ -661,6 +887,311 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
       });
     });
   };
+
+  const selectedChats = useMemo<ChatTrashCandidate[]>(
+    () => [...selectedKeys].flatMap((key) => {
+      const session = displayedSessionsByKey.get(key);
+      if (!session) return [];
+      return [{
+        sessionKey: session.key,
+        agentId: session.agentId,
+        title: displayTitle(sessionTitle(session) || cleanTitle(session.pinLabel ?? "") || session.key),
+      }];
+    }),
+    [displayedSessionsByKey, selectedKeys],
+  );
+
+  const beginSelectionMode = useCallback(async (sessionKey: string) => {
+    setBusyKeys((previous) => new Set(previous).add(sessionKey));
+    try {
+      const runningKeys = await refreshActiveSessionKeys();
+      if ([...runningKeys].some((key) => key.toLowerCase() === sessionKey.toLowerCase())) {
+        toast.info("This chat is running", {
+          description: "Wait for it to finish before selecting it.",
+        });
+        return;
+      }
+      setPickingAgent(false);
+      selectionAnchorRef.current = sessionKey;
+      setSelectedKeys(new Set([sessionKey]));
+      setSelectionMode(true);
+    } catch (error) {
+      toast.error(errorMessage(error, "Running chats could not be checked."));
+    } finally {
+      setBusyKeys((previous) => {
+        const next = new Set(previous);
+        next.delete(sessionKey);
+        return next;
+      });
+    }
+  }, [refreshActiveSessionKeys]);
+
+  const verifiedSelectedChats = useCallback(async (): Promise<ChatTrashCandidate[]> => {
+    const runningKeys = await refreshActiveSessionKeys();
+    const runningLookup = new Set([...runningKeys].map((key) => key.toLowerCase()));
+    const eligible = selectedChats.filter(
+      (chat) => !runningLookup.has(chat.sessionKey.toLowerCase()),
+    );
+    if (eligible.length !== selectedChats.length) {
+      const eligibleKeys = new Set(eligible.map((chat) => chat.sessionKey));
+      setSelectedKeys(eligibleKeys);
+      const skipped = selectedChats.length - eligible.length;
+      toast.info(skipped === 1 ? "A running chat was left out" : `${skipped} running chats were left out`);
+    }
+    if (eligible.length === 0) {
+      throw new Error("No idle chats are selected.");
+    }
+    return eligible;
+  }, [refreshActiveSessionKeys, selectedChats]);
+
+  const hideSelection = useCallback(async () => {
+    setSelectionBusyAction("hide");
+    try {
+      const chats = await verifiedSelectedChats();
+      const response = await gw.request("session_index.archiveMany", {
+        sessionKeys: chats.map((chat) => chat.sessionKey),
+      });
+      if (!response.ok) {
+        throw new Error(response.error?.message ?? "The selected chats could not be hidden.");
+      }
+      toast.success(chats.length === 1 ? "Chat hidden from the sidebar" : `${chats.length} chats hidden from the sidebar`);
+      clearSelection();
+      refetch();
+    } catch (error) {
+      toast.error(errorMessage(error, "The selected chats could not be hidden."));
+    } finally {
+      setSelectionBusyAction(null);
+    }
+  }, [clearSelection, gw, refetch, verifiedSelectedChats]);
+
+  const chooseMoveDestination = useCallback((projectId: string) => {
+    setMoveChooserOpen(false);
+    window.setTimeout(() => setMoveDestinationId(projectId), 0);
+  }, []);
+
+  const moveSelection = useCallback(async () => {
+    if (!moveDestinationId) return;
+    const destinationId = moveDestinationId;
+    setMoveDestinationId(null);
+    setSelectionBusyAction("move");
+    try {
+      const chats = await verifiedSelectedChats();
+      const response = await gw.request("session_index.setProjects", {
+        sessionKeys: chats.map((chat) => chat.sessionKey),
+        projectId: destinationId,
+      });
+      if (!response.ok) {
+        throw new Error(response.error?.message ?? "The selected chats could not be moved.");
+      }
+      const openChatMoved = activeKey
+        ? chats.some((chat) => chat.sessionKey.toLowerCase() === activeKey)
+        : false;
+      toast.success(chats.length === 1 ? "Chat moved to project" : `${chats.length} chats moved to project`);
+      clearSelection();
+      if (openChatMoved) setSelectedProjectId(destinationId);
+      refetch();
+    } catch (error) {
+      toast.error(errorMessage(error, "The selected chats could not be moved."));
+    } finally {
+      setSelectionBusyAction(null);
+    }
+  }, [
+    activeKey,
+    clearSelection,
+    gw,
+    moveDestinationId,
+    refetch,
+    setSelectedProjectId,
+    verifiedSelectedChats,
+  ]);
+
+  const runDeleteSelection = useCallback(async (action: "trash" | "purge") => {
+    setDeleteSelectionOpen(false);
+    setSelectionBusyAction(action);
+    deleteCancelRequestedRef.current = false;
+    const successfulSelectedKeys = new Set<string>();
+    try {
+      const chats = await verifiedSelectedChats();
+      const showProgress = chats.length > 2;
+      if (showProgress) {
+        setDeleteProgress({
+          action,
+          completed: 0,
+          total: chats.length,
+          currentTitle: "Checking linked chats",
+          cancelRequested: false,
+          preparing: true,
+        });
+      }
+      const roots = await resolveChatTrashSelectionRoots(gw, chats);
+      if (roots.length === 0) throw new Error("No deletable chat roots were found.");
+      if (showProgress) {
+        setDeleteProgress({
+          action,
+          completed: 0,
+          total: roots.length,
+          currentTitle: roots[0]?.title?.trim() || roots[0]?.sessionKey || "Untitled chat",
+          cancelRequested: false,
+          preparing: false,
+        });
+      }
+
+      const failures: TrashOperationFailure[] = [];
+      let completed = 0;
+      for (let index = 0; index < roots.length; index += 1) {
+        if (deleteCancelRequestedRef.current) break;
+        const root = roots[index]!;
+        if (showProgress) {
+          setDeleteProgress((previous) => previous
+            ? {
+                ...previous,
+                currentTitle: root.title?.trim() || root.sessionKey,
+                preparing: false,
+              }
+            : previous);
+        }
+        try {
+          if (action === "trash") {
+            await moveChatToTrash(gw, root.sessionKey);
+          } else {
+            await permanentlyDeleteChat(gw, root);
+          }
+          for (const key of root.selectedKeys) successfulSelectedKeys.add(key);
+        } catch (error) {
+          failures.push({
+            title: root.title?.trim() || root.sessionKey,
+            message: errorMessage(
+              error,
+              action === "trash"
+                ? "The chat could not be moved to Trash."
+                : "The chat could not be permanently deleted.",
+            ),
+          });
+        } finally {
+          completed = index + 1;
+          if (showProgress) {
+            setDeleteProgress((previous) => previous
+              ? { ...previous, completed }
+              : previous);
+          }
+        }
+      }
+
+      const cancelled = completed < roots.length;
+      setSelectedKeys((previous) => {
+        const next = new Set(previous);
+        successfulSelectedKeys.forEach((key) => next.delete(key));
+        return next;
+      });
+      refetch();
+
+      if (activeKey && [...successfulSelectedKeys].some((key) => key.toLowerCase() === activeKey)) {
+        const activeChat = chats.find((chat) => chat.sessionKey.toLowerCase() === activeKey);
+        resetChat(activeChat?.agentId);
+        navigate(activeChat?.agentId && activeChat.agentId !== "main" ? `/chat/${activeChat.agentId}` : "/chat", { replace: true });
+        onNavigate?.();
+      }
+
+      const actionLabel = action === "trash" ? "moved to Trash" : "permanently deleted";
+      if (failures.length > 0) {
+        showPersistentTrashError(
+          `${failures.length} ${failures.length === 1 ? "chat" : "chats"} could not be ${actionLabel}`,
+          describeTrashFailures(
+            failures,
+            successfulSelectedKeys.size > 0
+              ? `${successfulSelectedKeys.size} selected ${successfulSelectedKeys.size === 1 ? "chat was" : "chats were"} ${actionLabel}.`
+              : undefined,
+          ),
+        );
+      } else if (cancelled) {
+        toast.info(action === "trash" ? "Move to Trash cancelled" : "Permanent deletion cancelled", {
+          description: successfulSelectedKeys.size > 0
+            ? `${successfulSelectedKeys.size} selected ${successfulSelectedKeys.size === 1 ? "chat was" : "chats were"} ${actionLabel}.`
+            : "No chats were changed.",
+        });
+      } else {
+        toast.success(
+          `${successfulSelectedKeys.size} selected ${successfulSelectedKeys.size === 1 ? "chat" : "chats"} ${actionLabel}`,
+        );
+        clearSelection();
+      }
+    } catch (error) {
+      showPersistentTrashError(
+        errorMessage(
+          error,
+          action === "trash"
+            ? "The selected chats could not be moved to Trash."
+            : "The selected chats could not be permanently deleted.",
+        ),
+      );
+    } finally {
+      deleteCancelRequestedRef.current = false;
+      setDeleteProgress(null);
+      setSelectionBusyAction(null);
+    }
+  }, [
+    activeKey,
+    clearSelection,
+    gw,
+    navigate,
+    onNavigate,
+    refetch,
+    resetChat,
+    verifiedSelectedChats,
+  ]);
+
+  const destinationProjects = useMemo(
+    () => projects.filter((project) => project.id !== selectedProjectId),
+    [projects, selectedProjectId],
+  );
+  const moveDestination = moveDestinationId
+    ? projects.find((project) => project.id === moveDestinationId)
+    : undefined;
+  const selectionActions = useMemo<RowAction[]>(() => {
+    const noSelection = selectedKeys.size === 0;
+    const busy = selectionBusyAction !== null;
+    return [
+      {
+        key: "hide-selection",
+        label: "Hide selection",
+        icon: Archive,
+        disabled: noSelection || busy,
+        onSelect: () => { void hideSelection(); },
+      },
+      {
+        key: "move-selection",
+        label: "Move to project…",
+        icon: FolderInput,
+        disabled: noSelection || busy || !projectsEnabled || destinationProjects.length === 0,
+        hint: projectsEnabled && destinationProjects.length === 0 ? "No destination" : undefined,
+        onSelect: () => setMoveChooserOpen(true),
+      },
+      {
+        key: "delete-selection",
+        label: "Delete selection…",
+        icon: Trash2,
+        destructive: true,
+        separatorBefore: true,
+        disabled: noSelection || busy,
+        onSelect: () => setDeleteSelectionOpen(true),
+      },
+      {
+        key: "cancel-selection",
+        label: "Cancel selection",
+        icon: X,
+        separatorBefore: true,
+        disabled: busy,
+        onSelect: clearSelection,
+      },
+    ];
+  }, [
+    clearSelection,
+    destinationProjects.length,
+    hideSelection,
+    projectsEnabled,
+    selectedKeys.size,
+    selectionBusyAction,
+  ]);
 
   const [deleteTarget, setDeleteTarget] = useState<{
     key: string;
@@ -757,6 +1288,7 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
 
   const onMenuAction = (action: SessionMenuAction, key: string, isPinned: boolean, title: string) => {
     switch (action) {
+      case "select": void beginSelectionMode(key); break;
       case "pin": handlePin(key, title); break;
       case "unpin": handleUnpin(key); break;
       case "rename": startRename(key, title); break;
@@ -789,20 +1321,20 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
   const updateHeaderPushFade = useCallback(() => {
     const el = scrollRef.current;
     if (!el) return;
-    const containerTop = el.getBoundingClientRect().top;
+    const stickyTop = el.getBoundingClientRect().top + (selectionMode ? 44 : 0);
     el.querySelectorAll<HTMLElement>("[data-push-header]").forEach((h) => {
       const r = h.getBoundingClientRect();
-      const push = containerTop - r.top; // >0 once the header is being pushed out
+      const push = stickyTop - r.top; // >0 once the header is being pushed out
       const fade = push <= 0 ? 1 : Math.max(0, 1 - push / Math.max(1, r.height * 0.6));
       h.style.setProperty("--push-fade", String(fade));
       // A pushed header's (invisible) button shouldn't swallow clicks.
       h.style.pointerEvents = fade < 1 ? "none" : "";
     });
-  }, []);
+  }, [selectionMode]);
   // Re-evaluate when the list content changes (headers move without a scroll).
   useEffect(() => {
     updateHeaderPushFade();
-  }, [updateHeaderPushFade, groups, visiblePins, pickingAgent]);
+  }, [updateHeaderPushFade, groups, visiblePins, pickingAgent, selectionMode]);
 
   if (initialLoading) {
     // Keep the nav (topContent) visible while the first chat fetch is in
@@ -817,7 +1349,7 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
   const agentSwitcher = (
     <button
       type="button"
-      disabled={!agentsReady}
+      disabled={!agentsReady || selectionMode}
       onClick={() => {
         // Opening the picker collapses any open nav menu section (the pulse
         // handles the reverse: a nav toggle collapses this picker).
@@ -825,7 +1357,7 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
         setPickingAgent(!pickingAgent);
       }}
       className={`w-full flex items-center gap-2 px-2.5 py-1.5 rounded-l-full text-sm font-normal transition-colors disabled:cursor-wait disabled:opacity-60 ${pickingAgent ? "bg-sidebar-accent" : "hover:bg-sidebar-accent"}`}
-      title={`Agent: ${scopeLabel} — tap to switch`}
+      title={selectionMode ? "Cancel selection before switching agents" : `Agent: ${scopeLabel} — tap to switch`}
       aria-label={`Switch agent (current: ${scopeLabel})`}
     >
       {filterAgent ? (
@@ -871,6 +1403,34 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
       >
       {topContent}
       <div className="pl-3 mb-1">{agentSwitcher}</div>
+      {selectionMode && (
+        <SidebarChatSelectionControls
+          selectedCount={selectedKeys.size}
+          busyAction={selectionBusyAction}
+          projectsEnabled={projectsEnabled}
+          destinationProjects={destinationProjects}
+          moveChooserOpen={moveChooserOpen}
+          moveDestination={moveDestination}
+          deleteSelectionOpen={deleteSelectionOpen}
+          deleteProgress={deleteProgress}
+          onHide={() => { void hideSelection(); }}
+          onChooseMoveDestination={chooseMoveDestination}
+          onMoveChooserOpenChange={setMoveChooserOpen}
+          onMoveConfirmationOpenChange={(open) => {
+            if (!open) setMoveDestinationId(null);
+          }}
+          onConfirmMove={() => { void moveSelection(); }}
+          onDeleteSelectionOpenChange={setDeleteSelectionOpen}
+          onConfirmDelete={(action) => { void runDeleteSelection(action); }}
+          onCancelSelection={clearSelection}
+          onCancelDeleteProgress={() => {
+            deleteCancelRequestedRef.current = true;
+            setDeleteProgress((previous) => previous
+              ? { ...previous, cancelRequested: true }
+              : previous);
+          }}
+        />
+      )}
       <div className="pl-2">
       {pickingAgent ? (
         // The CURRENT selection is omitted from this list -- the trigger row
@@ -909,7 +1469,7 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
       {/* Pinned section */}
       {pinnedSessions.length > 0 && (
         <>
-          <div data-push-header className="sticky top-0 z-10 flex items-center gap-2 px-2 pt-2 pb-0.5 bg-sidebar [&>*]:opacity-[var(--push-fade,1)]">
+          <div data-push-header className={`sticky ${selectionMode ? "top-11" : "top-0"} z-10 flex items-center gap-2 px-2 pt-2 pb-0.5 bg-sidebar [&>*]:opacity-[var(--push-fade,1)]`}>
             <button
               onClick={() => navigate("/search?scope=sessions&pinned=1")}
               className="text-[11px] font-medium text-muted-foreground uppercase tracking-wider whitespace-nowrap hover:text-foreground transition-colors"
@@ -934,6 +1494,10 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
               const isActive = s.key.toLowerCase() === activeKey;
               const isUnread = s.unread && !isActive;
               const unreadCount = s.unreadAgentCount;
+              const protectedSession = isEngramSession(s.key, s.agentId);
+              const isRunning = activeKeyLookup.has(s.key.toLowerCase());
+              const isSelected = selectedKeys.has(s.key);
+              const selectionDisabled = protectedSession || isRunning;
               if (renamingKey === s.key) {
                 return (
                   <div key={s.key} className="px-3 py-1.5">
@@ -948,23 +1512,54 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
                   </div>
                 );
               }
-              const actions = isEngramSession(s.key, s.agentId)
+              const actions = protectedSession
                 ? []
                 : sessionRowActions(true, (a) => onMenuAction(a, s.key, true, title));
+              const contextActions = selectionMode
+                ? (isSelected ? selectionActions : [])
+                : actions;
               return (
                 <RowActionsContextMenu
                   key={s.key}
-                  items={busyKeys.has(s.key) ? [] : actions}
+                  items={busyKeys.has(s.key) ? [] : contextActions}
+                  arrow={selectionMode && isSelected}
                   onOpenChange={(open) => { if (!open) menuClosedAtRef.current = Date.now(); }}
                 >
-                <div className={`group relative rounded-l-full ${SIDEBAR_SELECTION_TRANSITION} ${isActive ? "bg-sidebar-primary hover:bg-sidebar-primary/90" : "hover:bg-sidebar-accent has-[[data-state=open]]:bg-sidebar-accent data-[state=open]:bg-sidebar-accent"}`}>
+                <div className={`group relative rounded-l-full ${SIDEBAR_SELECTION_TRANSITION} ${
+                  selectionMode
+                    ? selectionDisabled
+                      ? "opacity-45"
+                      : isSelected
+                        ? "bg-primary/10 ring-1 ring-inset ring-primary/30"
+                        : "hover:bg-sidebar-accent"
+                    : isActive
+                      ? "bg-sidebar-primary hover:bg-sidebar-primary/90"
+                      : "hover:bg-sidebar-accent has-[[data-state=open]]:bg-sidebar-accent data-[state=open]:bg-sidebar-accent"
+                }`}>
                   <button
-                    onClick={() => openSession(s.key)}
-                    className={`w-full text-left px-2.5 py-1.5 text-sm font-normal flex items-center gap-2.5 min-w-0 ${SIDEBAR_ICON_TRANSITION} ${isActive ? "text-sidebar-primary-foreground" : "text-sidebar-foreground"}`}
-                    title={title}
-                    aria-current={isActive ? "page" : undefined}
+                    type="button"
+                    disabled={selectionMode && selectionDisabled}
+                    onClick={(event) => selectionMode ? clickSelection(event, s.key) : openSession(s.key)}
+                    onPointerDown={(event) => {
+                      if (selectionMode) beginSelectionDrag(event, s.key, isSelected);
+                    }}
+                    onPointerEnter={(event) => {
+                      if (selectionMode) continueSelectionDrag(event, s.key);
+                    }}
+                    className={`w-full text-left px-2.5 py-1.5 text-sm font-normal flex items-center gap-2.5 min-w-0 ${SIDEBAR_ICON_TRANSITION} ${
+                      selectionMode
+                        ? `select-none ${selectionDisabled ? "cursor-not-allowed text-muted-foreground" : "cursor-default text-sidebar-foreground"}`
+                        : isActive
+                          ? "text-sidebar-primary-foreground"
+                          : "text-sidebar-foreground"
+                    }`}
+                    title={selectionMode && isRunning ? `${title} — running` : title}
+                    aria-current={!selectionMode && isActive ? "page" : undefined}
+                    aria-pressed={selectionMode ? isSelected : undefined}
                   >
-                    <Pin className={`w-4 h-4 shrink-0 ${SIDEBAR_ICON_TRANSITION} ${isActive ? "text-sidebar-primary-foreground" : "text-brand-icon"} ${isActive || isUnread ? "fill-current" : "fill-transparent"}`} strokeWidth={2} />
+                    {selectionMode
+                      ? <SidebarSelectionCheckbox selected={isSelected} disabled={selectionDisabled} />
+                      : <Pin className={`w-4 h-4 shrink-0 ${SIDEBAR_ICON_TRANSITION} ${isActive ? "text-sidebar-primary-foreground" : "text-brand-icon"} ${isActive || isUnread ? "fill-current" : "fill-transparent"}`} strokeWidth={2} />}
                     <span className="truncate flex-1">{title}</span>
                     <UnreadCountBadge count={isUnread ? unreadCount : 0} />
                   </button>
@@ -972,7 +1567,7 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
                     <span className={`absolute right-2 top-1/2 -translate-y-1/2 p-1 ${isActive ? "text-sidebar-primary-foreground/80" : "text-muted-foreground"}`}>
                       <Loader2 className="w-3 h-3 animate-spin" />
                     </span>
-                  ) : (
+                  ) : !selectionMode ? (
                     <RowActionsDropdown
                       items={actions}
                       modal={false}
@@ -989,7 +1584,7 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
                         </button>
                       }
                     />
-                  )}
+                  ) : null}
                 </div>
                 </RowActionsContextMenu>
               );
@@ -1002,7 +1597,7 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
           than flashing "No chats yet" before the rows land. */}
       {groups.length === 0 ? (
         <>
-          <div data-push-header className="sticky top-0 z-10 flex items-center gap-2 px-2 pt-2 pb-0.5 bg-sidebar [&>*]:opacity-[var(--push-fade,1)]">
+          <div data-push-header className={`sticky ${selectionMode ? "top-11" : "top-0"} z-10 flex items-center gap-2 px-2 pt-2 pb-0.5 bg-sidebar [&>*]:opacity-[var(--push-fade,1)]`}>
             <span className="text-[11px] font-medium text-muted-foreground uppercase tracking-wider whitespace-nowrap">Recent</span>
             <div className="h-px flex-1 bg-sidebar-border" />
             {unreadToggle}
@@ -1012,7 +1607,7 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
       ) : (
         groups.map((group, gi) => (
           <div key={group.label}>
-            <div data-push-header className="sticky top-0 z-10 flex items-center gap-2 px-2 pt-2 pb-0.5 bg-sidebar [&>*]:opacity-[var(--push-fade,1)]">
+            <div data-push-header className={`sticky ${selectionMode ? "top-11" : "top-0"} z-10 flex items-center gap-2 px-2 pt-2 pb-0.5 bg-sidebar [&>*]:opacity-[var(--push-fade,1)]`}>
               <button
                 onClick={() => navigate("/search?scope=sessions")}
                 className="text-[11px] font-medium text-muted-foreground uppercase tracking-wider whitespace-nowrap hover:text-foreground transition-colors"
@@ -1030,6 +1625,10 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
                 const isActive = s.key.toLowerCase() === activeKey;
                 const isUnread = s.unread && !isActive;
                 const unreadCount = s.unreadAgentCount;
+                const protectedSession = isEngramSession(s.key, s.agentId);
+                const isRunning = activeKeyLookup.has(s.key.toLowerCase());
+                const isSelected = selectedKeys.has(s.key);
+                const selectionDisabled = protectedSession || isRunning;
                 if (renamingKey === s.key) {
                   return (
                     <div key={s.key} className="px-3 py-1.5">
@@ -1044,21 +1643,50 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
                     </div>
                   );
                 }
-                const actions = isEngramSession(s.key, s.agentId)
+                const actions = protectedSession
                   ? []
                   : sessionRowActions(isPinned, (a) => onMenuAction(a, s.key, isPinned, title));
+                const contextActions = selectionMode
+                  ? (isSelected ? selectionActions : [])
+                  : actions;
                 return (
                   <RowActionsContextMenu
                     key={s.key}
-                    items={busyKeys.has(s.key) ? [] : actions}
+                    items={busyKeys.has(s.key) ? [] : contextActions}
+                    arrow={selectionMode && isSelected}
                     onOpenChange={(open) => { if (!open) menuClosedAtRef.current = Date.now(); }}
                   >
-                  <div className={`group relative rounded-l-full ${SIDEBAR_SELECTION_TRANSITION} ${isActive ? "bg-sidebar-primary hover:bg-sidebar-primary/90" : "hover:bg-sidebar-accent has-[[data-state=open]]:bg-sidebar-accent data-[state=open]:bg-sidebar-accent"}`}>
+                  <div className={`group relative rounded-l-full ${SIDEBAR_SELECTION_TRANSITION} ${
+                    selectionMode
+                      ? selectionDisabled
+                        ? "opacity-45"
+                        : isSelected
+                          ? "bg-primary/10 ring-1 ring-inset ring-primary/30"
+                          : "hover:bg-sidebar-accent"
+                      : isActive
+                        ? "bg-sidebar-primary hover:bg-sidebar-primary/90"
+                        : "hover:bg-sidebar-accent has-[[data-state=open]]:bg-sidebar-accent data-[state=open]:bg-sidebar-accent"
+                  }`}>
                     <button
-                      onClick={() => openSession(s.key)}
-                      className={`w-full text-left px-2.5 py-1.5 text-sm font-normal flex items-center gap-2.5 min-w-0 ${SIDEBAR_ICON_TRANSITION} ${isActive ? "text-sidebar-primary-foreground" : "text-sidebar-foreground"}`}
-                      title={title}
-                      aria-current={isActive ? "page" : undefined}
+                      type="button"
+                      disabled={selectionMode && selectionDisabled}
+                      onClick={(event) => selectionMode ? clickSelection(event, s.key) : openSession(s.key)}
+                      onPointerDown={(event) => {
+                        if (selectionMode) beginSelectionDrag(event, s.key, isSelected);
+                      }}
+                      onPointerEnter={(event) => {
+                        if (selectionMode) continueSelectionDrag(event, s.key);
+                      }}
+                      className={`w-full text-left px-2.5 py-1.5 text-sm font-normal flex items-center gap-2.5 min-w-0 ${SIDEBAR_ICON_TRANSITION} ${
+                        selectionMode
+                          ? `select-none ${selectionDisabled ? "cursor-not-allowed text-muted-foreground" : "cursor-default text-sidebar-foreground"}`
+                          : isActive
+                            ? "text-sidebar-primary-foreground"
+                            : "text-sidebar-foreground"
+                      }`}
+                      title={selectionMode && isRunning ? `${title} — running` : title}
+                      aria-current={!selectionMode && isActive ? "page" : undefined}
+                      aria-pressed={selectionMode ? isSelected : undefined}
                     >
                       {/*
                        * Figma history rows show a brand-navy speech bubble
@@ -1067,7 +1695,9 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
                        * makes the list read as "chat thread with a
                        * timestamp" rather than just a clickable string.
                        */}
-                      <MessageSquare className={`w-4 h-4 shrink-0 ${SIDEBAR_ICON_TRANSITION} ${isActive || isUnread ? "fill-current" : "fill-transparent"} ${isActive ? "text-sidebar-primary-foreground" : "text-brand-icon"}`} strokeWidth={2} />
+                      {selectionMode
+                        ? <SidebarSelectionCheckbox selected={isSelected} disabled={selectionDisabled} />
+                        : <MessageSquare className={`w-4 h-4 shrink-0 ${SIDEBAR_ICON_TRANSITION} ${isActive || isUnread ? "fill-current" : "fill-transparent"} ${isActive ? "text-sidebar-primary-foreground" : "text-brand-icon"}`} strokeWidth={2} />}
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-1.5 min-w-0">
                           {isPinned && <Pin className={`w-3 h-3 shrink-0 ${SIDEBAR_ICON_TRANSITION} ${isActive ? "text-sidebar-primary-foreground/70" : "text-muted-foreground"}`} />}
@@ -1080,7 +1710,7 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
                       <span className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-muted-foreground">
                         <Loader2 className="w-3 h-3 animate-spin" />
                       </span>
-                    ) : (
+                    ) : !selectionMode ? (
                       <RowActionsDropdown
                         items={actions}
                         modal={false}
@@ -1097,7 +1727,7 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
                           </button>
                         }
                       />
-                    )}
+                    ) : null}
                   </div>
                   </RowActionsContextMenu>
                 );
@@ -1145,6 +1775,7 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
     </div>
   );
 }

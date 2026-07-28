@@ -61,10 +61,13 @@ export function RowActionsContextMenu({
   items,
   children,
   onOpenChange,
+  arrow = false,
 }: {
   items: RowAction[];
   children: ReactNode;
   onOpenChange?: (open: boolean) => void;
+  /** Draw the usual pointer nub at the context-menu origin. */
+  arrow?: boolean;
 }) {
   const openRef = useRef(false);
   const handleOpenChange = useCallback((open: boolean) => {
@@ -80,7 +83,10 @@ export function RowActionsContextMenu({
   return (
     <ContextMenu onOpenChange={handleOpenChange}>
       <ContextMenuTrigger asChild>{children}</ContextMenuTrigger>
-      <ContextMenuContent className="w-44">
+      <ContextMenuContent
+        arrow={arrow}
+        className="w-44"
+      >
         {items.map((action) => (
           <Fragment key={action.key}>
             {action.separatorBefore && <ContextMenuSeparator />}

@@ -28,16 +28,24 @@ const RESERVED_ENGRAM_MUTATION_SESSION_KEY_PARAMS: Readonly<Record<string, strin
   "trash.restore": "key",
 };
 
-function reservedMutationSessionKey(
+function reservedMutationSessionKeys(
   method: string,
   requestParams: Record<string, unknown>,
-): string | undefined {
-  if (method === "chat.mode" && requestParams.action !== "set") return undefined;
-  if (method.startsWith("trash.") && requestParams.type !== "chat") return undefined;
+): string[] {
+  if (method === "chat.mode" && requestParams.action !== "set") return [];
+  if (method.startsWith("trash.") && requestParams.type !== "chat") return [];
+  if (method === "session_index.archiveMany" || method === "session_index.setProjects") {
+    const values = requestParams.sessionKeys;
+    if (!Array.isArray(values)) return [];
+    return values
+      .filter((value): value is string => typeof value === "string")
+      .map((value) => value.trim())
+      .filter(Boolean);
+  }
   const paramName = RESERVED_ENGRAM_MUTATION_SESSION_KEY_PARAMS[method];
-  if (!paramName) return undefined;
+  if (!paramName) return [];
   const value = requestParams[paramName];
-  return typeof value === "string" && value.trim() ? value.trim() : undefined;
+  return typeof value === "string" && value.trim() ? [value.trim()] : [];
 }
 
 export function isReservedEngramSession(params: {
@@ -82,11 +90,19 @@ export function rejectReservedEngramGatewayMutation(params: {
   loadConfig: () => OpenClawConfig;
   respond: RespondFn;
 }): boolean {
-  const sessionKey = reservedMutationSessionKey(params.method, params.requestParams);
-  if (!sessionKey) return false;
-  return rejectReservedEngramSessionMutation({
-    sessionKey,
-    config: params.loadConfig(),
-    respond: params.respond,
-  });
+  const sessionKeys = reservedMutationSessionKeys(params.method, params.requestParams);
+  if (sessionKeys.length === 0) return false;
+  const config = params.loadConfig();
+  for (const sessionKey of sessionKeys) {
+    if (
+      rejectReservedEngramSessionMutation({
+        sessionKey,
+        config,
+        respond: params.respond,
+      })
+    ) {
+      return true;
+    }
+  }
+  return false;
 }

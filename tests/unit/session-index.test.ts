@@ -644,6 +644,40 @@ describe("session_index.setProject RPC", () => {
       },
     });
   });
+
+  it("moves an exact deduplicated chat selection in one request", async () => {
+    const firstKey = "agent:main:aa:rpc-batch-one";
+    const secondKey = "agent:main:aa:rpc-batch-two";
+    insertRow({ sessionKey: firstKey, title: "Batch one" });
+    insertRow({ sessionKey: secondKey, title: "Batch two" });
+    const project = createProject({ name: "Batch destination" });
+    const methods = new Map<string, (request: any) => Promise<void>>();
+    registerSessionIndexRpcs({
+      registerGatewayMethod(name: string, handler: (request: any) => Promise<void>) {
+        methods.set(name, handler);
+      },
+    } as any);
+
+    let response: { ok: boolean; payload: any } | undefined;
+    await methods.get("session_index.setProjects")!({
+      params: {
+        sessionKeys: [firstKey, ` ${secondKey} `, firstKey],
+        projectId: project.id,
+      },
+      respond: (ok: boolean, payload: any) => { response = { ok, payload }; },
+    });
+
+    expect(response).toEqual({
+      ok: true,
+      payload: {
+        ok: true,
+        changed: 2,
+        sessionKeys: [firstKey, secondKey],
+      },
+    });
+    expect(sessionIndexList({ projectId: project.id }).map((row) => row.sessionKey).sort())
+      .toEqual([firstKey, secondKey].sort());
+  });
 });
 
 describe("session_index.titles RPC", () => {
@@ -705,6 +739,33 @@ describe("session archive RPCs", () => {
     expect(sessionIndexList({ isArchived: false })).toMatchObject([
       { sessionKey, isArchived: false },
     ]);
+  });
+
+  it("hides an exact deduplicated chat selection in one request", async () => {
+    const firstKey = "agent:main:aa:rpc-archive-one";
+    const secondKey = "agent:main:aa:rpc-archive-two";
+    insertRow({ sessionKey: firstKey, title: "Archive one" });
+    insertRow({ sessionKey: secondKey, title: "Archive two" });
+    const methods = new Map<string, (request: any) => Promise<void>>();
+    registerSessionIndexRpcs({
+      registerGatewayMethod(name: string, handler: (request: any) => Promise<void>) {
+        methods.set(name, handler);
+      },
+    } as any);
+
+    let response: { ok: boolean; payload: any } | undefined;
+    await methods.get("session_index.archiveMany")!({
+      params: { sessionKeys: [firstKey, ` ${secondKey} `, firstKey] },
+      respond: (ok: boolean, payload: any) => { response = { ok, payload }; },
+    });
+
+    expect(response).toEqual({
+      ok: true,
+      payload: { ok: true, sessionKeys: [firstKey, secondKey] },
+    });
+    expect(sessionIndexList({ isArchived: false })).toEqual([]);
+    expect(sessionIndexList({ isArchived: true }).map((row) => row.sessionKey).sort())
+      .toEqual([firstKey, secondKey].sort());
   });
 });
 

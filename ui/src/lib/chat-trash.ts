@@ -74,6 +74,17 @@ type TrashTreeSeed = {
   title?: string | null;
 };
 
+export type ChatTrashCandidate = {
+  sessionKey: string;
+  sessionId?: string;
+  agentId?: string;
+  title?: string | null;
+};
+
+export type ChatTrashSelectionRoot = ChatTrashCandidate & {
+  selectedKeys: string[];
+};
+
 export const CHAT_TRASH_VISIBILITY_PARAMS = {
   excludeSessionKeyContains: SIDEBAR_HIDDEN_KEY_FRAGMENTS,
   allowSessionKeyContains: SIDEBAR_ALLOWED_HIDDEN_KEY_FRAGMENTS,
@@ -156,6 +167,71 @@ function sessionGroupSubtree(
     }
   }
   return { rootKey, items };
+}
+
+/**
+ * Resolve overlapping selected chats before a destructive bulk operation.
+ * If both a parent and one of its linked children were selected, only the
+ * parent root is processed and it records every selected row it covers.
+ */
+export async function resolveChatTrashSelectionRoots(
+  gateway: GatewayClient,
+  chats: ChatTrashCandidate[],
+): Promise<ChatTrashSelectionRoot[]> {
+  const candidates = [...new Map(
+    chats
+      .filter((chat) => chat.sessionKey.trim())
+      .map((chat) => [chat.sessionKey, chat]),
+  ).values()];
+  const trees: Array<{
+    rootKey: string;
+    keys: Set<string>;
+    items: TrashTreeSeed[];
+    fallback: ChatTrashCandidate;
+  }> = [];
+
+  for (let offset = 0; offset < candidates.length; offset += 8) {
+    const batch = candidates.slice(offset, offset + 8);
+    const batchTrees = await Promise.all(batch.map(async (chat) => {
+      const response = await gateway.request("session_group.get", { key: chat.sessionKey });
+      requireSuccessfulResponse(response, "A selected linked chat tree could not be read.");
+      const tree = sessionGroupSubtree(payloadObject(response) as SessionGroup, chat);
+      return {
+        rootKey: tree.rootKey,
+        keys: new Set(tree.items.map((item) => item.key)),
+        items: tree.items,
+        fallback: chat,
+      };
+    }));
+    trees.push(...batchTrees);
+  }
+
+  const selectedKeys = new Set(candidates.map((chat) => chat.sessionKey));
+  const rootTrees = trees.filter((tree, index) => !trees.some((other, otherIndex) => (
+    otherIndex !== index
+    && other.rootKey !== tree.rootKey
+    && other.keys.has(tree.rootKey)
+  )));
+  const roots = new Map<string, ChatTrashSelectionRoot>();
+  for (const tree of rootTrees) {
+    const existing = roots.get(tree.rootKey);
+    const rootItem = tree.items.find((item) => item.key === tree.rootKey);
+    const matchingCandidate = candidates.find((chat) => chat.sessionKey === tree.rootKey);
+    const covered = trees
+      .filter((candidateTree) => (
+        candidateTree.rootKey === tree.rootKey || tree.keys.has(candidateTree.rootKey)
+      ))
+      .flatMap((candidateTree) => [...candidateTree.keys])
+      .filter((key) => selectedKeys.has(key));
+    roots.set(tree.rootKey, {
+      sessionKey: tree.rootKey,
+      sessionId: matchingCandidate?.sessionId ?? rootItem?.sessionId ?? tree.fallback.sessionId,
+      agentId: matchingCandidate?.agentId ?? rootItem?.agentId ?? tree.fallback.agentId,
+      title: matchingCandidate?.title ?? rootItem?.title ?? tree.fallback.title,
+      selectedKeys: [...new Set([...(existing?.selectedKeys ?? []), ...covered])],
+    });
+  }
+  return [...roots.values()];
 }
 
 async function syncChatTrashTree(

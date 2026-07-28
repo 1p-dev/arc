@@ -625,19 +625,44 @@ export function sessionIndexSetPinned(
   ).run(...sqlParams(isPinned ? 1 : 0, label ?? null, sessionKey));
 }
 
-/** Hide or restore one chat in sidebar queries without changing its transcript. */
-export function sessionIndexSetArchived(sessionKey: string, isArchived: boolean): void {
+/** Hide or restore chats in sidebar queries without changing their transcripts. */
+export function sessionIndexSetArchivedMany(
+  sessionKeyValues: string[],
+  isArchived: boolean,
+): string[] {
+  const sessionKeys = [...new Set(sessionKeyValues.map((value) => value.trim()).filter(Boolean))];
+  if (sessionKeys.length === 0) throw new Error("session_keys_required");
   const db = getDb();
   const ts = now();
-  const agentId = deriveAgentId(sessionKey);
-
-  db.prepare(
+  const upsert = db.prepare(
     `INSERT INTO session_index (sessionKey, agentId, createdAt, updatedAt, isArchived)
      VALUES (?, ?, ?, ?, ?)
      ON CONFLICT(sessionKey) DO UPDATE SET
        agentId    = COALESCE(session_index.agentId, excluded.agentId),
        isArchived = excluded.isArchived`,
-  ).run(...sqlParams(sessionKey, agentId, ts, ts, isArchived ? 1 : 0));
+  );
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    for (const sessionKey of sessionKeys) {
+      upsert.run(...sqlParams(
+        sessionKey,
+        deriveAgentId(sessionKey),
+        ts,
+        ts,
+        isArchived ? 1 : 0,
+      ));
+    }
+    db.exec("COMMIT");
+  } catch (error) {
+    db.exec("ROLLBACK");
+    throw error;
+  }
+  return sessionKeys;
+}
+
+/** Hide or restore one chat in sidebar queries without changing its transcript. */
+export function sessionIndexSetArchived(sessionKey: string, isArchived: boolean): void {
+  sessionIndexSetArchivedMany([sessionKey], isArchived);
 }
 
 export type SessionProjectAssignment = {
