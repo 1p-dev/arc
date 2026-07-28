@@ -8,6 +8,7 @@ import { registerFlowRuntimeGateway } from "../../plugin/src/flowRuntimeGateway.
 import {
   configureFlowConnectionRuntime,
   flowRuntimePrincipalId,
+  formatFlowVaultSetupFailure,
   parseFlowVaultBindingDefinitions,
   resolveFlowVaultBindingDefinition,
   serialiseFlowVaultChildMetadata,
@@ -88,6 +89,17 @@ describe("flow artifact runner", () => {
   it("uses a stable principal per workspace and flow", () => {
     expect(flowRuntimePrincipalId("workspace-a", "daily-report")).toBe(
       "flow:workspace-a:daily-report",
+    );
+  });
+
+  it("preserves the underlying vault setup failure without a misleading migration diagnosis", () => {
+    expect(
+      formatFlowVaultSetupFailure(
+        "flow:workspace-a:daily-report",
+        new Error("Plugin runtime connections are unavailable.\nRetry after startup."),
+      ),
+    ).toBe(
+      "Flowdown vault session setup failed for flow:workspace-a:daily-report: Plugin runtime connections are unavailable. Retry after startup.",
     );
   });
 

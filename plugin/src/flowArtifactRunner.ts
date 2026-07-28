@@ -192,6 +192,14 @@ export function configureFlowConnectionRuntime(runtime: FlowConnectionRuntime | 
   flowConnectionRuntime = runtime;
 }
 
+export function formatFlowVaultSetupFailure(principalId: string, cause: unknown): string {
+  const raw = cause instanceof Error ? cause.message : String(cause);
+  const detail = raw.replace(/\s+/gu, " ").trim().slice(0, 500);
+  return `Flowdown vault session setup failed for ${principalId}${
+    detail ? `: ${detail}` : ": unknown error"
+  }`;
+}
+
 /** Returns a trusted binding only for its owning run. Do not serialise it. */
 export function getFlowVaultInvocationBinding(
   runId: string,
@@ -733,10 +741,7 @@ async function openFlowVaultInvocation(params: {
   } catch (cause) {
     await cleanup();
     if (cause instanceof FlowConnectionApprovalRequiredError) throw cause;
-    throw new Error(
-      `Flowdown vault session setup failed for ${principalId}. Use heal-vault-migration if the approved binding is missing or stale.`,
-      { cause },
-    );
+    throw new Error(formatFlowVaultSetupFailure(principalId, cause), { cause });
   }
 }
 
