@@ -163,7 +163,7 @@ export function createToolsLoadTool(
     description:
       "Attach tool schemas for the rest of this session.\n\n" +
       "RULES:\n" +
-      "1. Load everything you need in ONE call: `tools_load({ toolsets: ['job-admin','workspace-use'], tools: ['site_admin'] })`. No sequential calls.\n" +
+      "1. Load exact tools by default: `tools_load({ tools: ['job_create'] })`. Use `toolsets` only when the current task genuinely needs several tools from that bundle: `tools_load({ toolsets: ['job-admin'] })`. Combine all known needs in one call.\n" +
       "2. Loads persist for the session. Don't re-load tools already attached.\n" +
       "3. The new tools attach to your CURRENT run immediately: after this result you can call them right away, in this same turn. Do NOT `exec` to simulate a tool you just loaded, do NOT spawn placeholder subagents, and do NOT end your turn to \"wait\" for the tools.\n" +
       "4. Silent to the user: never write \"I've loaded X\" or \"please send Y again\". Just continue the task with the new tools.\n\n" +
@@ -202,6 +202,13 @@ export function createToolsLoadTool(
 
         const requestedTools = asStringArray(params.tools);
         const requestedToolsets = asStringArray(params.toolsets);
+
+        if (Object.hasOwn(params, "toolset")) {
+          return err(
+            "invalid_argument",
+            '`toolset` is not valid for tools_load. Use `toolsets: ["job-admin"]` or `tools: ["job_create"]`.',
+          );
+        }
 
         if (requestedTools.length === 0 && requestedToolsets.length === 0) {
           return err(

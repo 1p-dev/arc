@@ -35,7 +35,7 @@ export function buildHintedToolsSection(
   return [
     "## Available Tools",
     "",
-    "Tools you can use this session. Their schemas are not loaded by default -- call `tools_load` with the name to attach the full schema for the rest of the session, or `tools_search` with `name=` to inspect the schema inline.",
+    'Tools you can use this session. Their schemas are not loaded by default. Attach exact tools with `tools_load({ tools: ["<name>"] })`, or use `tools_search` with `name=` to inspect a schema inline.',
     "",
     "| Tool | Description |",
     "|------|-------------|",
@@ -60,7 +60,7 @@ export function buildToolsetsSection(): string {
   return [
     "## Available Toolsets",
     "",
-    "Named groups of related tools you can pull in with one call. Use `tools_load` with `toolset=<id>` for a session-only change, or `tools_manage` with `action=force|hint` and `toolset=<id>` to persist it.",
+    'Named groups of related tools. Load a whole group only when the task genuinely needs several of its tools: `tools_load({ toolsets: ["<id>"] })`. To persist a group, use `tools_manage({ action: "hint", toolset: "<id>" })`.',
     "",
     "| Toolset | Tools | Description |",
     "|---------|-------|-------------|",

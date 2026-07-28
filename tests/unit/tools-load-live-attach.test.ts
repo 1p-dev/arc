@@ -45,6 +45,32 @@ describe("tools_load live attach", () => {
     expect(result.message).not.toContain("NO_REPLY");
   });
 
+  it("corrects the singular toolset parameter", async () => {
+    const tool = createToolsLoadTool(undefined, undefined, "main", true);
+
+    const result = await tool.execute(
+      "call-invalid-toolset",
+      { toolset: "job-admin" },
+      { sessionKey: "agent:main:aa:invalid-toolset", agentId: "main" },
+    );
+
+    expect(result).toMatchObject({
+      status: "error",
+      error: "invalid_argument",
+      message:
+        '`toolset` is not valid for tools_load. Use `toolsets: ["job-admin"]` or `tools: ["job_create"]`.',
+    });
+    expect(mockedLoadTools).not.toHaveBeenCalled();
+  });
+
+  it("teaches exact-tool loading as the default", () => {
+    const tool = createToolsLoadTool(undefined, undefined, "main", true);
+
+    expect(tool.description).toContain("Load exact tools by default");
+    expect(tool.description).toContain("tools: ['job_create']");
+    expect(tool.description).toContain("toolsets: ['job-admin']");
+  });
+
   it("no-ops an already-loaded tool without a marker", async () => {
     mockedLoadTools.mockResolvedValue({ added: [], alreadyPresent: ["web_search"] });
     const sessionKey = "agent:main:aa:live-attach-noop";
