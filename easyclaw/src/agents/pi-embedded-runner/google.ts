@@ -8,6 +8,7 @@ import { inheritPluginToolMeta } from "../../plugins/tool-provenance.js";
 import { stripMessageDisplayMetadata } from "../../sessions/message-display.js";
 import {
   buildTeamChatModelText,
+  buildTeamChatTurnSystemPrompt,
   normalizeTeamChatRecord,
   type TeamChatRecord,
 } from "../../sessions/team-chat.js";
@@ -37,6 +38,10 @@ import {
   type UsageLike,
 } from "../usage.js";
 import { log } from "./logger.js";
+import {
+  getFinalSystemContextForCache,
+  withFinalSystemContextForCache,
+} from "./system-prompt-cache-context.js";
 import { dropThinkingBlocks } from "./thinking.js";
 import { describeUnknownError } from "./utils.js";
 
@@ -155,6 +160,7 @@ export function annotateIncomingTeamChatUserMessagesForModel(
 export function wrapStreamFnAnnotateIncomingTeamChat(
   baseFn: StreamFn,
   currentTeamChat?: TeamChatRecord,
+  currentTeamChatRoutes?: () => readonly TeamChatRecord[],
 ): StreamFn {
   return (model, context, options) => {
     const contextMessages = context.messages as unknown as AgentMessage[];
@@ -174,13 +180,35 @@ export function wrapStreamFnAnnotateIncomingTeamChat(
       }
     }
     const messages = annotateIncomingTeamChatUserMessagesForModel(sourceMessages);
-    return baseFn(
-      model,
-      messages === contextMessages
+    const teamChatSystemPrompt = [
+      ...(currentTeamChat ? [currentTeamChat] : []),
+      ...(currentTeamChatRoutes?.() ?? []),
+    ]
+      .map((record) => buildTeamChatTurnSystemPrompt(record))
+      .filter((text): text is string => Boolean(text))
+      .filter((text, index, all) => all.indexOf(text) === index)
+      .join("\n");
+    const systemPrompt = teamChatSystemPrompt
+      ? context.systemPrompt?.trim()
+        ? `${context.systemPrompt.trimEnd()}\n\n${teamChatSystemPrompt}`
+        : teamChatSystemPrompt
+      : context.systemPrompt;
+    let providerContext =
+      messages === contextMessages && systemPrompt === context.systemPrompt
         ? context
-        : { ...context, messages: messages as unknown as typeof context.messages },
-      options,
-    );
+        : {
+            ...context,
+            messages: messages as unknown as typeof context.messages,
+            systemPrompt,
+          };
+    if (teamChatSystemPrompt) {
+      const existingFinalSystemContext = getFinalSystemContextForCache(context);
+      const finalSystemContext = existingFinalSystemContext
+        ? `${existingFinalSystemContext}\n\n${teamChatSystemPrompt}`
+        : teamChatSystemPrompt;
+      providerContext = withFinalSystemContextForCache(providerContext, finalSystemContext);
+    }
+    return baseFn(model, providerContext, options);
   };
 }
 

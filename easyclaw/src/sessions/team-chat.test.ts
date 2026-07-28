@@ -2,7 +2,9 @@ import { describe, expect, it } from "vitest";
 import {
   applyTeamChatToPersistedMessage,
   buildTeamChatModelText,
+  buildTeamChatTurnSystemPrompt,
   buildTeamChatTranscriptMessage,
+  createTeamChatTurnRouteTracker,
   extractTeamChatMessageDescriptors,
   normalizeTeamChatMessageDescriptor,
   normalizeTeamChatRecord,
@@ -216,52 +218,67 @@ describe("team chat transcript metadata", () => {
     const staleRoute =
       'Reply with teammate(action="send", sessionKey="agent:main:aa:stale", message="...").';
     const annotated = buildTeamChatModelText(`Hello\n\n${staleRoute}`, incoming);
-    expect(annotated).toContain(
-      '[Team chat: message from agent "main", not the operator] Any reply to that agent must use teammate(action="send"); a normal final stays in this session.',
-    );
+    expect(annotated).toContain('[Team chat: message from agent "main", not the operator]');
     expect(annotated).toContain("fromSessionKey=agent:main:main");
     expect(annotated).toContain("replyId=reply-1");
-    expect(annotated).toContain(
-      'teammate(action="send", sessionKey="agent:main:main", message="<reply>")',
-    );
-    expect(annotated).toContain("This gateway-attached target is authoritative");
-    expect(annotated.indexOf("Any reply to that agent")).toBeLessThan(annotated.indexOf("Hello"));
-    expect(annotated.lastIndexOf("agent:main:main")).toBeGreaterThan(
-      annotated.lastIndexOf("agent:main:aa:stale"),
-    );
+    expect(annotated).not.toContain('message="<reply>"');
+    expect(annotated).not.toContain("normal final");
     expect(stripTeamChatModelEnvelope(annotated)).toBe(`Hello\n\n${staleRoute}`);
     expect(buildTeamChatModelText("Hello", { ...incoming, direction: "outgoing" })).toBe("Hello");
     expect(buildTeamChatModelText("Hello", { ...incoming, direction: "notice" })).toBe("Hello");
   });
 
-  it("leaves reply-worthiness and silence policy out of the return route", () => {
-    const annotated = buildTeamChatModelText("Closing acknowledged.", incoming);
-    const routeFooter = annotated.slice(annotated.lastIndexOf("[Team chat reply route:"));
-    expect(routeFooter).toContain(
+  it("puts the exact ordinary return route in current-turn system guidance", () => {
+    const systemPrompt = buildTeamChatTurnSystemPrompt(incoming);
+    expect(systemPrompt).toContain(
       'teammate(action="send", sessionKey="agent:main:main", message="<reply>")',
     );
-    expect(routeFooter).not.toContain("NO_REPLY");
-    expect(routeFooter).not.toContain("acknowledge");
-    expect(routeFooter).not.toContain("closure");
-    expect(routeFooter).not.toContain("normal final");
+    expect(systemPrompt).toContain('returned status "accepted"');
+    expect(systemPrompt).toContain("A normal final stays in this session");
+    expect(systemPrompt).toContain("gateway-attached sessionKey is authoritative");
+    expect(systemPrompt).not.toContain("NO_REPLY");
+    expect(buildTeamChatTurnSystemPrompt({ ...incoming, direction: "outgoing" })).toBeUndefined();
   });
 
   it("keeps job-task completion on task lifecycle tools", () => {
-    const annotated = buildTeamChatModelText("Complete the task.", {
+    const systemPrompt = buildTeamChatTurnSystemPrompt({
       ...incoming,
       jobId: "job-1",
       taskId: "task-1",
     });
-    const routeFooter = annotated.slice(annotated.lastIndexOf("[Team chat reply route:"));
-    expect(routeFooter).toContain("task_complete, task_fail, or task_drop");
-    expect(routeFooter).toContain("do not send a separate teammate completion");
-    expect(routeFooter).not.toContain('teammate(action="send"');
-    expect(annotated).not.toContain("Any reply to that agent");
+    expect(systemPrompt).toContain("task_complete, task_fail, or task_drop");
+    expect(systemPrompt).toContain("Do not send a separate teammate completion");
+    expect(systemPrompt).not.toContain('teammate(action="send"');
   });
 
-  it("strips a copied route footer without removing substantive assistant text", () => {
-    const annotated = buildTeamChatModelText("Inspect this.", incoming);
-    const routeFooter = annotated.slice(annotated.lastIndexOf("[Team chat reply route:"));
+  it("tracks every distinct incoming return route during one active run", () => {
+    const tracker = createTeamChatTurnRouteTracker(incoming);
+    tracker.add({
+      ...incoming,
+      threadId: "thread-2",
+      replyId: "reply-2",
+      fromAgentId: "researcher",
+      fromSessionKey: "agent:researcher:aa:second",
+    });
+    tracker.add({
+      ...incoming,
+      replyId: "reply-newer",
+    });
+    tracker.add({ ...incoming, direction: "outgoing" });
+
+    expect(tracker.list()).toHaveLength(2);
+    expect(tracker.list()).toEqual([
+      expect.objectContaining({ fromSessionKey: "agent:researcher:aa:second" }),
+      expect.objectContaining({
+        fromSessionKey: "agent:main:main",
+        replyId: "reply-newer",
+      }),
+    ]);
+  });
+
+  it("strips a legacy copied route footer without removing substantive assistant text", () => {
+    const routeFooter =
+      '[Team chat reply route: teammate(action="send", sessionKey="agent:main:main", message="<reply>").]';
     expect(stripTeamChatModelEnvelope(`Substantive reply\n\n${routeFooter}`)).toBe(
       "Substantive reply",
     );

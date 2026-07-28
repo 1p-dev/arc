@@ -35,6 +35,7 @@ import type {
   PluginHookBeforePromptBuildResult,
 } from "../../../plugins/types.js";
 import { isCronSessionKey, isSubagentSessionKey } from "../../../routing/session-key.js";
+import { createTeamChatTurnRouteTracker } from "../../../sessions/team-chat.js";
 import { joinPresentTextSegments } from "../../../shared/text/join-segments.js";
 import { buildTtsSystemPromptHint } from "../../../tts/tts.js";
 import { resolveUserPath } from "../../../utils.js";
@@ -140,6 +141,7 @@ import {
   wrapStreamFnAnnotateIncomingTeamChat,
 } from "../google.js";
 import { getDmHistoryLimitFromSessionKey, limitHistoryTurns } from "../history.js";
+import { createLiveToolAttach } from "../live-tool-attach.js";
 import { log } from "../logger.js";
 import { buildEmbeddedMessageActionDiscoveryInput } from "../message-action-discovery-input.js";
 import { buildModelAliasLines } from "../model.js";
@@ -166,7 +168,6 @@ import {
   createSystemPromptOverride,
 } from "../system-prompt.js";
 import { dropThinkingBlocks } from "../thinking.js";
-import { createLiveToolAttach } from "../live-tool-attach.js";
 import { collectAllowedToolNames } from "../tool-name-allowlist.js";
 import { installToolResultContextGuard } from "../tool-result-context-guard.js";
 import { splitSdkTools } from "../tool-split.js";
@@ -2944,9 +2945,11 @@ export async function runEmbeddedAttempt(
           },
         },
       );
+      const teamChatTurnRoutes = createTeamChatTurnRouteTracker(params.teamChat?.record);
       activeSession.agent.streamFunction = wrapStreamFnAnnotateIncomingTeamChat(
         activeSession.agent.streamFunction,
         params.teamChat?.record,
+        teamChatTurnRoutes.list,
       );
 
       try {
@@ -3166,6 +3169,7 @@ export async function runEmbeddedAttempt(
             timestamp: Date.now(),
           };
           activeSession.agent.steer(msg);
+          teamChatTurnRoutes.add(message.details?.teamChat);
           return msg;
         },
         steerMessage: (message) => {

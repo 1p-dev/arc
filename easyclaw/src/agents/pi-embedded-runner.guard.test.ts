@@ -1,8 +1,12 @@
 import type { AgentMessage, StreamFn } from "@earendil-works/pi-agent-core";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
 import { describe, expect, it } from "vitest";
-import type { TeamChatRecord } from "../sessions/team-chat.js";
+import { buildTeamChatTurnSystemPrompt, type TeamChatRecord } from "../sessions/team-chat.js";
 import { wrapStreamFnAnnotateIncomingTeamChat } from "./pi-embedded-runner/google.js";
+import {
+  getFinalSystemContextForCache,
+  withFinalSystemContextForCache,
+} from "./pi-embedded-runner/system-prompt-cache-context.js";
 import { guardSessionManager } from "./session-tool-result-guard-wrapper.js";
 import { sanitizeToolUseResultPairing } from "./session-transcript-repair.js";
 
@@ -31,27 +35,43 @@ describe("guardSessionManager integration", () => {
       role: "user",
       content: originalText,
     } as unknown as AgentMessage;
+    const midTurnIncoming: TeamChatRecord = {
+      ...incoming,
+      threadId: "thread-mid-turn",
+      replyId: "reply-mid-turn",
+      fromAgentId: "researcher",
+      fromSessionKey: "agent:researcher:aa:mid-turn",
+    };
     let providerMessages: AgentMessage[] | undefined;
+    let providerSystemPrompt: string | undefined;
+    let providerFinalSystemContext: string | undefined;
     const result = { provider: "result" };
     const wrapped = wrapStreamFnAnnotateIncomingTeamChat(
-      ((_model: unknown, context: { messages: unknown[] }) => {
+      ((_model: unknown, context: { messages: unknown[]; systemPrompt: string }) => {
         providerMessages = context.messages as AgentMessage[];
+        providerSystemPrompt = context.systemPrompt;
+        providerFinalSystemContext = getFinalSystemContextForCache(context as never);
         return result as never;
       }) as unknown as StreamFn,
       incoming,
+      () => [midTurnIncoming],
     );
 
-    const returned = wrapped(
-      {} as never,
-      { systemPrompt: "system", messages: [original as never], tools: [] },
-      {} as never,
+    const inputContext = withFinalSystemContextForCache(
+      {
+        systemPrompt: "system\n\nexisting final context",
+        messages: [original as never],
+        tools: [],
+      },
+      "existing final context",
     );
+    const returned = wrapped({} as never, inputContext, {} as never);
 
     expect(returned).toBe(result);
     expect(original).toMatchObject({ content: originalText });
     expect(original).not.toHaveProperty("teamChat");
     expect((providerMessages?.[0] as { content?: unknown }).content).toContain(
-      '[Team chat: message from agent "main", not the operator] Any reply to that agent must use teammate(action="send"); a normal final stays in this session.',
+      '[Team chat: message from agent "main", not the operator]',
     );
     expect((providerMessages?.[0] as { content?: unknown }).content).toContain(
       "fromSessionKey=agent:main:req",
@@ -60,16 +80,21 @@ describe("guardSessionManager integration", () => {
       "replyId=reply-provider",
     );
     const providerText = String((providerMessages?.[0] as { content?: unknown }).content);
-    expect(providerText).toContain(
+    expect(providerText).not.toContain('message="<reply>"');
+    expect(providerText).not.toContain("normal final");
+    expect(providerSystemPrompt).toContain(
       'teammate(action="send", sessionKey="agent:main:req", message="<reply>")',
     );
-    expect(providerText).toContain("This gateway-attached target is authoritative");
-    expect(providerText).not.toContain("NO_REPLY");
-    expect(providerText.indexOf("Any reply to that agent")).toBeLessThan(
-      providerText.indexOf(originalText),
+    expect(providerSystemPrompt).toContain('returned status "accepted"');
+    expect(providerSystemPrompt).toContain("A normal final stays in this session");
+    expect(providerSystemPrompt).toContain("gateway-attached sessionKey is authoritative");
+    expect(providerSystemPrompt).toContain(
+      'teammate(action="send", sessionKey="agent:researcher:aa:mid-turn", message="<reply>")',
     );
-    expect(providerText.lastIndexOf("agent:main:req")).toBeGreaterThan(
-      providerText.lastIndexOf("agent:main:aa:stale"),
+    expect(providerSystemPrompt).not.toContain("agent:main:aa:stale");
+    expect(providerSystemPrompt?.startsWith("system\n\n")).toBe(true);
+    expect(providerFinalSystemContext).toBe(
+      `existing final context\n\n${buildTeamChatTurnSystemPrompt(incoming)}\n${buildTeamChatTurnSystemPrompt(midTurnIncoming)}`,
     );
   });
 
