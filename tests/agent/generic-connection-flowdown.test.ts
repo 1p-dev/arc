@@ -171,7 +171,6 @@ type FlowRun = {
   status: string;
   projectId: string;
   inputs: JsonRecord;
-  output?: unknown;
   startedAt: string;
 };
 
@@ -1050,6 +1049,17 @@ async function waitForRun(correlation: string): Promise<FlowRun> {
       (run) => run.inputs.correlation === correlation && run.status === "completed",
     );
   });
+}
+
+async function readRunResult(runId: string): Promise<unknown> {
+  const response = await ctx.client.request<{
+    events: Array<{ kind: string; payload?: unknown }>;
+  }>("flow.runs.events", { runId, limit: 100 });
+  const saved = [...response.events].reverse().find((event) => event.kind === "result_saved");
+  if (!isRecord(saved?.payload) || !("result" in saved.payload)) {
+    throw new Error(`Flowdown run ${runId} has no durable result_saved event`);
+  }
+  return saved.payload.result;
 }
 
 function exactWorkspaceFileContent(path: string, result: WorkspaceReadResult | undefined): string {
@@ -2251,7 +2261,7 @@ describe.skipIf(!LIVE_ENABLED)("generic connection Flowdown live E2E", () => {
 
     const run = await waitForRun(finalCorrelation);
     expect(run.projectId).toBe(projectId);
-    const runResult = JSON.stringify(run.output ?? {});
+    const runResult = JSON.stringify(await readRunResult(run.id));
     expect((runResult.match(/slot-morning/gu) ?? []).length).toBeGreaterThanOrEqual(2);
     expect((runResult.match(/slot-afternoon/gu) ?? []).length).toBeGreaterThanOrEqual(2);
 
