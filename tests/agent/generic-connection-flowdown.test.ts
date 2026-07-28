@@ -60,7 +60,7 @@ const FLOW_BINDINGS_ENV = "FLOWDOWN_VAULT_BINDINGS_JSON";
 const LIVE_ENABLED = Boolean(RECEIVER_ORIGIN);
 const POLL_INTERVAL_MS = 1_000;
 const AGENT_TURN_TIMEOUT_MS = 300_000;
-const COMPILE_TIMEOUT_MS = 1_200_000;
+const COMPILE_TIMEOUT_MS = 1_800_000;
 
 type JsonRecord = Record<string, unknown>;
 
@@ -2161,7 +2161,7 @@ describe.skipIf(!LIVE_ENABLED)("generic connection Flowdown live E2E", () => {
         `The connected account is ${JSON.stringify(activeConnectionRef)}.`,
         `The generated manifest must declare one semantic credential named 'scheduler' with that connectionRef, capability '${CAPABILITY}', and access 'readonly'. It must not contain a raw binding ID.`,
         `For real direct runs, the Node artifact must assign const firstRequest = rt.credentials.use('scheduler', ...) and then const secondRequest = rt.credentials.use('scheduler', ...) as GET requests to '${RECEIVER_ORIGIN}${API_PATH}', without awaiting either call. Give firstRequest the 'x-easy-test-correlation' header value \`\${input.correlation}:first\` and secondRequest the value \`\${input.correlation}:second\`. Only after both calls have started, use exactly await Promise.all([firstRequest, secondRequest]). Never set an authorisation header.`,
-        "The acceptance-smoke branch must stay inert and must not contact the receiver or open the connection. It should only prove that the artifact loads and returns a deterministic smoke result.",
+        "The acceptance-smoke branch must be the first branch after FlowdownRuntime.fromEnv(). Detect process.env.FLOWDOWN_ACCEPTANCE_SMOKE === '1', return a deterministic success through rt.result, and do not inspect rt.reason, contact the receiver or open the connection on that branch.",
         "Follow flowdown-compile: main must not write the generated artifact or call flow_build itself. Dispatch the coordinator and compiler workers through job_create, then report the accepted result back here.",
       ].join("\n\n"),
     );

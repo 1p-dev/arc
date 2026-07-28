@@ -346,6 +346,21 @@ Source: `flowdown/runtime/js/helpers.mjs`. Contract: `tests/unit/helpers.test.ts
 - `"resume"` — after `rt.await` matched. Read `rt.resumeEvent`.
 - `"direct"` — agent or operator invoked via `flow_runs_start`. `rt.input` = validated entry-point input. Only fires when source declared `## Entry Point`.
 
+### Acceptance smoke starts as `trigger`
+
+`flow_build` starts its acceptance run with `EASY_INVOCATION_REASON=trigger`, including for a source that declares only `## Entry Point`, and sets `FLOWDOWN_ACCEPTANCE_SMOKE=1`, `FLOWDOWN_TEST_MODE=1`, and `FLOWDOWN_DISABLE_EXTERNAL_SIDE_EFFECTS=1`. A direct-only artifact that rejects every non-direct reason therefore fails before registration.
+
+When the live direct path needs a credential, approval, network request, or other boundary that acceptance must not open, make the first branch after `FlowdownRuntime.fromEnv()` check `FLOWDOWN_ACCEPTANCE_SMOKE === "1"`, write one deterministic success through `rt.result`, and return before branching on `rt.reason`:
+
+```js
+const rt = FlowdownRuntime.fromEnv();
+if (process.env.FLOWDOWN_ACCEPTANCE_SMOKE === "1") {
+  return rt.result({ data: { ok: true, smoke: true } });
+}
+```
+
+This is the narrow exception to the synthetic smoke-routing warning above: it proves that the artifact loads without opening an external boundary, while scenarios and the post-build E2E prove the business path. The signal and invocation reason above are the contract; do not inspect bundled runtime code to rediscover them after a rejected build.
+
 Trigger-only `main()`:
 
 ```js
