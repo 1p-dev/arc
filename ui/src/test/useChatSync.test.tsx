@@ -268,7 +268,7 @@ describe("useChatSync", () => {
     mocks.toastError.mockClear();
   });
 
-  it("keeps an idle send in the durable outbox until its transcript row arrives", async () => {
+  it("shows an idle send in the timeline while retaining its hidden durable outbox row", async () => {
     const gateway = new MockGatewayClient();
     const accepted = deferred();
     gateway.agentGate = accepted.promise;
@@ -295,17 +295,21 @@ describe("useChatSync", () => {
     const idempotencyKey = (sendCall?.[1] as { idempotencyKey?: string } | undefined)
       ?.idempotencyKey;
     expect(idempotencyKey).toBeTruthy();
-    expect(result.current.queuedCount).toBe(1);
-    expect(result.current.queuedMessages[0]?.status).toBe("delivering");
-    expect(JSON.stringify(result.current.messages)).not.toContain("visible before acceptance");
-    expect(window.localStorage.getItem(`agency-agent:chat-queue:${sessionKey}`))
-      .toContain("visible before acceptance");
+    expect(result.current.queuedCount).toBe(0);
+    expect(JSON.stringify(result.current.messages)).toContain("visible before acceptance");
+    const storedOutbox = JSON.parse(
+      window.localStorage.getItem(`agency-agent:chat-queue:${sessionKey}`) ?? "{}",
+    ) as { pending?: Array<{ text?: string; createdAt?: number }> };
+    expect(storedOutbox.pending?.[0]).toMatchObject({
+      text: "visible before acceptance",
+      createdAt: expect.any(Number),
+    });
 
     accepted.resolve();
     await act(async () => {
       await send;
     });
-    expect(result.current.queuedCount).toBe(1);
+    expect(result.current.queuedCount).toBe(0);
 
     act(() => {
       gateway.emit("session.message", {
@@ -529,7 +533,7 @@ describe("useChatSync", () => {
     expect(mocks.toastError).toHaveBeenCalledWith("Not connected. Message kept in queue.");
   });
 
-  it("keeps Queue Send now visible until its durable transcript row arrives", async () => {
+  it("moves Queue Send now into the timeline while retaining its hidden outbox row", async () => {
     const gateway = new MockGatewayClient();
     const sessionKey = "agent:test:aa:browser-send-now-durable";
     seedPausedQueue(sessionKey, [{ id: "send-now-durable-id", text: "send this safely" }]);
@@ -543,8 +547,8 @@ describe("useChatSync", () => {
       await result.current.sendNowFromQueue("send-now-durable-id");
     });
 
-    expect(result.current.queuedCount).toBe(1);
-    expect(result.current.queuedMessages[0]?.status).toBe("delivering");
+    expect(result.current.queuedCount).toBe(0);
+    expect(JSON.stringify(result.current.messages)).toContain("send this safely");
     expect(window.localStorage.getItem(`agency-agent:chat-queue:${sessionKey}`))
       .toContain("send this safely");
 
@@ -599,10 +603,10 @@ describe("useChatSync", () => {
     const idempotencyKey = (sendCall?.[1] as { idempotencyKey?: string } | undefined)
       ?.idempotencyKey;
     expect(idempotencyKey).toBeTruthy();
-    expect(result.current.queuedCount).toBe(1);
-    expect(result.current.queuedMessages[0]?.status).toBe("delivering");
+    expect(result.current.queuedCount).toBe(0);
     expect(mocks.toastError).not.toHaveBeenCalled();
     expect(JSON.stringify(result.current.messages)).not.toContain("**Error:**");
+    expect(JSON.stringify(result.current.messages)).toContain("server rejected this");
 
     act(() => {
       gateway.emit("session.message", {
@@ -1490,8 +1494,8 @@ describe("useChatSync", () => {
     });
 
     expect(result.current.isQueuePaused).toBe(false);
-    expect(result.current.queuedCount).toBe(1);
-    expect(result.current.queuedMessages[0]?.status).toBe("delivering");
+    expect(result.current.queuedCount).toBe(0);
+    expect(JSON.stringify(result.current.messages)).toContain("send later");
 
     const sendCall = gateway.request.mock.calls.find(([method]) => method === "agent");
     const idempotencyKey = (sendCall?.[1] as { idempotencyKey?: string } | undefined)
@@ -1570,6 +1574,54 @@ describe("useChatSync", () => {
     });
   });
 
+  it("stamps legacy outbox rows and prunes rows older than 30 days across chats", async () => {
+    const activeSessionKey = "agent:test:aa:retention-active";
+    const storedSessionKey = "agent:test:aa:retention-stored";
+    const now = Date.now();
+    window.localStorage.setItem(
+      `agency-agent:chat-queue:${storedSessionKey}`,
+      JSON.stringify({
+        version: 1,
+        paused: true,
+        editingId: "expired-row",
+        pending: [
+          {
+            id: "expired-row",
+            sessionKey: storedSessionKey,
+            text: "older than a month",
+            createdAt: now - (30 * 24 * 60 * 60 * 1000) - 1,
+          },
+          {
+            id: "legacy-row",
+            sessionKey: storedSessionKey,
+            text: "age unknown, keep safely",
+          },
+        ],
+      }),
+    );
+
+    const gateway = new MockGatewayClient();
+    renderHook(
+      () => useChatSync(activeSessionKey, { agentId: "test" }),
+      { wrapper: createWrapper(gateway) },
+    );
+
+    await waitFor(() => {
+      const stored = JSON.parse(
+        window.localStorage.getItem(`agency-agent:chat-queue:${storedSessionKey}`) ?? "{}",
+      ) as {
+        editingId?: string | null;
+        pending?: Array<{ id?: string; createdAt?: number }>;
+      };
+      expect(stored.pending).toHaveLength(1);
+      expect(stored.pending?.[0]).toMatchObject({
+        id: "legacy-row",
+        createdAt: expect.any(Number),
+      });
+      expect(stored.editingId).toBeNull();
+    });
+  });
+
   it("restores a persisted session-settings boundary until the next message", async () => {
     const sessionKey = "agent:test:aa:persisted-settings-boundary";
     window.localStorage.setItem(
@@ -1616,8 +1668,9 @@ describe("useChatSync", () => {
       expect(applyQueuedSessionSettings).toHaveBeenCalledWith(sessionKey, {
         model: "anthropic/claude-sonnet-4-6",
       });
-      expect(result.current.queuedCount).toBe(1);
-      expect(result.current.queuedMessages[0]?.status).toBe("delivering");
+      expect(result.current.queuedCount).toBe(0);
+      expect(JSON.stringify(result.current.messages))
+        .toContain("continue with the restored model");
     });
 
     const sendCall = gateway.request.mock.calls.find(([method]) => method === "agent");

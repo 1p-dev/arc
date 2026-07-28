@@ -140,6 +140,8 @@ export interface RpcAttachment {
 
 interface PendingQueueItemBase {
   id: string;
+  /** Creation time for local retention. Preserved across edits and retries. */
+  createdAt: number;
   /** ORIGIN session key -- the chat this message was composed in. Every flush
    *  path must send to THIS key (or re-home the item to its origin's stored
    *  queue), never to the currently-active session: reading the live session
@@ -147,7 +149,7 @@ interface PendingQueueItemBase {
    *  into whatever chat the user switched to (#119). */
   sessionKey: string;
   /** Transient queue-pump state. It is deliberately not persisted. */
-  status?: "delivering" | "applying";
+  status?: "sending" | "delivering" | "applying";
 }
 
 interface PendingSend extends PendingQueueItemBase {
@@ -163,12 +165,17 @@ interface PendingSend extends PendingQueueItemBase {
    *  gateway-side. Only set on the first message of a new chat. */
   sessionOverrides?: Record<string, unknown>;
   preview?: RawChatMessage;
+  /** A normal idle send keeps this hidden outbox row behind its optimistic
+   *  timeline bubble. Queue and mid-turn messages omit it and remain visible
+   *  in the delivery panel. This is transient and deliberately not persisted. */
+  previewPlacement?: "timeline";
   /** Reporting-only detail when chat.send could not enter the active turn and
    *  the gateway kept the message on its safe next-turn fallback. */
   deliveryIssue?: string;
-  /** "delivering" = accepted by chat.send and awaiting its sequenced
-   *  transcript row. It may be a live interrupt or a server-owned next-turn
-   *  fallback. Routing and run-end events are not delivery receipts.
+  /** "sending" = an idle send represented by an optimistic timeline bubble.
+   *  "delivering" = accepted by chat.send and awaiting its sequenced transcript
+   *  row. It may be a live interrupt or a server-owned next-turn fallback.
+   *  Routing and run-end events are not delivery receipts.
    *  Absent/undefined = waiting in the local queue. */
 }
 
@@ -198,6 +205,8 @@ export type QueuedChatMessagePreview = {
 interface StoredPendingSend {
   kind?: "message";
   id: string;
+  /** Optional only for records written before queue retention was introduced. */
+  createdAt?: number;
   /** Origin session key. Optional for payloads stored before the field existed;
    *  those deserialize with the storage key they were read from, which IS their
    *  origin (the queue store is per-session). */
@@ -213,6 +222,8 @@ interface StoredPendingSend {
 interface StoredPendingSessionSettingsChange {
   kind: "session-settings";
   id: string;
+  /** Optional only for records written before queue retention was introduced. */
+  createdAt?: number;
   sessionKey?: string;
   patch: Record<string, unknown>;
 }
@@ -310,6 +321,8 @@ export interface UseChatSyncResult {
 const DEFAULT_POLL_INTERVAL = 60_000;
 const POLL_BACKOFF_MAX = 120_000;
 const QUEUE_STORAGE_VERSION = 1;
+const QUEUE_STORAGE_PREFIX = "agency-agent:chat-queue:";
+const QUEUE_ITEM_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 const QUEUED_SEND_GRACE_MS = 1_000;
 const QUEUE_NEXT_SEND_DELAY_MS = 1_500;
 const AUTO_CONTINUATION_PENDING_TIMEOUT_MS = 120_000;
@@ -1603,11 +1616,16 @@ function buildOptimisticUserMessage(
 }
 
 function queueStorageKey(sessionKey: string): string {
-  return `agency-agent:chat-queue:${sessionKey}`;
+  return `${QUEUE_STORAGE_PREFIX}${sessionKey}`;
 }
 
 function isPendingSend(pending: PendingQueueItem): pending is PendingSend {
   return pending.kind === "message";
+}
+
+function isPendingSendInFlight(pending: PendingQueueItem): boolean {
+  return pending.kind === "message" &&
+    (pending.status === "sending" || pending.status === "delivering");
 }
 
 function sameSessionSettingsPatch(
@@ -1644,6 +1662,7 @@ function upsertSessionSettingsControl(
   const control: PendingSessionSettingsChange = {
     kind: "session-settings",
     id: first?.id ?? createId(),
+    createdAt: first?.createdAt ?? Date.now(),
     sessionKey,
     patch: mergedPatch,
     status: controls.some((item) => item.status === "applying") ? "applying" : undefined,
@@ -1652,7 +1671,7 @@ function upsertSessionSettingsControl(
     (item) => item.kind !== "session-settings" || item.sessionKey !== sessionKey,
   );
   const nextTurnIndex = withoutControls.findIndex(
-    (item) => item.sessionKey === sessionKey && item.status !== "delivering",
+    (item) => item.sessionKey === sessionKey && !isPendingSendInFlight(item),
   );
   const insertAt = nextTurnIndex >= 0 ? nextTurnIndex : withoutControls.length;
   return [
@@ -1667,6 +1686,7 @@ function serializePendingQueueItem(pending: PendingQueueItem): StoredPendingQueu
     return {
       kind: pending.kind,
       id: pending.id,
+      createdAt: pending.createdAt,
       sessionKey: pending.sessionKey,
       patch: pending.patch,
     };
@@ -1674,6 +1694,7 @@ function serializePendingQueueItem(pending: PendingQueueItem): StoredPendingQueu
   return {
     kind: pending.kind,
     id: pending.id,
+    createdAt: pending.createdAt,
     sessionKey: pending.sessionKey,
     text: pending.text,
     extraSystemPrompt: pending.extraSystemPrompt,
@@ -1681,11 +1702,11 @@ function serializePendingQueueItem(pending: PendingQueueItem): StoredPendingQueu
     displayText: pending.displayText,
     suppressPreview: pending.suppressPreview,
     sessionOverrides: pending.sessionOverrides,
-    // Deliberately NOT persisting `status`: a "delivering" row's chat.send may
-    // not have reached the gateway before a reload/crash. Restoring it as a
-    // plain queued row re-sends it; the idempotencyKey (= row id) makes that a
-    // no-op if the first send did land, so the message is delivered
-    // exactly once instead of being silently dropped.
+    // Deliberately NOT persisting `status` or `previewPlacement`: an in-flight
+    // request may not have reached the gateway before a reload/crash. Restoring
+    // it as a visible queued row re-sends it; the idempotencyKey (= row id)
+    // makes that a no-op if the first send did land, so the message is
+    // delivered exactly once instead of being silently dropped.
   };
 }
 
@@ -1699,6 +1720,7 @@ function deserializePendingQueueItem(
     return {
       kind: stored.kind,
       id: stored.id,
+      createdAt: stored.createdAt ?? Date.now(),
       sessionKey: stored.sessionKey ?? contextSessionKey,
       patch: stored.patch,
     };
@@ -1712,6 +1734,7 @@ function deserializePendingQueueItem(
   return {
     kind: "message",
     id: stored.id,
+    createdAt: stored.createdAt ?? Date.now(),
     sessionKey: stored.sessionKey ?? contextSessionKey,
     text: stored.text,
     extraSystemPrompt: stored.extraSystemPrompt,
@@ -1723,26 +1746,109 @@ function deserializePendingQueueItem(
   };
 }
 
+function normaliseStoredQueueState(
+  raw: string,
+  now: number,
+): { state: StoredQueueState; changed: boolean } | null {
+  const parsed = JSON.parse(raw) as Partial<StoredQueueState>;
+  if (parsed.version !== QUEUE_STORAGE_VERSION || !Array.isArray(parsed.pending)) {
+    return null;
+  }
+
+  let changed = false;
+  const pending: StoredPendingQueueItem[] = [];
+  for (const entry of parsed.pending) {
+    if (!entry || typeof entry.id !== "string") {
+      changed = true;
+      continue;
+    }
+    if (entry.kind === "session-settings") {
+      if (!entry.patch || typeof entry.patch !== "object" || Array.isArray(entry.patch)) {
+        changed = true;
+        continue;
+      }
+    } else if (typeof entry.text !== "string") {
+      changed = true;
+      continue;
+    }
+
+    const hasTimestamp =
+      typeof entry.createdAt === "number" && Number.isFinite(entry.createdAt);
+    const createdAt = hasTimestamp ? entry.createdAt! : now;
+    if (!hasTimestamp) changed = true;
+    if (now - createdAt >= QUEUE_ITEM_RETENTION_MS) {
+      changed = true;
+      continue;
+    }
+    pending.push({ ...entry, createdAt } as StoredPendingQueueItem);
+  }
+
+  const requestedEditingId =
+    typeof parsed.editingId === "string" ? parsed.editingId : null;
+  const editingId = requestedEditingId &&
+    pending.some((entry) => entry.id === requestedEditingId)
+    ? requestedEditingId
+    : null;
+  if (requestedEditingId !== editingId) changed = true;
+
+  return {
+    state: {
+      version: QUEUE_STORAGE_VERSION,
+      paused: Boolean(parsed.paused),
+      pending,
+      editingId,
+    },
+    changed,
+  };
+}
+
+function persistNormalisedStoredQueueState(
+  key: string,
+  state: StoredQueueState,
+): void {
+  if (state.pending.length === 0 && !state.paused && !state.editingId) {
+    window.localStorage.removeItem(key);
+    return;
+  }
+  window.localStorage.setItem(key, JSON.stringify(state));
+}
+
+/** Prune all browser outboxes, including chats the user has not reopened. */
+function pruneStoredQueueStates(now = Date.now()): void {
+  if (typeof window === "undefined") return;
+  try {
+    const keys: string[] = [];
+    for (let index = 0; index < window.localStorage.length; index += 1) {
+      const key = window.localStorage.key(index);
+      if (key?.startsWith(QUEUE_STORAGE_PREFIX)) keys.push(key);
+    }
+    for (const key of keys) {
+      try {
+        const raw = window.localStorage.getItem(key);
+        if (!raw) continue;
+        const normalised = normaliseStoredQueueState(raw, now);
+        if (normalised?.changed) {
+          persistNormalisedStoredQueueState(key, normalised.state);
+        }
+      } catch {
+        // Leave an unreadable record untouched rather than risking message loss.
+      }
+    }
+  } catch {
+    // Queue persistence is best-effort when browser storage is unavailable.
+  }
+}
+
 function readStoredQueueState(sessionKey: string): StoredQueueState | null {
   if (typeof window === "undefined") return null;
   try {
-    const raw = window.localStorage.getItem(queueStorageKey(sessionKey));
+    const key = queueStorageKey(sessionKey);
+    const raw = window.localStorage.getItem(key);
     if (!raw) return null;
-    const parsed = JSON.parse(raw) as Partial<StoredQueueState>;
-    if (parsed.version !== QUEUE_STORAGE_VERSION) return null;
-    if (!Array.isArray(parsed.pending)) return null;
-    return {
-      version: QUEUE_STORAGE_VERSION,
-      paused: Boolean(parsed.paused),
-      pending: parsed.pending.filter((entry): entry is StoredPendingQueueItem => {
-        if (!entry || typeof entry.id !== "string") return false;
-        if (entry.kind === "session-settings") {
-          return Boolean(entry.patch) && typeof entry.patch === "object" && !Array.isArray(entry.patch);
-        }
-        return typeof entry.text === "string";
-      }),
-      editingId: typeof parsed.editingId === "string" ? parsed.editingId : null,
-    };
+    const normalised = normaliseStoredQueueState(raw, Date.now());
+    if (!normalised) return null;
+    if (normalised.changed) persistNormalisedStoredQueueState(key, normalised.state);
+    return normalised.state;
   } catch {
     return null;
   }
@@ -2057,6 +2163,19 @@ export function useChatSync(
     _setIsQueuePaused(next);
   }, []);
 
+  const showOptimisticPendingInTimeline = useCallback((pending: PendingSend) => {
+    const preview = pending.preview;
+    if (!preview?.messageId) return;
+    setServerMessages((previous) => {
+      if (previous.some((message) => message.messageId === preview.messageId)) {
+        return previous;
+      }
+      const next = [...previous, preview];
+      lastMsgCountRef.current = next.length;
+      return next;
+    });
+  }, []);
+
   const restoreUnpersistedSend = useCallback((pending: PendingSend, error?: unknown) => {
     const previewId = pending.preview?.messageId;
     if (previewId) {
@@ -2066,7 +2185,12 @@ export function useChatSync(
         return next;
       });
     }
-    const restored = { ...pending, status: undefined, deliveryIssue: undefined };
+    const restored = {
+      ...pending,
+      status: undefined,
+      previewPlacement: undefined,
+      deliveryIssue: undefined,
+    };
     syncPendingSends([
       restored,
       ...pendingSendsRef.current.filter((candidate) => candidate.id !== pending.id),
@@ -2327,6 +2451,7 @@ export function useChatSync(
       }
       return;
     }
+    pruneStoredQueueStates();
     const restored = readStoredQueueState(sessionKey);
     // Restored rows never carry a "delivering" status (it isn't persisted), so
     // a row that was mid-send at reload comes back as a plain queued row and
@@ -4405,7 +4530,7 @@ export function useChatSync(
     // remain hard batch boundaries because they need a fresh turn.
     const batch: PendingSend[] = [];
     for (const pending of pendingSendsRef.current) {
-      if (pending.sessionKey !== activeKey || pending.status === "delivering") {
+      if (pending.sessionKey !== activeKey || isPendingSendInFlight(pending)) {
         continue;
       }
       if (!isPendingSend(pending)) {
@@ -4567,7 +4692,7 @@ export function useChatSync(
       // drop it, or overtake it while idle: the durable transcript row (live push
       // or cursor repair) is the only delivery acknowledgement and then restarts
       // this pump. This also preserves FIFO when a steer became a follow-up turn.
-      if (pendingSendsRef.current.some((p) => p.status === "delivering")) {
+      if (pendingSendsRef.current.some(isPendingSendInFlight)) {
         void syncTranscriptDelta("idle-delivery-reconcile");
         return;
       }
@@ -4621,14 +4746,20 @@ export function useChatSync(
         syncPendingSends(pendingSendsRef.current.filter((pending) => pending.id !== next.id));
         dequeued = true;
       } else {
-        // This row is the browser's durable outbox copy. Keep it visible and
+        // This row is the browser's durable outbox copy. Its placement controls
+        // whether it appears in the timeline or delivery panel, but it remains
         // persisted until a sequenced transcript row acknowledges the same
-        // client ID. Removing it before the RPC completed created a loss
-        // window when the gateway or page restarted between dequeue and
-        // transcript persistence.
+        // client ID. Removing it before the RPC completed created a loss window
+        // when the gateway or page restarted between dequeue and persistence.
         syncPendingSends(pendingSendsRef.current.map((pending) =>
-          pending.id === next.id
-            ? { ...pending, status: "delivering" as const, deliveryIssue: undefined }
+          pending.id === next.id && isPendingSend(pending)
+            ? {
+                ...pending,
+                status: pending.previewPlacement === "timeline"
+                  ? "sending" as const
+                  : "delivering" as const,
+                deliveryIssue: undefined,
+              }
             : pending,
         ));
         await performSendMessageNow(next);
@@ -4676,22 +4807,33 @@ export function useChatSync(
     if (preview) {
       preview.messageId = `client:${pendingId}`;
     }
+    const showInTimeline =
+      gateway.status === "connected" &&
+      !isRunningRef.current &&
+      !getActiveAutoContinuationPending() &&
+      !pendingSendsRef.current.some(isPendingSend);
+    const pending: PendingSend = {
+      kind: "message",
+      id: pendingId,
+      createdAt: Date.now(),
+      // Bind to the session it was composed in (#119): flush paths send to
+      // THIS key, never to whatever chat is active when the queue drains.
+      sessionKey: key,
+      text,
+      extraSystemPrompt,
+      attachments,
+      displayText,
+      suppressPreview: options?.suppressPreview,
+      sessionOverrides: options?.sessionOverrides,
+      preview,
+      previewPlacement: showInTimeline ? "timeline" : undefined,
+    };
+    if (showInTimeline) {
+      showOptimisticPendingInTimeline(pending);
+    }
     syncPendingSends([
       ...pendingSendsRef.current,
-      {
-        kind: "message",
-        id: pendingId,
-        // Bind to the session it was composed in (#119): flush paths send to
-        // THIS key, never to whatever chat is active when the queue drains.
-        sessionKey: key,
-        text,
-        extraSystemPrompt,
-        attachments,
-        displayText,
-        suppressPreview: options?.suppressPreview,
-        sessionOverrides: options?.sessionOverrides,
-        preview,
-      },
+      pending,
     ]);
     chatDebug.log(
       "ui",
@@ -4712,7 +4854,14 @@ export function useChatSync(
     // want this message (and the parked ones it rides with) delivered now.
     if (isQueuePausedRef.current) setQueuePaused(false);
     await pumpSendQueue();
-  }, [pumpSendQueue, syncPendingSends, setQueuePaused]);
+  }, [
+    gateway.status,
+    getActiveAutoContinuationPending,
+    pumpSendQueue,
+    showOptimisticPendingInTimeline,
+    syncPendingSends,
+    setQueuePaused,
+  ]);
 
   const enqueueSessionSettingsChange = useCallback((patch: Record<string, unknown>): boolean => {
     const key = sessionKeyRef.current;
@@ -4732,13 +4881,15 @@ export function useChatSync(
   // A delivering row without a delivery issue was already accepted into the
   // running turn and cannot be retracted. A "Next turn" row is still pending in
   // the server follow-up queue and can be cancelled by its stable run id.
-  const isDelivering = (id: string) =>
-    pendingSendsRef.current.find((pending) => pending.id === id)?.status === "delivering";
+  const isInFlight = (id: string) => {
+    const pending = pendingSendsRef.current.find((candidate) => candidate.id === id);
+    return pending ? isPendingSendInFlight(pending) : false;
+  };
 
   const removeQueuedMessage = useCallback((id: string) => {
     const item = pendingSendsRef.current.find((pending) => pending.id === id);
     if (!item || !isPendingSend(item)) return;
-    if (isDelivering(id)) {
+    if (isInFlight(id)) {
       if (!item.deliveryIssue) return;
       void gateway.request("chat.abort", {
         sessionKey: item.sessionKey,
@@ -4765,7 +4916,7 @@ export function useChatSync(
   }, [gateway, syncPendingSends]);
 
   const updateQueuedMessage = useCallback((id: string, text: string, displayText?: string) => {
-    if (!id || isDelivering(id)) return;
+    if (!id || isInFlight(id)) return;
     syncPendingSends(
       pendingSendsRef.current.map((pending) => {
         if (pending.id !== id || !isPendingSend(pending)) return pending;
@@ -4778,7 +4929,7 @@ export function useChatSync(
 
   const moveQueuedMessage = useCallback((id: string, targetId: string) => {
     if (!id || !targetId || id === targetId) return;
-    if (isDelivering(id) || isDelivering(targetId)) return;
+    if (isInFlight(id) || isInFlight(targetId)) return;
     const next = [...pendingSendsRef.current];
     const fromIndex = next.findIndex((pending) => pending.id === id);
     const toIndex = next.findIndex((pending) => pending.id === targetId);
@@ -4800,14 +4951,14 @@ export function useChatSync(
     // Keep in-flight messages and settings boundaries. The trash action clears
     // editable queued messages without silently cancelling a picker change.
     syncPendingSends(pendingSendsRef.current.filter((pending) =>
-      pending.status === "delivering" || pending.kind === "session-settings",
+      isPendingSendInFlight(pending) || pending.kind === "session-settings",
     ));
     setEditingQueuedId(null);
   }, [syncPendingSends, setEditingQueuedId]);
 
   const startEditingQueued = useCallback((id: string) => {
     const item = pendingSendsRef.current.find((pending) => pending.id === id);
-    if (!item || !isPendingSend(item) || isDelivering(id)) return;
+    if (!item || !isPendingSend(item) || isInFlight(id)) return;
     setEditingQueuedId(id);
   }, [setEditingQueuedId]);
 
@@ -4834,7 +4985,7 @@ export function useChatSync(
 
   const sendNowFromQueue = useCallback(async (id: string) => {
     const item = pendingSendsRef.current.find((p) => p.id === id);
-    if (!item || !isPendingSend(item) || item.status === "delivering") return;
+    if (!item || !isPendingSend(item) || isPendingSendInFlight(item)) return;
     // Origin-bound (#119): "send now" delivers to the chat the message was
     // composed in. A foreign item (stale queue during a chat switch) is
     // re-homed to its origin's stored queue rather than sent anywhere.
@@ -4845,13 +4996,17 @@ export function useChatSync(
       rehomePendingToOrigin(item);
       return;
     }
-    // Keep the row as the browser's durable outbox copy until the sequenced
-    // transcript record with this client ID arrives. This avoids both
-    // duplicate optimistic chat rows and any loss window before persistence.
+    // Move the preview into the timeline while retaining the same hidden
+    // browser outbox row until the sequenced transcript record arrives.
+    const sendingItem: PendingSend = {
+      ...item,
+      status: "sending",
+      previewPlacement: "timeline",
+      deliveryIssue: undefined,
+    };
+    showOptimisticPendingInTimeline(sendingItem);
     syncPendingSends(pendingSendsRef.current.map((pending) =>
-      pending.id === id
-        ? { ...pending, status: "delivering" as const, deliveryIssue: undefined }
-        : pending,
+      pending.id === id ? sendingItem : pending,
     ));
     // Fire the RPC. The server appends it to the transcript.
     const gatewayAttachments = item.attachments
@@ -4898,6 +5053,7 @@ export function useChatSync(
     options?.agentId,
     restoreUnpersistedSend,
     sendSlashCommand,
+    showOptimisticPendingInTimeline,
     syncTranscriptDelta,
   ]);
 
@@ -5114,7 +5270,7 @@ export function useChatSync(
           status: pending.status === "applying" ? "applying" : undefined,
         }];
       }
-      if (!pending.preview) return [];
+      if (!pending.preview || pending.previewPlacement === "timeline") return [];
       return [{
         kind: pending.kind,
         id: pending.id,
