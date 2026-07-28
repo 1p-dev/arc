@@ -41,6 +41,7 @@ vi.mock("../infra/exec-obfuscation-detect.js", () => ({
 let callGatewayTool: typeof import("./tools/gateway.js").callGatewayTool;
 let createExecTool: typeof import("./bash-tools.exec.js").createExecTool;
 let processGatewayAllowlist: typeof import("./bash-tools.exec-host-gateway.js").processGatewayAllowlist;
+let sendExecApprovalFollowup: typeof import("./bash-tools.exec-approval-followup.js").sendExecApprovalFollowup;
 let detectCommandObfuscation: typeof import("../infra/exec-obfuscation-detect.js").detectCommandObfuscation;
 
 async function loadExecApprovalModules() {
@@ -48,6 +49,7 @@ async function loadExecApprovalModules() {
   ({ callGatewayTool } = await import("./tools/gateway.js"));
   ({ createExecTool } = await import("./bash-tools.exec.js"));
   ({ processGatewayAllowlist } = await import("./bash-tools.exec-host-gateway.js"));
+  ({ sendExecApprovalFollowup } = await import("./bash-tools.exec-approval-followup.js"));
   ({ detectCommandObfuscation } = await import("../infra/exec-obfuscation-detect.js"));
 }
 
@@ -455,7 +457,7 @@ describe("exec approvals", () => {
             command: "echo ok",
           }),
         }),
-        delivery: expect.objectContaining({ deliver: true }),
+        delivery: expect.objectContaining({ deliver: false }),
       }),
     );
     const delivered = sessionInputMocks.deliver.mock.calls[0]?.[0] as
@@ -465,6 +467,32 @@ describe("exec approvals", () => {
     expect(input?.text).not.toContain("gateway id=");
     expect(input?.text).not.toContain("session=");
     expect(input?.text).toContain("Do not run it again");
+  });
+
+  it("delivers an approved exec follow-up only when an external route is explicit", async () => {
+    await sendExecApprovalFollowup({
+      approvalId: "approval-external",
+      command: "echo ok",
+      host: "gateway",
+      sessionKey: "agent:main:main",
+      turnSourceChannel: "telegram",
+      turnSourceTo: "configured-recipient",
+      turnSourceAccountId: "default",
+      turnSourceThreadId: "thread-1",
+      result: { status: "completed", exitCode: 0, output: "ok" },
+    });
+
+    expect(sessionInputMocks.deliver).toHaveBeenCalledWith(
+      expect.objectContaining({
+        delivery: {
+          deliver: true,
+          channel: "telegram",
+          to: "configured-recipient",
+          accountId: "default",
+          threadId: "thread-1",
+        },
+      }),
+    );
   });
 
   it("keeps secure vault execution in-band after command approval", async () => {

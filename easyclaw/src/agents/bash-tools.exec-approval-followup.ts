@@ -92,6 +92,7 @@ export async function sendExecApprovalFollowup(
 
   const result = params.result;
   const event = result.status;
+  const hasExternalDelivery = Boolean(channel && to);
   const runtime = createPluginRuntime({ allowGatewaySessionInputBinding: true });
   await runtime.sessionInput.deliver({
     sessionKey,
@@ -118,8 +119,8 @@ export async function sendExecApprovalFollowup(
       },
     },
     delivery: {
-      deliver: true,
-      ...(channel && to
+      deliver: hasExternalDelivery,
+      ...(hasExternalDelivery && channel && to
         ? {
             channel: channel as GatewayMessageChannel,
             to,
