@@ -89,6 +89,16 @@ async function deliverStatus(
           adapter: GOOGLE_WORKSPACE_ADAPTER_ID,
           provider: "Google Workspace",
           status,
+          ...(connected
+            ? {
+                connectionRef: {
+                  source: "connection",
+                  provider: "easy",
+                  adapter: GOOGLE_WORKSPACE_ADAPTER_ID,
+                  id: intent.credentialItemId,
+                },
+              }
+            : {}),
           ...(intent.accountHint ? { accountEmail: intent.accountHint } : {}),
           services: options.services,
           ...(!connected && intent.errorCode ? { errorCode: intent.errorCode } : {}),

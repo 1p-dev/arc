@@ -491,6 +491,12 @@ describe("gateway-owned Google Workspace connection journey", () => {
           adapter: "google-workspace",
           provider: "Google Workspace",
           status: "connected",
+          connectionRef: {
+            source: "connection",
+            provider: "easy",
+            adapter: "google-workspace",
+            id: item.id,
+          },
           accountEmail: "workspace-admin@example.test", // pii-ok: reserved test domain
           services: ["calendar", "drive"],
         },

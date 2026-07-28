@@ -28,6 +28,7 @@ import {
 } from "./flowRuntimeLocalBridge.js";
 import {
   FLOWDOWN_VAULT_BINDINGS_ENV,
+  configureFlowConnectionRuntime,
   getFlowVaultInvocationBinding,
   instantiateAgentFlowArtifact,
   parseFlowVaultBindingDefinitions,
@@ -195,6 +196,8 @@ export interface FlowRuntimeCredentialExecutorInput {
   /** Trusted gateway memory only. Never return or log this capability. */
   capability: string;
   sessionId: string;
+  /** Mirrors the approved broker binding width so FIFO admission never exceeds it. */
+  maxConcurrentRequests: number;
   request: Record<string, unknown>;
 }
 
@@ -226,6 +229,7 @@ export function executeInstalledFlowRuntimeCredentialRequest(
 
 export function registerFlowRuntimeGateway(api: OpenClawPluginApi): void {
   _gatewayApi = api;
+  configureFlowConnectionRuntime(api.runtime.connections);
   const handlers = createFlowRuntimeHandlers(api);
   for (const [method, handler] of handlers) {
     register(api, method, handler);
@@ -802,6 +806,7 @@ export function createFlowRuntimeHandlers(
       runtimeIdentity: binding.runtimeIdentity,
       capability: binding.capability,
       sessionId: binding.session.id,
+      maxConcurrentRequests: binding.maxConcurrentRequests,
       request,
     });
   };

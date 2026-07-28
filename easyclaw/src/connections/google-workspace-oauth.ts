@@ -197,18 +197,21 @@ function isGoogleApiHost(host: string): boolean {
 
 function validateProjectionBinding(input: GoogleWorkspaceMaterialProjectionInput): void {
   const policy = input.binding.policy;
+  const proxyTransport = policy.protocol === "http" && policy.transport === "proxy";
+  const structuredTransport = policy.protocol === "http" && policy.transport === "structured";
   if (
     input.session.consumer !== GOOGLE_WORKSPACE_BROKER_CONSUMER ||
     input.context.consumer !== GOOGLE_WORKSPACE_BROKER_CONSUMER ||
     policy.protocol !== "http" ||
-    policy.transport !== "proxy" ||
+    (!proxyTransport && !structuredTransport) ||
     policy.scheme !== "https" ||
     policy.port !== 443 ||
     !isGoogleApiHost(policy.host) ||
     policy.injection.type !== "bearer" ||
     (policy.injection.header !== undefined &&
       policy.injection.header.toLowerCase() !== "authorization") ||
-    !policy.envAliases.includes(GOOGLE_WORKSPACE_TOKEN_ENV) ||
+    (proxyTransport && !policy.envAliases.includes(GOOGLE_WORKSPACE_TOKEN_ENV)) ||
+    (structuredTransport && policy.envAliases.length > 0) ||
     policy.pathPrefixes.length === 0 ||
     policy.pathPrefixes.some((prefix) => prefix === "/") ||
     policy.allowPrivateNetwork
@@ -281,11 +284,13 @@ export class GoogleWorkspaceAccessTokenProjector {
       throw new Error("Google Workspace OAuth material requires the Google Workspace consumer");
     }
     validateProjectionBinding(input);
-    return (await this.projectBundle({
-      material: input.material,
-      itemId: input.session.itemId,
-      itemVersion: input.session.itemVersion,
-    })).token;
+    return (
+      await this.projectBundle({
+        material: input.material,
+        itemId: input.session.itemId,
+        itemVersion: input.session.itemVersion,
+      })
+    ).token;
   }
 
   /** Trusted connection-service path. Callers must already have resolved Vault integration access. */

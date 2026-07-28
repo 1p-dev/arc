@@ -522,6 +522,7 @@ function createFlowProviderBridgeHandlers(api: OpenClawPluginApi): Map<string, (
       runtimeIdentity: binding.runtimeIdentity,
       capability: binding.capability,
       sessionId: binding.session.id,
+      maxConcurrentRequests: binding.maxConcurrentRequests,
       request,
     });
   };

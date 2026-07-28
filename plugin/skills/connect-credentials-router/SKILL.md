@@ -13,7 +13,7 @@ disable-model-invocation: true
 
 # Connect & Credentials Router
 
-A thin map for "connect / hook up / authenticate / store a key / add my secret." Route by the **shape** of the credential, not the service name. Load the named skill with `skills_load` and stop here; this router holds none of their steps.
+A thin map for "connect / hook up / authenticate / store a key / add my secret." Start named business connections with the gateway-owned `connections` catalogue. It publishes the adapter's staged `user_prompt` forms and capabilities, so a new service normally adds an adapter manifest rather than another agent tool. Load the named walkthrough skill when the catalogue adapter points to one.
 
 ## The rule that fixes the common failure
 
@@ -27,9 +27,9 @@ A thin map for "connect / hook up / authenticate / store a key / add my secret."
 | Connect an email inbox | `email-connect` (comms-router owns "connect my email"; defer to it) |
 | Connect WhatsApp | `whatsapp-connect` |
 | Connect a cloud DRIVE so its folders sync into a workspace -- Google Drive / Dropbox / OneDrive / Box file sync ("sync my Drive folder", "attach Dropbox to my workspace") | `cloud-drives` |
-| Connect Google APIs (Sheets / Docs / Calendar / Gmail read -- programmatic API access; for Drive folder SYNC into a workspace use `cloud-drives`) | `google-workspace` |
+| Connect Google APIs (Sheets / Docs / Calendar / Gmail read -- programmatic API access; for Drive folder SYNC into a workspace use `cloud-drives`) | Call `connections` `catalogue` for `google-workspace`, then load `google-workspace` for its provider walkthrough |
 | Connect X / Twitter | `xurl` |
-| Connect any other named service (Notion, Slack, GitHub, …) | that service's own skill (it carries its key setup) |
+| Connect any other named business service | Call `connections` `catalogue` first. If an adapter exists, render its returned setup steps and load its walkthrough skill when named. If no adapter exists, load the service skill when available; otherwise use the bare-secret route and an exact Vault use policy. Do not invent a new tool. |
 | Connect or authenticate an MCP server | `mcporter` |
 | A model-provider key | `models-providers` |
 | Read a secret from the operator's external 1Password vault | `1password` |
@@ -37,5 +37,5 @@ A thin map for "connect / hook up / authenticate / store a key / add my secret."
 
 ## Two things to get right
 
-- **One durable store** (see `nano-agent-security`): new long-lived credentials and secure notes live in the encrypted vault. Use each service's connector when one exists because it creates the correct native reference and minimum grant. Use a `user_prompt` secret field with `persist` for a bare secret. Load `vault-router` for agent use or an existing legacy source.
+- **One durable store** (see `nano-agent-security`): new long-lived credentials and secure notes live in the encrypted vault. A catalogue adapter returns a stable connection reference while Vault retains the credential material and exact use grants. Render the adapter's staged forms unchanged. Use a `user_prompt` secret field with `persist` for a bare secret. Load `vault-router` for agent use or an existing legacy source.
 - **"Provider" is overloaded.** Model-provider keys -> `models-providers`. Flowdown *trigger* sources -> `provider-setup` (an event source, **not** a credential). Config credential sources -> `config-secrets`. Never send a model key into trigger setup.

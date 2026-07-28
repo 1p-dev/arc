@@ -13,13 +13,21 @@ metadata:
 
 ## Credentials
 
-Artifacts never read credential files, raw key environment variables, vault values or gateway tokens. Declare each integration in `manifest.bindings.credentials` with an approved opaque broker binding:
+Artifacts never read credential files, raw key environment variables, vault values or gateway tokens. When the integration exists in the `connections` catalogue, declare the connected account and required capability with its stable, non-secret connection reference:
+
+```json
+{ "credentials": [{ "name": "calendar", "connectionRef": { "source": "connection", "provider": "easy", "adapter": "google-workspace", "id": "connected-account-id" }, "capability": "calendar", "access": "readwrite" }] }
+```
+
+The gateway translates that semantic declaration into an exact Vault destination policy and approved broker binding when the run starts. If approval is required, the run returns the pending request ID clearly; approve it and start the flow again. Do not replace the connection with a copied access token.
+
+For a long-tail service without a connection adapter, declare an approved opaque broker binding directly:
 
 ```json
 { "credentials": [{ "name": "zendesk", "bindingId": "binding_…", "consumer": "flowdown:zendesk", "purpose": "create ticket notes" }] }
 ```
 
-Find the item with `oc_vault`, then use its `request` action with the exact structured HTTP policy needed by the flow. An existing durable use grant creates the binding immediately. Missing use returns one pending access request; retry after it is approved in the Vault UI. There is no Main approval step.
+Find the item with `oc_vault`, then use its `request` action with the exact structured HTTP policy needed by the flow. An existing durable use grant creates the binding immediately. Missing use returns one pending access request; retry after it is approved in the Vault UI. Do not create a new agent tool for each business connection.
 
 Use the named binding only through the runtime. The broker injects authentication and enforces its destination, method and path policy:
 
@@ -33,6 +41,8 @@ await rt.credentials.release("zendesk");
 ```
 
 `request` is an equivalent structured HTTP verb. Never set `Authorization`, `x-api-key` or similar headers. Do not access `process.env` for credentials, spread it into a child process, or resolve a vault item directly.
+
+Parallel calls through the same binding are safe. The runtime admits them through a bounded FIFO queue whose width matches the approved Vault concurrency, so `Promise.all` does not lose a request merely because the default width is one. The queue does not bypass request-count or rate limits, and it does not wait forever. Release a binding only after all of its queued calls have settled.
 
 New artifacts use `rt.credentials`. `rt.vault` remains the compatibility alias for already-built safe artifacts.
 

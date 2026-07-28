@@ -89,6 +89,10 @@ export default defineConfig({
         replacement: resolve(__dirname, "../easyclaw/src/plugin-sdk/temp-path.ts"),
       },
       {
+        find: /^openclaw\/plugin-sdk\/state-paths$/,
+        replacement: resolve(__dirname, "../easyclaw/src/plugin-sdk/state-paths.ts"),
+      },
+      {
         find: /^openclaw\/plugin-sdk$/,
         replacement: resolve(__dirname, "../easyclaw/dist/plugin-sdk/index.js"),
       },

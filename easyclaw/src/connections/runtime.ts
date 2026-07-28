@@ -1,14 +1,15 @@
-import type { GoogleWorkspaceConnectionAdapterDependencies } from "./google-workspace.js";
-import { createConnectionService, type ConnectionService } from "./service.js";
+import {
+  createConnectionService,
+  type ConnectionService,
+  type ConnectionServiceDependencies,
+} from "./service.js";
 import type { ConnectionRuntime } from "./types.js";
 
 type ConnectionRuntimeLogger = {
   warn(message: string): void;
 };
 
-type ConnectionServiceFactory = (
-  dependencies: GoogleWorkspaceConnectionAdapterDependencies,
-) => ConnectionService;
+type ConnectionServiceFactory = (dependencies: ConnectionServiceDependencies) => ConnectionService;
 
 let gatewayConnectionRuntime: ConnectionRuntime | undefined;
 
@@ -23,7 +24,7 @@ export function clearGatewayConnectionRuntime(expected?: ConnectionRuntime): voi
 }
 
 export function initializeGatewayConnectionService(input: {
-  dependencies: GoogleWorkspaceConnectionAdapterDependencies;
+  dependencies: ConnectionServiceDependencies;
   logger?: ConnectionRuntimeLogger;
   createService?: ConnectionServiceFactory;
 }): ConnectionService | null {

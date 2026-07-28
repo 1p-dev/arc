@@ -1,0 +1,321 @@
+import { describe, expect, it, vi } from "vitest";
+import { VaultAccessDeniedError } from "../vault/service.js";
+import {
+  GoogleWorkspaceAccessTokenProjector,
+  serializeGoogleWorkspaceOAuthBundle,
+} from "./google-workspace-oauth.js";
+import { createConnectionService } from "./service.js";
+
+function connectedGoogleItem() {
+  return {
+    id: "google-account-1",
+    status: "active",
+    kind: "oauth-bundle",
+    tags: ["google-workspace"],
+    provenance: { provider: "google-workspace" },
+  };
+}
+
+describe("generic connection service", () => {
+  it("publishes staged user_prompt forms from the adapter catalogue", async () => {
+    const service = createConnectionService({
+      callbackUrl: "https://tenant.example.test/connections/google-workspace/callback",
+      deliver: vi.fn(),
+      store: {} as any,
+      service: {} as any,
+    });
+
+    await expect(service.runtime.catalogue()).resolves.toEqual([
+      expect.objectContaining({
+        id: "google-workspace",
+        setup: {
+          steps: [
+            expect.objectContaining({ id: "options", stage: "options" }),
+            expect.objectContaining({ id: "credentials", stage: "credentials" }),
+          ],
+        },
+      }),
+    ]);
+  });
+
+  it("turns a connection capability into an exact pending Vault use request", async () => {
+    const checkItemAccess = vi.fn(async () => ({
+      allowed: false,
+      item: connectedGoogleItem(),
+    }));
+    const requestUse = vi.fn(async () => ({
+      status: "pending" as const,
+      request: { id: "request-1" },
+    }));
+    const service = createConnectionService({
+      callbackUrl: "https://tenant.example.test/connections/google-workspace/callback",
+      deliver: vi.fn(),
+      store: {} as any,
+      service: {
+        checkItemAccess,
+        requestUse,
+        resolveForIntegration: vi.fn(async () =>
+          serializeGoogleWorkspaceOAuthBundle({
+            clientId: "client-id",
+            clientSecret: "client-secret", // secret-scan-ok: fixture
+            refreshToken: "refresh-token", // secret-scan-ok: fixture
+            scopes: ["https://www.googleapis.com/auth/calendar"],
+          }),
+        ),
+      } as any,
+    });
+
+    await expect(
+      service.runtime.prepareUse({
+        connectionRef: {
+          source: "connection",
+          provider: "easy",
+          adapter: "google-workspace",
+          id: "google-account-1",
+        },
+        capability: "calendar",
+        access: "readwrite",
+        caller: {
+          agentId: "main",
+          sessionKey: "agent:main:chat-1",
+          projectId: "project-1",
+        },
+      }),
+    ).resolves.toEqual({
+      status: "approval_required",
+      connectionRef: {
+        source: "connection",
+        provider: "easy",
+        adapter: "google-workspace",
+        id: "google-account-1",
+      },
+      requestId: "request-1",
+      consumer: "google-workspace",
+      purpose: "use Google Calendar read/write from Flowdown",
+    });
+    expect(requestUse).toHaveBeenCalledWith(
+      expect.objectContaining({
+        principalId: "main",
+        projectId: "project-1",
+        consumer: "google-workspace",
+      }),
+      expect.objectContaining({
+        itemId: "google-account-1",
+        policy: expect.objectContaining({
+          protocol: "http",
+          transport: "structured",
+          host: "www.googleapis.com",
+          methods: ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"],
+          pathPrefixes: ["/calendar/v3/"],
+        }),
+        limits: { maxConcurrentRequests: 1 },
+      }),
+    );
+  });
+
+  it("refreshes Google OAuth material for a structured Flowdown binding", async () => {
+    const material = serializeGoogleWorkspaceOAuthBundle({
+      clientId: "client-id", // secret-scan-ok: fixture
+      clientSecret: "client-secret", // secret-scan-ok: fixture
+      refreshToken: "refresh-token", // secret-scan-ok: fixture
+      scopes: ["https://www.googleapis.com/auth/calendar"],
+    });
+    const projector = new GoogleWorkspaceAccessTokenProjector({
+      fetch: vi.fn(
+        async () =>
+          new Response(
+            JSON.stringify({
+              access_token: "short-lived-token", // secret-scan-ok: fixture
+              expires_in: 3_600,
+              token_type: "Bearer",
+            }),
+            { status: 200 },
+          ),
+      ),
+    });
+
+    const token = await projector.project({
+      material,
+      binding: {
+        consumer: "google-workspace",
+        policy: {
+          protocol: "http",
+          transport: "structured",
+          scheme: "https",
+          host: "www.googleapis.com",
+          port: 443,
+          methods: ["GET"],
+          pathPrefixes: ["/calendar/v3/"],
+          injection: { type: "bearer" },
+          envAliases: [],
+          allowPrivateNetwork: false,
+          allowSameOriginRedirects: false,
+          maxRequestBytes: 1024,
+          maxResponseBytes: 1024,
+          responseMode: "full",
+        },
+      },
+      session: {
+        consumer: "google-workspace",
+        itemId: "google-account-1",
+        itemVersion: 1,
+      },
+      context: { consumer: "google-workspace" },
+    } as any);
+
+    expect(token.toString("utf8")).toBe("short-lived-token"); // secret-scan-ok: fixture
+    token.fill(0);
+    material.fill(0);
+    projector.clear();
+  });
+
+  it("refuses a capability that the connected Google OAuth scopes did not grant", async () => {
+    const requestUse = vi.fn();
+    const service = createConnectionService({
+      callbackUrl: "https://tenant.example.test/connections/google-workspace/callback",
+      deliver: vi.fn(),
+      store: {} as any,
+      service: {
+        checkItemAccess: vi.fn(async () => ({
+          allowed: true,
+          item: connectedGoogleItem(),
+        })),
+        resolveForIntegration: vi.fn(async () =>
+          serializeGoogleWorkspaceOAuthBundle({
+            clientId: "client-id",
+            clientSecret: "client-secret", // secret-scan-ok: fixture
+            refreshToken: "refresh-token", // secret-scan-ok: fixture
+            scopes: ["https://www.googleapis.com/auth/calendar"],
+          }),
+        ),
+        requestUse,
+      } as any,
+    });
+
+    await expect(
+      service.runtime.prepareUse({
+        connectionRef: {
+          source: "connection",
+          provider: "easy",
+          adapter: "google-workspace",
+          id: "google-account-1",
+        },
+        capability: "gmail",
+        access: "readonly",
+        caller: {
+          agentId: "flow:workspace:mail",
+          sessionKey: "flow-run:run-1",
+          projectId: "project-1",
+        },
+      }),
+    ).rejects.toThrow(/Gmail read-only access was not granted/u);
+    expect(requestUse).not.toHaveBeenCalled();
+  });
+
+  it("backfills discover-only access for an existing connection in the same project", async () => {
+    const checkItemAccess = vi
+      .fn()
+      .mockRejectedValueOnce(new VaultAccessDeniedError())
+      .mockResolvedValueOnce({ allowed: false, item: connectedGoogleItem() });
+    const grantItem = vi.fn(async () => ({}));
+    const service = createConnectionService({
+      callbackUrl: "https://tenant.example.test/connections/google-workspace/callback",
+      deliver: vi.fn(),
+      store: {} as any,
+      service: {
+        checkItemAccess,
+        getManagedItem: vi.fn(async () => ({
+          ...connectedGoogleItem(),
+          projectId: "project-1",
+          metadata: {
+            kind: "oauth-bundle",
+            tags: ["google-workspace"],
+            provenance: { provider: "google-workspace" },
+          },
+        })),
+        listItemGrants: vi.fn(async () => []),
+        grantItem,
+        resolveForIntegration: vi.fn(async () =>
+          serializeGoogleWorkspaceOAuthBundle({
+            clientId: "client-id",
+            clientSecret: "client-secret", // secret-scan-ok: fixture
+            refreshToken: "refresh-token", // secret-scan-ok: fixture
+            scopes: ["https://www.googleapis.com/auth/calendar"],
+          }),
+        ),
+        requestUse: vi.fn(async () => ({
+          status: "pending",
+          request: { id: "request-1" },
+        })),
+      } as any,
+    });
+
+    await service.runtime.prepareUse({
+      connectionRef: {
+        source: "connection",
+        provider: "easy",
+        adapter: "google-workspace",
+        id: "google-account-1",
+      },
+      capability: "calendar",
+      caller: {
+        agentId: "flow:workspace:calendar",
+        sessionKey: "flow-run:run-1",
+        projectId: "project-1",
+      },
+    });
+
+    expect(grantItem).toHaveBeenCalledWith(
+      expect.objectContaining({ principalType: "operator", projectId: "project-1" }),
+      {
+        itemId: "google-account-1",
+        principalType: "project",
+        principalId: "project-1",
+        projectId: "project-1",
+        actions: ["discover"],
+      },
+    );
+  });
+
+  it("does not expose a connection owned by another project", async () => {
+    const grantItem = vi.fn();
+    const service = createConnectionService({
+      callbackUrl: "https://tenant.example.test/connections/google-workspace/callback",
+      deliver: vi.fn(),
+      store: {} as any,
+      service: {
+        checkItemAccess: vi.fn(async () => {
+          throw new VaultAccessDeniedError();
+        }),
+        getManagedItem: vi.fn(async () => ({
+          ...connectedGoogleItem(),
+          projectId: "another-project",
+          metadata: {
+            kind: "oauth-bundle",
+            tags: ["google-workspace"],
+            provenance: { provider: "google-workspace" },
+          },
+        })),
+        grantItem,
+      } as any,
+    });
+
+    await expect(
+      service.runtime.prepareUse({
+        connectionRef: {
+          source: "connection",
+          provider: "easy",
+          adapter: "google-workspace",
+          id: "google-account-1",
+        },
+        capability: "calendar",
+        caller: {
+          agentId: "flow:workspace:calendar",
+          sessionKey: "flow-run:run-1",
+          projectId: "project-1",
+        },
+      }),
+    ).rejects.toBeInstanceOf(VaultAccessDeniedError);
+    expect(grantItem).not.toHaveBeenCalled();
+  });
+});

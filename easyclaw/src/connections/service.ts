@@ -1,13 +1,25 @@
+import { getVaultService } from "../vault/runtime.js";
+import { VaultAccessDeniedError, type VaultService } from "../vault/service.js";
+import type { VaultAuthorizationContext } from "../vault/types.js";
+import { resolveEasyTestServiceReceiverUrl } from "./easy-test-service-oauth.js";
+import { createEasyTestServiceConnectionAdapter } from "./easy-test-service.js";
+import type { EasyTestServiceConnectionAdapterDependencies } from "./easy-test-service.js";
 import { createGoogleWorkspaceConnectionAdapter } from "./google-workspace.js";
 import type { GoogleWorkspaceConnectionAdapterDependencies } from "./google-workspace.js";
 import type {
   ConnectionAdapter,
+  ConnectionCallerContext,
+  ConnectionRef,
   ConnectionOAuthCallbackInput,
   ConnectionOAuthCallbackResult,
   ConnectionRuntime,
 } from "./types.js";
 
 export type ConnectionService = ReturnType<typeof createConnectionService>;
+export type ConnectionServiceDependencies = GoogleWorkspaceConnectionAdapterDependencies &
+  EasyTestServiceConnectionAdapterDependencies & {
+    additionalAdapters?: readonly ConnectionAdapter[];
+  };
 
 function adapterName(value: string): string {
   const normalized = value.trim().toLowerCase();
@@ -17,9 +29,118 @@ function adapterName(value: string): string {
   return normalized;
 }
 
-export function createConnectionService(
-  dependencies: GoogleWorkspaceConnectionAdapterDependencies,
-) {
+function connectionRef(value: ConnectionRef): ConnectionRef {
+  if (
+    value?.source !== "connection" ||
+    value.provider !== "easy" ||
+    typeof value.adapter !== "string" ||
+    typeof value.id !== "string" ||
+    !value.id.trim() ||
+    value.id.trim().length > 200
+  ) {
+    throw new Error("connection reference is invalid");
+  }
+  return {
+    source: "connection",
+    provider: "easy",
+    adapter: adapterName(value.adapter),
+    id: value.id.trim(),
+  };
+}
+
+function agentContext(
+  caller: ConnectionCallerContext,
+  consumer: string,
+  purpose: string,
+): VaultAuthorizationContext {
+  const agentId = caller.agentId?.trim();
+  const sessionKey = caller.sessionKey?.trim();
+  if (!agentId || !sessionKey) {
+    throw new Error("a current agent and session are required to prepare connection use");
+  }
+  return {
+    principalType: "agent",
+    principalId: agentId,
+    agentId,
+    projectId: caller.projectId?.trim() || undefined,
+    sessionKey,
+    consumer,
+    purpose,
+    mainAgent: agentId === "main",
+    sandboxed: false,
+    passthrough: false,
+  };
+}
+
+async function discoverConnectionItem(params: {
+  vault: VaultService;
+  adapter: ConnectionAdapter;
+  ref: ConnectionRef;
+  caller: ConnectionCallerContext;
+  context: VaultAuthorizationContext;
+}) {
+  try {
+    return await params.vault.checkItemAccess(params.context, {
+      itemId: params.ref.id,
+      mode: "use",
+    });
+  } catch (error) {
+    const projectId = params.caller.projectId?.trim();
+    if (!(error instanceof VaultAccessDeniedError) || !projectId) throw error;
+    try {
+      const management: VaultAuthorizationContext = {
+        principalType: "operator",
+        principalId: "connections",
+        projectId,
+        consumer: "connections",
+        purpose: "maintain project discovery for a connected account",
+        operator: true,
+      };
+      const item = await params.vault.getManagedItem(management, params.ref.id);
+      if (
+        item.projectId !== projectId ||
+        !params.adapter.acceptsConnectionItem({
+          id: item.id,
+          projectId: item.projectId,
+          status: item.status,
+          kind: item.metadata.kind,
+          tags: item.metadata.tags,
+          currentVersion: item.currentVersion,
+          provenance: item.metadata.provenance,
+        })
+      ) {
+        throw error;
+      }
+      const grants = await params.vault.listItemGrants(management, item.id);
+      const discoverable = grants.some(
+        (grant) =>
+          grant.effect === "allow" &&
+          grant.principalType === "project" &&
+          grant.principalId === projectId &&
+          grant.projectId === projectId &&
+          grant.actions.includes("discover") &&
+          (grant.expiresAt === undefined || grant.expiresAt > Date.now()),
+      );
+      if (!discoverable) {
+        await params.vault.grantItem(management, {
+          itemId: item.id,
+          principalType: "project",
+          principalId: projectId,
+          projectId,
+          actions: ["discover"],
+        });
+      }
+      return await params.vault.checkItemAccess(params.context, {
+        itemId: params.ref.id,
+        mode: "use",
+      });
+    } catch {
+      throw error;
+    }
+  }
+}
+
+export function createConnectionService(dependencies: ConnectionServiceDependencies) {
   const adapters = new Map<string, ConnectionAdapter>();
   const register = (adapter: ConnectionAdapter): void => {
     const id = adapterName(adapter.id);
@@ -28,6 +149,10 @@ export function createConnectionService(
   };
   const googleWorkspace = createGoogleWorkspaceConnectionAdapter(dependencies);
   register(googleWorkspace);
+  if (resolveEasyTestServiceReceiverUrl(dependencies.env ?? process.env)) {
+    register(createEasyTestServiceConnectionAdapter(dependencies));
+  }
+  for (const adapter of dependencies.additionalAdapters ?? []) register(adapter);
 
   const get = (id: string): ConnectionAdapter => {
     const normalized = adapterName(id);
@@ -37,7 +162,19 @@ export function createConnectionService(
   };
 
   const runtime: ConnectionRuntime = {
-    requirements: async (params) => await get(params.adapter).requirements(params.options),
+    catalogue: async (params = {}) => {
+      const selected = params.adapter ? [get(params.adapter)] : [...adapters.values()];
+      return selected
+        .sort((left, right) => left.id.localeCompare(right.id))
+        .map((adapter) => structuredClone(adapter.manifest));
+    },
+    requirements: async (params) => {
+      const adapter = get(params.adapter);
+      return {
+        manifest: structuredClone(adapter.manifest),
+        ...(await adapter.requirements(params.options)),
+      };
+    },
     start: async (params) =>
       await get(params.adapter).start({
         credentialRef: params.credentialRef,
@@ -55,8 +192,58 @@ export function createConnectionService(
         credentialRef: params.credentialRef,
         caller: params.caller,
       }),
-    googleWorkspaceDriveReadiness: async (params) =>
-      await googleWorkspace.driveReadiness(params),
+    prepareUse: async (params) => {
+      const ref = connectionRef(params.connectionRef);
+      const adapter = get(ref.adapter);
+      const spec = adapter.use({ capability: params.capability, access: params.access });
+      const discovery = agentContext(
+        params.caller,
+        "connections",
+        "resolve a connected account for approved use",
+      );
+      const vault = dependencies.service ?? (await getVaultService());
+      const access = await discoverConnectionItem({
+        vault,
+        adapter,
+        ref,
+        caller: params.caller,
+        context: discovery,
+      });
+      if (!adapter.acceptsConnectionItem(access.item)) {
+        throw new Error(
+          `connection '${ref.id}' is not an active ${adapter.manifest.label} account`,
+        );
+      }
+      await adapter.authorizeUse?.({
+        item: access.item,
+        capability: params.capability,
+        access: params.access,
+        caller: params.caller,
+      });
+      const authorization = agentContext(params.caller, spec.consumer, spec.purpose);
+      const requested = await vault.requestUse(authorization, {
+        itemId: access.item.id,
+        policy: spec.policy,
+        limits: spec.limits,
+      });
+      if (requested.status === "already-granted") {
+        return {
+          status: "ready",
+          connectionRef: ref,
+          bindingId: requested.binding.id,
+          consumer: spec.consumer,
+          purpose: spec.purpose,
+        };
+      }
+      return {
+        status: "approval_required",
+        connectionRef: ref,
+        requestId: requested.request.id,
+        consumer: spec.consumer,
+        purpose: spec.purpose,
+      };
+    },
+    googleWorkspaceDriveReadiness: async (params) => await googleWorkspace.driveReadiness(params),
     googleWorkspaceDriveCredentials: async (params) =>
       await googleWorkspace.driveCredentials(params),
   };

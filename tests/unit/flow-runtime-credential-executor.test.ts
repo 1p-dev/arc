@@ -10,6 +10,7 @@ function input(overrides: Record<string, unknown> = {}) {
     runtimeIdentity: "uid:22001",
     capability: "vault-session:synthetic-capability",
     sessionId: "session-1",
+    maxConcurrentRequests: 1,
     request: {
       method: "POST",
       url: "https://billing.example.test/v1/invoices",
@@ -20,7 +21,7 @@ function input(overrides: Record<string, unknown> = {}) {
   } as any;
 }
 
-function successfulChild() {
+function successfulChild(beforeRespond: Promise<void> = Promise.resolve()) {
   const child = new EventEmitter() as EventEmitter & {
     stdin: PassThrough;
     stdout: PassThrough;
@@ -40,9 +41,10 @@ function successfulChild() {
   child.stdin.on("data", (chunk) => seenBody.push(Buffer.from(chunk)));
   capability.on("data", (chunk) => seenCapability.push(Buffer.from(chunk)));
   let finished = 0;
-  const respond = () => {
+  const respond = async () => {
     finished += 1;
     if (finished !== 2) return;
+    await beforeRespond;
     const response = Buffer.from('{"created":true}', "utf8");
     child.stdout.end(response);
     child.stderr.end(
@@ -57,6 +59,31 @@ function successfulChild() {
   child.stdin.once("finish", respond);
   capability.once("finish", respond);
   return { child, seenBody, seenCapability };
+}
+
+function controlledSuccessfulChild() {
+  let release!: () => void;
+  const released = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  return { ...successfulChild(released), release };
+}
+
+function failedChild(message: string) {
+  const fixture = successfulChild();
+  fixture.child.stderr.removeAllListeners("finish");
+  let finished = 0;
+  const fail = () => {
+    finished += 1;
+    if (finished !== 2) return;
+    fixture.child.stdout.end();
+    fixture.child.stderr.end(message, () => fixture.child.emit("close", 1, null));
+  };
+  fixture.child.stdin.removeAllListeners("finish");
+  fixture.child.stdio[3].removeAllListeners("finish");
+  fixture.child.stdin.once("finish", fail);
+  fixture.child.stdio[3].once("finish", fail);
+  return fixture.child;
 }
 
 describe("Flowdown isolated credential executor", () => {
@@ -121,5 +148,61 @@ describe("Flowdown isolated credential executor", () => {
       ),
     ).rejects.toThrow(/headers are invalid/i);
     expect(spawnProcess).not.toHaveBeenCalled();
+  });
+
+  it("queues parallel requests for the same approved session", async () => {
+    const firstFixture = controlledSuccessfulChild();
+    const secondFixture = controlledSuccessfulChild();
+    const spawnProcess = vi
+      .fn()
+      .mockReturnValueOnce(firstFixture.child as any)
+      .mockReturnValueOnce(secondFixture.child as any);
+
+    const first = executeFlowRuntimeCredentialRequest(input(), {
+      spawnProcess: spawnProcess as any,
+    });
+    await new Promise((resolve) => setImmediate(resolve));
+    const second = executeFlowRuntimeCredentialRequest(input(), {
+      spawnProcess: spawnProcess as any,
+    });
+    await new Promise((resolve) => setImmediate(resolve));
+
+    expect(spawnProcess).toHaveBeenCalledTimes(1);
+    firstFixture.release();
+    await first;
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(spawnProcess).toHaveBeenCalledTimes(2);
+    secondFixture.release();
+    await second;
+  });
+
+  it("admits parallel requests when the approved binding width is greater than one", async () => {
+    const firstFixture = controlledSuccessfulChild();
+    const secondFixture = controlledSuccessfulChild();
+    const spawnProcess = vi
+      .fn()
+      .mockReturnValueOnce(firstFixture.child as any)
+      .mockReturnValueOnce(secondFixture.child as any);
+
+    const first = executeFlowRuntimeCredentialRequest(input({ maxConcurrentRequests: 2 }), {
+      spawnProcess: spawnProcess as any,
+    });
+    const second = executeFlowRuntimeCredentialRequest(input({ maxConcurrentRequests: 2 }), {
+      spawnProcess: spawnProcess as any,
+    });
+    await new Promise((resolve) => setImmediate(resolve));
+
+    expect(spawnProcess).toHaveBeenCalledTimes(2);
+    firstFixture.release();
+    secondFixture.release();
+    await Promise.all([first, second]);
+  });
+
+  it("preserves a safe Vault limit error", async () => {
+    await expect(
+      executeFlowRuntimeCredentialRequest(input(), {
+        spawnProcess: vi.fn(() => failedChild("vault use session limit has been reached\n")) as any,
+      }),
+    ).rejects.toThrow(/approved Vault request or rate limit/iu);
   });
 });

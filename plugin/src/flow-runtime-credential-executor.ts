@@ -4,6 +4,7 @@ import {
   setFlowRuntimeCredentialExecutor,
   type FlowRuntimeCredentialExecutorInput,
 } from "./flowRuntimeGateway.js";
+import { deleteGateIfIdle, GateQueueFullError, GateSkippedError, getGate } from "./request-gate.js";
 
 const RUNTIME_UID_MIN = 22_000;
 const RUNTIME_UID_MAX = 29_999;
@@ -17,6 +18,24 @@ const MAX_URL_BYTES = 8 * 1024;
 const MAX_TIMEOUT_MS = 120_000;
 const DEFAULT_TIMEOUT_MS = 30_000;
 const HELPER_GRACE_MS = 5_000;
+const MAX_CONCURRENT_REQUESTS = 64;
+const MAX_QUEUE_WAIT_MS = 120_000;
+const MAX_QUEUE_DEPTH = 64;
+
+const SAFE_BROKER_MESSAGES = new Set([
+  "the HTTP destination is not allowed",
+  "the HTTP destination address is not allowed",
+  "the HTTP destination could not be resolved",
+  "the HTTP method is not allowed",
+  "the HTTP request body exceeds its limit",
+  "the HTTP request contains a broker-owned header",
+  "the HTTP request timeout is invalid",
+  "the HTTP URL is invalid",
+  "the HTTP URL path is not allowed",
+  "the upstream HTTP request failed",
+  "the upstream HTTP response exceeds its limit",
+  "the upstream redirect is not allowed",
+]);
 
 const HEADER_NAME = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/u;
 const BROKER_OWNED_HEADERS = new Set([
@@ -51,6 +70,35 @@ type ResponseMetadata = {
   headers?: Array<{ name: string; value: string }>;
   bodyBytes: number;
 };
+
+class SafeFlowCredentialError extends Error {}
+
+function requiredConcurrency(value: number): number {
+  if (!Number.isSafeInteger(value) || value < 1 || value > MAX_CONCURRENT_REQUESTS) {
+    throw new Error("Flowdown credential concurrency is invalid");
+  }
+  return value;
+}
+
+function safeHelperFailure(value: Buffer): SafeFlowCredentialError {
+  const message = value.toString("utf8").trim();
+  if (message === "vault use session limit has been reached") {
+    return new SafeFlowCredentialError(
+      "Flowdown credential request exceeded its approved Vault request or rate limit",
+    );
+  }
+  if (message === "vault use session is invalid or revoked") {
+    return new SafeFlowCredentialError(
+      "Flowdown credential session is invalid, expired or revoked",
+    );
+  }
+  if (SAFE_BROKER_MESSAGES.has(message)) {
+    return new SafeFlowCredentialError(`Flowdown credential request was denied: ${message}`);
+  }
+  return new SafeFlowCredentialError(
+    "Flowdown credential request failed in the isolated vault helper",
+  );
+}
 
 function requiredRuntimeUid(runtimeIdentity: string): number {
   const match = /^uid:([0-9]+)$/u.exec(runtimeIdentity);
@@ -239,7 +287,7 @@ function requiredResponseHeaders(value: unknown): Array<{ name: string; value: s
   return result;
 }
 
-export async function executeFlowRuntimeCredentialRequest(
+async function executeFlowRuntimeCredentialRequestNow(
   input: FlowRuntimeCredentialExecutorInput,
   dependencies: FlowCredentialExecutorDependencies = {},
 ): Promise<{ statusCode: number; headers: Array<{ name: string; value: string }>; text: string }> {
@@ -332,11 +380,14 @@ export async function executeFlowRuntimeCredentialRequest(
   timer.unref?.();
 
   try {
-    await Promise.all([writePipe(child.stdin, request.body), writePipe(capabilityPipe, capability)]);
+    await Promise.all([
+      writePipe(child.stdin, request.body),
+      writePipe(capabilityPipe, capability),
+    ]);
     const result = await completion;
     if (outputError) throw outputError;
     if (result.code !== 0 || result.signal) {
-      throw new Error("Flowdown credential request failed in the isolated vault helper");
+      throw safeHelperFailure(Buffer.concat(stderrChunks, stderrBytes));
     }
     const body = Buffer.concat(stdoutChunks, stdoutBytes);
     const metadataBytes = Buffer.concat(stderrChunks, stderrBytes);
@@ -351,8 +402,9 @@ export async function executeFlowRuntimeCredentialRequest(
       body.fill(0);
       metadataBytes.fill(0);
     }
-  } catch {
+  } catch (error) {
     child.kill("SIGKILL");
+    if (error instanceof SafeFlowCredentialError) throw error;
     throw new Error("Flowdown credential request failed in the isolated vault helper");
   } finally {
     clearTimeout(timer);
@@ -360,6 +412,30 @@ export async function executeFlowRuntimeCredentialRequest(
     request.body?.fill(0);
     for (const chunk of stdoutChunks) chunk.fill(0);
     for (const chunk of stderrChunks) chunk.fill(0);
+  }
+}
+
+export async function executeFlowRuntimeCredentialRequest(
+  input: FlowRuntimeCredentialExecutorInput,
+  dependencies: FlowCredentialExecutorDependencies = {},
+): Promise<{ statusCode: number; headers: Array<{ name: string; value: string }>; text: string }> {
+  const width = requiredConcurrency(input.maxConcurrentRequests);
+  const gateKey = `flow-credential:${input.sessionId}`;
+  try {
+    return await getGate(gateKey, width).run(
+      { admitWithinMs: MAX_QUEUE_WAIT_MS, maxQueueDepth: MAX_QUEUE_DEPTH },
+      async () => await executeFlowRuntimeCredentialRequestNow(input, dependencies),
+    );
+  } catch (error) {
+    if (error instanceof GateQueueFullError) {
+      throw new Error("Flowdown credential request queue is full");
+    }
+    if (error instanceof GateSkippedError) {
+      throw new Error("Flowdown credential request waited too long for its approved queue");
+    }
+    throw error;
+  } finally {
+    deleteGateIfIdle(gateKey);
   }
 }
 

@@ -42,12 +42,9 @@ Use the normal guided setup below, expanding the same stable connection when one
 
 ### Ask before setup
 
-Before calling `connections` with `action:"requirements"`, ask all four questions together and wait for the answers:
+Call `connections` with `action:"catalogue"` and `adapter:"google-workspace"`. Render the returned setup step whose stage is `options` through `user_prompt` without rebuilding its fields. It collects who can perform the Google Cloud setup, whether this is for one or several Easy instances, the selected services and the access level in one consistent form. Stop after `user_prompt` and use its answers on the next turn.
 
-1. "Are you a Google Workspace or Google Cloud administrator who can create a Cloud project and OAuth client, or will another administrator do that part?"
-2. "Is this connection only for this Easy instance, or do you want to prepare several Easy instances in the same Workspace organisation?"
-3. "Which services should this Easy instance access? Choose any that you need: Calendar for events and scheduling; Gmail for mail; Drive for files, folders and sharing; Tasks for task lists; Docs for documents; Sheets for spreadsheets; Slides for presentations."
-4. "Should Easy have read/write access, which is recommended for most day-to-day use, or read-only access for viewing and searching only?"
+Then call `connections` with `action:"requirements"`, `adapter:"google-workspace"`, and the returned `services` and `access` inside `options`. The administrator and instance-scope answers guide the handoff below; the gateway ignores them when deriving scopes.
 
 Tell the user they can start with only what they need and add services later. Never select every service by default. If the original request clearly needs one service, suggest it while still asking for confirmation. Docs, Sheets and Slides can work from a link or resource ID without Drive; also select Drive when the user wants Easy to find those files by name or browse folders.
 
@@ -101,43 +98,15 @@ Use these stages and links:
 
 If a label is missing or the user gets lost, ask for a cropped screenshot of the current Google page. Tell them to hide account details they do not want to share and never include the downloaded client JSON, client secret, OAuth code or token. Read the screenshot, identify the visible heading and controls, then give one precise next click; do not repeat the whole walkthrough.
 
-1. Use only the services the user explicitly selected. Never send all services as a convenience default. Use the access level the user explicitly selected above. Call `connections` with `action:"requirements"`, `adapter:"google-workspace"`, those `services`, and that `access`.
+1. Use only the services the user explicitly selected. Never send all services as a convenience default. Use the access level the user explicitly selected above. Call `connections` with `action:"requirements"`, `adapter:"google-workspace"`, and `options:{services,access}` from the form.
 2. Give the administrator the returned callback URL, API list and scope list, then follow the page-by-page walkthrough above. They must sign in and approve Google's own steps; Easy cannot silently create resources in somebody else's Google organisation.
-3. Collect the downloaded JSON with `user_prompt`, never in chat. Use one required `secret` field with persistence enabled by default and metadata equivalent to:
+3. Collect the downloaded JSON with `user_prompt`, never in chat. Render the catalogue manifest's setup step whose stage is `credentials` unchanged. The required secret field persists the JSON directly to Vault and returns a native Vault reference; the agent never receives the secret value.
 
-```json
-{
-  "title": "Connect Google Workspace",
-  "description": "Paste the complete downloaded Web OAuth client JSON. It goes directly to this tenant's encrypted Vault and is not shown to me.",
-  "fields": [
-    {
-      "type": "secret",
-      "id": "google_workspace_client",
-      "label": "Google Web OAuth client JSON",
-      "required": true,
-      "disablePasswordManager": true,
-      "persist": {
-        "name": "google-workspace-client",
-        "label": "Save securely for this connection",
-        "default": true,
-        "title": "Google Workspace OAuth client",
-        "description": "Tenant-owned Google Web OAuth client used by Easy.",
-        "kind": "credential-bundle",
-        "tags": ["google-workspace", "oauth-client"],
-        "aliases": ["gws client", "google oauth client"]
-      }
-    }
-  ],
-  "skippable": false,
-  "submitLabel": "Save and continue"
-}
-```
+Treat the returned native Vault ref as the canonical setup item identity. Sharing, rotation and the OAuth bundle upgrade change grants or versions, not the item ID. Before stopping, put the ref, selected services and access, and next action in the conversation TODO.
 
-Treat the returned native Vault ref as the canonical item identity. Sharing, rotation and the OAuth bundle upgrade change grants or versions, not the item ID. Before stopping, put the ref, selected services and access, and next action in the conversation TODO.
-
-4. Stop immediately after `user_prompt`. On the next turn, pass the exact returned native Vault reference to `connections` with `action:"start"`, the same services and access. Do not rediscover it by metadata search. If access was changed, repair access to that same ref; search only when exact lookup confirms the item is missing. Never pass raw JSON, a client secret, a Google code or a token to `connections`.
+4. Stop immediately after `user_prompt`. On the next turn, pass the exact returned native Vault reference to `connections` with `action:"start"` and the same `options:{services,access}`. Do not rediscover it by metadata search. If access was changed, repair access to that same ref; search only when exact lookup confirms the item is missing. Never pass raw JSON, a client secret, a Google code or a token to `connections`.
 5. Add the returned connection ID and next action to the same checkpoint, then give the user the Google authorisation URL. Do not store the authorisation URL, poll or ask them for the code. Google returns to `/oauth/google-workspace/callback`; the gateway exchanges the code, stores the durable refresh bundle in encrypted Vault, queues a `connection-status` system card into this originating chat and ensures the agent processes it. The callback tab shows only a small success or failure message.
-6. When the `connected` system card arrives, reuse the checkpointed Vault ref and continue the original Workspace request without searching for the item again. On a failure card, explain the safe error and restart setup. Use `connections` `action:"status"` only for diagnosis. Use `action:"disconnect"` with the connected Vault reference when the administrator asks to disconnect. Complete or clear the checkpoint when the original request finishes.
+6. When the `connected` system card arrives, retain its stable `connectionRef` for flows and future connection operations, then continue the original Workspace request without searching for the item again. The reference contains no credential material; Vault still owns the underlying account and exact grants. On a failure card, explain the safe error and restart setup. Use `connections` `action:"status"` only for diagnosis. Use `action:"disconnect"` with the stable connection reference when the administrator asks to disconnect. Complete or clear the checkpoint when the original request finishes.
 
 Once connected, load `agent-memory` and record the human context future agents need: what the user plans to use this Workspace connection for, which Workspace services matter, and any lasting read-only or write preference or account label they supplied. Put reusable setup or operating lessons in the relevant Google Workspace skill notes instead. Do not save Vault refs, connection IDs, OAuth details or other technical setup state as memory.
 

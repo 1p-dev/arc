@@ -13,12 +13,16 @@ describe("Google Workspace skill contract", () => {
 
     expect(skill).toContain('action:"requirements"');
     expect(skill).toContain('adapter:"google-workspace"');
-    expect(skill).toContain('"type": "secret"');
-    expect(skill).toContain('"kind": "credential-bundle"');
+    expect(skill).toContain(
+      "stage is `options` through `user_prompt` without rebuilding its fields",
+    );
+    expect(skill).toContain("stage is `credentials` unchanged");
+    expect(skill).toContain("native Vault reference");
+    expect(skill).toContain("never ordinary chat");
     expect(skill).toContain('action:"start"');
     expect(skill).toContain("connection-status");
     expect(skill).toContain("this originating chat");
-    expect(skill).toContain("canonical item identity");
+    expect(skill).toContain("canonical setup item identity");
     expect(skill).toContain("Do not rediscover it by metadata search");
     expect(skill).toContain("conversation TODO");
     expect(skill).toContain("human context future agents need");
@@ -27,13 +31,10 @@ describe("Google Workspace skill contract", () => {
     expect(skill).not.toContain("If setup may continue after `/new`");
     expect(skill).toContain("The setup unit is one Easy tenant instance");
     expect(skill).toContain("Individual employees do not each create an app");
-    expect(skill).toContain("Are you a Google Workspace or Google Cloud administrator");
-    expect(skill).toContain("several Easy instances in the same Workspace organisation");
-    expect(skill).toContain("Which services should this Easy instance access?");
     expect(skill).toContain("Never select every service by default");
     expect(skill).toContain("also select Drive when the user wants Easy to find those files");
-    expect(skill).toContain("read/write access, which is recommended for most day-to-day use");
-    expect(skill).toContain("read-only access for viewing and searching only");
+    expect(skill).toContain("read/write lets Easy carry out actions");
+    expect(skill).toContain("read-only prevents those changes");
     expect(skill).toContain("never choose it silently");
     expect(skill).toContain("pass `readwrite` or `readonly` unchanged");
     expect(skill).toContain("this flow configures only the current instance");

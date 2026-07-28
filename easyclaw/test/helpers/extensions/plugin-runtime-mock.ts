@@ -42,8 +42,7 @@ export function createPluginRuntimeMock(overrides: DeepPartial<PluginRuntime> = 
       updateMemorySettings: vi.fn() as unknown as PluginRuntime["engram"]["updateMemorySettings"],
     },
     memorySpaces: {
-      registerProvider:
-        vi.fn() as unknown as PluginRuntime["memorySpaces"]["registerProvider"],
+      registerProvider: vi.fn() as unknown as PluginRuntime["memorySpaces"]["registerProvider"],
     },
     config: {
       loadConfig: vi.fn(() => ({})) as unknown as PluginRuntime["config"]["loadConfig"],
@@ -151,8 +150,7 @@ export function createPluginRuntimeMock(overrides: DeepPartial<PluginRuntime> = 
     },
     channel: {
       outbound: {
-        sendMessage:
-          vi.fn() as unknown as PluginRuntime["channel"]["outbound"]["sendMessage"],
+        sendMessage: vi.fn() as unknown as PluginRuntime["channel"]["outbound"]["sendMessage"],
       },
       text: {
         chunkByNewline: vi.fn((text: string) => (text ? [text] : [])),
@@ -345,10 +343,12 @@ export function createPluginRuntimeMock(overrides: DeepPartial<PluginRuntime> = 
         vi.fn() as unknown as PluginRuntime["modelAuth"]["resolveApiKeyForProvider"],
     },
     connections: {
+      catalogue: vi.fn(),
       requirements: vi.fn(),
       start: vi.fn(),
       status: vi.fn(),
       disconnect: vi.fn(),
+      prepareUse: vi.fn(),
       googleWorkspaceDriveReadiness: vi.fn(),
       googleWorkspaceDriveCredentials: vi.fn(),
     },

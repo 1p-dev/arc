@@ -16,6 +16,7 @@ import {
   buildGoogleAuthorisationUrl,
   connectionOperatorContext,
   disconnectedGoogleMetadata,
+  getGoogleWorkspaceServiceScopes,
   getGoogleWorkspaceConnectionRequirements,
   googleSetupContext,
   newOAuthState,
@@ -35,10 +36,14 @@ import {
 } from "./google-workspace-oauth.js";
 import { ConnectionOAuthIntentStore } from "./store.js";
 import type {
+  ConnectionAccess,
   ConnectionAdapter,
   ConnectionCallerContext,
   ConnectionDelivery,
+  ConnectionItemView,
+  ConnectionManifest,
   ConnectionOAuthIntent,
+  ConnectionUseSpec,
   GoogleWorkspaceDriveCredentials,
   GoogleWorkspaceDriveReadiness,
 } from "./types.js";
@@ -48,6 +53,180 @@ const REQUEST_TIMEOUT_MS = 15_000;
 const GOOGLE_DRIVE_SCOPE = "https://www.googleapis.com/auth/drive";
 const GOOGLE_DRIVE_ABOUT_URL =
   "https://www.googleapis.com/drive/v3/about?fields=user%28emailAddress%29";
+
+const GOOGLE_WORKSPACE_API_TARGETS = {
+  calendar: { label: "Google Calendar", host: "www.googleapis.com", pathPrefix: "/calendar/v3/" },
+  docs: { label: "Google Docs", host: "docs.googleapis.com", pathPrefix: "/v1/" },
+  drive: { label: "Google Drive", host: "www.googleapis.com", pathPrefix: "/drive/v3/" },
+  gmail: { label: "Gmail", host: "gmail.googleapis.com", pathPrefix: "/gmail/v1/" },
+  sheets: { label: "Google Sheets", host: "sheets.googleapis.com", pathPrefix: "/v4/" },
+  slides: { label: "Google Slides", host: "slides.googleapis.com", pathPrefix: "/v1/" },
+  tasks: { label: "Google Tasks", host: "tasks.googleapis.com", pathPrefix: "/tasks/v1/" },
+} as const;
+
+export const GOOGLE_WORKSPACE_CONNECTION_MANIFEST: ConnectionManifest = {
+  id: GOOGLE_WORKSPACE_ADAPTER_ID,
+  label: "Google Workspace",
+  description: "Connect one Google account for selected Workspace APIs.",
+  auth: { kind: "oauth2", bringYourOwnClient: true },
+  setup: {
+    steps: [
+      {
+        id: "options",
+        stage: "options",
+        form: {
+          title: "Connect Google Workspace",
+          description: "Choose the APIs and access Easy needs.",
+          fields: [
+            {
+              type: "choice",
+              id: "administrator",
+              label: "Google Cloud setup",
+              description: "Who can create the Google Cloud project and Web OAuth client?",
+              required: true,
+              options: [
+                { value: "self", label: "I can do this" },
+                { value: "another", label: "Another administrator" },
+                { value: "unsure", label: "I am not sure" },
+              ],
+            },
+            {
+              type: "choice",
+              id: "instanceScope",
+              label: "Easy instances",
+              description: "Is this Google setup for this Easy instance only or several instances?",
+              required: true,
+              default: "current",
+              options: [
+                { value: "current", label: "This instance only" },
+                { value: "multiple", label: "Several instances" },
+              ],
+            },
+            {
+              type: "multi-choice",
+              id: "services",
+              label: "Google Workspace services",
+              description:
+                "Select only the services this Easy instance needs. You can expand the connection later.",
+              required: true,
+              min: 1,
+              max: 7,
+              options: Object.entries(GOOGLE_WORKSPACE_API_TARGETS).map(([value, target]) => ({
+                value,
+                label: target.label,
+              })),
+            },
+            {
+              type: "choice",
+              id: "access",
+              label: "Access level",
+              description:
+                "Read/write lets Easy carry out requested changes. Read-only limits the connection to viewing and searching.",
+              required: true,
+              default: "readwrite",
+              options: [
+                { value: "readwrite", label: "Read and write" },
+                { value: "readonly", label: "Read only" },
+              ],
+            },
+          ],
+          skippable: false,
+          submitLabel: "Continue",
+        },
+      },
+      {
+        id: "credentials",
+        stage: "credentials",
+        form: {
+          title: "Add the Google OAuth client",
+          description:
+            "First use the tenant-specific requirements to create a Google Web OAuth client with the exact callback URL. Then add its downloaded JSON here.",
+          fields: [
+            {
+              type: "secret",
+              id: "credentialRef",
+              label: "Google Web OAuth client JSON",
+              description:
+                "Paste the complete downloaded Web OAuth client JSON. It goes directly to this tenant's encrypted Vault and is not shown to the agent.",
+              required: true,
+              disablePasswordManager: true,
+              persist: {
+                name: "google-workspace-client",
+                label: "Save securely for this connection",
+                default: true,
+                title: "Google Workspace OAuth client",
+                description: "Tenant-owned Google Web OAuth client used by Easy.",
+                kind: "credential-bundle",
+                tags: ["google-workspace", "oauth-client"],
+                aliases: ["gws client", "google oauth client"],
+              },
+            },
+          ],
+          skippable: false,
+          submitLabel: "Save and connect",
+        },
+      },
+    ],
+  },
+  capabilities: Object.entries(GOOGLE_WORKSPACE_API_TARGETS).map(([id, target]) => ({
+    id,
+    label: target.label,
+    description: `Use ${target.label} through its Google API.`,
+    access: ["readonly", "readwrite"],
+  })),
+  defaults: { access: "readwrite", maxConcurrentRequests: 1 },
+};
+
+function googleWorkspaceUse(input: {
+  capability: string;
+  access?: ConnectionAccess;
+}): ConnectionUseSpec {
+  const { target, access } = googleWorkspaceUseSelection(input);
+  return {
+    consumer: GOOGLE_WORKSPACE_BROKER_CONSUMER,
+    purpose: `use ${target.label} ${access === "readonly" ? "read-only" : "read/write"} from Flowdown`,
+    policy: {
+      protocol: "http",
+      transport: "structured",
+      scheme: "https",
+      host: target.host,
+      port: 443,
+      methods:
+        access === "readonly" ? ["GET", "HEAD"] : ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"],
+      pathPrefixes: [target.pathPrefix],
+      injection: { type: "bearer" },
+      envAliases: [],
+      allowPrivateNetwork: false,
+      allowSameOriginRedirects: false,
+      maxRequestBytes: 16 * 1024 * 1024,
+      maxResponseBytes: 64 * 1024 * 1024,
+      responseMode: "full",
+    },
+    limits: {
+      maxConcurrentRequests: GOOGLE_WORKSPACE_CONNECTION_MANIFEST.defaults.maxConcurrentRequests,
+    },
+  };
+}
+
+function googleWorkspaceUseSelection(input: { capability: string; access?: ConnectionAccess }) {
+  const capability = input.capability.trim().toLowerCase();
+  const target =
+    GOOGLE_WORKSPACE_API_TARGETS[capability as keyof typeof GOOGLE_WORKSPACE_API_TARGETS];
+  if (!target) {
+    throw new Error(
+      `Google Workspace capability must use: ${Object.keys(GOOGLE_WORKSPACE_API_TARGETS).join(", ")}`,
+    );
+  }
+  const access = input.access ?? GOOGLE_WORKSPACE_CONNECTION_MANIFEST.defaults.access;
+  if (access !== "readonly" && access !== "readwrite") {
+    throw new Error("Google Workspace connection access must be readonly or readwrite");
+  }
+  return {
+    capability: capability as keyof typeof GOOGLE_WORKSPACE_API_TARGETS,
+    target,
+    access,
+  };
+}
 
 type Logger = { warn(message: string): void };
 
@@ -75,6 +254,38 @@ export type GoogleWorkspaceConnectionAdapter = ConnectionAdapter & {
     caller: ConnectionCallerContext;
   }): Promise<GoogleWorkspaceDriveCredentials>;
 };
+
+async function authorizeGoogleWorkspaceUse(
+  input: {
+    item: ConnectionItemView;
+    capability: string;
+    access?: ConnectionAccess;
+  },
+  deps: GoogleWorkspaceConnectionAdapterDependencies,
+): Promise<void> {
+  const selection = googleWorkspaceUseSelection(input);
+  const service = deps.service ?? (await getVaultService());
+  let material: Buffer | undefined;
+  try {
+    material = await service.resolveForIntegration(
+      googleWorkspaceRuntimeContext(input.item.projectId),
+      input.item.id,
+    );
+    const bundle = parseGoogleWorkspaceOAuthBundle(material);
+    const scopes = getGoogleWorkspaceServiceScopes(selection.capability);
+    const permitted =
+      selection.access === "readwrite"
+        ? bundle.scopes.includes(scopes.readwrite)
+        : bundle.scopes.includes(scopes.readonly) || bundle.scopes.includes(scopes.readwrite);
+    if (!permitted) {
+      throw new Error(
+        `${selection.target.label} ${selection.access === "readonly" ? "read-only" : "read/write"} access was not granted to this Google Workspace connection`,
+      );
+    }
+  } finally {
+    material?.fill(0);
+  }
+}
 
 function callerSession(caller: ConnectionCallerContext): string {
   const sessionKey = optionalText(caller.sessionKey, 2_048);
@@ -138,6 +349,15 @@ function driveAccount(item: VaultSearchResult): {
   };
 }
 
+function googleWorkspaceConnectionRef(id: string) {
+  return {
+    source: "connection" as const,
+    provider: "easy" as const,
+    adapter: GOOGLE_WORKSPACE_ADAPTER_ID,
+    id,
+  };
+}
+
 async function connectedGoogleItems(
   service: VaultService,
   input: { connectionId?: string; caller: ConnectionCallerContext },
@@ -161,7 +381,10 @@ async function connectedGoogleItems(
   return authorised;
 }
 
-function googleDriveFailureStatus(response: Response, body: string): GoogleWorkspaceDriveReadiness["status"] {
+function googleDriveFailureStatus(
+  response: Response,
+  body: string,
+): GoogleWorkspaceDriveReadiness["status"] {
   const normalized = body.toLowerCase();
   if (
     normalized.includes("service_disabled") ||
@@ -249,10 +472,12 @@ async function driveReadiness(
       status: "choose_account",
       accounts: results.flatMap((result) =>
         result.connectionId
-          ? [{
-              connectionId: result.connectionId,
-              ...(result.accountEmail ? { accountEmail: result.accountEmail } : {}),
-            }]
+          ? [
+              {
+                connectionId: result.connectionId,
+                ...(result.accountEmail ? { accountEmail: result.accountEmail } : {}),
+              },
+            ]
           : [],
       ),
     };
@@ -412,6 +637,9 @@ async function status(
     return {
       status: intent.status,
       connectionId: intent.id,
+      ...(intent.status === "complete"
+        ? { connectionRef: googleWorkspaceConnectionRef(intent.credentialItemId) }
+        : {}),
       ...(intent.accountHint ? { accountEmail: intent.accountHint } : {}),
       ...(intent.errorCode ? { errorCode: intent.errorCode } : {}),
       services: parseGoogleWorkspaceIntentOptions(intent.options).services,
@@ -426,6 +654,7 @@ async function status(
   return {
     status: connected ? "connected" : "not_connected",
     credentialRef: ref,
+    ...(connected ? { connectionRef: googleWorkspaceConnectionRef(item.id) } : {}),
     ...(connected && provenance?.accountHint ? { accountEmail: provenance.accountHint } : {}),
   };
 }
@@ -481,7 +710,7 @@ async function disconnect(
   }
 }
 
-type GoogleWorkspaceItemView = VaultStoredItem | VaultSearchResult;
+type GoogleWorkspaceItemView = VaultStoredItem | VaultSearchResult | ConnectionItemView;
 
 function googleWorkspaceItemKind(item: GoogleWorkspaceItemView) {
   return "metadata" in item ? item.metadata.kind : item.kind;
@@ -515,12 +744,16 @@ export function createGoogleWorkspaceConnectionAdapter(
   };
   return {
     id: GOOGLE_WORKSPACE_ADAPTER_ID,
+    manifest: GOOGLE_WORKSPACE_CONNECTION_MANIFEST,
     requirements: async (options) => ({
       ...getGoogleWorkspaceConnectionRequirements(options, { callbackUrl: callbackUrl(deps) }),
     }),
     start: async (input) => await startConnection(input, deps),
     status: async (input) => await status(input, deps),
     disconnect: async (input) => await disconnect(input, deps),
+    acceptsConnectionItem: (item: ConnectionItemView) => isConnectedGoogleWorkspaceItem(item),
+    use: googleWorkspaceUse,
+    authorizeUse: async (input) => await authorizeGoogleWorkspaceUse(input, deps),
     driveReadiness: async (input) => await driveReadiness(input, deps),
     driveCredentials: async (input) => await driveCredentials(input, deps),
     oauthCallback: async (input) => await handleGoogleWorkspaceOAuthCallback(input, deps),

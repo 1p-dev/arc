@@ -1,11 +1,11 @@
 import { createRequire } from "node:module";
 import { resolveStateDir } from "../../config/paths.js";
 import { createPluginScopedEngramRuntime } from "../../engram/adapter-registry.js";
-import { createPluginScopedMemorySpacesRuntime } from "../../memory-spaces/provider.js";
 import {
   listRuntimeImageGenerationProviders,
   generateImage,
 } from "../../image-generation/runtime.js";
+import { createPluginScopedMemorySpacesRuntime } from "../../memory-spaces/provider.js";
 import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
 import {
   createLazyRuntimeMethod,
@@ -147,10 +147,12 @@ function createUnavailableConnectionsRuntime(): PluginRuntime["connections"] {
     throw new Error("Plugin runtime connections are only available while the gateway is running.");
   };
   return {
+    catalogue: unavailable,
     requirements: unavailable,
     start: unavailable,
     status: unavailable,
     disconnect: unavailable,
+    prepareUse: unavailable,
     googleWorkspaceDriveReadiness: unavailable,
     googleWorkspaceDriveCredentials: unavailable, // secret-scan-ok -- unavailable function binding
   };

@@ -4,7 +4,9 @@ import {
   type VaultService,
 } from "openclaw/plugin-sdk/vault";
 import {
+  FlowConnectionApprovalRequiredError,
   parseFlowVaultBindingDefinitions,
+  resolveFlowVaultBindingDefinition,
   serialiseFlowVaultChildMetadata,
   type FlowVaultInvocationBinding,
 } from "./flowArtifactRunner.js";
@@ -134,6 +136,12 @@ export async function openFlowProviderVaultInvocation(params: {
 
   try {
     for (const definition of definitions) {
+      const resolved = await resolveFlowVaultBindingDefinition({
+        definition,
+        principalId,
+        projectId,
+        sessionKey: `flow-provider-run:${params.run.id}`,
+      });
       const context: VaultAuthorizationContext = {
         principalType: "agent",
         principalId,
@@ -141,13 +149,13 @@ export async function openFlowProviderVaultInvocation(params: {
         projectId,
         sessionKey: `flow-provider-run:${params.run.id}`,
         runtimeIdentity: params.runtimeIdentity,
-        consumer: definition.consumer,
-        purpose: definition.purpose,
+        consumer: resolved.consumer,
+        purpose: resolved.purpose,
         mainAgent: false,
         sandboxed: false,
         passthrough: false,
       };
-      const opened = await service.openUseSession(context, { bindingId: definition.bindingId });
+      const opened = await service.openUseSession(context, { bindingId: resolved.bindingId });
       if (
         opened.binding.policy.protocol !== "http" ||
         opened.binding.policy.transport !== "structured"
@@ -163,6 +171,7 @@ export async function openFlowProviderVaultInvocation(params: {
         runtimeIdentity: params.runtimeIdentity,
         context,
         session: opened.session,
+        maxConcurrentRequests: opened.binding.limits.maxConcurrentRequests,
         capability: opened.capability,
       };
       bindings.set(definition.name, entry);
@@ -175,6 +184,7 @@ export async function openFlowProviderVaultInvocation(params: {
     };
   } catch (cause) {
     await cleanup();
+    if (cause instanceof FlowConnectionApprovalRequiredError) throw cause;
     throw new Error(
       `Flow provider vault setup failed for ${params.provider.name}. Use heal-vault-migration if the approved binding is missing or stale.`,
       { cause },

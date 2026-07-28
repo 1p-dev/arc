@@ -40,6 +40,13 @@ export class GateTimeoutError extends Error {
   }
 }
 
+export class GateQueueFullError extends Error {
+  constructor(key: string, maxQueueDepth: number) {
+    super(`gate "${key}" queue is full (${maxQueueDepth} waiting)`);
+    this.name = "GateQueueFullError";
+  }
+}
+
 type Waiter = { admit: () => void; cancelled: boolean };
 
 type GateState = { active: number; max: number; queue: Waiter[] };
@@ -47,6 +54,8 @@ type GateState = { active: number; max: number; queue: Waiter[] };
 export type GateRunOptions = {
   /** Max ms to wait for admission; reject with GateSkippedError after. Omit to wait indefinitely. */
   admitWithinMs?: number;
+  /** Maximum callers allowed to wait behind active work. Omit for an unbounded queue. */
+  maxQueueDepth?: number;
   /** Abort the run's signal this many ms AFTER admission. Omit for no execution deadline. */
   timeoutMs?: number;
 };
@@ -67,11 +76,19 @@ export class Gate {
     private readonly state: GateState,
   ) {}
 
-  private acquire(admitWithinMs?: number): Promise<void> {
+  private acquire(admitWithinMs?: number, maxQueueDepth?: number): Promise<void> {
     const st = this.state;
     if (st.active < st.max) {
       st.active++;
       return Promise.resolve();
+    }
+    if (
+      maxQueueDepth !== undefined &&
+      Number.isFinite(maxQueueDepth) &&
+      maxQueueDepth >= 0 &&
+      st.queue.length >= Math.floor(maxQueueDepth)
+    ) {
+      return Promise.reject(new GateQueueFullError(this.key, Math.floor(maxQueueDepth)));
     }
     return new Promise<void>((resolve, reject) => {
       let timer: ReturnType<typeof setTimeout> | undefined;
@@ -118,7 +135,7 @@ export class Gate {
    * HTTP request so an expired deadline cancels the request for real.
    */
   async run<T>(opts: GateRunOptions, fn: (signal: AbortSignal) => Promise<T>): Promise<T> {
-    await this.acquire(opts.admitWithinMs);
+    await this.acquire(opts.admitWithinMs, opts.maxQueueDepth);
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
     if (opts.timeoutMs !== undefined && Number.isFinite(opts.timeoutMs) && opts.timeoutMs > 0) {
@@ -154,6 +171,14 @@ export function getGate(key: string, max: number): Gate {
   return new Gate(key, state);
 }
 
+/** Remove a short-lived gate once every admitted and queued caller has left it. */
+export function deleteGateIfIdle(key: string): boolean {
+  const registry = gateRegistry();
+  const state = registry.get(key);
+  if (!state || state.active !== 0 || state.queue.length !== 0) return false;
+  return registry.delete(key);
+}
+
 /**
  * Normalise an abort reason to an Error, preserving its name -- the
  * context_search settle loop classifies gate failures by `error.name`
@@ -161,7 +186,9 @@ export function getGate(key: string, max: number): Gate {
  * un-wrapped.
  */
 export function abortReasonError(signal: AbortSignal): Error {
-  return signal.reason instanceof Error ? signal.reason : new Error(String(signal.reason ?? "aborted"));
+  return signal.reason instanceof Error
+    ? signal.reason
+    : new Error(String(signal.reason ?? "aborted"));
 }
 
 /** Parse a concurrency width from an env var: unset/blank -> fallback, <= 0 -> unbounded. */

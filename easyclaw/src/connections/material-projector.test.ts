@@ -1,0 +1,398 @@
+import { describe, expect, it, vi } from "vitest";
+import type { VaultHttpUsePolicy } from "../vault/types.js";
+import {
+  EASY_TEST_CONNECTION_RECEIVER_URL_ENV,
+  EASY_TEST_SERVICE_BROKER_CONSUMER,
+  EasyTestServiceAccessTokenProjector,
+  parseEasyTestServiceOAuthBundle,
+  resolveEasyTestServiceReceiverUrl,
+  serializeEasyTestServiceOAuthBundle,
+  type EasyTestServiceEnvironment,
+  type EasyTestServiceMaterialProjectionInput,
+} from "./easy-test-service-oauth.js";
+import {
+  GOOGLE_WORKSPACE_BROKER_CONSUMER,
+  serializeGoogleWorkspaceOAuthBundle,
+} from "./google-workspace-oauth.js";
+import { projectConnectionBrokerMaterial } from "./material-projector.js";
+
+const RECEIVER_URL = "http://127.0.0.1:19800";
+
+function receiverEnvironment(url = RECEIVER_URL): EasyTestServiceEnvironment {
+  return { [EASY_TEST_CONNECTION_RECEIVER_URL_ENV]: url };
+}
+
+function oauthMaterial(env = receiverEnvironment()): Buffer {
+  return serializeEasyTestServiceOAuthBundle(
+    {
+      clientId: "test-client", // secret-scan-ok
+      clientSecret: "test-client-secret", // secret-scan-ok
+      refreshToken: "test-refresh-token", // secret-scan-ok
+      scopes: ["appointments.write", "appointments.read"],
+    },
+    env,
+  );
+}
+
+function projectionInput(
+  material: Buffer,
+  consumer = EASY_TEST_SERVICE_BROKER_CONSUMER,
+): EasyTestServiceMaterialProjectionInput {
+  return {
+    material,
+    binding: {
+      id: "test-binding",
+      itemId: "test-item",
+      createdItemVersion: 1,
+      policyEpoch: 1,
+      revision: 1,
+      projectId: "test-project",
+      principalType: "agent",
+      principalId: "main",
+      consumer,
+      purpose: "flowdown:test",
+      policy: {
+        protocol: "http",
+        transport: "structured",
+        scheme: "http",
+        host: "127.0.0.1",
+        port: 19_800,
+        methods: ["GET"],
+        pathPrefixes: ["/api/v1/"],
+        injection: { type: "bearer" },
+        envAliases: [],
+        allowPrivateNetwork: true,
+        allowSameOriginRedirects: false,
+        maxRequestBytes: 64 * 1024,
+        maxResponseBytes: 1024 * 1024,
+        responseMode: "full",
+      },
+      limits: { maxConcurrentRequests: 1 },
+      idleTimeoutMs: 60_000,
+      absoluteTimeoutMs: 300_000,
+      createdAt: 1,
+    },
+    session: {
+      id: "test-session",
+      bindingId: "test-binding",
+      itemId: "test-item",
+      itemVersion: 1,
+      policyEpoch: 1,
+      bindingRevision: 1,
+      principalId: "main",
+      runtimeIdentity: "uid:1000",
+      agentId: "main",
+      projectId: "test-project",
+      consumer,
+      purpose: "flowdown:test",
+      createdAt: 1,
+      lastUsedAt: 1,
+      idleExpiresAt: 60_001,
+      expiresAt: 300_001,
+    },
+    context: {
+      principalType: "agent",
+      principalId: "main",
+      agentId: "main",
+      projectId: "test-project",
+      sessionKey: "agent:main:test",
+      runtimeIdentity: "uid:1000",
+      consumer,
+      purpose: "flowdown:test",
+    },
+  };
+}
+
+function httpPolicy(input: EasyTestServiceMaterialProjectionInput): VaultHttpUsePolicy {
+  const policy = input.binding.policy;
+  if (policy.protocol !== "http") throw new Error("expected HTTP test policy");
+  return policy;
+}
+
+describe("Easy test service receiver gate", () => {
+  it("accepts only an explicit IPv4 loopback HTTP origin with a port", () => {
+    expect(resolveEasyTestServiceReceiverUrl({})).toBeUndefined();
+    expect(resolveEasyTestServiceReceiverUrl(receiverEnvironment())?.href).toBe(
+      "http://127.0.0.1:19800/",
+    );
+
+    for (const value of [
+      "https://127.0.0.1:19800",
+      "http://localhost:19800",
+      "http://127.0.0.2:19800",
+      "http://127.0.0.1",
+      "http://user:password@127.0.0.1:19800",
+      "http://127.0.0.1:19800/api",
+      "http://127.0.0.1:19800?mode=test",
+      "not-a-url",
+    ]) {
+      expect(() => resolveEasyTestServiceReceiverUrl(receiverEnvironment(value))).toThrow(
+        "Easy test service receiver URL is invalid",
+      );
+    }
+  });
+
+  it("gates strict OAuth bundle serialization and parsing on the receiver", () => {
+    const env = receiverEnvironment();
+    const material = serializeEasyTestServiceOAuthBundle(
+      {
+        clientId: "test-client", // secret-scan-ok
+        clientSecret: "test-client-secret", // secret-scan-ok
+        refreshToken: "test-refresh-token", // secret-scan-ok
+        scopes: ["appointments.write", "appointments.read", "appointments.write"],
+      },
+      env,
+    );
+    expect(parseEasyTestServiceOAuthBundle(material, env)).toEqual({
+      version: 1,
+      provider: EASY_TEST_SERVICE_BROKER_CONSUMER,
+      clientId: "test-client",
+      clientSecret: "test-client-secret", // secret-scan-ok
+      refreshToken: "test-refresh-token", // secret-scan-ok
+      scopes: ["appointments.read", "appointments.write"],
+    });
+    expect(JSON.parse(material.toString("utf8"))).not.toHaveProperty("accessToken");
+    expect(() => parseEasyTestServiceOAuthBundle(material, {})).toThrow(
+      "Easy test service connection receiver is disabled",
+    );
+    expect(() =>
+      serializeEasyTestServiceOAuthBundle(
+        {
+          clientId: "test-client", // secret-scan-ok
+          clientSecret: "test-client-secret", // secret-scan-ok
+          refreshToken: "test-refresh-token", // secret-scan-ok
+          scopes: ["appointments.read"],
+        },
+        {},
+      ),
+    ).toThrow("Easy test service connection receiver is disabled");
+    expect(() =>
+      parseEasyTestServiceOAuthBundle(
+        Buffer.from(
+          JSON.stringify({
+            ...JSON.parse(material.toString("utf8")),
+            unexpected: true,
+          }),
+        ),
+        env,
+      ),
+    ).toThrow("Easy test service OAuth bundle is invalid");
+    material.fill(0);
+  });
+});
+
+describe("Easy test service access token projection", () => {
+  it("refreshes only at the fixed token endpoint and caches the projected token", async () => {
+    const fetch = vi.fn(
+      async (_input: string | URL | Request, _init?: RequestInit) =>
+        new Response(
+          JSON.stringify({
+            access_token: "temporary-test-token", // secret-scan-ok
+            expires_in: 2,
+            token_type: "Bearer",
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        ),
+    );
+    const projector = new EasyTestServiceAccessTokenProjector({
+      env: receiverEnvironment(),
+      fetch: fetch as typeof globalThis.fetch,
+      now: () => 1_000_000,
+    });
+    const material = oauthMaterial();
+    const first = await projector.project(projectionInput(material));
+    const second = await projector.project(projectionInput(material));
+
+    expect(first.toString("utf8")).toBe("temporary-test-token");
+    expect(second.toString("utf8")).toBe("temporary-test-token");
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(String(fetch.mock.calls[0]?.[0])).toBe("http://127.0.0.1:19800/oauth/token");
+    const request = fetch.mock.calls[0]?.[1] as RequestInit;
+    expect(request).toMatchObject({ method: "POST", redirect: "error" });
+    expect(String(request.body)).toContain("grant_type=refresh_token");
+    expect(String(request.body)).toContain("refresh_token=test-refresh-token"); // secret-scan-ok
+
+    first.fill(0);
+    second.fill(0);
+    projector.clear();
+    material.fill(0);
+  });
+
+  it("coalesces concurrent refreshes", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const fetch = vi.fn(async () => {
+      await gate;
+      return new Response(
+        JSON.stringify({
+          access_token: "coalesced-test-token", // secret-scan-ok
+          expires_in: 120,
+          token_type: "Bearer",
+        }),
+        { status: 200 },
+      );
+    });
+    const projector = new EasyTestServiceAccessTokenProjector({
+      env: receiverEnvironment(),
+      fetch: fetch as typeof globalThis.fetch,
+      refreshSkewMs: 30_000,
+    });
+    const material = oauthMaterial();
+    const input = projectionInput(material);
+
+    const first = projector.project(input);
+    const second = projector.project(input);
+    release();
+    const tokens = await Promise.all([first, second]);
+
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(tokens[0]?.toString("utf8")).toBe("coalesced-test-token");
+    expect(tokens[1]?.toString("utf8")).toBe("coalesced-test-token");
+    tokens.forEach((token) => token.fill(0));
+    projector.clear();
+    material.fill(0);
+  });
+
+  it("fails clearly when the test receiver is disabled", async () => {
+    const material = oauthMaterial();
+    const fetch = vi.fn();
+    const projector = new EasyTestServiceAccessTokenProjector({
+      env: {},
+      fetch: fetch as typeof globalThis.fetch,
+    });
+
+    await expect(projector.project(projectionInput(material))).rejects.toThrow(
+      "Easy test service connection receiver is disabled",
+    );
+    expect(fetch).not.toHaveBeenCalled();
+    material.fill(0);
+  });
+
+  it("requires the exact structured loopback API policy", async () => {
+    const invalidPolicies: Array<
+      [string, (input: EasyTestServiceMaterialProjectionInput) => void]
+    > = [
+      ["proxy transport", (input) => (httpPolicy(input).transport = "proxy")],
+      ["HTTPS", (input) => (httpPolicy(input).scheme = "https")],
+      ["another host", (input) => (httpPolicy(input).host = "127.0.0.2")],
+      ["another port", (input) => (httpPolicy(input).port = 19_801)],
+      ["a lowercase method", (input) => (httpPolicy(input).methods = ["get"])],
+      ["an unsafe method", (input) => (httpPolicy(input).methods = ["OPTIONS"])],
+      ["a broad path", (input) => (httpPolicy(input).pathPrefixes = ["/"])],
+      [
+        "a header injection",
+        (input) => (httpPolicy(input).injection = { type: "header", name: "X-Key" }),
+      ],
+      ["an environment alias", (input) => (httpPolicy(input).envAliases = ["TOKEN"])],
+      ["private-network denial", (input) => (httpPolicy(input).allowPrivateNetwork = false)],
+      ["same-origin redirects", (input) => (httpPolicy(input).allowSameOriginRedirects = true)],
+    ];
+    const fetch = vi.fn();
+    const projector = new EasyTestServiceAccessTokenProjector({
+      env: receiverEnvironment(),
+      fetch: fetch as typeof globalThis.fetch,
+    });
+    const material = oauthMaterial();
+
+    for (const [label, mutate] of invalidPolicies) {
+      const input = projectionInput(material);
+      mutate(input);
+      await expect(projector.project(input), label).rejects.toThrow(
+        "Easy test service vault binding is invalid",
+      );
+    }
+    expect(fetch).not.toHaveBeenCalled();
+    material.fill(0);
+  });
+
+  it("never projects a tagged test bundle through another consumer", async () => {
+    const material = oauthMaterial();
+    const projector = new EasyTestServiceAccessTokenProjector({ env: {} });
+
+    await expect(projector.project(projectionInput(material, "another-consumer"))).rejects.toThrow(
+      "Easy test service OAuth material requires the easy test service consumer",
+    );
+
+    const ordinary = Buffer.from("ordinary-secret"); // secret-scan-ok
+    await expect(projector.project(projectionInput(ordinary, "another-consumer"))).resolves.toBe(
+      ordinary,
+    );
+    ordinary.fill(0);
+    material.fill(0);
+  });
+});
+
+describe("connection broker material dispatch", () => {
+  it("passes ordinary material through for unrelated consumers", async () => {
+    const material = Buffer.from("ordinary-secret"); // secret-scan-ok
+    await expect(
+      projectConnectionBrokerMaterial(projectionInput(material, "another-consumer")),
+    ).resolves.toBe(material);
+    material.fill(0);
+  });
+
+  it("fails closed when an OAuth bundle is paired with the wrong consumer", async () => {
+    const testMaterial = oauthMaterial();
+    await expect(
+      projectConnectionBrokerMaterial(projectionInput(testMaterial, "another-consumer")),
+    ).rejects.toThrow("Easy test service OAuth material requires the easy test service consumer");
+    testMaterial.fill(0);
+
+    const googleMaterial = serializeGoogleWorkspaceOAuthBundle({
+      clientId: "client-id.apps.googleusercontent.com", // secret-scan-ok
+      clientSecret: "client-secret", // secret-scan-ok
+      refreshToken: "refresh-token", // secret-scan-ok
+      scopes: ["https://www.googleapis.com/auth/calendar"],
+    });
+    await expect(
+      projectConnectionBrokerMaterial(projectionInput(googleMaterial, "another-consumer")),
+    ).rejects.toThrow("Google Workspace OAuth material requires the Google Workspace consumer");
+    googleMaterial.fill(0);
+  });
+
+  it("preserves malformed marker-shaped ordinary material for unrelated consumers", async () => {
+    const googleLike = Buffer.from('{"provider":"google-workspace","value":"ordinary"}');
+    await expect(
+      projectConnectionBrokerMaterial(projectionInput(googleLike, "another-consumer")),
+    ).resolves.toBe(googleLike);
+    googleLike.fill(0);
+
+    const testLike = Buffer.from('{"provider":"easy-test-service","value":"ordinary"}');
+    await expect(
+      projectConnectionBrokerMaterial(projectionInput(testLike, "another-consumer")),
+    ).resolves.toBe(testLike);
+    testLike.fill(0);
+  });
+
+  it("dispatches the test consumer to its disabled gate", async () => {
+    const previous = process.env[EASY_TEST_CONNECTION_RECEIVER_URL_ENV];
+    delete process.env[EASY_TEST_CONNECTION_RECEIVER_URL_ENV];
+    const material = oauthMaterial();
+    try {
+      await expect(projectConnectionBrokerMaterial(projectionInput(material))).rejects.toThrow(
+        "Easy test service connection receiver is disabled",
+      );
+    } finally {
+      if (previous === undefined) {
+        delete process.env[EASY_TEST_CONNECTION_RECEIVER_URL_ENV];
+      } else {
+        process.env[EASY_TEST_CONNECTION_RECEIVER_URL_ENV] = previous;
+      }
+      material.fill(0);
+    }
+  });
+
+  it("still dispatches Google material to the Google projector", async () => {
+    const material = Buffer.from('{"provider":"google-workspace"}');
+    const input = projectionInput(material, GOOGLE_WORKSPACE_BROKER_CONSUMER);
+    input.session.consumer = GOOGLE_WORKSPACE_BROKER_CONSUMER;
+    input.context.consumer = GOOGLE_WORKSPACE_BROKER_CONSUMER;
+
+    await expect(projectConnectionBrokerMaterial(input)).rejects.toThrow(
+      "Google Workspace vault binding is invalid",
+    );
+    material.fill(0);
+  });
+});

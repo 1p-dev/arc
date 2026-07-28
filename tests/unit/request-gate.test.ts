@@ -2,8 +2,10 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import {
   Gate,
+  GateQueueFullError,
   GateSkippedError,
   GateTimeoutError,
+  deleteGateIfIdle,
   gateWidthFromEnv,
   getGate,
 } from "../../plugin/src/request-gate.js";
@@ -95,6 +97,22 @@ describe("getGate", () => {
 
     // A shed waiter must not poison the queue: the slot is free again.
     await expect(gate.run({}, async () => "ok")).resolves.toBe("ok");
+  });
+
+  it("bounds queued callers without disturbing admitted work", async () => {
+    const gate = getGate(freshKey(), 1);
+    const release = deferred();
+    const first = gate.run({}, async () => {
+      await release.promise;
+    });
+    const queued = gate.run({ maxQueueDepth: 1 }, async () => "queued");
+    await expect(gate.run({ maxQueueDepth: 1 }, async () => "never")).rejects.toBeInstanceOf(
+      GateQueueFullError,
+    );
+
+    release.resolve();
+    await expect(queued).resolves.toBe("queued");
+    await first;
   });
 
   it("aborts the signal timeoutMs AFTER admission, not from enqueue time", async () => {
@@ -228,6 +246,26 @@ describe("getGate", () => {
     release.resolve();
     await Promise.all([t1, t2]);
     expect(bStarted).toBe(true);
+  });
+
+  it("evicts an explicitly released short-lived gate only when idle", async () => {
+    const key = freshKey();
+    const gate = getGate(key, 1);
+    const release = deferred();
+    const running = gate.run({}, async () => {
+      await release.promise;
+    });
+
+    expect(deleteGateIfIdle(key)).toBe(false);
+    release.resolve();
+    await running;
+    expect(deleteGateIfIdle(key)).toBe(true);
+
+    const registry = (globalThis as Record<string, unknown>).__easyRequestGates as Map<
+      string,
+      unknown
+    >;
+    expect(registry.has(key)).toBe(false);
   });
 });
 

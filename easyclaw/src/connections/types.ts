@@ -4,6 +4,141 @@ import type {
   SessionInputOrigin,
 } from "../agents/session-input/types.js";
 import type { VaultRef } from "../vault/types.js";
+import type { VaultItemProvenance, VaultUseLimits, VaultUsePolicy } from "../vault/types.js";
+
+export type ConnectionAuthKind =
+  | "oauth1"
+  | "oauth2"
+  | "api-key"
+  | "basic"
+  | "service-account"
+  | "custom";
+export type ConnectionAccess = string;
+
+export type ConnectionFormOption = {
+  value: string;
+  label: string;
+  description?: string;
+};
+
+/** A user_prompt-compatible field. Secret values go straight to Vault in the browser. */
+export type ConnectionFormField = {
+  type: "text" | "choice" | "multi-choice" | "confirm" | "secret" | "key-value";
+  id: string;
+  label: string;
+  description?: string;
+  required?: boolean;
+  default?: string;
+  options?: ConnectionFormOption[];
+  allowCustom?: boolean;
+  min?: number;
+  max?: number;
+  confirmLabel?: string;
+  denyLabel?: string;
+  keys?: string[];
+  allowCustomKeys?: boolean;
+  placeholder?: string;
+  disablePasswordManager?: boolean;
+  persist?: {
+    name: string;
+    label?: string;
+    default?: boolean;
+    title?: string;
+    description?: string;
+    kind?:
+      | "secret-text"
+      | "secure-note"
+      | "api-key"
+      | "private-key"
+      | "certificate"
+      | "password"
+      | "oauth-bundle"
+      | "credential-bundle";
+    tags?: string[];
+    aliases?: string[];
+  };
+};
+
+export type ConnectionSetupForm = {
+  title: string;
+  description?: string;
+  fields: ConnectionFormField[];
+  skippable?: boolean;
+  submitLabel?: string;
+};
+
+export type ConnectionSetupStep = {
+  id: string;
+  stage: "options" | "credentials";
+  form: ConnectionSetupForm;
+};
+
+export type ConnectionCapabilityManifest = {
+  id: string;
+  label: string;
+  description: string;
+  access: ConnectionAccess[];
+};
+
+/** Public, non-secret adapter contract used by tools, forms and flow compilation. */
+export type ConnectionManifest = {
+  id: string;
+  label: string;
+  description: string;
+  auth: {
+    kind: ConnectionAuthKind;
+    bringYourOwnClient?: boolean;
+  };
+  setup: {
+    steps: ConnectionSetupStep[];
+  };
+  capabilities: ConnectionCapabilityManifest[];
+  defaults: {
+    access?: ConnectionAccess;
+    maxConcurrentRequests: number;
+  };
+};
+
+/** Stable semantic reference. Its opaque id may point at a versioned Vault-backed account. */
+export type ConnectionRef = {
+  source: "connection";
+  provider: "easy";
+  adapter: string;
+  id: string;
+};
+
+export type ConnectionItemView = {
+  id: string;
+  projectId?: string;
+  status: string;
+  kind: string;
+  tags: string[];
+  currentVersion?: number;
+  provenance?: VaultItemProvenance;
+};
+
+export type ConnectionUseSpec = {
+  consumer: string;
+  purpose: string;
+  policy: VaultUsePolicy;
+  limits?: Partial<VaultUseLimits>;
+};
+
+export type ConnectionPrepareUseResult =
+  | {
+      status: "ready";
+      connectionRef: ConnectionRef;
+      bindingId: string;
+      consumer: string;
+      purpose: string;
+    }
+  | {
+      status: "approval_required";
+      connectionRef: ConnectionRef;
+      requestId: string;
+      consumer: string;
+      purpose: string;
+    };
 
 export type ConnectionOAuthIntentStatus =
   | "pending"
@@ -74,7 +209,7 @@ export type GoogleWorkspaceDriveReadiness = {
 };
 
 /** Trusted projection for a configless rclone child. This value must never be persisted or returned to a UI. */
-export type GoogleWorkspaceDriveCredentials = GoogleWorkspaceDriveAccount & { // secret-scan-ok -- type declaration only
+export type GoogleWorkspaceDriveCredentials = GoogleWorkspaceDriveAccount & { // secret-scan-ok: type only
   clientId: string; // secret-scan-ok: trusted configless-rclone projection
   clientSecret: string; // secret-scan-ok: trusted configless-rclone projection
   refreshToken: string; // secret-scan-ok: trusted configless-rclone projection
@@ -83,6 +218,7 @@ export type GoogleWorkspaceDriveCredentials = GoogleWorkspaceDriveAccount & { //
 };
 
 export type ConnectionRuntime = {
+  catalogue(params?: { adapter?: string }): Promise<ConnectionManifest[]>;
   requirements(params: {
     adapter: string;
     options: Record<string, unknown>;
@@ -104,6 +240,12 @@ export type ConnectionRuntime = {
     credentialRef: VaultRef;
     caller: ConnectionCallerContext;
   }): Promise<Record<string, unknown>>;
+  prepareUse(params: {
+    connectionRef: ConnectionRef;
+    capability: string;
+    access?: ConnectionAccess;
+    caller: ConnectionCallerContext;
+  }): Promise<ConnectionPrepareUseResult>;
   googleWorkspaceDriveReadiness(params: {
     connectionId?: string;
     caller: ConnectionCallerContext;
@@ -116,6 +258,7 @@ export type ConnectionRuntime = {
 
 export type ConnectionAdapter = {
   id: string;
+  manifest: ConnectionManifest;
   requirements(options: Record<string, unknown>): Promise<Record<string, unknown>>;
   start(input: {
     credentialRef: VaultRef;
@@ -131,6 +274,14 @@ export type ConnectionAdapter = {
     credentialRef: VaultRef;
     caller: ConnectionCallerContext;
   }): Promise<Record<string, unknown>>;
+  acceptsConnectionItem(item: ConnectionItemView): boolean;
+  use(input: { capability: string; access?: ConnectionAccess }): ConnectionUseSpec;
+  authorizeUse?(input: {
+    item: ConnectionItemView;
+    capability: string;
+    access?: ConnectionAccess;
+    caller: ConnectionCallerContext;
+  }): Promise<void>;
   oauthCallback(input: ConnectionOAuthCallbackInput): Promise<ConnectionOAuthCallbackResult>;
 };
 

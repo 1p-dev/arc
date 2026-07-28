@@ -16,6 +16,7 @@ import {
   type VaultService,
   type VaultUseSession,
 } from "openclaw/plugin-sdk/vault";
+import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
 import type { FlowRun, FlowRunStatus, FlowShape } from "../../flowdown/lib/types.js";
 import { createFlowRuntimeGrant, revokeFlowRuntimeGrant } from "./flowRuntimeGrants.js";
 import { getFlowRuntimeLocalBridgeEndpoint } from "./flowRuntimeLocalBridge.js";
@@ -54,9 +55,17 @@ export interface FlowArtifactSpec {
 
 export interface FlowVaultBindingDefinition {
   name: string;
-  bindingId: string;
-  consumer: string;
-  purpose: string;
+  bindingId?: string;
+  consumer?: string;
+  purpose?: string;
+  connectionRef?: {
+    source: "connection";
+    provider: "easy";
+    adapter: string;
+    id: string;
+  };
+  capability?: string;
+  access?: string;
 }
 
 export const FLOWDOWN_VAULT_BINDINGS_ENV = "FLOWDOWN_VAULT_BINDINGS_JSON";
@@ -123,6 +132,7 @@ export interface FlowVaultInvocationBinding {
   runtimeIdentity: string;
   context: VaultAuthorizationContext;
   session: VaultUseSession;
+  maxConcurrentRequests: number;
   /** Trusted gateway memory only. Never project this into an artifact. */
   capability: string;
 }
@@ -171,6 +181,16 @@ const SAFE_ARTIFACT_ENV = new Set([
 ]);
 const DEFAULT_FLOW_PATH = "/usr/local/bin:/usr/bin:/bin";
 const flowVaultInvocations = new Map<string, FlowVaultInvocation>();
+type FlowConnectionRuntime = {
+  prepareUse: OpenClawPluginApi["runtime"]["connections"]["prepareUse"];
+};
+let flowConnectionRuntime: FlowConnectionRuntime | undefined;
+
+export class FlowConnectionApprovalRequiredError extends Error {}
+
+export function configureFlowConnectionRuntime(runtime: FlowConnectionRuntime | undefined): void {
+  flowConnectionRuntime = runtime;
+}
 
 /** Returns a trusted binding only for its owning run. Do not serialise it. */
 export function getFlowVaultInvocationBinding(
@@ -229,6 +249,7 @@ export function registerFlowVaultInvocationForTests(params: {
       capability: entry.capability ?? "test-capability",
       context: {} as VaultAuthorizationContext,
       session: { id: entry.sessionId ?? `session_${entry.name}` } as VaultUseSession,
+      maxConcurrentRequests: 1,
     });
     descriptors[entry.name] = { expiresAt };
   }
@@ -288,6 +309,13 @@ export function parseFlowVaultBindingDefinitions(value: unknown): FlowVaultBindi
       throw new Error("Flowdown vault binding must be an object");
     }
     const name = typeof entry.name === "string" ? entry.name.trim() : "";
+    const connection = isPlainObject(entry.connectionRef) ? entry.connectionRef : undefined;
+    const connectionId = typeof connection?.id === "string" ? connection.id.trim() : "";
+    const connectionAdapter =
+      typeof connection?.adapter === "string" ? connection.adapter.trim().toLowerCase() : "";
+    const capability = typeof entry.capability === "string" ? entry.capability.trim().toLowerCase() : "";
+    const access =
+      typeof entry.access === "string" ? entry.access.trim().toLowerCase() : entry.access;
     const bindingId = typeof entry.bindingId === "string" ? entry.bindingId.trim() : "";
     const consumer = typeof entry.consumer === "string" ? entry.consumer.trim() : "";
     const purpose = typeof entry.purpose === "string" ? entry.purpose.trim() : "";
@@ -295,6 +323,39 @@ export function parseFlowVaultBindingDefinitions(value: unknown): FlowVaultBindi
       throw new Error(
         "Flowdown vault binding name must use 1-64 lowercase letters, numbers, '_' or '-'",
       );
+    }
+    if (connection) {
+      if (
+        connection.source !== "connection" ||
+        connection.provider !== "easy" ||
+        !/^[a-z0-9][a-z0-9-]{0,63}$/u.test(connectionAdapter) ||
+        !connectionId ||
+        connectionId.length > 200 ||
+        !/^[a-z0-9][a-z0-9-]{0,63}$/u.test(capability) ||
+        (access !== undefined &&
+          (typeof access !== "string" || !/^[a-z0-9][a-z0-9_-]{0,63}$/u.test(access))) ||
+        bindingId ||
+        consumer ||
+        purpose
+      ) {
+        throw new Error(
+          `Flowdown connection binding '${name || "unnamed"}' requires connectionRef and capability only`,
+        );
+      }
+      if (names.has(name)) throw new Error(`Flowdown vault binding name is duplicated: ${name}`);
+      names.add(name);
+      definitions.push({
+        name,
+        connectionRef: {
+          source: "connection",
+          provider: "easy",
+          adapter: connectionAdapter,
+          id: connectionId,
+        },
+        capability,
+        ...(access ? { access } : {}),
+      });
+      continue;
     }
     if (!bindingId || !consumer || !purpose) {
       throw new Error(
@@ -306,6 +367,50 @@ export function parseFlowVaultBindingDefinitions(value: unknown): FlowVaultBindi
     definitions.push({ name, bindingId, consumer, purpose });
   }
   return definitions;
+}
+
+export async function resolveFlowVaultBindingDefinition(params: {
+  definition: FlowVaultBindingDefinition;
+  principalId: string;
+  projectId?: string;
+  sessionKey: string;
+}): Promise<{ name: string; bindingId: string; consumer: string; purpose: string }> {
+  const definition = params.definition;
+  if (definition.bindingId && definition.consumer && definition.purpose) {
+    return {
+      name: definition.name,
+      bindingId: definition.bindingId,
+      consumer: definition.consumer,
+      purpose: definition.purpose,
+    };
+  }
+  if (!definition.connectionRef || !definition.capability) {
+    throw new Error(`Flowdown credential binding '${definition.name}' is incomplete`);
+  }
+  if (!flowConnectionRuntime) {
+    throw new Error("Flowdown connection resolution is unavailable while the gateway is starting");
+  }
+  const prepared = await flowConnectionRuntime.prepareUse({
+    connectionRef: definition.connectionRef,
+    capability: definition.capability,
+    access: definition.access,
+    caller: {
+      sessionKey: params.sessionKey,
+      agentId: params.principalId,
+      projectId: params.projectId,
+    },
+  });
+  if (prepared.status === "approval_required") {
+    throw new FlowConnectionApprovalRequiredError(
+      `Flowdown connection '${definition.name}' needs Vault approval request '${prepared.requestId}'. Approve it, then start the flow again.`,
+    );
+  }
+  return {
+    name: definition.name,
+    bindingId: prepared.bindingId,
+    consumer: prepared.consumer,
+    purpose: prepared.purpose,
+  };
 }
 
 function readArtifactVaultBindings(artifact: FlowArtifactSpec): FlowVaultBindingDefinition[] {
@@ -579,6 +684,12 @@ async function openFlowVaultInvocation(params: {
 
   try {
     for (const definition of params.definitions) {
+      const resolved = await resolveFlowVaultBindingDefinition({
+        definition,
+        principalId,
+        projectId: params.run.projectId,
+        sessionKey: `flow-run:${params.run.id}`,
+      });
       const context: VaultAuthorizationContext = {
         principalType: "agent",
         principalId,
@@ -586,19 +697,20 @@ async function openFlowVaultInvocation(params: {
         projectId: params.run.projectId,
         sessionKey: `flow-run:${params.run.id}`,
         runtimeIdentity: params.isolation.principal.runtimeIdentity,
-        consumer: definition.consumer,
-        purpose: definition.purpose,
+        consumer: resolved.consumer,
+        purpose: resolved.purpose,
         mainAgent: false,
         sandboxed: false,
         passthrough: false,
       };
-      const opened = await service.openUseSession(context, { bindingId: definition.bindingId });
+      const opened = await service.openUseSession(context, { bindingId: resolved.bindingId });
       const sessionEntry: FlowVaultInvocationBinding = {
         name: definition.name,
         expiresAt: opened.session.expiresAt,
         runtimeIdentity: params.isolation.principal.runtimeIdentity,
         context,
         session: opened.session,
+        maxConcurrentRequests: opened.binding.limits.maxConcurrentRequests,
         capability: opened.capability,
       };
       if (
@@ -620,6 +732,7 @@ async function openFlowVaultInvocation(params: {
     return invocation;
   } catch (cause) {
     await cleanup();
+    if (cause instanceof FlowConnectionApprovalRequiredError) throw cause;
     throw new Error(
       `Flowdown vault session setup failed for ${principalId}. Use heal-vault-migration if the approved binding is missing or stale.`,
       { cause },

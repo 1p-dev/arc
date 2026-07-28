@@ -6,8 +6,10 @@ import { setDbPathForTests, closeDb } from "../../plugin/src/db.js";
 import { getRun, listEvents } from "../../plugin/src/flowRegistry.js";
 import { registerFlowRuntimeGateway } from "../../plugin/src/flowRuntimeGateway.js";
 import {
+  configureFlowConnectionRuntime,
   flowRuntimePrincipalId,
   parseFlowVaultBindingDefinitions,
+  resolveFlowVaultBindingDefinition,
   serialiseFlowVaultChildMetadata,
   setFlowArtifactRuntimeDependenciesForTests,
 } from "../../plugin/src/flowArtifactRunner.js";
@@ -35,6 +37,7 @@ afterEach(() => {
   closeDb();
   setDbPathForTests(null);
   setFlowArtifactRuntimeDependenciesForTests(null);
+  configureFlowConnectionRuntime(undefined);
   if (previousAppDataRoot == null) delete process.env.FLOWDOWN_APP_DATA_ROOT;
   else process.env.FLOWDOWN_APP_DATA_ROOT = previousAppDataRoot;
   try {
@@ -114,6 +117,49 @@ describe("flow artifact runner", () => {
         credentials: [{ name: "billing.json", envVar: "BILLING_CREDENTIALS_PATH" }],
       }),
     ).toThrow(/heal-vault-migration.*Plaintext fallback is disabled/iu);
+  });
+
+  it("accepts a stable connection reference and resolves it to an approved binding", async () => {
+    const [definition] = parseFlowVaultBindingDefinitions({
+      credentials: [
+        {
+          name: "calendar",
+          connectionRef: {
+            source: "connection",
+            provider: "easy",
+            adapter: "google-workspace",
+            id: "connected-account-1",
+          },
+          capability: "calendar",
+          access: "readwrite",
+        },
+      ],
+    });
+    expect(definition).toMatchObject({ name: "calendar", capability: "calendar" });
+
+    configureFlowConnectionRuntime({
+      prepareUse: async () => ({
+        status: "ready",
+        connectionRef: definition.connectionRef!,
+        bindingId: "binding-calendar",
+        consumer: "google-workspace",
+        purpose: "use Google Calendar read/write from Flowdown",
+      }),
+    } as any);
+
+    await expect(
+      resolveFlowVaultBindingDefinition({
+        definition,
+        principalId: "flow:workspace:calendar",
+        projectId: "project-1",
+        sessionKey: "flow-run:run-1",
+      }),
+    ).resolves.toEqual({
+      name: "calendar",
+      bindingId: "binding-calendar",
+      consumer: "google-workspace",
+      purpose: "use Google Calendar read/write from Flowdown",
+    });
   });
 
   it("projects only binding names and expiry to an artifact", () => {

@@ -202,10 +202,12 @@ describe("plugin runtime command execution", () => {
   it("late-binds gateway connections only when explicitly enabled", async () => {
     const requirements = vi.fn().mockResolvedValue({ callbackUrl: "https://tenant.test/callback" });
     const connections = {
+      catalogue: vi.fn(),
       requirements,
       start: vi.fn(),
       status: vi.fn(),
       disconnect: vi.fn(),
+      prepareUse: vi.fn(),
       googleWorkspaceDriveReadiness: vi.fn(),
       googleWorkspaceDriveCredentials: vi.fn(),
     };

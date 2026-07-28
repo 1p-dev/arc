@@ -9,10 +9,23 @@ import type { ConnectionRuntime } from "./types.js";
 
 function runtime(): ConnectionRuntime {
   return {
+    catalogue: vi.fn(async () => []),
     requirements: vi.fn(async () => ({})),
     start: vi.fn(async () => ({})),
     status: vi.fn(async () => ({})),
     disconnect: vi.fn(async () => ({})),
+    prepareUse: vi.fn(async () => ({
+      status: "ready" as const,
+      connectionRef: {
+        source: "connection" as const,
+        provider: "easy" as const,
+        adapter: "google-workspace",
+        id: "connection-1",
+      },
+      bindingId: "binding-1",
+      consumer: "google-workspace",
+      purpose: "test",
+    })),
     googleWorkspaceDriveReadiness: vi.fn(async () => ({ status: "missing_connection" as const })),
     googleWorkspaceDriveCredentials: vi.fn(async () => ({
       connectionId: "connection-1",

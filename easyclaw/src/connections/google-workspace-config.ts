@@ -70,6 +70,16 @@ export type GoogleWorkspaceRequirements = GoogleWorkspaceOptions & {
   scopes: string[];
 };
 
+export function getGoogleWorkspaceServiceScopes(service: GoogleWorkspaceService): {
+  readonly: string;
+  readwrite: string;
+} {
+  return {
+    readonly: SERVICE_CATALOGUE[service].readonly,
+    readwrite: SERVICE_CATALOGUE[service].readwrite,
+  };
+}
+
 export type GoogleOAuthWebClient = {
   clientId: string;
   clientSecret: string;

@@ -1,14 +1,17 @@
 import { Type } from "@sinclair/typebox";
 import { getGatewayConnectionRuntime } from "../../connections/runtime.js";
-import type { ConnectionCallerContext, ConnectionRuntime } from "../../connections/types.js";
+import type {
+  ConnectionCallerContext,
+  ConnectionRef,
+  ConnectionRuntime,
+} from "../../connections/types.js";
 import { getSessionProjectId } from "../../projects/store.js";
 import { VaultAccessDeniedError } from "../../vault/service.js";
 import type { VaultRef } from "../../vault/types.js";
 import { stringEnum } from "../schema/typebox.js";
 import { type AnyAgentTool, errorResult, jsonResult } from "./common.js";
 
-const CONNECTION_ACTIONS = ["requirements", "start", "status", "disconnect"] as const;
-const CONNECTION_ADAPTERS = ["google-workspace"] as const;
+const CONNECTION_ACTIONS = ["catalogue", "requirements", "start", "status", "disconnect"] as const;
 const GOOGLE_WORKSPACE_SERVICES = [
   "calendar",
   "docs",
@@ -32,15 +35,41 @@ const VaultRefSchema = Type.Object(
   },
 );
 
+const ConnectionRefSchema = Type.Object(
+  {
+    source: Type.Literal("connection"),
+    provider: Type.Literal("easy"),
+    adapter: Type.String({ minLength: 1, maxLength: 64, pattern: "^[a-z0-9][a-z0-9-]*$" }),
+    id: Type.String({ minLength: 1, maxLength: 200 }),
+  },
+  {
+    additionalProperties: false,
+    description:
+      "Stable connection reference returned after setup. It contains no credential material.",
+  },
+);
+
 const ConnectionsInput = Type.Object(
   {
     action: stringEnum(CONNECTION_ACTIONS, {
       description:
-        "requirements returns the tenant callback, APIs and scopes. start consumes a securely captured client reference and returns the Google authorisation URL. status checks an intent or stored connection. disconnect revokes and removes active use while retaining the tenant's OAuth client for reconnection.",
+        "catalogue lists connection adapters and their user_prompt-compatible setup forms. requirements resolves tenant-specific setup facts such as callbacks and scopes. start consumes a securely captured client reference. status checks an intent or stored connection. disconnect revokes active use while retaining reusable client setup where the adapter supports it.",
     }),
-    adapter: stringEnum(CONNECTION_ADAPTERS, {
-      description: "Connection adapter. Google Workspace is the first supported adapter.",
-    }),
+    adapter: Type.Optional(
+      Type.String({
+        minLength: 1,
+        maxLength: 64,
+        pattern: "^[a-z0-9][a-z0-9-]*$",
+        description:
+          "Adapter id from catalogue. A status or disconnect call may instead use the adapter embedded in connectionRef.",
+      }),
+    ),
+    options: Type.Optional(
+      Type.Record(Type.String({ minLength: 1, maxLength: 64 }), Type.Unknown(), {
+        maxProperties: 32,
+        description: "Adapter options collected from the manifest form.",
+      }),
+    ),
     services: Type.Optional(
       Type.Array(stringEnum(GOOGLE_WORKSPACE_SERVICES), {
         minItems: 1,
@@ -56,6 +85,7 @@ const ConnectionsInput = Type.Object(
       }),
     ),
     credentialRef: Type.Optional(VaultRefSchema),
+    connectionRef: Type.Optional(ConnectionRefSchema),
     connectionId: Type.Optional(
       Type.String({
         minLength: 32,
@@ -97,6 +127,28 @@ function vaultRef(value: unknown): VaultRef | undefined {
   return { source: "vault", provider: "easy", id: record.id.trim() };
 }
 
+function connectionRef(value: unknown): ConnectionRef | undefined {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
+  const record = value as Record<string, unknown>;
+  if (
+    record.source !== "connection" ||
+    record.provider !== "easy" ||
+    typeof record.adapter !== "string" ||
+    !/^[a-z0-9][a-z0-9-]{0,63}$/u.test(record.adapter) ||
+    typeof record.id !== "string" ||
+    !record.id.trim() ||
+    record.id.trim().length > 200
+  ) {
+    return undefined;
+  }
+  return {
+    source: "connection",
+    provider: "easy",
+    adapter: record.adapter,
+    id: record.id.trim(),
+  };
+}
+
 function failure(code: string, message: string, remedy: string, kind: "config" | "policy") {
   return errorResult({
     message: code,
@@ -119,7 +171,7 @@ export function createConnectionsTool(
     label: "Connections",
     ownerOnly: true,
     description:
-      "Set up and manage tenant-owned external connections through EasyClaw. Use requirements before guiding setup. Capture client material with a persistent user_prompt secret field, then pass only its native Vault reference to start. EasyClaw owns OAuth state, token exchange, refresh storage, callback delivery and disconnect; never ask for or accept raw tokens, client secrets or authorisation codes in chat.",
+      "Set up and manage tenant-owned external connections through one gateway-owned catalogue. Start with catalogue, then render each selected adapter setup step through user_prompt at the stated stage. Pass form options through options and only the native Vault reference from its secret field to start. After setup, use the returned stable connectionRef. EasyClaw owns OAuth state, token exchange, refresh storage, destination policy and disconnect; never ask for or accept raw tokens, client secrets or authorisation codes in chat.",
     parameters: ConnectionsInput,
     async execute(_id, args) {
       if (caller.agentId !== "main" || caller.senderIsOwner !== true) {
@@ -152,11 +204,47 @@ export function createConnectionsTool(
 
       const params = args as Record<string, unknown>;
       const action = typeof params.action === "string" ? params.action : "";
-      const adapter = typeof params.adapter === "string" ? params.adapter : "";
-      const options = { services: params.services, access: params.access };
-      const credentialRef = vaultRef(params.credentialRef);
+      const requestedAdapter = typeof params.adapter === "string" ? params.adapter : "";
+      const suppliedOptions =
+        params.options && typeof params.options === "object" && !Array.isArray(params.options)
+          ? (params.options as Record<string, unknown>)
+          : {};
+      const options = {
+        ...suppliedOptions,
+        ...(params.services === undefined ? {} : { services: params.services }),
+        ...(params.access === undefined ? {} : { access: params.access }),
+      };
+      const semanticRef = connectionRef(params.connectionRef);
+      const adapter = requestedAdapter || semanticRef?.adapter || "";
+      const credentialRef =
+        vaultRef(params.credentialRef) ??
+        (semanticRef
+          ? { source: "vault" as const, provider: "easy" as const, id: semanticRef.id }
+          : undefined);
 
       try {
+        if (action === "catalogue") {
+          return jsonResult({
+            status: "ok",
+            adapters: await runtime.catalogue({ ...(requestedAdapter ? { adapter } : {}) }),
+          });
+        }
+        if (!adapter) {
+          return failure(
+            "adapter_required",
+            "A connection adapter is required for this action.",
+            "Use catalogue and pass the selected adapter id unchanged.",
+            "config",
+          );
+        }
+        if (semanticRef && semanticRef.adapter !== adapter) {
+          return failure(
+            "connection_adapter_mismatch",
+            "The connection reference belongs to a different adapter.",
+            "Pass the adapter embedded in connectionRef unchanged.",
+            "config",
+          );
+        }
         if (action === "requirements") {
           return jsonResult({
             status: "ok",
