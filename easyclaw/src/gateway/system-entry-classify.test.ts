@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { classifyErrorToSystemEntry, classifyRunErrorToSystemEntry } from "./system-entry-classify.js";
 import type { SystemEntryType, SystemSeverity } from "../sessions/system-entry.js";
+import {
+  classifyErrorToSystemEntry,
+  classifyRunErrorToSystemEntry,
+} from "./system-entry-classify.js";
 
 describe("classifyErrorToSystemEntry", () => {
   const cases: Array<{ raw: string; type: SystemEntryType; severity: SystemSeverity }> = [
@@ -46,6 +49,21 @@ describe("classifyErrorToSystemEntry", () => {
     });
   }
 
+  it("classifies a revoked Codex OAuth token as actionable auth", () => {
+    const raw = "Encountered invalidated oauth token for user, failing request";
+    const result = classifyErrorToSystemEntry(raw, {
+      provider: "openai-codex",
+      model: "gpt-test",
+    });
+    expect(result.type).toBe("auth");
+    expect(result.severity).toBe("error");
+    expect(result.text).toContain("ChatGPT sign-in is no longer valid");
+    expect(result.text).toContain("Settings → Providers");
+    expect(result.text).not.toContain(raw);
+    expect(result.data.rawError).toBe(raw);
+    expect(classifyErrorToSystemEntry(result.text).type).toBe("auth");
+  });
+
   it("captures the leading http status in data", () => {
     const result = classifyErrorToSystemEntry("429 rate limit reached");
     expect(result.data.httpStatus).toBe(429);
@@ -60,7 +78,10 @@ describe("classifyErrorToSystemEntry", () => {
 
 describe("classifyRunErrorToSystemEntry", () => {
   it("maps a detail-less failure to a run-incomplete entry the UI renders as 'continue'", () => {
-    const r = classifyRunErrorToSystemEntry(undefined, { provider: "anthropic", model: "claude-x" });
+    const r = classifyRunErrorToSystemEntry(undefined, {
+      provider: "anthropic",
+      model: "claude-x",
+    });
     expect(r.type).toBe("run-incomplete");
     expect(r.severity).toBe("warn");
     // Phrasing the web UI's classifier maps to its run_incomplete category.

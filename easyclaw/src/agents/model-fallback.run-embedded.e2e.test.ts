@@ -8,6 +8,8 @@ import type { AuthProfileFailureReason } from "./auth-profiles.js";
 import { runWithModelFallback } from "./model-fallback.js";
 import type { EmbeddedRunAttemptResult } from "./pi-embedded-runner/run/types.js";
 
+process.env.OPENCLAW_AUTH_SINGLE_STORE = "0";
+
 const runEmbeddedAttemptMock = vi.fn<(params: unknown) => Promise<EmbeddedRunAttemptResult>>();
 const { computeBackoffMock, sleepWithAbortMock } = vi.hoisted(() => ({
   computeBackoffMock: vi.fn(
@@ -116,6 +118,7 @@ const baseUsage = {
 
 const OVERLOADED_ERROR_PAYLOAD =
   '{"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}';
+const REVOKED_OAUTH_ERROR = "Encountered invalidated oauth token for user, failing request";
 
 const buildAssistant = (overrides: Partial<AssistantMessage>): AssistantMessage => ({
   role: "assistant",
@@ -379,6 +382,66 @@ describe("runWithModelFallback + runEmbeddedPiAgent overload policy", () => {
       expectOpenAiThenGroqAttemptOrder();
       expect(computeBackoffMock).toHaveBeenCalledTimes(1);
       expect(sleepWithAbortMock).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it("rotates revoked OAuth profiles before falling back to another model", async () => {
+    await withAgentWorkspace(async ({ agentDir, workspaceDir }) => {
+      const authPath = path.join(agentDir, "auth-profiles.json");
+      await fs.writeFile(
+        authPath,
+        JSON.stringify({
+          version: 1,
+          profiles: {
+            "openai:p1": { type: "api_key", provider: "openai", key: "sk-openai-one" },
+            "openai:p2": { type: "api_key", provider: "openai", key: "sk-openai-two" },
+            "groq:p1": { type: "api_key", provider: "groq", key: "sk-groq" },
+          },
+          usageStats: {
+            "openai:p1": { lastUsed: 1 },
+            "openai:p2": { lastUsed: 2 },
+            "groq:p1": { lastUsed: 3 },
+          },
+        }),
+      );
+      mockPrimaryErrorThenFallbackSuccess(REVOKED_OAUTH_ERROR);
+
+      const result = await runEmbeddedFallback({
+        agentDir,
+        workspaceDir,
+        sessionKey: "agent:test:revoked-oauth-model-fallback",
+        runId: "run:revoked-oauth-model-fallback",
+      });
+
+      expect(result.provider).toBe("groq");
+      expect(result.model).toBe("mock-2");
+      expect(result.attempts[0]?.reason).toBe("auth_permanent");
+      expect(result.result.payloads?.[0]?.text ?? "").toContain("fallback ok");
+
+      expect(runEmbeddedAttemptMock).toHaveBeenCalledTimes(3);
+      expect(
+        runEmbeddedAttemptMock.mock.calls.map((call) => {
+          const params = call[0] as { provider?: string; authProfileId?: string };
+          return [params.provider, params.authProfileId];
+        }),
+      ).toEqual([
+        ["openai", "openai:p1"],
+        ["openai", "openai:p2"],
+        ["groq", "groq:p1"],
+      ]);
+
+      const usageStats = await readUsageStats(agentDir);
+      expect(usageStats["openai:p1"]).toMatchObject({
+        lastUsed: 1,
+        disabledReason: "auth_permanent",
+      });
+      expect(usageStats["openai:p2"]).toMatchObject({
+        lastUsed: 2,
+        disabledReason: "auth_permanent",
+      });
+      expect(typeof usageStats["openai:p1"]?.disabledUntil).toBe("number");
+      expect(typeof usageStats["openai:p2"]?.disabledUntil).toBe("number");
+      expect(typeof usageStats["groq:p1"]?.lastUsed).toBe("number");
     });
   });
 

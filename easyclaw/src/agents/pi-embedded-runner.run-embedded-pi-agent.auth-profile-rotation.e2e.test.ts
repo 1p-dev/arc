@@ -10,6 +10,8 @@ import type { EmbeddedRunAttemptResult } from "./pi-embedded-runner/run/types.js
 
 process.env.OPENCLAW_AUTH_SINGLE_STORE = "0";
 
+const REVOKED_OAUTH_ERROR = "Encountered invalidated oauth token for user, failing request";
+
 const runEmbeddedAttemptMock = vi.fn<(params: unknown) => Promise<EmbeddedRunAttemptResult>>();
 const resolveCopilotApiTokenMock = vi.fn();
 const { computeBackoffMock, sleepWithAbortMock } = vi.hoisted(() => ({
@@ -389,6 +391,7 @@ async function runAutoPinnedOpenAiTurn(params: {
   sessionKey: string;
   runId: string;
   authProfileId?: string;
+  authProfileIdSource?: "auto" | "user";
 }) {
   await runEmbeddedPiAgentInline({
     sessionId: "session:test",
@@ -401,7 +404,7 @@ async function runAutoPinnedOpenAiTurn(params: {
     provider: "openai",
     model: "mock-1",
     authProfileId: params.authProfileId ?? "openai:p1",
-    authProfileIdSource: "auto",
+    authProfileIdSource: params.authProfileIdSource ?? "auto",
     timeoutMs: 5_000,
     runId: params.runId,
   });
@@ -433,6 +436,7 @@ async function runAutoPinnedRotationCase(params: {
   errorMessage: string;
   sessionKey: string;
   runId: string;
+  authProfileIdSource?: "auto" | "user";
 }) {
   runEmbeddedAttemptMock.mockReset();
   return withAgentWorkspace(async ({ agentDir, workspaceDir }) => {
@@ -443,6 +447,7 @@ async function runAutoPinnedRotationCase(params: {
       workspaceDir,
       sessionKey: params.sessionKey,
       runId: params.runId,
+      authProfileIdSource: params.authProfileIdSource,
     });
 
     expect(runEmbeddedAttemptMock).toHaveBeenCalledTimes(2);
@@ -800,6 +805,91 @@ describe("runEmbeddedPiAgent auth profile rotation", () => {
     });
     expect(typeof usageStats["openai:p2"]?.lastUsed).toBe("number");
     expectInitialPromptThenFailedTurnContinuation();
+  });
+
+  it("rotates a user-pinned profile after a revoked OAuth token", async () => {
+    const { usageStats } = await runAutoPinnedRotationCase({
+      errorMessage: REVOKED_OAUTH_ERROR,
+      sessionKey: "agent:test:revoked-oauth-rotation",
+      runId: "run:revoked-oauth-rotation",
+      authProfileIdSource: "user",
+    });
+
+    expect(runEmbeddedAttemptMock).toHaveBeenCalledTimes(2);
+    expect(runEmbeddedAttemptMock.mock.calls[0]?.[0]).toMatchObject({
+      authProfileId: "openai:p1",
+      authProfileIdSource: "user",
+    });
+    expect(runEmbeddedAttemptMock.mock.calls[1]?.[0]).toMatchObject({
+      authProfileId: "openai:p2",
+      authProfileIdSource: "auto",
+    });
+    expect(usageStats["openai:p1"]).toMatchObject({
+      lastUsed: 1,
+      disabledReason: "auth_permanent",
+    });
+    expect(typeof usageStats["openai:p1"]?.disabledUntil).toBe("number");
+    expect(typeof usageStats["openai:p2"]?.lastUsed).toBe("number");
+    expectInitialPromptThenFailedTurnContinuation();
+  });
+
+  it("does not mark a lone revoked OAuth profile successful", async () => {
+    await withAgentWorkspace(async ({ agentDir, workspaceDir }) => {
+      const authPath = path.join(agentDir, "auth-profiles.json");
+      await fs.writeFile(
+        authPath,
+        JSON.stringify({
+          version: 1,
+          profiles: {
+            "openai:p1": {
+              type: "api_key",
+              provider: "openai",
+              key: "sk-one",
+            },
+          },
+          usageStats: {
+            "openai:p1": { lastUsed: 1 },
+          },
+        }),
+      );
+      mockSingleErrorAttempt({ errorMessage: REVOKED_OAUTH_ERROR });
+
+      const result = await runEmbeddedPiAgentInline({
+        sessionId: "session:test",
+        sessionKey: "agent:test:revoked-oauth-terminal",
+        sessionFile: path.join(workspaceDir, "session.jsonl"),
+        workspaceDir,
+        agentDir,
+        config: makeConfig(),
+        prompt: "hello",
+        provider: "openai",
+        model: "mock-1",
+        authProfileId: "openai:p1",
+        authProfileIdSource: "auto",
+        timeoutMs: 5_000,
+        runId: "run:revoked-oauth-terminal",
+      });
+
+      const stored = JSON.parse(await fs.readFile(authPath, "utf-8")) as {
+        lastGood?: Record<string, string>;
+        usageStats?: Record<
+          string,
+          {
+            lastUsed?: number;
+            disabledUntil?: number;
+            disabledReason?: AuthProfileFailureReason;
+          }
+        >;
+      };
+      expect(result.meta.stopReason).toBe("error");
+      expect(result.payloads?.[0]?.text).toContain("OAuth token was revoked");
+      expect(stored.lastGood?.openai).toBeUndefined();
+      expect(stored.usageStats?.["openai:p1"]).toMatchObject({
+        lastUsed: 1,
+        disabledReason: "auth_permanent",
+      });
+      expect(typeof stored.usageStats?.["openai:p1"]?.disabledUntil).toBe("number");
+    });
   });
 
   it("rotates for overloaded assistant failures across auto-pinned profiles", async () => {

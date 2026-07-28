@@ -2194,7 +2194,10 @@ export async function runEmbeddedPiAgent(
           log.debug(
             `embedded run done: runId=${params.runId} sessionId=${params.sessionId} durationMs=${Date.now() - started} aborted=${aborted}`,
           );
-          if (lastProfileId) {
+          // A terminal assistant error can resolve here when no sibling or model
+          // fallback is available. Only successful attempts may set lastGood or
+          // clear the profile's recorded failure state via markAuthProfileUsed.
+          if (lastProfileId && lastAssistant?.stopReason !== "error") {
             await markAuthProfileGood({
               store: authStore,
               provider,

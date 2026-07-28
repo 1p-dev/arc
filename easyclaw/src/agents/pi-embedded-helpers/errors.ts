@@ -23,6 +23,7 @@ import {
   isOverloadedErrorMessage,
   isPeriodicUsageLimitErrorMessage,
   isRateLimitErrorMessage,
+  isRevokedAuthTokenErrorMessage,
   isTimeoutErrorMessage,
   isTransientProviderLimitMessage,
   matchesFormatErrorPattern,
@@ -35,6 +36,7 @@ export {
   isBillingErrorMessage,
   isOverloadedErrorMessage,
   isRateLimitErrorMessage,
+  isRevokedAuthTokenErrorMessage,
   isTimeoutErrorMessage,
   isTransientProviderLimitMessage,
 } from "./failover-matches.js";
@@ -53,6 +55,13 @@ export function formatBillingErrorMessage(provider?: string, model?: string): st
 }
 
 export const BILLING_ERROR_USER_MESSAGE = formatBillingErrorMessage();
+
+export function formatRevokedAuthTokenErrorMessage(provider?: string): string {
+  if (provider?.trim().toLowerCase() === "openai-codex") {
+    return "ChatGPT sign-in is no longer valid because its OAuth token was revoked. Reconnect this ChatGPT account under Settings → Providers.";
+  }
+  return "The provider sign-in is no longer valid because its OAuth token was revoked. Reconnect this account under Settings → Providers.";
+}
 
 /**
  * Humanise the raw reason a compaction failure carries. The reason nests the
@@ -707,6 +716,10 @@ export function formatAssistantErrorText(
   // (providers like z.ai/GLM overload 429 for "insufficient balance / recharge").
   if (isBillingErrorMessage(raw)) {
     return formatBillingErrorMessage(opts?.provider, opts?.model ?? msg.model);
+  }
+
+  if (isRevokedAuthTokenErrorMessage(raw)) {
+    return formatRevokedAuthTokenErrorMessage(opts?.provider ?? msg.provider);
   }
 
   const transientCopy = formatRateLimitOrOverloadedErrorCopy(raw);

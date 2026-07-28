@@ -1,18 +1,20 @@
+import { formatRevokedAuthTokenErrorMessage } from "../agents/pi-embedded-helpers/errors.js";
 import {
   isAuthErrorMessage,
   isBillingErrorMessage,
   isOverloadedErrorMessage,
   isPeriodicUsageLimitErrorMessage,
   isRateLimitErrorMessage,
+  isRevokedAuthTokenErrorMessage,
   isTimeoutErrorMessage,
   isTransientProviderLimitMessage,
 } from "../agents/pi-embedded-helpers/failover-matches.js";
+import type { SystemEntryType, SystemSeverity } from "../sessions/system-entry.js";
 import {
   extractLeadingHttpStatus,
   formatRawAssistantErrorForUi,
   isCloudflareOrHtmlErrorPage,
 } from "../shared/assistant-error-format.js";
-import type { SystemEntryType, SystemSeverity } from "../sessions/system-entry.js";
 
 export type ClassifiedSystemError = {
   type: SystemEntryType;
@@ -46,7 +48,10 @@ export function classifyErrorToSystemEntry(
     type = "usage-limit";
   } else if (isAuthErrorMessage(raw)) {
     type = "auth";
-  } else if (isCloudflareOrHtmlErrorPage(raw) || (/\bunavailable\b/i.test(raw) && /\b50[234]\b/.test(raw))) {
+  } else if (
+    isCloudflareOrHtmlErrorPage(raw) ||
+    (/\bunavailable\b/i.test(raw) && /\b50[234]\b/.test(raw))
+  ) {
     // Cloudflare/HTML 5xx pages, and the formatted "service temporarily
     // unavailable (HTTP 50x)" message (the upstream formatter strips the raw
     // HTML signature before we see it) -- both are infrastructure/transport.
@@ -89,7 +94,9 @@ export function classifyErrorToSystemEntry(
   return {
     type,
     severity,
-    text: formatRawAssistantErrorForUi(raw),
+    text: isRevokedAuthTokenErrorMessage(raw)
+      ? formatRevokedAuthTokenErrorMessage(provider)
+      : formatRawAssistantErrorForUi(raw),
     rollupKey: provider ? `${provider}:${type}` : type,
     data,
   };

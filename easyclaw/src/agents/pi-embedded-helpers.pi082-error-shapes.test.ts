@@ -61,4 +61,22 @@ describe("pi 0.8x error shapes", () => {
     );
     expect(classifyFailoverReason("OpenAI API error (529): overloaded")).toBe("overloaded");
   });
+
+  it("classifies status-less Codex revoked OAuth errors as permanent auth", () => {
+    const shapes = [
+      "Encountered invalidated oauth token for user, failing request",
+      "Codex error: Encountered invalidated oauth token for user, failing request",
+      '{"error":{"code":"token_revoked","message":"Request failed"}}',
+      '{"error":{"code":"token_invalidated","message":"Request failed"}}',
+      "Your authentication token has been invalidated. Please try signing in again.",
+      "Your access token could not be refreshed because your refresh token was revoked.",
+    ];
+    for (const raw of shapes) {
+      expect(classifyFailoverReason(raw), raw).toBe("auth_permanent");
+    }
+
+    expect(classifyFailoverReason("OAuth token refresh failed")).toBe("auth");
+    expect(classifyFailoverReason("invalid token")).toBe("auth");
+    expect(classifyFailoverReason("The request was invalidated by a schema check")).toBeNull();
+  });
 });

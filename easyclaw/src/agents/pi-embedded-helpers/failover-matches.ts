@@ -11,6 +11,13 @@ const PERIODIC_USAGE_LIMIT_RE =
 const GENUINE_RATE_LIMIT_SPECIFICS_RE =
   /exceed(?:ed|s)?|reached|per[- ](?:minute|second|day|hour)|(?:requests?|tokens?)\s+per|\btpm\b|\brpm\b|\bitpm\b|\botpm\b|limit:\s*\d|retry[-_ ]?after|\bquota\b|\b\d+\s*\/\s*(?:min|sec|day|hour)/i;
 
+const REVOKED_AUTH_TOKEN_PATTERNS = [
+  "token_revoked",
+  "token_invalidated",
+  /\b(?:invalidated|revoked)\s+(?:oauth|authentication|refresh)\s+token\b/i,
+  /\b(?:oauth|authentication|refresh)\s+token(?:\s+(?:has|was|is))?\s+(?:been\s+)?(?:invalidated|revoked)\b/i,
+] as const;
+
 const ERROR_PATTERNS = {
   rateLimit: [
     /rate[_ ]limit|too many requests|429/,
@@ -97,6 +104,7 @@ const ERROR_PATTERNS = {
     "please recharge",
   ],
   authPermanent: [
+    ...REVOKED_AUTH_TOKEN_PATTERNS,
     /api[_ ]?key[_ ]?(?:revoked|invalid|deactivated|deleted)/i,
     "invalid_api_key",
     "key has been disabled",
@@ -195,8 +203,12 @@ export function isAuthPermanentErrorMessage(raw: string): boolean {
   return matchesErrorPatterns(raw, ERROR_PATTERNS.authPermanent);
 }
 
+export function isRevokedAuthTokenErrorMessage(raw: string): boolean {
+  return matchesErrorPatterns(raw, REVOKED_AUTH_TOKEN_PATTERNS);
+}
+
 export function isAuthErrorMessage(raw: string): boolean {
-  return matchesErrorPatterns(raw, ERROR_PATTERNS.auth);
+  return isAuthPermanentErrorMessage(raw) || matchesErrorPatterns(raw, ERROR_PATTERNS.auth);
 }
 
 export function isOverloadedErrorMessage(raw: string): boolean {

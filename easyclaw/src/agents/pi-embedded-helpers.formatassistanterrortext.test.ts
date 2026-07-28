@@ -9,8 +9,8 @@ import {
   formatRawAssistantErrorForUi,
   isRawApiErrorPayload,
 } from "./pi-embedded-helpers.js";
-import { makeAssistantMessageFixture } from "./test-helpers/assistant-message-fixtures.js";
 import { isTransientProviderLimitMessage } from "./pi-embedded-helpers/failover-matches.js";
+import { makeAssistantMessageFixture } from "./test-helpers/assistant-message-fixtures.js";
 
 describe("formatAssistantErrorText", () => {
   const makeAssistantError = (errorMessage: string): AssistantMessage =>
@@ -117,6 +117,16 @@ describe("formatAssistantErrorText", () => {
     const result = formatAssistantErrorText(msg);
     expect(result).toContain("API provider");
     expect(result).toBe(BILLING_ERROR_USER_MESSAGE);
+  });
+  it("replaces a revoked Codex OAuth error with reconnect guidance", () => {
+    const raw = "Encountered invalidated oauth token for user, failing request";
+    const result = formatAssistantErrorText(makeAssistantError(raw), {
+      provider: "openai-codex",
+    });
+    expect(result).toBe(
+      "ChatGPT sign-in is no longer valid because its OAuth token was revoked. Reconnect this ChatGPT account under Settings → Providers.",
+    );
+    expect(result).not.toContain(raw);
   });
   it("returns a friendly message for rate limit errors", () => {
     const msg = makeAssistantError("429 rate limit reached");
