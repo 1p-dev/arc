@@ -27,17 +27,15 @@ describe("teammate tool", () => {
     ]);
     expect(schema.properties).toHaveProperty("replyTo");
     expect(tool.description).toContain("never copy a callback or return sessionKey");
-    expect(tool.description).toContain("final assistant text stays in the current session");
-    expect(tool.description).toContain("necessary question, action request, correction");
-    expect(tool.description).toContain("Never use send merely to acknowledge");
-    expect(tool.description).toContain("end the local turn with NO_REPLY");
-    expect(tool.description).toContain("Job-tagged tasks and events use their task lifecycle");
+    expect(tool.description).toContain("active target is interrupted or steered");
+    expect(tool.description).toContain("idle target starts a turn");
+    expect(tool.description).not.toContain("NO_REPLY");
+    expect(tool.description).not.toContain("acknowledge");
+    expect(tool.description).not.toContain("Job-tagged");
     expect(schema.properties?.message?.description).toContain(
       "gateway attaches the authoritative sender route separately",
     );
-    expect(schema.properties?.message?.description).toContain(
-      "Never send a mere acknowledgement, bare agreement, thanks",
-    );
+    expect(schema.properties?.message?.description).not.toContain("acknowledgement");
   });
 
   it("requires agentId for start and an exact sessionKey for send", async () => {

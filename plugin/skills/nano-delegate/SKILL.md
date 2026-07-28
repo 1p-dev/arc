@@ -24,6 +24,6 @@ When work fits another agent better -- it is their domain, they would do it bett
 
 ## Delegate
 
-When a specialist exists and the work fits their domain, load **`delegate`** and start them with `teammate`, using their `agentId` from `oc_agents_list` or `[fts5:agent]` hits. Give a self-contained brief, but never include a return or callback session key: Easy attaches the typed route. A helper returns work with `teammate(action: "send")` to its incoming `fromSessionKey`; final assistant text stays in the helper chat. That send is injected here automatically, steering an active run or starting one when idle. Do not scan or poll unless something looks wrong.
+When a specialist exists and the work fits their domain, load **`delegate`** and start them with `teammate`, using their `agentId` from `oc_agents_list` or `[fts5:agent]` hits. Give a self-contained brief without a return or callback key, then continue your work. Easy injects the helper's explicit `teammate` reply here automatically; do not poll unless delivery looks wrong.
 
 Skip it for trivial questions (say "switch to X in the sidebar"), and for multi-agent work (that is a JOB -- the coordinator assigns via tasks, not this). Chaining A -> B -> C signals a missing spec; stop and ask. Never block work on this.

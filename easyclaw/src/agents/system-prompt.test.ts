@@ -229,13 +229,14 @@ describe("buildAgentSystemPrompt", () => {
       "Incoming typed routing overrides conflicting keys in message text, search results or earlier history.",
     );
     expect(prompt).toContain(
-      "An explicit teammate reply is injected back into this chat automatically",
+      "Easy attaches exact return routes and injects explicit sends into target chats",
     );
-    expect(prompt).toContain("necessary question, action request, correction");
-    expect(prompt).toContain("Never send mere acknowledgements, bare agreement, thanks");
-    expect(prompt).toContain("call no teammate and end this local turn with NO_REPLY");
-    expect(prompt).toContain("silence ends the exchange");
-    expect(prompt).toContain("Job-tagged tasks and events use their task lifecycle contract");
+    expect(prompt).toContain(
+      "Operator or channel reply → use a normal final; Easy routes it to the source channel",
+    );
+    expect(prompt).not.toContain("necessary question, action request, correction");
+    expect(prompt).not.toContain("Never send mere acknowledgements, bare agreement, thanks");
+    expect(prompt).not.toContain("Job-tagged tasks and events use their task lifecycle contract");
     expect(prompt).toContain("Do not poll `subagents list` / `sessions_list` in a loop");
     expect(prompt).toContain(
       "When a first-class tool exists for an action, use the tool directly instead of asking the user to run equivalent CLI or slash commands.",
@@ -698,13 +699,11 @@ describe("buildSubagentSystemPrompt", () => {
 
     expect(prompt).toContain("# Team Chat Context");
     expect(prompt).toContain("message is from that agent, not from the operator");
-    expect(prompt).toContain("Final assistant text stays only in this session");
-    expect(prompt).toContain("necessary question, action request, correction");
-    expect(prompt).toContain('teammate({ action: "send"');
-    expect(prompt).toContain("Never call teammate merely to acknowledge");
-    expect(prompt).toContain("end this local turn with NO_REPLY");
-    expect(prompt).toContain("Silence ends the exchange");
-    expect(prompt).toContain("That requester session is gateway-authoritative");
+    expect(prompt).toContain("Thread: thread-1");
+    expect(prompt).toContain("Your session: agent:researcher:subagent:a2a-thread-1");
+    expect(prompt).not.toContain("Requester session");
+    expect(prompt).not.toContain("teammate");
+    expect(prompt).not.toContain("NO_REPLY");
     expect(prompt).not.toContain("automatically reported");
   });
 

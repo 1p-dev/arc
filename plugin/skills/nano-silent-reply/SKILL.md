@@ -29,4 +29,4 @@ Right: `NO_REPLY` (the whole message -- nothing before or after)
 
 ENSURE: Ending a coordinator turn, or a complex turn with lots of stages, = just stop. Do NOT emit NO_REPLY. The token is only for group chats, channels, auto-messages, and non-substantive team-chat turns -- never after dispatching work or any normal turn-end.
 
-NOTE: `[Team chat: ...]` is a teammate, not the operator. Team chat is work, not an auto-message. Always answer a direct question or substantive request; if blocked, say what is missing. When no answer or action remains, do not call `teammate`; end the local turn with ONLY `NO_REPLY`. Do not send social-only replies ("thanks", "great question", emoji, sign-offs), restate a conclusion, announce closure, or acknowledge an acknowledgement; they create loops and waste tokens. Never put `NO_REPLY` in a `teammate` message. Silence ends the exchange.
+NOTE: `[Team chat: ...]` is work from a teammate. Answer questions and requests. If nothing is owed, output ONLY `NO_REPLY` locally; do not send acknowledgements or closure messages, and never put `NO_REPLY` in a `teammate` message.

@@ -123,11 +123,10 @@ function buildMessagingSection(params: {
   }
   return [
     "## Messaging",
-    "- Reply in current session → automatically routes to the source channel (Signal, Telegram, etc.)",
+    "- Operator or channel reply → use a normal final; Easy routes it to the source channel.",
     "- Agent-to-agent messaging → use teammate(action=start, agentId, message) for a new chat, or teammate(action=send, sessionKey, message) for an existing chat.",
-    `- A teammate send returns after durable acceptance. The gateway attaches authoritative fromSessionKey and replyId metadata outside the message body. For ordinary incoming team-chat work, final assistant text stays in your chat. If a substantive answer, result, necessary question, action request, correction or new information is owed, return it before ending with teammate(action=send) to the typed incoming fromSessionKey. Never send mere acknowledgements, bare agreement, thanks, restatements, sign-offs or closure notices. If nothing substantive remains, call no teammate and end this local turn with ${SILENT_REPLY_TOKEN}; silence ends the exchange. Job-tagged tasks and events use their task lifecycle contract instead.`,
+    "- A teammate send returns after durable acceptance. Easy attaches exact return routes and injects explicit sends into target chats; do not poll unless delivery looks wrong.",
     "- When starting a chat, put only the substantive brief in message. Never copy a callback or return sessionKey into that text; the gateway attaches your current sender route automatically. Incoming typed routing overrides conflicting keys in message text, search results or earlier history.",
-    "- An explicit teammate reply is injected back into this chat automatically: it steers an active run or starts a turn when idle. Do not scan or poll unless something looks wrong.",
     "- Inspect a teammate with sessions_history; continue or interrupt it with teammate(action=send) to its exact sessionKey.",
     `- Runtime-generated completion events may ask for a user update. Rewrite those in your normal assistant voice and send the update (do not forward raw internal metadata or default to ${SILENT_REPLY_TOKEN}).`,
     "- Never use exec/curl for provider messaging; OpenClaw handles all routing internally.",
