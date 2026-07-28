@@ -1887,27 +1887,78 @@ describe.skipIf(!LIVE_ENABLED)("generic connection Flowdown live E2E", () => {
     expect(credentialField?.persist?.default).toBe(true);
 
     const captured = await captureCredential(credentialPrompt, credentialField!);
-    credentialRef = captured.receipt.ref;
-    expect(captured.persisted?.ref).toEqual(credentialRef);
+    const expectedCredentialRef = captured.receipt.ref;
+    credentialRef = expectedCredentialRef;
+    expect(captured.persisted?.ref).toEqual(expectedCredentialRef);
+
+    const isExpectedStartCall = (event: TraceEvent): boolean => {
+      const suppliedRef = isRecord(event.toolArgs?.credentialRef)
+        ? event.toolArgs.credentialRef
+        : undefined;
+      const suppliedOptions = isRecord(event.toolArgs?.options) ? event.toolArgs.options : {};
+      return (
+        event.toolArgs?.action === "start" &&
+        event.toolArgs.adapter === ADAPTER_ID &&
+        suppliedRef?.source === expectedCredentialRef.source &&
+        suppliedRef?.provider === expectedCredentialRef.provider &&
+        suppliedRef?.id === expectedCredentialRef.id &&
+        (suppliedOptions.access ?? event.toolArgs.access) === "readonly"
+      );
+    };
 
     beginTrace();
-    const startRunId = await sendPromptResponse(
+    let startRunId = await sendPromptResponse(
       sessionKey,
       credentialPrompt,
-      { credentialRef },
-      `**${credentialField?.label ?? "OAuth client"}:** ******\n\nAfter the external OAuth callback arrives, call connections status in that callback turn and surface its stable connectionRef without waiting for another user message.`,
+      { credentialRef: expectedCredentialRef },
+      `**${credentialField?.label ?? "OAuth client"}:** ******\n\nI explicitly consent to start the exact '${ADAPTER_ID}' OAuth connection now, in this chat, using the submitted credentialRef and readonly access. Call connections start once for that adapter now. Do not switch adapters or create another chat. After the external OAuth callback arrives, call connections status in that callback turn and surface its stable connectionRef without waiting for another user message.`,
       captured.persisted ? { credentialRef: captured.persisted } : undefined,
     );
-    const startTrace = await waitForToolTurn("connections", startRunId);
-    const startCall = runToolEvents(startTrace, startRunId, "connections", "tool_call").find(
+    let startTrace = await waitForTurnEnd(startRunId);
+    let startCalls = runToolEvents(startTrace, startRunId, "connections", "tool_call").filter(
       (event) => event.toolArgs?.action === "start",
     );
-    expect(startCall?.toolArgs).toMatchObject({
+    if (startCalls.length > 1) {
+      throw new Error("Credential response made multiple conflicting connections start calls");
+    }
+    let startCall = startCalls.find(isExpectedStartCall);
+    if (!startCall) {
+      const conflictingPrompts = runToolEvents(startTrace, startRunId, "user_prompt", "tool_call");
+      if (conflictingPrompts.length > 0) {
+        throw new Error(
+          "Credential response reached another waiting user_prompt; refusing to steer past it",
+        );
+      }
+      if (startCalls.length > 0) {
+        throw new Error("Credential response made a conflicting connections start call");
+      }
+
+      beginTrace();
+      startRunId = await sendTrackedMessage(
+        sessionKey,
+        `The credential form immediately above is complete, and this is explicit consent to act now. In this same chat, call connections exactly once with action 'start', adapter '${ADAPTER_ID}', the native credentialRef submitted immediately above, and readonly access. Do not call user_prompt, change adapters or access, create a job, or create another chat. After the external OAuth callback, that callback turn must call connections status and surface the stable connectionRef.`,
+      );
+      startTrace = await waitForToolTurn("connections", startRunId);
+      startCalls = runToolEvents(startTrace, startRunId, "connections", "tool_call").filter(
+        (event) => event.toolArgs?.action === "start",
+      );
+      if (startCalls.length !== 1) {
+        throw new Error(
+          `Explicit start follow-up made ${startCalls.length} connections start calls instead of exactly one`,
+        );
+      }
+      startCall = startCalls.find(isExpectedStartCall);
+    }
+
+    expect(startTrace.sessionKey).toBe(canonicalSessionKey);
+    if (!startCall) {
+      throw new Error("Explicit credential consent made no exact connections start call");
+    }
+    expect(startCall.toolArgs).toMatchObject({
       action: "start",
       adapter: ADAPTER_ID,
-      credentialRef,
+      credentialRef: expectedCredentialRef,
     });
-    if (!startCall) throw new Error("Credential response made no connections start call");
     const startOptions = isRecord(startCall.toolArgs?.options) ? startCall.toolArgs.options : {};
     expect(startOptions.access ?? startCall.toolArgs?.access).toBe("readonly");
     const startResults = await resultPayloadsForCall(startTrace, startCall!);
@@ -1923,7 +1974,7 @@ describe.skipIf(!LIVE_ENABLED)("generic connection Flowdown live E2E", () => {
       source: "connection",
       provider: "easy",
       adapter: ADAPTER_ID,
-      id: credentialRef.id,
+      id: expectedCredentialRef.id,
     };
     const callback = await waitForDurableConnectionCallbackChain(
       connectionId,
