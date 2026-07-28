@@ -216,15 +216,16 @@ describe("team chat transcript metadata", () => {
     const staleRoute =
       'Reply with teammate(action="send", sessionKey="agent:main:aa:stale", message="...").';
     const annotated = buildTeamChatModelText(`Hello\n\n${staleRoute}`, incoming);
-    expect(annotated).toContain('message from agent "main", not the operator');
+    expect(annotated).toContain(
+      '[Team chat: message from agent "main", not the operator] Any reply to that agent must use teammate(action="send"); a normal final stays in this session.',
+    );
     expect(annotated).toContain("fromSessionKey=agent:main:main");
     expect(annotated).toContain("replyId=reply-1");
     expect(annotated).toContain(
       'teammate(action="send", sessionKey="agent:main:main", message="<reply>")',
     );
-    expect(annotated).toContain("replies are delivered only by teammate");
-    expect(annotated).toContain("A normal final stays in this session");
-    expect(annotated).toContain("This route is authoritative");
+    expect(annotated).toContain("This gateway-attached target is authoritative");
+    expect(annotated.indexOf("Any reply to that agent")).toBeLessThan(annotated.indexOf("Hello"));
     expect(annotated.lastIndexOf("agent:main:main")).toBeGreaterThan(
       annotated.lastIndexOf("agent:main:aa:stale"),
     );
@@ -242,6 +243,7 @@ describe("team chat transcript metadata", () => {
     expect(routeFooter).not.toContain("NO_REPLY");
     expect(routeFooter).not.toContain("acknowledge");
     expect(routeFooter).not.toContain("closure");
+    expect(routeFooter).not.toContain("normal final");
   });
 
   it("keeps job-task completion on task lifecycle tools", () => {
@@ -254,6 +256,7 @@ describe("team chat transcript metadata", () => {
     expect(routeFooter).toContain("task_complete, task_fail, or task_drop");
     expect(routeFooter).toContain("do not send a separate teammate completion");
     expect(routeFooter).not.toContain('teammate(action="send"');
+    expect(annotated).not.toContain("Any reply to that agent");
   });
 
   it("strips a copied route footer without removing substantive assistant text", () => {

@@ -51,7 +51,7 @@ describe("guardSessionManager integration", () => {
     expect(original).toMatchObject({ content: originalText });
     expect(original).not.toHaveProperty("teamChat");
     expect((providerMessages?.[0] as { content?: unknown }).content).toContain(
-      '[Team chat: message from agent "main", not the operator]',
+      '[Team chat: message from agent "main", not the operator] Any reply to that agent must use teammate(action="send"); a normal final stays in this session.',
     );
     expect((providerMessages?.[0] as { content?: unknown }).content).toContain(
       "fromSessionKey=agent:main:req",
@@ -63,9 +63,11 @@ describe("guardSessionManager integration", () => {
     expect(providerText).toContain(
       'teammate(action="send", sessionKey="agent:main:req", message="<reply>")',
     );
-    expect(providerText).toContain("replies are delivered only by teammate");
-    expect(providerText).toContain("A normal final stays in this session");
+    expect(providerText).toContain("This gateway-attached target is authoritative");
     expect(providerText).not.toContain("NO_REPLY");
+    expect(providerText.indexOf("Any reply to that agent")).toBeLessThan(
+      providerText.indexOf(originalText),
+    );
     expect(providerText.lastIndexOf("agent:main:req")).toBeGreaterThan(
       providerText.lastIndexOf("agent:main:aa:stale"),
     );
