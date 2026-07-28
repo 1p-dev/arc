@@ -568,28 +568,34 @@ function isExactDurableConnectionStatusEntry(
 ): boolean {
   const idempotencyKey = `${ADAPTER_ID}:${connectionId}:connected`;
   const transcriptMeta = isRecord(entry.__openclaw) ? entry.__openclaw : undefined;
-  const systemMeta = isRecord(transcriptMeta?.system)
-    ? transcriptMeta.system
-    : isRecord(entry.openclawSystem)
-      ? entry.openclawSystem
-      : undefined;
-  const data = isRecord(systemMeta?.data) ? systemMeta.data : undefined;
   const provenance = isRecord(entry.provenance) ? entry.provenance : undefined;
-  const connection = findConnectionRef(data);
-  return (
-    entry.role === "user" &&
-    entry.idempotencyKey === idempotencyKey &&
-    provenance?.kind === "internal_system" &&
-    transcriptMeta?.kind === "system" &&
-    systemMeta?.type === "connection-status" &&
-    systemMeta?.rollupKey === `connection:${ADAPTER_ID}` &&
-    data?.adapter === ADAPTER_ID &&
-    data?.status === "connected" &&
-    connection?.source === expectedConnectionRef.source &&
-    connection?.provider === expectedConnectionRef.provider &&
-    connection?.adapter === expectedConnectionRef.adapter &&
-    connection?.id === expectedConnectionRef.id
-  );
+  if (
+    entry.role !== "user" ||
+    entry.idempotencyKey !== idempotencyKey ||
+    provenance?.kind !== "internal_system"
+  ) {
+    return false;
+  }
+
+  const embeddedSystemMeta =
+    transcriptMeta?.kind === "system" && isRecord(transcriptMeta.system)
+      ? transcriptMeta.system
+      : undefined;
+  const projectedSystemMeta = isRecord(entry.openclawSystem) ? entry.openclawSystem : undefined;
+  return [embeddedSystemMeta, projectedSystemMeta].some((systemMeta) => {
+    const data = isRecord(systemMeta?.data) ? systemMeta.data : undefined;
+    const connection = findConnectionRef(data);
+    return (
+      systemMeta?.type === "connection-status" &&
+      systemMeta?.rollupKey === `connection:${ADAPTER_ID}` &&
+      data?.adapter === ADAPTER_ID &&
+      data?.status === "connected" &&
+      connection?.source === expectedConnectionRef.source &&
+      connection?.provider === expectedConnectionRef.provider &&
+      connection?.adapter === expectedConnectionRef.adapter &&
+      connection?.id === expectedConnectionRef.id
+    );
+  });
 }
 
 function isOrdinaryUserMessage(entry: JsonRecord): boolean {
@@ -1582,27 +1588,34 @@ describe("durable OAuth callback provenance", () => {
     options: {
       includeCompletion?: boolean;
       ordinaryUserAt?: "before-call" | "after-result";
+      systemProjection?: "embedded" | "projected";
     } = {},
   ): JsonRecord[] {
     let sequence = 10;
     const entries: JsonRecord[] = [];
+    const idempotencyKey = `${ADAPTER_ID}:${connectionId}:connected`;
+    const systemMeta: JsonRecord = {
+      type: "connection-status",
+      rollupKey: `connection:${ADAPTER_ID}`,
+      data: {
+        adapter: ADAPTER_ID,
+        status: "connected",
+        connectionRef: expectedConnectionRef,
+      },
+    };
+    const embeddedSystemMetadata = options.systemProjection === "embedded";
     const statusEntry: JsonRecord = {
       role: "user",
-      idempotencyKey: `${ADAPTER_ID}:${connectionId}:connected`,
+      idempotencyKey,
       provenance: { kind: "internal_system" },
-      __openclaw: {
-        seq: sequence++,
-        kind: "system",
-        system: {
-          type: "connection-status",
-          rollupKey: `connection:${ADAPTER_ID}`,
-          data: {
-            adapter: ADAPTER_ID,
-            status: "connected",
-            connectionRef: expectedConnectionRef,
+      __openclaw: embeddedSystemMetadata
+        ? { seq: sequence++, kind: "system", system: systemMeta }
+        : {
+            seq: sequence++,
+            clientMessageId: idempotencyKey,
+            id: "callback-status-entry-1",
           },
-        },
-      },
+      ...(embeddedSystemMetadata ? {} : { openclawSystem: systemMeta }),
     };
     entries.push(statusEntry);
     if (options.ordinaryUserAt === "before-call") {
@@ -1682,6 +1695,16 @@ describe("durable OAuth callback provenance", () => {
     expect(
       chain && assistantCompletionSurfacesConnectionRef(chain.completion, expectedConnectionRef),
     ).toBe(true);
+  });
+
+  it("also accepts the embedded system metadata representation", () => {
+    expect(
+      findDurableConnectionCallbackChain(
+        callbackHistory({ systemProjection: "embedded" }),
+        connectionId,
+        expectedConnectionRef,
+      ),
+    ).toBeDefined();
   });
 
   it("does not complete the chain when the exact result has no final assistant row", () => {
