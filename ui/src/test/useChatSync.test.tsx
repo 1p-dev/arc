@@ -5,6 +5,7 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { GatewayContext } from "@/gateway/store";
 import { useChatSync } from "@/hooks/useChatSync";
+import { chatDebug } from "@/lib/chat-debug";
 
 const mocks = vi.hoisted(() => ({ toastError: vi.fn() }));
 vi.mock("sonner", () => ({ toast: { error: mocks.toastError } }));
@@ -31,6 +32,7 @@ class MockGatewayClient {
   maxHistoryPageRequestsInFlight = 0;
   targetedMessageSubscriptionsSupported = true;
   activitySupported = true;
+  requestObserver: ((method: string, params: Record<string, unknown>) => void) | null = null;
 
   private eventSubs = new Map<string, Set<(payload: unknown) => void>>();
   private statusSubs = new Set<(status: string, error?: string) => void>();
@@ -97,6 +99,7 @@ class MockGatewayClient {
   }
 
   request = vi.fn(async (method: string, params: Record<string, unknown> = {}) => {
+    this.requestObserver?.(method, params);
     switch (method) {
       case "chat.abort":
         return { ok: true, payload: { aborted: true, cancelled: true } };
@@ -273,10 +276,21 @@ describe("useChatSync", () => {
     const accepted = deferred();
     gateway.agentGate = accepted.promise;
     const sessionKey = "agent:test:aa:idle-optimistic";
+    let persistedBeforeAgentRequest = false;
+    gateway.requestObserver = (method, params) => {
+      if (method !== "agent") return;
+      const stored = JSON.parse(
+        window.localStorage.getItem(`agency-agent:chat-queue:${sessionKey}`) ?? "{}",
+      ) as { pending?: Array<{ id?: string }> };
+      persistedBeforeAgentRequest = stored.pending?.some(
+        (pending) => pending.id === params.idempotencyKey,
+      ) ?? false;
+    };
     const { result } = renderHook(
       () => useChatSync(sessionKey, { agentId: "test" }),
       { wrapper: createWrapper(gateway) },
     );
+    await waitFor(() => expect(result.current.isLoadingHistory).toBe(false));
 
     let send: Promise<void> | undefined;
     await act(async () => {
@@ -295,6 +309,7 @@ describe("useChatSync", () => {
     const idempotencyKey = (sendCall?.[1] as { idempotencyKey?: string } | undefined)
       ?.idempotencyKey;
     expect(idempotencyKey).toBeTruthy();
+    expect(persistedBeforeAgentRequest).toBe(true);
     expect(result.current.queuedCount).toBe(0);
     expect(JSON.stringify(result.current.messages)).toContain("visible before acceptance");
     const storedOutbox = JSON.parse(
@@ -331,6 +346,407 @@ describe("useChatSync", () => {
 
     await waitFor(() => expect(result.current.queuedCount).toBe(0));
     expect(JSON.stringify(result.current.messages).match(/visible before acceptance/g)).toHaveLength(1);
+  });
+
+  it("does not start transport when the browser outbox cannot be saved", async () => {
+    const gateway = new MockGatewayClient();
+    const sessionKey = "agent:test:aa:outbox-write-failure";
+    const { result } = renderHook(
+      () => useChatSync(sessionKey, { agentId: "test" }),
+      { wrapper: createWrapper(gateway) },
+    );
+    await waitFor(() => expect(result.current.isLoadingHistory).toBe(false));
+    const storageWrite = vi.spyOn(Storage.prototype, "setItem")
+      .mockImplementation(() => {
+        throw new Error("storage full");
+      });
+
+    try {
+      await act(async () => {
+        await result.current.sendMessage("keep this visible");
+      });
+
+      expect(gateway.request.mock.calls.some(([method]) => method === "agent")).toBe(false);
+      expect(result.current.queuedCount).toBe(1);
+      expect(result.current.isQueuePaused).toBe(true);
+      expect(JSON.stringify(result.current.queuedMessages)).toContain("keep this visible");
+      expect(mocks.toastError).toHaveBeenCalledWith(
+        "Couldn’t save this message safely. It’s still in Delivery and hasn’t been sent.",
+      );
+    } finally {
+      storageWrite.mockRestore();
+    }
+  });
+
+  it("keeps an idle send at its turn boundary while initial history settles", async () => {
+    const gateway = new MockGatewayClient();
+    const historyReady = deferred();
+    gateway.historyPageGate = historyReady.promise;
+    const sessionKey = "agent:test:aa:send-during-initial-history";
+    const { result } = renderHook(
+      () => useChatSync(sessionKey, { agentId: "test" }),
+      { wrapper: createWrapper(gateway) },
+    );
+
+    await act(async () => {
+      await result.current.sendMessage("new user turn");
+    });
+    const sendCall = gateway.request.mock.calls.find(([method]) => method === "agent");
+    const idempotencyKey = (sendCall?.[1] as { idempotencyKey?: string } | undefined)
+      ?.idempotencyKey;
+    expect(idempotencyKey).toBeTruthy();
+    expect(result.current.messages.map((message) => message.role)).toEqual(["user"]);
+    expect(result.current.queuedCount).toBe(0);
+
+    act(() => {
+      gateway.emit("session.message", {
+        sessionKey,
+        messageId: "new-reply",
+        messageSeq: 3,
+        message: {
+          role: "assistant",
+          content: "new reply",
+          __openclaw: { id: "new-reply", seq: 3 },
+        },
+      });
+    });
+    expect(result.current.messages.map((message) => message.role)).toEqual([
+      "user",
+      "assistant",
+    ]);
+
+    gateway.historyPayload.messages = [{
+      role: "assistant",
+      content: "earlier reply",
+      __openclaw: { id: "earlier-reply", seq: 1 },
+    }];
+    historyReady.resolve();
+
+    await waitFor(() => expect(result.current.isLoadingHistory).toBe(false));
+    expect(result.current.messages.map((message) => message.role)).toEqual([
+      "assistant",
+      "user",
+      "assistant",
+    ]);
+
+    act(() => {
+      gateway.emit("session.message", {
+        sessionKey,
+        messageId: "new-user-turn",
+        messageSeq: 2,
+        message: {
+          role: "user",
+          content: "new user turn",
+          __openclaw: {
+            id: "new-user-turn",
+            seq: 2,
+            clientMessageId: idempotencyKey,
+          },
+        },
+      });
+    });
+
+    await waitFor(() => expect(result.current.queuedCount).toBe(0));
+    expect(result.current.messages.map((message) => message.role)).toEqual([
+      "assistant",
+      "user",
+      "assistant",
+    ]);
+    expect(JSON.stringify(result.current.messages).match(/new user turn/g)).toHaveLength(1);
+  });
+
+  it("keeps an optimistic user turn before an assistant-first durable flush", async () => {
+    const gateway = new MockGatewayClient();
+    gateway.historyPayload.messages = [{
+      role: "assistant",
+      content: "earlier reply",
+      __openclaw: { id: "earlier-reply", seq: 1 },
+    }];
+    const sessionKey = "agent:test:aa:assistant-first-flush";
+    const { result } = renderHook(
+      () => useChatSync(sessionKey, { agentId: "test" }),
+      { wrapper: createWrapper(gateway) },
+    );
+    await waitFor(() => expect(result.current.isLoadingHistory).toBe(false));
+
+    await act(async () => {
+      await result.current.sendMessage("new user turn");
+    });
+    const sendCall = gateway.request.mock.calls.find(([method]) => method === "agent");
+    const idempotencyKey = (sendCall?.[1] as { idempotencyKey?: string } | undefined)
+      ?.idempotencyKey;
+    expect(idempotencyKey).toBeTruthy();
+
+    act(() => {
+      gateway.emit("session.message", {
+        sessionKey,
+        messageId: "new-reply",
+        message: {
+          role: "assistant",
+          content: "new reply",
+        },
+      });
+    });
+    expect(result.current.messages.map((message) => message.role)).toEqual([
+      "assistant",
+      "user",
+    ]);
+
+    act(() => {
+      gateway.emit("agent", {
+        sessionKey,
+        runId: "run-2",
+        stream: "assistant",
+        data: { text: "new reply", delta: "new reply" },
+      });
+    });
+    await waitFor(() => {
+      expect(result.current.messages.map((message) => message.role)).toEqual([
+        "assistant",
+        "user",
+        "assistant",
+      ]);
+    });
+
+    act(() => {
+      gateway.emit("session.message", {
+        sessionKey,
+        messageId: "new-reply",
+        messageSeq: 3,
+        message: {
+          role: "assistant",
+          content: "new reply",
+          timestamp: Date.now(),
+          __openclaw: { id: "new-reply", seq: 3 },
+        },
+      });
+    });
+
+    expect(result.current.messages.map((message) => message.role)).toEqual([
+      "assistant",
+      "user",
+      "assistant",
+    ]);
+    expect(JSON.stringify(result.current.messages).match(/new user turn/g)).toHaveLength(1);
+
+    act(() => {
+      gateway.emit("session.message", {
+        sessionKey,
+        messageId: "new-user-turn",
+        messageSeq: 2,
+        message: {
+          role: "user",
+          content: "new user turn",
+          timestamp: Date.now(),
+          __openclaw: {
+            id: "new-user-turn",
+            seq: 2,
+            clientMessageId: idempotencyKey,
+          },
+        },
+      });
+    });
+
+    await waitFor(() => {
+      expect(JSON.stringify(result.current.messages).match(/new user turn/g)).toHaveLength(1);
+    });
+    expect(result.current.messages.map((message) => message.role)).toEqual([
+      "assistant",
+      "user",
+      "assistant",
+    ]);
+    expect(result.current.queuedCount).toBe(0);
+  });
+
+  it("does not retire a repeated-text preview without its stable client ID", async () => {
+    const gateway = new MockGatewayClient();
+    gateway.historyPayload.messages = [
+      {
+        role: "user",
+        content: "hello",
+        __openclaw: { id: "old-user", seq: 1 },
+      },
+      {
+        role: "assistant",
+        content: "old reply",
+        __openclaw: { id: "old-reply", seq: 2 },
+      },
+    ];
+    const sessionKey = "agent:test:aa:repeated-text-preview";
+    const { result } = renderHook(
+      () => useChatSync(sessionKey, { agentId: "test" }),
+      { wrapper: createWrapper(gateway) },
+    );
+    await waitFor(() => expect(result.current.isLoadingHistory).toBe(false));
+
+    await act(async () => {
+      await result.current.sendMessage("hello");
+    });
+    const sendCall = gateway.request.mock.calls.find(([method]) => method === "agent");
+    const idempotencyKey = (sendCall?.[1] as { idempotencyKey?: string } | undefined)
+      ?.idempotencyKey;
+    expect(idempotencyKey).toBeTruthy();
+    expect(JSON.stringify(result.current.messages).match(/hello/g)).toHaveLength(2);
+
+    act(() => {
+      gateway.emit("session.message", {
+        sessionKey,
+        messageId: "old-user",
+        messageSeq: 1,
+        message: {
+          role: "user",
+          content: "hello",
+          __openclaw: { id: "old-user", seq: 1 },
+        },
+      });
+      gateway.emit("session.message", {
+        sessionKey,
+        messageId: "new-reply",
+        messageSeq: 4,
+        message: {
+          role: "assistant",
+          content: "new reply",
+          __openclaw: { id: "new-reply", seq: 4 },
+        },
+      });
+    });
+
+    expect(result.current.messages.map((message) => message.role)).toEqual([
+      "user",
+      "assistant",
+      "user",
+      "assistant",
+    ]);
+    expect(JSON.stringify(result.current.messages).match(/hello/g)).toHaveLength(2);
+
+    act(() => {
+      gateway.emit("session.message", {
+        sessionKey,
+        messageId: "new-user",
+        messageSeq: 3,
+        message: {
+          role: "user",
+          content: "hello",
+          __openclaw: {
+            id: "new-user",
+            seq: 3,
+            clientMessageId: idempotencyKey,
+          },
+        },
+      });
+    });
+
+    await waitFor(() => {
+      expect(JSON.stringify(result.current.messages).match(/hello/g)).toHaveLength(2);
+    });
+    expect(result.current.messages.map((message) => message.role)).toEqual([
+      "user",
+      "assistant",
+      "user",
+      "assistant",
+    ]);
+    expect(result.current.queuedCount).toBe(0);
+  });
+
+  it("reorders a legacy unsequenced row when cursor repair supplies its sequence", async () => {
+    const gateway = new MockGatewayClient();
+    gateway.historyPayload.messages = [
+      {
+        role: "assistant",
+        content: "first",
+        __openclaw: { id: "first", seq: 1 },
+      },
+      {
+        role: "assistant",
+        content: "third",
+        __openclaw: { id: "third", seq: 3 },
+      },
+      {
+        role: "user",
+        content: "second",
+        __openclaw: { id: "second" },
+      },
+    ];
+    const sessionKey = "agent:test:aa:sequence-promotion";
+    const { result } = renderHook(
+      () => useChatSync(sessionKey, { agentId: "test" }),
+      { wrapper: createWrapper(gateway) },
+    );
+    await waitFor(() => expect(result.current.isLoadingHistory).toBe(false));
+    expect(result.current.messages.map((message) => message.role)).toEqual([
+      "assistant",
+      "assistant",
+      "user",
+    ]);
+
+    act(() => {
+      gateway.emit("session.message", {
+        sessionKey,
+        messageId: "second",
+        messageSeq: 2,
+        message: {
+          role: "user",
+          content: "second",
+          __openclaw: { id: "second", seq: 2 },
+        },
+      });
+    });
+
+    expect(result.current.messages.map((message) => message.role)).toEqual([
+      "assistant",
+      "user",
+      "assistant",
+    ]);
+    expect(result.current.messages.map((message) => message.content)).toEqual([
+      "first",
+      "second",
+      "third",
+    ]);
+  });
+
+  it("does not let an unsequenced replay downgrade a sequenced row", async () => {
+    const gateway = new MockGatewayClient();
+    gateway.historyPayload.messages = [
+      {
+        role: "assistant",
+        content: "first",
+        __openclaw: { id: "first", seq: 1 },
+      },
+      {
+        role: "user",
+        content: "authoritative",
+        __openclaw: { id: "stable-user", seq: 2 },
+      },
+      {
+        role: "assistant",
+        content: "third",
+        __openclaw: { id: "third", seq: 3 },
+      },
+    ];
+    const sessionKey = "agent:test:aa:no-sequence-downgrade";
+    const { result } = renderHook(
+      () => useChatSync(sessionKey, { agentId: "test" }),
+      { wrapper: createWrapper(gateway) },
+    );
+    await waitFor(() => expect(result.current.isLoadingHistory).toBe(false));
+
+    act(() => {
+      gateway.emit("session.message", {
+        sessionKey,
+        messageId: "stable-user",
+        message: {
+          role: "user",
+          content: "stale replay",
+          __openclaw: { id: "stable-user" },
+        },
+      });
+    });
+
+    expect(result.current.messages.map((message) => message.content)).toEqual([
+      "first",
+      "authoritative",
+      "third",
+    ]);
   });
 
   it("keeps a browser-side agent failure in the queue and shows a toast", async () => {
@@ -533,7 +949,7 @@ describe("useChatSync", () => {
     expect(mocks.toastError).toHaveBeenCalledWith("Not connected. Message kept in queue.");
   });
 
-  it("moves Queue Send now into the timeline while retaining its hidden outbox row", async () => {
+  it("keeps Queue Send now delivering until its sequenced row arrives", async () => {
     const gateway = new MockGatewayClient();
     const sessionKey = "agent:test:aa:browser-send-now-durable";
     seedPausedQueue(sessionKey, [{ id: "send-now-durable-id", text: "send this safely" }]);
@@ -547,10 +963,33 @@ describe("useChatSync", () => {
       await result.current.sendNowFromQueue("send-now-durable-id");
     });
 
-    expect(result.current.queuedCount).toBe(0);
-    expect(JSON.stringify(result.current.messages)).toContain("send this safely");
+    expect(result.current.queuedCount).toBe(1);
+    expect(result.current.queuedMessages[0]?.status).toBe("delivering");
+    expect(JSON.stringify(result.current.messages)).not.toContain("send this safely");
     expect(window.localStorage.getItem(`agency-agent:chat-queue:${sessionKey}`))
       .toContain("send this safely");
+
+    act(() => {
+      gateway.emit("agent", {
+        sessionKey,
+        runId: "run-2",
+        stream: "lifecycle",
+        data: { phase: "start" },
+      });
+      gateway.emit("agent", {
+        sessionKey,
+        runId: "run-2",
+        stream: "assistant",
+        data: {
+          text: "reply survives acknowledgement",
+          delta: "reply survives acknowledgement",
+        },
+      });
+    });
+    await waitFor(() => {
+      expect(JSON.stringify(result.current.messages))
+        .toContain("reply survives acknowledgement");
+    });
 
     act(() => {
       gateway.emit("session.message", {
@@ -572,6 +1011,7 @@ describe("useChatSync", () => {
 
     await waitFor(() => expect(result.current.queuedCount).toBe(0));
     expect(JSON.stringify(result.current.messages).match(/send this safely/g)).toHaveLength(1);
+    expect(JSON.stringify(result.current.messages)).toContain("reply survives acknowledgement");
   });
 
   it("uses a persisted server rejection without a client toast", async () => {
@@ -788,6 +1228,319 @@ describe("useChatSync", () => {
       runId: idempotencyKey,
     });
     await waitFor(() => expect(result.current.queuedCount).toBe(0));
+  });
+
+  it("keeps replacement-run output when a steer misses the final seam", async () => {
+    const gateway = new MockGatewayClient();
+    const sessionKey = "agent:test:aa:steer-final-seam-fallback";
+    const { result } = renderHook(
+      () => useChatSync(sessionKey, { agentId: "test" }),
+      { wrapper: createWrapper(gateway) },
+    );
+    await waitFor(() => expect(result.current.isLoadingHistory).toBe(false));
+
+    act(() => {
+      gateway.emit("agent", {
+        sessionKey,
+        runId: "original-run",
+        stream: "lifecycle",
+        data: { phase: "start" },
+      });
+    });
+    await act(async () => {
+      await result.current.sendMessage("follow up at the seam");
+    });
+    await waitFor(() => {
+      expect(gateway.request).toHaveBeenCalledWith(
+        "chat.send",
+        expect.objectContaining({ message: "follow up at the seam" }),
+      );
+    });
+    const sendCall = gateway.request.mock.calls.find(([method]) => method === "chat.send");
+    const idempotencyKey = (sendCall?.[1] as { idempotencyKey?: string } | undefined)
+      ?.idempotencyKey;
+    expect(idempotencyKey).toBeTruthy();
+
+    // The routing signal is deliberately absent. The accepted steer missed the
+    // final seam and the gateway started its follow-up under the stable client
+    // run ID before cursor repair supplied the durable user row.
+    act(() => {
+      gateway.emit("agent", {
+        sessionKey,
+        runId: idempotencyKey,
+        stream: "lifecycle",
+        data: { phase: "start" },
+      });
+      gateway.emit("agent", {
+        sessionKey,
+        runId: idempotencyKey,
+        stream: "assistant",
+        data: {
+          text: "replacement reply survives",
+          delta: "replacement reply survives",
+        },
+      });
+    });
+    await waitFor(() => {
+      expect(JSON.stringify(result.current.messages)).toContain("replacement reply survives");
+    });
+
+    act(() => {
+      gateway.emit("session.message", {
+        sessionKey,
+        messageId: "follow-up-user",
+        messageSeq: 1,
+        message: {
+          role: "user",
+          content: "follow up at the seam",
+          __openclaw: {
+            id: "follow-up-user",
+            seq: 1,
+            clientMessageId: idempotencyKey,
+          },
+        },
+      });
+    });
+
+    await waitFor(() => expect(result.current.queuedCount).toBe(0));
+    expect(JSON.stringify(result.current.messages)).toContain("replacement reply survives");
+  });
+
+  it("does not bind batch siblings to a final-seam replacement run", async () => {
+    const gateway = new MockGatewayClient();
+    gateway.historyPayload = {
+      messages: [],
+      status: "running",
+      activeRunId: null,
+    };
+    const sessionKey = "agent:test:aa:steer-batch-final-seam";
+    seedPausedQueue(sessionKey, [
+      { id: "batch-seam-first", text: "first interruption" },
+      { id: "batch-seam-second", text: "second interruption" },
+    ]);
+    const splitLog = vi.spyOn(chatDebug, "log");
+
+    try {
+      const { result } = renderHook(
+        () => useChatSync(sessionKey, { agentId: "test" }),
+        { wrapper: createWrapper(gateway) },
+      );
+      await waitFor(() => {
+        expect(result.current.isLoadingHistory).toBe(false);
+        expect(result.current.isRunning).toBe(true);
+        expect(result.current.queuedCount).toBe(2);
+      });
+
+      act(() => {
+        result.current.resumeQueue();
+      });
+      await waitFor(() => {
+        expect(gateway.request.mock.calls.filter(([method]) => method === "chat.send"))
+          .toHaveLength(2);
+        expect(result.current.queuedMessages.every(
+          (message) => message.status === "delivering",
+        )).toBe(true);
+      });
+
+      // The final-seam follow-up starts under one batch member's stable client
+      // ID. Its sibling targeted the old run too, so neither may bind to this
+      // replacement run when its first tool frame supplies the run ID.
+      act(() => {
+        gateway.emit("session.tool", {
+          sessionKey,
+          runId: "batch-seam-first",
+          stream: "tool",
+          data: {
+            phase: "start",
+            name: "context_search",
+            toolCallId: "replacement-run-tool",
+          },
+        });
+        gateway.emit("agent", {
+          sessionKey,
+          runId: "batch-seam-first",
+          stream: "assistant",
+          data: {
+            text: "replacement batch reply survives",
+            delta: "replacement batch reply survives",
+          },
+        });
+      });
+      await waitFor(() => {
+        expect(JSON.stringify(result.current.messages))
+          .toContain("replacement batch reply survives");
+      });
+
+      act(() => {
+        gateway.emit("session.message", {
+          sessionKey,
+          messageId: "batch-seam-second-user",
+          messageSeq: 1,
+          message: {
+            role: "user",
+            content: "second interruption",
+            __openclaw: {
+              id: "batch-seam-second-user",
+              seq: 1,
+              clientMessageId: "batch-seam-second",
+            },
+          },
+        });
+      });
+
+      await waitFor(() => expect(result.current.queuedCount).toBe(1));
+      expect(splitLog.mock.calls.some(
+        ([, label]) => label === "stream-split-at-delivered-interruption",
+      )).toBe(false);
+      expect(JSON.stringify(result.current.messages))
+        .toContain("replacement batch reply survives");
+    } finally {
+      splitLog.mockRestore();
+    }
+  });
+
+  it("splits an adopted active run without a known run ID by generation", async () => {
+    const gateway = new MockGatewayClient();
+    gateway.historyPayload = {
+      messages: [],
+      status: "running",
+      activeRunId: null,
+    };
+    const sessionKey = "agent:test:aa:adopted-run-generation";
+    const splitLog = vi.spyOn(chatDebug, "log");
+
+    try {
+      const { result } = renderHook(
+        () => useChatSync(sessionKey, { agentId: "test" }),
+        { wrapper: createWrapper(gateway) },
+      );
+      await waitFor(() => {
+        expect(result.current.isLoadingHistory).toBe(false);
+        expect(result.current.isRunning).toBe(true);
+      });
+
+      await act(async () => {
+        await result.current.sendMessage("interrupt adopted run");
+      });
+      const sendCall = gateway.request.mock.calls.find(([method]) => method === "chat.send");
+      const idempotencyKey = (sendCall?.[1] as { idempotencyKey?: string } | undefined)
+        ?.idempotencyKey;
+      expect(idempotencyKey).toBeTruthy();
+
+      act(() => {
+        gateway.emit("session.message", {
+          sessionKey,
+          messageId: "adopted-run-user",
+          messageSeq: 1,
+          message: {
+            role: "user",
+            content: "interrupt adopted run",
+            __openclaw: {
+              id: "adopted-run-user",
+              seq: 1,
+              clientMessageId: idempotencyKey,
+            },
+          },
+        });
+      });
+
+      await waitFor(() => expect(result.current.queuedCount).toBe(0));
+      expect(splitLog.mock.calls.some(
+        ([, label]) => label === "stream-split-at-delivered-interruption",
+      )).toBe(true);
+    } finally {
+      splitLog.mockRestore();
+    }
+  });
+
+  it("keeps an interruption bound when an adopted run later gains its stable ID", async () => {
+    const gateway = new MockGatewayClient();
+    gateway.historyPayload = {
+      messages: [],
+      status: "running",
+      activeRunId: null,
+    };
+    const sessionKey = "agent:test:aa:adopted-run-stable-id";
+    const splitLog = vi.spyOn(chatDebug, "log");
+
+    try {
+      const { result } = renderHook(
+        () => useChatSync(sessionKey, { agentId: "test" }),
+        { wrapper: createWrapper(gateway) },
+      );
+      await waitFor(() => {
+        expect(result.current.isLoadingHistory).toBe(false);
+        expect(result.current.isRunning).toBe(true);
+      });
+
+      await act(async () => {
+        await result.current.sendMessage("interrupt before the run ID arrives");
+      });
+      const sendCall = gateway.request.mock.calls.find(([method]) => method === "chat.send");
+      const idempotencyKey = (sendCall?.[1] as { idempotencyKey?: string } | undefined)
+        ?.idempotencyKey;
+      expect(idempotencyKey).toBeTruthy();
+
+      // The first mirrored tool frame names the already-adopted run. It must
+      // not turn the pending steer into an unrelated generation.
+      act(() => {
+        gateway.emit("session.tool", {
+          sessionKey,
+          runId: "adopted-stable-run",
+          stream: "tool",
+          data: {
+            phase: "start",
+            name: "context_search",
+            toolCallId: "before-stable-id-ack",
+          },
+        });
+      });
+      await waitFor(() => {
+        expect(JSON.stringify(result.current.messages)).toContain("before-stable-id-ack");
+      });
+
+      act(() => {
+        gateway.emit("session.message", {
+          sessionKey,
+          messageId: "adopted-stable-user",
+          messageSeq: 1,
+          message: {
+            role: "user",
+            content: "interrupt before the run ID arrives",
+            __openclaw: {
+              id: "adopted-stable-user",
+              seq: 1,
+              clientMessageId: idempotencyKey,
+            },
+          },
+        });
+      });
+
+      await waitFor(() => expect(result.current.queuedCount).toBe(0));
+      expect(splitLog.mock.calls.some(
+        ([, label]) => label === "stream-split-at-delivered-interruption",
+      )).toBe(true);
+
+      act(() => {
+        gateway.emit("agent", {
+          sessionKey,
+          runId: "adopted-stable-run",
+          stream: "assistant",
+          data: {
+            text: "reply after the durable interruption",
+            delta: "reply after the durable interruption",
+          },
+        });
+      });
+      await waitFor(() => {
+        expect(JSON.stringify(result.current.messages.at(-1)?.content))
+          .toContain("reply after the durable interruption");
+      });
+      expect(JSON.stringify(result.current.messages.at(-1)?.content))
+        .not.toContain("before-stable-id-ack");
+    } finally {
+      splitLog.mockRestore();
+    }
   });
 
   it("settles a delivering steer from its durable transcript push", async () => {

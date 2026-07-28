@@ -169,13 +169,35 @@ interface PendingSend extends PendingQueueItemBase {
    *  timeline bubble. Queue and mid-turn messages omit it and remain visible
    *  in the delivery panel. This is transient and deliberately not persisted. */
   previewPlacement?: "timeline";
+  /** Durable transcript tail observed when the timeline preview was created.
+   *  Keeps the preview at its turn boundary without putting it into canonical
+   *  serverMessages. Transient and deliberately not persisted. */
+  previewAfterSeq?: number;
+  /** Stable canonical predecessor for the preview. Sequence remains the
+   *  fallback when a transcript rewrite removes this row. */
+  previewAfterMessageId?: string;
+  /** The canonical timeline was empty when the preview was created. */
+  previewStartsTimeline?: boolean;
+  /** The preview was created before the first authoritative history snapshot.
+   *  The snapshot settles its sequence boundary before painting fetched rows. */
+  previewAnchorPending?: boolean;
+  /** Stable run that was active when chat.send accepted this steer. The
+   *  cumulative overlay splits on acknowledgement only while this exact run is
+   *  still active. A final-seam fallback starts under a different run ID, so a
+   *  dropped or ambiguous routing event cannot clear its new-turn output. */
+  steerTargetRunId?: string;
+  /** Local run generation used while an adopted active run has no known run
+   *  ID. The target is rebound to the first stable ID for that run; an observed
+   *  replacement start advances the generation instead. */
+  steerTargetGeneration?: number;
   /** Reporting-only detail when chat.send could not enter the active turn and
    *  the gateway kept the message on its safe next-turn fallback. */
   deliveryIssue?: string;
   /** "sending" = an idle send represented by an optimistic timeline bubble.
-   *  "delivering" = accepted by chat.send and awaiting its sequenced transcript
-   *  row. It may be a live interrupt or a server-owned next-turn fallback.
-   *  Routing and run-end events are not delivery receipts.
+   *  "delivering" = a visible Delivery row accepted by the server and awaiting
+   *  its sequenced transcript row. It may be an active-run interruption, an
+   *  idle queued send, or a server-owned next-turn fallback. Routing and
+   *  run-end events are not delivery receipts.
    *  Absent/undefined = waiting in the local queue. */
 }
 
@@ -1050,9 +1072,69 @@ function maxTranscriptSeq(message: RawChatMessage): number | null {
   return max;
 }
 
-/** Upsert durable transcript rows by id/seq while retaining optimistic client
- * rows. Incoming rows replace equal ids as well: a structural
- * reset may carry an in-place edit whose id did not change. */
+function maxTranscriptSeqAcross(messages: RawChatMessage[]): number {
+  let max = 0;
+  for (const message of messages) {
+    max = Math.max(max, maxTranscriptSeq(message) ?? 0);
+  }
+  return max;
+}
+
+/** Add normal idle-send previews to the rendered timeline without making them
+ * part of canonical transcript state. The send-time sequence boundary keeps a
+ * preview ahead of later assistant rows. Only the matching stable client ID on
+ * a positively sequenced row can replace it. */
+function mergeOptimisticTimelinePreviews(
+  current: RawChatMessage[],
+  pendingSends: PendingQueueItem[],
+): RawChatMessage[] {
+  let next = current;
+  for (const pending of pendingSends) {
+    if (
+      !isPendingSend(pending) ||
+      pending.previewPlacement !== "timeline" ||
+      !pending.preview
+    ) {
+      continue;
+    }
+
+    const preview = pending.preview;
+    const durableEchoExists = current.some((message) => {
+      const seq = maxTranscriptSeq(message);
+      return seq != null && seq > 0 && message.clientId === pending.id;
+    });
+    if (durableEchoExists) continue;
+
+    if (next === current) next = [...current];
+    const predecessorIndex = pending.previewAfterMessageId
+      ? next.findIndex((message) => message.messageId === pending.previewAfterMessageId)
+      : -1;
+    if (predecessorIndex >= 0) {
+      next.splice(predecessorIndex + 1, 0, preview);
+      continue;
+    }
+    if (pending.previewStartsTimeline) {
+      next.unshift(preview);
+      continue;
+    }
+    const previewAfterSeq = pending.previewAfterSeq;
+    if (previewAfterSeq == null) {
+      next.push(preview);
+      continue;
+    }
+    const insertAt = next.findIndex((message) => {
+      const seq = maxTranscriptSeq(message);
+      return seq != null && seq > previewAfterSeq;
+    });
+    if (insertAt >= 0) next.splice(insertAt, 0, preview);
+    else next.push(preview);
+  }
+  return next;
+}
+
+/** Upsert canonical transcript rows by id/sequence. Incoming rows replace
+ * equal ids as well: a structural reset may carry an in-place edit whose id
+ * did not change. */
 function upsertTranscriptMessages(
   current: RawChatMessage[],
   incoming: RawChatMessage[],
@@ -1078,6 +1160,35 @@ function upsertTranscriptMessages(
         continue;
       }
       const previous = next[index];
+      const previousSeq = maxTranscriptSeq(previous);
+      const incomingSeq = maxTranscriptSeq(message);
+      if (previousSeq != null && incomingSeq == null) {
+        traceDecisions?.push({
+          action: "keep-sequenced-over-unsequenced",
+          index,
+          previous: chatTraceMessage(previous),
+          incoming: chatTraceMessage(message),
+        });
+        continue;
+      }
+      if (incomingSeq != null && incomingSeq !== previousSeq) {
+        next.splice(index, 1);
+        const insertAt = next.findIndex((candidate) => {
+          const candidateSeq = maxTranscriptSeq(candidate);
+          return candidateSeq == null || candidateSeq > incomingSeq;
+        });
+        const nextIndex = insertAt >= 0 ? insertAt : next.length;
+        next.splice(nextIndex, 0, message);
+        traceDecisions?.push({
+          action: previousSeq == null
+            ? "promote-and-reinsert-by-sequence"
+            : "reinsert-after-sequence-change",
+          index: nextIndex,
+          previous: chatTraceMessage(previous),
+          incoming: chatTraceMessage(message),
+        });
+        continue;
+      }
       next[index] = message;
       traceDecisions?.push({
         action: "replace-in-place",
@@ -1100,7 +1211,7 @@ function upsertTranscriptMessages(
     }
     const insertAt = next.findIndex((candidate) => {
       const candidateSeq = maxTranscriptSeq(candidate);
-      return candidateSeq != null && candidateSeq > seq;
+      return candidateSeq == null || candidateSeq > seq;
     });
     if (insertAt >= 0) {
       next.splice(insertAt, 0, message);
@@ -1110,25 +1221,12 @@ function upsertTranscriptMessages(
         incoming: chatTraceMessage(message),
       });
     } else {
-      const firstClientRow = next.findIndex((candidate) => {
-        const id = candidate.messageId ?? "";
-        return id.startsWith("client:");
+      next.push(message);
+      traceDecisions?.push({
+        action: "append-with-sequence",
+        index: next.length - 1,
+        incoming: chatTraceMessage(message),
       });
-      if (firstClientRow >= 0) {
-        next.splice(firstClientRow, 0, message);
-        traceDecisions?.push({
-          action: "insert-before-client-row",
-          index: firstClientRow,
-          incoming: chatTraceMessage(message),
-        });
-      } else {
-        next.push(message);
-        traceDecisions?.push({
-          action: "append-with-sequence",
-          index: next.length - 1,
-          incoming: chatTraceMessage(message),
-        });
-      }
     }
   }
 
@@ -1162,23 +1260,7 @@ function mergeTranscriptDelta(
   current: RawChatMessage[],
   incoming: RawChatMessage[],
 ): RawChatMessage[] {
-  if (incoming.length === 0) return current;
-  const incomingClientIds = new Set<string>();
-  const incomingUserTexts = new Set<string>();
-  for (const message of incoming) {
-    if (message.clientId) incomingClientIds.add(message.clientId);
-    if (message.role === "user") {
-      const text = messageText(message);
-      if (text) incomingUserTexts.add(text);
-    }
-  }
-  const retained = current.filter((message) => {
-    const id = message.messageId ?? "";
-    if (!id.startsWith("client:")) return true;
-    if (incomingClientIds.has(id.slice("client:".length))) return false;
-    return message.role !== "user" || !incomingUserTexts.has(messageText(message));
-  });
-  return upsertTranscriptMessages(retained, incoming);
+  return upsertTranscriptMessages(current, incoming);
 }
 
 const EMPTY_USAGE_ACCOUNTING: AssistantUsageAccounting = {
@@ -1702,11 +1784,12 @@ function serializePendingQueueItem(pending: PendingQueueItem): StoredPendingQueu
     displayText: pending.displayText,
     suppressPreview: pending.suppressPreview,
     sessionOverrides: pending.sessionOverrides,
-    // Deliberately NOT persisting `status` or `previewPlacement`: an in-flight
-    // request may not have reached the gateway before a reload/crash. Restoring
-    // it as a visible queued row re-sends it; the idempotencyKey (= row id)
-    // makes that a no-op if the first send did land, so the message is
-    // delivered exactly once instead of being silently dropped.
+    // Deliberately do not persist status, interruption semantics, or
+    // timeline-preview placement/anchor: an in-flight request may not have
+    // reached the gateway before a reload/crash. Restoring it as a visible
+    // queued row re-sends it; the idempotencyKey (= row id) makes that a no-op
+    // if the first send did land, so the message is delivered exactly once
+    // instead of being silently lost.
   };
 }
 
@@ -1859,23 +1942,73 @@ function writeStoredQueueState(
   pending: PendingQueueItem[],
   paused: boolean,
   editingId?: string | null,
-): void {
-  if (typeof window === "undefined") return;
-  const key = queueStorageKey(sessionKey);
-  if (pending.length === 0 && !paused && !editingId) {
-    window.localStorage.removeItem(key);
-    return;
-  }
-  const payload: StoredQueueState = {
-    version: QUEUE_STORAGE_VERSION,
-    paused,
-    pending: pending.map(serializePendingQueueItem),
-    editingId: editingId ?? undefined,
-  };
+): boolean {
+  if (typeof window === "undefined") return false;
   try {
+    const key = queueStorageKey(sessionKey);
+    if (pending.length === 0 && !paused && !editingId) {
+      window.localStorage.removeItem(key);
+      return true;
+    }
+    const payload: StoredQueueState = {
+      version: QUEUE_STORAGE_VERSION,
+      paused,
+      pending: pending.map(serializePendingQueueItem),
+      editingId: editingId ?? undefined,
+    };
     window.localStorage.setItem(key, JSON.stringify(payload));
+    return true;
   } catch {
     // Best-effort persistence only. If storage is full, keep the in-memory queue.
+    return false;
+  }
+}
+
+/** Synchronously prove that the active session's outbox is durable before a
+ * transport RPC starts. In the normal case the in-memory queue is authoritative
+ * and replaces storage exactly. During the one-render session-switch window,
+ * merge only this session's rows into its existing store so foreign state can
+ * neither poison nor erase the destination queue. */
+function persistQueueBeforeTransport(
+  sessionKey: string,
+  pending: PendingQueueItem[],
+  paused: boolean,
+  editingId?: string | null,
+): boolean {
+  const ownPending = pending.filter((item) => item.sessionKey === sessionKey);
+  if (ownPending.length === pending.length) {
+    return writeStoredQueueState(sessionKey, ownPending, paused, editingId);
+  }
+  if (typeof window === "undefined") return false;
+
+  try {
+    const key = queueStorageKey(sessionKey);
+    const raw = window.localStorage.getItem(key);
+    const existing = raw ? normaliseStoredQueueState(raw, Date.now()) : null;
+    // Do not overwrite a malformed record whose other messages cannot be
+    // recovered safely. Keep the current rows visible and stop before network.
+    if (raw && !existing) return false;
+
+    const merged = [...(existing?.state.pending ?? [])];
+    for (const item of ownPending) {
+      const serialized = serializePendingQueueItem(item);
+      const index = merged.findIndex((candidate) => candidate.id === item.id);
+      if (index >= 0) merged[index] = serialized;
+      else merged.push(serialized);
+    }
+    const requestedEditingId =
+      editingId && merged.some((item) => item.id === editingId)
+        ? editingId
+        : existing?.state.editingId;
+    persistNormalisedStoredQueueState(key, {
+      version: QUEUE_STORAGE_VERSION,
+      paused,
+      pending: merged,
+      editingId: requestedEditingId ?? undefined,
+    });
+    return true;
+  } catch {
+    return false;
   }
 }
 
@@ -1934,6 +2067,9 @@ function responseHasPersistedChatFailure(response: { error?: unknown }): boolean
 
 function recoverableSendToast(error: unknown): string {
   const message = stringifyRunError(error, "").toLowerCase();
+  if (message.includes("browser outbox")) {
+    return "Couldn’t save this message safely. It’s still in Delivery and hasn’t been sent.";
+  }
   if (
     message.includes("not connected") ||
     message.includes("disconnected") ||
@@ -2089,6 +2225,33 @@ export function useChatSync(
     setPendingSends(next);
   }, []);
 
+  const bindUnnamedSteerTargetsToRun = useCallback((runId: string) => {
+    if (!isRunningRef.current || activeRunIdRef.current) return;
+    const generation = streamGenRef.current;
+    const unnamedTargets = pendingSendsRef.current.filter((pending) =>
+      isPendingSend(pending) &&
+      !pending.steerTargetRunId &&
+      pending.steerTargetGeneration === generation
+    );
+    // Every message submitted in one steering batch targets the same run. If a
+    // follow-up starts under any batch member's stable client ID, the whole
+    // cohort belongs to the replacement seam and none may bind to that run.
+    if (unnamedTargets.some((pending) => pending.id === runId)) return;
+    let changed = false;
+    const next = pendingSendsRef.current.map((pending) => {
+      if (
+        !isPendingSend(pending) ||
+        pending.steerTargetRunId ||
+        pending.steerTargetGeneration !== generation
+      ) {
+        return pending;
+      }
+      changed = true;
+      return { ...pending, steerTargetRunId: runId };
+    });
+    if (changed) syncPendingSends(next);
+  }, [syncPendingSends]);
+
   const resetStreamState = useCallback(() => {
     streamTextRef.current = "";
     displayedTextRef.current = "";
@@ -2102,7 +2265,8 @@ export function useChatSync(
   ) => {
     const clientIds = new Set<string>();
     for (const message of messages) {
-      if (maxTranscriptSeq(message) != null && message.clientId) {
+      const seq = maxTranscriptSeq(message);
+      if (seq != null && seq > 0 && message.clientId) {
         clientIds.add(message.clientId);
       }
     }
@@ -2112,8 +2276,21 @@ export function useChatSync(
       .map((pending) => pending.id);
     if (acknowledged.length === 0) return;
 
+    const activeRunId = activeRunIdRef.current;
+    const activeRunGeneration = streamGenRef.current;
     const deliveredInterrupts = pendingSendsRef.current
-      .filter((pending) => pending.status === "delivering" && clientIds.has(pending.id))
+      .filter((pending) =>
+        isPendingSend(pending) &&
+        (
+          pending.steerTargetRunId
+            ? pending.steerTargetRunId === activeRunId
+            : pending.steerTargetGeneration != null &&
+              activeRunId == null &&
+              isRunningRef.current &&
+              pending.steerTargetGeneration === activeRunGeneration
+        ) &&
+        clientIds.has(pending.id),
+      )
       .map((pending) => pending.id);
     if (deliveredInterrupts.length > 0) {
       // The live overlay is cumulative for the whole run. Once a durable user
@@ -2161,32 +2338,17 @@ export function useChatSync(
     _setIsQueuePaused(next);
   }, []);
 
-  const showOptimisticPendingInTimeline = useCallback((pending: PendingSend) => {
-    const preview = pending.preview;
-    if (!preview?.messageId) return;
-    setServerMessages((previous) => {
-      if (previous.some((message) => message.messageId === preview.messageId)) {
-        return previous;
-      }
-      const next = [...previous, preview];
-      lastMsgCountRef.current = next.length;
-      return next;
-    });
-  }, []);
-
   const restoreUnpersistedSend = useCallback((pending: PendingSend, error?: unknown) => {
-    const previewId = pending.preview?.messageId;
-    if (previewId) {
-      setServerMessages((previous) => {
-        const next = previous.filter((message) => message.messageId !== previewId);
-        lastMsgCountRef.current = next.length;
-        return next;
-      });
-    }
     const restored = {
       ...pending,
       status: undefined,
       previewPlacement: undefined,
+      previewAfterSeq: undefined,
+      previewAfterMessageId: undefined,
+      previewStartsTimeline: undefined,
+      previewAnchorPending: undefined,
+      steerTargetRunId: undefined,
+      steerTargetGeneration: undefined,
       deliveryIssue: undefined,
     };
     syncPendingSends([
@@ -2196,6 +2358,32 @@ export function useChatSync(
     setQueuePaused(true);
     toast.error(recoverableSendToast(error));
   }, [setQueuePaused, syncPendingSends]);
+
+  const settleTimelinePreviewAnchors = useCallback((
+    snapshotMessages: RawChatMessage[],
+    latestSeq: number,
+  ) => {
+    const predecessor = snapshotMessages.at(-1);
+    let changed = false;
+    const next = pendingSendsRef.current.map((pending) => {
+      if (
+        !isPendingSend(pending) ||
+        pending.previewPlacement !== "timeline" ||
+        !pending.previewAnchorPending
+      ) {
+        return pending;
+      }
+      changed = true;
+      return {
+        ...pending,
+        previewAfterSeq: Math.max(pending.previewAfterSeq ?? 0, latestSeq),
+        previewAfterMessageId: predecessor?.messageId,
+        previewStartsTimeline: predecessor ? undefined : true,
+        previewAnchorPending: undefined,
+      };
+    });
+    if (changed) syncPendingSends(next);
+  }, [syncPendingSends]);
 
   const setEditingQueuedId = useCallback((next: string | null) => {
     editingQueuedIdRef.current = next;
@@ -2354,7 +2542,10 @@ export function useChatSync(
     if (activity.active) {
       clearAutoContinuationPending(`activity-${activity.state}`, key);
       queuedSendGraceUntilRef.current = 0;
-      if (activity.activeRunId) activeRunIdRef.current = activity.activeRunId;
+      if (activity.activeRunId) {
+        bindUnnamedSteerTargetsToRun(activity.activeRunId);
+        activeRunIdRef.current = activity.activeRunId;
+      }
       if (!isRunningRef.current) streamGenRef.current += 1;
       setIsRunning(true);
       setStreamingMessage((prev) => prev ?? {
@@ -2386,6 +2577,7 @@ export function useChatSync(
 
     return false;
   }, [
+    bindUnnamedSteerTargetsToRun,
     clearAutoContinuationPending,
     clearRuntimeState,
     getActiveAutoContinuationPending,
@@ -2609,53 +2801,21 @@ export function useChatSync(
         ),
         [...provisionalTeamChatMessagesRef.current.values()],
       );
+      settleTimelinePreviewAnchors(
+        fetchedMsgs,
+        Math.max(
+          result.cursor?.latestSeq ?? 0,
+          maxTranscriptSeqAcross(fetchedMsgs),
+        ),
+      );
       acknowledgePendingSendsFromMessages(msgs, "full-sync");
 
       // Clear force flag if set (e.g. after seeding from SessionContext).
       if (forceNextFetchRef.current) forceNextFetchRef.current = false;
 
-      // ID-based merge: take server messages as the authority, then
-      // append any client-side optimistic messages (client:* IDs) that
-      // the server hasn't acknowledged yet.  This guarantees a user
-      // message that was shown to the user is never erased by a fetch
-      // that arrives before the server has persisted it.
-      const serverIdSet = new Set(msgs.map((m) => m.messageId).filter(Boolean));
-      // Also collect the text of recent server user messages so we can
-      // detect optimistic messages that the server persisted under a
-      // different ID (e.g. sendNowFromQueue stamps client:X but the
-      // server assigns seq:N).
-      const serverUserTexts = new Set<string>();
-      for (let i = msgs.length - 1; i >= 0 && i >= msgs.length - 10; i--) {
-        const m = msgs[i];
-        if (m.role !== "user") continue;
-        const t = typeof m.content === "string" ? m.content : m.content.filter((b) => b.type === "text").map((b) => b.text ?? "").join("");
-        if (t) serverUserTexts.add(t);
-      }
+      // Canonical history contains server rows only. Normal idle-send previews
+      // are rendered separately from the durable browser outbox.
       setServerMessages((prev) => {
-        // Collect optimistic messages still not in the server set
-        // Collect client IDs carried by transcript metadata (with legacy
-        // embedded markers still accepted by the converter).
-        const serverClientIds = new Set<string>();
-        for (const m of msgs) {
-          if (m.clientId) serverClientIds.add(m.clientId);
-        }
-
-        const clientOrphans = prev.filter((m) => {
-          if (!m.messageId?.startsWith("client:")) return false;
-          if (serverIdSet.has(m.messageId)) return false;
-          // Extract the UUID from client:UUID and check if the server has it
-          const clientUuid = m.messageId.slice("client:".length);
-          if (serverClientIds.has(clientUuid)) return false;
-          // Text match fallback
-          if (m.role === "user") {
-            const t = typeof m.content === "string" ? m.content : (Array.isArray(m.content) ? m.content.filter((b) => b.type === "text").map((b) => b.text ?? "").join("") : "");
-            if (t && serverUserTexts.has(t)) return false;
-          }
-          return true;
-        });
-        const merged = clientOrphans.length > 0
-          ? [...msgs, ...clientOrphans]
-          : msgs;
         // A matching server revision proves the transcript body is unchanged.
         // When rev moved, replace equal ids too: rewrites can edit content in
         // place without changing message identity.
@@ -2667,15 +2827,15 @@ export function useChatSync(
         );
         if (
           sameRevision &&
-          merged.length === prev.length &&
-          merged.every((m, i) => m.messageId === prev[i]?.messageId)
+          msgs.length === prev.length &&
+          msgs.every((m, i) => m.messageId === prev[i]?.messageId)
         ) {
           return prev;
         }
         chatDebug.log("fetch", "fetch-merged", { sessionKey: key },
-          `server=${msgs.length} orphans=${clientOrphans.length} total=${merged.length} (was ${prev.length})`);
-        lastMsgCountRef.current = merged.length;
-        return merged;
+          `server=${msgs.length} (was ${prev.length})`);
+        lastMsgCountRef.current = msgs.length;
+        return msgs;
       });
 
       if (runtimeStateStale) {
@@ -2828,6 +2988,7 @@ export function useChatSync(
     getActiveAutoContinuationPending,
     markAutoContinuationPending,
     resetStreamState,
+    settleTimelinePreviewAnchors,
     setIsRunning,
   ]);
 
@@ -3555,6 +3716,7 @@ export function useChatSync(
         }
         // New run starting on our session -- enter streaming mode
         if (activeRunIdRef.current !== p.runId) {
+          bindUnnamedSteerTargetsToRun(p.runId);
           clearAutoContinuationPending("lifecycle-start", sessionKey);
           // Flush the previous run's streamed text into server messages
           // before starting a new overlay.
@@ -3739,6 +3901,7 @@ export function useChatSync(
   }, [
     sessionKey,
     gateway,
+    bindUnnamedSteerTargetsToRun,
     clearAutoContinuationPending,
     emitStreamingMsg,
     getActiveAutoContinuationPending,
@@ -3760,6 +3923,7 @@ export function useChatSync(
       const payload = raw as AgentEventPayload;
       if (payload.sessionKey !== sessionKey || payload.stream !== "tool") return;
       if (!activeRunIdRef.current) {
+        bindUnnamedSteerTargetsToRun(payload.runId);
         liveToolFramesRef.current.clear();
         activeRunIdRef.current = payload.runId;
         streamGenRef.current += 1;
@@ -3768,7 +3932,13 @@ export function useChatSync(
       if (activeRunIdRef.current !== payload.runId) return;
       ingestLiveToolEvent(payload);
     });
-  }, [gateway, ingestLiveToolEvent, sessionKey, setIsRunning]);
+  }, [
+    bindUnnamedSteerTargetsToRun,
+    gateway,
+    ingestLiveToolEvent,
+    sessionKey,
+    setIsRunning,
+  ]);
 
   // Typed transcript appends are already broadcast after persistence by the
   // gateway. Consume every row once; the cursor delta is only a repair path for
@@ -3827,36 +3997,28 @@ export function useChatSync(
         },
         `id=${eventMessageId ?? "?"} seq=${rawSeq || "?"}`,
       );
-      const pendingClientIds = new Set(pendingSendsRef.current.map((pending) => pending.id));
-      let visibleMapped = mapped;
-      const heldClientIds: string[] = [];
-      if (pendingClientIds.size > 0) {
-        visibleMapped = [];
-        for (const message of mapped) {
-          if (
-            message.clientId &&
-            pendingClientIds.has(message.clientId) &&
-            maxTranscriptSeq(message) == null
-          ) {
-            heldClientIds.push(message.clientId);
-          } else {
-            visibleMapped.push(message);
-          }
+      const visibleMapped: RawChatMessage[] = [];
+      const heldMessageIds: string[] = [];
+      for (const message of mapped) {
+        if (maxTranscriptSeq(message) == null) {
+          heldMessageIds.push(message.messageId ?? eventMessageId ?? "unknown");
+        } else {
+          visibleMapped.push(message);
         }
       }
-      if (heldClientIds.length > 0) {
+      if (heldMessageIds.length > 0) {
         chatDebug.log(
           "state",
-          "message-push-provisional-held",
+          "message-push-unsequenced-held",
           {
             sessionKey,
-            data: { heldClientIds },
+            data: { heldMessageIds },
           },
-          `${heldClientIds.length} pending row(s) awaiting sequence`,
+          `${heldMessageIds.length} row(s) awaiting sequence`,
         );
         scheduleMutationReconcile(
           MUTATION_RECONCILE_DELAY_MS,
-          "pending-message-awaiting-sequence",
+          "message-awaiting-sequence",
         );
       }
       acknowledgePendingSendsFromMessages(visibleMapped, "message-push");
@@ -4000,6 +4162,7 @@ export function useChatSync(
           // Skip if we already cancelled this run
           if (cancelledRunIdsRef.current.has(evt.runId)) return;
 
+          bindUnnamedSteerTargetsToRun(evt.runId);
           clearAutoContinuationPending("session-start", sessionKey);
           resetStreamState();
           activeRunIdRef.current = evt.runId;
@@ -4119,6 +4282,7 @@ export function useChatSync(
   }, [
     sessionKey,
     gateway,
+    bindUnnamedSteerTargetsToRun,
     clearAutoContinuationPending,
     getActiveAutoContinuationPending,
     markAutoContinuationPending,
@@ -4172,7 +4336,12 @@ export function useChatSync(
         syncPendingSends(
           pendingSendsRef.current.map((pending) =>
             pending.id === evt.runId && isPendingSend(pending)
-              ? { ...pending, deliveryIssue }
+              ? {
+                  ...pending,
+                  steerTargetRunId: undefined,
+                  steerTargetGeneration: undefined,
+                  deliveryIssue,
+                }
               : pending,
           ),
         );
@@ -4200,7 +4369,13 @@ export function useChatSync(
         syncPendingSends(
           pendingSendsRef.current.map((p) =>
             p.id === evt.runId
-              ? { ...p, status: undefined, deliveryIssue: undefined }
+              ? {
+                  ...p,
+                  status: undefined,
+                  steerTargetRunId: undefined,
+                  steerTargetGeneration: undefined,
+                  deliveryIssue: undefined,
+                }
               : p,
           ),
         );
@@ -4522,9 +4697,17 @@ export function useChatSync(
 
     steerSendBusyRef.current = true;
     const batchIds = new Set(batch.map((pending) => pending.id));
+    const steerTargetRunId = activeRunIdRef.current ?? undefined;
+    const steerTargetGeneration = streamGenRef.current;
     syncPendingSends(pendingSendsRef.current.map((p) =>
       batchIds.has(p.id)
-        ? { ...p, status: "delivering" as const, deliveryIssue: undefined }
+        ? {
+            ...p,
+            status: "delivering" as const,
+            steerTargetRunId,
+            steerTargetGeneration,
+            deliveryIssue: undefined,
+          }
         : p,
     ));
     for (const [index, pending] of batch.entries()) {
@@ -4546,6 +4729,36 @@ export function useChatSync(
       );
     }
     try {
+      if (!persistQueueBeforeTransport(
+        batch[0]!.sessionKey,
+        pendingSendsRef.current,
+        isQueuePausedRef.current,
+        editingQueuedIdRef.current,
+      )) {
+        syncPendingSends(pendingSendsRef.current.map((pending) =>
+          batchIds.has(pending.id) && isPendingSend(pending)
+            ? {
+                ...pending,
+                status: undefined,
+                previewPlacement: undefined,
+                previewAfterSeq: undefined,
+                previewAfterMessageId: undefined,
+                previewStartsTimeline: undefined,
+                previewAnchorPending: undefined,
+                steerTargetRunId: undefined,
+                steerTargetGeneration: undefined,
+                deliveryIssue: undefined,
+              }
+            : pending,
+        ));
+        setQueuePaused(true);
+        toast.error(
+          batch.length === 1
+            ? "Couldn’t save this message safely. It’s still in Delivery and hasn’t been sent."
+            : "Couldn’t save these messages safely. They’re still in Delivery and haven’t been sent.",
+        );
+        return;
+      }
       const outcomes = await Promise.all(batch.map(async (pending) => {
         try {
           const response = await gateway.request("chat.send", {
@@ -4623,7 +4836,13 @@ export function useChatSync(
         });
       }
     }
-  }, [gateway, restoreUnpersistedSend, syncPendingSends, syncTranscriptDelta]);
+  }, [
+    gateway,
+    restoreUnpersistedSend,
+    setQueuePaused,
+    syncPendingSends,
+    syncTranscriptDelta,
+  ]);
 
   const pumpSendQueue = useCallback(async () => {
     if (sendBusyRef.current || isQueuePausedRef.current) return;
@@ -4730,10 +4949,21 @@ export function useChatSync(
                 status: pending.previewPlacement === "timeline"
                   ? "sending" as const
                   : "delivering" as const,
+                steerTargetRunId: undefined,
+                steerTargetGeneration: undefined,
                 deliveryIssue: undefined,
               }
             : pending,
         ));
+        if (!persistQueueBeforeTransport(
+          activeKey,
+          pendingSendsRef.current,
+          isQueuePausedRef.current,
+          editingQueuedIdRef.current,
+        )) {
+          restoreUnpersistedSend(next, "browser outbox unavailable");
+          return;
+        }
         await performSendMessageNow(next);
         // Continue the pump after the initial request starts. The running path
         // skips this delivering outbox row and submits every remaining
@@ -4755,6 +4985,7 @@ export function useChatSync(
     getActiveAutoContinuationPending,
     performSendMessageNow,
     applyQueuedSessionSettings,
+    restoreUnpersistedSend,
     setQueuePaused,
     steerSendMidRun,
     syncPendingSends,
@@ -4784,6 +5015,16 @@ export function useChatSync(
       !isRunningRef.current &&
       !getActiveAutoContinuationPending() &&
       !pendingSendsRef.current.some(isPendingSend);
+    const previewAfterSeq = showInTimeline
+      ? Math.max(
+          historyCursorRef.current?.latestSeq ?? 0,
+          lastPushedTranscriptSeqRef.current,
+          maxTranscriptSeqAcross(serverMessagesRef.current),
+        )
+      : undefined;
+    const previewPredecessor = showInTimeline
+      ? serverMessagesRef.current.at(-1) ?? olderMessagesRef.current.at(-1)
+      : undefined;
     const pending: PendingSend = {
       kind: "message",
       id: pendingId,
@@ -4799,10 +5040,13 @@ export function useChatSync(
       sessionOverrides: options?.sessionOverrides,
       preview,
       previewPlacement: showInTimeline ? "timeline" : undefined,
+      previewAfterSeq,
+      previewAfterMessageId: previewPredecessor?.messageId,
+      previewStartsTimeline: showInTimeline && !previewPredecessor ? true : undefined,
+      previewAnchorPending: showInTimeline && historyCursorRef.current === null
+        ? true
+        : undefined,
     };
-    if (showInTimeline) {
-      showOptimisticPendingInTimeline(pending);
-    }
     syncPendingSends([
       ...pendingSendsRef.current,
       pending,
@@ -4830,7 +5074,6 @@ export function useChatSync(
     gateway.status,
     getActiveAutoContinuationPending,
     pumpSendQueue,
-    showOptimisticPendingInTimeline,
     syncPendingSends,
     setQueuePaused,
   ]);
@@ -4968,18 +5211,32 @@ export function useChatSync(
       rehomePendingToOrigin(item);
       return;
     }
-    // Move the preview into the timeline while retaining the same hidden
-    // browser outbox row until the sequenced transcript record arrives.
+    // A queued row stays in Delivery until the server publishes its sequenced
+    // transcript record. It never gets an optimistic timeline preview.
     const sendingItem: PendingSend = {
       ...item,
-      status: "sending",
-      previewPlacement: "timeline",
+      status: "delivering",
+      previewPlacement: undefined,
+      previewAfterSeq: undefined,
+      previewAfterMessageId: undefined,
+      previewStartsTimeline: undefined,
+      previewAnchorPending: undefined,
+      steerTargetRunId: undefined,
+      steerTargetGeneration: undefined,
       deliveryIssue: undefined,
     };
-    showOptimisticPendingInTimeline(sendingItem);
     syncPendingSends(pendingSendsRef.current.map((pending) =>
       pending.id === id ? sendingItem : pending,
     ));
+    if (!persistQueueBeforeTransport(
+      key,
+      pendingSendsRef.current,
+      isQueuePausedRef.current,
+      editingQueuedIdRef.current,
+    )) {
+      restoreUnpersistedSend(item, "browser outbox unavailable");
+      return;
+    }
     // Fire the RPC. The server appends it to the transcript.
     const gatewayAttachments = item.attachments
       ?.filter((att) => att.content && (att.mimeType.startsWith("image/") || att.mimeType.startsWith("audio/")))
@@ -5025,7 +5282,6 @@ export function useChatSync(
     options?.agentId,
     restoreUnpersistedSend,
     sendSlashCommand,
-    showOptimisticPendingInTimeline,
     syncTranscriptDelta,
   ]);
 
@@ -5071,6 +5327,11 @@ export function useChatSync(
     });
   }, [serverMessages, olderMessages]);
 
+  const timelineServer = useMemo(
+    () => mergeOptimisticTimelinePreviews(transformedServer, pendingSends),
+    [pendingSends, transformedServer],
+  );
+
   // Merge server messages with the in-progress streaming message.
   //
   // Key insight: the gateway stores each API turn as a separate assistant
@@ -5082,8 +5343,8 @@ export function useChatSync(
   const mergedMessages = useMemo(() => {
     if (!streamingMessage) {
       chatDebug.log("state", "merge:no-overlay", undefined,
-        `server=${transformedServer.length}`);
-      return transformedServer;
+        `server=${timelineServer.length}`);
+      return timelineServer;
     }
 
     // Extract info from streaming overlay
@@ -5100,8 +5361,8 @@ export function useChatSync(
     // If the overlay is empty (no text, no tools), skip it entirely
     if (!streamText && streamToolUseBlocks.length === 0) {
       chatDebug.log("state", "merge:empty-overlay", undefined,
-        `server=${transformedServer.length} (overlay empty)`);
-      return transformedServer;
+        `server=${timelineServer.length} (overlay empty)`);
+      return timelineServer;
     }
 
     // Find the last assistant message in server history (may not be the very
@@ -5115,15 +5376,15 @@ export function useChatSync(
     // durable row lands.
     let lastAssistantIdx = -1;
     let lastBoundaryIdx = -1;
-    for (let i = transformedServer.length - 1; i >= 0; i--) {
-      if (lastAssistantIdx < 0 && transformedServer[i].role === "assistant") {
+    for (let i = timelineServer.length - 1; i >= 0; i--) {
+      if (lastAssistantIdx < 0 && timelineServer[i].role === "assistant") {
         lastAssistantIdx = i;
       }
-      if (lastBoundaryIdx < 0 && transformedServer[i].role === "system") {
+      if (lastBoundaryIdx < 0 && timelineServer[i].role === "system") {
         lastBoundaryIdx = i;
       }
-      if (lastBoundaryIdx < 0 && transformedServer[i].role === "user") {
-        const content = transformedServer[i].content;
+      if (lastBoundaryIdx < 0 && timelineServer[i].role === "user") {
+        const content = timelineServer[i].content;
         const contentBlocks: ChatContentBlock[] = Array.isArray(content)
           ? content as ChatContentBlock[]
           : [];
@@ -5136,7 +5397,7 @@ export function useChatSync(
 
     // Only merge if the last assistant is from the current visual group.
     const canMerge = lastAssistantIdx >= 0 && lastAssistantIdx > lastBoundaryIdx;
-    const last = canMerge ? transformedServer[lastAssistantIdx] : null;
+    const last = canMerge ? timelineServer[lastAssistantIdx] : null;
 
     // If we found a current-turn assistant message, merge the overlay into it.
     if (last) {
@@ -5150,7 +5411,7 @@ export function useChatSync(
       let allAssistantText = "";
       const allToolCallIds = new Set<string>();
       const allToolResultIds = new Set<string>();
-      for (const msg of transformedServer) {
+      for (const msg of timelineServer) {
         if (msg.role === "toolResult" && msg.toolCallId) {
           allToolResultIds.add(msg.toolCallId);
         }
@@ -5184,8 +5445,8 @@ export function useChatSync(
       );
       if (textContained && toolCallsContained && toolResultsContained) {
         chatDebug.log("state", "merge:dedup", undefined,
-          `server=${transformedServer.length} (overlay fully contained)`);
-        return transformedServer;
+          `server=${timelineServer.length} (overlay fully contained)`);
+        return timelineServer;
       }
 
       // Merge: append only NEW blocks from the overlay that aren't already
@@ -5207,8 +5468,8 @@ export function useChatSync(
 
       if (newBlocks.length === 0) {
         chatDebug.log("state", "merge:dedup-blocks", undefined,
-          `server=${transformedServer.length} (all overlay blocks already in server)`);
-        return transformedServer;
+          `server=${timelineServer.length} (all overlay blocks already in server)`);
+        return timelineServer;
       }
 
       const merged: RawChatMessage = {
@@ -5218,19 +5479,19 @@ export function useChatSync(
       };
 
       chatDebug.log("state", "merge:into-last", undefined,
-        `server=${transformedServer.length} +${newBlocks.length} blocks (text=${streamText.length} tools=${streamToolUseBlocks.length})`);
+        `server=${timelineServer.length} +${newBlocks.length} blocks (text=${streamText.length} tools=${streamToolUseBlocks.length})`);
       return [
-        ...transformedServer.slice(0, lastAssistantIdx),
+        ...timelineServer.slice(0, lastAssistantIdx),
         merged,
-        ...transformedServer.slice(lastAssistantIdx + 1),
+        ...timelineServer.slice(lastAssistantIdx + 1),
       ];
     }
 
     // No server assistant message to merge into -- append as new message
     chatDebug.log("state", "merge:append-overlay", undefined,
-      `server=${transformedServer.length} +overlay(text=${streamText.length} tools=${streamToolUseBlocks.length})`);
-    return [...transformedServer, streamingMessage];
-  }, [transformedServer, streamingMessage]);
+      `server=${timelineServer.length} +overlay(text=${streamText.length} tools=${streamToolUseBlocks.length})`);
+    return [...timelineServer, streamingMessage];
+  }, [timelineServer, streamingMessage]);
 
   const queuedMessages = useMemo<QueuedChatMessagePreview[]>(
     () => pendingSends.flatMap((pending): QueuedChatMessagePreview[] => {
@@ -5247,7 +5508,9 @@ export function useChatSync(
         kind: pending.kind,
         id: pending.id,
         preview: pending.preview,
-        status: pending.status === "delivering" ? "delivering" : undefined,
+        status: pending.status === "sending" || pending.status === "delivering"
+          ? "delivering"
+          : undefined,
         deliveryIssue: pending.deliveryIssue,
       }];
     }),
@@ -5436,7 +5699,13 @@ export function useChatSync(
       syncPendingSends(
         pendingSendsRef.current.map((p) =>
           p.status === "delivering"
-            ? { ...p, status: undefined, deliveryIssue: undefined }
+            ? {
+                ...p,
+                status: undefined,
+                steerTargetRunId: undefined,
+                steerTargetGeneration: undefined,
+                deliveryIssue: undefined,
+              }
             : p,
         ),
       );
