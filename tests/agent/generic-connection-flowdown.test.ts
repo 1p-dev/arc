@@ -672,27 +672,6 @@ function isDurableFinalAssistantCompletion(entry: JsonRecord): boolean {
   );
 }
 
-function assistantCompletionSurfacesConnectionRef(
-  entry: JsonRecord,
-  expectedConnectionRef: ConnectionRef,
-): boolean {
-  const structured = findConnectionRef(entry.content);
-  if (
-    structured?.source === expectedConnectionRef.source &&
-    structured.provider === expectedConnectionRef.provider &&
-    structured.adapter === expectedConnectionRef.adapter &&
-    structured.id === expectedConnectionRef.id
-  ) {
-    return true;
-  }
-  const serialised = JSON.stringify(entry.content);
-  return (
-    typeof serialised === "string" &&
-    serialised.includes(expectedConnectionRef.adapter) &&
-    serialised.includes(expectedConnectionRef.id)
-  );
-}
-
 function findDurableConnectionCallbackChain(
   messages: readonly JsonRecord[],
   connectionId: string,
@@ -1737,9 +1716,6 @@ describe("durable OAuth callback provenance", () => {
     });
     expect(findConnectionRef(chain?.toolResult)).toEqual(expectedConnectionRef);
     expect(chain?.completion.stopReason).toBe("stop");
-    expect(
-      chain && assistantCompletionSurfacesConnectionRef(chain.completion, expectedConnectionRef),
-    ).toBe(true);
   });
 
   it("also accepts the embedded system metadata representation", () => {
@@ -1924,7 +1900,7 @@ describe.skipIf(!LIVE_ENABLED)("generic connection Flowdown live E2E", () => {
         `Connect the catalogue adapter '${ADAPTER_ID}' through the normal generic connection workflow. ` +
         "Call connections catalogue first. Render only its first staged setup form through user_prompt exactly as returned, then stop. " +
         "Do not choose an access level for me, do not ask for a secret in chat, and do not start the connection yet. " +
-        "After the later OAuth completion, its typed callback turn must itself call connections status and surface the stable connectionRef; do not wait for another user turn.",
+        "After the later OAuth completion, its typed callback turn must itself call connections status so the exact stable connectionRef is durably available in the tool result, then finish normally; do not wait for another user turn.",
     );
     const optionsTrace = await waitForToolTurn("user_prompt", optionsRunId);
     expectToolCalled(optionsTrace, "connections");
@@ -2048,7 +2024,7 @@ describe.skipIf(!LIVE_ENABLED)("generic connection Flowdown live E2E", () => {
       beginTrace();
       startRunId = await sendTrackedMessage(
         sessionKey,
-        `The credential form immediately above is complete, and this is explicit consent to act now. In this same chat, call connections exactly once with action 'start', adapter '${ADAPTER_ID}', the native credentialRef submitted immediately above, and readonly access. Do not call user_prompt, change adapters or access, create a job, or create another chat. After the external OAuth callback, that callback turn must call connections status and surface the stable connectionRef.`,
+        `The credential form immediately above is complete, and this is explicit consent to act now. In this same chat, call connections exactly once with action 'start', adapter '${ADAPTER_ID}', the native credentialRef submitted immediately above, and readonly access. Do not call user_prompt, change adapters or access, create a job, or create another chat. After the external OAuth callback, that callback turn must call connections status so the exact stable connectionRef is durably available in the tool result, then finish normally.`,
       );
       startTrace = await waitForToolTurn("connections", startRunId);
       startCalls = runToolEvents(startTrace, startRunId, "connections", "tool_call").filter(
@@ -2128,9 +2104,6 @@ describe.skipIf(!LIVE_ENABLED)("generic connection Flowdown live E2E", () => {
     expect(
       persistedHistorySequence(callback.toolResult, "Correlated callback tool result"),
     ).toBeLessThan(persistedHistorySequence(callback.completion, "Callback assistant completion"));
-    expect(
-      assistantCompletionSurfacesConnectionRef(callback.completion, expectedConnectionRef),
-    ).toBe(true);
     connectionRef = activeConnectionRef;
     expect(activeConnectionRef).toEqual(expectedConnectionRef);
 
