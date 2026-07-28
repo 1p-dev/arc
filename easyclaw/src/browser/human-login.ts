@@ -1238,7 +1238,7 @@ async function configureDockerBrowserDownloadFallback(
     'elif [ -e "$fallback" ]; then echo "download fallback is not a directory" >&2; exit 1;',
     "fi",
     'ln -s "$target" "$fallback"',
-  ].join(" ");
+  ].join("\n");
   await run(
     docker,
     ["exec", containerId, "sh", "-c", script, "easy-download-fallback", containerDownloadDir],
