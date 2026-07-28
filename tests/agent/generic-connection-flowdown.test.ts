@@ -187,6 +187,12 @@ type WorkspaceReadResult = {
   message?: string;
 };
 
+type WorkspaceCreateResult = {
+  workspaceId?: string;
+  error?: string;
+  message?: string;
+};
+
 type DurableCallbackChain = {
   statusEntry: JsonRecord;
   toolCallMessage: JsonRecord;
@@ -1080,6 +1086,22 @@ function exactWorkspaceFileContent(path: string, result: WorkspaceReadResult | u
   throw new Error(`workspace_read_file failed for exact fixture ${path}: ${error}${message}`);
 }
 
+function exactCreatedWorkspaceId(result: WorkspaceCreateResult | undefined): string {
+  if (
+    typeof result?.workspaceId === "string" &&
+    /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/iu.test(result.workspaceId)
+  ) {
+    return result.workspaceId;
+  }
+  const error =
+    typeof result?.error === "string" && result.error.length > 0
+      ? result.error
+      : "no valid workspaceId returned";
+  const message =
+    typeof result?.message === "string" && result.message.length > 0 ? ` ${result.message}` : "";
+  throw new Error(`workspace_create failed for disposable E2E workspace: ${error}${message}`);
+}
+
 async function readWorkspaceFile(path: string): Promise<string> {
   const result = await ctx.client.invokeTool<WorkspaceReadResult>(
     "workspace_read_file",
@@ -1840,6 +1862,27 @@ describe("workspace file result extraction", () => {
   });
 });
 
+describe("workspace creation result extraction", () => {
+  it("returns the exact workspace UUID", () => {
+    expect(
+      exactCreatedWorkspaceId({
+        workspaceId: "5f486e22-02f4-4fe5-8077-4d8da19460cb",
+      }),
+    ).toBe("5f486e22-02f4-4fe5-8077-4d8da19460cb");
+  });
+
+  it("reports the exact workspace creation error when the ID is absent", () => {
+    expect(() =>
+      exactCreatedWorkspaceId({
+        error: "workspace_create_failed",
+        message: "Project is not available",
+      }),
+    ).toThrow(
+      "workspace_create failed for disposable E2E workspace: workspace_create_failed Project is not available",
+    );
+  });
+});
+
 describe.skipIf(!LIVE_ENABLED)("generic connection Flowdown live E2E", () => {
   it("connects, compiles, approves and queues two concurrent credential requests in one chat", async () => {
     const suffix = `${Date.now()}-${randomUUID().slice(0, 8)}`;
@@ -1853,14 +1896,6 @@ describe.skipIf(!LIVE_ENABLED)("generic connection Flowdown live E2E", () => {
       "utf8",
     ).replaceAll("{{FLOW_NAME}}", flowName);
 
-    const workspace = await ctx.client.request<{ id: string }>("workspace.create", {
-      name: `Generic Connection E2E ${suffix}`,
-      description: "Disposable workspace for the generic connection and Flowdown live E2E",
-      isManual: true,
-      projectIds: [projectId],
-    });
-    workspaceId = workspace.id;
-
     await ctx.client.request("session_index.assignInitial", {
       sessionKey: canonicalSessionKey,
       projectId,
@@ -1869,6 +1904,18 @@ describe.skipIf(!LIVE_ENABLED)("generic connection Flowdown live E2E", () => {
       session?: { projectId?: string } | null;
     }>("session_index.get", { sessionKey: canonicalSessionKey });
     expect(indexed.session?.projectId).toBe(projectId);
+
+    const workspace = await ctx.client.invokeTool<WorkspaceCreateResult>(
+      "workspace_create",
+      {
+        name: `Generic Connection E2E ${suffix}`,
+        description: "Disposable workspace for the generic connection and Flowdown live E2E",
+        project_id: projectId,
+      },
+      canonicalSessionKey,
+    );
+    workspaceId = exactCreatedWorkspaceId(workspace);
+    expect(workspaceId).toBe(workspace.workspaceId);
 
     beginTrace();
     const optionsRunId = await sendTrackedMessage(
