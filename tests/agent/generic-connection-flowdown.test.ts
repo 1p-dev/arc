@@ -181,6 +181,12 @@ type HistoryPage = {
   oldestSeq?: number | null;
 };
 
+type WorkspaceReadResult = {
+  content?: string;
+  error?: string;
+  message?: string;
+};
+
 type DurableCallbackChain = {
   statusEntry: JsonRecord;
   toolCallMessage: JsonRecord;
@@ -1061,12 +1067,29 @@ async function waitForRun(correlation: string): Promise<FlowRun> {
   });
 }
 
+function exactWorkspaceFileContent(path: string, result: WorkspaceReadResult | undefined): string {
+  if (typeof result?.content === "string" && result.content.length > 0) {
+    return result.content;
+  }
+  const error =
+    typeof result?.error === "string" && result.error.length > 0
+      ? result.error
+      : "no non-empty content returned";
+  const message =
+    typeof result?.message === "string" && result.message.length > 0 ? ` ${result.message}` : "";
+  throw new Error(`workspace_read_file failed for exact fixture ${path}: ${error}${message}`);
+}
+
 async function readWorkspaceFile(path: string): Promise<string> {
-  const result = await ctx.client.invokeTool<{ content: string }>("workspace_read_file", {
-    workspaceId,
-    path,
-  });
-  return result.content;
+  const result = await ctx.client.invokeTool<WorkspaceReadResult>(
+    "workspace_read_file",
+    {
+      workspaceId,
+      path,
+    },
+    canonicalSessionKey,
+  );
+  return exactWorkspaceFileContent(path, result);
 }
 
 function runtimeCredentialsCall(
@@ -1795,6 +1818,25 @@ describe("generated artifact concurrency proof", () => {
     ],
   ])("rejects %s", (_label, artifactSource) => {
     expect(() => assertConcurrentRequestShape(artifactSource)).toThrow();
+  });
+});
+
+describe("workspace file result extraction", () => {
+  it("returns exact non-empty workspace content", () => {
+    expect(exactWorkspaceFileContent("flows/fixture/FLOW.md", { content: "exact source\n" })).toBe(
+      "exact source\n",
+    );
+  });
+
+  it("reports the exact workspace tool error when content is absent", () => {
+    expect(() =>
+      exactWorkspaceFileContent("flows/fixture/artifact.mjs", {
+        error: "ENOENT",
+        message: "No such file",
+      }),
+    ).toThrow(
+      "workspace_read_file failed for exact fixture flows/fixture/artifact.mjs: ENOENT No such file",
+    );
   });
 });
 
