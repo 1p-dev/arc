@@ -283,6 +283,8 @@ export async function processGatewayAllowlist(
       typeof params.timeoutSec === "number" ? params.timeoutSec : params.defaultTimeoutSec;
     const followupTarget = buildExecApprovalFollowupTarget({
       approvalId,
+      command: params.command,
+      host: "gateway",
       sessionKey: params.notifySessionKey,
       turnSourceChannel: params.turnSourceChannel,
       turnSourceTo: params.turnSourceTo,
@@ -361,19 +363,19 @@ export async function processGatewayAllowlist(
     void (async () => {
       const outcome = await resolveApprovalOutcome(
         () =>
-          void sendExecApprovalFollowupResult(
-            followupTarget,
-            `Exec denied (gateway id=${approvalId}, approval-request-failed): ${params.command}`,
-          ),
+          void sendExecApprovalFollowupResult(followupTarget, {
+            status: "failed",
+            reason: "approval-request-failed",
+          }),
       );
       if (outcome.status === "failed") {
         return;
       }
       if (outcome.status === "denied") {
-        await sendExecApprovalFollowupResult(
-          followupTarget,
-          `Exec denied (gateway id=${approvalId}, ${outcome.reason}): ${params.command}`,
-        );
+        await sendExecApprovalFollowupResult(followupTarget, {
+          status: "denied",
+          reason: outcome.reason,
+        });
         return;
       }
 
@@ -386,10 +388,10 @@ export async function processGatewayAllowlist(
           ? await params.prepareApprovedExecution({ execCommandOverride: enforcedCommand })
           : undefined;
       } catch {
-        await sendExecApprovalFollowupResult(
-          followupTarget,
-          `Exec denied (gateway id=${approvalId}, secure-preparation-failed): ${params.command}`,
-        );
+        await sendExecApprovalFollowupResult(followupTarget, {
+          status: "failed",
+          reason: "secure-preparation-failed",
+        });
         return;
       }
       try {
@@ -411,10 +413,10 @@ export async function processGatewayAllowlist(
           timeoutSec: effectiveTimeout,
         });
       } catch {
-        await sendExecApprovalFollowupResult(
-          followupTarget,
-          `Exec denied (gateway id=${approvalId}, spawn-failed): ${params.command}`,
-        );
+        await sendExecApprovalFollowupResult(followupTarget, {
+          status: "failed",
+          reason: "spawn-failed",
+        });
         return;
       }
 
@@ -424,13 +426,23 @@ export async function processGatewayAllowlist(
       const output = normalizeNotifyOutput(
         tail(processOutcome.aggregated || "", DEFAULT_NOTIFY_TAIL_CHARS),
       );
-      const exitLabel = processOutcome.timedOut
-        ? "timeout"
-        : `code ${processOutcome.exitCode ?? "?"}`;
-      const summary = output
-        ? `Exec finished (gateway id=${approvalId}, session=${run.session.id}, ${exitLabel})\n${output}`
-        : `Exec finished (gateway id=${approvalId}, session=${run.session.id}, ${exitLabel})`;
-      await sendExecApprovalFollowupResult(followupTarget, summary);
+      const exitCode = processOutcome.exitCode ?? undefined;
+      await sendExecApprovalFollowupResult(
+        followupTarget,
+        processOutcome.timedOut || (exitCode !== undefined && exitCode !== 0)
+          ? {
+              status: "failed",
+              reason: processOutcome.timedOut ? "timeout" : "non-zero-exit",
+              output: output || undefined,
+              exitCode,
+              timedOut: processOutcome.timedOut,
+            }
+          : {
+              status: "completed",
+              output: output || undefined,
+              exitCode,
+            },
+      );
     })();
 
     return {

@@ -71,9 +71,9 @@ Tool access is enforced at the profile level, plus deny lists for sensitive tool
 3. **Deny list** removes tools even if the profile or allow list grants them.
 4. **Vault scope and grants** control credentials. Ordinary agents may search
    permitted names and descriptions for their current project and globally
-   shared items, but use requires an explicit grant and exact binding. Sandboxed
-   and passthrough agents have no vault surface. Agents never share or read a
-   legacy credential document.
+   shared items. Durable agent/project assignment is approved once, then use
+   binds automatically. Sandboxed and passthrough agents have no vault surface.
+   Agents never share or read a legacy credential document.
 
 When forging a sandboxed agent (e.g. a customer-facing assistant that must not see billing secrets), put them in their own security group, deny the tools they shouldn't have, and keep their workspace isolated. Read `sandboxed-agent` and `nano-agent-security` skills for the full ruleset.
 

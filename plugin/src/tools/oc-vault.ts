@@ -14,7 +14,6 @@ import {
   type VaultSearchPage,
   type VaultSearchResult,
   type VaultUsePolicy,
-  type VaultUseRequestStatus,
 } from "openclaw/plugin-sdk/vault";
 import {
   createVaultAgentContext,
@@ -315,7 +314,6 @@ export function createOcVaultTool(
           enum: [
             "search",
             "request",
-            "request_status",
             "access_request",
             "access_request_status",
             "share",
@@ -488,9 +486,6 @@ export function createOcVaultTool(
               itemId: ref.id,
               policy,
             });
-            if (requested.status !== "already-granted") {
-              return errorResult("access_denied", { help: VAULT_USE_HELP });
-            }
             return jsonResult({
               ok: true,
               status: "already_granted",
@@ -716,17 +711,6 @@ export function createOcVaultTool(
           });
           const requests = await service.listOwnAccessRequests(authorization, status);
           return jsonResult({ ok: true, requests, help: VAULT_USE_HELP });
-        }
-
-        if (raw.action === "request_status") {
-          const status = text(raw.status) as VaultUseRequestStatus | undefined;
-          const service = await getVaultService();
-          const authorization = createVaultAgentContext(context, {
-            consumer: "oc_vault",
-            purpose: "inspect vault use requests",
-          });
-          const requests = await service.listOwnUseRequests(authorization, status);
-          return jsonResult({ ok: true, requests });
         }
 
         if (raw.action !== "read") return errorResult("invalid_request");

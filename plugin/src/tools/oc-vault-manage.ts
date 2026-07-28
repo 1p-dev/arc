@@ -211,7 +211,7 @@ export function createOcVaultManageTool(
     label: "Manage Secure Vault",
     ownerOnly: true,
     description:
-      "Operator vault administration for the default agent. Check lock status, inspect metadata and instance-scoped equality fingerprints, manage grants and bindings, decide exact-use requests, revoke sessions, and read the redacted audit log. New or replacement material must use the direct browser capture surface and never enters an agent tool call.",
+      "Operator vault administration for the default agent. Check lock status, inspect metadata and instance-scoped equality fingerprints, manage durable access and automatic bindings, revoke sessions, and read the redacted audit log. New or replacement material must use the direct browser capture surface and never enters an agent tool call.",
     parameters: {
       type: "object",
       additionalProperties: false,
@@ -239,8 +239,6 @@ export function createOcVaultManageTool(
             "access_history",
             "bindings",
             "binding_revoke",
-            "requests",
-            "request_decide",
             "sessions",
             "session_revoke",
             "audit",
@@ -584,33 +582,6 @@ export function createOcVaultManageTool(
             .then(() => true)
             .catch(() => false);
           return jsonResult({ ok: true, binding, brokerRevoked });
-        }
-
-        if (action === "requests") {
-          const status = nonEmptyString(raw.status) as
-            | "pending"
-            | "approved"
-            | "denied"
-            | "cancelled"
-            | "expired"
-            | undefined;
-          const requests = await service.listUseRequests(authorization, {
-            projectId: authorization.projectId,
-            status,
-          });
-          return jsonResult({ ok: true, requests });
-        }
-
-        if (action === "request_decide") {
-          const requestId = nonEmptyString(raw.requestId);
-          const decision =
-            raw.decision === "approve" || raw.decision === "deny" ? raw.decision : undefined;
-          if (!requestId || !decision) return errorResult("invalid_request");
-          const request = await service.decideUseRequest(authorization, requestId, {
-            decision,
-            reason: nonEmptyString(raw.reason),
-          });
-          return jsonResult({ ok: true, request });
         }
 
         if (action === "sessions") {

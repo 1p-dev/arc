@@ -4,7 +4,6 @@ import {
   type VaultService,
 } from "openclaw/plugin-sdk/vault";
 import {
-  FlowConnectionApprovalRequiredError,
   parseFlowVaultBindingDefinitions,
   resolveFlowVaultBindingDefinition,
   serialiseFlowVaultChildMetadata,
@@ -106,9 +105,7 @@ export async function openFlowProviderVaultInvocation(params: {
   run: FlowProviderRun;
   runtimeIdentity: string;
 }): Promise<OpenedFlowProviderVaultInvocation> {
-  const definitions = parseFlowVaultBindingDefinitions(
-    params.provider.manifest.credentialBindings,
-  );
+  const definitions = parseFlowVaultBindingDefinitions(params.provider.manifest.credentialBindings);
   if (definitions.length === 0) {
     return { descriptors: {}, cleanup: async () => undefined };
   }
@@ -184,7 +181,6 @@ export async function openFlowProviderVaultInvocation(params: {
     };
   } catch (cause) {
     await cleanup();
-    if (cause instanceof FlowConnectionApprovalRequiredError) throw cause;
     throw new Error(
       `Flow provider vault setup failed for ${params.provider.name}. Use heal-vault-migration if the approved binding is missing or stale.`,
       { cause },

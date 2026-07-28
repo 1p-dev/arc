@@ -2,7 +2,7 @@
 // subagent context, internal task-completion events, and the small
 // system-event badges (sentry, reminder, job completion, cron, abort).
 
-import { useContext, useMemo, useState } from "react";
+import { useContext, useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import {
   Activity,
@@ -20,7 +20,12 @@ import {
 } from "lucide-react";
 import { useAgentList, useConnectedModels, type ModelChoice } from "@/monitors/hooks";
 import { useChatModelOptional, useChatModelSendRef } from "@/contexts/ChatModelContext";
-import { groupModelsByFamily, resolveProviderFamily, compareOllamaModels, compareModelsByRelease } from "@/components/modelProviders";
+import {
+  groupModelsByFamily,
+  resolveProviderFamily,
+  compareOllamaModels,
+  compareModelsByRelease,
+} from "@/components/modelProviders";
 import { isModelFresh } from "@/components/ModelPickerModal";
 import {
   classifyLLMError,
@@ -32,6 +37,8 @@ import { EasyGatewayOkHeader } from "@/components/chat/EasyGatewayOkHeader";
 import { CompactionRunningIndicator } from "@/components/chat/CompactionRunningIndicator";
 import { getAgentAvatarUrl } from "@/lib/agentAvatar";
 import { cn } from "@/lib/utils";
+import { useGateway } from "@/gateway/hooks";
+import { resolveExecApproval } from "@/gateway/execApprovals";
 import { MessageCallbacksContext } from "./contexts";
 import { AnimatedCollapse, CopyablePre, useCardExpanded, useStableToggle } from "./disclosure";
 import { MarkdownText } from "./markdown";
@@ -65,7 +72,9 @@ export const SubagentContextCard = ({ data }: { data: ParsedSubagentContext }) =
   return (
     <div className="my-2 rounded-lg border border-border overflow-hidden">
       {/* Header */}
-      <div className={`flex items-center gap-2 px-3 py-2 bg-muted/50 ${hasChildren || data.remainder ? "border-b border-border" : ""}`}>
+      <div
+        className={`flex items-center gap-2 px-3 py-2 bg-muted/50 ${hasChildren || data.remainder ? "border-b border-border" : ""}`}
+      >
         <div className="w-1.5 h-1.5 rounded-full bg-blue-500 shrink-0" />
         <span className="text-xs font-medium text-foreground">
           {data.taskLabel || "Subagent Results"}
@@ -98,7 +107,9 @@ export const SubagentContextCard = ({ data }: { data: ParsedSubagentContext }) =
                       <ChevronRight className="w-3 h-3 shrink-0 text-muted-foreground" />
                     )}
                     <span className="flex-1 text-xs text-foreground">{child.label}</span>
-                    <span className={`shrink-0 px-1.5 py-0.5 rounded text-[11px] font-medium ${style.bg} ${style.text}`}>
+                    <span
+                      className={`shrink-0 px-1.5 py-0.5 rounded text-[11px] font-medium ${style.bg} ${style.text}`}
+                    >
                       {style.label}
                     </span>
                   </div>
@@ -123,12 +134,19 @@ export const SubagentContextCard = ({ data }: { data: ParsedSubagentContext }) =
             onClick={toggleInstructions}
             className="text-xs font-medium text-muted-foreground cursor-pointer select-none flex items-center gap-1 hover:text-foreground transition-colors"
           >
-            <ChevronRight className={`w-3 h-3 transition-transform ${instructionsOpen ? "rotate-90" : ""}`} />
+            <ChevronRight
+              className={`w-3 h-3 transition-transform ${instructionsOpen ? "rotate-90" : ""}`}
+            />
             Instructions
           </button>
           <AnimatedCollapse open={instructionsOpen}>
             <div className="mt-1.5 pl-4 text-sm leading-relaxed text-foreground/90 [&_p]:my-1">
-              <MarkdownText text={breakSentences(data.remainder)} onArtifactOpen={onArtifactOpen} onWorkspaceOpen={onWorkspaceOpen} onPreviewUrlOpen={onPreviewUrlOpen} />
+              <MarkdownText
+                text={breakSentences(data.remainder)}
+                onArtifactOpen={onArtifactOpen}
+                onWorkspaceOpen={onWorkspaceOpen}
+                onPreviewUrlOpen={onPreviewUrlOpen}
+              />
             </div>
           </AnimatedCollapse>
         </div>
@@ -170,103 +188,114 @@ export const InternalEventCard = ({ data }: { data: ParsedInternalContext }) => 
         )}
       </button>
       <AnimatedCollapse open={open}>
-      <div className="divide-y divide-border border-t border-border">
-        {data.events.map((ev, i) => {
-          const style = statusStyle(normaliseEventStatus(ev.status));
-          const isExpanded = expandedIdx === i;
-          const hasResult = ev.result && ev.result !== "(no output)";
-          // Resolve the agent that produced the event so we can render the
-          // same Slack-style bubble shape the inline transcript uses: 32px
-          // round avatar on the left, bold agent name on top, prose body
-          // below. Operators see who's speaking at a glance.
-          const agent = ev.agentId ? agents.find((a) => a.id === ev.agentId) : undefined;
-          const agentDisplayName = agent?.identity?.name || agent?.name || ev.agentId;
-          const agentAvatar = ev.agentId ? getAgentAvatarUrl(agent ?? { id: ev.agentId }) : null;
-          // Trim very long results to a 4-line preview by default; clicking
-          // the bubble expands to the full CopyablePre.
-          const previewText = hasResult ? ev.result.split("\n").slice(0, 8).join("\n") : "";
-          const isTruncated = hasResult && ev.result.length > previewText.length;
-          return (
-            <div key={i} className="px-3 py-3">
-              <div
-                className={`flex items-start gap-3 ${hasResult ? "cursor-pointer" : "cursor-default"}`}
-                onClick={() => hasResult && setExpandedIdx(isExpanded ? null : i)}
-                role={hasResult ? "button" : undefined}
-                tabIndex={hasResult ? 0 : undefined}
-                onKeyDown={(e) => {
-                  if (!hasResult) return;
-                  if (e.key === "Enter" || e.key === " ") {
-                    e.preventDefault();
-                    setExpandedIdx(isExpanded ? null : i);
-                  }
-                }}
-              >
-                {agentAvatar ? (
-                  // Avatar and name open the agent's page like every other
-                  // chat avatar; stopPropagation keeps the row's own
-                  // expand-result click out of the way.
-                  <button
-                    type="button"
-                    onClick={(e) => { e.stopPropagation(); navigate(`/agents/${ev.agentId}`); }}
-                    className="group shrink-0 rounded-full cursor-pointer"
-                    title={`Open ${agentDisplayName}'s page`}
-                    aria-label={`Open ${agentDisplayName}'s page`}
-                  >
-                    <img
-                      src={agentAvatar}
-                      alt={agentDisplayName ?? ""}
-                      className="w-8 h-8 rounded-full object-cover ring-2 ring-card group-hover:ring-primary/40 shadow-sm transition"
-                      draggable={false}
-                    />
-                  </button>
-                ) : (
-                  <div className="w-8 h-8 rounded-full bg-muted shrink-0" />
-                )}
-                <div className="flex-1 min-w-0">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    {agentDisplayName && (
-                      ev.agentId ? (
-                        <button
-                          type="button"
-                          onClick={(e) => { e.stopPropagation(); navigate(`/agents/${ev.agentId}`); }}
-                          className="text-[11px] font-bold text-foreground leading-tight cursor-pointer hover:underline"
-                          title={`Open ${agentDisplayName}'s page`}
-                        >
-                          {agentDisplayName}
-                        </button>
-                      ) : (
-                        <span className="text-[11px] font-bold text-foreground leading-tight">{agentDisplayName}</span>
-                      )
-                    )}
-                    <span className="text-[11px] text-muted-foreground truncate max-w-[260px]">{ev.task}</span>
-                    <span className={`ml-auto shrink-0 px-1.5 py-0.5 rounded text-[11px] font-medium ${style.bg} ${style.text}`}>
-                      {style.label}
-                    </span>
-                  </div>
-                  {hasResult && (
-                    <div className="text-[13.5px] text-foreground leading-relaxed mt-1 break-words [&_p]:my-1 [&_>:first-child]:mt-0 [&_>:last-child]:mb-0">
-                      <MarkdownText
-                        text={isExpanded ? ev.result : previewText}
-                        onArtifactOpen={onArtifactOpen}
-                        onWorkspaceOpen={onWorkspaceOpen}
-                        onPreviewUrlOpen={onPreviewUrlOpen}
+        <div className="divide-y divide-border border-t border-border">
+          {data.events.map((ev, i) => {
+            const style = statusStyle(normaliseEventStatus(ev.status));
+            const isExpanded = expandedIdx === i;
+            const hasResult = ev.result && ev.result !== "(no output)";
+            // Resolve the agent that produced the event so we can render the
+            // same Slack-style bubble shape the inline transcript uses: 32px
+            // round avatar on the left, bold agent name on top, prose body
+            // below. Operators see who's speaking at a glance.
+            const agent = ev.agentId ? agents.find((a) => a.id === ev.agentId) : undefined;
+            const agentDisplayName = agent?.identity?.name || agent?.name || ev.agentId;
+            const agentAvatar = ev.agentId ? getAgentAvatarUrl(agent ?? { id: ev.agentId }) : null;
+            // Trim very long results to a 4-line preview by default; clicking
+            // the bubble expands to the full CopyablePre.
+            const previewText = hasResult ? ev.result.split("\n").slice(0, 8).join("\n") : "";
+            const isTruncated = hasResult && ev.result.length > previewText.length;
+            return (
+              <div key={i} className="px-3 py-3">
+                <div
+                  className={`flex items-start gap-3 ${hasResult ? "cursor-pointer" : "cursor-default"}`}
+                  onClick={() => hasResult && setExpandedIdx(isExpanded ? null : i)}
+                  role={hasResult ? "button" : undefined}
+                  tabIndex={hasResult ? 0 : undefined}
+                  onKeyDown={(e) => {
+                    if (!hasResult) return;
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      setExpandedIdx(isExpanded ? null : i);
+                    }
+                  }}
+                >
+                  {agentAvatar ? (
+                    // Avatar and name open the agent's page like every other
+                    // chat avatar; stopPropagation keeps the row's own
+                    // expand-result click out of the way.
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        navigate(`/agents/${ev.agentId}`);
+                      }}
+                      className="group shrink-0 rounded-full cursor-pointer"
+                      title={`Open ${agentDisplayName}'s page`}
+                      aria-label={`Open ${agentDisplayName}'s page`}
+                    >
+                      <img
+                        src={agentAvatar}
+                        alt={agentDisplayName ?? ""}
+                        className="w-8 h-8 rounded-full object-cover ring-2 ring-card group-hover:ring-primary/40 shadow-sm transition"
+                        draggable={false}
                       />
-                      {!isExpanded && isTruncated && (
-                        <span className="text-muted-foreground italic"> … show full</span>
-                      )}
-                    </div>
+                    </button>
+                  ) : (
+                    <div className="w-8 h-8 rounded-full bg-muted shrink-0" />
                   )}
-                  {ev.statsLine && (
-                    <div className="text-[11px] text-muted-foreground mt-1.5">
-                      {ev.statsLine.replace(/^Stats:\s*/, "")}
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      {agentDisplayName &&
+                        (ev.agentId ? (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              navigate(`/agents/${ev.agentId}`);
+                            }}
+                            className="text-[11px] font-bold text-foreground leading-tight cursor-pointer hover:underline"
+                            title={`Open ${agentDisplayName}'s page`}
+                          >
+                            {agentDisplayName}
+                          </button>
+                        ) : (
+                          <span className="text-[11px] font-bold text-foreground leading-tight">
+                            {agentDisplayName}
+                          </span>
+                        ))}
+                      <span className="text-[11px] text-muted-foreground truncate max-w-[260px]">
+                        {ev.task}
+                      </span>
+                      <span
+                        className={`ml-auto shrink-0 px-1.5 py-0.5 rounded text-[11px] font-medium ${style.bg} ${style.text}`}
+                      >
+                        {style.label}
+                      </span>
                     </div>
-                  )}
+                    {hasResult && (
+                      <div className="text-[13.5px] text-foreground leading-relaxed mt-1 break-words [&_p]:my-1 [&_>:first-child]:mt-0 [&_>:last-child]:mb-0">
+                        <MarkdownText
+                          text={isExpanded ? ev.result : previewText}
+                          onArtifactOpen={onArtifactOpen}
+                          onWorkspaceOpen={onWorkspaceOpen}
+                          onPreviewUrlOpen={onPreviewUrlOpen}
+                        />
+                        {!isExpanded && isTruncated && (
+                          <span className="text-muted-foreground italic"> … show full</span>
+                        )}
+                      </div>
+                    )}
+                    {ev.statsLine && (
+                      <div className="text-[11px] text-muted-foreground mt-1.5">
+                        {ev.statsLine.replace(/^Stats:\s*/, "")}
+                      </div>
+                    )}
+                  </div>
                 </div>
               </div>
-            </div>
-          );
-        })}
-      </div>
+            );
+          })}
+        </div>
       </AnimatedCollapse>
     </div>
   );
@@ -338,17 +367,20 @@ const JobCompletionCard = ({ title, summary }: { title: string; summary: string 
       >
         <CheckCircle className="w-3.5 h-3.5 text-[hsl(var(--status-done))] shrink-0" />
         <span className="text-xs font-medium text-foreground">Job complete</span>
-        <span className="ml-auto text-[11px] text-muted-foreground truncate max-w-[60%]">{title}</span>
-        {hasSummary && (
-          open ? (
+        <span className="ml-auto text-[11px] text-muted-foreground truncate max-w-[60%]">
+          {title}
+        </span>
+        {hasSummary &&
+          (open ? (
             <ChevronDown className="w-3 h-3 shrink-0 text-muted-foreground" />
           ) : (
             <ChevronRight className="w-3 h-3 shrink-0 text-muted-foreground" />
-          )
-        )}
+          ))}
       </button>
       <AnimatedCollapse open={open && hasSummary}>
-        <div className="px-3 py-2 text-xs text-muted-foreground whitespace-pre-wrap border-t border-border">{summary}</div>
+        <div className="px-3 py-2 text-xs text-muted-foreground whitespace-pre-wrap border-t border-border">
+          {summary}
+        </div>
       </AnimatedCollapse>
     </div>
   );
@@ -398,11 +430,10 @@ function failedProviderOf(
  *  (Claude Opus, GPT-5.5, ...), not a random newest-but-tiny preview. One per
  *  family keeps the row short and avoids offering the same quota pool twice
  *  (e.g. openai + openai-codex collapse to a single ChatGPT chip). */
-function pickSwitchTargets(
-  models: ModelChoice[],
-  failedProviders: string[],
-): ModelChoice[] {
-  const failedFamilies = new Set(failedProviders.map((provider) => resolveProviderFamily(provider).id));
+function pickSwitchTargets(models: ModelChoice[], failedProviders: string[]): ModelChoice[] {
+  const failedFamilies = new Set(
+    failedProviders.map((provider) => resolveProviderFamily(provider).id),
+  );
   const enriched = models.filter(isModelFresh);
   const out: ModelChoice[] = [];
   for (const { family, models: famModels } of groupModelsByFamily(enriched)) {
@@ -470,13 +501,7 @@ function stripLeadingWarningEmoji(text: string): string {
   return text.slice(i);
 }
 
-const ErrorBubbleCard = ({
-  message,
-  model,
-}: {
-  message: string;
-  model?: string;
-}) => {
+const ErrorBubbleCard = ({ message, model }: { message: string; model?: string }) => {
   const [detailsOpen, setDetailsOpen] = useState(false);
   const chatModel = useChatModelOptional();
   const sendRef = useChatModelSendRef();
@@ -503,12 +528,13 @@ const ErrorBubbleCard = ({
   const providerSide = !!failureSummary || isProviderSideFailure(category);
 
   const failedProvider = useMemo(
-    () => failureSummary ? undefined : failedProviderOf(model, message, connectedModels),
+    () => (failureSummary ? undefined : failedProviderOf(model, message, connectedModels)),
     [failureSummary, model, message, connectedModels],
   );
   const failedProviders = useMemo(
-    () => failureSummary?.attempts.map((attempt) => attempt.provider)
-      ?? (failedProvider ? [failedProvider] : []),
+    () =>
+      failureSummary?.attempts.map((attempt) => attempt.provider) ??
+      (failedProvider ? [failedProvider] : []),
     [failureSummary, failedProvider],
   );
   const switchTargets = useMemo(
@@ -522,7 +548,7 @@ const ErrorBubbleCard = ({
   const canContinue = (isIncomplete || isOverloaded || !!failureSummary) && !!chatModel;
   const headline = failureSummary
     ? `All ${failureSummary.count} model attempts failed`
-    : copy?.title ?? cleanMessage;
+    : (copy?.title ?? cleanMessage);
 
   const startNewChat = () => {
     if (!sendRef.current) return;
@@ -542,7 +568,9 @@ const ErrorBubbleCard = ({
       {providerSide && (
         <>
           <EasyGatewayOkHeader
-            description={failureSummary ? "Your model providers have issues. See below." : undefined}
+            description={
+              failureSummary ? "Your model providers have issues. See below." : undefined
+            }
           />
           <div className="my-3 border-t border-border" />
         </>
@@ -555,7 +583,9 @@ const ErrorBubbleCard = ({
             <div className="mt-1 text-[12px] text-muted-foreground break-words">{copy.hint}</div>
           )}
           {model && (
-            <div className="mt-1 text-[11px] font-mono text-muted-foreground/80 break-all">{model}</div>
+            <div className="mt-1 text-[11px] font-mono text-muted-foreground/80 break-all">
+              {model}
+            </div>
           )}
           {failureSummary && (
             <ol className="mt-2 space-y-2 list-decimal pl-5 text-[12px] text-muted-foreground">
@@ -648,10 +678,12 @@ export function parseSystemEventCard(text: string): React.ReactNode | null {
   if (job) return <JobCompletionCard title={job.title} summary={job.summary} />;
   const cron = parseCronTrigger(text);
   if (cron) return <CronTriggerCard name={cron.name} prompt={cron.prompt} />;
-  if (SCHEDULED_REMINDER_RE.test(text)) return <ScheduledReminderCard content={parseReminderContent(text)} />;
+  if (SCHEDULED_REMINDER_RE.test(text))
+    return <ScheduledReminderCard content={parseReminderContent(text)} />;
   if (ASYNC_COMMAND_RE.test(text)) return <AsyncCommandCard />;
   if (SENTRY_POLL_RE.test(text)) return <SentryCheckBadge />;
-  if (SYSTEM_EVENT_RE.test(text)) return <SystemEventCard content={parseSystemEventContent(text)} />;
+  if (SYSTEM_EVENT_RE.test(text))
+    return <SystemEventCard content={parseSystemEventContent(text)} />;
   return null;
 }
 
@@ -675,6 +707,108 @@ type SystemNoticeMeta = {
   severity: "info" | "warn" | "error";
   data?: Record<string, unknown>;
 };
+
+function ExecApprovalNoticeCard({ system }: { system: SystemNoticeMeta }) {
+  const gateway = useGateway();
+  const event = typeof system.data?.event === "string" ? system.data.event : "";
+  const approvalId = typeof system.data?.approvalId === "string" ? system.data.approvalId : "";
+  const command = typeof system.data?.command === "string" ? system.data.command : "Command";
+  const decision = typeof system.data?.decision === "string" ? system.data.decision : "";
+  const expiresAtMs =
+    typeof system.data?.expiresAtMs === "number" ? system.data.expiresAtMs : undefined;
+  const [state, setState] = useState<
+    "idle" | "running" | "approved" | "denied" | "expired" | "error"
+  >(event === "resolved" ? (decision === "deny" ? "denied" : "approved") : "idle");
+
+  useEffect(() => {
+    if (event !== "requested" || !expiresAtMs || expiresAtMs <= Date.now()) {
+      if (event === "requested" && expiresAtMs && expiresAtMs <= Date.now()) setState("expired");
+      return;
+    }
+    const timer = window.setTimeout(() => setState("expired"), expiresAtMs - Date.now());
+    return () => window.clearTimeout(timer);
+  }, [event, expiresAtMs]);
+
+  const decide = async (next: "allow-once" | "deny") => {
+    if (!approvalId) return;
+    setState("running");
+    try {
+      const ok = await resolveExecApproval(gateway, approvalId, next);
+      setState(ok ? (next === "deny" ? "denied" : "approved") : "error");
+    } catch {
+      setState("error");
+    }
+  };
+
+  const requested = event === "requested";
+  const completed = event === "completed";
+  const failed = event === "failed";
+  const denied = event === "denied" || state === "denied";
+  const title = completed
+    ? "Command finished"
+    : failed
+      ? "Command failed"
+      : denied
+        ? "Command not run"
+        : state === "approved"
+          ? "Command approved"
+          : state === "expired"
+            ? "Approval expired"
+            : "Command needs approval";
+
+  return (
+    <div
+      className={cn(
+        "my-2 rounded-lg border border-border bg-card px-3 py-2 text-xs",
+        (failed || denied || state === "expired" || state === "error") &&
+          "border-l-4 border-l-amber-400",
+        completed && "border-l-4 border-l-[hsl(var(--status-done))]",
+      )}
+      role="status"
+      data-exec-approval-state={event || state}
+    >
+      <div className="flex items-start gap-2">
+        {completed || state === "approved" ? (
+          <CheckCircle className="mt-0.5 h-4 w-4 shrink-0 text-[hsl(var(--status-done))]" />
+        ) : event === "requested" && state === "idle" ? (
+          <Clock className="mt-0.5 h-4 w-4 shrink-0 text-amber-500" />
+        ) : (
+          <Terminal className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
+        )}
+        <div className="min-w-0 flex-1">
+          <p className="font-medium text-foreground/90">{title}</p>
+          <p className="mt-1 whitespace-pre-wrap break-all rounded bg-muted/60 px-2 py-1 font-mono text-[11px] text-foreground/75">
+            {command}
+          </p>
+          {state === "error" ? (
+            <p className="mt-1 text-[11px] text-destructive">
+              This approval expired or could not be saved.
+            </p>
+          ) : null}
+          {requested && state === "idle" ? (
+            <div className="mt-2 flex gap-1.5">
+              <button
+                type="button"
+                onClick={() => void decide("allow-once")}
+                className="inline-flex items-center gap-1 rounded-xl bg-primary px-2.5 py-1 text-[11px] font-medium text-primary-foreground hover:bg-primary/90"
+              >
+                <Terminal className="h-3 w-3" />
+                Run
+              </button>
+              <button
+                type="button"
+                onClick={() => void decide("deny")}
+                className="rounded-xl border border-border bg-card px-2.5 py-1 text-[11px] font-medium text-foreground hover:bg-accent"
+              >
+                Deny
+              </button>
+            </div>
+          ) : null}
+        </div>
+      </div>
+    </div>
+  );
+}
 
 const VISIBLE_VOICE_NOTICE_EVENTS = new Set([
   "error",
@@ -740,7 +874,10 @@ function splitModelFallbackNotice(
       ? MODEL_FALLBACK_ATTEMPT_PREFIX
       : undefined;
 
-  const from = [readFallbackDataString(data, "fromProvider"), readFallbackDataString(data, "fromModel")]
+  const from = [
+    readFallbackDataString(data, "fromProvider"),
+    readFallbackDataString(data, "fromModel"),
+  ]
     .filter(Boolean)
     .join("/");
   const to = [readFallbackDataString(data, "toProvider"), readFallbackDataString(data, "toModel")]
@@ -786,7 +923,9 @@ const SystemNoticeStrip = ({
   // anything that needs attention, the solid WarningSign instead of a thin
   // stroke icon. Info notices stay muted with a bell.
   const accent =
-    severity === "info" ? "border-l-2 border-l-border" : "border-l-4 border-l-amber-400 dark:border-l-amber-500";
+    severity === "info"
+      ? "border-l-2 border-l-border"
+      : "border-l-4 border-l-amber-400 dark:border-l-amber-500";
   return (
     <div
       className={`my-2 rounded-lg border border-border bg-card px-3 py-2 text-xs flex items-start gap-2.5 ${accent}`}
@@ -812,7 +951,9 @@ const SystemNoticeStrip = ({
           </div>
         </div>
       ) : (
-        <div className="min-w-0 break-words whitespace-pre-wrap text-foreground/80">{stripLeadingWarningEmoji(text)}</div>
+        <div className="min-w-0 break-words whitespace-pre-wrap text-foreground/80">
+          {stripLeadingWarningEmoji(text)}
+        </div>
       )}
     </div>
   );
@@ -854,13 +995,7 @@ const ModeChangeNoticeCard = ({ text, data }: { text: string; data?: Record<stri
  *  cap). Rendered as a calm, protective notice — a shield icon and a neutral/blue
  *  accent, deliberately NOT the amber error/abort styling — because the platform
  *  protected the run rather than something failing. */
-const GuardedNoticeCard = ({
-  text,
-  data,
-}: {
-  text: string;
-  data?: Record<string, unknown>;
-}) => {
+const GuardedNoticeCard = ({ text, data }: { text: string; data?: Record<string, unknown> }) => {
   const toolName = typeof data?.toolName === "string" ? (data.toolName as string) : undefined;
   return (
     <div className="my-2 rounded-lg border border-border bg-card px-3 py-2 text-xs flex items-start gap-2.5 border-l-4 border-l-blue-400 dark:border-l-blue-500">
@@ -954,6 +1089,9 @@ export function SystemNoticeCard({ system, text }: { system: SystemNoticeMeta; t
   if (system.type === "mode-change") {
     return <ModeChangeNoticeCard text={text} data={system.data} />;
   }
+  if (system.type === "exec-approval") {
+    return <ExecApprovalNoticeCard system={system} />;
+  }
   if (system.type === "disk-safeguard") {
     return (
       <SystemNoticeStrip
@@ -970,8 +1108,7 @@ export function SystemNoticeCard({ system, text }: { system: SystemNoticeMeta; t
       typeof system.data?.jobTitle === "string" && system.data.jobTitle.trim()
         ? system.data.jobTitle.trim()
         : "Completed job";
-    const summary =
-      typeof system.data?.summary === "string" ? system.data.summary.trim() : "";
+    const summary = typeof system.data?.summary === "string" ? system.data.summary.trim() : "";
     return <JobCompletionCard title={title} summary={summary} />;
   }
   if (system.type === "connection-status") {
@@ -1016,7 +1153,8 @@ export function SystemNoticeCard({ system, text }: { system: SystemNoticeMeta; t
   }
   if (SYSTEM_ERROR_TYPES.has(system.type)) {
     const raw = typeof system.data?.rawError === "string" ? (system.data.rawError as string) : text;
-    const model = typeof system.data?.model === "string" ? (system.data.model as string) : undefined;
+    const model =
+      typeof system.data?.model === "string" ? (system.data.model as string) : undefined;
     return <ErrorBubbleCard message={raw} model={model} />;
   }
   // Abort notice: reuse the existing badge. The human reason is parsed from the

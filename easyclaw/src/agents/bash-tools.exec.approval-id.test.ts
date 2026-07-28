@@ -10,6 +10,19 @@ vi.mock("./tools/gateway.js", () => ({
   readGatewayCallOptions: vi.fn(() => ({})),
 }));
 
+const sessionInputMocks = vi.hoisted(() => ({
+  deliver: vi.fn(async (_params: unknown) => ({
+    deliveryId: "delivery-1",
+    status: "queued" as const,
+  })),
+}));
+
+vi.mock("../plugins/runtime/index.js", () => ({
+  createPluginRuntime: () => ({
+    sessionInput: { deliver: sessionInputMocks.deliver },
+  }),
+}));
+
 vi.mock("./tools/nodes-utils.js", () => ({
   listNodes: vi.fn(async () => [
     { nodeId: "node-1", commands: ["system.run"], platform: "darwin" },
@@ -160,20 +173,13 @@ async function expectGatewayExecWithoutApproval(options: {
   expect(calls).not.toContain("exec.approval.waitDecision");
 }
 
-function mockAcceptedApprovalFlow(options: {
-  onAgent?: (params: Record<string, unknown>) => void;
-  onNodeInvoke?: (params: unknown) => unknown;
-}) {
+function mockAcceptedApprovalFlow(options: { onNodeInvoke?: (params: unknown) => unknown }) {
   vi.mocked(callGatewayTool).mockImplementation(async (method, _opts, params) => {
     if (method === "exec.approval.request") {
       return acceptedApprovalResponse(params);
     }
     if (method === "exec.approval.waitDecision") {
       return { decision: "allow-once" };
-    }
-    if (method === "agent" && options.onAgent) {
-      options.onAgent(params as Record<string, unknown>);
-      return { status: "ok" };
     }
     if (method === "node.invoke" && options.onNodeInvoke) {
       return await options.onNodeInvoke(params);
@@ -219,6 +225,7 @@ describe("exec approvals", () => {
     process.env.HOME = tempDir;
     // Windows uses USERPROFILE for os.homedir()
     process.env.USERPROFILE = tempDir;
+    sessionInputMocks.deliver.mockClear();
     await loadExecApprovalModules();
   });
 
@@ -239,12 +246,8 @@ describe("exec approvals", () => {
 
   it("reuses approval id as the node runId", async () => {
     let invokeParams: unknown;
-    let agentParams: unknown;
 
     mockAcceptedApprovalFlow({
-      onAgent: (params) => {
-        agentParams = params;
-      },
       onNodeInvoke: (params) => {
         const invoke = params as { command?: string };
         if (invoke.command === "system.run.prepare") {
@@ -284,7 +287,9 @@ describe("exec approvals", () => {
     ).toMatchObject({
       suppressNotifyOnExit: true,
     });
-    await expect.poll(() => agentParams, { timeout: 2_000, interval: 20 }).toBeTruthy();
+    await expect
+      .poll(() => sessionInputMocks.deliver.mock.calls.length, { timeout: 2_000, interval: 20 })
+      .toBe(1);
   });
 
   it("skips approval when node allowlist is satisfied", async () => {
@@ -412,14 +417,8 @@ describe("exec approvals", () => {
     expect(calls).toContain("exec.approval.waitDecision");
   });
 
-  it("starts a direct agent follow-up after approved gateway exec completes", async () => {
-    const agentCalls: Array<Record<string, unknown>> = [];
-
-    mockAcceptedApprovalFlow({
-      onAgent: (params) => {
-        agentCalls.push(params);
-      },
-    });
+  it("starts a typed system follow-up after approved gateway exec completes", async () => {
+    mockAcceptedApprovalFlow({});
 
     const tool = createExecTool({
       host: "gateway",
@@ -437,18 +436,35 @@ describe("exec approvals", () => {
     });
 
     expect(result.details.status).toBe("approval-pending");
-    await expect.poll(() => agentCalls.length, { timeout: 3_000, interval: 20 }).toBe(1);
-    expect(agentCalls[0]).toEqual(
+    await expect
+      .poll(() => sessionInputMocks.deliver.mock.calls.length, {
+        timeout: 3_000,
+        interval: 20,
+      })
+      .toBe(1);
+    expect(sessionInputMocks.deliver.mock.calls[0]?.[0]).toEqual(
       expect.objectContaining({
         sessionKey: "agent:main:main",
-        deliver: true,
+        steerMode: "defer",
         idempotencyKey: expect.stringContaining("exec-approval-followup:"),
+        input: expect.objectContaining({
+          kind: "system",
+          type: "exec-approval",
+          data: expect.objectContaining({
+            event: "completed",
+            command: "echo ok",
+          }),
+        }),
+        delivery: expect.objectContaining({ deliver: true }),
       }),
     );
-    expect(typeof agentCalls[0]?.message).toBe("string");
-    expect(agentCalls[0]?.message).toContain(
-      "An async command the user already approved has completed.",
-    );
+    const delivered = sessionInputMocks.deliver.mock.calls[0]?.[0] as
+      | { input?: unknown }
+      | undefined;
+    const input = delivered?.input as { text?: string; data?: Record<string, unknown> } | undefined;
+    expect(input?.text).not.toContain("gateway id=");
+    expect(input?.text).not.toContain("session=");
+    expect(input?.text).toContain("Do not run it again");
   });
 
   it("keeps secure vault execution in-band after command approval", async () => {

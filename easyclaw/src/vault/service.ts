@@ -27,8 +27,6 @@ import type {
   VaultUseBinding,
   VaultUseLimits,
   VaultUsePolicy,
-  VaultUseRequest,
-  VaultUseRequestStatus,
   VaultUseSession,
 } from "./types.js";
 import {
@@ -47,7 +45,6 @@ const MAX_SEARCH_LIMIT = 100;
 const DEFAULT_MANAGEMENT_LIST_LIMIT = 50;
 const MAX_MANAGEMENT_LIST_LIMIT = 100;
 const DEFAULT_LEASE_TTL_MS = 60_000;
-const DEFAULT_USE_REQUEST_TTL_MS = 24 * 60 * 60 * 1000;
 const DEFAULT_ACCESS_REQUEST_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const REDACTED_PLACEHOLDER = "[vault value redacted]";
 
@@ -146,9 +143,10 @@ export interface VaultAuthorizedUseSession {
   material: Buffer;
 }
 
-export type VaultUseRequestResult =
-  | { status: "already-granted"; binding: VaultUseBinding }
-  | { status: "pending"; request: VaultUseRequest };
+export type VaultUseRequestResult = {
+  status: "already-granted";
+  binding: VaultUseBinding;
+};
 
 export type VaultAccessRequestResult =
   | { status: "already-granted"; grant: VaultGrant }
@@ -954,6 +952,9 @@ export class VaultService {
     if (!authorizeVaultAction(grants, "discover", context, { itemProjectId: item.projectId })) {
       this.#deny(context, "use_request", undefined, "not_visible");
     }
+    if (!authorizeVaultAction(grants, "use", context)) {
+      this.#deny(context, "use_request", item.id, "policy_denied");
+    }
     const policy = normalizeVaultUsePolicy(input.policy);
     const limits = normalizeVaultUseLimits(input.limits);
     const timeouts = normalizeVaultUseTimeouts(input);
@@ -972,155 +973,24 @@ export class VaultService {
           binding.idleTimeoutMs === timeouts.idleTimeoutMs &&
           binding.absoluteTimeoutMs === timeouts.absoluteTimeoutMs,
       );
-    if (candidate && authorizeVaultAction(grants, "use", context)) {
+    if (candidate) {
       this.#audit(context, "use_request", "allowed", item.id, "already_granted");
       return { status: "already-granted", binding: candidate };
     }
-    if (authorizeVaultAction(grants, "use", context)) {
-      const binding = this.#store.addUseBinding({
-        itemId: item.id,
-        projectId: context.projectId,
-        principalType,
-        principalId,
-        consumer: context.consumer,
-        purpose: context.purpose,
-        policy,
-        limits,
-        ...timeouts,
-      });
-      await this.#refreshIndexedItem(item.id);
-      this.#audit(context, "use_request", "allowed", item.id, "auto_bound");
-      return { status: "already-granted", binding };
-    }
-    const pending = this.#store
-      .listUseRequests({
-        itemId: item.id,
-        principalId: principalId ?? context.principalId,
-        status: "pending",
-      })
-      .find(
-        (request) =>
-          request.principalType === principalType &&
-          request.principalId === principalId &&
-          request.projectId === context.projectId &&
-          request.consumer === context.consumer &&
-          request.purpose === context.purpose &&
-          samePolicy(request.policy, policy) &&
-          sameLimits(request.limits, limits) &&
-          request.idleTimeoutMs === timeouts.idleTimeoutMs &&
-          request.absoluteTimeoutMs === timeouts.absoluteTimeoutMs,
-      );
-    const request =
-      pending ??
-      this.#store.addUseRequest({
-        itemId: item.id,
-        projectId: context.projectId,
-        principalType,
-        principalId,
-        agentId: context.agentId,
-        consumer: context.consumer,
-        purpose: context.purpose,
-        policy,
-        limits,
-        ...timeouts,
-        expiresAt: Date.now() + DEFAULT_USE_REQUEST_TTL_MS,
-      });
-    this.#audit(context, "use_request", "allowed", item.id, pending ? "pending" : request.id);
-    return { status: "pending", request };
-  }
-
-  async listUseRequests(
-    context: VaultAuthorizationContext,
-    input: { projectId?: string; status?: VaultUseRequestStatus } = {},
-  ): Promise<VaultUseRequest[]> {
-    this.#requireManagement(context, "manage", []);
-    const requests = this.#store.listUseRequests(input);
-    this.#audit(context, "use_request_list", "allowed");
-    return requests;
-  }
-
-  async listOwnUseRequests(
-    context: VaultAuthorizationContext,
-    status?: VaultUseRequestStatus,
-  ): Promise<VaultUseRequest[]> {
-    this.#requireAgentSurface(context);
-    const principalId = context.mainAgent
-      ? context.principalId
-      : (context.agentId ?? context.principalId);
-    const requests = this.#store
-      .listUseRequests({ principalId, status })
-      .filter(
-        (request) => request.projectId === context.projectId && request.agentId === context.agentId,
-      );
-    this.#audit(context, "use_request_own_list", "allowed");
-    return requests;
-  }
-
-  async decideUseRequest(
-    context: VaultAuthorizationContext,
-    requestId: string,
-    input: { decision: "approve" | "deny"; reason?: string },
-  ): Promise<VaultUseRequest> {
-    this.#requireOperator(context, "use_request_decide");
-    const request = this.#store.getUseRequest(requestId);
-    if (!request) this.#deny(context, "use_request_decide", undefined, "not_visible");
-    const item = await this.#managedItemOrDeny(request.itemId, context, "use_request_decide");
-    this.#requireManagement(context, "share", this.#store.listGrants(item.id), item.id);
-    if (request.status !== "pending") return request;
-    if (input.decision === "deny") {
-      const denied = this.#store.decideUseRequest({
-        id: request.id,
-        status: "denied",
-        decidedBy: context.principalId,
-        decisionReason: input.reason,
-      });
-      if (!denied) this.#deny(context, "use_request_decide", item.id, "not_visible");
-      this.#audit(context, "use_request_deny", "allowed", item.id, request.id);
-      return denied;
-    }
-    if (item.status !== "active") {
-      this.#deny(context, "use_request_approve", item.id, "item_inactive");
-    }
-    const existingGrant = this.#store
-      .listGrants(item.id)
-      .some(
-        (grant) =>
-          grant.principalType === request.principalType &&
-          grant.principalId === request.principalId &&
-          grant.actions.includes("use") &&
-          (grant.expiresAt === undefined || grant.expiresAt > Date.now()),
-      );
-    if (!existingGrant) {
-      await this.grantItem(context, {
-        itemId: item.id,
-        principalType: request.principalType,
-        principalId: request.principalId,
-        projectId: request.projectId,
-        actions: ["discover", "use"],
-      });
-    }
-    const binding = await this.createUseBinding(context, {
+    const binding = this.#store.addUseBinding({
       itemId: item.id,
-      projectId: request.projectId,
-      principalType: request.principalType,
-      principalId: request.principalId,
-      consumer: request.consumer,
-      purpose: request.purpose,
-      policy: request.policy,
-      limits: request.limits,
-      idleTimeoutMs: request.idleTimeoutMs,
-      absoluteTimeoutMs: request.absoluteTimeoutMs,
+      projectId: context.projectId,
+      principalType,
+      principalId,
+      consumer: context.consumer,
+      purpose: context.purpose,
+      policy,
+      limits,
+      ...timeouts,
     });
-    const approved = this.#store.decideUseRequest({
-      id: request.id,
-      status: "approved",
-      decidedBy: context.principalId,
-      decisionReason: input.reason,
-      bindingId: binding.id,
-    });
-    if (!approved) this.#deny(context, "use_request_approve", item.id, "not_visible");
-    this.#audit(context, "use_request_approve", "allowed", item.id, request.id);
-    return approved;
+    await this.#refreshIndexedItem(item.id);
+    this.#audit(context, "use_request", "allowed", item.id, "auto_bound");
+    return { status: "already-granted", binding };
   }
 
   async revokeUseBinding(

@@ -15,6 +15,7 @@ import {
   type ExecSecurity,
 } from "../infra/exec-approvals.js";
 import { sendExecApprovalFollowup } from "./bash-tools.exec-approval-followup.js";
+import type { ExecApprovalFollowupResult } from "./bash-tools.exec-approval-followup.js";
 import {
   type ExecApprovalRegistration,
   resolveRegisteredExecApprovalDecision,
@@ -60,6 +61,8 @@ export type RegisteredExecApprovalRequestContext = {
 
 export type ExecApprovalFollowupTarget = {
   approvalId: string;
+  command: string;
+  host: "gateway" | "node";
   sessionKey?: string;
   turnSourceChannel?: string;
   turnSourceTo?: string;
@@ -297,6 +300,8 @@ export function buildExecApprovalFollowupTarget(
 ): ExecApprovalFollowupTarget {
   return {
     approvalId: params.approvalId,
+    command: params.command,
+    host: params.host,
     sessionKey: params.sessionKey,
     turnSourceChannel: params.turnSourceChannel,
     turnSourceTo: params.turnSourceTo,
@@ -324,16 +329,18 @@ export function createExecApprovalDecisionState(params: {
 
 export async function sendExecApprovalFollowupResult(
   target: ExecApprovalFollowupTarget,
-  resultText: string,
+  result: ExecApprovalFollowupResult,
 ): Promise<void> {
   await sendExecApprovalFollowup({
     approvalId: target.approvalId,
+    command: target.command,
+    host: target.host,
     sessionKey: target.sessionKey,
     turnSourceChannel: target.turnSourceChannel,
     turnSourceTo: target.turnSourceTo,
     turnSourceAccountId: target.turnSourceAccountId,
     turnSourceThreadId: target.turnSourceThreadId,
-    resultText,
+    result,
   }).catch(() => {});
 }
 

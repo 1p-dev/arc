@@ -8,10 +8,7 @@ import { parseAssistantTaggedText } from "./sanitize-text";
 import { extractAttachmentManifest } from "./chat-attachment-store";
 import { isForgeBootstrapMessage } from "./forgeBootstrap";
 import { isHiddenKickoffMessage } from "./hiddenKickoff";
-import {
-  isScheduledToolsLoadResult,
-  isValidToolsLoadedMarker,
-} from "./tools-loaded";
+import { isScheduledToolsLoadResult, isValidToolsLoadedMarker } from "./tools-loaded";
 import { isToolResultOmission, type ToolResultOmission } from "./tool-result-omission";
 
 // ---------------------------------------------------------------------------
@@ -108,7 +105,12 @@ export type RawChatMessage = {
    * the divider reads "Switched to <model> · <level>" (a simultaneous effort
    * change is folded into this marker by the gateway readers).
    */
-  modelChange?: { provider?: string; modelId?: string; credentialType?: string; thinkingLevel?: string };
+  modelChange?: {
+    provider?: string;
+    modelId?: string;
+    credentialType?: string;
+    thinkingLevel?: string;
+  };
   /**
    * Set when this is a mid-conversation effort (thinking level) switch
    * (`__openclaw.kind:"thinking_level_change"`). Rendered as an
@@ -168,9 +170,7 @@ function readSystemEntryMeta(value: unknown): UiSystemEntryMeta | undefined {
   const r = value as Record<string, unknown>;
   if (typeof r.type !== "string") return undefined;
   const severity =
-    r.severity === "warn" || r.severity === "error" || r.severity === "info"
-      ? r.severity
-      : "info";
+    r.severity === "warn" || r.severity === "error" || r.severity === "info" ? r.severity : "info";
   return {
     type: r.type,
     severity,
@@ -201,9 +201,7 @@ function readTeamChatRecord(value: unknown): UiTeamChatRecord | undefined {
   const replyTo = Array.isArray(record.replyTo)
     ? [
         ...new Set(
-          record.replyTo
-            .map(optionalString)
-            .filter((item): item is string => Boolean(item)),
+          record.replyTo.map(optionalString).filter((item): item is string => Boolean(item)),
         ),
       ]
     : undefined;
@@ -339,7 +337,12 @@ export interface SeedMessageMeta {
    *  from the first paint instead of popping in on the later fetch. */
   compaction?: { id?: string };
   /** Model-switch marker, same first-paint rationale as `compaction`. */
-  modelChange?: { provider?: string; modelId?: string; credentialType?: string; thinkingLevel?: string };
+  modelChange?: {
+    provider?: string;
+    modelId?: string;
+    credentialType?: string;
+    thinkingLevel?: string;
+  };
   /** Effort-switch marker, same first-paint rationale as `modelChange`. */
   thinkingChange?: { level?: string };
 }
@@ -435,9 +438,7 @@ function stripHiddenMarkers(text: string): string {
 const TEAM_CHAT_MODEL_TEXT_RE =
   /^\[Team chat(?:: you sent this to agent "([^"]+)"|: message from agent "([^"]+)", not the operator| notice)\]\r?\n\[thread=([^\s\]]+)([^\]]*)\]\s*/;
 
-function parseTeamChatModelText(
-  text: string,
-): { text: string; record: UiTeamChatRecord } | null {
+function parseTeamChatModelText(text: string): { text: string; record: UiTeamChatRecord } | null {
   const m = text.match(TEAM_CHAT_MODEL_TEXT_RE);
   if (!m) return null;
   const [, toAgent, fromAgent, threadId, metaRest] = m;
@@ -446,7 +447,10 @@ function parseTeamChatModelText(
   const replyId = metaRest.match(/\breplyId=(\S+)/)?.[1];
   const replyToValue = metaRest.match(/\breplyTo=(\S+)/)?.[1];
   const replyTo = replyToValue
-    ? replyToValue.split(",").map((value) => value.trim()).filter(Boolean)
+    ? replyToValue
+        .split(",")
+        .map((value) => value.trim())
+        .filter(Boolean)
     : undefined;
   return {
     text: text.slice(m[0].length),
@@ -516,14 +520,22 @@ export function mapRawChatMessages(raw: Record<string, unknown>[]): RawChatMessa
     const createdAt = rawTs ? new Date(rawTs) : undefined;
 
     // Extract raw text for clientId extraction before stripping
-    const rawContentStr = typeof msg.content === "string"
-      ? msg.content
-      : typeof msg.text === "string"
-        ? msg.text as string
-        : Array.isArray(msg.content)
-          ? (msg.content as ChatContentBlock[]).filter((b) => b.type === "text").map((b) => b.text ?? "").join("\n")
-          : "";
-    if (role === "user" && rawContentStr && (isForgeBootstrapMessage(rawContentStr) || isHiddenKickoffMessage(rawContentStr))) {
+    const rawContentStr =
+      typeof msg.content === "string"
+        ? msg.content
+        : typeof msg.text === "string"
+          ? (msg.text as string)
+          : Array.isArray(msg.content)
+            ? (msg.content as ChatContentBlock[])
+                .filter((b) => b.type === "text")
+                .map((b) => b.text ?? "")
+                .join("\n")
+            : "";
+    if (
+      role === "user" &&
+      rawContentStr &&
+      (isForgeBootstrapMessage(rawContentStr) || isHiddenKickoffMessage(rawContentStr))
+    ) {
       if (ocSeq != null) carrySeqs.push(ocSeq);
       continue;
     }
@@ -558,10 +570,7 @@ export function mapRawChatMessages(raw: Record<string, unknown>[]): RawChatMessa
       content,
       createdAt,
     };
-    if (
-      role === "user" &&
-      (ocMeta?.replyToMessage === true || msg.replyToMessage === true)
-    ) {
+    if (role === "user" && (ocMeta?.replyToMessage === true || msg.replyToMessage === true)) {
       entry.replyToMessage = true;
     }
 
@@ -586,9 +595,7 @@ export function mapRawChatMessages(raw: Record<string, unknown>[]): RawChatMessa
         entry.toolResultOmission = {
           type: "tool-result-omission",
           reason: "oversized",
-          ...(typeof ocMeta.bytes === "number" &&
-          Number.isFinite(ocMeta.bytes) &&
-          ocMeta.bytes >= 0
+          ...(typeof ocMeta.bytes === "number" && Number.isFinite(ocMeta.bytes) && ocMeta.bytes >= 0
             ? { bytes: ocMeta.bytes }
             : {}),
         };
@@ -618,7 +625,8 @@ export function mapRawChatMessages(raw: Record<string, unknown>[]): RawChatMessa
       entry.modelChange = {
         provider: typeof ocMeta.provider === "string" ? ocMeta.provider : undefined,
         modelId: typeof ocMeta.modelId === "string" ? ocMeta.modelId : undefined,
-        credentialType: typeof ocMeta.credentialType === "string" ? ocMeta.credentialType : undefined,
+        credentialType:
+          typeof ocMeta.credentialType === "string" ? ocMeta.credentialType : undefined,
         thinkingLevel: typeof ocMeta.thinkingLevel === "string" ? ocMeta.thinkingLevel : undefined,
       };
     }
@@ -842,7 +850,8 @@ const COMPLETE_AUDIO_ELEMENT_RE = /<audio\b[^>]*>[\s\S]*?<\/audio\s*>/gi;
 const AUDIO_OPEN_TAG_RE = /<audio\b[^>]*\/?>/gi;
 const AUDIO_SAY_RESULT_ATTRIBUTE_RE = /\sdata-audio-say-result(?:\s*=|(?=[\s/>]))/i;
 const GENERATED_AUDIO_ATTRIBUTE_RE = /\sdata-(?:autoplay|compact|caption)(?:\s*=|(?=[\s/>]))/i;
-const WORKSPACE_AUDIO_SOURCE_RE = /\ssrc\s*=\s*(?:"workspace:\/\/[^"\s]*\/audio\/|'workspace:\/\/[^'\s]*\/audio\/|workspace:\/\/[^\s>]*\/audio\/)/i;
+const WORKSPACE_AUDIO_SOURCE_RE =
+  /\ssrc\s*=\s*(?:"workspace:\/\/[^"\s]*\/audio\/|'workspace:\/\/[^'\s]*\/audio\/|workspace:\/\/[^\s>]*\/audio\/)/i;
 
 function tidyRemovedAudioMarkup(text: string): string {
   return text
@@ -854,7 +863,9 @@ function tidyRemovedAudioMarkup(text: string): string {
 function isUnverifiedGeneratedAudio(element: string): boolean {
   const openingTag = element.slice(0, element.indexOf(">") + 1);
   if (AUDIO_SAY_RESULT_ATTRIBUTE_RE.test(openingTag)) return false;
-  return GENERATED_AUDIO_ATTRIBUTE_RE.test(openingTag) || WORKSPACE_AUDIO_SOURCE_RE.test(openingTag);
+  return (
+    GENERATED_AUDIO_ATTRIBUTE_RE.test(openingTag) || WORKSPACE_AUDIO_SOURCE_RE.test(openingTag)
+  );
 }
 
 /**
@@ -881,9 +892,7 @@ function stripUnverifiedGeneratedAudioElements(text: string): string {
 /** Remove every model-authored audio element once its audio_say call is known. */
 function stripCompleteAudioElements(text: string): string {
   return tidyRemovedAudioMarkup(
-    text
-      .replace(COMPLETE_AUDIO_ELEMENT_RE, "")
-      .replace(AUDIO_OPEN_TAG_RE, ""),
+    text.replace(COMPLETE_AUDIO_ELEMENT_RE, "").replace(AUDIO_OPEN_TAG_RE, ""),
   );
 }
 
@@ -963,7 +972,6 @@ function collectAudioSayPresentations(blocks: ChatContentBlock[]): {
   };
 }
 
-
 /**
  * Clean a user turn for display. Server/UI envelopes can wrap the message and
  * must not show in the bubble:
@@ -980,15 +988,17 @@ function collectAudioSayPresentations(blocks: ChatContentBlock[]): {
  *      `/compact`. (Older leading-prefix form; kept for turns persisted then.)
  */
 function cleanUserDisplayText(text: string): string {
-  return text
-    .replace(/\n?<!-- clientId:[\w-]+ -->/g, "")
-    .replace(/[ \t]*<!-- \[[A-Za-z]{3} \d{4}-\d{2}-\d{2} \d{2}:\d{2}[^\]]*\] -->[ \t\r\n]*$/, "")
-    // Older leading injected-timestamp form `[Fri 2026-06-12 14:56 GMT+2] `,
-    // stripped unconditionally. The 3-letter-day + ISO-date + HH:MM skeleton is
-    // injection-specific (channel envelopes like `[Discord …]` and plain
-    // `[note]` never match it), so this can't eat real prose.
-    .replace(/^[ \t]*\[[A-Za-z]{3} \d{4}-\d{2}-\d{2} \d{2}:\d{2}[^\]]*\][ \t]*/, "")
-    .replace(/^[ \t]*\[[^\]\n]*\][ \t]*(?=\/\S)/, "");
+  return (
+    text
+      .replace(/\n?<!-- clientId:[\w-]+ -->/g, "")
+      .replace(/[ \t]*<!-- \[[A-Za-z]{3} \d{4}-\d{2}-\d{2} \d{2}:\d{2}[^\]]*\] -->[ \t\r\n]*$/, "")
+      // Older leading injected-timestamp form `[Fri 2026-06-12 14:56 GMT+2] `,
+      // stripped unconditionally. The 3-letter-day + ISO-date + HH:MM skeleton is
+      // injection-specific (channel envelopes like `[Discord …]` and plain
+      // `[note]` never match it), so this can't eat real prose.
+      .replace(/^[ \t]*\[[A-Za-z]{3} \d{4}-\d{2}-\d{2} \d{2}:\d{2}[^\]]*\][ \t]*/, "")
+      .replace(/^[ \t]*\[[^\]\n]*\][ \t]*(?=\/\S)/, "")
+  );
 }
 
 /** Convert user message content blocks, preserving text, image, audio, and file parts. */
@@ -1032,9 +1042,10 @@ function convertUserContentBlocks(blocks: ChatContentBlock[]): ContentPart[] {
       }
     } else if (block.type === "file") {
       const url = extractFileUrl(block);
-      const mimeType = typeof block.mimeType === "string" && block.mimeType.length > 0
-        ? block.mimeType
-        : "application/octet-stream";
+      const mimeType =
+        typeof block.mimeType === "string" && block.mimeType.length > 0
+          ? block.mimeType
+          : "application/octet-stream";
       if (url) {
         parts.push({
           type: "file",
@@ -1087,7 +1098,9 @@ function extractFileUrl(block: ChatContentBlock): string | undefined {
  *   4. Sanitised:               { omitted: true } -- returns undefined
  */
 function extractImageDataUrl(block: ChatContentBlock): string | undefined {
-  const source = block.source as { type?: string; media_type?: string; data?: string; url?: string } | undefined;
+  const source = block.source as
+    | { type?: string; media_type?: string; data?: string; url?: string }
+    | undefined;
   // Format 1: Anthropic nested base64
   if (source?.type === "base64" && source.data) {
     return `data:${source.media_type ?? "image/jpeg"};base64,${source.data}`;
@@ -1194,8 +1207,7 @@ function convertContentBlocks(blocks: ChatContentBlock[]): ContentPart[] {
             typeof block.mimeType === "string" && block.mimeType.length > 0
               ? block.mimeType
               : "image/jpeg";
-          const workspaceId =
-            typeof block.workspaceId === "string" ? block.workspaceId : undefined;
+          const workspaceId = typeof block.workspaceId === "string" ? block.workspaceId : undefined;
           const path = typeof block.path === "string" ? block.path : undefined;
 
           if (resolvedUrl.startsWith("data:")) {
@@ -1240,10 +1252,12 @@ function convertContentBlocks(blocks: ChatContentBlock[]): ContentPart[] {
     for (const presentation of audioSay.presentations) {
       const spokenText = presentation.spokenText?.trim();
       const comparableSpokenText = spokenText ? normaliseComparableText(spokenText) : "";
-      const presentationParts: TextPart[] = [
-        { type: "text", text: presentation.audioTag },
-      ];
-      if (spokenText && comparableSpokenText && !comparableVisibleText.includes(comparableSpokenText)) {
+      const presentationParts: TextPart[] = [{ type: "text", text: presentation.audioTag }];
+      if (
+        spokenText &&
+        comparableSpokenText &&
+        !comparableVisibleText.includes(comparableSpokenText)
+      ) {
         presentationParts.push({ type: "text", text: spokenText });
         visibleText = `${visibleText}\n${spokenText}`;
         comparableVisibleText = normaliseComparableText(visibleText);
@@ -1355,18 +1369,21 @@ function convertMessage(
     return { role, content: text, id, createdAt, metadata };
   }
 
-  const convertedTimeline = timelineAfter.length > 0
-    ? timelineAfter.flatMap(({ message, sourceIndex }): UiSystemTimelineEntry[] => {
-        const converted = convertMessage(message, sourceIndex);
-        if (converted?.role !== "system" || !converted.id) return [];
-        return [{
-          id: converted.id,
-          content: converted.content,
-          createdAt: converted.createdAt,
-          custom: converted.metadata?.custom,
-        }];
-      })
-    : undefined;
+  const convertedTimeline =
+    timelineAfter.length > 0
+      ? timelineAfter.flatMap(({ message, sourceIndex }): UiSystemTimelineEntry[] => {
+          const converted = convertMessage(message, sourceIndex);
+          if (converted?.role !== "system" || !converted.id) return [];
+          return [
+            {
+              id: converted.id,
+              content: converted.content,
+              createdAt: converted.createdAt,
+              custom: converted.metadata?.custom,
+            },
+          ];
+        })
+      : undefined;
 
   // User messages: preserve text and image parts
   if (role === "user") {
@@ -1385,8 +1402,8 @@ function convertMessage(
       // while these stable placeholders prevent the controls from popping in.
       const { text: strippedText, attachments } = extractAttachmentManifest(msg.content);
       const displayText = cleanUserDisplayText(strippedText);
-      const displayRefs = attachments.filter((attachment) =>
-        !attachment.mimeType.startsWith("image/"),
+      const displayRefs = attachments.filter(
+        (attachment) => !attachment.mimeType.startsWith("image/"),
       );
       if (displayRefs.length > 0) {
         const parts: ContentPart[] = [];
@@ -1559,13 +1576,15 @@ function fingerprint(
         : msg.system
           ? `system:${msg.system.type}:${msg.system.severity}:${msg.system.rollupKey ?? ""}:${JSON.stringify(msg.system.data ?? {})}`
           : "";
-  const timelineSig = timelineAfter.length > 0
-    ? timelineAfter
-        .map(({ message, sourceIndex }) =>
-          `${stableMessageId(message, sourceIndex)}=${fingerprint(message)}`,
-        )
-        .join(";")
-    : "";
+  const timelineSig =
+    timelineAfter.length > 0
+      ? timelineAfter
+          .map(
+            ({ message, sourceIndex }) =>
+              `${stableMessageId(message, sourceIndex)}=${fingerprint(message)}`,
+          )
+          .join(";")
+      : "";
   let contentSig: string;
   if (typeof msg.content === "string") {
     contentSig = `s${msg.content.length}`;
@@ -1580,9 +1599,7 @@ function fingerprint(
       } else if (bt === "tool_result") {
         const c = (b as { content?: unknown }).content;
         const len = typeof c === "string" ? c.length : Array.isArray(c) ? c.length : 0;
-        const omission = isToolResultOmission(b.resultOmission)
-          ? b.resultOmission
-          : undefined;
+        const omission = isToolResultOmission(b.resultOmission) ? b.resultOmission : undefined;
         sig += `|r${(b as { tool_use_id?: string }).tool_use_id ?? ""}:${len}:${omission?.reason ?? ""}:${omission?.bytes ?? ""}`;
       } else if (bt === "image") {
         sig += "|i";
@@ -1671,9 +1688,7 @@ function readCompactionStatus(message: RawChatMessage): string | undefined {
     return undefined;
   }
   const state = message.system.data.state;
-  return typeof state === "string" && COMPACTION_STATUS_STATES.has(state)
-    ? state
-    : undefined;
+  return typeof state === "string" && COMPACTION_STATUS_STATES.has(state) ? state : undefined;
 }
 
 /**
@@ -1736,9 +1751,57 @@ function foldCompactionStatusLifecycle(messages: RawChatMessage[]): RawChatMessa
   return result;
 }
 
+function readExecApprovalId(message: RawChatMessage): string | undefined {
+  if (message.system?.type !== "exec-approval") return undefined;
+  const approvalId = message.system.data?.approvalId;
+  return typeof approvalId === "string" && approvalId.trim() ? approvalId : undefined;
+}
+
+/** Exec approval entries form an append-only requested/resolved/completed
+ * lifecycle. Keep only the latest state for each approval while preserving
+ * every covered transcript sequence for pagination and rewind addressing. */
+function foldExecApprovalLifecycle(messages: RawChatMessage[]): RawChatMessage[] {
+  const latestById = new Map<string, number>();
+  for (let index = 0; index < messages.length; index++) {
+    const id = readExecApprovalId(messages[index]);
+    if (id) latestById.set(id, index);
+  }
+  if (latestById.size === 0) return messages;
+
+  const result: RawChatMessage[] = [];
+  let coveredSeqs: number[] = [];
+  for (let index = 0; index < messages.length; index++) {
+    const message = messages[index];
+    const id = readExecApprovalId(message);
+    if (id && latestById.get(id) !== index) {
+      coveredSeqs.push(...(message.coveredSeqs ?? []), ...(message.transcriptSeqs ?? []));
+      continue;
+    }
+    result.push(
+      coveredSeqs.length > 0
+        ? {
+            ...message,
+            coveredSeqs: [...coveredSeqs, ...(message.coveredSeqs ?? [])],
+          }
+        : message,
+    );
+    coveredSeqs = [];
+  }
+  if (coveredSeqs.length > 0 && result.length > 0) {
+    const last = result[result.length - 1];
+    result[result.length - 1] = {
+      ...last,
+      coveredSeqs: [...(last.coveredSeqs ?? []), ...coveredSeqs],
+    };
+  }
+  return result;
+}
+
 export function convertToThreadMessages(messages: RawChatMessage[]): ThreadMessageLike[] {
-  // First pass: reduce durable compaction lifecycle rows to the active edge.
-  const withCompactionStatus = foldCompactionStatusLifecycle(messages);
+  // First pass: reduce durable approval and compaction lifecycle rows to their
+  // latest visible state.
+  const withExecApproval = foldExecApprovalLifecycle(messages);
+  const withCompactionStatus = foldCompactionStatusLifecycle(withExecApproval);
 
   // Second pass: pair tool_result content with preceding assistant messages
   const paired = pairToolResults(withCompactionStatus);
@@ -1810,7 +1873,10 @@ export function convertToThreadMessages(messages: RawChatMessage[]): ThreadMessa
   if (result.length === prevOutput.length) {
     let allSame = true;
     for (let i = 0; i < result.length; i++) {
-      if (result[i] !== prevOutput[i]) { allSame = false; break; }
+      if (result[i] !== prevOutput[i]) {
+        allSame = false;
+        break;
+      }
     }
     if (allSame) return prevOutput;
   }
@@ -1921,13 +1987,9 @@ function mergeConsecutiveAssistant(messages: RawChatMessage[]): RawChatMessage[]
 
     // Merge msg into prev -- normalise both to content block arrays
     const prevBlocks: ChatContentBlock[] =
-      typeof prev.content === "string"
-        ? [{ type: "text", text: prev.content }]
-        : [...prev.content];
+      typeof prev.content === "string" ? [{ type: "text", text: prev.content }] : [...prev.content];
     const msgBlocks: ChatContentBlock[] =
-      typeof msg.content === "string"
-        ? [{ type: "text", text: msg.content }]
-        : [...msg.content];
+      typeof msg.content === "string" ? [{ type: "text", text: msg.content }] : [...msg.content];
 
     result[result.length - 1] = {
       ...prev,

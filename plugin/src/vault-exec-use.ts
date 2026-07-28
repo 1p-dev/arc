@@ -72,9 +72,7 @@ function safeAliases(values: readonly string[]): string[] {
 function resolveGatewayPort(override?: number): number {
   const configured = process.env.OPENCLAW_GATEWAY_PORT?.trim() ?? "";
   const value = override ?? (/^\d{1,5}$/u.test(configured) ? Number(configured) : Number.NaN);
-  return Number.isSafeInteger(value) && value > 0 && value <= 65_535
-    ? value
-    : DEFAULT_GATEWAY_PORT;
+  return Number.isSafeInteger(value) && value > 0 && value <= 65_535 ? value : DEFAULT_GATEWAY_PORT;
 }
 
 export async function prepareVaultExecImport(
@@ -238,11 +236,7 @@ export async function prepareVaultExecReferenceUse(
       itemId,
       policy: { protocol: "command" },
     });
-    if (result.status === "already-granted") {
-      bindings.push(result.binding);
-      continue;
-    }
-    deniedItemIds.push(itemId);
+    bindings.push(result.binding);
   }
   if (deniedItemIds.length > 0) {
     throw new Error(

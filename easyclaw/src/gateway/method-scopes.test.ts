@@ -227,6 +227,10 @@ describe("operator scope authorization", () => {
   });
 
   it("requires approvals scope for approval methods", () => {
+    expect(authorizeOperatorScopesForMethod("exec.approval.list", ["operator.write"])).toEqual({
+      allowed: false,
+      missingScope: "operator.approvals",
+    });
     expect(authorizeOperatorScopesForMethod("exec.approval.resolve", ["operator.write"])).toEqual({
       allowed: false,
       missingScope: "operator.approvals",

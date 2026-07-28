@@ -40,10 +40,12 @@ function toolsLoadRun(options?: {
     },
     {
       role: "user",
-      content: options?.marker ?? [{
-        type: "text",
-        text: '[[oc:tools-loaded]] {"toolsets":["web"],"tools":["web_search"],"bumpsRemaining":4}',
-      }],
+      content: options?.marker ?? [
+        {
+          type: "text",
+          text: '[[oc:tools-loaded]] {"toolsets":["web"],"tools":["web_search"],"bumpsRemaining":4}',
+        },
+      ],
       messageId: "tools-continuation",
       transcriptSeqs: [12],
     },
@@ -118,9 +120,11 @@ describe("message-converter tools_load continuation grouping", () => {
   });
 
   it("keeps malformed and window-start markers as boundaries", () => {
-    const malformed = convertToThreadMessages(toolsLoadRun({
-      marker: "[[oc:tools-loaded]] not-json",
-    }));
+    const malformed = convertToThreadMessages(
+      toolsLoadRun({
+        marker: "[[oc:tools-loaded]] not-json",
+      }),
+    );
     expect(malformed.map((message) => message.role)).toEqual(["assistant", "user", "assistant"]);
 
     const windowStart = convertToThreadMessages(toolsLoadRun().slice(2));
@@ -214,11 +218,9 @@ describe("message-converter oversized tool results", () => {
 
 describe("message-converter audio_say presentation", () => {
   const spokenText = "Malta sun warms honey-coloured stone while the harbour moves slowly below.";
-  const canonicalAudioTag = '<audio controls data-compact="1" data-autoplay="1" src="workspace://voice-workspace/audio/malta.mp3"></audio>';
-  const renderedAudioTag = canonicalAudioTag.replace(
-    "<audio",
-    '<audio data-audio-say-result="1"',
-  );
+  const canonicalAudioTag =
+    '<audio controls data-compact="1" data-autoplay="1" src="workspace://voice-workspace/audio/malta.mp3"></audio>';
+  const renderedAudioTag = canonicalAudioTag.replace("<audio", '<audio data-audio-say-result="1"');
 
   function audioSayCall(prelude: string, id: string, seq: number): RawChatMessage {
     return {
@@ -237,7 +239,11 @@ describe("message-converter audio_say presentation", () => {
     };
   }
 
-  function audioSayResult(id: string, seq: number, result: Record<string, unknown>): RawChatMessage {
+  function audioSayResult(
+    id: string,
+    seq: number,
+    result: Record<string, unknown>,
+  ): RawChatMessage {
     return {
       role: "toolResult",
       content: [{ type: "text", text: JSON.stringify(result) }],
@@ -249,19 +255,24 @@ describe("message-converter audio_say presentation", () => {
   }
 
   it("hides a generated-looking tag before the streamed tool call arrives", () => {
-    const guessedTag = '<audio controls data-compact="1" data-autoplay="1" src="workspace://voice-workspace/audio/streaming.mp3"></audio>';
-    const out = convertToThreadMessages([{
-      role: "assistant",
-      content: [{ type: "text", text: `Still streaming.\n\n${guessedTag}` }],
-      messageId: "audio-before-call",
-      transcriptSeqs: [7_991],
-    }]);
-    const manual = convertToThreadMessages([{
-      role: "assistant",
-      content: '<audio controls src="https://media.example.test/manual.mp3"></audio>',
-      messageId: "manual-audio",
-      transcriptSeqs: [7_992],
-    }]);
+    const guessedTag =
+      '<audio controls data-compact="1" data-autoplay="1" src="workspace://voice-workspace/audio/streaming.mp3"></audio>';
+    const out = convertToThreadMessages([
+      {
+        role: "assistant",
+        content: [{ type: "text", text: `Still streaming.\n\n${guessedTag}` }],
+        messageId: "audio-before-call",
+        transcriptSeqs: [7_991],
+      },
+    ]);
+    const manual = convertToThreadMessages([
+      {
+        role: "assistant",
+        content: '<audio controls src="https://media.example.test/manual.mp3"></audio>',
+        messageId: "manual-audio",
+        transcriptSeqs: [7_992],
+      },
+    ]);
 
     expect(JSON.stringify(out)).toContain("Still streaming.");
     expect(JSON.stringify(out)).not.toContain("<audio");
@@ -269,12 +280,15 @@ describe("message-converter audio_say presentation", () => {
   });
 
   it("introduces the player only when the streaming call gains a successful result", () => {
-    const guessedTag = '<audio controls data-autoplay="1" src="workspace://voice-workspace/audio/stream-race.mp3"></audio>';
+    const guessedTag =
+      '<audio controls data-autoplay="1" src="workspace://voice-workspace/audio/stream-race.mp3"></audio>';
     const pendingCall = audioSayCall(`Still streaming.\n\n${guessedTag}`, "say-stream-race", 7_995);
-    const beforeCall = convertToThreadMessages([{
-      ...pendingCall,
-      content: [{ type: "text", text: `Still streaming.\n\n${guessedTag}` }],
-    }]);
+    const beforeCall = convertToThreadMessages([
+      {
+        ...pendingCall,
+        content: [{ type: "text", text: `Still streaming.\n\n${guessedTag}` }],
+      },
+    ]);
     const withCall = convertToThreadMessages([pendingCall]);
     const completed = convertToThreadMessages([
       pendingCall,
@@ -290,7 +304,8 @@ describe("message-converter audio_say presentation", () => {
   });
 
   it("does not render a model-predicted player before the tool succeeds", () => {
-    const guessedTag = '<audio controls src="workspace://voice-workspace/audio/guessed.mp3"></audio>';
+    const guessedTag =
+      '<audio controls src="workspace://voice-workspace/audio/guessed.mp3"></audio>';
     const out = convertToThreadMessages([
       audioSayCall(`A little thing about Malta.\n\n${guessedTag}`, "say-pending", 8_001),
     ]);
@@ -300,7 +315,8 @@ describe("message-converter audio_say presentation", () => {
   });
 
   it("replaces model-authored audio with the completed tool result", () => {
-    const guessedTag = '<audio controls data-caption="A title" src="workspace://voice-workspace/audio/guessed.mp3"></audio>';
+    const guessedTag =
+      '<audio controls data-caption="A title" src="workspace://voice-workspace/audio/guessed.mp3"></audio>';
     const out = convertToThreadMessages([
       audioSayCall(`A little thing about Malta.\n\n${guessedTag}`, "say-success", 8_011),
       audioSayResult("say-success", 8_012, { audioTag: canonicalAudioTag }),
@@ -312,7 +328,11 @@ describe("message-converter audio_say presentation", () => {
       },
     ]);
 
-    const content = out[0].content as readonly { type: string; text?: string; toolCallId?: string }[];
+    const content = out[0].content as readonly {
+      type: string;
+      text?: string;
+      toolCallId?: string;
+    }[];
     const textParts = content.filter((part) => part.type === "text").map((part) => part.text ?? "");
     const visibleText = textParts.filter((text) => !text.includes("<audio")).join("\n");
     const playerParts = textParts.filter((text) => text.includes("<audio"));
@@ -339,7 +359,11 @@ describe("message-converter audio_say presentation", () => {
       },
     ]);
 
-    const content = out[0].content as readonly { type: string; text?: string; toolCallId?: string }[];
+    const content = out[0].content as readonly {
+      type: string;
+      text?: string;
+      toolCallId?: string;
+    }[];
     const toolCallIndex = content.findIndex((part) => part.toolCallId === "say-first");
     const playerIndex = content.findIndex((part) => part.text === renderedAudioTag);
     const transcriptIndex = content.findIndex((part) => part.text === spokenText);
@@ -369,7 +393,8 @@ describe("message-converter audio_say presentation", () => {
   });
 
   it("keeps failed tool results player-free", () => {
-    const guessedTag = '<audio controls src="workspace://voice-workspace/audio/failed.mp3"></audio>';
+    const guessedTag =
+      '<audio controls src="workspace://voice-workspace/audio/failed.mp3"></audio>';
     const out = convertToThreadMessages([
       audioSayCall(guessedTag, "say-failed", 8_031),
       audioSayResult("say-failed", 8_032, { error: "provider_failed", message: "No audio." }),
@@ -513,10 +538,7 @@ describe("message-converter in-place updates", () => {
     expect(afterSwap[0].id).toBe(beforeSwap[0].id);
     expect(afterSwap[0]).not.toBe(beforeSwap[0]);
     expect(afterSwap.map((message) => message.role)).toEqual(["assistant", "assistant"]);
-    expect(afterSwap.map((message) => message.id)).toEqual([
-      "msg-seq-7020",
-      "msg-seq-7022",
-    ]);
+    expect(afterSwap.map((message) => message.id)).toEqual(["msg-seq-7020", "msg-seq-7022"]);
     expect(afterSwap[0].metadata?.custom?.timelineAfter).toMatchObject([
       {
         id: "msg-seq-7021",
@@ -746,9 +768,7 @@ describe("message-converter compaction handling", () => {
     const out = convertToThreadMessages(msgs);
 
     expect(out.map((message) => message.role)).toEqual(["user", "assistant"]);
-    const timeline = out[0].metadata?.custom?.timelineAfter as
-      | UiSystemTimelineEntry[]
-      | undefined;
+    const timeline = out[0].metadata?.custom?.timelineAfter as UiSystemTimelineEntry[] | undefined;
     expect(timeline).toHaveLength(1);
     expect(timeline?.[0]).toMatchObject({
       id: "msg-seq-2",
@@ -775,14 +795,24 @@ describe("message-converter compaction handling", () => {
 
   it("gives two compaction markers distinct identities", () => {
     const out = convertToThreadMessages([
-      { role: "system", content: "Compaction", compaction: { id: "c1" }, messageId: "c1", transcriptSeqs: [4] },
+      {
+        role: "system",
+        content: "Compaction",
+        compaction: { id: "c1" },
+        messageId: "c1",
+        transcriptSeqs: [4],
+      },
       { role: "assistant", content: "mid", messageId: "am", transcriptSeqs: [5] },
-      { role: "system", content: "Compaction", compaction: { id: "c2" }, messageId: "c2", transcriptSeqs: [6] },
+      {
+        role: "system",
+        content: "Compaction",
+        compaction: { id: "c2" },
+        messageId: "c2",
+        transcriptSeqs: [6],
+      },
     ]);
     const leading = out[0].metadata?.custom as { compaction?: { id?: string } } | undefined;
-    const trailing = out[1].metadata?.custom?.timelineAfter as
-      | UiSystemTimelineEntry[]
-      | undefined;
+    const trailing = out[1].metadata?.custom?.timelineAfter as UiSystemTimelineEntry[] | undefined;
     expect(leading?.compaction?.id).toBe("c1");
     expect(trailing?.[0]).toMatchObject({
       id: "msg-seq-6",
@@ -847,7 +877,13 @@ describe("message-converter team-chat identity", () => {
     };
     const out = convertToThreadMessages([
       { role: "user", content: "descriptor text", messageId: "live-team-chat:call-9:0", teamChat },
-      { role: "user", content: "persisted text (drifted)", messageId: "stored-dup", transcriptSeqs: [11], teamChat },
+      {
+        role: "user",
+        content: "persisted text (drifted)",
+        messageId: "stored-dup",
+        transcriptSeqs: [11],
+        teamChat,
+      },
     ]);
 
     expect(out).toHaveLength(2);
@@ -865,7 +901,13 @@ describe("message-converter team-chat identity", () => {
     // references, or assistant-ui remounts the duplicate card on every chunk.
     const again = convertToThreadMessages([
       { role: "user", content: "descriptor text", messageId: "live-team-chat:call-9:0", teamChat },
-      { role: "user", content: "persisted text (drifted)", messageId: "stored-dup", transcriptSeqs: [11], teamChat },
+      {
+        role: "user",
+        content: "persisted text (drifted)",
+        messageId: "stored-dup",
+        transcriptSeqs: [11],
+        teamChat,
+      },
     ]);
     expect(again).toBe(out);
   });
@@ -913,10 +955,16 @@ describe("message-converter team-chat identity", () => {
     };
     // Equal-length texts: the old content signature (length only) collided.
     const p1: RawChatMessage = {
-      role: "user", content: "restart svc A", messageId: "live-team-chat:call-a:0", teamChat,
+      role: "user",
+      content: "restart svc A",
+      messageId: "live-team-chat:call-a:0",
+      teamChat,
     };
     const p2: RawChatMessage = {
-      role: "user", content: "restart svc B", messageId: "live-team-chat:call-b:0", teamChat,
+      role: "user",
+      content: "restart svc B",
+      messageId: "live-team-chat:call-b:0",
+      teamChat,
     };
 
     const both = convertToThreadMessages([p1, p2]);
@@ -995,9 +1043,7 @@ describe("message-converter system entries", () => {
     ]);
 
     expect(out.map((message) => message.role)).toEqual(["user", "assistant"]);
-    const timeline = out[0].metadata?.custom?.timelineAfter as
-      | UiSystemTimelineEntry[]
-      | undefined;
+    const timeline = out[0].metadata?.custom?.timelineAfter as UiSystemTimelineEntry[] | undefined;
     expect(timeline).toHaveLength(1);
     expect(timeline?.[0].custom?.compaction).toEqual({ id: "native-compaction" });
     expect(JSON.stringify(out)).not.toContain('"state":"running"');
@@ -1153,7 +1199,9 @@ describe("message-converter system entries", () => {
 
   it("leaves an ordinary user message untouched (no openclawSystem)", () => {
     const out = convertToThreadMessages(
-      mapRawChatMessages([{ role: "user", content: "just a normal message", __openclaw: { seq: 3 } }]),
+      mapRawChatMessages([
+        { role: "user", content: "just a normal message", __openclaw: { seq: 3 } },
+      ]),
     );
     expect(out[0].role).toBe("user");
   });
@@ -1260,8 +1308,7 @@ describe("message-converter typed team chat", () => {
         content: [
           {
             type: "text",
-            text:
-              '[Team chat: you sent this to agent "main"]\n[thread=t-arr run=r-arr]\n\nBody in a block',
+            text: '[Team chat: you sent this to agent "main"]\n[thread=t-arr run=r-arr]\n\nBody in a block',
           },
         ],
         __openclaw: { seq: 60 },
@@ -1276,7 +1323,6 @@ describe("message-converter typed team chat", () => {
       runId: "r-arr",
     });
   });
-
 
   it("normalizes causal-chain metadata and drops retired lifecycle fields", () => {
     const mapped = mapRawChatMessages([
@@ -1386,14 +1432,24 @@ describe("message-converter user command display cleaning", () => {
     // Timestamp injection was removed; the leading `[DOW date time tz]` form is
     // stripped from display so historical turns don't show it.
     const out = convertToThreadMessages([
-      { role: "user", content: "[Tue 2026-05-12 21:16 GMT+2] check speed now", messageId: "cmd2", transcriptSeqs: [21] },
+      {
+        role: "user",
+        content: "[Tue 2026-05-12 21:16 GMT+2] check speed now",
+        messageId: "cmd2",
+        transcriptSeqs: [21],
+      },
     ]);
     expect(out[0].content).toBe("check speed now");
   });
 
   it("leaves a non-timestamp leading bracket intact (narrow strip)", () => {
     const out = convertToThreadMessages([
-      { role: "user", content: "[note] remember the milk", messageId: "cmd2b", transcriptSeqs: [23] },
+      {
+        role: "user",
+        content: "[note] remember the milk",
+        messageId: "cmd2b",
+        transcriptSeqs: [23],
+      },
     ]);
     expect(out[0].content).toBe("[note] remember the milk");
   });
@@ -1412,7 +1468,12 @@ describe("message-converter user command display cleaning", () => {
 
   it("strips a trailing clientId marker from a normal message", () => {
     const out = convertToThreadMessages([
-      { role: "user", content: "hello there\n<!-- clientId:abc-123 -->", messageId: "cmd3", transcriptSeqs: [22] },
+      {
+        role: "user",
+        content: "hello there\n<!-- clientId:abc-123 -->",
+        messageId: "cmd3",
+        transcriptSeqs: [22],
+      },
     ]);
     expect(out[0].content).toBe("hello there");
   });
@@ -1503,5 +1564,38 @@ describe("message-converter model-change account metadata", () => {
     expect(convertToThreadMessages(mapped)[0].metadata?.custom?.modelChange).toEqual(
       mapped[0].modelChange,
     );
+  });
+
+  it("renders only the latest state of each exec approval lifecycle", () => {
+    const entry = (seq: number, event: "requested" | "resolved" | "completed"): RawChatMessage => ({
+      role: "user",
+      content: `[system] command ${event}`,
+      transcriptSeqs: [seq],
+      system: {
+        type: "exec-approval",
+        severity: event === "completed" ? "info" : "warn",
+        data: {
+          source: "exec-approval",
+          event,
+          approvalId: "approval-lifecycle-test",
+          command: "echo ready",
+        },
+      },
+    });
+
+    const output = convertToThreadMessages([
+      entry(7_201, "requested"),
+      entry(7_202, "resolved"),
+      entry(7_203, "completed"),
+    ]);
+
+    expect(output).toHaveLength(1);
+    expect(output[0].metadata?.custom?.system).toMatchObject({
+      type: "exec-approval",
+      data: {
+        event: "completed",
+        approvalId: "approval-lifecycle-test",
+      },
+    });
   });
 });

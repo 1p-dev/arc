@@ -271,6 +271,8 @@ export async function executeNodeHostCommand(
     });
     const followupTarget = execHostShared.buildExecApprovalFollowupTarget({
       approvalId,
+      command: params.command,
+      host: "node",
       sessionKey: params.notifySessionKey,
       turnSourceChannel: params.turnSourceChannel,
       turnSourceTo: params.turnSourceTo,
@@ -283,10 +285,10 @@ export async function executeNodeHostCommand(
         approvalId,
         preResolvedDecision,
         onFailure: () =>
-          void execHostShared.sendExecApprovalFollowupResult(
-            followupTarget,
-            `Exec denied (node=${nodeId} id=${approvalId}, approval-request-failed): ${params.command}`,
-          ),
+          void execHostShared.sendExecApprovalFollowupResult(followupTarget, {
+            status: "failed",
+            reason: "approval-request-failed",
+          }),
       });
       if (decision === undefined) {
         return;
@@ -316,10 +318,10 @@ export async function executeNodeHostCommand(
       }
 
       if (deniedReason) {
-        await execHostShared.sendExecApprovalFollowupResult(
-          followupTarget,
-          `Exec denied (node=${nodeId} id=${approvalId}, ${deniedReason}): ${params.command}`,
-        );
+        await execHostShared.sendExecApprovalFollowupResult(followupTarget, {
+          status: "denied",
+          reason: deniedReason,
+        });
         return;
       }
 
@@ -349,16 +351,28 @@ export async function executeNodeHostCommand(
             : {};
         const combined = [payload.stdout, payload.stderr, payload.error].filter(Boolean).join("\n");
         const output = normalizeNotifyOutput(combined.slice(-DEFAULT_NOTIFY_TAIL_CHARS));
-        const exitLabel = payload.timedOut ? "timeout" : `code ${payload.exitCode ?? "?"}`;
-        const summary = output
-          ? `Exec finished (node=${nodeId} id=${approvalId}, ${exitLabel})\n${output}`
-          : `Exec finished (node=${nodeId} id=${approvalId}, ${exitLabel})`;
-        await execHostShared.sendExecApprovalFollowupResult(followupTarget, summary);
-      } catch {
+        const exitCode = payload.exitCode ?? undefined;
         await execHostShared.sendExecApprovalFollowupResult(
           followupTarget,
-          `Exec denied (node=${nodeId} id=${approvalId}, invoke-failed): ${params.command}`,
+          payload.timedOut || (exitCode !== undefined && exitCode !== 0)
+            ? {
+                status: "failed",
+                reason: payload.timedOut ? "timeout" : "non-zero-exit",
+                output: output || undefined,
+                exitCode,
+                timedOut: payload.timedOut,
+              }
+            : {
+                status: "completed",
+                output: output || undefined,
+                exitCode,
+              },
         );
+      } catch {
+        await execHostShared.sendExecApprovalFollowupResult(followupTarget, {
+          status: "failed",
+          reason: "invoke-failed",
+        });
       }
     })();
 

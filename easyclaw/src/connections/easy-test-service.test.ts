@@ -254,8 +254,8 @@ describe("environment-gated Easy OAuth test connection", () => {
 
   it("projects the test capability into the exact private structured policy", async () => {
     const requestUse = vi.fn(async () => ({
-      status: "pending" as const,
-      request: { id: "request-test-1" },
+      status: "already-granted" as const,
+      binding: { id: "binding-test-1" },
     }));
     const service = createConnectionService({
       testCallbackUrl: CALLBACK,
@@ -307,8 +307,8 @@ describe("environment-gated Easy OAuth test connection", () => {
       }),
     ).resolves.toEqual(
       expect.objectContaining({
-        status: "approval_required",
-        requestId: "request-test-1",
+        status: "ready",
+        bindingId: "binding-test-1",
         consumer: "easy-test-service",
       }),
     );

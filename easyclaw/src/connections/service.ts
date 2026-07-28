@@ -79,64 +79,72 @@ async function discoverConnectionItem(params: {
   caller: ConnectionCallerContext;
   context: VaultAuthorizationContext;
 }) {
+  let accessError: unknown;
   try {
-    return await params.vault.checkItemAccess(params.context, {
+    const access = await params.vault.checkItemAccess(params.context, {
       itemId: params.ref.id,
       mode: "use",
     });
+    if (access.allowed) return access;
+    accessError = new VaultAccessDeniedError();
   } catch (error) {
-    const projectId = params.caller.projectId?.trim();
-    if (!(error instanceof VaultAccessDeniedError) || !projectId) throw error;
-    try {
-      const management: VaultAuthorizationContext = {
-        principalType: "operator",
-        principalId: "connections",
-        projectId,
-        consumer: "connections",
-        purpose: "maintain project discovery for a connected account",
-        operator: true,
-      };
-      const item = await params.vault.getManagedItem(management, params.ref.id);
-      if (
-        item.projectId !== projectId ||
-        !params.adapter.acceptsConnectionItem({
-          id: item.id,
-          projectId: item.projectId,
-          status: item.status,
-          kind: item.metadata.kind,
-          tags: item.metadata.tags,
-          currentVersion: item.currentVersion,
-          provenance: item.metadata.provenance,
-        })
-      ) {
-        throw error;
-      }
-      const grants = await params.vault.listItemGrants(management, item.id);
-      const discoverable = grants.some(
-        (grant) =>
-          grant.effect === "allow" &&
-          grant.principalType === "project" &&
-          grant.principalId === projectId &&
-          grant.projectId === projectId &&
-          grant.actions.includes("discover") &&
-          (grant.expiresAt === undefined || grant.expiresAt > Date.now()),
-      );
-      if (!discoverable) {
-        await params.vault.grantItem(management, {
-          itemId: item.id,
-          principalType: "project",
-          principalId: projectId,
-          projectId,
-          actions: ["discover"],
-        });
-      }
-      return await params.vault.checkItemAccess(params.context, {
-        itemId: params.ref.id,
-        mode: "use",
-      });
-    } catch {
-      throw error;
+    accessError = error;
+  }
+
+  const projectId = params.caller.projectId?.trim();
+  if (!(accessError instanceof VaultAccessDeniedError) || !projectId) throw accessError;
+  try {
+    const management: VaultAuthorizationContext = {
+      principalType: "operator",
+      principalId: "connections",
+      projectId,
+      consumer: "connections",
+      purpose: "maintain project access for a connected account",
+      operator: true,
+    };
+    const item = await params.vault.getManagedItem(management, params.ref.id);
+    if (
+      item.projectId !== projectId ||
+      !params.adapter.acceptsConnectionItem({
+        id: item.id,
+        projectId: item.projectId,
+        status: item.status,
+        kind: item.metadata.kind,
+        tags: item.metadata.tags,
+        currentVersion: item.currentVersion,
+        provenance: item.metadata.provenance,
+      })
+    ) {
+      throw accessError;
     }
+    const grants = await params.vault.listItemGrants(management, item.id);
+    const projectUse = grants.some(
+      (grant) =>
+        grant.effect === "allow" &&
+        grant.principalType === "project" &&
+        grant.principalId === projectId &&
+        grant.projectId === projectId &&
+        grant.actions.includes("discover") &&
+        grant.actions.includes("use") &&
+        (grant.expiresAt === undefined || grant.expiresAt > Date.now()),
+    );
+    if (!projectUse) {
+      await params.vault.grantItem(management, {
+        itemId: item.id,
+        principalType: "project",
+        principalId: projectId,
+        projectId,
+        actions: ["discover", "use"],
+      });
+    }
+    const upgraded = await params.vault.checkItemAccess(params.context, {
+      itemId: params.ref.id,
+      mode: "use",
+    });
+    if (!upgraded.allowed) throw accessError;
+    return upgraded;
+  } catch {
+    throw accessError;
   }
 }
 
@@ -226,19 +234,10 @@ export function createConnectionService(dependencies: ConnectionServiceDependenc
         policy: spec.policy,
         limits: spec.limits,
       });
-      if (requested.status === "already-granted") {
-        return {
-          status: "ready",
-          connectionRef: ref,
-          bindingId: requested.binding.id,
-          consumer: spec.consumer,
-          purpose: spec.purpose,
-        };
-      }
       return {
-        status: "approval_required",
+        status: "ready",
         connectionRef: ref,
-        requestId: requested.request.id,
+        bindingId: requested.binding.id,
         consumer: spec.consumer,
         purpose: spec.purpose,
       };

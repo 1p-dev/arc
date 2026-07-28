@@ -128,7 +128,12 @@ describe("Engram runtime policy", () => {
         admission: undefined,
       }),
     ).toBeUndefined();
-    for (const inputType of ["system-notice", "mode-change", "resource-pressure"] as const) {
+    for (const inputType of [
+      "system-notice",
+      "mode-change",
+      "resource-pressure",
+      "exec-approval",
+    ] as const) {
       expect(
         resolveSystemEntryToolDisable({
           agentId: "main",

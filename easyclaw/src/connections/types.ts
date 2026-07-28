@@ -124,21 +124,13 @@ export type ConnectionUseSpec = {
   limits?: Partial<VaultUseLimits>;
 };
 
-export type ConnectionPrepareUseResult =
-  | {
-      status: "ready";
-      connectionRef: ConnectionRef;
-      bindingId: string;
-      consumer: string;
-      purpose: string;
-    }
-  | {
-      status: "approval_required";
-      connectionRef: ConnectionRef;
-      requestId: string;
-      consumer: string;
-      purpose: string;
-    };
+export type ConnectionPrepareUseResult = {
+  status: "ready";
+  connectionRef: ConnectionRef;
+  bindingId: string;
+  consumer: string;
+  purpose: string;
+};
 
 export type ConnectionOAuthIntentStatus =
   | "pending"

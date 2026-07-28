@@ -255,7 +255,9 @@ describe("gateway chat transcript writes (guardrail)", () => {
 
 describe("exec approval handlers", () => {
   const execApprovalNoop = () => false;
+  const appendSystemEntryNoop = vi.fn(async () => ({ ok: true }));
   type ExecApprovalHandlers = ReturnType<typeof createExecApprovalHandlers>;
+  type ExecApprovalListArgs = Parameters<ExecApprovalHandlers["exec.approval.list"]>[0];
   type ExecApprovalRequestArgs = Parameters<ExecApprovalHandlers["exec.approval.request"]>[0];
   type ExecApprovalResolveArgs = Parameters<ExecApprovalHandlers["exec.approval.resolve"]>[0];
 
@@ -360,7 +362,8 @@ describe("exec approval handlers", () => {
 
   function createExecApprovalFixture() {
     const manager = new ExecApprovalManager();
-    const handlers = createExecApprovalHandlers(manager);
+    const appendSystemEntry = vi.fn(async () => ({ ok: true }));
+    const handlers = createExecApprovalHandlers(manager, { appendSystemEntry });
     const broadcasts: Array<{ event: string; payload: unknown }> = [];
     const respond = vi.fn();
     const context = {
@@ -369,7 +372,7 @@ describe("exec approval handlers", () => {
       },
       hasExecApprovalClients: () => true,
     };
-    return { handlers, broadcasts, respond, context };
+    return { handlers, broadcasts, respond, context, appendSystemEntry };
   }
 
   function createForwardingExecApprovalFixture() {
@@ -379,7 +382,10 @@ describe("exec approval handlers", () => {
       handleResolved: vi.fn(async () => {}),
       stop: vi.fn(),
     };
-    const handlers = createExecApprovalHandlers(manager, { forwarder });
+    const handlers = createExecApprovalHandlers(manager, {
+      forwarder,
+      appendSystemEntry: appendSystemEntryNoop,
+    });
     const respond = vi.fn();
     const context = {
       broadcast: (_event: string, _payload: unknown) => {},
@@ -452,13 +458,18 @@ describe("exec approval handlers", () => {
   });
 
   it("broadcasts request + resolve", async () => {
-    const { handlers, broadcasts, respond, context } = createExecApprovalFixture();
+    const { handlers, broadcasts, respond, context, appendSystemEntry } =
+      createExecApprovalFixture();
 
     const requestPromise = requestExecApproval({
       handlers,
       respond,
       context,
-      params: { twoPhase: true },
+      params: {
+        twoPhase: true,
+        agentId: "main",
+        sessionKey: "agent:main:main",
+      },
     });
 
     const requested = broadcasts.find((entry) => entry.event === "exec.approval.requested");
@@ -469,6 +480,38 @@ describe("exec approval handlers", () => {
     expect(respond).toHaveBeenCalledWith(
       true,
       expect.objectContaining({ status: "accepted", id }),
+      undefined,
+    );
+    expect(appendSystemEntry).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: "exec-approval",
+        data: expect.objectContaining({
+          event: "requested",
+          approvalId: id,
+          command: expect.stringContaining("echo"),
+        }),
+      }),
+    );
+
+    const listRespond = vi.fn();
+    handlers["exec.approval.list"]({
+      params: {},
+      respond: listRespond as unknown as ExecApprovalListArgs["respond"],
+      context: toExecApprovalRequestContext(context),
+      client: null,
+      req: { id: "req-list", type: "req", method: "exec.approval.list" },
+      isWebchatConnect: execApprovalNoop,
+    });
+    expect(listRespond).toHaveBeenCalledWith(
+      true,
+      {
+        approvals: [
+          expect.objectContaining({
+            id,
+            request: expect.objectContaining({ command: expect.stringContaining("echo") }),
+          }),
+        ],
+      },
       undefined,
     );
 
@@ -489,6 +532,16 @@ describe("exec approval handlers", () => {
       undefined,
     );
     expect(broadcasts.some((entry) => entry.event === "exec.approval.resolved")).toBe(true);
+    expect(appendSystemEntry).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: "exec-approval",
+        data: expect.objectContaining({
+          event: "resolved",
+          approvalId: id,
+          decision: "allow-once",
+        }),
+      }),
+    );
   });
 
   it("does not reuse a resolved exact id as a prefix for another pending approval", () => {
@@ -656,7 +709,9 @@ describe("exec approval handlers", () => {
 
   it("accepts resolve during broadcast", async () => {
     const manager = new ExecApprovalManager();
-    const handlers = createExecApprovalHandlers(manager);
+    const handlers = createExecApprovalHandlers(manager, {
+      appendSystemEntry: appendSystemEntryNoop,
+    });
     const respond = vi.fn();
     const resolveRespond = vi.fn();
 
@@ -726,7 +781,9 @@ describe("exec approval handlers", () => {
 
   it("accepts unique short approval id prefixes", async () => {
     const manager = new ExecApprovalManager();
-    const handlers = createExecApprovalHandlers(manager);
+    const handlers = createExecApprovalHandlers(manager, {
+      appendSystemEntry: appendSystemEntryNoop,
+    });
     const respond = vi.fn();
     const context = {
       broadcast: (_event: string, _payload: unknown) => {},
@@ -748,7 +805,9 @@ describe("exec approval handlers", () => {
 
   it("rejects ambiguous short approval id prefixes", async () => {
     const manager = new ExecApprovalManager();
-    const handlers = createExecApprovalHandlers(manager);
+    const handlers = createExecApprovalHandlers(manager, {
+      appendSystemEntry: appendSystemEntryNoop,
+    });
     const respond = vi.fn();
     const context = {
       broadcast: (_event: string, _payload: unknown) => {},
@@ -800,7 +859,9 @@ describe("exec approval handlers", () => {
 
   it("resolves only the targeted approval id when multiple requests are pending", async () => {
     const manager = new ExecApprovalManager();
-    const handlers = createExecApprovalHandlers(manager);
+    const handlers = createExecApprovalHandlers(manager, {
+      appendSystemEntry: appendSystemEntryNoop,
+    });
     const context = {
       broadcast: (_event: string, _payload: unknown) => {},
       hasExecApprovalClients: () => true,

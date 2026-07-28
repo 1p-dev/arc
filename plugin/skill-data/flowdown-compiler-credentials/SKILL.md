@@ -46,7 +46,7 @@ Parallel calls through the same binding are safe. The runtime admits them throug
 
 New artifacts use `rt.credentials`. `rt.vault` remains the compatibility alias for already-built safe artifacts.
 
-If the exact binding is missing, stale, file-based or needs an unsupported protocol, stop the compile and return it to the build chat via `heal-vault-migration`. Plaintext fallback is disabled. Dormant integrations are not migrated merely because a template mentions them.
+If the automatic broker binding is missing, stale, file-based or needs an unsupported protocol, stop the compile and return it to the build chat via `heal-vault-migration`. Plaintext fallback is disabled. Dormant integrations are not migrated merely because a template mentions them.
 
 Compilation-time setup commands are ordinary agent exec operations: use `easy-vault` with literal `vault:{item-id}` references. Generated artefacts do not inherit that exec bridge and must keep using `rt.credentials`.
 

@@ -1,15 +1,32 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
-import { Bell, ExternalLink, FolderKanban, MessageSquare, MessageSquarePlus, Volume2, VolumeX, X, Send } from "lucide-react";
+import {
+  Bell,
+  ExternalLink,
+  FolderKanban,
+  MessageSquare,
+  MessageSquarePlus,
+  Play,
+  Terminal,
+  Volume2,
+  VolumeX,
+  X,
+  Send,
+} from "lucide-react";
 import { Popover, PopoverTrigger, PopoverContent } from "@/components/ui/popover";
 import { Switch } from "@/components/ui/switch";
-import { useJobsApi, useOperatorInbox, useOperatorRequests, type MailboxAlert, type OperatorRequest, type Run } from "@/gateway/jobsApi";
-import { useGateway } from "@/gateway/hooks";
 import {
-  createChatKickoffSessionKey,
-  navigateToChatKickoff,
-} from "@/lib/chatKickoff";
+  useJobsApi,
+  useOperatorInbox,
+  useOperatorRequests,
+  type MailboxAlert,
+  type OperatorRequest,
+  type Run,
+} from "@/gateway/jobsApi";
+import { useGateway } from "@/gateway/hooks";
+import { useExecApprovals } from "@/gateway/execApprovals";
+import { createChatKickoffSessionKey, navigateToChatKickoff } from "@/lib/chatKickoff";
 import { cn } from "@/lib/utils";
 import { HEADER_POPOVER_SIDE_OFFSET } from "@/lib/header-popover";
 import { groupNotificationsByProject } from "@/lib/notification-groups";
@@ -150,10 +167,10 @@ async function playAlertSound(tone: AlertTone = "negative"): Promise<void> {
   if (tone === "positive") {
     // Rising perfect fourth, bright triangle — completion / good news.
     makeTone(now, 880, 1100, "triangle", 0.16);
-    makeTone(now + 0.16, 1175, 1320, "triangle", 0.20);
+    makeTone(now + 0.16, 1175, 1320, "triangle", 0.2);
   } else {
     // Falling minor third, square wave — failure / needs attention.
-    makeTone(now, 494, 392, "square", 0.20);
+    makeTone(now, 494, 392, "square", 0.2);
     makeTone(now + 0.22, 392, 330, "square", 0.24);
   }
 }
@@ -175,7 +192,11 @@ export default function OperatorInbox() {
   const { openWithPrompt } = useSiteAssist();
   const { projects, selectedProjectId } = useProject();
   const api = useJobsApi();
-  const { messages, markRead: rawMarkRead, markAllRead: rawMarkAllRead } = useOperatorInbox({
+  const {
+    messages,
+    markRead: rawMarkRead,
+    markAllRead: rawMarkAllRead,
+  } = useOperatorInbox({
     includeRead: true,
     onlyInputNeeded: false,
     toOperatorOnly: true,
@@ -191,6 +212,11 @@ export default function OperatorInbox() {
     finaliseAction,
     releaseAction,
   } = useOperatorRequests({ status: "pending", limit: 50 });
+  const {
+    approvals: execApprovals,
+    resolvingId: resolvingExecApprovalId,
+    resolve: resolveExecApproval,
+  } = useExecApprovals();
   const [replyDrafts, setReplyDrafts] = useState<Record<string, string>>({});
   const [sendingReplyId, setSendingReplyId] = useState<string | null>(null);
   // Tracked separately so reply and Site Assist requests ring the negative cue
@@ -198,6 +224,7 @@ export default function OperatorInbox() {
   const prevReplyCountRef = useRef(0);
   const prevNudgeCountRef = useRef(0);
   const prevSiteAssistCountRef = useRef(0);
+  const prevExecApprovalCountRef = useRef(0);
 
   const markRead = useCallback(
     (ids: string[]) => {
@@ -238,12 +265,10 @@ export default function OperatorInbox() {
   );
   // Pending requests split by intent: reply requests and Site Assist repairs
   // are negative/red; open-chat nudges are positive/green.
-  const replyRequests = pendingRequests.filter(
-    (r) => !isOpenChatNudge(r) && !isSiteAssistNudge(r),
-  );
+  const replyRequests = pendingRequests.filter((r) => !isOpenChatNudge(r) && !isSiteAssistNudge(r));
   const nudgeRequests = pendingRequests.filter(isOpenChatNudge);
   const siteAssistRequests = pendingRequests.filter(isSiteAssistNudge);
-  const effectiveUnread = activeMessages.length + pendingRequests.length;
+  const effectiveUnread = activeMessages.length + pendingRequests.length + execApprovals.length;
   const notificationGroups = useMemo(
     () => groupNotificationsByProject(pendingRequests, messages, projects),
     [messages, pendingRequests, projects],
@@ -272,7 +297,10 @@ export default function OperatorInbox() {
   const positiveUnreadCount =
     activeMessages.length - negativeUnreadMessages.length + nudgeRequests.length;
   const negativeUnread =
-    negativeUnreadMessages.length + replyRequests.length + siteAssistRequests.length;
+    negativeUnreadMessages.length +
+    replyRequests.length +
+    siteAssistRequests.length +
+    execApprovals.length;
 
   useEffect(() => {
     const nextKnown = new Set(activeMessages.map((msg) => msg.id));
@@ -322,13 +350,15 @@ export default function OperatorInbox() {
         void playAlertSound(grewReply || grewSiteAssist ? "negative" : "positive");
       }
     }
-  }, [
-    replyRequests.length,
-    nudgeRequests.length,
-    siteAssistRequests.length,
-    open,
-    soundEnabled,
-  ]);
+  }, [replyRequests.length, nudgeRequests.length, siteAssistRequests.length, open, soundEnabled]);
+
+  useEffect(() => {
+    const previous = prevExecApprovalCountRef.current;
+    prevExecApprovalCountRef.current = execApprovals.length;
+    if (execApprovals.length <= previous) return;
+    if (!open) setHasFreshUnread(true);
+    if (soundEnabled) void playAlertSound("negative");
+  }, [execApprovals.length, open, soundEnabled]);
 
   const submitReply = useCallback(
     async (request: OperatorRequest) => {
@@ -394,7 +424,7 @@ export default function OperatorInbox() {
         .find((key): key is string => Boolean(key));
 
       const bestRun = [...detail.runs]
-        .sort((a, b) => (runPriority[b.status] - runPriority[a.status]) || b.order - a.order)
+        .sort((a, b) => runPriority[b.status] - runPriority[a.status] || b.order - a.order)
         .find((run) => Boolean(run.coordinatorSessionKey));
 
       const sessionFromRuns = bestRun?.coordinatorSessionKey;
@@ -438,7 +468,7 @@ export default function OperatorInbox() {
         : undefined;
 
       const bestRun = [...detail.runs]
-        .sort((a, b) => (runPriority[b.status] - runPriority[a.status]) || b.order - a.order)
+        .sort((a, b) => runPriority[b.status] - runPriority[a.status] || b.order - a.order)
         .find((run) => Boolean(run.coordinatorSessionKey));
 
       const resolved =
@@ -463,18 +493,12 @@ export default function OperatorInbox() {
         const sessionKey = await resolveRequestSessionKey(req);
         setOpen(false);
         if (sessionKey) {
-          navigateInProject(
-            `/chat/${sessionKey.replaceAll(":", "/")}`,
-            req.projectId,
-          );
+          navigateInProject(`/chat/${sessionKey.replaceAll(":", "/")}`, req.projectId);
           return;
         }
 
         if (req.source.kind === "job" && typeof req.source.jobId === "string") {
-          navigateInProject(
-            `/jobs/${encodeURIComponent(req.source.jobId)}/team`,
-            req.projectId,
-          );
+          navigateInProject(`/jobs/${encodeURIComponent(req.source.jobId)}/team`, req.projectId);
         } else {
           navigate("/activity");
         }
@@ -517,9 +541,7 @@ export default function OperatorInbox() {
         if (claimToken && !finalised) {
           await releaseAction(req.id, claimToken).catch(() => {});
         }
-        toast.error(
-          error instanceof Error ? error.message : "Could not start the Project review.",
-        );
+        toast.error(error instanceof Error ? error.message : "Could not start the Project review.");
       } finally {
         setOpeningRequestId(null);
       }
@@ -555,20 +577,12 @@ export default function OperatorInbox() {
         if (claimToken && !finalised) {
           await releaseAction(req.id, claimToken).catch(() => {});
         }
-        toast.error(
-          error instanceof Error ? error.message : "Could not open Easy Support.",
-        );
+        toast.error(error instanceof Error ? error.message : "Could not open Easy Support.");
       } finally {
         setOpeningRequestId(null);
       }
     },
-    [
-      claimAction,
-      finaliseAction,
-      openWithPrompt,
-      openingRequestId,
-      releaseAction,
-    ],
+    [claimAction, finaliseAction, openWithPrompt, openingRequestId, releaseAction],
   );
 
   const openPathNudge = useCallback(
@@ -614,15 +628,9 @@ export default function OperatorInbox() {
         const sessionKey = await resolveSessionKey(msg);
         setOpen(false);
         if (sessionKey) {
-          navigateInProject(
-            `/chat/${sessionKey.replaceAll(":", "/")}`,
-            msg.projectId,
-          );
+          navigateInProject(`/chat/${sessionKey.replaceAll(":", "/")}`, msg.projectId);
         } else {
-          navigateInProject(
-            `/jobs/${encodeURIComponent(msg.jobId)}/team`,
-            msg.projectId,
-          );
+          navigateInProject(`/jobs/${encodeURIComponent(msg.jobId)}/team`, msg.projectId);
         }
       } finally {
         setOpeningMessageId(null);
@@ -654,8 +662,8 @@ export default function OperatorInbox() {
             showFailed
               ? "border border-destructive bg-destructive text-destructive-foreground shadow-sm hover:bg-destructive/90"
               : showDone
-              ? "border border-[hsl(var(--status-done))] bg-[hsl(var(--status-done))] text-white shadow-sm hover:bg-[hsl(var(--status-done))]/90"
-              : "topbar-frost",
+                ? "border border-[hsl(var(--status-done))] bg-[hsl(var(--status-done))] text-white shadow-sm hover:bg-[hsl(var(--status-done))]/90"
+                : "topbar-frost",
             // Selected state: white chip + black glyph, with a caret beneath
             // pointing to the panel squared up under the header.
             "data-[state=open]:bg-white data-[state=open]:text-black data-[state=open]:border-white",
@@ -665,15 +673,15 @@ export default function OperatorInbox() {
             showFailed
               ? `Needs attention (${negativeUnread} alerts)`
               : showDone
-              ? `Tasks complete (${positiveUnreadCount})`
-              : "Operator alerts"
+                ? `Tasks complete (${positiveUnreadCount})`
+                : "Operator alerts"
           }
           title={
             showFailed
               ? "Needs attention — click to review"
               : showDone
-              ? "Tasks complete — click to dismiss"
-              : "Operator alerts"
+                ? "Tasks complete — click to dismiss"
+                : "Operator alerts"
           }
         >
           <Bell
@@ -682,12 +690,12 @@ export default function OperatorInbox() {
               showFailed
                 ? "text-destructive-foreground"
                 : showDone
-                ? "text-white"
-                // Neutral state: inherit the frost's colour so the operator's
-                // manual `topbarIconColor` override (or the auto-contrast
-                // foreground) reaches the icon. Using `text-muted-foreground`
-                // here ignored the override entirely.
-                : undefined,
+                  ? "text-white"
+                  : // Neutral state: inherit the frost's colour so the operator's
+                    // manual `topbarIconColor` override (or the auto-contrast
+                    // foreground) reaches the icon. Using `text-muted-foreground`
+                    // here ignored the override entirely.
+                    undefined,
               // Selected (popover open): force black on the white chip,
               // overriding the failure/done glyph colours above.
               "group-data-[state=open]:text-black",
@@ -724,7 +732,7 @@ export default function OperatorInbox() {
       >
         <div className="flex items-center justify-between px-4 py-3 border-b border-border">
           <span className="text-sm font-semibold text-foreground">Operator Alerts</span>
-          {effectiveUnread > 0 && (
+          {activeMessages.length + pendingRequests.length > 0 && (
             <button
               onClick={() => {
                 // "Mark all read" should map to the operator's mental model:
@@ -745,13 +753,109 @@ export default function OperatorInbox() {
         </div>
         <div className="flex items-center justify-between px-4 py-2.5 border-b border-border bg-muted/20">
           <div className="flex items-center gap-2">
-            {soundEnabled ? <Volume2 className="w-3.5 h-3.5 text-muted-foreground" /> : <VolumeX className="w-3.5 h-3.5 text-muted-foreground" />}
+            {soundEnabled ? (
+              <Volume2 className="w-3.5 h-3.5 text-muted-foreground" />
+            ) : (
+              <VolumeX className="w-3.5 h-3.5 text-muted-foreground" />
+            )}
             <span className="text-xs text-foreground">Sound alerts</span>
           </div>
-          <Switch checked={soundEnabled} onCheckedChange={(checked) => setSoundEnabled(Boolean(checked))} aria-label="Toggle alert sound" />
+          <Switch
+            checked={soundEnabled}
+            onCheckedChange={(checked) => setSoundEnabled(Boolean(checked))}
+            aria-label="Toggle alert sound"
+          />
         </div>
         <div className="h-[min(22rem,calc(100vh-14rem))] overflow-y-auto">
-          {notificationGroups.length === 0 ? (
+          {execApprovals.length > 0 ? (
+            <section className="border-b border-border">
+              <div className="sticky top-0 z-10 flex items-center gap-2 border-b border-border bg-muted/90 px-4 py-1.5 backdrop-blur-sm">
+                <Terminal className="h-3.5 w-3.5 text-destructive" />
+                <span className="flex-1 text-xs font-semibold text-foreground">
+                  Command approvals
+                </span>
+                <span className="text-[10px] tabular-nums text-muted-foreground">
+                  {execApprovals.length}
+                </span>
+              </div>
+              {execApprovals.map((approval) => {
+                const command =
+                  approval.request.commandPreview?.trim() || approval.request.command.trim();
+                const resolving = resolvingExecApprovalId === approval.id;
+                const sessionKey = approval.request.sessionKey?.trim();
+                return (
+                  <div
+                    key={approval.id}
+                    className="border-b border-border/50 bg-destructive/5 px-4 py-3"
+                  >
+                    <div className="flex items-start gap-2">
+                      <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-destructive" />
+                      <div className="min-w-0 flex-1">
+                        <p className="text-xs font-semibold text-foreground">
+                          {approval.request.agentId
+                            ? `${approval.request.agentId} wants to run a command`
+                            : "A command needs approval"}
+                        </p>
+                        <p className="mt-1 max-h-16 overflow-hidden whitespace-pre-wrap break-all rounded bg-muted/60 px-2 py-1 font-mono text-[11px] text-foreground/80">
+                          {command}
+                        </p>
+                        <p className="mt-1 text-[11px] text-muted-foreground">
+                          {timeAgo(new Date(approval.createdAtMs).toISOString())}
+                        </p>
+                        <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                          <button
+                            type="button"
+                            disabled={resolving}
+                            onClick={() => {
+                              void resolveExecApproval(approval.id, "allow-once").then((ok) => {
+                                if (!ok)
+                                  toast.error(
+                                    "This command approval expired or could not be saved.",
+                                  );
+                              });
+                            }}
+                            className="inline-flex items-center gap-1 rounded-xl bg-primary px-2.5 py-1 text-[11px] font-medium text-primary-foreground transition-colors hover:bg-primary/90 disabled:opacity-50"
+                          >
+                            <Play className="h-3 w-3" />
+                            Run
+                          </button>
+                          <button
+                            type="button"
+                            disabled={resolving}
+                            onClick={() => {
+                              void resolveExecApproval(approval.id, "deny").then((ok) => {
+                                if (!ok)
+                                  toast.error(
+                                    "This command approval expired or could not be saved.",
+                                  );
+                              });
+                            }}
+                            className="rounded-xl border border-border bg-card px-2.5 py-1 text-[11px] font-medium text-foreground transition-colors hover:bg-accent disabled:opacity-50"
+                          >
+                            Deny
+                          </button>
+                          {sessionKey ? (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setOpen(false);
+                                navigateInProject(`/chat/${sessionKey.replaceAll(":", "/")}`);
+                              }}
+                              className="inline-flex items-center gap-1 rounded-xl px-2 py-1 text-[11px] text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                            >
+                              <ExternalLink className="h-3 w-3" />
+                              Open chat
+                            </button>
+                          ) : null}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </section>
+          ) : null}
+          {notificationGroups.length === 0 && execApprovals.length === 0 ? (
             <p className="text-xs text-muted-foreground text-center py-8">No alerts</p>
           ) : (
             notificationGroups.map((group) => (
@@ -815,170 +919,214 @@ export default function OperatorInbox() {
                           </div>
                         );
                       }
-                if (isOpenPathNudge(req)) {
-                  const action = req.action!;
-                  return (
-                    <div key={req.id} className="border-b border-border/50 bg-destructive/5 px-4 py-3">
-                      <div className="flex items-start gap-2">
-                        <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-destructive" />
-                        <div className="min-w-0 flex-1">
-                          <p className="mb-0.5 whitespace-pre-wrap break-words text-xs font-semibold text-foreground">
-                            {req.question}
-                          </p>
-                          <p className="text-[11px] text-muted-foreground">
-                            {req.source.kind} · {timeAgo(req.createdAt)}
-                          </p>
-                          <button
-                            type="button"
-                            onClick={() => { void openPathNudge(req); }}
-                            disabled={openingRequestId === req.id}
-                            className="mt-1.5 inline-flex items-center gap-1 rounded-xl border border-destructive/40 bg-destructive/10 px-2.5 py-1 text-[11px] font-medium text-foreground transition-colors hover:bg-destructive/20 disabled:opacity-50"
+                      if (isOpenPathNudge(req)) {
+                        const action = req.action!;
+                        return (
+                          <div
+                            key={req.id}
+                            className="border-b border-border/50 bg-destructive/5 px-4 py-3"
                           >
-                            <ExternalLink className="h-3 w-3" />
-                            {action.label || "Open"}
-                          </button>
-                        </div>
-                        <button
-                          onClick={() => { void cancelRequest(req.id); }}
-                          className="shrink-0 rounded p-0.5 transition-colors hover:bg-muted"
-                          title="Dismiss"
+                            <div className="flex items-start gap-2">
+                              <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-destructive" />
+                              <div className="min-w-0 flex-1">
+                                <p className="mb-0.5 whitespace-pre-wrap break-words text-xs font-semibold text-foreground">
+                                  {req.question}
+                                </p>
+                                <p className="text-[11px] text-muted-foreground">
+                                  {req.source.kind} · {timeAgo(req.createdAt)}
+                                </p>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    void openPathNudge(req);
+                                  }}
+                                  disabled={openingRequestId === req.id}
+                                  className="mt-1.5 inline-flex items-center gap-1 rounded-xl border border-destructive/40 bg-destructive/10 px-2.5 py-1 text-[11px] font-medium text-foreground transition-colors hover:bg-destructive/20 disabled:opacity-50"
+                                >
+                                  <ExternalLink className="h-3 w-3" />
+                                  {action.label || "Open"}
+                                </button>
+                              </div>
+                              <button
+                                onClick={() => {
+                                  void cancelRequest(req.id);
+                                }}
+                                className="shrink-0 rounded p-0.5 transition-colors hover:bg-muted"
+                                title="Dismiss"
+                              >
+                                <X className="h-3 w-3 text-muted-foreground" />
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      }
+                      // Open-chat nudge: a one-click "open a chat and start this
+                      // prompt" card (green/positive), no reply box.
+                      if (isOpenChatNudge(req)) {
+                        const action = req.action!;
+                        return (
+                          <div
+                            key={req.id}
+                            className="px-4 py-3 border-b border-border/50 bg-[hsl(var(--status-done))]/5"
+                          >
+                            <div className="flex items-start gap-2">
+                              <span className="w-1.5 h-1.5 rounded-full bg-[hsl(var(--status-done))] shrink-0 mt-1.5" />
+                              <div className="flex-1 min-w-0">
+                                <p className="text-xs font-semibold text-foreground mb-0.5 whitespace-pre-wrap break-words">
+                                  {req.question}
+                                </p>
+                                <p className="text-[11px] text-muted-foreground">
+                                  {req.source.kind} · {timeAgo(req.createdAt)}
+                                </p>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    openChatNudge(req);
+                                  }}
+                                  disabled={openingRequestId === req.id}
+                                  className="mt-1.5 inline-flex items-center gap-1 rounded-xl border border-[hsl(var(--status-done))]/40 bg-[hsl(var(--status-done))]/10 px-2.5 py-1 text-[11px] font-medium text-foreground transition-colors hover:bg-[hsl(var(--status-done))]/20 disabled:opacity-50"
+                                  title="Open a chat and start this prompt"
+                                >
+                                  <MessageSquarePlus className="h-3 w-3" />
+                                  {action.label || "Open chat"}
+                                </button>
+                              </div>
+                              <button
+                                onClick={() => {
+                                  void cancelRequest(req.id);
+                                }}
+                                className="shrink-0 p-0.5 rounded hover:bg-muted transition-colors"
+                                title="Dismiss"
+                              >
+                                <X className="w-3 h-3 text-muted-foreground" />
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      }
+                      const draft = replyDrafts[req.id] ?? "";
+                      const sending = sendingReplyId === req.id;
+                      return (
+                        <div
+                          key={req.id}
+                          className="px-4 py-3 border-b border-border/50 bg-destructive/5"
                         >
-                          <X className="h-3 w-3 text-muted-foreground" />
-                        </button>
-                      </div>
-                    </div>
-                  );
-                }
-                // Open-chat nudge: a one-click "open a chat and start this
-                // prompt" card (green/positive), no reply box.
-                if (isOpenChatNudge(req)) {
-                  const action = req.action!;
-                  return (
-                    <div key={req.id} className="px-4 py-3 border-b border-border/50 bg-[hsl(var(--status-done))]/5">
-                      <div className="flex items-start gap-2">
-                        <span className="w-1.5 h-1.5 rounded-full bg-[hsl(var(--status-done))] shrink-0 mt-1.5" />
-                        <div className="flex-1 min-w-0">
-                          <p className="text-xs font-semibold text-foreground mb-0.5 whitespace-pre-wrap break-words">
-                            {req.question}
-                          </p>
-                          <p className="text-[11px] text-muted-foreground">
-                            {req.source.kind} · {timeAgo(req.createdAt)}
-                          </p>
-                          <button
-                            type="button"
-                            onClick={() => { openChatNudge(req); }}
-                            disabled={openingRequestId === req.id}
-                            className="mt-1.5 inline-flex items-center gap-1 rounded-xl border border-[hsl(var(--status-done))]/40 bg-[hsl(var(--status-done))]/10 px-2.5 py-1 text-[11px] font-medium text-foreground transition-colors hover:bg-[hsl(var(--status-done))]/20 disabled:opacity-50"
-                            title="Open a chat and start this prompt"
-                          >
-                            <MessageSquarePlus className="h-3 w-3" />
-                            {action.label || "Open chat"}
-                          </button>
+                          <div className="flex items-start gap-2 mb-2">
+                            <span className="w-1.5 h-1.5 rounded-full bg-destructive shrink-0 mt-1.5" />
+                            <div className="flex-1 min-w-0">
+                              <p className="text-xs font-semibold text-foreground mb-0.5 whitespace-pre-wrap break-words">
+                                {req.question}
+                              </p>
+                              <p className="text-[11px] text-muted-foreground">
+                                {req.source.kind} · {timeAgo(req.createdAt)}
+                                {req.channels.length > 0 && ` · sent to ${req.channels.join(", ")}`}
+                              </p>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  void openOperatorRequestContext(req);
+                                }}
+                                disabled={openingRequestId === req.id}
+                                className="mt-1 inline-flex items-center gap-1 rounded-xl border border-border bg-card px-2 py-1 text-[11px] text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:opacity-50"
+                                title="Open the chat or job this request came from"
+                              >
+                                <ExternalLink className="h-3 w-3" />
+                                Open source
+                              </button>
+                            </div>
+                            <button
+                              onClick={() => {
+                                void cancelRequest(req.id);
+                              }}
+                              className="shrink-0 p-0.5 rounded hover:bg-muted transition-colors"
+                              title="Dismiss"
+                            >
+                              <X className="w-3 h-3 text-muted-foreground" />
+                            </button>
+                          </div>
+                          <div className="flex items-center gap-1.5">
+                            <input
+                              type="text"
+                              value={draft}
+                              onChange={(e) =>
+                                setReplyDrafts((prev) => ({ ...prev, [req.id]: e.target.value }))
+                              }
+                              onKeyDown={(e) => {
+                                if (e.key === "Enter" && !e.shiftKey) {
+                                  e.preventDefault();
+                                  void submitReply(req);
+                                }
+                              }}
+                              placeholder="Type your reply..."
+                              className="flex-1 rounded-xl border border-border bg-card px-2 py-1 text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-primary/40"
+                              disabled={sending}
+                            />
+                            <button
+                              onClick={() => {
+                                void submitReply(req);
+                              }}
+                              disabled={sending || !draft.trim()}
+                              className="shrink-0 inline-flex items-center justify-center rounded-full bg-primary text-primary-foreground px-2 py-1 text-xs disabled:opacity-50 hover:bg-primary/90 transition-colors"
+                              title="Send reply"
+                            >
+                              <Send className="w-3 h-3" />
+                            </button>
+                          </div>
                         </div>
+                      );
+                    })}
+                  </div>
+                ) : null}
+                {group.messages.map((msg) => {
+                  const isRead = msg.readBy.length > 0;
+                  return (
+                    <div
+                      key={msg.id}
+                      role="button"
+                      tabIndex={0}
+                      onClick={() => {
+                        void openAlertChat(msg);
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" || e.key === " ") {
+                          e.preventDefault();
+                          void openAlertChat(msg);
+                        }
+                      }}
+                      className={cn(
+                        "flex items-center gap-2 px-4 py-1.5 border-b border-border cursor-pointer transition-colors",
+                        openingMessageId === msg.id ? "bg-accent" : "hover:bg-muted/40",
+                        isRead && "opacity-50",
+                      )}
+                    >
+                      {!isRead && (
+                        <span className="w-1.5 h-1.5 rounded-full bg-destructive shrink-0" />
+                      )}
+                      <p
+                        className={cn(
+                          "text-xs truncate flex-1",
+                          isRead ? "text-muted-foreground" : "text-foreground",
+                        )}
+                      >
+                        {msg.subject || msg.bodyPreview}
+                      </p>
+                      <span className="text-[11px] text-muted-foreground shrink-0">
+                        {timeAgo(msg.sentAt)}
+                      </span>
+                      {!isRead && (
                         <button
-                          onClick={() => { void cancelRequest(req.id); }}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            void markRead([msg.id]);
+                          }}
                           className="shrink-0 p-0.5 rounded hover:bg-muted transition-colors"
                           title="Dismiss"
                         >
                           <X className="w-3 h-3 text-muted-foreground" />
                         </button>
-                      </div>
+                      )}
                     </div>
                   );
-                }
-                const draft = replyDrafts[req.id] ?? "";
-                const sending = sendingReplyId === req.id;
-                return (
-                  <div key={req.id} className="px-4 py-3 border-b border-border/50 bg-destructive/5">
-                    <div className="flex items-start gap-2 mb-2">
-                      <span className="w-1.5 h-1.5 rounded-full bg-destructive shrink-0 mt-1.5" />
-                      <div className="flex-1 min-w-0">
-                        <p className="text-xs font-semibold text-foreground mb-0.5 whitespace-pre-wrap break-words">
-                          {req.question}
-                        </p>
-                        <p className="text-[11px] text-muted-foreground">
-                          {req.source.kind} · {timeAgo(req.createdAt)}
-                          {req.channels.length > 0 && ` · sent to ${req.channels.join(", ")}`}
-                        </p>
-                        <button
-                          type="button"
-                          onClick={() => { void openOperatorRequestContext(req); }}
-                          disabled={openingRequestId === req.id}
-                          className="mt-1 inline-flex items-center gap-1 rounded-xl border border-border bg-card px-2 py-1 text-[11px] text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:opacity-50"
-                          title="Open the chat or job this request came from"
-                        >
-                          <ExternalLink className="h-3 w-3" />
-                          Open source
-                        </button>
-                      </div>
-                      <button
-                        onClick={() => { void cancelRequest(req.id); }}
-                        className="shrink-0 p-0.5 rounded hover:bg-muted transition-colors"
-                        title="Dismiss"
-                      >
-                        <X className="w-3 h-3 text-muted-foreground" />
-                      </button>
-                    </div>
-                    <div className="flex items-center gap-1.5">
-                      <input
-                        type="text"
-                        value={draft}
-                        onChange={(e) => setReplyDrafts((prev) => ({ ...prev, [req.id]: e.target.value }))}
-                        onKeyDown={(e) => {
-                          if (e.key === "Enter" && !e.shiftKey) {
-                            e.preventDefault();
-                            void submitReply(req);
-                          }
-                        }}
-                        placeholder="Type your reply..."
-                        className="flex-1 rounded-xl border border-border bg-card px-2 py-1 text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-primary/40"
-                        disabled={sending}
-                      />
-                      <button
-                        onClick={() => { void submitReply(req); }}
-                        disabled={sending || !draft.trim()}
-                        className="shrink-0 inline-flex items-center justify-center rounded-full bg-primary text-primary-foreground px-2 py-1 text-xs disabled:opacity-50 hover:bg-primary/90 transition-colors"
-                        title="Send reply"
-                      >
-                        <Send className="w-3 h-3" />
-                      </button>
-                    </div>
-                  </div>
-                );
-                    })}
-                  </div>
-                ) : null}
-                {group.messages.map((msg) => {
-              const isRead = msg.readBy.length > 0;
-              return (
-              <div
-                key={msg.id}
-                role="button"
-                tabIndex={0}
-                onClick={() => { void openAlertChat(msg); }}
-                onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); void openAlertChat(msg); } }}
-                className={cn(
-                  "flex items-center gap-2 px-4 py-1.5 border-b border-border cursor-pointer transition-colors",
-                  openingMessageId === msg.id ? "bg-accent" : "hover:bg-muted/40",
-                  isRead && "opacity-50",
-                )}
-              >
-                {!isRead && <span className="w-1.5 h-1.5 rounded-full bg-destructive shrink-0" />}
-                <p className={cn("text-xs truncate flex-1", isRead ? "text-muted-foreground" : "text-foreground")}>
-                  {msg.subject || msg.bodyPreview}
-                </p>
-                <span className="text-[11px] text-muted-foreground shrink-0">{timeAgo(msg.sentAt)}</span>
-                {!isRead && (
-                  <button
-                    onClick={(e) => { e.stopPropagation(); void markRead([msg.id]); }}
-                    className="shrink-0 p-0.5 rounded hover:bg-muted transition-colors"
-                    title="Dismiss"
-                  >
-                    <X className="w-3 h-3 text-muted-foreground" />
-                  </button>
-                )}
-              </div>
-              );
                 })}
               </section>
             ))

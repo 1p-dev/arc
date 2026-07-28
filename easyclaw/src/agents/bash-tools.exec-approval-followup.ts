@@ -1,35 +1,85 @@
-import { callGatewayTool } from "./tools/gateway.js";
+import { createPluginRuntime } from "../plugins/runtime/index.js";
+import type { GatewayMessageChannel } from "../utils/message-channel.js";
+
+export type ExecApprovalFollowupResult =
+  | {
+      status: "completed";
+      output?: string;
+      exitCode?: number;
+      timedOut?: false;
+    }
+  | {
+      status: "failed";
+      reason: string;
+      output?: string;
+      exitCode?: number;
+      timedOut?: boolean;
+    }
+  | {
+      status: "denied";
+      reason: string;
+    };
 
 type ExecApprovalFollowupParams = {
   approvalId: string;
+  command: string;
+  host: "gateway" | "node";
   sessionKey?: string;
   turnSourceChannel?: string;
   turnSourceTo?: string;
   turnSourceAccountId?: string;
   turnSourceThreadId?: string | number;
-  resultText: string;
+  result: ExecApprovalFollowupResult;
 };
 
-export function buildExecApprovalFollowupPrompt(resultText: string): string {
-  return [
-    "An async command the user already approved has completed.",
-    "Do not run the command again.",
-    "",
-    "Exact completion details:",
-    resultText.trim(),
-    "",
-    "Reply to the user in a helpful way.",
-    "If it succeeded, share the relevant output.",
-    "If it failed, explain what went wrong.",
-  ].join("\n");
+function readableReason(reason: string): string {
+  return reason
+    .trim()
+    .replace(/^approval-/u, "")
+    .replaceAll("-", " ")
+    .replace(/\s+/gu, " ");
+}
+
+export function buildExecApprovalFollowupPrompt(params: {
+  command: string;
+  result: ExecApprovalFollowupResult;
+}): string {
+  const { command, result } = params;
+  const lines =
+    result.status === "completed"
+      ? [
+          "An approved command has finished. Do not run it again.",
+          `Command: ${command}`,
+          `Result: exited with code ${result.exitCode ?? 0}.`,
+        ]
+      : result.status === "denied"
+        ? [
+            "The command was not run. Do not run it without a new operator request.",
+            `Command: ${command}`,
+            `Reason: ${readableReason(result.reason)}.`,
+          ]
+        : [
+            "An approved command could not be completed. Do not retry it automatically.",
+            `Command: ${command}`,
+            result.timedOut
+              ? "Result: timed out."
+              : result.exitCode !== undefined
+                ? `Result: exited with code ${result.exitCode}.`
+                : `Reason: ${readableReason(result.reason)}.`,
+          ];
+  if ("output" in result && result.output?.trim()) {
+    lines.push("", "Command output:", result.output.trim());
+  }
+  lines.push("", "Briefly tell the operator what happened and include useful output.");
+  return lines.join("\n");
 }
 
 export async function sendExecApprovalFollowup(
   params: ExecApprovalFollowupParams,
 ): Promise<boolean> {
   const sessionKey = params.sessionKey?.trim();
-  const resultText = params.resultText.trim();
-  if (!sessionKey || !resultText) {
+  const command = params.command.trim();
+  if (!sessionKey || !command) {
     return false;
   }
 
@@ -40,22 +90,45 @@ export async function sendExecApprovalFollowup(
       ? String(params.turnSourceThreadId)
       : undefined;
 
-  await callGatewayTool(
-    "agent",
-    { timeoutMs: 60_000 },
-    {
-      sessionKey,
-      message: buildExecApprovalFollowupPrompt(resultText),
-      deliver: true,
-      bestEffortDeliver: true,
-      channel: channel && to ? channel : undefined,
-      to: channel && to ? to : undefined,
-      accountId: channel && to ? params.turnSourceAccountId?.trim() || undefined : undefined,
-      threadId: channel && to ? threadId : undefined,
-      idempotencyKey: `exec-approval-followup:${params.approvalId}`,
+  const result = params.result;
+  const event = result.status;
+  const runtime = createPluginRuntime({ allowGatewaySessionInputBinding: true });
+  await runtime.sessionInput.deliver({
+    sessionKey,
+    idempotencyKey: `exec-approval-followup:${params.approvalId}`,
+    steerMode: "defer",
+    input: {
+      kind: "system",
+      type: "exec-approval",
+      text: buildExecApprovalFollowupPrompt({ command, result }),
+      severity: result.status === "completed" ? "info" : "warn",
+      rollupKey: `exec-approval:${params.approvalId}`,
+      modelContextLimit: 1,
+      data: {
+        source: "exec-approval",
+        event,
+        approvalId: params.approvalId,
+        command,
+        host: params.host,
+        ...("reason" in result ? { reason: result.reason } : {}),
+        ...("exitCode" in result && result.exitCode !== undefined
+          ? { exitCode: result.exitCode }
+          : {}),
+        ...("timedOut" in result && result.timedOut ? { timedOut: true } : {}),
+      },
     },
-    { expectFinal: true },
-  );
+    delivery: {
+      deliver: true,
+      ...(channel && to
+        ? {
+            channel: channel as GatewayMessageChannel,
+            to,
+            accountId: params.turnSourceAccountId?.trim() || undefined,
+            threadId,
+          }
+        : {}),
+    },
+  });
 
   return true;
 }

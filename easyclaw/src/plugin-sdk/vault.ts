@@ -158,7 +158,5 @@ export type {
   VaultUseLimits,
   VaultUsePolicy,
   VaultUseProtocol,
-  VaultUseRequest,
-  VaultUseRequestStatus,
   VaultUseSession,
 } from "../vault/types.js";

@@ -10,6 +10,7 @@ import {
 } from "../../infra/system-run-approval-binding.js";
 import { resolveSystemRunApprovalRequestContext } from "../../infra/system-run-approval-context.js";
 import type { ExecApprovalManager } from "../exec-approval-manager.js";
+import { appendSystemEntryInSessionLane } from "../system-entry.js";
 import {
   ErrorCodes,
   errorShape,
@@ -21,9 +22,61 @@ import type { GatewayRequestHandlers } from "./types.js";
 
 export function createExecApprovalHandlers(
   manager: ExecApprovalManager,
-  opts?: { forwarder?: ExecApprovalForwarder },
+  opts?: {
+    forwarder?: ExecApprovalForwarder;
+    appendSystemEntry?: typeof appendSystemEntryInSessionLane;
+  },
 ): GatewayRequestHandlers {
+  const appendSystemEntry = opts?.appendSystemEntry ?? appendSystemEntryInSessionLane;
+  const queueSystemEntry = (
+    context: {
+      logGateway?: {
+        warn?: (message: string) => void;
+      };
+    },
+    params: Parameters<typeof appendSystemEntry>[0],
+  ): void => {
+    void appendSystemEntry(params)
+      .then((result) => {
+        if (!result.ok) {
+          context.logGateway?.warn?.(
+            `exec approvals: system entry skipped: ${result.error ?? "unknown error"}`,
+          );
+        }
+      })
+      .catch((error) => {
+        context.logGateway?.warn?.(`exec approvals: system entry failed: ${String(error)}`);
+      });
+  };
+
   return {
+    "exec.approval.list": ({ params, respond }) => {
+      if (
+        !params ||
+        typeof params !== "object" ||
+        Array.isArray(params) ||
+        Object.keys(params).length > 0
+      ) {
+        respond(
+          false,
+          undefined,
+          errorShape(ErrorCodes.INVALID_REQUEST, "exec.approval.list takes no parameters"),
+        );
+        return;
+      }
+      respond(
+        true,
+        {
+          approvals: manager.listPending().map((record) => ({
+            id: record.id,
+            request: record.request,
+            createdAtMs: record.createdAtMs,
+            expiresAtMs: record.expiresAtMs,
+          })),
+        },
+        undefined,
+      );
+    },
     "exec.approval.request": async ({ params, respond, context, client }) => {
       if (!validateExecApprovalRequestParams(params)) {
         respond(
@@ -183,6 +236,28 @@ export function createExecApprovalHandlers(
         },
         { dropIfSlow: true },
       );
+      if (effectiveSessionKey) {
+        const command = request.commandPreview || request.command;
+        queueSystemEntry(context, {
+          sessionKey: effectiveSessionKey,
+          type: "exec-approval",
+          text: `Command approval requested: ${command}`,
+          severity: "warn",
+          rollupKey: `exec-approval:${record.id}`,
+          modelContextLimit: 1,
+          data: {
+            source: "exec-approval",
+            event: "requested",
+            approvalId: record.id,
+            command,
+            cwd: request.cwd,
+            agentId: request.agentId,
+            host: request.host,
+            expiresAtMs: record.expiresAtMs,
+          },
+          idempotencyKey: `exec-approval:${record.id}:requested`,
+        });
+      }
       const hasExecApprovalClients = context.hasExecApprovalClients?.() ?? false;
       let forwarded = false;
       if (opts?.forwarder) {
@@ -331,6 +406,31 @@ export function createExecApprovalHandlers(
         { id: approvalId, decision, resolvedBy, ts: Date.now(), request: snapshot?.request },
         { dropIfSlow: true },
       );
+      const requestSnapshot = snapshot?.request;
+      const sessionKey = requestSnapshot?.sessionKey?.trim();
+      if (requestSnapshot && sessionKey) {
+        const command = requestSnapshot.commandPreview || requestSnapshot.command;
+        const approved = decision === "allow-once" || decision === "allow-always";
+        queueSystemEntry(context, {
+          sessionKey,
+          type: "exec-approval",
+          text: approved ? `Command approved: ${command}` : `Command denied: ${command}`,
+          severity: approved ? "info" : "warn",
+          rollupKey: `exec-approval:${approvalId}`,
+          modelContextLimit: 1,
+          data: {
+            source: "exec-approval",
+            event: "resolved",
+            approvalId,
+            decision,
+            command,
+            cwd: requestSnapshot.cwd,
+            agentId: requestSnapshot.agentId,
+            host: requestSnapshot.host,
+          },
+          idempotencyKey: `exec-approval:${approvalId}:resolved`,
+        });
+      }
       void opts?.forwarder
         ?.handleResolved({
           id: approvalId,

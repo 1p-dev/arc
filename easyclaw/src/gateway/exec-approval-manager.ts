@@ -152,6 +152,18 @@ export class ExecApprovalManager {
     return entry?.record ?? null;
   }
 
+  listPending(): ExecApprovalRecord[] {
+    const now = Date.now();
+    return [...this.pending.values()]
+      .map((entry) => entry.record)
+      .filter((record) => record.resolvedAtMs === undefined && record.expiresAtMs > now)
+      .sort((left, right) => left.createdAtMs - right.createdAtMs)
+      .map((record) => ({
+        ...record,
+        request: structuredClone(record.request),
+      }));
+  }
+
   consumeAllowOnce(recordId: string): boolean {
     const entry = this.pending.get(recordId);
     if (!entry) {

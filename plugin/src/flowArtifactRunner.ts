@@ -194,10 +194,9 @@ const UNAVAILABLE_CONNECTIONS_RUNTIME_MESSAGE =
 // Plugin register() runs in gateway-bound and hook-only contexts. Retain every
 // candidate process-wide so a later unavailable context cannot replace the
 // gateway facade used by accepted flows.
-const flowConnectionRuntimeStore: FlowConnectionRuntimeStore =
-  ((globalThis as any).__g1_flowConnectionRuntime ??= { candidates: [] });
-
-export class FlowConnectionApprovalRequiredError extends Error {}
+const flowConnectionRuntimeStore: FlowConnectionRuntimeStore = ((
+  globalThis as any
+).__g1_flowConnectionRuntime ??= { candidates: [] });
 
 export function configureFlowConnectionRuntime(runtime: FlowConnectionRuntime | undefined): void {
   if (!runtime) {
@@ -383,7 +382,8 @@ export function parseFlowVaultBindingDefinitions(value: unknown): FlowVaultBindi
     const connectionId = typeof connection?.id === "string" ? connection.id.trim() : "";
     const connectionAdapter =
       typeof connection?.adapter === "string" ? connection.adapter.trim().toLowerCase() : "";
-    const capability = typeof entry.capability === "string" ? entry.capability.trim().toLowerCase() : "";
+    const capability =
+      typeof entry.capability === "string" ? entry.capability.trim().toLowerCase() : "";
     const access =
       typeof entry.access === "string" ? entry.access.trim().toLowerCase() : entry.access;
     const bindingId = typeof entry.bindingId === "string" ? entry.bindingId.trim() : "";
@@ -467,11 +467,6 @@ export async function resolveFlowVaultBindingDefinition(params: {
       projectId: params.projectId,
     },
   });
-  if (prepared.status === "approval_required") {
-    throw new FlowConnectionApprovalRequiredError(
-      `Flowdown connection '${definition.name}' needs Vault approval request '${prepared.requestId}'. Approve it, then start the flow again.`,
-    );
-  }
   return {
     name: definition.name,
     bindingId: prepared.bindingId,
@@ -487,9 +482,12 @@ function readArtifactVaultBindings(artifact: FlowArtifactSpec): FlowVaultBinding
       return parseFlowVaultBindingDefinitions(JSON.parse(encoded));
     } catch (cause) {
       if (cause instanceof Error && cause.message.startsWith("Flowdown")) throw cause;
-      throw new Error("Flowdown vault binding metadata is invalid; recompile via heal-vault-migration", {
-        cause,
-      });
+      throw new Error(
+        "Flowdown vault binding metadata is invalid; recompile via heal-vault-migration",
+        {
+          cause,
+        },
+      );
     }
   }
   if (!artifact.cwd) return [];
@@ -502,9 +500,12 @@ function readArtifactVaultBindings(artifact: FlowArtifactSpec): FlowVaultBinding
     return parseFlowVaultBindingDefinitions(bindings);
   } catch (cause) {
     if (cause instanceof Error && cause.message.startsWith("Flowdown")) throw cause;
-    throw new Error("Flowdown manifest vault bindings are invalid; recompile via heal-vault-migration", {
-      cause,
-    });
+    throw new Error(
+      "Flowdown manifest vault bindings are invalid; recompile via heal-vault-migration",
+      {
+        cause,
+      },
+    );
   }
 }
 
@@ -799,7 +800,6 @@ async function openFlowVaultInvocation(params: {
     return invocation;
   } catch (cause) {
     await cleanup();
-    if (cause instanceof FlowConnectionApprovalRequiredError) throw cause;
     throw new Error(formatFlowVaultSetupFailure(principalId, cause), { cause });
   }
 }
@@ -992,9 +992,7 @@ async function startSpawnedArtifactRun(params: StartArtifactRunParams): Promise<
     const basePrincipalId = flowRuntimePrincipalId(run.workspaceId, run.flowName);
     const secureRuntime = definitions.length > 0;
     isolation = await resolveRuntimeIsolation({
-      principalId: secureRuntime
-        ? secureAgentRuntimePrincipalId(basePrincipalId)
-        : basePrincipalId,
+      principalId: secureRuntime ? secureAgentRuntimePrincipalId(basePrincipalId) : basePrincipalId,
       workspaceRoot: workspaceLocalPath(run.workspaceId) ?? cwd,
       additionalWorkspace: appDataDir,
       legacyCredentialAccess:
@@ -1293,9 +1291,7 @@ async function resumeSpawnedArtifactRun(params: ResumeArtifactRunParams): Promis
     const basePrincipalId = flowRuntimePrincipalId(run.workspaceId, run.flowName);
     const secureRuntime = definitions.length > 0;
     isolation = await resolveRuntimeIsolation({
-      principalId: secureRuntime
-        ? secureAgentRuntimePrincipalId(basePrincipalId)
-        : basePrincipalId,
+      principalId: secureRuntime ? secureAgentRuntimePrincipalId(basePrincipalId) : basePrincipalId,
       workspaceRoot: workspaceLocalPath(run.workspaceId) ?? cwd,
       additionalWorkspace: appDataDir,
       legacyCredentialAccess:

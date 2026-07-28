@@ -139,7 +139,7 @@ Two classes of gap, handle differently:
 
 Execute the `## Setup` steps the same way: read the instruction, ask the
 operator any answers it needs, take the actions you can (populate `list_team`,
-  collect a new secret through `user_prompt` and request the exact binding,
+  collect a new secret through `user_prompt` and assign it once to the required agent or project,
   etc.), confirm.
 
 **Record EVERY decision and action to `REVIEW.md`** before moving past it:

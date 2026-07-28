@@ -205,30 +205,6 @@ export interface VaultUseBinding {
   revokedAt?: number;
 }
 
-export type VaultUseRequestStatus = "pending" | "approved" | "denied" | "cancelled" | "expired";
-
-export interface VaultUseRequest {
-  id: string;
-  itemId: string;
-  projectId?: string;
-  principalType: VaultPrincipalType;
-  principalId?: string;
-  agentId?: string;
-  consumer: string;
-  purpose: string;
-  policy: VaultUsePolicy;
-  limits: VaultUseLimits;
-  idleTimeoutMs: number;
-  absoluteTimeoutMs: number;
-  status: VaultUseRequestStatus;
-  createdAt: number;
-  expiresAt: number;
-  decidedAt?: number;
-  decidedBy?: string;
-  decisionReason?: string;
-  bindingId?: string;
-}
-
 export interface VaultUseSession {
   id: string;
   bindingId: string;
@@ -550,22 +526,6 @@ export function createVaultApi(gateway: GatewayClient, options: { projectId?: st
           bindingId,
         })
       ).binding,
-    requests: async (status?: VaultUseRequestStatus) =>
-      (
-        await manage<{ ok: true; requests: VaultUseRequest[] }>({
-          action: "requests",
-          ...(status ? { status } : {}),
-        })
-      ).requests,
-    decideRequest: async (requestId: string, decision: "approve" | "deny", reason?: string) =>
-      (
-        await manage<{ ok: true; request: VaultUseRequest }>({
-          action: "request_decide",
-          requestId,
-          decision,
-          ...(reason ? { reason } : {}),
-        })
-      ).request,
     sessions: async () =>
       (await manage<{ ok: true; sessions: VaultUseSession[] }>({ action: "sessions" })).sessions,
     revokeSession: async (sessionId: string) =>

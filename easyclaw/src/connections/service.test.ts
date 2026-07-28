@@ -38,14 +38,14 @@ describe("generic connection service", () => {
     ]);
   });
 
-  it("turns a connection capability into an exact pending Vault use request", async () => {
+  it("turns an assigned connection capability into an automatic Vault binding", async () => {
     const checkItemAccess = vi.fn(async () => ({
-      allowed: false,
+      allowed: true,
       item: connectedGoogleItem(),
     }));
     const requestUse = vi.fn(async () => ({
-      status: "pending" as const,
-      request: { id: "request-1" },
+      status: "already-granted" as const,
+      binding: { id: "binding-1" },
     }));
     const service = createConnectionService({
       callbackUrl: "https://tenant.example.test/connections/google-workspace/callback",
@@ -82,14 +82,14 @@ describe("generic connection service", () => {
         },
       }),
     ).resolves.toEqual({
-      status: "approval_required",
+      status: "ready",
       connectionRef: {
         source: "connection",
         provider: "easy",
         adapter: "google-workspace",
         id: "google-account-1",
       },
-      requestId: "request-1",
+      bindingId: "binding-1",
       consumer: "google-workspace",
       purpose: "use Google Calendar read/write from Flowdown",
     });
@@ -212,11 +212,11 @@ describe("generic connection service", () => {
     expect(requestUse).not.toHaveBeenCalled();
   });
 
-  it("backfills discover-only access for an existing connection in the same project", async () => {
+  it("backfills project use for an existing connection in the same project", async () => {
     const checkItemAccess = vi
       .fn()
       .mockRejectedValueOnce(new VaultAccessDeniedError())
-      .mockResolvedValueOnce({ allowed: false, item: connectedGoogleItem() });
+      .mockResolvedValueOnce({ allowed: true, item: connectedGoogleItem() });
     const grantItem = vi.fn(async () => ({}));
     const service = createConnectionService({
       callbackUrl: "https://tenant.example.test/connections/google-workspace/callback",
@@ -244,8 +244,8 @@ describe("generic connection service", () => {
           }),
         ),
         requestUse: vi.fn(async () => ({
-          status: "pending",
-          request: { id: "request-1" },
+          status: "already-granted",
+          binding: { id: "binding-1" },
         })),
       } as any,
     });
@@ -272,7 +272,7 @@ describe("generic connection service", () => {
         principalType: "project",
         principalId: "project-1",
         projectId: "project-1",
-        actions: ["discover"],
+        actions: ["discover", "use"],
       },
     );
   });

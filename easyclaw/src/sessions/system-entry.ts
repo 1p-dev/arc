@@ -67,6 +67,7 @@ export const SYSTEM_ENTRY_TYPE_VALUES = [
   "job-completion", // a delegated job finished and its originating chat should resume
   "timer-callback", // a scheduled callback injected into its originating chat
   "browser-handback", // a person returned a managed browser profile to the agent
+  "exec-approval", // a command approval was requested, resolved or completed
   "tool-call-recovery", // retry a provider-rejected malformed tool call through a fresh turn
 ] as const;
 

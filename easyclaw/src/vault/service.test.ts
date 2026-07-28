@@ -182,7 +182,9 @@ describe("vault service", () => {
       actions: ["discover", "use"],
     });
     expect(globalGrant.projectId).toBeUndefined();
-    await expect(service.search(workerContext(), { query: "Shared everywhere" })).resolves.toHaveLength(1);
+    await expect(
+      service.search(workerContext(), { query: "Shared everywhere" }),
+    ).resolves.toHaveLength(1);
     await expect(
       service.search(workerContext({ projectId: "project-b" }), { query: "Shared everywhere" }),
     ).resolves.toHaveLength(1);
@@ -558,6 +560,51 @@ describe("vault service", () => {
     await expect(service.listAvailableUseBindings(context, item.id)).resolves.toEqual([
       expect.objectContaining({ id: first.binding.id }),
     ]);
+  });
+
+  it("lets an agent-created item bind immediately in its current project", async () => {
+    const creator = workerContext();
+    const item = await service.createItem(creator, {
+      metadata: metadata("Creator provider key"),
+      material: Buffer.from("creator-secret"),
+    });
+
+    await expect(
+      service.requestUse(creator, {
+        itemId: item.id,
+        policy: httpUsePolicy,
+      }),
+    ).resolves.toMatchObject({
+      status: "already-granted",
+      binding: {
+        itemId: item.id,
+        principalType: "agent",
+        principalId: "worker-a",
+        projectId: "project-a",
+      },
+    });
+  });
+
+  it("does not create a second use-specific approval when durable use is absent", async () => {
+    const main = mainContext();
+    const item = await service.createItem(main, {
+      metadata: metadata("Discover-only provider key"),
+      material: Buffer.from("discover-only-secret"),
+    });
+    await service.grantItem(main, {
+      itemId: item.id,
+      principalType: "agent",
+      principalId: "worker-a",
+      actions: ["discover"],
+    });
+
+    await expect(
+      service.requestUse(workerContext(), {
+        itemId: item.id,
+        policy: httpUsePolicy,
+      }),
+    ).rejects.toBeInstanceOf(VaultAccessDeniedError);
+    expect(store.listUseRequests({ itemId: item.id, status: "pending" })).toEqual([]);
   });
 
   it("routes cross-boundary durable access through operator approval", async () => {
