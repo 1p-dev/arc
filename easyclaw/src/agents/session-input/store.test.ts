@@ -88,6 +88,70 @@ describe("session input queue store", () => {
     ).toEqual(["z-delivery"]);
   });
 
+  it("can claim and release an interrupt behind an occupied same-chat head", () => {
+    const { db, store } = createStore();
+    openDatabases.push(db);
+    store.enqueue(
+      {
+        sessionKey: "agent:main:busy-chat",
+        idempotencyKey: "busy-1",
+        input: { kind: "user", text: "Long-running turn" },
+      },
+      { now: 1, deliveryId: "delivery-busy" },
+    );
+    store.enqueue(
+      {
+        sessionKey: "agent:main:busy-chat",
+        idempotencyKey: "handback-1",
+        steerMode: "interrupt",
+        input: {
+          kind: "system",
+          type: "browser-handback",
+          text: "Browser control returned",
+        },
+      },
+      { now: 2, deliveryId: "delivery-handback" },
+    );
+
+    expect(
+      store.claimReadyHeads({ owner: "queue-worker", now: 3, leaseMs: 50, limit: 1 })[0]
+        ?.deliveryId,
+    ).toBe("delivery-busy");
+    expect(
+      store.claimForInterrupt({
+        deliveryId: "delivery-handback",
+        owner: "interrupt-worker",
+        now: 3,
+        leaseMs: 50,
+      }),
+    ).toMatchObject({
+      deliveryId: "delivery-handback",
+      leaseOwner: "interrupt-worker",
+    });
+    expect(
+      store.releaseClaim({
+        deliveryId: "delivery-handback",
+        owner: "interrupt-worker",
+        now: 4,
+      }),
+    ).toBe(true);
+
+    expect(
+      store.finish({
+        deliveryId: "delivery-busy",
+        owner: "queue-worker",
+        sessionKey: "agent:main:busy-chat",
+        idempotencyKey: "busy-1",
+        outcome: "processed",
+        now: 5,
+      }),
+    ).toBe(true);
+    expect(
+      store.claimReadyHeads({ owner: "queue-worker", now: 6, leaseMs: 50, limit: 1 })[0]
+        ?.deliveryId,
+    ).toBe("delivery-handback");
+  });
+
   it("reclaims an expired lease after a worker restart", () => {
     const { db, store } = createStore();
     openDatabases.push(db);

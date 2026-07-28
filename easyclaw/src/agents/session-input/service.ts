@@ -155,9 +155,13 @@ function normalizeDelivery(params: DeliverSessionInputParams): DeliverSessionInp
   if (
     params.steerMode !== undefined &&
     params.steerMode !== "allow" &&
-    params.steerMode !== "defer"
+    params.steerMode !== "defer" &&
+    params.steerMode !== "interrupt"
   ) {
-    throw new Error("session input steerMode must be allow or defer");
+    throw new Error("session input steerMode must be allow, defer, or interrupt");
+  }
+  if (params.steerMode === "interrupt" && params.input.kind !== "system") {
+    throw new Error("session input interrupt mode is only available for system inputs");
   }
   const consumeOnClaim = (params as { consumeOnClaim?: unknown }).consumeOnClaim;
   if (consumeOnClaim !== undefined && consumeOnClaim !== true) {
@@ -165,6 +169,9 @@ function normalizeDelivery(params: DeliverSessionInputParams): DeliverSessionInp
   }
   if (consumeOnClaim === true && params.input.kind !== "system") {
     throw new Error("consumeOnClaim is only available for system inputs");
+  }
+  if (consumeOnClaim === true && params.steerMode === "interrupt") {
+    throw new Error("consumeOnClaim cannot be combined with session input interrupt mode");
   }
   const input = {
     ...params.input,
@@ -210,8 +217,11 @@ function validateStoredPayload(payload: unknown): payload is StoredSessionInputP
       (typeof payload.runDispatchId === "string" && payload.runDispatchId.trim().length > 0)) &&
     (payload.steerMode === undefined ||
       payload.steerMode === "allow" ||
-      payload.steerMode === "defer") &&
+      payload.steerMode === "defer" ||
+      payload.steerMode === "interrupt") &&
     (payload.consumeOnClaim === undefined || payload.consumeOnClaim === true) &&
+    (payload.steerMode !== "interrupt" ||
+      (payload.input.kind === "system" && payload.consumeOnClaim === undefined)) &&
     (payload.runAuthority === undefined || hasTrustedOwnerRunAuthority(payload))
   );
 }
@@ -266,6 +276,7 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
   let receiptTimer: NodeJS.Timeout | undefined;
   let kickHandle: NodeJS.Immediate | undefined;
   const inFlight = new Map<string, Promise<void>>();
+  const inFlightInterrupts = new Map<string, Promise<void>>();
   const heartbeatTimers = new Map<string, NodeJS.Timeout>();
   const deliveryControllers = new Map<string, AbortController>();
   const inFlightSessions = new Set<string>();
@@ -291,7 +302,12 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
       now: now(),
       ...(runAuthority ? { runAuthority } : {}),
     });
-    if (result.status === "queued" || result.status === "duplicate") kick();
+    if (result.status === "queued" || result.status === "duplicate") {
+      if (normalized.steerMode === "interrupt") {
+        kickInterrupt(result.deliveryId);
+      }
+      kick();
+    }
     return result;
   };
 
@@ -474,6 +490,136 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
     }
   };
 
+  const releaseInterrupt = (item: QueuedSessionInput): void => {
+    if (stopped) return;
+    const released = deps.store.releaseClaim({
+      deliveryId: item.deliveryId,
+      owner,
+      now: now(),
+    });
+    if (!released) {
+      deps.logger.debug?.(
+        `session input interrupt release lost its lease: deliveryId=${item.deliveryId}`,
+      );
+    }
+  };
+
+  const processInterrupt = async (deliveryId: string): Promise<void> => {
+    if (!started || stopped) return;
+    const item = deps.store.claimForInterrupt({
+      deliveryId,
+      owner,
+      now: now(),
+      leaseMs,
+    });
+    if (!item) return;
+    if (
+      !validateStoredPayload(item.payload) ||
+      item.payload.steerMode !== "interrupt" ||
+      item.payload.input.kind !== "system" ||
+      item.consumedOnClaim
+    ) {
+      releaseInterrupt(item);
+      kick();
+      return;
+    }
+
+    const controller = new AbortController();
+    deliveryControllers.set(item.deliveryId, controller);
+    const heartbeat = setInterval(
+      () => {
+        if (stopped) return;
+        const extended = deps.store.extendLease({
+          deliveryId: item.deliveryId,
+          owner,
+          now: now(),
+          leaseMs,
+        });
+        if (!extended) {
+          deps.logger.debug?.(
+            `session input interrupt lease was not extended: deliveryId=${item.deliveryId}`,
+          );
+        }
+      },
+      Math.max(250, Math.floor(leaseMs / 3)),
+    );
+    heartbeat.unref?.();
+    heartbeatTimers.set(item.deliveryId, heartbeat);
+
+    try {
+      try {
+        if (await deps.hasPersisted(item)) {
+          finish(item, "processed");
+          return;
+        }
+      } catch (error) {
+        deps.logger.debug?.(
+          `session input interrupt persistence preflight failed: deliveryId=${item.deliveryId} ${errorText(error)}`,
+        );
+      }
+
+      const outcome = await new Promise<
+        "not-active" | "drained" | "ended" | "aborted" | "stopped"
+      >((resolve) => {
+        let settled = false;
+        const settle = (
+          value: "not-active" | "drained" | "ended" | "aborted" | "stopped",
+        ): void => {
+          if (settled) return;
+          settled = true;
+          resolve(value);
+        };
+        controller.signal.addEventListener("abort", () => settle("stopped"), {
+          once: true,
+        });
+        try {
+          const accepted = deps.trySteer(item, {
+            onDrained: () => settle("drained"),
+            onLost: (reason) => settle(reason),
+          });
+          if (!accepted) settle("not-active");
+        } catch (error) {
+          deps.logger.debug?.(
+            `session input interrupt steer failed; preserving FIFO fallback: deliveryId=${item.deliveryId} ${errorText(error)}`,
+          );
+          settle("not-active");
+        }
+      });
+
+      if (stopped || outcome === "stopped") return;
+      if (outcome === "drained") {
+        finish(item, "processed");
+        return;
+      }
+      releaseInterrupt(item);
+      kick();
+    } finally {
+      clearInterval(heartbeat);
+      heartbeatTimers.delete(item.deliveryId);
+      deliveryControllers.delete(item.deliveryId);
+    }
+  };
+
+  const kickInterrupt = (deliveryId: string): void => {
+    if (!started || stopped || inFlightInterrupts.has(deliveryId)) return;
+    const task = processInterrupt(deliveryId)
+      .catch((error) => {
+        deps.logger.warn(
+          `session input interrupt worker failed unexpectedly: deliveryId=${deliveryId} ${errorText(error)}`,
+        );
+        const released = deps.store.releaseClaim({
+          deliveryId,
+          owner,
+          now: now(),
+        });
+        if (released) kick();
+      })
+      .finally(() => {
+        inFlightInterrupts.delete(deliveryId);
+      });
+    inFlightInterrupts.set(deliveryId, task);
+  };
+
   const kick = (): void => {
     if (!started || stopped || kickHandle) return;
     kickHandle = setImmediate(() => {
@@ -574,8 +720,8 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
 
     async waitForIdle(): Promise<void> {
       while (true) {
-        if (inFlight.size > 0) {
-          await Promise.allSettled([...inFlight.values()]);
+        if (inFlight.size > 0 || inFlightInterrupts.size > 0) {
+          await Promise.allSettled([...inFlight.values(), ...inFlightInterrupts.values()]);
           continue;
         }
         if (draining || kickHandle) {

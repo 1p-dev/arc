@@ -259,6 +259,58 @@ export function createSessionInputQueueStore(db: DatabaseSync) {
       }
     },
 
+    claimForInterrupt(params: {
+      deliveryId: string;
+      owner: string;
+      now: number;
+      leaseMs: number;
+    }): QueuedSessionInput | undefined {
+      db.exec("BEGIN IMMEDIATE");
+      try {
+        const claimed = db
+          .prepare(
+            `UPDATE session_input_queue
+                SET lease_owner = ?, lease_expires_at = ?, updated_at = ?
+              WHERE delivery_id = ?
+                AND available_at <= ?
+                AND (lease_expires_at IS NULL OR lease_expires_at <= ?)`,
+          )
+          .run(
+            params.owner,
+            params.now + params.leaseMs,
+            params.now,
+            params.deliveryId,
+            params.now,
+            params.now,
+          );
+        if (Number(claimed.changes ?? 0) !== 1) {
+          db.exec("COMMIT");
+          return undefined;
+        }
+        const row = db
+          .prepare("SELECT * FROM session_input_queue WHERE delivery_id = ?")
+          .get(params.deliveryId) as QueueRow | undefined;
+        if (!row) {
+          throw new Error(`Claimed session input disappeared: ${params.deliveryId}`);
+        }
+        db.exec("COMMIT");
+        return fromRow(row);
+      } catch (error) {
+        rollback(db, error);
+      }
+    },
+
+    releaseClaim(params: { deliveryId: string; owner: string; now: number }): boolean {
+      const result = db
+        .prepare(
+          `UPDATE session_input_queue
+              SET lease_owner = NULL, lease_expires_at = NULL, updated_at = ?
+            WHERE delivery_id = ? AND lease_owner = ?`,
+        )
+        .run(params.now, params.deliveryId, params.owner);
+      return Number(result.changes ?? 0) === 1;
+    },
+
     extendLease(params: {
       deliveryId: string;
       owner: string;

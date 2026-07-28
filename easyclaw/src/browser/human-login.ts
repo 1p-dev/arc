@@ -582,6 +582,7 @@ async function notifyBrowserLoginHandBack(params: {
   await runtime.sessionInput.deliver({
     sessionKey: params.sessionKey,
     idempotencyKey: params.idempotencyKey,
+    steerMode: "interrupt",
     input: {
       kind: "system",
       type: "browser-handback",

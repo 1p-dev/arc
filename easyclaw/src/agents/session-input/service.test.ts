@@ -114,6 +114,122 @@ describe("session input delivery service", () => {
     expect(harness.service.deliver(request).status).toBe("processed");
   });
 
+  it("steers an interrupt into an active run without waiting for the same-chat queue head", async () => {
+    const firstRun = deferred();
+    let interruptCallbacks: SessionInputSteerCallbacks | undefined;
+    const trySteer = vi.fn(
+      (item: { idempotencyKey: string }, callbacks: SessionInputSteerCallbacks) => {
+        if (item.idempotencyKey !== "browser-handback-1") return false;
+        interruptCallbacks = callbacks;
+        return true;
+      },
+    );
+    const runTurn = vi.fn(async (item: { idempotencyKey: string }) => {
+      if (item.idempotencyKey === "connection-callback-1") await firstRun.promise;
+    });
+    const harness = createHarness({
+      trySteer:
+        trySteer as Parameters<typeof createSessionInputDeliveryService>[0]["trySteer"],
+      runTurn: runTurn as Parameters<typeof createSessionInputDeliveryService>[0]["runTurn"],
+    });
+    harnesses.push(harness);
+    harness.service.deliver({
+      sessionKey: "agent:main:handoff",
+      idempotencyKey: "connection-callback-1",
+      steerMode: "defer",
+      input: {
+        kind: "system",
+        type: "connection-status",
+        text: "Connection callback",
+      },
+    });
+
+    await harness.service.drainNow();
+    await vi.waitFor(() => expect(runTurn).toHaveBeenCalledOnce());
+    harness.advance(1);
+    const handback = {
+      sessionKey: "agent:main:handoff",
+      idempotencyKey: "browser-handback-1",
+      steerMode: "interrupt" as const,
+      input: {
+        kind: "system" as const,
+        type: "browser-handback" as const,
+        text: "Browser control returned",
+      },
+    };
+    harness.service.deliver(handback);
+
+    await vi.waitFor(() => expect(interruptCallbacks).toBeDefined());
+    expect(runTurn).toHaveBeenCalledOnce();
+    expect(harness.store.countQueued("agent:main:handoff")).toBe(2);
+    interruptCallbacks?.onDrained();
+    await vi.waitFor(() => expect(harness.service.deliver(handback).status).toBe("processed"));
+    expect(runTurn).toHaveBeenCalledOnce();
+
+    firstRun.resolve();
+    await harness.service.waitForIdle();
+    expect(harness.store.countQueued()).toBe(0);
+  });
+
+  it("returns an unsteerable interrupt to ordinary FIFO without spending a retry", async () => {
+    const firstRun = deferred();
+    const trySteer = vi.fn(() => false);
+    const runTurn = vi.fn(async (item: { idempotencyKey: string }) => {
+      if (item.idempotencyKey === "busy-1") await firstRun.promise;
+    });
+    const harness = createHarness({
+      trySteer,
+      runTurn: runTurn as Parameters<typeof createSessionInputDeliveryService>[0]["runTurn"],
+    });
+    harnesses.push(harness);
+    harness.service.deliver({
+      sessionKey: "agent:main:fallback",
+      idempotencyKey: "busy-1",
+      steerMode: "defer",
+      input: { kind: "user", text: "Busy turn" },
+    });
+
+    await harness.service.drainNow();
+    await vi.waitFor(() => expect(runTurn).toHaveBeenCalledOnce());
+    harness.advance(1);
+    const result = harness.service.deliver({
+      sessionKey: "agent:main:fallback",
+      idempotencyKey: "browser-handback-2",
+      steerMode: "interrupt",
+      input: {
+        kind: "system",
+        type: "browser-handback",
+        text: "Browser control returned",
+      },
+    });
+
+    await vi.waitFor(() => expect(trySteer).toHaveBeenCalledOnce());
+    expect(harness.store.get(result.deliveryId)?.attempts).toBe(0);
+    expect(harness.store.get(result.deliveryId)?.leaseOwner).toBeUndefined();
+    expect(runTurn).toHaveBeenCalledOnce();
+
+    firstRun.resolve();
+    await harness.service.waitForIdle();
+    await harness.service.drainNow();
+    await harness.service.waitForIdle();
+    expect(runTurn).toHaveBeenCalledTimes(2);
+    expect(harness.store.countQueued()).toBe(0);
+  });
+
+  it("rejects interrupt mode for user input", () => {
+    const harness = createHarness();
+    harnesses.push(harness);
+
+    expect(() =>
+      harness.service.deliver({
+        sessionKey: "agent:main:invalid-interrupt",
+        idempotencyKey: "invalid-interrupt-1",
+        steerMode: "interrupt",
+        input: { kind: "user", text: "Let me cut the queue" },
+      }),
+    ).toThrow("interrupt mode is only available for system inputs");
+  });
+
   it("runs idle input as a queued turn", async () => {
     const harness = createHarness();
     harnesses.push(harness);

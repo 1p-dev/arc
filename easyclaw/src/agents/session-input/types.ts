@@ -46,7 +46,7 @@ export type SessionInputRunDelivery = {
   groupSpace?: string;
 };
 
-export type SessionInputSteerMode = "allow" | "defer";
+export type SessionInputSteerMode = "allow" | "defer" | "interrupt";
 export type SessionInputRunAuthority = "owner";
 
 export type DeliverSessionInputParams = {
@@ -58,7 +58,11 @@ export type DeliverSessionInputParams = {
   origin?: SessionInputOrigin;
   /** Preserve the destination when an idle queued turn must deliver externally. */
   delivery?: SessionInputRunDelivery;
-  /** Defer to a dedicated queued turn when this input needs its own reply/run identity. */
+  /**
+   * `defer` reserves a dedicated queued turn. `interrupt` lets a trusted
+   * system signal cut through an occupied same-chat queue and join the active
+   * run at its next safe steering boundary.
+   */
   steerMode?: SessionInputSteerMode;
   /**
    * At-most-once delivery. The queue records a processed receipt and removes
