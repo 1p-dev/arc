@@ -20,6 +20,12 @@ const mockState = vi.hoisted(() => ({
   finalText: "[[reply_to_current]]",
   recordExternalUserActivity: vi.fn(),
   triggerAgentRunStart: false,
+  steerRejectReason: null as
+    | "no_active_run"
+    | "not_streaming"
+    | "compacting"
+    | "origin_mismatch"
+    | null,
   agentRunId: "run-agent-1",
   sessionEntry: {} as Record<string, unknown>,
   lastDispatchCtx: undefined as MsgContext | undefined,
@@ -82,6 +88,13 @@ vi.mock("../../auto-reply/dispatch.js", () => ({
       };
       replyOptions?: {
         onAgentRunStart?: (runId: string) => void;
+        midTurnSteer?: {
+          onRejected?: (reason:
+            | "no_active_run"
+            | "not_streaming"
+            | "compacting"
+            | "origin_mismatch") => void;
+        };
         images?: Array<{ mimeType: string; data: string }>;
       };
     }) => {
@@ -89,6 +102,9 @@ vi.mock("../../auto-reply/dispatch.js", () => ({
       mockState.lastDispatchImages = params.replyOptions?.images;
       if (mockState.triggerAgentRunStart) {
         params.replyOptions?.onAgentRunStart?.(mockState.agentRunId);
+      }
+      if (mockState.steerRejectReason) {
+        params.replyOptions?.midTurnSteer?.onRejected?.(mockState.steerRejectReason);
       }
       params.dispatcher.sendFinalReply({ text: mockState.finalText });
       params.dispatcher.markComplete();
@@ -329,6 +345,7 @@ describe("chat directive tag stripping for non-streaming final payloads", () => 
     mockState.sessionId = "sess-1";
     mockState.mainSessionKey = "main";
     mockState.triggerAgentRunStart = false;
+    mockState.steerRejectReason = null;
     mockState.agentRunId = "run-agent-1";
     mockState.sessionEntry = {};
     mockState.lastDispatchCtx = undefined;
@@ -401,6 +418,48 @@ describe("chat directive tag stripping for non-streaming final payloads", () => 
 
     const register = context.registerToolEventRecipient as unknown as ReturnType<typeof vi.fn>;
     expect(register).not.toHaveBeenCalled();
+  });
+
+  it("reports a rejected interrupt while preserving the next-turn fallback", async () => {
+    createTranscriptFixture("openclaw-chat-send-steer-rejected-");
+    mockState.finalText = "handled on the next turn";
+    mockState.steerRejectReason = "origin_mismatch";
+    const respond = vi.fn();
+    const context = createChatContext();
+
+    await chatHandlers["chat.send"]({
+      params: {
+        sessionKey: "main",
+        message: "change direction",
+        idempotencyKey: "idem-steer-rejected",
+      },
+      respond,
+      req: {} as never,
+      client: null as never,
+      isWebchatConnect: () => true,
+      context: context as GatewayRequestContext,
+    });
+
+    await waitForAssertion(() => {
+      expect(context.broadcast).toHaveBeenCalledWith(
+        "chat",
+        expect.objectContaining({
+          runId: "idem-steer-rejected",
+          sessionKey: "main",
+          state: "queued",
+          reason: "origin_mismatch",
+        }),
+      );
+    });
+    expect(respond).toHaveBeenCalledWith(
+      true,
+      { runId: "idem-steer-rejected", status: "started" },
+      undefined,
+      { runId: "idem-steer-rejected" },
+    );
+    await waitForAssertion(() => {
+      expect(context.dedupe.has("chat:idem-steer-rejected")).toBe(true);
+    });
   });
 
   it("chat.inject keeps message defined when directive tag is the only content", async () => {

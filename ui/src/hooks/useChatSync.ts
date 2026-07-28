@@ -163,9 +163,13 @@ interface PendingSend extends PendingQueueItemBase {
    *  gateway-side. Only set on the first message of a new chat. */
   sessionOverrides?: Record<string, unknown>;
   preview?: RawChatMessage;
-  /** "delivering" = steered into the running turn via chat.send and awaiting
-   *  its sequenced transcript row. Routing and run-end events are not delivery
-   *  receipts. Absent/undefined = waiting in the local queue. */
+  /** Reporting-only detail when chat.send could not enter the active turn and
+   *  the gateway kept the message on its safe next-turn fallback. */
+  deliveryIssue?: string;
+  /** "delivering" = accepted by chat.send and awaiting its sequenced
+   *  transcript row. It may be a live interrupt or a server-owned next-turn
+   *  fallback. Routing and run-end events are not delivery receipts.
+   *  Absent/undefined = waiting in the local queue. */
 }
 
 interface PendingSessionSettingsChange extends PendingQueueItemBase {
@@ -179,8 +183,10 @@ export type QueuedChatMessagePreview = {
   kind: "message";
   id: string;
   preview: RawChatMessage;
-  /** "delivering" = steered into the running turn, awaiting the drain seam. */
+  /** "delivering" = server-owned delivery awaiting its durable transcript row. */
   status?: "delivering";
+  /** Visible explanation when the interrupt failed and became a next-turn send. */
+  deliveryIssue?: string;
 } | {
   kind: "session-settings";
   id: string;
@@ -212,6 +218,20 @@ interface StoredPendingSessionSettingsChange {
 }
 
 type StoredPendingQueueItem = StoredPendingSend | StoredPendingSessionSettingsChange;
+
+function describeSteerRejection(reason: string | undefined): string {
+  switch (reason) {
+    case "origin_mismatch":
+      return "Interrupt failed: the message source did not match the active run. Queued for the next turn.";
+    case "compacting":
+      return "Interrupt unavailable while the chat is compacting. Queued for the next turn.";
+    case "no_active_run":
+    case "not_streaming":
+      return "Interrupt missed the active run. Queued for the next turn.";
+    default:
+      return "Interrupt failed. Queued for the next turn.";
+  }
+}
 
 export interface SendMessageOptions {
   suppressPreview?: boolean;
@@ -2046,7 +2066,7 @@ export function useChatSync(
         return next;
       });
     }
-    const restored = { ...pending, status: undefined };
+    const restored = { ...pending, status: undefined, deliveryIssue: undefined };
     syncPendingSends([
       restored,
       ...pendingSendsRef.current.filter((candidate) => candidate.id !== pending.id),
@@ -4022,9 +4042,37 @@ export function useChatSync(
 
     const unsub = gateway.on("chat", (raw: unknown) => {
       const evt = raw as
-        | { runId?: string; sessionKey?: string; state?: string; abortReason?: string }
+        | {
+            runId?: string;
+            sessionKey?: string;
+            state?: string;
+            reason?: string;
+            abortReason?: string;
+          }
         | undefined;
       if (!evt) return;
+      // The gateway rejected the interrupt but retained the message on its safe
+      // next-turn lane. Keep awaiting the durable row, while replacing the
+      // misleading "Delivering into the current run" label with the real cause.
+      if (evt.state === "queued") {
+        if (evt.sessionKey !== sessionKey || !evt.runId) return;
+        if (!pendingSendsRef.current.some((p) => p.id === evt.runId)) return;
+        const deliveryIssue = describeSteerRejection(evt.reason);
+        chatDebug.log(
+          "ui",
+          "steer-queued",
+          { sessionKey, runId: evt.runId, data: { reason: evt.reason ?? "unknown" } },
+          deliveryIssue,
+        );
+        syncPendingSends(
+          pendingSendsRef.current.map((pending) =>
+            pending.id === evt.runId && isPendingSend(pending)
+              ? { ...pending, deliveryIssue }
+              : pending,
+          ),
+        );
+        return;
+      }
       // A mid-run steer changed routing state. It is not a durability receipt:
       // a natural run end can emit this before the queued follow-up is written.
       // Keep the delivery row until the real transcript record arrives, and
@@ -4046,7 +4094,9 @@ export function useChatSync(
         chatDebug.log("ui", "steer-paused", { sessionKey, runId: evt.runId }, "row reverted, queue paused");
         syncPendingSends(
           pendingSendsRef.current.map((p) =>
-            p.id === evt.runId ? { ...p, status: undefined } : p,
+            p.id === evt.runId
+              ? { ...p, status: undefined, deliveryIssue: undefined }
+              : p,
           ),
         );
         setQueuePaused(true);
@@ -4375,7 +4425,9 @@ export function useChatSync(
 
     steerSendBusyRef.current = true;
     syncPendingSends(pendingSendsRef.current.map((p) =>
-      p.id === head.id ? { ...p, status: "delivering" as const } : p,
+      p.id === head.id
+        ? { ...p, status: "delivering" as const, deliveryIssue: undefined }
+        : p,
     ));
     chatDebug.log(
       "ui",
@@ -4452,10 +4504,11 @@ export function useChatSync(
       acknowledgePendingSendsFromMessages(serverMessagesRef.current, "queue-pump");
 
       if (isRunningRef.current || getActiveAutoContinuationPending()) {
-        // Mid-run: deliver into the RUNNING turn via chat.send (queue mode
+        // Mid-run: ask chat.send to deliver into the RUNNING turn (queue mode
         // "steer") instead of holding the message until the run ends. The row
-        // stays visible as "delivering" until the gateway's "steered" chat
-        // event confirms pi drained it at a tool-call seam.
+        // stays visible until its durable transcript record arrives. A
+        // reporting-only "queued" event adds the visible fallback cause when
+        // the interrupt is rejected.
         //
         // Steer whenever a run is active and we're NOT in an auto-continuation
         // window (the client starts the continuation turn itself; steering then
@@ -4991,6 +5044,7 @@ export function useChatSync(
         id: pending.id,
         preview: pending.preview,
         status: pending.status === "delivering" ? "delivering" : undefined,
+        deliveryIssue: pending.deliveryIssue,
       }];
     }),
     [pendingSends],
@@ -5176,7 +5230,9 @@ export function useChatSync(
       // broadcasts "paused" for other clients viewing this session.
       syncPendingSends(
         pendingSendsRef.current.map((p) =>
-          p.status === "delivering" ? { ...p, status: undefined } : p,
+          p.status === "delivering"
+            ? { ...p, status: undefined, deliveryIssue: undefined }
+            : p,
         ),
       );
       setQueuePaused(true);

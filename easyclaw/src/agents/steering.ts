@@ -6,6 +6,7 @@ import { buildTeamChatModelText, type TeamChatRecord } from "../sessions/team-ch
 import { MID_TURN_MESSAGE_CUSTOM_TYPE } from "../sessions/transcript-records.js";
 import {
   type EmbeddedRunOrigin,
+  type EmbeddedSteerRejectReason,
   steerCustomEmbeddedPiMessage,
   steerEmbeddedPiAgentMessage,
 } from "./pi-embedded-runner/runs.js";
@@ -34,6 +35,7 @@ import { type MidTurnSteerLostReason, registerPendingMidTurnSteer } from "./stee
  */
 
 export type MidTurnSteerSource = "user" | "inter_session" | "runtime";
+export type MidTurnSteerRejectReason = EmbeddedSteerRejectReason;
 
 export const MID_TURN_CUSTOM_TYPE = MID_TURN_MESSAGE_CUSTOM_TYPE;
 
@@ -99,6 +101,7 @@ export function steerIntoActiveRun(
     steerId?: string;
     clientMessageId?: string;
     replyToMessage?: boolean;
+    onRejected?: (reason: MidTurnSteerRejectReason) => void;
     onDrained?: () => void | Promise<void>;
     onLost?: (reason: MidTurnSteerLostReason) => void | Promise<void>;
     origin?: EmbeddedRunOrigin;
@@ -130,7 +133,10 @@ export function steerIntoActiveRun(
         ...(opts?.teamChat ? { teamChat: opts.teamChat } : {}),
       },
     },
-    opts?.origin ? { origin: opts.origin } : undefined,
+    {
+      origin: opts?.origin,
+      onRejected: opts?.onRejected,
+    },
   );
   if (!ref) {
     return false;

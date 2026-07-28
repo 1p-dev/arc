@@ -1,7 +1,18 @@
 // Queued-message draft handling and the queue panel shown above the composer.
 
 import { useCallback, useRef, useState, type PointerEvent } from "react";
-import { Clock, GripVertical, Pause, Pencil, Play, Settings2, Square, Trash2, X } from "lucide-react";
+import {
+  Clock,
+  GripVertical,
+  Pause,
+  Pencil,
+  Play,
+  Settings2,
+  Square,
+  Trash2,
+  TriangleAlert,
+  X,
+} from "lucide-react";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -220,6 +231,7 @@ export const QueuedMessagesPanel = ({
           : text
             ? text.split(/\r?\n/, 1)[0]?.trim() || text
             : "Attachment-only message";
+        const deliveryIssue = queued.kind === "message" ? queued.deliveryIssue : undefined;
         const isDragging = dragState?.id === queued.id;
 
         // Compute visual offset for non-dragged items that need to shift
@@ -275,6 +287,7 @@ export const QueuedMessagesPanel = ({
               "grid w-full grid-cols-[1rem,minmax(0,1fr),auto,1.5rem,1.5rem] items-center gap-1 px-2 py-0.5",
               index > 0 && "border-t border-border/50",
               editingQueuedId === queued.id && "bg-primary/10 ring-1 ring-inset ring-primary/30",
+              deliveryIssue && "bg-amber-500/5",
               isDragging && "bg-accent/60 shadow-sm rounded",
             )}
           >
@@ -287,6 +300,8 @@ export const QueuedMessagesPanel = ({
               )}
               title={isSettingsChange
                 ? "Applies at the next turn boundary"
+                : deliveryIssue
+                  ? deliveryIssue
                 : queued.status === "delivering"
                   ? "Delivering into the current run"
                   : "Drag to reorder"}
@@ -297,14 +312,34 @@ export const QueuedMessagesPanel = ({
             >
               {isSettingsChange
                 ? <Settings2 className="h-3 w-3 text-primary/70" />
+                : deliveryIssue
+                  ? <TriangleAlert className="h-3 w-3 text-amber-600 dark:text-amber-400" />
                 : <GripVertical className="h-3 w-3" />}
             </div>
-            <p className={cn(
-              "min-w-0 truncate text-xs text-foreground/80",
-              isSettingsChange && "font-medium text-primary/90",
-            )}>{summary}</p>
-            <div className="text-right text-[10px] text-muted-foreground">
-              {queued.status === "delivering"
+            <div className="min-w-0 py-0.5">
+              <p className={cn(
+                "truncate text-xs text-foreground/80",
+                isSettingsChange && "font-medium text-primary/90",
+              )}>{summary}</p>
+              {deliveryIssue && (
+                <p
+                  className="text-[10px] leading-tight text-amber-700 dark:text-amber-300"
+                  role="status"
+                >
+                  {deliveryIssue}
+                </p>
+              )}
+            </div>
+            <div
+              className={cn(
+                "text-right text-[10px] text-muted-foreground",
+                deliveryIssue && "font-medium text-amber-700 dark:text-amber-300",
+              )}
+              title={deliveryIssue}
+            >
+              {deliveryIssue
+                ? "Next turn"
+                : queued.status === "delivering"
                 ? "Delivering…"
                 : queued.status === "applying"
                   ? "Applying…"
@@ -329,7 +364,11 @@ export const QueuedMessagesPanel = ({
                     editingQueuedId === queued.id ? "text-primary" : "text-muted-foreground/50",
                     queued.status === "delivering" && "pointer-events-none opacity-40",
                   )}
-                  title={queued.status === "delivering" ? "Already delivering into the current run" : "Edit"}
+                  title={queued.status === "delivering"
+                    ? deliveryIssue
+                      ? "Already queued on the server for the next turn"
+                      : "Already delivering into the current run"
+                    : "Edit"}
                 >
                   <Pencil className="h-2.5 w-2.5" />
                 </button>
@@ -341,7 +380,11 @@ export const QueuedMessagesPanel = ({
                     "inline-flex h-5 w-5 shrink-0 items-center justify-center rounded text-muted-foreground/50 transition-colors hover:bg-accent hover:text-foreground",
                     queued.status === "delivering" && "pointer-events-none opacity-40",
                   )}
-                  title={queued.status === "delivering" ? "Already delivering into the current run" : "Remove"}
+                  title={queued.status === "delivering"
+                    ? deliveryIssue
+                      ? "Already queued on the server for the next turn"
+                      : "Already delivering into the current run"
+                    : "Remove"}
                 >
                   <X className="h-3 w-3" />
                 </button>

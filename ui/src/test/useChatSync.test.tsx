@@ -623,6 +623,52 @@ describe("useChatSync", () => {
     );
   });
 
+  it("reports when an interrupt was rejected and queued for the next turn", async () => {
+    const gateway = new MockGatewayClient();
+    const sessionKey = "agent:test:aa:steer-origin-mismatch";
+    const { result } = renderHook(
+      () => useChatSync(sessionKey, { agentId: "test" }),
+      { wrapper: createWrapper(gateway) },
+    );
+
+    act(() => {
+      gateway.emit("sessions.changed", {
+        sessionKey,
+        phase: "start",
+        runId: "active-run",
+      });
+    });
+    await act(async () => {
+      await result.current.sendMessage("please change direction");
+    });
+
+    await waitFor(() => {
+      expect(gateway.request).toHaveBeenCalledWith(
+        "chat.send",
+        expect.objectContaining({ message: "please change direction" }),
+      );
+    });
+    const sendCall = gateway.request.mock.calls.find(([method]) => method === "chat.send");
+    const idempotencyKey = (sendCall?.[1] as { idempotencyKey?: string } | undefined)
+      ?.idempotencyKey;
+    expect(idempotencyKey).toBeTruthy();
+
+    act(() => {
+      gateway.emit("chat", {
+        runId: idempotencyKey,
+        sessionKey,
+        state: "queued",
+        reason: "origin_mismatch",
+      });
+    });
+
+    expect(result.current.queuedMessages[0]).toMatchObject({
+      status: "delivering",
+      deliveryIssue:
+        "Interrupt failed: the message source did not match the active run. Queued for the next turn.",
+    });
+  });
+
   it("settles a delivering steer from its durable transcript push", async () => {
     const gateway = new MockGatewayClient();
     const sessionKey = "agent:test:aa:durable-steer-ack";

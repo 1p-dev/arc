@@ -1781,16 +1781,22 @@ export const chatHandlers: GatewayRequestHandlers = {
       let agentRunStarted = false;
       let steerAccepted = false;
       // Tell clients how a mid-turn steer was routed. "steered" means pi
-      // drained it or the gateway requeued it for a follow-up; only the
-      // subsequently persisted transcript record proves durable delivery.
+      // drained an accepted steer or requeued one lost at the final seam.
+      // "queued" means the initial steer was rejected and the unchanged safe
+      // fallback placed it on the follow-up lane. Only the subsequently
+      // persisted transcript record proves durable delivery.
       // "paused" -> the run was aborted before delivery (user Stop), so revert
       // the row to queued and hold the queue; the user resumes when they want.
-      const broadcastSteerState = (state: "steered" | "paused") => {
+      const broadcastSteerState = (
+        state: "steered" | "queued" | "paused",
+        reason?: string,
+      ) => {
         const payload = {
           runId: clientRunId,
           sessionKey: rawSessionKey,
           seq: 0,
           state,
+          ...(reason ? { reason } : {}),
         };
         context.broadcast("chat", payload);
         context.nodeSendToSession(rawSessionKey, "chat", payload);
@@ -1821,6 +1827,17 @@ export const chatHandlers: GatewayRequestHandlers = {
                 clientId: clientRunId,
                 runId: clientRunId,
               });
+            },
+            onRejected: (reason) => {
+              traceChat("chat.steer.rejected", {
+                sessionKey,
+                requestedSessionKey: rawSessionKey,
+                clientId: clientRunId,
+                runId: clientRunId,
+                reason,
+                fallback: "followup",
+              });
+              broadcastSteerState("queued", reason);
             },
             // Pi owns the single transcript record at the drain seam. Its
             // custom_message carries model-only content plus a clean displayText

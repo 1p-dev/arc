@@ -25,6 +25,12 @@ export type EmbeddedRunOrigin = {
   threadId?: string | number;
 };
 
+export type EmbeddedSteerRejectReason =
+  | "no_active_run"
+  | "not_streaming"
+  | "compacting"
+  | "origin_mismatch";
+
 type EmbeddedPiQueueHandle = {
   queueMessage: (text: string) => Promise<void>;
   /**
@@ -109,23 +115,30 @@ export function queueEmbeddedPiMessage(sessionId: string, text: string): boolean
 export function steerCustomEmbeddedPiMessage(
   sessionId: string,
   message: EmbeddedSteerCustomMessage,
-  opts?: { origin?: EmbeddedRunOrigin },
+  opts?: {
+    origin?: EmbeddedRunOrigin;
+    onRejected?: (reason: EmbeddedSteerRejectReason) => void;
+  },
 ): object | null {
   const handle = ACTIVE_EMBEDDED_RUNS.get(sessionId);
   if (!handle) {
     diag.debug(`steer custom failed: sessionId=${sessionId} reason=no_active_run`);
+    opts?.onRejected?.("no_active_run");
     return null;
   }
   if (!handle.isStreaming()) {
     diag.debug(`steer custom failed: sessionId=${sessionId} reason=not_streaming`);
+    opts?.onRejected?.("not_streaming");
     return null;
   }
   if (handle.isCompacting()) {
     diag.debug(`steer custom failed: sessionId=${sessionId} reason=compacting`);
+    opts?.onRejected?.("compacting");
     return null;
   }
   if (opts?.origin && !areEmbeddedRunOriginsEqual(handle.origin, opts.origin)) {
     diag.debug(`steer custom failed: sessionId=${sessionId} reason=origin_mismatch`);
+    opts.onRejected?.("origin_mismatch");
     return null;
   }
   logMessageQueued({ sessionId, source: "pi-embedded-runner" });

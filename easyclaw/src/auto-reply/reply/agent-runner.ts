@@ -304,6 +304,7 @@ export async function runReplyAgent(params: {
               }),
               threadId: sessionCtx.MessageThreadId,
             },
+            onRejected: steerHooks?.onRejected,
             onDrained: steerHooks
               ? () => settleSteer(async () => await steerHooks.onDrained?.())
               : undefined,

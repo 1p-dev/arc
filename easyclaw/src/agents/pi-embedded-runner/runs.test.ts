@@ -11,6 +11,7 @@ import {
   listActiveEmbeddedRuns,
   onActiveEmbeddedRunStarted,
   setActiveEmbeddedRun,
+  steerCustomEmbeddedPiMessage,
   updateActiveEmbeddedRunSnapshot,
   waitForActiveEmbeddedRuns,
 } from "./runs.js";
@@ -225,6 +226,28 @@ describe("pi-embedded runner run registry", () => {
     expect(isEmbeddedPiRunSteerEligible("session-origin", { ...origin, provider: "slack" })).toBe(
       false,
     );
+  });
+
+  it("reports the exact reason when a custom steer is rejected", () => {
+    const origin = {
+      provider: "telegram",
+      accountId: "default",
+      to: "telegram:123",
+    };
+    const onRejected = vi.fn();
+    setActiveEmbeddedRun("session-rejected-steer", createRunHandle({ origin }));
+
+    expect(
+      steerCustomEmbeddedPiMessage(
+        "session-rejected-steer",
+        { customType: "test", content: "change direction" },
+        {
+          origin: { ...origin, to: "telegram:456" },
+          onRejected,
+        },
+      ),
+    ).toBeNull();
+    expect(onRejected).toHaveBeenCalledWith("origin_mismatch");
   });
 
   it("fails closed when active-run origin metadata is missing", () => {
