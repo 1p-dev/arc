@@ -34,7 +34,7 @@ Use plain language such as:
 
 Easy's wide-preview controls provide **Paste into browser** and **Copy from browser** beside **Hand back**. Normally the person can click the destination field and use Ctrl+V or Cmd+V directly. They can select remote text and use Ctrl+C or Cmd+C to copy it back. Use the buttons only when the browser denies clipboard permission or a shortcut does not transfer the text.
 
-When a website downloads a file, wait for the remote Chromium download to finish. A download icon with a number then appears in Easy's preview controls. Click it, then click the file name to save a copy to the current phone or computer. If the remote browser is open in a separate tab, return to Easy's wide preview to collect the file. A file shown only in remote Chromium is not yet on the person's device.
+When a website downloads a file, wait for the remote Chromium download to finish. Easy then starts a local copy automatically on the current phone or computer, in either wide preview or a separate noVNC tab. If nothing arrives, allow automatic or multiple downloads when the local browser asks, then click **Save downloaded file** or the named file in the bottom-right noVNC tray. Easy's wide-preview controls also offer **Save N**. A file shown only in remote Chromium is not yet on the person's device.
 
 When the link is open in a separate tab, noVNC folds its controls into a small handle on the left edge of the remote screen. Ask the user to click or tap that handle only when they need one of these controls:
 
@@ -52,6 +52,6 @@ The password manager and device-bound passkeys on the person's own computer may 
 - **Expired link:** Easy handoff links normally last 30 minutes. Return to `browser-login`, issue the new link and clearly say that it replaces the old one.
 - **Typing goes to the outer browser:** ask the user to click once inside the remote Chromium page before typing.
 - **Remote page is too small on mobile:** use noVNC's left-edge control handle, full-screen button and on-screen keyboard.
-- **Downloaded file is missing:** wait for Chromium to finish the download, then look for the numbered download icon in Easy's preview. Reopen the same link in wide preview if the remote browser is in a separate tab.
+- **Downloaded file is missing:** wait for Chromium to finish, allow automatic or multiple downloads if the local browser asks, then use **Save downloaded file** in the bottom-right noVNC tray. In wide preview, **Save N** provides the same files.
 
 Done means the user can see the signed-in website and has either clicked **Hand back** or replied to the agent. The hand-back button signals completion and releases the interaction lock; a chat reply requires the agent to use `finish_login`. In both cases, the agent verifies the authenticated page through automation.
