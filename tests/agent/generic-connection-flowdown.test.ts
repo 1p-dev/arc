@@ -186,6 +186,7 @@ type DurableCallbackChain = {
   toolCallMessage: JsonRecord;
   toolCall: JsonRecord;
   toolResult: JsonRecord;
+  completion: JsonRecord;
 };
 
 type JobRecord = {
@@ -638,6 +639,42 @@ function isExactDurableToolResult(entry: JsonRecord, toolCallId: string): boolea
   );
 }
 
+function isDurableFinalAssistantCompletion(entry: JsonRecord): boolean {
+  if (entry.role !== "assistant" || entry.stopReason !== "stop") return false;
+  return (
+    !Array.isArray(entry.content) ||
+    !entry.content.some(
+      (block) =>
+        isRecord(block) &&
+        (block.type === "toolCall" ||
+          block.type === "toolUse" ||
+          block.type === "tool_call" ||
+          block.type === "tool_use"),
+    )
+  );
+}
+
+function assistantCompletionSurfacesConnectionRef(
+  entry: JsonRecord,
+  expectedConnectionRef: ConnectionRef,
+): boolean {
+  const structured = findConnectionRef(entry.content);
+  if (
+    structured?.source === expectedConnectionRef.source &&
+    structured.provider === expectedConnectionRef.provider &&
+    structured.adapter === expectedConnectionRef.adapter &&
+    structured.id === expectedConnectionRef.id
+  ) {
+    return true;
+  }
+  const serialised = JSON.stringify(entry.content);
+  return (
+    typeof serialised === "string" &&
+    serialised.includes(expectedConnectionRef.adapter) &&
+    serialised.includes(expectedConnectionRef.id)
+  );
+}
+
 function findDurableConnectionCallbackChain(
   messages: readonly JsonRecord[],
   connectionId: string,
@@ -673,11 +710,12 @@ function findDurableConnectionCallbackChain(
         sequence: number;
       }
     | undefined;
+  let matchedResult: { entry: JsonRecord; sequence: number } | undefined;
   for (let index = statusIndex + 1; index < ordered.length; index += 1) {
     const current = ordered[index]!;
     if (isOrdinaryUserMessage(current.entry)) {
       throw new Error(
-        "An ordinary user message interrupted the durable OAuth callback before its status result",
+        "An ordinary user message interrupted the durable OAuth callback before completion",
       );
     }
 
@@ -703,14 +741,32 @@ function findDurableConnectionCallbackChain(
     }
 
     if (matchedCall && isExactDurableToolResult(current.entry, matchedCall.id)) {
+      if (matchedResult) {
+        throw new Error("Durable callback history contained duplicate exact status tool results");
+      }
       if (!(status.sequence < matchedCall.sequence && matchedCall.sequence < current.sequence)) {
+        throw new Error("Durable callback chain did not have monotonically increasing sequences");
+      }
+      matchedResult = { entry: current.entry, sequence: current.sequence };
+      continue;
+    }
+
+    if (matchedResult && isDurableFinalAssistantCompletion(current.entry)) {
+      if (
+        !(
+          status.sequence < matchedCall!.sequence &&
+          matchedCall!.sequence < matchedResult.sequence &&
+          matchedResult.sequence < current.sequence
+        )
+      ) {
         throw new Error("Durable callback chain did not have monotonically increasing sequences");
       }
       return {
         statusEntry: status.entry,
-        toolCallMessage: matchedCall.message,
-        toolCall: matchedCall.block,
-        toolResult: current.entry,
+        toolCallMessage: matchedCall!.message,
+        toolCall: matchedCall!.block,
+        toolResult: matchedResult.entry,
+        completion: current.entry,
       };
     }
   }
@@ -1522,13 +1578,20 @@ describe("durable OAuth callback provenance", () => {
     id: "credential-1",
   };
 
-  function callbackHistory(includeOrdinaryUser: boolean): JsonRecord[] {
+  function callbackHistory(
+    options: {
+      includeCompletion?: boolean;
+      ordinaryUserAt?: "before-call" | "after-result";
+    } = {},
+  ): JsonRecord[] {
+    let sequence = 10;
+    const entries: JsonRecord[] = [];
     const statusEntry: JsonRecord = {
       role: "user",
       idempotencyKey: `${ADAPTER_ID}:${connectionId}:connected`,
       provenance: { kind: "internal_system" },
       __openclaw: {
-        seq: 10,
+        seq: sequence++,
         kind: "system",
         system: {
           type: "connection-status",
@@ -1541,7 +1604,14 @@ describe("durable OAuth callback provenance", () => {
         },
       },
     };
-    const callSequence = includeOrdinaryUser ? 12 : 11;
+    entries.push(statusEntry);
+    if (options.ordinaryUserAt === "before-call") {
+      entries.push({
+        role: "user",
+        content: "Did it work?",
+        __openclaw: { seq: sequence++ },
+      });
+    }
     const toolCallMessage: JsonRecord = {
       role: "assistant",
       content: [
@@ -1557,28 +1627,44 @@ describe("durable OAuth callback provenance", () => {
           },
         },
       ],
-      __openclaw: { seq: callSequence },
+      stopReason: "toolUse",
+      __openclaw: { seq: sequence++ },
     };
+    entries.push(toolCallMessage);
     const toolResult: JsonRecord = {
       role: "toolResult",
       toolCallId: "callback-status-call-1",
       toolName: "connections",
       content: JSON.stringify({ connectionRef: expectedConnectionRef }),
-      __openclaw: { seq: callSequence + 1 },
+      __openclaw: { seq: sequence++ },
     };
-    return [
-      toolResult,
-      toolCallMessage,
-      ...(includeOrdinaryUser
-        ? [{ role: "user", content: "Did it work?", __openclaw: { seq: 11 } }]
-        : []),
-      statusEntry,
-    ];
+    entries.push(toolResult);
+    if (options.ordinaryUserAt === "after-result") {
+      entries.push({
+        role: "user",
+        content: "Did it work?",
+        __openclaw: { seq: sequence++ },
+      });
+    }
+    if (options.includeCompletion !== false) {
+      entries.push({
+        role: "assistant",
+        content: [
+          {
+            type: "text",
+            text: `Connected with ${JSON.stringify({ connectionRef: expectedConnectionRef })}`,
+          },
+        ],
+        stopReason: "stop",
+        __openclaw: { seq: sequence++ },
+      });
+    }
+    return entries.reverse();
   }
 
-  it("correlates one typed entry to its exact later tool call and result", () => {
+  it("correlates one typed entry through its exact result and final assistant completion", () => {
     const chain = findDurableConnectionCallbackChain(
-      callbackHistory(false),
+      callbackHistory(),
       connectionId,
       expectedConnectionRef,
     );
@@ -1592,17 +1678,34 @@ describe("durable OAuth callback provenance", () => {
       },
     });
     expect(findConnectionRef(chain?.toolResult)).toEqual(expectedConnectionRef);
+    expect(chain?.completion.stopReason).toBe("stop");
+    expect(
+      chain && assistantCompletionSurfacesConnectionRef(chain.completion, expectedConnectionRef),
+    ).toBe(true);
   });
 
-  it("rejects an ordinary user turn inside the callback chain", () => {
-    expect(() =>
+  it("does not complete the chain when the exact result has no final assistant row", () => {
+    expect(
       findDurableConnectionCallbackChain(
-        callbackHistory(true),
+        callbackHistory({ includeCompletion: false }),
         connectionId,
         expectedConnectionRef,
       ),
-    ).toThrow(/ordinary user message/u);
+    ).toBeUndefined();
   });
+
+  it.each(["before-call", "after-result"] as const)(
+    "rejects an ordinary user turn %s inside the callback chain",
+    (ordinaryUserAt) => {
+      expect(() =>
+        findDurableConnectionCallbackChain(
+          callbackHistory({ ordinaryUserAt }),
+          connectionId,
+          expectedConnectionRef,
+        ),
+      ).toThrow(/ordinary user message/u);
+    },
+  );
 });
 
 describe("generated artifact concurrency proof", () => {
@@ -1859,6 +1962,12 @@ describe.skipIf(!LIVE_ENABLED)("generic connection Flowdown live E2E", () => {
     ).toBeLessThan(
       persistedHistorySequence(callback.toolResult, "Correlated callback tool result"),
     );
+    expect(
+      persistedHistorySequence(callback.toolResult, "Correlated callback tool result"),
+    ).toBeLessThan(persistedHistorySequence(callback.completion, "Callback assistant completion"));
+    expect(
+      assistantCompletionSurfacesConnectionRef(callback.completion, expectedConnectionRef),
+    ).toBe(true);
     connectionRef = activeConnectionRef;
     expect(activeConnectionRef).toEqual(expectedConnectionRef);
 
