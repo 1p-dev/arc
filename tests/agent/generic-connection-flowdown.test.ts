@@ -9,8 +9,6 @@
 
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
-import ts from "typescript";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   createTestContext,
   expectToolCalled,
@@ -21,6 +19,8 @@ import {
   type Trace,
   type TraceEvent,
 } from "openclaw-test";
+import ts from "typescript";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { permanentlyDeleteTestChats } from "./helpers/chat-trash.js";
 
 const ADAPTER_ID = "easy-test-service";
@@ -179,6 +179,13 @@ type HistoryPage = {
   messages?: unknown[];
   hasMore?: boolean;
   oldestSeq?: number | null;
+};
+
+type DurableCallbackChain = {
+  statusEntry: JsonRecord;
+  toolCallMessage: JsonRecord;
+  toolCall: JsonRecord;
+  toolResult: JsonRecord;
 };
 
 type JobRecord = {
@@ -402,11 +409,9 @@ function streamedResultsForCall(trace: Trace, call: TraceEvent): TraceEvent[] {
   );
 }
 
-async function findPersistedMessageOnce(
-  matches: (entry: JsonRecord) => boolean,
-  exceededLabel: string,
-): Promise<JsonRecord | undefined> {
+async function readPersistedMessagesOnce(exceededLabel: string): Promise<JsonRecord[]> {
   let before: number | undefined;
+  const messages: JsonRecord[] = [];
   for (let pageNumber = 0; pageNumber < 50; pageNumber += 1) {
     const page = await ctx.client.request<HistoryPage>("chat.history.page", {
       sessionKey: canonicalSessionKey,
@@ -415,11 +420,10 @@ async function findPersistedMessageOnce(
     });
     assertNoClientSecret(page, "recovered chat history");
 
-    const persisted = [...(page.messages ?? [])]
-      .reverse()
-      .find((entry): entry is JsonRecord => isRecord(entry) && matches(entry));
-    if (persisted) return persisted;
-    if (!page.hasMore) return undefined;
+    messages.push(
+      ...(page.messages ?? []).filter((entry): entry is JsonRecord => isRecord(entry)).reverse(),
+    );
+    if (!page.hasMore) return messages;
     if (
       typeof page.oldestSeq !== "number" ||
       !Number.isFinite(page.oldestSeq) ||
@@ -431,6 +435,13 @@ async function findPersistedMessageOnce(
     before = page.oldestSeq;
   }
   throw new Error(`${exceededLabel} exceeded 50 paginated history pages`);
+}
+
+async function findPersistedMessageOnce(
+  matches: (entry: JsonRecord) => boolean,
+  exceededLabel: string,
+): Promise<JsonRecord | undefined> {
+  return (await readPersistedMessagesOnce(exceededLabel)).find((entry) => matches(entry));
 }
 
 async function persistedResultForCallOnce(
@@ -538,45 +549,6 @@ async function waitForTurnEnd(runId: string, timeoutMs = AGENT_TURN_TIMEOUT_MS):
   );
 }
 
-async function waitForCallbackStatus(
-  connectionId: string,
-  expectedConnectionRefId: string,
-): Promise<{ trace: Trace; call: TraceEvent; runId: string }> {
-  const matched = await pollUntil(
-    "OAuth callback run with correlated connections status",
-    AGENT_TURN_TIMEOUT_MS,
-    () => {
-      const trace = ctx.collector.getTrace();
-      if (!trace) return undefined;
-      for (const call of trace.events) {
-        if (
-          call.type !== "tool_call" ||
-          call.toolName !== "connections" ||
-          call.toolArgs?.action !== "status" ||
-          !call.runId
-        ) {
-          continue;
-        }
-        const suppliedConnectionRef = findConnectionRef(call.toolArgs);
-        const suppliedCredentialRef = isRecord(call.toolArgs?.credentialRef)
-          ? call.toolArgs.credentialRef
-          : undefined;
-        if ((call.toolArgs?.adapter ?? suppliedConnectionRef?.adapter) !== ADAPTER_ID) continue;
-        const targetsExpectedConnection =
-          call.toolArgs.connectionId === connectionId ||
-          suppliedConnectionRef?.id === expectedConnectionRefId ||
-          suppliedCredentialRef?.id === expectedConnectionRefId;
-        if (!targetsExpectedConnection || !toolCompleted(trace, "connections", call.runId))
-          continue;
-        return { trace, call, runId: call.runId };
-      }
-      return undefined;
-    },
-  );
-  recordTrace(matched.trace);
-  return matched;
-}
-
 function persistedHistorySequence(entry: unknown, label: string): number {
   if (!isRecord(entry) || !isRecord(entry.__openclaw)) {
     throw new Error(`${label} had no durable transcript metadata`);
@@ -588,37 +560,177 @@ function persistedHistorySequence(entry: unknown, label: string): number {
   return sequence;
 }
 
-async function waitForDurableConnectionStatusEntry(
+function isExactDurableConnectionStatusEntry(
+  entry: JsonRecord,
   connectionId: string,
   expectedConnectionRef: ConnectionRef,
-): Promise<JsonRecord> {
+): boolean {
   const idempotencyKey = `${ADAPTER_ID}:${connectionId}:connected`;
-  return pollUntil(`Durable typed connection-status entry ${idempotencyKey}`, 30_000, () =>
-    findPersistedMessageOnce((entry) => {
-      const transcriptMeta = isRecord(entry.__openclaw) ? entry.__openclaw : undefined;
-      const systemMeta = isRecord(transcriptMeta?.system)
-        ? transcriptMeta.system
-        : isRecord(entry.openclawSystem)
-          ? entry.openclawSystem
-          : undefined;
-      const data = isRecord(systemMeta?.data) ? systemMeta.data : undefined;
-      const provenance = isRecord(entry.provenance) ? entry.provenance : undefined;
-      const connection = findConnectionRef(data);
-      return (
-        entry.role === "user" &&
-        entry.idempotencyKey === idempotencyKey &&
-        provenance?.kind === "internal_system" &&
-        transcriptMeta?.kind === "system" &&
-        systemMeta?.type === "connection-status" &&
-        systemMeta?.rollupKey === `connection:${ADAPTER_ID}` &&
-        data?.adapter === ADAPTER_ID &&
-        data?.status === "connected" &&
-        connection?.source === expectedConnectionRef.source &&
-        connection?.provider === expectedConnectionRef.provider &&
-        connection?.adapter === expectedConnectionRef.adapter &&
-        connection?.id === expectedConnectionRef.id
+  const transcriptMeta = isRecord(entry.__openclaw) ? entry.__openclaw : undefined;
+  const systemMeta = isRecord(transcriptMeta?.system)
+    ? transcriptMeta.system
+    : isRecord(entry.openclawSystem)
+      ? entry.openclawSystem
+      : undefined;
+  const data = isRecord(systemMeta?.data) ? systemMeta.data : undefined;
+  const provenance = isRecord(entry.provenance) ? entry.provenance : undefined;
+  const connection = findConnectionRef(data);
+  return (
+    entry.role === "user" &&
+    entry.idempotencyKey === idempotencyKey &&
+    provenance?.kind === "internal_system" &&
+    transcriptMeta?.kind === "system" &&
+    systemMeta?.type === "connection-status" &&
+    systemMeta?.rollupKey === `connection:${ADAPTER_ID}` &&
+    data?.adapter === ADAPTER_ID &&
+    data?.status === "connected" &&
+    connection?.source === expectedConnectionRef.source &&
+    connection?.provider === expectedConnectionRef.provider &&
+    connection?.adapter === expectedConnectionRef.adapter &&
+    connection?.id === expectedConnectionRef.id
+  );
+}
+
+function isOrdinaryUserMessage(entry: JsonRecord): boolean {
+  const provenance = isRecord(entry.provenance) ? entry.provenance : undefined;
+  return entry.role === "user" && provenance?.kind !== "internal_system";
+}
+
+function matchingDurableStatusToolCalls(
+  entry: JsonRecord,
+  connectionId: string,
+  expectedConnectionRef: ConnectionRef,
+): JsonRecord[] {
+  if (entry.role !== "assistant" || !Array.isArray(entry.content)) return [];
+  return entry.content.filter((block): block is JsonRecord => {
+    if (
+      !isRecord(block) ||
+      block.type !== "toolCall" ||
+      block.name !== "connections" ||
+      !isRecord(block.arguments)
+    ) {
+      return false;
+    }
+    const args = block.arguments;
+    const suppliedConnectionRef = findConnectionRef(args);
+    const suppliedCredentialRef = isRecord(args.credentialRef) ? args.credentialRef : undefined;
+    return (
+      args.action === "status" &&
+      (args.adapter ?? suppliedConnectionRef?.adapter) === ADAPTER_ID &&
+      (args.connectionId === connectionId ||
+        suppliedConnectionRef?.id === expectedConnectionRef.id ||
+        suppliedCredentialRef?.id === expectedConnectionRef.id)
+    );
+  });
+}
+
+function isExactDurableToolResult(entry: JsonRecord, toolCallId: string): boolean {
+  const toolName =
+    typeof entry.toolName === "string"
+      ? entry.toolName
+      : typeof entry.name === "string"
+        ? entry.name
+        : undefined;
+  return (
+    entry.role === "toolResult" &&
+    toolName === "connections" &&
+    directNamedString(entry, ["toolCallId", "tool_call_id", "callId", "call_id"]) === toolCallId
+  );
+}
+
+function findDurableConnectionCallbackChain(
+  messages: readonly JsonRecord[],
+  connectionId: string,
+  expectedConnectionRef: ConnectionRef,
+): DurableCallbackChain | undefined {
+  const ordered = messages
+    .map((entry) => ({
+      entry,
+      sequence: persistedHistorySequence(entry, "Durable callback history entry"),
+    }))
+    .sort((left, right) => left.sequence - right.sequence);
+  for (let index = 1; index < ordered.length; index += 1) {
+    if (ordered[index]!.sequence <= ordered[index - 1]!.sequence) {
+      throw new Error("Durable callback history had duplicate or non-increasing sequence numbers");
+    }
+  }
+
+  const statusEntries = ordered.filter(({ entry }) =>
+    isExactDurableConnectionStatusEntry(entry, connectionId, expectedConnectionRef),
+  );
+  if (statusEntries.length === 0) return undefined;
+  if (statusEntries.length !== 1) {
+    throw new Error("Durable callback history contained duplicate exact connection-status entries");
+  }
+
+  const status = statusEntries[0]!;
+  const statusIndex = ordered.indexOf(status);
+  let matchedCall:
+    | {
+        message: JsonRecord;
+        block: JsonRecord;
+        id: string;
+        sequence: number;
+      }
+    | undefined;
+  for (let index = statusIndex + 1; index < ordered.length; index += 1) {
+    const current = ordered[index]!;
+    if (isOrdinaryUserMessage(current.entry)) {
+      throw new Error(
+        "An ordinary user message interrupted the durable OAuth callback before its status result",
       );
-    }, "Exact durable connection-status lookup"),
+    }
+
+    const calls = matchingDurableStatusToolCalls(
+      current.entry,
+      connectionId,
+      expectedConnectionRef,
+    );
+    if (calls.length > 1 || (matchedCall && calls.length > 0)) {
+      throw new Error("Durable callback history contained ambiguous connections status tool calls");
+    }
+    if (calls.length === 1) {
+      const block = calls[0]!;
+      const id = directNamedString(block, ["id", "toolCallId", "tool_call_id"]);
+      if (!id) throw new Error("Durable connections status tool call had no exact ID");
+      matchedCall = {
+        message: current.entry,
+        block,
+        id,
+        sequence: current.sequence,
+      };
+      continue;
+    }
+
+    if (matchedCall && isExactDurableToolResult(current.entry, matchedCall.id)) {
+      if (!(status.sequence < matchedCall.sequence && matchedCall.sequence < current.sequence)) {
+        throw new Error("Durable callback chain did not have monotonically increasing sequences");
+      }
+      return {
+        statusEntry: status.entry,
+        toolCallMessage: matchedCall.message,
+        toolCall: matchedCall.block,
+        toolResult: current.entry,
+      };
+    }
+  }
+  return undefined;
+}
+
+async function waitForDurableConnectionCallbackChain(
+  connectionId: string,
+  expectedConnectionRef: ConnectionRef,
+): Promise<DurableCallbackChain> {
+  const idempotencyKey = `${ADAPTER_ID}:${connectionId}:connected`;
+  return pollUntil(
+    `Durable OAuth callback chain ${idempotencyKey}`,
+    AGENT_TURN_TIMEOUT_MS,
+    async () =>
+      findDurableConnectionCallbackChain(
+        await readPersistedMessagesOnce("Durable OAuth callback chain lookup"),
+        connectionId,
+        expectedConnectionRef,
+      ),
   );
 }
 
@@ -1401,6 +1513,98 @@ afterAll(async () => {
   }
 }, 180_000);
 
+describe("durable OAuth callback provenance", () => {
+  const connectionId = "callback-intent-1";
+  const expectedConnectionRef: ConnectionRef = {
+    source: "connection",
+    provider: "easy",
+    adapter: ADAPTER_ID,
+    id: "credential-1",
+  };
+
+  function callbackHistory(includeOrdinaryUser: boolean): JsonRecord[] {
+    const statusEntry: JsonRecord = {
+      role: "user",
+      idempotencyKey: `${ADAPTER_ID}:${connectionId}:connected`,
+      provenance: { kind: "internal_system" },
+      __openclaw: {
+        seq: 10,
+        kind: "system",
+        system: {
+          type: "connection-status",
+          rollupKey: `connection:${ADAPTER_ID}`,
+          data: {
+            adapter: ADAPTER_ID,
+            status: "connected",
+            connectionRef: expectedConnectionRef,
+          },
+        },
+      },
+    };
+    const callSequence = includeOrdinaryUser ? 12 : 11;
+    const toolCallMessage: JsonRecord = {
+      role: "assistant",
+      content: [
+        {
+          type: "toolCall",
+          id: "callback-status-call-1",
+          name: "connections",
+          arguments: {
+            action: "status",
+            adapter: ADAPTER_ID,
+            connectionId,
+            connectionRef: expectedConnectionRef,
+          },
+        },
+      ],
+      __openclaw: { seq: callSequence },
+    };
+    const toolResult: JsonRecord = {
+      role: "toolResult",
+      toolCallId: "callback-status-call-1",
+      toolName: "connections",
+      content: JSON.stringify({ connectionRef: expectedConnectionRef }),
+      __openclaw: { seq: callSequence + 1 },
+    };
+    return [
+      toolResult,
+      toolCallMessage,
+      ...(includeOrdinaryUser
+        ? [{ role: "user", content: "Did it work?", __openclaw: { seq: 11 } }]
+        : []),
+      statusEntry,
+    ];
+  }
+
+  it("correlates one typed entry to its exact later tool call and result", () => {
+    const chain = findDurableConnectionCallbackChain(
+      callbackHistory(false),
+      connectionId,
+      expectedConnectionRef,
+    );
+    expect(chain?.toolCall).toMatchObject({
+      id: "callback-status-call-1",
+      name: "connections",
+      arguments: {
+        action: "status",
+        adapter: ADAPTER_ID,
+        connectionId,
+      },
+    });
+    expect(findConnectionRef(chain?.toolResult)).toEqual(expectedConnectionRef);
+  });
+
+  it("rejects an ordinary user turn inside the callback chain", () => {
+    expect(() =>
+      findDurableConnectionCallbackChain(
+        callbackHistory(true),
+        connectionId,
+        expectedConnectionRef,
+      ),
+    ).toThrow(/ordinary user message/u);
+  });
+});
+
 describe("generated artifact concurrency proof", () => {
   it("accepts two direct request promises joined by one Promise.all await", () => {
     expect(() =>
@@ -1611,26 +1815,23 @@ describe.skipIf(!LIVE_ENABLED)("generic connection Flowdown live E2E", () => {
       new URL(authorisationUrl).searchParams.get("state");
     if (!connectionId) throw new Error("Connection start returned no connection ID");
 
-    beginTrace();
     await followAuthorisation(authorisationUrl);
-    const callback = await waitForCallbackStatus(connectionId, credentialRef.id);
-    const callbackTrace = callback.trace;
     const expectedConnectionRef: ConnectionRef = {
       source: "connection",
       provider: "easy",
       adapter: ADAPTER_ID,
       id: credentialRef.id,
     };
-    const durableCallbackEntry = await waitForDurableConnectionStatusEntry(
+    const callback = await waitForDurableConnectionCallbackChain(
       connectionId,
       expectedConnectionRef,
     );
-    expect(callbackTrace.sessionKey).toBe(canonicalSessionKey);
-    expect(callback.call.runId).toBe(callback.runId);
-    expect(callback.runId).not.toBe(startRunId);
-    expect(callback.call.toolArgs?.action).toBe("status");
-    const callbackConnectionRef = findConnectionRef(callback.call.toolArgs);
-    expect(callback.call.toolArgs?.adapter ?? callbackConnectionRef?.adapter).toBe(ADAPTER_ID);
+    const callbackArgs = isRecord(callback.toolCall.arguments)
+      ? callback.toolCall.arguments
+      : undefined;
+    expect(callbackArgs?.action).toBe("status");
+    const callbackConnectionRef = findConnectionRef(callbackArgs);
+    expect(callbackArgs?.adapter ?? callbackConnectionRef?.adapter).toBe(ADAPTER_ID);
 
     const oauthState = await receiverState();
     expect(oauthState.oauth.authorize).toMatchObject({
@@ -1644,15 +1845,19 @@ describe.skipIf(!LIVE_ENABLED)("generic connection Flowdown live E2E", () => {
       failed: 0,
     });
 
-    const callbackResults = await resultPayloadsForCall(callbackTrace, callback.call);
-    const activeConnectionRef = findConnectionRef(callbackResults);
+    const activeConnectionRef = findConnectionRef(callback.toolResult);
     if (!activeConnectionRef) {
       throw new Error("OAuth callback status returned no stable connection reference");
     }
     expect(
-      persistedHistorySequence(durableCallbackEntry, "Typed connection-status entry"),
+      persistedHistorySequence(callback.statusEntry, "Typed connection-status entry"),
     ).toBeLessThan(
-      persistedHistorySequence(callbackResults.at(-1), "Correlated callback tool result"),
+      persistedHistorySequence(callback.toolCallMessage, "Correlated callback tool call"),
+    );
+    expect(
+      persistedHistorySequence(callback.toolCallMessage, "Correlated callback tool call"),
+    ).toBeLessThan(
+      persistedHistorySequence(callback.toolResult, "Correlated callback tool result"),
     );
     connectionRef = activeConnectionRef;
     expect(activeConnectionRef).toEqual(expectedConnectionRef);
