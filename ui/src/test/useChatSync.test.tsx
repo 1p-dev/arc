@@ -2429,16 +2429,12 @@ describe("useChatSync", () => {
     }
   });
 
-  it("does not abort a quiet run that chat.activity keeps confirming", async () => {
+  it("never aborts a quiet run from the reconciliation timer", async () => {
     vi.useFakeTimers();
     try {
       const gateway = new MockGatewayClient();
-      gateway.historyPayload = {
-        messages: [],
-        status: "running",
-        activeRunId: "run-quiet-confirmed",
-      };
-      const sessionKey = "agent:test:aa:quiet-confirmed-run";
+      gateway.activitySupported = false;
+      const sessionKey = "agent:test:aa:quiet-unconfirmed-run";
       const { result } = renderHook(
         () => useChatSync(sessionKey, { agentId: "test" }),
         { wrapper: createWrapper(gateway) },
@@ -2448,6 +2444,13 @@ describe("useChatSync", () => {
         await Promise.resolve();
         await Promise.resolve();
         await Promise.resolve();
+      });
+      act(() => {
+        gateway.emit("sessions.changed", {
+          sessionKey,
+          phase: "start",
+          runId: "run-quiet-unconfirmed",
+        });
       });
       expect(result.current.isRunning).toBe(true);
 

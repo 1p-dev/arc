@@ -2056,10 +2056,8 @@ export function useChatSync(
   const autoContinuationTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastWsEventRef = useRef(0);  // timestamp of last WebSocket event for this session
   const lastWatchdogActivityProbeAtRef = useRef(0);
-  const lastGatewayActiveConfirmationRef = useRef(0);
   const lastRunClearedAtRef = useRef(0);  // when we last cleared isRunning (prevents fetch bounce)
-  const runAdoptedAtRef = useRef(0);  // when isRunning became true (for stale-run detection)
-  const cancelRunCoreRef = useRef<(() => Promise<void>) | null>(null);
+  const runAdoptedAtRef = useRef(0);  // when the current run was adopted (for quiet-run reconciliation)
   const sessionKeyRef = useRef(sessionKey);
   sessionKeyRef.current = sessionKey;
   const animFrameRef = useRef<number | null>(null);
@@ -2334,7 +2332,6 @@ export function useChatSync(
     logSessionKey?: string,
   ): boolean => {
     const key = logSessionKey ?? sessionKeyRef.current ?? undefined;
-    if (activity.active) lastGatewayActiveConfirmationRef.current = Date.now();
 
     if (activity.state === "tool_continuation" && activity.active) {
       const pending = activity.autoContinuationPending ?? { kind: "tools_load" };
@@ -2428,7 +2425,6 @@ export function useChatSync(
     lastPushedTranscriptSeqRef.current = 0;
     scheduledMutationSyncRef.current = null;
     lastWatchdogActivityProbeAtRef.current = 0;
-    lastGatewayActiveConfirmationRef.current = 0;
     loadingOlderRef.current = null;
     clearAutoContinuationPending("session-change", sessionKey ?? undefined);
     if (activityReconcileTimerRef.current) {
@@ -3337,30 +3333,21 @@ export function useChatSync(
     return unsub;
   }, [ensureTargetedMessageSubscription, gateway, reconcileSessionActivity, schedulePoll]);
 
-  // Stale-run watchdog: when the UI believes a run is active but the stream
+  // Quiet-run reconciliation: when the UI believes a run is active but the stream
   // goes quiet, reconcile against `chat.activity`, the gateway-owned session
   // state snapshot. This is deliberately a state check, not a local timeout
   // guess: activity decides whether the UI remains active, adopts a missed run,
   // or clears to waiting/failed/stopped.
-  //
-  // - After a short silence: read `chat.activity`; only an inactive seam then
-  //   runs a bounded transcript delta.
-  // - After 10 min silence: the LLM call is likely hung (Anthropic HTTP
-  //   request hanging, network issue, etc.). The gateway's abort controller
-  //   won't expire for hours (48h default timeout), so the server will keep
-  //   reporting "running" forever.  Force-abort the run from the UI side so
-  //   the user isn't stuck staring at a thinking indicator indefinitely.
-  //   (Was 2 min, but long-running tool calls -- code generation, web search,
-  //   multi-step reasoning -- legitimately go silent for several minutes.)
+  // This path must remain non-destructive. Only an explicit user action may
+  // send `chat.abort`.
   useEffect(() => {
     const WATCHDOG_INTERVAL_MS = 3_000;
-    const STALE_ABORT_THRESHOLD_MS = 10 * 60_000; // 10 minutes
     const timer = setInterval(() => {
       if (!isMountedRef.current || !sessionKeyRef.current) return;
       if (!isRunningRef.current) return;
 
       const now = Date.now();
-      const silenceSince = lastWsEventRef.current || runAdoptedAtRef.current;
+      const silenceSince = Math.max(lastWsEventRef.current, runAdoptedAtRef.current);
       const silenceMs = now - silenceSince;
 
       // If we got a WS event recently, the run is healthy
@@ -3368,22 +3355,8 @@ export function useChatSync(
 
       const sessionKey = sessionKeyRef.current;
 
-      const gatewayUnconfirmedMs =
-        now - (lastGatewayActiveConfirmationRef.current || silenceSince);
-      if (
-        silenceMs >= STALE_ABORT_THRESHOLD_MS &&
-        gatewayUnconfirmedMs >= STALE_ABORT_THRESHOLD_MS
-      ) {
-        // Hung run: neither the stream nor a gateway activity snapshot has
-        // confirmed progress for 10+ minutes. Abort from the client side.
-        chatDebug.log("state", "stale-run-abort", { sessionKey },
-          `No stream or activity confirmation for ${Math.round(gatewayUnconfirmedMs / 1000)}s, aborting hung run`);
-        void cancelRunCoreRef.current?.();
-        return;
-      }
-
-      // Shorter silence: reconcile with the gateway-owned session activity in
-      // case the stream slipped but the session has moved on.
+      // Reconcile with gateway-owned session activity in case the stream
+      // slipped but the session has moved on.
       if (
         now - lastWatchdogActivityProbeAtRef.current <
         WATCHDOG_ACTIVITY_PROBE_INTERVAL_MS
@@ -4397,6 +4370,7 @@ export function useChatSync(
     resetStreamState();
     streamGenRef.current += 1;
     queuedSendGraceUntilRef.current = Date.now() + QUEUED_SEND_GRACE_MS;
+    runAdoptedAtRef.current = Date.now();
 
     setStreamingMessage(null);
     setIsRunning(true);
@@ -4511,8 +4485,6 @@ export function useChatSync(
       void syncTranscriptDelta("local-abort-complete");
     }
   }, [gateway, clearAutoContinuationPending, setIsRunning, resetStreamState, syncTranscriptDelta]);
-  cancelRunCoreRef.current = cancelRunCore;
-
   // Mid-run delivery: steer the contiguous plain-text queue prefix into the
   // running turn as one submission window. Commands, attachments and queued
   // settings remain boundaries and keep the hold-until-run-end behaviour.
