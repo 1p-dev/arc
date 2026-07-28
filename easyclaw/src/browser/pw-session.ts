@@ -27,6 +27,10 @@ import {
   withBrowserNavigationPolicy,
 } from "./navigation-guard.js";
 import { withPageScopedCdpClient } from "./pw-session.page-cdp.js";
+import {
+  getVisualBrowserBackendForCdpUrl,
+  type VisualBrowserBackend,
+} from "./visual-browser-registry.js";
 
 export type BrowserConsoleMessage = {
   type: string;
@@ -70,6 +74,11 @@ type ConnectedBrowser = {
   browser: Browser;
   cdpUrl: string;
   onDisconnected?: () => void;
+  visualBackend?: VisualBrowserBackend;
+  visualBackendPending?: {
+    backend: VisualBrowserBackend;
+    promise: Promise<void>;
+  };
 };
 
 type PageState = {
@@ -329,10 +338,46 @@ function observeBrowser(browser: Browser) {
   }
 }
 
+async function ensureVisualBrowserAutomationAttached(connected: ConnectedBrowser): Promise<void> {
+  const backend = getVisualBrowserBackendForCdpUrl(connected.cdpUrl);
+  if (!backend) {
+    delete connected.visualBackend;
+    return;
+  }
+  if (connected.visualBackend === backend) {
+    return;
+  }
+  if (connected.visualBackendPending?.backend === backend) {
+    await connected.visualBackendPending.promise;
+    return;
+  }
+
+  const promise = (async () => {
+    const session = await connected.browser.newBrowserCDPSession();
+    try {
+      await backend.onAutomationAttached(
+        session.send.bind(session) as Parameters<VisualBrowserBackend["onAutomationAttached"]>[0],
+      );
+    } finally {
+      await session.detach().catch(() => {});
+    }
+  })();
+  connected.visualBackendPending = { backend, promise };
+  try {
+    await promise;
+    connected.visualBackend = backend;
+  } finally {
+    if (connected.visualBackendPending?.promise === promise) {
+      delete connected.visualBackendPending;
+    }
+  }
+}
+
 async function connectBrowser(cdpUrl: string): Promise<ConnectedBrowser> {
   const normalized = normalizeCdpUrl(cdpUrl);
   const cached = cachedByCdpUrl.get(normalized);
   if (cached) {
+    await ensureVisualBrowserAutomationAttached(cached);
     return cached;
   }
   const connecting = connectingByCdpUrl.get(normalized);
@@ -359,6 +404,12 @@ async function connectBrowser(cdpUrl: string): Promise<ConnectedBrowser> {
           }
         };
         const connected: ConnectedBrowser = { browser, cdpUrl: normalized, onDisconnected };
+        try {
+          await ensureVisualBrowserAutomationAttached(connected);
+        } catch (error) {
+          await browser.close().catch(() => {});
+          throw error;
+        }
         cachedByCdpUrl.set(normalized, connected);
         browser.on("disconnected", onDisconnected);
         observeBrowser(browser);

@@ -23,21 +23,23 @@ const browserTabs = vi.fn(async (): Promise<BrowserTab[]> => []);
 const browserNavigate = vi.fn(async () => ({ ok: true }));
 const backendStop = vi.fn(async () => {});
 const notifyHandBack = vi.fn(async () => {});
-const configureDownloads = vi.fn(async () => {});
+const onAutomationAttached = vi.fn(async () => {});
 let downloadDir = "";
 const startBackend = vi.fn(
   async (): Promise<{
     mode: "local" | "docker";
     noVncPort: number;
     noVncPassword?: string;
+    cdpUrl: string;
     downloadDir: string;
-    cdpDownloadDir: string;
+    onAutomationAttached: typeof onAutomationAttached;
     stop: typeof backendStop;
   }> => ({
     mode: "local",
     noVncPort: 1,
+    cdpUrl: "http://127.0.0.1:18801",
     downloadDir,
-    cdpDownloadDir: downloadDir,
+    onAutomationAttached,
     stop: backendStop,
   }),
 );
@@ -62,7 +64,6 @@ beforeEach(() => {
     loadConfig: loadConfig as never,
     notifyHandBack: notifyHandBack as never,
     startBackend: startBackend as never,
-    configureDownloads: configureDownloads as never,
   });
 });
 
@@ -230,15 +231,10 @@ describe("human browser login", () => {
     );
     expect(info.path).toMatch(/^\/v1\/browser-login\/[A-Za-z0-9_-]+\/$/);
     expect(getBrowserLoginStatus("client-one")).toMatchObject({ active: true });
-    expect(configureDownloads).toHaveBeenCalledWith(
-      expect.objectContaining({
-        profile: expect.objectContaining({ name: "client-one" }),
-        downloadPath: downloadDir,
-      }),
-    );
     expect(browserStart.mock.invocationCallOrder[0]).toBeLessThan(
-      configureDownloads.mock.invocationCallOrder[0] ?? Number.POSITIVE_INFINITY,
+      browserTabs.mock.invocationCallOrder.at(-1) ?? Number.POSITIVE_INFINITY,
     );
+    expect(browserTabs).toHaveBeenCalledWith(undefined, { profile: "client-one" });
 
     await expect(
       finishBrowserLogin({ profile: "client-one", resumeAutomation: true }),
@@ -405,6 +401,15 @@ describe("human browser login", () => {
     fs.writeFileSync(path.join(downloadDir, "still-downloading.zip.crdownload"), "partial");
     fs.mkdirSync(path.join(downloadDir, "folder"));
     const info = await startBrowserLogin({ profile: "client-one" });
+    expect(info).toMatchObject({
+      downloadDir,
+      downloads: [
+        expect.objectContaining({
+          name: "quarterly report.csv",
+          sourcePath: path.resolve(downloadDir, "quarterly report.csv"),
+        }),
+      ],
+    });
     const gateway = createServer((req, res) => {
       if (!handleBrowserLoginHttpRequest(req, res)) {
         res.statusCode = 404;
@@ -427,6 +432,7 @@ describe("human browser login", () => {
         }),
       ]);
       expect(Number.isNaN(Date.parse(body.downloads[0]?.modifiedAt ?? ""))).toBe(false);
+      expect(body.downloads[0]).not.toHaveProperty("sourcePath");
 
       const downloaded = await fetch(`${origin}${body.downloads[0]?.url}`);
       expect(downloaded.status).toBe(200);
@@ -464,8 +470,9 @@ describe("human browser login", () => {
       mode: "docker",
       noVncPort: upstreamPort,
       noVncPassword: "a1B2c3D4",
+      cdpUrl: "http://127.0.0.1:18801",
       downloadDir,
-      cdpDownloadDir: downloadDir,
+      onAutomationAttached,
       stop: backendStop,
     });
     const info = await startBrowserLogin({ profile: "client-one" });
@@ -526,8 +533,9 @@ describe("human browser login", () => {
     startBackend.mockResolvedValueOnce({
       mode: "docker",
       noVncPort: upstreamPort,
+      cdpUrl: "http://127.0.0.1:18801",
       downloadDir,
-      cdpDownloadDir: downloadDir,
+      onAutomationAttached,
       stop: backendStop,
     });
     const info = await startBrowserObserve({ profile: "client-one" });
@@ -569,8 +577,9 @@ describe("human browser login", () => {
     startBackend.mockResolvedValueOnce({
       mode: "local",
       noVncPort: upstreamPort,
+      cdpUrl: "http://127.0.0.1:18801",
       downloadDir,
-      cdpDownloadDir: downloadDir,
+      onAutomationAttached,
       stop: backendStop,
     });
     const info = await startBrowserLogin({ profile: "client-one" });

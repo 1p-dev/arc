@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   getVisualBrowserBackend,
+  getVisualBrowserBackendForCdpUrl,
   registerVisualBrowserBackend,
   resetVisualBrowserBackendsForTest,
   stopVisualBrowserBackend,
@@ -17,8 +18,9 @@ describe("visual browser registry", () => {
     const backend: VisualBrowserBackend = {
       mode: "local",
       noVncPort: 6080,
+      cdpUrl: "http://127.0.0.1:9222",
       downloadDir: "/tmp/easy-browser-downloads/first",
-      cdpDownloadDir: "/tmp/easy-browser-downloads/first",
+      onAutomationAttached: vi.fn(async () => {}),
       stop,
     };
     registerVisualBrowserBackend("client-one", backend);
@@ -30,13 +32,28 @@ describe("visual browser registry", () => {
     expect(getVisualBrowserBackend("client-one")).toBe(backend);
   });
 
+  it("finds a backend by its normalized CDP endpoint", () => {
+    const backend: VisualBrowserBackend = {
+      mode: "local",
+      noVncPort: 6080,
+      cdpUrl: "http://127.0.0.1:9222/",
+      downloadDir: "/tmp/easy-browser-downloads/first",
+      onAutomationAttached: vi.fn(async () => {}),
+      stop: vi.fn(async () => {}),
+    };
+    registerVisualBrowserBackend("client-one", backend);
+
+    expect(getVisualBrowserBackendForCdpUrl("http://127.0.0.1:9222")).toBe(backend);
+  });
+
   it("does not delete a replacement registered while the previous backend stops", async () => {
     let releaseStop: (() => void) | undefined;
     const first: VisualBrowserBackend = {
       mode: "local",
       noVncPort: 6080,
+      cdpUrl: "http://127.0.0.1:9222",
       downloadDir: "/tmp/easy-browser-downloads/first",
-      cdpDownloadDir: "/tmp/easy-browser-downloads/first",
+      onAutomationAttached: vi.fn(async () => {}),
       stop: vi.fn(
         () =>
           new Promise<void>((resolve) => {
@@ -47,8 +64,9 @@ describe("visual browser registry", () => {
     const replacement: VisualBrowserBackend = {
       mode: "local",
       noVncPort: 6081,
+      cdpUrl: "http://127.0.0.1:9222",
       downloadDir: "/tmp/easy-browser-downloads/replacement",
-      cdpDownloadDir: "/tmp/easy-browser-downloads/replacement",
+      onAutomationAttached: vi.fn(async () => {}),
       stop: vi.fn(async () => {}),
     };
     registerVisualBrowserBackend("client-one", first);

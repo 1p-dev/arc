@@ -48,7 +48,6 @@ const DOCKER_BROWSER_RUNTIME_DIR = "/opt/easy-browser-runtime";
 const DOCKER_BROWSER_USER_DATA_DIR = "/home/sandbox/.chrome";
 const DOCKER_BROWSER_CLOSE_TIMEOUT_MS = 5_000;
 const BROWSER_DOWNLOADS_DIRECTORY = "Easy Downloads";
-const BROWSER_DOWNLOADS_CDP_TIMEOUT_MS = 10_000;
 const RESERVED_DISPLAY_NUMBERS = new Set<number>();
 
 type BrowserLoginBackend = VisualBrowserBackend;
@@ -68,6 +67,8 @@ export type BrowserLoginInfo = {
   viewOnly: boolean;
   profile: string;
   mode: "local" | "docker";
+  downloadDir: string;
+  downloads: Array<BrowserLoginDownload & { sourcePath: string }>;
   startedAt: string;
   expiresAt: string;
   path: string;
@@ -94,7 +95,6 @@ const browserLoginDeps = {
   loadConfig,
   notifyHandBack: notifyBrowserLoginHandBack,
   startBackend: startBrowserLoginBackend,
-  configureDownloads: configureVisualBrowserDownloads,
 };
 
 function normalizeProfileName(value: string): string {
@@ -246,16 +246,22 @@ function resolvePublicLoginUrl(path: string): string {
 
 function toInfo(session: BrowserLoginSession): BrowserLoginInfo {
   const basePath = loginPath(session.token);
-  const path = session.viewOnly ? `${basePath}?mode=observe` : basePath;
+  const previewPath = session.viewOnly ? `${basePath}?mode=observe` : basePath;
+  const downloads = listBrowserLoginDownloads(session).map((download) => ({
+    ...download,
+    sourcePath: path.resolve(session.downloadDir, download.name),
+  }));
   return {
     active: !session.viewOnly,
     viewOnly: session.viewOnly,
     profile: session.profile,
     mode: session.mode,
+    downloadDir: session.downloadDir,
+    downloads,
     startedAt: new Date(session.startedAt).toISOString(),
     expiresAt: new Date(session.expiresAt).toISOString(),
-    path,
-    url: resolvePublicLoginUrl(path),
+    path: previewPath,
+    url: resolvePublicLoginUrl(previewPath),
   };
 }
 
@@ -336,11 +342,7 @@ async function ensureVisualBackend(params: {
   if (existing) {
     if (params.startUrl) {
       await browserLoginDeps.browserStart(undefined, { profile: params.profile.name });
-      await browserLoginDeps.configureDownloads({
-        resolved: params.resolved,
-        profile: params.profile,
-        downloadPath: existing.cdpDownloadDir,
-      });
+      await browserLoginDeps.browserTabs(undefined, { profile: params.profile.name });
       await browserLoginDeps.browserNavigate(undefined, {
         profile: params.profile.name,
         url: params.startUrl,
@@ -378,11 +380,7 @@ async function ensureVisualBackend(params: {
       backend = await browserLoginDeps.startBackend({ ...params, startUrl });
       registerVisualBrowserBackend(params.profile.name, backend);
       await browserLoginDeps.browserStart(undefined, { profile: params.profile.name });
-      await browserLoginDeps.configureDownloads({
-        resolved: params.resolved,
-        profile: params.profile,
-        downloadPath: backend.cdpDownloadDir,
-      });
+      await browserLoginDeps.browserTabs(undefined, { profile: params.profile.name });
       return backend;
     } catch (error) {
       if (backend) await stopVisualBrowserBackend(params.profile.name).catch(() => {});
@@ -996,28 +994,6 @@ async function applyVisualBrowserDownloadBehavior(
   });
 }
 
-async function configureVisualBrowserDownloads(params: {
-  resolved: ResolvedBrowserConfig;
-  profile: ResolvedBrowserProfile;
-  downloadPath: string;
-}): Promise<void> {
-  const wsUrl = await getChromeWebSocketUrl(
-    params.profile.cdpUrl,
-    BROWSER_DOWNLOADS_CDP_TIMEOUT_MS,
-    params.resolved.ssrfPolicy,
-  );
-  if (!wsUrl) {
-    throw new Error("The visible browser did not expose a CDP endpoint for downloads");
-  }
-  await withCdpSocket(
-    wsUrl,
-    async (send) => {
-      await applyVisualBrowserDownloadBehavior(send, params.downloadPath);
-    },
-    { handshakeTimeoutMs: BROWSER_DOWNLOADS_CDP_TIMEOUT_MS },
-  );
-}
-
 async function startLocalBrowserLoginBackend(params: {
   resolved: ResolvedBrowserConfig;
   profile: ResolvedBrowserProfile;
@@ -1080,8 +1056,11 @@ async function startLocalBrowserLoginBackend(params: {
       mode: "local",
       noVncPort,
       noVncPassword: tigerVnc.password, // secret-scan-ok: generated ephemeral VNC credential
+      cdpUrl: params.profile.cdpUrl,
       downloadDir: downloads.hostPath,
-      cdpDownloadDir: downloads.hostPath,
+      onAutomationAttached: async (send) => {
+        await applyVisualBrowserDownloadBehavior(send, downloads.hostPath);
+      },
       stop: async () => {
         stopChild(websockify);
         if (chrome) await stopOpenClawChrome(chrome);
@@ -1345,8 +1324,11 @@ async function startDockerBrowserLoginBackend(params: {
       mode: "docker",
       noVncPort,
       noVncPassword,
+      cdpUrl: params.profile.cdpUrl,
       downloadDir,
-      cdpDownloadDir: containerDownloadDir,
+      onAutomationAttached: async (send) => {
+        await applyVisualBrowserDownloadBehavior(send, containerDownloadDir);
+      },
       stop: async () => {
         await stopDockerBrowserLoginContainer(docker, containerId, runCommand, async () => {
           await requestVisualBrowserCloseByCdp({
@@ -1395,7 +1377,6 @@ export const __testing = {
       loadConfig: typeof loadConfig;
       notifyHandBack: typeof notifyBrowserLoginHandBack;
       startBackend: typeof startBrowserLoginBackend;
-      configureDownloads: typeof configureVisualBrowserDownloads;
     }> | null,
   ) {
     browserLoginDeps.browserStart = overrides?.browserStart ?? browserStart;
@@ -1405,8 +1386,6 @@ export const __testing = {
     browserLoginDeps.loadConfig = overrides?.loadConfig ?? loadConfig;
     browserLoginDeps.notifyHandBack = overrides?.notifyHandBack ?? notifyBrowserLoginHandBack;
     browserLoginDeps.startBackend = overrides?.startBackend ?? startBrowserLoginBackend;
-    browserLoginDeps.configureDownloads =
-      overrides?.configureDownloads ?? configureVisualBrowserDownloads;
   },
   reset: stopAllBrowserLoginSessions,
 };

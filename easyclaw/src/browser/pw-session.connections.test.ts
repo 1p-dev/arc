@@ -1,7 +1,15 @@
 import { chromium } from "playwright-core";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import * as chromeModule from "./chrome.js";
-import { closePlaywrightBrowserConnection, listPagesViaPlaywright } from "./pw-session.js";
+import {
+  closePlaywrightBrowserConnection,
+  forceDisconnectPlaywrightForTarget,
+  listPagesViaPlaywright,
+} from "./pw-session.js";
+import {
+  registerVisualBrowserBackend,
+  resetVisualBrowserBackendsForTest,
+} from "./visual-browser-registry.js";
 
 const connectOverCdpSpy = vi.spyOn(chromium, "connectOverCDP");
 const getChromeWebSocketUrlSpy = vi.spyOn(chromeModule, "getChromeWebSocketUrl");
@@ -9,11 +17,15 @@ const getChromeWebSocketUrlSpy = vi.spyOn(chromeModule, "getChromeWebSocketUrl")
 type BrowserMockBundle = {
   browser: import("playwright-core").Browser;
   browserClose: ReturnType<typeof vi.fn>;
+  browserSessionDetach: ReturnType<typeof vi.fn>;
+  browserSessionSend: ReturnType<typeof vi.fn>;
 };
 
 function makeBrowser(targetId: string, url: string): BrowserMockBundle {
   let context: import("playwright-core").BrowserContext;
   const browserClose = vi.fn(async () => {});
+  const browserSessionDetach = vi.fn(async () => {});
+  const browserSessionSend = vi.fn(async () => ({}));
   const page = {
     on: vi.fn(),
     context: () => context,
@@ -37,15 +49,20 @@ function makeBrowser(targetId: string, url: string): BrowserMockBundle {
     on: vi.fn(),
     off: vi.fn(),
     close: browserClose,
+    newBrowserCDPSession: vi.fn(async () => ({
+      detach: browserSessionDetach,
+      send: browserSessionSend,
+    })),
   } as unknown as import("playwright-core").Browser;
 
-  return { browser, browserClose };
+  return { browser, browserClose, browserSessionDetach, browserSessionSend };
 }
 
 afterEach(async () => {
   connectOverCdpSpy.mockReset();
   getChromeWebSocketUrlSpy.mockReset();
   await closePlaywrightBrowserConnection().catch(() => {});
+  resetVisualBrowserBackendsForTest();
 });
 
 describe("pw-session connection scoping", () => {
@@ -115,5 +132,61 @@ describe("pw-session connection scoping", () => {
 
     expect(browserA.browserClose).toHaveBeenCalledTimes(1);
     expect(browserB.browserClose).not.toHaveBeenCalled();
+  });
+
+  it("restores visual browser download behaviour after Playwright attaches", async () => {
+    const browser = makeBrowser("A", "https://a.example");
+    const onAutomationAttached = vi.fn(async (send) => {
+      await send("Browser.setDownloadBehavior", {
+        behavior: "allow",
+        downloadPath: "/home/sandbox/.chrome/Easy Downloads/session",
+      });
+    });
+    registerVisualBrowserBackend("client-one", {
+      mode: "docker",
+      noVncPort: 6080,
+      cdpUrl: "http://127.0.0.1:9222/",
+      downloadDir: "/host/profile/Easy Downloads/session",
+      onAutomationAttached,
+      stop: vi.fn(async () => {}),
+    });
+    connectOverCdpSpy.mockResolvedValue(browser.browser);
+    getChromeWebSocketUrlSpy.mockResolvedValue(null);
+
+    await listPagesViaPlaywright({ cdpUrl: "http://127.0.0.1:9222" });
+    await listPagesViaPlaywright({ cdpUrl: "http://127.0.0.1:9222" });
+    await forceDisconnectPlaywrightForTarget({ cdpUrl: "http://127.0.0.1:9222" });
+    await listPagesViaPlaywright({ cdpUrl: "http://127.0.0.1:9222" });
+
+    expect(connectOverCdpSpy).toHaveBeenCalledTimes(2);
+    expect(onAutomationAttached).toHaveBeenCalledTimes(2);
+    expect(browser.browserSessionSend).toHaveBeenNthCalledWith(2, "Browser.setDownloadBehavior", {
+      behavior: "allow",
+      downloadPath: "/home/sandbox/.chrome/Easy Downloads/session",
+    });
+    expect(browser.browserSessionDetach).toHaveBeenCalledTimes(2);
+  });
+
+  it("configures a visual backend registered after a cached Playwright connection", async () => {
+    const browser = makeBrowser("A", "https://a.example");
+    connectOverCdpSpy.mockResolvedValue(browser.browser);
+    getChromeWebSocketUrlSpy.mockResolvedValue(null);
+    await listPagesViaPlaywright({ cdpUrl: "http://127.0.0.1:9222" });
+
+    const onAutomationAttached = vi.fn(async () => {});
+    registerVisualBrowserBackend("client-one", {
+      mode: "local",
+      noVncPort: 6080,
+      cdpUrl: "http://127.0.0.1:9222",
+      downloadDir: "/profile/Easy Downloads/session",
+      onAutomationAttached,
+      stop: vi.fn(async () => {}),
+    });
+
+    await listPagesViaPlaywright({ cdpUrl: "http://127.0.0.1:9222" });
+
+    expect(connectOverCdpSpy).toHaveBeenCalledTimes(1);
+    expect(onAutomationAttached).toHaveBeenCalledTimes(1);
+    expect(browser.browserSessionDetach).toHaveBeenCalledTimes(1);
   });
 });

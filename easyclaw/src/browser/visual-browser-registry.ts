@@ -1,16 +1,33 @@
+import type { CdpSendFn } from "./cdp.helpers.js";
+
 export type VisualBrowserBackend = {
   mode: "local" | "docker";
   noVncPort: number;
   noVncPassword?: string;
+  cdpUrl: string;
   downloadDir: string;
-  cdpDownloadDir: string;
+  onAutomationAttached: (send: CdpSendFn) => Promise<void>;
   stop: () => Promise<void>;
 };
 
 const backendsByProfile = new Map<string, VisualBrowserBackend>();
 
+function normalizeCdpUrl(value: string): string {
+  return value.replace(/\/$/, "");
+}
+
 export function getVisualBrowserBackend(profile: string): VisualBrowserBackend | null {
   return backendsByProfile.get(profile) ?? null;
+}
+
+export function getVisualBrowserBackendForCdpUrl(cdpUrl: string): VisualBrowserBackend | null {
+  const normalized = normalizeCdpUrl(cdpUrl);
+  for (const backend of backendsByProfile.values()) {
+    if (normalizeCdpUrl(backend.cdpUrl) === normalized) {
+      return backend;
+    }
+  }
+  return null;
 }
 
 export function hasVisualBrowserBackend(profile: string): boolean {

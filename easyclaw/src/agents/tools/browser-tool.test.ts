@@ -331,6 +331,7 @@ describe("browser tool managed profiles", () => {
       'preview_url({ url: "<returned url>", mode: "wide", cacheBust: true })',
     );
     expect(description).toContain("before saying the browser is ready");
+    expect(description).toContain("completed downloads with exact sourcePath values");
   });
 
   it("uses the current Project's default profile when profile is omitted", async () => {
