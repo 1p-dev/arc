@@ -1,8 +1,8 @@
 ---
 name: vault-router
-description: "Search or load this for Easy vault concepts, storing or finding API keys and secrets, grants and bindings, legacy ENV/file credentials, or converting old consumers. Routes to the hidden operational skills."
+description: "Search or load this for the Easy Vault: storing, finding or using API keys, secure notes and other secrets; connecting providers and services; grants, project scope and operator requests; legacy ENV/file credentials; or converting old consumers. Gives the basic model and routes to the detailed operational skills."
 tier: core
-tags: [vault, credentials, secrets, api-key, legacy, migration, grants, bindings]
+tags: [vault, credentials, secrets, api-key, secure-note, connection, oauth, projects, legacy, migration, grants, bindings]
 metadata:
   openclaw:
     emoji: "🔐"
@@ -10,13 +10,18 @@ metadata:
 
 # Vault
 
-Vault-native items are encrypted at rest and stay outside model context. Agents search names, descriptions, tags and aliases, then use immutable `vault:{item-id}` references. Agent/project assignment is approved once; `easy-vault` then uses that durable grant immediately, replaces each reference only when launching the child process and scrubs exact secret values from its output. Command-generated secrets enter through `exec.vaultImport`, which returns only the new reference.
+Vault is Easy's encrypted store for API keys, private keys, passwords, secure notes and other secret data. Values stay outside model context. Agents work with safe metadata and stable references; a usable agent/project assignment is granted once and remains valid until revoked. The agent that creates an item can use it immediately in that project.
 
-Existing ENV/file credentials remain available to their old consumers as `Legacy (agent-readable)` items until each consumer is checked and converted. Their exact ENV and saved credential names are searchable aliases. Vault-native installations have no legacy migration to run.
+Use the path owned by the consumer. Trusted gateway integrations and connection tools keep a native reference and resolve it server-side. Agent-controlled commands use an immutable `vault:{item-id}` reference through `easy-vault`, which replaces it only for the launched child and scrubs exact secret values from output. Ordinary use does not manually request or release a binding. Command-generated secrets enter through `exec.vaultImport`, which returns only the new reference.
 
 | Need | Load |
 | --- | --- |
-| Create, find or use an item; request or manage durable assignment | `vault-use` |
+| Create, search, list, use or import an item; understand references; request or manage durable assignment | `vault-use` |
+| Connect a provider, OAuth account or named service, or bind a credential into config | `connect-credentials-router`, then the service skill it selects |
+| Use the operator Vault UI for items, pending requests, grants, activity, replacement, deletion or legacy import | `ui-vault` |
+| Move a chat or its work to another project, or understand how project moves affect Vault access | `projects` |
 | Find a legacy ENV/file credential, inspect its consumers, repair a migration or convert it safely | `heal-vault-migration` |
 
-An item's agent owners may share, block or add another owner inside its home project. Use `oc_vault` `access_request` when access is missing, the target is in another project or the item is operator-controlled; only the authenticated Vault UI can approve that request. Main may search metadata across all projects and tell another agent that a candidate exists, but cannot cross-share it. An authorised child receives the value as normal process data, so this reduces routine exposure rather than containing a deliberately hostile command.
+Existing ENV/file credentials remain available to their old consumers as `Legacy (agent-readable)` items until every consumer is checked and converted. Their ENV and saved credential names remain searchable aliases. New installations have no legacy migration to run.
+
+Project scope is an access boundary. Main may search metadata across all projects and tell another agent that a candidate exists, but it cannot silently share across projects. Vault access does not move with a chat or other entity; review it through `projects` and use the authenticated Vault UI for cross-project or operator-controlled approval. An authorised child receives the value as normal process data, so Vault reduces routine exposure rather than containing a deliberately hostile command.

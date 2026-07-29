@@ -118,11 +118,11 @@ The request is to change *how the agent platform works*, not to produce a delive
 | Messaging — operator wants a flow that responds to Telegram / Slack / email / WhatsApp / etc. messages ("when I get X, do Y", "reply to Telegram with Z") | `flow-select` (this is a flow with a `channel.message` trigger; the channel adapter already exists, **don't** load `communication`) |
 | Messaging — operator wants the system to send THEM notifications on Telegram / Slack / etc. ("send my alerts here", "stop pinging me on Slack") | `communication` |
 | Memory (recall, save, memory systems, access) | `memory-router` |
-| Credentials / secrets / API keys | `vault-use` (secure entry, metadata search, one durable assignment and broker-backed use) |
+| Credentials / secrets / API keys | `vault-router` (selects secure entry, connection setup, use, project/UI access or legacy repair) |
 
 **A standalone scheduled task is not META.** "Run this simple thing every morning" is the CRON tier below -- one agent, one recurring prompt, the `cron` tool, no workshop. META scheduling is only when you are wiring a trigger that fires a *flow*.
 
-**Critical -- never bake credentials into a skill, agent prompt, command or flow body.** Collect through a `user_prompt` secret field. Trusted server-side integrations accept the native reference; agent-controlled commands use its immutable `vault:{item-id}` form through `easy-vault`. See `vault-use`.
+**Critical -- never bake credentials into a skill, agent prompt, command or flow body.** Collect through a `user_prompt` secret field. Trusted server-side integrations accept the native reference; agent-controlled commands use its immutable `vault:{item-id}` form through `easy-vault`. See `vault-router`.
 
 **When to ask the operator first:** for skill / agent / flow authoring, propose the workshop first ("I'll walk through this with you -- ready?") and let them green-light. For one-shot mechanics (run an install, refresh the index), just do it.
 
@@ -450,7 +450,7 @@ Operator says "do X"
 | Trigger/provider setup | `provider-setup` after `flow-select` → `flow-router` chooses that path |
 | META path (agents) | `agent-ops` |
 | META path (memory) | `memory-router` |
-| META path (credentials) | `vault-use` |
+| META path (credentials) | `vault-router` |
 | DELEGATE path (offload a slice to a background helper) | `delegate`, then `teammate(action: "start")` |
 | CRON path (simple recurring task) | `cron-scheduling`, then the `cron` tool |
 | JOB path | `job-coordinator` (how the coordinator works), `job-worker` (how workers execute) |
