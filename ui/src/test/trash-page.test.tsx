@@ -403,7 +403,8 @@ describe("Trash page", () => {
     expect(forceDelete).not.toBeChecked();
     expect(screen.queryByRole("button", { name: /force delete broken chat/i })).not.toBeInTheDocument();
 
-    fireEvent.click(forceDelete);
+    fireEvent.click(screen.getByText(/Use only when Trash details are broken/));
+    expect(forceDelete).toBeChecked();
     fireEvent.click(screen.getByRole("button", { name: "Delete permanently" }));
 
     await waitFor(() => expect(state.permanentlyDeleteChat).toHaveBeenCalledWith(

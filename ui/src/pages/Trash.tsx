@@ -151,23 +151,30 @@ function ForceDeleteBrokenChatsOption({
   checked: boolean;
   onCheckedChange: (checked: boolean) => void;
 }) {
+  const descriptionId = `${id}-description`;
+
   return (
-    <div className="flex items-start gap-3 rounded-lg bg-muted/40 p-3">
+    <label
+      htmlFor={id}
+      className="flex cursor-pointer items-start gap-3 rounded-lg bg-muted/40 p-3"
+    >
       <Checkbox
         id={id}
         checked={checked}
+        aria-label="Force delete broken chats"
+        aria-describedby={descriptionId}
         className="mt-0.5"
         onCheckedChange={(value) => onCheckedChange(value === true)}
       />
       <div className="min-w-0">
-        <label htmlFor={id} className="cursor-pointer text-sm font-medium text-foreground">
+        <span className="text-sm font-medium text-foreground">
           Force delete broken chats
-        </label>
-        <p className="mt-0.5 text-xs text-muted-foreground">
+        </span>
+        <span id={descriptionId} className="mt-0.5 block text-xs text-muted-foreground">
           Use only when Trash details are broken. This removes captured trashed versions while preserving different current chats at reused keys.
-        </p>
+        </span>
       </div>
-    </div>
+    </label>
   );
 }
 
