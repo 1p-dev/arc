@@ -65,7 +65,7 @@ import { RowActionsContextMenu, RowActionsDropdown, type RowAction } from "@/com
 import { ProjectPickerPanel } from "@/components/ProjectPicker";
 import { FolderPickerPanel } from "@/components/sidebar/FolderPicker";
 import { FolderTree, type FolderTreeHandle } from "@/components/sidebar/FolderTree";
-import { SidebarRecentDropZone } from "@/components/sidebar/SidebarRecentDropZone";
+import { SidebarChatDropZone } from "@/components/sidebar/SidebarChatDropZone";
 import { useChatFolders, visibleFolderIds } from "@/hooks/useChatFolders";
 import { useInlineRename } from "@/hooks/useInlineRename";
 import { TrashIconContextMenu } from "@/components/TrashIconContextMenu";
@@ -913,12 +913,79 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
     onNavigate?.();
   };
 
-  const handlePin = (key: string, title: string) => {
-    setBusyKeys((prev) => new Set(prev).add(key));
-    setOptimisticPins((prev) => new Set(prev).add(key));
-    void gw.request("session_index.pin", { sessionKey: key, label: title }).then(() => refetch()).finally(() => {
-      setBusyKeys((prev) => { const next = new Set(prev); next.delete(key); return next; });
+  const pinChats = useCallback(async (sessionKeys: readonly string[]) => {
+    const chats = [...new Set(sessionKeys)].flatMap((key) => {
+      if (effectivePinnedKeys.has(key)) return [];
+      const session = availableSessionsByKey.get(key);
+      if (!session) return [];
+      const rawTitle = sessionTitle(session) || cleanTitle(session.pinLabel ?? "") || key;
+      return [{ key, title: displayTitle(rawTitle) }];
     });
+    if (chats.length === 0) return;
+
+    const chatKeys = chats.map((chat) => chat.key);
+    setBusyKeys((previous) => {
+      const next = new Set(previous);
+      chatKeys.forEach((key) => next.add(key));
+      return next;
+    });
+    setOptimisticPins((previous) => {
+      const next = new Set(previous);
+      chatKeys.forEach((key) => next.add(key));
+      return next;
+    });
+    setOptimisticUnpins((previous) => {
+      const next = new Set(previous);
+      chatKeys.forEach((key) => next.delete(key));
+      return next;
+    });
+
+    try {
+      const results = await Promise.allSettled(chats.map(async (chat) => {
+        const response = await gw.request("session_index.pin", {
+          sessionKey: chat.key,
+          label: chat.title,
+        });
+        if (!response.ok) {
+          throw new Error(response.error?.message ?? "The chat could not be pinned.");
+        }
+      }));
+      const failedKeys = results.flatMap((result, index) => (
+        result.status === "rejected" ? [chats[index].key] : []
+      ));
+      if (failedKeys.length > 0) {
+        setOptimisticPins((previous) => {
+          const next = new Set(previous);
+          failedKeys.forEach((key) => next.delete(key));
+          return next;
+        });
+        toast.error(
+          failedKeys.length === 1
+            ? "A chat could not be pinned"
+            : `${failedKeys.length} chats could not be pinned`,
+        );
+      }
+      const pinnedCount = chats.length - failedKeys.length;
+      if (pinnedCount > 0) {
+        toast.success(pinnedCount === 1 ? "Chat pinned" : `${pinnedCount} chats pinned`);
+      }
+    } finally {
+      refetch();
+      setBusyKeys((previous) => {
+        const next = new Set(previous);
+        chatKeys.forEach((key) => next.delete(key));
+        return next;
+      });
+    }
+  }, [
+    availableSessionsByKey,
+    effectivePinnedKeys,
+    gw,
+    refetch,
+  ]);
+
+  const handlePin = (key: string) => {
+    void pinChats([key]);
   };
 
   const handleUnpin = (key: string) => {
@@ -1409,7 +1476,7 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
   const onMenuAction = (action: SessionMenuAction, key: string, isPinned: boolean, title: string) => {
     switch (action) {
       case "select": void beginSelectionMode(key); break;
-      case "pin": handlePin(key, title); break;
+      case "pin": handlePin(key); break;
       case "unpin": handleUnpin(key); break;
       case "rename": rename.begin(key, title); break;
       case "fork": handleFork(key); break;
@@ -1574,6 +1641,9 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
       chatKeys.length === 1 ? title : `${chatKeys.length} selected chats`,
     );
   };
+  const draggedUnpinnedChatKeys = draggedChatKeys.filter(
+    (chatKey) => !effectivePinnedKeys.has(chatKey),
+  );
 
   // One chat row, shared by the day groups and by the folder tree. `padLeft`
   // indents a row nested inside a folder; day-group rows pass nothing.
@@ -1786,8 +1856,17 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
       ) : (
       <>
       {/* Pinned section */}
-      {pinnedSessions.length > 0 && (
-        <>
+      {(pinnedSessions.length > 0 || draggedUnpinnedChatKeys.length > 0) && (
+        <SidebarChatDropZone
+          draggedChatKeys={draggedUnpinnedChatKeys}
+          disabled={selectionBusyAction !== null}
+          contents
+          onDropChats={(chatKeys) => {
+            void pinChats(chatKeys);
+            setDraggedChatKeys([]);
+            if (selectionMode) clearSelection();
+          }}
+        >
           <div data-push-header className={`sticky ${selectionMode ? "top-11" : "top-0"} z-10 flex items-center gap-2 px-2 pt-2 pb-0.5 bg-sidebar [&>*]:opacity-[var(--push-fade,1)]`}>
             <button
               onClick={() => navigate("/search?scope=sessions&pinned=1")}
@@ -1807,7 +1886,8 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
               </button>
             )}
           </div>
-          <div className="space-y-0.5">
+          {pinnedSessions.length > 0 ? (
+            <div className="space-y-0.5">
             {visiblePins.map((s) => {
               const title = displayTitle(cleanTitle(s.label || s.pinLabel || s.key) || s.key);
               const isActive = s.key.toLowerCase() === activeKey;
@@ -1919,8 +1999,9 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
                 </RowActionsContextMenu>
               );
             })}
-          </div>
-        </>
+            </div>
+          ) : null}
+        </SidebarChatDropZone>
       )}
       {/* Foldered chats stay visible in selection mode. Management controls do
           not, so the list cannot change underneath a range selection. */}
@@ -1949,6 +2030,7 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
             draggedChatKeys={draggedChatKeys}
             onDropChats={(chatKeys, folderId) => {
               folders.assignChats(chatKeys, folderId);
+              setDraggedChatKeys([]);
               if (selectionMode) clearSelection();
             }}
             managementDisabled={selectionMode}
@@ -1958,13 +2040,14 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
       {/* Recent chats grouped by day. While a cold scope's first fetch is in
           flight the list is legitimately empty -- keep the area blank rather
           than flashing "No chats yet" before the rows land. */}
-      <SidebarRecentDropZone
+      <SidebarChatDropZone
         draggedChatKeys={draggedChatKeys.filter(
           (chatKey) => folders.folderOf(chatKey) !== null,
         )}
         disabled={selectionBusyAction !== null}
         onDropChats={(chatKeys) => {
           folders.assignChats(chatKeys, null);
+          setDraggedChatKeys([]);
           if (selectionMode) clearSelection();
         }}
       >
@@ -1996,7 +2079,7 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
             </div>
           ))
         )}
-      </SidebarRecentDropZone>
+      </SidebarChatDropZone>
       {/* Search all chats link */}
       <button
         onClick={() => navigate("/search?scope=sessions")}

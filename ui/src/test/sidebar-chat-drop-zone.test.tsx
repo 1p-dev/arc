@@ -3,19 +3,19 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
-import { SidebarRecentDropZone } from "@/components/sidebar/SidebarRecentDropZone";
+import { SidebarChatDropZone } from "@/components/sidebar/SidebarChatDropZone";
 
-describe("SidebarRecentDropZone", () => {
+describe("SidebarChatDropZone", () => {
   it("moves a foldered selection back to Recent when dropped", () => {
     const onDropChat = vi.fn();
 
     render(
-      <SidebarRecentDropZone
+      <SidebarChatDropZone
         draggedChatKeys={["chat-one", "chat-two"]}
         onDropChats={onDropChat}
       >
         <span>Recent</span>
-      </SidebarRecentDropZone>,
+      </SidebarChatDropZone>,
     );
 
     const dropZone = screen.getByText("Recent").parentElement as HTMLElement;
@@ -31,12 +31,12 @@ describe("SidebarRecentDropZone", () => {
     const onDropChat = vi.fn();
 
     render(
-      <SidebarRecentDropZone
+      <SidebarChatDropZone
         draggedChatKeys={[]}
         onDropChats={onDropChat}
       >
         <span>Recent</span>
-      </SidebarRecentDropZone>,
+      </SidebarChatDropZone>,
     );
 
     const dropZone = screen.getByText("Recent").parentElement as HTMLElement;
@@ -45,5 +45,28 @@ describe("SidebarRecentDropZone", () => {
 
     expect(dropZone).not.toHaveAttribute("data-drop-target");
     expect(onDropChat).not.toHaveBeenCalled();
+  });
+
+  it("accepts drops through a layout-neutral pinned section", () => {
+    const onDropChat = vi.fn();
+
+    render(
+      <SidebarChatDropZone
+        draggedChatKeys={["chat-one"]}
+        contents
+        onDropChats={onDropChat}
+      >
+        <div data-push-header>Pinned</div>
+        <div>Existing pin</div>
+      </SidebarChatDropZone>,
+    );
+
+    const pinnedChat = screen.getByText("Existing pin");
+    const dropZone = pinnedChat.parentElement as HTMLElement;
+    fireEvent.dragEnter(pinnedChat);
+    expect(dropZone).toHaveAttribute("data-drop-target", "true");
+
+    fireEvent.drop(pinnedChat);
+    expect(onDropChat).toHaveBeenCalledWith(["chat-one"]);
   });
 });
