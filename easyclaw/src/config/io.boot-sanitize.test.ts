@@ -131,6 +131,50 @@ describe("readGatewayBootConfigSnapshot", () => {
     });
   });
 
+  it("boots degraded after dropping a model row with missing required fields", async () => {
+    const validModel = {
+      id: "gpt-5.5",
+      name: "gpt-5.5",
+      api: "openai-codex-responses",
+      reasoning: true,
+      input: ["text"],
+      contextWindow: 240_000,
+      maxTokens: 128_000,
+    };
+    await withTempHomeConfig(
+      {
+        models: {
+          providers: {
+            "openai-codex": {
+              baseUrl: "https://chatgpt.com/backend-api/codex",
+              models: [
+                validModel,
+                {
+                  api: "openai-codex-responses",
+                  reasoning: true,
+                  input: ["text"],
+                  contextWindow: 240_000,
+                  maxTokens: 128_000,
+                },
+              ],
+            },
+          },
+        },
+      },
+      async () => {
+        const snapshot = await readGatewayBootConfigSnapshot();
+
+        expect(snapshot.valid).toBe(true);
+        expect(snapshot.sanitized).toBe(true);
+        expect(snapshot.droppedPaths).toEqual(["models.providers.openai-codex.models.1"]);
+        expect(snapshot.config.models?.providers?.["openai-codex"]?.models).toHaveLength(1);
+        expect(snapshot.config.models?.providers?.["openai-codex"]?.models?.[0]).toMatchObject(
+          validModel,
+        );
+      },
+    );
+  });
+
   it("keeps loadConfig() fail-closed for the same invalid config (sanitize is boot-only)", async () => {
     const corrupted = { ...REAL_CONFIG, brokenKey: true };
     await withTempHomeConfig(corrupted, async () => {

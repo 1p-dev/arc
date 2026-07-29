@@ -21,8 +21,9 @@
  *     $HOME/.openclaw/openclaw.json (openclaw/src/config/paths.ts).
  *   This script used to write the config under $HOME/.openclaw while the gateway
  *   read it from $OPENCLAW_STATE_DIR -- two divergent files. CONFIG_FILE below now
- *   mirrors openclaw's resolution; mergeStateTreesOnce() folds the legacy home
- *   copy into the state copy once. NEVER hardcode $HOME/.openclaw/openclaw.json.
+ *   mirrors openclaw's resolution; mergeStateTreesOnce() reconciles the legacy
+ *   home path with the authoritative state copy once. NEVER hardcode
+ *   $HOME/.openclaw/openclaw.json.
  */
 
 import * as fs from "fs";
@@ -50,8 +51,8 @@ const STATE_DIR = process.env.OPENCLAW_STATE_DIR || "/data/state";
 // $HOME/.openclaw/openclaw.json, which the gateway never reads when
 // OPENCLAW_STATE_DIR is set -- the root cause of the two divergent config trees.
 const CONFIG_FILE = process.env.OPENCLAW_CONFIG_PATH || path.join(STATE_DIR, "openclaw.json");
-// Legacy home-tree config path. Kept only so the one-time merge can fold it into
-// CONFIG_FILE and leave a symlink behind for any straggler reader.
+// Legacy home-tree config path. Kept only so the one-time reconciliation can
+// preserve or promote it when needed, then leave a symlink for straggler readers.
 const HOME_CONFIG_FILE = path.join(CONFIG_DIR, "openclaw.json");
 const SEED_CONFIG = "/app/deploy/openclaw.json";
 const TEMPLATES_DIR = "/app/deploy/templates";
@@ -1019,35 +1020,18 @@ function pinBundledPluginsForThisHost() {
 // Historically docker-setup wrote the gateway config to
 // $HOME/.openclaw/openclaw.json while the gateway (with OPENCLAW_STATE_DIR set)
 // reads $STATE_DIR/openclaw.json -- two divergent config files that drifted.
-// This one-time, gated, non-destructive merge folds the legacy home config into
-// the state-dir config the gateway actually reads, backs up both originals, and
-// leaves a symlink so the home path resolves to the same file forever.
+// This one-time, gated, non-destructive reconciliation keeps an existing
+// state-dir config wholly authoritative, backs up both originals, and leaves a
+// symlink so the home path resolves to the same file forever.
 //
 // Gated by its own marker so it runs exactly once, independent of first-run.
 // Bump the -vN suffix if a revised merge ever needs to re-run.
-// Deep "fill-in" merge: copy keys from src that are MISSING in dst. Never
-// overwrites an existing dst leaf -- dst (the live state config) wins on every
-// conflict. Returns true if anything was added.
-function fillMissingKeys(dst, src) {
-  let changed = false;
-  for (const key of Object.keys(src)) {
-    if (!(key in dst)) {
-      dst[key] = src[key];
-      changed = true;
-    } else if (
-      dst[key] && src[key] &&
-      typeof dst[key] === "object" && typeof src[key] === "object" &&
-      !Array.isArray(dst[key]) && !Array.isArray(src[key])
-    ) {
-      if (fillMissingKeys(dst[key], src[key])) changed = true;
-    }
-  }
-  return changed;
-}
-
 function backupForMerge(absPath, label, backupDir) {
   if (!fs.existsSync(absPath)) return;
-  const source = fs.lstatSync(absPath).isSymbolicLink() ? fs.realpathSync(absPath) : absPath;
+  const sourceStat = fs.lstatSync(absPath);
+  if (!sourceStat.isFile() || sourceStat.isSymbolicLink()) {
+    throw new Error(`refusing to back up non-regular config path ${absPath}`);
+  }
   const extension = path.extname(label);
   const stem = extension ? label.slice(0, -extension.length) : label;
   let generation = 1;
@@ -1060,7 +1044,7 @@ function backupForMerge(absPath, label, backupDir) {
       const destinationStat = fs.lstatSync(destination);
       if (
         destinationStat.isFile() &&
-        fs.readFileSync(source).equals(fs.readFileSync(destination))
+        fs.readFileSync(absPath).equals(fs.readFileSync(destination))
       ) {
         return destination;
       }
@@ -1072,7 +1056,7 @@ function backupForMerge(absPath, label, backupDir) {
         continue;
       }
     }
-    if (copyFileAtomicMissingOnly(source, destination) === "recovered") {
+    if (copyFileAtomicMissingOnly(absPath, destination) === "recovered") {
       return destination;
     }
     // Another process won the no-clobber publication race. Re-check that
@@ -1099,37 +1083,78 @@ export function mergeStateTreesOnce(options = {}) {
     if (homeExists) {
       fs.mkdirSync(path.dirname(configFile), { recursive: true });
       let reconciled = false;
+      let compatibilityLinkNeeded = true;
       try {
         if (stateExists) {
-          // Both exist: STATE is the gateway's live config (authoritative). Fold in
-          // only the keys STATE is missing (docker-setup heals like plugins.allow,
-          // skills.entries.*). migrateConfig() re-applies the rest afterwards.
-          const state = JSON.parse(fs.readFileSync(configFile, "utf-8"));
-          const home = JSON.parse(fs.readFileSync(homeConfigFile, "utf-8"));
-          backupForMerge(configFile, "state-openclaw.json", backupDir);
-          backupForMerge(homeConfigFile, "home-openclaw.json", backupDir);
-          if (fillMissingKeys(state, home)) {
-            writeConfigFileAtomic(configFile, JSON.stringify(state, null, 2));
-            console.log("[state-merge] folded home-only config keys into the state config");
+          const stateStat = fs.lstatSync(configFile);
+          const homeStat = fs.lstatSync(homeConfigFile);
+          if (!stateStat.isFile() || stateStat.isSymbolicLink()) {
+            throw new Error(`canonical state config is not a regular file: ${configFile}`);
+          }
+          if (homeStat.isSymbolicLink()) {
+            if (fs.realpathSync(homeConfigFile) !== fs.realpathSync(configFile)) {
+              throw new Error(`legacy home config points to a different file: ${homeConfigFile}`);
+            }
+            compatibilityLinkNeeded = false;
+            console.log(
+              `[state-merge] config reconciliation source=${homeConfigFile} sourceBytes=${homeStat.size} ` +
+              `destination=${configFile} destinationBytes=${stateStat.size} ` +
+              "decision=already-linked sourceBackup=none destinationBackup=none",
+            );
           } else {
-            console.log("[state-merge] state config already contained all home keys");
+            if (!homeStat.isFile()) {
+              throw new Error(`legacy home config is not a regular file: ${homeConfigFile}`);
+            }
+            // State is the current runtime authority. Missing keys may represent
+            // deliberate removals, so never resurrect them from a stale HOME copy.
+            JSON.parse(fs.readFileSync(configFile, "utf-8"));
+            JSON.parse(fs.readFileSync(homeConfigFile, "utf-8"));
+            const destinationBackup = backupForMerge(
+              configFile,
+              "state-openclaw.json",
+              backupDir,
+            );
+            const sourceBackup = backupForMerge(
+              homeConfigFile,
+              "home-openclaw.json",
+              backupDir,
+            );
+            console.log(
+              `[state-merge] config reconciliation source=${homeConfigFile} sourceBytes=${homeStat.size} ` +
+              `destination=${configFile} destinationBytes=${stateStat.size} ` +
+              `decision=retained-destination sourceBackup=${sourceBackup} ` +
+              `destinationBackup=${destinationBackup}`,
+            );
           }
         } else {
           // Only the legacy home config exists: promote a parsed, normalised copy
           // to the state path before changing the source path.
+          const homeStat = fs.lstatSync(homeConfigFile);
+          if (!homeStat.isFile() || homeStat.isSymbolicLink()) {
+            throw new Error(`legacy home config is not a regular file: ${homeConfigFile}`);
+          }
           const home = JSON.parse(fs.readFileSync(homeConfigFile, "utf-8"));
-          backupForMerge(homeConfigFile, "home-openclaw.json", backupDir);
+          const sourceBackup = backupForMerge(
+            homeConfigFile,
+            "home-openclaw.json",
+            backupDir,
+          );
           writeConfigFileAtomic(configFile, JSON.stringify(home, null, 2));
-          console.log("[state-merge] promoted legacy home config to the state path");
+          const stateStat = fs.lstatSync(configFile);
+          console.log(
+            `[state-merge] config reconciliation source=${homeConfigFile} sourceBytes=${homeStat.size} ` +
+            `destination=${configFile} destinationBytes=${stateStat.size} ` +
+            `decision=promoted-source sourceBackup=${sourceBackup} destinationBackup=none`,
+          );
         }
         JSON.parse(fs.readFileSync(configFile, "utf-8"));
         reconciled = true;
       } catch (err) {
         complete = false;
-        console.log(`[state-merge] config merge deferred; both paths were kept: ${err}`);
+        console.log(`[state-merge] config reconciliation deferred; both paths were kept: ${err}`);
       }
 
-      if (reconciled) {
+      if (reconciled && compatibilityLinkNeeded) {
         try {
           replacePathWithSymlink(homeConfigFile, configFile);
           console.log(`[state-merge] symlinked ${homeConfigFile} -> ${configFile}`);
@@ -1140,9 +1165,17 @@ export function mergeStateTreesOnce(options = {}) {
       }
     } else if (stateExists) {
       try {
+        const stateStat = fs.lstatSync(configFile);
+        if (!stateStat.isFile() || stateStat.isSymbolicLink()) {
+          throw new Error(`canonical state config is not a regular file: ${configFile}`);
+        }
         JSON.parse(fs.readFileSync(configFile, "utf-8"));
         replacePathWithSymlink(homeConfigFile, configFile);
-        console.log(`[state-merge] symlinked missing home config to ${configFile}`);
+        console.log(
+          `[state-merge] config reconciliation source=${homeConfigFile} sourceBytes=0 ` +
+          `destination=${configFile} destinationBytes=${stateStat.size} ` +
+          "decision=linked-missing-source sourceBackup=none destinationBackup=none",
+        );
       } catch (err) {
         complete = false;
         console.log(`[state-merge] home compatibility link deferred; state config was kept: ${err}`);

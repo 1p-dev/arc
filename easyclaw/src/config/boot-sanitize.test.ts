@@ -50,6 +50,44 @@ describe("sanitizeConfigForBoot", () => {
     expect(result?.config.channels?.whatsapp?.allowFrom).toEqual(["+1234567890"]);
   });
 
+  it("drops an invalid array item when its required child is missing", () => {
+    const validModel = {
+      id: "gpt-5.5",
+      name: "gpt-5.5",
+      api: "openai-codex-responses",
+      reasoning: true,
+      input: ["text"],
+      contextWindow: 240_000,
+      maxTokens: 128_000,
+    };
+    const result = sanitizeConfigForBoot({
+      models: {
+        providers: {
+          "openai-codex": {
+            baseUrl: "https://chatgpt.com/backend-api/codex",
+            models: [
+              validModel,
+              {
+                api: "openai-codex-responses",
+                reasoning: true,
+                input: ["text"],
+                contextWindow: 240_000,
+                maxTokens: 128_000,
+              },
+            ],
+          },
+        },
+      },
+    });
+
+    expect(result).not.toBeNull();
+    expect(result?.droppedPaths).toEqual(["models.providers.openai-codex.models.1"]);
+    expect(result?.config.models?.providers?.["openai-codex"]?.models).toHaveLength(1);
+    expect(result?.config.models?.providers?.["openai-codex"]?.models?.[0]).toMatchObject(
+      validModel,
+    );
+  });
+
   it("returns null for a non-object / empty input (nothing to preserve)", () => {
     expect(sanitizeConfigForBoot(undefined)).toBeNull();
     expect(sanitizeConfigForBoot("string")).toBeNull();

@@ -280,17 +280,37 @@ describe("durable CLI home migration", () => {
 
 describe("state config reconciliation", () => {
   it.skipIf(process.platform === "win32")(
-    "keeps state values, fills missing home values and preserves both originals",
+    "keeps the state config byte-for-byte and preserves both originals",
     async () => {
       const root = temporaryRoot();
       const stateDir = path.join(root, "state");
       const configFile = path.join(stateDir, "openclaw.json");
       const homeConfigFile = path.join(root, "home", ".openclaw", "openclaw.json");
       const backupDir = path.join(stateDir, ".merge-backup-v2");
-      const state = { agents: { defaults: { model: "state-model" } } };
+      const state = {
+        meta: { lastTouchedAt: "2026-07-29T09:00:00.000Z" },
+        agents: { defaults: { model: "state-model" } },
+      };
       const home = {
+        meta: { lastTouchedAt: "2026-06-02T09:00:00.000Z" },
         agents: { defaults: { model: "home-model", extra: true } },
         plugins: { allow: ["example"] },
+        models: {
+          providers: {
+            "openai-codex": {
+              baseUrl: "https://chatgpt.com/backend-api/codex",
+              models: [
+                {
+                  api: "openai-codex-responses",
+                  reasoning: true,
+                  input: ["text"],
+                  contextWindow: 240_000,
+                  maxTokens: 128_000,
+                },
+              ],
+            },
+          },
+        },
       };
       const stateRaw = JSON.stringify(state, null, 2);
       const homeRaw = JSON.stringify(home, null, 2);
@@ -298,14 +318,12 @@ describe("state config reconciliation", () => {
       fs.mkdirSync(path.dirname(homeConfigFile), { recursive: true });
       fs.writeFileSync(configFile, stateRaw, "utf8");
       fs.writeFileSync(homeConfigFile, homeRaw, "utf8");
+      const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
 
       const { mergeStateTreesOnce } = await import("../../plugin/scripts/docker-setup.mjs");
       mergeStateTreesOnce({ stateDir, configFile, homeConfigFile, backupDir });
 
-      expect(JSON.parse(fs.readFileSync(configFile, "utf8"))).toEqual({
-        agents: { defaults: { model: "state-model", extra: true } },
-        plugins: { allow: ["example"] },
-      });
+      expect(fs.readFileSync(configFile, "utf8")).toBe(stateRaw);
       expect(fs.lstatSync(homeConfigFile).isSymbolicLink()).toBe(true);
       expect(fs.realpathSync(homeConfigFile)).toBe(fs.realpathSync(configFile));
       expect(fs.readFileSync(path.join(backupDir, "state-openclaw.json"), "utf8")).toBe(
@@ -315,6 +333,19 @@ describe("state config reconciliation", () => {
         homeRaw,
       );
       expect(fs.existsSync(path.join(stateDir, ".state-merge-v2.done"))).toBe(true);
+      expect(log).toHaveBeenCalledWith(
+        expect.stringContaining(
+          `source=${homeConfigFile} sourceBytes=${Buffer.byteLength(homeRaw)} ` +
+            `destination=${configFile} destinationBytes=${Buffer.byteLength(stateRaw)} ` +
+            "decision=retained-destination",
+        ),
+      );
+      expect(log).toHaveBeenCalledWith(
+        expect.stringContaining(
+          `sourceBackup=${path.join(backupDir, "home-openclaw.json")} ` +
+            `destinationBackup=${path.join(backupDir, "state-openclaw.json")}`,
+        ),
+      );
     },
   );
 

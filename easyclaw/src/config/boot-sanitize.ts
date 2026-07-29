@@ -85,6 +85,33 @@ function deleteAtSegments(root: unknown, segments: ReadonlyArray<string | number
   return false;
 }
 
+function nearestArrayItemSegments(
+  root: unknown,
+  segments: ReadonlyArray<string | number>,
+): Array<string | number> | null {
+  let current: unknown = root;
+  let nearest: Array<string | number> | null = null;
+  for (let index = 0; index < segments.length; index += 1) {
+    const segment = segments[index];
+    if (Array.isArray(current)) {
+      const itemIndex = Number(segment);
+      if (!Number.isInteger(itemIndex) || itemIndex < 0 || itemIndex >= current.length) {
+        return nearest;
+      }
+      nearest = segments.slice(0, index + 1);
+      current = current[itemIndex];
+    } else if (isRecord(current)) {
+      current = current[String(segment)];
+    } else {
+      return nearest;
+    }
+    if (current === undefined || current === null) {
+      return nearest;
+    }
+  }
+  return nearest;
+}
+
 function coerceZodSegments(path: unknown): Array<string | number> {
   if (!Array.isArray(path)) {
     return [];
@@ -118,6 +145,18 @@ export function sanitizeConfigForBoot(resolvedRaw: unknown): BootConfigSanitizeR
     }
     droppedPaths.push(formatPath(segments));
     return true;
+  };
+
+  const recordIssueDrop = (segments: ReadonlyArray<string | number>): boolean => {
+    const last = segments[segments.length - 1];
+    if (typeof last === "string" && isProtectedKey(last)) {
+      return false;
+    }
+    if (recordDrop(segments)) {
+      return true;
+    }
+    const arrayItem = nearestArrayItemSegments(current, segments);
+    return arrayItem ? recordDrop(arrayItem) : false;
   };
 
   for (let iteration = 0; iteration < MAX_SANITIZE_ITERATIONS; iteration += 1) {
@@ -155,7 +194,7 @@ export function sanitizeConfigForBoot(resolvedRaw: unknown): BootConfigSanitizeR
       if (basePath.length === 0) {
         return null;
       }
-      if (!recordDrop(basePath)) {
+      if (!recordIssueDrop(basePath)) {
         return null;
       }
       continue;
@@ -174,7 +213,7 @@ export function sanitizeConfigForBoot(resolvedRaw: unknown): BootConfigSanitizeR
     if (!issue) {
       return null;
     }
-    if (!recordDrop(issue.path.split("."))) {
+    if (!recordIssueDrop(issue.path.split("."))) {
       return null;
     }
   }
