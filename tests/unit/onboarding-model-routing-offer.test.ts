@@ -18,11 +18,26 @@ const operatorChoice =
   "Now that's sorted, would you like to tell me a bit about yourself first, or about your business?";
 
 describe("post-onboarding model routing offer", () => {
+  it("records completion before any hand-off message can end the turn", () => {
+    const completionCall = finishSection.indexOf('onboarding_complete(name:');
+    const firstClosingMessage = finishSection.indexOf('> "Right, you\'re in.');
+
+    expect(completionCall).toBeGreaterThan(-1);
+    expect(firstClosingMessage).toBeGreaterThan(completionCall);
+    expect(finishSection).not.toContain("give me one second and I'll open the site up for you");
+  });
+
   it("offers routing immediately after the full-app navigation", () => {
-    expect(finishSection.indexOf('panel_command(command: "page.navigate"')).toBeGreaterThan(-1);
-    expect(finishSection.indexOf(routingOffer)).toBeGreaterThan(
-      finishSection.indexOf('panel_command(command: "page.navigate"'),
+    const completionCall = finishSection.indexOf('onboarding_complete(name:');
+    const workflowLoad = finishSection.indexOf(
+      '`skills_load({ skills: ["config-routing", "first-run-guide"], persistent: true })`',
     );
+    const navigationCall = finishSection.indexOf('panel_command(command: "page.navigate"');
+    const offer = finishSection.indexOf(routingOffer);
+
+    expect(workflowLoad).toBeGreaterThan(completionCall);
+    expect(navigationCall).toBeGreaterThan(workflowLoad);
+    expect(offer).toBeGreaterThan(navigationCall);
   });
 
   it("pins the workflows but defers model tools until routing is accepted", () => {

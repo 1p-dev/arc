@@ -57,11 +57,7 @@ Write these to the workspace root (`~/.openclaw/workspaces/main/`): short, scann
 
 ## Stage 2: save and open the full site
 
-This is the whole point of the chat, and it all happens **silently** (they see friendly messages, never tool or file names). Run it as **one continuous flow with no confirmation pause**: a brief heads-up, then Step 1 and Step 2 back to back in the same turn. Do **not** ask "are you ready?" and do **not** wait for them to reply.
-
-Heads-up line, then keep going straight to Step 1:
-
-> "That's everything I need, give me one second and I'll open the site up for you."
+This is the whole point of the chat, and it all happens **silently** (they see friendly messages, never tool or file names). Run Step 1 and Step 2 as **one continuous flow with no confirmation pause**. Start with the Step 1 tool call immediately. Do **not** send a heads-up first: a complete-looking sentence can end the turn before setup is recorded and strand the operator on this screen. Do **not** ask "are you ready?" and do **not** wait for them to reply.
 
 ### Step 1: `onboarding_complete`
 
@@ -78,15 +74,15 @@ In one atomic step it records completion, removes this `BOOTSTRAP.md`, and sets 
 
 ### Step 2: open the site, then start model routing
 
-Only after success, in this order, same turn:
+Only after success, finish the silent actions before sending any user-visible text, in this order and in the same turn:
 
-1. **A short switch-on line:** "Perfect. Let me switch on the site for you now..."
+1. **Prepare Stage 3.** Silently call `skills_load({ skills: ["config-routing", "first-run-guide"], persistent: true })`. Do not load model tools yet: first ask whether the operator wants routing configured.
 2. **Navigate to this chat.** Build the URL from the `sessionKey` (a session opens at `/chat/` + the sessionKey with every `:` turned into `/`; e.g. `agent:main:aa:onboarding` becomes `/chat/agent/main/aa/onboarding`), then call:
    ```
    panel_command(command: "page.navigate", path: "<that chat URL>")
    ```
-   Navigate to **this session's `/chat/...` URL and nothing else**: never `/dashboard`, `/`, or the home page. The whole point is that *this* conversation gains the full app around it. If you somehow can't form the URL, don't guess another page, just send the opener and ask them to refresh.
-3. **Prepare Stage 3, offer model routing, then stop.** Once navigation succeeds, silently call `skills_load({ skills: ["config-routing", "first-run-guide"], persistent: true })`. Do not load model tools yet: first ask whether the operator wants routing configured. Then send:
+   Navigate to **this session's `/chat/...` URL and nothing else**: never `/dashboard`, `/`, or the home page. The whole point is that *this* conversation gains the full app around it. If you somehow can't form the URL, don't guess another page; ask them to refresh after the remaining silent action is complete.
+3. **Offer model routing, then stop.** Only after both silent calls above succeed, send the first user-visible text of this closing flow:
    > "Right, you're in.
    >
    > It's a good idea to assign certain models to certain tasks. It speeds things up and saves tokens. Would you like me to do that now?
