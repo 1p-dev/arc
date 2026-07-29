@@ -1,17 +1,24 @@
 import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import { resolveSessionAgentId } from "../agents/agent-scope.js";
 import { resolveSessionLane } from "../agents/pi-embedded-runner/lanes.js";
+import { getChat } from "../chat-catalog/store.js";
 import {
-  createSessionTranscriptHeader,
+  CURRENT_EASY_SESSION_VERSION,
   mergeSessionEntry,
   mutateSessionStoreEntry,
-  resolveSessionFilePath,
+  SessionStore,
 } from "../config/sessions.js";
 import { enqueueCommandInLane } from "../process/command-queue.js";
 import { readClientMessageId } from "../sessions/client-message-id.js";
 import { readMidTurnClientMessageId } from "../sessions/transcript-records.js";
 import { appendInjectedUserMessageToTranscript } from "./server-methods/chat-transcript-inject.js";
+import {
+  ensureAndBindSessionGeneration,
+  resolveSessionGenerationIdentity,
+  type SessionGenerationIdentity,
+} from "./session-generation-identity.js";
 import { loadSessionEntry } from "./session-utils.js";
 import { classifyRunErrorToSystemEntry } from "./system-entry-classify.js";
 import { appendSystemEntryToTranscript, type AppendSystemEntryResult } from "./system-entry.js";
@@ -81,67 +88,21 @@ function scanChatRequestFailureTranscript(
   return result;
 }
 
-function ensureTranscriptFile(params: {
-  transcriptPath: string;
-  sessionId: string;
-  easySessionVersion?: number;
-}): { ok: true } | { ok: false; error: string } {
-  try {
-    if (fs.existsSync(params.transcriptPath) && fs.statSync(params.transcriptPath).size > 0) {
-      return { ok: true };
-    }
-    fs.mkdirSync(path.dirname(params.transcriptPath), { recursive: true });
-    const header = createSessionTranscriptHeader({
-      sessionId: params.sessionId,
-      easySessionVersion: params.easySessionVersion,
-    });
-    fs.writeFileSync(params.transcriptPath, `${JSON.stringify(header)}\n`, {
-      encoding: "utf-8",
-      mode: 0o600,
-    });
-    return { ok: true };
-  } catch (error) {
-    return { ok: false, error: error instanceof Error ? error.message : String(error) };
-  }
-}
-
-/** Persist a server-owned request failure in transcript order. If the normal
- * runner already wrote the user turn, only the typed system row is added. */
-export function persistChatRequestFailure(params: {
+type PersistChatRequestFailureParams = {
   sessionKey: string;
   message: string;
   idempotencyKey: string;
   rawError: string;
   clientMessageId?: string;
   provenance?: Record<string, unknown>;
-}): PersistChatRequestFailureResult {
-  const loaded = loadSessionEntry(params.sessionKey);
-  const sessionId = loaded.entry?.sessionId;
-  if (!sessionId) {
-    return { ok: false, error: "chat failure session id not resolved" };
-  }
+};
 
-  let transcriptPath: string;
-  try {
-    const sessionsDir = loaded.storePath ? path.dirname(loaded.storePath) : undefined;
-    transcriptPath = resolveSessionFilePath(
-      sessionId,
-      loaded.entry?.sessionFile ? { sessionFile: loaded.entry.sessionFile } : undefined,
-      sessionsDir ? { sessionsDir } : undefined,
-    );
-  } catch (error) {
-    return { ok: false, error: error instanceof Error ? error.message : String(error) };
-  }
-
-  const ensured = ensureTranscriptFile({
-    transcriptPath,
-    sessionId,
-    easySessionVersion: loaded.entry?.easySessionVersion,
-  });
-  if (!ensured.ok) {
-    return ensured;
-  }
-
+/** Persist a server-owned request failure in transcript order. If the normal
+ * runner already wrote the user turn, only the typed system row is added. */
+function persistChatRequestFailureToTranscript(
+  params: PersistChatRequestFailureParams,
+  transcriptPath: string,
+): PersistChatRequestFailureResult {
   const existing = scanChatRequestFailureTranscript(transcriptPath, params.idempotencyKey);
   if (!existing.userTurn && params.message.length > 0) {
     const userResult = appendInjectedUserMessageToTranscript({
@@ -173,30 +134,95 @@ export function persistChatRequestFailure(params: {
   return appended.ok ? { ...appended, recorded: true } : appended;
 }
 
-async function ensureChatFailureSessionEntry(
-  sessionKey: string,
-): Promise<{ ok: true } | { ok: false; error: string }> {
+function admitChatFailureGeneration(sessionKey: string):
+  | {
+      ok: true;
+      identity: SessionGenerationIdentity;
+      createGeneration: boolean;
+      requireCatalogueRow: boolean;
+    }
+  | { ok: false; error: string } {
   const loaded = loadSessionEntry(sessionKey);
-  if (loaded.entry?.sessionId) {
-    return { ok: true };
-  }
   if (!loaded.storePath) {
     return { ok: false, error: "chat failure session store not resolved" };
   }
+  const createGeneration = !loaded.entry?.sessionId;
+  const sessionId = loaded.entry?.sessionId?.trim() || randomUUID();
+  const agentId = resolveSessionAgentId({
+    sessionKey: loaded.canonicalKey,
+    config: loaded.cfg,
+  });
   try {
-    const sessionId = randomUUID();
+    return {
+      ok: true,
+      createGeneration,
+      requireCatalogueRow: getChat(loaded.canonicalKey) !== null,
+      identity: resolveSessionGenerationIdentity({
+        sessionKey: loaded.canonicalKey,
+        sessionId,
+        agentId,
+        storePath: loaded.storePath,
+        sessionFile: loaded.entry?.sessionFile,
+        easySessionVersion:
+          loaded.entry?.easySessionVersion ??
+          (createGeneration ? CURRENT_EASY_SESSION_VERSION : undefined),
+      }),
+    };
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : String(error) };
+  }
+}
+
+async function materializeAdmittedChatFailureGeneration(params: {
+  identity: SessionGenerationIdentity;
+  createGeneration: boolean;
+}): Promise<{ ok: true } | { ok: false; error: string }> {
+  if (!params.createGeneration) {
+    return { ok: true };
+  }
+  let generationConflict: string | undefined;
+  let transcriptConflict = false;
+  try {
     const entry = await mutateSessionStoreEntry({
-      storePath: loaded.storePath,
-      sessionKey: loaded.canonicalKey,
-      mutate: (existing) =>
-        existing?.sessionId
-          ? existing
-          : mergeSessionEntry(existing, {
-              sessionId,
-              updatedAt: Date.now(),
-            }),
+      storePath: params.identity.storePath,
+      sessionKey: params.identity.sessionKey,
+      mutate: (existing) => {
+        if (existing?.sessionId) {
+          generationConflict = existing.sessionId;
+          return undefined;
+        }
+        const next = mergeSessionEntry(existing, {
+          sessionId: params.identity.sessionId,
+          easySessionVersion: CURRENT_EASY_SESSION_VERSION,
+          updatedAt: Date.now(),
+        });
+        const nextIdentity = resolveSessionGenerationIdentity({
+          sessionKey: params.identity.sessionKey,
+          sessionId: params.identity.sessionId,
+          agentId: params.identity.agentId,
+          storePath: params.identity.storePath,
+          sessionFile: next.sessionFile,
+          easySessionVersion: next.easySessionVersion,
+        });
+        if (
+          path.resolve(nextIdentity.transcriptPath) !== path.resolve(params.identity.transcriptPath)
+        ) {
+          transcriptConflict = true;
+          return undefined;
+        }
+        return next;
+      },
     });
-    return entry?.sessionId
+    if (generationConflict) {
+      return {
+        ok: false,
+        error: `chat session generation changed from missing to ${generationConflict}`,
+      };
+    }
+    if (transcriptConflict) {
+      return { ok: false, error: "chat session transcript identity changed before creation" };
+    }
+    return entry?.sessionId === params.identity.sessionId
       ? { ok: true }
       : { ok: false, error: "chat failure session entry not created" };
   } catch (error) {
@@ -204,14 +230,50 @@ async function ensureChatFailureSessionEntry(
   }
 }
 
+export function persistChatRequestFailure(
+  params: PersistChatRequestFailureParams,
+): PersistChatRequestFailureResult {
+  const admitted = admitChatFailureGeneration(params.sessionKey);
+  if (!admitted.ok) {
+    return admitted;
+  }
+  if (admitted.createGeneration) {
+    return { ok: false, error: "chat failure session id not resolved" };
+  }
+  const bound = ensureAndBindSessionGeneration(admitted.identity, {
+    requireCatalogueRow: admitted.requireCatalogueRow,
+  });
+  if (!bound.ok) {
+    return bound;
+  }
+  return persistChatRequestFailureToTranscript(params, admitted.identity.transcriptPath);
+}
+
 export function persistChatRequestFailureInSessionLane(
-  params: Parameters<typeof persistChatRequestFailure>[0],
+  params: PersistChatRequestFailureParams,
 ): Promise<PersistChatRequestFailureResult> {
-  return enqueueCommandInLane(resolveSessionLane(params.sessionKey), async () => {
-    const sessionReady = await ensureChatFailureSessionEntry(params.sessionKey);
+  const admitted = admitChatFailureGeneration(params.sessionKey);
+  if (!admitted.ok) {
+    return Promise.resolve(admitted);
+  }
+  return enqueueCommandInLane(resolveSessionLane(admitted.identity.sessionKey), async () => {
+    const sessionReady = await materializeAdmittedChatFailureGeneration(admitted);
     if (!sessionReady.ok) {
       return sessionReady;
     }
-    return persistChatRequestFailure(params);
+    const bound = ensureAndBindSessionGeneration(admitted.identity, {
+      requireCatalogueRow: admitted.requireCatalogueRow,
+    });
+    if (!bound.ok) {
+      if (admitted.createGeneration) {
+        await SessionStore.deleteIfSessionId(
+          admitted.identity.storePath,
+          admitted.identity.sessionKey,
+          admitted.identity.sessionId,
+        );
+      }
+      return bound;
+    }
+    return persistChatRequestFailureToTranscript(params, admitted.identity.transcriptPath);
   });
 }

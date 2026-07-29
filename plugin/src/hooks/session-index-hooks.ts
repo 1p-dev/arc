@@ -12,7 +12,7 @@ import {
   sessionIndexSetTitle,
 } from "../session-index.js";
 import { invalidateContextUsageCache } from "../tools/context-usage.js";
-import { loadSessionMeta } from "../tools/debug-utils.js";
+import { loadSessionMeta, loadSessionMetaPoint } from "../tools/debug-utils.js";
 import { hasDynamicSurface } from "../surface-presence.js";
 import {
   emitChatCompactionEnd,
@@ -93,6 +93,7 @@ export function installSessionIndexHooks(api: OpenClawPluginApi): void {
     const sessionId = typeof _event.sessionId === "string" ? _event.sessionId : "";
     if (!sessionKey) return;
     try {
+      if (loadSessionMetaPoint(sessionKey, ctx.agentId)?.sessionId !== sessionId) return;
       unsupportedUsageSessions.delete(sessionKey);
       sessionIndexOnStart({
         sessionKey,

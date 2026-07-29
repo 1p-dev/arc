@@ -12,8 +12,13 @@ const sessionState = vi.hoisted(() => ({
       easySessionVersion?: number;
       transcriptPath: string;
       storePath: string;
+      useSessionFile?: boolean;
     }
   >(),
+  afterSessionGet: undefined as
+    | ((params: { sessionKey: string; call: number }) => void)
+    | undefined,
+  sessionGetCalls: 0,
 }));
 
 vi.mock("./session-utils.js", async (importOriginal) => {
@@ -29,7 +34,7 @@ vi.mock("./session-utils.js", async (importOriginal) => {
           ? {
               sessionId: fixture.sessionId,
               easySessionVersion: fixture.easySessionVersion,
-              sessionFile: fixture.transcriptPath,
+              ...(fixture.useSessionFile ? { sessionFile: fixture.transcriptPath } : {}),
             }
           : undefined,
         canonicalKey: sessionKey,
@@ -42,6 +47,42 @@ vi.mock("../config/sessions.js", async (importOriginal) => {
   const original = await importOriginal<typeof import("../config/sessions.js")>();
   return {
     ...original,
+    SessionStore: {
+      ...original.SessionStore,
+      get: (storePath: string, sessionKey: string) => {
+        const fixture = sessionState.entries.get(sessionKey);
+        if (!fixture || fixture.storePath !== storePath) {
+          return undefined;
+        }
+        const snapshot = fixture.sessionId
+          ? {
+              sessionId: fixture.sessionId,
+              easySessionVersion: fixture.easySessionVersion,
+              ...(fixture.useSessionFile ? { sessionFile: fixture.transcriptPath } : {}),
+              updatedAt: 1,
+            }
+          : undefined;
+        sessionState.sessionGetCalls += 1;
+        sessionState.afterSessionGet?.({
+          sessionKey,
+          call: sessionState.sessionGetCalls,
+        });
+        return snapshot;
+      },
+      deleteIfSessionId: async (storePath: string, sessionKey: string, sessionId: string) => {
+        const fixture = sessionState.entries.get(sessionKey);
+        if (!fixture || fixture.storePath !== storePath || !fixture.sessionId) {
+          return "missing";
+        }
+        if (fixture.sessionId !== sessionId) {
+          return "conflict";
+        }
+        fixture.sessionId = undefined;
+        fixture.easySessionVersion = undefined;
+        fixture.useSessionFile = false;
+        return "deleted";
+      },
+    },
     mutateSessionStoreEntry: async (params: {
       storePath: string;
       sessionKey: string;
@@ -50,10 +91,18 @@ vi.mock("../config/sessions.js", async (importOriginal) => {
           | {
               sessionId: string;
               easySessionVersion?: number;
+              sessionFile?: string;
               updatedAt: number;
             }
           | undefined,
-      ) => { sessionId: string; easySessionVersion?: number; updatedAt: number } | undefined;
+      ) =>
+        | {
+            sessionId: string;
+            easySessionVersion?: number;
+            sessionFile?: string;
+            updatedAt: number;
+          }
+        | undefined;
     }) => {
       const fixture = sessionState.entries.get(params.sessionKey);
       if (!fixture || fixture.storePath !== params.storePath) {
@@ -63,6 +112,7 @@ vi.mock("../config/sessions.js", async (importOriginal) => {
         ? {
             sessionId: fixture.sessionId,
             easySessionVersion: fixture.easySessionVersion,
+            ...(fixture.useSessionFile ? { sessionFile: fixture.transcriptPath } : {}),
             updatedAt: 1,
           }
         : undefined;
@@ -70,6 +120,7 @@ vi.mock("../config/sessions.js", async (importOriginal) => {
       if (next) {
         fixture.sessionId = next.sessionId;
         fixture.easySessionVersion = next.easySessionVersion;
+        fixture.useSessionFile = Boolean(next.sessionFile);
       }
       return next ?? existing ?? null;
     },
@@ -78,6 +129,11 @@ vi.mock("../config/sessions.js", async (importOriginal) => {
 
 let persistChatRequestFailure: (typeof import("./chat-request-failure.js"))["persistChatRequestFailure"];
 let persistChatRequestFailureInSessionLane: (typeof import("./chat-request-failure.js"))["persistChatRequestFailureInSessionLane"];
+let closeChatCatalogDbForTests: (typeof import("../chat-catalog/store.js"))["closeChatCatalogDbForTests"];
+let deleteChats: (typeof import("../chat-catalog/store.js"))["deleteChats"];
+let getChat: (typeof import("../chat-catalog/store.js"))["getChat"];
+let recordExternalUserActivity: (typeof import("../chat-catalog/store.js"))["recordExternalUserActivity"];
+let setChatCatalogDbPathForTests: (typeof import("../chat-catalog/store.js"))["setChatCatalogDbPathForTests"];
 
 type TranscriptEntry = {
   type?: string;
@@ -97,12 +153,26 @@ describe("persistChatRequestFailure", () => {
 
   beforeEach(async () => {
     vi.resetModules();
+    ({
+      closeChatCatalogDbForTests,
+      deleteChats,
+      getChat,
+      recordExternalUserActivity,
+      setChatCatalogDbPathForTests,
+    } = await import("../chat-catalog/store.js"));
+    const catalogDir = fs.mkdtempSync(path.join(os.tmpdir(), "easy-chat-server-failure-db-"));
+    tempDirs.push(catalogDir);
+    setChatCatalogDbPathForTests(path.join(catalogDir, "easy.db"));
     ({ persistChatRequestFailure, persistChatRequestFailureInSessionLane } =
       await import("./chat-request-failure.js"));
   });
 
   afterEach(() => {
+    closeChatCatalogDbForTests();
+    setChatCatalogDbPathForTests(null);
     sessionState.entries.clear();
+    sessionState.afterSessionGet = undefined;
+    sessionState.sessionGetCalls = 0;
     for (const dir of tempDirs.splice(0)) {
       fs.rmSync(dir, { recursive: true, force: true });
     }
@@ -129,6 +199,7 @@ describe("persistChatRequestFailure", () => {
       sessionId,
       transcriptPath,
       storePath: path.join(dir, "sessions.json"),
+      useSessionFile: true,
     });
     return transcriptPath;
   }
@@ -282,7 +353,9 @@ describe("persistChatRequestFailure", () => {
 
   it("materialises a current-version first-turn session before recording the failure", async () => {
     const sessionKey = "agent:main:aa:first-turn";
-    const transcriptPath = createUnmaterializedSession(sessionKey);
+    createUnmaterializedSession(sessionKey);
+    recordExternalUserActivity({ sessionKey, agentId: "main" });
+    expect(getChat(sessionKey)?.sessionId).toBe("");
 
     const result = await persistChatRequestFailureInSessionLane({
       sessionKey,
@@ -291,12 +364,91 @@ describe("persistChatRequestFailure", () => {
       clientMessageId: "first-turn-1",
       rawError: "dispatch failed before lifecycle start",
     });
-    const header = readEntries(transcriptPath)[0] as { easySessionVersion?: number };
-
+    const fixture = sessionState.entries.get(sessionKey);
+    const sessionId = fixture?.sessionId;
+    const transcriptPath =
+      fixture && sessionId ? path.join(path.dirname(fixture.storePath), `${sessionId}.jsonl`) : "";
+    if (!result.ok) {
+      throw new Error(result.error);
+    }
     expect(result).toMatchObject({ ok: true, recorded: true });
+    const header = readEntries(transcriptPath)[0] as {
+      id?: string;
+      easySessionVersion?: number;
+    };
+
+    expect(sessionId).toBeTruthy();
     expect(sessionState.entries.get(sessionKey)?.easySessionVersion).toBe(
       CURRENT_EASY_SESSION_VERSION,
     );
+    expect(header.id).toBe(sessionId);
     expect(header.easySessionVersion).toBe(CURRENT_EASY_SESSION_VERSION);
+    expect(getChat(sessionKey)?.sessionId).toBe(sessionId);
+  });
+
+  it("removes a stale header when the runtime generation changes before binding", async () => {
+    const sessionKey = "agent:main:aa:reset-race";
+    const transcriptPath = createUnmaterializedSession(sessionKey);
+    const fixture = sessionState.entries.get(sessionKey);
+    if (!fixture) {
+      throw new Error("missing reset-race fixture");
+    }
+    fixture.sessionId = "failed-generation";
+    fixture.easySessionVersion = CURRENT_EASY_SESSION_VERSION;
+    fixture.useSessionFile = true;
+    recordExternalUserActivity({ sessionKey, agentId: "main" });
+    sessionState.afterSessionGet = ({ call }) => {
+      if (call === 1) {
+        fixture.sessionId = "reset-generation";
+      }
+    };
+
+    const result = await persistChatRequestFailureInSessionLane({
+      sessionKey,
+      message: "Stale first turn",
+      idempotencyKey: "reset-race-1",
+      clientMessageId: "reset-race-1",
+      rawError: "dispatch failed while reset won",
+    });
+
+    expect(result).toMatchObject({ ok: false });
+    expect(result.error).toContain("generation changed");
+    expect(fs.existsSync(transcriptPath)).toBe(false);
+    expect(getChat(sessionKey)?.sessionId).toBe("");
+  });
+
+  it("does not resurrect a generation after its provisional catalogue row is deleted", async () => {
+    const sessionKey = "agent:main:aa:permanent-delete-race";
+    createUnmaterializedSession(sessionKey);
+    const fixture = sessionState.entries.get(sessionKey);
+    if (!fixture) {
+      throw new Error("missing permanent-delete-race fixture");
+    }
+    recordExternalUserActivity({ sessionKey, agentId: "main" });
+    let materializedTranscriptPath = "";
+    sessionState.afterSessionGet = ({ call }) => {
+      if (call === 1 && fixture.sessionId) {
+        materializedTranscriptPath = path.join(
+          path.dirname(fixture.storePath),
+          `${fixture.sessionId}.jsonl`,
+        );
+        deleteChats([sessionKey]);
+      }
+    };
+
+    const result = await persistChatRequestFailureInSessionLane({
+      sessionKey,
+      message: "Deleted first turn",
+      idempotencyKey: "permanent-delete-race-1",
+      clientMessageId: "permanent-delete-race-1",
+      rawError: "dispatch failed after permanent deletion",
+    });
+
+    expect(result).toMatchObject({ ok: false });
+    expect(result.error).toContain("catalogue row disappeared");
+    expect(getChat(sessionKey)).toBeNull();
+    expect(fixture.sessionId).toBeUndefined();
+    expect(materializedTranscriptPath).not.toBe("");
+    expect(fs.existsSync(materializedTranscriptPath)).toBe(false);
   });
 });

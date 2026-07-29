@@ -4,7 +4,12 @@ import path from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
 import { WebSocket } from "ws";
 import { DEFAULT_PROVIDER } from "../agents/defaults.js";
-import { deleteChats, importChats } from "../chat-catalog/store.js";
+import {
+  deleteChats,
+  getChat,
+  importChats,
+  recordExternalUserActivity,
+} from "../chat-catalog/store.js";
 import { createSessionTranscriptHeader, loadSessionStore } from "../config/sessions.js";
 import { deleteTrashItems, getTrashItem, putTrashItem } from "../trash/store.js";
 import { captureChatTrashProof } from "./chat-trash-proof.js";
@@ -374,6 +379,27 @@ describe("gateway server sessions", () => {
       /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/,
     );
 
+    ws.close();
+  });
+
+  test("sessions.create binds an existing blank catalogue identity", async () => {
+    await createSessionStoreDir();
+    const { ws } = await openClient();
+    const key = "agent:ops-agent:dashboard:blank-catalogue";
+    recordExternalUserActivity({ sessionKey: key, agentId: "ops-agent" });
+    expect(getChat(key)?.sessionId).toBe("");
+
+    const created = await rpcReq<{ sessionId?: string }>(ws, "sessions.create", {
+      key,
+      agentId: "ops-agent",
+      label: "Bound catalogue",
+    });
+
+    expect(created.ok).toBe(true);
+    expect(created.payload?.sessionId).toBeTruthy();
+    expect(getChat(key)?.sessionId).toBe(created.payload?.sessionId);
+
+    deleteChats([key]);
     ws.close();
   });
 

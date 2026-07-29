@@ -4,9 +4,10 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createProject, setSessionProjectId } from "../projects/store.js";
 import { DEFAULT_PROJECT_ID } from "../projects/types.js";
-import { putTrashItem } from "../trash/store.js";
+import { getTrashItem, putTrashItem } from "../trash/store.js";
 import { CHAT_TRASH_TYPE, type TrashItemInput } from "../trash/types.js";
 import {
+  bindChatSessionIdentity,
   closeChatCatalogDbForTests,
   countChats,
   deleteChats,
@@ -124,6 +125,100 @@ describe("gateway chat catalogue", () => {
       sessionId: "",
       agentId: "general",
       lastExternalUserAt: "2026-07-25T12:01:00.000Z",
+    });
+  });
+
+  it("binds only a live blank identity without changing catalogue metadata", () => {
+    const sessionKey = "agent:general:aa:blank-identity";
+    importChats([chat(sessionKey, "provisional-generation")]);
+    recordExternalUserActivity({
+      sessionKey,
+      agentId: "general",
+      activityAtMs: Date.parse("2026-07-25T12:01:00.000Z"),
+    });
+    updateChat(sessionKey, {
+      title: "Keep this title",
+      titleSource: "user",
+      isPinned: true,
+      unreadAgentCount: 3,
+      pinLabel: "Pinned",
+      messageCount: 7,
+      inputTokens: 120,
+      outputTokens: 30,
+      totalTokens: 150,
+      currentPreview: JSON.stringify({ kind: "forge" }),
+    });
+    getChatCatalogDb()
+      .prepare("UPDATE session_index SET sessionId = '' WHERE sessionKey = ?")
+      .run(sessionKey);
+    const before = getChat(sessionKey);
+
+    expect(
+      bindChatSessionIdentity({
+        sessionKey,
+        sessionId: "generation-one",
+        agentId: "different-agent",
+      }),
+    ).toBe("conflict");
+    expect(
+      bindChatSessionIdentity({
+        sessionKey,
+        sessionId: "generation-one",
+        agentId: "general",
+      }),
+    ).toBe("bound_blank");
+    expect(getChat(sessionKey)).toEqual({
+      ...before,
+      sessionId: "generation-one",
+    });
+    expect(
+      bindChatSessionIdentity({
+        sessionKey,
+        sessionId: "generation-one",
+        agentId: "general",
+      }),
+    ).toBe("same");
+    expect(
+      bindChatSessionIdentity({
+        sessionKey,
+        sessionId: "generation-two",
+        agentId: "general",
+      }),
+    ).toBe("conflict");
+    expect(
+      bindChatSessionIdentity({
+        sessionKey: "agent:general:aa:missing",
+        sessionId: "generation-one",
+        agentId: "general",
+      }),
+    ).toBe("missing");
+  });
+
+  it("keeps a trashed generation immutable while allowing a newer generation", () => {
+    const sessionKey = "agent:general:aa:trashed-identity";
+    importChats([chat(sessionKey, "generation-one")]);
+    expect(putTrashItem(trashItem(sessionKey, "generation-one"))).toBe(true);
+    getChatCatalogDb()
+      .prepare("UPDATE session_index SET sessionId = '' WHERE sessionKey = ?")
+      .run(sessionKey);
+
+    expect(
+      bindChatSessionIdentity({
+        sessionKey,
+        sessionId: "generation-one",
+        agentId: "general",
+      }),
+    ).toBe("conflict");
+    expect(
+      bindChatSessionIdentity({
+        sessionKey,
+        sessionId: "generation-two",
+        agentId: "general",
+      }),
+    ).toBe("bound_blank");
+    expect(getChat(sessionKey)?.sessionId).toBe("generation-two");
+    expect(getTrashItem(CHAT_TRASH_TYPE, sessionKey)?.snapshot).toMatchObject({
+      currentSessionId: "generation-one",
     });
   });
 

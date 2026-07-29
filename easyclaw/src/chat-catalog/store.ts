@@ -444,6 +444,76 @@ export function getChat(sessionKeyValue: string): ChatRecord | null {
   return row ? rowToChat(row) : null;
 }
 
+export type BindChatSessionIdentityResult = "bound_blank" | "same" | "missing" | "conflict";
+
+export type BindChatSessionIdentityInput = {
+  sessionKey: string;
+  sessionId: string;
+  agentId: string;
+};
+
+/**
+ * Bind one proven runtime generation to an existing live provisional row.
+ * The compare-and-set is the authority: no other catalogue field is read,
+ * merged, or rewritten.
+ */
+export function bindChatSessionIdentity(
+  input: BindChatSessionIdentityInput,
+): BindChatSessionIdentityResult {
+  const sessionKey = requiredText(input.sessionKey, "chat_session_key_required");
+  const sessionId = requiredText(input.sessionId, "chat_session_id_required");
+  const agentId = requiredText(input.agentId, "chat_agent_id_required");
+  const db = getChatCatalogDb();
+  const updated = db
+    .prepare(
+      `UPDATE session_index
+          SET sessionId = ?
+        WHERE sessionKey = ?
+          AND sessionId = ''
+          AND agentId = ?
+          AND deletedAt IS NULL
+          AND NOT EXISTS (
+            SELECT 1
+              FROM trash_index
+             WHERE entityType = ?
+               AND entityKey = ?
+               AND snapshotVersion = 1
+               AND json_extract(snapshotJson, '$.currentSessionId') = ?
+          )`,
+    )
+    .run(sessionId, sessionKey, agentId, CHAT_TRASH_TYPE, sessionKey, sessionId);
+  if (Number(updated.changes ?? 0) > 0) {
+    return "bound_blank";
+  }
+
+  const current = db
+    .prepare(
+      `SELECT session_index.sessionId,
+              session_index.agentId,
+              session_index.deletedAt,
+              EXISTS (
+                SELECT 1
+                  FROM trash_index
+                 WHERE entityType = ?
+                   AND entityKey = session_index.sessionKey
+                   AND snapshotVersion = 1
+                   AND json_extract(snapshotJson, '$.currentSessionId') = ?
+              ) AS isTrashed
+         FROM session_index
+        WHERE session_index.sessionKey = ?`,
+    )
+    .get(CHAT_TRASH_TYPE, sessionId, sessionKey) as
+    | { sessionId: string; agentId: string; deletedAt: string | null; isTrashed: number }
+    | undefined;
+  if (!current) {
+    return "missing";
+  }
+  if (current.deletedAt !== null || current.isTrashed === 1) {
+    return "conflict";
+  }
+  return current.sessionId === sessionId && current.agentId === agentId ? "same" : "conflict";
+}
+
 export type ExternalUserActivityInput = {
   sessionKey: string;
   agentId: string;

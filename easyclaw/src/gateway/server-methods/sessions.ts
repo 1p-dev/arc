@@ -13,7 +13,6 @@ import { clearSessionQueues } from "../../auto-reply/reply/queue/cleanup.js";
 import { getChat } from "../../chat-catalog/store.js";
 import { loadConfig } from "../../config/config.js";
 import {
-  createSessionTranscriptHeader,
   loadSessionStore,
   resolveMainSessionKey,
   resolveSessionFilePath,
@@ -67,6 +66,10 @@ import {
   validateSessionsResolveParams,
   validateSessionsSendParams,
 } from "../protocol/index.js";
+import {
+  ensureAndBindSessionGeneration,
+  resolveSessionGenerationIdentity,
+} from "../session-generation-identity.js";
 import {
   archiveSessionTranscriptsForSession,
   cleanupSessionBeforeMutation,
@@ -304,42 +307,6 @@ function rejectWebchatSessionMutation(params: {
 
 function buildDashboardSessionKey(agentId: string): string {
   return `agent:${agentId}:dashboard:${randomUUID()}`;
-}
-
-function ensureSessionTranscriptFile(params: {
-  sessionId: string;
-  storePath: string;
-  sessionFile?: string;
-  agentId: string;
-  easySessionVersion?: number;
-}): { ok: true; transcriptPath: string } | { ok: false; error: string } {
-  try {
-    const transcriptPath = resolveSessionFilePath(
-      params.sessionId,
-      params.sessionFile ? { sessionFile: params.sessionFile } : undefined,
-      resolveSessionFilePathOptions({
-        storePath: params.storePath,
-        agentId: params.agentId,
-      }),
-    );
-    if (!fs.existsSync(transcriptPath)) {
-      fs.mkdirSync(path.dirname(transcriptPath), { recursive: true });
-      const header = createSessionTranscriptHeader({
-        sessionId: params.sessionId,
-        easySessionVersion: params.easySessionVersion,
-      });
-      fs.writeFileSync(transcriptPath, `${JSON.stringify(header)}\n`, {
-        encoding: "utf-8",
-        mode: 0o600,
-      });
-    }
-    return { ok: true, transcriptPath };
-  } catch (err) {
-    return {
-      ok: false,
-      error: err instanceof Error ? err.message : String(err),
-    };
-  }
 }
 
 function readTranscriptEasySessionVersion(transcriptPath: string | undefined): number | undefined {
@@ -1048,6 +1015,7 @@ export const sessionsHandlers: GatewayRequestHandlers = {
     const key = requestedKey ?? buildDashboardSessionKey(agentId);
     const target = resolveGatewaySessionStoreTarget({ cfg, key });
     const targetAgentId = resolveAgentIdFromSessionKey(target.canonicalKey);
+    const requireCatalogueRow = getChat(target.canonicalKey) !== null;
     if (isEngramAgentId(targetAgentId)) {
       respond(
         false,
@@ -1094,19 +1062,35 @@ export const sessionsHandlers: GatewayRequestHandlers = {
       respond(false, undefined, created.error);
       return;
     }
-    const ensured = ensureSessionTranscriptFile({
-      sessionId: created.entry.sessionId,
-      storePath: target.storePath,
-      sessionFile: created.entry.sessionFile,
-      agentId: targetAgentId,
-      easySessionVersion: created.entry.easySessionVersion,
-    });
-    if (!ensured.ok) {
-      await SessionStore.delete(target.storePath, [target.canonicalKey]);
+    let bound: ReturnType<typeof ensureAndBindSessionGeneration> | { ok: false; error: string };
+    try {
+      bound = ensureAndBindSessionGeneration(
+        resolveSessionGenerationIdentity({
+          sessionKey: target.canonicalKey,
+          sessionId: created.entry.sessionId,
+          agentId: targetAgentId,
+          storePath: target.storePath,
+          sessionFile: created.entry.sessionFile,
+          easySessionVersion: created.entry.easySessionVersion,
+        }),
+        { requireCatalogueRow },
+      );
+    } catch (error) {
+      bound = { ok: false, error: error instanceof Error ? error.message : String(error) };
+    }
+    if (!bound.ok) {
+      await SessionStore.deleteIfSessionId(
+        target.storePath,
+        target.canonicalKey,
+        created.entry.sessionId,
+      );
       respond(
         false,
         undefined,
-        errorShape(ErrorCodes.UNAVAILABLE, `failed to create session transcript: ${ensured.error}`),
+        errorShape(
+          ErrorCodes.UNAVAILABLE,
+          `failed to prove created session identity: ${bound.error}`,
+        ),
       );
       return;
     }

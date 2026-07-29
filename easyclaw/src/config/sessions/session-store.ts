@@ -3,6 +3,7 @@ import type { DeliveryContext } from "../../utils/delivery-context.js";
 import type { SessionDbRow, SessionListOptions } from "./sessions-db.js";
 import {
   countSessionEntries,
+  deleteSessionStoreEntryIfSessionId,
   deleteSessionStoreEntries,
   forEachSessionEntry,
   getManySessionEntries,
@@ -96,6 +97,15 @@ export const SessionStore = {
   /** Delete one or more entries by key. Returns the number removed. */
   delete(storePath: string, sessionKeys: readonly string[]): Promise<number> {
     return deleteSessionStoreEntries({ storePath, sessionKeys });
+  },
+
+  /** Delete one entry only while it still belongs to the expected generation. */
+  deleteIfSessionId(
+    storePath: string,
+    sessionKey: string,
+    sessionId: string,
+  ): ReturnType<typeof deleteSessionStoreEntryIfSessionId> {
+    return deleteSessionStoreEntryIfSessionId({ storePath, sessionKey, sessionId });
   },
 
   /** One page of entries (key + entry), newest-first by default. */

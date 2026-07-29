@@ -1433,6 +1433,28 @@ export async function deleteSessionStoreEntries(params: {
   });
 }
 
+export type DeleteSessionStoreEntryIfSessionIdResult = "deleted" | "missing" | "conflict";
+
+/** Delete one entry only while it still belongs to the expected generation. */
+export async function deleteSessionStoreEntryIfSessionId(params: {
+  storePath: string;
+  sessionKey: string;
+  sessionId: string;
+}): Promise<DeleteSessionStoreEntryIfSessionIdResult> {
+  const { storePath, sessionKey, sessionId } = params;
+  return await withSessionStoreLock(storePath, async () => {
+    const resolved = resolveEntryFromDb(storePath, sessionKey);
+    if (!resolved.existing) {
+      return "missing";
+    }
+    if (resolved.existing.sessionId?.trim() !== sessionId.trim()) {
+      return "conflict";
+    }
+    const removed = dbDeleteKeys(storePath, [resolved.normalizedKey, ...resolved.legacyKeys]);
+    return removed > 0 ? "deleted" : "missing";
+  });
+}
+
 export async function recordSessionMetaFromInbound(params: {
   storePath: string;
   sessionKey: string;

@@ -103,6 +103,16 @@ describe("SessionStore provider", () => {
     expect(SessionStore.get(storePath, "agent:main:b")?.sessionId).toBe("b");
   });
 
+  it("deletes only the expected session generation", async () => {
+    const key = "agent:main:guarded-delete";
+    await SessionStore.upsert(storePath, key, entry("generation-two", 2));
+
+    expect(await SessionStore.deleteIfSessionId(storePath, key, "generation-one")).toBe("conflict");
+    expect(SessionStore.get(storePath, key)?.sessionId).toBe("generation-two");
+    expect(await SessionStore.deleteIfSessionId(storePath, key, "generation-two")).toBe("deleted");
+    expect(await SessionStore.deleteIfSessionId(storePath, key, "generation-two")).toBe("missing");
+  });
+
   // SAFETY GATE for the passthrough reaper: deletes are namespaced by the
   // agent derived from `storePath` (DELETE ... WHERE agent_id = ? AND
   // session_key = ?), so deleting on one agent's store can NEVER remove

@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
   sessionIndexSetTitle: vi.fn(),
   invalidateContextUsageCache: vi.fn(),
   loadSessionMeta: vi.fn(),
+  loadSessionMetaPoint: vi.fn(),
 }));
 
 vi.mock("../../plugin/src/session-index.js", () => ({
@@ -31,6 +32,7 @@ vi.mock("../../plugin/src/tools/context-usage.js", () => ({
 
 vi.mock("../../plugin/src/tools/debug-utils.js", () => ({
   loadSessionMeta: mocks.loadSessionMeta,
+  loadSessionMetaPoint: mocks.loadSessionMetaPoint,
 }));
 
 vi.mock("../../plugin/src/surface-presence.js", () => ({
@@ -68,6 +70,7 @@ beforeEach(() => {
     sessionId: "current-session",
     usageSchemaVersion: 1,
   });
+  mocks.loadSessionMetaPoint.mockReturnValue({ sessionId: "session-1" });
 });
 
 describe("session-index usage hooks", () => {
@@ -106,6 +109,19 @@ describe("session-index usage hooks", () => {
       easySessionVersion: 1,
     });
     expect(mocks.invalidateContextUsageCache).toHaveBeenCalledWith("agent:main:aa:versioned");
+  });
+
+  it("ignores a delayed session_start for a replaced runtime generation", () => {
+    const handlers = installHooks();
+    mocks.loadSessionMetaPoint.mockReturnValue({ sessionId: "session-2" });
+
+    handlers.session_start(
+      { sessionId: "session-1", easySessionVersion: 1 },
+      { sessionKey: "agent:main:aa:reset", agentId: "main" },
+    );
+
+    expect(mocks.sessionIndexOnStart).not.toHaveBeenCalled();
+    expect(mocks.invalidateContextUsageCache).not.toHaveBeenCalled();
   });
 
   it("maps aggregate reply usage without reading SessionStore for an indexed v1 session", async () => {
