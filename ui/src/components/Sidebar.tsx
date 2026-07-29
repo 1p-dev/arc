@@ -1357,12 +1357,15 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
         : pinnedSessions.slice(0, PINS_DEFAULT),
     [folders.pinnedMode, pinnedSessions],
   );
-  const nextPinnedMode = nextPinnedDisplayMode(folders.pinnedMode);
+  const nextPinnedMode = nextPinnedDisplayMode(
+    folders.pinnedMode,
+    pinnedSessions.length > PINS_DEFAULT,
+  );
   const nextPinnedModeLabel = nextPinnedMode === "expanded"
     ? "all"
     : nextPinnedMode === "minimized"
       ? "hidden"
-      : "default";
+      : "show";
   const visibleFolderSessions = useMemo(
     () => visibleFolderIds(folders.folders)
       .flatMap((folderId) => rowsByFolder.get(folderId) ?? []),

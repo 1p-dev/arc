@@ -38,8 +38,11 @@ export interface ChatFolderStats {
 export const MAX_FOLDER_NAME_LENGTH = 40;
 export type PinnedDisplayMode = "minimized" | "default" | "expanded";
 
-export function nextPinnedDisplayMode(mode: PinnedDisplayMode): PinnedDisplayMode {
-  if (mode === "default") return "expanded";
+export function nextPinnedDisplayMode(
+  mode: PinnedDisplayMode,
+  canExpand = true,
+): PinnedDisplayMode {
+  if (mode === "default") return canExpand ? "expanded" : "minimized";
   if (mode === "expanded") return "minimized";
   return "default";
 }

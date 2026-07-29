@@ -297,6 +297,7 @@ describe("useChatFolders", () => {
 
   it("cycles the pinned section through default, all, and hidden views", () => {
     expect(nextPinnedDisplayMode("default")).toBe("expanded");
+    expect(nextPinnedDisplayMode("default", false)).toBe("minimized");
     expect(nextPinnedDisplayMode("expanded")).toBe("minimized");
     expect(nextPinnedDisplayMode("minimized")).toBe("default");
   });
