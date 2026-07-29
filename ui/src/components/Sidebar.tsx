@@ -12,7 +12,7 @@ import {
 import { NavLink, useLocation, useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import { OverlayScrollbar } from "@/components/OverlayScrollbar";
-import { Activity, Archive, BarChart3, Bell, Bot, Brain, Briefcase, Bug, Check, CheckSquare, ChevronDown, ChevronLeft, ChevronRight, Clock, Contact, Cpu, FileKey2, FileText, FlaskConical, Folder, FolderInput, FolderMinus, FolderOpen, FolderPlus, GitFork, HardDrive, HelpCircle, Home, KeyRound, LayoutGrid, Loader2, LogOut, Menu, MessageCircle, MessageSquare, MonitorSmartphone, MoonStar, MoreHorizontal, PanelLeft, Pencil, Pin, PlugZap, Search, Server, Settings, Sparkles, SquarePen, Trash2, Users, Webhook, Workflow, Wrench, X, Phone, Zap } from "lucide-react";
+import { Activity, Archive, BarChart3, Bell, Bot, Brain, Briefcase, Bug, Check, CheckSquare, ChevronDown, ChevronLeft, ChevronRight, Clock, Contact, Cpu, FileKey2, FileText, FlaskConical, Folder, FolderInput, FolderOpen, GitFork, HardDrive, HelpCircle, Home, KeyRound, LayoutGrid, Loader2, LogOut, Menu, MessageCircle, MessageSquare, MonitorSmartphone, MoonStar, MoreHorizontal, PanelLeft, Pencil, Pin, PlugZap, Search, Server, Settings, Sparkles, SquarePen, Trash2, Users, Webhook, Workflow, Wrench, X, Phone, Zap } from "lucide-react";
 import { useActiveFlowRunCount } from "@/hooks/useFlowRuns";
 import { useActiveSessionKeys } from "@/hooks/useActiveSessionKeys";
 import { useDevMode } from "@/contexts/DevModeContext";
@@ -61,8 +61,9 @@ import { clearAllDeviceTokens } from "@/gateway/device-identity";
 import { useOrchestrationEvents } from "@/gateway/useOrchestrationEvents";
 import { sessionTitle, cleanTitle } from "@/components/session-helpers";
 import { RowActionsContextMenu, RowActionsDropdown, type RowAction } from "@/components/RowActionsMenu";
-import { FolderTree, type FolderTreeHandle } from "@/components/sidebar/FolderTree";
-import { useChatFolders } from "@/hooks/useChatFolders";
+import { FolderPickerPanel } from "@/components/sidebar/FolderPicker";
+import { FolderTree } from "@/components/sidebar/FolderTree";
+import { useChatFolders, visibleFolderIds } from "@/hooks/useChatFolders";
 import { useInlineRename } from "@/hooks/useInlineRename";
 import { TrashIconContextMenu } from "@/components/TrashIconContextMenu";
 import {
@@ -80,7 +81,10 @@ import {
   trashSubtreeRoots,
   type ChatTrashCandidate,
 } from "@/lib/chat-trash";
-import { nextSidebarChatSelection } from "@/lib/sidebar-chat-selection";
+import {
+  nextSidebarChatSelection,
+  retainAvailableSidebarChatSelection,
+} from "@/lib/sidebar-chat-selection";
 import {
   describeTrashFailures,
   errorMessage,
@@ -538,10 +542,15 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
   const { activeSession, continueSession, forkSession, resetChat, selectedAgentId, setSelectedAgentId } = useSession();
   const gw = useContext(GatewayContext);
   const { settings: chatFolderSettings } = useSiteSettings();
-  // Sidebar chat folders. Server-backed per user, so the layout follows them
-  // across browsers; see useChatFolders.
-  const folders = useChatFolders(chatFolderSettings.userName);
-  const folderTreeRef = useRef<FolderTreeHandle>(null);
+  const {
+    enabled: projectsEnabled,
+    projects,
+    selectedProjectId,
+    setSelectedProjectId,
+  } = useProject();
+  // Sidebar chat folders are server-backed and isolated to the selected
+  // project. There is deliberately no all-projects folder scope.
+  const folders = useChatFolders(chatFolderSettings.userName, selectedProjectId);
   const [unreadOnly, setUnreadOnly] = useState(false);
   const sidebarAgents = useMemo(() => filterSessionBrowsableAgents(agents), [agents]);
 
@@ -554,12 +563,6 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
     ? (sessionKeyFromChatPath(location.pathname) ?? activeSession?.key)?.toLowerCase()
     : undefined;
 
-  const {
-    enabled: projectsEnabled,
-    projects,
-    selectedProjectId,
-    setSelectedProjectId,
-  } = useProject();
   const [selectionMode, setSelectionMode] = useState(false);
   const [selectedKeys, setSelectedKeys] = useState<Set<string>>(new Set());
   const [selectionBusyAction, setSelectionBusyAction] = useState<SidebarSelectionBusyAction>(null);
@@ -707,19 +710,38 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
   const [pinsExpanded, setPinsExpanded] = useState(false);
   const visiblePins = pinnedSessions.slice(0, pinsExpanded ? PINS_EXPANDED : PINS_COLLAPSED);
   const hasMorePins = pinnedSessions.length > PINS_COLLAPSED;
+  const visibleFolderSessions = useMemo(
+    () => visibleFolderIds(folders.folders)
+      .flatMap((folderId) => rowsByFolder.get(folderId) ?? []),
+    [folders.folders, rowsByFolder],
+  );
   // Visual order: pins, then folders, then the day groups. Foldered rows must
-  // stay in here or multi-select and range selection would skip them.
+  // stay in here or multi-select and range selection would skip them. Only
+  // expanded folder rows belong in the range because collapsed chats are not
+  // visible to the operator.
   const displayedSessions = useMemo(
     () => [
       ...visiblePins,
-      ...folders.folders.flatMap((f) => rowsByFolder.get(f.id) ?? []),
+      ...visibleFolderSessions,
       ...groups.flatMap((group) => group.sessions),
     ],
-    [folders.folders, groups, rowsByFolder, visiblePins],
+    [groups, visibleFolderSessions, visiblePins],
   );
   const displayedSessionsByKey = useMemo(
     () => new Map(displayedSessions.map((session) => [session.key, session])),
     [displayedSessions],
+  );
+  // Keep the full loaded scope separate from visual order. Collapsing a folder
+  // hides its rows but must not discard their selection.
+  const availableSessionsByKey = useMemo(
+    () => new Map(
+      [...sessions, ...pinnedSessions].map((session) => [session.key, session]),
+    ),
+    [pinnedSessions, sessions],
+  );
+  const availableSessionKeys = useMemo(
+    () => new Set(availableSessionsByKey.keys()),
+    [availableSessionsByKey],
   );
   const activeKeyLookup = useMemo(
     () => new Set([...activeSessionKeys].map((key) => key.toLowerCase())),
@@ -851,16 +873,12 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
 
   useEffect(() => {
     if (!selectionMode) return;
-    setSelectedKeys((previous) => {
-      const next = new Set(
-        [...previous].filter((key) => (
-          displayedSessionsByKey.has(key)
-          && !activeKeyLookup.has(key.toLowerCase())
-        )),
-      );
-      return next.size === previous.size ? previous : next;
-    });
-  }, [activeKeyLookup, displayedSessionsByKey, selectionMode]);
+    setSelectedKeys((previous) => retainAvailableSidebarChatSelection({
+      selectedKeys: previous,
+      availableKeys: availableSessionKeys,
+      activeKeys: activeKeyLookup,
+    }));
+  }, [activeKeyLookup, availableSessionKeys, selectionMode]);
 
   useEffect(() => {
     const scope = `${selectedProjectId}:${projectSelectedAgentId ?? "*"}:${unreadOnly}`;
@@ -928,7 +946,7 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
 
   const selectedChats = useMemo<ChatTrashCandidate[]>(
     () => [...selectedKeys].flatMap((key) => {
-      const session = displayedSessionsByKey.get(key);
+      const session = availableSessionsByKey.get(key);
       if (!session) return [];
       return [{
         sessionKey: session.key,
@@ -936,8 +954,25 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
         title: displayTitle(sessionTitle(session) || cleanTitle(session.pinLabel ?? "") || session.key),
       }];
     }),
-    [displayedSessionsByKey, selectedKeys],
+    [availableSessionsByKey, selectedKeys],
   );
+  const selectedFolderId = useMemo<string | null | undefined>(() => {
+    const keys = [...selectedKeys];
+    if (keys.length === 0) return undefined;
+    const firstFolderId = folders.folderOf(keys[0]);
+    return keys.every((key) => folders.folderOf(key) === firstFolderId)
+      ? firstFolderId
+      : undefined;
+  }, [folders, selectedKeys]);
+  const moveSelectionToFolder = useCallback((folderId: string | null) => {
+    folders.assignChats(selectedKeys, folderId);
+    clearSelection();
+  }, [clearSelection, folders, selectedKeys]);
+  const createFolderForSelection = useCallback((name: string): string | null => {
+    const folderId = folders.createFolder(name, [...selectedKeys]);
+    if (folderId) clearSelection();
+    return folderId;
+  }, [clearSelection, folders, selectedKeys]);
 
   const beginSelectionMode = useCallback(async (sessionKey: string) => {
     setBusyKeys((previous) => new Set(previous).add(sessionKey));
@@ -1197,6 +1232,22 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
         onSelect: () => { void hideSelection(); },
       },
       {
+        key: "move-folder-selection",
+        label: "Move to folder…",
+        icon: Folder,
+        disabled: noSelection || busy,
+        submenuClassName: "z-[70] w-72 max-w-[calc(100vw-1rem)] overflow-hidden p-0",
+        submenu: (closeMenu) => (
+          <FolderPickerPanel
+            folders={folders.folders}
+            value={selectedFolderId}
+            onChange={moveSelectionToFolder}
+            onCreate={createFolderForSelection}
+            onRequestClose={closeMenu}
+          />
+        ),
+      },
+      {
         key: "move-selection",
         label: "Move to project…",
         icon: FolderInput,
@@ -1224,9 +1275,13 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
     ];
   }, [
     clearSelection,
+    createFolderForSelection,
     destinationProjects.length,
+    folders.folders,
     hideSelection,
+    moveSelectionToFolder,
     projectsEnabled,
+    selectedFolderId,
     selectedKeys.size,
     selectionBusyAction,
   ]);
@@ -1408,6 +1463,26 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
     </button>
   );
 
+  const folderActionFor = (session: TaggedSessionRow): RowAction => {
+    const currentFolderId = folders.folderOf(session.key);
+    return {
+      key: "folder-picker",
+      label: "Add to folder…",
+      icon: FolderInput,
+      separatorBefore: true,
+      submenuClassName: "z-[70] w-72 max-w-[calc(100vw-1rem)] overflow-hidden p-0",
+      submenu: (closeMenu) => (
+        <FolderPickerPanel
+          folders={folders.folders}
+          value={currentFolderId}
+          onChange={(folderId) => folders.assignChat(session.key, folderId)}
+          onCreate={(name) => folders.createFolder(name, session.key)}
+          onRequestClose={closeMenu}
+        />
+      ),
+    };
+  };
+
   // One chat row, shared by the day groups and by the folder tree. `padLeft`
   // indents a row nested inside a folder; day-group rows pass nothing.
   const renderChatRow = (s: TaggedSessionRow, padLeft = 0): ReactNode => {
@@ -1436,35 +1511,13 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
         </div>
       );
     }
-    const currentFolderId = folders.folderOf(s.key);
-    const folderActions: RowAction[] = [
-      {
-        key: "folder-new",
-        label: "New folder…",
-        icon: FolderPlus,
-        separatorBefore: true,
-        onSelect: () => folderTreeRef.current?.beginNew(s.key),
-      },
-      ...folders.folders
-        .filter((f) => f.id !== currentFolderId)
-        .map((f) => ({
-          key: `folder-${f.id}`,
-          label: f.name,
-          icon: Folder,
-          onSelect: () => folders.assignChat(s.key, f.id),
-        })),
-      ...(currentFolderId
-        ? [{
-            key: "folder-clear",
-            label: "Remove from folder",
-            icon: FolderMinus,
-            onSelect: () => folders.assignChat(s.key, null),
-          }]
-        : []),
-    ];
     const actions = protectedSession
       ? []
-      : sessionRowActions(isPinned, (a) => onMenuAction(a, s.key, isPinned, title), folderActions);
+      : sessionRowActions(
+          isPinned,
+          (a) => onMenuAction(a, s.key, isPinned, title),
+          [folderActionFor(s)],
+        );
     const contextActions = selectionMode
       ? (isSelected ? selectionActions : [])
       : actions;
@@ -1582,11 +1635,15 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
           busyAction={selectionBusyAction}
           projectsEnabled={projectsEnabled}
           destinationProjects={destinationProjects}
+          folders={folders.folders}
+          selectedFolderId={selectedFolderId}
           moveChooserOpen={moveChooserOpen}
           moveDestination={moveDestination}
           deleteSelectionOpen={deleteSelectionOpen}
           deleteProgress={deleteProgress}
           onHide={() => { void hideSelection(); }}
+          onMoveToFolder={moveSelectionToFolder}
+          onCreateFolder={createFolderForSelection}
           onChooseMoveDestination={chooseMoveDestination}
           onMoveChooserOpenChange={setMoveChooserOpen}
           onMoveConfirmationOpenChange={(open) => {
@@ -1688,7 +1745,11 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
               }
               const actions = protectedSession
                 ? []
-                : sessionRowActions(true, (a) => onMenuAction(a, s.key, true, title));
+                : sessionRowActions(
+                    true,
+                    (a) => onMenuAction(a, s.key, true, title),
+                    [folderActionFor(s)],
+                  );
               const contextActions = selectionMode
                 ? (isSelected ? selectionActions : [])
                 : actions;
@@ -1766,32 +1827,24 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
           </div>
         </>
       )}
-      {/* Folders. Chats assigned to a folder are drawn here instead of in the
-          day groups below; the header stays visible with no folders so there is
-          always somewhere to create the first one. */}
-      {!selectionMode && (
+      {/* Foldered chats stay visible in selection mode. Management controls do
+          not, so the list cannot change underneath a range selection. */}
+      {folders.folders.length > 0 ? (
         <>
           <div className="flex items-center gap-2 px-2 pt-2 pb-0.5">
-            <span className="text-[11px] font-medium text-muted-foreground uppercase tracking-wider whitespace-nowrap">Folders</span>
-            <div className="h-px flex-1 bg-sidebar-border" />
-            <button
-              type="button"
-              onClick={() => folderTreeRef.current?.beginNew()}
-              aria-label="New folder"
-              title="New folder"
-              className="text-muted-foreground/50 hover:text-foreground transition-colors p-0.5"
-            >
-              <FolderPlus className="w-3.5 h-3.5" />
-            </button>
+            <span className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+              Folders
+            </span>
+            <div className="h-px flex-1 bg-sidebar-border" aria-hidden="true" />
           </div>
           <FolderTree
-            ref={folderTreeRef}
             folders={folders}
             rowsByFolder={rowsByFolder}
             renderChatRow={renderChatRow}
+            managementDisabled={selectionMode}
           />
         </>
-      )}
+      ) : null}
       {/* Recent chats grouped by day. While a cold scope's first fetch is in
           flight the list is legitimately empty -- keep the area blank rather
           than flashing "No chats yet" before the rows land. */}

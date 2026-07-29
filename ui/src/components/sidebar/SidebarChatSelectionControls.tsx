@@ -1,6 +1,8 @@
-import { Archive, FolderInput, Loader2, Trash2, X } from "lucide-react";
+import { Archive, Folder, FolderInput, Loader2, Trash2, X } from "lucide-react";
 
+import { FolderPicker } from "@/components/sidebar/FolderPicker";
 import { ProjectPicker, type ProjectPickerItem } from "@/components/ProjectPicker";
+import type { ChatFolder } from "@/hooks/useChatFolders";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -38,11 +40,15 @@ export function SidebarChatSelectionControls({
   busyAction,
   projectsEnabled,
   destinationProjects,
+  folders,
+  selectedFolderId,
   moveChooserOpen,
   moveDestination,
   deleteSelectionOpen,
   deleteProgress,
   onHide,
+  onMoveToFolder,
+  onCreateFolder,
   onChooseMoveDestination,
   onMoveChooserOpenChange,
   onMoveConfirmationOpenChange,
@@ -56,11 +62,15 @@ export function SidebarChatSelectionControls({
   busyAction: SidebarSelectionBusyAction;
   projectsEnabled: boolean;
   destinationProjects: ProjectPickerItem[];
+  folders: ChatFolder[];
+  selectedFolderId: string | null | undefined;
   moveChooserOpen: boolean;
   moveDestination?: ProjectPickerItem;
   deleteSelectionOpen: boolean;
   deleteProgress: SidebarDeleteProgress | null;
   onHide: () => void;
+  onMoveToFolder: (folderId: string | null) => void;
+  onCreateFolder: (name: string) => string | null;
   onChooseMoveDestination: (projectId: string) => void;
   onMoveChooserOpenChange: (open: boolean) => void;
   onMoveConfirmationOpenChange: (open: boolean) => void;
@@ -102,6 +112,26 @@ export function SidebarChatSelectionControls({
               ? <Loader2 className="h-3.5 w-3.5 animate-spin" />
               : <Archive className="h-3.5 w-3.5" />}
           </Button>
+          <FolderPicker
+            folders={folders}
+            value={selectedFolderId}
+            onChange={onMoveToFolder}
+            onCreate={onCreateFolder}
+            disabled={selectedCount === 0 || busy}
+            trigger={(
+              <Button
+                type="button"
+                size="icon"
+                variant="ghost"
+                className="h-8 w-8 shrink-0"
+                disabled={selectedCount === 0 || busy}
+                aria-label="Move selected chats to a folder"
+                title="Move to folder"
+              >
+                <Folder className="h-3.5 w-3.5" />
+              </Button>
+            )}
+          />
           <ProjectPicker
             projects={destinationProjects}
             onChange={onChooseMoveDestination}

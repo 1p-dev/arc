@@ -1,8 +1,14 @@
 import type { ReactNode } from "react";
-import { act, renderHook, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { FolderPickerPanel } from "@/components/sidebar/FolderPicker";
+import { FolderTree } from "@/components/sidebar/FolderTree";
 import { GatewayContext } from "@/gateway/store";
-import { useChatFolders } from "@/hooks/useChatFolders";
+import {
+  useChatFolders,
+  visibleFolderIds,
+  type UseChatFolders,
+} from "@/hooks/useChatFolders";
 
 // Regression tests for sidebar chat folders. The original bug: creating a folder
 // from a chat's menu made the chat "disappear". Two back-to-back mutators
@@ -34,13 +40,14 @@ function wrapperFor(gateway: MockGatewayClient) {
   };
 }
 
-function renderFolders(gateway = new MockGatewayClient()) {
-  return renderHook(() => useChatFolders("tester"), { wrapper: wrapperFor(gateway) });
+function renderFolders(gateway = new MockGatewayClient(), projectId = "project-a") {
+  return renderHook(() => useChatFolders("tester", projectId), { wrapper: wrapperFor(gateway) });
 }
 
 describe("useChatFolders", () => {
   beforeEach(() => {
     localStorage.clear();
+    vi.stubGlobal("PointerEvent", MouseEvent);
   });
 
   it("creates a folder and assigns the chat atomically (no clobber, no disappear)", async () => {
@@ -63,7 +70,9 @@ describe("useChatFolders", () => {
     await waitFor(() =>
       expect(gateway.request).toHaveBeenCalledWith(
         "ui.prefs.set",
-        expect.objectContaining({ prefs: expect.objectContaining({ chatFolders: expect.anything() }) }),
+        expect.objectContaining({
+          prefs: expect.objectContaining({ "chatFolders:project-a": expect.anything() }),
+        }),
       ),
     );
   });
@@ -107,6 +116,36 @@ describe("useChatFolders", () => {
     expect(result.current.folderOf("chatC")).toBe(b);
     act(() => { result.current.assignChat("chatC", null); });
     expect(result.current.folderOf("chatC")).toBeNull();
+  });
+
+  it("moves several selected chats in one state update", () => {
+    const { result } = renderFolders();
+    let folderId: string | null = null;
+    act(() => { folderId = result.current.createFolder("Selected"); });
+
+    act(() => {
+      result.current.assignChats(["chatA", "chatB"], folderId);
+    });
+    expect(result.current.folderOf("chatA")).toBe(folderId);
+    expect(result.current.folderOf("chatB")).toBe(folderId);
+
+    act(() => {
+      result.current.assignChats(["chatA", "chatB"], null);
+    });
+    expect(result.current.folderOf("chatA")).toBeNull();
+    expect(result.current.folderOf("chatB")).toBeNull();
+  });
+
+  it("creates a folder and moves several selected chats atomically", () => {
+    const { result } = renderFolders();
+    let folderId: string | null = null;
+
+    act(() => {
+      folderId = result.current.createFolder("Selected", ["chatA", "chatB"]);
+    });
+
+    expect(result.current.folderOf("chatA")).toBe(folderId);
+    expect(result.current.folderOf("chatB")).toBe(folderId);
   });
 
   it("creates a subfolder nested under a parent", () => {
@@ -160,13 +199,79 @@ describe("useChatFolders", () => {
     expect(result.current.folders.find((f) => f.id === b)?.parentId ?? null).toBeNull();
   });
 
+  it("keeps names unique with numeric suffixes on create and rename", () => {
+    const { result } = renderFolders();
+    let ideas: string | null = null;
+
+    act(() => { result.current.createFolder("Work"); });
+    act(() => { result.current.createFolder("work"); });
+    act(() => { result.current.createFolder("Work"); });
+    act(() => { ideas = result.current.createFolder("Ideas"); });
+
+    expect(result.current.folders.map((folder) => folder.name)).toEqual([
+      "Work",
+      "work 2",
+      "Work 3",
+      "Ideas",
+    ]);
+
+    act(() => { result.current.renameFolder(ideas as string, "WORK"); });
+    expect(result.current.folders.at(-1)?.name).toBe("WORK 4");
+  });
+
+  it("limits folder names to 40 characters, including a uniqueness suffix", () => {
+    const { result } = renderFolders();
+    const longName = "x".repeat(50);
+
+    act(() => { result.current.createFolder(longName); });
+    act(() => { result.current.createFolder(longName); });
+
+    expect(result.current.folders[0].name).toBe("x".repeat(40));
+    expect(result.current.folders[1].name).toBe(`${"x".repeat(38)} 2`);
+  });
+
+  it("keeps folder state separate for each selected project", () => {
+    const gateway = new MockGatewayClient();
+    const { result, rerender } = renderHook(
+      ({ projectId }) => useChatFolders("tester", projectId),
+      {
+        initialProps: { projectId: "project-a" },
+        wrapper: wrapperFor(gateway),
+      },
+    );
+
+    act(() => { result.current.createFolder("Project A"); });
+    rerender({ projectId: "project-b" });
+    expect(result.current.folders).toEqual([]);
+
+    act(() => { result.current.createFolder("Project B"); });
+    rerender({ projectId: "project-a" });
+    expect(result.current.folders.map((folder) => folder.name)).toEqual(["Project A"]);
+
+    expect(gateway.request).toHaveBeenCalledWith(
+      "ui.prefs.set",
+      { prefs: { "chatFolders:project-a": expect.anything() } },
+    );
+    expect(gateway.request).toHaveBeenCalledWith(
+      "ui.prefs.set",
+      { prefs: { "chatFolders:project-b": expect.anything() } },
+    );
+  });
+
   it("adopts the server copy on connect and does not clobber a pending local change", async () => {
     const gateway = new MockGatewayClient();
     gateway.request = vi.fn(async (method: string) => {
       if (method === "ui.prefs.get") {
         return {
           ok: true,
-          payload: { prefs: { chatFolders: { folders: [{ id: "srv", name: "FromServer" }], assign: {} } } },
+          payload: {
+            prefs: {
+              "chatFolders:project-a": {
+                folders: [{ id: "srv", name: "FromServer" }],
+                assign: {},
+              },
+            },
+          },
         };
       }
       return { ok: true, payload: {} };
@@ -177,9 +282,142 @@ describe("useChatFolders", () => {
   });
 
   it("discards a malformed persisted blob instead of rendering it", async () => {
-    localStorage.setItem("chat-folders:tester", JSON.stringify({ folders: [{ nope: 1 }, "bad"], assign: { a: 5 } }));
+    localStorage.setItem(
+      "chat-folders:tester:project-a",
+      JSON.stringify({ folders: [{ nope: 1 }, "bad"], assign: { a: 5 } }),
+    );
     const { result } = renderFolders();
     expect(result.current.folders).toEqual([]);
     expect(result.current.folderOf("a")).toBeNull();
+  });
+
+  it("orders only chats visible inside expanded folders for range selection", () => {
+    const folders = [
+      { id: "parent", name: "Parent", parentId: null },
+      { id: "child", name: "Child", parentId: "parent" },
+      { id: "closed", name: "Closed", parentId: null, collapsed: true },
+    ];
+
+    expect(visibleFolderIds(folders)).toEqual(["child", "parent"]);
+    expect(visibleFolderIds([{ ...folders[0], collapsed: true }, ...folders.slice(1)])).toEqual([]);
+  });
+
+  it("keeps folder chat rows visible while folder management is disabled for selection", () => {
+    const folders: UseChatFolders = {
+      folders: [{ id: "work", name: "Work", parentId: null }],
+      assign: { "folder-chat": "work" },
+      createFolder: vi.fn(() => null),
+      renameFolder: vi.fn(),
+      deleteFolder: vi.fn(),
+      toggleCollapsed: vi.fn(),
+      assignChat: vi.fn(),
+      assignChats: vi.fn(),
+      moveFolder: vi.fn(),
+      folderOf: vi.fn(() => "work"),
+    };
+
+    render(
+      <FolderTree
+        folders={folders}
+        rowsByFolder={new Map([["work", ["Folder chat"]]])}
+        renderChatRow={(row, depthPadding) => (
+          <button key={row} type="button" data-depth-padding={depthPadding}>{row}</button>
+        )}
+        managementDisabled
+      />,
+    );
+
+    expect(screen.getByRole("button", { name: "Folder chat" })).toHaveAttribute("data-depth-padding", "14");
+    expect(screen.queryByRole("button", { name: "Work folder actions" })).not.toBeInTheDocument();
+  });
+
+  it("expands a collapsed folder before opening its new-subfolder editor", async () => {
+    const toggleCollapsed = vi.fn();
+    const folders: UseChatFolders = {
+      folders: [{ id: "work", name: "Work", parentId: null, collapsed: true }],
+      assign: {},
+      createFolder: vi.fn(() => null),
+      renameFolder: vi.fn(),
+      deleteFolder: vi.fn(),
+      toggleCollapsed,
+      assignChat: vi.fn(),
+      assignChats: vi.fn(),
+      moveFolder: vi.fn(),
+      folderOf: vi.fn(() => null),
+    };
+
+    render(
+      <FolderTree
+        folders={folders}
+        rowsByFolder={new Map()}
+        renderChatRow={() => null}
+      />,
+    );
+
+    fireEvent.pointerDown(screen.getByRole("button", { name: "Work folder actions" }), {
+      button: 0,
+      ctrlKey: false,
+    });
+    fireEvent.click(await screen.findByRole("menuitem", { name: "New subfolder" }));
+
+    expect(toggleCollapsed).toHaveBeenCalledWith("work");
+  });
+});
+
+describe("FolderPickerPanel", () => {
+  const folders = [
+    { id: "work", name: "Work", parentId: null },
+    { id: "ideas", name: "Ideas", parentId: null },
+  ];
+
+  it("shows and changes the chat's current folder assignment", () => {
+    const onChange = vi.fn();
+    const onRequestClose = vi.fn();
+
+    render(
+      <FolderPickerPanel
+        folders={folders}
+        value="work"
+        onChange={onChange}
+        onCreate={vi.fn(() => null)}
+        onRequestClose={onRequestClose}
+      />,
+    );
+
+    expect(screen.getByRole("button", { name: "Work" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: "No folder" })).toHaveAttribute("aria-pressed", "false");
+
+    fireEvent.click(screen.getByRole("button", { name: "No folder" }));
+    expect(onChange).toHaveBeenCalledWith(null);
+    expect(onRequestClose).toHaveBeenCalledOnce();
+  });
+
+  it("searches folders and creates a new one from the same selector", () => {
+    const onCreate = vi.fn(() => "new-folder");
+    const onRequestClose = vi.fn();
+
+    render(
+      <FolderPickerPanel
+        folders={folders}
+        value={null}
+        onChange={vi.fn()}
+        onCreate={onCreate}
+        onRequestClose={onRequestClose}
+      />,
+    );
+
+    fireEvent.change(screen.getByRole("searchbox", { name: "Search folders" }), {
+      target: { value: "ide" },
+    });
+    expect(screen.getByRole("button", { name: "Ideas" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Work" })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "New folder" }));
+    const input = screen.getByRole("textbox", { name: "New folder name" });
+    fireEvent.change(input, { target: { value: "Planning" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+
+    expect(onCreate).toHaveBeenCalledWith("Planning");
+    expect(onRequestClose).toHaveBeenCalledOnce();
   });
 });

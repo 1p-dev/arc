@@ -30,3 +30,22 @@ export function nextSidebarChatSelection({
   else next.add(sessionKey);
   return next;
 }
+
+export function retainAvailableSidebarChatSelection({
+  selectedKeys,
+  availableKeys,
+  activeKeys,
+}: {
+  selectedKeys: Set<string>;
+  availableKeys: ReadonlySet<string>;
+  /** Lower-cased session keys that became ineligible while selection was open. */
+  activeKeys: ReadonlySet<string>;
+}): Set<string> {
+  const next = new Set(
+    [...selectedKeys].filter((key) => (
+      availableKeys.has(key)
+      && !activeKeys.has(key.toLowerCase())
+    )),
+  );
+  return next.size === selectedKeys.size ? selectedKeys : next;
+}

@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useRef, type ComponentType, type ReactElement, type ReactNode } from "react";
+import { Fragment, useCallback, useRef, useState, type ComponentType, type ReactElement, type ReactNode } from "react";
 import { MoreVertical } from "lucide-react";
 import {
   ContextMenu,
@@ -6,6 +6,9 @@ import {
   ContextMenuContent,
   ContextMenuItem,
   ContextMenuSeparator,
+  ContextMenuSub,
+  ContextMenuSubContent,
+  ContextMenuSubTrigger,
   ContextMenuTrigger,
 } from "@/components/ui/context-menu";
 import {
@@ -14,6 +17,9 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
@@ -29,7 +35,10 @@ export type RowAction = {
   key: string;
   label: string;
   icon?: ComponentType<{ className?: string }>;
-  onSelect: () => void;
+  onSelect?: () => void;
+  /** Render a searchable or otherwise rich secondary menu. */
+  submenu?: (closeMenu: () => void) => ReactNode;
+  submenuClassName?: string;
   disabled?: boolean;
   /** Render in the destructive colour (delete-style actions). */
   destructive?: boolean;
@@ -70,6 +79,7 @@ export function RowActionsContextMenu({
   arrow?: boolean;
 }) {
   const openRef = useRef(false);
+  const [menuKey, setMenuKey] = useState(0);
   const handleOpenChange = useCallback((open: boolean) => {
     // Radix can report a cancelled touch gesture as `false` even though the
     // context menu never opened. Forward only real transitions so row-level
@@ -78,10 +88,18 @@ export function RowActionsContextMenu({
     openRef.current = open;
     onOpenChange?.(open);
   }, [onOpenChange]);
+  const closeMenu = useCallback(() => {
+    if (!openRef.current) return;
+    openRef.current = false;
+    onOpenChange?.(false);
+    // ContextMenu has no controlled `open` prop. Remounting its root resets
+    // Radix's internal state without adding an invisible selectable menu item.
+    setMenuKey((current) => current + 1);
+  }, [onOpenChange]);
 
   if (items.length === 0) return <>{children}</>;
   return (
-    <ContextMenu onOpenChange={handleOpenChange}>
+    <ContextMenu key={menuKey} onOpenChange={handleOpenChange}>
       <ContextMenuTrigger asChild>{children}</ContextMenuTrigger>
       <ContextMenuContent
         arrow={arrow}
@@ -94,12 +112,21 @@ export function RowActionsContextMenu({
         {items.map((action) => (
           <Fragment key={action.key}>
             {action.separatorBefore && <ContextMenuSeparator />}
-            {action.checked !== undefined ? (
+            {action.submenu ? (
+              <ContextMenuSub>
+                <ContextMenuSubTrigger disabled={action.disabled} className={itemClassName(action)}>
+                  {itemBody(action)}
+                </ContextMenuSubTrigger>
+                <ContextMenuSubContent className={action.submenuClassName}>
+                  {action.submenu(closeMenu)}
+                </ContextMenuSubContent>
+              </ContextMenuSub>
+            ) : action.checked !== undefined ? (
               <ContextMenuCheckboxItem
                 checked={action.checked}
                 disabled={action.disabled}
                 className={itemClassName(action)}
-                onClick={(e) => { e.stopPropagation(); action.onSelect(); }}
+                onClick={(e) => { e.stopPropagation(); action.onSelect?.(); }}
               >
                 {itemBody(action)}
               </ContextMenuCheckboxItem>
@@ -107,7 +134,7 @@ export function RowActionsContextMenu({
               <ContextMenuItem
                 disabled={action.disabled}
                 className={itemClassName(action)}
-                onClick={(e) => { e.stopPropagation(); action.onSelect(); }}
+                onClick={(e) => { e.stopPropagation(); action.onSelect?.(); }}
               >
                 {itemBody(action)}
               </ContextMenuItem>
@@ -149,9 +176,20 @@ export function RowActionsDropdown({
   /** Replaces the default `w-44` content width class. */
   contentClassName?: string;
 }) {
+  const [uncontrolledOpen, setUncontrolledOpen] = useState(false);
+  const resolvedOpen = open ?? uncontrolledOpen;
+  const handleOpenChange = useCallback((nextOpen: boolean) => {
+    if (open === undefined) setUncontrolledOpen(nextOpen);
+    onOpenChange?.(nextOpen);
+  }, [onOpenChange, open]);
+  const closeMenu = useCallback(() => {
+    if (open === undefined) setUncontrolledOpen(false);
+    onOpenChange?.(false);
+  }, [onOpenChange, open]);
+
   if (items.length === 0) return null;
   return (
-    <DropdownMenu open={open} onOpenChange={onOpenChange} modal={modal}>
+    <DropdownMenu open={resolvedOpen} onOpenChange={handleOpenChange} modal={modal}>
       <DropdownMenuTrigger asChild>
         {trigger ?? (
           <button
@@ -179,12 +217,21 @@ export function RowActionsDropdown({
         {items.map((action) => (
           <Fragment key={action.key}>
             {action.separatorBefore && <DropdownMenuSeparator />}
-            {action.checked !== undefined ? (
+            {action.submenu ? (
+              <DropdownMenuSub>
+                <DropdownMenuSubTrigger disabled={action.disabled} className={itemClassName(action)}>
+                  {itemBody(action)}
+                </DropdownMenuSubTrigger>
+                <DropdownMenuSubContent className={action.submenuClassName}>
+                  {action.submenu(closeMenu)}
+                </DropdownMenuSubContent>
+              </DropdownMenuSub>
+            ) : action.checked !== undefined ? (
               <DropdownMenuCheckboxItem
                 checked={action.checked}
                 disabled={action.disabled}
                 className={itemClassName(action)}
-                onClick={(e) => { e.stopPropagation(); action.onSelect(); }}
+                onClick={(e) => { e.stopPropagation(); action.onSelect?.(); }}
               >
                 {itemBody(action)}
               </DropdownMenuCheckboxItem>
@@ -192,7 +239,7 @@ export function RowActionsDropdown({
               <DropdownMenuItem
                 disabled={action.disabled}
                 className={itemClassName(action)}
-                onClick={(e) => { e.stopPropagation(); action.onSelect(); }}
+                onClick={(e) => { e.stopPropagation(); action.onSelect?.(); }}
               >
                 {itemBody(action)}
               </DropdownMenuItem>

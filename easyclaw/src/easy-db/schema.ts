@@ -22,7 +22,8 @@ const EASY_BROWSER_PROFILE_RENAME_SCHEMA_VERSION =
   MEMORY_SPACE_BASELINE_MAINTENANCE_SCHEMA_VERSION + 1;
 const SESSION_EXTERNAL_USER_AT_SCHEMA_VERSION = EASY_BROWSER_PROFILE_RENAME_SCHEMA_VERSION + 1;
 const SESSION_ARCHIVED_SCHEMA_VERSION = SESSION_EXTERNAL_USER_AT_SCHEMA_VERSION + 1;
-const EASY_DB_SCHEMA_VERSION = SESSION_ARCHIVED_SCHEMA_VERSION;
+const UI_PREFERENCES_SCHEMA_VERSION = SESSION_ARCHIVED_SCHEMA_VERSION + 1;
+const EASY_DB_SCHEMA_VERSION = UI_PREFERENCES_SCHEMA_VERSION;
 
 function normalizeFoldEndpointUrl(value: unknown): string | null {
   if (typeof value !== "string" || !value.trim()) return null;
@@ -617,6 +618,12 @@ export function migrateEasyDb(db: DatabaseSync): void {
     CREATE TABLE IF NOT EXISTS easy_meta (
       key   TEXT PRIMARY KEY,
       value TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS ui_preferences (
+      key        TEXT PRIMARY KEY CHECK (length(trim(key)) > 0),
+      value_json TEXT NOT NULL CHECK (json_valid(value_json)),
+      updated_at TEXT NOT NULL
     );
 
     CREATE TABLE IF NOT EXISTS projects (

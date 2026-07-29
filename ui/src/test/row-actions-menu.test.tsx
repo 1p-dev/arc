@@ -1,7 +1,7 @@
 /** @vitest-environment jsdom */
 
-import { act, render } from "@testing-library/react";
-import type { MouseEventHandler, ReactNode } from "react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
+import { forwardRef, type MouseEventHandler, type ReactNode } from "react";
 import { describe, expect, it, vi } from "vitest";
 
 const contextMenuState = vi.hoisted(() => ({
@@ -21,13 +21,10 @@ vi.mock("@/components/ui/context-menu", () => ({
   },
   ContextMenuTrigger: ({ children }: { children: ReactNode }) => <>{children}</>,
   ContextMenuContent: ({ children }: { children: ReactNode }) => <div>{children}</div>,
-  ContextMenuItem: ({
-    children,
-    onClick,
-  }: {
-    children: ReactNode;
+  ContextMenuItem: forwardRef<HTMLButtonElement, {
+    children?: ReactNode;
     onClick?: MouseEventHandler<HTMLButtonElement>;
-  }) => <button onClick={onClick}>{children}</button>,
+  }>(({ children, onClick }, ref) => <button ref={ref} onClick={onClick}>{children}</button>),
   ContextMenuCheckboxItem: ({
     children,
     onClick,
@@ -36,6 +33,9 @@ vi.mock("@/components/ui/context-menu", () => ({
     onClick?: MouseEventHandler<HTMLButtonElement>;
   }) => <button onClick={onClick}>{children}</button>,
   ContextMenuSeparator: () => <hr />,
+  ContextMenuSub: ({ children }: { children: ReactNode }) => <div>{children}</div>,
+  ContextMenuSubTrigger: ({ children }: { children: ReactNode }) => <button>{children}</button>,
+  ContextMenuSubContent: ({ children }: { children: ReactNode }) => <div>{children}</div>,
 }));
 
 import { RowActionsContextMenu } from "@/components/RowActionsMenu";
@@ -59,6 +59,28 @@ describe("RowActionsContextMenu", () => {
     act(() => contextMenuState.onOpenChange?.(true));
     act(() => contextMenuState.onOpenChange?.(true));
     act(() => contextMenuState.onOpenChange?.(false));
+
+    expect(onOpenChange.mock.calls).toEqual([[true], [false]]);
+  });
+
+  it("lets a custom submenu close the parent menu after selection", () => {
+    const onOpenChange = vi.fn();
+
+    render(
+      <RowActionsContextMenu
+        items={[{
+          key: "folder",
+          label: "Add to folder",
+          submenu: (closeMenu) => <button onClick={closeMenu}>Work</button>,
+        }]}
+        onOpenChange={onOpenChange}
+      >
+        <button>Chat row</button>
+      </RowActionsContextMenu>,
+    );
+
+    act(() => contextMenuState.onOpenChange?.(true));
+    fireEvent.click(screen.getByRole("button", { name: "Work" }));
 
     expect(onOpenChange.mock.calls).toEqual([[true], [false]]);
   });

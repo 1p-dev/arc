@@ -1,6 +1,7 @@
 /** @vitest-environment jsdom */
 
 import { fireEvent, render, screen } from "@testing-library/react";
+import type { ReactNode } from "react";
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("@/components/ProjectPicker", () => ({
@@ -17,11 +18,29 @@ vi.mock("@/components/ProjectPicker", () => ({
   ),
 }));
 
+vi.mock("@/components/sidebar/FolderPicker", () => ({
+  FolderPicker: ({
+    onChange,
+    trigger,
+  }: {
+    onChange: (folderId: string | null) => void;
+    trigger: ReactNode;
+  }) => (
+    <>
+      {trigger}
+      <button type="button" onClick={() => onChange("folder-two")}>
+        Folder picker
+      </button>
+    </>
+  ),
+}));
+
 import { SidebarChatSelectionControls } from "@/components/sidebar/SidebarChatSelectionControls";
 
 describe("SidebarChatSelectionControls", () => {
   it("offers the bounded bulk actions without a select-all control", () => {
     const onHide = vi.fn();
+    const onMoveToFolder = vi.fn();
     const onChooseMoveDestination = vi.fn();
     const onCancelSelection = vi.fn();
 
@@ -31,10 +50,14 @@ describe("SidebarChatSelectionControls", () => {
         busyAction={null}
         projectsEnabled
         destinationProjects={[{ id: "project-two", name: "Project two" }]}
+        folders={[]}
+        selectedFolderId={undefined}
         moveChooserOpen={false}
         deleteSelectionOpen={false}
         deleteProgress={null}
         onHide={onHide}
+        onMoveToFolder={onMoveToFolder}
+        onCreateFolder={vi.fn(() => null)}
         onChooseMoveDestination={onChooseMoveDestination}
         onMoveChooserOpenChange={vi.fn()}
         onMoveConfirmationOpenChange={vi.fn()}
@@ -50,10 +73,12 @@ describe("SidebarChatSelectionControls", () => {
     expect(screen.queryByText(/select all/i)).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Hide selected chats" }));
+    fireEvent.click(screen.getByRole("button", { name: "Folder picker" }));
     fireEvent.click(screen.getByRole("button", { name: "Move picker" }));
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
 
     expect(onHide).toHaveBeenCalledOnce();
+    expect(onMoveToFolder).toHaveBeenCalledWith("folder-two");
     expect(onChooseMoveDestination).toHaveBeenCalledWith("project-two");
     expect(onCancelSelection).toHaveBeenCalledOnce();
   });

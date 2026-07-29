@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 
-import { nextSidebarChatSelection } from "@/lib/sidebar-chat-selection";
+import {
+  nextSidebarChatSelection,
+  retainAvailableSidebarChatSelection,
+} from "@/lib/sidebar-chat-selection";
 
 const order = ["one", "two", "three", "four"];
 
@@ -36,5 +39,25 @@ describe("nextSidebarChatSelection", () => {
       shiftKey: true,
       additive: true,
     })]).toEqual(["four", "one", "two", "three"]);
+  });
+});
+
+describe("retainAvailableSidebarChatSelection", () => {
+  it("retains chats that are still loaded even when their rows become hidden", () => {
+    const selectedKeys = new Set(["folder-chat"]);
+
+    expect(retainAvailableSidebarChatSelection({
+      selectedKeys,
+      availableKeys: new Set(["folder-chat", "visible-chat"]),
+      activeKeys: new Set(),
+    })).toBe(selectedKeys);
+  });
+
+  it("drops chats that leave the scope or become active", () => {
+    expect([...retainAvailableSidebarChatSelection({
+      selectedKeys: new Set(["kept", "removed", "RUNNING"]),
+      availableKeys: new Set(["kept", "RUNNING"]),
+      activeKeys: new Set(["running"]),
+    })]).toEqual(["kept"]);
   });
 });

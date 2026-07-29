@@ -8,7 +8,14 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
-import { subtreeIds, type ChatFolder, type UseChatFolders } from "@/hooks/useChatFolders";
+import {
+  groupFoldersByParent,
+  MAX_FOLDER_NAME_LENGTH,
+  orderedFolderRows,
+  subtreeIds,
+  type ChatFolder,
+  type UseChatFolders,
+} from "@/hooks/useChatFolders";
 
 // Recursive folder tree for the sidebar: nestable folders with a collapse
 // toggle, an inline name editor shared by "new folder" and "rename", and a
@@ -27,6 +34,8 @@ export interface FolderTreeProps<Row> {
   /** Chats grouped by the folder they are assigned to. */
   rowsByFolder: Map<string, Row[]>;
   renderChatRow: (row: Row, depthPadding: number) => ReactNode;
+  /** Keep the tree visible, but suppress create, rename, move, and delete controls. */
+  managementDisabled?: boolean;
 }
 
 type FolderDraft =
@@ -36,7 +45,7 @@ type FolderDraft =
 const SETTLE_MS = 250;
 
 function FolderTreeInner<Row>(
-  { folders, rowsByFolder, renderChatRow }: FolderTreeProps<Row>,
+  { folders, rowsByFolder, renderChatRow, managementDisabled = false }: FolderTreeProps<Row>,
   ref: React.ForwardedRef<FolderTreeHandle>,
 ) {
   const [draft, setDraft] = useState<FolderDraft | null>(null);
@@ -49,12 +58,17 @@ function FolderTreeInner<Row>(
   const draftAtRef = useRef(0);
 
   const beginNew = (forChat?: string, parentId: string | null = null) => {
+    if (managementDisabled) return;
+    if (parentId && folders.folders.find((folder) => folder.id === parentId)?.collapsed) {
+      folders.toggleCollapsed(parentId);
+    }
     committedRef.current = false;
     draftAtRef.current = Date.now();
     setDraft({ mode: "new", forChat, parentId, value: "" });
     setTimeout(() => inputRef.current?.focus(), 50);
   };
   const beginRename = (id: string, current: string) => {
+    if (managementDisabled) return;
     committedRef.current = false;
     draftAtRef.current = Date.now();
     setDraft({ mode: "rename", id, value: current });
@@ -62,6 +76,11 @@ function FolderTreeInner<Row>(
   };
 
   useImperativeHandle(ref, () => ({ beginNew: (forChat?: string) => beginNew(forChat, null) }));
+
+  if (managementDisabled && draft !== null) {
+    committedRef.current = true;
+    setDraft(null);
+  }
 
   const commit = () => {
     if (committedRef.current) {
@@ -88,34 +107,21 @@ function FolderTreeInner<Row>(
     commit();
   };
 
-  // Group by parent. A folder whose parent is missing is treated as top level so
-  // it never disappears.
-  const folderIds = useMemo(() => new Set(folders.folders.map((f) => f.id)), [folders.folders]);
-  const byParent = useMemo(() => {
-    const m = new Map<string | null, ChatFolder[]>();
-    for (const f of folders.folders) {
-      const p = f.parentId && folderIds.has(f.parentId) ? f.parentId : null;
-      const arr = m.get(p) ?? [];
-      arr.push(f);
-      m.set(p, arr);
-    }
-    return m;
-  }, [folders.folders, folderIds]);
+  const byParent = useMemo(
+    () => groupFoldersByParent(folders.folders),
+    [folders.folders],
+  );
   const rootFolders = byParent.get(null) ?? [];
 
   // Pre-order flat list with depth, so "Move folder to" shows nesting.
-  const ordered = useMemo(() => {
-    const out: { id: string; name: string; depth: number }[] = [];
-    const walk = (parent: string | null, depth: number, seen: Set<string>) => {
-      for (const f of byParent.get(parent) ?? []) {
-        if (seen.has(f.id)) continue;
-        out.push({ id: f.id, name: f.name, depth });
-        walk(f.id, depth + 1, new Set(seen).add(f.id));
-      }
-    };
-    walk(null, 0, new Set());
-    return out;
-  }, [byParent]);
+  const ordered = useMemo(
+    () => orderedFolderRows(folders.folders).map(({ folder, depth }) => ({
+      id: folder.id,
+      name: folder.name,
+      depth,
+    })),
+    [folders.folders],
+  );
 
   const nameInput = (placeholder?: string) => (
     <input
@@ -125,6 +131,7 @@ function FolderTreeInner<Row>(
       onKeyDown={(e) => { if (e.key === "Enter") commit(); if (e.key === "Escape") cancel(); }}
       onBlur={onInputBlur}
       autoFocus
+      maxLength={MAX_FOLDER_NAME_LENGTH}
       placeholder={placeholder}
       className="w-full text-[13px] bg-sidebar-accent rounded px-2 py-1 outline-none ring-1 ring-primary"
     />
@@ -138,30 +145,28 @@ function FolderTreeInner<Row>(
     const children = byParent.get(f.id) ?? [];
     const isRenaming = draft?.mode === "rename" && draft.id === f.id;
     const isAddingSub = draft?.mode === "new" && draft.parentId === f.id;
-    const headPad = 8 + depth * 12;
-    const rowPad = 8 + depth * 12 + 20;
+    const headPad = depth * 12;
+    const rowPad = headPad + 14;
     // Hide move targets that would cycle (the hook rejects them too).
     const forbidden = subtreeIds(folders.folders, f.id);
     const otherFolders = ordered.filter((o) => !forbidden.has(o.id));
 
     return (
       <div key={f.id} className="group/fold">
-        <div className="flex items-center gap-1.5 pr-2 pt-2 pb-0.5" style={{ paddingLeft: headPad }}>
+        <div className="flex items-center gap-1.5 pr-2" style={{ paddingLeft: headPad }}>
           {isRenaming ? (
             <div className="flex-1 min-w-0">{nameInput()}</div>
           ) : (
             <>
               <button
                 onClick={() => folders.toggleCollapsed(f.id)}
-                className="flex items-center gap-1.5 min-w-0 text-[11px] font-medium text-muted-foreground uppercase tracking-wider hover:text-foreground transition-colors"
+                className="flex min-w-0 flex-1 items-center gap-2.5 px-2.5 py-1.5 text-left text-sm font-normal text-sidebar-foreground transition-colors hover:text-foreground"
               >
-                <ChevronRight className={`w-3 h-3 shrink-0 transition-transform ${f.collapsed ? "" : "rotate-90"}`} />
-                <Folder className="w-3 h-3 shrink-0 text-brand-icon" />
+                <ChevronRight className={`w-4 h-4 shrink-0 text-brand-icon transition-transform ${f.collapsed ? "" : "rotate-90"}`} />
                 <span className="truncate">{f.name}</span>
-                <span className="text-muted-foreground/50">{items.length + children.length}</span>
+                <span className="text-[10px] text-muted-foreground/50">{items.length + children.length}</span>
               </button>
-              <div className="h-px flex-1 bg-sidebar-border" />
-              <DropdownMenu modal={false}>
+              {!managementDisabled ? <DropdownMenu modal={false}>
                 <DropdownMenuTrigger asChild>
                   <button
                     aria-label={`${f.name} folder actions`}
@@ -214,18 +219,18 @@ function FolderTreeInner<Row>(
                     <Trash2 className="w-3.5 h-3.5 mr-2" />Delete folder
                   </DropdownMenuItem>
                 </DropdownMenuContent>
-              </DropdownMenu>
+              </DropdownMenu> : null}
             </>
           )}
         </div>
         {!f.collapsed && (
           <div className="space-y-0.5">
-            {children.map((c) => renderNode(c, depth + 1, nextSeen))}
             {isAddingSub && (
-              <div className="pr-2 py-0.5" style={{ paddingLeft: rowPad - 8 }}>
+              <div className="pr-2 py-0.5" style={{ paddingLeft: rowPad + 10 }}>
                 {nameInput("New subfolder name")}
               </div>
             )}
+            {children.map((c) => renderNode(c, depth + 1, nextSeen))}
             {items.map((row) => renderChatRow(row, rowPad))}
           </div>
         )}
