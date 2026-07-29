@@ -13,7 +13,7 @@ import {
 import { NavLink, useLocation, useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import { OverlayScrollbar } from "@/components/OverlayScrollbar";
-import { Activity, Archive, ArrowDown, ArrowUp, BarChart3, Bell, Bot, Brain, Briefcase, Bug, Check, CheckSquare, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Clock, Contact, Cpu, FileKey2, FileText, FlaskConical, Folder, FolderInput, FolderOpen, GitFork, HardDrive, HelpCircle, Home, KeyRound, LayoutGrid, Loader2, LogOut, Menu, MessageCircle, MessageSquare, MonitorSmartphone, MoonStar, MoreHorizontal, PanelLeft, Pencil, Pin, PlugZap, Search, Server, Settings, Sparkles, SquarePen, Trash2, Users, Webhook, Workflow, Wrench, X, Phone, Zap } from "lucide-react";
+import { Activity, Archive, ArrowDown, ArrowUp, BarChart3, Bell, Bot, Brain, Briefcase, Bug, Check, CheckSquare, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Clock, Contact, Cpu, FileKey2, FileText, FlaskConical, Folder, FolderInput, FolderOpen, GitFork, HardDrive, HelpCircle, Home, KeyRound, LayoutGrid, Loader2, LogOut, MessageCircle, MessageSquare, MonitorSmartphone, MoonStar, MoreHorizontal, PanelLeft, Pencil, Pin, PlugZap, Search, Server, Settings, Sparkles, SquarePen, Trash2, Users, Webhook, Workflow, Wrench, X, Phone, Zap } from "lucide-react";
 import { useActiveFlowRunCount } from "@/hooks/useFlowRuns";
 import { useActiveSessionKeys } from "@/hooks/useActiveSessionKeys";
 import { useDevMode } from "@/contexts/DevModeContext";
@@ -3148,20 +3148,7 @@ export default function Sidebar() {
     finishSidebarReveal,
   } = useSidebarRailState(location.pathname);
   const activeFlowRunCount = useActiveFlowRunCount();
-  const [mobileOpen, setMobileOpen] = useState(false);
   const dragRef = useRef<{ startX: number; startWidth: number } | null>(null);
-  const touchStartX = useRef<number | null>(null);
-
-  const handleTouchStart = useCallback((e: React.TouchEvent) => {
-    touchStartX.current = e.touches[0].clientX;
-  }, []);
-
-  const handleTouchEnd = useCallback((e: React.TouchEvent) => {
-    if (touchStartX.current === null) return;
-    const deltaX = e.changedTouches[0].clientX - touchStartX.current;
-    if (deltaX < -50) setMobileOpen(false); // swipe left to close
-    touchStartX.current = null;
-  }, []);
 
   const latestWidthRef = useRef(sidebarWidth);
   latestWidthRef.current = sidebarWidth;
@@ -3297,7 +3284,7 @@ export default function Sidebar() {
   }, []);
 
   const handleManageClick = useCallback(() => {
-    if (collapsed && !mobileOpen) {
+    if (collapsed) {
       setMenuPulse((p) => p + 1);
       setCollapsed(false);
       setOpenMenu("manage");
@@ -3305,7 +3292,7 @@ export default function Sidebar() {
       return;
     }
     toggleMenu("manage");
-  }, [collapsed, mobileOpen, setCollapsed, toggleMenu]);
+  }, [collapsed, setCollapsed, toggleMenu]);
 
   const manageMenuOpen = openMenu === "manage";
   const advancedItems = [
@@ -3420,24 +3407,20 @@ export default function Sidebar() {
     }
   }, [finishSidebarReveal]);
 
-  useEffect(() => {
-    setMobileOpen(false);
-  }, [location.pathname]);
-
   // The nav block. Rendered directly in the icon rail when collapsed;
   // when expanded it is passed into SidebarRecentChats as topContent so the
   // whole sidebar body (nav + agent scope + chats) shares one scroller.
   // pb-1 (not py-2's 8px) so the agent-scope row below the nav sits the
   // same 4px (space-y-1) gap the nav items keep between themselves.
   const navSection = (
-      <nav className={`${collapsed && !mobileOpen ? "pt-1.5 pb-3 px-1 space-y-1.5" : "pt-1 pb-1 pl-3 space-y-1"} shrink-0`}>
+      <nav className={`${collapsed ? "pt-1.5 pb-3 px-1 space-y-1.5" : "pt-1 pb-1 pl-3 space-y-1"} shrink-0`}>
         {/* Expanded: "New chat" is NOT in this (scrolling) list -- it renders
             as the pinned newChatRow above the scroller so it stays at the top
             however deep the chat list is scrolled. (CSS sticky can't do this:
             a sticky row can never escape its parent nav's box, which scrolls
             away entirely.) The collapsed icon rail doesn't scroll, so there
             it stays inline. */}
-        {visibleNavItems.filter((item) => (collapsed && !mobileOpen) || item.to !== "/").map((item) => {
+        {visibleNavItems.filter((item) => collapsed || item.to !== "/").map((item) => {
           const isActive = item.to === "/"
             ? isNewChatActive
             : item.to === "/automations"
@@ -3468,11 +3451,11 @@ export default function Sidebar() {
                     // menu section so a sibling section doesn't linger open.
                     if (!item.children) collapseMenus();
                   }}
-                  className={`${collapsed && !mobileOpen ? "w-11 h-11 mx-auto justify-center rounded-full" : "px-2.5 py-1.5 gap-2 rounded-l-full"} flex items-center text-sm font-normal ${SIDEBAR_SELECTION_TRANSITION} ${newChatClasses}`}
-                  title={collapsed && !mobileOpen ? item.label : item.to === "/" && scopedAgentName ? `${item.label} – ${scopedAgentName}` : undefined}
+                  className={`${collapsed ? "w-11 h-11 mx-auto justify-center rounded-full" : "px-2.5 py-1.5 gap-2 rounded-l-full"} flex items-center text-sm font-normal ${SIDEBAR_SELECTION_TRANSITION} ${newChatClasses}`}
+                  title={collapsed ? item.label : item.to === "/" && scopedAgentName ? `${item.label} – ${scopedAgentName}` : undefined}
                 >
                   <item.icon className={`w-5 h-5 shrink-0 ${SIDEBAR_ICON_TRANSITION} ${iconColorClass}`} strokeWidth={2} />
-                  {(!collapsed || mobileOpen) && (
+                  {!collapsed && (
                     <>
                       <span className="flex-1 min-w-0 truncate">
                         {item.label}
@@ -3493,14 +3476,14 @@ export default function Sidebar() {
                     </>
                   )}
                 </NavLink>
-                {item.children && (!collapsed || mobileOpen) && (
+                {item.children && !collapsed && (
                   <span
                     className="absolute right-0 top-0 w-1/4 h-full cursor-pointer"
                     onClick={(e) => { e.preventDefault(); e.stopPropagation(); toggleMenu(item.to); }}
                   />
                 )}
               </div>
-              {item.children && (openMenu === item.to) && (!collapsed || mobileOpen) && item.children.map((child) => {
+              {item.children && (openMenu === item.to) && !collapsed && item.children.map((child) => {
                 const childActive = location.pathname === child.to || location.pathname.startsWith(child.to + "/");
                 return (
                   <NavLink
@@ -3520,20 +3503,20 @@ export default function Sidebar() {
         })}
         <button
           onClick={handleManageClick}
-          title={collapsed && !mobileOpen ? "Manage" : undefined}
-          className={`${collapsed && !mobileOpen ? "w-11 h-11 mx-auto justify-center rounded-full" : "px-2.5 py-1.5 gap-2 w-full rounded-l-full"} flex items-center text-sm font-normal ${SIDEBAR_SELECTION_TRANSITION} ${
+          title={collapsed ? "Manage" : undefined}
+          className={`${collapsed ? "w-11 h-11 mx-auto justify-center rounded-full" : "px-2.5 py-1.5 gap-2 w-full rounded-l-full"} flex items-center text-sm font-normal ${SIDEBAR_SELECTION_TRANSITION} ${
             isManageItemActive ? "bg-sidebar-accent text-brand-icon" : "text-sidebar-foreground hover:bg-sidebar-accent"
           }`}
         >
           <LayoutGrid className="w-5 h-5 shrink-0 text-brand-icon" strokeWidth={2} />
-          {(!collapsed || mobileOpen) && (
+          {!collapsed && (
             <>
               <span className="flex-1 text-left">Manage</span>
               <ChevronRight className={`w-4 h-4 text-muted-foreground transition-transform ${manageMenuOpen ? "rotate-90" : ""}`} />
             </>
           )}
         </button>
-        {manageMenuOpen && (!collapsed || mobileOpen) && (
+        {manageMenuOpen && !collapsed && (
           <>
             {manageNavItems.filter((item) => item.to !== PROJECT_ROUTE || projectsEnabled).map((item) => {
               const isActive = location.pathname === item.to || location.pathname.startsWith(item.to + "/");
@@ -3651,7 +3634,7 @@ export default function Sidebar() {
           below is hidden). Expanded: New chat pins above the scroller and the
           rest of the nav rides inside SidebarRecentChats' scroller as
           topContent, so exactly one copy of each exists. */}
-      {collapsed && !mobileOpen ? (
+      {collapsed ? (
         <div className="pt-2 shrink-0">
           {navSection}
         </div>
@@ -3665,8 +3648,8 @@ export default function Sidebar() {
           hidden when collapsed (display:none via `hidden`, layout-
           transparent via `contents` when shown) so expanding doesn't re-mount
           and re-fetch the list -- that re-draw was the jerk on open. */}
-      <div className={collapsed && !mobileOpen ? "hidden" : "contents"}>
-        <SidebarRecentChats agents={navAgents} agentsReady={navAgentsReady} onNavigate={collapseMenus} menuPulse={menuPulse} onPickerActivity={collapseNavSections} topContent={collapsed && !mobileOpen ? null : navSection} />
+      <div className={collapsed ? "hidden" : "contents"}>
+        <SidebarRecentChats agents={navAgents} agentsReady={navAgentsReady} onNavigate={collapseMenus} menuPulse={menuPulse} onPickerActivity={collapseNavSections} topContent={collapsed ? null : navSection} />
       </div>
 
       {/*
@@ -3774,13 +3757,6 @@ export default function Sidebar() {
               >
                 <Settings className="w-4 h-4" strokeWidth={2} />
               </button>
-              <button
-                onClick={() => setMobileOpen(false)}
-                className="shrink-0 w-8 h-8 rounded-lg flex items-center justify-center text-muted-foreground hover:text-sidebar-foreground hover:bg-sidebar-accent transition-colors md:hidden"
-                title="Close menu"
-              >
-                <X className="w-4 h-4" strokeWidth={2} />
-              </button>
             </>
           )}
           {collapsed && (
@@ -3844,28 +3820,6 @@ export default function Sidebar() {
 
   return (
     <>
-      <button
-        onClick={() => setMobileOpen(true)}
-        className="fixed left-0 z-50 h-14 px-4 flex items-center justify-center md:hidden"
-        style={{ top: "env(safe-area-inset-top, 0px)" }}
-      >
-        <Menu className="w-6 h-6 text-muted-foreground" />
-      </button>
-
-      {mobileOpen && <div className="fixed inset-0 z-40 md:hidden cursor-pointer" onClick={() => setMobileOpen(false)} onTouchEnd={() => setMobileOpen(false)} />}
-
-      <aside
-        className={`fixed top-0 bottom-0 left-0 z-50 flex flex-col border-r border-sidebar-border w-[90vw] transition-[transform,box-shadow] duration-200 md:hidden ${
-          mobileOpen ? "translate-x-0 shadow-[8px_0_24px_rgba(0,0,0,0.3)]" : "-translate-x-full shadow-none"
-        }`}
-        style={{ backgroundColor: "hsl(var(--sidebar-background))", paddingTop: "env(safe-area-inset-top, 0px)" }}
-        onTouchStart={handleTouchStart}
-        onTouchEnd={handleTouchEnd}
-      >
-        {sidebarContent}
-      </aside>
-
-
       {!overrideHidden && <aside
         className={`hidden md:flex flex-col bg-sidebar border-r border-sidebar-border h-full overflow-hidden relative shrink-0 transition-[width,border] [transition-duration:90ms] ${
           collapsed ? "w-[54px]" : ""
