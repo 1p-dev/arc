@@ -18,6 +18,15 @@ type ResolveTelegramTokenOpts = {
   logMissingFile?: (message: string) => void;
 };
 
+export function formatTelegramTokenMissingMessage(accountId: string): string {
+  return (
+    `Telegram bot token missing for account "${accountId}". Supported sources: ` +
+    `channels.telegram.botToken/tokenFile (implicit default or configured-account fallback), ` +
+    `channels.telegram.accounts.${accountId}.botToken/tokenFile, and ` +
+    `TELEGRAM_BOT_TOKEN (default account only).`
+  );
+}
+
 export function resolveTelegramToken(
   cfg?: OpenClawConfig,
   opts: ResolveTelegramTokenOpts = {},

@@ -4,8 +4,18 @@ import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { OpenClawConfig } from "../../../src/config/config.js";
 import { withStateDirEnv } from "../../../src/test-helpers/state-dir-env.js";
-import { resolveTelegramToken } from "./token.js";
+import { formatTelegramTokenMissingMessage, resolveTelegramToken } from "./token.js";
 import { readTelegramUpdateOffset, writeTelegramUpdateOffset } from "./update-offset-store.js";
+
+describe("formatTelegramTokenMissingMessage", () => {
+  it("lists every supported default-account token source", () => {
+    const message = formatTelegramTokenMissingMessage("default");
+
+    expect(message).toContain("channels.telegram.botToken/tokenFile");
+    expect(message).toContain("channels.telegram.accounts.default.botToken/tokenFile");
+    expect(message).toContain("TELEGRAM_BOT_TOKEN (default account only)");
+  });
+});
 
 describe("resolveTelegramToken", () => {
   const tempDirs: string[] = [];

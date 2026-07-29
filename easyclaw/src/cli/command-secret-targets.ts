@@ -21,7 +21,6 @@ const COMMAND_SECRET_TARGETS = {
   channels: idsByPrefix(["channels."]),
   models: idsByPrefix(["models.providers."]),
   agentRuntime: idsByPrefix([
-    "channels.",
     "models.providers.",
     "agents.defaults.memorySearch.remote.",
     "agents.list[].memorySearch.remote.",

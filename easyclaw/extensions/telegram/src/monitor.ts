@@ -16,6 +16,7 @@ import {
 } from "./network-errors.js";
 import { TelegramPollingSession } from "./polling-session.js";
 import { makeProxyFetch } from "./proxy.js";
+import { formatTelegramTokenMissingMessage } from "./token.js";
 import { readTelegramUpdateOffset, writeTelegramUpdateOffset } from "./update-offset-store.js";
 import { startTelegramWebhook } from "./webhook.js";
 
@@ -110,9 +111,7 @@ export async function monitorTelegramProvider(opts: MonitorTelegramOpts = {}) {
     });
     const token = opts.token?.trim() || account.token;
     if (!token) {
-      throw new Error(
-        `Telegram bot token missing for account "${account.accountId}" (set channels.telegram.accounts.${account.accountId}.botToken/tokenFile or TELEGRAM_BOT_TOKEN for default).`,
-      );
+      throw new Error(formatTelegramTokenMissingMessage(account.accountId));
     }
 
     const proxyFetch =

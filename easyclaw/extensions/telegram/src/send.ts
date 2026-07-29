@@ -41,6 +41,7 @@ import {
   normalizeTelegramLookupTarget,
   parseTelegramTarget,
 } from "./targets.js";
+import { formatTelegramTokenMissingMessage } from "./token.js";
 import { resolveTelegramVoiceSend } from "./voice.js";
 
 type TelegramApi = Bot["api"];
@@ -267,9 +268,7 @@ function resolveToken(explicit: string | undefined, params: { accountId: string;
     return explicit.trim();
   }
   if (!params.token) {
-    throw new Error(
-      `Telegram bot token missing for account "${params.accountId}" (set channels.telegram.accounts.${params.accountId}.botToken/tokenFile or TELEGRAM_BOT_TOKEN for default).`,
-    );
+    throw new Error(formatTelegramTokenMissingMessage(params.accountId));
   }
   return params.token.trim();
 }
