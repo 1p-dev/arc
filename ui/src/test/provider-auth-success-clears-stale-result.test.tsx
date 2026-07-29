@@ -194,6 +194,20 @@ describe("ProvidersSection credential changes", () => {
     });
   });
 
+  it("returns focus to Add provider when the provider picker closes", async () => {
+    render(<ProvidersSection embedded />);
+
+    await screen.findByText("ChatGPT Subscription");
+    const addProvider = screen.getByRole("button", { name: "Add provider" });
+    addProvider.focus();
+    fireEvent.click(addProvider);
+
+    expect(await screen.findByRole("heading", { name: "Add a provider" })).toBeInTheDocument();
+    fireEvent.keyDown(document, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(addProvider).toHaveFocus();
+  });
+
   it("uses the structured auth reason when ChatGPT reports token expired", async () => {
     state.providerUsage = {
       updatedAt: Date.now(),

@@ -131,6 +131,9 @@ interface ThreadProps {
    *  Distinct from `compact` (mobile) so the other chat forms stay untouched. */
   squeezed?: boolean;
   topLeft?: ReactNode;
+  topRight?: ReactNode;
+  /** Keep the transcript scrollable without showing its persistent scrollbar. */
+  hideScrollbar?: boolean;
   /** Show an existing transcript without exposing any action that changes it. */
   readOnly?: boolean;
   /** Rendered in-flow directly above the composer (the agent-card slider). Its
@@ -469,6 +472,8 @@ const Thread = ({
   compact,
   squeezed,
   topLeft,
+  topRight,
+  hideScrollbar = false,
   readOnly = false,
   aboveComposer,
   onArtifactOpen,
@@ -931,6 +936,11 @@ const Thread = ({
           {topLeft}
         </div>
       )}
+      {topRight != null && (
+        <div className="pointer-events-none absolute right-3 top-2 z-20 flex items-center gap-2">
+          {topRight}
+        </div>
+      )}
       {loadingOlder && (
         <div className="pointer-events-none absolute inset-x-0 top-3 z-[5] flex justify-center animate-[fade-in-soft_150ms_ease-out_300ms_both]" aria-hidden>
           <span className="flex items-center gap-2 rounded-full border border-border bg-background/90 px-3 py-1.5 shadow-sm">
@@ -963,19 +973,19 @@ const Thread = ({
             // the fold (reasoning card collapse mid-stream), which reads as an
             // operator scroll-up to the release latch.
             "flex min-h-0 flex-col transition-all duration-300 ease-out [overflow-anchor:none]",
-            // Desktop reserves a gutter on both sides so its centred column stays
-            // symmetric. Mobile uses a same-width floating thumb instead, keeping
-            // the scrollbar affordance without subtracting from message width.
-            isMobile ? "scrollbar-none overflow-y-auto" : "scrollbar-thin",
+            // Desktop normally reserves a gutter on both sides so its centred
+            // column stays symmetric. Mobile and explicitly chrome-free surfaces
+            // remain scrollable without showing or reserving a scrollbar.
+            isMobile || hideScrollbar ? "scrollbar-none overflow-y-auto" : "scrollbar-thin",
             centered
-              ? cn("p-0", !isMobile && "[scrollbar-gutter:stable_both-edges]")
+              ? cn("p-0", !isMobile && !hideScrollbar && "[scrollbar-gutter:stable_both-edges]")
               : isMobile
                 ? "px-[10px] py-4"
                 : squeezed
-                ? cn("overflow-x-hidden px-1 py-4", !isMobile && "[scrollbar-gutter:stable_both-edges]")
+                ? cn("overflow-x-hidden px-1 py-4", !hideScrollbar && "[scrollbar-gutter:stable_both-edges]")
                 : compact
                   ? "px-1 py-4"
-                  : cn("p-4", !isMobile && "[scrollbar-gutter:stable_both-edges]"),
+                  : cn("p-4", !hideScrollbar && "[scrollbar-gutter:stable_both-edges]"),
           )}
           style={{ flexGrow: centered ? 0 : 1 }}
           // Our input-aware latch below is the sole owner of live content

@@ -1,6 +1,14 @@
-import { Suspense, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { Suspense, useCallback, useContext, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { BrowserRouter } from "react-router-dom";
-import { AlertTriangle, Loader2, Radio, RefreshCw, X } from "lucide-react";
+import { AlertTriangle, Loader2, Plug2, Radio, RefreshCw } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { GatewayContext } from "@/gateway/store";
 import { useGatewayStatus } from "@/gateway/hooks";
 import type { RunCompleteInfo } from "@/hooks/useChatSync";
@@ -149,6 +157,9 @@ export function BootstrapGate({ children }: { children: ReactNode }) {
 
 /** Test route: renders the bootstrap chat inside the existing router (no gate check). */
 export function TestBootstrapChat() {
+  const [showModal, setShowModal] = useState(false);
+  const providersButtonRef = useRef<HTMLButtonElement>(null);
+
   return (
     <div className="fixed inset-0 bg-background z-50 flex flex-col">
       <Suspense fallback={null}>
@@ -159,8 +170,17 @@ export function TestBootstrapChat() {
           centerOnEmpty
           hideAttachments
           hideChatHeaderControls
+          hideRightPanel
+          hideTranscriptScrollbar
           hideSpeakBack
           hideVoiceCall
+          topRight={(
+            <BootstrapProvidersButton
+              buttonRef={providersButtonRef}
+              expanded={showModal}
+              onClick={() => setShowModal(true)}
+            />
+          )}
           welcomeMessage={
             <div className="w-full max-w-[795px] mx-auto px-3 pb-4 text-center">
               <h2 className="text-lg font-semibold text-foreground">
@@ -173,7 +193,38 @@ export function TestBootstrapChat() {
           }
         />
       </Suspense>
+      <ProviderFixModal
+        open={showModal}
+        onOpenChange={setShowModal}
+        returnFocusRef={providersButtonRef}
+      />
     </div>
+  );
+}
+
+function BootstrapProvidersButton({
+  buttonRef,
+  expanded,
+  onClick,
+}: {
+  buttonRef: RefObject<HTMLButtonElement>;
+  expanded: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <Button
+      ref={buttonRef}
+      type="button"
+      variant="outline"
+      size="sm"
+      className="pointer-events-auto h-8 gap-1.5 bg-background/95 px-3 text-xs shadow-sm backdrop-blur"
+      aria-haspopup="dialog"
+      aria-expanded={expanded}
+      onClick={onClick}
+    >
+      <Plug2 className="h-3.5 w-3.5" aria-hidden="true" />
+      Providers
+    </Button>
   );
 }
 
@@ -182,6 +233,7 @@ function BootstrapChat({ onOnboarded }: { onOnboarded: (path?: string) => void }
   const { status } = useGatewayStatus();
   const sawDisconnect = useRef(false);
   const transitioned = useRef(false);
+  const providersButtonRef = useRef<HTMLButtonElement>(null);
   const [providerError, setProviderError] = useState<string | null>(null);
   const [showModal, setShowModal] = useState(false);
 
@@ -249,8 +301,17 @@ function BootstrapChat({ onOnboarded }: { onOnboarded: (path?: string) => void }
           centerOnEmpty
           hideAttachments
           hideChatHeaderControls
+          hideRightPanel
+          hideTranscriptScrollbar
           hideSpeakBack
           hideVoiceCall
+          topRight={(
+            <BootstrapProvidersButton
+              buttonRef={providersButtonRef}
+              expanded={showModal}
+              onClick={() => setShowModal(true)}
+            />
+          )}
           onRunComplete={handleRunComplete}
           welcomeMessage={
             <div className="w-full max-w-[795px] mx-auto px-3 pb-4 text-center">
@@ -264,9 +325,12 @@ function BootstrapChat({ onOnboarded }: { onOnboarded: (path?: string) => void }
           }
         />
       </Suspense>
-      {showModal && (
-        <ProviderFixModal onClose={() => setShowModal(false)} />
-      )}
+      <ProviderFixModal
+        open={showModal}
+        recoveryMode={Boolean(providerError)}
+        onOpenChange={setShowModal}
+        returnFocusRef={providersButtonRef}
+      />
     </div>
     </BrowserRouter>
   );
@@ -335,48 +399,64 @@ function BootstrapErrorBanner({
 // Provider fix modal -- instructions + ProvidersSection in a centred dialog.
 // ---------------------------------------------------------------------------
 
-function ProviderFixModal({ onClose }: { onClose: () => void }) {
+function ProviderFixModal({
+  open,
+  onOpenChange,
+  returnFocusRef,
+  recoveryMode = false,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  returnFocusRef: RefObject<HTMLButtonElement>;
+  recoveryMode?: boolean;
+}) {
   return (
-    <div
-      className="fixed inset-0 z-[100] flex items-start justify-center bg-black/50 overflow-y-auto py-8"
-      onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}
-    >
-      <div className="bg-background border border-border rounded-xl w-full max-w-3xl mx-4 shadow-lg">
-        {/* Header */}
-        <div className="flex items-center justify-between px-6 pt-5 pb-4 border-b border-border">
-          <h3 className="text-base font-semibold text-foreground">
-            Fix your provider connection
-          </h3>
-          <button
-            type="button"
-            onClick={onClose}
-            className="p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-accent transition-colors"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent
+        className="flex max-h-[calc(100vh-4rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-3xl"
+        onCloseAutoFocus={(event) => {
+          event.preventDefault();
+          returnFocusRef.current?.focus();
+        }}
+      >
+        <DialogHeader className="shrink-0 border-b border-border px-6 pb-4 pt-5 pr-12">
+          <DialogTitle className="text-base">
+            {recoveryMode ? "Fix your provider connection" : "Manage providers"}
+          </DialogTitle>
+          <DialogDescription className="sr-only">
+            Manage the AI providers available during onboarding.
+          </DialogDescription>
+        </DialogHeader>
 
-        {/* Instructions */}
-        <div className="px-6 pt-4 pb-2">
-          <p className="text-sm text-muted-foreground leading-relaxed">
-            Your AI provider credentials may have expired or been revoked.
-            Use the controls below to <strong className="text-foreground">test</strong> your
-            connection, <strong className="text-foreground">refresh</strong> an expired
-            token, or <strong className="text-foreground">remove</strong> a broken provider
-            and add a new one.
-          </p>
-          <p className="text-sm text-muted-foreground leading-relaxed mt-2">
-            Once fixed, close this dialog and press <strong className="text-foreground">Try again</strong>.
-          </p>
-        </div>
+        <div className="min-h-0 overflow-y-auto">
+          <div className="px-6 pt-4 pb-2">
+            {recoveryMode ? (
+              <>
+                <p className="text-sm text-muted-foreground leading-relaxed">
+                  Your AI provider credentials may have expired or been revoked.
+                  Use the controls below to <strong className="text-foreground">test</strong> your
+                  connection, <strong className="text-foreground">refresh</strong> an expired
+                  token, or <strong className="text-foreground">remove</strong> a broken provider
+                  and add a new one.
+                </p>
+                <p className="text-sm text-muted-foreground leading-relaxed mt-2">
+                  Once fixed, close this dialog and press <strong className="text-foreground">Try again</strong>.
+                </p>
+              </>
+            ) : (
+              <p className="text-sm text-muted-foreground leading-relaxed">
+                Test, refresh, remove or add an AI provider here. Close this dialog to return to onboarding.
+              </p>
+            )}
+          </div>
 
-        {/* ProvidersSection */}
-        <div className="px-4 pb-5 pt-2">
-          <Suspense fallback={null}>
-            <ProvidersSection embedded />
-          </Suspense>
+          <div className="px-4 pb-5 pt-2">
+            <Suspense fallback={null}>
+              <ProvidersSection embedded />
+            </Suspense>
+          </div>
         </div>
-      </div>
-    </div>
+      </DialogContent>
+    </Dialog>
   );
 }

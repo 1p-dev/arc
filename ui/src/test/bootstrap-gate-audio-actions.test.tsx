@@ -1,6 +1,7 @@
 /** @vitest-environment jsdom */
 
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import type { ReactNode } from "react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { BootstrapGate } from "@/components/setup/BootstrapGate";
@@ -17,12 +18,12 @@ vi.mock("@/gateway/hooks", () => ({
 vi.mock("@/components/chat-artifacts/ChatArtifactWorkspace", () => ({
   default: (props: Record<string, unknown>) => {
     mocks.chatProps.push(props);
-    return <div data-testid="bootstrap-chat" />;
+    return <div data-testid="bootstrap-chat">{props.topRight as ReactNode}</div>;
   },
 }));
 
 vi.mock("@/components/settings/ProvidersSection", () => ({
-  ProvidersSection: () => null,
+  ProvidersSection: () => <div data-testid="providers-section" />,
 }));
 
 describe("BootstrapGate composer actions", () => {
@@ -53,9 +54,22 @@ describe("BootstrapGate composer actions", () => {
     await waitFor(() => expect(mocks.chatProps.at(-1)).toMatchObject({
       hideAttachments: true,
       hideChatHeaderControls: true,
+      hideRightPanel: true,
+      hideTranscriptScrollbar: true,
       hideSpeakBack: true,
       hideVoiceCall: true,
     }));
     expect(mocks.chatProps.at(-1)).not.toHaveProperty("hideAudioActions");
+
+    const providersButton = screen.getByRole("button", { name: "Providers" });
+    expect(providersButton).toHaveAttribute("aria-haspopup", "dialog");
+    providersButton.focus();
+    fireEvent.click(providersButton);
+    expect(await screen.findByRole("heading", { name: "Manage providers" })).toBeInTheDocument();
+    expect(screen.getByTestId("providers-section")).toBeInTheDocument();
+
+    fireEvent.keyDown(document, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(providersButton).toHaveFocus();
   });
 });

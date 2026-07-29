@@ -15,6 +15,13 @@ import { ProviderSetupScreen } from "@/components/setup/ProviderSetupScreen";
 import { ProviderLogo } from "@/components/ProviderLogo";
 import { ProviderHelpVideo } from "@/components/setup/ProviderHelpVideo";
 import { isModelFresh, modelVersion } from "@/components/ModelPickerModal";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { defineAssist } from "@/site-assist/schema";
 import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
 
@@ -362,6 +369,7 @@ export function ProvidersSection({
   const [migrating, setMigrating] = useState<string | null>(null);
   const [modalProviderId, setModalProviderId] = useState<string | undefined>(undefined);
   const [showModal, setShowModal] = useState(false);
+  const modalReturnFocusRef = useRef<HTMLElement | null>(null);
   // Display name of the provider picked inside the add-modal, for its title.
   const [addingName, setAddingName] = useState<string | null>(null);
   const [testResults, setTestResults] = useState<Record<string, TestResult>>({});
@@ -830,6 +838,9 @@ export function ProvidersSection({
   }, [gw]);
 
   const openModal = useCallback((providerId?: string) => {
+    modalReturnFocusRef.current = document.activeElement instanceof HTMLElement
+      ? document.activeElement
+      : null;
     setModalProviderId(providerId);
     setShowModal(true);
   }, []);
@@ -1390,21 +1401,30 @@ export function ProvidersSection({
         </button>
       )}
 
-      {/* Add/re-auth provider modal */}
-      {showModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50">
-          <div className="bg-card border border-border rounded-xl p-6 w-full max-w-lg mx-4 shadow-lg max-h-[90vh] overflow-y-auto">
-            <div className="flex items-center justify-between mb-5">
-              <h3 className="text-base font-semibold text-foreground">
-                {modalProviderId ? "Re-authenticate" : addingName ? `Add ${addingName}` : "Add a provider"}
-              </h3>
-              <button
-                onClick={closeModal}
-                className="p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-accent transition-colors"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
+      {/* Add/re-auth provider dialog. The Radix portal keeps this viewport-bound
+          when ProvidersSection is embedded inside another dialog. */}
+      <Dialog
+        open={showModal}
+        onOpenChange={(open) => {
+          if (!open) closeModal();
+        }}
+      >
+        <DialogContent
+          className="flex max-h-[calc(100dvh-2rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-lg"
+          onCloseAutoFocus={(event) => {
+            event.preventDefault();
+            if (modalReturnFocusRef.current?.isConnected) modalReturnFocusRef.current.focus();
+          }}
+        >
+          <DialogHeader className="shrink-0 border-b border-border px-6 pb-4 pt-5 pr-12">
+            <DialogTitle className="text-base">
+              {modalProviderId ? "Re-authenticate" : addingName ? `Add ${addingName}` : "Add a provider"}
+            </DialogTitle>
+            <DialogDescription className="sr-only">
+              Choose and connect an AI provider.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="min-h-0 overflow-y-auto p-6">
             <ProviderSetupScreen
               key={modalProviderId ?? "add"}
               recheck={loadProviders}
@@ -1414,8 +1434,8 @@ export function ProvidersSection({
               initialProviderId={modalProviderId}
             />
           </div>
-        </div>
-      )}
+        </DialogContent>
+      </Dialog>
 
       {/* Full provider-detail modal -- opened by clicking a provider row. */}
       {detailProvider && (

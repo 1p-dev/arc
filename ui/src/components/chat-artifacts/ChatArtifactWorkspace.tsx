@@ -117,6 +117,12 @@ interface ChatArtifactWorkspaceProps {
   hideAttachments?: boolean;
   /** Hide the floating chat information and actions controls. */
   hideChatHeaderControls?: boolean;
+  /** Content rendered over the top-right corner of the chat transcript. */
+  topRight?: ReactNode;
+  /** Remove the right panel and its keyboard shortcut from this chat surface. */
+  hideRightPanel?: boolean;
+  /** Keep transcript scrolling but hide its persistent scrollbar. */
+  hideTranscriptScrollbar?: boolean;
   /** Hide Speak Back controls in the composer and voice recorder. */
   hideSpeakBack?: boolean;
   /** Hide the voice call (AudioLines) button in the composer. */
@@ -357,6 +363,9 @@ function ChatArtifactWorkspaceView({
   scrollToMessageIndex,
   hideAttachments,
   hideChatHeaderControls,
+  topRight,
+  hideRightPanel,
+  hideTranscriptScrollbar,
   hideSpeakBack,
   hideVoiceCall,
   onRunComplete,
@@ -396,6 +405,9 @@ function ChatArtifactWorkspaceView({
   scrollToMessageIndex?: number | null;
   hideAttachments?: boolean;
   hideChatHeaderControls?: boolean;
+  topRight?: ReactNode;
+  hideRightPanel?: boolean;
+  hideTranscriptScrollbar?: boolean;
   hideSpeakBack?: boolean;
   hideVoiceCall?: boolean;
   onRunComplete?: (info: RunCompleteInfo) => void;
@@ -1385,7 +1397,7 @@ function ChatArtifactWorkspaceView({
     />
   );
 
-  const rightPanelVisible = state.mode !== "closed";
+  const rightPanelVisible = !hideRightPanel && state.mode !== "closed";
 
   // Tell Layout when the mobile layout is showing the Preview tab full-screen
   // so it can hide the bottom tab bar (and drop its reserved padding). The
@@ -1422,7 +1434,7 @@ function ChatArtifactWorkspaceView({
   // discover the panel via the keyboard before they ever click the
   // tab.
   useEffect(() => {
-    if (isMobile) return;
+    if (isMobile || hideRightPanel) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key !== "\\") return;
       if (!(e.metaKey || e.ctrlKey)) return;
@@ -1444,7 +1456,7 @@ function ChatArtifactWorkspaceView({
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [isMobile, rightPanelVisible, hasWorkspace, close, openTool, openLauncher]);
+  }, [isMobile, hideRightPanel, rightPanelVisible, hasWorkspace, close, openTool, openLauncher]);
 
   useEffect(() => {
     if (isMobile) return;
@@ -1617,6 +1629,8 @@ function ChatArtifactWorkspaceView({
                     readOnly={readOnly}
                     aboveComposer={readOnly ? undefined : <AgentSlider sessionKey={sessionKey} />}
                     topLeft={!hideChatHeaderControls && sessionKey ? <ChatHeaderControls sessionKey={sessionKey} readOnly={readOnly} /> : undefined}
+                    topRight={topRight}
+                    hideScrollbar={hideTranscriptScrollbar}
                     welcomeMessage={welcomeMessage}
                     composerExtra={composerExtra}
                     placeholder={placeholder}
@@ -1659,6 +1673,8 @@ function ChatArtifactWorkspaceView({
                       readOnly={readOnly}
                       aboveComposer={readOnly ? undefined : <AgentSlider sessionKey={sessionKey} />}
                       topLeft={!hideChatHeaderControls && sessionKey ? <ChatHeaderControls sessionKey={sessionKey} readOnly={readOnly} /> : undefined}
+                      topRight={topRight}
+                      hideScrollbar={hideTranscriptScrollbar}
                       welcomeMessage={welcomeMessage}
                       composerExtra={composerExtra}
                       placeholder={placeholder}
@@ -1687,66 +1703,70 @@ function ChatArtifactWorkspaceView({
                   </div>
                 </ResizablePanel>
 
-                <div className="relative flex w-px">
-                  <PanelResizeHandle
-                    disabled={!rightPanelVisible}
-                    className={cn(
-                      "flex w-px bg-border",
-                      "after:absolute after:inset-y-0 after:left-1/2 after:w-1 after:-translate-x-1/2",
-                      "focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring",
-                      !rightPanelVisible && "pointer-events-none",
-                    )}
-                  />
-                  <button
-                    type="button"
-                    onClick={() => {
-                      // First-discovery: mark the toggle as "found" so the
-                      // attention-grabbing pulse stops on subsequent reloads.
-                      try { window.localStorage.setItem(RIGHT_PANEL_OPENED_KEY, "1"); } catch { /* private mode etc. */ }
-                      setHasOpenedPanel(true);
-                      if (rightPanelVisible) { close(); }
-                      else if (hasWorkspace) { openTool("workspace"); }
-                      else { openLauncher(); }
-                    }}
-                    className={cn(
-                      // Brand-accent fill so the toggle reads clearly
-                      // against the white chat background. Bookmark-tab
-                      // geometry: when collapsed we sit flush against
-                      // the right edge with only LEFT corners rounded
-                      // (poking into the chat area). When expanded we
-                      // straddle the resize handle so all four corners
-                      // round.
-                      "absolute top-[20%] z-10 flex h-14 w-6 items-center justify-center bg-[hsl(var(--brand-icon))] text-white shadow-lg hover:bg-[hsl(var(--brand-icon))]/90 transition-all cursor-pointer",
-                      rightPanelVisible
-                        ? "left-1/2 -translate-x-1/2 rounded-lg"
-                        : "right-0 rounded-l-lg rounded-r-none",
-                      // Pulse + idle nudge for first-time users only.
-                      // Stops the moment the operator opens the panel
-                      // (or has opened it in any previous session per
-                      // the persisted flag) so it doesn't keep yelling
-                      // at returning users. Animation defined in
-                      // ui/src/index.css below as `pulse-soft`.
-                      !rightPanelVisible && !hasOpenedPanel && "panel-nudge-pulse ring-2 ring-[hsl(var(--brand-icon))]/40",
-                    )}
-                    title={rightPanelVisible ? `Close panel (${PANEL_SHORTCUT_LABEL})` : `Open panel (${PANEL_SHORTCUT_LABEL})`}
-                    aria-label={rightPanelVisible ? "Close right panel" : "Open right panel"}
-                  >
-                    {rightPanelVisible
-                      ? <ChevronRight className="h-4 w-4" strokeWidth={3.5} />
-                      : <ChevronLeft className="h-4 w-4" strokeWidth={3.5} />}
-                  </button>
-                </div>
+                {!hideRightPanel && (
+                  <>
+                    <div className="relative flex w-px">
+                      <PanelResizeHandle
+                        disabled={!rightPanelVisible}
+                        className={cn(
+                          "flex w-px bg-border",
+                          "after:absolute after:inset-y-0 after:left-1/2 after:w-1 after:-translate-x-1/2",
+                          "focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring",
+                          !rightPanelVisible && "pointer-events-none",
+                        )}
+                      />
+                      <button
+                      type="button"
+                      onClick={() => {
+                        // First-discovery: mark the toggle as "found" so the
+                        // attention-grabbing pulse stops on subsequent reloads.
+                        try { window.localStorage.setItem(RIGHT_PANEL_OPENED_KEY, "1"); } catch { /* private mode etc. */ }
+                        setHasOpenedPanel(true);
+                        if (rightPanelVisible) { close(); }
+                        else if (hasWorkspace) { openTool("workspace"); }
+                        else { openLauncher(); }
+                      }}
+                      className={cn(
+                        // Brand-accent fill so the toggle reads clearly
+                        // against the white chat background. Bookmark-tab
+                        // geometry: when collapsed we sit flush against
+                        // the right edge with only LEFT corners rounded
+                        // (poking into the chat area). When expanded we
+                        // straddle the resize handle so all four corners
+                        // round.
+                        "absolute top-[20%] z-10 flex h-14 w-6 items-center justify-center bg-[hsl(var(--brand-icon))] text-white shadow-lg hover:bg-[hsl(var(--brand-icon))]/90 transition-all cursor-pointer",
+                        rightPanelVisible
+                          ? "left-1/2 -translate-x-1/2 rounded-lg"
+                          : "right-0 rounded-l-lg rounded-r-none",
+                        // Pulse + idle nudge for first-time users only.
+                        // Stops the moment the operator opens the panel
+                        // (or has opened it in any previous session per
+                        // the persisted flag) so it doesn't keep yelling
+                        // at returning users. Animation defined in
+                        // ui/src/index.css below as `pulse-soft`.
+                        !rightPanelVisible && !hasOpenedPanel && "panel-nudge-pulse ring-2 ring-[hsl(var(--brand-icon))]/40",
+                      )}
+                      title={rightPanelVisible ? `Close panel (${PANEL_SHORTCUT_LABEL})` : `Open panel (${PANEL_SHORTCUT_LABEL})`}
+                      aria-label={rightPanelVisible ? "Close right panel" : "Open right panel"}
+                    >
+                      {rightPanelVisible
+                        ? <ChevronRight className="h-4 w-4" strokeWidth={3.5} />
+                        : <ChevronLeft className="h-4 w-4" strokeWidth={3.5} />}
+                      </button>
+                    </div>
 
-                <ResizablePanel
-                  ref={rightPanelRef}
-                  defaultSize={rightPanelVisible ? (isWidePreview ? 73 : 40) : 0}
-                  minSize={isWidePreview ? 50 : 25}
-                  collapsible
-                  collapsedSize={0}
-                  className="min-w-0 overflow-hidden"
-                >
-                  <RightPanel artifactPane={artifactPane} jobId={jobId} workspaces={workspaces} namedWorkspaceId={workspaceTarget?.workspaceId || propsNamedWorkspaceId} workspacePath={workspaceTarget?.path} workspaceRequestKey={workspaceTarget?.requestKey} />
-                </ResizablePanel>
+                    <ResizablePanel
+                      ref={rightPanelRef}
+                      defaultSize={rightPanelVisible ? (isWidePreview ? 73 : 40) : 0}
+                      minSize={isWidePreview ? 50 : 25}
+                      collapsible
+                      collapsedSize={0}
+                      className="min-w-0 overflow-hidden"
+                    >
+                      <RightPanel artifactPane={artifactPane} jobId={jobId} workspaces={workspaces} namedWorkspaceId={workspaceTarget?.workspaceId || propsNamedWorkspaceId} workspacePath={workspaceTarget?.path} workspaceRequestKey={workspaceTarget?.requestKey} />
+                    </ResizablePanel>
+                  </>
+                )}
               </ResizablePanelGroup>
 
             </div>
@@ -1784,6 +1804,9 @@ export default function ChatArtifactWorkspace({
   scrollToMessageIndex,
   hideAttachments,
   hideChatHeaderControls,
+  topRight,
+  hideRightPanel,
+  hideTranscriptScrollbar,
   hideSpeakBack,
   hideVoiceCall,
   onRunComplete,
@@ -1908,6 +1931,9 @@ export default function ChatArtifactWorkspace({
         scrollToMessageIndex={scrollToMessageIndex}
         hideAttachments={hideAttachments}
         hideChatHeaderControls={hideChatHeaderControls}
+        topRight={topRight}
+        hideRightPanel={hideRightPanel}
+        hideTranscriptScrollbar={hideTranscriptScrollbar}
         hideSpeakBack={hideSpeakBack}
         hideVoiceCall={hideVoiceCall}
         onRunComplete={onRunComplete}
