@@ -30,6 +30,7 @@ import {
   resolveFreshSessionTotalTokens,
   resolveMainSessionKey,
   resolveStorePath,
+  SessionStore,
   type SessionEntry,
   type SessionStoreTarget,
   type SessionScope,
@@ -1334,26 +1335,56 @@ function resolveGroupParentKey(
   return getSubagentRunByChildSessionKey(key)?.requesterSessionKey?.trim() || undefined;
 }
 
-/** Children of `key`: the forward index on the entry, unioned with the
- *  registry + store-scan backstop (so legacy/raced spawns still resolve). */
-function resolveGroupChildKeys(key: string, store: Record<string, SessionEntry>): string[] {
-  const set = new Set<string>();
-  const entry = store[key];
-  if (entry && Array.isArray(entry.childSessionKeys)) {
-    for (const ck of entry.childSessionKeys) {
-      if (typeof ck === "string" && ck.trim().length > 0) {
-        set.add(ck);
-      }
+function resolveSessionGroupStoreTargets(cfg: OpenClawConfig): SessionStoreTarget[] {
+  const storeConfig = cfg.session?.store;
+  if (storeConfig && !isStorePathTemplate(storeConfig)) {
+    return [
+      {
+        agentId: resolveDefaultStoreAgentId(cfg),
+        storePath: resolveStorePath(storeConfig),
+      },
+    ];
+  }
+  return resolveAllAgentSessionStoreTargetsSync(cfg);
+}
+
+function loadSessionGroupEntry(params: {
+  cfg: OpenClawConfig;
+  key: string;
+  store: Record<string, SessionEntry>;
+  misses: Set<string>;
+}): SessionEntry | undefined {
+  const canonicalKey = resolveSessionStoreKey({ cfg: params.cfg, sessionKey: params.key });
+  if (params.store[canonicalKey]) {
+    return params.store[canonicalKey];
+  }
+  if (params.misses.has(canonicalKey)) {
+    return undefined;
+  }
+  const agentId = resolveSessionStoreAgentId(params.cfg, canonicalKey);
+  const parsed = parseAgentSessionKey(canonicalKey);
+  const lookupKeys = parsed?.rest ? [params.key, parsed.rest] : [params.key];
+  for (const key of lookupKeys) {
+    const { match } = resolveGatewaySessionStoreLookup({
+      cfg: params.cfg,
+      key,
+      canonicalKey,
+      agentId,
+      pointQuery: true,
+    });
+    if (match) {
+      mergeSessionEntryIntoCombined({
+        cfg: params.cfg,
+        combined: params.store,
+        entry: match.entry,
+        agentId,
+        canonicalKey,
+      });
+      return params.store[canonicalKey];
     }
   }
-  const derived = resolveChildSessionKeys(key, store);
-  if (derived) {
-    for (const ck of derived) {
-      set.add(ck);
-    }
-  }
-  set.delete(key);
-  return Array.from(set);
+  params.misses.add(canonicalKey);
+  return undefined;
 }
 
 function buildSessionGroupMember(params: {
@@ -1403,11 +1434,51 @@ function buildSessionGroupMember(params: {
  */
 export function loadSessionGroup(sessionKey: string): SessionGroupResult | null {
   const cfg = loadConfig();
-  const { store } = loadCombinedSessionStoreForGateway(cfg);
   const activeKey = resolveSessionStoreKey({ cfg, sessionKey });
-  const activeChildren = resolveGroupChildKeys(activeKey, store);
+  const targets = resolveSessionGroupStoreTargets(cfg);
+  const store: Record<string, SessionEntry> = {};
+  const misses = new Set<string>();
+  const childKeysByParent = new Map<string, string[]>();
+  const getEntry = (key: string) => loadSessionGroupEntry({ cfg, key, store, misses });
+  const getChildKeys = (key: string): string[] => {
+    const cached = childKeysByParent.get(key);
+    if (cached) {
+      return cached;
+    }
+    const childKeys = new Set<string>();
+    const entry = getEntry(key);
+    if (entry && Array.isArray(entry.childSessionKeys)) {
+      for (const childKey of entry.childSessionKeys) {
+        if (typeof childKey === "string" && childKey.trim()) {
+          childKeys.add(resolveSessionStoreKey({ cfg, sessionKey: childKey }));
+        }
+      }
+    }
+    for (const run of listSubagentRunsForController(key)) {
+      if (typeof run.childSessionKey === "string" && run.childSessionKey.trim()) {
+        childKeys.add(resolveSessionStoreKey({ cfg, sessionKey: run.childSessionKey }));
+      }
+    }
+    for (const child of SessionStore.findChildren(targets, key)) {
+      const childKey = canonicalizeSessionKeyForAgent(child.agentId, child.sessionKey);
+      mergeSessionEntryIntoCombined({
+        cfg,
+        combined: store,
+        entry: child.entry,
+        agentId: child.agentId,
+        canonicalKey: childKey,
+      });
+      misses.delete(childKey);
+      childKeys.add(childKey);
+    }
+    childKeys.delete(key);
+    const resolved = [...childKeys];
+    childKeysByParent.set(key, resolved);
+    return resolved;
+  };
+  const activeChildren = getChildKeys(activeKey);
   if (
-    !store[activeKey] &&
+    !getEntry(activeKey) &&
     !getSubagentRunByChildSessionKey(activeKey) &&
     activeChildren.length === 0
   ) {
@@ -1416,11 +1487,13 @@ export function loadSessionGroup(sessionKey: string): SessionGroupResult | null 
 
   // Walk up to the group root via the child-side parent link.
   let rootKey = activeKey;
+  getEntry(activeKey);
   let parentOf = resolveGroupParentKey(activeKey, store);
   const ancestorSeen = new Set<string>([activeKey]);
   while (parentOf && !ancestorSeen.has(parentOf)) {
     ancestorSeen.add(parentOf);
     rootKey = parentOf;
+    getEntry(parentOf);
     parentOf = resolveGroupParentKey(parentOf, store);
   }
 
@@ -1436,7 +1509,7 @@ export function loadSessionGroup(sessionKey: string): SessionGroupResult | null 
       continue;
     }
     visited.add(node.key);
-    const childKeys = resolveGroupChildKeys(node.key, store);
+    const childKeys = getChildKeys(node.key);
     members.push(
       buildSessionGroupMember({
         key: node.key,

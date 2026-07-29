@@ -25,6 +25,7 @@ import {
   dbListEntries,
   dbListKeys,
   dbReadAllEntries,
+  dbReadEntriesByParent,
   dbReadEntriesByKeys,
   dbReadEntry,
   dbReadEntryCaseInsensitive,
@@ -34,6 +35,7 @@ import {
   dbUpsertEntry,
   inspectSessionsDbMigrationMarker,
   migrationMarkerKey,
+  sessionStoreNamespace,
   type SessionDbRow,
   type SessionListOptions,
   sessionsDbReady,
@@ -675,6 +677,45 @@ export function getManySessionEntries(
   } catch {
     return out;
   }
+}
+
+export type SessionParentLookupTarget = {
+  agentId: string;
+  storePath: string;
+};
+
+export type SessionParentLookupEntry = SessionParentLookupTarget & SessionDbRow;
+
+/**
+ * Reverse-query child entries across a bounded set of agent stores. Migration
+ * is ensured for each store before the shared SQLite lookup, then only matching
+ * child rows are deserialised.
+ */
+export function findSessionEntriesByParent(
+  targets: readonly SessionParentLookupTarget[],
+  parentSessionKey: string,
+): SessionParentLookupEntry[] {
+  const targetByNamespace = new Map<string, { agentId: string; storePath: string }>();
+  for (const target of targets) {
+    ensureSessionStoreMigrated(target.storePath);
+    targetByNamespace.set(sessionStoreNamespace(target.storePath), target);
+  }
+  return dbReadEntriesByParent(
+    [...targetByNamespace.values()].map((target) => target.storePath),
+    parentSessionKey,
+  ).flatMap((row) => {
+    const target = targetByNamespace.get(row.namespace);
+    return target
+      ? [
+          {
+            agentId: target.agentId,
+            storePath: target.storePath,
+            sessionKey: row.sessionKey,
+            entry: row.entry,
+          },
+        ]
+      : [];
+  });
 }
 
 /**

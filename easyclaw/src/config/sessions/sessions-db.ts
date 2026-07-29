@@ -31,9 +31,10 @@ import type { SessionEntry } from "./types.js";
 
 const log = createSubsystemLogger("sessions/db");
 
-const SCHEMA_VERSION = 2;
+const SCHEMA_VERSION = 3;
 
 export type SessionDbRow = { sessionKey: string; entry: SessionEntry };
+export type SessionDbNamespacedRow = SessionDbRow & { namespace: string };
 
 type StoreState = {
   db: DatabaseSync;
@@ -149,6 +150,14 @@ function migrate(db: DatabaseSync): void {
         `session_id column cleanup skipped: ${err instanceof Error ? err.message : String(err)}`,
       );
     }
+  }
+  if (current < 3) {
+    db.exec(`
+      CREATE INDEX IF NOT EXISTS idx_sessions_spawned_by
+        ON sessions(NULLIF(TRIM(json_extract(data_json, '$.spawnedBy')), ''), agent_id);
+      CREATE INDEX IF NOT EXISTS idx_sessions_parent_session_key
+        ON sessions(NULLIF(TRIM(json_extract(data_json, '$.parentSessionKey')), ''), agent_id);
+    `);
   }
   if (current < SCHEMA_VERSION) {
     db.prepare(
@@ -720,6 +729,69 @@ export function dbReadEntriesByKeys(
       out.set(row.session_key, entry);
     }
   }
+  return out;
+}
+
+/**
+ * Read every persisted child that points at `parentSessionKey`, restricted to
+ * the supplied store namespaces. Both relationship fields are indexed, so this
+ * reverse lookup deserialises only matching child rows rather than every
+ * session in the database.
+ */
+export function dbReadEntriesByParent(
+  storePaths: readonly string[],
+  parentSessionKey: string,
+): SessionDbNamespacedRow[] {
+  const s = open();
+  const parentKey = parentSessionKey.trim();
+  if (!s || !parentKey || storePaths.length === 0) {
+    return [];
+  }
+  const namespaces = [...new Set(storePaths.map((storePath) => sessionStoreNamespace(storePath)))];
+  const out: SessionDbNamespacedRow[] = [];
+  const seen = new Set<string>();
+  const namespaceChunkSize = 500;
+  for (let offset = 0; offset < namespaces.length; offset += namespaceChunkSize) {
+    const chunk = namespaces.slice(offset, offset + namespaceChunkSize);
+    const placeholders = chunk.map(() => "?").join(", ");
+    const relationshipQueries = [
+      `SELECT agent_id, session_key, data_json
+       FROM sessions INDEXED BY idx_sessions_spawned_by
+       WHERE NULLIF(TRIM(json_extract(data_json, '$.spawnedBy')), '') = ?
+         AND agent_id IN (${placeholders})`,
+      `SELECT agent_id, session_key, data_json
+       FROM sessions INDEXED BY idx_sessions_parent_session_key
+       WHERE NULLIF(TRIM(json_extract(data_json, '$.parentSessionKey')), '') = ?
+         AND agent_id IN (${placeholders})`,
+    ];
+    for (const query of relationshipQueries) {
+      const rows = stmt(s, query).all(parentKey, ...chunk) as Array<{
+        agent_id: string;
+        session_key: string;
+        data_json: string;
+      }>;
+      for (const row of rows) {
+        const identity = `${row.agent_id}\u0000${row.session_key}`;
+        if (seen.has(identity)) {
+          continue;
+        }
+        seen.add(identity);
+        const entry = deserializeEntry(row.data_json);
+        if (entry) {
+          out.push({
+            namespace: row.agent_id,
+            sessionKey: row.session_key,
+            entry,
+          });
+        }
+      }
+    }
+  }
+  out.sort(
+    (left, right) =>
+      left.namespace.localeCompare(right.namespace) ||
+      left.sessionKey.localeCompare(right.sessionKey),
+  );
   return out;
 }
 

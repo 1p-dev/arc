@@ -7,6 +7,7 @@ import {
   closeSessionsDb,
   dbCountEntries,
   dbGetMeta,
+  dbReadEntriesByParent,
   dbReadEntry,
   dbUpsertEntry,
   migrationMarkerKey,
@@ -90,6 +91,40 @@ describe("sessions sqlite store", () => {
     expect(Object.keys(loadSessionStore(otherStore))).toEqual(["agent:other:y"]);
   });
 
+  it("reverse-queries both indexed parent relationship fields across agent stores", async () => {
+    const mainStore = agentStorePath(root, "main");
+    const otherStore = agentStorePath(root, "other");
+    const parentKey = "agent:main:root";
+    await saveSessionStore(mainStore, {
+      "agent:main:spawned-child": entry("spawned", 3, { spawnedBy: parentKey }),
+      "agent:main:unrelated": entry("unrelated", 2),
+    });
+    await saveSessionStore(otherStore, {
+      "agent:other:dashboard-child": entry("dashboard", 4, {
+        parentSessionKey: parentKey,
+      }),
+    });
+
+    expect(
+      dbReadEntriesByParent([mainStore, otherStore], parentKey).map((row) => ({
+        namespace: row.namespace,
+        sessionKey: row.sessionKey,
+        sessionId: row.entry.sessionId,
+      })),
+    ).toEqual([
+      {
+        namespace: "main",
+        sessionKey: "agent:main:spawned-child",
+        sessionId: "spawned",
+      },
+      {
+        namespace: "other",
+        sessionKey: "agent:other:dashboard-child",
+        sessionId: "dashboard",
+      },
+    ]);
+  });
+
   it("imports a legacy sessions.json once, sets a marker, and backs up the file", async () => {
     const storePath = agentStorePath(root, "main");
     // Pre-seed a legacy file directly, bypassing the store.
@@ -157,7 +192,7 @@ describe("sessions sqlite store", () => {
     expect(loadSessionStore(storePath)["agent:main:new"]?.sessionId).toBe("n");
   });
 
-  it("upgrades a legacy v1 store to v2 by dropping the unused session_id column + index", () => {
+  it("upgrades a legacy v1 store to the current schema", () => {
     const dbFile = path.join(root, "legacy-v1.db");
     closeSessionsDb();
     setSessionsDbPathForTests(null);
@@ -191,7 +226,11 @@ describe("sessions sqlite store", () => {
         "agent:main:abc",
         "s1",
         100,
-        JSON.stringify({ sessionId: "s1", updatedAt: 100 }),
+        JSON.stringify({
+          sessionId: "s1",
+          updatedAt: 100,
+          parentSessionKey: "agent:main:root",
+        }),
       );
     seed.close();
 
@@ -199,8 +238,12 @@ describe("sessions sqlite store", () => {
     setSessionsDbPathForTests(dbFile);
     const storePath = agentStorePath(root, "main");
     expect(dbReadEntry(storePath, "agent:main:abc")?.sessionId).toBe("s1");
+    expect(dbReadEntriesByParent([storePath], "agent:main:root")[0]?.sessionKey).toBe(
+      "agent:main:abc",
+    );
 
-    // The column + index are gone and the row data survived.
+    // The obsolete column/index is gone, the JSON relationship indexes exist,
+    // and the row data survived the v1 -> current migration.
     closeSessionsDb();
     const check = new DatabaseSync(dbFile);
     const cols = check.prepare(`PRAGMA table_info(sessions)`).all() as Array<{ name: string }>;
@@ -209,10 +252,23 @@ describe("sessions sqlite store", () => {
       .prepare(`SELECT name FROM sqlite_master WHERE type = 'index' AND name = ?`)
       .all("idx_sessions_session_id");
     expect(idx.length).toBe(0);
+    const relationshipIndexes = check
+      .prepare(
+        `SELECT name, sql FROM sqlite_master
+         WHERE type = 'index'
+           AND name IN ('idx_sessions_spawned_by', 'idx_sessions_parent_session_key')
+         ORDER BY name`,
+      )
+      .all() as Array<{ name: string; sql: string }>;
+    expect(relationshipIndexes.map((row) => row.name)).toEqual([
+      "idx_sessions_parent_session_key",
+      "idx_sessions_spawned_by",
+    ]);
+    expect(relationshipIndexes.every((row) => row.sql.includes("json_extract"))).toBe(true);
     const ver = check
       .prepare(`SELECT value_json FROM sessions_meta WHERE key = 'schema_version'`)
       .get() as { value_json: string };
-    expect(Number(JSON.parse(ver.value_json))).toBe(2);
+    expect(Number(JSON.parse(ver.value_json))).toBe(3);
     check.close();
   });
 

@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { ModelCatalogEntry } from "../agents/model-catalog.js";
 import {
   addSubagentRunForTests,
@@ -9,7 +9,8 @@ import {
 } from "../agents/subagent-registry.js";
 import { clearConfigCache, writeConfigFile } from "../config/config.js";
 import type { OpenClawConfig } from "../config/config.js";
-import type { SessionEntry } from "../config/sessions.js";
+import { saveSessionStore, type SessionEntry } from "../config/sessions.js";
+import { setSessionsDbPathForTests } from "../config/sessions/sessions-db.js";
 import { withStateDirEnv } from "../test-helpers/state-dir-env.js";
 import { withEnv } from "../test-utils/env.js";
 import {
@@ -20,6 +21,7 @@ import {
   listSessionsFromStore,
   loadCombinedSessionStoreForGateway,
   loadSessionEntry,
+  loadSessionGroup,
   parseGroupKey,
   pruneLegacyStoreKeys,
   resolveGatewaySessionStoreTarget,
@@ -337,6 +339,79 @@ describe("gateway session utils", () => {
     } finally {
       clearConfigCache();
     }
+  });
+
+  test("loadSessionGroup uses point reads and indexed relationship lookups", async () => {
+    clearConfigCache();
+    await withStateDirEnv("session-group-indexed-", async ({ stateDir }) => {
+      const dbFile = path.join(stateDir, "sessions.db");
+      const storePath = path.join(stateDir, "agents", "main", "sessions", "sessions.json");
+      setSessionsDbPathForTests(dbFile);
+      try {
+        await writeConfigFile({
+          session: {
+            mainKey: "main",
+            store: path.join(stateDir, "agents", "{agentId}", "sessions", "sessions.json"),
+          },
+          agents: { list: [{ id: "main", default: true }] },
+        });
+        clearConfigCache();
+
+        const rootKey = "agent:main:group-root";
+        const childKey = "agent:main:group-child";
+        const grandchildKey = "agent:main:group-grandchild";
+        const entries: Record<string, SessionEntry> = {
+          [rootKey]: {
+            sessionId: "root-session",
+            updatedAt: 3,
+          },
+          [childKey]: {
+            sessionId: "child-session",
+            updatedAt: 2,
+            spawnedBy: rootKey,
+          },
+          [grandchildKey]: {
+            sessionId: "grandchild-session",
+            updatedAt: 1,
+            parentSessionKey: childKey,
+          },
+        };
+        for (let index = 0; index < 300; index += 1) {
+          entries[`agent:main:unrelated-${index}`] = {
+            sessionId: `unrelated-${index}`,
+            updatedAt: index,
+          };
+        }
+        await saveSessionStore(storePath, entries);
+
+        const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+        try {
+          const group = withEnv({ EASY_SESSION_READALL_DEBUG: "1" }, () =>
+            loadSessionGroup(childKey),
+          );
+
+          expect(group).toMatchObject({
+            rootKey,
+            activeKey: childKey,
+            members: [
+              { key: rootKey, depth: 0, childKeys: [childKey] },
+              { key: childKey, depth: 1, childKeys: [grandchildKey] },
+              { key: grandchildKey, depth: 2, childKeys: [] },
+            ],
+          });
+          expect(
+            errorSpy.mock.calls.some((args) =>
+              args.some((value) => String(value).includes("[session-readall]")),
+            ),
+          ).toBe(false);
+        } finally {
+          errorSpy.mockRestore();
+        }
+      } finally {
+        setSessionsDbPathForTests(null);
+        clearConfigCache();
+      }
+    });
   });
 
   test("pruneLegacyStoreKeys removes alias and case-variant ghost keys", () => {

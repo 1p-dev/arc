@@ -5,6 +5,7 @@ import {
   countSessionEntries,
   deleteSessionStoreEntryIfSessionId,
   deleteSessionStoreEntries,
+  findSessionEntriesByParent,
   forEachSessionEntry,
   getManySessionEntries,
   getSessionEntry,
@@ -52,6 +53,14 @@ export const SessionStore = {
    */
   getMany(storePath: string, sessionKeys: readonly string[]): Map<string, SessionEntry> {
     return getManySessionEntries(storePath, sessionKeys);
+  },
+
+  /** Indexed reverse lookup of persisted child sessions across agent stores. */
+  findChildren(
+    targets: readonly { agentId: string; storePath: string }[],
+    parentSessionKey: string,
+  ) {
+    return findSessionEntriesByParent(targets, parentSessionKey);
   },
 
   /**
