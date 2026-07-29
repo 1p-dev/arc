@@ -193,8 +193,7 @@ interface PendingSend extends PendingQueueItemBase {
    *  ID. The target is rebound to the first stable ID for that run; an observed
    *  replacement start advances the generation instead. */
   steerTargetGeneration?: number;
-  /** Reporting-only detail when chat.send could not enter the active turn and
-   *  the gateway kept the message on its safe next-turn fallback. */
+  /** Reporting-only detail when delivery needs explanation or user action. */
   deliveryIssue?: string;
   /** "sending" = an idle send represented by an optimistic timeline bubble.
    *  "delivering" = a visible Delivery row accepted by the server and awaiting
@@ -217,7 +216,7 @@ export type QueuedChatMessagePreview = {
   preview: RawChatMessage;
   /** "delivering" = server-owned delivery awaiting its durable transcript row. */
   status?: "delivering";
-  /** Visible explanation when the interrupt failed and became a next-turn send. */
+  /** Visible explanation when delivery needs explanation or user action. */
   deliveryIssue?: string;
 } | {
   kind: "session-settings";
@@ -357,6 +356,8 @@ const ACTIVITY_RECONCILE_DELAY_MS = 1_250;
 const ACTIVITY_RECONCILE_SILENCE_MS = 3_500;
 const WATCHDOG_ACTIVITY_PROBE_INTERVAL_MS = 15_000;
 const LIVE_TEAM_CHAT_MESSAGE_PREFIX = "live-team-chat:";
+const RESTARTED_DELIVERY_NOTICE =
+  "The chat service restarted before delivery was confirmed. Your message is safe. Resume to try again, or remove it.";
 /** Page size for server-backed load-older (chat.history.page). */
 const OLDER_PAGE_SIZE = 100;
 
@@ -2314,6 +2315,8 @@ export function useChatSync(
   const pendingSendsRef = useRef<PendingQueueItem[]>([]);
   const sendBusyRef = useRef(false);
   const steerSendBusyRef = useRef(false);
+  const lastGatewayBootMsRef = useRef<number | null>(gateway.snapshot?.bootedAtMs ?? null);
+  const gatewayRestartRecoveryEpochRef = useRef(0);
   const pumpSendQueueRef = useRef<(() => Promise<void>) | null>(null);
   const [isQueuePaused, _setIsQueuePaused] = useState(false);
   const isQueuePausedRef = useRef(false);
@@ -2456,6 +2459,51 @@ export function useChatSync(
     isQueuePausedRef.current = next;
     _setIsQueuePaused(next);
   }, []);
+
+  const parkOrphanedDeliveriesAfterRestart = useCallback((
+    key: string,
+    oldBootDeliveryIds: ReadonlySet<string>,
+  ) => {
+    const parkedIds: string[] = [];
+    const next = pendingSendsRef.current.map((pending) => {
+      if (
+        pending.sessionKey !== key ||
+        !oldBootDeliveryIds.has(pending.id) ||
+        !isPendingSend(pending) ||
+        !isPendingSendInFlight(pending)
+      ) {
+        return pending;
+      }
+      parkedIds.push(pending.id);
+      return {
+        ...pending,
+        status: undefined,
+        previewPlacement: undefined,
+        previewAfterSeq: undefined,
+        previewAfterMessageId: undefined,
+        previewStartsTimeline: undefined,
+        previewAnchorPending: undefined,
+        steerTargetRunId: undefined,
+        steerTargetGeneration: undefined,
+        deliveryIssue: RESTARTED_DELIVERY_NOTICE,
+      };
+    });
+    if (parkedIds.length === 0) return false;
+
+    // The old process can no longer own these attempts. Keep the browser copy
+    // durable and paused so the user can explicitly retry or remove it. A late
+    // positive-sequence transcript row still wins and retires the same ID.
+    persistQueueBeforeTransport(key, next, true, editingQueuedIdRef.current);
+    syncPendingSends(next);
+    setQueuePaused(true);
+    chatDebug.log(
+      "ui",
+      "delivery-parked-after-gateway-restart",
+      { sessionKey: key, data: { clientIds: parkedIds } },
+      parkedIds.join(","),
+    );
+    return true;
+  }, [setQueuePaused, syncPendingSends]);
 
   const restoreUnpersistedSend = useCallback((pending: PendingSend, error?: unknown) => {
     const restored = {
@@ -3621,26 +3669,62 @@ export function useChatSync(
   // gap. The transcript request is cursor-bounded, not a recent-window replay.
   useEffect(() => {
     const unsub = gateway.onStatus((status) => {
+      if (status !== "connected") return;
       const key = sessionKeyRef.current;
-      if (status === "connected" && key) {
-        void (async () => {
-          // Listener registration survives reconnect in the UI process, but
-          // the gateway's targeted registry belongs to the new connection.
-          // Subscribe first, then close the pre-subscription gap by cursor.
-          await ensureTargetedMessageSubscription(key);
-          if (!isMountedRef.current || sessionKeyRef.current !== key) return;
-          await reconcileSessionActivity("gateway-reconnect", true);
-          if (!isMountedRef.current || sessionKeyRef.current !== key) return;
-          schedulePoll();
-          queueMicrotask(() => {
-            if (sessionKeyRef.current !== key) return;
-            void pumpSendQueueRef.current?.();
-          });
-        })();
-      }
+      const previousBootMs = lastGatewayBootMsRef.current;
+      const currentBootMs = gateway.snapshot?.bootedAtMs ?? null;
+      const restartConfirmed =
+        previousBootMs !== null &&
+        currentBootMs !== null &&
+        previousBootMs !== currentBootMs;
+      // Keep the process identity current even while no chat is open. Otherwise
+      // the next ordinary reconnect could mistake an earlier boot change for a
+      // restart of messages that were actually created on the current boot.
+      lastGatewayBootMsRef.current = currentBootMs;
+      if (!key) return;
+      const restartRecoveryEpoch = restartConfirmed
+        ? ++gatewayRestartRecoveryEpochRef.current
+        : gatewayRestartRecoveryEpochRef.current;
+      // Capture ownership before awaiting network reconciliation. Messages
+      // submitted to the new boot during that wait must never be reset with
+      // attempts that belonged to the dead process.
+      const oldBootDeliveryIds = restartConfirmed
+        ? new Set(
+            pendingSendsRef.current
+              .filter((pending) => pending.sessionKey === key && isPendingSendInFlight(pending))
+              .map((pending) => pending.id),
+          )
+        : null;
+      void (async () => {
+        // Listener registration survives reconnect in the UI process, but
+        // the gateway's targeted registry belongs to the new connection.
+        // Subscribe first, then close the pre-subscription gap by cursor.
+        await ensureTargetedMessageSubscription(key);
+        if (!isMountedRef.current || sessionKeyRef.current !== key) return;
+        await reconcileSessionActivity("gateway-reconnect", true);
+        if (!isMountedRef.current || sessionKeyRef.current !== key) return;
+        if (
+          oldBootDeliveryIds &&
+          gatewayRestartRecoveryEpochRef.current === restartRecoveryEpoch &&
+          gateway.snapshot?.bootedAtMs === currentBootMs
+        ) {
+          parkOrphanedDeliveriesAfterRestart(key, oldBootDeliveryIds);
+        }
+        schedulePoll();
+        queueMicrotask(() => {
+          if (sessionKeyRef.current !== key) return;
+          void pumpSendQueueRef.current?.();
+        });
+      })();
     });
     return unsub;
-  }, [ensureTargetedMessageSubscription, gateway, reconcileSessionActivity, schedulePoll]);
+  }, [
+    ensureTargetedMessageSubscription,
+    gateway,
+    parkOrphanedDeliveriesAfterRestart,
+    reconcileSessionActivity,
+    schedulePoll,
+  ]);
 
   // Quiet-run reconciliation: when the UI believes a run is active but the stream
   // goes quiet, reconcile against `chat.activity`, the gateway-owned session

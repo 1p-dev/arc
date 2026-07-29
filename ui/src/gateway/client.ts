@@ -288,6 +288,10 @@ export class GatewayClient {
     ws.onclose = (ev) => {
       this.ws = null;
       this.clearTickTimer();
+      // A response can never arrive on a closed socket. Release callers now so
+      // durable UI outboxes can recover immediately instead of staying locked
+      // behind the request timeout while a new gateway connection is opening.
+      this.rejectPendingRequests("Connection closed");
 
       const reason = ev.reason ?? "";
       // The operator revoked this device: the gateway force-closes the live
@@ -775,6 +779,14 @@ export class GatewayClient {
 
   // -- teardown -------------------------------------------------------------
 
+  private rejectPendingRequests(message: string): void {
+    for (const [id, req] of this.pending) {
+      clearTimeout(req.timer);
+      req.reject(new Error(message));
+      this.pending.delete(id);
+    }
+  }
+
   private teardown(): void {
     // Cancel reconnect
     if (this.reconnectTimer) {
@@ -797,11 +809,7 @@ export class GatewayClient {
     }
 
     // Reject all pending requests
-    for (const [id, req] of this.pending) {
-      clearTimeout(req.timer);
-      req.reject(new Error("Disconnected"));
-      this.pending.delete(id);
-    }
+    this.rejectPendingRequests("Disconnected");
 
     this._snapshot = null;
     this._serverInfo = null;

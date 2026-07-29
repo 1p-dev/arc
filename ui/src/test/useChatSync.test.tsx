@@ -14,7 +14,7 @@ vi.mock("sonner", () => ({ toast: { error: mocks.toastError } }));
 class MockGatewayClient {
   status = "connected";
   error = null;
-  snapshot = null;
+  snapshot: { bootedAtMs?: number } | null = null;
   serverInfo = null;
   features: { methods: string[]; events: string[] } | null = null;
   historyPayload: Record<string, unknown> = {
@@ -1262,6 +1262,200 @@ describe("useChatSync", () => {
       "agent",
       expect.objectContaining({ message: expect.stringContaining("follow up") }),
     );
+  });
+
+  it("parks old-boot deliveries after a restart and lets the user remove or resume them", async () => {
+    const gateway = new MockGatewayClient();
+    gateway.snapshot = { bootedAtMs: 1_000 };
+    const sessionKey = "agent:test:aa:restart-delivery-recovery";
+    const { result } = renderHook(
+      () => useChatSync(sessionKey, { agentId: "test" }),
+      { wrapper: createWrapper(gateway) },
+    );
+    await waitFor(() => expect(result.current.isLoadingHistory).toBe(false));
+
+    act(() => {
+      gateway.emit("sessions.changed", {
+        sessionKey,
+        phase: "start",
+        runId: "old-boot-run",
+      });
+    });
+    await act(async () => {
+      await result.current.sendMessage("first old-boot interrupt");
+      await result.current.sendMessage("second old-boot interrupt");
+    });
+    await waitFor(() => {
+      expect(result.current.queuedMessages).toHaveLength(2);
+      expect(result.current.queuedMessages.every((message) => message.status === "delivering"))
+        .toBe(true);
+    });
+    const oldBootIds = result.current.queuedMessages.map((message) => message.id);
+
+    gateway.historyPayload = { messages: [], status: null, activeRunId: null };
+    gateway.snapshot = { bootedAtMs: 2_000 };
+    act(() => gateway.emitStatus("connected"));
+
+    await waitFor(() => {
+      expect(result.current.isQueuePaused).toBe(true);
+      expect(result.current.queuedMessages).toHaveLength(2);
+      expect(result.current.queuedMessages.every((message) => message.status === undefined))
+        .toBe(true);
+      expect(result.current.queuedMessages.every((message) =>
+        message.kind === "message" &&
+        message.deliveryIssue ===
+          "The chat service restarted before delivery was confirmed. Your message is safe. Resume to try again, or remove it."
+      )).toBe(true);
+    });
+    expect(JSON.parse(
+      window.localStorage.getItem(`agency-agent:chat-queue:${sessionKey}`) ?? "{}",
+    )).toMatchObject({ paused: true });
+
+    act(() => result.current.removeQueuedMessage(oldBootIds[0]!));
+    expect(result.current.queuedMessages.map((message) => message.id)).toEqual([oldBootIds[1]]);
+    expect(gateway.request).not.toHaveBeenCalledWith("chat.abort", expect.anything());
+
+    act(() => result.current.resumeQueue());
+    await waitFor(() => {
+      expect(gateway.request).toHaveBeenCalledWith(
+        "agent",
+        expect.objectContaining({
+          message: "second old-boot interrupt",
+          idempotencyKey: oldBootIds[1],
+        }),
+      );
+    });
+  });
+
+  it("retires an old-boot delivery that became durable before restart reconciliation", async () => {
+    const gateway = new MockGatewayClient();
+    gateway.snapshot = { bootedAtMs: 3_000 };
+    const sessionKey = "agent:test:aa:restart-durable-delivery";
+    const { result } = renderHook(
+      () => useChatSync(sessionKey, { agentId: "test" }),
+      { wrapper: createWrapper(gateway) },
+    );
+    await waitFor(() => expect(result.current.isLoadingHistory).toBe(false));
+
+    act(() => {
+      gateway.emit("sessions.changed", {
+        sessionKey,
+        phase: "start",
+        runId: "durable-old-boot-run",
+      });
+    });
+    await act(async () => {
+      await result.current.sendMessage("persisted before restart");
+    });
+    await waitFor(() => expect(result.current.queuedMessages[0]?.status).toBe("delivering"));
+    const clientMessageId = result.current.queuedMessages[0]!.id;
+
+    gateway.historyPayload = {
+      messages: [{
+        role: "user",
+        content: "persisted before restart",
+        timestamp: Date.now(),
+        __openclaw: {
+          id: "durable-restart-row",
+          seq: 1,
+          clientMessageId,
+        },
+      }],
+      status: null,
+      activeRunId: null,
+    };
+    gateway.snapshot = { bootedAtMs: 4_000 };
+    act(() => gateway.emitStatus("connected"));
+
+    await waitFor(() => expect(result.current.queuedCount).toBe(0));
+    expect(result.current.isQueuePaused).toBe(false);
+    expect(JSON.stringify(result.current.messages)).toContain("persisted before restart");
+    expect(gateway.request).not.toHaveBeenCalledWith("agent", expect.anything());
+  });
+
+  it("does not release a delivery on an ordinary same-boot reconnect", async () => {
+    const gateway = new MockGatewayClient();
+    gateway.snapshot = { bootedAtMs: 5_000 };
+    const sessionKey = "agent:test:aa:same-boot-delivery";
+    const { result } = renderHook(
+      () => useChatSync(sessionKey, { agentId: "test" }),
+      { wrapper: createWrapper(gateway) },
+    );
+    await waitFor(() => expect(result.current.isLoadingHistory).toBe(false));
+
+    act(() => {
+      gateway.emit("sessions.changed", {
+        sessionKey,
+        phase: "start",
+        runId: "same-boot-run",
+      });
+    });
+    await act(async () => {
+      await result.current.sendMessage("keep this delivery owned");
+    });
+    await waitFor(() => expect(result.current.queuedMessages[0]?.status).toBe("delivering"));
+    const activityCallsBeforeReconnect = gateway.request.mock.calls
+      .filter(([method]) => method === "chat.activity").length;
+
+    gateway.historyPayload = { messages: [], status: null, activeRunId: null };
+    act(() => gateway.emitStatus("connected"));
+    await waitFor(() => {
+      expect(gateway.request.mock.calls.filter(([method]) => method === "chat.activity").length)
+        .toBeGreaterThan(activityCallsBeforeReconnect);
+    });
+
+    expect(result.current.isQueuePaused).toBe(false);
+    expect(result.current.queuedMessages[0]).toMatchObject({
+      status: "delivering",
+      deliveryIssue: undefined,
+    });
+  });
+
+  it("does not park a message created on the new boot while restart reconciliation is running", async () => {
+    const gateway = new MockGatewayClient();
+    gateway.snapshot = { bootedAtMs: 6_000 };
+    const sessionKey = "agent:test:aa:restart-new-boot-send";
+    const { result } = renderHook(
+      () => useChatSync(sessionKey, { agentId: "test" }),
+      { wrapper: createWrapper(gateway) },
+    );
+    await waitFor(() => expect(result.current.isLoadingHistory).toBe(false));
+
+    act(() => {
+      gateway.emit("sessions.changed", {
+        sessionKey,
+        phase: "start",
+        runId: "old-boot-concurrent-run",
+      });
+    });
+    await act(async () => {
+      await result.current.sendMessage("old-boot delivery");
+    });
+    await waitFor(() => expect(result.current.queuedMessages[0]?.status).toBe("delivering"));
+    const oldBootId = result.current.queuedMessages[0]!.id;
+
+    const reconnectHistory = deferred();
+    gateway.historyPageGate = reconnectHistory.promise;
+    gateway.historyPayload = { messages: [], status: null, activeRunId: null };
+    gateway.snapshot = { bootedAtMs: 7_000 };
+    act(() => gateway.emitStatus("connected"));
+    await waitFor(() => expect(gateway.historyPageRequestsInFlight).toBeGreaterThan(0));
+
+    await act(async () => {
+      await result.current.sendMessage("new-boot queued message");
+    });
+    const newBootRow = result.current.queuedMessages.find((message) =>
+      JSON.stringify(message).includes("new-boot queued message")
+    );
+    expect(newBootRow).toBeDefined();
+
+    reconnectHistory.resolve();
+    await waitFor(() => expect(result.current.isQueuePaused).toBe(true));
+
+    expect(result.current.queuedMessages.find((message) => message.id === oldBootId))
+      .toMatchObject({ status: undefined, deliveryIssue: expect.stringContaining("restarted") });
+    expect(result.current.queuedMessages.find((message) => message.id === newBootRow!.id))
+      .toMatchObject({ status: undefined, deliveryIssue: undefined });
   });
 
   it("reports when an interrupt was rejected and queued for the next turn", async () => {

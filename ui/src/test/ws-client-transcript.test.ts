@@ -4,6 +4,8 @@ import {
   WebSocketVoiceClient,
   type UserTranscriptData,
 } from "@/components/voice/wsClient";
+import { GatewayClient } from "@/gateway/client";
+import type { ConnectionStatus, GatewayConfig } from "@/gateway/types";
 
 type DispatchableClient = {
   dispatchRTVIMessage(message: {
@@ -40,6 +42,11 @@ class FakeWebSocket {
 
   close(): void {
     this.readyState = FakeWebSocket.CLOSED;
+  }
+
+  serverClose(code = 1006, reason = ""): void {
+    this.readyState = FakeWebSocket.CLOSED;
+    this.onclose?.({ code, reason });
   }
 
   send(): void {}
@@ -206,5 +213,24 @@ describe("WebSocketVoiceClient connection lifecycle", () => {
     await Promise.resolve();
 
     expect(received).toEqual(["current"]);
+  });
+});
+
+describe("GatewayClient connection lifecycle", () => {
+  it("rejects an in-flight request as soon as its socket closes", async () => {
+    vi.stubGlobal("WebSocket", FakeWebSocket);
+    const client = new GatewayClient();
+    const harness = client as unknown as {
+      openSocket(config: GatewayConfig): void;
+      _status: ConnectionStatus;
+    };
+    harness.openSocket({ url: "wss://gateway.example.test" } as GatewayConfig);
+    harness._status = "connected";
+
+    const pending = client.request("chat.send", { message: "keep me safe" });
+    FakeWebSocket.instances[0]!.serverClose();
+
+    await expect(pending).rejects.toThrow("Connection closed");
+    client.disconnect();
   });
 });

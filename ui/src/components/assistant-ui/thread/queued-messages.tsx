@@ -338,7 +338,7 @@ export const QueuedMessagesPanel = ({
               title={deliveryIssue}
             >
               {deliveryIssue
-                ? "Next turn"
+                ? queued.status === "delivering" ? "Next turn" : "Paused"
                 : queued.status === "delivering"
                 ? "Delivering…"
                 : queued.status === "applying"
