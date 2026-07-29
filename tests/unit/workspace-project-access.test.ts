@@ -13,6 +13,7 @@ import { closeEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/d
 import { closeDb, getDb, setDbPathForTests } from "../../plugin/src/db.js";
 import {
   createProject,
+  setProjectDefaultWorkspace,
   setGlobalLink,
   setProjectLink,
   setSessionProjectId,
@@ -188,6 +189,13 @@ describe("Workspace project access", () => {
     await expect(requireWorkspaceAccess(owned.id, context, "manage")).resolves.toMatchObject({
       access: { scope: "owner", use: true, manage: true },
     });
+    const listed = payload<Array<{ id: string; kind: string; projects: unknown[] }>>(
+      await createWorkspaceListTool(context).execute("call", {}),
+    );
+    expect(listed.find((workspace) => workspace.id === owned.id)).toMatchObject({
+      kind: "agent",
+      projects: [],
+    });
     await expect(requireWorkspaceAccess(unrelated.id, context, "use")).rejects.toThrow(
       "workspace_not_found_or_inaccessible",
     );
@@ -302,6 +310,7 @@ describe("Workspace project access", () => {
       entityId: writable.id,
       access: "manage",
     });
+    setProjectDefaultWorkspace(current.id, writable.id);
     writeFileSync(join(readable.localPath, "note.txt"), "project knowledge", "utf8");
     writeFileSync(join(unrelated.localPath, "secret.txt"), "not visible", "utf8");
     setSessionProjectId("agent:worker-a:tools", current.id);
@@ -310,13 +319,55 @@ describe("Workspace project access", () => {
       sessionKey: "agent:worker-a:tools",
     };
 
-    const listed = payload<Array<{ id: string }>>(
+    const listed = payload<Array<{
+      id: string;
+      projects: Array<{
+        id: string;
+        name: string;
+        isCurrent: boolean;
+        isDefaultWorkspace: boolean;
+      }>;
+    }>>(
       await createWorkspaceListTool(context).execute("call", {}),
     );
     expect(listed.map((workspace) => workspace.id)).toEqual(
       expect.arrayContaining([readable.id, writable.id]),
     );
     expect(listed.map((workspace) => workspace.id)).not.toContain(unrelated.id);
+    expect(listed.find((workspace) => workspace.id === readable.id)?.projects).toEqual([
+      {
+        id: current.id,
+        name: current.name,
+        isCurrent: true,
+        isDefaultWorkspace: false,
+      },
+    ]);
+    expect(listed.find((workspace) => workspace.id === writable.id)?.projects).toEqual([
+      {
+        id: current.id,
+        name: current.name,
+        isCurrent: true,
+        isDefaultWorkspace: true,
+      },
+    ]);
+
+    expect(
+      payload(
+        await createWorkspaceGetTool(context).execute("call", {
+          workspaceId: writable.id,
+        }),
+      ),
+    ).toMatchObject({
+      id: writable.id,
+      projects: [
+        {
+          id: current.id,
+          name: current.name,
+          isCurrent: true,
+          isDefaultWorkspace: true,
+        },
+      ],
+    });
 
     const read = payload(
       await createWorkspaceReadFileTool(context).execute("call", {

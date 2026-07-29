@@ -68,6 +68,12 @@ arc — lint, clarify findings, summary, UI check — is on you to run after.
 The build-out detail (steps 1-3 in the section that follows) IS phase 1 of
 this arc. Don't skip ahead.
 
+## Workspace gate — before reading the source
+
+The Flow's canonical source belongs to a Project. Call `project_current({})`, read its `defaultWorkspaceId`, then confirm the exact Workspace in `workspace_list`. Its `projects` entry for the current Project must have both `isCurrent: true` and `isDefaultWorkspace: true`.
+
+An agent-owned Workspace (`kind: "agent"`) is a private owner work area, not a Flow destination. If the source exists only in an agent Workspace or another Project, stop before pre-flight or compilation. Agree with the operator whether to use that other Project or place a canonical copy in the current Project's default Workspace.
+
 ## Three shape-agnostic things to do during build-out, in order
 
 Each shape's build skill wraps these with its own specifics (lint, dispatch,

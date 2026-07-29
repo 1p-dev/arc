@@ -31,12 +31,14 @@ import {
   WorkspaceWriteFileInput,
 } from "../tool-schemas.js";
 import { updatePlanTimestampForWorkspace } from "../registry.js";
+import { listProjectsForEntity } from "../projects.js";
 import {
   listAccessibleWorkspaces,
   isPathWithinWorkspace,
   requireWorkspaceBasePathAccess,
   requireWorkspaceAccess,
   requireWorkspaceFileAccess,
+  resolveWorkspaceCallerProjectId,
   type WorkspaceAccessRequirement,
   type WorkspaceCallerContext,
 } from "../workspace-access.js";
@@ -184,11 +186,27 @@ function isTextMime(mimeType: string): boolean {
 // workspace_list — list all workspaces
 // ---------------------------------------------------------------------------
 
+function workspaceProjects(
+  workspaceId: string,
+  kind: string | undefined,
+  context: WorkspaceCallerContext,
+) {
+  if (kind === "agent") return [];
+  const currentProjectId = resolveWorkspaceCallerProjectId(context);
+  return listProjectsForEntity("workspace", workspaceId).map((project) => ({
+    id: project.id,
+    name: project.name,
+    isCurrent: project.id === currentProjectId,
+    isDefaultWorkspace: project.defaultWorkspaceId === workspaceId,
+  }));
+}
+
 export function createWorkspaceListTool(context: WorkspaceCallerContext = {}) {
   return {
     name: "workspace_list",
     label: "List Workspaces",
-    description: "List all workspaces.",
+    description:
+      "List accessible Workspaces, including agent ownership and Project membership. Project-owned files such as flows belong in the current Project's default Workspace, identified by projects[].isCurrent and projects[].isDefaultWorkspace. Agent Workspaces (kind: agent) are private owner work areas, not Project file destinations.",
     parameters: {},
     async execute() {
       try {
@@ -203,6 +221,7 @@ export function createWorkspaceListTool(context: WorkspaceCallerContext = {}) {
           kind: ws.kind || "workspace",
           description: ws.description || undefined,
           access: access.manage ? "manage" : "use",
+          projects: workspaceProjects(ws.id, ws.kind, context),
         }));
         return ok(summary);
       } catch (error) {
@@ -221,7 +240,7 @@ export function createWorkspaceGetTool(context: WorkspaceCallerContext = {}) {
     name: "workspace_get",
     label: "Get Workspace",
     description:
-      "Get details of a single workspace by ID. Returns name, path, type, and description.",
+      "Get details of one Workspace by ID, including agent ownership and Project membership.",
     parameters: {
       type: "object",
       required: ["workspaceId"],
@@ -243,6 +262,7 @@ export function createWorkspaceGetTool(context: WorkspaceCallerContext = {}) {
           kind: ws.kind || "workspace",
           description: ws.description || undefined,
           access: access.manage ? "manage" : "use",
+          projects: workspaceProjects(ws.id, ws.kind, context),
         });
       } catch (error) {
         return err("workspace_get_failed", (error as Error).message);

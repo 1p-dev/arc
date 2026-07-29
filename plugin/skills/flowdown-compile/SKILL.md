@@ -37,13 +37,15 @@ Each step is a gate: don't begin N until N-1 is complete. Spawning the coordinat
 
 ### Step 1 — Get all tools you'll need (BLOCKING)
 
-You need the `job-admin` toolset, plus the `flowdown_lint`, `workspace_list`, `workspace_read_file`, `user_prompt`, `contacts_manage`, and `skills_refresh` tools.
+You need the `job-admin` toolset, plus the `flowdown_lint`, `project_current`, `workspace_list`, `workspace_read_file`, `user_prompt`, `contacts_manage`, and `skills_refresh` tools.
 
 Bumps are scarce; if you pull tools mid-task they may not appear in time. If `flowdown_lint`, `job_create`, or `teammate` do not show up, tell the operator the toolset is not available this turn and stop — do not improvise with shell.
 
-### Step 2 — Resolve workspace ID (BLOCKING)
+### Step 2 — Resolve the Project Workspace (BLOCKING)
 
-Call `workspace_list({})` and pick the operator's main workspace. Use the real UUID. **Never use placeholders like `00000000-0000-0000-0000-000000000000`** — most common preflight self-own.
+Apply `flow-build-chat`'s Workspace gate. Call `project_current({})`, use that Project's `defaultWorkspaceId`, then confirm the exact entry in `workspace_list({})` has `projects[].isCurrent: true` and `projects[].isDefaultWorkspace: true`. Use its real UUID. `isDefault` is the installation-wide Workspace flag, not Project ownership.
+
+Never select the first Workspace result or an agent-owned Workspace (`kind: "agent"`) as the Flow source. If the source exists only outside the current Project's default Workspace, resolve the target Project with the operator before compiling. **Never use placeholders like `00000000-0000-0000-0000-000000000000`**.
 
 ### Step 3 — Read the source (BLOCKING)
 

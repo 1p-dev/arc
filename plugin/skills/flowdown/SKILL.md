@@ -72,6 +72,14 @@ flows/<kebab-flow-name>/FLOW.md
 
 Heading matches directory name: `# Flow: daily-support-email-review`.
 
+## Source Workspace
+
+Flows belong to Projects. Before the first write, call `project_current({})` and use that Project's `defaultWorkspaceId`. Confirm the exact Workspace in `workspace_list`: its `projects` entry for the current Project has both `isCurrent: true` and `isDefaultWorkspace: true`.
+
+An agent-owned Workspace (`kind: "agent"`) is the agent's private work area. It is not the canonical location for a Flow, even when the current agent can manage it. Never pick the first `workspace_list` result or infer the destination from a Workspace name such as "Main".
+
+If the current Project has no default Workspace, pause and ask the operator to choose or create a Project Workspace. If an existing Flow is in an agent Workspace or another Project, surface the mismatch before editing or compiling it and agree which Project copy will be canonical.
+
 ## Required structure
 
 ```markdown
@@ -302,7 +310,7 @@ Don't preview if the operator only asked for a flat list of flow *names*.
 
 ## Workflow
 
-1. Search existing flows for relevant context.
+1. Resolve the current Project's default Workspace as described above, then search its existing flows for relevant context.
 2. Read the operator's idea as a business process.
 3. Ask concise "what if" questions to fill in exceptions, approvals, edge cases.
 4. Draft `flows/<kebab-name>/FLOW.md`.
