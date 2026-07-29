@@ -416,6 +416,24 @@ export function useChatFolders(user: string | undefined, projectId: string): Use
     return () => window.removeEventListener(CHANGE_EVENT, handleChange);
   }, [scopedPreferenceKey]);
 
+  // Agent tools and other connected clients write the same easy.db preference.
+  // Adopt the server's changed key directly so the open sidebar updates without
+  // polling or reloading the full preference bucket.
+  useEffect(() => gateway.on("ui.prefs.updated", (raw: unknown) => {
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return;
+    const prefs = (raw as { prefs?: unknown }).prefs;
+    if (!prefs || typeof prefs !== "object" || Array.isArray(prefs)) return;
+    if (!(scopedPreferenceKey in prefs)) return;
+    const remote = (prefs as Record<string, unknown>)[scopedPreferenceKey];
+    const next = remote && typeof remote === "object" ? coerce(remote) : EMPTY;
+    setScopedState((current) => current.preferenceKey === scopedPreferenceKey
+      ? { ...current, value: next }
+      : current);
+    try {
+      localStorage.setItem(storageKey(user, projectId), JSON.stringify(next));
+    } catch { /* ignore */ }
+  }), [gateway, projectId, scopedPreferenceKey, user]);
+
   // Project changes must replace folder state in the same render. Keeping the
   // scope beside the value prevents a frame of the previous project's folders.
   if (scopedState.preferenceKey !== scopedPreferenceKey) {

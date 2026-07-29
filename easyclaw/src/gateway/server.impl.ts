@@ -119,6 +119,7 @@ import {
 } from "../secrets/runtime.js";
 import { onSessionLifecycleEvent } from "../sessions/session-lifecycle-events.js";
 import { onSessionTranscriptUpdate } from "../sessions/transcript-events.js";
+import { onUiPrefsUpdated } from "../ui-prefs/events.js";
 import {
   getVaultInstallationProfile,
   initializeVaultInstallationProfile,
@@ -1206,6 +1207,9 @@ export async function startGatewayServer(
   const projectsChangeUnsub = onProjectsChanged((event) => {
     broadcast("projects.updated", event, { dropIfSlow: true });
   });
+  const uiPrefsChangeUnsub = onUiPrefsUpdated((event) => {
+    broadcast("ui.prefs.updated", event, { dropIfSlow: true });
+  });
 
   const noopInterval = () => setInterval(() => {}, 1 << 30);
   let tickInterval = noopInterval();
@@ -2058,6 +2062,7 @@ export async function startGatewayServer(
       }
       skillsChangeUnsub();
       projectsChangeUnsub();
+      uiPrefsChangeUnsub();
       authRateLimiter?.dispose();
       browserAuthRateLimiter.dispose();
       stopModelPricingRefresh();

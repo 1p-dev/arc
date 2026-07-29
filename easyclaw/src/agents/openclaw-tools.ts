@@ -14,6 +14,7 @@ import { createAgentChatTool } from "./tools/agent-chat-tool.js";
 import { createAgentsListTool } from "./tools/agents-list-tool.js";
 import { createBrowserTool } from "./tools/browser-tool.js";
 import { createCanvasTool } from "./tools/canvas-tool.js";
+import { createChatFoldersTool } from "./tools/chat-folders-tool.js";
 import type { AnyAgentTool } from "./tools/common.js";
 import { createConnectionsTool } from "./tools/connections-tool.js";
 import { createCronTool } from "./tools/cron-tool.js";
@@ -205,7 +206,14 @@ export function createOpenClawTools(
           agentSessionKey: options?.agentSessionKey,
           config: resolvedConfig,
         });
+  const chatFoldersTool =
+    requesterAgentId === FALLBACK_AGENT_ID || isEngramAgentId(requesterAgentId)
+      ? null
+      : createChatFoldersTool({
+          agentSessionKey: options?.agentSessionKey,
+        });
   const tools: AnyAgentTool[] = [
+    ...(chatFoldersTool ? [chatFoldersTool] : []),
     createBrowserTool({
       sandboxBridgeUrl: options?.sandboxBrowserBridgeUrl,
       allowHostControl: options?.allowHostBrowserControl,
@@ -385,6 +393,7 @@ export function createOpenClawTools(
     "summarise_file",
     "timer",
     "teammate",
+    "chat_folders",
   ]);
   for (const tool of tools) {
     if (!KEEP_NAMES.has(tool.name)) {

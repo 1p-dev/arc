@@ -6,7 +6,8 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { migrateEasyDb } from "../easy-db/schema.js";
 import { requireNodeSqlite } from "../memory/sqlite.js";
-import { MAX_UI_PREFS_BYTES, patchUiPrefs, readUiPrefs } from "./store.js";
+import { onUiPrefsUpdated } from "./events.js";
+import { MAX_UI_PREFS_BYTES, patchUiPrefs, readUiPrefs, updateUiPref } from "./store.js";
 
 let db: DatabaseSync;
 let directory = "";
@@ -75,5 +76,22 @@ describe("easy.db UI preferences store", () => {
       patchUiPrefs({ oversized: "x".repeat(MAX_UI_PREFS_BYTES) }, db),
     ).toThrow(`ui prefs exceed ${MAX_UI_PREFS_BYTES} bytes`);
     expect(readUiPrefs(db)).toEqual({ density: "compact" });
+  });
+
+  it("updates one key atomically and emits only that changed preference", () => {
+    patchUiPrefs({ density: "compact", untouched: true }, db);
+    const events: unknown[] = [];
+    const unsubscribe = onUiPrefsUpdated((event) => events.push(event));
+
+    const updated = updateUiPref(
+      "density",
+      (current) => `${String(current)}-wide`,
+      db,
+    );
+    unsubscribe();
+
+    expect(updated).toBe("compact-wide");
+    expect(readUiPrefs(db)).toEqual({ density: "compact-wide", untouched: true });
+    expect(events).toEqual([{ prefs: { density: "compact-wide" } }]);
   });
 });

@@ -40,6 +40,7 @@ import {
   TOOLS_WORKER_TASK,
   TOOLS_WORKSPACE_CLOUD,
 } from "../../plugin/src/agent-tool-groups";
+import { getTool } from "../../plugin/src/tool-registry";
 import { getToolset } from "../../plugin/src/toolsets";
 
 // The four verbs that must live only in TOOLS_COORDINATOR_ONLY and
@@ -151,7 +152,7 @@ describe("agent tool allowlists", () => {
 
   describe("project toolsets", () => {
     it("gives inspection/navigation to active roles and full administration only to main", () => {
-      for (const tool of ["project_list", "project_get", "project_current"]) {
+      for (const tool of ["project_list", "project_get", "project_current", "chat_folders"]) {
         expect(TOOLS_ANY_ACTIVE).toContain(tool);
         expect(MAIN_EXTRA_TOOLS).toContain(tool);
         expect(COORDINATOR_TOOLS).toContain(tool);
@@ -175,6 +176,7 @@ describe("agent tool allowlists", () => {
         "project_get",
         "project_current",
         "project_skills",
+        "chat_folders",
       ]);
       expect(getToolset("project-admin-set")?.tools).toEqual(
         expect.arrayContaining([
@@ -186,6 +188,10 @@ describe("agent tool allowlists", () => {
           "project_sessions",
         ]),
       );
+      expect(getTool("chat_folders")).toMatchObject({
+        name: "chat_folders",
+        source: "openclaw",
+      });
     });
   });
 

@@ -200,5 +200,6 @@ export const GATEWAY_EVENTS = [
   "exec.approval.resolved",
   "routing.event",
   "engram.coordinator.updated",
+  "ui.prefs.updated",
   GATEWAY_EVENT_UPDATE_AVAILABLE,
 ];

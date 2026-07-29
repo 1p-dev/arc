@@ -26,6 +26,7 @@ import {
 class MockGatewayClient {
   status = "connected";
   error: string | null = null;
+  eventHandlers = new Map<string, Set<(payload: unknown) => void>>();
 
   request = vi.fn(async (method: string) => {
     // No server copy, so the hook stays on local state; ui.prefs.set is the
@@ -36,6 +37,17 @@ class MockGatewayClient {
 
   onStatus() {
     return () => undefined;
+  }
+
+  on(event: string, handler: (payload: unknown) => void) {
+    const handlers = this.eventHandlers.get(event) ?? new Set();
+    handlers.add(handler);
+    this.eventHandlers.set(event, handlers);
+    return () => handlers.delete(handler);
+  }
+
+  emit(event: string, payload: unknown) {
+    for (const handler of this.eventHandlers.get(event) ?? []) handler(payload);
   }
 }
 
@@ -420,6 +432,27 @@ describe("useChatFolders", () => {
       chatHeader.result.current.setPinnedOrder(["chat-one", "chat-two"]);
     });
     expect(sidebar.result.current.pinnedOrder).toEqual(["chat-one", "chat-two"]);
+  });
+
+  it("adopts folder changes broadcast by an agent tool", () => {
+    const gateway = new MockGatewayClient();
+    const { result } = renderFolders(gateway);
+
+    act(() => {
+      gateway.emit("ui.prefs.updated", {
+        prefs: {
+          "chatFolders:project-a": {
+            folders: [{ id: "agent", name: "Created by agent" }],
+            assign: { "agent:main:main": "agent" },
+          },
+        },
+      });
+    });
+
+    expect(result.current.folders).toEqual([
+      expect.objectContaining({ id: "agent", name: "Created by agent" }),
+    ]);
+    expect(result.current.folderOf("agent:main:main")).toBe("agent");
   });
 
   it("adopts the server copy on connect and does not clobber a pending local change", async () => {
