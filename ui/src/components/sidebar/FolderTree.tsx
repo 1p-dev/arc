@@ -61,6 +61,20 @@ type FolderDraft =
 
 const SETTLE_MS = 250;
 const FOLDER_DRAG_TYPE = "application/x-easy-sidebar-folder";
+type FolderDropPosition = "before" | "inside" | "after";
+
+function getFolderDropPosition(clientY: number, rect: DOMRect): FolderDropPosition {
+  const offset = clientY - rect.top;
+  if (offset < rect.height * 0.25) return "before";
+  if (offset > rect.height * 0.75) return "after";
+  return "inside";
+}
+
+function canNestFolder(folders: ChatFolder[], folderId: string, parentId: string): boolean {
+  const folder = folders.find((candidate) => candidate.id === folderId);
+  if (!folder || folderId === parentId || folder.parentId === parentId) return false;
+  return !subtreeIds(folders, folderId).has(parentId);
+}
 
 function FolderPageTrigger({
   loading,
@@ -128,7 +142,7 @@ function FolderTreeInner<Row>(
   const [draggedFolderId, setDraggedFolderId] = useState<string | null>(null);
   const [folderDropTarget, setFolderDropTarget] = useState<{
     id: string;
-    position: "before" | "after";
+    position: FolderDropPosition;
   } | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   // Enter commits then unmounts the input, whose blur fires a second commit.
@@ -348,6 +362,7 @@ function FolderTreeInner<Row>(
     const folderOrderPosition = folderDropTarget?.id === f.id
       ? folderDropTarget.position
       : null;
+    const isFolderNestTarget = folderOrderPosition === "inside";
 
     return (
       <div
@@ -404,13 +419,15 @@ function FolderTreeInner<Row>(
               event.preventDefault();
               event.stopPropagation();
               const rect = event.currentTarget.getBoundingClientRect();
-              const position = event.clientY < rect.top + rect.height / 2 ? "before" : "after";
-              const canMove = reorderFolders(
-                folders.folders,
-                draggedFolderId,
-                f.id,
-                position,
-              ) !== folders.folders;
+              const position = getFolderDropPosition(event.clientY, rect);
+              const canMove = position === "inside"
+                ? canNestFolder(folders.folders, draggedFolderId, f.id)
+                : reorderFolders(
+                  folders.folders,
+                  draggedFolderId,
+                  f.id,
+                  position,
+                ) !== folders.folders;
               event.dataTransfer.dropEffect = canMove ? "move" : "none";
               setFolderDropTarget(canMove ? { id: f.id, position } : null);
             }}
@@ -424,8 +441,14 @@ function FolderTreeInner<Row>(
               event.preventDefault();
               event.stopPropagation();
               const rect = event.currentTarget.getBoundingClientRect();
-              const position = event.clientY < rect.top + rect.height / 2 ? "before" : "after";
-              folders.reorderFolder(draggedFolderId, f.id, position);
+              const position = getFolderDropPosition(event.clientY, rect);
+              if (position === "inside") {
+                if (canNestFolder(folders.folders, draggedFolderId, f.id)) {
+                  folders.moveFolder(draggedFolderId, f.id);
+                }
+              } else {
+                folders.reorderFolder(draggedFolderId, f.id, position);
+              }
               setFolderDropTarget(null);
               setDraggedFolderId(null);
             }}
@@ -436,6 +459,8 @@ function FolderTreeInner<Row>(
             className={`relative flex items-center gap-1.5 rounded-l-full pr-2 transition-colors ${
               isDropTarget
                 ? "bg-primary/10 ring-1 ring-inset ring-primary/30"
+                : isFolderNestTarget
+                  ? "bg-primary/10 ring-1 ring-inset ring-primary/40"
                 : isActive
                   ? "bg-sidebar-primary hover:bg-sidebar-primary/90"
                   : "hover:bg-sidebar-accent has-[[data-state=open]]:bg-sidebar-accent"
@@ -443,7 +468,7 @@ function FolderTreeInner<Row>(
             }`}
             style={{ paddingLeft: headPad }}
           >
-            {folderOrderPosition ? (
+            {folderOrderPosition && folderOrderPosition !== "inside" ? (
               <span
                 aria-hidden="true"
                 className={`pointer-events-none absolute left-2 right-2 z-10 h-0.5 rounded-full bg-primary ${

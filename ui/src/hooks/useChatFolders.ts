@@ -26,6 +26,8 @@ export interface ChatFoldersState {
   assign: Record<string, string>;
   /** Project-scoped display order for pinned chats. */
   pinnedOrder: string[];
+  /** Project-scoped pinned section density. */
+  pinnedMode: PinnedDisplayMode;
 }
 
 export interface ChatFolderStats {
@@ -34,7 +36,20 @@ export interface ChatFolderStats {
 }
 
 export const MAX_FOLDER_NAME_LENGTH = 40;
-const EMPTY: ChatFoldersState = { folders: [], assign: {}, pinnedOrder: [] };
+export type PinnedDisplayMode = "minimized" | "default" | "expanded";
+
+export function nextPinnedDisplayMode(mode: PinnedDisplayMode): PinnedDisplayMode {
+  if (mode === "default") return "expanded";
+  if (mode === "expanded") return "minimized";
+  return "default";
+}
+
+const EMPTY: ChatFoldersState = {
+  folders: [],
+  assign: {},
+  pinnedOrder: [],
+  pinnedMode: "default",
+};
 const PREFS_KEY = "chatFolders";
 const CHANGE_EVENT = "easy:chat-folders-changed";
 
@@ -306,7 +321,10 @@ function coerce(raw: unknown): ChatFoldersState {
   const pinnedOrder = Array.isArray(p.pinnedOrder)
     ? [...new Set(p.pinnedOrder.filter((key): key is string => typeof key === "string" && !!key))]
     : [];
-  return { folders, assign, pinnedOrder };
+  const pinnedMode = p.pinnedMode === "minimized" || p.pinnedMode === "expanded"
+    ? p.pinnedMode
+    : "default";
+  return { folders, assign, pinnedOrder, pinnedMode };
 }
 
 function loadCache(user: string | undefined, projectId: string): ChatFoldersState {
@@ -346,6 +364,7 @@ export interface UseChatFolders extends ChatFoldersState {
     position: SidebarOrderPosition,
   ) => void;
   setPinnedOrder: (sessionKeys: Iterable<string>) => void;
+  setPinnedMode: (mode: PinnedDisplayMode) => void;
   folderOf: (sessionKey: string) => string | null;
 }
 
@@ -520,7 +539,13 @@ export function useChatFolders(user: string | undefined, projectId: string): Use
       }
       persist({
         ...state,
-        folders: state.folders.map((f) => (f.id === id ? { ...f, parentId: newParentId } : f)),
+        folders: state.folders.map((f) => {
+          if (f.id === id) return { ...f, parentId: newParentId };
+          if (newParentId && f.id === newParentId && f.collapsed) {
+            return { ...f, collapsed: false };
+          }
+          return f;
+        }),
       });
     },
     [state, persist],
@@ -543,6 +568,14 @@ export function useChatFolders(user: string | undefined, projectId: string): Use
         && pinnedOrder.every((key, index) => key === state.pinnedOrder[index])
       ) return;
       persist({ ...state, pinnedOrder });
+    },
+    [state, persist],
+  );
+
+  const setPinnedMode = useCallback(
+    (pinnedMode: PinnedDisplayMode) => {
+      if (pinnedMode === state.pinnedMode) return;
+      persist({ ...state, pinnedMode });
     },
     [state, persist],
   );
@@ -598,6 +631,7 @@ export function useChatFolders(user: string | undefined, projectId: string): Use
     moveFolder,
     reorderFolder,
     setPinnedOrder,
+    setPinnedMode,
     folderOf,
   };
 }

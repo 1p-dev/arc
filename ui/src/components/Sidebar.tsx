@@ -13,7 +13,7 @@ import {
 import { NavLink, useLocation, useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import { OverlayScrollbar } from "@/components/OverlayScrollbar";
-import { Activity, Archive, ArrowDown, ArrowUp, BarChart3, Bell, Bot, Brain, Briefcase, Bug, Check, CheckSquare, ChevronDown, ChevronLeft, ChevronRight, Clock, Contact, Cpu, FileKey2, FileText, FlaskConical, Folder, FolderInput, FolderOpen, GitFork, HardDrive, HelpCircle, Home, KeyRound, LayoutGrid, Loader2, LogOut, Menu, MessageCircle, MessageSquare, MonitorSmartphone, MoonStar, MoreHorizontal, PanelLeft, Pencil, Pin, PlugZap, Search, Server, Settings, Sparkles, SquarePen, Trash2, Users, Webhook, Workflow, Wrench, X, Phone, Zap } from "lucide-react";
+import { Activity, Archive, ArrowDown, ArrowUp, BarChart3, Bell, Bot, Brain, Briefcase, Bug, Check, CheckSquare, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Clock, Contact, Cpu, FileKey2, FileText, FlaskConical, Folder, FolderInput, FolderOpen, GitFork, HardDrive, HelpCircle, Home, KeyRound, LayoutGrid, Loader2, LogOut, Menu, MessageCircle, MessageSquare, MonitorSmartphone, MoonStar, MoreHorizontal, PanelLeft, Pencil, Pin, PlugZap, Search, Server, Settings, Sparkles, SquarePen, Trash2, Users, Webhook, Workflow, Wrench, X, Phone, Zap } from "lucide-react";
 import { useActiveFlowRunCount } from "@/hooks/useFlowRuns";
 import { useActiveSessionKeys } from "@/hooks/useActiveSessionKeys";
 import { useDevMode } from "@/contexts/DevModeContext";
@@ -73,6 +73,7 @@ import { SidebarChatDropZone } from "@/components/sidebar/SidebarChatDropZone";
 import {
   aggregateFolderStats,
   moveKeysAroundTarget,
+  nextPinnedDisplayMode,
   orderRowsByKeys,
   orderedFolderRows,
   useChatFolders,
@@ -329,6 +330,7 @@ function useSidebarSessions(
   scopeReady: boolean,
   folderMembershipRevision: number,
   folderPrefetchIds: readonly string[],
+  loadAllPinned: boolean,
 ) {
   const folderPrefetchKey = folderPrefetchIds.join("\u0000");
   const stableFolderPrefetchIds = useMemo(
@@ -423,6 +425,34 @@ function useSidebarSessions(
       || stableFolderPrefetchIds.some(
         (folderId) => cachedBeforeFetch.folderPages[folderId] === undefined,
       );
+    const fetchPinned = async () => {
+      const sessions: SessionIndexListRow[] = [];
+      let offset = 0;
+      while (true) {
+        const response = await gw.request("session_index.list", {
+          ...agentScope,
+          ...projectScope,
+          isPinned: true,
+          isArchived: false,
+          limit: PINNED_FETCH_LIMIT,
+          offset,
+          orderBy: "updatedAt",
+          order: "desc",
+          micro: true,
+          includeTotal: false,
+          excludeAgentIds: SIDEBAR_HIDDEN_AGENTS,
+          excludeSessionKeyContains: SIDEBAR_HIDDEN_KEY_FRAGMENTS,
+          allowSessionKeyContains: SIDEBAR_ALLOWED_HIDDEN_KEY_FRAGMENTS,
+        });
+        if (!response.ok || !response.payload) return response;
+        const page = (response.payload as { sessions?: SessionIndexListRow[] }).sessions ?? [];
+        sessions.push(...page);
+        if (!loadAllPinned || page.length < PINNED_FETCH_LIMIT) {
+          return { ok: true, payload: { sessions } };
+        }
+        offset += page.length;
+      }
+    };
     Promise.all([
       // Folder-aware native query: foldered chats never consume the Recent
       // page, and the aggregate is calculated without loading folder rows.
@@ -440,20 +470,7 @@ function useSidebarSessions(
         excludeSessionKeyContains: SIDEBAR_HIDDEN_KEY_FRAGMENTS,
         allowSessionKeyContains: SIDEBAR_ALLOWED_HIDDEN_KEY_FRAGMENTS,
       }),
-      gw.request("session_index.list", {
-        ...agentScope,
-        ...projectScope,
-        isPinned: true,
-        isArchived: false,
-        limit: PINNED_FETCH_LIMIT,
-        orderBy: "updatedAt",
-        order: "desc",
-        micro: true,
-        includeTotal: false,
-        excludeAgentIds: SIDEBAR_HIDDEN_AGENTS,
-        excludeSessionKeyContains: SIDEBAR_HIDDEN_KEY_FRAGMENTS,
-        allowSessionKeyContains: SIDEBAR_ALLOWED_HIDDEN_KEY_FRAGMENTS,
-      }),
+      fetchPinned(),
     ]).then(
       ([recentRes, pinnedRes]) => {
         if (fetchRef.current !== id || activeScopeKeyRef.current !== scopeKey) return;
@@ -534,6 +551,7 @@ function useSidebarSessions(
   }, [
     gw,
     hasAgents,
+    loadAllPinned,
     filterAgentId,
     folderMembershipRevision,
     projectId,
@@ -1058,8 +1076,7 @@ function sessionRowActions(
   ];
 }
 
-const PINS_COLLAPSED = 6;
-const PINS_EXPANDED = 50;
+const PINS_DEFAULT = 6;
 
 interface SidebarRecentChatsProps {
   agents: AgentEntry[];
@@ -1165,6 +1182,7 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
     agentScope.ready,
     folderMembershipRevision,
     folderPrefetchIds,
+    folders.pinnedMode === "expanded",
   );
   const {
     folderSessions,
@@ -1331,9 +1349,20 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
     return assignedSessionKey ? folders.folderOf(assignedSessionKey) : null;
   }, [activeKey, folders]);
 
-  const [pinsExpanded, setPinsExpanded] = useState(false);
-  const visiblePins = pinnedSessions.slice(0, pinsExpanded ? PINS_EXPANDED : PINS_COLLAPSED);
-  const hasMorePins = pinnedSessions.length > PINS_COLLAPSED;
+  const visiblePins = useMemo(
+    () => folders.pinnedMode === "minimized"
+      ? []
+      : folders.pinnedMode === "expanded"
+        ? pinnedSessions
+        : pinnedSessions.slice(0, PINS_DEFAULT),
+    [folders.pinnedMode, pinnedSessions],
+  );
+  const nextPinnedMode = nextPinnedDisplayMode(folders.pinnedMode);
+  const nextPinnedModeLabel = nextPinnedMode === "expanded"
+    ? "all"
+    : nextPinnedMode === "minimized"
+      ? "hidden"
+      : "default";
   const visibleFolderSessions = useMemo(
     () => visibleFolderIds(folders.folders)
       .flatMap((folderId) => rowsByFolder.get(folderId) ?? []),
@@ -2612,14 +2641,16 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
               ) : "Pinned"}
             </button>
             <div className="h-px flex-1 bg-sidebar-border" />
-            {hasMorePins && !pinsExpanded && (
-              <button
-                onClick={() => setPinsExpanded(true)}
-                className="flex items-center gap-0.5 text-[11px] font-normal text-muted-foreground/50 whitespace-nowrap hover:text-foreground transition-colors"
-              >
-                more <ChevronDown className="w-3 h-3" />
-              </button>
-            )}
+            <button
+              type="button"
+              onClick={() => folders.setPinnedMode(nextPinnedMode)}
+              className="flex items-center gap-0.5 text-[11px] font-normal text-muted-foreground/50 whitespace-nowrap hover:text-foreground transition-colors"
+            >
+              {nextPinnedModeLabel}
+              {nextPinnedMode === "minimized"
+                ? <ChevronUp className="w-3 h-3" aria-hidden="true" />
+                : <ChevronDown className="w-3 h-3" aria-hidden="true" />}
+            </button>
           </div>
           {pinnedSessions.length > 0 ? (
             <div className="space-y-0.5">

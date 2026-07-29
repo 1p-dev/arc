@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { act, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
+import { act, createEvent, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { FolderPickerPanel } from "@/components/sidebar/FolderPicker";
 import { FolderTree } from "@/components/sidebar/FolderTree";
@@ -7,6 +7,7 @@ import { GatewayContext } from "@/gateway/store";
 import {
   aggregateFolderStats,
   moveKeysAroundTarget,
+  nextPinnedDisplayMode,
   orderRowsByKeys,
   reorderFolders,
   useChatFolders,
@@ -81,6 +82,19 @@ function wrapperFor(gateway: MockGatewayClient) {
 
 function renderFolders(gateway = new MockGatewayClient(), projectId = "project-a") {
   return renderHook(() => useChatFolders("tester", projectId), { wrapper: wrapperFor(gateway) });
+}
+
+function fireDragAt(
+  target: Element,
+  type: "dragOver" | "drop",
+  clientY: number,
+  dataTransfer: Record<string, unknown>,
+) {
+  const event = type === "dragOver"
+    ? createEvent.dragOver(target, { dataTransfer })
+    : createEvent.drop(target, { dataTransfer });
+  Object.defineProperty(event, "clientY", { value: clientY });
+  fireEvent(target, event);
 }
 
 describe("useChatFolders", () => {
@@ -227,14 +241,16 @@ describe("useChatFolders", () => {
     expect(result.current.folders.find((f) => f.id === parent)?.parentId ?? null).toBeNull();
   });
 
-  it("moveFolder reparents to a valid target and back to top level", () => {
+  it("moveFolder reparents to a valid target, opens it, and moves back to top level", () => {
     const { result } = renderFolders();
     let a: string | null = null;
     let b: string | null = null;
     act(() => { a = result.current.createFolder("A"); });
     act(() => { b = result.current.createFolder("B"); });
+    act(() => { result.current.toggleCollapsed(a as string); });
     act(() => { result.current.moveFolder(b as string, a as string); });
     expect(result.current.folders.find((f) => f.id === b)?.parentId).toBe(a);
+    expect(result.current.folders.find((f) => f.id === a)?.collapsed).toBe(false);
     act(() => { result.current.moveFolder(b as string, null); });
     expect(result.current.folders.find((f) => f.id === b)?.parentId ?? null).toBeNull();
   });
@@ -277,6 +293,12 @@ describe("useChatFolders", () => {
       "a",
       "before",
     )).toEqual(["c", "a", "hidden", "b"]);
+  });
+
+  it("cycles the pinned section through default, all, and hidden views", () => {
+    expect(nextPinnedDisplayMode("default")).toBe("expanded");
+    expect(nextPinnedDisplayMode("expanded")).toBe("minimized");
+    expect(nextPinnedDisplayMode("minimized")).toBe("default");
   });
 
   it("keeps names unique with numeric suffixes on create and rename", () => {
@@ -336,6 +358,31 @@ describe("useChatFolders", () => {
       "ui.prefs.set",
       { prefs: { "chatFolders:project-b": expect.anything() } },
     );
+  });
+
+  it("remembers the pinned section mode separately for each project", () => {
+    const gateway = new MockGatewayClient();
+    const { result, rerender } = renderHook(
+      ({ projectId }) => useChatFolders("tester", projectId),
+      {
+        initialProps: { projectId: "project-a" },
+        wrapper: wrapperFor(gateway),
+      },
+    );
+
+    expect(result.current.pinnedMode).toBe("default");
+    act(() => { result.current.setPinnedMode("expanded"); });
+    expect(result.current.pinnedMode).toBe("expanded");
+
+    rerender({ projectId: "project-b" });
+    expect(result.current.pinnedMode).toBe("default");
+    act(() => { result.current.setPinnedMode("minimized"); });
+    expect(result.current.pinnedMode).toBe("minimized");
+
+    rerender({ projectId: "project-a" });
+    expect(result.current.pinnedMode).toBe("expanded");
+    rerender({ projectId: "project-b" });
+    expect(result.current.pinnedMode).toBe("minimized");
   });
 
   it("mirrors organisation changes between mounted surfaces in the same tab", () => {
@@ -418,6 +465,7 @@ describe("useChatFolders", () => {
       folders: [{ id: "work", name: "Work", parentId: null }],
       assign: { "folder-chat": "work" },
       pinnedOrder: [],
+      pinnedMode: "default",
       createFolder: vi.fn(() => null),
       renameFolder: vi.fn(),
       deleteFolder: vi.fn(),
@@ -427,6 +475,7 @@ describe("useChatFolders", () => {
       moveFolder: vi.fn(),
       reorderFolder: vi.fn(),
       setPinnedOrder: vi.fn(),
+      setPinnedMode: vi.fn(),
       folderOf: vi.fn(() => "work"),
     };
 
@@ -451,6 +500,7 @@ describe("useChatFolders", () => {
       folders: [{ id: "work", name: "Work", parentId: null, collapsed: true }],
       assign: {},
       pinnedOrder: [],
+      pinnedMode: "default",
       createFolder: vi.fn(() => null),
       renameFolder: vi.fn(),
       deleteFolder: vi.fn(),
@@ -460,6 +510,7 @@ describe("useChatFolders", () => {
       moveFolder: vi.fn(),
       reorderFolder: vi.fn(),
       setPinnedOrder: vi.fn(),
+      setPinnedMode: vi.fn(),
       folderOf: vi.fn(() => null),
     };
 
@@ -486,6 +537,7 @@ describe("useChatFolders", () => {
       folders: [{ id: "work", name: "Work", parentId: null }],
       assign: {},
       pinnedOrder: [],
+      pinnedMode: "default",
       createFolder: vi.fn(() => null),
       renameFolder: vi.fn(),
       deleteFolder,
@@ -495,6 +547,7 @@ describe("useChatFolders", () => {
       moveFolder: vi.fn(),
       reorderFolder: vi.fn(),
       setPinnedOrder: vi.fn(),
+      setPinnedMode: vi.fn(),
       folderOf: vi.fn(() => null),
     };
 
@@ -520,6 +573,7 @@ describe("useChatFolders", () => {
       ],
       assign: { "chat-one": "today" },
       pinnedOrder: [],
+      pinnedMode: "default",
       createFolder: vi.fn(() => null),
       renameFolder: vi.fn(),
       deleteFolder: vi.fn(),
@@ -529,6 +583,7 @@ describe("useChatFolders", () => {
       moveFolder: vi.fn(),
       reorderFolder: vi.fn(),
       setPinnedOrder: vi.fn(),
+      setPinnedMode: vi.fn(),
       folderOf: vi.fn(() => "today"),
     };
 
@@ -556,6 +611,7 @@ describe("useChatFolders", () => {
       ],
       assign: {},
       pinnedOrder: [],
+      pinnedMode: "default",
       createFolder: vi.fn(() => null),
       renameFolder: vi.fn(),
       deleteFolder: vi.fn(),
@@ -565,6 +621,7 @@ describe("useChatFolders", () => {
       moveFolder: vi.fn(),
       reorderFolder,
       setPinnedOrder: vi.fn(),
+      setPinnedMode: vi.fn(),
       folderOf: vi.fn(() => null),
     };
     const dataTransfer = {
@@ -582,13 +639,113 @@ describe("useChatFolders", () => {
     );
     const one = container.querySelector<HTMLElement>("[data-folder-id='one']");
     const two = container.querySelector<HTMLElement>("[data-folder-id='two']");
+    vi.spyOn(two as HTMLElement, "getBoundingClientRect")
+      .mockReturnValue(new DOMRectMock(0, 0, 100, 40) as DOMRect);
 
     fireEvent.dragStart(one as HTMLElement, { dataTransfer });
-    fireEvent.dragOver(two as HTMLElement, { clientY: 1, dataTransfer });
+    fireDragAt(two as HTMLElement, "dragOver", 39, dataTransfer);
     expect(two).toHaveAttribute("data-folder-order-target", "after");
-    fireEvent.drop(two as HTMLElement, { clientY: 1, dataTransfer });
+    fireDragAt(two as HTMLElement, "drop", 39, dataTransfer);
 
     expect(reorderFolder).toHaveBeenCalledWith("one", "two", "after");
+  });
+
+  it("drags a folder into another folder through the centre drop zone", () => {
+    const moveFolder = vi.fn();
+    const reorderFolder = vi.fn();
+    const folders: UseChatFolders = {
+      folders: [
+        { id: "child", name: "Child", parentId: null },
+        { id: "parent", name: "Parent", parentId: null },
+      ],
+      assign: {},
+      pinnedOrder: [],
+      pinnedMode: "default",
+      createFolder: vi.fn(() => null),
+      renameFolder: vi.fn(),
+      deleteFolder: vi.fn(),
+      toggleCollapsed: vi.fn(),
+      assignChat: vi.fn(),
+      assignChats: vi.fn(),
+      moveFolder,
+      reorderFolder,
+      setPinnedOrder: vi.fn(),
+      setPinnedMode: vi.fn(),
+      folderOf: vi.fn(() => null),
+    };
+    const dataTransfer = {
+      dropEffect: "none",
+      effectAllowed: "none",
+      setData: vi.fn(),
+    };
+
+    const { container } = render(
+      <FolderTree
+        folders={folders}
+        rowsByFolder={new Map()}
+        renderChatRow={() => null}
+      />,
+    );
+    const child = container.querySelector<HTMLElement>("[data-folder-id='child']");
+    const parent = container.querySelector<HTMLElement>("[data-folder-id='parent']");
+    vi.spyOn(parent as HTMLElement, "getBoundingClientRect")
+      .mockReturnValue(new DOMRectMock(0, 0, 100, 40) as DOMRect);
+
+    fireEvent.dragStart(child as HTMLElement, { dataTransfer });
+    fireDragAt(parent as HTMLElement, "dragOver", 20, dataTransfer);
+    expect(parent).toHaveAttribute("data-folder-order-target", "inside");
+    fireDragAt(parent as HTMLElement, "drop", 20, dataTransfer);
+
+    expect(moveFolder).toHaveBeenCalledWith("child", "parent");
+    expect(reorderFolder).not.toHaveBeenCalled();
+  });
+
+  it("does not allow a folder to be dropped into its own descendant", () => {
+    const moveFolder = vi.fn();
+    const folders: UseChatFolders = {
+      folders: [
+        { id: "parent", name: "Parent", parentId: null },
+        { id: "child", name: "Child", parentId: "parent" },
+      ],
+      assign: {},
+      pinnedOrder: [],
+      pinnedMode: "default",
+      createFolder: vi.fn(() => null),
+      renameFolder: vi.fn(),
+      deleteFolder: vi.fn(),
+      toggleCollapsed: vi.fn(),
+      assignChat: vi.fn(),
+      assignChats: vi.fn(),
+      moveFolder,
+      reorderFolder: vi.fn(),
+      setPinnedOrder: vi.fn(),
+      setPinnedMode: vi.fn(),
+      folderOf: vi.fn(() => null),
+    };
+    const dataTransfer = {
+      dropEffect: "none",
+      effectAllowed: "none",
+      setData: vi.fn(),
+    };
+
+    const { container } = render(
+      <FolderTree
+        folders={folders}
+        rowsByFolder={new Map()}
+        renderChatRow={() => null}
+      />,
+    );
+    const parent = container.querySelector<HTMLElement>("[data-folder-id='parent']");
+    const child = container.querySelector<HTMLElement>("[data-folder-id='child']");
+    vi.spyOn(child as HTMLElement, "getBoundingClientRect")
+      .mockReturnValue(new DOMRectMock(0, 0, 100, 40) as DOMRect);
+
+    fireEvent.dragStart(parent as HTMLElement, { dataTransfer });
+    fireDragAt(child as HTMLElement, "dragOver", 20, dataTransfer);
+    expect(child).not.toHaveAttribute("data-folder-order-target");
+    fireDragAt(child as HTMLElement, "drop", 20, dataTransfer);
+
+    expect(moveFolder).not.toHaveBeenCalled();
   });
 
   it("moves a dragged selection into a folder while management is disabled", () => {
@@ -597,6 +754,7 @@ describe("useChatFolders", () => {
       folders: [{ id: "work", name: "Work", parentId: null }],
       assign: {},
       pinnedOrder: [],
+      pinnedMode: "default",
       createFolder: vi.fn(() => null),
       renameFolder: vi.fn(),
       deleteFolder: vi.fn(),
@@ -606,6 +764,7 @@ describe("useChatFolders", () => {
       moveFolder: vi.fn(),
       reorderFolder: vi.fn(),
       setPinnedOrder: vi.fn(),
+      setPinnedMode: vi.fn(),
       folderOf: vi.fn(() => null),
     };
 
@@ -636,6 +795,7 @@ describe("useChatFolders", () => {
       folders: [{ id: "work", name: "Work", parentId: null }],
       assign: {},
       pinnedOrder: [],
+      pinnedMode: "default",
       createFolder: vi.fn(),
       renameFolder: vi.fn(),
       deleteFolder: vi.fn(),
@@ -645,6 +805,7 @@ describe("useChatFolders", () => {
       moveFolder: vi.fn(),
       reorderFolder: vi.fn(),
       setPinnedOrder: vi.fn(),
+      setPinnedMode: vi.fn(),
       folderOf: vi.fn(() => null),
     };
 
