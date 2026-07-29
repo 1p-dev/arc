@@ -14,7 +14,7 @@ disable-model-invocation: true
 Multiple **memory systems** exist on this instance: each agent has its own, plus shared ones (a knowledge base, a project memory, the operator's notebook). `context_search` and Fold search the systems you're **allowed** to use. Load the skill for what you're doing — `skills_load`, never the file reader.
 
 ## Recall — find what's already known
-- **`context-search`** — operate and tune the unified `context_search` (memory + FTS5 + skills + flows + Fold). Your first move on every task.
+- **`search-router`:** tune or diagnose `context_search` when the normal search path needs filters, source control or result interpretation.
 - **`easy-memory-search`** — the model: the search → work → save loop, how recall works, and which memories you search.
 
 ## Save — record a learning

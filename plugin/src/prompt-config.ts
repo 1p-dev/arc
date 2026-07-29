@@ -149,6 +149,7 @@ export const DEPRECATED_FORCE_LOADED_SKILLS: readonly string[] = [
   "work-router",    // demoted to hint-only
   "nano-handoff",   // -> nano-delegate (handoff removal, 2026-06-29)
   "agent-security", // -> nano-agent-security (nano-* rename, 2026-07-01)
+  "context-search", // -> search-router; the replacement is search-only
 ];
 
 /**
@@ -187,7 +188,6 @@ const CONFIG_FILENAME = "prompt-config.json";
 // and the orchestration routers are genuinely load-bearing for main/coordinator.
 const COMMON_HINTS = [
   "things-we-can-do",
-  "context-search",
   "agent-ops",
   "agent-memory",
   "easy-system",
@@ -263,13 +263,11 @@ const DEFAULT_HINTS = [...WORKER_COMMON];
  * removes ONLY these names, so an agent's genuine per-pack hints (e.g. a content
  * agent's seo-* / content-* skills) are preserved.
  *
- * Mirrors DEPRECATED_FORCE_LOADED_SKILLS but for the hint tier, with one key
- * difference: it is applied ONLY by the on-disk boot strip
- * (stripDeprecatedHintedFromConfig), NOT by getDefaultHintedSkills /
- * getEffectiveSkillsConfig -- because main and coordinator legitimately keep
- * several of these as hints (things-we-can-do, user-prompt, work-router) and
- * resolve their hints dynamically. The boot strip skips the reserved agents
- * (main / coordinator / flowdown-compiler) so they retain COMMON_HINTS.
+ * This worker-only list is applied by the on-disk boot strip, not by
+ * getDefaultHintedSkills or getEffectiveSkillsConfig, because main and
+ * coordinator legitimately keep several of these names. Retired names that
+ * apply to every role live separately in RETIRED_HINTED_SKILLS and have both
+ * runtime and boot-time guards.
  *
  * To retire another default worker hint, add its name here. This is intentionally
  * `COMMON_HINTS` minus the survivor(s) in `WORKER_COMMON` (agent-memory), plus the
@@ -280,7 +278,6 @@ const DEFAULT_HINTS = [...WORKER_COMMON];
  */
 export const DEPRECATED_HINTED_SKILLS: readonly string[] = [
   "things-we-can-do",
-  "context-search",
   "agent-ops",
   "easy-system",
   "user-prompt",
@@ -298,6 +295,11 @@ export const DEPRECATED_HINTED_SKILLS: readonly string[] = [
   // Retired outright (not router-covered): the skill was hardwired to a
   // nonexistent private project and is pruned from the bundle (2026-07-02).
   "fact-checker",
+];
+
+/** Retired hinted names stripped for every role, including router roles. */
+export const RETIRED_HINTED_SKILLS: readonly string[] = [
+  "context-search", // -> search-router; no replacement default hint
 ];
 
 /**
@@ -416,7 +418,9 @@ const DEFAULT_FORCE = [...NANO_BASELINE, ...SECURITY];
 
 /** Get the default hinted skills for an agent (by id or role). */
 export function getDefaultHintedSkills(agentId: string): string[] {
-  return (ROLE_HINT_DEFAULTS[agentId] ?? DEFAULT_HINTS).slice(0, HINT_CAP);
+  return (ROLE_HINT_DEFAULTS[agentId] ?? DEFAULT_HINTS)
+    .filter((name) => !RETIRED_HINTED_SKILLS.includes(name))
+    .slice(0, HINT_CAP);
 }
 
 /**
@@ -782,7 +786,8 @@ export function getEffectiveSkillsConfig(config: PromptConfig, agentId: string, 
     : defaultForce;
   return {
     forceLoaded: resolvedForce.filter((s) => !DEPRECATED_FORCE_LOADED_SKILLS.includes(s)),
-    hinted: skills.hinted.length > 0 ? skills.hinted : defaultHints,
+    hinted: (skills.hinted.length > 0 ? skills.hinted : defaultHints)
+      .filter((s) => !RETIRED_HINTED_SKILLS.includes(s)),
   };
 }
 
@@ -1301,26 +1306,30 @@ export async function stripDeprecatedForceLoadedFromConfig(workspaceDir: string)
 }
 
 /**
- * Strip every name in `DEPRECATED_HINTED_SKILLS` from a WORKER agent's persisted
- * `skills.hinted` list and rewrite the file. Idempotent -- safe on every boot; a
- * no-op once nothing matches. Preserves all other hints (genuine per-pack picks).
+ * Strip retired hinted names from an agent's persisted `skills.hinted` list and
+ * rewrite the file. Idempotent and preserves every unrelated hint.
  *
- * Called from agent-provision.ts for non-reserved (worker) agents only, so
- * main / coordinator / flowdown-compiler keep their COMMON_HINTS. Unlike the
- * force-loaded strip there is NO runtime companion in getEffectiveSkillsConfig:
- * main/coordinator resolve hints dynamically and must retain these names, so the
- * deprecation lives purely in this on-disk pass gated by the reserved-agent skip.
+ * `RETIRED_HINTED_SKILLS` applies to every role. `DEPRECATED_HINTED_SKILLS`
+ * contains the broader worker-only platform/meta tail, selected by the caller.
+ * The runtime also filters `RETIRED_HINTED_SKILLS` so a stale file cannot expose
+ * an old name before the boot migration runs.
  *
  * Returns the removed names, or an empty result when there is no config, no
  * hinted list, or nothing to strip.
  */
-export async function stripDeprecatedHintedFromConfig(workspaceDir: string): Promise<{ changed: boolean; removed: string[] }> {
+export async function stripDeprecatedHintedFromConfig(
+  workspaceDir: string,
+  includeWorkerOnly: boolean = true,
+): Promise<{ changed: boolean; removed: string[] }> {
   const config = await readPromptConfig(workspaceDir);
   if (!config?.skills?.hinted?.length) return { changed: false, removed: [] };
   const before = config.skills.hinted;
-  const removed = before.filter((n) => DEPRECATED_HINTED_SKILLS.includes(n));
+  const retired = includeWorkerOnly
+    ? new Set([...RETIRED_HINTED_SKILLS, ...DEPRECATED_HINTED_SKILLS])
+    : new Set(RETIRED_HINTED_SKILLS);
+  const removed = before.filter((n) => retired.has(n));
   if (removed.length === 0) return { changed: false, removed: [] };
-  const after = before.filter((n) => !DEPRECATED_HINTED_SKILLS.includes(n));
+  const after = before.filter((n) => !retired.has(n));
   const next: PromptConfig = {
     ...config,
     skills: { ...config.skills, hinted: after },

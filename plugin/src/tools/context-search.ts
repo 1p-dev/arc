@@ -455,7 +455,7 @@ export function createContextSearchTool(
     name: "context_search",
     label: "Context Search",
     description:
-      "Unified search across Fold, project-scoped local indexed content, skills, tools, Flowdown and Forge templates. Dynamic semantic sources follow the current project, explicit global connections, legacy direct Memory grants, the caller's primary Memory, and Fold-bound Workspaces. Project default and ordinary standalone Workspaces remain valid file areas without Fold.",
+      "Default discovery search across Fold, project-scoped indexed content, skills, tools, Flowdown and Forge templates. Results are grouped by provider and carry the path or identifier for the next read or call; skill rows include their full descriptions and are load candidates only when relevant. Dynamic semantic sources follow the current project, explicit global connections, legacy direct Memory grants, the caller's primary Memory, and Fold-bound Workspaces.",
     parameters: {
       type: "object",
       properties: {
@@ -1999,6 +1999,11 @@ function formatResults(opts: {
 
   if (multi) {
     lines.push(`--- Aggregated results (${opts.results.length}) ---`);
+    lines.push("");
+  }
+
+  if (opts.results.some((result) => result.provider.split("+").includes("skills"))) {
+    lines.push("Skill matches are candidates. Load only those whose descriptions fit this task.");
     lines.push("");
   }
 

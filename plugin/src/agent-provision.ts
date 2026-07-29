@@ -799,14 +799,14 @@ export async function ensureCoreAgents(
     }
   }
 
-  // Deprecated skills migration: strip any names listed in
-  // DEPRECATED_FORCE_LOADED_SKILLS / DEPRECATED_HINTED_SKILLS (prompt-config.ts)
+  // Deprecated skills migration: strip names listed by prompt-config.ts
   // from each agent's persisted `skills.forceLoaded` / `skills.hinted`. The
   // force-loaded strip was added for the agent-core -> nano-* split (2026-04-16)
   // and now covers any demoted skill (e.g. work-router). The hinted strip
   // (2026-07-01) retires the legacy platform/meta worker hints now covered by the
   // force-loaded router layer -- it runs for WORKER agents only, skipping the
-  // reserved roles that legitimately keep COMMON_HINTS. Both are idempotent,
+  // reserved roles that legitimately keep COMMON_HINTS. Retired renamed hints
+  // are stripped for every role. Both paths are idempotent,
   // preserve every other entry (incl. per-pack hints), and only touch disk when a
   // name actually matches -- boot-only, nothing added to the per-turn path.
   const RESERVED_HINT_AGENTS = new Set(["main", "coordinator", FLOWDOWN_COMPILER_AGENT_ID, "passthrough"]);
@@ -830,11 +830,9 @@ export async function ensureCoreAgents(
         RESERVED_HINT_AGENTS.has(agent.id) ||
         !!agent.default ||
         agent.tools?.profile === "messaging";
-      if (!reservedFromHintStrip) {
-        const hintResult = await stripDeprecatedHintedFromConfig(ws);
-        if (hintResult.changed) {
-          log.info(`agent-provision: stripped deprecated hinted skill(s) [${hintResult.removed.join(", ")}] from '${agent.id}'`);
-        }
+      const hintResult = await stripDeprecatedHintedFromConfig(ws, !reservedFromHintStrip);
+      if (hintResult.changed) {
+        log.info(`agent-provision: stripped deprecated hinted skill(s) [${hintResult.removed.join(", ")}] from '${agent.id}'`);
       }
     } catch (err) {
       log.warn(`agent-provision: failed to migrate prompt-config for '${agent.id}': ${err}`);

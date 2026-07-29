@@ -106,6 +106,9 @@ describe("context_search query aggregation", () => {
     expect(mocks.searchForgeTemplates.mock.calls[0]?.[1]).toBe(3);
     expect(result.text).not.toContain("SPECIALIST CHECK");
     expect(result.text).not.toContain("SKILL LOAD");
+    expect(result.text).toContain(
+      "Skill matches are candidates. Load only those whose descriptions fit this task.",
+    );
     expect(result.text.match(/^\[skills\]$/gm)).toHaveLength(1);
     expect(result.text).toContain("[skills]\n- skill-0");
     expect(result.text.match(/^\[forge_templates\]$/gm)).toHaveLength(1);

@@ -134,6 +134,23 @@ describe("prompt-config role inference", () => {
     const main = getDefaultHintedSkills("main");
     expect(main).toContain("things-we-can-do");
     expect(main).toContain("work-router");
+    expect(main).not.toContain("context-search");
+    expect(main).not.toContain("search-router");
+  });
+
+  it("filters the retired context-search name from persisted prompt overrides", () => {
+    const config = {
+      version: 2 as const,
+      skills: {
+        forceLoaded: ["context-search"],
+        hinted: ["context-search", "agent-memory"],
+      },
+      tools: { forceLoaded: [], hinted: [] },
+    } as Parameters<typeof getEffectiveSkillsConfig>[0];
+
+    const effective = getEffectiveSkillsConfig(config, "main", false);
+    expect(effective.forceLoaded).not.toContain("context-search");
+    expect(effective.hinted).toEqual(["agent-memory"]);
   });
 
   it("derives the cross-role cache prefix from the ordinary role defaults", () => {

@@ -133,7 +133,7 @@ Sandboxed agents see a clamped `context_search` — workspace files only, no Fol
 
 ## Related skills
 
-- `context-search` — force-loaded short skill summarising day-to-day usage
+- `search-router`: advanced tuning, result interpretation and diagnostic routes
 - `context-sources` — Project Knowledge and the `context_connections` contract
 - `easy-memory-search` — the full memory framework this tool plugs into
 - `easy-workspaces` — workspaces and Fold attachment
