@@ -38,7 +38,7 @@ import {
 } from "@/components/ui/dialog";
 import { EntityProjectsTab } from "@/components/projects/EntityProjectsTab";
 import { useProject } from "@/contexts/ProjectContext";
-import { isEntityInProject, useProjectLinks } from "@/hooks/useProjectLinks";
+import { isEntityInProject, useProjectLinksState } from "@/hooks/useProjectLinks";
 import { reconcileProjectEntities } from "@/monitors/projects";
 
 // ---------------------------------------------------------------------------
@@ -164,7 +164,7 @@ export default function Contacts() {
   useAssistDefinition(CONTACTS_ASSIST_DEF, "page");
   const gw = useGateway();
   const { enabled: projectsEnabled, selectedProjectId } = useProject();
-  const projectLinks = useProjectLinks("contact_list");
+  const { membership: projectLinks, ready: projectLinksReady } = useProjectLinksState("contact_list");
 
   const [lists, setLists] = useState<ContactList[]>([]);
   const [activeListId, setActiveListId] = useState<string>("list_main");
@@ -222,16 +222,19 @@ export default function Contacts() {
   }, [gw, lists, projectsEnabled]);
 
   const projectLists = useMemo(
-    () => projectsEnabled
+    () => projectsEnabled && !projectLinksReady
+      ? []
+      : projectsEnabled
       ? lists.filter((list) => isEntityInProject(projectLinks, list.id, selectedProjectId))
       : lists,
-    [lists, projectLinks, projectsEnabled, selectedProjectId],
+    [lists, projectLinks, projectLinksReady, projectsEnabled, selectedProjectId],
   );
 
   useEffect(() => {
+    if (projectsEnabled && !projectLinksReady) return;
     if (projectLists.some((list) => list.id === activeListId)) return;
     setActiveListId(projectLists[0]?.id ?? "");
-  }, [activeListId, projectLists]);
+  }, [activeListId, projectLinksReady, projectLists, projectsEnabled]);
 
   useEffect(() => { setListTab("contacts"); }, [activeListId]);
 
@@ -281,7 +284,11 @@ export default function Contacts() {
         {/* Lists row: list tabs + New list + Add contact all share the same
             rounded-full pill geometry so the row reads as one toolbar. */}
         <div className="flex items-center gap-2 overflow-x-auto pb-1">
-          {projectLists.map((l) => (
+          {projectsEnabled && !projectLinksReady ? (
+            <span className="px-3 py-1.5 text-sm text-muted-foreground whitespace-nowrap">
+              Loading lists…
+            </span>
+          ) : projectLists.map((l) => (
             <button
               key={l.id}
               onClick={() => setActiveListId(l.id)}

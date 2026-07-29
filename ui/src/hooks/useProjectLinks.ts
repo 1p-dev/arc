@@ -56,13 +56,32 @@ export interface ProjectLinksState {
   ready: boolean;
 }
 
+type ProjectLinksSnapshot = ProjectLinksState & {
+  cacheKey: string;
+  enabled: boolean;
+};
+
+function projectLinksSnapshot(cacheKey: string, enabled: boolean): ProjectLinksSnapshot {
+  if (!enabled) return { cacheKey, enabled, membership: null, ready: true };
+  const cachedMembership = MEMBERSHIP_CACHE.get(cacheKey);
+  return {
+    cacheKey,
+    enabled,
+    membership: cachedMembership ?? null,
+    ready: cachedMembership !== undefined,
+  };
+}
+
 export function useProjectLinksState(entityType: ProjectEntityType): ProjectLinksState {
   const gateway = useGateway();
   const { enabled, selectedProjectId } = useProject();
   const cacheKey = membershipCacheKey(entityType, selectedProjectId);
-  const cachedMembership = MEMBERSHIP_CACHE.get(cacheKey);
-  const [membership, setMembership] = useState<ProjectMembership | null>(() => cachedMembership ?? null);
-  const [ready, setReady] = useState(() => !enabled || cachedMembership !== undefined);
+  const [snapshot, setSnapshot] = useState<ProjectLinksSnapshot>(
+    () => projectLinksSnapshot(cacheKey, enabled),
+  );
+  const currentSnapshot = snapshot.cacheKey === cacheKey && snapshot.enabled === enabled
+    ? snapshot
+    : projectLinksSnapshot(cacheKey, enabled);
   const refreshIdRef = useRef(0);
 
   const refresh = useCallback(async () => {
@@ -71,29 +90,19 @@ export function useProjectLinksState(entityType: ProjectEntityType): ProjectLink
     try {
       const next = await loadProjectMembership(gateway, entityType, selectedProjectId);
       if (refreshId !== refreshIdRef.current) return;
-      setMembership(next);
+      setSnapshot({ cacheKey, enabled, membership: next, ready: true });
     } catch {
       if (refreshId !== refreshIdRef.current) return;
-      setMembership(null);
-    } finally {
-      if (refreshId === refreshIdRef.current) setReady(true);
+      setSnapshot({ cacheKey, enabled, membership: null, ready: true });
     }
-  }, [enabled, entityType, gateway, selectedProjectId]);
+  }, [cacheKey, enabled, entityType, gateway, selectedProjectId]);
 
   useEffect(() => {
     if (!enabled) {
-      setMembership(null);
-      setReady(true);
+      setSnapshot({ cacheKey, enabled, membership: null, ready: true });
       return;
     }
-    const cached = MEMBERSHIP_CACHE.get(cacheKey);
-    if (cached !== undefined) {
-      setMembership(cached);
-      setReady(true);
-    } else {
-      setMembership(null);
-      setReady(false);
-    }
+    setSnapshot(projectLinksSnapshot(cacheKey, enabled));
     void refresh();
     const statusUnsub = gateway.onStatus((status) => {
       if (status === "connected") {
@@ -112,7 +121,10 @@ export function useProjectLinksState(entityType: ProjectEntityType): ProjectLink
     };
   }, [cacheKey, enabled, entityType, gateway, refresh]);
 
-  return { membership, ready };
+  return {
+    membership: currentSnapshot.membership,
+    ready: currentSnapshot.ready,
+  };
 }
 
 export function useProjectLinks(entityType: ProjectEntityType): ProjectMembership | null {
