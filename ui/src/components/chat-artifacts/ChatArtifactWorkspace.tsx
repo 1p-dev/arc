@@ -115,8 +115,10 @@ interface ChatArtifactWorkspaceProps {
   scrollToMessageIndex?: number | null;
   /** Hide the file attachment button in the composer. */
   hideAttachments?: boolean;
-  /** Hide speak-back, voice message, and voice call controls in the composer. */
-  hideAudioActions?: boolean;
+  /** Hide the floating chat information and actions controls. */
+  hideChatHeaderControls?: boolean;
+  /** Hide Speak Back controls in the composer and voice recorder. */
+  hideSpeakBack?: boolean;
   /** Hide the voice call (AudioLines) button in the composer. */
   hideVoiceCall?: boolean;
   /** Fires when a run completes (lifecycle:end). */
@@ -354,7 +356,8 @@ function ChatArtifactWorkspaceView({
   setWorkspaceTarget,
   scrollToMessageIndex,
   hideAttachments,
-  hideAudioActions,
+  hideChatHeaderControls,
+  hideSpeakBack,
   hideVoiceCall,
   onRunComplete,
   onPageNavigate,
@@ -392,7 +395,8 @@ function ChatArtifactWorkspaceView({
   setWorkspaceTarget: (target: WorkspaceTarget | null) => void;
   scrollToMessageIndex?: number | null;
   hideAttachments?: boolean;
-  hideAudioActions?: boolean;
+  hideChatHeaderControls?: boolean;
+  hideSpeakBack?: boolean;
   hideVoiceCall?: boolean;
   onRunComplete?: (info: RunCompleteInfo) => void;
   onPageNavigate?: (path: string) => void;
@@ -1612,7 +1616,7 @@ function ChatArtifactWorkspaceView({
                     compact
                     readOnly={readOnly}
                     aboveComposer={readOnly ? undefined : <AgentSlider sessionKey={sessionKey} />}
-                    topLeft={sessionKey ? <ChatHeaderControls sessionKey={sessionKey} readOnly={readOnly} /> : undefined}
+                    topLeft={!hideChatHeaderControls && sessionKey ? <ChatHeaderControls sessionKey={sessionKey} readOnly={readOnly} /> : undefined}
                     welcomeMessage={welcomeMessage}
                     composerExtra={composerExtra}
                     placeholder={placeholder}
@@ -1636,7 +1640,7 @@ function ChatArtifactWorkspaceView({
                     onRewindToMessage={handleRewindToMessage}
                     onReplayMessage={handleReplayMessage}
                     hideAttachments={hideAttachments}
-                    hideAudioActions={hideAudioActions}
+                    hideSpeakBack={hideSpeakBack}
                     hideVoiceCall={hideVoiceCall}
                   />
                 </TabsContent>
@@ -1654,7 +1658,7 @@ function ChatArtifactWorkspaceView({
                       squeezed={isWidePreview}
                       readOnly={readOnly}
                       aboveComposer={readOnly ? undefined : <AgentSlider sessionKey={sessionKey} />}
-                      topLeft={sessionKey ? <ChatHeaderControls sessionKey={sessionKey} readOnly={readOnly} /> : undefined}
+                      topLeft={!hideChatHeaderControls && sessionKey ? <ChatHeaderControls sessionKey={sessionKey} readOnly={readOnly} /> : undefined}
                       welcomeMessage={welcomeMessage}
                       composerExtra={composerExtra}
                       placeholder={placeholder}
@@ -1676,7 +1680,7 @@ function ChatArtifactWorkspaceView({
                     onDeleteMessage={handleDeleteMessage}
                     onRewindToMessage={handleRewindToMessage}
                     hideAttachments={hideAttachments}
-                    hideAudioActions={hideAudioActions}
+                    hideSpeakBack={hideSpeakBack}
                     hideVoiceCall={hideVoiceCall}
                     onReplayMessage={handleReplayMessage}
                       />
@@ -1779,7 +1783,8 @@ export default function ChatArtifactWorkspace({
   namedWorkspaceId: propsNamedWorkspaceId,
   scrollToMessageIndex,
   hideAttachments,
-  hideAudioActions,
+  hideChatHeaderControls,
+  hideSpeakBack,
   hideVoiceCall,
   onRunComplete,
   onPageNavigate,
@@ -1902,7 +1907,8 @@ export default function ChatArtifactWorkspace({
         setWorkspaceTarget={setWorkspaceTarget}
         scrollToMessageIndex={scrollToMessageIndex}
         hideAttachments={hideAttachments}
-        hideAudioActions={hideAudioActions}
+        hideChatHeaderControls={hideChatHeaderControls}
+        hideSpeakBack={hideSpeakBack}
         hideVoiceCall={hideVoiceCall}
         onRunComplete={onRunComplete}
         onPageNavigate={onPageNavigate}

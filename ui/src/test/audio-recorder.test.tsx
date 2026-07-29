@@ -174,6 +174,36 @@ describe("AudioRecorder mode controls", () => {
     expect(onAutoSubmitSensitivityChange).toHaveBeenCalledWith("quick");
   });
 
+  it("can hide Speak Back without hiding voice message options", () => {
+    render(
+      <AudioRecorder
+        {...defaultInputDeviceProps}
+        state={{ phase: "recording", elapsed: 1, waveform: null, streaming: false }}
+        controls={controls()}
+        onSend={vi.fn()}
+        onCancel={vi.fn()}
+        sendDisabled={false}
+        hideSpeakBack
+        speakBackEnabled={false}
+        speakBackPending={false}
+        onSpeakBackChange={vi.fn()}
+        continueListeningEnabled={false}
+        onContinueListeningChange={vi.fn()}
+        autoSubmitEnabled={false}
+        onAutoSubmitChange={vi.fn()}
+        autoSubmitSensitivity="balanced"
+        onAutoSubmitSensitivityChange={vi.fn()}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Voice options" }));
+    expect(screen.queryByRole("checkbox", { name: "Speak back" })).not.toBeInTheDocument();
+    expect(screen.queryByText(/spoken replies|read replies aloud/i)).not.toBeInTheDocument();
+    expect(screen.getByRole("checkbox", { name: "Continue listening" })).toBeInTheDocument();
+    expect(screen.getByRole("checkbox", { name: "Auto send" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Send recording" })).toBeInTheDocument();
+  });
+
   it("shows the microphone selector at the bottom when multiple inputs are available", async () => {
     const originalMediaDevices = navigator.mediaDevices;
     const onInputDeviceChange = vi.fn();

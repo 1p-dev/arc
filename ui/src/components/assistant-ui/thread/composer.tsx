@@ -649,7 +649,7 @@ const StopRestoreGuard = () => {
 
 const RECORDER_HELP_HOVER_DELAY_MS = 500;
 
-export const Composer = ({ extra, placeholder, compact, minRows = 1, started, onVoiceCall, voiceMode, onVoiceEnd, hideAttachments, hideAudioActions, hideVoiceCall, onSend, homeQuickActions, keyboardOpen }: { extra?: ReactNode; placeholder?: string; compact?: boolean; minRows?: number; started?: boolean; onNewChat?: () => void; onVoiceCall?: () => void; voiceMode?: boolean; onVoiceEnd?: () => void; hideAttachments?: boolean; hideAudioActions?: boolean; hideVoiceCall?: boolean; onSend?: () => void; homeQuickActions?: boolean; keyboardOpen: boolean }) => {
+export const Composer = ({ extra, placeholder, compact, minRows = 1, started, onVoiceCall, voiceMode, onVoiceEnd, hideAttachments, hideSpeakBack, hideVoiceCall, onSend, homeQuickActions, keyboardOpen }: { extra?: ReactNode; placeholder?: string; compact?: boolean; minRows?: number; started?: boolean; onNewChat?: () => void; onVoiceCall?: () => void; voiceMode?: boolean; onVoiceEnd?: () => void; hideAttachments?: boolean; hideSpeakBack?: boolean; hideVoiceCall?: boolean; onSend?: () => void; homeQuickActions?: boolean; keyboardOpen: boolean }) => {
   const { overrideHidden: sidebarHidden } = useSidebarCollapse();
   const isMobile = useIsMobile();
   // When the OS keyboard is open on mobile, the bottom safe-area inset (the home
@@ -698,7 +698,7 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, started, on
     setEnabled: setSpeakBackEnabled,
   } = useSpeakBackMode(composerSessionKey, composerAgentName);
   const speakBackPending = speakBackLoading || speakBackUpdating;
-  const showComposerVoiceCall = voiceEnabled && !hideVoiceCall && !hideAudioActions;
+  const showComposerVoiceCall = voiceEnabled && !hideVoiceCall;
   const autoSubmitEnabledRef = useRef(voiceSettings.autoSubmitEnabled);
   autoSubmitEnabledRef.current = voiceSettings.autoSubmitEnabled;
   const autoSubmitSensitivityRef = useRef(voiceSettings.autoSubmitSensitivity);
@@ -1114,7 +1114,7 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, started, on
               </button>
             </>
           )}
-          {!hideAudioActions && <button
+          <button
             type="button"
             onClick={handleStartRecording}
             disabled={recorderState.phase === "warming"}
@@ -1127,7 +1127,7 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, started, on
                 : <Mic className="h-7 w-7" />}
             </span>
             <span className="text-[11px] font-medium">Voice message</span>
-          </button>}
+          </button>
           {showComposerVoiceCall && onVoiceCall && (
             <button
               type="button"
@@ -1309,6 +1309,7 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, started, on
                   onSend={() => void finishRecording()}
                   onCancel={handleRecordingCancel}
                   sendDisabled={speakBackPending}
+                  hideSpeakBack={hideSpeakBack}
                   speakBackEnabled={speakBackEnabled}
                   speakBackPending={speakBackPending}
                   onSpeakBackChange={handleSpeakBackChange}
@@ -1367,14 +1368,14 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, started, on
                 </div>
                 <div className="flex shrink-0 items-center gap-0.5 md:gap-1">
                   {!hideAttachments && <ComposerAddAttachmentButton />}
-                  {!isMobile && !hideAudioActions ? (
+                  {!isMobile && !hideSpeakBack ? (
                     <SpeakBackButton
                       enabled={speakBackEnabled}
                       pending={speakBackPending}
                       onChange={handleSpeakBackChange}
                     />
                   ) : null}
-                  {!hideAudioActions && <ComposerActionTooltip
+                  <ComposerActionTooltip
                     icon={<Mic className="h-4 w-4" />}
                     title="Voice Message"
                     description="Send a voice message to your agent."
@@ -1387,7 +1388,7 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, started, on
                     >
                       <Mic className="h-5 w-5 md:h-4 md:w-4" />
                     </button>
-                  </ComposerActionTooltip>}
+                  </ComposerActionTooltip>
                   {showComposerVoiceCall && (
                     <VoiceCallButton onClick={onVoiceCall} disabled={speakBackEnabled} />
                   )}
@@ -1412,7 +1413,7 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, started, on
                         >
                           <div className="max-h-[calc(100dvh-5rem)] overflow-x-hidden overflow-y-auto">
                             <EffortMenu variant="mobile-panel" />
-                            {!hideAudioActions && (
+                            {!hideSpeakBack && (
                               <>
                                 <DropdownMenuCheckboxItem
                                   checked={speakBackEnabled}

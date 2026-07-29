@@ -6,6 +6,7 @@ import {
   type RawChatMessage,
   type UiSystemTimelineEntry,
 } from "@/lib/message-converter";
+import { withHiddenKickoff } from "@/lib/hiddenKickoff";
 
 const scheduledToolsLoadResult = JSON.stringify({
   status: "ok",
@@ -57,6 +58,35 @@ function toolsLoadRun(options?: {
     },
   ];
 }
+
+describe("message-converter hidden input acknowledgements", () => {
+  it("folds a hidden kickoff delivery receipt onto the following visible row", () => {
+    const mapped = mapRawChatMessages([
+      {
+        role: "user",
+        content: withHiddenKickoff("Begin onboarding."),
+        __openclaw: {
+          id: "hidden-row",
+          seq: 1,
+          clientMessageId: "hidden-client",
+        },
+      },
+      {
+        role: "assistant",
+        content: "Hello.",
+        __openclaw: { id: "visible-row", seq: 2 },
+      },
+    ]);
+
+    expect(mapped).toHaveLength(1);
+    expect(mapped[0]).toMatchObject({
+      content: "Hello.",
+      coveredSeqs: [1],
+      coveredClientIds: ["hidden-client"],
+      coveredHiddenInputs: ["hidden-kickoff"],
+    });
+  });
+});
 
 describe("message-converter tools_load continuation grouping", () => {
   it("keeps a scheduled tools load and its automatic follow-up in one assistant group", () => {

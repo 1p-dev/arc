@@ -158,7 +158,8 @@ export function TestBootstrapChat() {
           placeholder="Type a message..."
           centerOnEmpty
           hideAttachments
-          hideAudioActions
+          hideChatHeaderControls
+          hideSpeakBack
           hideVoiceCall
           welcomeMessage={
             <div className="w-full max-w-[795px] mx-auto px-3 pb-4 text-center">
@@ -247,7 +248,8 @@ function BootstrapChat({ onOnboarded }: { onOnboarded: (path?: string) => void }
           placeholder="Type a message..."
           centerOnEmpty
           hideAttachments
-          hideAudioActions
+          hideChatHeaderControls
+          hideSpeakBack
           hideVoiceCall
           onRunComplete={handleRunComplete}
           welcomeMessage={

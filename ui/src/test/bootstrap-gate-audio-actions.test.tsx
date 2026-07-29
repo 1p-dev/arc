@@ -25,7 +25,7 @@ vi.mock("@/components/settings/ProvidersSection", () => ({
   ProvidersSection: () => null,
 }));
 
-describe("BootstrapGate audio actions", () => {
+describe("BootstrapGate composer actions", () => {
   beforeEach(() => {
     localStorage.clear();
     mocks.chatProps.length = 0;
@@ -35,7 +35,7 @@ describe("BootstrapGate audio actions", () => {
     cleanup();
   });
 
-  it("hides audio actions only in the onboarding chat frame", async () => {
+  it("keeps voice messages while hiding conversation modes in onboarding", async () => {
     const request = vi.fn(async (method: string) => {
       if (method === "onboarding.status") {
         return { ok: true, payload: { onboarded: false } };
@@ -52,8 +52,10 @@ describe("BootstrapGate audio actions", () => {
     await screen.findByTestId("bootstrap-chat");
     await waitFor(() => expect(mocks.chatProps.at(-1)).toMatchObject({
       hideAttachments: true,
-      hideAudioActions: true,
+      hideChatHeaderControls: true,
+      hideSpeakBack: true,
       hideVoiceCall: true,
     }));
+    expect(mocks.chatProps.at(-1)).not.toHaveProperty("hideAudioActions");
   });
 });

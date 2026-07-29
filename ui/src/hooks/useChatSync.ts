@@ -27,7 +27,10 @@ import type {
   ChatContentBlock,
   RawChatMessage,
 } from "@/lib/message-converter";
-import { mapRawChatMessages } from "@/lib/message-converter";
+import {
+  classifyHiddenSyntheticInput,
+  mapRawChatMessages,
+} from "@/lib/message-converter";
 import type { TransformAssistantText } from "@/components/assistant-ui/AgentRuntimeProvider";
 import { useOrchestrationEvents } from "@/gateway/useOrchestrationEvents";
 import {
@@ -2367,15 +2370,28 @@ export function useChatSync(
     source: string,
   ) => {
     const clientIds = new Set<string>();
+    const hiddenInputKinds = new Set<NonNullable<RawChatMessage["coveredHiddenInputs"]>[number]>();
     for (const message of messages) {
       const seq = maxTranscriptSeq(message);
       if (seq != null && seq > 0 && message.clientId) {
         clientIds.add(message.clientId);
       }
+      for (const clientId of message.coveredClientIds ?? []) {
+        clientIds.add(clientId);
+      }
+      for (const kind of message.coveredHiddenInputs ?? []) {
+        hiddenInputKinds.add(kind);
+      }
     }
-    if (clientIds.size === 0) return;
+    if (clientIds.size === 0 && hiddenInputKinds.size === 0) return;
+    const isAcknowledged = (pending: PendingQueueItem) => {
+      if (clientIds.has(pending.id)) return true;
+      if (!isPendingSend(pending)) return false;
+      const hiddenInputKind = classifyHiddenSyntheticInput(pending.text);
+      return hiddenInputKind ? hiddenInputKinds.has(hiddenInputKind) : false;
+    };
     const acknowledged = pendingSendsRef.current
-      .filter((pending) => clientIds.has(pending.id))
+      .filter(isAcknowledged)
       .map((pending) => pending.id);
     if (acknowledged.length === 0) return;
 
@@ -2392,7 +2408,7 @@ export function useChatSync(
               isRunningRef.current &&
               pending.steerTargetGeneration === activeRunGeneration
         ) &&
-        clientIds.has(pending.id),
+        isAcknowledged(pending),
       )
       .map((pending) => pending.id);
     if (deliveredInterrupts.length > 0) {
@@ -2420,7 +2436,7 @@ export function useChatSync(
     }
 
     syncPendingSends(
-      pendingSendsRef.current.filter((pending) => !clientIds.has(pending.id)),
+      pendingSendsRef.current.filter((pending) => !isAcknowledged(pending)),
     );
     chatDebug.log(
       "ui",

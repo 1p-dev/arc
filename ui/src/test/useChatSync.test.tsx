@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { GatewayContext } from "@/gateway/store";
 import { useChatSync } from "@/hooks/useChatSync";
 import { chatDebug } from "@/lib/chat-debug";
+import { withHiddenKickoff } from "@/lib/hiddenKickoff";
 
 const mocks = vi.hoisted(() => ({ toastError: vi.fn() }));
 vi.mock("sonner", () => ({ toast: { error: mocks.toastError } }));
@@ -305,6 +306,59 @@ describe("useChatSync", () => {
   beforeEach(() => {
     window.localStorage.clear();
     mocks.toastError.mockClear();
+  });
+
+  it("retires a stale hidden kickoff when another browser already completed it", async () => {
+    const gateway = new MockGatewayClient();
+    const sessionKey = "agent:test:aa:hidden-kickoff-outbox";
+    const kickoff = withHiddenKickoff("Begin onboarding.");
+    window.localStorage.setItem(
+      `agency-agent:chat-queue:${sessionKey}`,
+      JSON.stringify({
+        version: 1,
+        paused: false,
+        pending: [{
+          kind: "message",
+          id: "stale-browser-kickoff",
+          createdAt: Date.now(),
+          sessionKey,
+          text: kickoff,
+          suppressPreview: true,
+        }],
+      }),
+    );
+    gateway.historyPayload = {
+      messages: [
+        {
+          role: "user",
+          content: kickoff,
+          __openclaw: {
+            id: "durable-kickoff",
+            seq: 1,
+            clientMessageId: "other-browser-kickoff",
+          },
+        },
+        {
+          role: "assistant",
+          content: "Welcome.",
+          __openclaw: { id: "welcome", seq: 2 },
+        },
+      ],
+      status: null,
+      activeRunId: null,
+    };
+
+    const { result } = renderHook(
+      () => useChatSync(sessionKey, { agentId: "test" }),
+      { wrapper: createWrapper(gateway) },
+    );
+
+    await waitFor(() => expect(result.current.isLoadingHistory).toBe(false));
+    await waitFor(() => {
+      expect(window.localStorage.getItem(`agency-agent:chat-queue:${sessionKey}`)).toBeNull();
+    });
+    expect(gateway.request.mock.calls.some(([method]) => method === "agent")).toBe(false);
+    expect(JSON.stringify(result.current.messages)).toContain("Welcome.");
   });
 
   it("shows an idle send in the timeline while retaining its hidden durable outbox row", async () => {

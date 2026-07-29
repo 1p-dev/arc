@@ -25,6 +25,7 @@ interface AudioRecorderProps {
   onSend: () => void;
   onCancel: () => void;
   sendDisabled: boolean;
+  hideSpeakBack?: boolean;
   speakBackEnabled: boolean;
   speakBackPending: boolean;
   onSpeakBackChange: (enabled: boolean) => void;
@@ -187,6 +188,7 @@ export function AudioRecorder({
   onSend,
   onCancel,
   sendDisabled,
+  hideSpeakBack = false,
   speakBackEnabled,
   speakBackPending,
   onSpeakBackChange,
@@ -358,6 +360,7 @@ export function AudioRecorder({
           aria-label="Voice recording options"
         >
           <VoiceRecordingOptions
+            hideSpeakBack={hideSpeakBack}
             speakBackEnabled={speakBackEnabled}
             speakBackPending={speakBackPending}
             onSpeakBackChange={onSpeakBackChange}

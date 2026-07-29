@@ -23,6 +23,7 @@ import { cn } from "@/lib/utils";
 import { selectorPanelMotion } from "./selectorSource";
 
 interface VoiceRecordingOptionsProps {
+  hideSpeakBack?: boolean;
   speakBackEnabled: boolean;
   speakBackPending: boolean;
   onSpeakBackChange: (enabled: boolean) => void;
@@ -120,6 +121,7 @@ function VoiceOptionRow({
 
 /** Recorder behaviour settings grouped behind one compact action. */
 export function VoiceRecordingOptions({
+  hideSpeakBack = false,
   speakBackEnabled,
   speakBackPending,
   onSpeakBackChange,
@@ -172,7 +174,9 @@ export function VoiceRecordingOptions({
       <ComposerActionTooltip
         icon={<Settings2 className="h-4 w-4" />}
         title="Voice options"
-        description="Choose how voice messages and spoken replies behave."
+        description={hideSpeakBack
+          ? "Choose how voice messages behave."
+          : "Choose how voice messages and spoken replies behave."}
       >
         <PopoverTrigger asChild>
           <button
@@ -204,22 +208,26 @@ export function VoiceRecordingOptions({
           <div className="min-w-0">
             <h3 className="text-sm font-semibold text-foreground">Voice options</h3>
             <p className="mt-0.5 text-xs leading-4 text-muted-foreground">
-              Choose how voice messages and replies behave.
+              {hideSpeakBack
+                ? "Choose how voice messages behave."
+                : "Choose how voice messages and replies behave."}
             </p>
           </div>
         </div>
 
         <div className="mt-3 space-y-1 border-t pt-2">
-          <VoiceOptionRow
-            id={`${id}-speak-back`}
-            icon={<Speech className="h-4 w-4" />}
-            title="Speak back"
-            description="Have the agent read replies aloud."
-            checked={speakBackEnabled}
-            disabled={speakBackPending}
-            pending={speakBackPending}
-            onCheckedChange={onSpeakBackChange}
-          />
+          {!hideSpeakBack ? (
+            <VoiceOptionRow
+              id={`${id}-speak-back`}
+              icon={<Speech className="h-4 w-4" />}
+              title="Speak back"
+              description="Have the agent read replies aloud."
+              checked={speakBackEnabled}
+              disabled={speakBackPending}
+              pending={speakBackPending}
+              onCheckedChange={onSpeakBackChange}
+            />
+          ) : null}
           <VoiceOptionRow
             id={`${id}-continue-listening`}
             icon={<Repeat2 className="h-4 w-4" />}

@@ -42,6 +42,16 @@ export type AssistantUsageAccounting = {
   sinceCompaction: Required<AssistantUsageBuckets>;
 };
 
+export type HiddenSyntheticInputKind = "hidden-kickoff" | "forge-bootstrap";
+
+export function classifyHiddenSyntheticInput(
+  text: string,
+): HiddenSyntheticInputKind | undefined {
+  if (isHiddenKickoffMessage(text)) return "hidden-kickoff";
+  if (isForgeBootstrapMessage(text)) return "forge-bootstrap";
+  return undefined;
+}
+
 export type RawChatMessage = {
   role: "user" | "assistant" | "system" | "toolResult";
   content: string | ChatContentBlock[];
@@ -82,6 +92,13 @@ export type RawChatMessage = {
   coveredSeqs?: number[];
   /** Client-generated UUID carried in structured metadata (legacy comments remain readable). */
   clientId?: string;
+  /** Delivery receipts carried by hidden synthetic user inputs folded into this
+   *  visible row. They retire durable browser-outbox entries without rendering
+   *  the synthetic input itself. */
+  coveredClientIds?: string[];
+  /** One-shot hidden input kinds represented by this row. A completed input in
+   *  another browser retires an equivalent stale local outbox entry. */
+  coveredHiddenInputs?: HiddenSyntheticInputKind[];
   /** True when the external provider reports that this turn used its native Reply action. */
   replyToMessage?: boolean;
   /**
@@ -484,6 +501,8 @@ export function mapRawChatMessages(raw: Record<string, unknown>[]): RawChatMessa
   // Seqs of hidden/skipped messages awaiting fold onto the next rendered entry,
   // so the load-older pagination floor reflects them (see RawChatMessage.coveredSeqs).
   let carrySeqs: number[] = [];
+  let carryClientIds: string[] = [];
+  let carryHiddenInputs: HiddenSyntheticInputKind[] = [];
   for (const msg of raw) {
     const ocMeta = (msg as Record<string, unknown>).__openclaw as
       | {
@@ -531,14 +550,6 @@ export function mapRawChatMessages(raw: Record<string, unknown>[]): RawChatMessa
                 .map((b) => b.text ?? "")
                 .join("\n")
             : "";
-    if (
-      role === "user" &&
-      rawContentStr &&
-      (isForgeBootstrapMessage(rawContentStr) || isHiddenKickoffMessage(rawContentStr))
-    ) {
-      if (ocSeq != null) carrySeqs.push(ocSeq);
-      continue;
-    }
     const structuredClientId =
       typeof ocMeta?.clientMessageId === "string" && ocMeta.clientMessageId.trim()
         ? ocMeta.clientMessageId.trim()
@@ -546,6 +557,20 @@ export function mapRawChatMessages(raw: Record<string, unknown>[]): RawChatMessa
           ? msg.clientMessageId.trim()
           : undefined;
     const legacyClientIdMatch = rawContentStr.match(/<!-- clientId:([\w-]+) -->/);
+    const clientId = structuredClientId ?? legacyClientIdMatch?.[1];
+    const hiddenInput = role === "user"
+      ? classifyHiddenSyntheticInput(rawContentStr)
+      : undefined;
+    if (
+      role === "user" &&
+      rawContentStr &&
+      hiddenInput
+    ) {
+      if (ocSeq != null) carrySeqs.push(ocSeq);
+      if (clientId) carryClientIds.push(clientId);
+      carryHiddenInputs.push(hiddenInput);
+      continue;
+    }
 
     // Strip markers from legacy transcripts and site-assist context comments
     // so neither reaches display.
@@ -612,6 +637,14 @@ export function mapRawChatMessages(raw: Record<string, unknown>[]): RawChatMessa
     if (carrySeqs.length > 0) {
       entry.coveredSeqs = carrySeqs;
       carrySeqs = [];
+    }
+    if (carryClientIds.length > 0) {
+      entry.coveredClientIds = carryClientIds;
+      carryClientIds = [];
+    }
+    if (carryHiddenInputs.length > 0) {
+      entry.coveredHiddenInputs = carryHiddenInputs;
+      carryHiddenInputs = [];
     }
 
     // Compaction boundary marker -- flag it so the converter routes it to the
@@ -703,7 +736,6 @@ export function mapRawChatMessages(raw: Record<string, unknown>[]): RawChatMessa
 
     // Structured metadata is authoritative; the text parser keeps old
     // transcripts and cached clients compatible during rollout.
-    const clientId = structuredClientId ?? legacyClientIdMatch?.[1];
     if (clientId) {
       entry.clientId = clientId;
     }
@@ -725,9 +757,23 @@ export function mapRawChatMessages(raw: Record<string, unknown>[]): RawChatMessa
   }
   // Trailing hidden/skipped messages with no following rendered entry: fold their
   // seqs onto the last entry so the pagination floor still reflects them.
-  if (carrySeqs.length > 0 && messages.length > 0) {
+  if (
+    messages.length > 0 &&
+    (carrySeqs.length > 0 || carryClientIds.length > 0 || carryHiddenInputs.length > 0)
+  ) {
     const last = messages[messages.length - 1];
-    last.coveredSeqs = [...(last.coveredSeqs ?? []), ...carrySeqs];
+    if (carrySeqs.length > 0) {
+      last.coveredSeqs = [...(last.coveredSeqs ?? []), ...carrySeqs];
+    }
+    if (carryClientIds.length > 0) {
+      last.coveredClientIds = [...(last.coveredClientIds ?? []), ...carryClientIds];
+    }
+    if (carryHiddenInputs.length > 0) {
+      last.coveredHiddenInputs = [
+        ...(last.coveredHiddenInputs ?? []),
+        ...carryHiddenInputs,
+      ];
+    }
   }
   return messages;
 }
