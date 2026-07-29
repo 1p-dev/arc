@@ -6,47 +6,12 @@
  */
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import {
-  createTestContext,
-  teardownTestContext,
-  type TestContext,
-  type Trace,
-} from "openclaw-test";
+import { createTestContext, teardownTestContext, type TestContext } from "openclaw-test";
 import { permanentlyDeleteTestChats } from "./helpers/chat-trash.js";
+import { loadedSkillIndex, waitForSkillLoad } from "./helpers/skill-routing.js";
 
 let ctx: TestContext;
 const createdSessionKeys: string[] = [];
-
-function loadedSkillIndex(trace: Trace, skill: string): number {
-  return trace.events.findIndex(
-    (event) =>
-      event.type === "tool_call" &&
-      event.toolName === "skills_load" &&
-      (event.toolArgs?.skill === skill ||
-        (Array.isArray(event.toolArgs?.skills) && event.toolArgs.skills.includes(skill))),
-  );
-}
-
-async function waitForWorkRouter(timeoutMs = 30_000): Promise<Trace> {
-  const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
-    const trace = ctx.collector.getTrace();
-    if (trace && loadedSkillIndex(trace, "work-router") >= 0) return trace;
-    await new Promise((resolve) => setTimeout(resolve, 250));
-  }
-  const trace = ctx.collector.getTrace();
-  const loadedSkills = trace?.events
-    .filter((event) => event.type === "tool_call" && event.toolName === "skills_load")
-    .flatMap((event) =>
-      Array.isArray(event.toolArgs?.skills)
-        ? event.toolArgs.skills
-        : [event.toolArgs?.skill ?? "(missing skill argument)"],
-    );
-  throw new Error(
-    `work-router was not loaded. Loaded skills: ${JSON.stringify(loadedSkills ?? [])}. ` +
-      `Tool calls: [${trace?.toolCalls.join(", ") ?? ""}]`,
-  );
-}
 
 beforeAll(async () => {
   ctx = await createTestContext();
@@ -84,7 +49,7 @@ describe("work-router recurring-work gate", () => {
         "Do not create or schedule it yet. First tell me what you need to know.",
     );
 
-    const trace = await waitForWorkRouter();
+    const trace = await waitForSkillLoad(ctx.collector, "work-router");
     const workRouterIndex = loadedSkillIndex(trace, "work-router");
     const scheduleRouterIndex = loadedSkillIndex(trace, "schedule-router");
 
