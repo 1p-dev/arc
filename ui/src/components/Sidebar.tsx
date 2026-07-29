@@ -12,7 +12,7 @@ import {
 import { NavLink, useLocation, useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import { OverlayScrollbar } from "@/components/OverlayScrollbar";
-import { Activity, Archive, BarChart3, Bell, Bot, Brain, Briefcase, Bug, Check, CheckSquare, ChevronDown, ChevronLeft, ChevronRight, Clock, Contact, Cpu, FileKey2, FileText, FlaskConical, FolderInput, FolderOpen, GitFork, HardDrive, HelpCircle, Home, KeyRound, LayoutGrid, Loader2, LogOut, Menu, MessageCircle, MessageSquare, MonitorSmartphone, MoonStar, MoreHorizontal, PanelLeft, Pencil, Pin, PlugZap, Search, Server, Settings, Sparkles, SquarePen, Trash2, Users, Webhook, Workflow, Wrench, X, Phone, Zap } from "lucide-react";
+import { Activity, Archive, BarChart3, Bell, Bot, Brain, Briefcase, Bug, Check, CheckSquare, ChevronDown, ChevronLeft, ChevronRight, Clock, Contact, Cpu, FileKey2, FileText, FlaskConical, Folder, FolderInput, FolderMinus, FolderOpen, FolderPlus, GitFork, HardDrive, HelpCircle, Home, KeyRound, LayoutGrid, Loader2, LogOut, Menu, MessageCircle, MessageSquare, MonitorSmartphone, MoonStar, MoreHorizontal, PanelLeft, Pencil, Pin, PlugZap, Search, Server, Settings, Sparkles, SquarePen, Trash2, Users, Webhook, Workflow, Wrench, X, Phone, Zap } from "lucide-react";
 import { useActiveFlowRunCount } from "@/hooks/useFlowRuns";
 import { useActiveSessionKeys } from "@/hooks/useActiveSessionKeys";
 import { useDevMode } from "@/contexts/DevModeContext";
@@ -61,6 +61,9 @@ import { clearAllDeviceTokens } from "@/gateway/device-identity";
 import { useOrchestrationEvents } from "@/gateway/useOrchestrationEvents";
 import { sessionTitle, cleanTitle } from "@/components/session-helpers";
 import { RowActionsContextMenu, RowActionsDropdown, type RowAction } from "@/components/RowActionsMenu";
+import { FolderTree, type FolderTreeHandle } from "@/components/sidebar/FolderTree";
+import { useChatFolders } from "@/hooks/useChatFolders";
+import { useInlineRename } from "@/hooks/useInlineRename";
 import { TrashIconContextMenu } from "@/components/TrashIconContextMenu";
 import {
   SidebarChatSelectionControls,
@@ -499,14 +502,20 @@ function SidebarSelectionCheckbox({
 
 type SessionMenuAction = "select" | "pin" | "unpin" | "rename" | "fork" | "hide" | "delete";
 
-// One action list drives both the hover ⋮ dropdown and the row's right-click menu.
-function sessionRowActions(isPinned: boolean, onAction: (a: SessionMenuAction) => void): RowAction[] {
+// One action list drives both the hover ⋮ dropdown and the row's right-click
+// menu. `folderActions` (move to / remove from a folder) slots in above Delete.
+function sessionRowActions(
+  isPinned: boolean,
+  onAction: (a: SessionMenuAction) => void,
+  folderActions: RowAction[] = [],
+): RowAction[] {
   return [
     { key: "select", label: "Select", icon: CheckSquare, onSelect: () => onAction("select") },
     { key: "pin", label: isPinned ? "Unpin" : "Pin", icon: Pin, separatorBefore: true, onSelect: () => onAction(isPinned ? "unpin" : "pin") },
     { key: "rename", label: "Rename", icon: Pencil, onSelect: () => onAction("rename") },
     { key: "fork", label: "Fork", icon: GitFork, onSelect: () => onAction("fork") },
     { key: "hide", label: "Hide", icon: Archive, onSelect: () => onAction("hide") },
+    ...folderActions,
     { key: "delete", label: "Delete", icon: Trash2, destructive: true, separatorBefore: true, onSelect: () => onAction("delete") },
   ];
 }
@@ -528,6 +537,11 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
   const location = useLocation();
   const { activeSession, continueSession, forkSession, resetChat, selectedAgentId, setSelectedAgentId } = useSession();
   const gw = useContext(GatewayContext);
+  const { settings: chatFolderSettings } = useSiteSettings();
+  // Sidebar chat folders. Server-backed per user, so the layout follows them
+  // across browsers; see useChatFolders.
+  const folders = useChatFolders(chatFolderSettings.userName);
+  const folderTreeRef = useRef<FolderTreeHandle>(null);
   const [unreadOnly, setUnreadOnly] = useState(false);
   const sidebarAgents = useMemo(() => filterSessionBrowsableAgents(agents), [agents]);
 
@@ -670,14 +684,38 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
 
   // Exclude pinned sessions from the recent groups to avoid duplicates
   const unpinnedSessions = useMemo(() => sessions.filter((s) => !effectivePinnedKeys.has(s.key)), [sessions, effectivePinnedKeys]);
-  const groups = useMemo(() => groupByDay(unpinnedSessions), [unpinnedSessions]);
+  // A chat assigned to a folder is drawn under that folder instead of in the day
+  // groups. folderOf returns null for a dangling assignment, so a chat whose
+  // folder is gone falls back into Recent rather than disappearing.
+  const rowsByFolder = useMemo(() => {
+    const map = new Map<string, TaggedSessionRow[]>();
+    for (const s of unpinnedSessions) {
+      const fid = folders.folderOf(s.key);
+      if (!fid) continue;
+      const rows = map.get(fid);
+      if (rows) rows.push(s);
+      else map.set(fid, [s]);
+    }
+    return map;
+  }, [unpinnedSessions, folders]);
+  const unfiledSessions = useMemo(
+    () => unpinnedSessions.filter((s) => !folders.folderOf(s.key)),
+    [unpinnedSessions, folders],
+  );
+  const groups = useMemo(() => groupByDay(unfiledSessions), [unfiledSessions]);
 
   const [pinsExpanded, setPinsExpanded] = useState(false);
   const visiblePins = pinnedSessions.slice(0, pinsExpanded ? PINS_EXPANDED : PINS_COLLAPSED);
   const hasMorePins = pinnedSessions.length > PINS_COLLAPSED;
+  // Visual order: pins, then folders, then the day groups. Foldered rows must
+  // stay in here or multi-select and range selection would skip them.
   const displayedSessions = useMemo(
-    () => [...visiblePins, ...groups.flatMap((group) => group.sessions)],
-    [groups, visiblePins],
+    () => [
+      ...visiblePins,
+      ...folders.folders.flatMap((f) => rowsByFolder.get(f.id) ?? []),
+      ...groups.flatMap((group) => group.sessions),
+    ],
+    [folders.folders, groups, rowsByFolder, visiblePins],
   );
   const displayedSessionsByKey = useMemo(
     () => new Map(displayedSessions.map((session) => [session.key, session])),
@@ -1267,31 +1305,19 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
     });
   };
 
-  // Inline rename state
-  const [renamingKey, setRenamingKey] = useState<string | null>(null);
-  const [renameValue, setRenameValue] = useState("");
-  const renameInputRef = useRef<HTMLInputElement>(null);
-
-  const startRename = (key: string, currentTitle: string) => {
-    setRenamingKey(key);
-    setRenameValue(currentTitle);
-    setTimeout(() => renameInputRef.current?.select(), 50);
-  };
-
-  const confirmRename = () => {
-    const trimmed = renameValue.trim();
-    if (trimmed && renamingKey) {
-      void gw.request("session_index.setTitle", { sessionKey: renamingKey, title: trimmed }).then(() => refetch());
-    }
-    setRenamingKey(null);
-  };
+  // Inline rename. The controller owns the menu-close focus-race guard, so a
+  // rename opened from the row menu can no longer be blurred shut before the
+  // first keystroke lands (it used to commit the unchanged title immediately).
+  const rename = useInlineRename<string>((key, title) => {
+    void gw.request("session_index.setTitle", { sessionKey: key, title }).then(() => refetch());
+  });
 
   const onMenuAction = (action: SessionMenuAction, key: string, isPinned: boolean, title: string) => {
     switch (action) {
       case "select": void beginSelectionMode(key); break;
       case "pin": handlePin(key, title); break;
       case "unpin": handleUnpin(key); break;
-      case "rename": startRename(key, title); break;
+      case "rename": rename.begin(key, title); break;
       case "fork": handleFork(key); break;
       case "hide": handleHide(key); break;
       case "delete": {
@@ -1381,6 +1407,153 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
       {unreadOnly ? "All" : "Unread only"}
     </button>
   );
+
+  // One chat row, shared by the day groups and by the folder tree. `padLeft`
+  // indents a row nested inside a folder; day-group rows pass nothing.
+  const renderChatRow = (s: TaggedSessionRow, padLeft = 0): ReactNode => {
+    const raw = sessionTitle(s) || cleanTitle(s.pinLabel ?? "") || s.key;
+    const title = displayTitle(raw);
+    const isPinned = effectivePinnedKeys.has(s.key);
+    const isActive = s.key.toLowerCase() === activeKey;
+    const isUnread = s.unread && !isActive;
+    const unreadCount = s.unreadAgentCount;
+    const protectedSession = isEngramSession(s.key, s.agentId);
+    const isRunning = activeKeyLookup.has(s.key.toLowerCase());
+    const isSelected = selectedKeys.has(s.key);
+    const selectionDisabled = protectedSession || isRunning;
+    if (rename.editingKey === s.key) {
+      return (
+        <div key={s.key} className="px-3 py-1.5" style={padLeft ? { paddingLeft: padLeft } : undefined}>
+          <input
+            ref={rename.inputRef}
+            value={rename.value}
+            onChange={(e) => rename.setValue(e.target.value)}
+            onKeyDown={rename.onKeyDown}
+            onBlur={rename.onBlur}
+            autoFocus
+            className="w-full text-[13px] bg-sidebar-accent rounded px-2 py-1 outline-none ring-1 ring-primary"
+          />
+        </div>
+      );
+    }
+    const currentFolderId = folders.folderOf(s.key);
+    const folderActions: RowAction[] = [
+      {
+        key: "folder-new",
+        label: "New folder…",
+        icon: FolderPlus,
+        separatorBefore: true,
+        onSelect: () => folderTreeRef.current?.beginNew(s.key),
+      },
+      ...folders.folders
+        .filter((f) => f.id !== currentFolderId)
+        .map((f) => ({
+          key: `folder-${f.id}`,
+          label: f.name,
+          icon: Folder,
+          onSelect: () => folders.assignChat(s.key, f.id),
+        })),
+      ...(currentFolderId
+        ? [{
+            key: "folder-clear",
+            label: "Remove from folder",
+            icon: FolderMinus,
+            onSelect: () => folders.assignChat(s.key, null),
+          }]
+        : []),
+    ];
+    const actions = protectedSession
+      ? []
+      : sessionRowActions(isPinned, (a) => onMenuAction(a, s.key, isPinned, title), folderActions);
+    const contextActions = selectionMode
+      ? (isSelected ? selectionActions : [])
+      : actions;
+    return (
+      <RowActionsContextMenu
+        key={s.key}
+        items={busyKeys.has(s.key) ? [] : contextActions}
+        arrow={selectionMode && isSelected}
+        onOpenChange={(open) => { if (!open) menuClosedAtRef.current = Date.now(); }}
+      >
+      <div
+        className={`group relative rounded-l-full ${SIDEBAR_SELECTION_TRANSITION} ${
+          selectionMode
+            ? selectionDisabled
+              ? "opacity-45"
+              : isSelected
+                ? "bg-primary/10 ring-1 ring-inset ring-primary/30"
+                : "hover:bg-sidebar-accent"
+            : isActive
+              ? "bg-sidebar-primary hover:bg-sidebar-primary/90"
+              : "hover:bg-sidebar-accent has-[[data-state=open]]:bg-sidebar-accent data-[state=open]:bg-sidebar-accent"
+        }`}
+        style={padLeft ? { paddingLeft: padLeft } : undefined}
+      >
+        <button
+          type="button"
+          disabled={selectionMode && selectionDisabled}
+          onClick={(event) => selectionMode ? clickSelection(event, s.key) : openSession(s.key)}
+          onPointerDown={(event) => {
+            if (selectionMode) beginSelectionDrag(event, s.key, isSelected);
+          }}
+          onPointerEnter={(event) => {
+            if (selectionMode) continueSelectionDrag(event, s.key);
+          }}
+          className={`w-full text-left px-2.5 py-1.5 text-sm font-normal flex items-center gap-2.5 min-w-0 ${SIDEBAR_ICON_TRANSITION} ${
+            selectionMode
+              ? `select-none ${selectionDisabled ? "cursor-not-allowed text-muted-foreground" : "cursor-default text-sidebar-foreground"}`
+              : isActive
+                ? "text-sidebar-primary-foreground"
+                : "text-sidebar-foreground"
+          }`}
+          title={selectionMode && isRunning ? `${title} — running` : title}
+          aria-current={!selectionMode && isActive ? "page" : undefined}
+          aria-pressed={selectionMode ? isSelected : undefined}
+        >
+          {/*
+           * Figma history rows show a brand-navy speech bubble
+           * to the LEFT of the title, with the date on the
+           * second line in muted text. The two-line layout
+           * makes the list read as "chat thread with a
+           * timestamp" rather than just a clickable string.
+           */}
+          {selectionMode
+            ? <SidebarSelectionCheckbox selected={isSelected} disabled={selectionDisabled} />
+            : <MessageSquare className={`w-4 h-4 shrink-0 ${SIDEBAR_ICON_TRANSITION} ${isActive || isUnread ? "fill-current" : "fill-transparent"} ${isActive ? "text-sidebar-primary-foreground" : "text-brand-icon"}`} strokeWidth={2} />}
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-1.5 min-w-0">
+              {isPinned && <Pin className={`w-3 h-3 shrink-0 ${SIDEBAR_ICON_TRANSITION} ${isActive ? "text-sidebar-primary-foreground/70" : "text-muted-foreground"}`} />}
+              <span className="min-w-0 flex-1 truncate">{title}</span>
+              <UnreadCountBadge count={isUnread ? unreadCount : 0} />
+            </div>
+          </div>
+        </button>
+        {busyKeys.has(s.key) ? (
+          <span className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-muted-foreground">
+            <Loader2 className="w-3 h-3 animate-spin" />
+          </span>
+        ) : !selectionMode ? (
+          <RowActionsDropdown
+            items={actions}
+            modal={false}
+            side="right"
+            align="end"
+            arrow
+            contentClassName="min-w-[140px]"
+            trigger={
+              <button
+                onClick={(e) => e.stopPropagation()}
+                className={`absolute right-0 top-0 bottom-0 flex items-center pl-5 pr-1.5 opacity-0 group-hover:opacity-100 data-[state=open]:opacity-100 transition-opacity focus:outline-none bg-gradient-to-r from-transparent to-40% ${isActive ? "to-sidebar-primary text-sidebar-primary-foreground/80 hover:text-sidebar-primary-foreground data-[state=open]:text-sidebar-primary-foreground [&>span]:hover:bg-white/20 [&[data-state=open]>span]:bg-white/20" : "to-sidebar-accent text-muted-foreground hover:text-foreground data-[state=open]:text-foreground [&>span]:hover:bg-white [&[data-state=open]>span]:bg-white"}`}
+              >
+                <span className="rounded-full p-0.5"><MoreHorizontal className="w-3.5 h-3.5" /></span>
+              </button>
+            }
+          />
+        ) : null}
+      </div>
+      </RowActionsContextMenu>
+    );
+  };
 
   return (
     <div className="relative flex-1 min-h-0 flex flex-col">
@@ -1498,15 +1671,16 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
               const isRunning = activeKeyLookup.has(s.key.toLowerCase());
               const isSelected = selectedKeys.has(s.key);
               const selectionDisabled = protectedSession || isRunning;
-              if (renamingKey === s.key) {
+              if (rename.editingKey === s.key) {
                 return (
                   <div key={s.key} className="px-3 py-1.5">
                     <input
-                      ref={renameInputRef}
-                      value={renameValue}
-                      onChange={(e) => setRenameValue(e.target.value)}
-                      onKeyDown={(e) => { if (e.key === "Enter") confirmRename(); if (e.key === "Escape") setRenamingKey(null); }}
-                      onBlur={confirmRename}
+                      ref={rename.inputRef}
+                      value={rename.value}
+                      onChange={(e) => rename.setValue(e.target.value)}
+                      onKeyDown={rename.onKeyDown}
+                      onBlur={rename.onBlur}
+                      autoFocus
                       className="w-full text-[13px] bg-sidebar-accent rounded px-2 py-1 outline-none ring-1 ring-primary"
                     />
                   </div>
@@ -1592,6 +1766,32 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
           </div>
         </>
       )}
+      {/* Folders. Chats assigned to a folder are drawn here instead of in the
+          day groups below; the header stays visible with no folders so there is
+          always somewhere to create the first one. */}
+      {!selectionMode && (
+        <>
+          <div className="flex items-center gap-2 px-2 pt-2 pb-0.5">
+            <span className="text-[11px] font-medium text-muted-foreground uppercase tracking-wider whitespace-nowrap">Folders</span>
+            <div className="h-px flex-1 bg-sidebar-border" />
+            <button
+              type="button"
+              onClick={() => folderTreeRef.current?.beginNew()}
+              aria-label="New folder"
+              title="New folder"
+              className="text-muted-foreground/50 hover:text-foreground transition-colors p-0.5"
+            >
+              <FolderPlus className="w-3.5 h-3.5" />
+            </button>
+          </div>
+          <FolderTree
+            ref={folderTreeRef}
+            folders={folders}
+            rowsByFolder={rowsByFolder}
+            renderChatRow={renderChatRow}
+          />
+        </>
+      )}
       {/* Recent chats grouped by day. While a cold scope's first fetch is in
           flight the list is legitimately empty -- keep the area blank rather
           than flashing "No chats yet" before the rows land. */}
@@ -1618,120 +1818,7 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
               {gi === 0 && unreadToggle}
             </div>
             <div className="space-y-0.5">
-              {group.sessions.map((s) => {
-                const raw = sessionTitle(s) || cleanTitle(s.pinLabel ?? "") || s.key;
-                const title = displayTitle(raw);
-                const isPinned = effectivePinnedKeys.has(s.key);
-                const isActive = s.key.toLowerCase() === activeKey;
-                const isUnread = s.unread && !isActive;
-                const unreadCount = s.unreadAgentCount;
-                const protectedSession = isEngramSession(s.key, s.agentId);
-                const isRunning = activeKeyLookup.has(s.key.toLowerCase());
-                const isSelected = selectedKeys.has(s.key);
-                const selectionDisabled = protectedSession || isRunning;
-                if (renamingKey === s.key) {
-                  return (
-                    <div key={s.key} className="px-3 py-1.5">
-                      <input
-                        ref={renameInputRef}
-                        value={renameValue}
-                        onChange={(e) => setRenameValue(e.target.value)}
-                        onKeyDown={(e) => { if (e.key === "Enter") confirmRename(); if (e.key === "Escape") setRenamingKey(null); }}
-                        onBlur={confirmRename}
-                        className="w-full text-[13px] bg-sidebar-accent rounded px-2 py-1 outline-none ring-1 ring-primary"
-                      />
-                    </div>
-                  );
-                }
-                const actions = protectedSession
-                  ? []
-                  : sessionRowActions(isPinned, (a) => onMenuAction(a, s.key, isPinned, title));
-                const contextActions = selectionMode
-                  ? (isSelected ? selectionActions : [])
-                  : actions;
-                return (
-                  <RowActionsContextMenu
-                    key={s.key}
-                    items={busyKeys.has(s.key) ? [] : contextActions}
-                    arrow={selectionMode && isSelected}
-                    onOpenChange={(open) => { if (!open) menuClosedAtRef.current = Date.now(); }}
-                  >
-                  <div className={`group relative rounded-l-full ${SIDEBAR_SELECTION_TRANSITION} ${
-                    selectionMode
-                      ? selectionDisabled
-                        ? "opacity-45"
-                        : isSelected
-                          ? "bg-primary/10 ring-1 ring-inset ring-primary/30"
-                          : "hover:bg-sidebar-accent"
-                      : isActive
-                        ? "bg-sidebar-primary hover:bg-sidebar-primary/90"
-                        : "hover:bg-sidebar-accent has-[[data-state=open]]:bg-sidebar-accent data-[state=open]:bg-sidebar-accent"
-                  }`}>
-                    <button
-                      type="button"
-                      disabled={selectionMode && selectionDisabled}
-                      onClick={(event) => selectionMode ? clickSelection(event, s.key) : openSession(s.key)}
-                      onPointerDown={(event) => {
-                        if (selectionMode) beginSelectionDrag(event, s.key, isSelected);
-                      }}
-                      onPointerEnter={(event) => {
-                        if (selectionMode) continueSelectionDrag(event, s.key);
-                      }}
-                      className={`w-full text-left px-2.5 py-1.5 text-sm font-normal flex items-center gap-2.5 min-w-0 ${SIDEBAR_ICON_TRANSITION} ${
-                        selectionMode
-                          ? `select-none ${selectionDisabled ? "cursor-not-allowed text-muted-foreground" : "cursor-default text-sidebar-foreground"}`
-                          : isActive
-                            ? "text-sidebar-primary-foreground"
-                            : "text-sidebar-foreground"
-                      }`}
-                      title={selectionMode && isRunning ? `${title} — running` : title}
-                      aria-current={!selectionMode && isActive ? "page" : undefined}
-                      aria-pressed={selectionMode ? isSelected : undefined}
-                    >
-                      {/*
-                       * Figma history rows show a brand-navy speech bubble
-                       * to the LEFT of the title, with the date on the
-                       * second line in muted text. The two-line layout
-                       * makes the list read as "chat thread with a
-                       * timestamp" rather than just a clickable string.
-                       */}
-                      {selectionMode
-                        ? <SidebarSelectionCheckbox selected={isSelected} disabled={selectionDisabled} />
-                        : <MessageSquare className={`w-4 h-4 shrink-0 ${SIDEBAR_ICON_TRANSITION} ${isActive || isUnread ? "fill-current" : "fill-transparent"} ${isActive ? "text-sidebar-primary-foreground" : "text-brand-icon"}`} strokeWidth={2} />}
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-1.5 min-w-0">
-                          {isPinned && <Pin className={`w-3 h-3 shrink-0 ${SIDEBAR_ICON_TRANSITION} ${isActive ? "text-sidebar-primary-foreground/70" : "text-muted-foreground"}`} />}
-                          <span className="min-w-0 flex-1 truncate">{title}</span>
-                          <UnreadCountBadge count={isUnread ? unreadCount : 0} />
-                        </div>
-                      </div>
-                    </button>
-                    {busyKeys.has(s.key) ? (
-                      <span className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-muted-foreground">
-                        <Loader2 className="w-3 h-3 animate-spin" />
-                      </span>
-                    ) : !selectionMode ? (
-                      <RowActionsDropdown
-                        items={actions}
-                        modal={false}
-                        side="right"
-                        align="end"
-                        arrow
-                        contentClassName="min-w-[140px]"
-                        trigger={
-                          <button
-                            onClick={(e) => e.stopPropagation()}
-                            className={`absolute right-0 top-0 bottom-0 flex items-center pl-5 pr-1.5 opacity-0 group-hover:opacity-100 data-[state=open]:opacity-100 transition-opacity focus:outline-none bg-gradient-to-r from-transparent to-40% ${isActive ? "to-sidebar-primary text-sidebar-primary-foreground/80 hover:text-sidebar-primary-foreground data-[state=open]:text-sidebar-primary-foreground [&>span]:hover:bg-white/20 [&[data-state=open]>span]:bg-white/20" : "to-sidebar-accent text-muted-foreground hover:text-foreground data-[state=open]:text-foreground [&>span]:hover:bg-white [&[data-state=open]>span]:bg-white"}`}
-                          >
-                            <span className="rounded-full p-0.5"><MoreHorizontal className="w-3.5 h-3.5" /></span>
-                          </button>
-                        }
-                      />
-                    ) : null}
-                  </div>
-                  </RowActionsContextMenu>
-                );
-              })}
+              {group.sessions.map((s) => renderChatRow(s))}
             </div>
           </div>
         ))

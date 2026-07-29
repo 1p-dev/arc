@@ -86,6 +86,10 @@ export function RowActionsContextMenu({
       <ContextMenuContent
         arrow={arrow}
         className="w-44"
+        // An action that opens an inline editor (Rename) mounts an input that
+        // takes focus; without this the closing menu restores focus to the
+        // trigger a moment later, blurring that input and committing it empty.
+        onCloseAutoFocus={(e) => e.preventDefault()}
       >
         {items.map((action) => (
           <Fragment key={action.key}>
@@ -163,7 +167,15 @@ export function RowActionsDropdown({
           </button>
         )}
       </DropdownMenuTrigger>
-      <DropdownMenuContent align={align} side={side} arrow={arrow} className={contentClassName ?? "w-44"}>
+      <DropdownMenuContent
+        align={align}
+        side={side}
+        arrow={arrow}
+        className={contentClassName ?? "w-44"}
+        // See RowActionsContextMenu: keep the closing menu from stealing focus
+        // back off an inline editor the action just opened.
+        onCloseAutoFocus={(e) => e.preventDefault()}
+      >
         {items.map((action) => (
           <Fragment key={action.key}>
             {action.separatorBefore && <DropdownMenuSeparator />}

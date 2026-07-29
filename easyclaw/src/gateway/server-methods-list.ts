@@ -18,6 +18,8 @@ const BASE_METHODS = [
   "tts.disable",
   "tts.convert",
   "tts.setProvider",
+  "ui.prefs.get",
+  "ui.prefs.set",
   "config.get",
   "config.set",
   "config.apply",
