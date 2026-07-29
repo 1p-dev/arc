@@ -62,16 +62,13 @@ describe("ToastCard", () => {
     });
   });
 
-  it("dismisses a closeable standard toast when its surface is clicked", async () => {
+  it("dismisses an ordinary standard toast when its surface is clicked", async () => {
     render(<Toaster />);
     act(() => {
-      toast.warning("Gateway restarted", {
-        closeButton: true,
-        duration: Number.POSITIVE_INFINITY,
-      });
+      toast.success("Settings saved");
     });
 
-    const title = await screen.findByText("Gateway restarted");
+    const title = await screen.findByText("Settings saved");
     const toastElement = title.closest("[data-sonner-toast]");
     expect(toastElement).not.toBeNull();
     expect(toastElement?.querySelector("[data-close-button]")).not.toBeNull();
@@ -79,5 +76,26 @@ describe("ToastCard", () => {
     fireEvent.click(title);
 
     await waitFor(() => expect(toastElement).toHaveAttribute("data-removed", "true"));
+  });
+
+  it("keeps a non-dismissible toast open when its surface is clicked", async () => {
+    render(<Toaster />);
+    act(() => {
+      toast.warning("Reconnecting", {
+        duration: Number.POSITIVE_INFINITY,
+        dismissible: false,
+      });
+    });
+
+    const title = await screen.findByText("Reconnecting");
+    const toastElement = title.closest("[data-sonner-toast]");
+    expect(toastElement).toHaveAttribute("data-dismissible", "false");
+
+    fireEvent.click(title);
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+
+    expect(toastElement).not.toHaveAttribute("data-removed", "true");
   });
 });

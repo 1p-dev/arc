@@ -148,6 +148,7 @@ function dismissCloseableToastFromSurface(event: MouseEvent<HTMLDivElement>): vo
   }
 
   const toastElement = target.closest("[data-sonner-toast]");
+  if (toastElement?.getAttribute("data-dismissible") === "false") return;
   toastElement?.querySelector<HTMLButtonElement>("[data-close-button]")?.click();
 }
 
@@ -163,6 +164,9 @@ const Toaster = ({ ...props }: ToasterProps) => {
         expand
         // Top-right keeps notifications clear of the composer and chat controls.
         position="top-right"
+        // Sonner's close control is also the stable dismissal boundary used by
+        // surface clicks. Non-dismissible and loading toasts keep it hidden.
+        closeButton
         className="toaster group"
         toastOptions={{
           classNames: {
@@ -170,7 +174,7 @@ const Toaster = ({ ...props }: ToasterProps) => {
               "group toast group-[.toaster]:rounded-lg group-[.toaster]:border group-[.toaster]:border-border group-[.toaster]:bg-background group-[.toaster]:text-foreground group-[.toaster]:shadow-lg group-[.toaster]:shadow-black/10 dark:group-[.toaster]:shadow-black/30",
             description: "group-[.toast]:text-muted-foreground",
             closeButton:
-              "group-[.toast]:border-border group-[.toast]:bg-background group-[.toast]:text-muted-foreground group-[.toast]:shadow-sm",
+              "group-data-[dismissible=false]:hidden group-data-[type=loading]:hidden group-[.toast]:border-border group-[.toast]:bg-background group-[.toast]:text-muted-foreground group-[.toast]:shadow-sm",
             actionButton:
               "group-[.toast]:rounded-md group-[.toast]:bg-primary group-[.toast]:text-primary-foreground",
             cancelButton:
