@@ -1,7 +1,7 @@
 // The chat composer: pending-attachment thumbnails, the send/queue button,
 // attach + voice controls, draft persistence, and the composer form itself.
 
-import { memo, useCallback, useContext, useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent, type MutableRefObject, type ReactNode } from "react";
+import { memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent, type MutableRefObject, type ReactNode } from "react";
 import { ArrowUp, Camera, ClipboardList, FileText, Loader2, Mic, MoreVertical, Paperclip, PencilLine, Phone, Speech, Square, X } from "lucide-react";
 import { toast } from "sonner";
 import { ComposerPrimitive, AttachmentPrimitive } from "@assistant-ui/react";
@@ -554,7 +554,9 @@ const ComposerDraftPersister = ({
     schedulerRef.current = createComposerDraftScheduler(() => persistLatestRef.current());
   }
 
-  useEffect(() => {
+  // The composer is visible while transcript history settles, so restore the
+  // session-bound draft before paint rather than flashing an empty input.
+  useLayoutEffect(() => {
     if (restoredRef.current) return;
     restoredRef.current = true;
     const saved = readComposerDraft(draftId) ?? "";

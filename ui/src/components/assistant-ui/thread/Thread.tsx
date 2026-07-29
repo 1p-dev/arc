@@ -565,9 +565,10 @@ const Thread = ({
     !!historyLoading ||
     isLoadingHistory ||
     (messageCount === 0 && loadedHistoryMessageCount > 0);
-  // Keep an opened chat blank while history hands off into the hidden settling
-  // thread. The boolean remains true across that handoff, so the shared loader
-  // has one continuous delay rather than restarting when messages arrive.
+  // Keep an opened transcript blank while history hands off into the hidden
+  // settling thread. The composer remains available below it. The boolean
+  // stays true across the handoff, so the shared loader has one continuous
+  // delay rather than restarting when messages arrive.
   const openedChatPending =
     Boolean(voiceSessionKey) &&
     !centered &&
@@ -930,12 +931,6 @@ const Thread = ({
           {topLeft}
         </div>
       )}
-      {openedChatPending && (
-        <OpenedChatLoadingState
-          overlay
-          startedAt={historyLoadingStartedAt}
-        />
-      )}
       {loadingOlder && (
         <div className="pointer-events-none absolute inset-x-0 top-3 z-[5] flex justify-center animate-[fade-in-soft_150ms_ease-out_300ms_both]" aria-hidden>
           <span className="flex items-center gap-2 rounded-full border border-border bg-background/90 px-3 py-1.5 shadow-sm">
@@ -944,7 +939,16 @@ const Thread = ({
           </span>
         </div>
       )}
-      <div className={cn("relative flex min-h-0 min-w-0 flex-col", !centered && "flex-1")}>
+      <div
+        data-chat-transcript-region
+        className={cn("relative flex min-h-0 min-w-0 flex-col", !centered && "flex-1")}
+      >
+        {openedChatPending && (
+          <OpenedChatLoadingState
+            overlay
+            startedAt={historyLoadingStartedAt}
+          />
+        )}
         <ThreadPrimitive.Viewport
           ref={viewportRef}
           className={cn(
@@ -991,7 +995,7 @@ const Thread = ({
             welcomeMessage ?? emptySessionHint
           )}
         </ThreadPrimitive.Empty>
-        <div ref={contentRef} className={cn("space-y-4 w-full min-w-0", (compact || squeezed) ? "" : "max-w-[720px] mx-auto", centered ? "hidden" : (threadRevealed ? "chat-thread-reveal" : "opacity-0"))}>
+        <div ref={contentRef} className={cn("space-y-4 w-full min-w-0", (compact || squeezed) ? "" : "max-w-[720px] mx-auto", centered ? "hidden" : (threadRevealed ? "chat-thread-reveal" : "invisible opacity-0"))}>
 
         <LoadOlderSentinel loadOlder={anchoredLoadOlder} rootRef={viewportRef} enabled={hasOlder && sentinelArmed} />
         <ThreadPrimitive.Messages
