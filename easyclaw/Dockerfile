@@ -63,6 +63,7 @@ WORKDIR /app
 
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml .npmrc ./
 COPY patches ./patches
+COPY scripts/apply-pi-coding-agent-patch.mjs scripts/patch-pi-ai-oauth-urls.mjs ./scripts/
 
 COPY --from=ext-deps /out/ ./extensions/
 

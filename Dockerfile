@@ -98,6 +98,7 @@ WORKDIR /app
 
 COPY easyclaw/package.json easyclaw/pnpm-lock.yaml easyclaw/pnpm-workspace.yaml easyclaw/.npmrc ./
 COPY easyclaw/patches ./patches
+COPY easyclaw/scripts/apply-pi-coding-agent-patch.mjs easyclaw/scripts/patch-pi-ai-oauth-urls.mjs ./scripts/
 
 COPY --from=ext-deps /out/ ./extensions/
 

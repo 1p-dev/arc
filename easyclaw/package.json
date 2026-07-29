@@ -20,6 +20,8 @@
     "README.md",
     "assets/",
     "dist/",
+    "patches/@earendil-works__pi-coding-agent@0.82.0.patch",
+    "scripts/apply-pi-coding-agent-patch.mjs",
     "scripts/patch-pi-ai-oauth-urls.mjs"
   ],
   "type": "module",
@@ -681,7 +683,7 @@
     "plugin-sdk:check-exports": "node scripts/sync-plugin-sdk-exports.mjs --check",
     "plugin-sdk:sync-exports": "node scripts/sync-plugin-sdk-exports.mjs",
     "plugins:sync": "node --import tsx scripts/sync-plugin-versions.ts",
-    "postinstall": "node scripts/patch-pi-ai-oauth-urls.mjs || true",
+    "postinstall": "node scripts/apply-pi-coding-agent-patch.mjs && node scripts/patch-pi-ai-oauth-urls.mjs",
     "prepack": "pnpm build",
     "prepare": "command -v git >/dev/null 2>&1 && git rev-parse --is-inside-work-tree >/dev/null 2>&1 && git config core.hooksPath git-hooks || exit 0",
     "protocol:check": "pnpm protocol:gen && git diff --exit-code -- dist/protocol.schema.json",

@@ -28,6 +28,9 @@ const requiredPathGroups = [
   "dist/build-info.json",
   "dist/channel-catalog.json",
   "dist/control-ui/index.html",
+  "patches/@earendil-works__pi-coding-agent@0.82.0.patch", // pii-ok: scoped package path
+  "scripts/apply-pi-coding-agent-patch.mjs",
+  "scripts/patch-pi-ai-oauth-urls.mjs",
 ];
 const forbiddenPrefixes = ["dist-runtime/", "dist/OpenClaw.app/"];
 // 2026.3.12 ballooned to ~213.6 MiB unpacked and correlated with low-memory
