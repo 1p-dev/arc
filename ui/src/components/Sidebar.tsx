@@ -2885,9 +2885,14 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
               data-push-header
               className={`sticky ${selectionMode ? "top-11" : "top-0"} z-10 flex items-center gap-2 px-2 pt-2 pb-0.5 bg-sidebar [&>*]:opacity-[var(--push-fade,1)]`}
             >
-              <span className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+              <button
+                type="button"
+                aria-expanded={!folders.foldersHidden}
+                onClick={() => folders.setFoldersHidden(!folders.foldersHidden)}
+                className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground whitespace-nowrap hover:text-foreground transition-colors"
+              >
                 Folders
-              </span>
+              </button>
               <div className="h-px flex-1 bg-sidebar-border" aria-hidden="true" />
               <button
                 type="button"
