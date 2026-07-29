@@ -100,24 +100,35 @@ let releaseHandler: AgentExecVaultReleaseHandler | undefined;
 
 const EASY_VAULT_COMMAND_PATTERN =
   /(?:^|[\s;&|()])['"]?(?:\/usr\/local\/bin\/)?easy-vault['"]?(?=$|[\s;&|()])/u;
-const VAULT_COMMAND_REF_PATTERN = /vault:\{([^{}\0\r\n]{1,200})\}/gu;
+const VAULT_COMMAND_REF_PATTERN = /vault:\{([^{}\r\n]{1,200})\}/gu;
+
+/** Find literal Vault reference occurrences without deciding which command owns them. */
+export function findVaultReferenceOccurrences(input: string): string[] {
+  const refs: string[] = [];
+  for (const match of input.matchAll(VAULT_COMMAND_REF_PATTERN)) {
+    const itemId = match[1]?.trim();
+    if (itemId && !itemId.includes("\u0000")) {
+      refs.push(itemId);
+    }
+  }
+  return refs;
+}
 
 /** Find immutable refs only when the command explicitly uses easy-vault. */
 export function findVaultCommandRefs(command: string): string[] {
-  if (!EASY_VAULT_COMMAND_PATTERN.test(command)) return [];
-  const refs = new Set<string>();
-  for (const match of command.matchAll(VAULT_COMMAND_REF_PATTERN)) {
-    const itemId = match[1]?.trim();
-    if (itemId) refs.add(itemId);
+  if (!EASY_VAULT_COMMAND_PATTERN.test(command)) {
+    return [];
   }
-  return [...refs];
+  return [...new Set(findVaultReferenceOccurrences(command))];
 }
 
 /** Register the trusted in-process bridge that opens broker sessions for exec. */
 export function registerAgentExecVaultUseHandler(next: AgentExecVaultUseHandler): () => void {
   handler = next;
   return () => {
-    if (handler === next) handler = undefined;
+    if (handler === next) {
+      handler = undefined;
+    }
   };
 }
 
@@ -126,7 +137,9 @@ export function registerAgentExecVaultReferenceUseHandler(
 ): () => void {
   referenceHandler = next;
   return () => {
-    if (referenceHandler === next) referenceHandler = undefined;
+    if (referenceHandler === next) {
+      referenceHandler = undefined;
+    }
   };
 }
 
@@ -135,14 +148,18 @@ export function registerAgentExecVaultConnectionHandler(
 ): () => void {
   connectionHandler = next;
   return () => {
-    if (connectionHandler === next) connectionHandler = undefined;
+    if (connectionHandler === next) {
+      connectionHandler = undefined;
+    }
   };
 }
 
 export function registerAgentExecVaultImportHandler(next: AgentExecVaultImportHandler): () => void {
   importHandler = next;
   return () => {
-    if (importHandler === next) importHandler = undefined;
+    if (importHandler === next) {
+      importHandler = undefined;
+    }
   };
 }
 
@@ -151,7 +168,9 @@ export function registerAgentExecVaultReleaseHandler(
 ): () => void {
   releaseHandler = next;
   return () => {
-    if (releaseHandler === next) releaseHandler = undefined;
+    if (releaseHandler === next) {
+      releaseHandler = undefined;
+    }
   };
 }
 

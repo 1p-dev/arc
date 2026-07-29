@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   findVaultCommandRefs,
+  findVaultReferenceOccurrences,
   prepareAgentExecVaultConnection,
   prepareAgentExecVaultImport,
   prepareAgentExecVaultReferenceUse,
@@ -107,6 +108,12 @@ describe("agent exec vault-use bridge", () => {
       ),
     ).toEqual(["item-1", "item-2"]);
     expect(findVaultCommandRefs("printf '%s' 'vault:{item-1}'")).toEqual([]);
+  });
+
+  it("preserves duplicate reference occurrences for command-shape validation", () => {
+    expect(
+      findVaultReferenceOccurrences("easy-vault tool vault:{item-1}; printf '%s' vault:{item-1}"),
+    ).toEqual(["item-1", "item-1"]);
   });
 
   it("prepares command references through a separate trusted bridge", async () => {

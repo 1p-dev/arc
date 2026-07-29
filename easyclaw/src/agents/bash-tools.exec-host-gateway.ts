@@ -10,7 +10,6 @@ import {
   resolveApprovalAuditCandidatePath,
   requiresExecApproval,
   resolveAllowAlwaysPatterns,
-  splitCommandChainWithOperators,
 } from "../infra/exec-approvals.js";
 import {
   describeInterpreterInlineEval,
@@ -19,6 +18,7 @@ import {
 import { detectCommandObfuscation } from "../infra/exec-obfuscation-detect.js";
 import type { SafeBinProfile } from "../infra/exec-safe-bin-policy.js";
 import { logInfo } from "../logger.js";
+import { findVaultReferenceOccurrences } from "../vault/agent-exec-use.js";
 import { markBackgrounded, tail } from "./bash-process-registry.js";
 import {
   buildExecApprovalRequesterContext,
@@ -88,18 +88,29 @@ export type ProcessGatewayAllowlistResult = {
   pendingResult?: AgentToolResult<ExecToolDetails>;
 };
 
-function isDirectEasyVaultReferenceCommand(
+function isEasyVaultExecutable(executable: string | undefined): boolean {
+  return executable === "easy-vault" || executable === "/usr/local/bin/easy-vault";
+}
+
+function isAnalyzableEasyVaultReferenceCommand(
   params: ProcessGatewayAllowlistParams,
   segments: ReturnType<typeof analyzeShellCommand>["segments"],
 ): boolean {
-  if (!params.vaultReferenceUse || segments.length !== 1) {
+  if (!params.vaultReferenceUse || segments.length === 0) {
     return false;
   }
-  if (splitCommandChainWithOperators(params.command)) {
+  const commandReferenceCount = findVaultReferenceOccurrences(params.command).length;
+  if (commandReferenceCount === 0) {
     return false;
   }
-  const executable = segments[0]?.argv[0];
-  return executable === "easy-vault" || executable === "/usr/local/bin/easy-vault";
+  const mediatedReferenceCount = segments.reduce(
+    (count, segment) =>
+      isEasyVaultExecutable(segment.argv[0])
+        ? count + findVaultReferenceOccurrences(segment.raw).length
+        : count,
+    0,
+  );
+  return mediatedReferenceCount === commandReferenceCount;
 }
 
 export async function processGatewayAllowlist(
@@ -127,8 +138,10 @@ export async function processGatewayAllowlist(
     hostSecurity === "allowlist" && analysisOk ? allowlistEval.allowlistSatisfied : false;
   // Allowlist analysis deliberately rejects any line continuation, including one
   // inside an opaque, quoted `sh -c` argument. Re-analyze only the shell shape so
-  // a direct easy-vault wrapper can still be identified without accepting a
-  // top-level chain, pipeline, redirect, malformed quote, or heredoc silently.
+  // an easy-vault wrapper can still be identified. Classification below accepts
+  // analysable chains and pipelines only when every literal ref belongs to a
+  // parsed easy-vault segment; redirects, malformed quotes and heredocs remain
+  // subject to the explicit guards.
   const shellShapeAnalysis = analysisOk
     ? null
     : analyzeShellCommand({
@@ -144,16 +157,19 @@ export async function processGatewayAllowlist(
     : shellShapeAnalysis?.ok
       ? shellShapeAnalysis.segments
       : [];
-  const directVaultReferenceCommand = isDirectEasyVaultReferenceCommand(params, securitySegments);
+  const vaultReferenceCommand = isAnalyzableEasyVaultReferenceCommand(params, securitySegments);
+  if (params.vaultReferenceUse === true && !vaultReferenceCommand) {
+    throw new Error(
+      "exec denied: every Vault reference must be inside a parsed easy-vault command. Analysable chains and pipelines are supported, but references in sibling commands or unparseable shell shapes are not.",
+    );
+  }
   // All mediated forms fail closed before process spawn. Immutable refs and
   // connected-tool refs are checked by the trusted bridge, while structured
   // bindings are opened and registered with the destination-scoped broker.
   // Their Vault access replaces generic command approval, but the explicit
   // heredoc, inline-eval and obfuscation guards below still apply.
   const vaultMediatedCommand =
-    directVaultReferenceCommand ||
-    params.vaultBindingUse === true ||
-    params.vaultConnectionUse === true;
+    vaultReferenceCommand || params.vaultBindingUse === true || params.vaultConnectionUse === true;
   const inlineEvalHit =
     params.strictInlineEval === true
       ? (securitySegments
@@ -204,9 +220,8 @@ export async function processGatewayAllowlist(
   );
   const requiresHeredocApproval =
     hostSecurity === "allowlist" &&
-    analysisOk &&
-    (allowlistSatisfied || vaultMediatedCommand) &&
-    hasHeredocSegment;
+    hasHeredocSegment &&
+    (vaultMediatedCommand || (analysisOk && allowlistSatisfied));
   const requiresInlineEvalApproval = inlineEvalHit !== null;
   const requiresAsk =
     (!vaultMediatedCommand &&
@@ -231,7 +246,7 @@ export async function processGatewayAllowlist(
     params.vaultConnectionUse === true;
   if (requiresAsk && params.waitForApproval && vaultProtectedCommandRequested) {
     throw new Error(
-      "exec denied: this Vault-backed command shape needs a separate command approval that is not available in this execution path. Put the complete secret-using flow inside one direct easy-vault sh -c command, or run surrounding commands separately.",
+      "exec denied: this Vault-backed command shape needs a separate command approval that is not available in this execution path. Avoid heredocs, strict inline evaluation and obfuscation; keep each Vault reference inside an easy-vault command.",
     );
   }
 

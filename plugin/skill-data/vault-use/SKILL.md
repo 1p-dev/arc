@@ -37,7 +37,7 @@ Use this workflow whenever an agent-controlled process needs secret-backed autho
 
 The protected child keeps interactive terminal behaviour, signals and exit status. It runs under the agent's private, durable runtime HOME rather than the gateway's shared HOME, so caches and setup performed by a vault-backed command persist, but unrelated CLI logins or config from the ordinary exec identity are not inherited. Keep non-secret portable config in the workspace or initialise it inside the same protected flow.
 
-Top-level chains, pipelines, heredocs or obfuscation around a Vault-backed launch require a separate generic command approval that this path does not provide. Easy fails these shapes immediately. Put the complete flow inside one quoted `easy-vault sh -c '...'` command or run non-secret surrounding steps separately.
+Analysable top-level chains and pipelines are supported when every `vault:{...}` reference remains inside its own `easy-vault` command segment. Heredocs, redirects, malformed shell, strict inline evaluation and obfuscation still fail immediately; simplify the shape or put the complete flow inside one quoted `easy-vault sh -c '...'` command.
 
 Local vault authority never crosses an SSH hop and is unavailable to commands running on a remote Linux or Windows host. Those commands continue without local credentials; remote secret use needs a separately trusted remote broker.
 
