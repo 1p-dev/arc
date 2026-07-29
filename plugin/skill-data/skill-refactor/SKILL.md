@@ -92,8 +92,8 @@ After:
     SKILL.md           (extracted from sources A-B; tier: deferred)
 
 **Inbound references that need updating:**
-- plugin/skills/work-router/SKILL.md:78  (mentions <name>)
-- plugin/skills/nano-loop/SKILL.md:85    (mentions <name>)
+- `work-router` at line 78 (mentions <name>)
+- `nano-loop` at line 85 (mentions <name>)
 
 **What the router/parent retains:**
 - Cross-cutting rules: <list>

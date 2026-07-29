@@ -15,7 +15,7 @@ disable-model-invocation: true
 ```jsonc
 {
   "skills": {
-    "allowBundled": ["nano-loop", "work-router"],     // optional: restricts bundled skills
+    "allowBundled": ["nano-loop", "nano-common-router"], // optional: restricts bundled skills
     "load": {
       "extraDirs": ["/abs/path/to/extra/skills"],     // additional skill folders
       "watch": true,                                  // hot-reload on file changes

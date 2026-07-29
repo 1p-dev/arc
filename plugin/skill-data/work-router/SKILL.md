@@ -1,11 +1,12 @@
 ---
 name: work-router
-description: "Decides how any piece of work gets done: answer inline, do it yourself, schedule a recurring task, create a job, run/author a flow, or upgrade an existing process. The single entry point for all work routing."
+description: "Detailed execution-shape classifier for choosing between focused inline work, one delegated slice, a scheduled task, a coordinated background job, or a reusable auditable flow. Load after the nano layer detects recurring, repeatable, stateful, approval-based, multi-part, multi-agent, background, or otherwise ambiguous work."
 metadata:
   openclaw:
     emoji: "\U0001F6E4"
     always: false
-tier: core
+parent: nano-common-router
+tier: deferred
 tags: [routing, orchestration, triage, jobs, flows, planning]
 disable-model-invocation: true
 ---
@@ -14,19 +15,19 @@ disable-model-invocation: true
 
 ## Objective
 
-You have been asked to do something. Your job right now is to **pick the right execution mechanism** before you start working. The platform has multiple ways to get things done -- answering directly, working inline, scheduling a simple recurring task, coordinating a job across agents, or running a strict auditable flow -- and each one exists for a reason. Choosing wrong wastes tokens and time (over-orchestrating a quick fix) or delivers poor results (under-orchestrating a complex project). Choosing right means the work gets done at the right level of structure, tracking, and cost for what it actually needs.
+The always-on nano layer has identified a request whose execution shape needs a deliberate choice. Your job now is to choose between focused inline work, a delegated slice, a scheduled task, a coordinated background job, or a strict auditable flow.
 
-This skill is the single decision point. Every work request passes through here. It checks for existing processes, classifies the work into the right tier, links you to the detailed execution skill for that tier, and tells you when to consult the operator before proceeding.
+This is the detailed reference after that initial gate. Routine questions and focused one-off work do not pass through it. They go directly to the relevant domain router and are handled there. Use this skill when repeatability, state, approvals, coordination, background execution, or genuine inline-versus-job ambiguity makes the mechanism itself part of the decision.
 
-**Read this skill before starting any work request.** Do not skip it. Do not wing it. Your instincts about what is "simple" versus "complex" are unreliable without this tree.
+Use this skill before creating or upgrading a job, flow, repeatable process, or other structured execution mechanism.
 
 ---
 
 ## Step 0: Gather context first
 
-Before classifying the work, check whether a process, session, or specialist already exists for it. This is not optional -- skipping it means you might reinvent something that has already been codified, or start from scratch when a session with full context is already warm.
+`nano-loop` has already made the mandatory first `context_search` call. Reuse those results when classifying the work. Do not repeat the same search merely because this router was loaded; search again only when the execution question needs different or fresher context.
 
-Use `context_search` with a description of the work. It fans out to flows, skills, sessions, memory, and Fold in parallel. Pay attention to everything it returns -- not just skills.
+Before classifying the work, use the available results to check whether a process, session, or specialist already exists for it. Skipping that check can reinvent a codified process or discard a warm session with useful context.
 
 If this is an older session and previous tool results contain loaded skill text, treat those results as history. Reload `work-router` / `flow-router` before Flowdown decisions instead of trusting stale instructions from earlier in the chat.
 
@@ -61,7 +62,7 @@ If this is an older session and previous tool results contain loaded skill text,
 
 Most requests resolve in this **decision test** -- take the first branch that applies. The detailed tier sections below are the reference for signals, examples, and the exact action.
 
-**Coding work (build, implement, refactor, debug, fix a test)?** Read `coding-router` first. It picks the coding mechanism -- bounded work inline, the right specialist, or a specialised harness when that will do materially better -- and makes sure the user is told and gets to choose. Then return here to place it as INLINE or JOB.
+**Coding work (build, implement, refactor, debug, fix a test)?** `coding-router` owns ordinary coding mechanism selection directly. If this router was loaded because the coding work is also background, multi-agent, repeatable, stateful, or otherwise job- or flow-shaped, use `coding-router` for the coding mechanism and continue here only to select the structured execution tier. Do not round-trip a bounded code change through this router.
 
 1. **No deliverable needed** -- a question, lookup, status check, or opinion? -> **ANSWER**.
 2. **Changing a platform primitive** -- a skill, agent, flow-as-artefact, trigger, memory entry, or credential? -> **META**.

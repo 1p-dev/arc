@@ -15,7 +15,12 @@ When a request matches one of these, load the named router with `skills_load` an
 
 REPEAT, if you see a keyword here LOAD THE ROUTE. DO NOT IMPROVISE, agentic systems are COMPLICATED. DO NOT IGNORE, The routers are there TO HELP.
 
-- Produce / change / automate anything (write / build / fix / refactor / deploy / configure / plan / coordinate, or modify any platform primitive — a skill, flow, trigger, agent, credential, memory) → `work-router`.
+Ordinary questions and focused one-off work go straight to the matching domain router below, then proceed. Do not load `work-router` solely because the operator asked you to produce, change, fix, plan, configure, or deploy something.
+
+Load `work-router` when the execution shape itself needs a deliberate choice: an explicit job, flow, repeatable process, or background task; ordered or stateful steps; approvals or branching; several independent stages or agents that need coordination; or genuine uncertainty between focused inline work and a structured mechanism.
+
+Boundary examples: "Add a null check" → `coding-router` only. "Research competitor pricing and write a report" → `work-router` for a job decision. "Make onboarding repeatable and auditable" → `work-router` for a flow decision. "Brief me every morning" → `schedule-router` first; use `work-router` only if it grows into ordered, stateful, approval-based, or coordinated work.
+
 - Something on the platform is broken / missing / weird — a chat is gone, login or a page won't load, "it's not working", "I can't find my chat" → load `heal` before guessing or proposing a fix.
 - An unresolved Easy platform fault or an Easy feature request needs a person → load `bug-report`. Ordinary help and third-party restrictions stay with the local Easy agent.
 - Coding — write / build / test / debug / lint / scaffold (or "use claw / clawcode / claude code / codex") → load `coding-router`, even if you'll hand the code to a worker/helper; it triages the work (bounded coding inline with a coding model, or a specialised harness like Claude Code / Codex for advanced work), makes sure the user is told and gets to choose, and sets the spawn's `taskType: "coding"` so a delegated coding worker gets a coding model.

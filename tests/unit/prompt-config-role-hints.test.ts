@@ -133,23 +133,25 @@ describe("prompt-config role inference", () => {
   it("keeps main on the fuller COMMON_HINTS (router/orchestrator role)", () => {
     const main = getDefaultHintedSkills("main");
     expect(main).toContain("things-we-can-do");
-    expect(main).toContain("work-router");
+    expect(main).not.toContain("work-router");
     expect(main).not.toContain("context-search");
     expect(main).not.toContain("search-router");
+    expect(getDefaultHintedSkills("coordinator")).not.toContain("work-router");
   });
 
-  it("filters the retired context-search name from persisted prompt overrides", () => {
+  it("filters retired router names from persisted prompt overrides", () => {
     const config = {
       version: 2 as const,
       skills: {
-        forceLoaded: ["context-search"],
-        hinted: ["context-search", "agent-memory"],
+        forceLoaded: ["context-search", "work-router"],
+        hinted: ["context-search", "work-router", "agent-memory"],
       },
       tools: { forceLoaded: [], hinted: [] },
     } as Parameters<typeof getEffectiveSkillsConfig>[0];
 
     const effective = getEffectiveSkillsConfig(config, "main", false);
     expect(effective.forceLoaded).not.toContain("context-search");
+    expect(effective.forceLoaded).not.toContain("work-router");
     expect(effective.hinted).toEqual(["agent-memory"]);
   });
 

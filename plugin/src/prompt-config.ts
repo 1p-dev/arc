@@ -146,7 +146,7 @@ export const FORCE_DISABLED_FILES: readonly string[] = ["SOUL.md", "IDENTITY.md"
  */
 export const DEPRECATED_FORCE_LOADED_SKILLS: readonly string[] = [
   "agent-core",     // -> split into the nano-* skills (2026-04-16)
-  "work-router",    // demoted to hint-only
+  "work-router",    // -> hidden child behind nano-common-router
   "nano-handoff",   // -> nano-delegate (handoff removal, 2026-06-29)
   "agent-security", // -> nano-agent-security (nano-* rename, 2026-07-01)
   "context-search", // -> search-router; the replacement is search-only
@@ -219,11 +219,11 @@ const HINT_CAP = 13;
  * flowdown-compiler keep the fuller COMMON_HINTS. Role-specific hints come first.
  */
 export const ROLE_HINT_DEFAULTS: Record<string, string[]> = {
-  main: ["create-agent", "work-router", "flow-router", "flowdown-tools", "system-knowledge", "schedule-router", "cron-scheduling", "web-tools", "google-workspace", ...COMMON_HINTS],
-  coordinator: ["work-router", "schedule-router", "editing-documents", "job-debugger", "plan-update", "synthesize", ...COMMON_HINTS],
+  main: ["create-agent", "flow-router", "flowdown-tools", "system-knowledge", "schedule-router", "cron-scheduling", "web-tools", "google-workspace", ...COMMON_HINTS],
+  coordinator: ["schedule-router", "editing-documents", "job-debugger", "plan-update", "synthesize", ...COMMON_HINTS],
   // Workers: lean lists -- the role's genuinely-additive skill(s) + agent-memory.
   // The old platform/meta tail (things-we-can-do, easy-system, user-prompt,
-  // work-router, google-workspace, web-tools, hosting, ...) is reached for free
+  // google-workspace, web-tools, hosting, ...) is reached for free
   // via a worker's force-loaded router layer; DEPRECATED_HINTED_SKILLS strips it
   // from existing workers on boot.
   general: [...WORKER_COMMON],
@@ -271,7 +271,7 @@ const DEFAULT_HINTS = [...WORKER_COMMON];
  *
  * To retire another default worker hint, add its name here. This is intentionally
  * `COMMON_HINTS` minus the survivor(s) in `WORKER_COMMON` (agent-memory), plus the
- * legacy `general` extras (work-router, google-workspace, web-tools, sidecar) and
+ * legacy `general` extras (google-workspace, web-tools, sidecar) and
  * the older `fold-search` alias -- kept as an explicit list (not derived) so it's
  * obvious which names get retired. If you add a new worker survivor to
  * WORKER_COMMON, make sure it is NOT in this list.
@@ -288,7 +288,6 @@ export const DEPRECATED_HINTED_SKILLS: readonly string[] = [
   "toolbox",
   "keiro",
   "playwright",
-  "work-router",
   "google-workspace",
   "web-tools",
   "sidecar",
@@ -300,6 +299,7 @@ export const DEPRECATED_HINTED_SKILLS: readonly string[] = [
 /** Retired hinted names stripped for every role, including router roles. */
 export const RETIRED_HINTED_SKILLS: readonly string[] = [
   "context-search", // -> search-router; no replacement default hint
+  "work-router",    // -> hidden child behind nano-common-router
 ];
 
 /**

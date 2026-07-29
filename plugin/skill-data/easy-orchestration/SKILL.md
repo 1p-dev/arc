@@ -116,4 +116,4 @@ Here, **trusted caller** means main, coordinator or an ordinary worker. Support,
 - `easy-agents` — who is on the team and how to forge a new agent
 - `easy-workspaces` — workspaces the job team works inside
 - `easy-flows` — Flowdown; how flows and jobs interoperate
-- `work-router` — the routing skill coordinators use to pick the right tier
+- `work-router` — the detailed classifier an originating agent uses before creating a job

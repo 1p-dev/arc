@@ -27,14 +27,14 @@ Not all skills need to be in every agent's system prompt. The plugin splits skil
 
 ### Core (always in prompt)
 
-Core skills appear in the system prompt's XML skill list. Every session pays their token cost (~50-100 tokens each) but they are always available. Use core for:
+Core skills appear in the system prompt's XML skill list. Every session pays their token cost, but they are always available. Use core for:
 
-- Mandatory routing skills (e.g. `work-router`)
+- Tiny mandatory routing skills, such as `nano-common-router`
 - High-frequency task handlers (e.g. `job-worker`)
-- Router skills that point to families of sub-skills (e.g. `google-workspace`)
+- Small high-frequency routers that point to families of sub-skills
 - The skill catalogue itself
 
-Current core skills: `work-router`, `job-worker`, `google-workspace`, `fold-api`, `workspace-guide`, `toolbox`, `skill-catalogue`.
+Keep detailed classifiers out of the core set. For example, `nano-common-router` carries the small execution-shape gate, while the detailed `work-router` is an exact-loaded child under `skill-data`.
 
 ### Deferred (discoverable via search)
 
@@ -68,21 +68,18 @@ When an agent receives a task:
 Example with a router skill:
 
 ```
-User: "Send an email to John"
-  --> work-router (core, mandatory): used, classifies as QUICK
-  --> google-workspace (core, router): used, matches Gmail
-  --> GWS router points to gws-gmail-send (child skill in skill-data/)
-  --> Agent calls skills_load({ skill: "gws-gmail-send" }) and sends the email
+User: "Research competitor pricing and write a report"
+  --> nano-common-router (core): recognises job-shaped work
+  --> Agent calls skills_load({ skill: "work-router" })
+  --> work-router (child): chooses the detailed JOB path
 ```
 
 Example with search:
 
 ```
 User: "Write a literature review on X"
-  --> work-router (core): used
-  --> No other core skill matches
-  --> skill-catalogue (core): used, told to search
-  --> skills_search("literature review") --> returns literature-review
+  --> nano-loop calls context_search("literature review")
+  --> The search result returns literature-review
   --> Agent calls skills_load({ skill: "literature-review" }) and follows it
 ```
 
@@ -203,13 +200,14 @@ For child skills (sub-skills of a router):
 ```
 plugin/
   skills/                    # Top-level skills (discovered by skills-sync)
-    work-router/SKILL.md      # Core: mandatory routing
+    nano-common-router/SKILL.md # Core: mandatory thin routing
     job-worker/SKILL.md      # Core: generic task execution
     google-workspace/SKILL.md # Core: router for GWS sub-skills
     skill-catalogue/SKILL.md # Core: generated at runtime, points to search
     literature-review/SKILL.md # Deferred: found via search
     ...
   skill-data/                # Child skills (NOT discovered by OpenClaw scanner)
+    work-router/SKILL.md     # Child: exact-loaded execution-shape detail
     gws-gmail-send/SKILL.md  # Child of google-workspace
     gws-gmail-read/SKILL.md  # Child of google-workspace
     ...

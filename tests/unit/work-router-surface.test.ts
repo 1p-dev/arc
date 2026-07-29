@@ -1,0 +1,43 @@
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+
+const root = join(__dirname, "../..");
+
+describe("work router surface", () => {
+  it("keeps the detailed router hidden behind the force-loaded nano classifier", () => {
+    const nano = readFileSync(join(root, "plugin/skills/nano-common-router/SKILL.md"), "utf8");
+    const router = readFileSync(join(root, "plugin/skill-data/work-router/SKILL.md"), "utf8");
+
+    expect(existsSync(join(root, "plugin/skills/work-router/SKILL.md"))).toBe(false);
+    expect(existsSync(join(root, "plugin/skill-data/work-router/SKILL.md"))).toBe(true);
+    expect(router).toContain("parent: nano-common-router");
+    expect(router).toContain("tier: deferred");
+    expect(router).not.toContain("The single entry point for all work routing");
+    expect(router).not.toContain("Every work request passes through here");
+
+    expect(nano).toContain("Do not load `work-router` solely");
+    expect(nano).toContain('"Add a null check"');
+    expect(nano).toContain('"Research competitor pricing and write a report"');
+    expect(nano).toContain('"Make onboarding repeatable and auditable"');
+    expect(nano).toContain('"Brief me every morning"');
+  });
+
+  it("routes ordinary coding directly and only escalates structured execution", () => {
+    const coding = readFileSync(join(root, "plugin/skills/coding-router/SKILL.md"), "utf8");
+
+    expect(coding).toContain("reached directly from `nano-common-router`");
+    expect(coding).toContain("Load `work-router` only");
+    expect(coding).not.toContain("reached from `work-router`");
+  });
+
+  it("retires searchable, hinted, and legacy preload copies", () => {
+    const builder = readFileSync(join(root, "plugin/scripts/build-skills-index.mjs"), "utf8");
+    const runtime = readFileSync(join(root, "plugin/src/skills-sync.ts"), "utf8");
+    const registry = readFileSync(join(root, "plugin/src/agent-registry.ts"), "utf8");
+
+    expect(builder).toContain('"work-router"');
+    expect(runtime).toContain('"work-router"');
+    expect(registry).not.toContain('preloadSkills: ["work-router"]');
+  });
+});

@@ -1,6 +1,6 @@
 ---
 name: coding-router
-description: "Decide how a coding request gets done and tell the user the truth about where the platform's own agent loop stops being the best tool. Routes coding work into a tier: bounded/mechanical work handled inline with a coding model, or advanced/complex work where a specialised harness (Claude Code or Codex) does materially better — in which case notify the user and let them choose. Read this before starting any build/implement/refactor/debug/fix-the-test request. Triggers: build X, implement Y, write a function, fix the failing test, refactor this, debug this, make it compile, add a feature to the code."
+description: "Decide how a coding request gets done and tell the user where the platform's own agent loop stops being the best tool. Routes bounded or mechanical coding to an inline coding agent and advanced or complex work towards a specialised harness such as Claude Code or Codex, with an operator choice. Read this before starting any build, implement, refactor, debug, or fix-the-test request."
 metadata:
   openclaw:
     emoji: "🧰"
@@ -15,7 +15,9 @@ disable-model-invocation: true
 
 A coding request just arrived. Before you start typing, do two things: **pick the right mechanism**, and **be honest with the user about what this platform is and isn't best at.** Easy's in-chat agent loop is excellent for bounded, well-scoped code work. It is *not* the strongest tool for large, open-ended, multi-file engineering — for that, a specialised coding harness (Claude Code, Codex) will produce materially better results, and the user deserves to know that rather than watch a general loop grind through it.
 
-This skill is reached from `work-router` (coding requests route here before the INLINE/JOB decision). It is coordination only — the actual work is done by the harnesses and craft skills it points at.
+This skill is reached directly from `nano-common-router`. It owns the coding mechanism choice; the actual work is done by the coding agent, harnesses, and craft skills it points at.
+
+Load `work-router` only when coding also needs a coordinated background job, a scheduled or repeatable process, a stateful flow, or a genuine inline-versus-job decision. Size alone does not require it: a large change handled by one coding harness remains on this route.
 
 ## The honest framing (say this, don't hide it)
 
