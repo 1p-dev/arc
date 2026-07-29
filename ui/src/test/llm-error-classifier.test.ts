@@ -4,6 +4,7 @@ import {
   describeLLMError,
   isProviderSideFailure,
   parseModelFailureSummary,
+  parseTerminalModelFailure,
 } from "@/lib/llm-error-classifier";
 
 // The exact string the gateway surfaced for the bug this work fixes: a
@@ -53,6 +54,45 @@ describe("parseModelFailureSummary", () => {
   it("rejects incomplete summaries instead of dropping an attempt", () => {
     expect(parseModelFailureSummary("All models failed (2): openai/gpt-5: overloaded"))
       .toBeNull();
+  });
+});
+
+describe("parseTerminalModelFailure", () => {
+  it("accepts the gateway's safe presentation contract", () => {
+    expect(
+      parseTerminalModelFailure({
+        reason: "auth",
+        provider: "anthropic",
+        title: "Anthropic connection expired",
+        message: "Reconnect Anthropic under Settings → Providers.",
+        action: { label: "Reconnect provider", path: "/settings/providers" },
+        attempts: [
+          {
+            provider: "anthropic",
+            model: "claude-test",
+            error: "401 invalid oauth token",
+            reason: "auth",
+          },
+        ],
+        availableProviders: [],
+      }),
+    ).toMatchObject({
+      reason: "auth",
+      action: { path: "/settings/providers" },
+      attempts: [{ provider: "anthropic", reason: "auth" }],
+    });
+  });
+
+  it("rejects unsafe action paths", () => {
+    expect(
+      parseTerminalModelFailure({
+        reason: "auth",
+        title: "Expired",
+        message: "Reconnect.",
+        action: { label: "Reconnect", path: "https://example.com" },
+        attempts: [],
+      }),
+    ).toBeNull();
   });
 });
 

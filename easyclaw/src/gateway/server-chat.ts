@@ -1,4 +1,5 @@
 import { readAbortReason } from "../agents/abort-reason.js";
+import type { TerminalModelFailurePresentation } from "../agents/model-fallback-failure.js";
 import { resolveSessionLane } from "../agents/pi-embedded-runner/lanes.js";
 import { DEFAULT_SENTRY_ACK_MAX_CHARS, stripSentryToken } from "../auto-reply/sentry.js";
 import { normalizeVerboseLevel } from "../auto-reply/thinking.js";
@@ -732,6 +733,7 @@ export function createAgentEventHandler({
     error?: unknown,
     stopReason?: string,
     suppressDurableError = false,
+    terminalData?: Record<string, unknown>,
   ) => {
     const { text, shouldSuppressSilent } = resolveBufferedChatTextState(clientRunId, sourceRunId);
     // Flush any throttled delta so streaming clients receive the complete text
@@ -780,7 +782,13 @@ export function createAgentEventHandler({
     // longer has to float a client-only "that response didn't finish" placeholder.
     if (sessionKey && !suppressDurableError) {
       try {
-        const classified = classifyRunErrorToSystemEntry(errorMessage);
+        const classified = classifyRunErrorToSystemEntry(errorMessage, {
+          rawError: typeof terminalData?.rawError === "string" ? terminalData.rawError : undefined,
+          modelFailure:
+            terminalData?.modelFailure && typeof terminalData.modelFailure === "object"
+              ? (terminalData.modelFailure as TerminalModelFailurePresentation)
+              : undefined,
+        });
         appendSystemEntry({
           sessionKey,
           type: classified.type,
@@ -1067,6 +1075,7 @@ export function createAgentEventHandler({
             evt.data?.error,
             evtStopReason,
             malformedToolCallRecoveryQueued,
+            evt.data,
           );
         } else {
           emitChatFinal(
@@ -1078,6 +1087,7 @@ export function createAgentEventHandler({
             evt.data?.error,
             evtStopReason,
             malformedToolCallRecoveryQueued,
+            evt.data,
           );
         }
       } else if (isAborted && (lifecyclePhase === "end" || lifecyclePhase === "error")) {

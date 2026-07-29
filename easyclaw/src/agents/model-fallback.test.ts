@@ -65,7 +65,7 @@ describe("shouldPromoteFallback", () => {
 });
 
 describe("run-level fallback failure event", () => {
-  it("emits the aggregated multi-attempt summary, not just the last candidate's error", async () => {
+  it("emits safe terminal copy with the raw multi-attempt summary in structured details", async () => {
     // Live hit 2026-07-10 (runId c872180e...): a region-gated primary was
     // reported to the chat/durable entry only as the fallback's quota error.
     const cfg = makeCfg({
@@ -106,12 +106,26 @@ describe("run-level fallback failure event", () => {
           evt.runId === "run-summary" && evt.stream === "lifecycle" && evt.data?.phase === "error",
       );
       expect(errorEvents).toHaveLength(1);
-      const message = String(errorEvents[0]?.data?.error ?? "");
-      expect(message).toContain("All models failed (2)");
-      expect(message).toContain("xai/grok-4.5");
-      expect(message).toContain("not available in your region");
-      expect(message).toContain("openai/gpt-5.2");
-      expect(message).toContain("rate limit");
+      const message = errorEvents[0]?.data?.error;
+      expect(typeof message).toBe("string");
+      expect(message).toContain("No working model is configured");
+      expect(message).toContain("Settings → Models");
+      expect(message).not.toContain("All models failed");
+      const rawError = errorEvents[0]?.data?.rawError;
+      expect(typeof rawError).toBe("string");
+      expect(rawError).toContain("All models failed (2)");
+      expect(rawError).toContain("xai/grok-4.5");
+      expect(rawError).toContain("not available in your region");
+      expect(rawError).toContain("openai/gpt-5.2");
+      expect(rawError).toContain("rate limit");
+      expect(errorEvents[0]?.data?.modelFailure).toMatchObject({
+        reason: "unknown",
+        title: "No working model is configured",
+        attempts: [
+          { provider: "xai", model: "grok-4.5", reason: "model_not_found" },
+          { provider: "openai", model: "gpt-5.2", reason: "rate_limit" },
+        ],
+      });
     } finally {
       resetAgentEventsForTest();
     }
@@ -143,13 +157,80 @@ describe("run-level fallback failure event", () => {
         ),
       ).toEqual([
         expect.objectContaining({
-          data: expect.objectContaining({ error: "transport disconnected unexpectedly" }),
+          data: expect.objectContaining({
+            error:
+              "⚠️ No working model is configured. Choose another model or update this agent's fallback chain under Settings → Models.",
+            rawError: expect.stringContaining("transport disconnected unexpectedly"),
+            modelFailure: expect.objectContaining({ reason: "unknown" }),
+          }),
         }),
       ]);
     } finally {
       stop();
       resetAgentEventsForTest();
     }
+  });
+
+  it("reports a connected provider outside the chain without attempting it", async () => {
+    await withTempAuthStore(
+      {
+        version: AUTH_STORE_VERSION,
+        profiles: {
+          "openai:default": {
+            type: "api_key",
+            provider: "openai",
+            key: "test-key",
+          },
+        },
+      },
+      async (agentDir) => {
+        const events: AgentEventPayload[] = [];
+        const stop = onAgentEvent((event) => events.push(event));
+        try {
+          const run = vi.fn().mockRejectedValue(
+            new FailoverError("401 invalid oauth token", {
+              reason: "auth",
+              provider: "anthropic",
+              status: 401,
+            }),
+          );
+          await expect(
+            runWithModelFallback({
+              cfg: makeCfg({
+                agents: {
+                  defaults: {
+                    model: { primary: "anthropic/claude-test", fallbacks: [] },
+                  },
+                },
+              }),
+              agentDir,
+              provider: "anthropic",
+              model: "claude-test",
+              runId: "run-outside-provider",
+              run,
+            }),
+          ).rejects.toThrow("All models failed (1)");
+
+          expect(run).toHaveBeenCalledTimes(1);
+          expect(run).toHaveBeenCalledWith("anthropic", "claude-test");
+          const event = events.find(
+            (candidate) =>
+              candidate.runId === "run-outside-provider" &&
+              candidate.stream === "lifecycle" &&
+              candidate.data?.phase === "error",
+          );
+          expect(event?.data?.error).toContain("OpenAI is connected");
+          expect(event?.data?.modelFailure).toMatchObject({
+            reason: "auth",
+            action: { path: "/settings/providers" },
+            availableProviders: [{ provider: "openai", label: "OpenAI" }],
+          });
+        } finally {
+          stop();
+          resetAgentEventsForTest();
+        }
+      },
+    );
   });
 });
 

@@ -1,3 +1,4 @@
+import type { TerminalModelFailurePresentation } from "../agents/model-fallback-failure.js";
 import { formatRevokedAuthTokenErrorMessage } from "../agents/pi-embedded-helpers/errors.js";
 import {
   isAuthErrorMessage,
@@ -9,6 +10,7 @@ import {
   isTimeoutErrorMessage,
   isTransientProviderLimitMessage,
 } from "../agents/pi-embedded-helpers/failover-matches.js";
+import type { FailoverReason } from "../agents/pi-embedded-helpers/types.js";
 import type { SystemEntryType, SystemSeverity } from "../sessions/system-entry.js";
 import {
   extractLeadingHttpStatus,
@@ -25,6 +27,43 @@ export type ClassifiedSystemError = {
   rollupKey: string;
   data: Record<string, unknown>;
 };
+
+type RunErrorContext = {
+  provider?: string;
+  model?: string;
+  rawError?: string;
+  modelFailure?: TerminalModelFailurePresentation;
+};
+
+function systemEntryTypeForModelFailure(reason: FailoverReason): SystemEntryType {
+  switch (reason) {
+    case "auth":
+    case "auth_permanent":
+    case "session_expired":
+      return "auth";
+    case "billing":
+      return "billing";
+    case "rate_limit":
+      return "rate-limit";
+    case "overloaded":
+      return "overloaded";
+    case "timeout":
+      return "timeout";
+    case "context_too_small":
+      return "context-overflow";
+    default:
+      return "api-error";
+  }
+}
+
+function severityForSystemError(type: SystemEntryType): SystemSeverity {
+  return type === "rate-limit" ||
+    type === "overloaded" ||
+    type === "timeout" ||
+    type === "transport"
+    ? "warn"
+    : "error";
+}
 
 /**
  * Map a raw provider/run error string to a typed system entry. The single place
@@ -71,10 +110,7 @@ export function classifyErrorToSystemEntry(
   }
 
   // Transient/retryable classes are warnings; blocking classes are errors.
-  const severity: SystemSeverity =
-    type === "rate-limit" || type === "overloaded" || type === "timeout" || type === "transport"
-      ? "warn"
-      : "error";
+  const severity = severityForSystemError(type);
 
   const provider = ctx?.provider?.trim();
   const model = ctx?.model?.trim();
@@ -122,8 +158,32 @@ const RUN_INCOMPLETE_TEXT = "The agent run failed. No detailed error was capture
  */
 export function classifyRunErrorToSystemEntry(
   errorMessage: string | undefined,
-  ctx?: { provider?: string; model?: string },
+  ctx?: RunErrorContext,
 ): ClassifiedSystemError {
+  if (ctx?.modelFailure) {
+    const failure = ctx.modelFailure;
+    const type = systemEntryTypeForModelFailure(failure.reason);
+    const provider = failure.provider?.trim() || ctx.provider?.trim();
+    const model = ctx.model?.trim();
+    const rawError = ctx.rawError?.trim() || (errorMessage ?? "").trim();
+    const data: Record<string, unknown> = {
+      modelFailure: failure,
+      rawError,
+    };
+    if (provider) {
+      data.provider = provider;
+    }
+    if (model) {
+      data.model = model;
+    }
+    return {
+      type,
+      severity: severityForSystemError(type),
+      text: `⚠️ ${failure.title}. ${failure.message}`,
+      rollupKey: provider ? `${provider}:${type}` : type,
+      data,
+    };
+  }
   const raw = (errorMessage ?? "").trim();
   if (raw) {
     return classifyErrorToSystemEntry(raw, ctx);

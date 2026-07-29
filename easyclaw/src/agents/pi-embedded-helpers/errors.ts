@@ -63,6 +63,13 @@ export function formatRevokedAuthTokenErrorMessage(provider?: string): string {
   return "The provider sign-in is no longer valid because its OAuth token was revoked. Reconnect this account under Settings → Providers.";
 }
 
+export function formatAuthenticationErrorMessage(provider?: string): string {
+  const providerName = provider?.trim();
+  return providerName
+    ? `Authentication failed for ${providerName}. Reconnect this provider under Settings → Providers.`
+    : "Provider authentication failed. Reconnect the affected provider under Settings → Providers.";
+}
+
 /**
  * Humanise the raw reason a compaction failure carries. The reason nests the
  * provider error verbatim (e.g. "Summarization failed: 429 {rate_limit_error
@@ -720,6 +727,17 @@ export function formatAssistantErrorText(
 
   if (isRevokedAuthTokenErrorMessage(raw)) {
     return formatRevokedAuthTokenErrorMessage(opts?.provider ?? msg.provider);
+  }
+
+  if (isModelNotFoundErrorMessage(raw)) {
+    const provider = opts?.provider ?? msg.provider;
+    const model = opts?.model ?? msg.model;
+    const modelRef = provider && model ? `${provider}/${model}` : model || "The selected model";
+    return `${modelRef} is not available. Choose another model under Settings → Models.`;
+  }
+
+  if (isAuthErrorMessage(raw)) {
+    return formatAuthenticationErrorMessage(opts?.provider ?? msg.provider);
   }
 
   const transientCopy = formatRateLimitOrOverloadedErrorCopy(raw);

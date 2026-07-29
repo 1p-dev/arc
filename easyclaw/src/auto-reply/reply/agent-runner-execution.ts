@@ -6,6 +6,11 @@ import { runCliAgent } from "../../agents/cli-runner.js";
 import { getCliSessionId } from "../../agents/cli-session.js";
 import { buildAgentTurnPromptWithTimeContext } from "../../agents/current-time.js";
 import {
+  formatTerminalModelFailureForUser,
+  isModelFallbackFailureError,
+  serializeTerminalModelFailure,
+} from "../../agents/model-fallback-failure.js";
+import {
   combineModelFallbackAbortSignals,
   runWithModelFallback,
 } from "../../agents/model-fallback.js";
@@ -172,13 +177,24 @@ async function runAgentTurnWithFallbackUnchecked(
   const releaseTerminalFailure = (error: unknown): void => {
     const emittedDeferredError = terminalError.flush();
     if (!emittedDeferredError && !lifecycleEnded) {
+      const modelFailure = isModelFallbackFailureError(error) ? error : undefined;
       emitAgentEvent({
         runId,
         stream: "lifecycle",
         data: {
           phase: "error",
           endedAt: Date.now(),
-          error: error instanceof Error ? error.message : String(error),
+          error: modelFailure
+            ? formatTerminalModelFailureForUser(modelFailure)
+            : error instanceof Error
+              ? error.message
+              : String(error),
+          ...(modelFailure
+            ? {
+                rawError: modelFailure.message,
+                modelFailure: serializeTerminalModelFailure(modelFailure),
+              }
+            : {}),
         },
       });
     }
@@ -742,13 +758,15 @@ async function runAgentTurnWithFallbackUnchecked(
         ? sanitizeUserFacingText(message, { errorContext: true })
         : message;
       const trimmedMessage = safeMessage.replace(/\.\s*$/, "");
-      const fallbackText = isBilling
-        ? BILLING_ERROR_USER_MESSAGE
-        : isContextOverflow
-          ? "⚠️ Context overflow — prompt too large for this model. Try a shorter message or a larger-context model."
-          : isRoleOrderingError
-            ? "⚠️ Message ordering conflict - please try again. If this persists, use /new to start a fresh session."
-            : `⚠️ Agent failed before reply: ${trimmedMessage}.\nLogs: openclaw logs --follow`;
+      const fallbackText = isModelFallbackFailureError(err)
+        ? formatTerminalModelFailureForUser(err)
+        : isBilling
+          ? BILLING_ERROR_USER_MESSAGE
+          : isContextOverflow
+            ? "⚠️ Context overflow — prompt too large for this model. Try a shorter message or a larger-context model."
+            : isRoleOrderingError
+              ? "⚠️ Message ordering conflict - please try again. If this persists, use /new to start a fresh session."
+              : `⚠️ Agent failed before reply: ${trimmedMessage}.\nLogs: openclaw logs --follow`;
 
       releaseTerminalFailure(err);
       return {

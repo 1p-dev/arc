@@ -32,6 +32,8 @@ import {
   describeLLMError,
   isProviderSideFailure,
   parseModelFailureSummary,
+  parseTerminalModelFailure,
+  type TerminalModelFailurePresentation,
 } from "@/lib/llm-error-classifier";
 import { EasyGatewayOkHeader } from "@/components/chat/EasyGatewayOkHeader";
 import { CompactionRunningIndicator } from "@/components/chat/CompactionRunningIndicator";
@@ -509,16 +511,34 @@ function stripLeadingWarningEmoji(text: string): string {
   return text.slice(i);
 }
 
-const ErrorBubbleCard = ({ message, model }: { message: string; model?: string }) => {
+const ErrorBubbleCard = ({
+  message,
+  model,
+  modelFailure,
+  rawDetails,
+}: {
+  message: string;
+  model?: string;
+  modelFailure?: TerminalModelFailurePresentation;
+  rawDetails?: string;
+}) => {
   const [detailsOpen, setDetailsOpen] = useState(false);
   const chatModel = useChatModelOptional();
   const sendRef = useChatModelSendRef();
   const { models: connectedModels } = useConnectedModels();
 
-  const failureSummary = useMemo(() => parseModelFailureSummary(message), [message]);
+  const failureSummary = useMemo(
+    () => (modelFailure ? null : parseModelFailureSummary(message)),
+    [message, modelFailure],
+  );
+  const failureAttempts = useMemo(
+    () => modelFailure?.attempts ?? failureSummary?.attempts ?? [],
+    [failureSummary, modelFailure],
+  );
+  const hasModelFailure = !!modelFailure || !!failureSummary;
   const category = useMemo(
-    () => (failureSummary ? null : classifyLLMError(message)),
-    [failureSummary, message],
+    () => (hasModelFailure ? null : classifyLLMError(message)),
+    [hasModelFailure, message],
   );
   const copy = useMemo(() => (category ? describeLLMError(category) : null), [category]);
   const isCorrupt = category?.type === "transcript_corrupt";
@@ -533,17 +553,20 @@ const ErrorBubbleCard = ({ message, model }: { message: string; model?: string }
   // Whether to reassure the user that Easy itself is fine and the fault is at
   // their provider. Centralised in the classifier so the policy lives in one
   // place across every error surface that reuses this card.
-  const providerSide = !!failureSummary || isProviderSideFailure(category);
+  const providerSide = hasModelFailure || isProviderSideFailure(category);
 
   const failedProvider = useMemo(
-    () => (failureSummary ? undefined : failedProviderOf(model, message, connectedModels)),
-    [failureSummary, model, message, connectedModels],
+    () => (hasModelFailure ? undefined : failedProviderOf(model, message, connectedModels)),
+    [hasModelFailure, model, message, connectedModels],
   );
   const failedProviders = useMemo(
     () =>
-      failureSummary?.attempts.map((attempt) => attempt.provider) ??
-      (failedProvider ? [failedProvider] : []),
-    [failureSummary, failedProvider],
+      failureAttempts.length > 0
+        ? failureAttempts.map((attempt) => attempt.provider)
+        : failedProvider
+          ? [failedProvider]
+          : [],
+    [failureAttempts, failedProvider],
   );
   const switchTargets = useMemo(
     () => pickSwitchTargets(connectedModels, failedProviders),
@@ -553,10 +576,21 @@ const ErrorBubbleCard = ({ message, model }: { message: string; model?: string }
   const cleanMessage = stripLeadingWarningEmoji(message);
   const canSwitch = !isCorrupt && !isIncomplete && !!chatModel && switchTargets.length > 0;
   const canReset = isCorrupt && !!chatModel;
-  const canContinue = (isIncomplete || isOverloaded || !!failureSummary) && !!chatModel;
-  const headline = failureSummary
-    ? `All ${failureSummary.count} model attempts failed`
-    : (copy?.title ?? cleanMessage);
+  const canContinue =
+    (isIncomplete ||
+      isOverloaded ||
+      modelFailure?.reason === "overloaded" ||
+      modelFailure?.reason === "rate_limit") &&
+    !!chatModel;
+  const headline =
+    modelFailure?.title ??
+    (failureSummary ? "No working model is configured" : (copy?.title ?? cleanMessage));
+  const failureHint =
+    modelFailure?.message ??
+    (failureSummary
+      ? "Every configured model was tried. Review the model routing before trying again."
+      : undefined);
+  const showDetails = hasModelFailure || (!!copy && !isIncomplete);
 
   const startNewChat = () => {
     if (!sendRef.current) return;
@@ -577,7 +611,7 @@ const ErrorBubbleCard = ({ message, model }: { message: string; model?: string }
         <>
           <EasyGatewayOkHeader
             description={
-              failureSummary ? "Your model providers have issues. See below." : undefined
+              hasModelFailure ? "Your model providers need attention. See below." : undefined
             }
           />
           <div className="my-3 border-t border-border" />
@@ -587,6 +621,9 @@ const ErrorBubbleCard = ({ message, model }: { message: string; model?: string }
         <WarningSign className="w-9 h-9 shrink-0 -mt-1" />
         <div className="min-w-0 flex-1">
           <div className="text-sm font-semibold text-foreground break-words">{headline}</div>
+          {failureHint && (
+            <div className="mt-1 text-[12px] text-muted-foreground break-words">{failureHint}</div>
+          )}
           {copy?.hint && (
             <div className="mt-1 text-[12px] text-muted-foreground break-words">{copy.hint}</div>
           )}
@@ -595,32 +632,48 @@ const ErrorBubbleCard = ({ message, model }: { message: string; model?: string }
               {model}
             </div>
           )}
-          {failureSummary && (
-            <ol className="mt-2 space-y-2 list-decimal pl-5 text-[12px] text-muted-foreground">
-              {failureSummary.attempts.map((attempt, index) => (
-                <li key={`${attempt.provider}/${attempt.model}-${index}`} className="pl-1">
-                  <div className="font-mono text-foreground/80 break-all">
-                    {attempt.provider}/{attempt.model}
-                  </div>
-                  <div className="mt-0.5 break-words whitespace-pre-wrap">{attempt.error}</div>
-                </li>
-              ))}
-            </ol>
-          )}
-          {copy && !isIncomplete && !failureSummary && (
+          {showDetails && (
             <div className="mt-1.5">
               <button
                 type="button"
                 onClick={() => setDetailsOpen((v) => !v)}
-                className="text-[11px] text-muted-foreground hover:text-foreground transition-colors"
+                aria-expanded={detailsOpen}
+                className="min-h-11 sm:min-h-0 text-[11px] text-muted-foreground hover:text-foreground transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 rounded"
               >
                 {detailsOpen ? "Hide details" : "Details"}
               </button>
-              <AnimatedCollapse open={detailsOpen}>
-                <div className="mt-1 text-[11px] font-mono text-muted-foreground break-words whitespace-pre-wrap">
-                  {cleanMessage}
-                </div>
-              </AnimatedCollapse>
+              <div aria-hidden={!detailsOpen}>
+                <AnimatedCollapse open={detailsOpen}>
+                  {failureAttempts.length > 0 ? (
+                    <ol className="mt-1 space-y-2 list-decimal pl-5 text-[11px] text-muted-foreground">
+                      {failureAttempts.map((attempt, index) => (
+                        <li key={`${attempt.provider}/${attempt.model}-${index}`} className="pl-1">
+                          <div className="font-mono text-foreground/80 break-all">
+                            {attempt.provider}/{attempt.model}
+                          </div>
+                          <div className="mt-0.5 break-words whitespace-pre-wrap">
+                            {attempt.error}
+                          </div>
+                        </li>
+                      ))}
+                    </ol>
+                  ) : (
+                    <div className="mt-1 text-[11px] font-mono text-muted-foreground break-words whitespace-pre-wrap">
+                      {rawDetails ? stripLeadingWarningEmoji(rawDetails) : cleanMessage}
+                    </div>
+                  )}
+                </AnimatedCollapse>
+              </div>
+            </div>
+          )}
+          {modelFailure && (
+            <div className="mt-2">
+              <Link
+                to={modelFailure.action.path}
+                className="inline-flex min-h-11 sm:min-h-0 items-center px-2 py-1 rounded-lg border border-info/30 bg-info/5 text-info text-[11px] font-medium hover:bg-info/10 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+              >
+                {modelFailure.action.label}
+              </Link>
             </div>
           )}
           {canReset && (
@@ -1163,7 +1216,15 @@ export function SystemNoticeCard({ system, text }: { system: SystemNoticeMeta; t
     const raw = typeof system.data?.rawError === "string" ? (system.data.rawError as string) : text;
     const model =
       typeof system.data?.model === "string" ? (system.data.model as string) : undefined;
-    return <ErrorBubbleCard message={raw} model={model} />;
+    const modelFailure = parseTerminalModelFailure(system.data?.modelFailure);
+    return (
+      <ErrorBubbleCard
+        message={text}
+        model={model}
+        modelFailure={modelFailure ?? undefined}
+        rawDetails={raw}
+      />
+    );
   }
   // Abort notice: reuse the existing badge. The human reason is parsed from the
   // notice text (same text the legacy text-matched path uses).

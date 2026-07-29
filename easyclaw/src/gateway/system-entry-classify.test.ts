@@ -102,4 +102,34 @@ describe("classifyRunErrorToSystemEntry", () => {
       classifyRunErrorToSystemEntry('{"type":"overloaded_error","message":"Overloaded"}').type,
     ).toBe("overloaded");
   });
+
+  it("uses structured terminal model failure copy while preserving raw diagnostics", () => {
+    const rawError = "All models failed (1): anthropic/claude-test: 401 invalid oauth token (auth)";
+    const modelFailure = {
+      reason: "auth" as const,
+      provider: "anthropic",
+      title: "Anthropic connection expired",
+      message: "Reconnect Anthropic under Settings → Providers.",
+      action: { label: "Reconnect provider", path: "/settings/providers" as const },
+      attempts: [
+        {
+          provider: "anthropic",
+          model: "claude-test",
+          error: "401 invalid oauth token",
+          reason: "auth" as const,
+        },
+      ],
+      availableProviders: [],
+    };
+    const result = classifyRunErrorToSystemEntry("friendly lifecycle copy", {
+      rawError,
+      modelFailure,
+    });
+    expect(result.type).toBe("auth");
+    expect(result.text).toContain("Reconnect Anthropic");
+    expect(result.text).not.toContain("401");
+    expect(result.data.rawError).toBe(rawError);
+    expect(result.data.modelFailure).toEqual(modelFailure);
+    expect(result.rollupKey).toBe("anthropic:auth");
+  });
 });

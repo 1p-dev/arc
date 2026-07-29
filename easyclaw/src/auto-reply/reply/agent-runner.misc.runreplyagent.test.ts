@@ -3,6 +3,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createModelFallbackFailureError } from "../../agents/model-fallback-failure.js";
 import {
   clearActiveEmbeddedRun,
   setActiveEmbeddedRun,
@@ -2110,4 +2111,106 @@ describe("runReplyAgent billing error classification", () => {
     expect(payload?.text).toContain("billing error");
     expect(payload?.text).not.toContain("Context overflow");
   });
+});
+
+describe("runReplyAgent terminal provider failure copy", () => {
+  it.each([
+    {
+      reason: "auth" as const,
+      status: 401,
+      raw: '401 {"error":{"message":"invalid oauth token"}}',
+      expected: ["Claude credentials rejected", "Settings → Providers"],
+    },
+    {
+      reason: "billing" as const,
+      status: 402,
+      raw: '402 {"error":{"message":"card declined"}}',
+      expected: ["Claude credits exhausted", "Add credits"],
+    },
+    {
+      reason: "model_not_found" as const,
+      status: 404,
+      raw: '404 {"error":{"message":"unknown model id"}}',
+      expected: ["No working model is configured", "Settings → Models"],
+    },
+  ])(
+    "returns safe $reason recovery guidance without raw diagnostics",
+    async ({ reason, status, raw, expected }) => {
+      runWithModelFallbackMock.mockRejectedValueOnce(
+        createModelFallbackFailureError({
+          message: `All models failed (1): anthropic/claude: ${raw} (${reason})`,
+          attempts: [
+            {
+              provider: "anthropic",
+              model: "claude",
+              error: raw,
+              reason,
+              status,
+            },
+          ],
+        }),
+      );
+
+      const typing = createMockTypingController();
+      const sessionCtx = {
+        Provider: "telegram",
+        MessageSid: `msg-${reason}`,
+      } as unknown as TemplateContext;
+      const resolvedQueue = { mode: "interrupt" } as unknown as QueueSettings;
+      const followupRun = {
+        prompt: "hello",
+        summaryLine: "hello",
+        enqueuedAt: Date.now(),
+        run: {
+          sessionId: `session-${reason}`,
+          sessionKey: "main",
+          messageProvider: "telegram",
+          sessionFile: `/tmp/session-${reason}.jsonl`,
+          workspaceDir: "/tmp",
+          config: {},
+          skillsSnapshot: {},
+          provider: "anthropic",
+          model: "claude",
+          thinkLevel: "low",
+          verboseLevel: "off",
+          elevatedLevel: "off",
+          bashElevated: {
+            enabled: false,
+            allowed: false,
+            defaultLevel: "off",
+          },
+          timeoutMs: 1_000,
+          blockReplyBreak: "message_end",
+        },
+      } as unknown as FollowupRun;
+
+      const result = await runReplyAgent({
+        commandBody: "hello",
+        followupRun,
+        queueKey: "main",
+        resolvedQueue,
+        shouldSteer: false,
+        shouldFollowup: false,
+        isActive: false,
+        isStreaming: false,
+        typing,
+        sessionCtx,
+        defaultModel: "anthropic/claude",
+        resolvedVerboseLevel: "off",
+        isNewSession: false,
+        blockStreamingEnabled: false,
+        resolvedBlockStreamingBreak: "message_end",
+        shouldInjectGroupIntro: false,
+        typingMode: "instant",
+      });
+
+      const payload = Array.isArray(result) ? result[0] : result;
+      for (const text of expected) {
+        expect(payload?.text).toContain(text);
+      }
+      expect(payload?.text).not.toContain(raw);
+      expect(payload?.text).not.toContain("openclaw logs");
+      expect(runEmbeddedPiAgentMock).not.toHaveBeenCalled();
+    },
+  );
 });

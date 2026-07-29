@@ -35,7 +35,7 @@ const PROVIDER_LABEL_OVERRIDES: Record<string, string> = {
   xiaomi: "Xiaomi MiMo",
 };
 
-function providerLabel(provider: string): string {
+export function providerDisplayName(provider: string): string {
   const normalised = normalizeProviderId(provider);
   return (
     PROVIDER_LABEL_OVERRIDES[normalised] ??
@@ -76,7 +76,7 @@ const PROVIDER_ISSUE_PRESENTERS: Record<string, ProviderIssuePresenter> = {
 };
 
 function genericProviderIssue(context: ProviderIssueContext): ProviderIssue {
-  const label = providerLabel(context.provider);
+  const label = providerDisplayName(context.provider);
   const credentialAction =
     context.credentialType === "api_key"
       ? {

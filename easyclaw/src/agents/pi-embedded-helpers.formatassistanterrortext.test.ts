@@ -128,6 +128,27 @@ describe("formatAssistantErrorText", () => {
     );
     expect(result).not.toContain(raw);
   });
+  it("replaces a general provider auth error with reconnect guidance", () => {
+    const raw = '401 {"error":{"message":"invalid oauth token"}}';
+    const result = formatAssistantErrorText(makeAssistantError(raw), {
+      provider: "anthropic",
+    });
+    expect(result).toBe(
+      "Authentication failed for anthropic. Reconnect this provider under Settings → Providers.",
+    );
+    expect(result).not.toContain(raw);
+  });
+  it("replaces a missing-model error with model settings guidance", () => {
+    const raw = '403 "The model claude-missing is not available in your region."';
+    const result = formatAssistantErrorText(makeAssistantError(raw), {
+      provider: "anthropic",
+      model: "claude-missing",
+    });
+    expect(result).toBe(
+      "anthropic/claude-missing is not available. Choose another model under Settings → Models.",
+    );
+    expect(result).not.toContain(raw);
+  });
   it("returns a friendly message for rate limit errors", () => {
     const msg = makeAssistantError("429 rate limit reached");
     expect(formatAssistantErrorText(msg)).toContain("rate limit reached");

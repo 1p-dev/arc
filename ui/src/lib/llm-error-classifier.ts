@@ -28,12 +28,90 @@ export type ModelFailureAttempt = {
   provider: string;
   model: string;
   error: string;
+  reason?: string;
+  status?: number;
+  code?: string;
 };
 
 export type ModelFailureSummary = {
   count: number;
   attempts: ModelFailureAttempt[];
 };
+
+export type TerminalModelFailurePresentation = {
+  reason: string;
+  provider?: string;
+  title: string;
+  message: string;
+  action: {
+    label: string;
+    path: "/settings/providers" | "/settings/models";
+  };
+  attempts: ModelFailureAttempt[];
+  availableProviders: Array<{ provider: string; label: string }>;
+};
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === "object" && !Array.isArray(value);
+}
+
+export function parseTerminalModelFailure(value: unknown): TerminalModelFailurePresentation | null {
+  if (!isRecord(value) || !isRecord(value.action) || !Array.isArray(value.attempts)) {
+    return null;
+  }
+  const path = value.action.path;
+  if (path !== "/settings/providers" && path !== "/settings/models") {
+    return null;
+  }
+  if (
+    typeof value.reason !== "string" ||
+    typeof value.title !== "string" ||
+    typeof value.message !== "string" ||
+    typeof value.action.label !== "string"
+  ) {
+    return null;
+  }
+  const attempts: ModelFailureAttempt[] = [];
+  for (const attempt of value.attempts) {
+    if (
+      !isRecord(attempt) ||
+      typeof attempt.provider !== "string" ||
+      typeof attempt.model !== "string" ||
+      typeof attempt.error !== "string"
+    ) {
+      return null;
+    }
+    attempts.push({
+      provider: attempt.provider,
+      model: attempt.model,
+      error: attempt.error,
+      ...(typeof attempt.reason === "string" && { reason: attempt.reason }),
+      ...(typeof attempt.status === "number" && { status: attempt.status }),
+      ...(typeof attempt.code === "string" && { code: attempt.code }),
+    });
+  }
+  const availableProviders = Array.isArray(value.availableProviders)
+    ? value.availableProviders.flatMap((provider) =>
+        isRecord(provider) &&
+        typeof provider.provider === "string" &&
+        typeof provider.label === "string"
+          ? [{ provider: provider.provider, label: provider.label }]
+          : [],
+      )
+    : [];
+  return {
+    reason: value.reason,
+    ...(typeof value.provider === "string" && { provider: value.provider }),
+    title: value.title,
+    message: value.message,
+    action: {
+      label: value.action.label,
+      path,
+    },
+    attempts,
+    availableProviders,
+  };
+}
 
 const URL_RE = /https?:\/\/[^\s)>"']+/i;
 const ALL_MODELS_FAILED_RE = /^All models failed \((\d+)\):\s*([\s\S]+)$/i;
@@ -43,7 +121,9 @@ const MODEL_FAILURE_ATTEMPT_RE = /^([^/\s|]+)\/(.+?):\s+([\s\S]+)$/;
 /** Parse the gateway's terminal model-fallback summary without flattening its
  *  attempts into one misleading provider classification. Returns null unless
  *  the full message matches the known format and declared attempt count. */
-export function parseModelFailureSummary(text: string | undefined | null): ModelFailureSummary | null {
+export function parseModelFailureSummary(
+  text: string | undefined | null,
+): ModelFailureSummary | null {
   if (!text) return null;
   const match = text.trim().match(ALL_MODELS_FAILED_RE);
   if (!match) return null;
@@ -103,7 +183,7 @@ export function classifyLLMError(text: string | undefined | null): LLMErrorCateg
     /exceeded your (?:current )?quota/.test(t) ||
     /insufficient (?:credits?|quota|funds)/.test(t) ||
     /no (?:credits?|quota) (?:remaining|left)/.test(t) ||
-    /billing/.test(t) && /required/.test(t)
+    (/billing/.test(t) && /required/.test(t))
   ) {
     const urlMatch = text.match(URL_RE);
     return {
@@ -220,7 +300,9 @@ function isTranscriptCorruptError(t: string): boolean {
  *  user-ready sentence from the gateway (rate limit, billing/quota, context
  *  overflow) — those are shown verbatim. Only the developer-facing classes get
  *  rewritten here. */
-export function describeLLMError(category: LLMErrorCategory): { title: string; hint?: string } | null {
+export function describeLLMError(
+  category: LLMErrorCategory,
+): { title: string; hint?: string } | null {
   switch (category.type) {
     case "transcript_corrupt":
       return {

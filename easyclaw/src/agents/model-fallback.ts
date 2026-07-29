@@ -16,6 +16,7 @@ import {
   resolveProfilesUnavailableReason,
   resolveAuthProfileOrder,
 } from "./auth-profiles.js";
+import { evaluateStoredCredentialEligibility } from "./auth-profiles/credential-state.js";
 import { lookupCachedContextTokens } from "./context-cache.js";
 import { DEFAULT_MODEL, DEFAULT_PROVIDER } from "./defaults.js";
 import {
@@ -30,12 +31,18 @@ import {
   shouldPreserveTransientCooldownProbeSlot,
   shouldUseTransientCooldownProbeSlot,
 } from "./failover-policy.js";
+import {
+  createModelFallbackFailureError,
+  formatTerminalModelFailureForUser,
+  serializeTerminalModelFailure,
+} from "./model-fallback-failure.js";
 import { logModelFallbackDecision } from "./model-fallback-observation.js";
 import type { FallbackAttempt, ModelCandidate } from "./model-fallback.types.js";
 import {
   buildConfiguredAllowlistKeys,
   buildModelAliasIndex,
   modelKey,
+  normalizeProviderId,
   normalizeModelRef,
   resolveConfiguredModelRef,
   resolveModelRefFromString,
@@ -388,6 +395,31 @@ function throwFallbackFailureSummary(params: {
   throw new Error(buildFallbackFailureSummaryText(params), {
     cause: params.lastError instanceof Error ? params.lastError : undefined,
   });
+}
+
+function resolveAvailableProvidersOutsideChain(params: {
+  authStore: ReturnType<typeof ensureAuthProfileStore> | null;
+  candidates: readonly ModelCandidate[];
+}): string[] {
+  if (!params.authStore) {
+    return [];
+  }
+  const configuredProviders = new Set(
+    params.candidates.map((candidate) => normalizeProviderId(candidate.provider)),
+  );
+  const availableProviders = new Set<string>();
+  for (const [profileId, credential] of Object.entries(params.authStore.profiles)) {
+    const provider = normalizeProviderId(credential.provider);
+    if (
+      provider &&
+      !configuredProviders.has(provider) &&
+      evaluateStoredCredentialEligibility({ credential }).eligible &&
+      !isProfileInCooldown(params.authStore, profileId)
+    ) {
+      availableProviders.add(provider);
+    }
+  }
+  return Array.from(availableProviders);
 }
 
 function resolveImageFallbackCandidates(params: {
@@ -1095,40 +1127,35 @@ export async function runWithModelFallback<T>(params: {
     `${attempt.provider}/${attempt.model}: ${attempt.error}${
       attempt.reason ? ` (${attempt.reason})` : ""
     }`;
+  const rawError = buildFallbackFailureSummaryText({
+    attempts,
+    candidates,
+    label: "models",
+    formatAttempt: formatModelAttempt,
+  });
+  const terminalFailure = createModelFallbackFailureError({
+    message: rawError,
+    attempts,
+    availableProviderIds: resolveAvailableProvidersOutsideChain({
+      authStore,
+      candidates,
+    }),
+    lastError,
+  });
   if (params.runId) {
-    // Multi-attempt failures emit the same aggregated summary the thrown error
-    // carries, so the chat error frame and the durable system entry name EVERY
-    // failed candidate instead of masking the primary model's failure behind
-    // the last fallback's (live hit 2026-07-10: a region-gated primary was
-    // reported only as the fallback's quota error).
-    const errorMessage =
-      attempts.length > 1 || lastError === undefined
-        ? buildFallbackFailureSummaryText({
-            attempts,
-            candidates,
-            label: "models",
-            formatAttempt: formatModelAttempt,
-          })
-        : lastError instanceof Error
-          ? lastError.message
-          : String(lastError);
     emitAgentEvent({
       runId: params.runId,
       stream: "lifecycle",
       data: {
         phase: "error",
         endedAt: Date.now(),
-        error: errorMessage,
+        error: formatTerminalModelFailureForUser(terminalFailure),
+        rawError,
+        modelFailure: serializeTerminalModelFailure(terminalFailure),
       },
     });
   }
-  throwFallbackFailureSummary({
-    attempts,
-    candidates,
-    lastError,
-    label: "models",
-    formatAttempt: formatModelAttempt,
-  });
+  throw terminalFailure;
 }
 
 export async function runWithImageModelFallback<T>(params: {
