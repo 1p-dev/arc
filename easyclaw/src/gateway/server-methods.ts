@@ -43,6 +43,7 @@ import { rejectReservedEngramGatewayMutation } from "./server-methods/reserved-e
 import { routingHandlers } from "./server-methods/routing.js";
 import { sendHandlers } from "./server-methods/send.js";
 import { sidebarHandlers } from "./server-methods/sidebar.js";
+import { sessionMessagesOpenHandlers } from "./server-methods/session-messages-open.js";
 import { sessionsHandlers } from "./server-methods/sessions.js";
 import { skillsHandlers } from "./server-methods/skills.js";
 import { systemResourcesHandlers } from "./server-methods/system-resources.js";
@@ -60,7 +61,7 @@ import { webhookHandlers } from "./server-methods/webhooks.js";
 import { wizardHandlers } from "./server-methods/wizard.js";
 
 const CONTROL_PLANE_WRITE_METHODS = new Set(["config.apply", "config.patch", "update.run"]);
-const UNSHADOWABLE_CORE_METHODS = new Set(["chat.history.page"]);
+const UNSHADOWABLE_CORE_METHODS = new Set(["chat.history.page", "sessions.messages.open"]);
 function authorizeGatewayMethod(method: string, client: GatewayRequestOptions["client"]) {
   const localRuntimeCapability = client?.internal?.localRuntimeCapability;
   if (localRuntimeCapability) {
@@ -128,6 +129,7 @@ export const coreGatewayHandlers: GatewayRequestHandlers = {
   ...ttsHandlers,
   ...uiPrefsHandlers,
   ...skillsHandlers,
+  ...sessionMessagesOpenHandlers,
   ...sessionsHandlers,
   ...systemHandlers,
   ...systemResourcesHandlers,

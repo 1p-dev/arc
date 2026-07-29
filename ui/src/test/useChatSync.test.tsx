@@ -15,7 +15,7 @@ class MockGatewayClient {
   error = null;
   snapshot = null;
   serverInfo = null;
-  features = null;
+  features: { methods: string[]; events: string[] } | null = null;
   historyPayload: Record<string, unknown> = {
     messages: [],
     status: null,
@@ -23,6 +23,9 @@ class MockGatewayClient {
   };
   orchestrationEvents: Record<string, unknown>[] = [];
   historyPageGate: Promise<void> | null = null;
+  messagesOpenGate: Promise<void> | null = null;
+  messagesOpenBeforeResponse: (() => void) | null = null;
+  messagesOpenFails = false;
   agentGate: Promise<void> | null = null;
   chatSendGate: Promise<void> | null = null;
   chatSendRequestsInFlight = 0;
@@ -98,6 +101,33 @@ class MockGatewayClient {
     };
   }
 
+  private activityPayload() {
+    return {
+      status: this.historyPayload.status ?? null,
+      activeRunId: this.historyPayload.activeRunId ?? null,
+      queuedRunPending: this.historyPayload.queuedRunPending ?? false,
+      autoContinuationPending: this.historyPayload.autoContinuationPending ?? null,
+      sessionActivity: this.historyPayload.sessionActivity ?? {
+        state: this.historyPayload.autoContinuationPending
+          ? "tool_continuation"
+          : this.historyPayload.queuedRunPending
+            ? "queued"
+            : this.historyPayload.status === "running"
+              ? "running"
+              : "idle",
+        active: Boolean(
+          this.historyPayload.autoContinuationPending ||
+          this.historyPayload.queuedRunPending ||
+          this.historyPayload.status === "running"
+        ),
+        activeRunId: this.historyPayload.activeRunId ?? null,
+        autoContinuationPending: this.historyPayload.autoContinuationPending ?? null,
+      },
+      providerOverride: this.historyPayload.providerOverride ?? null,
+      modelOverride: this.historyPayload.modelOverride ?? null,
+    };
+  }
+
   request = vi.fn(async (method: string, params: Record<string, unknown> = {}) => {
     this.requestObserver?.(method, params);
     switch (method) {
@@ -107,6 +137,35 @@ class MockGatewayClient {
         return this.targetedMessageSubscriptionsSupported
           ? { ok: true, payload: { subscribed: true } }
           : { ok: false, error: { message: "method unavailable" } };
+      case "sessions.messages.open": {
+        if (this.messagesOpenFails) {
+          return { ok: false, error: { message: "atomic open failed" } };
+        }
+        const history = this.historyPage({
+          sessionKey: params.key,
+          limit: params.limit,
+        });
+        const activity = this.activityPayload();
+        this.messagesOpenBeforeResponse?.();
+        if (this.messagesOpenGate) await this.messagesOpenGate;
+        return {
+          ok: true,
+          payload: {
+            subscribed: true,
+            key: params.key,
+            history,
+            activity,
+            watermark: {
+              sessionId: history.sessionId,
+              lineage: history.lineage,
+              latestSeq: history.latestSeq,
+              totalCount: history.totalCount,
+              throughSeq: history.throughSeq,
+              rev: history.rev,
+            },
+          },
+        };
+      }
       case "chat.history":
         return { ok: true, payload: this.historyPayload };
       // Production fetchHistory() (since the paged refactor) calls chat.history.page
@@ -137,30 +196,7 @@ class MockGatewayClient {
         }
         return {
           ok: true,
-          payload: {
-            status: this.historyPayload.status ?? null,
-            activeRunId: this.historyPayload.activeRunId ?? null,
-            queuedRunPending: this.historyPayload.queuedRunPending ?? false,
-            autoContinuationPending: this.historyPayload.autoContinuationPending ?? null,
-            sessionActivity: this.historyPayload.sessionActivity ?? {
-              state: this.historyPayload.autoContinuationPending
-                ? "tool_continuation"
-                : this.historyPayload.queuedRunPending
-                  ? "queued"
-                  : this.historyPayload.status === "running"
-                    ? "running"
-                    : "idle",
-              active: Boolean(
-                this.historyPayload.autoContinuationPending ||
-                this.historyPayload.queuedRunPending ||
-                this.historyPayload.status === "running"
-              ),
-              activeRunId: this.historyPayload.activeRunId ?? null,
-              autoContinuationPending: this.historyPayload.autoContinuationPending ?? null,
-            },
-            providerOverride: this.historyPayload.providerOverride ?? null,
-            modelOverride: this.historyPayload.modelOverride ?? null,
-          },
+          payload: this.activityPayload(),
         };
       case "orchestration.events.cursor":
         return { ok: true, payload: { cursor: this.orchestrationCursor } };
@@ -3140,6 +3176,103 @@ describe("useChatSync", () => {
     }
   });
 
+  it("opens history and the targeted subscription in one request without losing an in-flight push", async () => {
+    const gateway = new MockGatewayClient();
+    gateway.features = { methods: ["sessions.messages.open"], events: [] };
+    gateway.historyPayload = {
+      messages: [{
+        role: "assistant",
+        content: "History captured at the open boundary.",
+        __openclaw: { id: "atomic-history-1", seq: 1 },
+      }],
+      status: null,
+      activeRunId: null,
+    };
+    const openGate = deferred();
+    gateway.messagesOpenGate = openGate.promise;
+    const sessionKey = "agent:test:aa:atomic-history-open";
+    gateway.messagesOpenBeforeResponse = () => {
+      gateway.emit("session.message", {
+        sessionKey,
+        messageSeq: 1,
+        message: {
+          role: "assistant",
+          content: "History captured at the open boundary.",
+          __openclaw: { id: "atomic-history-1", seq: 1 },
+        },
+      });
+      gateway.emit("session.message", {
+        sessionKey,
+        messageSeq: 2,
+        message: {
+          role: "assistant",
+          content: "Pushed after the snapshot but before its response.",
+          __openclaw: { id: "atomic-push-2", seq: 2 },
+        },
+      });
+    };
+    const { result } = renderHook(
+      () => useChatSync(sessionKey, { agentId: "test" }),
+      { wrapper: createWrapper(gateway) },
+    );
+
+    await waitFor(() => {
+      expect(
+        gateway.request.mock.calls.filter(([method]) => method === "sessions.messages.open"),
+      ).toHaveLength(1);
+    });
+    await act(async () => {
+      openGate.resolve();
+      await openGate.promise;
+    });
+    await waitFor(() => expect(result.current.isLoadingHistory).toBe(false));
+
+    const rendered = JSON.stringify(result.current.messages);
+    expect(rendered).toContain("History captured at the open boundary.");
+    expect(rendered).toContain("Pushed after the snapshot but before its response.");
+    expect(result.current.messages.filter((message) =>
+      message.messageId === "atomic-history-1"
+    )).toHaveLength(1);
+    expect(result.current.messages.filter((message) =>
+      message.messageId === "atomic-push-2"
+    )).toHaveLength(1);
+    expect(
+      gateway.request.mock.calls.filter(([method]) => method === "chat.history.page"),
+    ).toHaveLength(0);
+    expect(
+      gateway.request.mock.calls.filter(([method]) => method === "chat.activity"),
+    ).toHaveLength(0);
+    expect(
+      gateway.request.mock.calls.filter(([method]) => method === "sessions.messages.subscribe"),
+    ).toHaveLength(0);
+  });
+
+  it("falls back to the existing subscribe, history and cursor sequence when atomic open fails", async () => {
+    const gateway = new MockGatewayClient();
+    gateway.features = { methods: ["sessions.messages.open"], events: [] };
+    gateway.messagesOpenFails = true;
+    const sessionKey = "agent:test:aa:atomic-history-fallback";
+    const { result } = renderHook(
+      () => useChatSync(sessionKey, { agentId: "test" }),
+      { wrapper: createWrapper(gateway) },
+    );
+
+    await waitFor(() => expect(result.current.isLoadingHistory).toBe(false));
+
+    expect(
+      gateway.request.mock.calls.filter(([method]) => method === "sessions.messages.open"),
+    ).toHaveLength(1);
+    expect(
+      gateway.request.mock.calls.filter(([method]) => method === "sessions.messages.subscribe"),
+    ).toHaveLength(1);
+    expect(
+      gateway.request.mock.calls.filter(([method]) => method === "chat.history.page"),
+    ).toHaveLength(2);
+    expect(
+      gateway.request.mock.calls.filter(([method]) => method === "chat.activity"),
+    ).toHaveLength(1);
+  });
+
   it("does not replay chat history in the former five-second idle window", async () => {
     vi.useFakeTimers();
     try {
@@ -3157,6 +3290,9 @@ describe("useChatSync", () => {
       });
       const initialPages = gateway.request.mock.calls
         .filter(([method]) => method === "chat.history.page");
+      expect(
+        gateway.request.mock.calls.filter(([method]) => method === "sessions.messages.open"),
+      ).toHaveLength(0);
       // One bounded initial page plus one metadata-sized delta that closes the
       // targeted-subscription setup gap.
       expect(initialPages).toHaveLength(2);

@@ -18,7 +18,7 @@
  * using requestAnimationFrame between gateway events.
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { useGateway } from "@/gateway/hooks";
 import type { GatewayClient } from "@/gateway/client";
@@ -288,9 +288,9 @@ export interface UseChatSyncResult {
    *  Thread drive its open skeleton off the single authoritative loader instead
    *  of a separate seed fetch in SessionContext. */
   isLoadingHistory: boolean;
-  /** True only after the first authoritative history snapshot and its
-   *  subscription catch-up have completed. Unlike `isLoadingHistory`, this is
-   *  false for seeded sessions until the server baseline is confirmed. */
+  /** True only after the first authoritative history and subscription boundary
+   *  has completed. Unlike `isLoadingHistory`, this is false for seeded
+   *  sessions until the server baseline is confirmed. */
   initialHistoryReady: boolean;
   isQueuePaused: boolean;
   /** Session-level model override (provider/model) from the server, if any. */
@@ -438,6 +438,7 @@ interface HistoryPagePayload {
   throughSeq?: unknown;
   resetRequired?: unknown;
   resetReason?: unknown;
+  easySessionVersion?: unknown;
 }
 
 type TranscriptDeltaResult =
@@ -447,12 +448,14 @@ type TranscriptDeltaResult =
   | { mode: "unsupported" };
 
 type TranscriptSyncMode = "delta" | "reset";
+type HistoryFetcher = () => Promise<FetchHistoryResult>;
 
 interface PendingTranscriptSync {
   epoch: number;
   sessionKey: string;
   mode: TranscriptSyncMode;
   reasons: Set<string>;
+  historyFetcher?: HistoryFetcher;
 }
 
 interface TranscriptSyncFlight {
@@ -803,34 +806,56 @@ async function fetchHistory(
   }
 
   const pagePayload = pageRes.payload as HistoryPagePayload;
+  const result = historyResultFromPage(
+    pagePayload,
+    actRes.ok ? actRes.payload : null,
+  );
+
+  if (chatDebug.enabled) {
+    let bytes = 0;
+    try { bytes = JSON.stringify(pageRes.payload).length; } catch { /* ignore */ }
+    chatDebug.log("perf", "chat.history.page:resp", {
+      sessionKey,
+      data: { roundTripMs, msgCount: result.messages.length, bytes },
+    },
+    `${roundTripMs}ms · ${result.messages.length} msgs · ${Math.round(bytes / 1024)}KB (paged open)`);
+  }
+
+  return result;
+}
+
+type ChatActivityPayload = {
+  status?: string;
+  activeRunId?: string;
+  queuedRunPending?: boolean;
+  providerOverride?: string;
+  modelOverride?: string;
+  thinkingLevel?: string;
+  thinkingLevelIsOverride?: boolean;
+  fastMode?: boolean;
+  modelFallback?: unknown;
+  autoContinuationPending?: unknown;
+  sessionActivity?: unknown;
+  activity?: unknown;
+};
+
+function historyResultFromPage(
+  pagePayload: HistoryPagePayload,
+  activityPayload: unknown,
+): FetchHistoryResult {
   const raw = Array.isArray(pagePayload.messages)
     ? pagePayload.messages.filter(
         (message): message is Record<string, unknown> =>
           Boolean(message) && typeof message === "object" && !Array.isArray(message),
       )
     : [];
-  const act = (actRes.ok ? actRes.payload : null) as {
-    status?: string;
-    activeRunId?: string;
-    queuedRunPending?: boolean;
-    providerOverride?: string;
-    modelOverride?: string;
-    thinkingLevel?: string;
-    thinkingLevelIsOverride?: boolean;
-    fastMode?: boolean;
-    modelFallback?: unknown;
-    autoContinuationPending?: unknown;
-    sessionActivity?: unknown;
-    activity?: unknown;
-  } | null;
-
-  if (chatDebug.enabled) {
-    let bytes = 0;
-    try { bytes = JSON.stringify(pageRes.payload).length; } catch { /* ignore */ }
-    chatDebug.log("perf", "chat.history.page:resp", { sessionKey, data: { roundTripMs, msgCount: raw.length, bytes } },
-      `${roundTripMs}ms · ${raw.length} msgs · ${Math.round(bytes / 1024)}KB (paged open)`);
-  }
-
+  const act = (
+    activityPayload &&
+    typeof activityPayload === "object" &&
+    !Array.isArray(activityPayload)
+      ? activityPayload
+      : null
+  ) as ChatActivityPayload | null;
   const status = typeof act?.status === "string" ? act.status : null;
   const activeRunId = typeof act?.activeRunId === "string" ? act.activeRunId : null;
   const queuedRunPending = act?.queuedRunPending === true;
@@ -859,6 +884,83 @@ async function fetchHistory(
     autoContinuationPending,
     sessionActivity,
   };
+}
+
+function recordsMatchOpenWatermark(
+  history: HistoryPagePayload,
+  watermark: HistoryPagePayload,
+): boolean {
+  const historyCursor = transcriptCursorFromPage(history);
+  const watermarkCursor = transcriptCursorFromPage(watermark);
+  if (!historyCursor || !watermarkCursor) return false;
+  if (
+    historyCursor.sessionId !== watermarkCursor.sessionId ||
+    historyCursor.lineage !== watermarkCursor.lineage ||
+    historyCursor.rev !== watermarkCursor.rev ||
+    historyCursor.latestSeq !== watermarkCursor.latestSeq ||
+    historyCursor.totalCount !== watermarkCursor.totalCount
+  ) {
+    return false;
+  }
+  const historyThrough = finiteNumber(history.throughSeq);
+  const watermarkThrough = finiteNumber(watermark.throughSeq);
+  if (historyThrough === undefined || historyThrough !== watermarkThrough) return false;
+  const historyVersion = finiteNumber(history.easySessionVersion);
+  const watermarkVersion = finiteNumber(watermark.easySessionVersion);
+  return historyVersion === watermarkVersion;
+}
+
+async function fetchOpenedHistory(
+  gw: GatewayClient,
+  sessionKey: string,
+): Promise<FetchHistoryResult> {
+  const t0 = Date.now();
+  const response = await gw.request("sessions.messages.open", {
+    key: sessionKey,
+    limit: HISTORY_FETCH_LIMIT,
+  });
+  const payload = response.payload as {
+    subscribed?: unknown;
+    history?: unknown;
+    activity?: unknown;
+    watermark?: unknown;
+  } | undefined;
+  const history = payload?.history;
+  const watermark = payload?.watermark;
+  const activity = payload?.activity;
+  if (
+    !response.ok ||
+    payload?.subscribed !== true ||
+    !history ||
+    typeof history !== "object" ||
+    Array.isArray(history) ||
+    !watermark ||
+    typeof watermark !== "object" ||
+    Array.isArray(watermark) ||
+    !(
+      activity === null ||
+      (activity !== undefined && typeof activity === "object" && !Array.isArray(activity))
+    ) ||
+    !recordsMatchOpenWatermark(
+      history as HistoryPagePayload,
+      watermark as HistoryPagePayload,
+    )
+  ) {
+    throw new Error("sessions.messages.open returned an invalid snapshot");
+  }
+
+  const result = historyResultFromPage(history as HistoryPagePayload, activity);
+  if (chatDebug.enabled) {
+    const roundTripMs = Date.now() - t0;
+    let bytes = 0;
+    try { bytes = JSON.stringify(response.payload).length; } catch { /* ignore */ }
+    chatDebug.log("perf", "sessions.messages.open:resp", {
+      sessionKey,
+      data: { roundTripMs, msgCount: result.messages.length, bytes },
+    },
+    `${roundTripMs}ms · ${result.messages.length} msgs · ${Math.round(bytes / 1024)}KB (atomic open)`);
+  }
+  return result;
 }
 
 /**
@@ -2116,9 +2218,9 @@ export function useChatSync(
     () => (options?.initialMessages?.length ?? 0) === 0,
   );
   // Seeded messages provide an immediate paint, but they are not the complete
-  // autoplay baseline until the authoritative snapshot + subscription catch-up
-  // has closed the opening race. Key the state so a session switch reads false
-  // synchronously, before the new session's first effect runs.
+  // autoplay baseline until the authoritative history and subscription
+  // boundary has closed the opening race. Key the state so a session switch
+  // reads false synchronously, before the new session's first effect runs.
   const [initialHistoryState, setInitialHistoryState] = useState<{
     sessionKey: string | null;
     ready: boolean;
@@ -2150,6 +2252,7 @@ export function useChatSync(
   const requestTranscriptSyncRef = useRef<((
     mode: TranscriptSyncMode,
     reason: string,
+    historyFetcher?: HistoryFetcher,
   ) => Promise<RawChatMessage[] | null>) | null>(null);
   const targetedMessageSubscriptionSupportedRef = useRef<boolean | null>(null);
   const lastPushedTranscriptSeqRef = useRef(0);
@@ -2681,6 +2784,7 @@ export function useChatSync(
     expectedKey?: string,
     expectedEpoch?: number,
     discardOlderPages = false,
+    historyFetcher?: HistoryFetcher,
   ): Promise<RawChatMessage[] | null> => {
     const key = expectedKey ?? sessionKeyRef.current;
     const epoch = expectedEpoch ?? transcriptSyncEpochRef.current;
@@ -2700,7 +2804,7 @@ export function useChatSync(
     const reconcileTerminalPreviews = terminalTeamChatReconcileRef.current;
 
     try {
-      const result = await fetchHistory(gateway, key);
+      const result = await (historyFetcher ? historyFetcher() : fetchHistory(gateway, key));
       if (
         !isMountedRef.current ||
         sessionKeyRef.current !== key ||
@@ -3106,6 +3210,7 @@ export function useChatSync(
   const requestTranscriptSync = useCallback((
     mode: TranscriptSyncMode,
     reason: string,
+    historyFetcher?: HistoryFetcher,
   ): Promise<RawChatMessage[] | null> => {
     const sessionKey = sessionKeyRef.current;
     const epoch = transcriptSyncEpochRef.current;
@@ -3113,6 +3218,9 @@ export function useChatSync(
     const pending = pendingTranscriptSyncRef.current;
     if (pending && pending.epoch === epoch && pending.sessionKey === sessionKey) {
       if (mode === "reset") pending.mode = "reset";
+      if (mode === "reset" && historyFetcher && !pending.historyFetcher) {
+        pending.historyFetcher = historyFetcher;
+      }
       pending.reasons.add(reason);
     } else {
       pendingTranscriptSyncRef.current = {
@@ -3120,6 +3228,7 @@ export function useChatSync(
         sessionKey,
         mode,
         reasons: new Set([reason]),
+        ...(mode === "reset" && historyFetcher ? { historyFetcher } : {}),
       };
     }
     const activeFlight = transcriptSyncInFlightRef.current;
@@ -3144,7 +3253,7 @@ export function useChatSync(
             data: { mode: job.mode, reasons: [...job.reasons] },
           }, `${job.mode}: ${[...job.reasons].join(", ")}`);
           latest = job.mode === "reset"
-            ? await runFullTranscriptSync(sessionKey, epoch)
+            ? await runFullTranscriptSync(sessionKey, epoch, false, job.historyFetcher)
             : await runDeltaTranscriptSync(sessionKey, epoch);
         }
         return latest;
@@ -3177,7 +3286,8 @@ export function useChatSync(
   requestTranscriptSyncRef.current = requestTranscriptSync;
 
   const doFetch = useCallback(
-    () => requestTranscriptSync("reset", "full-reconcile"),
+    (historyFetcher?: HistoryFetcher) =>
+      requestTranscriptSync("reset", "full-reconcile", historyFetcher),
     [requestTranscriptSync],
   );
 
@@ -3312,16 +3422,31 @@ export function useChatSync(
     const key = sessionKey;
     let cancelled = false;
     void (async () => {
-      // Start the authoritative snapshot immediately so a lifecycle event that
-      // lands during subscription setup invalidates it through the generation
-      // guard. Once both operations settle, one metadata-sized cursor delta
-      // closes the pre-subscription gap.
-      await Promise.all([
-        ensureTargetedMessageSubscription(key),
-        doFetch(),
-      ]);
-      if (cancelled || !isMountedRef.current || sessionKeyRef.current !== key) return;
-      await syncTranscriptDelta("initial-message-subscribe-catch-up");
+      let openedAtomically = false;
+      if (gateway.features?.methods.includes("sessions.messages.open") === true) {
+        let atomicSnapshotReceived = false;
+        const openedMessages = await doFetch(async () => {
+          const result = await fetchOpenedHistory(gateway, key);
+          atomicSnapshotReceived = true;
+          return result;
+        });
+        if (cancelled || !isMountedRef.current || sessionKeyRef.current !== key) return;
+        openedAtomically = atomicSnapshotReceived && openedMessages !== null;
+        if (openedAtomically) {
+          targetedMessageSubscriptionSupportedRef.current = true;
+        }
+      }
+
+      if (!openedAtomically) {
+        // Compatibility path for older gateways, or a malformed/failed atomic
+        // response. The cursor delta closes the subscription setup gap.
+        await Promise.all([
+          ensureTargetedMessageSubscription(key),
+          doFetch(),
+        ]);
+        if (cancelled || !isMountedRef.current || sessionKeyRef.current !== key) return;
+        await syncTranscriptDelta("initial-message-subscribe-catch-up");
+      }
       if (cancelled || !isMountedRef.current || sessionKeyRef.current !== key) return;
       setInitialHistoryState((previous) => (
         previous.sessionKey === key && previous.ready
@@ -3346,7 +3471,14 @@ export function useChatSync(
         pollTimerRef.current = null;
       }
     };
-  }, [sessionKey, schedulePoll, doFetch, ensureTargetedMessageSubscription, syncTranscriptDelta]);
+  }, [
+    sessionKey,
+    schedulePoll,
+    doFetch,
+    ensureTargetedMessageSubscription,
+    gateway,
+    syncTranscriptDelta,
+  ]);
 
   // Visibility-aware polling: pause when tab is hidden
   useEffect(() => {
@@ -3943,7 +4075,10 @@ export function useChatSync(
   // Typed transcript appends are already broadcast after persistence by the
   // gateway. Consume every row once; the cursor delta is only a repair path for
   // dropped/gapped pushes, not a reason to replay the recent window.
-  useEffect(() => {
+  // A layout effect installs this before the passive initial-open effect can
+  // activate its server-side subscription. A message published before the open
+  // response is then merged instead of falling into a local listener gap.
+  useLayoutEffect(() => {
     if (!sessionKey) return;
 
     const unsub = gateway.on("session.message", (raw: unknown) => {

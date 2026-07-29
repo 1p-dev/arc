@@ -315,7 +315,7 @@ export type SessionEventSubscriberRegistry = {
 };
 
 export type SessionMessageSubscriberRegistry = {
-  subscribe: (connId: string, sessionKey: string) => void;
+  subscribe: (connId: string, sessionKey: string) => boolean;
   unsubscribe: (connId: string, sessionKey: string) => void;
   unsubscribeAll: (connId: string) => void;
   get: (sessionKey: string) => ReadonlySet<string>;
@@ -369,15 +369,17 @@ export function createSessionMessageSubscriberRegistry(): SessionMessageSubscrib
       const normalizedConnId = normalize(connId);
       const normalizedSessionKey = normalize(sessionKey);
       if (!normalizedConnId || !normalizedSessionKey) {
-        return;
+        return false;
       }
       const connIds = sessionToConnIds.get(normalizedSessionKey) ?? new Set<string>();
+      const added = !connIds.has(normalizedConnId);
       connIds.add(normalizedConnId);
       sessionToConnIds.set(normalizedSessionKey, connIds);
 
       const sessionKeys = connToSessionKeys.get(normalizedConnId) ?? new Set<string>();
       sessionKeys.add(normalizedSessionKey);
       connToSessionKeys.set(normalizedConnId, sessionKeys);
+      return added;
     },
     unsubscribe: (connId: string, sessionKey: string) => {
       const normalizedConnId = normalize(connId);

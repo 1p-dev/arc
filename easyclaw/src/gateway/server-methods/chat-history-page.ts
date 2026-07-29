@@ -3,12 +3,13 @@ import path from "node:path";
 import { readHistoryPage } from "../chat-history-index.js";
 import {
   ErrorCodes,
+  type ErrorShape,
   errorShape,
   formatValidationErrors,
   validateChatHistoryPageParams,
 } from "../protocol/index.js";
 import { loadSessionEntry, resolveSessionTranscriptCandidates } from "../session-utils.js";
-import type { GatewayRequestHandlers, RespondFn } from "./types.js";
+import type { GatewayRequestHandlers } from "./types.js";
 
 const DEFAULT_PAGE_LIMIT = 50;
 const MAX_SESSION_RESOLUTION_ATTEMPTS = 3;
@@ -25,7 +26,7 @@ type HistorySourceResolution =
   | { source: ResolvedHistorySource }
   | { error: HistorySourceErrorCode; message: string };
 
-type HistoryPageParams = {
+export type ChatHistoryPageParams = {
   sessionKey: string;
   limit?: number;
   before?: number;
@@ -33,6 +34,26 @@ type HistoryPageParams = {
   afterSessionId?: string;
   afterLineage?: string;
 };
+
+export type ChatHistoryPagePayload = {
+  sessionKey: string;
+  sessionId: string;
+  messages: ReturnType<typeof readHistoryPage>["messages"];
+  hasMore: boolean;
+  oldestSeq: number | null;
+  totalCount: number;
+  latestSeq: number;
+  lineage: string | null;
+  throughSeq: number;
+  rev: string;
+  resetRequired: boolean;
+  easySessionVersion?: number;
+  resetReason?: string;
+};
+
+export type ChatHistoryPageReadResult =
+  | { ok: true; payload: ChatHistoryPagePayload }
+  | { ok: false; error: ErrorShape };
 
 function resolveHistorySource(sessionKey: string): HistorySourceResolution {
   const { storePath, entry } = loadSessionEntry(sessionKey);
@@ -79,107 +100,91 @@ function isSameHistorySource(left: ResolvedHistorySource, right: ResolvedHistory
   );
 }
 
-function respondSourceError(
-  respond: RespondFn,
+function sourceErrorShape(
   resolution: Exclude<HistorySourceResolution, { source: ResolvedHistorySource }>,
-): void {
-  respond(
-    false,
-    undefined,
-    errorShape(ErrorCodes.INVALID_REQUEST, resolution.message, {
-      details: { reason: resolution.error },
-    }),
-  );
+): ErrorShape {
+  return errorShape(ErrorCodes.INVALID_REQUEST, resolution.message, {
+    details: { reason: resolution.error },
+  });
 }
 
-export const chatHistoryPageHandlers: GatewayRequestHandlers = {
-  "chat.history.page": async ({ params, respond }) => {
-    if (!validateChatHistoryPageParams(params)) {
-      respond(
-        false,
-        undefined,
-        errorShape(
-          ErrorCodes.INVALID_REQUEST,
-          `invalid chat.history.page params: ${formatValidationErrors(validateChatHistoryPageParams.errors)}`,
-        ),
-      );
-      return;
+/** Read one stable bounded page without yielding the gateway event loop. */
+export function readChatHistoryPage({
+  sessionKey,
+  limit = DEFAULT_PAGE_LIMIT,
+  before,
+  after,
+  afterSessionId,
+  afterLineage,
+}: ChatHistoryPageParams): ChatHistoryPageReadResult {
+  let lastResolutionError:
+    | Exclude<HistorySourceResolution, { source: ResolvedHistorySource }>
+    | undefined;
+  let sourceChangedDuringRead = false;
+
+  for (let attempt = 0; attempt < MAX_SESSION_RESOLUTION_ATTEMPTS; attempt += 1) {
+    const resolved = resolveHistorySource(sessionKey);
+    if (!("source" in resolved)) {
+      lastResolutionError = resolved;
+      continue;
     }
 
-    const {
-      sessionKey,
-      limit = DEFAULT_PAGE_LIMIT,
-      before,
-      after,
-      afterSessionId,
-      afterLineage,
-    } = params as HistoryPageParams;
-    let lastResolutionError:
-      | Exclude<HistorySourceResolution, { source: ResolvedHistorySource }>
-      | undefined;
-    let sourceChangedDuringRead = false;
-
-    for (let attempt = 0; attempt < MAX_SESSION_RESOLUTION_ATTEMPTS; attempt += 1) {
-      const resolved = resolveHistorySource(sessionKey);
-      if (!("source" in resolved)) {
-        lastResolutionError = resolved;
-        continue;
+    const source = resolved.source;
+    const sessionChanged = afterSessionId !== undefined && afterSessionId !== source.sessionId;
+    let page: ReturnType<typeof readHistoryPage>;
+    try {
+      page = readHistoryPage(
+        source.sessionId,
+        source.filePath,
+        sessionChanged
+          ? {
+              limit,
+              after: Number.MAX_SAFE_INTEGER,
+              ...(source.easySessionVersion !== undefined
+                ? { easySessionVersion: source.easySessionVersion }
+                : {}),
+            }
+          : {
+              limit,
+              ...(before !== undefined ? { before } : {}),
+              ...(after !== undefined ? { after } : {}),
+              ...(afterLineage !== undefined ? { afterLineage } : {}),
+              ...(source.easySessionVersion !== undefined
+                ? { easySessionVersion: source.easySessionVersion }
+                : {}),
+            },
+      );
+    } catch (error) {
+      const confirmedAfterError = resolveHistorySource(sessionKey);
+      if (
+        "source" in confirmedAfterError &&
+        isSameHistorySource(source, confirmedAfterError.source)
+      ) {
+        throw error;
       }
-
-      const source = resolved.source;
-      const sessionChanged = afterSessionId !== undefined && afterSessionId !== source.sessionId;
-      let page: ReturnType<typeof readHistoryPage>;
-      try {
-        page = readHistoryPage(
-          source.sessionId,
-          source.filePath,
-          sessionChanged
-            ? {
-                limit,
-                after: Number.MAX_SAFE_INTEGER,
-                ...(source.easySessionVersion !== undefined
-                  ? { easySessionVersion: source.easySessionVersion }
-                  : {}),
-              }
-            : {
-                limit,
-                ...(before !== undefined ? { before } : {}),
-                ...(after !== undefined ? { after } : {}),
-                ...(afterLineage !== undefined ? { afterLineage } : {}),
-                ...(source.easySessionVersion !== undefined
-                  ? { easySessionVersion: source.easySessionVersion }
-                  : {}),
-              },
-        );
-      } catch (error) {
-        const confirmedAfterError = resolveHistorySource(sessionKey);
-        if (
-          "source" in confirmedAfterError &&
-          isSameHistorySource(source, confirmedAfterError.source)
-        ) {
-          throw error;
-        }
-        if (!("source" in confirmedAfterError)) {
-          lastResolutionError = confirmedAfterError;
-        }
-        sourceChangedDuringRead = true;
-        continue;
+      if (!("source" in confirmedAfterError)) {
+        lastResolutionError = confirmedAfterError;
       }
+      sourceChangedDuringRead = true;
+      continue;
+    }
 
-      // A session key can be repointed while its page is being read. Never
-      // return content until both identifiers still resolve to the same file.
-      const confirmed = resolveHistorySource(sessionKey);
-      if (!("source" in confirmed)) {
-        lastResolutionError = confirmed;
-        sourceChangedDuringRead = true;
-        continue;
-      }
-      if (!isSameHistorySource(source, confirmed.source)) {
-        sourceChangedDuringRead = true;
-        continue;
-      }
+    // A session key can be repointed while its page is being read. Never
+    // return content until both identifiers still resolve to the same file.
+    const confirmed = resolveHistorySource(sessionKey);
+    if (!("source" in confirmed)) {
+      lastResolutionError = confirmed;
+      sourceChangedDuringRead = true;
+      continue;
+    }
+    if (!isSameHistorySource(source, confirmed.source)) {
+      sourceChangedDuringRead = true;
+      continue;
+    }
 
-      respond(true, {
+    return {
+      ok: true,
+      payload: {
         sessionKey,
         sessionId: source.sessionId,
         messages: page.messages,
@@ -201,22 +206,42 @@ export const chatHistoryPageHandlers: GatewayRequestHandlers = {
           : page.resetReason
             ? { resetReason: page.resetReason }
             : {}),
-      });
+      },
+    };
+  }
+
+  if (!sourceChangedDuringRead && lastResolutionError) {
+    return { ok: false, error: sourceErrorShape(lastResolutionError) };
+  }
+
+  return {
+    ok: false,
+    error: errorShape(ErrorCodes.UNAVAILABLE, "Session changed while reading history; retry.", {
+      retryable: true,
+      details: { reason: "session_changed_during_read" },
+    }),
+  };
+}
+
+export const chatHistoryPageHandlers: GatewayRequestHandlers = {
+  "chat.history.page": async ({ params, respond }) => {
+    if (!validateChatHistoryPageParams(params)) {
+      respond(
+        false,
+        undefined,
+        errorShape(
+          ErrorCodes.INVALID_REQUEST,
+          `invalid chat.history.page params: ${formatValidationErrors(validateChatHistoryPageParams.errors)}`,
+        ),
+      );
       return;
     }
 
-    if (!sourceChangedDuringRead && lastResolutionError) {
-      respondSourceError(respond, lastResolutionError);
+    const result = readChatHistoryPage(params as ChatHistoryPageParams);
+    if (!result.ok) {
+      respond(false, undefined, result.error);
       return;
     }
-
-    respond(
-      false,
-      undefined,
-      errorShape(ErrorCodes.UNAVAILABLE, "Session changed while reading history; retry.", {
-        retryable: true,
-        details: { reason: "session_changed_during_read" },
-      }),
-    );
+    respond(true, result.payload);
   },
 };

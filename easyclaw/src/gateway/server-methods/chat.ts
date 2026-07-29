@@ -1078,6 +1078,90 @@ function readSessionActivityTailMessages(
   }
 }
 
+export async function resolveChatActivitySnapshot(
+  sessionKey: string,
+  context: GatewayRequestContext,
+) {
+  const { cfg, storePath, entry, canonicalKey } = loadSessionEntry(sessionKey);
+  const sessionId = entry?.sessionId;
+  const rawMessages = readSessionActivityTailMessages(sessionId, storePath, entry?.sessionFile);
+  const activeRunId = findActiveChatRunId(context, sessionKey);
+  const queuedRunPending = resolveQueuedRunPending(sessionKey);
+  // A turn accepted but not yet registered (accept->lifecycle:start spin-up).
+  // Peek on the canonical key -- the key the marker is set under -- so it is
+  // found regardless of which alias the client queried with. Only consult it
+  // when no real run is active/queued.
+  const acceptPending =
+    activeRunId || queuedRunPending
+      ? null
+      : (peekAcceptPending(canonicalKey ?? sessionKey)?.runId ?? null);
+  const persistedStatus = entry?.status ?? null;
+  const status =
+    activeRunId || queuedRunPending || acceptPending
+      ? "running"
+      : persistedStatus === "running"
+        ? null
+        : persistedStatus;
+  const autoContinuationPending =
+    activeRunId || queuedRunPending || acceptPending
+      ? null
+      : peekAutoContinuationPending(sessionKey);
+  const sessionActivity = resolveSessionActivity({
+    sessionKey,
+    activeRunId,
+    queuedRunPending,
+    acceptPending,
+    autoContinuationPending,
+    status,
+    messages: rawMessages.slice(-100),
+  });
+
+  // Effort/fast state for the composer chip: the effective level plus its
+  // provenance, so a model switch can distinguish an inherited default from
+  // an explicit chat override.
+  const activityThinking = resolveSessionThinkingState({
+    cfg,
+    entry,
+    agentId: resolveSessionAgentId({ sessionKey, config: cfg }),
+    catalog: await context.loadGatewayModelCatalog(),
+  });
+
+  return {
+    sessionKey,
+    activity: sessionActivity,
+    sessionActivity,
+    status,
+    activeRunId,
+    queuedRunPending,
+    acceptPending,
+    autoContinuationPending,
+    // Carried so the webchat can source the session model override from the
+    // cheap chat.activity tail read instead of the whole-transcript
+    // chat.history (the open/poll path now fetches messages via the paged
+    // chat.history.page and run-state + overrides from here).
+    providerOverride: entry?.providerOverride ?? null,
+    modelOverride: entry?.modelOverride ?? null,
+    thinkingLevel: activityThinking.level,
+    thinkingLevelIsOverride: activityThinking.isOverride,
+    fastMode: entry?.fastMode ?? null,
+    // Transient fallback in effect: the SELECTED model could not answer and
+    // runs are landing on another one (fallback-state.ts notice fields —
+    // present only while selected ≠ active; cleared on recovery, manual
+    // switch, or sticky promotion). Lets the chip say "selected X, ran on Y"
+    // instead of silently showing a model that is not actually answering.
+    modelFallback:
+      entry?.fallbackNoticeSelectedModel &&
+      entry?.fallbackNoticeActiveModel &&
+      entry.fallbackNoticeSelectedModel !== entry.fallbackNoticeActiveModel
+        ? {
+            selected: entry.fallbackNoticeSelectedModel,
+            active: entry.fallbackNoticeActiveModel,
+            reason: entry.fallbackNoticeReason ?? null,
+          }
+        : null,
+  };
+}
+
 export const chatHandlers: GatewayRequestHandlers = {
   "chat.activity": async ({ params, respond, context }) => {
     if (!validateChatActivityParams(params)) {
@@ -1092,84 +1176,7 @@ export const chatHandlers: GatewayRequestHandlers = {
       return;
     }
     const { sessionKey } = params as { sessionKey: string };
-    const { cfg, storePath, entry, canonicalKey } = loadSessionEntry(sessionKey);
-    const sessionId = entry?.sessionId;
-    const rawMessages = readSessionActivityTailMessages(sessionId, storePath, entry?.sessionFile);
-    const activeRunId = findActiveChatRunId(context, sessionKey);
-    const queuedRunPending = resolveQueuedRunPending(sessionKey);
-    // A turn accepted but not yet registered (accept->lifecycle:start spin-up).
-    // Peek on the canonical key -- the key the marker is set under -- so it is
-    // found regardless of which alias the client queried with. Only consult it
-    // when no real run is active/queued.
-    const acceptPending =
-      activeRunId || queuedRunPending
-        ? null
-        : (peekAcceptPending(canonicalKey ?? sessionKey)?.runId ?? null);
-    const persistedStatus = entry?.status ?? null;
-    const status =
-      activeRunId || queuedRunPending || acceptPending
-        ? "running"
-        : persistedStatus === "running"
-          ? null
-          : persistedStatus;
-    const autoContinuationPending =
-      activeRunId || queuedRunPending || acceptPending
-        ? null
-        : peekAutoContinuationPending(sessionKey);
-    const sessionActivity = resolveSessionActivity({
-      sessionKey,
-      activeRunId,
-      queuedRunPending,
-      acceptPending,
-      autoContinuationPending,
-      status,
-      messages: rawMessages.slice(-100),
-    });
-
-    // Effort/fast state for the composer chip: the effective level plus its
-    // provenance, so a model switch can distinguish an inherited default from
-    // an explicit chat override.
-    const activityThinking = resolveSessionThinkingState({
-      cfg,
-      entry,
-      agentId: resolveSessionAgentId({ sessionKey, config: cfg }),
-      catalog: await context.loadGatewayModelCatalog(),
-    });
-
-    respond(true, {
-      sessionKey,
-      activity: sessionActivity,
-      sessionActivity,
-      status,
-      activeRunId,
-      queuedRunPending,
-      acceptPending,
-      autoContinuationPending,
-      // Carried so the webchat can source the session model override from the
-      // cheap chat.activity tail read instead of the whole-transcript
-      // chat.history (the open/poll path now fetches messages via the paged
-      // chat.history.page and run-state + overrides from here).
-      providerOverride: entry?.providerOverride ?? null,
-      modelOverride: entry?.modelOverride ?? null,
-      thinkingLevel: activityThinking.level,
-      thinkingLevelIsOverride: activityThinking.isOverride,
-      fastMode: entry?.fastMode ?? null,
-      // Transient fallback in effect: the SELECTED model could not answer and
-      // runs are landing on another one (fallback-state.ts notice fields —
-      // present only while selected ≠ active; cleared on recovery, manual
-      // switch, or sticky promotion). Lets the chip say "selected X, ran on Y"
-      // instead of silently showing a model that is not actually answering.
-      modelFallback:
-        entry?.fallbackNoticeSelectedModel &&
-        entry?.fallbackNoticeActiveModel &&
-        entry.fallbackNoticeSelectedModel !== entry.fallbackNoticeActiveModel
-          ? {
-              selected: entry.fallbackNoticeSelectedModel,
-              active: entry.fallbackNoticeActiveModel,
-              reason: entry.fallbackNoticeReason ?? null,
-            }
-          : null,
-    });
+    respond(true, await resolveChatActivitySnapshot(sessionKey, context));
   },
   "chat.history": async ({ params, respond, context }) => {
     if (!validateChatHistoryParams(params)) {

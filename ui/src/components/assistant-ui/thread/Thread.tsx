@@ -941,7 +941,13 @@ const Thread = ({
       )}
       <div
         data-chat-transcript-region
-        className={cn("relative flex min-h-0 min-w-0 flex-col", !centered && "flex-1")}
+        className={cn(
+          "relative flex min-h-0 min-w-0 flex-col",
+          !centered && "flex-1",
+          // The selected composer draws a 3px halo outside its own box. Keep
+          // the opaque loading overlay clear of that top edge.
+          openedChatPending && "mb-1",
+        )}
       >
         {openedChatPending && (
           <OpenedChatLoadingState
@@ -1060,7 +1066,12 @@ const Thread = ({
                 : compact
                   ? "px-1 w-full"
                   : "px-3 w-full max-w-[795px] mx-auto",
+              // Keep AgentSlider mounted so its shared group request can
+              // resolve in parallel, but hide its cards or collapsed tab until
+              // the transcript overlay has gone.
+              openedChatPending && "invisible pointer-events-none",
             )}
+            aria-hidden={openedChatPending}
           >
             {aboveComposer}
           </div>

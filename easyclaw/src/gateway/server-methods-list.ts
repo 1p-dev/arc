@@ -89,6 +89,7 @@ const BASE_METHODS = [
   "sessions.active",
   "sessions.subscribe",
   "sessions.unsubscribe",
+  "sessions.messages.open",
   "sessions.messages.subscribe",
   "sessions.messages.unsubscribe",
   "sessions.preview",
