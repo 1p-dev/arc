@@ -6,12 +6,13 @@ type RoutingTable = {
 };
 
 let table: RoutingTable;
+let unavailable: Array<{ modelKey: string; reason: string }>;
 
 vi.mock("../../plugin/src/gateway-loopback.js", () => ({
   withLoopbackGateway: async (fn: (client: unknown) => Promise<unknown>) =>
     fn({
       request: async (method: string, params: Record<string, unknown>) => {
-        if (method === "routing.get") return { table };
+        if (method === "routing.get") return { table, unavailable };
         if (method === "routing.set") {
           table = params.table as RoutingTable;
           return { ok: true };
@@ -53,6 +54,12 @@ describe("routing tool failover warnings", () => {
         models: ["openai-codex/gpt-5.6-terra", "anthropic/claude-opus-4-8"],
       },
     };
+    unavailable = [
+      {
+        modelKey: "openai-codex/gpt-5.6-terra",
+        reason: "operator_ignored",
+      },
+    ];
   });
 
   it("warns that a one-model agent route has no appended fallback chain", async () => {
@@ -76,5 +83,11 @@ describe("routing tool failover warnings", () => {
 
     expect(result.status).toBe("ok");
     expect(result.warning).toBeUndefined();
+  });
+
+  it("reports models skipped by automatic routing", async () => {
+    const result = await run({ action: "get" });
+
+    expect(result.unavailableModels).toEqual(unavailable);
   });
 });

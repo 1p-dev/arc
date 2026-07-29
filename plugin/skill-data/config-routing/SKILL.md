@@ -47,10 +47,7 @@ selection; the next non-voice turn returns to that model.
    too. A per-chat model the operator set ALWAYS wins over this (it only falls
    through to routing if that model is broken/unavailable).
 
-Every route is an ordered chain: first entry is the primary, the rest are
-fallbacks tried in order when a provider fails. Models the catalogue does not
-know, or that a provider rejected (`model_not_found`), are skipped and flagged
--- flags clear automatically when models or providers change.
+Every route is an ordered chain: first entry is the primary, the rest are fallbacks tried in order when a provider fails. Models the catalogue does not know, or that a provider rejected (`model_not_found`), are skipped and flagged. These flags clear automatically when models or providers change. An operator can also ignore a model persistently with the `models` tool. Ignore affects automatic routing only; explicit manual selection remains available.
 
 The selected chain is complete: a matching rule or per-agent route does **not**
 inherit the default chain. A one-model route therefore has no automatic model
@@ -282,6 +279,7 @@ models/routing surface: stop and tell the operator (do not self-grant tools
 or write tool policy).
 
 - `routing` (action `get`) -- the full table + the resolved default chain.
+- The same `get` result includes `unavailableModels`. Use `models` action `ignore` or `unignore` to change one; do not edit the routing store directly.
 - `routing` action `simulate` -- which models a context would get; pass
   `agentId`, `surface`, `taskKind`, `jobId`, `flowId`, `channel`, `scope`.
 - `routing` action `set_default` -- replace the catch-all chain (instance-wide).

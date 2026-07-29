@@ -48,17 +48,35 @@ interface RoutingTable {
   migratedFrom?: string;
 }
 
+type RoutingUnavailableModel = {
+  modelKey: string;
+  reason: "not_in_catalog" | "model_not_found" | "operator_ignored";
+};
+
 function listRefModels(table: RoutingTable, use: ListRef | undefined): string[] {
   if (!use) return [];
   if ("models" in use) return use.models;
   return table.lists?.[use.list]?.models ?? [];
 }
 
-async function getTable(): Promise<RoutingTable> {
+async function getRoutingState(): Promise<{
+  table: RoutingTable;
+  unavailable: RoutingUnavailableModel[];
+}> {
   return withLoopbackGateway(async (client) => {
-    const payload = await client.request<{ table?: RoutingTable }>("routing.get", {});
-    return payload?.table ?? {};
+    const payload = await client.request<{
+      table?: RoutingTable;
+      unavailable?: RoutingUnavailableModel[];
+    }>("routing.get", {});
+    return {
+      table: payload?.table ?? {},
+      unavailable: Array.isArray(payload?.unavailable) ? payload.unavailable : [],
+    };
   });
+}
+
+async function getTable(): Promise<RoutingTable> {
+  return (await getRoutingState()).table;
 }
 
 async function setTable(table: RoutingTable): Promise<void> {
@@ -251,12 +269,13 @@ export function createRoutingTool(registrationCtx?: { sessionKey?: string }) {
       try {
         switch (action) {
           case "get": {
-            const table = await getTable();
+            const { table, unavailable } = await getRoutingState();
             return ok({
               table,
               defaultChain: listRefModels(table, table.default),
               providerOrder: table.providerOrder ?? [],
-              note: "Rules are checked top to bottom; the first match decides the chain. No match = default chain; no default = the implicit pick (first provider in providerOrder, first model).",
+              unavailableModels: unavailable,
+              note: "Rules are checked top to bottom; the first match decides the chain. No match = default chain; no default = the implicit pick (first provider in providerOrder, first model). `unavailableModels` are skipped by automatic routing; operator_ignored and model_not_found entries remain manually selectable, while not_in_catalog entries do not. Use the models tool to ignore or unignore one.",
             });
           }
           case "simulate": {

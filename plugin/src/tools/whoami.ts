@@ -24,6 +24,11 @@ import {
 import { getSessionContextUsage } from "../session-context-usage.js";
 import { resolveProviderDisplay } from "../provider-display.js";
 import { getStateDir } from "../openclaw-paths.js";
+import {
+  automaticRoutingStatus,
+  findRoutingUnavailable,
+  readRoutingUnavailableModels,
+} from "./model-routing-status.js";
 import { getResolvedSessionEffort } from "./session-effort.js";
 
 const NOOP_LOG = { info: () => {}, warn: () => {}, error: () => {} };
@@ -84,15 +89,16 @@ export function createWhoamiTool(registrationCtx?: WhoamiRegistrationContext) {
     name: "whoami",
     label: "Who am I (model + account)",
     description:
-      "Self-check the MODEL and PROVIDER ACCOUNT this agent is actually running on. Returns the live session model + provider, the session's effort (thinking) level and fast-mode toggle, context-window fullness, and the signed-in subscription account behind that provider (email, branded plan e.g. 'Claude Max 20x' / 'ChatGPT Pro', org). This is the runtime/model identity -- NOT the chat sender (for the sender use the /whoami command). No params.",
+      "Self-check the MODEL and PROVIDER ACCOUNT this agent is actually running on. Returns the live session model + provider, whether automatic routing currently skips that model, the session's effort (thinking) level and fast-mode toggle, context-window fullness, and the signed-in subscription account behind that provider (email, branded plan e.g. 'Claude Max 20x' / 'ChatGPT Pro', org). This is the runtime/model identity -- NOT the chat sender (for the sender use the /whoami command). No params.",
     parameters: { type: "object", properties: {} },
     async execute(_id: string, _params: Record<string, unknown>, ctx?: any) {
       try {
         const sessionKey =
           (typeof ctx?.sessionKey === "string" && ctx.sessionKey) || registrationSessionKey;
-        const [usage, resolvedEffort] = await Promise.all([
+        const [usage, resolvedEffort, unavailableModels] = await Promise.all([
           sessionKey ? getSessionContextUsage(sessionKey) : Promise.resolve(null),
           sessionKey ? getResolvedSessionEffort(sessionKey) : Promise.resolve(null),
+          readRoutingUnavailableModels(),
         ]);
         const status = await loadProviderStatus();
 
@@ -110,6 +116,7 @@ export function createWhoamiTool(registrationCtx?: WhoamiRegistrationContext) {
             : usage?.modelProvider) ?? null;
         const model = runtimeModelId ?? selectedModel;
         const provider = runtimeModelProvider ?? selectedProvider;
+        const routingUnavailable = findRoutingUnavailable(unavailableModels, provider, model);
         const switchPending =
           !runtimeModelId && !!usage?.modelOverride && usage.modelOverride !== lastRunModel;
 
@@ -175,6 +182,7 @@ export function createWhoamiTool(registrationCtx?: WhoamiRegistrationContext) {
           providerName: display?.name ?? null, // brand, e.g. "ChatGPT" -- matches the UI pickers
           vendor: display?.vendor ?? null, // company, e.g. "OpenAI"
           providerTitle: display?.productTitle ?? null, // product, e.g. "ChatGPT Subscription"
+          automaticRouting: automaticRoutingStatus(routingUnavailable?.reason),
           // Effective effort plus provenance. The raw session-store value is
           // retained as a compatibility fallback for older gateways.
           thinkingLevel: resolvedEffort?.thinkingLevel ?? usage?.thinkingLevel ?? null,

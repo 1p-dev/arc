@@ -11,6 +11,15 @@ vi.mock("../../plugin/src/gateway-loopback.js", () => ({
         if (method === "providers.discover")
           return { result: { reachable: true, status: 200, models: ["glm-4.5", "glm-5"] } };
         if (method === "providers.list") return { providers: [{ id: "anthropic" }] };
+        if (method === "routing.get")
+          return {
+            unavailable: [
+              {
+                modelKey: "example-provider/glm-5",
+                reason: "operator_ignored",
+              },
+            ],
+          };
         if (method === "providers.available")
           return {
             providers: [
@@ -64,11 +73,29 @@ describe("providers tool", () => {
     });
     expect(res.status).toBe("ok");
     expect(res.models).toEqual(["glm-4.5", "glm-5"]);
+    expect(res.unavailableModels).toEqual([
+      {
+        modelKey: "example-provider/glm-5",
+        reason: "operator_ignored",
+      },
+    ]);
     expect(res.providers).toBeUndefined();
     const disc = requests.find((r) => r.method === "providers.discover");
     expect(disc, "must call providers.discover").toBeTruthy();
     expect(disc?.params.credentialRef).toEqual(capturedRef);
     expect(disc?.params).not.toHaveProperty("apiKey");
+  });
+
+  it("includes automatic-routing model skips in the provider overview", async () => {
+    const res = await run({ action: "list" });
+
+    expect(res.status).toBe("ok");
+    expect(res.unavailableModels).toEqual([
+      {
+        modelKey: "example-provider/glm-5",
+        reason: "operator_ignored",
+      },
+    ]);
   });
 
   it("available routes to providers.available and returns the catalogue", async () => {

@@ -7,6 +7,10 @@
 
 import type { VaultRef } from "openclaw/plugin-sdk/vault";
 import { withLoopbackGateway } from "../gateway-loopback.js";
+import {
+  modelRoutingKey,
+  type RoutingUnavailableModel,
+} from "./model-routing-status.js";
 
 const NativeVaultRefSchema = {
   type: "object",
@@ -113,7 +117,7 @@ export function createProvidersTool() {
     name: "providers",
     label: "Connect AI providers (discover models + link a captured credential)",
     description:
-      "Connect an AI provider using a permanent native credentialRef returned by secure browser capture. Never accept, request, resolve, or forward a raw key or legacy vault: token. action=list (default): connected providers, individual accounts, failover order, and active router issues. action=available: every installed provider type plus a custom OpenAI-compatible/Ollama option. action=discover: given baseUrl (+ optional credentialRef, apiType), fetch a custom endpoint's live model list inside the gateway provider boundary. action=connect: link an existing captured credential. For a known provider pass `provider`; for a custom endpoint pass `name` + `baseUrl`. MULTIPLE ACCOUNTS: use a distinct `label`; the same label replaces only that account binding. action=set_order changes per-provider account priority. action=disconnect removes a connected provider. action=cooldowns lists active cooldowns; action=clear_cooldown lifts one. OAuth/subscription providers still require Settings -> Providers. Main/owner only.",
+      "Connect an AI provider using a permanent native credentialRef returned by secure browser capture. Never accept, request, resolve, or forward a raw key or legacy vault: token. action=list (default): connected providers, individual accounts, failover order, active router issues, and models currently skipped by automatic routing. action=available: every installed provider type plus a custom OpenAI-compatible/Ollama option. action=discover: given baseUrl (+ optional credentialRef, apiType), fetch a custom endpoint's live model list inside the gateway provider boundary and report any matching automatic-routing skips. action=connect: link an existing captured credential. For a known provider pass `provider`; for a custom endpoint pass `name` + `baseUrl`. MULTIPLE ACCOUNTS: use a distinct `label`; the same label replaces only that account binding. action=set_order changes per-provider account priority. action=disconnect removes a connected provider. action=cooldowns lists active cooldowns; action=clear_cooldown lifts one. OAuth/subscription providers still require Settings -> Providers. Main/owner only.",
     parameters: {
       type: "object",
       properties: {
@@ -193,24 +197,26 @@ export function createProvidersTool() {
             // those plus router-owned account issues so the agent can explain the
             // real cause without parsing model error strings.
             const result = await withLoopbackGateway(async (client) => {
-              const [payload, onboard, health] = await Promise.all([
+              const [payload, onboard, health, routing] = await Promise.all([
                 client.request<{ providers?: unknown[] }>("providers.list", {}),
                 client.request<{
                   providers?: Array<Record<string, unknown>>;
                   accountOrder?: Record<string, string[]>;
                 }>("onboard.status", {}),
                 client.request<{ issues?: unknown[] }>("providers.health", {}),
+                client.request<{ unavailable?: RoutingUnavailableModel[] }>("routing.get", {}),
               ]);
               return {
                 providers: payload?.providers ?? [],
                 accounts: onboard?.providers ?? [],
                 accountOrder: onboard?.accountOrder ?? {},
                 issues: health?.issues ?? [],
+                unavailableModels: routing?.unavailable ?? [],
               };
             });
             return ok({
               ...result,
-              note: "`providers` = connected provider rows. `accounts` = individual credentials, id '<provider>:<label>'. `issues` names active account failures and recovery actions. A provider with >1 account fails over in `accountOrder`; change that with action=set_order.",
+              note: "`providers` = connected provider rows. `accounts` = individual credentials, id '<provider>:<label>'. `issues` names active account failures and recovery actions. `unavailableModels` are skipped by automatic routing; operator_ignored and model_not_found entries remain manually selectable, while not_in_catalog entries do not. A provider with >1 account fails over in `accountOrder`; change that with action=set_order.",
             });
           }
           case "available": {
@@ -235,18 +241,22 @@ export function createProvidersTool() {
             const conn = normalizeConnection(params);
             const projectId =
               typeof params.projectId === "string" ? params.projectId.trim() : "";
-            const payload = await withLoopbackGateway(async (client) =>
-              client.request<{ result?: DiscoverResult }>("providers.discover", {
-                provider: {
-                  id: conn.id || "discover-probe",
-                  type: conn.type,
-                  api: conn.api,
-                  baseUrl: conn.baseUrl,
-                },
-                ...(parsedCredentialRef ? { credentialRef: parsedCredentialRef.ref } : {}),
-                ...(projectId ? { projectId } : {}),
-              }),
-            );
+            const { payload, routing } = await withLoopbackGateway(async (client) => {
+              const [discovery, routingState] = await Promise.all([
+                client.request<{ result?: DiscoverResult }>("providers.discover", {
+                  provider: {
+                    id: conn.id || "discover-probe",
+                    type: conn.type,
+                    api: conn.api,
+                    baseUrl: conn.baseUrl,
+                  },
+                  ...(parsedCredentialRef ? { credentialRef: parsedCredentialRef.ref } : {}),
+                  ...(projectId ? { projectId } : {}),
+                }),
+                client.request<{ unavailable?: RoutingUnavailableModel[] }>("routing.get", {}),
+              ]);
+              return { payload: discovery, routing: routingState };
+            });
             const disc = payload?.result;
             const models = disc?.models ?? [];
             if (models.length === 0) {
@@ -257,9 +267,16 @@ export function createProvidersTool() {
                   : (disc?.error ?? "No models found at this endpoint. Check the base URL."),
               );
             }
+            const discoveredKeys = new Set(
+              models.map((model) => modelRoutingKey(conn.id || "discover-probe", model).toLowerCase()),
+            );
+            const unavailableModels = (routing?.unavailable ?? []).filter((row) =>
+              discoveredKeys.has(row.modelKey.toLowerCase()),
+            );
             return ok({
               models,
               count: models.length,
+              unavailableModels,
               note: "Show these to the operator, then connect (action=connect) -- all of them, or the subset they pick.",
             });
           }

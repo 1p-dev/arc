@@ -33,6 +33,14 @@ import { resolveProviderDisplay } from "../provider-display.js";
 import { getStateDir } from "../openclaw-paths.js";
 import { withLoopbackGateway } from "../gateway-loopback.js";
 import { isSubscriptionServed } from "./model-billing.js";
+import {
+  automaticRoutingStatus,
+  indexRoutingUnavailable,
+  modelRoutingKey,
+  readRoutingUnavailableModels,
+  type RoutingUnavailableModel,
+  type RoutingUnavailableReason,
+} from "./model-routing-status.js";
 import { getResolvedSessionEffort } from "./session-effort.js";
 
 function ok(data: Record<string, unknown>) {
@@ -163,7 +171,11 @@ function formatContextWindow(n: number | undefined): string | null {
 }
 
 // One line per model; the legend in the list response explains the segments.
-function compactModelRow(m: CatalogModel, pid: string): string {
+function compactModelRow(
+  m: CatalogModel,
+  pid: string,
+  routingReason?: RoutingUnavailableReason,
+): string {
   const flags: string[] = [];
   if (isSubscriptionServed(pid)) flags.push("sub");
   if (m.recommended) flags.push("rec");
@@ -178,6 +190,8 @@ function compactModelRow(m: CatalogModel, pid: string): string {
   if ((m.input ?? []).includes("audio")) flags.push("audio");
   if ((m.input ?? []).includes("video")) flags.push("video");
   if (m.capabilities?.image === "native") flags.push("image");
+  if (routingReason === "operator_ignored") flags.push("route:ignored");
+  else if (routingReason) flags.push("route:quarantined");
 
   const name = m.name ?? m.id;
   const parts = [name && name !== m.id ? `${m.id} (${name})` : m.id];
@@ -197,10 +211,15 @@ const COMPACT_LEGEND =
   "(agentic:ltd / agentic:no = do NOT route autonomous work here; no agentic flag = " +
   "uncurated, no grades) · tools/code=native tool-use/coding · vision/audio/video=accepted " +
   "inputs · image=GENERATES images. cost=relative within the provider (usage filter values: " +
-  "low|average|high). format:'full' adds capability grades, accepted effort levels, taglines " +
-  "and input modes.";
+  "low|average|high). route:ignored=operator ignore; route:quarantined=automatic routing " +
+  "currently skips the model after an availability failure. Both remain manually selectable. " +
+  "format:'full' adds capability grades, accepted effort levels, taglines and input modes.";
 
-function fullModelEntry(m: CatalogModel, pid: string): object {
+function fullModelEntry(
+  m: CatalogModel,
+  pid: string,
+  routingReason?: RoutingUnavailableReason,
+): object {
   return {
     id: m.id,
     name: m.name ?? m.id,
@@ -223,6 +242,7 @@ function fullModelEntry(m: CatalogModel, pid: string): object {
     // so an agent can see what /think-style control is available per model.
     ...(m.effort ? { effort: m.effort } : {}),
     ...(m.configuredEffort ? { configuredEffort: m.configuredEffort } : {}),
+    automaticRouting: automaticRoutingStatus(routingReason),
   };
 }
 
@@ -284,15 +304,22 @@ export function createModelsTool(registrationCtx?: { sessionKey?: string }) {
     typeof registrationCtx?.sessionKey === "string" ? registrationCtx.sessionKey : "";
   return {
     name: "models",
-    label: "Models (list / switch / effort defaults)",
+    label: "Models (list / switch / routing availability / effort defaults)",
     description:
-      "The live model catalogue, this session's model switch, and instance-wide effort defaults. action=list (default): CONNECTED providers' models, grouped by provider and paged (page/pageSize). Compact rows (default) carry the routing essentials -- `id (name) · context · flags · cost:tier · eff:default` -- with a legend in the reply; format='full' returns complete metadata per model (capability grades, accepted thinking levels + effort defaults, tagline, input modes) -- combine it with provider/search to keep the result small. `current` carries this session's model, effective thinkingLevel with override provenance, and fastMode. Routing rules: STRONGLY prefer subscription (`sub`) models -- non-subscription models bill per token and need explicit operator confirmation; do NOT route autonomous tool-using work at a model graded `agentic` limited or unsupported (a model with no agentic flag is simply uncurated -- no grades exist for it). Only providers with active credentials list by default; any provider/search/capabilities/usage filter searches the full catalogue regardless of connection state (search also matches names and taglines). action=switch changes only THIS session's model and/or thinkingLevel from the next run; use model='default' or thinkingLevel='default' to clear a session override. action=effort_defaults reads INSTANCE-WIDE global and per-model effort defaults. action=set_effort_default changes an INSTANCE-WIDE default: omit model for the global default, or pass provider/model for one model; thinkingLevel='default' clears that setting. Per-model defaults outrank the global default, while an explicit chat/session effort override outranks both. These actions do not change routing or the current session override. Use providers_info for account/plan detail and whoami for current identity.",
+      "The live model catalogue, this session's model switch, automatic-routing availability, and instance-wide effort defaults. action=list (default): CONNECTED providers' models, grouped by provider and paged (page/pageSize). Compact rows (default) carry the routing essentials -- `id (name) · context · flags · cost:tier · eff:default` -- with a legend in the reply; format='full' returns complete metadata per model (capability grades, accepted thinking levels + effort defaults, automatic-routing status, tagline, input modes) -- combine it with provider/search to keep the result small. `current` carries this session's model, effective thinkingLevel with override provenance, and fastMode. Routing rules: STRONGLY prefer subscription (`sub`) models -- non-subscription models bill per token and need explicit operator confirmation; do NOT route autonomous tool-using work at a model graded `agentic` limited or unsupported (a model with no agentic flag is simply uncurated -- no grades exist for it). Only providers with active credentials list by default; any provider/search/capabilities/usage filter searches the full catalogue regardless of connection state (search also matches names and taglines). action=switch changes only THIS session's model and/or thinkingLevel from the next run; use model='default' or thinkingLevel='default' to clear a session override. action=ignore makes automatic routing skip one model INSTANCE-WIDE; action=unignore makes it eligible again. Both require model and leave explicit manual selection available. action=effort_defaults reads INSTANCE-WIDE global and per-model effort defaults. action=set_effort_default changes an INSTANCE-WIDE default: omit model for the global default, or pass provider/model for one model; thinkingLevel='default' clears that setting. Per-model defaults outrank the global default, while an explicit chat/session effort override outranks both. Use providers_info for account/plan detail and whoami for current identity.",
     parameters: {
       type: "object",
       properties: {
         action: {
           type: "string",
-          enum: ["list", "switch", "effort_defaults", "set_effort_default"],
+          enum: [
+            "list",
+            "switch",
+            "ignore",
+            "unignore",
+            "effort_defaults",
+            "set_effort_default",
+          ],
           description: "What to do. Defaults to 'list'.",
         },
         provider: {
@@ -333,7 +360,7 @@ export function createModelsTool(registrationCtx?: { sessionKey?: string }) {
         model: {
           type: "string",
           description:
-            "switch: target model as provider/model-id, a bare model id, or 'default' to clear the session override. set_effort_default: omit this for the global default, or pass provider/model-id (a unique bare id also works) for a per-model default.",
+            "switch: target model as provider/model-id, a bare model id, or 'default' to clear the session override. ignore/unignore: model to change; a unique bare id works, while a full provider/model reference can also clear a stale unavailable row that has left the catalogue. set_effort_default: omit this for the global default, or pass provider/model-id (a unique bare id also works) for a per-model default.",
         },
         thinkingLevel: {
           type: "string",
@@ -350,6 +377,12 @@ export function createModelsTool(registrationCtx?: { sessionKey?: string }) {
       try {
         if (action === "switch") {
           return await executeSwitch(sessionKey, params);
+        }
+        if (action === "ignore") {
+          return await executeRoutingAvailability(params, true);
+        }
+        if (action === "unignore") {
+          return await executeRoutingAvailability(params, false);
         }
         if (action === "effort_defaults") {
           return await executeEffortDefaults();
@@ -396,6 +429,88 @@ function resolveCatalogModel(
   }
   const model = matches[0];
   return { model, ref: catalogRef(model) };
+}
+
+function resolveUnavailableModel(
+  unavailable: RoutingUnavailableModel[],
+  requested: string,
+): { ref: string } | { error: ReturnType<typeof err> } {
+  const needle = requested.trim().toLowerCase();
+  const matches = unavailable.filter((row) => {
+    const ref = row.modelKey.toLowerCase();
+    const id = ref.includes("/") ? ref.slice(ref.indexOf("/") + 1) : ref;
+    return needle.includes("/") ? ref === needle : id === needle;
+  });
+  if (matches.length === 0) {
+    return {
+      error: err(
+        "unknown_model",
+        `Model '${requested}' is neither in the live catalogue nor currently unavailable for routing.`,
+      ),
+    };
+  }
+  if (matches.length > 1) {
+    return {
+      error: err(
+        "ambiguous_model",
+        `Model id '${requested}' has more than one unavailable provider match. Pass the full provider/model reference.`,
+      ),
+    };
+  }
+  return { ref: matches[0].modelKey };
+}
+
+async function executeRoutingAvailability(params: Record<string, unknown>, ignored: boolean) {
+  const requested = typeof params.model === "string" ? params.model.trim() : "";
+  if (!requested) {
+    return err("model_required", `${ignored ? "ignore" : "unignore"} needs model.`);
+  }
+
+  return withLoopbackGateway(async (client) => {
+    const [list, routing] = await Promise.all([
+      client.request<{ models?: CatalogModel[] }>("models.list", {}),
+      client.request<{ unavailable?: RoutingUnavailableModel[] }>("routing.get", {}),
+    ]);
+    const catalog = Array.isArray(list?.models) ? list.models : [];
+    const unavailable = Array.isArray(routing?.unavailable) ? routing.unavailable : [];
+    const resolved = resolveCatalogModel(catalog, requested);
+    let modelRef: string;
+    let inCatalogue = true;
+    if ("error" in resolved) {
+      if (ignored) return resolved.error;
+      const unavailableMatch = resolveUnavailableModel(unavailable, requested);
+      if ("error" in unavailableMatch) return unavailableMatch.error;
+      modelRef = unavailableMatch.ref;
+      inCatalogue = false;
+    } else {
+      modelRef = resolved.ref;
+    }
+
+    const result = await client.request<{ changed?: boolean }>("routing.model.setIgnored", {
+      modelKey: modelRef,
+      ignored,
+    });
+    const changed = result?.changed === true;
+    return ok({
+      model: modelRef,
+      ignored,
+      changed,
+      automaticRouting: ignored
+        ? automaticRoutingStatus("operator_ignored")
+        : inCatalogue
+          ? automaticRoutingStatus()
+          : automaticRoutingStatus("not_in_catalog"),
+      note: ignored
+        ? changed
+          ? `Automatic routing now skips ${modelRef}. It remains available for explicit manual selection.`
+          : `${modelRef} was already ignored by the operator.`
+        : changed
+          ? inCatalogue
+            ? `${modelRef} is eligible for automatic routing again.`
+            : `The routing ignore for ${modelRef} was cleared, but the model is not in the live catalogue.`
+          : `${modelRef} was already eligible for automatic routing.`,
+    });
+  });
 }
 
 function readEffortOverrides(snapshot: ConfigSnapshot, catalog: CatalogModel[]) {
@@ -574,11 +689,13 @@ async function executeList(sessionKey: string, params: Record<string, unknown>) 
     MAX_PAGE_SIZE,
   );
 
-  const [catalog, usage, resolvedEffort] = await Promise.all([
+  const [catalog, usage, resolvedEffort, unavailable] = await Promise.all([
     fetchCatalog(),
     sessionKey ? getSessionContextUsage(sessionKey) : Promise.resolve(null),
     sessionKey ? getResolvedSessionEffort(sessionKey) : Promise.resolve(null),
+    readRoutingUnavailableModels(),
   ]);
+  const unavailableByModel = indexRoutingUnavailable(unavailable);
   const connected = connectedProviderIds();
   // Unfiltered list: CONNECTED providers only. pi ships a baked-in catalogue
   // of ~40 providers / 1,000+ models the instance has no credentials for;
@@ -647,13 +764,22 @@ async function executeList(sessionKey: string, params: Record<string, unknown>) 
       };
       groups.set(pid, group);
     }
-    group.models.push(format === "full" ? fullModelEntry(m, pid) : compactModelRow(m, pid));
+    const routingReason = unavailableByModel.get(catalogRef(m).toLowerCase());
+    group.models.push(
+      format === "full"
+        ? fullModelEntry(m, pid, routingReason)
+        : compactModelRow(m, pid, routingReason),
+    );
   }
 
   const currentModel = usage?.modelOverride ?? usage?.model ?? null;
   const currentProvider =
     (usage?.modelOverride ? (usage?.providerOverride ?? usage?.modelProvider) : usage?.modelProvider) ??
     null;
+  const currentRoutingReason =
+    currentModel && currentProvider
+      ? unavailableByModel.get(modelRoutingKey(currentProvider, currentModel).toLowerCase())
+      : undefined;
 
   const notes: string[] = [];
   if (!hasFilters && catalogueOnlyProviders > 0) {
@@ -692,6 +818,7 @@ async function executeList(sessionKey: string, params: Record<string, unknown>) 
           thinkingLevelIsOverride:
             resolvedEffort?.isOverride ?? (usage?.thinkingLevel ? true : null),
           fastMode: usage?.fastMode ?? null,
+          automaticRouting: automaticRoutingStatus(currentRoutingReason),
         }
       : null,
     format,

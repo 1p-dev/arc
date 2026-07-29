@@ -1,6 +1,6 @@
 ---
 name: models-providers
-description: "The map and single entry for everything to do with models and providers at runtime: list or search the model catalogue, see which providers are connected, check what model you are running on (and the account/plan behind it), switch this session to another model, fix a stale or wrong model/provider view, and report model costs. Activate when the user says: what models are available, list models, which providers do we have, what model are you / am I on, switch model, change to Opus / GPT / Grok / Gemini, use a different model, model catalogue, is the provider down, model looks wrong. Load this first; it carries the tool surface and names the child skill to load for detail."
+description: "The map and single entry for everything to do with models and providers at runtime: list or search the model catalogue, see which providers are connected, check what model you are running on (and the account/plan behind it), switch this session to another model, ignore or unignore a model for automatic routing, fix a stale or wrong model/provider view, and report model costs. Activate when the user says: what models are available, list models, which providers do we have, what model are you / am I on, switch model, change to Opus / GPT / Grok / Gemini, ignore model, unignore model, stop routing to this model, use a different model, model catalogue, is the provider down, model looks wrong. Load this first; it carries the tool surface and names the child skill to load for detail."
 tier: core
 tags: [models, providers, routing, map, catalogue, switch, model, account, plan, search]
 metadata:
@@ -35,10 +35,13 @@ single tool loads in the same turn.
     or `"default"` to clear the override): switches THIS session — the same
     validated path as the operator's model picker, so disallowed ids are
     refused, the UI updates live, and the change applies from the next run.
+  - `action: "ignore", model: "provider/model-id"`: makes automatic routing skip that model instance-wide. `action: "unignore"` clears either a manual ignore or an automatic availability quarantine. Both leave the model available for explicit manual selection. Catalogue rows expose this as `route:ignored` / `route:quarantined` in compact format and `automaticRouting` in full format.
 - **`whoami`** — current identity in full: live model + provider, context-window
   fullness, and the signed-in subscription account behind it (email, plan, org).
 - **`providers_info`** — every configured provider and the account behind each
   OAuth subscription (the same data the settings UI shows).
+
+The `providers` tool's `action: "list"` includes `unavailableModels`, and `action: "discover"` reports any discovered models already skipped by routing. `whoami` reports the automatic-routing status of the model serving the current run. These are routing signals, not provider disconnection or catalogue removal.
 
 The natural order when the operator asks "what can we run?": `providers_info`
 (or `models` list) for the provider picture, then `models` with `provider`/
@@ -114,6 +117,13 @@ service — see the `image-generation` skill.
 - Every model in the catalogue is a frontier model that can drive agentic work
   — the differences are fit (speed, reasoning depth, window, vision), not a
   capability floor.
+
+## Ignoring a model
+
+- Ignore and unignore only on the operator's request. The change is instance-wide and affects every automatic route.
+- Use the full `provider/model-id` shown by `models` when possible.
+- Tell the operator that manual selection still works. Ignore changes routing eligibility, not catalogue visibility or provider connection.
+- Use Unignore to retry a model after an automatic quarantine. Read the model or routing status back before confirming the change.
 
 ## Calling Easy models from an external app
 

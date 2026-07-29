@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const requests: Array<{ method: string; params: Record<string, unknown> }> = [];
 let configSnapshot: Record<string, unknown>;
+let routingUnavailable: Array<{ modelKey: string; reason: string }>;
 
 vi.mock("../../plugin/src/gateway-loopback.js", () => ({
   withLoopbackGateway: async (fn: (client: unknown) => Promise<unknown>) =>
@@ -51,6 +52,8 @@ vi.mock("../../plugin/src/gateway-loopback.js", () => ({
         if (method === "chat.activity") {
           return { thinkingLevel: "max", thinkingLevelIsOverride: false };
         }
+        if (method === "routing.get") return { unavailable: routingUnavailable };
+        if (method === "routing.model.setIgnored") return { ok: true, changed: true };
         if (method === "config.get") return configSnapshot;
         if (method === "config.patch") return { ok: true };
         return {};
@@ -103,6 +106,12 @@ describe("models tool switching", () => {
         },
       },
     };
+    routingUnavailable = [
+      {
+        modelKey: "anthropic/claude-opus-4-8",
+        reason: "operator_ignored",
+      },
+    ];
   });
 
   // The unfiltered list only shows CONNECTED providers (none in this mock);
@@ -118,7 +127,11 @@ describe("models tool switching", () => {
   it("reports configured model defaults and the current effort provenance", async () => {
     const result = await run({ action: "list", provider: "anthropic", format: "full" });
     const providers = result.providers as Array<{
-      models: Array<{ id: string; configuredEffort?: string }>;
+      models: Array<{
+        id: string;
+        configuredEffort?: string;
+        automaticRouting?: Record<string, unknown>;
+      }>;
     }>;
 
     expect(providers[0]?.models[0]).toMatchObject({
@@ -128,6 +141,65 @@ describe("models tool switching", () => {
     expect(result.current).toMatchObject({
       thinkingLevel: "max",
       thinkingLevelIsOverride: false,
+      automaticRouting: { status: "eligible" },
+    });
+    expect(providers[0]?.models[0]).toMatchObject({
+      automaticRouting: {
+        status: "skipped",
+        reason: "operator_ignored",
+        manualSelectionAvailable: true,
+      },
+    });
+  });
+
+  it("ignores a catalogue model through the gateway routing boundary", async () => {
+    const result = await run({ action: "ignore", model: "claude-opus-4-8" });
+
+    expect(requests.at(-1)).toEqual({
+      method: "routing.model.setIgnored",
+      params: {
+        modelKey: "anthropic/claude-opus-4-8",
+        ignored: true,
+      },
+    });
+    expect(result).toMatchObject({
+      status: "ok",
+      model: "anthropic/claude-opus-4-8",
+      ignored: true,
+      automaticRouting: {
+        status: "skipped",
+        reason: "operator_ignored",
+        manualSelectionAvailable: true,
+      },
+    });
+  });
+
+  it("unignores a quarantined model that has left the catalogue", async () => {
+    routingUnavailable = [
+      {
+        modelKey: "legacy/missing-model",
+        reason: "model_not_found",
+      },
+    ];
+
+    const result = await run({ action: "unignore", model: "legacy/missing-model" });
+
+    expect(requests.at(-1)).toEqual({
+      method: "routing.model.setIgnored",
+      params: {
+        modelKey: "legacy/missing-model",
+        ignored: false,
+      },
+    });
+    expect(result).toMatchObject({
+      status: "ok",
+      model: "legacy/missing-model",
+      ignored: false,
+      automaticRouting: {
+        status: "skipped",
+        reason: "not_in_catalog",
+        manualSelectionAvailable: false,
+      },
     });
   });
 

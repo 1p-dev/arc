@@ -26,6 +26,23 @@ vi.mock("../../plugin/src/provider-display.js", () => ({
   resolveProviderDisplay: () => ({ name: "ChatGPT", vendor: "OpenAI" }),
 }));
 
+vi.mock("../../plugin/src/gateway-loopback.js", () => ({
+  withLoopbackGateway: async (fn: (client: unknown) => Promise<unknown>) =>
+    fn({
+      request: async (method: string) =>
+        method === "routing.get"
+          ? {
+              unavailable: [
+                {
+                  modelKey: "openai-codex/gpt-5.6-terra",
+                  reason: "operator_ignored",
+                },
+              ],
+            }
+          : {},
+    }),
+}));
+
 import { createWhoamiTool } from "../../plugin/src/tools/whoami.js";
 
 const staleSessionUsage = {
@@ -65,6 +82,11 @@ describe("whoami current-run identity", () => {
       status: "ok",
       model: "gpt-5.6-terra",
       provider: "openai-codex",
+      automaticRouting: {
+        status: "skipped",
+        reason: "operator_ignored",
+        manualSelectionAvailable: true,
+      },
       thinkingLevel: "max",
       thinkingLevelIsOverride: false,
     });
@@ -79,6 +101,7 @@ describe("whoami current-run identity", () => {
       status: "ok",
       model: "grok-4.5",
       provider: "xai",
+      automaticRouting: { status: "eligible" },
     });
   });
 });
