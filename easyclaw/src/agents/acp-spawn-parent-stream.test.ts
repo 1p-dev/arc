@@ -1,3 +1,4 @@
+import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { emitAgentEvent } from "../infra/agent-events.js";
 import {
@@ -5,37 +6,24 @@ import {
   startAcpSpawnParentStreamRelay,
 } from "./acp-spawn-parent-stream.js";
 
-const enqueueSystemEventMock = vi.fn();
-const requestHeartbeatNowMock = vi.fn();
+const deliverSystemSessionInputMock = vi.fn(async (_params: unknown) => ({
+  deliveryId: "delivery-1",
+  status: "queued" as const,
+}));
 const readAcpSessionEntryMock = vi.fn();
 const resolveSessionFilePathMock = vi.fn();
 const resolveSessionFilePathOptionsMock = vi.fn();
 
-vi.mock("../infra/system-events.js", () => ({
-  enqueueSystemEvent: (...args: unknown[]) => enqueueSystemEventMock(...args),
-}));
-
-vi.mock("../infra/sentry-wake.js", () => ({
-  requestSentryNow: (...args: unknown[]) => requestHeartbeatNowMock(...args),
-}));
-
-vi.mock("../acp/runtime/session-meta.js", () => ({
-  readAcpSessionEntry: (...args: unknown[]) => readAcpSessionEntryMock(...args),
-}));
-
-vi.mock("../config/sessions/paths.js", () => ({
-  resolveSessionFilePath: (...args: unknown[]) => resolveSessionFilePathMock(...args),
-  resolveSessionFilePathOptions: (...args: unknown[]) => resolveSessionFilePathOptionsMock(...args),
-}));
-
 function collectedTexts() {
-  return enqueueSystemEventMock.mock.calls.map((call) => String(call[0] ?? ""));
+  return deliverSystemSessionInputMock.mock.calls.map((call) => {
+    const text = (call[0] as { input?: { text?: unknown } } | undefined)?.input?.text;
+    return typeof text === "string" ? text : "";
+  });
 }
 
 describe("startAcpSpawnParentStreamRelay", () => {
   beforeEach(() => {
-    enqueueSystemEventMock.mockClear();
-    requestHeartbeatNowMock.mockClear();
+    deliverSystemSessionInputMock.mockClear();
     readAcpSessionEntryMock.mockReset();
     resolveSessionFilePathMock.mockReset();
     resolveSessionFilePathOptionsMock.mockReset();
@@ -51,11 +39,12 @@ describe("startAcpSpawnParentStreamRelay", () => {
   it("relays assistant progress and completion to the parent session", () => {
     const relay = startAcpSpawnParentStreamRelay({
       runId: "run-1",
-      parentSessionKey: "agent:main:main",
+      parentSessionKey: "agent:main:aa:parent-1",
       childSessionKey: "agent:codex:acp:child-1",
       agentId: "codex",
       streamFlushMs: 10,
       noOutputNoticeMs: 120_000,
+      deps: { deliverSystemSessionInput: deliverSystemSessionInputMock },
     });
 
     emitAgentEvent({
@@ -81,10 +70,13 @@ describe("startAcpSpawnParentStreamRelay", () => {
     expect(texts.some((text) => text.includes("Started codex session"))).toBe(true);
     expect(texts.some((text) => text.includes("codex: hello from child"))).toBe(true);
     expect(texts.some((text) => text.includes("codex run completed in 2s"))).toBe(true);
-    expect(requestHeartbeatNowMock).toHaveBeenCalledWith(
+    expect(deliverSystemSessionInputMock).toHaveBeenCalledWith(
       expect.objectContaining({
-        reason: "acp:spawn:stream",
-        sessionKey: "agent:main:main",
+        sessionKey: "agent:main:aa:parent-1",
+        input: expect.objectContaining({
+          kind: "system",
+          type: "acp-progress",
+        }),
       }),
     );
     relay.dispose();
@@ -99,6 +91,7 @@ describe("startAcpSpawnParentStreamRelay", () => {
       streamFlushMs: 1,
       noOutputNoticeMs: 1_000,
       noOutputPollMs: 250,
+      deps: { deliverSystemSessionInput: deliverSystemSessionInputMock },
     });
 
     vi.advanceTimersByTime(1_500);
@@ -140,6 +133,7 @@ describe("startAcpSpawnParentStreamRelay", () => {
       streamFlushMs: 1,
       noOutputNoticeMs: 0,
       maxRelayLifetimeMs: 1_000,
+      deps: { deliverSystemSessionInput: deliverSystemSessionInputMock },
     });
 
     vi.advanceTimersByTime(1_001);
@@ -147,7 +141,7 @@ describe("startAcpSpawnParentStreamRelay", () => {
       true,
     );
 
-    const before = enqueueSystemEventMock.mock.calls.length;
+    const before = deliverSystemSessionInputMock.mock.calls.length;
     emitAgentEvent({
       runId: "run-3",
       stream: "assistant",
@@ -157,7 +151,7 @@ describe("startAcpSpawnParentStreamRelay", () => {
     });
     vi.advanceTimersByTime(5);
 
-    expect(enqueueSystemEventMock.mock.calls).toHaveLength(before);
+    expect(deliverSystemSessionInputMock.mock.calls).toHaveLength(before);
     relay.dispose();
   });
 
@@ -168,6 +162,7 @@ describe("startAcpSpawnParentStreamRelay", () => {
       childSessionKey: "agent:codex:acp:child-4",
       agentId: "codex",
       emitStartNotice: false,
+      deps: { deliverSystemSessionInput: deliverSystemSessionInputMock },
     });
 
     expect(collectedTexts().some((text) => text.includes("Started codex session"))).toBe(false);
@@ -186,6 +181,7 @@ describe("startAcpSpawnParentStreamRelay", () => {
       agentId: "codex",
       streamFlushMs: 10,
       noOutputNoticeMs: 120_000,
+      deps: { deliverSystemSessionInput: deliverSystemSessionInputMock },
     });
 
     emitAgentEvent({
@@ -223,9 +219,19 @@ describe("startAcpSpawnParentStreamRelay", () => {
 
     const resolved = resolveAcpSpawnStreamLogPath({
       childSessionKey: "agent:codex:acp:child-1",
+      deps: {
+        readAcpSessionEntry: readAcpSessionEntryMock,
+        resolveSessionFilePath: resolveSessionFilePathMock,
+        resolveSessionFilePathOptions: resolveSessionFilePathOptionsMock,
+      },
     });
 
-    expect(resolved).toBe("/tmp/openclaw/agents/codex/sessions/sess-123.acp-stream.jsonl");
+    expect(resolved).toBe(
+      path.join(
+        path.dirname(path.resolve("/tmp/openclaw/agents/codex/sessions/sess-123.jsonl")),
+        "sess-123.acp-stream.jsonl",
+      ),
+    );
     expect(readAcpSessionEntryMock).toHaveBeenCalledWith({
       sessionKey: "agent:codex:acp:child-1",
     });

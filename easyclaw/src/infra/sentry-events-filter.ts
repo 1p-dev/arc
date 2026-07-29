@@ -1,4 +1,4 @@
-import { LEGACY_SENTRY_TOKEN, SENTRY_TOKEN } from "../auto-reply/tokens.js";
+import { LEGACY_SENTRY_TOKEN, SENTRY_ACK_TOKEN, SENTRY_TOKEN } from "../auto-reply/tokens.js";
 
 // Build a dynamic prompt for cron events by embedding the actual event content.
 // This ensures the model sees the reminder text directly instead of relying on
@@ -52,9 +52,10 @@ export function buildExecEventPrompt(opts?: { deliverToUser?: boolean }): string
   );
 }
 
-// Ack token prefixes accepted on input. The new canonical token plus the legacy
-// "HEARTBEAT_OK" token, lowercased for case-insensitive prefix matching.
-const SENTRY_OK_PREFIXES = [SENTRY_TOKEN.toLowerCase(), LEGACY_SENTRY_TOKEN.toLowerCase()];
+// Ack token prefixes accepted on input, lowercased for case-insensitive matching.
+const SENTRY_OK_PREFIXES = [SENTRY_TOKEN, SENTRY_ACK_TOKEN, LEGACY_SENTRY_TOKEN].map((token) =>
+  token.toLowerCase(),
+);
 
 // Detect Sentry-specific noise so cron reminders don't trigger on non-reminder events.
 function isSentryAckEvent(evt: string): boolean {

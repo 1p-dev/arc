@@ -6,11 +6,8 @@ import { shouldLogVerbose } from "../globals.js";
 import { buildAgentRuntimeBaseEnv } from "../infra/agent-runtime-env.js";
 import { isTruthyEnvValue } from "../infra/env.js";
 import { prepareAgentExecRuntime } from "../infra/exec-runtime.js";
-import { requestSentryNow } from "../infra/sentry-wake.js";
-import { enqueueSystemEvent } from "../infra/system-events.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { getProcessSupervisor } from "../process/supervisor/index.js";
-import { scopedHeartbeatWakeOptions } from "../routing/session-key.js";
 import { resolveSessionAgentIds } from "./agent-scope.js";
 import {
   analyzeBootstrapBudget,
@@ -51,6 +48,7 @@ import {
 } from "./pi-embedded-helpers.js";
 import type { EmbeddedPiRunResult } from "./pi-embedded-runner.js";
 import { sanitizeEnvVars } from "./sandbox/sanitize-env-vars.js";
+import { deliverSystemSessionInput } from "./session-input/system-delivery.js";
 import { buildSystemPromptReport } from "./system-prompt-report.js";
 import { redactRunIdentifier, resolveRunWorkspaceDir } from "./workspace-run.js";
 
@@ -453,10 +451,29 @@ export async function runCliAgent(params: {
                   "It may have been waiting for interactive input or an approval prompt.",
                   "For Claude Code, prefer --permission-mode bypassPermissions --print.",
                 ].join(" ");
-                enqueueSystemEvent(stallNotice, { sessionKey: params.sessionKey });
-                requestSentryNow(
-                  scopedHeartbeatWakeOptions(params.sessionKey, { reason: "cli:watchdog:stall" }),
-                );
+                void deliverSystemSessionInput({
+                  sessionKey: params.sessionKey,
+                  idempotencyKey: `cli-watchdog:${params.runId ?? managedRun.runId}`,
+                  input: {
+                    kind: "system",
+                    type: "cli-watchdog",
+                    text: stallNotice,
+                    severity: "warn",
+                    rollupKey: `cli-watchdog:${params.provider}:${resolvedSessionId ?? params.sessionId}`,
+                    modelContextLimit: 1,
+                    data: {
+                      source: "cli-watchdog",
+                      event: "no-output-timeout",
+                      provider: params.provider,
+                      model: modelId,
+                      noOutputTimeoutMs,
+                    },
+                  },
+                }).catch((error) => {
+                  log.warn(
+                    `cli watchdog delivery failed: ${error instanceof Error ? error.message : String(error)}`,
+                  );
+                });
               }
               throw new FailoverError(timeoutReason, {
                 reason: "timeout",

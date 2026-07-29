@@ -93,6 +93,10 @@ describe("Engram runtime policy", () => {
       "connection-status",
       "connection-setup",
       "job-completion",
+      "exec-event",
+      "notification-event",
+      "cli-watchdog",
+      "acp-progress",
       "tool-call-recovery",
     ] as const) {
       expect(

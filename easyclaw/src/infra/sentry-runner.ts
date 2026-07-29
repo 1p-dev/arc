@@ -27,7 +27,6 @@ import type { ChannelHeartbeatDeps } from "../channels/plugins/types.js";
 import type { OpenClawConfig } from "../config/config.js";
 import { loadConfig } from "../config/config.js";
 import {
-  canonicalizeMainSessionAlias,
   resolveAgentIdFromSessionKey,
   resolveAgentMainSessionKey,
   resolveSessionFilePath,
@@ -39,11 +38,7 @@ import { resolveCronSession } from "../cron/isolated-agent/session.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { getQueueSize } from "../process/command-queue.js";
 import { CommandLane } from "../process/lanes.js";
-import {
-  normalizeAgentId,
-  parseAgentSessionKey,
-  toAgentStoreSessionKey,
-} from "../routing/session-key.js";
+import { normalizeAgentId, parseAgentSessionKey } from "../routing/session-key.js";
 import { defaultRuntime, type RuntimeEnv } from "../runtime.js";
 import { escapeRegExp } from "../utils.js";
 import { formatErrorMessage, hasErrnoCode } from "./errors.js";
@@ -160,12 +155,7 @@ function resolveSentryAckMaxChars(cfg: OpenClawConfig, sentry?: SentryConfig) {
   );
 }
 
-function resolveSentrySession(
-  cfg: OpenClawConfig,
-  agentId?: string,
-  sentry?: SentryConfig,
-  forcedSessionKey?: string,
-) {
+function resolveSentrySession(cfg: OpenClawConfig, agentId?: string) {
   const sessionCfg = cfg.session;
   const scope = sessionCfg?.scope ?? "per-sender";
   const resolvedAgentId = normalizeAgentId(agentId ?? resolveDefaultAgentId(cfg));
@@ -181,61 +171,8 @@ function resolveSentrySession(
     return { sessionKey: mainSessionKey, storePath, entry: mainEntry };
   }
 
-  const forced = forcedSessionKey?.trim();
-  if (forced) {
-    const forcedCandidate = toAgentStoreSessionKey({
-      agentId: resolvedAgentId,
-      requestKey: forced,
-      mainKey: cfg.session?.mainKey,
-    });
-    const forcedCanonical = canonicalizeMainSessionAlias({
-      cfg,
-      agentId: resolvedAgentId,
-      sessionKey: forcedCandidate,
-    });
-    if (forcedCanonical !== "global") {
-      const sessionAgentId = resolveAgentIdFromSessionKey(forcedCanonical);
-      if (sessionAgentId === normalizeAgentId(resolvedAgentId)) {
-        return {
-          sessionKey: forcedCanonical,
-          storePath,
-          entry: SessionStore.get(storePath, forcedCanonical),
-        };
-      }
-    }
-  }
-
-  const trimmed = sentry?.session?.trim() ?? "";
-  if (!trimmed) {
-    return { sessionKey: mainSessionKey, storePath, entry: mainEntry };
-  }
-
-  const normalized = trimmed.toLowerCase();
-  if (normalized === "main" || normalized === "global") {
-    return { sessionKey: mainSessionKey, storePath, entry: mainEntry };
-  }
-
-  const candidate = toAgentStoreSessionKey({
-    agentId: resolvedAgentId,
-    requestKey: trimmed,
-    mainKey: cfg.session?.mainKey,
-  });
-  const canonical = canonicalizeMainSessionAlias({
-    cfg,
-    agentId: resolvedAgentId,
-    sessionKey: candidate,
-  });
-  if (canonical !== "global") {
-    const sessionAgentId = resolveAgentIdFromSessionKey(canonical);
-    if (sessionAgentId === normalizeAgentId(resolvedAgentId)) {
-      return {
-        sessionKey: canonical,
-        storePath,
-        entry: SessionStore.get(storePath, canonical),
-      };
-    }
-  }
-
+  // Sentry is an ambient monitor, so it always owns the agent's canonical main
+  // session. Session-targeted continuations use the durable session-input rail.
   return { sessionKey: mainSessionKey, storePath, entry: mainEntry };
 }
 
@@ -396,16 +333,10 @@ async function resolveSentryPreflight(params: {
   cfg: OpenClawConfig;
   agentId: string;
   sentry?: SentryConfig;
-  forcedSessionKey?: string;
   reason?: string;
 }): Promise<SentryPreflight> {
   const reasonFlags = resolveSentryReasonFlags(params.reason);
-  const session = resolveSentrySession(
-    params.cfg,
-    params.agentId,
-    params.sentry,
-    params.forcedSessionKey,
-  );
+  const session = resolveSentrySession(params.cfg, params.agentId);
   const pendingEventEntries = peekSystemEventEntries(session.sessionKey);
   const hasTaggedCronEvents = pendingEventEntries.some((event) =>
     event.contextKey?.startsWith("cron:"),
@@ -567,7 +498,6 @@ export async function runSentryOnce(opts: {
     cfg,
     agentId,
     sentry,
-    forcedSessionKey: opts.sessionKey,
     reason: opts.reason,
   });
   if (preflight.skipReason) {

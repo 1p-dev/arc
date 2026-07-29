@@ -106,7 +106,7 @@ cli_mirror({ command: "cd $HOME/.openclaw/workspaces/main/<app> && codex exec --
 Or run it through the ACP runtime (`coding-router` → `acp-router`, `agentId: "codex"`),
 which applies acpx's own permission policy. **On the ACP runtime path the platform now
 resolves and injects the model for you** (the catalogue's recommended OpenAI coding model,
-run at `[high]` effort; operator-overridable via a `scope=harness:codex` routing rule — see
+with high reasoning applied through a separate ACP session option; operator-overridable via a `scope=harness:codex` routing rule — see
 `config-routing` → "Coding-harness model selection"), so you don't pass `--model` there. The
 `--model` above is for the direct-CLI verify path.
 

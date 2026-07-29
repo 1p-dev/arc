@@ -8,6 +8,11 @@ export const SENTRY_TOKEN = "SENTRY_OK";
  * emit and detect {@link SENTRY_TOKEN}.
  */
 export const LEGACY_SENTRY_TOKEN = "HEARTBEAT_OK";
+/**
+ * Compatibility alias observed in model replies. It is accepted and removed
+ * on input, but prompts continue to request the canonical SENTRY_OK token.
+ */
+export const SENTRY_ACK_TOKEN = "SENTRY_ACK";
 export const SILENT_REPLY_TOKEN = "NO_REPLY";
 
 const silentExactRegexByToken = new Map<string, RegExp>();

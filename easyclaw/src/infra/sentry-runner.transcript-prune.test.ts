@@ -97,6 +97,17 @@ describe("heartbeat transcript pruning", () => {
     });
   });
 
+  it("prunes transcript when sentry returns the SENTRY_ACK compatibility alias", async () => {
+    await runTranscriptScenario({
+      sessionId: "test-session-prune-ack",
+      reply: {
+        text: "SENTRY_ACK",
+        usage: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 },
+      },
+      expectPruned: true,
+    });
+  });
+
   it("does not prune transcript when sentry returns meaningful content", async () => {
     await runTranscriptScenario({
       sessionId: "test-session-no-prune",

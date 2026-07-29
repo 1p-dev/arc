@@ -63,6 +63,7 @@ Required behavior:
 6. Put requested work in `task` so the ACP session gets it immediately.
 7. Set `agentId` explicitly unless ACP default agent is known.
 8. Do not ask user to run slash commands or CLI when this path works directly.
+9. ACP progress and completion return to the exact parent chat through durable typed session input. Do not use Sentry, a generic wake, or a copied session key to resume the parent.
 
 Example:
 

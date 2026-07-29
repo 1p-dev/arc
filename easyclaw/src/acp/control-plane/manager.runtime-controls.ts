@@ -73,6 +73,23 @@ export async function applyManagerRuntimeControls(params: {
   if (options.model) {
     options = { ...options, model: harnessModelIdFor(params.meta.agent, options.model) };
   }
+  if (params.meta.agent === "codex") {
+    const extras = options.backendExtras ?? {};
+    const hasExplicitEffort = ["thought_level", "reasoning_effort", "effort"].some(
+      (key) => normalizeText(extras[key]) !== undefined,
+    );
+    if (!hasExplicitEffort) {
+      options = {
+        ...options,
+        backendExtras: {
+          ...extras,
+          // ACPX maps this compatibility key to the Codex adapter's
+          // `reasoning_effort` option. Keep effort separate from the model ID.
+          thought_level: "high",
+        },
+      };
+    }
+  }
   const signature = buildRuntimeControlSignature(options);
   const cached = params.getCachedRuntimeState(params.sessionKey);
   if (cached?.appliedControlSignature === signature) {

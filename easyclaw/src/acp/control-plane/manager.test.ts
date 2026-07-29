@@ -1767,12 +1767,17 @@ describe("AcpSessionManager", () => {
         mode: "plan",
       }),
     );
-    // The model is translated to the codex CLI's namespace (catalogue harnessModelIdFor:
-    // strip provider + append the [high] effort suffix acpx codex requires).
+    // The model and effort are separate adapter controls in ACPX 0.12+.
     expect(runtimeState.setConfigOption).toHaveBeenCalledWith(
       expect.objectContaining({
         key: "model",
-        value: "gpt-5.4[high]",
+        value: "gpt-5.4",
+      }),
+    );
+    expect(runtimeState.setConfigOption).toHaveBeenCalledWith(
+      expect.objectContaining({
+        key: "thought_level",
+        value: "high",
       }),
     );
     expect(runtimeState.setConfigOption).toHaveBeenCalledWith(

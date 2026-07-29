@@ -101,9 +101,8 @@ harness uses, and injects it. It picks, in order:
    route `harness:gemini` explicitly to opt into that spend.
 3. **Else** the harness keeps its own built-in default.
 
-The chosen model is translated into the harness CLI's own id namespace
-(catalogue `harnessModelIdFor`): Codex ids align but get a `[high]` reasoning
-suffix (so Codex runs **high reasoning by default**); Claude maps to its symbolic
+The chosen model is translated into the harness CLI's own ID namespace
+(catalogue `harnessModelIdFor`): Codex receives the adapter's bare advertised model ID and a separate high-reasoning session option; Claude maps to its symbolic
 tier (`opus`/`haiku`/`default`, i.e. the capable Opus tier for the recommended
 coding model); others pass through. The translation is best-effort — a model the
 harness rejects falls back to the harness default rather than failing the turn.

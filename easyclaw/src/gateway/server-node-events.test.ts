@@ -36,11 +36,11 @@ const loadOrCreateDeviceIdentityMock = vi.hoisted(() =>
   })),
 );
 
-vi.mock("../infra/system-events.js", () => ({
-  enqueueSystemEvent: vi.fn(),
-}));
-vi.mock("../infra/sentry-wake.js", () => ({
-  requestSentryNow: vi.fn(),
+vi.mock("../agents/session-input/system-delivery.js", () => ({
+  deliverSystemSessionInput: vi.fn(async () => ({
+    deliveryId: "delivery-1",
+    status: "queued",
+  })),
 }));
 vi.mock("../commands/agent.js", () => ({
   agentCommand: ingressAgentCommandMock,
@@ -76,20 +76,18 @@ vi.mock("./session-utils.js", () => ({
   })),
 }));
 
+import { deliverSystemSessionInput } from "../agents/session-input/system-delivery.js";
 import type { CliDeps } from "../cli/deps.js";
 import { agentCommand } from "../commands/agent.js";
 import type { HealthSummary } from "../commands/health.js";
 import { loadConfig } from "../config/config.js";
 import { updateSessionStore } from "../config/sessions.js";
 import { registerApnsRegistration } from "../infra/push-apns.js";
-import { requestSentryNow } from "../infra/sentry-wake.js";
-import { enqueueSystemEvent } from "../infra/system-events.js";
 import type { NodeEventContext } from "./server-node-events-types.js";
 import { handleNodeEvent } from "./server-node-events.js";
 import { loadSessionEntry } from "./session-utils.js";
 
-const enqueueSystemEventMock = vi.mocked(enqueueSystemEvent);
-const requestHeartbeatNowMock = vi.mocked(requestSentryNow);
+const deliverSystemSessionInputMock = vi.mocked(deliverSystemSessionInput);
 const loadConfigMock = vi.mocked(loadConfig);
 const agentCommandMock = vi.mocked(agentCommand);
 const updateSessionStoreMock = vi.mocked(updateSessionStore);
@@ -121,8 +119,7 @@ function buildCtx(): NodeEventContext {
 
 describe("node exec events", () => {
   beforeEach(() => {
-    enqueueSystemEventMock.mockClear();
-    requestHeartbeatNowMock.mockClear();
+    deliverSystemSessionInputMock.mockClear();
     registerApnsRegistrationVi.mockClear();
     loadOrCreateDeviceIdentityMock.mockClear();
   });
@@ -138,13 +135,14 @@ describe("node exec events", () => {
       }),
     });
 
-    expect(enqueueSystemEventMock).toHaveBeenCalledWith(
-      "Exec started (node=node-1 id=run-1): ls -la",
-      { sessionKey: "agent:main:main", contextKey: "exec:run-1" },
-    );
-    expect(requestHeartbeatNowMock).toHaveBeenCalledWith({
-      reason: "exec-event",
+    expect(deliverSystemSessionInputMock).toHaveBeenCalledWith({
       sessionKey: "agent:main:main",
+      idempotencyKey: "exec-event:node-1:run-1:exec.started",
+      input: expect.objectContaining({
+        kind: "system",
+        type: "exec-event",
+        text: "Exec started (node=node-1 id=run-1): ls -la",
+      }),
     });
   });
 
@@ -160,11 +158,15 @@ describe("node exec events", () => {
       }),
     });
 
-    expect(enqueueSystemEventMock).toHaveBeenCalledWith(
-      "Exec finished (node=node-2 id=run-2, code 0)\ndone",
-      { sessionKey: "node-node-2", contextKey: "exec:run-2" },
-    );
-    expect(requestHeartbeatNowMock).toHaveBeenCalledWith({ reason: "exec-event" });
+    expect(deliverSystemSessionInputMock).toHaveBeenCalledWith({
+      sessionKey: "node-node-2",
+      idempotencyKey: "exec-event:node-2:run-2:exec.finished",
+      input: expect.objectContaining({
+        kind: "system",
+        type: "exec-event",
+        text: "Exec finished (node=node-2 id=run-2, code 0)\ndone",
+      }),
+    });
   });
 
   it("suppresses noisy exec.finished success events with empty output", async () => {
@@ -179,8 +181,7 @@ describe("node exec events", () => {
       }),
     });
 
-    expect(enqueueSystemEventMock).not.toHaveBeenCalled();
-    expect(requestHeartbeatNowMock).not.toHaveBeenCalled();
+    expect(deliverSystemSessionInputMock).not.toHaveBeenCalled();
   });
 
   it("truncates long exec.finished output in system events", async () => {
@@ -195,12 +196,11 @@ describe("node exec events", () => {
       }),
     });
 
-    const [[text]] = enqueueSystemEventMock.mock.calls;
+    const text = deliverSystemSessionInputMock.mock.calls[0]?.[0].input.text;
     expect(typeof text).toBe("string");
     expect(text.startsWith("Exec finished (node=node-2 id=run-long, code 0)\n")).toBe(true);
     expect(text.endsWith("…")).toBe(true);
     expect(text.length).toBeLessThan(280);
-    expect(requestHeartbeatNowMock).toHaveBeenCalledWith({ reason: "exec-event" });
   });
 
   it("enqueues exec.denied events with reason", async () => {
@@ -215,13 +215,14 @@ describe("node exec events", () => {
       }),
     });
 
-    expect(enqueueSystemEventMock).toHaveBeenCalledWith(
-      "Exec denied (node=node-3 id=run-3, allowlist-miss): rm -rf /",
-      { sessionKey: "agent:demo:main", contextKey: "exec:run-3" },
-    );
-    expect(requestHeartbeatNowMock).toHaveBeenCalledWith({
-      reason: "exec-event",
+    expect(deliverSystemSessionInputMock).toHaveBeenCalledWith({
       sessionKey: "agent:demo:main",
+      idempotencyKey: "exec-event:node-3:run-3:exec.denied",
+      input: expect.objectContaining({
+        kind: "system",
+        type: "exec-event",
+        text: "Exec denied (node=node-3 id=run-3, allowlist-miss): rm -rf /",
+      }),
     });
   });
 
@@ -240,8 +241,7 @@ describe("node exec events", () => {
       }),
     });
 
-    expect(enqueueSystemEventMock).not.toHaveBeenCalled();
-    expect(requestHeartbeatNowMock).not.toHaveBeenCalled();
+    expect(deliverSystemSessionInputMock).not.toHaveBeenCalled();
   });
 
   it("suppresses exec.finished when notifyOnExit is false", async () => {
@@ -260,8 +260,7 @@ describe("node exec events", () => {
       }),
     });
 
-    expect(enqueueSystemEventMock).not.toHaveBeenCalled();
-    expect(requestHeartbeatNowMock).not.toHaveBeenCalled();
+    expect(deliverSystemSessionInputMock).not.toHaveBeenCalled();
   });
 
   it("suppresses exec.denied when notifyOnExit is false", async () => {
@@ -280,8 +279,7 @@ describe("node exec events", () => {
       }),
     });
 
-    expect(enqueueSystemEventMock).not.toHaveBeenCalled();
-    expect(requestHeartbeatNowMock).not.toHaveBeenCalled();
+    expect(deliverSystemSessionInputMock).not.toHaveBeenCalled();
   });
 
   it("stores direct APNs registrations from node events", async () => {
@@ -506,11 +504,9 @@ describe("voice transcript events", () => {
 
 describe("notifications changed events", () => {
   beforeEach(() => {
-    enqueueSystemEventMock.mockClear();
-    requestHeartbeatNowMock.mockClear();
+    deliverSystemSessionInputMock.mockClear();
     loadSessionEntryMock.mockClear();
     loadSessionEntryMock.mockImplementation((sessionKey: string) => buildSessionLookup(sessionKey));
-    enqueueSystemEventMock.mockReturnValue(true);
   });
 
   it("enqueues notifications.changed posted events", async () => {
@@ -526,13 +522,14 @@ describe("notifications changed events", () => {
       }),
     });
 
-    expect(enqueueSystemEventMock).toHaveBeenCalledWith(
-      "Notification posted (node=node-n1 key=notif-1 package=com.example.chat): Message - Ping from Alex",
-      { sessionKey: "node-node-n1", contextKey: "notification:notif-1" },
-    );
-    expect(requestHeartbeatNowMock).toHaveBeenCalledWith({
-      reason: "notifications-event",
+    expect(deliverSystemSessionInputMock).toHaveBeenCalledWith({
       sessionKey: "node-node-n1",
+      idempotencyKey: expect.stringMatching(/^notification-event:node-n1:notif-1:posted:/),
+      input: expect.objectContaining({
+        kind: "system",
+        type: "notification-event",
+        text: "Notification posted (node=node-n1 key=notif-1 package=com.example.chat): Message - Ping from Alex",
+      }),
     });
   });
 
@@ -547,17 +544,18 @@ describe("notifications changed events", () => {
       }),
     });
 
-    expect(enqueueSystemEventMock).toHaveBeenCalledWith(
-      "Notification removed (node=node-n2 key=notif-2 package=com.example.mail)",
-      { sessionKey: "node-node-n2", contextKey: "notification:notif-2" },
-    );
-    expect(requestHeartbeatNowMock).toHaveBeenCalledWith({
-      reason: "notifications-event",
+    expect(deliverSystemSessionInputMock).toHaveBeenCalledWith({
       sessionKey: "node-node-n2",
+      idempotencyKey: expect.stringMatching(/^notification-event:node-n2:notif-2:removed:/),
+      input: expect.objectContaining({
+        kind: "system",
+        type: "notification-event",
+        text: "Notification removed (node=node-n2 key=notif-2 package=com.example.mail)",
+      }),
     });
   });
 
-  it("wakes heartbeat on payload sessionKey when provided", async () => {
+  it("delivers to the payload sessionKey when provided", async () => {
     const ctx = buildCtx();
     await handleNodeEvent(ctx, "node-n4", {
       event: "notifications.changed",
@@ -568,13 +566,14 @@ describe("notifications changed events", () => {
       }),
     });
 
-    expect(requestHeartbeatNowMock).toHaveBeenCalledWith({
-      reason: "notifications-event",
-      sessionKey: "agent:main:main",
-    });
+    expect(deliverSystemSessionInputMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        sessionKey: "agent:main:main",
+      }),
+    );
   });
 
-  it("canonicalizes notifications session key before enqueue and wake", async () => {
+  it("canonicalizes notifications session key before delivery", async () => {
     loadSessionEntryMock.mockReturnValueOnce({
       ...buildSessionLookup("node-node-n5"),
       canonicalKey: "agent:main:node-node-n5",
@@ -589,13 +588,12 @@ describe("notifications changed events", () => {
     });
 
     expect(loadSessionEntryMock).toHaveBeenCalledWith("node-node-n5");
-    expect(enqueueSystemEventMock).toHaveBeenCalledWith(
-      "Notification posted (node=node-n5 key=notif-5)",
-      { sessionKey: "agent:main:node-node-n5", contextKey: "notification:notif-5" },
-    );
-    expect(requestHeartbeatNowMock).toHaveBeenCalledWith({
-      reason: "notifications-event",
+    expect(deliverSystemSessionInputMock).toHaveBeenCalledWith({
       sessionKey: "agent:main:node-node-n5",
+      idempotencyKey: expect.stringMatching(/^notification-event:node-n5:notif-5:posted:/),
+      input: expect.objectContaining({
+        text: "Notification posted (node=node-n5 key=notif-5)",
+      }),
     });
   });
 
@@ -608,13 +606,10 @@ describe("notifications changed events", () => {
       }),
     });
 
-    expect(enqueueSystemEventMock).not.toHaveBeenCalled();
-    expect(requestHeartbeatNowMock).not.toHaveBeenCalled();
+    expect(deliverSystemSessionInputMock).not.toHaveBeenCalled();
   });
 
-  it("does not wake heartbeat when notifications.changed event is deduped", async () => {
-    enqueueSystemEventMock.mockReset();
-    enqueueSystemEventMock.mockReturnValueOnce(true).mockReturnValueOnce(false);
+  it("uses a stable idempotency key for duplicate notification events", async () => {
     const ctx = buildCtx();
     const payload = JSON.stringify({
       change: "posted",
@@ -633,8 +628,10 @@ describe("notifications changed events", () => {
       payloadJSON: payload,
     });
 
-    expect(enqueueSystemEventMock).toHaveBeenCalledTimes(2);
-    expect(requestHeartbeatNowMock).toHaveBeenCalledTimes(1);
+    expect(deliverSystemSessionInputMock).toHaveBeenCalledTimes(2);
+    expect(deliverSystemSessionInputMock.mock.calls[0]?.[0].idempotencyKey).toBe(
+      deliverSystemSessionInputMock.mock.calls[1]?.[0].idempotencyKey,
+    );
   });
 
   it("suppresses exec notifyOnExit events when payload opts out", async () => {
@@ -650,8 +647,7 @@ describe("notifications changed events", () => {
       }),
     });
 
-    expect(enqueueSystemEventMock).not.toHaveBeenCalled();
-    expect(requestHeartbeatNowMock).not.toHaveBeenCalled();
+    expect(deliverSystemSessionInputMock).not.toHaveBeenCalled();
   });
 });
 

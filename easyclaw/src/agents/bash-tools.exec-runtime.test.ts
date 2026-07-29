@@ -1,69 +1,59 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-
-vi.mock("../infra/sentry-wake.js", () => ({
-  requestSentryNow: vi.fn(),
-}));
-
-vi.mock("../infra/system-events.js", () => ({
-  enqueueSystemEvent: vi.fn(),
-}));
-
-import { requestSentryNow } from "../infra/sentry-wake.js";
-import { enqueueSystemEvent } from "../infra/system-events.js";
 import {
   buildExecExitOutcome,
   emitExecSystemEvent,
   formatExecFailureReason,
 } from "./bash-tools.exec-runtime.js";
-
-const requestHeartbeatNowMock = vi.mocked(requestSentryNow);
-const enqueueSystemEventMock = vi.mocked(enqueueSystemEvent);
+const deliverSystemSessionInputMock = vi.fn(async (_params: unknown) => ({
+  deliveryId: "delivery-1",
+  status: "queued" as const,
+}));
 
 describe("emitExecSystemEvent", () => {
   beforeEach(() => {
-    requestHeartbeatNowMock.mockClear();
-    enqueueSystemEventMock.mockClear();
+    deliverSystemSessionInputMock.mockClear();
   });
 
-  it("scopes heartbeat wake to the event session key", () => {
+  it("delivers a typed turn to the event session", () => {
     emitExecSystemEvent("Exec finished", {
       sessionKey: "agent:ops:main",
       contextKey: "exec:run-1",
+      deliver: deliverSystemSessionInputMock,
     });
 
-    expect(enqueueSystemEventMock).toHaveBeenCalledWith("Exec finished", {
+    expect(deliverSystemSessionInputMock).toHaveBeenCalledWith({
       sessionKey: "agent:ops:main",
-      contextKey: "exec:run-1",
-    });
-    expect(requestHeartbeatNowMock).toHaveBeenCalledWith({
-      reason: "exec-event",
-      sessionKey: "agent:ops:main",
+      idempotencyKey: expect.stringMatching(/^exec-event:exec:run-1:/),
+      input: expect.objectContaining({
+        kind: "system",
+        type: "exec-event",
+        text: "Exec finished",
+      }),
     });
   });
 
-  it("keeps wake unscoped for non-agent session keys", () => {
+  it("preserves a global target when global sessions are configured", () => {
     emitExecSystemEvent("Exec finished", {
       sessionKey: "global",
       contextKey: "exec:run-global",
+      deliver: deliverSystemSessionInputMock,
     });
 
-    expect(enqueueSystemEventMock).toHaveBeenCalledWith("Exec finished", {
-      sessionKey: "global",
-      contextKey: "exec:run-global",
-    });
-    expect(requestHeartbeatNowMock).toHaveBeenCalledWith({
-      reason: "exec-event",
-    });
+    expect(deliverSystemSessionInputMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        sessionKey: "global",
+      }),
+    );
   });
 
   it("ignores events without a session key", () => {
     emitExecSystemEvent("Exec finished", {
       sessionKey: "  ",
       contextKey: "exec:run-2",
+      deliver: deliverSystemSessionInputMock,
     });
 
-    expect(enqueueSystemEventMock).not.toHaveBeenCalled();
-    expect(requestHeartbeatNowMock).not.toHaveBeenCalled();
+    expect(deliverSystemSessionInputMock).not.toHaveBeenCalled();
   });
 });
 

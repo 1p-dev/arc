@@ -1,4 +1,5 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
+import { deliverSystemSessionInput } from "../agents/session-input/system-delivery.js";
 import { normalizeChannelId } from "../channels/plugins/index.js";
 import { createOutboundSendDeps } from "../cli/outbound-send-deps.js";
 import { agentCommandFromIngress } from "../commands/agent.js";
@@ -9,9 +10,7 @@ import { deliverOutboundPayloads } from "../infra/outbound/deliver.js";
 import { buildOutboundSessionContext } from "../infra/outbound/session-context.js";
 import { resolveOutboundTarget } from "../infra/outbound/targets.js";
 import { registerApnsRegistration } from "../infra/push-apns.js";
-import { requestSentryNow } from "../infra/sentry-wake.js";
-import { enqueueSystemEvent } from "../infra/system-events.js";
-import { normalizeMainKey, scopedHeartbeatWakeOptions } from "../routing/session-key.js";
+import { normalizeMainKey } from "../routing/session-key.js";
 import { defaultRuntime } from "../runtime.js";
 import { parseMessageWithAttachments } from "./chat-attachments.js";
 import { normalizeRpcAttachmentsToChatAttachments } from "./server-methods/attachment-normalize.js";
@@ -487,13 +486,29 @@ export const handleNodeEvent = async (ctx: NodeEventContext, nodeId: string, evt
         }
       }
 
-      const queued = enqueueSystemEvent(summary, {
+      const fingerprint = createHash("sha256").update(summary).digest("hex").slice(0, 16);
+      void deliverSystemSessionInput({
         sessionKey,
-        contextKey: `notification:${key}`,
+        idempotencyKey: `notification-event:${nodeId}:${key}:${change}:${fingerprint}`,
+        input: {
+          kind: "system",
+          type: "notification-event",
+          text: summary,
+          rollupKey: `notification:${nodeId}:${key}`,
+          modelContextLimit: 1,
+          data: {
+            source: "node-notification",
+            event: change,
+            nodeId,
+            key,
+            ...(packageName ? { packageName } : {}),
+          },
+        },
+      }).catch((error) => {
+        ctx.logGateway.warn(
+          `notification session input failed node=${nodeId}: ${formatForLog(error)}`,
+        );
       });
-      if (queued) {
-        requestSentryNow({ reason: "notifications-event", sessionKey });
-      }
       return;
     }
     case "chat.subscribe": {
@@ -576,11 +591,31 @@ export const handleNodeEvent = async (ctx: NodeEventContext, nodeId: string, evt
         }
       }
 
-      enqueueSystemEvent(text, { sessionKey, contextKey: runId ? `exec:${runId}` : "exec" });
-      // Scope wakes only for canonical agent sessions. Synthetic node-* fallback
-      // keys should keep legacy unscoped behavior so enabled non-main heartbeat
-      // agents still run when no explicit agent session is provided.
-      requestSentryNow(scopedHeartbeatWakeOptions(sessionKey, { reason: "exec-event" }));
+      const fingerprint = createHash("sha256").update(text).digest("hex").slice(0, 16);
+      const execKey = runId || fingerprint;
+      void deliverSystemSessionInput({
+        sessionKey,
+        idempotencyKey: `exec-event:${nodeId}:${execKey}:${evt.event}`,
+        input: {
+          kind: "system",
+          type: "exec-event",
+          text,
+          severity: evt.event === "exec.finished" && !timedOut && exitCode === 0 ? "info" : "warn",
+          rollupKey: `exec:${nodeId}:${execKey}`,
+          modelContextLimit: 1,
+          data: {
+            source: "node-exec",
+            event: evt.event,
+            nodeId,
+            ...(runId ? { runId } : {}),
+            ...(exitCode !== undefined ? { exitCode } : {}),
+            ...(timedOut ? { timedOut: true } : {}),
+            ...(reason ? { reason } : {}),
+          },
+        },
+      }).catch((error) => {
+        ctx.logGateway.warn(`exec session input failed node=${nodeId}: ${formatForLog(error)}`);
+      });
       return;
     }
     case "push.apns.register": {

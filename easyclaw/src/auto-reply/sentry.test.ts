@@ -4,7 +4,7 @@ import {
   isSentryContentEffectivelyEmpty,
   stripSentryToken,
 } from "./sentry.js";
-import { SENTRY_TOKEN } from "./tokens.js";
+import { SENTRY_ACK_TOKEN, SENTRY_TOKEN } from "./tokens.js";
 
 describe("stripSentryToken", () => {
   it("skips empty or token-only replies", () => {
@@ -19,6 +19,11 @@ describe("stripSentryToken", () => {
       didStrip: false,
     });
     expect(stripSentryToken(SENTRY_TOKEN, { mode: "sentry" })).toEqual({
+      shouldSkip: true,
+      text: "",
+      didStrip: true,
+    });
+    expect(stripSentryToken(SENTRY_ACK_TOKEN, { mode: "sentry" })).toEqual({
       shouldSkip: true,
       text: "",
       didStrip: true,
@@ -142,12 +147,9 @@ describe("stripSentryToken", () => {
 
   it("strips sentence-ending token with emphasis punctuation in sentry mode", () => {
     expect(
-      stripSentryToken(
-        `There is nothing todo, so i should respond with ${SENTRY_TOKEN} !!!`,
-        {
-          mode: "sentry",
-        },
-      ),
+      stripSentryToken(`There is nothing todo, so i should respond with ${SENTRY_TOKEN} !!!`, {
+        mode: "sentry",
+      }),
     ).toEqual({
       shouldSkip: true,
       text: "",

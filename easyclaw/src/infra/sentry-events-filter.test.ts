@@ -83,6 +83,7 @@ describe("heartbeat event classification", () => {
     { value: "", expected: false },
     { value: "   ", expected: false },
     { value: "SENTRY_OK", expected: false },
+    { value: "SENTRY_ACK", expected: false },
     { value: "sentry poll: noop", expected: false },
     { value: "sentry wake: noop", expected: false },
     // Legacy "heartbeat" wording stays filtered for back-compat.

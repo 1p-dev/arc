@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import path from "node:path";
 import type { AgentToolResult } from "@earendil-works/pi-agent-core";
 import { Type } from "@sinclair/typebox";
@@ -5,15 +6,11 @@ import { type ExecHost } from "../infra/exec-approvals.js";
 import { isDangerousHostEnvVarName } from "../infra/host-env-security.js";
 import { findPathKey, mergePathPrepend } from "../infra/path-prepend.js";
 import type { ExecMemoryBudget } from "../infra/resource-exec-budget.js";
-import { requestSentryNow } from "../infra/sentry-wake.js";
-import { enqueueSystemEvent } from "../infra/system-events.js";
-import {
-  extractCronJobIdFromSessionKey,
-  scopedHeartbeatWakeOptions,
-} from "../routing/session-key.js";
+import { extractCronJobIdFromSessionKey } from "../routing/session-key.js";
 import type { ProcessSession } from "./bash-process-registry.js";
 import type { ExecToolDetails } from "./bash-tools.exec-types.js";
 import type { BashSandboxConfig } from "./bash-tools.shared.js";
+import { deliverSystemSessionInput } from "./session-input/system-delivery.js";
 export { applyPathPrepend, findPathKey, normalizePathPrepend } from "../infra/path-prepend.js";
 export {
   normalizeExecAsk,
@@ -310,8 +307,29 @@ function maybeNotifyOnExit(session: ProcessSession, status: "completed" | "faile
   const summary = output
     ? `Exec ${status} (${session.id.slice(0, 8)}, ${exitLabel}) :: ${output}`
     : `Exec ${status} (${session.id.slice(0, 8)}, ${exitLabel})`;
-  enqueueSystemEvent(summary, { sessionKey });
-  requestSentryNow(scopedHeartbeatWakeOptions(sessionKey, { reason: `exec:${session.id}:exit` }));
+  void deliverSystemSessionInput({
+    sessionKey,
+    idempotencyKey: `exec-completion:${session.id}`,
+    input: {
+      kind: "system",
+      type: "exec-event",
+      text: summary,
+      severity: status === "completed" ? "info" : "warn",
+      rollupKey: `exec:${session.id}`,
+      modelContextLimit: 1,
+      data: {
+        source: "exec",
+        event: status,
+        execSessionId: session.id,
+        exitCode: session.exitCode,
+        exitSignal: session.exitSignal,
+      },
+    },
+  }).catch((error) => {
+    logWarn(
+      `exec completion delivery failed: ${error instanceof Error ? error.message : String(error)}`,
+    );
+  });
 }
 
 export function createApprovalSlug(id: string) {
@@ -364,14 +382,39 @@ export function resolveApprovalRunningNoticeMs(value?: number) {
 
 export function emitExecSystemEvent(
   text: string,
-  opts: { sessionKey?: string; contextKey?: string },
+  opts: {
+    sessionKey?: string;
+    contextKey?: string;
+    deliver?: typeof deliverSystemSessionInput;
+  },
 ) {
   const sessionKey = opts.sessionKey?.trim();
   if (!sessionKey) {
     return;
   }
-  enqueueSystemEvent(text, { sessionKey, contextKey: opts.contextKey });
-  requestSentryNow(scopedHeartbeatWakeOptions(sessionKey, { reason: "exec-event" }));
+  const contextKey = opts.contextKey?.trim() || "exec";
+  const fingerprint = createHash("sha256").update(text).digest("hex").slice(0, 16);
+  const deliver = opts.deliver ?? deliverSystemSessionInput;
+  void deliver({
+    sessionKey,
+    idempotencyKey: `exec-event:${contextKey}:${fingerprint}`,
+    input: {
+      kind: "system",
+      type: "exec-event",
+      text,
+      rollupKey: contextKey,
+      modelContextLimit: 1,
+      data: {
+        source: "exec",
+        event: "update",
+        contextKey,
+      },
+    },
+  }).catch((error) => {
+    logWarn(
+      `exec event delivery failed: ${error instanceof Error ? error.message : String(error)}`,
+    );
+  });
 }
 
 function joinExecFailureOutput(aggregated: string, reason: string) {

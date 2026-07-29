@@ -1,5 +1,5 @@
 import { escapeRegExp } from "../utils.js";
-import { LEGACY_SENTRY_TOKEN, SENTRY_TOKEN } from "./tokens.js";
+import { LEGACY_SENTRY_TOKEN, SENTRY_ACK_TOKEN, SENTRY_TOKEN } from "./tokens.js";
 
 // Default Sentry prompt (used when config.agents.defaults.sentry.prompt is unset).
 // Keep it tight and avoid encouraging the model to invent/rehash "open loops" from prior chat context.
@@ -8,9 +8,8 @@ export const SENTRY_PROMPT =
 export const DEFAULT_SENTRY_EVERY = "1h";
 export const DEFAULT_SENTRY_ACK_MAX_CHARS = 300;
 
-// Ack tokens accepted on input. The new canonical token comes first; the legacy
-// "HEARTBEAT_OK" token stays accepted during the deprecation window.
-const SENTRY_TOKENS = [SENTRY_TOKEN, LEGACY_SENTRY_TOKEN] as const;
+// Ack tokens accepted on input. New prompts emit only the canonical token.
+const SENTRY_TOKENS = [SENTRY_TOKEN, SENTRY_ACK_TOKEN, LEGACY_SENTRY_TOKEN] as const;
 
 /**
  * Check if SENTRY.md content is "effectively empty" - meaning it has no actionable tasks.

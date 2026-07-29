@@ -2197,8 +2197,8 @@ export function curatedMediaFallbackChain(kind: "image" | "document"): string[] 
 //
 //   harness  | namespace                                   | translation
 //   ---------|---------------------------------------------|------------------------------
-//   codex    | catalogue-aligned ids (gpt-5.5, …)          | append [<effort>] (acpx codex
-//            |                                             | requires <id>[effort]); HIGH.
+//   codex    | catalogue-aligned ids (gpt-5.5, …)          | pass the bare advertised id;
+//            |                                             | effort is a separate config option.
 //   claude   | SYMBOLIC tiers: default | opus | sonnet[1m] | map by tier (version-agnostic),
 //            | | haiku — NOT API ids                       | so a catalogue bump still resolves.
 //   gemini / | the harness's own ids                       | pass the bare catalogue id
@@ -2207,9 +2207,6 @@ export function curatedMediaFallbackChain(kind: "image" | "document"): string[] 
 // Translation is idempotent (re-translating an already-harness-native id is a no-op),
 // so it is safe to apply at every model-set chokepoint.
 export const CODING_HARNESSES = ["claude", "codex", "gemini"] as const;
-
-/** Default reasoning effort for harnesses that encode effort in the model id (codex). */
-const HARNESS_DEFAULT_EFFORT = "high";
 
 /**
  * Translate a model reference (a catalogue `<provider>/<id>` ref, or a bare/native id)
@@ -2221,7 +2218,10 @@ export function harnessModelIdFor(harness: string, modelRef: string): string {
   const ref = modelRef.trim();
   const bare = ref.includes("/") ? ref.slice(ref.lastIndexOf("/") + 1) : ref;
   if (harness === "codex") {
-    return /\[[^\]]+\]\s*$/.test(bare) ? bare : `${bare}[${HARNESS_DEFAULT_EFFORT}]`;
+    // ACPX 0.12+ exposes Codex models as bare advertised IDs and exposes reasoning
+    // effort as a separate session config option. Strip legacy effort suffixes so an
+    // old persisted route remains compatible after the adapter upgrade.
+    return bare.replace(/\[[^\]]+\]\s*$/, "");
   }
   if (harness === "claude") {
     if (/^(default|opus|sonnet|haiku)/i.test(bare)) {

@@ -2,14 +2,14 @@ import { describe, expect, it } from "vitest";
 import { harnessModelIdFor } from "./curated-models.js";
 
 describe("harnessModelIdFor", () => {
-  it("codex: strips the provider and appends a [high] effort suffix", () => {
-    expect(harnessModelIdFor("codex", "openai-codex/gpt-5.5")).toBe("gpt-5.5[high]");
-    expect(harnessModelIdFor("codex", "gpt-5.6-terra")).toBe("gpt-5.6-terra[high]");
+  it("codex: returns the bare model id advertised by the adapter", () => {
+    expect(harnessModelIdFor("codex", "openai-codex/gpt-5.5")).toBe("gpt-5.5");
+    expect(harnessModelIdFor("codex", "gpt-5.6-terra")).toBe("gpt-5.6-terra");
   });
 
-  it("codex: keeps an explicit effort suffix (idempotent)", () => {
-    expect(harnessModelIdFor("codex", "openai-codex/gpt-5.5[medium]")).toBe("gpt-5.5[medium]");
-    expect(harnessModelIdFor("codex", "gpt-5.5[high]")).toBe("gpt-5.5[high]");
+  it("codex: strips legacy effort suffixes because effort is a separate config option", () => {
+    expect(harnessModelIdFor("codex", "openai-codex/gpt-5.5[medium]")).toBe("gpt-5.5");
+    expect(harnessModelIdFor("codex", "gpt-5.5[high]")).toBe("gpt-5.5");
   });
 
   it("claude: maps catalogue API ids to acpx symbolic tiers, version-agnostically", () => {

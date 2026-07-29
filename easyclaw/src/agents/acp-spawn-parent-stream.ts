@@ -3,9 +3,7 @@ import path from "node:path";
 import { readAcpSessionEntry } from "../acp/runtime/session-meta.js";
 import { resolveSessionFilePath, resolveSessionFilePathOptions } from "../config/sessions/paths.js";
 import { onAgentEvent } from "../infra/agent-events.js";
-import { requestSentryNow } from "../infra/sentry-wake.js";
-import { enqueueSystemEvent } from "../infra/system-events.js";
-import { scopedHeartbeatWakeOptions } from "../routing/session-key.js";
+import { deliverSystemSessionInput } from "./session-input/system-delivery.js";
 
 const DEFAULT_STREAM_FLUSH_MS = 2_500;
 const DEFAULT_NO_OUTPUT_NOTICE_MS = 60_000;
@@ -47,12 +45,21 @@ function resolveAcpStreamLogPathFromSessionFile(sessionFile: string, sessionId: 
 
 export function resolveAcpSpawnStreamLogPath(params: {
   childSessionKey: string;
+  deps?: {
+    readAcpSessionEntry?: typeof readAcpSessionEntry;
+    resolveSessionFilePath?: typeof resolveSessionFilePath;
+    resolveSessionFilePathOptions?: typeof resolveSessionFilePathOptions;
+  };
 }): string | undefined {
   const childSessionKey = params.childSessionKey.trim();
   if (!childSessionKey) {
     return undefined;
   }
-  const storeEntry = readAcpSessionEntry({
+  const readSessionEntry = params.deps?.readAcpSessionEntry ?? readAcpSessionEntry;
+  const resolveFilePath = params.deps?.resolveSessionFilePath ?? resolveSessionFilePath;
+  const resolveFilePathOptions =
+    params.deps?.resolveSessionFilePathOptions ?? resolveSessionFilePathOptions;
+  const storeEntry = readSessionEntry({
     sessionKey: childSessionKey,
   });
   const sessionId = storeEntry?.entry?.sessionId?.trim();
@@ -60,10 +67,10 @@ export function resolveAcpSpawnStreamLogPath(params: {
     return undefined;
   }
   try {
-    const sessionFile = resolveSessionFilePath(
+    const sessionFile = resolveFilePath(
       sessionId,
       storeEntry.entry,
-      resolveSessionFilePathOptions({
+      resolveFilePathOptions({
         storePath: storeEntry.storePath,
       }),
     );
@@ -84,6 +91,9 @@ export function startAcpSpawnParentStreamRelay(params: {
   noOutputPollMs?: number;
   maxRelayLifetimeMs?: number;
   emitStartNotice?: boolean;
+  deps?: {
+    deliverSystemSessionInput?: typeof deliverSystemSessionInput;
+  };
 }): AcpSpawnParentRelayHandle {
   const runId = params.runId.trim();
   const parentSessionKey = params.parentSessionKey.trim();
@@ -113,6 +123,7 @@ export function startAcpSpawnParentStreamRelay(params: {
 
   const relayLabel = truncate(compactWhitespace(params.agentId), 40) || "ACP child";
   const contextPrefix = `acp-spawn:${runId}`;
+  const deliverSessionInput = params.deps?.deliverSystemSessionInput ?? deliverSystemSessionInput;
   const logPath = toTrimmedString(params.logPath);
   let logDirReady = false;
   let pendingLogLines = "";
@@ -178,26 +189,56 @@ export function startAcpSpawnParentStreamRelay(params: {
       ...fields,
     });
   };
-  const wake = () => {
-    requestSentryNow(
-      scopedHeartbeatWakeOptions(parentSessionKey, {
-        reason: "acp:spawn:stream",
-      }),
-    );
-  };
-  const emit = (text: string, contextKey: string) => {
+  let eventSequence = 0;
+  const emit = (
+    text: string,
+    contextKey: string,
+    event: "start" | "progress" | "stall" | "resumed" | "complete" | "error" | "timeout",
+  ) => {
     const cleaned = text.trim();
     if (!cleaned) {
       return;
     }
     logEvent("system_event", { contextKey, text: cleaned });
-    enqueueSystemEvent(cleaned, { sessionKey: parentSessionKey, contextKey });
-    wake();
+    eventSequence += 1;
+    void deliverSessionInput({
+      sessionKey: parentSessionKey,
+      idempotencyKey: `${contextKey}:${eventSequence}`,
+      input: {
+        kind: "system",
+        type: "acp-progress",
+        text: cleaned,
+        rollupKey: `${contextPrefix}:status`,
+        modelContextLimit: 1,
+        suppressAssistantDisplay: event !== "complete" && event !== "error" && event !== "timeout",
+        data: {
+          source: "acp",
+          event,
+          runId,
+          childSessionKey: params.childSessionKey,
+          agentId: params.agentId,
+        },
+      },
+    })
+      .then((result) => {
+        logEvent("session_input", {
+          contextKey,
+          deliveryId: result.deliveryId,
+          status: result.status,
+        });
+      })
+      .catch((error) => {
+        logEvent("session_input_error", {
+          contextKey,
+          error: error instanceof Error ? error.message : String(error),
+        });
+      });
   };
   const emitStartNotice = () => {
     emit(
       `Started ${relayLabel} session ${params.childSessionKey}. Streaming progress updates to parent session.`,
       `${contextPrefix}:start`,
+      "start",
     );
   };
 
@@ -233,7 +274,7 @@ export function startAcpSpawnParentStreamRelay(params: {
     if (!snippet) {
       return;
     }
-    emit(`${relayLabel}: ${snippet}`, `${contextPrefix}:progress`);
+    emit(`${relayLabel}: ${snippet}`, `${contextPrefix}:progress`, "progress");
   };
 
   const scheduleFlush = () => {
@@ -260,6 +301,7 @@ export function startAcpSpawnParentStreamRelay(params: {
     emit(
       `${relayLabel} has produced no output for ${Math.round(noOutputNoticeMs / 1000)}s. It may be waiting for interactive input.`,
       `${contextPrefix}:stall`,
+      "stall",
     );
   }, noOutputPollMs);
   noOutputWatcherTimer.unref?.();
@@ -271,6 +313,7 @@ export function startAcpSpawnParentStreamRelay(params: {
     emit(
       `${relayLabel} stream relay timed out after ${Math.max(1, Math.round(maxRelayLifetimeMs / 1000))}s without completion.`,
       `${contextPrefix}:timeout`,
+      "timeout",
     );
     dispose();
   }, maxRelayLifetimeMs);
@@ -298,7 +341,7 @@ export function startAcpSpawnParentStreamRelay(params: {
 
       if (stallNotified) {
         stallNotified = false;
-        emit(`${relayLabel} resumed output.`, `${contextPrefix}:resumed`);
+        emit(`${relayLabel} resumed output.`, `${contextPrefix}:resumed`, "resumed");
       }
 
       lastProgressAt = Date.now();
@@ -334,9 +377,10 @@ export function startAcpSpawnParentStreamRelay(params: {
         emit(
           `${relayLabel} run completed in ${Math.max(1, Math.round(durationMs / 1000))}s.`,
           `${contextPrefix}:done`,
+          "complete",
         );
       } else {
-        emit(`${relayLabel} run completed.`, `${contextPrefix}:done`);
+        emit(`${relayLabel} run completed.`, `${contextPrefix}:done`, "complete");
       }
       dispose();
       return;
@@ -346,9 +390,9 @@ export function startAcpSpawnParentStreamRelay(params: {
       flushPending();
       const errorText = toTrimmedString((event.data as { error?: unknown } | undefined)?.error);
       if (errorText) {
-        emit(`${relayLabel} run failed: ${errorText}`, `${contextPrefix}:error`);
+        emit(`${relayLabel} run failed: ${errorText}`, `${contextPrefix}:error`, "error");
       } else {
-        emit(`${relayLabel} run failed.`, `${contextPrefix}:error`);
+        emit(`${relayLabel} run failed.`, `${contextPrefix}:error`, "error");
       }
       dispose();
     }

@@ -21,8 +21,10 @@ const hoisted = vi.hoisted(() => {
 
   return {
     supervisorSpawnMock: vi.fn(),
-    enqueueSystemEventMock: vi.fn(),
-    requestHeartbeatNowMock: vi.fn(),
+    deliverSystemSessionInputMock: vi.fn(async (_params: unknown) => ({
+      deliveryId: "delivery-1",
+      status: "queued",
+    })),
     prepareAgentExecRuntimeMock: vi.fn(),
     resolveBootstrapContextForRunMock: vi.fn<() => Promise<BootstrapContext>>(async () => ({
       bootstrapFiles: [],
@@ -30,7 +32,7 @@ const hoisted = vi.hoisted(() => {
     })),
   };
 });
-const { supervisorSpawnMock, enqueueSystemEventMock, requestHeartbeatNowMock } = hoisted;
+const { supervisorSpawnMock, deliverSystemSessionInputMock } = hoisted;
 
 vi.mock("../infra/exec-runtime.js", () => ({
   prepareAgentExecRuntime: (...args: unknown[]) => hoisted.prepareAgentExecRuntimeMock(...args),
@@ -46,12 +48,8 @@ vi.mock("../process/supervisor/index.js", () => ({
   }),
 }));
 
-vi.mock("../infra/system-events.js", () => ({
-  enqueueSystemEvent: (...args: unknown[]) => hoisted.enqueueSystemEventMock(...args),
-}));
-
-vi.mock("../infra/sentry-wake.js", () => ({
-  requestSentryNow: (...args: unknown[]) => hoisted.requestHeartbeatNowMock(...args),
+vi.mock("./session-input/system-delivery.js", () => ({
+  deliverSystemSessionInput: hoisted.deliverSystemSessionInputMock,
 }));
 
 vi.mock("./bootstrap-files.js", () => ({
@@ -99,8 +97,7 @@ describe("runCliAgent with process supervisor", () => {
   beforeEach(async () => {
     vi.resetModules();
     hoisted.supervisorSpawnMock.mockReset();
-    hoisted.enqueueSystemEventMock.mockReset();
-    hoisted.requestHeartbeatNowMock.mockReset();
+    hoisted.deliverSystemSessionInputMock.mockClear();
     hoisted.prepareAgentExecRuntimeMock
       .mockReset()
       .mockImplementation(async (input: PrepareAgentExecRuntimeInput) => ({
@@ -267,7 +264,7 @@ describe("runCliAgent with process supervisor", () => {
     ).rejects.toThrow("produced no output");
   });
 
-  it("enqueues a system event and heartbeat wake on no-output watchdog timeout for session runs", async () => {
+  it("delivers a typed recovery turn on no-output watchdog timeout for session runs", async () => {
     supervisorSpawnMock.mockResolvedValueOnce(
       createManagedRun({
         reason: "no-output-timeout",
@@ -296,14 +293,15 @@ describe("runCliAgent with process supervisor", () => {
       }),
     ).rejects.toThrow("produced no output");
 
-    expect(enqueueSystemEventMock).toHaveBeenCalledTimes(1);
-    const [notice, opts] = enqueueSystemEventMock.mock.calls[0] ?? [];
-    expect(String(notice)).toContain("produced no output");
-    expect(String(notice)).toContain("interactive input or an approval prompt");
-    expect(opts).toMatchObject({ sessionKey: "agent:main:main" });
-    expect(requestHeartbeatNowMock).toHaveBeenCalledWith({
-      reason: "cli:watchdog:stall",
+    expect(deliverSystemSessionInputMock).toHaveBeenCalledTimes(1);
+    expect(deliverSystemSessionInputMock).toHaveBeenCalledWith({
       sessionKey: "agent:main:main",
+      idempotencyKey: "cli-watchdog:run-2b",
+      input: expect.objectContaining({
+        kind: "system",
+        type: "cli-watchdog",
+        text: expect.stringContaining("interactive input or an approval prompt"),
+      }),
     });
   });
 

@@ -83,9 +83,7 @@ default is a `gpt-*-codex` variant that ChatGPT-subscription accounts *reject*).
 `acp-router`), the gateway now resolves and injects the harness model automatically. You do
 NOT pass `--model`.** It picks (see `config-routing` → "Coding-harness model selection"):
 
-- the **catalogue's recommended coding model** for the harness's provider, for
-  subscription-billed harnesses (Claude Code, Codex), translated to the harness's own id
-  (Codex `gpt-5.x[high]`, Claude `opus`); **high reasoning by default**;
+- the **catalogue's recommended coding model** for the harness's provider, for subscription-billed harnesses (Claude Code, Codex), translated to the harness's own ID (a bare Codex model ID plus a separate high-reasoning option, or Claude `opus`);
 - **a per-token harness (Gemini) gets no silent default** — an operator must route
   `scope=harness:gemini` to opt into the spend;
 - an **operator override** via a `scope=harness:<name>` routing rule always wins;
@@ -96,8 +94,9 @@ So for the normal ACP path: **just spawn it** — don't hardcode or set a model.
 **Only on the direct `acpx` CLI path** (telephone-game driving, no gateway control plane) do
 you pick the model yourself. Even then **never hardcode an id** — read the catalogue
 (`models.list`), take the harness provider's **recommended + coding** model (flagship-first,
-graded), and pass it: `acpx claude --model <id>` / `acpx codex --model '<id>[high]'` /
+graded), and pass it: `acpx claude --model <id>` / `acpx codex --model <id>` /
 `acpx gemini --model <id>`. A harness can only use models its **connected account** has.
+Do not encode Codex reasoning effort in the model ID; current adapters expose it as a separate session option.
 
 ## Harness setup is one-time — record it ready, don't re-run it
 

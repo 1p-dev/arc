@@ -753,7 +753,7 @@ describe("runSentryOnce", () => {
     }
   });
 
-  it("resolves configured and forced session key overrides", async () => {
+  it("keeps configured and forced session key overrides on the canonical main session", async () => {
     const replySpy = vi.spyOn(replyModule, "getReplyFromConfig");
     try {
       const cases = typedCases<{
@@ -808,6 +808,7 @@ describe("runSentryOnce", () => {
           session: { store: storePath },
         };
         const mainSessionKey = resolveMainSessionKey(cfg);
+        const mainPeerId = "120363401234567890@g.us";
         const agentId = resolveAgentIdFromSessionKey(mainSessionKey);
         const overrideSessionKey = buildAgentPeerSessionKey({
           agentId,
@@ -824,7 +825,7 @@ describe("runSentryOnce", () => {
               sessionId: "sid-main",
               updatedAt: Date.now(),
               lastChannel: "whatsapp",
-              lastTo: "120363401234567890@g.us",
+              lastTo: mainPeerId,
             },
             [overrideSessionKey]: {
               sessionId: `sid-${testCase.peerKind}`,
@@ -855,15 +856,15 @@ describe("runSentryOnce", () => {
 
         expect(sendWhatsApp, testCase.name).toHaveBeenCalledTimes(1);
         expect(sendWhatsApp, testCase.name).toHaveBeenCalledWith(
-          testCase.peerId,
+          mainPeerId,
           testCase.message,
           expect.any(Object),
         );
         expect(replySpy, testCase.name).toHaveBeenCalledWith(
           expect.objectContaining({
-            SessionKey: overrideSessionKey,
-            From: testCase.peerId,
-            To: testCase.peerId,
+            SessionKey: mainSessionKey,
+            From: mainPeerId,
+            To: mainPeerId,
             Provider: "heartbeat",
           }),
           expect.objectContaining({ isSentry: true, suppressToolErrorWarnings: false }),

@@ -68,6 +68,10 @@ export const SYSTEM_ENTRY_TYPE_VALUES = [
   "timer-callback", // a scheduled callback injected into its originating chat
   "browser-handback", // a person returned a managed browser profile to the agent
   "exec-approval", // a command approval was requested, resolved or completed
+  "exec-event", // a background command changed state and its originating chat should resume
+  "notification-event", // a device notification changed and its originating chat should resume
+  "cli-watchdog", // a CLI-backed run stalled and its originating chat should recover
+  "acp-progress", // an ACP child emitted progress or completed and its parent chat should resume
   "tool-call-recovery", // retry a provider-rejected malformed tool call through a fresh turn
 ] as const;
 
