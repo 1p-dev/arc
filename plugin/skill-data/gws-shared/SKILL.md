@@ -1,6 +1,6 @@
 ---
 name: gws-shared
-version: 1.2.9
+version: 1.2.10
 description: "gws CLI: on-demand installation, Easy-brokered Google Workspace OAuth, monthly maintenance, global flags and output formatting."
 metadata:
   openclaw:
@@ -32,26 +32,40 @@ Do not run `gws auth login`, `gws auth setup`, `gcloud auth login` or `gws auth 
 
 For every operation:
 
-1. Reuse the exact connected `oauth-bundle` ref already held in the current task or conversation TODO. Search with `oc_vault`, using the `google-workspace` tag or account hint, only when no exact ref is available. Search is discovery, not validation: sharing, rotation and bundle upgrades retain the item ID; an access error means restore access to the same ref, while only a confirmed missing item requires rediscovery. Never read its material.
-2. Prime public Discovery with a direct schema command and the exact Vault ref in `exec`'s structured `connectionRef` field:
+1. Reuse the exact stable `connectionRef` already held in the current task or conversation TODO. Search with `oc_vault`, using the `google-workspace` tag or account hint, only when no exact ref is available. Search is discovery, not validation: sharing, rotation and bundle upgrades retain the item ID; an access error means restore access to the same ref, while only a confirmed missing item requires rediscovery. Never read its material.
+2. Pass that same reference in `exec.connectionRef` for both public schema lookup and the real API command:
 
 ```json
 {
   "command": "gws schema <service>.<resource>.<method>",
   "connectionRef": {
-    "source": "vault",
+    "source": "connection",
     "provider": "easy",
-    "id": "<exact-vault-item-id>"
+    "adapter": "google-workspace",
+    "id": "<connected-account-id>"
   }
 }
 ```
 
-Easy validates access to that connected item without opening its OAuth material, runs the schema lookup as the isolated connected-tool identity and automatically selects the connection's private GWS state. The returned schema includes an `easyVaultPolicyHint` with the public API `scheme`, `host`, `port`, HTTP `method` and full `pathTemplate`; use that hint to prepare the binding. Never construct, inspect or pass a cache path or `GOOGLE_WORKSPACE_CLI_CONFIG_DIR`. The platform keeps one opaque subdirectory per Vault connection, so different Google accounts never share account-specific helper state such as `account_timezone`. Kubernetes discards this state with the pod; bare metal retains it in the isolated runtime home. Losing it is harmless because `gws` rebuilds it.
-3. Reuse or prepare an exact HTTP proxy binding for consumer `google-workspace` with `oc_vault action=request`. Use the schema's `easyVaultPolicyHint` for the real API destination, substitute known path parameters as narrowly as the task allows, use bearer injection, and include the environment alias `GOOGLE_WORKSPACE_CLI_TOKEN`. The durable agent/project assignment authorises this automatically; this action creates enforcement state, not another approval. Do not add a Discovery host or wildcard host or path to compensate for missing platform state.
-4. Run the unchanged `gws` command with that binding ID in `exec`'s `vaultBinding` field. Easy derives the same connection state from the binding's Vault item ID. Do not set `GOOGLE_WORKSPACE_CLI_TOKEN` or `GOOGLE_WORKSPACE_CLI_CONFIG_DIR` yourself, and do not place the binding ID in command text, files or notes.
-5. After success or failure, follow `exec`'s vault-session release notice. If the tool reports an internal connection-state failure, report it once with the exact error and stop. Do not inspect or delete platform state, fall back to a workspace cache, or retry in a loop.
+Then run the direct API command with the same field, for example:
 
-The durable Vault assignment is the only credential approval. A binding remains destination-specific enforcement, so a different Google API host, path or write method needs another exact binding, created automatically while that assignment remains valid. If Google rejects the refresh token, report that the Workspace connection must be reconnected. Never fall back to exposing the OAuth bundle.
+```json
+{
+  "command": "gws calendar events list --params '{\"calendarId\":\"primary\"}'",
+  "connectionRef": {
+    "source": "connection",
+    "provider": "easy",
+    "adapter": "google-workspace",
+    "id": "<connected-account-id>"
+  }
+}
+```
+
+Easy validates the durable agent/project assignment, selects the connection's private GWS state, derives a Google service and read/write policy, refreshes the access token in trusted memory, opens the destination-scoped proxy and closes its internal session when the process ends. Do not call `oc_vault request` or `release`, pass `vaultBinding`, set `GOOGLE_WORKSPACE_CLI_TOKEN` or set `GOOGLE_WORKSPACE_CLI_CONFIG_DIR`. The platform keeps one opaque subdirectory per Vault connection, so different Google accounts never share account-specific helper state such as `account_timezone`. Kubernetes discards this state with the pod; bare metal retains it in the isolated runtime home. Losing it is harmless because `gws` rebuilds it.
+
+Only one direct `gws` command is accepted. Do not wrap it in a chain, pipeline or generated script. If the tool reports an internal connection-state failure, report it once with the exact error and stop. Do not inspect or delete platform state, fall back to a workspace cache, or retry in a loop.
+
+The durable Vault assignment is the only credential approval. Easy still enforces the selected Google service host, API path prefix and read-only or read/write HTTP methods internally. If Google rejects the refresh token, report that the Workspace connection must be reconnected. Never fall back to exposing the OAuth bundle.
 
 If Google returns `SERVICE_DISABLED`, `accessNotConfigured`, or says an API is disabled in the Cloud project, the OAuth connection and Vault binding may already be healthy. Follow the selected-service enablement and verification flow in `google-workspace`; do not reconnect OAuth or replace the Vault item for this error.
 

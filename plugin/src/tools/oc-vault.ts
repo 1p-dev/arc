@@ -303,7 +303,7 @@ export function createOcVaultTool(
     name: "oc_vault",
     label: "Secure Vault",
     description:
-      "Fuzzy-search encrypted-vault metadata, page through candidates, share items inside an owned project, request operator approval for boundary changes, inspect request state, release a broker session, or read an explicitly shared secure note. Main can search metadata across projects but cannot share across them without the operator. Omit query to browse; load vault-router for help. Values and broker capabilities are never returned.",
+      "Fuzzy-search encrypted-vault metadata, page through candidates, share items inside an owned project, request operator approval for boundary changes, inspect request state, prepare compatibility bindings, or read an explicitly shared secure note. Main can search metadata across projects but cannot share across them without the operator. Omit query to browse; load vault-router for help. Ordinary exec uses stable refs and owns session cleanup. Values and broker capabilities are never returned.",
     parameters: {
       type: "object",
       additionalProperties: false,
@@ -340,7 +340,8 @@ export function createOcVaultTool(
         sessionId: {
           type: "string",
           maxLength: 200,
-          description: "Broker session to release explicitly when finished.",
+          description:
+            "Compatibility recovery only. Ordinary exec closes its internal broker session automatically.",
         },
         consumer: {
           type: "string",
@@ -499,7 +500,7 @@ export function createOcVaultTool(
                       vaultBinding: requested.binding.id,
                       status: "vault_grant_validated",
                       instruction:
-                        "Pass vaultBinding to exec with the command. Exec checks runtime isolation and broker registration before starting it; this Vault grant does not need a second generic command approval.",
+                        "Compatibility path: pass vaultBinding to exec once. Exec checks runtime isolation, opens the broker session and closes it when the process ends; do not release it manually. Prefer a stable connectionRef for catalogue-backed tools and easy-vault refs for ordinary commands.",
                     },
                   }
                 : {}),

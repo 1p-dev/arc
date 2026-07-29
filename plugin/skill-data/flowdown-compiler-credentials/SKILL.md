@@ -50,6 +50,8 @@ If the automatic broker binding is missing, stale, file-based or needs an unsupp
 
 Compilation-time setup commands are ordinary agent exec operations: use `easy-vault` with literal `vault:{item-id}` references. Generated artefacts do not inherit that exec bridge and must keep using `rt.credentials`.
 
+The explicit `request/use/release` calls above belong inside the generated Flowdown runtime only. Interactive agents pass stable refs to exec; Easy owns their internal binding and session lifecycle.
+
 ## Skills referenced from the flow — pass them through to the bound LLM
 
 If the source FLOW.md uses `**RUN SKILL:** \`<name>\`` inside a step

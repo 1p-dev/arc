@@ -203,7 +203,11 @@ export function createConnectionService(dependencies: ConnectionServiceDependenc
     prepareUse: async (params) => {
       const ref = connectionRef(params.connectionRef);
       const adapter = get(ref.adapter);
-      const spec = adapter.use({ capability: params.capability, access: params.access });
+      const spec = adapter.use({
+        capability: params.capability,
+        access: params.access,
+        transport: params.transport,
+      });
       const discovery = agentContext(
         params.caller,
         "connections",

@@ -111,20 +111,33 @@ export const execSchema = Type.Object({
   vaultBinding: Type.Optional(
     Type.String({
       description:
-        "Internal destination-scoped HTTP proxy binding returned by oc_vault. General secret commands should use easy-vault with vault:{item-id} placeholders instead.",
+        "Compatibility-only destination-scoped HTTP proxy binding. Normal agent commands use easy-vault refs or a stable connectionRef; Easy prepares and closes their runtime sessions automatically.",
     }),
   ),
   connectionRef: Type.Optional(
-    Type.Object(
+    Type.Union(
+      [
+        Type.Object(
+          {
+            source: Type.Literal("connection"),
+            provider: Type.Literal("easy"),
+            adapter: Type.Literal("google-workspace"),
+            id: Type.String({ minLength: 1 }),
+          },
+          { additionalProperties: false },
+        ),
+        Type.Object(
+          {
+            source: Type.Literal("vault"),
+            provider: Type.Literal("easy"),
+            id: Type.String({ minLength: 1 }),
+          },
+          { additionalProperties: false },
+        ),
+      ],
       {
-        source: Type.Literal("vault"),
-        provider: Type.Literal("easy"),
-        id: Type.String({ minLength: 1 }),
-      },
-      {
-        additionalProperties: false,
         description:
-          "Connected account whose tool-owned runtime state should be prepared. Currently accepted only for a direct gws schema command; authenticated gws commands derive it from vaultBinding.",
+          "Stable Google Workspace connection reference for a direct gws schema or API command. Easy derives the destination-bound proxy session and closes it when the command ends. Legacy native Vault refs remain accepted.",
       },
     ),
   ),

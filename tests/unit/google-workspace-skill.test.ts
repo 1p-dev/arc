@@ -84,9 +84,9 @@ describe("Google Workspace skill contract", () => {
     expect(shared).toContain("## Monthly maintenance");
     expect(shared).toContain("at most once per calendar month");
     expect(shared).toContain("same-chat guided setup");
-    expect(shared).toContain("Reuse the exact connected `oauth-bundle` ref");
+    expect(shared).toContain("Reuse the exact stable `connectionRef`");
     expect(shared).toContain("Search is discovery, not validation");
-    expect(shared).toContain("version: 1.2.8");
+    expect(shared).toContain("version: 1.2.10");
     expect(shared).toContain("Follow the selected-service enablement and verification flow");
   });
 
@@ -100,15 +100,19 @@ describe("Google Workspace skill contract", () => {
     ]);
 
     expect(shared).toContain('"connectionRef"');
-    expect(shared).toContain('"id": "<exact-vault-item-id>"');
-    expect(shared).toContain("automatically selects the connection's private GWS state");
-    expect(shared).toContain("`easyVaultPolicyHint`");
-    expect(shared).toContain("full `pathTemplate`");
+    expect(shared).toContain('"source": "connection"');
+    expect(shared).toContain('"adapter": "google-workspace"');
+    expect(shared).toContain('"id": "<connected-account-id>"');
+    expect(shared).toContain("same reference in `exec.connectionRef`");
+    expect(shared).toContain("selects the connection's private GWS state");
+    expect(shared).toContain("closes its internal session when the process ends");
+    expect(shared).toContain("Do not call `oc_vault request` or `release`");
+    expect(shared).not.toContain("easyVaultPolicyHint");
+    expect(shared).not.toContain('"vaultBinding"');
     expect(shared).toContain("one opaque subdirectory per Vault connection");
     expect(shared).toContain("Kubernetes discards this state with the pod");
     expect(shared).toContain("bare metal retains it in the isolated runtime home");
     expect(shared).toContain("account-specific helper state such as `account_timezone`");
-    expect(shared).toContain("Do not add a Discovery host or wildcard host or path");
     expect(shared).toContain("Do not inspect or delete platform state");
     expect(shared).toContain("retry in a loop");
     expect(shared).not.toContain("EASY_AGENT_CACHE_DIR");

@@ -10,7 +10,7 @@ disable-model-invocation: true
 
 This is a router skill. When the user's request involves Google Workspace, find the right service skill below and load it with `skills_load skill="<gws-name>"`. Always `skills_load skill="gws-shared"` first for authentication, global flags, and security rules.
 
-First principle: a completed connection does not sign a bare shell process into Google. Never run `gws` through ordinary `exec`; schema calls use structured `connectionRef`, and API calls use the derived `vaultBinding` exactly as `gws-shared` specifies.
+First principle: a completed connection does not sign a bare shell process into Google. Every direct `gws` schema or API command passes the same stable `connectionRef` to `exec`; Easy derives and closes the protected runtime internally as `gws-shared` specifies.
 
 > **IMPORTANT:** Use `skills_load` (by name) for every GWS child below. Do NOT pass the `~/.openclaw/skill-data/...` path to the file-reading tool -- the GWS skills live in hidden `skill-data/` and have accumulated `NOTES.md` lessons that only `skills_load` attaches. Reading the path directly returns a stale, partial skill.
 
@@ -28,7 +28,7 @@ gws --version
 
 - Installing `gws` on demand is correct because the tools area persists. Do not install `gcloud` or run interactive Google authentication on the instance.
 - Check connection through Vault metadata as described in `gws-shared`, not with `gws auth status`. If there is no connected Google Workspace item, use the guided setup below in the same chat.
-- Every API call uses the exact Easy vault proxy binding described in `gws-shared`. Never pass a credential file or token to `gws`.
+- Every schema and API call passes the exact stable Easy `connectionRef` described in `gws-shared`. Never pass a credential file, token or binding ID to `gws`.
 
 ## Guided setup from this chat
 

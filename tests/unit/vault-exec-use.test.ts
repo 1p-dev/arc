@@ -5,6 +5,7 @@ import {
   prepareVaultExecImport,
   prepareVaultExecReferenceUse,
   prepareVaultExecUse,
+  releaseVaultExecUse,
 } from "../../plugin/src/vault-exec-use";
 
 const binding = {
@@ -54,7 +55,10 @@ function fixture() {
     openUseSession: vi.fn(async () => opened),
     releaseUseSession: vi.fn(() => true),
   };
-  const broker = { register: vi.fn(async () => undefined) };
+  const broker = {
+    register: vi.fn(async () => undefined),
+    revoke: vi.fn(async () => 1),
+  };
   return { opened, service, broker };
 }
 
@@ -218,6 +222,36 @@ describe("trusted vault exec bridge", () => {
     );
   });
 
+  it("closes every process-owned session locally and in the broker", async () => {
+    const { service, broker } = fixture();
+
+    await releaseVaultExecUse(
+      {
+        sessionIds: ["session-1", "session-2", "session-1"],
+        agentId: "worker-a",
+        sessionKey: "agent:worker-a:test:vault",
+        workspaceRoot: "/workspace/worker-a",
+        workdir: "/workspace/worker-a",
+        runtimeIdentity: "uid:22001",
+      },
+      {
+        getService: async () => service as any,
+        broker: broker as any,
+      },
+    );
+
+    expect(service.releaseUseSession).toHaveBeenCalledTimes(2);
+    expect(service.releaseUseSession).toHaveBeenCalledWith(
+      expect.objectContaining({
+        principalId: "worker-a",
+        runtimeIdentity: "uid:22001",
+      }),
+      "session-1",
+    );
+    expect(broker.revoke).toHaveBeenCalledWith("session", "session-1");
+    expect(broker.revoke).toHaveBeenCalledWith("session", "session-2");
+  });
+
   it("opens command-use bindings by immutable item ref and prepares an internal capability map", async () => {
     const commandBinding = {
       ...binding,
@@ -243,8 +277,6 @@ describe("trusted vault exec bridge", () => {
       register: vi.fn(async () => undefined),
       revoke: vi.fn(async () => 1),
     };
-    const notifyMain = vi.fn(async () => ({ requestId: "notice-1", deduplicated: false }));
-
     const prepared = await prepareVaultExecReferenceUse(
       {
         itemIds: ["item-1"],
@@ -259,7 +291,6 @@ describe("trusted vault exec bridge", () => {
       {
         getService: async () => service as any,
         broker: broker as any,
-        notifyMain: notifyMain as any,
       },
     );
 
@@ -267,7 +298,6 @@ describe("trusted vault exec bridge", () => {
       expect.objectContaining({ consumer: "exec", principalId: "worker-a" }),
       { itemId: "item-1", policy: { protocol: "command" } },
     );
-    expect(notifyMain).not.toHaveBeenCalled();
     expect(broker.register).toHaveBeenCalledOnce();
     expect(JSON.parse(prepared.environment.EASY_VAULT_REF_CAPABILITIES)).toEqual({
       "item-1": "opaque-command-capability",

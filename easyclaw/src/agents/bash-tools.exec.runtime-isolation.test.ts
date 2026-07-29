@@ -7,7 +7,13 @@ const runtimeMocks = vi.hoisted(() => ({
   prepareAgentExecVaultImport: vi.fn(),
   prepareAgentExecVaultReferenceUse: vi.fn(),
   prepareAgentExecVaultUse: vi.fn(),
+  releaseAgentExecVaultUse: vi.fn(),
+  prepareConnectionUse: vi.fn(),
   findVaultCommandRefs: vi.fn((): string[] => []),
+  sessionInputDeliver: vi.fn(async () => ({
+    deliveryId: "delivery-1",
+    status: "queued" as const,
+  })),
 }));
 
 vi.mock("./tools/gateway.js", () => ({
@@ -25,6 +31,20 @@ vi.mock("../vault/agent-exec-use.js", () => ({
   prepareAgentExecVaultImport: runtimeMocks.prepareAgentExecVaultImport,
   prepareAgentExecVaultReferenceUse: runtimeMocks.prepareAgentExecVaultReferenceUse,
   prepareAgentExecVaultUse: runtimeMocks.prepareAgentExecVaultUse,
+  releaseAgentExecVaultUse: runtimeMocks.releaseAgentExecVaultUse,
+  settleAgentExecVaultUse: async <T>(process: Promise<T>, cleanup: () => Promise<void>) => {
+    try {
+      return await process;
+    } finally {
+      await cleanup();
+    }
+  },
+}));
+
+vi.mock("../plugins/runtime/index.js", () => ({
+  createPluginRuntime: () => ({
+    sessionInput: { deliver: runtimeMocks.sessionInputDeliver },
+  }),
 }));
 
 describe("exec agent runtime isolation", () => {
@@ -39,8 +59,12 @@ describe("exec agent runtime isolation", () => {
     runtimeMocks.prepareAgentExecVaultImport.mockReset();
     runtimeMocks.prepareAgentExecVaultReferenceUse.mockReset();
     runtimeMocks.prepareAgentExecVaultUse.mockReset();
+    runtimeMocks.releaseAgentExecVaultUse.mockReset();
+    runtimeMocks.releaseAgentExecVaultUse.mockResolvedValue(undefined);
+    runtimeMocks.prepareConnectionUse.mockReset();
     runtimeMocks.findVaultCommandRefs.mockReset();
     runtimeMocks.findVaultCommandRefs.mockReturnValue([]);
+    runtimeMocks.sessionInputDeliver.mockClear();
     runtimeMocks.prepareAgentExecRuntime.mockRejectedValue(new Error("isolation sentinel"));
     ({ createExecTool } = await import("./bash-tools.exec.js"));
   });
@@ -100,6 +124,13 @@ describe("exec agent runtime isolation", () => {
     expect(runtimeMocks.prepareAgentExecVaultUse).toHaveBeenCalledWith(
       expect.objectContaining({
         bindingId: "binding-1",
+        agentId: "worker-a",
+        runtimeIdentity: "uid:22001",
+      }),
+    );
+    expect(runtimeMocks.releaseAgentExecVaultUse).toHaveBeenCalledWith(
+      expect.objectContaining({
+        sessionIds: ["session-1"],
         agentId: "worker-a",
         runtimeIdentity: "uid:22001",
       }),
@@ -209,7 +240,7 @@ describe("exec agent runtime isolation", () => {
       consumer: "google-workspace",
     });
     runtimeMocks.prepareAgentExecRuntime.mockImplementation(async (input) => {
-      expect(input.command).toMatch(/^gws schema calendar\.events\.list && node -e /u);
+      expect(input.command).toBe("gws schema calendar.events.list");
       expect(input.command).not.toContain("item-1");
       const env = await input.augmentEnvironment({
         env: input.env,
@@ -300,24 +331,92 @@ describe("exec agent runtime isolation", () => {
     ).rejects.toThrow("prepared GWS binding sentinel");
   });
 
-  it("rejects connection refs on commands other than a direct public GWS schema lookup", async () => {
-    const tool = createExecTool({
-      host: "gateway",
-      security: "full",
-      ask: "off",
-      agentId: "worker-a",
-      sessionKey: "agent:worker-a:test:gws-invalid-ref",
-      cwd: process.cwd(),
-      allowBackground: false,
+  it("derives and closes a Google API proxy session from the stable connection ref", async () => {
+    const connectionRef = {
+      source: "connection" as const,
+      provider: "easy" as const,
+      adapter: "google-workspace",
+      id: "item-1",
+    };
+    runtimeMocks.prepareConnectionUse.mockResolvedValue({
+      status: "ready",
+      connectionRef,
+      bindingId: "binding-1",
+      consumer: "google-workspace",
+      purpose: "use Google Calendar read-only through a connected runtime",
     });
+    runtimeMocks.prepareAgentExecVaultUse.mockResolvedValue({
+      bindingId: "binding-1",
+      sessionId: "session-1",
+      itemId: "item-1",
+      consumer: "google-workspace",
+      environment: {
+        GOOGLE_WORKSPACE_CLI_TOKEN: "easy-vault:session-1", // secret-scan-ok: synthetic marker
+      },
+    });
+    runtimeMocks.prepareAgentExecRuntime.mockImplementation(async (input) => {
+      const env = await input.augmentEnvironment({
+        env: input.env,
+        runtimeIdentity: "uid:22001",
+        principal: {
+          runtimeIdentity: "uid:22001",
+          homeDir: "/home/ocr-secure",
+        },
+      });
+      expect(env).toMatchObject({
+        GOOGLE_WORKSPACE_CLI_TOKEN: "easy-vault:session-1", // secret-scan-ok: synthetic marker
+      });
+      expect(env.GOOGLE_WORKSPACE_CLI_CONFIG_DIR).toMatch(
+        /^\/home\/ocr-secure\/\.cache\/easy\/gws\/[a-f0-9]{64}$/u,
+      );
+      throw new Error("prepared automatic GWS sentinel");
+    });
+    const tool = createExecTool(
+      {
+        host: "gateway",
+        security: "full",
+        ask: "off",
+        agentId: "worker-a",
+        sessionKey: "agent:worker-a:test:gws-api-ref",
+        cwd: process.cwd(),
+        allowBackground: false,
+      },
+      {
+        getConnectionRuntime: () => ({ prepareUse: runtimeMocks.prepareConnectionUse }) as never,
+        getSessionProjectId: () => "project-a",
+      },
+    );
 
     await expect(
-      tool.execute("runtime-gws-invalid-ref", {
-        command: "gws calendar events list",
-        connectionRef: { source: "vault", provider: "easy", id: "item-1" },
+      tool.execute("runtime-gws-api-ref", {
+        command: `gws calendar events list --params '{"calendarId":"primary"}'`,
+        connectionRef,
       }),
-    ).rejects.toThrow(/accepted only for a direct `gws schema/u);
-    expect(runtimeMocks.prepareAgentExecRuntime).not.toHaveBeenCalled();
+    ).rejects.toThrow("prepared automatic GWS sentinel");
+    expect(runtimeMocks.prepareConnectionUse).toHaveBeenCalledWith({
+      connectionRef,
+      capability: "calendar",
+      access: "readonly",
+      transport: "proxy",
+      caller: {
+        sessionKey: "agent:worker-a:test:gws-api-ref",
+        agentId: "worker-a",
+        projectId: "project-a",
+      },
+    });
+    expect(runtimeMocks.prepareAgentExecVaultUse).toHaveBeenCalledWith(
+      expect.objectContaining({
+        bindingId: "binding-1",
+        agentId: "worker-a",
+        runtimeIdentity: "uid:22001",
+      }),
+    );
+    expect(runtimeMocks.releaseAgentExecVaultUse).toHaveBeenCalledWith(
+      expect.objectContaining({
+        sessionIds: ["session-1"],
+        runtimeIdentity: "uid:22001",
+      }),
+    );
   });
 
   it("fails before command spawn when a structured Vault binding cannot open", async () => {

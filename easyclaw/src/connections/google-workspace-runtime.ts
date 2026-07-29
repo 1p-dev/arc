@@ -1,5 +1,10 @@
 import { createHash } from "node:crypto";
 import path from "node:path";
+import { analyzeShellCommand } from "../infra/exec-approvals-analysis.js";
+import {
+  GOOGLE_WORKSPACE_API_TARGETS,
+  type GoogleWorkspaceApiCapability,
+} from "./google-workspace-api-targets.js";
 import { GOOGLE_WORKSPACE_BROKER_CONSUMER } from "./google-workspace-oauth.js";
 
 export const GOOGLE_WORKSPACE_CONFIG_DIR_ENV = "GOOGLE_WORKSPACE_CLI_CONFIG_DIR";
@@ -14,83 +19,27 @@ export type GoogleWorkspaceSchemaCommand = {
   resolveRefs: boolean;
 };
 
+export type GoogleWorkspaceApiCommand = {
+  capability: GoogleWorkspaceApiCapability;
+  access: "readonly" | "readwrite";
+};
+
 const GWS_SCHEMA_COMMAND_PATTERN =
   /^\s*gws[ \t]+schema[ \t]+([A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+){2,})(?:[ \t]+(--resolve-refs))?[ \t]*$/u;
 
-const CONNECTED_SCHEMA_SCRIPT = String.raw`
-const { readdirSync, readFileSync } = require("node:fs");
-const { basename, join } = require("node:path");
+const READ_ONLY_METHODS = new Set([
+  "batchget",
+  "download",
+  "export",
+  "get",
+  "getiampolicy",
+  "list",
+  "query",
+  "search",
+  "testiampermissions",
+]);
 
-const target = process.argv[1];
-const configDir = process.env.GOOGLE_WORKSPACE_CLI_CONFIG_DIR;
-const parts = target.split(".");
-const service = parts[0];
-const resources = parts.slice(1, -1);
-const methodName = parts.at(-1);
-
-function findMethod(doc) {
-  let level = doc.resources;
-  let resource;
-  for (const name of resources) {
-    resource = level && level[name];
-    if (!resource) return undefined;
-    level = resource.resources;
-  }
-  return resource && resource.methods && resource.methods[methodName];
-}
-
-function score(doc, file) {
-  let value = 0;
-  if (doc.name === service) value += 8;
-  if (typeof doc.id === "string" && doc.id.split(":")[0] === service) value += 4;
-  if (basename(file).startsWith(service + "_")) value += 2;
-  return value;
-}
-
-let candidates = [];
-try {
-  const cacheDir = join(configDir, "cache");
-  for (const name of readdirSync(cacheDir)) {
-    if (!name.endsWith(".json")) continue;
-    const file = join(cacheDir, name);
-    try {
-      const doc = JSON.parse(readFileSync(file, "utf8"));
-      const method = findMethod(doc);
-      if (method) candidates.push({ doc, method, file, score: score(doc, file) });
-    } catch {}
-  }
-} catch {
-  candidates = [];
-}
-candidates.sort((left, right) => right.score - left.score);
-const selected = candidates[0];
-const doc = selected && selected.doc;
-const method = selected && selected.method;
-const baseUrl = doc && (doc.baseUrl || (doc.rootUrl && doc.servicePath && doc.rootUrl + doc.servicePath));
-if (!baseUrl || !method) {
-  process.stderr.write("Easy could not resolve the Google API destination from Discovery.\n");
-  process.exit(1);
-}
-
-let parsed;
-try {
-  parsed = new URL(baseUrl);
-} catch {
-  process.stderr.write("Easy received an invalid Google API destination from Discovery.\n");
-  process.exit(1);
-}
-const basePath = parsed.pathname.endsWith("/") ? parsed.pathname : parsed.pathname + "/";
-const methodPath = String(method.path || "").replace(/^\/+/, "");
-process.stdout.write(JSON.stringify({
-  easyVaultPolicyHint: {
-    scheme: parsed.protocol.replace(/:$/, ""),
-    host: parsed.hostname,
-    port: parsed.port ? Number(parsed.port) : parsed.protocol === "https:" ? 443 : 80,
-    method: method.httpMethod,
-    pathTemplate: basePath + methodPath,
-  },
-}, null, 2) + "\n");
-`;
+const READ_ONLY_COMPOSITES = new Set(["calendar:+agenda", "sheets:+read"]);
 
 export function parseGoogleWorkspaceSchemaCommand(
   command: string,
@@ -101,20 +50,33 @@ export function parseGoogleWorkspaceSchemaCommand(
   return { target, resolveRefs: match[2] === "--resolve-refs" };
 }
 
-/** Build a trusted wrapper that adds the public API origin from cached Discovery. */
-export function buildConnectedGoogleWorkspaceSchemaCommand(
-  schema: GoogleWorkspaceSchemaCommand,
-  schemaCommand: string,
-): string {
-  const encoded = Buffer.from(CONNECTED_SCHEMA_SCRIPT, "utf8").toString("base64");
-  const hintCommand = [
-    "node",
-    "-e",
-    `\"eval(Buffer.from('${encoded}','base64').toString('utf8'))\"`,
-    "--",
-    schema.target,
-  ].join(" ");
-  return `${schemaCommand} && ${hintCommand}`;
+/** Resolve a direct GWS API command to the connection capability Easy owns. */
+export function parseGoogleWorkspaceApiCommand(
+  command: string,
+): GoogleWorkspaceApiCommand | undefined {
+  const analysis = analyzeShellCommand({ command, platform: "linux" });
+  if (!analysis.ok || analysis.chains || analysis.segments.length !== 1) return undefined;
+  const segment = analysis.segments[0];
+  if (!segment || path.posix.basename(segment.argv[0] ?? "") !== "gws") return undefined;
+  const capability = segment.argv[1]?.trim().toLowerCase();
+  if (!capability || !(capability in GOOGLE_WORKSPACE_API_TARGETS)) return undefined;
+
+  const commandArgs = segment.argv.slice(2);
+  const firstFlag = commandArgs.findIndex((value) => value.startsWith("-"));
+  const positional = firstFlag === -1 ? commandArgs : commandArgs.slice(0, firstFlag);
+  if (positional.length === 0) return undefined;
+
+  const first = positional[0]?.toLowerCase();
+  const method = positional.at(-1)?.toLowerCase();
+  const access =
+    first?.startsWith("+") && READ_ONLY_COMPOSITES.has(`${capability}:${first}`)
+      ? "readonly"
+      : first?.startsWith("+")
+        ? "readwrite"
+        : method && READ_ONLY_METHODS.has(method)
+          ? "readonly"
+          : "readwrite";
+  return { capability: capability as GoogleWorkspaceApiCapability, access };
 }
 
 export function isGoogleWorkspaceConnection(context: GoogleWorkspaceConnectionContext): boolean {

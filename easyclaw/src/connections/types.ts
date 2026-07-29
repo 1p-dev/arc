@@ -236,6 +236,7 @@ export type ConnectionRuntime = {
     connectionRef: ConnectionRef;
     capability: string;
     access?: ConnectionAccess;
+    transport?: "structured" | "proxy";
     caller: ConnectionCallerContext;
   }): Promise<ConnectionPrepareUseResult>;
   googleWorkspaceDriveReadiness(params: {
@@ -267,7 +268,11 @@ export type ConnectionAdapter = {
     caller: ConnectionCallerContext;
   }): Promise<Record<string, unknown>>;
   acceptsConnectionItem(item: ConnectionItemView): boolean;
-  use(input: { capability: string; access?: ConnectionAccess }): ConnectionUseSpec;
+  use(input: {
+    capability: string;
+    access?: ConnectionAccess;
+    transport?: "structured" | "proxy";
+  }): ConnectionUseSpec;
   authorizeUse?(input: {
     item: ConnectionItemView;
     capability: string;

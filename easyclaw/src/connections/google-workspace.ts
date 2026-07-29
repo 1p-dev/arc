@@ -5,6 +5,7 @@ import {
   type VaultService,
 } from "../vault/service.js";
 import type { VaultAuthorizationContext, VaultRef, VaultStoredItem } from "../vault/types.js";
+import { GOOGLE_WORKSPACE_API_TARGETS } from "./google-workspace-api-targets.js";
 import { handleGoogleWorkspaceOAuthCallback } from "./google-workspace-callback.js";
 import {
   assertGoogleOAuthClientSource,
@@ -31,6 +32,7 @@ import {
 import { revokeGoogleRefreshToken, serializeGoogleWebClient } from "./google-workspace-exchange.js";
 import {
   GOOGLE_WORKSPACE_BROKER_CONSUMER,
+  GOOGLE_WORKSPACE_TOKEN_ENV,
   GoogleWorkspaceAccessTokenProjector,
   parseGoogleWorkspaceOAuthBundle,
 } from "./google-workspace-oauth.js";
@@ -53,16 +55,6 @@ const REQUEST_TIMEOUT_MS = 15_000;
 const GOOGLE_DRIVE_SCOPE = "https://www.googleapis.com/auth/drive";
 const GOOGLE_DRIVE_ABOUT_URL =
   "https://www.googleapis.com/drive/v3/about?fields=user%28emailAddress%29";
-
-const GOOGLE_WORKSPACE_API_TARGETS = {
-  calendar: { label: "Google Calendar", host: "www.googleapis.com", pathPrefix: "/calendar/v3/" },
-  docs: { label: "Google Docs", host: "docs.googleapis.com", pathPrefix: "/v1/" },
-  drive: { label: "Google Drive", host: "www.googleapis.com", pathPrefix: "/drive/v3/" },
-  gmail: { label: "Gmail", host: "gmail.googleapis.com", pathPrefix: "/gmail/v1/" },
-  sheets: { label: "Google Sheets", host: "sheets.googleapis.com", pathPrefix: "/v4/" },
-  slides: { label: "Google Slides", host: "slides.googleapis.com", pathPrefix: "/v1/" },
-  tasks: { label: "Google Tasks", host: "tasks.googleapis.com", pathPrefix: "/tasks/v1/" },
-} as const;
 
 export const GOOGLE_WORKSPACE_CONNECTION_MANIFEST: ConnectionManifest = {
   id: GOOGLE_WORKSPACE_ADAPTER_ID,
@@ -180,14 +172,16 @@ export const GOOGLE_WORKSPACE_CONNECTION_MANIFEST: ConnectionManifest = {
 function googleWorkspaceUse(input: {
   capability: string;
   access?: ConnectionAccess;
+  transport?: "structured" | "proxy";
 }): ConnectionUseSpec {
   const { target, access } = googleWorkspaceUseSelection(input);
+  const transport = input.transport ?? "structured";
   return {
     consumer: GOOGLE_WORKSPACE_BROKER_CONSUMER,
-    purpose: `use ${target.label} ${access === "readonly" ? "read-only" : "read/write"} from Flowdown`,
+    purpose: `use ${target.label} ${access === "readonly" ? "read-only" : "read/write"} through a connected runtime`,
     policy: {
       protocol: "http",
-      transport: "structured",
+      transport,
       scheme: "https",
       host: target.host,
       port: 443,
@@ -195,7 +189,7 @@ function googleWorkspaceUse(input: {
         access === "readonly" ? ["GET", "HEAD"] : ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"],
       pathPrefixes: [target.pathPrefix],
       injection: { type: "bearer" },
-      envAliases: [],
+      envAliases: transport === "proxy" ? [GOOGLE_WORKSPACE_TOKEN_ENV] : [],
       allowPrivateNetwork: false,
       allowSameOriginRedirects: false,
       maxRequestBytes: 16 * 1024 * 1024,

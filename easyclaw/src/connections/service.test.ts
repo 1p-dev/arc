@@ -38,7 +38,7 @@ describe("generic connection service", () => {
     ]);
   });
 
-  it("turns an assigned connection capability into an automatic Vault binding", async () => {
+  it("turns an assigned connection capability into the requested Vault transport", async () => {
     const checkItemAccess = vi.fn(async () => ({
       allowed: true,
       item: connectedGoogleItem(),
@@ -91,7 +91,7 @@ describe("generic connection service", () => {
       },
       bindingId: "binding-1",
       consumer: "google-workspace",
-      purpose: "use Google Calendar read/write from Flowdown",
+      purpose: "use Google Calendar read/write through a connected runtime",
     });
     expect(requestUse).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -109,6 +109,40 @@ describe("generic connection service", () => {
           pathPrefixes: ["/calendar/v3/"],
         }),
         limits: { maxConcurrentRequests: 1 },
+      }),
+    );
+
+    await expect(
+      service.runtime.prepareUse({
+        connectionRef: {
+          source: "connection",
+          provider: "easy",
+          adapter: "google-workspace",
+          id: "google-account-1",
+        },
+        capability: "calendar",
+        access: "readonly",
+        transport: "proxy",
+        caller: {
+          agentId: "main",
+          sessionKey: "agent:main:chat-1",
+          projectId: "project-1",
+        },
+      }),
+    ).resolves.toMatchObject({
+      bindingId: "binding-1",
+      consumer: "google-workspace",
+      purpose: "use Google Calendar read-only through a connected runtime",
+    });
+    expect(requestUse).toHaveBeenLastCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        policy: expect.objectContaining({
+          protocol: "http",
+          transport: "proxy",
+          methods: ["GET", "HEAD"],
+          envAliases: ["GOOGLE_WORKSPACE_CLI_TOKEN"],
+        }),
       }),
     );
   });

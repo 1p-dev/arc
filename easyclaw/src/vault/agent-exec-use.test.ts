@@ -5,11 +5,14 @@ import {
   prepareAgentExecVaultImport,
   prepareAgentExecVaultReferenceUse,
   prepareAgentExecVaultUse,
+  releaseAgentExecVaultUse,
   registerAgentExecVaultConnectionHandler,
   registerAgentExecVaultImportHandler,
+  registerAgentExecVaultReleaseHandler,
   registerAgentExecVaultReferenceUseHandler,
   registerAgentExecVaultUseHandler,
   resetAgentExecVaultUseHandlerForTests,
+  settleAgentExecVaultUse,
 } from "./agent-exec-use.js";
 
 describe("agent exec vault-use bridge", () => {
@@ -129,5 +132,44 @@ describe("agent exec vault-use bridge", () => {
       sessionIds: ["session-1", "session-2"],
     });
     expect(handler).toHaveBeenCalledWith(input);
+  });
+
+  it("closes prepared sessions through the trusted bridge", async () => {
+    const handler = vi.fn(async () => undefined);
+    const unregister = registerAgentExecVaultReleaseHandler(handler);
+    const input = {
+      sessionIds: ["session-1", "session-2"],
+      agentId: "worker-a",
+      sessionKey: "agent:worker-a:test:vault-ref",
+      workspaceRoot: "/workspace/worker-a",
+      workdir: "/workspace/worker-a",
+      runtimeIdentity: "uid:22001",
+    };
+
+    await expect(releaseAgentExecVaultUse(input)).resolves.toBeUndefined();
+    expect(handler).toHaveBeenCalledWith(input);
+    unregister();
+    await expect(releaseAgentExecVaultUse(input)).rejects.toThrow(/not registered/i);
+  });
+
+  it("keeps authority until process settlement and closes it on success or failure", async () => {
+    let resolveProcess!: (value: string) => void;
+    const process = new Promise<string>((resolve) => {
+      resolveProcess = resolve;
+    });
+    const cleanup = vi.fn(async () => undefined);
+    const settled = settleAgentExecVaultUse(process, cleanup);
+
+    await Promise.resolve();
+    expect(cleanup).not.toHaveBeenCalled();
+    resolveProcess("done");
+    await expect(settled).resolves.toBe("done");
+    expect(cleanup).toHaveBeenCalledOnce();
+
+    const failedCleanup = vi.fn(async () => undefined);
+    await expect(
+      settleAgentExecVaultUse(Promise.reject(new Error("process failed")), failedCleanup),
+    ).rejects.toThrow("process failed");
+    expect(failedCleanup).toHaveBeenCalledOnce();
   });
 });

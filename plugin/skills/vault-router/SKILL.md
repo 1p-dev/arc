@@ -16,7 +16,7 @@ Existing ENV/file credentials remain available to their old consumers as `Legacy
 
 | Need | Load |
 | --- | --- |
-| Create, find or use an item; request or manage durable assignment; manage sessions | `vault-use` |
+| Create, find or use an item; request or manage durable assignment | `vault-use` |
 | Find a legacy ENV/file credential, inspect its consumers, repair a migration or convert it safely | `heal-vault-migration` |
 
 An item's agent owners may share, block or add another owner inside its home project. Use `oc_vault` `access_request` when access is missing, the target is in another project or the item is operator-controlled; only the authenticated Vault UI can approve that request. Main may search metadata across all projects and tell another agent that a candidate exists, but cannot cross-share it. An authorised child receives the value as normal process data, so this reduces routine exposure rather than containing a deliberately hostile command.

@@ -3,12 +3,14 @@ import {
   getVaultService,
   registerAgentExecVaultConnectionHandler,
   registerAgentExecVaultImportHandler,
+  registerAgentExecVaultReleaseHandler,
   registerAgentExecVaultReferenceUseHandler,
   registerAgentExecVaultUseHandler,
   type AgentExecVaultConnection,
   type AgentExecVaultConnectionInput,
   type AgentExecVaultImport,
   type AgentExecVaultImportInput,
+  type AgentExecVaultReleaseInput,
   type AgentExecVaultUse,
   type AgentExecVaultReferenceUseInput,
   type AgentExecVaultUseInput,
@@ -294,9 +296,41 @@ export async function prepareVaultExecReferenceUse(
   };
 }
 
+export async function releaseVaultExecUse(
+  input: AgentExecVaultReleaseInput,
+  dependencies: VaultExecUseDependencies = {},
+): Promise<void> {
+  const sessionIds = [...new Set(input.sessionIds.map((value) => value.trim()).filter(Boolean))];
+  if (sessionIds.length === 0) return;
+  const authorization = createVaultAgentContext(
+    {
+      agentId: input.agentId,
+      sessionKey: input.sessionKey,
+      workspaceDir: input.workspaceRoot,
+    },
+    {
+      consumer: "easy-vault",
+      purpose: "close completed command sessions",
+      runtimeIdentity: input.runtimeIdentity,
+    },
+  );
+  const service = await (dependencies.getService ?? getVaultService)();
+  const broker = dependencies.broker ?? getVaultBrokerControl();
+  await Promise.all(
+    sessionIds.map(async (sessionId) => {
+      try {
+        service.releaseUseSession(authorization, sessionId);
+      } finally {
+        await broker.revoke("session", sessionId).catch(() => undefined);
+      }
+    }),
+  );
+}
+
 export function registerVaultExecUseBridge(): void {
   registerAgentExecVaultUseHandler(prepareVaultExecUse);
   registerAgentExecVaultReferenceUseHandler(prepareVaultExecReferenceUse);
   registerAgentExecVaultConnectionHandler(prepareVaultExecConnection);
   registerAgentExecVaultImportHandler(prepareVaultExecImport);
+  registerAgentExecVaultReleaseHandler(releaseVaultExecUse);
 }

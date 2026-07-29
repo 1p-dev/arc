@@ -510,7 +510,7 @@ describe("secure vault agent tools", () => {
         tool: "exec",
         vaultBinding: expect.any(String),
         status: "vault_grant_validated",
-        instruction: expect.stringContaining("does not need a second generic command approval"),
+        instruction: expect.stringContaining("closes it when the process ends"),
       },
     });
     expect(proxyReady.execution.vaultBinding).toBe(proxyReady.binding.id);

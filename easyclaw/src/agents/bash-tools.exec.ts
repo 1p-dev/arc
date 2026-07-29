@@ -4,10 +4,11 @@ import type { AgentTool, AgentToolResult } from "@earendil-works/pi-agent-core";
 import { loadConfig } from "../config/config.js";
 import {
   applyGoogleWorkspaceConnectionEnvironment,
-  buildConnectedGoogleWorkspaceSchemaCommand,
   isGoogleWorkspaceConnection,
+  parseGoogleWorkspaceApiCommand,
   parseGoogleWorkspaceSchemaCommand,
 } from "../connections/google-workspace-runtime.js";
+import type { ConnectionRef, ConnectionRuntime } from "../connections/types.js";
 import { buildAgentRuntimeBaseEnv } from "../infra/agent-runtime-env.js";
 import { type ExecHost, loadExecApprovals, maxAsk, minSecurity } from "../infra/exec-approvals.js";
 import { prepareAgentExecRuntime } from "../infra/exec-runtime.js";
@@ -39,6 +40,8 @@ import {
   prepareAgentExecVaultImport,
   prepareAgentExecVaultReferenceUse,
   prepareAgentExecVaultUse,
+  releaseAgentExecVaultUse,
+  settleAgentExecVaultUse,
   type AgentExecVaultImportMetadata,
   type AgentExecVaultUse,
 } from "../vault/agent-exec-use.js";
@@ -84,65 +87,78 @@ export type {
   ExecToolDetails,
 } from "./bash-tools.exec-types.js";
 
-const DIRECT_GWS_COMMAND_PATTERN = /^\s*gws(?:[ \t]|$)/u;
+const GOOGLE_WORKSPACE_ADAPTER = "google-workspace";
 
-function isDirectGoogleWorkspaceCommand(command: string): boolean {
-  return DIRECT_GWS_COMMAND_PATTERN.test(command);
+export type ExecToolDependencies = {
+  getConnectionRuntime?: () => ConnectionRuntime | undefined;
+  getSessionProjectId?: (sessionKey: string) => string;
+};
+
+type ExecConnectionRef = VaultRef | ConnectionRef;
+
+function normalizeGoogleWorkspaceConnectionRef(ref: ExecConnectionRef): {
+  itemRef: VaultRef;
+  connectionRef: ConnectionRef;
+} {
+  if (ref.source === "vault" && ref.provider === "easy" && ref.id.trim()) {
+    const id = ref.id.trim();
+    return {
+      itemRef: { source: "vault", provider: "easy", id },
+      connectionRef: {
+        source: "connection",
+        provider: "easy",
+        adapter: GOOGLE_WORKSPACE_ADAPTER,
+        id,
+      },
+    };
+  }
+  if (
+    ref.source === "connection" &&
+    ref.provider === "easy" &&
+    ref.adapter === GOOGLE_WORKSPACE_ADAPTER &&
+    ref.id.trim()
+  ) {
+    const id = ref.id.trim();
+    return {
+      itemRef: { source: "vault", provider: "easy", id },
+      connectionRef: { ...ref, id },
+    };
+  }
+  throw new Error("The selected connection is not a Google Workspace connection.");
 }
 
-function vaultSessionReleaseNotice(vaultUse?: AgentExecVaultUse): string {
-  if (!vaultUse) return "";
-  const sessionIds = vaultUse.sessionIds?.length ? vaultUse.sessionIds : [vaultUse.sessionId];
-  if (sessionIds.length === 1) {
-    return (
-      "\n\nSecure Vault session " +
-      sessionIds[0] +
-      " is still active. When this approved use is finished, call oc_vault with " +
-      `action: "release" and sessionId: "${sessionIds[0]}".`
-    );
-  }
-  const rendered = sessionIds.map((sessionId) => `"${sessionId}"`).join(", ");
-  return (
-    `\n\nSecure Vault session${sessionIds.length === 1 ? "" : "s"} ${rendered} ` +
-    "remain active. When this approved use is finished, release each session with oc_vault."
-  );
+function vaultUseSessionIds(vaultUse: AgentExecVaultUse): string[] {
+  return [
+    ...new Set(
+      (vaultUse.sessionIds?.length ? vaultUse.sessionIds : [vaultUse.sessionId])
+        .map((value) => value.trim())
+        .filter(Boolean),
+    ),
+  ];
 }
 
 export function buildExecForegroundResult(params: {
   outcome: ExecProcessOutcome;
   cwd?: string;
   warningText?: string;
-  vaultUse?: AgentExecVaultUse;
 }): AgentToolResult<ExecToolDetails> {
   const warningText = params.warningText?.trim() ? `${params.warningText}\n\n` : "";
-  const vaultReleaseNotice = vaultSessionReleaseNotice(params.vaultUse);
   if (params.outcome.status === "failed") {
-    return failedTextResult(`${warningText}${params.outcome.reason}${vaultReleaseNotice}`, {
+    return failedTextResult(`${warningText}${params.outcome.reason}`, {
       status: "failed",
       exitCode: params.outcome.exitCode ?? null,
       durationMs: params.outcome.durationMs,
       aggregated: params.outcome.aggregated,
       cwd: params.cwd,
-      vaultBindingId: params.vaultUse?.bindingId,
-      vaultSessionId: params.vaultUse?.sessionId,
-      vaultBindingIds: params.vaultUse?.bindingIds,
-      vaultSessionIds: params.vaultUse?.sessionIds,
     });
   }
-  return textResult(
-    `${warningText}${params.outcome.aggregated || "(no output)"}${vaultReleaseNotice}`,
-    {
-      status: "completed",
-      exitCode: params.outcome.exitCode,
-      durationMs: params.outcome.durationMs,
-      aggregated: params.outcome.aggregated,
-      cwd: params.cwd,
-      vaultBindingId: params.vaultUse?.bindingId,
-      vaultSessionId: params.vaultUse?.sessionId,
-      vaultBindingIds: params.vaultUse?.bindingIds,
-      vaultSessionIds: params.vaultUse?.sessionIds,
-    },
-  );
+  return textResult(`${warningText}${params.outcome.aggregated || "(no output)"}`, {
+    status: "completed",
+    exitCode: params.outcome.exitCode,
+    durationMs: params.outcome.durationMs,
+    aggregated: params.outcome.aggregated,
+    cwd: params.cwd,
+  });
 }
 
 function extractScriptTargetFromCommand(
@@ -243,6 +259,7 @@ async function validateScriptFileForShellBleed(params: {
 
 export function createExecTool(
   defaults?: ExecToolDefaults,
+  dependencies: ExecToolDependencies = {},
   // oxlint-disable-next-line typescript/no-explicit-any
 ): AgentTool<any, ExecToolDetails> {
   const defaultBackgroundMs = clampWithDefault(
@@ -306,7 +323,7 @@ export function createExecTool(
         env?: Record<string, string>;
         vaultBinding?: string;
         vaultImport?: AgentExecVaultImportMetadata;
-        connectionRef?: VaultRef;
+        connectionRef?: ExecConnectionRef;
         yieldMs?: number;
         background?: boolean;
         timeout?: number;
@@ -325,6 +342,8 @@ export function createExecTool(
       const vaultImport = params.vaultImport;
       const connectionRef = params.connectionRef;
       const googleWorkspaceSchema = parseGoogleWorkspaceSchemaCommand(params.command);
+      const googleWorkspaceApi = parseGoogleWorkspaceApiCommand(params.command);
+      const directGoogleWorkspaceCommand = Boolean(googleWorkspaceSchema || googleWorkspaceApi);
       const vaultCommandRefs = findVaultCommandRefs(params.command);
       if (
         [
@@ -338,11 +357,14 @@ export function createExecTool(
           "Use only one of connectionRef, easy-vault refs, vaultBinding or vaultImport for a command.",
         );
       }
-      if (connectionRef && !googleWorkspaceSchema) {
+      if (connectionRef && !googleWorkspaceSchema && !googleWorkspaceApi) {
         throw new Error(
-          "connectionRef is accepted only for a direct `gws schema <service.resource.method>` command.",
+          "connectionRef is accepted only for a direct Google Workspace schema or API command.",
         );
       }
+      const googleWorkspaceRefs = connectionRef
+        ? normalizeGoogleWorkspaceConnectionRef(connectionRef)
+        : undefined;
       const vaultUseRequested = Boolean(vaultBindingId || vaultCommandRefs.length > 0);
       const connectedRuntimeRequested = Boolean(connectionRef);
       const vaultImportRequested = Boolean(vaultImport);
@@ -702,133 +724,197 @@ export function createExecTool(
 
       let runtimeExecCommand = execCommandOverride;
       let preparedVaultUse: AgentExecVaultUse | undefined;
+      let preparedVaultRuntimeIdentity: string | undefined;
+      let vaultReleasePromise: Promise<void> | undefined;
+      const vaultWorkspaceRoot = path.resolve(trustedWorkspaceRoot ?? workdir);
+      const releasePreparedVaultUse = async (): Promise<void> => {
+        if (!preparedVaultUse || !preparedVaultRuntimeIdentity || !agentId) return;
+        const sessionIds = vaultUseSessionIds(preparedVaultUse);
+        if (sessionIds.length === 0) return;
+        vaultReleasePromise ??= releaseAgentExecVaultUse({
+          sessionIds,
+          agentId,
+          sessionKey: defaults?.sessionKey,
+          workspaceRoot: vaultWorkspaceRoot,
+          workdir,
+          runtimeIdentity: preparedVaultRuntimeIdentity,
+        }).catch((error) => {
+          logInfo(`exec: automatic Vault session cleanup failed (${String(error)})`);
+        });
+        await vaultReleasePromise;
+      };
       if (isolatedConnectionRequested && (sandbox || host !== "gateway" || elevatedRequested)) {
         throw new Error(
           "Connected tool use requires an ordinary local gateway command under an isolated runtime identity.",
         );
       }
       if (!sandbox && host === "gateway" && agentId) {
-        await (async () => {
-          if (vaultImportRequested) {
-            const preparedImportRuntime = await prepareVaultImportRuntime(execCommandOverride);
-            env = preparedImportRuntime.env;
-            runtimeExecCommand = preparedImportRuntime.execCommand;
-            return;
-          }
-          const runtimeEnv: Record<string, string> = { ...env, OPENCLAW_SHELL: "exec" };
-          const cronJobId = extractCronJobIdFromSessionKey(notifySessionKey);
-          if (cronJobId) {
-            runtimeEnv.OPENCLAW_CRON_JOB_ID = cronJobId;
-          }
-          const shell = getShellConfig();
-          const runtimeShell = vaultBindingId
-            ? {
-                command: "/usr/local/bin/easy-vault",
-                args: ["use", "--", shell.shell, ...shell.args],
-              }
-            : { command: shell.shell, args: shell.args };
-          const runtime = await prepareAgentExecRuntime({
-            agentId: isolatedConnectionRequested ? secureAgentRuntimePrincipalId(agentId) : agentId,
-            command:
-              connectionRef && googleWorkspaceSchema
-                ? buildConnectedGoogleWorkspaceSchemaCommand(
-                    googleWorkspaceSchema,
-                    execCommandOverride ?? params.command,
-                  )
-                : (execCommandOverride ?? params.command),
-            workdir,
-            workspaceRoot: trustedWorkspaceRoot ? path.resolve(trustedWorkspaceRoot) : undefined,
-            env: runtimeEnv,
-            usePty,
-            shell: runtimeShell,
-            legacyCredentialAccess:
-              !isolatedConnectionRequested && installationProfile === "legacy-compatible",
-            augmentEnvironment: isolatedConnectionRequested
-              ? async ({ env: isolatedEnv, runtimeIdentity, principal }) => {
-                  if (connectionRef) {
-                    const connection = await prepareAgentExecVaultConnection({
-                      connectionRef,
-                      agentId,
-                      sessionKey: defaults?.sessionKey,
-                      workspaceRoot: path.resolve(trustedWorkspaceRoot!),
-                      workdir,
-                    });
-                    return applyGoogleWorkspaceConnectionEnvironment({
-                      env: isolatedEnv,
-                      homeDir: principal.homeDir,
-                      connection,
-                    });
+        try {
+          await (async () => {
+            if (vaultImportRequested) {
+              const preparedImportRuntime = await prepareVaultImportRuntime(execCommandOverride);
+              env = preparedImportRuntime.env;
+              runtimeExecCommand = preparedImportRuntime.execCommand;
+              return;
+            }
+            const runtimeEnv: Record<string, string> = { ...env, OPENCLAW_SHELL: "exec" };
+            const cronJobId = extractCronJobIdFromSessionKey(notifySessionKey);
+            if (cronJobId) {
+              runtimeEnv.OPENCLAW_CRON_JOB_ID = cronJobId;
+            }
+            const shell = getShellConfig();
+            const runtimeShell =
+              vaultBindingId || (connectionRef && googleWorkspaceApi)
+                ? {
+                    command: "/usr/local/bin/easy-vault",
+                    args: ["use", "--", shell.shell, ...shell.args],
                   }
-                  preparedVaultUse = vaultBindingId
-                    ? await prepareAgentExecVaultUse({
-                        bindingId: vaultBindingId,
+                : { command: shell.shell, args: shell.args };
+            const runtime = await prepareAgentExecRuntime({
+              agentId: isolatedConnectionRequested
+                ? secureAgentRuntimePrincipalId(agentId)
+                : agentId,
+              command: execCommandOverride ?? params.command,
+              workdir,
+              workspaceRoot: trustedWorkspaceRoot ? path.resolve(trustedWorkspaceRoot) : undefined,
+              env: runtimeEnv,
+              usePty,
+              shell: runtimeShell,
+              legacyCredentialAccess:
+                !isolatedConnectionRequested && installationProfile === "legacy-compatible",
+              augmentEnvironment: isolatedConnectionRequested
+                ? async ({ env: isolatedEnv, runtimeIdentity, principal }) => {
+                    preparedVaultRuntimeIdentity = runtimeIdentity;
+                    if (connectionRef && googleWorkspaceSchema && googleWorkspaceRefs) {
+                      const connection = await prepareAgentExecVaultConnection({
+                        connectionRef: googleWorkspaceRefs.itemRef,
                         agentId,
                         sessionKey: defaults?.sessionKey,
-                        workspaceRoot: path.resolve(trustedWorkspaceRoot!),
+                        workspaceRoot: vaultWorkspaceRoot,
                         workdir,
-                        runtimeIdentity,
-                      })
-                    : await prepareAgentExecVaultReferenceUse({
-                        itemIds: vaultCommandRefs,
-                        command: params.command,
+                      });
+                      return applyGoogleWorkspaceConnectionEnvironment({
+                        env: isolatedEnv,
+                        homeDir: principal.homeDir,
+                        connection,
+                      });
+                    }
+                    if (connectionRef && googleWorkspaceApi && googleWorkspaceRefs) {
+                      // Connection service construction reaches back into agent tools. Resolve
+                      // the live holder after startup rather than creating a static import cycle.
+                      const connectionRuntime = dependencies.getConnectionRuntime
+                        ? dependencies.getConnectionRuntime()
+                        : await import("../connections/runtime.js").then(
+                            ({ getGatewayConnectionRuntime }) => getGatewayConnectionRuntime(),
+                          );
+                      const sessionKey = defaults?.sessionKey?.trim();
+                      if (!connectionRuntime || !sessionKey) {
+                        throw new Error(
+                          "Google Workspace connected execution is temporarily unavailable.",
+                        );
+                      }
+                      // Project storage reaches back into agent runtime modules, so load it only
+                      // after startup rather than creating a static exec -> projects -> agents cycle.
+                      const projectId = dependencies.getSessionProjectId
+                        ? dependencies.getSessionProjectId(sessionKey)
+                        : await import("../projects/store.js").then(({ getSessionProjectId }) =>
+                            getSessionProjectId(sessionKey),
+                          );
+                      const preparedConnection = await connectionRuntime.prepareUse({
+                        connectionRef: googleWorkspaceRefs.connectionRef,
+                        capability: googleWorkspaceApi.capability,
+                        access: googleWorkspaceApi.access,
+                        transport: "proxy",
+                        caller: {
+                          sessionKey,
+                          agentId,
+                          projectId,
+                        },
+                      });
+                      preparedVaultUse = await prepareAgentExecVaultUse({
+                        bindingId: preparedConnection.bindingId,
                         agentId,
-                        mainAgentId: resolveDefaultAgentId(loadConfig()),
-                        sessionKey: defaults?.sessionKey,
-                        workspaceRoot: path.resolve(trustedWorkspaceRoot!),
+                        sessionKey,
+                        workspaceRoot: vaultWorkspaceRoot,
                         workdir,
                         runtimeIdentity,
                       });
-                  let connectedEnv = { ...isolatedEnv, ...preparedVaultUse.environment };
-                  if (
-                    vaultBindingId &&
-                    isDirectGoogleWorkspaceCommand(params.command) &&
-                    (!preparedVaultUse.itemId || !preparedVaultUse.consumer)
-                  ) {
-                    throw new Error(
-                      "Google Workspace binding metadata is unavailable; the command was not started.",
-                    );
-                  }
-                  if (preparedVaultUse.itemId && preparedVaultUse.consumer) {
-                    const connection = {
-                      itemId: preparedVaultUse.itemId,
-                      consumer: preparedVaultUse.consumer,
-                    };
+                    } else {
+                      preparedVaultUse = vaultBindingId
+                        ? await prepareAgentExecVaultUse({
+                            bindingId: vaultBindingId,
+                            agentId,
+                            sessionKey: defaults?.sessionKey,
+                            workspaceRoot: vaultWorkspaceRoot,
+                            workdir,
+                            runtimeIdentity,
+                          })
+                        : await prepareAgentExecVaultReferenceUse({
+                            itemIds: vaultCommandRefs,
+                            command: params.command,
+                            agentId,
+                            mainAgentId: resolveDefaultAgentId(loadConfig()),
+                            sessionKey: defaults?.sessionKey,
+                            workspaceRoot: vaultWorkspaceRoot,
+                            workdir,
+                            runtimeIdentity,
+                          });
+                    }
+                    let connectedEnv = { ...isolatedEnv, ...preparedVaultUse.environment };
                     if (
-                      isDirectGoogleWorkspaceCommand(params.command) &&
-                      !isGoogleWorkspaceConnection(connection)
+                      (vaultBindingId || googleWorkspaceApi) &&
+                      directGoogleWorkspaceCommand &&
+                      (!preparedVaultUse.itemId || !preparedVaultUse.consumer)
                     ) {
                       throw new Error(
-                        "The selected Vault binding does not belong to a Google Workspace connection.",
+                        "Google Workspace binding metadata is unavailable; the command was not started.",
                       );
                     }
-                    connectedEnv = applyGoogleWorkspaceConnectionEnvironment({
-                      env: connectedEnv,
-                      homeDir: principal.homeDir,
-                      connection,
-                    });
+                    if (preparedVaultUse.itemId && preparedVaultUse.consumer) {
+                      const connection = {
+                        itemId: preparedVaultUse.itemId,
+                        consumer: preparedVaultUse.consumer,
+                      };
+                      if (
+                        directGoogleWorkspaceCommand &&
+                        !isGoogleWorkspaceConnection(connection)
+                      ) {
+                        throw new Error(
+                          "The selected Vault binding does not belong to a Google Workspace connection.",
+                        );
+                      }
+                      connectedEnv = applyGoogleWorkspaceConnectionEnvironment({
+                        env: connectedEnv,
+                        homeDir: principal.homeDir,
+                        connection,
+                      });
+                    }
+                    return connectedEnv;
                   }
-                  return connectedEnv;
-                }
-              : undefined,
-          });
-          env = runtime.transportEnv;
-          runtimeExecCommand = runtime.execCommand;
-          if (runtime.mode === "direct") {
-            if (isolatedConnectionRequested) {
-              throw new Error(
-                "Connected tool use is denied because OS identity separation is unavailable.",
+                : undefined,
+            });
+            env = runtime.transportEnv;
+            runtimeExecCommand = runtime.execCommand;
+            if (runtime.mode === "direct") {
+              if (isolatedConnectionRequested) {
+                throw new Error(
+                  "Connected tool use is denied because OS identity separation is unavailable.",
+                );
+              }
+              if (process.platform === "linux") {
+                throw new Error(
+                  `Agent command execution requires OS identity separation (${runtime.identityReason}).`,
+                );
+              }
+              logInfo(
+                `exec: agent runtime identity unavailable for ${agentId}; continuing without a secure vault identity (${runtime.identityReason})`,
               );
             }
-            if (process.platform === "linux") {
-              throw new Error(
-                `Agent command execution requires OS identity separation (${runtime.identityReason}).`,
-              );
-            }
-            logInfo(
-              `exec: agent runtime identity unavailable for ${agentId}; continuing without a secure vault identity (${runtime.identityReason})`,
-            );
-          }
-        })();
+          })();
+        } catch (error) {
+          await releasePreparedVaultUse();
+          throw error;
+        }
       }
 
       let run: Awaited<ReturnType<typeof runExecProcess>>;
@@ -851,6 +937,7 @@ export function createExecTool(
             signal,
           });
           if (!admission.allowed) {
+            await releasePreparedVaultUse();
             return failedTextResult(`${getWarningText()}${admission.reason}`, {
               status: "failed",
               exitCode: null,
@@ -900,14 +987,18 @@ export function createExecTool(
         });
       } catch (err) {
         releaseExecMemoryReservation(memoryReservationId);
+        await releasePreparedVaultUse();
         throw err;
       }
+      const settledRunPromise = preparedVaultUse
+        ? settleAgentExecVaultUse(run.promise, releasePreparedVaultUse)
+        : run.promise;
       if (
         memoryReservationId &&
         !bindExecMemoryReservation(memoryReservationId, { runId: run.session.id, pid: run.pid })
       ) {
         run.kill();
-        await run.promise;
+        await settledRunPromise;
         throw new Error("Protected exec reservation expired before the command could start.");
       }
       if (memoryReservationId) {
@@ -951,7 +1042,7 @@ export function createExecTool(
                   allowBackground
                     ? ' Follow up with the `process` tool (list/poll/log/write/kill/clear/remove). If that returns "not found", it is not loaded in this session: load it once with tools_load, or just re-run this command to check status — do NOT call a missing tool repeatedly.'
                     : " It keeps running in the background; re-run this command to check on it."
-                }${vaultSessionReleaseNotice(preparedVaultUse)}`,
+                }`,
               },
             ],
             details: {
@@ -961,10 +1052,6 @@ export function createExecTool(
               startedAt: run.startedAt,
               cwd: run.session.cwd,
               tail: run.session.tail,
-              vaultBindingId: preparedVaultUse?.bindingId,
-              vaultSessionId: preparedVaultUse?.sessionId,
-              vaultBindingIds: preparedVaultUse?.bindingIds,
-              vaultSessionIds: preparedVaultUse?.sessionIds,
             },
           });
 
@@ -995,7 +1082,7 @@ export function createExecTool(
           }
         }
 
-        run.promise
+        settledRunPromise
           .then((outcome) => {
             if (yieldTimer) {
               clearTimeout(yieldTimer);
@@ -1008,7 +1095,6 @@ export function createExecTool(
                 outcome,
                 cwd: run.session.cwd,
                 warningText: getWarningText(),
-                vaultUse: preparedVaultUse,
               }),
             );
           })

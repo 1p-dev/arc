@@ -81,10 +81,22 @@ export type AgentExecVaultUseHandler = (
   input: AgentExecVaultUseInput,
 ) => Promise<AgentExecVaultUse>;
 
+export type AgentExecVaultReleaseInput = {
+  sessionIds: string[];
+  agentId: string;
+  sessionKey?: string;
+  workspaceRoot: string;
+  workdir: string;
+  runtimeIdentity: string;
+};
+
+export type AgentExecVaultReleaseHandler = (input: AgentExecVaultReleaseInput) => Promise<void>;
+
 let handler: AgentExecVaultUseHandler | undefined;
 let referenceHandler: AgentExecVaultReferenceUseHandler | undefined;
 let connectionHandler: AgentExecVaultConnectionHandler | undefined;
 let importHandler: AgentExecVaultImportHandler | undefined;
+let releaseHandler: AgentExecVaultReleaseHandler | undefined;
 
 const EASY_VAULT_COMMAND_PATTERN =
   /(?:^|[\s;&|()])['"]?(?:\/usr\/local\/bin\/)?easy-vault['"]?(?=$|[\s;&|()])/u;
@@ -134,6 +146,15 @@ export function registerAgentExecVaultImportHandler(next: AgentExecVaultImportHa
   };
 }
 
+export function registerAgentExecVaultReleaseHandler(
+  next: AgentExecVaultReleaseHandler,
+): () => void {
+  releaseHandler = next;
+  return () => {
+    if (releaseHandler === next) releaseHandler = undefined;
+  };
+}
+
 /** Prepare an approved broker binding without exposing item material to exec. */
 export async function prepareAgentExecVaultUse(
   input: AgentExecVaultUseInput,
@@ -177,9 +198,32 @@ export async function prepareAgentExecVaultImport(
   return await importHandler(input);
 }
 
+/** Close broker sessions after their owning process has actually settled. */
+export async function releaseAgentExecVaultUse(input: AgentExecVaultReleaseInput): Promise<void> {
+  if (!releaseHandler) {
+    throw new Error(
+      "Secure vault cleanup is unavailable because the broker bridge is not registered",
+    );
+  }
+  await releaseHandler(input);
+}
+
+/** Keep internal Vault authority alive until the owning process settles, then close it once. */
+export async function settleAgentExecVaultUse<T>(
+  process: Promise<T>,
+  cleanup: () => Promise<void>,
+): Promise<T> {
+  try {
+    return await process;
+  } finally {
+    await cleanup();
+  }
+}
+
 export function resetAgentExecVaultUseHandlerForTests(): void {
   handler = undefined;
   referenceHandler = undefined;
   connectionHandler = undefined;
   importHandler = undefined;
+  releaseHandler = undefined;
 }
