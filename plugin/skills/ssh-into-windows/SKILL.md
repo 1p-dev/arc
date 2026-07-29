@@ -1,292 +1,143 @@
 ---
 name: ssh-into-windows
-description: "Connect Easy to a Windows machine using OpenSSH, then run PowerShell / CIM / WMI diagnostics over SSH. Use when the operator wants Easy to reach a Windows PC, install or test Windows OpenSSH Server, add Easy's public key, fix authorized_keys permissions, run Windows APIs remotely, or diagnose OBS / camera / USB / device issues on Windows. Prefer OpenSSH; mention WinRM / PowerShell Remoting and RDP only as alternatives."
+description: "Connect Easy to any Windows machine through Windows OpenSSH Server and public-key authentication, then run PowerShell and Windows diagnostics safely. Use for installing or testing sshd, configuring Windows authorized_keys files and ACLs, verifying a connection, copying and running PowerShell scripts, troubleshooting Windows remotely, or launching an application in the logged-in desktop session. Load the target machine's skill or memory for its address, account, applications, paths and history."
 metadata:
   {"openclaw": {"emoji": "🪟"}}
 ---
 
-# SSH into Windows
+# Remote access to Windows
 
-Use this skill when the operator wants Easy to connect to a Windows machine and work through Windows APIs. The preferred route is **Windows OpenSSH Server + PowerShell over SSH**: it is simple from a Linux host, works on LAN / VPN / Tailscale, uses SSH keys, and avoids most WinRM authentication friction.
+Use Windows OpenSSH Server over a LAN, VPN or Tailscale connection. Once the target is known, load its machine-specific skill or memory before connecting and keep new machine facts there.
 
-## Core position
+## Security
 
-Prefer this stack:
+- Easy must authenticate with a public key. Keep the private key on Easy and install only its public key on Windows.
+- Never request a Windows password or private SSH key in chat. Use secret collection only when a secret is unavoidable.
+- Keep SSH and WinRM on trusted private networks. Never expose them directly to the public internet.
+- Do not weaken firewall rules, key-file permissions or SSH authentication to make a connection work.
+- Do not change server-wide password-authentication settings unless the operator explicitly requests it and has a verified recovery route.
 
-1. Windows OpenSSH Server on the Windows machine.
-2. Easy host public key in the Windows account's allowed-key file.
-3. `ssh <user>@<host> "powershell -NoProfile -Command ..."` from Easy.
-4. Run PowerShell, CIM, WMI, Windows CLI tools, and application APIs from there.
+## Prepare Windows OpenSSH
 
-Mention alternatives briefly only when relevant:
-
-- **WinRM / PowerShell Remoting**: native Windows admin API, but auth and HTTPS / trusted-host setup are fussier outside a domain.
-- **WMI / CIM remote**: powerful, usually rides over WinRM for remote use.
-- **RDP / GUI automation**: useful for visual control, but not the first choice for scripted diagnostics.
-- **Easy node pairing**: useful when a node host is already installed, but if the operator asks for raw Windows APIs, SSH + PowerShell is usually faster.
-
-## Security rules
-
-- Never ask for or store the Windows account password in chat.
-- Never ask for or store private SSH keys.
-- It is safe to share the Easy host's **public** key with the operator.
-- Use key auth, and stay on LAN / VPN / Tailscale. Do **not** recommend opening SSH or WinRM directly to the public internet.
-- If a credential is required, collect it via `user_prompt` as a secret with durable persistence, not chat.
-
-## Easy host public key
-
-Find the Easy host's public key on the Easy machine:
-
-```bash
-for f in ~/.ssh/id_ed25519.pub ~/.ssh/id_rsa.pub; do
-  [ -f "$f" ] && { cat "$f"; break; }
-done
-```
-
-If neither file exists, generate one:
-
-```bash
-ssh-keygen -t ed25519 -N "" -f ~/.ssh/id_ed25519
-cat ~/.ssh/id_ed25519.pub
-```
-
-The single line that begins with `ssh-ed25519 AAAA...` (or `ssh-rsa AAAA...`) is what you give the operator. Treat that line as one unbroken string -- it must be pasted as a single line on Windows.
-
-## Talking the operator through the Windows side
-
-Assume the operator is **non-technical** and has never opened PowerShell. Walk them through each step. Do not paste a wall of commands and expect them to figure it out.
-
-### Step 1 -- Find out what they have
-
-Ask:
-
-1. "What is the Windows PC's name or local IP address?" (e.g. `mypc` or `192.168.1.42`)
-2. "What is the Windows username you log in with?" (the name shown on the Windows lock screen / Start menu)
-3. "Is that account an Administrator?" (Settings → Accounts → Your info shows "Administrator" under the name if yes)
-4. "Are the Easy machine and the Windows PC on the same local network, or connected via VPN / Tailscale?"
-
-The administrator answer matters: Windows treats admin accounts differently for SSH key auth (see Step 4).
-
-### Step 2 -- Open PowerShell as Administrator
-
-Walk them through this exactly:
-
-1. Click the **Start** button (Windows logo, bottom-left).
-2. Type **PowerShell**.
-3. In the search results, you'll see **Windows PowerShell**. **Right-click** it.
-4. Choose **Run as administrator**.
-5. Windows will ask "Do you want to allow this app to make changes?" -- click **Yes**.
-6. A blue (or black) window opens with a prompt ending in `>`. That is PowerShell with admin rights.
-
-If they're nervous: tell them this is the same window IT people use; nothing happens until they press Enter on a command.
-
-### Step 3 -- Install and start OpenSSH Server
-
-Have them paste these four commands into the admin PowerShell window, one at a time, pressing Enter after each:
+In an elevated PowerShell session, ensure OpenSSH Server is installed, `sshd` is running and starts automatically:
 
 ```powershell
-Add-WindowsCapability -Online -Name OpenSSH.Server~~~~0.0.1.0
+$capability = Get-WindowsCapability -Online -Name OpenSSH.Server~~~~0.0.1.0
+if ($capability.State -ne 'Installed') {
+  Add-WindowsCapability -Online -Name OpenSSH.Server~~~~0.0.1.0
+}
 Start-Service sshd
 Set-Service -Name sshd -StartupType Automatic
-New-NetFirewallRule -Name sshd -DisplayName "OpenSSH Server" -Enabled True -Direction Inbound -Protocol TCP -Action Allow -LocalPort 22
+Get-Service sshd
 ```
 
-What each does, in plain English:
+Verify that Windows Firewall permits inbound TCP/22. Reuse the installer-created `OpenSSH-Server-In-TCP` rule when present. If a rule must be created, scope it to the intended private profile, subnet or Easy source address where practical. Do not disable the firewall.
 
-1. Installs the OpenSSH Server feature (the "service" that listens for SSH connections).
-2. Starts that service right now.
-3. Tells Windows to start it automatically every boot.
-4. Opens TCP port 22 in the Windows Firewall so the Easy machine can reach it.
+## Install the public key
 
-If the first command says it's already installed, that's fine -- move on.
+Keep each public key as one unbroken line and avoid adding duplicate entries.
 
-Then check the identity Windows sees:
-
-```powershell
-whoami
-```
-
-The output looks like `pc-name\username`. Note both halves -- you'll use the `username` half to SSH in.
-
-### Step 4 -- Add Easy's public key to the right file
-
-This is where Windows trips people up. There are **two possible files**, and using the wrong one is the #1 cause of "Permission denied (publickey)" later.
-
-#### Case A -- Non-administrator account
-
-If the Windows account is a normal (non-admin) user, the key goes in the user's profile:
+For a normal Windows user, use:
 
 ```text
 C:\Users\<username>\.ssh\authorized_keys
 ```
 
-Walk them through it in the admin PowerShell window. Replace `PASTE_KEY_HERE` with the **single line** public key from Easy:
+Ensure the user owns the file and inherited permissions do not give unrelated accounts write access.
 
-```powershell
-$key = 'PASTE_KEY_HERE'
-
-New-Item -ItemType Directory -Force "$env:USERPROFILE\.ssh" | Out-Null
-Add-Content -Path "$env:USERPROFILE\.ssh\authorized_keys" -Value $key -Encoding ascii
-
-icacls "$env:USERPROFILE\.ssh" /inheritance:r
-icacls "$env:USERPROFILE\.ssh" /grant "$($env:USERNAME):F"
-icacls "$env:USERPROFILE\.ssh\authorized_keys" /inheritance:r
-icacls "$env:USERPROFILE\.ssh\authorized_keys" /grant "$($env:USERNAME):F"
-
-Restart-Service sshd
-```
-
-Tell them: "Paste the key inside the single quotes on line 1. Do not add line breaks. It should still look like one long line when you press Enter."
-
-#### Case B -- Administrator account (most home PCs)
-
-This is the gotcha. For administrator users, the Windows OpenSSH server **ignores** the user-profile `authorized_keys` and reads from a system file instead:
+For an account in the local Administrators group, the default Windows OpenSSH configuration commonly uses:
 
 ```text
 C:\ProgramData\ssh\administrators_authorized_keys
 ```
 
-If the operator's account is an Administrator, use this block in the admin PowerShell window. Replace `PASTE_KEY_HERE` with the single-line public key:
+That file should allow only Administrators and SYSTEM. For a newly created file, use the well-known SIDs so the ACL command also works on localised Windows installations:
 
 ```powershell
-$key = 'PASTE_KEY_HERE'
-
-New-Item -ItemType Directory -Force C:\ProgramData\ssh | Out-Null
-Add-Content -Path C:\ProgramData\ssh\administrators_authorized_keys -Value $key -Encoding ascii
-
-icacls C:\ProgramData\ssh\administrators_authorized_keys /inheritance:r
-icacls C:\ProgramData\ssh\administrators_authorized_keys /grant "Administrators:F"
-icacls C:\ProgramData\ssh\administrators_authorized_keys /grant "SYSTEM:F"
-
-Restart-Service sshd
+$path = 'C:\ProgramData\ssh\administrators_authorized_keys'
+icacls.exe $path /inheritance:r
+icacls.exe $path /grant '*S-1-5-32-544:F' /grant '*S-1-5-18:F'
+icacls.exe $path
 ```
 
-The `icacls` lines are not decoration -- if the permissions are too loose **or** the wrong owner has access, OpenSSH silently refuses the key. The three permission commands lock it down to exactly what OpenSSH expects.
+Inspect an existing file before replacing its ACL. Restart `sshd` after changing `sshd_config`; editing an authorised-key file does not normally require a restart.
 
-If you previously tried Case A on an admin account and it didn't work, that's normal. Do Case B as well; you can leave the user-profile file in place.
+## Test the connection
 
-### Step 5 -- Tell the operator about the first-connect trust prompt
-
-Before you try connecting, warn them:
-
-> "The first time I connect, my SSH client may show a message about an 'unknown host key fingerprint' and ask yes/no whether to trust it. That's normal for any first SSH connection -- it just means I've never talked to this PC before. I'll only accept it if the address matches the PC we just set up."
-
-Then from Easy:
+Confirm the target address before first use, then make the first test non-interactive:
 
 ```bash
-ssh -o BatchMode=yes -o ConnectTimeout=8 -o StrictHostKeyChecking=accept-new \
-  '<username>@<host-or-ip>' \
-  'powershell -NoProfile -Command "$PSVersionTable.PSVersion.ToString(); whoami; hostname"'
+ssh -o BatchMode=yes -o ConnectTimeout=8 -o StrictHostKeyChecking=accept-new <username>@<host> 'powershell -NoProfile -Command hostname'
 ```
 
-`BatchMode=yes` ensures SSH never silently waits for a password prompt that Easy can't answer. `accept-new` accepts a first-seen host key automatically (it will still refuse if the key changes later, which is what you want).
+`BatchMode=yes` prevents password prompts. `accept-new` records a first-seen host key and rejects unexpected changes later. Stop and investigate a changed host key rather than deleting the known-host entry blindly.
 
-If you see the PowerShell version, `whoami`, and hostname come back -- you're in.
-
-## Troubleshooting login failures
-
-If SSH reaches the server but returns:
-
-```text
-Permission denied (publickey,password,keyboard-interactive)
-```
-
-Network and `sshd` are working. Do **not** keep trying random hostnames. Check, in order:
-
-1. **Is the key in the right file?**
-   - Non-admin account: `C:\Users\<username>\.ssh\authorized_keys`
-   - Admin account: `C:\ProgramData\ssh\administrators_authorized_keys`
-2. **Is the key really one line?** Open the file in Notepad and confirm it's a single line starting `ssh-ed25519 ` or `ssh-rsa ` with no wrapping.
-3. **Are the file permissions strict?** Re-run the `icacls` block from Step 4. Inherited permissions from `C:\Users` are a common silent killer.
-4. **Did `Restart-Service sshd` run after the edits?** Changes to `authorized_keys` take effect immediately, but if you edited `sshd_config` you must restart the service.
-5. **Are you using the right username?** It is the bare account name from `whoami` on Windows (the part after the `\`), not the email used to log into a Microsoft Account.
-6. **Does `sshd_config` override `AuthorizedKeysFile`?** Open `C:\ProgramData\ssh\sshd_config` and confirm this block exists and is not commented out:
-
-   ```text
-   Match Group administrators
-          AuthorizedKeysFile __PROGRAMDATA__/ssh/administrators_authorized_keys
-   ```
-
-Verbose diagnostic from Easy:
+Verify identity before real work:
 
 ```bash
-ssh -vvv -o BatchMode=yes -o ConnectTimeout=8 '<username>@<host-or-ip>' 'whoami'
+ssh -o BatchMode=yes -o ConnectTimeout=8 <username>@<host> 'powershell -NoProfile -Command "$PSVersionTable.PSVersion.ToString(); whoami; hostname"'
 ```
 
-Read the lines after `Authenticating to ...` -- they say exactly which key file is being offered and why the server rejected it.
+If DNS or an alias fails, use the confirmed LAN, VPN or Tailscale address. Do not retry guessed names or addresses. Record the working address, username, administrator status and authorised-key location in the target machine's skill or operator memory.
 
-## Running Windows APIs over SSH
+## Run PowerShell reliably
 
-Once connected, run any PowerShell command remotely:
+Use inline commands only for trivial, quote-safe work. Bash, SSH and PowerShell each interpret quoting, so variables, braces, pipelines, nested quotes and paths with spaces are unreliable in a single command.
+
+For non-trivial work:
+
+1. Write a uniquely named temporary `.ps1` file locally.
+2. Make the script emit explicit verification output and fail clearly.
+3. Copy it to the Windows user's home directory with `scp`.
+4. Run it with `powershell -NoProfile -ExecutionPolicy Bypass -File`.
+5. Verify the outcome, then remove the temporary script unless the operator wants it retained.
 
 ```bash
-ssh <username>@<host-or-ip> 'powershell -NoProfile -Command "Get-PnpDevice -Class Camera | Format-List *"'
+scp -o BatchMode=yes -o ConnectTimeout=8 ./<script>.ps1 <username>@<host>:<script>.ps1
+ssh -o BatchMode=yes -o ConnectTimeout=8 <username>@<host> 'powershell -NoProfile -ExecutionPolicy Bypass -File C:\Users\<username>\<script>.ps1'
 ```
 
-Useful diagnostics:
+Use `-EncodedCommand` only for small, self-contained scripts when copying a file is impractical. Encode the command as UTF-16LE and keep it well below command-line length limits.
+
+## Generic diagnostics
+
+Choose the smallest command that answers the question. Useful starting points include:
 
 ```powershell
-Get-PnpDevice -Class Camera
-Get-PnpDevice -Class USB
-Get-CimInstance Win32_PnPEntity | Where-Object { $_.Name -match "camera|video|usb" }
+Get-CimInstance Win32_OperatingSystem
+Get-CimInstance Win32_ComputerSystem
+Get-NetAdapter
+Get-PnpDevice -PresentOnly
 Get-Process
-Get-Service sshd
-Get-EventLog -LogName System -Newest 50
+Get-Service
+Get-WinEvent -LogName System -MaxEvents 50
 ```
 
-For OBS / camera issues, combine this skill with the `obs-studio` skill: use OBS WebSocket to inspect scenes and sources, and Windows SSH to inspect USB / camera driver state and process locks.
+Use installed application tools only after loading the target machine's skill or memory. Keep application names, executable paths, service names, hardware details, incident history and repair procedures out of this shared skill.
 
-## Use encoded PowerShell for anything non-trivial
+## Launch in the visible desktop
 
-A command travels through three layers of quoting before it runs: bash on Easy, the SSH transport, then PowerShell on Windows. Each layer can mangle quotes, and the failures are silent -- a `-match 'rustdesk'` quietly loses its quotes, a path with spaces splits into two arguments. This is the root cause of most messy first attempts.
+SSH runs outside the logged-in desktop session, so `Start-Process` may launch headlessly or end when SSH disconnects.
 
-For anything beyond a one-line `Get-*`, build the script as a here-document, base64-encode it as UTF-16LE, and pass it with `-EncodedCommand`. The encoded blob has no quotes, spaces, or newlines for the lower layers to break:
+Before launching a GUI application:
 
-```bash
-ENC=$(python3 - <<'PY'
-import base64
-script = r'''
-Get-Process | Where-Object { $_.ProcessName -match 'rustdesk' } |
-  Select-Object ProcessName,Id,Path | Format-Table -AutoSize
-'''
-print(base64.b64encode(script.encode('utf-16le')).decode())
-PY
-)
+1. Run `quser` and confirm the intended user has an active `console` session.
+2. Resolve the application path and user from the target machine's skill or memory.
+3. Create a uniquely named temporary Scheduled Task with that user as the principal and `-LogonType Interactive`.
+4. Start the task and verify the target process explicitly.
+5. Remove only the task created for this operation after verification.
 
-ssh -o BatchMode=yes -o ConnectTimeout=8 -o StrictHostKeyChecking=accept-new \
-  '<username>@<host-or-ip>' \
-  "powershell -NoProfile -OutputFormat Text -ExecutionPolicy Bypass -EncodedCommand $ENC"
-```
+Inspect any same-named task before replacing it. If no console session is active, ask the operator to log in rather than launching the application headlessly.
 
-`-EncodedCommand` must be passed as an argument, not piped via stdin. Use UTF-16LE encoding -- that is what PowerShell expects; UTF-8 will fail to decode.
+## Machine-specific context
 
-## Launching GUI apps in the active Windows session
+Store the following in the target machine's skill or operator memory:
 
-SSH commands run in non-interactive session 0, with no desktop attached. A GUI app (RustDesk, OBS, a browser) started with `Start-Process` may exit immediately or launch where the logged-in user cannot see it. To put it on the operator's actual screen, hand it to the active console session via a temporary scheduled task whose principal is the interactive user.
+- confirmed hostname or private address;
+- Windows username and administrator status;
+- authorised-key location;
+- installed applications and services;
+- executable and service paths;
+- hardware, incident history and device-specific repair procedures.
 
-Check there is one first: `quser` must show a row in state `Active` on a `console` session, and that row's username is who you launch as. If nobody is logged in at the machine, there is no desktop to launch into -- stop and ask the operator to log in.
-
-Register a one-shot task, run it, then verify. Send this via the encoded transport above:
-
-```powershell
-$task = 'EasyStartRustDesk'
-$exe  = 'C:\Program Files\RustDesk\RustDesk.exe'
-
-Unregister-ScheduledTask -TaskName $task -Confirm:$false -ErrorAction SilentlyContinue
-$action    = New-ScheduledTaskAction -Execute $exe -WorkingDirectory (Split-Path $exe)
-$trigger   = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(5)
-$principal = New-ScheduledTaskPrincipal -UserId '<desktopuser>' -LogonType Interactive -RunLevel Limited
-Register-ScheduledTask -TaskName $task -Action $action -Trigger $trigger -Principal $principal -Force | Out-Null
-Start-ScheduledTask -TaskName $task
-
-Start-Sleep -Seconds 5
-Get-Process | Where-Object { $_.ProcessName -match 'rustdesk' } | Select-Object ProcessName,Id,Path
-```
-
-The two non-obvious parts: `-LogonType Interactive` is what lands the app in the visible desktop rather than headless session 0; and the `ScheduledTasks` cmdlets take the executable as a real argument, unlike `schtasks /Create`, whose command-line quoting breaks on paths with spaces such as `C:\Program Files\...`. End on the `Get-Process` check so success is a definite signal, not an assumption.
-
-The executable path and the interactive username are operator-specific -- discover them (the path via a recursive search under `C:\Program Files*` and `%LOCALAPPDATA%` if unknown) and save them to memory rather than hard-coding here.
-
-## What to record after a successful setup
-
-Once a Windows machine is set up and working, save the connection facts (host / IP, username, whether the account is admin, which key file the key landed in) to the operator's memory system so future sessions don't have to redo the discovery. Do **not** save them in this skill file -- those are operator-specific and belong in memory, not in committed skill text.
+Load that context before connecting and update it after a successful setup or a newly confirmed change.
