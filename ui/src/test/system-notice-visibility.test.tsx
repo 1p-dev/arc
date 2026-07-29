@@ -4,6 +4,21 @@ import { describe, expect, it } from "vitest";
 import { SystemNoticeCard } from "@/components/assistant-ui/thread/cards";
 
 describe("SystemNoticeCard explicit notice visibility", () => {
+  it("announces an interrupted response as a polite, atomic status", () => {
+    render(
+      <SystemNoticeCard
+        system={{ type: "abort", severity: "warn" }}
+        text="[Response interrupted by user]"
+      />,
+    );
+
+    const notice = screen.getByRole("status");
+    expect(notice).toHaveAttribute("aria-live", "polite");
+    expect(notice).toHaveAttribute("aria-atomic", "true");
+    expect(notice).toHaveTextContent("Response interrupted — You stopped this response.");
+    expect(notice.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
+  });
+
   it("renders the browser hand-back widget", () => {
     render(
       <SystemNoticeCard

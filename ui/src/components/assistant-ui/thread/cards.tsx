@@ -335,8 +335,16 @@ const AsyncCommandCard = () => (
 );
 
 const AbortNoticeBadge = ({ reason }: { reason?: string | null }) => (
-  <div className="my-2 inline-flex items-center gap-1.5 rounded-xl border border-border bg-muted/50 px-3 py-1.5">
-    <Square className="w-3 h-3 text-[hsl(var(--status-warn))] shrink-0 fill-orange-500" />
+  <div
+    className="my-2 inline-flex items-center gap-1.5 rounded-xl border border-border bg-muted/50 px-3 py-1.5"
+    role="status"
+    aria-live="polite"
+    aria-atomic="true"
+  >
+    <Square
+      aria-hidden="true"
+      className="w-3 h-3 text-[hsl(var(--status-warn))] shrink-0 fill-orange-500"
+    />
     <span className="text-xs font-medium text-muted-foreground">
       {reason ? `Response interrupted — ${reason}` : "Response interrupted"}
     </span>
