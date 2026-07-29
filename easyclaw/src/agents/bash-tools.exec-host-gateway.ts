@@ -45,6 +45,7 @@ import type { ExecToolDetails } from "./bash-tools.exec-types.js";
 
 export type ProcessGatewayAllowlistParams = {
   command: string;
+  platform?: NodeJS.Platform;
   workdir: string;
   env: Record<string, string>;
   requestedEnv?: Record<string, string>;
@@ -116,6 +117,7 @@ function isAnalyzableEasyVaultReferenceCommand(
 export async function processGatewayAllowlist(
   params: ProcessGatewayAllowlistParams,
 ): Promise<ProcessGatewayAllowlistResult> {
+  const platform = params.platform ?? process.platform;
   const { approvals, hostSecurity, hostAsk, askFallback } = resolveExecHostApprovalContext({
     agentId: params.agentId,
     security: params.security,
@@ -129,34 +131,38 @@ export async function processGatewayAllowlist(
     safeBinProfiles: params.safeBinProfiles,
     cwd: params.workdir,
     env: params.env,
-    platform: process.platform,
+    platform,
     trustedSafeBinDirs: params.trustedSafeBinDirs,
   });
   const allowlistMatches = allowlistEval.allowlistMatches;
   const analysisOk = allowlistEval.analysisOk;
   const allowlistSatisfied =
     hostSecurity === "allowlist" && analysisOk ? allowlistEval.allowlistSatisfied : false;
-  // Allowlist analysis deliberately rejects any line continuation, including one
-  // inside an opaque, quoted `sh -c` argument. Re-analyze only the shell shape so
-  // an easy-vault wrapper can still be identified. Classification below accepts
-  // analysable chains and pipelines only when every literal ref belongs to a
-  // parsed easy-vault segment; redirects, malformed quotes and heredocs remain
-  // subject to the explicit guards.
-  const shellShapeAnalysis = analysisOk
-    ? null
-    : analyzeShellCommand({
-        command: params.command,
-        cwd: params.workdir,
-        env: params.env,
-        // easy-vault is a Linux/POSIX runtime boundary even when this source is
-        // exercised by the Windows development test runner.
-        platform: "linux",
-      });
-  const securitySegments = analysisOk
-    ? allowlistEval.segments
-    : shellShapeAnalysis?.ok
-      ? shellShapeAnalysis.segments
-      : [];
+  // Linux allowlist evaluation can stop after the first unsatisfied chain part,
+  // so its returned segments are only a prefix. Reference ownership needs a
+  // complete, independent shell-shape parse. The same parse remains the fallback
+  // when allowlist analysis rejects a quoted line continuation.
+  const shellShapeAnalysis =
+    params.vaultReferenceUse === true || !analysisOk
+      ? analyzeShellCommand({
+          command: params.command,
+          cwd: params.workdir,
+          env: params.env,
+          // easy-vault is a Linux/POSIX runtime boundary even when this source is
+          // exercised by the Windows development test runner.
+          platform: params.vaultReferenceUse === true ? "linux" : platform,
+        })
+      : null;
+  const securitySegments =
+    params.vaultReferenceUse === true
+      ? shellShapeAnalysis?.ok
+        ? shellShapeAnalysis.segments
+        : []
+      : analysisOk
+        ? allowlistEval.segments
+        : shellShapeAnalysis?.ok
+          ? shellShapeAnalysis.segments
+          : [];
   const vaultReferenceCommand = isAnalyzableEasyVaultReferenceCommand(params, securitySegments);
   if (params.vaultReferenceUse === true && !vaultReferenceCommand) {
     throw new Error(

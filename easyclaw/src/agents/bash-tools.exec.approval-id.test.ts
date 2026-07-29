@@ -790,9 +790,14 @@ describe("exec approvals", () => {
       return { ok: true };
     });
 
+    const command = [
+      "printf 'setup\\n' && easy-vault env TOKEN='vault:{item-1}' sh -c '",
+      'tool --token "$TOKEN"',
+      "' | head -c 1 && printf 'cleanup\\n'",
+    ].join("");
     const result = await processGatewayAllowlist({
-      command:
-        "printf 'setup\\n' && easy-vault tool vault:{item-1} | head -c 1; echo outside-wrapper",
+      command,
+      platform: "linux",
       workdir: process.cwd(),
       env: { PATH: process.env.PATH ?? "" },
       pty: false,
