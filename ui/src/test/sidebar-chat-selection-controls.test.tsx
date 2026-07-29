@@ -41,7 +41,7 @@ describe("SidebarChatSelectionControls", () => {
   it("offers the bounded bulk actions without a select-all control", () => {
     const onHide = vi.fn();
     const onMoveToFolder = vi.fn();
-    const onChooseMoveDestination = vi.fn();
+    const onMoveToProject = vi.fn();
     const onCancelSelection = vi.fn();
 
     render(
@@ -52,16 +52,12 @@ describe("SidebarChatSelectionControls", () => {
         destinationProjects={[{ id: "project-two", name: "Project two" }]}
         folders={[]}
         selectedFolderId={undefined}
-        moveChooserOpen={false}
         deleteSelectionOpen={false}
         deleteProgress={null}
         onHide={onHide}
         onMoveToFolder={onMoveToFolder}
         onCreateFolder={vi.fn(() => null)}
-        onChooseMoveDestination={onChooseMoveDestination}
-        onMoveChooserOpenChange={vi.fn()}
-        onMoveConfirmationOpenChange={vi.fn()}
-        onConfirmMove={vi.fn()}
+        onMoveToProject={onMoveToProject}
         onDeleteSelectionOpenChange={vi.fn()}
         onConfirmDelete={vi.fn()}
         onCancelSelection={onCancelSelection}
@@ -79,7 +75,7 @@ describe("SidebarChatSelectionControls", () => {
 
     expect(onHide).toHaveBeenCalledOnce();
     expect(onMoveToFolder).toHaveBeenCalledWith("folder-two");
-    expect(onChooseMoveDestination).toHaveBeenCalledWith("project-two");
+    expect(onMoveToProject).toHaveBeenCalledWith("project-two");
     expect(onCancelSelection).toHaveBeenCalledOnce();
   });
 });

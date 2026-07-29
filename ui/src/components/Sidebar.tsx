@@ -61,6 +61,7 @@ import { clearAllDeviceTokens } from "@/gateway/device-identity";
 import { useOrchestrationEvents } from "@/gateway/useOrchestrationEvents";
 import { sessionTitle, cleanTitle } from "@/components/session-helpers";
 import { RowActionsContextMenu, RowActionsDropdown, type RowAction } from "@/components/RowActionsMenu";
+import { ProjectPickerPanel } from "@/components/ProjectPicker";
 import { FolderPickerPanel } from "@/components/sidebar/FolderPicker";
 import { FolderTree, type FolderTreeHandle } from "@/components/sidebar/FolderTree";
 import { useChatFolders, visibleFolderIds } from "@/hooks/useChatFolders";
@@ -567,8 +568,7 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
   const [selectionMode, setSelectionMode] = useState(false);
   const [selectedKeys, setSelectedKeys] = useState<Set<string>>(new Set());
   const [selectionBusyAction, setSelectionBusyAction] = useState<SidebarSelectionBusyAction>(null);
-  const [moveChooserOpen, setMoveChooserOpen] = useState(false);
-  const [moveDestinationId, setMoveDestinationId] = useState<string | null>(null);
+  const [draggedChatKey, setDraggedChatKey] = useState<string | null>(null);
   const [deleteSelectionOpen, setDeleteSelectionOpen] = useState(false);
   const [deleteProgress, setDeleteProgress] = useState<SidebarDeleteProgress | null>(null);
   const {
@@ -771,8 +771,6 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
     suppressSelectionClickRef.current = null;
     setSelectedKeys(new Set());
     setSelectionMode(false);
-    setMoveChooserOpen(false);
-    setMoveDestinationId(null);
     setDeleteSelectionOpen(false);
   }, []);
 
@@ -1038,15 +1036,7 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
     }
   }, [clearSelection, gw, refetch, verifiedSelectedChats]);
 
-  const chooseMoveDestination = useCallback((projectId: string) => {
-    setMoveChooserOpen(false);
-    window.setTimeout(() => setMoveDestinationId(projectId), 0);
-  }, []);
-
-  const moveSelection = useCallback(async () => {
-    if (!moveDestinationId) return;
-    const destinationId = moveDestinationId;
-    setMoveDestinationId(null);
+  const moveSelection = useCallback(async (destinationId: string) => {
     setSelectionBusyAction("move");
     try {
       const chats = await verifiedSelectedChats();
@@ -1073,7 +1063,6 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
     activeKey,
     clearSelection,
     gw,
-    moveDestinationId,
     refetch,
     setSelectedProjectId,
     verifiedSelectedChats,
@@ -1218,16 +1207,13 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
     () => projects.filter((project) => project.id !== selectedProjectId),
     [projects, selectedProjectId],
   );
-  const moveDestination = moveDestinationId
-    ? projects.find((project) => project.id === moveDestinationId)
-    : undefined;
   const selectionActions = useMemo<RowAction[]>(() => {
     const noSelection = selectedKeys.size === 0;
     const busy = selectionBusyAction !== null;
     return [
       {
         key: "hide-selection",
-        label: "Hide selection",
+        label: "Hide All",
         icon: Archive,
         disabled: noSelection || busy,
         onSelect: () => { void hideSelection(); },
@@ -1255,7 +1241,15 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
         icon: FolderInput,
         disabled: noSelection || busy || !projectsEnabled || destinationProjects.length === 0,
         hint: projectsEnabled && destinationProjects.length === 0 ? "No destination" : undefined,
-        onSelect: () => setMoveChooserOpen(true),
+        submenuClassName: "z-[70] w-72 max-w-[calc(100vw-1rem)] p-0",
+        submenuArrow: true,
+        submenu: (closeMenu) => (
+          <ProjectPickerPanel
+            projects={destinationProjects}
+            onChange={(projectId) => { void moveSelection(projectId); }}
+            onRequestClose={closeMenu}
+          />
+        ),
       },
       {
         key: "delete-selection",
@@ -1278,9 +1272,10 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
   }, [
     clearSelection,
     createFolderForSelection,
-    destinationProjects.length,
+    destinationProjects,
     folders.folders,
     hideSelection,
+    moveSelection,
     moveSelectionToFolder,
     projectsEnabled,
     selectedFolderId,
@@ -1532,6 +1527,18 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
         onOpenChange={(open) => { if (!open) menuClosedAtRef.current = Date.now(); }}
       >
       <div
+        draggable={!selectionMode && !busyKeys.has(s.key)}
+        onDragStart={(event) => {
+          if (selectionMode || busyKeys.has(s.key)) {
+            event.preventDefault();
+            return;
+          }
+          setDraggedChatKey(s.key);
+          event.dataTransfer.effectAllowed = "move";
+          event.dataTransfer.setData("application/x-easy-sidebar-chat", s.key);
+          event.dataTransfer.setData("text/plain", title);
+        }}
+        onDragEnd={() => setDraggedChatKey(null)}
         className={`group relative rounded-l-full ${SIDEBAR_SELECTION_TRANSITION} ${
           selectionMode
             ? selectionDisabled
@@ -1640,19 +1647,12 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
           destinationProjects={destinationProjects}
           folders={folders.folders}
           selectedFolderId={selectedFolderId}
-          moveChooserOpen={moveChooserOpen}
-          moveDestination={moveDestination}
           deleteSelectionOpen={deleteSelectionOpen}
           deleteProgress={deleteProgress}
           onHide={() => { void hideSelection(); }}
           onMoveToFolder={moveSelectionToFolder}
           onCreateFolder={createFolderForSelection}
-          onChooseMoveDestination={chooseMoveDestination}
-          onMoveChooserOpenChange={setMoveChooserOpen}
-          onMoveConfirmationOpenChange={(open) => {
-            if (!open) setMoveDestinationId(null);
-          }}
-          onConfirmMove={() => { void moveSelection(); }}
+          onMoveToProject={(projectId) => { void moveSelection(projectId); }}
           onDeleteSelectionOpenChange={setDeleteSelectionOpen}
           onConfirmDelete={(action) => { void runDeleteSelection(action); }}
           onCancelSelection={clearSelection}
@@ -1854,6 +1854,7 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
             folders={folders}
             rowsByFolder={rowsByFolder}
             renderChatRow={renderChatRow}
+            draggedChatKey={draggedChatKey}
             managementDisabled={selectionMode}
           />
         </>

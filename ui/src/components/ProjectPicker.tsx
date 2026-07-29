@@ -14,9 +14,161 @@ import type { Project } from "@/monitors/projects";
 export type ProjectPickerItem = Pick<Project, "id" | "name"> &
   Partial<Pick<Project, "description" | "avatar">>;
 
+export type ProjectPickerSpecialOption = {
+  value: string;
+  label: string;
+  hint?: string;
+};
+
+export interface ProjectPickerPanelProps {
+  projects: ProjectPickerItem[];
+  value?: string;
+  onChange: (projectId: string) => void;
+  onRequestClose: () => void;
+  excludeIds?: string[];
+  specialOption?: ProjectPickerSpecialOption;
+}
+
 /** ProjectAvatar requires the avatar key; fall back to the default glyph. */
 function withAvatar(project: ProjectPickerItem): Pick<Project, "id" | "name" | "avatar"> {
   return { ...project, avatar: project.avatar ?? { kind: "default" } };
+}
+
+/** Searchable project selector body for popovers and row-action submenus. */
+export function ProjectPickerPanel({
+  projects,
+  value,
+  onChange,
+  onRequestClose,
+  excludeIds,
+  specialOption,
+}: ProjectPickerPanelProps) {
+  const { pinnedProjectIds } = useProject();
+  const recentProjectUsage = useRecentProjects();
+  const [search, setSearch] = useState("");
+  const [scrolled, setScrolled] = useState(false);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const isMobile = useIsMobile();
+
+  const ordered = useMemo(
+    () => orderProjectsByPinned(projects, pinnedProjectIds, recentProjectUsage),
+    [projects, pinnedProjectIds, recentProjectUsage],
+  );
+  const filtered = useMemo(() => {
+    const excluded = new Set(excludeIds ?? []);
+    const needle = search.trim().toLowerCase();
+    return ordered.filter(
+      (project) =>
+        !excluded.has(project.id) &&
+        (!needle ||
+          project.name.toLowerCase().includes(needle) ||
+          project.description?.toLowerCase().includes(needle)),
+    );
+  }, [ordered, search, excludeIds]);
+
+  useEffect(() => {
+    if (isMobile) return;
+    const timer = window.setTimeout(() => inputRef.current?.focus(), 50);
+    return () => window.clearTimeout(timer);
+  }, [isMobile]);
+
+  const choose = (projectId: string) => {
+    onChange(projectId);
+    onRequestClose();
+  };
+
+  return (
+    <div className="w-72 max-w-[calc(100vw-1rem)] overflow-hidden rounded-xl bg-popover">
+      <div
+        className={cn(
+          "relative z-10 bg-popover transition-shadow",
+          scrolled && "shadow-[0_5px_8px_-4px_rgba(0,0,0,0.18)]",
+        )}
+      >
+        <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+        <input
+          ref={inputRef}
+          type="search"
+          value={search}
+          onChange={(event) => setSearch(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key !== "Escape" && event.key !== "Tab") {
+              event.stopPropagation();
+            }
+          }}
+          placeholder="Search projects..."
+          aria-label="Search projects"
+          className="w-full bg-transparent py-2.5 pl-9 pr-3 text-sm text-foreground outline-none placeholder:text-muted-foreground"
+        />
+      </div>
+      <div
+        className="max-h-72 overflow-y-auto"
+        onScroll={(event) => setScrolled(event.currentTarget.scrollTop > 0)}
+      >
+        <div className="py-1">
+          {specialOption ? (
+            <button
+              type="button"
+              onClick={() => choose(specialOption.value)}
+              className={cn(
+                "flex min-h-11 w-full items-center gap-2 px-2.5 py-1.5 text-left transition-colors",
+                value === specialOption.value ? "bg-[hsl(var(--brand-950))]" : "hover:bg-accent",
+              )}
+            >
+              <Globe
+                className={cn(
+                  "h-4 w-4 shrink-0",
+                  value === specialOption.value ? "text-white" : "text-brand-icon",
+                )}
+                aria-hidden="true"
+              />
+              <div className="min-w-0 flex-1">
+                <div className={cn("truncate text-[13px] font-medium", value === specialOption.value ? "text-white" : "text-foreground")}>
+                  {specialOption.label}
+                </div>
+                {specialOption.hint ? (
+                  <div className={cn("truncate text-[11px]", value === specialOption.value ? "text-white/70" : "text-muted-foreground")}>
+                    {specialOption.hint}
+                  </div>
+                ) : null}
+              </div>
+            </button>
+          ) : null}
+          {filtered.map((project) => {
+            const isSelected = project.id === value;
+            return (
+              <button
+                type="button"
+                key={project.id}
+                onClick={() => choose(project.id)}
+                className={cn(
+                  "flex min-h-11 w-full items-center gap-2 px-2.5 py-1.5 text-left transition-colors",
+                  isSelected ? "bg-[hsl(var(--brand-950))]" : "hover:bg-accent",
+                )}
+              >
+                <ProjectAvatar project={withAvatar(project)} size="md" />
+                <div className="min-w-0 flex-1">
+                  <div className={cn("truncate text-[13px] font-medium", isSelected ? "text-white" : "text-foreground")}>
+                    {project.name}
+                  </div>
+                  {project.description ? (
+                    <div className={cn("truncate text-[11px]", isSelected ? "text-white/70" : "text-muted-foreground")}>
+                      {project.description}
+                    </div>
+                  ) : null}
+                </div>
+              </button>
+            );
+          })}
+          {filtered.length === 0 && (
+            <div className="px-3 py-4 text-center text-xs text-muted-foreground">
+              {projects.length === 0 ? "No projects available" : "No projects found"}
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
 }
 
 /**
@@ -51,44 +203,9 @@ export function ProjectPicker({
   /** Project ids to hide from the list. */
   excludeIds?: string[];
   /** Extra first row above the projects (e.g. an "all projects" scope). */
-  specialOption?: { value: string; label: string; hint?: string };
+  specialOption?: ProjectPickerSpecialOption;
 }) {
-  const { pinnedProjectIds } = useProject();
-  const recentProjectUsage = useRecentProjects();
   const [open, setOpen] = useState(false);
-  const [search, setSearch] = useState("");
-  const [scrolled, setScrolled] = useState(false);
-  const inputRef = useRef<HTMLInputElement>(null);
-  const isMobile = useIsMobile();
-
-  const ordered = useMemo(
-    () => orderProjectsByPinned(projects, pinnedProjectIds, recentProjectUsage),
-    [projects, pinnedProjectIds, recentProjectUsage],
-  );
-  const filtered = useMemo(() => {
-    const excluded = new Set(excludeIds ?? []);
-    const needle = search.trim().toLowerCase();
-    return ordered.filter(
-      (project) =>
-        !excluded.has(project.id) &&
-        (!needle ||
-          project.name.toLowerCase().includes(needle) ||
-          project.description?.toLowerCase().includes(needle)),
-    );
-  }, [ordered, search, excludeIds]);
-
-  useEffect(() => {
-    if (!open) {
-      setSearch("");
-      setScrolled(false);
-      return;
-    }
-    // Don't auto-focus search on mobile -- it opens the keyboard.
-    if (isMobile) return;
-    const timer = window.setTimeout(() => inputRef.current?.focus(), 50);
-    return () => window.clearTimeout(timer);
-  }, [open, isMobile]);
-
   const selected = projects.find((project) => project.id === value);
 
   const defaultTrigger = (
@@ -113,94 +230,14 @@ export function ProjectPicker({
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>{trigger ?? defaultTrigger}</PopoverTrigger>
       <PopoverContent align="start" side="bottom" arrow collisionPadding={8} className="w-72 p-0">
-        <div
-          className={cn(
-            "relative z-10 rounded-t-xl bg-popover transition-shadow",
-            scrolled && "shadow-[0_5px_8px_-4px_rgba(0,0,0,0.18)]",
-          )}
-        >
-          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-          <input
-            ref={inputRef}
-            value={search}
-            onChange={(event) => setSearch(event.target.value)}
-            placeholder="Search projects..."
-            aria-label="Search projects"
-            className="w-full rounded-t-xl bg-transparent py-2.5 pl-9 pr-3 text-sm text-foreground outline-none placeholder:text-muted-foreground"
-          />
-        </div>
-        <div
-          className="max-h-72 overflow-y-auto rounded-b-xl"
-          onScroll={(event) => setScrolled(event.currentTarget.scrollTop > 0)}
-        >
-          <div className="py-1">
-            {specialOption ? (
-              <button
-                type="button"
-                onClick={() => {
-                  onChange(specialOption.value);
-                  setOpen(false);
-                }}
-                className={cn(
-                  "flex min-h-11 w-full items-center gap-2 px-2.5 py-1.5 text-left transition-colors",
-                  value === specialOption.value ? "bg-[hsl(var(--brand-950))]" : "hover:bg-accent",
-                )}
-              >
-                <Globe
-                  className={cn(
-                    "h-4 w-4 shrink-0",
-                    value === specialOption.value ? "text-white" : "text-brand-icon",
-                  )}
-                  aria-hidden="true"
-                />
-                <div className="min-w-0 flex-1">
-                  <div className={cn("truncate text-[13px] font-medium", value === specialOption.value ? "text-white" : "text-foreground")}>
-                    {specialOption.label}
-                  </div>
-                  {specialOption.hint ? (
-                    <div className={cn("truncate text-[11px]", value === specialOption.value ? "text-white/70" : "text-muted-foreground")}>
-                      {specialOption.hint}
-                    </div>
-                  ) : null}
-                </div>
-              </button>
-            ) : null}
-            {filtered.map((project) => {
-              const isSelected = project.id === value;
-              return (
-                <button
-                  type="button"
-                  key={project.id}
-                  onClick={() => {
-                    onChange(project.id);
-                    setOpen(false);
-                  }}
-                  className={cn(
-                    "flex min-h-11 w-full items-center gap-2 px-2.5 py-1.5 text-left transition-colors",
-                    isSelected ? "bg-[hsl(var(--brand-950))]" : "hover:bg-accent",
-                  )}
-                >
-                  <ProjectAvatar project={withAvatar(project)} size="md" />
-                  <div className="min-w-0 flex-1">
-                    <div className={cn("truncate text-[13px] font-medium", isSelected ? "text-white" : "text-foreground")}>
-                      {project.name}
-                    </div>
-                    {project.description ? (
-                      <div className={cn("truncate text-[11px]", isSelected ? "text-white/70" : "text-muted-foreground")}>
-                        {project.description}
-                      </div>
-                    ) : null}
-                  </div>
-                </button>
-              );
-            })}
-            {filtered.length === 0 && (
-              <div className="px-3 py-4 text-center text-xs text-muted-foreground">
-                {projects.length === 0 ? "No projects available" : "No projects found"}
-              </div>
-            )}
-          </div>
-        </div>
+        <ProjectPickerPanel
+          projects={projects}
+          value={value}
+          onChange={onChange}
+          onRequestClose={() => setOpen(false)}
+          excludeIds={excludeIds}
+          specialOption={specialOption}
+        />
       </PopoverContent>
     </Popover>
   );

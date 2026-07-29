@@ -42,17 +42,12 @@ export function SidebarChatSelectionControls({
   destinationProjects,
   folders,
   selectedFolderId,
-  moveChooserOpen,
-  moveDestination,
   deleteSelectionOpen,
   deleteProgress,
   onHide,
   onMoveToFolder,
   onCreateFolder,
-  onChooseMoveDestination,
-  onMoveChooserOpenChange,
-  onMoveConfirmationOpenChange,
-  onConfirmMove,
+  onMoveToProject,
   onDeleteSelectionOpenChange,
   onConfirmDelete,
   onCancelSelection,
@@ -64,17 +59,12 @@ export function SidebarChatSelectionControls({
   destinationProjects: ProjectPickerItem[];
   folders: ChatFolder[];
   selectedFolderId: string | null | undefined;
-  moveChooserOpen: boolean;
-  moveDestination?: ProjectPickerItem;
   deleteSelectionOpen: boolean;
   deleteProgress: SidebarDeleteProgress | null;
   onHide: () => void;
   onMoveToFolder: (folderId: string | null) => void;
   onCreateFolder: (name: string) => string | null;
-  onChooseMoveDestination: (projectId: string) => void;
-  onMoveChooserOpenChange: (open: boolean) => void;
-  onMoveConfirmationOpenChange: (open: boolean) => void;
-  onConfirmMove: () => void;
+  onMoveToProject: (projectId: string) => void;
   onDeleteSelectionOpenChange: (open: boolean) => void;
   onConfirmDelete: (action: "trash" | "purge") => void;
   onCancelSelection: () => void;
@@ -134,7 +124,7 @@ export function SidebarChatSelectionControls({
           />
           <ProjectPicker
             projects={destinationProjects}
-            onChange={onChooseMoveDestination}
+            onChange={onMoveToProject}
             disabled={moveDisabled}
             placeholder="Move selected chats to a project"
             trigger={(
@@ -180,47 +170,6 @@ export function SidebarChatSelectionControls({
           </Button>
         </div>
       </div>
-
-      <Dialog open={moveChooserOpen} onOpenChange={onMoveChooserOpenChange}>
-        <DialogContent className="max-w-sm">
-          <DialogHeader>
-            <DialogTitle>Move selected chats</DialogTitle>
-            <DialogDescription>
-              Choose the destination project for {selectedCount} selected {selectedCount === 1 ? "chat" : "chats"}.
-            </DialogDescription>
-          </DialogHeader>
-          <ProjectPicker
-            projects={destinationProjects}
-            onChange={onChooseMoveDestination}
-            placeholder="Choose destination project"
-          />
-          <DialogFooter>
-            <Button type="button" variant="outline" onClick={() => onMoveChooserOpenChange(false)}>
-              Cancel
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      <AlertDialog
-        open={moveDestination !== undefined}
-        onOpenChange={onMoveConfirmationOpenChange}
-      >
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Move to {moveDestination?.name ?? "project"}?</AlertDialogTitle>
-            <AlertDialogDescription>
-              Only the {selectedCount === 1 ? "selected chat" : `${selectedCount} selected chats`} will move. Linked chats, agents, permissions, workspaces, memories, jobs, flows and other resources stay where they are. The destination project’s context and skills will apply, and session-loaded skills will be cleared.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction onClick={onConfirmMove}>
-              Move to project
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
 
       <AlertDialog open={deleteSelectionOpen} onOpenChange={onDeleteSelectionOpenChange}>
         <AlertDialogContent>

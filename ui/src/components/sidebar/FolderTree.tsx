@@ -1,4 +1,4 @@
-import { forwardRef, useImperativeHandle, useMemo, useRef, useState, type ReactNode } from "react";
+import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState, type ReactNode } from "react";
 import { ChevronRight, Folder, FolderPlus, MoreHorizontal, Pencil, Trash2, X } from "lucide-react";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import {
@@ -32,6 +32,8 @@ export interface FolderTreeProps<Row> {
   /** Chats grouped by the folder they are assigned to. */
   rowsByFolder: Map<string, Row[]>;
   renderChatRow: (row: Row, depthPadding: number) => ReactNode;
+  /** Session key currently being dragged from a sidebar chat row. */
+  draggedChatKey?: string | null;
   /** Keep the tree visible, but suppress create, rename, move, and delete controls. */
   managementDisabled?: boolean;
 }
@@ -43,10 +45,17 @@ type FolderDraft =
 const SETTLE_MS = 250;
 
 function FolderTreeInner<Row>(
-  { folders, rowsByFolder, renderChatRow, managementDisabled = false }: FolderTreeProps<Row>,
+  {
+    folders,
+    rowsByFolder,
+    renderChatRow,
+    draggedChatKey = null,
+    managementDisabled = false,
+  }: FolderTreeProps<Row>,
   ref: React.ForwardedRef<FolderTreeHandle>,
 ) {
   const [draft, setDraft] = useState<FolderDraft | null>(null);
+  const [dropTargetId, setDropTargetId] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   // Enter commits then unmounts the input, whose blur fires a second commit.
   // createFolder is not idempotent, so guard the double-fire.
@@ -54,6 +63,10 @@ function FolderTreeInner<Row>(
   // See useInlineRename: a draft opened from a closing dropdown gets a spurious
   // focus-steal blur. Ignore blurs inside the settling window.
   const draftAtRef = useRef(0);
+
+  useEffect(() => {
+    if (!draggedChatKey) setDropTargetId(null);
+  }, [draggedChatKey]);
 
   const beginNew = (forChat?: string, parentId: string | null = null) => {
     if (managementDisabled) return;
@@ -203,11 +216,43 @@ function FolderTreeInner<Row>(
         onSelect: () => folders.deleteFolder(f.id),
       },
     ];
+    const acceptingDrop = draggedChatKey !== null && !managementDisabled;
+    const isDropTarget = dropTargetId === f.id;
 
     return (
       <div key={f.id} className="group/fold">
         <RowActionsContextMenu items={managementDisabled || isRenaming ? [] : folderActions}>
-          <div className="flex items-center gap-1.5 pr-2" style={{ paddingLeft: headPad }}>
+          <div
+            data-folder-id={f.id}
+            data-drop-target={isDropTarget || undefined}
+            className={`flex items-center gap-1.5 rounded-l-full pr-2 transition-colors ${
+              isDropTarget ? "bg-primary/10 ring-1 ring-inset ring-primary/30" : ""
+            }`}
+            style={{ paddingLeft: headPad }}
+            onDragEnter={(event) => {
+              if (!acceptingDrop) return;
+              event.preventDefault();
+              setDropTargetId(f.id);
+            }}
+            onDragOver={(event) => {
+              if (!acceptingDrop) return;
+              event.preventDefault();
+              event.dataTransfer.dropEffect = "move";
+              if (!isDropTarget) setDropTargetId(f.id);
+            }}
+            onDragLeave={(event) => {
+              if (event.currentTarget.contains(event.relatedTarget as Node | null)) return;
+              setDropTargetId((current) => current === f.id ? null : current);
+            }}
+            onDrop={(event) => {
+              if (!acceptingDrop || !draggedChatKey) return;
+              event.preventDefault();
+              setDropTargetId(null);
+              if (folders.folderOf(draggedChatKey) !== f.id) {
+                folders.assignChat(draggedChatKey, f.id);
+              }
+            }}
+          >
             {isRenaming ? (
               <div className="flex-1 min-w-0">{nameInput()}</div>
             ) : (

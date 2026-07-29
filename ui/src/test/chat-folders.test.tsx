@@ -427,6 +427,41 @@ describe("useChatFolders", () => {
 
     expect(deleteFolder).toHaveBeenCalledWith("work");
   });
+
+  it("moves a dragged chat into the folder it is dropped on", () => {
+    const assignChat = vi.fn();
+    const folders: UseChatFolders = {
+      folders: [{ id: "work", name: "Work", parentId: null }],
+      assign: {},
+      createFolder: vi.fn(() => null),
+      renameFolder: vi.fn(),
+      deleteFolder: vi.fn(),
+      toggleCollapsed: vi.fn(),
+      assignChat,
+      assignChats: vi.fn(),
+      moveFolder: vi.fn(),
+      folderOf: vi.fn(() => null),
+    };
+
+    const { container } = render(
+      <FolderTree
+        folders={folders}
+        rowsByFolder={new Map()}
+        renderChatRow={() => null}
+        draggedChatKey="chat-one"
+      />,
+    );
+
+    const folderRow = container.querySelector<HTMLElement>("[data-folder-id='work']");
+    expect(folderRow).not.toBeNull();
+
+    fireEvent.dragEnter(folderRow as HTMLElement);
+    expect(folderRow).toHaveAttribute("data-drop-target", "true");
+
+    fireEvent.drop(folderRow as HTMLElement);
+    expect(assignChat).toHaveBeenCalledWith("chat-one", "work");
+    expect(folderRow).not.toHaveAttribute("data-drop-target");
+  });
 });
 
 describe("FolderPickerPanel", () => {
