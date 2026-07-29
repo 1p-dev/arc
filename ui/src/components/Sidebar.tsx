@@ -5,6 +5,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type DragEvent as ReactDragEvent,
   type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
@@ -64,6 +65,7 @@ import { RowActionsContextMenu, RowActionsDropdown, type RowAction } from "@/com
 import { ProjectPickerPanel } from "@/components/ProjectPicker";
 import { FolderPickerPanel } from "@/components/sidebar/FolderPicker";
 import { FolderTree, type FolderTreeHandle } from "@/components/sidebar/FolderTree";
+import { SidebarRecentDropZone } from "@/components/sidebar/SidebarRecentDropZone";
 import { useChatFolders, visibleFolderIds } from "@/hooks/useChatFolders";
 import { useInlineRename } from "@/hooks/useInlineRename";
 import { TrashIconContextMenu } from "@/components/TrashIconContextMenu";
@@ -508,11 +510,11 @@ function SidebarSelectionCheckbox({
 type SessionMenuAction = "select" | "pin" | "unpin" | "rename" | "fork" | "hide" | "delete";
 
 // One action list drives both the hover ⋮ dropdown and the row's right-click
-// menu. `folderActions` (move to / remove from a folder) slots in above Delete.
+// menu. Project and folder move actions slot in above Delete.
 function sessionRowActions(
   isPinned: boolean,
   onAction: (a: SessionMenuAction) => void,
-  folderActions: RowAction[] = [],
+  moveActions: RowAction[] = [],
 ): RowAction[] {
   return [
     { key: "select", label: "Select", icon: CheckSquare, onSelect: () => onAction("select") },
@@ -520,7 +522,7 @@ function sessionRowActions(
     { key: "rename", label: "Rename", icon: Pencil, onSelect: () => onAction("rename") },
     { key: "fork", label: "Fork", icon: GitFork, onSelect: () => onAction("fork") },
     { key: "hide", label: "Hide", icon: Archive, onSelect: () => onAction("hide") },
-    ...folderActions,
+    ...moveActions,
     { key: "delete", label: "Delete", icon: Trash2, destructive: true, separatorBefore: true, onSelect: () => onAction("delete") },
   ];
 }
@@ -568,7 +570,7 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
   const [selectionMode, setSelectionMode] = useState(false);
   const [selectedKeys, setSelectedKeys] = useState<Set<string>>(new Set());
   const [selectionBusyAction, setSelectionBusyAction] = useState<SidebarSelectionBusyAction>(null);
-  const [draggedChatKey, setDraggedChatKey] = useState<string | null>(null);
+  const [draggedChatKeys, setDraggedChatKeys] = useState<string[]>([]);
   const [deleteSelectionOpen, setDeleteSelectionOpen] = useState(false);
   const [deleteProgress, setDeleteProgress] = useState<SidebarDeleteProgress | null>(null);
   const {
@@ -771,6 +773,7 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
     suppressSelectionClickRef.current = null;
     setSelectedKeys(new Set());
     setSelectionMode(false);
+    setDraggedChatKeys([]);
     setDeleteSelectionOpen(false);
   }, []);
 
@@ -800,6 +803,7 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
     if (
       event.pointerType === "touch"
       || event.button > 0
+      || selected
       || event.shiftKey
       || event.ctrlKey
       || event.metaKey
@@ -1036,17 +1040,27 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
     }
   }, [clearSelection, gw, refetch, verifiedSelectedChats]);
 
+  const requestChatProjectMove = useCallback(async (
+    sessionKeys: readonly string[],
+    destinationId: string,
+  ) => {
+    const response = await gw.request("session_index.setProjects", {
+      sessionKeys: [...sessionKeys],
+      projectId: destinationId,
+    });
+    if (!response.ok) {
+      throw new Error(response.error?.message ?? "The project move could not be completed.");
+    }
+  }, [gw]);
+
   const moveSelection = useCallback(async (destinationId: string) => {
     setSelectionBusyAction("move");
     try {
       const chats = await verifiedSelectedChats();
-      const response = await gw.request("session_index.setProjects", {
-        sessionKeys: chats.map((chat) => chat.sessionKey),
-        projectId: destinationId,
-      });
-      if (!response.ok) {
-        throw new Error(response.error?.message ?? "The selected chats could not be moved.");
-      }
+      await requestChatProjectMove(
+        chats.map((chat) => chat.sessionKey),
+        destinationId,
+      );
       const openChatMoved = activeKey
         ? chats.some((chat) => chat.sessionKey.toLowerCase() === activeKey)
         : false;
@@ -1062,10 +1076,38 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
   }, [
     activeKey,
     clearSelection,
-    gw,
     refetch,
+    requestChatProjectMove,
     setSelectedProjectId,
     verifiedSelectedChats,
+  ]);
+
+  const moveChatToProject = useCallback(async (
+    sessionKey: string,
+    destinationId: string,
+  ) => {
+    setBusyKeys((previous) => new Set(previous).add(sessionKey));
+    try {
+      await requestChatProjectMove([sessionKey], destinationId);
+      toast.success("Chat moved to project");
+      if (sessionKey.toLowerCase() === activeKey) {
+        setSelectedProjectId(destinationId);
+      }
+      refetch();
+    } catch (error) {
+      toast.error(errorMessage(error, "The chat could not be moved."));
+    } finally {
+      setBusyKeys((previous) => {
+        const next = new Set(previous);
+        next.delete(sessionKey);
+        return next;
+      });
+    }
+  }, [
+    activeKey,
+    refetch,
+    requestChatProjectMove,
+    setSelectedProjectId,
   ]);
 
   const runDeleteSelection = useCallback(async (action: "trash" | "purge") => {
@@ -1464,8 +1506,8 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
     const currentFolderId = folders.folderOf(session.key);
     return {
       key: "folder-picker",
-      label: "Add to folder…",
-      icon: FolderInput,
+      label: "Move to folder…",
+      icon: Folder,
       separatorBefore: true,
       submenuClassName: "z-[70] w-72 max-w-[calc(100vw-1rem)] p-0",
       submenuArrow: true,
@@ -1479,6 +1521,58 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
         />
       ),
     };
+  };
+  const projectActionFor = (
+    session: TaggedSessionRow,
+    isRunning: boolean,
+  ): RowAction => ({
+    key: "project-picker",
+    label: "Move to project…",
+    icon: FolderInput,
+    disabled: isRunning || !projectsEnabled || destinationProjects.length === 0,
+    hint: isRunning
+      ? "Running"
+      : projectsEnabled && destinationProjects.length === 0
+        ? "No destination"
+        : undefined,
+    submenuClassName: "z-[70] w-72 max-w-[calc(100vw-1rem)] p-0",
+    submenuArrow: true,
+    submenu: (closeMenu) => (
+      <ProjectPickerPanel
+        projects={destinationProjects}
+        onChange={(projectId) => {
+          void moveChatToProject(session.key, projectId);
+        }}
+        onRequestClose={closeMenu}
+      />
+    ),
+  });
+  const canDragChat = (sessionKey: string, isSelected: boolean) => (
+    !busyKeys.has(sessionKey)
+    && selectionBusyAction === null
+    && (!selectionMode || isSelected)
+  );
+  const beginChatDrag = (
+    event: ReactDragEvent<HTMLElement>,
+    sessionKey: string,
+    title: string,
+    isSelected: boolean,
+  ) => {
+    const chatKeys = selectionMode ? [...selectedKeys] : [sessionKey];
+    if (!canDragChat(sessionKey, isSelected) || chatKeys.length === 0) {
+      event.preventDefault();
+      return;
+    }
+    setDraggedChatKeys(chatKeys);
+    event.dataTransfer.effectAllowed = "move";
+    event.dataTransfer.setData(
+      "application/x-easy-sidebar-chat",
+      JSON.stringify(chatKeys),
+    );
+    event.dataTransfer.setData(
+      "text/plain",
+      chatKeys.length === 1 ? title : `${chatKeys.length} selected chats`,
+    );
   };
 
   // One chat row, shared by the day groups and by the folder tree. `padLeft`
@@ -1514,7 +1608,7 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
       : sessionRowActions(
           isPinned,
           (a) => onMenuAction(a, s.key, isPinned, title),
-          [folderActionFor(s)],
+          [folderActionFor(s), projectActionFor(s, isRunning)],
         );
     const contextActions = selectionMode
       ? (isSelected ? selectionActions : [])
@@ -1524,21 +1618,13 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
         key={s.key}
         items={busyKeys.has(s.key) ? [] : contextActions}
         arrow={selectionMode && isSelected}
+        contentClassName="w-52"
         onOpenChange={(open) => { if (!open) menuClosedAtRef.current = Date.now(); }}
       >
       <div
-        draggable={!selectionMode && !busyKeys.has(s.key)}
-        onDragStart={(event) => {
-          if (selectionMode || busyKeys.has(s.key)) {
-            event.preventDefault();
-            return;
-          }
-          setDraggedChatKey(s.key);
-          event.dataTransfer.effectAllowed = "move";
-          event.dataTransfer.setData("application/x-easy-sidebar-chat", s.key);
-          event.dataTransfer.setData("text/plain", title);
-        }}
-        onDragEnd={() => setDraggedChatKey(null)}
+        draggable={canDragChat(s.key, isSelected)}
+        onDragStart={(event) => beginChatDrag(event, s.key, title, isSelected)}
+        onDragEnd={() => setDraggedChatKeys([])}
         className={`group relative rounded-l-full ${SIDEBAR_SELECTION_TRANSITION} ${
           selectionMode
             ? selectionDisabled
@@ -1549,7 +1635,7 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
             : isActive
               ? "bg-sidebar-primary hover:bg-sidebar-primary/90"
               : "hover:bg-sidebar-accent has-[[data-state=open]]:bg-sidebar-accent data-[state=open]:bg-sidebar-accent"
-        }`}
+        } ${draggedChatKeys.includes(s.key) ? "select-none opacity-70" : ""}`}
         style={padLeft ? { paddingLeft: padLeft } : undefined}
       >
         <button
@@ -1602,7 +1688,7 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
             side="right"
             align="end"
             arrow
-            contentClassName="min-w-[140px]"
+            contentClassName="w-52"
             trigger={
               <button
                 onClick={(e) => e.stopPropagation()}
@@ -1751,7 +1837,7 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
                 : sessionRowActions(
                     true,
                     (a) => onMenuAction(a, s.key, true, title),
-                    [folderActionFor(s)],
+                    [folderActionFor(s), projectActionFor(s, isRunning)],
                   );
               const contextActions = selectionMode
                 ? (isSelected ? selectionActions : [])
@@ -1761,9 +1847,14 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
                   key={s.key}
                   items={busyKeys.has(s.key) ? [] : contextActions}
                   arrow={selectionMode && isSelected}
+                  contentClassName="w-52"
                   onOpenChange={(open) => { if (!open) menuClosedAtRef.current = Date.now(); }}
                 >
-                <div className={`group relative rounded-l-full ${SIDEBAR_SELECTION_TRANSITION} ${
+                <div
+                  draggable={canDragChat(s.key, isSelected)}
+                  onDragStart={(event) => beginChatDrag(event, s.key, title, isSelected)}
+                  onDragEnd={() => setDraggedChatKeys([])}
+                  className={`group relative rounded-l-full ${SIDEBAR_SELECTION_TRANSITION} ${
                   selectionMode
                     ? selectionDisabled
                       ? "opacity-45"
@@ -1773,7 +1864,8 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
                     : isActive
                       ? "bg-sidebar-primary hover:bg-sidebar-primary/90"
                       : "hover:bg-sidebar-accent has-[[data-state=open]]:bg-sidebar-accent data-[state=open]:bg-sidebar-accent"
-                }`}>
+                } ${draggedChatKeys.includes(s.key) ? "select-none opacity-70" : ""}`}
+                >
                   <button
                     type="button"
                     disabled={selectionMode && selectionDisabled}
@@ -1812,7 +1904,7 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
                       side="right"
                       align="end"
                       arrow
-                      contentClassName="min-w-[140px]"
+                      contentClassName="w-52"
                       trigger={
                         <button
                           onClick={(e) => e.stopPropagation()}
@@ -1854,7 +1946,11 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
             folders={folders}
             rowsByFolder={rowsByFolder}
             renderChatRow={renderChatRow}
-            draggedChatKey={draggedChatKey}
+            draggedChatKeys={draggedChatKeys}
+            onDropChats={(chatKeys, folderId) => {
+              folders.assignChats(chatKeys, folderId);
+              if (selectionMode) clearSelection();
+            }}
             managementDisabled={selectionMode}
           />
         </>
@@ -1862,34 +1958,45 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
       {/* Recent chats grouped by day. While a cold scope's first fetch is in
           flight the list is legitimately empty -- keep the area blank rather
           than flashing "No chats yet" before the rows land. */}
-      {groups.length === 0 ? (
-        <>
-          <div data-push-header className={`sticky ${selectionMode ? "top-11" : "top-0"} z-10 flex items-center gap-2 px-2 pt-2 pb-0.5 bg-sidebar [&>*]:opacity-[var(--push-fade,1)]`}>
-            <span className="text-[11px] font-medium text-muted-foreground uppercase tracking-wider whitespace-nowrap">Recent</span>
-            <div className="h-px flex-1 bg-sidebar-border" />
-            {unreadToggle}
-          </div>
-          {loading ? <div className="flex-1" /> : <div className="px-3 py-4 text-[13px] text-muted-foreground">{unreadOnly ? "No unread chats" : "No chats yet"}</div>}
-        </>
-      ) : (
-        groups.map((group, gi) => (
-          <div key={group.label}>
+      <SidebarRecentDropZone
+        draggedChatKeys={draggedChatKeys.filter(
+          (chatKey) => folders.folderOf(chatKey) !== null,
+        )}
+        disabled={selectionBusyAction !== null}
+        onDropChats={(chatKeys) => {
+          folders.assignChats(chatKeys, null);
+          if (selectionMode) clearSelection();
+        }}
+      >
+        {groups.length === 0 ? (
+          <>
             <div data-push-header className={`sticky ${selectionMode ? "top-11" : "top-0"} z-10 flex items-center gap-2 px-2 pt-2 pb-0.5 bg-sidebar [&>*]:opacity-[var(--push-fade,1)]`}>
-              <button
-                onClick={() => navigate("/search?scope=sessions")}
-                className="text-[11px] font-medium text-muted-foreground uppercase tracking-wider whitespace-nowrap hover:text-foreground transition-colors"
-              >
-                {group.label}
-              </button>
+              <span className="text-[11px] font-medium text-muted-foreground uppercase tracking-wider whitespace-nowrap">Recent</span>
               <div className="h-px flex-1 bg-sidebar-border" />
-              {gi === 0 && unreadToggle}
+              {unreadToggle}
             </div>
-            <div className="space-y-0.5">
-              {group.sessions.map((s) => renderChatRow(s))}
+            {loading ? <div className="flex-1" /> : <div className="px-3 py-4 text-[13px] text-muted-foreground">{unreadOnly ? "No unread chats" : "No chats yet"}</div>}
+          </>
+        ) : (
+          groups.map((group, gi) => (
+            <div key={group.label}>
+              <div data-push-header className={`sticky ${selectionMode ? "top-11" : "top-0"} z-10 flex items-center gap-2 px-2 pt-2 pb-0.5 bg-sidebar [&>*]:opacity-[var(--push-fade,1)]`}>
+                <button
+                  onClick={() => navigate("/search?scope=sessions")}
+                  className="text-[11px] font-medium text-muted-foreground uppercase tracking-wider whitespace-nowrap hover:text-foreground transition-colors"
+                >
+                  {group.label}
+                </button>
+                <div className="h-px flex-1 bg-sidebar-border" />
+                {gi === 0 && unreadToggle}
+              </div>
+              <div className="space-y-0.5">
+                {group.sessions.map((s) => renderChatRow(s))}
+              </div>
             </div>
-          </div>
-        ))
-      )}
+          ))
+        )}
+      </SidebarRecentDropZone>
       {/* Search all chats link */}
       <button
         onClick={() => navigate("/search?scope=sessions")}

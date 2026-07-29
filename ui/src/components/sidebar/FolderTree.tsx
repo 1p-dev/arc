@@ -32,8 +32,9 @@ export interface FolderTreeProps<Row> {
   /** Chats grouped by the folder they are assigned to. */
   rowsByFolder: Map<string, Row[]>;
   renderChatRow: (row: Row, depthPadding: number) => ReactNode;
-  /** Session key currently being dragged from a sidebar chat row. */
-  draggedChatKey?: string | null;
+  /** Session keys currently being dragged from sidebar chat rows. */
+  draggedChatKeys?: readonly string[];
+  onDropChats?: (chatKeys: readonly string[], folderId: string) => void;
   /** Keep the tree visible, but suppress create, rename, move, and delete controls. */
   managementDisabled?: boolean;
 }
@@ -49,7 +50,8 @@ function FolderTreeInner<Row>(
     folders,
     rowsByFolder,
     renderChatRow,
-    draggedChatKey = null,
+    draggedChatKeys = [],
+    onDropChats,
     managementDisabled = false,
   }: FolderTreeProps<Row>,
   ref: React.ForwardedRef<FolderTreeHandle>,
@@ -65,8 +67,8 @@ function FolderTreeInner<Row>(
   const draftAtRef = useRef(0);
 
   useEffect(() => {
-    if (!draggedChatKey) setDropTargetId(null);
-  }, [draggedChatKey]);
+    if (draggedChatKeys.length === 0) setDropTargetId(null);
+  }, [draggedChatKeys.length]);
 
   const beginNew = (forChat?: string, parentId: string | null = null) => {
     if (managementDisabled) return;
@@ -216,11 +218,47 @@ function FolderTreeInner<Row>(
         onSelect: () => folders.deleteFolder(f.id),
       },
     ];
-    const acceptingDrop = draggedChatKey !== null && !managementDisabled;
+    const moveableChatKeys = draggedChatKeys.filter(
+      (chatKey) => folders.folderOf(chatKey) !== f.id,
+    );
+    const hasDraggedChats = draggedChatKeys.length > 0;
+    const acceptingDrop = moveableChatKeys.length > 0;
     const isDropTarget = dropTargetId === f.id;
 
     return (
-      <div key={f.id} className="group/fold">
+      <div
+        key={f.id}
+        className="group/fold"
+        data-folder-drop-zone={f.id}
+        onDragEnter={(event) => {
+          if (!hasDraggedChats) return;
+          event.preventDefault();
+          event.stopPropagation();
+          setDropTargetId(acceptingDrop ? f.id : null);
+        }}
+        onDragOver={(event) => {
+          if (!hasDraggedChats) return;
+          event.preventDefault();
+          event.stopPropagation();
+          event.dataTransfer.dropEffect = acceptingDrop ? "move" : "none";
+          setDropTargetId(acceptingDrop ? f.id : null);
+        }}
+        onDragLeave={(event) => {
+          if (!hasDraggedChats) return;
+          event.stopPropagation();
+          if (event.currentTarget.contains(event.relatedTarget as Node | null)) return;
+          setDropTargetId((current) => current === f.id ? null : current);
+        }}
+        onDrop={(event) => {
+          if (!hasDraggedChats) return;
+          event.preventDefault();
+          event.stopPropagation();
+          setDropTargetId(null);
+          if (!acceptingDrop) return;
+          if (onDropChats) onDropChats(moveableChatKeys, f.id);
+          else folders.assignChats(moveableChatKeys, f.id);
+        }}
+      >
         <RowActionsContextMenu items={managementDisabled || isRenaming ? [] : folderActions}>
           <div
             data-folder-id={f.id}
@@ -229,29 +267,6 @@ function FolderTreeInner<Row>(
               isDropTarget ? "bg-primary/10 ring-1 ring-inset ring-primary/30" : ""
             }`}
             style={{ paddingLeft: headPad }}
-            onDragEnter={(event) => {
-              if (!acceptingDrop) return;
-              event.preventDefault();
-              setDropTargetId(f.id);
-            }}
-            onDragOver={(event) => {
-              if (!acceptingDrop) return;
-              event.preventDefault();
-              event.dataTransfer.dropEffect = "move";
-              if (!isDropTarget) setDropTargetId(f.id);
-            }}
-            onDragLeave={(event) => {
-              if (event.currentTarget.contains(event.relatedTarget as Node | null)) return;
-              setDropTargetId((current) => current === f.id ? null : current);
-            }}
-            onDrop={(event) => {
-              if (!acceptingDrop || !draggedChatKey) return;
-              event.preventDefault();
-              setDropTargetId(null);
-              if (folders.folderOf(draggedChatKey) !== f.id) {
-                folders.assignChat(draggedChatKey, f.id);
-              }
-            }}
           >
             {isRenaming ? (
               <div className="flex-1 min-w-0">{nameInput()}</div>

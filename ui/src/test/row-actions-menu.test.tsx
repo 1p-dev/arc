@@ -20,7 +20,13 @@ vi.mock("@/components/ui/context-menu", () => ({
     return <>{children}</>;
   },
   ContextMenuTrigger: ({ children }: { children: ReactNode }) => <>{children}</>,
-  ContextMenuContent: ({ children }: { children: ReactNode }) => <div>{children}</div>,
+  ContextMenuContent: ({
+    children,
+    className,
+  }: {
+    children: ReactNode;
+    className?: string;
+  }) => <div data-testid="context-menu-content" className={className}>{children}</div>,
   ContextMenuItem: forwardRef<HTMLButtonElement, {
     children?: ReactNode;
     onClick?: MouseEventHandler<HTMLButtonElement>;
@@ -70,7 +76,7 @@ describe("RowActionsContextMenu", () => {
       <RowActionsContextMenu
         items={[{
           key: "folder",
-          label: "Add to folder",
+          label: "Move to folder",
           submenu: (closeMenu) => <button onClick={closeMenu}>Work</button>,
         }]}
         onOpenChange={onOpenChange}
@@ -83,5 +89,18 @@ describe("RowActionsContextMenu", () => {
     fireEvent.click(screen.getByRole("button", { name: "Work" }));
 
     expect(onOpenChange.mock.calls).toEqual([[true], [false]]);
+  });
+
+  it("accepts a wider menu class for longer actions", () => {
+    render(
+      <RowActionsContextMenu
+        items={[{ key: "project", label: "Move to project", onSelect: vi.fn() }]}
+        contentClassName="w-52"
+      >
+        <button>Chat row</button>
+      </RowActionsContextMenu>,
+    );
+
+    expect(screen.getByTestId("context-menu-content")).toHaveClass("w-52");
   });
 });

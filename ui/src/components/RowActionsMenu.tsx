@@ -72,12 +72,15 @@ export function RowActionsContextMenu({
   children,
   onOpenChange,
   arrow = false,
+  contentClassName,
 }: {
   items: RowAction[];
   children: ReactNode;
   onOpenChange?: (open: boolean) => void;
   /** Draw the usual pointer nub at the context-menu origin. */
   arrow?: boolean;
+  /** Additional width or layout classes for this menu. */
+  contentClassName?: string;
 }) {
   const openRef = useRef(false);
   const [menuKey, setMenuKey] = useState(0);
@@ -104,7 +107,7 @@ export function RowActionsContextMenu({
       <ContextMenuTrigger asChild>{children}</ContextMenuTrigger>
       <ContextMenuContent
         arrow={arrow}
-        className="w-44"
+        className={cn("w-44", contentClassName)}
         // An action that opens an inline editor (Rename) mounts an input that
         // takes focus; without this the closing menu restores focus to the
         // trigger a moment later, blurring that input and committing it empty.

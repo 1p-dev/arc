@@ -428,8 +428,8 @@ describe("useChatFolders", () => {
     expect(deleteFolder).toHaveBeenCalledWith("work");
   });
 
-  it("moves a dragged chat into the folder it is dropped on", () => {
-    const assignChat = vi.fn();
+  it("moves a dragged selection into a folder while management is disabled", () => {
+    const assignChats = vi.fn();
     const folders: UseChatFolders = {
       folders: [{ id: "work", name: "Work", parentId: null }],
       assign: {},
@@ -437,8 +437,8 @@ describe("useChatFolders", () => {
       renameFolder: vi.fn(),
       deleteFolder: vi.fn(),
       toggleCollapsed: vi.fn(),
-      assignChat,
-      assignChats: vi.fn(),
+      assignChat: vi.fn(),
+      assignChats,
       moveFolder: vi.fn(),
       folderOf: vi.fn(() => null),
     };
@@ -448,7 +448,8 @@ describe("useChatFolders", () => {
         folders={folders}
         rowsByFolder={new Map()}
         renderChatRow={() => null}
-        draggedChatKey="chat-one"
+        draggedChatKeys={["chat-one", "chat-two"]}
+        managementDisabled
       />,
     );
 
@@ -459,8 +460,41 @@ describe("useChatFolders", () => {
     expect(folderRow).toHaveAttribute("data-drop-target", "true");
 
     fireEvent.drop(folderRow as HTMLElement);
-    expect(assignChat).toHaveBeenCalledWith("chat-one", "work");
+    expect(assignChats).toHaveBeenCalledWith(["chat-one", "chat-two"], "work");
     expect(folderRow).not.toHaveAttribute("data-drop-target");
+  });
+
+  it("accepts a dragged chat over another chat inside the folder", () => {
+    const assignChats = vi.fn();
+    const folders: UseChatFolders = {
+      folders: [{ id: "work", name: "Work", parentId: null }],
+      assign: {},
+      createFolder: vi.fn(),
+      renameFolder: vi.fn(),
+      deleteFolder: vi.fn(),
+      toggleCollapsed: vi.fn(),
+      assignChat: vi.fn(),
+      assignChats,
+      moveFolder: vi.fn(),
+      folderOf: vi.fn(() => null),
+    };
+
+    render(
+      <FolderTree
+        folders={folders}
+        rowsByFolder={new Map([["work", [{ key: "existing-chat" }]]])}
+        renderChatRow={(row) => <div key={row.key} data-testid="folder-chat">Existing chat</div>}
+        draggedChatKeys={["dragged-chat"]}
+      />,
+    );
+
+    const folderChat = screen.getByTestId("folder-chat");
+    const folderRow = document.querySelector('[data-folder-id="work"]');
+    fireEvent.dragEnter(folderChat);
+    expect(folderRow).toHaveAttribute("data-drop-target", "true");
+
+    fireEvent.drop(folderChat);
+    expect(assignChats).toHaveBeenCalledWith(["dragged-chat"], "work");
   });
 });
 
