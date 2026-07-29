@@ -62,7 +62,7 @@ import { useOrchestrationEvents } from "@/gateway/useOrchestrationEvents";
 import { sessionTitle, cleanTitle } from "@/components/session-helpers";
 import { RowActionsContextMenu, RowActionsDropdown, type RowAction } from "@/components/RowActionsMenu";
 import { FolderPickerPanel } from "@/components/sidebar/FolderPicker";
-import { FolderTree } from "@/components/sidebar/FolderTree";
+import { FolderTree, type FolderTreeHandle } from "@/components/sidebar/FolderTree";
 import { useChatFolders, visibleFolderIds } from "@/hooks/useChatFolders";
 import { useInlineRename } from "@/hooks/useInlineRename";
 import { TrashIconContextMenu } from "@/components/TrashIconContextMenu";
@@ -551,6 +551,7 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
   // Sidebar chat folders are server-backed and isolated to the selected
   // project. There is deliberately no all-projects folder scope.
   const folders = useChatFolders(chatFolderSettings.userName, selectedProjectId);
+  const folderTreeRef = useRef<FolderTreeHandle>(null);
   const [unreadOnly, setUnreadOnly] = useState(false);
   const sidebarAgents = useMemo(() => filterSessionBrowsableAgents(agents), [agents]);
 
@@ -1236,7 +1237,8 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
         label: "Move to folder…",
         icon: Folder,
         disabled: noSelection || busy,
-        submenuClassName: "z-[70] w-72 max-w-[calc(100vw-1rem)] overflow-hidden p-0",
+        submenuClassName: "z-[70] w-72 max-w-[calc(100vw-1rem)] p-0",
+        submenuArrow: true,
         submenu: (closeMenu) => (
           <FolderPickerPanel
             folders={folders.folders}
@@ -1470,7 +1472,8 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
       label: "Add to folder…",
       icon: FolderInput,
       separatorBefore: true,
-      submenuClassName: "z-[70] w-72 max-w-[calc(100vw-1rem)] overflow-hidden p-0",
+      submenuClassName: "z-[70] w-72 max-w-[calc(100vw-1rem)] p-0",
+      submenuArrow: true,
       submenu: (closeMenu) => (
         <FolderPickerPanel
           folders={folders.folders}
@@ -1831,13 +1834,23 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
           not, so the list cannot change underneath a range selection. */}
       {folders.folders.length > 0 ? (
         <>
-          <div className="flex items-center gap-2 px-2 pt-2 pb-0.5">
-            <span className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
-              Folders
-            </span>
-            <div className="h-px flex-1 bg-sidebar-border" aria-hidden="true" />
-          </div>
+          <RowActionsContextMenu
+            items={selectionMode ? [] : [{
+              key: "new-folder",
+              label: "New folder",
+              icon: Folder,
+              onSelect: () => folderTreeRef.current?.beginNew(),
+            }]}
+          >
+            <div className="flex items-center gap-2 px-2 pt-2 pb-0.5">
+              <span className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+                Folders
+              </span>
+              <div className="h-px flex-1 bg-sidebar-border" aria-hidden="true" />
+            </div>
+          </RowActionsContextMenu>
           <FolderTree
+            ref={folderTreeRef}
             folders={folders}
             rowsByFolder={rowsByFolder}
             renderChatRow={renderChatRow}

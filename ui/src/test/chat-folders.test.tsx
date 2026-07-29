@@ -34,6 +34,41 @@ class MockGatewayClient {
   }
 }
 
+class DOMRectMock {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  top: number;
+  right: number;
+  bottom: number;
+  left: number;
+
+  constructor(x = 0, y = 0, width = 0, height = 0) {
+    this.x = x;
+    this.y = y;
+    this.width = width;
+    this.height = height;
+    this.top = y;
+    this.right = x + width;
+    this.bottom = y + height;
+    this.left = x;
+  }
+
+  static fromRect(rect: DOMRectInit = {}) {
+    return new DOMRectMock(
+      rect.x ?? 0,
+      rect.y ?? 0,
+      rect.width ?? 0,
+      rect.height ?? 0,
+    );
+  }
+
+  toJSON() {
+    return { ...this };
+  }
+}
+
 function wrapperFor(gateway: MockGatewayClient) {
   return function Wrapper({ children }: { children: ReactNode }) {
     return <GatewayContext.Provider value={gateway as never}>{children}</GatewayContext.Provider>;
@@ -48,6 +83,7 @@ describe("useChatFolders", () => {
   beforeEach(() => {
     localStorage.clear();
     vi.stubGlobal("PointerEvent", MouseEvent);
+    vi.stubGlobal("DOMRect", DOMRectMock);
   });
 
   it("creates a folder and assigns the chat atomically (no clobber, no disappear)", async () => {
@@ -361,6 +397,35 @@ describe("useChatFolders", () => {
     fireEvent.click(await screen.findByRole("menuitem", { name: "New subfolder" }));
 
     expect(toggleCollapsed).toHaveBeenCalledWith("work");
+  });
+
+  it("offers folder management actions on right-click", async () => {
+    const deleteFolder = vi.fn();
+    const folders: UseChatFolders = {
+      folders: [{ id: "work", name: "Work", parentId: null }],
+      assign: {},
+      createFolder: vi.fn(() => null),
+      renameFolder: vi.fn(),
+      deleteFolder,
+      toggleCollapsed: vi.fn(),
+      assignChat: vi.fn(),
+      assignChats: vi.fn(),
+      moveFolder: vi.fn(),
+      folderOf: vi.fn(() => null),
+    };
+
+    render(
+      <FolderTree
+        folders={folders}
+        rowsByFolder={new Map()}
+        renderChatRow={() => null}
+      />,
+    );
+
+    fireEvent.contextMenu(screen.getByText("Work").closest("button") as HTMLButtonElement);
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Delete folder" }));
+
+    expect(deleteFolder).toHaveBeenCalledWith("work");
   });
 });
 

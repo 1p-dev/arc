@@ -39,6 +39,7 @@ export type RowAction = {
   /** Render a searchable or otherwise rich secondary menu. */
   submenu?: (closeMenu: () => void) => ReactNode;
   submenuClassName?: string;
+  submenuArrow?: boolean;
   disabled?: boolean;
   /** Render in the destructive colour (delete-style actions). */
   destructive?: boolean;
@@ -117,7 +118,10 @@ export function RowActionsContextMenu({
                 <ContextMenuSubTrigger disabled={action.disabled} className={itemClassName(action)}>
                   {itemBody(action)}
                 </ContextMenuSubTrigger>
-                <ContextMenuSubContent className={action.submenuClassName}>
+                <ContextMenuSubContent
+                  arrow={action.submenuArrow}
+                  className={action.submenuClassName}
+                >
                   {action.submenu(closeMenu)}
                 </ContextMenuSubContent>
               </ContextMenuSub>
@@ -222,7 +226,10 @@ export function RowActionsDropdown({
                 <DropdownMenuSubTrigger disabled={action.disabled} className={itemClassName(action)}>
                   {itemBody(action)}
                 </DropdownMenuSubTrigger>
-                <DropdownMenuSubContent className={action.submenuClassName}>
+                <DropdownMenuSubContent
+                  arrow={action.submenuArrow}
+                  className={action.submenuClassName}
+                >
                   {action.submenu(closeMenu)}
                 </DropdownMenuSubContent>
               </DropdownMenuSub>

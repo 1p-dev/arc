@@ -39,10 +39,12 @@ DropdownMenuSubTrigger.displayName = DropdownMenuPrimitive.SubTrigger.displayNam
 
 const DropdownMenuSubContent = React.forwardRef<
   React.ElementRef<typeof DropdownMenuPrimitive.SubContent>,
-  React.ComponentPropsWithoutRef<typeof DropdownMenuPrimitive.SubContent>
->(({ className, ...props }, ref) => (
+  React.ComponentPropsWithoutRef<typeof DropdownMenuPrimitive.SubContent> & { arrow?: boolean }
+>(({ className, sideOffset = 2, arrow, children, ...props }, ref) => (
   <DropdownMenuPrimitive.SubContent
     ref={ref}
+    sideOffset={arrow ? 0 : sideOffset}
+    arrowPadding={arrow ? 16 : undefined}
     className={cn(
       // z-[60] sits one tier above the project's other z-50 sticky
       // surfaces (sidebar restore overlay, search filter bar) so dropdown
@@ -51,12 +53,24 @@ const DropdownMenuSubContent = React.forwardRef<
       // scroll container — Zendesk #275 reported sub-menus rendering
       // "underneath the file row" which is the exact symptom of a
       // not-enough-flip-space collision.
-      "z-[60] min-w-[8rem] overflow-hidden rounded-xl border bg-popover p-1 text-popover-foreground shadow-lg data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2",
+      arrow
+        ? "z-[60] min-w-[8rem] overflow-visible rounded-xl border bg-popover p-1 text-popover-foreground shadow-lg data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0"
+        : "z-[60] min-w-[8rem] overflow-hidden rounded-xl border bg-popover p-1 text-popover-foreground shadow-lg data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2",
       className,
     )}
     collisionPadding={8}
     {...props}
-  />
+  >
+    {children}
+    {arrow && (
+      <DropdownMenuPrimitive.Arrow asChild width={20} height={10}>
+        <svg viewBox="0 -2 20 12" className="relative z-10 block !-my-px">
+          <polygon points="0,-2 10,10 20,-2" fill="hsl(var(--popover))" />
+          <polyline points="0,0 10,10 20,0" fill="none" stroke="hsl(var(--border))" strokeWidth="1" strokeLinejoin="round" />
+        </svg>
+      </DropdownMenuPrimitive.Arrow>
+    )}
+  </DropdownMenuPrimitive.SubContent>
 ));
 DropdownMenuSubContent.displayName = DropdownMenuPrimitive.SubContent.displayName;
 

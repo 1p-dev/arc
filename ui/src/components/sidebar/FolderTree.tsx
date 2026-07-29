@@ -1,13 +1,11 @@
 import { forwardRef, useImperativeHandle, useMemo, useRef, useState, type ReactNode } from "react";
 import { ChevronRight, Folder, FolderPlus, MoreHorizontal, Pencil, Trash2, X } from "lucide-react";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
+import {
+  RowActionsContextMenu,
+  RowActionsDropdown,
+  type RowAction,
+} from "@/components/RowActionsMenu";
 import {
   groupFoldersByParent,
   MAX_FOLDER_NAME_LENGTH,
@@ -150,14 +148,70 @@ function FolderTreeInner<Row>(
     // Hide move targets that would cycle (the hook rejects them too).
     const forbidden = subtreeIds(folders.folders, f.id);
     const otherFolders = ordered.filter((o) => !forbidden.has(o.id));
+    const moveTargets: Array<{ id: string | null; name: string; depth: number }> = [
+      ...(f.parentId ? [{ id: null, name: "Top level", depth: 0 }] : []),
+      ...otherFolders.filter((folder) => folder.id !== f.parentId),
+    ];
+    const folderActions: RowAction[] = [
+      {
+        key: "new-subfolder",
+        label: "New subfolder",
+        icon: FolderPlus,
+        onSelect: () => beginNew(undefined, f.id),
+      },
+      {
+        key: "rename-folder",
+        label: "Rename",
+        icon: Pencil,
+        onSelect: () => beginRename(f.id, f.name),
+      },
+      ...(moveTargets.length > 0 ? [{
+        key: "move-folder",
+        label: "Move folder to",
+        icon: Folder,
+        separatorBefore: true,
+        submenuArrow: true,
+        submenuClassName: "w-48",
+        submenu: (closeMenu: () => void) => (
+          <div>
+            {moveTargets.map((target) => (
+              <button
+                key={target.id ?? "top-level"}
+                type="button"
+                onClick={() => {
+                  folders.moveFolder(f.id, target.id);
+                  closeMenu();
+                }}
+                className="flex min-h-9 w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-sm text-foreground transition-colors hover:bg-accent"
+                style={{ paddingLeft: 8 + target.depth * 12 }}
+              >
+                {target.id === null
+                  ? <X className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  : <Folder className="h-3.5 w-3.5 shrink-0 text-brand-icon" aria-hidden="true" />}
+                <span className="truncate">{target.name}</span>
+              </button>
+            ))}
+          </div>
+        ),
+      }] satisfies RowAction[] : []),
+      {
+        key: "delete-folder",
+        label: "Delete folder",
+        icon: Trash2,
+        destructive: true,
+        separatorBefore: true,
+        onSelect: () => folders.deleteFolder(f.id),
+      },
+    ];
 
     return (
       <div key={f.id} className="group/fold">
-        <div className="flex items-center gap-1.5 pr-2" style={{ paddingLeft: headPad }}>
-          {isRenaming ? (
-            <div className="flex-1 min-w-0">{nameInput()}</div>
-          ) : (
-            <>
+        <RowActionsContextMenu items={managementDisabled || isRenaming ? [] : folderActions}>
+          <div className="flex items-center gap-1.5 pr-2" style={{ paddingLeft: headPad }}>
+            {isRenaming ? (
+              <div className="flex-1 min-w-0">{nameInput()}</div>
+            ) : (
+              <>
               <button
                 onClick={() => folders.toggleCollapsed(f.id)}
                 className="flex min-w-0 flex-1 items-center gap-2.5 px-2.5 py-1.5 text-left text-sm font-normal text-sidebar-foreground transition-colors hover:text-foreground"
@@ -166,8 +220,15 @@ function FolderTreeInner<Row>(
                 <span className="truncate">{f.name}</span>
                 <span className="text-[10px] text-muted-foreground/50">{items.length + children.length}</span>
               </button>
-              {!managementDisabled ? <DropdownMenu modal={false}>
-                <DropdownMenuTrigger asChild>
+              {!managementDisabled ? (
+                <RowActionsDropdown
+                  items={folderActions}
+                  modal={false}
+                  side="right"
+                  align="end"
+                  ariaLabel={`${f.name} folder actions`}
+                  contentClassName="min-w-[160px]"
+                  trigger={(
                   <button
                     aria-label={`${f.name} folder actions`}
                     onClick={(e) => e.stopPropagation()}
@@ -175,54 +236,13 @@ function FolderTreeInner<Row>(
                   >
                     <MoreHorizontal className="w-3.5 h-3.5" />
                   </button>
-                </DropdownMenuTrigger>
-                {/* preventDefault stops the menu grabbing focus back off the
-                    inline input it is about to open. */}
-                <DropdownMenuContent
-                  align="end"
-                  side="right"
-                  className="min-w-[160px]"
-                  onCloseAutoFocus={(e) => e.preventDefault()}
-                >
-                  <DropdownMenuItem onClick={() => beginNew(undefined, f.id)}>
-                    <FolderPlus className="w-3.5 h-3.5 mr-2" />New subfolder
-                  </DropdownMenuItem>
-                  <DropdownMenuItem onClick={() => beginRename(f.id, f.name)}>
-                    <Pencil className="w-3.5 h-3.5 mr-2" />Rename
-                  </DropdownMenuItem>
-                  {(f.parentId || otherFolders.length > 0) && (
-                    <>
-                      <DropdownMenuSeparator />
-                      <div className="px-2 py-1 text-[11px] font-medium uppercase tracking-wider text-muted-foreground">Move folder to</div>
-                      {f.parentId && (
-                        <DropdownMenuItem onClick={() => folders.moveFolder(f.id, null)}>
-                          <X className="w-3.5 h-3.5 mr-2" />Top level
-                        </DropdownMenuItem>
-                      )}
-                      {otherFolders.map((o) => (
-                        <DropdownMenuItem
-                          key={o.id}
-                          onClick={() => folders.moveFolder(f.id, o.id)}
-                          style={{ paddingLeft: 8 + o.depth * 12 }}
-                        >
-                          <Folder className="w-3.5 h-3.5 mr-2 text-brand-icon shrink-0" />
-                          <span className="truncate flex-1">{o.name}</span>
-                        </DropdownMenuItem>
-                      ))}
-                    </>
                   )}
-                  <DropdownMenuSeparator />
-                  <DropdownMenuItem
-                    onClick={() => folders.deleteFolder(f.id)}
-                    className="text-destructive focus:text-destructive"
-                  >
-                    <Trash2 className="w-3.5 h-3.5 mr-2" />Delete folder
-                  </DropdownMenuItem>
-                </DropdownMenuContent>
-              </DropdownMenu> : null}
-            </>
-          )}
-        </div>
+                />
+              ) : null}
+              </>
+            )}
+          </div>
+        </RowActionsContextMenu>
         {!f.collapsed && (
           <div className="space-y-0.5">
             {isAddingSub && (
