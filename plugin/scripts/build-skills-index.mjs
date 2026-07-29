@@ -58,6 +58,7 @@ const RETIRED_UNIVERSAL = [
   "nano-pdf",                 // -> replaced by the pdf router and deterministic pdf-edit child (2026-07-17)
   "pitch-deck-writing",       // -> child behind the presentations router (2026-07-17)
   "context-search",           // -> search-router (advanced search routing and tuning, 2026-07-29)
+  "context-sources",          // -> child behind search-router (source-access management, 2026-07-29)
 ];
 
 // Retired ROLE skills -- names the plugin USED to bundle under

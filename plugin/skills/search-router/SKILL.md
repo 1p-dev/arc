@@ -1,6 +1,6 @@
 ---
 name: search-router
-description: "Advanced routing and tuning for `context_search`: deliberate query angles, date/type/provider/source filters, result-score interpretation and backend-capacity diagnosis. Load when a normal search needs adjustment or explanation; routine discovery is already covered by `nano-loop` and the tool result."
+description: "Advanced routing and tuning for `context_search`: deliberate query angles, filters, source-access changes, result-score interpretation and backend-capacity diagnosis. Load when a normal search needs adjustment or explanation; routine discovery is already covered by `nano-loop` and the tool result."
 metadata:
   openclaw:
     emoji: "🔍"
@@ -42,7 +42,7 @@ Use one `context_search` call per turn where possible. `query2` is the fast path
 | Need | Load |
 |---|---|
 | Full `context_search` reference and result shape | `easy-context-search` |
-| Project, Memory Space or Workspace source access | `context-sources` |
+| Inspect or change Project, Memory Space, Workspace or standalone Fold source access | `context-sources` |
 | Direct Fold administration or known-project operations | `fold-api` |
 | Full-text index health and indexing behaviour | `search-index` |
 | Invoke a flow found in search | `flowdown-invoke` |
