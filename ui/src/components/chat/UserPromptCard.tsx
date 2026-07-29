@@ -387,7 +387,6 @@ function TextFieldRenderer({
       onChange={(e) => onChange(e.target.value)}
       disabled={disabled}
       placeholder={field.placeholder ?? ""}
-      autoFocus
       className="h-9 text-sm"
     />
   );
