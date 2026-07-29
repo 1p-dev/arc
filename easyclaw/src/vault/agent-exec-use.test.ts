@@ -102,11 +102,16 @@ describe("agent exec vault-use bridge", () => {
   });
 
   it("finds deduplicated refs only in explicit easy-vault commands", () => {
+    const nativeItemId = "11111111-1111-4111-8111-111111111111";
     expect(
       findVaultCommandRefs(
         "easy-vault tool --password 'vault:{item-1}' --token=vault:{item-2} vault:{item-1}",
       ),
     ).toEqual(["item-1", "item-2"]);
+    const bareCommand = `easy-vault env SECRET='vault:${nativeItemId}' command`; // secret-scan-ok: synthetic Vault reference
+    expect(findVaultCommandRefs(bareCommand)).toEqual([nativeItemId]);
+    const malformedBareCommand = `easy-vault tool vault:${nativeItemId}-suffix`; // secret-scan-ok: synthetic Vault reference
+    expect(findVaultCommandRefs(malformedBareCommand)).toEqual([]);
     expect(findVaultCommandRefs("printf '%s' 'vault:{item-1}'")).toEqual([]);
   });
 

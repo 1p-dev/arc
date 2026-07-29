@@ -81,21 +81,33 @@ func TestHelperUseRejectsAnotherBinding(t *testing.T) {
 }
 
 func TestCommandReferenceDiscoveryAndReplacement(t *testing.T) {
+	bareItemID := "11111111-1111-4111-8111-111111111111"
 	arguments := []string{
 		"tool",
 		"--password=vault:{item-1}",
 		"vault:{item-2}",
 		"again:vault:{item-1}",
+		"--token=vault:" + bareItemID,
 	}
-	if got := commandVaultRefs(arguments[1:]); len(got) != 2 || got[0] != "item-1" || got[1] != "item-2" {
+	if got := commandVaultRefs(arguments[1:]); len(got) != 3 || got[0] != "item-1" || got[1] != "item-2" || got[2] != bareItemID {
 		t.Fatalf("references = %#v", got)
 	}
-	materials := map[string][]byte{"item-1": []byte("secret-one"), "item-2": []byte("secret-two")}
+	materials := map[string][]byte{
+		"item-1":   []byte("secret-one"),
+		"item-2":   []byte("secret-two"),
+		bareItemID: []byte("secret-three"),
+	}
 	if got, want := replaceCommandRefs(arguments[1], materials), "--password=secret-one"; got != want {
 		t.Fatalf("replacement = %q, want %q", got, want)
 	}
 	if got, want := replaceCommandRefs(arguments[2], materials), "secret-two"; got != want {
 		t.Fatalf("replacement = %q, want %q", got, want)
+	}
+	if got, want := replaceCommandRefs(arguments[4], materials), "--token=secret-three"; got != want {
+		t.Fatalf("replacement = %q, want %q", got, want)
+	}
+	if got := commandVaultRefs([]string{"vault:" + bareItemID + "-suffix"}); len(got) != 0 {
+		t.Fatalf("accepted a partial bare reference: %#v", got)
 	}
 }
 
@@ -114,9 +126,10 @@ func TestReadRefCapabilitiesClearsPreparedEnvironment(t *testing.T) {
 }
 
 func TestParseVaultFileCommand(t *testing.T) {
+	bareItemID := "11111111-1111-4111-8111-111111111111"
 	bindings, command, err := parseVaultFileCommand([]string{
 		"CLIENT_KEY=vault:{item-1}",
-		"CLIENT_CERT=vault:{item-2}",
+		"CLIENT_CERT=vault:" + bareItemID,
 		"--",
 		"client",
 		"--key",
@@ -126,7 +139,7 @@ func TestParseVaultFileCommand(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(bindings) != 2 || bindings[0].environment != "CLIENT_KEY" || bindings[0].itemID != "item-1" ||
-		bindings[1].environment != "CLIENT_CERT" || bindings[1].itemID != "item-2" {
+		bindings[1].environment != "CLIENT_CERT" || bindings[1].itemID != bareItemID {
 		t.Fatalf("bindings = %#v", bindings)
 	}
 	if len(command) != 3 || command[0] != "client" || command[2] != "$CLIENT_KEY" {

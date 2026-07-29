@@ -44,8 +44,16 @@ const (
 	maxCommandVaultRefs = 32
 )
 
-var vaultCommandRefPattern = regexp.MustCompile(`vault:\{([^{}\x00\r\n]{1,200})\}`)
+var vaultCommandRefPattern = regexp.MustCompile(
+	`vault:\{([^{}\x00\r\n]{1,200})\}|vault:([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})`,
+)
 var vaultFileEnvironmentPattern = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+
+type vaultCommandRefOccurrence struct {
+	start  int
+	end    int
+	itemID string
+}
 
 type vaultFileBinding struct {
 	environment string
@@ -146,15 +154,15 @@ func parseVaultFileCommand(arguments []string) ([]vaultFileBinding, []string, er
 	seenEnvironment := make(map[string]struct{}, separator)
 	for _, argument := range arguments[:separator] {
 		environment, reference, found := strings.Cut(argument, "=")
-		match := vaultCommandRefPattern.FindStringSubmatch(reference)
-		if !found || !vaultFileEnvironmentPattern.MatchString(environment) || len(match) != 2 || match[0] != reference {
+		itemID, validReference := exactVaultCommandRef(reference)
+		if !found || !vaultFileEnvironmentPattern.MatchString(environment) || !validReference {
 			return nil, nil, errFileBinding
 		}
 		if _, duplicate := seenEnvironment[environment]; duplicate {
 			return nil, nil, errFileBinding
 		}
 		seenEnvironment[environment] = struct{}{}
-		bindings = append(bindings, vaultFileBinding{environment: environment, itemID: match[1]})
+		bindings = append(bindings, vaultFileBinding{environment: environment, itemID: itemID})
 	}
 	command, err := runtimehelper.Parse(arguments[separator+1:])
 	if err != nil {
@@ -276,8 +284,8 @@ func commandVaultRefs(arguments []string) []string {
 	seen := make(map[string]struct{})
 	values := make([]string, 0)
 	for _, argument := range arguments {
-		for _, match := range vaultCommandRefPattern.FindAllStringSubmatch(argument, -1) {
-			itemID := match[1]
+		for _, occurrence := range vaultCommandRefOccurrences(argument) {
+			itemID := occurrence.itemID
 			if _, found := seen[itemID]; found {
 				continue
 			}
@@ -313,18 +321,68 @@ func validCommandItemID(value string) bool {
 	return value != "" && len(value) <= 200 && !strings.ContainsAny(value, "{}\r\n\x00")
 }
 
+func exactVaultCommandRef(reference string) (string, bool) {
+	occurrences := vaultCommandRefOccurrences(reference)
+	if len(occurrences) != 1 || occurrences[0].start != 0 || occurrences[0].end != len(reference) {
+		return "", false
+	}
+	return occurrences[0].itemID, true
+}
+
+func vaultCommandRefOccurrences(argument string) []vaultCommandRefOccurrence {
+	matches := vaultCommandRefPattern.FindAllStringSubmatchIndex(argument, -1)
+	occurrences := make([]vaultCommandRefOccurrence, 0, len(matches))
+	for _, match := range matches {
+		if len(match) != 6 {
+			continue
+		}
+		itemStart, itemEnd := match[2], match[3]
+		bare := false
+		if itemStart < 0 {
+			itemStart, itemEnd = match[4], match[5]
+			bare = true
+		}
+		if itemStart < 0 || itemEnd < itemStart {
+			continue
+		}
+		if bare && match[1] < len(argument) && isBareVaultRefContinuation(argument[match[1]]) {
+			continue
+		}
+		occurrences = append(occurrences, vaultCommandRefOccurrence{
+			start:  match[0],
+			end:    match[1],
+			itemID: argument[itemStart:itemEnd],
+		})
+	}
+	return occurrences
+}
+
+func isBareVaultRefContinuation(value byte) bool {
+	return value >= 'a' && value <= 'z' ||
+		value >= 'A' && value <= 'Z' ||
+		value >= '0' && value <= '9' ||
+		value == '-' || value == '_' || value == '{' || value == '}'
+}
+
 func replaceCommandRefs(argument string, materials map[string][]byte) string {
-	return vaultCommandRefPattern.ReplaceAllStringFunc(argument, func(reference string) string {
-		match := vaultCommandRefPattern.FindStringSubmatch(reference)
-		if len(match) != 2 {
-			return reference
+	occurrences := vaultCommandRefOccurrences(argument)
+	if len(occurrences) == 0 {
+		return argument
+	}
+	var resolved strings.Builder
+	resolved.Grow(len(argument))
+	last := 0
+	for _, occurrence := range occurrences {
+		resolved.WriteString(argument[last:occurrence.start])
+		if material, found := materials[occurrence.itemID]; found {
+			resolved.Write(material)
+		} else {
+			resolved.WriteString(argument[occurrence.start:occurrence.end])
 		}
-		material, found := materials[match[1]]
-		if !found {
-			return reference
-		}
-		return string(material)
-	})
+		last = occurrence.end
+	}
+	resolved.WriteString(argument[last:])
+	return resolved.String()
 }
 
 func runHelperUse(arguments []string) error {

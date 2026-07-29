@@ -100,13 +100,21 @@ let releaseHandler: AgentExecVaultReleaseHandler | undefined;
 
 const EASY_VAULT_COMMAND_PATTERN =
   /(?:^|[\s;&|()])['"]?(?:\/usr\/local\/bin\/)?easy-vault['"]?(?=$|[\s;&|()])/u;
-const VAULT_COMMAND_REF_PATTERN = /vault:\{([^{}\r\n]{1,200})\}/gu;
+const VAULT_COMMAND_REF_PATTERN =
+  /vault:\{([^{}\r\n]{1,200})\}|vault:([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/gu;
+
+function isBareVaultRefContinuation(value: string | undefined): boolean {
+  return value !== undefined && /[A-Za-z0-9_{}-]/u.test(value);
+}
 
 /** Find literal Vault reference occurrences without deciding which command owns them. */
 export function findVaultReferenceOccurrences(input: string): string[] {
   const refs: string[] = [];
   for (const match of input.matchAll(VAULT_COMMAND_REF_PATTERN)) {
-    const itemId = match[1]?.trim();
+    if (match[2] && isBareVaultRefContinuation(input[(match.index ?? 0) + match[0].length])) {
+      continue;
+    }
+    const itemId = (match[1] ?? match[2])?.trim();
     if (itemId && !itemId.includes("\u0000")) {
       refs.push(itemId);
     }
