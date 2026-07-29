@@ -28,6 +28,8 @@ export interface ChatFoldersState {
   pinnedOrder: string[];
   /** Project-scoped pinned section density. */
   pinnedMode: PinnedDisplayMode;
+  /** Whether the folder tree body is hidden below its persistent header. */
+  foldersHidden: boolean;
 }
 
 export interface ChatFolderStats {
@@ -52,6 +54,7 @@ const EMPTY: ChatFoldersState = {
   assign: {},
   pinnedOrder: [],
   pinnedMode: "default",
+  foldersHidden: false,
 };
 const PREFS_KEY = "chatFolders";
 const CHANGE_EVENT = "easy:chat-folders-changed";
@@ -327,7 +330,13 @@ function coerce(raw: unknown): ChatFoldersState {
   const pinnedMode = p.pinnedMode === "minimized" || p.pinnedMode === "expanded"
     ? p.pinnedMode
     : "default";
-  return { folders, assign, pinnedOrder, pinnedMode };
+  return {
+    folders,
+    assign,
+    pinnedOrder,
+    pinnedMode,
+    foldersHidden: p.foldersHidden === true,
+  };
 }
 
 function loadCache(user: string | undefined, projectId: string): ChatFoldersState {
@@ -368,6 +377,7 @@ export interface UseChatFolders extends ChatFoldersState {
   ) => void;
   setPinnedOrder: (sessionKeys: Iterable<string>) => void;
   setPinnedMode: (mode: PinnedDisplayMode) => void;
+  setFoldersHidden: (hidden: boolean) => void;
   folderOf: (sessionKey: string) => string | null;
 }
 
@@ -583,6 +593,14 @@ export function useChatFolders(user: string | undefined, projectId: string): Use
     [state, persist],
   );
 
+  const setFoldersHidden = useCallback(
+    (foldersHidden: boolean) => {
+      if (foldersHidden === state.foldersHidden) return;
+      persist({ ...state, foldersHidden });
+    },
+    [state, persist],
+  );
+
   const toggleCollapsed = useCallback(
     (id: string) => {
       persist({
@@ -635,6 +653,7 @@ export function useChatFolders(user: string | undefined, projectId: string): Use
     reorderFolder,
     setPinnedOrder,
     setPinnedMode,
+    setFoldersHidden,
     folderOf,
   };
 }

@@ -386,6 +386,26 @@ describe("useChatFolders", () => {
     expect(result.current.pinnedMode).toBe("minimized");
   });
 
+  it("remembers folder section visibility separately for each project", () => {
+    const gateway = new MockGatewayClient();
+    const { result, rerender } = renderHook(
+      ({ projectId }) => useChatFolders("tester", projectId),
+      {
+        initialProps: { projectId: "project-a" },
+        wrapper: wrapperFor(gateway),
+      },
+    );
+
+    expect(result.current.foldersHidden).toBe(false);
+    act(() => { result.current.setFoldersHidden(true); });
+    expect(result.current.foldersHidden).toBe(true);
+
+    rerender({ projectId: "project-b" });
+    expect(result.current.foldersHidden).toBe(false);
+    rerender({ projectId: "project-a" });
+    expect(result.current.foldersHidden).toBe(true);
+  });
+
   it("mirrors organisation changes between mounted surfaces in the same tab", () => {
     const gateway = new MockGatewayClient();
     const sidebar = renderFolders(gateway);
@@ -467,6 +487,7 @@ describe("useChatFolders", () => {
       assign: { "folder-chat": "work" },
       pinnedOrder: [],
       pinnedMode: "default",
+      foldersHidden: false,
       createFolder: vi.fn(() => null),
       renameFolder: vi.fn(),
       deleteFolder: vi.fn(),
@@ -477,6 +498,7 @@ describe("useChatFolders", () => {
       reorderFolder: vi.fn(),
       setPinnedOrder: vi.fn(),
       setPinnedMode: vi.fn(),
+      setFoldersHidden: vi.fn(),
       folderOf: vi.fn(() => "work"),
     };
 
@@ -502,6 +524,7 @@ describe("useChatFolders", () => {
       assign: {},
       pinnedOrder: [],
       pinnedMode: "default",
+      foldersHidden: false,
       createFolder: vi.fn(() => null),
       renameFolder: vi.fn(),
       deleteFolder: vi.fn(),
@@ -512,6 +535,7 @@ describe("useChatFolders", () => {
       reorderFolder: vi.fn(),
       setPinnedOrder: vi.fn(),
       setPinnedMode: vi.fn(),
+      setFoldersHidden: vi.fn(),
       folderOf: vi.fn(() => null),
     };
 
@@ -539,6 +563,7 @@ describe("useChatFolders", () => {
       assign: {},
       pinnedOrder: [],
       pinnedMode: "default",
+      foldersHidden: false,
       createFolder: vi.fn(() => null),
       renameFolder: vi.fn(),
       deleteFolder,
@@ -549,6 +574,7 @@ describe("useChatFolders", () => {
       reorderFolder: vi.fn(),
       setPinnedOrder: vi.fn(),
       setPinnedMode: vi.fn(),
+      setFoldersHidden: vi.fn(),
       folderOf: vi.fn(() => null),
     };
 
@@ -575,6 +601,7 @@ describe("useChatFolders", () => {
       assign: { "chat-one": "today" },
       pinnedOrder: [],
       pinnedMode: "default",
+      foldersHidden: false,
       createFolder: vi.fn(() => null),
       renameFolder: vi.fn(),
       deleteFolder: vi.fn(),
@@ -585,6 +612,7 @@ describe("useChatFolders", () => {
       reorderFolder: vi.fn(),
       setPinnedOrder: vi.fn(),
       setPinnedMode: vi.fn(),
+      setFoldersHidden: vi.fn(),
       folderOf: vi.fn(() => "today"),
     };
 
@@ -613,6 +641,7 @@ describe("useChatFolders", () => {
       assign: {},
       pinnedOrder: [],
       pinnedMode: "default",
+      foldersHidden: false,
       createFolder: vi.fn(() => null),
       renameFolder: vi.fn(),
       deleteFolder: vi.fn(),
@@ -623,6 +652,7 @@ describe("useChatFolders", () => {
       reorderFolder,
       setPinnedOrder: vi.fn(),
       setPinnedMode: vi.fn(),
+      setFoldersHidden: vi.fn(),
       folderOf: vi.fn(() => null),
     };
     const dataTransfer = {
@@ -662,6 +692,7 @@ describe("useChatFolders", () => {
       assign: {},
       pinnedOrder: [],
       pinnedMode: "default",
+      foldersHidden: false,
       createFolder: vi.fn(() => null),
       renameFolder: vi.fn(),
       deleteFolder: vi.fn(),
@@ -672,6 +703,7 @@ describe("useChatFolders", () => {
       reorderFolder,
       setPinnedOrder: vi.fn(),
       setPinnedMode: vi.fn(),
+      setFoldersHidden: vi.fn(),
       folderOf: vi.fn(() => null),
     };
     const dataTransfer = {
@@ -711,6 +743,7 @@ describe("useChatFolders", () => {
       assign: {},
       pinnedOrder: [],
       pinnedMode: "default",
+      foldersHidden: false,
       createFolder: vi.fn(() => null),
       renameFolder: vi.fn(),
       deleteFolder: vi.fn(),
@@ -721,6 +754,7 @@ describe("useChatFolders", () => {
       reorderFolder: vi.fn(),
       setPinnedOrder: vi.fn(),
       setPinnedMode: vi.fn(),
+      setFoldersHidden: vi.fn(),
       folderOf: vi.fn(() => null),
     };
     const dataTransfer = {
@@ -756,6 +790,7 @@ describe("useChatFolders", () => {
       assign: {},
       pinnedOrder: [],
       pinnedMode: "default",
+      foldersHidden: false,
       createFolder: vi.fn(() => null),
       renameFolder: vi.fn(),
       deleteFolder: vi.fn(),
@@ -766,6 +801,7 @@ describe("useChatFolders", () => {
       reorderFolder: vi.fn(),
       setPinnedOrder: vi.fn(),
       setPinnedMode: vi.fn(),
+      setFoldersHidden: vi.fn(),
       folderOf: vi.fn(() => null),
     };
 
@@ -797,6 +833,7 @@ describe("useChatFolders", () => {
       assign: {},
       pinnedOrder: [],
       pinnedMode: "default",
+      foldersHidden: false,
       createFolder: vi.fn(),
       renameFolder: vi.fn(),
       deleteFolder: vi.fn(),
@@ -807,6 +844,7 @@ describe("useChatFolders", () => {
       reorderFolder: vi.fn(),
       setPinnedOrder: vi.fn(),
       setPinnedMode: vi.fn(),
+      setFoldersHidden: vi.fn(),
       folderOf: vi.fn(() => null),
     };
 

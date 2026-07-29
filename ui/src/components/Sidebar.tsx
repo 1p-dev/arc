@@ -1102,6 +1102,14 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
   // project. There is deliberately no all-projects folder scope.
   const folders = useChatFolders(chatFolderSettings.userName, selectedProjectId);
   const folderTreeRef = useRef<FolderTreeHandle>(null);
+  const beginNewFolder = () => {
+    if (!folders.foldersHidden) {
+      folderTreeRef.current?.beginNew();
+      return;
+    }
+    folders.setFoldersHidden(false);
+    requestAnimationFrame(() => folderTreeRef.current?.beginNew());
+  };
   const [unreadOnly, setUnreadOnly] = useState(false);
   const sidebarAgents = useMemo(() => filterSessionBrowsableAgents(agents), [agents]);
 
@@ -1136,10 +1144,12 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
   const agentScope = resolveSidebarAgentScope(sidebarAgents, requestedAgentId, agentsReady);
   const projectSelectedAgentId = agentScope.agentId;
   const folderPrefetchIds = useMemo(
-    () => orderedFolderRows(folders.folders)
-      .slice(0, 10)
-      .map(({ folder }) => folder.id),
-    [folders.folders],
+    () => folders.foldersHidden
+      ? []
+      : orderedFolderRows(folders.folders)
+        .slice(0, 10)
+        .map(({ folder }) => folder.id),
+    [folders.folders, folders.foldersHidden],
   );
   const folderIdsKey = useMemo(
     () => folders.folders.map((folder) => folder.id).join("\u0000"),
@@ -1367,9 +1377,11 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
       ? "hidden"
       : "show";
   const visibleFolderSessions = useMemo(
-    () => visibleFolderIds(folders.folders)
-      .flatMap((folderId) => rowsByFolder.get(folderId) ?? []),
-    [folders.folders, rowsByFolder],
+    () => folders.foldersHidden
+      ? []
+      : visibleFolderIds(folders.folders)
+        .flatMap((folderId) => rowsByFolder.get(folderId) ?? []),
+    [folders.folders, folders.foldersHidden, rowsByFolder],
   );
   // Visual order: pins, then folders, then the day groups. Foldered rows must
   // stay in here or multi-select and range selection would skip them. Only
@@ -2225,7 +2237,15 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
   // Re-evaluate when the list content changes (headers move without a scroll).
   useEffect(() => {
     updateHeaderPushFade();
-  }, [updateHeaderPushFade, groups, visiblePins, pickingAgent, selectionMode]);
+  }, [
+    updateHeaderPushFade,
+    groups,
+    visibleFolderSessions,
+    visiblePins,
+    folders.foldersHidden,
+    pickingAgent,
+    selectionMode,
+  ]);
 
   if (initialLoading) {
     // Keep the nav (topContent) visible while the first chat fetch is in
@@ -2858,36 +2878,52 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
               key: "new-folder",
               label: "New folder",
               icon: Folder,
-              onSelect: () => folderTreeRef.current?.beginNew(),
+              onSelect: beginNewFolder,
             }]}
           >
-            <div className="flex items-center gap-2 px-2 pt-2 pb-0.5">
+            <div
+              data-push-header
+              className={`sticky ${selectionMode ? "top-11" : "top-0"} z-10 flex items-center gap-2 px-2 pt-2 pb-0.5 bg-sidebar [&>*]:opacity-[var(--push-fade,1)]`}
+            >
               <span className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
                 Folders
               </span>
               <div className="h-px flex-1 bg-sidebar-border" aria-hidden="true" />
+              <button
+                type="button"
+                aria-expanded={!folders.foldersHidden}
+                onClick={() => folders.setFoldersHidden(!folders.foldersHidden)}
+                className="flex items-center gap-0.5 text-[11px] font-normal text-muted-foreground/50 whitespace-nowrap hover:text-foreground transition-colors"
+              >
+                {folders.foldersHidden ? "all" : "hidden"}
+                {folders.foldersHidden
+                  ? <ChevronDown className="w-3 h-3" aria-hidden="true" />
+                  : <ChevronUp className="w-3 h-3" aria-hidden="true" />}
+              </button>
             </div>
           </RowActionsContextMenu>
-          <FolderTree
-            ref={folderTreeRef}
-            folders={folders}
-            rowsByFolder={rowsByFolder}
-            renderChatRow={renderChatRow}
-            folderStats={folderStats}
-            folderPages={folderPageStatus}
-            onFolderVisible={ensureFolder}
-            onLoadMore={loadMoreFolder}
-            renderUnreadBadge={(count) => <UnreadCountBadge count={count} />}
-            draggedChatKeys={draggedChatKeys}
-            activeFolderId={activeFolderId}
-            onDropChats={(chatKeys, folderId) => {
-              folders.assignChats(chatKeys, folderId);
-              void unpinChats(chatKeys);
-              setDraggedChatKeys([]);
-              if (selectionMode) clearSelection();
-            }}
-            managementDisabled={selectionMode}
-          />
+          {!folders.foldersHidden ? (
+            <FolderTree
+              ref={folderTreeRef}
+              folders={folders}
+              rowsByFolder={rowsByFolder}
+              renderChatRow={renderChatRow}
+              folderStats={folderStats}
+              folderPages={folderPageStatus}
+              onFolderVisible={ensureFolder}
+              onLoadMore={loadMoreFolder}
+              renderUnreadBadge={(count) => <UnreadCountBadge count={count} />}
+              draggedChatKeys={draggedChatKeys}
+              activeFolderId={activeFolderId}
+              onDropChats={(chatKeys, folderId) => {
+                folders.assignChats(chatKeys, folderId);
+                void unpinChats(chatKeys);
+                setDraggedChatKeys([]);
+                if (selectionMode) clearSelection();
+              }}
+              managementDisabled={selectionMode}
+            />
+          ) : null}
         </>
       ) : null}
       {/* Recent chats grouped by day. While a cold scope's first fetch is in
