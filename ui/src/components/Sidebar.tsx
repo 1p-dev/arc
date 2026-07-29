@@ -13,7 +13,7 @@ import {
 import { NavLink, useLocation, useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import { OverlayScrollbar } from "@/components/OverlayScrollbar";
-import { Activity, Archive, BarChart3, Bell, Bot, Brain, Briefcase, Bug, Check, CheckSquare, ChevronDown, ChevronLeft, ChevronRight, Clock, Contact, Cpu, FileKey2, FileText, FlaskConical, Folder, FolderInput, FolderOpen, GitFork, HardDrive, HelpCircle, Home, KeyRound, LayoutGrid, Loader2, LogOut, Menu, MessageCircle, MessageSquare, MonitorSmartphone, MoonStar, MoreHorizontal, PanelLeft, Pencil, Pin, PlugZap, Search, Server, Settings, Sparkles, SquarePen, Trash2, Users, Webhook, Workflow, Wrench, X, Phone, Zap } from "lucide-react";
+import { Activity, Archive, ArrowDown, ArrowUp, BarChart3, Bell, Bot, Brain, Briefcase, Bug, Check, CheckSquare, ChevronDown, ChevronLeft, ChevronRight, Clock, Contact, Cpu, FileKey2, FileText, FlaskConical, Folder, FolderInput, FolderOpen, GitFork, HardDrive, HelpCircle, Home, KeyRound, LayoutGrid, Loader2, LogOut, Menu, MessageCircle, MessageSquare, MonitorSmartphone, MoonStar, MoreHorizontal, PanelLeft, Pencil, Pin, PlugZap, Search, Server, Settings, Sparkles, SquarePen, Trash2, Users, Webhook, Workflow, Wrench, X, Phone, Zap } from "lucide-react";
 import { useActiveFlowRunCount } from "@/hooks/useFlowRuns";
 import { useActiveSessionKeys } from "@/hooks/useActiveSessionKeys";
 import { useDevMode } from "@/contexts/DevModeContext";
@@ -72,6 +72,8 @@ import {
 import { SidebarChatDropZone } from "@/components/sidebar/SidebarChatDropZone";
 import {
   aggregateFolderStats,
+  moveKeysAroundTarget,
+  orderRowsByKeys,
   orderedFolderRows,
   useChatFolders,
   visibleFolderIds,
@@ -1099,6 +1101,13 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
   const [selectedKeys, setSelectedKeys] = useState<Set<string>>(new Set());
   const [selectionBusyAction, setSelectionBusyAction] = useState<SidebarSelectionBusyAction>(null);
   const [draggedChatKeys, setDraggedChatKeys] = useState<string[]>([]);
+  const [pinnedDropTarget, setPinnedDropTarget] = useState<{
+    key: string;
+    position: "before" | "after";
+  } | null>(null);
+  useEffect(() => {
+    if (draggedChatKeys.length === 0) setPinnedDropTarget(null);
+  }, [draggedChatKeys.length]);
   const [deleteSelectionOpen, setDeleteSelectionOpen] = useState(false);
   const [deleteProgress, setDeleteProgress] = useState<SidebarDeleteProgress | null>(null);
   const {
@@ -1268,8 +1277,15 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
   const pinnedSessions = useMemo(() => {
     const fromServer = serverPinnedSessions.filter((s) => !optimisticUnpins.has(s.key));
     const extra = sessions.filter((s) => optimisticPins.has(s.key) && !pinnedKeys.has(s.key));
-    return [...fromServer, ...extra];
-  }, [serverPinnedSessions, sessions, optimisticPins, optimisticUnpins, pinnedKeys]);
+    return orderRowsByKeys([...fromServer, ...extra], folders.pinnedOrder);
+  }, [
+    serverPinnedSessions,
+    sessions,
+    optimisticPins,
+    optimisticUnpins,
+    pinnedKeys,
+    folders.pinnedOrder,
+  ]);
 
   // Clear optimistic state once server catches up
   useEffect(() => {
@@ -1307,6 +1323,13 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
     [unpinnedSessions, folders],
   );
   const groups = useMemo(() => groupByDay(unfiledSessions), [unfiledSessions]);
+  const activeFolderId = useMemo(() => {
+    if (!activeKey) return null;
+    const assignedSessionKey = Object.keys(folders.assign).find(
+      (sessionKey) => sessionKey.toLowerCase() === activeKey,
+    );
+    return assignedSessionKey ? folders.folderOf(assignedSessionKey) : null;
+  }, [activeKey, folders]);
 
   const [pinsExpanded, setPinsExpanded] = useState(false);
   const visiblePins = pinnedSessions.slice(0, pinsExpanded ? PINS_EXPANDED : PINS_COLLAPSED);
@@ -1584,6 +1607,11 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
   ]);
 
   const handlePin = (key: string) => {
+    folders.setPinnedOrder([
+      key,
+      ...pinnedSessions.map((session) => session.key),
+      ...folders.pinnedOrder,
+    ]);
     void pinChats([key]);
   };
 
@@ -2258,6 +2286,47 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
       />
     ),
   });
+  const movePinnedChat = (
+    sessionKey: string,
+    targetKey: string,
+    position: "before" | "after",
+  ) => {
+    folders.setPinnedOrder(moveKeysAroundTarget(
+      folders.pinnedOrder,
+      pinnedSessions.map((session) => session.key),
+      [sessionKey],
+      targetKey,
+      position,
+    ));
+  };
+  const pinnedPositionActions = (sessionKey: string): RowAction[] => {
+    const index = pinnedSessions.findIndex((session) => session.key === sessionKey);
+    return [
+      {
+        key: "move-pinned-up",
+        label: "Move up",
+        icon: ArrowUp,
+        separatorBefore: true,
+        disabled: index <= 0,
+        onSelect: () => movePinnedChat(
+          sessionKey,
+          pinnedSessions[index - 1].key,
+          "before",
+        ),
+      },
+      {
+        key: "move-pinned-down",
+        label: "Move down",
+        icon: ArrowDown,
+        disabled: index < 0 || index >= pinnedSessions.length - 1,
+        onSelect: () => movePinnedChat(
+          sessionKey,
+          pinnedSessions[index + 1].key,
+          "after",
+        ),
+      },
+    ];
+  };
   const canDragChat = (sessionKey: string, isSelected: boolean) => (
     !busyKeys.has(sessionKey)
     && selectionBusyAction === null
@@ -2275,6 +2344,7 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
       return;
     }
     setDraggedChatKeys(chatKeys);
+    setPinnedDropTarget(null);
     event.dataTransfer.effectAllowed = "move";
     event.dataTransfer.setData(
       "application/x-easy-sidebar-chat",
@@ -2521,8 +2591,14 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
           disabled={selectionBusyAction !== null}
           contents
           onDropChats={(chatKeys) => {
+            folders.setPinnedOrder([
+              ...chatKeys,
+              ...pinnedSessions.map((session) => session.key),
+              ...folders.pinnedOrder,
+            ]);
             void pinChats(chatKeys);
             setDraggedChatKeys([]);
+            setPinnedDropTarget(null);
             if (selectionMode) clearSelection();
           }}
         >
@@ -2556,6 +2632,9 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
               const isRunning = activeKeyLookup.has(s.key.toLowerCase());
               const isSelected = selectedKeys.has(s.key);
               const selectionDisabled = protectedSession || isRunning;
+              const pinnedOrderPosition = pinnedDropTarget?.key === s.key
+                ? pinnedDropTarget.position
+                : null;
               if (rename.editingKey === s.key) {
                 return (
                   <div key={s.key} className="px-3 py-1.5">
@@ -2576,7 +2655,11 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
                 : sessionRowActions(
                     true,
                     (a) => onMenuAction(a, s.key, true, title),
-                    [folderActionFor(s), projectActionFor(s, isRunning)],
+                    [
+                      ...pinnedPositionActions(s.key),
+                      folderActionFor(s),
+                      projectActionFor(s, isRunning),
+                    ],
                   );
               const contextActions = selectionMode
                 ? (isSelected ? selectionActions : [])
@@ -2592,7 +2675,52 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
                 <div
                   draggable={canDragChat(s.key, isSelected)}
                   onDragStart={(event) => beginChatDrag(event, s.key, title, isSelected)}
-                  onDragEnd={() => setDraggedChatKeys([])}
+                  onDragOver={(event) => {
+                    if (
+                      draggedChatKeys.length === 0
+                      || draggedChatKeys.includes(s.key)
+                    ) return;
+                    event.preventDefault();
+                    event.stopPropagation();
+                    const rect = event.currentTarget.getBoundingClientRect();
+                    const position = event.clientY < rect.top + rect.height / 2
+                      ? "before"
+                      : "after";
+                    event.dataTransfer.dropEffect = "move";
+                    setPinnedDropTarget({ key: s.key, position });
+                  }}
+                  onDragLeave={(event) => {
+                    if (event.currentTarget.contains(event.relatedTarget as Node | null)) return;
+                    setPinnedDropTarget((current) => current?.key === s.key ? null : current);
+                  }}
+                  onDrop={(event) => {
+                    if (
+                      draggedChatKeys.length === 0
+                      || draggedChatKeys.includes(s.key)
+                    ) return;
+                    event.preventDefault();
+                    event.stopPropagation();
+                    const rect = event.currentTarget.getBoundingClientRect();
+                    const position = event.clientY < rect.top + rect.height / 2
+                      ? "before"
+                      : "after";
+                    folders.setPinnedOrder(moveKeysAroundTarget(
+                      folders.pinnedOrder,
+                      pinnedSessions.map((session) => session.key),
+                      draggedChatKeys,
+                      s.key,
+                      position,
+                    ));
+                    void pinChats(draggedChatKeys);
+                    setDraggedChatKeys([]);
+                    setPinnedDropTarget(null);
+                    if (selectionMode) clearSelection();
+                  }}
+                  onDragEnd={() => {
+                    setDraggedChatKeys([]);
+                    setPinnedDropTarget(null);
+                  }}
+                  data-pinned-order-target={pinnedOrderPosition ?? undefined}
                   className={`group relative flex items-stretch rounded-l-full ${SIDEBAR_SELECTION_TRANSITION} ${
                   selectionMode
                     ? selectionDisabled
@@ -2605,6 +2733,14 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
                       : "hover:bg-sidebar-accent has-[[data-state=open]]:bg-sidebar-accent data-[state=open]:bg-sidebar-accent"
                 } ${draggedChatKeys.includes(s.key) ? "select-none opacity-70" : ""}`}
                 >
+                  {pinnedOrderPosition ? (
+                    <span
+                      aria-hidden="true"
+                      className={`pointer-events-none absolute left-2 right-2 z-10 h-0.5 rounded-full bg-primary ${
+                        pinnedOrderPosition === "before" ? "top-0" : "bottom-0"
+                      }`}
+                    />
+                  ) : null}
                   <SidebarChatSelectButton
                     title={title}
                     selectionMode={selectionMode}
@@ -2709,6 +2845,7 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
             onLoadMore={loadMoreFolder}
             renderUnreadBadge={(count) => <UnreadCountBadge count={count} />}
             draggedChatKeys={draggedChatKeys}
+            activeFolderId={activeFolderId}
             onDropChats={(chatKeys, folderId) => {
               folders.assignChats(chatKeys, folderId);
               void unpinChats(chatKeys);

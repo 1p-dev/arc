@@ -6,6 +6,9 @@ import { FolderTree } from "@/components/sidebar/FolderTree";
 import { GatewayContext } from "@/gateway/store";
 import {
   aggregateFolderStats,
+  moveKeysAroundTarget,
+  orderRowsByKeys,
+  reorderFolders,
   useChatFolders,
   visibleFolderIds,
   type UseChatFolders,
@@ -236,6 +239,46 @@ describe("useChatFolders", () => {
     expect(result.current.folders.find((f) => f.id === b)?.parentId ?? null).toBeNull();
   });
 
+  it("reorders folders around visible rows without detaching their children", () => {
+    const folders = [
+      { id: "one", name: "One", parentId: null },
+      { id: "child", name: "Child", parentId: "one" },
+      { id: "two", name: "Two", parentId: null },
+    ];
+
+    const reordered = reorderFolders(folders, "one", "two", "after");
+
+    expect(reordered.map((folder) => folder.id)).toEqual(["child", "two", "one"]);
+    expect(reordered.find((folder) => folder.id === "child")?.parentId).toBe("one");
+    expect(reordered.find((folder) => folder.id === "one")?.parentId).toBeNull();
+  });
+
+  it("reparents a folder beside a nested target but rejects descendant cycles", () => {
+    const folders = [
+      { id: "parent", name: "Parent", parentId: null },
+      { id: "child", name: "Child", parentId: "parent" },
+      { id: "other", name: "Other", parentId: null },
+    ];
+
+    const nested = reorderFolders(folders, "other", "child", "before");
+    expect(nested.find((folder) => folder.id === "other")?.parentId).toBe("parent");
+    expect(reorderFolders(folders, "parent", "child", "after")).toBe(folders);
+  });
+
+  it("orders pinned rows from preferences and preserves hidden filtered keys when moving", () => {
+    const rows = [{ key: "b" }, { key: "a" }, { key: "new" }];
+    expect(orderRowsByKeys(rows, ["a", "hidden", "b"]).map((row) => row.key))
+      .toEqual(["a", "b", "new"]);
+
+    expect(moveKeysAroundTarget(
+      ["a", "hidden", "b", "c"],
+      ["a", "b", "c"],
+      ["c"],
+      "a",
+      "before",
+    )).toEqual(["c", "a", "hidden", "b"]);
+  });
+
   it("keeps names unique with numeric suffixes on create and rename", () => {
     const { result } = renderFolders();
     let ideas: string | null = null;
@@ -293,6 +336,22 @@ describe("useChatFolders", () => {
       "ui.prefs.set",
       { prefs: { "chatFolders:project-b": expect.anything() } },
     );
+  });
+
+  it("mirrors organisation changes between mounted surfaces in the same tab", () => {
+    const gateway = new MockGatewayClient();
+    const sidebar = renderFolders(gateway);
+    const chatHeader = renderFolders(gateway);
+
+    act(() => {
+      sidebar.result.current.createFolder("Shared");
+    });
+    expect(chatHeader.result.current.folders.map((folder) => folder.name)).toEqual(["Shared"]);
+
+    act(() => {
+      chatHeader.result.current.setPinnedOrder(["chat-one", "chat-two"]);
+    });
+    expect(sidebar.result.current.pinnedOrder).toEqual(["chat-one", "chat-two"]);
   });
 
   it("adopts the server copy on connect and does not clobber a pending local change", async () => {
@@ -358,6 +417,7 @@ describe("useChatFolders", () => {
     const folders: UseChatFolders = {
       folders: [{ id: "work", name: "Work", parentId: null }],
       assign: { "folder-chat": "work" },
+      pinnedOrder: [],
       createFolder: vi.fn(() => null),
       renameFolder: vi.fn(),
       deleteFolder: vi.fn(),
@@ -365,6 +425,8 @@ describe("useChatFolders", () => {
       assignChat: vi.fn(),
       assignChats: vi.fn(),
       moveFolder: vi.fn(),
+      reorderFolder: vi.fn(),
+      setPinnedOrder: vi.fn(),
       folderOf: vi.fn(() => "work"),
     };
 
@@ -388,6 +450,7 @@ describe("useChatFolders", () => {
     const folders: UseChatFolders = {
       folders: [{ id: "work", name: "Work", parentId: null, collapsed: true }],
       assign: {},
+      pinnedOrder: [],
       createFolder: vi.fn(() => null),
       renameFolder: vi.fn(),
       deleteFolder: vi.fn(),
@@ -395,6 +458,8 @@ describe("useChatFolders", () => {
       assignChat: vi.fn(),
       assignChats: vi.fn(),
       moveFolder: vi.fn(),
+      reorderFolder: vi.fn(),
+      setPinnedOrder: vi.fn(),
       folderOf: vi.fn(() => null),
     };
 
@@ -420,6 +485,7 @@ describe("useChatFolders", () => {
     const folders: UseChatFolders = {
       folders: [{ id: "work", name: "Work", parentId: null }],
       assign: {},
+      pinnedOrder: [],
       createFolder: vi.fn(() => null),
       renameFolder: vi.fn(),
       deleteFolder,
@@ -427,6 +493,8 @@ describe("useChatFolders", () => {
       assignChat: vi.fn(),
       assignChats: vi.fn(),
       moveFolder: vi.fn(),
+      reorderFolder: vi.fn(),
+      setPinnedOrder: vi.fn(),
       folderOf: vi.fn(() => null),
     };
 
@@ -444,11 +512,91 @@ describe("useChatFolders", () => {
     expect(deleteFolder).toHaveBeenCalledWith("work");
   });
 
+  it("marks only the collapsed folder hiding the active chat", () => {
+    const folders: UseChatFolders = {
+      folders: [
+        { id: "work", name: "Work", parentId: null },
+        { id: "today", name: "Today", parentId: "work", collapsed: true },
+      ],
+      assign: { "chat-one": "today" },
+      pinnedOrder: [],
+      createFolder: vi.fn(() => null),
+      renameFolder: vi.fn(),
+      deleteFolder: vi.fn(),
+      toggleCollapsed: vi.fn(),
+      assignChat: vi.fn(),
+      assignChats: vi.fn(),
+      moveFolder: vi.fn(),
+      reorderFolder: vi.fn(),
+      setPinnedOrder: vi.fn(),
+      folderOf: vi.fn(() => "today"),
+    };
+
+    const { container } = render(
+      <FolderTree
+        folders={folders}
+        rowsByFolder={new Map()}
+        renderChatRow={() => null}
+        activeFolderId="today"
+      />,
+    );
+
+    expect(container.querySelector("[data-folder-id='work']")).not.toHaveClass("bg-sidebar-primary");
+    expect(container.querySelector("[data-folder-id='today']")).toHaveClass("bg-sidebar-primary");
+    expect(screen.getByText("Work").closest("button")).toHaveClass("text-sidebar-foreground");
+    expect(screen.getByText("Today").closest("button")).toHaveClass("text-sidebar-primary-foreground");
+  });
+
+  it("drags a folder row after another folder without treating it as a chat drop", () => {
+    const reorderFolder = vi.fn();
+    const folders: UseChatFolders = {
+      folders: [
+        { id: "one", name: "One", parentId: null },
+        { id: "two", name: "Two", parentId: null },
+      ],
+      assign: {},
+      pinnedOrder: [],
+      createFolder: vi.fn(() => null),
+      renameFolder: vi.fn(),
+      deleteFolder: vi.fn(),
+      toggleCollapsed: vi.fn(),
+      assignChat: vi.fn(),
+      assignChats: vi.fn(),
+      moveFolder: vi.fn(),
+      reorderFolder,
+      setPinnedOrder: vi.fn(),
+      folderOf: vi.fn(() => null),
+    };
+    const dataTransfer = {
+      dropEffect: "none",
+      effectAllowed: "none",
+      setData: vi.fn(),
+    };
+
+    const { container } = render(
+      <FolderTree
+        folders={folders}
+        rowsByFolder={new Map()}
+        renderChatRow={() => null}
+      />,
+    );
+    const one = container.querySelector<HTMLElement>("[data-folder-id='one']");
+    const two = container.querySelector<HTMLElement>("[data-folder-id='two']");
+
+    fireEvent.dragStart(one as HTMLElement, { dataTransfer });
+    fireEvent.dragOver(two as HTMLElement, { clientY: 1, dataTransfer });
+    expect(two).toHaveAttribute("data-folder-order-target", "after");
+    fireEvent.drop(two as HTMLElement, { clientY: 1, dataTransfer });
+
+    expect(reorderFolder).toHaveBeenCalledWith("one", "two", "after");
+  });
+
   it("moves a dragged selection into a folder while management is disabled", () => {
     const assignChats = vi.fn();
     const folders: UseChatFolders = {
       folders: [{ id: "work", name: "Work", parentId: null }],
       assign: {},
+      pinnedOrder: [],
       createFolder: vi.fn(() => null),
       renameFolder: vi.fn(),
       deleteFolder: vi.fn(),
@@ -456,6 +604,8 @@ describe("useChatFolders", () => {
       assignChat: vi.fn(),
       assignChats,
       moveFolder: vi.fn(),
+      reorderFolder: vi.fn(),
+      setPinnedOrder: vi.fn(),
       folderOf: vi.fn(() => null),
     };
 
@@ -485,6 +635,7 @@ describe("useChatFolders", () => {
     const folders: UseChatFolders = {
       folders: [{ id: "work", name: "Work", parentId: null }],
       assign: {},
+      pinnedOrder: [],
       createFolder: vi.fn(),
       renameFolder: vi.fn(),
       deleteFolder: vi.fn(),
@@ -492,6 +643,8 @@ describe("useChatFolders", () => {
       assignChat: vi.fn(),
       assignChats,
       moveFolder: vi.fn(),
+      reorderFolder: vi.fn(),
+      setPinnedOrder: vi.fn(),
       folderOf: vi.fn(() => null),
     };
 

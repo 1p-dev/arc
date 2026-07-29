@@ -1,5 +1,5 @@
 import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState, type ReactNode } from "react";
-import { ChevronRight, Folder, FolderPlus, Loader2, MoreHorizontal, Pencil, Trash2, X } from "lucide-react";
+import { ArrowDown, ArrowUp, ChevronRight, Folder, FolderPlus, Loader2, MoreHorizontal, Pencil, Trash2, X } from "lucide-react";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import {
   RowActionsContextMenu,
@@ -10,6 +10,7 @@ import {
   groupFoldersByParent,
   MAX_FOLDER_NAME_LENGTH,
   orderedFolderRows,
+  reorderFolders,
   subtreeIds,
   type ChatFolder,
   type ChatFolderStats,
@@ -36,6 +37,8 @@ export interface FolderTreeProps<Row> {
   /** Session keys currently being dragged from sidebar chat rows. */
   draggedChatKeys?: readonly string[];
   onDropChats?: (chatKeys: readonly string[], folderId: string) => void;
+  /** Folder containing the currently open chat. */
+  activeFolderId?: string | null;
   /** Exact subtree counts, calculated independently of loaded chat pages. */
   folderStats?: Readonly<Record<string, ChatFolderStats>>;
   folderPages?: Readonly<Record<string, FolderPageStatus>>;
@@ -57,6 +60,7 @@ type FolderDraft =
   | { mode: "rename"; id: string; value: string };
 
 const SETTLE_MS = 250;
+const FOLDER_DRAG_TYPE = "application/x-easy-sidebar-folder";
 
 function FolderPageTrigger({
   loading,
@@ -109,6 +113,7 @@ function FolderTreeInner<Row>(
     renderChatRow,
     draggedChatKeys = [],
     onDropChats,
+    activeFolderId = null,
     folderStats = {},
     folderPages = {},
     onFolderVisible,
@@ -120,6 +125,11 @@ function FolderTreeInner<Row>(
 ) {
   const [draft, setDraft] = useState<FolderDraft | null>(null);
   const [dropTargetId, setDropTargetId] = useState<string | null>(null);
+  const [draggedFolderId, setDraggedFolderId] = useState<string | null>(null);
+  const [folderDropTarget, setFolderDropTarget] = useState<{
+    id: string;
+    position: "before" | "after";
+  } | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   // Enter commits then unmounts the input, whose blur fires a second commit.
   // createFolder is not idempotent, so guard the double-fire.
@@ -187,6 +197,16 @@ function FolderTreeInner<Row>(
     [folders.folders],
   );
   const rootFolders = byParent.get(null) ?? [];
+  const activeFolderIds = useMemo(() => {
+    const selected = new Set<string>();
+    const byId = new Map(folders.folders.map((folder) => [folder.id, folder]));
+    let currentId = activeFolderId;
+    while (currentId && !selected.has(currentId)) {
+      selected.add(currentId);
+      currentId = byId.get(currentId)?.parentId ?? null;
+    }
+    return selected;
+  }, [activeFolderId, folders.folders]);
 
   // Pre-order flat list with depth, so "Move folder to" shows nesting.
   const ordered = useMemo(
@@ -234,6 +254,8 @@ function FolderTreeInner<Row>(
     // Hide move targets that would cycle (the hook rejects them too).
     const forbidden = subtreeIds(folders.folders, f.id);
     const otherFolders = ordered.filter((o) => !forbidden.has(o.id));
+    const siblings = [...byParent.values()].find((group) => group.some((folder) => folder.id === f.id)) ?? [];
+    const siblingIndex = siblings.findIndex((folder) => folder.id === f.id);
     const moveTargets: Array<{ id: string | null; name: string; depth: number }> = [
       ...(f.parentId ? [{ id: null, name: "Top level", depth: 0 }] : []),
       ...otherFolders.filter((folder) => folder.id !== f.parentId),
@@ -250,6 +272,29 @@ function FolderTreeInner<Row>(
         label: "Rename",
         icon: Pencil,
         onSelect: () => beginRename(f.id, f.name),
+      },
+      {
+        key: "move-folder-up",
+        label: "Move up",
+        icon: ArrowUp,
+        separatorBefore: true,
+        disabled: siblingIndex <= 0,
+        onSelect: () => folders.reorderFolder(
+          f.id,
+          siblings[siblingIndex - 1].id,
+          "before",
+        ),
+      },
+      {
+        key: "move-folder-down",
+        label: "Move down",
+        icon: ArrowDown,
+        disabled: siblingIndex < 0 || siblingIndex >= siblings.length - 1,
+        onSelect: () => folders.reorderFolder(
+          f.id,
+          siblings[siblingIndex + 1].id,
+          "after",
+        ),
       },
       ...(moveTargets.length > 0 ? [{
         key: "move-folder",
@@ -295,6 +340,14 @@ function FolderTreeInner<Row>(
     const hasDraggedChats = draggedChatKeys.length > 0;
     const acceptingDrop = moveableChatKeys.length > 0;
     const isDropTarget = dropTargetId === f.id;
+    const isActive = (
+      !managementDisabled
+      && activeFolderIds.has(f.id)
+      && !!f.collapsed
+    );
+    const folderOrderPosition = folderDropTarget?.id === f.id
+      ? folderDropTarget.position
+      : null;
 
     return (
       <div
@@ -334,22 +387,91 @@ function FolderTreeInner<Row>(
           <div
             data-folder-id={f.id}
             data-drop-target={isDropTarget || undefined}
-            className={`flex items-center gap-1.5 rounded-l-full pr-2 transition-colors ${
-              isDropTarget ? "bg-primary/10 ring-1 ring-inset ring-primary/30" : ""
+            data-folder-order-target={folderOrderPosition ?? undefined}
+            draggable={!managementDisabled && !isRenaming}
+            onDragStart={(event) => {
+              if (managementDisabled || isRenaming) {
+                event.preventDefault();
+                return;
+              }
+              setDraggedFolderId(f.id);
+              event.dataTransfer.effectAllowed = "move";
+              event.dataTransfer.setData(FOLDER_DRAG_TYPE, f.id);
+              event.dataTransfer.setData("text/plain", f.name);
+            }}
+            onDragOver={(event) => {
+              if (!draggedFolderId || draggedFolderId === f.id) return;
+              event.preventDefault();
+              event.stopPropagation();
+              const rect = event.currentTarget.getBoundingClientRect();
+              const position = event.clientY < rect.top + rect.height / 2 ? "before" : "after";
+              const canMove = reorderFolders(
+                folders.folders,
+                draggedFolderId,
+                f.id,
+                position,
+              ) !== folders.folders;
+              event.dataTransfer.dropEffect = canMove ? "move" : "none";
+              setFolderDropTarget(canMove ? { id: f.id, position } : null);
+            }}
+            onDragLeave={(event) => {
+              if (!draggedFolderId) return;
+              if (event.currentTarget.contains(event.relatedTarget as Node | null)) return;
+              setFolderDropTarget((current) => current?.id === f.id ? null : current);
+            }}
+            onDrop={(event) => {
+              if (!draggedFolderId || draggedFolderId === f.id) return;
+              event.preventDefault();
+              event.stopPropagation();
+              const rect = event.currentTarget.getBoundingClientRect();
+              const position = event.clientY < rect.top + rect.height / 2 ? "before" : "after";
+              folders.reorderFolder(draggedFolderId, f.id, position);
+              setFolderDropTarget(null);
+              setDraggedFolderId(null);
+            }}
+            onDragEnd={() => {
+              setFolderDropTarget(null);
+              setDraggedFolderId(null);
+            }}
+            className={`relative flex items-center gap-1.5 rounded-l-full pr-2 transition-colors ${
+              isDropTarget
+                ? "bg-primary/10 ring-1 ring-inset ring-primary/30"
+                : isActive
+                  ? "bg-sidebar-primary hover:bg-sidebar-primary/90"
+                  : "hover:bg-sidebar-accent has-[[data-state=open]]:bg-sidebar-accent"
+            } ${draggedFolderId === f.id ? "select-none opacity-70" : ""
             }`}
             style={{ paddingLeft: headPad }}
           >
+            {folderOrderPosition ? (
+              <span
+                aria-hidden="true"
+                className={`pointer-events-none absolute left-2 right-2 z-10 h-0.5 rounded-full bg-primary ${
+                  folderOrderPosition === "before" ? "top-0" : "bottom-0"
+                }`}
+              />
+            ) : null}
             {isRenaming ? (
               <div className="flex-1 min-w-0">{nameInput()}</div>
             ) : (
               <>
               <button
                 onClick={() => folders.toggleCollapsed(f.id)}
-                className="flex min-w-0 flex-1 items-center gap-2.5 px-2.5 py-1.5 text-left text-sm font-normal text-sidebar-foreground transition-colors hover:text-foreground"
+                aria-expanded={!f.collapsed}
+                className={`flex min-w-0 flex-1 items-center gap-2.5 px-2.5 py-1.5 text-left text-sm font-normal transition-colors ${
+                  isActive ? "text-sidebar-primary-foreground" : "text-sidebar-foreground"
+                }`}
               >
-                <ChevronRight className={`w-4 h-4 shrink-0 text-brand-icon transition-transform ${f.collapsed ? "" : "rotate-90"}`} />
+                <ChevronRight
+                  className={`w-4 h-4 shrink-0 transition-transform ${
+                    isActive ? "text-sidebar-primary-foreground" : "text-brand-icon"
+                  } ${f.collapsed ? "" : "rotate-90"}`}
+                  aria-hidden="true"
+                />
                 <span className="min-w-0 flex-1 truncate">{f.name}</span>
-                <span className="text-[10px] text-muted-foreground/50">{stats.chatCount}</span>
+                <span className={`text-[10px] ${
+                  isActive ? "text-sidebar-primary-foreground/70" : "text-muted-foreground/50"
+                }`}>{stats.chatCount}</span>
                 {renderUnreadBadge?.(stats.unreadCount)}
               </button>
               {!managementDisabled ? (
@@ -364,9 +486,13 @@ function FolderTreeInner<Row>(
                   <button
                     aria-label={`${f.name} folder actions`}
                     onClick={(e) => e.stopPropagation()}
-                    className="opacity-0 group-hover/fold:opacity-100 data-[state=open]:opacity-100 text-muted-foreground hover:text-foreground p-0.5 transition-opacity"
+                    className={`opacity-0 group-hover/fold:opacity-100 data-[state=open]:opacity-100 p-0.5 transition-opacity ${
+                      isActive
+                        ? "text-sidebar-primary-foreground/80 hover:text-sidebar-primary-foreground"
+                        : "text-muted-foreground hover:text-foreground"
+                    }`}
                   >
-                    <MoreHorizontal className="w-3.5 h-3.5" />
+                    <MoreHorizontal className="w-3.5 h-3.5" aria-hidden="true" />
                   </button>
                   )}
                 />

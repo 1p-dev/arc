@@ -24,6 +24,8 @@ export interface ChatFoldersState {
   folders: ChatFolder[];
   /** sessionKey -> folderId */
   assign: Record<string, string>;
+  /** Project-scoped display order for pinned chats. */
+  pinnedOrder: string[];
 }
 
 export interface ChatFolderStats {
@@ -32,8 +34,11 @@ export interface ChatFolderStats {
 }
 
 export const MAX_FOLDER_NAME_LENGTH = 40;
-const EMPTY: ChatFoldersState = { folders: [], assign: {} };
+const EMPTY: ChatFoldersState = { folders: [], assign: {}, pinnedOrder: [] };
 const PREFS_KEY = "chatFolders";
+const CHANGE_EVENT = "easy:chat-folders-changed";
+
+export type SidebarOrderPosition = "before" | "after";
 
 function folderNameKey(name: string): string {
   return name.toLowerCase();
@@ -143,6 +148,94 @@ export function subtreeIds(folders: ChatFolder[], rootId: string): Set<string> {
   return out;
 }
 
+/**
+ * Move one folder immediately before or after another visible folder. The
+ * target's parent becomes the moved folder's parent, while the moved folder's
+ * descendants keep their existing relationships.
+ */
+export function reorderFolders(
+  folders: ChatFolder[],
+  folderId: string,
+  targetId: string,
+  position: SidebarOrderPosition,
+): ChatFolder[] {
+  if (folderId === targetId) return folders;
+  const folder = folders.find((candidate) => candidate.id === folderId);
+  const target = folders.find((candidate) => candidate.id === targetId);
+  if (!folder || !target) return folders;
+
+  const validIds = new Set(folders.map((candidate) => candidate.id));
+  const targetParentId = target.parentId && validIds.has(target.parentId)
+    ? target.parentId
+    : null;
+  if (targetParentId && subtreeIds(folders, folderId).has(targetParentId)) return folders;
+
+  const next = folders.filter((candidate) => candidate.id !== folderId);
+  const targetIndex = next.findIndex((candidate) => candidate.id === targetId);
+  if (targetIndex < 0) return folders;
+  next.splice(
+    targetIndex + (position === "after" ? 1 : 0),
+    0,
+    { ...folder, parentId: targetParentId },
+  );
+  if (next.every((candidate, index) => (
+    candidate.id === folders[index]?.id
+    && (candidate.parentId ?? null) === (folders[index]?.parentId ?? null)
+  ))) return folders;
+  return next;
+}
+
+/** Apply a stored key order while preserving the server order of new rows. */
+export function orderRowsByKeys<Row extends { key: string }>(
+  rows: readonly Row[],
+  order: readonly string[],
+): Row[] {
+  if (order.length === 0) return [...rows];
+  const ranks = new Map(order.map((key, index) => [key, index]));
+  return rows
+    .map((row, index) => ({ row, index, rank: ranks.get(row.key) }))
+    .sort((a, b) => {
+      if (a.rank === undefined && b.rank === undefined) return a.index - b.index;
+      if (a.rank === undefined) return 1;
+      if (b.rank === undefined) return -1;
+      return a.rank - b.rank;
+    })
+    .map(({ row }) => row);
+}
+
+/**
+ * Move one or more visible keys around a target without disturbing ordered
+ * keys hidden by the current agent filter.
+ */
+export function moveKeysAroundTarget(
+  storedOrder: readonly string[],
+  visibleOrder: readonly string[],
+  draggedKeys: readonly string[],
+  targetKey: string,
+  position: SidebarOrderPosition,
+): string[] {
+  const dragged = new Set(draggedKeys);
+  if (dragged.size === 0 || dragged.has(targetKey)) return [...storedOrder];
+
+  const baseline = [...new Set([...storedOrder, ...visibleOrder])];
+  const targetIndex = baseline.indexOf(targetKey);
+  if (targetIndex < 0) return [...storedOrder];
+  const moved = [
+    ...visibleOrder.filter((key) => dragged.has(key)),
+    ...draggedKeys.filter((key) => !visibleOrder.includes(key)),
+  ].filter((key, index, keys) => key && keys.indexOf(key) === index);
+  if (moved.length === 0) return [...storedOrder];
+
+  const remaining = baseline.filter((key) => !dragged.has(key));
+  const remainingTargetIndex = remaining.indexOf(targetKey);
+  remaining.splice(
+    remainingTargetIndex + (position === "after" ? 1 : 0),
+    0,
+    ...moved,
+  );
+  return remaining;
+}
+
 /** Roll direct database counts up through nested folders without reading chat rows. */
 export function aggregateFolderStats(
   folders: ChatFolder[],
@@ -210,7 +303,10 @@ function coerce(raw: unknown): ChatFoldersState {
   if (p.assign && typeof p.assign === "object") {
     for (const [k, v] of Object.entries(p.assign)) if (typeof v === "string") assign[k] = v;
   }
-  return { folders, assign };
+  const pinnedOrder = Array.isArray(p.pinnedOrder)
+    ? [...new Set(p.pinnedOrder.filter((key): key is string => typeof key === "string" && !!key))]
+    : [];
+  return { folders, assign, pinnedOrder };
 }
 
 function loadCache(user: string | undefined, projectId: string): ChatFoldersState {
@@ -243,6 +339,13 @@ export interface UseChatFolders extends ChatFoldersState {
   assignChats: (sessionKeys: Iterable<string>, folderId: string | null) => void;
   /** Reparent a folder. No-op if it would create a cycle. */
   moveFolder: (id: string, newParentId: string | null) => void;
+  /** Place a folder immediately before or after another folder row. */
+  reorderFolder: (
+    id: string,
+    targetId: string,
+    position: SidebarOrderPosition,
+  ) => void;
+  setPinnedOrder: (sessionKeys: Iterable<string>) => void;
   folderOf: (sessionKey: string) => string | null;
 }
 
@@ -260,6 +363,26 @@ export function useChatFolders(user: string | undefined, projectId: string): Use
   // Set by the first local mutation. The server load must not clobber a change
   // the user made while it was still in flight.
   const dirtyPreferencesRef = useRef(new Set<string>());
+
+  // Several UI surfaces can edit the same project organisation state (the
+  // sidebar and the open chat's actions menu). localStorage does not emit a
+  // storage event in the tab that wrote it, so mirror local mutations explicitly
+  // to every mounted hook instance.
+  useEffect(() => {
+    const handleChange = (event: Event) => {
+      const detail = (event as CustomEvent<{
+        preferenceKey: string;
+        value: ChatFoldersState;
+      }>).detail;
+      if (!detail || detail.preferenceKey !== scopedPreferenceKey) return;
+      dirtyPreferencesRef.current.add(scopedPreferenceKey);
+      setScopedState((current) => current.preferenceKey === scopedPreferenceKey
+        ? { ...current, value: detail.value }
+        : current);
+    };
+    window.addEventListener(CHANGE_EVENT, handleChange);
+    return () => window.removeEventListener(CHANGE_EVENT, handleChange);
+  }, [scopedPreferenceKey]);
 
   // Project changes must replace folder state in the same render. Keeping the
   // scope beside the value prevents a frame of the previous project's folders.
@@ -297,7 +420,7 @@ export function useChatFolders(user: string | undefined, projectId: string): Use
           } catch { /* ignore */ }
         } else {
           const cached = loadCache(user, projectId);
-          if (cached.folders.length > 0) {
+          if (cached.folders.length > 0 || cached.pinnedOrder.length > 0) {
             void gateway.request("ui.prefs.set", {
               prefs: { [scopedPreferenceKey]: cached },
             }).catch(() => {});
@@ -324,6 +447,9 @@ export function useChatFolders(user: string | undefined, projectId: string): Use
       try {
         localStorage.setItem(storageKey(user, projectId), JSON.stringify(next));
       } catch { /* ignore */ }
+      window.dispatchEvent(new CustomEvent(CHANGE_EVENT, {
+        detail: { preferenceKey: scopedPreferenceKey, value: next },
+      }));
       try {
         void gateway.request("ui.prefs.set", {
           prefs: { [scopedPreferenceKey]: next },
@@ -353,6 +479,7 @@ export function useChatFolders(user: string | undefined, projectId: string): Use
       const assign = sessionKeys.length > 0 ? { ...state.assign } : state.assign;
       for (const sessionKey of sessionKeys) assign[sessionKey] = id;
       persist({
+        ...state,
         folders: [...state.folders, { id, name: uniqueName, parentId: parent }],
         assign,
       });
@@ -379,7 +506,7 @@ export function useChatFolders(user: string | undefined, projectId: string): Use
       const doomed = subtreeIds(state.folders, id);
       const assign: Record<string, string> = {};
       for (const [k, v] of Object.entries(state.assign)) if (!doomed.has(v)) assign[k] = v;
-      persist({ folders: state.folders.filter((f) => !doomed.has(f.id)), assign });
+      persist({ ...state, folders: state.folders.filter((f) => !doomed.has(f.id)), assign });
     },
     [state, persist],
   );
@@ -395,6 +522,27 @@ export function useChatFolders(user: string | undefined, projectId: string): Use
         ...state,
         folders: state.folders.map((f) => (f.id === id ? { ...f, parentId: newParentId } : f)),
       });
+    },
+    [state, persist],
+  );
+
+  const reorderFolder = useCallback(
+    (id: string, targetId: string, position: SidebarOrderPosition) => {
+      const nextFolders = reorderFolders(state.folders, id, targetId, position);
+      if (nextFolders === state.folders) return;
+      persist({ ...state, folders: nextFolders });
+    },
+    [state, persist],
+  );
+
+  const setPinnedOrder = useCallback(
+    (sessionKeys: Iterable<string>) => {
+      const pinnedOrder = [...new Set(sessionKeys)].filter(Boolean);
+      if (
+        pinnedOrder.length === state.pinnedOrder.length
+        && pinnedOrder.every((key, index) => key === state.pinnedOrder[index])
+      ) return;
+      persist({ ...state, pinnedOrder });
     },
     [state, persist],
   );
@@ -448,6 +596,8 @@ export function useChatFolders(user: string | undefined, projectId: string): Use
     assignChat,
     assignChats,
     moveFolder,
+    reorderFolder,
+    setPinnedOrder,
     folderOf,
   };
 }

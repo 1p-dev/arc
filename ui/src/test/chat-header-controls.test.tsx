@@ -12,6 +12,15 @@ const state = vi.hoisted(() => ({
   archived: false,
   chatTitle: "Roadmap review",
   continueSession: vi.fn(),
+  folders: {
+    folders: [{ id: "folder-one", name: "Folder one", parentId: null }],
+    assign: { "agent:researcher:thread-1": "folder-one" } as Record<string, string>,
+    pinnedOrder: [] as string[],
+    assignChat: vi.fn(),
+    createFolder: vi.fn(),
+    folderOf: vi.fn(() => "folder-one" as string | null),
+    setPinnedOrder: vi.fn(),
+  },
   forkSession: vi.fn(),
   gateway: { request: vi.fn() },
   group: {
@@ -27,6 +36,10 @@ const state = vi.hoisted(() => ({
     }>,
   },
   renameSession: vi.fn(),
+  projects: [
+    { id: "project-a", name: "Project A" },
+    { id: "project-b", name: "Project B" },
+  ],
   setChatTitle: vi.fn(),
   showInline: false,
   toggleSubagentChats: vi.fn(),
@@ -48,6 +61,23 @@ vi.mock("@/contexts/SubagentInlineContext", () => ({
     showInline: state.showInline,
     toggle: state.toggleSubagentChats,
   }),
+}));
+
+vi.mock("@/contexts/ProjectContext", () => ({
+  useProject: () => ({
+    enabled: true,
+    projects: state.projects,
+    selectedProjectId: "project-a",
+    pinnedProjectIds: new Set<string>(),
+  }),
+}));
+
+vi.mock("@/contexts/SiteSettingsContext", () => ({
+  useSiteSettings: () => ({ settings: { userName: "tester" } }),
+}));
+
+vi.mock("@/hooks/useChatFolders", () => ({
+  useChatFolders: () => state.folders,
 }));
 
 vi.mock("@/gateway/hooks", () => ({
@@ -231,6 +261,8 @@ describe("ChatHeaderControls", () => {
     expect(screen.getByRole("menuitem", { name: "Fork" })).toBeInTheDocument();
     expect(screen.getByRole("menuitem", { name: "Pin" })).toBeInTheDocument();
     expect(screen.getByRole("menuitem", { name: "Hide from sidebar" })).toBeInTheDocument();
+    expect(screen.getByRole("menuitem", { name: "Move to folder…" })).toBeInTheDocument();
+    expect(screen.getByRole("menuitem", { name: "Move to project…" })).toBeInTheDocument();
     expect(screen.queryByText(/Subagent chats:/)).not.toBeInTheDocument();
   });
 

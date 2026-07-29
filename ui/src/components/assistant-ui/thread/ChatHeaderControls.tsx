@@ -11,6 +11,8 @@ import {
   Archive,
   ArchiveRestore,
   Check,
+  Folder,
+  FolderInput,
   GitFork,
   Info,
   Loader2,
@@ -26,8 +28,13 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { FolderPickerPanel } from "@/components/sidebar/FolderPicker";
+import { ProjectPickerPanel } from "@/components/ProjectPicker";
 import {
   Popover,
   PopoverContent,
@@ -48,7 +55,10 @@ import {
   useSession,
 } from "@/contexts/SessionContext";
 import { useSubagentInline } from "@/contexts/SubagentInlineContext";
+import { useProject } from "@/contexts/ProjectContext";
+import { useSiteSettings } from "@/contexts/SiteSettingsContext";
 import { useGateway } from "@/gateway/hooks";
+import { useChatFolders } from "@/hooks/useChatFolders";
 import { useOrchestrationEvents } from "@/gateway/useOrchestrationEvents";
 import {
   renameSession,
@@ -93,6 +103,13 @@ export function ChatHeaderControls({ sessionKey, readOnly = false }: ChatHeaderC
     setChatTitle,
   } = useSession();
   const agents = useAgentList();
+  const { settings } = useSiteSettings();
+  const {
+    enabled: projectsEnabled,
+    projects,
+    selectedProjectId,
+  } = useProject();
+  const folders = useChatFolders(settings.userName, selectedProjectId);
   const { showInline, toggle: toggleSubagentChats } = useSubagentInline();
   const group = useSessionGroup(sessionKey);
 
@@ -105,6 +122,7 @@ export function ChatHeaderControls({ sessionKey, readOnly = false }: ChatHeaderC
   const [pinBusy, setPinBusy] = useState(false);
   const [archiveBusy, setArchiveBusy] = useState(false);
   const [forkBusy, setForkBusy] = useState(false);
+  const [projectBusy, setProjectBusy] = useState(false);
   const renameInputRef = useRef<HTMLInputElement>(null);
   const infoTriggerRef = useRef<HTMLButtonElement>(null);
   const actionsTriggerRef = useRef<HTMLButtonElement>(null);
@@ -170,6 +188,11 @@ export function ChatHeaderControls({ sessionKey, readOnly = false }: ChatHeaderC
   }, [lastMessageAt, now]);
   const pinned = meta?.isPinned === true;
   const archived = meta?.isArchived === true;
+  const currentFolderId = folders.folderOf(sessionKey);
+  const destinationProjects = useMemo(
+    () => projects.filter((project) => project.id !== selectedProjectId),
+    [projects, selectedProjectId],
+  );
   const activeKey = group?.activeKey;
   const participatingAgentCount = useMemo(() => {
     const ids = new Set<string>([agentId]);
@@ -221,13 +244,37 @@ export function ChatHeaderControls({ sessionKey, readOnly = false }: ChatHeaderC
       if (!response.ok) {
         throw new Error(response.error?.message || `Could not ${pinned ? "unpin" : "pin"} chat`);
       }
+      if (!pinned) {
+        folders.setPinnedOrder([sessionKey, ...folders.pinnedOrder]);
+      }
       setMeta((current) => current ? { ...current, isPinned: !pinned } : { isPinned: !pinned });
     } catch (error) {
       toast.error(error instanceof Error ? error.message : String(error));
     } finally {
       setPinBusy(false);
     }
-  }, [gw, pinBusy, pinned, sessionKey, title]);
+  }, [folders, gw, pinBusy, pinned, sessionKey, title]);
+
+  const handleProjectMove = useCallback(async (projectId: string) => {
+    if (projectBusy) return;
+    setProjectBusy(true);
+    try {
+      const response = await gw.request("session_index.setProjects", {
+        sessionKeys: [sessionKey],
+        projectId,
+      });
+      if (!response.ok) {
+        throw new Error(response.error?.message || "The chat could not be moved.");
+      }
+      folders.assignChat(sessionKey, null);
+      setActionsOpen(false);
+      toast.success("Chat moved to project");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : String(error));
+    } finally {
+      setProjectBusy(false);
+    }
+  }, [folders, gw, projectBusy, sessionKey]);
 
   const handleArchive = useCallback(async () => {
     if (archiveBusy) return;
@@ -419,6 +466,46 @@ export function ChatHeaderControls({ sessionKey, readOnly = false }: ChatHeaderC
             }
             {archived ? "Unhide" : "Hide from sidebar"}
           </DropdownMenuItem>
+          <DropdownMenuSeparator />
+          <DropdownMenuSub>
+            <DropdownMenuSubTrigger>
+              <Folder className="mr-2 h-4 w-4" />
+              Move to folder…
+            </DropdownMenuSubTrigger>
+            <DropdownMenuSubContent
+              arrow
+              className="z-[70] w-72 max-w-[calc(100vw-1rem)] p-0"
+            >
+              <FolderPickerPanel
+                folders={folders.folders}
+                value={currentFolderId}
+                onChange={(folderId) => folders.assignChat(sessionKey, folderId)}
+                onCreate={(name) => folders.createFolder(name, sessionKey)}
+                onRequestClose={() => setActionsOpen(false)}
+              />
+            </DropdownMenuSubContent>
+          </DropdownMenuSub>
+          <DropdownMenuSub>
+            <DropdownMenuSubTrigger
+              disabled={!projectsEnabled || projectBusy || destinationProjects.length === 0}
+            >
+              {projectBusy
+                ? <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                : <FolderInput className="mr-2 h-4 w-4" />
+              }
+              Move to project…
+            </DropdownMenuSubTrigger>
+            <DropdownMenuSubContent
+              arrow
+              className="z-[70] w-72 max-w-[calc(100vw-1rem)] p-0"
+            >
+              <ProjectPickerPanel
+                projects={destinationProjects}
+                onChange={(projectId) => { void handleProjectMove(projectId); }}
+                onRequestClose={() => setActionsOpen(false)}
+              />
+            </DropdownMenuSubContent>
+          </DropdownMenuSub>
           {hasSubagentChats && (
             <>
               <DropdownMenuSeparator />
