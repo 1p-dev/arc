@@ -179,8 +179,11 @@ export function ModelRoutingEditor({
         (bare && u.modelKey.slice(u.modelKey.indexOf("/") + 1) === id),
     );
     if (!flagged) return undefined;
+    if (flagged.reason === "operator_ignored") {
+      return "Routing skips this model because it was manually ignored. Open its model information to unignore it.";
+    }
     return flagged.reason === "model_not_found"
-      ? "Routing skips this model: its provider reported it as not found. Remove or replace it — it cannot serve as a fallback."
+      ? "Routing skips this model: its provider reported it as not found. Open its model information to retry it, or remove or replace it."
       : "Routing skips this model: it is not in the model catalogue (removed, renamed, or its provider is gone). Remove or replace it — it cannot serve as a fallback.";
   };
 

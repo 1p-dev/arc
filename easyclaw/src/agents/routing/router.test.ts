@@ -29,6 +29,7 @@ import {
   purgeStaleUnavailable,
   readRoutingTable,
   readUnavailableModels,
+  setModelIgnored,
   setRoutingDbPathForTests,
   setSessionRoute,
   sweepSessionRoutingRows,
@@ -398,6 +399,26 @@ describe("routing store", () => {
     expect(flipped.fallbacks[0]).toBe("openai/gpt-5.5");
   });
 
+  it("implicit default skips an operator-ignored provider flagship", () => {
+    freshStore();
+    connectProvider("anthropic");
+    connectProvider("openai");
+    const cfg = {
+      models: {
+        providers: {
+          anthropic: { models: [{ id: "claude-opus-4-8" }] },
+          openai: { models: [{ id: "gpt-5.5" }] },
+        },
+      },
+    } as unknown as OpenClawConfig;
+    writeRoutingTable({ providerOrder: ["anthropic", "openai"] });
+    setModelIgnored("anthropic/claude-opus-4-8", true);
+
+    const route = resolveRoute({ cfg, context: {} });
+    expect(`${route.primary.provider}/${route.primary.model}`).toBe("openai/gpt-5.5");
+    expect(route.fallbacks).not.toContain("anthropic/claude-opus-4-8");
+  });
+
   it("implicit default prefers the provider's recommended row over position", () => {
     freshStore();
     connectProvider("anthropic");
@@ -562,6 +583,39 @@ describe("routing store", () => {
     expect(purgeStaleUnavailable("new-signature")).toBe(1);
     const result = maintainRoutingStore();
     expect(result.expiredActivations).toBe(0);
+  });
+
+  it("keeps operator ignores across catalogue changes and restores them explicitly", () => {
+    freshStore();
+    writeRoutingTable({ default: { models: [GPT, SONNET] } });
+
+    expect(setModelIgnored(GPT, true)).toBe(true);
+    expect(readUnavailableModels()).toEqual([{ modelKey: GPT, reason: "operator_ignored" }]);
+    expect(purgeStaleUnavailable("new-signature")).toBe(0);
+
+    const ignored = resolveRoute({ cfg: {}, context: {} });
+    expect(`${ignored.primary.provider}/${ignored.primary.model}`).toBe(SONNET);
+    expect(ignored.dropped).toEqual([
+      { ref: GPT, reason: "flagged_unavailable", wasPrimary: true },
+    ]);
+
+    expect(setModelIgnored(GPT, false)).toBe(true);
+    expect(readUnavailableModels()).toEqual([]);
+    const restored = resolveRoute({ cfg: {}, context: {} });
+    expect(`${restored.primary.provider}/${restored.primary.model}`).toBe(GPT);
+  });
+
+  it("turns an automatic quarantine into a persistent operator ignore", () => {
+    freshStore();
+    flagModelUnavailable({
+      modelKey: GPT,
+      reason: "model_not_found",
+      catalogSignature: "old-signature",
+    });
+
+    expect(setModelIgnored(GPT, true)).toBe(true);
+    expect(readUnavailableModels()).toEqual([{ modelKey: GPT, reason: "operator_ignored" }]);
+    expect(purgeStaleUnavailable("new-signature")).toBe(0);
   });
 
   it("a flagged fallback shrinks the default chain AND is reported as dropped (mai incident)", () => {
@@ -992,6 +1046,7 @@ describe("collectRoutedModelKeys (#181)", () => {
 
   it("falls back to implicit provider flagships when no catch-all default exists", () => {
     freshStore();
+    connectProvider("anthropic");
     writeRoutingTable({
       rules: [{ id: "r1", when: [{ provider: "agent", value: "linus" }], use: { models: [GPT] } }],
     });

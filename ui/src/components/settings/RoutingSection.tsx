@@ -1020,8 +1020,8 @@ export function RoutingSection() {
                 </p>
                 <p className="text-xs text-muted-foreground">
                   {effectiveDefaultChainLength !== null && effectiveDefaultChainLength <= 1
-                    ? "Your effective chain has no fallback: if the remaining model's provider hits a rate limit or cooldown, runs fail instead of switching model. Replace or remove the ignored entries."
-                    : "They are not in the model catalogue or were reported unavailable by their provider. Replace or remove them — they cannot serve as fallbacks."}
+                    ? "Your effective chain has no fallback: if the remaining model's provider hits a rate limit or cooldown, runs fail instead of switching model. Open model information to unignore an entry, or replace or remove it."
+                    : "They were ignored manually, are not in the model catalogue, or were reported unavailable by their provider. Open model information to unignore an entry, or replace or remove it."}
                 </p>
               </div>
             </div>

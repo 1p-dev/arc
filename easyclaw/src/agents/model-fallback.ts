@@ -299,6 +299,35 @@ type ModelFallbackRunResult<T> = {
   attempts: FallbackAttempt[];
 };
 
+/**
+ * A hook can replace the primary provider/model inside the embedded runner
+ * after the outer fallback candidate was chosen. Only quarantine the route
+ * candidate when the resulting FailoverError still identifies that candidate;
+ * otherwise a provider-test failure can poison an unrelated real route.
+ */
+export function shouldFlagRouteCandidateUnavailable(
+  candidate: { provider: string; model: string },
+  error: unknown,
+): boolean {
+  if (!isFailoverError(error)) {
+    return true;
+  }
+  if (
+    error.provider &&
+    error.provider.trim().toLowerCase() !== candidate.provider.trim().toLowerCase()
+  ) {
+    return false;
+  }
+  if (error.model) {
+    const failureKey = modelKey(error.provider ?? candidate.provider, error.model);
+    const candidateKey = modelKey(candidate.provider, candidate.model);
+    if (failureKey !== candidateKey) {
+      return false;
+    }
+  }
+  return true;
+}
+
 function buildFallbackSuccess<T>(params: {
   result: T;
   provider: string;
@@ -1079,9 +1108,18 @@ export async function runWithModelFallback<T>(params: {
       lastError = isKnownFailover ? normalized : err;
       const described = describeFailoverError(normalized);
       if (described.reason === "model_not_found") {
-        // Feed the Model Router so future resolutions skip this model until a
-        // model/provider change purges the flag (routing store, not memory).
-        markRouteModelUnavailable(candidate.provider, candidate.model);
+        if (shouldFlagRouteCandidateUnavailable(candidate, normalized)) {
+          // Feed the Model Router so future resolutions skip this model until a
+          // model/provider change purges the flag (routing store, not memory).
+          markRouteModelUnavailable(candidate.provider, candidate.model);
+        } else {
+          const actual = isFailoverError(normalized)
+            ? `${normalized.provider ?? "unknown"}/${normalized.model ?? "unknown"}`
+            : "unknown";
+          log.warn(
+            `not flagging route candidate ${sanitizeForLog(candidate.provider)}/${sanitizeForLog(candidate.model)} unavailable: dispatched failure identified ${sanitizeForLog(actual)}`,
+          );
+        }
       }
       attempts.push({
         provider: candidate.provider,

@@ -16,6 +16,7 @@ import {
   combineModelFallbackAbortSignals,
   runWithImageModelFallback,
   runWithModelFallback,
+  shouldFlagRouteCandidateUnavailable,
   shouldPromoteFallback,
 } from "./model-fallback.js";
 import {
@@ -61,6 +62,41 @@ describe("shouldPromoteFallback", () => {
     expect(shouldPromoteFallback([{ reason: "timeout" }])).toBe(false);
     expect(shouldPromoteFallback([{ reason: "unknown" }])).toBe(false);
     expect(shouldPromoteFallback([])).toBe(false);
+  });
+});
+
+describe("shouldFlagRouteCandidateUnavailable", () => {
+  it("does not quarantine a route candidate when a hook dispatched a different model", () => {
+    const error = new FailoverError(
+      "Model not found: easy-test-harness/anthropic-64k",
+      {
+        reason: "model_not_found",
+        provider: "easy-test-harness",
+        model: "anthropic-64k",
+      },
+    );
+
+    expect(
+      shouldFlagRouteCandidateUnavailable(
+        { provider: "openai-codex", model: "gpt-5.6-terra" },
+        error,
+      ),
+    ).toBe(false);
+  });
+
+  it("quarantines the candidate when the failure identifies the same model", () => {
+    const error = new FailoverError("Model not found: openai-codex/gpt-5.6-terra", {
+      reason: "model_not_found",
+      provider: "openai-codex",
+      model: "gpt-5.6-terra",
+    });
+
+    expect(
+      shouldFlagRouteCandidateUnavailable(
+        { provider: "openai-codex", model: "gpt-5.6-terra" },
+        error,
+      ),
+    ).toBe(true);
   });
 });
 

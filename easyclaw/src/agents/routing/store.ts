@@ -39,7 +39,7 @@ export type RoutingActivationRow = {
 };
 export type RoutingUnavailableRow = {
   modelKey: string;
-  reason: "not_in_catalog" | "model_not_found";
+  reason: "not_in_catalog" | "model_not_found" | "operator_ignored";
   catalogSignature: string;
 };
 
@@ -640,6 +640,48 @@ export function flagModelUnavailable(row: RoutingUnavailableRow): boolean {
   return true;
 }
 
+/**
+ * Set or clear an operator-owned routing ignore. Unlike automatic availability
+ * flags, an operator ignore survives catalogue changes until it is explicitly
+ * removed. Setting it over an automatic flag promotes that row to operator
+ * intent instead of leaving a short-lived quarantine in place.
+ */
+export function setModelIgnored(modelKey: string, ignored: boolean): boolean {
+  const s = open();
+  if (!s) {
+    throw new Error("routing store unavailable");
+  }
+  if (!ignored) {
+    const result = s.db
+      .prepare(`DELETE FROM routing_unavailable WHERE model_key = ?`)
+      .run(modelKey);
+    if (Number(result.changes ?? 0) === 0) {
+      return false;
+    }
+    bump(s);
+    return true;
+  }
+
+  const existing = s.db
+    .prepare(`SELECT reason FROM routing_unavailable WHERE model_key = ?`)
+    .get(modelKey) as { reason: RoutingUnavailableRow["reason"] } | undefined;
+  if (existing?.reason === "operator_ignored") {
+    return false;
+  }
+  s.db
+    .prepare(
+      `INSERT INTO routing_unavailable (model_key, reason, catalog_signature, created_at)
+       VALUES (?, 'operator_ignored', '', ?)
+       ON CONFLICT(model_key) DO UPDATE SET
+         reason = excluded.reason,
+         catalog_signature = excluded.catalog_signature,
+         created_at = excluded.created_at`,
+    )
+    .run(modelKey, Date.now());
+  bump(s);
+  return true;
+}
+
 export function readUnavailableModelKeys(): Set<string> {
   const s = open();
   if (!s) {
@@ -667,7 +709,11 @@ export function readUnavailableModels(): Array<Pick<RoutingUnavailableRow, "mode
   return rows.map((r) => ({ modelKey: r.model_key, reason: r.reason }));
 }
 
-/** Drop flags written under a different catalogue signature (model/provider change detected). */
+/**
+ * Drop automatic flags written under a different catalogue signature
+ * (model/provider change detected). Operator ignores are explicit intent and
+ * remain until the operator removes them.
+ */
 export function purgeStaleUnavailable(currentCatalogSignature: string): number {
   const s = open();
   if (!s) {
@@ -677,7 +723,10 @@ export function purgeStaleUnavailable(currentCatalogSignature: string): number {
     s.db.prepare(`SELECT COUNT(*) AS n FROM routing_unavailable`).get() as { n: number }
   ).n;
   s.db
-    .prepare(`DELETE FROM routing_unavailable WHERE catalog_signature <> ?`)
+    .prepare(
+      `DELETE FROM routing_unavailable
+       WHERE reason <> 'operator_ignored' AND catalog_signature <> ?`,
+    )
     .run(currentCatalogSignature);
   const after = (
     s.db.prepare(`SELECT COUNT(*) AS n FROM routing_unavailable`).get() as { n: number }

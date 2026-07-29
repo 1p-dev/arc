@@ -16,6 +16,7 @@ import {
   getSessionRoute,
   readRoutingTable,
   readUnavailableModels,
+  setModelIgnored,
   setSessionRoute,
   writeRoutingTable,
 } from "../../agents/routing/store.js";
@@ -32,6 +33,7 @@ import {
   validateRoutingDeactivateParams,
   validateRoutingFlagshipsParams,
   validateRoutingGetParams,
+  validateRoutingModelSetIgnoredParams,
   validateRoutingProvidersParams,
   validateRoutingSessionGetParams,
   validateRoutingSessionSetParams,
@@ -112,6 +114,50 @@ export const routingHandlers: GatewayRequestHandlers = {
       // default without any config.changed signal.
       emitRouteEvent({ type: "route.table_updated" });
       respond(true, { ok: true }, undefined);
+    } catch (err) {
+      respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, String(err)));
+    }
+  },
+
+  "routing.model.setIgnored": async ({ params, respond }) => {
+    if (!validateRoutingModelSetIgnoredParams(params)) {
+      respond(
+        false,
+        undefined,
+        errorShape(
+          ErrorCodes.INVALID_REQUEST,
+          `invalid routing.model.setIgnored params: ${formatValidationErrors(
+            validateRoutingModelSetIgnoredParams.errors,
+          )}`,
+        ),
+      );
+      return;
+    }
+    const { modelKey: rawModelKey, ignored } = params as {
+      modelKey: string;
+      ignored: boolean;
+    };
+    const slash = rawModelKey.indexOf("/");
+    const provider = rawModelKey.slice(0, slash).trim();
+    const model = rawModelKey.slice(slash + 1).trim();
+    if (slash <= 0 || !provider || !model) {
+      respond(
+        false,
+        undefined,
+        errorShape(
+          ErrorCodes.INVALID_REQUEST,
+          "modelKey must be a full provider/model reference",
+        ),
+      );
+      return;
+    }
+    const canonicalModelKey = `${provider}/${model}`;
+    try {
+      const changed = setModelIgnored(canonicalModelKey, ignored);
+      if (changed) {
+        emitRouteEvent({ type: "route.table_updated" });
+      }
+      respond(true, { ok: true, changed, modelKey: canonicalModelKey, ignored }, undefined);
     } catch (err) {
       respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, String(err)));
     }

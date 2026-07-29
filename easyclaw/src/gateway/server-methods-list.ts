@@ -45,6 +45,7 @@ const BASE_METHODS = [
   "models.get",
   "routing.get",
   "routing.set",
+  "routing.model.setIgnored",
   "routing.test",
   "routing.providers",
   "routing.flagships",

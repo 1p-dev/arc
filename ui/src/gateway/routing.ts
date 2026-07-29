@@ -49,7 +49,7 @@ export type ResolvedRoute = {
 /** A routing_unavailable flag row: a model the router skips wherever it appears. */
 export type RoutingUnavailableModel = {
   modelKey: string;
-  reason: "not_in_catalog" | "model_not_found";
+  reason: "not_in_catalog" | "model_not_found" | "operator_ignored";
 };
 
 export type RoutingPredicateProviderInfo = {
@@ -113,6 +113,16 @@ export function useRoutingApi() {
     [gw],
   );
 
+  const setModelIgnored = useCallback(
+    async (modelKey: string, ignored: boolean): Promise<void> => {
+      const res = await gw.request("routing.model.setIgnored", { modelKey, ignored });
+      if (!res.ok) {
+        throw new Error(errMessage(res.error, "routing.model.setIgnored failed"));
+      }
+    },
+    [gw],
+  );
+
   const test = useCallback(
     async (context: RoutingTestContext): Promise<ResolvedRoute> => {
       const res = await gw.request("routing.test", { context });
@@ -149,8 +159,26 @@ export function useRoutingApi() {
   // object per render would refire those effects every render (visible as a
   // flickering page stuck in a load loop).
   return useMemo(
-    () => ({ getTable, getRouting, setTable, test, providers, getSessionRoute, setSessionRoute }),
-    [getTable, getRouting, setTable, test, providers, getSessionRoute, setSessionRoute],
+    () => ({
+      getTable,
+      getRouting,
+      setTable,
+      setModelIgnored,
+      test,
+      providers,
+      getSessionRoute,
+      setSessionRoute,
+    }),
+    [
+      getTable,
+      getRouting,
+      setTable,
+      setModelIgnored,
+      test,
+      providers,
+      getSessionRoute,
+      setSessionRoute,
+    ],
   );
 }
 

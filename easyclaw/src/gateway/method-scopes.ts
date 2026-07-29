@@ -240,6 +240,7 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     // Model Router mutations gate like sessions.patch (model choice is
     // owner/admin territory).
     "routing.set",
+    "routing.model.setIgnored",
     "routing.session.set",
     "routing.activate",
     "routing.deactivate",

@@ -150,6 +150,8 @@ import {
   RoutingFlagshipsParamsSchema,
   type RoutingGetParams,
   RoutingGetParamsSchema,
+  type RoutingModelSetIgnoredParams,
+  RoutingModelSetIgnoredParamsSchema,
   type RoutingProvidersParams,
   RoutingProvidersParamsSchema,
   type RoutingSessionGetParams,
@@ -457,6 +459,9 @@ export const validateChannelsLogoutParams = ajv.compile<ChannelsLogoutParams>(
 export const validateModelsListParams = ajv.compile<ModelsListParams>(ModelsListParamsSchema);
 export const validateRoutingGetParams = ajv.compile<RoutingGetParams>(RoutingGetParamsSchema);
 export const validateRoutingSetParams = ajv.compile<RoutingSetParams>(RoutingSetParamsSchema);
+export const validateRoutingModelSetIgnoredParams = ajv.compile<RoutingModelSetIgnoredParams>(
+  RoutingModelSetIgnoredParamsSchema,
+);
 export const validateRoutingTestParams = ajv.compile<RoutingTestParams>(RoutingTestParamsSchema);
 export const validateRoutingProvidersParams = ajv.compile<RoutingProvidersParams>(
   RoutingProvidersParamsSchema,

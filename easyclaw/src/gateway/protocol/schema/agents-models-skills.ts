@@ -202,6 +202,14 @@ export const RoutingSetParamsSchema = Type.Object(
   { additionalProperties: false },
 );
 
+export const RoutingModelSetIgnoredParamsSchema = Type.Object(
+  {
+    modelKey: NonEmptyString,
+    ignored: Type.Boolean(),
+  },
+  { additionalProperties: false },
+);
+
 export const RoutingTestParamsSchema = Type.Object(
   {
     context: Type.Optional(Type.Record(Type.String(), Type.Unknown())),

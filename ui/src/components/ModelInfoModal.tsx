@@ -1,9 +1,12 @@
 import { createPortal } from "react-dom";
-import { useEffect } from "react";
-import { Info, X } from "lucide-react";
+import { useEffect, useId, useState } from "react";
+import { Info, Loader2, X } from "lucide-react";
+import { toast } from "sonner";
 import { ModelCapabilityBadges, describeModelCapabilities } from "@/components/ModelCapabilityBadges";
 import { displayModelName, formatReleaseDate } from "@/components/modelProviders";
 import { formatContextWindow } from "@/components/ModelPickerModal";
+import { Button } from "@/components/ui/button";
+import { useRoutingApi, type RoutingUnavailableModel } from "@/gateway/routing";
 import type { ModelChoice } from "@/monitors/hooks";
 
 // The one place a model's information is shown IN FULL: identity, window,
@@ -54,6 +57,17 @@ export function ModelInfoModal({
   onClose: () => void;
 }) {
   const meta = model;
+  const routing = useRoutingApi();
+  const modelKey = `${model.provider}/${model.id}`;
+  const titleId = useId();
+  const [routingStatus, setRoutingStatus] = useState<"loading" | "ready" | "error">(
+    "loading",
+  );
+  const [unavailableReason, setUnavailableReason] = useState<
+    RoutingUnavailableModel["reason"] | undefined
+  >();
+  const [savingRouting, setSavingRouting] = useState(false);
+  const ignored = unavailableReason !== undefined;
   const details = describeModelCapabilities({
     capabilities: model.capabilities,
     tokenUsage: model.tokenUsage,
@@ -72,20 +86,72 @@ export function ModelInfoModal({
     return () => window.removeEventListener("keydown", onKey, true);
   }, [onClose]);
 
+  useEffect(() => {
+    let cancelled = false;
+    setRoutingStatus("loading");
+    setUnavailableReason(undefined);
+    routing.getRouting().then(
+      ({ unavailable }) => {
+        if (cancelled) return;
+        setUnavailableReason(
+          unavailable.find((entry) => entry.modelKey === modelKey)?.reason,
+        );
+        setRoutingStatus("ready");
+      },
+      () => {
+        if (cancelled) return;
+        setRoutingStatus("error");
+      },
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [modelKey, routing]);
+
+  const handleIgnoredChange = async () => {
+    if (routingStatus !== "ready" || savingRouting) return;
+    const nextIgnored = !ignored;
+    setSavingRouting(true);
+    try {
+      await routing.setModelIgnored(modelKey, nextIgnored);
+      setUnavailableReason(nextIgnored ? "operator_ignored" : undefined);
+      toast.success(
+        nextIgnored
+          ? `${displayModelName(model)} will be skipped by automatic routing.`
+          : `${displayModelName(model)} is available to automatic routing again.`,
+      );
+    } catch (error) {
+      toast.error(
+        `Couldn't ${nextIgnored ? "ignore" : "unignore"} model: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      );
+    } finally {
+      setSavingRouting(false);
+    }
+  };
+
   return createPortal(
     <div className="fixed inset-0 z-[250] flex items-center justify-center p-4">
       <div className="absolute inset-0 bg-background/80 backdrop-blur-sm" onClick={onClose} />
-      <div className="relative w-full max-w-lg max-h-[85vh] overflow-y-auto bg-card border border-border rounded-xl shadow-xl animate-in fade-in zoom-in-95 duration-150">
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        className="relative w-full max-w-lg max-h-[85vh] overflow-y-auto bg-card border border-border rounded-xl shadow-xl animate-in fade-in zoom-in-95 duration-150"
+      >
         <div className="sticky top-0 z-10 flex items-center gap-2 px-5 py-3.5 border-b border-border bg-card/95 backdrop-blur">
           <span className="inline-flex w-7 h-7 rounded-full bg-brand-icon/12 items-center justify-center">
             <Info className="w-4 h-4 text-brand-icon" strokeWidth={2.25} />
           </span>
-          <span className="text-[15px] font-bold text-foreground flex-1 truncate">
+          <span id={titleId} className="text-[15px] font-bold text-foreground flex-1 truncate">
             {displayModelName(model)}
           </span>
           <button
+            type="button"
             onClick={onClose}
-            className="p-1.5 rounded-full text-muted-foreground hover:text-foreground hover:bg-accent transition-colors"
+            aria-label="Close model information"
+            className="flex h-11 w-11 items-center justify-center rounded-full text-muted-foreground hover:text-foreground hover:bg-accent transition-colors"
             title="Close"
           >
             <X className="w-4 h-4" />
@@ -137,6 +203,34 @@ export function ModelInfoModal({
               ))}
             </div>
           )}
+
+          <div className="flex flex-col gap-3 rounded-lg border border-border bg-muted/30 px-3.5 py-3 sm:flex-row sm:items-center">
+            <p className="flex-1 text-xs leading-relaxed text-muted-foreground" aria-live="polite">
+              {routingStatus === "loading"
+                ? "Checking automatic routing status…"
+                : routingStatus === "error"
+                  ? "Automatic routing status is unavailable while the gateway is disconnected."
+                  : ignored
+                    ? "Automatic routing currently skips this model. It remains available for manual selection."
+                    : "Ignore this model in automatic routing. It will remain available for manual selection."}
+            </p>
+            <Button
+              type="button"
+              variant={ignored ? "secondary" : "outline"}
+              className="h-11 shrink-0"
+              disabled={routingStatus !== "ready" || savingRouting}
+              aria-label={ignored ? "Unignore model" : "Ignore model"}
+              onClick={() => void handleIgnoredChange()}
+            >
+              {savingRouting ? (
+                <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+              ) : ignored ? (
+                "Unignore"
+              ) : (
+                "Ignore"
+              )}
+            </Button>
+          </div>
         </div>
       </div>
     </div>,

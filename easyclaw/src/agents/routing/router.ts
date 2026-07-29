@@ -565,7 +565,11 @@ function isConnectedConfigProvider(providerId: string, entry: unknown): boolean 
  * metadata. Hardcoded platform constants answer only when none of those
  * connected providers has a flagship model.
  */
-function implicitDefaultChain(cfg: OpenClawConfig, providerOrder?: string[]): CompiledChain {
+function implicitDefaultChain(
+  cfg: OpenClawConfig,
+  providerOrder?: string[],
+  unavailable: ReadonlySet<string> = new Set(),
+): CompiledChain {
   const providers = cfg.models?.providers ?? {};
   const connectedProviderIds = [
     ...Object.entries(providers)
@@ -599,7 +603,7 @@ function implicitDefaultChain(cfg: OpenClawConfig, providerOrder?: string[]): Co
       break;
     }
     const flagship = flagshipForProvider(cfg, providerId);
-    if (flagship) {
+    if (flagship && !unavailable.has(modelKey(providerId, flagship))) {
       refs.push({ provider: providerId, model: flagship });
     }
   }
@@ -692,8 +696,9 @@ export function collectRoutedModelKeys(cfg: OpenClawConfig): Set<string> {
       keys.add(key);
     }
   } else {
-    for (const [provider, flagship] of Object.entries(resolveProviderFlagships(cfg))) {
-      keys.add(modelKey(provider, flagship));
+    const implicit = implicitDefaultChain(cfg, compiled.providerOrder, compiled.unavailable);
+    for (const key of implicit.raw) {
+      keys.add(key);
     }
   }
   return keys;
@@ -862,7 +867,7 @@ export function resolveRoute(params: {
   // Computed per call, NOT cached in CompiledRoutes -- it depends on cfg
   // (models.providers), which can change without a store-revision bump (hot
   // config reload), and the compiled cache keys only on revision + catalogue.
-  const implicit = implicitDefaultChain(cfg, compiled.providerOrder);
+  const implicit = implicitDefaultChain(cfg, compiled.providerOrder, compiled.unavailable);
   // A configured default chain that lost EVERY entry lands here; keep its
   // dropped report so the collapse stays visible on the resolved route.
   const defaultDropped = compiled.defaultChain?.dropped ?? [];
