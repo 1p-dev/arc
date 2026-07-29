@@ -128,7 +128,7 @@ export function createJobCreateTool(
     name: "job_create",
     label: "Create Job",
     description:
-      "Create a new job. By default, creates a run and durably starts its coordinator in the same tool call (set autoRun: false to create without running). When workspaces is omitted, the job uses the single resolved Project's default Workspace. An explicit local Workspace wins when it is registered and the caller has manage access in that Project. If the Workspace or Project default is unavailable, creation stops before writing anything and explains how to repair it.",
+      "Create a new job. By default, creates a run and durably starts its coordinator in the same tool call (set autoRun: false to create without running). When workspaces is omitted, the job uses the single resolved Project's default Workspace. An explicit local Workspace wins when it is registered and the caller, coordinator, and every declared worker have manage access in that Project. If any required Workspace access or the Project default is unavailable, creation stops before writing anything and explains how to repair it.",
     parameters: JobCreateInput,
     async execute(_id: string, params: Record<string, unknown>) {
       const input = params as {
@@ -182,6 +182,17 @@ export function createJobCreateTool(
           content: [{ type: "text", text: JSON.stringify({ error: "project_not_found", message: (error as Error).message }) }],
         };
       }
+      if (projectIds.length !== 1) {
+        return {
+          content: [{
+            type: "text",
+            text: JSON.stringify({
+              error: "job_requires_single_project",
+              message: "A job must resolve to exactly one Project before its Workspace access can be checked.",
+            }),
+          }],
+        };
+      }
 
       const existing = await listJobs();
       if (existing.some((j) => (j.slug ?? toSlug(j.title)) === metadata.slug)) {
@@ -198,17 +209,6 @@ export function createJobCreateTool(
       );
       let projectDefaultWorkspace: Awaited<ReturnType<typeof resolveProjectDefaultWorkspace>> | null = null;
       if (needsProjectDefault) {
-        if (projectIds.length !== 1) {
-          return {
-            content: [{
-              type: "text",
-              text: JSON.stringify({
-                error: "job_requires_single_project",
-                message: "A job must resolve to exactly one Project before its default Workspace can be selected.",
-              }),
-            }],
-          };
-        }
         try {
           projectDefaultWorkspace = await resolveProjectDefaultWorkspace(projectIds[0]);
         } catch (error) {
@@ -231,6 +231,15 @@ export function createJobCreateTool(
       // is insufficient. Resolve the ID from the URI rather than trusting an
       // undeclared caller-supplied workspaceId.
       const explicitWorkspaceIds = new Map<number, string>();
+      const workspaceIdsByIndex = new Map<number, string>();
+      if (projectDefaultWorkspace) {
+        for (let index = 0; index < requested.length; index += 1) {
+          const item = requested[index];
+          if (item.provider === "local" && !item.uri?.trim()) {
+            workspaceIdsByIndex.set(index, projectDefaultWorkspace.id);
+          }
+        }
+      }
       for (let index = 0; index < requested.length; index += 1) {
         const item = requested[index];
         if (item.provider !== "local" || !item.uri?.trim()) continue;
@@ -270,6 +279,44 @@ export function createJobCreateTool(
           };
         }
         explicitWorkspaceIds.set(index, matchedWorkspaceId);
+        workspaceIdsByIndex.set(index, matchedWorkspaceId);
+      }
+
+      // The creator's owner access is not proof that the job team can use the
+      // same Workspace. Check every agent before mkdir, persistence, or spawn.
+      // This rejects private agent Workspaces while allowing standalone
+      // Workspaces connected to the job Project with manage access.
+      const jobAgentIds = [...new Set([
+        COORDINATOR_AGENT_ID,
+        ...(input.members ?? []).map((member) => member.agentId.trim()).filter(Boolean),
+      ])];
+      for (const [workspaceIndex, workspaceId] of workspaceIdsByIndex) {
+        for (const agentId of jobAgentIds) {
+          try {
+            await requireWorkspaceAccess(
+              workspaceId,
+              { agentId, projectId: projectIds[0] },
+              "manage",
+            );
+          } catch (error) {
+            const cause = error instanceof Error ? error.message : String(error);
+            return {
+              content: [{
+                type: "text",
+                text: JSON.stringify({
+                  error: "job_workspace_agent_manage_access_required",
+                  message: `Job agent "${agentId}" needs write access to Workspace ${workspaceId} before this job can start. Use a standalone Workspace linked to the job Project with manage access, or grant the required write access first. Owner-bound agent Workspaces cannot be shared with a job team.`,
+                  cause,
+                  agentId,
+                  workspaceId,
+                  workspaceIndex,
+                  projectId: projectIds[0],
+                  requiredAccess: "manage",
+                }),
+              }],
+            };
+          }
+        }
       }
 
       const workspaces: WorkspaceRef[] = [];

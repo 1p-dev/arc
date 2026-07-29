@@ -299,6 +299,7 @@ export function buildCoordinatorContext(job: Job, tasks: Task[], agentId: string
     `Tasks: ${pendingCount} pending, ${inProgressCount} in progress, ${doneCount} done`,
     "",
     "As coordinator, dispatch every persisted task with task_spawn_worker. It atomically claims the task and starts its worker session. Include a self-contained brief with jobId, runId, task_complete/task_fail instructions, and the required taskType. After each lifecycle event, call job_status and proceed to the next task. Do NOT stop until all tasks are done. Use task_retry to re-queue failed tasks. When a task is no longer needed (plan changed, superseded, triviality gate), use task_drop -- NOT task_fail -- to close it cleanly without raising an operator alert.",
+    "PROJECT SCOPE OBLIGATION: This coordination session is pinned to the job's Project. Never switch Projects to chase a Workspace or other resource. Repair access within the job's Project or report the access blocker to the calling session.",
     "NEVER do task work yourself. You coordinate and delegate only. Dispatch specialist agents (coder, researcher, designer, general) to do the work.",
     "Always call task_spawn_worker for task work. Do NOT split task creation, claiming, and worker start across separate calls.",
     "When creating dependent tasks, never write placeholder dependsOn IDs. Create the prerequisite task first, capture its real task ID, then use that exact ID in downstream dependsOn lists.",

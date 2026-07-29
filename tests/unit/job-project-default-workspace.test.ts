@@ -178,6 +178,38 @@ describe("job Project default Workspace", () => {
     });
   });
 
+  it("rejects a caller-owned Workspace that the job team cannot write", async () => {
+    const setup = await createProvisionedProject({ name: "Private files" });
+    const owned = await workspaceCreate({
+      name: "Main agent files",
+      localPath: join(directory, "main-agent-files"),
+      agentId: "main",
+      projectLinkMode: "owner-managed",
+    });
+
+    const result = await createJobCreateTool("main", "agent:main:aa:private-workspace-job").execute(
+      "tool",
+      {
+        title: "Do not strand the coordinator",
+        description: "The coordinator must be able to write before the job is created.",
+        project_id: setup.project.id,
+        workspaces: [{ provider: "local", uri: owned.localPath }],
+        autoRun: false,
+      },
+    );
+
+    expect(textBody(result)).toMatchObject({
+      error: "job_workspace_agent_manage_access_required",
+      cause: "workspace_not_found_or_inaccessible",
+      agentId: "coordinator",
+      workspaceId: owned.id,
+      projectId: setup.project.id,
+      requiredAccess: "manage",
+    });
+    expect(existsSync(join(owned.localPath, "jobs"))).toBe(false);
+    expect(await listJobs()).toEqual([]);
+  });
+
   it("rejects a registered explicit Workspace without Project manage access", async () => {
     const setup = await createProvisionedProject({ name: "No write access" });
     const explicit = await workspaceCreate({
