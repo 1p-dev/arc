@@ -56,10 +56,11 @@ Required behavior:
    - `runtime: "acp"`
    - `thread: true`
    - `mode: "session"` (unless user explicitly wants one-shot)
-4. For ACP harness thread creation, use `oc_sessions_spawn`; ordinary message-thread creation does not attach ACP lifecycle handling.
-5. Put requested work in `task` so the ACP session gets it immediately.
-6. Set `agentId` explicitly unless ACP default agent is known.
-7. Do not ask user to run slash commands or CLI when this path works directly.
+4. For webchat, `thread: true` creates a linked child chat because webchat has no external channel-thread adapter. For supported external channels, it creates and binds the channel thread.
+5. For ACP harness thread creation, use `oc_sessions_spawn`; ordinary message-thread creation does not attach ACP lifecycle handling.
+6. Put requested work in `task` so the ACP session gets it immediately.
+7. Set `agentId` explicitly unless ACP default agent is known.
+8. Do not ask user to run slash commands or CLI when this path works directly.
 
 Example:
 

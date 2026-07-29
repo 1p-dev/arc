@@ -9,7 +9,6 @@ import {
 import * as sessionConfig from "../config/sessions.js";
 import * as sessionTranscript from "../config/sessions/transcript.js";
 import * as gatewayCall from "../gateway/call.js";
-import * as heartbeatWake from "../infra/sentry-wake.js";
 import {
   __testing as sessionBindingServiceTesting,
   registerSessionBindingAdapter,
@@ -17,6 +16,7 @@ import {
   type SessionBindingPlacement,
   type SessionBindingRecord,
 } from "../infra/outbound/session-binding-service.js";
+import * as heartbeatWake from "../infra/sentry-wake.js";
 import * as acpSpawnParentStream from "./acp-spawn-parent-stream.js";
 
 function createDefaultSpawnConfig(): OpenClawConfig {
@@ -446,6 +446,53 @@ describe("spawnAcpDirect", () => {
     expect(transcriptCalls).toHaveLength(2);
     expect(transcriptCalls[0]?.threadId).toBeUndefined();
     expect(transcriptCalls[1]?.threadId).toBe("child-thread");
+  });
+
+  it("uses the linked child session instead of a channel thread binding for webchat", async () => {
+    const result = await spawnAcpDirect(
+      {
+        task: "Create and run a hello world program",
+        agentId: "codex",
+        mode: "session",
+        thread: true,
+      },
+      {
+        agentSessionKey: "agent:main:aa:webchat-parent",
+        agentChannel: "webchat",
+      },
+    );
+
+    expect(result).toMatchObject({
+      status: "accepted",
+      mode: "session",
+      note: expect.stringContaining("linked child session"),
+    });
+    expect(result.childSessionKey).toMatch(/^agent:codex:acp:/);
+    expect(hoisted.sessionBindingBindMock).not.toHaveBeenCalled();
+    expect(hoisted.initializeSessionMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        sessionKey: result.childSessionKey,
+        agent: "codex",
+        mode: "persistent",
+      }),
+    );
+    const patchCalls = hoisted.callGatewayMock.mock.calls
+      .map((call: unknown[]) => call[0] as { method?: string; params?: Record<string, unknown> })
+      .filter((request) => request.method === "sessions.patch");
+    expect(patchCalls[0]?.params).toMatchObject({
+      key: result.childSessionKey,
+      spawnedBy: "agent:main:aa:webchat-parent",
+    });
+    expect(patchCalls[1]?.params).toMatchObject({
+      key: "agent:main:aa:webchat-parent",
+      appendChildSessionKey: result.childSessionKey,
+    });
+    expectAgentGatewayCall({
+      deliver: false,
+      channel: undefined,
+      to: undefined,
+      threadId: undefined,
+    });
   });
 
   it("spawns Matrix thread-bound ACP sessions from top-level room targets", async () => {

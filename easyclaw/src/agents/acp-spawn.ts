@@ -102,10 +102,9 @@ export type SpawnAcpResult = {
   error?: string;
 };
 
-export const ACP_SPAWN_ACCEPTED_NOTE =
-  "initial ACP task queued in isolated session; follow-ups continue in the bound thread.";
+export const ACP_SPAWN_ACCEPTED_NOTE = "initial ACP task queued in an isolated one-shot session.";
 export const ACP_SPAWN_SESSION_ACCEPTED_NOTE =
-  "thread-bound ACP session stays active after this task; continue in-thread for follow-ups.";
+  "persistent ACP session stays active after this task; continue in its linked child session or bound channel thread.";
 
 export function resolveAcpSpawnRuntimePolicyError(params: {
   cfg: OpenClawConfig;
@@ -732,7 +731,12 @@ export async function spawnAcpDirect(
     };
   }
 
-  const requestThreadBinding = params.thread === true;
+  const threadRequested = params.thread === true;
+  // Webchat already represents the ACP child as a first-class linked session
+  // through spawnedBy/childSessionKeys. It has no external channel adapter and
+  // therefore must not be sent through the channel thread-binding service.
+  const requestThreadBinding =
+    threadRequested && ctx.agentChannel?.trim().toLowerCase() !== "webchat";
   const runtimePolicyError = resolveAcpSpawnRuntimePolicyError({
     cfg,
     requesterSessionKey: ctx.agentSessionKey,
@@ -748,12 +752,13 @@ export async function spawnAcpDirect(
 
   const spawnMode = resolveSpawnMode({
     requestedMode: params.mode,
-    threadRequested: requestThreadBinding,
+    threadRequested,
   });
-  if (spawnMode === "session" && !requestThreadBinding) {
+  if (spawnMode === "session" && !threadRequested) {
     return {
       status: "error",
-      error: 'mode="session" requires thread=true so the ACP session can stay bound to a thread.',
+      error:
+        'mode="session" requires thread=true so the ACP session can stay linked to a webchat child session or bound channel thread.',
     };
   }
 
