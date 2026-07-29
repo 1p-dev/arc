@@ -58,26 +58,17 @@ import { useSubagentInline } from "@/contexts/SubagentInlineContext";
 import { useProject } from "@/contexts/ProjectContext";
 import { useSiteSettings } from "@/contexts/SiteSettingsContext";
 import { useGateway } from "@/gateway/hooks";
+import {
+  patchCachedSessionIndexEntry,
+  useSessionIndexEntry,
+} from "@/gateway/sessionIndexReadCache";
 import { useChatFolders } from "@/hooks/useChatFolders";
-import { useOrchestrationEvents } from "@/gateway/useOrchestrationEvents";
 import {
   renameSession,
   useAgentList,
   useSessionGroup,
 } from "@/monitors/hooks";
 import { NowContext } from "./contexts";
-
-interface SessionMeta {
-  agentId?: string;
-  createdAt?: string;
-  lastTextAt?: string;
-  messageCount?: number;
-  model?: string;
-  isPinned?: boolean;
-  isArchived?: boolean;
-  pinLabel?: string;
-  title?: string;
-}
 
 interface ChatHeaderControlsProps {
   sessionKey: string;
@@ -112,8 +103,8 @@ export function ChatHeaderControls({ sessionKey, readOnly = false }: ChatHeaderC
   const folders = useChatFolders(settings.userName, selectedProjectId);
   const { showInline, toggle: toggleSubagentChats } = useSubagentInline();
   const group = useSessionGroup(sessionKey);
+  const meta = useSessionIndexEntry(sessionKey);
 
-  const [meta, setMeta] = useState<SessionMeta | null>(null);
   const [infoOpen, setInfoOpen] = useState(false);
   const [actionsOpen, setActionsOpen] = useState(false);
   const [renameOpen, setRenameOpen] = useState(false);
@@ -128,40 +119,12 @@ export function ChatHeaderControls({ sessionKey, readOnly = false }: ChatHeaderC
   const actionsTriggerRef = useRef<HTMLButtonElement>(null);
   const panelHandoffRef = useRef<"info" | "actions" | null>(null);
   const renameReturnFocusRef = useRef<HTMLElement | null>(null);
-  const sessionKeyRef = useRef(sessionKey);
-  sessionKeyRef.current = sessionKey;
-
-  const fetchSessionMeta = useCallback(() => {
-    gw.request("session_index.get", { sessionKey }).then((res) => {
-      if (sessionKeyRef.current !== sessionKey || !res.ok || !res.payload) return;
-      const next = (res.payload as { session?: SessionMeta }).session;
-      if (!next) return;
-      setMeta(next);
-      const rawTitle = next.title || next.pinLabel;
-      const title = rawTitle ? cleanTitle(rawTitle) : null;
-      if (activeSession?.key === sessionKey) setChatTitle(title);
-    }).catch(() => {});
-  }, [activeSession?.key, gw, sessionKey, setChatTitle]);
 
   useEffect(() => {
-    fetchSessionMeta();
-  }, [fetchSessionMeta]);
-
-  useOrchestrationEvents(useCallback((event) => {
-    if (event.type === "session_index.updated" && event.entityId === sessionKey) {
-      if (
-        (event.payload?.action === "archive" || event.payload?.action === "unarchive")
-        && typeof event.payload?.isArchived === "boolean"
-      ) {
-        const isArchived = event.payload.isArchived;
-        setMeta((current) => current
-          ? { ...current, isArchived }
-          : { isArchived });
-        return;
-      }
-      fetchSessionMeta();
-    }
-  }, [fetchSessionMeta, sessionKey]));
+    if (!meta || activeSession?.key !== sessionKey) return;
+    const rawTitle = meta.title || meta.pinLabel;
+    setChatTitle(rawTitle ? cleanTitle(rawTitle) : null);
+  }, [activeSession?.key, meta, sessionKey, setChatTitle]);
 
   useEffect(() => {
     if (!renameOpen) return;
@@ -224,7 +187,7 @@ export function ChatHeaderControls({ sessionKey, readOnly = false }: ChatHeaderC
         return;
       }
       if (activeSession?.key === sessionKey) setChatTitle(nextTitle);
-      setMeta((current) => current ? { ...current, title: nextTitle } : { title: nextTitle });
+      patchCachedSessionIndexEntry(gw, sessionKey, { title: nextTitle });
       setRenameOpen(false);
     } catch (error) {
       toast.error(`Could not rename chat: ${error instanceof Error ? error.message : String(error)}`);
@@ -247,7 +210,7 @@ export function ChatHeaderControls({ sessionKey, readOnly = false }: ChatHeaderC
       if (!pinned) {
         folders.setPinnedOrder([sessionKey, ...folders.pinnedOrder]);
       }
-      setMeta((current) => current ? { ...current, isPinned: !pinned } : { isPinned: !pinned });
+      patchCachedSessionIndexEntry(gw, sessionKey, { isPinned: !pinned });
     } catch (error) {
       toast.error(error instanceof Error ? error.message : String(error));
     } finally {
@@ -287,9 +250,7 @@ export function ChatHeaderControls({ sessionKey, readOnly = false }: ChatHeaderC
       if (!response.ok) {
         throw new Error(response.error?.message || `Could not ${archived ? "unhide" : "hide"} chat`);
       }
-      setMeta((current) => current
-        ? { ...current, isArchived: !archived }
-        : { isArchived: !archived });
+      patchCachedSessionIndexEntry(gw, sessionKey, { isArchived: !archived });
       toast.success(archived ? "Chat restored to the sidebar" : "Chat hidden from the sidebar");
     } catch (error) {
       toast.error(error instanceof Error ? error.message : String(error));

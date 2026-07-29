@@ -62,7 +62,8 @@ import {
   getContinueListeningReplyAction,
 } from "@/lib/continue-listening-lifecycle";
 import { useChatComposer, useChatUploadProgress } from "@/components/assistant-ui/AgentRuntimeProvider";
-import { useAgentSessions, useSingleModelLookup, splitModelRef } from "@/monitors/hooks";
+import { useSingleModelLookup, splitModelRef } from "@/monitors/hooks";
+import { useSessionIndexEntry } from "@/gateway/sessionIndexReadCache";
 import { useChatModelOptional } from "@/contexts/ChatModelContext";
 import { CompactLayoutContext } from "./contexts";
 import { useSidebarCollapse } from "@/contexts/SidebarCollapseContext";
@@ -743,14 +744,10 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, started, on
     aui.composer().setText("/compact");
     acceptComposerTurn(() => aui.composer().send());
   }, [acceptComposerTurn, aui]);
-  // Look up the current session's input-token usage so the model picker can
-  // hard-disable models whose context window can't hold this thread. Reads
-  // from the agent's recent sessions list (page 1, ordered by lastTextAt
-  // desc) -- the live chat is almost always there. Misses on deep-archive
-  // sessions and sub-agent routes degrade gracefully: the prop falls back
-  // to undefined and the picker drops the disable hint. The server-side
-  // guard remains the source of truth either way.
-  const { sessions: agentSessions } = useAgentSessions(composerAgentName);
+  // Read only the active session row so the model picker can disable models
+  // whose context window cannot hold this thread. This point read is shared
+  // with the page, preview workspace and chat header.
+  const currentSessionRow = useSessionIndexEntry(composerSessionKey);
   // Prefer the last-turn outgoing prompt size (input + cacheRead + cacheWrite
   // of the most recent llm_output) over the cumulative-across-turns
   // `inputTokens`. Cumulative is a hot path for false "Too small" picker
@@ -765,7 +762,6 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, started, on
   // `undefined`. The picker treats undefined as "no fit hint" and disables
   // nothing. Once the deployed hook fires for the next compaction or
   // llm_output, the column refreshes and we're back to honest data.
-  const currentSessionRow = agentSessions.find((s) => s.key === composerSessionKey);
   const chatModel = useChatModelOptional();
   // Resolve just the active model (for its contextWindow) via the single-model
   // lookup -- the composer doesn't need the whole catalogue, only the current

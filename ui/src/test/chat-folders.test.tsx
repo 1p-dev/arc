@@ -434,9 +434,56 @@ describe("useChatFolders", () => {
     expect(sidebar.result.current.pinnedOrder).toEqual(["chat-one", "chat-two"]);
   });
 
-  it("adopts folder changes broadcast by an agent tool", () => {
+  it("shares the preference bucket between mounted and remounted surfaces", async () => {
+    const gateway = new MockGatewayClient();
+    const sidebar = renderFolders(gateway);
+    const chatHeader = renderFolders(gateway);
+    const prefsReads = () => gateway.request.mock.calls.filter(
+      ([method]) => method === "ui.prefs.get",
+    );
+
+    await waitFor(() => expect(prefsReads()).toHaveLength(1));
+
+    act(() => {
+      gateway.emit("ui.prefs.updated", {
+        prefs: {
+          "chatFolders:project-a": {
+            folders: [{ id: "shared", name: "Shared from server" }],
+            assign: {},
+          },
+        },
+      });
+    });
+
+    expect(sidebar.result.current.folders.map((folder) => folder.name)).toEqual([
+      "Shared from server",
+    ]);
+    expect(chatHeader.result.current.folders.map((folder) => folder.name)).toEqual([
+      "Shared from server",
+    ]);
+
+    const remountedHeader = renderFolders(gateway);
+    await waitFor(() => {
+      expect(remountedHeader.result.current.folders.map((folder) => folder.name)).toEqual([
+        "Shared from server",
+      ]);
+    });
+    expect(prefsReads()).toHaveLength(1);
+
+    act(() => {
+      gateway.emit("ui.prefs.updated", {
+        prefs: { "chatFolders:project-a": null },
+      });
+    });
+    expect(remountedHeader.result.current.folders).toEqual([]);
+  });
+
+  it("adopts folder changes broadcast by an agent tool", async () => {
     const gateway = new MockGatewayClient();
     const { result } = renderFolders(gateway);
+    await act(async () => {
+      await Promise.resolve();
+    });
 
     act(() => {
       gateway.emit("ui.prefs.updated", {

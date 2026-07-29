@@ -38,7 +38,6 @@
  */
 
 import { useCallback, useState } from "react";
-import type { SessionRow } from "@/monitors/hooks";
 import { useSingleModelLookup, splitModelRef, useSessionContextUsage } from "@/monitors/hooks";
 import { useChatModelOptional } from "@/contexts/ChatModelContext";
 // Plain Dialog, not AlertDialog: AlertDialog deliberately suppresses
@@ -212,8 +211,13 @@ function CompactConversationDialog({
  * we should return null (= "unknown") instead of pinning the gauge to
  * 100% and the picker to "Too small everywhere".
  */
+type SessionUsageRow = {
+  lastTurnPromptTokens?: number;
+  inputTokens?: number;
+};
+
 function pickEffectiveTokens(
-  row: SessionRow | undefined,
+  row: SessionUsageRow | undefined,
   contextWindow: number | undefined,
 ): { tokens: number; source: "last-turn" | "cumulative-capped" | "cumulative" } | null {
   if (!row) return null;
@@ -245,7 +249,7 @@ export function ContextUsageIndicator({
   confirmOpen: controlledOpen,
   onConfirmOpenChange,
 }: {
-  sessionRow: SessionRow | undefined;
+  sessionRow: SessionUsageRow | undefined;
   /**
    * The active session's key. When provided, the gauge reads the AUTHORITATIVE
    * server-computed prompt size (`session_index.context_usage` ->

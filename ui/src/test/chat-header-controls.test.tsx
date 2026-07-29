@@ -26,7 +26,7 @@ const state = vi.hoisted(() => ({
     setFoldersHidden: vi.fn(),
   },
   forkSession: vi.fn(),
-  gateway: { request: vi.fn() },
+  gateway: { status: "connected", request: vi.fn() },
   group: {
     rootKey: "agent:researcher:thread-1",
     activeKey: "agent:researcher:thread-1",
@@ -86,6 +86,7 @@ vi.mock("@/hooks/useChatFolders", () => ({
 
 vi.mock("@/gateway/hooks", () => ({
   useGateway: () => state.gateway,
+  useGatewayStatus: () => ({ status: state.gateway.status, error: null }),
 }));
 
 vi.mock("@/gateway/useOrchestrationEvents", () => ({
@@ -100,6 +101,7 @@ vi.mock("@/monitors/hooks", () => ({
 
 import { ChatHeaderControls } from "@/components/assistant-ui/thread/ChatHeaderControls";
 import { NowContext } from "@/components/assistant-ui/thread/contexts";
+import { clearSessionIndexReadCache } from "@/gateway/sessionIndexReadCache";
 
 function LocationProbe() {
   const location = useLocation();
@@ -145,6 +147,7 @@ async function openActions() {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  clearSessionIndexReadCache(state.gateway as never);
   state.archived = false;
   state.chatTitle = "Roadmap review";
   state.showInline = false;

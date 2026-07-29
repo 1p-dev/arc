@@ -1,5 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useGateway, useGatewayStatus } from "@/gateway/hooks";
+import {
+  invalidateUiPrefsCache,
+  loadUiPrefs,
+  patchCachedUiPrefs,
+} from "@/gateway/uiPrefsCache";
 
 // Chat folders: group sidebar chats into named, nestable folders.
 //
@@ -392,6 +397,7 @@ export function useChatFolders(user: string | undefined, projectId: string): Use
     value: loadCache(user, projectId),
   }));
   const loadedPreferenceRef = useRef<string | null>(null);
+  const previousStatusRef = useRef(status);
   // Set by the first local mutation. The server load must not clobber a change
   // the user made while it was still in flight.
   const dirtyPreferencesRef = useRef(new Set<string>());
@@ -423,6 +429,7 @@ export function useChatFolders(user: string | undefined, projectId: string): Use
     if (!raw || typeof raw !== "object" || Array.isArray(raw)) return;
     const prefs = (raw as { prefs?: unknown }).prefs;
     if (!prefs || typeof prefs !== "object" || Array.isArray(prefs)) return;
+    patchCachedUiPrefs(gateway, prefs as Record<string, unknown>);
     if (!(scopedPreferenceKey in prefs)) return;
     const remote = (prefs as Record<string, unknown>)[scopedPreferenceKey];
     const next = remote && typeof remote === "object" ? coerce(remote) : EMPTY;
@@ -449,16 +456,18 @@ export function useChatFolders(user: string | undefined, projectId: string): Use
   // Pull the authoritative copy once connected. If the server has none yet but
   // this browser has cached folders, migrate the cache up so nothing is lost.
   useEffect(() => {
-    if (status !== "connected" || loadedPreferenceRef.current === scopedPreferenceKey) return;
+    const previousStatus = previousStatusRef.current;
+    previousStatusRef.current = status;
+    if (status !== "connected") return;
+    const reconnected = previousStatus !== "connected";
+    if (loadedPreferenceRef.current === scopedPreferenceKey && !reconnected) return;
+    if (reconnected) invalidateUiPrefsCache(gateway);
     let cancelled = false;
-    gateway
-      .request("ui.prefs.get", {})
-      .then((res) => {
+    loadUiPrefs(gateway, { force: reconnected })
+      .then((prefs) => {
         if (cancelled || activePreferenceKeyRef.current !== scopedPreferenceKey) return;
         loadedPreferenceRef.current = scopedPreferenceKey;
-        const remote = res.ok
-          ? (res.payload as { prefs?: Record<string, unknown> } | undefined)?.prefs?.[scopedPreferenceKey]
-          : undefined;
+        const remote = prefs[scopedPreferenceKey];
         if (remote && typeof remote === "object") {
           if (dirtyPreferencesRef.current.has(scopedPreferenceKey)) return;
           const next = coerce(remote);
@@ -471,6 +480,7 @@ export function useChatFolders(user: string | undefined, projectId: string): Use
         } else {
           const cached = loadCache(user, projectId);
           if (cached.folders.length > 0 || cached.pinnedOrder.length > 0) {
+            patchCachedUiPrefs(gateway, { [scopedPreferenceKey]: cached });
             void gateway.request("ui.prefs.set", {
               prefs: { [scopedPreferenceKey]: cached },
             }).catch(() => {});
@@ -500,6 +510,7 @@ export function useChatFolders(user: string | undefined, projectId: string): Use
       window.dispatchEvent(new CustomEvent(CHANGE_EVENT, {
         detail: { preferenceKey: scopedPreferenceKey, value: next },
       }));
+      patchCachedUiPrefs(gateway, { [scopedPreferenceKey]: next });
       try {
         void gateway.request("ui.prefs.set", {
           prefs: { [scopedPreferenceKey]: next },

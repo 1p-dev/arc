@@ -3,6 +3,11 @@ import { useGateway, useGatewayStatus } from "./hooks";
 import { useOrchestrationEvents } from "./useOrchestrationEvents";
 import { useVisiblePolling } from "./useVisiblePolling";
 import { findWorkspace, type WorkspaceLookup } from "./workspaceLookup";
+import {
+  loadSessionIndexEntry,
+  type SessionIndexRow,
+} from "./sessionIndexReadCache";
+export type { SessionIndexRow } from "./sessionIndexReadCache";
 import { isForgeBootstrapMessage } from "@/lib/forgeBootstrap";
 import { isHiddenKickoffMessage } from "@/lib/hiddenKickoff";
 import { moveChatToTrash, permanentlyDeleteChat } from "@/lib/chat-trash";
@@ -862,36 +867,6 @@ export type SearchIndexerReindexResult = {
   alreadyRunning?: boolean;
   skipped?: boolean;
   error?: string;
-};
-
-export type SessionIndexRow = {
-  sessionKey: string;
-  sessionId: string;
-  agentId: string;
-  title: string | null;
-  isPinned: boolean;
-  isArchived?: boolean;
-  unread?: boolean;
-  unreadAgentCount?: number;
-  pinLabel: string | null;
-  kind: string | null;
-  model: string | null;
-  messageCount: number;
-  durationMs: number | null;
-  firstText: string | null;
-  lastText: string | null;
-  firstTextAt: string | null;
-  lastTextAt: string | null;
-  inputTokens: number;
-  outputTokens: number;
-  totalTokens: number;
-  createdAt: string;
-  updatedAt: string;
-  deletedAt: string | null;
-  projectId?: string;
-  /** JSON `{url, mode, workspaceId}` of the wide preview this session last had
-   *  open, or null. Drives the re-open-on-load toast. */
-  currentPreview?: string | null;
 };
 
 export type SessionIndexListParams = {
@@ -1903,9 +1878,7 @@ export function useJobsApi() {
     },
 
     getSessionIndexEntry: async (sessionKey: string): Promise<SessionIndexRow | null> => {
-      const res = await gw.request("session_index.get", { sessionKey });
-      if (!res.ok || !res.payload) return null;
-      return (res.payload as { session: SessionIndexRow | null }).session;
+      return loadSessionIndexEntry(gw, sessionKey);
     },
 
     searchSessionIndex: async (query: string, params?: Omit<SessionIndexListParams, "isPinned">): Promise<SessionIndexRow[]> => {
