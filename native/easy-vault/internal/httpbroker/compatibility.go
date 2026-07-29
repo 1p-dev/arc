@@ -44,7 +44,10 @@ type tlsCertificate struct {
 	key         crypto.PrivateKey
 }
 
-func NewCertificateAuthority(now time.Time) (*CertificateAuthority, error) {
+func NewCertificateAuthority(now time.Time, expiresAt time.Time) (*CertificateAuthority, error) {
+	if !expiresAt.After(now) {
+		return nil, errors.New("certificate authority lifetime is invalid")
+	}
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
 		return nil, err
@@ -54,7 +57,7 @@ func NewCertificateAuthority(now time.Time) (*CertificateAuthority, error) {
 		return nil, err
 	}
 	certificate := &x509.Certificate{SerialNumber: serial, Subject: pkix.Name{CommonName: "Easy Vault Compatibility CA"},
-		NotBefore: now.Add(-time.Minute), NotAfter: now.Add(24 * time.Hour), IsCA: true, BasicConstraintsValid: true,
+		NotBefore: now.Add(-time.Minute), NotAfter: expiresAt, IsCA: true, BasicConstraintsValid: true,
 		KeyUsage: x509.KeyUsageCertSign | x509.KeyUsageDigitalSignature}
 	der, err := x509.CreateCertificate(rand.Reader, certificate, certificate, &key.PublicKey, key)
 	if err != nil {
@@ -84,7 +87,7 @@ func (c *CertificateAuthority) certificateFor(host string) (tlsCertificate, erro
 		return tlsCertificate{}, err
 	}
 	leaf := &x509.Certificate{SerialNumber: serial, Subject: pkix.Name{CommonName: host}, DNSNames: []string{host},
-		NotBefore: time.Now().Add(-time.Minute), NotAfter: c.certificate.NotAfter, KeyUsage: x509.KeyUsageDigitalSignature,
+		NotBefore: c.certificate.NotBefore, NotAfter: c.certificate.NotAfter, KeyUsage: x509.KeyUsageDigitalSignature,
 		ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}}
 	der, err := x509.CreateCertificate(rand.Reader, leaf, c.certificate, &key.PublicKey, c.key)
 	if err != nil {

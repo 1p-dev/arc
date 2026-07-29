@@ -35,7 +35,8 @@ func TestCompatibilityProxyRequiresCapabilityAndMarker(t *testing.T) {
 	target, _ := url.Parse(upstream.URL)
 	port, _ := strconv.ParseUint(target.Port(), 10, 16)
 	policy := contract.HTTPPolicy{Protocol: "http", Transport: "proxy", Scheme: "http", Host: "127.0.0.1", Port: uint16(port), Methods: []string{"GET"}, PathPrefixes: []string{"/v1/"}, Injection: contract.HTTPInjection{Type: "bearer"}, AllowPrivateNetwork: true, MaxRequestBytes: 1024, MaxResponseBytes: 1024, ResponseMode: "full"}
-	ca, err := NewCertificateAuthority(time.Now())
+	now := time.Now()
+	ca, err := NewCertificateAuthority(now, now.Add(time.Hour))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -106,7 +107,9 @@ func TestCompatibilityHeadersConsumeOnlyProxyTransportFields(t *testing.T) {
 }
 
 func TestCompatibilityCAExportsOnlyAValidPublicCertificate(t *testing.T) {
-	ca, err := NewCertificateAuthority(time.Now())
+	now := time.Now().UTC().Truncate(time.Second)
+	expiresAt := now.Add(time.Hour)
+	ca, err := NewCertificateAuthority(now, expiresAt)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -114,8 +117,26 @@ func TestCompatibilityCAExportsOnlyAValidPublicCertificate(t *testing.T) {
 	if !pool.AppendCertsFromPEM(ca.PublicPEM()) {
 		t.Fatal("public CA certificate was invalid")
 	}
-	if _, err := ca.certificateFor("api.example.com"); err != nil {
+	child, err := ca.certificateFor("api.example.com")
+	if err != nil {
 		t.Fatal(err)
+	}
+	certificate, err := x509.ParseCertificate(child.certificate)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !certificate.NotAfter.Equal(expiresAt) {
+		t.Fatalf("child certificate expiry=%s, want %s", certificate.NotAfter, expiresAt)
+	}
+	if _, err := certificate.Verify(x509.VerifyOptions{DNSName: "api.example.com", Roots: pool, CurrentTime: now}); err != nil {
+		t.Fatalf("child certificate was not trusted for the requested lifetime: %v", err)
+	}
+}
+
+func TestCompatibilityCARejectsAnExpiredLifetime(t *testing.T) {
+	now := time.Now()
+	if _, err := NewCertificateAuthority(now, now); err == nil {
+		t.Fatal("expired certificate authority lifetime was accepted")
 	}
 }
 
@@ -157,7 +178,8 @@ func TestCompatibilityProxyInterceptsHTTPSWithChildCAOnly(t *testing.T) {
 	host := upstream.Certificate().DNSNames[0]
 	upstreamRoots := x509.NewCertPool()
 	upstreamRoots.AddCert(upstream.Certificate())
-	ca, err := NewCertificateAuthority(time.Now())
+	now := time.Now()
+	ca, err := NewCertificateAuthority(now, now.Add(time.Hour))
 	if err != nil {
 		t.Fatal(err)
 	}

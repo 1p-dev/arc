@@ -41,7 +41,6 @@ type Server struct {
 	controls  controlHub
 	dataSlots chan struct{}
 	startedAt int64
-	ca        *httpbroker.CertificateAuthority
 	proxies   proxyRegistry
 }
 
@@ -76,16 +75,11 @@ func New(config Config) (*Server, error) {
 	if config.Now == nil {
 		config.Now = time.Now
 	}
-	ca, err := httpbroker.NewCertificateAuthority(config.Now())
-	if err != nil {
-		return nil, fmt.Errorf("create compatibility certificate authority: %w", err)
-	}
 	return &Server{
 		config:    config,
 		sessions:  session.NewStore(session.Options{Now: config.Now}),
 		dataSlots: make(chan struct{}, config.MaxDataConnections),
 		startedAt: config.Now().UnixMilli(),
-		ca:        ca,
 		proxies:   proxyRegistry{byID: make(map[string][]*httpbroker.CompatibilityProxy)},
 	}, nil
 }
