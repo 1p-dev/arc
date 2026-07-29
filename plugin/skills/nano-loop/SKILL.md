@@ -42,7 +42,7 @@ Operator reports something is broken / unexpected fault / you need to diagnose a
 
 **Choose the right agent.** Check the agent and template matches from `context_search`. If a specialist would do the work better, follow `nano-delegate`; otherwise do it yourself. Delegate side work as soon as keeping it here would bloat this conversation.
 
-**Skills.** When search surfaces a relevant skill, load it with `skills_load` and follow it. `nano-skill-loading` owns the loading rules.
+**Skills.** When search surfaces a relevant skill, load it with `skills_load` and follow it. Skills are token consumers, so just load genuinely relevant ones. `nano-skill-loading` owns the loading rules.
 
 **Tools.** If you need a tool that is not visible, use `tools_search`. Never guess.
 
