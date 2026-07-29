@@ -5,9 +5,7 @@ import { CUSTOM_TOAST_OPTIONS, ToastCard, toast } from "../components/ui/sonner"
 import { GatewayClient } from "./client";
 import { loadConfig, saveConfig, isConfigured, getEasyAuthUrl, resolveGatewayUrl, isDirectMode } from "./settings";
 import { createEasyAuthApi } from "./easyAuthApi";
-import { invalidateServerConfig } from "./serverConfigCache";
 import { markModelCatalogChanged } from "./modelCatalogRevision";
-import { invalidateWorkspaceList } from "./workspaceCache";
 import { refreshProvidersAfterConfigChange } from "./providerChanges";
 import { agentsMonitor } from "../monitors/instances";
 import { checkUiBuildStale, uiBuildKnownStale } from "../lib/ui-build-check";
@@ -228,12 +226,7 @@ let lastGatewayBootMs: number | null = null;
 let reconnectEpoch = 0;
 gatewayClient.onStatus((status) => {
   if (status === "connected") {
-    // Drop the cached config snapshot + workspace list so the post-(re)connect
-    // refreshes fetch fresh rather than a pre-disconnect copy that may be stale
-    // after a gateway restart.
-    invalidateServerConfig();
     markModelCatalogChanged();
-    invalidateWorkspaceList();
     gatewayClient.request("sessions.subscribe").catch(() => {});
     // The hello-ok snapshot is already stored when status flips to connected.
     const bootMs = gatewayClient.snapshot?.bootedAtMs ?? null;
@@ -276,9 +269,6 @@ gatewayClient.onStatus((status) => {
 // useAgentList consumers (incl. the chat model picker's agentModel) reflect it
 // without a page reload.
 gatewayClient.on("config.changed", (event) => {
-  // The snapshot just changed server-side -- drop the cache before the monitor
-  // refetches so it sees the new config (and not the 5 s-TTL'd old copy).
-  invalidateServerConfig();
   markModelCatalogChanged();
   refreshProvidersAfterConfigChange(event);
   void agentsMonitor.refresh().catch(() => {});

@@ -1,7 +1,8 @@
 import type { GatewayClient } from "../gateway/client";
 import type { SessionInfo } from "../gateway/types";
 import { getOrchestrationEventStream } from "../gateway/orchestrationEvents";
-import { loadServerConfig } from "../gateway/serverConfigCache";
+import type { RoutingTable } from "../gateway/routing";
+import { resolveAgentDisplayModel } from "../gateway/routingDisplay";
 import { ResourceMonitor } from "./resource-monitor";
 
 // ---------------------------------------------------------------------------
@@ -175,19 +176,18 @@ export class AgentsMonitor extends ResourceMonitor<AgentsState> {
 
     const payload = res.payload as AgentsListPayload;
 
-    // Fetch capability profiles and per-agent models (non-blocking)
+    // Fetch capability profiles and per-agent display models (non-blocking).
+    // Routing is the model authority; the legacy agents.* config fields are no
+    // longer read after migration.
     let profileMap = new Map<string, AgentProfile>();
     let globalToolsConfig: ToolsConfig | undefined;
     const agentModelMap = new Map<string, string>();
     let agentTagsMap = new Map<string, string[]>();
     let sandboxedIds = new Set<string>();
     try {
-      const [profileRes, configPayload, tagsRes, sandboxRes] = await Promise.all([
+      const [profileRes, routingRes, tagsRes, sandboxRes] = await Promise.all([
         gw.request("agents.profiles", {}),
-        // Shared (deduped) config snapshot -- fetchConnectedModels fetches the
-        // same config.get on connect; routing both through the cache collapses
-        // the two ~178 KB round-trips into one.
-        loadServerConfig(gw).catch(() => null),
+        gw.request("routing.get", {}).catch(() => null),
         gw.request("agent-tags.bulk", {}).catch(() => null),
         gw.request("agent.sandbox.list", {}).catch(() => null),
       ]);
@@ -201,35 +201,11 @@ export class AgentsMonitor extends ResourceMonitor<AgentsState> {
         profileMap = new Map(profiles.map((pr) => [pr.agentId, pr]));
         globalToolsConfig = p.globalToolsConfig;
       }
-      if (configPayload) {
-        const cfg = configPayload as {
-          config?: {
-            agents?: {
-              defaults?: { model?: string | { primary?: string } };
-              list?: Array<{ id: string; model?: string | { primary?: string; fallbacks?: string[] } }>;
-            };
-          };
-        };
-        // Resolve global default primary model
-        const defaultsModel = cfg.config?.agents?.defaults?.model;
-        const globalPrimary = typeof defaultsModel === "string"
-          ? defaultsModel
-          : defaultsModel?.primary ?? null;
-        // Build per-agent model map (primary only for display)
-        for (const entry of cfg.config?.agents?.list ?? []) {
-          if (!entry?.id) continue;
-          const m = entry.model;
-          const primary = typeof m === "string" ? m : m?.primary;
-          // Use per-agent primary, fall back to global default
-          agentModelMap.set(entry.id, primary ?? globalPrimary ?? "");
-        }
-        // For agents not in the list, use global default
-        if (globalPrimary) {
-          for (const row of payload.agents ?? []) {
-            if (!agentModelMap.has(row.id)) {
-              agentModelMap.set(row.id, globalPrimary);
-            }
-          }
+      if (routingRes?.ok && routingRes.payload) {
+        const table = (routingRes.payload as { table?: RoutingTable }).table ?? {};
+        for (const row of payload.agents ?? []) {
+          const model = resolveAgentDisplayModel(table, row.id);
+          if (model) agentModelMap.set(row.id, model);
         }
       }
       if (tagsRes && tagsRes.ok && tagsRes.payload) {
@@ -237,7 +213,7 @@ export class AgentsMonitor extends ResourceMonitor<AgentsState> {
         agentTagsMap = new Map(Object.entries(tagData));
       }
     } catch {
-      // Plugin or config may not be available -- continue gracefully.
+      // Optional plugin surfaces may not be available -- continue gracefully.
     }
 
     const httpBase = gw.httpBaseUrl;

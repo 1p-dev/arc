@@ -18,7 +18,6 @@ vi.mock("@/gateway/store", async () => {
   return { GatewayContext: createContext(state.gateway) };
 });
 
-import { invalidateServerConfig } from "@/gateway/serverConfigCache";
 import { markModelCatalogChanged } from "@/gateway/modelCatalogRevision";
 import { useConnectedModels } from "@/monitors/hooks";
 
@@ -31,7 +30,6 @@ afterEach(() => {
   cleanup();
   state.gateway.request.mockReset();
   state.provider = "alpha";
-  invalidateServerConfig();
   markModelCatalogChanged();
 });
 
@@ -42,7 +40,13 @@ describe("useConnectedModels", () => {
         return {
           ok: true,
           payload: {
-            models: [{ id: `${state.provider}-model`, provider: state.provider }],
+            models: [
+              {
+                id: `${state.provider}-model`,
+                provider: state.provider,
+                connected: true,
+              },
+            ],
           },
         };
       }
@@ -54,9 +58,6 @@ describe("useConnectedModels", () => {
           },
         };
       }
-      if (method === "config.get") {
-        return { ok: true, payload: { config: {} } };
-      }
       return { ok: false, error: { message: `Unexpected method: ${method}` } };
     });
 
@@ -65,7 +66,6 @@ describe("useConnectedModels", () => {
     first.unmount();
 
     state.provider = "beta";
-    invalidateServerConfig();
     markModelCatalogChanged();
 
     render(<ConnectedModelsProbe />);
@@ -74,6 +74,7 @@ describe("useConnectedModels", () => {
       expect(screen.getByText("beta-model")).toBeInTheDocument();
     });
     expect(state.gateway.request).toHaveBeenCalledWith("models.list", {});
+    expect(state.gateway.request).not.toHaveBeenCalledWith("config.get", {});
   });
 
   it("shows a gateway-connected runtime provider without an onboard status row", async () => {
@@ -95,14 +96,12 @@ describe("useConnectedModels", () => {
       if (method === "onboard.status") {
         return { ok: true, payload: { providers: [] } };
       }
-      if (method === "config.get") {
-        return { ok: true, payload: { config: {} } };
-      }
       return { ok: false, error: { message: `Unexpected method: ${method}` } };
     });
 
     render(<ConnectedModelsProbe />);
 
     expect(await screen.findByText("responses-128k")).toBeInTheDocument();
+    expect(state.gateway.request).not.toHaveBeenCalledWith("config.get", {});
   });
 });

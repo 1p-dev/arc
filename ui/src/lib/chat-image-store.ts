@@ -8,6 +8,7 @@
  */
 
 import type { GatewayClient } from "@/gateway/client";
+import { findWorkspace } from "@/gateway/workspaceLookup";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -37,15 +38,10 @@ export async function ensureChatImagesWorkspace(
 ): Promise<string> {
   if (cachedWorkspaceId) return cachedWorkspaceId;
 
-  const listRes = await gateway.request("workspace.list");
-  if (listRes.ok && Array.isArray(listRes.payload)) {
-    const existing = (listRes.payload as { id: string; name: string }[]).find(
-      (w) => w.name === WORKSPACE_NAME,
-    );
-    if (existing) {
-      cachedWorkspaceId = existing.id;
-      return existing.id;
-    }
+  const existing = await findWorkspace(gateway, { name: WORKSPACE_NAME });
+  if (existing) {
+    cachedWorkspaceId = existing.id;
+    return existing.id;
   }
 
   const createRes = await gateway.request("workspace.create", {

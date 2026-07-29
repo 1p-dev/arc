@@ -1,5 +1,11 @@
 import { useCallback, useContext, useMemo } from "react";
 import { GatewayContext } from "@/gateway/store";
+import { findAgentRule } from "./routingDisplay";
+export {
+  findAgentRule,
+  listRefModels,
+  resolveAgentDisplayModel,
+} from "./routingDisplay";
 
 // Model Router client API. Routing data lives in the gateway's SQLite store
 // (not openclaw.json), so reads/writes go through the routing.* RPCs -- no
@@ -187,28 +193,6 @@ export function useRoutingApi() {
 /** Stable rule id for the rule that scopes an agent's models. */
 export function agentRuleId(agentId: string): string {
   return `agent-${agentId}`;
-}
-
-/** Find the rule that is exactly "agent == <id>" (the per-agent chain). */
-export function findAgentRule(table: RoutingTable, agentId: string): RoutingRule | undefined {
-  return table.rules?.find(
-    (rule) =>
-      rule.when.length === 1 &&
-      rule.when[0]?.provider === "agent" &&
-      rule.when[0]?.op !== "matches" &&
-      (Array.isArray(rule.when[0]?.value) ? rule.when[0].value[0] : rule.when[0]?.value) ===
-        agentId,
-  );
-}
-
-/** Models of a ListRef, resolving named lists against the table. */
-export function listRefModels(table: RoutingTable, use: RoutingListRef | undefined): string[] {
-  if (!use) return [];
-  if ("models" in use) return use.models;
-  // A capability route ({ role }) resolves to catalogue-graded models server-side;
-  // the client can't expand it, so report no explicit chain.
-  if ("role" in use) return [];
-  return table.lists?.[use.list]?.models ?? [];
 }
 
 /**

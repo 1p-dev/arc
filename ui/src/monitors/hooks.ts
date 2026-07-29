@@ -10,7 +10,6 @@ import type { SystemResourcesState } from "./system-resources";
 import { agentsMonitor, skillsMonitor, memorySystemsMonitor, systemResourcesMonitor } from "./instances";
 import { useOrchestrationEvents } from "../gateway/useOrchestrationEvents";
 import { getOrchestrationEventStream, type OrchestrationEvent } from "../gateway/orchestrationEvents";
-import { loadServerConfig, invalidateServerConfig } from "../gateway/serverConfigCache";
 import { getModelCatalogRevision } from "../gateway/modelCatalogRevision";
 
 // ---------------------------------------------------------------------------
@@ -523,9 +522,6 @@ export function useModelList(): { models: ModelChoice[]; loading: boolean; error
 
 export interface ProviderMeta {
   provider: string;
-  // "config" = onboard.status saw a models.providers entry. That entry may be
-  // a real operator-configured provider (with an apiKey) OR just our keyless
-  // curated-model injection (no apiKey) -- only the former is actually usable.
   source: "profile" | "env" | "config";
   type?: string;
   preview?: string;
@@ -537,26 +533,6 @@ export interface ConnectedModelsResult {
   loading: boolean;
   error: string | null;
 }
-
-// `google` and `gemini` are the SAME provider (Google AI Studio, GEMINI_API_KEY)
-// under two names, so each implies the other. `google-vertex` is deliberately
-// NOT aliased: it is a SEPARATE provider with its own (Vertex service-account)
-// auth. Aliasing it falsely lit up Vertex's full, uncurated gemini catalogue
-// (1.5/2.0/2.5/...) as "connected" on a GEMINI_API_KEY-only box -- the chat
-// picker then showed all of it while the settings picker hid it via the GCP
-// toggle, producing two divergent lists.
-const PROVIDER_ALIASES: Record<string, string[]> = {
-  google: ["gemini"],
-  gemini: ["google"],
-};
-
-// Providers we inject KEYLESS curated models for at boot (auth comes from the
-// auth-profile system, not an apiKey in config). onboard.status reports these as
-// source "config" with no apiKey; they must NOT light up the picker on their
-// own. This skip is scoped to ONLY these ids -- every OTHER provider, including
-// legitimately-keyless ones (Ollama Cloud, a custom local endpoint), stays
-// connected and shows ALL its models. See 2026-06-01-provider-auth-gated-picker.
-const CURATED_INJECTED_PROVIDERS = new Set(["anthropic", "openai", "openai-codex"]);
 
 // ── Shared connected-models store ───────────────────────────────────────────
 // ONE fetch, ONE cache, subscribed by EVERY useConnectedModels consumer, so the
@@ -593,11 +569,8 @@ function fetchConnectedModels(gw: GatewayClient): Promise<void> {
   connectedInflight = Promise.all([
     gw.request("models.list", {}),
     gw.request("onboard.status", {}),
-    // Shared (deduped) config snapshot -- AgentsMonitor fetches the same
-    // config.get on connect; the cache collapses both into one round-trip.
-    loadServerConfig(gw).catch(() => null),
   ])
-    .then(([modelsRes, statusRes, configPayload]) => {
+    .then(([modelsRes, statusRes]) => {
       if (gen !== connectedGen) return; // superseded by a newer fetch
       if (!modelsRes.ok || !modelsRes.payload) {
         publishConnected({ error: modelsRes.error?.message ?? "models.list failed", loading: false });
@@ -611,51 +584,8 @@ function fetchConnectedModels(gw: GatewayClient): Promise<void> {
       const allModels = (modelsRes.payload as ModelsListPayload).models ?? [];
       const providerInfos = (statusRes.payload as { providers?: ProviderMeta[] }).providers ?? [];
 
-      // models.providers config -- lets us tell a real config credential from
-      // our keyless curated-model injection.
-      const cfgProviders =
-        (configPayload as {
-          config?: { models?: { providers?: Record<string, { apiKey?: unknown }> } };
-        } | null)?.config?.models?.providers ?? {};
-
-      // Build set of connected provider names (with aliases expanded).
-      const connectedSet = new Set<string>();
-      for (const model of allModels) {
-        if (model.connected === true) connectedSet.add(model.provider);
-      }
-      for (const p of providerInfos) {
-        // Skip ONLY our keyless curated injection (anthropic/openai/openai-codex,
-        // source "config", no apiKey). Any other keyless config provider (Ollama
-        // Cloud, a custom local endpoint) is legitimately usable and must still
-        // count as connected.
-        if (
-          p.source === "config" &&
-          !cfgProviders[p.provider]?.apiKey &&
-          CURATED_INJECTED_PROVIDERS.has(p.provider)
-        ) {
-          continue;
-        }
-        connectedSet.add(p.provider);
-        const aliases = PROVIDER_ALIASES[p.provider];
-        if (aliases) for (const a of aliases) connectedSet.add(a);
-      }
-
-      // WORKAROUND: detect custom models.providers entries not in onboard.status
-      // (env-var-only provider plugins the gateway doesn't report).
-      if (configPayload) {
-        const cfg = (configPayload as { config?: { models?: { providers?: Record<string, { apiKey?: unknown }> } } }).config;
-        const customProviders = cfg?.models?.providers ?? {};
-        for (const [id, entry] of Object.entries(customProviders)) {
-          if (!entry || typeof entry !== "object") continue;
-          // A real credentialed provider, OR a legitimately keyless one (Ollama
-          // Cloud, custom local) that isn't one of our keyless curated injections.
-          if (entry.apiKey || !CURATED_INJECTED_PROVIDERS.has(id)) {
-            connectedSet.add(id);
-          }
-        }
-      }
-
-      const filtered = allModels.filter((m) => connectedSet.has(m.provider));
+      // Connection truth is projected by the gateway for every model.
+      const filtered = allModels.filter((model) => model.connected === true);
       connectedSnapshotRevision = catalogRevision;
       publishConnected({ models: filtered, providers: providerInfos, loading: false, error: null });
     })
@@ -675,11 +605,6 @@ function fetchConnectedModels(gw: GatewayClient): Promise<void> {
 /** Refetch the shared connected-models list after a reconnect or catalogue
  * change. Requests for the same retained catalogue revision stay deduplicated. */
 export function refreshConnectedModels(gw: GatewayClient): void {
-  // Force-drop the shared config snapshot too: this path runs on reconnect and
-  // on config.changed, where the providers config may have changed. Invalidating
-  // here (not just in store.ts) makes the refresh correct regardless of the
-  // order the two config.changed/onStatus listeners fire in.
-  invalidateServerConfig();
   void fetchConnectedModels(gw);
 }
 
@@ -695,7 +620,7 @@ export function ensureConnectedModelsFetched(gw: GatewayClient): void {
 }
 
 /**
- * Fetches `onboard.status` + `models.list` (+ config) ONCE, shared across all
+ * Fetches `onboard.status` + `models.list` ONCE, shared across all
  * callers, and returns only models whose provider matches a connected
  * credential. Every consumer renders the identical list.
  *

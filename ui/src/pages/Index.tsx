@@ -1259,10 +1259,9 @@ export default function Dashboard() {
     const agentId = selected?.id;
     if (readOnlyEngramSession || !agentId || gwStatus !== "connected") { setAgentWorkspaceId(undefined); return; }
     let cancelled = false;
-    api.getWorkspaceList().then((workspaces) => {
+    api.findWorkspace({ agentId, kind: "agent" }).then((workspace) => {
       if (cancelled) return;
-      const ws = workspaces.find((w) => w.agentId === agentId && (w.kind === "agent" || w.kind === "workspace" || !w.kind));
-      setAgentWorkspaceId(ws?.id);
+      setAgentWorkspaceId(workspace?.id);
     }).catch(() => {});
     return () => { cancelled = true; };
   }, [selected?.id, gwStatus, api, readOnlyEngramSession]);

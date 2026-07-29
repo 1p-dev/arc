@@ -1,4 +1,5 @@
 import type { GatewayClient } from "@/gateway/client";
+import { findWorkspace } from "@/gateway/workspaceLookup";
 import mime from "mime";
 
 const MANIFEST_START = "<chat-attachments>";
@@ -106,14 +107,10 @@ export async function resolveAgentWorkspaceId(
   const cached = agentWorkspaceIdCache.get(agentId);
   if (cached) return cached;
 
-  const res = await gateway.request("workspace.list");
-  if (!res.ok || !Array.isArray(res.payload)) {
-    throw new Error(`Failed to list workspaces for agent ${agentId}`);
-  }
-
-  const workspaces = res.payload as Array<{ id: string; agentId?: string; kind?: string }>;
-  const match = workspaces.find((ws) => ws.agentId === agentId && ws.kind === "agent")
-    ?? workspaces.find((ws) => ws.agentId === agentId);
+  const match = await findWorkspace(gateway, {
+    agentId,
+    kind: "agent",
+  });
   if (!match) {
     throw new Error(`No registered workspace found for agent ${agentId}`);
   }

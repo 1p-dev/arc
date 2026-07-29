@@ -5,7 +5,7 @@ import type {
   WorkspaceDownloadResult,
   WorkspaceUploadResult,
 } from "@/gateway/jobsApi";
-import { getWorkspaceList, invalidateWorkspaceList } from "@/gateway/workspaceCache";
+import { findWorkspace } from "@/gateway/workspaceLookup";
 
 // Marker stored as the workspace's description so we can find the Notes
 // workspace independently of its name (user can technically rename it via the
@@ -26,8 +26,9 @@ export function isNotesWorkspace(ws: Pick<NamedWorkspace, "description">): boole
 }
 
 export async function ensureNotesWorkspace(gw: GatewayClient): Promise<string> {
-  const workspaces = await getWorkspaceList(gw).catch(() => [] as NamedWorkspace[]);
-  const existing = workspaces.find(isNotesWorkspace);
+  const existing = await findWorkspace(gw, {
+    description: NOTES_WS_DESCRIPTION,
+  });
   if (existing) return existing.id;
   const createRes = await gw.request("workspace.create", {
     name: NOTES_WS_NAME,
@@ -37,7 +38,6 @@ export async function ensureNotesWorkspace(gw: GatewayClient): Promise<string> {
   if (!createRes.ok) {
     throw new Error(createRes.error?.message ?? "Failed to create Notes workspace");
   }
-  invalidateWorkspaceList();
   const ws = createRes.payload as NamedWorkspace;
   return ws.id;
 }

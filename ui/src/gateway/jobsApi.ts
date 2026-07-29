@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useGateway, useGatewayStatus } from "./hooks";
 import { useOrchestrationEvents } from "./useOrchestrationEvents";
 import { useVisiblePolling } from "./useVisiblePolling";
-import { getWorkspaceList, invalidateWorkspaceList } from "./workspaceCache";
+import { findWorkspace, type WorkspaceLookup } from "./workspaceLookup";
 import { isForgeBootstrapMessage } from "@/lib/forgeBootstrap";
 import { isHiddenKickoffMessage } from "@/lib/hiddenKickoff";
 import { moveChatToTrash, permanentlyDeleteChat } from "@/lib/chat-trash";
@@ -1408,7 +1408,6 @@ export function useJobsApi() {
         const payload = res.payload as { message?: string } | undefined;
         throw new Error(payload?.message || res.error?.message || "Failed to create workspace.");
       }
-      invalidateWorkspaceList();
       return res.payload as NamedWorkspace;
     },
 
@@ -1421,11 +1420,8 @@ export function useJobsApi() {
       return res.payload as NamedWorkspace[];
     },
 
-    /** Deduplicated workspace.list for the always-mounted / home-route id
-     *  lookups (Index agent-workspace, NotesContext). Shares one fetch + a short
-     *  cache across callers; invalidated on workspace mutations and reconnect.
-     *  Route-gated pages keep using listNamedWorkspaces() for a fresh list. */
-    getWorkspaceList: (opts: { force?: boolean } = {}) => getWorkspaceList(gw, opts),
+    /** Lightweight exact lookup for always-mounted and home-route callers. */
+    findWorkspace: (lookup: WorkspaceLookup) => findWorkspace(gw, lookup),
 
     getNamedWorkspace: async (id: string) => {
       const res = await gw.request("workspace.get", { id });
@@ -1460,7 +1456,6 @@ export function useJobsApi() {
         const payload = res.payload as { message?: string } | undefined;
         throw new Error(payload?.message || res.error?.message || "Failed to delete workspace.");
       }
-      invalidateWorkspaceList();
       return res.payload as { deleted: true; id: string };
     },
 
