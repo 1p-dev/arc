@@ -1,6 +1,6 @@
 ---
 name: schedule-router
-description: "Routes any \"do it later / on a schedule / when X happens\" request -- reminders, recurring tasks, watch-a-file, poll-an-API, webhook notifications -- to the right lane: a precise scheduled task, an ambient Sentry pass, a watcher, or a trigger. Load before setting up any reminder, schedule, watcher, or webhook."
+description: "Routes pure reminders, ambient condition checks, timing and event requests, plus work already classified as a scheduled task, to a precise schedule, a Sentry pass, a watcher, or a trigger. For a routine, workflow, automation, or recurring task that produces a deliverable or takes an action on each run, load work-router first to choose scheduled task versus flow."
 metadata:
   openclaw:
     emoji: "\U0001F5D3"
@@ -10,13 +10,13 @@ disable-model-invocation: true
 
 # Schedule Router
 
-The platform has more than one way to do something later, on a schedule, or when an event happens, and they are not interchangeable. This skill is the one-screen map: it picks the **lane**, then hands you to the detail skill for that lane by name. It does not do the setup itself -- the detail skill owns the contract and the footguns.
+The platform has more than one timing and event lane, and they are not interchangeable. This skill picks the lane, then hands you to the detail skill for that lane by name.
 
-Load this the moment a request smells like "remind me", "every...", "watch...", "when X happens", "poll...", or "send a webhook". Then route and stop reading.
+Load this directly for a pure reminder, an approximate ambient check, an already-classified scheduled task, a condition-only watcher or poll, or a webhook. If the request describes a routine, workflow, automation, or recurring work that produces a deliverable or takes an action on each run, load `work-router` first. It owns the scheduled-task-versus-flow decision.
 
 ## The two timing lanes
 
-Deferred and recurring work splits by **how precise the timing has to be** -- that is the whole decision:
+Once the execution shape is known to be timing-driven, choose between these lanes by the precision required:
 
 - **Precise** -- a scheduled task (cron). Exact to the minute, at any horizon, and the only lane that can hit a short or exact time ("in 7 minutes", "at 3:00 sharp", "every day at 09:00"). Costs one agent turn per fire.
 - **Approximate / ambient** -- a Sentry pass. Sentry polls on a coarse interval (e.g. 30m), so it cannot hit a time finer than that interval -- which is exactly why it suits "around then" rather than "at exactly then" ("later today", "keep an eye on X", recurring context-aware checks). Costs one batched main-session pass per interval, shared across every check.
@@ -29,12 +29,13 @@ When the ask is ambiguous, ask one plain question: **"do you need it at a specif
 
 | The request is... | Lane | Load |
 |---|---|---|
-| A reminder at a known/short time, a recurring exact schedule (daily/weekly/at HH:MM), or a poll-a-condition task | precise scheduled task | `cron-scheduling` |
+| A routine or recurring task that produces a report, digest, file, message, or other deliverable, or takes an action on each run | execution shape undecided | `work-router` first |
+| A pure reminder at a known/short time, or work already classified as one self-contained scheduled prompt | precise scheduled task | `cron-scheduling` |
 | "Remind me later/sometime", "around this afternoon", "keep nagging me about X", recurring ambient checks that surface only what's urgent | Sentry | `sentry-guide` |
 | Watch a file, poll an API for a change, react to an inbound webhook | event/condition | `watchers` |
 | Heavy multi-step work, ordering, approval gates, or messaging several parties | not this domain | hand back to `work-router` (the FLOW tier) |
 
-Reminders and schedules are this skill's home turf. Watchers and webhooks have their own skill; load it and follow it rather than improvising shell. The FLOW boundary belongs to `work-router` -- do not re-decide cron-vs-flow here.
+This router owns timing and event selection. `work-router` owns whether recurring work should be a scheduled task or a flow. Watchers and webhooks have their own skill; load it and follow it rather than improvising shell.
 
 ## Confirm before you set anything up
 

@@ -1,6 +1,6 @@
 ---
 name: work-router
-description: "Detailed execution-shape classifier for choosing between focused inline work, one delegated slice, a scheduled task, a coordinated background job, or a reusable auditable flow. Load after the nano layer detects recurring, repeatable, stateful, approval-based, multi-part, multi-agent, background, or otherwise ambiguous work."
+description: "Detailed execution-shape classifier for choosing between focused inline work, one delegated slice, a scheduled task, a coordinated background job, or a reusable auditable flow. Load after the nano layer detects a job, flow, routine, workflow, automation, recurring or repeatable process, stateful or approval-based work, multiple stages or agents, background execution, or genuine mechanism ambiguity."
 metadata:
   openclaw:
     emoji: "\U0001F6E4"
@@ -84,6 +84,7 @@ Most requests resolve in this **decision test** -- take the first branch that ap
 | "Add a null check in this file" | INLINE | one file, finished now |
 | "Write this page, and go dig up competitor pricing while you're at it" | INLINE + DELEGATE | you write the page; a helper researches pricing off your context |
 | "Brief me every morning with my day" | CRON | recurs, one prompt, the synthesis is the value |
+| "I'd like to make a daily routine to scan my emails" | CRON | recurring substantive work; one low-frequency prompt can scan and summarise |
 | "Check my inbox every 5 min and flag anything urgent" | FLOW | recurs + used a lot; mostly a no-op, deterministic watch |
 | "When an expense arrives, classify it and get my approval" | FLOW | ordering + approval gate + resume on reply |
 | "Research competitor pricing and write me a report" | JOB | one-off, exploratory, multi-part |

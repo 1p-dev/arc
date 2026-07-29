@@ -8,6 +8,7 @@ describe("work router surface", () => {
   it("keeps the detailed router hidden behind the force-loaded nano classifier", () => {
     const nano = readFileSync(join(root, "plugin/skills/nano-common-router/SKILL.md"), "utf8");
     const router = readFileSync(join(root, "plugin/skill-data/work-router/SKILL.md"), "utf8");
+    const schedule = readFileSync(join(root, "plugin/skills/schedule-router/SKILL.md"), "utf8");
 
     expect(existsSync(join(root, "plugin/skills/work-router/SKILL.md"))).toBe(false);
     expect(existsSync(join(root, "plugin/skill-data/work-router/SKILL.md"))).toBe(true);
@@ -17,10 +18,18 @@ describe("work router surface", () => {
     expect(router).not.toContain("Every work request passes through here");
 
     expect(nano).toContain("Do not load `work-router` solely");
+    expect(nano.indexOf("Apply this execution-shape gate")).toBeLessThan(
+      nano.indexOf("- Scheduling / reminder"),
+    );
     expect(nano).toContain('"Add a null check"');
+    expect(nano).toContain('"Remind me every day at 08:30 to check my email" → `schedule-router` only');
+    expect(nano).toContain('"Keep an eye on my inbox and tell me only if something is urgent"');
+    expect(nano).toContain('"I\'d like to make a daily routine to scan my emails" → `work-router` first');
     expect(nano).toContain('"Research competitor pricing and write a report"');
     expect(nano).toContain('"Make onboarding repeatable and auditable"');
-    expect(nano).toContain('"Brief me every morning"');
+    expect(router).toContain('"I\'d like to make a daily routine to scan my emails"');
+    expect(schedule).toContain("load `work-router` first");
+    expect(schedule).toContain("scheduled-task-versus-flow decision");
   });
 
   it("routes ordinary coding directly and only escalates structured execution", () => {

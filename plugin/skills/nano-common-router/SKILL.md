@@ -17,14 +17,23 @@ REPEAT, if you see a keyword here LOAD THE ROUTE. DO NOT IMPROVISE, agentic syst
 
 Ordinary questions and focused one-off work go straight to the matching domain router below, then proceed. Do not load `work-router` solely because the operator asked you to produce, change, fix, plan, configure, or deploy something.
 
-Load `work-router` when the execution shape itself needs a deliberate choice: an explicit job, flow, repeatable process, or background task; ordered or stateful steps; approvals or branching; several independent stages or agents that need coordination; or genuine uncertainty between focused inline work and a structured mechanism.
+Apply this execution-shape gate before the domain bullets. When it matches, load `work-router` first even if the request also mentions scheduling, email, coding, research, or another domain.
 
-Boundary examples: "Add a null check" → `coding-router` only. "Research competitor pricing and write a report" → `work-router` for a job decision. "Make onboarding repeatable and auditable" → `work-router` for a flow decision. "Brief me every morning" → `schedule-router` first; use `work-router` only if it grows into ordered, stateful, approval-based, or coordinated work.
+Load `work-router` for an explicit job, flow, routine, workflow, process, automation, or background task; recurring work that produces a deliverable or takes an action on each run; ordered or stateful steps; approvals or branching; several independent stages or agents that need coordination; or genuine uncertainty between focused inline work and a structured mechanism. A pure reminder, approximate ambient check, or condition-only watcher, poll, or webhook goes straight to `schedule-router`.
+
+Boundary examples:
+
+- "Add a null check" → `coding-router` only.
+- "Remind me every day at 08:30 to check my email" → `schedule-router` only.
+- "Keep an eye on my inbox and tell me only if something is urgent" → `schedule-router` for an ambient condition check.
+- "I'd like to make a daily routine to scan my emails" → `work-router` first, then choose a scheduled task or flow.
+- "Research competitor pricing and write a report" → `work-router` for a job decision.
+- "Make onboarding repeatable and auditable" → `work-router` for a flow decision.
 
 - Something on the platform is broken / missing / weird — a chat is gone, login or a page won't load, "it's not working", "I can't find my chat" → load `heal` before guessing or proposing a fix.
 - An unresolved Easy platform fault or an Easy feature request needs a person → load `bug-report`. Ordinary help and third-party restrictions stay with the local Easy agent.
 - Coding — write / build / test / debug / lint / scaffold (or "use claw / clawcode / claude code / codex") → load `coding-router`, even if you'll hand the code to a worker/helper; it triages the work (bounded coding inline with a coding model, or a specialised harness like Claude Code / Codex for advanced work), makes sure the user is told and gets to choose, and sets the spawn's `taskType: "coding"` so a delegated coding worker gets a coding model.
-- Scheduling / reminder / "remind me" / "every…" / watch a file / poll an API / webhook → `schedule-router`; it picks the lane (precise scheduled task, ambient pass, or watcher) and points to the detail skill.
+- Scheduling / reminder / "remind me" / "every…" / watch a file / poll an API / webhook → `schedule-router` for pure timing, ambient conditions, or event routing, or after the execution shape is already known. A recurring routine that produces a deliverable or takes an action each run matches the `work-router` gate above first.
 - Reach a person — send / email / message / notify / DM, or set up a channel (Telegram / Slack / WhatsApp / email) → `comms-router`.
 - Anything about MODELS or PROVIDERS at runtime — which model you're on, which account / plan is paying, what's available, switching model → `models-providers`.
 - Make / edit / find / capture a skill (the skills system itself) → `skill-router`.
