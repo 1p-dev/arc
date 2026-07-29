@@ -114,11 +114,28 @@ describe("agent exec runtime", () => {
     await prepareAgentExecRuntime({
       ...baseParams(),
       canonicalCliCredential: "codex",
+      canonicalCliCredentialSource:
+        "/state/runtime-credential-staging/cli-example/.codex/auth.json",
+      canonicalCliCredentialScope: "session-0123456789abcdefabcd",
       resolvePrincipal,
     });
 
     expect(resolvePrincipal).toHaveBeenCalledWith(
-      expect.objectContaining({ canonicalCliCredential: "codex" }),
+      expect.objectContaining({
+        canonicalCliCredential: "codex",
+        canonicalCliCredentialSource:
+          "/state/runtime-credential-staging/cli-example/.codex/auth.json",
+        canonicalCliCredentialScope: "session-0123456789abcdefabcd",
+      }),
+    );
+    const result = await prepareAgentExecRuntime({
+      ...baseParams(),
+      canonicalCliCredential: "codex",
+      canonicalCliCredentialScope: "session-0123456789abcdefabcd",
+      resolvePrincipal,
+    });
+    expect(result.env.CODEX_HOME).toBe(
+      "/home/ocr-aaaaaaaaaaaaaaaaaaaaaaaa/.codex-sessions/session-0123456789abcdefabcd",
     );
   });
 

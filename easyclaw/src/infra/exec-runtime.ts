@@ -1,3 +1,4 @@
+import path from "node:path";
 import {
   ensureAgentRuntimePrincipal,
   type CanonicalCliCredential,
@@ -23,6 +24,8 @@ type PrepareAgentExecRuntimeParams = {
   cliPath?: string;
   legacyCredentialAccess?: boolean;
   canonicalCliCredential?: CanonicalCliCredential;
+  canonicalCliCredentialSource?: string;
+  canonicalCliCredentialScope?: string;
   augmentEnvironment?: (input: {
     env: Record<string, string>;
     runtimeIdentity: string;
@@ -36,6 +39,8 @@ type PrepareAgentExecRuntimeParams = {
     cliPath?: string;
     legacyCredentialAccess?: boolean;
     canonicalCliCredential?: CanonicalCliCredential;
+    canonicalCliCredentialSource?: string;
+    canonicalCliCredentialScope?: string;
   }) => Promise<RuntimePrincipalResolution>;
 };
 
@@ -156,6 +161,8 @@ export async function prepareAgentExecRuntime(
       cliPath: params.cliPath,
       legacyCredentialAccess: params.legacyCredentialAccess,
       canonicalCliCredential: params.canonicalCliCredential, // secret-scan-ok
+      canonicalCliCredentialSource: params.canonicalCliCredentialSource, // secret-scan-ok
+      canonicalCliCredentialScope: params.canonicalCliCredentialScope, // secret-scan-ok
     });
   } catch {
     return directResult(params, "unavailable", "runtime principal resolution failed");
@@ -171,6 +178,13 @@ export async function prepareAgentExecRuntime(
   const principal = resolution.principal;
   const transportEnv = { ...params.env };
   let env = applyAgentRuntimePrincipalEnv(params.env, principal);
+  if (params.canonicalCliCredential === "codex" && params.canonicalCliCredentialScope) {
+    env.CODEX_HOME = path.posix.join(
+      principal.homeDir,
+      ".codex-sessions",
+      params.canonicalCliCredentialScope,
+    );
+  }
   if (params.augmentEnvironment) {
     env = await params.augmentEnvironment({
       env: { ...env },

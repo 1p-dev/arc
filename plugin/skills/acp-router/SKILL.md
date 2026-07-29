@@ -51,7 +51,7 @@ If policy rejects the chosen id, report the policy error clearly and ask for the
 Required behavior:
 
 1. For ACP harness thread spawn requests, read this skill first in the same turn before calling tools.
-2. Load the ACP-only launcher with `tools_load({ toolsets: ["coding-harness"] })`. Loading an already available tool is a no-op.
+2. Load the ACP launcher with `tools_load({ toolsets: ["coding-harness"] })`.
 3. Use the loaded `oc_sessions_spawn` tool with:
    - `runtime: "acp"`
    - `thread: true`
@@ -84,7 +84,7 @@ The ACP runtime owns an exact pinned plugin-local ACPX copy. A global ACPX insta
 
 Each harness and working directory receives a separate OS runtime principal and persistent home:
 
-- Claude and Codex use their native credential file. Easy refreshes it from the canonical OAuth account when possible, then projects only that exact file into the isolated home. An existing structurally valid native login remains usable when the connected gateway account has a non-default profile name.
+- Claude and Codex use their native credential file. Both automatically prefer the provider's current successful account when it is eligible, then follow the cooldown-aware account order. Codex's gateway-level native login slot remains bound to `openai-codex:default`; managed ACP sessions instead receive the selected account through a private staging copy. Each Codex ACP session uses its own persistent `CODEX_HOME`, so simultaneous sessions cannot overwrite one another's refreshed login. An existing structurally valid native login remains usable when canonical projection is unavailable.
 - Gemini uses its approved Vault/API-key binding.
 - Pi, OpenCode and Kimi use their own native login in their isolated persistent home. Their credentials are not copied from another harness.
 - Custom ACP agents follow their native or explicitly approved Vault configuration.
@@ -94,6 +94,8 @@ An expired, revoked or invalid provider token is account state, not an isolation
 ## Setup, diagnostics and recovery
 
 For Claude, Codex or Gemini setup, load `oc_acpx_setup` and `oc_acp_test` by exact tool name. Run setup first, then the bounded smoke test. Setup safely enables the runtime, removes stale global command/version overrides, and prepares the harness-specific authentication path.
+
+When a Claude or Codex launch fails or account validity is unclear, load `providers_info` and `oc_acp_test` by exact tool name. Call `providers_info` first: `current: true` is the account most recently proven by the provider and `accountOrder` is fallback order. Then call `oc_acp_test({ agent: "<agentId>" })`; it performs the real provider/native-login check, and `authProfileId` identifies the account actually tested. Use this as troubleshooting evidence, not as a routine preflight before every session.
 
 A setup config change can restart the gateway and close the current connection with WebSocket code 1012. Reconnect, then rerun setup or the smoke test once. The runtime installs and verifies its pinned plugin-local ACPX copy during startup.
 

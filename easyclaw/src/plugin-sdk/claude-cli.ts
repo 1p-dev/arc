@@ -10,6 +10,10 @@ export {
   provisionCliFromCanonical,
   provisionClaudeCliFromCanonical,
   resolveCanonicalCliHarness,
+  stageCliCredentialForRuntime,
 } from "../agents/claude-cli-provision.js";
-export type { CliHarness } from "../agents/claude-cli-provision.js";
+export type {
+  CliHarness,
+  StagedCliCredentialProjection,
+} from "../agents/claude-cli-provision.js";
 export type { ClaudeCliProvisionResult, CliProvisionResult } from "../agents/cli-credentials.js";
