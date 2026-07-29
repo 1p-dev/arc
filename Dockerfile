@@ -278,7 +278,7 @@ RUN npm install -g "playwright-core@${PLAYWRIGHT_CORE_VERSION}" \
 # bring their own, on their own subscription). Keep this version aligned with the
 # acpx plugin pin (extensions/acpx ACPX_PINNED_VERSION / entries.acpx
 # config.expectedVersion). See plugin/skills + acp-router.
-RUN npm install -g acpx@0.11.2 && npm cache clean --force
+RUN npm install -g acpx@0.12.1 && npm cache clean --force
 
 # Install mcporter (MCP CLI) so agents can call MCP servers like Context7 over
 # HTTP with no first-run install or PATH/hash flakiness. Baked into /usr/local

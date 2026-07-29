@@ -31,6 +31,8 @@ Choose one of these paths:
 
 Raw `exec` does not carry the ACP runtime's per-harness credential projection. Do not use raw `acpx`, a harness CLI, subagent runtime or PTY scraping as a fallback for managed harness work.
 
+Full ACP work sessions auto-approve harness permission requests inside their workspace-scoped OS identity so the harness can edit and run what the user requested. The bounded `oc_acp_test` diagnostic remains read-only. If a work session reports an ACP permission denial, treat an explicitly configured `plugins.entries.acpx.config.permissionMode` as the first troubleshooting check rather than changing authentication.
+
 ## AgentId mapping
 
 Use these defaults when user names a harness directly:
