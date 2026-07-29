@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import type { GatewayClient } from "../gateway/client";
 import { GatewayContext } from "../gateway/store";
 import { useContext } from "react";
@@ -885,76 +886,121 @@ export interface SessionGroupData {
   members: SessionGroupMemberRow[];
 }
 
+const SESSION_GROUP_STALE_MS = 5_000;
+
+function sessionGroupQueryKey(sessionKey: string) {
+  return ["session-group", sessionKey] as const;
+}
+
+async function fetchSessionGroup(
+  gw: GatewayClient,
+  sessionKey: string,
+): Promise<SessionGroupData | null> {
+  try {
+    const res = await gw.request("session_group.get", { key: sessionKey });
+    if (!res.ok) return null;
+
+    const payload = res.payload as SessionGroupData;
+    const members = Array.isArray(payload?.members) ? payload.members : [];
+    let counts: Record<string, number> = {};
+    if (members.length > 0) {
+      try {
+        const cres = await gw.request("session_index.counts", {
+          sessionKeys: members.map((member) => member.key),
+        });
+        if (cres.ok) {
+          counts = ((cres.payload as { counts?: Record<string, number> })?.counts ??
+            {}) as Record<string, number>;
+        }
+      } catch {
+        // Counts are best-effort; the tree still renders without badges.
+      }
+    }
+
+    return {
+      rootKey: payload.rootKey,
+      activeKey: payload.activeKey ?? sessionKey,
+      members: members.map((member) => ({
+        ...member,
+        count: counts[member.key],
+      })),
+    };
+  } catch {
+    return null;
+  }
+}
+
+const sessionGroupRefreshTimers = new WeakMap<
+  GatewayClient,
+  Map<string, ReturnType<typeof setTimeout>>
+>();
+
+function scheduleSessionGroupRefresh(
+  gw: GatewayClient,
+  queryClient: QueryClient,
+  sessionKey: string,
+): void {
+  let timers = sessionGroupRefreshTimers.get(gw);
+  if (!timers) {
+    timers = new Map();
+    sessionGroupRefreshTimers.set(gw, timers);
+  }
+  if (timers.has(sessionKey)) return;
+
+  const timer = setTimeout(() => {
+    timers.delete(sessionKey);
+    void queryClient.invalidateQueries(
+      {
+        queryKey: sessionGroupQueryKey(sessionKey),
+        exact: true,
+        refetchType: "active",
+      },
+      { cancelRefetch: false },
+    );
+  }, 200);
+  timers.set(sessionKey, timer);
+}
+
 export function useSessionGroup(
   sessionKey: string | null | undefined,
 ): SessionGroupData | null {
   const gw = useContext(GatewayContext);
-  const [group, setGroup] = useState<SessionGroupData | null>(null);
+  const queryClient = useQueryClient();
+  const queryKey = sessionGroupQueryKey(sessionKey ?? "");
+  const { data: group = null } = useQuery({
+    queryKey,
+    queryFn: () => fetchSessionGroup(gw, sessionKey!),
+    enabled: Boolean(sessionKey) && gw.status === "connected",
+    staleTime: SESSION_GROUP_STALE_MS,
+    gcTime: 60_000,
+    retry: false,
+  });
   const memberKeysRef = useRef<Set<string>>(new Set());
+  memberKeysRef.current = new Set(group?.members.map((member) => member.key) ?? []);
 
-  const doFetch = useCallback(() => {
+  const refetch = useCallback((coalesce = false) => {
     if (!sessionKey || gw.status !== "connected") return;
-    gw.request("session_group.get", { key: sessionKey }).then(
-      async (res) => {
-        if (!res.ok) return;
-        const payload = res.payload as SessionGroupData;
-        const members = Array.isArray(payload?.members) ? payload.members : [];
-        memberKeysRef.current = new Set(members.map((m) => m.key));
-        let counts: Record<string, number> = {};
-        if (members.length > 0) {
-          try {
-            const cres = await gw.request("session_index.counts", {
-              sessionKeys: members.map((m) => m.key),
-            });
-            if (cres.ok) {
-              counts = ((cres.payload as { counts?: Record<string, number> })?.counts ??
-                {}) as Record<string, number>;
-            }
-          } catch {
-            // counts are best-effort; the tree still renders without badges
-          }
-        }
-        setGroup({
-          rootKey: payload.rootKey,
-          activeKey: payload.activeKey ?? sessionKey,
-          members: members.map((m) => ({ ...m, count: counts[m.key] })),
-        });
+    if (coalesce) {
+      scheduleSessionGroupRefresh(gw, queryClient, sessionKey);
+      return;
+    }
+    void queryClient.invalidateQueries(
+      {
+        queryKey: sessionGroupQueryKey(sessionKey),
+        exact: true,
+        refetchType: "active",
       },
-      () => {},
+      { cancelRefetch: false },
     );
-  }, [gw, sessionKey]);
+  }, [gw, queryClient, sessionKey]);
 
   // Coalesced refetch: a job can spawn several workers at once, so a batch of
   // session-index events would otherwise fire one read per event; this collapses
-  // a burst into a single read. doFetch only issues the read RPCs
+  // a burst into a single read. refetch only issues the read RPCs
   // session_group.get + counts -- no writes, no events emitted -- so it never loops.
-  const fetchTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const scheduleFetch = useCallback(() => {
-    if (fetchTimer.current) return;
-    fetchTimer.current = setTimeout(() => {
-      fetchTimer.current = null;
-      doFetch();
-    }, 200);
-  }, [doFetch]);
-
-  useEffect(() => {
-    setGroup(null);
-    memberKeysRef.current = new Set();
-    if (fetchTimer.current) {
-      clearTimeout(fetchTimer.current);
-      fetchTimer.current = null;
-    }
-    if (!sessionKey) return;
-    doFetch();
-  }, [sessionKey, doFetch]);
-
-  // Drop any pending coalesced refetch on unmount.
-  useEffect(
-    () => () => {
-      if (fetchTimer.current) clearTimeout(fetchTimer.current);
-    },
-    [],
-  );
+    refetch(true);
+  }, [refetch]);
 
   // Refetch when an event is relevant to THIS tree: the active session, a session
   // already in the tree (count tick / status / completion), or an UNKNOWN spawned
@@ -967,7 +1013,7 @@ export function useSessionGroup(
   // ~a minute later) or a reload. Unrelated top-level / passthrough / auto-title
   // (non-subagent) activity is ignored so it never churns the tree. Refetches are
   // coalesced (scheduleFetch) so a job's burst of subagent messages collapses to a
-  // single read; doFetch only issues read RPCs, so it can never loop or cascade.
+  // single read; refetch only issues read RPCs, so it can never loop or cascade.
   //
   // Subscribe ONCE per gateway with a ref-held handler: pinning the effect to [gw]
   // keeps a single stable subscription while the handler body always reads the
@@ -993,6 +1039,15 @@ export function useSessionGroup(
     const unsub = stream.subscribe((event) => onEventRef.current(event));
     return unsub;
   }, [gw]);
+
+  const previousGatewayStatusRef = useRef(gw.status);
+  useEffect(() => {
+    const previousStatus = previousGatewayStatusRef.current;
+    previousGatewayStatusRef.current = gw.status;
+    if (gw.status === "connected" && previousStatus !== "connected") {
+      refetch();
+    }
+  }, [gw.status, refetch]);
 
   return group;
 }
