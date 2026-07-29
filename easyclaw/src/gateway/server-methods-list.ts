@@ -20,6 +20,7 @@ const BASE_METHODS = [
   "tts.setProvider",
   "ui.prefs.get",
   "ui.prefs.set",
+  "sidebar.chats.list",
   "config.get",
   "config.set",
   "config.apply",

@@ -26,6 +26,11 @@ export interface ChatFoldersState {
   assign: Record<string, string>;
 }
 
+export interface ChatFolderStats {
+  chatCount: number;
+  unreadCount: number;
+}
+
 export const MAX_FOLDER_NAME_LENGTH = 40;
 const EMPTY: ChatFoldersState = { folders: [], assign: {} };
 const PREFS_KEY = "chatFolders";
@@ -136,6 +141,34 @@ export function subtreeIds(folders: ChatFolder[], rootId: string): Set<string> {
     for (const c of childrenOf.get(id) ?? []) stack.push(c);
   }
   return out;
+}
+
+/** Roll direct database counts up through nested folders without reading chat rows. */
+export function aggregateFolderStats(
+  folders: ChatFolder[],
+  direct: Readonly<Record<string, ChatFolderStats>>,
+): Record<string, ChatFolderStats> {
+  const children = groupFoldersByParent(folders);
+  const memo = new Map<string, ChatFolderStats>();
+  const visit = (folderId: string, visiting: Set<string>): ChatFolderStats => {
+    const cached = memo.get(folderId);
+    if (cached) return cached;
+    const own = direct[folderId] ?? { chatCount: 0, unreadCount: 0 };
+    if (visiting.has(folderId)) return own;
+    const nextVisiting = new Set(visiting).add(folderId);
+    const total = { ...own };
+    for (const child of children.get(folderId) ?? []) {
+      const childStats = visit(child.id, nextVisiting);
+      total.chatCount += childStats.chatCount;
+      total.unreadCount += childStats.unreadCount;
+    }
+    memo.set(folderId, total);
+    return total;
+  };
+
+  return Object.fromEntries(
+    folders.map((folder) => [folder.id, visit(folder.id, new Set())]),
+  );
 }
 
 function normaliseProjectId(projectId: string): string {

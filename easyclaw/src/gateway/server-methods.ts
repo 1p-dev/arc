@@ -42,6 +42,7 @@ import { pushHandlers } from "./server-methods/push.js";
 import { rejectReservedEngramGatewayMutation } from "./server-methods/reserved-engram-session.js";
 import { routingHandlers } from "./server-methods/routing.js";
 import { sendHandlers } from "./server-methods/send.js";
+import { sidebarHandlers } from "./server-methods/sidebar.js";
 import { sessionsHandlers } from "./server-methods/sessions.js";
 import { skillsHandlers } from "./server-methods/skills.js";
 import { systemResourcesHandlers } from "./server-methods/system-resources.js";
@@ -135,6 +136,7 @@ export const coreGatewayHandlers: GatewayRequestHandlers = {
   ...nodePendingHandlers,
   ...pushHandlers,
   ...sendHandlers,
+  ...sidebarHandlers,
   ...usageHandlers,
   ...agentHandlers,
   ...agentsHandlers,

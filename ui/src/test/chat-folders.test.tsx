@@ -5,6 +5,7 @@ import { FolderPickerPanel } from "@/components/sidebar/FolderPicker";
 import { FolderTree } from "@/components/sidebar/FolderTree";
 import { GatewayContext } from "@/gateway/store";
 import {
+  aggregateFolderStats,
   useChatFolders,
   visibleFolderIds,
   type UseChatFolders,
@@ -336,6 +337,21 @@ describe("useChatFolders", () => {
 
     expect(visibleFolderIds(folders)).toEqual(["child", "parent"]);
     expect(visibleFolderIds([{ ...folders[0], collapsed: true }, ...folders.slice(1)])).toEqual([]);
+  });
+
+  it("rolls exact unread and chat counts through nested folders", () => {
+    const folders = [
+      { id: "parent", name: "Parent", parentId: null },
+      { id: "child", name: "Child", parentId: "parent" },
+    ];
+
+    expect(aggregateFolderStats(folders, {
+      parent: { chatCount: 2, unreadCount: 3 },
+      child: { chatCount: 5, unreadCount: 7 },
+    })).toEqual({
+      parent: { chatCount: 7, unreadCount: 10 },
+      child: { chatCount: 5, unreadCount: 7 },
+    });
   });
 
   it("keeps folder chat rows visible while folder management is disabled for selection", () => {

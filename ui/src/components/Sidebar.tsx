@@ -64,9 +64,19 @@ import { sessionTitle, cleanTitle } from "@/components/session-helpers";
 import { RowActionsContextMenu, RowActionsDropdown, type RowAction } from "@/components/RowActionsMenu";
 import { ProjectPickerPanel } from "@/components/ProjectPicker";
 import { FolderPickerPanel } from "@/components/sidebar/FolderPicker";
-import { FolderTree, type FolderTreeHandle } from "@/components/sidebar/FolderTree";
+import {
+  FolderTree,
+  type FolderPageStatus,
+  type FolderTreeHandle,
+} from "@/components/sidebar/FolderTree";
 import { SidebarChatDropZone } from "@/components/sidebar/SidebarChatDropZone";
-import { useChatFolders, visibleFolderIds } from "@/hooks/useChatFolders";
+import {
+  aggregateFolderStats,
+  orderedFolderRows,
+  useChatFolders,
+  visibleFolderIds,
+  type ChatFolderStats,
+} from "@/hooks/useChatFolders";
 import { useInlineRename } from "@/hooks/useInlineRename";
 import { TrashIconContextMenu } from "@/components/TrashIconContextMenu";
 import {
@@ -221,7 +231,28 @@ const SIDEBAR_PAGE = 40;
 // never show under the new heading, and a revisited scope paints instantly
 // instead of blanking for a network round trip -- the "sidebar blink" on
 // agent pick. The fetch then refreshes the cache in the background.
-type SidebarScopeCache = { sessions: SidebarSession[]; pinned: SidebarSession[]; hasMore: boolean };
+type SidebarChatCursor = { sortAt: string; sessionKey: string };
+type SidebarChatPagePayload = {
+  sessions?: SessionIndexListRow[];
+  nextCursor?: SidebarChatCursor | null;
+  folderStats?: Record<string, ChatFolderStats>;
+  folderPages?: Record<string, {
+    sessions?: SessionIndexListRow[];
+    nextCursor?: SidebarChatCursor | null;
+  }>;
+};
+type SidebarFolderPageSeed = {
+  sessions: SidebarSession[];
+  nextCursor: SidebarChatCursor | null;
+};
+type SidebarScopeCache = {
+  sessions: SidebarSession[];
+  pinned: SidebarSession[];
+  hasMore: boolean;
+  nextCursor: SidebarChatCursor | null;
+  folderStats: Record<string, ChatFolderStats>;
+  folderPages: Record<string, SidebarFolderPageSeed>;
+};
 const SIDEBAR_SCOPE_CACHE = new Map<string, SidebarScopeCache>();
 
 function sidebarScopeSeed(scopeKey: string, allScopeKey: string, unreadOnly: boolean): SidebarScopeCache | undefined {
@@ -233,6 +264,9 @@ function sidebarScopeSeed(scopeKey: string, allScopeKey: string, unreadOnly: boo
     sessions: all.sessions.filter((session) => session.unread),
     pinned: all.pinned,
     hasMore: all.hasMore,
+    nextCursor: all.nextCursor,
+    folderStats: all.folderStats,
+    folderPages: all.folderPages,
   };
 }
 
@@ -254,13 +288,51 @@ function markSidebarRowsRead(rows: SidebarSession[], sessionKey: string, remove:
   return changed ? next : rows;
 }
 
+function markSidebarFolderSeedsRead(
+  pages: Record<string, SidebarFolderPageSeed>,
+  sessionKey: string,
+  remove: boolean,
+): Record<string, SidebarFolderPageSeed> {
+  let changed = false;
+  const next = Object.fromEntries(
+    Object.entries(pages).map(([folderId, page]) => {
+      const sessions = markSidebarRowsRead(page.sessions, sessionKey, remove);
+      if (sessions !== page.sessions) changed = true;
+      return [folderId, sessions === page.sessions ? page : { ...page, sessions }];
+    }),
+  );
+  return changed ? next : pages;
+}
+
+function removeSidebarFolderSeedRows(
+  pages: Record<string, SidebarFolderPageSeed>,
+  removed: ReadonlySet<string>,
+): Record<string, SidebarFolderPageSeed> {
+  let changed = false;
+  const next = Object.fromEntries(
+    Object.entries(pages).map(([folderId, page]) => {
+      const sessions = page.sessions.filter((row) => !removed.has(row.key));
+      if (sessions.length !== page.sessions.length) changed = true;
+      return [folderId, sessions.length === page.sessions.length ? page : { ...page, sessions }];
+    }),
+  );
+  return changed ? next : pages;
+}
+
 function useSidebarSessions(
   agents: { id: string }[],
   filterAgentId: string | null | undefined,
-  projectId: string | undefined,
+  projectId: string,
   unreadOnly: boolean,
   scopeReady: boolean,
+  folderMembershipRevision: number,
+  folderPrefetchIds: readonly string[],
 ) {
+  const folderPrefetchKey = folderPrefetchIds.join("\u0000");
+  const stableFolderPrefetchIds = useMemo(
+    () => folderPrefetchKey ? folderPrefetchKey.split("\u0000") : [],
+    [folderPrefetchKey],
+  );
   const gw = useContext(GatewayContext);
   const resolvedAllScopeKey = `${filterAgentId ?? ""}::${projectId ?? ""}::all`;
   const allScopeKey = scopeReady ? resolvedAllScopeKey : "__pending__";
@@ -273,7 +345,17 @@ function useSidebarSessions(
   const [sessions, setSessions] = useState<SidebarSession[]>(() => initialSeed?.sessions ?? []);
   const [pinned, setPinned] = useState<SidebarSession[]>(() => initialSeed?.pinned ?? []);
   const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [hasMore, setHasMore] = useState(() => initialSeed?.hasMore ?? false);
+  const [nextCursor, setNextCursor] = useState<SidebarChatCursor | null>(
+    () => initialSeed?.nextCursor ?? null,
+  );
+  const [folderStats, setFolderStats] = useState<Record<string, ChatFolderStats>>(
+    () => initialSeed?.folderStats ?? {},
+  );
+  const [prefetchedFolderPages, setPrefetchedFolderPages] = useState<
+    Record<string, SidebarFolderPageSeed>
+  >(() => initialSeed?.folderPages ?? {});
   const everLoadedRef = useRef(false);
 
   // Scope switch: adjust state during render (React's derived-state pattern)
@@ -286,16 +368,26 @@ function useSidebarSessions(
     setSessions(cached?.sessions ?? []);
     setPinned(cached?.pinned ?? []);
     setHasMore(cached?.hasMore ?? false);
+    setNextCursor(cached?.nextCursor ?? null);
+    setFolderStats(cached?.folderStats ?? {});
+    setPrefetchedFolderPages(cached?.folderPages ?? {});
     setLoading(true);
+    setLoadingMore(false);
   }
-  // The recent list is paged: it starts at one page and grows on scroll
-  // (loadMore). The fetch always re-runs at the CURRENT limit, so polls /
-  // session_index.updated refreshes preserve the loaded window rather than
-  // collapsing it back to the first page.
-  const [recentLimit, setRecentLimit] = useState(SIDEBAR_PAGE);
   const fetchRef = useRef(0);
   const activeScopeKeyRef = useRef(scopeKey);
   activeScopeKeyRef.current = scopeKey;
+  const sessionsRef = useRef(sessions);
+  sessionsRef.current = sessions;
+  const pinnedRef = useRef(pinned);
+  pinnedRef.current = pinned;
+  const nextCursorRef = useRef(nextCursor);
+  nextCursorRef.current = nextCursor;
+  const folderStatsRef = useRef(folderStats);
+  folderStatsRef.current = folderStats;
+  const prefetchedFolderPagesRef = useRef(prefetchedFolderPages);
+  prefetchedFolderPagesRef.current = prefetchedFolderPages;
+  const fetchedMembershipRevisionRef = useRef(folderMembershipRevision);
   const latestDoFetchRef = useRef<() => void>(() => {});
   // Collapse coincident triggers (mount + a session_index.updated event + the
   // poll arriving together) into a single round-trip — this is what produced
@@ -303,6 +395,7 @@ function useSidebarSessions(
   // refresh so a refresh that lands mid-flight (e.g. a pin/unpin) isn't lost.
   const inFlightRef = useRef(false);
   const pendingRef = useRef(false);
+  const loadMoreInFlightRef = useRef(false);
 
   const hasAgents = agents.length > 0;
 
@@ -317,37 +410,30 @@ function useSidebarSessions(
     inFlightRef.current = true;
     const id = ++fetchRef.current;
     setLoading(true);
-    // Fetch the recent window and the pinned set in parallel. Pins are
-    // fetched independently so they're never hidden when older than the
-    // recent-window cutoff.
-    // Phase 49+: drop the hardcoded `agentId: "main"` filter so the sidebar
-    // shows recent chats across ALL user-facing agents (dev, general,
-    // coordinator, research-assistant, etc.), not just main-agent sessions.
-    // Without this, the sidebar was effectively empty for anyone whose work
-    // happens under a non-main agent — the actual chat list at /search
-    // showed 12+ chats while the sidebar showed only "New Agent" stubs.
-    // Hidden/system sessions are filtered server-side so they do not consume
-    // the limited recents window. The client filter below is kept as a guard.
-    // When the chat surface has an agent selected, scope BOTH the recent and
-    // pinned queries to that agent so the sidebar mirrors who you're talking
-    // to. Null (no selection / off the chat surface) keeps the all-agents view.
     const agentScope = filterAgentId ? { agentId: filterAgentId } : {};
-    const projectScope = projectId ? { projectId } : {};
+    const projectScope = { projectId };
+    const cachedBeforeFetch = SIDEBAR_SCOPE_CACHE.get(scopeKey);
+    const membershipChangedBeforeFetch =
+      fetchedMembershipRevisionRef.current !== folderMembershipRevision;
+    const shouldPrefetchFolders =
+      membershipChangedBeforeFetch
+      || cachedBeforeFetch === undefined
+      || stableFolderPrefetchIds.some(
+        (folderId) => cachedBeforeFetch.folderPages[folderId] === undefined,
+      );
     Promise.all([
-      gw.request("session_index.list", {
+      // Folder-aware native query: foldered chats never consume the Recent
+      // page, and the aggregate is calculated without loading folder rows.
+      gw.request("sidebar.chats.list", {
         ...agentScope,
         ...projectScope,
-        unread: unreadOnly ? true : undefined,
-        isPinned: false,
-        isArchived: false,
-        limit: recentLimit, // paged: one page on load, grows on scroll (loadMore)
-        orderBy: "lastTextAt",
-        order: "desc",
-        // micro: the recent list renders only the title + pin marker (no message
-        // preview), so drop lastText/model/createdAt -- a much smaller per-row payload.
-        micro: true,
-        minMessages: 1,
-        includeTotal: false,
+        folderId: null,
+        unreadOnly,
+        limit: SIDEBAR_PAGE,
+        includeFolderStats: true,
+        prefetchFolderIds: shouldPrefetchFolders
+          ? stableFolderPrefetchIds
+          : undefined,
         excludeAgentIds: SIDEBAR_HIDDEN_AGENTS,
         excludeSessionKeyContains: SIDEBAR_HIDDEN_KEY_FRAGMENTS,
         allowSessionKeyContains: SIDEBAR_ALLOWED_HIDDEN_KEY_FRAGMENTS,
@@ -369,37 +455,71 @@ function useSidebarSessions(
     ]).then(
       ([recentRes, pinnedRes]) => {
         if (fetchRef.current !== id || activeScopeKeyRef.current !== scopeKey) return;
-        const recentRows = (recentRes.ok && recentRes.payload
-          ? ((recentRes.payload as { sessions?: SessionIndexListRow[] }).sessions ?? [])
-          : []) as SessionIndexListRow[];
+        const recentPayload = recentRes.ok && recentRes.payload
+          ? recentRes.payload as SidebarChatPagePayload
+          : {};
+        const recentRows = recentPayload.sessions ?? [];
         const pinnedRows = (pinnedRes.ok && pinnedRes.payload
           ? ((pinnedRes.payload as { sessions?: SessionIndexListRow[] }).sessions ?? [])
           : []) as SessionIndexListRow[];
-        // Drop internal runtime sessions. Passthrough handles title generation;
-        // Engram sleep runs are inspectable here, with mutation actions removed
-        // when each row is rendered.
-        //
-        // Ordinary spawned subagents stay inline in their parent chat. Pair
-        // threads and registry-backed job workers are durable agent-owned chats,
-        // so the server-side exception and this client guard keep those visible.
         const visible = (rows: SessionIndexListRow[]) =>
           rows.filter((r) => isSidebarSessionVisible(r.sessionKey, r.agentId));
-        const nextSessions = visible(recentRows).map(rowToSidebarSession);
+        const refreshedHead = visible(recentRows).map(rowToSidebarSession);
         const nextPinned = visible(pinnedRows).map(rowToSidebarSession);
-        // A full page of raw rows (pre-filter) means more are likely available.
-        const nextHasMore = recentRows.length >= recentLimit;
-        SIDEBAR_SCOPE_CACHE.set(scopeKey, { sessions: nextSessions, pinned: nextPinned, hasMore: nextHasMore });
+        const membershipChanged = membershipChangedBeforeFetch;
+        fetchedMembershipRevisionRef.current = folderMembershipRevision;
+        const cachedScope = SIDEBAR_SCOPE_CACHE.get(scopeKey);
+        const previous = cachedScope?.sessions ?? sessionsRef.current;
+        const preserveTail =
+          !membershipChanged
+          && cachedScope !== undefined
+          && previous.length > SIDEBAR_PAGE;
+        const nextSessions = preserveTail
+          ? [
+              ...refreshedHead,
+              ...previous
+                .slice(SIDEBAR_PAGE)
+                .filter((row) => !refreshedHead.some((head) => head.key === row.key)),
+            ]
+          : refreshedHead;
+        const refreshedCursor = recentPayload.nextCursor ?? null;
+        const nextPageCursor = preserveTail ? nextCursorRef.current : refreshedCursor;
+        const nextHasMore = nextPageCursor !== null;
+        const nextFolderStats = recentPayload.folderStats ?? {};
+        const nextFolderPages = recentPayload.folderPages
+          ? Object.fromEntries(
+              Object.entries(recentPayload.folderPages).map(([folderId, page]) => [
+                folderId,
+                {
+                  sessions: (page.sessions ?? [])
+                    .filter((row) => isSidebarSessionVisible(row.sessionKey, row.agentId))
+                    .map(rowToSidebarSession),
+                  nextCursor: page.nextCursor ?? null,
+                },
+              ]),
+            )
+          : cachedScope?.folderPages ?? prefetchedFolderPagesRef.current;
+        const cache = {
+          sessions: nextSessions,
+          pinned: nextPinned,
+          hasMore: nextHasMore,
+          nextCursor: nextPageCursor,
+          folderStats: nextFolderStats,
+          folderPages: nextFolderPages,
+        };
+        SIDEBAR_SCOPE_CACHE.set(scopeKey, cache);
         everLoadedRef.current = true;
         setSessions(nextSessions);
         setPinned(nextPinned);
         setHasMore(nextHasMore);
+        setNextCursor(nextPageCursor);
+        setFolderStats(nextFolderStats);
+        setPrefetchedFolderPages(nextFolderPages);
         setLoading(false);
       },
       () => {
         if (fetchRef.current !== id || activeScopeKeyRef.current !== scopeKey) return;
         everLoadedRef.current = true;
-        setSessions([]);
-        setPinned([]);
         setLoading(false);
       },
     ).finally(() => {
@@ -409,13 +529,81 @@ function useSidebarSessions(
       // scope may have changed while the request was in flight.
       if (pendingRef.current) { pendingRef.current = false; latestDoFetchRef.current(); }
     });
-  }, [gw, hasAgents, filterAgentId, projectId, unreadOnly, scopeKey, recentLimit, scopeReady]);
+  }, [
+    gw,
+    hasAgents,
+    filterAgentId,
+    folderMembershipRevision,
+    projectId,
+    unreadOnly,
+    scopeKey,
+    scopeReady,
+    stableFolderPrefetchIds,
+  ]);
   latestDoFetchRef.current = doFetch;
 
-  // Grow the recent window by one page (the recentLimit change re-runs doFetch).
   const loadMore = useCallback(() => {
-    setRecentLimit((l) => l + SIDEBAR_PAGE);
-  }, []);
+    const cursor = nextCursorRef.current;
+    if (
+      !cursor
+      || loadMoreInFlightRef.current
+      || gw.status !== "connected"
+      || !scopeReady
+    ) {
+      return;
+    }
+    loadMoreInFlightRef.current = true;
+    setLoadingMore(true);
+    const requestScope = scopeKey;
+    const agentScope = filterAgentId ? { agentId: filterAgentId } : {};
+    void gw.request("sidebar.chats.list", {
+      ...agentScope,
+      projectId,
+      folderId: null,
+      unreadOnly,
+      limit: SIDEBAR_PAGE,
+      cursor,
+      excludeAgentIds: SIDEBAR_HIDDEN_AGENTS,
+      excludeSessionKeyContains: SIDEBAR_HIDDEN_KEY_FRAGMENTS,
+      allowSessionKeyContains: SIDEBAR_ALLOWED_HIDDEN_KEY_FRAGMENTS,
+    }).then((response) => {
+      if (activeScopeKeyRef.current !== requestScope) return;
+      if (!response.ok || !response.payload) throw new Error("folder page unavailable");
+      const payload = response.payload as SidebarChatPagePayload;
+      const added = (payload.sessions ?? [])
+        .filter((row) => isSidebarSessionVisible(row.sessionKey, row.agentId))
+        .map(rowToSidebarSession);
+      const current = sessionsRef.current;
+      const known = new Set(current.map((row) => row.key));
+      const nextSessions = [...current, ...added.filter((row) => !known.has(row.key))];
+      const nextPageCursor = payload.nextCursor ?? null;
+      const nextHasMore = nextPageCursor !== null;
+      sessionsRef.current = nextSessions;
+      nextCursorRef.current = nextPageCursor;
+      SIDEBAR_SCOPE_CACHE.set(requestScope, {
+        sessions: nextSessions,
+        pinned: pinnedRef.current,
+        hasMore: nextHasMore,
+        nextCursor: nextPageCursor,
+        folderStats: folderStatsRef.current,
+        folderPages: prefetchedFolderPages,
+      });
+      setSessions(nextSessions);
+      setNextCursor(nextPageCursor);
+      setHasMore(nextHasMore);
+    }).finally(() => {
+      loadMoreInFlightRef.current = false;
+      if (activeScopeKeyRef.current === requestScope) setLoadingMore(false);
+    });
+  }, [
+    filterAgentId,
+    gw,
+    prefetchedFolderPages,
+    projectId,
+    scopeKey,
+    scopeReady,
+    unreadOnly,
+  ]);
 
   // Opening a row is visibly read in the same interaction. The existing
   // surface-presence attach persists it server-side; this only avoids waiting
@@ -430,17 +618,35 @@ function useSidebarSessions(
         ...cached,
         sessions: markSidebarRowsRead(cached.sessions, sessionKey, remove),
         pinned: markSidebarRowsRead(cached.pinned, sessionKey, false),
+        folderPages: markSidebarFolderSeedsRead(
+          cached.folderPages,
+          sessionKey,
+          remove,
+        ),
       });
     };
     updateCache(scopeKey, unreadOnly);
     if (allScopeKey !== scopeKey) updateCache(allScopeKey, false);
   }, [allScopeKey, scopeKey, unreadOnly]);
 
-  // Reset the recent window to one page whenever the agent scope changes, so a
-  // scope switch doesn't carry a deep scroll position into a different list.
-  useEffect(() => {
-    setRecentLimit(SIDEBAR_PAGE);
-  }, [filterAgentId, projectId, unreadOnly]);
+  const removeLocal = useCallback((sessionKeys: Iterable<string>) => {
+    const removed = new Set(sessionKeys);
+    if (removed.size === 0) return;
+    const removeRows = (rows: SidebarSession[]) =>
+      rows.filter((row) => !removed.has(row.key));
+    setSessions((rows) => removeRows(rows));
+    setPinned((rows) => removeRows(rows));
+    for (const cacheKey of [scopeKey, allScopeKey]) {
+      const cached = SIDEBAR_SCOPE_CACHE.get(cacheKey);
+      if (!cached) continue;
+      SIDEBAR_SCOPE_CACHE.set(cacheKey, {
+        ...cached,
+        sessions: removeRows(cached.sessions),
+        pinned: removeRows(cached.pinned),
+        folderPages: removeSidebarFolderSeedRows(cached.folderPages, removed),
+      });
+    }
+  }, [allScopeKey, scopeKey]);
 
   // Initial fetch + refetch on gateway reconnect
   useEffect(() => {
@@ -475,7 +681,273 @@ function useSidebarSessions(
   // rows -- the only case where the whole list area (incl. the agent switcher)
   // may render blank. A scope switch mid-session must NOT trip this.
   const initialLoading = loading && !everLoadedRef.current && sessions.length === 0 && pinned.length === 0;
-  return { sessions, pinned, loading, initialLoading, hasMore, loadMore, markReadLocal, refetch: doFetch };
+  return {
+    sessions,
+    pinned,
+    loading,
+    loadingMore,
+    initialLoading,
+    hasMore,
+    folderStats,
+    prefetchedFolderPages,
+    loadMore,
+    markReadLocal,
+    removeLocal,
+    refetch: doFetch,
+  };
+}
+
+type SidebarFolderPage = FolderPageStatus & {
+  sessions: SidebarSession[];
+  nextCursor: SidebarChatCursor | null;
+};
+const EMPTY_SIDEBAR_FOLDER_PAGES: Record<string, SidebarFolderPage> = {};
+
+function useSidebarFolderPages({
+  agents,
+  filterAgentId,
+  projectId,
+  unreadOnly,
+  scopeReady,
+  membershipRevision,
+  prefetchedPages,
+  prefetching,
+  prefetchFolderIds,
+}: {
+  agents: { id: string }[];
+  filterAgentId: string | null | undefined;
+  projectId: string;
+  unreadOnly: boolean;
+  scopeReady: boolean;
+  membershipRevision: number;
+  prefetchedPages: Readonly<Record<string, SidebarFolderPageSeed>>;
+  prefetching: boolean;
+  prefetchFolderIds: readonly string[];
+}) {
+  const gw = useContext(GatewayContext);
+  const scopeKey = `${filterAgentId ?? ""}::${projectId}::${
+    unreadOnly ? "unread" : "all"
+  }::${membershipRevision}`;
+  const [scopedPages, setScopedPages] = useState<{
+    scopeKey: string;
+    pages: Record<string, SidebarFolderPage>;
+  }>({ scopeKey, pages: {} });
+  if (scopedPages.scopeKey !== scopeKey) {
+    setScopedPages({ scopeKey, pages: {} });
+  }
+  const pages = scopedPages.scopeKey === scopeKey
+    ? scopedPages.pages
+    : EMPTY_SIDEBAR_FOLDER_PAGES;
+  const pagesRef = useRef(pages);
+  pagesRef.current = pages;
+  const activeScopeKeyRef = useRef(scopeKey);
+  activeScopeKeyRef.current = scopeKey;
+  const hasAgents = agents.length > 0;
+  const prefetchFolderKey = prefetchFolderIds.join("\u0000");
+  const prefetchFolderSet = useMemo(
+    () => new Set(prefetchFolderKey ? prefetchFolderKey.split("\u0000") : []),
+    [prefetchFolderKey],
+  );
+
+  useEffect(() => {
+    if (activeScopeKeyRef.current !== scopeKey) return;
+    const entries = Object.entries(prefetchedPages);
+    if (entries.length === 0) return;
+    const nextPages = { ...pagesRef.current };
+    for (const [folderId, seed] of entries) {
+      const current = nextPages[folderId];
+      const preserveTail = current?.loaded && current.sessions.length > SIDEBAR_PAGE;
+      const sessions = preserveTail
+        ? [
+            ...seed.sessions,
+            ...current.sessions
+              .slice(SIDEBAR_PAGE)
+              .filter((row) => !seed.sessions.some((head) => head.key === row.key)),
+          ]
+        : seed.sessions;
+      const nextCursor = preserveTail ? current.nextCursor : seed.nextCursor;
+      nextPages[folderId] = {
+        sessions,
+        nextCursor,
+        loaded: true,
+        loading: false,
+        hasMore: nextCursor !== null,
+      };
+    }
+    pagesRef.current = nextPages;
+    setScopedPages((state) => state.scopeKey === scopeKey
+      ? { ...state, pages: nextPages }
+      : state);
+  }, [prefetchedPages, scopeKey]);
+
+  const requestPage = useCallback((folderId: string, append: boolean) => {
+    const current = pagesRef.current[folderId];
+    if (
+      !scopeReady
+      || !hasAgents
+      || gw.status !== "connected"
+      || current?.loading
+      || (!append && prefetching && prefetchFolderSet.has(folderId))
+      || (append && (!current?.loaded || !current.nextCursor))
+      || (!append && current?.loaded)
+    ) {
+      return;
+    }
+    const cursor = append ? current?.nextCursor : null;
+    const requestScope = scopeKey;
+    const loadingPage: SidebarFolderPage = {
+      sessions: current?.sessions ?? [],
+      nextCursor: current?.nextCursor ?? null,
+      loaded: current?.loaded ?? false,
+      loading: true,
+      hasMore: current?.hasMore ?? false,
+    };
+    pagesRef.current = { ...pagesRef.current, [folderId]: loadingPage };
+    setScopedPages((state) => state.scopeKey === requestScope
+      ? { ...state, pages: { ...state.pages, [folderId]: loadingPage } }
+      : state);
+
+    const agentScope = filterAgentId ? { agentId: filterAgentId } : {};
+    void gw.request("sidebar.chats.list", {
+      ...agentScope,
+      projectId,
+      folderId,
+      unreadOnly,
+      limit: SIDEBAR_PAGE,
+      cursor: cursor ?? undefined,
+      excludeAgentIds: SIDEBAR_HIDDEN_AGENTS,
+      excludeSessionKeyContains: SIDEBAR_HIDDEN_KEY_FRAGMENTS,
+      allowSessionKeyContains: SIDEBAR_ALLOWED_HIDDEN_KEY_FRAGMENTS,
+    }).then((response) => {
+      if (
+        !response.ok
+        || !response.payload
+        || activeScopeKeyRef.current !== requestScope
+      ) {
+        return;
+      }
+      const payload = response.payload as SidebarChatPagePayload;
+      const added = (payload.sessions ?? [])
+        .filter((row) => isSidebarSessionVisible(row.sessionKey, row.agentId))
+        .map(rowToSidebarSession);
+      const previousRows = append ? (pagesRef.current[folderId]?.sessions ?? []) : [];
+      const known = new Set(previousRows.map((row) => row.key));
+      const nextCursor = payload.nextCursor ?? null;
+      const nextPage: SidebarFolderPage = {
+        sessions: [...previousRows, ...added.filter((row) => !known.has(row.key))],
+        nextCursor,
+        loaded: true,
+        loading: false,
+        hasMore: nextCursor !== null,
+      };
+      pagesRef.current = { ...pagesRef.current, [folderId]: nextPage };
+      setScopedPages((state) => state.scopeKey === requestScope
+        ? { ...state, pages: { ...state.pages, [folderId]: nextPage } }
+        : state);
+    }).catch(() => {
+      if (activeScopeKeyRef.current !== requestScope) return;
+      const failedPage: SidebarFolderPage = {
+        ...(pagesRef.current[folderId] ?? loadingPage),
+        loading: false,
+      };
+      pagesRef.current = { ...pagesRef.current, [folderId]: failedPage };
+      setScopedPages((state) => state.scopeKey === requestScope
+        ? { ...state, pages: { ...state.pages, [folderId]: failedPage } }
+        : state);
+    });
+  }, [
+    filterAgentId,
+    gw,
+    hasAgents,
+    projectId,
+    prefetchFolderSet,
+    prefetching,
+    scopeKey,
+    scopeReady,
+    unreadOnly,
+  ]);
+
+  const ensureFolder = useCallback(
+    (folderId: string) => requestPage(folderId, false),
+    [requestPage],
+  );
+  const loadMoreFolder = useCallback(
+    (folderId: string) => requestPage(folderId, true),
+    [requestPage],
+  );
+  const markReadLocal = useCallback((sessionKey: string) => {
+    const currentPages = pagesRef.current;
+    let changed = false;
+    const nextPages: Record<string, SidebarFolderPage> = {};
+    for (const [folderId, page] of Object.entries(currentPages)) {
+      const nextRows = markSidebarRowsRead(page.sessions, sessionKey, unreadOnly);
+      if (nextRows !== page.sessions) changed = true;
+      nextPages[folderId] = nextRows === page.sessions
+        ? page
+        : { ...page, sessions: nextRows };
+    }
+    if (!changed) return;
+    pagesRef.current = nextPages;
+    setScopedPages((state) => state.scopeKey === scopeKey
+      ? { ...state, pages: nextPages }
+      : state);
+  }, [scopeKey, unreadOnly]);
+  const removeLocal = useCallback((sessionKeys: Iterable<string>) => {
+    const removed = new Set(sessionKeys);
+    if (removed.size === 0) return;
+    const nextPages = Object.fromEntries(
+      Object.entries(pagesRef.current).map(([folderId, page]) => [
+        folderId,
+        {
+          ...page,
+          sessions: page.sessions.filter((row) => !removed.has(row.key)),
+        },
+      ]),
+    );
+    pagesRef.current = nextPages;
+    setScopedPages((state) => state.scopeKey === scopeKey
+      ? { ...state, pages: nextPages }
+      : state);
+  }, [scopeKey]);
+
+  const folderSessions = useMemo(
+    () => Object.values(pages).flatMap((page) => page.sessions),
+    [pages],
+  );
+  const folderPageStatus = useMemo(
+    () => {
+      const status = Object.fromEntries(
+        Object.entries(pages).map(([folderId, page]) => [
+          folderId,
+          {
+            loaded: page.loaded,
+            loading: page.loading,
+            hasMore: page.hasMore,
+          },
+        ]),
+      );
+      if (prefetching) {
+        for (const folderId of prefetchFolderSet) {
+          status[folderId] ??= {
+            loaded: false,
+            loading: true,
+            hasMore: false,
+          };
+        }
+      }
+      return status;
+    },
+    [pages, prefetchFolderSet, prefetching],
+  );
+
+  return {
+    folderSessions,
+    folderPageStatus,
+    ensureFolder,
+    loadMoreFolder,
+    markReadLocal,
+    removeLocal,
+  };
 }
 
 // Sidebar recent chats -- native scroll with sticky day headers + pin toggle
@@ -504,6 +976,63 @@ function SidebarSelectionCheckbox({
     >
       {selected ? <Check className="h-3 w-3" strokeWidth={3} /> : null}
     </span>
+  );
+}
+
+function SidebarChatSelectButton({
+  title,
+  selectionMode,
+  selected,
+  disabled,
+  active,
+  icon,
+  onBeginSelection,
+  onSelectionClick,
+  onSelectionPointerDown,
+  onSelectionPointerEnter,
+}: {
+  title: string;
+  selectionMode: boolean;
+  selected: boolean;
+  disabled: boolean;
+  active: boolean;
+  icon: ReactNode;
+  onBeginSelection: () => void;
+  onSelectionClick: (event: ReactMouseEvent<HTMLButtonElement>) => void;
+  onSelectionPointerDown: (event: ReactPointerEvent<HTMLButtonElement>) => void;
+  onSelectionPointerEnter: (event: ReactPointerEvent<HTMLButtonElement>) => void;
+}) {
+  return (
+    <button
+      type="button"
+      disabled={disabled}
+      aria-label={`${selected ? "Deselect" : "Select"} ${title}`}
+      aria-pressed={selectionMode ? selected : undefined}
+      title={`Select ${title}`}
+      onClick={(event) => {
+        event.stopPropagation();
+        if (selectionMode) onSelectionClick(event);
+        else onBeginSelection();
+      }}
+      onPointerDown={(event) => {
+        event.stopPropagation();
+        if (selectionMode) onSelectionPointerDown(event);
+      }}
+      onPointerEnter={(event) => {
+        if (selectionMode) onSelectionPointerEnter(event);
+      }}
+      className={`shrink-0 py-1.5 pl-2.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring ${
+        disabled
+          ? "cursor-not-allowed text-muted-foreground"
+          : active
+            ? "text-sidebar-primary-foreground"
+            : "text-brand-icon"
+      }`}
+    >
+      {selectionMode
+        ? <SidebarSelectionCheckbox selected={selected} disabled={disabled} />
+        : icon}
+    </button>
   );
 }
 
@@ -549,7 +1078,6 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
     enabled: projectsEnabled,
     projects,
     selectedProjectId,
-    setSelectedProjectId,
   } = useProject();
   // Sidebar chat folders are server-backed and isolated to the selected
   // project. There is deliberately no all-projects folder scope.
@@ -581,12 +1109,82 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
   const requestedAgentId = routeAgentId ?? selectedAgentId;
   const agentScope = resolveSidebarAgentScope(sidebarAgents, requestedAgentId, agentsReady);
   const projectSelectedAgentId = agentScope.agentId;
-  const { sessions, pinned, loading, initialLoading, hasMore, loadMore, markReadLocal, refetch } = useSidebarSessions(
+  const folderPrefetchIds = useMemo(
+    () => orderedFolderRows(folders.folders)
+      .slice(0, 10)
+      .map(({ folder }) => folder.id),
+    [folders.folders],
+  );
+  const folderIdsKey = useMemo(
+    () => folders.folders.map((folder) => folder.id).join("\u0000"),
+    [folders.folders],
+  );
+  const folderMembershipRef = useRef({
+    assign: folders.assign,
+    folderIdsKey,
+    revision: 0,
+  });
+  if (
+    folderMembershipRef.current.assign !== folders.assign
+    || folderMembershipRef.current.folderIdsKey !== folderIdsKey
+  ) {
+    folderMembershipRef.current = {
+      assign: folders.assign,
+      folderIdsKey,
+      revision: folderMembershipRef.current.revision + 1,
+    };
+  }
+  const folderMembershipRevision = folderMembershipRef.current.revision;
+  const {
+    sessions: recentSessions,
+    pinned,
+    loading,
+    loadingMore,
+    initialLoading,
+    hasMore,
+    folderStats: directFolderStats,
+    prefetchedFolderPages,
+    loadMore,
+    markReadLocal,
+    removeLocal: removeRecentLocal,
+    refetch,
+  } = useSidebarSessions(
     agentsReady ? sidebarAgents : [],
     projectSelectedAgentId,
-    projectsEnabled ? selectedProjectId : undefined,
+    selectedProjectId,
     unreadOnly,
     agentScope.ready,
+    folderMembershipRevision,
+    folderPrefetchIds,
+  );
+  const {
+    folderSessions,
+    folderPageStatus,
+    ensureFolder,
+    loadMoreFolder,
+    markReadLocal: markFolderReadLocal,
+    removeLocal: removeFolderLocal,
+  } = useSidebarFolderPages({
+    agents: agentsReady ? sidebarAgents : [],
+    filterAgentId: projectSelectedAgentId,
+    projectId: selectedProjectId,
+    unreadOnly,
+    scopeReady: agentScope.ready,
+    membershipRevision: folderMembershipRevision,
+    prefetchedPages: prefetchedFolderPages,
+    prefetching: loading,
+    prefetchFolderIds: folderPrefetchIds,
+  });
+  const sessions = useMemo(() => {
+    const known = new Set(recentSessions.map((session) => session.key));
+    return [
+      ...recentSessions,
+      ...folderSessions.filter((session) => !known.has(session.key)),
+    ];
+  }, [folderSessions, recentSessions]);
+  const folderStats = useMemo(
+    () => aggregateFolderStats(folders.folders, directFolderStats),
+    [directFolderStats, folders.folders],
   );
   // When the chat surface has scoped us to one agent, label the recent group
   // with that agent's name so it's clear why the list is filtered. Off the
@@ -904,6 +1502,7 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
   const openSession = (key: string) => {
     if (Date.now() - menuClosedAtRef.current < 200) return;
     markReadLocal(key);
+    markFolderReadLocal(key);
     void continueSession(key);
     navigate(`/chat/${key.split(":").join("/")}`, { replace: true });
     // Tell the parent shell we've navigated so it can dismiss any
@@ -988,12 +1587,59 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
     void pinChats([key]);
   };
 
-  const handleUnpin = (key: string) => {
-    setBusyKeys((prev) => new Set(prev).add(key));
-    setOptimisticUnpins((prev) => new Set(prev).add(key));
-    void gw.request("session_index.unpin", { sessionKey: key }).then(() => refetch()).finally(() => {
-      setBusyKeys((prev) => { const next = new Set(prev); next.delete(key); return next; });
+  const unpinChats = useCallback(async (sessionKeys: readonly string[]) => {
+    const chatKeys = [...new Set(sessionKeys)].filter((key) => effectivePinnedKeys.has(key));
+    if (chatKeys.length === 0) return;
+    setBusyKeys((previous) => {
+      const next = new Set(previous);
+      chatKeys.forEach((key) => next.add(key));
+      return next;
     });
+    setOptimisticPins((previous) => {
+      const next = new Set(previous);
+      chatKeys.forEach((key) => next.delete(key));
+      return next;
+    });
+    setOptimisticUnpins((previous) => {
+      const next = new Set(previous);
+      chatKeys.forEach((key) => next.add(key));
+      return next;
+    });
+
+    try {
+      const results = await Promise.allSettled(chatKeys.map(async (sessionKey) => {
+        const response = await gw.request("session_index.unpin", { sessionKey });
+        if (!response.ok) {
+          throw new Error(response.error?.message ?? "The chat could not be unpinned.");
+        }
+      }));
+      const failedKeys = results.flatMap((result, index) => (
+        result.status === "rejected" ? [chatKeys[index]] : []
+      ));
+      if (failedKeys.length > 0) {
+        setOptimisticUnpins((previous) => {
+          const next = new Set(previous);
+          failedKeys.forEach((key) => next.delete(key));
+          return next;
+        });
+        toast.error(
+          failedKeys.length === 1
+            ? "A chat could not be unpinned"
+            : `${failedKeys.length} chats could not be unpinned`,
+        );
+      }
+    } finally {
+      refetch();
+      setBusyKeys((previous) => {
+        const next = new Set(previous);
+        chatKeys.forEach((key) => next.delete(key));
+        return next;
+      });
+    }
+  }, [effectivePinnedKeys, gw, refetch]);
+
+  const handleUnpin = (key: string) => {
+    void unpinChats([key]);
   };
 
   const handleHide = (key: string) => {
@@ -1128,12 +1774,11 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
         chats.map((chat) => chat.sessionKey),
         destinationId,
       );
-      const openChatMoved = activeKey
-        ? chats.some((chat) => chat.sessionKey.toLowerCase() === activeKey)
-        : false;
       toast.success(chats.length === 1 ? "Chat moved to project" : `${chats.length} chats moved to project`);
+      const movedKeys = chats.map((chat) => chat.sessionKey);
+      removeRecentLocal(movedKeys);
+      removeFolderLocal(movedKeys);
       clearSelection();
-      if (openChatMoved) setSelectedProjectId(destinationId);
       refetch();
     } catch (error) {
       toast.error(errorMessage(error, "The selected chats could not be moved."));
@@ -1141,11 +1786,11 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
       setSelectionBusyAction(null);
     }
   }, [
-    activeKey,
     clearSelection,
     refetch,
+    removeFolderLocal,
+    removeRecentLocal,
     requestChatProjectMove,
-    setSelectedProjectId,
     verifiedSelectedChats,
   ]);
 
@@ -1157,9 +1802,8 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
     try {
       await requestChatProjectMove([sessionKey], destinationId);
       toast.success("Chat moved to project");
-      if (sessionKey.toLowerCase() === activeKey) {
-        setSelectedProjectId(destinationId);
-      }
+      removeRecentLocal([sessionKey]);
+      removeFolderLocal([sessionKey]);
       refetch();
     } catch (error) {
       toast.error(errorMessage(error, "The chat could not be moved."));
@@ -1171,10 +1815,10 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
       });
     }
   }, [
-    activeKey,
     refetch,
+    removeFolderLocal,
+    removeRecentLocal,
     requestChatProjectMove,
-    setSelectedProjectId,
   ]);
 
   const runDeleteSelection = useCallback(async (action: "trash" | "purge") => {
@@ -1695,7 +2339,7 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
         draggable={canDragChat(s.key, isSelected)}
         onDragStart={(event) => beginChatDrag(event, s.key, title, isSelected)}
         onDragEnd={() => setDraggedChatKeys([])}
-        className={`group relative rounded-l-full ${SIDEBAR_SELECTION_TRANSITION} ${
+        className={`group relative flex items-stretch rounded-l-full ${SIDEBAR_SELECTION_TRANSITION} ${
           selectionMode
             ? selectionDisabled
               ? "opacity-45"
@@ -1708,6 +2352,26 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
         } ${draggedChatKeys.includes(s.key) ? "select-none opacity-70" : ""}`}
         style={padLeft ? { paddingLeft: padLeft } : undefined}
       >
+        <SidebarChatSelectButton
+          title={title}
+          selectionMode={selectionMode}
+          selected={isSelected}
+          disabled={selectionDisabled}
+          active={isActive}
+          icon={(
+            <MessageSquare
+              className={`h-4 w-4 ${SIDEBAR_ICON_TRANSITION} ${
+                isActive || isUnread ? "fill-current" : "fill-transparent"
+              }`}
+              strokeWidth={2}
+              aria-hidden="true"
+            />
+          )}
+          onBeginSelection={() => { void beginSelectionMode(s.key); }}
+          onSelectionClick={(event) => clickSelection(event, s.key)}
+          onSelectionPointerDown={(event) => beginSelectionDrag(event, s.key, isSelected)}
+          onSelectionPointerEnter={(event) => continueSelectionDrag(event, s.key)}
+        />
         <button
           type="button"
           disabled={selectionMode && selectionDisabled}
@@ -1718,7 +2382,7 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
           onPointerEnter={(event) => {
             if (selectionMode) continueSelectionDrag(event, s.key);
           }}
-          className={`w-full text-left px-2.5 py-1.5 text-sm font-normal flex items-center gap-2.5 min-w-0 ${SIDEBAR_ICON_TRANSITION} ${
+          className={`min-w-0 flex-1 py-1.5 pl-2.5 pr-2.5 text-left text-sm font-normal flex items-center ${SIDEBAR_ICON_TRANSITION} ${
             selectionMode
               ? `select-none ${selectionDisabled ? "cursor-not-allowed text-muted-foreground" : "cursor-default text-sidebar-foreground"}`
               : isActive
@@ -1729,16 +2393,6 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
           aria-current={!selectionMode && isActive ? "page" : undefined}
           aria-pressed={selectionMode ? isSelected : undefined}
         >
-          {/*
-           * Figma history rows show a brand-navy speech bubble
-           * to the LEFT of the title, with the date on the
-           * second line in muted text. The two-line layout
-           * makes the list read as "chat thread with a
-           * timestamp" rather than just a clickable string.
-           */}
-          {selectionMode
-            ? <SidebarSelectionCheckbox selected={isSelected} disabled={selectionDisabled} />
-            : <MessageSquare className={`w-4 h-4 shrink-0 ${SIDEBAR_ICON_TRANSITION} ${isActive || isUnread ? "fill-current" : "fill-transparent"} ${isActive ? "text-sidebar-primary-foreground" : "text-brand-icon"}`} strokeWidth={2} />}
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-1.5 min-w-0">
               {isPinned && <Pin className={`w-3 h-3 shrink-0 ${SIDEBAR_ICON_TRANSITION} ${isActive ? "text-sidebar-primary-foreground/70" : "text-muted-foreground"}`} />}
@@ -1788,7 +2442,12 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
         onScroll={(e) => {
           updateHeaderPushFade();
           const el = e.currentTarget;
-          if (hasMore && !loading && el.scrollHeight - el.scrollTop - el.clientHeight < 280) {
+          if (
+            hasMore
+            && !loading
+            && !loadingMore
+            && el.scrollHeight - el.scrollTop - el.clientHeight < 280
+          ) {
             loadMore();
           }
         }}
@@ -1934,7 +2593,7 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
                   draggable={canDragChat(s.key, isSelected)}
                   onDragStart={(event) => beginChatDrag(event, s.key, title, isSelected)}
                   onDragEnd={() => setDraggedChatKeys([])}
-                  className={`group relative rounded-l-full ${SIDEBAR_SELECTION_TRANSITION} ${
+                  className={`group relative flex items-stretch rounded-l-full ${SIDEBAR_SELECTION_TRANSITION} ${
                   selectionMode
                     ? selectionDisabled
                       ? "opacity-45"
@@ -1946,6 +2605,26 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
                       : "hover:bg-sidebar-accent has-[[data-state=open]]:bg-sidebar-accent data-[state=open]:bg-sidebar-accent"
                 } ${draggedChatKeys.includes(s.key) ? "select-none opacity-70" : ""}`}
                 >
+                  <SidebarChatSelectButton
+                    title={title}
+                    selectionMode={selectionMode}
+                    selected={isSelected}
+                    disabled={selectionDisabled}
+                    active={isActive}
+                    icon={(
+                      <Pin
+                        className={`h-4 w-4 ${SIDEBAR_ICON_TRANSITION} ${
+                          isActive || isUnread ? "fill-current" : "fill-transparent"
+                        }`}
+                        strokeWidth={2}
+                        aria-hidden="true"
+                      />
+                    )}
+                    onBeginSelection={() => { void beginSelectionMode(s.key); }}
+                    onSelectionClick={(event) => clickSelection(event, s.key)}
+                    onSelectionPointerDown={(event) => beginSelectionDrag(event, s.key, isSelected)}
+                    onSelectionPointerEnter={(event) => continueSelectionDrag(event, s.key)}
+                  />
                   <button
                     type="button"
                     disabled={selectionMode && selectionDisabled}
@@ -1956,7 +2635,7 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
                     onPointerEnter={(event) => {
                       if (selectionMode) continueSelectionDrag(event, s.key);
                     }}
-                    className={`w-full text-left px-2.5 py-1.5 text-sm font-normal flex items-center gap-2.5 min-w-0 ${SIDEBAR_ICON_TRANSITION} ${
+                    className={`min-w-0 flex-1 py-1.5 pl-2.5 pr-2.5 text-left text-sm font-normal flex items-center ${SIDEBAR_ICON_TRANSITION} ${
                       selectionMode
                         ? `select-none ${selectionDisabled ? "cursor-not-allowed text-muted-foreground" : "cursor-default text-sidebar-foreground"}`
                         : isActive
@@ -1967,9 +2646,6 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
                     aria-current={!selectionMode && isActive ? "page" : undefined}
                     aria-pressed={selectionMode ? isSelected : undefined}
                   >
-                    {selectionMode
-                      ? <SidebarSelectionCheckbox selected={isSelected} disabled={selectionDisabled} />
-                      : <Pin className={`w-4 h-4 shrink-0 ${SIDEBAR_ICON_TRANSITION} ${isActive ? "text-sidebar-primary-foreground" : "text-brand-icon"} ${isActive || isUnread ? "fill-current" : "fill-transparent"}`} strokeWidth={2} />}
                     <span className="truncate flex-1">{title}</span>
                     <UnreadCountBadge count={isUnread ? unreadCount : 0} />
                   </button>
@@ -2027,9 +2703,15 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
             folders={folders}
             rowsByFolder={rowsByFolder}
             renderChatRow={renderChatRow}
+            folderStats={folderStats}
+            folderPages={folderPageStatus}
+            onFolderVisible={ensureFolder}
+            onLoadMore={loadMoreFolder}
+            renderUnreadBadge={(count) => <UnreadCountBadge count={count} />}
             draggedChatKeys={draggedChatKeys}
             onDropChats={(chatKeys, folderId) => {
               folders.assignChats(chatKeys, folderId);
+              void unpinChats(chatKeys);
               setDraggedChatKeys([]);
               if (selectionMode) clearSelection();
             }}
@@ -2042,11 +2724,15 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
           than flashing "No chats yet" before the rows land. */}
       <SidebarChatDropZone
         draggedChatKeys={draggedChatKeys.filter(
-          (chatKey) => folders.folderOf(chatKey) !== null,
+          (chatKey) => (
+            folders.folderOf(chatKey) !== null
+            || effectivePinnedKeys.has(chatKey)
+          ),
         )}
         disabled={selectionBusyAction !== null}
         onDropChats={(chatKeys) => {
           folders.assignChats(chatKeys, null);
+          void unpinChats(chatKeys);
           setDraggedChatKeys([]);
           if (selectionMode) clearSelection();
         }}
@@ -2080,6 +2766,12 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
           ))
         )}
       </SidebarChatDropZone>
+      {loadingMore ? (
+        <div className="flex h-7 items-center justify-center text-muted-foreground" aria-live="polite">
+          <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
+          <span className="sr-only">Loading more chats</span>
+        </div>
+      ) : null}
       {/* Search all chats link */}
       <button
         onClick={() => navigate("/search?scope=sessions")}

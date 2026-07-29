@@ -1,5 +1,5 @@
 import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState, type ReactNode } from "react";
-import { ChevronRight, Folder, FolderPlus, MoreHorizontal, Pencil, Trash2, X } from "lucide-react";
+import { ChevronRight, Folder, FolderPlus, Loader2, MoreHorizontal, Pencil, Trash2, X } from "lucide-react";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import {
   RowActionsContextMenu,
@@ -12,6 +12,7 @@ import {
   orderedFolderRows,
   subtreeIds,
   type ChatFolder,
+  type ChatFolderStats,
   type UseChatFolders,
 } from "@/hooks/useChatFolders";
 
@@ -35,8 +36,20 @@ export interface FolderTreeProps<Row> {
   /** Session keys currently being dragged from sidebar chat rows. */
   draggedChatKeys?: readonly string[];
   onDropChats?: (chatKeys: readonly string[], folderId: string) => void;
+  /** Exact subtree counts, calculated independently of loaded chat pages. */
+  folderStats?: Readonly<Record<string, ChatFolderStats>>;
+  folderPages?: Readonly<Record<string, FolderPageStatus>>;
+  onFolderVisible?: (folderId: string) => void;
+  onLoadMore?: (folderId: string) => void;
+  renderUnreadBadge?: (count: number) => ReactNode;
   /** Keep the tree visible, but suppress create, rename, move, and delete controls. */
   managementDisabled?: boolean;
+}
+
+export interface FolderPageStatus {
+  loaded: boolean;
+  loading: boolean;
+  hasMore: boolean;
 }
 
 type FolderDraft =
@@ -45,6 +58,50 @@ type FolderDraft =
 
 const SETTLE_MS = 250;
 
+function FolderPageTrigger({
+  loading,
+  onVisible,
+}: {
+  loading: boolean;
+  onVisible: () => void;
+}) {
+  const targetRef = useRef<HTMLDivElement>(null);
+  const onVisibleRef = useRef(onVisible);
+  onVisibleRef.current = onVisible;
+
+  useEffect(() => {
+    const target = targetRef.current;
+    if (!target) return;
+    if (typeof IntersectionObserver === "undefined") {
+      onVisibleRef.current();
+      return;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) onVisibleRef.current();
+      },
+      { rootMargin: "240px 0px" },
+    );
+    observer.observe(target);
+    return () => observer.disconnect();
+  }, [loading]);
+
+  return (
+    <div
+      ref={targetRef}
+      className="flex h-6 items-center justify-center text-muted-foreground"
+      aria-live="polite"
+    >
+      {loading ? (
+        <>
+          <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
+          <span className="sr-only">Loading more chats</span>
+        </>
+      ) : null}
+    </div>
+  );
+}
+
 function FolderTreeInner<Row>(
   {
     folders,
@@ -52,6 +109,11 @@ function FolderTreeInner<Row>(
     renderChatRow,
     draggedChatKeys = [],
     onDropChats,
+    folderStats = {},
+    folderPages = {},
+    onFolderVisible,
+    onLoadMore,
+    renderUnreadBadge,
     managementDisabled = false,
   }: FolderTreeProps<Row>,
   ref: React.ForwardedRef<FolderTreeHandle>,
@@ -156,6 +218,15 @@ function FolderTreeInner<Row>(
     const nextSeen = new Set(seen).add(f.id);
     const items = rowsByFolder.get(f.id) ?? [];
     const children = byParent.get(f.id) ?? [];
+    const stats = folderStats[f.id] ?? {
+      chatCount: items.length,
+      unreadCount: 0,
+    };
+    const page = folderPages[f.id] ?? {
+      loaded: false,
+      loading: false,
+      hasMore: false,
+    };
     const isRenaming = draft?.mode === "rename" && draft.id === f.id;
     const isAddingSub = draft?.mode === "new" && draft.parentId === f.id;
     const headPad = depth * 12;
@@ -277,8 +348,9 @@ function FolderTreeInner<Row>(
                 className="flex min-w-0 flex-1 items-center gap-2.5 px-2.5 py-1.5 text-left text-sm font-normal text-sidebar-foreground transition-colors hover:text-foreground"
               >
                 <ChevronRight className={`w-4 h-4 shrink-0 text-brand-icon transition-transform ${f.collapsed ? "" : "rotate-90"}`} />
-                <span className="truncate">{f.name}</span>
-                <span className="text-[10px] text-muted-foreground/50">{items.length + children.length}</span>
+                <span className="min-w-0 flex-1 truncate">{f.name}</span>
+                <span className="text-[10px] text-muted-foreground/50">{stats.chatCount}</span>
+                {renderUnreadBadge?.(stats.unreadCount)}
               </button>
               {!managementDisabled ? (
                 <RowActionsDropdown
@@ -305,6 +377,12 @@ function FolderTreeInner<Row>(
         </RowActionsContextMenu>
         {!f.collapsed && (
           <div className="space-y-0.5">
+            {onFolderVisible && !page.loaded ? (
+              <FolderPageTrigger
+                loading={page.loading}
+                onVisible={() => onFolderVisible(f.id)}
+              />
+            ) : null}
             {isAddingSub && (
               <div className="pr-2 py-0.5" style={{ paddingLeft: rowPad + 10 }}>
                 {nameInput("New subfolder name")}
@@ -312,6 +390,12 @@ function FolderTreeInner<Row>(
             )}
             {children.map((c) => renderNode(c, depth + 1, nextSeen))}
             {items.map((row) => renderChatRow(row, rowPad))}
+            {onLoadMore && page.loaded && page.hasMore ? (
+              <FolderPageTrigger
+                loading={page.loading}
+                onVisible={() => onLoadMore(f.id)}
+              />
+            ) : null}
           </div>
         )}
       </div>
