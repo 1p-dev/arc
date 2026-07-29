@@ -3,11 +3,12 @@
 // Bundled plugins (onboard-auth connect/refresh, auth-health) call these to keep the
 // in-pod harness login in sync with the gateway's OAuth token.
 //
-// `provisionCliFromCanonical(harness)` is the generic bridge (claude/codex/gemini);
+// `provisionCliFromCanonical(harness)` is the generic bridge (claude/codex);
 // `provisionClaudeCliFromCanonical` is the back-compat Claude-only wrapper.
 export {
   provisionCliFromCanonical,
   provisionClaudeCliFromCanonical,
+  resolveCanonicalCliHarness,
 } from "../agents/claude-cli-provision.js";
 export type { CliHarness } from "../agents/claude-cli-provision.js";
 export type { ClaudeCliProvisionResult, CliProvisionResult } from "../agents/cli-credentials.js";

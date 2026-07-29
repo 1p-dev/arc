@@ -109,6 +109,19 @@ describe("agent exec runtime", () => {
     expect(result.transportArgv?.at(-1)).toContain("opaque-capability");
   });
 
+  it("threads an allowlisted canonical CLI credential into principal provisioning", async () => {
+    const resolvePrincipal = vi.fn(async () => isolatedPrincipal);
+    await prepareAgentExecRuntime({
+      ...baseParams(),
+      canonicalCliCredential: "codex",
+      resolvePrincipal,
+    });
+
+    expect(resolvePrincipal).toHaveBeenCalledWith(
+      expect.objectContaining({ canonicalCliCredential: "codex" }),
+    );
+  });
+
   it("passes ordinary sh commands as one unchanged shell argument", async () => {
     const command = 'printf "%s" "$HOME"; exit 7';
     const result = await prepareAgentExecRuntime({

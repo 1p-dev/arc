@@ -1,5 +1,6 @@
 import {
   ensureAgentRuntimePrincipal,
+  type CanonicalCliCredential,
   type RuntimePrincipalResolution,
 } from "../runtime-principals/provision.js";
 import { applyAgentRuntimePrincipalEnv } from "./agent-runtime-env.js";
@@ -21,6 +22,7 @@ type PrepareAgentExecRuntimeParams = {
   stateDir?: string;
   cliPath?: string;
   legacyCredentialAccess?: boolean;
+  canonicalCliCredential?: CanonicalCliCredential;
   augmentEnvironment?: (input: {
     env: Record<string, string>;
     runtimeIdentity: string;
@@ -33,6 +35,7 @@ type PrepareAgentExecRuntimeParams = {
     platform: NodeJS.Platform;
     cliPath?: string;
     legacyCredentialAccess?: boolean;
+    canonicalCliCredential?: CanonicalCliCredential;
   }) => Promise<RuntimePrincipalResolution>;
 };
 
@@ -152,6 +155,7 @@ export async function prepareAgentExecRuntime(
       platform,
       cliPath: params.cliPath,
       legacyCredentialAccess: params.legacyCredentialAccess,
+      canonicalCliCredential: params.canonicalCliCredential, // secret-scan-ok
     });
   } catch {
     return directResult(params, "unavailable", "runtime principal resolution failed");

@@ -50,6 +50,7 @@ export {
 export { createSensitiveToolResultDetails } from "../agents/sensitive-tool-result.js";
 export {
   ensureAgentRuntimePrincipal,
+  type CanonicalCliCredential,
   type IsolatedAgentRuntimePrincipal,
   type RuntimePrincipalResolution,
 } from "../runtime-principals/provision.js";
