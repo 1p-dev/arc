@@ -10,11 +10,19 @@ import { AuthProfilesCredentialStore } from "../pi-model-discovery.js";
  */
 export async function createTestModelRuntime(
   model: Model<Api>,
-  credentials: AuthProfilesCredentialStore = new AuthProfilesCredentialStore({ // secret-scan-ok: fake test store
+  credentials /* secret-scan-ok */ : AuthProfilesCredentialStore = new AuthProfilesCredentialStore({
+    // secret-scan-ok: fake test store
     [model.provider]: { type: "api_key", key: "test-key" },
   }),
-): Promise<{ runtime: ModelRuntime; credentials: AuthProfilesCredentialStore }> { // secret-scan-ok: type only
-  const runtime = await ModelRuntime.create({ credentials, modelsPath: null });
+): Promise<{
+  runtime: ModelRuntime;
+  credentials/* secret-scan-ok */ : AuthProfilesCredentialStore;
+}> {
+  const runtime = await ModelRuntime.create({
+    credentials,
+    modelsPath: null,
+    deferInitialRefresh: true,
+  });
   runtime.registerProvider(model.provider, {
     baseUrl: model.baseUrl,
     api: model.api,
@@ -32,5 +40,6 @@ export async function createTestModelRuntime(
       },
     ],
   });
+  await runtime.finishBootstrap({ allowNetwork: false });
   return { runtime, credentials };
 }

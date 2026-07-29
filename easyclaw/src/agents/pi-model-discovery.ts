@@ -100,6 +100,12 @@ export class DiscoveredModelRegistry extends ModelRegistry {
   }
 }
 
+export type DiscoverModelsOptions = {
+  deferInitialRefresh?: boolean;
+};
+
+const DEFER_MODEL_RUNTIME_BOOTSTRAP_ENV = "EASY_PI_DEFER_MODEL_RUNTIME_BOOTSTRAP";
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
@@ -348,7 +354,11 @@ function registerDiscoveredProviders(registry: Pick<ModelRegistry, "registerProv
 export async function discoverModels(
   credentials: AuthProfilesCredentialStore, // secret-scan-ok: type annotation only
   agentDir: string,
+  options: DiscoverModelsOptions = {},
 ): Promise<DiscoveredModelRegistry> {
+  const deferInitialRefresh =
+    options.deferInitialRefresh ??
+    (process.env[DEFER_MODEL_RUNTIME_BOOTSTRAP_ENV] ?? "").trim() === "1";
   // pi 0.8x: the registry facade wraps an async-created ModelRuntime. Network
   // model refresh stays off — parity with the old constructor, which only read
   // models.json.
@@ -356,6 +366,7 @@ export async function discoverModels(
     credentials,
     modelsPath: path.join(agentDir, "models.json"),
     allowModelNetwork: false,
+    ...(deferInitialRefresh ? { deferInitialRefresh: true } : {}),
   });
   const registry = new DiscoveredModelRegistry(runtime, credentials);
   // Register the curated providers from the gateway catalogue so curated model
@@ -379,6 +390,14 @@ export async function discoverModels(
   // Register custom-URL providers' discovered models from the cache (step 6), so
   // their models resolve after the connection scrub removes them from config.
   registerDiscoveredProviders(registry);
+  if (deferInitialRefresh) {
+    if (typeof runtime.finishBootstrap !== "function") {
+      throw new Error(
+        "Deferred Pi model bootstrap was requested, but the pinned runtime patch is missing.",
+      );
+    }
+    await runtime.finishBootstrap({ allowNetwork: false });
+  }
   // Top up the discovery cache in the background when stale -- never blocks here.
   maybeRefreshProviderDiscovery();
   return registry;

@@ -1,0 +1,308 @@
+diff --git a/dist/core/model-runtime.d.ts b/dist/core/model-runtime.d.ts
+index 79280f1d9079b7a9690f9152cd8ad2ac3f1f5b3d..4ccd39c78aed19dfccf2ac246c54613d3301475b 100644
+--- a/dist/core/model-runtime.d.ts
++++ b/dist/core/model-runtime.d.ts
+@@ -12,6 +12,12 @@ export interface CreateModelRuntimeOptions {
+     /** Timeout for the create-time network model refresh. */
+     modelRefreshTimeoutMs?: number;
+     catalogBaseUrl?: string;
++    /**
++     * Return before the initial model refresh so callers can batch provider
++     * registrations. Call finishBootstrap() before using the runtime.
++     * Defaults to false.
++     */
++    deferInitialRefresh?: boolean;
+ }
+ export interface ModelRuntimeAuthOverrides {
+     apiKey?: string;
+@@ -32,8 +38,16 @@ export declare class ModelRuntime implements Models {
+     private snapshot;
+     private availabilityRefresh;
+     private availabilityError;
++    private bootstrapState;
++    private bootstrapPromise;
++    private bootstrapFailure;
++    private bootstrapAllowNetwork;
++    private bootstrapRefreshTimeoutMs;
+     private constructor();
+     static create(options?: CreateModelRuntimeOptions): Promise<ModelRuntime>;
++    private assertBootstrapReady;
++    private assertBootstrapMutable;
++    finishBootstrap(options?: ModelsRefreshOptions): Promise<ModelsRefreshResult>;
+     private configureRadiusProviders;
+     private providerIds;
+     private recomposeProvider;
+@@ -74,6 +88,7 @@ export declare class ModelRuntime implements Models {
+     login(providerId: string, type: AuthType, interaction: AuthInteraction): Promise<Credential>;
+     logout(providerId: string): Promise<void>;
+     refresh(options?: ModelsRefreshOptions): Promise<ModelsRefreshResult>;
++    private refreshImpl;
+     registerNativeProvider(provider: Provider): void;
+     registerProvider(providerId: string, config: ProviderConfigInput): void;
+     unregisterProvider(providerId: string): void;
+diff --git a/dist/core/model-runtime.js b/dist/core/model-runtime.js
+index e81a5368e8072e452a16ffbbfb4db7767a3a0e38..4420a04799800122addcd83e82e9c6555fc714e5 100644
+--- a/dist/core/model-runtime.js
++++ b/dist/core/model-runtime.js
+@@ -43,6 +43,11 @@ export class ModelRuntime {
+     };
+     availabilityRefresh;
+     availabilityError;
++    bootstrapState = "pending";
++    bootstrapPromise;
++    bootstrapFailure;
++    bootstrapAllowNetwork = false;
++    bootstrapRefreshTimeoutMs = 15_000;
+     constructor(credentials, config, modelsPath, modelsStore, providers, modelNetworkEnabled) {
+         this.credentials = credentials;
+         this.config = config;
+@@ -71,19 +76,60 @@ export class ModelRuntime {
+         const runtime = new ModelRuntime(credentials, config, modelsPath, modelsStore, providers, process.env.PI_OFFLINE === undefined);
+         runtime.configureRadiusProviders();
+         runtime.rebuildProviders();
+-        const refreshFromNetwork = runtime.modelNetworkEnabled && options.allowModelNetwork === true;
+-        const controller = refreshFromNetwork ? new AbortController() : undefined;
++        runtime.bootstrapAllowNetwork = runtime.modelNetworkEnabled && options.allowModelNetwork === true;
++        runtime.bootstrapRefreshTimeoutMs = options.modelRefreshTimeoutMs ?? 15_000;
++        if (!options.deferInitialRefresh)
++            await runtime.finishBootstrap();
++        return runtime;
++    }
++    assertBootstrapReady(operation) {
++        if (this.bootstrapState === "ready")
++            return;
++        if (this.bootstrapState === "failed")
++            throw this.bootstrapFailure;
++        throw new Error(`ModelRuntime bootstrap is not finished; cannot ${operation}.`);
++    }
++    assertBootstrapMutable(operation) {
++        if (this.bootstrapState === "failed")
++            throw this.bootstrapFailure;
++        if (this.bootstrapState === "finishing")
++            throw new Error(`ModelRuntime bootstrap is finishing; cannot ${operation}.`);
++    }
++    finishBootstrap(options = {}) {
++        if (this.bootstrapPromise)
++            return this.bootstrapPromise;
++        this.bootstrapState = "finishing";
++        const requestedNetwork = options.allowNetwork ?? this.bootstrapAllowNetwork;
++        const allowNetwork = this.modelNetworkEnabled && requestedNetwork;
++        const controller = allowNetwork && !options.signal ? new AbortController() : undefined;
+         const timeout = controller
+-            ? setTimeout(() => controller.abort(), options.modelRefreshTimeoutMs ?? 15_000)
++            ? setTimeout(() => controller.abort(), this.bootstrapRefreshTimeoutMs)
+             : undefined;
+-        try {
+-            await runtime.refresh({ allowNetwork: refreshFromNetwork, signal: controller?.signal });
+-        }
+-        finally {
+-            if (timeout)
+-                clearTimeout(timeout);
+-        }
+-        return runtime;
++        const run = (async () => {
++            try {
++                return await this.refreshImpl({
++                    ...options,
++                    allowNetwork,
++                    signal: options.signal ?? controller?.signal,
++                });
++            }
++            finally {
++                if (timeout)
++                    clearTimeout(timeout);
++            }
++        })();
++        const bootstrap = run.then((result) => {
++            this.bootstrapState = "ready";
++            return result;
++        }, (error) => {
++            const cause = error instanceof Error ? error : new Error(String(error));
++            const failure = new Error(`ModelRuntime bootstrap failed: ${cause.message}`, { cause });
++            this.bootstrapFailure = failure;
++            this.bootstrapState = "failed";
++            throw failure;
++        });
++        this.bootstrapPromise = bootstrap;
++        return bootstrap;
+     }
+     configureRadiusProviders() {
+         this.builtins.clear();
+@@ -194,21 +240,27 @@ export class ModelRuntime {
+         return this.queueAvailabilityRefresh(this.availabilityRefresh);
+     }
+     getProviders() {
++        this.assertBootstrapReady("get providers");
+         return this.models.getProviders();
+     }
+     getProvider(providerId) {
++        this.assertBootstrapReady("get a provider");
+         return this.models.getProvider(providerId);
+     }
+     getModels(providerId) {
++        this.assertBootstrapReady("get models");
+         return this.models.getModels(providerId);
+     }
+     getModel(providerId, modelId) {
++        this.assertBootstrapReady("get a model");
+         return this.models.getModel(providerId, modelId);
+     }
+     async checkAuth(providerId) {
++        this.assertBootstrapReady("check authentication");
+         return this.models.checkAuth(providerId);
+     }
+     async getAvailable(providerId) {
++        this.assertBootstrapReady("get available models");
+         if (providerId) {
+             if (this.availabilityRefresh) {
+                 await this.availabilityRefresh;
+@@ -226,6 +278,7 @@ export class ModelRuntime {
+         return this.snapshot.available;
+     }
+     getAvailableSnapshot() {
++        this.assertBootstrapReady("get the available-model snapshot");
+         return this.snapshot.available;
+     }
+     getError() {
+@@ -238,6 +291,8 @@ export class ModelRuntime {
+         }
+         if (this.availabilityError)
+             errors.push(`Availability refresh: ${this.availabilityError}`);
++        if (this.bootstrapFailure)
++            errors.push(this.bootstrapFailure.message);
+         return errors.length > 0 ? errors.join("\n\n") : undefined;
+     }
+     getRegisteredProviderConfig(providerId) {
+@@ -251,15 +306,19 @@ export class ModelRuntime {
+     }
+     /** @internal Compatibility fallback for ModelRegistry when provider auth is unconfigured. */
+     getCompatibilityRequestConfig(model) {
++        this.assertBootstrapReady("resolve compatibility request configuration");
+         return resolveCompatibilityRequestConfig(model, this.config.getProvider(model.provider), this.extensionProviders.get(model.provider));
+     }
+     isUsingOAuth(providerId) {
++        this.assertBootstrapReady("inspect OAuth state");
+         return this.snapshot.auth.get(providerId)?.type === "oauth";
+     }
+     hasConfiguredAuth(providerId) {
++        this.assertBootstrapReady("inspect configured authentication");
+         return this.snapshot.configuredProviders.has(providerId);
+     }
+     async getAuth(providerOrModel, overrides = {}) {
++        this.assertBootstrapReady("resolve authentication");
+         if (typeof providerOrModel === "string")
+             return this.models.getAuth(providerOrModel, overrides);
+         const resolution = await this.models.getAuth(providerOrModel, overrides);
+@@ -275,6 +334,7 @@ export class ModelRuntime {
+         };
+     }
+     async setRuntimeApiKey(providerId, apiKey, refreshOptions = {}) {
++        this.assertBootstrapReady("set a runtime API key");
+         this.credentials.setRuntimeApiKey(providerId, apiKey);
+         const auth = new Map(this.snapshot.auth).set(providerId, { type: "api_key", source: "runtime API key" });
+         const configuredProviders = new Set(this.snapshot.configuredProviders).add(providerId);
+@@ -289,13 +349,16 @@ export class ModelRuntime {
+         await this.refresh(refreshOptions);
+     }
+     async removeRuntimeApiKey(providerId) {
++        this.assertBootstrapReady("remove a runtime API key");
+         this.credentials.removeRuntimeApiKey(providerId);
+         await this.refresh({ allowNetwork: this.modelNetworkEnabled });
+     }
+     listCredentials() {
++        this.assertBootstrapReady("list credentials");
+         return this.credentials.list();
+     }
+     getProviderAuthStatus(providerId) {
++        this.assertBootstrapReady("inspect provider authentication");
+         if (this.credentials.hasRuntimeApiKey(providerId))
+             return { configured: true, source: "runtime" };
+         if (this.snapshot.storedProviders.has(providerId))
+@@ -307,6 +370,7 @@ export class ModelRuntime {
+         return check ? { configured: true, source: "environment", label: check.source } : { configured: false };
+     }
+     async prepareRequest(model, options) {
++        this.assertBootstrapReady("prepare a request");
+         const provider = this.models.getProvider(model.provider);
+         if (!provider)
+             throw new ModelsError("provider", `Unknown provider: ${model.provider}`);
+@@ -332,6 +396,7 @@ export class ModelRuntime {
+         };
+     }
+     stream(model, context, options) {
++        this.assertBootstrapReady("start a stream");
+         return lazyStream(model, async () => {
+             const prepared = await this.prepareRequest(model, options);
+             return prepared.provider.stream(prepared.model, context, prepared.options);
+@@ -341,6 +406,7 @@ export class ModelRuntime {
+         return this.stream(model, context, options).result();
+     }
+     streamSimple(model, context, options) {
++        this.assertBootstrapReady("start a simple stream");
+         return lazyStream(model, async () => {
+             const prepared = await this.prepareRequest(model, options);
+             return prepared.provider.streamSimple(prepared.model, context, prepared.options);
+@@ -350,17 +416,23 @@ export class ModelRuntime {
+         return this.streamSimple(model, context, options).result();
+     }
+     async login(providerId, type, interaction) {
++        this.assertBootstrapReady("log in");
+         const credential = await this.models.login(providerId, type, interaction);
+         await this.refresh({ allowNetwork: this.modelNetworkEnabled });
+         return credential;
+     }
+     async logout(providerId) {
++        this.assertBootstrapReady("log out");
+         await this.models.logout(providerId);
+         // Reset credential-dependent compatibility projections before the unconfigured provider is skipped by refresh.
+         this.recomposeProvider(providerId);
+         await this.refresh({ allowNetwork: this.modelNetworkEnabled });
+     }
+     async refresh(options = {}) {
++        this.assertBootstrapReady("refresh models");
++        return this.refreshImpl(options);
++    }
++    async refreshImpl(options = {}) {
+         this.config = await ModelConfig.load(this.modelsPath);
+         this.configureRadiusProviders();
+         this.rebuildProviders();
+@@ -384,15 +456,18 @@ export class ModelRuntime {
+         return result;
+     }
+     registerNativeProvider(provider) {
++        this.assertBootstrapMutable("register a native provider");
+         if (!provider.id.trim())
+             throw new Error("Provider id must not be empty.");
+         this.extensionProviders.delete(provider.id);
+         this.nativeExtensionProviders.set(provider.id, provider);
+         this.recomposeProvider(provider.id);
+         this.updateModelSnapshot();
+-        void this.refresh({ allowNetwork: false });
++        if (this.bootstrapState === "ready")
++            void this.refresh({ allowNetwork: false });
+     }
+     registerProvider(providerId, config) {
++        this.assertBootstrapMutable("register a provider");
+         // Validate the incoming registration on its own, like the legacy registry:
+         // a broken re-registration must throw without touching the stored config.
+         validateExtensionProvider(providerId, this.builtins.get(providerId), this.config.getProvider(providerId), config);
+@@ -426,14 +501,17 @@ export class ModelRuntime {
+                 available: this.snapshot.all.filter((model) => configuredProviders.has(model.provider)),
+             };
+         }
+-        void this.refresh({ allowNetwork: false });
++        if (this.bootstrapState === "ready")
++            void this.refresh({ allowNetwork: false });
+     }
+     unregisterProvider(providerId) {
++        this.assertBootstrapMutable("unregister a provider");
+         this.extensionProviders.delete(providerId);
+         this.nativeExtensionProviders.delete(providerId);
+         this.recomposeProvider(providerId);
+         this.updateModelSnapshot();
+-        void this.refresh({ allowNetwork: false });
++        if (this.bootstrapState === "ready")
++            void this.refresh({ allowNetwork: false });
+     }
+ }
+ //# sourceMappingURL=model-runtime.js.map
