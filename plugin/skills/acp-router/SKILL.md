@@ -17,7 +17,7 @@ Trigger this skill when the user asks OpenClaw to:
 - relay instructions to an external coding harness
 - keep an external harness conversation in a thread-like conversation
 
-Mandatory preflight for coding-agent thread requests:
+Required routing for coding-agent thread requests:
 
 - Before creating any thread for Pi/Claude/Codex/OpenCode/Gemini work, read this skill first in the same turn.
 - After reading, follow `OpenClaw ACP runtime path` below; do not use `message(action="thread-create")` for ACP harness thread spawn.
@@ -95,7 +95,7 @@ An expired, revoked or invalid provider token is account state, not an isolation
 
 For Claude, Codex or Gemini setup, load `oc_acpx_setup` and `oc_acp_test` by exact tool name. Run setup first, then the bounded smoke test. Setup safely enables the runtime, removes stale global command/version overrides, and prepares the harness-specific authentication path.
 
-When a Claude or Codex launch fails or account validity is unclear, load `providers_info` and `oc_acp_test` by exact tool name. Call `providers_info` first: `current: true` is the account most recently proven by the provider and `accountOrder` is fallback order. Then call `oc_acp_test({ agent: "<agentId>" })`; it performs the real provider/native-login check, and `authProfileId` identifies the account actually tested. Use this as troubleshooting evidence, not as a routine preflight before every session.
+When a Claude or Codex launch fails or account validity is unclear, load `providers_info` and `oc_acp_test` by exact tool name. Call `providers_info` first: `current: true` is the account most recently proven by the provider and `accountOrder` is fallback order. Then call `oc_acp_test({ agent: "<agentId>" })`; it performs the real provider/native-login check with the same router/catalogue model selection as a full ACP session, and `authProfileId` identifies the account actually tested. Use this as troubleshooting evidence, not as a routine preflight before every session.
 
 A setup config change can restart the gateway and close the current connection with WebSocket code 1012. Reconnect, then rerun setup or the smoke test once. The runtime installs and verifies its pinned plugin-local ACPX copy during startup.
 

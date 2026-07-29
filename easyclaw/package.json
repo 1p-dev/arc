@@ -116,6 +116,10 @@
       "types": "./dist/plugin-sdk/curated-models.d.ts",
       "default": "./dist/plugin-sdk/curated-models.js"
     },
+    "./plugin-sdk/harness-model": {
+      "types": "./dist/plugin-sdk/harness-model.d.ts",
+      "default": "./dist/plugin-sdk/harness-model.js"
+    },
     "./plugin-sdk/session-transcript": {
       "types": "./dist/plugin-sdk/session-transcript.d.ts",
       "default": "./dist/plugin-sdk/session-transcript.js"
