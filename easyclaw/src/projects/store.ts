@@ -1136,6 +1136,23 @@ export function bulkMembership(entityTypeValue: ProjectEntityType): Record<strin
   return result;
 }
 
+export function listLinkedProjectEntityIds(entityTypeValue: ProjectEntityType): string[] {
+  const entityType = assertProjectEntityType(entityTypeValue);
+  const rows = getEasyDb()
+    .prepare(
+      `SELECT DISTINCT entity_id FROM project_links
+       WHERE entity_type = ? ORDER BY entity_id`,
+    )
+    .all(entityType) as Array<{ entity_id: string }>;
+  const result = new Set(rows.map((row) => row.entity_id));
+  if (entityType === "agent") {
+    for (const agentId of systemAgentIds) result.add(agentId);
+    result.add(PASSTHROUGH_AGENT_ID);
+    result.add(ENGRAM_AGENT_ID);
+  }
+  return [...result].sort();
+}
+
 export function projectMembershipSet(
   projectIdValue: string,
   entityTypeValue: ProjectEntityType,

@@ -24,7 +24,6 @@ import {
   bulkUpdateContextConnections,
   ContextConnectionsRequestError,
   inspectContextConnectionEntityProjects,
-  inspectContextConnections,
   type ContextConnectionEntityKind,
   type ContextConnectionsEntityProjectsResponse,
 } from "@/gateway/contextConnectionsApi";
@@ -34,9 +33,9 @@ import ProjectKnowledgeStickyHeader, {
   PROJECT_KNOWLEDGE_SCOPE_NOTE_CLASS,
 } from "@/pages/projects/ProjectKnowledgeStickyHeader";
 import {
-  bulkProjectLinks,
   DEFAULT_PROJECT_ID,
   DEFAULT_PROJECT_NAME,
+  getEntityProjectIds,
   linkEntity,
   unlinkEntity,
   type ProjectEntityType,
@@ -75,7 +74,7 @@ export function EntityProjectsTab({
 }) {
   const navigate = useNavigate();
   const gateway = useGateway();
-  const { enabled, projects, selectedProjectId } = useProject();
+  const { enabled, projects } = useProject();
   const [projectIds, setProjectIds] = useState<string[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [savingProjectId, setSavingProjectId] = useState<string | null>(null);
@@ -122,66 +121,26 @@ export function EntityProjectsTab({
     const fetchId = ++fetchIdRef.current;
     try {
       if (contextKind) {
-        try {
-          const result = await inspectContextConnectionEntityProjects(gateway, {
-            kind: contextKind,
-            entityId,
-          });
-          if (fetchId !== fetchIdRef.current) return;
-          setAuthority({
-            key: eligibilityKey,
-            value: result.owner ? "owner-bound" : "mutable",
-            membershipMutable: result.membershipMutable,
-            sandboxed: result.sandboxed === true,
-            lockedProjectIds: result.lockedProjectIds,
-            owner: result.owner,
-          });
-          setProjectIds(result.projectIds);
-          setError(null);
-          return;
-        } catch {
-          // Compatibility for a UI connected to an older gateway. The current
-          // gateway provides the authoritative one-call entity project view.
-          const [membership, inspected] = await Promise.all([
-            bulkProjectLinks(gateway, entityType),
-            inspectContextConnections(gateway, {
-              project: selectedProjectId,
-              kind: contextKind,
-              membership: "all",
-              query: entityId,
-              limit: 100,
-            }),
-          ]);
-          if (fetchId !== fetchIdRef.current) return;
-          const item = inspected.items.find(
-            (candidate) => candidate.id === entityId,
-          );
-          setAuthority({
-            key: eligibilityKey,
-            value: item
-              ? "mutable"
-              : entityType === "agent"
-                ? "unavailable"
-                : "owner-bound",
-            membershipMutable: item?.membershipMutable === true,
-            sandboxed: item?.entityType === "agent" && item.sandboxed,
-            lockedProjectIds:
-              item && !item.membershipMutable
-                ? projectIdSignature.split("\u0000").filter(Boolean)
-                : [],
-            owner: null,
-          });
-          setProjectIds(
-            membership[entityId] ??
-              (entityType === "agent" ? [DEFAULT_PROJECT_ID] : []),
-          );
-          setError(null);
-          return;
-        }
+        const result = await inspectContextConnectionEntityProjects(gateway, {
+          kind: contextKind,
+          entityId,
+        });
+        if (fetchId !== fetchIdRef.current) return;
+        setAuthority({
+          key: eligibilityKey,
+          value: result.owner ? "owner-bound" : "mutable",
+          membershipMutable: result.membershipMutable,
+          sandboxed: result.sandboxed === true,
+          lockedProjectIds: result.lockedProjectIds,
+          owner: result.owner,
+        });
+        setProjectIds(result.projectIds);
+        setError(null);
+        return;
       }
-      const membership = await bulkProjectLinks(gateway, entityType);
+      const membership = await getEntityProjectIds(gateway, entityType, entityId);
       if (fetchId !== fetchIdRef.current) return;
-      setProjectIds(membership[entityId] ?? [DEFAULT_PROJECT_ID]);
+      setProjectIds(membership.length > 0 ? membership : [DEFAULT_PROJECT_ID]);
       setError(null);
     } catch (cause) {
       if (fetchId !== fetchIdRef.current) return;
@@ -196,7 +155,6 @@ export function EntityProjectsTab({
     followsOwner,
     gateway,
     projectIdSignature,
-    selectedProjectId,
   ]);
 
   useEffect(() => {

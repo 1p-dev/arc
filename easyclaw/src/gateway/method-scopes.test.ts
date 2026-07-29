@@ -71,7 +71,13 @@ describe("method scope resolution", () => {
     expect(resolveLeastPrivilegeOperatorScopesForMethod(method)).toEqual(expected);
   });
 
-  it.each(["project.list", "project.get", "project.links.list", "project.links.bulk"])(
+  it.each([
+    "project.list",
+    "project.get",
+    "project.links.list",
+    "project.members.list",
+    "project.membership.get",
+  ])(
     "classifies project read method %s",
     (method) => {
       expect(resolveLeastPrivilegeOperatorScopesForMethod(method)).toEqual(["operator.read"]);

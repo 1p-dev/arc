@@ -4,7 +4,7 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 const state = vi.hoisted(() => ({
-  bulkProjectLinks: vi.fn(),
+  listProjectMemberIds: vi.fn(),
 }));
 
 vi.mock("@/contexts/ProjectContext", () => ({
@@ -21,33 +21,46 @@ vi.mock("@/gateway/hooks", () => ({
 
 vi.mock("@/monitors/projects", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/monitors/projects")>();
-  return { ...actual, bulkProjectLinks: state.bulkProjectLinks };
+  return { ...actual, listProjectMemberIds: state.listProjectMemberIds };
 });
 
 import { useProjectScopedAgentsState } from "@/hooks/useProjectLinks";
 
 describe("project-scoped agent readiness", () => {
-  it("keeps the fail-open list marked unready until membership settles", async () => {
-    let resolveMembership!: (value: Record<string, string[]>) => void;
-    state.bulkProjectLinks.mockReturnValue(new Promise((resolve) => {
+  it("keeps the fail-open list unready and shares the membership request", async () => {
+    let resolveMembership!: (value: {
+      entityIds: string[];
+      linkedEntityIds: string[];
+    }) => void;
+    state.listProjectMemberIds.mockReturnValue(new Promise((resolve) => {
       resolveMembership = resolve;
     }));
     const allAgents = [{ id: "main" }, { id: "project-agent" }, { id: "other" }];
 
-    const { result } = renderHook(() => useProjectScopedAgentsState(allAgents));
+    const { result } = renderHook(() => ({
+      first: useProjectScopedAgentsState(allAgents),
+      second: useProjectScopedAgentsState(allAgents),
+    }));
 
-    expect(result.current.ready).toBe(false);
-    expect(result.current.agents).toEqual(allAgents);
+    expect(result.current.first.ready).toBe(false);
+    expect(result.current.second.ready).toBe(false);
+    expect(result.current.first.agents).toEqual(allAgents);
+    expect(state.listProjectMemberIds).toHaveBeenCalledOnce();
 
     act(() => {
       resolveMembership({
-        main: ["project-a"],
-        "project-agent": ["project-a"],
-        other: ["project-b"],
+        entityIds: ["main", "project-agent"],
+        linkedEntityIds: ["main", "project-agent", "other"],
       });
     });
 
-    await waitFor(() => expect(result.current.ready).toBe(true));
-    expect(result.current.agents).toEqual([{ id: "main" }, { id: "project-agent" }]);
+    await waitFor(() => expect(result.current.first.ready).toBe(true));
+    expect(result.current.first.agents).toEqual([{ id: "main" }, { id: "project-agent" }]);
+    expect(result.current.second.agents).toEqual([{ id: "main" }, { id: "project-agent" }]);
+    expect(state.listProjectMemberIds).toHaveBeenCalledWith(
+      expect.anything(),
+      "project-a",
+      "agent",
+    );
   });
 });

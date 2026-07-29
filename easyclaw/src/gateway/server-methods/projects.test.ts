@@ -50,7 +50,8 @@ describe("project gateway handlers", () => {
       "project.link",
       "project.unlink",
       "project.links.list",
-      "project.links.bulk",
+      "project.members.list",
+      "project.membership.get",
       "project.entity.created",
       "project.entity.deleted",
       "project.entities.reconcile",
@@ -103,9 +104,34 @@ describe("project gateway handlers", () => {
       entityType: "flow",
       entityId: "workspace::flow",
     })).toMatchObject({ ok: true, payload: { ok: true } });
-    expect(await call("project.links.bulk", { entityType: "flow" })).toEqual({
+    expect(await call("project.members.list", {
+      projectId,
+      entityType: "flow",
+    })).toEqual({
       ok: true,
-      payload: { links: { "workspace::flow": [projectId] } },
+      payload: {
+        entityIds: ["workspace::flow"],
+        linkedEntityIds: ["workspace::flow"],
+      },
+      error: undefined,
+    });
+    expect(await call("project.membership.get", {
+      entityType: "flow",
+      entityId: "workspace::flow",
+    })).toEqual({
+      ok: true,
+      payload: { projectIds: [projectId] },
+      error: undefined,
+    });
+    expect(await call("project.members.list", {
+      projectId: DEFAULT_PROJECT_ID,
+      entityType: "flow",
+    })).toEqual({
+      ok: true,
+      payload: {
+        entityIds: [],
+        linkedEntityIds: ["workspace::flow"],
+      },
       error: undefined,
     });
     expect(await call("project.unlink", {
@@ -206,9 +232,12 @@ describe("project gateway handlers", () => {
     const twoId = (two.payload as { project: { id: string } }).project.id;
     await call("project.link", { projectId: oneId, entityType: "job", entityId: "job-1" });
     await call("project.link", { projectId: twoId, entityType: "job", entityId: "job-1" });
-    expect(await call("project.links.bulk", { entityType: "job" })).toMatchObject({
+    expect(await call("project.membership.get", {
+      entityType: "job",
+      entityId: "job-1",
+    })).toMatchObject({
       ok: true,
-      payload: { links: { "job-1": [twoId] } },
+      payload: { projectIds: [twoId] },
     });
 
     setSystemAgentIds(["coordinator"]);

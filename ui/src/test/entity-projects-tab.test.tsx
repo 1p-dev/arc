@@ -9,7 +9,7 @@ const state = vi.hoisted(() => ({
   enabled: true,
   gateway: { status: "connected", on: vi.fn(() => () => undefined) },
   membership: ["project-a"] as string[],
-  bulk: vi.fn(),
+  getEntityProjectIds: vi.fn(),
   contextEntityProjects: vi.fn(),
   contextInspect: vi.fn(),
   contextBulk: vi.fn(),
@@ -63,7 +63,7 @@ vi.mock("@/monitors/instances", () => ({ projectsMonitor: { refresh: state.refre
 vi.mock("@/monitors/projects", () => ({
   DEFAULT_PROJECT_ID: "00000000-0000-0000-0000-000000000000",
   DEFAULT_PROJECT_NAME: "Default Project",
-  bulkProjectLinks: state.bulk,
+  getEntityProjectIds: state.getEntityProjectIds,
   linkEntity: state.link,
   unlinkEntity: state.unlink,
 }));
@@ -75,13 +75,7 @@ beforeEach(() => {
   state.membership = ["project-a"];
   state.selectedProjectId = "project-a";
   state.projects = projects;
-  state.bulk.mockReset().mockImplementation(async () => ({
-    "agent-1": [...state.membership],
-    "memory-1": [...state.membership],
-    "workspace-1": [...state.membership],
-    "contact-1": [...state.membership],
-    "scheduled-1": [...state.membership],
-  }));
+  state.getEntityProjectIds.mockReset().mockImplementation(async () => [...state.membership]);
   state.link.mockReset().mockImplementation(async (_gateway, projectId: string, entityType: string) => {
     state.membership = entityType === "job" || entityType === "scheduled_task"
       ? [projectId]
@@ -226,7 +220,7 @@ describe("EntityProjectsTab", () => {
     state.enabled = false;
     renderTab({ entityType: "workspace", entityId: "workspace-1", entityLabel: "this workspace" });
     expect(screen.getByText("Projects are not available on this gateway.")).toBeInTheDocument();
-    expect(state.bulk).not.toHaveBeenCalled();
+    expect(state.getEntityProjectIds).not.toHaveBeenCalled();
   });
 
   it("rolls an operational membership change back when the server rejects it", async () => {
@@ -403,7 +397,7 @@ describe("EntityProjectsTab", () => {
 
     expect(await screen.findByRole("checkbox", { name: "Beta" })).toBeChecked();
     expect(screen.getByRole("checkbox", { name: "Alpha" })).not.toBeChecked();
-    expect(state.bulk).not.toHaveBeenCalled();
+    expect(state.getEntityProjectIds).not.toHaveBeenCalled();
   });
 
   it("shows Global context assignments as inherited and locked", async () => {
@@ -463,7 +457,7 @@ describe("EntityProjectsTab", () => {
       expect(await screen.findByText("Follows its agent")).toBeInTheDocument();
       expect(screen.getByText(/cannot be assigned separately here/i)).toBeInTheDocument();
       expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
-      expect(state.bulk).not.toHaveBeenCalled();
+      expect(state.getEntityProjectIds).not.toHaveBeenCalled();
       expect(state.contextEntityProjects).not.toHaveBeenCalled();
       expect(state.contextInspect).not.toHaveBeenCalled();
 

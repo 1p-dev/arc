@@ -1,15 +1,17 @@
 import {
   assertProjectEntityType,
-  bulkMembership,
   createProject,
   deleteLinksForEntity,
   deleteProject,
   ensureEntityLinked,
   getProject,
   linkEntity,
+  listLinkedProjectEntityIds,
   listLinksForProject,
   listPinnedProjectIds,
+  listProjectsForEntity,
   listProjects,
+  projectMembershipSet,
   reconcileProjectEntityIds,
   resolveCreationProjectIds,
   setProjectPinned,
@@ -165,9 +167,30 @@ export const projectsHandlers: GatewayRequestHandlers = {
     }
   },
 
-  "project.links.bulk": ({ params, respond }) => {
+  "project.members.list": ({ params, respond }) => {
+    const projectId = text(params.projectId);
+    if (!projectId) return fail(respond, new Error("project_id_required"));
     try {
-      respond(true, { links: bulkMembership(assertProjectEntityType(params.entityType)) });
+      const entityType = assertProjectEntityType(params.entityType);
+      respond(true, {
+        entityIds: [...projectMembershipSet(projectId, entityType)].sort(),
+        linkedEntityIds: listLinkedProjectEntityIds(entityType),
+      });
+    } catch (error) {
+      fail(respond, error);
+    }
+  },
+
+  "project.membership.get": ({ params, respond }) => {
+    const entityId = text(params.entityId);
+    if (!entityId) return fail(respond, new Error("project_entity_id_required"));
+    try {
+      respond(true, {
+        projectIds: listProjectsForEntity(
+          assertProjectEntityType(params.entityType),
+          entityId,
+        ).map((project) => project.id),
+      });
     } catch (error) {
       fail(respond, error);
     }

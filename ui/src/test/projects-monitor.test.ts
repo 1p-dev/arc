@@ -5,12 +5,13 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   ProjectsMonitor,
   assignInitialSessionProject,
-  bulkProjectLinks,
   createProject,
   createProjectSetup,
   deleteProject,
+  getEntityProjectIds,
   getProject,
   linkEntity,
+  listProjectMemberIds,
   listProjectLinks,
   setProjectPinned,
   stampSessionProject,
@@ -71,7 +72,13 @@ class MockGateway {
       };
     }
     if (method === "project.links.list") return { ok: true, payload: { links: [{ projectId: PROJECT.id, entityType: "agent", entityId: "agent-1" }] } };
-    if (method === "project.links.bulk") return { ok: true, payload: { links: { "agent-1": [PROJECT.id] } } };
+    if (method === "project.members.list") {
+      return {
+        ok: true,
+        payload: { entityIds: ["agent-1"], linkedEntityIds: ["agent-1", "agent-2"] },
+      };
+    }
+    if (method === "project.membership.get") return { ok: true, payload: { projectIds: [PROJECT.id] } };
     return { ok: true, payload: { ok: true } };
   }
 
@@ -192,7 +199,11 @@ describe("project RPC helpers", () => {
     await linkEntity(gateway as never, PROJECT.id, "agent", "agent-1");
     await unlinkEntity(gateway as never, PROJECT.id, "agent", "agent-1");
     expect(await listProjectLinks(gateway as never, PROJECT.id, "agent")).toHaveLength(1);
-    expect(await bulkProjectLinks(gateway as never, "agent")).toEqual({ "agent-1": [PROJECT.id] });
+    expect(await listProjectMemberIds(gateway as never, PROJECT.id, "agent")).toEqual({
+      entityIds: ["agent-1"],
+      linkedEntityIds: ["agent-1", "agent-2"],
+    });
+    expect(await getEntityProjectIds(gateway as never, "agent", "agent-1")).toEqual([PROJECT.id]);
     await stampSessionProject(gateway as never, "agent:main:aa:one", PROJECT.id);
     await assignInitialSessionProject(gateway as never, "agent:main:aa:setup", PROJECT.id);
 
@@ -213,7 +224,8 @@ describe("project RPC helpers", () => {
       ["project.link", { projectId: PROJECT.id, entityType: "agent", entityId: "agent-1" }],
       ["project.unlink", { projectId: PROJECT.id, entityType: "agent", entityId: "agent-1" }],
       ["project.links.list", { projectId: PROJECT.id, entityType: "agent" }],
-      ["project.links.bulk", { entityType: "agent" }],
+      ["project.members.list", { projectId: PROJECT.id, entityType: "agent" }],
+      ["project.membership.get", { entityType: "agent", entityId: "agent-1" }],
       ["session_index.setProject", { sessionKey: "agent:main:aa:one", projectId: PROJECT.id }],
       ["session_index.assignInitial", {
         sessionKey: "agent:main:aa:setup",

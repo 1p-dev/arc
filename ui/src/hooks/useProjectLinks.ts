@@ -1,11 +1,54 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useProject } from "@/contexts/ProjectContext";
 import { useGateway } from "@/gateway/hooks";
-import { bulkProjectLinks, DEFAULT_PROJECT_ID, type ProjectEntityType } from "@/monitors/projects";
+import {
+  DEFAULT_PROJECT_ID,
+  listProjectMemberIds,
+  type ProjectEntityType,
+} from "@/monitors/projects";
 
 export type ProjectMembership = Record<string, string[]>;
 
-const MEMBERSHIP_CACHE = new Map<ProjectEntityType, ProjectMembership>();
+const MEMBERSHIP_CACHE = new Map<string, ProjectMembership>();
+const MEMBERSHIP_IN_FLIGHT = new Map<string, Promise<ProjectMembership>>();
+
+function membershipCacheKey(entityType: ProjectEntityType, projectId: string): string {
+  return `${entityType}\u0000${projectId}`;
+}
+
+async function loadProjectMembership(
+  gateway: ReturnType<typeof useGateway>,
+  entityType: ProjectEntityType,
+  projectId: string,
+): Promise<ProjectMembership> {
+  const key = membershipCacheKey(entityType, projectId);
+  const cached = MEMBERSHIP_CACHE.get(key);
+  if (cached !== undefined) return cached;
+  const pending = MEMBERSHIP_IN_FLIGHT.get(key);
+  if (pending) return pending;
+
+  const request = listProjectMemberIds(gateway, projectId, entityType)
+    .then(({ entityIds, linkedEntityIds }) => {
+      const membership = Object.fromEntries(
+        linkedEntityIds.map((entityId) => [entityId, []]),
+      );
+      for (const entityId of entityIds) membership[entityId] = [projectId];
+      MEMBERSHIP_CACHE.set(key, membership);
+      return membership;
+    })
+    .finally(() => {
+      MEMBERSHIP_IN_FLIGHT.delete(key);
+    });
+  MEMBERSHIP_IN_FLIGHT.set(key, request);
+  return request;
+}
+
+function invalidateProjectMembership(entityType: ProjectEntityType): void {
+  const prefix = `${entityType}\u0000`;
+  for (const key of MEMBERSHIP_CACHE.keys()) {
+    if (key.startsWith(prefix)) MEMBERSHIP_CACHE.delete(key);
+  }
+}
 
 export interface ProjectLinksState {
   membership: ProjectMembership | null;
@@ -15,23 +58,27 @@ export interface ProjectLinksState {
 
 export function useProjectLinksState(entityType: ProjectEntityType): ProjectLinksState {
   const gateway = useGateway();
-  const { enabled } = useProject();
-  const cachedMembership = MEMBERSHIP_CACHE.get(entityType);
+  const { enabled, selectedProjectId } = useProject();
+  const cacheKey = membershipCacheKey(entityType, selectedProjectId);
+  const cachedMembership = MEMBERSHIP_CACHE.get(cacheKey);
   const [membership, setMembership] = useState<ProjectMembership | null>(() => cachedMembership ?? null);
   const [ready, setReady] = useState(() => !enabled || cachedMembership !== undefined);
+  const refreshIdRef = useRef(0);
 
   const refresh = useCallback(async () => {
     if (!enabled || gateway.status !== "connected") return;
+    const refreshId = ++refreshIdRef.current;
     try {
-      const next = await bulkProjectLinks(gateway, entityType);
-      MEMBERSHIP_CACHE.set(entityType, next);
+      const next = await loadProjectMembership(gateway, entityType, selectedProjectId);
+      if (refreshId !== refreshIdRef.current) return;
       setMembership(next);
     } catch {
+      if (refreshId !== refreshIdRef.current) return;
       setMembership(null);
     } finally {
-      setReady(true);
+      if (refreshId === refreshIdRef.current) setReady(true);
     }
-  }, [enabled, entityType, gateway]);
+  }, [enabled, entityType, gateway, selectedProjectId]);
 
   useEffect(() => {
     if (!enabled) {
@@ -39,7 +86,7 @@ export function useProjectLinksState(entityType: ProjectEntityType): ProjectLink
       setReady(true);
       return;
     }
-    const cached = MEMBERSHIP_CACHE.get(entityType);
+    const cached = MEMBERSHIP_CACHE.get(cacheKey);
     if (cached !== undefined) {
       setMembership(cached);
       setReady(true);
@@ -49,14 +96,21 @@ export function useProjectLinksState(entityType: ProjectEntityType): ProjectLink
     }
     void refresh();
     const statusUnsub = gateway.onStatus((status) => {
-      if (status === "connected") void refresh();
+      if (status === "connected") {
+        invalidateProjectMembership(entityType);
+        void refresh();
+      }
     });
     const eventUnsub = gateway.on("projects.updated", () => {
-      MEMBERSHIP_CACHE.delete(entityType);
+      invalidateProjectMembership(entityType);
       void refresh();
     });
-    return () => { statusUnsub(); eventUnsub(); };
-  }, [enabled, entityType, gateway, refresh]);
+    return () => {
+      refreshIdRef.current += 1;
+      statusUnsub();
+      eventUnsub();
+    };
+  }, [cacheKey, enabled, entityType, gateway, refresh]);
 
   return { membership, ready };
 }

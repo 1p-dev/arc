@@ -275,8 +275,28 @@ export async function listProjectLinks(gw: GatewayClient, projectId: string, ent
   return (await projectRequest<{ links: ProjectLink[] }>(gw, "project.links.list", { projectId, entityType })).links;
 }
 
-export async function bulkProjectLinks(gw: GatewayClient, entityType: ProjectEntityType): Promise<Record<string, string[]>> {
-  return (await projectRequest<{ links: Record<string, string[]> }>(gw, "project.links.bulk", { entityType })).links;
+export async function listProjectMemberIds(
+  gw: GatewayClient,
+  projectId: string,
+  entityType: ProjectEntityType,
+): Promise<{ entityIds: string[]; linkedEntityIds: string[] }> {
+  return projectRequest<{ entityIds: string[]; linkedEntityIds: string[] }>(
+    gw,
+    "project.members.list",
+    { projectId, entityType },
+  );
+}
+
+export async function getEntityProjectIds(
+  gw: GatewayClient,
+  entityType: ProjectEntityType,
+  entityId: string,
+): Promise<string[]> {
+  return (await projectRequest<{ projectIds: string[] }>(
+    gw,
+    "project.membership.get",
+    { entityType, entityId },
+  )).projectIds;
 }
 
 export async function registerProjectEntityCreated(
