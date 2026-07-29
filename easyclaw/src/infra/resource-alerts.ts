@@ -20,6 +20,13 @@ import type { PressureState } from "./resource-pressure.js";
  */
 
 export type AlertTier = "fyi" | "normal" | "critical";
+type AlertLevel = Exclude<PressureState, "ok">;
+
+export interface ResourceAlertTrackerOptions {
+  cooldownMs?: number;
+  /** Ignore notifications and open-chat escalation below this level. */
+  minimumLevel?: AlertLevel;
+}
 
 export interface AlertAction {
   kind: "notify" | "open-chat" | "recovered";
@@ -62,9 +69,11 @@ export class ResourceAlertTracker {
   private lastFiredMs = new Map<string, number>();
   private belowHighSinceMs: number | null = null;
   private readonly cooldownMs: number;
+  private readonly minimumLevelIndex: number;
 
-  constructor(opts: { cooldownMs?: number } = {}) {
+  constructor(opts: ResourceAlertTrackerOptions = {}) {
     this.cooldownMs = opts.cooldownMs ?? DEFAULT_ALERT_COOLDOWN_MS;
+    this.minimumLevelIndex = levelIndex(opts.minimumLevel ?? "elevated");
   }
 
   get currentEpisodeId(): number {
@@ -112,6 +121,9 @@ export class ResourceAlertTracker {
     // episode but do not start a cross-episode cooldown, since nothing was
     // actually delivered for them.
     for (const level of ["elevated", "high", "critical"] as const) {
+      if (levelIndex(level) < this.minimumLevelIndex) {
+        continue;
+      }
       if (levelIndex(state) >= levelIndex(level)) {
         if (level === state) {
           if (this.fire(`notify:${level}`, atMs)) {
@@ -148,7 +160,10 @@ export class ResourceAlertTracker {
 
     const criticalNow = state === "critical";
     const persistedHigh =
-      state === "high" && this.highSinceMs !== null && atMs - this.highSinceMs >= HIGH_PERSIST_MS;
+      levelIndex("high") >= this.minimumLevelIndex &&
+      state === "high" &&
+      this.highSinceMs !== null &&
+      atMs - this.highSinceMs >= HIGH_PERSIST_MS;
     if (criticalNow || persistedHigh) {
       // The open-chat reaction is the OOM safety mechanism: it is exempt
       // from the cross-episode cooldown (once per episode still applies).

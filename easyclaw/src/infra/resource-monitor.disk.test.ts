@@ -155,7 +155,7 @@ describe("resource monitor disk sampling", () => {
     expect(alerts).toHaveLength(0);
   });
 
-  it("alerts when pressure persists past the self-help pass, with attribution", async () => {
+  it("runs self-help and attribution at high without alerting below critical", async () => {
     const alerts: ResourceDiskAlertEvent[] = [];
     const unsub = onResourceDiskAlert((event) => alerts.push(event));
     let selfHelpRan = false;
@@ -180,16 +180,14 @@ describe("resource monitor disk sampling", () => {
       ],
     });
     await vi.waitFor(() => {
-      expect(alerts.length).toBeGreaterThan(0);
+      expect(getResourceMonitorSnapshot()?.disk?.state).toBe("high");
     });
     unsub();
     expect(selfHelpRan).toBe(true);
-    const notify = alerts.find((a) => a.action.kind === "notify");
-    expect(notify?.action.level).toBe("high");
-    expect(notify?.snapshot.disk?.state).toBe("high");
-    expect(notify?.snapshot.disk?.attribution?.[0]?.label).toBe("media");
+    expect(alerts).toHaveLength(0);
+    expect(getResourceMonitorSnapshot()?.disk?.attribution?.[0]?.label).toBe("media");
     // Memory is healthy: the disk episode must not touch the memory state.
-    expect(notify?.snapshot.state).toBe("ok");
+    expect(getResourceMonitorSnapshot()?.state).toBe("ok");
   });
 
   it("keeps the episode alive when mounts become unreadable at critical: no false recovery", async () => {
@@ -223,7 +221,8 @@ describe("resource monitor disk sampling", () => {
       expect(getResourceMonitorSnapshot()?.disk?.state).toBe("critical");
     });
     const alertsAtCritical = alerts.length;
-    expect(alertsAtCritical).toBeGreaterThan(0);
+    expect(alertsAtCritical).toBe(1);
+    expect(alerts[0]?.action).toMatchObject({ kind: "open-chat", level: "critical" });
     // Second tick samples again and every statfs now fails: the section is
     // dropped (unknown), but there must be NO ok-transition and NO recovered
     // alert — the episode survives the outage.

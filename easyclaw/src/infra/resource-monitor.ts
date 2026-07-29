@@ -267,6 +267,10 @@ export function resolveResourcesConfig(cfg?: OpenClawConfig): ResolvedResourcesC
   };
 }
 
+function createDiskAlertTracker(cooldownMs: number): ResourceAlertTracker {
+  return new ResourceAlertTracker({ cooldownMs, minimumLevel: "critical" });
+}
+
 // ── Shared module state ─────────────────────────────────────────────────────
 // RPC handlers, the resource_status agent tool, the prompt builder and the
 // plugin-sdk seam all read through these getters instead of holding a runner
@@ -517,7 +521,7 @@ export function startResourceMonitor(opts: {
   let alertTracker = new ResourceAlertTracker({ cooldownMs: resolved.alerts.cooldownMs });
   let diskTracker = new DiskPressureTracker(resolved.disk.thresholds);
   const diskSafeguardTracker = new DiskSafeguardTracker();
-  let diskAlertTracker = new ResourceAlertTracker({ cooldownMs: resolved.alerts.cooldownMs });
+  let diskAlertTracker = createDiskAlertTracker(resolved.alerts.cooldownMs);
   let timer: NodeJS.Timeout | null = null;
   let rescheduleForUrgentDisk: (() => void) | null = null;
   let stopped = false;
@@ -1163,7 +1167,7 @@ export function startResourceMonitor(opts: {
         // Episode/cooldown memory resets on a cooldown change; acceptable for
         // a rare operator edit.
         alertTracker = new ResourceAlertTracker({ cooldownMs: next.alerts.cooldownMs });
-        diskAlertTracker = new ResourceAlertTracker({ cooldownMs: next.alerts.cooldownMs });
+        diskAlertTracker = createDiskAlertTracker(next.alerts.cooldownMs);
       }
       if (diskChanged) {
         // Re-derive from scratch: fresh state machine, drop the cached

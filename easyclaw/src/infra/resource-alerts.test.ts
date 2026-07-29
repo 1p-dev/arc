@@ -42,6 +42,28 @@ describe("ResourceAlertTracker", () => {
     expect(t.update("elevated", 20_000)).toEqual([]);
   });
 
+  it("can keep lower pressure tiers silent until critical", () => {
+    const t = new ResourceAlertTracker({ minimumLevel: "critical" });
+    expect(t.update("elevated", 0)).toEqual([]);
+    expect(t.update("high", MIN)).toEqual([]);
+    expect(t.update("high", MIN + HIGH_PERSIST_MS)).toEqual([]);
+
+    const firstOkAt = MIN + HIGH_PERSIST_MS + MIN;
+    expect(t.update("ok", firstOkAt)).toEqual([]);
+    expect(t.update("ok", firstOkAt + EPISODE_RESET_MS)).toEqual([]);
+
+    const criticalAt = firstOkAt + EPISODE_RESET_MS + MIN;
+    expect(t.update("critical", criticalAt)).toEqual([
+      expect.objectContaining({ kind: "open-chat", level: "critical" }),
+    ]);
+
+    const secondOkAt = criticalAt + MIN;
+    expect(t.update("ok", secondOkAt)).toEqual([]);
+    expect(t.update("ok", secondOkAt + EPISODE_RESET_MS)).toEqual([
+      expect.objectContaining({ kind: "recovered", level: "ok" }),
+    ]);
+  });
+
   it("open-chat fires when high persists past the threshold", () => {
     const t = new ResourceAlertTracker();
     t.update("high", 0);
