@@ -24,7 +24,7 @@ Deleting a parent chat moves its complete linked child-chat tree with it. Restor
 
 The operator may restore or permanently delete one row, a selection, or every matching chat in a project group. Broad actions use the complete filtered group, including rows not yet loaded. The progress dialog runs the queue sequentially and can be minimised while the operator uses the rest of Easy; a persistent progress notice restores it. Keep the browser tab open. Cancel stops the remaining items after the current action finishes and does not roll completed work back.
 
-**Force delete broken chats** is an opt-in checkbox in a permanent-delete confirmation, not the default action. Use it only for broken Trash metadata after the operator explicitly approves that exception. It removes only the captured trashed generations and preserves a different current chat at the same key.
+**Force delete broken chats** is an opt-in checkbox in a permanent-delete confirmation, not the default action. Use it only for broken Trash metadata after the operator explicitly approves that exception. It removes the captured trashed generations. When the frozen root is still the exact current generation, it also removes linked child subtrees omitted by the broken snapshot, child-first. A different current chat at the same key and its children are preserved.
 
 ## Related places
 

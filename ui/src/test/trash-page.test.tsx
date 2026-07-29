@@ -620,7 +620,7 @@ describe("Trash page", () => {
     ));
   });
 
-  it("keeps detailed operation errors open until the operator closes them", async () => {
+  it("keeps concise operation errors open until the operator closes them", async () => {
     const failed = trashedChat(0);
     const removed = trashedChat(1);
     state.listTrashedChats.mockResolvedValue({
@@ -645,10 +645,13 @@ describe("Trash page", () => {
       expect.objectContaining({
         closeButton: true,
         duration: Infinity,
-        description: expect.stringContaining("“Alpha chat 0”: Transcript verification still found the session file."),
+        description: expect.stringContaining("“Alpha chat 0” was left in Trash."),
       }),
     );
     expect(state.toast.error.mock.calls[0]?.[1]?.description).toContain("1 chat permanently deleted successfully.");
+    expect(state.toast.error.mock.calls[0]?.[1]?.description).toContain(
+      "Transcript verification still found the session file.",
+    );
   });
 
   it("permanently deletes the complete project group rather than only visible rows", async () => {

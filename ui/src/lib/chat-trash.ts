@@ -118,20 +118,27 @@ function payloadObject(response: ResponseFrame): Record<string, unknown> {
     : {};
 }
 
-async function readChatTrashSubtree(
+async function readOptionalChatTrashSubtree(
   gateway: GatewayClient,
   sessionKey: string,
-): Promise<{ rootKey: string; items: TrashedChat[]; alreadyAbsentCount: number }> {
+): Promise<{ rootKey: string; items: TrashedChat[]; alreadyAbsentCount: number } | null> {
   const response = await gateway.request("trash.subtree", {
     type: CHAT_TRASH_TYPE,
     key: sessionKey,
   });
   requireSuccessfulResponse(response, "The broken Trash record could not be read.");
   const items = payloadObject(response).items;
-  if (!Array.isArray(items) || items.length === 0) {
-    throw new Error("The chat is no longer in Trash.");
-  }
+  if (!Array.isArray(items) || items.length === 0) return null;
   return { rootKey: sessionKey, items: items as TrashedChat[], alreadyAbsentCount: 0 };
+}
+
+async function readChatTrashSubtree(
+  gateway: GatewayClient,
+  sessionKey: string,
+): Promise<{ rootKey: string; items: TrashedChat[]; alreadyAbsentCount: number }> {
+  const tree = await readOptionalChatTrashSubtree(gateway, sessionKey);
+  if (!tree) throw new Error("The chat is no longer in Trash.");
+  return tree;
 }
 
 function sessionGroupSubtree(
@@ -373,6 +380,69 @@ function orderChatTree(items: TrashedChat[], deepestFirst: boolean): TrashedChat
   return [...items].sort((a, b) => deepestFirst ? depth(b) - depth(a) : depth(a) - depth(b));
 }
 
+async function deleteMatchingLiveChildrenForForcedTrash(
+  gateway: GatewayClient,
+  tree: { rootKey: string; items: TrashedChat[] },
+  visitedForceKeys: ReadonlySet<string>,
+): Promise<number> {
+  const snapshotRoot = tree.items.find((item) => item.sessionKey === tree.rootKey);
+  if (!snapshotRoot?.sessionId) return 0;
+
+  const groupResponse = await gateway.request("session_group.get", { key: tree.rootKey });
+  if (!groupResponse.ok) return 0;
+
+  const group = payloadObject(groupResponse) as SessionGroup;
+  const members = Array.isArray(group.members) ? group.members : [];
+  const byKey = new Map(members.map((member) => [member.key, member]));
+  const currentRoot = byKey.get(tree.rootKey);
+
+  // A different current generation at the same key is not part of the
+  // trashed tree. Force mode must preserve it and every child linked to it.
+  if (currentRoot?.sessionId?.trim() !== snapshotRoot.sessionId) return 0;
+
+  const directChildKeys = new Set([
+    ...(currentRoot.childKeys ?? []),
+    ...members
+      .filter((member) => member.parentKey === tree.rootKey)
+      .map((member) => member.key),
+  ]);
+  directChildKeys.delete(tree.rootKey);
+
+  let deleted = 0;
+  for (const childKey of directChildKeys) {
+    const currentChild = byKey.get(childKey);
+    const currentSessionId = currentChild?.sessionId?.trim();
+    if (!currentSessionId) {
+      throw new Error("A linked child chat changed while force deletion was being verified.");
+    }
+
+    const childTrashTree = await readOptionalChatTrashSubtree(gateway, childKey);
+    if (childTrashTree) {
+      const childSnapshot = childTrashTree.items.find((item) => item.sessionKey === childKey);
+      deleted += await permanentlyDeleteChat(
+        gateway,
+        {
+          sessionKey: childKey,
+          sessionId: childSnapshot?.sessionId,
+          title: childSnapshot?.title ?? currentChild?.displayName ?? currentChild?.label ?? null,
+        },
+        {
+          forceTrashGeneration: true,
+          visitedForceKeys,
+        },
+      );
+      if (childSnapshot?.sessionId === currentSessionId) continue;
+    }
+
+    deleted += await permanentlyDeleteChat(gateway, {
+      sessionKey: childKey,
+      sessionId: currentSessionId,
+      title: currentChild?.displayName ?? currentChild?.label ?? null,
+    });
+  }
+  return deleted;
+}
+
 function requireVerifiedDeleteResponse(response: ResponseFrame, title: string): void {
   requireSuccessfulResponse(response, "The chat files could not be permanently deleted.");
   const payload = payloadObject(response);
@@ -559,13 +629,34 @@ export async function restoreChatFromTrash(
 export async function permanentlyDeleteChat(
   gateway: GatewayClient,
   chat: { sessionKey: string; sessionId?: string; title?: string | null },
-  options: { forceTrashGeneration?: boolean } = {},
+  options: {
+    forceTrashGeneration?: boolean;
+    visitedForceKeys?: ReadonlySet<string>;
+  } = {},
 ): Promise<number> {
   const forceTrashGeneration = options.forceTrashGeneration === true;
+  const visitedForceKeys = new Set(options.visitedForceKeys);
+  if (forceTrashGeneration) {
+    if (visitedForceKeys.has(chat.sessionKey)) {
+      throw new Error("The linked Trash tree contains a cycle and could not be deleted safely.");
+    }
+    visitedForceKeys.add(chat.sessionKey);
+  }
   let tree = forceTrashGeneration
     ? await readChatTrashSubtree(gateway, chat.sessionKey)
     : await syncChatTrashTree(gateway, chat);
   if (tree.alreadyAbsentCount > 0) return tree.alreadyAbsentCount;
+  let linkedDeleted = 0;
+  if (forceTrashGeneration) {
+    linkedDeleted = await deleteMatchingLiveChildrenForForcedTrash(
+      gateway,
+      tree,
+      visitedForceKeys,
+    );
+    if (linkedDeleted > 0) {
+      tree = await readChatTrashSubtree(gateway, tree.rootKey);
+    }
+  }
   const verifiedSessionKeys = new Set<string>();
   let stable = false;
   for (let round = 0; round < 8; round++) {
@@ -609,5 +700,5 @@ export async function permanentlyDeleteChat(
     throw new Error("The chat is no longer in Trash.");
   }
   const sessionKeys = payloadObject(purgeResponse).sessionKeys;
-  return Array.isArray(sessionKeys) ? sessionKeys.length : tree.items.length;
+  return linkedDeleted + (Array.isArray(sessionKeys) ? sessionKeys.length : tree.items.length);
 }

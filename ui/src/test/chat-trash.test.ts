@@ -296,6 +296,19 @@ describe("chat trash lifecycle", () => {
       if (method === "trash.subtree") {
         return { ok: true, payload: { items: [chat] } };
       }
+      if (method === "session_group.get") {
+        return {
+          ok: true,
+          payload: {
+            activeKey: chat.sessionKey,
+            members: [{
+              key: chat.sessionKey,
+              sessionId: "session-new",
+              childKeys: ["agent:worker:subagent:current-child"],
+            }],
+          },
+        };
+      }
       if (method === "sessions.delete") {
         return {
           ok: true,
@@ -319,6 +332,7 @@ describe("chat trash lifecycle", () => {
 
     expect(request.mock.calls).toEqual([
       ["trash.subtree", { type: "chat", key: chat.sessionKey }],
+      ["session_group.get", { key: chat.sessionKey }],
       ["sessions.delete", {
         key: chat.sessionKey,
         purgeTranscript: true,
@@ -335,6 +349,99 @@ describe("chat trash lifecycle", () => {
       }],
     ]);
     expect(request).not.toHaveBeenCalledWith("chat.abort", expect.anything());
+  });
+
+  it("force-deletes live children omitted from a matching broken Trash tree", async () => {
+    const root = trashedChat({
+      sessionKey: "agent:main:aa:broken-root",
+      sessionId: "session-root",
+    });
+    const child = trashedChat({
+      sessionKey: "agent:claude:acp:hidden-child",
+      sessionId: "session-child",
+      parentKey: root.sessionKey,
+      parentRelation: "spawnedBy",
+      title: "Hidden child",
+    });
+    const request = vi.fn(async (method: string, params: Record<string, unknown>) => {
+      if (method === "trash.subtree") {
+        if (params.key === child.sessionKey) {
+          return { ok: true, payload: { items: [] } };
+        }
+        return { ok: true, payload: { items: [root] } };
+      }
+      if (method === "session_group.get") {
+        if (params.key === root.sessionKey) {
+          return {
+            ok: true,
+            payload: {
+              activeKey: root.sessionKey,
+              members: [
+                {
+                  key: root.sessionKey,
+                  sessionId: root.sessionId,
+                  childKeys: [child.sessionKey],
+                },
+                {
+                  key: child.sessionKey,
+                  sessionId: child.sessionId,
+                  parentKey: root.sessionKey,
+                  parentRelation: "spawnedBy",
+                  childKeys: [],
+                },
+              ],
+            },
+          };
+        }
+        return {
+          ok: true,
+          payload: {
+            activeKey: child.sessionKey,
+            members: [{
+              key: child.sessionKey,
+              sessionId: child.sessionId,
+              childKeys: [],
+            }],
+          },
+        };
+      }
+      if (method === "chat.abort") return { ok: true, payload: { aborted: false } };
+      if (method === "trash.move") return { ok: true, payload: { moved: true, items: [child] } };
+      if (method === "sessions.delete") {
+        return {
+          ok: true,
+          payload: {
+            storeVerified: true,
+            purgeVerified: true,
+            linksVerified: true,
+            purgeOutcome: "deleted",
+          },
+        };
+      }
+      if (method === "trash.purge") {
+        return {
+          ok: true,
+          payload: {
+            purged: true,
+            sessionKeys: [params.key as string],
+          },
+        };
+      }
+      throw new Error(`Unexpected method: ${method}`);
+    });
+
+    await expect(permanentlyDeleteChat(
+      gatewayWith(request),
+      root,
+      { forceTrashGeneration: true },
+    )).resolves.toBe(2);
+
+    expect(request.mock.calls
+      .filter(([method]) => method === "sessions.delete")
+      .map(([, params]) => (params as { key: string }).key)).toEqual([
+      child.sessionKey,
+      root.sessionKey,
+    ]);
   });
 
   it("permanently deletes linked children deepest-first before clearing Trash", async () => {
