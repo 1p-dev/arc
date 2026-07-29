@@ -39,6 +39,7 @@ Boundary examples:
 - Make / edit / find / capture a skill (the skills system itself) → `skill-router`.
 - Host / deploy / publish something, give it a public URL, attach a domain → `hosting-router`.
 - Connect / hook up / authenticate an account, or store an API key / secret → `connect-credentials-router`.
+- Find or use an existing Vault item, saved credential, API key, secret, password, secure note, or `vault:{...}` reference; request Vault access or change a Vault grant → `vault-router`.
 - Make or process media — generate an image, render / animate a video, voiceover / TTS, extract frames, a GIF → `media-production-router`.
 - Make sense of an input — read / analyse / extract from / summarise / transcribe a document, screenshot, audio, web page, or dataset → `understand-router`.
 - Browser work — authenticated sites, persistent profiles, clicking / forms, screenshots, scraping, headless Playwright, requested view-only observation, or a person needs noVNC control to sign in → `playwright`; it keeps routine work unobserved and points to `browser-login` for human control.
