@@ -206,6 +206,14 @@ function showGatewayReconnectedToast(
       description: restartConfirmed
         ? `The gateway restarted and is back online. · ${reconnectedAt}`
         : `The live connection is back. · ${reconnectedAt}`,
+      ...(restartConfirmed
+        ? {
+            action: {
+              label: "Reload",
+              onClick: hardReload,
+            },
+          }
+        : {}),
     });
     return;
   }
