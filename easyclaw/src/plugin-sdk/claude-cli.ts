@@ -6,6 +6,7 @@
 // `provisionCliFromCanonical(harness)` is the generic bridge (claude/codex);
 // `provisionClaudeCliFromCanonical` is the back-compat Claude-only wrapper.
 export {
+  hasCanonicalCliCredentialFile,
   provisionCliFromCanonical,
   provisionClaudeCliFromCanonical,
   resolveCanonicalCliHarness,

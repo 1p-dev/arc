@@ -1,18 +1,18 @@
 ---
 name: acp-router
-description: Route plain-language requests for Pi, Claude Code, Codex, OpenCode, Gemini CLI, or ACP harness work into either OpenClaw ACP runtime sessions or direct acpx-driven sessions ("telephone game" flow). For coding-agent thread requests, read this skill first, then use only `sessions_spawn` for thread creation.
+description: Route plain-language requests for Pi, Claude Code, Codex, OpenCode, Gemini CLI, Kimi, or ACP harness work through the OpenClaw ACP runtime. Covers secure per-harness authentication, runtime repair, and the isolated one-turn diagnostic path. For coding-agent thread requests, read this skill first, then use only the loaded ACP launcher for thread creation.
 user-invocable: false
 ---
 
 # ACP Harness Router
 
-When user intent is "run this in Pi/Claude Code/Codex/OpenCode/Gemini/Kimi (ACP harness)", do not use subagent runtime or PTY scraping. Route through ACP-aware flows.
+When user intent is "run this in Pi/Claude Code/Codex/OpenCode/Gemini/Kimi (ACP harness)", route through ACP-aware flows.
 
 ## Intent detection
 
 Trigger this skill when the user asks OpenClaw to:
 
-- run something in Pi / Claude Code / Codex / OpenCode / Gemini
+- run something in Pi / Claude Code / Codex / OpenCode / Gemini / Kimi
 - continue existing harness work
 - relay instructions to an external coding harness
 - keep an external harness conversation in a thread-like conversation
@@ -26,20 +26,10 @@ Mandatory preflight for coding-agent thread requests:
 
 Choose one of these paths:
 
-1. OpenClaw ACP runtime path (default): use `sessions_spawn` / ACP runtime tools.
-2. Direct `acpx` path (telephone game): use `acpx` CLI through `exec` to drive the harness session directly.
+1. OpenClaw ACP runtime path: use `oc_sessions_spawn` for real work, persistent sessions and threads.
+2. Bounded diagnostic path: use `oc_acp_test` for one isolated smoke turn when checking setup or surfacing the harness's real error.
 
-Use direct `acpx` when one of these is true:
-
-- user explicitly asks for direct `acpx` driving
-- ACP runtime/plugin path is unavailable or unhealthy
-- the task is "just relay prompts to harness" and no OpenClaw ACP lifecycle features are needed
-
-Do not use:
-
-- `subagents` runtime for harness control
-- `/acp` command delegation as a requirement for the user
-- PTY scraping of pi/claude/codex/opencode/gemini/kimi CLIs when `acpx` is available
+Raw `exec` does not carry the ACP runtime's per-harness credential projection. Do not use raw `acpx`, a harness CLI, subagent runtime or PTY scraping as a fallback for managed harness work.
 
 ## AgentId mapping
 
@@ -62,11 +52,11 @@ Required behavior:
 
 1. For ACP harness thread spawn requests, read this skill first in the same turn before calling tools.
 2. Load the ACP-only launcher with `tools_load({ toolsets: ["coding-harness"] })`. Loading an already available tool is a no-op.
-3. Use `sessions_spawn` with:
+3. Use the loaded `oc_sessions_spawn` tool with:
    - `runtime: "acp"`
    - `thread: true`
    - `mode: "session"` (unless user explicitly wants one-shot)
-4. For ACP harness thread creation, do not use `message` with `action=thread-create`; `sessions_spawn` is the only thread-create path.
+4. For ACP harness thread creation, use `oc_sessions_spawn`; ordinary message-thread creation does not attach ACP lifecycle handling.
 5. Put requested work in `task` so the ACP session gets it immediately.
 6. Set `agentId` explicitly unless ACP default agent is known.
 7. Do not ask user to run slash commands or CLI when this path works directly.
@@ -87,98 +77,35 @@ Call:
 }
 ```
 
-## Thread spawn recovery policy
+## Runtime ownership and authentication
 
-When the user asks to start a coding harness in a thread (for example "start a codex/claude/pi/kimi thread"), treat that as an ACP runtime request and try to satisfy it end-to-end.
+The ACP runtime owns an exact pinned plugin-local ACPX copy. A global ACPX installation is not runtime authority and may be a different version.
 
-Required behavior when ACP backend is unavailable:
+Each harness and working directory receives a separate OS runtime principal and persistent home:
 
-1. Do not immediately ask the user to pick an alternate path.
-2. First attempt automatic local repair:
-   - ensure plugin-local pinned acpx is installed in `extensions/acpx`
-   - verify `${ACPX_CMD} --version`
-3. After reinstall/repair, restart the gateway and explicitly offer to run that restart for the user.
-4. Retry ACP thread spawn once after repair.
-5. Only if repair+retry fails, report the concrete error and then offer fallback options.
+- Claude and Codex use their native credential file. Easy refreshes it from the canonical OAuth account when possible, then projects only that exact file into the isolated home. An existing structurally valid native login remains usable when the connected gateway account has a non-default profile name.
+- Gemini uses its approved Vault/API-key binding.
+- Pi, OpenCode and Kimi use their own native login in their isolated persistent home. Their credentials are not copied from another harness.
+- Custom ACP agents follow their native or explicitly approved Vault configuration.
 
-When offering fallback, keep ACP first:
+An expired, revoked or invalid provider token is account state, not an isolation failure. Report the provider's exact error and ask for reconnection.
 
-- Option 1: retry ACP spawn after showing exact failing step
-- Option 2: direct acpx telephone-game flow
+## Setup, diagnostics and recovery
 
-Do not default to subagent runtime for these requests.
+For Claude, Codex or Gemini setup, load `oc_acpx_setup` and `oc_acp_test` by exact tool name. Run setup first, then the bounded smoke test. Setup safely enables the runtime, removes stale global command/version overrides, and prepares the harness-specific authentication path.
 
-## ACPX install and version policy (direct acpx path)
+A setup config change can restart the gateway and close the current connection with WebSocket code 1012. Reconnect, then rerun setup or the smoke test once. The runtime installs and verifies its pinned plugin-local ACPX copy during startup.
 
-For this repo, direct `acpx` calls must follow the same pinned policy as the `@openclaw/acpx` extension package.
+When `oc_sessions_spawn` reports that the ACP backend is unavailable:
 
-1. Prefer plugin-local binary, not global PATH:
-   - `./extensions/acpx/node_modules/.bin/acpx`
-2. Resolve pinned version from extension dependency:
-   - `node -e "console.log(require('./extensions/acpx/package.json').dependencies.acpx)"`
-3. If binary is missing or version mismatched, install plugin-local pinned version:
-   - `cd extensions/acpx && npm install --omit=dev --no-save acpx@<pinnedVersion>`
-4. Verify before use:
-   - `./extensions/acpx/node_modules/.bin/acpx --version`
-5. If install/repair changed ACPX artifacts, restart the gateway and offer to run the restart.
-6. Do not run `npm install -g acpx` unless the user explicitly asks for global install.
+1. Run the setup path for managed Claude, Codex or Gemini, or `/acp doctor` for a precise runtime/version error.
+2. Reconnect after any setup-triggered restart.
+3. Retry `oc_sessions_spawn` once.
+4. If the runtime is healthy but the harness fails, run `oc_acp_test` and report its exact authentication, adapter or permission error.
 
-Set and reuse:
+## Harness aliases and adapters
 
-```bash
-ACPX_CMD="./extensions/acpx/node_modules/.bin/acpx"
-```
-
-## Direct acpx path ("telephone game")
-
-Use this path to drive harness sessions without `/acp` or subagent runtime.
-
-### Rules
-
-1. Use `exec` commands that call `${ACPX_CMD}`.
-2. Reuse a stable session name per conversation so follow-up prompts stay in the same harness context.
-3. Prefer `--format quiet` for clean assistant text to relay back to user.
-4. Use `exec` (one-shot) only when the user wants one-shot behavior.
-5. Keep working directory explicit (`--cwd`) when task scope depends on repo context.
-
-### Session naming
-
-Use a deterministic name, for example:
-
-- `oc-<harness>-<conversationId>`
-
-Where `conversationId` is thread id when available, otherwise channel/conversation id.
-
-### Command templates
-
-Persistent session (create if missing, then prompt):
-
-```bash
-${ACPX_CMD} codex sessions show oc-codex-<conversationId> \
-  || ${ACPX_CMD} codex sessions new --name oc-codex-<conversationId>
-
-${ACPX_CMD} codex -s oc-codex-<conversationId> --cwd <workspacePath> --format quiet "<prompt>"
-```
-
-One-shot:
-
-```bash
-${ACPX_CMD} codex exec --cwd <workspacePath> --format quiet "<prompt>"
-```
-
-Cancel in-flight turn:
-
-```bash
-${ACPX_CMD} codex cancel -s oc-codex-<conversationId>
-```
-
-Close session:
-
-```bash
-${ACPX_CMD} codex sessions close oc-codex-<conversationId>
-```
-
-### Harness aliases in acpx
+Harness aliases:
 
 - `pi`
 - `claude`
@@ -187,9 +114,7 @@ ${ACPX_CMD} codex sessions close oc-codex-<conversationId>
 - `gemini`
 - `kimi`
 
-### Built-in adapter commands in acpx
-
-Defaults are:
+Built-in adapter commands:
 
 - `pi -> npx pi-acp`
 - `claude -> npx -y @zed-industries/claude-agent-acp`
@@ -200,21 +125,6 @@ Defaults are:
 
 If `~/.acpx/config.json` overrides `agents`, those overrides replace defaults.
 
-### Failure handling
+Kimi's built-in command is `kimi acp`. An override of `kimi` alone bypasses ACP mode and must be corrected.
 
-- `acpx: command not found`:
-  - for thread-spawn ACP requests, install plugin-local pinned acpx in `extensions/acpx` immediately
-  - restart gateway after install and offer to run the restart automatically
-  - then retry once
-  - do not ask for install permission first unless policy explicitly requires it
-  - do not install global `acpx` unless explicitly requested
-- adapter command missing (for example `claude-agent-acp` not found):
-  - for thread-spawn ACP requests, first restore built-in defaults by removing broken `~/.acpx/config.json` agent overrides
-  - then retry once before offering fallback
-  - if user wants binary-based overrides, install exactly the configured adapter binary
-- `NO_SESSION`: run `${ACPX_CMD} <agent> sessions new --name <sessionName>` then retry prompt.
-- queue busy: either wait for completion (default) or use `--no-wait` when async behavior is explicitly desired.
-
-### Output relay
-
-When relaying to user, return the final assistant text output from `acpx` command result. Avoid relaying raw local tool noise unless user asked for verbose logs.
+When relaying a diagnostic result, return the final harness reply or the exact actionable error. Keep process noise and credential paths out of the user-facing response.
