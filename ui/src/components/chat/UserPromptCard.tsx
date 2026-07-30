@@ -382,11 +382,13 @@ function TextFieldRenderer({
 }) {
   return (
     <Input
+      id={`field-input-${field.id}`}
       type="text"
       value={value}
       onChange={(e) => onChange(e.target.value)}
       disabled={disabled}
       placeholder={field.placeholder ?? ""}
+      required={field.required}
       className="h-9 text-sm"
     />
   );
@@ -426,11 +428,13 @@ function SecretFieldRenderer({
     <div className="space-y-1.5">
       <div className="relative">
         <Input
+          id={`field-input-${field.id}`}
           type={visible ? "text" : "password"}
           value={value}
           onChange={(e) => onChange(e.target.value)}
           disabled={disabled}
           placeholder={field.placeholder ?? "Enter secret value..."}
+          required={field.required}
           autoComplete={disablePasswordManager ? "off" : undefined}
           autoCapitalize="none"
           autoCorrect="off"
@@ -606,6 +610,32 @@ function getInitialAnswers(fields: PromptField[]): AnswerState {
   return answers;
 }
 
+function hasRequiredAnswer(field: PromptField, value: unknown): boolean {
+  if (!field.required) return true;
+
+  switch (field.type) {
+    case "text":
+    case "secret":
+      return typeof value === "string" && value.trim().length > 0;
+    case "choice":
+      return typeof value === "string" && value.trim().length > 0 && value !== "__custom__";
+    case "multi-choice":
+      return Array.isArray(value) && value.length > 0;
+    case "confirm":
+      return typeof value === "boolean";
+    case "key-value":
+      return (
+        !!value &&
+        typeof value === "object" &&
+        Object.values(value as Record<string, unknown>).some(
+          (entry) => typeof entry === "string" && entry.trim().length > 0,
+        )
+      );
+    default:
+      return false;
+  }
+}
+
 interface NativeVaultRef {
   source: "vault";
   provider: "easy";
@@ -730,9 +760,12 @@ export function UserPromptCard({
 
   const [answers, setAnswers] = useState<AnswerState>(() => getInitialAnswers(fields));
   const [currentPage, setCurrentPage] = useState(0);
+  const [submitting, setSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
 
   const updateAnswer = useCallback((fieldId: string, value: unknown) => {
     setAnswers((prev) => ({ ...prev, [fieldId]: value }));
+    setSubmitError(null);
   }, []);
 
   // For multi-field forms, paginate one field per page
@@ -740,10 +773,29 @@ export function UserPromptCard({
   const currentField = fields[currentPage];
   const isLastPage = currentPage === fields.length - 1;
 
-  const [submitting, setSubmitting] = useState(false);
-  const [submitError, setSubmitError] = useState<string | null>(null);
   // Track which fields were skipped (paginated forms)
   const [skippedFields, setSkippedFields] = useState<Set<string>>(new Set());
+  const currentFieldComplete =
+    !currentField ||
+    !currentField.required ||
+    (!skippedFields.has(currentField.id) &&
+      hasRequiredAnswer(currentField, answers[currentField.id]));
+  const allRequiredFieldsComplete = fields.every(
+    (field) =>
+      !field.required ||
+      (!skippedFields.has(field.id) && hasRequiredAnswer(field, answers[field.id])),
+  );
+
+  const handleNext = useCallback(() => {
+    if (!currentField) return;
+    if (!currentFieldComplete) {
+      setSubmitError(`${currentField.label} is required.`);
+      return;
+    }
+    setSubmitError(null);
+    setCurrentPage((page) => Math.min(page + 1, fields.length - 1));
+  }, [currentField, currentFieldComplete, fields.length]);
+
   // Per-secret-field "Save permanently" toggle. Default is the schema's
   // `persist.default`, falling back to false.
   const [persistFlags, setPersistFlags] = useState<Record<string, boolean>>(() => {
@@ -760,6 +812,18 @@ export function UserPromptCard({
   const handleSubmit = useCallback(
     async (overrides?: Record<string, unknown>) => {
       if (submitting || localSubmitted) return; // guard against double-fire
+
+      const firstIncompleteRequiredIndex = fields.findIndex((field) => {
+        const value = overrides && field.id in overrides ? overrides[field.id] : answers[field.id];
+        return field.required && (skippedFields.has(field.id) || !hasRequiredAnswer(field, value));
+      });
+      if (firstIncompleteRequiredIndex >= 0) {
+        const field = fields[firstIncompleteRequiredIndex];
+        setCurrentPage(firstIncompleteRequiredIndex);
+        setSubmitError(`${field.label} is required.`);
+        return;
+      }
+
       setSubmitting(true);
       setSubmitError(null);
       try {
@@ -946,7 +1010,7 @@ export function UserPromptCard({
         // Enter to submit (or next page)
         e.preventDefault();
         if (isPaginated && !isLastPage) {
-          setCurrentPage((p) => p + 1);
+          handleNext();
         } else {
           void handleSubmit();
         }
@@ -974,7 +1038,16 @@ export function UserPromptCard({
 
     document.addEventListener("keydown", handler);
     return () => document.removeEventListener("keydown", handler);
-  }, [submitted, isPaginated, isLastPage, currentPage, skippable, handleSubmit, handleSkipField]);
+  }, [
+    submitted,
+    isPaginated,
+    isLastPage,
+    currentPage,
+    skippable,
+    handleSubmit,
+    handleSkipField,
+    handleNext,
+  ]);
 
   // Animated page transitions
   const [slideDirection, setSlideDirection] = useState<"left" | "right" | null>(null);
@@ -1077,8 +1150,19 @@ export function UserPromptCard({
             role="group"
             aria-labelledby={`field-label-${currentField.id}`}
           >
-            <Label id={`field-label-${currentField.id}`} className="text-sm font-medium">
+            <Label
+              id={`field-label-${currentField.id}`}
+              htmlFor={
+                currentField.type === "text" || currentField.type === "secret"
+                  ? `field-input-${currentField.id}`
+                  : undefined
+              }
+              className="text-sm font-medium"
+            >
               {currentField.label}
+              {currentField.required && (
+                <span className="ml-1 text-xs font-normal text-muted-foreground">(required)</span>
+              )}
             </Label>
             {currentField.description && (
               <MarkdownText
@@ -1190,8 +1274,8 @@ export function UserPromptCard({
               variant="ghost"
               size="icon"
               className="h-7 w-7"
-              disabled={isLastPage}
-              onClick={() => setCurrentPage((p) => p + 1)}
+              disabled={isLastPage || !currentFieldComplete}
+              onClick={handleNext}
               aria-label="Next question"
             >
               <ChevronRight className="w-4 h-4" />
@@ -1202,7 +1286,7 @@ export function UserPromptCard({
         <div className="flex-1" />
 
         {/* Skip */}
-        {skippable && (
+        {skippable && !currentField?.required && (
           <Button
             variant="ghost"
             size="sm"
@@ -1226,7 +1310,7 @@ export function UserPromptCard({
           const autoSubmitConfirm = !isPaginated && currentField?.type === "confirm";
           if (isPaginated && !isLastPage) {
             return (
-              <Button size="sm" onClick={() => setCurrentPage((p) => p + 1)}>
+              <Button size="sm" onClick={handleNext} disabled={!currentFieldComplete}>
                 Next
                 <ChevronRight className="w-3.5 h-3.5 ml-1" />
               </Button>
@@ -1234,7 +1318,11 @@ export function UserPromptCard({
           }
           if (autoSubmitConfirm || autoSubmitChoice) return null;
           return (
-            <Button size="sm" onClick={() => handleSubmit()} disabled={submitting}>
+            <Button
+              size="sm"
+              onClick={() => handleSubmit()}
+              disabled={submitting || !allRequiredFieldsComplete}
+            >
               {submitting ? "Submitting..." : (args.submitLabel ?? "Submit")}
             </Button>
           );
