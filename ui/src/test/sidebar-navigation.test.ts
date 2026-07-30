@@ -6,8 +6,8 @@ import {
   afterNextPaint,
   beginSidebarChatNavigation,
   beginSidebarPageNavigation,
-  finishSidebarChatChromeHandoff,
   finishSidebarNavigation,
+  preserveSidebarComposerFocusFrame,
   type AnimationFrameHost,
 } from "@/lib/sidebar-navigation";
 
@@ -29,9 +29,9 @@ describe("sidebar navigation feedback", () => {
       </div>
       <div data-chat-transcript-region>Old transcript</div>
       <div data-chat-composer>Composer stays mounted</div>
-      <button data-chat-right-panel-toggle="true">Open panel</button>
-      <div data-chat-header-controls="true">Info and actions</div>
-      <form data-composer-active-frame="true">Focused composer</form>
+      <form data-composer-active-frame="true">
+        <input id="composer" />
+      </form>
       <div data-composer-model-controls data-visible="true">
         <span data-composer-model-label>Claude Opus 4.8</span>
         <span data-composer-effort-label>High</span>
@@ -43,6 +43,9 @@ describe("sidebar navigation feedback", () => {
 
     const current = document.querySelector<HTMLElement>("#current")!;
     const destination = document.querySelector<HTMLElement>("#destination")!;
+    document.querySelector<HTMLElement>("#composer")!.focus();
+    preserveSidebarComposerFocusFrame();
+    destination.focus();
 
     expect(beginSidebarChatNavigation(destination)).toBe(true);
     expect(current.closest("[data-sidebar-navigation-row]")).toHaveAttribute(
@@ -76,20 +79,6 @@ describe("sidebar navigation feedback", () => {
       "data-sidebar-chat-context-percentage",
       "62.5",
     );
-    expect(document.querySelector("[data-sidebar-preserved-right-panel-toggle]")).toHaveAttribute(
-      "aria-hidden",
-      "true",
-    );
-    expect(document.querySelector("[data-sidebar-preserved-chat-header-controls]")).toHaveAttribute(
-      "aria-hidden",
-      "true",
-    );
-    expect(document.querySelector("[data-chat-right-panel-toggle]")).toHaveStyle({
-      visibility: "hidden",
-    });
-    expect(document.querySelector("[data-chat-header-controls]")).toHaveStyle({
-      visibility: "hidden",
-    });
     expect(document.querySelector("[data-composer-active-frame]")).toHaveAttribute(
       "data-preserve-navigation-focus",
       "true",
@@ -103,14 +92,6 @@ describe("sidebar navigation feedback", () => {
     expect(document.documentElement).not.toHaveAttribute(
       "data-sidebar-chat-controls-preserved",
     );
-    expect(document.querySelector("[data-sidebar-preserved-right-panel-toggle]")).toBeNull();
-    expect(document.querySelector("[data-sidebar-preserved-chat-header-controls]")).toBeNull();
-    expect(document.querySelector("[data-chat-right-panel-toggle]")).not.toHaveStyle({
-      visibility: "hidden",
-    });
-    expect(document.querySelector("[data-chat-header-controls]")).not.toHaveStyle({
-      visibility: "hidden",
-    });
     expect(document.querySelector("[data-composer-active-frame]")).not.toHaveAttribute(
       "data-preserve-navigation-focus",
     );
@@ -131,29 +112,6 @@ describe("sidebar navigation feedback", () => {
     expect(document.documentElement).not.toHaveAttribute(
       "data-sidebar-chat-navigation-pending",
     );
-  });
-
-  it("holds chat chrome until the replacement workspace mounts", () => {
-    document.body.innerHTML = `
-      <div data-sidebar-navigation-scope>
-        <a data-sidebar-navigation-row id="destination" href="/chat/main/session">Chat</a>
-      </div>
-      <div data-chat-transcript-region>Old transcript</div>
-      <button data-chat-right-panel-toggle="true">Open panel</button>
-      <div data-chat-header-controls="true">Info and actions</div>
-    `;
-
-    expect(beginSidebarChatNavigation(document.querySelector("#destination")!)).toBe(true);
-    document.querySelector("[data-chat-right-panel-toggle]")?.remove();
-    document.querySelector("[data-chat-header-controls]")?.remove();
-
-    finishSidebarNavigation();
-    expect(document.querySelector("[data-sidebar-preserved-right-panel-toggle]")).not.toBeNull();
-    expect(document.querySelector("[data-sidebar-preserved-chat-header-controls]")).not.toBeNull();
-
-    finishSidebarChatChromeHandoff();
-    expect(document.querySelector("[data-sidebar-preserved-right-panel-toggle]")).toBeNull();
-    expect(document.querySelector("[data-sidebar-preserved-chat-header-controls]")).toBeNull();
   });
 
   it("shares immediate selection feedback with routed sidebar menu rows", () => {

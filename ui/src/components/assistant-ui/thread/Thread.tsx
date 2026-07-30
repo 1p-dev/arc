@@ -932,7 +932,7 @@ const Thread = ({
         // Floats over the top-left of the chat. pointer-events-none so the
         // wrapper never absorbs clicks meant for the chat behind it -- only the
         // button inside (pointer-events-auto) is clickable.
-        <div className="pointer-events-none absolute top-2 left-3 z-20 flex items-center gap-2">
+        <div className="pointer-events-none absolute top-2 left-3 z-[60] flex items-center gap-2">
           {topLeft}
         </div>
       )}

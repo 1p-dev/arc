@@ -36,6 +36,11 @@ describe("opened chat loading state", () => {
       "data-loader-visible",
       "false",
     );
+    expect(container.querySelector(".easy-loader")).toBeInTheDocument();
+    expect(container.querySelector("[data-opened-chat-loader-visual]")).toHaveAttribute(
+      "aria-hidden",
+      "true",
+    );
     expect(screen.queryByRole("status", { name: "Loading chat" })).not.toBeInTheDocument();
 
     act(() => vi.advanceTimersByTime(OPENED_CHAT_LOADER_DELAY_MS - 1));
@@ -45,6 +50,9 @@ describe("opened chat loading state", () => {
     const loader = screen.getByRole("status", { name: "Loading chat" });
     expect(loader).toBeInTheDocument();
     expect(loader).toHaveStyle({ "--eh": "clamp(3.5rem, 11vw, 6rem)" });
+    expect(container.querySelector("[data-opened-chat-loader-visual]")).not.toHaveAttribute(
+      "aria-hidden",
+    );
   });
 
   it("preserves elapsed delay when the route fallback hands off to the thread", () => {

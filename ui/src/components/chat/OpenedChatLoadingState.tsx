@@ -48,14 +48,18 @@ export function OpenedChatLoadingState({
         overlay && "absolute inset-0 z-[50]",
       )}
     >
-      {visible ? (
-        <div className="animate-[fade-in-soft_150ms_ease-out_both]">
-          <EasyLoader
-            size="clamp(3.5rem, 11vw, 6rem)"
-            label="Loading chat"
-          />
-        </div>
-      ) : null}
+      <div
+        data-opened-chat-loader-visual
+        aria-hidden={visible ? undefined : true}
+        className={visible
+          ? "animate-[fade-in-soft_150ms_ease-out_both]"
+          : "opacity-0"}
+      >
+        <EasyLoader
+          size="clamp(3.5rem, 11vw, 6rem)"
+          label="Loading chat"
+        />
+      </div>
     </div>
   );
 }

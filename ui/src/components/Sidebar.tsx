@@ -113,6 +113,7 @@ import {
   beginSidebarChatNavigation,
   beginSidebarPageNavigation,
   finishSidebarNavigation,
+  preserveSidebarComposerFocusFrame,
 } from "@/lib/sidebar-navigation";
 import {
   DropdownMenu,
@@ -2557,6 +2558,7 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
             : openSession(s.key, event.currentTarget)}
           onPointerDown={(event) => {
             if (selectionMode) beginSelectionDrag(event, s.key, isSelected);
+            else preserveSidebarComposerFocusFrame(event.currentTarget.ownerDocument);
           }}
           onPointerEnter={(event) => {
             if (selectionMode) continueSelectionDrag(event, s.key);
@@ -2891,6 +2893,7 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
                       : openSession(s.key, event.currentTarget)}
                     onPointerDown={(event) => {
                       if (selectionMode) beginSelectionDrag(event, s.key, isSelected);
+                      else preserveSidebarComposerFocusFrame(event.currentTarget.ownerDocument);
                     }}
                     onPointerEnter={(event) => {
                       if (selectionMode) continueSelectionDrag(event, s.key);

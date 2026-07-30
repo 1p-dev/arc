@@ -1157,7 +1157,7 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, started, on
         data-composer-active-frame={!flat && queuedCount > 0 ? "true" : undefined}
         className={cn(
           !flat && queuedCount > 0 && cn(
-            "overflow-hidden rounded-t-2xl rounded-b-[40px] border border-border/80 bg-card shadow-[0_2px_8px_-2px_rgba(13,13,18,0.06)] transition-[border-color,box-shadow] hover:border-border focus-within:border-transparent focus-within:shadow-[0_0_0_3px_hsl(var(--brand-icon)/0.12),0_2px_12px_-2px_rgba(13,13,18,0.08)]",
+            "relative z-[60] overflow-hidden rounded-t-2xl rounded-b-[40px] border border-border/80 bg-card shadow-[0_2px_8px_-2px_rgba(13,13,18,0.06)] hover:border-border focus-within:border-transparent focus-within:shadow-[0_0_0_3px_hsl(var(--brand-icon)/0.12),0_2px_12px_-2px_rgba(13,13,18,0.08)]",
             COMPOSER_FRAME_HANDOFF_CLASS,
             recorderOpen &&
               "border-transparent hover:border-transparent shadow-[0_0_0_3px_hsl(var(--brand-icon)/0.12),0_2px_12px_-2px_rgba(13,13,18,0.08)]",
@@ -1177,7 +1177,8 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, started, on
         data-composer-active-frame={!flat && queuedCount === 0 ? "true" : undefined}
         onSubmit={handleComposerSubmit}
         className={cn(
-          "composer-root flex bg-card transition-all",
+          "composer-root flex bg-card",
+          !flat && "relative z-[60]",
           COMPOSER_FRAME_HANDOFF_CLASS,
           recorderOpen && "overflow-hidden",
           flat
