@@ -1,9 +1,11 @@
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
+import type { AgentTool } from "@earendil-works/pi-agent-core";
+import { Type } from "@sinclair/typebox";
+import { describe, expect, it, vi } from "vitest";
 import "./test-helpers/fast-coding-tools.js";
-import { createOpenClawCodingTools } from "./pi-tools.js";
+import { __testing, createOpenClawCodingTools } from "./pi-tools.js";
 import { expectReadWriteEditTools } from "./test-helpers/pi-tools-fs-helpers.js";
 
 describe("createOpenClawCodingTools", () => {
@@ -46,18 +48,42 @@ describe("createOpenClawCodingTools", () => {
       const writeTool = tools.find((tool) => tool.name === "write");
       expect(writeTool).toBeDefined();
 
-      await writeTool?.execute("tool-structured-write", {
+      const args = {
         path: "structured-write.js",
         content: [
           { type: "text", text: "const path = require('path');\n" },
           { type: "input_text", text: "const root = path.join(process.env.HOME, 'clawd');\n" },
         ],
+      };
+      expect(writeTool?.prepareArguments?.(args)).toEqual({
+        path: "structured-write.js",
+        content:
+          "const path = require('path');\nconst root = path.join(process.env.HOME, 'clawd');\n",
       });
+      await writeTool?.execute("tool-structured-write", args);
 
       const written = await fs.readFile(path.join(tmpDir, "structured-write.js"), "utf8");
       expect(written).toBe(
         "const path = require('path');\nconst root = path.join(process.env.HOME, 'clawd');\n",
       );
+    } finally {
+      await fs.rm(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it("allows write to create an empty file", async () => {
+    const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-empty-write-"));
+    try {
+      const tools = createOpenClawCodingTools({ workspaceDir: tmpDir });
+      const writeTool = tools.find((tool) => tool.name === "write");
+      expect(writeTool).toBeDefined();
+
+      await writeTool?.execute("tool-empty-write", {
+        path: "empty.txt",
+        content: "",
+      });
+
+      await expect(fs.readFile(path.join(tmpDir, "empty.txt"), "utf8")).resolves.toBe("");
     } finally {
       await fs.rm(tmpDir, { recursive: true, force: true });
     }
@@ -84,5 +110,85 @@ describe("createOpenClawCodingTools", () => {
     } finally {
       await fs.rm(tmpDir, { recursive: true, force: true });
     }
+  });
+
+  it("executes the canonical batched edit schema without legacy top-level fields", async () => {
+    const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-batched-edit-"));
+    try {
+      const filePath = path.join(tmpDir, "batched-edit.txt");
+      await fs.writeFile(filePath, "alpha beta gamma\n", "utf8");
+
+      const tools = createOpenClawCodingTools({ workspaceDir: tmpDir });
+      const editTool = tools.find((tool) => tool.name === "edit");
+      expect(editTool).toBeDefined();
+
+      await editTool?.execute("tool-batched-edit", {
+        path: "batched-edit.txt",
+        edits: [
+          { oldText: "alpha", newText: "one" },
+          { oldText: "gamma", newText: "three" },
+        ],
+      });
+
+      await expect(fs.readFile(filePath, "utf8")).resolves.toBe("one beta three\n");
+    } finally {
+      await fs.rm(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it("deduplicates callers that supply both batched and legacy edit fields", async () => {
+    const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-dual-edit-"));
+    try {
+      const filePath = path.join(tmpDir, "dual-edit.txt");
+      await fs.writeFile(filePath, "before\n", "utf8");
+
+      const tools = createOpenClawCodingTools({ workspaceDir: tmpDir });
+      const editTool = tools.find((tool) => tool.name === "edit");
+      expect(editTool).toBeDefined();
+
+      const args = {
+        path: "dual-edit.txt",
+        oldText: "before",
+        newText: "after",
+        edits: [{ oldText: "before", newText: "after" }],
+      };
+      expect(editTool?.prepareArguments?.(args)).toEqual({
+        path: "dual-edit.txt",
+        edits: [{ oldText: "before", newText: "after" }],
+      });
+      await editTool?.execute("tool-dual-edit", args);
+
+      await expect(fs.readFile(filePath, "utf8")).resolves.toBe("after\n");
+    } finally {
+      await fs.rm(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it("does not repeat underlying argument preparation during execution", async () => {
+    const prepareArguments = vi.fn((args: unknown) => ({
+      ...(args as Record<string, unknown>),
+      prepared: true,
+    }));
+    const execute = vi.fn(async (_id, args) => args);
+    const tool = {
+      name: "write",
+      label: "write",
+      description: "test",
+      parameters: Type.Object({ path: Type.String(), content: Type.String() }),
+      prepareArguments,
+      execute,
+    } as unknown as AgentTool;
+    const wrapped = __testing.wrapToolParamNormalization(tool);
+    const prepared = wrapped.prepareArguments?.({ file_path: "foo.txt", content: "x" });
+
+    await wrapped.execute("tool-prepare-once", prepared);
+
+    expect(prepareArguments).toHaveBeenCalledOnce();
+    expect(execute).toHaveBeenCalledWith(
+      "tool-prepare-once",
+      { path: "foo.txt", content: "x", prepared: true },
+      undefined,
+      undefined,
+    );
   });
 });

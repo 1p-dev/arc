@@ -12,12 +12,13 @@ import type { AnyAgentTool } from "./pi-tools.types.js";
 
 const POST_WRITE_ERROR = "Simulated post-write failure (e.g. generateDiffString)";
 
-function createThrowingHostEditTool(root: string): AnyAgentTool {
+function createThrowingHostEditTool(root: string, beforeThrow?: () => Promise<void>): AnyAgentTool {
   const base = {
     name: "edit",
     description: "test edit tool",
     parameters: { type: "object", properties: {} },
     execute: vi.fn(async () => {
+      await beforeThrow?.();
       throw new Error(POST_WRITE_ERROR);
     }),
   } as unknown as AnyAgentTool;
@@ -39,9 +40,11 @@ describe("host edit post-write recovery", () => {
     const filePath = path.join(tmpDir, "MEMORY.md");
     const oldText = "# Memory";
     const newText = "Blog Writing";
-    await fs.writeFile(filePath, `\n\n${newText}\n`, "utf-8");
+    await fs.writeFile(filePath, `\n\n${oldText}\n`, "utf-8");
 
-    const tool = createThrowingHostEditTool(tmpDir);
+    const tool = createThrowingHostEditTool(tmpDir, async () => {
+      await fs.writeFile(filePath, `\n\n${newText}\n`, "utf-8");
+    });
     const result = await tool.execute("call-1", { path: filePath, oldText, newText }, undefined);
 
     expect(result).toBeDefined();
@@ -74,5 +77,61 @@ describe("host edit post-write recovery", () => {
     await expect(
       tool.execute("call-1", { path: filePath, oldText, newText }, undefined),
     ).rejects.toThrow("Simulated post-write failure");
+  });
+
+  it("rethrows when oldText was absent and newText already existed before execution", async () => {
+    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-edit-recovery-"));
+    const filePath = path.join(tmpDir, "already-final.md");
+    await fs.writeFile(filePath, "new content", "utf-8");
+
+    const tool = createThrowingHostEditTool(tmpDir);
+    await expect(
+      tool.execute(
+        "call-ambiguous",
+        { path: filePath, oldText: "missing content", newText: "new content" },
+        undefined,
+      ),
+    ).rejects.toThrow("Simulated post-write failure");
+  });
+
+  it("rethrows when a post-write failure also changed CRLF line endings", async () => {
+    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-edit-recovery-"));
+    const filePath = path.join(tmpDir, "line-endings.md");
+    await fs.writeFile(filePath, "old heading\r\nfooter\r\n", "utf-8");
+
+    const tool = createThrowingHostEditTool(tmpDir, async () => {
+      await fs.writeFile(filePath, "new heading\nfooter\n", "utf-8");
+    });
+    await expect(
+      tool.execute(
+        "call-line-endings",
+        { path: filePath, oldText: "old heading", newText: "new heading" },
+        undefined,
+      ),
+    ).rejects.toThrow("Simulated post-write failure");
+  });
+
+  it("recovers a completed batched edit", async () => {
+    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-edit-recovery-"));
+    const filePath = path.join(tmpDir, "batch.md");
+    await fs.writeFile(filePath, "old heading\nold footer\n", "utf-8");
+
+    const tool = createThrowingHostEditTool(tmpDir, async () => {
+      await fs.writeFile(filePath, "new heading\nnew footer\n", "utf-8");
+    });
+    const result = await tool.execute(
+      "call-batch",
+      {
+        path: filePath,
+        edits: [
+          { oldText: "old heading", newText: "new heading" },
+          { oldText: "old footer", newText: "new footer" },
+        ],
+      },
+      undefined,
+    );
+
+    const content = (result as { content: Array<{ type?: string; text?: string }> }).content;
+    expect(content[0]?.text).toContain("Successfully replaced 2 blocks");
   });
 });

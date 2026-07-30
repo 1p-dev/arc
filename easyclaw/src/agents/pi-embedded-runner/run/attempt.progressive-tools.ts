@@ -72,15 +72,30 @@ function rememberAutoLoadToolCall(
   requestedName: string,
   params: Pick<RewriteParams, "autoLoadByToolCallId" | "autoLoadPending">,
   originalArgs?: unknown,
+  forceArgs = false,
 ): void {
   const id = getToolCallId(block);
   if (!id) {
     return;
   }
   params.autoLoadByToolCallId?.set(id, requestedName);
-  // Only the FIRST sighting carries the model's real arguments; later stream
-  // events see the already-rewritten block, so never overwrite.
-  if (params.autoLoadPending && !params.autoLoadPending.has(id)) {
+  if (!params.autoLoadPending) {
+    return;
+  }
+  const syntheticArgs =
+    originalArgs !== null &&
+    typeof originalArgs === "object" &&
+    Array.isArray((originalArgs as { tools?: unknown }).tools) &&
+    (originalArgs as { tools: unknown[] }).tools.length === 1 &&
+    (originalArgs as { tools: unknown[] }).tools[0] === requestedName;
+  // A completed stream event or final result can carry more canonical arguments
+  // than an earlier sighting. Refresh from real target calls, but never replace
+  // them with the synthetic tools_load request created by this wrapper.
+  if (
+    forceArgs ||
+    !params.autoLoadPending.has(id) ||
+    (originalArgs !== undefined && !syntheticArgs)
+  ) {
     params.autoLoadPending.set(id, { name: requestedName, args: originalArgs });
   }
 }
@@ -95,7 +110,7 @@ function getRememberedAutoLoadToolCall(
   params: Pick<RewriteParams, "autoLoadByToolCallId">,
 ): string | null {
   const id = getToolCallId(block);
-  return id ? params.autoLoadByToolCallId?.get(id) ?? null : null;
+  return id ? (params.autoLoadByToolCallId?.get(id) ?? null) : null;
 }
 
 function rewriteBlockToToolsLoad(block: ToolCallBlock, requestedName: string): boolean {
@@ -122,6 +137,7 @@ export function rewriteUnloadedToolCallRecordToToolsLoad(
   const block = toolCall as ToolCallBlock;
   const rememberedName = getRememberedAutoLoadToolCall(block, params);
   if (rememberedName && block.name === TOOLS_LOAD_NAME) {
+    rememberAutoLoadToolCall(block, rememberedName, params, readOriginalArgs(block));
     return rewriteBlockToToolsLoad(block, rememberedName);
   }
 
@@ -140,7 +156,7 @@ export function rewriteUnloadedToolCallRecordToToolsLoad(
   }
   const originalArgs = readOriginalArgs(block);
   if (rewriteBlockToToolsLoad(block, requestedName)) {
-    rememberAutoLoadToolCall(block, requestedName, params, originalArgs);
+    rememberAutoLoadToolCall(block, requestedName, params, originalArgs, true);
     params.onRewrite?.(requestedName);
     return true;
   }
@@ -170,22 +186,25 @@ export function rewriteUnloadedToolCallsToToolsLoad(
     }
     const rememberedName = getRememberedAutoLoadToolCall(block, params);
     if (rememberedName && requestedName === TOOLS_LOAD_NAME) {
+      rememberAutoLoadToolCall(block, rememberedName, params, readOriginalArgs(block));
       if (rewriteBlockToToolsLoad(block, rememberedName)) {
         changed = true;
       }
       continue;
     }
-    if (!canAutoLoadTool({
-      requestedName,
-      allowedToolNames: params.allowedToolNames,
-      loadableToolNames: params.loadableToolNames,
-    })) {
+    if (
+      !canAutoLoadTool({
+        requestedName,
+        allowedToolNames: params.allowedToolNames,
+        loadableToolNames: params.loadableToolNames,
+      })
+    ) {
       continue;
     }
     const originalArgs = readOriginalArgs(block);
     if (rewriteBlockToToolsLoad(block, requestedName)) {
       changed = true;
-      rememberAutoLoadToolCall(block, requestedName, params, originalArgs);
+      rememberAutoLoadToolCall(block, requestedName, params, originalArgs, true);
       params.onRewrite?.(requestedName);
     }
   }
@@ -224,13 +243,19 @@ export function wrapStreamFnAutoLoadUnloadedToolCalls(
               const result = await iterator.next();
               if (!result.done && result.value && typeof result.value === "object") {
                 const event = result.value as {
+                  type?: unknown;
                   partial?: unknown;
                   message?: unknown;
                   toolCall?: unknown;
                 };
-                rewriteUnloadedToolCallsToToolsLoad(event.partial, rewriteParams);
-                rewriteUnloadedToolCallsToToolsLoad(event.message, rewriteParams);
-                rewriteUnloadedToolCallRecordToToolsLoad(event.toolCall, rewriteParams);
+                // Do not mutate argument deltas. The completed call or final
+                // result has the provider repairs and decodes applied and is the
+                // first safe point to capture the original call for replay.
+                if (event.type === "toolcall_end") {
+                  rewriteUnloadedToolCallRecordToToolsLoad(event.toolCall, rewriteParams);
+                  rewriteUnloadedToolCallsToToolsLoad(event.partial, rewriteParams);
+                  rewriteUnloadedToolCallsToToolsLoad(event.message, rewriteParams);
+                }
               }
               return result;
             },

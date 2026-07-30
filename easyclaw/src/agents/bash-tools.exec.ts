@@ -56,6 +56,9 @@ import {
   DEFAULT_MAX_OUTPUT,
   DEFAULT_PATH,
   DEFAULT_PENDING_MAX_OUTPUT,
+  EXEC_ASK_VALUES,
+  EXEC_HOST_VALUES,
+  EXEC_SECURITY_VALUES,
   type ExecProcessOutcome,
   applyPathPrepend,
   applyShellPath,
@@ -89,6 +92,26 @@ export type {
 } from "./bash-tools.exec-types.js";
 
 const GOOGLE_WORKSPACE_ADAPTER = "google-workspace";
+
+function resolveRequestedExecOption<T extends string>(params: {
+  name: "host" | "security" | "ask";
+  value: unknown;
+  allowedValues: readonly T[];
+  normalize: (value?: string | null) => T | null;
+}): T | null {
+  if (params.value === undefined) {
+    return null;
+  }
+  if (typeof params.value === "string") {
+    const normalized = params.normalize(params.value);
+    if (normalized !== null && params.allowedValues.includes(normalized)) {
+      return normalized;
+    }
+  }
+  throw new Error(
+    `Invalid exec ${params.name} ${JSON.stringify(params.value)}. Expected one of: ${params.allowedValues.join(", ")}.`,
+  );
+}
 
 export type ExecToolDependencies = {
   getConnectionRuntime?: () => ConnectionRuntime | undefined;
@@ -331,15 +354,33 @@ export function createExecTool(
         timeout?: number;
         pty?: boolean;
         elevated?: boolean;
-        host?: string;
-        security?: string;
-        ask?: string;
+        host?: unknown;
+        security?: unknown;
+        ask?: unknown;
         node?: string;
       };
 
       if (!params.command) {
         throw new Error("Provide a command to start.");
       }
+      const requestedHost = resolveRequestedExecOption({
+        name: "host",
+        value: params.host,
+        allowedValues: EXEC_HOST_VALUES,
+        normalize: normalizeExecHost,
+      });
+      const requestedSecurity = resolveRequestedExecOption({
+        name: "security",
+        value: params.security,
+        allowedValues: EXEC_SECURITY_VALUES,
+        normalize: normalizeExecSecurity,
+      });
+      const requestedAsk = resolveRequestedExecOption({
+        name: "ask",
+        value: params.ask,
+        allowedValues: EXEC_ASK_VALUES,
+        normalize: normalizeExecAsk,
+      });
       const vaultBindingId = params.vaultBinding?.trim();
       const vaultImport = params.vaultImport;
       const connectionRef = params.connectionRef;
@@ -460,7 +501,6 @@ export function createExecTool(
       const configuredHost =
         defaults?.host ?? (isolatedConnectionRequested ? "gateway" : "sandbox");
       const sandboxHostConfigured = defaults?.host === "sandbox";
-      const requestedHost = normalizeExecHost(params.host) ?? null;
       let host: ExecHost = requestedHost ?? configuredHost;
       if (!elevatedRequested && requestedHost && requestedHost !== configuredHost) {
         throw new Error(
@@ -473,14 +513,12 @@ export function createExecTool(
       }
 
       const configuredSecurity = defaults?.security ?? (host === "sandbox" ? "deny" : "allowlist");
-      const requestedSecurity = normalizeExecSecurity(params.security);
       let security = minSecurity(configuredSecurity, requestedSecurity ?? configuredSecurity);
       if (elevatedRequested && elevatedMode === "full") {
         security = "full";
       }
       // Keep local exec defaults in sync with exec-approvals.json when tools.exec.ask is unset.
       const configuredAsk = defaults?.ask ?? loadExecApprovals().defaults?.ask ?? "on-miss";
-      const requestedAsk = normalizeExecAsk(params.ask);
       let ask = maxAsk(configuredAsk, requestedAsk ?? configuredAsk);
       const bypassApprovals = elevatedRequested && elevatedMode === "full";
       if (bypassApprovals) {

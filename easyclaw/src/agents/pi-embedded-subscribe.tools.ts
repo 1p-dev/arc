@@ -4,8 +4,11 @@ import { splitMediaFromOutput } from "../media/parse.js";
 import { truncateUtf16Safe } from "../utils.js";
 import { collectTextContentBlocks } from "./content-blocks.js";
 import { type MessagingToolSend } from "./pi-embedded-messaging.js";
+import { isToolResultError, isToolResultErrorStatus } from "./pi-tool-result-error.js";
 import { normalizeToolName } from "./tool-policy.js";
 import type { ToolErrorContext, ToolErrorKind } from "./tools/tool-error-context.js";
+
+export { isToolResultError } from "./pi-tool-result-error.js";
 
 const TOOL_RESULT_MAX_CHARS = 100000;
 const TOOL_ERROR_MAX_CHARS = 400;
@@ -29,23 +32,6 @@ function normalizeToolErrorText(text: string): string | undefined {
   return firstLine.length > TOOL_ERROR_MAX_CHARS
     ? `${truncateUtf16Safe(firstLine, TOOL_ERROR_MAX_CHARS)}…`
     : firstLine;
-}
-
-function isErrorLikeStatus(status: string): boolean {
-  const normalized = status.trim().toLowerCase();
-  if (!normalized) {
-    return false;
-  }
-  if (
-    normalized === "0" ||
-    normalized === "ok" ||
-    normalized === "success" ||
-    normalized === "completed" ||
-    normalized === "running"
-  ) {
-    return false;
-  }
-  return /error|fail|timeout|timed[_\s-]?out|denied|cancel|invalid|forbidden/.test(normalized);
 }
 
 function readErrorCandidate(value: unknown): string | undefined {
@@ -78,7 +64,7 @@ function extractErrorField(value: unknown): string | undefined {
     return direct;
   }
   const status = typeof record.status === "string" ? record.status.trim() : "";
-  if (!status || !isErrorLikeStatus(status)) {
+  if (!status || !isToolResultErrorStatus(status)) {
     return undefined;
   }
   return normalizeToolErrorText(status);
@@ -311,23 +297,6 @@ export function extractToolResultMediaArtifact(
 
 export function extractToolResultMediaPaths(result: unknown): string[] {
   return extractToolResultMediaArtifact(result)?.mediaUrls ?? [];
-}
-
-export function isToolResultError(result: unknown): boolean {
-  if (!result || typeof result !== "object") {
-    return false;
-  }
-  const record = result as { details?: unknown };
-  const details = record.details;
-  if (!details || typeof details !== "object") {
-    return false;
-  }
-  const status = (details as { status?: unknown }).status;
-  if (typeof status !== "string") {
-    return false;
-  }
-  const normalized = status.trim().toLowerCase();
-  return normalized === "error" || normalized === "timeout";
 }
 
 export function extractToolErrorMessage(result: unknown): string | undefined {

@@ -24,6 +24,7 @@ import {
   assertRequiredParams,
   normalizeToolParams,
   patchToolSchemaForClaudeCompatibility,
+  prepareNormalizedToolParams,
   wrapToolParamNormalization,
 } from "./pi-tools.params.js";
 import type { AnyAgentTool } from "./pi-tools.types.js";
@@ -36,6 +37,7 @@ export {
   assertRequiredParams,
   normalizeToolParams,
   patchToolSchemaForClaudeCompatibility,
+  prepareNormalizedToolParams,
   wrapToolParamNormalization,
 } from "./pi-tools.params.js";
 
@@ -548,16 +550,18 @@ export function createOpenClawReadTool(
   const patched = patchToolSchemaForClaudeCompatibility(base);
   return {
     ...patched,
+    prepareArguments: (params: unknown) => prepareNormalizedToolParams(base, params),
     execute: async (toolCallId, params, signal) => {
-      const normalized = normalizeToolParams(params);
+      const normalized = normalizeToolParams(params) ?? params;
       const record =
-        normalized ??
-        (params && typeof params === "object" ? (params as Record<string, unknown>) : undefined);
+        normalized && typeof normalized === "object"
+          ? (normalized as Record<string, unknown>)
+          : undefined;
       assertRequiredParams(record, CLAUDE_PARAM_GROUPS.read, base.name);
       const result = await executeReadWithAdaptivePaging({
         base,
         toolCallId,
-        args: (normalized ?? params ?? {}) as Record<string, unknown>,
+        args: (normalized ?? {}) as Record<string, unknown>,
         signal,
         maxBytes: resolveAdaptiveReadMaxBytes(options),
       });

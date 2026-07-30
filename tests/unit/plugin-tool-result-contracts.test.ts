@@ -1,0 +1,80 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import { createFilesSearchTool } from "../../plugin/src/tools/files-search.js";
+import {
+  createPanelCommandTool,
+  createPreviewUrlTool,
+} from "../../plugin/src/tools/workspace-files.js";
+import { toolErrorResult } from "../../plugin/src/tools/tool-result.js";
+
+function textPayload(result: { content: Array<{ text: string }> }) {
+  return JSON.parse(result.content[0]!.text) as Record<string, unknown>;
+}
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+describe("plugin tool result contracts", () => {
+  it("returns every preview_url consumer field in the result payload", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(new Response("", { status: 200 })),
+    );
+
+    const result = await createPreviewUrlTool().execute("preview-1", {
+      url: "https://example.test/app",
+      mode: "standard",
+      workspaceId: "workspace-1",
+      cacheBust: true,
+    });
+
+    expect(textPayload(result)).toMatchObject({
+      action: "preview_url",
+      url: "https://example.test/app",
+      mode: "standard",
+      workspaceId: "workspace-1",
+      cacheBust: true,
+      embeddable: true,
+    });
+  });
+
+  it("returns every panel_command consumer field in the result payload", async () => {
+    const result = await createPanelCommandTool().execute("panel-1", {
+      command: "panel.open",
+      tool: "forge",
+      domains: ["content"],
+      templateIds: ["blog-writer"],
+    });
+
+    expect(textPayload(result)).toMatchObject({
+      action: "panel_command",
+      command: "panel.open",
+      tool: "forge",
+      domains: ["content"],
+      templateIds: ["blog-writer"],
+    });
+  });
+
+  it("marks JSON tool errors in details", () => {
+    const result = toolErrorResult("missing_target", "A target is required.");
+
+    expect(result.details).toEqual({
+      status: "error",
+      error: "missing_target",
+      message: "A target is required.",
+    });
+    expect(textPayload(result)).toEqual(result.details);
+  });
+
+  it("marks files_search string errors in details without changing their text", async () => {
+    const result = await createFilesSearchTool("agent-1").execute("search-1", {});
+
+    expect(result.content[0]?.text).toBe("files_search: error | keywords required");
+    expect(result.details).toEqual({
+      status: "error",
+      error: "missing_keywords",
+      message: "keywords required",
+    });
+  });
+});

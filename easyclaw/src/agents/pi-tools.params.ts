@@ -4,9 +4,28 @@ export type RequiredParamGroup = {
   keys: readonly string[];
   allowEmpty?: boolean;
   label?: string;
+  validate?: (value: unknown) => boolean;
 };
 
 const RETRY_GUIDANCE_SUFFIX = " Supply correct parameters before retrying.";
+
+function isValidEditArray(value: unknown): boolean {
+  return (
+    Array.isArray(value) &&
+    value.length > 0 &&
+    value.every((entry) => {
+      if (!entry || typeof entry !== "object") {
+        return false;
+      }
+      const record = entry as Record<string, unknown>;
+      return (
+        typeof record.oldText === "string" &&
+        record.oldText.length > 0 &&
+        typeof record.newText === "string"
+      );
+    })
+  );
+}
 
 function parameterValidationError(message: string): Error {
   return new Error(`${message}.${RETRY_GUIDANCE_SUFFIX}`);
@@ -16,18 +35,14 @@ export const CLAUDE_PARAM_GROUPS = {
   read: [{ keys: ["path", "file_path"], label: "path (path or file_path)" }],
   write: [
     { keys: ["path", "file_path"], label: "path (path or file_path)" },
-    { keys: ["content"], label: "content" },
+    { keys: ["content"], label: "content", allowEmpty: true },
   ],
   edit: [
     { keys: ["path", "file_path"], label: "path (path or file_path)" },
     {
-      keys: ["oldText", "old_string"],
-      label: "oldText (oldText or old_string)",
-    },
-    {
-      keys: ["newText", "new_string"],
-      label: "newText (newText or new_string)",
-      allowEmpty: true,
+      keys: ["edits"],
+      label: "edits (a non-empty array of oldText/newText replacements)",
+      validate: isValidEditArray,
     },
   ],
 } as const;
@@ -82,6 +97,36 @@ function normalizeTextLikeParam(record: Record<string, unknown>, key: string) {
   }
 }
 
+function normalizeEditEntry(value: unknown): unknown {
+  if (!value || typeof value !== "object") {
+    return value;
+  }
+  const entry = { ...(value as Record<string, unknown>) };
+  if ("old_string" in entry && !("oldText" in entry)) {
+    entry.oldText = entry.old_string;
+  }
+  if ("new_string" in entry && !("newText" in entry)) {
+    entry.newText = entry.new_string;
+  }
+  delete entry.old_string;
+  delete entry.new_string;
+  normalizeTextLikeParam(entry, "oldText");
+  normalizeTextLikeParam(entry, "newText");
+  return entry;
+}
+
+function normalizeEditArray(value: unknown): unknown {
+  let candidate = value;
+  if (typeof candidate === "string") {
+    try {
+      candidate = JSON.parse(candidate) as unknown;
+    } catch {
+      return value;
+    }
+  }
+  return Array.isArray(candidate) ? candidate.map(normalizeEditEntry) : candidate;
+}
+
 // Normalize tool parameters from Claude Code conventions to pi-coding-agent conventions.
 // Claude Code uses file_path/old_string/new_string while pi-coding-agent uses path/oldText/newText.
 // This prevents models trained on Claude Code from getting stuck in tool-call loops.
@@ -111,6 +156,27 @@ export function normalizeToolParams(params: unknown): Record<string, unknown> | 
   normalizeTextLikeParam(normalized, "content");
   normalizeTextLikeParam(normalized, "oldText");
   normalizeTextLikeParam(normalized, "newText");
+
+  // pi-coding-agent 0.82 made edits[] the canonical edit shape while retaining
+  // legacy top-level oldText/newText support in prepareArguments. AgentTool.execute
+  // does not run prepareArguments itself, so canonicalize both forms here before
+  // Easy's required-parameter guard or the underlying handler sees the call.
+  if ("edits" in normalized) {
+    normalized.edits = normalizeEditArray(normalized.edits);
+  }
+  if (
+    !isValidEditArray(normalized.edits) &&
+    typeof normalized.oldText === "string" &&
+    typeof normalized.newText === "string"
+  ) {
+    normalized.edits = [{ oldText: normalized.oldText, newText: normalized.newText }];
+  }
+  if (isValidEditArray(normalized.edits)) {
+    // Avoid the upstream legacy adapter appending the same replacement again
+    // when a caller supplies both the old and new forms.
+    delete normalized.oldText;
+    delete normalized.newText;
+  }
   return normalized;
 }
 
@@ -181,6 +247,9 @@ export function assertRequiredParams(
         return false;
       }
       const value = record[key];
+      if (group.validate) {
+        return group.validate(value);
+      }
       if (typeof value !== "string") {
         return false;
       }
@@ -203,6 +272,12 @@ export function assertRequiredParams(
   }
 }
 
+export function prepareNormalizedToolParams(tool: AnyAgentTool, params: unknown): unknown {
+  const normalized = normalizeToolParams(params) ?? params;
+  const prepared = tool.prepareArguments ? tool.prepareArguments(normalized) : normalized;
+  return normalizeToolParams(prepared) ?? prepared;
+}
+
 // Generic wrapper to normalize parameters for any tool.
 export function wrapToolParamNormalization(
   tool: AnyAgentTool,
@@ -211,15 +286,17 @@ export function wrapToolParamNormalization(
   const patched = patchToolSchemaForClaudeCompatibility(tool);
   return {
     ...patched,
+    prepareArguments: (params: unknown) => prepareNormalizedToolParams(tool, params),
     execute: async (toolCallId, params, signal, onUpdate) => {
-      const normalized = normalizeToolParams(params);
+      const normalized = normalizeToolParams(params) ?? params;
       const record =
-        normalized ??
-        (params && typeof params === "object" ? (params as Record<string, unknown>) : undefined);
+        normalized && typeof normalized === "object"
+          ? (normalized as Record<string, unknown>)
+          : undefined;
       if (requiredParamGroups?.length) {
         assertRequiredParams(record, requiredParamGroups, tool.name);
       }
-      return tool.execute(toolCallId, normalized ?? params, signal, onUpdate);
+      return tool.execute(toolCallId, normalized, signal, onUpdate);
     },
   };
 }

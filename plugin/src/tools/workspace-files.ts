@@ -42,6 +42,7 @@ import {
   type WorkspaceAccessRequirement,
   type WorkspaceCallerContext,
 } from "../workspace-access.js";
+import { jsonToolResult as ok, toolErrorResult as err } from "./tool-result.js";
 
 // ---------------------------------------------------------------------------
 // Shared helpers
@@ -164,14 +165,6 @@ async function withWorkspaceFileLocks<T>(
 // at the same physical file onto a single key.
 function lockKeyFor(ref: WorkspaceRef, relPath: string): string {
   return path.resolve(ref.uri, relPath);
-}
-
-function ok(data: unknown) {
-  return { content: [{ type: "text" as const, text: JSON.stringify(data, null, 2) }] };
-}
-
-function err(code: string, message: string) {
-  return { content: [{ type: "text" as const, text: JSON.stringify({ error: code, message }) }] };
 }
 
 // Text MIME prefixes that should be decoded to UTF-8 rather than returned as base64
@@ -1248,11 +1241,16 @@ export function createPanelCommandTool(context: WorkspaceCallerContext = {}) {
       return ok({
         action: "panel_command",
         command,
+        tool: params.tool,
         stepName: params.stepName,
         workspaceId: params.workspaceId,
         path: params.path,
         flowName: params.flowName,
         providerId: params.providerId,
+        templateId: params.templateId,
+        query: params.query,
+        domains: params.domains,
+        templateIds: params.templateIds,
         message: `Dispatched panel command: ${command}.`,
       });
     },
@@ -1330,7 +1328,7 @@ export function createPreviewUrlTool() {
     name: "preview_url",
     label: "Preview URL",
     description:
-      "Open an already-hosted URL in the operator's live preview pane (iframe, always wide mode). " +
+      "Open an already-hosted URL in the operator's live preview pane (iframe, wide mode by default). " +
       "Use this for running dev servers, deployed pages, framework apps, and any multi-file website or web app the operator should see. " +
       "The URL must already be accessible from the operator's browser -- this tool does not host files for you. " +
       "Set cacheBust=true when a stateful viewer such as noVNC must open as a fresh page, or when reopening the same URL could restore stale document state. " +
@@ -1342,12 +1340,18 @@ export function createPreviewUrlTool() {
     async execute(_id: string, params: Record<string, unknown>) {
       const url = params.url as string;
       if (!url) return err("missing_url", "url is required.");
+      const mode = params.mode === "standard" ? "standard" : "wide";
+      const workspaceId = typeof params.workspaceId === "string"
+        ? params.workspaceId
+        : undefined;
       const cacheBust = params.cacheBust === true;
       const check = await checkUrlEmbeddable(url);
       if (!check.embeddable) {
         return ok({
           action: "preview_url",
           url,
+          mode,
+          workspaceId,
           cacheBust,
           embeddable: false,
           blockReason: check.blockReason,
@@ -1361,6 +1365,8 @@ export function createPreviewUrlTool() {
       return ok({
         action: "preview_url",
         url,
+        mode,
+        workspaceId,
         cacheBust,
         embeddable: true,
         message: `Preview opened: ${url}`,

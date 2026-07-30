@@ -18,6 +18,7 @@ import {
 import { deriveSessionName, pad, sliceLogLines, truncateMiddle } from "./bash-tools.shared.js";
 import { recordCommandPoll, resetCommandPollCount } from "./command-poll-backoff.js";
 import { encodeKeySequence, encodePaste } from "./pty-keys.js";
+import { stringEnum } from "./schema/typebox.js";
 
 export type ProcessToolDefaults = {
   cleanupMs?: number;
@@ -40,6 +41,19 @@ type WritableStdin = {
 const DEFAULT_LOG_TAIL_LINES = 200;
 const PROCESS_TERMINATION_CONFIRM_TIMEOUT_MS = 5000;
 const PROCESS_TERMINATION_POLL_MS = 25;
+const PROCESS_ACTIONS = [
+  "list",
+  "poll",
+  "log",
+  "write",
+  "send-keys",
+  "submit",
+  "paste",
+  "kill",
+  "clear",
+  "remove",
+] as const;
+type ProcessAction = (typeof PROCESS_ACTIONS)[number];
 
 function resolveLogSliceWindow(offset?: number, limit?: number) {
   const usingDefaultTail = offset === undefined && limit === undefined;
@@ -60,7 +74,7 @@ function defaultTailNote(totalLines: number, usingDefaultTail: boolean) {
 }
 
 const processSchema = Type.Object({
-  action: Type.String({ description: "Process action" }),
+  action: stringEnum(PROCESS_ACTIONS, { description: "Process action" }),
   sessionId: Type.Optional(Type.String({ description: "Session id for actions other than list" })),
   data: Type.Optional(Type.String({ description: "Data to write for write" })),
   keys: Type.Optional(
@@ -191,21 +205,11 @@ export function createProcessTool(
     name: "process",
     label: "process",
     description:
-      "Manage running exec sessions: list, poll, log, write, send-keys, submit, paste, kill.",
+      "Manage exec sessions: list, poll, log, write, send-keys, submit, paste, kill, clear, remove.",
     parameters: processSchema,
     execute: async (_toolCallId, args, _signal, _onUpdate): Promise<AgentToolResult<unknown>> => {
       const params = args as {
-        action:
-          | "list"
-          | "poll"
-          | "log"
-          | "write"
-          | "send-keys"
-          | "submit"
-          | "paste"
-          | "kill"
-          | "clear"
-          | "remove";
+        action: ProcessAction;
         sessionId?: string;
         data?: string;
         keys?: string[];

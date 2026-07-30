@@ -23,10 +23,12 @@ import {
   shouldInjectOllamaCompatNumCtx,
   decodeHtmlEntitiesInObject,
   wrapOllamaCompatNumCtx,
+  wrapStreamFnDecodeXaiToolCallArguments,
   wrapStreamFnRepairMalformedToolCallArguments,
   wrapStreamFnSanitizeMalformedToolCalls,
   wrapStreamFnTrimToolCallNames,
 } from "./attempt.js";
+import { wrapStreamFnAutoLoadUnloadedToolCalls } from "./attempt.progressive-tools.js";
 
 type FakeWrappedStream = {
   result: () => Promise<unknown>;
@@ -918,6 +920,107 @@ describe("wrapStreamFnTrimToolCallNames", () => {
     expect(finalToolCallB.name).toBe("write");
     expect(finalToolCallA.id).toBe("edit:22");
     expect(finalToolCallB.id).toBe("call_auto_1");
+  });
+});
+
+describe("progressive tool response wrapper ordering", () => {
+  it("captures trimmed and decoded arguments before rewriting an xAI call", async () => {
+    const finalToolCall = {
+      type: "toolCall",
+      id: "call-xai",
+      name: " web_search ",
+      arguments: { query: "cats &amp; dogs" },
+    };
+    const finalMessage = { role: "assistant", content: [finalToolCall] };
+    const baseFn = vi.fn(() => createFakeStream({ events: [], resultMessage: finalMessage }));
+    const allowedToolNames = new Set(["tools_load"]);
+    const autoLoadPending = new Map<string, { name: string; args: unknown }>();
+    let streamFn = wrapStreamFnTrimToolCallNames(baseFn as never, allowedToolNames);
+    streamFn = wrapStreamFnDecodeXaiToolCallArguments(streamFn);
+    streamFn = wrapStreamFnAutoLoadUnloadedToolCalls(streamFn, {
+      allowedToolNames,
+      loadableToolNames: new Set(["web_search"]),
+      autoLoadPending,
+    });
+
+    const stream = await streamFn({} as never, {} as never, {} as never);
+    await stream.result();
+
+    expect(finalToolCall.name).toBe("tools_load");
+    expect(finalToolCall.arguments).toEqual({ tools: ["web_search"] });
+    expect(autoLoadPending.get("call-xai")).toEqual({
+      name: "web_search",
+      args: { query: "cats & dogs" },
+    });
+  });
+
+  it("captures Kimi-repaired arguments before the final tools_load rewrite", async () => {
+    const partialToolCall = {
+      type: "toolCall",
+      id: "call-kimi",
+      name: "web_search",
+      arguments: {},
+    };
+    const completedToolCall = {
+      type: "toolCall",
+      id: "call-kimi",
+      name: "web_search",
+      arguments: {},
+    };
+    const finalToolCall = {
+      type: "toolCall",
+      id: "call-kimi",
+      name: "web_search",
+      arguments: {},
+    };
+    const partialMessage = { role: "assistant", content: [partialToolCall] };
+    const finalMessage = { role: "assistant", content: [finalToolCall] };
+    const baseFn = vi.fn(() =>
+      createFakeStream({
+        events: [
+          {
+            type: "toolcall_delta",
+            contentIndex: 0,
+            delta: '{"query":"Malta"}',
+            partial: partialMessage,
+          },
+          {
+            type: "toolcall_delta",
+            contentIndex: 0,
+            delta: "xx",
+            partial: partialMessage,
+          },
+          {
+            type: "toolcall_end",
+            contentIndex: 0,
+            toolCall: completedToolCall,
+            partial: partialMessage,
+          },
+        ],
+        resultMessage: finalMessage,
+      }),
+    );
+    const allowedToolNames = new Set(["tools_load"]);
+    const autoLoadPending = new Map<string, { name: string; args: unknown }>();
+    let streamFn = wrapStreamFnRepairMalformedToolCallArguments(baseFn as never);
+    streamFn = wrapStreamFnAutoLoadUnloadedToolCalls(streamFn, {
+      allowedToolNames,
+      loadableToolNames: new Set(["web_search"]),
+      autoLoadPending,
+    });
+
+    const stream = await streamFn({} as never, {} as never, {} as never);
+    for await (const _event of stream) {
+      // drain
+    }
+    await stream.result();
+
+    expect(finalToolCall.name).toBe("tools_load");
+    expect(finalToolCall.arguments).toEqual({ tools: ["web_search"] });
+    expect(autoLoadPending.get("call-kimi")).toEqual({
+      name: "web_search",
+      args: { query: "Malta" },
+    });
   });
 });
 

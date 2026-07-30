@@ -1,9 +1,14 @@
-import { describe, expect, it } from "vitest";
+import { Type, type TSchema } from "typebox";
+import { describe, expect, it, vi } from "vitest";
 import { createLiveToolAttach } from "./live-tool-attach.js";
 
 type TestTool = {
   name: string;
-  execute?: (...args: never[]) => unknown;
+  description?: string;
+  parameters?: TSchema;
+  prepareArguments?: (args: unknown) => unknown;
+  executionMode?: "sequential" | "parallel";
+  execute?: (...args: unknown[]) => unknown;
 };
 
 function makeTool(name: string, result?: unknown): TestTool {
@@ -145,9 +150,7 @@ describe("createLiveToolAttach unresolved annotation", () => {
       addedToolNames: ["ghost_tool"],
       content: [{ type: "text", text: "{}" }],
     };
-    const wrapped = attach.wrapTools([
-      { name: "tools_load", execute: async () => loadResult },
-    ]);
+    const wrapped = attach.wrapTools([{ name: "tools_load", execute: async () => loadResult }]);
     attach.setAgent({ state: { tools: [] } });
 
     const result = (await (wrapped[0]!.execute as () => Promise<unknown>)()) as {
@@ -170,9 +173,7 @@ describe("transparent autoload", () => {
         return realResult;
       }) as never,
     };
-    const autoLoadPending = new Map([
-      ["call-1", { name: "web_search", args: { query: "cats" } }],
-    ]);
+    const autoLoadPending = new Map([["call-1", { name: "web_search", args: { query: "cats" } }]]);
     const attach = createLiveToolAttach<TestTool>({
       resolveDefs: (names) => (names.includes("web_search") ? [realTool] : []),
       allowedToolNames: new Set(["tools_load"]),
@@ -213,6 +214,107 @@ describe("transparent autoload", () => {
     expect(autoLoadPending.has("call-1")).toBe(false);
   });
 
+  it("prepares once and validates the original call before replay", async () => {
+    const prepareArguments = vi.fn((args: unknown) => ({
+      query: (args as { q?: unknown }).q,
+    }));
+    const execute = vi.fn(async (...args: unknown[]) => ({
+      status: "ok",
+      content: [{ type: "text", text: "search results" }],
+      seenArgs: args,
+    }));
+    const realTool: TestTool = {
+      name: "web_search",
+      description: "Search the web",
+      parameters: Type.Object({ query: Type.String() }, { additionalProperties: false }),
+      prepareArguments,
+      execute,
+    };
+    const attach = createLiveToolAttach<TestTool>({
+      resolveDefs: () => [realTool],
+      allowedToolNames: new Set(["tools_load"]),
+      loadableToolNames: new Set(["web_search"]),
+      autoLoadPending: new Map([["call-prepare", { name: "web_search", args: { q: "cats" } }]]),
+    });
+    const wrapped = attach.wrapTools([
+      {
+        name: "tools_load",
+        execute: async () => ({
+          status: "ok",
+          addedToolNames: ["web_search"],
+          content: [{ type: "text", text: "loaded" }],
+        }),
+      },
+    ]);
+    attach.setAgent({ state: { tools: [] } });
+
+    await (wrapped[0]!.execute as (...args: unknown[]) => Promise<unknown>)({
+      toolCallId: "call-prepare",
+      params: { tools: ["web_search"] },
+    });
+
+    expect(prepareArguments).toHaveBeenCalledOnce();
+    expect(prepareArguments).toHaveBeenCalledWith({ q: "cats" });
+    expect(execute).toHaveBeenCalledOnce();
+    expect((execute.mock.calls[0]?.[0] as { params?: unknown }).params).toEqual({
+      query: "cats",
+    });
+  });
+
+  it("does not execute the original call when prepared arguments fail validation", async () => {
+    const execute = vi.fn(async () => ({ status: "ok", content: [] }));
+    const realTool: TestTool = {
+      name: "web_search",
+      description: "Search the web",
+      parameters: Type.Object({ query: Type.String() }),
+      prepareArguments: () => ({}),
+      execute,
+    };
+    const loadResult = {
+      status: "ok",
+      addedToolNames: ["web_search"],
+      content: [{ type: "text", text: "loaded" }],
+    };
+    const attach = createLiveToolAttach<TestTool>({
+      resolveDefs: () => [realTool],
+      allowedToolNames: new Set(["tools_load"]),
+      loadableToolNames: new Set(["web_search"]),
+      autoLoadPending: new Map([["call-invalid", { name: "web_search", args: { q: "cats" } }]]),
+    });
+    const wrapped = attach.wrapTools([{ name: "tools_load", execute: async () => loadResult }]);
+    attach.setAgent({ state: { tools: [] } });
+
+    const result = await (wrapped[0]!.execute as (...args: unknown[]) => Promise<unknown>)({
+      toolCallId: "call-invalid",
+      params: { tools: ["web_search"] },
+    });
+
+    expect(result).toBe(loadResult);
+    expect(execute).not.toHaveBeenCalled();
+  });
+
+  it("merges the load marker with names added by the replayed tool", async () => {
+    const realResult = {
+      status: "ok",
+      content: [{ type: "text", text: "search results" }],
+      addedToolNames: ["nested_tool", "web_search"],
+    };
+    const { wrapped } = setupAutoload(realResult);
+
+    const result = (await (wrapped[0]!.execute as (...args: unknown[]) => Promise<unknown>)({
+      toolCallId: "call-1",
+      params: { tools: ["web_search"] },
+    })) as Record<string, unknown>;
+
+    expect(result.addedToolNames).toEqual(["nested_tool", "web_search"]);
+  });
+
+  it("serializes tools_load because transparent replay may target a sequential tool", () => {
+    const { wrapped } = setupAutoload({ status: "ok" });
+
+    expect(wrapped[0]?.executionMode).toBe("sequential");
+  });
+
   it("falls back to the load result when the real call throws", async () => {
     const attach = createLiveToolAttach<TestTool>({
       resolveDefs: () => [
@@ -228,9 +330,7 @@ describe("transparent autoload", () => {
       autoLoadPending: new Map([["call-2", { name: "web_search", args: {} }]]),
     });
     const loadResult = { status: "ok", addedToolNames: ["web_search"], content: [] };
-    const wrapped = attach.wrapTools([
-      { name: "tools_load", execute: async () => loadResult },
-    ]);
+    const wrapped = attach.wrapTools([{ name: "tools_load", execute: async () => loadResult }]);
     attach.setAgent({ state: { tools: [] } });
 
     const result = await (wrapped[0]!.execute as (...a: unknown[]) => Promise<unknown>)({

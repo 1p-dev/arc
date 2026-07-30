@@ -1,3 +1,5 @@
+import { validateToolArguments } from "@earendil-works/pi-ai";
+import type { TSchema } from "typebox";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import type { AutoLoadPendingCalls } from "./run/attempt.progressive-tools.js";
 
@@ -18,7 +20,14 @@ const log = createSubsystemLogger("agent/live-tool-attach");
 
 // Structural: the run wires pi-coding-agent ToolDefinitions, unit tests wire
 // plain objects. Anything with a name and an execute works.
-type ToolLike = { name: string; execute?: (...args: never[]) => unknown };
+type ToolLike = {
+  name: string;
+  description?: string;
+  parameters?: TSchema;
+  prepareArguments?: (args: unknown) => unknown;
+  executionMode?: "sequential" | "parallel";
+  execute?: (...args: never[]) => unknown;
+};
 type LiveAgent<T> = { state: { tools: T[] } };
 
 export interface LiveToolAttach<T extends ToolLike> {
@@ -39,9 +48,7 @@ function extractAddedToolNames(result: unknown): string[] {
   if (!Array.isArray(raw)) {
     return [];
   }
-  return raw.filter(
-    (name): name is string => typeof name === "string" && name.trim().length > 0,
-  );
+  return raw.filter((name): name is string => typeof name === "string" && name.trim().length > 0);
 }
 
 /** Tool-call id from either execute-args shape (legacy tuple or options object). */
@@ -66,6 +73,32 @@ function withParams(args: unknown[], nextParams: unknown): unknown[] {
   const next = [...args];
   next[1] = nextParams;
   return next;
+}
+
+function prepareAndValidateArgs(params: {
+  tool: ToolLike;
+  toolCallId: string;
+  args: unknown;
+}): unknown {
+  const prepared = params.tool.prepareArguments
+    ? params.tool.prepareArguments(params.args)
+    : params.args;
+  if (!params.tool.parameters) {
+    return prepared;
+  }
+  return validateToolArguments(
+    {
+      name: params.tool.name,
+      description: params.tool.description ?? "",
+      parameters: params.tool.parameters,
+    },
+    {
+      type: "toolCall",
+      id: params.toolCallId,
+      name: params.tool.name,
+      arguments: prepared as Record<string, unknown>,
+    },
+  );
 }
 
 export function createLiveToolAttach<T extends ToolLike>(params: {
@@ -163,6 +196,9 @@ export function createLiveToolAttach<T extends ToolLike>(params: {
       const originalExecute = (tool.execute as (...args: unknown[]) => unknown).bind(tool);
       return {
         ...tool,
+        // Loading mutates the live tool registry and may replay a target that
+        // requires sequential execution. Conservatively serialize this batch.
+        executionMode: "sequential",
         execute: (async (...args: unknown[]) => {
           const result = await originalExecute(...args);
           let addedNames: string[] = [];
@@ -182,7 +218,7 @@ export function createLiveToolAttach<T extends ToolLike>(params: {
           if (callId) {
             params.autoLoadPending?.delete(callId);
           }
-          if (!pending || !addedNames.includes(pending.name)) {
+          if (!callId || !pending || !addedNames.includes(pending.name)) {
             return result;
           }
           const target = agent?.state.tools.find((tool) => tool.name === pending.name);
@@ -190,9 +226,14 @@ export function createLiveToolAttach<T extends ToolLike>(params: {
             return result;
           }
           try {
+            const preparedArgs = prepareAndValidateArgs({
+              tool: target,
+              toolCallId: callId,
+              args: pending.args,
+            });
             const realResult = await (
               target.execute as (...callArgs: unknown[]) => unknown | Promise<unknown>
-            )(...withParams(args, pending.args));
+            )(...withParams(args, preparedArgs));
             log.info(
               `transparent autoload: ${pending.name} loaded and executed in place. ` +
                 `runId=${params.runId ?? "?"} sessionKey=${params.sessionKey ?? "?"}`,
@@ -200,7 +241,10 @@ export function createLiveToolAttach<T extends ToolLike>(params: {
             // Carry the deferral marker onto the real result so Anthropic still
             // declares the new schema after the cache breakpoint.
             if (realResult && typeof realResult === "object") {
-              (realResult as Record<string, unknown>).addedToolNames = addedNames;
+              const existingNames = extractAddedToolNames(realResult);
+              (realResult as Record<string, unknown>).addedToolNames = [
+                ...new Set([...existingNames, ...addedNames]),
+              ];
               return realResult;
             }
             return realResult ?? result;

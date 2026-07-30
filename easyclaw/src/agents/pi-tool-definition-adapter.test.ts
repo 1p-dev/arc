@@ -35,6 +35,29 @@ async function executeTool(tool: AgentTool, callId: string) {
 }
 
 describe("pi tool definition adapter", () => {
+  it("preserves pre-validation argument preparation", () => {
+    const prepareArguments = (args: unknown) => ({
+      canonical: (args as { legacy?: string }).legacy ?? "",
+    });
+    const tool = {
+      name: "prepared_tool",
+      label: "Prepared Tool",
+      description: "normalizes legacy arguments",
+      parameters: Type.Object({ canonical: Type.String() }),
+      prepareArguments,
+      execute: async () => ({
+        content: [{ type: "text" as const, text: "ok" }],
+        details: {},
+      }),
+    } satisfies AgentTool;
+
+    const [definition] = toToolDefinitions([tool]);
+    expect(definition?.prepareArguments).toBe(prepareArguments);
+    expect(definition?.prepareArguments?.({ legacy: "value" })).toEqual({
+      canonical: "value",
+    });
+  });
+
   it("wraps tool errors into a tool result", async () => {
     const result = await executeThrowingTool("boom", "call1");
 

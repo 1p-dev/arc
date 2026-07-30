@@ -56,6 +56,28 @@ describe("process tool supervisor cancellation", () => {
     resetProcessRegistryForTests();
   });
 
+  it("advertises every supported process action", () => {
+    const processTool = createTestProcessTool();
+    const actionSchema = processTool.parameters.properties.action as {
+      enum: string[];
+    };
+
+    expect(actionSchema.enum).toEqual([
+      "list",
+      "poll",
+      "log",
+      "write",
+      "send-keys",
+      "submit",
+      "paste",
+      "kill",
+      "clear",
+      "remove",
+    ]);
+    expect(processTool.description).toContain("clear");
+    expect(processTool.description).toContain("remove");
+  });
+
   it("routes kill through supervisor when run is managed", async () => {
     let state = "running";
     supervisorMock.getRecord.mockImplementation(() => ({ runId: "sess", state }));

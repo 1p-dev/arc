@@ -13,6 +13,7 @@ import { extractCronJobIdFromSessionKey } from "../routing/session-key.js";
 import type { ProcessSession } from "./bash-process-registry.js";
 import type { ExecToolDetails } from "./bash-tools.exec-types.js";
 import type { BashSandboxConfig } from "./bash-tools.shared.js";
+import { optionalStringEnum } from "./schema/typebox.js";
 import { deliverSystemSessionInput } from "./session-input/system-delivery.js";
 export { applyPathPrepend, findPathKey, normalizePathPrepend } from "../infra/path-prepend.js";
 export {
@@ -100,6 +101,9 @@ export const DEFAULT_APPROVAL_TIMEOUT_MS = 120_000;
 export const DEFAULT_APPROVAL_REQUEST_TIMEOUT_MS = 130_000;
 const DEFAULT_APPROVAL_RUNNING_NOTICE_MS = 10_000;
 const APPROVAL_SLUG_LENGTH = 8;
+export const EXEC_HOST_VALUES = ["sandbox", "gateway", "node"] as const;
+export const EXEC_SECURITY_VALUES = ["deny", "allowlist", "full"] as const;
+export const EXEC_ASK_VALUES = ["off", "on-miss", "always"] as const;
 
 export const execSchema = Type.Object({
   command: Type.String({
@@ -196,21 +200,15 @@ export const execSchema = Type.Object({
       description: "Run on the host with elevated permissions (if allowed)",
     }),
   ),
-  host: Type.Optional(
-    Type.String({
-      description: "Exec host (sandbox|gateway|node).",
-    }),
-  ),
-  security: Type.Optional(
-    Type.String({
-      description: "Exec security mode (deny|allowlist|full).",
-    }),
-  ),
-  ask: Type.Optional(
-    Type.String({
-      description: "Exec ask mode (off|on-miss|always).",
-    }),
-  ),
+  host: optionalStringEnum(EXEC_HOST_VALUES, {
+    description: "Exec host (sandbox|gateway|node).",
+  }),
+  security: optionalStringEnum(EXEC_SECURITY_VALUES, {
+    description: "Exec security mode (deny|allowlist|full).",
+  }),
+  ask: optionalStringEnum(EXEC_ASK_VALUES, {
+    description: "Exec ask mode (off|on-miss|always).",
+  }),
   node: Type.Optional(
     Type.String({
       description: "Node id/name for host=node.",

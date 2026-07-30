@@ -17,6 +17,7 @@ import {
   getAgentWorkspaceIdSync,
   workspaceGetDefault,
 } from "./workspace-manager.js";
+import { toolErrorResult } from "./tool-result.js";
 
 const DEFAULT_TIMEOUT_MS = 2000;
 const DEFAULT_FTS5_LIMIT = 5;
@@ -63,13 +64,21 @@ export function createFilesSearchTool(agentId: string, workspaceDir?: string) {
       const p = params as FilesSearchParams;
       const keywords = (p.keywords ?? p.query ?? "").trim();
       if (!keywords) {
-        return "files_search: error | keywords required";
+        return toolErrorResult(
+          "missing_keywords",
+          "keywords required",
+          "files_search: error | keywords required",
+        );
       }
       try {
         return await runSearch(agentId, keywords, workspaceDir, p);
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
-        return `files_search: error | ${msg}`;
+        return toolErrorResult(
+          "search_failed",
+          msg,
+          `files_search: error | ${msg}`,
+        );
       }
     },
   };

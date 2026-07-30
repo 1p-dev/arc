@@ -46,18 +46,11 @@ import {
   type WorkspaceAccessRequirement,
   type WorkspaceCallerContext,
 } from "../workspace-access.js";
+import { jsonToolResult as ok, toolErrorResult as err } from "./tool-result.js";
 
 // ---------------------------------------------------------------------------
 // Shared helpers (same ok/err result convention as workspace-files.ts)
 // ---------------------------------------------------------------------------
-
-function ok(data: unknown) {
-  return { content: [{ type: "text" as const, text: JSON.stringify(data, null, 2) }] };
-}
-
-function err(code: string, message: string) {
-  return { content: [{ type: "text" as const, text: JSON.stringify({ error: code, message }) }] };
-}
 
 /** Resolve a workspace by id or slug; omitted means the default workspace. */
 async function resolveWorkspace(

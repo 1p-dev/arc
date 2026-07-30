@@ -3,6 +3,7 @@ import {
   buildLoadableToolNameSet,
   rewriteUnloadedToolCallRecordToToolsLoad,
   rewriteUnloadedToolCallsToToolsLoad,
+  wrapStreamFnAutoLoadUnloadedToolCalls,
 } from "./attempt.progressive-tools.js";
 
 describe("progressive tool auto-load rewrite", () => {
@@ -92,6 +93,113 @@ describe("progressive tool auto-load rewrite", () => {
       arguments: { tools: ["web_search"] },
       input: { tools: ["web_search"] },
       args: { tools: ["web_search"] },
+    });
+  });
+
+  it("refreshes replay arguments from a completed call without storing the synthetic load request", () => {
+    const autoLoadByToolCallId = new Map<string, string>();
+    const autoLoadPending = new Map<string, { name: string; args: unknown }>();
+    const params = {
+      allowedToolNames: new Set(["tools_load"]),
+      loadableToolNames: new Set(["web_search"]),
+      autoLoadByToolCallId,
+      autoLoadPending,
+    };
+
+    expect(
+      rewriteUnloadedToolCallRecordToToolsLoad(
+        {
+          type: "toolCall",
+          id: "toolu_1",
+          name: "web_search",
+          arguments: {},
+        },
+        params,
+      ),
+    ).toBe(true);
+    expect(
+      rewriteUnloadedToolCallRecordToToolsLoad(
+        {
+          type: "toolCall",
+          id: "toolu_1",
+          name: "tools_load",
+          arguments: { query: "Malta" },
+        },
+        params,
+      ),
+    ).toBe(true);
+    expect(autoLoadPending.get("toolu_1")).toEqual({
+      name: "web_search",
+      args: { query: "Malta" },
+    });
+
+    rewriteUnloadedToolCallRecordToToolsLoad(
+      {
+        type: "toolCall",
+        id: "toolu_1",
+        name: "tools_load",
+        arguments: { tools: ["web_search"] },
+      },
+      params,
+    );
+    expect(autoLoadPending.get("toolu_1")?.args).toEqual({ query: "Malta" });
+  });
+
+  it("waits for toolcall_end before capturing arguments from a streamed call", async () => {
+    const partialCall = {
+      type: "toolCall",
+      id: "toolu_1",
+      name: "web_search",
+      arguments: {},
+    };
+    const completedCall = {
+      type: "toolCall",
+      id: "toolu_1",
+      name: "web_search",
+      arguments: { query: "Malta" },
+    };
+    const finalMessage = { role: "assistant", content: [completedCall] };
+    const stream = {
+      async result() {
+        return finalMessage;
+      },
+      [Symbol.asyncIterator]() {
+        return (async function* () {
+          yield {
+            type: "toolcall_delta",
+            partial: { role: "assistant", content: [partialCall] },
+          };
+          yield {
+            type: "toolcall_end",
+            toolCall: completedCall,
+            message: finalMessage,
+          };
+        })();
+      },
+    };
+    const autoLoadPending = new Map<string, { name: string; args: unknown }>();
+    const wrapped = wrapStreamFnAutoLoadUnloadedToolCalls((() => stream) as never, {
+      allowedToolNames: new Set(["tools_load"]),
+      loadableToolNames: new Set(["web_search"]),
+      autoLoadPending,
+    });
+    const wrappedStream = await wrapped({} as never, {} as never, {} as never);
+    const events: unknown[] = [];
+
+    for await (const event of wrappedStream) {
+      events.push(event);
+      if (events.length === 1) {
+        expect(partialCall.name).toBe("web_search");
+        expect(autoLoadPending.size).toBe(0);
+      }
+    }
+    await wrappedStream.result();
+
+    expect(completedCall.name).toBe("tools_load");
+    expect(completedCall.arguments).toEqual({ tools: ["web_search"] });
+    expect(autoLoadPending.get("toolu_1")).toEqual({
+      name: "web_search",
+      args: { query: "Malta" },
     });
   });
 

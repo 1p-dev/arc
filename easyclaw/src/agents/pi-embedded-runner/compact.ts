@@ -83,6 +83,7 @@ import {
   type DiscoveredModelRegistry,
 } from "../pi-model-discovery.js";
 import { createPreparedEmbeddedPiSettingsManager } from "../pi-project-settings.js";
+import { installToolResultErrorAlignment } from "../pi-tool-result-error.js";
 import { createOpenClawCodingTools } from "../pi-tools.js";
 import { ensureRuntimePluginsLoaded } from "../runtime-plugins.js";
 import { resolveSandboxContext } from "../sandbox.js";
@@ -1127,6 +1128,7 @@ export async function compactEmbeddedPiSessionDirect(
         settingsManager,
         resourceLoader,
       });
+      installToolResultErrorAlignment(session.agent);
       // pi 0.82: per-call api keys reach a custom streamFunction only through
       // the agent's getApiKey callback; wire it to the credential store the
       // runtime keys are injected into.

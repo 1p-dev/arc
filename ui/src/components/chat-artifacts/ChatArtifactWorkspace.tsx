@@ -32,6 +32,7 @@ import { Tabs, TabsContent } from "@/components/ui/tabs";
 import type { ImperativePanelHandle } from "react-resizable-panels";
 import ArtifactPane from "./ArtifactPane";
 import { parseArtifacts } from "./parseArtifacts";
+import { resolveToolInvocationPayload } from "./tool-result-payload";
 import {
   artifactReducer,
   createBlankArtifact,
@@ -160,31 +161,6 @@ function toArtifactUpsert(
 function clipContent(input: string, max = 4000): string {
   if (input.length <= max) return input;
   return `${input.slice(0, max)}\n...[truncated]`;
-}
-
-interface PreviewUrlResult {
-  url?: string;
-  cacheBust?: boolean;
-  embeddable?: boolean;
-  blockReason?: string;
-  blockHeader?: string;
-}
-
-// Plugin tool results arrive as `{ content: [{ type: "text", text: "<json>" }] }`
-// (EasyClaw shape). Pull the structured preview_url payload out of that envelope
-// so the UI can see the gateway's embeddability verdict.
-function parsePreviewUrlResult(result: unknown): PreviewUrlResult | null {
-  if (!result || typeof result !== "object") return null;
-  const envelope = result as { content?: Array<{ type?: string; text?: string }> };
-  const text = envelope.content?.find((c) => c?.type === "text")?.text;
-  if (!text) return null;
-  try {
-    const parsed = JSON.parse(text);
-    if (parsed && typeof parsed === "object") return parsed as PreviewUrlResult;
-  } catch {
-    /* not JSON — ignore */
-  }
-  return null;
 }
 
 function shouldIncludeArtifactContent(userText: string): boolean {
@@ -844,19 +820,21 @@ function ChatArtifactWorkspaceView({
 
     // preview_url: open a URL in the iframe preview pane
     if (info.toolName === "preview_url") {
-      const parsed = parsePreviewUrlResult(info.result);
-      // args.url is the normal source, but a completion observed without its
-      // "start" event (resumed/post-yield run) carries no args -- the gateway
-      // only sends args on "start". The result always carries the resolved
-      // url, so fall back to it; without this, a re-preview into an already-open
-      // pane silently never switched surfaces (it stayed on the prior mount).
-      const url = parsed?.url ?? (typeof info.args?.url === "string" ? info.args.url : undefined);
+      // Result-only completions occur after resumed/post-yield runs. Merge the
+      // result payload with start args so every consumer field remains usable.
+      const payload = resolveToolInvocationPayload(info.result, info.args);
+      const url = typeof payload.url === "string" ? payload.url : undefined;
       if (!url) return;
-      const mode = (info.args?.mode as "standard" | "wide") || undefined;
-      const workspaceId = typeof info.args?.workspaceId === "string" ? info.args.workspaceId : null;
-      const cacheBust = info.args?.cacheBust === true || parsed?.cacheBust === true;
-      const block = parsed && parsed.embeddable === false && parsed.blockReason
-        ? { reason: parsed.blockReason, header: parsed.blockHeader }
+      const mode = payload.mode === "standard" || payload.mode === "wide"
+        ? payload.mode
+        : undefined;
+      const workspaceId = typeof payload.workspaceId === "string" ? payload.workspaceId : null;
+      const cacheBust = payload.cacheBust === true;
+      const block = payload.embeddable === false && typeof payload.blockReason === "string"
+        ? {
+            reason: payload.blockReason,
+            header: typeof payload.blockHeader === "string" ? payload.blockHeader : undefined,
+          }
         : null;
       openUrlPreview(url, mode, block, workspaceId, cacheBust);
       deferExpandRef.current = !isMobile;
@@ -866,18 +844,19 @@ function ChatArtifactWorkspaceView({
 
     // panel_command: LLM-originated UI command for the right panel
     if (info.toolName === "panel_command") {
-      const command = info.args?.command as string | undefined;
+      const payload = resolveToolInvocationPayload(info.result, info.args);
+      const command = payload.command as string | undefined;
       if (!command) return;
-      const stepName = info.args?.stepName as string | undefined;
-      const workspaceId = info.args?.workspaceId as string | undefined;
-      const path = info.args?.path as string | undefined;
-      const flowName = info.args?.flowName as string | undefined;
-      const templateId = info.args?.templateId as string | undefined;
-      const query = info.args?.query as string | undefined;
-      const domains = info.args?.domains as string[] | undefined;
-      const templateIds = info.args?.templateIds as string[] | undefined;
-      const providerId = info.args?.providerId as string | undefined;
-      const panelTool = info.args?.tool as string | undefined;
+      const stepName = payload.stepName as string | undefined;
+      const workspaceId = payload.workspaceId as string | undefined;
+      const path = payload.path as string | undefined;
+      const flowName = payload.flowName as string | undefined;
+      const templateId = payload.templateId as string | undefined;
+      const query = payload.query as string | undefined;
+      const domains = payload.domains as string[] | undefined;
+      const templateIds = payload.templateIds as string[] | undefined;
+      const providerId = payload.providerId as string | undefined;
+      const panelTool = payload.tool as string | undefined;
 
       switch (command) {
         case "flowdown.focus_step":

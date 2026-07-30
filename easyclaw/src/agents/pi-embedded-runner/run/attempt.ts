@@ -89,6 +89,7 @@ import {
 import { createPreparedEmbeddedPiSettingsManager } from "../../pi-project-settings.js";
 import { applyPiAutoCompactionGuard } from "../../pi-settings.js";
 import { toClientToolDefinitions } from "../../pi-tool-definition-adapter.js";
+import { installToolResultErrorAlignment } from "../../pi-tool-result-error.js";
 import { createOpenClawCodingTools, resolveToolLoopDetectionConfig } from "../../pi-tools.js";
 import { resolveSandboxContext } from "../../sandbox.js";
 import { resolveSandboxRuntimeStatus } from "../../sandbox/runtime-status.js";
@@ -1559,7 +1560,7 @@ function wrapStreamDecodeXaiToolCallArguments(
   return stream;
 }
 
-function wrapStreamFnDecodeXaiToolCallArguments(baseFn: StreamFn): StreamFn {
+export function wrapStreamFnDecodeXaiToolCallArguments(baseFn: StreamFn): StreamFn {
   return (model, context, options) => {
     const maybeStream = baseFn(model, context, options);
     if (maybeStream && typeof maybeStream === "object" && "then" in maybeStream) {
@@ -2543,6 +2544,7 @@ export async function runEmbeddedAttempt(
         throw new Error("Embedded agent session missing");
       }
       liveToolAttach.setAgent(session.agent);
+      installToolResultErrorAlignment(session.agent);
       // pi 0.82: per-call api keys reach a custom streamFunction only through
       // the agent's getApiKey callback; wire it to the credential store that
       // run.ts injects runtime keys into.
@@ -2867,32 +2869,6 @@ export async function runEmbeddedAttempt(
         return innerStreamFn(model, context, options);
       };
 
-      // Progressive-disclosure guard: if the model calls a permitted but not
-      // currently loaded tool, convert that call into tools_load. Persisting the
-      // original disallowed call would drop its tool_use block but keep the
-      // tool_result, orphaning Anthropic history on the next turn.
-      const autoLoadRewriteLogged = new Set<string>();
-      if (allowedToolNames.has("tools_load") && loadableToolNames.size > 0) {
-        activeSession.agent.streamFunction = wrapStreamFnAutoLoadUnloadedToolCalls(
-          activeSession.agent.streamFunction,
-          {
-            allowedToolNames,
-            loadableToolNames,
-            autoLoadPending,
-            onRewrite: (toolName) => {
-              if (autoLoadRewriteLogged.has(toolName)) {
-                return;
-              }
-              autoLoadRewriteLogged.add(toolName);
-              log.warn(
-                `progressive tools: rewriting unloaded tool call to tools_load ` +
-                  `runId=${params.runId} sessionKey=${params.sessionKey} tool=${toolName}`,
-              );
-            },
-          },
-        );
-      }
-
       // Some models emit tool names with surrounding whitespace (e.g. " read ").
       // pi-agent-core dispatches tool calls with exact string matching, so normalize
       // names on the live response stream before tool execution.
@@ -2918,6 +2894,32 @@ export async function runEmbeddedAttempt(
       if (resolveToolCallArgumentsEncoding(params.model) === "html-entities") {
         activeSession.agent.streamFunction = wrapStreamFnDecodeXaiToolCallArguments(
           activeSession.agent.streamFunction,
+        );
+      }
+
+      // Progressive-disclosure guard: if the model calls a permitted but not
+      // currently loaded tool, convert that call into tools_load. This must wrap
+      // the response normalizers above so it captures canonical names and repaired
+      // arguments, then performs the final rewrite seen by pi-agent-core.
+      const autoLoadRewriteLogged = new Set<string>();
+      if (allowedToolNames.has("tools_load") && loadableToolNames.size > 0) {
+        activeSession.agent.streamFunction = wrapStreamFnAutoLoadUnloadedToolCalls(
+          activeSession.agent.streamFunction,
+          {
+            allowedToolNames,
+            loadableToolNames,
+            autoLoadPending,
+            onRewrite: (toolName) => {
+              if (autoLoadRewriteLogged.has(toolName)) {
+                return;
+              }
+              autoLoadRewriteLogged.add(toolName);
+              log.warn(
+                `progressive tools: rewriting unloaded tool call to tools_load ` +
+                  `runId=${params.runId} sessionKey=${params.sessionKey} tool=${toolName}`,
+              );
+            },
+          },
         );
       }
 
