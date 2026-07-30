@@ -52,26 +52,40 @@ describe("agent protected path policy", () => {
     });
   }
 
-  it("allows a narrow workspace capability nested under gateway state", async () => {
+  it("allows ordinary state files, named workspaces, agent workspaces, and temp paths", async () => {
     const policy = createPolicy();
-    const target = path.join(workspaceDir, "nested", "allowed.txt");
+    const targets = [
+      path.join(workspaceDir, "nested", "allowed.txt"),
+      path.join(stateDir, "cache", "notes.txt"),
+      path.join(stateDir, "workspaces", "coordinator", "AGENTS.md"),
+      path.join(stateDir, "agents", "coordinator", "workspace", "AGENTS.md"),
+      path.join(stateDir, "agents", "worker", "workspace", "output.txt"),
+      path.join(externalDir, "tmp", "scratch.txt"),
+    ];
 
-    await policy.writeFile({
-      path: target,
-      operation: "write",
-      data: "allowed",
-      mkdir: true,
-    });
+    for (const target of targets) {
+      await policy.writeFile({
+        path: target,
+        operation: "write",
+        data: "allowed",
+        mkdir: true,
+      });
 
-    await expect(policy.readFile({ path: target, operation: "read" })).resolves.toEqual(
-      Buffer.from("allowed"),
-    );
+      await expect(policy.readFile({ path: target, operation: "read" })).resolves.toEqual(
+        Buffer.from("allowed"),
+      );
+    }
   });
 
   it.each([
     ["gateway config", () => path.join(stateDir, "openclaw.json")],
     ["vault database", () => path.join(stateDir, "vault.db")],
     ["provider store", () => path.join(stateDir, "providers.db")],
+    ["session store", () => path.join(stateDir, "sessions.db")],
+    ["gateway data store", () => path.join(stateDir, "easy.db")],
+    ["model routing store", () => path.join(stateDir, "routing.db")],
+    ["team chat store", () => path.join(stateDir, "team-chat.db")],
+    ["orchestration store", () => path.join(stateDir, "jobs", "orchestration.db")],
     ["vault keyring", () => path.join(stateDir, "vault-keys", "keyring.json")],
     ["OAuth store", () => path.join(externalDir, "oauth", "oauth.json")],
     ["explicit config", () => path.join(externalDir, "gateway.json")],
@@ -90,30 +104,40 @@ describe("agent protected path policy", () => {
     await expect(fs.stat(target)).rejects.toMatchObject({ code: "ENOENT" });
   });
 
-  it("does not let a broad capability carve out the state root or credential subtrees", async () => {
+  it("keeps credentials and agent runtime stores protected without blocking workspaces", async () => {
     const broadPolicy = createPolicy([stateDir]);
     const credentialCapabilityPolicy = createPolicy([
       path.join(stateDir, "credentials", "inbound"),
     ]);
-    const agentStoreCapabilityPolicy = createPolicy([
-      path.join(stateDir, "agents", "main", "workspace"),
-    ]);
+    const agentStoreCapabilityPolicy = createPolicy([path.join(stateDir, "agents", "main")]);
 
     await expect(
       broadPolicy.assertPath({ path: path.join(stateDir, "notes.txt"), operation: "write" }),
-    ).rejects.toBeInstanceOf(AgentProtectedPathError);
+    ).resolves.toMatchObject({ exists: false });
     await expect(
       credentialCapabilityPolicy.assertPath({
         path: path.join(stateDir, "credentials", "inbound", "secret.txt"),
         operation: "source",
       }),
     ).rejects.toBeInstanceOf(AgentProtectedPathError);
+    for (const target of [
+      path.join(stateDir, "agents", "main", "agent.json"),
+      path.join(stateDir, "agents", "main", "agent", "auth-profiles.json"),
+      path.join(stateDir, "agents", "main", "sessions", "session.jsonl"),
+    ]) {
+      await expect(
+        agentStoreCapabilityPolicy.assertPath({
+          path: target,
+          operation: "read",
+        }),
+      ).rejects.toBeInstanceOf(AgentProtectedPathError);
+    }
     await expect(
       agentStoreCapabilityPolicy.assertPath({
-        path: path.join(stateDir, "agents", "main", "workspace", "auth-profiles.json"),
-        operation: "read",
+        path: path.join(stateDir, "agents", "worker", "workspace", "AGENTS.md"),
+        operation: "write",
       }),
-    ).rejects.toBeInstanceOf(AgentProtectedPathError);
+    ).resolves.toMatchObject({ exists: false });
   });
 
   it.runIf(process.platform !== "win32")(
@@ -136,6 +160,30 @@ describe("agent protected path policy", () => {
       await expect(fs.stat(path.join(credentialDir, "new-secret.txt"))).rejects.toMatchObject({
         code: "ENOENT",
       });
+    },
+  );
+
+  it.runIf(process.platform !== "win32")(
+    "does not let an agent workspace symlink reach a protected runtime sibling",
+    async () => {
+      const policy = createPolicy();
+      const agentRoot = path.join(stateDir, "agents", "coordinator");
+      const agentWorkspace = path.join(agentRoot, "workspace");
+      const sessionsDir = path.join(agentRoot, "sessions");
+      const alias = path.join(agentWorkspace, "session-alias");
+      await Promise.all([
+        fs.mkdir(agentWorkspace, { recursive: true }),
+        fs.mkdir(sessionsDir, { recursive: true }),
+      ]);
+      await fs.writeFile(path.join(sessionsDir, "private.jsonl"), "private");
+      await fs.symlink(sessionsDir, alias);
+
+      await expect(
+        policy.readFile({
+          path: path.join(alias, "private.jsonl"),
+          operation: "read",
+        }),
+      ).rejects.toBeInstanceOf(AgentProtectedPathError);
     },
   );
 

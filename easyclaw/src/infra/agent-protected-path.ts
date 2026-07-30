@@ -76,6 +76,7 @@ export type PreparedAgentParent = {
 type InternalProtectedPathSpec = Required<Pick<AgentProtectedPathSpec, "path" | "kind">> & {
   label: string;
   allowCapabilityDescendants: boolean;
+  allowAgentWorkspaceDescendants: boolean;
 };
 
 type ResolvedPathSpec = InternalProtectedPathSpec & {
@@ -113,6 +114,7 @@ function sqlitePathSpecs(filePath: string, label: string): InternalProtectedPath
     kind: "file",
     label,
     allowCapabilityDescendants: false,
+    allowAgentWorkspaceDescendants: false,
   }));
 }
 
@@ -122,19 +124,24 @@ function exactPathSpec(filePath: string, label: string): InternalProtectedPathSp
     kind: "file",
     label,
     allowCapabilityDescendants: false,
+    allowAgentWorkspaceDescendants: false,
   };
 }
 
 function treePathSpec(
   treePath: string,
   label: string,
-  allowCapabilityDescendants = false,
+  options: {
+    allowCapabilityDescendants?: boolean;
+    allowAgentWorkspaceDescendants?: boolean;
+  } = {},
 ): InternalProtectedPathSpec {
   return {
     path: treePath,
     kind: "tree",
     label,
-    allowCapabilityDescendants,
+    allowCapabilityDescendants: options.allowCapabilityDescendants ?? false,
+    allowAgentWorkspaceDescendants: options.allowAgentWorkspaceDescendants ?? false,
   };
 }
 
@@ -169,6 +176,14 @@ function pathMatchesSpec(targetPath: string, specPath: string, kind: "file" | "t
   return kind === "tree" ? isPathInside(specPath, targetPath) : samePath(specPath, targetPath);
 }
 
+function isAgentWorkspaceDescendant(agentRoot: string, targetPath: string): boolean {
+  if (!isStrictDescendant(agentRoot, targetPath)) {
+    return false;
+  }
+  const segments = path.relative(agentRoot, targetPath).split(path.sep);
+  return segments.length >= 2 && segments[0].length > 0 && segments[1] === "workspace";
+}
+
 async function canonicalizeAbsolutePath(absolutePath: string): Promise<{
   canonicalPath: string;
   exists: boolean;
@@ -198,7 +213,9 @@ function buildDefaultProtectedPathSpecs(params: {
   const configPaths = new Set([
     resolveCanonicalConfigPath(params.env, stateDir),
     resolveConfigPath(params.env, stateDir, params.homedir),
-    ...resolveDefaultConfigCandidates(params.env, params.homedir),
+    ...resolveDefaultConfigCandidates(params.env, params.homedir, {
+      includeFallbacksWhenExplicit: true,
+    }),
   ]);
   const credentialLayout = resolveCredentialLayout({
     env: params.env,
@@ -212,14 +229,25 @@ function buildDefaultProtectedPathSpecs(params: {
     : path.join(stateDir, "vault-keys", "keyring.json");
 
   return [
-    treePathSpec(stateDir, "gateway state", true),
-    treePathSpec(path.join(stateDir, "agents"), "agent auth and runtime stores"),
+    treePathSpec(path.join(stateDir, "agents"), "agent auth and runtime stores", {
+      allowAgentWorkspaceDescendants: true,
+    }),
     treePathSpec(path.join(stateDir, "vault-keys"), "vault key material"),
     treePathSpec(path.join(stateDir, "identity"), "gateway identity store"),
     treePathSpec(path.join(stateDir, "config-backups"), "gateway config backups"),
+    treePathSpec(path.join(stateDir, "matrix", "crypto"), "Matrix crypto store"),
     treePathSpec(DEFAULT_BROKER_RUNTIME_DIR, "vault broker control and data paths"),
     ...sqlitePathSpecs(path.join(stateDir, "vault.db"), "vault database"),
     ...sqlitePathSpecs(path.join(stateDir, "providers.db"), "provider store"),
+    ...sqlitePathSpecs(path.join(stateDir, "sessions.db"), "session store"),
+    ...sqlitePathSpecs(path.join(stateDir, "easy.db"), "gateway data store"),
+    ...sqlitePathSpecs(path.join(stateDir, "routing.db"), "model routing store"),
+    ...sqlitePathSpecs(path.join(stateDir, "team-chat.db"), "team chat store"),
+    ...sqlitePathSpecs(path.join(stateDir, "jobs", "orchestration.db"), "orchestration store"),
+    ...sqlitePathSpecs(
+      path.join(stateDir, "resource-monitor", "history.db"),
+      "resource history store",
+    ),
     ...[...configPaths].map((configPath) => exactPathSpec(configPath, "gateway config")),
     ...credentialLayout.allCredentialDirs.map((credentialDir) =>
       treePathSpec(credentialDir, "gateway credential store"),
@@ -266,6 +294,7 @@ export class AgentProtectedPathPolicy {
           kind: spec.kind ?? "file",
           label: spec.label ?? "registered gateway path",
           allowCapabilityDescendants: false,
+          allowAgentWorkspaceDescendants: false,
         } satisfies InternalProtectedPathSpec;
       }),
     ];
@@ -578,7 +607,7 @@ export class AgentProtectedPathPolicy {
       const lexicalBlocked = pathMatchesSpec(params.absolutePath, spec.lexicalPath, spec.kind);
       if (
         lexicalBlocked &&
-        !this.#hasCapabilityException({
+        !this.#hasProtectedPathException({
           targetPath: params.absolutePath,
           protectedPath: spec.lexicalPath,
           spec,
@@ -591,7 +620,7 @@ export class AgentProtectedPathPolicy {
       const canonicalBlocked = pathMatchesSpec(params.canonicalPath, spec.canonicalPath, spec.kind);
       if (
         canonicalBlocked &&
-        !this.#hasCapabilityException({
+        !this.#hasProtectedPathException({
           targetPath: params.canonicalPath,
           protectedPath: spec.canonicalPath,
           spec,
@@ -603,12 +632,18 @@ export class AgentProtectedPathPolicy {
     }
   }
 
-  #hasCapabilityException(params: {
+  #hasProtectedPathException(params: {
     targetPath: string;
     protectedPath: string;
     spec: ResolvedPathSpec;
     capabilities: string[];
   }): boolean {
+    if (
+      params.spec.allowAgentWorkspaceDescendants &&
+      isAgentWorkspaceDescendant(params.protectedPath, params.targetPath)
+    ) {
+      return true;
+    }
     if (!params.spec.allowCapabilityDescendants || params.spec.kind !== "tree") {
       return false;
     }
@@ -631,6 +666,7 @@ export class AgentProtectedPathPolicy {
           kind: spec.kind ?? "file",
           label: spec.label ?? "registered gateway path",
           allowCapabilityDescendants: false,
+          allowAgentWorkspaceDescendants: false,
         });
       }),
     );

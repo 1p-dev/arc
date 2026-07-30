@@ -77,7 +77,7 @@ describe("core file tools protected paths", () => {
     return found!;
   }
 
-  it("blocks read, write and edit against gateway state even when workspaceOnly is false", async () => {
+  it("blocks read, write and edit against sensitive gateway state", async () => {
     const vaultPath = path.join(stateDir, "vault.db");
     await fs.writeFile(vaultPath, "before");
 
@@ -112,6 +112,29 @@ describe("core file tools protected paths", () => {
     ).resolves.toBeDefined();
     await expect(tool("read").execute("read-allowed", { path: target })).resolves.toBeDefined();
     await expect(fs.readFile(target, "utf8")).resolves.toBe("after");
+  });
+
+  it("allows cross-agent workspaces, named workspaces, and temp paths when workspaceOnly is false", async () => {
+    const targets = [
+      path.join(stateDir, "agents", "worker", "workspace", "shared.txt"),
+      path.join(stateDir, "workspaces", "coordinator", "AGENTS.md"),
+      path.join(root, "tmp", "scratch.txt"),
+    ];
+
+    for (const target of targets) {
+      await expect(
+        tool("write").execute("write-permitted", { path: target, content: "before" }),
+      ).resolves.toBeDefined();
+      await expect(
+        tool("edit").execute("edit-permitted", {
+          path: target,
+          oldText: "before",
+          newText: "after",
+        }),
+      ).resolves.toBeDefined();
+      await expect(tool("read").execute("read-permitted", { path: target })).resolves.toBeDefined();
+      await expect(fs.readFile(target, "utf8")).resolves.toBe("after");
+    }
   });
 
   it("protects a custom agent runtime directory outside state", async () => {

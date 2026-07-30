@@ -90,6 +90,24 @@ describe("state + config path candidates", () => {
     expect(candidates).toEqual(expected);
   });
 
+  it("can include central fallback paths after an explicit config path", () => {
+    const env = {
+      OPENCLAW_CONFIG_PATH: "/custom/gateway.json",
+      OPENCLAW_STATE_DIR: "/custom/state",
+    } as NodeJS.ProcessEnv;
+
+    expect(
+      resolveDefaultConfigCandidates(env, () => "/home/test", {
+        includeFallbacksWhenExplicit: true,
+      }).slice(0, 4),
+    ).toEqual([
+      path.resolve("/custom/gateway.json"),
+      path.join(path.resolve("/custom/state"), "openclaw.json"),
+      path.join(path.resolve("/custom/state"), "clawdbot.json"),
+      path.join(path.resolve("/custom/state"), "moldbot.json"),
+    ]);
+  });
+
   it("prefers ~/.openclaw when it exists and legacy dir is missing", async () => {
     await withTempDir({ prefix: "openclaw-state-" }, async (root) => {
       const newDir = path.join(root, ".openclaw");

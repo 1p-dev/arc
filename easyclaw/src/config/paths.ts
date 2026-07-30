@@ -188,14 +188,18 @@ export const CONFIG_PATH = resolveConfigPathCandidate();
 export function resolveDefaultConfigCandidates(
   env: NodeJS.ProcessEnv = process.env,
   homedir: () => string = envHomedir(env),
+  options: { includeFallbacksWhenExplicit?: boolean } = {},
 ): string[] {
   const effectiveHomedir = () => resolveRequiredHomeDir(env, homedir);
   const explicit = env.OPENCLAW_CONFIG_PATH?.trim();
+  const candidates: string[] = [];
   if (explicit) {
-    return [resolveUserPath(explicit, env, effectiveHomedir)];
+    candidates.push(resolveUserPath(explicit, env, effectiveHomedir));
+    if (!options.includeFallbacksWhenExplicit) {
+      return candidates;
+    }
   }
 
-  const candidates: string[] = [];
   const openclawStateDir = env.OPENCLAW_STATE_DIR?.trim();
   if (openclawStateDir) {
     const resolved = resolveUserPath(openclawStateDir, env, effectiveHomedir);
