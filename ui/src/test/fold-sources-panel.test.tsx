@@ -2,6 +2,7 @@
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const state = vi.hoisted(() => ({
@@ -69,7 +70,9 @@ function renderPanel() {
   });
   return render(
     <QueryClientProvider client={queryClient}>
-      <FoldSourcesPanel project={project} />
+      <MemoryRouter>
+        <FoldSourcesPanel project={project} />
+      </MemoryRouter>
     </QueryClientProvider>,
   );
 }
@@ -210,7 +213,11 @@ describe("FoldSourcesPanel", () => {
 
     expect(await screen.findByText(source.displayName)).toBeInTheDocument();
     expect(screen.getByText("Endpoint: fold.example.com")).toBeInTheDocument();
-    expect(screen.getByText(`Fold project: ${source.foldProjectId}`)).toBeInTheDocument();
+    expect(screen.queryByText(source.foldProjectId)).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "View Fold project" })).toHaveAttribute(
+      "href",
+      `/manage/fold?project=${source.foldProjectId}`,
+    );
     expect(screen.getByText("API key saved")).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: `Edit ${source.displayName}` }));

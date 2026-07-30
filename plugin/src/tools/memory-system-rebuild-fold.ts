@@ -1,5 +1,9 @@
 import { getMemorySystem } from "../memory-systems.js";
-import { getFoldClient, type FoldProjectStats } from "./fold-client.js";
+import {
+  FoldReindexActionError,
+  reindexFoldProject,
+} from "../fold-runtime/reindex.js";
+import { getFoldClient } from "./fold-client.js";
 
 function ok(data: Record<string, unknown>) {
   return { status: "ok", ...data };
@@ -56,53 +60,11 @@ export function createMemorySystemRebuildFoldTool() {
       const client = await getFoldClient();
       if (!client) return err("fold_not_configured", "Fold is not configured or its credential is unavailable.");
 
-      let before: FoldProjectStats;
       try {
-        before = await client.getProjectStats(row.fold_project_id);
-      } catch (error) {
-        return err(
-          "fold_unavailable",
-          error instanceof Error ? error.message : String(error),
-          { fold_project_id: row.fold_project_id },
-        );
-      }
-
-      if (params.confirm_full_rebuild !== true) {
-        return err(
-          "confirmation_required",
-          `A full rebuild will reprocess ${before.total_memories} saved memories and may spend provider tokens. Ask the operator, then retry with confirm_full_rebuild:true.`,
-          {
-            fold_project_id: row.fold_project_id,
-            total_memories: before.total_memories,
-            total_vectors: before.total_vectors,
-          },
-        );
-      }
-
-      try {
-        const rebuild = await client.reindexProject(row.fold_project_id, { force: true });
-        if (rebuild.effective_force !== true) {
-          const message = rebuild.effective_force === false
-            ? `Fold returned an active normal rebuild for job ${rebuild.job_id}. Wait for it to finish, then request the full rebuild again.`
-            : `Fold did not expose the mode for job ${rebuild.job_id}. Inspect that job before retrying; do not queue another rebuild while its mode is unknown.`;
-          return err(
-            rebuild.effective_force === false
-              ? "force_reindex_not_effective"
-              : "force_reindex_unverified",
-            message,
-            {
-              fold_project_id: row.fold_project_id,
-              job_id: rebuild.job_id,
-              requested_force: true,
-              effective_force: rebuild.effective_force,
-              deduplicated: rebuild.deduplicated,
-              before: {
-                total_memories: before.total_memories,
-                total_vectors: before.total_vectors,
-              },
-            },
-          );
-        }
+        const rebuild = await reindexFoldProject(client, row.fold_project_id, {
+          force: true,
+          confirmFullReindex: params.confirm_full_rebuild === true,
+        });
         return ok({
           slug,
           fold_project_id: row.fold_project_id,
@@ -111,16 +73,28 @@ export function createMemorySystemRebuildFoldTool() {
           requested_force: true,
           effective_force: true,
           deduplicated: rebuild.deduplicated,
-          before: {
-            total_memories: before.total_memories,
-            total_vectors: before.total_vectors,
-          },
+          before: rebuild.before,
           message: rebuild.message,
         });
       } catch (error) {
+        if (error instanceof FoldReindexActionError) {
+          const before = error.details.before as
+            | { total_memories: number; total_vectors: number }
+            | undefined;
+          return err(error.code, error.message, {
+            fold_project_id: row.fold_project_id,
+            ...error.details,
+            ...(before
+              ? {
+                  total_memories: before.total_memories,
+                  total_vectors: before.total_vectors,
+                }
+              : {}),
+          });
+        }
         return err(
-          "fold_rebuild_failed",
-          error instanceof Error ? error.message : String(error),
+          "fold_unavailable",
+          "Fold could not start the full re-index.",
           { fold_project_id: row.fold_project_id },
         );
       }

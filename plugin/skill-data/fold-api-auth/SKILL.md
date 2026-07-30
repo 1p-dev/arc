@@ -1,7 +1,7 @@
 ---
 name: fold-api-auth
 parent: fold-api
-description: "Authenticate against a Fold instance without placing its bearer token in model context: find the vault item, use its immutable command reference, route token creation to a trusted surface, and distinguish 401 from 403."
+description: "Authenticate against Fold without placing its bearer token in model context. Covers vault references, token scope intersected with current user authority, fail-closed scope handling, and the meaning of 401, 403 and 404."
 metadata:
   openclaw:
     emoji: "🔑"
@@ -13,6 +13,8 @@ disable-model-invocation: true
 # Fold API: authentication
 
 Every protected route needs a Fold bearer credential. The agent sees only metadata and immutable references; `easy-vault` replaces an authorised command reference when it starts the child. A token's public prefix may appear in listings, but its secret half stays outside model context.
+
+Effective project access is the intersection of the API token's scope and the owning user's current authority. A token never preserves access the user has since lost, and administrator status does not bypass the token's project scope. Malformed scopes fail closed. When an explicit bearer token is present, Fold does not combine it with a browser session identity.
 
 ## Find the existing authority
 
@@ -36,9 +38,10 @@ Token creation returns new secret material once, so a model-visible command resp
 
 Give every machine its own named token. When a machine is decommissioned, revoke by id, don't rotate everything.
 
-## 401 vs 403, because they mean different things
+## 401, 403 and 404
 
-- **401 Unauthorized** -- the stored credential is missing, malformed, expired or revoked. Verify the item against `/auth/me`; main or the operator replaces it through a trusted surface when needed.
-- **403 Forbidden** -- the token is *valid* but the user behind it lacks access to **this project** (or lacks admin for an admin-only route like provider config). The fix is access, not a new token: the operator must grant this user/group membership on the project, or you must target a project you can see.
+- **401 Unauthorized** means the credential is missing, malformed, expired or revoked. Verify the vault item against `/auth/me`; the operator replaces it through a trusted surface when needed.
+- **403 Forbidden** means the caller can read the item but cannot perform this mutation, for example a viewer trying to pause indexing, or lacks the role required for an administrator-only route.
+- **404 Not Found** means the item is absent, outside the token's scope, or outside the user's current read authority. Fold deliberately does not reveal which case applies.
 
-Don't respond to a 403 by requesting another credential; it will have the same access. Surface it: "the Fold connection works but isn't allowed on project X".
+Do not ask for a broader credential as the first response. Confirm the intended item and let the operator adjust the user's project role or issue a correctly scoped token through the trusted management surface.

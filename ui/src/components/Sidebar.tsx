@@ -3082,6 +3082,7 @@ const devNavItems: NavItem[] = [
 // Always-on items under the Advanced menu (not gated by dev-mode); the dev and
 // development arrays below append to it when their gates are on.
 const advancedNavItems: NavItem[] = [
+  { to: "/manage/fold", label: "Fold", icon: Brain },
   { to: "/manage/endpoints", label: "LLM Endpoints", icon: KeyRound },
 ];
 

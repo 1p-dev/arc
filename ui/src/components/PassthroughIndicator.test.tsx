@@ -1,5 +1,5 @@
 import { fireEvent, render, screen } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { PassthroughIndicatorView } from "./PassthroughIndicator";
 import {
@@ -61,8 +61,10 @@ describe("passthrough indicator", () => {
   });
 
   it("renders after a horizontal divider and expands the original usage detail", () => {
+    const onOpenFold = vi.fn();
     render(
       <PassthroughIndicatorView
+        onOpenFold={onOpenFold}
         clients={[
           client({
             activeNow: true,
@@ -74,17 +76,19 @@ describe("passthrough indicator", () => {
       />,
     );
 
-    const region = screen.getByRole("region", { name: "Passthrough usage" });
+    const region = screen.getByRole("region", { name: "Background service usage" });
     expect(region).toHaveClass("border-t");
-    const trigger = screen.getByRole("button", { name: /Passthrough/i });
+    const trigger = screen.getByRole("button", { name: /Background services/i });
     expect(trigger).toHaveAttribute("aria-expanded", "false");
     expect(screen.getByText("1 active · 2/min")).toBeInTheDocument();
 
     fireEvent.click(trigger);
 
     expect(trigger).toHaveAttribute("aria-expanded", "true");
-    expect(screen.getByText("Fold (memory)")).toBeInTheDocument();
+    expect(screen.getByText("Memory indexing")).toBeInTheDocument();
     expect(screen.getByText("Last hour")).toBeInTheDocument();
     expect(screen.getByText("Last 24 hours")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "View Fold" }));
+    expect(onOpenFold).toHaveBeenCalledOnce();
   });
 });

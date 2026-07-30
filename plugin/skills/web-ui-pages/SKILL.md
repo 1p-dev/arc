@@ -70,7 +70,7 @@ Always use real markdown links. Never paste a bare path like `/jobs` as plain te
 | `/workspaces` | Workspaces list | All workspaces. Create, delete, pin, and **Connect storage** for a cloud drive (OneDrive, Box, SharePoint, Google Drive, Dropbox, WebDAV, S3, SFTP). |
 | `/workspaces/<workspaceId>` | Workspace: Files | One workspace's default Files tab: browse, preview, search, upload, download and edit. A `?path=<dir>` deep-link opens a directory; add `&file=<workspace-relative-path>` to preview a file and optional `&line=<start>-<end>` to reveal a line range. |
 | `/workspaces/<workspaceId>?tab=cloud` | Workspace: Cloud sync | Connected cloud folders, direction, last result, live progress, sync, full resync and detach. |
-| `/workspaces/<workspaceId>?tab=knowledge` | Workspace: Knowledge | Inspect the Fold semantic index over this Workspace. |
+| `/workspaces/<workspaceId>?tab=knowledge` | Workspace: Knowledge | Inspect the Fold source over this Workspace and follow its identity to the global Fold page. |
 | `/workspaces/<workspaceId>?tab=projects` | Workspace: Projects | Connect this standalone Workspace to projects as Use or Use and update. Present only when Projects is enabled. |
 
 > For linking to a file **inside** a workspace, do not build a `/workspaces/<id>/<path>` URL — use a `workspace://` link instead (see `channel-webchat`). The `/workspaces/<id>` route opens the browser at the workspace root.
@@ -88,7 +88,8 @@ Always use real markdown links. Never paste a bare path like `/jobs` as plain te
 | `/manage/flows/configs` | Flow configs | Per-flow config. |
 | `/manage/flows/<runId>` | Flow run detail | Live visualiser + run metadata, inputs, result, event log. |
 | `/manage/memories` | Memories | Saved long-term memories — browse, edit, delete. |
-| `/manage/memories/<slug>` | Memory Space | Opens one Space on its Readme tab. Its in-page tabs are Readme, Read, Write, Files, Search, Access, Sleep and, when enabled, Projects. These tabs do not have separate URLs. Prefer this route over the bare list when you know which Space the operator wants. |
+| `/manage/memories/<slug>` | Memory Space | Opens one Space on its Readme tab. Its tabs are Readme, Read, Write, Files, Fold, Access, Sleep and, when enabled, Projects. Prefer this route when you know which Space the operator wants. |
+| `/manage/memories/<slug>/fold` | Memory Space: Fold | The Space's Fold health, indexed contents, memory count, token usage, search with file-line links, pause or resume, **Index changes**, and confirmed full re-index. |
 | `/manage/alerts` | Alerts | Alert rules. |
 | `/manage/contacts` | Contacts | Contacts directory. |
 | `/manage/webhooks` | Webhooks | Inbound webhook endpoints. |
@@ -116,6 +117,8 @@ Always use real markdown links. Never paste a bare path like `/jobs` as plain te
 |-------|------|------------------------|
 | `/devices` | Devices | Paired devices — pair a new one or revoke access. |
 | `/backups` | Backups | Project-aware export/import workbench for project bundles or selected resources, with dependency planning, project and Fold-source connection mapping, merge-by-default apply and an audit log. |
+| `/manage/fold` | Fold | Global overview of all accessible Fold items: health, indexed contents, memory counts, token usage, search, pause or resume, and indexing controls. |
+| `/manage/fold?project=<canonical-id>` | Fold: one item | Opens the same global page focused on the item with this canonical Fold project ID. Use a real ID returned by the `fold_status` tool. |
 | `/manage/observe` | Observe | Read-only LLM trace viewer — per agent turn, the system prompt, last user turn, tools loaded, and token counts (development-mode). |
 | `/debug/sessions` | Sessions | Raw session browser — transcripts, metadata, token counts (dev-mode). |
 | `/debug/logs` | System Logs | Live-tailing log viewer (dev-mode). |
@@ -137,7 +140,7 @@ Always use real markdown links. Never paste a bare path like `/jobs` as plain te
 | `/settings/voice` | Voice — ElevenLabs health, per-agent voice config. |
 | `/settings/appearance` | Appearance — theme, dev-mode toggle. |
 | `/settings/search` | Search — Session Index config, reindex. |
-| `/settings/fold` | Fold — semantic index status: connection state, indexed projects, per-project stats. |
+| `/settings/fold` | Compatibility redirect to the canonical Fold page at `/manage/fold`; it is not a Settings tab. |
 | `/settings/gateway` | Gateway — restart gateway. |
 
 ## Deep-link patterns — quick reference
@@ -149,7 +152,8 @@ Common ID-bearing routes the agent will want to build on the fly. Substitute the
 - **Workspace** — `/workspaces/<workspaceId>` (browser); files inside use `workspace://<workspaceId>/<path>` instead
 - **Flow run** — `/manage/flows/<runId>`
 - **Scheduled job** — `/cron/<jobId>` (opens its run history); one specific run `/cron/<jobId>/<runTs>`
-- **Memory system** — `/manage/memories/<slug>` (opens one system directly; use the `slug` from `memory_system_list`, not the title)
+- **Memory system** — `/manage/memories/<slug>` (opens one system directly; use the `slug` from the `memory_system_list` tool, not the title) · its Fold tab `/manage/memories/<slug>/fold`
+- **Fold** — `/manage/fold` · one canonical Fold item `/manage/fold?project=<canonical-id>` using an ID from the `fold_status` tool
 - **Project** — Agents `/project/agents` · Automations `/project/automations` · Knowledge `/project/knowledge` (Memory Spaces), `/project/knowledge/workspaces`, `/project/knowledge/fold-sources`
 - **Active conversations**: `/manage/active-agents/by-project` · one project `/manage/active-agents/by-project/<projectId>` · one agent add `?agent=<agentId>`
 - **New chat with an agent** — `/chat/<agentId>` (blank chat, agent pre-selected; single segment)

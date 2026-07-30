@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import {
   Brain,
   Cloud,
@@ -15,13 +15,12 @@ import {
 import { toast } from "sonner";
 import {
   useJobsApi,
-  type FoldProject,
-  type FoldStatus,
   type NamedWorkspace,
   type NamedWorkspaceDetail,
   type WorkspaceRemote,
   type OrchestrationEvent,
 } from "@/gateway/jobsApi";
+import { useFoldApi, type FoldProject, type FoldStatus } from "@/gateway/foldApi";
 import { useGatewayStatus } from "@/gateway/hooks";
 import { isNotesWorkspace } from "@/lib/notes-api";
 import { useOrchestrationEvents } from "@/gateway/useOrchestrationEvents";
@@ -313,12 +312,12 @@ function FoldOverviewCard({
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-2">
           <span className="text-xs font-semibold text-foreground">Fold</span>
-          <span className="hidden text-xs text-muted-foreground sm:inline">semantic indexing</span>
+          <span className="hidden text-xs text-muted-foreground sm:inline">search indexing</span>
         </div>
         <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted-foreground">
           <span className="inline-flex items-center gap-1">
             <Database className="h-3 w-3" />
-            {foldProjects.length} project{foldProjects.length !== 1 ? "s" : ""}
+            {foldProjects.length} index{foldProjects.length !== 1 ? "es" : ""}
           </span>
           <span>{totalMemories.toLocaleString()} memories</span>
           <span className="text-brand-icon">{attached} attached</span>
@@ -376,6 +375,7 @@ export default function WorkspaceSelector() {
   const pageScrollRef = useRef<HTMLDivElement | null>(null);
   const workspaceSentinelRef = useRef<HTMLDivElement | null>(null);
   const api = useJobsApi();
+  const foldApi = useFoldApi();
   const { status } = useGatewayStatus();
   const { query: headerQuery } = useHeaderSearch();
   const { data: agentsData } = useAgentsMonitor();
@@ -409,10 +409,10 @@ export default function WorkspaceSelector() {
   const loadFold = useCallback(async () => {
     setFoldLoading(true);
     try {
-      const s = await api.getFoldStatus();
+      const s = await foldApi.getStatus();
       setFoldStatus(s);
       if (s.configured) {
-        const p = await api.getFoldProjects();
+        const p = await foldApi.listProjects();
         setFoldProjects(p.projects);
       }
     } catch {
@@ -420,7 +420,7 @@ export default function WorkspaceSelector() {
     } finally {
       setFoldLoading(false);
     }
-  }, [api]);
+  }, [foldApi]);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -861,11 +861,17 @@ export default function WorkspaceSelector() {
                 {foldLoading ? (
                   <FoldOverviewSkeleton />
                 ) : (
-                  <FoldOverviewCard
-                    workspaces={projectScopedWorkspaces}
-                    foldStatus={foldStatus}
-                    foldProjects={projectScopedFoldProjects}
-                  />
+                  <Link
+                    to="/manage/fold"
+                    className="block rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    aria-label="Open Fold search indexing"
+                  >
+                    <FoldOverviewCard
+                      workspaces={projectScopedWorkspaces}
+                      foldStatus={foldStatus}
+                      foldProjects={projectScopedFoldProjects}
+                    />
+                  </Link>
                 )}
               </div>
             </div>

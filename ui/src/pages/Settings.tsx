@@ -10,7 +10,7 @@ import { ResponsiveTab, ResponsiveTabHeader } from "@/components/ui/responsive-t
 import { BrandingSettingsForm } from "@/components/branding/BrandingSettingsForm";
 import { loadConfig, saveConfig, defaultConfig } from "@/gateway/settings";
 import { useGateway, useGatewayStatus, useServerInfo } from "@/gateway/hooks";
-import { useJobsApi, type SearchIndexerStatus, type SearchIndexerReindexResult, type FoldStatus, type FoldProject, type FoldProjectStats, type NamedWorkspace, type SessionIndexStats, type SessionIndexReindexResult } from "@/gateway/jobsApi";
+import { useJobsApi, type SearchIndexerStatus, type SearchIndexerReindexResult, type SessionIndexStats, type SessionIndexReindexResult } from "@/gateway/jobsApi";
 import { useAgentList } from "@/monitors/hooks";
 import { ConnectionStatus } from "@/components/setup/ConnectionStatus";
 import { ProvidersSection } from "@/components/settings/ProvidersSection";
@@ -63,7 +63,7 @@ const SETTINGS_ASSIST = defineAssist({
   },
   summary:
     "Settings: gateway and platform configuration in tabs (Site, Gateway, Providers, Models, Voice, " +
-    "Search, Fold and Development Testing). The on-screen markers name the active tab. Most settings " +
+    "Search and Development Testing). The on-screen markers name the active tab. Most settings " +
     "map to gateway config or dedicated tools.",
   panel: {
     autoOpen: true,
@@ -72,8 +72,8 @@ const SETTINGS_ASSIST = defineAssist({
   },
 });
 
-// Tab-level definitions for the tabs whose content lives in this file (Site,
-// Search, Fold). Models/Providers/Voice publish their own from their section
+// Tab-level definitions for the tabs whose content lives in this file (Site
+// and Search). Models/Providers/Voice publish their own from their section
 // components. Each overrides SETTINGS_ASSIST while its tab is active; the Site
 // def keeps the auto-open greeter because Site is the default landing tab.
 const SITE_ASSIST_DEF = defineAssist({
@@ -138,36 +138,14 @@ const SEARCH_ASSIST_DEF = defineAssist({
   },
 });
 
-const FOLD_ASSIST_DEF = defineAssist({
-  id: "settings-fold",
-  title: "Fold",
-  coverage: {
-    level: "info",
-    notes: "Read-only provenance and health; configuring Fold is a gateway concern, not a page action.",
-  },
-  summary:
-    "Settings → Fold: status and provenance for the Fold semantic index -- connection state, indexed " +
-    "projects and per-project stats (documents, last indexed). Fold is a semantic search source that " +
-    "context_search can draw on alongside the local index. Behind the Advanced flag.",
-  context:
-    "Diagnostics only -- no agent write actions. Fold is the semantic search provider; when it is a " +
-    "configured source the context_search tool can query it. Answer search questions with " +
-    "context_search rather than from this page.",
-  panel: {
-    title: "Fold",
-    placeholder: "Ask about Fold or semantic search…",
-  },
-});
-
 // Tabs hidden from the visible tab bar by default. The full `settingsTabs`
 // list is still used for URL → tab resolution so saved deep links like
 // `/settings/search` still resolve their content; we just don't render the
 // chip in the bar by default.
 //
-// Search and Fold expose power-user diagnostics (search-indexer status, Fold
-// provenance) and are revealed by the Advanced flag (Settings → Site →
-// Advanced). That flag is always available, including on deployed instances,
-// so these stay reachable there. Gateway and Development Testing expose
+// Search exposes power-user diagnostics and is revealed by the Advanced flag
+// (Settings → Site → Advanced). That flag is always available, including on
+// deployed instances, so it stays reachable there. Gateway and Development Testing expose
 // internal controls and stay behind both the runtime Development toggle and
 // the VITE_ENABLE_DEVELOPMENT build gate.
 
@@ -208,7 +186,7 @@ function useGatewayRestart() {
 export default function Settings() {
   // Development mode reveals Gateway, Development Testing and the Development
   // sidebar items. Persisted in a cookie via DevelopmentModeContext; toggled
-  // in Settings → Site. Search and Fold use the separate Advanced flag.
+  // in Settings → Site. Search uses the separate Advanced flag.
   const { developmentMode } = useDevelopmentMode();
   const { devMode } = useDevMode();
   const gateway = useGateway();
@@ -253,16 +231,14 @@ export default function Settings() {
   // Site assist: register the page definition (auto-opens the greeter panel).
   useAssistDefinition(SETTINGS_ASSIST, "page");
   // ...and the active tab's own definition for the tabs this file renders
-  // inline (Site/Search/Fold). Tab precedence overrides the page def; the
+  // inline (Site/Search). Tab precedence overrides the page def; the
   // other tabs register their definitions from their section components.
   useAssistDefinition(
     activeTab === "Site"
       ? SITE_ASSIST_DEF
       : activeTab === "Search"
         ? SEARCH_ASSIST_DEF
-        : activeTab === "Fold"
-          ? FOLD_ASSIST_DEF
-          : null,
+        : null,
     "tab",
   );
   // Follow URL changes made by in-page links (e.g. the Providers panel's
@@ -282,11 +258,6 @@ export default function Settings() {
   const [searchStatusLoading, setSearchStatusLoading] = useState(false);
   const [reindexing, setReindexing] = useState(false);
   const [reindexResult, setReindexResult] = useState<SearchIndexerReindexResult | null>(null);
-  const [foldStatus, setFoldStatus] = useState<FoldStatus | null>(null);
-  const [foldProjects, setFoldProjects] = useState<FoldProject[]>([]);
-  const [foldProjectsTotal, setFoldProjectsTotal] = useState(0);
-  const [foldLoading, setFoldLoading] = useState(false);
-  const [foldStats, setFoldStats] = useState<Record<string, FoldProjectStats>>({});
   const [pluginBuild, setPluginBuild] = useState<{ version?: string; commit: string; builtAt: string } | null>(null);
   const [sessionIndexStats, setSessionIndexStats] = useState<SessionIndexStats | null>(null);
   const [sessionIndexLoading, setSessionIndexLoading] = useState(false);
@@ -380,47 +351,16 @@ export default function Settings() {
     }
   }
 
-  const loadFoldStatus = useCallback(async () => {
-    setFoldLoading(true);
-    try {
-      const [st, proj, workspaces] = await Promise.all([
-        jobsApi.getFoldStatus().catch(() => null),
-        jobsApi.getFoldProjects().catch(() => ({ projects: [] as FoldProject[], total: 0 })),
-        jobsApi.listNamedWorkspaces().catch(() => [] as NamedWorkspace[]),
-      ]);
-      setFoldStatus(st);
-      setFoldProjects(proj.projects);
-      setFoldProjectsTotal(proj.total);
-
-      // Fetch stats for each workspace with Fold attached
-      const foldWorkspaces = workspaces.filter((w) => w.foldProjectId);
-      const statsEntries = await Promise.all(
-        foldWorkspaces.map(async (w) => {
-          const s = await jobsApi.getFoldStats(w.id).catch(() => null);
-          return s ? ([w.foldProjectId!, s] as const) : null;
-        }),
-      );
-      const statsMap: Record<string, FoldProjectStats> = {};
-      for (const entry of statsEntries) {
-        if (entry) statsMap[entry[0]] = entry[1];
-      }
-      setFoldStats(statsMap);
-    } finally {
-      setFoldLoading(false);
-    }
-  }, [jobsApi]);
-
   useEffect(() => {
     if (status !== "connected") return;
     void loadSearchStatus();
-    void loadFoldStatus();
     void loadSessionIndexStats();
     // ping is still called -- we need the build commit/builtAt for the Site
     // panel below the version block; the `version` field is now ignored
     // (centralised through `getComponentVersions` instead).
     void jobsApi.ping().then((r) => setPluginBuild(r?.build ?? null));
     void jobsApi.getComponentVersions().then(setComponentVersions).catch(() => {});
-  }, [status, loadSearchStatus, loadFoldStatus, loadSessionIndexStats, jobsApi]);
+  }, [status, loadSearchStatus, loadSessionIndexStats, jobsApi]);
 
   const inputCls = "w-full bg-input border border-border rounded-lg px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground outline-none focus:ring-1 focus:ring-ring";
   const latestRun = searchStatus?.runs?.latest;
@@ -784,135 +724,6 @@ export default function Settings() {
           </div>
         ) : null}
 
-        {activeTab === "Fold" ? (
-          <div className="bg-card border border-border rounded-xl p-6 space-y-5">
-            <SectionHeader
-              title="Fold Semantic Index"
-              description="Fold provides semantic search and memory for workspaces. It indexes code and documents into vector embeddings."
-              status={
-                foldLoading
-                  ? { tone: "unknown", label: "Checking…" }
-                  : !foldStatus
-                    ? { tone: "unknown", label: "Unknown" }
-                    : !foldStatus.configured
-                      ? { tone: "warn", label: "Not configured" }
-                      : foldStatus.healthy
-                        ? { tone: "ok", label: "Healthy" }
-                        : { tone: "bad", label: "Unavailable" }
-              }
-            />
-
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-              <Metric label="Configured" value={foldStatus ? (foldStatus.configured ? "Yes" : "No") : "Unknown"} />
-              <Metric label="Version" value={foldStatus?.version || "Unknown"} tone="mono" />
-              <Metric label="Total Projects" value={foldProjectsTotal} />
-              {searchStatus?.watchers?.foldNotifier ? (
-                <Metric
-                  label="Change Notifier"
-                  value={`${searchStatus.watchers.foldNotifier.flushCount} flushes sent`}
-                  tone="muted"
-                />
-              ) : null}
-              {searchStatus?.watchers?.foldNotifier && searchStatus.watchers.foldNotifier.pendingWorkspaces > 0 ? (
-                <Metric
-                  label="Pending Changes"
-                  value={`${searchStatus.watchers.foldNotifier.totalPendingFiles} files · ${searchStatus.watchers.foldNotifier.pendingWorkspaces} workspace${searchStatus.watchers.foldNotifier.pendingWorkspaces !== 1 ? "s" : ""}`}
-                  tone="default"
-                />
-              ) : null}
-              <Metric
-                label="URL"
-                value={foldStatus?.url || "Not configured"}
-                tone={foldStatus?.url ? "mono" : "muted"}
-                fullWidth
-              />
-            </div>
-
-            {foldProjects.length > 0 && (
-              <div className="space-y-2">
-                <h3 className="text-sm font-medium text-foreground">Projects</h3>
-                <div className="space-y-2">
-                  {foldProjects.map((proj) => {
-                    const projStats = foldStats[proj.id];
-                    const sourceEntries = Object.entries(projStats?.memories_by_source ?? {}).filter(([, v]) => v > 0);
-                    const typeEntries = Object.entries(projStats?.memories_by_type ?? {}).filter(([, v]) => v > 0);
-                    return (
-                      <div key={proj.id} className="rounded-xl border border-border bg-muted/30 px-4 py-3">
-                        <div className="flex items-center gap-2">
-                          <span className="text-sm font-medium text-foreground">{proj.name}</span>
-                          <span className="text-xs font-mono text-muted-foreground bg-muted px-1.5 py-0.5 rounded">{proj.slug}</span>
-                        </div>
-                        <div className="mt-2 grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
-                          <div>
-                            <span className="text-muted-foreground">Provider: </span>
-                            <span className="text-foreground">{proj.provider}</span>
-                          </div>
-                          <div>
-                            <span className="text-muted-foreground">Branch: </span>
-                            <span className="text-foreground">{proj.default_branch || "—"}</span>
-                          </div>
-                        </div>
-                        {projStats && (
-                          <>
-                            <div className="mt-3 grid grid-cols-3 gap-2">
-                              <RunMetric label="Memories" value={projStats.total_memories} />
-                              <RunMetric label="Vectors" value={projStats.total_vectors} />
-                              <RunMetric label="Links" value={projStats.total_links} />
-                            </div>
-                            {sourceEntries.length > 0 && (
-                              <div className="mt-2">
-                                <div className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground mb-1">By Source</div>
-                                <div className="flex flex-wrap gap-1.5">
-                                  {sourceEntries.map(([source, count]) => (
-                                    <span key={source} className="rounded-full border border-border px-2 py-0.5 text-xs text-foreground">
-                                      {source}: {count}
-                                    </span>
-                                  ))}
-                                </div>
-                              </div>
-                            )}
-                            {typeEntries.length > 0 && (
-                              <div className="mt-2">
-                                <div className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground mb-1">By Type</div>
-                                <div className="flex flex-wrap gap-1.5">
-                                  {typeEntries.map(([type, count]) => (
-                                    <span key={type} className="rounded-full border border-border px-2 py-0.5 text-xs text-foreground">
-                                      {type}: {count}
-                                    </span>
-                                  ))}
-                                </div>
-                              </div>
-                            )}
-                          </>
-                        )}
-                        <div className="mt-2 text-xs text-muted-foreground">
-                          Created {formatDateTime(proj.created_at)}
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
-
-            {foldStatus && !foldStatus.configured && (
-              <div className="rounded-lg border border-border bg-muted/30 px-3 py-2 text-sm text-muted-foreground">
-                Fold is not configured. Set <code className="text-xs bg-muted px-1 py-0.5 rounded">FOLD_URL</code> and <code className="text-xs bg-muted px-1 py-0.5 rounded">FOLD_TOKEN</code> environment variables.
-              </div>
-            )}
-
-            <div className="flex items-center gap-3 pt-1">
-              <button
-                onClick={() => void loadFoldStatus()}
-                disabled={foldLoading}
-                className="px-4 py-2 rounded-lg border border-border text-sm font-medium hover:bg-accent transition-colors disabled:opacity-50 flex items-center gap-2"
-              >
-                {foldLoading && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                Refresh Status
-              </button>
-            </div>
-          </div>
-        ) : null}
       </div>
     </PageShell>
   );

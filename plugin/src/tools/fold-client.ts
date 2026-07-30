@@ -143,6 +143,148 @@ export type FoldHealthResponse = {
   timestamp: string;
 };
 
+export const FOLD_PROJECT_HEALTH_STATUSES = [
+  "ready",
+  "indexing",
+  "waiting",
+  "indexing_pausing",
+  "indexing_paused",
+  "llm_not_available",
+  "semantic_not_available",
+  "indexing_error",
+] as const;
+export type FoldKnownProjectHealthStatus = (typeof FOLD_PROJECT_HEALTH_STATUSES)[number];
+export type FoldProjectHealthStatus = FoldKnownProjectHealthStatus | (string & {});
+
+export const FOLD_PROJECT_ACTIVITIES = [
+  "indexing",
+  "waiting",
+  "pausing",
+  "paused",
+  "idle",
+  "error",
+] as const;
+export type FoldKnownProjectActivity = (typeof FOLD_PROJECT_ACTIVITIES)[number];
+export type FoldProjectActivity = FoldKnownProjectActivity | (string & {});
+
+export const FOLD_PROJECT_PAUSE_PHASES = ["active", "pausing", "paused"] as const;
+export type FoldKnownProjectPausePhase = (typeof FOLD_PROJECT_PAUSE_PHASES)[number];
+export type FoldProjectPausePhase = FoldKnownProjectPausePhase | (string & {});
+
+export function isKnownFoldProjectHealthStatus(
+  value: string,
+): value is FoldKnownProjectHealthStatus {
+  return (FOLD_PROJECT_HEALTH_STATUSES as readonly string[]).includes(value);
+}
+
+export function isKnownFoldProjectActivity(
+  value: string,
+): value is FoldKnownProjectActivity {
+  return (FOLD_PROJECT_ACTIVITIES as readonly string[]).includes(value);
+}
+
+export function isKnownFoldProjectPausePhase(
+  value: string,
+): value is FoldKnownProjectPausePhase {
+  return (FOLD_PROJECT_PAUSE_PHASES as readonly string[]).includes(value);
+}
+
+export type FoldProjectDeferredWork = {
+  files: boolean;
+  commits: boolean;
+  full_reindex: boolean;
+  full_commit_sync: boolean;
+};
+
+export type FoldProjectPauseDetails = {
+  paused: boolean;
+  phase: FoldProjectPausePhase;
+  paused_at: string | null;
+  until: string | null;
+  automatic_resume: boolean;
+  deferred_work: FoldProjectDeferredWork;
+};
+
+export type FoldProjectTokenUsageTotals = {
+  input_tokens: number;
+  output_tokens: number;
+  total_tokens: number;
+  llm_tokens: number;
+  semantic_tokens: number;
+  indexing_tokens: number;
+  search_tokens: number;
+  other_tokens: number;
+  requests: number;
+  estimated_requests: number;
+};
+
+export type FoldJobTokenUsage = FoldProjectTokenUsageTotals & {
+  job_id: string;
+  project_id: string;
+  operation: "indexing" | "search" | "other" | (string & {});
+  accuracy: "measured" | "estimated" | "mixed" | (string & {});
+  updated_at: string;
+};
+
+export type FoldProjectTokenUsageDay = FoldProjectTokenUsageTotals & {
+  date: string;
+};
+
+export type FoldProjectTokenUsageRange = {
+  from: string;
+  until: string;
+  totals: FoldProjectTokenUsageTotals;
+  daily: FoldProjectTokenUsageDay[];
+};
+
+export type FoldProjectHealthResponse = {
+  project: { id: string; slug: string; name: string };
+  status: FoldProjectHealthStatus;
+  activity: FoldProjectActivity;
+  description: string;
+  pause: FoldProjectPauseDetails;
+  queue: {
+    pending: number;
+    running: number;
+    retrying: number;
+    paused: number;
+    waiting: number;
+    failed_last_24_hours: number;
+  };
+  indexing: {
+    in_progress: boolean;
+    job_id: string | null;
+    processed_items: number | null;
+    total_items: number | null;
+    progress_percent: number | null;
+    last_indexed_at: string | null;
+    token_usage: FoldJobTokenUsage | null;
+  };
+  errors: {
+    count_last_24_hours: number;
+    last_error_at: string | null;
+    issues: Array<{
+      status: FoldProjectHealthStatus;
+      description: string;
+    }>;
+  };
+  token_usage?: FoldProjectTokenUsageRange;
+  checked_at: string;
+};
+
+export type FoldPauseProjectResponse = {
+  project_id: string;
+  pause: FoldProjectPauseDetails;
+  description: string;
+};
+
+export type FoldResumeProjectResponse = {
+  project_id: string;
+  resumed_jobs: number;
+  queued_jobs: number;
+  description: string;
+};
+
 export type FoldLlmProvider = {
   id: string;
   name: string;
@@ -194,6 +336,32 @@ const FOLD_SEARCH_CONCURRENCY_DEFAULT = 3;
 /** Gate options for search(): timeoutMs (post-admission deadline) + admitWithinMs (queue-wait bound). */
 export type FoldSearchGateOptions = GateRunOptions;
 
+export class FoldApiError extends Error {
+  readonly status: number;
+  readonly code: string | null;
+  readonly method: string;
+  readonly path: string;
+
+  constructor(params: {
+    status: number;
+    code?: string | null;
+    method: string;
+    path: string;
+    message?: string;
+  }) {
+    const detail = params.message?.trim();
+    super(
+      `Fold API ${params.method} ${params.path} failed (${params.status})` +
+        (detail ? `: ${detail}` : ""),
+    );
+    this.name = "FoldApiError";
+    this.status = params.status;
+    this.code = params.code ?? null;
+    this.method = params.method;
+    this.path = params.path;
+  }
+}
+
 export class FoldClient {
   private baseUrl: string;
   private token: string;
@@ -207,7 +375,7 @@ export class FoldClient {
     method: string,
     path: string,
     body?: unknown,
-    query?: Record<string, string | number | undefined>,
+    query?: Record<string, string | number | boolean | undefined>,
     signal?: AbortSignal,
   ): Promise<T> {
     const url = new URL(`${this.baseUrl}${path}`);
@@ -255,13 +423,24 @@ export class FoldClient {
 
       if (!res.ok) {
         let detail = "";
+        let code: string | null = null;
         try {
-          const errBody = (await res.json()) as { error?: { message?: string }; message?: string };
+          const errBody = (await res.json()) as {
+            error?: { code?: string; message?: string };
+            message?: string;
+          };
           detail = errBody?.error?.message || errBody?.message || "";
+          code = errBody?.error?.code ?? null;
         } catch {
           detail = await res.text().catch(() => "");
         }
-        throw new Error(`Fold API ${method} ${path} failed (${res.status}): ${detail}`);
+        throw new FoldApiError({
+          status: res.status,
+          code,
+          method,
+          path,
+          message: detail,
+        });
       }
 
       if (res.status === 204 || res.headers.get("content-length") === "0") {
@@ -341,6 +520,66 @@ export class FoldClient {
 
   async getProjectStats(idOrSlug: string): Promise<FoldProjectStats> {
     return this.request("GET", `/projects/${encodeURIComponent(idOrSlug)}/stats`);
+  }
+
+  async getProjectHealth(
+    idOrSlug: string,
+    usage?: {
+      include_usage?: boolean;
+      range?: "24h" | "7d";
+      from?: string;
+      until?: string;
+    },
+  ): Promise<FoldProjectHealthResponse> {
+    return this.request(
+      "GET",
+      `/projects/${encodeURIComponent(idOrSlug)}/health`,
+      undefined,
+      usage,
+    );
+  }
+
+  async getProjectTokenUsage(
+    idOrSlug: string,
+    range?: { range?: "24h" | "7d"; from?: string; until?: string },
+  ): Promise<FoldProjectTokenUsageRange> {
+    return this.request(
+      "GET",
+      `/projects/${encodeURIComponent(idOrSlug)}/token-usage`,
+      undefined,
+      range,
+    );
+  }
+
+  async getProjectJobTokenUsage(
+    idOrSlug: string,
+    jobId: string,
+  ): Promise<FoldJobTokenUsage> {
+    return this.request(
+      "GET",
+      `/projects/${encodeURIComponent(idOrSlug)}/jobs/${encodeURIComponent(jobId)}/token-usage`,
+    );
+  }
+
+  async pauseProject(
+    idOrSlug: string,
+    opts?: { until?: string | null },
+  ): Promise<FoldPauseProjectResponse> {
+    const body = opts && Object.prototype.hasOwnProperty.call(opts, "until")
+      ? { until: opts.until ?? null }
+      : undefined;
+    return this.request(
+      "PUT",
+      `/projects/${encodeURIComponent(idOrSlug)}/pause`,
+      body,
+    );
+  }
+
+  async resumeProject(idOrSlug: string): Promise<FoldResumeProjectResponse> {
+    return this.request(
+      "DELETE",
+      `/projects/${encodeURIComponent(idOrSlug)}/pause`,
+    );
   }
 
   async getJob(jobId: string): Promise<FoldJobInfo> {

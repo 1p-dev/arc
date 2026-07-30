@@ -1,0 +1,954 @@
+import { createHash } from "crypto";
+
+import {
+  getClientForSource,
+  listSources,
+  resolveFoldEndpoints,
+  sourceFoldProjectId,
+  syncSources,
+  type ContextSource,
+} from "../context-sources.js";
+import { getDb } from "../db.js";
+import { getFoldBaseUrl, FoldApiError, type FoldClient, type FoldProject, type FoldProjectHealthResponse, type FoldProjectPauseDetails, type FoldProjectTokenUsageDay, type FoldProjectTokenUsageRange, type FoldProjectTokenUsageTotals } from "../tools/fold-client.js";
+import { listMemorySystems, type MemorySystemRow } from "../memory-systems.js";
+import {
+  listProjects as listEasyProjects,
+  listProjectsForEntity,
+  type Project as EasyProject,
+} from "../projects.js";
+import { reindexFoldProject, type FoldReindexActionResult } from "./reindex.js";
+
+const INVENTORY_CACHE_MS = 5_000;
+const FAN_OUT_CONCURRENCY = 4;
+
+export type FoldRuntimeAssociation = {
+  id: string;
+  name: string;
+};
+
+export type FoldRuntimeMemoryAssociation = {
+  slug: string;
+  name: string;
+};
+
+export type FoldRuntimeAssociations = {
+  projects: FoldRuntimeAssociation[];
+  memories: FoldRuntimeMemoryAssociation[];
+  workspaces: FoldRuntimeAssociation[];
+  sources: FoldRuntimeAssociation[];
+};
+
+export type FoldRuntimeItem = {
+  runtime_id: string;
+  project: {
+    id: string;
+    slug: string | null;
+    name: string;
+  };
+  available: boolean;
+  mutation_allowed: boolean;
+  memory_count: number | null;
+  associations: FoldRuntimeAssociations;
+};
+
+export type FoldRuntimeErrorCode =
+  | "connection_problem"
+  | "read_only"
+  | "unavailable"
+  | "invalid_request"
+  | "failed";
+
+export type FoldRuntimeItemError = {
+  code: FoldRuntimeErrorCode;
+  message: string;
+};
+
+export type FoldRuntimeHealthItem = {
+  runtime_id: string;
+  ok: boolean;
+  project: FoldRuntimeItem["project"];
+  health?: FoldProjectHealthResponse;
+  stats?: {
+    total_memories: number;
+    total_links: number;
+    memories_by_type: Record<string, number>;
+    memories_by_source: Record<string, number>;
+  };
+  error?: FoldRuntimeItemError;
+};
+
+export type FoldRuntimeUsageItem = {
+  runtime_id: string;
+  ok: boolean;
+  project: FoldRuntimeItem["project"];
+  usage?: FoldProjectTokenUsageRange;
+  error?: FoldRuntimeItemError;
+};
+
+export type FoldRuntimeUsageAggregate = {
+  from: string | null;
+  until: string | null;
+  totals: FoldProjectTokenUsageTotals;
+  daily: FoldProjectTokenUsageDay[];
+  included: number;
+  unavailable: number;
+};
+
+export type FoldRuntimeMutationItem = {
+  runtime_id: string;
+  ok: boolean;
+  project: FoldRuntimeItem["project"];
+  pause?: FoldProjectPauseDetails;
+  phase?: string;
+  resumed_jobs?: number;
+  queued_jobs?: number;
+  description?: string;
+  error?: FoldRuntimeItemError;
+};
+
+export type FoldRuntimeMutationTotals = {
+  requested: number;
+  succeeded: number;
+  read_only: number;
+  unavailable: number;
+  failed: number;
+};
+
+export type FoldRuntimeMutationResult = {
+  items: FoldRuntimeMutationItem[];
+  totals: FoldRuntimeMutationTotals;
+};
+
+type FoldRuntimeInternal = FoldRuntimeItem & {
+  endpointKey: string;
+  client: FoldClient | null;
+};
+
+type Candidate = {
+  endpointKey: string;
+  projectRef: string;
+  project: FoldProject | null;
+  client: FoldClient | null;
+  available: boolean;
+  associations: {
+    projects: Map<string, FoldRuntimeAssociation>;
+    memories: Map<string, FoldRuntimeMemoryAssociation>;
+    workspaces: Map<string, FoldRuntimeAssociation>;
+    sources: Map<string, FoldRuntimeAssociation>;
+  };
+};
+
+type WorkspaceFoldRow = {
+  id: string;
+  name?: string | null;
+  slug?: string | null;
+  foldProjectId: string;
+};
+
+export class FoldRuntimeServiceError extends Error {
+  readonly code: string;
+  readonly details?: Record<string, unknown>;
+
+  constructor(code: string, message: string, details?: Record<string, unknown>) {
+    super(message);
+    this.name = "FoldRuntimeServiceError";
+    this.code = code;
+    this.details = details;
+  }
+}
+
+function emptyAssociations(): Candidate["associations"] {
+  return {
+    projects: new Map(),
+    memories: new Map(),
+    workspaces: new Map(),
+    sources: new Map(),
+  };
+}
+
+function normaliseEndpoint(endpoint: string | null | undefined): string {
+  const value = endpoint?.trim();
+  if (!value) return "default";
+  try {
+    const parsed = new URL(value);
+    parsed.hash = "";
+    parsed.search = "";
+    parsed.pathname = parsed.pathname.replace(/\/+$/, "");
+    if (
+      (parsed.protocol === "https:" && parsed.port === "443") ||
+      (parsed.protocol === "http:" && parsed.port === "80")
+    ) {
+      parsed.port = "";
+    }
+    return parsed.toString().replace(/\/+$/, "");
+  } catch {
+    return value.replace(/\/+$/, "").toLowerCase();
+  }
+}
+
+export function foldRuntimeId(endpoint: string, canonicalProjectId: string): string {
+  const digest = createHash("sha256")
+    .update(`${normaliseEndpoint(endpoint)}\u0000${canonicalProjectId}`)
+    .digest("hex")
+    .slice(0, 24);
+  return `fold_${digest}`;
+}
+
+const USAGE_COUNTERS = [
+  "input_tokens",
+  "output_tokens",
+  "total_tokens",
+  "llm_tokens",
+  "semantic_tokens",
+  "indexing_tokens",
+  "search_tokens",
+  "other_tokens",
+  "requests",
+  "estimated_requests",
+] as const;
+
+export function emptyFoldUsageTotals(): FoldProjectTokenUsageTotals {
+  return {
+    input_tokens: 0,
+    output_tokens: 0,
+    total_tokens: 0,
+    llm_tokens: 0,
+    semantic_tokens: 0,
+    indexing_tokens: 0,
+    search_tokens: 0,
+    other_tokens: 0,
+    requests: 0,
+    estimated_requests: 0,
+  };
+}
+
+function addUsageTotals(
+  target: FoldProjectTokenUsageTotals,
+  source: FoldProjectTokenUsageTotals,
+): void {
+  for (const field of USAGE_COUNTERS) target[field] += source[field];
+}
+
+export function aggregateFoldRuntimeUsage(
+  items: readonly FoldRuntimeUsageItem[],
+): FoldRuntimeUsageAggregate {
+  const totals = emptyFoldUsageTotals();
+  const daily = new Map<string, FoldProjectTokenUsageDay>();
+  let from: string | null = null;
+  let until: string | null = null;
+  let included = 0;
+  let unavailable = 0;
+
+  for (const item of items) {
+    if (!item.ok || !item.usage) {
+      unavailable += 1;
+      continue;
+    }
+    included += 1;
+    from ??= item.usage.from;
+    until ??= item.usage.until;
+    if (item.usage.from.localeCompare(from) < 0) from = item.usage.from;
+    if (item.usage.until.localeCompare(until) > 0) until = item.usage.until;
+    addUsageTotals(totals, item.usage.totals);
+    for (const day of item.usage.daily) {
+      const aggregate = daily.get(day.date) ?? { date: day.date, ...emptyFoldUsageTotals() };
+      addUsageTotals(aggregate, day);
+      daily.set(day.date, aggregate);
+    }
+  }
+
+  return {
+    from,
+    until,
+    totals,
+    daily: [...daily.values()].sort((a, b) => a.date.localeCompare(b.date)),
+    included,
+    unavailable,
+  };
+}
+
+export function sanitiseFoldRuntimeError(error: unknown): FoldRuntimeItemError {
+  if (error instanceof FoldApiError) {
+    if (error.status === 401) {
+      return {
+        code: "connection_problem",
+        message: "Fold could not authenticate this connection.",
+      };
+    }
+    if (error.status === 403) {
+      return {
+        code: "read_only",
+        message: "This search index is available with read-only access.",
+      };
+    }
+    if (error.status === 404) {
+      return {
+        code: "unavailable",
+        message: "This search index is unavailable.",
+      };
+    }
+    if (error.status === 400) {
+      return {
+        code: "invalid_request",
+        message: "The Fold request was not valid.",
+      };
+    }
+  }
+  return {
+    code: "failed",
+    message: "Fold could not complete this request.",
+  };
+}
+
+export async function mapFoldRuntimeWithConcurrency<T, R>(
+  values: readonly T[],
+  concurrency: number,
+  fn: (value: T, index: number) => Promise<R>,
+): Promise<R[]> {
+  const output = new Array<R>(values.length);
+  let next = 0;
+  const workers = Array.from(
+    { length: Math.min(Math.max(1, concurrency), Math.max(1, values.length)) },
+    async () => {
+      while (true) {
+        const index = next++;
+        if (index >= values.length) return;
+        output[index] = await fn(values[index], index);
+      }
+    },
+  );
+  await Promise.all(workers);
+  return output;
+}
+
+function sourceEndpoint(source: ContextSource): string {
+  const config = source.config as { url?: string };
+  return normaliseEndpoint(source.endpointUrl ?? config.url ?? getFoldBaseUrl());
+}
+
+function syntheticSource(
+  id: string,
+  endpoint: string | null,
+  tokenVar?: string | null,
+): ContextSource {
+  const now = new Date(0).toISOString();
+  return {
+    id,
+    type: "fold",
+    name: id,
+    description: null,
+    endpointUrl: endpoint,
+    config: {
+      ...(endpoint ? { url: endpoint } : {}),
+      ...(tokenVar ? { tokenVar } : {}),
+    },
+    createdAt: now,
+    updatedAt: now,
+  };
+}
+
+function candidateKey(endpointKey: string, projectRef: string): string {
+  return `${endpointKey}\u0000${projectRef}`;
+}
+
+function publicAssociations(
+  associations: Candidate["associations"],
+): FoldRuntimeAssociations {
+  const sortByName = <T extends { name: string }>(values: Iterable<T>) =>
+    [...values].sort((a, b) => a.name.localeCompare(b.name) || JSON.stringify(a).localeCompare(JSON.stringify(b)));
+  return {
+    projects: sortByName(associations.projects.values()),
+    memories: sortByName(associations.memories.values()),
+    workspaces: sortByName(associations.workspaces.values()),
+    sources: sortByName(associations.sources.values()),
+  };
+}
+
+function mergeAssociations(
+  target: Candidate["associations"],
+  source: Candidate["associations"],
+): void {
+  for (const [key, value] of source.projects) target.projects.set(key, value);
+  for (const [key, value] of source.memories) target.memories.set(key, value);
+  for (const [key, value] of source.workspaces) target.workspaces.set(key, value);
+  for (const [key, value] of source.sources) target.sources.set(key, value);
+}
+
+function memoryDisplayName(memory: MemorySystemRow): string {
+  return memory.title?.trim() || memory.slug;
+}
+
+function safeEasyProjectsFor(entityType: "memory" | "workspace", entityId: string): EasyProject[] {
+  try {
+    return listProjectsForEntity(entityType, entityId);
+  } catch {
+    return [];
+  }
+}
+
+function listWorkspaceFoldRows(): WorkspaceFoldRow[] {
+  try {
+    return getDb()
+      .prepare(
+        "SELECT id, name, slug, foldProjectId FROM workspaces WHERE foldProjectId IS NOT NULL AND foldProjectId != '' ORDER BY name, id",
+      )
+      .all() as WorkspaceFoldRow[];
+  } catch {
+    return [];
+  }
+}
+
+export class FoldRuntimeService {
+  private inventoryCache: { expiresAt: number; items: FoldRuntimeInternal[] } | null = null;
+  private readonly readOnlyRuntimeIds = new Set<string>();
+
+  invalidate(): void {
+    this.inventoryCache = null;
+  }
+
+  private async buildInventory(refresh: boolean): Promise<FoldRuntimeInternal[]> {
+    if (!refresh && this.inventoryCache && this.inventoryCache.expiresAt > Date.now()) {
+      return this.inventoryCache.items;
+    }
+
+    if (refresh) await syncSources().catch(() => undefined);
+    const candidates = new Map<string, Candidate>();
+    const sources = listSources();
+    const sourcesByProject = new Map<string, ContextSource[]>();
+
+    const addCandidate = (input: {
+      endpointKey: string;
+      projectRef: string;
+      project?: FoldProject | null;
+      client?: FoldClient | null;
+      available?: boolean;
+    }): Candidate => {
+      const key = candidateKey(input.endpointKey, input.projectRef);
+      const existing = candidates.get(key);
+      if (existing) {
+        if (!existing.project && input.project) existing.project = input.project;
+        if (!existing.client && input.client) existing.client = input.client;
+        existing.available ||= input.available === true;
+        return existing;
+      }
+      const value: Candidate = {
+        endpointKey: input.endpointKey,
+        projectRef: input.projectRef,
+        project: input.project ?? null,
+        client: input.client ?? null,
+        available: input.available === true,
+        associations: emptyAssociations(),
+      };
+      candidates.set(key, value);
+      return value;
+    };
+
+    for (const source of sources) {
+      const projectRef = sourceFoldProjectId(source) ||
+        (source.config as { slug?: string }).slug?.trim();
+      if (!projectRef) continue;
+      const endpointKey = sourceEndpoint(source);
+      const client = await getClientForSource(source).catch(() => null);
+      const candidate = addCandidate({ endpointKey, projectRef, client });
+      candidate.associations.sources.set(source.id, { id: source.id, name: source.name });
+      const byProject = sourcesByProject.get(projectRef) ?? [];
+      byProject.push(source);
+      sourcesByProject.set(projectRef, byProject);
+    }
+
+    const endpoints = await resolveFoldEndpoints().catch(() => []);
+    await mapFoldRuntimeWithConcurrency(endpoints, FAN_OUT_CONCURRENCY, async (endpoint, index) => {
+      const source = syntheticSource(
+        `fold-runtime-catalogue-${index}`,
+        endpoint.url,
+        endpoint.tokenVar,
+      );
+      const client = await getClientForSource(source).catch(() => null);
+      if (!client) return;
+      try {
+        const catalogue = await client.listProjects();
+        for (const project of catalogue.projects) {
+          addCandidate({
+            endpointKey: normaliseEndpoint(endpoint.url),
+            projectRef: project.id,
+            project,
+            client,
+            available: true,
+          });
+        }
+      } catch {
+        // Saved sources and bindings below preserve unavailable inventory rows.
+      }
+    });
+
+    let memories: MemorySystemRow[] = [];
+    try {
+      memories = listMemorySystems();
+    } catch {
+      memories = [];
+    }
+    for (const memory of memories) {
+      if (!memory.fold_project_id) continue;
+      const matchingSource = (sourcesByProject.get(memory.fold_project_id) ?? []).find((source) => {
+        if (!memory.fold_endpoint_url) return true;
+        return sourceEndpoint(source) === normaliseEndpoint(memory.fold_endpoint_url);
+      });
+      const endpointKey = normaliseEndpoint(
+        memory.fold_endpoint_url ??
+          (matchingSource
+            ? (matchingSource.endpointUrl ?? (matchingSource.config as { url?: string }).url)
+            : getFoldBaseUrl()),
+      );
+      const source = matchingSource ?? syntheticSource(
+        `fold-runtime-memory-${memory.memory_id}`,
+        memory.fold_endpoint_url,
+        memory.fold_token_var,
+      );
+      const client = await getClientForSource(source).catch(() => null);
+      const candidate = addCandidate({
+        endpointKey,
+        projectRef: memory.fold_project_id,
+        client,
+      });
+      candidate.associations.memories.set(memory.slug, {
+        slug: memory.slug,
+        name: memoryDisplayName(memory),
+      });
+      for (const project of safeEasyProjectsFor("memory", memory.slug)) {
+        candidate.associations.projects.set(project.id, {
+          id: project.id,
+          name: project.name,
+        });
+      }
+    }
+
+    const workspaces = listWorkspaceFoldRows();
+    for (const workspace of workspaces) {
+      const matchingSource = (sourcesByProject.get(workspace.foldProjectId) ?? [])[0];
+      const endpointKey = matchingSource
+        ? sourceEndpoint(matchingSource)
+        : normaliseEndpoint(getFoldBaseUrl());
+      const source = matchingSource ?? syntheticSource(
+        `fold-runtime-workspace-${workspace.id}`,
+        getFoldBaseUrl(),
+      );
+      const client = await getClientForSource(source).catch(() => null);
+      const candidate = addCandidate({
+        endpointKey,
+        projectRef: workspace.foldProjectId,
+        client,
+      });
+      candidate.associations.workspaces.set(workspace.id, {
+        id: workspace.id,
+        name: workspace.name?.trim() || workspace.slug?.trim() || workspace.id,
+      });
+      for (const project of safeEasyProjectsFor("workspace", workspace.id)) {
+        candidate.associations.projects.set(project.id, {
+          id: project.id,
+          name: project.name,
+        });
+      }
+    }
+
+    let easyProjects: EasyProject[] = [];
+    try {
+      easyProjects = listEasyProjects();
+    } catch {
+      easyProjects = [];
+    }
+    for (const easyProject of easyProjects) {
+      let sourceIds: string[] = [];
+      try {
+        const { getProjectSourceIds } = await import("../context-sources.js");
+        sourceIds = getProjectSourceIds(easyProject.id);
+      } catch {
+        sourceIds = [];
+      }
+      for (const sourceId of sourceIds) {
+        const source = sources.find((value) => value.id === sourceId);
+        if (!source) continue;
+        const projectRef = sourceFoldProjectId(source) ||
+          (source.config as { slug?: string }).slug?.trim();
+        if (!projectRef) continue;
+        const candidate = candidates.get(candidateKey(sourceEndpoint(source), projectRef));
+        candidate?.associations.projects.set(easyProject.id, {
+          id: easyProject.id,
+          name: easyProject.name,
+        });
+      }
+    }
+
+    const unresolved = [...candidates.values()].filter((candidate) => !candidate.project);
+    await mapFoldRuntimeWithConcurrency(unresolved, FAN_OUT_CONCURRENCY, async (candidate) => {
+      if (!candidate.client) return;
+      try {
+        candidate.project = await candidate.client.getProject(candidate.projectRef);
+        candidate.available = true;
+      } catch {
+        candidate.available = false;
+      }
+    });
+
+    const canonical = new Map<string, Candidate>();
+    for (const candidate of candidates.values()) {
+      const projectId = candidate.project?.id ?? candidate.projectRef;
+      const key = candidateKey(candidate.endpointKey, projectId);
+      const existing = canonical.get(key);
+      if (!existing) {
+        canonical.set(key, {
+          ...candidate,
+          projectRef: projectId,
+        });
+        continue;
+      }
+      if (!existing.project && candidate.project) existing.project = candidate.project;
+      if (!existing.client && candidate.client) existing.client = candidate.client;
+      existing.available ||= candidate.available;
+      mergeAssociations(existing.associations, candidate.associations);
+    }
+
+    const items = [...canonical.values()]
+      .map<FoldRuntimeInternal>((candidate) => {
+        const id = candidate.project?.id ?? candidate.projectRef;
+        const runtimeId = foldRuntimeId(candidate.endpointKey, id);
+        return {
+          runtime_id: runtimeId,
+          endpointKey: candidate.endpointKey,
+          client: candidate.client,
+          project: {
+            id,
+            slug: candidate.project?.slug ?? null,
+            name:
+              candidate.project?.name ??
+              [...candidate.associations.sources.values()][0]?.name ??
+              [...candidate.associations.memories.values()][0]?.name ??
+              [...candidate.associations.workspaces.values()][0]?.name ??
+              "Search index",
+          },
+          available: candidate.available && candidate.client !== null,
+          mutation_allowed: !this.readOnlyRuntimeIds.has(runtimeId),
+          memory_count: candidate.project?.memory_count ?? null,
+          associations: publicAssociations(candidate.associations),
+        };
+      })
+      .sort((a, b) => a.project.name.localeCompare(b.project.name) || a.runtime_id.localeCompare(b.runtime_id));
+
+    this.inventoryCache = {
+      expiresAt: Date.now() + INVENTORY_CACHE_MS,
+      items,
+    };
+    return items;
+  }
+
+  async list(options: { refresh?: boolean } = {}): Promise<{
+    items: FoldRuntimeItem[];
+    total: number;
+    configured: boolean;
+  }> {
+    const items = await this.buildInventory(options.refresh === true);
+    return {
+      items: items.map(({ endpointKey: _endpointKey, client: _client, ...item }) => item),
+      total: items.length,
+      configured: items.length > 0 || getFoldBaseUrl() !== null,
+    };
+  }
+
+  private async select(
+    runtimeIds?: readonly string[],
+    all = runtimeIds === undefined,
+  ): Promise<FoldRuntimeInternal[]> {
+    const items = await this.buildInventory(false);
+    if (all) return items;
+    const requested = [...new Set((runtimeIds ?? []).map((id) => id.trim()).filter(Boolean))];
+    if (requested.length === 0) {
+      throw new FoldRuntimeServiceError("runtime_id_required", "Choose at least one Fold search index.");
+    }
+    const byId = new Map(items.map((item) => [item.runtime_id, item]));
+    const missing = requested.filter((id) => !byId.has(id));
+    if (missing.length > 0) {
+      throw new FoldRuntimeServiceError("runtime_not_found", "One or more Fold search indexes are unavailable.", {
+        runtime_ids: missing,
+      });
+    }
+    return requested.map((id) => byId.get(id)!);
+  }
+
+  async health(runtimeIds?: readonly string[]): Promise<{
+    items: FoldRuntimeHealthItem[];
+    totals: { requested: number; succeeded: number; unavailable: number };
+  }> {
+    const targets = await this.select(runtimeIds);
+    const items = await mapFoldRuntimeWithConcurrency(targets, FAN_OUT_CONCURRENCY, async (target) => {
+      if (!target.available || !target.client) {
+        return {
+          runtime_id: target.runtime_id,
+          ok: false,
+          project: target.project,
+          error: { code: "unavailable", message: "This search index is unavailable." },
+        } satisfies FoldRuntimeHealthItem;
+      }
+      try {
+        const [health, statsResult] = await Promise.all([
+          target.client.getProjectHealth(target.project.id),
+          target.client.getProjectStats(target.project.id).catch(() => null),
+        ]);
+        return {
+          runtime_id: target.runtime_id,
+          ok: true,
+          project: {
+            id: health.project.id,
+            slug: health.project.slug,
+            name: health.project.name,
+          },
+          health,
+          ...(statsResult
+            ? {
+                stats: {
+                  total_memories: statsResult.total_memories,
+                  total_links: statsResult.total_links,
+                  memories_by_type: statsResult.memories_by_type,
+                  memories_by_source: statsResult.memories_by_source,
+                },
+              }
+            : {}),
+        } satisfies FoldRuntimeHealthItem;
+      } catch (error) {
+        return {
+          runtime_id: target.runtime_id,
+          ok: false,
+          project: target.project,
+          error: sanitiseFoldRuntimeError(error),
+        } satisfies FoldRuntimeHealthItem;
+      }
+    });
+    return {
+      items,
+      totals: {
+        requested: items.length,
+        succeeded: items.filter((item) => item.ok).length,
+        unavailable: items.filter((item) => !item.ok).length,
+      },
+    };
+  }
+
+  async usage(options: {
+    runtime_ids?: readonly string[];
+    range?: "24h" | "7d";
+    from?: string;
+    until?: string;
+  } = {}): Promise<{ items: FoldRuntimeUsageItem[]; aggregate: FoldRuntimeUsageAggregate }> {
+    const targets = await this.select(options.runtime_ids);
+    const query = {
+      ...(options.range ? { range: options.range } : {}),
+      ...(options.from ? { from: options.from } : {}),
+      ...(options.until ? { until: options.until } : {}),
+    };
+    const items = await mapFoldRuntimeWithConcurrency(targets, FAN_OUT_CONCURRENCY, async (target) => {
+      if (!target.available || !target.client) {
+        return {
+          runtime_id: target.runtime_id,
+          ok: false,
+          project: target.project,
+          error: { code: "unavailable", message: "This search index is unavailable." },
+        } satisfies FoldRuntimeUsageItem;
+      }
+      try {
+        return {
+          runtime_id: target.runtime_id,
+          ok: true,
+          project: target.project,
+          usage: await target.client.getProjectTokenUsage(target.project.id, query),
+        } satisfies FoldRuntimeUsageItem;
+      } catch (error) {
+        return {
+          runtime_id: target.runtime_id,
+          ok: false,
+          project: target.project,
+          error: sanitiseFoldRuntimeError(error),
+        } satisfies FoldRuntimeUsageItem;
+      }
+    });
+    return { items, aggregate: aggregateFoldRuntimeUsage(items) };
+  }
+
+  private mutationTotals(items: readonly FoldRuntimeMutationItem[]): FoldRuntimeMutationTotals {
+    return {
+      requested: items.length,
+      succeeded: items.filter((item) => item.ok).length,
+      read_only: items.filter((item) => item.error?.code === "read_only").length,
+      unavailable: items.filter((item) => item.error?.code === "unavailable" || item.error?.code === "connection_problem").length,
+      failed: items.filter((item) =>
+        !item.ok &&
+        item.error?.code !== "read_only" &&
+        item.error?.code !== "unavailable" &&
+        item.error?.code !== "connection_problem").length,
+    };
+  }
+
+  private async mutate(
+    action: "pause" | "resume",
+    options: {
+      runtime_ids?: readonly string[];
+      all?: boolean;
+      until?: string | null;
+      progress?: (event: {
+        completed: number;
+        total: number;
+        item: FoldRuntimeMutationItem;
+      }) => void;
+    },
+  ): Promise<FoldRuntimeMutationResult> {
+    const targets = await this.select(options.runtime_ids, options.all === true);
+    let completed = 0;
+    const items = await mapFoldRuntimeWithConcurrency(targets, FAN_OUT_CONCURRENCY, async (target) => {
+      let item: FoldRuntimeMutationItem;
+      if (!target.available || !target.client) {
+        item = {
+          runtime_id: target.runtime_id,
+          ok: false,
+          project: target.project,
+          error: { code: "unavailable", message: "This search index is unavailable." },
+        };
+      } else if (!target.mutation_allowed || this.readOnlyRuntimeIds.has(target.runtime_id)) {
+        item = {
+          runtime_id: target.runtime_id,
+          ok: false,
+          project: target.project,
+          error: { code: "read_only", message: "This search index is available with read-only access." },
+        };
+      } else {
+        try {
+          if (action === "pause") {
+            const response = await target.client.pauseProject(
+              target.project.id,
+              Object.prototype.hasOwnProperty.call(options, "until")
+                ? { until: options.until ?? null }
+                : undefined,
+            );
+            item = {
+              runtime_id: target.runtime_id,
+              ok: true,
+              project: target.project,
+              pause: response.pause,
+              phase: response.pause.phase,
+              description: response.description,
+            };
+          } else {
+            const response = await target.client.resumeProject(target.project.id);
+            item = {
+              runtime_id: target.runtime_id,
+              ok: true,
+              project: target.project,
+              resumed_jobs: response.resumed_jobs,
+              queued_jobs: response.queued_jobs,
+              description: response.description,
+            };
+          }
+        } catch (error) {
+          const safeError = sanitiseFoldRuntimeError(error);
+          if (safeError.code === "read_only") this.readOnlyRuntimeIds.add(target.runtime_id);
+          item = {
+            runtime_id: target.runtime_id,
+            ok: false,
+            project: target.project,
+            error: safeError,
+          };
+        }
+      }
+      completed += 1;
+      options.progress?.({ completed, total: targets.length, item });
+      return item;
+    });
+    this.invalidate();
+    return { items, totals: this.mutationTotals(items) };
+  }
+
+  async pause(options: {
+    runtime_ids?: readonly string[];
+    all?: boolean;
+    until?: string | null;
+    progress?: (event: {
+      completed: number;
+      total: number;
+      item: FoldRuntimeMutationItem;
+    }) => void;
+  }): Promise<FoldRuntimeMutationResult> {
+    return this.mutate("pause", options);
+  }
+
+  async resume(options: {
+    runtime_ids?: readonly string[];
+    all?: boolean;
+    progress?: (event: {
+      completed: number;
+      total: number;
+      item: FoldRuntimeMutationItem;
+    }) => void;
+  }): Promise<FoldRuntimeMutationResult> {
+    return this.mutate("resume", options);
+  }
+
+  async reindex(options: {
+    runtime_id: string;
+    force?: boolean;
+    confirm_full_reindex?: boolean;
+  }): Promise<FoldReindexActionResult & { runtime_id: string }> {
+    const [target] = await this.select([options.runtime_id], false);
+    if (!target.available || !target.client) {
+      throw new FoldRuntimeServiceError("runtime_unavailable", "This search index is unavailable.");
+    }
+    if (!target.mutation_allowed || this.readOnlyRuntimeIds.has(target.runtime_id)) {
+      throw new FoldRuntimeServiceError("read_only", "This search index is available with read-only access.");
+    }
+    try {
+      const result = await reindexFoldProject(target.client, target.project.id, {
+        force: options.force === true,
+        confirmFullReindex: options.confirm_full_reindex === true,
+      });
+      this.invalidate();
+      return { runtime_id: target.runtime_id, ...result };
+    } catch (error) {
+      if (error instanceof FoldApiError && error.status === 403) {
+        this.readOnlyRuntimeIds.add(target.runtime_id);
+      }
+      throw error;
+    }
+  }
+
+  async runtimeForMemory(slug: string): Promise<FoldRuntimeItem> {
+    const memory = listMemorySystems().find((item) => item.slug === slug);
+    if (!memory) {
+      throw new FoldRuntimeServiceError("memory_not_found", `Memory Space not found: ${slug}`);
+    }
+    if (!memory.fold_project_id) {
+      throw new FoldRuntimeServiceError(
+        "fold_project_id_missing",
+        "This Memory Space is not connected to a Fold search index.",
+      );
+    }
+    const endpointKey = normaliseEndpoint(memory.fold_endpoint_url ?? getFoldBaseUrl());
+    const inventory = await this.buildInventory(false);
+    const target =
+      inventory.find((item) =>
+        item.project.id === memory.fold_project_id &&
+        item.endpointKey === endpointKey) ??
+      inventory.find((item) =>
+        item.project.id === memory.fold_project_id &&
+        item.associations.memories.some((association) => association.slug === slug));
+    if (!target) {
+      throw new FoldRuntimeServiceError(
+        "runtime_unavailable",
+        "This Memory Space's Fold search index is unavailable.",
+      );
+    }
+    const { endpointKey: _endpointKey, client: _client, ...item } = target;
+    return item;
+  }
+}
+
+let singleton: FoldRuntimeService | null = null;
+
+export function getFoldRuntimeService(): FoldRuntimeService {
+  singleton ??= new FoldRuntimeService();
+  return singleton;
+}

@@ -5,7 +5,6 @@ export const SETTINGS_TABS = [
   "Models",
   "Images",
   "Search",
-  "Fold",
   "Voice",
   "Development Testing",
 ] as const;
@@ -17,7 +16,7 @@ const TAB_LABELS: Partial<Record<SettingsTab, string>> = {
   Images: "Image Models",
 };
 
-const ADVANCED_SETTINGS_TABS: ReadonlySet<SettingsTab> = new Set(["Search", "Fold"]);
+const ADVANCED_SETTINGS_TABS: ReadonlySet<SettingsTab> = new Set(["Search"]);
 const DEVELOPMENT_SETTINGS_TABS: ReadonlySet<SettingsTab> = new Set([
   "Gateway",
   "Development Testing",

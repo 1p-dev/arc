@@ -1,6 +1,6 @@
 ---
 name: ui-manage
-description: "Router for the Manage area of the Easy web UI (/manage/* and /cron). One hop to the ui-* leaf or platform skill for Active agents, Flows, Memories, Contacts, Webhooks, Messaging, Vault, LLM Endpoints, Engram, Resources, Alerts or scheduled jobs."
+description: "Router for the Manage area of the Easy web UI (/manage/* and /cron). One hop to the relevant ui-* leaf or platform skill, including the global Fold page under Advanced."
 parent: ui-assistant
 metadata:
   openclaw:
@@ -17,6 +17,7 @@ The Manage expander contains direct Manage entries plus nested System and Advanc
 | Active agents (`/manage/active-agents/by-project`, under System) | the `ui-active-agents` skill | genuinely live agent conversations, grouped or filtered by project; open or stop a run |
 | Messaging (`/manage/messaging`) | the `ui-messaging` skill | registered messaging and email connections; status, connect and test |
 | Vault (`/manage/vault`, under System) | the `ui-vault` skill | searchable encrypted credentials and secure notes, safe metadata, access, rotation, deletion, lock status and migration controls |
+| Fold (`/manage/fold`, under Advanced) | the `ui-fold` skill | global health, indexed contents, memory counts, token usage, search, pause or resume, and indexing controls |
 | LLM Endpoints (`/manage/endpoints`, under Advanced) | the `ui-endpoints` skill | OpenAI-compatible external model endpoint, quickstarts and operator-managed API keys |
 | Memories (`/manage/memories`) | the `ui-memories` skill | saved long-term memories and per-agent memory |
 | Contacts (`/manage/contacts`) | the `ui-contacts` skill | the address book |

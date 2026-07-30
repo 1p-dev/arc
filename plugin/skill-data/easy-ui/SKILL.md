@@ -13,7 +13,7 @@ The Easy UI is a single-page web app. The global header holds project scope, sea
 
 ## Header and sidebar layout
 
-When projects are enabled, the global header shows the current project's avatar followed by a dark clipped-name and chevron control. The avatar opens the Dashboard; only the name control opens the project picker. Choosing there switches the active project and scopes the app's entity lists to that project; anything new you create inherits it. The sidebar is grouped into top-level entries and a **Manage** expander with nested **System** and **Advanced** sections. Below the sidebar nav sits an **agent scope switcher** (choose "All agents" or one agent; it filters the recent-chats list to that agent and, on a new chat, aims **New chat** at them) and recent chats grouped by day. A chat row's **Hide** action removes it from the sidebar without deleting it; Search can reopen it, and the open chat's actions then offer **Unhide**.
+When projects are enabled, the global header shows the current project's avatar followed by a dark clipped-name and chevron control. The avatar opens the Dashboard; only the name control opens the project picker. Choosing there switches the active project and scopes the app's entity lists to that project; anything new you create inherits it. The provider menu always contains **Background services**. Its **Memory indexing** row links to `/manage/fold`; this is a live gauge, while the Fold page carries persisted per-item usage. The sidebar is grouped into top-level entries and a **Manage** expander with nested **System** and **Advanced** sections. Below the sidebar nav sits an **agent scope switcher** (choose "All agents" or one agent; it filters the recent-chats list to that agent and, on a new chat, aims **New chat** at them) and recent chats grouped by day. A chat row's **Hide** action removes it from the sidebar without deleting it; Search can reopen it, and the open chat's actions then offer **Unhide**.
 
 ### Top level
 
@@ -31,8 +31,8 @@ The Manage group is where operators tend to live when they are shaping the platf
 | Entry | Route | What the user does here |
 |-------|-------|------------------------|
 | **Project** | `/project` | Manages the **currently selected** project through Overview, Agents (`/project/agents`), Automations (`/project/automations`), Resources (`/project/manage`), Knowledge (`/project/knowledge`) and Advanced (`/project/advanced`). Automations contains Jobs, Flows and Scheduled Tasks. Resources contains Contact Lists and project Skills. Knowledge contains shared Memory Spaces, standalone Workspaces and Fold Sources. Advanced starts a logged, confirmation-gated assistant deletion review. Switch, pin, manage or create projects from the dark project-name selector in the header; the selected project scopes the whole app. Feature-gated: shows only when projects are enabled. |
-| **Memories** | `/manage/memories` | Saved long-term memories, grouped by memory system. Click a system to open it (`/manage/memories/:slug`) — entries, per-system search, and its Fold binding. |
-| **Workspaces** | `/workspaces` | List of all workspaces (default + agent + named). Create, delete, pin, and **Connect storage** for a cloud drive. Click a workspace to open its files (`/workspaces/:id`). |
+| **Memories** | `/manage/memories` | Saved long-term memories, grouped by Memory Space. Each Space has a Fold tab at `/manage/memories/<slug>/fold` for health, indexed contents, memory counts, token usage, search, pause or resume, and indexing controls. |
+| **Workspaces** | `/workspaces` | List of all workspaces (default + agent + named). Create, delete, pin, connect cloud storage, and follow a Fold summary to the global Fold page. |
 | **Contacts** | `/manage/contacts` | Contacts directory. |
 
 ### System (inside Manage)
@@ -55,10 +55,12 @@ System groups live operations, connections, platform capabilities and infrastruc
 
 ### Advanced (inside Manage)
 
-The dev-mode and development toggles in Settings reveal diagnostic surfaces here.
+Fold and LLM Endpoints are always available. Settings toggles reveal the additional development surfaces.
 
 | Entry | Route | What the user does here |
 |-------|-------|------------------------|
+| **Fold** | `/manage/fold` | Global overview across accessible Fold items: health, indexed contents, memory counts, token usage, search, pause or resume, **Index changes**, and confirmed full re-index. |
+| **LLM Endpoints** | `/manage/endpoints` | Private OpenAI-compatible endpoint and operator-managed keys for external apps. |
 | **System Logs** *(dev mode)* | `/debug/logs` | Live-tailing platform log viewer with filters. |
 | **Voice** *(dev mode)* | `/voice` | Standalone voice-chat page. Regular voice usage sits inline in chat; this is the dedicated page for voice-only interaction and diagnostics. |
 | **Observe** *(development mode)* | `/manage/observe` | Read-only LLM trace viewer — per agent turn, the system prompt, last user turn, tools loaded, and token counts. |
@@ -72,10 +74,10 @@ Routes not in the sidebar but reachable from the UI:
 | `/agents/new` | **Agent Forge** — create a new agent. Pick name, avatar, role, strengths, tool profile, initial skills. |
 | `/agents/:name/*` | **Agent detail** — the agent's profile, skills, workspace, tasks, project memberships, and Advanced settings (tool list, voice config, prompt config, memory access, danger-zone delete). The Projects tab adds or removes an ordinary agent from projects; required agents are managed by the project invariant. No Chat tab: chatting with the agent is on the main chat surface, and opening the agent scopes the sidebar to it. |
 | `/jobs/:jobId` | **Job detail** — plan, team, runs, tasks, messages, activity, and per-task session transcripts. Approve or reject planned tasks here. |
-| `/workspaces/:workspaceId` | **Workspace files** — one workspace on three tabs: **Files** (drag-and-drop manager + viewer), **Cloud sync** (cloud folders synced in, with status: sync now / full resync / detach), and **Knowledge** (Fold attach / detach / reindex / search / stats). |
+| `/workspaces/:workspaceId` | **Workspace files** — one workspace with Files, Cloud sync, Knowledge and optional Projects tabs. Knowledge shows its Fold identity and links to the specific item on `/manage/fold`. |
 | `/manage/flows/:runId` | **Flow run detail** — live visualiser + right rail with run metadata, source/build traceability, inputs, progress, saved result, and event log. Events and step rows pan the canvas to the matching card when step information is available. |
 | `/search` | Dashboard / global search — active-job count, unread messages, recent agents and cross-index search, including chats hidden from the sidebar. Open a hidden chat here and use **Unhide** in its chat actions to return it to the sidebar. |
-| `/settings/*` | **Settings** — tabs for Providers (credentials + auth-profile order), **Agent Models** (the Model Router: `/settings/models` default chain, `/settings/models/effort` thinking defaults, `/settings/models/routing` rules, and `/settings/models/simulate` simulator), **Image Models** (`/settings/images` — the image-generation model), Voice (health + per-voice), Appearance (theme, dev mode, site name), Search (Session Index config), Fold (`/settings/fold` — semantic index status), plus a gateway restart action. |
+| `/settings/*` | **Settings** — tabs for Providers, Agent Models, Image Models, Voice, Appearance and Search, plus development-only gateway controls. `/settings/fold` is a compatibility redirect to `/manage/fold`, not a Settings tab. |
 
 ## The chat page in detail
 
@@ -105,8 +107,9 @@ Settings (`/settings`) is tabbed:
 - **Voice** — ElevenLabs health, default voice assignments per agent, voice config.
 - **Appearance** — theme (light / dark), site name + description, developer mode toggle.
 - **Search** — Session Index configuration (reindex, limits).
-- **Fold** (`/settings/fold`) — semantic index status: connection state, indexed projects, per-project stats.
 - **Gateway** — restart the gateway (with confirmation).
+
+Fold is managed from `/manage/fold` under Manage > Advanced. The old `/settings/fold` route redirects there.
 
 ## The update banner
 

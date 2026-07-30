@@ -1,7 +1,7 @@
 ---
 name: fold-tools
 parent: fold-api
-description: "Easy's own Fold surfaces: the `fold.*` gateway RPC methods the UI calls, the `context_search` tool agents use, and the workspace-attachment state stored in the gateway DB (`foldProjectId`/`foldSubdir`). Use when attaching or detaching Fold to a workspace, reading whether a workspace has Fold, mapping container paths, or understanding the difference between the gateway methods and the raw HTTP API. Trigger on 'attach fold to a workspace', 'detach fold', 'does this workspace have fold', 'foldProjectId', 'fold gateway method', 'fold workspace prefix', 'reattach fold subdir', 'relocate fold project', 'move an indexed directory without re-index', 'fold_relocate'."
+description: "Easy's Fold layer: the fold_status and fold_indexing tools, fold.* gateway RPC methods, the context_search tool, and workspace-attachment state. Use for runtime controls, workspace binding, container path mapping, relocation, or the difference between Easy and the raw Fold API."
 metadata:
   openclaw:
     emoji: "🔧"
@@ -19,10 +19,11 @@ The `fold-api-*` skills cover the raw Fold HTTP API. This skill covers the **Eas
 | Caller | Path | Use it for |
 |---|---|---|
 | **UI / device client** | `fold.*` gateway RPC methods (WebSocket) | What the Control UI calls. The gateway does auth, path translation, and DB write-back for you. |
-| **Agent, semantic query** | `context_search` tool | The normal first stop for "where is X / how does Y". Fans out to Fold + memory + FTS + skills. See `easy-context-search`, `context-sources`. |
-| **Agent, direct control** | Fold HTTP API (`curl`) | When you need raw search / reindex / write control. See the `fold-api-*` skills. |
+| **Agent, semantic query** | the `context_search` tool | The normal first stop for "where is X?" or "how does Y work?". See the `easy-context-search` skill and the `context-sources` skill. |
+| **Agent, runtime read/control** | the `fold_status` tool and the `fold_indexing` tool | Health, indexed counts, token usage, pause, resume, incremental indexing and confirmed full re-index. See the `fold-api-runtime` skill. |
+| **Agent, direct API work** | Fold HTTP API | Raw search, project administration or memory writes. See the `fold-api-*` child skills. |
 
-Agents have **no tool that invokes the `fold.*` gateway methods**, and attaching or detaching a workspace is genuinely an operator action -- the Control UI's Fold panel, or an operator driving `fold.attach` / `fold.detach`, which keep the `workspaces` table in sync. From an agent: `context_search` for queries, `curl` for raw search/reindex, and for attach/detach defer to the operator (or rely on auto-attach, below). The gateway-method tables below are the reference for what those HTTP endpoints wrap.
+The `fold_status` tool and the `fold_indexing` tool are the supported agent runtime surface. They use an opaque Easy `runtime_id` and never expose credentials or endpoints. Attaching or detaching a workspace remains an operator action through the Control UI or the `fold.attach` and `fold.detach` gateway methods because those methods keep Easy's binding state in sync.
 
 ## Workspace attachment state (the part the raw API can't see)
 
@@ -83,9 +84,15 @@ These are the WebSocket RPC methods the Control UI calls. Each is a thin wrapper
 | `fold.attach` | workspaceId, slug?, name?, description?, include?, exclude? | Create project + start indexing. Idempotent per workspace. Registers a webhook for remote repos. |
 | `fold.detach` | workspaceId | Delete project + all data. **Destructive.** |
 | `fold.update` | workspaceId, name?, description?, include?, exclude?, project_group? | Update settings (include/exclude **replace**, and queue a reindex). |
-| `fold.reindex` | workspaceId, force? | Queue a reindex. Default is **incremental** (skips unchanged files, cheap). `force: true` is a **full rebuild** -- re-summarises every file, so the token cost scales with the index size. The UI's Reindex button sends `force: true` and gates it behind a confirmation that shows how many memories will be re-summarised. Async, returns a job id. |
+| `fold.reindex` | workspaceId, force? | Queue indexing. Default is **Index changes** and skips unchanged files. `force: true` is a full re-index and must follow an indexed-scale token warning. Async, returns a job id. |
 | `fold.sync` | workspaceId | Pull new commits for a remote workspace and index the diff. |
 | `fold.status` | -- | Whether Fold is configured and reachable. |
+| `fold.runtime.list` | refresh? | Deduplicated accessible runtime inventory and Easy associations. |
+| `fold.runtime.health` | runtime_ids? | Sanitised health, counts, pause phase and current job token amount. |
+| `fold.runtime.usage` | runtime_ids?, range?, from?, until? | Per-item and aggregate persisted usage. |
+| `fold.runtime.pause` | runtime_ids? or all, until?, operation_id? | Durable one-item or bulk pause with itemised results. |
+| `fold.runtime.resume` | runtime_ids? or all, operation_id? | One-item or bulk resume with itemised results. |
+| `fold.runtime.reindex` | runtime_id, force?, confirm_full_reindex? | Verified effective indexing mode and pre-action scale. |
 | `fold.health` | workspaceId | Full health: db counts, vector sync status, job counts, filesystem, indexing state, issues. |
 | `fold.project` | workspaceId | Project record: id, slug, name, provider, root_path, patterns, memory_count. |
 | `fold.stats` | workspaceId | Index stats: memories by type/source, links, vectors. |
@@ -104,4 +111,4 @@ Notes that bite:
 
 ## Token cost
 
-Every method that triggers indexing spends LLM tokens (summaries + embeddings). `fold.reindex` with `force: true` is the big one -- it re-summarises the **whole** index in a single pass, so the spend scales with its size. Read `fold.stats` first and tell the operator how many memories will be re-summarised before forcing. For pausing/throttling that spend, and for explaining the gateway-clients plug icon to a user, see `fold-api-troubleshooting` and `easy-gateway-usage`.
+Indexing uses language and semantic tokens. A full re-index processes the whole item, so the spend scales with its size. Use the `fold_status` tool to show the indexed scale and the `fold_indexing` tool to apply the required confirmation. For pause behaviour and persisted usage, see the `fold-api-runtime` skill. For the live header gauge, see the `easy-gateway-usage` skill.

@@ -1,6 +1,6 @@
 ---
 name: fold-api
-description: "Router for using a Fold instance over its HTTP API -- the semantic knowledge / codebase indexing system. Use when an agent needs to search or read Fold-indexed content, write a memory back, inspect or reindex a project, clean up an orphaned Fold project, authenticate, or diagnose a Fold failure, AND wants to drive Fold directly rather than through the unified context_search tool. Routes to the right fold-api-* child: search/read, write, projects/jobs, auth, troubleshooting, plus fold-tools for the Easy gateway methods and workspace-attachment state. Trigger on 'search the fold codebase', 'query fold', 'find code with fold', 'save this to fold', 'write a fold memory', 'reindex my fold project', 'delete/clean up an orphaned fold project', 'relocate/move a fold project without re-index', 'fold api token', 'fold returning nothing', 'attach/detach fold', 'pause fold', 'why is fold using tokens'."
+description: "Router for using a Fold instance over its HTTP API. Use when an agent needs to search or read indexed content, write a memory, inspect a project, control indexing, check health or token usage, manage authentication, or diagnose a failure. Routes to the focused fold-api-* child skills and the Easy-specific fold-tools skill."
 metadata:
   openclaw:
     emoji: "🪺"
@@ -12,32 +12,34 @@ disable-model-invocation: true
 
 # Fold over the API (router)
 
-Fold indexes source files (and agent notes, and git history) into a semantic store: each chunk gets an LLM summary and an embedding. You ask in natural language, it returns the chunks that mean what you asked, with their file paths and scores. You then read the actual files.
+Fold indexes source files, notes and git history so they can be found by meaning. A search returns relevant summaries with file paths; read the original files before using their content.
 
 These are the skills for driving Fold **directly over its HTTP API**. Protected calls use the Fold item's immutable command reference through `easy-vault`, so the token stays out of model context and shell text. Pick one child and stop reading; each is self-contained.
 
-## First, decide: context_search or the raw API?
+## First, decide: the context_search tool or the raw API?
 
-On Easy you usually do **not** start here. The unified `context_search` tool already fans out to Fold (alongside memory, FTS, skills, tools, flows) and is the right first stop for "where is X / how does Y work". Reach for these API skills when you need something `context_search` does not give you:
+On Easy, the `context_search` tool is the normal first stop for "where is X?" or "how does Y work?". Reach for these API skills when you need something it does not provide:
 
-- writing a memory back into Fold (`fold-api-write`),
-- inspecting or reindexing a project, watching a job (`fold-api-projects`),
-- reading an exact file slice by path (`fold-api-search`),
-- attaching/detaching Fold to a workspace or reading attachment state (`fold-tools`),
-- diagnosing a Fold failure or token-usage concern (`fold-api-troubleshooting`).
+- writing a memory with the `fold-api-write` skill;
+- inspecting project records or terminal jobs with the `fold-api-projects` skill;
+- reading an exact file slice with the `fold-api-search` skill;
+- checking health or usage, pausing, resuming or indexing with the `fold-api-runtime` skill;
+- managing an Easy workspace binding with the `fold-tools` skill;
+- diagnosing a fault with the `fold-api-troubleshooting` skill.
 
-For how `context_search` itself works and which Fold projects feed it, see the `easy-context-search` and `context-sources` skills.
+For how the `context_search` tool works and which Fold items feed it, see the `easy-context-search` skill and the `context-sources` skill.
 
 ## Dispatch table
 
-| If you want to... | Load |
+| If you want to... | Skill |
 |---|---|
-| Find code / answer "where is X", "how does Y work"; read indexed files; get an AI-ready context bundle | `fold-api-search` |
-| Save a note, decision, or spec back into Fold; update or delete a memory you own | `fold-api-write` |
-| List, inspect, create, relocate or explicitly remove an orphaned Fold project; trigger a reindex or git sync; watch a job | `fold-api-projects` |
-| Verify Fold authentication, request a binding, or understand 401 vs 403 | `fold-api-auth` |
-| Health check, decode an error, work out why search is empty, or pause/throttle Fold for token reasons | `fold-api-troubleshooting` |
-| Use Easy's `fold.*` gateway methods, attach/detach Fold to a workspace, or read attachment state from the DB | `fold-tools` |
+| Find code, read indexed files or get an AI-ready context bundle | the `fold-api-search` skill |
+| Save, update or delete a Fold memory | the `fold-api-write` skill |
+| List, create, relocate or remove a project; sync it; inspect a terminal job | the `fold-api-projects` skill |
+| Check health, indexed counts or token usage; pause, resume or index | the `fold-api-runtime` skill |
+| Verify authentication or understand 401, 403 and 404 | the `fold-api-auth` skill |
+| Diagnose an empty search, unavailable service or indexing fault | the `fold-api-troubleshooting` skill |
+| Use Easy's `fold.*` gateway methods or manage workspace attachment state | the `fold-tools` skill |
 
 If a request straddles two (e.g. "search is empty because the project never indexed"), load both. They're short.
 

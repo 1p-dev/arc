@@ -21,7 +21,7 @@ The instance's own settings and a couple of maintenance buttons. What you can do
 ## These are the operator's, not yours
 
 - **Restart Gateway** -- a light restart (the gateway reconnects and reloads its config; the page briefly drops and comes back). It is a button the operator presses. Explain when it helps (after a config change that needs a reload) but do not restart on your own initiative.
-- **Advanced toggle** -- reveals the Search and Fold diagnostic tabs (always available). **Development mode** -- reveals the Gateway and Development Testing tabs and developer items, and is build-gated (off on production). Both are browser-local switches; you cannot flip them, but you can tell the operator where the switch is.
+- **Advanced toggle** -- reveals the Search diagnostic tab. **Development mode** -- reveals the Gateway and Development Testing tabs and developer items, and is build-gated (off on production). Both are browser-local switches; you cannot flip them, but you can tell the operator where the switch is. Fold is always available under Manage > Advanced.
 - **Version display** -- read-only component versions (gateway, Fold, voice, search, UI).
 
 ## Related places
@@ -31,7 +31,7 @@ Common destinations from here, with the routes to build links from -- the route 
 - Providers -- `/settings/providers`
 - Models default chain -- `/settings/models`
 - Search index -- `/settings/search`
-- Fold index -- `/settings/fold`
+- Fold -- `/manage/fold`
 
 The `web-ui-pages` skill is the authority for any route not listed here -- never guess one.
 

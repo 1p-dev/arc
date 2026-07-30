@@ -1,6 +1,6 @@
 ---
 name: ui-workspaces
-description: "The Workspaces area (/workspaces and a workspace's Files, Cloud sync, Knowledge and Projects tabs): file work, OAuth cloud-drive tools, page-only WebDAV/S3/SFTP setup, Fold indexing and project Use / Use and update connections. The git-workspace skill covers tracked workspaces."
+description: "The Workspaces area (/workspaces and a workspace's Files, Cloud sync, Knowledge and Projects tabs): file work, cloud sync, Fold health and indexing links, and project Use or Use and update connections."
 parent: ui-assistant
 metadata:
   openclaw:
@@ -12,7 +12,7 @@ disable-model-invocation: true
 
 The file spaces agents work in -- somewhere to keep documents, data, and the outputs of a job. Two surfaces:
 
-- **The list** (`/workspaces`) -- every workspace, with create, pin, delete, and a **Connect storage** button for cloud drives. Connected drives show as chips along the top; a workspace is typed Default, Manual, Agent, or Job.
+- **The list** (`/workspaces`) -- every workspace, with create, pin, delete, and a **Connect storage** button for cloud drives. Connected drives show as chips along the top; a workspace is typed Default, Manual, Agent, or Job. Fold summaries link to the specific item on the global `/manage/fold` page.
 - **A workspace** (`/workspaces/<id>`) -- opens on four tabs: **Files** (browse, upload, download, preview, search), **Cloud sync** (connected cloud folders and status), **Knowledge** (a Fold semantic index), and **Projects** (Use / Use and update connections, when Projects is enabled).
 
 Talk to the operator about "your files" and "where your agent keeps its work", not workspace ids.
@@ -35,15 +35,15 @@ The `workspace_cloud_*` tools drive the OAuth providers: connect returns a brows
 
 ## Knowledge and Projects
 
-Knowledge shows the Fold source attached to the Workspace so its indexed files can be inspected and found through semantic search. File access alone does not imply semantic indexing, and a Project's default Workspace starts unbound intentionally. The `fold-tools` skill owns binding changes; the `context_search` tool searches an attached source.
+Knowledge shows the Fold source attached to the Workspace so its health, indexed contents and memory count can be inspected and its files found through semantic search. Its Fold identity links to the specific item on `/manage/fold`. File access alone does not imply semantic indexing, and a Project's default Workspace starts unbound intentionally. The `fold-tools` skill owns attach and detach binding changes; the `fold_status` tool reads runtime health and usage; the `fold_indexing` tool pauses, resumes or indexes; and the `context_search` tool searches an attached source.
 
 Projects controls which projects can use a standalone Workspace and whether each may only **Use** its files or **Use and update** them. The `context_connections` tool inspects and manages these links when the agent has operator access. Agent-owned and Memory-Space-owned Workspaces follow their owner and are not linked independently here.
 
 ## Related places
 
-Common destinations from here, with the routes to build links from -- the route is the link target, shown to the operator only as a readable label (`[Fold index](/settings/fold)`, never the bare path). Or use the `page.navigate` panel command when they ask to be taken there:
+Common destinations from here, with the routes to build links from -- the route is the link target, shown to the operator only as a readable label (`[Fold](/manage/fold)`, never the bare path). Or use the `page.navigate` panel command when they ask to be taken there:
 
-- Fold index -- `/settings/fold`
+- Fold -- `/manage/fold`
 - Agents -- `/agents`
 - Jobs -- `/jobs`
 

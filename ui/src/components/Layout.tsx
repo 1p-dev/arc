@@ -78,6 +78,7 @@ const pageInfo: Record<string, { title: string; subtitle?: string }> = {
   "/manage/messaging": { title: "Messaging", subtitle: "Connected platforms and accounts" },
   "/manage/observe": { title: "Observe", subtitle: "Trace viewer over captured LLM calls" },
   "/manage/system": { title: "System", subtitle: "CPU, memory, and gateway resource usage" },
+  "/manage/fold": { title: "Fold", subtitle: "Search indexing and token usage" },
   "/manage/engram": { title: "Engram", subtitle: "Memory sleep queue, safety, and scheduling" },
   "/manage/engram/history": { title: "Engram", subtitle: "Memory sleep run history" },
   "/manage/engram/settings": { title: "Engram", subtitle: "Memory sleep safeguards and scheduling" },
@@ -1367,7 +1368,12 @@ function HeaderStatusIndicator() {
                   />
                 </TabsContent>
               ))}
-              <PassthroughIndicator />
+              <PassthroughIndicator
+                onOpenFold={() => {
+                  setOpen(false);
+                  navigate("/manage/fold");
+                }}
+              />
             </div>
             <div className="shrink-0 border-t border-border">
               <button

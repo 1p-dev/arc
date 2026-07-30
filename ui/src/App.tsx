@@ -1,7 +1,7 @@
 import { Suspense } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { ThemeProvider } from "next-themes";
-import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
+import { BrowserRouter, Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { EasyLoader } from "./components/EasyLoader";
 import { Toaster as Sonner } from "@/components/ui/sonner";
 import { Toaster } from "@/components/ui/toaster";
@@ -65,6 +65,7 @@ const Contacts = lazyWithRetry(() => import("./pages/Contacts"));
 const Webhooks = lazyWithRetry(() => import("./pages/Webhooks"));
 const Endpoints = lazyWithRetry(() => import("./pages/Endpoints"));
 const Memories = lazyWithRetry(() => import("./pages/Memories"));
+const Fold = lazyWithRetry(() => import("./pages/Fold"));
 const Messaging = lazyWithRetry(() => import("./pages/Messaging"));
 const LogViewer = lazyWithRetry(() => import("./pages/LogViewer"));
 const Backups = lazyWithRetry(() => import("./pages/Backups"));
@@ -93,6 +94,15 @@ function DeferredSiteAssistPanel() {
 }
 
 const queryClient = new QueryClient();
+
+function LegacyFoldRedirect() {
+  const location = useLocation();
+  const project = new URLSearchParams(location.search).get("project");
+  const target = project
+    ? `/manage/fold?project=${encodeURIComponent(project)}`
+    : "/manage/fold";
+  return <Navigate to={target} replace />;
+}
 
 const App = () => (
   <ThemeProvider attribute="class" defaultTheme="light" storageKey="aa-theme">
@@ -184,6 +194,8 @@ const App = () => (
                     <Route path="/manage/endpoints" element={<Endpoints />} />
                     <Route path="/manage/memories" element={<Memories />} />
                     <Route path="/manage/memories/:slug" element={<Memories />} />
+                    <Route path="/manage/memories/:slug/:tab" element={<Memories />} />
+                    <Route path="/manage/fold" element={<Fold />} />
                     <Route path="/manage/messaging" element={<Messaging />} />
                     <Route path="/debug/sessions" element={<DebugSessions />} />
                     <Route path="/debug/logs" element={<LogViewer />} />
@@ -197,6 +209,7 @@ const App = () => (
                     <Route path="/manage/engram/settings" element={<EngramCoordinator />} />
                     <Route path="/manage/vault/*" element={<Vault />} />
                     <Route path="/settings/vault" element={<Navigate to="/manage/vault" replace />} />
+                    <Route path="/settings/fold" element={<LegacyFoldRedirect />} />
                     <Route path="/settings/*" element={<Settings />} />
                   </Route>
                   <Route path="/test-bootstrap" element={<TestBootstrapChat />} />

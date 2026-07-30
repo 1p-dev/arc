@@ -1,6 +1,6 @@
-import { useContext, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { AlertTriangle, Brain, Check, ChevronLeft, Copy, Eye, FileText, FolderOpen, Loader2, Lock, MessageCircle, Pencil, Plus, RefreshCw, Trash2, Upload, X, Archive, Search as SearchIcon } from "lucide-react";
+import { AlertTriangle, Brain, Check, ChevronLeft, Copy, Eye, FileText, FolderOpen, Loader2, Lock, MessageCircle, Pause, Pencil, Plus, RefreshCw, Trash2, Upload, X, Archive, Search as SearchIcon } from "lucide-react";
 import ReactMarkdown from "react-markdown";
 import PageShell from "@/components/PageShell";
 import { useSession } from "@/contexts/SessionContext";
@@ -29,10 +29,32 @@ import { GatewayContext } from "@/gateway/store";
 import {
   useJobsApi,
   type ContextSearchHit,
-  type FoldProject,
   type NamedWorkspaceDetail,
   type WorkspaceRemote,
 } from "@/gateway/jobsApi";
+import {
+  type FoldProject,
+  type FoldRuntimeHealth,
+  type FoldRuntimeItem,
+  type FoldRuntimeRange,
+  type FoldRuntimeUsage,
+  type MemorySystemFoldStatus,
+  useFoldApi,
+} from "@/gateway/foldApi";
+import {
+  FoldIndexProgress,
+  FoldPausedNote,
+  FoldResumeButton,
+  FoldStatusBadge,
+  FoldUsageSummary,
+  FullReindexDialog,
+  PauseIndexingDialog,
+  foldBindingPresentation,
+  foldHealthIsPaused,
+  formatFoldDate,
+  formatFoldTokens,
+  memoryRuntimeHealth,
+} from "@/components/fold/FoldRuntimeUi";
 import {
   Select,
   SelectContent,
@@ -49,6 +71,8 @@ import {
 } from "@/site-assist/SiteAssistContext";
 import { AssistPromptButton } from "@/site-assist/AssistPrompt";
 import { useMemorySystemList, useMemorySystemsMonitor } from "@/monitors/hooks";
+import { useGatewayStatus } from "@/gateway/hooks";
+import { useVisiblePolling } from "@/gateway/useVisiblePolling";
 import { useProject } from "@/contexts/ProjectContext";
 import { useProjectLinks } from "@/hooks/useProjectLinks";
 import { memorySystemMatchesProject } from "@/lib/memory-scope";
@@ -58,11 +82,9 @@ import {
   deleteMemorySystem,
   getGlobalMemoryAccess,
   getMemorySystem,
-  getMemorySystemFoldStatus,
   listTrashedMemorySystems,
   memorySystemsContextSearch,
   purgeTrashedMemorySystem,
-  repairMemorySystemFoldBinding,
   scanMemorySystems,
   setMemorySystemFoldProject,
   setMemorySystemSettings,
@@ -72,7 +94,6 @@ import {
   type AccessJson,
   type GlobalMemoryAccess,
   type MemorySystemDetail,
-  type MemorySystemFoldStatus,
   type MemorySystemRow,
   type MemorySystemSettings,
   type TrashedMemorySystem,
@@ -91,7 +112,7 @@ const MEMORIES_ASSIST_DEF = defineAssist({
   },
   summary:
     "The Memories page lists agent-owned and shared Memory Spaces in the selected project, with audience filters, " +
-    "search, creation, rescan and recoverable trash. Open a Space for its contracts, files, semantic search, " +
+    "search, creation, rescan and recoverable trash. Open a Space for its contracts, files, Fold search indexing, " +
     "access, sleep settings and project connections. The page updates live as memories and Spaces change.",
   skills: ["ui-memories"],
   panel: {
@@ -120,7 +141,7 @@ type MemoryDetailTab =
   | "read"
   | "write"
   | "files"
-  | "search"
+  | "fold"
   | "access"
   | "sleep"
   | "projects";
@@ -130,11 +151,15 @@ const MEMORY_DETAIL_TAB_LABELS: Record<MemoryDetailTab, string> = {
   read: "Read",
   write: "Write",
   files: "Files",
-  search: "Search",
+  fold: "Fold",
   access: "Access",
   sleep: "Sleep",
   projects: "Projects",
 };
+
+function isMemoryDetailTab(value: string | undefined): value is MemoryDetailTab {
+  return Boolean(value && value in MEMORY_DETAIL_TAB_LABELS);
+}
 
 const MEMORY_DETAIL_ASSIST_DEFS = [
   defineAssist({
@@ -214,13 +239,13 @@ const MEMORY_DETAIL_ASSIST_DEFS = [
     ],
   }),
   defineAssist({
-    id: "memory-space-search",
-    title: "Memory Space: Search",
+    id: "memory-space-fold",
+    title: "Memory Space: Fold",
     coverage: { level: "full" },
     summary:
-      "The Search tab runs the same semantic recall agents use, scoped to this Memory Space. Results can be " +
-      "opened at their source file and line range.",
-    skills: ["ui-memories"],
+      "The Fold tab shows this Memory Space's search index, indexing health, recent token usage and controls. " +
+      "It also runs the same semantic recall agents use, scoped to this Memory Space.",
+    skills: ["ui-memories", "ui-fold"],
     prompts: [
       {
         id: "search-memory-space",
@@ -296,6 +321,7 @@ export default function Memories() {
   useAssistDefinition(MEMORIES_ASSIST_DEF, "page");
   const gw = useContext(GatewayContext);
   const navigate = useNavigate();
+  const foldApi = useFoldApi();
   const { resetChat } = useSession();
   const systems = useMemorySystemList();
   const { enabled: projectsEnabled, selectedProjectId } = useProject();
@@ -318,11 +344,46 @@ export default function Memories() {
   const { loading } = useMemorySystemsMonitor();
   // Selected system is driven by the URL (/manage/memories/:slug) so an agent
   // can deep-link an operator straight to their memory system.
-  const { slug: routeSlug } = useParams<{ slug: string }>();
+  const { slug: routeSlug, tab: routeTab } = useParams<{ slug: string; tab: string }>();
+  const activeDetailTab = isMemoryDetailTab(routeTab) ? routeTab : "readme";
+  const [foldSnapshots, setFoldSnapshots] = useState<
+    Map<string, { item: FoldRuntimeItem; health?: FoldRuntimeHealth }>
+  >(new Map());
   const [trashOpen, setTrashOpen] = useState(false);
   const [rescanning, setRescanning] = useState(false);
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<"all" | "internal" | "public">("all");
+
+  useEffect(() => {
+    if (!routeSlug || !routeTab || isMemoryDetailTab(routeTab)) return;
+    navigate(`/manage/memories/${encodeURIComponent(routeSlug)}`, { replace: true });
+  }, [navigate, routeSlug, routeTab]);
+
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      try {
+        const inventory = await foldApi.listRuntime();
+        const health = inventory.items.length
+          ? await foldApi.getRuntimeHealth(inventory.items.map((item) => item.runtime_id))
+          : { items: [], unavailable: 0 };
+        if (cancelled) return;
+        const healthById = new Map(health.items.map((row) => [row.runtime_id, row]));
+        const next = new Map<string, { item: FoldRuntimeItem; health?: FoldRuntimeHealth }>();
+        for (const item of inventory.items) {
+          for (const memory of item.associations.memory_spaces) {
+            next.set(memory.slug, { item, health: healthById.get(item.runtime_id) });
+          }
+        }
+        setFoldSnapshots(next);
+      } catch {
+        // The list remains useful when Fold is temporarily unavailable.
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [foldApi]);
 
   // Hooks MUST run on every render — keep them above the early returns
   // below or React unmounts the tree and the page goes blank when the
@@ -376,7 +437,20 @@ export default function Memories() {
   }
 
   if (routeSlug) {
-    return <MemoryDetail slug={routeSlug} onBack={() => navigate("/manage/memories")} />;
+    return (
+      <MemoryDetail
+        slug={routeSlug}
+        activeTab={activeDetailTab}
+        onTabChange={(tab) =>
+          navigate(
+            tab === "readme"
+              ? `/manage/memories/${encodeURIComponent(routeSlug)}`
+              : `/manage/memories/${encodeURIComponent(routeSlug)}/${tab}`,
+          )
+        }
+        onBack={() => navigate("/manage/memories")}
+      />
+    );
   }
 
   if (trashOpen) {
@@ -467,7 +541,12 @@ export default function Memories() {
         {filtered.length > 0 && (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
             {filtered.map((s) => (
-              <MemoryCard key={s.slug} system={s} onClick={() => navigate(`/manage/memories/${s.slug}`)} />
+              <MemoryCard
+                key={s.slug}
+                system={s}
+                fold={foldSnapshots.get(s.slug)}
+                onClick={() => navigate(`/manage/memories/${encodeURIComponent(s.slug)}`)}
+              />
             ))}
           </div>
         )}
@@ -486,29 +565,68 @@ function StatTile({ label, value, hint }: { label: string; value: number; hint: 
   );
 }
 
-function MemoryCard({ system, onClick }: { system: MemorySystemRow; onClick: () => void }) {
+function MemoryCard({
+  system,
+  fold,
+  onClick,
+}: {
+  system: MemorySystemRow;
+  fold?: { item: FoldRuntimeItem; health?: FoldRuntimeHealth };
+  onClick: () => void;
+}) {
+  const presentation = foldBindingPresentation(
+    fold
+      ? ({
+          configured: true,
+          health: "live",
+          runtime: fold.health ?? null,
+        } as MemorySystemFoldStatus)
+      : null,
+  );
+  const memoryCount = fold?.health?.memory_count ?? fold?.item.memory_count;
+  const lastIndexed = fold?.health?.last_indexed ?? fold?.item.last_indexed;
   return (
-    <button
-      type="button"
-      onClick={onClick}
-      className="text-left rounded-2xl border border-border bg-card shadow-sm hover:border-primary/40 hover:shadow-md transition-all p-4 flex flex-col gap-3 h-full"
+    <Card
+      className="rounded-2xl border-border p-4 shadow-sm transition-all hover:border-primary/40 hover:shadow-md"
     >
-      <div className="flex items-start justify-between gap-2">
-        <div className="min-w-0 flex-1">
-          <h3 className="font-semibold text-sm truncate">{system.title ?? system.slug}</h3>
-          {system.title && system.title !== system.slug && (
-            <code className="block text-[10px] text-muted-foreground truncate">{system.slug}</code>
-          )}
+      <button type="button" onClick={onClick} className="block w-full text-left">
+        <div className="flex items-start justify-between gap-2">
+          <div className="min-w-0 flex-1">
+            <h3 className="truncate text-sm font-semibold">{system.title ?? system.slug}</h3>
+            {system.title && system.title !== system.slug ? (
+              <code className="block truncate text-[10px] text-muted-foreground">{system.slug}</code>
+            ) : null}
+          </div>
+          <AudienceBadge audience={system.audience} />
         </div>
-        <AudienceBadge audience={system.audience} />
+        <p className="mt-3 line-clamp-4 min-h-16 text-xs leading-relaxed text-muted-foreground">
+          {system.summary ?? system.purpose ?? "No description"}
+        </p>
+      </button>
+      <div className="mt-3 border-t border-border/50 pt-2 text-[11px] text-muted-foreground">
+        <div>Updated {formatDate(system.updated_at)}</div>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <Link
+            to={`/manage/memories/${encodeURIComponent(system.slug)}/fold`}
+            className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 rounded-md py-1 text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <span className="font-medium">
+              Fold · {fold ? presentation.label : "Not connected"}
+            </span>
+            {memoryCount != null ? <span>{memoryCount.toLocaleString()} memories</span> : null}
+            {lastIndexed ? <span>Indexed {formatFoldDate(lastIndexed)}</span> : null}
+          </Link>
+          {fold?.item.project_id ? (
+            <Link
+              to={`/manage/fold?project=${encodeURIComponent(fold.item.project_id)}`}
+              className="text-[11px] font-medium text-muted-foreground hover:text-primary hover:underline"
+            >
+              View index
+            </Link>
+          ) : null}
+        </div>
       </div>
-      <p className="text-xs text-muted-foreground line-clamp-4 leading-relaxed flex-1">
-        {system.summary ?? system.purpose ?? "No description"}
-      </p>
-      <div className="text-[11px] text-muted-foreground pt-2 border-t border-border/50">
-        Updated {formatDate(system.updated_at)}
-      </div>
-    </button>
+    </Card>
   );
 }
 
@@ -780,7 +898,7 @@ function formatTrashedAt(iso: string): string {
 
 function AttachFoldProjectPanel({ slug }: { slug: string }) {
   const gw = useContext(GatewayContext);
-  const api = useJobsApi();
+  const api = useFoldApi();
   const [projects, setProjects] = useState<FoldProject[] | null>(null);
   const [selectedSlug, setSelectedSlug] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -793,12 +911,12 @@ function AttachFoldProjectPanel({ slug }: { slug: string }) {
       setLoading(true);
       setError(null);
       try {
-        const res = await api.getFoldProjects();
+        const res = await api.listProjects();
         if (cancelled) return;
         setProjects(res.projects);
       } catch (e) {
         if (cancelled) return;
-        setError(e?.message ?? "Failed to list Fold projects");
+        setError(e instanceof Error ? e.message : "Search projects could not be loaded.");
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -819,45 +937,39 @@ function AttachFoldProjectPanel({ slug }: { slug: string }) {
         fold_endpoint_url: null,
         fold_token_var: null,
       });
-      toast.success(`Attached Fold project to "${slug}"`, {
-        description: `Search will now run against ${project.name}.`,
+      toast.success("Search connected", {
+        description: `${project.name} will now keep this Memory Space searchable.`,
       });
       // The memory_systems.updated event will refresh the detail row.
     } catch (e) {
-      toast.error(e?.message ?? "Attach failed");
+      toast.error(e instanceof Error ? e.message : "Search could not be connected.");
     } finally {
       setSaving(false);
     }
   }
 
   return (
-    <Card className="rounded-2xl border-border shadow-sm p-6 mt-3 space-y-4">
+    <Card className="mt-3 space-y-4 rounded-xl border-border p-5 shadow-sm">
       <div>
-        <p className="text-base font-semibold mb-2">No Fold project attached</p>
+        <p className="mb-2 text-base font-semibold">Connect search</p>
         <p className="text-sm text-muted-foreground leading-relaxed">
-          <span className="font-semibold text-foreground/80">Message:</span> Search in this tab uses Fold semantic
-          search, scoped to this memory&apos;s own project. Pick a Fold project to attach to{" "}
-          <code className="text-foreground/70">{slug}</code>. Agents will then use that project when they query
-          this memory.
+          Choose the search index that should keep this Memory Space available to recall.
         </p>
       </div>
 
       {loading && (
         <div className="flex items-center gap-2 text-sm text-muted-foreground">
-          <Loader2 className="w-4 h-4 animate-spin" /> Loading Fold projects…
+          <Loader2 className="w-4 h-4 animate-spin" /> Loading search projects…
         </div>
       )}
 
       {error && (
-        <span className="inline-flex items-center px-3 py-1.5 rounded-full bg-destructive/10 text-destructive text-xs font-semibold border border-destructive/30">
-          Error Code: {error}
-        </span>
+        <p className="text-sm text-destructive">{error}</p>
       )}
 
       {!loading && projects !== null && projects.length === 0 && (
         <div className="rounded-md border bg-muted/40 px-3 py-2.5 text-sm text-muted-foreground">
-          No Fold projects are available yet. Connect a Fold account or attach Fold to a workspace first, then
-          come back here.
+          No search indexes are available yet.
         </div>
       )}
 
@@ -865,17 +977,18 @@ function AttachFoldProjectPanel({ slug }: { slug: string }) {
         <div className="flex items-center gap-2">
           <Select value={selectedSlug ?? undefined} onValueChange={(v) => setSelectedSlug(v)}>
             <SelectTrigger className="flex-1">
-              <SelectValue placeholder="Pick a Fold project…" />
+              <SelectValue placeholder="Choose a search project…" />
             </SelectTrigger>
             <SelectContent>
               {projects.map((p) => (
                 <SelectItem key={p.id} value={p.slug}>
                   <div className="flex flex-col items-start">
                     <span className="font-medium">{p.name}</span>
-                    <span className="text-xs text-muted-foreground">
-                      <code>{p.slug}</code>
-                      {p.memory_count > 0 && <> · {p.memory_count.toLocaleString()} memories</>}
-                    </span>
+                    {p.memory_count > 0 ? (
+                      <span className="text-xs text-muted-foreground">
+                        {p.memory_count.toLocaleString()} memories
+                      </span>
+                    ) : null}
                   </div>
                 </SelectItem>
               ))}
@@ -885,7 +998,7 @@ function AttachFoldProjectPanel({ slug }: { slug: string }) {
             {saving ? (
               <><Loader2 className="w-4 h-4 mr-2 animate-spin" /> Attaching…</>
             ) : (
-              <>Attach</>
+              <>Connect search</>
             )}
           </Button>
         </div>
@@ -894,7 +1007,7 @@ function AttachFoldProjectPanel({ slug }: { slug: string }) {
   );
 }
 
-function SearchTab({ detail }: { detail: MemorySystemDetail }) {
+function MemorySemanticSearch({ detail }: { detail: MemorySystemDetail }) {
   const gw = useContext(GatewayContext);
   const api = useJobsApi();
   const navigate = useNavigate();
@@ -905,11 +1018,6 @@ function SearchTab({ detail }: { detail: MemorySystemDetail }) {
   const [indexedRoot, setIndexedRoot] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
-  // Either identity half counts: a half-binding (UUID only, slug missing)
-  // is still an attached, searchable project — rendering it "unattached"
-  // while a DEAD binding rendered attached was exactly backwards (RC-E).
-  const foldAttached = !!(detail.fold_project || detail.fold_project_id);
 
   async function runSearch(q: string) {
     const trimmed = q.trim();
@@ -961,17 +1069,14 @@ function SearchTab({ detail }: { detail: MemorySystemDetail }) {
     }
   }
 
-  if (!foldAttached) {
-    return <AttachFoldProjectPanel slug={detail.slug} />;
-  }
-
   return (
-    <Card className="rounded-2xl border-border shadow-sm p-6 mt-3 space-y-4">
-      <p className="text-sm text-muted-foreground leading-relaxed">
-        Semantic search against the Fold project attached to this memory
-        (<code className="text-foreground/70">{detail.fold_project}</code>). FTS5 / skills / flows are off here
-        on purpose — this is a test of <em>recall from this bank only</em>, the way an agent would experience it.
-      </p>
+    <Card className="space-y-4 rounded-xl border-border p-5 shadow-sm">
+      <div>
+        <h3 className="font-semibold">Search this memory</h3>
+        <p className="mt-1 text-sm text-muted-foreground">
+          Find ideas and details across the content indexed for this Memory Space.
+        </p>
+      </div>
 
       <div className="flex items-center gap-2">
         <div className="relative flex-1 min-w-[240px]">
@@ -983,7 +1088,7 @@ function SearchTab({ detail }: { detail: MemorySystemDetail }) {
             onKeyDown={(e) => {
               if (e.key === "Enter") void runSearch(query);
             }}
-            placeholder={`Test query against ${detail.slug}…`}
+            placeholder="Search this memory…"
             className="w-full h-10 rounded-full border border-border bg-card pl-11 pr-10 text-sm text-foreground placeholder:text-muted-foreground outline-none focus:border-brand-icon focus:ring-2 focus:ring-brand-icon/20"
             disabled={loading}
           />
@@ -1040,11 +1145,6 @@ function SearchTab({ detail }: { detail: MemorySystemDetail }) {
                               {h.line_end != null && h.line_end !== h.line_start ? `–${h.line_end}` : ""}
                             </span>
                           )}
-                          {h.score != null && (
-                            <span className="ml-auto text-[10px] text-muted-foreground/60 shrink-0">
-                              {h.score.toFixed(2)}
-                            </span>
-                          )}
                         </div>
                         <p className="text-xs text-muted-foreground mt-0.5 line-clamp-2">{h.snippet}</p>
                       </button>
@@ -1068,7 +1168,6 @@ function SearchTab({ detail }: { detail: MemorySystemDetail }) {
                                 )}
                               >
                                 L{s.range.slice(1)}
-                                {s.score != null ? ` ${s.score.toFixed(2)}` : ""}
                               </button>
                             );
                           })}
@@ -1098,11 +1197,366 @@ function SearchTab({ detail }: { detail: MemorySystemDetail }) {
 
       {!submitted && !loading && (
         <p className="text-xs text-muted-foreground italic">
-          Try something concrete (a topic, a concept, an entry you remember saving). Results render in the same
-          markdown format an agent would receive.
+          Try a topic, idea or detail you remember saving.
         </p>
       )}
     </Card>
+  );
+}
+
+function MemoryFoldTab({ detail }: { detail: MemorySystemDetail }) {
+  const api = useFoldApi();
+  const { status: gatewayStatus } = useGatewayStatus();
+  const [status, setStatus] = useState<MemorySystemFoldStatus | null>(null);
+  const [usage, setUsage] = useState<FoldRuntimeUsage | null>(null);
+  const [range, setRange] = useState<FoldRuntimeRange>("24h");
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [action, setAction] = useState<
+    "pause" | "resume" | "index" | "full" | "repair" | null
+  >(null);
+  const [pauseOpen, setPauseOpen] = useState(false);
+  const [fullReindexOpen, setFullReindexOpen] = useState(false);
+  const [announcement, setAnnouncement] = useState("");
+
+  const loadStatus = useCallback(async () => {
+    if (gatewayStatus !== "connected") return;
+    try {
+      const next = await api.getMemoryStatus(detail.slug);
+      setStatus(next);
+      setError(null);
+    } catch {
+      setError("Could not refresh the search index.");
+    } finally {
+      setLoading(false);
+    }
+  }, [api, detail.slug, gatewayStatus]);
+
+  const loadUsage = useCallback(async () => {
+    if (gatewayStatus !== "connected") return;
+    try {
+      setUsage(await api.getMemoryUsage(detail.slug, range));
+    } catch {
+      setUsage(null);
+    }
+  }, [api, detail.slug, gatewayStatus, range]);
+
+  useEffect(() => {
+    void Promise.all([loadStatus(), loadUsage()]);
+  }, [loadStatus, loadUsage]);
+
+  const runtimeHealth = memoryRuntimeHealth(status);
+  const pollingFast =
+    action !== null ||
+    runtimeHealth?.status === "indexing" ||
+    runtimeHealth?.status === "indexing_pausing";
+  useVisiblePolling(
+    loadStatus,
+    gatewayStatus === "connected",
+    pollingFast ? 4_000 : 30_000,
+  );
+
+  const paused = foldHealthIsPaused(runtimeHealth);
+  const pausing =
+    runtimeHealth?.status === "indexing_pausing" ||
+    runtimeHealth?.pause?.phase === "pausing";
+  const binding = foldBindingPresentation(status);
+  const unbound =
+    status?.health === "unbound" ||
+    (!detail.fold_project && !detail.fold_project_id && status?.configured !== true);
+  const needsRepair =
+    status?.health === "half_binding" ||
+    status?.health === "stale_root" ||
+    status?.health === "dead_binding" ||
+    status?.health === "endpoint_mismatch";
+  const memoryCount = runtimeHealth?.memory_count ?? status?.memory_count;
+  const sourceFiles = runtimeHealth?.source_files ?? status?.source_files;
+  const lastIndexed = runtimeHealth?.last_indexed ?? status?.last_indexed;
+  const currentJobUsage = runtimeHealth?.indexing?.token_usage;
+  const projectId = status?.fold_project_id ?? runtimeHealth?.project_id ?? null;
+
+  const finishAction = async (message: string) => {
+    setAnnouncement(message);
+    await Promise.all([loadStatus(), loadUsage()]);
+  };
+
+  const pause = async (until: string | null) => {
+    setAction("pause");
+    try {
+      await api.pauseMemory(detail.slug, until);
+      setPauseOpen(false);
+      toast.success("Indexing is pausing", {
+        description: "Fold will stop at the next safe point.",
+      });
+      await finishAction("Indexing is pausing.");
+    } catch {
+      toast.error("Could not pause indexing");
+    } finally {
+      setAction(null);
+    }
+  };
+
+  const resume = async () => {
+    setAction("resume");
+    try {
+      await api.resumeMemory(detail.slug);
+      toast.success("Indexing resumed", {
+        description: "Queued changes can now continue.",
+      });
+      await finishAction("Indexing resumed.");
+    } catch {
+      toast.error("Could not resume indexing");
+    } finally {
+      setAction(null);
+    }
+  };
+
+  const reindex = async (force: boolean) => {
+    setAction(force ? "full" : "index");
+    try {
+      const result = await api.reindexMemory(detail.slug, force, force);
+      const queuedAfterResume = paused
+        ? " It will start after indexing resumes."
+        : "";
+      const joinedExisting = result.deduplicated
+        ? result.effective_force === false && force
+          ? " An existing update was already queued, so a full re-index was not added."
+          : " This work was already queued."
+        : "";
+      const message = `${result.message || (force ? "Full re-index queued." : "Indexing queued.")}${joinedExisting}${queuedAfterResume}`;
+      toast.success(force ? "Full re-index requested" : "Index changes requested", {
+        description: message,
+      });
+      setFullReindexOpen(false);
+      await finishAction(message);
+    } catch {
+      toast.error(force ? "Could not start a full re-index" : "Could not index changes");
+    } finally {
+      setAction(null);
+    }
+  };
+
+  const repair = async () => {
+    setAction("repair");
+    try {
+      const result = await api.repairMemoryBinding(detail.slug);
+      if (result.status) setStatus(result.status);
+      toast.success("Search connection repaired", {
+        description:
+          result.indexing.status === "reindex_queued"
+            ? "Indexing has been queued."
+            : "The connection is ready.",
+      });
+      await finishAction("Search connection repaired.");
+    } catch {
+      toast.error("Could not repair the search connection");
+    } finally {
+      setAction(null);
+    }
+  };
+
+  if (loading && !status) {
+    return (
+      <div className="flex min-h-40 items-center justify-center text-sm text-muted-foreground">
+        <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />
+        Checking Fold…
+      </div>
+    );
+  }
+
+  if (!status) {
+    return (
+      <Card className="mt-3 space-y-3 rounded-xl border-destructive/30 p-5">
+        <p className="text-sm text-destructive">
+          {error ?? "The search index could not be checked."}
+        </p>
+        <Button type="button" variant="outline" onClick={() => void loadStatus()}>
+          Try again
+        </Button>
+      </Card>
+    );
+  }
+
+  if (unbound) {
+    return <AttachFoldProjectPanel slug={detail.slug} />;
+  }
+
+  return (
+    <div className="mt-3 space-y-4" data-assist-surface="Memory Space Fold">
+      <div className="sr-only" aria-live="polite">
+        {announcement}
+      </div>
+      {error ? (
+        <Card className="border-destructive/30 p-4 text-sm text-destructive">{error}</Card>
+      ) : null}
+
+      <Card className="space-y-4 rounded-xl p-5">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+          <div>
+            <div className="flex flex-wrap items-center gap-2">
+              <h3 className="font-semibold">Status and controls</h3>
+              <FoldStatusBadge status={runtimeHealth?.status ?? (needsRepair ? "indexing_error" : "ready")} />
+              {status?.shared_with_workspace ? (
+                <Badge variant="outline">Shared index</Badge>
+              ) : null}
+            </div>
+            <p className="mt-1 text-sm text-muted-foreground">{binding.description}</p>
+            {projectId ? (
+              <Link
+                to={`/manage/fold?project=${encodeURIComponent(projectId)}`}
+                className="mt-1 inline-flex text-xs font-medium text-primary hover:underline"
+              >
+                View on Fold overview
+              </Link>
+            ) : null}
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {needsRepair ? (
+              <Button
+                type="button"
+                variant="outline"
+                className="min-h-11"
+                disabled={action !== null || pausing}
+                onClick={() => void repair()}
+              >
+                {action === "repair" ? (
+                  <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                ) : (
+                  <RefreshCw className="h-4 w-4" aria-hidden="true" />
+                )}
+                Repair connection
+              </Button>
+            ) : paused ? (
+              <FoldResumeButton busy={action === "resume"} onClick={() => void resume()} />
+            ) : (
+              <Button
+                type="button"
+                variant="outline"
+                className="min-h-11"
+                disabled={action !== null}
+                onClick={() => setPauseOpen(true)}
+              >
+                <Pause className="h-4 w-4" aria-hidden="true" />
+                {pausing ? "Pausing…" : "Pause indexing"}
+              </Button>
+            )}
+            <Button
+              type="button"
+              variant="outline"
+              className="min-h-11"
+              disabled={action !== null || needsRepair}
+              onClick={() => void reindex(false)}
+            >
+              {action === "index" ? (
+                <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+              ) : (
+                <RefreshCw className="h-4 w-4" aria-hidden="true" />
+              )}
+              Index changes
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              className="min-h-11"
+              disabled={action !== null || needsRepair}
+              onClick={() => setFullReindexOpen(true)}
+            >
+              Full re-index
+            </Button>
+          </div>
+        </div>
+        <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
+          <span>Last indexed {formatFoldDate(lastIndexed)}</span>
+          {currentJobUsage ? (
+            <span>
+              This indexing run{" "}
+              <strong className="font-semibold tabular-nums text-foreground">
+                {formatFoldTokens(currentJobUsage.total_tokens)} tokens
+              </strong>
+            </span>
+          ) : null}
+        </div>
+        {runtimeHealth ? <FoldIndexProgress health={runtimeHealth} /> : null}
+        {paused ? (
+          <>
+            <FoldPausedNote
+              until={runtimeHealth?.pause?.until}
+              fullReindexWaiting={runtimeHealth?.pause?.deferred_work?.full_reindex}
+            />
+            <p className="text-xs text-muted-foreground">
+              Searches and other on-demand Fold work can still use tokens while background indexing
+              is paused.
+            </p>
+          </>
+        ) : null}
+      </Card>
+
+      <Card className="rounded-xl p-5">
+        <h3 className="font-semibold">What&apos;s indexed</h3>
+        <p className="mt-1 text-sm text-muted-foreground">
+          The memory content in this Space is indexed. Its setup and access files are not.
+        </p>
+        <div className="mt-4 flex flex-wrap gap-3 text-sm">
+          <span className="rounded-lg bg-muted px-3 py-2">
+            <strong>{memoryCount?.toLocaleString() ?? "Unknown"}</strong> memories indexed
+          </span>
+          <span className="rounded-lg bg-muted px-3 py-2">
+            <strong>{sourceFiles?.toLocaleString() ?? "Unknown"}</strong> files included
+          </span>
+        </div>
+        {status?.shared_with_workspace ? (
+          <p className="mt-3 text-xs text-muted-foreground">
+            These totals belong to a shared index, not only this Memory Space.
+          </p>
+        ) : null}
+      </Card>
+
+      {!needsRepair ? <MemorySemanticSearch detail={detail} /> : null}
+
+      <Card className="space-y-4 rounded-xl p-5">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+          <div>
+            <h3 className="font-semibold">Token usage</h3>
+            <p className="mt-1 text-sm text-muted-foreground">
+              Actual usage recorded for this search index.
+            </p>
+          </div>
+          <div className="w-full space-y-1.5 sm:w-40">
+            <Label htmlFor="memory-fold-usage-range">Time range</Label>
+            <Select value={range} onValueChange={(value) => setRange(value as FoldRuntimeRange)}>
+              <SelectTrigger id="memory-fold-usage-range" className="min-h-11">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="24h">24 hours</SelectItem>
+                <SelectItem value="7d">7 days</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+        </div>
+        <FoldUsageSummary usage={usage} />
+        {status?.shared_with_workspace ? (
+          <p className="text-xs text-muted-foreground">
+            This usage belongs to the shared index.
+          </p>
+        ) : null}
+      </Card>
+
+      <PauseIndexingDialog
+        open={pauseOpen}
+        onOpenChange={setPauseOpen}
+        busy={action === "pause"}
+        onConfirm={pause}
+      />
+      <FullReindexDialog
+        open={fullReindexOpen}
+        onOpenChange={setFullReindexOpen}
+        memoryCount={memoryCount}
+        fileCount={sourceFiles}
+        busy={action === "full"}
+        onConfirm={() => reindex(true)}
+      />
+    </div>
   );
 }
 
@@ -1173,18 +1627,8 @@ function SystemLocationPill({ detail }: { detail: MemorySystemDetail }) {
   );
 }
 
-const FOLD_HEALTH_UI: Record<string, { dot: string; bg: string; text: string; label: string }> = {
-  live: { dot: "bg-emerald-500", bg: "bg-emerald-500/10", text: "text-emerald-600 dark:text-emerald-400", label: "live" },
-  half_binding: { dot: "bg-amber-500", bg: "bg-amber-500/10", text: "text-amber-600 dark:text-amber-400", label: "needs repair" },
-  stale_root: { dot: "bg-amber-500", bg: "bg-amber-500/10", text: "text-amber-600 dark:text-amber-400", label: "stale root" },
-  endpoint_mismatch: { dot: "bg-amber-500", bg: "bg-amber-500/10", text: "text-amber-600 dark:text-amber-400", label: "other endpoint" },
-  dead_binding: { dot: "bg-destructive", bg: "bg-destructive/10", text: "text-destructive", label: "project missing" },
-  unbound: { dot: "bg-muted-foreground/50", bg: "bg-muted", text: "text-muted-foreground", label: "not attached" },
-  unknown: { dot: "bg-muted-foreground/50", bg: "bg-muted", text: "text-muted-foreground", label: "unverified" },
-};
-
 function FoldBindingPill({ detail }: { detail: MemorySystemDetail }) {
-  const gw = useContext(GatewayContext);
+  const api = useFoldApi();
   const [status, setStatus] = useState<MemorySystemFoldStatus | null>(null);
   const [loading, setLoading] = useState(true);
   const [repairing, setRepairing] = useState(false);
@@ -1192,30 +1636,30 @@ function FoldBindingPill({ detail }: { detail: MemorySystemDetail }) {
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
-    getMemorySystemFoldStatus(gw, detail.slug)
+    api.getMemoryStatus(detail.slug)
       .then((s) => { if (!cancelled) setStatus(s); })
       .catch(() => { if (!cancelled) setStatus(null); })
       .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
-  }, [gw, detail.slug, detail.updated_at]);
+  }, [api, detail.slug, detail.updated_at]);
 
   async function repair() {
     setRepairing(true);
     try {
-      const res = await repairMemorySystemFoldBinding(gw, detail.slug);
+      const res = await api.repairMemoryBinding(detail.slug);
       const idx = res.indexing;
       if (idx.status === "verify_failed" || idx.status === "error") {
-        toast.error("Binding repaired, but indexing could not be verified", { description: idx.error });
+        toast.error("The connection was repaired, but indexing could not be checked.");
       } else if (idx.status === "verified") {
-        toast.success("Fold binding repaired", { description: `${idx.memory_count?.toLocaleString() ?? "?"} memories indexed.` });
+        toast.success("Search connection repaired", { description: `${idx.memory_count?.toLocaleString() ?? "?"} memories indexed.` });
       } else {
-        toast.success("Fold binding repaired", {
-          description: idx.status === "reindex_queued" ? "Indexing was queued; give it a little while." : undefined,
+        toast.success("Search connection repaired", {
+          description: idx.status === "reindex_queued" ? "Indexing has been queued." : undefined,
         });
       }
       if (res.status) setStatus(res.status);
     } catch (e) {
-      toast.error((e as Error)?.message ?? "Repair failed");
+      toast.error((e as Error)?.message ?? "The search connection could not be repaired.");
     } finally {
       setRepairing(false);
     }
@@ -1228,44 +1672,59 @@ function FoldBindingPill({ detail }: { detail: MemorySystemDetail }) {
       </span>
     );
   }
-  if (!status) return null;
+  if (!status) {
+    return (
+      <Link
+        to={`/manage/memories/${encodeURIComponent(detail.slug)}/fold`}
+        className="inline-flex items-center gap-1.5 rounded-full bg-muted px-2.5 py-1 text-muted-foreground hover:text-foreground"
+      >
+        Fold · Unavailable
+      </Link>
+    );
+  }
 
-  const boundLabel = status.fold_project ?? status.project_slug ?? status.fold_project_id;
-  const health = !status.configured && status.health === "unknown" && !boundLabel ? "unbound" : status.health;
-  const ui = FOLD_HEALTH_UI[health] ?? FOLD_HEALTH_UI.unknown;
-  const repairable = status.configured &&
-    (health === "unbound" || health === "half_binding" || health === "stale_root" || health === "dead_binding");
+  const presentation = foldBindingPresentation(status);
+  const runtime = memoryRuntimeHealth(status);
+  const count = runtime?.memory_count ?? status.memory_count;
+  const projectId = status.fold_project_id ?? runtime?.project_id ?? null;
+  const repairable =
+    status.health === "half_binding" ||
+    status.health === "stale_root" ||
+    status.health === "dead_binding" ||
+    status.health === "endpoint_mismatch";
+  const unbound = status.health === "unbound" || (!detail.fold_project && !detail.fold_project_id);
 
   return (
     <span className="inline-flex items-center gap-1.5 max-w-full">
-      <span
-        className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full ${ui.bg} ${ui.text} max-w-full`}
-        title={status.error ?? (status.root_path ? `Indexes ${status.root_path}` : `Expected root ${status.expected_root}`)}
+      <Link
+        to={
+          projectId
+            ? `/manage/fold?project=${encodeURIComponent(projectId)}`
+            : `/manage/memories/${encodeURIComponent(detail.slug)}/fold`
+        }
+        className="inline-flex max-w-full items-center gap-1.5 rounded-full bg-muted px-2.5 py-1 text-muted-foreground transition-colors hover:text-foreground"
       >
-        <span className={`inline-block w-1.5 h-1.5 rounded-full shrink-0 ${ui.dot}`} />
-        <span className="font-semibold shrink-0">Fold:</span>
-        {boundLabel && <code className="break-all min-w-0">{boundLabel}</code>}
-        <span className="shrink-0">
-          {ui.label}
-          {status.shared_with_workspace ? " · shared" : ""}
-          {status.memory_count != null && (health === "live" || health === "half_binding")
-            ? ` · ${status.memory_count.toLocaleString()} memories`
-            : ""}
-        </span>
-      </span>
-      {repairable && (
+        <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-current" aria-hidden="true" />
+        <span className="font-semibold text-foreground/80">Fold</span>
+        <span>· {presentation.label}</span>
+        {count != null ? <span>· {count.toLocaleString()} memories</span> : null}
+      </Link>
+      {unbound ? (
+        <Button asChild size="sm" variant="outline" className="h-7 shrink-0 px-2 text-xs">
+          <Link to={`/manage/memories/${encodeURIComponent(detail.slug)}/fold`}>Connect search</Link>
+        </Button>
+      ) : repairable ? (
         <Button
           size="sm"
           variant="outline"
-          className="h-6 px-2 text-xs shrink-0"
+          className="h-7 px-2 text-xs shrink-0"
           onClick={() => void repair()}
           disabled={repairing}
-          title="Verify-and-heal the Fold binding, then trigger and verify indexing"
         >
           {repairing ? <Loader2 className="w-3 h-3 mr-1 animate-spin" /> : <RefreshCw className="w-3 h-3 mr-1" />}
-          {health === "unbound" ? "Attach" : "Repair"}
+          Repair connection
         </Button>
-      )}
+      ) : null}
     </span>
   );
 }
@@ -1274,7 +1733,17 @@ function FoldBindingPill({ detail }: { detail: MemorySystemDetail }) {
 // Detail view
 // ---------------------------------------------------------------------------
 
-function MemoryDetail({ slug, onBack }: { slug: string; onBack: () => void }) {
+function MemoryDetail({
+  slug,
+  activeTab,
+  onTabChange,
+  onBack,
+}: {
+  slug: string;
+  activeTab: MemoryDetailTab;
+  onTabChange: (tab: MemoryDetailTab) => void;
+  onBack: () => void;
+}) {
   const gw = useContext(GatewayContext);
   const [detail, setDetail] = useState<MemorySystemDetail | null>(null);
   const [settings, setSettings] = useState<MemorySystemSettings | null>(null);
@@ -1352,6 +1821,8 @@ function MemoryDetail({ slug, onBack }: { slug: string; onBack: () => void }) {
             inboxCount={inboxCount}
             sleepRunning={sleepRunning}
             sleepSessionKey={sleepSessionKey}
+            activeTab={activeTab}
+            onTabChange={onTabChange}
             onDeleted={onBack}
           />
         )}
@@ -1366,6 +1837,8 @@ function MemoryDetailContent({
   inboxCount,
   sleepRunning,
   sleepSessionKey,
+  activeTab,
+  onTabChange,
   onDeleted,
 }: {
   detail: MemorySystemDetail;
@@ -1373,12 +1846,13 @@ function MemoryDetailContent({
   inboxCount: number;
   sleepRunning: boolean;
   sleepSessionKey: string | null;
+  activeTab: MemoryDetailTab;
+  onTabChange: (tab: MemoryDetailTab) => void;
   onDeleted: () => void;
 }) {
   const gw = useContext(GatewayContext);
   const { enabled: projectsEnabled } = useProject();
   const api = useJobsApi();
-  const [activeTab, setActiveTab] = useState<MemoryDetailTab>("readme");
   useAssistDefinitions(
     MEMORY_DETAIL_ASSIST_DEFS,
     `memory-space-${activeTab}`,
@@ -1600,14 +2074,14 @@ function MemoryDetailContent({
 
       <Tabs
         value={activeTab}
-        onValueChange={(value) => setActiveTab(value as MemoryDetailTab)}
+        onValueChange={(value) => onTabChange(value as MemoryDetailTab)}
       >
         <TabsList className="max-w-full justify-start overflow-x-auto">
           <TabsTrigger value="readme"><FileText className="w-3.5 h-3.5 mr-1.5" />Readme</TabsTrigger>
           <TabsTrigger value="read"><Eye className="w-3.5 h-3.5 mr-1.5" />Read</TabsTrigger>
           <TabsTrigger value="write"><FileText className="w-3.5 h-3.5 mr-1.5" />Write</TabsTrigger>
           <TabsTrigger value="files"><FolderOpen className="w-3.5 h-3.5 mr-1.5" />Files</TabsTrigger>
-          <TabsTrigger value="search"><SearchIcon className="w-3.5 h-3.5 mr-1.5" />Search</TabsTrigger>
+          <TabsTrigger value="fold"><Brain className="w-3.5 h-3.5 mr-1.5" />Fold</TabsTrigger>
           <TabsTrigger value="access"><Lock className="w-3.5 h-3.5 mr-1.5" />Access</TabsTrigger>
           <TabsTrigger value="sleep"><RefreshCw className="w-3.5 h-3.5 mr-1.5" />Sleep</TabsTrigger>
           {projectsEnabled ? <TabsTrigger value="projects"><FolderOpen className="w-3.5 h-3.5 mr-1.5" />Projects</TabsTrigger> : null}
@@ -1624,8 +2098,8 @@ function MemoryDetailContent({
         <TabsContent value="files">
           <FilesTab detail={detail} />
         </TabsContent>
-        <TabsContent value="search">
-          <SearchTab detail={detail} />
+        <TabsContent value="fold">
+          <MemoryFoldTab detail={detail} />
         </TabsContent>
         <TabsContent value="access">
           <MemoryAccessPanel

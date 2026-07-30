@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import {
   Brain,
   ChevronDown,
@@ -12,12 +13,13 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import {
-  useJobsApi,
+  useFoldApi,
   type FoldProject,
   type FoldProjectStats,
   type FoldSearchResult,
   type FoldMemory,
-} from "@/gateway/jobsApi";
+} from "@/gateway/foldApi";
+import { FullReindexDialog } from "@/components/fold/FoldRuntimeUi";
 
 interface FoldPanelProps {
   workspaceId: string;
@@ -42,13 +44,14 @@ export default function FoldPanel({
   onOpenFile,
   defaultExpanded = false,
 }: FoldPanelProps) {
-  const api = useJobsApi();
+  const api = useFoldApi();
 
   const [expanded, setExpanded] = useState(defaultExpanded);
   const [project, setProject] = useState<FoldProject | null>(null);
   const [stats, setStats] = useState<FoldProjectStats | null>(null);
   const [loading, setLoading] = useState(false);
   const [reindexing, setReindexing] = useState(false);
+  const [fullReindexOpen, setFullReindexOpen] = useState(false);
 
   // Search state
   const [searchQuery, setSearchQuery] = useState("");
@@ -79,8 +82,8 @@ export default function FoldPanel({
     if (!silent) setLoading(true);
     try {
       const [proj, st] = await Promise.all([
-        api.getFoldProject(workspaceId),
-        api.getFoldStats(workspaceId).catch(() => null),
+        api.getWorkspaceProject(workspaceId),
+        api.getWorkspaceStats(workspaceId).catch(() => null),
       ]);
       setProject(proj);
       setStats(st);
@@ -102,26 +105,11 @@ export default function FoldPanel({
   }, [expanded, isAttached, loadProjectData]);
 
   const handleReindex = async () => {
-    // Reindex from the UI is a deliberate full rebuild (force): it re-summarises
-    // every file, spending LLM tokens in proportion to the index size. Routine
-    // file changes are picked up automatically by the watcher, so warn and show
-    // the scale before committing the operator to that cost.
-    const scale =
-      stats?.total_memories != null
-        ? `all ${stats.total_memories.toLocaleString()} indexed memories`
-        : "every file in the index";
-    const ok = window.confirm(
-      `Rebuild the Fold index for this workspace?\n\n` +
-        `This forces a full reindex: ${scale} will be re-summarised from scratch. ` +
-        `It spends LLM tokens in proportion to the index size and can take a while on a large workspace.\n\n` +
-        `You usually don't need this -- recent file changes are indexed automatically. ` +
-        `Use it only if the index looks wrong or stale.`,
-    );
-    if (!ok) return;
     setReindexing(true);
     try {
-      const result = await api.foldReindex(workspaceId, true);
+      const result = await api.reindexWorkspace(workspaceId, true, true);
       toast.success(result.message || "Full reindex queued.");
+      setFullReindexOpen(false);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Failed to trigger reindex.");
     } finally {
@@ -134,7 +122,7 @@ export default function FoldPanel({
     if (!searchQuery.trim()) return;
     setSearching(true);
     try {
-      const result = await api.foldSearch(workspaceId, searchQuery.trim());
+      const result = await api.searchWorkspace(workspaceId, searchQuery.trim());
       setSearchResults(result.results);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Search failed.");
@@ -147,7 +135,7 @@ export default function FoldPanel({
     setShowMemories(true);
     setMemoriesLoading(true);
     try {
-      const result = await api.getFoldMemories(workspaceId, 20);
+      const result = await api.listWorkspaceMemories(workspaceId, 20);
       setMemories(result.memories);
       setMemoriesTotal(result.total);
     } catch (error) {
@@ -195,20 +183,15 @@ export default function FoldPanel({
             </div>
           ) : (
             <>
-              {/* Meta row: slug + stats inline + actions on the right */}
+              {/* Index summary and actions */}
               <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
                 {project && (
-                  <span className="font-mono text-muted-foreground truncate max-w-[200px]" title={project.slug}>
-                    {project.slug}
-                  </span>
-                )}
-                {project?.root_path && (
-                  <span
-                    className="font-mono text-muted-foreground truncate max-w-[280px]"
-                    title={`Indexed root: ${project.root_path}\n\nAnything inside this directory is searchable across sessions via context_search. Anything outside is working state.`}
+                  <Link
+                    to={`/manage/fold?project=${encodeURIComponent(project.id)}`}
+                    className="font-medium text-primary hover:underline"
                   >
-                    🧠 {project.root_path.split(/[/\\]/).slice(-2).join("/")}
-                  </span>
+                    {project.name}
+                  </Link>
                 )}
                 {stats && (
                   <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-muted-foreground">
@@ -216,30 +199,15 @@ export default function FoldPanel({
                       <span className="font-medium text-foreground">{stats.total_memories.toLocaleString()}</span>
                       {" "}memories
                     </span>
-                    <span>
-                      <span className="font-medium text-foreground">{stats.total_vectors.toLocaleString()}</span>
-                      {" "}vectors
-                    </span>
-                    <span>
-                      <span className="font-medium text-foreground">{stats.total_links.toLocaleString()}</span>
-                      {" "}links
-                    </span>
-                    {(() => {
-                      const sources = Object.entries(stats.memories_by_source)
-                        .filter(([, v]) => v > 0)
-                        .map(([k, v]) => `${k} ${v}`)
-                        .join(", ");
-                      return sources ? <span className="truncate max-w-[240px]" title={sources}>{sources}</span> : null;
-                    })()}
                   </div>
                 )}
                 <div className="ml-auto flex items-center gap-1">
                   <button
                     type="button"
-                    onClick={() => void handleReindex()}
+                    onClick={() => setFullReindexOpen(true)}
                     disabled={reindexing}
                     className="inline-flex items-center gap-1 px-2 py-1 rounded-xl text-muted-foreground hover:text-foreground hover:bg-muted transition-colors cursor-pointer disabled:opacity-50"
-                    title="Full reindex — re-summarises every file (spends LLM tokens; asks first)"
+                    title="Full re-index"
                   >
                     <RefreshCw className={`h-3 w-3 ${reindexing ? "animate-spin" : ""}`} />
                     Reindex
@@ -338,6 +306,13 @@ export default function FoldPanel({
           )}
         </div>
       )}
+      <FullReindexDialog
+        open={fullReindexOpen}
+        onOpenChange={setFullReindexOpen}
+        memoryCount={stats?.total_memories}
+        busy={reindexing}
+        onConfirm={handleReindex}
+      />
     </div>
   );
 }

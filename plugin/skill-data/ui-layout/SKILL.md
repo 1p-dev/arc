@@ -14,7 +14,7 @@ The shell that stays on screen around whatever page is open. It has no route of 
 
 | Region | Skill | What it holds |
 |---|---|---|
-| Top bar | the `ui-header` skill | project identity and selector, search, provider status, live resources, notes and inbox shortcuts |
+| Top bar | the `ui-header` skill | project identity and selector, search, provider status and Background services, live resources, notes and inbox shortcuts |
 | Left sidebar | -- (here) | the main navigation, the agent scope switcher, and recent chats (below) |
 | Mobile bar | -- (here) | on a narrow screen the sidebar and profile collapse into the top bar; the same items, folded |
 
@@ -32,7 +32,7 @@ The left navigation, grouped:
 
 - **Everyday** -- Dashboard, New chat, Agents, and **Automations** (which expands to Active, Flows, Jobs, and Scheduled).
 - **Manage** -- Project, Memories, Workspaces and Contacts. Its nested **System** section contains Active agents, Alerts, Webhooks, Communications, Vault, Skills, Usage, Resources, Engram, Messages, Devices and Backups. Active agents is the live cross-project monitor; it is separate from the recent-chat history below the navigation.
-- **Advanced** -- LLM Endpoints is always available here. System Logs and Voice join it when developer mode is enabled; Observe appears when the development build and the operator's Development toggle both allow it.
+- **Advanced** -- Fold and LLM Endpoints are always available here. Fold opens the global health, indexed-content and token-usage overview at `/manage/fold`. System Logs and Voice join it when developer mode is enabled; Observe appears when the development build and the operator's Development toggle both allow it.
 
 Only one section opens at a time -- opening one collapses the rest.
 

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { AlertCircle, Database, KeyRound, Loader2, Pencil, Plus, Search, Trash2, X } from "lucide-react";
 import { useForm } from "react-hook-form";
+import { Link } from "react-router-dom";
 import { toast } from "sonner";
 import { z } from "zod";
 
@@ -459,8 +460,13 @@ function FoldSourceRow({
           <p className="truncate" title={source.endpointUrl}>
             Endpoint: {endpointLabel(source.endpointUrl)}
           </p>
-          <p className="truncate" title={source.foldProjectId}>
-            Fold project: {source.foldProjectId}
+          <p className="truncate">
+            <Link
+              to={`/manage/fold?project=${encodeURIComponent(source.foldProjectId)}`}
+              className="text-primary hover:underline"
+            >
+              View Fold project
+            </Link>
           </p>
           <p>
             Used in {source.linkedProjectCount} project

@@ -8,7 +8,8 @@
 import * as path from "path";
 import * as fs from "node:fs";
 import { getDb } from "../db.js";
-import { getFoldClient, getFoldBaseUrl, isFoldConfigured, type FoldProject, type FoldProjectStats, type FoldSearchResult, type FoldReindexResponse, type FoldNotifyChangesResponse, type FoldMemory, type FoldHealthResponse } from "./fold-client.js";
+import { reindexFoldProject, type FoldReindexActionResult } from "../fold-runtime/reindex.js";
+import { getFoldClient, getFoldBaseUrl, isFoldConfigured, type FoldProject, type FoldProjectStats, type FoldSearchResult, type FoldNotifyChangesResponse, type FoldMemory, type FoldHealthResponse } from "./fold-client.js";
 import { resolveWorkspaceBase } from "../workspace.js";
 
 // Normalise a subdir param: strip leading/trailing slashes, reject "..", reject empty.
@@ -824,8 +825,8 @@ export async function foldGetStats(workspaceId: string): Promise<FoldProjectStat
 
 export async function foldReindex(
   workspaceId: string,
-  opts?: { force?: boolean },
-): Promise<FoldReindexResponse> {
+  opts?: { force?: boolean; confirmFullReindex?: boolean },
+): Promise<FoldReindexActionResult> {
   const client = await getFoldClient();
   if (!client) throw new Error("fold_not_configured");
 
@@ -834,21 +835,10 @@ export async function foldReindex(
   if (!row) throw new Error("workspace_not_found");
   if (!row.foldProjectId) throw new Error("fold_not_attached");
 
-  // force re-summarises every file (full token spend); default stays incremental.
-  // Fold deduplicates active jobs. A force request must never be reported as
-  // accepted when the effective job is an older normal reindex.
-  const result = await client.reindexProject(row.foldProjectId, { force: opts?.force });
-  if (opts?.force && result.effective_force !== true) {
-    if (result.effective_force === false) {
-      throw new Error(
-        `force_reindex_not_effective: the active job is a normal rebuild (job ${result.job_id}). Wait for it to finish, then request the full rebuild again.`,
-      );
-    }
-    throw new Error(
-      `force_reindex_unverified: the effective mode could not be read for job ${result.job_id}. Inspect that job before retrying; do not queue another rebuild while its mode is unknown.`,
-    );
-  }
-  return result;
+  return reindexFoldProject(client, row.foldProjectId, {
+    force: opts?.force === true,
+    confirmFullReindex: opts?.confirmFullReindex === true,
+  });
 }
 
 // ---------------------------------------------------------------------------

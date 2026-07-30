@@ -87,6 +87,8 @@ import { createProjectListTool } from "./tools/project-list.js";
 import { createProjectMembershipTool } from "./tools/project-membership.js";
 import { createContextConnectionsTool } from "./tools/context-connections.js";
 import { createFoldSourcesTool } from "./tools/fold-sources.js";
+import { createFoldStatusTool } from "./tools/fold-status.js";
+import { createFoldIndexingTool } from "./tools/fold-indexing.js";
 import { createProjectSessionsTool } from "./tools/project-sessions.js";
 import { createProjectGetTool } from "./tools/project-get.js";
 import { createProjectCurrentTool } from "./tools/project-current.js";
@@ -540,6 +542,8 @@ export function registerAgentTools(api: OpenClawPluginApi): void {
     createSaveMemoryTool(ctx.workspaceDir, workspaceCallerContext(ctx)),
   );
   api.registerTool((ctx: any) => createFoldSourcesTool(ctx.agentId, ctx.sessionKey));
+  api.registerTool(() => createFoldStatusTool());
+  api.registerTool(() => createFoldIndexingTool());
   api.registerTool((ctx: any) => createMemorySystemCreateTool(ctx.workspaceDir, ctx.sessionKey));
   api.registerTool(() => createMemorySystemListTool());
   api.registerTool(() => createMemorySystemGetTool());

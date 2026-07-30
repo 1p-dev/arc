@@ -39,6 +39,7 @@ import {
   TOOLS_EXEC_RECOVERY,
   TOOLS_WORKER_TASK,
   TOOLS_WORKSPACE_CLOUD,
+  TOOLS_MANAGEMENT,
 } from "../../plugin/src/agent-tool-groups";
 import { getTool } from "../../plugin/src/tool-registry";
 import { getToolset } from "../../plugin/src/toolsets";
@@ -192,6 +193,19 @@ describe("agent tool allowlists", () => {
         name: "chat_folders",
         source: "openclaw",
       });
+    });
+  });
+
+  describe("Fold runtime controls", () => {
+    it("keeps Fold status and indexing control on the main management surface", () => {
+      expect(TOOLS_MANAGEMENT).toEqual(expect.arrayContaining(["fold_status", "fold_indexing"]));
+      expect(MAIN_EXTRA_TOOLS).toEqual(expect.arrayContaining(["fold_status", "fold_indexing"]));
+      expect(COORDINATOR_TOOLS).not.toContain("fold_status");
+      expect(COORDINATOR_TOOLS).not.toContain("fold_indexing");
+      expect(WORKER_TOOLS).not.toContain("fold_status");
+      expect(WORKER_TOOLS).not.toContain("fold_indexing");
+      expect(SUPPORT_TOOLS).not.toContain("fold_status");
+      expect(SANDBOX_BUILTINS).not.toContain("fold_indexing");
     });
   });
 

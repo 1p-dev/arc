@@ -1,4 +1,4 @@
-import { ChevronDown, Plug } from "lucide-react";
+import { Brain, ChevronDown, Plug } from "lucide-react";
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 
 import { useGateway, useGatewayStatus } from "@/gateway/hooks";
@@ -63,24 +63,28 @@ function formatTokenCount(tokens: number): string {
 function describeGatewayClient(tag: string): { label: string; description?: string } {
   if (tag === "fold") {
     return {
-      label: "Fold (memory)",
-      description:
-        "Fold uses your LLM to understand relationships between memory items. That work consumes tokens.",
+      label: "Memory indexing",
+      description: "Keeps searchable memory up to date.",
     };
   }
   return { label: tag === "unknown" ? "Unidentified client" : tag };
 }
 
-function GatewayClientsPanel({ clients }: { clients: GatewayClientUsage[] | null }) {
+function GatewayClientsPanel({
+  clients,
+  onOpenFold,
+}: {
+  clients: GatewayClientUsage[] | null;
+  onOpenFold?: () => void;
+}) {
   if (clients === null) {
-    return <p className="px-3 py-3 text-xs text-muted-foreground">Loading passthrough usage…</p>;
+    return <p className="px-3 py-3 text-xs text-muted-foreground">Loading service usage…</p>;
   }
 
   if (clients.length === 0) {
     return (
       <p className="px-3 py-3 text-xs text-muted-foreground">
-        No clients have called the passthrough LLM gateway yet. Fold and other API clients will
-        appear here when they do.
+        Background services will appear here when they use language or search tools.
       </p>
     );
   }
@@ -123,6 +127,16 @@ function GatewayClientsPanel({ clients }: { clients: GatewayClientUsage[] | null
               </div>
             ))}
             {description ? <p className="text-[10px] text-muted-foreground/70">{description}</p> : null}
+            {client.tag === "fold" && onOpenFold ? (
+              <button
+                type="button"
+                onClick={onOpenFold}
+                className="inline-flex min-h-8 items-center gap-1.5 text-xs font-medium text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <Brain className="h-3.5 w-3.5" aria-hidden="true" />
+                View Fold
+              </button>
+            ) : null}
           </div>
         );
       })}
@@ -130,7 +144,13 @@ function GatewayClientsPanel({ clients }: { clients: GatewayClientUsage[] | null
   );
 }
 
-export function PassthroughIndicatorView({ clients }: { clients: GatewayClientUsage[] | null }) {
+export function PassthroughIndicatorView({
+  clients,
+  onOpenFold,
+}: {
+  clients: GatewayClientUsage[] | null;
+  onOpenFold?: () => void;
+}) {
   const [expanded, setExpanded] = useState(false);
   const panelId = useId();
   const summary = useMemo(() => summariseGatewayClients(clients), [clients]);
@@ -145,7 +165,7 @@ export function PassthroughIndicatorView({ clients }: { clients: GatewayClientUs
           : "Idle";
 
   return (
-    <section className="border-t border-border" aria-label="Passthrough usage">
+    <section className="border-t border-border" aria-label="Background service usage">
       <button
         type="button"
         className="flex w-full items-center gap-2.5 px-3 py-2.5 text-left transition-colors hover:bg-accent/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
@@ -161,8 +181,8 @@ export function PassthroughIndicatorView({ clients }: { clients: GatewayClientUs
           <Plug className="h-4 w-4 text-white" strokeWidth={2.5} aria-hidden />
         </span>
         <span className="min-w-0 flex-1">
-          <span className="block text-xs font-semibold text-foreground">Passthrough</span>
-          <span className="block text-[10px] text-muted-foreground">LLM gateway activity</span>
+          <span className="block text-xs font-semibold text-foreground">Background services</span>
+          <span className="block text-[10px] text-muted-foreground">Indexing and other services</span>
         </span>
         <span
           className={`shrink-0 text-[10px] font-medium tabular-nums ${
@@ -180,7 +200,7 @@ export function PassthroughIndicatorView({ clients }: { clients: GatewayClientUs
       </button>
       {expanded ? (
         <div id={panelId} className="border-t border-border/70 bg-muted/10">
-          <GatewayClientsPanel clients={clients} />
+          <GatewayClientsPanel clients={clients} onOpenFold={onOpenFold} />
         </div>
       ) : null}
     </section>
@@ -188,7 +208,7 @@ export function PassthroughIndicatorView({ clients }: { clients: GatewayClientUs
 }
 
 /** The former header passthrough indicator, now grouped after provider details. */
-export function PassthroughIndicator() {
+export function PassthroughIndicator({ onOpenFold }: { onOpenFold?: () => void }) {
   const clients = useGatewayClients();
-  return <PassthroughIndicatorView clients={clients} />;
+  return <PassthroughIndicatorView clients={clients} onOpenFold={onOpenFold} />;
 }

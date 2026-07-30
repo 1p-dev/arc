@@ -1,6 +1,12 @@
 import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
 
 import {
+  FoldRuntimeServiceError,
+  getFoldRuntimeService,
+  sanitiseFoldRuntimeError,
+} from "../fold-runtime/service.js";
+import { FoldReindexActionError } from "../fold-runtime/reindex.js";
+import {
   countInboxFiles,
   deleteMemorySystem,
   getMemorySystem,
@@ -43,6 +49,22 @@ function trimOrNull(v: unknown): string | null {
   if (typeof v !== "string") return null;
   const t = v.trim();
   return t.length > 0 ? t : null;
+}
+
+function memoryFoldRpcError(error: unknown): {
+  error: string;
+  message: string;
+  details?: Record<string, unknown>;
+} {
+  if (error instanceof FoldRuntimeServiceError || error instanceof FoldReindexActionError) {
+    return {
+      error: error.code,
+      message: error.message,
+      ...(error.details ? { details: error.details } : {}),
+    };
+  }
+  const safe = sanitiseFoldRuntimeError(error);
+  return { error: safe.code, message: safe.message };
 }
 
 export function registerMemorySystemsRpcs(api: OpenClawPluginApi): void {
@@ -454,9 +476,119 @@ export function registerMemorySystemsRpcs(api: OpenClawPluginApi): void {
       const { getMemorySystemFoldStatus } = await import("../tools/fold-manager.js");
       const status = await getMemorySystemFoldStatus(slug);
       if (!status) { respond(false, { error: `memory system not found: ${slug}` }); return; }
-      respond(true, { status });
+      let runtime_id: string | null = null;
+      let runtime_health: unknown = null;
+      try {
+        const runtime = await getFoldRuntimeService().runtimeForMemory(slug);
+        runtime_id = runtime.runtime_id;
+        runtime_health = (await getFoldRuntimeService().health([runtime.runtime_id])).items[0] ?? null;
+      } catch (runtimeError) {
+        runtime_health = {
+          ok: false,
+          error: memoryFoldRpcError(runtimeError),
+        };
+      }
+      respond(true, { status, runtime_id, runtime_health });
     } catch (err: any) {
       respond(false, { message: err?.message ?? "Failed to get fold status" });
+    }
+  });
+
+  api.registerGatewayMethod("memory_systems.fold_usage", async ({ params, respond }: any) => {
+    const slug = typeof params?.slug === "string" ? params.slug.trim() : "";
+    if (!slug) { respond(false, { error: "slug_required", message: "slug is required" }); return; }
+    const range = params?.range;
+    if (range !== undefined && range !== "24h" && range !== "7d") {
+      respond(false, { error: "invalid_range", message: "range must be 24h or 7d" });
+      return;
+    }
+    try {
+      const runtime = await getFoldRuntimeService().runtimeForMemory(slug);
+      const result = await getFoldRuntimeService().usage({
+        runtime_ids: [runtime.runtime_id],
+        ...(range ? { range } : {}),
+      });
+      respond(true, {
+        runtime_id: runtime.runtime_id,
+        item: result.items[0],
+        usage: result.items[0]?.usage ?? null,
+        aggregate: result.aggregate,
+      });
+    } catch (error) {
+      api.logger.warn(`[memory_systems.fold_usage] ${error instanceof Error ? error.message : String(error)}`);
+      respond(false, memoryFoldRpcError(error));
+    }
+  });
+
+  api.registerGatewayMethod("memory_systems.fold_pause", async ({ params, respond, context }: any) => {
+    const slug = typeof params?.slug === "string" ? params.slug.trim() : "";
+    if (!slug) { respond(false, { error: "slug_required", message: "slug is required" }); return; }
+    if (
+      Object.prototype.hasOwnProperty.call(params ?? {}, "until") &&
+      params.until !== null &&
+      typeof params.until !== "string"
+    ) {
+      respond(false, { error: "invalid_until", message: "until must be an RFC 3339 timestamp or null" });
+      return;
+    }
+    try {
+      const runtime = await getFoldRuntimeService().runtimeForMemory(slug);
+      const result = await getFoldRuntimeService().pause({
+        runtime_ids: [runtime.runtime_id],
+        ...(Object.prototype.hasOwnProperty.call(params ?? {}, "until")
+          ? { until: params.until as string | null }
+          : {}),
+      });
+      context?.broadcast?.("fold.runtime.updated", { action: "pause", runtime_id: runtime.runtime_id });
+      emitMemorySystemsUpdated(slug, { action: "fold_pause" });
+      respond(true, {
+        runtime_id: runtime.runtime_id,
+        item: result.items[0],
+        totals: result.totals,
+      });
+    } catch (error) {
+      api.logger.warn(`[memory_systems.fold_pause] ${error instanceof Error ? error.message : String(error)}`);
+      respond(false, memoryFoldRpcError(error));
+    }
+  });
+
+  api.registerGatewayMethod("memory_systems.fold_resume", async ({ params, respond, context }: any) => {
+    const slug = typeof params?.slug === "string" ? params.slug.trim() : "";
+    if (!slug) { respond(false, { error: "slug_required", message: "slug is required" }); return; }
+    try {
+      const runtime = await getFoldRuntimeService().runtimeForMemory(slug);
+      const result = await getFoldRuntimeService().resume({
+        runtime_ids: [runtime.runtime_id],
+      });
+      context?.broadcast?.("fold.runtime.updated", { action: "resume", runtime_id: runtime.runtime_id });
+      emitMemorySystemsUpdated(slug, { action: "fold_resume" });
+      respond(true, {
+        runtime_id: runtime.runtime_id,
+        item: result.items[0],
+        totals: result.totals,
+      });
+    } catch (error) {
+      api.logger.warn(`[memory_systems.fold_resume] ${error instanceof Error ? error.message : String(error)}`);
+      respond(false, memoryFoldRpcError(error));
+    }
+  });
+
+  api.registerGatewayMethod("memory_systems.fold_reindex", async ({ params, respond, context }: any) => {
+    const slug = typeof params?.slug === "string" ? params.slug.trim() : "";
+    if (!slug) { respond(false, { error: "slug_required", message: "slug is required" }); return; }
+    try {
+      const runtime = await getFoldRuntimeService().runtimeForMemory(slug);
+      const result = await getFoldRuntimeService().reindex({
+        runtime_id: runtime.runtime_id,
+        force: params?.force === true,
+        confirm_full_reindex: params?.confirm_full_reindex === true,
+      });
+      context?.broadcast?.("fold.runtime.updated", { action: "reindex", runtime_id: runtime.runtime_id });
+      emitMemorySystemsUpdated(slug, { action: "fold_reindex" });
+      respond(true, result);
+    } catch (error) {
+      api.logger.warn(`[memory_systems.fold_reindex] ${error instanceof Error ? error.message : String(error)}`);
+      respond(false, memoryFoldRpcError(error));
     }
   });
 
