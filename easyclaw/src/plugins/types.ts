@@ -849,7 +849,6 @@ export type ProviderPlugin = {
     | "high"
     | "xhigh"
     | "max"
-    | "ultra"
     | "adaptive"
     | null
     | undefined;

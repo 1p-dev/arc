@@ -6655,7 +6655,6 @@
         "high",
         "xhigh",
         "max",
-        "ultra",
         "adaptive"
       ],
       "deprecated": false,

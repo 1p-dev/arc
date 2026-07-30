@@ -148,13 +148,11 @@ describe("clampEffortLevel", () => {
 });
 
 describe("thinking surface reads the catalogue", () => {
-  it("normalizes max and ultra as first-class levels (ultrathink means ultra)", () => {
+  it("normalizes legacy ultra free text to max", () => {
     expect(normalizeThinkLevel("max")).toBe("max");
     expect(normalizeThinkLevel("MAXIMUM")).toBe("max");
-    // "ultra" is first-class since GPT-5.6 (sol/terra serve it natively);
-    // "ultrathink" rides with it and clamps to each model's own ceiling.
-    expect(normalizeThinkLevel("ultra")).toBe("ultra");
-    expect(normalizeThinkLevel("ultrathink")).toBe("ultra");
+    expect(normalizeThinkLevel("ultra")).toBe("max");
+    expect(normalizeThinkLevel("ultrathink")).toBe("max");
   });
 
   it("lists per-model levels from the spec", () => {
@@ -176,6 +174,7 @@ describe("thinking surface reads the catalogue", () => {
       "xhigh",
       "max",
     ]);
+    expect(listThinkingLevels("openai-codex", "gpt-5.6-sol")).not.toContain("ultra");
     expect(listThinkingLevels("xai", "grok-4.5")).toEqual(["low", "medium", "high"]);
     expect(curatedEffortSpec("xai", "grok-4.5")?.native).toBe("high");
     expect(listThinkingLevels("xai", "grok-build-0.1")).toEqual(["adaptive"]);

@@ -25,7 +25,7 @@ function mapThinkingLevelToOpenRouterReasoningEffort(
   if (thinkingLevel === "adaptive") {
     return "medium";
   }
-  if (thinkingLevel === "max" || thinkingLevel === "ultra") {
+  if (thinkingLevel === "max") {
     // OpenRouter's unified reasoning effort tops out at xhigh.
     return "xhigh";
   }

@@ -131,7 +131,6 @@ export const AgentDefaultsSchema = z
         z.literal("high"),
         z.literal("xhigh"),
         z.literal("max"),
-        z.literal("ultra"),
         z.literal("adaptive"),
       ])
       .optional(),

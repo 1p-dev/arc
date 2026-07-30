@@ -8,7 +8,6 @@ export type ThinkLevel =
   | "high"
   | "xhigh"
   | "max"
-  | "ultra"
   | "adaptive";
 export type VerboseLevel = "off" | "on" | "full";
 export type NoticeLevel = "off" | "on" | "full";
@@ -113,12 +112,11 @@ export function normalizeThinkLevel(raw?: string | null): ThinkLevel | undefined
   if (collapsed === "max" || collapsed === "maximum") {
     return "max";
   }
-  // "ultra" is a first-class level (above max) since GPT-5.6: sol/terra serve a
-  // reasoning_effort "ultra" tier (maximum reasoning + automatic task
-  // delegation). It historically aliased to "high" -- now models without it
-  // clamp via the catalogue effort spec (nearest = their own ceiling).
+  // Codex's Ultra mode is software-level task delegation, not a model effort.
+  // Keep existing free-text commands safe by treating it as the highest model
+  // effort rather than exposing it as a distinct level.
   if (collapsed === "ultra" || collapsed === "ultrathink") {
-    return "ultra";
+    return "max";
   }
   if (["off"].includes(key)) {
     return "off";
@@ -144,10 +142,7 @@ export function normalizeThinkLevel(raw?: string | null): ThinkLevel | undefined
   return undefined;
 }
 
-export function listThinkingLevels(
-  provider?: string | null,
-  model?: string | null,
-): ThinkLevel[] {
+export function listThinkingLevels(provider?: string | null, model?: string | null): ThinkLevel[] {
   const spec = curatedEffortSpec(normalizeProviderId(provider), model?.trim() ?? "");
   if (spec) {
     return [...spec.levels];

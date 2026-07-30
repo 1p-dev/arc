@@ -366,7 +366,7 @@ export function applyExtraParamsToAgent(
   agent.streamFn = createXaiPromptCacheAffinityWrapper(agent.streamFn);
 
   // OpenAI-Codex: rewrite reasoning.effort for the levels pi-core cannot
-  // express (max/ultra -- GPT-5.6 tiers), clamped to the curated ladder.
+  // express (max), clamped to the curated ladder.
   agent.streamFn = createOpenAICodexEffortWrapper(agent.streamFn, thinkingLevel);
 
   // Z.AI GLM-5.2: reasoning_effort high/max on top of pi-ai's binary

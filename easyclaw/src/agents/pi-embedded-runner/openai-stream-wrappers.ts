@@ -471,14 +471,10 @@ export function createOpenAIAttributionHeadersWrapper(
 /**
  * Send the OpenAI-Codex reasoning effort per the catalogue effort spec for the
  * levels pi-agent-core cannot express. Its ThinkingLevel ceilings at "xhigh"
- * (mapThinkingLevel squashes max/ultra down to it), which matched the
- * gpt-5.5/5.4 ladders exactly -- but GPT-5.6 serves "max" on every tier and
- * "ultra" (maximum reasoning + automatic task delegation) on sol/terra. For a
- * requested max/ultra this wrapper rewrites the outgoing `reasoning.effort`
- * from the ORIGINAL platform level, clamped to the model's curated ladder
- * (5.5: max -> xhigh; luna: ultra -> max; sol/terra: pass through), so the
- * high tiers actually reach the wire. Every other level keeps pi-ai's own
- * translation untouched.
+ * (mapThinkingLevel squashes max down to it). For a requested max, this wrapper
+ * rewrites the outgoing `reasoning.effort` from the original platform level,
+ * clamped to the model's curated ladder, so supported models receive max.
+ * Every other level keeps pi-ai's own translation untouched.
  */
 export function createOpenAICodexEffortWrapper(
   baseStreamFn: StreamFn | undefined,
@@ -486,10 +482,7 @@ export function createOpenAICodexEffortWrapper(
 ): StreamFn {
   const underlying = baseStreamFn ?? streamSimple;
   return (model, context, options) => {
-    if (
-      model.provider !== "openai-codex" ||
-      (thinkingLevel !== "max" && thinkingLevel !== "ultra")
-    ) {
+    if (model.provider !== "openai-codex" || thinkingLevel !== "max") {
       return underlying(model, context, options);
     }
     const spec = curatedEffortSpec("openai-codex", String(model.id ?? ""));

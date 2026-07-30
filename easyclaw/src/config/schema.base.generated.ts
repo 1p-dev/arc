@@ -2591,10 +2591,6 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
                   },
                   {
                     type: "string",
-                    const: "ultra",
-                  },
-                  {
-                    type: "string",
                     const: "adaptive",
                   },
                 ],
@@ -3638,17 +3634,7 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
                 },
                 thinkingDefault: {
                   type: "string",
-                  enum: [
-                    "off",
-                    "minimal",
-                    "low",
-                    "medium",
-                    "high",
-                    "xhigh",
-                    "max",
-                    "ultra",
-                    "adaptive",
-                  ],
+                  enum: ["off", "minimal", "low", "medium", "high", "xhigh", "max", "adaptive"],
                 },
                 reasoningDefault: {
                   type: "string",

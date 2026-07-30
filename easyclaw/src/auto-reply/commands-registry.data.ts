@@ -632,7 +632,7 @@ function buildChatCommands(): ChatCommandDefinition[] {
       args: [
         {
           name: "level",
-          description: "off, minimal, low, medium, high, xhigh, max, ultra (model-dependent)",
+          description: "off, minimal, low, medium, high, xhigh, max (model-dependent)",
           type: "string",
           choices: ({ provider, model }) => listThinkingLevels(provider, model),
         },

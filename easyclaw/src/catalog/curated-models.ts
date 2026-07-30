@@ -145,7 +145,6 @@ export type EffortLevel =
   | "high"
   | "xhigh"
   | "max"
-  | "ultra"
   | "adaptive";
 
 /** Ascending significance of the ordinal levels ("adaptive" is categorical, not ordinal). */
@@ -157,10 +156,6 @@ export const EFFORT_LEVEL_ORDER: readonly EffortLevel[] = [
   "high",
   "xhigh",
   "max",
-  // GPT-5.6 sol/terra: "maximum reasoning with automatic task delegation" --
-  // one step above max. Only the codex 5.6 rows advertise it; every other
-  // model clamps ultra -> its own ceiling via clampEffortLevel.
-  "ultra",
 ];
 
 /**
@@ -851,10 +846,9 @@ const codexRow = (id: string, name: string, meta: CuratedModelMeta): CuratedMode
 //   GET https://chatgpt.com/backend-api/codex/models?client_version=<x.y.z>
 //   (Bearer <ChatGPT OAuth access> + chatgpt-account-id; the client_version
 //   query param is REQUIRED -- omitting it is a 400, not an auth failure).
-// Each tier has its OWN reasoning-level set (operator-flagged): sol/terra
-// serve low..ultra ("ultra" = maximum reasoning with automatic task
-// delegation, a first-class EffortLevel above max since this work); luna tops
-// out at max. Input window 372k (vs 5.5's 272k), same 128k reserved output.
+// Every tier serves low through max. Input window 372k (vs 5.5's 272k), same
+// 128k reserved output. Codex's separate Ultra mode is not a model reasoning
+// effort and must not appear in this catalogue.
 // gpt-5.6-terra is the codex `recommended` default (operator decision
 // 2026-07-12). CAVEAT: the coding-harness path still runs the codex-acp ACP
 // adapter pinned at ^0.0.44 (latest 1.1.2), whose baked registry rejects the
@@ -872,18 +866,15 @@ const CODEX: CuratedModel[] = [
       tokenUsage: "high",
       tagline: "Frontier GPT-5.6 tier: deepest reasoning and agentic coding",
       description:
-        "GPT-5.6 Sol (9 Jul 2026): the most capable GPT-5.6 tier -- OpenAI's latest frontier agentic coding model. 372k-token input window on the ChatGPT surface, reasoning effort low through ultra (ultra adds automatic task delegation). Account default effort is low.",
+        "GPT-5.6 Sol (9 Jul 2026): the most capable GPT-5.6 tier -- OpenAI's latest frontier agentic coding model. 372k-token input window on the ChatGPT surface, with reasoning effort from low through max. Account default effort is low.",
     }),
     contextWindow: CODEX_56_CONTEXT_TOKENS,
-    // Live supported_reasoning_levels: low|medium|high|xhigh|max|ultra
-    // (ultra = "maximum reasoning with automatic task delegation").
     // Account default_reasoning_level: low.
     effort: {
-      levels: ["low", "medium", "high", "xhigh", "max", "ultra"],
+      levels: ["low", "medium", "high", "xhigh", "max"],
       native: "low",
       default: "medium",
       toggles: { fast: true, verbosity: true },
-      note: "Ultra runs maximum reasoning with automatic task delegation.",
     },
   },
   {
@@ -898,16 +889,15 @@ const CODEX: CuratedModel[] = [
       tokenUsage: "average",
       tagline: "Balanced GPT-5.6 tier for everyday agentic work",
       description:
-        "GPT-5.6 Terra (9 Jul 2026): the balanced GPT-5.6 tier for everyday agentic work -- between Sol's depth and Luna's speed. 372k-token input window, reasoning effort low through ultra (ultra adds automatic task delegation). Account default effort is medium.",
+        "GPT-5.6 Terra (9 Jul 2026): the balanced GPT-5.6 tier for everyday agentic work -- between Sol's depth and Luna's speed. 372k-token input window, with reasoning effort from low through max. Account default effort is medium.",
     }),
     contextWindow: CODEX_56_CONTEXT_TOKENS,
-    // Same ladder as Sol, ultra included; account default_reasoning_level: medium.
+    // Same ladder as Sol; account default_reasoning_level: medium.
     effort: {
-      levels: ["low", "medium", "high", "xhigh", "max", "ultra"],
+      levels: ["low", "medium", "high", "xhigh", "max"],
       native: "medium",
       default: "medium",
       toggles: { fast: true, verbosity: true },
-      note: "Ultra runs maximum reasoning with automatic task delegation.",
     },
   },
   {
@@ -916,10 +906,9 @@ const CODEX: CuratedModel[] = [
       tokenUsage: "low",
       tagline: "Fastest GPT-5.6 tier; speed-first everyday coding",
       description:
-        "GPT-5.6 Luna (9 Jul 2026): the speed-first GPT-5.6 tier for fast, high-volume agentic work. 372k-token input window, reasoning effort low through max (no ultra tier). Account default effort is medium.",
+        "GPT-5.6 Luna (9 Jul 2026): the speed-first GPT-5.6 tier for fast, high-volume agentic work. 372k-token input window, with reasoning effort from low through max. Account default effort is medium.",
     }),
     contextWindow: CODEX_56_CONTEXT_TOKENS,
-    // Luna's ladder tops out at max -- NO ultra (per-tier level sets differ).
     effort: {
       levels: ["low", "medium", "high", "xhigh", "max"],
       native: "medium",
