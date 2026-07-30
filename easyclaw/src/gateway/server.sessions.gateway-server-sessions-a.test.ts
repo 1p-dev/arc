@@ -2157,6 +2157,98 @@ describe("gateway server sessions", () => {
     }
   });
 
+  test("sessions.delete force mode ignores a child backlink with no child identity", async () => {
+    const { dir, storePath } = await createSessionStoreDir();
+    const sessionKey = "agent:main:aa:stale-child-backlink";
+    const sessionId = "77777777-7777-4777-8777-777777777777";
+    const staleChildKey = "agent:claude:acp:missing-child";
+    const timestamp = "2026-07-18T12:00:00.000Z";
+    const transcript = path.join(dir, `${sessionId}.jsonl`);
+    await fs.writeFile(
+      transcript,
+      `${JSON.stringify({ type: "session", version: 1, id: sessionId, timestamp })}\n`,
+      "utf-8",
+    );
+    await writeSessionStore({
+      entries: {
+        [sessionKey]: {
+          sessionId,
+          updatedAt: Date.now(),
+          childSessionKeys: [staleChildKey],
+        },
+      },
+    });
+    const snapshot = captureChatTrashProof({
+      sessionKey,
+      agentId: "main",
+      currentSessionId: sessionId,
+      storePath,
+    });
+    importChats([
+      {
+        sessionKey,
+        sessionId,
+        agentId: "main",
+        createdAt: timestamp,
+        updatedAt: timestamp,
+      },
+    ]);
+    putTrashItem({
+      entityType: "chat",
+      entityKey: sessionKey,
+      parentKey: null,
+      parentRelation: null,
+      projectId: "project-one",
+      title: "Missing transcript and stale child backlink",
+      deletedAt: "2026-07-18T13:00:00.000Z",
+      snapshot,
+    });
+    await fs.rm(transcript);
+
+    const { ws } = await openClient();
+    try {
+      const guarded = await rpcReq(ws, "sessions.delete", {
+        key: sessionKey,
+        purgeTranscript: true,
+        sessionId,
+        trashEntityType: "chat",
+      });
+      expect(guarded.ok).toBe(false);
+      expect(guarded.error?.message).toContain(
+        "Linked child chats must be permanently deleted first",
+      );
+
+      const forced = await rpcReq<{
+        ok: true;
+        deleted: boolean;
+        storeVerified: boolean;
+        purgeVerified: boolean;
+        linksVerified: boolean;
+        purgeOutcome: "deleted" | "already_absent" | "unverified";
+      }>(ws, "sessions.delete", {
+        key: sessionKey,
+        purgeTranscript: true,
+        sessionId,
+        trashEntityType: "chat",
+        forceTrashGeneration: true,
+      });
+
+      expect(forced.ok).toBe(true);
+      expect(forced.payload).toMatchObject({
+        deleted: true,
+        storeVerified: true,
+        purgeVerified: true,
+        linksVerified: true,
+        purgeOutcome: "already_absent",
+      });
+      expect(loadSessionStore(storePath)[sessionKey]).toBeUndefined();
+    } finally {
+      ws.close();
+      deleteTrashItems("chat", [sessionKey]);
+      deleteChats([sessionKey]);
+    }
+  });
+
   test("sessions.delete refuses permanent parent deletion while linked children remain", async () => {
     const { dir, storePath } = await createSessionStoreDir();
     await writeSingleLineSession(dir, "sess-main", "hello");

@@ -444,6 +444,76 @@ describe("chat trash lifecycle", () => {
     ]);
   });
 
+  it("leaves an absent linked child for gateway force verification", async () => {
+    const root = trashedChat({
+      sessionKey: "agent:main:aa:broken-root",
+      sessionId: "session-root",
+    });
+    const absentChildKey = "agent:claude:acp:absent-child";
+    const request = vi.fn(async (method: string, params: Record<string, unknown>) => {
+      if (method === "trash.subtree") {
+        return params.key === absentChildKey
+          ? { ok: true, payload: { items: [] } }
+          : { ok: true, payload: { items: [root] } };
+      }
+      if (method === "session_group.get") {
+        return {
+          ok: true,
+          payload: {
+            activeKey: root.sessionKey,
+            members: [
+              {
+                key: root.sessionKey,
+                sessionId: root.sessionId,
+                childKeys: [absentChildKey],
+              },
+              {
+                key: absentChildKey,
+                parentKey: root.sessionKey,
+                parentRelation: "spawnedBy",
+                childKeys: [],
+              },
+            ],
+          },
+        };
+      }
+      if (method === "sessions.delete") {
+        return {
+          ok: true,
+          payload: {
+            storeVerified: true,
+            purgeVerified: true,
+            linksVerified: true,
+            purgeOutcome: "already_absent",
+          },
+        };
+      }
+      if (method === "trash.purge") {
+        return {
+          ok: true,
+          payload: { purged: true, sessionKeys: [root.sessionKey] },
+        };
+      }
+      throw new Error(`Unexpected method: ${method}`);
+    });
+
+    await expect(permanentlyDeleteChat(
+      gatewayWith(request),
+      root,
+      { forceTrashGeneration: true },
+    )).resolves.toBe(1);
+
+    expect(request.mock.calls.filter(([method]) => method === "sessions.delete")).toEqual([
+      ["sessions.delete", {
+        key: root.sessionKey,
+        purgeTranscript: true,
+        sessionId: root.sessionId,
+        trashEntityType: "chat",
+        forceTrashGeneration: true,
+      }],
+    ]);
+  });
+
   it("permanently deletes linked children deepest-first before clearing Trash", async () => {
     const root = trashedChat({ sessionKey: "agent:main:aa:root", sessionId: "session-root" });
     const child = trashedChat({

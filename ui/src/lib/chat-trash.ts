@@ -412,10 +412,6 @@ async function deleteMatchingLiveChildrenForForcedTrash(
   for (const childKey of directChildKeys) {
     const currentChild = byKey.get(childKey);
     const currentSessionId = currentChild?.sessionId?.trim();
-    if (!currentSessionId) {
-      throw new Error("A linked child chat changed while force deletion was being verified.");
-    }
-
     const childTrashTree = await readOptionalChatTrashSubtree(gateway, childKey);
     if (childTrashTree) {
       const childSnapshot = childTrashTree.items.find((item) => item.sessionKey === childKey);
@@ -433,6 +429,11 @@ async function deleteMatchingLiveChildrenForForcedTrash(
       );
       if (childSnapshot?.sessionId === currentSessionId) continue;
     }
+
+    // A force delete may encounter an old forward backlink whose child session,
+    // Trash row and transcript identity are already gone. The gateway verifies
+    // and omits that absent reference while deleting the captured parent.
+    if (!currentSessionId) continue;
 
     deleted += await permanentlyDeleteChat(gateway, {
       sessionKey: childKey,

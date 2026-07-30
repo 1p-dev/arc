@@ -8,7 +8,10 @@ import {
   waitForEmbeddedPiRunEnd,
 } from "../../agents/pi-embedded-runner/runs.js";
 import { deleteSessionRoutingRows } from "../../agents/routing/store.js";
-import { purgeSubagentRunsForSession } from "../../agents/subagent-registry.js";
+import {
+  getSubagentRunByChildSessionKey,
+  purgeSubagentRunsForSession,
+} from "../../agents/subagent-registry.js";
 import { clearSessionQueues } from "../../auto-reply/reply/queue/cleanup.js";
 import { getChat } from "../../chat-catalog/store.js";
 import { loadConfig } from "../../config/config.js";
@@ -742,10 +745,26 @@ function emitSessionDeleteChangedBestEffort(
   }
 }
 
-function loadPermanentDeleteLinkedChildren(sessionKey: string): string[] {
+function loadPermanentDeleteLinkedChildren(
+  sessionKey: string,
+  options: { omitAbsentChildren?: boolean } = {},
+): string[] {
   const group = loadSessionGroup(sessionKey);
   const activeMember = group?.members.find((member) => member.key === group.activeKey);
-  return activeMember?.childKeys ?? [];
+  const childKeys = activeMember?.childKeys ?? [];
+  if (!options.omitAbsentChildren) {
+    return childKeys;
+  }
+
+  return childKeys.filter((childKey) => {
+    if (getTrashItem(CHAT_TRASH_TYPE, childKey)) {
+      return true;
+    }
+    if (getSubagentRunByChildSessionKey(childKey)) {
+      return true;
+    }
+    return loadSessionEntry(childKey).entry !== undefined;
+  });
 }
 
 type SessionStoreDeleteResult = Readonly<{
@@ -1851,7 +1870,9 @@ export const sessionsHandlers: GatewayRequestHandlers = {
       if (permanentPlan.runtimeState !== "different_generation") {
         let linkedChildren: string[] | null = null;
         try {
-          linkedChildren = loadPermanentDeleteLinkedChildren(key);
+          linkedChildren = loadPermanentDeleteLinkedChildren(key, {
+            omitAbsentChildren: forceTrashGeneration,
+          });
         } catch (error) {
           if (!forceTrashGeneration) {
             respond(
@@ -1992,7 +2013,9 @@ export const sessionsHandlers: GatewayRequestHandlers = {
       if (permanentPlan.runtimeState !== "different_generation") {
         let linkedChildren: string[] | null = null;
         try {
-          linkedChildren = loadPermanentDeleteLinkedChildren(key);
+          linkedChildren = loadPermanentDeleteLinkedChildren(key, {
+            omitAbsentChildren: forceTrashGeneration,
+          });
         } catch (error) {
           if (!forceTrashGeneration) {
             respond(
