@@ -13,7 +13,7 @@ import {
 import { NavLink, useLocation, useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import { OverlayScrollbar } from "@/components/OverlayScrollbar";
-import { Activity, Archive, ArrowDown, ArrowUp, BarChart3, Bell, Bot, Brain, Briefcase, Bug, Check, CheckSquare, ChevronDown, ChevronLeft, ChevronRight, Clock, Contact, Cpu, FileKey2, FileText, FlaskConical, Folder, FolderInput, FolderOpen, GitFork, HardDrive, HelpCircle, Home, KeyRound, LayoutGrid, Loader2, LogOut, MessageCircle, MessageSquare, MonitorSmartphone, MoonStar, MoreHorizontal, PanelLeft, Pencil, Pin, PlugZap, Search, Server, Settings, Sparkles, SquarePen, Trash2, Users, Webhook, Workflow, Wrench, X, Phone, Zap } from "lucide-react";
+import { Activity, Archive, ArrowDown, ArrowUp, BarChart3, Bell, Bot, Brain, Briefcase, Bug, Check, CheckSquare, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Clock, Contact, Cpu, FileKey2, FileText, FlaskConical, Folder, FolderInput, FolderOpen, GitFork, HardDrive, HelpCircle, Home, KeyRound, LayoutGrid, Loader2, LogOut, MessageCircle, MessageSquare, MonitorSmartphone, MoonStar, MoreHorizontal, PanelLeft, Pencil, Pin, PlugZap, Search, Server, Settings, Sparkles, SquarePen, Trash2, Users, Webhook, Workflow, Wrench, X, Phone, Zap } from "lucide-react";
 import { useActiveFlowRunCount } from "@/hooks/useFlowRuns";
 import { useActiveSessionKeys } from "@/hooks/useActiveSessionKeys";
 import { useDevMode } from "@/contexts/DevModeContext";
@@ -2290,6 +2290,7 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
       title={unreadOnly ? "Show all non-pinned chats" : "Show unread non-pinned chats only"}
     >
       {unreadOnly ? "Unread only" : "All"}
+      <ChevronDown className="w-3 h-3" aria-hidden="true" />
     </button>
   );
 
@@ -2676,7 +2677,9 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
               className="flex items-center gap-0.5 text-[11px] font-normal text-muted-foreground/50 whitespace-nowrap hover:text-foreground transition-colors"
             >
               {pinnedModeLabel}
-              <ChevronDown className="w-3 h-3" aria-hidden="true" />
+              {nextPinnedMode === "minimized"
+                ? <ChevronUp className="w-3 h-3" aria-hidden="true" />
+                : <ChevronDown className="w-3 h-3" aria-hidden="true" />}
             </button>
           </div>
           {pinnedSessions.length > 0 ? (
@@ -2906,7 +2909,9 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
                 className="flex items-center gap-0.5 text-[11px] font-normal text-muted-foreground/50 whitespace-nowrap hover:text-foreground transition-colors"
               >
                 {folders.foldersHidden ? "Hidden" : "All"}
-                <ChevronDown className="w-3 h-3" aria-hidden="true" />
+                {folders.foldersHidden
+                  ? <ChevronDown className="w-3 h-3" aria-hidden="true" />
+                  : <ChevronUp className="w-3 h-3" aria-hidden="true" />}
               </button>
             </div>
           </RowActionsContextMenu>
