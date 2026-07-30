@@ -1,5 +1,6 @@
 export type UiPrefsUpdatedEvent = {
   prefs: Record<string, unknown>;
+  sourceId?: string;
 };
 
 type Listener = (event: UiPrefsUpdatedEvent) => void;

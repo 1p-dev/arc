@@ -28,7 +28,7 @@ class MockGatewayClient {
   error: string | null = null;
   eventHandlers = new Map<string, Set<(payload: unknown) => void>>();
 
-  request = vi.fn(async (method: string) => {
+  request = vi.fn(async (method: string, _params?: Record<string, unknown>) => {
     // No server copy, so the hook stays on local state; ui.prefs.set is the
     // write-through we assert on.
     if (method === "ui.prefs.get") return { ok: true, payload: { prefs: {} } };
@@ -365,11 +365,17 @@ describe("useChatFolders", () => {
 
     expect(gateway.request).toHaveBeenCalledWith(
       "ui.prefs.set",
-      { prefs: { "chatFolders:project-a": expect.anything() } },
+      expect.objectContaining({
+        prefs: { "chatFolders:project-a": expect.anything() },
+        sourceId: expect.any(String),
+      }),
     );
     expect(gateway.request).toHaveBeenCalledWith(
       "ui.prefs.set",
-      { prefs: { "chatFolders:project-b": expect.anything() } },
+      expect.objectContaining({
+        prefs: { "chatFolders:project-b": expect.anything() },
+        sourceId: expect.any(String),
+      }),
     );
   });
 
@@ -432,6 +438,40 @@ describe("useChatFolders", () => {
       chatHeader.result.current.setPinnedOrder(["chat-one", "chat-two"]);
     });
     expect(sidebar.result.current.pinnedOrder).toEqual(["chat-one", "chat-two"]);
+  });
+
+  it("ignores its own persisted collapse echo so the folder does not bounce", () => {
+    const gateway = new MockGatewayClient();
+    const { result } = renderFolders(gateway);
+    let folderId = "";
+
+    act(() => {
+      folderId = result.current.createFolder("Work") ?? "";
+    });
+    act(() => {
+      result.current.toggleCollapsed(folderId);
+    });
+    const collapsedWrite = gateway.request.mock.calls
+      .filter(([method]) => method === "ui.prefs.set")
+      .at(-1)?.[1] as {
+        prefs: Record<string, unknown>;
+        sourceId: string;
+      };
+    expect(collapsedWrite.sourceId).toEqual(expect.any(String));
+
+    act(() => {
+      result.current.toggleCollapsed(folderId);
+    });
+    expect(result.current.folders[0].collapsed).toBe(false);
+
+    act(() => {
+      gateway.emit("ui.prefs.updated", {
+        prefs: collapsedWrite.prefs,
+        sourceId: collapsedWrite.sourceId,
+      });
+    });
+
+    expect(result.current.folders[0].collapsed).toBe(false);
   });
 
   it("shares the preference bucket between mounted and remounted surfaces", async () => {

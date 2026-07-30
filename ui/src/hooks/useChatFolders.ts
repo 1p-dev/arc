@@ -63,6 +63,13 @@ const EMPTY: ChatFoldersState = {
 };
 const PREFS_KEY = "chatFolders";
 const CHANGE_EVENT = "easy:chat-folders-changed";
+const UI_PREFS_SOURCE_ID = (() => {
+  try {
+    return crypto.randomUUID();
+  } catch {
+    return `ui-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+  }
+})();
 
 export type SidebarOrderPosition = "before" | "after";
 
@@ -427,9 +434,11 @@ export function useChatFolders(user: string | undefined, projectId: string): Use
   // polling or reloading the full preference bucket.
   useEffect(() => gateway.on("ui.prefs.updated", (raw: unknown) => {
     if (!raw || typeof raw !== "object" || Array.isArray(raw)) return;
-    const prefs = (raw as { prefs?: unknown }).prefs;
+    const event = raw as { prefs?: unknown; sourceId?: unknown };
+    const prefs = event.prefs;
     if (!prefs || typeof prefs !== "object" || Array.isArray(prefs)) return;
     patchCachedUiPrefs(gateway, prefs as Record<string, unknown>);
+    if (event.sourceId === UI_PREFS_SOURCE_ID) return;
     if (!(scopedPreferenceKey in prefs)) return;
     const remote = (prefs as Record<string, unknown>)[scopedPreferenceKey];
     const next = remote && typeof remote === "object" ? coerce(remote) : EMPTY;
@@ -483,6 +492,7 @@ export function useChatFolders(user: string | undefined, projectId: string): Use
             patchCachedUiPrefs(gateway, { [scopedPreferenceKey]: cached });
             void gateway.request("ui.prefs.set", {
               prefs: { [scopedPreferenceKey]: cached },
+              sourceId: UI_PREFS_SOURCE_ID,
             }).catch(() => {});
           }
         }
@@ -514,6 +524,7 @@ export function useChatFolders(user: string | undefined, projectId: string): Use
       try {
         void gateway.request("ui.prefs.set", {
           prefs: { [scopedPreferenceKey]: next },
+          sourceId: UI_PREFS_SOURCE_ID,
         }).catch(() => {});
       } catch { /* ignore */ }
     },

@@ -2,8 +2,8 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-
 import { closeEasyDb, setEasyDbPathForTests } from "../../easy-db/database.js";
+import { onUiPrefsUpdated } from "../../ui-prefs/events.js";
 import { uiPrefsHandlers } from "./ui-prefs.js";
 
 let directory = "";
@@ -59,5 +59,25 @@ describe("UI preferences gateway handlers", () => {
       ok: false,
       error: { message: "ui.prefs.set requires a prefs object" },
     });
+  });
+
+  it("carries the UI source through the preference update event", async () => {
+    const events: unknown[] = [];
+    const unsubscribe = onUiPrefsUpdated((event) => events.push(event));
+    try {
+      await call("ui.prefs.set", {
+        prefs: { density: "compact" },
+        sourceId: "browser-tab-a",
+      });
+    } finally {
+      unsubscribe();
+    }
+
+    expect(events).toEqual([
+      {
+        prefs: { density: "compact" },
+        sourceId: "browser-tab-a",
+      },
+    ]);
   });
 });

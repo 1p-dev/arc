@@ -12,6 +12,12 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === "object" && !Array.isArray(value);
 }
 
+function readSourceId(value: unknown): string | undefined {
+  if (typeof value !== "string") return undefined;
+  const sourceId = value.trim();
+  return sourceId && sourceId.length <= 128 ? sourceId : undefined;
+}
+
 export const uiPrefsHandlers: GatewayRequestHandlers = {
   "ui.prefs.get": ({ respond }) => {
     try {
@@ -31,7 +37,11 @@ export const uiPrefsHandlers: GatewayRequestHandlers = {
       return;
     }
     try {
-      respond(true, { prefs: patchUiPrefs(patch) });
+      respond(true, {
+        prefs: patchUiPrefs(patch, undefined, {
+          sourceId: readSourceId(params.sourceId),
+        }),
+      });
     } catch (err) {
       respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, formatForLog(err)));
     }

@@ -1,9 +1,11 @@
 import type { DatabaseSync } from "node:sqlite";
-
 import { getEasyDb } from "../easy-db/database.js";
 import { emitUiPrefsUpdated } from "./events.js";
 
 export type UiPrefs = Record<string, unknown>;
+export type UiPrefsWriteOptions = {
+  sourceId?: string;
+};
 
 export const MAX_UI_PREFS_BYTES = 512 * 1024;
 
@@ -19,18 +21,14 @@ function assertPrefsSize(prefs: UiPrefs): void {
   }
 }
 
-function writeUiPref(
-  key: string,
-  value: unknown,
-  updatedAt: string,
-  db: DatabaseSync,
-): void {
+function writeUiPref(key: string, value: unknown, updatedAt: string, db: DatabaseSync): void {
   if (value === null) {
     db.prepare("DELETE FROM ui_preferences WHERE key = ?").run(key);
     return;
   }
   const valueJson = JSON.stringify(value);
-  if (valueJson === undefined) throw new Error(`ui prefs value for ${key} is not JSON serializable`);
+  if (valueJson === undefined)
+    throw new Error(`ui prefs value for ${key} is not JSON serializable`);
   db.prepare(
     `INSERT INTO ui_preferences (key, value_json, updated_at)
      VALUES (?, ?, ?)
@@ -51,7 +49,11 @@ export function readUiPrefs(db: DatabaseSync = getEasyDb()): UiPrefs {
   return prefs;
 }
 
-export function patchUiPrefs(patch: UiPrefs, db: DatabaseSync = getEasyDb()): UiPrefs {
+export function patchUiPrefs(
+  patch: UiPrefs,
+  db: DatabaseSync = getEasyDb(),
+  options: UiPrefsWriteOptions = {},
+): UiPrefs {
   let next: UiPrefs;
   db.exec("BEGIN IMMEDIATE");
   try {
@@ -74,7 +76,10 @@ export function patchUiPrefs(patch: UiPrefs, db: DatabaseSync = getEasyDb()): Ui
     db.exec("ROLLBACK");
     throw error;
   }
-  emitUiPrefsUpdated({ prefs: patch });
+  emitUiPrefsUpdated({
+    prefs: patch,
+    ...(options.sourceId ? { sourceId: options.sourceId } : {}),
+  });
   return next;
 }
 
