@@ -251,8 +251,14 @@ export function registerFlowTriggerStatesForFlow(params: {
   return subscriptions.map((subscription) => {
     const persisted = normaliseState(getFlowTriggerState(subscription.id)?.state);
     const requiresActivation = flowTriggerRequiresStagedActivation(subscription);
+    // Registration starts a new trigger lifecycle. Preserve useful delivery
+    // history and counters, but do not let an error from the previous build or
+    // registration block readiness for the replacement.
+    const registeredSubscription = subscription.lastError
+      ? { ...subscription, lastError: undefined }
+      : subscription;
     return setFlowTriggerState({
-      subscription,
+      subscription: registeredSubscription,
       // Activation evidence is bound to one exact accepted build. A later
       // build therefore stages every external declaration disabled, even when
       // its stable subscription id was active before. Schedules and internal
@@ -262,7 +268,7 @@ export function registerFlowTriggerStatesForFlow(params: {
         : params.state ?? (
             persisted && persisted !== "unregistered"
               ? persisted
-              : defaultFlowTriggerRegistrationState(subscription)
+              : defaultFlowTriggerRegistrationState(registeredSubscription)
           ),
     });
   });

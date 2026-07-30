@@ -5,7 +5,10 @@ import * as nodeOs from "node:os";
 import { setDbPathForTests, closeDb, getDb } from "../../plugin/src/db.js";
 import { closeEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/database.js";
 import { createFlowBuild } from "../../plugin/src/flowBuildRegistry.js";
-import { setFlowTriggerState } from "../../plugin/src/flowTriggerRegistry.js";
+import {
+  recordFlowTriggerFire,
+  setFlowTriggerState,
+} from "../../plugin/src/flowTriggerRegistry.js";
 import {
   setFlowBuildArtifactRootForTests,
   stageFlowBuildArtifact,
@@ -968,6 +971,13 @@ describe("flow trigger runtime", () => {
       ok: true,
       payload: { subscription: { id: subscription.id, state: "active" } },
     });
+    recordFlowTriggerFire({
+      subscription: firstActivation.payload.subscription,
+      error: "flow_run_project_required",
+    });
+    expect(
+      getDb().prepare("SELECT lastError FROM flow_trigger_state WHERE id = ?").get(subscription.id),
+    ).toEqual({ lastError: "flow_run_project_required" });
 
     const replacementAccepted = commitAcceptedFlowBuild({
       build: buildParams,
@@ -982,6 +992,10 @@ describe("flow trigger runtime", () => {
       id: subscription.id,
       state: "disabled",
     });
+    expect(replacementAccepted.triggers[0]?.lastError).toBeUndefined();
+    expect(
+      getDb().prepare("SELECT lastError FROM flow_trigger_state WHERE id = ?").get(subscription.id),
+    ).toEqual({ lastError: null });
     const staleAttempt = await api.call("flowdown.triggers.setState", {
       id: subscription.id,
       state: "active",
