@@ -241,6 +241,9 @@ export default function OperatorInbox() {
   const [open, setOpen] = useState(false);
   const [soundEnabled, setSoundEnabled] = useState<boolean>(() => readSoundPreference());
   const [hasFreshUnread, setHasFreshUnread] = useState(false);
+  const [acknowledgedNotificationKeys, setAcknowledgedNotificationKeys] = useState<
+    ReadonlySet<string>
+  >(() => new Set());
   const [startingMessageId, setStartingMessageId] = useState<string | null>(null);
   const [openingMessageId, setOpeningMessageId] = useState<string | null>(null);
   const [openingRequestId, setOpeningRequestId] = useState<string | null>(null);
@@ -301,6 +304,29 @@ export default function OperatorInbox() {
     replyRequests.length +
     siteAssistRequests.length +
     execApprovals.length;
+  const notificationKeys = [
+    ...activeMessages.map((message) => `message:${message.id}`),
+    ...pendingRequests.map((request) => `request:${request.id}`),
+    ...execApprovals.map((approval) => `approval:${approval.id}`),
+  ];
+  const hasUnseenNotifications = notificationKeys.some(
+    (key) => !acknowledgedNotificationKeys.has(key),
+  );
+
+  const handleOpenChange = (nextOpen: boolean) => {
+    setOpen(nextOpen);
+    if (!nextOpen) return;
+
+    setAcknowledgedNotificationKeys((current) => {
+      if (
+        current.size === notificationKeys.length &&
+        notificationKeys.every((key) => current.has(key))
+      ) {
+        return current;
+      }
+      return new Set(notificationKeys);
+    });
+  };
 
   useEffect(() => {
     const nextKnown = new Set(activeMessages.map((msg) => msg.id));
@@ -653,15 +679,17 @@ export default function OperatorInbox() {
   // clears it, new events bring it back.
   const showFailed = negativeUnread > 0;
   const showDone = !showFailed && positiveUnreadCount > 0;
+  const highlightFailed = hasUnseenNotifications && showFailed;
+  const highlightDone = hasUnseenNotifications && showDone;
   return (
-    <Popover open={open} onOpenChange={setOpen}>
+    <Popover open={open} onOpenChange={handleOpenChange}>
       <PopoverTrigger asChild>
         <button
           className={cn(
             "group relative h-10 w-10 rounded-xl flex items-center justify-center transition-all",
-            showFailed
+            highlightFailed
               ? "border border-destructive bg-destructive text-destructive-foreground shadow-sm hover:bg-destructive/90"
-              : showDone
+              : highlightDone
                 ? "border border-[hsl(var(--status-done))] bg-[hsl(var(--status-done))] text-white shadow-sm hover:bg-[hsl(var(--status-done))]/90"
                 : "topbar-frost",
             // Selected state: white chip + black glyph, with a caret beneath
@@ -687,9 +715,9 @@ export default function OperatorInbox() {
           <Bell
             className={cn(
               "w-5 h-5",
-              showFailed
+              highlightFailed
                 ? "text-destructive-foreground"
-                : showDone
+                : highlightDone
                   ? "text-white"
                   : // Neutral state: inherit the frost's colour so the operator's
                     // manual `topbarIconColor` override (or the auto-contrast
@@ -707,13 +735,25 @@ export default function OperatorInbox() {
            *   red   -> count of negative unread (incl. pending requests)
            *   green -> count of positive unread
            * No badge when nothing's unread.
-           */}
+          */}
           {showFailed ? (
-            <span className="absolute -right-2 -top-2 z-10 min-w-[1.2rem] h-5 px-1 rounded-full bg-destructive-foreground text-destructive text-[11px] font-bold flex items-center justify-center ring-2 ring-destructive">
+            <span
+              className={cn(
+                "absolute -right-2 -top-2 z-10 min-w-[1.2rem] h-5 px-1 rounded-full text-[11px] font-bold flex items-center justify-center ring-2",
+                highlightFailed
+                  ? "bg-destructive-foreground text-destructive ring-destructive"
+                  : "bg-white text-muted-foreground ring-white",
+              )}
+            >
               {negativeUnread > 9 ? "9+" : negativeUnread}
             </span>
           ) : showDone ? (
-            <span className="absolute -right-2 -top-2 z-10 min-w-[1.2rem] h-5 px-1 rounded-full bg-white text-[hsl(var(--status-done))] text-[11px] font-bold flex items-center justify-center ring-2 ring-[hsl(var(--status-done))]">
+            <span
+              className={cn(
+                "absolute -right-2 -top-2 z-10 min-w-[1.2rem] h-5 px-1 rounded-full bg-white text-[11px] font-bold flex items-center justify-center ring-2 ring-white",
+                highlightDone ? "text-[hsl(var(--status-done))]" : "text-muted-foreground",
+              )}
+            >
               {positiveUnreadCount > 9 ? "9+" : positiveUnreadCount}
             </span>
           ) : null}
