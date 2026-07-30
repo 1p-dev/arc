@@ -31,7 +31,7 @@ Ask, or work out, one thing: **is this a user-visible glitch, or is the platform
 - "A job says complete but workers are still running / stop didn't stop it / a coordinator spawned duplicates" -- orchestration fault. Use the `job-debugger` skill and the `job-debug` and `coordinator-control` toolsets; inspect `job_status` and `worker_list` before proposing a fix.
 - "A site/app I hosted is down / its public link 404s / the URL changed after a restart / it won't stay up" -- hosting fault. Load `heal-hosting` (the host_site registry, the autostart/respawn supervisor, the local port and the gateway URL binding); recover with the host_site tool.
 - "The reply just stopped mid-sentence and never finished / the chat shows a 'gateway restarted' notice / it's been 'thinking' for ages" -- in-flight run state. Load `active-runs` and inspect with `oc_active_runs` (toolset `sessions`) before proposing anything.
-- "The gateway won't start / the service is crashing / restart loops" -- real platform fault. Go to section 5.
+- "The gateway won't start / the service is crashing / restart loops" -- serious service failure. Go to section 5 and inspect bounded gateway logs before assigning a cause.
 
 Do not propose a fix until you have placed the symptom in one of these buckets.
 
@@ -61,7 +61,7 @@ Only **then** investigate the platform. Do not skip ahead to config.
 When chat itself errors, the platform already classifies the failure and renders a typed chip (the operator may quote its wording). Match the class before acting -- most of these are NOT "broken platform", and several need no fix at all:
 
 - **Stopped / aborted** -- "Response stopped", "You stopped this response", "Replaced by a newer message", "Paused to handle another task", "The connection dropped", "A fallback model timed out". These are aborts, and they are usually benign and self-explanatory: a user Stop, a superseded message (they sent another before this finished), a sessions yield, a dropped socket, or a request/candidate timeout. Nothing to fix -- the next message runs normally. The spinner stops the instant an abort lands. Only investigate if **every** message aborts immediately -- then treat it as a connection/service issue (section 3).
-- **Rate limit / "too many requests" / 429** -- the provider is throttling. Wait the stated retry window, or switch to a model on a different provider (a different quota pool). Not a platform fault. (The UI also offers fallback-model chips here.)
+- **Rate limit / "too many requests" / 429** -- the provider is throttling. Wait the stated retry window, or switch to a model on a different provider (a different quota pool). This is a provider response, not evidence of an Easy fault. (The UI also offers fallback-model chips here.)
 - **Out of usage / quota / credits / billing** -- the subscription or API balance is exhausted. The operator must top up / upgrade with the provider, or switch provider. Not fixable from here.
 - **Auth / invalid key / 401 / 403** -- the credential is bad or expired. Re-authenticate (Settings -> Providers -> that provider's refresh / re-auth). If a just-refreshed credential still fails, it's a stale cache -> load `heal-models-providers`.
 - **Every model on one provider failing (5xx / timeouts)** -- likely an upstream outage, not us. Check the provider's status page (the list is in `heal-models-providers`; the same links are in the UI: Settings -> Providers status strip, each provider's detail panel, and the "/" usage panel). If the status page shows an incident, tell the operator it's the provider's outage and there's nothing to fix here -- do NOT flush or touch config.
@@ -110,7 +110,9 @@ Before reaching for admin-level action, check whether the symptom matches a know
 
 **When a probe is uncertain:** `transcript-probe-failed`, a permission error, a database error or an unreadable directory is not evidence that a transcript is gone. Apply remains blocked. Tell the operator the storage could not be verified and escalate the underlying access fault.
 
-## 5. Real platform faults
+## 5. Potential platform failures
+
+Inspect bounded gateway logs around the failure and identify the precise mechanism before assigning a cause. Until that evidence exists, say only that it *might* be a platform issue. Never tell the operator that it is a platform issue or platform fault merely because the service symptom is severe or the remaining cause is unknown.
 
 At this point you may need admin-level action. Before you suggest any such action, read section 6.
 

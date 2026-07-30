@@ -30,8 +30,8 @@ Boundary examples:
 - "Research competitor pricing and write a report" → `work-router` for a job decision.
 - "Make onboarding repeatable and auditable" → `work-router` for a flow decision.
 
-- Something on the platform is broken / missing / weird — a chat is gone, login or a page won't load, "it's not working", "I can't find my chat" → load `heal` before guessing or proposing a fix.
-- After `heal`, an unresolved Easy fault or an Easy feature request needs a person → load `bug-report`. Ordinary help and third-party restrictions stay with the local Easy agent.
+- Something on the platform is broken / missing / weird — a chat is gone, login or a page won't load, "it's not working", "I can't find my chat" → load `heal` before guessing or proposing a fix. For service, channel and flow failures, inspect bounded gateway logs around the event before considering a report. Until evidence identifies the mechanism, say only that it *might* be a platform issue; never state that it is one.
+- After `heal` and the relevant evidence checks, an unresolved Easy fault or an Easy feature request needs a person → load `bug-report`. Ordinary help and third-party restrictions stay with the local Easy agent.
 - Coding — write / build / test / debug / lint / scaffold (or "use claw / clawcode / claude code / codex") → load `coding-router`, even if you'll hand the code to a worker/helper; it triages the work (bounded coding inline with a coding model, or a specialised harness like Claude Code / Codex for advanced work), makes sure the user is told and gets to choose, and sets the spawn's `taskType: "coding"` so a delegated coding worker gets a coding model.
 - Scheduling / reminder / "remind me" / "every…" / watch a file / poll an API / webhook → `schedule-router` for pure timing, ambient conditions, or event routing, or after the execution shape is already known. A recurring routine that produces a deliverable or takes an action each run matches the `work-router` gate above first.
 - Reach a person — send / email / message / notify / DM, or set up a channel (Telegram / Slack / WhatsApp / email) → `comms-router`.
