@@ -220,6 +220,8 @@ Call `flow_build` once per verified revision with:
 
 Read the typed result. Require every `acceptance.runs[]` item to save an explicit successful terminal result and pass, and require the registered subscription count to match the manifest. A rejected build names the deterministic condition to fix; rerun only the affected test and preflight check before resubmitting.
 
+Treat `triggers.subscriptions[].declaration` in the result as the canonical runtime form. The gateway may add documented defaults such as `messageType: "text"` for `channel.message`; do not reinterpret a synthetic fixture as transport evidence.
+
 The accepted artifact is an immutable integrity-sealed snapshot of the exact staged bytes that passed this gate. Do not edit the snapshot or rely on later source-directory changes. Patch, instantiate, backup, start and resume paths verify the seal before reuse, and a new accepted revision is required for changed executable bytes.
 
 Do not open a hand-written gateway client, write build rows directly, start a synthetic flow as ingress proof, or register triggers through a second path.

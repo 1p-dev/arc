@@ -369,6 +369,7 @@ function buildTriggerInput(params: {
   marker: string | null;
   subscriptions: Record<string, unknown>[];
 }): Record<string, unknown> {
+  validateNaturalChannelMessageFixture(params.index, params.fixture);
   const fixtureTrigger = isPlainObject(params.fixture.trigger) ? params.fixture.trigger : null;
   const embeddedDeclaration = fixtureTrigger && isPlainObject(fixtureTrigger.declaration)
     ? fixtureTrigger.declaration
@@ -402,6 +403,25 @@ function buildTriggerInput(params: {
     },
     payload: params.fixture.payload,
   };
+}
+
+function validateNaturalChannelMessageFixture(
+  index: number,
+  fixture: Record<string, unknown>,
+): void {
+  const payload = isPlainObject(fixture.payload) ? fixture.payload : null;
+  const message = payload && isPlainObject(payload.message) ? payload.message : null;
+  if (
+    message?.channel === "email"
+    && typeof message.messageType === "string"
+    && message.messageType !== "text"
+  ) {
+    throw new Error(
+      `Flowdown build acceptance failed: smoke case ${index + 1} uses email messageType ` +
+        `"${message.messageType}", but natural email ingress emits messageType "text". ` +
+        "Acceptance fixtures must represent the admitted runtime event, not redefine the adapter contract.",
+    );
+  }
 }
 
 function matchTriggerSubscription(

@@ -66,6 +66,8 @@ filters use the account id.
 
 The manifest filter is an execution allowlist, not optional decoration. For activation it must be an exact or narrower subset of the sealed readiness contract: exact `source`, `channel`, `accountId`, non-wildcard `from`, and `messageType` when the contract declares one. Branch on subject inside the artifact; subject is not a first-class trigger filter.
 
+Acceptance fixtures describe an event after adapter admission; they do not redefine the adapter contract. Email fixtures use `messageType: "text"`. Never infer another transport value from a synthetic fixture.
+
 ## Inbound shape (what `rt.input.payload.message` looks like)
 
 ```jsonc

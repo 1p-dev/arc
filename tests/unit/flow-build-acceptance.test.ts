@@ -126,6 +126,32 @@ describe("Flowdown build acceptance cases", () => {
     });
   });
 
+  it("rejects an impossible email message type in a natural-ingress fixture", () => {
+    expect(() => resolveAcceptanceSmokeCases({
+      triggerSubscriptions: [{
+        type: "event",
+        eventType: "channel.message",
+        channel: "email",
+        filter: { accountId: "support" },
+      }],
+      smokeRuns: [{
+        trigger: {
+          payload: {
+            message: {
+              channel: "email",
+              accountId: "support",
+              senderId: "person@example.test", // pii-ok: reserved synthetic test domain.
+              chatId: "person@example.test", // pii-ok: reserved synthetic test domain.
+              messageType: "email",
+              text: "Hello",
+            },
+          },
+        },
+        tape: [],
+      }],
+    })).toThrow(/natural email ingress emits messageType "text"/i);
+  });
+
   it("merges explicit mediator input with its trigger envelope", () => {
     const [smokeCase] = resolveAcceptanceSmokeCases({
       triggerSubscriptions: [{ type: "event", eventType: "webhook.fired", name: "orders" }],
