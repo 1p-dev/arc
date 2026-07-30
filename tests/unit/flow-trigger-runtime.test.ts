@@ -154,6 +154,135 @@ describe("flow trigger runtime", () => {
     });
   });
 
+  it("keeps source-derived external triggers inert before an accepted build", async () => {
+    writeFlow("trigger-source-only", [
+      "# Flow: trigger-source-only",
+      "",
+      "> Test flow.",
+      "",
+      "## Trigger",
+      "When a new support email arrives.",
+      "",
+      "## Healing",
+      "### Safe to fix",
+      "- Generated artifact bugs.",
+      "### Warn operator",
+      "- Business rule changes.",
+      "### Notes",
+      "- Keep the behaviour unchanged.",
+      "",
+      "## Steps",
+      "### Review",
+      "Review the message.",
+      "",
+      "## On Flow Error",
+      "Warn the operator and stop.",
+      "",
+    ].join("\n"));
+
+    const api = makeApi();
+    const listed = await api.call("flowdown.triggers.list");
+    const subscription = listed.payload.subscriptions.find(
+      (entry: any) => entry.flowName === "trigger-source-only",
+    );
+
+    expect(subscription).toMatchObject({
+      type: "event",
+      state: "disabled",
+    });
+    expect(getDb().prepare(
+      "SELECT state FROM flow_trigger_state WHERE id = ?",
+    ).get(subscription.id)).toBeUndefined();
+
+    setFlowTriggerState({ subscription, state: "active" });
+    expect(getDb().prepare(
+      "SELECT state FROM flow_trigger_state WHERE id = ?",
+    ).get(subscription.id)).toEqual({ state: "active" });
+
+    const relisted = await api.call("flowdown.triggers.list");
+    const staged = relisted.payload.subscriptions.find(
+      (entry: any) => entry.id === subscription.id,
+    );
+    expect(staged).toMatchObject({ state: "disabled" });
+    expect(getDb().prepare(
+      "SELECT state FROM flow_trigger_state WHERE id = ?",
+    ).get(subscription.id)).toEqual({ state: "disabled" });
+
+    await api.emit("message_received", {
+      channel: "email",
+      accountId: "support",
+      senderId: "customer@example.com",
+      chatId: "customer@example.com",
+      text: "A support request",
+    });
+    expect(listRuns({
+      workspaceId: "ws_test",
+      flowName: "trigger-source-only",
+    })).toHaveLength(0);
+
+    const activated = await api.call("flowdown.triggers.setState", {
+      id: subscription.id,
+      state: "active",
+    });
+    expect(activated).toMatchObject({
+      ok: false,
+      payload: {
+        message: expect.stringContaining("activation_readiness_required"),
+      },
+    });
+  });
+
+  it("does not let a stale legacy build revive a source-derived external trigger", async () => {
+    const flowPath = writeFlow(
+      "trigger-stale-legacy",
+      baseFlow("When a support email arrives.")
+        .replace("# Flow: trigger-stale", "# Flow: trigger-stale-legacy"),
+    );
+    const artifactPath = nodePath.join(tmpDir, "artifact-stale-legacy.mjs");
+    nodeFs.writeFileSync(artifactPath, "console.log('must not run');\n");
+    createFlowBuild({
+      workspaceId: "ws_test",
+      flowName: "trigger-stale-legacy",
+      flowPath,
+      sourceText: nodeFs.readFileSync(flowPath, "utf8"),
+      artifact: {
+        command: process.execPath,
+        args: [artifactPath],
+        cwd: tmpDir,
+      },
+    });
+
+    const api = makeApi();
+    const before = await api.call("flowdown.triggers.list");
+    const subscription = before.payload.subscriptions.find(
+      (entry: any) => entry.flowName === "trigger-stale-legacy",
+    );
+    expect(subscription).toMatchObject({ state: "active" });
+    setFlowTriggerState({ subscription, state: "active" });
+
+    nodeFs.appendFileSync(flowPath, "\n<!-- changed after build -->\n");
+    const after = await api.call("flowdown.triggers.list");
+    const staged = after.payload.subscriptions.find(
+      (entry: any) => entry.flowName === "trigger-stale-legacy",
+    );
+    expect(staged).toMatchObject({ state: "disabled" });
+    expect(getDb().prepare(
+      "SELECT state FROM flow_trigger_state WHERE id = ?",
+    ).get(subscription.id)).toEqual({ state: "disabled" });
+
+    await api.emit("message_received", {
+      channel: "email",
+      accountId: "support",
+      senderId: "customer@example.com",
+      chatId: "customer@example.com",
+      text: "A support request",
+    });
+    expect(listRuns({
+      workspaceId: "ws_test",
+      flowName: "trigger-stale-legacy",
+    })).toHaveLength(0);
+  });
+
   it("test-fires an accepted compiled build instead of the legacy interpreter", async () => {
     const flowPath = writeFlow("trigger-compiled", [
       "# Flow: trigger-compiled",
@@ -879,7 +1008,7 @@ describe("flow trigger runtime", () => {
     const subscription = before.payload.subscriptions.find(
       (entry: any) => entry.flowName === "trigger-unregister",
     );
-    expect(subscription).toMatchObject({ state: "active", fireCount: 0 });
+    expect(subscription).toMatchObject({ state: "disabled", fireCount: 0 });
 
     const first = await api.call("flowdown.triggers.unregisterFlow", {
       workspaceId: "ws_test",

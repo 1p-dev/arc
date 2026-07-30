@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import nodePath from "node:path";
 import type { SQLInputValue } from "node:sqlite";
 import { getDb } from "./db.js";
 import type { TriggerDeclaration } from "../../flowdown/lib/types.js";
@@ -80,6 +81,11 @@ export function buildFlowTriggerSubscriptions(params: {
   const registeredAt = Math.trunc(params.modifiedAt || Date.now());
   const compiled = subscriptionsFromLatestAcceptedBuild({ ...params, registeredAt });
   if (compiled.authoritative) return compiled.subscriptions;
+  // Legacy accepted builds predate compiler-owned trigger contracts. Preserve
+  // their source-derived runtime state while keeping brand-new, unbuilt
+  // external declarations staged disabled.
+  const legacyDefaultState = compiled.legacyFallbackAllowed ? "active" : undefined;
+  const forceExternalStaging = !compiled.legacyFallbackAllowed;
   const declarations = params.declarations ?? [];
   if (declarations.length > 0) {
     return declarations.map((declaration, index) => subscriptionFromDeclaration({
@@ -87,10 +93,18 @@ export function buildFlowTriggerSubscriptions(params: {
       declaration,
       index,
       registeredAt,
+      defaultState: legacyDefaultState,
+      forceExternalStaging,
     }));
   }
   if (!triggerText) return [];
-  return [subscriptionFromPlainText({ ...params, triggerText, registeredAt })];
+  return [subscriptionFromPlainText({
+    ...params,
+    triggerText,
+    registeredAt,
+    defaultState: legacyDefaultState,
+    forceExternalStaging,
+  })];
 }
 
 function subscriptionsFromLatestAcceptedBuild(params: {
@@ -98,22 +112,39 @@ function subscriptionsFromLatestAcceptedBuild(params: {
   flowName: string;
   flowPath: string;
   registeredAt: number;
-}): { authoritative: boolean; subscriptions: FlowTriggerSubscription[] } {
+}): {
+  authoritative: boolean;
+  legacyFallbackAllowed: boolean;
+  subscriptions: FlowTriggerSubscription[];
+} {
   const build = getLatestSuccessfulFlowBuild({
     workspaceId: params.workspaceId,
     flowName: params.flowName,
   });
-  if (!build) return { authoritative: false, subscriptions: [] };
+  if (!build) {
+    return {
+      authoritative: false,
+      legacyFallbackAllowed: false,
+      subscriptions: [],
+    };
+  }
 
   const compileReport = isPlainObject(build.compileReport) ? build.compileReport : {};
   // An accepted empty array is a complete replacement contract, not absence
   // of compiler authority. Only legacy rows with no array may fall back to
   // inferred/source declarations.
   const authoritative = Array.isArray(compileReport.triggerSubscriptions);
-  if (!authoritative) return { authoritative: false, subscriptions: [] };
+  if (!authoritative) {
+    return {
+      authoritative: false,
+      legacyFallbackAllowed: legacyBuildMatchesCurrentFlow(build, params.flowPath),
+      subscriptions: [],
+    };
+  }
 
   return {
     authoritative: true,
+    legacyFallbackAllowed: false,
     subscriptions: subscriptionsFromAcceptedBuild({ ...params, build }),
   };
 }
@@ -330,6 +361,8 @@ function subscriptionFromPlainText(params: {
   flowPath: string;
   triggerText: string;
   registeredAt: number;
+  defaultState?: FlowTriggerRuntimeState;
+  forceExternalStaging?: boolean;
 }): FlowTriggerSubscription {
   const type = inferTriggerType(params.triggerText);
   const declaration: Record<string, unknown> = {
@@ -345,6 +378,8 @@ function subscriptionFromPlainText(params: {
     type,
     declaration,
     registeredAt: params.registeredAt,
+    defaultState: params.defaultState,
+    forceExternalStaging: params.forceExternalStaging,
   });
 }
 
@@ -355,6 +390,8 @@ function subscriptionFromDeclaration(params: {
   declaration: TriggerDeclaration;
   index: number;
   registeredAt: number;
+  defaultState?: FlowTriggerRuntimeState;
+  forceExternalStaging?: boolean;
 }): FlowTriggerSubscription {
   const raw = params.declaration.raw ?? {};
   const type = typeof raw.type === "string"
@@ -375,6 +412,8 @@ function subscriptionFromDeclaration(params: {
     type,
     declaration: raw,
     registeredAt: params.registeredAt,
+    defaultState: params.defaultState,
+    forceExternalStaging: params.forceExternalStaging,
   });
 }
 
@@ -447,9 +486,28 @@ function hydrateSubscription(params: {
   type: string;
   declaration: Record<string, unknown>;
   registeredAt: number;
+  defaultState?: FlowTriggerRuntimeState;
+  forceExternalStaging?: boolean;
 }): FlowTriggerSubscription {
   const state = getFlowTriggerState(params.id);
-  const runtimeState = normaliseState(state?.state) ?? "active";
+  let persistedState = normaliseState(state?.state);
+  if (
+    persistedState === "active"
+    && params.forceExternalStaging
+    && flowTriggerRequiresStagedActivation(params)
+  ) {
+    getDb().prepare(
+      "UPDATE flow_trigger_state SET state = 'disabled', updatedAt = ? WHERE id = ? AND state = 'active'",
+    ).run(Date.now(), params.id);
+    persistedState = "disabled";
+  }
+  // Source-derived external subscriptions can exist before any artifact has
+  // been accepted. Keep them inert by default; accepted-build registration
+  // persists the deliberate staged state, and activation readiness is the
+  // only path that can later make them active.
+  const runtimeState = persistedState
+    ?? params.defaultState
+    ?? defaultFlowTriggerRegistrationState(params);
   const registeredAt = state?.registeredAt && state.registeredAt > 0
     ? state.registeredAt
     : params.registeredAt;
@@ -507,6 +565,20 @@ function normaliseState(value: unknown): FlowTriggerRuntimeState | null {
   return value === "active" || value === "draft" || value === "disabled" || value === "unregistered"
     ? value
     : null;
+}
+
+function legacyBuildMatchesCurrentFlow(
+  build: Pick<FlowBuild, "artifactAvailable" | "flowPath" | "sourceHash">,
+  flowPath: string,
+): boolean {
+  if (!build.artifactAvailable || !build.sourceHash) return false;
+  const currentHash = computeFlowSourceHash(flowPath);
+  if (!currentHash || currentHash !== build.sourceHash) return false;
+  const expected = nodePath.resolve(flowPath);
+  const actual = nodePath.resolve(build.flowPath);
+  return process.platform === "win32"
+    ? expected.toLowerCase() === actual.toLowerCase()
+    : expected === actual;
 }
 
 function makeSubscriptionId(workspaceId: string, flowName: string, flowPath: string, key: string): string {
