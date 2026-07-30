@@ -5,11 +5,9 @@ import {
   ChevronRight,
   Database,
   FileText,
-  Link2,
   Loader2,
   RefreshCw,
   Search,
-  Unlink,
   X,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -23,8 +21,6 @@ import {
 
 interface FoldPanelProps {
   workspaceId: string;
-  workspaceName: string;
-  workspaceSlug: string;
   foldProjectId?: string;
   /** Subdirectory the Fold project indexes (e.g. "fold"). Search-hit
    *  file_paths are relative to it, so deep links must re-prefix it. */
@@ -32,7 +28,6 @@ interface FoldPanelProps {
   /** Open a workspace file (path already workspace-relative) at an optional
    *  line range -- wired by WorkspaceFiles to the explorer's navigateTo. */
   onOpenFile?: (path: string, line?: { start: number; end?: number }) => void;
-  onAttached: () => void;
   defaultExpanded?: boolean;
 }
 
@@ -42,12 +37,9 @@ type OpenHit = (filePath: string, start?: number | null, end?: number | null) =>
 
 export default function FoldPanel({
   workspaceId,
-  workspaceName,
-  workspaceSlug,
   foldProjectId,
   foldSubdir,
   onOpenFile,
-  onAttached,
   defaultExpanded = false,
 }: FoldPanelProps) {
   const api = useJobsApi();
@@ -56,8 +48,6 @@ export default function FoldPanel({
   const [project, setProject] = useState<FoldProject | null>(null);
   const [stats, setStats] = useState<FoldProjectStats | null>(null);
   const [loading, setLoading] = useState(false);
-  const [attaching, setAttaching] = useState(false);
-  const [detaching, setDetaching] = useState(false);
   const [reindexing, setReindexing] = useState(false);
 
   // Search state
@@ -110,40 +100,6 @@ export default function FoldPanel({
       return () => clearInterval(id);
     }
   }, [expanded, isAttached, loadProjectData]);
-
-  const handleAttach = async () => {
-    setAttaching(true);
-    try {
-      const proj = await api.foldAttach({ workspaceId, slug: workspaceSlug, name: workspaceName });
-      setProject(proj);
-      toast.success(`Fold attached -- indexing "${proj.name}".`);
-      onAttached();
-      setExpanded(true);
-      void loadProjectData();
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Failed to attach Fold.");
-    } finally {
-      setAttaching(false);
-    }
-  };
-
-  const handleDetach = async () => {
-    if (!window.confirm("Detach Fold from this workspace? The index and all memories will be deleted.")) return;
-    setDetaching(true);
-    try {
-      await api.foldDetach(workspaceId);
-      setProject(null);
-      setStats(null);
-      setSearchResults(null);
-      setMemories([]);
-      toast.success("Fold detached.");
-      onAttached();
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Failed to detach Fold.");
-    } finally {
-      setDetaching(false);
-    }
-  };
 
   const handleReindex = async () => {
     // Reindex from the UI is a deliberate full rebuild (force): it re-summarises
@@ -229,21 +185,9 @@ export default function FoldPanel({
       {expanded && (
         <div className="px-3 pb-3 space-y-3">
           {!isAttached ? (
-            /* Attach prompt */
-            <div className="flex items-center gap-2">
-              <p className="text-xs text-muted-foreground flex-1">
-                Attach Fold to index this workspace for semantic search.
-              </p>
-              <button
-                type="button"
-                onClick={() => void handleAttach()}
-                disabled={attaching}
-                className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded-xl bg-brand-icon text-white hover:bg-violet-700 transition-colors disabled:opacity-50 cursor-pointer"
-              >
-                {attaching ? <Loader2 className="h-3 w-3 animate-spin" /> : <Link2 className="h-3 w-3" />}
-                Attach
-              </button>
-            </div>
+            <p className="text-xs text-muted-foreground">
+              No knowledge index is connected to this workspace.
+            </p>
           ) : loading && !project ? (
             <div className="flex items-center gap-2 text-xs text-muted-foreground py-1">
               <Loader2 className="h-3 w-3 animate-spin" />
@@ -299,16 +243,6 @@ export default function FoldPanel({
                   >
                     <RefreshCw className={`h-3 w-3 ${reindexing ? "animate-spin" : ""}`} />
                     Reindex
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => void handleDetach()}
-                    disabled={detaching}
-                    className="inline-flex items-center gap-1 px-2 py-1 rounded-xl text-destructive hover:bg-destructive/10 transition-colors cursor-pointer disabled:opacity-50"
-                    title="Detach Fold"
-                  >
-                    {detaching ? <Loader2 className="h-3 w-3 animate-spin" /> : <Unlink className="h-3 w-3" />}
-                    Detach
                   </button>
                 </div>
               </div>

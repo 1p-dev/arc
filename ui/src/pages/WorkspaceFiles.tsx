@@ -100,10 +100,10 @@ const WORKSPACE_ASSIST_DEFS = [
     coverage: {
       level: "partial",
       notes:
-        "The assistant can inspect and search an attached Fold source; attaching or replacing the Workspace binding is confirmed on the page.",
+        "The assistant can inspect and search an attached Fold source. This tab shows the existing index and its health.",
     },
     summary:
-      "Knowledge controls the Fold semantic index over this Workspace. The binding makes file content available to " +
+      "Knowledge shows the Fold semantic index over this Workspace. The binding makes file content available to " +
       "semantic search and shows source health, indexed content and matching results.",
     skills: ["ui-workspaces"],
     prompts: [
@@ -506,8 +506,6 @@ export default function WorkspaceFiles() {
           <div className="rounded-lg border border-border bg-card overflow-hidden">
             <FoldPanel
               workspaceId={workspaceId}
-              workspaceName={detail.workspace.name}
-              workspaceSlug={detail.workspace.slug}
               foldProjectId={detail.workspace.foldProjectId}
               foldSubdir={detail.workspace.foldSubdir}
               onOpenFile={(path, line) => {
@@ -519,7 +517,6 @@ export default function WorkspaceFiles() {
                   line ? { line: line.start, lineEnd: line.end } : undefined,
                 );
               }}
-              onAttached={() => void loadDetail()}
               defaultExpanded
             />
           </div>

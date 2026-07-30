@@ -775,13 +775,6 @@ export default function WorkspaceSelector() {
         <span aria-hidden className="hidden sm:inline shrink-0 w-px h-7 bg-border" />
         <button
           type="button"
-          onClick={openWorkspace}
-          className="shrink-0 inline-flex items-center px-3 sm:px-6 py-1.5 sm:py-2 rounded-full bg-brand-icon text-white text-xs sm:text-sm font-semibold hover:bg-brand-icon/90 transition-colors"
-        >
-          Attach
-        </button>
-        <button
-          type="button"
           onClick={() => void handleTogglePin(ws.id, !ws.isPinned)}
           className="shrink-0 inline-flex items-center justify-center w-7 h-7 rounded-full hover:bg-muted transition-colors"
           title={ws.isPinned ? "Unpin" : "Pin"}
@@ -872,7 +865,7 @@ export default function WorkspaceSelector() {
                   <Skeleton className="h-3.5 w-24" />
                   <Skeleton className="h-3 w-40" />
                 </div>
-                <Skeleton className="h-8 w-20 rounded-full" />
+                <Skeleton className="h-7 w-7 rounded-full" />
               </div>
             ))}
           </div>

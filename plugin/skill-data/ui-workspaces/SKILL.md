@@ -35,7 +35,7 @@ The `workspace_cloud_*` tools drive the OAuth providers: connect returns a brows
 
 ## Knowledge and Projects
 
-Knowledge attaches a Fold source to the Workspace so its files can be found through semantic search. File access alone does not imply semantic indexing, and a Project's default Workspace starts unbound intentionally. The operator confirms a new or replacement binding on this tab; the `context_search` tool searches an attached source.
+Knowledge shows the Fold source attached to the Workspace so its indexed files can be inspected and found through semantic search. File access alone does not imply semantic indexing, and a Project's default Workspace starts unbound intentionally. The `fold-tools` skill owns binding changes; the `context_search` tool searches an attached source.
 
 Projects controls which projects can use a standalone Workspace and whether each may only **Use** its files or **Use and update** them. The `context_connections` tool inspects and manages these links when the agent has operator access. Agent-owned and Memory-Space-owned Workspaces follow their owner and are not linked independently here.
 
@@ -53,4 +53,4 @@ The `web-ui-pages` skill is the authority for any route not listed here -- never
 
 - The `git-workspace` skill -- workspaces that are git repositories (branch, status, clone), for when the operator's space is a tracked repo rather than a plain folder.
 
-Coverage is partial: creating, reading, writing and searching files, OAuth cloud setup/sync and project context connections have tools. Upload/download with the operator's device, WebDAV/S3/SFTP credentials and Fold binding confirmation are handled on the page.
+Coverage is partial: creating, reading, writing and searching files, OAuth cloud setup/sync, Fold binding management and project context connections have tools. Upload/download with the operator's device and WebDAV/S3/SFTP credentials are handled on the page.
