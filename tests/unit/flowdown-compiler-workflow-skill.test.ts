@@ -1,0 +1,121 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+
+const root = join(import.meta.dirname, "../..");
+
+function readSkill(path: string): string {
+  return readFileSync(join(root, path), "utf8");
+}
+
+describe("Flowdown compiler workflow skills", () => {
+  it("uses one coding context for simple flows and one planner only for complex flows", () => {
+    const coordinator = readSkill("plugin/skills/flowdown-compile-coordinator/SKILL.md");
+
+    expect(coordinator).toContain("Simple path: one coding worker");
+    expect(coordinator).toContain("Complex path: reasoning planner, then coding worker");
+    expect(coordinator).toContain('taskType:"research"');
+    expect(coordinator).toContain('taskType:"coding"');
+    expect(coordinator).toContain("One canonical job `plan.md`; never copy it beside `FLOW.md`");
+    expect(coordinator).toContain("A missing verification record");
+    expect(coordinator).toContain("must not become a job callback");
+    expect(coordinator).toContain("Do not rerun `flowdown_check_capabilities` or prebuild readiness");
+    expect(coordinator).toContain('"emergentEvidence"');
+    expect(coordinator).toContain('task_log({jobId, taskId, message:');
+    expect(coordinator).toContain('"activityId": "<task_log activityId>"');
+    expect(coordinator).toContain("same coordinator session and a task in the current run after the sealed pre-flight");
+    expect(coordinator).not.toContain('"whyAfterPreflight"');
+    expect(coordinator).not.toContain('"kind": "runtime-discovery"');
+
+    const genericCoordinator = readSkill("plugin/skills/job-coordinator/SKILL.md");
+    expect(genericCoordinator).toContain("Only its active coordinator may escalate");
+    expect(genericCoordinator).toContain("returned `activityId` as `emergentEvidence`");
+  });
+
+  it("keeps planning compact and readiness evidence typed", () => {
+    const plan = readSkill("plugin/skill-data/flowdown-compile-plan/SKILL.md");
+    const preflight = readSkill("plugin/skill-data/flowdown-compiler-preflight/SKILL.md");
+
+    expect(plan).toContain("Use exactly these five sections");
+    expect(plan).toContain("Do not copy it into the flow directory");
+    expect(plan).toContain("Do not load the Node compiler, artifact, config, logging and every provider skill");
+    expect(preflight).toContain("flowdown_check_readiness");
+    expect(preflight).toContain("read-only");
+    expect(preflight).toContain("readyForActivation");
+    expect(preflight).toContain("readyForLive");
+  });
+
+  it("requires independent acceptance cases and rejects the old coverage-table contract", () => {
+    const node = readSkill("plugin/skills/flowdown-compiler-node/SKILL.md");
+    const artifact = readSkill("plugin/skill-data/flowdown-compiler-artifact/SKILL.md");
+
+    expect(node).toContain("separate `manifest.smokeRuns[]` entry");
+    expect(node).toContain("Confirm every returned run passed");
+    expect(artifact).toContain("executes cases independently and in order");
+    expect(artifact).toContain("Never flatten branches into one tape");
+    expect(artifact).not.toContain("Coverage Contract");
+  });
+
+  it("keeps the shared job plan at the supplied base path", () => {
+    const planUpdate = readSkill("plugin/skills/plan-update/SKILL.md");
+
+    expect(planUpdate).toContain('workspace_read_file(workspaceId, basePath, "plan.md")');
+    expect(planUpdate).toContain("never at the shared workspace root");
+    expect(planUpdate).not.toContain("plan.md` is ALWAYS at the workspace root");
+  });
+
+  it("completes operator questions interactively before creating the job", () => {
+    const entry = readSkill("plugin/skills/flowdown-compile/SKILL.md");
+    const buildChat = readSkill("plugin/skill-data/flow-build-chat/SKILL.md");
+
+    expect(entry).toContain("Complete the operator pre-flight");
+    expect(entry).toContain("Do not create a compile job while a foreseeable operator question remains");
+    expect(entry).toContain("readyForJobDispatch: true");
+    expect(entry).toContain('"dispatchPermit"');
+    expect(entry).toContain('"readiness"');
+    expect(buildChat).toContain("## Operator pre-flight");
+    expect(buildChat).toContain("- Unresolved operator inputs: none");
+    expect(buildChat).toContain("The job system is not an extension of this interview");
+  });
+
+  it("keeps reference channel triggers inside the sealed ingress contract", () => {
+    const examples = [
+      ["approval-request", "requester@example.com"],
+      ["race-asks", "reporter@example.com"],
+      ["message-triage", "notifications@example.com"],
+      ["sub-flow-compose", "requester@example.com"],
+    ] as const;
+
+    for (const [name, sender] of examples) {
+      const manifest = JSON.parse(readSkill(`flowdown/runtime/js/lib/examples/${name}/manifest.json`));
+      const subscription = manifest.triggerSubscriptions[0];
+      expect(subscription).toMatchObject({
+        eventType: "channel.message",
+        channel: "email",
+        filter: {
+          source: "channel",
+          channel: "email",
+          accountId: "default",
+          from: [sender],
+          messageType: "text",
+        },
+      });
+    }
+
+    const slackManifest = JSON.parse(
+      readSkill("flowdown/runtime/js/lib/examples/cli-inspect/manifest.json"),
+    );
+    expect(slackManifest.triggerSubscriptions[0]).toMatchObject({
+      eventType: "channel.message",
+      channel: "slack",
+      filter: {
+        source: "channel",
+        channel: "slack",
+        accountId: "default",
+        from: ["operator"],
+        chatId: "ops-room",
+        messageType: "text",
+      },
+    });
+  });
+});

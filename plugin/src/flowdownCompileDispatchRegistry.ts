@@ -1,0 +1,142 @@
+import { createHash } from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
+
+import { getDb, sqlParams } from "./db.js";
+import type { Job } from "./types.js";
+
+export type FlowdownCompileDispatchStage = "planner" | "compiler";
+
+export type FlowdownCompileDispatch = {
+  jobId: string;
+  stage: FlowdownCompileDispatchStage;
+  taskId: string;
+  sourceHash: string;
+  planHash: string | null;
+  reservedAt: number;
+};
+
+export function getFlowdownCompileDispatch(
+  jobId: string,
+  stage: FlowdownCompileDispatchStage,
+): FlowdownCompileDispatch | null {
+  const row = getDb().prepare(
+    `SELECT jobId, stage, taskId, sourceHash, planHash, reservedAt
+       FROM flow_compile_dispatches
+      WHERE jobId = ? AND stage = ?`,
+  ).get(...sqlParams(jobId, stage)) as FlowdownCompileDispatch | undefined;
+  return row ?? null;
+}
+
+export function reserveFlowdownCompileDispatch(input: {
+  jobId: string;
+  stage: FlowdownCompileDispatchStage;
+  taskId: string;
+  sourceHash: string;
+  planHash?: string;
+}): { ok: true; dispatch: FlowdownCompileDispatch } | { ok: false; existing: FlowdownCompileDispatch } {
+  const reservedAt = Date.now();
+  const result = getDb().prepare(
+    `INSERT INTO flow_compile_dispatches (
+       jobId, stage, taskId, sourceHash, planHash, reservedAt
+     ) VALUES (?, ?, ?, ?, ?, ?)
+     ON CONFLICT(jobId, stage) DO NOTHING`,
+  ).run(...sqlParams(
+    input.jobId,
+    input.stage,
+    input.taskId,
+    input.sourceHash,
+    input.planHash ?? null,
+    reservedAt,
+  ));
+  if (Number(result.changes) === 1) {
+    return {
+      ok: true,
+      dispatch: {
+        jobId: input.jobId,
+        stage: input.stage,
+        taskId: input.taskId,
+        sourceHash: input.sourceHash,
+        planHash: input.planHash ?? null,
+        reservedAt,
+      },
+    };
+  }
+  return {
+    ok: false,
+    existing: getFlowdownCompileDispatch(input.jobId, input.stage)!,
+  };
+}
+
+export function releaseFlowdownCompileDispatch(
+  jobId: string,
+  stage: FlowdownCompileDispatchStage,
+  taskId: string,
+): void {
+  getDb().prepare(
+    "DELETE FROM flow_compile_dispatches WHERE jobId = ? AND stage = ? AND taskId = ?",
+  ).run(...sqlParams(jobId, stage, taskId));
+}
+
+export type FlowdownCompileContextVerification =
+  | { ok: true; path: string; planHash: string }
+  | { ok: false; reason: string };
+
+const REQUIRED_PLAN_SECTIONS = [
+  "1. Source and intent",
+  "2. Resolved dependencies and ingress",
+  "3. Non-default design and safety decisions",
+  "4. Acceptance cases",
+  "5. Build constraints",
+] as const;
+
+export function verifyFlowdownCompileContext(
+  job: Job,
+  sourceHash: string,
+): FlowdownCompileContextVerification {
+  const workspace = job.workspaces.find((candidate) =>
+    candidate.provider === "local" && Boolean(candidate.uri));
+  if (!workspace?.uri) {
+    return { ok: false, reason: "The Flowdown job has no local Workspace for its compile context." };
+  }
+  const planPath = path.join(workspace.uri, workspace.path ?? "", "plan.md");
+  let plan: string;
+  try {
+    plan = fs.readFileSync(planPath, "utf8");
+  } catch {
+    return { ok: false, reason: "The complex-flow planner has not persisted the canonical plan.md compile context." };
+  }
+
+  let lastSectionOffset = -1;
+  for (const section of REQUIRED_PLAN_SECTIONS) {
+    const matches = [...plan.matchAll(new RegExp(`^###\\s+${escapeRegExp(section)}\\s*$`, "gim"))];
+    if (matches.length !== 1 || (matches[0].index ?? -1) <= lastSectionOffset) {
+      return {
+        ok: false,
+        reason: `The compact plan.md must contain the five canonical sections once and in order; '${section}' is missing, duplicated or out of order.`,
+      };
+    }
+    lastSectionOffset = matches[0].index ?? lastSectionOffset;
+  }
+  if (!/(?:^|\n)\s*(?:[-*]\s*)?status\s*:\s*`?ready`?\s*(?:\n|$)/iu.test(plan)) {
+    return { ok: false, reason: "The compact plan.md is not marked status: ready." };
+  }
+  const recordedSourceHash = plan.match(
+    /(?:^|\n)\s*(?:[-*]\s*)?(?:source\s+)?sha-?256\s*:\s*`?([a-f0-9]{64})`?/iu,
+  )?.[1]?.toLowerCase();
+  if (recordedSourceHash !== sourceHash.toLowerCase()) {
+    return { ok: false, reason: "The compact plan.md does not carry the current sealed FLOW.md source hash." };
+  }
+  if (/\bTBD\b/iu.test(plan)) {
+    return { ok: false, reason: "The compact plan.md still contains a TBD placeholder." };
+  }
+  return {
+    ok: true,
+    path: planPath,
+    planHash: createHash("sha256").update(plan).digest("hex"),
+  };
+}
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}

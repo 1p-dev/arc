@@ -52,16 +52,19 @@ filters use the account id.
       "eventType": "channel.message",
       "channel": "email",
       "filter": {
-        "accountId": "acme",    // openclaw config key, not address
-        "messageType": "text"           // only kind email channel emits
-        // Optional: from: ["sender@..."] to narrow further
-        // Optional: subjectRegex: "^Re: " to narrow further
+        "source": "channel",
+        "channel": "email",
+        "accountId": "acme",                  // openclaw config key, not address
+        "from": ["alice@example.com"],         // exact expected sender set
+        "messageType": "text"                  // only kind email channel emits
       },
       "description": "Inbound email arrives for monitoring"
     }
   ]
 }
 ```
+
+The manifest filter is an execution allowlist, not optional decoration. For activation it must be an exact or narrower subset of the sealed readiness contract: exact `source`, `channel`, `accountId`, non-wildcard `from`, and `messageType` when the contract declares one. Branch on subject inside the artifact; subject is not a first-class trigger filter.
 
 ## Inbound shape (what `rt.input.payload.message` looks like)
 
@@ -128,18 +131,11 @@ What this means for the compiler:
 
 ### 2. allowFrom allowlist — sender must be whitelisted
 
-The account's openclaw.json config has `filters.allowFrom`. Inbound
-is dropped at pipeline stage if the sender isn't in the list (or doesn't
-match a wildcard pattern). The compiler doesn't write to this list, but
-the flow author / build chat should know:
+The account configuration has `filters.allowFrom`. Inbound is dropped at the adapter boundary when the canonical sender does not match an entry or wildcard. This adapter policy and the flow manifest's `filter.from` are separate gates; every expected sender must pass both.
 
-- For tests: ensure the test sender address is in `allowFrom` BEFORE
-  firing test emails. Otherwise the adapter rejects silently and the
-  flow looks broken when it's actually working.
-- For production: the operator manages `allowFrom` via the email config
-  UI. Compile-time, the worker just trusts whatever's configured.
-- Common patterns: `"ops@example.com"`, `"ops-alt@example.com"`,
-  `"*@brevo.com"`, `"*@sendinblue.com"`.
+- Include each expected human, service sender and authorised test sender as a `channel` ingress expectation in `flowdown_check_readiness`, then copy that exact or narrower set into the manifest's `filter.from`.
+- The readiness tool calls the adapter-owned admission check, so its exact canonicalisation and wildcard semantics remain authoritative.
+- A denied sender blocks readiness. Surface the missing policy entry; never edit the allowlist from the compiler.
 
 ### 3. UID cursor — independent of the user's reading state
 
@@ -281,41 +277,20 @@ Smoke runs with `FLOWDOWN_ACCEPTANCE_SMOKE=1` so the artifact's outbound
 SMTP calls are dry-runs (no real email sent). The smoke tape proves
 the wake loop is correct against the declared trigger shape.
 
-## What to verify in pre-flight
+## Readiness inputs and remediation
 
-Before `flow_build`, the worker confirms:
+For each email ingress, pass `channel: "email"`, the configured `accountId`, every expected address in `senderIds`, optional `conversationId`, and `messageType: "text"` to `flowdown_check_readiness`. The shared preflight skill owns when to call it and how to interpret build versus activation readiness. A configured or active provider alone is not evidence that IMAP is connected, the sender is admitted, or the trigger filter covers the event.
 
-- [ ] **Account exists** — `flow.providers.list({workspaceId})` shows
-  `channel-message-<channel>-<accountId>` with `state: "active"`. (After
-  the reconciler fix, this is gated only on `openclaw.json.channels.email.accounts.<id>.enabled`.)
-- [ ] **Channel connection is healthy** — the trusted email adapter has its
-  native vault references and integration grants. The flow artifact receives no
-  IMAP or SMTP password. If an old account still expects `imap.json`,
-  `smtp.json` or ENV, stop and load `heal-vault-migration`.
-- [ ] **allowFrom includes any contacts the flow expects to hear from**
-  — if the FLOW.md targets `contact:alice` and the contact's address
-  isn't in `allowFrom`, the adapter will drop alice's reply. Surface
-  this as a build-chat gap, don't silently compile.
-- [ ] **Subject filter (if any) doesn't match own outbound** — avoid
-  the subject-prefix self-loop.
-- [ ] **Operator kick-off reachable** — if the FLOW.md says the
-  operator triggers the flow via this email account (e.g. "When Frank
-  starts a new campaign…"), check the operator contact has at least
-  one email channel address that is NOT the account's own listening
-  address. The self-loop guard rejects inbound from `From == account
-  address` — so an operator whose only email is the listening address
-  CANNOT kick off via email. Two ways to satisfy this:
+The email-specific fixes are:
 
-    1. Operator has a second email address (e.g. `ops-alt@example.com`
-       as an alternate channel for contact `frank` whose primary is
-       `ops@example.com`). Verify it's in `contact_channels` for
-       the operator contact AND in `allowFrom`.
-    2. Operator kicks off via a different channel entirely (telegram,
-       direct API). Confirm with build chat that this is intended;
-       generated `isLikelyOperator` should reflect the chosen channel.
+- account missing or disabled: return to the build chat to connect or enable the intended inbox;
+- account unhealthy or disconnected: use the report's bounded channel-status and gateway evidence before changing anything;
+- sender denied: ask the operator to add the exact sender or an intentionally scoped pattern in the email settings;
+- self-loop denial: use a different sender address or a different kick-off route;
+- trigger near-miss: align `accountId`, `messageType`, sender and subject filters with the admitted event;
+- legacy file or environment credentials: stop and use the supported connection migration.
 
-  If neither holds, surface as a build-chat gap. Don't silently compile
-  a flow whose operator can't reach it — that's an invisible deadlock.
+If the operator is expected to start the flow from the same address as the listening inbox, the self-loop guard makes that route impossible. Use a second operator address admitted by policy or a different channel. Do not weaken the guard.
 
 ## Why the self-loop guard makes operator kick-off subtle
 
@@ -327,14 +302,11 @@ instruction" from "automated send from this mailbox bouncing back". The
 solution is always at the contacts layer: register a different operator
 address, or kick off via a different channel.
 
-## When the adapter is misbehaving — debug ladder
+## When delivery is unexplained
 
-1. **Sender allowlisted?** Check `openclaw.json` → `channels.email.accounts.<id>.filters.allowFrom`. If your test address isn't there, the inbound was rejected.
-2. **Provider active?** `sqlite3 "${OPENCLAW_STATE_DIR:-$HOME/.openclaw}/jobs/orchestration.db" "SELECT state FROM flow_providers WHERE id='channel-message-email-<accountId>'"` should return `active`. If not, check `openclaw.json.channels.email.accounts.<id>.enabled !== false` (the reconciler reads this).
-3. **IMAP connected?** `journalctl --user -u openclaw-gateway | grep "imap connected.*<accountId>"` — should appear within 5s of provider activation.
-4. **Fetch happening?** `... | grep "imap fetched uid="` — if no fetches after sending a known-good test email, the cursor may be ahead of your message (rare; would need a restart bug) OR Gmail hasn't delivered yet (wait 30s).
-5. **Pipeline outcome?** `... | grep "pipeline outcome="` — possible: `accept`, `reject stage=self-loop`, `reject stage=allowlist`, `reject stage=dedupe`. Each one tells you exactly why.
-6. **Trigger filter match?** Inbound passed pipeline but no flow_run created → the trigger filter doesn't match the inbound. Compare `manifest.triggerSubscriptions[0].filter` to the actual `channel.message` event payload.
+Run `flowdown_check_readiness` first. It checks configured provider state, live channel status, adapter-owned admission and trigger compatibility, then uses bounded gateway evidence for the remaining gap. Do not reproduce its checks with raw database queries or unbounded log searches.
+
+If the report cannot isolate the cause, say it *might* be a platform issue and include the unknown check. Once the cause is known, name the precise mechanism. Never state the generic platform-issue label as fact.
 
 ## Load alongside
 

@@ -39,7 +39,6 @@ All in `flows/<flow>/`, alongside `FLOW.md`:
 | File | What it is |
 |---|---|
 | `REVIEW.md` | the operator's correction(s) — authoritative; the change to apply is here |
-| `plan.md` | the compile plan: Coverage Contract + Scenarios + decisions (the working spec) |
 | `business-logic.mjs` | the pure logic — where most corrections land |
 | `artifact.mjs` | the runtime shell — rarely changes for a logic correction |
 | `manifest.json` | the compiled contract, incl. `entryPoint.inputSchema` |
@@ -56,8 +55,7 @@ logic edit needs nothing else.
 
 Apply the `REVIEW.md` correction by changing ONLY what it requires:
 
-1. Revise `plan.md` for the change — the Coverage rows it touches + one Scenario that
-   pins the corrected behaviour. Leave the rest of the plan as is.
+1. Record the correction in `REVIEW.md` and add one scenario that pins the corrected behaviour. The managed compile plan belongs to its job workspace; do not create or copy a plan beside `FLOW.md`.
 2. Edit `business-logic.mjs` (and `artifact.mjs` only if the change reaches the
    runtime shell).
 3. Add/adjust the `scenarios.test.mjs` case for the corrected behaviour.
@@ -97,11 +95,7 @@ email. Who should be on it?" not "recipient list finance resolved 0 contacts". S
   and the build re-accepts in one pass. (Editing the manifest and dropping the
   `entryPoint.inputSchema` fails the build gate and forces a full retry — observed.)
   Only when the correction actually changes the entry point do you update the manifest.
-- **The re-accept is enough — do NOT run the from-scratch acceptance review.** The
-  `flow_build` gate + smoke + your changed scenario already validate a diff. The
-  coordinator's row-by-row acceptance review exists for from-scratch builds; on a
-  one-row change it adds minutes (and tends to loop on `flow_runs_get`). You are not a
-  coordinator; finish when `flow_build` accepts and your scenario passes.
+- **The re-accept is enough; do not add a second prose acceptance review.** The `flow_build` suite and changed scenario validate the revision and return per-case evidence. Finish when every returned acceptance case and the corrected scenario pass.
 - **Keep everything else byte-stable.** A small, reviewable diff keeps the contract
   maintained and makes the change auditable. Regenerating the artifact defeats the
   point — that's a full compile, which you are explicitly avoiding.

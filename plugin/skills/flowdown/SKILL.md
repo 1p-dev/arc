@@ -143,7 +143,7 @@ A flow needs at least ONE invocation source: a `## Trigger` (external provider â
 
 ## Description (the long one, not the tagline)
 
-`## Description` is read by humans AND fed verbatim into the compile plan, where it sits at the top of `plan.md` so the compile worker reads the operator's stated intent FIRST.
+`## Description` is read by humans and remains the authoritative detailed intent. The compact compile context records a one-sentence interpretation and points back to this source rather than copying it verbatim.
 
 Aim for **two to six paragraphs**. Sub-headings encouraged for distinct facets ("How it handles replies", "When the operator gets pulled in", "Edge cases").
 

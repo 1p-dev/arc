@@ -4,7 +4,7 @@
  *
  * Why this exists: the compiler skill is explicit about what
  * compilation-notes.md must contain (source hash, npm packages + why,
- * credential file names, sample event paths, reusable decisions,
+ * stable connection or credential-binding names, sample event paths, reusable decisions,
  * pitfalls). Raw `write` lets the LLM put any prose in there -- we've
  * seen freeform paraphrases of the operator's request show up where
  * the structured compile-decisions should be, and invented integrations
@@ -105,9 +105,9 @@ function renderNotes(input: NotesInput, name: string, isProvider: boolean): stri
     "",
     packageList(input.packages),
     "",
-    "## Credentials read",
+    "## Connections and credential bindings",
     "",
-    "Credential file names only — never values.",
+    "Stable connection or binding names only — never secret values, descriptors, files or raw environment keys.",
     "",
     credentialList(input.credentials),
     "",
@@ -137,7 +137,7 @@ export function createFlowCompilationNotesTool(
     name: "flow_compilation_notes",
     label: "Save Compilation Notes",
     description:
-      "Write or update a flow's `compilation-notes.md` (or a provider's `provider-notes.md`) in the canonical structured shape: source hash, npm packages + reasons, credential file names, sample event paths, reusable decisions, pitfalls. Use INSTEAD of raw `write` for these files — raw `write` lets the LLM put freeform prose in there and we've seen invented integrations and operator-paraphrases sneak in. Pass `flowName` for flows, `providerName` for providers. Required: `sourceHash`. Everything else is optional but the more you fill in, the more useful the notes are for the next compile.",
+      "Write or update a flow's `compilation-notes.md` (or a provider's `provider-notes.md`) in the canonical structured shape: source hash, npm packages, stable connection or credential-binding names, sample paths, reusable decisions and pitfalls. Use this instead of a raw write. Pass `flowName` for flows or `providerName` for providers. Required: `sourceHash`.",
     parameters: {
       type: "object",
       required: ["sourceHash"],
@@ -177,12 +177,12 @@ export function createFlowCompilationNotesTool(
         },
         credentials: {
           type: "array",
-          description: "Credential file basenames the artifact reads (under <workspace>/config/credentials/). NEVER include values. e.g. `[{ name: \"imap.json\", why: \"Gmail IMAP login\" }]`.",
+          description: "Stable catalogue connection references or direct broker-binding names used by the artifact. Never include secret values, descriptors, credential files or raw environment keys.",
           items: {
             type: "object",
             required: ["name"],
             properties: {
-              name: { type: "string", description: "Credential file basename, like `imap.json`." },
+              name: { type: "string", description: "Stable connection reference or binding name." },
               why: { type: "string", description: "One short reason." },
             },
           },

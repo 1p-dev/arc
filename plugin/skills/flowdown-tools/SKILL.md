@@ -194,13 +194,15 @@ No LLM acts as the human. The only way an `ask_human` completes is a real inboun
 
 `flow.build`'s acceptance checks:
 
-1. Required manifest fields present.
-2. Referenced files exist.
-3. Artifact's compiled state machine plays through `smokeTape` end-to-end without crashing.
+1. Required manifest fields are present and referenced files exist.
+2. Every `smokeRuns[]` case has one unambiguous start input and a valid tape.
+3. Each case runs independently through the compiled state machine.
+4. The process and runtime finish successfully and no saved result reports `ok:false` or a failure code.
+5. Ordered per-case evidence is persisted on the accepted build.
 
 No shape-validator, no contracts file, no evidence directory.
 
-### Smoke runs in one process
+### Each smoke case is independent
 
 Three env vars are set:
 
@@ -208,13 +210,9 @@ Three env vars are set:
 - `FLOWDOWN_ACCEPTANCE_SMOKE=1`
 - `FLOWDOWN_DISABLE_EXTERNAL_SIDE_EFFECTS=1`
 
-In smoke mode runtime cheats so the flow plays without spawning child processes:
+Each case starts a fresh acceptance run. Modern `smokeRuns` resolve every reached agent call from an exact case-local `call_agent:conversation=<id>:step=<step>` fixture and every reached child flow from `ask_flow:flowName=<name>[:step=<step>]`. The runtime validates each payload against the requested result schema and drives child results through the normal correlation wait and resume path. A missing fixture fails before provider or child dispatch. Legacy top-level smoke input/tape remains compatible with its real-call fallback while retaining acceptance identity and side-effect guards in child runs.
 
-- `rt.await` does NOT terminate the process. Runtime synthesises `correlationId` per ask and returns the next scripted event from `manifest.smokeTape` synchronously.
-- `rt.notify_*` logs but doesn't deliver.
-- `rt.webhook.register` returns a fake URL.
-- `rt.touch` / `rt.extend` are no-ops.
-- Run completes when artifact calls `rt.result(...)`.
+Human asks keep the real pending-ask, suspend, prose-completion and resume path. External delivery stays suppressed. `rt.notify_*` records without delivery, and direct external libraries still require their own smoke guard. A structured human reply parser may have its own deterministic `call_agent:conversation=human-reply:step=<step>` fixture without bypassing the suspend/resume lifecycle.
 
 External libs the artifact uses directly (Stripe SDK, IMAP, raw `fetch`, file writes outside `FLOWDOWN_APP_DATA_DIR`) are NOT covered. Templates burn in `if (!SMOKE) { /* external */ }` guards at every external-call site.
 
@@ -232,9 +230,11 @@ rt.ask_human({ ..., metadata: { __rt: { smokeKey: "ask_human:step=decide_refund"
 
 Any deterministic scheme works as long as keys match. Payloads must validate against the ask's schema.
 
-Multi-branch coverage: `smokeRuns: [{tape:[...]}, {tape:[...]}]`. Platform plays each tape in turn.
+Multi-branch coverage uses ordered independent cases: `smokeRuns: [{name, trigger?, input?, tape:[...]}, ...]`. The platform does not flatten their tapes. A trigger fixture becomes that case's real start envelope and must match exactly one manifest subscription. A case may instead use one legacy `for:"trigger:..."` tape entry, but never both forms or more than one initial trigger.
 
-Missing tape entry → `smoke_tape_exhausted` rejects the build.
+An empty tape is valid when the case makes no asks. A trigger-backed flow still requires a trigger fixture or explicit input. `flow_build` returns `acceptance.runs[]`; every item must pass.
+
+Missing agent fixture, wait payload or human reply rejects the affected case with its exact marker.
 
 Full contract: [SURFACE.md § 9](../../planning/runtime/SURFACE.md#9-smoke-contract).
 
@@ -270,14 +270,18 @@ After `rt.await` exit 0. After `rt.result(...)` exit 0 — further `rt.*` calls 
   "sourceText":  "...",
   "artifact":    { "command": "node", "args": ["artifact.mjs"], "cwd": "..." },
   "triggerSubscriptions": [...],
-  "smokeTape":   [{ "for": "ask_human:step=decide", "payload": { ... } }, ...],
-  // OR for multi-branch coverage:
-  // "smokeRuns": [{ "tape": [...] }, { "tape": [...] }],
+  "smokeRuns": [
+    {
+      "name": "approved",
+      "trigger": { "payload": { "message": { "channel": "email", "accountId": "support", "senderId": "sender@example.com", "messageType": "text", "text": "Please review" } } },
+      "tape": [{ "for": "ask_human:step=decide", "payload": { "outcome": "approved" } }]
+    }
+  ],
   "bindings":    { "credentials": [...] }
 }
 ```
 
-`smokeInput` (v3) is gone; `smokeTape` (or `smokeRuns`) is the v4 acceptance contract.
+Use `smokeRuns` for new compiles. Single-case `smokeTape` and legacy `smokeInput` remain compatibility inputs, but must not be combined with `smokeRuns`.
 
 ### Runs
 
@@ -347,7 +351,7 @@ The `flow-triggers` toolset.
 | Tool | Purpose |
 |---|---|
 | `flow_triggers_list` | Enumerate all triggers, optional `workspaceId` / `flowName` filter. |
-| `flow_triggers_unregister_flow` | DELETE every trigger row for the named flow. Use when an operator RETIRES or DELETES a flow and no future `flow_build` will accept it. **NOT needed before a recompile** — accepted builds auto-sync rows for their own workspace+flow. |
+| `flow_triggers_unregister_flow` | Unregister every live trigger for the named flow without deleting `FLOW.md` or build history. Repeated calls return `removed: 0` with `alreadyUnregistered: true`. **Not needed before a recompile**: an accepted build explicitly registers its current declarations again. |
 | `flow_triggers_set_state` | Pause (`disabled`) or resume (`active`) by id, without deleting. |
 | `flow_triggers_fire` | Fire immediately, bypassing natural condition. Optional `payload`. |
 
@@ -367,14 +371,14 @@ A flow's subscription lives in `manifest.triggerSubscriptions`:
 }
 ```
 
-Registered when the build is accepted. Removed when the flow is deleted or the build is replaced. `filter` is a simple key-path equality check at dispatch time — detailed business filtering belongs in the artifact.
+Registered when the build is accepted. `flow_triggers_unregister_flow` leaves an internal tombstone so source/build discovery cannot silently reactivate it; accepting a later build explicitly replaces that state. Deleting a flow is a separate source-file lifecycle operation. `filter` is a simple key-path equality check at dispatch time — detailed business filtering belongs in the artifact.
 
 ## Who calls what
 
 | Surface | Calls |
 |---|---|
 | Build chat (main agent) | `flow.providers.list/register/setState`, `flow.compile.start`, `flow.runs.start/list`, `*.list` / `*.get`. Contacts CRUD via `contacts.*` agent tools. |
-| Compile coordinator | `flow.providers.list` (preflight). Platform job APIs. Does NOT call `flow.build`. |
+| Compile coordinator | Typed capability and readiness checks plus platform job APIs. Does NOT call `flow.build`. |
 | Compile worker | `flow.build` (with retry budget for smoke failures). Nothing else. |
 | Flow artifact | Runtime verbs only — `rt.*` via SDK or `flowdown <verb>` CLI. |
 | Provider artifact | Runtime verbs (subset) + `flowdown rpc flow.events.emit` + `flow.providerState.{get,set,delete}`. |
@@ -415,6 +419,6 @@ Still callable for compatibility but should NOT appear in v4 compiles:
 | `flowdown call-agent --prompt X --schema Y` (blocking) | `rt.ask_agent({prompt, schema})` + `rt.await({kind:"correlation", id})` |
 | `tool channel_send {awaitReply: true}` (4h conversation lock) | `rt.ask_human(...)` |
 | `tool operator_notify` / `tool operator_ask` aliases | `notify_human` / `ask_human` runtime verbs |
-| `manifest.smokeInput` | `manifest.smokeTape` (or `smokeRuns`) |
+| `manifest.smokeInput` | `manifest.smokeRuns` with explicit per-case `input` or `trigger`; legacy input is compatibility-only |
 
 V4 compiler should not emit deprecated calls. The CLI continues to accept them through a deprecation window for already-built v3 artifacts.

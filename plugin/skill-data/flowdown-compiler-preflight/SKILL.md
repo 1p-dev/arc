@@ -1,6 +1,6 @@
 ---
 name: flowdown-compiler-preflight
-description: Mandatory pre-flight checks the Flowdown Node compile worker must run before calling flow_build. Hard gates cover static helper scans, catalogue connections or ready direct broker bindings, credential-safety lint and real-helper dry-runs. Load alongside flowdown-compiler-node when compiling any flow.
+description: Run the deterministic gates required before a Flowdown compile job is dispatched, an artifact is accepted, or an external trigger is activated. Owns the operator-chat readiness seal, job snapshot boundary, script, credential and helper checks, and post-build ingress proof.
 color: indigo
 emoji: "✅"
 disable-model-invocation: true
@@ -9,137 +9,79 @@ metadata:
     emoji: "✅"
 ---
 
-# Flowdown Compiler — Pre-flight checks before `flow_build`
+# Flowdown compiler preflight
 
-**These are mandatory.** The smoke gate alone is not enough — smoke
-uses fixtures and short-circuit helpers that bypass the real runtime
-path. The class of bug it misses: smoke says "the artifact starts,
-branches correctly, ends cleanly with fixture inputs" — production
-says "the artifact spawns a binary that doesn't exist / reads env
-vars that aren't set / shells out to a host-specific path". Build
-acceptance must prove the artifact's real runtime dependencies
-resolve on the target host, not just that the happy-path branches
-reach `rt.result`.
+Synthetic acceptance starts after the external admission boundary. It can prove artifact behaviour, but it cannot prove that an account is connected, a sender is admitted, a webhook route is authentic, or a real event can reach the trigger.
 
-Run every check below BEFORE calling `flow_build`. Any failure stops
-the build: return the gap to the build chat in plain English with the
-specific missing dependency and which step/script needs it.
+## 1. Seal external readiness with the operator
 
-## Check 1 — Static helper-script scan (use `flowdown_scan_scripts`)
+The operator-present build chat owns prebuild readiness. Before `job_create`, call `flowdown_check_readiness` with `phase:"prebuild"`, the exact source path and every intended external ingress.
 
-Call the **`flowdown_scan_scripts`** tool with the flow path. It
-walks the sibling `scripts/` directory (and any other dirs you pass
-in `extraScriptDirs`), reads each `.sh`/`.py`/`.js`/`.mjs`/`.ts`
-file, and returns structured findings for these patterns:
-
-| Pattern | Severity | Why |
-|---|---|---|
-| Hardcoded user-home paths: `/home/<user>/`, `/Users/<user>/`, `/root/`, `/var/lib/<service>/` | error | Baked in from another host (e.g. `/home/node/` from a container, `/home/operator/` from mai). Scripts must use `$HOME` or resolve at runtime. |
-| External-skill references: `~/.openclaw/skills/<name>/...`, `$HOME/.openclaw/skills/<name>/...` | error | Hidden dependency on a workspace-installed skill. Either install `<name>` on the deploy host OR rewrite the script to call the underlying API directly. The finding identifies which skill. |
-| Bare binary calls from the blocklist (`zd`, etc.) | error | Binary not on default PATH; ships with a workspace-installed skill. Same fix as above. |
-| Hardcoded absolute paths under `/opt/...` or `/usr/local/...` | warning | May not exist on every deploy host. Probe with `command -v` or rely on PATH. |
-
-Call shape:
 ```jsonc
-flowdown_scan_scripts({
-  flowPath: "/abs/path/to/flows/<flow-name>/FLOW.md",   // or the dir
-  extraScriptDirs: []                                    // optional
-})
+{
+  "path": "<absolute FLOW.md path>",
+  "workspaceId": "<workspace UUID>",
+  "phase": "prebuild",
+  "ingress": [
+    {
+      "id": "primary-email",
+      "kind": "channel",
+      "channel": "email",
+      "accountId": "<configured account id>",
+      "senderIds": ["<expected human or automated sender>"],
+      "messageType": "text"
+    }
+  ]
+}
 ```
 
-Returns `{ scriptsScanned, errorCount, warningCount, passed, findings }`.
-If `passed === false` (any error-severity finding), the build is
-blocked. Report each finding's `script:line` + `kind` + `suggestion`
-to the build chat with concrete fix-up options. Warning-only
-findings don't block but should be surfaced.
+Derive expected senders, conversations, provider identities and event types from `FLOW.md`, `REVIEW.md`, real samples and the operator's decisions. A channel trigger must narrow the same contract in its manifest with exact `filter.source`, `filter.channel`, `filter.accountId`, non-wildcard `filter.from`, and `filter.messageType` where the readiness expectation declares one. The trigger may be narrower than the readiness contract, never broader.
 
-Why a tool, not LLM regex: deterministic, faster, doesn't burn LLM
-tokens on text scanning, can't be skipped by accident. The worker's
-job is to interpret the findings and decide on rewrites, not to re-
-discover the patterns from scratch. Add new patterns by editing
-`plugin/src/tools/flowdown-scan-scripts.ts` rather than each
-worker's skill.
+Interpret the typed result:
 
-Example findings the scanner catches: a helper script calling
-`/home/node/.openclaw/skills/zendesk/scripts/zd` would return both a
-`hardcoded_user_home` finding (different user on the deploy host)
-AND an `external_skill_ref` finding (depends on a workspace-installed
-skill that may not be present). Either is a blocking error.
+- `readyForBuild:false` or any required `block` check stops before job creation.
+- `readyForBuild:true` permits an external-trigger build, but the build must register those triggers disabled.
+- `unknown` admission, account health or external registration never becomes a guessed pass.
 
-## Check 2 — Connection declarations and credential safety
+The readiness tool is read-only. Use the owning setup surface with the operator to correct an account, allowlist or registration, then rerun the check. Never widen access, weaken authentication or invent evidence.
 
-Every external integration must use one supported form in `manifest.bindings.credentials`:
+After the final `REVIEW.md` operator marker exists, call `flowdown_check_capabilities` with this exact readiness record and ingress contract. Only `readyForJobDispatch:true` supplies the `operatorPreflight` and single-use `dispatchPermit` records accepted by `job_create`.
 
-- A catalogue integration declares `{name,connectionRef,capability,access}`. Verify the stable connection exists, is durably assigned to the flow's agent/project, and the capability/access match the flow. The first run derives its broker binding automatically and never creates another credential approval.
-- A long-tail integration without a catalogue adapter declares `{name,bindingId,consumer,purpose}`. Verify the binding exists and its structured HTTP policy covers the exact host, methods and paths the artifact needs.
+## 2. Consume the sealed snapshot once
 
-Prefer the catalogue form whenever an adapter exists. Reject and return to the build chat when the referenced connection is missing, a direct binding is stale, or artifact/helper code reads a credential file, uses a raw key environment variable, interpolates an authentication header, resolves a vault value, or passes `process.env` to a child process. Artifacts use only `rt.credentials.request/use/release`; the broker injects authentication. There is no plaintext fallback.
+`job_create` rechecks the current source, review, capabilities, ingress digest and issued readiness record before writing the job, then consumes the dispatch permit. `task_spawn_worker` revalidates the durable job snapshot before each permitted planner or compiler claim. The coordinator, planner and compiler do not repeat the interactive prebuild checks merely to rebuild confidence.
 
-This gate applies to new or recompiled artefacts. Leave a running legacy flow and its source intact until its consumers have been inventoried and the secure replacement passes the migration workflow.
+If `FLOW.md`, `REVIEW.md` or the ingress contract changes, stop and return to build chat for a fresh operator seal. Do not patch the source inside the job and do not turn a foreseeable setup gap into `job_request_input`.
 
-Do not migrate dormant or lazy integrations during compile. They remain excluded until a live configured consumer needs a binding.
+`flow_build` is restricted to the reserved compiler task. It rechecks the source and review seal, and for complex flows re-hashes the canonical completed plan immediately before building.
 
-## Check 4 — Real-helper dry-run (`FLOWDOWN_DRY_RUN=1`)
+## 3. Run artifact-local gates in the coding worker
 
-The smoke tape uses `smokeHelper()` fixtures that bypass real script
-execution. That hides Checks 1-3. To close the gap, BEFORE
-`flow_build`, spawn each `**RUN HELPER**` helper with
-`FLOWDOWN_DRY_RUN=1` set. Helper scripts honour this by:
+Call `flowdown_scan_scripts({flowPath, extraScriptDirs?})`. Any error blocks the build. Report its file, line, stable finding code and suggested fix. The scanner owns hard-coded home paths, external-skill paths, unavailable binaries and suspicious absolute paths; add new mechanical patterns there rather than duplicating them in prose.
 
-1. Validating non-secret configuration and binding names (without
-   exiting on error; return `{"ok": true, "dryRun": true, "checks": [...]}`)
-2. Probing all binaries they will spawn (`command -v <bin>` checks)
-3. Probing all paths they will read or write
-4. NOT making any external API calls, file writes, or destructive
-   actions
-5. Returning a structured report of what would have happened
+Each external integration uses one supported `manifest.bindings.credentials` form:
 
-If `FLOWDOWN_DRY_RUN=1 ./script.sh` returns `{ok: false}` or exits
-non-zero, the build fails. If the script doesn't honour
-`FLOWDOWN_DRY_RUN` yet, the worker MUST add the dry-run branch to
-the script before accepting.
+- Catalogue connection: `{name, connectionRef, capability, access}` with a durable assignment whose capability and access cover this flow.
+- Long-tail direct binding: `{name, bindingId, consumer, purpose}` with an HTTP policy covering the exact host, methods and paths.
 
-This is the strongest of the four checks because it actually
-exercises the real script with its clean runtime inputs instead of a
-fixture. It's also the most invasive — it requires every helper to
-have a dry-run branch. For new flows the worker authors, add it
-from day one. For migrated flows, add it as part of the migration.
+Prefer the catalogue form when it exists. Reject missing or stale bindings, credential-file reads, raw secret environment variables, authentication-header interpolation, direct vault resolution, or passing the process environment to a child. Artifact code uses `rt.credentials` only.
 
-## Contacts pre-flight (when the flow addresses people)
+For every helper the artifact spawns, run it with `FLOWDOWN_DRY_RUN=1`. It must validate non-secret configuration and binding names, check binaries and paths, make no external request or write, return a structured result, and fail clearly when a required dependency is missing.
 
-For flows that target humans (`ASK OPERATOR`, named-person sends,
-notify the team, draft to customer), the build chat owns the
-contacts pre-flight BEFORE the compile job starts:
+Keep the compile context compact: report IDs and digests, stable connection names, non-pass check codes, helper outcomes and required trigger state. Never paste secrets, raw provider records or log tails into `plan.md`.
 
-- Every named contact / contact list the FLOW.md references must
-  exist in the directory.
-- Operator-led batch additions ("here are the 20 attendees") use
-  the **"Batch add" recipe in [[contacts-manage]]** — parse, dedup
-  against the chosen list, surface collisions, confirm summary,
-  write. Don't add contacts one at a time from a paste-block.
-- Cohort lists (event / project / customer / campaign) get their
-  own list — see "Recommending a new list" in `contacts-manage`,
-  rather than dumping into `list_main`.
-- The directive that compiled artifacts MUST address humans via
-  `target:{kind:"contact", id}` (no ad-hoc `{name, channel,
-  address}` triples) lives in [[flowdown-compiler-contacts]]. The
-  worker reads that skill when authoring the artifact.
+## 4. Prove activation and live ingress separately
 
-If a referenced contact / list is missing at compile time, return
-to the build chat — same rule as the gates below.
+After `flow_build` accepts the immutable artifact and registers external triggers disabled, call `flowdown_check_readiness` with `phase:"activation"` and `requireRecentEvidence:false`. This report must bind the exact current build, source, path, workspace and ingress digest.
 
-## What to do when a check fails
+- `readyForActivation:false`: leave the route disabled and return the stable blocking check.
+- `readyForActivation:true`: the coordinator may enable the exact route.
+- If natural proof is required, call again after an attributable real event with `requireRecentEvidence:true`; only `readyForLive:true` permits a live claim.
 
-Same rule as missing contacts / credentials: **stop and return to
-the build chat in plain English**. Don't try to silently fix it from
-the worker. Examples:
+`flow_runs_start`, acceptance fixtures, trigger counters and `test_fire` never count as natural ingress proof. Do not send a real external event unless the operator authorised the probe.
 
-- *"Pre-flight check 1: `fetch-candidates.sh` line 30 calls
-  `/home/node/.openclaw/skills/zendesk/scripts/zd` which won't
-  resolve on this host. The path looks like it was copied from a
-  container. Rewriting the script to use the Zendesk REST API
-  directly, OK?"*
-- *"Pre-flight check 2: the Zendesk helper reads `process.env.ZENDESK_API_TOKEN`; this artifact needs a catalogue connection reference (or a direct broker binding when no adapter exists) and `rt.credentials`, not ENV or a credential file. Returning it for migration before build."*
-- *"Pre-flight check 4: dry-run of `post-draft-note.sh` reports
-  missing `jq` binary on the target host. Either install jq or
-  rewrite the helper in Node."*
+## Diagnostic language
+
+When an event is missing, inspect the readiness report's bounded gateway evidence first. It distinguishes connection errors, adapter rejection, trigger near-misses and attributable fires without an unbounded log search.
+
+Until evidence identifies the precise mechanism, say the problem *might* be a platform issue. Once known, name that mechanism. Never state the generic platform-issue label as fact.

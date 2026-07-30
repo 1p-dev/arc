@@ -2,12 +2,24 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   runFlowBuild: vi.fn(),
+  assertFlowdownModernBuildAcceptance: vi.fn(),
+  createFlowdownCompilerBuildAdmission: vi.fn(),
   ensureEntityLinked: vi.fn(),
   resolveCreationProjectIds: vi.fn(),
+  verifyFlowdownOperatorPreflightPermit: vi.fn(),
+  getFlowdownCompileDispatch: vi.fn(),
+  verifyFlowdownCompileContext: vi.fn(),
+  getJob: vi.fn(),
+  getJobIdForSession: vi.fn(),
+  listRuns: vi.fn(),
+  listTasks: vi.fn(),
+  getWorkerRunBySession: vi.fn(),
 }));
 
 vi.mock("../../plugin/src/flowRuntimeGateway.js", () => ({
   runFlowBuild: mocks.runFlowBuild,
+  assertFlowdownModernBuildAcceptance: mocks.assertFlowdownModernBuildAcceptance,
+  createFlowdownCompilerBuildAdmission: mocks.createFlowdownCompilerBuildAdmission,
 }));
 
 vi.mock("../../plugin/src/projects.js", () => ({
@@ -19,34 +31,129 @@ vi.mock("../../plugin/src/tools/project-context.js", () => ({
   resolveCreationProjectIds: mocks.resolveCreationProjectIds,
 }));
 
+vi.mock("../../plugin/src/flowdownOperatorPreflight.js", () => ({
+  FLOWDOWN_COMPILER_AGENT_ID: "flowdown-compiler",
+  verifyFlowdownOperatorPreflightPermit: mocks.verifyFlowdownOperatorPreflightPermit,
+}));
+
+vi.mock("../../plugin/src/flowdownCompileDispatchRegistry.js", () => ({
+  getFlowdownCompileDispatch: mocks.getFlowdownCompileDispatch,
+  verifyFlowdownCompileContext: mocks.verifyFlowdownCompileContext,
+}));
+
+vi.mock("../../plugin/src/registry.js", () => ({
+  getJob: mocks.getJob,
+  getJobIdForSession: mocks.getJobIdForSession,
+  listRuns: mocks.listRuns,
+  listTasks: mocks.listTasks,
+}));
+
+vi.mock("../../plugin/src/worker-ledger.js", () => ({
+  getWorkerRunBySession: mocks.getWorkerRunBySession,
+}));
+
 import { createFlowBuildTool } from "../../plugin/src/runtime/flowBuildTool.js";
+
+const SESSION_KEY = "agent:flowdown-compiler:subagent:project-link";
+const JOB_ID = "job-project-link";
+const RUN_ID = "run-project-link";
+const TASK_ID = "task-project-link";
+const SOURCE_HASH = "a".repeat(64);
+const REVIEW_HASH = "b".repeat(64);
+const FLOW_PATH = "D:\\flowdown-tests\\daily-brief\\FLOW.md";
+const ADMISSION = { marker: Symbol("compiler-admission"), acceptanceMode: "modern" as const };
 
 const VALID_BUILD = {
   workspaceId: "workspace-projects",
   flowName: "daily-brief",
-  flowPath: "C:/flows/daily-brief/FLOW.md",
+  flowPath: FLOW_PATH,
+  artifact: { command: "node", args: ["artifact.mjs"], cwd: "D:\\flowdown-tests\\daily-brief" },
+  smokeRuns: [{ name: "main", input: {}, tape: [] }],
 };
 
 beforeEach(() => {
-  mocks.runFlowBuild.mockReset().mockResolvedValue({
+  vi.clearAllMocks();
+  mocks.runFlowBuild.mockResolvedValue({
     build: { id: "build-1" },
     acceptance: { ok: true },
     triggers: [],
   });
-  mocks.ensureEntityLinked.mockReset();
-  mocks.resolveCreationProjectIds.mockReset().mockReturnValue(["project-a"]);
+  mocks.createFlowdownCompilerBuildAdmission.mockReturnValue(ADMISSION);
+  mocks.resolveCreationProjectIds.mockReturnValue(["project-a"]);
+  mocks.getJobIdForSession.mockReturnValue(JOB_ID);
+  mocks.verifyFlowdownOperatorPreflightPermit.mockReturnValue({
+    ok: true,
+    current: { sourceHash: SOURCE_HASH, reviewHash: REVIEW_HASH },
+  });
+  mocks.getJob.mockResolvedValue({
+    id: JOB_ID,
+    status: "active",
+    team: {
+      config: {
+        workflow: {
+          kind: "flowdown-compile",
+          flowPath: FLOW_PATH,
+          workspaceId: VALID_BUILD.workspaceId,
+          operatorPreflight: {
+            version: 1,
+            sourceHash: SOURCE_HASH,
+            reviewHash: REVIEW_HASH,
+            token: "permit",
+          },
+          verification: {
+            version: 1,
+            sourceHash: SOURCE_HASH,
+            reviewHash: REVIEW_HASH,
+            flowPath: FLOW_PATH,
+            workspaceId: VALID_BUILD.workspaceId,
+            complexity: { mode: "simple" },
+          },
+        },
+      },
+    },
+  });
+  mocks.getFlowdownCompileDispatch.mockReturnValue({
+    taskId: TASK_ID,
+    sourceHash: SOURCE_HASH,
+  });
+  mocks.getWorkerRunBySession.mockReturnValue({
+    jobId: JOB_ID,
+    runId: RUN_ID,
+    taskId: TASK_ID,
+    agentId: "flowdown-compiler",
+    workerSessionKey: SESSION_KEY,
+    status: "running",
+  });
+  mocks.listTasks.mockResolvedValue([{
+    id: TASK_ID,
+    runId: RUN_ID,
+    status: "claimed",
+    assignedTo: "flowdown-compiler",
+    sessionKey: SESSION_KEY,
+  }]);
+  mocks.listRuns.mockResolvedValue([{ id: RUN_ID, status: "active" }]);
 });
 
+function buildTool() {
+  return createFlowBuildTool(SESSION_KEY, "flowdown-compiler", mocks.runFlowBuild);
+}
+
 describe("flow_build project membership", () => {
-  it("links an accepted flow to an explicit project", async () => {
-    const tool = createFlowBuildTool("agent:main:aa:flow-chat");
-    const result = await tool.execute("call-1", { ...VALID_BUILD, project_id: "project-a" });
+  it("links an accepted sealed compiler build to an explicit project", async () => {
+    const result = await buildTool().execute("call-1", {
+      ...VALID_BUILD,
+      project_id: "project-a",
+    });
 
     expect(result.status).toBe("ok");
     expect(mocks.resolveCreationProjectIds).toHaveBeenCalledWith({
       projectId: "project-a",
-      sessionKey: "agent:main:aa:flow-chat",
+      sessionKey: SESSION_KEY,
     });
+    expect(mocks.runFlowBuild).toHaveBeenCalledWith(
+      expect.objectContaining({ project_id: "project-a" }),
+      ADMISSION,
+    );
     expect(mocks.ensureEntityLinked).toHaveBeenCalledWith(
       "flow",
       "workspace-projects::daily-brief",
@@ -56,12 +163,11 @@ describe("flow_build project membership", () => {
 
   it("uses chat inheritance when project_id is omitted", async () => {
     mocks.resolveCreationProjectIds.mockReturnValue(["project-from-chat"]);
-    const tool = createFlowBuildTool("agent:main:aa:flow-chat");
-    await tool.execute("call-2", VALID_BUILD);
+    await buildTool().execute("call-2", VALID_BUILD);
 
     expect(mocks.resolveCreationProjectIds).toHaveBeenCalledWith({
       projectId: undefined,
-      sessionKey: "agent:main:aa:flow-chat",
+      sessionKey: SESSION_KEY,
     });
     expect(mocks.ensureEntityLinked).toHaveBeenCalledWith(
       "flow",
@@ -70,10 +176,9 @@ describe("flow_build project membership", () => {
     );
   });
 
-  it("does not link a flow when its build fails", async () => {
+  it("does not link a flow when its accepted-build mutation fails", async () => {
     mocks.runFlowBuild.mockRejectedValueOnce(new Error("smoke failed"));
-    const tool = createFlowBuildTool("agent:main:aa:flow-chat");
-    const result = await tool.execute("call-3", VALID_BUILD);
+    const result = await buildTool().execute("call-3", VALID_BUILD);
 
     expect(result).toMatchObject({ status: "error", error: "flow_build_failed" });
     expect(mocks.ensureEntityLinked).not.toHaveBeenCalled();

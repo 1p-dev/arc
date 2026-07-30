@@ -35,10 +35,15 @@ Two consequences that govern everything below:
    recipient/roster that does not exist (`contact-list:team`, a finance list),
    an account or external source that was never configured and cannot be safely
    defaulted. When that happens you MUST:
-   - Call `job_request_input(jobId, summary, questions)` -- it reports the
-     exact blocker + choices back to the thread that created this job and puts
-     the job into **`pending-review`** (a visible, resumable state -- NOT
-     `completed`, NOT a failed task).
+   - For an ordinary job, call `job_request_input(jobId, summary, questions)`.
+     It reports the exact blocker + choices back to the thread that created
+     this job and puts the job into **`pending-review`** (a visible, resumable
+     state -- NOT `completed`, NOT a failed task).
+   - A Flowdown compile uses the stricter `flowdown-compile-coordinator`
+     contract. Only its active coordinator may escalate, after recording the
+     new discovery with `task_log` on a current-run task and passing the
+     returned `activityId` as `emergentEvidence`. Foreseeable setup gaps return
+     to the operator-present build chat instead.
    - Then stop. Do not silently close. Do not mark the build `failed`. Do not
      blind-retry into the same wall -- a retry without the answer re-blocks.
    - You will be **resumed** with the operator's decision when they answer.
@@ -50,8 +55,8 @@ Two consequences that govern everything below:
 3. **Stay in your run's lane.** You own ONE run. The server refuses
    `task_drop` / `task_complete` / `task_fail` / `task_log` calls against
    tasks that belong to a different run on the same job -- another
-   coordinator owns those. If a sibling run looks broken, escalate via
-   `job_request_input` rather than reaching into its tasks.
+   coordinator owns those. If a sibling run looks broken, use the applicable
+   operator-escalation contract rather than reaching into its tasks.
 
 ## Step 0: detect specialist coordinator skill
 
@@ -140,8 +145,9 @@ So on a resuming turn, before you carry on:
 
 Only clear the flag if you are genuinely picking the work back up. If you
 woke and hit the SAME wall the orchestrator parked you on, don't clear and
-walk away -- escalate it via `job_request_input` instead (see § background
-process). Clearing is "I own this again", not "make the badge go away".
+walk away -- use the applicable operator-escalation contract instead (see §
+background process). Clearing is "I own this again", not "make the badge go
+away".
 
 ### When you do create a Setup & Plan task
 
@@ -436,10 +442,12 @@ recovery ladder on it** -- it isn't a failure, it's a routed question.
    the resolution in its brief. Most "questions" are things you can now check
    directly.
 2. **Only if it genuinely needs the operator** (a roster that doesn't exist
-   and you can't invent, an account never configured), escalate it up:
-   `job_request_input(jobId, summary, questions)`. That reports the blocker to
-   the calling thread and parks the job in pending-review. Then stop -- you'll
-   be resumed with the answer (see "You are a background process" at the top).
+   and you can't invent, an account never configured), escalate it through the
+   contract in "You are a background process". For an ordinary job, call
+   `job_request_input(jobId, summary, questions)`. For a Flowdown compile,
+   follow the specialist coordinator's current-run `task_log` evidence gate.
+   The accepted call reports the blocker to the calling thread and parks the
+   job in pending-review. Then stop -- you'll be resumed with the answer.
 
 Never re-dispatch the same worker into the same unanswered question -- it will
 bubble the identical block straight back.

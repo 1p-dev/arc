@@ -40,6 +40,8 @@
 // work. This atomic tool owns both. Ad-hoc agent conversations use `teammate`.
 
 import { randomUUID } from "node:crypto";
+import fs from "node:fs";
+import { parseFlow } from "../../../flowdown/lib/parser.js";
 
 import { claimTaskInternal, rollbackClaim } from "./task-claim.js";
 import { getJob, listTasks, recordTaskSession } from "../registry.js";
@@ -49,6 +51,24 @@ import { governorCheck } from "../resource-governor.js";
 import { authoriseRunMutation } from "./task-authorise.js";
 import { markWorkerInFlight } from "./worker-inflight-tracker.js";
 import { recordWorkerSpawn, recordWorkerSpawnResult, markWorkerTerminal } from "../worker-ledger.js";
+import {
+  classifyFlowdownCompileComplexity,
+  FLOWDOWN_COMPILER_AGENT_ID,
+  verifyFlowdownJobDispatchPermit,
+  verifyFlowdownOperatorPreflightPermit,
+  verifyFlowdownPrebuildReadinessRecord,
+} from "../flowdownOperatorPreflight.js";
+import {
+  classifyFlowdownIngress,
+  type FlowdownIngressProfile,
+} from "../flowdownIngress.js";
+import {
+  getFlowdownCompileDispatch,
+  releaseFlowdownCompileDispatch,
+  reserveFlowdownCompileDispatch,
+  type FlowdownCompileDispatchStage,
+  verifyFlowdownCompileContext,
+} from "../flowdownCompileDispatchRegistry.js";
 
 const log = getTaggedLogger("task-spawn-worker");
 
@@ -198,7 +218,7 @@ export function createTaskSpawnWorkerTool(
       "and accidentally spawns a duplicate worker. By the time this tool returns, the task is already claimed; a " +
       "concurrent claim attempt will fail with invalid_status. Before using this tool to replace a prior worker, call " +
       "worker_list with includeTerminal=true and prefer continuing or waking the existing session with teammate(action=send). Start a replacement " +
-      "only when no reusable worker session exists.",
+      "only when no reusable worker session exists. Flowdown jobs re-check their stored operator pre-flight permit before claim or spawn; a changed FLOW.md or REVIEW.md must return to the build chat instead of using job_request_input.",
     parameters: TaskSpawnWorkerInput,
     async execute(_id: string, params: Record<string, unknown>) {
       const { jobId, taskId, agentId, brief, label, taskType } = params as {
@@ -212,6 +232,8 @@ export function createTaskSpawnWorkerTool(
       // taskType is the required, coordinator-facing classification; the
       // capability route it implies is derived here (fail-open).
       const routeRole = routeRoleForTaskType(taskType);
+      let flowdownStage: FlowdownCompileDispatchStage | null = null;
+      let flowdownPlanHash: string | undefined;
 
       if (!spawn) {
         return err(
@@ -224,6 +246,183 @@ export function createTaskSpawnWorkerTool(
           "no_session",
           "task_spawn_worker requires the caller's sessionKey to delegate the claim. The plugin tool factory did not capture it.",
         );
+      }
+
+      // Flowdown compilation is the one job class with an operator-present
+      // pre-flight. The permit is stored on the job at creation, then checked
+      // again here before any claim or worker spawn. The compiler agent id is
+      // also a guard so an ordinary job cannot bypass creation checks by
+      // dispatching directly to the compiler later.
+      const job = await getJob(jobId);
+      const workflow = job?.team.config.workflow;
+      const requiresFlowdownPermit = job !== null && (
+        agentId === FLOWDOWN_COMPILER_AGENT_ID
+        || workflow?.kind === "flowdown-compile"
+        || job.team.members.some((member) => member.agentId === FLOWDOWN_COMPILER_AGENT_ID)
+      );
+      if (requiresFlowdownPermit) {
+        if (!workflow || workflow.kind !== "flowdown-compile") {
+          return err(
+            "flowdown_preflight_required",
+            "This Flowdown worker cannot start without the structured operator pre-flight permit stored by job_create. Return to the build chat and create a permitted compile job; do not use job_request_input for this known setup gap.",
+          );
+        }
+        const verification = verifyFlowdownOperatorPreflightPermit(
+          workflow.flowPath,
+          workflow.operatorPreflight,
+        );
+        if (!verification.ok) {
+          const code = verification.reason === "permit_invalid"
+            ? "flowdown_preflight_required"
+            : "flowdown_preflight_stale";
+          return err(
+            code,
+            `${verification.message} No task was claimed and no worker was started. Return to the build chat; do not use job_request_input for this foreseeable pre-flight gap.`,
+          );
+        }
+        let ingressProfile: FlowdownIngressProfile;
+        let complexity: ReturnType<typeof classifyFlowdownCompileComplexity>;
+        try {
+          const parsedFlow = parseFlow(fs.readFileSync(workflow.flowPath, "utf8"), "FLOW.md");
+          ingressProfile = classifyFlowdownIngress(parsedFlow);
+          complexity = classifyFlowdownCompileComplexity(parsedFlow);
+        } catch {
+          return err(
+            "flowdown_preflight_stale",
+            "The Flowdown source cannot be read for dispatch. No task was claimed and no worker was started.",
+          );
+        }
+        const snapshot = workflow.verification;
+        if (
+          !snapshot
+          || snapshot.version !== 1
+          || !Number.isFinite(Date.parse(snapshot.verifiedAt))
+          || snapshot.sourceHash !== verification.current.sourceHash
+          || snapshot.reviewHash !== verification.current.reviewHash
+          || snapshot.flowPath !== workflow.flowPath
+          || snapshot.workspaceId !== (workflow.workspaceId ?? "")
+          || snapshot.externalIngress !== ingressProfile.external
+          || snapshot.readinessRequired !== ingressProfile.readinessRequired
+          || snapshot.capabilityReportDigest !== workflow.dispatchPermit.capabilityReportDigest
+          || JSON.stringify(snapshot.complexity) !== JSON.stringify(complexity)
+        ) {
+          return err(
+            "flowdown_dispatch_permit_stale",
+            "The server-verified Flowdown dispatch snapshot is missing or no longer matches this workflow. No task was claimed and no worker was started.",
+          );
+        }
+        if (agentId !== FLOWDOWN_COMPILER_AGENT_ID) {
+          return err(
+            "flowdown_worker_agent_invalid",
+            "Flowdown compile jobs use only the flowdown-compiler worker identity. No task was claimed and no worker was started.",
+          );
+        }
+        if (complexity.mode === "simple" && taskType !== "coding") {
+          return err(
+            "flowdown_planner_not_allowed",
+            "This source is server-classified as simple, so a separate reasoning planner is not allowed. Spawn the Flowdown coding worker directly; it writes the compact plan and compiles in one context.",
+          );
+        }
+        if (complexity.mode === "complex" && taskType !== "research" && taskType !== "coding") {
+          return err(
+            "flowdown_worker_task_type_invalid",
+            "A Flowdown worker must be the coding compiler, except that a complex source may first use one research planner.",
+          );
+        }
+        flowdownStage = taskType === "research" ? "planner" : "compiler";
+        const existingStage = getFlowdownCompileDispatch(jobId, flowdownStage);
+        if (existingStage) {
+          return flowdownStageAlreadyDispatched(flowdownStage, existingStage.taskId);
+        }
+        if (complexity.mode === "complex" && flowdownStage === "compiler") {
+          const planner = getFlowdownCompileDispatch(jobId, "planner");
+          if (!planner) {
+            return err(
+              "flowdown_planner_required",
+              "This source is server-classified as complex. Its single reasoning planner must complete and persist the compact plan.md context before the coding worker can start.",
+            );
+          }
+          if (planner.sourceHash !== snapshot.sourceHash) {
+            return err(
+              "flowdown_dispatch_permit_stale",
+              "The recorded Flowdown planning stage belongs to another source revision. No task was claimed and no worker was started.",
+            );
+          }
+          const tasks = await listTasks(jobId);
+          const plannerTask = tasks.find((candidate) => candidate.id === planner.taskId);
+          if (!plannerTask || plannerTask.status !== "done") {
+            return err(
+              "flowdown_planner_incomplete",
+              "The complex-flow planner has not completed successfully. Resume that planner; do not spawn the coding worker or another planner.",
+            );
+          }
+          const compileTask = tasks.find((candidate) => candidate.id === taskId);
+          if (compileTask && !compileTask.dependsOn.includes(planner.taskId)) {
+            return err(
+              "flowdown_compile_dependency_required",
+              "The complex-flow compile task must depend on the completed planner task. No task was claimed and no worker was started.",
+            );
+          }
+          const context = verifyFlowdownCompileContext(job!, snapshot.sourceHash);
+          if (!context.ok) {
+            return err(
+              "flowdown_compile_context_invalid",
+              `${context.reason} No coding worker was started. Resume the existing planner instead of opening a job input callback.`,
+            );
+          }
+          flowdownPlanHash = context.planHash;
+        }
+        let verifiedReadiness = workflow.readiness;
+        if (ingressProfile.readinessRequired) {
+          const readinessVerification = verifyFlowdownPrebuildReadinessRecord(
+            workflow.readiness,
+            verification.current.sourceHash,
+          );
+          if (!readinessVerification.ok) {
+            const code = readinessVerification.reason === "readiness_not_ready"
+              ? "flowdown_readiness_not_ready"
+              : readinessVerification.reason === "readiness_stale"
+                ? "flowdown_readiness_stale"
+                : "flowdown_readiness_required";
+            return err(
+              code,
+              `${readinessVerification.message} No task was claimed and no worker was started. Return to the build chat; do not use job_request_input for this foreseeable readiness gap.`,
+            );
+          }
+          verifiedReadiness = readinessVerification.readiness;
+          if (
+            snapshot.readinessReportId !== verifiedReadiness.reportId
+            || snapshot.ingressContractDigest !== verifiedReadiness.ingressContractDigest
+          ) {
+            return err(
+              "flowdown_readiness_stale",
+              "The stored readiness result no longer matches the server-verified ingress snapshot. No task was claimed and no worker was started.",
+            );
+          }
+        } else {
+          verifiedReadiness = undefined;
+          if (snapshot.readinessReportId !== null || snapshot.ingressContractDigest !== null) {
+            return err(
+              "flowdown_dispatch_permit_stale",
+              "The stored workflow has readiness evidence for an ingress type that was not verified. No task was claimed and no worker was started.",
+            );
+          }
+        }
+        const dispatchVerification = verifyFlowdownJobDispatchPermit(
+          workflow.dispatchPermit,
+          verification.current,
+          verifiedReadiness,
+          ingressProfile.external,
+          ingressProfile.readinessRequired,
+        );
+        if (!dispatchVerification.ok) {
+          return err(
+            dispatchVerification.reason === "dispatch_permit_stale"
+              ? "flowdown_dispatch_permit_stale"
+              : "flowdown_dispatch_permit_required",
+            `${dispatchVerification.message} No task was claimed and no worker was started. Return to the build chat; do not use job_request_input for this known dispatch gap.`,
+          );
+        }
       }
 
       // Lane check: the caller must be this run's coordinator. Refuses
@@ -280,6 +479,28 @@ export function createTaskSpawnWorkerTool(
         return err(claim.error, claim.message);
       }
 
+      let flowdownStageReserved = false;
+      if (flowdownStage && workflow) {
+        const reservation = reserveFlowdownCompileDispatch({
+          jobId,
+          stage: flowdownStage,
+          taskId,
+          sourceHash: workflow.verification.sourceHash,
+          planHash: flowdownPlanHash,
+        });
+        if (!reservation.ok) {
+          await rollbackClaim({
+            jobId,
+            taskId,
+            callerAgentId,
+            callerSessionKey,
+            reason: `Flowdown ${flowdownStage} stage was already dispatched to task ${reservation.existing.taskId}`,
+          });
+          return flowdownStageAlreadyDispatched(flowdownStage, reservation.existing.taskId);
+        }
+        flowdownStageReserved = true;
+      }
+
       // Step 2: spawn the worker through the core subagent registry. The
       // synthetic sessionKey keeps the job/task routing convention while the
       // registry adds parent-child control, lifecycle and reactivation. The message header is the task-link
@@ -299,26 +520,26 @@ export function createTaskSpawnWorkerTool(
       // each worker session unique (multiple tasks per run).
       const workerSessionKey = `agent:${agentId}:subagent:job-${jobId}-${claim.task.runId}-${randomUUID()}`;
       const replyId = randomUUID();
-      recordWorkerSpawn({
-        jobId,
-        runId: claim.task.runId,
-        taskId,
-        agentId,
-        workerSessionKey,
-        parentSessionKey: callerSessionKey,
-        coordinatorSessionKey: callerSessionKey,
-        // Legacy column name; the value is now the cosmetic reply correlation
-        // exposed to the worker and coordinator.
-        spawnIdempotencyKey: replyId,
-      });
       // Resolve the job's workspace and inject the authoritative workspace
       // contract into the header. This pins the worker to the workspace tools
       // with the correct workspaceId/basePath regardless of what the free-text
       // brief says -- the server-side fix for the job 005b8509 phantom-dir bug.
-      const job = await getJob(jobId);
       const workspaceBlock = buildWorkspaceContractBlock(job);
       const message = `${TASK_LINK_HEADER(taskId, jobId)}${workspaceBlock}${BRIEF_MARKER}${brief.trim()}`;
+      let spawnReturned = false;
       try {
+        recordWorkerSpawn({
+          jobId,
+          runId: claim.task.runId,
+          taskId,
+          agentId,
+          workerSessionKey,
+          parentSessionKey: callerSessionKey,
+          coordinatorSessionKey: callerSessionKey,
+          // Legacy column name; the value is now the cosmetic reply correlation
+          // exposed to the worker and coordinator.
+          spawnIdempotencyKey: replyId,
+        });
         const result = await spawn({
           requesterSessionKey: callerSessionKey,
           task: message,
@@ -352,6 +573,7 @@ export function createTaskSpawnWorkerTool(
             },
           },
         });
+        spawnReturned = true;
         if (result.childSessionKey !== workerSessionKey) {
           throw new Error(
             `Subagent registry returned unexpected worker session ${result.childSessionKey}.`,
@@ -409,6 +631,9 @@ export function createTaskSpawnWorkerTool(
         // would only get cleaned up after the orchestrator's 15min
         // stuck-task scan reset).
         const detail = (error as Error)?.message ?? String(error);
+        if (flowdownStageReserved && flowdownStage && !spawnReturned) {
+          releaseFlowdownCompileDispatch(jobId, flowdownStage, taskId);
+        }
         markWorkerTerminal({
           workerSessionKey,
           status: "failed",
@@ -437,4 +662,17 @@ function err(code: string, message: string) {
   return {
     content: [{ type: "text", text: JSON.stringify({ status: "error", error: code, message }) }],
   };
+}
+
+function flowdownStageAlreadyDispatched(
+  stage: FlowdownCompileDispatchStage,
+  taskId: string,
+) {
+  const label = stage === "planner" ? "reasoning planner" : "coding worker";
+  return err(
+    stage === "planner"
+      ? "flowdown_planner_already_dispatched"
+      : "flowdown_compiler_already_dispatched",
+    `This Flowdown job already dispatched its single ${label} on task ${taskId}. Resume that worker when needed; a second ${label} is not allowed.`,
+  );
 }

@@ -22,6 +22,8 @@ For routing between Flowdown sub-workflows read `flow-router`; for the whole-sys
 
 - **Watch a channel and get a human sign-off before acting.** Inbound message -> LLM route -> operator ask -> resume on their reply, with a reminder timer if they go quiet. Expense / refund / access-request approvals, content publishing sign-off.
   Reference: `approval-request`. Pick when: a person must decide before the flow acts.
+- **Classify one channel message and conditionally notify.** An admitted message is normalised, classified, summarised or ignored, then the run finishes without asking or resuming. Service notifications, inbox triage, CI alerts and automated-email summaries.
+  Reference: `message-triage`. Pick when: the flow needs one judgement and one optional delivery, not a human decision loop.
 - **Run a scheduled batch and summarise each item.** A cron tick pulls a set of items and LLM-classifies or summarises each. Daily ticket digests, stale-PR nudges, SLA-breach reports.
   Reference: `batch-report`. Pick when: the trigger is a clock and the work is "do the same thing to each of N items".
 - **React to an HTTP event.** A persistent webhook starts a fresh run per POST; idempotent against provider retries. Form submissions, payment webhooks, CI/monitoring alerts -> triage and notify.
@@ -31,9 +33,9 @@ For routing between Flowdown sub-workflows read `flow-router`; for the whole-sys
 - **Run an allowlisted command and explain the result.** Execute a vetted shell command, then LLM-summarise the output. Disk space, service health, deploy status in plain English.
   Reference: `cli-inspect`. Pick when: the flow must run a real command and report what it found.
 - **A reusable deterministic building block other flows call.** Direct-callable (`## Entry Point`), typed input, same input always gives the same output, no side effects. Pricing, scoring, validation, formatting.
-  Reference: `sub-flow-compose` (and `quote-estimator` as a worked direct-callable). Pick when: other flows should call this as a function rather than triggering it.
+  Reference: `sub-flow-compose-child`; `sub-flow-compose` shows the parent call. Pick when: other flows should call this as a function rather than triggering it.
 - **Coordinate many people and advance on a rule.** Fan out to N parties, collect replies in any order, advance when a declarative rule is met (quorum / required people / unanimity). Meeting scheduling, multi-stakeholder sign-off, RSVP or vote gathering.
-  Reference: `group-meeting-scheduler` (the `Fanout` primitive). Pick when: the outcome depends on several people responding, not one.
+  Primitive: `Fanout`. There is not yet a shipped compiled reference, so classify this as complex and plan the rule explicitly. Pick when: the outcome depends on several people responding, not one.
 
 ## Two capabilities every shape can use
 

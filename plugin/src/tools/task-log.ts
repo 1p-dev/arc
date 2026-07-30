@@ -49,12 +49,22 @@ export function createTaskLogTool(agentId?: string, ctxSessionKey?: string) {
       }
 
       touchWorkerSession(ctxSessionKey);
-      await appendActivity(jobId, buildActivity(jobId, taskId, "log", agentId ?? "unknown", message));
+      const activity = buildActivity(
+        jobId,
+        taskId,
+        "log",
+        agentId ?? "unknown",
+        message,
+        ctxSessionKey,
+      );
+      await appendActivity(jobId, activity);
 
       return {
-        content: [{ type: "text", text: JSON.stringify({ logged: true, taskId }) }],
+        content: [{
+          type: "text",
+          text: JSON.stringify({ logged: true, taskId, activityId: activity.id }),
+        }],
       };
     },
   };
 }
-

@@ -72,7 +72,7 @@ Use this lifecycle:
 
 1. Lint the `FLOW.md`.
 2. Create a compile job with `flowdown-compile`.
-3. The coordinator runs a two-stage pipeline: a plan agent does wide-context discovery and writes a normative `plan.md` spec, then a compile worker reads the plan and writes the artifact + manifest + bindings + smoke tape, calls `flow.build`, and the coordinator runs an acceptance review.
+3. The coordinator applies a deterministic complexity gate. A simple flow goes to one coding worker, which writes the compact job-scoped `plan.md`, artifact, tests and manifest in one context. A complex flow gets one reasoning planner first, then the same coding worker. The build boundary runs every independent acceptance case and returns typed evidence; the coordinator verifies that evidence rather than repeating a prose code review.
 4. Run the accepted artifact in one of three ways:
    - **Trigger** — a natural event (cron tick, inbound webhook, channel message) fires its registered trigger; the runtime starts the artifact automatically. `flow_triggers_fire` can also fire a trigger manually.
    - **Direct call** — flows with an `## Entry Point` section accept typed arguments. Invoke as `flow.runs.start("flow-name", {input: {arg1: "...", arg2: "..."}})`; the artifact branches on `rt.reason === "direct"` and runs against `validateEntryPointInput(rt.input)`.
@@ -199,9 +199,9 @@ Use this map whenever a user mentions flows, Flowdown, `FLOW.md`, compiling, acc
 - `flow-shapes` — the shape catalogue: what each shape automates, the reference flow to copy, and when to pick it
 - `flow-router` — chooses the correct Flowdown sub-workflow before acting
 - `flowdown-compile` — operator entry point: creates a managed compile job
-- `flowdown-compile-coordinator` — coordinator-session method (two-spawn pipeline: plan agent writes `plan.md`, then compile worker writes the artifact)
-- `flowdown-compile-plan` — the plan agent's task: discover the compile-domain skill set, write the 9-section spec the worker executes
-- `flowdown-compiler-architect` — the reusable discover-then-spec pattern the plan agent follows
+- `flowdown-compile-coordinator` — coordinator-session method: one coding worker for simple flows, or a reasoning planner followed by the coding worker for complex flows
+- `flowdown-compile-plan` — the compact five-section compile context, written by the simple compiler itself or by the complex-flow planner
+- `flowdown-compiler-architect` — selective discover-then-output pattern used only when a separate reasoning stage is justified
 - `flowdown-compiler-node` — the per-kind worker procedure for `kind: node` flows (writes artifact + manifest + notes, calls `flow_build`). Future kinds (Python, node-red, etc.) get sibling skills `flowdown-compiler-<kind>`.
 - `flowdown-compiler-system` — the compiler agent's persistent identity / mental model
 - `flowdown-tools` — concrete CLI and gateway method surface for Flowdown lifecycle operations

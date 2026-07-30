@@ -23,8 +23,15 @@
 import { randomUUID } from "node:crypto";
 
 import { withJobLock } from "../job-mutex.js";
-import { getJob, saveJob } from "../registry.js";
+import {
+  getJob,
+  listActivities,
+  listRuns,
+  listTasks,
+  saveJob,
+} from "../registry.js";
 import { getTaggedLogger } from "../log.js";
+import type { FlowdownEmergentInputEvidence, Job } from "../types.js";
 
 const log = getTaggedLogger("job-operator-input");
 
@@ -38,6 +45,11 @@ type SubagentRunFn = (params: {
 // Operator-facing notification (the `[[e:*]]` marker family) -- this is the
 // coordinator asking the human a question, not an LLM-to-LLM signal.
 const REQUEST_MARKER = "[[e:job-needs-input]]";
+
+type JobRequestInputCaller = {
+  agentId?: string;
+  sessionKey?: string;
+};
 
 export const JobRequestInputInput = {
   type: "object",
@@ -54,10 +66,27 @@ export const JobRequestInputInput = {
       description:
         "The specific decision(s) only the operator can make, each with the concrete choices. E.g. \"The standup team contact list doesn't exist. Use list_main as the team / create a new 'team' list / name another existing list.\"",
     },
+    emergentEvidence: {
+      type: "object",
+      description:
+        "Required only for a Flowdown compile job. Reference the task_log activity that recorded the genuinely new operator-only decision after the sealed build-chat pre-flight.",
+      additionalProperties: false,
+      required: ["activityId"],
+      properties: {
+        activityId: {
+          type: "string",
+          description:
+            "The activityId returned by task_log in this active Flowdown coordinator run.",
+        },
+      },
+    },
   },
 } as const;
 
-export function createJobRequestInputTool(subagentRun?: SubagentRunFn) {
+export function createJobRequestInputTool(
+  subagentRun?: SubagentRunFn,
+  caller: JobRequestInputCaller = {},
+) {
   return {
     name: "job_request_input",
     label: "Request Operator Input",
@@ -66,13 +95,15 @@ export function createJobRequestInputTool(subagentRun?: SubagentRunFn) {
       "Records a durable pending-review state (the orchestrator then leaves the job alone -- no auto-complete, " +
       "no reap, no blind resume) and reports the exact blocker + choices back to the thread that created the job. " +
       "Use ONLY for genuine operator-only decisions you cannot resolve with your own tools or a safe default. " +
+      "For a Flowdown compile job, only its active coordinator may call this. First record the post-preflight discovery with task_log, then pass its activityId as emergentEvidence. Foreseeable pre-flight gaps must return to the build chat. " +
       "After calling this, stop -- you will be resumed with the operator's answer.",
     parameters: JobRequestInputInput,
     async execute(_id: string, params: Record<string, unknown>) {
-      const { jobId, summary, questions } = params as {
+      const { jobId, summary, questions, emergentEvidence } = params as {
         jobId: string;
         summary: string;
         questions: string[];
+        emergentEvidence?: unknown;
       };
       const qs = Array.isArray(questions) ? questions.filter((q) => typeof q === "string" && q.trim()) : [];
       if (qs.length === 0) {
@@ -83,6 +114,20 @@ export function createJobRequestInputTool(subagentRun?: SubagentRunFn) {
         const job = await getJob(jobId);
         if (!job) return { error: "not_found" as const };
 
+        const isFlowdownCompile = job.team.config.workflow?.kind === "flowdown-compile";
+        let verifiedEmergentEvidence: FlowdownEmergentInputEvidence | undefined;
+        if (isFlowdownCompile) {
+          const verification = await verifyFlowdownEmergentInputEvidence({
+            job,
+            caller,
+            value: emergentEvidence,
+          });
+          if (!verification.ok) {
+            return { error: verification.error };
+          }
+          verifiedEmergentEvidence = verification.evidence;
+        }
+
         const callingSession = job.createdBySession || undefined;
         job.orchestrator = {
           ...job.orchestrator,
@@ -91,6 +136,7 @@ export function createJobRequestInputTool(subagentRun?: SubagentRunFn) {
             questions: qs,
             requestedAt: new Date().toISOString(),
             callingSession,
+            emergentEvidence: isFlowdownCompile ? verifiedEmergentEvidence! : undefined,
           },
           // Clear any in-flight resume bookkeeping so the orchestrator doesn't
           // fight the pending-review state.
@@ -103,7 +149,25 @@ export function createJobRequestInputTool(subagentRun?: SubagentRunFn) {
         return { job, callingSession };
       });
       if ("error" in transition) {
-        return err("not_found", `Job ${jobId} not found.`);
+        if (transition.error === "not_found") {
+          return err("not_found", `Job ${jobId} not found.`);
+        }
+        if (transition.error === "flowdown_coordinator_required") {
+          return err(
+            transition.error,
+            "Only the active coordinator session for this Flowdown run may request operator input; this job was not parked.",
+          );
+        }
+        if (transition.error === "flowdown_emergent_evidence_invalid") {
+          return err(
+            transition.error,
+            "The referenced activity is not a post-preflight task_log entry from this active run and coordinator session; this job was not parked.",
+          );
+        }
+        return err(
+          "flowdown_emergent_evidence_required",
+          "A Flowdown compile may call job_request_input only after its active coordinator records the genuinely new decision with task_log and provides the returned activityId in emergentEvidence. Foreseeable recipient, account, permission, setup or business-choice gaps must return to the build chat and start a newly sealed compile job; this job was not parked.",
+        );
       }
       const { job, callingSession } = transition;
       log.info(
@@ -230,4 +294,85 @@ function ok(data: Record<string, unknown>) {
 }
 function err(code: string, message: string) {
   return { content: [{ type: "text", text: JSON.stringify({ status: "error", error: code, message }) }] };
+}
+
+async function verifyFlowdownEmergentInputEvidence(params: {
+  job: Job;
+  caller: JobRequestInputCaller;
+  value: unknown;
+}): Promise<
+  | { ok: true; evidence: FlowdownEmergentInputEvidence }
+  | {
+      ok: false;
+      error:
+        | "flowdown_coordinator_required"
+        | "flowdown_emergent_evidence_required"
+        | "flowdown_emergent_evidence_invalid";
+    }
+> {
+  const callerSessionKey = params.caller.sessionKey?.trim();
+  const callerAgentId = params.caller.agentId?.trim();
+  if (
+    params.job.status !== "active"
+    || !callerSessionKey
+    || (callerAgentId && callerAgentId !== params.job.team.coordinator.agentId)
+  ) {
+    return { ok: false, error: "flowdown_coordinator_required" };
+  }
+
+  const runs = await listRuns(params.job.id);
+  const activeRun = runs.find(
+    (run) =>
+      run.status === "active"
+      && run.coordinatorSessionKey === callerSessionKey,
+  );
+  if (!activeRun) {
+    return { ok: false, error: "flowdown_coordinator_required" };
+  }
+
+  if (!params.value || typeof params.value !== "object" || Array.isArray(params.value)) {
+    return { ok: false, error: "flowdown_emergent_evidence_required" };
+  }
+  const record = params.value as Record<string, unknown>;
+  const activityId = typeof record.activityId === "string" ? record.activityId.trim() : "";
+  if (!activityId) {
+    return { ok: false, error: "flowdown_emergent_evidence_required" };
+  }
+
+  const [activities, tasks] = await Promise.all([
+    listActivities(params.job.id),
+    listTasks(params.job.id),
+  ]);
+  const activity = activities.find((entry) => entry.id === activityId);
+  const task = activity
+    ? tasks.find((entry) => entry.id === activity.taskId)
+    : undefined;
+  const verifiedAt = Date.parse(
+    params.job.team.config.workflow?.verification.verifiedAt ?? "",
+  );
+  const activityAt = Date.parse(activity?.timestamp ?? "");
+  if (
+    !activity
+    || activity.kind !== "log"
+    || activity.sessionKey !== callerSessionKey
+    || (callerAgentId && activity.agent !== callerAgentId)
+    || !activity.message?.trim()
+    || !task
+    || task.runId !== activeRun.id
+    || !Number.isFinite(verifiedAt)
+    || !Number.isFinite(activityAt)
+    || activityAt < verifiedAt
+  ) {
+    return { ok: false, error: "flowdown_emergent_evidence_invalid" };
+  }
+
+  return {
+    ok: true,
+    evidence: {
+      activityId: activity.id,
+      runId: activeRun.id,
+      taskId: task.id,
+      recordedAt: activity.timestamp,
+    },
+  };
 }

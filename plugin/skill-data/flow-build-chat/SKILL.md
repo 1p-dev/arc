@@ -153,9 +153,20 @@ amendment lives in REVIEW.md because the compiler honours it over FLOW.md on
 any future recompile — same Piece 1 durability rule the [[flowdown-revise]] +
 [[flow-test]] skills enforce.
 
-Do NOT proceed past gap-closing with any gap open. The build job created next
-will trust REVIEW.md and the inventory state — anything still missing will park
-or fail downstream and you won't be there to fix it.
+Do NOT proceed past gap-closing with any gap open. For a Flowdown compile, after the final lint and UI confirmation call `flowdown_check_capabilities` once to obtain the current `operatorPreflight.sourceHash` and `operatorPreflight.reviewHash`. Append this exact machine-checked block as the final `REVIEW.md` section:
+
+```markdown
+## Operator pre-flight
+
+- Source SHA-256: `<sha256>`
+- Review SHA-256: `<review-sha256>`
+- Status: complete
+- Unresolved operator inputs: none
+```
+
+Call `flowdown_check_capabilities` again with the exact prebuild `readiness` record and `ingress` contract when external ingress is declared. Require `readyForJobDispatch: true`; pass its complete `operatorPreflight` and `dispatchPermit` objects, plus the readiness record when required, into the matching typed `job_create.workflow` fields. Any later source, review or ingress amendment invalidates the seal and requires a fresh interactive sign-off. A missing, stale, reused or unresolved permit blocks job creation and worker dispatch instead of creating an unnecessary `job_request_input` callback downstream.
+
+The job system is not an extension of this interview. Known recipients, rosters, accounts, permissions, policy choices and setup actions must be resolved while the operator is present here. A managed job may request input only for a genuinely new operator-only decision that could not reasonably have been discovered from the source, setup, review and readiness checks.
 
 ## Then hand off to the shape's build path
 

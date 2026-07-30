@@ -185,10 +185,7 @@ shapes — pick at compile time with the operator:
 | **`array of contactId` Entry Point arg** | caller hand-picks people from anywhere | `- \`invitees\` (array of contactId, required)`; flow resolves each via `rt.contacts.get` |
 | **Tag query against `list_main`** | dynamic membership, "all admins" style | flow uses `rt.contacts.find({listId: "list_main", filterTags: ["admin"]})` |
 
-The plan agent documents which shape the flow uses under Section 0
-of `plan.md`. If the operator hasn't decided, the plan agent asks
-during pre-flight — that's a cheap ask, vastly cheaper than
-recompiling later when the answer becomes obvious.
+The compile context records the chosen shape in section 2, Resolved dependencies and ingress. If the operator has not decided, the build chat resolves it before compilation rather than forcing a later recompile.
 
 ## Addressing a whole list — the ONE correct pattern (read this)
 
@@ -267,7 +264,7 @@ with a channel. If it doesn't:
 - **In a test**, populate it yourself via the contact tools — the operator
   authorised creating + filling lists during tests.
 - **Otherwise**, this is a roster gap you cannot invent; surface it pre-flight
-  (Section 0 of `plan.md`) and have the operator fill the list before the compile
+  (section 2 of `plan.md`) and have the operator fill the list before the compile
   commits, rather than shipping a build that emails no-one.
 
 ## Pre-flight responsibility split
@@ -275,8 +272,8 @@ with a channel. If it doesn't:
 | Who | When | What |
 |---|---|---|
 | **Build chat** (before compile) | when authoring/recompiling | Resolves every named human in FLOW.md to a contact id. If a contact / list is missing, helps the operator add it via `contacts-manage` (the "batch paste-and-add" recipe handles the common "I pasted a block of attendees" case — with dedup and cohort-list suggestion built in). Compile does not start until every referenced contact / list exists. |
-| **Coordinator** (during compile) | preflight, before spawning the plan agent | Confirms `list_main` has a primary contact for `kind:"operator"` if the flow uses generic operator references. |
-| **Plan agent** | during planning | Verifies every named-person `contact:<id>` ref in FLOW.md resolves; lists any gap under Section 0 → "Contacts wiring". |
+| **Coordinator** (during compile) | preflight, before spawning a worker | Confirms `list_main` has a primary contact for `kind:"operator"` if the flow uses generic operator references. |
+| **Planning owner** | during the compact compile context | The simple coding worker, or the reasoning planner for a complex flow, verifies every named-person `contact:<id>` ref and records any gap in section 2. |
 | **Compile worker** | during artifact write | Embeds `validateContactRef` calls at `main()` entry for every contact-id argument; emits `target:{kind:"contact", id}` for every human send/notify/ask. |
 | **Artifact at run time** | first action of `main()` | Verifies every contact-id input resolves to a live contact; fails fast with `code: "missing_contact"` if not. |
 | **Operator at chat time** | when calling the flow | The caller agent runs `contacts_find` to map natural-language names ("dev", "francis") to contact ids BEFORE firing the entry point. If a name is ambiguous or missing, the agent asks the operator. |

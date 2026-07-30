@@ -1,13 +1,44 @@
 import { randomUUID } from "crypto";
+import fs from "node:fs";
 import * as path from "path";
+import { parseFlow } from "../../../flowdown/lib/parser.js";
 import { JobCreateInput, COORDINATOR_AGENT_ID } from "../tool-schemas.js";
-import { listJobs, saveJob, insertRun, updateRun } from "../registry.js";
+import {
+  insertRun,
+  listJobs,
+  persistJobRecord,
+  publishJobSaved,
+  saveJob,
+  updateRun,
+} from "../registry.js";
 import { initLocalWorkspace, jobDirInWorkspace } from "../workspace.js";
 import { resolveWorkspaceIdForLocalPathSync } from "../coordination-context.js";
-import type { Job, Run, SandboxConfig, WorkspaceRef } from "../types.js";
+import type {
+  FlowdownCompileWorkflow,
+  FlowdownCompileWorkflowRequest,
+  Job,
+  Run,
+  SandboxConfig,
+  WorkspaceRef,
+} from "../types.js";
 import { linkEntity } from "../projects.js";
 import { resolveProjectDefaultWorkspace } from "../project-setup.js";
-import { requireWorkspaceAccess } from "../workspace-access.js";
+import { requireWorkspaceAccess, type WorkspaceCallerContext } from "../workspace-access.js";
+import {
+  classifyFlowdownCompileComplexity,
+  FLOWDOWN_COMPILER_AGENT_ID,
+  verifyFlowdownOperatorPreflightPermit,
+} from "../flowdownOperatorPreflight.js";
+import {
+  classifyFlowdownIngress,
+  type FlowdownIngressProfile,
+} from "../flowdownIngress.js";
+import { verifyIssuedFlowReadinessReport } from "../flowReadinessRegistry.js";
+import {
+  consumeIssuedFlowdownJobDispatchPermit,
+  verifyIssuedFlowdownJobDispatchPermit,
+} from "../flowdownDispatchPermitRegistry.js";
+import { resolveAgentFlowPath } from "./flowdown-lint.js";
 import { resolveCreationProjectIds } from "./project-context.js";
 
 function normalizeWhitespace(value: string): string {
@@ -107,6 +138,7 @@ export type StartJobCoordinator = (params: {
   agentId: string;
   sessionKey: string;
   label: string;
+  routeRole?: string;
   cleanup: "keep";
   expectsCompletionMessage: false;
   suppressCompletionAnnounce: true;
@@ -123,12 +155,14 @@ export function createJobCreateTool(
   maxSpawnDepth?: number,
   createdBySessionKey?: string,
   startCoordinator?: StartJobCoordinator,
+  workspaceDir: string = process.cwd(),
+  callerContext: WorkspaceCallerContext = {},
 ) {
   return {
     name: "job_create",
     label: "Create Job",
     description:
-      "Create a new job. By default, creates a run and durably starts its coordinator in the same tool call (set autoRun: false to create without running). When workspaces is omitted, the job uses the single resolved Project's default Workspace. An explicit local Workspace wins when it is registered and the caller, coordinator, and every declared worker have manage access in that Project. If any required Workspace access or the Project default is unavailable, creation stops before writing anything and explains how to repair it.",
+      "Create a new job. By default, creates a run and durably starts its coordinator in the same tool call (set autoRun: false to create without running). A job with a flowdown-compiler member must include a current typed workflow permit from the operator-present build-chat pre-flight; missing or stale permits stop creation before anything is written. When workspaces is omitted, the job uses the single resolved Project's default Workspace. An explicit local Workspace wins when it is registered and the caller, coordinator, and every declared worker have manage access in that Project. If any required Workspace access or the Project default is unavailable, creation stops before writing anything and explains how to repair it.",
     parameters: JobCreateInput,
     async execute(_id: string, params: Record<string, unknown>) {
       const input = params as {
@@ -148,6 +182,7 @@ export function createJobCreateTool(
         autoRun?: boolean;
         strategy?: string;
         project_id?: string;
+        workflow?: FlowdownCompileWorkflowRequest;
       };
       const metadata = buildJobMetadata(input);
       const autoRun = input.autoRun !== false;
@@ -191,6 +226,185 @@ export function createJobCreateTool(
               message: "A job must resolve to exactly one Project before its Workspace access can be checked.",
             }),
           }],
+        };
+      }
+
+      const hasFlowdownCompilerMember = (input.members ?? [])
+        .some((member) => member.agentId.trim() === FLOWDOWN_COMPILER_AGENT_ID);
+      const requestsFlowdownWorkflow = input.workflow !== undefined;
+      let verifiedWorkflow: FlowdownCompileWorkflow | undefined;
+      if (hasFlowdownCompilerMember || requestsFlowdownWorkflow) {
+        if (!input.workflow || input.workflow.kind !== "flowdown-compile") {
+          return {
+            content: [{
+              type: "text",
+              text: JSON.stringify({
+                error: "flowdown_preflight_required",
+                message:
+                  "A Flowdown compiler job requires a structured workflow permit from flowdown_check_capabilities. Complete operator pre-flight interactively in the build chat before creating the job.",
+              }),
+            }],
+          };
+        }
+
+        let resolvedFlowPath: string;
+        let flowWorkspaceRoot: string;
+        try {
+          const resolution = await resolveAgentFlowPath({
+            rawPath: input.workflow.flowPath,
+            workspaceId: input.workflow.workspaceId,
+            workspaceDir,
+            context: { ...callerContext, projectId: projectIds[0] },
+          });
+          resolvedFlowPath = resolution.resolved;
+          flowWorkspaceRoot = resolution.workspaceRoot;
+        } catch (error) {
+          return {
+            content: [{
+              type: "text",
+              text: JSON.stringify({
+                error: "flowdown_preflight_invalid",
+                message: `The Flowdown source could not be resolved for this Project: ${error instanceof Error ? error.message : String(error)}. No job was created.`,
+              }),
+            }],
+          };
+        }
+
+        const verification = verifyFlowdownOperatorPreflightPermit(
+          resolvedFlowPath,
+          input.workflow.operatorPreflight,
+        );
+        if (!verification.ok) {
+          const error = verification.reason === "permit_invalid"
+            ? "flowdown_preflight_required"
+            : verification.reason === "permit_stale"
+              ? "flowdown_preflight_stale"
+              : verification.reason === "preflight_incomplete"
+                ? "flowdown_preflight_incomplete"
+                : "flowdown_preflight_invalid";
+          return {
+            content: [{
+              type: "text",
+              text: JSON.stringify({
+                error,
+                message: `${verification.message} No job was created.`,
+                preflightStatus: verification.current?.status,
+              }),
+            }],
+          };
+        }
+
+        let ingressProfile: FlowdownIngressProfile;
+        let complexity: ReturnType<typeof classifyFlowdownCompileComplexity>;
+        try {
+          const parsedFlow = parseFlow(fs.readFileSync(resolvedFlowPath, "utf8"), "FLOW.md");
+          ingressProfile = classifyFlowdownIngress(parsedFlow);
+          complexity = classifyFlowdownCompileComplexity(parsedFlow);
+        } catch {
+          return {
+            content: [{
+              type: "text",
+              text: JSON.stringify({
+                error: "flowdown_preflight_stale",
+                message: "The Flowdown source could not be read and classified. Return to the build chat and repeat pre-flight. No job was created.",
+              }),
+            }],
+          };
+        }
+        const canonicalWorkspaceId = resolveWorkspaceIdForLocalPathSync(flowWorkspaceRoot)
+          ?? input.workflow.workspaceId?.trim()
+          ?? "";
+        let verifiedReadiness = input.workflow.readiness;
+        if (ingressProfile.readinessRequired) {
+          const readinessVerification = verifyIssuedFlowReadinessReport({
+            readiness: input.workflow.readiness,
+            sourceHash: verification.current.sourceHash,
+            flowPath: resolvedFlowPath,
+            workspaceId: canonicalWorkspaceId,
+            ingressContractDigest: input.workflow.readiness?.ingressContractDigest ?? "",
+            requireFresh: true,
+          });
+          if (!readinessVerification.ok) {
+            const error = readinessVerification.reason === "readiness_not_ready"
+              ? "flowdown_readiness_not_ready"
+              : readinessVerification.reason === "readiness_stale"
+                ? "flowdown_readiness_stale"
+                : readinessVerification.reason === "readiness_not_issued"
+                  ? "flowdown_readiness_not_issued"
+                  : readinessVerification.reason === "readiness_expired"
+                    ? "flowdown_readiness_expired"
+                    : "flowdown_readiness_required";
+            return {
+              content: [{
+                type: "text",
+                text: JSON.stringify({
+                  error,
+                  message: `${readinessVerification.message} Complete the ingress check interactively in the build chat. No job was created.`,
+                }),
+              }],
+            };
+          }
+          verifiedReadiness = readinessVerification.readiness;
+        } else {
+          verifiedReadiness = undefined;
+        }
+
+        const dispatchVerification = verifyIssuedFlowdownJobDispatchPermit({
+          permit: input.workflow.dispatchPermit,
+          current: verification.current,
+          readiness: verifiedReadiness,
+          externalIngress: ingressProfile.external,
+          readinessRequired: ingressProfile.readinessRequired,
+          flowPath: resolvedFlowPath,
+          workspaceId: canonicalWorkspaceId,
+        });
+        if (!dispatchVerification.ok) {
+          const error = dispatchVerification.reason === "dispatch_permit_stale"
+            ? "flowdown_dispatch_permit_stale"
+            : dispatchVerification.reason === "dispatch_permit_not_issued"
+              ? "flowdown_dispatch_permit_not_issued"
+              : dispatchVerification.reason === "dispatch_permit_expired"
+                ? "flowdown_dispatch_permit_expired"
+                : dispatchVerification.reason === "dispatch_permit_consumed"
+                  ? "flowdown_dispatch_permit_consumed"
+              : "flowdown_dispatch_permit_required";
+          return {
+            content: [{
+              type: "text",
+              text: JSON.stringify({
+                error,
+                message: `${dispatchVerification.message} No job was created.`,
+              }),
+            }],
+          };
+        }
+
+        verifiedWorkflow = {
+          kind: "flowdown-compile",
+          flowPath: resolvedFlowPath,
+          workspaceId: canonicalWorkspaceId || undefined,
+          operatorPreflight: {
+            version: 1,
+            sourceHash: verification.current.sourceHash,
+            reviewHash: verification.current.reviewHash,
+            token: verification.current.token!, // secret-scan-ok: carries a verified admission nonce.
+          },
+          readiness: verifiedReadiness,
+          dispatchPermit: dispatchVerification.permit,
+          verification: {
+            version: 1,
+            verifiedAt: new Date().toISOString(),
+            sourceHash: verification.current.sourceHash,
+            reviewHash: verification.current.reviewHash,
+            capabilityReportDigest: dispatchVerification.permit.capabilityReportDigest,
+            externalIngress: ingressProfile.external,
+            readinessRequired: ingressProfile.readinessRequired,
+            readinessReportId: verifiedReadiness?.reportId ?? null,
+            ingressContractDigest: verifiedReadiness?.ingressContractDigest ?? null,
+            flowPath: resolvedFlowPath,
+            workspaceId: canonicalWorkspaceId,
+            complexity,
+          },
         };
       }
 
@@ -402,6 +616,7 @@ export function createJobCreateTool(
             maxPingPongTurns: input.config?.maxPingPongTurns,
             requirePlanning: input.config?.requirePlanning ?? false,
             sandbox: input.config?.sandbox?.enabled ? input.config.sandbox : undefined,
+            workflow: verifiedWorkflow,
           },
         },
         runs: [],
@@ -411,7 +626,45 @@ export function createJobCreateTool(
         planUpdatedAt: undefined,
       };
 
-      await saveJob(job);
+      if (verifiedWorkflow) {
+        let consumption: ReturnType<typeof consumeIssuedFlowdownJobDispatchPermit>;
+        try {
+          consumption = consumeIssuedFlowdownJobDispatchPermit({
+            token: verifiedWorkflow.dispatchPermit.token, // secret-scan-ok: consumes a verified admission nonce.
+            jobId: id,
+            persistJob: () => persistJobRecord(job),
+          });
+        } catch {
+          return {
+            content: [{
+              type: "text",
+              text: JSON.stringify({
+                error: "flowdown_job_persistence_failed",
+                message: "The Flowdown job could not be persisted. Its dispatch permit was not consumed, so the same reviewed request can be retried.",
+              }),
+            }],
+          };
+        }
+        if (!consumption.ok) {
+          const error = consumption.reason === "dispatch_permit_consumed"
+            ? "flowdown_dispatch_permit_consumed"
+            : consumption.reason === "dispatch_permit_expired"
+              ? "flowdown_dispatch_permit_expired"
+              : "flowdown_dispatch_permit_not_issued";
+          return {
+            content: [{
+              type: "text",
+              text: JSON.stringify({
+                error,
+                message: `${consumption.message} Re-run flowdown_check_capabilities in the build chat. No job was created.`,
+              }),
+            }],
+          };
+        }
+        publishJobSaved(job.id);
+      } else {
+        await saveJob(job);
+      }
       linkEntity("job", id, projectIds);
 
       if (!autoRun) {
@@ -470,6 +723,7 @@ export function createJobCreateTool(
           agentId: job.team.coordinator.agentId,
           sessionKey: runSessionKey,
           label: job.title,
+          ...(verifiedWorkflow ? { routeRole: "reasoning" } : {}),
           cleanup: "keep",
           expectsCompletionMessage: false,
           suppressCompletionAnnounce: true,

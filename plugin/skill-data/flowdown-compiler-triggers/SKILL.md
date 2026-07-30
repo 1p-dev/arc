@@ -1,6 +1,6 @@
 ---
 name: flowdown-compiler-triggers
-description: Choose and register secure external-service triggers for Flowdown. Load when a flow uses webhooks, polling or another authenticated event source.
+description: Choose and register secure external-service triggers for Flowdown. Load when a flow uses a generic named webhook, provider-backed webhook, polling, or another authenticated event source.
 color: indigo
 emoji: "🪝"
 disable-model-invocation: true
@@ -11,37 +11,68 @@ metadata:
 
 # External-service triggers
 
-Prefer webhooks when the service supports them. Use the gateway-managed
-webhook endpoint so signature, CIDR, replay and rate-limit checks remain
-outside generated code. Use polling only when webhooks are unavailable or
-the operator chooses it for a recorded reason.
+Prefer webhooks when the service supports them. Use polling only when webhooks are unavailable or the operator chooses it for a recorded reason.
 
-Authenticated setup commands use `easy-vault` with literal `vault:{item-id}` references. Providers and generated artefacts receive only a `credentialBindings` name and expiry, then use `rt.credentials`. Never put a credential, broker capability, raw credential environment variable or credential file in generated code, notes, logs or emitted events.
+The gateway owns authentication, replay protection, rate limits and request-size limits. Generated code receives only a validated event and uses `rt.credentials` for later provider calls. Never put a signing secret, broker capability, raw credential environment variable or credential file in generated code, notes, logs or emitted events.
 
-For programmatic registration:
+## Choose the real ingress boundary
 
-- Query the service before creating anything and update an existing matching
-  endpoint when possible.
-- Zendesk needs both a webhook and event-routing triggers.
-- Stripe uses `/v1/webhook_endpoints`.
-- GitHub uses `/repos/:owner/:repo/hooks`.
-- Record returned registration IDs and cleanup instructions in
-  `compilation-notes.md`. Store any returned signing secret through secure
-  capture, never in the notes.
+There are two distinct webhook paths. Do not describe one as proving guarantees owned by the other.
 
-If registration cannot be automated, give the operator the endpoint and event
-choices, then wait for confirmation. Compilation is incomplete until the
-external service is registered or polling has an explicit reason.
+### Generic named webhook
 
-Record this compact block:
+The generic `/webhooks/:name` route can enforce only:
+
+- the exact single-segment webhook name;
+- path capability or gateway-managed HMAC authentication;
+- the route's body, content-type and request limits.
+
+It cannot establish a trusted provider identity or provider event type from arbitrary request JSON or headers. Its Flowdown subscription therefore has no `providerId`, uses exact name matching and exposes only wildcard external event scope. Its readiness contract uses:
+
+```jsonc
+{
+  "id": "named-webhook",
+  "kind": "webhook",
+  "name": "<exact route name>",
+  "expectedEventTypes": ["*"],
+  "requireAuth": "hmac"
+}
+```
+
+`requireAuth` is `hmac` when a valid gateway vault reference backs signature verification, otherwise `path` for a path-capability route. Generic named-webhook activation does not support bearer authentication. If the flow needs to interpret a payload field such as `X-GitHub-Event`, validate it as untrusted business input inside the artifact; do not call it provider-certified scope.
+
+### Provider-backed webhook
+
+Use a provider runtime or adapter when activation must certify an exact provider identity and event set. Its subscription carries an exact non-wildcard `providerId` and exact non-wildcard provider event types, and the trusted runtime enforces those values before dispatch. The readiness contract repeats the same provider ID and event set.
+
+A generic route with `providerId`, or a provider/event-scoped subscription that is reachable only through the generic route, fails activation and is ignored at dispatch even if an older row is already active. Move it to the provider-backed runtime or narrow it honestly to the generic contract.
+
+Repository, organisation, tenant and installation access remain provider-registration policy. Record the narrow non-secret scope and stable registration ID; if the gateway cannot verify that scope, readiness stays `unknown` rather than guessing.
+
+## Registration
+
+Query the service before creating anything and update an existing matching endpoint when possible. Common APIs include Zendesk webhooks plus event-routing triggers, Stripe `/v1/webhook_endpoints`, and GitHub `/repos/:owner/:repo/hooks`.
+
+If registration cannot be automated, give the operator the endpoint and exact event choices, then wait for confirmation in build chat. Prebuild may proceed only under the disabled-trigger contract defined by `flowdown-compiler-preflight`; activation remains blocked until the registration and authentication checks pass.
+
+Record returned registration IDs and cleanup instructions in `compilation-notes.md`. Store any returned signing secret through secure capture, never in the notes.
 
 ```yaml
 external-webhook-registration:
   service: <service>
-  path: programmatic | manual | polling
-  endpoint-url: <gateway-managed endpoint>
-  events: [<event>]
+  transport: generic-named | provider-runtime | polling
+  endpoint-name: <exact gateway route name or provider subscription name>
+  provider-id: <trusted provider id or null>
+  events: [<exact event or *>]
+  auth: path | hmac | provider-verifier
+  source-scope: <repository, organisation, tenant or installation; no secrets>
   registration-ids: [<id>]
   operator-confirmed-at: <ISO timestamp or null>
   notes: <idempotency or polling reason; no secrets>
 ```
+
+## Readiness and diagnostics
+
+Pass the exact webhook contract to `flowdown_check_readiness` during the operator-chat prebuild and again for post-build activation as directed by `flowdown-compiler-preflight`. An accepted artifact, a capability flag and a synthetic local POST each prove only part of the route.
+
+When delivery is missing, inspect bounded gateway evidence before considering a wider fault: external registration response, route/auth rejection, named-route observation, provider-runtime dispatch, trigger match and attributed run. Until evidence identifies the precise mechanism, say it *might* be a platform issue. Once known, name that mechanism; never state the generic platform-issue label as fact.

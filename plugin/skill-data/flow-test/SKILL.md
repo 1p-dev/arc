@@ -35,7 +35,6 @@ All in `flows/<flow>/`:
 | File | What it is |
 |---|---|
 | `FLOW.md` | the readable source |
-| `plan.md` | Coverage Contract + the compiler's Scenarios (the cases the build already covers) |
 | `scenarios.test.mjs` | the RUNNABLE behavioural tests — `ScenarioRunner` from `flowdown-runtime/scenario-runner` |
 | `bindings.json` / `bindings.smoke.json` | runtime config / the grounded test fixtures the scenarios load |
 | `REVIEW.md` | the operator's AUTHORITATIVE corrections — the compiler honours these over FLOW.md |
@@ -56,7 +55,7 @@ without really sending. That is the "grounded, with side-effect assertions" bar.
 ## The loop
 
 1. **Resume or start.** Read `TESTING.md` if it exists and continue from the open
-   item. Otherwise create it and seed it from `plan.md`'s Scenarios plus the user's
+   item. Otherwise create it and seed it from the existing scenarios plus the user's
    real cases (ask: "Give me a real example or two of what this flow will handle").
 2. **Run one real case, grounded — through the scenario runner.** The grounded way
    to run a case is to encode it as a scenario in `scenarios.test.mjs` and run the

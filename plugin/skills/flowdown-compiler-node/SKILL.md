@@ -1,342 +1,149 @@
 ---
 name: flowdown-compiler-node
-description: "Compile a Flowdown FLOW.md (or PROVIDER.md) into a Node.js artifact (artifact.mjs) that runs under Flow Runtime v4 — trigger + resume invocations, ask_human/ask_agent/ask_flow, in-process smoke tape, then call flow_build. Loaded by the flowdown-compiler agent when the target kind is `node` (the default). This file is the ROUTER — start here, then load the focused sub-skills you need (preflight, artifact, config, logging, credentials, triggers, contacts, providers)."
+description: Compile a Flowdown FLOW.md into a Node artifact, test it, run deterministic preflight, and submit every acceptance case through `flow_build`. This is the single authoritative Node worker lifecycle. It writes the compact plan itself for simple flows and consumes the reasoning worker's plan for complex flows, loading domain skills only when needed.
 color: indigo
 emoji: "🏗️"
-vibe: Writes plain Node mini-apps from readable Flowdown specs — exit-and-resume on rt.await, schema-validated mediator replies, smoke-tested via tape replay.
+vibe: One context owns the code, tests, build and evidence.
 ---
 
-# Flowdown Compiler — Node worker procedure (router)
+# Flowdown Node compiler
 
-This is the Node.js flavour of the worker procedure. The
-flowdown-compiler agent loads it when the flow's compile target is
-`node` (today's default and only kind). Future per-kind siblings
-(e.g. `flowdown-compiler-python`, `flowdown-compiler-noderedish`)
-will own the same role for other languages / frameworks.
+You are the coding worker. Write and verify the artifact yourself. `claw-code` may help draft a difficult module, but it does not own a separate workflow and never owns the `flow_build` hand-off.
 
-Framing in `flowdown-compiler-system`. Surface reference (runtime
-verbs, smoke contract, exit codes) in `flowdown-tools`. This skill is
-the **router**: it tells you what to load based on what the flow
-needs. The detail lives in the focused sub-skills listed below.
+For a correction to an accepted artifact, use `flowdown-revise`. This skill is for a fresh structural compile.
 
-## What you'll find when you start
+## Inputs
 
-You're spawned as a worker by the compile coordinator. Your incoming
-context:
+The coordinator brief supplies:
 
-- A **task brief** in the worker's job context naming the flow + the
-  absolute path to its `FLOW.md`.
-- A **`plan.md`** in the job workspace, written by a dedicated
-  plan agent (using the `flowdown-compile-plan` skill, which loads
-  `flowdown-compiler-architect` for the discover-then-spec
-  pattern). Contains: which template to start from, the config
-  inventory the artifact needs to expose, the schema per `ask_*`,
-  the smoke tape payloads, the entry-point input schema (if
-  direct-callable), any flow-specific gotchas, and a Learnings
-  section. May link to sub-documents under `plan-details/` for
-  large sections. Read it first; it contains the design decisions
-  you'd otherwise re-derive in a shallower context.
-- A **flow source dir** at `<workspace>/flows/<name>/` containing the
-  `FLOW.md` and (often) prior `compilation-notes.md`,
-  `bindings.json`, `bindings.smoke.json` from earlier compiles.
+- `mode: simple` or `mode: complex`;
+- workspace ID, flow name and absolute `FLOW.md` path;
+- job `basePath` and the single `<basePath>/plan.md` path;
+- resolved runtime catalogue and reference paths from `flowdown_check_capabilities`;
+- the server-verified operator, capability and prebuild readiness snapshot, plus whether triggers must remain disabled.
 
-> Correcting an ALREADY-BUILT flow rather than compiling fresh? That's a revise, not
-> a from-scratch build — use the separate `flowdown-revise` skill (edit the existing
-> artifact in place, one worker, no coordinator). This skill is the from-scratch build.
+Load `job-worker` first and follow its lifecycle. Never rediscover a known path with `find /` or a whole-filesystem scan.
 
-## Your job: write the artifact (default), then verify
+## 1. Establish the compile context
 
-**DEFAULT (fresh compile): write the artifact yourself, per the `flowdown-compile-direct`
-skill** — copy the closest reference flow, adapt it in chunks with
-`edit`, run the tests, register with `flow_build`, then E2E. Load
-`flowdown-compile-direct` and follow it; the rest of this skill (sub-skills,
-verify, flow_build, references) supports that path.
+Read `FLOW.md` and sibling `REVIEW.md` when present.
 
-Why not claw-code: claw produces correct code but its process-exit →
-`flow_build` handoff is unreliable — it hangs alive without exiting, so the
-build never registers (observed 3/3). It is now an OPTIONAL drafting helper
-(see "Drive claw-code" below), never the critical path. The risk the old
-claw-first design guarded against — the worker pattern-matching to old
-examples instead of the v5 primitives — is now held off by copying the
-reference flow verbatim first and by the `flow_build` gates, not by
-isolating code-writing in claw.
+- `mode: complex`: read `<basePath>/plan.md`, require `status: ready`, and verify its source hash against the current `FLOW.md`.
+- `mode: simple`: load `flowdown-compile-plan`, write the same five-section `<basePath>/plan.md` in this context, read it back, then continue. Do not spawn a planner.
 
-The lifecycle:
+A missing, stale or `blocked_on_operator` plan stops the task. Return the exact blocker; do not invent a replacement decision.
 
-1. **Read `plan.md`** (BLOCKING — see Step 0 below). It is the spec.
-2. **Prepare the workspace.** Confirm `plan.md` + `FLOW.md` are on disk.
-   Resolve the absolute paths to the things claw-code must read:
-   - the catalogue: `<runtime>/lib/CATALOGUE.md`
-   - the reference flow: `<runtime>/lib/examples/approval-request/`
-     (every file — it is the shape to copy)
-   - the primitive sources claw-code will use (per the plan's `## Primitives`)
-   Find `<runtime>` with `find / -path '*/flowdown/runtime/js/lib/CATALOGUE.md' 2>/dev/null | head -1` and save it to NOTES.md.
-3. **Drive claw-code** (see "Drive claw-code" below). Hand it the plan as
-   the spec + an explicit read-list. It writes `artifact.mjs`,
-   `business-logic.mjs` (+ any IO module), `business-logic.test.mjs`,
-   `scenarios.test.mjs`, `manifest.json`, and the `bindings.*` files —
-   then runs the unit tests + scenarios itself and iterates until green.
-4. **Verify** (see "Verify the result"). Independently check: the artifact
-   imports the primitives, `node business-logic.test.mjs` passes,
-   `node scenarios.test.mjs` passes, and a quick smoke runs clean.
-5. **Iterate.** If verification fails, drive claw-code again with the
-   SPECIFIC failure as feedback. Go back and forth until it's right.
-   Don't take over and hand-write the fix.
-6. **`flow_build`** once verification is green. The server re-runs the
-   same gates (coverage, reachability, primitive-usage, scenarios,
-   smoke) and rejects if any fail.
-7. **`task_complete`** with evidence (test output, build id).
+## 2. Load only relevant detail
 
-## Drive claw-code
+Always load:
 
-Drive claw through the **`claw-code` skill — its Pattern 2
-(`teammate` + `cli_mirror`)** for this minutes-long run. That skill
-owns *how* to invoke claw (the `OPENAI_*` env vars, `--model openai/proxy`,
-`--dangerously-skip-permissions`, live streaming, and the explicit teammate
-result). Don't restate any of that here — load it and follow it.
+- `flowdown-compiler-artifact` for the runtime, manifest and acceptance contract;
+- `flowdown-compiler-preflight` for deterministic build and activation gates.
 
-What's compile-specific is the **prompt** and the **read-list**. `claw`
-cannot load Easy skills; it only reads files you point it at, in a
-fresh context, so the read-list IS its entire knowledge:
+Load other skills only when the source or plan selects the concern:
 
-- `<basePath>/plan.md` — the spec; implement exactly this (the plan already folds
-  in any `REVIEW.md` amendments — see below)
-- `<runtime>/lib/CATALOGUE.md` — primitive index + shape→reference table
-- every file under the closest `<runtime>/lib/examples/<ref>/` — the shape to copy
-- `FLOW.md` — the source
-- `REVIEW.md` (if present) — the operator's AUTHORITATIVE amendments + corrections
-  from prior testing. Where it conflicts with FLOW.md, REVIEW.md wins. The plan
-  should already reflect it; honour it if you read the source directly. See
-  `planning/flow-review/`.
-
-Easy attaches the authoritative sender route as typed metadata outside `message`. Never embed a callback or return session key in the coder brief. When finished, the coder sends its result to the incoming typed `fromSessionKey` and may copy the incoming `replyId` into cosmetic `replyTo`.
-
-Resolve `<runtime>` once: `find / -path '*/flowdown/runtime/js/lib/CATALOGUE.md' 2>/dev/null | head -1`. Hand claw this prompt, wrapped in the claw-code Pattern 2 invocation:
-
-```
-teammate {
-  action: "start",
-  agentId: "coder",
-  message: "Run claw via the claw-code Pattern 2 cli_mirror invocation (it owns the env vars, --model openai/proxy, --dangerously-skip-permissions, --output-format json), cd'd into <flow-dir>, with this prompt:\n\n'Read these files first, in order: <basePath>/plan.md (the spec — implement exactly this), <runtime>/lib/CATALOGUE.md, every file under <runtime>/lib/examples/approval-request/ (the reference shape to copy), and FLOW.md. Then write a v5 Flowdown artifact as SEPARATE files, mirroring the reference layout — NOT one monolithic file, and do NOT collapse artifact.mjs into a thin shim that re-exports one big module: artifact.mjs (orchestration / wake-loop ONLY — the dispatch and primitive wiring live here directly), business-logic.mjs (pure rules — validation, formatting, decisions), a dedicated module per external IO surface (e.g. accounting-api.mjs / tickets-api.mjs / email-io is NOT allowed — use HumanConversation for email), business-logic.test.mjs (unit tests for the pure rules), and scenarios.test.mjs (drive the artifact through the primitives test hooks — ScenarioRunner from flowdown-runtime/scenario-runner, or AgentConversation.__test.feed + resetConversationTestState directly). Import primitives as bare specifiers (flowdown-runtime/inbound, /conversation, /state, /fanout). Route inbound via normaliseInbound + an AgentConversation router — never regex on text. Then run node business-logic.test.mjs AND node scenarios.test.mjs; fix and re-run until BOTH pass with zero failures. IMPORTANT: the bash tool timeout is in MILLISECONDS — for node test runs omit the timeout (it then runs unbounded) or pass at least 120000; NEVER pass a small number like 10 or 30 (that means 10ms/30ms and the command is killed instantly, which makes you loop and hang). Once both test files report zero failures, you are done — exit; do not keep re-running.'\n\nReport the claw exit status, files changed, and final test output. One run only — do not loop."
-}
-```
-
-`teammate` returns a canonical `sessionKey` and cosmetic `replyId` immediately.
-When the coder explicitly sends its result back, move to Verify. Do not infer
-completion from its final assistant text.
-
-Plan's `## Primitives` and `## Scenarios` sections tell claw-code which
-primitives and which behavioural cases to implement — they're in
-`plan.md`, which claw-code reads.
-
-## Verify the result
-
-After claw-code returns, independently verify (don't trust its self-report):
-
-```
-exec {
-  command: "cd <flow-dir> && echo '--- imports ---' && grep -nE 'flowdown-runtime/(inbound|conversation|state|fanout)' artifact.mjs && echo '--- unit ---' && node business-logic.test.mjs && echo '--- scenarios ---' && node scenarios.test.mjs",
-  pty: false,
-  yieldMs: 60000
-}
-```
-
-Pass criteria: artifact imports the primitives, both test files exit 0.
-If anything fails, capture the exact error and drive claw-code again with
-it. Budget: keep iterating until green (the back-and-forth is the point).
-
-## Then call flow_build
-
-`flow_build` is **fire-once-per-verified-artifact**, the ONLY tool call
-in its turn (never parallel with reads/execs — the parallel-emit misfire
-puts placeholder args in flow_build and pollutes `flow_builds`). The
-server re-runs every gate: coverage contract, reachability,
-primitive-usage, `scenarios.test.mjs`, then smoke. Built = saved +
-triggers registered. Rejected = read the error, drive claw-code to fix,
-re-verify, call `flow_build` again.
-
-Before the call, read your args back: `artifact.command === "node"`?
-`workspaceId` a real UUID? `flowPath` absolute under the real flow dir?
-`smokeRuns`/`smokeTape` populated? Any "no" → you're about to misfire.
-
-## Trigger rows: don't touch — they auto-sync
-
-Accepting a new `flow_build` for the same workspace+flow deletes
-stale `flow_trigger_state` rows and inserts the new manifest's rows
-in one step. You do NOT need a pre-compile cleanup pass and you do
-NOT need to call `flow_triggers_*` tools from here — the
-delete-then-insert sweep inside `registerFlowTriggerStatesForFlow`
-makes manual cleanup redundant.
-
-## Step 0 (BLOCKING): read `plan.md` before anything else
-
-Your spawn prompt names the absolute path to `plan.md`
-(`<basePath>/plan.md`). Read it from disk RIGHT NOW, before you load
-any sub-skill, before you read the FLOW.md, before you touch the
-workspace. The coordinator did the design thinking; your job is to
-execute it. Re-deriving in a shallower context than the coordinator
-had is the failure mode this skill exists to prevent.
-
-```text
-workspace_read_file({ workspaceId, basePath, path: "plan.md" })
-```
-
-**If the file is missing, empty, or only contains section headings
-with no body** — stop. Do not start compiling. The plan agent
-failed (or the coordinator dispatched you without verifying its
-output). Call `task_fail` with reason `"plan.md missing or
-incomplete — the plan agent's output was not verified, see
-flowdown-compile-coordinator § Verify the plan before Spawn 2"`
-and let the coordinator re-spawn the plan agent. Don't guess
-your way through.
-
-Also follow any links to sub-documents under `plan-details/` (the
-plan agent may have split large sections out). Read those too;
-they're part of the plan.
-
-After reading, keep `plan.md` open in your context (re-reference as
-you go); every design decision the worker would otherwise make on
-its own is sitting there as a written answer.
-
-## Sub-skills — load only what you need to verify / decide
-
-You do NOT write the artifact, so you do NOT need `flowdown-compiler-artifact`
-to write code. Load a sub-skill only when YOU need it to VERIFY claw's output
-or to make a decision the plan left open.
-
-Load relevant ones in ONE call when verification or a decision needs them:
-
-```text
-skills_load({names: [
-  "flowdown-compiler-preflight",
-  "flowdown-compiler-artifact",
-  "flowdown-compiler-config",
-  "flowdown-compiler-logging",
-  // plus any conditional ones from the table below
-]})
-```
-
-**Always load** (every flow compile):
-
-| Sub-skill | Why every compile needs it |
+| Concern | Skill |
 |---|---|
-| `flowdown-compiler-preflight` | The 4 mandatory gates before `flow_build` (static script scan, credential assignment and binding readiness, forbidden secret-projection scan, real-helper dry-run). Smoke alone doesn't catch this class of failure. |
-| `flowdown-compiler-artifact` | Manifest contract (incl. `entryPoint` for direct-callable flows), smoke tape responsibilities, `flow_build` call shape, worker-context anti-patterns, runtime contract (three-way `rt.reason` branch — `trigger` / `resume` / `direct` — `main()` shape, smoke guards, long-loop patterns), shared helpers (`validateEntryPointInput`, `sanitiseAgentText`, ...), gotchas. |
-| `flowdown-compiler-config` | What goes in `defaultConfig` (everything operator-tunable), what stays in code (control flow, schemas), per-call entry-point args (NOT config), what NEVER goes in config (secrets), files the compiler emits, durable state. |
-| `flowdown-compiler-logging` | Required log points, helper-script log relay, operator-tunable `config.logLevel`. Dense logging is mandatory — silent happy-path runs are broken on their own merits. |
+| Operator-tunable defaults or several config fields | `flowdown-compiler-config` |
+| Long loop, helper process, batch or detailed observability | `flowdown-compiler-logging` |
+| External authenticated action or `RUN SKILL` | `flowdown-compiler-credentials` |
+| Persistent webhook or polling | `flowdown-compiler-triggers` |
+| Email inbound or outbound | `flowdown-compiler-email-channel` |
+| Operator, named person or contact list | `flowdown-compiler-contacts` |
+| Provider source or channel-specific contract | `flowdown-compiler-providers` |
 
-**Load conditionally** based on what's in the FLOW.md:
+Do not load every domain skill as a precaution. If a later concrete check needs one, load that one then.
 
-| Sub-skill | Load when |
-|---|---|
-| `flowdown-compiler-credentials` | The flow needs an external integration or references skills via `**RUN SKILL:**` |
-| `flowdown-compiler-triggers` | The flow connects to an external service (Zendesk, Stripe, GitHub, etc.) — decides webhook vs polling and offers programmatic webhook registration |
-| `flowdown-compiler-email-channel` | The flow triggers on inbound email OR sends email — self-loop guard, allowFrom allowlist, UID cursor (not \\Seen), subject-prefix loop protection, inbound payload shape |
-| `flowdown-compiler-contacts` | The flow talks to people (`**ASK OPERATOR:**`, named-person sends, `channel:operator`, contact ids) — verifies contacts before emitting `target:{kind:"contact"}` |
-| `flowdown-compiler-providers` | Source is a `PROVIDER.md` (different mode entirely) OR the flow targets a specific channel kind (email/telegram/etc. — per-channel reference docs) |
+## 3. Start from the selected reference
 
-## Start from the closest reference flow
+Read the catalogue path and one reference directory from the brief or capability report. The reference must exist and its tests must currently pass. Copy its structure, then adapt it to the plan.
 
-claw-code starts each artifact by copying the closest **v5 reference
-flow** under the runtime's `lib/examples/` directory (the same place as
-`approval-request`). Each reference is complete + tested (artifact +
-business-logic + scenarios + manifest + bindings) and uses the primitives
-correctly. Read `<runtime>/lib/CATALOGUE.md` for the shape→reference table,
-then read the chosen flow's `README.md` + source.
+Keep orchestration in `artifact.mjs`, pure rules in `business-logic.mjs`, each genuine external I/O surface in a focused module, and tests beside them. Use the runtime primitives through bare `flowdown-runtime/*` imports. Do not turn `artifact.mjs` into a shim over one monolithic file.
 
-Resolve the install-local path by filename (works on any install):
+If the reference is not an exact match, preserve its runtime wiring and change the business logic deliberately. Ordinary Node code covers the long tail; there is no need to invent a platform tool for every API.
 
-```bash
-find / -path '*/flowdown/runtime/js/lib/examples/approval-request/README.md' 2>/dev/null | head -1
-```
+## 4. Implement the obligations
 
-| Reference flow | Shape |
-|---|---|
-| `approval-request` | Read a human message → LLM-classify → ask a human to approve → act (external API + webhook-wait). Default for human-facing flows. Covers operator-approval, agent-classify, and customer-conversation shapes. |
-| `batch-report` | Cron/timer → process N items with no human → digest. Also the monitoring-a-feed shape (poll + `useState` diff). |
-| `webhook-triggered` | Persistent webhook trigger — each inbound POST starts a new run. |
-| `sub-flow-compose` (+ `-child`) | Call another flow via `rt.askFlow`, act on its typed result; child is direct-callable. |
-| `race-asks` | Fire a human ask AND an agent ask in parallel, proceed with whichever answers first. Uses the SDK race primitive `flowdown-runtime/race` — `fireRaceAndSuspend(rt, {ref, schema, human, agent})` in the trigger (then `return` plain — NEVER `rt.result` after it) and `resolveRaceWinner(rt)` in the resume (returns `{winner: human\|agent\|timeout\|unknown, payload, ref}`). Do NOT hand-assemble the fire/persist/await/decode — the primitive owns it. |
-| `cli-inspect` | Run whitelisted local CLI tools (allowlist + `execFile`, no shell) and funnel output to an LLM. |
+Implement every business obligation from `plan.md` and `REVIEW.md` with a real effect, not a comment, log line or state flag standing in for an action.
 
-Do not write from scratch — the reference encodes the gotchas. Copy it,
-then adapt the schemas, business-logic, config, and scenarios to THIS
-flow's spec (the plan). The webhook-then-approve one-shot pattern lives
-inside `approval-request` (register + awaitMatch); the persistent-trigger
-variant is `webhook-triggered`.
+Required invariants:
 
-### References are a shortcut, not the boundary
+- handle `trigger`, `resume` and declared `direct` reasons explicitly;
+- normalise inbound channel or webhook payloads before business routing;
+- use schema-validated agent results for programmatic judgement;
+- use contacts and conversation primitives for human delivery;
+- make external effects idempotent or ledger-guarded;
+- honour `FLOWDOWN_DISABLE_EXTERNAL_SIDE_EFFECTS=1` and `FLOWDOWN_DRY_RUN=1` without hiding dependency failures;
+- put changeable non-secret values in bindings and keep secrets behind references;
+- emit concise trigger-entry, material-effect and final-result logs. Load the logging skill for denser loop/helper rules.
 
-If the closest template still doesn't match what the flow needs, write
-the artifact as ordinary Node code. The runtime verb surface (the 12
-verbs in `flowdown-tools`) is the only platform-mediated surface.
-Everything else — Zendesk, Stripe, GitHub, AWS, Notion, GraphQL
-endpoints, arbitrary HTTP APIs — is normal language code:
+For email, use `HumanConversation.send` or `.ask`, always set an intentional subject, and never create an SMTP module or call raw `rt.send` as a channel API.
 
-- `import` a real npm package (e.g. `import { ZendeskClient } from
-  "node-zendesk"`) or `fetch` directly
-- Use the service's opaque broker binding through `rt.credentials`; never read credential files or raw secret environment variables.
-  See `flowdown-compiler-credentials` for the exact manifest and runtime contract.
-- Honour `FLOWDOWN_DISABLE_EXTERNAL_SIDE_EFFECTS=1` by stubbing the
-  real client during smoke
-- Call the service's API and translate to whatever the flow needs
+## 5. Write truthful acceptance cases
 
-There will never be a platform tool for every integration — that's why
-the reference flows cover the common shapes and the pattern above covers
-the long tail. The build chat captured a real sample event during provider
-setup; use that to know the inbound shape, write the artifact, smoke
-it. No probing live services from the compiler.
+Translate every case in plan section 4 to a separate `manifest.smokeRuns[]` entry. Preserve its `input`, initial trigger fixture and reply tape. Split cases that contain more than one initial trigger.
 
-## Compilation notes
+The initial trigger fixture must use the real runtime envelope. A channel fixture includes `payload.message.channel`, `accountId`, `senderId`, `messageType` and the fields used by the artifact. Its manifest subscription uses exact `filter.source`, `filter.channel`, `filter.accountId`, `filter.from` and `filter.messageType` constraints that are a subset of the sealed ingress contract. When the artifact also needs direct fields such as `mediatorSessionKey`, put them in the case input; `flow_build` combines them with the derived trigger envelope.
 
-Always update `compilation-notes.md` for the current source hash BEFORE
-calling `flow.build`. Use the **`flow_compilation_notes`** tool — never
-raw `write` for these files. The tool takes structured input and lays
-the markdown out in the canonical shape; raw `write` lets prose
-paraphrases of the operator's request and invented integrations slip
-in.
+Add an exact schema-valid tape fixture for every agent call the case reaches. `AgentConversation` uses `call_agent:conversation=<id>:step=<step>`. Modern `smokeRuns` fail before provider dispatch when a fixture is absent. Keep human asks as prose `reply` entries so acceptance still exercises the real suspend/resume path; fixture the separate human-reply parser when the ask schema is structured.
 
-```
-flow_compilation_notes({
-  flowName: "<flow>",
-  sourceHash: "<hash you computed>",
-  packages: [{ name: "zod", why: "Validate external response shapes" }, ...],
-  credentials: [{ name: "gmail", why: "Connected Gmail API access through rt.credentials" }],
-  samples: ["sample-events/channel.message.json"],
-  decisions: [
-    "External Gmail calls use rt.credentials, never credential files or raw environment variables",
-    "Filter: subject contains 'test' case-insensitive",
-    "ask_human target: kind:'operator' (resolves via contacts directory)",
-    "Smoke tape: covers approve and decline branches via smokeRuns"
-  ],
-  pitfalls: [
-    { kind: "safe_to_heal", description: "Connected Gmail capability or access does not match the requested operation" },
-    { kind: "warn_operator", description: "Any change that would send mail automatically instead of draft-only" }
-  ],
-})
-```
+Each branch saves an explicit success or failure result. Do not rely on process exit alone: `flow_build` rejects completed `ok:false` and failure codes.
 
-The tool requires `sourceHash`. Everything else is optional but the
-more you fill in, the more useful the notes are next compile. The same
-tool writes `provider-notes.md` when you pass `providerName` + `kind:
-"provider"`.
+## 6. Test locally
 
-Read existing notes before writing. Reuse decisions still valid for
-the current source; replace what's stale. Never put raw secrets in
-notes.
+Run one focused command covering the reference-derived business and scenario tests. Add cases for every material business branch, idempotent duplicate and unhappy result. Fix failures before preflight.
 
-## When something is missing
+The scenario harness proves artifact behaviour, not real provider admission. Do not call a fixture “end to end”.
 
-- Provider not registered or inactive → stop, return the missing
-  provider name to the build chat. Don't fabricate a provider, don't
-  embed listener code in the flow artifact.
-- Sample event not captured → stop, return to the build chat.
-- Credential assignment or broker binding missing → stop, return to the build chat with the service name.
-- Operator-choice gap (which schedule, which addresses, etc.) → stop,
-  return the question to the build chat in plain English.
-- Contacts directory has no primary operator AND the FLOW.md uses
-  generic operator references → stop, return to the build chat. The
-  build chat can use `contacts_manage` with the operator to add
-  themselves before re-trying compile.
+## 7. Run deterministic preflight
 
-The build chat owns operator conversations. The compiler writes code.
+Follow the coding-worker portion of `flowdown-compiler-preflight`:
+
+1. `flowdown_scan_scripts` passes;
+2. connections and credential use are safe and resolvable;
+3. the task carries the current server-verified prebuild snapshot;
+4. every helper dry-run passes.
+
+Do not rerun the operator-chat prebuild check merely to duplicate it. `task_spawn_worker` already revalidated the source, review, capability and readiness snapshot before this task started. If any sealed input must change, stop and return `preflight_incomplete` so build chat can resolve it interactively and issue a new permit. When readiness requires later real proof, keep `triggerState: "disabled"`. Do not widen access or manufacture evidence.
+
+## 8. Record concrete build evidence
+
+Call `flow_compilation_notes` for the current source hash. Record selected packages, stable connection or binding names, sample paths, non-default decisions, readiness report ID and known pitfalls. Never record secrets or raw logs.
+
+Under `notes`, add a concrete `## coverage:` table with one row per plan obligation:
+
+| # | Verb | Required runtime call | Implementation reference | Function name | Confirmed by worker |
+|---|---|---|---|---|---|
+| 1 | Send approved digest | `notify_human` | `artifact.mjs:142` | `sendApprovedDigest` | ☑ |
+
+Every cited file and line must exist, the named function must be reachable from `main`, and the code must perform the stated effect. This is implementation evidence generated after coding, not a placeholder table copied through planning.
+
+## 9. Submit once per verified revision
+
+Call `flow_build` only from this reserved compiler task and only after tests, preflight and notes pass. Read the arguments back before calling:
+
+- real workspace UUID, flow name and absolute flow path;
+- `{command:"node", args:["artifact.mjs"], cwd:<flow directory>}`;
+- manifest trigger subscriptions and all `smokeRuns` unchanged;
+- `triggerState: "disabled"` when activation proof is pending.
+
+Do not parallelise `flow_build` with reads or shell commands. If it rejects, fix the named cause, rerun the affected test and preflight check, then submit the revised artifact.
+
+Treat acceptance as a suite. Confirm every returned run passed; do not report only the first run ID.
+
+An accepted artifact is an immutable server snapshot with an integrity seal. Do not edit its snapshot or assume later source-directory changes alter the accepted build. Any change requires `flowdown-revise`, `flow_patch` where supported, or a new accepted build with a new logical revision.
+
+## 10. Finish with evidence
+
+If external ingress is required, call `flowdown_check_readiness` with `phase:"activation"` and `requireRecentEvidence:false` after the disabled route exists. Return `readyForActivation` to the coordinator; the worker does not enable the route. If the brief includes already-observed natural evidence, a second `requireRecentEvidence:true` report may also return `readyForLive`. Do not send a real external event unless the operator or brief explicitly authorised that test, and never treat `test_fire` as live proof.
+
+Call `task_complete` with:
+
+- source hash and selected reference;
+- focused test results;
+- preflight and readiness report IDs;
+- build ID and all acceptance run IDs;
+- registered trigger count and whether triggers are active or disabled;
+- any real-ingress step still requiring the build chat.
+
+The coordinator verifies these typed results and the job state. It does not re-run the artifact or repeat a prose review of the code.
