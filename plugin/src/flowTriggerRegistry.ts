@@ -3,9 +3,35 @@ import type { SQLInputValue } from "node:sqlite";
 import { getDb } from "./db.js";
 import type { TriggerDeclaration } from "../../flowdown/lib/types.js";
 import { inferTriggerType } from "../../flowdown/lib/triggerInference.js";
-import { computeFlowSourceHash, getLatestSuccessfulFlowBuild } from "./flowBuildRegistry.js";
+import {
+  computeFlowSourceHash,
+  getLatestSuccessfulFlowBuild,
+  type FlowBuild,
+} from "./flowBuildRegistry.js";
 
-export type FlowTriggerRuntimeState = "active" | "draft" | "disabled";
+export type FlowTriggerRuntimeState = "active" | "draft" | "disabled" | "unregistered";
+
+export function flowTriggerRequiresStagedActivation(value: unknown): boolean {
+  if (!isPlainObject(value)) return true;
+  const declaration = isPlainObject(value.declaration) ? value.declaration : value;
+  const typeValue = typeof declaration.type === "string" ? declaration.type : value.type;
+  const type = typeof typeValue === "string" ? typeValue.trim().toLowerCase() : "";
+  const eventType = typeof declaration.eventType === "string"
+    ? declaration.eventType.trim().toLowerCase()
+    : "";
+  const providerName = typeof declaration.providerName === "string"
+    ? declaration.providerName.trim().toLowerCase()
+    : "";
+  if (type === "manual") return false;
+  if (type === "cron" || eventType === "schedule.fired" || providerName.startsWith("cron")) {
+    return false;
+  }
+  return true;
+}
+
+export function defaultFlowTriggerRegistrationState(value: unknown): FlowTriggerRuntimeState {
+  return flowTriggerRequiresStagedActivation(value) ? "disabled" : "active";
+}
 
 export interface FlowTriggerSubscription {
   id: string;
@@ -53,7 +79,7 @@ export function buildFlowTriggerSubscriptions(params: {
   const triggerText = params.triggerText.trim();
   const registeredAt = Math.trunc(params.modifiedAt || Date.now());
   const compiled = subscriptionsFromLatestAcceptedBuild({ ...params, registeredAt });
-  if (compiled.length > 0) return compiled;
+  if (compiled.authoritative) return compiled.subscriptions;
   const declarations = params.declarations ?? [];
   if (declarations.length > 0) {
     return declarations.map((declaration, index) => subscriptionFromDeclaration({
@@ -72,18 +98,40 @@ function subscriptionsFromLatestAcceptedBuild(params: {
   flowName: string;
   flowPath: string;
   registeredAt: number;
-}): FlowTriggerSubscription[] {
+}): { authoritative: boolean; subscriptions: FlowTriggerSubscription[] } {
   const build = getLatestSuccessfulFlowBuild({
     workspaceId: params.workspaceId,
     flowName: params.flowName,
   });
-  if (!build?.artifactAvailable) return [];
-
-  const currentHash = computeFlowSourceHash(params.flowPath);
-  if (build.sourceHash && currentHash && build.sourceHash !== currentHash) return [];
-  if (build.sourceHash && !currentHash) return [];
+  if (!build) return { authoritative: false, subscriptions: [] };
 
   const compileReport = isPlainObject(build.compileReport) ? build.compileReport : {};
+  // An accepted empty array is a complete replacement contract, not absence
+  // of compiler authority. Only legacy rows with no array may fall back to
+  // inferred/source declarations.
+  const authoritative = Array.isArray(compileReport.triggerSubscriptions);
+  if (!authoritative) return { authoritative: false, subscriptions: [] };
+
+  return {
+    authoritative: true,
+    subscriptions: subscriptionsFromAcceptedBuild({ ...params, build }),
+  };
+}
+
+function subscriptionsFromAcceptedBuild(params: {
+  workspaceId: string;
+  flowName: string;
+  flowPath: string;
+  registeredAt: number;
+  build: Pick<FlowBuild, "artifactAvailable" | "compileReport" | "sourceHash">;
+}): FlowTriggerSubscription[] {
+  if (!params.build.artifactAvailable) return [];
+
+  const currentHash = computeFlowSourceHash(params.flowPath);
+  if (params.build.sourceHash && currentHash && params.build.sourceHash !== currentHash) return [];
+  if (params.build.sourceHash && !currentHash) return [];
+
+  const compileReport = isPlainObject(params.build.compileReport) ? params.build.compileReport : {};
   const rawSubscriptions = Array.isArray(compileReport.triggerSubscriptions)
     ? compileReport.triggerSubscriptions
     : [];
@@ -134,14 +182,24 @@ export function registerFlowTriggerStatesForFlow(params: {
   flowName: string;
   flowPath: string;
   state?: FlowTriggerRuntimeState;
+  acceptedBuild?: Pick<FlowBuild, "artifactAvailable" | "compileReport" | "sourceHash">;
 }): FlowTriggerSubscription[] {
-  const subscriptions = buildFlowTriggerSubscriptions({
-    workspaceId: params.workspaceId,
-    flowName: params.flowName,
-    flowPath: params.flowPath,
-    triggerText: "",
-    modifiedAt: Date.now(),
-  });
+  const registeredAt = Date.now();
+  const subscriptions = params.acceptedBuild
+    ? subscriptionsFromAcceptedBuild({
+        workspaceId: params.workspaceId,
+        flowName: params.flowName,
+        flowPath: params.flowPath,
+        registeredAt,
+        build: params.acceptedBuild,
+      })
+    : buildFlowTriggerSubscriptions({
+        workspaceId: params.workspaceId,
+        flowName: params.flowName,
+        flowPath: params.flowPath,
+        triggerText: "",
+        modifiedAt: registeredAt,
+      });
   // Stale-row sweep: delete every existing row for this flow before
   // inserting the new manifest's rows. Without this, a build that
   // removes or renames a trigger leaves orphan rows behind that show
@@ -159,10 +217,24 @@ export function registerFlowTriggerStatesForFlow(params: {
       db.prepare("DELETE FROM flow_trigger_state WHERE id = ?").run(row.id);
     }
   }
-  return subscriptions.map((subscription) => setFlowTriggerState({
-    subscription,
-    state: params.state ?? subscription.state ?? "active",
-  }));
+  return subscriptions.map((subscription) => {
+    const persisted = normaliseState(getFlowTriggerState(subscription.id)?.state);
+    const requiresActivation = flowTriggerRequiresStagedActivation(subscription);
+    return setFlowTriggerState({
+      subscription,
+      // Activation evidence is bound to one exact accepted build. A later
+      // build therefore stages every external declaration disabled, even when
+      // its stable subscription id was active before. Schedules and internal
+      // triggers keep the existing explicit/persisted-state behaviour.
+      state: requiresActivation
+        ? "disabled"
+        : params.state ?? (
+            persisted && persisted !== "unregistered"
+              ? persisted
+              : defaultFlowTriggerRegistrationState(subscription)
+          ),
+    });
+  });
 }
 
 export function recordFlowTriggerFire(params: {
@@ -207,21 +279,49 @@ export function disableFlowTriggers(subscriptions: FlowTriggerSubscription[]): n
   return disabled;
 }
 
-export function deleteFlowTriggerStateForFlow(params: {
+export function unregisterFlowTriggerStatesForFlow(params: {
   workspaceId?: string;
   flowName: string;
+  subscriptions?: FlowTriggerSubscription[];
 }): number {
   const db = getDb();
-  if (params.workspaceId) {
-    const result = db
-      .prepare("DELETE FROM flow_trigger_state WHERE workspaceId = ? AND flowName = ?")
-      .run(params.workspaceId, params.flowName);
-    return Number(result.changes ?? 0);
+  const now = Date.now();
+  const result = params.workspaceId
+    ? db
+      .prepare(
+        "UPDATE flow_trigger_state SET state = 'unregistered', updatedAt = ? " +
+        "WHERE workspaceId = ? AND flowName = ? AND state != 'unregistered'",
+      )
+      .run(now, params.workspaceId, params.flowName)
+    : db
+      .prepare(
+        "UPDATE flow_trigger_state SET state = 'unregistered', updatedAt = ? " +
+        "WHERE flowName = ? AND state != 'unregistered'",
+      )
+      .run(now, params.flowName);
+  let removed = Number(result.changes ?? 0);
+
+  // Older registrations could be hydrated from source/build metadata without
+  // ever receiving a state row. Persist a tombstone for every currently
+  // visible candidate so unregister is durable instead of defaulting back to
+  // active on the next list call.
+  const rows = params.workspaceId
+    ? db
+      .prepare("SELECT id FROM flow_trigger_state WHERE workspaceId = ? AND flowName = ?")
+      .all(params.workspaceId, params.flowName)
+    : db
+      .prepare("SELECT id FROM flow_trigger_state WHERE flowName = ?")
+      .all(params.flowName);
+  const persistedIds = new Set((rows as Array<{ id: string }>).map((row) => row.id));
+  for (const subscription of params.subscriptions ?? []) {
+    if (subscription.flowName !== params.flowName) continue;
+    if (params.workspaceId && subscription.workspaceId !== params.workspaceId) continue;
+    if (persistedIds.has(subscription.id)) continue;
+    setFlowTriggerState({ subscription, state: "unregistered" });
+    persistedIds.add(subscription.id);
+    removed += 1;
   }
-  const result = db
-    .prepare("DELETE FROM flow_trigger_state WHERE flowName = ?")
-    .run(params.flowName);
-  return Number(result.changes ?? 0);
+  return removed;
 }
 
 function subscriptionFromPlainText(params: {
@@ -404,7 +504,9 @@ function upsertFlowTriggerState(row: FlowTriggerStateRow): void {
 }
 
 function normaliseState(value: unknown): FlowTriggerRuntimeState | null {
-  return value === "active" || value === "draft" || value === "disabled" ? value : null;
+  return value === "active" || value === "draft" || value === "disabled" || value === "unregistered"
+    ? value
+    : null;
 }
 
 function makeSubscriptionId(workspaceId: string, flowName: string, flowPath: string, key: string): string {

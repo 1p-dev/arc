@@ -2,12 +2,19 @@ import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import * as nodeFs from "node:fs";
 import * as nodePath from "node:path";
 import * as nodeOs from "node:os";
+import { spawnSync } from "node:child_process";
 import { setDbPathForTests, closeDb, getDb, dataDir } from "../../plugin/src/db.js";
 import {
   createFlowBuild,
   computeFlowSourceHash,
   getLatestSuccessfulFlowBuild,
 } from "../../plugin/src/flowBuildRegistry.js";
+import {
+  buildFlowTriggerSubscriptions,
+  setFlowTriggerState,
+} from "../../plugin/src/flowTriggerRegistry.js";
+import { listFlows } from "../../plugin/src/flowList.js";
+import { fireCompiledTrigger } from "../../plugin/src/flowTriggerRuntime.js";
 import { startExport, type ExportRecord } from "../../plugin/src/backup/export.js";
 import {
   createImportRecord,
@@ -17,8 +24,19 @@ import {
   planImport,
   applyImport,
 } from "../../plugin/src/backup/import.js";
+import {
+  assertPortableFlowSourceRoot,
+  flowArchiveSegment,
+  flowPacker,
+} from "../../plugin/src/backup/pack.js";
+import { flowApplier } from "../../plugin/src/backup/apply.js";
 import { closeEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/database.js";
 import { DEFAULT_PROJECT_ID, bulkMembership, linkEntity } from "../../plugin/src/projects.js";
+import {
+  removeFlowBuildArtifactDirectory,
+  setFlowBuildArtifactRootForTests,
+  stageFlowBuildArtifact,
+} from "../../plugin/src/flowBuildArtifacts.js";
 
 let tmpDir: string;
 let wsDir: string;
@@ -53,6 +71,7 @@ beforeEach(() => {
   nodeFs.writeFileSync(flowPath, FLOW_MD, "utf-8");
   // A sibling file proves the whole flow source dir travels (vendored runtime).
   nodeFs.writeFileSync(nodePath.join(flowDir, "notes.txt"), "side file", "utf-8");
+  setFlowBuildArtifactRootForTests(nodePath.join(tmpDir, "state", "flowdown-builds"));
 });
 
 afterEach(() => {
@@ -60,6 +79,7 @@ afterEach(() => {
   closeEasyDb();
   setDbPathForTests(null);
   setEasyDbPathForTests(null);
+  setFlowBuildArtifactRootForTests(null);
   if (prevWorkspaceBaseEnv === undefined) delete process.env.WORKSPACE_BASE_PATH;
   else process.env.WORKSPACE_BASE_PATH = prevWorkspaceBaseEnv;
   try {
@@ -78,6 +98,10 @@ function seedWorkspace(): void {
   ).run("ws_1", "ws1", "WS One", null, wsDir, now, now);
   linkEntity("workspace", "ws_1", DEFAULT_PROJECT_ID);
   linkEntity("flow", "ws_1::urgent-request-routing", DEFAULT_PROJECT_ID);
+}
+
+function createDirectoryLink(target: string, path: string): void {
+  nodeFs.symlinkSync(target, path, process.platform === "win32" ? "junction" : "dir");
 }
 
 function runExport(): Promise<ExportRecord> {
@@ -106,16 +130,128 @@ function runExport(): Promise<ExportRecord> {
 }
 
 describe("backup export -> import round trip (workspace + flow)", () => {
+  it("refuses a symlinked flow source root", () => {
+    const realFlowDir = nodePath.join(wsDir, "flows", "real-flow");
+    nodeFs.renameSync(flowDir, realFlowDir);
+    createDirectoryLink(realFlowDir, flowDir);
+
+    expect(() => assertPortableFlowSourceRoot(flowDir, wsDir))
+      .toThrow(/flow source root must not be a symbolic link/i);
+  });
+
   it("exports flows + workspace then restores them into a wiped state", async () => {
     seedWorkspace();
+    const acceptance = {
+      status: "passed" as const,
+      runId: "acceptance-run",
+      events: 1,
+      runs: [
+        {
+          status: "passed" as const,
+          runId: "acceptance-run",
+          events: 1,
+          runtimeStatus: "completed",
+          result: {
+            source: "event" as const,
+            ok: true,
+            code: "routed",
+            failureReason: null,
+          },
+          caseIndex: 0,
+          caseName: "urgent inbound",
+          inputSource: "trigger-fixture" as const,
+        },
+      ],
+    };
+    nodeFs.writeFileSync(
+      nodePath.join(flowDir, "flowdown.mjs"),
+      "console.log('accepted-v1');\n",
+      "utf-8",
+    );
+    const executableHelperPath = nodePath.join(flowDir, "accepted-helper.sh");
+    nodeFs.writeFileSync(executableHelperPath, "#!/bin/sh\nexit 0\n", "utf-8");
+    if (process.platform !== "win32") nodeFs.chmodSync(executableHelperPath, 0o755);
+    const runtimeDir = nodePath.join(flowDir, "node_modules", "flowdown-runtime");
+    nodeFs.mkdirSync(runtimeDir, { recursive: true });
+    nodeFs.writeFileSync(
+      nodePath.join(runtimeDir, "flowdown-runtime.mjs"),
+      "export {};\n",
+      "utf-8",
+    );
+    const stagedArtifact = stageFlowBuildArtifact({
+      command: process.execPath,
+      args: ["flowdown.mjs"],
+      cwd: flowDir,
+    }, flowDir);
+    stagedArtifact.createAcceptanceCopy().discard();
+    const acceptedArtifact = stagedArtifact.promote();
+    stagedArtifact.retain();
     const build = createFlowBuild({
       workspaceId: "ws_1",
       flowName: "urgent-request-routing",
       flowPath,
-      artifact: { command: process.execPath, args: ["flowdown.mjs"], cwd: flowDir },
+      artifact: acceptedArtifact,
+      compileReport: {
+        triggerSubscriptions: [
+          { kind: "event", eventType: "channel.message", channel: "email" },
+          { kind: "cron", schedule: "0 * * * *" },
+          { kind: "webhook", path: "/urgent-request" },
+          { kind: "manual" },
+        ],
+      },
+      acceptance,
     });
     const originalSourceHash = computeFlowSourceHash(flowPath);
     expect(build.sourceHash).toBe(originalSourceHash);
+    nodeFs.writeFileSync(
+      nodePath.join(flowDir, "flowdown.mjs"),
+      "console.log('editable-v2');\n",
+      "utf-8",
+    );
+    // Warm the discovery cache before changing lifecycle state. pack() must
+    // still rehydrate declarations and rows at export time.
+    await flowPacker.list("all");
+    const sourceSubscriptions = buildFlowTriggerSubscriptions({
+      workspaceId: "ws_1",
+      flowName: "urgent-request-routing",
+      flowPath,
+      triggerText: "",
+    });
+    expect(sourceSubscriptions).toHaveLength(4);
+    const persistedStates = ["active", "disabled", "unregistered"] as const;
+    const expectedStates = ["disabled", "disabled", "unregistered", "active"] as const;
+    const fireTimestamps = [
+      1_720_000_000_001,
+      1_720_000_000_002,
+      1_720_000_000_003,
+    ];
+    const registeredTimestamps = [
+      1_710_000_000_001,
+      1_710_000_000_002,
+      1_710_000_000_003,
+    ];
+    for (const [index, subscription] of sourceSubscriptions.slice(0, 3).entries()) {
+      setFlowTriggerState({
+        subscription: {
+          ...subscription,
+          fireCount: index + 1,
+          lastFiredAt: fireTimestamps[index],
+          lastRunId: `source-run-${index}`,
+          lastError: `source error ${index}`,
+          registeredAt: registeredTimestamps[index]!,
+        },
+        state: persistedStates[index]!,
+      });
+    }
+    expect(
+      getDb()
+        .prepare(`SELECT id FROM flow_trigger_state WHERE id = ?`)
+        .get(sourceSubscriptions[3]!.id),
+    ).toBeUndefined();
+    const defaultRegisteredAt = Math.trunc(nodeFs.statSync(flowPath).mtimeMs);
+    const sourceSubscriptionIds = sourceSubscriptions.map(
+      (subscription) => subscription.id,
+    );
 
     // --- Export ---
     const rec = await runExport();
@@ -125,6 +261,7 @@ describe("backup export -> import round trip (workspace + flow)", () => {
       .readdirSync(exportDir)
       .filter((f) => f.startsWith("export-") && f.endsWith(".zip"));
     expect(partFiles.length).toBeGreaterThanOrEqual(1);
+    removeFlowBuildArtifactDirectory(acceptedArtifact.cwd!);
 
     // --- Stage an import (mirrors the HTTP upload moving parts into staging) ---
     const imp = createImportRecord("tester");
@@ -136,6 +273,7 @@ describe("backup export -> import round trip (workspace + flow)", () => {
 
     // --- Wipe live state (simulate a clean target instance) ---
     const db = getDb();
+    db.prepare(`DELETE FROM flow_trigger_state`).run();
     db.prepare(`DELETE FROM flow_builds`).run();
     db.prepare(`DELETE FROM workspaces`).run();
     nodeFs.rmSync(wsDir, { recursive: true, force: true });
@@ -157,6 +295,65 @@ describe("backup export -> import round trip (workspace + flow)", () => {
     ) as Record<string, unknown>;
     expect(exportedWorkspace).not.toHaveProperty("localPath");
     expect(JSON.stringify(exportedWorkspace)).not.toContain(wsDir);
+    const exportedFlowPath = nodePath.join(
+      staging,
+      "flows",
+      flowArchiveSegment("ws_1::urgent-request-routing"),
+      "flow.json",
+    );
+    const exportedFlow = JSON.parse(
+      nodeFs.readFileSync(exportedFlowPath, "utf-8"),
+    ) as Record<string, unknown>;
+    const exportedBuildPath = nodePath.join(
+      staging,
+      "flows",
+      flowArchiveSegment("ws_1::urgent-request-routing"),
+      "build.json",
+    );
+    const exportedBuild = JSON.parse(
+      nodeFs.readFileSync(exportedBuildPath, "utf-8"),
+    ) as Record<string, unknown>;
+    const exportedArtifact = JSON.parse(String(exportedBuild.artifact)) as Record<string, unknown>;
+    expect(exportedArtifact.integrityVersion).toBe(2);
+    expect(exportedArtifact.executableFiles).toEqual(
+      process.platform === "win32" ? [] : ["accepted-helper.sh"],
+    );
+    expect(exportedFlow.triggerStates).toEqual([
+      {
+        subscriptionIndex: 0,
+        triggerType: "event",
+        state: "active",
+        fireCount: 1,
+        lastFiredAt: fireTimestamps[0],
+        registeredAt: registeredTimestamps[0],
+      },
+      {
+        subscriptionIndex: 1,
+        triggerType: "cron",
+        state: "disabled",
+        fireCount: 2,
+        lastFiredAt: fireTimestamps[1],
+        registeredAt: registeredTimestamps[1],
+      },
+      {
+        subscriptionIndex: 2,
+        triggerType: "webhook",
+        state: "unregistered",
+        fireCount: 3,
+        lastFiredAt: fireTimestamps[2],
+        registeredAt: registeredTimestamps[2],
+      },
+      {
+        subscriptionIndex: 3,
+        triggerType: "manual",
+        state: "active",
+        fireCount: 0,
+        lastFiredAt: null,
+        registeredAt: defaultRegisteredAt,
+      },
+    ]);
+    expect(JSON.stringify(exportedFlow)).not.toContain("source-run-");
+    expect(JSON.stringify(exportedFlow)).not.toContain("source error");
 
     // --- Apply ---
     const result = await applyImport(imp.id, { perEntity: {}, missingDeps: "abort" });
@@ -187,9 +384,379 @@ describe("backup export -> import round trip (workspace + flow)", () => {
     expect(restoredBuild).not.toBeNull();
     expect(restoredBuild?.sourceHash).toBe(originalSourceHash);
     expect(restoredBuild?.flowPath).toBe(restoredFlowPath);
+    expect(restoredBuild?.acceptance).toEqual(acceptance);
+    expect(restoredBuild?.artifactAvailable).toBe(true);
+    expect(restoredBuild?.artifact.cwd).toMatch(/flowdown-builds[\\/]flow_build_import_/u);
+    expect(restoredBuild?.artifact.executableFiles).toEqual(
+      process.platform === "win32" ? [] : ["accepted-helper.sh"],
+    );
+    expect(
+      nodeFs.readFileSync(nodePath.join(restoredBuild!.artifact.cwd!, "flowdown.mjs"), "utf-8"),
+    ).toContain("accepted-v1");
+    if (process.platform !== "win32") {
+      expect(
+        nodeFs.statSync(
+          nodePath.join(restoredBuild!.artifact.cwd!, "accepted-helper.sh"),
+        ).mode & 0o111,
+      ).toBe(0o111);
+    }
+    expect(nodeFs.readFileSync(nodePath.join(restoredFlowDir, "flowdown.mjs"), "utf-8"))
+      .toContain("editable-v2");
+
+    const restoredProcess = spawnSync(
+      restoredBuild!.artifact.command,
+      restoredBuild!.artifact.args ?? [],
+      {
+        cwd: restoredBuild!.artifact.cwd,
+        encoding: "utf-8",
+        env: {},
+      },
+    );
+    expect(restoredProcess).toMatchObject({
+      status: 0,
+    });
+    expect(restoredProcess.stdout).toContain("accepted-v1");
+    expect(restoredProcess.stdout).not.toContain("editable-v2");
+
+    const localNewer = createFlowBuild({
+      workspaceId: "ws_1",
+      flowName: "urgent-request-routing",
+      flowPath: restoredFlowPath,
+      artifact: restoredBuild!.artifact,
+      acceptance,
+    });
+    const portableBuildPath = nodePath.join(
+      staging,
+      "flows",
+      flowArchiveSegment("ws_1::urgent-request-routing"),
+      "build.json",
+    );
+    const portableBuild = JSON.parse(
+      nodeFs.readFileSync(portableBuildPath, "utf-8"),
+    ) as Record<string, unknown>;
+    portableBuild.acceptedRevision = 999_999;
+    portableBuild.acceptedAt = "2999-01-01T00:00:00.000Z";
+    nodeFs.writeFileSync(portableBuildPath, JSON.stringify(portableBuild), "utf-8");
+    await flowApplier.apply(
+      { id: "ws_1::urgent-request-routing" } as never,
+      { stagingDir: staging, resolution: "overwrite", includeSecrets: false },
+    );
+    const importedAboveHighSourceRevision = getLatestSuccessfulFlowBuild({
+      workspaceId: "ws_1",
+      flowName: "urgent-request-routing",
+    });
+    expect(importedAboveHighSourceRevision?.id).toBe(build.id);
+    expect(importedAboveHighSourceRevision?.acceptedRevision)
+      .toBe((localNewer.acceptedRevision ?? 0) + 1);
+
+    const anotherLocal = createFlowBuild({
+      workspaceId: "ws_1",
+      flowName: "urgent-request-routing",
+      flowPath: restoredFlowPath,
+      artifact: importedAboveHighSourceRevision!.artifact,
+      acceptance,
+    });
+    portableBuild.acceptedRevision = 1;
+    nodeFs.writeFileSync(portableBuildPath, JSON.stringify(portableBuild), "utf-8");
+    await flowApplier.apply(
+      { id: "ws_1::urgent-request-routing" } as never,
+      { stagingDir: staging, resolution: "overwrite", includeSecrets: false },
+    );
+    const importedAboveLowSourceRevision = getLatestSuccessfulFlowBuild({
+      workspaceId: "ws_1",
+      flowName: "urgent-request-routing",
+    });
+    expect(importedAboveLowSourceRevision?.id).toBe(build.id);
+    expect(importedAboveLowSourceRevision?.acceptedRevision)
+      .toBe((anotherLocal.acceptedRevision ?? 0) + 1);
+
+    // Trigger ids include the absolute path, so restore must regenerate them
+    // while carrying across lifecycle state and safe fire metadata.
+    const restoredFlow = (
+      await listFlows({
+        workspaceId: "ws_1",
+        includeUnregisteredTriggers: true,
+      })
+    ).find((flow) => flow.name === "urgent-request-routing");
+    expect(restoredFlow?.triggers.map((trigger) => trigger.state)).toEqual(
+      expectedStates,
+    );
+    expect(restoredFlow?.triggers.map((trigger) => trigger.id)).not.toEqual(
+      sourceSubscriptionIds,
+    );
+    for (const [index, trigger] of restoredFlow!.triggers.entries()) {
+      const row = db
+        .prepare(
+          `SELECT workspaceId, flowName, flowPath, state, fireCount, lastFiredAt,
+                  lastRunId, lastError, registeredAt
+           FROM flow_trigger_state WHERE id = ?`,
+        )
+        .get(trigger.id) as Record<string, unknown> | undefined;
+      expect(row).toEqual({
+        workspaceId: "ws_1",
+        flowName: "urgent-request-routing",
+        flowPath: restoredFlowPath,
+        state: expectedStates[index],
+        fireCount: [1, 2, 3, 0][index],
+        lastFiredAt: [...fireTimestamps, null][index],
+        lastRunId: null,
+        lastError: null,
+        registeredAt: [...registeredTimestamps, defaultRegisteredAt][index],
+      });
+    }
+
+    const operatorVisibleFlow = (await listFlows({ workspaceId: "ws_1" })).find(
+      (flow) => flow.name === "urgent-request-routing",
+    );
+    expect(
+      operatorVisibleFlow?.triggers.map((trigger) => trigger.state),
+    ).toEqual(["disabled", "disabled", "active"]);
+    expect(operatorVisibleFlow?.unregisteredTriggerCount).toBe(1);
+    const unregistered = restoredFlow!.triggers.find(
+      (trigger) => trigger.state === "unregistered",
+    )!;
+    await expect(
+      fireCompiledTrigger({} as never, unregistered, {
+        reason: "backup-roundtrip",
+        payload: {},
+      }),
+    ).resolves.toMatchObject({ ok: false, code: "inactive" });
+
+    const portableStates = exportedFlow.triggerStates as unknown[];
+    const triggerRowsBefore = db
+      .prepare(
+        `SELECT id, state, fireCount, lastFiredAt, registeredAt
+         FROM flow_trigger_state ORDER BY id`,
+      )
+      .all();
+    for (const incomplete of [[], portableStates.slice(0, -1)]) {
+      nodeFs.writeFileSync(
+        exportedFlowPath,
+        JSON.stringify({ ...exportedFlow, triggerStates: incomplete }),
+        "utf-8",
+      );
+      await expect(
+        flowApplier.apply(
+          { id: "ws_1::urgent-request-routing" } as never,
+          { stagingDir: staging, resolution: "overwrite", includeSecrets: false },
+        ),
+      ).rejects.toThrow(/must cover every restored declaration/i);
+      expect(
+        db.prepare(
+          `SELECT id, state, fireCount, lastFiredAt, registeredAt
+           FROM flow_trigger_state ORDER BY id`,
+        ).all(),
+      ).toEqual(triggerRowsBefore);
+    }
+
+    const legacyFlow = { ...exportedFlow };
+    delete legacyFlow.triggerStates;
+    nodeFs.writeFileSync(exportedFlowPath, JSON.stringify(legacyFlow), "utf-8");
+    await expect(
+      flowApplier.apply(
+        { id: "ws_1::urgent-request-routing" } as never,
+        { stagingDir: staging, resolution: "overwrite", includeSecrets: false },
+      ),
+    ).resolves.toBe(true);
+    expect(
+      db.prepare(
+        `SELECT id, state, fireCount, lastFiredAt, registeredAt
+         FROM flow_trigger_state ORDER BY id`,
+      ).all(),
+    ).toEqual(triggerRowsBefore);
+
+    const secondWorkspaceDir = nodePath.join(tmpDir, "second-workspace");
+    const now = new Date().toISOString();
+    db.prepare(
+      `INSERT INTO workspaces (id, slug, name, description, localPath, isDefault, createdAt, updatedAt)
+       VALUES (?, ?, ?, ?, ?, 0, ?, ?)`,
+    ).run("ws_2", "ws2", "WS Two", null, secondWorkspaceDir, now, now);
+    await expect(
+      flowApplier.apply(
+        { id: "ws_1::urgent-request-routing" } as never,
+        {
+          stagingDir: staging,
+          resolution: "overwrite",
+          includeSecrets: false,
+          targetId: "ws_2::urgent-request-routing",
+        },
+      ),
+    ).resolves.toBe(true);
+    const secondBuild = getLatestSuccessfulFlowBuild({
+      workspaceId: "ws_2",
+      flowName: "urgent-request-routing",
+    });
+    expect(secondBuild?.id).not.toBe(restoredBuild?.id);
+    expect(
+      db.prepare(`SELECT workspaceId, flowName FROM flow_builds WHERE id = ?`)
+        .get(restoredBuild!.id),
+    ).toEqual({ workspaceId: "ws_1", flowName: "urgent-request-routing" });
+
+    const buildBeforeRejectedImport = getLatestSuccessfulFlowBuild({
+      workspaceId: "ws_1",
+      flowName: "urgent-request-routing",
+    });
+    const artifactRoot = nodePath.join(tmpDir, "state", "flowdown-builds");
+    const artifactDirsBefore = nodeFs.readdirSync(artifactRoot).sort();
+    const originalPortableBuildText = nodeFs.readFileSync(exportedBuildPath, "utf-8");
+    const rejectPortableArtifact = async (
+      mutate: (artifact: Record<string, unknown>) => void,
+      expectedError: RegExp,
+    ): Promise<void> => {
+      const invalidBuild = JSON.parse(originalPortableBuildText) as Record<string, unknown>;
+      const invalidArtifact = JSON.parse(String(invalidBuild.artifact)) as Record<string, unknown>;
+      mutate(invalidArtifact);
+      invalidBuild.artifact = JSON.stringify(invalidArtifact);
+      nodeFs.writeFileSync(exportedBuildPath, JSON.stringify(invalidBuild), "utf-8");
+      await expect(
+        flowApplier.apply(
+          { id: "ws_1::urgent-request-routing" } as never,
+          { stagingDir: staging, resolution: "overwrite", includeSecrets: false },
+        ),
+      ).rejects.toThrow(expectedError);
+      expect(nodeFs.readdirSync(artifactRoot).sort()).toEqual(artifactDirsBefore);
+      expect(getLatestSuccessfulFlowBuild({
+        workspaceId: "ws_1",
+        flowName: "urgent-request-routing",
+      })).toEqual(buildBeforeRejectedImport);
+    };
+
+    await rejectPortableArtifact((artifact) => delete artifact.command, /artifact\.command is required/i);
+    await rejectPortableArtifact(
+      (artifact) => { artifact.args = ["flowdown.mjs", 42]; },
+      /artifact\.args must be an array of strings/i,
+    );
+    await rejectPortableArtifact(
+      (artifact) => { artifact.cwd = 42; },
+      /artifact\.cwd must be a string/i,
+    );
+    await rejectPortableArtifact(
+      (artifact) => { artifact.env = { API_TOKEN: 42 }; },
+      /artifact\.env must be an object of string values/i,
+    );
+    await rejectPortableArtifact(
+      (artifact) => { artifact.integrityHash = "not-a-sha-256-digest"; },
+      /artifact\.integrityHash must be a SHA-256 digest/i,
+    );
+    await rejectPortableArtifact(
+      (artifact) => { artifact.integrityVersion = 1; },
+      /artifact\.integrityVersion must be 2/i,
+    );
+    await rejectPortableArtifact(
+      (artifact) => { delete artifact.executableFiles; },
+      /executableFiles must be an array/i,
+    );
+    await rejectPortableArtifact(
+      (artifact) => { artifact.executableFiles = ["../escape.sh"]; },
+      /executable path.*canonical/i,
+    );
+
+    nodeFs.writeFileSync(exportedBuildPath, originalPortableBuildText, "utf-8");
+    nodeFs.writeFileSync(
+      nodePath.join(staging, "flows", flowArchiveSegment("ws_1::urgent-request-routing"), "artifact", "flowdown.mjs"),
+      "console.log('tampered-after-preview');\n",
+      "utf-8",
+    );
+    await expect(
+      flowApplier.apply(
+        { id: "ws_1::urgent-request-routing" } as never,
+        { stagingDir: staging, resolution: "overwrite", includeSecrets: false },
+      ),
+    ).rejects.toThrow(/bytes changed after acceptance/i);
+    expect(nodeFs.readdirSync(artifactRoot).sort()).toEqual(artifactDirsBefore);
+    expect(getLatestSuccessfulFlowBuild({
+      workspaceId: "ws_1",
+      flowName: "urgent-request-routing",
+    })?.id).toBe(buildBeforeRejectedImport?.id);
+  });
+
+  it("omits secret-bearing accepted snapshots from no-secrets backups", async () => {
+    seedWorkspace();
+    nodeFs.writeFileSync(
+      nodePath.join(flowDir, "flowdown.mjs"),
+      "console.log('accepted');\n",
+      "utf-8",
+    );
+    nodeFs.writeFileSync(nodePath.join(flowDir, ".env"), "SENSITIVE_VALUE=fixture-only\n", "utf-8");
+    const stagedArtifact = stageFlowBuildArtifact({
+      command: process.execPath,
+      args: ["flowdown.mjs"],
+      cwd: flowDir,
+    }, flowDir);
+    stagedArtifact.createAcceptanceCopy().discard();
+    const acceptedArtifact = stagedArtifact.promote();
+    stagedArtifact.retain();
+    createFlowBuild({
+      workspaceId: "ws_1",
+      flowName: "urgent-request-routing",
+      flowPath,
+      artifact: acceptedArtifact,
+    });
+    const externalSourceDir = nodePath.join(tmpDir, "external-source");
+    nodeFs.mkdirSync(externalSourceDir, { recursive: true });
+    nodeFs.writeFileSync(
+      nodePath.join(externalSourceDir, "innocent-name.txt"),
+      "fixture-only-external-bytes\n",
+      "utf-8",
+    );
+    createDirectoryLink(externalSourceDir, nodePath.join(flowDir, "linked-cache"));
+
+    const rec = await runExport();
+    const exportDir = nodePath.join(dataDir(), "backups", "exports", rec.id);
+    const partFiles = nodeFs
+      .readdirSync(exportDir)
+      .filter((file) => file.startsWith("export-") && file.endsWith(".zip"));
+    const imp = createImportRecord("tester");
+    const staging = importStagingDir(imp.id);
+    for (const file of partFiles) {
+      nodeFs.copyFileSync(nodePath.join(exportDir, file), nodePath.join(staging, file));
+      await onPartUploaded(imp.id, nodePath.join(staging, file), file);
+    }
+
+    getDb().prepare(`DELETE FROM flow_builds`).run();
+    getDb().prepare(`DELETE FROM workspaces`).run();
+    nodeFs.rmSync(wsDir, { recursive: true, force: true });
+    removeFlowBuildArtifactDirectory(acceptedArtifact.cwd!);
+    await previewImport(imp.id);
+
+    const flowBase = nodePath.join(
+      staging,
+      "flows",
+      flowArchiveSegment("ws_1::urgent-request-routing"),
+    );
+    const exportedBuild = JSON.parse(
+      nodeFs.readFileSync(nodePath.join(flowBase, "build.json"), "utf-8"),
+    ) as Record<string, unknown>;
+    expect(exportedBuild.artifactAvailable).toBe(0);
+    expect(nodeFs.existsSync(nodePath.join(flowBase, "artifact"))).toBe(false);
+    expect(nodeFs.existsSync(nodePath.join(flowBase, "source", ".env"))).toBe(false);
+    expect(nodeFs.existsSync(
+      nodePath.join(flowBase, "source", "linked-cache", "innocent-name.txt"),
+    )).toBe(false);
+
+    await expect(
+      applyImport(imp.id, { perEntity: {}, missingDeps: "abort" }),
+    ).resolves.toEqual({ applied: 2, skipped: 0 });
+    const restoredBuild = getLatestSuccessfulFlowBuild({
+      workspaceId: "ws_1",
+      flowName: "urgent-request-routing",
+    });
+    expect(restoredBuild?.artifactAvailable).toBe(false);
+    const restoredWorkspace = getDb()
+      .prepare(`SELECT localPath FROM workspaces WHERE id = ?`)
+      .get("ws_1") as { localPath: string } | undefined;
+    expect(nodeFs.existsSync(nodePath.join(
+      restoredWorkspace!.localPath,
+      "flows",
+      "myflow",
+      ".env",
+    ))).toBe(false);
   });
 
   it("rejects clone resolution and re-validates integrity at apply time", async () => {
+    // A candidate read immediately before creation must not make the following
+    // full export omit the new flow through a process-global cache.
+    await flowPacker.list("all");
     seedWorkspace();
     createFlowBuild({
       workspaceId: "ws_1",

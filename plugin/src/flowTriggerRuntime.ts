@@ -1,15 +1,26 @@
 import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
+import nodePath from "node:path";
 import { computeFlowSourceHash, getLatestSuccessfulFlowBuild } from "./flowBuildRegistry.js";
 import { startArtifactRun } from "./flowArtifactRunner.js";
 import { listFlows } from "./flowList.js";
 import {
-  deleteFlowTriggerStateForFlow,
+  defaultFlowTriggerRegistrationState,
   disableFlowTriggers,
+  flowTriggerRequiresStagedActivation,
+  getFlowTriggerState,
   recordFlowTriggerFire,
   setFlowTriggerState,
+  unregisterFlowTriggerStatesForFlow,
   type FlowTriggerRuntimeState,
   type FlowTriggerSubscription,
 } from "./flowTriggerRegistry.js";
+import {
+  digestFlowdownIngressContract,
+  parseFlowdownIngressContract,
+  type FlowdownIngressExpectation,
+} from "./flowdownIngressContract.js";
+import { verifyIssuedFlowActivationReadinessReport } from "./flowReadinessRegistry.js";
+import { webhookSubscriptionCoveredByIngressExpectation } from "./flowWebhookScope.js";
 import { requestFlowRunHealing } from "./flowRuntimeHealing.js";
 import { releaseConversationLock } from "./flowConversationLocks.js";
 import { publishEvent } from "./runtime/eventBus.js";
@@ -31,7 +42,16 @@ export function registerFlowTriggerGateway(api: OpenClawPluginApi): void {
     const id = requiredString(params.id, "id");
     const state = parseState(params.state);
     const subscription = await requireSubscription(id);
+    assertFlowTriggerActivationReady({
+      subscription,
+      state,
+      readinessReportId: params.readinessReportId,
+      ingress: params.ingress,
+    });
     setFlowTriggerState({ subscription, state });
+    api.logger.info(
+      `[flowdown] trigger_admin action=set_state id=${subscription.id} workspaceId=${subscription.workspaceId} flowName=${subscription.flowName} state=${state}`,
+    );
     return { subscription: { ...subscription, state } };
   }));
 
@@ -63,13 +83,21 @@ export function registerFlowTriggerGateway(api: OpenClawPluginApi): void {
   api.registerGatewayMethod("flowdown.triggers.reregisterFlow", withResponse(async (params) => {
     const workspaceId = requiredString(params.workspaceId, "workspaceId");
     const flowName = requiredString(params.flowName, "flowName");
-    const state = params.state == null ? "active" : parseState(params.state);
-    const flows = await listFlows({ workspaceId });
+    const requestedState = params.state == null ? null : parseState(params.state);
+    if (requestedState === "active") {
+      throw new Error(
+        "reregisterFlow revives declarations inert. Run activation readiness, then use setState to enable a subscription.",
+      );
+    }
+    const flows = await listFlows({ workspaceId, includeUnregisteredTriggers: true });
     const flow = flows.find((entry) => entry.name === flowName);
     const subscriptions = (flow?.triggers ?? []).map((subscription) => setFlowTriggerState({
       subscription,
-      state,
+      state: requestedState ?? defaultFlowTriggerRegistrationState(subscription),
     }));
+    api.logger.info(
+      `[flowdown] trigger_admin action=reregister workspaceId=${workspaceId} flowName=${flowName} registered=${subscriptions.length} state=${requestedState ?? "staged"}`,
+    );
     return {
       flowName,
       registered: subscriptions.length,
@@ -81,9 +109,24 @@ export function registerFlowTriggerGateway(api: OpenClawPluginApi): void {
   api.registerGatewayMethod("flowdown.triggers.unregisterFlow", withResponse(async (params) => {
     const flowName = requiredString(params.flowName, "flowName");
     const workspaceId = typeof params.workspaceId === "string" ? params.workspaceId : undefined;
+    const subscriptions = (await getAllFlowTriggerSubscriptions({ workspaceId }))
+      .filter((subscription) => subscription.flowName === flowName);
+    const removed = unregisterFlowTriggerStatesForFlow({
+      workspaceId,
+      flowName,
+      subscriptions,
+    });
+    const alreadyUnregistered = removed === 0;
+    api.logger.info(
+      `[flowdown] trigger_admin action=unregister workspaceId=${workspaceId ?? "*"} flowName=${flowName} removed=${removed} alreadyUnregistered=${alreadyUnregistered}`,
+    );
     return {
       flowName,
-      removed: deleteFlowTriggerStateForFlow({ workspaceId, flowName }),
+      workspaceId: workspaceId ?? null,
+      removed,
+      alreadyUnregistered,
+      flowRetained: true,
+      reRegister: "Accept a new flow_build or call flowdown.triggers.reregisterFlow explicitly; external ingress is restored disabled until activation readiness passes.",
     };
   }));
 
@@ -136,6 +179,13 @@ function registerFlowChannelMessageHook(api: OpenClawPluginApi): void {
         const total = Number(report.total ?? 0);
         const matched = Number(report.matched ?? 0);
         const fired = Number(report.fired ?? 0);
+        const outcomes = Array.isArray(report.outcomes) ? report.outcomes : [];
+        for (const rawOutcome of outcomes) {
+          if (!isPlainObject(rawOutcome) || rawOutcome.fired !== true) continue;
+          api.logger.info(
+            `[flowdown] natural_ingress reason=message_received channel=${encodeURIComponent(String(message.channel ?? "?"))} accountId=${encodeURIComponent(String(message.accountId ?? ""))} subscription=${encodeURIComponent(String(rawOutcome.subscriptionId ?? "?"))} run=${encodeURIComponent(String(rawOutcome.runId ?? "?"))}`,
+          );
+        }
         if (matched > 0 || fired > 0) {
           api.logger.info(
             `[flowdown] message_received channel=${message.channel ?? "?"} matched=${matched} fired=${fired}`,
@@ -304,7 +354,7 @@ export async function fireCompiledTrigger(
   /** Set on failures that can NEVER succeed until a new build is accepted --
    *  callers with a schedule (the cron ticker) use it to stop re-firing into
    *  the void. Absent on transient/run-time failures. */
-  code?: "no_build" | "artifact_missing";
+  code?: "inactive" | "no_build" | "artifact_missing";
 }> {
   const build = getLatestSuccessfulFlowBuild({
     workspaceId: subscription.workspaceId,
@@ -321,47 +371,90 @@ export async function fireCompiledTrigger(
     return { ok: false, error, code: "artifact_missing", buildId: build.id };
   }
 
-  const currentHash = computeFlowSourceHash(subscription.flowPath);
+  // A caller can hold an active subscription while an accepted build removes
+  // or replaces it. Rehydrate from the current accepted contract before the
+  // durable state check so a deleted state row cannot revive the stale object.
+  const currentSubscription = (await getAllFlowTriggerSubscriptions({
+    workspaceId: subscription.workspaceId,
+  })).find((entry) => (
+    entry.id === subscription.id
+    && entry.flowName === subscription.flowName
+    && entry.flowPath === subscription.flowPath
+  ));
+  if (!currentSubscription) {
+    return {
+      ok: false,
+      error: "Trigger execution was not started because the subscription no longer belongs to the latest accepted build.",
+      code: "inactive",
+      buildId: build.id,
+    };
+  }
+
+  const persistedState = getFlowTriggerState(currentSubscription.id)?.state;
+  const effectiveState = persistedState ?? currentSubscription.state;
+  if (effectiveState !== "active") {
+    return {
+      ok: false,
+      error: `Trigger execution was not started because the subscription is ${effectiveState}.`,
+      code: "inactive",
+      buildId: build.id,
+    };
+  }
+
+  const currentHash = computeFlowSourceHash(currentSubscription.flowPath);
   if (build.sourceHash && currentHash && build.sourceHash !== currentHash) {
     const error = "The flow source has changed since the accepted build. Recompile and accept the latest source before running this trigger.";
-    recordFlowTriggerFire({ subscription, error });
+    recordFlowTriggerFire({ subscription: currentSubscription, error });
     return { ok: false, error, buildId: build.id };
   }
   if (build.sourceHash && !currentHash) {
     const error = "The flow source file could not be read. Trigger execution was not started.";
-    recordFlowTriggerFire({ subscription, error });
+    recordFlowTriggerFire({ subscription: currentSubscription, error });
     return { ok: false, error, buildId: build.id };
   }
 
   try {
+    // Acceptance replaces the complete trigger contract. Recheck the build at
+    // the final execution boundary so membership and artifact stay coherent.
+    const dispatchBuild = getLatestSuccessfulFlowBuild({
+      workspaceId: currentSubscription.workspaceId,
+      flowName: currentSubscription.flowName,
+    });
+    if (!dispatchBuild || dispatchBuild.id !== build.id) {
+      return {
+        ok: false,
+        error: "Trigger execution was not started because the accepted build changed during dispatch. Retry with the current subscription.",
+        buildId: dispatchBuild?.id ?? build.id,
+      };
+    }
     const run = await startArtifactRun({
-      workspaceId: subscription.workspaceId,
-      flowName: subscription.flowName,
+      workspaceId: currentSubscription.workspaceId,
+      flowName: currentSubscription.flowName,
       projectId: params.projectId,
-      flowPath: subscription.flowPath,
-      artifact: build.artifact,
-      shape: build.shape,
+      flowPath: currentSubscription.flowPath,
+      artifact: dispatchBuild.artifact,
+      shape: dispatchBuild.shape,
       input: {
         trigger: {
-          id: subscription.id,
-          type: subscription.type,
+          id: currentSubscription.id,
+          type: currentSubscription.type,
           reason: params.reason,
-          declaration: subscription.declaration,
+          declaration: currentSubscription.declaration,
           ...(params.trigger ?? {}),
         },
         payload: params.payload,
       },
       agentId: params.agentId ?? "main",
-      triggeredBy: { kind: "trigger", ref: subscription.id },
-      buildId: build.id,
-      sourceHash: build.sourceHash,
+      triggeredBy: { kind: "trigger", ref: currentSubscription.id },
+      buildId: dispatchBuild.id,
+      sourceHash: dispatchBuild.sourceHash,
       onRuntimeError: (failure) => requestFlowRunHealing(api, failure),
     });
-    recordFlowTriggerFire({ subscription, runId: run.id });
-    return { ok: true, runId: run.id, buildId: build.id };
+    recordFlowTriggerFire({ subscription: currentSubscription, runId: run.id });
+    return { ok: true, runId: run.id, buildId: dispatchBuild.id };
   } catch (err) {
     const error = err instanceof Error ? err.message : String(err);
-    recordFlowTriggerFire({ subscription, error });
+    recordFlowTriggerFire({ subscription: currentSubscription, error });
     return { ok: false, error, buildId: build.id };
   }
 }
@@ -377,6 +470,160 @@ async function requireSubscription(id: string): Promise<FlowTriggerSubscription>
   return subscription;
 }
 
+export function assertFlowTriggerActivationReady(params: {
+  subscription: FlowTriggerSubscription;
+  state: FlowTriggerRuntimeState;
+  readinessReportId: unknown;
+  ingress: unknown;
+  now?: number;
+}): void {
+  if (
+    params.state !== "active"
+    || !flowTriggerRequiresStagedActivation(params.subscription)
+  ) {
+    return;
+  }
+  if (
+    typeof params.readinessReportId !== "string"
+    || !params.readinessReportId.trim()
+  ) {
+    throw new Error(
+      "activation_readiness_required: external ingress stays disabled until flowdown_check_readiness phase=activation issues a ready report",
+    );
+  }
+
+  const build = getLatestSuccessfulFlowBuild({
+    workspaceId: params.subscription.workspaceId,
+    flowName: params.subscription.flowName,
+  });
+  if (!build || !build.artifactAvailable || !build.sourceHash) {
+    throw new Error(
+      "activation_readiness_stale: the external trigger has no current accepted build with an available artifact",
+    );
+  }
+  const currentSourceHash = computeFlowSourceHash(params.subscription.flowPath);
+  if (
+    !currentSourceHash
+    || build.sourceHash !== currentSourceHash
+    || !samePath(build.flowPath, params.subscription.flowPath)
+  ) {
+    throw new Error(
+      "activation_readiness_stale: the accepted build does not match the trigger's current source and path",
+    );
+  }
+
+  let ingress: FlowdownIngressExpectation[];
+  try {
+    ingress = parseFlowdownIngressContract(params.ingress);
+  } catch (error) {
+    throw new Error(
+      `activation_readiness_contract_invalid: ${(error as Error).message}`,
+    );
+  }
+  if (!ingress.some((expectation) => activationIngressMatchesSubscription(
+    expectation,
+    params.subscription,
+  ))) {
+    throw new Error(
+      "activation_readiness_contract_mismatch: the supplied ingress contract does not cover this trigger subscription",
+    );
+  }
+
+  const verification = verifyIssuedFlowActivationReadinessReport({
+    reportId: params.readinessReportId,
+    sourceHash: currentSourceHash,
+    buildId: build.id,
+    flowPath: params.subscription.flowPath,
+    workspaceId: params.subscription.workspaceId,
+    ingressContractDigest: digestFlowdownIngressContract(ingress),
+    requireFresh: true,
+    now: params.now,
+  });
+  if (!verification.ok) {
+    throw new Error(`${verification.reason}: ${verification.message}`);
+  }
+}
+
+function activationIngressMatchesSubscription(
+  expectation: FlowdownIngressExpectation,
+  subscription: FlowTriggerSubscription,
+): boolean {
+  return flowTriggerSubscriptionCoveredByIngressContract(subscription, expectation);
+}
+
+export function flowTriggerSubscriptionCoveredByIngressContract(
+  subscription: FlowTriggerSubscription,
+  expectation: FlowdownIngressExpectation,
+): boolean {
+  if (expectation.kind === "channel") {
+    const eventType = firstString(subscription.declaration.eventType)?.toLowerCase();
+    const filter = isPlainObject(subscription.declaration.filter)
+      ? subscription.declaration.filter
+      : {};
+    if (eventType !== "channel.message" || firstString(filter.source)?.toLowerCase() !== "channel") {
+      return false;
+    }
+    if (!exactConstraint(filter.channel, expectation.channel, true)) return false;
+    if (!exactConstraint(filter.accountId, expectation.accountId, false)) return false;
+
+    const allowedSenders = stringValues(filter.from);
+    if (allowedSenders.length === 0 || allowedSenders.includes("*")) return false;
+    const expectedSenders = new Set(expectation.senderIds.map(canonicalAddressToken));
+    if (
+      allowedSenders.some((senderId) => !expectedSenders.has(canonicalAddressToken(senderId)))
+    ) {
+      return false;
+    }
+    if (!optionalConstraintIsSubset(
+      firstString(filter.chatId, filter.conversationId),
+      expectation.conversationId,
+      canonicalAddressToken,
+    )) {
+      return false;
+    }
+    return optionalConstraintIsSubset(
+      firstString(filter.messageType),
+      expectation.messageType,
+      (value) => value.toLowerCase(),
+    );
+  }
+
+  return webhookSubscriptionCoveredByIngressExpectation(subscription, expectation);
+}
+
+function stringValues(value: unknown): string[] {
+  return Array.isArray(value)
+    ? value.filter((entry): entry is string => typeof entry === "string" && Boolean(entry.trim()))
+    : [];
+}
+
+function exactConstraint(value: unknown, expected: string, lowerCase: boolean): boolean {
+  const actual = firstString(value);
+  if (!actual || actual === "*") return false;
+  return lowerCase
+    ? actual.toLowerCase() === expected.toLowerCase()
+    : actual === expected;
+}
+
+function optionalConstraintIsSubset(
+  actualValue: string | undefined,
+  expectedValue: string | undefined,
+  normalise: (value: string) => string,
+): boolean {
+  if (actualValue === "*") return false;
+  if (!expectedValue) return true;
+  if (!actualValue) return false;
+  return normalise(actualValue) === normalise(expectedValue);
+}
+
+function samePath(left: string, right: string): boolean {
+  const leftResolved = nodePath.resolve(left);
+  const rightResolved = nodePath.resolve(right);
+  return process.platform === "win32"
+    ? leftResolved.toLowerCase() === rightResolved.toLowerCase()
+    : leftResolved === rightResolved;
+}
+
 // Exported for unit tests (tests/unit/flowdown-channel-jid-match.test.ts).
 // It is otherwise an internal of dispatchChannelEvent.
 export function channelEventMatches(subscription: FlowTriggerSubscription, message: Record<string, unknown>): boolean {
@@ -388,7 +635,7 @@ export function channelEventMatches(subscription: FlowTriggerSubscription, messa
   if (source && source !== "channel") return false;
   const expectedChannel = typeof filter.channel === "string" ? filter.channel : null;
   const expectedAccountId = typeof filter.accountId === "string" ? filter.accountId : null;
-  const expectedChatId = typeof filter.chatId === "string" ? filter.chatId : null;
+  const expectedChatId = firstString(filter.chatId, filter.conversationId) ?? null;
   const expectedType = typeof filter.messageType === "string" ? filter.messageType : null;
   if (expectedChannel && expectedChannel !== "*" && message.channel !== expectedChannel) return false;
   if (expectedAccountId && expectedAccountId !== "*" && message.accountId !== expectedAccountId) return false;

@@ -11,29 +11,31 @@ scenarios + manifest + bindings). Pick by the flow's shape, not keywords:
 | Reference flow | Shape — use when the flow… | Key primitives |
 |---|---|---|
 | `approval-request` | …reads a human message, classifies it, asks a human to approve, then acts (with an external API call + webhook-wait). The default starting point for human-facing flows. | normaliseInbound, AgentConversation (router), HumanConversation, useState, webhook register+await |
+| `message-triage` | …reads one admitted channel message, classifies it, conditionally notifies, and finishes without an ask/resume cycle. The default for service notifications and inbox triage. | normaliseInbound, AgentConversation, HumanConversation.send, useState ledger |
 | `batch-report` | …runs on a cron/timer, processes N items with no human in the loop, sends a digest. (Also the **monitoring-a-feed** shape — poll + `useState` diff; see its README.) | Pipeline, AgentConversation, useState |
 | `webhook-triggered` | …runs once per inbound HTTP POST to a stable URL (persistent webhook trigger). | normaliseWebhook, AgentConversation |
 | `sub-flow-compose` (+ `-child`) | …calls another flow via `rt.askFlow` and acts on its typed result; the child is direct-callable. | AgentConversation, rt.askFlow, validateEntryPointInput (child) |
-| `race-asks` | …fires a human ask AND an agent ask in parallel and proceeds with whichever answers first. | HumanConversation + AgentConversation + awaitMatch any_of |
+| `race-asks` | …fires a human ask AND an agent ask in parallel and proceeds with whichever answers first. | fireRaceAndSuspend, resolveRaceWinner, useState ledger |
 | `cli-inspect` | …runs whitelisted local CLI tools and funnels their output to an LLM. Safety pattern: allowlist + execFile (no shell). | normaliseInbound, AgentConversation, child_process via execFile |
 
 Read the chosen flow's `README.md` first — it maps each file to what it
 teaches. The patterns below (routing, fanout rules, test mode) apply across
 all of them.
 
-Import via the runtime-resolved absolute path, same as the SDK:
+Import through the package's stable bare specifiers:
 
 ```js
-import { HumanConversation, AgentConversation } from "<runtime>/lib/conversation.mjs";
-import { normaliseInbound, normaliseWebhook, matchToConversation } from "<runtime>/lib/inbound.mjs";
-import { useState } from "<runtime>/lib/state.mjs";
-import { Fanout } from "<runtime>/lib/fanout.mjs";
-import { Pipeline } from "<runtime>/lib/pipeline.mjs";
+import { HumanConversation, AgentConversation } from "flowdown-runtime/conversation";
+import { normaliseInbound, normaliseWebhook, matchToConversation } from "flowdown-runtime/inbound";
+import { useState } from "flowdown-runtime/state";
+import { Fanout } from "flowdown-runtime/fanout";
+import { Pipeline } from "flowdown-runtime/pipeline";
+import { fireRaceAndSuspend, resolveRaceWinner } from "flowdown-runtime/race";
 ```
 
-(Resolve `<runtime>` the same way the artifact resolves `flowdown-runtime.mjs` —
-absolute path on the install, e.g.
-`/home/<user>/.openclaw/extensions/team-orchestration/flowdown/runtime/js`.)
+`flow_build` vendors this package beside the accepted artifact. Compiler workers receive the resolved catalogue and examples paths from `flowdown_check_capabilities`; they do not scan the filesystem for them.
+
+Run every advertised reference test with `node lib/test-examples.mjs` from the runtime package root.
 
 ## The primitives
 

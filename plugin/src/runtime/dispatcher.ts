@@ -392,7 +392,13 @@ async function tryCompletePendingAskFromInbound(api: OpenClawPluginApi, event: F
  */
 export async function completeAskWithReply(
   api: OpenClawPluginApi,
-  ask: { correlationId: string; ownerRunId: string; schema?: unknown },
+  ask: {
+    correlationId: string;
+    ownerRunId: string;
+    ownerStep?: string | null;
+    metadata?: unknown;
+    schema?: unknown;
+  },
   replyText: string,
   basePayload: Record<string, unknown> = {},
   source = "internal:reply",
@@ -400,7 +406,18 @@ export async function completeAskWithReply(
   const replyPayload: Record<string, unknown> = { text: replyText, ...basePayload };
   if (replyText && schemaWantsStructuredParse(ask.schema)) {
     try {
-      const parsed = await parseReplyAgainstSchema(api, ask.ownerRunId, ask.schema, replyText);
+      const metadata = isPlainObject(ask.metadata) ? ask.metadata : null;
+      const metadataStep = typeof metadata?.step === "string" ? metadata.step.trim() : "";
+      const ownerStep = typeof ask.ownerStep === "string" && ask.ownerStep.trim()
+        ? ask.ownerStep.trim()
+        : metadataStep || null;
+      const parsed = await parseReplyAgainstSchema(
+        api,
+        ask.ownerRunId,
+        ask.schema,
+        replyText,
+        ownerStep,
+      );
       if (parsed && typeof parsed === "object") {
         for (const [k, v] of Object.entries(parsed)) {
           if (!(k in replyPayload)) replyPayload[k] = v;
@@ -502,7 +519,11 @@ async function parseReplyAgainstSchema(
   ownerRunId: string,
   schema: unknown,
   replyText: string,
+  ownerStep: string | null,
 ): Promise<Record<string, unknown> | null> {
+  const fixtureMarker = ownerStep
+    ? `call_agent:conversation=human-reply:step=${ownerStep}`
+    : null;
   const res = await callAgent(api, {
     runId: ownerRunId,
     prompt:
@@ -512,6 +533,13 @@ async function parseReplyAgainstSchema(
     responseFormat: { type: "json_schema", name: "replyParse", schema: flattenDecisionSchema(schema) },
     timeoutMs: 60_000,
     maxValidationAttempts: 2,
+    metadata: fixtureMarker
+      ? {
+          __rt: { smokeKey: fixtureMarker },
+          conversationId: "human-reply",
+          step: ownerStep,
+        }
+      : null,
   });
   const data = (res as { data?: unknown })?.data ?? res;
   return data && typeof data === "object" ? (data as Record<string, unknown>) : null;

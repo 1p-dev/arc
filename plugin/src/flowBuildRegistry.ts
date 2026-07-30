@@ -6,6 +6,8 @@ import { getDb } from "./db.js";
 import { newId } from "./flowRegistry.js";
 import { DEFAULT_FLOW_SHAPE, type FlowShape } from "../../flowdown/lib/types.js";
 import type { FlowArtifactSpec } from "./flowArtifactRunner.js";
+import type { AcceptanceSmokeResult } from "./runtime/flowBuildAcceptance.js";
+import { removeFlowBuildArtifactDirectory } from "./flowBuildArtifacts.js";
 
 export type FlowBuildStatus = "built" | "failed";
 
@@ -22,10 +24,14 @@ export interface FlowBuild {
   sourceHash: string | null;
   artifact: FlowArtifactSpec;
   compileReport?: unknown;
+  /** Compact evidence from every acceptance case run for this build. */
+  acceptance: AcceptanceSmokeResult | null;
   specHashes: Record<string, string>;
   status: FlowBuildStatus;
   createdAt: string;
   acceptedAt: string | null;
+  /** Monotonic per-flow authority order. Wall-clock acceptedAt is evidence time only. */
+  acceptedRevision: number | null;
   artifactAvailable: boolean;
   cleanedAt: string | null;
   /**
@@ -46,11 +52,16 @@ export interface CreateFlowBuildParams {
   runtimeVersion?: string | null;
   sourceHash?: string | null;
   sourceText?: string;
+  /** Server-captured source hash which must still match at the DB write boundary. */
+  expectedSourceHash?: string;
   artifact: FlowArtifactSpec;
   compileReport?: unknown;
+  acceptance?: AcceptanceSmokeResult | null;
   specHashes?: Record<string, string>;
   status?: FlowBuildStatus;
   acceptedAt?: string | null;
+  /** Internal/import-only override. Normal accepted builds allocate this server-side. */
+  acceptedRevision?: number | null;
   /** Optional: populated from the build's manifest.entryPoint.inputSchema. */
   entryPointInputSchema?: Record<string, unknown> | null;
 }
@@ -107,10 +118,12 @@ function rowToBuild(row: Record<string, unknown>): FlowBuild {
     sourceHash: (row.sourceHash as string) ?? null,
     artifact: JSON.parse((row.artifact as string) || "{}") as FlowArtifactSpec,
     compileReport: row.compileReport ? JSON.parse(row.compileReport as string) : undefined,
+    acceptance: parseAcceptance(row.acceptance),
     specHashes: JSON.parse((row.specHashes as string) || "{}") as Record<string, string>,
     status: row.status as FlowBuildStatus,
     createdAt: row.createdAt as string,
     acceptedAt: (row.acceptedAt as string) ?? null,
+    acceptedRevision: row.acceptedRevision == null ? null : Number(row.acceptedRevision),
     artifactAvailable: row.artifactAvailable == null ? true : Number(row.artifactAvailable) !== 0,
     cleanedAt: (row.cleanedAt as string) ?? null,
     entryPointInputSchema: parseEntryPointSchema(row.entryPointInputSchema),
@@ -127,10 +140,30 @@ function parseEntryPointSchema(value: unknown): Record<string, unknown> | null {
   }
 }
 
+function parseAcceptance(value: unknown): AcceptanceSmokeResult | null {
+  if (value == null || typeof value !== "string" || value.trim() === "") return null;
+  try {
+    const parsed = JSON.parse(value) as unknown;
+    return isPlainObject(parsed) ? parsed as unknown as AcceptanceSmokeResult : null;
+  } catch {
+    return null;
+  }
+}
+
 export function createFlowBuild(params: CreateFlowBuildParams): FlowBuild {
   const artifact = normaliseArtifact(params.artifact);
   const createdAt = nowIso();
   const status = params.status ?? "built";
+  const db = getDb();
+  const onDiskSourceHash = computeFlowSourceHash(params.flowPath);
+  if (params.expectedSourceHash && onDiskSourceHash !== params.expectedSourceHash) {
+    throw new Error(
+      "Flowdown source changed during acceptance. Re-run operator pre-flight and compile the current source.",
+    );
+  }
+  const acceptedRevision = status === "built"
+    ? normaliseAcceptedRevision(params.acceptedRevision) ?? nextAcceptedRevision(db, params.workspaceId, params.flowName)
+    : null;
   const build: FlowBuild = {
     id: `flow_build_${newId()}`,
     workspaceId: requiredString(params.workspaceId, "workspaceId"),
@@ -146,28 +179,29 @@ export function createFlowBuild(params: CreateFlowBuildParams): FlowBuild {
     // silently shows NO triggers in flowdown.triggers.list (the bug the e2e harnesses
     // worked around by switching to flow.runs.start). Prefer the on-disk hash; fall
     // back to the supplied hash / sourceText only when the file can't be read.
-    sourceHash: computeFlowSourceHash(params.flowPath)
+    sourceHash: onDiskSourceHash
       ?? params.sourceHash
       ?? computeFlowSourceHash(params.flowPath, params.sourceText)
       ?? null,
     artifact,
     compileReport: params.compileReport,
+    acceptance: params.acceptance ?? null,
     specHashes: normaliseSpecHashes(params.specHashes),
     status,
     createdAt,
     acceptedAt: params.acceptedAt === undefined ? (status === "built" ? createdAt : null) : params.acceptedAt,
+    acceptedRevision,
     artifactAvailable: true,
     cleanedAt: null,
     entryPointInputSchema: params.entryPointInputSchema ?? null,
   };
 
-  const db = getDb();
   db.prepare(
     `INSERT INTO flow_builds (
       id, workspaceId, flowName, flowPath, shape, runtimeVersion, sourceHash,
-      artifact, compileReport, specHashes, status, createdAt,
-      acceptedAt, artifactAvailable, cleanedAt, entryPointInputSchema
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      artifact, compileReport, acceptance, specHashes, status, createdAt,
+      acceptedAt, acceptedRevision, artifactAvailable, cleanedAt, entryPointInputSchema
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   ).run(
     sql(build.id),
     sql(build.workspaceId),
@@ -178,10 +212,12 @@ export function createFlowBuild(params: CreateFlowBuildParams): FlowBuild {
     sql(build.sourceHash),
     JSON.stringify(build.artifact),
     build.compileReport === undefined ? null : JSON.stringify(build.compileReport),
+    build.acceptance === null ? null : JSON.stringify(build.acceptance),
     JSON.stringify(build.specHashes),
     sql(build.status),
     sql(build.createdAt),
     sql(build.acceptedAt),
+    sql(build.acceptedRevision),
     build.artifactAvailable ? 1 : 0,
     sql(build.cleanedAt),
     build.entryPointInputSchema ? JSON.stringify(build.entryPointInputSchema) : null,
@@ -207,8 +243,7 @@ export function getLatestSuccessfulFlowBuild(params: {
     .prepare(
       `SELECT * FROM flow_builds
        WHERE workspaceId = ? AND flowName = ? AND status = 'built'
-         AND artifactAvailable = 1
-       ORDER BY COALESCE(acceptedAt, createdAt) DESC, createdAt DESC, id DESC
+       ORDER BY COALESCE(acceptedRevision, 0) DESC, createdAt DESC, id DESC
        LIMIT 1`,
     )
     .get(params.workspaceId, params.flowName) as Record<string, unknown> | undefined;
@@ -239,7 +274,7 @@ export function listFlowBuilds(params: ListFlowBuildsParams = {}): FlowBuild[] {
   const offset = Math.max(params.offset ?? 0, 0);
   const db = getDb();
   const rows = db
-    .prepare(`SELECT * FROM flow_builds ${where} ORDER BY COALESCE(acceptedAt, createdAt) DESC, createdAt DESC, id DESC LIMIT ${limit} OFFSET ${offset}`)
+    .prepare(`SELECT * FROM flow_builds ${where} ORDER BY COALESCE(acceptedRevision, 0) DESC, createdAt DESC, id DESC LIMIT ${limit} OFFSET ${offset}`)
     .all(...args) as Record<string, unknown>[];
   return rows.map(rowToBuild);
 }
@@ -254,7 +289,7 @@ export function cleanupFlowBuildArtifacts(params: CleanupFlowBuildArtifactsParam
   const allBuilds = (db
     .prepare(
       `SELECT * FROM flow_builds
-       ORDER BY workspaceId, flowName, COALESCE(acceptedAt, createdAt) DESC, createdAt DESC, id DESC`,
+       ORDER BY workspaceId, flowName, COALESCE(acceptedRevision, 0) DESC, createdAt DESC, id DESC`,
     )
     .all() as Record<string, unknown>[])
     .map(rowToBuild);
@@ -314,7 +349,7 @@ export function cleanupFlowBuildArtifacts(params: CleanupFlowBuildArtifactsParam
     }
 
     if (!params.dryRun) {
-      nodeFs.rmSync(artifactDir, { recursive: true, force: true });
+      removeFlowBuildArtifactDirectory(artifactDir);
       markFlowBuildArtifactCleaned(build.id, now.toISOString());
     }
     result.cleaned.push({
@@ -333,7 +368,7 @@ export function cleanupFlowBuildArtifacts(params: CleanupFlowBuildArtifactsParam
     knownArtifactDirs,
   })) {
     if (!params.dryRun) {
-      nodeFs.rmSync(orphanDir, { recursive: true, force: true });
+      removeFlowBuildArtifactDirectory(orphanDir);
     }
     result.orphanCompileDirsCleaned.push(orphanDir);
   }
@@ -368,6 +403,31 @@ function normaliseSpecHashes(value: unknown): Record<string, string> {
   return out;
 }
 
+function normaliseAcceptedRevision(value: unknown): number | null {
+  if (value == null) return null;
+  if (!Number.isSafeInteger(value) || Number(value) < 1) {
+    throw new Error("acceptedRevision must be a positive integer");
+  }
+  return Number(value);
+}
+
+function nextAcceptedRevision(
+  db: ReturnType<typeof getDb>,
+  workspaceId: string,
+  flowName: string,
+): number {
+  const row = db.prepare(
+    `SELECT MAX(acceptedRevision) AS revision
+       FROM flow_builds
+      WHERE workspaceId = ? AND flowName = ? AND status = 'built'`,
+  ).get(workspaceId, flowName) as { revision?: number | null } | undefined;
+  const previous = Number(row?.revision ?? 0);
+  if (!Number.isSafeInteger(previous) || previous < 0 || previous >= Number.MAX_SAFE_INTEGER) {
+    throw new Error("Cannot allocate the next accepted flow build revision.");
+  }
+  return previous + 1;
+}
+
 function normaliseArtifact(value: FlowArtifactSpec | undefined): FlowArtifactSpec {
   if (!value || typeof value !== "object") throw new Error("artifact is required");
   const command = requiredString(value.command, "artifact.command");
@@ -381,11 +441,30 @@ function normaliseArtifact(value: FlowArtifactSpec | undefined): FlowArtifactSpe
   if (value.env != null && (!isPlainObject(value.env) || Object.values(value.env).some((v) => typeof v !== "string"))) {
     throw new Error("artifact.env must be an object of string values");
   }
+  if (value.integrityHash != null && !/^[a-f0-9]{64}$/u.test(value.integrityHash)) {
+    throw new Error("artifact.integrityHash must be a SHA-256 digest");
+  }
+  if (value.integrityVersion != null && value.integrityVersion !== 2) {
+    throw new Error("artifact.integrityVersion must be 2");
+  }
+  if (
+    value.executableFiles != null
+    && (!Array.isArray(value.executableFiles)
+      || value.executableFiles.some((entry) => typeof entry !== "string"))
+  ) {
+    throw new Error("artifact.executableFiles must be an array of strings");
+  }
+  if (value.integrityVersion === 2 && !Array.isArray(value.executableFiles)) {
+    throw new Error("artifact.executableFiles is required for integrity version 2");
+  }
   return {
     command,
     args,
     cwd: value.cwd,
     env: value.env,
+    integrityHash: value.integrityHash,
+    integrityVersion: value.integrityVersion,
+    executableFiles: value.executableFiles,
   };
 }
 
@@ -407,7 +486,10 @@ function findExpiredOrphanCompileDirs(params: {
   if (!nodeFs.existsSync(params.buildsRoot) || !nodeFs.statSync(params.buildsRoot).isDirectory()) return [];
   const dirs: string[] = [];
   for (const entry of nodeFs.readdirSync(params.buildsRoot, { withFileTypes: true })) {
-    if (!entry.isDirectory() || !entry.name.startsWith("flow_compile_")) continue;
+    if (
+      !entry.isDirectory()
+      || (!entry.name.startsWith("flow_compile_") && !entry.name.startsWith("flow_build_"))
+    ) continue;
     const dir = nodePath.resolve(params.buildsRoot, entry.name);
     if (!isPathInside(params.buildsRoot, dir)) continue;
     if (params.knownArtifactDirs.has(dir)) continue;

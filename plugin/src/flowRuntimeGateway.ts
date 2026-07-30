@@ -1,6 +1,16 @@
 import { randomUUID } from "crypto";
-import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
-import { dirname, isAbsolute, join, relative, resolve } from "node:path";
+import {
+  copyFileSync,
+  cpSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { dirname, isAbsolute, join, relative, resolve, sep as pathSeparator } from "node:path";
 import { getConfigPath } from "./openclaw-paths.js";
 import {
   resolveDefaultEmailAccountId,
@@ -51,10 +61,18 @@ import {
 import {
   createFlowBuild,
   cleanupFlowBuildArtifacts,
+  computeFlowSourceHash,
   getFlowBuild,
   getLatestSuccessfulFlowBuild,
   listFlowBuilds,
 } from "./flowBuildRegistry.js";
+import {
+  assertFlowBuildArtifactIntegrity,
+  makeFlowBuildArtifactTreeWritable,
+  rebaseFlowArtifact,
+  stageFlowBuildArtifact,
+  type StagedFlowBuildArtifact,
+} from "./flowBuildArtifacts.js";
 import {
   appendRuntimeEvent,
   clearRuns,
@@ -67,8 +85,9 @@ import {
 } from "./flowRegistry.js";
 import { DEFAULT_PROJECT_ID, projectMembershipSet } from "./projects.js";
 import {
-  registerFlowTriggerStatesForFlow,
+  flowTriggerRequiresStagedActivation,
   type FlowTriggerRuntimeState,
+  type FlowTriggerSubscription,
 } from "./flowTriggerRegistry.js";
 import {
   createLoopbackGatewaySubagentBackend,
@@ -80,6 +99,19 @@ import {
   resolveSkillsForRun,
   buildSkillsPreamble,
 } from "./runtime/skills-injection.js";
+import {
+  buildAcceptanceAgentFixtureEnvironment,
+  FLOWDOWN_ACCEPTANCE_AGENT_FIXTURES_ENV,
+  FLOWDOWN_ACCEPTANCE_REQUIRE_AGENT_FIXTURES_ENV,
+  resolveAcceptanceRuntimeFixtures,
+  resolveAcceptanceSmokeCases,
+  summariseAcceptanceResult,
+  type AcceptanceSmokeCase,
+  type AcceptanceSmokeResult,
+  type AcceptanceSmokeRunResult,
+} from "./runtime/flowBuildAcceptance.js";
+import { commitAcceptedFlowBuild } from "./runtime/flowBuildCommit.js";
+import { listOpenWaits } from "./runtime/runWaits.js";
 
 type GatewayHandler = (args: {
   params?: Record<string, unknown>;
@@ -207,6 +239,26 @@ export type FlowRuntimeCredentialExecutor = (
 
 let flowRuntimeCredentialExecutor: FlowRuntimeCredentialExecutor | undefined;
 
+const FLOWDOWN_BUILD_ADMISSION_MARKER = Symbol("flowdown-build-admission");
+
+export type FlowdownBuildAdmission = Readonly<{
+  marker: symbol;
+  acceptanceMode: "modern";
+}>;
+
+/**
+ * Issue the in-process capability consumed by the accepted-build mutation
+ * boundary. The Flowdown compiler tool calls this only after it has verified
+ * the persisted job, dispatch, run, task and worker seal. JSON RPC callers
+ * cannot reproduce the marker.
+ */
+export function createFlowdownCompilerBuildAdmission(): FlowdownBuildAdmission {
+  return Object.freeze({
+    marker: FLOWDOWN_BUILD_ADMISSION_MARKER,
+    acceptanceMode: "modern" as const,
+  });
+}
+
 /**
  * Main supplies the narrow broker/helper implementation. It must execute as
  * input.runtimeIdentity and must never expose input.capability to the artifact.
@@ -245,7 +297,11 @@ export function createFlowRuntimeHandlers(
 ): Map<string, FlowRuntimeMethodHandler> {
   const handlers = new Map<string, FlowRuntimeMethodHandler>();
 
-  handlers.set("flow.build", async (params) => runFlowBuild(params));
+  handlers.set("flow.build", async () => {
+    throw new Error(
+      "flowdown_preflight_required: flow.build is available only through the verified Flowdown compiler job tool.",
+    );
+  });
 
   handlers.set("flow.builds.get", async (params) => {
     const build = getFlowBuild(requiredString(params.buildId, "buildId"));
@@ -895,12 +951,6 @@ export async function injectMessageIntoSession(
   };
 }
 
-interface AcceptanceSmokeResult {
-  status: "passed";
-  runId: string;
-  events: number;
-}
-
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 function resolveWorkspaceId(input: string): string {
@@ -916,13 +966,10 @@ function resolveWorkspaceId(input: string): string {
   return input;
 }
 
-// Shared implementation of `flow.build`. Both the gateway RPC handler
-// (above) and the worker-callable `flow_build` plugin tool (in
-// runtime/flowBuildTool.ts) call through this. Keeping it exported as
-// one function ensures the same validation, smoke gate, build creation,
-// and trigger registration regardless of how it's invoked — workers no
-// longer have to hand-roll a WebSocket gateway client to reach this code
-// path.
+// Accepted-build mutation boundary. The worker-callable `flow_build` tool
+// reaches this only after the server has verified its Flowdown job seal and
+// issued an in-process admission capability. Raw gateway RPC is read-only for
+// this operation and fails before any build or trigger mutation.
 // Resolve the v6 shape to stamp on a build. The source FLOW.md is the source
 // of truth (its `## Shape` section); an explicit `params.shape` overrides for
 // callers that already know it. Anything unrecognised, or an unreadable
@@ -945,11 +992,15 @@ function resolveBuildShape(params: Record<string, unknown>, flowPath: string): F
   return DEFAULT_FLOW_SHAPE;
 }
 
-export async function runFlowBuild(params: Record<string, unknown>): Promise<{
+export async function runFlowBuild(
+  params: Record<string, unknown>,
+  admission: FlowdownBuildAdmission,
+): Promise<{
   build: ReturnType<typeof createFlowBuild>;
-  acceptance: Awaited<ReturnType<typeof runAcceptanceSmoke>> | null;
+  acceptance: AcceptanceSmokeResult | null;
   triggers: { registered: number; subscriptions: unknown[] };
 }> {
+  assertFlowdownBuildAdmission(admission);
   // Accept either the canonical workspace UUID or a slug like "main".
   // The channel-message dispatcher (and inbound enrichment) keys on the
   // UUID, so a build registered under a slug is invisible to it — the
@@ -960,22 +1011,26 @@ export async function runFlowBuild(params: Record<string, unknown>): Promise<{
   const workspaceId = resolveWorkspaceId(requiredString(params.workspaceId, "workspaceId"));
   const flowName = requiredString(params.flowName, "flowName");
   const flowPath = requiredString(params.flowPath ?? params.sourcePath, "flowPath");
-  const status = params.status === "failed" ? "failed" : "built";
+  const status: "failed" | "built" = params.status === "failed" ? "failed" : "built";
+  if (status === "built") assertFlowdownModernBuildAcceptance(params);
   const shape = resolveBuildShape(params, flowPath);
   let artifact = params.artifact as FlowArtifactSpec;
   const effectiveCompileReport = mergeCompileReportFromManifest(params);
-  let acceptanceSmoke: Awaited<ReturnType<typeof runAcceptanceSmoke>> | null = null;
+  const buildTriggerState = status === "built"
+    ? resolveAcceptedBuildTriggerState(params.triggerState, effectiveCompileReport)
+    : undefined;
+  let acceptanceSmoke: AcceptanceSmokeResult | null = null;
   // Pin the build: copy (vendor) the runtime into the flow dir so the accepted
   // build runs against exactly the runtime it was smoke-tested with, instead of
   // a shared symlink that could drift underneath it. Done BEFORE the smoke so
   // the smoke spawn resolves `flowdown-runtime` from the copy.
   let runtimeVersion: string | null = null;
   let agentEntryPoint: Record<string, unknown> | null = null;
-  // Capture the smoke params actually used so writeFlowBuildInfo can persist
-  // them on the build (so flow_instantiate can re-smoke a variant with the
-  // same shape). Hoisted out of the per-shape branches below.
-  let smokeInputUsed: Record<string, unknown> | null = null;
-  let smokeTapeUsed: unknown[] | null = null;
+  // Persist the normalised cases that actually ran so patch/instantiate can
+  // repeat the same acceptance contract instead of falling back to `{}`.
+  let smokeCasesUsed: AcceptanceSmokeCase[] = [];
+  let stagedArtifact: StagedFlowBuildArtifact | null = null;
+  let expectedSourceHash: string | null = null;
 
   // Agent shape: no compiler. When no artifact was supplied, instantiate the
   // shared backbone (copy its artifact.mjs into the flow dir + read its
@@ -990,6 +1045,16 @@ export async function runFlowBuild(params: Record<string, unknown>): Promise<{
 
   if (status === "built") {
     artifact = attachFlowVaultBindings(artifact, resolveFlowVaultBindings(params, artifact));
+    expectedSourceHash = computeFlowSourceHash(flowPath);
+    if (!expectedSourceHash) {
+      throw new Error(`Flowdown build source file does not exist or cannot be read: ${flowPath}`);
+    }
+    stagedArtifact = stageFlowBuildArtifact(artifact, dirname(flowPath));
+    artifact = stagedArtifact.artifact;
+  }
+
+  try {
+  if (status === "built") {
     validateAgentSafeFlowArtifact({
       flowPath,
       artifactCwd: typeof artifact?.cwd === "string" ? artifact.cwd : undefined,
@@ -1004,44 +1069,51 @@ export async function runFlowBuild(params: Record<string, unknown>): Promise<{
     if (typeof artifact?.cwd === "string" && artifact.cwd.trim()) {
       runtimeVersion = vendorRuntimeIntoFlow(artifact.cwd).runtimeVersion;
     }
-    smokeInputUsed = (agentSmokeInput ?? {}) as Record<string, unknown>;
-    smokeTapeUsed = [];
-    acceptanceSmoke = await runAcceptanceSmoke({
-      workspaceId,
-      flowName,
-      flowPath,
-      artifact,
-      smokeInput: smokeInputUsed,
-      smokeTape: smokeTapeUsed,
-      smokeTimeoutMs: resolveSmokeTimeoutMs(params),
-    });
+    smokeCasesUsed = resolveAcceptanceSmokeCases(params).map((smokeCase) => ({
+      ...smokeCase,
+      input: {
+        ...(agentSmokeInput ?? {}),
+        ...smokeCase.input,
+      },
+    }));
+    acceptanceSmoke = await withFlowBuildAcceptanceCopy(
+      stagedArtifact!,
+      (acceptanceArtifact) => runAcceptanceSmokeSuite({
+        workspaceId,
+        flowName,
+        flowPath,
+        artifact: acceptanceArtifact,
+        shape,
+        cases: smokeCasesUsed,
+        smokeTimeoutMs: resolveSmokeTimeoutMs(params),
+      }),
+    );
   } else if (status === "built" && shape === "llm-stepped") {
     // llm-stepped build: a hand-written backbone (the conductor), NOT codegen — so
     // skip the state-machine coverage / primitive / scenario validators (they assume
     // a compiled artifact), exactly like the agent branch. But DO run the live-resume
     // smoke with the reply tape so the conductor's spawn -> inject -> report -> resume
     // loop is exercised for real (the same gate that proved the state-machine resume).
-    const smokeInput = resolveSmokeInput(params);
-    const smokeTape = resolveSmokeTape(params);
-    validateBuildAcceptanceInputs({ artifact, smokeInput, smokeTape });
+    smokeCasesUsed = resolveAcceptanceSmokeCases(params);
+    validateBuildAcceptanceInputs({ artifact, smokeCases: smokeCasesUsed });
     if (typeof artifact?.cwd === "string" && artifact.cwd.trim()) {
       runtimeVersion = vendorRuntimeIntoFlow(artifact.cwd).runtimeVersion;
     }
-    smokeInputUsed = (smokeInput ?? {}) as Record<string, unknown>;
-    smokeTapeUsed = Array.isArray(smokeTape) ? smokeTape : null;
-    acceptanceSmoke = await runAcceptanceSmoke({
-      workspaceId,
-      flowName,
-      flowPath,
-      artifact,
-      smokeInput: smokeInputUsed,
-      smokeTape,
-      smokeTimeoutMs: resolveSmokeTimeoutMs(params),
-    });
+    acceptanceSmoke = await withFlowBuildAcceptanceCopy(
+      stagedArtifact!,
+      (acceptanceArtifact) => runAcceptanceSmokeSuite({
+        workspaceId,
+        flowName,
+        flowPath,
+        artifact: acceptanceArtifact,
+        shape,
+        cases: smokeCasesUsed,
+        smokeTimeoutMs: resolveSmokeTimeoutMs(params),
+      }),
+    );
   } else if (status === "built") {
-    const smokeInput = resolveSmokeInput(params);
-    const smokeTape = resolveSmokeTape(params);
-    validateBuildAcceptanceInputs({ artifact, smokeInput, smokeTape });
+    smokeCasesUsed = resolveAcceptanceSmokeCases(params);
+    validateBuildAcceptanceInputs({ artifact, smokeCases: smokeCasesUsed });
     validateCoverageContract({
       flowPath,
       artifactCwd: typeof artifact?.cwd === "string" ? artifact.cwd : undefined,
@@ -1075,7 +1147,7 @@ export async function runFlowBuild(params: Record<string, unknown>): Promise<{
     // or the build is accepted-but-not_direct_callable.
     validateEntryPointSchema({
       flowPath,
-      entryPointInputSchema: resolveEntryPointInputSchema(params),
+      entryPointInputSchema: resolveEntryPointInputSchema(params, artifact.cwd),
     });
     // Grounded acceptance (Piece 4): the smoke stubs the recipient + grounding
     // boundary, so a flow that would contact no-one, or read a data source that
@@ -1101,66 +1173,71 @@ export async function runFlowBuild(params: Record<string, unknown>): Promise<{
           `In a test you may create + populate the list yourself via the gateway.`,
       );
     }
-    await validateScenarios({
-      workspaceId,
-      flowName,
-      flowPath,
-      artifactCwd: typeof artifact?.cwd === "string" ? artifact.cwd : undefined,
-    });
     if (typeof artifact?.cwd === "string" && artifact.cwd.trim()) {
       runtimeVersion = vendorRuntimeIntoFlow(artifact.cwd).runtimeVersion;
     }
-    smokeInputUsed = (smokeInput ?? {}) as Record<string, unknown>;
-    smokeTapeUsed = Array.isArray(smokeTape) ? smokeTape : null;
-    acceptanceSmoke = await runAcceptanceSmoke({
-      workspaceId,
-      flowName,
-      flowPath,
-      artifact,
-      smokeInput: smokeInputUsed,
-      smokeTape,
-      smokeTimeoutMs: resolveSmokeTimeoutMs(params),
-    });
-  }
-
-  const build = createFlowBuild({
-    workspaceId,
-    flowName,
-    flowPath,
-    shape,
-    runtimeVersion,
-    sourceText: typeof params.sourceText === "string" ? params.sourceText : undefined,
-    artifact,
-    compileReport: effectiveCompileReport,
-    specHashes: isPlainObject(params.specHashes)
-      ? (params.specHashes as Record<string, string>)
-      : undefined,
-    status,
-    entryPointInputSchema: agentEntryPoint ?? resolveEntryPointInputSchema(params),
-  });
-
-  if (status === "built") {
-    const infoDir =
-      typeof artifact?.cwd === "string" && artifact.cwd.trim() ? artifact.cwd : dirname(flowPath);
-    writeFlowBuildInfo(infoDir, build, acceptanceSmoke, "flow.build", {
-      smokeInput: smokeInputUsed,
-      smokeTape: smokeTapeUsed,
-    });
-    snapshotFlowMdIfChanged(dirname(flowPath));
-  }
-
-  const triggers =
-    status === "built"
-      ? registerFlowTriggerStatesForFlow({
+    acceptanceSmoke = await withFlowBuildAcceptanceCopy(
+      stagedArtifact!,
+      async (acceptanceArtifact, acceptanceCwd) => {
+        await validateScenarios({
           workspaceId,
           flowName,
           flowPath,
-          state:
-            parseTriggerState(params.triggerState) ??
-            triggerStateFromCompileReport(effectiveCompileReport) ??
-            "active",
-        })
-      : [];
+          artifactCwd: acceptanceCwd,
+        });
+        return runAcceptanceSmokeSuite({
+          workspaceId,
+          flowName,
+          flowPath,
+          artifact: acceptanceArtifact,
+          shape,
+          cases: smokeCasesUsed,
+          smokeTimeoutMs: resolveSmokeTimeoutMs(params),
+        });
+      },
+    );
+  }
+
+  if (status === "built") {
+    assertFlowSourceHash(flowPath, expectedSourceHash);
+    artifact = stagedArtifact!.promote();
+  }
+
+  const buildParams = {
+      workspaceId,
+      flowName,
+      flowPath,
+      shape,
+      runtimeVersion,
+      expectedSourceHash: expectedSourceHash ?? undefined,
+      sourceText: typeof params.sourceText === "string" ? params.sourceText : undefined,
+      artifact,
+      compileReport: effectiveCompileReport,
+      acceptance: acceptanceSmoke,
+      specHashes: isPlainObject(params.specHashes)
+        ? (params.specHashes as Record<string, string>)
+        : undefined,
+      status,
+      entryPointInputSchema: agentEntryPoint ?? resolveEntryPointInputSchema(params, artifact?.cwd),
+    };
+  const persisted = status === "built"
+    ? commitAcceptedFlowBuild({
+        build: buildParams,
+        triggers: {
+          workspaceId,
+          flowName,
+          flowPath,
+          state: buildTriggerState,
+        },
+      })
+    : { build: createFlowBuild(buildParams), triggers: [] };
+  const { build, triggers } = persisted;
+  if (status === "built") stagedArtifact!.retain();
+
+  if (status === "built") {
+    writeFlowBuildInfo(dirname(flowPath), build, acceptanceSmoke, "flow.build", smokeCasesUsed);
+    snapshotFlowMdIfChanged(dirname(flowPath));
+  }
 
   return {
     build,
@@ -1170,6 +1247,45 @@ export async function runFlowBuild(params: Record<string, unknown>): Promise<{
       subscriptions: triggers,
     },
   };
+  } finally {
+    stagedArtifact?.discard();
+  }
+}
+
+function assertFlowdownBuildAdmission(admission: FlowdownBuildAdmission | undefined): void {
+  if (
+    admission?.marker !== FLOWDOWN_BUILD_ADMISSION_MARKER
+    || admission.acceptanceMode !== "modern"
+  ) {
+    throw new Error(
+      "flowdown_preflight_required: an accepted Flowdown build requires a live, server-verified compiler job admission.",
+    );
+  }
+}
+
+export function assertFlowdownModernBuildAcceptance(params: Record<string, unknown>): void {
+  if (!Array.isArray(params.smokeRuns) || params.smokeRuns.length === 0) {
+    throw new Error(
+      "Flowdown build acceptance failed: verified compiler jobs must provide one or more modern smokeRuns cases.",
+    );
+  }
+  if (params.smokeTape !== undefined || params.smokeInput !== undefined) {
+    throw new Error(
+      "Flowdown build acceptance failed: verified compiler jobs cannot use legacy smokeTape or smokeInput. Put each case's input and tape inside smokeRuns.",
+    );
+  }
+}
+
+async function withFlowBuildAcceptanceCopy<T>(
+  stagedArtifact: StagedFlowBuildArtifact,
+  run: (artifact: FlowArtifactSpec, cwd: string) => Promise<T>,
+): Promise<T> {
+  const acceptanceCopy = stagedArtifact.createAcceptanceCopy();
+  try {
+    return await run(acceptanceCopy.artifact, acceptanceCopy.cwd);
+  } finally {
+    acceptanceCopy.discard();
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -1202,7 +1318,8 @@ export async function runFlowPatchConfig(params: {
   patched: string[];
   bindingsPath: string;
   build: ReturnType<typeof createFlowBuild>;
-  acceptance: Awaited<ReturnType<typeof runAcceptanceSmoke>>;
+  acceptance: AcceptanceSmokeResult;
+  triggers: FlowTriggerSubscription[];
 }> {
   const workspaceId = resolveWorkspaceId(requiredString(params.workspaceId, "workspaceId"));
   const flowName = requiredString(params.flowName, "flowName");
@@ -1219,6 +1336,10 @@ export async function runFlowPatchConfig(params: {
         "Compile the flow first.",
     );
   }
+  if (!prior.artifactAvailable) {
+    throw new Error(`flow_patch: accepted build ${prior.id} has no artifact files. Recompile the flow.`);
+  }
+  assertFlowSourceHash(prior.flowPath, prior.sourceHash);
   if (prior.shape !== "state-machine") {
     throw new Error(
       `flow_patch: config patch supports state-machine builds; "${flowName}" is shape "${prior.shape}". ` +
@@ -1226,10 +1347,17 @@ export async function runFlowPatchConfig(params: {
     );
   }
 
-  const artifact = prior.artifact as FlowArtifactSpec;
+  const priorArtifact = prior.artifact as FlowArtifactSpec;
+  assertFlowBuildArtifactIntegrity(priorArtifact);
   const flowDir = dirname(prior.flowPath);
   const artifactCwd =
-    typeof artifact?.cwd === "string" && artifact.cwd.trim() ? artifact.cwd : flowDir;
+    typeof priorArtifact?.cwd === "string" && priorArtifact.cwd.trim() ? priorArtifact.cwd : flowDir;
+  const smokeCases = resolvePersistedAcceptanceSmokeCases({
+    compileReport: prior.compileReport,
+    flowDir,
+    shape: prior.shape,
+    operation: "flow_patch",
+  });
 
   // bindings.json is the runtime config the artifact reads (loadFlowConfig ->
   // FLOWDOWN_FLOW_CONFIG_PATH). Editing it changes behaviour with no codegen.
@@ -1241,8 +1369,10 @@ export async function runFlowPatchConfig(params: {
     );
   }
   let current: Record<string, unknown>;
+  let originalBindingsText: string;
   try {
-    current = JSON.parse(readFileSync(bindingsPath, "utf8")) as Record<string, unknown>;
+    originalBindingsText = readFileSync(bindingsPath, "utf8");
+    current = JSON.parse(originalBindingsText) as Record<string, unknown>;
   } catch (e) {
     throw new Error(`flow_patch: could not parse ${bindingsPath}: ${(e as Error).message}`);
   }
@@ -1274,53 +1404,119 @@ export async function runFlowPatchConfig(params: {
     }
   }
 
-  // Merge + write the new config.
+  // Stage the proposed config. The currently accepted artifact keeps reading
+  // the old bindings while validation and smoke run, so a rejected patch can
+  // never change live behaviour.
+  const stagedBuildArtifact = stageFlowBuildArtifact(priorArtifact, artifactCwd);
+  let artifact = stagedBuildArtifact.artifact;
   const next = { ...current, ...set };
-  writeFileSync(bindingsPath, `${JSON.stringify(next, null, 2)}\n`);
+  const nextText = `${JSON.stringify(next, null, 2)}\n`;
+  const stagedBindingsPath = join(stagedBuildArtifact.stagingCwd, `.bindings.patch-${randomUUID()}.json`);
+  writeFileSync(stagedBindingsPath, nextText);
 
-  // Durable correction note next to the FLOW.md (the review record).
-  if (typeof params.note === "string" && params.note.trim()) {
-    appendReviewAmendment(flowDir, params.note.trim(), keys);
+  try {
+    // Re-accept against the UNCHANGED artifact and staged bindings. The
+    // coverage/primitive/scenario gates already passed at compile and the
+    // artifact code did not change.
+    validateRecipientShapes({ flowPath: prior.flowPath, artifactCwd: stagedBuildArtifact.stagingCwd });
+    validateRecipientResolution({
+      flowPath: prior.flowPath,
+      artifactCwd: stagedBuildArtifact.stagingCwd,
+      bindingsPath: stagedBindingsPath,
+    });
+    validateEntryPointSchema({
+      flowPath: prior.flowPath,
+      entryPointInputSchema: prior.entryPointInputSchema ?? null,
+    });
+    const groundedIssues = collectGroundedAcceptanceWarnings({
+      flowPath: prior.flowPath,
+      artifactCwd: stagedBuildArtifact.stagingCwd,
+      bindingsPath: stagedBindingsPath,
+    });
+    if (groundedIssues.length > 0) {
+      throw new Error(
+        `Flowdown build acceptance failed (grounded acceptance) on patched "${flowName}":\n` +
+          groundedIssues.map((warning) => `  - ${warning}`).join("\n"),
+      );
+    }
+
+    const acceptance = await withFlowBuildAcceptanceCopy(
+      stagedBuildArtifact,
+      (acceptanceArtifact, acceptanceCwd) => runAcceptanceSmokeSuite({
+        workspaceId,
+        flowName,
+        flowPath: prior.flowPath,
+        artifact: {
+          ...acceptanceArtifact,
+          acceptanceConfigPath: join(
+            acceptanceCwd,
+            relative(stagedBuildArtifact.stagingCwd, stagedBindingsPath),
+          ),
+        },
+        shape: prior.shape,
+        cases: smokeCases,
+        smokeTimeoutMs: params.smokeTimeoutMs,
+      }),
+    );
+
+    // Promote only after every gate passed. The old accepted directory is
+    // never edited; this patch becomes a new immutable build snapshot.
+    writeTextFileAtomic(join(stagedBuildArtifact.stagingCwd, "bindings.json"), nextText);
+    rmSync(stagedBindingsPath, { force: true });
+    assertFlowSourceHash(prior.flowPath, prior.sourceHash);
+    artifact = stagedBuildArtifact.promote();
+
+    // Keep the editable source tree aligned for the next compile. Existing
+    // runs read their own snapshots, so this does not alter prior builds.
+    const sourceBindingsPath = join(flowDir, "bindings.json");
+    const originalSourceBindingsText = existsSync(sourceBindingsPath)
+      ? readFileSync(sourceBindingsPath, "utf8")
+      : null;
+    writeTextFileAtomic(sourceBindingsPath, nextText);
+    let committed: ReturnType<typeof commitAcceptedFlowBuild>;
+    try {
+      committed = commitAcceptedFlowBuild({
+        build: {
+          workspaceId,
+          flowName,
+          flowPath: prior.flowPath,
+          shape: prior.shape,
+          runtimeVersion: prior.runtimeVersion,
+          artifact,
+          expectedSourceHash: prior.sourceHash ?? undefined,
+          compileReport: prior.compileReport,
+          acceptance,
+          specHashes: prior.specHashes,
+          status: "built",
+          entryPointInputSchema: prior.entryPointInputSchema ?? null,
+        },
+        triggers: {
+          workspaceId,
+          flowName,
+          flowPath: prior.flowPath,
+          state: resolveAcceptedBuildTriggerState(undefined, prior.compileReport),
+        },
+      });
+    } catch (error) {
+      if (originalSourceBindingsText === null) rmSync(sourceBindingsPath, { force: true });
+      else writeTextFileAtomic(sourceBindingsPath, originalSourceBindingsText);
+      throw error;
+    }
+    const { build, triggers } = committed;
+    stagedBuildArtifact.retain();
+
+    // Record the operator's amendment only once the patch is accepted.
+    if (typeof params.note === "string" && params.note.trim()) {
+      appendReviewAmendment(flowDir, params.note.trim(), keys);
+    }
+    writeFlowBuildInfo(flowDir, build, acceptance, "flow.patch", smokeCases);
+    snapshotFlowMdIfChanged(flowDir);
+
+    return { patched: keys, bindingsPath: sourceBindingsPath, build, acceptance, triggers };
+  } finally {
+    rmSync(stagedBindingsPath, { force: true });
+    stagedBuildArtifact.discard();
   }
-
-  // Re-accept against the UNCHANGED artifact with the new bindings. Run the
-  // config-relevant gates (recipient shape/resolution + entry-point) + a
-  // clean-start smoke; the coverage/primitive/scenario gates already passed at
-  // compile and the artifact code didn't change.
-  validateRecipientShapes({ flowPath: prior.flowPath, artifactCwd });
-  validateRecipientResolution({ flowPath: prior.flowPath, artifactCwd });
-  validateEntryPointSchema({
-    flowPath: prior.flowPath,
-    entryPointInputSchema: prior.entryPointInputSchema ?? null,
-  });
-
-  const acceptance = await runAcceptanceSmoke({
-    workspaceId,
-    flowName,
-    flowPath: prior.flowPath,
-    artifact,
-    smokeInput: {},
-    smokeTape: [],
-    smokeTimeoutMs: params.smokeTimeoutMs,
-  });
-
-  const build = createFlowBuild({
-    workspaceId,
-    flowName,
-    flowPath: prior.flowPath,
-    shape: prior.shape,
-    runtimeVersion: prior.runtimeVersion,
-    artifact,
-    compileReport: prior.compileReport,
-    specHashes: prior.specHashes,
-    status: "built",
-    entryPointInputSchema: prior.entryPointInputSchema ?? null,
-  });
-
-  writeFlowBuildInfo(flowDir, build, acceptance, "flow.patch");
-  snapshotFlowMdIfChanged(flowDir);
-
-  return { patched: keys, bindingsPath, build, acceptance };
 }
 
 /** Lowercase month abbreviations for the backup filename format
@@ -1426,12 +1622,13 @@ export async function runFlowInstantiate(params: {
   smokeTimeoutMs?: number;
 }): Promise<{
   build: ReturnType<typeof createFlowBuild>;
-  acceptance: Awaited<ReturnType<typeof runAcceptanceSmoke>>;
+  acceptance: AcceptanceSmokeResult;
   flowName: string;
   flowPath: string;
   flowDir: string;
   inheritedFiles: string[];
   overridesApplied: string[];
+  triggers: FlowTriggerSubscription[];
 }> {
   const workspaceId = resolveWorkspaceId(requiredString(params.workspaceId, "workspaceId"));
   const sourceFlowName = requiredString(params.sourceFlowName, "sourceFlowName");
@@ -1457,6 +1654,12 @@ export async function runFlowInstantiate(params: {
       `flow_instantiate: no accepted build exists for source "${sourceFlowName}". Compile the source first.`,
     );
   }
+  if (!prior.artifactAvailable) {
+    throw new Error(
+      `flow_instantiate: accepted source build ${prior.id} has no artifact files. Recompile the source flow.`,
+    );
+  }
+  assertFlowSourceHash(prior.flowPath, prior.sourceHash);
   // All three shapes are supported. State-machine ships the heavy build-time
   // validators (coverage, primitives, recipients); agent + llm-stepped have
   // no compiled artifact to validate — they ride the same backbone the source
@@ -1466,6 +1669,12 @@ export async function runFlowInstantiate(params: {
   const flowsDir = dirname(sourceDir);
   const newDir = join(flowsDir, newFlowName);
   const newFlowPath = join(newDir, "FLOW.md");
+  const smokeCases = resolvePersistedAcceptanceSmokeCases({
+    compileReport: prior.compileReport,
+    flowDir: sourceDir,
+    shape: prior.shape,
+    operation: "flow_instantiate",
+  });
 
   if (existsSync(newDir)) {
     throw new Error(
@@ -1480,8 +1689,22 @@ export async function runFlowInstantiate(params: {
     );
   }
 
-  // Copy the source dir verbatim.
-  cpSync(sourceDir, newDir, { recursive: true });
+  // Everything after this point mutates only the newly-created target. A
+  // rejected validation or smoke must remove it so the same name can be
+  // retried, while the source remains untouched.
+  let accepted = false;
+  let stagedBuildArtifact: StagedFlowBuildArtifact | null = null;
+  try {
+    // Copy the exact accepted snapshot, not the mutable compiler workspace.
+    // A rejected recompile may already have changed sourceDir/artifact.mjs.
+    const sourceArtifact = prior.artifact as FlowArtifactSpec;
+    assertFlowBuildArtifactIntegrity(sourceArtifact);
+    const acceptedArtifactDir = sourceArtifact.cwd?.trim() || sourceDir;
+    cpSync(acceptedArtifactDir, newDir, { recursive: true });
+    makeFlowBuildArtifactTreeWritable(
+      newDir,
+      sourceArtifact.integrityVersion === 2 ? sourceArtifact.executableFiles : undefined,
+    );
 
   // Patch '# Flow: <name>' line in FLOW.md so the source name doesn't shadow the
   // folder/registry name (the flow-test session surfaced exactly this mismatch
@@ -1563,23 +1786,28 @@ export async function runFlowInstantiate(params: {
 
   // Build the artifact spec pointing at the new dir (cwd swap; everything else
   // is inherited from the source's accepted artifact).
-  const sourceArtifact = prior.artifact as FlowArtifactSpec;
-  const artifact: FlowArtifactSpec = { ...sourceArtifact, cwd: newDir };
+  const copiedArtifact = rebaseFlowArtifact(sourceArtifact, acceptedArtifactDir, newDir);
+  const expectedSourceHash = computeFlowSourceHash(newFlowPath);
+  if (!expectedSourceHash) {
+    throw new Error(`flow_instantiate: copied source is missing or unreadable at ${newFlowPath}.`);
+  }
+  stagedBuildArtifact = stageFlowBuildArtifact(copiedArtifact, newDir);
+  let artifact = stagedBuildArtifact.artifact;
 
   // State-machine validators check the COMPILED artifact (artifact.mjs) — they
   // exist for that shape only. Agent + llm-stepped have no codegen, so these
   // would silently no-op anyway; gating them explicitly keeps the dispatch
   // honest and mirrors how flow_build branches in this same file.
   if (prior.shape === "state-machine") {
-    validateRecipientShapes({ flowPath: newFlowPath, artifactCwd: newDir });
-    validateRecipientResolution({ flowPath: newFlowPath, artifactCwd: newDir });
+    validateRecipientShapes({ flowPath: newFlowPath, artifactCwd: stagedBuildArtifact.stagingCwd });
+    validateRecipientResolution({ flowPath: newFlowPath, artifactCwd: stagedBuildArtifact.stagingCwd });
     validateEntryPointSchema({
       flowPath: newFlowPath,
       entryPointInputSchema: prior.entryPointInputSchema ?? null,
     });
     const groundedIssues = collectGroundedAcceptanceWarnings({
       flowPath: newFlowPath,
-      artifactCwd: newDir,
+      artifactCwd: stagedBuildArtifact.stagingCwd,
     });
     if (groundedIssues.length > 0) {
       throw new Error(
@@ -1590,50 +1818,48 @@ export async function runFlowInstantiate(params: {
     }
   }
 
-  // Inherit the source's smoke input + tape so the variant smokes with the
-  // same shape the source smoked with (llm-stepped flows in particular
-  // depend on a scripted reply tape; running them with {}/[] would suspend
-  // forever or fail the live-resume check). Source of truth: the source's
-  // own build-info.json (writeFlowBuildInfo persists smoke params there);
-  // the variant inherits a COPY of that file from the cpSync, so just read
-  // the file in the variant dir.
-  let smokeInput: Record<string, unknown> = {};
-  let smokeTape: unknown[] = [];
-  const newBuildInfoPath = join(newDir, "build-info.json");
-  if (existsSync(newBuildInfoPath)) {
-    try {
-      const bi = JSON.parse(readFileSync(newBuildInfoPath, "utf8")) as Record<string, unknown>;
-      if (isPlainObject(bi.smokeInput)) smokeInput = bi.smokeInput as Record<string, unknown>;
-      if (Array.isArray(bi.smokeTape)) smokeTape = bi.smokeTape as unknown[];
-    } catch {
-      /* unparsable -> fall back to {} / [] */
-    }
-  }
+  const acceptance = await withFlowBuildAcceptanceCopy(
+    stagedBuildArtifact,
+    (acceptanceArtifact) => runAcceptanceSmokeSuite({
+      workspaceId,
+      flowName: newFlowName,
+      flowPath: newFlowPath,
+      artifact: acceptanceArtifact,
+      shape: prior.shape,
+      cases: smokeCases,
+      smokeTimeoutMs: params.smokeTimeoutMs,
+    }),
+  );
 
-  const acceptance = await runAcceptanceSmoke({
-    workspaceId,
-    flowName: newFlowName,
-    flowPath: newFlowPath,
-    artifact,
-    smokeInput,
-    smokeTape,
-    smokeTimeoutMs: params.smokeTimeoutMs,
+  assertFlowSourceHash(newFlowPath, expectedSourceHash);
+  artifact = stagedBuildArtifact.promote();
+
+  const { build, triggers } = commitAcceptedFlowBuild({
+    build: {
+      workspaceId,
+      flowName: newFlowName,
+      flowPath: newFlowPath,
+      shape: prior.shape,
+      runtimeVersion: prior.runtimeVersion,
+      artifact,
+      expectedSourceHash,
+      compileReport: prior.compileReport,
+      acceptance,
+      specHashes: prior.specHashes,
+      status: "built",
+      entryPointInputSchema: prior.entryPointInputSchema ?? null,
+    },
+    triggers: {
+      workspaceId,
+      flowName: newFlowName,
+      flowPath: newFlowPath,
+      state: resolveAcceptedBuildTriggerState(undefined, prior.compileReport),
+    },
   });
+  stagedBuildArtifact.retain();
+  accepted = true;
 
-  const build = createFlowBuild({
-    workspaceId,
-    flowName: newFlowName,
-    flowPath: newFlowPath,
-    shape: prior.shape,
-    runtimeVersion: prior.runtimeVersion,
-    artifact,
-    compileReport: prior.compileReport,
-    specHashes: prior.specHashes,
-    status: "built",
-    entryPointInputSchema: prior.entryPointInputSchema ?? null,
-  });
-
-  writeFlowBuildInfo(newDir, build, acceptance, "flow.instantiate", { smokeInput, smokeTape });
+  writeFlowBuildInfo(newDir, build, acceptance, "flow.instantiate", smokeCases);
   snapshotFlowMdIfChanged(newDir);
 
   return {
@@ -1644,7 +1870,101 @@ export async function runFlowInstantiate(params: {
     flowDir: newDir,
     inheritedFiles,
     overridesApplied: overrideKeys,
+    triggers,
   };
+  } catch (error) {
+    if (!accepted && existsSync(newDir)) {
+      const relativeTarget = relative(resolve(flowsDir), resolve(newDir));
+      const insideFlowsDir = Boolean(
+        relativeTarget &&
+        relativeTarget !== ".." &&
+        !relativeTarget.startsWith(`..${pathSeparator}`) &&
+        !isAbsolute(relativeTarget),
+      );
+      if (!insideFlowsDir) {
+        throw new Error(
+          `flow_instantiate: refused cleanup outside the flows directory after failure at ${newDir}. Original error: ${(error as Error).message}`,
+        );
+      }
+      rmSync(newDir, { recursive: true, force: true });
+    }
+    throw error;
+  } finally {
+    stagedBuildArtifact?.discard();
+  }
+}
+
+function resolvePersistedAcceptanceSmokeCases(params: {
+  compileReport: unknown;
+  flowDir: string;
+  shape: FlowShape;
+  operation: "flow_patch" | "flow_instantiate";
+}): AcceptanceSmokeCase[] {
+  const report = isPlainObject(params.compileReport) ? params.compileReport : {};
+  if (hasStructuredAcceptanceSmokeDeclaration(report)) {
+    return resolveAcceptanceSmokeCases(report);
+  }
+
+  const infoPath = join(params.flowDir, "build-info.json");
+  if (existsSync(infoPath)) {
+    let info: Record<string, unknown>;
+    try {
+      const parsed = JSON.parse(readFileSync(infoPath, "utf8")) as unknown;
+      if (!isPlainObject(parsed)) throw new Error("expected a JSON object");
+      info = parsed;
+    } catch (error) {
+      throw new Error(
+        `${params.operation}: cannot repeat the source build's acceptance contract because ${infoPath} is unreadable (${(error as Error).message}). Recompile the source flow first.`,
+      );
+    }
+
+    if (hasStructuredAcceptanceSmokeDeclaration(info)) {
+      const persisted: Record<string, unknown> = { ...report, ...info };
+      // New build-info files keep single-case aliases for old readers. Prefer
+      // smokeRuns here so those aliases are not mistaken for a second contract.
+      if (Array.isArray(info.smokeRuns)) {
+        persisted.smokeTape = undefined;
+        persisted.smokeInput = undefined;
+      }
+      return resolveAcceptanceSmokeCases(persisted);
+    }
+    if (hasAcceptanceSmokeDeclaration(info)) {
+      return resolveAcceptanceSmokeCases({ ...report, ...info });
+    }
+  }
+
+  if (hasAcceptanceSmokeDeclaration(report)) {
+    return resolveAcceptanceSmokeCases(report);
+  }
+
+  const hasTriggers = Array.isArray(report.triggerSubscriptions)
+    && report.triggerSubscriptions.length > 0;
+  if (params.shape === "agent" && !hasTriggers) {
+    return [{
+      index: 0,
+      name: "agent-smoke",
+      input: {},
+      inputSource: "empty",
+      trigger: null,
+      tape: [],
+    }];
+  }
+
+  throw new Error(
+    `${params.operation}: the accepted source build does not retain its smoke input, trigger fixture, or tape. Recompile the source flow before re-accepting it; an empty fallback would not prove the original behaviour.`,
+  );
+}
+
+function hasAcceptanceSmokeDeclaration(value: Record<string, unknown>): boolean {
+  if (hasStructuredAcceptanceSmokeDeclaration(value) || isPlainObject(value.smokeInput)) {
+    return true;
+  }
+  const testMode = isPlainObject(value.testMode) ? value.testMode : null;
+  return isPlainObject(testMode?.acceptanceSmokeInput) || isPlainObject(testMode?.smokeInput);
+}
+
+function hasStructuredAcceptanceSmokeDeclaration(value: Record<string, unknown>): boolean {
+  return Array.isArray(value.smokeRuns) || Array.isArray(value.smokeTape);
 }
 
 /** Write a `build-info.json` into the flow dir on each accepted build so the
@@ -1656,12 +1976,9 @@ export async function runFlowInstantiate(params: {
 function writeFlowBuildInfo(
   flowDir: string,
   build: ReturnType<typeof createFlowBuild>,
-  acceptance: { status: string; runId?: string } | null,
+  acceptance: AcceptanceSmokeResult | null,
   generatedBy: string,
-  smokeParams?: {
-    smokeInput?: Record<string, unknown> | null;
-    smokeTape?: unknown[] | null;
-  } | null,
+  smokeCases: AcceptanceSmokeCase[] = [],
 ): void {
   if (!flowDir) return;
   const info: Record<string, unknown> = {
@@ -1676,20 +1993,24 @@ function writeFlowBuildInfo(
     sourceHash: build.sourceHash,
     directCallable: !!build.entryPointInputSchema,
     entryPointInputSchema: build.entryPointInputSchema ?? null,
-    acceptance: acceptance ? { status: acceptance.status, runId: acceptance.runId ?? null } : null,
+    acceptance,
     generatedBy,
     writtenAt: new Date().toISOString(),
   };
-  // Persist the smoke params used at acceptance so flow_instantiate can
-  // re-smoke a variant with the same shape the source smoked with. The DB row
-  // doesn't carry them; manifest.json is shape-conditional; build-info.json
-  // is the only on-disk artifact written for every accepted build.
-  if (smokeParams) {
-    if (smokeParams.smokeInput && typeof smokeParams.smokeInput === "object") {
-      info.smokeInput = smokeParams.smokeInput;
-    }
-    if (Array.isArray(smokeParams.smokeTape)) {
-      info.smokeTape = smokeParams.smokeTape;
+  // Keep the exact normalised acceptance contract with the flow so re-accept
+  // paths can repeat every case. Single-case aliases keep older readers working.
+  if (smokeCases.length > 0) {
+    info.smokeRuns = smokeCases.map((smokeCase) => ({
+      name: smokeCase.name,
+      ...(["case-input", "legacy-smoke-input"].includes(smokeCase.inputSource)
+        ? { input: smokeCase.input }
+        : {}),
+      ...(smokeCase.trigger ? { trigger: smokeCase.trigger } : {}),
+      ...(Array.isArray(smokeCase.tape) ? { tape: smokeCase.tape } : {}),
+    }));
+    if (smokeCases.length === 1) {
+      info.smokeInput = smokeCases[0].input;
+      if (Array.isArray(smokeCases[0].tape)) info.smokeTape = smokeCases[0].tape;
     }
   }
   try {
@@ -1697,6 +2018,26 @@ function writeFlowBuildInfo(
   } catch (e) {
     console.warn(
       `[flow.build] could not write build-info.json in ${flowDir}: ${(e as Error).message}`,
+    );
+  }
+}
+
+function writeTextFileAtomic(filePath: string, content: string): void {
+  const temporaryPath = `${filePath}.${process.pid}.${randomUUID()}.tmp`;
+  writeFileSync(temporaryPath, content, "utf8");
+  try {
+    renameSync(temporaryPath, filePath);
+  } catch {
+    copyFileSync(temporaryPath, filePath);
+    rmSync(temporaryPath, { force: true });
+  }
+}
+
+function assertFlowSourceHash(flowPath: string, expectedHash: string | null): void {
+  const currentHash = computeFlowSourceHash(flowPath);
+  if (!expectedHash || currentHash !== expectedHash) {
+    throw new Error(
+      "Flowdown source changed during acceptance. Re-run operator pre-flight and compile the current source.",
     );
   }
 }
@@ -1726,8 +2067,8 @@ function appendReviewAmendment(flowDir: string, note: string, keys: string[]): v
       );
     }
   } catch (e) {
-    // Best-effort: the patch itself already landed in bindings.json; a failed
-    // REVIEW.md write should not fail the patch.
+    // Best-effort: the patch is already accepted; a failed REVIEW.md write
+    // should not roll back the working config.
     console.warn(
       `[flow.patch] could not write REVIEW.md at ${reviewPath}: ${(e as Error).message}`,
     );
@@ -1823,16 +2164,7 @@ function resolveCompilationNotesPath(params: {
   artifactCwd?: string;
 }): string | null {
   if (!params.flowPath) return null;
-  const flowDir = dirname(params.flowPath);
-  const candidate = join(flowDir, "compilation-notes.md");
-  if (existsSync(candidate)) return candidate;
-  // Fallback: artifact.cwd from the manifest (in case the worker put
-  // compilation-notes.md alongside the artifact rather than the source).
-  if (params.artifactCwd && isAbsolute(params.artifactCwd)) {
-    const alt = join(params.artifactCwd, "compilation-notes.md");
-    if (existsSync(alt)) return alt;
-  }
-  return candidate; // return path so the missing-file error message is concrete
+  return resolveSnapshotFile(params.flowPath, params.artifactCwd, "compilation-notes.md");
 }
 
 function extractCoverageBlock(content: string): string | null {
@@ -1970,14 +2302,29 @@ function validateCoverageReachability(params: { flowPath: string; artifactCwd?: 
 
 function resolveArtifactPath(params: { flowPath: string; artifactCwd?: string }): string | null {
   if (!params.flowPath) return null;
-  const flowDir = dirname(params.flowPath);
-  const candidate = join(flowDir, "artifact.mjs");
-  if (existsSync(candidate)) return candidate;
-  if (params.artifactCwd && isAbsolute(params.artifactCwd)) {
-    const alt = join(params.artifactCwd, "artifact.mjs");
-    if (existsSync(alt)) return alt;
+  return resolveSnapshotFile(params.flowPath, params.artifactCwd, "artifact.mjs");
+}
+
+function resolveSnapshotFile(
+  flowPath: string,
+  artifactCwd: string | undefined,
+  filename: string,
+): string {
+  if (artifactCwd && isAbsolute(artifactCwd)) {
+    const root = resolve(artifactCwd);
+    const candidate = resolve(root, filename);
+    const relativePath = relative(root, candidate);
+    if (
+      !relativePath
+      || relativePath === ".."
+      || relativePath.startsWith(`..${pathSeparator}`)
+      || isAbsolute(relativePath)
+    ) {
+      throw new Error(`Flowdown build acceptance refused a snapshot path outside artifact.cwd: ${filename}`);
+    }
+    return candidate;
   }
-  return candidate;
+  return join(dirname(flowPath), filename);
 }
 
 /**
@@ -2060,12 +2407,11 @@ function validatePrimitiveUsage(params: {
   }
 
   // Scenario gate integrity: a present scenarios.test.mjs must use the runner.
-  const flowDir = dirname(params.flowPath);
-  let scenariosPath = join(flowDir, "scenarios.test.mjs");
-  if (!existsSync(scenariosPath) && params.artifactCwd && isAbsolute(params.artifactCwd)) {
-    const alt = join(params.artifactCwd, "scenarios.test.mjs");
-    if (existsSync(alt)) scenariosPath = alt;
-  }
+  const scenariosPath = resolveSnapshotFile(
+    params.flowPath,
+    params.artifactCwd,
+    "scenarios.test.mjs",
+  );
   if (existsSync(scenariosPath)) {
     const sc = readFileSync(scenariosPath, "utf8");
     // The scenario test must exercise the artifact through the primitives'
@@ -2251,11 +2597,11 @@ async function validateScenarios(params: {
   artifactCwd?: string;
 }): Promise<void> {
   const flowDir = dirname(params.flowPath);
-  let scenariosPath = join(flowDir, "scenarios.test.mjs");
-  if (!existsSync(scenariosPath) && params.artifactCwd && isAbsolute(params.artifactCwd)) {
-    const alt = join(params.artifactCwd, "scenarios.test.mjs");
-    if (existsSync(alt)) scenariosPath = alt;
-  }
+  const scenariosPath = resolveSnapshotFile(
+    params.flowPath,
+    params.artifactCwd,
+    "scenarios.test.mjs",
+  );
   if (!existsSync(scenariosPath)) return; // no scenarios -> smoke is the only gate
 
   const cwd = params.artifactCwd && isAbsolute(params.artifactCwd) ? params.artifactCwd : flowDir;
@@ -2505,22 +2851,12 @@ function extractCalledIdentifiers(body: string, defs: Map<string, string>): Set<
 
 function validateBuildAcceptanceInputs(params: {
   artifact: FlowArtifactSpec;
-  smokeInput: unknown;
-  smokeTape: unknown;
+  smokeCases: AcceptanceSmokeCase[];
 }): void {
   const errors: string[] = [];
 
-  // v4: smokeTape (array) is the canonical contract per SURFACE.md § 9.
-  // v3: smokeInput (object) is the legacy contract — still accepted for
-  // backwards compatibility with any in-flight v3 builds. At least one
-  // must be present.
-  const hasV4Tape = Array.isArray(params.smokeTape);
-  const hasV3Input = isPlainObject(params.smokeInput);
-  if (!hasV4Tape && !hasV3Input) {
-    errors.push(
-      "either smokeTape (v4 array of {for, payload} entries) or smokeInput " +
-        "(v3 JSON object passed to the artifact) is required for build acceptance.",
-    );
+  if (params.smokeCases.length === 0) {
+    errors.push("at least one normalised smoke case is required for build acceptance.");
   }
 
   if (
@@ -2534,42 +2870,33 @@ function validateBuildAcceptanceInputs(params: {
     errors.push("artifact.args is required and must be an array.");
   }
 
-  // v4 smoke shape check. Each channel-message tape entry MUST have
-  // envelope fields inside payload.message — that's the canonical
-  // shape buildChannelMessageTriggerInput emits at fire time. Fixtures
-  // that put envelope at payload.* top-level (and skip payload.message
-  // envelope) match the artifact validator at compile time but fail at
-  // run time. Reject those at compile-acceptance to surface drift.
-  if (hasV4Tape) {
-    const tape = params.smokeTape as unknown[];
-    for (let i = 0; i < tape.length; i++) {
-      const entry = tape[i];
-      if (!isPlainObject(entry)) continue;
-      const forStr = typeof entry.for === "string" ? entry.for : "";
-      if (!forStr.startsWith("trigger:channel.message:")) continue;
-      const payload = isPlainObject(entry.payload) ? entry.payload : null;
-      const message = payload && isPlainObject(payload.message) ? payload.message : null;
-      if (!message) {
-        errors.push(
-          `smokeTape[${i}] (${forStr}) is missing payload.message — channel-message triggers receive the inbound at payload.message.{channel,accountId,senderId,messageType,text,...}.`,
-        );
-        continue;
-      }
-      const missing = ["channel", "accountId", "senderId", "messageType"].filter(
-        (key) => typeof (message as Record<string, unknown>)[key] !== "string",
+  // Every channel-message fixture MUST have envelope fields inside
+  // payload.message — the canonical shape buildChannelMessageTriggerInput
+  // emits at fire time. Check the normalised start input so this covers both
+  // smokeRuns[].trigger and legacy for:"trigger:..." tape entries.
+  for (const smokeCase of params.smokeCases) {
+    const trigger = isPlainObject(smokeCase.input.trigger) ? smokeCase.input.trigger : null;
+    const declaration = trigger && isPlainObject(trigger.declaration) ? trigger.declaration : null;
+    if (declaration?.eventType !== "channel.message") continue;
+    const payload = isPlainObject(smokeCase.input.payload) ? smokeCase.input.payload : null;
+    const message = payload && isPlainObject(payload.message) ? payload.message : null;
+    if (!message) {
+      errors.push(
+        `smoke case "${smokeCase.name}" is missing payload.message — channel-message triggers receive the inbound at payload.message.{channel,accountId,senderId,messageType,text,...}.`,
       );
-      if (missing.length > 0) {
-        const topLevelHas = missing.filter(
-          (key) => typeof (payload as Record<string, unknown>)[key] === "string",
-        );
-        const hint =
-          topLevelHas.length > 0
-            ? ` — those fields exist at payload.* top-level but the artifact's validator reads payload.message.*. The runtime canonicalises real inbound via buildChannelMessageTriggerInput which puts them at payload.message.*.`
-            : "";
-        errors.push(
-          `smokeTape[${i}] (${forStr}) payload.message is missing envelope fields: ${missing.join(", ")}${hint}`,
-        );
-      }
+      continue;
+    }
+    const missing = ["channel", "accountId", "senderId", "messageType"].filter(
+      (key) => typeof message[key] !== "string",
+    );
+    if (missing.length > 0) {
+      const topLevelHas = missing.filter((key) => typeof payload?.[key] === "string");
+      const hint = topLevelHas.length > 0
+        ? ` — those fields exist at payload.* top-level but the artifact's validator reads payload.message.*. The runtime canonicalises real inbound via buildChannelMessageTriggerInput which puts them at payload.message.*.`
+        : "";
+      errors.push(
+        `smoke case "${smokeCase.name}" payload.message is missing envelope fields: ${missing.join(", ")}${hint}`,
+      );
     }
   }
 
@@ -2583,18 +2910,27 @@ export async function runAcceptanceSmoke(params: {
   flowName: string;
   flowPath: string;
   artifact: FlowArtifactSpec;
+  shape?: FlowShape;
   smokeInput: Record<string, unknown>;
   smokeTape?: unknown[] | null;
+  requireAgentFixtures?: boolean;
   smokeTimeoutMs?: number;
-}): Promise<AcceptanceSmokeResult> {
+}): Promise<AcceptanceSmokeRunResult> {
   const timeoutMs = clampSmokeTimeoutMs(params.smokeTimeoutMs);
-  // v4 mode: smokeTape was provided. The artifact is expected to fire
+  const agentFixtureEnvironment = buildAcceptanceAgentFixtureEnvironment({
+    tape: params.smokeTape,
+    required: params.requireAgentFixtures === true,
+  });
+  // Compatibility mode: a legacy top-level smokeTape may prove only that the
+  // artifact reached a suspension. Modern smokeRuns must finish every case and
+  // save a terminal semantic result.
   // ask_*/await on its trigger invocation and exit-0-with-open-waits
   // ("suspended"). Full in-process tape replay is the longer-term goal
   // (SURFACE.md § 9); this bridge accepts "suspended" as proof that the
   // artifact's state machine started cleanly. Trigger-only flows that
   // call rt.result without suspending end up "completed" — also accepted.
   const v4Mode = Array.isArray(params.smokeTape);
+  const modernMode = params.requireAgentFixtures === true;
   const run = await startArtifactRun({
     workspaceId: params.workspaceId,
     flowName: params.flowName,
@@ -2607,13 +2943,27 @@ export async function runAcceptanceSmoke(params: {
         FLOWDOWN_TEST_MODE: "1",
         FLOWDOWN_ACCEPTANCE_SMOKE: "1",
         FLOWDOWN_DISABLE_EXTERNAL_SIDE_EFFECTS: "1",
+        ...agentFixtureEnvironment,
       },
     },
+    shape: params.shape,
     input: params.smokeInput,
     agentId: "passthrough",
     triggeredBy: { kind: "validation", ref: "flow.build.acceptance_smoke" },
   });
   let final = await waitForTerminalRun(run.id, timeoutMs, { acceptSuspended: v4Mode });
+  throwAcceptanceAgentFixtureFailure(run.id);
+
+  const subFlowFixtures = resolveAcceptanceRuntimeFixtures(params.smokeTape)
+    .filter((fixture) => fixture.marker.startsWith("ask_flow:"));
+  if (v4Mode && subFlowFixtures.length > 0) {
+    final = await waitForAcceptanceFixtureProgress(
+      run.id,
+      timeoutMs,
+      subFlowFixtures.map((fixture) => parseAcceptanceFlowFixtureMarker(fixture.marker)),
+    );
+    throwAcceptanceAgentFixtureFailure(run.id);
+  }
 
   // Live-resume build check. If the smokeTape carries scripted replies, drive the
   // suspended run to COMPLETION through the real reply path (completeAskWithReply —
@@ -2645,7 +2995,13 @@ export async function runAcceptanceSmoke(params: {
         if (reply == null) continue;
         await completeAskWithReply(
           _gatewayApi,
-          { correlationId: ask.correlationId, ownerRunId: ask.ownerRunId, schema: ask.schema },
+          {
+            correlationId: ask.correlationId,
+            ownerRunId: ask.ownerRunId,
+            ownerStep: ask.ownerStep,
+            metadata: ask.metadata,
+            schema: ask.schema,
+          },
           reply,
         );
         answered.add(ask.correlationId);
@@ -2658,6 +3014,7 @@ export async function runAcceptanceSmoke(params: {
         );
       }
       final = await waitForResumeOrNextAsk(run.id, answered, timeoutMs);
+      throwAcceptanceAgentFixtureFailure(run.id);
     }
     if (final.status !== "completed") {
       throw new Error(
@@ -2665,32 +3022,11 @@ export async function runAcceptanceSmoke(params: {
           "The suspend/resume path is broken — a real reply would not drive this flow to completion.",
       );
     }
-    // Completed is necessary but not sufficient: a flow that errors calls rt.result
-    // with ok:false and still reaches "completed". Require a SUCCESSFUL outcome.
-    // Read the result from the reliable result_saved event (getRun's snapshot may
-    // not carry `output`). The payload is { result: <output> }; the output may be
-    // at .result, .result.data, or be the result itself — check each for failure.
-    const resultEvts = listEvents({ runId: run.id }).filter((e) => e.kind === "result_saved");
-    const lastPayload = (
-      resultEvts.length ? resultEvts[resultEvts.length - 1].payload : final.output
-    ) as Record<string, unknown> | null;
-    const r = (lastPayload?.result ?? lastPayload ?? {}) as Record<string, unknown>;
-    const layers = [r, r.data].filter(
-      (x): x is Record<string, unknown> => !!x && typeof x === "object",
-    );
-    const okFlag = layers.map((l) => l.ok).find((v) => v === false || v === true);
-    const code = layers.map((l) => String(l.code ?? "")).find((c) => c) ?? "";
-    if (okFlag === false || /error|fail/i.test(code)) {
-      throw new Error(
-        `Flowdown live-resume check: the flow completed with a FAILURE result (${code || "ok:false"}). ` +
-          "A real reply did not drive it to a successful outcome.",
-      );
-    }
   }
 
-  const okStatuses = v4Mode ? ["completed", "suspended"] : ["completed"];
+  const events = listEvents({ runId: run.id, limit: 10_000 });
+  const okStatuses = v4Mode && !modernMode ? ["completed", "suspended"] : ["completed"];
   if (!okStatuses.includes(final.status)) {
-    const events = listEvents({ runId: run.id, limit: 10 });
     const lastError = events
       .slice()
       .reverse()
@@ -2704,10 +3040,76 @@ export async function runAcceptanceSmoke(params: {
       `Flowdown acceptance smoke failed for run ${run.id}: ${final.terminalReason ?? final.status}${lastError ? ` (${JSON.stringify(lastError.payload)})` : ""}`,
     );
   }
+  // A process can exit zero after saving a semantic failure. Inspect the durable
+  // result for every acceptance mode, not only the live-resume branch.
+  const resultEvents = listEvents({ runId: run.id, kinds: ["result_saved"], limit: 10_000 });
+  const result = summariseAcceptanceResult(resultEvents, final.output);
+  if (result.failureReason) {
+    throw new Error(
+      `Flowdown acceptance smoke failed for run ${run.id}: terminal result reported ${result.failureReason}.`,
+    );
+  }
+  if (modernMode && (result.source === "none" || result.ok !== true)) {
+    const detail = result.source === "none"
+      ? "completed without saving a terminal result"
+      : "saved a terminal result that did not explicitly report ok:true";
+    throw new Error(
+      `Flowdown acceptance smoke failed for run ${run.id}: the modern smoke case ${detail}.`,
+    );
+  }
   return {
     status: "passed",
     runId: run.id,
-    events: listEvents({ runId: run.id }).length,
+    events: events.length,
+    runtimeStatus: final.status,
+    result,
+  };
+}
+
+export async function runAcceptanceSmokeSuite(params: {
+  workspaceId: string;
+  flowName: string;
+  flowPath: string;
+  artifact: FlowArtifactSpec;
+  shape?: FlowShape;
+  cases: AcceptanceSmokeCase[];
+  smokeTimeoutMs?: number;
+}): Promise<AcceptanceSmokeResult> {
+  if (params.cases.length === 0) {
+    throw new Error("Flowdown build acceptance failed: no smoke cases were provided.");
+  }
+  const runs: AcceptanceSmokeResult["runs"] = [];
+  for (const smokeCase of params.cases) {
+    try {
+      const run = await runAcceptanceSmoke({
+        workspaceId: params.workspaceId,
+        flowName: params.flowName,
+        flowPath: params.flowPath,
+        artifact: params.artifact,
+        shape: params.shape,
+        smokeInput: smokeCase.input,
+        smokeTape: smokeCase.tape,
+        requireAgentFixtures: smokeCase.agentFixturesRequired === true,
+        smokeTimeoutMs: params.smokeTimeoutMs,
+      });
+      runs.push({
+        ...run,
+        caseIndex: smokeCase.index,
+        caseName: smokeCase.name,
+        inputSource: smokeCase.inputSource,
+      });
+    } catch (error) {
+      throw new Error(
+        `Flowdown acceptance case ${smokeCase.index + 1} ("${smokeCase.name}") failed: ${(error as Error).message}`,
+      );
+    }
+  }
+  const primary = runs[0];
+  return {
+    status: "passed",
+    runId: primary.runId,
+    events: primary.events,
+    runs,
   };
 }
 
@@ -2737,7 +3139,12 @@ function matchTapeReply(
 ): string | null {
   for (const r of replies) {
     if (!r.for) continue;
-    if (ask.ownerStep === r.for || (typeof ask.goal === "string" && ask.goal.includes(r.for)))
+    const stepMarker = ask.ownerStep ? `ask_human:step=${ask.ownerStep}` : null;
+    if (
+      ask.ownerStep === r.for
+      || stepMarker === r.for
+      || (typeof ask.goal === "string" && ask.goal.includes(r.for))
+    )
       return r.reply;
   }
   const wildcard = replies.find((r) => !r.for);
@@ -2776,6 +3183,70 @@ async function waitForResumeOrNextAsk(
   throw new Error(`Flowdown acceptance smoke timed out after ${timeoutMs}ms for run ${runId}.`);
 }
 
+/**
+ * A sub-flow acceptance fixture is delivered only after the original
+ * correlation wait exists. Do not accept that first suspension as success:
+ * wait until the run reaches a terminal state or suspends again on a new wait.
+ */
+async function waitForAcceptanceFixtureProgress(
+  runId: string,
+  timeoutMs: number,
+  expectedFixtures: Array<{ flowName: string; step: string | null }>,
+): Promise<FlowRun> {
+  const started = Date.now();
+  while (Date.now() - started < timeoutMs) {
+    const run = getRun(runId);
+    if (!run) throw new Error(`flow run not found: ${runId}`);
+    const flowAsks = listAsks({ ownerRunId: runId }).filter((ask) => ask.kind === "flow");
+    const matchedAsks = expectedFixtures.map((fixture) => flowAsks.filter((ask) => (
+      isPlainObject(ask.target)
+      && ask.target.flowName === fixture.flowName
+      && (fixture.step === null || ask.ownerStep === fixture.step)
+    )));
+    const everyFixtureCreated = matchedAsks.every((asks) => asks.length > 0);
+    const everyFixtureSettled = everyFixtureCreated && matchedAsks.every((asks) => asks.some((ask) =>
+      ["completed", "timed_out", "cancelled", "failed"].includes(ask.status)));
+    if (TERMINAL_STATUSES.has(run.status)) {
+      if (everyFixtureSettled) return run;
+      throw new Error(
+        "Flowdown acceptance ended without creating and settling every declared ask_flow fixture.",
+      );
+    }
+    if (run.status === "suspended" && everyFixtureSettled) {
+      const settledFlowIds = new Set(matchedAsks.flatMap((asks) => asks)
+        .filter((ask) => ["completed", "timed_out", "cancelled", "failed"].includes(ask.status))
+        .map((ask) => ask.correlationId));
+      const hasOpenFlowAsk = flowAsks.some(
+        (ask) => !["completed", "timed_out", "cancelled", "failed"].includes(ask.status),
+      );
+      const openWaits = listOpenWaits({ runId, limit: 5_000 });
+      const stillOnSettledFixture = openWaits.some((wait) =>
+        Array.from(settledFlowIds).some((correlationId) =>
+          matcherContainsCorrelation(wait.matcher, correlationId)));
+      if (!hasOpenFlowAsk && openWaits.length > 0 && !stillOnSettledFixture) {
+        return run;
+      }
+    }
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
+  throw new Error(
+    `Flowdown acceptance smoke timed out after ${timeoutMs}ms waiting for sub-flow fixture continuation for run ${runId}.`,
+  );
+}
+
+function parseAcceptanceFlowFixtureMarker(marker: string): { flowName: string; step: string | null } {
+  const match = marker.match(/^ask_flow:flowName=([^:]+)(?::step=(.+))?$/u);
+  if (!match?.[1]) throw new Error(`Invalid Flowdown acceptance sub-flow fixture marker: ${marker}`);
+  return { flowName: match[1], step: match[2] ?? null };
+}
+
+function matcherContainsCorrelation(matcher: unknown, correlationId: string): boolean {
+  if (!isPlainObject(matcher)) return false;
+  if (matcher.kind === "correlation") return matcher.id === correlationId;
+  if (matcher.kind !== "any_of" || !Array.isArray(matcher.matchers)) return false;
+  return matcher.matchers.some((child) => matcherContainsCorrelation(child, correlationId));
+}
+
 async function waitForTerminalRun(
   runId: string,
   timeoutMs: number,
@@ -2800,37 +3271,6 @@ function clampSmokeTimeoutMs(value: number | undefined): number {
     : 20_000;
 }
 
-function resolveSmokeInput(params: Record<string, unknown>): Record<string, unknown> | null {
-  if (isPlainObject(params.smokeInput)) return params.smokeInput;
-  // Transition fallback: previous shape nested smokeInput under compileReport.testMode.
-  // The new compiler skill writes top-level smokeInput; this fallback keeps any
-  // in-flight callers working without a hard break.
-  const report = isPlainObject(params.compileReport) ? params.compileReport : null;
-  if (!report) return null;
-  const testMode = isPlainObject(report.testMode) ? report.testMode : null;
-  const candidate = testMode?.acceptanceSmokeInput ?? testMode?.smokeInput;
-  return isPlainObject(candidate) ? candidate : null;
-}
-
-// v4 smoke contract per SURFACE.md § 9. The compiler emits smokeTape (or
-// smokeRuns: [{tape:[...]}, ...] for multi-branch) on the manifest, which
-// flow.build forwards as a top-level param. This resolver flattens the
-// shapes into a single array so runAcceptanceSmoke can decide whether
-// it's running in v4 mode.
-function resolveSmokeTape(params: Record<string, unknown>): unknown[] | null {
-  if (Array.isArray(params.smokeTape)) return params.smokeTape;
-  if (Array.isArray(params.smokeRuns)) {
-    const merged: unknown[] = [];
-    for (const entry of params.smokeRuns) {
-      if (isPlainObject(entry) && Array.isArray(entry.tape)) {
-        merged.push(...entry.tape);
-      }
-    }
-    if (merged.length > 0) return merged;
-  }
-  return null;
-}
-
 function resolveSmokeTimeoutMs(params: Record<string, unknown>): number | undefined {
   if (typeof params.smokeTimeoutMs === "number") return params.smokeTimeoutMs;
   const report = isPlainObject(params.compileReport) ? params.compileReport : null;
@@ -2848,31 +3288,38 @@ function mergeCompileReportFromManifest(
     : undefined;
   const merged: Record<string, unknown> = fromCompileReport ?? {};
 
-  // The v3 manifest puts triggerSubscriptions, smokeInput, and bindings at the
-  // top level. The build registry persistence still reads compileReport for
-  // historical reasons (trigger routing, healing context). Promote top-level
-  // fields into compileReport so persistence keeps working.
-  if (Array.isArray(params.triggerSubscriptions) && !Array.isArray(merged.triggerSubscriptions)) {
-    merged.triggerSubscriptions = params.triggerSubscriptions;
+  // The manifest is the contract accepted by this call. compileReport retains
+  // historical analysis, but it must never override a promoted manifest field:
+  // acceptance execution, trigger registration and later replay all read the
+  // merged report. An empty top-level array/object is authoritative too.
+  const promotedFields: Array<{
+    key: string;
+    accepts: (value: unknown) => boolean;
+  }> = [
+    { key: "triggerSubscriptions", accepts: Array.isArray },
+    { key: "smokeInput", accepts: isPlainObject },
+    { key: "smokeRuns", accepts: Array.isArray },
+    { key: "smokeTape", accepts: Array.isArray },
+    { key: "bindings", accepts: isPlainObject },
+    { key: "entryPoint", accepts: isPlainObject },
+    { key: "description", accepts: (value) => typeof value === "string" },
+  ];
+
+  const smokeFields = new Set(["smokeInput", "smokeRuns", "smokeTape"]);
+  const hasTopLevelSmokeContract = promotedFields.some(
+    ({ key, accepts }) => smokeFields.has(key) && accepts(params[key]),
+  );
+  if (hasTopLevelSmokeContract) {
+    // smokeInput, smokeRuns and smokeTape are one logical contract. Remove any
+    // stale nested alias that was not supplied at the top level, otherwise a
+    // replay could execute a different case set from the one just accepted.
+    for (const { key, accepts } of promotedFields) {
+      if (smokeFields.has(key) && !accepts(params[key])) delete merged[key];
+    }
   }
-  if (isPlainObject(params.smokeInput) && !isPlainObject(merged.smokeInput)) {
-    merged.smokeInput = params.smokeInput;
-  }
-  if (isPlainObject(params.bindings) && !isPlainObject(merged.bindings)) {
-    merged.bindings = params.bindings;
-  }
-  // Promote entryPoint (with both inputSchema and exampleCall) into
-  // compileReport so flow_describe can return the example sentence to
-  // consuming agents. The inputSchema also flows to its own column for
-  // fast validation in flow_runs_start; this is for the descriptive
-  // surface only.
-  if (isPlainObject(params.entryPoint) && !isPlainObject(merged.entryPoint)) {
-    merged.entryPoint = params.entryPoint;
-  }
-  // Top-level description field (some manifests carry one) is useful in
-  // flow_describe for the operator-facing summary.
-  if (typeof params.description === "string" && typeof merged.description !== "string") {
-    merged.description = params.description;
+
+  for (const { key, accepts } of promotedFields) {
+    if (accepts(params[key])) merged[key] = params[key];
   }
 
   return Object.keys(merged).length > 0 ? merged : undefined;
@@ -2880,6 +3327,7 @@ function mergeCompileReportFromManifest(
 
 function resolveEntryPointInputSchema(
   params: Record<string, unknown>,
+  artifactCwd?: string,
 ): Record<string, unknown> | null {
   // Manifest top-level `entryPoint.inputSchema` is the canonical place.
   // Workers writing the manifest should emit it when the source FLOW.md
@@ -2896,8 +3344,8 @@ function resolveEntryPointInputSchema(
   // makes "don't touch the manifest" deterministically preserve the entry
   // point, so a logic-only edit re-accepts in one pass.
   const artifact = isPlainObject(params.artifact) ? params.artifact : undefined;
-  const cwd =
-    artifact && typeof artifact.cwd === "string" && artifact.cwd.trim() ? artifact.cwd : undefined;
+  const cwd = artifactCwd?.trim()
+    || (artifact && typeof artifact.cwd === "string" && artifact.cwd.trim() ? artifact.cwd : undefined);
   const flowPath =
     typeof params.flowPath === "string"
       ? params.flowPath
@@ -2952,14 +3400,37 @@ function attachFlowVaultBindings(
   };
 }
 
-function triggerStateFromCompileReport(compileReport: unknown): FlowTriggerRuntimeState | null {
-  if (!isPlainObject(compileReport)) return null;
-  const value =
-    compileReport.triggerState ??
-    (isPlainObject(compileReport.triggerActivation)
-      ? compileReport.triggerActivation.state
-      : undefined);
-  return parseTriggerState(value);
+/**
+ * External ingress is always registered inert. Activation is a separate
+ * readiness-gated action, so an omitted, misspelt or explicitly active state
+ * cannot expose a channel, webhook, poller or provider event during build.
+ */
+export function resolveAcceptedBuildTriggerState(
+  explicitState: unknown,
+  compileReport: unknown,
+): FlowTriggerRuntimeState {
+  const report = isPlainObject(compileReport) ? compileReport : {};
+  // State is a first-class flow_build argument. Historical values nested in a
+  // compile report are audit metadata, not permission to arm a route.
+  const supplied = explicitState;
+  const parsed = parseTriggerState(supplied);
+  if (supplied !== undefined && !parsed) {
+    throw new Error("flow_build: triggerState must be active, draft, or disabled.");
+  }
+
+  const subscriptions = Array.isArray(report.triggerSubscriptions)
+    ? report.triggerSubscriptions
+    : [];
+  if (subscriptions.some(flowTriggerRequiresStagedActivation)) {
+    if (parsed === "active") {
+      throw new Error(
+        "flow_build: external trigger subscriptions must be registered disabled. " +
+        "Run the activation readiness check, then enable them with flow_triggers_set_state.",
+      );
+    }
+    return parsed ?? "disabled";
+  }
+  return parsed ?? "active";
 }
 
 function parseTriggerState(value: unknown): FlowTriggerRuntimeState | null {
@@ -3108,6 +3579,84 @@ export async function callAgent(api: OpenClawPluginApi, params: Record<string, u
         ? resolvedSkills.map((s) => ({ name: s.name, source: s.source, chars: s.content.length }))
         : null,
   });
+
+  const acceptanceFixture = resolveAcceptanceAgentFixture(run, params.metadata);
+  if (acceptanceFixture.enabled) {
+    if (acceptanceFixture.error) {
+      appendRuntimeEvent(run.id, "agent_call_failed", {
+        callId,
+        agentId,
+        status: "acceptance_fixture_missing",
+        marker: acceptanceFixture.marker,
+        message: acceptanceFixture.error,
+      });
+      throw new Error(acceptanceFixture.error);
+    }
+
+    const fixture = acceptanceFixture.payload;
+    if (responseFormat.kind === "text") {
+      if (typeof fixture !== "string") {
+        const message =
+          `Flowdown acceptance agent fixture "${acceptanceFixture.marker}" must contain a string payload for a text response.`;
+        appendRuntimeEvent(run.id, "agent_call_failed", {
+          callId,
+          agentId,
+          status: "acceptance_fixture_invalid",
+          marker: acceptanceFixture.marker,
+          message,
+        });
+        throw new Error(message);
+      }
+      appendRuntimeEvent(run.id, "agent_call_completed", {
+        callId,
+        agentId,
+        responseFormat: "text",
+        acceptanceFixture: acceptanceFixture.marker,
+      });
+      return {
+        callId,
+        status: "completed",
+        text: fixture,
+        data: null,
+        timedOut: false,
+      };
+    }
+
+    const validation = validateJsonSchema(fixture, responseFormat.schema);
+    if (!validation.valid) {
+      const message =
+        `Flowdown acceptance agent fixture "${acceptanceFixture.marker}" does not match the call's JSON schema: ${validation.errors.join("; ")}`;
+      appendRuntimeEvent(run.id, "agent_call_failed", {
+        callId,
+        agentId,
+        status: "acceptance_fixture_invalid",
+        marker: acceptanceFixture.marker,
+        message,
+        errors: validation.errors,
+      });
+      throw new Error(message);
+    }
+    appendRuntimeEvent(run.id, "agent_call_completed", {
+      callId,
+      agentId,
+      responseFormat: "json_schema",
+      attempts: 1,
+      schemaName: responseFormat.name,
+      acceptanceFixture: acceptanceFixture.marker,
+    });
+    return {
+      callId,
+      status: "completed",
+      text: null,
+      data: fixture,
+      timedOut: false,
+      validation: {
+        valid: true,
+        attempts: 1,
+        errors: [],
+      },
+    };
+  }
 
   let lastText = "";
   let lastErrors: string[] = [];
@@ -3285,6 +3834,84 @@ function isAcceptanceSmokeRun(run: FlowRun): boolean {
   return triggeredBy?.kind === "validation" && triggeredBy?.ref === "flow.build.acceptance_smoke";
 }
 
+function throwAcceptanceAgentFixtureFailure(runId: string): void {
+  const fixtureFailure = listEvents({ runId, limit: 10_000 }).find((event) => {
+    if (event.kind !== "agent_call_failed" || !isPlainObject(event.payload)) return false;
+    return event.payload.status === "acceptance_fixture_missing"
+      || event.payload.status === "acceptance_fixture_invalid";
+  });
+  if (!fixtureFailure || !isPlainObject(fixtureFailure.payload)) return;
+  throw new Error(
+    `Flowdown acceptance smoke failed for run ${runId}: ${String(fixtureFailure.payload.message ?? fixtureFailure.payload.status)}`,
+  );
+}
+
+type AcceptanceAgentFixtureLookup = {
+  enabled: boolean;
+  marker: string | null;
+  payload?: unknown;
+  error?: string;
+};
+
+function resolveAcceptanceAgentFixture(
+  run: FlowRun,
+  metadataValue: unknown,
+): AcceptanceAgentFixtureLookup {
+  if (!isAcceptanceSmokeRun(run)) return { enabled: false, marker: null };
+  const artifact = isPlainObject(run.artifactSnapshot) ? run.artifactSnapshot : null;
+  const env = artifact && isPlainObject(artifact.env) ? artifact.env : null;
+  const required = env?.[FLOWDOWN_ACCEPTANCE_REQUIRE_AGENT_FIXTURES_ENV] === "1";
+  const raw = env?.[FLOWDOWN_ACCEPTANCE_AGENT_FIXTURES_ENV];
+  let fixtures: Array<{ marker: string; payload: unknown }> = [];
+  if (typeof raw === "string" && raw) {
+    try {
+      const parsed = JSON.parse(raw) as unknown;
+      if (!Array.isArray(parsed)) throw new Error("expected an array");
+      fixtures = parsed.map((value, index) => {
+        if (!isPlainObject(value) || typeof value.marker !== "string" || !Object.hasOwn(value, "payload")) {
+          throw new Error(`fixture ${index + 1} is invalid`);
+        }
+        return { marker: value.marker, payload: value.payload };
+      }).filter((fixture) => fixture.marker.startsWith("call_agent:"));
+    } catch (error) {
+      return {
+        enabled: true,
+        marker: null,
+        error: `Flowdown acceptance agent fixtures are invalid: ${(error as Error).message}.`,
+      };
+    }
+  }
+  if (!required && fixtures.length === 0) return { enabled: false, marker: null };
+
+  const metadata = isPlainObject(metadataValue) ? metadataValue : null;
+  const internal = metadata && isPlainObject(metadata.__rt) ? metadata.__rt : null;
+  const explicitMarker = typeof internal?.smokeKey === "string" ? internal.smokeKey.trim() : "";
+  const conversationId = typeof metadata?.conversationId === "string"
+    ? metadata.conversationId.trim()
+    : "";
+  const step = typeof metadata?.step === "string" ? metadata.step.trim() : "";
+  const marker = explicitMarker
+    || (conversationId && step ? `call_agent:conversation=${conversationId}:step=${step}` : "");
+  if (!marker) {
+    return {
+      enabled: true,
+      marker: null,
+      error:
+        "Flowdown acceptance reached an agent call without metadata.__rt.smokeKey (or conversationId + step), so it cannot select an exact case-local fixture.",
+    };
+  }
+  const fixture = fixtures.find((candidate) => candidate.marker === marker);
+  if (!fixture) {
+    return {
+      enabled: true,
+      marker,
+      error:
+        `Flowdown acceptance reached agent call "${marker}" with no exact case-local fixture. Add { "for": "${marker}", "payload": <schema-valid reply> } to this smokeRuns case's tape.`,
+    };
+  }
+  return { enabled: true, marker, payload: fixture.payload };
+}
+
 function requiredString(value: unknown, name: string): string {
   if (typeof value !== "string" || !value.trim()) {
     throw new Error(`${name} is required`);
@@ -3402,20 +4029,50 @@ export function validateJsonSchema(value: unknown, schema: JsonSchema): Validati
 }
 
 function validateValue(value: unknown, schema: JsonSchema, path: string, errors: string[]): void {
-  if (typeof schema.const !== "undefined" && value !== schema.const) {
+  if (Array.isArray(schema.allOf)) {
+    for (const branch of schema.allOf) {
+      if (isPlainObject(branch)) validateValue(value, branch, path, errors);
+    }
+  }
+  if (Array.isArray(schema.anyOf)) {
+    const valid = schema.anyOf.some((branch) => {
+      if (!isPlainObject(branch)) return false;
+      const branchErrors: string[] = [];
+      validateValue(value, branch, path, branchErrors);
+      return branchErrors.length === 0;
+    });
+    if (!valid) errors.push(`${path} must match at least one anyOf schema`);
+  }
+  if (Array.isArray(schema.oneOf)) {
+    const matches = schema.oneOf.filter((branch) => {
+      if (!isPlainObject(branch)) return false;
+      const branchErrors: string[] = [];
+      validateValue(value, branch, path, branchErrors);
+      return branchErrors.length === 0;
+    }).length;
+    if (matches !== 1) errors.push(`${path} must match exactly one oneOf schema`);
+  }
+
+  if (typeof schema.const !== "undefined" && !jsonSchemaEqual(value, schema.const)) {
     errors.push(`${path} must equal ${JSON.stringify(schema.const)}`);
   }
-  if (Array.isArray(schema.enum) && !schema.enum.includes(value)) {
+  if (Array.isArray(schema.enum) && !schema.enum.some((item) => jsonSchemaEqual(value, item))) {
     errors.push(`${path} must be one of ${schema.enum.map((v) => JSON.stringify(v)).join(", ")}`);
   }
 
-  const type = schema.type;
-  if (typeof type === "string" && !matchesType(value, type)) {
-    errors.push(`${path} must be ${type}`);
+  const declaredTypes = typeof schema.type === "string"
+    ? [schema.type]
+    : Array.isArray(schema.type)
+      ? schema.type.filter((item): item is string => typeof item === "string")
+      : [];
+  if (declaredTypes.length > 0 && !declaredTypes.some((type) => matchesType(value, type))) {
+    errors.push(`${path} must be ${declaredTypes.join(" or ")}`);
     return;
   }
 
-  if (type === "object" || (type == null && isPlainObject(value) && schema.properties)) {
+  const expectsObject = declaredTypes.includes("object")
+    || (declaredTypes.length === 0 && Boolean(schema.properties || schema.required));
+  if (expectsObject) {
     if (!isPlainObject(value)) {
       errors.push(`${path} must be object`);
       return;
@@ -3435,15 +4092,25 @@ function validateValue(value: unknown, schema: JsonSchema, path: string, errors:
         validateValue(obj[key], childSchema as JsonSchema, `${path}.${key}`, errors);
       }
     }
-    if (schema.additionalProperties === false) {
-      const allowed = new Set(Object.keys(properties));
-      for (const key of Object.keys(obj)) {
-        if (!allowed.has(key)) errors.push(`${path}.${key} is not allowed`);
+    const allowed = new Set(Object.keys(properties));
+    for (const key of Object.keys(obj)) {
+      if (allowed.has(key)) continue;
+      if (schema.additionalProperties === false) errors.push(`${path}.${key} is not allowed`);
+      else if (isPlainObject(schema.additionalProperties)) {
+        validateValue(obj[key], schema.additionalProperties, `${path}.${key}`, errors);
       }
+    }
+    if (typeof schema.minProperties === "number" && Object.keys(obj).length < schema.minProperties) {
+      errors.push(`${path} must have at least ${schema.minProperties} properties`);
+    }
+    if (typeof schema.maxProperties === "number" && Object.keys(obj).length > schema.maxProperties) {
+      errors.push(`${path} must have at most ${schema.maxProperties} properties`);
     }
   }
 
-  if (type === "array" || (type == null && Array.isArray(value) && schema.items)) {
+  const expectsArray = declaredTypes.includes("array")
+    || (declaredTypes.length === 0 && Boolean(schema.items));
+  if (expectsArray) {
     if (!Array.isArray(value)) {
       errors.push(`${path} must be array`);
       return;
@@ -3452,6 +4119,53 @@ function validateValue(value: unknown, schema: JsonSchema, path: string, errors:
       value.forEach((item, index) =>
         validateValue(item, schema.items as JsonSchema, `${path}[${index}]`, errors),
       );
+    }
+    if (typeof schema.minItems === "number" && value.length < schema.minItems) {
+      errors.push(`${path} must contain at least ${schema.minItems} items`);
+    }
+    if (typeof schema.maxItems === "number" && value.length > schema.maxItems) {
+      errors.push(`${path} must contain at most ${schema.maxItems} items`);
+    }
+    if (schema.uniqueItems === true) {
+      for (let index = 0; index < value.length; index += 1) {
+        if (value.slice(0, index).some((item) => jsonSchemaEqual(item, value[index]))) {
+          errors.push(`${path}[${index}] duplicates an earlier item`);
+        }
+      }
+    }
+  }
+
+  if (typeof value === "string") {
+    const length = Array.from(value).length;
+    if (typeof schema.minLength === "number" && length < schema.minLength) {
+      errors.push(`${path} must contain at least ${schema.minLength} characters`);
+    }
+    if (typeof schema.maxLength === "number" && length > schema.maxLength) {
+      errors.push(`${path} must contain at most ${schema.maxLength} characters`);
+    }
+    if (typeof schema.pattern === "string") {
+      try {
+        if (!new RegExp(schema.pattern, "u").test(value)) {
+          errors.push(`${path} must match pattern ${JSON.stringify(schema.pattern)}`);
+        }
+      } catch {
+        errors.push(`${path} uses an invalid schema pattern ${JSON.stringify(schema.pattern)}`);
+      }
+    }
+  }
+
+  if (typeof value === "number" && Number.isFinite(value)) {
+    if (typeof schema.minimum === "number" && value < schema.minimum) {
+      errors.push(`${path} must be at least ${schema.minimum}`);
+    }
+    if (typeof schema.maximum === "number" && value > schema.maximum) {
+      errors.push(`${path} must be at most ${schema.maximum}`);
+    }
+    if (typeof schema.exclusiveMinimum === "number" && value <= schema.exclusiveMinimum) {
+      errors.push(`${path} must be greater than ${schema.exclusiveMinimum}`);
+    }
+    if (typeof schema.exclusiveMaximum === "number" && value >= schema.exclusiveMaximum) {
+      errors.push(`${path} must be less than ${schema.exclusiveMaximum}`);
     }
   }
 }
@@ -3473,8 +4187,25 @@ function matchesType(value: unknown, type: string): boolean {
     case "null":
       return value === null;
     default:
-      return true;
+      return false;
   }
+}
+
+function jsonSchemaEqual(left: unknown, right: unknown): boolean {
+  if (Object.is(left, right)) return true;
+  if (Array.isArray(left) && Array.isArray(right)) {
+    return left.length === right.length
+      && left.every((value, index) => jsonSchemaEqual(value, right[index]));
+  }
+  if (isPlainObject(left) && isPlainObject(right)) {
+    const leftKeys = Object.keys(left).sort();
+    const rightKeys = Object.keys(right).sort();
+    return leftKeys.length === rightKeys.length
+      && leftKeys.every((key, index) => (
+        key === rightKeys[index] && jsonSchemaEqual(left[key], right[key])
+      ));
+  }
+  return false;
 }
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {

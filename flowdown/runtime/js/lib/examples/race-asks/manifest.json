@@ -4,12 +4,43 @@
   "sourceHash": "reference-example-not-a-real-source-hash",
   "artifact": { "command": "node", "args": ["artifact.mjs"] },
   "triggerSubscriptions": [
-    { "providerName": "email-default", "eventType": "channel.message", "filter": { "messageType": "email" } }
+    {
+      "type": "event",
+      "eventType": "channel.message",
+      "channel": "email",
+      "filter": {
+        "source": "channel",
+        "channel": "email",
+        "accountId": "default",
+        "from": ["reporter@example.com"],
+        "messageType": "text"
+      }
+    }
   ],
   "bindings": {},
   "smokeRuns": [
-    { "tape": [
-      { "for": "ask_human:step=triage", "payload": { "severity": "high", "action": "roll back the last deploy" } }
-    ] }
+    {
+      "name": "human-triage-race-starts",
+      "trigger": {
+        "payload": {
+          "message": {
+            "channel": "email",
+            "accountId": "default",
+            "senderId": "reporter@example.com",
+            "chatId": "reporter@example.com",
+            "messageType": "text",
+            "text": "Checkout is returning errors",
+            "subject": "Checkout incident"
+          }
+        }
+      },
+      "tape": [
+        { "for": "call_agent:conversation=router:step=route", "payload": { "kind": "new_incident" } },
+        { "for": "call_agent:conversation=router:step=extract", "payload": { "summary": "Checkout is returning errors" } },
+        { "for": "call_agent:conversation=race:step=triage", "payload": { "severity": "high", "action": "roll back the last deploy" } },
+        { "for": "ask_human:step=triage", "reply": "High severity. Roll back the last deploy." },
+        { "for": "call_agent:conversation=human-reply:step=triage", "payload": { "severity": "high", "action": "roll back the last deploy" } }
+      ]
+    }
   ]
 }

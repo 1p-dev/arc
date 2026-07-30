@@ -28,6 +28,12 @@ function isTestMode() {
     || process.env.FLOWDOWN_DISABLE_EXTERNAL_SIDE_EFFECTS === "1";
 }
 
+const testObservations = [];
+
+function recordTestObservation(entry) {
+  if (isTestMode()) testObservations.push(entry);
+}
+
 /**
  * Fire a human racer and an agent racer for the same question and suspend on a
  * single any_of wait over both correlations.
@@ -37,6 +43,7 @@ function isTestMode() {
  *
  * @param rt                      the runtime
  * @param opts.ref                stable id used to derive correlation ids + persist the record
+ * @param opts.step               owner step used by both asks and their smoke keys
  * @param opts.schema             shared JSON schema both racers answer
  * @param opts.skills             skills threaded to both asks (optional)
  * @param opts.human.target       AskHumanTarget for the human racer
@@ -44,6 +51,7 @@ function isTestMode() {
  * @param opts.human.subject      email subject for the human ask (optional)
  * @param opts.human.timeoutMs    hard timeout for the human ask
  * @param opts.agent.agentId      agent id for the agent racer
+ * @param opts.agent.conversationId stable conversation id for the agent racer
  * @param opts.agent.prompt       prompt for the agent ask
  * @param opts.agent.timeoutMs    hard timeout for the agent ask
  * @returns { ref, humanCorrelationId, agentCorrelationId }
@@ -52,7 +60,29 @@ export async function fireRaceAndSuspend(rt, opts = {}) {
   const ref = String(opts.ref);
   const humanCorrelationId = `${ref}:human`;
   const agentCorrelationId = `${ref}:agent`;
+  const step = String(opts.step ?? "triage");
+  const agentConversationId = String(opts.agent.conversationId ?? "race");
+  const humanSmokeKey = `ask_human:step=${step}`;
+  const agentSmokeKey = `call_agent:conversation=${agentConversationId}:step=${step}`;
   const schema = opts.schema;
+
+  recordTestObservation({
+    kind: "fire",
+    racer: "human",
+    correlationId: humanCorrelationId,
+    goal: opts.human.goal,
+    ownerStep: step,
+    smokeKey: humanSmokeKey,
+  });
+  recordTestObservation({
+    kind: "fire",
+    racer: "agent",
+    correlationId: agentCorrelationId,
+    goal: opts.agent.prompt,
+    conversationId: agentConversationId,
+    ownerStep: step,
+    smokeKey: agentSmokeKey,
+  });
 
   // Scenario unit tests skip the real asks (deterministic correlation ids drive a
   // synthetic resume). The BUILD acceptance smoke (FLOWDOWN_ACCEPTANCE_SMOKE=1)
@@ -66,10 +96,12 @@ export async function fireRaceAndSuspend(rt, opts = {}) {
       target: opts.human.target,
       goal: opts.human.goal,
       schema,
+      ownerStep: step,
       skills: opts.skills,
       hardTimeoutMs: opts.human.timeoutMs,
       idempotencyKey: humanCorrelationId,
       metadata: {
+        __rt: { smokeKey: humanSmokeKey },
         role: "human",
         correlationId: humanCorrelationId,
         ...(opts.human.subject ? { subject: opts.human.subject } : {}),
@@ -82,7 +114,13 @@ export async function fireRaceAndSuspend(rt, opts = {}) {
       skills: opts.skills,
       hardTimeoutMs: opts.agent.timeoutMs,
       idempotencyKey: agentCorrelationId,
-      metadata: { role: "agent", correlationId: agentCorrelationId },
+      metadata: {
+        __rt: { smokeKey: agentSmokeKey },
+        conversationId: agentConversationId,
+        step,
+        role: "agent",
+        correlationId: agentCorrelationId,
+      },
     });
   }
 
@@ -93,6 +131,11 @@ export async function fireRaceAndSuspend(rt, opts = {}) {
   await rt.state.set({ key: PENDING_REF_KEY, value: ref });
 
   // Register the any_of wait and suspend. Do NOT call rt.result after this.
+  recordTestObservation({
+    kind: "await",
+    ref,
+    matchers: [humanCorrelationId, agentCorrelationId],
+  });
   await rt.awaitMatch({
     match: {
       kind: "any_of",
@@ -131,3 +174,16 @@ export async function resolveRaceWinner(rt) {
   if (winningId && winningId === record.agentCorrelationId) return { ref, winner: "agent", correlationId: winningId, payload, record };
   return { ref, winner: "unknown", correlationId: winningId, payload, record };
 }
+
+export const __test = {
+  observe(filter = {}) {
+    return testObservations.filter((entry) => {
+      if (filter.kind && entry.kind !== filter.kind) return false;
+      if (filter.racer && entry.racer !== filter.racer) return false;
+      return true;
+    });
+  },
+  reset() {
+    testObservations.length = 0;
+  },
+};

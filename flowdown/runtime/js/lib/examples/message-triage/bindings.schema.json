@@ -1,0 +1,22 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "logLevel": { "type": "string", "enum": ["debug", "info", "warn", "error"], "default": "info" },
+    "skills": { "type": "array", "items": { "type": "string" }, "default": [] },
+    "reasoningAgentId": { "type": "string", "default": "main" },
+    "operatorTarget": { "type": "object", "default": { "kind": "operator" } },
+    "expectedSenders": { "type": "array", "items": { "type": "string" }, "minItems": 1 },
+    "classifyPromptTemplate": { "type": "string", "minLength": 1 },
+    "urgentSubject": { "type": "string", "minLength": 1 },
+    "ordinarySubject": { "type": "string", "minLength": 1 },
+    "agentTimeoutMs": { "type": "number", "minimum": 1000, "default": 180000 }
+  },
+  "required": [
+    "expectedSenders",
+    "classifyPromptTemplate",
+    "urgentSubject",
+    "ordinarySubject"
+  ]
+}

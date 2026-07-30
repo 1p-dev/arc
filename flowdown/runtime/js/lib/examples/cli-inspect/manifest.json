@@ -4,11 +4,58 @@
   "sourceHash": "reference-example-not-a-real-source-hash",
   "artifact": { "command": "node", "args": ["artifact.mjs"] },
   "triggerSubscriptions": [
-    { "providerName": "slack-default", "eventType": "channel.message", "filter": { "messageType": "slack" } }
+    {
+      "type": "event",
+      "eventType": "channel.message",
+      "channel": "slack",
+      "filter": {
+        "source": "channel",
+        "channel": "slack",
+        "accountId": "default",
+        "from": ["operator"],
+        "chatId": "ops-room",
+        "messageType": "text"
+      }
+    }
   ],
   "bindings": { "credentials": [] },
   "smokeRuns": [
-    { "tape": [] },
-    { "tape": [] }
+    {
+      "name": "disk-inspection",
+      "trigger": {
+        "payload": {
+          "message": {
+            "channel": "slack",
+            "accountId": "default",
+            "senderId": "operator",
+            "chatId": "ops-room",
+            "messageType": "text",
+            "text": "Check disk space"
+          }
+        }
+      },
+      "tape": [
+        { "for": "call_agent:conversation=router:step=route", "payload": { "tool": "disk_usage" } },
+        { "for": "call_agent:conversation=interpreter:step=interpret", "payload": { "summary": "The build volume has adequate free space." } }
+      ]
+    },
+    {
+      "name": "service-inspection",
+      "trigger": {
+        "payload": {
+          "message": {
+            "channel": "slack",
+            "accountId": "default",
+            "senderId": "operator",
+            "chatId": "ops-room",
+            "messageType": "text",
+            "text": "Check service status"
+          }
+        }
+      },
+      "tape": [
+        { "for": "call_agent:conversation=router:step=route", "payload": { "tool": "none", "reason": "No configured service-status check" } }
+      ]
+    }
   ]
 }

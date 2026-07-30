@@ -1,35 +1,37 @@
 /**
  * Agent-side trigger management tools (the `flow-triggers` toolset).
  *
- * Four tools — list, delete-flow, set-state, fire. The previous
+ * Four tools — list, unregister-flow, set-state, fire. The previous
  * `flow_triggers_reregister_flow` was removed because accepting a new
  * build does the same thing better (and the delete-then-insert sweep
  * inside registerFlowTriggerStatesForFlow now keeps trigger rows in
  * sync with the accepted manifest automatically). The remaining four
  * tools have distinct verbs that don't collapse to flow_build.
  *
- * `flow_triggers_unregister_flow` is for the operator-driven "delete /
- * retire this flow" case (UI / main agent) — NOT for compile-worker
- * pre-build cleanup, which is now automatic.
+ * `flow_triggers_unregister_flow` removes live trigger registrations but
+ * deliberately retains FLOW.md and build history. A later accepted build
+ * explicitly registers the current declarations again.
  *
  *   flow_triggers_list             enumerate triggers (filter by flow/ws)
- *   flow_triggers_unregister_flow  DELETE all triggers for a flow (retire)
+ *   flow_triggers_unregister_flow  unregister all live triggers for a flow
  *   flow_triggers_set_state        pause / resume a trigger by id
  *   flow_triggers_fire             manually fire a trigger
  */
 
 import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
 import {
-  deleteFlowTriggerStateForFlow,
   setFlowTriggerState,
+  unregisterFlowTriggerStatesForFlow,
   type FlowTriggerRuntimeState,
   type FlowTriggerSubscription,
 } from "../flowTriggerRegistry.js";
 import {
+  assertFlowTriggerActivationReady,
   getAllFlowTriggerSubscriptions,
   fireCompiledTrigger,
   buildChannelMessageTriggerInput,
 } from "../flowTriggerRuntime.js";
+import { FlowdownIngressInputSchema } from "../flowdownIngressContract.js";
 import { getLatestSuccessfulFlowBuild } from "../flowBuildRegistry.js";
 import {
   listAccessibleWorkspaces,
@@ -101,7 +103,7 @@ export function createFlowTriggersListTool(
 }
 
 // ---------------------------------------------------------------------------
-// flow_triggers_unregister_flow  (DELETE — operator retires a flow)
+// flow_triggers_unregister_flow
 // ---------------------------------------------------------------------------
 
 export function createFlowTriggersUnregisterFlowTool(
@@ -112,10 +114,10 @@ export function createFlowTriggersUnregisterFlowTool(
     name: "flow_triggers_unregister_flow",
     label: "Unregister all triggers for a flow",
     description:
-      "DELETE every trigger subscription row for the named flow. Use this when the operator " +
-      "RETIRES or DELETES a flow and no future flow_build will accept it (an accepted build " +
-      "auto-cleans stale rows for its own flow, so you do not need this tool before a recompile). " +
-      "Returns the count removed.",
+      "Unregister every live trigger subscription for the named flow without deleting FLOW.md " +
+      "or build history. The operation is idempotent: a repeated call returns removed=0 and " +
+      "alreadyUnregistered=true. A later accepted flow_build explicitly registers the current " +
+      "declarations again, so this tool is not needed before a recompile.",
     parameters: {
       type: "object",
       required: ["flowName"],
@@ -137,8 +139,23 @@ export function createFlowTriggersUnregisterFlowTool(
             context,
             "manage",
           )).workspace.id;
-          const removed = deleteFlowTriggerStateForFlow({ workspaceId, flowName });
-          return ok({ ok: true, flowName, workspaceId, removed });
+          const subscriptions = (await getAllFlowTriggerSubscriptions({ workspaceId }))
+            .filter((subscription) => subscription.flowName === flowName);
+          const removed = unregisterFlowTriggerStatesForFlow({
+            workspaceId,
+            flowName,
+            subscriptions,
+          });
+          const alreadyUnregistered = removed === 0;
+          logTriggerAdmin(
+            `action=unregister workspaceId=${workspaceId} flowName=${flowName} removed=${removed} alreadyUnregistered=${alreadyUnregistered}`,
+          );
+          return ok(unregisterResult({
+            flowName,
+            workspaceId,
+            removed,
+            alreadyUnregistered,
+          }));
         }
 
         const allowedWorkspaceIds = new Set(
@@ -146,18 +163,36 @@ export function createFlowTriggersUnregisterFlowTool(
             .filter(({ access }) => access.manage)
             .map(({ workspace }) => workspace.id),
         );
+        const allSubscriptions = await getAllFlowTriggerSubscriptions();
         const workspaceIds = [...new Set(
-          (await getAllFlowTriggerSubscriptions())
+          allSubscriptions
             .filter((subscription) =>
               subscription.flowName === flowName &&
               allowedWorkspaceIds.has(subscription.workspaceId))
             .map((subscription) => subscription.workspaceId),
         )];
         const removed = workspaceIds.reduce(
-          (count, workspaceId) => count + deleteFlowTriggerStateForFlow({ workspaceId, flowName }),
+          (count, workspaceId) => count + unregisterFlowTriggerStatesForFlow({
+            workspaceId,
+            flowName,
+            subscriptions: allSubscriptions.filter((subscription) =>
+              subscription.workspaceId === workspaceId && subscription.flowName === flowName),
+          }),
           0,
         );
-        return ok({ ok: true, flowName, workspaceId: null, workspaceIds, removed });
+        const alreadyUnregistered = removed === 0;
+        logTriggerAdmin(
+          `action=unregister workspaceId=* flowName=${flowName} removed=${removed} alreadyUnregistered=${alreadyUnregistered}`,
+        );
+        return ok({
+          ...unregisterResult({
+            flowName,
+            workspaceId: null,
+            removed,
+            alreadyUnregistered,
+          }),
+          workspaceIds,
+        });
       } catch (e) {
         return err(e instanceof Error ? e.message : String(e));
       }
@@ -179,13 +214,26 @@ export function createFlowTriggersSetStateTool(
     description:
       "Pause or resume a trigger by id without deleting it. `state` must be " +
       "'active' (re-enable) or 'disabled' (pause -- the dispatcher will not " +
-      "fire it). Find the id via `flow_triggers_list` first.",
+      "fire it). External channel and webhook triggers require the reportId " +
+      "and exact ingress contract from a ready phase=activation " +
+      "flowdown_check_readiness result. Find the id via flow_triggers_list first.",
     parameters: {
       type: "object",
       required: ["id", "state"],
+      additionalProperties: false,
       properties: {
         id:    { type: "string", description: "Trigger subscription id (e.g. flow_trigger_8588652c8...)." },
         state: { type: "string", enum: ["active", "disabled"], description: "Target state." },
+        readinessReportId: {
+          type: "string",
+          description:
+            "Server-issued reportId from flowdown_check_readiness phase=activation. Required only when activating external ingress.",
+        },
+        ingress: {
+          ...FlowdownIngressInputSchema,
+          description:
+            "Exact ingress contract used to issue the activation report. Required only when activating external ingress.",
+        },
       },
     },
     async execute(_id: string, params: Record<string, unknown>) {
@@ -198,8 +246,8 @@ export function createFlowTriggersSetStateTool(
         // Activating a trigger whose flow has no accepted build arms a
         // schedule that fires into the void on every slot (the dispatcher
         // fails each fire until someone recompiles). Refuse up front --
-        // flow_build re-registers the flow's triggers active once a build
-        // is accepted, so the fix is a compile, not this tool.
+        // flow_build re-registers declarations once a build is accepted;
+        // external ingress remains disabled until its readiness gate passes.
         if (state === "active") {
           const build = getLatestSuccessfulFlowBuild({
             workspaceId: subscription.workspaceId,
@@ -207,7 +255,7 @@ export function createFlowTriggersSetStateTool(
           });
           if (!build) {
             return err(
-              `cannot activate: flow '${subscription.flowName}' has no accepted compiled build, so every fire would fail. Compile and accept it (flow_build) -- that re-registers its triggers as active automatically.`,
+              `cannot activate: flow '${subscription.flowName}' has no accepted compiled build, so every fire would fail. Compile and accept it (flow_build), then complete activation readiness for external ingress.`,
             );
           }
           if (!build.artifactAvailable) {
@@ -216,7 +264,16 @@ export function createFlowTriggersSetStateTool(
             );
           }
         }
+        assertFlowTriggerActivationReady({
+          subscription,
+          state,
+          readinessReportId: params.readinessReportId,
+          ingress: params.ingress,
+        });
         const next = setFlowTriggerState({ subscription, state });
+        logTriggerAdmin(
+          `action=set_state id=${subscription.id} workspaceId=${subscription.workspaceId} flowName=${subscription.flowName} state=${state}`,
+        );
         return ok({ ok: true, subscription: next });
       } catch (e) {
         return err(e instanceof Error ? e.message : String(e));
@@ -294,4 +351,22 @@ export function createFlowTriggersTestFireTool(
 const FIRE_API_REF: { current: OpenClawPluginApi | null } = { current: null };
 export function bindFireApi(api: OpenClawPluginApi) {
   FIRE_API_REF.current = api;
+}
+
+function unregisterResult(params: {
+  flowName: string;
+  workspaceId: string | null;
+  removed: number;
+  alreadyUnregistered: boolean;
+}) {
+  return {
+    ok: true,
+    ...params,
+    flowRetained: true,
+    reRegister: "Accept a new flow_build to register the current trigger declarations again; external ingress is restored disabled until activation readiness passes.",
+  };
+}
+
+function logTriggerAdmin(message: string): void {
+  FIRE_API_REF.current?.logger?.info?.(`[flowdown] trigger_admin ${message}`);
 }

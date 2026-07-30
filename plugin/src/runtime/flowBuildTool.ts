@@ -26,9 +26,20 @@
 // (status check) to give the worker the full compile-and-verify loop
 // from a single tool surface.
 
-import { runFlowBuild } from "../flowRuntimeGateway.js";
+import { createHash } from "node:crypto";
+import path from "node:path";
+
+import { FLOWDOWN_COMPILER_AGENT_ID, verifyFlowdownOperatorPreflightPermit } from "../flowdownOperatorPreflight.js";
+import { getFlowdownCompileDispatch, verifyFlowdownCompileContext } from "../flowdownCompileDispatchRegistry.js";
+import {
+  assertFlowdownModernBuildAcceptance,
+  createFlowdownCompilerBuildAdmission,
+  runFlowBuild,
+} from "../flowRuntimeGateway.js";
 import { ensureEntityLinked, flowProjectEntityId } from "../projects.js";
+import { getJob, getJobIdForSession, listRuns, listTasks } from "../registry.js";
 import { resolveCreationProjectIds } from "../tools/project-context.js";
+import { getWorkerRunBySession } from "../worker-ledger.js";
 
 type ToolResult =
   | { status: "ok"; [k: string]: unknown }
@@ -42,17 +53,160 @@ function err(code: string, message: string): ToolResult {
   return { status: "error", error: code, message };
 }
 
-export function createFlowBuildTool(sessionKey?: string) {
+type FlowBuildRunner = typeof runFlowBuild;
+
+async function verifyFlowdownBuildSeal(input: {
+  sessionKey?: string;
+  agentId?: string;
+  params: Record<string, unknown>;
+}): Promise<ToolResult | null> {
+  const jobId = input.sessionKey ? getJobIdForSession(input.sessionKey) : null;
+  const job = jobId ? await getJob(jobId) : null;
+  const workflow = job?.team.config.workflow;
+
+  // A compiler outside a permitted job must not bypass job_create and the
+  // operator-present pre-flight by calling flow_build directly.
+  if (!workflow || workflow.kind !== "flowdown-compile") {
+    return err(
+      "flowdown_preflight_required",
+      "flow_build requires the current Flowdown job's server-verified pre-flight. Return to the build chat and create the permitted compile job; do not request this known input from the job system.",
+    );
+  }
+
+  if (input.agentId !== FLOWDOWN_COMPILER_AGENT_ID) {
+    return err(
+      "flowdown_build_caller_invalid",
+      "flow_build is reserved for this job's coding-worker agent. Coordinators, planners and ordinary chat agents cannot accept a build.",
+    );
+  }
+
+  const requestedFlowPath = typeof input.params.flowPath === "string"
+    ? path.resolve(input.params.flowPath)
+    : "";
+  const sealedFlowPath = path.resolve(workflow.flowPath);
+  const requestedWorkspaceId = typeof input.params.workspaceId === "string"
+    ? input.params.workspaceId.trim()
+    : "";
+  const sealedWorkspaceId = workflow.workspaceId?.trim() ?? "";
+  if (
+    requestedFlowPath !== sealedFlowPath
+    || requestedWorkspaceId !== sealedWorkspaceId
+  ) {
+    return err(
+      "flowdown_build_scope_mismatch",
+      "flow_build does not match the Flowdown source and Workspace sealed onto this job. No build row or trigger change was accepted.",
+    );
+  }
+
+  const current = verifyFlowdownOperatorPreflightPermit(
+    workflow.flowPath,
+    workflow.operatorPreflight,
+  );
+  if (!current.ok) {
+    return err(
+      current.reason === "permit_invalid"
+        ? "flowdown_preflight_required"
+        : "flowdown_preflight_stale",
+      `${current.message} No build row or trigger change was accepted. Return to the build chat; do not request this foreseeable input from the job system.`,
+    );
+  }
+
+  const snapshot = workflow.verification;
+  if (
+    !snapshot
+    || snapshot.version !== 1
+    || snapshot.sourceHash !== current.current.sourceHash
+    || snapshot.reviewHash !== current.current.reviewHash
+    || snapshot.flowPath !== workflow.flowPath
+    || snapshot.workspaceId !== sealedWorkspaceId
+    || workflow.operatorPreflight.sourceHash !== snapshot.sourceHash
+    || workflow.operatorPreflight.reviewHash !== snapshot.reviewHash
+  ) {
+    return err(
+      "flowdown_dispatch_permit_stale",
+      "The Flowdown job's server-verified source or review snapshot is missing or stale. No build row or trigger change was accepted.",
+    );
+  }
+  if (
+    typeof input.params.sourceText === "string"
+    && createHash("sha256").update(input.params.sourceText).digest("hex") !== snapshot.sourceHash
+  ) {
+    return err(
+      "flowdown_build_source_mismatch",
+      "flow_build supplied sourceText that does not match the source sealed onto this job. No build row or trigger change was accepted.",
+    );
+  }
+
+  const compilerDispatch = getFlowdownCompileDispatch(jobId!, "compiler");
+  const worker = input.sessionKey ? getWorkerRunBySession(input.sessionKey) : null;
+  if (
+    !compilerDispatch
+    || !worker
+    || compilerDispatch.sourceHash !== snapshot.sourceHash
+    || worker.jobId !== jobId
+    || worker.taskId !== compilerDispatch.taskId
+    || worker.agentId !== FLOWDOWN_COMPILER_AGENT_ID
+  ) {
+    return err(
+      "flowdown_build_caller_invalid",
+      "flow_build is reserved for this job's single coding-worker session. A coordinator or reasoning-planner session cannot accept a build, and no build row or trigger change was written.",
+    );
+  }
+  const [tasks, runs] = await Promise.all([
+    listTasks(jobId!),
+    listRuns(jobId!),
+  ]);
+  const task = tasks.find((candidate) => candidate.id === compilerDispatch.taskId);
+  const run = runs.find((candidate) => candidate.id === worker.runId);
+  if (
+    job!.status !== "active"
+    || worker.status !== "running"
+    || !task
+    || task.runId !== worker.runId
+    || task.status !== "claimed"
+    || task.assignedTo !== FLOWDOWN_COMPILER_AGENT_ID
+    || (Boolean(task.sessionKey) && task.sessionKey !== input.sessionKey)
+    || !run
+    || run.status !== "active"
+  ) {
+    return err(
+      "flowdown_build_caller_inactive",
+      "The sealed Flowdown compiler job, run, task or worker session is no longer active. No build row or trigger change was written; dispatch a fresh compiler stage from the coordinator.",
+    );
+  }
+  if (snapshot.complexity.mode === "complex") {
+    const context = verifyFlowdownCompileContext(job!, snapshot.sourceHash);
+    if (
+      !context.ok
+      || !compilerDispatch.planHash
+      || context.planHash !== compilerDispatch.planHash
+    ) {
+      return err(
+        "flowdown_compile_context_stale",
+        "The complex Flowdown plan.md changed or became invalid after the coding worker was dispatched. No build row or trigger change was accepted; return to the coordinator for a newly bound compile stage.",
+      );
+    }
+  }
+
+  return null;
+}
+
+export function createFlowBuildTool(
+  sessionKey?: string,
+  agentId?: string,
+  runBuild: FlowBuildRunner = runFlowBuild,
+) {
   return {
     name: "flow_build",
     label: "Build Flow",
     description:
       "Register a compiled flow artifact (the v4 build acceptance gate). Spawns the artifact under " +
-      "FLOWDOWN_ACCEPTANCE_SMOKE=1 to verify it loads + reaches its first ask/await without crashing, " +
+      "FLOWDOWN_ACCEPTANCE_SMOKE=1 and executes every acceptance case independently, " +
       "writes a flow_builds row, and atomically registers any triggerSubscriptions from the manifest. " +
       "Pass `workspaceId`, `flowName`, an absolute `flowPath` (relative paths break trigger registration), " +
-      "the `artifact` spec ({command, args, cwd}), and `smokeTape` (v4 array of {for, payload} entries) " +
-      "or `smokeInput` (legacy v3 object). Returns {build, acceptance, triggers}. Use this in compile " +
+      "the `artifact` spec ({command, args, cwd}), and one or more independent `smokeRuns` cases " +
+      "({name?, input?, trigger?, tape?}). Legacy top-level `smokeTape` and `smokeInput` are rejected. " +
+      "Returns {build, acceptance, triggers}. Use this in compile " +
       "workers — never hand-roll a WebSocket gateway client. For an AGENT-shape flow (`shape: agent` in " +
       "the FLOW.md) OMIT `artifact`: the build instantiates the shared concierge backbone for you (no codegen).",
     parameters: {
@@ -80,27 +234,39 @@ export function createFlowBuildTool(sessionKey?: string) {
         smokeTape: {
           type: "array",
           description:
-            "v4 smoke contract: array of {for: string, payload: object} entries. Each entry corresponds to " +
-            "an ask_*/await call in the artifact via metadata.__rt.smokeKey. Either smokeTape or smokeRuns " +
-            "is required for status='built'.",
+            "Rejected legacy field. Put the case-local tape inside smokeRuns[].tape.",
           items: { type: "object" },
         },
         smokeRuns: {
           type: "array",
-          description: "Multi-branch coverage: array of {tape: [...]} for testing multiple smoke paths.",
-          items: { type: "object" },
+          description:
+            "Ordered, independent acceptance cases. Every item starts a separate runtime run; cases are never " +
+            "flattened together. Supply input directly, or trigger:{payload:{...}} to derive the real trigger " +
+            "start envelope from triggerSubscriptions. Tape entries drive asks/replies for that case only. " +
+            "Every reached agent call requires an exact {for:'call_agent:conversation=<id>:step=<step>',payload:<schema-valid reply>} fixture. Every reached child flow requires {for:'ask_flow:flowName=<name>[:step=<step>]',payload:<schema-valid result>}. Missing fixtures fail before provider or child dispatch. Human prose replies still use the real suspend/resume path.",
+          items: {
+            type: "object",
+            properties: {
+              name: { type: "string", description: "Short case label used in acceptance evidence and failures." },
+              input: { type: "object", description: "Explicit start input for this case." },
+              trigger: {
+                type: "object",
+                description: "Trigger fixture, normally {payload:{...}}. The matching triggerSubscriptions declaration is added to the start input.",
+                properties: {
+                  payload: { type: "object" },
+                },
+              },
+              tape: {
+                type: "array",
+                description: "Case-local ask/await payloads and prose replies.",
+                items: { type: "object" },
+              },
+            },
+          },
         },
         smokeInput: {
-          // MUST declare `type: "object"`. Without it the harness arg-sanitiser
-          // strips this property before the tool runs, so a top-level smokeInput
-          // silently vanishes and the build fails "either smokeTape ... or
-          // smokeInput ... is required" — even though the caller passed it. Every
-          // other object-shaped param here (artifact, compileReport, bindings)
-          // carries an explicit type for the same reason; smokeInput was the lone
-          // untyped one. A bare `type: "object"` (no `properties`) still passes
-          // arbitrary nested content through, matching `compileReport`.
           type: "object",
-          description: "Legacy v3 input object passed to the artifact via EASY_FLOW_INPUT_JSON (one process invocation only).",
+          description: "Rejected legacy field. Put the case input inside smokeRuns[].input.",
         },
         sourceText: { type: "string", description: "Optional FLOW.md content for the build's audit trail." },
         triggerSubscriptions: {
@@ -130,7 +296,10 @@ export function createFlowBuildTool(sessionKey?: string) {
         },
         triggerState: {
           type: "string",
-          description: "Override for trigger state on acceptance: 'active' (default) or 'disabled'.",
+          enum: ["active", "draft", "disabled"],
+          description:
+            "Initial trigger state. External ingress is always staged inert: omit this or pass 'disabled', " +
+            "then use the activation readiness check before flow_triggers_set_state. 'active' is accepted only for non-external triggers such as schedules.",
         },
         project_id: {
           type: "string",
@@ -175,11 +344,17 @@ export function createFlowBuildTool(sessionKey?: string) {
       }
 
       try {
+        // Recheck immediately before resolving the final project context and
+        // entering the accepted-build mutation boundary. runFlowBuild also
+        // checks that FLOW.md stays unchanged across smoke and commit.
+        const sealError = await verifyFlowdownBuildSeal({ sessionKey, agentId, params });
+        if (sealError) return sealError;
+        if (params.status !== "failed") assertFlowdownModernBuildAcceptance(params);
         const projectIds = resolveCreationProjectIds({
           projectId: params.project_id,
           sessionKey,
         });
-        const result = await runFlowBuild(params);
+        const result = await runBuild(params, createFlowdownCompilerBuildAdmission());
         ensureEntityLinked("flow", flowProjectEntityId(ws, flowName), projectIds);
         return ok({
           build: result.build,

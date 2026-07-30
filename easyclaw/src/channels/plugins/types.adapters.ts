@@ -19,6 +19,8 @@ import type {
   ChannelPollContext,
   ChannelPollResult,
   ChannelSecurityContext,
+  ChannelIngressAdmissionResult,
+  ChannelIngressExpectation,
   ChannelSecurityDmPolicy,
   ChannelSetupInput,
   ChannelStatusIssue,
@@ -582,4 +584,12 @@ export type ChannelSecurityAdapter<ResolvedAccount = unknown> = {
     ctx: ChannelSecurityContext<ResolvedAccount>,
   ) => ChannelSecurityDmPolicy | null;
   collectWarnings?: (ctx: ChannelSecurityContext<ResolvedAccount>) => Promise<string[]> | string[];
+  /**
+   * Evaluate a synthetic inbound identity with this adapter's authoritative
+   * admission semantics. This is read-only and must return redacted evidence.
+   */
+  assessInbound?: (
+    ctx: ChannelSecurityContext<ResolvedAccount>,
+    expectation: ChannelIngressExpectation,
+  ) => Promise<ChannelIngressAdmissionResult> | ChannelIngressAdmissionResult;
 };

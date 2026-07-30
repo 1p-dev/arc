@@ -15,7 +15,9 @@
   "bindings": { "credentials": [] },
   "smokeRuns": [
     {
-      "tape": [],
+      "tape": [
+        { "for": "call_agent:conversation=classifier:step=priority", "payload": { "priority": "normal", "reason": "Routine form submission" } }
+      ],
       "trigger": {
         "payload": {
           "webhook": {

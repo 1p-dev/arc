@@ -6,12 +6,10 @@
 // so the artifact never reinvents that plumbing.
 //
 // Both classes expose a static __test hook the scenario runner reads.
-// When FLOWDOWN_TEST_MODE=1 (or FLOWDOWN_ACCEPTANCE_SMOKE=1) the
-// primitive's external calls (rt.askHuman / rt.notifyHuman /
-// rt.callAgentJson) short-circuit: ask returns a scripted reply
-// instead of registering with the runtime; send/notify is recorded
-// and dropped. Production and test paths share byte-identical
-// primitive code -- only the I/O leaf swaps.
+// FLOWDOWN_TEST_MODE scenario tests use the in-memory hooks below. During a
+// FLOWDOWN_ACCEPTANCE_SMOKE, human asks keep the real suspend/resume path and
+// structured agent calls go through the runtime, where the build's case-local
+// smoke tape supplies an exact schema-checked response.
 //
 // Runtime API commitment (PLAN §12): all calls go through the new
 // camelCase API (rt.askHuman / rt.awaitMatch / rt.callAgentJson /
@@ -127,6 +125,7 @@ export class HumanConversation extends ConversationBase {
       target,
       goal: prompt,
       schema,
+      ownerStep: stepName,
       skills: this.skills,
       hardTimeoutMs: opts.hardTimeoutMs,
       idleTimeoutMs: opts.idleTimeoutMs,
@@ -279,10 +278,9 @@ export class AgentConversation extends ConversationBase {
       agentId: this.agentId,
     });
 
-    // Scenario unit tests script agent replies inline. The build acceptance smoke
-    // (FLOWDOWN_ACCEPTANCE_SMOKE=1) runs the agent for REAL so the build exercises
-    // the actual classify/route (and so a flow doesn't need a scripted reply for
-    // every agent step just to build) — part of the live-resume build check.
+    // Scenario unit tests script replies through the in-memory hook. Acceptance
+    // keeps the real runtime RPC but the gateway resolves an exact case-local
+    // smoke fixture, schema-validates it, and refuses a modern call without one.
     if (isTestMode() && process.env.FLOWDOWN_ACCEPTANCE_SMOKE !== "1") {
       const key = `${this.id}::${stepName}`;
       if (!_testStore.scriptedAgentReplies.has(key)) {
@@ -302,7 +300,11 @@ export class AgentConversation extends ConversationBase {
       schema,
       skills: this.skills,
       timeoutMs: opts.timeoutMs ?? this.defaultTimeoutMs,
-      metadata: { step: stepName, conversationId: this.id },
+      metadata: {
+        __rt: { smokeKey: `call_agent:conversation=${this.id}:step=${stepName}` },
+        step: stepName,
+        conversationId: this.id,
+      },
     });
     // The runtime returns the schema-validated JSON under `data`
     // ({status, text, data, ...}). Older shapes used `value`. Read `data`

@@ -62,6 +62,8 @@ import {
   ToolsCatalogResultSchema,
 } from "./agents-models-skills.js";
 import {
+  ChannelsIngressCheckParamsSchema,
+  ChannelsIngressCheckResultSchema,
   ChannelsLogoutParamsSchema,
   TalkConfigParamsSchema,
   TalkConfigResultSchema,
@@ -279,6 +281,8 @@ export const ProtocolSchemas = {
   TalkSpeakResult: TalkSpeakResultSchema,
   ChannelsStatusParams: ChannelsStatusParamsSchema,
   ChannelsStatusResult: ChannelsStatusResultSchema,
+  ChannelsIngressCheckParams: ChannelsIngressCheckParamsSchema,
+  ChannelsIngressCheckResult: ChannelsIngressCheckResultSchema,
   ChannelsLogoutParams: ChannelsLogoutParamsSchema,
   WebLoginStartParams: WebLoginStartParamsSchema,
   WebLoginWaitParams: WebLoginWaitParamsSchema,

@@ -44,6 +44,10 @@ import {
   AgentWaitParamsSchema,
   type ChannelsLogoutParams,
   ChannelsLogoutParamsSchema,
+  type ChannelsIngressCheckParams,
+  ChannelsIngressCheckParamsSchema,
+  type ChannelsIngressCheckResult,
+  ChannelsIngressCheckResultSchema,
   type TalkConfigParams,
   TalkConfigParamsSchema,
   type TalkConfigResult,
@@ -458,6 +462,9 @@ export const validateTalkSpeakResult = ajv.compile<TalkSpeakResult>(TalkSpeakRes
 export const validateChannelsStatusParams = ajv.compile<ChannelsStatusParams>(
   ChannelsStatusParamsSchema,
 );
+export const validateChannelsIngressCheckParams = ajv.compile<ChannelsIngressCheckParams>(
+  ChannelsIngressCheckParamsSchema,
+);
 export const validateChannelsLogoutParams = ajv.compile<ChannelsLogoutParams>(
   ChannelsLogoutParamsSchema,
 );
@@ -682,6 +689,8 @@ export {
   TalkSpeakResultSchema,
   ChannelsStatusParamsSchema,
   ChannelsStatusResultSchema,
+  ChannelsIngressCheckParamsSchema,
+  ChannelsIngressCheckResultSchema,
   ChannelsLogoutParamsSchema,
   WebLoginStartParamsSchema,
   WebLoginWaitParamsSchema,
@@ -776,6 +785,8 @@ export type {
   TalkModeParams,
   ChannelsStatusParams,
   ChannelsStatusResult,
+  ChannelsIngressCheckParams,
+  ChannelsIngressCheckResult,
   ChannelsLogoutParams,
   WebLoginStartParams,
   WebLoginWaitParams,

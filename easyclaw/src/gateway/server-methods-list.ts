@@ -7,6 +7,7 @@ const BASE_METHODS = [
   "doctor.memory.status",
   "logs.tail",
   "channels.status",
+  "channels.ingress.check",
   "channels.logout",
   "status",
   "usage.status",

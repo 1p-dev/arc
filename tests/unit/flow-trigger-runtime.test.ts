@@ -4,12 +4,27 @@ import * as nodePath from "node:path";
 import * as nodeOs from "node:os";
 import { setDbPathForTests, closeDb, getDb } from "../../plugin/src/db.js";
 import { createFlowBuild } from "../../plugin/src/flowBuildRegistry.js";
+import { setFlowTriggerState } from "../../plugin/src/flowTriggerRegistry.js";
+import {
+  setFlowBuildArtifactRootForTests,
+  stageFlowBuildArtifact,
+} from "../../plugin/src/flowBuildArtifacts.js";
+import { digestFlowdownIngressContract } from "../../plugin/src/flowdownIngressContract.js";
+import {
+  deriveIssuedFlowReadinessReportId,
+  saveIssuedFlowReadinessReport,
+} from "../../plugin/src/flowReadinessRegistry.js";
+import { listFlows } from "../../plugin/src/flowList.js";
 import { getRun, listEvents, listRuns } from "../../plugin/src/flowRegistry.js";
 import { registerFlowRuntimeGateway } from "../../plugin/src/flowRuntimeGateway.js";
+import { commitAcceptedFlowBuild } from "../../plugin/src/runtime/flowBuildCommit.js";
 import {
+  channelEventMatches,
+  fireCompiledTrigger,
   normaliseMessageReceivedEvent,
   registerFlowTriggerGateway,
 } from "../../plugin/src/flowTriggerRuntime.js";
+import { createFlowTriggersSetStateTool } from "../../plugin/src/tools/flow-triggers.js";
 
 let tmpDir: string;
 let workspaceDir: string;
@@ -18,6 +33,7 @@ beforeEach(() => {
   tmpDir = nodeFs.mkdtempSync(nodePath.join(nodeOs.tmpdir(), "flow-trigger-runtime-"));
   workspaceDir = nodePath.join(tmpDir, "workspace");
   nodeFs.mkdirSync(workspaceDir, { recursive: true });
+  setFlowBuildArtifactRootForTests(nodePath.join(tmpDir, "flowdown-builds"));
   setDbPathForTests(nodePath.join(tmpDir, "test.db"));
   insertWorkspace("ws_test", workspaceDir);
 });
@@ -25,6 +41,7 @@ beforeEach(() => {
 afterEach(() => {
   closeDb();
   setDbPathForTests(null);
+  setFlowBuildArtifactRootForTests(null);
   try {
     nodeFs.rmSync(tmpDir, { recursive: true, force: true });
   } catch {
@@ -121,6 +138,20 @@ describe("flow trigger runtime", () => {
         description: expect.stringContaining("weekday morning"),
       },
     });
+
+    const disabled = await api.call("flowdown.triggers.setState", {
+      id: listed.payload.subscriptions[0].id,
+      state: "disabled",
+    });
+    expect(disabled).toMatchObject({ ok: true });
+    const reactivated = await api.call("flowdown.triggers.setState", {
+      id: listed.payload.subscriptions[0].id,
+      state: "active",
+    });
+    expect(reactivated).toMatchObject({
+      ok: true,
+      payload: { subscription: { state: "active" } },
+    });
   });
 
   it("test-fires an accepted compiled build instead of the legacy interpreter", async () => {
@@ -191,6 +222,74 @@ describe("flow trigger runtime", () => {
     expect(events.find((event) => event.kind === "artifact_stdout")?.payload).toMatchObject({
       text: expect.stringContaining("trigger artifact ran"),
     });
+  });
+
+  it("keeps v1 executable after an overwritten v2 candidate is rejected", async () => {
+    const flowPath = writeFlow(
+      "immutable-trigger",
+      baseFlow("When a support message arrives.").replace("# Flow: trigger-stale", "# Flow: immutable-trigger"),
+    );
+    const sourceDir = nodePath.dirname(flowPath);
+    const sourceArtifactPath = nodePath.join(sourceDir, "artifact.mjs");
+    nodeFs.writeFileSync(sourceArtifactPath, "console.log('accepted-v1');\n");
+
+    const v1 = stageFlowBuildArtifact(
+      { command: process.execPath, args: ["artifact.mjs"], cwd: sourceDir },
+      sourceDir,
+    );
+    v1.createAcceptanceCopy().discard();
+    const acceptedArtifact = v1.promote();
+    const accepted = commitAcceptedFlowBuild({
+      build: {
+        workspaceId: "ws_test",
+        flowName: "immutable-trigger",
+        flowPath,
+        artifact: acceptedArtifact,
+        compileReport: {
+          triggerSubscriptions: [{
+            kind: "event",
+            eventType: "channel.message",
+            channel: "email",
+            filter: { accountId: "support" },
+          }],
+        },
+      },
+      triggers: {
+        workspaceId: "ws_test",
+        flowName: "immutable-trigger",
+        flowPath,
+        state: "active",
+      },
+    });
+    v1.retain();
+
+    nodeFs.writeFileSync(sourceArtifactPath, "console.log('rejected-v2');\n");
+    const rejectedV2 = stageFlowBuildArtifact(
+      { command: process.execPath, args: ["artifact.mjs"], cwd: sourceDir },
+      sourceDir,
+    );
+    rejectedV2.discard();
+
+    expect(nodeFs.readFileSync(nodePath.join(acceptedArtifact.cwd!, "artifact.mjs"), "utf8"))
+      .toContain("accepted-v1");
+    const api = makeApi();
+    const acceptedSubscription = setFlowTriggerState({
+      subscription: accepted.triggers[0]!,
+      state: "active",
+    });
+    const fired = await fireCompiledTrigger(api as any, acceptedSubscription, {
+      reason: "message_received",
+      payload: { message: { text: "run accepted bytes" } },
+    });
+    expect(fired.ok, JSON.stringify(fired)).toBe(true);
+    expect(fired.buildId).toBe(accepted.build.id);
+    await waitFor(() => getRun(fired.runId!)?.status === "completed");
+    const output = listEvents({ runId: fired.runId! })
+      .filter((event) => event.kind === "artifact_stdout")
+      .map((event) => String(event.payload.text ?? ""))
+      .join("");
+    expect(output).toContain("accepted-v1");
+    expect(output).not.toContain("rejected-v2");
   });
 
   it("fires event triggers from live message_received hooks", async () => {
@@ -301,7 +400,7 @@ describe("flow trigger runtime", () => {
     ].join("\n"));
     const artifactPath = nodePath.join(tmpDir, "artifact-broad-business-event.mjs");
     nodeFs.writeFileSync(artifactPath, "console.log('should not run');\n");
-    createFlowBuild({
+    const build = createFlowBuild({
       workspaceId: "ws_test",
       flowName: "trigger-broad-business-event",
       flowPath,
@@ -423,7 +522,7 @@ describe("flow trigger runtime", () => {
     ].join("\n"));
     const artifactPath = nodePath.join(tmpDir, "artifact-compiled-subscription.mjs");
     nodeFs.writeFileSync(artifactPath, "console.log('compiled subscription trigger ran');\n");
-    createFlowBuild({
+    const build = createFlowBuild({
       workspaceId: "ws_test",
       flowName: "trigger-compiled-subscription",
       flowPath,
@@ -439,6 +538,11 @@ describe("flow trigger runtime", () => {
             kind: "event",
             eventType: "channel.message",
             channel: "telegram",
+            filter: {
+              accountId: "primary",
+              from: ["sender-1"],
+              messageType: "text",
+            },
             delivery: { payloadPath: "payload.message" },
           },
         ],
@@ -472,7 +576,7 @@ describe("flow trigger runtime", () => {
         subscriptions: [
           {
             id: sub.id,
-            state: "active",
+            state: "disabled",
           },
         ],
       },
@@ -480,7 +584,88 @@ describe("flow trigger runtime", () => {
     const row = getDb()
       .prepare("SELECT id, state FROM flow_trigger_state WHERE id = ?")
       .get(sub.id) as { id: string; state: string } | undefined;
-    expect(row).toEqual({ id: sub.id, state: "active" });
+    expect(row).toEqual({ id: sub.id, state: "disabled" });
+    getDb().prepare("UPDATE workspaces SET kind = 'agent', agentId = 'main' WHERE id = ?")
+      .run("ws_test");
+    const stateTool = createFlowTriggersSetStateTool(workspaceDir, { agentId: "main" });
+
+    const ingress = [
+      {
+        id: "telegram-message",
+        kind: "channel" as const,
+        channel: "telegram",
+        accountId: "primary",
+        senderIds: ["sender-1"],
+        messageType: "text",
+      },
+    ];
+    const missing = await api.call("flowdown.triggers.setState", {
+      id: sub.id,
+      state: "active",
+      ingress,
+    });
+    expect(missing).toMatchObject({
+      ok: false,
+      payload: { message: expect.stringContaining("activation_readiness_required") },
+    });
+    const missingToolResult = await stateTool.execute("tool-missing", {
+      id: sub.id,
+      state: "active",
+      ingress,
+    });
+    expect(JSON.parse(missingToolResult.content[0]?.text ?? "{}"))
+      .toMatchObject({ ok: false, error: expect.stringContaining("activation_readiness_required") });
+    const fabricated = await api.call("flowdown.triggers.setState", {
+      id: sub.id,
+      state: "active",
+      readinessReportId: "f".repeat(64),
+      ingress,
+    });
+    expect(fabricated).toMatchObject({
+      ok: false,
+      payload: { message: expect.stringContaining("activation_readiness_not_issued") },
+    });
+    const wrongContract = await api.call("flowdown.triggers.setState", {
+      id: sub.id,
+      state: "active",
+      readinessReportId: "f".repeat(64),
+      ingress: [{ ...ingress[0], channel: "slack" }],
+    });
+    expect(wrongContract).toMatchObject({
+      ok: false,
+      payload: { message: expect.stringContaining("activation_readiness_contract_mismatch") },
+    });
+    expect(
+      getDb().prepare("SELECT state FROM flow_trigger_state WHERE id = ?").get(sub.id),
+    ).toEqual({ state: "disabled" });
+
+    const readinessReportId = issueActivationReadiness({
+      sourceHash: build.sourceHash!,
+      buildId: build.id,
+      flowPath,
+      workspaceId: "ws_test",
+      ingressContractDigest: digestFlowdownIngressContract(ingress),
+    });
+
+    const activated = await api.call("flowdown.triggers.setState", {
+      id: sub.id,
+      state: "active",
+      readinessReportId,
+      ingress,
+    });
+    expect(activated).toMatchObject({
+      ok: true,
+      payload: { subscription: { id: sub.id, state: "active" } },
+    });
+    await stateTool.execute("tool-disable", { id: sub.id, state: "disabled" });
+    const activatedByTool = await stateTool.execute("tool-activate", {
+      id: sub.id,
+      state: "active",
+      readinessReportId,
+      ingress,
+    });
+    expect(JSON.parse(activatedByTool.content[0]?.text ?? "{}"))
+      .toMatchObject({ ok: true, subscription: { id: sub.id, state: "active" } });
 
     await api.emit(
       "message_received",
@@ -507,12 +692,14 @@ describe("flow trigger runtime", () => {
         content: "right channel",
         metadata: {
           originatingChannel: "telegram",
+          accountId: "primary",
           chatId: "123456",
           messageId: "compiled-subscription-telegram",
         },
       },
       {
         channelId: "telegram",
+        accountId: "primary",
         conversationId: "123456",
       },
     );
@@ -520,6 +707,446 @@ describe("flow trigger runtime", () => {
     await waitFor(() => listRuns({ workspaceId: "ws_test", flowName: "trigger-compiled-subscription" }).length === 1);
     const run = listRuns({ workspaceId: "ws_test", flowName: "trigger-compiled-subscription" })[0];
     await waitFor(() => getRun(run.id)?.status === "completed");
+  });
+
+  it("rejects an activation report after the accepted build is replaced", async () => {
+    const flowPath = writeFlow(
+      "trigger-activation-build-binding",
+      baseFlow("When a support email arrives.").replace(
+        "# Flow: trigger-stale",
+        "# Flow: trigger-activation-build-binding",
+      ),
+    );
+    const artifactPath = nodePath.join(tmpDir, "artifact-activation-build-binding.mjs");
+    nodeFs.writeFileSync(artifactPath, "console.log('activation build binding');\n");
+    const buildParams = {
+      workspaceId: "ws_test",
+      flowName: "trigger-activation-build-binding",
+      flowPath,
+      sourceText: nodeFs.readFileSync(flowPath, "utf8"),
+      artifact: {
+        command: process.execPath,
+        args: [artifactPath],
+        cwd: tmpDir,
+      },
+      compileReport: {
+        triggerSubscriptions: [
+          {
+            kind: "event",
+            eventType: "channel.message",
+            channel: "email",
+            filter: { accountId: "support", from: ["customer@example.com"] },
+          },
+        ],
+      },
+    };
+    const firstAccepted = commitAcceptedFlowBuild({
+      build: buildParams,
+      triggers: {
+        workspaceId: "ws_test",
+        flowName: "trigger-activation-build-binding",
+        flowPath,
+      },
+    });
+    const firstBuild = firstAccepted.build;
+    const subscription = firstAccepted.triggers[0]!;
+    expect(subscription.state).toBe("disabled");
+    const api = makeApi();
+    const ingress = [
+      {
+        id: "support-email",
+        kind: "channel" as const,
+        channel: "email",
+        accountId: "support",
+        senderIds: ["customer@example.com"],
+      },
+    ];
+    const staleReportId = issueActivationReadiness({
+      sourceHash: firstBuild.sourceHash!,
+      buildId: firstBuild.id,
+      flowPath,
+      workspaceId: "ws_test",
+      ingressContractDigest: digestFlowdownIngressContract(ingress),
+    });
+    const firstActivation = await api.call("flowdown.triggers.setState", {
+      id: subscription.id,
+      state: "active",
+      readinessReportId: staleReportId,
+      ingress,
+    });
+    expect(firstActivation).toMatchObject({
+      ok: true,
+      payload: { subscription: { id: subscription.id, state: "active" } },
+    });
+
+    const replacementAccepted = commitAcceptedFlowBuild({
+      build: buildParams,
+      triggers: {
+        workspaceId: "ws_test",
+        flowName: "trigger-activation-build-binding",
+        flowPath,
+      },
+    });
+    const replacementBuild = replacementAccepted.build;
+    expect(replacementAccepted.triggers[0]).toMatchObject({
+      id: subscription.id,
+      state: "disabled",
+    });
+    const staleAttempt = await api.call("flowdown.triggers.setState", {
+      id: subscription.id,
+      state: "active",
+      readinessReportId: staleReportId,
+      ingress,
+    });
+    expect(staleAttempt).toMatchObject({
+      ok: false,
+      payload: { message: expect.stringContaining("activation_readiness_stale") },
+    });
+    expect(
+      getDb().prepare("SELECT state FROM flow_trigger_state WHERE id = ?").get(subscription.id),
+    ).toEqual({ state: "disabled" });
+
+    const currentReportId = issueActivationReadiness({
+      sourceHash: replacementBuild.sourceHash!,
+      buildId: replacementBuild.id,
+      flowPath,
+      workspaceId: "ws_test",
+      ingressContractDigest: digestFlowdownIngressContract(ingress),
+    });
+    const activated = await api.call("flowdown.triggers.setState", {
+      id: subscription.id,
+      state: "active",
+      readinessReportId: currentReportId,
+      ingress,
+    });
+    expect(activated).toMatchObject({
+      ok: true,
+      payload: { subscription: { id: subscription.id, state: "active" } },
+    });
+  });
+
+  it("keeps unregister idempotent until an explicit re-registration", async () => {
+    const flowPath = writeFlow("trigger-unregister", [
+      "# Flow: trigger-unregister",
+      "",
+      "> Test flow.",
+      "",
+      "## Trigger",
+      "When a support email arrives.",
+      "",
+      "## Healing",
+      "### Safe to fix",
+      "- Generated artifact bugs.",
+      "### Warn operator",
+      "- Business rule changes.",
+      "### Notes",
+      "- Keep the behaviour unchanged.",
+      "",
+      "## Steps",
+      "### Review",
+      "Review the message.",
+      "",
+      "## On Flow Error",
+      "Warn the operator and stop.",
+      "",
+    ].join("\n"));
+    const artifactPath = nodePath.join(tmpDir, "artifact-unregister.mjs");
+    nodeFs.writeFileSync(artifactPath, "console.log('trigger artifact ran');\n");
+    createFlowBuild({
+      workspaceId: "ws_test",
+      flowName: "trigger-unregister",
+      flowPath,
+      sourceText: nodeFs.readFileSync(flowPath, "utf8"),
+      artifact: {
+        command: process.execPath,
+        args: [artifactPath],
+        cwd: tmpDir,
+      },
+      compileReport: {
+        triggerSubscriptions: [
+          {
+            kind: "event",
+            eventType: "channel.message",
+            channel: "email",
+            filter: { accountId: "support", messageType: "text" },
+          },
+        ],
+      },
+    });
+
+    const api = makeApi();
+    const before = await api.call("flowdown.triggers.list");
+    const subscription = before.payload.subscriptions.find(
+      (entry: any) => entry.flowName === "trigger-unregister",
+    );
+    expect(subscription).toMatchObject({ state: "active", fireCount: 0 });
+
+    const first = await api.call("flowdown.triggers.unregisterFlow", {
+      workspaceId: "ws_test",
+      flowName: "trigger-unregister",
+    });
+    expect(first).toMatchObject({
+      ok: true,
+      payload: {
+        removed: 1,
+        alreadyUnregistered: false,
+        flowRetained: true,
+      },
+    });
+    expect(nodeFs.existsSync(flowPath)).toBe(true);
+    expect(
+      getDb()
+        .prepare("SELECT count(*) AS count FROM flow_builds WHERE workspaceId = ? AND flowName = ?")
+        .get("ws_test", "trigger-unregister"),
+    ).toEqual({ count: 1 });
+    expect(
+      getDb().prepare("SELECT state FROM flow_trigger_state WHERE id = ?").get(subscription.id),
+    ).toEqual({ state: "unregistered" });
+
+    const staleDispatch = await fireCompiledTrigger(api as any, subscription, {
+      reason: "message_received",
+      payload: { message: { text: "already captured before unregister" } },
+    });
+    expect(staleDispatch).toMatchObject({ ok: false, code: "inactive" });
+    expect(listRuns({ workspaceId: "ws_test", flowName: "trigger-unregister" })).toHaveLength(0);
+
+    const afterFirst = await api.call("flowdown.triggers.list");
+    expect(
+      afterFirst.payload.subscriptions.filter((entry: any) => entry.flowName === "trigger-unregister"),
+    ).toHaveLength(0);
+    const [flow] = (await listFlows({ workspaceId: "ws_test" }))
+      .filter((entry) => entry.name === "trigger-unregister");
+    expect(flow).toMatchObject({
+      triggers: [],
+      unregisteredTriggerCount: 1,
+    });
+    await api.emit(
+      "message_received",
+      {
+        from: "sender-1",
+        content: "should stay unregistered",
+        metadata: {
+          originatingChannel: "email",
+          accountId: "support",
+          chatId: "thread-1",
+          messageId: "email-message-1",
+        },
+      },
+      {
+        channelId: "email",
+        accountId: "support",
+        conversationId: "thread-1",
+      },
+    );
+    expect(listRuns({ workspaceId: "ws_test", flowName: "trigger-unregister" })).toHaveLength(0);
+
+    const second = await api.call("flowdown.triggers.unregisterFlow", {
+      workspaceId: "ws_test",
+      flowName: "trigger-unregister",
+    });
+    expect(second).toMatchObject({
+      ok: true,
+      payload: {
+        removed: 0,
+        alreadyUnregistered: true,
+      },
+    });
+
+    const setState = await api.call("flowdown.triggers.setState", {
+      id: subscription.id,
+      state: "disabled",
+    });
+    expect(setState).toMatchObject({
+      ok: false,
+      payload: {
+        error: "flow_trigger_error",
+        message: expect.stringContaining("not found"),
+      },
+    });
+
+    const reRegistered = await api.call("flowdown.triggers.reregisterFlow", {
+      workspaceId: "ws_test",
+      flowName: "trigger-unregister",
+    });
+    expect(reRegistered).toMatchObject({
+      ok: true,
+      payload: {
+        registered: 1,
+        subscriptions: [{ id: subscription.id, state: "disabled" }],
+      },
+    });
+    const afterReRegister = await api.call("flowdown.triggers.list");
+    expect(
+      afterReRegister.payload.subscriptions.find(
+        (entry: any) => entry.flowName === "trigger-unregister",
+      ),
+    ).toMatchObject({ id: subscription.id, state: "disabled" });
+
+    const activeReregister = await api.call("flowdown.triggers.reregisterFlow", {
+      workspaceId: "ws_test",
+      flowName: "trigger-unregister",
+      state: "active",
+    });
+    expect(activeReregister).toMatchObject({
+      ok: false,
+      payload: { message: expect.stringContaining("activation readiness") },
+    });
+  });
+
+  it("refuses a stale active subscription removed by a later accepted build", async () => {
+    const flowPath = writeFlow(
+      "trigger-replaced",
+      baseFlow("When a support message arrives."),
+    );
+    const artifactPath = nodePath.join(tmpDir, "artifact-replaced.mjs");
+    nodeFs.writeFileSync(artifactPath, "console.log('trigger artifact ran');\n");
+    const sourceText = nodeFs.readFileSync(flowPath, "utf8");
+    const artifact = {
+      command: process.execPath,
+      args: [artifactPath],
+      cwd: tmpDir,
+    };
+
+    const firstAccepted = commitAcceptedFlowBuild({
+      build: {
+        workspaceId: "ws_test",
+        flowName: "trigger-replaced",
+        flowPath,
+        sourceText,
+        artifact,
+        acceptedAt: "2026-01-01T00:00:00.000Z",
+        compileReport: {
+          triggerSubscriptions: [
+            {
+              kind: "event",
+              eventType: "channel.message",
+              channel: "email",
+              filter: { accountId: "support", messageType: "text" },
+            },
+          ],
+        },
+      },
+      triggers: {
+        workspaceId: "ws_test",
+        flowName: "trigger-replaced",
+        flowPath,
+        state: "active",
+      },
+    });
+    const staleSubscription = setFlowTriggerState({
+      subscription: firstAccepted.triggers[0],
+      state: "active",
+    });
+    expect(staleSubscription).toMatchObject({ state: "active" });
+
+    const secondAccepted = commitAcceptedFlowBuild({
+      build: {
+        workspaceId: "ws_test",
+        flowName: "trigger-replaced",
+        flowPath,
+        sourceText,
+        artifact,
+        acceptedAt: "2026-01-01T00:00:01.000Z",
+        compileReport: {
+          triggerSubscriptions: [
+            {
+              kind: "event",
+              eventType: "channel.message",
+              channel: "telegram",
+              filter: { accountId: "support", messageType: "text" },
+            },
+          ],
+        },
+      },
+      triggers: {
+        workspaceId: "ws_test",
+        flowName: "trigger-replaced",
+        flowPath,
+        state: "active",
+      },
+    });
+    expect(secondAccepted.triggers).toHaveLength(1);
+    expect(secondAccepted.triggers[0].id).not.toBe(staleSubscription.id);
+    expect(
+      getDb().prepare("SELECT id FROM flow_trigger_state WHERE id = ?").get(staleSubscription.id),
+    ).toBeUndefined();
+
+    const api = makeApi();
+    const staleDispatch = await fireCompiledTrigger(api as any, staleSubscription, {
+      reason: "message_received",
+      payload: { message: { text: "captured before trigger replacement" } },
+    });
+
+    expect(staleDispatch).toMatchObject({ ok: false, code: "inactive" });
+    expect(listRuns({ workspaceId: "ws_test", flowName: "trigger-replaced" })).toHaveLength(0);
+  });
+
+  it("treats an accepted empty trigger contract as authoritative removal", async () => {
+    const flowPath = writeFlow(
+      "trigger-removed-all",
+      baseFlow("When a support message arrives."),
+    );
+    const artifactPath = nodePath.join(tmpDir, "artifact-removed-all.mjs");
+    nodeFs.writeFileSync(artifactPath, "console.log('must not run');\n");
+    const sourceText = nodeFs.readFileSync(flowPath, "utf8");
+    const artifact = { command: process.execPath, args: [artifactPath], cwd: tmpDir };
+
+    const first = commitAcceptedFlowBuild({
+      build: {
+        workspaceId: "ws_test",
+        flowName: "trigger-removed-all",
+        flowPath,
+        sourceText,
+        artifact,
+        compileReport: {
+          triggerSubscriptions: [{
+            kind: "event",
+            eventType: "channel.message",
+            channel: "email",
+            filter: { accountId: "support" },
+          }],
+        },
+      },
+      triggers: {
+        workspaceId: "ws_test",
+        flowName: "trigger-removed-all",
+        flowPath,
+        state: "active",
+      },
+    });
+    const staleSubscription = first.triggers[0]!;
+
+    const second = commitAcceptedFlowBuild({
+      build: {
+        workspaceId: "ws_test",
+        flowName: "trigger-removed-all",
+        flowPath,
+        sourceText,
+        artifact,
+        compileReport: { triggerSubscriptions: [] },
+      },
+      triggers: {
+        workspaceId: "ws_test",
+        flowName: "trigger-removed-all",
+        flowPath,
+      },
+    });
+    expect(second.triggers).toEqual([]);
+
+    const api = makeApi();
+    const listed = await api.call("flowdown.triggers.list", { workspaceId: "ws_test" });
+    expect(
+      listed.payload.subscriptions.filter((entry: { flowName: string }) => (
+        entry.flowName === "trigger-removed-all"
+      )),
+    ).toEqual([]);
+
+    const staleDispatch = await fireCompiledTrigger(api as any, staleSubscription, {
+      reason: "message_received",
+      payload: { message: { text: "must remain removed" } },
+    });
+    expect(staleDispatch).toMatchObject({ ok: false, code: "inactive" });
+    expect(listRuns({ workspaceId: "ws_test", flowName: "trigger-removed-all" })).toHaveLength(0);
   });
 
   it("refuses trigger execution when the source changed after the accepted build", async () => {
@@ -592,7 +1219,72 @@ describe("flow trigger runtime", () => {
       timestamp: 1710000000,
     });
   });
+
+  it("enforces a conversationId filter at the same boundary activation certifies", () => {
+    const subscription = {
+      type: "event",
+      declaration: {
+        eventType: "channel.message",
+        filter: {
+          source: "channel",
+          channel: "email",
+          accountId: "support",
+          conversationId: "thread-allowed",
+          from: ["sender@example.com"],
+        },
+      },
+    } as any;
+    const baseMessage = {
+      channel: "email",
+      accountId: "support",
+      senderId: "sender@example.com",
+      messageType: "text",
+      text: "hello",
+    };
+
+    expect(channelEventMatches(subscription, {
+      ...baseMessage,
+      conversationId: "thread-other",
+    })).toBe(false);
+    expect(channelEventMatches(subscription, {
+      ...baseMessage,
+      conversationId: "thread-allowed",
+    })).toBe(true);
+  });
 });
+
+function issueActivationReadiness(params: {
+  sourceHash: string;
+  buildId: string;
+  flowPath: string;
+  workspaceId: string;
+  ingressContractDigest: string;
+}): string {
+  const generatedAt = new Date().toISOString();
+  const reportId = deriveIssuedFlowReadinessReportId({
+    reportDigest: "a".repeat(64),
+    sourceHash: params.sourceHash,
+    ingressContractDigest: params.ingressContractDigest,
+    flowPath: params.flowPath,
+    workspaceId: params.workspaceId,
+    generatedAt,
+    buildId: params.buildId,
+  });
+  saveIssuedFlowReadinessReport({
+    version: 1,
+    reportId,
+    phase: "activation",
+    readyForBuild: true,
+    readyForActivation: true,
+    buildId: params.buildId,
+    sourceHash: params.sourceHash,
+    ingressContractDigest: params.ingressContractDigest,
+    flowPath: params.flowPath,
+    workspaceId: params.workspaceId,
+    generatedAt,
+  });
+  return reportId;
+}
 
 function baseFlow(trigger: string): string {
   return [

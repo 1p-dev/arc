@@ -9,20 +9,57 @@ import { createRun, getRun, listEvents } from "../../plugin/src/flowRegistry.js"
 import {
   collectFlowArtifactSecurityFindings,
   registerFlowRuntimeGateway,
+  resolveAcceptedBuildTriggerState,
   setFlowRuntimeCredentialExecutor,
   validateJsonSchema,
 } from "../../plugin/src/flowRuntimeGateway.js";
 import { createFlowRuntimeGrant } from "../../plugin/src/flowRuntimeGrants.js";
+import { buildAcceptanceAgentFixtureEnvironment } from "../../plugin/src/runtime/flowBuildAcceptance.js";
+import { setFlowBuildArtifactRootForTests } from "../../plugin/src/flowBuildArtifacts.js";
 import {
   clearFlowVaultInvocationsForTests,
   registerFlowVaultInvocationForTests,
 } from "../../plugin/src/flowArtifactRunner.js";
 
+describe("accepted build trigger staging", () => {
+  const externalReport = {
+    triggerSubscriptions: [
+      { type: "event", eventType: "channel.message", channel: "email" },
+    ],
+  };
+
+  it("defaults external subscriptions to disabled", () => {
+    expect(resolveAcceptedBuildTriggerState(undefined, externalReport)).toBe("disabled");
+    expect(resolveAcceptedBuildTriggerState(undefined, {
+      ...externalReport,
+      triggerState: "active",
+    })).toBe("disabled");
+  });
+
+  it("rejects active and misspelt external trigger states", () => {
+    expect(() => resolveAcceptedBuildTriggerState("active", externalReport))
+      .toThrow(/must be registered disabled/i);
+    expect(() => resolveAcceptedBuildTriggerState("disable", externalReport))
+      .toThrow(/must be active, draft, or disabled/i);
+  });
+
+  it("keeps schedule-only builds backward compatible", () => {
+    expect(resolveAcceptedBuildTriggerState(undefined, {
+      triggerSubscriptions: [
+        { providerName: "cron-default", eventType: "schedule.fired" },
+      ],
+    })).toBe("active");
+  });
+});
+
 let tmpDb: string;
+let tmpArtifactRoot: string;
 
 beforeEach(() => {
   const dir = nodeFs.mkdtempSync(nodePath.join(nodeOs.tmpdir(), "flow-runtime-gateway-"));
+  tmpArtifactRoot = nodeFs.mkdtempSync(nodePath.join(nodeOs.tmpdir(), "flow-build-artifacts-"));
   tmpDb = nodePath.join(dir, "test.db");
+  setFlowBuildArtifactRootForTests(tmpArtifactRoot);
   setDbPathForTests(tmpDb);
   setEasyDbPathForTests(nodePath.join(dir, "easy.db"));
 });
@@ -34,8 +71,10 @@ afterEach(() => {
   closeEasyDb();
   setDbPathForTests(null);
   setEasyDbPathForTests(null);
+  setFlowBuildArtifactRootForTests(null);
   try {
     nodeFs.rmSync(nodePath.dirname(tmpDb), { recursive: true, force: true });
+    nodeFs.rmSync(tmpArtifactRoot, { recursive: true, force: true });
   } catch {
     /* best effort */
   }
@@ -451,6 +490,133 @@ describe("flow runtime gateway", () => {
     ]);
   });
 
+  it("uses a schema-checked acceptance fixture without starting a provider run", async () => {
+    const marker = "call_agent:conversation=router:step=classify";
+    const run = createRun({
+      flowName: "runtime-test",
+      flowPath: "/tmp/runtime-test/FLOW.md",
+      inputs: {},
+      triggeredBy: { kind: "validation", ref: "flow.build.acceptance_smoke" },
+      agentId: "main",
+      sessionId: `sess_${Math.random().toString(36).slice(2, 10)}`,
+      workspaceId: "ws_test",
+      projectId: "project_test",
+      artifactSnapshot: {
+        command: "node",
+        env: buildAcceptanceAgentFixtureEnvironment({
+          required: true,
+          tape: [{ for: marker, payload: { category: "support" } }],
+        }),
+      },
+    });
+    const api = makeApi({ assistantText: "provider must not be called" });
+
+    const response = await api.call("flow.runtime.callAgent", {
+      runId: run.id,
+      prompt: "Classify this email.",
+      metadata: {
+        __rt: { smokeKey: marker },
+        conversationId: "router",
+        step: "classify",
+      },
+      responseFormat: {
+        type: "json_schema",
+        name: "Classification",
+        schema: {
+          type: "object",
+          required: ["category"],
+          properties: { category: { enum: ["support", "sales"] } },
+          additionalProperties: false,
+        },
+      },
+    });
+
+    expect(response).toMatchObject({
+      ok: true,
+      payload: {
+        status: "completed",
+        data: { category: "support" },
+        validation: { valid: true, attempts: 1 },
+      },
+    });
+    expect(api.subagentRuns).toHaveLength(0);
+    expect(listEvents({ runId: run.id }).at(-1)?.payload).toMatchObject({
+      acceptanceFixture: marker,
+    });
+  });
+
+  it("fails a modern acceptance call with no exact fixture before provider dispatch", async () => {
+    const run = createRun({
+      flowName: "runtime-test",
+      flowPath: "/tmp/runtime-test/FLOW.md",
+      inputs: {},
+      triggeredBy: { kind: "validation", ref: "flow.build.acceptance_smoke" },
+      agentId: "main",
+      sessionId: `sess_${Math.random().toString(36).slice(2, 10)}`,
+      workspaceId: "ws_test",
+      projectId: "project_test",
+      artifactSnapshot: {
+        command: "node",
+        env: buildAcceptanceAgentFixtureEnvironment({ required: true, tape: [] }),
+      },
+    });
+    const api = makeApi({ assistantText: "provider must not be called" });
+    const marker = "call_agent:conversation=router:step=classify";
+
+    const response = await api.call("flow.runtime.callAgent", {
+      runId: run.id,
+      prompt: "Classify this email.",
+      metadata: { __rt: { smokeKey: marker } },
+      responseFormat: {
+        type: "json_schema",
+        schema: { type: "object", required: ["category"], properties: { category: { type: "string" } } },
+      },
+    });
+
+    expect(response).toMatchObject({
+      ok: false,
+      payload: {
+        error: "flow_runtime_error",
+        message: expect.stringContaining(`agent call "${marker}" with no exact case-local fixture`),
+      },
+    });
+    expect(api.subagentRuns).toHaveLength(0);
+    expect(listEvents({ runId: run.id }).at(-1)?.payload).toMatchObject({
+      status: "acceptance_fixture_missing",
+      marker,
+    });
+  });
+
+  it("keeps the real provider fallback for legacy acceptance smoke", async () => {
+    const run = createRun({
+      flowName: "runtime-test",
+      flowPath: "/tmp/runtime-test/FLOW.md",
+      inputs: {},
+      triggeredBy: { kind: "validation", ref: "flow.build.acceptance_smoke" },
+      agentId: "main",
+      sessionId: `sess_${Math.random().toString(36).slice(2, 10)}`,
+      workspaceId: "ws_test",
+      projectId: "project_test",
+      artifactSnapshot: {
+        command: "node",
+        env: buildAcceptanceAgentFixtureEnvironment({ required: false, tape: [] }),
+      },
+    });
+    const api = makeApi({ assistantText: "legacy provider reply" });
+
+    const response = await api.call("flow.runtime.callAgent", {
+      runId: run.id,
+      prompt: "Summarise this item.",
+      responseFormat: "text",
+    });
+
+    expect(response).toMatchObject({
+      ok: true,
+      payload: { status: "completed", text: "legacy provider reply" },
+    });
+    expect(api.subagentRuns).toHaveLength(1);
+  });
+
   it("defaults omitted agent calls to passthrough", async () => {
     const run = createTestRun();
     const api = makeApi({
@@ -578,7 +744,7 @@ describe("flow runtime gateway", () => {
     });
   });
 
-  it("rejects accepted builds when smokeInput is missing", async () => {
+  it("rejects raw flow.build calls without a verified compiler-job admission", async () => {
     const dir = nodePath.dirname(tmpDb);
     const flowPath = nodePath.join(dir, "FLOW.md");
     const artifactPath = nodePath.join(dir, "no-smoke-artifact.mjs");
@@ -596,14 +762,14 @@ describe("flow runtime gateway", () => {
         args: [artifactPath],
         cwd: dir,
       },
-      // No top-level smokeInput; no compileReport.testMode.acceptanceSmokeInput either.
+      smokeRuns: [{ name: "raw-rpc", input: {}, tape: [] }],
     });
 
     expect(response).toMatchObject({
       ok: false,
       payload: {
         error: "flow_runtime_error",
-        message: expect.stringContaining("smokeInput"),
+        message: expect.stringContaining("flowdown_preflight_required"),
       },
     });
     const builds = getDb().prepare("SELECT COUNT(*) AS count FROM flow_builds").get() as {
@@ -668,5 +834,48 @@ describe("validateJsonSchema", () => {
       expect(result.errors).toContain('$.category must be one of "support", "sales", "spam"');
       expect(result.errors).toContain("$.extra is not allowed");
     }
+  });
+
+  it("enforces nullable type arrays, composition and nested constraints", () => {
+    const schema = {
+      type: "object",
+      required: ["label", "items", "choice"],
+      additionalProperties: false,
+      properties: {
+        label: { type: ["string", "null"], minLength: 3, pattern: "^[A-Z]" },
+        items: {
+          type: "array",
+          minItems: 1,
+          uniqueItems: true,
+          items: {
+            type: "object",
+            required: ["score"],
+            additionalProperties: { type: "string", minLength: 2 },
+            properties: { score: { type: "integer", minimum: 1, maximum: 5 } },
+          },
+        },
+        choice: { oneOf: [{ const: "yes" }, { type: "integer", minimum: 10 }] },
+      },
+    };
+
+    expect(validateJsonSchema({
+      label: "Abc",
+      items: [{ score: 3, note: "ok" }],
+      choice: 10,
+    }, schema)).toEqual({ valid: true, errors: [] });
+
+    const invalid = validateJsonSchema({
+      label: "",
+      items: [{ score: 0, note: "x" }, { score: 0, note: "x" }],
+      choice: 2,
+    }, schema);
+    expect(invalid.valid).toBe(false);
+    expect(invalid.errors.join("\n")).toMatch(/at least 3 characters|pattern/iu);
+    expect(invalid.errors.join("\n")).toMatch(/score must be at least 1/iu);
+    expect(invalid.errors.join("\n")).toMatch(/note must contain at least 2/iu);
+    expect(invalid.errors.join("\n")).toMatch(/exactly one oneOf/iu);
+
+    expect(validateJsonSchema({ label: {}, items: [{ score: 3 }], choice: "yes" }, schema).valid)
+      .toBe(false);
   });
 });

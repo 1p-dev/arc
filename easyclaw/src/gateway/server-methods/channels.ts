@@ -7,7 +7,12 @@ import {
   normalizeChannelId,
 } from "../../channels/plugins/index.js";
 import { buildChannelAccountSnapshot } from "../../channels/plugins/status.js";
-import type { ChannelAccountSnapshot, ChannelPlugin } from "../../channels/plugins/types.js";
+import type {
+  ChannelAccountSnapshot,
+  ChannelIngressAdmissionResult,
+  ChannelIngressExpectation,
+  ChannelPlugin,
+} from "../../channels/plugins/types.js";
 import { listChatChannels } from "../../channels/registry.js";
 import type { OpenClawConfig } from "../../config/config.js";
 import { loadConfig, readConfigFileSnapshot } from "../../config/config.js";
@@ -19,6 +24,7 @@ import {
   ErrorCodes,
   errorShape,
   formatValidationErrors,
+  validateChannelsIngressCheckParams,
   validateChannelsLogoutParams,
   validateChannelsStatusParams,
 } from "../protocol/index.js";
@@ -31,6 +37,153 @@ type ChannelLogoutPayload = {
   cleared: boolean;
   [key: string]: unknown;
 };
+
+export type ChannelIngressCheckPayload = ChannelIngressAdmissionResult & {
+  channel: string;
+  accountId: string;
+};
+
+function channelAccountCheckError(base: {
+  channel: string;
+  accountId: string;
+}): ChannelIngressCheckPayload {
+  return {
+    ...base,
+    decision: "unknown",
+    checks: [
+      {
+        code: "channel_account_check_error",
+        status: "unknown",
+        message: "The selected channel account could not be checked.",
+      },
+    ],
+  };
+}
+
+export async function checkChannelIngress(params: {
+  plugin: ChannelPlugin;
+  cfg: OpenClawConfig;
+  accountId: string;
+  expectation: ChannelIngressExpectation;
+}): Promise<ChannelIngressCheckPayload> {
+  const base = { channel: String(params.plugin.id), accountId: params.accountId };
+  let accountIds: string[];
+  try {
+    accountIds = params.plugin.config.listAccountIds(params.cfg);
+  } catch {
+    return channelAccountCheckError(base);
+  }
+  if (!accountIds.includes(params.accountId)) {
+    return {
+      ...base,
+      decision: "deny",
+      checks: [
+        {
+          code: "channel_account_missing",
+          status: "block",
+          message: "The selected channel account does not exist.",
+        },
+      ],
+    };
+  }
+
+  let account: unknown;
+  try {
+    account = params.plugin.config.resolveAccount(params.cfg, params.accountId);
+  } catch {
+    return {
+      ...base,
+      decision: "deny",
+      checks: [
+        {
+          code: "channel_account_missing",
+          status: "block",
+          message: "The selected channel account could not be resolved.",
+        },
+      ],
+    };
+  }
+
+  let enabled: boolean;
+  try {
+    enabled = params.plugin.config.isEnabled
+      ? params.plugin.config.isEnabled(account, params.cfg)
+      : !account ||
+        typeof account !== "object" ||
+        (account as { enabled?: boolean }).enabled !== false;
+  } catch {
+    return channelAccountCheckError(base);
+  }
+  if (!enabled) {
+    return {
+      ...base,
+      decision: "deny",
+      checks: [
+        {
+          code: "channel_account_disabled",
+          status: "block",
+          message: "The selected channel account is disabled.",
+        },
+      ],
+    };
+  }
+
+  let configured: boolean;
+  try {
+    configured = params.plugin.config.isConfigured
+      ? await params.plugin.config.isConfigured(account, params.cfg)
+      : true;
+  } catch {
+    return channelAccountCheckError(base);
+  }
+  if (!configured) {
+    return {
+      ...base,
+      decision: "deny",
+      checks: [
+        {
+          code: "channel_account_unconfigured",
+          status: "block",
+          message: "The selected channel account is not configured for ingress.",
+        },
+      ],
+    };
+  }
+
+  if (!params.plugin.security?.assessInbound) {
+    return {
+      ...base,
+      decision: "unknown",
+      checks: [
+        {
+          code: "channel_admission_unsupported",
+          status: "unknown",
+          message: "This channel adapter does not expose an inbound admission check.",
+        },
+      ],
+    };
+  }
+
+  try {
+    const result = await params.plugin.security.assessInbound(
+      { cfg: params.cfg, accountId: params.accountId, account },
+      params.expectation,
+    );
+    return { ...base, ...result };
+  } catch {
+    return {
+      ...base,
+      decision: "unknown",
+      checks: [
+        {
+          code: "channel_admission_error",
+          status: "unknown",
+          message: "The channel adapter could not assess inbound admission.",
+        },
+      ],
+    };
+  }
+}
 
 function channelLabelFromId(id: string): string {
   return id
@@ -85,6 +238,58 @@ export async function logoutChannelAccount(params: {
 }
 
 export const channelsHandlers: GatewayRequestHandlers = {
+  "channels.ingress.check": async ({ params, respond }) => {
+    if (!validateChannelsIngressCheckParams(params)) {
+      respond(
+        false,
+        undefined,
+        errorShape(
+          ErrorCodes.INVALID_REQUEST,
+          `invalid channels.ingress.check params: ${formatValidationErrors(validateChannelsIngressCheckParams.errors)}`,
+        ),
+      );
+      return;
+    }
+    const input = params as {
+      channel: string;
+      accountId: string;
+      senderIds: string[];
+      conversationId?: string;
+      messageType?: string;
+    };
+    const channelId = normalizeChannelId(input.channel);
+    const plugin = channelId ? getChannelPlugin(channelId) : undefined;
+    if (!plugin) {
+      respond(
+        true,
+        {
+          channel: input.channel.trim().toLowerCase(),
+          accountId: input.accountId,
+          decision: "deny",
+          checks: [
+            {
+              code: "channel_plugin_missing",
+              status: "block",
+              message: "The selected channel plugin is not loaded.",
+            },
+          ],
+        },
+        undefined,
+      );
+      return;
+    }
+    const result = await checkChannelIngress({
+      plugin,
+      cfg: loadConfig(),
+      accountId: input.accountId,
+      expectation: {
+        senderIds: input.senderIds,
+        conversationId: input.conversationId,
+        messageType: input.messageType,
+      },
+    });
+    respond(true, result, undefined);
+  },
   "channels.status": async ({ params, respond, context }) => {
     if (!validateChannelsStatusParams(params)) {
       respond(

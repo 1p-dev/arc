@@ -1,58 +1,50 @@
-# Reference flow: approval-request
+# Reference flow: approval request
 
-The canonical v5 example. **Copy this when compiling a human-facing flow.**
-It is deliberately complete: every file the compiler emits, every v5
-pattern, all passing tests.
+Use this reference for a human-facing process that classifies an inbound message, asks an operator for a structured decision, performs an external action, then waits for a callback.
 
-## What it does
+## Shape
 
-An expense reimbursement flow. A requester emails ("approve £200 for a
-monitor"); the artifact classifies the message with an LLM, extracts the
-request, asks the operator to approve, and on approval calls an external
-accounting API, then waits on a webhook for the payment to settle before
-telling the requester it's done.
+1. `normaliseInbound` reads the admitted channel event.
+2. `AgentConversation` classifies and extracts the request.
+3. `HumanConversation.ask` obtains a real operator decision.
+4. A ledger-guarded external API call creates the approved reimbursement.
+5. The artifact registers and waits for a payment webhook.
+6. On settlement it notifies the requester once.
 
-## The files (and what each one teaches)
+## Files
 
-| File | Teaches |
+| File | Purpose |
 |---|---|
-| `artifact.mjs` | Orchestration only: the wake-loop, 3-way dispatch (trigger / `ask.completed` / `webhook.fired`), and wiring the primitives to the rules. Thin. |
-| `business-logic.mjs` | **Pure** domain rules (validate, escalate, build payload, format). No `rt`, no IO. The part most likely to be wrong, isolated so it's trivially testable. |
-| `accounting-api.mjs` | The **one** place that does external IO. Uses an approved `rt.credentials` binding, guards the real call behind test mode, and returns a typed result. |
-| `business-logic.test.mjs` | Unit tests for the pure rules — fast, no mocks. |
-| `scenarios.test.mjs` | The behavioural contract `flow_build` runs as a gate. Multi-wake scenarios drive the real artifact and assert on primitive observations. |
-| `manifest.json` | The build manifest: trigger subscriptions, `smokeRuns`, bindings. |
-| `bindings.json` / `.smoke.json` / `.schema.json` | Operator-tunable config (production / smoke / typed schema). |
+| `artifact.mjs` | Trigger/resume dispatch, state, conversations and webhook wait |
+| `business-logic.mjs` | Pure validation, escalation and result formatting |
+| `accounting-api.mjs` | The only external API boundary, using `rt.credentials` and safe test mode |
+| `business-logic.test.mjs` | Pure-rule tests |
+| `scenarios.test.mjs` | New request, non-request, approved lifecycle and rejection cases |
+| `manifest.json` | Current `channel.message` contract, two independent acceptance cases and credential binding |
+| `bindings*.json` | Operator-tunable defaults and schema |
 
-## The patterns to copy
+## Ingress readiness
 
-1. **Routing is interpretation.** The first move on inbound is
-   `normaliseInbound` (address bits) then an `AgentConversation` ask
-   ("what is the user doing?"). Dispatch on the LLM's answer. Never a
-   regex or payload-shape branch.
-2. **Separation.** Orchestration / pure rules / external IO are three
-   files. The artifact stays a thin wake-loop.
-3. **Idempotency.** External effects (the API call, each notify) are
-   guarded by a `useState` ledger so a duplicate wake can't double-fire.
-4. **Webhook + wait.** Register a webhook, hand its URL to the external
-   system, suspend on `awaitMatch({kind:"webhook"})`, resume on
-   `webhook.fired`.
-5. **Config-driven.** Every prompt, threshold, URL, timeout, and the
-   reasoning agent id is in `defaultConfig` / `bindings.json`. No
-   hardcoded business values.
-6. **Dense logging.** Every wake, branch, ask, side effect, and terminal
-   logs with structured data.
-7. **Test mode.** The primitives dry-run automatically; `isTestMode()` in
-   `accounting-api.mjs` guards only the direct `fetch`.
+The reference account ID and sender addresses are fixtures. A real compile passes the selected email account and every expected requester or service sender to `flowdown_check_readiness`.
 
-## Running the tests
+The account must exist and be healthy, adapter-owned admission must allow the sender, and the manifest filter must match `channel: email`, the chosen `accountId` and `messageType: text`. An accepted smoke starts after this boundary and is not proof that a real email can enter.
 
-The artifact imports `flowdown-runtime` as a bare specifier (the compile
-worker symlinks it into the flow's `node_modules`). To run locally, link
-it once:
+If real evidence is pending when the route is first created, build the trigger disabled and activate only after the activation readiness report passes.
 
-```
-node -e "const fs=require('fs'),p=require('path');const nm=p.resolve('../node_modules');fs.mkdirSync(nm,{recursive:true});fs.symlinkSync(p.resolve('../../..'),p.join(nm,'flowdown-runtime'),'junction')"
-node --test business-logic.test.mjs
+## Patterns to preserve
+
+- Route human-written text through an agent schema, never regex intent matching.
+- Keep orchestration, pure rules and external I/O separate.
+- Guard every external effect and notification with stable idempotency state.
+- Keep all non-secret changeable values in bindings.
+- Every outbound email has an intentional subject.
+- Save explicit successful and failed results; process exit alone is not the business outcome.
+
+## Run
+
+```text
+node business-logic.test.mjs
 node scenarios.test.mjs
 ```
+
+Both commands must exit zero.

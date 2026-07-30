@@ -106,6 +106,52 @@ test("AgentConversation.ask returns the scripted structured reply", async () => 
   assert.deepEqual(reply, { kind: "start_campaign", confidence: 0.9 });
 });
 
+test("acceptance sends an exact agent fixture marker through the runtime RPC", async () => {
+  process.env.FLOWDOWN_ACCEPTANCE_SMOKE = "1";
+  let received;
+  const rt = mockRt({
+    callAgentJson: async (params) => {
+      received = params;
+      return { data: { kind: "start_campaign" } };
+    },
+  });
+  try {
+    const conv = new AgentConversation(rt, { id: "router", agentId: "classifier" });
+    await conv.ask("classify", "What kind of message is this?", {
+      type: "object",
+      properties: { kind: { type: "string" } },
+    });
+  } finally {
+    delete process.env.FLOWDOWN_ACCEPTANCE_SMOKE;
+  }
+
+  assert.equal(
+    received.metadata.__rt.smokeKey,
+    "call_agent:conversation=router:step=classify",
+  );
+});
+
+test("acceptance keeps a human ask on the runtime path with its owner step", async () => {
+  process.env.FLOWDOWN_ACCEPTANCE_SMOKE = "1";
+  let received;
+  const rt = mockRt({
+    askHuman: async (params) => {
+      received = params;
+      return { correlationId: "human-1" };
+    },
+    awaitMatch: async () => ({ ok: true }),
+  });
+  try {
+    const conv = new HumanConversation(rt, { id: "operator", target: { kind: "operator" } });
+    await conv.ask("approve", "Approve this?", { type: "object" });
+  } finally {
+    delete process.env.FLOWDOWN_ACCEPTANCE_SMOKE;
+  }
+
+  assert.equal(received.ownerStep, "approve");
+  assert.equal(received.metadata.__rt.smokeKey, "ask_human:step=approve");
+});
+
 test("AgentConversation.ask requires a schema", async () => {
   const rt = mockRt();
   const conv = new AgentConversation(rt, { id: "router", agentId: "classifier" });

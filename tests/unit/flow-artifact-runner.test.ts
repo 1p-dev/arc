@@ -1,19 +1,24 @@
-import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import * as nodeFs from "node:fs";
 import * as nodePath from "node:path";
 import * as nodeOs from "node:os";
 import { setDbPathForTests, closeDb } from "../../plugin/src/db.js";
-import { getRun, listEvents } from "../../plugin/src/flowRegistry.js";
+import { applyTransition, createRun, getRun, listEvents } from "../../plugin/src/flowRegistry.js";
 import { registerFlowRuntimeGateway } from "../../plugin/src/flowRuntimeGateway.js";
 import {
   configureFlowConnectionRuntime,
   flowRuntimePrincipalId,
   formatFlowVaultSetupFailure,
   parseFlowVaultBindingDefinitions,
+  resumeArtifactRun,
   resolveFlowVaultBindingDefinition,
   serialiseFlowVaultChildMetadata,
   setFlowArtifactRuntimeDependenciesForTests,
 } from "../../plugin/src/flowArtifactRunner.js";
+import {
+  setFlowBuildArtifactRootForTests,
+  stageFlowBuildArtifact,
+} from "../../plugin/src/flowBuildArtifacts.js";
 
 let tmpDir: string;
 let tmpDb: string;
@@ -38,6 +43,7 @@ afterEach(() => {
   closeDb();
   setDbPathForTests(null);
   setFlowArtifactRuntimeDependenciesForTests(null);
+  setFlowBuildArtifactRootForTests(null);
   configureFlowConnectionRuntime(undefined);
   if (previousAppDataRoot == null) delete process.env.FLOWDOWN_APP_DATA_ROOT;
   else process.env.FLOWDOWN_APP_DATA_ROOT = previousAppDataRoot;
@@ -90,6 +96,137 @@ describe("flow artifact runner", () => {
     expect(flowRuntimePrincipalId("workspace-a", "daily-report")).toBe(
       "flow:workspace-a:daily-report",
     );
+  });
+
+  it("refuses an accepted snapshot whose pinned runtime was removed", async () => {
+    const sourceDir = nodePath.join(tmpDir, "runtime-missing-source");
+    const runtimeDir = nodePath.join(sourceDir, "node_modules", "flowdown-runtime");
+    nodeFs.mkdirSync(runtimeDir, { recursive: true });
+    nodeFs.writeFileSync(nodePath.join(sourceDir, "artifact.js"), "process.exit(0);\n");
+    nodeFs.writeFileSync(nodePath.join(runtimeDir, "flowdown-runtime.mjs"), "export {};\n");
+    setFlowBuildArtifactRootForTests(nodePath.join(tmpDir, "flowdown-builds"));
+    const staged = stageFlowBuildArtifact({
+      command: process.execPath,
+      args: ["artifact.js"],
+      cwd: sourceDir,
+    }, sourceDir);
+    staged.createAcceptanceCopy().discard();
+    const artifact = staged.promote();
+    staged.retain();
+    const runtimePath = nodePath.join(
+      artifact.cwd!,
+      "node_modules",
+      "flowdown-runtime",
+      "flowdown-runtime.mjs",
+    );
+    nodeFs.chmodSync(runtimePath, 0o644);
+    nodeFs.rmSync(runtimePath, { force: true });
+
+    const started = await makeApi().call("flow.runs.start", {
+      workspaceId: "ws_test",
+      flowName: "sealed-runtime-missing",
+      artifact,
+    });
+
+    expect(started.ok).toBe(false);
+    expect(JSON.stringify(started.payload)).toMatch(/bytes changed after acceptance/i);
+    expect(nodeFs.existsSync(runtimePath)).toBe(false);
+  });
+
+  it("keeps a suspended run suspended when its accepted snapshot fails resume integrity", async () => {
+    const sourceDir = nodePath.join(tmpDir, "resume-integrity-source");
+    nodeFs.mkdirSync(sourceDir, { recursive: true });
+    nodeFs.writeFileSync(nodePath.join(sourceDir, "artifact.js"), "process.exit(0);\n");
+    setFlowBuildArtifactRootForTests(nodePath.join(tmpDir, "flowdown-builds"));
+    const staged = stageFlowBuildArtifact({
+      command: process.execPath,
+      args: ["artifact.js"],
+      cwd: sourceDir,
+    }, sourceDir);
+    staged.createAcceptanceCopy().discard();
+    const artifact = staged.promote();
+    staged.retain();
+    const run = createRun({
+      flowName: "resume-integrity",
+      flowPath: nodePath.join(sourceDir, "FLOW.md"),
+      inputs: {},
+      triggeredBy: { kind: "manual", ref: "test" },
+      agentId: "main",
+      sessionId: "flow-artifact:test",
+      workspaceId: "ws_test",
+      projectId: "project_test",
+      artifactSnapshot: artifact,
+    });
+    await applyTransition(run.id, (current) => ({
+      runAfter: { ...current, status: "suspended" },
+      events: [],
+    }));
+    const artifactPath = nodePath.join(artifact.cwd!, "artifact.js");
+    nodeFs.chmodSync(artifactPath, 0o644);
+    nodeFs.writeFileSync(artifactPath, "process.exit(1);\n");
+
+    await expect(resumeArtifactRun({
+      runId: run.id,
+      resumeEvent: {
+        matchedAwait: { kind: "correlation", id: "resume-test" },
+        event: { type: "test.resume" },
+      },
+    })).rejects.toThrow(/bytes changed after acceptance/i);
+    expect(getRun(run.id)?.status).toBe("suspended");
+  });
+
+  it("requests a read-only Linux grant for an accepted snapshot", async () => {
+    const sourceDir = nodePath.join(tmpDir, "isolated-source");
+    const runtimeDir = nodePath.join(sourceDir, "node_modules", "flowdown-runtime");
+    nodeFs.mkdirSync(runtimeDir, { recursive: true });
+    nodeFs.writeFileSync(nodePath.join(sourceDir, "artifact.js"), "process.exit(0);\n");
+    nodeFs.writeFileSync(nodePath.join(runtimeDir, "flowdown-runtime.mjs"), "export {};\n");
+    setFlowBuildArtifactRootForTests(nodePath.join(tmpDir, "flowdown-builds"));
+    const staged = stageFlowBuildArtifact({
+      command: process.execPath,
+      args: ["artifact.js"],
+      cwd: sourceDir,
+    }, sourceDir);
+    staged.createAcceptanceCopy().discard();
+    const artifact = staged.promote();
+    staged.retain();
+    const ensurePrincipal = vi.fn(async (params: { workspaceAccess?: string }) => {
+      if (params.workspaceAccess === "readonly") {
+        return { status: "unavailable" as const, reason: "read-only grant unavailable" };
+      }
+      return {
+        status: "isolated" as const,
+        principal: {
+          agentId: "flow",
+          principalKey: "a".repeat(64),
+          username: "ocr-aaaaaaaaaaaaaaaaaaaaaaaa",
+          uid: 22000,
+          gid: 22000,
+          homeDir: "/home/ocr-aaaaaaaaaaaaaaaaaaaaaaaa",
+          shell: "/bin/bash",
+          identityFile: "/state/key",
+          runtimeIdentity: "uid:22000",
+        },
+      };
+    });
+    setFlowArtifactRuntimeDependenciesForTests({
+      platform: "linux",
+      installationProfile: "vault-native",
+      ensurePrincipal: ensurePrincipal as any,
+    });
+
+    const started = await makeApi().call("flow.runs.start", {
+      workspaceId: "ws_test",
+      flowName: "sealed-read-only",
+      artifact,
+    });
+
+    expect(started.ok).toBe(false);
+    expect(ensurePrincipal).toHaveBeenCalledWith(expect.objectContaining({
+      workspaceRoot: artifact.cwd,
+      workspaceAccess: "readonly",
+    }));
+    expect(JSON.stringify(started.payload)).toMatch(/accepted-artifact isolation/i);
   });
 
   it("preserves the underlying vault setup failure without a misleading migration diagnosis", () => {

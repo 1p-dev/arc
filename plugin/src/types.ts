@@ -174,6 +174,87 @@ export type SandboxConfig = {
   gatewayOverrides?: Record<string, unknown>;
 };
 
+export type FlowdownOperatorPreflightPermit = {
+  version: 1;
+  sourceHash: string;
+  reviewHash: string;
+  token: string;
+};
+
+export type FlowdownPrebuildReadinessRecord = {
+  version: 1;
+  reportId: string;
+  sourceHash: string;
+  ingressContractDigest: string;
+  readyForBuild: boolean;
+  generatedAt: string;
+};
+
+export type FlowdownJobDispatchPermit = {
+  version: 1;
+  sourceHash: string;
+  reviewHash: string;
+  capabilityReportDigest: string;
+  capabilitiesReady: true;
+  externalIngress: boolean;
+  readinessReportId: string | null;
+  token: string;
+};
+
+export type FlowdownCompileWorkflowRequest = {
+  kind: "flowdown-compile";
+  /** FLOW.md path resolved and access-checked at job creation. */
+  flowPath: string;
+  /** Workspace used to resolve flowPath. */
+  workspaceId?: string;
+  /** Content-bound permit issued by flowdown_check_capabilities in the build chat. */
+  operatorPreflight: FlowdownOperatorPreflightPermit;
+  /** Source-bound prebuild result issued by flowdown_check_readiness in the build chat. */
+  readiness?: FlowdownPrebuildReadinessRecord;
+  /** Final dispatch permit issued only after capability and readiness gates pass together. */
+  dispatchPermit: FlowdownJobDispatchPermit;
+};
+
+export type FlowdownCompileVerification = {
+  version: 1;
+  verifiedAt: string;
+  sourceHash: string;
+  reviewHash: string;
+  capabilityReportDigest: string;
+  externalIngress: boolean;
+  readinessRequired: boolean;
+  readinessReportId: string | null;
+  ingressContractDigest: string | null;
+  flowPath: string;
+  workspaceId: string;
+  complexity: FlowdownCompileComplexity;
+};
+
+export type FlowdownCompileComplexity = {
+  version: 1;
+  mode: "simple" | "complex";
+  /** First failed simple-path condition, suitable for a concise job log. */
+  reason: string | null;
+  /** Every deterministic structural signal found in the current source. */
+  signals: string[];
+};
+
+export type FlowdownCompileWorkflow = FlowdownCompileWorkflowRequest & {
+  /** Server-created snapshot. Caller-supplied values are never copied here. */
+  verification: FlowdownCompileVerification;
+};
+
+export type FlowdownEmergentInputEvidence = {
+  /** Persisted task_log activity that records the post-preflight discovery. */
+  activityId: string;
+  /** Server-resolved active run containing the evidence task. */
+  runId: string;
+  /** Server-resolved task whose timeline contains the evidence. */
+  taskId: string;
+  /** Timestamp copied from the verified activity row. */
+  recordedAt: string;
+};
+
 export type JobTeam = {
   coordinator: {
     agentId: string;
@@ -204,6 +285,8 @@ export type JobTeam = {
      * `job_run` call from the parent agent.
      */
     allowConcurrentRuns?: boolean;
+    /** Typed workflow metadata enforced at orchestration boundaries. */
+    workflow?: FlowdownCompileWorkflow;
   };
 };
 
@@ -280,6 +363,8 @@ export type OrchestratorState = {
     callingSession?: string;
     /** Operator's answer once provided (set by job_provide_input). */
     answer?: string;
+    /** Verified audit reference when a Flowdown compile discovers a genuinely new decision after pre-flight. */
+    emergentEvidence?: FlowdownEmergentInputEvidence;
   };
 };
 

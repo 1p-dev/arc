@@ -4,7 +4,18 @@
   "sourceHash": "reference-example-not-a-real-source-hash",
   "artifact": { "command": "node", "args": ["artifact.mjs"] },
   "triggerSubscriptions": [
-    { "providerName": "email-default", "eventType": "channel.message", "filter": { "messageType": "email" } }
+    {
+      "type": "event",
+      "eventType": "channel.message",
+      "channel": "email",
+      "filter": {
+        "source": "channel",
+        "channel": "email",
+        "accountId": "default",
+        "from": ["requester@example.com"],
+        "messageType": "text"
+      }
+    }
   ],
   "bindings": {
     "credentials": [
@@ -17,11 +28,49 @@
     ]
   },
   "smokeRuns": [
-    { "tape": [
-      { "for": "ask_human:step=approve", "payload": { "outcome": "approved", "reason": "within budget" } }
-    ] },
-    { "tape": [
-      { "for": "ask_human:step=approve", "payload": { "outcome": "rejected", "reason": "not justified" } }
-    ] }
+    {
+      "name": "approval-requested",
+      "trigger": {
+        "payload": {
+          "message": {
+            "channel": "email",
+            "accountId": "default",
+            "senderId": "requester@example.com",
+            "chatId": "requester@example.com",
+            "messageType": "text",
+            "text": "Please approve 200 for a new monitor",
+            "subject": "Equipment request"
+          }
+        }
+      },
+      "tape": [
+        { "for": "call_agent:conversation=router:step=route", "payload": { "kind": "new_request" } },
+        { "for": "call_agent:conversation=router:step=extract", "payload": { "summary": "New monitor", "amount": 200 } },
+        { "for": "ask_human:step=approve", "reply": "Approved, it is within budget." },
+        { "for": "call_agent:conversation=human-reply:step=approve", "payload": { "outcome": "approved", "reason": "within budget" } }
+      ]
+    },
+    {
+      "name": "rejection-requested",
+      "trigger": {
+        "payload": {
+          "message": {
+            "channel": "email",
+            "accountId": "default",
+            "senderId": "requester@example.com",
+            "chatId": "requester@example.com",
+            "messageType": "text",
+            "text": "Please approve 5000 for a gold stapler",
+            "subject": "Equipment request"
+          }
+        }
+      },
+      "tape": [
+        { "for": "call_agent:conversation=router:step=route", "payload": { "kind": "new_request" } },
+        { "for": "call_agent:conversation=router:step=extract", "payload": { "summary": "Gold stapler", "amount": 5000 } },
+        { "for": "ask_human:step=approve", "reply": "Rejected, it is not justified." },
+        { "for": "call_agent:conversation=human-reply:step=approve", "payload": { "outcome": "rejected", "reason": "not justified" } }
+      ]
+    }
   ]
 }

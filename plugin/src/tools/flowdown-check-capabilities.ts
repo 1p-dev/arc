@@ -1,9 +1,166 @@
+import { createHash } from "node:crypto";
 import nodePath from "node:path";
 import nodeFs from "node:fs";
 import { parseFlow } from "../../../flowdown/lib/parser.js";
 import { checkCapabilities } from "../../../flowdown/lib/capabilities.js";
+import type { CapabilityReport, ParsedFlow } from "../../../flowdown/lib/types.js";
 import { resolveAgentFlowPath, resolveFlowPath } from "./flowdown-lint.js";
 import type { WorkspaceCallerContext } from "../workspace-access.js";
+import { resolveFlowdownRuntimeJsDir } from "../flowArtifactRunner.js";
+import {
+  classifyFlowdownIngress,
+  flowdownIngressContractCoversProfile,
+  type FlowdownSourceIngressRequirement,
+} from "../flowdownIngress.js";
+import {
+  digestFlowdownIngressContract,
+  FlowdownIngressInputSchema,
+  parseFlowdownIngressContract,
+  type FlowdownIngressExpectation,
+} from "../flowdownIngressContract.js";
+import { verifyIssuedFlowReadinessReport } from "../flowReadinessRegistry.js";
+import { issueFlowdownJobDispatchPermit } from "../flowdownDispatchPermitRegistry.js";
+import { resolveWorkspaceIdForLocalPathSync } from "../coordination-context.js";
+import { workspaceGet } from "./workspace-manager.js";
+import { resolveFlowdownCapabilityInventory } from "../flowdownCapabilityInventory.js";
+import {
+  inspectFlowdownOperatorPreflight,
+  type FlowdownOperatorPreflight,
+} from "../flowdownOperatorPreflight.js";
+import type {
+  FlowdownJobDispatchPermit,
+  FlowdownPrebuildReadinessRecord,
+} from "../types.js";
+
+export { inspectFlowdownOperatorPreflight };
+export type { FlowdownOperatorPreflight };
+
+export interface FlowdownReferencePaths {
+  runtimeRoot: string;
+  referenceCataloguePath: string;
+  examplesPath: string;
+}
+
+export function resolveFlowdownReferencePaths(): FlowdownReferencePaths | null {
+  const runtimeRoot = resolveFlowdownRuntimeJsDir();
+  if (!runtimeRoot) return null;
+  const referenceCataloguePath = nodePath.join(runtimeRoot, "lib", "CATALOGUE.md");
+  const examplesPath = nodePath.join(runtimeRoot, "lib", "examples");
+  if (!nodeFs.existsSync(referenceCataloguePath) || !nodeFs.existsSync(examplesPath)) return null;
+  return { runtimeRoot, referenceCataloguePath, examplesPath };
+}
+
+function addCompileContext(
+  report: CapabilityReport,
+  flow: ParsedFlow,
+  flowPath: string,
+  sourceText: string,
+  workspaceId: string,
+  readiness: FlowdownPrebuildReadinessRecord | undefined,
+  ingress: FlowdownIngressExpectation[] | undefined,
+): CapabilityReport & {
+  references: FlowdownReferencePaths | null;
+  operatorPreflight: FlowdownOperatorPreflight;
+  capabilityReportDigest: string;
+  externalIngress: boolean;
+  readinessForJobDispatch: {
+    required: boolean;
+    ready: boolean;
+    ingressContractDigest: string | null;
+    sourceRequirements: FlowdownSourceIngressRequirement[];
+    unsupportedTypes: string[];
+    reason?: string;
+  };
+  dispatchPermit: FlowdownJobDispatchPermit | null;
+  dispatchPermitError: "dispatch_permit_record_failed" | null;
+  readyForJobDispatch: boolean;
+} {
+  const operatorPreflight = inspectFlowdownOperatorPreflight(flowPath, sourceText);
+  const ingressProfile = classifyFlowdownIngress(flow);
+  const ingressContractDigest = ingress
+    ? digestFlowdownIngressContract(ingress)
+    : null;
+  const contractCoversSource = flowdownIngressContractCoversProfile(ingressProfile, ingress);
+  const readinessVerification = ingressProfile.readinessRequired
+    && ingressContractDigest
+    && contractCoversSource
+    ? verifyIssuedFlowReadinessReport({
+        readiness,
+        sourceHash: operatorPreflight.sourceHash,
+        flowPath,
+        workspaceId,
+        ingressContractDigest,
+        requireFresh: true,
+      })
+    : null;
+  const readinessReady = !ingressProfile.readinessRequired
+    || readinessVerification?.ok === true;
+  const readinessReason = readinessVerification && !readinessVerification.ok
+    ? readinessVerification.reason
+    : ingressProfile.readinessRequired && !contractCoversSource
+      ? "ingress_contract_mismatch"
+      : undefined;
+  const capabilityReportDigest = digestCapabilityReport(report);
+  const dispatchReady = report.ready
+    && operatorPreflight.status === "complete"
+    && readinessReady;
+  let dispatchPermit: FlowdownJobDispatchPermit | null = null;
+  let dispatchIssueFailed = false;
+  if (dispatchReady) {
+    try {
+      dispatchPermit = issueFlowdownJobDispatchPermit({
+        sourceHash: operatorPreflight.sourceHash,
+        reviewHash: operatorPreflight.reviewHash,
+        capabilityReportDigest,
+        externalIngress: ingressProfile.external,
+        readinessReportId: ingressProfile.readinessRequired && readinessVerification?.ok
+          ? readinessVerification.readiness.reportId
+          : null,
+        flowPath,
+        workspaceId,
+      });
+    } catch {
+      dispatchIssueFailed = true;
+    }
+  }
+  return {
+    ...report,
+    references: resolveFlowdownReferencePaths(),
+    operatorPreflight,
+    capabilityReportDigest,
+    externalIngress: ingressProfile.external,
+    readinessForJobDispatch: {
+      required: ingressProfile.readinessRequired,
+      ready: readinessReady,
+      ingressContractDigest,
+      sourceRequirements: ingressProfile.requirements,
+      unsupportedTypes: ingressProfile.unsupportedTypes,
+      ...(readinessReason ? { reason: readinessReason } : {}),
+    },
+    dispatchPermit,
+    dispatchPermitError: dispatchIssueFailed ? "dispatch_permit_record_failed" : null,
+    readyForJobDispatch: dispatchPermit !== null,
+  };
+}
+
+function digestCapabilityReport(report: CapabilityReport): string {
+  const capabilities = [...report.declared, ...report.implicit]
+    .map((entry) => ({
+      id: entry.id,
+      kind: entry.kind,
+      name: entry.name,
+      available: entry.available,
+    }))
+    .sort((left, right) => left.id < right.id ? -1 : left.id > right.id ? 1 : 0);
+  return createHash("sha256").update(JSON.stringify({
+    version: 1,
+    file: report.file,
+    flow: report.flow,
+    capabilities,
+    missing: report.missing,
+    ready: report.ready,
+  })).digest("hex");
+}
 
 export const FlowdownCheckCapabilitiesInput = {
   type: "object",
@@ -22,9 +179,36 @@ export const FlowdownCheckCapabilitiesInput = {
       type: "array",
       items: { type: "string" },
       description:
-        "List of capability identifiers available in this environment, e.g. " +
+        "Optional restriction to capability identifiers the server must also verify, e.g. " +
         '["skill:send-email","tool:crm","channel:operator"]. ' +
-        "Bare names (without kind prefix) also match.",
+        "Bare names (without kind prefix) also match. This list can narrow the " +
+        "server inventory but cannot assert that a capability exists.",
+    },
+    readiness: {
+      type: "object",
+      description:
+        "Exact source-bound prebuild record returned by flowdown_check_readiness. Required for external ingress before a final dispatch permit can be issued.",
+      required: [
+        "version",
+        "reportId",
+        "sourceHash",
+        "ingressContractDigest",
+        "readyForBuild",
+        "generatedAt",
+      ],
+      properties: {
+        version: { type: "number", enum: [1] },
+        reportId: { type: "string" },
+        sourceHash: { type: "string" },
+        ingressContractDigest: { type: "string" },
+        readyForBuild: { type: "boolean" },
+        generatedAt: { type: "string" },
+      },
+    },
+    ingress: {
+      ...FlowdownIngressInputSchema,
+      description:
+        "The exact channel or webhook ingress contract checked by flowdown_check_readiness. Required with readiness so the final permit cannot be issued from evidence for another ingress.",
     },
   },
 };
@@ -32,8 +216,8 @@ export const FlowdownCheckCapabilitiesInput = {
 /**
  * Tool factory for flowdown_check_capabilities.
  *
- * Takes a flow file and a list of available capability IDs, returns a JSON
- * report showing which declared and implicit requirements are available.
+ * Takes a flow file and resolves its declared and implicit requirements
+ * against the current server inventory.
  */
 export function createFlowdownCheckCapabilitiesTool(
   workspaceDir: string,
@@ -46,7 +230,11 @@ export function createFlowdownCheckCapabilitiesTool(
       "Verify a Flowdown flow's required tools and skills are " +
       "available. Reads the ## Requires section and also derives implicit " +
       "needs from RUN SKILL, ASK OPERATOR, and RUN JOB keywords. Returns a " +
-      "JSON report indicating which capabilities are missing.",
+      "JSON report indicating which capabilities are missing, plus the resolved " +
+      "runtime catalogue and examples paths for compiler workers. It also validates the " +
+      "operator-present pre-flight marker in sibling REVIEW.md, the exact issued channel or webhook " +
+      "ingress contract when required, and the current source hash. Only a result with " +
+      "readyForJobDispatch=true carries the server-issued permit required by job_create.",
     parameters: FlowdownCheckCapabilitiesInput,
     async execute(_id: string, params: Record<string, unknown>) {
       const rawPath = params.path as string;
@@ -55,13 +243,16 @@ export function createFlowdownCheckCapabilitiesTool(
       }
 
       let resolved: string;
+      let workspaceRoot: string;
       try {
-        resolved = (await resolveAgentFlowPath({
+        const resolution = await resolveAgentFlowPath({
           rawPath,
           workspaceId: typeof params.workspaceId === "string" ? params.workspaceId : undefined,
           workspaceDir,
           context: callerContext,
-        })).resolved;
+        });
+        resolved = resolution.resolved;
+        workspaceRoot = resolution.workspaceRoot;
       } catch (error) {
         return { content: [{ type: "text", text: JSON.stringify({
           error: "workspace_access_failed",
@@ -72,11 +263,41 @@ export function createFlowdownCheckCapabilitiesTool(
         return { content: [{ type: "text", text: JSON.stringify({ error: "not_found", message: `No flow file at "${rawPath}"` }) }] };
       }
 
-      const available = Array.isArray(params.available) ? (params.available as string[]) : [];
+      const requested = parseCapabilityRestriction(params.available);
+
+      let ingress: FlowdownIngressExpectation[] | undefined;
+      if (params.ingress !== undefined) {
+        try {
+          ingress = parseFlowdownIngressContract(params.ingress);
+        } catch (error) {
+          return { content: [{ type: "text", text: JSON.stringify({
+            error: "invalid_ingress",
+            message: (error as Error).message,
+          }) }] };
+        }
+      }
 
       const content = nodeFs.readFileSync(resolved, "utf-8");
       const flow = parseFlow(content, nodePath.basename(resolved));
-      const report = checkCapabilities(flow, available);
+      const workspaceId = resolveWorkspaceIdForLocalPathSync(workspaceRoot)
+        ?? (typeof params.workspaceId === "string" ? params.workspaceId.trim() : "");
+      const available = await resolveFlowdownCapabilityInventory(flow, {
+        workspaceDir: workspaceRoot,
+        workspaceId,
+        agentId: callerContext.agentId,
+        sessionKey: callerContext.sessionKey,
+        projectId: callerContext.projectId,
+        requested,
+      });
+      const report = addCompileContext(
+        checkCapabilities(flow, available),
+        flow,
+        resolved,
+        content,
+        workspaceId,
+        params.readiness as FlowdownPrebuildReadinessRecord | undefined,
+        ingress,
+      );
 
       return { content: [{ type: "text", text: JSON.stringify(report, null, 2) }] };
     },
@@ -99,11 +320,40 @@ export async function handleFlowdownCheckCapabilities({ params, respond }: any) 
     return respond(false, { error: "not_found", message: `No flow file at "${resolved}"` });
   }
 
-  const available = Array.isArray(params.available) ? (params.available as string[]) : [];
+  const requested = parseCapabilityRestriction(params.available);
+  let ingress: FlowdownIngressExpectation[] | undefined;
+  if (params.ingress !== undefined) {
+    try {
+      ingress = parseFlowdownIngressContract(params.ingress);
+    } catch (error) {
+      return respond(false, { error: "invalid_ingress", message: (error as Error).message });
+    }
+  }
 
   const content = nodeFs.readFileSync(resolved, "utf-8");
   const flow = parseFlow(content, nodePath.basename(resolved));
-  const report = checkCapabilities(flow, available);
+  const workspace = workspaceId ? await workspaceGet(workspaceId) : null;
+  const canonicalWorkspaceId = workspace?.id ?? workspaceId ?? "";
+  const available = await resolveFlowdownCapabilityInventory(flow, {
+    workspaceDir: workspace?.localPath ?? nodePath.dirname(nodePath.dirname(resolved)),
+    workspaceId: canonicalWorkspaceId,
+    requested,
+  });
+  const report = addCompileContext(
+    checkCapabilities(flow, available),
+    flow,
+    resolved,
+    content,
+    canonicalWorkspaceId,
+    params.readiness as FlowdownPrebuildReadinessRecord | undefined,
+    ingress,
+  );
 
   respond(true, report);
+}
+
+function parseCapabilityRestriction(value: unknown): string[] | undefined {
+  if (value === undefined) return undefined;
+  if (!Array.isArray(value)) return [];
+  return value.filter((entry): entry is string => typeof entry === "string");
 }

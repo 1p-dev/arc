@@ -463,7 +463,7 @@ const teamOrchestration = {
     // into flowdown-compiler-node/SKILL.md the hard way after several worker
     // sessions reinvented it). Exposing it as a plugin tool here means the
     // worker just calls it like flow_runs_start. See flowBuildTool.ts.
-    api.registerTool((ctx: any) => createFlowBuildToolV4(ctx?.sessionKey));
+    api.registerTool((ctx: any) => createFlowBuildToolV4(ctx?.sessionKey, ctx?.agentId));
 
     // flow_patch: the cheap-patch path for the review loop — edit bindings + re-
     // accept the existing artifact in seconds instead of a full recompile. See

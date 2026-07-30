@@ -14,12 +14,12 @@
 
 import { ScenarioRunner } from "flowdown-runtime/scenario-runner";
 import { main } from "./artifact.mjs";
-import { __test as raceTest } from "./race.mjs";
+import { __test as raceTest } from "flowdown-runtime/race";
 
 const runner = new ScenarioRunner({ main });
 
 // Deterministic correlation ids the artifact mints in test mode, per reporter.
-const opCid = (reporter) => `INC-${reporter.replace(/[^A-Za-z0-9]/g, "_")}:operator`;
+const opCid = (reporter) => `INC-${reporter.replace(/[^A-Za-z0-9]/g, "_")}:human`;
 const agCid = (reporter) => `INC-${reporter.replace(/[^A-Za-z0-9]/g, "_")}:agent`;
 
 // A completed ask event for a given correlationId + payload.
@@ -122,7 +122,7 @@ runner.scenario("race actually fires two asks on a real incident (helper observa
         () => {
           const fires = raceTest.observe({ kind: "fire" });
           return fires.length === 2
-            && fires.some((f) => f.racer === "operator")
+            && fires.some((f) => f.racer === "human")
             && fires.some((f) => f.racer === "agent");
         },
         "exactly two asks fired (operator + agent)",

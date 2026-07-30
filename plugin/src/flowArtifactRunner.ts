@@ -40,6 +40,10 @@ import { listOpenWaits } from "./runtime/runWaits.js";
 import { getDb } from "./db.js";
 import { statePath } from "./openclaw-paths.js";
 import {
+  assertFlowBuildArtifactIntegrity,
+  isImmutableFlowBuildArtifactDirectory,
+} from "./flowBuildArtifacts.js";
+import {
   DEFAULT_PROJECT_ID,
   flowProjectEntityId,
   getProject,
@@ -51,6 +55,17 @@ export interface FlowArtifactSpec {
   args?: string[];
   cwd?: string;
   env?: Record<string, string>;
+  /** Server-computed content seal for promoted accepted snapshots. */
+  integrityHash?: string;
+  /** Version 2 seals executable intent independently of host filesystem modes. */
+  integrityVersion?: 2;
+  /** Canonical POSIX paths, relative to cwd, that must remain executable. */
+  executableFiles?: string[];
+  /**
+   * Internal-only config staged for an acceptance run. It is deliberately not
+   * part of the flow_build tool schema and is honoured only in smoke mode.
+   */
+  acceptanceConfigPath?: string;
 }
 
 export interface FlowVaultBindingDefinition {
@@ -657,6 +672,7 @@ async function resolveRuntimeIsolation(params: {
   principalId: string;
   workspaceRoot: string;
   additionalWorkspace?: string;
+  readOnlyWorkspace?: string;
   legacyCredentialAccess: boolean;
 }): Promise<RuntimeIsolation> {
   const dependencies = runtimeDependencies();
@@ -691,6 +707,23 @@ async function resolveRuntimeIsolation(params: {
       additional.principal.runtimeIdentity !== resolution.principal.runtimeIdentity
     ) {
       throw new Error("Flowdown execution denied: app-data isolation could not be established");
+    }
+  }
+  if (params.readOnlyWorkspace) {
+    const additional = await dependencies.ensurePrincipal({
+      agentId: params.principalId,
+      workspaceRoot: nodePath.resolve(params.readOnlyWorkspace),
+      workspaceAccess: "readonly",
+      platform: "linux",
+      legacyCredentialAccess: params.legacyCredentialAccess,
+    });
+    if (
+      additional.status !== "isolated" ||
+      additional.principal.runtimeIdentity !== resolution.principal.runtimeIdentity
+    ) {
+      throw new Error(
+        "Flowdown execution denied: accepted-artifact isolation could not be established",
+      );
     }
   }
   return { mode: "isolated", platform: "linux", principal: resolution.principal };
@@ -934,6 +967,7 @@ registerShapeExecutor(llmSteppedExecutor);
 
 async function startSpawnedArtifactRun(params: StartArtifactRunParams): Promise<FlowRun> {
   const artifact = normaliseArtifact(params.artifact);
+  assertFlowBuildArtifactIntegrity(artifact);
   const agentId = params.agentId?.trim() || "main";
   const projectId = resolveRunProjectId(params);
   const run = createRun({
@@ -956,9 +990,8 @@ async function startSpawnedArtifactRun(params: StartArtifactRunParams): Promise<
     callerStep: params.callerStep ?? null,
   });
 
-  // Safety net: ensure the flow's runtime is resolvable before spawning. A
-  // pinned copy is left untouched (no drift); only a MISSING runtime is
-  // re-vendored so the flow can still run after a host move / image bump.
+  // Legacy mutable builds may be repaired. Accepted snapshots are sealed above
+  // and fail closed when any pinned runtime byte is missing or changed.
   if (ensureRuntimeVendored(artifact.cwd)) {
     appendRuntimeEvent(run.id, "runtime_log", {
       level: "warn",
@@ -977,7 +1010,12 @@ async function startSpawnedArtifactRun(params: StartArtifactRunParams): Promise<
   nodeFs.mkdirSync(appDataDir, { recursive: true });
   const triggerSmoke =
     artifact.env?.FLOWDOWN_ACCEPTANCE_SMOKE === "1" || artifact.env?.FLOWDOWN_TEST_MODE === "1";
-  const triggerConfigPath = resolveFlowConfigPath(run.workspaceId, run.flowPath, triggerSmoke);
+  const triggerConfigPath = resolveArtifactConfigPath({
+    artifact,
+    workspaceId: run.workspaceId,
+    flowPath: run.flowPath,
+    smokeMode: triggerSmoke,
+  });
   const inputDelivery = serialiseLargeInput(run.inputs ?? {}, appDataDir, run.id, "input");
   const cwd = nodePath.resolve(
     artifact.cwd ?? workspaceLocalPath(run.workspaceId) ?? process.cwd(),
@@ -995,6 +1033,7 @@ async function startSpawnedArtifactRun(params: StartArtifactRunParams): Promise<
       principalId: secureRuntime ? secureAgentRuntimePrincipalId(basePrincipalId) : basePrincipalId,
       workspaceRoot: workspaceLocalPath(run.workspaceId) ?? cwd,
       additionalWorkspace: appDataDir,
+      readOnlyWorkspace: isImmutableFlowBuildArtifactDirectory(cwd) ? cwd : undefined,
       legacyCredentialAccess:
         !secureRuntime && runtimeDependencies().installationProfile === "legacy-compatible",
     });
@@ -1231,6 +1270,9 @@ async function resumeSpawnedArtifactRun(params: ResumeArtifactRunParams): Promis
     return run;
   }
 
+  const artifact = normaliseArtifact(run.artifactSnapshot as FlowArtifactSpec);
+  assertFlowBuildArtifactIntegrity(artifact);
+
   // Mark the run active again for the duration of this resume. The run was
   // "suspended" while it waited; flipping it to "running" makes the active
   // window observable so the NEXT wakeup is not delivered while THIS resume
@@ -1247,7 +1289,6 @@ async function resumeSpawnedArtifactRun(params: ResumeArtifactRunParams): Promis
     return { runAfter: { ...current, status: "running" }, events: [] };
   });
 
-  const artifact = normaliseArtifact(run.artifactSnapshot as FlowArtifactSpec);
   if (ensureRuntimeVendored(artifact.cwd)) {
     appendRuntimeEvent(run.id, "runtime_log", {
       level: "warn",
@@ -1262,7 +1303,12 @@ async function resumeSpawnedArtifactRun(params: ResumeArtifactRunParams): Promis
   nodeFs.mkdirSync(appDataDir, { recursive: true });
   const resumeSmoke =
     artifact.env?.FLOWDOWN_ACCEPTANCE_SMOKE === "1" || artifact.env?.FLOWDOWN_TEST_MODE === "1";
-  const resumeConfigPath = resolveFlowConfigPath(run.workspaceId, run.flowPath, resumeSmoke);
+  const resumeConfigPath = resolveArtifactConfigPath({
+    artifact,
+    workspaceId: run.workspaceId,
+    flowPath: run.flowPath,
+    smokeMode: resumeSmoke,
+  });
 
   const resumeInputDelivery = serialiseLargeInput(
     run.inputs ?? {},
@@ -1294,6 +1340,7 @@ async function resumeSpawnedArtifactRun(params: ResumeArtifactRunParams): Promis
       principalId: secureRuntime ? secureAgentRuntimePrincipalId(basePrincipalId) : basePrincipalId,
       workspaceRoot: workspaceLocalPath(run.workspaceId) ?? cwd,
       additionalWorkspace: appDataDir,
+      readOnlyWorkspace: isImmutableFlowBuildArtifactDirectory(cwd) ? cwd : undefined,
       legacyCredentialAccess:
         !secureRuntime && runtimeDependencies().installationProfile === "legacy-compatible",
     });
@@ -1646,7 +1693,7 @@ function resolveFlowdownCliPath(): string {
 // ---------------------------------------------------------------------------
 
 /** Locate the shipped runtime js package dir (the one exporting flowdown-runtime). */
-function resolveRuntimeJsDir(): string | null {
+export function resolveFlowdownRuntimeJsDir(): string | null {
   const fromEnv = process.env.FLOWDOWN_RUNTIME_JS_DIR;
   if (fromEnv && nodeFs.existsSync(nodePath.join(fromEnv, "flowdown-runtime.mjs"))) return fromEnv;
   const moduleDir = typeof __dirname === "string" ? __dirname : null;
@@ -1686,7 +1733,7 @@ function computeRuntimeVersion(runtimeDir: string): string {
   const walk = (dir: string): void => {
     const entries = nodeFs
       .readdirSync(dir, { withFileTypes: true })
-      .sort((a, b) => a.name.localeCompare(b.name));
+      .sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
     for (const entry of entries) {
       const full = nodePath.join(dir, entry.name);
       if (entry.isDirectory()) walk(full);
@@ -1712,7 +1759,7 @@ function computeRuntimeVersion(runtimeDir: string): string {
  * runtime version copied, or null if the runtime source could not be found.
  */
 export function vendorRuntimeIntoFlow(flowDir: string): { runtimeVersion: string | null } {
-  const src = resolveRuntimeJsDir();
+  const src = resolveFlowdownRuntimeJsDir();
   if (!src) return { runtimeVersion: null };
   const dest = nodePath.join(flowDir, "node_modules", "flowdown-runtime");
   try {
@@ -1852,11 +1899,8 @@ export function instantiateAgentFlowArtifact(params: {
 }
 
 /**
- * Safety net at spawn: ensure the flow's runtime is resolvable. If the vendored
- * copy (or a still-valid legacy symlink) is present, leave it untouched so a
- * pinned build never drifts. Only when it is MISSING — e.g. stripped on a host
- * move — do we re-vendor the current runtime so the flow can still run.
- * Returns true if it had to re-vendor.
+ * Safety net for legacy mutable builds. Accepted snapshots are checked against
+ * their server-computed seal before this function and are never repaired.
  */
 function ensureRuntimeVendored(flowDir: string | undefined): boolean {
   if (!flowDir) return false;
@@ -1865,6 +1909,12 @@ function ensureRuntimeVendored(flowDir: string | undefined): boolean {
     if (nodeFs.existsSync(entry)) return false;
   } catch {
     // fall through to re-vendor
+  }
+  if (isImmutableFlowBuildArtifactDirectory(flowDir)) {
+    // Never repair an accepted snapshot in place. A missing pinned runtime is
+    // an unavailable/corrupt build and the process will fail closed; recompiling
+    // creates a fresh snapshot without changing historical bytes.
+    return false;
   }
   vendorRuntimeIntoFlow(flowDir);
   return true;
@@ -1915,6 +1965,49 @@ function resolveFlowConfigPath(
     }
   }
   return null;
+}
+
+function resolveArtifactConfigPath(params: {
+  artifact: FlowArtifactSpec;
+  workspaceId: string;
+  flowPath: string;
+  smokeMode: boolean;
+}): string | null {
+  const staged = params.artifact.acceptanceConfigPath?.trim();
+  if (params.smokeMode && staged) {
+    const resolved = nodePath.resolve(staged);
+    const artifactDir = params.artifact.cwd ? nodePath.resolve(params.artifact.cwd) : null;
+    const relative = artifactDir ? nodePath.relative(artifactDir, resolved) : "..";
+    const insideArtifactDir = Boolean(
+      artifactDir &&
+      relative &&
+      !relative.startsWith(`..${nodePath.sep}`) &&
+      relative !== ".." &&
+      !nodePath.isAbsolute(relative),
+    );
+    if (
+      !insideArtifactDir ||
+      !/^\.bindings\.patch-[a-f0-9-]+\.json$/i.test(nodePath.basename(resolved))
+    ) {
+      throw new Error("invalid staged Flowdown acceptance config path");
+    }
+    // A tape-based smoke may leave an inert suspended validation run behind.
+    // Once the patch finishes, its staged file is removed; any later cleanup
+    // resume should use the now-current live bindings instead of a dead path.
+    if (nodeFs.existsSync(resolved)) return resolved;
+  }
+  const artifactDir = params.artifact.cwd?.trim();
+  if (artifactDir) {
+    const candidates = params.smokeMode ? ["bindings.smoke.json", "bindings.json"] : ["bindings.json"];
+    for (const filename of candidates) {
+      const candidate = nodePath.resolve(artifactDir, filename);
+      if (nodeFs.existsSync(candidate)) return candidate;
+    }
+    // A promoted build is a complete immutable snapshot. Falling back to the
+    // mutable source tree would let later edits change an already accepted run.
+    if (isImmutableFlowBuildArtifactDirectory(artifactDir)) return null;
+  }
+  return resolveFlowConfigPath(params.workspaceId, params.flowPath, params.smokeMode);
 }
 
 function resolveFlowdownAppDataDir(workspaceId: string, flowName: string): string {
@@ -1987,17 +2080,40 @@ function normaliseArtifact(value: FlowArtifactSpec | undefined): FlowArtifactSpe
   if (value.cwd != null && typeof value.cwd !== "string") {
     throw new Error("artifact.cwd must be a string");
   }
+  if (value.acceptanceConfigPath != null && typeof value.acceptanceConfigPath !== "string") {
+    throw new Error("artifact.acceptanceConfigPath must be a string");
+  }
   if (
     value.env != null &&
     (!isPlainObject(value.env) || Object.values(value.env).some((v) => typeof v !== "string"))
   ) {
     throw new Error("artifact.env must be an object of string values");
   }
+  if (value.integrityHash != null && !/^[a-f0-9]{64}$/u.test(value.integrityHash)) {
+    throw new Error("artifact.integrityHash must be a SHA-256 digest");
+  }
+  if (value.integrityVersion != null && value.integrityVersion !== 2) {
+    throw new Error("artifact.integrityVersion must be 2");
+  }
+  if (
+    value.executableFiles != null
+    && (!Array.isArray(value.executableFiles)
+      || value.executableFiles.some((entry) => typeof entry !== "string"))
+  ) {
+    throw new Error("artifact.executableFiles must be an array of strings");
+  }
+  if (value.integrityVersion === 2 && !Array.isArray(value.executableFiles)) {
+    throw new Error("artifact.executableFiles is required for integrity version 2");
+  }
   return {
     command,
     args,
     cwd: value.cwd,
     env: value.env,
+    integrityHash: value.integrityHash,
+    integrityVersion: value.integrityVersion,
+    executableFiles: value.executableFiles,
+    acceptanceConfigPath: value.acceptanceConfigPath,
   };
 }
 

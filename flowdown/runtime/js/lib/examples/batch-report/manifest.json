@@ -17,7 +17,15 @@
     ]
   },
   "smokeRuns": [
-    { "tape": [] },
+    {
+      "name": "daily-ticket-batch",
+      "trigger": { "payload": { "date": "2026-05-22" } },
+      "tape": [
+        { "for": "call_agent:conversation=classifier:step=classify:TCK-1001", "payload": { "category": "billing", "priority": "high" } },
+        { "for": "call_agent:conversation=classifier:step=classify:TCK-1002", "payload": { "category": "bug", "priority": "normal" } },
+        { "for": "call_agent:conversation=classifier:step=classify:TCK-1003", "payload": { "category": "howto", "priority": "low" } }
+      ]
+    },
     { "input": { "payload": { "message": { "date": "2026-05-22", "items": [] } } }, "tape": [] }
   ]
 }

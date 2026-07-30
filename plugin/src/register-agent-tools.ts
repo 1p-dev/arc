@@ -111,6 +111,7 @@ import { createSkillsLoadTool } from "./tools/skills-load.js";
 import { createFlowdownLintTool } from "./tools/flowdown-lint.js";
 import { createFlowCompilationNotesTool } from "./tools/flow-compilation-notes.js";
 import { createFlowdownCheckCapabilitiesTool } from "./tools/flowdown-check-capabilities.js";
+import { createFlowdownCheckReadinessTool } from "./tools/flowdown-check-readiness.js";
 import { createFlowdownScanScriptsTool } from "./tools/flowdown-scan-scripts.js";
 import {
   createFlowTriggersListTool,
@@ -231,6 +232,8 @@ export function registerAgentTools(api: OpenClawPluginApi): void {
       ctx.config?.agents?.defaults?.subagents?.maxSpawnDepth,
       resolveJobCreatedBySession(ctx.sessionKey, ctx.teamChat?.record),
       (params) => api.runtime.subagent.spawn(params),
+      ctx.workspaceDir,
+      workspaceCallerContext(ctx),
     ),
   );
   api.registerTool((_ctx: any) => createJobListTool());
@@ -299,7 +302,12 @@ export function registerAgentTools(api: OpenClawPluginApi): void {
   // pending-review), and the calling agent feeds the answer back
   // (job_provide_input -> resume). Both reuse the same subagent.run binding
   // to deliver across sessions.
-  api.registerTool(() => createJobRequestInputTool(subagentRunForWake));
+  api.registerTool((ctx: any) =>
+    createJobRequestInputTool(subagentRunForWake, {
+      agentId: ctx.agentId,
+      sessionKey: ctx.sessionKey,
+    }),
+  );
   api.registerTool(() => createJobProvideInputTool(subagentRunForWake));
 
   // --- Agent provisioning ---
@@ -555,6 +563,10 @@ export function registerAgentTools(api: OpenClawPluginApi): void {
     workspaceCallerContext(ctx),
   ));
   api.registerTool((ctx: any) => createFlowdownCheckCapabilitiesTool(
+    ctx.workspaceDir,
+    workspaceCallerContext(ctx),
+  ));
+  api.registerTool((ctx: any) => createFlowdownCheckReadinessTool(
     ctx.workspaceDir,
     workspaceCallerContext(ctx),
   ));

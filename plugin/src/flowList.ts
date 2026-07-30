@@ -96,6 +96,9 @@ function walkFlowFiles(flowsDir: string): string[] {
 
 export async function listFlows(params: {
   workspaceId?: string;
+  /** Internal lifecycle path: include tombstoned declarations so an explicit
+   * re-registration can revive them. Operator-facing lists leave this false. */
+  includeUnregisteredTriggers?: boolean;
 } = {}): Promise<FlowSummary[]> {
   const workspaces = await workspaceList();
   const out: FlowSummary[] = [];
@@ -124,6 +127,21 @@ export async function listFlows(params: {
         const parsed = parseFlow(content, nodePath.basename(flowPath));
         if (!parsed.name) continue;
 
+        const triggerCandidates = buildFlowTriggerSubscriptions({
+          workspaceId: ws.id,
+          flowName: parsed.name,
+          flowPath,
+          triggerText: parsed.trigger ?? "",
+          declarations: parsed.triggers,
+          modifiedAt,
+        });
+        const registeredTriggers = triggerCandidates.filter(
+          (trigger) => trigger.state !== "unregistered",
+        );
+        const triggers = params.includeUnregisteredTriggers
+          ? triggerCandidates
+          : registeredTriggers;
+
         out.push({
           name: parsed.name,
           description: parsed.description ?? "",
@@ -142,15 +160,8 @@ export async function listFlows(params: {
             hasWait: s.keywords.WAIT.length > 0,
             hasAskOperator: s.keywords.ASK_OPERATOR.length > 0,
           })),
-          triggers: buildFlowTriggerSubscriptions({
-            workspaceId: ws.id,
-            flowName: parsed.name,
-            flowPath,
-            triggerText: parsed.trigger ?? "",
-            declarations: parsed.triggers,
-            modifiedAt,
-          }),
-          unregisteredTriggerCount: 0,
+          triggers,
+          unregisteredTriggerCount: triggerCandidates.length - registeredTriggers.length,
           modifiedAt,
         });
       } catch (err) {

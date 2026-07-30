@@ -97,6 +97,66 @@ describe("emailChannelPlugin — SDK shape", () => {
     expect(allowFrom).toEqual(["*@customer.com"]);
   });
 
+  it("uses the email adapter's exact, wildcard and case-insensitive admission semantics", async () => {
+    const cfg = {
+      channels: {
+        email: {
+          accounts: {
+            support: {
+              ...exampleCfg.channels.email.accounts.support,
+              filters: { allowFrom: ["ALICE@EXAMPLE.COM", "*@github.com"] },
+            },
+          },
+        },
+      },
+    };
+    const account = emailChannelPlugin.config.resolveAccount(cfg as never, "support");
+    const result = await emailChannelPlugin.security!.assessInbound!(
+      { cfg: cfg as never, accountId: "support", account },
+      { senderIds: ["alice@example.com", "notifications@github.com"] }, // pii-ok: public service and example test senders.
+    );
+
+    expect(result).toEqual({
+      decision: "allow",
+      checks: [
+        {
+          code: "email_sender_allowed",
+          status: "pass",
+          message: "Every expected sender is admitted by the email account allowlist.",
+          evidence: {
+            senderCount: 2,
+            allowlistEntryCount: 2,
+            allowlistConfigured: true,
+          },
+        },
+      ],
+    });
+  });
+
+  it("blocks a disallowed sender without returning raw identities", async () => {
+    const cfg = {
+      channels: {
+        email: {
+          accounts: {
+            support: {
+              ...exampleCfg.channels.email.accounts.support,
+              filters: { allowFrom: ["*@customer.com"] },
+            },
+          },
+        },
+      },
+    };
+    const account = emailChannelPlugin.config.resolveAccount(cfg as never, "support");
+    const result = await emailChannelPlugin.security!.assessInbound!(
+      { cfg: cfg as never, accountId: "support", account },
+      { senderIds: ["notifications@github.com"] }, // pii-ok: public GitHub notification sender used as a test fixture.
+    );
+
+    expect(result.decision).toBe("deny");
+    expect(result.checks[0]?.code).toBe("email_sender_disallowed");
+    expect(JSON.stringify(result)).not.toContain("notifications@github.com"); // pii-ok: public GitHub notification sender.
+  });
+
   it("outbound declares direct delivery and markdown chunking", () => {
     expect(emailChannelPlugin.outbound.deliveryMode).toBe("direct");
     expect(emailChannelPlugin.outbound.chunkerMode).toBe("markdown");

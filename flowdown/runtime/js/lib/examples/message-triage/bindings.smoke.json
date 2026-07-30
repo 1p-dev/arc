@@ -1,0 +1,4 @@
+{
+  "expectedSenders": ["notifications@example.com"],
+  "agentTimeoutMs": 30000
+}

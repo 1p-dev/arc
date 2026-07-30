@@ -1,0 +1,11 @@
+{
+  "logLevel": "info",
+  "skills": [],
+  "reasoningAgentId": "main",
+  "operatorTarget": { "kind": "operator" },
+  "expectedSenders": ["notifications@example.com"],
+  "classifyPromptTemplate": "Classify this admitted notification as urgent, ordinary, or irrelevant. Summarise relevant messages without inventing facts.\n\nSender: {sender}\nSubject: {subject}\n\n{text}",
+  "urgentSubject": "Action needed",
+  "ordinarySubject": "Notification update",
+  "agentTimeoutMs": 180000
+}

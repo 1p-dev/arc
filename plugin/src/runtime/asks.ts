@@ -22,6 +22,10 @@ import { publishEvent } from "./eventBus.js";
 import { registerRuntimeMethod } from "./registerRuntimeMethod.js";
 import type { PendingAskStatus } from "./types.js";
 import { parseSkillNames } from "./skills-injection.js";
+import {
+  FLOWDOWN_ACCEPTANCE_AGENT_FIXTURES_ENV,
+  FLOWDOWN_ACCEPTANCE_REQUIRE_AGENT_FIXTURES_ENV,
+} from "./flowBuildAcceptance.js";
 
 // rt.ask_agent invokes the same `callAgent` helper that backs the
 // `flow.runtime.callAgent` gateway method. We import the function
@@ -36,7 +40,7 @@ import { parseSkillNames } from "./skills-injection.js";
 // needs to set parentRunId on the child for correlation.
 import { startArtifactRun } from "../flowArtifactRunner.js";
 import { getLatestSuccessfulFlowBuild } from "../flowBuildRegistry.js";
-import { callAgent } from "../flowRuntimeGateway.js";
+import { callAgent, validateJsonSchema } from "../flowRuntimeGateway.js";
 
 type GatewayHandler = (args: {
   params?: Record<string, unknown>;
@@ -45,6 +49,7 @@ type GatewayHandler = (args: {
 
 const DEFAULT_AGENT_HARD_MS = 5 * 60_000;
 const DEFAULT_FLOW_HARD_MS = 24 * 3600_000;
+const ACCEPTANCE_FIXTURE_DELIVERY_TIMEOUT_MS = 5_000;
 const ASK_LISTING_LIMIT = 100;
 
 export function registerAskVerbs(api: OpenClawPluginApi): void {
@@ -231,7 +236,7 @@ async function invokeCallAgent(
 // ask_flow
 // ---------------------------------------------------------------------------
 
-async function askFlow(api: OpenClawPluginApi, params: Record<string, unknown>): Promise<{ correlationId: string }> {
+export async function askFlow(api: OpenClawPluginApi, params: Record<string, unknown>): Promise<{ correlationId: string }> {
   const parentRunId = requiredString(params.runId, "runId");
   const flowName = requiredString(params.flowName, "flowName");
   const input = isPlainObject(params.input) ? params.input : {};
@@ -243,35 +248,53 @@ async function askFlow(api: OpenClawPluginApi, params: Record<string, unknown>):
     ? params.idempotencyKey
     : undefined;
 
-  // The child needs to be the latest accepted build for flowName in the
-  // parent's workspace. Look it up.
   const parentRun = await getRunBrief(api, parentRunId);
   const workspaceId = parentRun?.workspaceId;
   if (!workspaceId) throw new Error(`could not resolve workspace for parent run ${parentRunId}`);
-  const build = getLatestSuccessfulFlowBuild({ workspaceId, flowName });
-  if (!build) throw new Error(`no accepted build for flow "${flowName}" in workspace ${workspaceId}`);
-  if (!build.artifactAvailable) throw new Error(`accepted build ${build.id} has no artifact files`);
 
-  // Same gate as flow_runs_start: child must have opted into direct
-  // invocation via `## Entry Point`. ask_flow IS a direct call from
-  // the parent's perspective — the child receives EASY_INVOCATION_REASON
-  // ="direct" and rt.input via the entry-point contract. A trigger-only
-  // child has no "direct" branch and would silently no-op.
-  if (!build.entryPointInputSchema) {
-    throw new Error(
-      `flow "${flowName}" is not direct-callable — its source has no '## Entry Point' section. ` +
-        `ask_flow requires the child flow to declare an entry point. Add one to the FLOW.md and recompile.`,
-    );
+  const acceptanceFixture = resolveAcceptanceAskFlowFixture({
+    parentRun,
+    flowName,
+    callerStep,
+  });
+  if (acceptanceFixture.error) throw new Error(acceptanceFixture.error);
+  let acceptancePayload: Record<string, unknown> | null = null;
+  if (acceptanceFixture.enabled) {
+    if (!isPlainObject(acceptanceFixture.payload)) {
+      throw new Error(
+        `Flowdown acceptance sub-flow fixture "${acceptanceFixture.marker}" must contain an object payload.`,
+      );
+    }
+    const fixtureValidation = validateJsonSchema(acceptanceFixture.payload, schema);
+    if (!fixtureValidation.valid) {
+      throw new Error(
+        `Flowdown acceptance sub-flow fixture "${acceptanceFixture.marker}" does not match the ask_flow result schema: ${fixtureValidation.errors.join("; ")}`,
+      );
+    }
+    acceptancePayload = acceptanceFixture.payload;
   }
 
-  // Validate input against the child's schema BEFORE creating the ask
-  // so the parent surfaces shape errors synchronously, not as an async
-  // ask.failed event after the child run starts.
-  const inputValidation = validateInputAgainstEpSchema(input, build.entryPointInputSchema);
-  if (!inputValidation.ok) {
-    throw new Error(
-      `ask_flow input does not match the entryPointInputSchema for "${flowName}": ${inputValidation.errors.join("; ")}`,
-    );
+  // Modern acceptance resolves the sub-flow call entirely from its exact
+  // case-local fixture. It must not depend on a live child build or provider.
+  // Only the legacy/live path looks up and validates the executable child.
+  const build = acceptancePayload
+    ? null
+    : getLatestSuccessfulFlowBuild({ workspaceId, flowName });
+  if (!acceptancePayload) {
+    if (!build) throw new Error(`no accepted build for flow "${flowName}" in workspace ${workspaceId}`);
+    if (!build.artifactAvailable) throw new Error(`accepted build ${build.id} has no artifact files`);
+    if (!build.entryPointInputSchema) {
+      throw new Error(
+        `flow "${flowName}" is not direct-callable — its source has no '## Entry Point' section. ` +
+          `ask_flow requires the child flow to declare an entry point. Add one to the FLOW.md and recompile.`,
+      );
+    }
+    const inputValidation = validateInputAgainstEpSchema(input, build.entryPointInputSchema);
+    if (!inputValidation.ok) {
+      throw new Error(
+        `ask_flow input does not match the entryPointInputSchema for "${flowName}": ${inputValidation.errors.join("; ")}`,
+      );
+    }
   }
 
   const correlationId = idempotencyKey ?? `cor_${randomUUID().replace(/-/g, "")}`;
@@ -281,7 +304,12 @@ async function askFlow(api: OpenClawPluginApi, params: Record<string, unknown>):
     kind: "flow",
     ownerRunId: parentRunId,
     ownerStep: callerStep,
-    target: { flowName, buildId: build.id, workspaceId },
+    target: {
+      flowName,
+      buildId: build?.id ?? null,
+      workspaceId,
+      ...(acceptancePayload ? { acceptanceFixture: acceptanceFixture.marker } : {}),
+    },
     goal: `Run flow ${flowName}`,
     schema,
     idleTimeoutMs: 0,
@@ -289,20 +317,41 @@ async function askFlow(api: OpenClawPluginApi, params: Record<string, unknown>):
     metadata,
   });
 
+  if (acceptancePayload) {
+    const payload = acceptancePayload;
+    void deliverAcceptanceAskFlowFixture({
+      ownerRunId: parentRunId,
+      correlationId: ask.correlationId,
+      payload,
+      metadata,
+    }).catch((error) => {
+      const message = error instanceof Error ? error.message : String(error);
+      markFailed(ask.correlationId, "acceptance_fixture_delivery_failed", { error: message });
+      publishEvent({
+        type: "ask.failed",
+        source: "internal:acceptance-fixture",
+        correlationId: ask.correlationId,
+        payload: { reason: "acceptance_fixture_delivery_failed", detail: { error: message } },
+      });
+    });
+    return { correlationId: ask.correlationId };
+  }
+
   void startSubFlow({
     correlationId: ask.correlationId,
     parentRunId,
     workspaceId,
     flowName,
-    flowPath: build.flowPath,
-    artifact: build.artifact as unknown as Record<string, unknown>,
-    shape: build.shape,
-    buildId: build.id,
-    sourceHash: build.sourceHash,
+    flowPath: build!.flowPath,
+    artifact: build!.artifact as unknown as Record<string, unknown>,
+    shape: build!.shape,
+    buildId: build!.id,
+    sourceHash: build!.sourceHash,
     input,
     callerStep,
     schema,
     metadata,
+    acceptanceEnvironment: acceptanceEnvironmentFromRun(parentRun),
   }).catch((err) => {
     markFailed(ask.correlationId, "system_error", { error: String(err) });
     publishEvent({
@@ -330,17 +379,32 @@ async function startSubFlow(params: {
   callerStep: string | null;
   schema: Record<string, unknown>;
   metadata: Record<string, unknown> | null;
+  acceptanceEnvironment: Record<string, string> | null;
 }): Promise<void> {
+  const artifactEnv = isPlainObject(params.artifact.env)
+    ? Object.fromEntries(
+        Object.entries(params.artifact.env).filter(
+          (entry): entry is [string, string] => typeof entry[1] === "string",
+        ),
+      )
+    : {};
   const childRun = await startArtifactRun({
     workspaceId: params.workspaceId,
     flowName: params.flowName,
     flowPath: params.flowPath,
-    artifact: params.artifact as unknown as Parameters<typeof startArtifactRun>[0]["artifact"],
+    artifact: {
+      ...params.artifact,
+      ...(params.acceptanceEnvironment
+        ? { env: { ...artifactEnv, ...params.acceptanceEnvironment } }
+        : {}),
+    } as unknown as Parameters<typeof startArtifactRun>[0]["artifact"],
     shape: params.shape,
     input: params.input,
     parentRunId: params.parentRunId,
     callerStep: params.callerStep,
-    triggeredBy: { kind: "ask_flow", ref: params.correlationId },
+    triggeredBy: params.acceptanceEnvironment
+      ? { kind: "validation", ref: "flow.build.acceptance_smoke" }
+      : { kind: "ask_flow", ref: params.correlationId },
     invocationReason: "direct",
     buildId: params.buildId,
     sourceHash: params.sourceHash,
@@ -410,11 +474,21 @@ async function pollChildToCompletion(
   }
 }
 
-async function getRunBrief(_api: OpenClawPluginApi, runId: string): Promise<{ workspaceId: string } | null> {
+interface RunBrief {
+  workspaceId: string;
+  triggeredBy?: unknown;
+  artifactSnapshot?: unknown;
+}
+
+async function getRunBrief(_api: OpenClawPluginApi, runId: string): Promise<RunBrief | null> {
   const { getRun } = await import("../flowRegistry.js");
   const run = getRun(runId);
   if (!run) return null;
-  return { workspaceId: run.workspaceId };
+  return {
+    workspaceId: run.workspaceId,
+    triggeredBy: run.triggeredBy,
+    artifactSnapshot: run.artifactSnapshot,
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -455,6 +529,147 @@ function numberOrDefault(value: unknown, fallback: number): number {
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === "object" && !Array.isArray(value);
+}
+
+type AcceptanceAskFlowFixture = {
+  enabled: boolean;
+  marker: string;
+  payload?: unknown;
+  error?: string;
+};
+
+function resolveAcceptanceAskFlowFixture(params: {
+  parentRun: RunBrief;
+  flowName: string;
+  callerStep: string | null;
+}): AcceptanceAskFlowFixture {
+  const triggeredBy = isPlainObject(params.parentRun.triggeredBy)
+    ? params.parentRun.triggeredBy
+    : null;
+  if (
+    triggeredBy?.kind !== "validation"
+    || triggeredBy.ref !== "flow.build.acceptance_smoke"
+  ) {
+    return { enabled: false, marker: `ask_flow:flowName=${params.flowName}` };
+  }
+
+  const artifact = isPlainObject(params.parentRun.artifactSnapshot)
+    ? params.parentRun.artifactSnapshot
+    : null;
+  const env = artifact && isPlainObject(artifact.env) ? artifact.env : null;
+  const required = env?.[FLOWDOWN_ACCEPTANCE_REQUIRE_AGENT_FIXTURES_ENV] === "1";
+  const raw = env?.[FLOWDOWN_ACCEPTANCE_AGENT_FIXTURES_ENV];
+  let fixtures: Array<{ marker: string; payload: unknown }> = [];
+  if (typeof raw === "string" && raw) {
+    try {
+      const parsed = JSON.parse(raw) as unknown;
+      if (!Array.isArray(parsed)) throw new Error("expected an array");
+      fixtures = parsed.map((value, index) => {
+        if (
+          !isPlainObject(value)
+          || typeof value.marker !== "string"
+          || !Object.hasOwn(value, "payload")
+        ) {
+          throw new Error(`fixture ${index + 1} is invalid`);
+        }
+        return { marker: value.marker, payload: value.payload };
+      });
+    } catch (error) {
+      return {
+        enabled: true,
+        marker: `ask_flow:flowName=${params.flowName}`,
+        error: `Flowdown acceptance fixtures are invalid: ${(error as Error).message}.`,
+      };
+    }
+  }
+
+  const baseMarker = `ask_flow:flowName=${params.flowName}`;
+  const stepMarker = params.callerStep
+    ? `${baseMarker}:step=${params.callerStep}`
+    : null;
+  const fixture = fixtures.find((candidate) => candidate.marker === stepMarker)
+    ?? fixtures.find((candidate) => candidate.marker === baseMarker);
+  if (fixture) {
+    return { enabled: true, marker: fixture.marker, payload: fixture.payload };
+  }
+  if (!required) return { enabled: false, marker: stepMarker ?? baseMarker };
+  const marker = stepMarker ?? baseMarker;
+  return {
+    enabled: true,
+    marker,
+    error:
+      `Flowdown acceptance reached sub-flow call "${marker}" with no exact case-local fixture. Add { "for": "${marker}", "payload": <schema-valid result> } to this smokeRuns case's tape.`,
+  };
+}
+
+function acceptanceEnvironmentFromRun(run: RunBrief): Record<string, string> | null {
+  const triggeredBy = isPlainObject(run.triggeredBy) ? run.triggeredBy : null;
+  if (
+    triggeredBy?.kind !== "validation"
+    || triggeredBy.ref !== "flow.build.acceptance_smoke"
+  ) {
+    return null;
+  }
+  const artifact = isPlainObject(run.artifactSnapshot) ? run.artifactSnapshot : null;
+  const env = artifact && isPlainObject(artifact.env) ? artifact.env : null;
+  if (!env) return null;
+  const inherited: Record<string, string> = {};
+  for (const key of [
+    "FLOWDOWN_TEST_MODE",
+    "FLOWDOWN_ACCEPTANCE_SMOKE",
+    "FLOWDOWN_DISABLE_EXTERNAL_SIDE_EFFECTS",
+    FLOWDOWN_ACCEPTANCE_AGENT_FIXTURES_ENV,
+    FLOWDOWN_ACCEPTANCE_REQUIRE_AGENT_FIXTURES_ENV,
+  ]) {
+    if (typeof env[key] === "string") inherited[key] = env[key];
+  }
+  return Object.keys(inherited).length > 0 ? inherited : null;
+}
+
+async function deliverAcceptanceAskFlowFixture(params: {
+  ownerRunId: string;
+  correlationId: string;
+  payload: Record<string, unknown>;
+  metadata: Record<string, unknown> | null;
+}): Promise<void> {
+  const [{ getRun }, { listOpenWaits }] = await Promise.all([
+    import("../flowRegistry.js"),
+    import("./runWaits.js"),
+  ]);
+  const started = Date.now();
+  while (Date.now() - started < ACCEPTANCE_FIXTURE_DELIVERY_TIMEOUT_MS) {
+    const run = getRun(params.ownerRunId);
+    if (!run) throw new Error(`acceptance owner run not found: ${params.ownerRunId}`);
+    if (["completed", "failed", "stopped", "cancelled"].includes(run.status)) {
+      throw new Error(
+        `acceptance owner run ended before awaiting sub-flow fixture ${params.correlationId}`,
+      );
+    }
+    const waitReady = run.status === "suspended"
+      && listOpenWaits({ runId: params.ownerRunId }).some((wait) =>
+        matcherContainsCorrelation(wait.matcher, params.correlationId));
+    if (waitReady) {
+      markCompleted(params.correlationId, params.payload);
+      publishEvent({
+        type: "ask.completed",
+        source: "internal:acceptance-fixture",
+        correlationId: params.correlationId,
+        payload: { ...params.payload, metadata: params.metadata },
+      });
+      return;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
+  throw new Error(
+    `acceptance owner run did not register and suspend on sub-flow fixture ${params.correlationId}`,
+  );
+}
+
+function matcherContainsCorrelation(matcher: unknown, correlationId: string): boolean {
+  if (!isPlainObject(matcher)) return false;
+  if (matcher.kind === "correlation") return matcher.id === correlationId;
+  if (matcher.kind !== "any_of" || !Array.isArray(matcher.matchers)) return false;
+  return matcher.matchers.some((child) => matcherContainsCorrelation(child, correlationId));
 }
 
 // Minimal JSON-Schema-ish gate for ask_flow input. Mirrors the helper

@@ -83,12 +83,13 @@ export async function reregisterFlowTriggers(
   return client.request("flowdown.triggers.reregisterFlow", { workspaceId, flowName });
 }
 
-/** Remove every trigger registered by a flow (irrespective of file state). */
+/** Idempotently unregister every live trigger for one workspace flow. */
 export async function unregisterFlowTriggers(
   client: GatewayTestClient,
+  workspaceId: string,
   flowName: string,
-): Promise<{ flowName: string; removed: number }> {
-  return client.request("flowdown.triggers.unregisterFlow", { flowName });
+): Promise<{ flowName: string; removed: number; alreadyUnregistered: boolean; flowRetained: true }> {
+  return client.request("flowdown.triggers.unregisterFlow", { workspaceId, flowName });
 }
 
 /** List all trigger subscriptions the runtime currently knows about. */
@@ -270,7 +271,7 @@ export async function deleteTestFlow(
   // Unregister triggers first so a lingering scheduler timer can't
   // fire a run after the FLOW.md has been deleted.
   await client
-    .request("flowdown.triggers.unregisterFlow", { flowName })
+    .request("flowdown.triggers.unregisterFlow", { workspaceId, flowName })
     .catch(() => {});
   try {
     await client.invokeTool("workspace_delete_file", {

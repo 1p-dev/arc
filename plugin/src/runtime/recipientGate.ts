@@ -105,7 +105,14 @@ export function validateRecipientShapes(params: { flowPath: string; artifactCwd?
  *  artifact + business-logic config (e.g. `teamListId: "list_main"`,
  *  `find({ listId: "finance" })`, `contactListId: "list_x"`). Runtime-provided
  *  list ids (entry-point args) carry no literal and are skipped. */
-export function collectDeclaredListIds(params: { flowPath: string; artifactCwd?: string }): string[] {
+type RecipientGatePaths = {
+  flowPath: string;
+  artifactCwd?: string;
+  /** Alternate bindings file used while a config patch is still staged. */
+  bindingsPath?: string;
+};
+
+export function collectDeclaredListIds(params: RecipientGatePaths): string[] {
   const ids = new Set<string>();
   const flowDir = dirname(params.flowPath);
   // bindings.json carries the tunable config (e.g. "financeListId":"finance")
@@ -113,7 +120,9 @@ export function collectDeclaredListIds(params: { flowPath: string; artifactCwd?:
   // config would skip recipient-resolution.
   const files = ["artifact.mjs", "business-logic.mjs", "bindings.json"];
   for (const name of files) {
-    let p = join(flowDir, name);
+    let p = name === "bindings.json" && params.bindingsPath
+      ? params.bindingsPath
+      : join(flowDir, name);
     if (!existsSync(p) && params.artifactCwd && isAbsolute(params.artifactCwd)) {
       const alt = join(params.artifactCwd, name);
       if (existsSync(alt)) p = alt;
@@ -134,7 +143,7 @@ export function collectDeclaredListIds(params: { flowPath: string; artifactCwd?:
   return [...ids];
 }
 
-export function validateRecipientResolution(params: { flowPath: string; artifactCwd?: string }): void {
+export function validateRecipientResolution(params: RecipientGatePaths): void {
   const listIds = collectDeclaredListIds(params);
   if (listIds.length === 0) return; // no statically-named lists -> nothing to resolve
   // Only HARD-fail on a missing list when the FLOW.md actually addresses a
@@ -241,7 +250,7 @@ export function validateEntryPointSchema(params: { flowPath: string; entryPointI
  *  missing list, an empty list, or a list whose members have no channel — all of
  *  which mean "the flow would contact no-one" at run time. Scoped to flows that
  *  actually address a `contact-list:` (same gate as validateRecipientResolution). */
-export function collectRecipientWarnings(params: { flowPath: string; artifactCwd?: string }): string[] {
+export function collectRecipientWarnings(params: RecipientGatePaths): string[] {
   const warnings: string[] = [];
   const flowSrc = existsSync(params.flowPath) ? readFileSync(params.flowPath, "utf8") : "";
   if (!/contact-list:/.test(flowSrc)) return warnings;
@@ -277,10 +286,10 @@ function namesGroundingFile(value: string): boolean {
  *  Best-effort path resolution: flow dir, the workspace root (flowDir/../..), or
  *  absolute. Scoped by the value's data-file extension (see namesGroundingFile)
  *  so webhook routes / payload-field selectors don't false-positive. */
-export function collectGroundingWarnings(params: { flowPath: string; artifactCwd?: string }): string[] {
+export function collectGroundingWarnings(params: RecipientGatePaths): string[] {
   const warnings: string[] = [];
   const flowDir = params.artifactCwd && isAbsolute(params.artifactCwd) ? params.artifactCwd : dirname(params.flowPath);
-  const bindingsPath = join(flowDir, "bindings.json");
+  const bindingsPath = params.bindingsPath ?? join(flowDir, "bindings.json");
   if (!existsSync(bindingsPath)) return warnings;
   let bindings: Record<string, unknown>;
   try { bindings = JSON.parse(readFileSync(bindingsPath, "utf8")) as Record<string, unknown>; } catch { return warnings; }
@@ -300,6 +309,6 @@ export function collectGroundingWarnings(params: { flowPath: string; artifactCwd
 /** Combined grounded-acceptance warnings (recipients-reachable + grounding-
  *  sources-exist). Surfaced at build time (warn-logged, non-blocking) and by the
  *  catalogue blast-radius report. */
-export function collectGroundedAcceptanceWarnings(params: { flowPath: string; artifactCwd?: string }): string[] {
+export function collectGroundedAcceptanceWarnings(params: RecipientGatePaths): string[] {
   return [...collectRecipientWarnings(params), ...collectGroundingWarnings(params)];
 }

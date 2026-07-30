@@ -257,6 +257,30 @@ export type ChannelSecurityContext<ResolvedAccount = unknown> = {
   account: ResolvedAccount;
 };
 
+/**
+ * A redacted, synthetic description of inbound traffic used by read-only
+ * readiness checks. Channel adapters interpret the sender identifiers using
+ * the same canonicalisation and policy rules as their real inbound path.
+ */
+export type ChannelIngressExpectation = {
+  senderIds: string[];
+  conversationId?: string;
+  messageType?: string;
+};
+
+export type ChannelIngressAdmissionCheck = {
+  code: string;
+  status: "pass" | "block" | "unknown";
+  message: string;
+  /** Counts and policy-state only. Never include credentials or raw identities. */
+  evidence?: Record<string, string | number | boolean | null>;
+};
+
+export type ChannelIngressAdmissionResult = {
+  decision: "allow" | "deny" | "unknown";
+  checks: ChannelIngressAdmissionCheck[];
+};
+
 export type ChannelMentionAdapter = {
   stripRegexes?: (params: {
     ctx: MsgContext;

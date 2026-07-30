@@ -11,9 +11,9 @@
 // No transforms. The manifest records paths and checksums; apply.ts does
 // the reverse.
 
-import { readdirSync, statSync } from "node:fs";
-import { readFile, readdir, stat } from "node:fs/promises";
-import { dirname, join, relative } from "node:path";
+import { existsSync, lstatSync, readdirSync, realpathSync, statSync } from "node:fs";
+import { lstat, readFile, readdir } from "node:fs/promises";
+import { dirname, isAbsolute, join, relative, sep } from "node:path";
 import { getDb, sqlParams } from "../db.js";
 import type { EntityType, ManifestEntity } from "./manifest.js";
 import { depId } from "./manifest.js";
@@ -21,6 +21,8 @@ import { redactSecrets } from "./redact.js";
 import { sha256Buffer, type ZipPartWriter } from "./zip-stream.js";
 import { listFlows, type FlowSummary } from "../flowList.js";
 import { getLatestSuccessfulFlowBuild } from "../flowBuildRegistry.js";
+import { assertFlowBuildArtifactIntegrity } from "../flowBuildArtifacts.js";
+import type { FlowTriggerRuntimeState } from "../flowTriggerRegistry.js";
 import { getFlowProvider, listFlowProviders } from "../flowProviderRegistry.js";
 import {
   getMemorySystem,
@@ -97,10 +99,11 @@ export function* walkFiles(root: string): Generator<{ absPath: string; relPath: 
       const abs = join(dir, name);
       let st;
       try {
-        st = statSync(abs);
+        st = lstatSync(abs);
       } catch {
         continue;
       }
+      if (st.isSymbolicLink()) continue;
       if (st.isDirectory()) {
         stack.push(abs);
       } else if (st.isFile()) {
@@ -129,10 +132,11 @@ export async function* walkFilesAsync(
       const abs = join(dir, name);
       let st;
       try {
-        st = await stat(abs);
+        st = await lstat(abs);
       } catch {
         continue;
       }
+      if (st.isSymbolicLink()) continue;
       if (st.isDirectory()) {
         stack.push(abs);
       } else if (st.isFile()) {
@@ -791,16 +795,38 @@ export function flowArchiveSegment(id: string): string {
   return `${safe}.${sha256Buffer(id).slice(0, 8)}`;
 }
 
-// Short-lived memo so a single export doesn't re-walk every workspace's flows
-// dir for each flow's list()/deps()/pack() call.
-let flowCache: { at: number; flows: FlowSummary[] } | null = null;
+export function assertPortableFlowSourceRoot(flowDir: string, workspaceDir: string): void {
+  if (lstatSync(flowDir).isSymbolicLink()) {
+    throw new Error(`flow source root must not be a symbolic link: ${flowDir}`);
+  }
+  const canonicalWorkspaceDir = realpathSync(workspaceDir);
+  const canonicalFlowDir = realpathSync(flowDir);
+  const canonicalFlowRelative = relative(canonicalWorkspaceDir, canonicalFlowDir);
+  if (
+    canonicalFlowRelative === ".."
+    || canonicalFlowRelative.startsWith(`..${sep}`)
+    || isAbsolute(canonicalFlowRelative)
+  ) {
+    throw new Error(`flow source root escapes its workspace: ${flowDir}`);
+  }
+}
+
+export interface PortableFlowTriggerState {
+  subscriptionIndex: number;
+  triggerType: string;
+  state: FlowTriggerRuntimeState;
+  fireCount: number;
+  lastFiredAt: number | null;
+  registeredAt: number;
+}
 
 async function allFlows(): Promise<FlowSummary[]> {
-  const now = Date.now();
-  if (flowCache && now - flowCache.at < 10_000) return flowCache.flows;
-  const flows = await listFlows();
-  flowCache = { at: now, flows };
-  return flows;
+  // Backup needs tombstoned declarations as well as operator-visible triggers,
+  // otherwise an unregistered row has no portable target identity.
+  // Do not cache across calls: exports can run back-to-back after a create,
+  // rebuild, disable or unregister, and stale discovery can omit a new flow or
+  // revive old lifecycle state on restore.
+  return listFlows({ includeUnregisteredTriggers: true });
 }
 
 async function findFlow(id: string): Promise<FlowSummary | null> {
@@ -839,6 +865,9 @@ export const flowPacker: EntityPacker = {
     // Trigger providers this flow references (by name, same workspace).
     const providerNames = new Set<string>();
     for (const trig of flow.triggers) {
+      // Preserve the previous dependency behaviour: an unregistered trigger
+      // does not pull its provider into the export closure.
+      if (trig.state === "unregistered") continue;
       const p = (trig.declaration as Record<string, unknown> | undefined)?.provider;
       if (typeof p === "string" && p.trim()) providerNames.add(p.trim());
     }
@@ -862,27 +891,61 @@ export const flowPacker: EntityPacker = {
       throw new Error(`flow workspace has no localPath: ${workspaceId}`);
     }
     const flowDir = dirname(flow.path);
+    assertPortableFlowSourceRoot(flowDir, ws.localPath);
     const toPosix = (p: string) => p.split("\\").join("/");
     const flowPathRel = toPosix(relative(ws.localPath, flow.path));
     const flowDirRel = toPosix(relative(ws.localPath, flowDir));
     const base = `flows/${flowArchiveSegment(id)}`;
+    const build = getLatestSuccessfulFlowBuild({ workspaceId, flowName });
 
-    // 1. Source tree byte-exact (FLOW.md + siblings + vendored runtime). The
-    //    sourceHash check on import relies on byte equality, so no re-encoding.
+    // 1. Editable source tree byte-exact. This may contain unaccepted work, so
+    //    the accepted executable snapshot is packed separately below.
     for await (const f of walkFilesAsync(flowDir)) {
+      if (/^\.bindings\.patch-[a-f0-9-]+\.json$/i.test(f.relPath.split("/").pop() ?? "")) {
+        continue;
+      }
       if (!ctx.includeSecrets && isSecretPath(f.relPath)) continue;
       await ctx.writer.appendFile(f.absPath, `${base}/source/${f.relPath}`);
     }
 
+    let artifactOmittedForSecrets = false;
+    if (build?.artifactAvailable) {
+      const artifactDir = build.artifact.cwd?.trim();
+      if (!artifactDir || !existsSync(artifactDir) || !statSync(artifactDir).isDirectory()) {
+        throw new Error(
+          `accepted flow build ${build.id} is marked available but its artifact snapshot is missing`,
+        );
+      }
+      assertFlowBuildArtifactIntegrity(build.artifact);
+      const artifactFiles: Array<{ absPath: string; relPath: string }> = [];
+      for await (const f of walkFilesAsync(artifactDir)) {
+        artifactFiles.push(f);
+      }
+      artifactOmittedForSecrets = !ctx.includeSecrets // secret-scan-ok: boolean policy result, not a credential.
+        && artifactFiles.some((file) => isSecretPath(file.relPath));
+      if (!artifactOmittedForSecrets) {
+        for (const file of artifactFiles) {
+          await ctx.writer.appendFile(file.absPath, `${base}/artifact/${file.relPath}`);
+        }
+      }
+    }
+
     // 2. Latest successful build row (raw, re-pathed on import). artifact.env is
     //    stripped unless secrets were requested.
-    const build = getLatestSuccessfulFlowBuild({ workspaceId, flowName });
+    const db = getDb();
     if (build) {
-      const db = getDb();
       const rawBuild = db
         .prepare(`SELECT * FROM flow_builds WHERE id = ?`)
         .get(...sqlParams(build.id)) as Record<string, unknown> | undefined;
       if (rawBuild) {
+        if (artifactOmittedForSecrets) {
+          // Removing individual files would invalidate the accepted snapshot's
+          // content seal. Export the build as unavailable instead, so a
+          // no-secrets archive never carries credentials or claims altered
+          // executable bytes are accepted.
+          rawBuild.artifactAvailable = 0;
+          rawBuild.cleanedAt = new Date().toISOString();
+        }
         if (!ctx.includeSecrets && typeof rawBuild.artifact === "string") {
           try {
             const art = JSON.parse(rawBuild.artifact) as Record<string, unknown>;
@@ -899,6 +962,23 @@ export const flowPacker: EntityPacker = {
       }
     }
 
+    // Trigger ids include the source workspace and absolute flow path, so they
+    // cannot be copied verbatim to another instance. The declaration order is
+    // stable because the source and accepted build travel byte-exact. Store an
+    // exact snapshot of every hydrated declaration, including active defaults
+    // with no row yet, and rebuild target ids during import. lastRunId is not
+    // portable, and lastError can contain provider data, so neither is exported.
+    const triggerStates: PortableFlowTriggerState[] = flow.triggers.map(
+      (trigger, subscriptionIndex) => ({
+        subscriptionIndex,
+        triggerType: trigger.type,
+        state: trigger.state,
+        fireCount: trigger.fireCount,
+        lastFiredAt: trigger.lastFiredAt ?? null,
+        registeredAt: trigger.registeredAt,
+      }),
+    );
+
     // 3. Primary meta file (the manifest-indexed entry).
     const meta = {
       workspaceId,
@@ -907,6 +987,7 @@ export const flowPacker: EntityPacker = {
       flowDirRel,
       description: flow.description,
       shape: flow.shape,
+      triggerStates,
     };
     const buf = Buffer.from(JSON.stringify(meta, null, 2), "utf-8");
     const path = `${base}/flow.json`;

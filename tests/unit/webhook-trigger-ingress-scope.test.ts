@@ -1,0 +1,49 @@
+import type { IncomingMessage, ServerResponse } from "node:http";
+import { describe, expect, it, vi } from "vitest";
+
+import type { FlowTriggerSubscription } from "../../plugin/src/flowTriggerRegistry.js";
+import { tryFireTriggerSubscription } from "../../plugin/src/webhooks/webhookIngress.js";
+
+describe("persistent webhook trigger ingress scope", () => {
+  it.each([
+    ["provider", { providerId: "github-primary" }],
+    ["event type", { eventTypes: ["push"] }],
+  ])(
+    "does not fire a generic route carrying an unenforceable %s constraint",
+    async (_label, scope) => {
+      const fireTrigger = vi.fn();
+      const handled = await tryFireTriggerSubscription(
+        { logger: { warn: vi.fn(), info: vi.fn() } } as never,
+        "github-events",
+        {} as IncomingMessage,
+        {} as ServerResponse,
+        {
+          getSubscriptions: async () => [subscription({
+            eventType: "webhook.fired",
+            filter: { name: "github-events", ...scope },
+          })],
+          fireTrigger: fireTrigger as never,
+        },
+      );
+
+      expect(handled).toBe(false);
+      expect(fireTrigger).not.toHaveBeenCalled();
+    },
+  );
+});
+
+function subscription(declaration: Record<string, unknown>): FlowTriggerSubscription {
+  return {
+    id: "flow_trigger_webhook_scope",
+    subscriptionId: "flow_trigger_webhook_scope",
+    flowName: "webhook-scope",
+    flowPath: "/workspace/flows/webhook-scope/FLOW.md",
+    workspaceId: "workspace-1",
+    type: "event",
+    state: "active",
+    declaration,
+    registeredAt: 1,
+    fireCount: 0,
+    nextFireAt: null,
+  };
+}

@@ -4,16 +4,63 @@
   "sourceHash": "reference-example-not-a-real-source-hash",
   "artifact": { "command": "node", "args": ["artifact.mjs"] },
   "triggerSubscriptions": [
-    { "providerName": "email-default", "eventType": "channel.message", "filter": { "messageType": "email" } }
+    {
+      "type": "event",
+      "eventType": "channel.message",
+      "channel": "email",
+      "filter": {
+        "source": "channel",
+        "channel": "email",
+        "accountId": "default",
+        "from": ["requester@example.com"],
+        "messageType": "text"
+      }
+    }
   ],
   "callsFlows": ["sub-flow-compose-child"],
   "bindings": {},
   "smokeRuns": [
-    { "tape": [
-      { "for": "ask_flow:flowName=sub-flow-compose-child", "payload": { "ok": true, "quoteId": "QUOTE-SMOKE", "costMinor": 1700, "currency": "GBP", "etaDays": 5 } }
-    ] },
-    { "tape": [
-      { "for": "ask_flow:flowName=sub-flow-compose-child", "payload": { "ok": false, "code": "INVALID_INPUT", "reason": "route not serviceable" } }
-    ] }
+    {
+      "name": "child-quote-succeeds",
+      "trigger": {
+        "payload": {
+          "message": {
+            "channel": "email",
+            "accountId": "default",
+            "senderId": "requester@example.com",
+            "chatId": "requester@example.com",
+            "messageType": "text",
+            "text": "Quote a 5kg parcel for 200km",
+            "subject": "Shipping quote"
+          }
+        }
+      },
+      "tape": [
+        { "for": "call_agent:conversation=router:step=route", "payload": { "kind": "quote_request" } },
+        { "for": "call_agent:conversation=router:step=extract", "payload": { "weightKg": 5, "distanceKm": 200, "priority": "standard" } },
+        { "for": "ask_flow:flowName=sub-flow-compose-child", "payload": { "ok": true, "quoteId": "QUOTE-SMOKE", "costMinor": 1700, "currency": "GBP", "etaDays": 5 } }
+      ]
+    },
+    {
+      "name": "child-quote-fails",
+      "trigger": {
+        "payload": {
+          "message": {
+            "channel": "email",
+            "accountId": "default",
+            "senderId": "requester@example.com",
+            "chatId": "requester@example.com",
+            "messageType": "text",
+            "text": "Quote an unsupported route",
+            "subject": "Shipping quote"
+          }
+        }
+      },
+      "tape": [
+        { "for": "call_agent:conversation=router:step=route", "payload": { "kind": "quote_request" } },
+        { "for": "call_agent:conversation=router:step=extract", "payload": { "weightKg": 12, "distanceKm": 540, "priority": "express" } },
+        { "for": "ask_flow:flowName=sub-flow-compose-child", "payload": { "ok": false, "code": "INVALID_INPUT", "reason": "route not serviceable" } }
+      ]
+    }
   ]
 }

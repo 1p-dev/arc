@@ -1,0 +1,43 @@
+{
+  "flowName": "message-triage",
+  "flowPath": "flows/message-triage/FLOW.md",
+  "sourceHash": "reference-example-not-a-real-source-hash",
+  "artifact": { "command": "node", "args": ["artifact.mjs"] },
+  "triggerSubscriptions": [
+    {
+      "type": "event",
+      "eventType": "channel.message",
+      "channel": "email",
+      "filter": {
+        "source": "channel",
+        "channel": "email",
+        "accountId": "default",
+        "messageType": "text",
+        "from": ["notifications@example.com"]
+      }
+    }
+  ],
+  "bindings": { "credentials": [] },
+  "smokeRuns": [
+    {
+      "name": "automated-notification",
+      "trigger": {
+        "payload": {
+          "message": {
+            "channel": "email",
+            "accountId": "default",
+            "senderId": "notifications@example.com",
+            "chatId": "notifications@example.com",
+            "messageType": "text",
+            "messageId": "<smoke-notification@example.com>",
+            "subject": "Build update",
+            "text": "Build 42 completed successfully."
+          }
+        }
+      },
+      "tape": [
+        { "for": "call_agent:conversation=triage:step=classify", "payload": { "kind": "ordinary", "summary": "Build 42 completed successfully" } }
+      ]
+    }
+  ]
+}

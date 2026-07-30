@@ -109,6 +109,7 @@ export interface AskHumanOptions {
   target: AskHumanTarget;
   goal: string;
   schema?: Record<string, unknown>;
+  ownerStep?: string;
   mediator?: "mediator" | { agent: string };
   /** "inject": ask a driving AGENT session by injecting the question into its
    *  transcript (no channel). The reply arrives via flow_step/flow_response

@@ -30,6 +30,10 @@ import {
 } from "./webhook.js";
 import { fireCompiledTrigger, getAllFlowTriggerSubscriptions } from "../flowTriggerRuntime.js";
 import type { FlowTriggerSubscription } from "../flowTriggerRegistry.js";
+import {
+  genericWebhookSubscriptionCanDispatch,
+  webhookSubscriptionName,
+} from "../flowWebhookScope.js";
 import { fireConsumer } from "./subscriptionConsumers.js";
 import { listSubscriptions, recordSubscriptionFire, type SubscriptionRow } from "./subscriptions.js";
 
@@ -227,20 +231,25 @@ async function deliverFiredEvent(
 // The v3 trigger lifecycle owns the row (registered on flow.build,
 // removed on next build / flow delete). Fires via fireCompiledTrigger.
 
-async function tryFireTriggerSubscription(
+type FlowTriggerIngressDependencies = {
+  getSubscriptions?: typeof getAllFlowTriggerSubscriptions;
+  fireTrigger?: typeof fireCompiledTrigger;
+  verifyHmac?: typeof verifyHmacIfConfigured;
+};
+
+export async function tryFireTriggerSubscription(
   api: OpenClawPluginApi,
   name: string,
   req: IncomingMessage,
   res: ServerResponse,
+  dependencies: FlowTriggerIngressDependencies = {},
 ): Promise<boolean> {
   let subscriptions: FlowTriggerSubscription[];
   try {
-    subscriptions = (await getAllFlowTriggerSubscriptions()).filter(
-      (s) =>
-        s.state === "active" &&
-        s.type === "event" &&
-        s.declaration.eventType === "webhook.fired" &&
-        webhookSubscriptionName(s) === name,
+    const listed = await (dependencies.getSubscriptions ?? getAllFlowTriggerSubscriptions)();
+    subscriptions = listed.filter(
+      (subscription) => subscription.state === "active"
+        && genericWebhookSubscriptionCanDispatch(subscription, name),
     );
   } catch (err) {
     api.logger?.warn?.(
@@ -277,12 +286,12 @@ async function tryFireTriggerSubscription(
   let firedCount = 0;
   let firstAuthFailure: { reason: string; subscriptionId: string } | null = null;
   for (const sub of subscriptions) {
-    const verify = await verifyHmacIfConfigured(sub, body, headers);
+    const verify = await (dependencies.verifyHmac ?? verifyHmacIfConfigured)(sub, body, headers);
     if (!verify.ok) {
       if (!firstAuthFailure) firstAuthFailure = { reason: verify.reason, subscriptionId: sub.id };
       continue;
     }
-    const outcome = await fireCompiledTrigger(api, sub, {
+    const outcome = await (dependencies.fireTrigger ?? fireCompiledTrigger)(api, sub, {
       reason: "webhook_received",
       payload: {
         webhook: {
@@ -296,8 +305,12 @@ async function tryFireTriggerSubscription(
       },
       trigger: { kind: "webhook", name },
     });
-    if (outcome.ok) firedCount += 1;
-    else api.logger?.warn?.(
+    if (outcome.ok) {
+      firedCount += 1;
+      api.logger?.info?.(
+        `[flowdown] natural_ingress reason=webhook_received webhook=${encodeURIComponent(name)} subscription=${encodeURIComponent(sub.id)} run=${encodeURIComponent(outcome.runId ?? "?")}`,
+      );
+    } else api.logger?.warn?.(
       `[runtime webhook] fire failed for ${sub.flowName}: ${outcome.error}`,
     );
   }
@@ -312,14 +325,6 @@ async function tryFireTriggerSubscription(
   }
   sendJson(res, 200, { ok: true, name, fired: firedCount });
   return true;
-}
-
-function webhookSubscriptionName(sub: FlowTriggerSubscription): string | null {
-  const decl = sub.declaration ?? {};
-  const filter = isPlainObject(decl.filter) ? decl.filter : null;
-  const fromFilter = typeof filter?.name === "string" ? filter.name : null;
-  const fromDecl = typeof decl.name === "string" ? decl.name : null;
-  return fromFilter ?? fromDecl;
 }
 
 type ResolveWebhookSigningSecret = (

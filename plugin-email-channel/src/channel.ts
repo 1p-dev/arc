@@ -24,6 +24,18 @@ import type { AcceptedEmailDispatcher } from "./host-wiring.js";
 import type { EmailChannelConfig, ResolvedEmailAccount } from "./types.js";
 import { hasEmailRuntime } from "./runtime.js";
 import { emailOutbound } from "./outbound-adapter.js";
+import { canonicaliseSenders, checkAllowList } from "./security/sender-canonical.js";
+
+type EmailIngressExpectation = { senderIds: string[] };
+type EmailAdmissionResult = {
+  decision: "allow" | "deny" | "unknown";
+  checks: Array<{
+    code: string;
+    status: "pass" | "block" | "unknown";
+    message: string;
+    evidence?: Record<string, string | number | boolean | null>;
+  }>;
+};
 
 async function waitForRuntime(timeoutMs: number): Promise<void> {
   const deadline = Date.now() + timeoutMs;
@@ -42,6 +54,52 @@ function readEmailConfig(cfg: unknown): EmailChannelConfig {
   // both live config and already-parsed objects.
   return parseEmailChannelConfig(raw);
 }
+
+// Keep this as a named structural adapter while the standalone package's
+// installed SDK version predates assessInbound. The live EasyClaw SDK checks
+// the same shape when the channel is registered.
+const emailSecurity = {
+  collectWarnings: () => [],
+  assessInbound(
+    { account }: { account: ResolvedEmailAccount },
+    expectation: EmailIngressExpectation,
+  ): EmailAdmissionResult {
+    const senders = canonicaliseSenders({
+      from: expectation.senderIds.map((address) => ({ address, name: null })),
+    });
+    const allowFrom = account.filters.allowFrom;
+    const outcome = checkAllowList(senders, allowFrom);
+    const evidence = {
+      senderCount: senders.all.length,
+      allowlistEntryCount: allowFrom.length,
+      allowlistConfigured: allowFrom.length > 0,
+    };
+    if (outcome.outcome === "accept") {
+      return {
+        decision: "allow",
+        checks: [
+          {
+            code: "email_sender_allowed",
+            status: "pass",
+            message: "Every expected sender is admitted by the email account allowlist.",
+            evidence,
+          },
+        ],
+      };
+    }
+    return {
+      decision: "deny",
+      checks: [
+        {
+          code: "email_sender_disallowed",
+          status: "block",
+          message: "At least one expected sender is rejected by the email account allowlist.",
+          evidence,
+        },
+      ],
+    };
+  },
+};
 
 /**
  * Host-supplied binding. Production gateways inject the operator-inbox
@@ -154,9 +212,13 @@ export async function bootstrapEmailChannelFromApi(api: {
   try {
     const parsed = readEmailConfig(api.config);
     const accountIds = Object.keys(parsed.accounts);
-    console.log(`[email-channel] bootstrap: found ${accountIds.length} account(s): ${accountIds.join(",")}`);
+    console.log(
+      `[email-channel] bootstrap: found ${accountIds.length} account(s): ${accountIds.join(",")}`,
+    );
     if (accountIds.length === 0) {
-      console.log("[email-channel] bootstrap: no accounts configured at boot; waiting for config reload");
+      console.log(
+        "[email-channel] bootstrap: no accounts configured at boot; waiting for config reload",
+      );
       // Allow retry if someone later patches config in this process.
       g.bootstrapDone = false;
       return;
@@ -167,7 +229,9 @@ export async function bootstrapEmailChannelFromApi(api: {
         await rt.startAccount(accountId);
         console.log(`[email-channel] account=${accountId} started at boot`);
       } catch (err) {
-        console.warn(`[email-channel] account=${accountId} boot start failed: ${(err as Error).message}`);
+        console.warn(
+          `[email-channel] account=${accountId} boot start failed: ${(err as Error).message}`,
+        );
       }
     }
     console.log(`[email-channel] bootstrap complete with ${accountIds.length} account(s)`);
@@ -256,6 +320,7 @@ export const emailChannelPlugin = {
       return parsed.accounts[id]?.filters.allowFrom;
     },
   },
+  security: emailSecurity,
   status: {
     buildAccountSnapshot({ account }: { account: ResolvedEmailAccount }) {
       const live = emailGlobals().runtimeSingleton?.getAccountStatus(account.accountId);
@@ -278,12 +343,14 @@ export const emailChannelPlugin = {
     collectStatusIssues(accounts) {
       return accounts.flatMap((account) =>
         account.lastError
-          ? [{
-              channel: CHANNEL_ID,
-              accountId: account.accountId,
-              kind: "runtime" as const,
-              message: account.lastError,
-            }]
+          ? [
+              {
+                channel: CHANNEL_ID,
+                accountId: account.accountId,
+                kind: "runtime" as const,
+                message: account.lastError,
+              },
+            ]
           : [],
       );
     },
@@ -326,7 +393,9 @@ export const emailChannelPlugin = {
         await rt.startAccount(accountId);
         console.log(`[email-channel] account=${accountId} started`);
       } catch (err) {
-        console.warn(`[email-channel] account=${accountId} start failed: ${(err as Error).message}`);
+        console.warn(
+          `[email-channel] account=${accountId} start failed: ${(err as Error).message}`,
+        );
       }
     },
     async onAccountRemoved({

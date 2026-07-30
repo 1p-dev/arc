@@ -12,7 +12,7 @@
 // Separation of concerns (same as approval-request):
 //   artifact.mjs        orchestration: wake-loop, dispatch, primitive wiring
 //   business-logic.mjs  PURE domain rules (validate, decide-winner, shape)
-//   race.mjs            the ONE place that talks to raw rt.ask* + any_of wait
+//   flowdown-runtime/race owns ask firing, persistence + any_of wait
 //                       (test-mode guarded, like approval-request's API client)
 //   scenarios.test.mjs  behavioural contract (runs in flow_build gate)
 //   business-logic.test.mjs  unit tests for the pure rules
@@ -20,7 +20,7 @@
 // Patterns shown:
 //   - normaliseInbound       read the trigger, address bits only
 //   - AgentConversation      FIRST move: classify intent via the LLM
-//   - fireRace + awaitRace    fire two asks, suspend on any_of(correlations)
+//   - fireRaceAndSuspend      fire two asks, persist, suspend on any_of
 //   - decideWinner           resume: read resume event's correlationId
 //   - useState               persist the incident + both correlation ids
 //   - 2-way wake dispatch    trigger / ask.completed (the winning racer)
@@ -198,6 +198,7 @@ async function handleInbound(rt, config, store, debug) {
   // winner is decided in handleRaceResolved via resolveRaceWinner.
   await fireRaceAndSuspend(rt, {
     ref: incident.ref,
+    step: "triage",
     schema: TRIAGE_SCHEMA,
     skills: config.skills,
     human: {
@@ -206,7 +207,12 @@ async function handleInbound(rt, config, store, debug) {
       subject: fill(config.triageSubjectTemplate, { summary: incident.summary, ref: incident.ref }),
       timeoutMs: config.operatorTimeoutMs,
     },
-    agent: { agentId: config.triageAgentId, prompt: triageGoal, timeoutMs: config.agentTimeoutMs },
+    agent: {
+      agentId: config.triageAgentId,
+      conversationId: "race",
+      prompt: triageGoal,
+      timeoutMs: config.agentTimeoutMs,
+    },
   });
   return { routeKind: "racing" };
 }

@@ -55,6 +55,7 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "doctor.memory.status",
     "logs.tail",
     "channels.status",
+    "channels.ingress.check",
     "status",
     "usage.status",
     "usage.clients",

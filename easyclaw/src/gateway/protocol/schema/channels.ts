@@ -123,6 +123,42 @@ export const ChannelsStatusParamsSchema = Type.Object(
   { additionalProperties: false },
 );
 
+export const ChannelsIngressCheckParamsSchema = Type.Object(
+  {
+    channel: NonEmptyString,
+    accountId: NonEmptyString,
+    senderIds: Type.Array(NonEmptyString, { minItems: 1, maxItems: 100 }),
+    conversationId: Type.Optional(Type.String()),
+    messageType: Type.Optional(Type.String()),
+  },
+  { additionalProperties: false },
+);
+
+const ChannelIngressAdmissionCheckSchema = Type.Object(
+  {
+    code: NonEmptyString,
+    status: Type.Union([Type.Literal("pass"), Type.Literal("block"), Type.Literal("unknown")]),
+    message: NonEmptyString,
+    evidence: Type.Optional(
+      Type.Record(
+        Type.String(),
+        Type.Union([Type.String(), Type.Number(), Type.Boolean(), Type.Null()]),
+      ),
+    ),
+  },
+  { additionalProperties: false },
+);
+
+export const ChannelsIngressCheckResultSchema = Type.Object(
+  {
+    channel: NonEmptyString,
+    accountId: NonEmptyString,
+    decision: Type.Union([Type.Literal("allow"), Type.Literal("deny"), Type.Literal("unknown")]),
+    checks: Type.Array(ChannelIngressAdmissionCheckSchema),
+  },
+  { additionalProperties: false },
+);
+
 // Channel docking: channels.status is intentionally schema-light so new
 // channels can ship without protocol updates.
 export const ChannelAccountSnapshotSchema = Type.Object(
