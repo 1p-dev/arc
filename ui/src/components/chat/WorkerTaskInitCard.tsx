@@ -1,6 +1,5 @@
 /* eslint-disable react-refresh/only-export-components */
 import { ClipboardList } from "lucide-react";
-import { useNavigate } from "react-router-dom";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { WorkerTaskCard } from "@/components/chat/WorkerTaskCard";
@@ -11,7 +10,6 @@ const REACT_MARKDOWN_PLUGINS = [remarkGfm];
 
 interface WorkerTaskInitCardProps {
   taskId: string;
-  jobId: string;
   brief: string;
 }
 
@@ -19,8 +17,7 @@ interface WorkerTaskInitCardProps {
  * Renders the synthetic boot message that `task_spawn_worker` injects at
  * the head of a worker session. The raw message is a marker line +
  * "IMPORTANT FIRST STEP" boilerplate + the actual brief; this card hides
- * the boilerplate and surfaces the brief plus a deep-link to the task
- * inside the Team tab.
+ * the boilerplate and surfaces the brief.
  *
  * The plugin emits a user-role message of the form:
  *   `[[oc:worker-task-init]] {"taskId":"...","jobId":"..."}
@@ -32,8 +29,7 @@ interface WorkerTaskInitCardProps {
  *
  * which `UserMessage` detects and replaces with this card.
  */
-export function WorkerTaskInitCard({ taskId, jobId, brief }: WorkerTaskInitCardProps) {
-  const navigate = useNavigate();
+export function WorkerTaskInitCard({ taskId, brief }: WorkerTaskInitCardProps) {
   const shortTask = taskId.slice(0, 8);
   const summary = brief
     .split(/\r?\n/)
@@ -49,11 +45,6 @@ export function WorkerTaskInitCard({ taskId, jobId, brief }: WorkerTaskInitCardP
       tone="info"
       reference={shortTask}
       summary={summary}
-      action={{
-        label: "Open task",
-        title: "Open this task in the Team tab",
-        onClick: () => navigate(`/jobs/${jobId}/team/${encodeURIComponent(taskId)}`),
-      }}
     >
       {brief.trim().length > 0 && (
         <div

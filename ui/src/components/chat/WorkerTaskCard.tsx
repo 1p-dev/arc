@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { ChevronRight, ExternalLink, type LucideIcon } from "lucide-react";
+import { ChevronRight, type LucideIcon } from "lucide-react";
 import {
   Collapsible,
   CollapsibleContent,
@@ -8,12 +8,6 @@ import {
 
 type WorkerTaskCardTone = "info" | "warning" | "danger";
 
-interface WorkerTaskCardAction {
-  label: string;
-  title: string;
-  onClick: () => void;
-}
-
 interface WorkerTaskCardProps {
   title: string;
   toggleLabel: string;
@@ -21,25 +15,21 @@ interface WorkerTaskCardProps {
   tone: WorkerTaskCardTone;
   reference?: string;
   summary?: string;
-  action?: WorkerTaskCardAction;
   children?: ReactNode;
 }
 
-const TONE_CLASSES: Record<WorkerTaskCardTone, { badge: string; icon: string; action: string }> = {
+const TONE_CLASSES: Record<WorkerTaskCardTone, { badge: string; icon: string }> = {
   info: {
     badge: "bg-info/15",
     icon: "text-info",
-    action: "text-info hover:text-info/80",
   },
   warning: {
     badge: "bg-[hsl(var(--status-warn)/0.15)]",
     icon: "text-[hsl(var(--status-warn))]",
-    action: "text-[hsl(var(--status-warn))] hover:opacity-80",
   },
   danger: {
     badge: "bg-destructive/15",
     icon: "text-destructive",
-    action: "text-destructive hover:opacity-80",
   },
 };
 
@@ -51,7 +41,6 @@ export function WorkerTaskCard({
   tone,
   reference,
   summary,
-  action,
   children,
 }: WorkerTaskCardProps) {
   const styles = TONE_CLASSES[tone];
@@ -94,17 +83,6 @@ export function WorkerTaskCard({
             <div className="flex min-h-11 min-w-0 flex-1 items-center gap-2 px-3">
               {header}
             </div>
-          )}
-          {action && (
-            <button
-              type="button"
-              onClick={action.onClick}
-              className={`inline-flex min-h-11 shrink-0 items-center gap-1 px-3 text-[11px] underline ${styles.action}`}
-              title={action.title}
-            >
-              <ExternalLink className="h-3 w-3" />
-              {action.label}
-            </button>
           )}
         </div>
         {hasDetails && <CollapsibleContent>{children}</CollapsibleContent>}

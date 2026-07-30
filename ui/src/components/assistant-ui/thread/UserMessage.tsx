@@ -138,7 +138,6 @@ export const UserMessage = memo(function UserMessage() {
       <MessagePrimitive.Root>
         <WorkerTaskInitCard
           taskId={workerInit.taskId}
-          jobId={workerInit.jobId}
           brief={workerInit.brief}
         />
       </MessagePrimitive.Root>

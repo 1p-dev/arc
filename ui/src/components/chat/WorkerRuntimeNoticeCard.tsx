@@ -1,6 +1,5 @@
 /* eslint-disable react-refresh/only-export-components */
 import { Ban, RotateCcw } from "lucide-react";
-import { useNavigate } from "react-router-dom";
 import { WorkerTaskCard } from "@/components/chat/WorkerTaskCard";
 
 const FOLLOW_UP_MARKER = "[[oc:silent-exit-reminder]]";
@@ -39,8 +38,6 @@ export function parseWorkerRuntimeNotice(text: string): ParsedWorkerRuntimeNotic
 }
 
 export function WorkerRuntimeNoticeCard({ notice }: { notice: ParsedWorkerRuntimeNotice }) {
-  const navigate = useNavigate();
-
   if (notice.kind === "follow-up") {
     return (
       <WorkerTaskCard
@@ -50,11 +47,6 @@ export function WorkerRuntimeNoticeCard({ notice }: { notice: ParsedWorkerRuntim
         tone="warning"
         reference={notice.taskId.slice(0, 8)}
         summary="Worker was prompted to close the task"
-        action={{
-          label: "Open task",
-          title: "Open this task in the Team tab",
-          onClick: () => navigate(`/jobs/${notice.jobId}/team/${encodeURIComponent(notice.taskId)}`),
-        }}
       >
         <p className="px-3 py-2 text-sm text-muted-foreground">
           The worker stopped without completing or failing the task. The runtime asked it to continue and close the task.

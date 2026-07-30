@@ -129,6 +129,7 @@ describe("internal runtime message widgets", () => {
 
     expect(screen.queryByText(/\[\[oc:worker-task-init\]\]/)).not.toBeInTheDocument();
     expect(screen.getByText("Task assigned")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Open task" })).not.toBeInTheDocument();
     expect(screen.queryByText("Save it as haiku-2.md.")).not.toBeInTheDocument();
 
     const toggle = screen.getByRole("button", { name: "Toggle task brief" });
@@ -240,6 +241,7 @@ describe("internal runtime message widgets", () => {
     expect(screen.getByText(label)).toBeInTheDocument();
     const toggle = screen.getByRole("button", { name: toggleName });
     expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByRole("button", { name: "Open task" })).not.toBeInTheDocument();
   });
 
   it("shows tools_load as a standard activity detail instead of raw JSON", () => {
