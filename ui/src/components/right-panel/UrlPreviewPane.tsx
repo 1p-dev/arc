@@ -335,7 +335,6 @@ export default function UrlPreviewPane({
       }
       if (text === null) return;
       postClipboardMessage({ action: "paste", text });
-      showClipboardNotice("Pasted");
     } catch (error) {
       showClipboardNotice(error instanceof Error ? error.message : "Paste failed");
     } finally {
@@ -738,7 +737,7 @@ export default function UrlPreviewPane({
                 type="button"
                 onClick={() => void handleHandBack()}
                 disabled={handingBack}
-                className="inline-flex h-8 cursor-pointer items-center justify-center gap-1.5 rounded-lg px-3 text-xs font-medium text-white/85 transition-colors hover:bg-white/10 hover:text-white disabled:cursor-wait disabled:opacity-60"
+                className="inline-flex h-8 cursor-pointer items-center justify-center gap-1.5 rounded-lg bg-red-600 px-3 text-xs font-medium text-white transition-colors hover:bg-red-500 disabled:cursor-wait disabled:opacity-60"
                 title={handBackError ?? "Tell the agent this browser step is done"}
                 aria-label="Tell agent browser step is done"
               >

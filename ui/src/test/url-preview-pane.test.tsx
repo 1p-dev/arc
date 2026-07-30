@@ -105,8 +105,13 @@ describe("UrlPreviewPane", () => {
       />,
     );
 
+    const handBackButton = screen.getByRole("button", {
+      name: "Tell agent browser step is done",
+    });
+    expect(handBackButton).toHaveClass("bg-red-600");
+
     await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Tell agent browser step is done" }));
+      fireEvent.click(handBackButton);
       await Promise.resolve();
     });
 
@@ -346,6 +351,18 @@ describe("UrlPreviewPane", () => {
       },
       "https://gateway.example",
     );
+    expect(screen.queryByText("Pasted")).not.toBeInTheDocument();
+
+    const pastedEvent = new MessageEvent("message", {
+      data: {
+        channel: "easy.browser.clipboard.v1",
+        action: "pasted",
+      },
+      origin: "https://gateway.example",
+    });
+    Object.defineProperty(pastedEvent, "source", { value: frame.contentWindow });
+    act(() => window.dispatchEvent(pastedEvent));
+
     expect(screen.getByText("Pasted")).toBeInTheDocument();
   });
 

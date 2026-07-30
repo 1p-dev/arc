@@ -681,7 +681,12 @@ describe("human browser login", () => {
       expect(bridgeSource).toContain('window.addEventListener(\n  "keydown"');
       expect(bridgeSource).toContain("navigator.clipboard.readText()");
       expect(bridgeSource).toContain("navigator.clipboard.writeText(text)");
-      expect(bridgeSource).toContain('sendRemoteControlShortcut(UI.rfb, 0x0076, "KeyV")');
+      expect(bridgeSource).toContain('sendRemoteControlShortcut(rfb, 0x0063, "KeyC")');
+      expect(bridgeSource).toContain('sendRemoteControlShortcut(rfb, 0x0076, "KeyV")');
+      expect(bridgeSource).toContain("copyRequestedRemoteText(event.detail.text)");
+      expect(bridgeSource).not.toContain(
+        "void copyRemoteTextToSystemClipboard(event.detail.text)",
+      );
       expect(bridgeSource).toContain('const DOWNLOAD_STATUS_URL = new URL("status"');
       expect(bridgeSource).toContain('tray.id = "easy_browser_downloads"');
       expect(bridgeSource).toContain("void pollDownloads()");

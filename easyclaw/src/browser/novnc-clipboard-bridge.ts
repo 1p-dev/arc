@@ -10,11 +10,15 @@ const CHANNEL = "easy.browser.clipboard.v1";
 const ALLOW_INPUT = __EASY_ALLOW_INPUT__;
 const DOWNLOAD_STATUS_URL = new URL("status", window.location.href).toString();
 const DOWNLOAD_POLL_MS = 2000;
+const REMOTE_CLIPBOARD_SETTLE_MS = 75;
+const REMOTE_COPY_FALLBACK_MS = 300;
 const handledDownloads = new Set();
 let attachedRfb = null;
 let pendingPaste = null;
 let observerResizeSignature = null;
 let downloadPollTimer = null;
+let localCopyRequested = false;
+let localCopyTimer = null;
 
 function send(action, detail = {}) {
   window.parent.postMessage({ channel: CHANNEL, action, ...detail }, "*");
@@ -160,6 +164,15 @@ function sendRemoteControlShortcut(rfb, keysym, code) {
   rfb.sendKey(0xffe3, "ControlLeft", false);
 }
 
+async function pasteIntoRemoteBrowser(rfb, text) {
+  updateRemoteClipboard(rfb, text);
+  await new Promise((resolve) => window.setTimeout(resolve, REMOTE_CLIPBOARD_SETTLE_MS));
+  if (!UI.connected || UI.rfb !== rfb || rfb.viewOnly) {
+    throw new Error("The remote browser is not ready for input");
+  }
+  sendRemoteControlShortcut(rfb, 0x0076, "KeyV");
+}
+
 async function copyRemoteTextToSystemClipboard(text) {
   if (!ALLOW_INPUT || !text || typeof navigator.clipboard?.writeText !== "function") return;
   try {
@@ -169,6 +182,31 @@ async function copyRemoteTextToSystemClipboard(text) {
     // The wide-preview Copy button remains available when browser permissions
     // block automatic clipboard writes.
   }
+}
+
+function clearLocalCopyRequest() {
+  localCopyRequested = false;
+  if (localCopyTimer !== null) {
+    window.clearTimeout(localCopyTimer);
+    localCopyTimer = null;
+  }
+}
+
+function copyRequestedRemoteText(text) {
+  if (!localCopyRequested) return;
+  clearLocalCopyRequest();
+  void copyRemoteTextToSystemClipboard(text);
+}
+
+function expectRemoteCopy() {
+  clearLocalCopyRequest();
+  localCopyRequested = true;
+  localCopyTimer = window.setTimeout(() => {
+    localCopyTimer = null;
+    if (!localCopyRequested) return;
+    localCopyRequested = false;
+    void copyRemoteTextToSystemClipboard(clipboardText());
+  }, REMOTE_COPY_FALLBACK_MS);
 }
 
 function resizeObserverSession(rfb) {
@@ -210,7 +248,7 @@ function attachClipboard() {
     attachedRfb = rfb;
     rfb.addEventListener("clipboard", (event) => {
       send("remote-text", { text: event.detail.text });
-      void copyRemoteTextToSystemClipboard(event.detail.text);
+      copyRequestedRemoteText(event.detail.text);
     });
     send("remote-text", { text: clipboardText() });
   }
@@ -218,8 +256,10 @@ function attachClipboard() {
   if (UI.connected && pendingPaste !== null) {
     const text = pendingPaste;
     pendingPaste = null;
-    updateRemoteClipboard(rfb, text);
-    send("pasted");
+    void pasteIntoRemoteBrowser(rfb, text).then(
+      () => send("pasted"),
+      () => send("paste-unavailable"),
+    );
   }
 }
 
@@ -229,7 +269,6 @@ window.addEventListener(
     if (
       !ALLOW_INPUT ||
       event.repeat ||
-      event.code !== "KeyV" ||
       (!event.ctrlKey && !event.metaKey) ||
       !UI.connected ||
       !UI.rfb ||
@@ -237,6 +276,15 @@ window.addEventListener(
     ) {
       return;
     }
+    const rfb = UI.rfb;
+    if (event.code === "KeyC") {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      expectRemoteCopy();
+      sendRemoteControlShortcut(rfb, 0x0063, "KeyC");
+      return;
+    }
+    if (event.code !== "KeyV") return;
     event.preventDefault();
     event.stopImmediatePropagation();
     void (async () => {
@@ -245,8 +293,7 @@ window.addEventListener(
           throw new Error("Clipboard read is unavailable");
         }
         const text = await navigator.clipboard.readText();
-        updateRemoteClipboard(UI.rfb, text);
-        sendRemoteControlShortcut(UI.rfb, 0x0076, "KeyV");
+        await pasteIntoRemoteBrowser(rfb, text);
         send("pasted");
       } catch {
         send("paste-unavailable");
@@ -281,6 +328,7 @@ window.addEventListener(
   () => {
     window.clearInterval(attachTimer);
     if (downloadPollTimer !== null) window.clearTimeout(downloadPollTimer);
+    clearLocalCopyRequest();
   },
   { once: true },
 );
