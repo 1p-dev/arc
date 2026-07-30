@@ -303,6 +303,15 @@ export function getTotalQueueSize() {
   return total;
 }
 
+/** Returns queued-but-not-started tasks across every lane. */
+export function getTotalQueuedTaskCount(): number {
+  let total = 0;
+  for (const state of queueState.lanes.values()) {
+    total += state.queue.length;
+  }
+  return total;
+}
+
 export function clearCommandLane(lane: string = CommandLane.Main) {
   const cleaned = normalizeLane(lane);
   const state = queueState.lanes.get(cleaned);

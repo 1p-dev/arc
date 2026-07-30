@@ -437,9 +437,10 @@ export default function SystemResources() {
             />
             <Metric
               label="Commands"
-              value={`${snapshot.activity.activeTasks}/${snapshot.activity.queuedTasks}`}
+              value={`${snapshot.activity.activeTasks} active`}
+              sub={`${snapshot.activity.queuedTasks} queued`}
               href="/manage/active-agents/by-project"
-              ariaLabel="Open active commands"
+              ariaLabel={`Open commands: ${snapshot.activity.activeTasks} active, ${snapshot.activity.queuedTasks} queued`}
             />
             <Metric
               label="Scope"

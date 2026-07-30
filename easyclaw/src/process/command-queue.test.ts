@@ -27,6 +27,7 @@ let GatewayDrainingError: CommandQueueModule["GatewayDrainingError"];
 let getActiveTaskCount: CommandQueueModule["getActiveTaskCount"];
 let getQueuedCommandCount: CommandQueueModule["getQueuedCommandCount"];
 let getQueueSize: CommandQueueModule["getQueueSize"];
+let getTotalQueuedTaskCount: CommandQueueModule["getTotalQueuedTaskCount"];
 let markGatewayDraining: CommandQueueModule["markGatewayDraining"];
 let resetAllLanes: CommandQueueModule["resetAllLanes"];
 let setCommandLaneConcurrency: CommandQueueModule["setCommandLaneConcurrency"];
@@ -66,6 +67,7 @@ describe("command queue", () => {
       getActiveTaskCount,
       getQueuedCommandCount,
       getQueueSize,
+      getTotalQueuedTaskCount,
       markGatewayDraining,
       resetAllLanes,
       setCommandLaneConcurrency,
@@ -170,17 +172,20 @@ describe("command queue", () => {
     expect(getActiveTaskCount()).toBe(1);
     expect(getQueueSize()).toBe(1);
     expect(getQueuedCommandCount()).toBe(0);
+    expect(getTotalQueuedTaskCount()).toBe(0);
 
     const second = enqueueCommand(async () => "second");
 
     expect(getQueueSize()).toBe(2);
     expect(getQueuedCommandCount()).toBe(1);
+    expect(getTotalQueuedTaskCount()).toBe(1);
 
     release();
     await expect(first).resolves.toBe("first");
     await expect(second).resolves.toBe("second");
     expect(getQueueSize()).toBe(0);
     expect(getQueuedCommandCount()).toBe(0);
+    expect(getTotalQueuedTaskCount()).toBe(0);
   });
 
   it("waitForActiveTasks resolves immediately when no tasks are active", async () => {

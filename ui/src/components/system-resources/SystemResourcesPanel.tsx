@@ -166,7 +166,7 @@ export function SystemResourcesPanel({
             className="flex items-center gap-1 tabular-nums text-foreground"
             title={`${activity.activeTasks} active, ${activity.queuedTasks} queued`}
           >
-            {activity.activeTasks}/{activity.queuedTasks}
+            {activity.activeTasks} active · {activity.queuedTasks} queued
             <ChevronRight className="h-3.5 w-3.5 text-muted-foreground transition-transform group-hover:translate-x-0.5" />
           </span>
         </button>

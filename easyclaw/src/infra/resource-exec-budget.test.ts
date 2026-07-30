@@ -117,6 +117,37 @@ describe("exec memory admission", () => {
     expect(exhausted.allowed).toBe(false);
   });
 
+  it("admits an explicitly capped lightweight command below the standard floor", () => {
+    const workingSetBytes = 2.7 * GIB;
+    const standard = decide({
+      containerLimitBytes: 4 * GIB,
+      containerWorkingSetBytes: workingSetBytes,
+    });
+    expect(standard.allowed).toBe(false);
+    expect(!standard.allowed && standard.minimumBytes).toBe(384 * MIB);
+
+    const lightweight = decide({
+      containerLimitBytes: 4 * GIB,
+      containerWorkingSetBytes: workingSetBytes,
+      requestedMemoryMiB: 128,
+    });
+    expect(lightweight.allowed && lightweight.budget).toMatchObject({
+      memoryLimitBytes: 128 * MIB,
+      nodeHeapMiB: 128,
+    });
+  });
+
+  it("keeps the platform reserve authoritative for lightweight commands", () => {
+    const admission = decide({
+      containerLimitBytes: 4 * GIB,
+      containerWorkingSetBytes: 3 * GIB,
+      requestedMemoryMiB: 128,
+    });
+    expect(admission.allowed).toBe(false);
+    expect(!admission.allowed && admission.constraint).toBe("measured-memory");
+    expect(!admission.allowed && admission.minimumBytes).toBe(128 * MIB);
+  });
+
   it("reserves 25% or 1 GiB for Easy and never inflates unsafe headroom to the floor", () => {
     const exactFloor = decide({ containerWorkingSetBytes: 4 * GIB });
     expect(exactFloor.allowed && exactFloor.budget?.memoryLimitBytes).toBe(512 * MIB);

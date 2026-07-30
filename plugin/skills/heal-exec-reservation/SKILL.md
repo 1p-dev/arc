@@ -20,10 +20,12 @@ Restore exec capacity without discarding useful work or editing memory accountin
 - `process` lists the background exec sessions owned by this chat. Its list also recovers active supervisor-managed commands whose friendly session handle was lost.
 - `process kill` terminates the complete managed process tree and succeeds only after the supervisor confirms exit.
 - `process remove` also deletes the session record, but only after termination is confirmed. Prefer `kill` when the record is still useful for diagnosis.
+- A refreshed status with zero reservations is real memory pressure, not reservation cleanup. Preserve running work. If one genuinely small status or read-only shell command is still needed, call `exec` with `memoryClass: "lightweight"`; Easy hard-caps its complete process tree at 128 MiB while keeping the platform reserve unchanged.
 
 ## Recovery flow
 
 1. Call `oc_resource_status` with `refresh: true`. Separate real memory pressure from admission blocked mainly by protected exec reservations.
+   If reservations are already zero, stop this recovery flow. Use the resource-pressure guidance instead of killing work to manufacture exec headroom.
 2. Call `process` with `action: "list"`. Match the reservation to an exact session by ownership, command and start time. Age alone does not make a command stale.
 3. Preserve legitimate work. If a command is still useful, inspect it with `process log` or `process poll`; do not start another exec merely to check it.
 4. For an abandoned or explicitly unwanted command, call `process kill` with that one session ID. Use `process remove` only when its record should also disappear.

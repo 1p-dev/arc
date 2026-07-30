@@ -5,7 +5,10 @@ import { Type } from "@sinclair/typebox";
 import { type ExecHost } from "../infra/exec-approvals.js";
 import { isDangerousHostEnvVarName } from "../infra/host-env-security.js";
 import { findPathKey, mergePathPrepend } from "../infra/path-prepend.js";
-import type { ExecMemoryBudget } from "../infra/resource-exec-budget.js";
+import {
+  DEFAULT_EXEC_LIGHTWEIGHT_MEMORY_MIB,
+  type ExecMemoryBudget,
+} from "../infra/resource-exec-budget.js";
 import { extractCronJobIdFromSessionKey } from "../routing/session-key.js";
 import type { ProcessSession } from "./bash-process-registry.js";
 import type { ExecToolDetails } from "./bash-tools.exec-types.js";
@@ -170,6 +173,13 @@ export const execSchema = Type.Object({
     }),
   ),
   background: Type.Optional(Type.Boolean({ description: "Run in background immediately" })),
+  memoryClass: Type.Optional(
+    Type.Union([Type.Literal("standard"), Type.Literal("lightweight")], {
+      description:
+        `Use lightweight for small status or read-only commands. It requests a ${DEFAULT_EXEC_LIGHTWEIGHT_MEMORY_MIB} MiB hard cap so the command can start with less protected headroom; ` +
+        "the complete process tree is stopped if it exceeds that cap. Defaults to standard.",
+    }),
+  ),
   timeout: Type.Optional(
     Type.Number({
       description: "Timeout in seconds (optional, kills process on expiry)",

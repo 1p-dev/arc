@@ -366,11 +366,12 @@ export function DashboardStatusRow({ feed: automations }: { feed: AutomationsFee
             },
             {
               label: "Commands",
-              value: resourceReady
-                ? `${snapshot?.activity.activeTasks ?? 0}/${snapshot?.activity.queuedTasks ?? 0}`
-                : "–",
+              value: resourceReady ? snapshot?.activity.activeTasks ?? 0 : "–",
+              detail: resourceReady ? `${snapshot?.activity.queuedTasks ?? 0} queued` : undefined,
               href: "/manage/active-agents/by-project",
-              ariaLabel: "Open active commands",
+              ariaLabel: resourceReady
+                ? `Open commands: ${snapshot?.activity.activeTasks ?? 0} active, ${snapshot?.activity.queuedTasks ?? 0} queued`
+                : "Open commands",
             },
           ]}
         />

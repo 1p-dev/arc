@@ -4,7 +4,7 @@ import type { OpenClawConfig } from "../config/config.js";
 import { loadConfig } from "../config/config.js";
 import { resolveStateDir } from "../config/paths.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
-import { getActiveTaskCount, getTotalQueueSize } from "../process/command-queue.js";
+import { getActiveTaskCount, getTotalQueuedTaskCount } from "../process/command-queue.js";
 import { getProcessSupervisor } from "../process/supervisor/index.js";
 import type { RunRecord } from "../process/supervisor/types.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
@@ -993,7 +993,7 @@ export function startResourceMonitor(opts: {
         cpu: { percent: cpuPercent, throttledPercent, cpuLimit },
         activity: {
           activeTasks: getActiveTaskCount(),
-          queuedTasks: getTotalQueueSize(),
+          queuedTasks: getTotalQueuedTaskCount(),
         },
         topProcesses: attributeProcessesToRuns(
           reader.listProcesses(512),

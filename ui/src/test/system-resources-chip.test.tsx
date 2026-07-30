@@ -157,7 +157,7 @@ describe("SystemResourcesChip", () => {
       expect(resourceButton.className).not.toContain("alert-bell-flash");
     });
     expect(getByText("Commands")).toBeTruthy();
-    expect(getByText("2/1")).toHaveAttribute("title", "2 active, 1 queued");
+    expect(getByText("2 active · 1 queued")).toHaveAttribute("title", "2 active, 1 queued");
     expect(getByText("Agents running")).toBeTruthy();
     expect(getByText("4")).toBeTruthy();
     expect(getByText("Jobs")).toBeTruthy();

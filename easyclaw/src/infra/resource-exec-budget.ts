@@ -10,6 +10,7 @@ export const DEFAULT_EXEC_AGGREGATE_MEMORY_FRACTION = 0.5;
 export const DEFAULT_EXEC_RESERVE_FRACTION = 0.25;
 export const DEFAULT_EXEC_MIN_RESERVE_MIB = 1024;
 export const DEFAULT_EXEC_MEMORY_MIN_MIB = 384;
+export const DEFAULT_EXEC_LIGHTWEIGHT_MEMORY_MIB = 128;
 export const DEFAULT_EXEC_MEMORY_SAMPLE_MS = 500;
 export const DEFAULT_EXEC_MEMORY_ADMISSION_WAIT_MS = 10_000;
 const EXEC_NODE_HEADROOM_MIB = 256;
@@ -107,6 +108,8 @@ export interface ExecMemoryAdmissionInput {
   containerLimitBytes: number | null | undefined;
   containerWorkingSetBytes: number | null | undefined;
   activeReservedBytes: number;
+  /** Optional hard cap for a deliberately small command. */
+  requestedMemoryMiB?: number | null;
 }
 
 function finiteNumber(value: unknown, fallback: number): number {
@@ -254,11 +257,28 @@ export function resolveExecMemoryAdmission(params: ExecMemoryAdmissionInput): Ex
   const operatorCeilingBytes = resolved.maxMemoryMiB
     ? resolved.maxMemoryMiB * MIB
     : Number.POSITIVE_INFINITY;
-  const policyAvailableBytes = Math.min(perCommandBytes, aggregatePoolBytes, operatorCeilingBytes);
-  const availableBytes = Math.floor(
-    Math.min(perCommandBytes, aggregateRemainingBytes, safeHeadroomBytes, operatorCeilingBytes),
+  const requestedCeilingBytes =
+    typeof params.requestedMemoryMiB === "number" && Number.isFinite(params.requestedMemoryMiB)
+      ? Math.floor(Math.max(DEFAULT_EXEC_LIGHTWEIGHT_MEMORY_MIB, params.requestedMemoryMiB)) * MIB
+      : Number.POSITIVE_INFINITY;
+  const policyAvailableBytes = Math.min(
+    perCommandBytes,
+    aggregatePoolBytes,
+    operatorCeilingBytes,
+    requestedCeilingBytes,
   );
-  const minimumBytes = resolved.minMemoryMiB * MIB;
+  const availableBytes = Math.floor(
+    Math.min(
+      perCommandBytes,
+      aggregateRemainingBytes,
+      safeHeadroomBytes,
+      operatorCeilingBytes,
+      requestedCeilingBytes,
+    ),
+  );
+  const minimumBytes = Number.isFinite(requestedCeilingBytes)
+    ? requestedCeilingBytes
+    : resolved.minMemoryMiB * MIB;
   if (availableBytes < minimumBytes) {
     const constraint = resolveAdmissionConstraint({
       activeReservedBytes: params.activeReservedBytes,

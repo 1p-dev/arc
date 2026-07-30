@@ -14,7 +14,7 @@ disable-model-invocation: true
 
 What is on screen:
 
-- **Header strip** -- memory used against the machine's limit, CPU, the current pressure state as a pill, and gateway commands shown as `active/queued` (`1/4` means one active and four queued).
+- **Header strip** -- memory used against the machine's limit, CPU, the current pressure state as a pill, and separate counts for active and queued gateway commands.
 - **History graphs** with a range picker (1h to 30d): memory against the limit with the pressure thresholds shaded, and CPU with throttling. Vertical markers show memory-pressure changes, disk-pressure changes ("disk high" / "disk critical") and restarts. Short ranges are fine-grained; long ranges are averaged (about 10 seconds, 1 minute and 10 minutes of detail for 2 hours, 2 days and 30 days respectively).
 - **Disk** -- a usage bar for each watched mount (the worst mount carries the pressure colour) with its own pressure pill, and a breakdown of what is taking the space.
 - **Top processes** -- the programs using the most memory right now.

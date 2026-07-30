@@ -236,7 +236,7 @@ describe("DashboardStatusRow", () => {
     expect(liveCard).not.toHaveClass("hover:-translate-y-0.5");
     expect(liveCard).toHaveTextContent("4Agents");
     expect(liveCard).toHaveTextContent("1Jobs");
-    expect(liveCard).toHaveTextContent("3/2Commands");
+    expect(liveCard).toHaveTextContent("3Commands2 queued");
     expect(screen.getByRole("link", { name: "Open active agents" })).toHaveAttribute(
       "href",
       "/manage/active-agents/by-project",
@@ -245,7 +245,7 @@ describe("DashboardStatusRow", () => {
       "href",
       "/jobs/job-1",
     );
-    expect(screen.getByRole("link", { name: "Open active commands" })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: "Open commands: 3 active, 2 queued" })).toHaveAttribute(
       "href",
       "/manage/active-agents/by-project",
     );
@@ -355,7 +355,7 @@ describe("DashboardStatusRow", () => {
       "href",
       "/jobs?view=active",
     );
-    expect(screen.getByRole("link", { name: "Open active commands" })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: "Open commands: 3 active, 2 queued" })).toHaveAttribute(
       "href",
       "/manage/active-agents/by-project",
     );

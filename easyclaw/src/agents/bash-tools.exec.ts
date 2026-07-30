@@ -18,6 +18,7 @@ import { CgroupReader } from "../infra/resource-cgroup.js";
 import {
   applyExecNodeHeap,
   bindExecMemoryReservation,
+  DEFAULT_EXEC_LIGHTWEIGHT_MEMORY_MIB,
   releaseExecMemoryReservation,
   releaseExecMemoryReservationWhenSettled,
   reserveExecMemoryBudgetWithWait,
@@ -326,6 +327,7 @@ export function createExecTool(
         connectionRef?: ExecConnectionRef;
         yieldMs?: number;
         background?: boolean;
+        memoryClass?: "standard" | "lightweight";
         timeout?: number;
         pty?: boolean;
         elevated?: boolean;
@@ -928,6 +930,10 @@ export function createExecTool(
                 cfg: loadConfig(),
                 containerLimitBytes: memory?.limitBytes,
                 containerWorkingSetBytes: memory?.workingSetBytes,
+                requestedMemoryMiB:
+                  params.memoryClass === "lightweight"
+                    ? DEFAULT_EXEC_LIGHTWEIGHT_MEMORY_MIB
+                    : undefined,
               };
             },
             owner: {
