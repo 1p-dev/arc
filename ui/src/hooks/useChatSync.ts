@@ -22,6 +22,13 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { toast } from "sonner";
 import { useGateway } from "@/gateway/hooks";
 import type { GatewayClient } from "@/gateway/client";
+import {
+  CHAT_OPEN_HISTORY_LIMIT,
+  acquireSessionMessageSubscriptionLease,
+  claimEarlyChatOpen,
+  releaseSessionMessageSubscription,
+  type EarlyChatOpenClaim,
+} from "@/gateway/chatOpenCoordinator";
 import type {
   AssistantUsageAccounting,
   ChatContentBlock,
@@ -365,7 +372,7 @@ const OLDER_PAGE_SIZE = 100;
  *  The thread only renders the last INITIAL_WINDOW (50); older history is virtual-
  *  paged in on demand via chat.history.page (load-older). 175 gives a comfortable
  *  scroll buffer while keeping the exceptional reset bounded. */
-const HISTORY_FETCH_LIMIT = 175;
+const HISTORY_FETCH_LIMIT = CHAT_OPEN_HISTORY_LIMIT;
 
 /** Characters revealed per animation frame (~60fps = ~16ms per frame). */
 const CHARS_PER_FRAME = 3;
@@ -917,12 +924,16 @@ function recordsMatchOpenWatermark(
 async function fetchOpenedHistory(
   gw: GatewayClient,
   sessionKey: string,
+  earlyOpen?: EarlyChatOpenClaim | null,
 ): Promise<FetchHistoryResult> {
   const t0 = Date.now();
-  const response = await gw.request("sessions.messages.open", {
-    key: sessionKey,
-    limit: HISTORY_FETCH_LIMIT,
-  });
+  const response = await (
+    earlyOpen?.response ??
+    gw.request("sessions.messages.open", {
+      key: sessionKey,
+      limit: HISTORY_FETCH_LIMIT,
+    })
+  );
   const payload = response.payload as {
     subscribed?: unknown;
     history?: unknown;
@@ -955,7 +966,7 @@ async function fetchOpenedHistory(
 
   const result = historyResultFromPage(history as HistoryPagePayload, activity);
   if (chatDebug.enabled) {
-    const roundTripMs = Date.now() - t0;
+    const roundTripMs = earlyOpen?.requestRoundTripMs() ?? Date.now() - t0;
     let bytes = 0;
     try { bytes = JSON.stringify(response.payload).length; } catch { /* ignore */ }
     chatDebug.log("perf", "sessions.messages.open:resp", {
@@ -2259,6 +2270,7 @@ export function useChatSync(
     historyFetcher?: HistoryFetcher,
   ) => Promise<RawChatMessage[] | null>) | null>(null);
   const targetedMessageSubscriptionSupportedRef = useRef<boolean | null>(null);
+  const earlyChatOpenClaimRef = useRef<EarlyChatOpenClaim | null>(null);
   const lastPushedTranscriptSeqRef = useRef(0);
   if (transcriptSyncEpochKeyRef.current !== sessionKey) {
     transcriptSyncEpochKeyRef.current = sessionKey;
@@ -2768,7 +2780,8 @@ export function useChatSync(
 
   // Reset on-demand older pages when the session changes (they belong to the
   // previous session). The combined view falls back to serverMessages alone.
-  useEffect(() => {
+  useLayoutEffect(() => {
+    earlyChatOpenClaimRef.current = null;
     setOlderMessages([]);
     setSessionModelFallback(null);
     pushedTranscriptMessagesRef.current.clear();
@@ -3484,13 +3497,19 @@ export function useChatSync(
     // dependency of this effect.
     if (serverMessagesRef.current.length > 0) lastMsgCountRef.current = serverMessagesRef.current.length;
     const key = sessionKey;
+    const earlyOpen = earlyChatOpenClaimRef.current?.sessionKey === key
+      ? earlyChatOpenClaimRef.current
+      : null;
     let cancelled = false;
     void (async () => {
       let openedAtomically = false;
-      if (gateway.features?.methods.includes("sessions.messages.open") === true) {
+      if (
+        earlyOpen ||
+        gateway.features?.methods.includes("sessions.messages.open") === true
+      ) {
         let atomicSnapshotReceived = false;
         const openedMessages = await doFetch(async () => {
-          const result = await fetchOpenedHistory(gateway, key);
+          const result = await fetchOpenedHistory(gateway, key, earlyOpen);
           atomicSnapshotReceived = true;
           return result;
         });
@@ -3498,6 +3517,9 @@ export function useChatSync(
         openedAtomically = atomicSnapshotReceived && openedMessages !== null;
         if (openedAtomically) {
           targetedMessageSubscriptionSupportedRef.current = true;
+          if (earlyOpen?.bufferGap) {
+            await syncTranscriptDelta("early-open-buffer-gap");
+          }
         }
       }
 
@@ -4176,12 +4198,12 @@ export function useChatSync(
   // gateway. Consume every row once; the cursor delta is only a repair path for
   // dropped/gapped pushes, not a reason to replay the recent window.
   // A layout effect installs this before the passive initial-open effect can
-  // activate its server-side subscription. A message published before the open
-  // response is then merged instead of falling into a local listener gap.
+  // activate its server-side subscription. A click-time early open temporarily
+  // buffers pushes, then transfers them here after this listener is installed.
   useLayoutEffect(() => {
     if (!sessionKey) return;
 
-    const unsub = gateway.on("session.message", (raw: unknown) => {
+    const handleSessionMessage = (raw: unknown) => {
       const receivedAtMs = Date.now();
       const event = raw as {
         sessionKey?: unknown;
@@ -4323,11 +4345,29 @@ export function useChatSync(
         lastMsgCountRef.current = next.length;
         setServerMessages(next);
       }).catch(() => {});
-    });
+    };
+
+    const unsub = gateway.on("session.message", handleSessionMessage);
+    const releaseMountedSubscriptionLease =
+      acquireSessionMessageSubscriptionLease(gateway, sessionKey);
+    const earlyOpen = claimEarlyChatOpen(gateway, sessionKey);
+    earlyChatOpenClaimRef.current = earlyOpen;
+    for (const bufferedEvent of earlyOpen?.takeBufferedEvents() ?? []) {
+      handleSessionMessage(bufferedEvent);
+    }
 
     return () => {
       unsub();
-      void gateway.request("sessions.messages.unsubscribe", { key: sessionKey }).catch(() => {});
+      if (earlyChatOpenClaimRef.current === earlyOpen) {
+        earlyChatOpenClaimRef.current = null;
+      }
+      releaseMountedSubscriptionLease();
+      earlyOpen?.release();
+      // The early claim owns cleanup for its original socket. This ordinary
+      // release is blocked by that claim while the socket is still current,
+      // but cleans a replacement socket if the hook re-subscribed after a
+      // reconnect.
+      releaseSessionMessageSubscription(gateway, sessionKey);
     };
   }, [acknowledgePendingSendsFromMessages, gateway, scheduleMutationReconcile, sessionKey]);
 

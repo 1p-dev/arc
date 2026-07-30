@@ -56,6 +56,7 @@ import {
   isEngramTerminalSessionChange,
 } from "@/lib/sidebarSessions";
 import { GatewayContext } from "@/gateway/store";
+import { beginEarlyChatOpen } from "@/gateway/chatOpenCoordinator";
 import { saveConfig, defaultConfig, loadConfig, getEasyAuthUrl, isDirectMode } from "@/gateway/settings";
 import { createEasyAuthApi } from "@/gateway/easyAuthApi";
 import { clearAllDeviceTokens } from "@/gateway/device-identity";
@@ -1569,16 +1570,21 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
   // under the cursor (same guard as WorkspaceEntry's menuClosedAtRef).
   const menuClosedAtRef = useRef(0);
   const cancelScheduledOpenRef = useRef<(() => void) | null>(null);
+  const scheduledOpenKeyRef = useRef<string | null>(null);
   useEffect(() => () => {
     cancelScheduledOpenRef.current?.();
     cancelScheduledOpenRef.current = null;
+    scheduledOpenKeyRef.current = null;
     finishSidebarNavigation();
   }, []);
 
   const openSession = (key: string, target: HTMLElement) => {
     if (Date.now() - menuClosedAtRef.current < 200) return;
     const finishOpen = () => {
-      cancelScheduledOpenRef.current = null;
+      if (scheduledOpenKeyRef.current === key) {
+        cancelScheduledOpenRef.current = null;
+        scheduledOpenKeyRef.current = null;
+      }
       markReadLocal(key);
       markFolderReadLocal(key);
       void continueSession(key);
@@ -1590,9 +1596,16 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
       onNavigate?.();
     };
 
+    if (
+      cancelScheduledOpenRef.current &&
+      scheduledOpenKeyRef.current?.toLowerCase() === key.toLowerCase()
+    ) {
+      return;
+    }
     if (cancelScheduledOpenRef.current) {
       cancelScheduledOpenRef.current();
       cancelScheduledOpenRef.current = null;
+      scheduledOpenKeyRef.current = null;
       finishSidebarNavigation();
     }
     if (key.toLowerCase() === activeKey) {
@@ -1601,9 +1614,19 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
     }
 
     beginSidebarChatNavigation(target);
+    const cancelEarlyOpen = beginEarlyChatOpen(gw, key);
     // Let the browser paint the selected row and blank chat pane before React
-    // starts the comparatively expensive routed chat-tree commit.
-    cancelScheduledOpenRef.current = afterNextPaint(finishOpen);
+    // starts the comparatively expensive routed chat-tree commit. The atomic
+    // transcript open runs during that frame and transfers to useChatSync.
+    const cancelAfterPaint = afterNextPaint(finishOpen);
+    scheduledOpenKeyRef.current = key;
+    cancelScheduledOpenRef.current = () => {
+      cancelAfterPaint();
+      cancelEarlyOpen?.();
+      if (scheduledOpenKeyRef.current === key) {
+        scheduledOpenKeyRef.current = null;
+      }
+    };
   };
 
   const pinChats = useCallback(async (sessionKeys: readonly string[]) => {

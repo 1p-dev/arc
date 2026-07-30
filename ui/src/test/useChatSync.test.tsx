@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { GatewayContext } from "@/gateway/store";
+import { beginEarlyChatOpen } from "@/gateway/chatOpenCoordinator";
 import { useChatSync } from "@/hooks/useChatSync";
 import { chatDebug } from "@/lib/chat-debug";
 import { withHiddenKickoff } from "@/lib/hiddenKickoff";
@@ -3424,7 +3425,7 @@ describe("useChatSync", () => {
     }
   });
 
-  it("opens history and the targeted subscription in one request without losing an in-flight push", async () => {
+  it("claims a click-time atomic open without losing an in-flight push", async () => {
     const gateway = new MockGatewayClient();
     gateway.features = { methods: ["sessions.messages.open"], events: [] };
     gateway.historyPayload = {
@@ -3459,6 +3460,7 @@ describe("useChatSync", () => {
         },
       });
     };
+    beginEarlyChatOpen(gateway as never, sessionKey);
     const { result } = renderHook(
       () => useChatSync(sessionKey, { agentId: "test" }),
       { wrapper: createWrapper(gateway) },
@@ -3500,6 +3502,7 @@ describe("useChatSync", () => {
     gateway.features = { methods: ["sessions.messages.open"], events: [] };
     gateway.messagesOpenFails = true;
     const sessionKey = "agent:test:aa:atomic-history-fallback";
+    beginEarlyChatOpen(gateway as never, sessionKey);
     const { result } = renderHook(
       () => useChatSync(sessionKey, { agentId: "test" }),
       { wrapper: createWrapper(gateway) },
