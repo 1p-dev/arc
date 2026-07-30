@@ -12,12 +12,13 @@ import type { MessageState } from "@assistant-ui/react";
 import { useAuiState } from "@assistant-ui/store";
 import { AudioMessagePart } from "@/components/chat/AudioMessagePart";
 import { TodoCard } from "@/components/chat/TodoCard";
+import { todoCallRenderKey } from "@/components/chat/todo-visibility";
 import { useChatComposer } from "@/components/assistant-ui/AgentRuntimeProvider";
 import { useAgentList } from "@/monitors/hooks";
 import { getAgentAvatarUrl, handleAvatarError } from "@/lib/agentAvatar";
 import { avatarPopClass } from "@/lib/avatarPop";
 import type { UiTeamChatRecord } from "@/lib/message-converter";
-import { ArtifactStreamingContext, CompactLayoutContext } from "./contexts";
+import { ArtifactStreamingContext, CompactLayoutContext, LatestTodoCallContext } from "./contexts";
 import { ActivityGroup, UserPromptCardWrapper, type ActivityPart } from "./activity";
 import {
   extractAudioParts,
@@ -51,7 +52,7 @@ function useMessageSegments(message: MessageState) {
     | { kind: "text"; key: string; text: string }
     | { kind: "activity"; key: string; parts: ActivityPart[] }
     | { kind: "media"; key: string; parts: UserContentPart[] }
-    | { kind: "todo"; key: string; result: unknown; isRunning: boolean }
+    | { kind: "todo"; key: string; renderKey: string; result: unknown; isRunning: boolean }
     | { kind: "user-prompt"; key: string; toolCallId?: string; args: Record<string, unknown>; result: unknown; isRunning: boolean };
 
   const segments: Segment[] = [];
@@ -112,6 +113,7 @@ function useMessageSegments(message: MessageState) {
       segments.push({
         kind: "todo",
         key: `todo:${part.toolCallId ?? todoIndex}`,
+        renderKey: todoCallRenderKey(message.id, part.toolCallId, todoIndex),
         result: part.result,
         isRunning: part.result === undefined && !part.isError && isRunning,
       });
@@ -174,7 +176,13 @@ export const AssistantMessage = memo(function AssistantMessage() {
   const message = useMessage();
   const artifactStreaming = useContext(ArtifactStreamingContext);
   const squeezed = useContext(CompactLayoutContext);
+  const latestTodoCallKey = useContext(LatestTodoCallContext);
   const { segments, isRunning } = useMessageSegments(message);
+  const visibleSegments = latestTodoCallKey
+    ? segments.filter(
+        (segment) => segment.kind !== "todo" || segment.renderKey === latestTodoCallKey,
+      )
+    : segments;
 
   // Model-directive ack messages ("Model set to ...") render nothing. Detect it
   // here but DO NOT return yet -- every hook below must run on every render, or
@@ -228,7 +236,7 @@ export const AssistantMessage = memo(function AssistantMessage() {
       />
     </button>
   );
-  const hasAnyContent = segments.length > 0;
+  const hasAnyContent = visibleSegments.length > 0;
 
   const isLast = message.isLast;
   // Gate on hasAnyContent so a stale artifactStreaming=true from the previous
@@ -238,7 +246,7 @@ export const AssistantMessage = memo(function AssistantMessage() {
   const customMeta = message.metadata?.custom as Record<string, unknown> | undefined;
   const teamChat = customMeta?.teamChat as UiTeamChatRecord | undefined;
   const teamChatText = teamChat
-    ? segments
+    ? visibleSegments
         .flatMap((segment) => (segment.kind === "text" ? [segment.text] : []))
         .join("\n")
         .trim()
@@ -250,7 +258,7 @@ export const AssistantMessage = memo(function AssistantMessage() {
     | AssistantMessageUsageAccounting
     | undefined;
 
-  const lastSegment = segments[segments.length - 1];
+  const lastSegment = visibleSegments[visibleSegments.length - 1];
   const lastActivityHasRunningPart =
     lastSegment?.kind === "activity" && lastSegment.parts.some((part) => part.isRunning);
 
@@ -308,7 +316,7 @@ export const AssistantMessage = memo(function AssistantMessage() {
           </button>
         </div>
         <div className="text-foreground pb-3 text-base">
-          {segments.map((seg) => {
+          {visibleSegments.map((seg) => {
             if (seg.kind === "text") {
               return <SmartText key={seg.key} text={seg.text} />;
             }

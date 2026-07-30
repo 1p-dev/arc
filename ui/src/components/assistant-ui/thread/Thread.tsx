@@ -18,7 +18,8 @@ import { useIsMobile } from "@/hooks/use-mobile";
 import { useKeyboardOpen } from "@/hooks/use-keyboard-open";
 import { BOTTOM_TAB_BAR_HEIGHT_PX } from "@/components/mobile/BottomTabBar";
 import { useMessageWindow, useChatHistoryState } from "@/components/assistant-ui/AgentRuntimeProvider";
-import { ArtifactStreamingContext, CompactLayoutContext, HiddenSystemNoticesContext, MessageCallbacksContext, NowContext, type MessageCallbacks } from "./contexts";
+import { findLatestTodoCallRenderKey } from "@/components/chat/todo-visibility";
+import { ArtifactStreamingContext, CompactLayoutContext, HiddenSystemNoticesContext, LatestTodoCallContext, MessageCallbacksContext, NowContext, type MessageCallbacks } from "./contexts";
 import type { PreviewUrlOpenTarget, WorkspaceOpenTarget } from "./markdown";
 import { Composer } from "./composer";
 import { UserMessage } from "./UserMessage";
@@ -517,6 +518,9 @@ const Thread = ({
   const latestAssistantMessageId = useAuiState((s) =>
     findCurrentAssistantReplyId(s.thread.messages),
   );
+  const latestTodoCallKey = useAuiState((s) =>
+    findLatestTodoCallRenderKey(s.thread.messages),
+  );
   const [threadRevealed, setThreadRevealed] = useState(false);
 
   // Arm only after the initial bottom pin settles. Once armed, approaching the
@@ -924,6 +928,7 @@ const Thread = ({
     <ArtifactStreamingContext.Provider value={!!artifactStreaming}>
     <MessageCallbacksContext.Provider value={callbacks}>
     <CompactLayoutContext.Provider value={!!squeezed}>
+    <LatestTodoCallContext.Provider value={latestTodoCallKey}>
     <HiddenSystemNoticesContext.Provider value={hiddenSystemNotices ?? NO_HIDDEN_NOTICES}>
     <NowProvider>
     <ThreadPrimitive.Root className="flex flex-col h-full">
@@ -1136,6 +1141,7 @@ const Thread = ({
     </ThreadPrimitive.Root>
     </NowProvider>
     </HiddenSystemNoticesContext.Provider>
+    </LatestTodoCallContext.Provider>
     </CompactLayoutContext.Provider>
     </MessageCallbacksContext.Provider>
     </ArtifactStreamingContext.Provider>

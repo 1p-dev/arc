@@ -5,6 +5,8 @@ import { act, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AssistantMessage } from "@/components/assistant-ui/thread/AssistantMessage";
+import { LatestTodoCallContext } from "@/components/assistant-ui/thread/contexts";
+import { todoCallRenderKey } from "@/components/chat/todo-visibility";
 
 const testState = vi.hoisted(() => ({
   message: null as Record<string, unknown> | null,
@@ -66,7 +68,7 @@ vi.mock("@/components/chat/AudioMessagePart", () => ({
 }));
 
 vi.mock("@/components/chat/TodoCard", () => ({
-  TodoCard: () => null,
+  TodoCard: () => <div data-testid="todo-card" />,
 }));
 
 vi.mock("@/components/assistant-ui/thread/activity", () => ({
@@ -210,5 +212,45 @@ describe("assistant tool activity hand-off", () => {
     expect(desktopAvatar.parentElement).toHaveClass("hidden", "md:block");
     expect(mobileAvatar.parentElement?.parentElement).toHaveClass("md:hidden");
     expect(screen.getByText("A compact mobile reply.")).toBeInTheDocument();
+  });
+
+  it("unmounts an older todo card when a newer todo call becomes visible", () => {
+    testState.message = {
+      id: "assistant-old",
+      content: [{
+        type: "tool-call",
+        toolCallId: "todo-old",
+        toolName: "todo",
+        args: { action: "view" },
+        result: { status: "ok", revision: 0, items: [] },
+      }],
+      createdAt: new Date("2026-07-30T21:00:00Z"),
+      isLast: false,
+      status: { type: "complete" },
+      metadata: { custom: { agentId: "main" } },
+    };
+
+    const oldKey = todoCallRenderKey("assistant-old", "todo-old", 0);
+    const newerKey = todoCallRenderKey("assistant-new", "todo-new", 0);
+    const { rerender } = render(
+      <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+        <LatestTodoCallContext.Provider value={oldKey}>
+          <AssistantMessage />
+        </LatestTodoCallContext.Provider>
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByTestId("todo-card")).toBeInTheDocument();
+
+    rerender(
+      <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+        <LatestTodoCallContext.Provider value={newerKey}>
+          <AssistantMessage />
+        </LatestTodoCallContext.Provider>
+      </MemoryRouter>,
+    );
+
+    expect(screen.queryByTestId("todo-card")).not.toBeInTheDocument();
+    expect(screen.queryByAltText("Mai")).not.toBeInTheDocument();
   });
 });

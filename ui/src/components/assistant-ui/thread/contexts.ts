@@ -24,6 +24,11 @@ export const HiddenSystemNoticesContext = createContext<readonly string[]>([]);
  *  other form of the chat (full-screen desktop, mobile) untouched. */
 export const CompactLayoutContext = createContext(false);
 
+/** Identity of the latest todo tool call in the loaded transcript. Older todo
+ *  calls remain in history but suppress their visual cards. null keeps
+ *  standalone message renderers backwards-compatible. */
+export const LatestTodoCallContext = createContext<string | null>(null);
+
 /** A periodically-updated "now" so relative message timestamps re-render as
  *  time passes. Provided once (see `NowProvider`) and consumed only by the
  *  timestamp leaf (`MessageTime`), so the tick re-renders the labels and not

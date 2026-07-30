@@ -43,10 +43,12 @@ export function TodoCard({ result, isRunning }: { result: unknown; isRunning: bo
   const { sessionKey } = useChatComposer();
   const seeded = useMemo(() => parseTodoToolResult(result), [result]);
   const [state, setState] = useState<ConversationTodoState>(seeded ?? EMPTY_STATE);
-  const [loading, setLoading] = useState(!seeded);
+  const [loading, setLoading] = useState(Boolean(sessionKey));
 
   useEffect(() => {
-    if (seeded) setState(seeded);
+    if (seeded) {
+      setState((current) => seeded.revision >= current.revision ? seeded : current);
+    }
   }, [seeded]);
 
   useEffect(() => {
@@ -58,7 +60,9 @@ export function TodoCard({ result, isRunning }: { result: unknown; isRunning: bo
       .then((response) => {
         if (!active) return;
         const next = response.ok ? parseTodoToolResult(response.payload) : null;
-        if (next) setState(next);
+        if (next) {
+          setState((current) => next.revision >= current.revision ? next : current);
+        }
         setLoading(false);
       })
       .catch(() => {
@@ -70,6 +74,7 @@ export function TodoCard({ result, isRunning }: { result: unknown; isRunning: bo
   }, [gateway, sessionKey]);
 
   const completed = state.items.filter((item) => item.status === "completed").length;
+  const awaitingCurrentState = state.items.length === 0 && (loading || isRunning);
 
   return (
     <Card className="my-3 overflow-hidden">
@@ -78,7 +83,11 @@ export function TodoCard({ result, isRunning }: { result: unknown; isRunning: bo
           <ListTodo className="h-4 w-4 shrink-0 text-muted-foreground" />
           <span className="text-sm font-semibold">To-do</span>
           <span className="text-xs text-muted-foreground">
-            {state.items.length === 0 ? "Empty" : `${completed}/${state.items.length} done`}
+            {awaitingCurrentState
+              ? "Loading"
+              : state.items.length === 0
+                ? "Empty"
+                : `${completed}/${state.items.length} done`}
           </span>
         </div>
         {(loading || isRunning) && (
@@ -87,7 +96,7 @@ export function TodoCard({ result, isRunning }: { result: unknown; isRunning: bo
       </div>
 
       <div className="space-y-1 p-3">
-        {!loading && state.items.length === 0 && (
+        {!loading && !isRunning && state.items.length === 0 && (
           <p className="px-1 py-2 text-sm text-muted-foreground">No tasks in this conversation.</p>
         )}
         {state.items.map((item) => (
