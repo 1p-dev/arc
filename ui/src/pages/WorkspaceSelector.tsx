@@ -471,17 +471,34 @@ export default function WorkspaceSelector() {
 
   // ── Filtering ──
 
+  const projectScopedWorkspaces = useMemo(
+    () =>
+      projectsEnabled
+        ? workspaces.filter((workspace) =>
+            projectResourceMatchesProject({
+              resourceId: workspace.id,
+              resourceMembership: projectLinks,
+              ownerAgentId: workspace.kind === "agent" ? workspace.agentId : null,
+              agentMembership: agentProjectLinks,
+              projectId: selectedProjectId,
+              global: Boolean(workspace.globalAccess),
+            }),
+          )
+        : workspaces,
+    [agentProjectLinks, projectLinks, projectsEnabled, selectedProjectId, workspaces],
+  );
+
+  const projectScopedFoldProjects = useMemo(() => {
+    const foldProjectIds = new Set(
+      projectScopedWorkspaces
+        .map((workspace) => workspace.foldProjectId)
+        .filter((id): id is string => Boolean(id)),
+    );
+    return foldProjects.filter((project) => foldProjectIds.has(project.id));
+  }, [foldProjects, projectScopedWorkspaces]);
+
   const filteredWorkspaces = useMemo(() => {
-    let result = projectsEnabled
-      ? workspaces.filter((workspace) => projectResourceMatchesProject({
-          resourceId: workspace.id,
-          resourceMembership: projectLinks,
-          ownerAgentId: workspace.kind === "agent" ? workspace.agentId : null,
-          agentMembership: agentProjectLinks,
-          projectId: selectedProjectId,
-          global: Boolean(workspace.globalAccess),
-        }))
-      : workspaces;
+    let result = projectScopedWorkspaces;
 
     // Type filter
     if (typeFilter === "manual") {
@@ -503,7 +520,7 @@ export default function WorkspaceSelector() {
     }
 
     return result;
-  }, [agentProjectLinks, projectLinks, projectsEnabled, search, selectedProjectId, typeFilter, workspaces]);
+  }, [projectScopedWorkspaces, search, typeFilter]);
 
   const hasFilters = !!(search || typeFilter !== "all");
 
@@ -817,7 +834,7 @@ export default function WorkspaceSelector() {
               <div className="min-w-0 xl:flex xl:flex-col xl:justify-center xl:border-l xl:border-border xl:pl-4">
                 <div className="text-xs font-semibold text-muted-foreground">Workspaces</div>
                 <div className="mt-0.5 text-2xl font-semibold tabular-nums text-foreground">
-                  {workspaces.length}
+                  {projectScopedWorkspaces.length}
                 </div>
               </div>
 
@@ -845,9 +862,9 @@ export default function WorkspaceSelector() {
                   <FoldOverviewSkeleton />
                 ) : (
                   <FoldOverviewCard
-                    workspaces={workspaces}
+                    workspaces={projectScopedWorkspaces}
                     foldStatus={foldStatus}
-                    foldProjects={foldProjects}
+                    foldProjects={projectScopedFoldProjects}
                   />
                 )}
               </div>
