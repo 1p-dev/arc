@@ -277,6 +277,7 @@ export function ChatHeaderControls({ sessionKey, readOnly = false }: ChatHeaderC
 
   return (
     <div
+      data-chat-header-controls="true"
       data-testid="chat-header-controls"
       className="pointer-events-auto flex items-center rounded-xl border border-border/70 bg-background/90 p-1 shadow-sm backdrop-blur-sm"
     >

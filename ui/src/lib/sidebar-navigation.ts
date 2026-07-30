@@ -14,6 +14,14 @@ const VISIBLE_MODEL_CONTROLS_SELECTOR =
 const MODEL_LABEL_SELECTOR = "[data-composer-model-label]";
 const EFFORT_LABEL_SELECTOR = "[data-composer-effort-label]";
 const CONTEXT_INDICATOR_SELECTOR = "[data-composer-context-indicator]";
+const RIGHT_PANEL_TOGGLE_SELECTOR = '[data-chat-right-panel-toggle="true"]';
+const CHAT_HEADER_CONTROLS_SELECTOR = '[data-chat-header-controls="true"]';
+const CHAT_CHROME_SELECTOR =
+  `${RIGHT_PANEL_TOGGLE_SELECTOR}, ${CHAT_HEADER_CONTROLS_SELECTOR}`;
+const PRESERVED_CHAT_CHROME_SOURCE_SELECTOR =
+  '[data-sidebar-chat-chrome-source-preserved="true"]';
+const PRESERVED_CHAT_CHROME_SELECTOR =
+  '[data-sidebar-preserved-chat-chrome="true"]';
 
 type SidebarNavigationSurface = "chat" | "page";
 
@@ -28,6 +36,80 @@ export type AnimationFrameHost = {
   requestAnimationFrame(callback: FrameRequestCallback): number;
   cancelAnimationFrame(handle: number): void;
 };
+
+function clearPreservedChatChrome(doc: Document): void {
+  doc.querySelectorAll<HTMLElement>(PRESERVED_CHAT_CHROME_SOURCE_SELECTOR)
+    .forEach((element) => {
+      const previousVisibility =
+        element.dataset.sidebarChatChromeSourceVisibility;
+      if (previousVisibility) {
+        element.style.visibility = previousVisibility;
+      } else {
+        element.style.removeProperty("visibility");
+      }
+      delete element.dataset.sidebarChatChromeSourcePreserved;
+      delete element.dataset.sidebarChatChromeSourceVisibility;
+    });
+  doc.querySelectorAll<HTMLElement>(PRESERVED_CHAT_CHROME_SELECTOR)
+    .forEach((element) => element.remove());
+}
+
+function preserveChatChromeElement(
+  source: HTMLElement,
+  preservedAttribute: string,
+): void {
+  const doc = source.ownerDocument;
+  const rect = source.getBoundingClientRect();
+  const preserved = source.cloneNode(true) as HTMLElement;
+  preserved.removeAttribute("data-chat-right-panel-toggle");
+  preserved.removeAttribute("data-chat-header-controls");
+  preserved.dataset.sidebarPreservedChatChrome = "true";
+  preserved.setAttribute(preservedAttribute, "true");
+  preserved.setAttribute("aria-hidden", "true");
+  preserved.setAttribute("tabindex", "-1");
+  Object.assign(preserved.style, {
+    position: "fixed",
+    top: `${rect.top}px`,
+    right: "auto",
+    bottom: "auto",
+    left: `${rect.left}px`,
+    width: `${rect.width}px`,
+    height: `${rect.height}px`,
+    margin: "0",
+    pointerEvents: "none",
+    transform: "none",
+    transition: "none",
+    zIndex: "100",
+  });
+  doc.body.appendChild(preserved);
+  source.dataset.sidebarChatChromeSourcePreserved = "true";
+  source.dataset.sidebarChatChromeSourceVisibility = source.style.visibility;
+  source.style.visibility = "hidden";
+}
+
+function preserveChatChrome(doc: Document): void {
+  clearPreservedChatChrome(doc);
+  const rightPanelToggle = doc.querySelector<HTMLElement>(RIGHT_PANEL_TOGGLE_SELECTOR);
+  if (rightPanelToggle) {
+    preserveChatChromeElement(
+      rightPanelToggle,
+      "data-sidebar-preserved-right-panel-toggle",
+    );
+  }
+  const headerControls = doc.querySelector<HTMLElement>(CHAT_HEADER_CONTROLS_SELECTOR);
+  if (headerControls) {
+    preserveChatChromeElement(
+      headerControls,
+      "data-sidebar-preserved-chat-header-controls",
+    );
+  }
+}
+
+export function finishSidebarChatChromeHandoff(
+  doc: Document = document,
+): void {
+  clearPreservedChatChrome(doc);
+}
 
 function beginSidebarNavigation(
   target: HTMLElement,
@@ -70,6 +152,7 @@ function beginSidebarNavigation(
   delete doc.documentElement.dataset.sidebarChatContextPercentage;
   if (surface === "chat") {
     doc.documentElement.dataset.sidebarChatNavigationPending = "true";
+    preserveChatChrome(doc);
     const visibleControls = doc.querySelector<HTMLElement>(VISIBLE_MODEL_CONTROLS_SELECTOR);
     if (visibleControls) {
       doc.documentElement.dataset.sidebarChatControlsPreserved = "true";
@@ -93,6 +176,7 @@ function beginSidebarNavigation(
       }
     }
   } else {
+    clearPreservedChatChrome(doc);
     doc.documentElement.dataset.sidebarPageNavigationPending = "true";
   }
   return true;
@@ -137,6 +221,9 @@ export function finishSidebarNavigation(doc: Document = document): void {
   doc.querySelectorAll<HTMLElement>(PENDING_PARENT_ROW_SELECTOR).forEach((row) => {
     delete row.dataset.navigationParentActive;
   });
+  if (doc.querySelector(CHAT_CHROME_SELECTOR)) {
+    clearPreservedChatChrome(doc);
+  }
 }
 
 export function afterNextPaint(

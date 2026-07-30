@@ -1076,7 +1076,12 @@ const Thread = ({
                 : compact
                   ? "px-1 w-full"
                   : "px-3 w-full max-w-[795px] mx-auto",
+              // Keep AgentSlider mounted so its shared group request can
+              // resolve in parallel, but hide its cards or collapsed tab until
+              // the transcript overlay has gone.
+              openedChatPending && "invisible pointer-events-none",
             )}
+            aria-hidden={openedChatPending}
           >
             {aboveComposer}
           </div>

@@ -1,4 +1,4 @@
-import { type Dispatch, type ReactNode, useCallback, useContext, useEffect, useId, useMemo, useReducer, useRef, useState } from "react";
+import { type Dispatch, type ReactNode, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { ChevronLeft, ChevronRight, MessageSquareText, RefreshCw } from "lucide-react";
 import { toast } from "sonner";
@@ -52,6 +52,7 @@ import { forgeContextBus } from "@/components/right-panel/forgeContextBus";
 import { appendSiteMarker } from "@/site-assist/site-marker";
 import { workspacePreviewPathsMatch } from "@/components/right-panel/preview-utils";
 import { getWorkspaceToolPanelIntent } from "./workspace-tool-routing";
+import { finishSidebarChatChromeHandoff } from "@/lib/sidebar-navigation";
 
 // Per-browser flag so the first-discovery pulse on the right-panel
 // toggle plays exactly once — the operator opens the panel once and
@@ -1387,6 +1388,10 @@ function ChatArtifactWorkspaceView({
 
   const rightPanelVisible = !hideRightPanel && state.mode !== "closed";
 
+  useLayoutEffect(() => {
+    finishSidebarChatChromeHandoff();
+  }, []);
+
   // Tell Layout when the mobile layout is showing the Preview tab full-screen
   // so it can hide the bottom tab bar (and drop its reserved padding). The
   // effective mobile tab is `rightPanelVisible ? mobileTab : "chat"` -- mirror
@@ -1704,6 +1709,7 @@ function ChatArtifactWorkspaceView({
                         )}
                       />
                       <button
+                      data-chat-right-panel-toggle="true"
                       type="button"
                       onClick={() => {
                         // First-discovery: mark the toggle as "found" so the
