@@ -101,6 +101,7 @@ export class TraceCollector {
   private unsubscribe: Unsubscribe | null = null;
   private completionResolve: ((trace: Trace) => void) | null = null;
   private completionReject: ((err: Error) => void) | null = null;
+  private completionTimer: ReturnType<typeof setTimeout> | null = null;
   private startTime = 0;
 
   constructor(client: GatewayTestClient) {
@@ -188,9 +189,14 @@ export class TraceCollector {
       trace.completed = true;
       trace.duration = Date.now() - this.startTime;
       if (this.completionResolve) {
-        this.completionResolve(trace);
+        const resolve = this.completionResolve;
         this.completionResolve = null;
         this.completionReject = null;
+        if (this.completionTimer) {
+          clearTimeout(this.completionTimer);
+          this.completionTimer = null;
+        }
+        resolve(trace);
       }
     }
   }
@@ -213,7 +219,8 @@ export class TraceCollector {
       this.completionResolve = resolve;
       this.completionReject = reject;
 
-      setTimeout(() => {
+      this.completionTimer = setTimeout(() => {
+        this.completionTimer = null;
         if (this.completionReject) {
           const t = this.traces.get(this.rootSessionKey!);
           this.completionReject(
@@ -244,5 +251,9 @@ export class TraceCollector {
     }
     this.completionResolve = null;
     this.completionReject = null;
+    if (this.completionTimer) {
+      clearTimeout(this.completionTimer);
+      this.completionTimer = null;
+    }
   }
 }
