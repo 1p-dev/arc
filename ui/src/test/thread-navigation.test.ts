@@ -127,25 +127,42 @@ describe("thread navigation", () => {
     const viewport = document.createElement("div");
     const above = document.createElement("article");
     const visible = document.createElement("article");
+    const after = document.createElement("article");
     above.dataset.messageId = "above";
     visible.dataset.messageId = "visible";
-    viewport.append(above, visible);
+    after.dataset.messageId = "after";
+    viewport.append(above, visible, after);
     viewport.getBoundingClientRect = () => ({ top: 100 } as DOMRect);
     above.getBoundingClientRect = () => ({ top: 0, bottom: 80 } as DOMRect);
     let visibleTop = 90;
+    let afterTop = 210;
     visible.getBoundingClientRect = () => ({
       top: visibleTop,
       bottom: visibleTop + 120,
     } as DOMRect);
+    after.getBoundingClientRect = () => ({
+      top: afterTop,
+      bottom: afterTop + 120,
+    } as DOMRect);
 
     const anchor = captureThreadReaderAnchor(viewport);
-    expect(anchor).toEqual({ messageId: "visible", viewportOffset: -10 });
+    expect(anchor).toEqual({
+      messageId: "visible",
+      viewportOffset: -10,
+      fallbacks: [{ messageId: "after", viewportOffset: 110 }],
+    });
 
     // A message appended below does not move the captured row.
     expect(getThreadReaderAnchorAdjustment(viewport, anchor!)).toBe(0);
 
     // Older content prepended above shifts the row and needs compensation.
     visibleTop += 240;
+    afterTop += 240;
+    expect(getThreadReaderAnchorAdjustment(viewport, anchor!)).toBe(240);
+
+    // If the boundary group is re-keyed while older records merge into it,
+    // the next stable row still preserves the reader's exact position.
+    visible.dataset.messageId = "visible-rekeyed";
     expect(getThreadReaderAnchorAdjustment(viewport, anchor!)).toBe(240);
   });
 

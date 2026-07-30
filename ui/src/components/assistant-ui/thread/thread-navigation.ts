@@ -13,9 +13,15 @@ export interface ThreadNavigationVisibility {
   startOfReplyVisible: boolean;
 }
 
-export interface ThreadReaderAnchor {
+interface ThreadReaderAnchorPoint {
   messageId: string;
   viewportOffset: number;
+}
+
+export interface ThreadReaderAnchor extends ThreadReaderAnchorPoint {
+  /** Later messages provide a stable fallback when a boundary group changes
+   * identity as older transcript records are merged into it. */
+  fallbacks?: readonly ThreadReaderAnchorPoint[];
 }
 
 export interface ThreadNewMessageCounter {
@@ -91,25 +97,31 @@ export function findThreadMessageElement(
   return null;
 }
 
-/** Captures the first message crossing the viewport's top edge. Its offset is
- * stable when content appends below, but moves when rows are inserted or
- * resized above the reader. */
+/** Captures the first message crossing the viewport's top edge, plus a few
+ * later candidates. The later rows keep the reader anchored if the boundary
+ * group changes identity while older transcript records are merged into it. */
 export function captureThreadReaderAnchor(
   viewport: HTMLElement,
 ): ThreadReaderAnchor | null {
   const viewportTop = viewport.getBoundingClientRect().top;
   const messages = viewport.querySelectorAll<HTMLElement>("[data-message-id]");
+  const candidates: ThreadReaderAnchorPoint[] = [];
+  const seen = new Set<string>();
   for (const message of messages) {
     const messageId = message.dataset.messageId;
-    if (!messageId) continue;
+    if (!messageId || seen.has(messageId)) continue;
     const rect = message.getBoundingClientRect();
-    if (rect.bottom <= viewportTop + 1) continue;
-    return {
+    if (candidates.length === 0 && rect.bottom <= viewportTop + 1) continue;
+    seen.add(messageId);
+    candidates.push({
       messageId,
       viewportOffset: rect.top - viewportTop,
-    };
+    });
+    if (candidates.length >= 8) break;
   }
-  return null;
+  const [primary, ...fallbacks] = candidates;
+  if (!primary) return null;
+  return fallbacks.length > 0 ? { ...primary, fallbacks } : primary;
 }
 
 /** Returns the scrollTop correction needed to keep a captured message at the
@@ -118,11 +130,14 @@ export function getThreadReaderAnchorAdjustment(
   viewport: HTMLElement,
   anchor: ThreadReaderAnchor,
 ): number | null {
-  const message = findThreadMessageElement(viewport, anchor.messageId);
-  if (!message) return null;
   const viewportTop = viewport.getBoundingClientRect().top;
-  const currentOffset = message.getBoundingClientRect().top - viewportTop;
-  return currentOffset - anchor.viewportOffset;
+  for (const candidate of [anchor, ...(anchor.fallbacks ?? [])]) {
+    const message = findThreadMessageElement(viewport, candidate.messageId);
+    if (!message) continue;
+    const currentOffset = message.getBoundingClientRect().top - viewportTop;
+    return currentOffset - candidate.viewportOffset;
+  }
+  return null;
 }
 
 /** Counts tail arrivals without mistaking older history prepended above for

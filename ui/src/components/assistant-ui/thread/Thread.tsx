@@ -210,7 +210,11 @@ function LoadOlderSentinel({
     const el = ref.current;
     if (!el) return;
     const root = rootRef?.current ?? null;
-    const pageMargin = root && root.clientHeight > 0 ? Math.round(root.clientHeight) : 800;
+    // Start fetching before the operator reaches the boundary. Two viewport
+    // heights leaves enough time for the request and prepend layout to settle.
+    const pageMargin = root && root.clientHeight > 0
+      ? Math.round(root.clientHeight * 2)
+      : 1600;
     let timer: ReturnType<typeof setTimeout> | null = null;
     let loading = false;
     let disposed = false;
@@ -916,6 +920,12 @@ const Thread = ({
   const [loadingOlder, setLoadingOlder] = useState(false);
 
   const anchoredLoadOlder = useCallback(async (): Promise<boolean> => {
+    const viewport = viewportRef.current;
+    if (viewport && !stickToBottomRef.current) {
+      // Capture at the actual paging boundary rather than relying on the last
+      // scroll event. The sentinel may fire after layout has already changed.
+      readerAnchorRef.current = captureThreadReaderAnchor(viewport);
+    }
     setLoadingOlder(true);
     try {
       return await loadOlder();
