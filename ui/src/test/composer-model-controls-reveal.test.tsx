@@ -3,8 +3,12 @@
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { ComposerModelControlsReveal } from "@/components/chat/ComposerModelControlsReveal";
+import { finishSidebarNavigation } from "@/lib/sidebar-navigation";
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  finishSidebarNavigation();
+});
 
 describe("ComposerModelControlsReveal", () => {
   it("keeps all three controls hidden in place, then fades them in together", () => {
@@ -18,6 +22,7 @@ describe("ComposerModelControlsReveal", () => {
 
     const controls = screen.getByText("Model").parentElement;
     expect(controls).toHaveAttribute("data-ready", "false");
+    expect(controls).toHaveAttribute("data-visible", "false");
     expect(controls).toHaveAttribute("aria-hidden", "true");
     expect(controls).toHaveClass("invisible", "opacity-0", "transition-opacity");
     expect(screen.getByText("Effort")).toBeInTheDocument();
@@ -32,7 +37,26 @@ describe("ComposerModelControlsReveal", () => {
     );
 
     expect(controls).toHaveAttribute("data-ready", "true");
+    expect(controls).toHaveAttribute("data-visible", "true");
     expect(controls).toHaveAttribute("aria-hidden", "false");
     expect(controls).toHaveClass("visible", "opacity-100", "transition-opacity");
+  });
+
+  it("keeps visible controls in place without a fade during a chat hand-off", () => {
+    document.documentElement.dataset.sidebarChatControlsPreserved = "true";
+
+    render(
+      <ComposerModelControlsReveal ready={false}>
+        <button>Previous model</button>
+      </ComposerModelControlsReveal>,
+    );
+
+    const controls = screen.getByText("Previous model").parentElement;
+    expect(controls).toHaveAttribute("data-ready", "false");
+    expect(controls).toHaveAttribute("data-visible", "true");
+    expect(controls).toHaveAttribute("data-preserving-handoff", "true");
+    expect(controls).toHaveAttribute("inert");
+    expect(controls).toHaveClass("visible", "opacity-100", "transition-none");
+    expect(controls).not.toHaveClass("transition-opacity");
   });
 });

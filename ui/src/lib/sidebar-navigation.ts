@@ -9,8 +9,20 @@ const PENDING_ACTIVE_ROW_SELECTOR =
 const PARENT_ROW_SELECTOR = "[data-sidebar-navigation-parent-key]";
 const PENDING_PARENT_ROW_SELECTOR = `${PARENT_ROW_SELECTOR}[data-navigation-parent-active]`;
 const CHAT_TRANSCRIPT_SELECTOR = "[data-chat-transcript-region]";
+const VISIBLE_MODEL_CONTROLS_SELECTOR =
+  '[data-composer-model-controls][data-visible="true"]';
+const MODEL_LABEL_SELECTOR = "[data-composer-model-label]";
+const EFFORT_LABEL_SELECTOR = "[data-composer-effort-label]";
+const CONTEXT_INDICATOR_SELECTOR = "[data-composer-context-indicator]";
 
 type SidebarNavigationSurface = "chat" | "page";
+
+export type SidebarChatControlsHandoff = {
+  preserve: boolean;
+  modelLabel: string | null;
+  effortLabel: string | null;
+  contextPercentage: number | null;
+};
 
 export type AnimationFrameHost = {
   requestAnimationFrame(callback: FrameRequestCallback): number;
@@ -52,8 +64,34 @@ function beginSidebarNavigation(
     : "page";
   delete doc.documentElement.dataset.sidebarChatNavigationPending;
   delete doc.documentElement.dataset.sidebarPageNavigationPending;
+  delete doc.documentElement.dataset.sidebarChatControlsPreserved;
+  delete doc.documentElement.dataset.sidebarChatModelLabel;
+  delete doc.documentElement.dataset.sidebarChatEffortLabel;
+  delete doc.documentElement.dataset.sidebarChatContextPercentage;
   if (surface === "chat") {
     doc.documentElement.dataset.sidebarChatNavigationPending = "true";
+    const visibleControls = doc.querySelector<HTMLElement>(VISIBLE_MODEL_CONTROLS_SELECTOR);
+    if (visibleControls) {
+      doc.documentElement.dataset.sidebarChatControlsPreserved = "true";
+      const modelLabel = visibleControls
+        .querySelector<HTMLElement>(MODEL_LABEL_SELECTOR)
+        ?.textContent?.trim();
+      const effortLabel = visibleControls
+        .querySelector<HTMLElement>(EFFORT_LABEL_SELECTOR)
+        ?.textContent?.trim();
+      const contextPercentage = visibleControls
+        .querySelector<HTMLElement>(CONTEXT_INDICATOR_SELECTOR)
+        ?.dataset.contextPercentage;
+      if (modelLabel) {
+        doc.documentElement.dataset.sidebarChatModelLabel = modelLabel;
+      }
+      if (effortLabel) {
+        doc.documentElement.dataset.sidebarChatEffortLabel = effortLabel;
+      }
+      if (contextPercentage) {
+        doc.documentElement.dataset.sidebarChatContextPercentage = contextPercentage;
+      }
+    }
   } else {
     doc.documentElement.dataset.sidebarPageNavigationPending = "true";
   }
@@ -68,9 +106,31 @@ export function beginSidebarPageNavigation(target: HTMLElement): boolean {
   return beginSidebarNavigation(target, "page");
 }
 
+export function getSidebarChatControlsHandoff(
+  doc: Document = document,
+): SidebarChatControlsHandoff {
+  const rawContextPercentage =
+    doc.documentElement.dataset.sidebarChatContextPercentage;
+  const contextPercentage = rawContextPercentage == null
+    ? Number.NaN
+    : Number(rawContextPercentage);
+  return {
+    preserve: doc.documentElement.dataset.sidebarChatControlsPreserved === "true",
+    modelLabel: doc.documentElement.dataset.sidebarChatModelLabel ?? null,
+    effortLabel: doc.documentElement.dataset.sidebarChatEffortLabel ?? null,
+    contextPercentage: Number.isFinite(contextPercentage)
+      ? contextPercentage
+      : null,
+  };
+}
+
 export function finishSidebarNavigation(doc: Document = document): void {
   delete doc.documentElement.dataset.sidebarChatNavigationPending;
   delete doc.documentElement.dataset.sidebarPageNavigationPending;
+  delete doc.documentElement.dataset.sidebarChatControlsPreserved;
+  delete doc.documentElement.dataset.sidebarChatModelLabel;
+  delete doc.documentElement.dataset.sidebarChatEffortLabel;
+  delete doc.documentElement.dataset.sidebarChatContextPercentage;
   doc.querySelectorAll<HTMLElement>(PENDING_ROW_SELECTOR).forEach((row) => {
     delete row.dataset.navigationActive;
   });

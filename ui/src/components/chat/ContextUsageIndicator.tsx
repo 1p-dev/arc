@@ -55,6 +55,10 @@ import {
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { ComposerActionTooltip } from "@/components/chat/ComposerActionTooltip";
+import { getSidebarChatControlsHandoff } from "@/lib/sidebar-navigation";
+
+const CONTEXT_GAUGE_TRIGGER_CLASS =
+  "shrink-0 w-8 h-8 min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 rounded-full hover:bg-accent flex items-center justify-center transition-colors text-muted-foreground hover:text-foreground";
 
 export function ContextUsageGaugeIcon({
   percentage,
@@ -276,6 +280,9 @@ export function ContextUsageIndicator({
   onConfirmOpenChange?: (open: boolean) => void;
 }) {
   const [internalConfirmOpen, setInternalConfirmOpen] = useState(false);
+  const [handoffContextPercentage] = useState(
+    () => getSidebarChatControlsHandoff().contextPercentage,
+  );
   const confirmOpen = controlledOpen ?? internalConfirmOpen;
   const setConfirmOpen = useCallback(
     (next: boolean) => {
@@ -332,13 +339,29 @@ export function ContextUsageIndicator({
   // the mobile overflow and model picker both open it from external triggers.
   // The gauge itself still stays hidden until it has honest usage numbers.
   if (!contextWindow || contextWindow <= 0 || !effective || effective <= 0) {
-    return onCompactRequest && confirmOpen ? (
-      <CompactConversationDialog
-        open={confirmOpen}
-        onOpenChange={setConfirmOpen}
-        onCompactRequest={onCompactRequest}
-      />
-    ) : null;
+    const usageStillLoading = sessionKey != null && (usage == null || !activeModelReady);
+    return (
+      <>
+        {usageStillLoading && handoffContextPercentage != null ? (
+          <div
+            data-composer-context-handoff
+            data-composer-context-indicator
+            data-context-percentage={handoffContextPercentage}
+            aria-hidden
+            className={`${CONTEXT_GAUGE_TRIGGER_CLASS} pointer-events-none`}
+          >
+            <ContextUsageGaugeIcon percentage={handoffContextPercentage} />
+          </div>
+        ) : null}
+        {onCompactRequest && confirmOpen ? (
+          <CompactConversationDialog
+            open={confirmOpen}
+            onOpenChange={setConfirmOpen}
+            onCompactRequest={onCompactRequest}
+          />
+        ) : null}
+      </>
+    );
   }
   // Clamp % at 100% so an over-window value just pins the ring full.
   const pct = Math.min(100, Math.max(0, (effective / contextWindow) * 100));
@@ -398,9 +421,6 @@ export function ContextUsageIndicator({
 
   const gauge = <ContextUsageGaugeIcon percentage={pct} />;
 
-  const sharedClass =
-    "shrink-0 w-8 h-8 min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 rounded-full hover:bg-accent flex items-center justify-center transition-colors text-muted-foreground hover:text-foreground";
-
   if (!onCompactRequest) {
     return (
       <ComposerActionTooltip
@@ -412,8 +432,10 @@ export function ContextUsageIndicator({
       >
         <div
           role="img"
+          data-composer-context-indicator
+          data-context-percentage={pct}
           aria-label={`Context usage ${pctRounded}% of window`}
-          className={`${sharedClass} cursor-default`}
+          className={`${CONTEXT_GAUGE_TRIGGER_CLASS} cursor-default`}
         >
           {gauge}
         </div>
@@ -432,9 +454,11 @@ export function ContextUsageIndicator({
       >
         <button
           type="button"
+          data-composer-context-indicator
+          data-context-percentage={pct}
           onClick={() => setConfirmOpen(true)}
           aria-label={`Context usage ${pctRounded}% of window. Click to open compaction confirmation; nothing changes until you confirm.`}
-          className={`${sharedClass} cursor-pointer`}
+          className={`${CONTEXT_GAUGE_TRIGGER_CLASS} cursor-pointer`}
         >
           {gauge}
         </button>

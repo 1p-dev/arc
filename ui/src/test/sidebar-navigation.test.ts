@@ -28,6 +28,13 @@ describe("sidebar navigation feedback", () => {
       </div>
       <div data-chat-transcript-region>Old transcript</div>
       <div data-chat-composer>Composer stays mounted</div>
+      <div data-composer-model-controls data-visible="true">
+        <span data-composer-model-label>Claude Opus 4.8</span>
+        <span data-composer-effort-label>High</span>
+        <button data-composer-context-indicator data-context-percentage="62.5">
+          Context
+        </button>
+      </div>
     `;
 
     const current = document.querySelector<HTMLElement>("#current")!;
@@ -49,12 +56,31 @@ describe("sidebar navigation feedback", () => {
     expect(document.documentElement).not.toHaveAttribute(
       "data-sidebar-page-navigation-pending",
     );
+    expect(document.documentElement).toHaveAttribute(
+      "data-sidebar-chat-controls-preserved",
+      "true",
+    );
+    expect(document.documentElement).toHaveAttribute(
+      "data-sidebar-chat-model-label",
+      "Claude Opus 4.8",
+    );
+    expect(document.documentElement).toHaveAttribute(
+      "data-sidebar-chat-effort-label",
+      "High",
+    );
+    expect(document.documentElement).toHaveAttribute(
+      "data-sidebar-chat-context-percentage",
+      "62.5",
+    );
 
     finishSidebarNavigation();
     expect(document.documentElement).not.toHaveAttribute(
       "data-sidebar-chat-navigation-pending",
     );
     expect(document.querySelector("[data-navigation-active]")).toBeNull();
+    expect(document.documentElement).not.toHaveAttribute(
+      "data-sidebar-chat-controls-preserved",
+    );
   });
 
   it("uses the whole page surface when no persistent chat composer is mounted", () => {

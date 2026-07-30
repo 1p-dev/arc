@@ -543,6 +543,7 @@ describe("SpeakBackButton", () => {
     const button = screen.getByRole("button", { name: "Speak back" });
 
     expect(button).toBeDisabled();
+    expect(button).not.toHaveClass("disabled:opacity-60");
     expect(button.querySelector(".lucide-speech")).not.toBeNull();
     expect(button.querySelector(".animate-spin")).toBeNull();
 

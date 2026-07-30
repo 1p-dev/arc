@@ -1,7 +1,8 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { beforeEach, vi } from "vitest";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, vi } from "vitest";
 
 import { ContextUsageIndicator } from "@/components/chat/ContextUsageIndicator";
+import { finishSidebarNavigation } from "@/lib/sidebar-navigation";
 
 const state = vi.hoisted(() => ({
   contextUsage: {
@@ -46,6 +47,11 @@ beforeEach(() => {
       disconnect() {}
     },
   );
+});
+
+afterEach(() => {
+  cleanup();
+  finishSidebarNavigation();
 });
 
 describe("ContextUsageIndicator", () => {
@@ -143,5 +149,42 @@ describe("ContextUsageIndicator", () => {
     expect(within(tooltip).getByText("504k / 372k (100%)")).toBeInTheDocument();
     expect(within(tooltip).getByText("GPT-5.6 Terra")).toBeInTheDocument();
     expect(within(tooltip).queryByText("Claude Opus 4.8")).not.toBeInTheDocument();
+  });
+
+  it("holds the previous gauge steady until the next chat usage replaces it", () => {
+    document.documentElement.dataset.sidebarChatControlsPreserved = "true";
+    document.documentElement.dataset.sidebarChatContextPercentage = "62.5";
+    state.contextUsage = null;
+
+    const { rerender } = render(
+      <ContextUsageIndicator
+        sessionRow={undefined}
+        sessionKey="agent:main:next-thread"
+        onCompactRequest={vi.fn()}
+      />,
+    );
+
+    const handoff = document.querySelector("[data-composer-context-handoff]");
+    expect(handoff).toBeInTheDocument();
+    expect(handoff).toHaveClass("pointer-events-none");
+
+    state.contextUsage = {
+      contextWindow: 128_000,
+      effective: 32_000,
+      model: "Claude Opus 4.8",
+    };
+    rerender(
+      <ContextUsageIndicator
+        sessionRow={undefined}
+        sessionKey="agent:main:next-thread"
+        onCompactRequest={vi.fn()}
+      />,
+    );
+
+    expect(document.querySelector("[data-composer-context-handoff]")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /context usage 25% of window/i })).toHaveAttribute(
+      "data-context-percentage",
+      "25",
+    );
   });
 });
