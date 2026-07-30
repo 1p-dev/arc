@@ -119,13 +119,19 @@ export function verifyFlowdownCompileContext(
     lastSectionOffset = matches[0].index ?? lastSectionOffset;
   }
   if (!/(?:^|\n)\s*(?:[-*]\s*)?status\s*:\s*`?ready`?\s*(?:\n|$)/iu.test(plan)) {
-    return { ok: false, reason: "The compact plan.md is not marked status: ready." };
+    return {
+      ok: false,
+      reason: "The compact plan.md must mark `status: ready` in its canonical front matter.",
+    };
   }
   const recordedSourceHash = plan.match(
-    /(?:^|\n)\s*(?:[-*]\s*)?(?:source\s+)?sha-?256\s*:\s*`?([a-f0-9]{64})`?/iu,
+    /(?:^|\n)\s*(?:[-*]\s*)?(?:(?:source\s+)?sha-?256|sourceHash)\s*:\s*`?([a-f0-9]{64})`?/iu,
   )?.[1]?.toLowerCase();
   if (recordedSourceHash !== sourceHash.toLowerCase()) {
-    return { ok: false, reason: "The compact plan.md does not carry the current sealed FLOW.md source hash." };
+    return {
+      ok: false,
+      reason: "The compact plan.md must carry the current sealed FLOW.md source hash as `sourceHash: <sha256>` in its canonical front matter.",
+    };
   }
   if (/\bTBD\b/iu.test(plan)) {
     return { ok: false, reason: "The compact plan.md still contains a TBD placeholder." };

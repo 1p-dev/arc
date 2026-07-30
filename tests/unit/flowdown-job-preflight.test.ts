@@ -1509,10 +1509,14 @@ ON TIMEOUT: after one minute, STOP.
     const planDirectory = join(workspace.uri, workspace.path ?? "");
     const planPath = join(planDirectory, "plan.md");
     mkdirSync(planDirectory, { recursive: true });
-    writeFileSync(planPath, `### 1. Source and intent
+    writeFileSync(planPath, `---
+sourceHash: ${workflow.verification.sourceHash}
+status: ready
+---
 
-- Source SHA-256: \`${workflow.verification.sourceHash}\`
-- status: ready
+### 1. Source and intent
+
+The sealed source defines a resumable wait.
 
 ### 2. Resolved dependencies and ingress
 

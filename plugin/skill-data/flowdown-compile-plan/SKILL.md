@@ -52,15 +52,23 @@ The planning worker may use read-only discovery tools, workspace reads and conte
 
 ## Required `plan.md` shape
 
-Use exactly these five sections. Keep the whole file proportionate to the flow; a simple flow should usually fit on one screen.
+Start with this exact machine-readable preamble. `sourceHash` is the current lowercase SHA-256 of `FLOW.md`. Use `preflight_incomplete` or `blocked_on_operator` when appropriate; compiler dispatch accepts only `ready`.
+
+```yaml
+---
+sourceHash: <current-flow-source-hash>
+status: ready
+---
+```
+
+Follow it with exactly these five `###` sections. Keep the whole file proportionate to the flow; a simple flow should usually fit on one screen.
 
 ### 1. Source and intent
 
 - flow name and absolute source path;
-- SHA-256 source hash;
 - one-sentence intent;
 - applied `REVIEW.md` amendments;
-- status: `ready`, `preflight_incomplete`, or `blocked_on_operator` with the exact unresolved item and why it was not discoverable in build chat.
+- when status is not `ready`, the exact unresolved item and why it was not discoverable in build chat.
 
 Do not paste the source description verbatim.
 
@@ -115,7 +123,7 @@ Do not include implementation pseudocode, obvious file inventories, copied runti
 
 Before completing:
 
-- the source hash matches the file read;
+- the front matter uses the exact keys above and its source hash matches the file read;
 - every dependency is resolved, or the status accurately distinguishes `preflight_incomplete` from a genuinely emergent `blocked_on_operator` decision;
 - every business obligation has an acceptance or scenario case;
 - the selected reference exists and was read;
