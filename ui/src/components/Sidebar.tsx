@@ -13,7 +13,7 @@ import {
 import { NavLink, useLocation, useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import { OverlayScrollbar } from "@/components/OverlayScrollbar";
-import { Activity, Archive, ArrowDown, ArrowUp, BarChart3, Bell, Bot, Brain, Briefcase, Bug, Check, CheckSquare, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Clock, Contact, Cpu, FileKey2, FileText, FlaskConical, Folder, FolderInput, FolderOpen, GitFork, HardDrive, HelpCircle, Home, KeyRound, LayoutGrid, Loader2, LogOut, MessageCircle, MessageSquare, MonitorSmartphone, MoonStar, MoreHorizontal, PanelLeft, Pencil, Pin, PlugZap, Search, Server, Settings, Sparkles, SquarePen, Trash2, Users, Webhook, Workflow, Wrench, X, Phone, Zap } from "lucide-react";
+import { Activity, Archive, ArrowDown, ArrowUp, BarChart3, Bell, Bot, Brain, Briefcase, Bug, Check, CheckSquare, ChevronDown, ChevronLeft, ChevronRight, Clock, Contact, Cpu, FileKey2, FileText, FlaskConical, Folder, FolderInput, FolderOpen, GitFork, HardDrive, HelpCircle, Home, KeyRound, LayoutGrid, Loader2, LogOut, MessageCircle, MessageSquare, MonitorSmartphone, MoonStar, MoreHorizontal, PanelLeft, Pencil, Pin, PlugZap, Search, Server, Settings, Sparkles, SquarePen, Trash2, Users, Webhook, Workflow, Wrench, X, Phone, Zap } from "lucide-react";
 import { useActiveFlowRunCount } from "@/hooks/useFlowRuns";
 import { useActiveSessionKeys } from "@/hooks/useActiveSessionKeys";
 import { useDevMode } from "@/contexts/DevModeContext";
@@ -1371,11 +1371,11 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
     folders.pinnedMode,
     pinnedSessions.length > PINS_DEFAULT,
   );
-  const nextPinnedModeLabel = nextPinnedMode === "expanded"
-    ? "all"
-    : nextPinnedMode === "minimized"
-      ? "hidden"
-      : "show";
+  const pinnedModeLabel = folders.pinnedMode === "expanded"
+    ? "All"
+    : folders.pinnedMode === "minimized"
+      ? "Hidden"
+      : "Show";
   const visibleFolderSessions = useMemo(
     () => folders.foldersHidden
       ? []
@@ -2666,13 +2666,17 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
             <div className="h-px flex-1 bg-sidebar-border" />
             <button
               type="button"
+              aria-expanded={folders.pinnedMode !== "minimized"}
               onClick={() => folders.setPinnedMode(nextPinnedMode)}
+              title={nextPinnedMode === "expanded"
+                ? "Show all pinned chats"
+                : nextPinnedMode === "minimized"
+                  ? "Hide pinned chats"
+                  : "Show pinned chats"}
               className="flex items-center gap-0.5 text-[11px] font-normal text-muted-foreground/50 whitespace-nowrap hover:text-foreground transition-colors"
             >
-              {nextPinnedModeLabel}
-              {nextPinnedMode === "minimized"
-                ? <ChevronUp className="w-3 h-3" aria-hidden="true" />
-                : <ChevronDown className="w-3 h-3" aria-hidden="true" />}
+              {pinnedModeLabel}
+              <ChevronDown className="w-3 h-3" aria-hidden="true" />
             </button>
           </div>
           {pinnedSessions.length > 0 ? (
@@ -2898,12 +2902,11 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
                 type="button"
                 aria-expanded={!folders.foldersHidden}
                 onClick={() => folders.setFoldersHidden(!folders.foldersHidden)}
+                title={folders.foldersHidden ? "Show folders" : "Hide folders"}
                 className="flex items-center gap-0.5 text-[11px] font-normal text-muted-foreground/50 whitespace-nowrap hover:text-foreground transition-colors"
               >
-                {folders.foldersHidden ? "all" : "hidden"}
-                {folders.foldersHidden
-                  ? <ChevronDown className="w-3 h-3" aria-hidden="true" />
-                  : <ChevronUp className="w-3 h-3" aria-hidden="true" />}
+                {folders.foldersHidden ? "Hidden" : "All"}
+                <ChevronDown className="w-3 h-3" aria-hidden="true" />
               </button>
             </div>
           </RowActionsContextMenu>
