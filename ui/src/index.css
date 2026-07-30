@@ -1031,12 +1031,41 @@
   will-change: transform, opacity;
   pointer-events: none;
 }
+
+/* One-shot workspace activity signal. A background file write should not
+   open the right panel, but a short compositor-only bump lets the operator
+   know that its contents changed without interrupting their current work. */
+@keyframes panel-activity-bump {
+  0%, 100% { transform: scale(1); }
+  45% { transform: scale(1.1); }
+}
+@keyframes panel-activity-ring {
+  0% { transform: scale(0.9); opacity: 0; }
+  25% { opacity: 0.65; }
+  100% { transform: scale(1.45); opacity: 0; }
+}
+.panel-activity-flash {
+  animation: panel-activity-bump 700ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+.panel-activity-flash::after {
+  content: "";
+  position: absolute;
+  inset: -2px;
+  border: 3px solid hsl(var(--brand-icon) / 0.45);
+  border-radius: inherit;
+  pointer-events: none;
+  animation: panel-activity-ring 700ms ease-out both;
+  will-change: transform, opacity;
+}
 @media (prefers-reduced-motion: reduce) {
   .panel-nudge-pulse,
-  .panel-nudge-pulse::after {
+  .panel-nudge-pulse::after,
+  .panel-activity-flash,
+  .panel-activity-flash::after {
     animation: none;
   }
-  .panel-nudge-pulse::after {
+  .panel-nudge-pulse::after,
+  .panel-activity-flash::after {
     opacity: 0;
   }
 }

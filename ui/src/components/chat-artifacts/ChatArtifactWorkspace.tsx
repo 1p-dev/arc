@@ -50,12 +50,7 @@ import { flowdownContextBus } from "@/components/flowdown/flowdownContextBus";
 import { forgeContextBus } from "@/components/right-panel/forgeContextBus";
 import { appendSiteMarker } from "@/site-assist/site-marker";
 import { workspacePreviewPathsMatch } from "@/components/right-panel/preview-utils";
-
-const WORKSPACE_TRIGGER_TOOLS = new Set([
-  "workspace_write_file",
-  "workspace_create",
-  "workspace_show",
-]);
+import { getWorkspaceToolPanelIntent } from "./workspace-tool-routing";
 
 // Per-browser flag so the first-discovery pulse on the right-panel
 // toggle plays exactly once — the operator opens the panel once and
@@ -657,6 +652,26 @@ function ChatArtifactWorkspaceView({
   const panelGroupRef = useRef<HTMLDivElement | null>(null);
   const deferExpandRef = useRef(false);
   const workspaceRequestKeyRef = useRef(0);
+  const workspaceActivityTimerRef = useRef<number | null>(null);
+  const [workspaceActivityAttention, setWorkspaceActivityAttention] = useState(false);
+  const signalWorkspaceActivity = useCallback(() => {
+    if (isMobile) return;
+    setWorkspaceActivityAttention(true);
+    if (workspaceActivityTimerRef.current !== null) {
+      window.clearTimeout(workspaceActivityTimerRef.current);
+    }
+    workspaceActivityTimerRef.current = window.setTimeout(() => {
+      workspaceActivityTimerRef.current = null;
+      setWorkspaceActivityAttention(false);
+    }, 800);
+  }, [isMobile]);
+  useEffect(() => {
+    return () => {
+      if (workspaceActivityTimerRef.current !== null) {
+        window.clearTimeout(workspaceActivityTimerRef.current);
+      }
+    };
+  }, []);
   const autoTitleRunComplete = useAutoTitle();
   const externalOnRunCompleteRef = useRef(onRunComplete);
   externalOnRunCompleteRef.current = onRunComplete;
@@ -822,8 +837,8 @@ function ChatArtifactWorkspaceView({
     });
   }, [artifacts.byId, dispatch]);
 
-  // Workspace auto-open: when a workspace tool completes, open the workspace
-  // panel and navigate to the relevant directory.
+  // Workspace panel routing: explicit show/create tools open it. A file write
+  // only updates the silent target and nudges the closed panel control.
   const handleToolComplete = useCallback((info: ToolEventInfo) => {
     if (info.isError) return;
 
@@ -1005,7 +1020,9 @@ function ChatArtifactWorkspaceView({
       return;
     }
 
-    if (info.toolName === "workspace_write_file") {
+    const workspacePanelIntent = getWorkspaceToolPanelIntent(info.toolName);
+
+    if (workspacePanelIntent === "notify") {
       const workspaceId = info.args?.workspaceId as string | undefined;
       const basePath = info.args?.basePath as string | undefined;
       const rawPath = info.args?.path as string | undefined;
@@ -1023,26 +1040,23 @@ function ChatArtifactWorkspaceView({
         refreshPreview();
         return;
       }
+
+      // A background write must never open, re-expand or move an existing
+      // panel. When closed, remember the containing folder so a later click
+      // opens in the useful place, then give the toggle one brief flash.
+      if (workspaceId && state.mode === "closed") {
+        const lastSlash = effectivePath?.lastIndexOf("/") ?? -1;
+        const path = effectivePath && lastSlash > 0 ? effectivePath.slice(0, lastSlash) : "";
+        setWorkspaceTarget({ workspaceId, path, requestKey: nextWorkspaceRequestKey() });
+        signalWorkspaceActivity();
+      }
+      return;
     }
 
-    if (!WORKSPACE_TRIGGER_TOOLS.has(info.toolName)) return;
+    if (workspacePanelIntent !== "open") return;
 
     // Don't switch away from an active file/url preview (e.g. write followed by preview)
     if (state.mode === "active" && (state.tool === "preview" || state.tool === "url-preview")) return;
-
-    // workspace_write_file is a side-effect tool: the agent wrote a file, it shouldn't
-    // hijack the right panel away from anything the operator is already looking at.
-    // The existing guard above handles preview/url-preview; this extends that protection
-    // to flowdown and artifact (both of which run wide and would be disruptive to lose).
-    // workspace_show / workspace_create are explicit "show the workspace" intents and
-    // keep their ability to switch panes.
-    if (
-      info.toolName === "workspace_write_file" &&
-      state.mode === "active" &&
-      state.tool !== "workspace"
-    ) {
-      return;
-    }
 
     const workspaceId = info.args?.workspaceId as string | undefined;
     if (!workspaceId) return;
@@ -1050,20 +1064,15 @@ function ChatArtifactWorkspaceView({
     // Build the effective path from basePath + path, mirroring the server logic
     const basePath = info.args?.basePath as string | undefined;
     const rawPath = info.args?.path as string | undefined;
-    let effectivePath = basePath && rawPath ? `${basePath}/${rawPath}` : basePath || rawPath || undefined;
+    const effectivePath = basePath && rawPath ? `${basePath}/${rawPath}` : basePath || rawPath || undefined;
 
-    // For write_file the path is a file path -- extract the directory
-    if (effectivePath && info.toolName === "workspace_write_file") {
-      const lastSlash = effectivePath.lastIndexOf("/");
-      effectivePath = lastSlash > 0 ? effectivePath.slice(0, lastSlash) : "";
-    }
     const path = effectivePath;
 
     setWorkspaceTarget({ workspaceId, path, requestKey: nextWorkspaceRequestKey() });
     deferExpandRef.current = !isMobile;
     openTool("workspace");
     if (isMobile) setMobileTab("canvas");
-  }, [openTool, openPreview, openUrlPreview, openFlowdown, pushFlowdownSubflow, popFlowdownSubflow, openProviderApproval, openForgeGallery, close, navigate, onPageNavigate, isMobile, gw, sessionKey, nextWorkspaceRequestKey, previewTarget, refreshPreview, setWorkspaceTarget, state]);
+  }, [openTool, openPreview, openUrlPreview, openFlowdown, pushFlowdownSubflow, popFlowdownSubflow, openProviderApproval, openForgeGallery, close, navigate, onPageNavigate, isMobile, gw, sessionKey, nextWorkspaceRequestKey, previewTarget, refreshPreview, setWorkspaceTarget, signalWorkspaceActivity, state]);
 
   // Workspace link click: open the workspace panel and navigate to the path.
   // If the link carries `?preview=standard|wide`, reactivate the preview pane
@@ -1745,6 +1754,7 @@ function ChatArtifactWorkspaceView({
                         // at returning users. Animation defined in
                         // ui/src/index.css below as `pulse-soft`.
                         !rightPanelVisible && !hasOpenedPanel && "panel-nudge-pulse ring-2 ring-[hsl(var(--brand-icon))]/40",
+                        !rightPanelVisible && hasOpenedPanel && workspaceActivityAttention && "panel-activity-flash",
                       )}
                       title={rightPanelVisible ? `Close panel (${PANEL_SHORTCUT_LABEL})` : `Open panel (${PANEL_SHORTCUT_LABEL})`}
                       aria-label={rightPanelVisible ? "Close right panel" : "Open right panel"}
@@ -1887,7 +1897,8 @@ export default function ChatArtifactWorkspace({
       .filter((artifact): artifact is ArtifactRecord => Boolean(artifact));
   }, [artifacts.byId, artifacts.order]);
 
-  // Workspace target set by tool events (workspace_show, workspace_write_file)
+  // Workspace target set by explicit show events, or silently remembered after
+  // a write while the panel is closed so the next operator open lands usefully.
   const [workspaceTarget, setWorkspaceTarget] = useState<WorkspaceTarget | null>(null);
 
   const hasWorkspace = Boolean(jobId && workspaces && workspaces.length > 0) || Boolean(workspaceTarget) || Boolean(propsNamedWorkspaceId);
