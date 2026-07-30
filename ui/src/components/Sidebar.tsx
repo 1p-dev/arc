@@ -108,6 +108,12 @@ import {
   type TrashOperationFailure,
 } from "@/lib/trash-notifications";
 import {
+  afterNextPaint,
+  beginSidebarChatNavigation,
+  beginSidebarPageNavigation,
+  finishSidebarNavigation,
+} from "@/lib/sidebar-navigation";
+import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
@@ -126,10 +132,6 @@ import {
 } from "@/components/ui/alert-dialog";
 
 type NavItem = { to: string; label: string; icon: typeof MessageSquare };
-
-const SIDEBAR_SELECTION_TRANSITION =
-  "transition-[color,background-color,box-shadow] duration-100 ease-out";
-const SIDEBAR_ICON_TRANSITION = "transition-colors duration-100 ease-out";
 
 // A chat-surface path shows a BLANK chat unless its /chat/* splat is a
 // session: `agent/<id>/aa/<uuid>` -- >=3 segments starting "agent"
@@ -200,6 +202,7 @@ function UnreadCountBadge({ count }: { count: number }) {
       <span className="sr-only">{count} unread agent {count === 1 ? "message" : "messages"}</span>
       <span
         aria-hidden="true"
+        data-sidebar-chat-unread-badge
         className="min-w-4 shrink-0 rounded-full bg-primary px-1 py-0.5 text-center text-[10px] font-medium leading-none tabular-nums text-primary-foreground"
       >
         {count > 99 ? "99+" : count}
@@ -1565,18 +1568,42 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
   // Stops a context-menu-dismissing click from also opening the session
   // under the cursor (same guard as WorkspaceEntry's menuClosedAtRef).
   const menuClosedAtRef = useRef(0);
+  const cancelScheduledOpenRef = useRef<(() => void) | null>(null);
+  useEffect(() => () => {
+    cancelScheduledOpenRef.current?.();
+    cancelScheduledOpenRef.current = null;
+    finishSidebarNavigation();
+  }, []);
 
-  const openSession = (key: string) => {
+  const openSession = (key: string, target: HTMLElement) => {
     if (Date.now() - menuClosedAtRef.current < 200) return;
-    markReadLocal(key);
-    markFolderReadLocal(key);
-    void continueSession(key);
-    navigate(`/chat/${key.split(":").join("/")}`, { replace: true });
-    // Tell the parent shell we've navigated so it can dismiss any
-    // overlay it's hosting us inside. On desktop the prop is unset
-    // and this is a no-op; on mobile the MobileMenuSheet passes
-    // its drawer-close so the chat isn't hidden behind the menu.
-    onNavigate?.();
+    const finishOpen = () => {
+      cancelScheduledOpenRef.current = null;
+      markReadLocal(key);
+      markFolderReadLocal(key);
+      void continueSession(key);
+      navigate(`/chat/${key.split(":").join("/")}`, { replace: true });
+      // Tell the parent shell we've navigated so it can dismiss any
+      // overlay it's hosting us inside. On desktop the prop is unset
+      // and this is a no-op; on mobile the MobileMenuSheet passes
+      // its drawer-close so the chat isn't hidden behind the menu.
+      onNavigate?.();
+    };
+
+    if (cancelScheduledOpenRef.current) {
+      cancelScheduledOpenRef.current();
+      cancelScheduledOpenRef.current = null;
+      finishSidebarNavigation();
+    }
+    if (key.toLowerCase() === activeKey) {
+      finishOpen();
+      return;
+    }
+
+    beginSidebarChatNavigation(target);
+    // Let the browser paint the selected row and blank chat pane before React
+    // starts the comparatively expensive routed chat-tree commit.
+    cancelScheduledOpenRef.current = afterNextPaint(finishOpen);
   };
 
   const pinChats = useCallback(async (sessionKeys: readonly string[]) => {
@@ -2459,10 +2486,13 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
         onOpenChange={(open) => { if (!open) menuClosedAtRef.current = Date.now(); }}
       >
       <div
+        data-sidebar-navigation-row
+        data-sidebar-navigation-current={!selectionMode && isActive ? "true" : undefined}
+        data-sidebar-chat-unread={isUnread ? "true" : "false"}
         draggable={canDragChat(s.key, isSelected)}
         onDragStart={(event) => beginChatDrag(event, s.key, title, isSelected)}
         onDragEnd={() => setDraggedChatKeys([])}
-        className={`group relative flex items-stretch rounded-l-full ${SIDEBAR_SELECTION_TRANSITION} ${
+        className={`group relative flex items-stretch rounded-l-full ${
           selectionMode
             ? selectionDisabled
               ? "opacity-45"
@@ -2470,7 +2500,7 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
                 ? "bg-primary/10 ring-1 ring-inset ring-primary/30"
                 : "hover:bg-sidebar-accent"
             : isActive
-              ? "bg-sidebar-primary hover:bg-sidebar-primary/90"
+              ? "bg-sidebar-primary"
               : "hover:bg-sidebar-accent has-[[data-state=open]]:bg-sidebar-accent data-[state=open]:bg-sidebar-accent"
         } ${draggedChatKeys.includes(s.key) ? "select-none opacity-70" : ""}`}
         style={padLeft ? { paddingLeft: padLeft } : undefined}
@@ -2483,7 +2513,8 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
           active={isActive}
           icon={(
             <MessageSquare
-              className={`h-4 w-4 ${SIDEBAR_ICON_TRANSITION} ${
+              data-sidebar-chat-leading-icon
+              className={`h-4 w-4 ${
                 isActive || isUnread ? "fill-current" : "fill-transparent"
               }`}
               strokeWidth={2}
@@ -2498,14 +2529,16 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
         <button
           type="button"
           disabled={selectionMode && selectionDisabled}
-          onClick={(event) => selectionMode ? clickSelection(event, s.key) : openSession(s.key)}
+          onClick={(event) => selectionMode
+            ? clickSelection(event, s.key)
+            : openSession(s.key, event.currentTarget)}
           onPointerDown={(event) => {
             if (selectionMode) beginSelectionDrag(event, s.key, isSelected);
           }}
           onPointerEnter={(event) => {
             if (selectionMode) continueSelectionDrag(event, s.key);
           }}
-          className={`min-w-0 flex-1 py-1.5 pl-2.5 pr-2.5 text-left text-sm font-normal flex items-center ${SIDEBAR_ICON_TRANSITION} ${
+          className={`min-w-0 flex-1 py-1.5 pl-2.5 pr-2.5 text-left text-sm font-normal flex items-center ${
             selectionMode
               ? `select-none ${selectionDisabled ? "cursor-not-allowed text-muted-foreground" : "cursor-default text-sidebar-foreground"}`
               : isActive
@@ -2518,7 +2551,7 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
         >
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-1.5 min-w-0">
-              {isPinned && <Pin className={`w-3 h-3 shrink-0 ${SIDEBAR_ICON_TRANSITION} ${isActive ? "text-sidebar-primary-foreground/70" : "text-muted-foreground"}`} />}
+              {isPinned && <Pin className={`w-3 h-3 shrink-0 ${isActive ? "text-sidebar-primary-foreground/70" : "text-muted-foreground"}`} />}
               <span className="min-w-0 flex-1 truncate">{title}</span>
               <UnreadCountBadge count={isUnread ? unreadCount : 0} />
             </div>
@@ -2538,6 +2571,7 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
             contentClassName="w-52"
             trigger={
               <button
+                data-sidebar-chat-action
                 onClick={(e) => e.stopPropagation()}
                 className={`absolute right-0 top-0 bottom-0 flex items-center pl-5 pr-1.5 opacity-0 group-hover:opacity-100 data-[state=open]:opacity-100 transition-opacity focus:outline-none bg-gradient-to-r from-transparent to-40% ${isActive ? "to-sidebar-primary text-sidebar-primary-foreground/80 hover:text-sidebar-primary-foreground data-[state=open]:text-sidebar-primary-foreground [&>span]:hover:bg-white/20 [&[data-state=open]>span]:bg-white/20" : "to-sidebar-accent text-muted-foreground hover:text-foreground data-[state=open]:text-foreground [&>span]:hover:bg-white [&[data-state=open]>span]:bg-white"}`}
               >
@@ -2552,7 +2586,7 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
   };
 
   return (
-    <div className="relative flex-1 min-h-0 flex flex-col">
+    <div data-sidebar-chat-list className="relative flex-1 min-h-0 flex flex-col">
       {/* ONE scroller for the whole sidebar body: the nav (passed in as
           topContent), the agent-scope row, and the chat list scroll
           together, so every row shares the same right edge. The native
@@ -2734,6 +2768,9 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
                   onOpenChange={(open) => { if (!open) menuClosedAtRef.current = Date.now(); }}
                 >
                 <div
+                  data-sidebar-navigation-row
+                  data-sidebar-navigation-current={!selectionMode && isActive ? "true" : undefined}
+                  data-sidebar-chat-unread={isUnread ? "true" : "false"}
                   draggable={canDragChat(s.key, isSelected)}
                   onDragStart={(event) => beginChatDrag(event, s.key, title, isSelected)}
                   onDragOver={(event) => {
@@ -2782,7 +2819,7 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
                     setPinnedDropTarget(null);
                   }}
                   data-pinned-order-target={pinnedOrderPosition ?? undefined}
-                  className={`group relative flex items-stretch rounded-l-full ${SIDEBAR_SELECTION_TRANSITION} ${
+                  className={`group relative flex items-stretch rounded-l-full ${
                   selectionMode
                     ? selectionDisabled
                       ? "opacity-45"
@@ -2790,7 +2827,7 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
                         ? "bg-primary/10 ring-1 ring-inset ring-primary/30"
                         : "hover:bg-sidebar-accent"
                     : isActive
-                      ? "bg-sidebar-primary hover:bg-sidebar-primary/90"
+                      ? "bg-sidebar-primary"
                       : "hover:bg-sidebar-accent has-[[data-state=open]]:bg-sidebar-accent data-[state=open]:bg-sidebar-accent"
                 } ${draggedChatKeys.includes(s.key) ? "select-none opacity-70" : ""}`}
                 >
@@ -2810,7 +2847,8 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
                     active={isActive}
                     icon={(
                       <Pin
-                        className={`h-4 w-4 ${SIDEBAR_ICON_TRANSITION} ${
+                        data-sidebar-chat-leading-icon
+                        className={`h-4 w-4 ${
                           isActive || isUnread ? "fill-current" : "fill-transparent"
                         }`}
                         strokeWidth={2}
@@ -2825,14 +2863,16 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
                   <button
                     type="button"
                     disabled={selectionMode && selectionDisabled}
-                    onClick={(event) => selectionMode ? clickSelection(event, s.key) : openSession(s.key)}
+                    onClick={(event) => selectionMode
+                      ? clickSelection(event, s.key)
+                      : openSession(s.key, event.currentTarget)}
                     onPointerDown={(event) => {
                       if (selectionMode) beginSelectionDrag(event, s.key, isSelected);
                     }}
                     onPointerEnter={(event) => {
                       if (selectionMode) continueSelectionDrag(event, s.key);
                     }}
-                    className={`min-w-0 flex-1 py-1.5 pl-2.5 pr-2.5 text-left text-sm font-normal flex items-center ${SIDEBAR_ICON_TRANSITION} ${
+                    className={`min-w-0 flex-1 py-1.5 pl-2.5 pr-2.5 text-left text-sm font-normal flex items-center ${
                       selectionMode
                         ? `select-none ${selectionDisabled ? "cursor-not-allowed text-muted-foreground" : "cursor-default text-sidebar-foreground"}`
                         : isActive
@@ -2860,6 +2900,7 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
                       contentClassName="w-52"
                       trigger={
                         <button
+                          data-sidebar-chat-action
                           onClick={(e) => e.stopPropagation()}
                           className={`absolute right-0 top-0 bottom-0 flex items-center pl-5 pr-1.5 opacity-0 group-hover:opacity-100 data-[state=open]:opacity-100 transition-opacity focus:outline-none bg-gradient-to-r from-transparent to-40% ${isActive ? "to-sidebar-primary text-sidebar-primary-foreground/80 hover:text-sidebar-primary-foreground data-[state=open]:text-sidebar-primary-foreground [&>span]:hover:bg-white/20 [&[data-state=open]>span]:bg-white/20" : "to-sidebar-accent text-muted-foreground hover:text-foreground data-[state=open]:text-foreground [&>span]:hover:bg-white [&[data-state=open]>span]:bg-white"}`}
                         >
@@ -3158,6 +3199,12 @@ export default function Sidebar() {
   } = useSidebarRailState(location.pathname);
   const activeFlowRunCount = useActiveFlowRunCount();
   const dragRef = useRef<{ startX: number; startWidth: number } | null>(null);
+  const cancelScheduledNavigationRef = useRef<(() => void) | null>(null);
+  useEffect(() => () => {
+    cancelScheduledNavigationRef.current?.();
+    cancelScheduledNavigationRef.current = null;
+    finishSidebarNavigation();
+  }, []);
 
   const latestWidthRef = useRef(sidebarWidth);
   latestWidthRef.current = sidebarWidth;
@@ -3368,6 +3415,50 @@ export default function Sidebar() {
     runAfterSidebarReveal(() => navigate(to));
   }, [navigate, runAfterSidebarReveal]);
 
+  const handleSidebarRouteClick = useCallback((
+    event: React.MouseEvent<HTMLAnchorElement>,
+    destination: string,
+    surface: "chat" | "page",
+    beforeNavigation?: () => void,
+  ) => {
+    if (
+      event.button !== 0
+      || event.metaKey
+      || event.ctrlKey
+      || event.shiftKey
+      || event.altKey
+      || event.currentTarget.hasAttribute("download")
+      || (event.currentTarget.getAttribute("target") ?? "_self") !== "_self"
+    ) {
+      return;
+    }
+
+    event.preventDefault();
+    if (cancelScheduledNavigationRef.current) {
+      cancelScheduledNavigationRef.current();
+      cancelScheduledNavigationRef.current = null;
+      finishSidebarNavigation();
+    }
+
+    if (destination === location.pathname) {
+      beforeNavigation?.();
+      return;
+    }
+
+    const feedbackStarted = surface === "chat"
+      ? beginSidebarChatNavigation(event.currentTarget)
+      : beginSidebarPageNavigation(event.currentTarget);
+    const finishNavigation = () => {
+      cancelScheduledNavigationRef.current = null;
+      beforeNavigation?.();
+      navigate(destination);
+    };
+    cancelScheduledNavigationRef.current = feedbackStarted
+      ? afterNextPaint(finishNavigation)
+      : null;
+    if (!feedbackStarted) finishNavigation();
+  }, [location.pathname, navigate]);
+
   const handleDesktopSidebarClickCapture = useCallback((event: React.MouseEvent<HTMLElement>) => {
     if (!shouldDeferNavigation) {
       revealOnSidebarInteraction();
@@ -3389,18 +3480,34 @@ export default function Sidebar() {
     event.stopPropagation();
 
     let destination = href;
+    let beforeNavigation: (() => void) | undefined;
     if (href === "/") {
-      resetChat(scopedAgentId ?? undefined);
       destination = scopedAgentId ? `/chat/${scopedAgentId}` : "/";
-      collapseMenus();
+      beforeNavigation = () => {
+        resetChat(scopedAgentId ?? undefined);
+        collapseMenus();
+      };
     } else {
       const item = visibleNavItems.find((candidate) => candidate.to === href);
-      if (item && !item.children) collapseMenus();
+      if (item && !item.children) beforeNavigation = collapseMenus;
     }
 
-    runAfterSidebarReveal(() => navigate(destination));
+    if (cancelScheduledNavigationRef.current) {
+      cancelScheduledNavigationRef.current();
+      cancelScheduledNavigationRef.current = null;
+      finishSidebarNavigation();
+    }
+    if (destination !== location.pathname) {
+      if (href === "/") beginSidebarChatNavigation(anchor as HTMLElement);
+      else beginSidebarPageNavigation(anchor as HTMLElement);
+    }
+    runAfterSidebarReveal(() => {
+      beforeNavigation?.();
+      navigate(destination);
+    });
   }, [
     collapseMenus,
+    location.pathname,
     navigate,
     resetChat,
     revealOnSidebarInteraction,
@@ -3441,7 +3548,7 @@ export default function Sidebar() {
           const newChatClasses = isActive
             ? item.children
               ? "bg-sidebar-accent text-brand-icon"
-              : "bg-sidebar-primary text-sidebar-primary-foreground hover:bg-sidebar-primary/90 shadow-sm"
+              : "bg-sidebar-primary text-sidebar-primary-foreground shadow-sm"
             : "text-sidebar-foreground hover:bg-sidebar-accent";
           const iconColorClass = isActive && !item.children ? "text-sidebar-primary-foreground" : "text-brand-icon";
           return (
@@ -3449,27 +3556,34 @@ export default function Sidebar() {
               <div className="relative">
                 <NavLink
                   to={item.to}
+                  data-sidebar-navigation-row
+                  data-sidebar-navigation-current={isActive && !item.children ? "true" : undefined}
                   onClick={(e) => {
-                    if (item.to === "/") {
-                      e.preventDefault();
-                      // Fresh chat for the scoped agent; bare "/" for main.
-                      resetChat(scopedAgentId ?? undefined);
-                      navigate(scopedAgentId ? `/chat/${scopedAgentId}` : "/");
-                    }
-                    // Standalone top-level item (no children): collapse any open
-                    // menu section so a sibling section doesn't linger open.
-                    if (!item.children) collapseMenus();
+                    const destination = item.to === "/" && scopedAgentId
+                      ? `/chat/${scopedAgentId}`
+                      : item.to;
+                    handleSidebarRouteClick(
+                      e,
+                      destination,
+                      item.to === "/" ? "chat" : "page",
+                      () => {
+                        if (item.to === "/") resetChat(scopedAgentId ?? undefined);
+                        // Standalone top-level item (no children): collapse any
+                        // open menu section so a sibling doesn't linger open.
+                        if (!item.children) collapseMenus();
+                      },
+                    );
                   }}
-                  className={`${collapsed ? "w-11 h-11 mx-auto justify-center rounded-full" : "px-2.5 py-1.5 gap-2 rounded-l-full"} flex items-center text-sm font-normal ${SIDEBAR_SELECTION_TRANSITION} ${newChatClasses}`}
+                  className={`${collapsed ? "w-11 h-11 mx-auto justify-center rounded-full" : "px-2.5 py-1.5 gap-2 rounded-l-full"} flex items-center text-sm font-normal ${newChatClasses}`}
                   title={collapsed ? item.label : item.to === "/" && scopedAgentName ? `${item.label} – ${scopedAgentName}` : undefined}
                 >
-                  <item.icon className={`w-5 h-5 shrink-0 ${SIDEBAR_ICON_TRANSITION} ${iconColorClass}`} strokeWidth={2} />
+                  <item.icon className={`w-5 h-5 shrink-0 ${iconColorClass}`} strokeWidth={2} />
                   {!collapsed && (
                     <>
                       <span className="flex-1 min-w-0 truncate">
                         {item.label}
                         {item.to === "/" && scopedAgentName && (
-                          <span className={`${SIDEBAR_ICON_TRANSITION} ${isActive ? "text-sidebar-primary-foreground/70" : "text-muted-foreground"}`}> – {scopedAgentName}</span>
+                          <span className={isActive ? "text-sidebar-primary-foreground/70" : "text-muted-foreground"}> – {scopedAgentName}</span>
                         )}
                       </span>
                       {item.to === "/automations" && activeFlowRunCount > 0 && (
@@ -3498,11 +3612,14 @@ export default function Sidebar() {
                   <NavLink
                     key={child.to}
                     to={child.to}
-                    className={`flex items-center gap-3 pl-7 pr-3 py-1.5 rounded-l-full text-sm font-normal ${SIDEBAR_SELECTION_TRANSITION} ${
-                      childActive ? "bg-sidebar-primary text-sidebar-primary-foreground hover:bg-sidebar-primary/90" : "text-sidebar-foreground hover:bg-sidebar-accent"
+                    data-sidebar-navigation-row
+                    data-sidebar-navigation-current={childActive ? "true" : undefined}
+                    onClick={(event) => handleSidebarRouteClick(event, child.to, "page")}
+                    className={`flex items-center gap-3 pl-7 pr-3 py-1.5 rounded-l-full text-sm font-normal ${
+                      childActive ? "bg-sidebar-primary text-sidebar-primary-foreground" : "text-sidebar-foreground hover:bg-sidebar-accent"
                     }`}
                   >
-                    <child.icon className={`w-4 h-4 shrink-0 ${SIDEBAR_ICON_TRANSITION} ${childActive ? "text-sidebar-primary-foreground" : "text-brand-icon"}`} strokeWidth={2} />
+                    <child.icon className={`w-4 h-4 shrink-0 ${childActive ? "text-sidebar-primary-foreground" : "text-brand-icon"}`} strokeWidth={2} />
                     <span>{child.label}</span>
                   </NavLink>
                 );
@@ -3513,7 +3630,7 @@ export default function Sidebar() {
         <button
           onClick={handleManageClick}
           title={collapsed ? "Manage" : undefined}
-          className={`${collapsed ? "w-11 h-11 mx-auto justify-center rounded-full" : "px-2.5 py-1.5 gap-2 w-full rounded-l-full"} flex items-center text-sm font-normal ${SIDEBAR_SELECTION_TRANSITION} ${
+          className={`${collapsed ? "w-11 h-11 mx-auto justify-center rounded-full" : "px-2.5 py-1.5 gap-2 w-full rounded-l-full"} flex items-center text-sm font-normal ${
             isManageItemActive ? "bg-sidebar-accent text-brand-icon" : "text-sidebar-foreground hover:bg-sidebar-accent"
           }`}
         >
@@ -3533,12 +3650,17 @@ export default function Sidebar() {
                 <NavLink
                   key={item.to}
                   to={item.to}
-                  onClick={() => { setAdvancedSubOpen(false); setSystemSubOpen(false); }}
-                  className={`flex items-center gap-3 pl-7 pr-3 py-1.5 rounded-l-full text-sm font-normal ${SIDEBAR_SELECTION_TRANSITION} ${
-                    isActive ? "bg-sidebar-primary text-sidebar-primary-foreground hover:bg-sidebar-primary/90" : "text-sidebar-foreground hover:bg-sidebar-accent"
+                  data-sidebar-navigation-row
+                  data-sidebar-navigation-current={isActive ? "true" : undefined}
+                  onClick={(event) => handleSidebarRouteClick(event, item.to, "page", () => {
+                    setAdvancedSubOpen(false);
+                    setSystemSubOpen(false);
+                  })}
+                  className={`flex items-center gap-3 pl-7 pr-3 py-1.5 rounded-l-full text-sm font-normal ${
+                    isActive ? "bg-sidebar-primary text-sidebar-primary-foreground" : "text-sidebar-foreground hover:bg-sidebar-accent"
                   }`}
                 >
-                  <item.icon className={`w-4 h-4 shrink-0 ${SIDEBAR_ICON_TRANSITION} ${isActive ? "text-sidebar-primary-foreground" : "text-brand-icon"}`} strokeWidth={2} />
+                  <item.icon className={`w-4 h-4 shrink-0 ${isActive ? "text-sidebar-primary-foreground" : "text-brand-icon"}`} strokeWidth={2} />
                   <span className="flex-1">{item.label}</span>
                 </NavLink>
               );
@@ -3546,7 +3668,7 @@ export default function Sidebar() {
             {/* System is nested INSIDE Manage (above Advanced) -- its own toggle. */}
             <button
               onClick={() => { setSystemSubOpen((v) => !v); setAdvancedSubOpen(false); setMenuPulse((p) => p + 1); }}
-              className={`flex w-full items-center gap-3 pl-7 pr-3 py-1.5 rounded-l-full text-sm font-normal ${SIDEBAR_SELECTION_TRANSITION} ${
+              className={`flex w-full items-center gap-3 pl-7 pr-3 py-1.5 rounded-l-full text-sm font-normal ${
                 isSystemItemActive ? "bg-sidebar-accent text-brand-icon" : "text-sidebar-foreground hover:bg-sidebar-accent"
               }`}
             >
@@ -3560,11 +3682,14 @@ export default function Sidebar() {
                 <NavLink
                   key={item.to}
                   to={item.to}
-                  className={`flex items-center gap-3 pl-11 pr-3 py-1.5 rounded-l-full text-sm font-normal ${SIDEBAR_SELECTION_TRANSITION} ${
-                    isActive ? "bg-sidebar-primary text-sidebar-primary-foreground hover:bg-sidebar-primary/90" : "text-sidebar-foreground hover:bg-sidebar-accent"
+                  data-sidebar-navigation-row
+                  data-sidebar-navigation-current={isActive ? "true" : undefined}
+                  onClick={(event) => handleSidebarRouteClick(event, item.to, "page")}
+                  className={`flex items-center gap-3 pl-11 pr-3 py-1.5 rounded-l-full text-sm font-normal ${
+                    isActive ? "bg-sidebar-primary text-sidebar-primary-foreground" : "text-sidebar-foreground hover:bg-sidebar-accent"
                   }`}
                 >
-                  <item.icon className={`w-4 h-4 shrink-0 ${SIDEBAR_ICON_TRANSITION} ${isActive ? "text-sidebar-primary-foreground" : "text-brand-icon"}`} strokeWidth={2} />
+                  <item.icon className={`w-4 h-4 shrink-0 ${isActive ? "text-sidebar-primary-foreground" : "text-brand-icon"}`} strokeWidth={2} />
                   <span>{item.label}</span>
                 </NavLink>
               );
@@ -3574,7 +3699,7 @@ export default function Sidebar() {
                 {/* Advanced is nested INSIDE Manage -- its own independent toggle. */}
                 <button
                   onClick={() => { setAdvancedSubOpen((v) => !v); setSystemSubOpen(false); setMenuPulse((p) => p + 1); }}
-                  className={`flex w-full items-center gap-3 pl-7 pr-3 py-1.5 rounded-l-full text-sm font-normal ${SIDEBAR_SELECTION_TRANSITION} ${
+                  className={`flex w-full items-center gap-3 pl-7 pr-3 py-1.5 rounded-l-full text-sm font-normal ${
                     isDevItemActive ? "bg-sidebar-accent text-brand-icon" : "text-sidebar-foreground hover:bg-sidebar-accent"
                   }`}
                 >
@@ -3588,11 +3713,14 @@ export default function Sidebar() {
                     <NavLink
                       key={item.to}
                       to={item.to}
-                      className={`flex items-center gap-3 pl-11 pr-3 py-1.5 rounded-l-full text-sm font-normal ${SIDEBAR_SELECTION_TRANSITION} ${
-                        isActive ? "bg-sidebar-primary text-sidebar-primary-foreground hover:bg-sidebar-primary/90" : "text-sidebar-foreground hover:bg-sidebar-accent"
+                      data-sidebar-navigation-row
+                      data-sidebar-navigation-current={isActive ? "true" : undefined}
+                      onClick={(event) => handleSidebarRouteClick(event, item.to, "page")}
+                      className={`flex items-center gap-3 pl-11 pr-3 py-1.5 rounded-l-full text-sm font-normal ${
+                        isActive ? "bg-sidebar-primary text-sidebar-primary-foreground" : "text-sidebar-foreground hover:bg-sidebar-accent"
                       }`}
                     >
-                      <item.icon className={`w-4 h-4 shrink-0 ${SIDEBAR_ICON_TRANSITION} ${isActive ? "text-sidebar-primary-foreground" : "text-brand-icon"}`} strokeWidth={2} />
+                      <item.icon className={`w-4 h-4 shrink-0 ${isActive ? "text-sidebar-primary-foreground" : "text-brand-icon"}`} strokeWidth={2} />
                       <span>{item.label}</span>
                     </NavLink>
                   );
@@ -3613,24 +3741,29 @@ export default function Sidebar() {
     <div className="shrink-0">
       <NavLink
         to="/"
-        onClick={(e) => {
-          e.preventDefault();
-          resetChat(scopedAgentId ?? undefined);
-          navigate(scopedAgentId ? `/chat/${scopedAgentId}` : "/");
-          collapseMenus();
-        }}
-        className={`px-2.5 py-1.5 gap-2 rounded-l-full flex items-center text-sm font-normal ${SIDEBAR_SELECTION_TRANSITION} ${
+        data-sidebar-navigation-row
+        data-sidebar-navigation-current={isNewChatActive ? "true" : undefined}
+        onClick={(event) => handleSidebarRouteClick(
+          event,
+          scopedAgentId ? `/chat/${scopedAgentId}` : "/",
+          "chat",
+          () => {
+            resetChat(scopedAgentId ?? undefined);
+            collapseMenus();
+          },
+        )}
+        className={`px-2.5 py-1.5 gap-2 rounded-l-full flex items-center text-sm font-normal ${
           isNewChatActive
-            ? "bg-sidebar-primary text-sidebar-primary-foreground hover:bg-sidebar-primary/90 shadow-sm"
+            ? "bg-sidebar-primary text-sidebar-primary-foreground shadow-sm"
             : "text-sidebar-foreground hover:bg-sidebar-accent"
         }`}
         title={scopedAgentName ? `New chat – ${scopedAgentName}` : undefined}
       >
-        <MessageSquare className={`w-5 h-5 shrink-0 ${SIDEBAR_ICON_TRANSITION} ${isNewChatActive ? "text-sidebar-primary-foreground" : "text-brand-icon"}`} strokeWidth={2} />
+        <MessageSquare className={`w-5 h-5 shrink-0 ${isNewChatActive ? "text-sidebar-primary-foreground" : "text-brand-icon"}`} strokeWidth={2} />
         <span className="flex-1 min-w-0 truncate">
           New chat
           {scopedAgentName && (
-            <span className={`${SIDEBAR_ICON_TRANSITION} ${isNewChatActive ? "text-sidebar-primary-foreground/70" : "text-muted-foreground"}`}> – {scopedAgentName}</span>
+            <span className={isNewChatActive ? "text-sidebar-primary-foreground/70" : "text-muted-foreground"}> – {scopedAgentName}</span>
           )}
         </span>
       </NavLink>
@@ -3830,6 +3963,7 @@ export default function Sidebar() {
   return (
     <>
       {!overrideHidden && <aside
+        data-sidebar-navigation-scope
         className={`hidden md:flex flex-col bg-sidebar border-r border-sidebar-border h-full overflow-hidden relative shrink-0 transition-[width,border] [transition-duration:90ms] ${
           collapsed ? "w-[54px]" : ""
         }`}

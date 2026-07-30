@@ -42,6 +42,7 @@ import {
   firstDegradedProviderTabValue,
   providerStatusTabClassName,
 } from "@/lib/provider-status-tabs";
+import { finishSidebarNavigation } from "@/lib/sidebar-navigation";
 import {
   getProviderAlertMuteMode,
   isProviderAlertMuted,
@@ -1449,6 +1450,9 @@ function ProviderUsagePanel({ provider }: { provider: ProviderUsageSnapshot }) {
 export default function Layout() {
   const navigate = useNavigate();
   const location = useLocation();
+  useLayoutEffect(() => {
+    finishSidebarNavigation();
+  }, [location.pathname]);
   const isMobile = useIsMobile();
   const offlineReadingMode = useOfflineReadingMode();
   // When the mobile chat/preview switcher is showing the Preview full-screen,
@@ -2069,6 +2073,7 @@ export default function Layout() {
         )}
         <main
           ref={mainContentRef}
+          data-sidebar-page-surface
           // Site-assist fallback marker: every routed page advertises its
           // resolved title, so the assistant can locate the operator even on
           // pages without an assist definition.

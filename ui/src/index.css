@@ -1184,3 +1184,58 @@
   border-radius: inherit;
   background: radial-gradient(ellipse at center, hsl(var(--primary) / 0.08) 0%, transparent 70%);
 }
+
+/* Sidebar navigation gets one paint of immediate feedback before the routed
+   tree starts its heavier commit. Chat-to-chat navigation hides only the
+   transcript, leaving the already-mounted composer stable. */
+html[data-sidebar-chat-navigation-pending="true"] [data-chat-transcript-region],
+html[data-sidebar-page-navigation-pending="true"] [data-sidebar-page-surface] {
+  visibility: hidden;
+}
+
+[data-sidebar-navigation-row][data-navigation-active] {
+  transition: none !important;
+}
+
+[data-sidebar-navigation-row][data-navigation-active="true"] {
+  background-color: hsl(var(--sidebar-primary)) !important;
+  color: hsl(var(--sidebar-primary-foreground)) !important;
+}
+
+[data-sidebar-navigation-row][data-navigation-active="true"] svg {
+  color: currentColor !important;
+}
+
+[data-sidebar-navigation-row][data-navigation-active="false"] {
+  background-color: transparent !important;
+  color: hsl(var(--sidebar-foreground)) !important;
+}
+
+[data-sidebar-navigation-row][data-navigation-active="true"] > button {
+  color: hsl(var(--sidebar-primary-foreground)) !important;
+}
+
+[data-sidebar-navigation-row][data-navigation-active="false"] > button {
+  color: hsl(var(--sidebar-foreground)) !important;
+}
+
+[data-sidebar-navigation-row][data-navigation-active="true"] [data-sidebar-chat-leading-icon] {
+  fill: currentColor !important;
+}
+
+[data-sidebar-navigation-row][data-navigation-active="true"] [data-sidebar-chat-unread-badge] {
+  display: none;
+}
+
+[data-sidebar-navigation-row][data-navigation-active="false"][data-sidebar-chat-unread="false"] [data-sidebar-chat-leading-icon] {
+  fill: transparent !important;
+}
+
+[data-sidebar-navigation-row][data-navigation-active="true"] [data-sidebar-chat-action] {
+  color: hsl(var(--sidebar-primary-foreground) / 0.8) !important;
+  background-image: linear-gradient(
+    to right,
+    transparent,
+    hsl(var(--sidebar-primary)) 40%
+  ) !important;
+}

@@ -1,0 +1,157 @@
+/** @vitest-environment jsdom */
+
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import {
+  afterNextPaint,
+  beginSidebarChatNavigation,
+  beginSidebarPageNavigation,
+  finishSidebarNavigation,
+  type AnimationFrameHost,
+} from "@/lib/sidebar-navigation";
+
+afterEach(() => {
+  finishSidebarNavigation();
+  document.body.replaceChildren();
+});
+
+describe("sidebar navigation feedback", () => {
+  it("selects the destination row and blanks only the mounted transcript", () => {
+    document.body.innerHTML = `
+      <div data-sidebar-navigation-scope>
+        <div data-sidebar-navigation-row data-sidebar-navigation-current="true">
+          <button id="current">Current chat</button>
+        </div>
+        <div data-sidebar-navigation-row>
+          <button id="destination">Destination chat</button>
+        </div>
+      </div>
+      <div data-chat-transcript-region>Old transcript</div>
+      <div data-chat-composer>Composer stays mounted</div>
+    `;
+
+    const current = document.querySelector<HTMLElement>("#current")!;
+    const destination = document.querySelector<HTMLElement>("#destination")!;
+
+    expect(beginSidebarChatNavigation(destination)).toBe(true);
+    expect(current.closest("[data-sidebar-navigation-row]")).toHaveAttribute(
+      "data-navigation-active",
+      "false",
+    );
+    expect(destination.closest("[data-sidebar-navigation-row]")).toHaveAttribute(
+      "data-navigation-active",
+      "true",
+    );
+    expect(document.documentElement).toHaveAttribute(
+      "data-sidebar-chat-navigation-pending",
+      "true",
+    );
+    expect(document.documentElement).not.toHaveAttribute(
+      "data-sidebar-page-navigation-pending",
+    );
+
+    finishSidebarNavigation();
+    expect(document.documentElement).not.toHaveAttribute(
+      "data-sidebar-chat-navigation-pending",
+    );
+    expect(document.querySelector("[data-navigation-active]")).toBeNull();
+  });
+
+  it("uses the whole page surface when no persistent chat composer is mounted", () => {
+    document.body.innerHTML = `
+      <div data-sidebar-navigation-scope>
+        <a data-sidebar-navigation-row id="destination" href="/chat/main/session">Chat</a>
+      </div>
+    `;
+
+    expect(beginSidebarChatNavigation(document.querySelector("#destination")!)).toBe(true);
+    expect(document.documentElement).toHaveAttribute(
+      "data-sidebar-page-navigation-pending",
+      "true",
+    );
+    expect(document.documentElement).not.toHaveAttribute(
+      "data-sidebar-chat-navigation-pending",
+    );
+  });
+
+  it("shares immediate selection feedback with routed sidebar menu rows", () => {
+    document.body.innerHTML = `
+      <div data-sidebar-navigation-scope>
+        <a data-sidebar-navigation-row data-sidebar-navigation-current="true" id="current" href="/jobs">Jobs</a>
+        <a data-sidebar-navigation-row id="destination" href="/usage">Usage</a>
+      </div>
+    `;
+
+    expect(beginSidebarPageNavigation(document.querySelector("#destination")!)).toBe(true);
+    expect(document.querySelector("#current")).toHaveAttribute(
+      "data-navigation-active",
+      "false",
+    );
+    expect(document.querySelector("#destination")).toHaveAttribute(
+      "data-navigation-active",
+      "true",
+    );
+    expect(document.documentElement).toHaveAttribute(
+      "data-sidebar-page-navigation-pending",
+      "true",
+    );
+  });
+
+  it("waits for one browser paint before starting routed work", () => {
+    const callbacks = new Map<number, FrameRequestCallback>();
+    let nextHandle = 1;
+    const host: AnimationFrameHost = {
+      requestAnimationFrame: vi.fn((callback: FrameRequestCallback) => {
+        const handle = nextHandle++;
+        callbacks.set(handle, callback);
+        return handle;
+      }),
+      cancelAnimationFrame: vi.fn((handle: number) => {
+        callbacks.delete(handle);
+      }),
+    };
+    const routedWork = vi.fn();
+
+    afterNextPaint(routedWork, host);
+    const firstFrame = callbacks.get(1)!;
+    callbacks.delete(1);
+    firstFrame(0);
+    expect(routedWork).not.toHaveBeenCalled();
+
+    const secondFrame = callbacks.get(2)!;
+    callbacks.delete(2);
+    secondFrame(16);
+    expect(routedWork).toHaveBeenCalledOnce();
+  });
+
+  it("keeps only the latest destination active across rapid clicks", () => {
+    document.body.innerHTML = `
+      <div data-sidebar-navigation-scope>
+        <div data-sidebar-navigation-row data-sidebar-navigation-current="true">
+          <button id="current">Current chat</button>
+        </div>
+        <div data-sidebar-navigation-row>
+          <button id="first">First destination</button>
+        </div>
+        <div data-sidebar-navigation-row>
+          <button id="second">Second destination</button>
+        </div>
+      </div>
+    `;
+
+    const first = document.querySelector<HTMLElement>("#first")!;
+    const second = document.querySelector<HTMLElement>("#second")!;
+    beginSidebarChatNavigation(first);
+    beginSidebarChatNavigation(second);
+
+    expect(first.closest("[data-sidebar-navigation-row]")).toHaveAttribute(
+      "data-navigation-active",
+      "false",
+    );
+    expect(second.closest("[data-sidebar-navigation-row]")).toHaveAttribute(
+      "data-navigation-active",
+      "true",
+    );
+    expect(document.querySelectorAll('[data-navigation-active="true"]')).toHaveLength(1);
+  });
+});
