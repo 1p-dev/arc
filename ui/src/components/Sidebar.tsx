@@ -2289,7 +2289,7 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
       className={`flex items-center gap-0.5 text-[11px] font-normal whitespace-nowrap transition-colors ${unreadOnly ? "text-foreground" : "text-muted-foreground/50 hover:text-foreground"}`}
       title={unreadOnly ? "Show all non-pinned chats" : "Show unread non-pinned chats only"}
     >
-      {unreadOnly ? "All" : "Unread only"}
+      {unreadOnly ? "Unread only" : "All"}
     </button>
   );
 
