@@ -30,7 +30,11 @@ import { createHash } from "node:crypto";
 import path from "node:path";
 
 import { FLOWDOWN_COMPILER_AGENT_ID, verifyFlowdownOperatorPreflightPermit } from "../flowdownOperatorPreflight.js";
-import { getFlowdownCompileDispatch, verifyFlowdownCompileContext } from "../flowdownCompileDispatchRegistry.js";
+import {
+  bindFlowdownCompilePlan,
+  getFlowdownCompileDispatch,
+  verifyFlowdownCompileContext,
+} from "../flowdownCompileDispatchRegistry.js";
 import {
   assertFlowdownModernBuildAcceptance,
   createFlowdownCompilerBuildAdmission,
@@ -174,18 +178,28 @@ async function verifyFlowdownBuildSeal(input: {
       "The sealed Flowdown compiler job, run, task or worker session is no longer active. No build row or trigger change was written; dispatch a fresh compiler stage from the coordinator.",
     );
   }
-  if (snapshot.complexity.mode === "complex") {
-    const context = verifyFlowdownCompileContext(job!, snapshot.sourceHash);
-    if (
-      !context.ok
-      || !compilerDispatch.planHash
-      || context.planHash !== compilerDispatch.planHash
-    ) {
-      return err(
-        "flowdown_compile_context_stale",
-        "The complex Flowdown plan.md changed or became invalid after the coding worker was dispatched. No build row or trigger change was accepted; return to the coordinator for a newly bound compile stage.",
-      );
-    }
+  if (input.params.status !== "failed") {
+    assertFlowdownModernBuildAcceptance(input.params);
+  }
+  const context = verifyFlowdownCompileContext(job!, snapshot.sourceHash);
+  if (!context.ok) {
+    return err(
+      "flowdown_compile_context_stale",
+      `${context.reason} No build row or trigger change was accepted; correct the compile context before its binding point, or return to the coordinator for a fresh compile stage.`,
+    );
+  }
+  const boundDispatch = compilerDispatch.planHash
+    ? compilerDispatch
+    : bindFlowdownCompilePlan({
+        jobId: jobId!,
+        taskId: compilerDispatch.taskId,
+        planHash: context.planHash,
+      });
+  if (!boundDispatch || boundDispatch.planHash !== context.planHash) {
+    return err(
+      "flowdown_compile_context_stale",
+      "The Flowdown plan.md changed or became invalid after the compiler context was bound. No build row or trigger change was accepted; return to the coordinator for a fresh compile stage.",
+    );
   }
 
   return null;
@@ -358,7 +372,6 @@ export function createFlowBuildTool(
         // checks that FLOW.md stays unchanged across smoke and commit.
         const sealError = await verifyFlowdownBuildSeal({ sessionKey, agentId, params });
         if (sealError) return sealError;
-        if (params.status !== "failed") assertFlowdownModernBuildAcceptance(params);
         const projectIds = resolveCreationProjectIds({
           projectId: params.project_id,
           sessionKey,

@@ -78,7 +78,7 @@ When working on research tasks, apply these dimensions:
 
 ## Plan Update
 
-After completing or failing your task, update the living plan. Read the `plan-update` skill for the full protocol. At minimum: tick your task checkbox, add your outcome, append any decisions to the Decisions section (e.g. methodology choices, source evaluations), and note any risks or open questions discovered. Use `workspace_read_file` and `workspace_write_file` on `plan.md` in the job workspace. Do not skip this.
+After completing or failing your task, update the living plan unless the task assignment marks it as immutable or as a bound compile context. For an ordinary living plan, read the `plan-update` skill for the full protocol. At minimum: tick your task checkbox, add your outcome, append any decisions to the Decisions section (e.g. methodology choices, source evaluations), and note any risks or open questions discovered. Use `workspace_read_file` and `workspace_write_file` on `plan.md` in the job workspace.
 
 ## Learning
 

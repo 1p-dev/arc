@@ -2103,23 +2103,11 @@ function appendReviewAmendment(flowDir: string, note: string, keys: string[]): v
 }
 
 /**
- * Server-side enforcement of the Coverage Contract — the load-bearing
- * accept gate. The plan agent writes a `## REQUIRED BY COMPILER —
- * Coverage Contract` table at the top of `plan.md` with one row per
- * verb the FLOW.md prose uses. The worker MUST copy the FINAL
- * filled-in table into `compilation-notes.md` under a `coverage:`
- * heading, with every cell containing real values (not the
- * `<artifact.mjs:LINE>` / `<function>` placeholders) and every
- * `Confirmed by worker` box flipped to `☑`. Builds that ship without
- * this contract fulfilled are rejected here — no LLM in the loop for
- * this check; a placeholder cell or unchecked box is mechanical.
- *
- * This is the floor. Coordinator's acceptance review adds a semantic
- * row-by-row verification on top: opens each cited file:line, asks
- * if the code actually performs the verb. But the floor catches the
- * easy failures (table missing, cells empty, boxes unchecked) at the
- * server boundary so the worker can't even ship a build that
- * obviously failed the contract.
+ * Server-side enforcement of the compiler's concrete coverage evidence.
+ * After coding, the worker writes one row per business effect under
+ * `coverage:` in compilation-notes.md. Every cell contains a real
+ * implementation reference and every confirmation is checked. The plan stays
+ * a compact decision context; coverage is generated from the finished code.
  */
 function validateCoverageContract(params: { flowPath: string; artifactCwd?: string }): void {
   const notesPath = resolveCompilationNotesPath(params);
@@ -2132,8 +2120,8 @@ function validateCoverageContract(params: { flowPath: string; artifactCwd?: stri
     throw new Error(
       `Flowdown build acceptance failed: compilation-notes.md not found at ${notesPath}. ` +
         `The worker must call the flow_compilation_notes tool to write the file (including ` +
-        `the final filled-in Coverage Contract table) before calling flow_build. ` +
-        `See flowdown-compile-plan SKILL.md § REQUIRED BY COMPILER — Coverage Contract.`,
+        `the concrete coverage table) before calling flow_build. See flowdown-compiler-node ` +
+        `SKILL.md section 8.`,
     );
   }
   const content = readFileSync(notesPath, "utf8");
@@ -2141,10 +2129,9 @@ function validateCoverageContract(params: { flowPath: string; artifactCwd?: stri
   if (!coverage) {
     throw new Error(
       `Flowdown build acceptance failed: compilation-notes.md is missing a 'coverage:' section ` +
-        `with the filled-in Coverage Contract table. The worker must copy the final table from ` +
-        `plan.md's '## REQUIRED BY COMPILER — Coverage Contract' section into compilation-notes.md ` +
-        `under a 'coverage:' heading, with every cell filled and every 'Confirmed by worker' box ` +
-        `flipped to ☑. See flowdown-compile-plan SKILL.md.`,
+        `with concrete rows generated from the finished artifact. Add it with flow_compilation_notes, ` +
+        `fill every cell and flip every 'Confirmed by worker' box to ☑. See flowdown-compiler-node ` +
+        `SKILL.md section 8.`,
     );
   }
   const rows = parseCoverageRows(coverage);
@@ -2179,7 +2166,7 @@ function validateCoverageContract(params: { flowPath: string; artifactCwd?: stri
   }
   if (failures.length > 0) {
     throw new Error(
-      `Flowdown build acceptance failed: Coverage Contract has ${failures.length} incomplete row(s) ` +
+      `Flowdown build acceptance failed: coverage evidence has ${failures.length} incomplete row(s) ` +
         `in compilation-notes.md:\n- ${failures.join("\n- ")}\n` +
         `Rewrite the artifact, fill the table, and re-call flow_build.`,
     );
@@ -2265,16 +2252,17 @@ function parseCoverageRows(block: string): CoverageRow[] {
 }
 
 /**
- * Reachability check — every Coverage Contract row's cited function must be
- * reachable from `main()` via the artifact's call graph. Catches the failure
+ * Reachability check — every coverage row's cited function must be a named
+ * function in artifact.mjs reachable from `main()`. Catches the failure
  * pattern where the worker writes a function (so the row's coverage check
  * passes) but never wires it into the entry-point dispatch (so it never runs
  * in production).
  *
- * Approach: parse artifact.mjs via regex (the compiled artifact follows
- * predictable JS shape). Build caller→callee map for every named function.
- * BFS from `main`. Every row's `Function name` cell must be in the reachable
- * set. Reject the build with row-specific errors if not.
+ * Approach: parse artifact.mjs via regex (the compiled artifact follows a
+ * predictable JS shape). Build a caller→callee map for its named functions and
+ * BFS from `main`. Imported modules are deliberately not traversed, so a row
+ * for an imported helper cites the reachable artifact.mjs caller while its
+ * implementation reference may point to the helper module.
  *
  * Method calls (`obj.method()`) and dynamically-dispatched calls
  * (`dispatch[step](args)`) are not traced — those false negatives are
@@ -2314,14 +2302,14 @@ function validateCoverageReachability(params: { flowPath: string; artifactCwd?: 
     if (!fnName) continue; // empty / placeholder cells handled by validateCoverageContract
     if (!reachable.has(fnName)) {
       unreachable.push(
-        `row ${i + 1} (${row.verb || "verb missing"}): function \`${fnName}\` is defined but not reached from \`main()\`. The Coverage Contract row's coverage is structural only — the function never runs at trigger time. Wire it into the dispatch from main() (or a function main() reaches).`,
+        `row ${i + 1} (${row.verb || "verb missing"}): \`${fnName}\` is not a named function in artifact.mjs reachable from \`main()\`. The analyser does not traverse imported modules. Cite the reachable artifact.mjs caller in 'Function name'; 'Implementation reference' may still point to the imported helper.`,
       );
     }
   }
 
   if (unreachable.length > 0) {
     throw new Error(
-      `Flowdown build acceptance failed: Coverage Contract has ${unreachable.length} unreachable function(s):\n- ${unreachable.join("\n- ")}\n` +
+      `Flowdown build acceptance failed: coverage evidence has ${unreachable.length} unreachable function(s):\n- ${unreachable.join("\n- ")}\n` +
         `Reachable from main(): ${[...reachable].sort().join(", ")}`,
     );
   }

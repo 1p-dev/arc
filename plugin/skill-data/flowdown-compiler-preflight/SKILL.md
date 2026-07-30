@@ -70,6 +70,8 @@ For every helper the artifact spawns, run it with `FLOWDOWN_DRY_RUN=1`. It must 
 
 Keep the compile context compact: report IDs and digests, stable connection names, non-pass check codes, helper outcomes and required trigger state. Never paste secrets, raw provider records or log tails into `plan.md`.
 
+When the sealed trigger record carries an earlier execution error, pass it internally only as `recorded execution-process error: <stable code>; gateway diagnostics: pass | block | unknown`. Do not label ownership or add a free-form cause to a compiler brief.
+
 ## 4. Prove activation and live ingress separately
 
 After `flow_build` accepts the immutable artifact and registers external triggers disabled, call `flowdown_check_readiness` with `phase:"activation"` and `requireRecentEvidence:false`. This report must bind the exact current build, source, path, workspace and ingress digest.

@@ -24,6 +24,8 @@ describe("Flowdown compiler workflow skills", () => {
     expect(coordinator).toContain('task_log({jobId, taskId, message:');
     expect(coordinator).toContain('"activityId": "<task_log activityId>"');
     expect(coordinator).toContain("same coordinator session and a task in the current run after the sealed pre-flight");
+    expect(coordinator).toContain("You may amend a planning error before compiler dispatch");
+    expect(coordinator).toContain("Do not update either plan during worker close-out");
     expect(coordinator).not.toContain('"whyAfterPreflight"');
     expect(coordinator).not.toContain('"kind": "runtime-discovery"');
 
@@ -39,6 +41,9 @@ describe("Flowdown compiler workflow skills", () => {
     expect(plan).toContain("Use exactly these five sections");
     expect(plan).toContain("Do not copy it into the flow directory");
     expect(plan).toContain("Do not load the Node compiler, artifact, config, logging and every provider skill");
+    expect(plan).toContain("Do not add a second obligations table");
+    expect(plan).toContain("there is no outcome, completion, test-result");
+    expect(plan).toContain("do not update it during close-out");
     expect(preflight).toContain("flowdown_check_readiness");
     expect(preflight).toContain("read-only");
     expect(preflight).toContain("readyForActivation");
@@ -51,6 +56,9 @@ describe("Flowdown compiler workflow skills", () => {
 
     expect(node).toContain("separate `manifest.smokeRuns[]` entry");
     expect(node).toContain("Confirm every returned run passed");
+    expect(node).toContain("Keep fixture IDs stable across retries");
+    expect(node).toContain("The analyser does not traverse imports");
+    expect(node).toContain("Do not repeat the plan, coverage rows, revision history");
     expect(artifact).toContain("executes cases independently and in order");
     expect(artifact).toContain("Never flatten branches into one tape");
     expect(artifact).not.toContain("Coverage Contract");
@@ -76,6 +84,16 @@ describe("Flowdown compiler workflow skills", () => {
     expect(buildChat).toContain("## Operator pre-flight");
     expect(buildChat).toContain("- Unresolved operator inputs: none");
     expect(buildChat).toContain("The job system is not an extension of this interview");
+  });
+
+  it("keeps trigger diagnostics neutral until bounded evidence identifies a mechanism", () => {
+    const entry = readSkill("plugin/skills/flowdown-compile/SKILL.md");
+    const preflight = readSkill("plugin/skill-data/flowdown-compiler-preflight/SKILL.md");
+
+    expect(entry).toContain("recorded execution-process error: <stable code or none>; gateway diagnostics: pass | block | unknown");
+    expect(entry).toContain("say it *might* be a platform issue");
+    expect(preflight).toContain("Do not label ownership or add a free-form cause");
+    expect(`${entry}\n${preflight}`).not.toContain("platform-side");
   });
 
   it("keeps reference channel triggers inside the sealed ingress contract", () => {

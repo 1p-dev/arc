@@ -78,6 +78,22 @@ export function releaseFlowdownCompileDispatch(
   ).run(...sqlParams(jobId, stage, taskId));
 }
 
+export function bindFlowdownCompilePlan(input: {
+  jobId: string;
+  taskId: string;
+  planHash: string;
+}): FlowdownCompileDispatch | null {
+  getDb().prepare(
+    `UPDATE flow_compile_dispatches
+        SET planHash = ?
+      WHERE jobId = ?
+        AND stage = 'compiler'
+        AND taskId = ?
+        AND planHash IS NULL`,
+  ).run(...sqlParams(input.planHash, input.jobId, input.taskId));
+  return getFlowdownCompileDispatch(input.jobId, "compiler");
+}
+
 export type FlowdownCompileContextVerification =
   | { ok: true; path: string; planHash: string }
   | { ok: false; reason: string };
@@ -105,7 +121,7 @@ export function verifyFlowdownCompileContext(
   try {
     plan = fs.readFileSync(planPath, "utf8");
   } catch {
-    return { ok: false, reason: "The complex-flow planner has not persisted the canonical plan.md compile context." };
+    return { ok: false, reason: "The canonical plan.md compile context has not been persisted." };
   }
   if (Buffer.byteLength(plan, "utf8") > MAX_COMPILE_CONTEXT_SAFETY_BYTES) {
     return {

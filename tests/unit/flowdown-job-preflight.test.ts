@@ -10,6 +10,7 @@ import { closeEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/d
 import { closeDb, getDb, setDbPathForTests } from "../../plugin/src/db.js";
 import { issueFlowdownJobDispatchPermit } from "../../plugin/src/flowdownDispatchPermitRegistry.js";
 import {
+  getFlowdownCompileDispatch,
   reserveFlowdownCompileDispatch,
   verifyFlowdownCompileContext,
 } from "../../plugin/src/flowdownCompileDispatchRegistry.js";
@@ -46,6 +47,10 @@ import { createJobCreateTool } from "../../plugin/src/tools/job-create.js";
 import { createJobRequestInputTool, JobRequestInputInput } from "../../plugin/src/tools/job-operator-input.js";
 import { createTaskLogTool } from "../../plugin/src/tools/task-log.js";
 import { createTaskSpawnWorkerTool } from "../../plugin/src/tools/task-spawn-worker.js";
+import {
+  createWorkspaceEditFileTool,
+  createWorkspaceWriteFileTool,
+} from "../../plugin/src/tools/workspace-files.js";
 import { recordWorkerSpawn } from "../../plugin/src/worker-ledger.js";
 import type {
   FlowdownCompileWorkflowRequest,
@@ -319,6 +324,46 @@ async function addFlowdownTask(input: {
     recoveryAttempts: 0,
   };
   await insertTask(input.jobId, task);
+}
+
+async function writeReadyCompilePlan(
+  jobId: string,
+  sourceHash: string,
+): Promise<{ basePath: string; planPath: string }> {
+  const job = await getJob(jobId);
+  const workspace = job?.workspaces.find((candidate) =>
+    candidate.provider === "local" && Boolean(candidate.uri));
+  if (!workspace?.uri) throw new Error("missing Flowdown job workspace");
+  const basePath = workspace.path ?? "";
+  const planDirectory = join(workspace.uri, basePath);
+  const planPath = join(planDirectory, "plan.md");
+  mkdirSync(planDirectory, { recursive: true });
+  writeFileSync(planPath, `---
+sourceHash: ${sourceHash}
+status: ready
+---
+
+### 1. Source and intent
+
+Compile the sealed flow.
+
+### 2. Resolved dependencies and ingress
+
+All dependencies are resolved.
+
+### 3. Non-default design and safety decisions
+
+Use the selected reference without extra architecture.
+
+### 4. Acceptance cases
+
+Main branch: default input -> processed.
+
+### 5. Build constraints
+
+No deviations from the selected reference.
+`, "utf8");
+  return { basePath, planPath };
 }
 
 beforeEach(async () => {
@@ -1346,6 +1391,26 @@ ON TIMEOUT: after one minute, STOP.
       message: expect.stringContaining("modern smokeRuns"),
     });
     expect(runBuild).not.toHaveBeenCalled();
+    expect(getFlowdownCompileDispatch(running.jobId, "compiler")?.planHash).toBeNull();
+
+    expect(await buildTool.execute("reject-missing-simple-plan", {
+      workspaceId: setup.defaultWorkspace.id,
+      flowName: "preflight-example",
+      flowPath: fixture.flowPath,
+      artifact: { command: "node", args: ["artifact.mjs"] },
+      smokeRuns: [{ name: "main branch", input: {}, tape: [] }],
+      project_id: setup.project.id,
+    })).toMatchObject({
+      status: "error",
+      error: "flowdown_compile_context_stale",
+      message: expect.stringContaining("canonical plan.md"),
+    });
+    expect(getFlowdownCompileDispatch(running.jobId, "compiler")?.planHash).toBeNull();
+
+    const compilePlan = await writeReadyCompilePlan(
+      running.jobId,
+      fixture.permit.sourceHash,
+    );
 
     expect(await buildTool.execute("accept-simple-build", {
       workspaceId: setup.defaultWorkspace.id,
@@ -1356,6 +1421,33 @@ ON TIMEOUT: after one minute, STOP.
       project_id: setup.project.id,
     })).toMatchObject({ status: "ok", build: { id: "simple-build" } });
     expect(runBuild).toHaveBeenCalledOnce();
+    expect(getFlowdownCompileDispatch(running.jobId, "compiler")?.planHash)
+      .toMatch(/^[a-f0-9]{64}$/);
+
+    const workerContext = {
+      agentId: "flowdown-compiler",
+      sessionKey: simpleSpawn.workerSessionKey as string,
+      projectId: setup.project.id,
+    };
+    expect(resultJson(await createWorkspaceWriteFileTool(workerContext).execute("rewrite-bound-plan", {
+      workspaceId: setup.defaultWorkspace.id,
+      basePath: compilePlan.basePath,
+      path: "plan.md",
+      content: "changed after binding",
+    }))).toMatchObject({
+      error: "flowdown_compile_plan_locked",
+      message: expect.stringContaining("bound context"),
+    });
+    expect(resultJson(await createWorkspaceEditFileTool(workerContext).execute("edit-bound-plan", {
+      workspaceId: setup.defaultWorkspace.id,
+      basePath: compilePlan.basePath,
+      path: "plan.md",
+      old_string: "Compile the sealed flow.",
+      new_string: "Compile a different flow.",
+    }))).toMatchObject({
+      error: "flowdown_compile_plan_locked",
+      message: expect.stringContaining("bound context"),
+    });
   });
 
   it("rejects flow_build outside a verified Flowdown compiler job for every caller", async () => {
@@ -1589,6 +1681,20 @@ Resume after the timer and stop.
 
 Use the selected wait primitive.
 `, "utf8");
+
+    expect(resultJson(await createWorkspaceEditFileTool({
+      agentId: "coordinator",
+      sessionKey: running.coordinatorSessionKey,
+      projectId: setup.project.id,
+    }).execute("coordinator-amends-unbound-plan", {
+      workspaceId: setup.defaultWorkspace.id,
+      basePath: workspace.path,
+      path: "plan.md",
+      old_string: "Persist and resume the wait once.",
+      new_string: "Persist and resume the wait exactly once.",
+    }))).toMatchObject({
+      replacements: 1,
+    });
 
     expect(resultJson(await tool.execute("spawn-unbound-compiler", {
       jobId: running.jobId,

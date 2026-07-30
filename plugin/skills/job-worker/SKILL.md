@@ -127,6 +127,8 @@ tokens trying to finish.
 
 ## Update the plan
 
+If the task assignment marks `plan.md` as immutable or as a bound compile context, that task-specific contract overrides this generic close-out step. Leave the plan unchanged and return the outcome through the required typed result.
+
 If the job has a `plan.md`, updating it is part of closing -- the coordinator
 verifies it. Read it (`workspace_read_file(workspaceId, basePath, "plan.md")`),
 tick your task's checkbox with the outcome (`- [x] <title> -- completed:

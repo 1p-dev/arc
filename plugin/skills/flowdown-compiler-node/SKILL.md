@@ -24,6 +24,8 @@ The coordinator brief supplies:
 
 Load `job-worker` first and follow its lifecycle. Never rediscover a known path with `find /` or a whole-filesystem scan.
 
+The Flowdown plan rule overrides the generic job-worker close-out rule. `plan.md` is compile context, not a living progress log. Do not append outcomes, tick tasks or revise it after its binding point.
+
 ## 1. Establish the compile context
 
 Read `FLOW.md` and sibling `REVIEW.md` when present.
@@ -94,7 +96,7 @@ Use three distinct outcomes:
 
 Omit `agentId` for ordinary `AgentConversation` judgement so it uses passthrough. A flow may target a named reasoning agent only when the sealed brief deliberately requires that agent's tools, workspace or memory and the runtime grant proves it is available. A skill or demanding classification prompt alone is not a reason to inherit an agent's standing context.
 
-Acceptance gives each `flow_build` attempt fresh app data while sharing that data across cases in the same attempt. Use distinct message or event IDs for unrelated cases. Reuse an ID only when the case deliberately proves idempotency or deduplication; the expected result code must distinguish that duplicate branch.
+Acceptance gives each `flow_build` attempt fresh app data while sharing that data across cases in the same attempt. Keep fixture IDs stable across retries; do not rename or namespace them merely because an earlier attempt ran. Within one attempt, use distinct IDs for unrelated cases. Reuse an ID only when the case deliberately proves idempotency or deduplication, and distinguish that branch with its expected result code.
 
 ## 6. Test locally
 
@@ -117,15 +119,15 @@ Use Workspace read, write and edit tools for project files. Do not fall back to 
 
 ## 8. Record concrete build evidence
 
-Call `flow_compilation_notes` for the current source hash. Record selected packages, stable connection or binding names, sample paths, non-default decisions, readiness report ID and known pitfalls. Never record secrets or raw logs.
+Call `flow_compilation_notes` for the current source hash. Record selected packages, stable connection or binding names, sample paths, non-default decisions, readiness report ID and durable pitfalls. Do not copy the plan, readiness checklist, acceptance cases or revision history. Never record secrets or raw logs.
 
-Under `notes`, add a concrete `## coverage:` table with one row per plan obligation:
+Under `notes`, add a concrete `## coverage:` table with one row per material business obligation:
 
 | # | Verb | Required runtime call | Implementation reference | Function name | Confirmed by worker |
 |---|---|---|---|---|---|
 | 1 | Send approved digest | `notify_human` | `artifact.mjs:142` | `sendApprovedDigest` | ☑ |
 
-Every cited file and line must exist, the named function must be reachable from `main`, and the code must perform the stated effect. This is implementation evidence generated after coding, not a placeholder table copied through planning.
+Every cited file and line must exist and the code must perform the stated effect. `Function name` must name a function defined in `artifact.mjs` that the current analyser can reach from `main()`. The analyser does not traverse imports: when the effect is implemented in `business-logic.mjs` or another module, cite that file in `Implementation reference` but name its reachable `artifact.mjs` caller in `Function name`. This is implementation evidence generated after coding, not a placeholder table copied through planning.
 
 ## 9. Submit once per verified revision
 
@@ -147,13 +149,12 @@ An accepted artifact is an immutable server snapshot with an integrity seal. Do 
 
 If external ingress is required, call `flowdown_check_readiness` with `phase:"activation"` and `requireRecentEvidence:false` after the disabled route exists. Return `readyForActivation` to the coordinator; the worker does not enable the route. If the brief includes already-observed natural evidence, a second `requireRecentEvidence:true` report may also return `readyForLive`. Do not send a real external event unless the operator or brief explicitly authorised that test, and never treat `test_fire` as live proof.
 
-Call `task_complete` with:
+Call `task_complete` with one compact structured result:
 
-- source hash and selected reference;
-- focused test results;
-- preflight and readiness report IDs;
-- build ID and all acceptance run IDs;
-- registered trigger count and whether triggers are active or disabled;
-- any real-ingress step still requiring the build chat.
+```text
+{status, sourceHash, reference, testsPassed, preflightPassed, readinessReportId, buildId, acceptanceRunIds, registeredSubscriptions, triggerState, activationPending?}
+```
+
+Use IDs and booleans rather than per-case prose. Do not repeat the plan, coverage rows, revision history or a diagnostic narrative.
 
 The coordinator verifies these typed results and the job state. It does not re-run the artifact or repeat a prose review of the code.

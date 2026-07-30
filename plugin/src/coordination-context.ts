@@ -258,6 +258,13 @@ export async function buildTaskWorkerContext(job: Job, task: Task, workspaceRefs
     primary ? readContextFile(primary) : null,
   ]);
   const planContext = extractPlanContext(planText ?? undefined, task.title);
+  const isFlowdownCompile = job.team.config.workflow?.kind === "flowdown-compile";
+  const completionResultInstruction = isFlowdownCompile
+    ? "FLOWDOWN COMPLETION RESULT: Return only the compact typed evidence required by `flowdown-compiler-node`. Do not repeat the plan, individual acceptance-case prose, coverage rows, revision history or diagnostic narrative; those remain in their canonical files and typed build result."
+    : "COMPLETION RESULT SHAPE: The `result` string in `task_complete` MUST enumerate every output file with BOTH (a) the full workspace location -- workspace name + relative path, e.g. `main / haikus.md` -- and (b) the `workspace://workspaceId/path` link from `workspace_write_file.workspaceLink`. The coordinator relays this verbatim to the operator; if you omit the location or the link the operator cannot find the file.";
+  const planInstruction = isFlowdownCompile
+    ? "FLOWDOWN PLAN BOUNDARY: `plan.md` is compile context, not a living progress log. A complex-flow coordinator may amend it before compiler dispatch; a simple-flow worker may amend it before the first valid `flow_build` call. Once bound, leave it unchanged. Do not append completion, test, acceptance, coverage or revision results; return those through typed task evidence."
+    : "PLAN UPDATE OBLIGATION: After completing or failing, update the living plan. Read the `plan-update` skill, then use `workspace_read_file` and `workspace_write_file` to update `plan.md` in the job workspace.";
 
   return [
     "## Task Assignment",
@@ -276,8 +283,8 @@ export async function buildTaskWorkerContext(job: Job, task: Task, workspaceRefs
     "WORKSPACE OBLIGATION: Save ALL output files, deliverables, and artifacts to the job workspace listed above. Use `workspace_write_file` with the workspace ID, or write directly to the filesystem path shown. Do NOT save outputs to your own agent workspace or any other location. The operator and other agents can only see files in the job workspace. For scratch/temporary files, use `workspace_write_file` with `temp: true` to write to the default workspace's tmp/ folder.",
     "FILE LINK OBLIGATION: workspace:// links MUST use a workspace ID returned by a tool (`workspace_write_file`, `workspace_list`, `workspace_get`) -- it is ALWAYS a UUID. NEVER substitute a workspace name, slug, agent ID, or path segment. The string `main` is the default agent's name, NOT a workspace ID; a link like `workspace://main/...` is broken and shows the operator a \"Workspace main not found\" page. If you delegated work and did not write the file yourself, the only valid link is the `workspaceLink` the worker or coordinator reported back. If you don't have one, describe where the file is in words -- do not invent a link.",
     "TASK COMPLETION OBLIGATION: You MUST call `task_complete(taskId, jobId, result)` when finished, or `task_fail(taskId, jobId, reason)` if you attempted the work and could not complete it. If a task is no longer needed (plan changed, superseded, triviality gate fired), use `task_drop(taskId, jobId, reason)` instead -- `task_fail` is for genuine failures and triggers operator alerts.",
-    "COMPLETION RESULT SHAPE: The `result` string in `task_complete` MUST enumerate every output file with BOTH (a) the full workspace location -- workspace name + relative path, e.g. `main / haikus.md` -- and (b) the `workspace://workspaceId/path` link from `workspace_write_file.workspaceLink`. The coordinator relays this verbatim to the operator; if you omit the location or the link the operator cannot find the file.",
-    "PLAN UPDATE OBLIGATION: After completing or failing, update the living plan. Read the `plan-update` skill, then use `workspace_read_file` and `workspace_write_file` to update `plan.md` in the job workspace.",
+    completionResultInstruction,
+    planInstruction,
     ...(planContext ? [planContext] : []),
   ].join("\n");
 }
@@ -312,6 +319,11 @@ export function buildCoordinatorContext(job: Job, tasks: Task[], agentId: string
     for (const task of myTasks) {
       lines.push(`- [${task.status}] ${task.title} (ID: ${task.id}, Run: ${task.runId})`);
     }
+  }
+
+  if (job.team.config.workflow?.kind === "flowdown-compile") {
+    lines.push("");
+    lines.push("FLOWDOWN PLAN BOUNDARY: You may correct the canonical compile plan while preparing it. For a complex flow it becomes immutable when the compiler is dispatched; for a simple flow it becomes immutable on the first valid flow_build call. After binding, record outcomes in typed task and build evidence. A decision change requires a fresh compile stage.");
   }
 
   lines.push("");

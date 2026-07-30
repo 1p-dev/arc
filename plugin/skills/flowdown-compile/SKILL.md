@@ -137,12 +137,13 @@ Resolved inputs:
 - unresolved operator inputs: none
 - capability report: <compact result including catalogue and exact recommended reference paths>
 - readiness report: <report id, readyForBuild, readyForActivation, readyForLive, non-pass check codes>
+- recorded execution-process error: <stable code or none>; gateway diagnostics: pass | block | unknown
 - trigger state required at build: active | disabled
 
 Follow flowdown-compile-coordinator. Classify simple versus complex deterministically, dispatch the minimum workers, and return typed build plus readiness evidence.
 ```
 
-Do not paste skill procedures, provider records, log tails, secrets or `FLOW.md` into the job brief.
+Do not paste skill procedures, provider records, log tails, secrets or `FLOW.md` into the job brief. The line above is the only trigger-error diagnosis in the brief. Do not label ownership or add a free-form cause.
 
 ## 6. Wait for verified completion
 

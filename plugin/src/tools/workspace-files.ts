@@ -30,7 +30,8 @@ import {
   WorkspaceShowInput,
   WorkspaceWriteFileInput,
 } from "../tool-schemas.js";
-import { updatePlanTimestampForWorkspace } from "../registry.js";
+import { getJob, getJobIdForSession, updatePlanTimestampForWorkspace } from "../registry.js";
+import { getFlowdownCompileDispatch } from "../flowdownCompileDispatchRegistry.js";
 import { listProjectsForEntity } from "../projects.js";
 import {
   listAccessibleWorkspaces,
@@ -165,6 +166,27 @@ async function withWorkspaceFileLocks<T>(
 // at the same physical file onto a single key.
 function lockKeyFor(ref: WorkspaceRef, relPath: string): string {
   return path.resolve(ref.uri, relPath);
+}
+
+async function flowdownCompilePlanLockMessage(
+  context: WorkspaceCallerContext,
+  targets: Array<{ ref: WorkspaceRef; relPath: string }>,
+): Promise<string | null> {
+  if (!context.sessionKey) return null;
+  const jobId = getJobIdForSession(context.sessionKey);
+  if (!jobId) return null;
+  const job = await getJob(jobId);
+  if (job?.team.config.workflow?.kind !== "flowdown-compile") return null;
+  const dispatch = getFlowdownCompileDispatch(jobId, "compiler");
+  if (!dispatch?.planHash) return null;
+  const workspace = job.workspaces.find((candidate) =>
+    candidate.provider === "local" && Boolean(candidate.uri));
+  if (!workspace?.uri) return null;
+  const planPath = path.resolve(workspace.uri, workspace.path ?? "", "plan.md");
+  if (!targets.some((target) => path.resolve(target.ref.uri, target.relPath) === planPath)) {
+    return null;
+  }
+  return "The Flowdown plan.md is locked because it is the compiler's bound context. Record completion and test evidence in the typed task result; a changed decision requires a fresh compile stage.";
 }
 
 // Text MIME prefixes that should be decoded to UTF-8 rather than returned as base64
@@ -535,6 +557,11 @@ export function createWorkspaceWriteFileTool(context: WorkspaceCallerContext = {
         effectiveWsId = resolved.workspaceId;
         effectiveBasePath = resolved.basePath;
         const ref = resolved.ref;
+        const planLockMessage = await flowdownCompilePlanLockMessage(
+          context,
+          [{ ref, relPath }],
+        );
+        if (planLockMessage) return err("flowdown_compile_plan_locked", planLockMessage);
 
         // Hold the per-file lock across the actual write so a blind overwrite
         // can't land between an in-flight workspace_edit_file's read and write
@@ -674,6 +701,11 @@ export function createWorkspaceEditFileTool(context: WorkspaceCallerContext = {}
         ref = resolved.ref;
         effectiveWorkspaceId = resolved.workspaceId;
         effectiveBasePath = resolved.basePath;
+        const planLockMessage = await flowdownCompilePlanLockMessage(
+          context,
+          [{ ref, relPath }],
+        );
+        if (planLockMessage) return err("flowdown_compile_plan_locked", planLockMessage);
       } catch (error) {
         return err("workspace_edit_file_failed", (error as Error).message);
       }
@@ -793,6 +825,14 @@ export function createWorkspaceMoveFileTool(context: WorkspaceCallerContext = {}
         if (source.workspaceId !== destination.workspaceId || source.ref.uri !== destination.ref.uri) {
           throw new Error("workspace_move_must_stay_in_guarded_subtree");
         }
+        const planLockMessage = await flowdownCompilePlanLockMessage(
+          context,
+          [
+            { ref: source.ref, relPath },
+            { ref: destination.ref, relPath: destinationPath },
+          ],
+        );
+        if (planLockMessage) return err("flowdown_compile_plan_locked", planLockMessage);
         const result = await withWorkspaceFileLocks(
           [lockKeyFor(source.ref, relPath), lockKeyFor(source.ref, destinationPath)],
           () => moveWorkspaceFile(
@@ -847,6 +887,11 @@ export function createWorkspaceDeleteFileTool(context: WorkspaceCallerContext = 
           "manage",
           relPath,
         );
+        const planLockMessage = await flowdownCompilePlanLockMessage(
+          context,
+          [{ ref: resolved.ref, relPath }],
+        );
+        if (planLockMessage) return err("flowdown_compile_plan_locked", planLockMessage);
         const result = await workspaceFileLock(lockKeyFor(resolved.ref, relPath), () =>
           deleteWorkspaceFile(resolved.ref, relPath, revalidateWorkspaceCommit),
         );

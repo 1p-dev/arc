@@ -89,6 +89,8 @@ After the planner completes, read `plan.md` once and require:
 - at least one acceptance case per material branch;
 - no `TBD`, secret, raw log or second copied plan.
 
+You may amend a planning error before compiler dispatch, then read the corrected file back. Compiler dispatch binds the exact complex-flow plan hash and makes it immutable. On the simple path, the coding worker prepares the plan and the first valid `flow_build` call binds it. Do not update either plan during worker close-out. A later decision change requires a fresh compile stage.
+
 If it says `preflight_incomplete`, return that typed result to build chat without spawning the compiler. A predictable recipient, roster, account, permission or business choice should have been resolved there and must not become a job callback.
 
 Use `job_request_input` only when implementation reveals a genuinely new operator-only decision that could not reasonably have been found from the source, setup, review, capability and readiness evidence. Only the active coordinator may escalate. First record the discovery against a task in the current run and retain the returned activity ID:
@@ -133,7 +135,7 @@ On worker success, require:
 - trigger state is disabled whenever activation proof is pending;
 - `compilation-notes.md` contains concrete obligation-to-code coverage evidence.
 
-Do not rerun the flow, start a replacement smoke, or perform one LLM review per coverage row. The build boundary owns deterministic compilation, reachability, primitive, scenario and semantic-result checks. Return a precise rejected condition to the coding worker when typed evidence is missing.
+Do not copy the plan, individual acceptance cases or coverage rows into the coordinator result. Do not rerun the flow, start a replacement smoke, or perform one LLM review per coverage row. The build boundary owns deterministic compilation, reachability, primitive, scenario and semantic-result checks. Return a precise rejected condition to the coding worker when typed evidence is missing.
 
 ## 6. Activation evidence
 
@@ -153,7 +155,7 @@ Record one structured result:
 {status, mode, buildId, acceptanceRunIds, registeredSubscriptions, triggerState, readinessReportId, activationPending?}
 ```
 
-Use the terminal verbs from `job-coordinator`. The build chat owns operator-facing delivery and translates the result into plain language.
+Use the terminal verbs from `job-coordinator`. Do not append this result to `plan.md`. The build chat owns operator-facing delivery and translates the result into plain language.
 
 ## Constraints
 

@@ -20,7 +20,7 @@ This skill has two callers:
 - A dedicated reasoning worker for a complex flow. Resolve only the non-obvious architectural decisions, write the context, then `task_complete`.
 - The coding worker for a simple flow. Write the context directly, then implement it in the same session.
 
-The plan is a compact hand-off, not a tutorial or a second version of `FLOW.md`.
+The plan is a compact hand-off, not a tutorial, progress log or second version of `FLOW.md`. It may be corrected while it is being prepared. For a complex flow it becomes immutable when the compiler is dispatched; for a simple flow it becomes immutable on the first valid `flow_build` call. After that point, a changed decision requires a fresh compile stage.
 
 ## Inputs
 
@@ -57,17 +57,16 @@ Use exactly these five sections, each as a `###` heading, after the preamble. Ke
 
 ### 1. Source and intent
 
-- flow name and absolute source path;
-- one-sentence intent;
-- applied `REVIEW.md` amendments;
+- flow name and one-sentence intent;
+- only `REVIEW.md` amendments that materially change runtime behaviour;
 - when status is not `ready`, the exact unresolved item and why it was not discoverable in build chat.
 
-Do not paste the source description verbatim.
+Do not paste the source description verbatim or repeat the absolute source path already carried by the job.
 
 ### 2. Resolved dependencies and ingress
 
-- connection, binding, contact, list and skill names required by the artifact;
-- readiness report ID, `readyForBuild`, `readyForActivation`, and any non-pass check codes;
+- stable connection, binding, contact, list and skill names required by the artifact;
+- readiness report ID and any non-pass check codes;
 - whether `flow_build` must use `triggerState: "disabled"`;
 - stable external registration IDs where relevant, never secrets or raw provider records.
 
@@ -82,32 +81,20 @@ Record only choices the compiler could not recover mechanically from the source 
 - operator-tunable config keys;
 - credential and source-scope constraints.
 
-Include a compact obligations table derived directly from the business verbs. It names the required runtime effect and the scenario that proves it; it does not contain placeholder file names, line numbers or checkboxes.
-
-| Business obligation | Required runtime effect | Proved by |
-|---|---|---|
-| Send the approved digest | `notify_human` after approval | `approved digest is sent once` |
+Do not add a second obligations table. Section 4 names the cases that prove material branches, and the coding worker generates concrete obligation-to-code coverage from the finished artifact in `compilation-notes.md`.
 
 ### 4. Acceptance cases
 
-List ordered, concrete cases for `manifest.smokeRuns`. Each case has:
-
-- input or trigger fixture;
-- scripted replies where required;
-- exact expected successful result code and important side effects;
-- an unhappy path for each material branch.
+List ordered cases for `manifest.smokeRuns`, one line per case: short label, the fixture or reply difference that selects the branch, exact expected successful result code and any material side effect. Refer to the sealed source for fields common to every case.
 
 Each case becomes a separate acceptance run. Never place two initial trigger entries in one case. Include real trigger envelope fields for channel fixtures. A completed `ok:false` result is a failure.
 
-Also list the business and scenario tests the worker must run. Do not claim that a synthetic case proves channel or webhook admission.
+Name only focused business or scenario tests beyond those cases. Do not claim that a synthetic case proves channel or webhook admission.
 
 ### 5. Build constraints
 
-- generated files that differ from the chosen reference;
-- focused sub-skills the coding worker must load;
-- helper scan and dry-run requirements;
-- manifest trigger and entry-point requirements;
-- activation follow-up when real ingress proof is pending.
+- generated files or focused sub-skills that differ from the chosen reference;
+- exceptional helper scan, dry-run, manifest, entry-point or activation constraints not already enforced by the compiler skill.
 
 Do not include implementation pseudocode, obvious file inventories, copied runtime documentation or a second acceptance-review checklist.
 
@@ -117,11 +104,12 @@ Before completing:
 
 - the front matter uses the exact keys above and its source hash matches the file read;
 - every dependency is resolved, or the status accurately distinguishes `preflight_incomplete` from a genuinely emergent `blocked_on_operator` decision;
-- every business obligation has an acceptance or scenario case;
+- every material branch has an acceptance or scenario case;
 - the selected reference exists and was read;
 - external-trigger readiness is represented by the typed report, not “provider active” prose;
 - no section contains `TBD`, invented facts, secrets or raw log output;
-- `<basePath>/plan.md` was written once and read back successfully.
+- `<basePath>/plan.md` was written and read back successfully before its binding point;
 - the file is a concise decision hand-off with no copied source, typed reports, skill text or runtime documentation.
+- there is no outcome, completion, test-result, acceptance-result, coverage or revision-history section.
 
-Return a short task result: status, reference, number of obligations, number of acceptance cases and any blocker. Do not repeat the plan in the task result.
+Return a short task result: status, reference, number of acceptance cases and any blocker. Do not repeat the plan in the task result and do not update it during close-out.
