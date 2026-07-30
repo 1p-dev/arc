@@ -7,15 +7,18 @@ type RoutingTable = {
 
 let table: RoutingTable;
 let unavailable: Array<{ modelKey: string; reason: string }>;
+let diagnostics: Array<Record<string, unknown>>;
+let setError: Error | null;
 
 vi.mock("../../plugin/src/gateway-loopback.js", () => ({
   withLoopbackGateway: async (fn: (client: unknown) => Promise<unknown>) =>
     fn({
       request: async (method: string, params: Record<string, unknown>) => {
-        if (method === "routing.get") return { table, unavailable };
+        if (method === "routing.get") return { table, unavailable, diagnostics };
         if (method === "routing.set") {
+          if (setError) throw setError;
           table = params.table as RoutingTable;
-          return { ok: true };
+          return { ok: true, diagnostics };
         }
         if (method === "models.list") {
           return {
@@ -60,6 +63,16 @@ describe("routing tool failover warnings", () => {
         reason: "operator_ignored",
       },
     ];
+    diagnostics = [
+      {
+        severity: "warning",
+        code: "shadowed_rule",
+        message: "A later rule is shadowed.",
+        ruleId: "later",
+        ruleIndex: 1,
+      },
+    ];
+    setError = null;
   });
 
   it("warns that a one-model agent route has no appended fallback chain", async () => {
@@ -89,5 +102,45 @@ describe("routing tool failover warnings", () => {
     const result = await run({ action: "get" });
 
     expect(result.unavailableModels).toEqual(unavailable);
+  });
+
+  it("preserves gateway diagnostics on reads and successful writes", async () => {
+    const read = await run({ action: "get" });
+    const write = await run({
+      action: "set_agent",
+      agentId: "legal",
+      models: ["anthropic/claude-fable-5", "openai-codex/gpt-5.6-terra"],
+    });
+
+    expect(read.diagnostics).toEqual(diagnostics);
+    expect(write.diagnostics).toEqual(diagnostics);
+  });
+
+  it("preserves semantic diagnostics when the gateway rejects a write", async () => {
+    setError = Object.assign(new Error("routing table has semantic errors"), {
+      details: {
+        diagnostics: [
+          {
+            severity: "error",
+            code: "impossible_predicate_value",
+            message: "Use scope=coding.",
+            ruleId: "compile",
+          },
+        ],
+      },
+    });
+
+    const result = await run({
+      action: "set_agent",
+      agentId: "legal",
+      models: ["anthropic/claude-fable-5", "openai-codex/gpt-5.6-terra"],
+    });
+
+    expect(result.status).toBe("error");
+    expect(result.diagnostics).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ code: "impossible_predicate_value", ruleId: "compile" }),
+      ]),
+    );
   });
 });

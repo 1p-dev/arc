@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
-
-import { matchScenario, RULE_SCENARIOS } from "@/components/settings/routing-scenarios";
+import {
+  FLOWDOWN_PREVIEW_SCENARIOS,
+  matchScenario,
+  RULE_SCENARIOS,
+} from "@/components/settings/routing-scenarios";
 
 describe("routing scenarios", () => {
   it("presents Engram as strong autonomous work", () => {
@@ -14,5 +17,55 @@ describe("routing scenarios", () => {
     expect(scenario?.description).toContain("Claude Sonnet 5");
     expect(scenario?.description).toContain("autonomous");
     expect(scenario && matchScenario(scenario.when)).toBe(scenario);
+  });
+
+  it("defines exact Flowdown planner, compiler, and coordinator contexts", () => {
+    expect(FLOWDOWN_PREVIEW_SCENARIOS).toMatchObject([
+      {
+        id: "flowdown-planner",
+        when: [
+          { provider: "agent", value: "flowdown-compiler" },
+          { provider: "task", value: "job" },
+          { provider: "scope", value: "reasoning" },
+        ],
+        role: "reasoning",
+        previewContext: {
+          agentId: "flowdown-compiler",
+          taskKind: "job",
+          scope: "reasoning",
+        },
+      },
+      {
+        id: "flowdown-compiler",
+        when: [
+          { provider: "agent", value: "flowdown-compiler" },
+          { provider: "task", value: "job" },
+          { provider: "scope", value: "coding" },
+        ],
+        role: "coding",
+        previewContext: {
+          agentId: "flowdown-compiler",
+          taskKind: "job",
+          scope: "coding",
+        },
+      },
+      {
+        id: "flowdown-coordinator",
+        when: [
+          { provider: "agent", value: "coordinator" },
+          { provider: "task", value: "job" },
+          { provider: "scope", value: "reasoning" },
+        ],
+        role: "reasoning",
+        previewContext: {
+          agentId: "coordinator",
+          taskKind: "job",
+          scope: "reasoning",
+        },
+      },
+    ]);
+    for (const scenario of FLOWDOWN_PREVIEW_SCENARIOS) {
+      expect(matchScenario(scenario.when)).toBe(scenario);
+    }
   });
 });

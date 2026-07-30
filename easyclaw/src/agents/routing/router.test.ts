@@ -332,6 +332,111 @@ describe("routing store", () => {
     expect(other.source).toBe("default");
   });
 
+  it("routes Flowdown planning, compilation, and coordination with real contexts", () => {
+    freshStore();
+    const plannerContext = {
+      agentId: "flowdown-compiler",
+      taskKind: "job",
+      scope: "reasoning",
+    };
+    const compilerContext = {
+      agentId: "flowdown-compiler",
+      taskKind: "job",
+      scope: "coding",
+    };
+    const coordinatorContext = {
+      agentId: "coordinator",
+      taskKind: "job",
+      scope: "reasoning",
+    };
+    writeRoutingTable({
+      rules: [
+        {
+          id: "flowdown-plan",
+          when: [
+            { provider: "agent", value: "flowdown-compiler" },
+            { provider: "task", value: "job" },
+            { provider: "scope", value: "reasoning" },
+          ],
+          use: { models: [GPT] },
+        },
+        {
+          id: "flowdown-compile",
+          when: [
+            { provider: "agent", value: "flowdown-compiler" },
+            { provider: "task", value: "job" },
+            { provider: "scope", value: "coding" },
+          ],
+          use: { models: [CODEX_GPT] },
+        },
+        {
+          id: "flowdown-coordinate",
+          when: [
+            { provider: "agent", value: "coordinator" },
+            { provider: "task", value: "job" },
+            { provider: "scope", value: "reasoning" },
+          ],
+          use: { models: [SONNET] },
+        },
+        {
+          id: "all-jobs",
+          when: [{ provider: "task", value: "job" }],
+          use: { models: [HAIKU] },
+        },
+      ],
+      default: { models: [HAIKU] },
+    });
+
+    expect(resolveRoute({ cfg: {}, context: plannerContext }).matchedRuleId).toBe("flowdown-plan");
+    expect(resolveRoute({ cfg: {}, context: compilerContext }).matchedRuleId).toBe(
+      "flowdown-compile",
+    );
+    expect(resolveRoute({ cfg: {}, context: coordinatorContext }).matchedRuleId).toBe(
+      "flowdown-coordinate",
+    );
+
+    writeRoutingTable({
+      rules: [
+        {
+          id: "all-jobs",
+          when: [{ provider: "task", value: "job" }],
+          use: { models: [SONNET] },
+        },
+        {
+          id: "flowdown-plan",
+          when: [
+            { provider: "agent", value: "flowdown-compiler" },
+            { provider: "task", value: "job" },
+            { provider: "scope", value: "reasoning" },
+          ],
+          use: { models: [GPT] },
+        },
+        {
+          id: "flowdown-compile",
+          when: [
+            { provider: "agent", value: "flowdown-compiler" },
+            { provider: "task", value: "job" },
+            { provider: "scope", value: "coding" },
+          ],
+          use: { models: [CODEX_GPT] },
+        },
+        {
+          id: "flowdown-coordinate",
+          when: [
+            { provider: "agent", value: "coordinator" },
+            { provider: "task", value: "job" },
+            { provider: "scope", value: "reasoning" },
+          ],
+          use: { models: [GPT] },
+        },
+      ],
+    });
+
+    expect(resolveRoute({ cfg: {}, context: plannerContext }).matchedRuleId).toBe("all-jobs");
+    expect(resolveRoute({ cfg: {}, context: compilerContext }).matchedRuleId).toBe("all-jobs");
+    expect(resolveRoute({ cfg: {}, context: coordinatorContext }).matchedRuleId).toBe("all-jobs");
+  });
+
   it("expires activations via TTL and survives owner replacement", () => {
     freshStore();
     activateRoute({

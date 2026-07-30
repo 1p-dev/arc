@@ -36,6 +36,17 @@ export type RoutingTable = {
   migratedFrom?: string;
 };
 
+export type RoutingDiagnostic = {
+  severity: "error" | "warning";
+  code: string;
+  message: string;
+  ruleId?: string;
+  ruleIndex?: number;
+  predicateIndex?: number;
+  relatedRuleId?: string;
+  relatedRuleIndex?: number;
+};
+
 /** A configured chain entry the router's compiler skipped (see gateway router.ts). */
 export type RouteDroppedModel = {
   ref: string;
@@ -63,6 +74,7 @@ export type RoutingPredicateProviderInfo = {
   label: string;
   description: string;
   options?: string;
+  values?: readonly string[];
 };
 
 export type RoutingProvidersInfo = {
@@ -87,6 +99,27 @@ function errMessage(error: unknown, fallback: string): string {
   return (error as { message?: string } | undefined)?.message ?? fallback;
 }
 
+function diagnosticsFrom(value: unknown): RoutingDiagnostic[] {
+  if (!value || typeof value !== "object") return [];
+  const record = value as Record<string, unknown>;
+  const details =
+    record.details && typeof record.details === "object"
+      ? (record.details as Record<string, unknown>)
+      : undefined;
+  const diagnostics = record.diagnostics ?? details?.diagnostics;
+  return Array.isArray(diagnostics) ? (diagnostics as RoutingDiagnostic[]) : [];
+}
+
+export class RoutingSetError extends Error {
+  readonly diagnostics: RoutingDiagnostic[];
+
+  constructor(message: string, diagnostics: RoutingDiagnostic[]) {
+    super(message);
+    this.name = "RoutingSetError";
+    this.diagnostics = diagnostics;
+  }
+}
+
 export function useRoutingApi() {
   const gw = useContext(GatewayContext);
 
@@ -101,20 +134,32 @@ export function useRoutingApi() {
   const getRouting = useCallback(async (): Promise<{
     table: RoutingTable;
     unavailable: RoutingUnavailableModel[];
+    diagnostics: RoutingDiagnostic[];
   }> => {
     const res = await gw.request("routing.get", {});
     if (!res.ok) throw new Error(errMessage(res.error, "routing.get failed"));
     const payload = res.payload as {
       table?: RoutingTable;
       unavailable?: RoutingUnavailableModel[];
+      diagnostics?: RoutingDiagnostic[];
     };
-    return { table: payload.table ?? {}, unavailable: payload.unavailable ?? [] };
+    return {
+      table: payload.table ?? {},
+      unavailable: payload.unavailable ?? [],
+      diagnostics: payload.diagnostics ?? [],
+    };
   }, [gw]);
 
   const setTable = useCallback(
-    async (table: RoutingTable): Promise<void> => {
+    async (table: RoutingTable): Promise<{ diagnostics: RoutingDiagnostic[] }> => {
       const res = await gw.request("routing.set", { table });
-      if (!res.ok) throw new Error(errMessage(res.error, "routing.set failed"));
+      if (!res.ok) {
+        const payloadDiagnostics = diagnosticsFrom(res.payload);
+        const diagnostics =
+          payloadDiagnostics.length > 0 ? payloadDiagnostics : diagnosticsFrom(res.error);
+        throw new RoutingSetError(errMessage(res.error, "routing.set failed"), diagnostics);
+      }
+      return { diagnostics: diagnosticsFrom(res.payload) };
     },
     [gw],
   );

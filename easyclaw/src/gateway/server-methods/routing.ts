@@ -1,9 +1,13 @@
+import {
+  diagnoseRoutingTable,
+  hasRoutingDiagnosticErrors,
+} from "../../agents/routing/diagnostics.js";
 import { emitRouteEvent } from "../../agents/routing/events.js";
-import { MODEL_ROLES } from "../../agents/routing/roles.js";
 import {
   ROUTING_PREDICATE_PROVIDERS,
   type RoutingContext,
 } from "../../agents/routing/providers.js";
+import { MODEL_ROLES } from "../../agents/routing/roles.js";
 import {
   primeRouterCatalog,
   resolveProviderFlagships,
@@ -81,7 +85,16 @@ export const routingHandlers: GatewayRequestHandlers = {
     // compiler will skip (flagged not_in_catalog / model_not_found) instead
     // of letting a chain shrink silently. Additive: routing.* registers
     // params-only schemas, so older clients simply ignore the field.
-    respond(true, { table: readRoutingTable(), unavailable: readUnavailableModels() }, undefined);
+    const table = readRoutingTable();
+    respond(
+      true,
+      {
+        table,
+        unavailable: readUnavailableModels(),
+        diagnostics: diagnoseRoutingTable(table),
+      },
+      undefined,
+    );
   },
 
   "routing.set": async ({ params, respond }) => {
@@ -105,6 +118,19 @@ export const routingHandlers: GatewayRequestHandlers = {
       );
       return;
     }
+    const diagnostics = diagnoseRoutingTable(parsed.data);
+    if (hasRoutingDiagnosticErrors(diagnostics)) {
+      respond(
+        false,
+        { ok: false, diagnostics },
+        errorShape(
+          ErrorCodes.INVALID_REQUEST,
+          "routing table has semantic errors; fix the reported conditions before saving",
+          { details: { diagnostics } },
+        ),
+      );
+      return;
+    }
     try {
       // Preserve the migration stamp; the table replace is otherwise total.
       const existing = readRoutingTable();
@@ -113,7 +139,7 @@ export const routingHandlers: GatewayRequestHandlers = {
       // cards) to re-resolve -- a provider re-order changes the implicit
       // default without any config.changed signal.
       emitRouteEvent({ type: "route.table_updated" });
-      respond(true, { ok: true }, undefined);
+      respond(true, { ok: true, diagnostics }, undefined);
     } catch (err) {
       respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, String(err)));
     }
@@ -144,10 +170,7 @@ export const routingHandlers: GatewayRequestHandlers = {
       respond(
         false,
         undefined,
-        errorShape(
-          ErrorCodes.INVALID_REQUEST,
-          "modelKey must be a full provider/model reference",
-        ),
+        errorShape(ErrorCodes.INVALID_REQUEST, "modelKey must be a full provider/model reference"),
       );
       return;
     }
@@ -209,6 +232,7 @@ export const routingHandlers: GatewayRequestHandlers = {
       label: provider.label,
       description: provider.description,
       options: provider.options,
+      values: provider.finiteValues,
     }));
     respond(true, { providers, roles: MODEL_ROLES }, undefined);
   },

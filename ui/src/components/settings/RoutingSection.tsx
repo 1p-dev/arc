@@ -20,6 +20,7 @@ import {
 import { ModelCapabilityBadges } from "@/components/ModelCapabilityBadges";
 import { ModelRoutingEditor } from "@/components/ModelRoutingEditor";
 import { DefaultEffortCard } from "@/components/settings/DefaultEffortSection";
+import { RoutingDiagnostics } from "@/components/settings/RoutingDiagnostics";
 import {
   MODELS_SUB_TABS,
   modelsSubTabDescription,
@@ -34,22 +35,27 @@ import { defineAssist } from "@/site-assist/schema";
 import { useAssistDefinitions, useSiteAssist } from "@/site-assist/SiteAssistContext";
 import {
   listRefModels,
+  RoutingSetError,
   useRoutingApi,
   withDefaultChain,
   type ResolvedRoute,
   type RouteDroppedModel,
   type RoutingPredicate,
   type RoutingPredicateProviderInfo,
+  type RoutingDiagnostic,
   type RoutingRule,
   type RoutingTable,
+  type RoutingTestContext,
   type RoutingUnavailableModel,
 } from "@/gateway/routing";
 import { useAgentList, useConnectedModels } from "@/monitors/hooks";
 import {
+  FLOWDOWN_PREVIEW_SCENARIOS,
   matchAgentScenario,
   matchScenario,
   predicateValueLabel,
   RULE_SCENARIOS,
+  SCOPE_LABELS,
   SURFACE_LABELS,
   TASK_LABELS,
 } from "./routing-scenarios";
@@ -456,33 +462,69 @@ function SimulateBox(props: { agents: { id: string }[] }) {
   const [agentId, setAgentId] = useState("");
   const [surface, setSurface] = useState("");
   const [taskKind, setTaskKind] = useState("");
+  const [scope, setScope] = useState("");
   const [running, setRunning] = useState(false);
   const [result, setResult] = useState<ResolvedRoute | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const run = useCallback(async () => {
-    setRunning(true);
-    setError(null);
-    try {
-      setResult(
-        await routing.test({
-          agentId: agentId || undefined,
-          surface: surface || undefined,
-          taskKind: taskKind || undefined,
-          voiceMode: surface === "voice" ? true : undefined,
-        }),
-      );
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
-      setResult(null);
-    } finally {
-      setRunning(false);
-    }
-  }, [routing, agentId, surface, taskKind]);
+  const runContext = useCallback(
+    async (context: RoutingTestContext) => {
+      setRunning(true);
+      setError(null);
+      try {
+        setResult(await routing.test(context));
+      } catch (err) {
+        setError(err instanceof Error ? err.message : String(err));
+        setResult(null);
+      } finally {
+        setRunning(false);
+      }
+    },
+    [routing],
+  );
+
+  const run = useCallback(
+    () =>
+      runContext({
+        agentId: agentId || undefined,
+        surface: surface || undefined,
+        taskKind: taskKind || undefined,
+        scope: scope || undefined,
+        voiceMode: surface === "voice" ? true : undefined,
+      }),
+    [runContext, agentId, surface, taskKind, scope],
+  );
+
+  const runPreview = useCallback(
+    (context: RoutingTestContext) => {
+      setAgentId(context.agentId ?? "");
+      setSurface(context.surface ?? "");
+      setTaskKind(context.taskKind ?? "");
+      setScope(context.scope ?? "");
+      void runContext(context);
+    },
+    [runContext],
+  );
 
   return (
     <div className="space-y-5">
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="mr-1 text-xs font-medium text-muted-foreground">Quick preview</span>
+        {FLOWDOWN_PREVIEW_SCENARIOS.map((scenario) => (
+          <button
+            key={scenario.id}
+            type="button"
+            onClick={() => runPreview(scenario.previewContext)}
+            disabled={running}
+            title={scenario.description}
+            className="rounded-full border border-border px-3 py-1.5 text-xs font-medium text-foreground transition-colors hover:bg-accent disabled:opacity-50"
+          >
+            {scenario.label}
+          </button>
+        ))}
+      </div>
+
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
         <label className="block">
           <span className="block text-xs font-medium text-muted-foreground mb-1.5">Agent</span>
           <select
@@ -528,6 +570,21 @@ function SimulateBox(props: { agents: { id: string }[] }) {
             {TASK_OPTIONS.map((t) => (
               <option key={t} value={t}>
                 {TASK_LABELS[t] ?? t}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="block">
+          <span className="block text-xs font-medium text-muted-foreground mb-1.5">Run scope</span>
+          <select
+            value={scope}
+            onChange={(e) => setScope(e.target.value)}
+            className="w-full h-11 rounded-lg border border-border bg-background px-3 text-sm focus:ring-2 focus:ring-brand-icon/40 outline-none transition-all"
+          >
+            <option value="">Any scope</option>
+            {Object.entries(SCOPE_LABELS).map(([value, label]) => (
+              <option key={value} value={value}>
+                {label}
               </option>
             ))}
           </select>
@@ -764,6 +821,7 @@ export function RoutingSection() {
   const [draft, setDraft] = useState<RoutingTable>({});
   const [providersInfo, setProvidersInfo] = useState<RoutingPredicateProviderInfo[]>([]);
   const [roles, setRoles] = useState<readonly string[]>([]);
+  const [diagnostics, setDiagnostics] = useState<RoutingDiagnostic[]>([]);
   // routing_unavailable flags: models the compiler skips wherever a chain
   // names them. Drives the per-row "Ignored" pills.
   const [unavailable, setUnavailable] = useState<RoutingUnavailableModel[]>([]);
@@ -784,16 +842,24 @@ export function RoutingSection() {
     [draft, serverTable],
   );
 
+  // Findings carry rule indexes from the table they diagnosed. Hide stale
+  // indexes while a new draft is waiting to be checked; a save response
+  // restores findings for that exact snapshot.
+  useEffect(() => {
+    if (isDirty) setDiagnostics([]);
+  }, [draft, isDirty]);
+
   const loadAll = useCallback(async () => {
     setLoading(true);
     try {
-      const [{ table, unavailable: flags }, info] = await Promise.all([
+      const [{ table, unavailable: flags, diagnostics: findings }, info] = await Promise.all([
         routing.getRouting(),
         routing.providers(),
       ]);
       setServerTable(table);
       setDraft(clone(table));
       setUnavailable(flags);
+      setDiagnostics(findings);
       setProvidersInfo(info.providers);
       setRoles(info.roles);
     } catch (err) {
@@ -820,15 +886,17 @@ export function RoutingSection() {
       setSaving(true);
       routing
         .setTable(snapshot)
-        .then(() => {
+        .then(({ diagnostics: findings }) => {
           setServerTable(clone(snapshot));
+          setDiagnostics(findings);
           toast.success("Routing saved — applies to the next message.", {
             id: "routing-autosave",
           });
         })
-        .catch((err) =>
-          toast.error(`Couldn't save routing: ${err instanceof Error ? err.message : String(err)}`),
-        )
+        .catch((err) => {
+          if (err instanceof RoutingSetError) setDiagnostics(err.diagnostics);
+          toast.error(`Couldn't save routing: ${err instanceof Error ? err.message : String(err)}`);
+        })
         .finally(() => setSaving(false));
     }, 600);
     return () => {
@@ -859,7 +927,10 @@ export function RoutingSection() {
       if (type === "route.model_unavailable") {
         routing
           .getRouting()
-          .then(({ unavailable: flags }) => setUnavailable(flags))
+          .then(({ unavailable: flags, diagnostics: findings }) => {
+            setUnavailable(flags);
+            setDiagnostics(findings);
+          })
           .catch(() => {});
         return;
       }
@@ -868,8 +939,9 @@ export function RoutingSection() {
       if (guard.dirty || guard.saving || guard.modalOpen) return;
       routing
         .getRouting()
-        .then(({ table, unavailable: flags }) => {
+        .then(({ table, unavailable: flags, diagnostics: findings }) => {
           setUnavailable(flags);
+          setDiagnostics(findings);
           setServerTable((prev) =>
             JSON.stringify(prev) === JSON.stringify(table) ? prev : table,
           );
@@ -909,6 +981,7 @@ export function RoutingSection() {
 
   const defaultChain = listRefModels(draft, draft.default);
   const rules = draft.rules ?? [];
+  const globalDiagnostics = diagnostics.filter((diagnostic) => diagnostic.ruleIndex === undefined);
 
   // The EFFECTIVE default-context route (routing.test with an empty context):
   // powers both the implicit-default banner (no chain configured) and the
@@ -1065,6 +1138,7 @@ export function RoutingSection() {
       {subTab === "advanced" && (
         <>
           <div className="space-y-4">
+            <RoutingDiagnostics diagnostics={globalDiagnostics} />
             {rules.length === 0 ? (
               <div className="rounded-lg border border-dashed border-border px-4 py-6 text-center">
                 <p className="text-sm text-muted-foreground">
@@ -1075,6 +1149,9 @@ export function RoutingSection() {
               <div className="space-y-1.5">
                 {rules.map((rule, i) => {
                   const chain = listRefModels(draft, rule.use);
+                  const ruleDiagnostics = diagnostics.filter(
+                    (diagnostic) => diagnostic.ruleIndex === i,
+                  );
                   // A rule with no models can never fire (the gateway compiler
                   // skips it) -- render it inert and keep the switch off so an
                   // "enabled" empty rule can't masquerade as active.
@@ -1100,7 +1177,7 @@ export function RoutingSection() {
                         setDragging(null);
                         setOverIdx(null);
                       }}
-                      className={`flex items-center gap-2 px-3 py-2.5 rounded-lg border transition-all ${
+                      className={`flex flex-wrap items-center gap-2 px-3 py-2.5 rounded-lg border transition-all ${
                         isDraggingThis
                           ? "opacity-40 border-border bg-muted/30"
                           : isOver
@@ -1200,6 +1277,12 @@ export function RoutingSection() {
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>
+
+                      <RoutingDiagnostics
+                        diagnostics={ruleDiagnostics}
+                        compact
+                        className="basis-full pl-7 pt-1"
+                      />
                     </div>
                   );
                 })}

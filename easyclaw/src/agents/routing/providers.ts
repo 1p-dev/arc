@@ -52,6 +52,8 @@ export type PredicateProvider = {
   get: (ctx: RoutingContext) => string | undefined;
   /** UI hint for the value editor: where to offer options from. */
   options?: "agents" | "surfaces" | "boolean" | "taskKinds" | "channels" | "flows" | "jobs";
+  /** Complete runtime value set when this dimension is finite. */
+  finiteValues?: readonly string[];
   /** Role implied when a matched rule doesn't declare one. */
   defaultRole?: (value: string) => ModelRole | undefined;
 };
@@ -75,12 +77,14 @@ export const ROUTING_PREDICATE_PROVIDERS: Record<string, PredicateProvider> = {
     description: "Whether the session is on a live voice call (on/off).",
     get: (ctx) => (ctx.voiceMode === undefined ? undefined : ctx.voiceMode ? "on" : "off"),
     options: "boolean",
+    finiteValues: ["on", "off"],
   },
   task: {
     label: "Task",
     description: "Orchestration context of the run (job, flow, run).",
     get: (ctx) => ctx.taskKind,
     options: "taskKinds",
+    finiteValues: ["job", "flow", "run"],
   },
   job: {
     label: "Job",

@@ -1,4 +1,4 @@
-import type { RoutingPredicate } from "@/gateway/routing";
+import type { RoutingPredicate, RoutingTestContext } from "@/gateway/routing";
 
 // Human-meaning layer over the Model Router's raw predicates. Operators pick
 // a SCENARIO ("Voice calls", "Job workers", "Coordinator"); the scenario
@@ -15,6 +15,8 @@ export interface RuleScenario {
   when: RoutingPredicate[];
   /** Suggested chain role (pre-filled when the rule has none yet). */
   role?: string;
+  /** Complete context for one-click simulation, when the scenario is previewable. */
+  previewContext?: RoutingTestContext;
 }
 
 export const RULE_SCENARIOS: RuleScenario[] = [
@@ -39,6 +41,54 @@ export const RULE_SCENARIOS: RuleScenario[] = [
     description: "All job worker runs",
     when: [{ provider: "task", value: "job" }],
     role: "tool-use",
+  },
+  {
+    id: "flowdown-planner",
+    label: "Flowdown planning",
+    description: "Flowdown planner reasoning runs",
+    when: [
+      { provider: "agent", value: "flowdown-compiler" },
+      { provider: "task", value: "job" },
+      { provider: "scope", value: "reasoning" },
+    ],
+    role: "reasoning",
+    previewContext: {
+      agentId: "flowdown-compiler",
+      taskKind: "job",
+      scope: "reasoning",
+    },
+  },
+  {
+    id: "flowdown-compiler",
+    label: "Flowdown compilation",
+    description: "Flowdown compiler coding runs",
+    when: [
+      { provider: "agent", value: "flowdown-compiler" },
+      { provider: "task", value: "job" },
+      { provider: "scope", value: "coding" },
+    ],
+    role: "coding",
+    previewContext: {
+      agentId: "flowdown-compiler",
+      taskKind: "job",
+      scope: "coding",
+    },
+  },
+  {
+    id: "flowdown-coordinator",
+    label: "Flowdown coordinator",
+    description: "Verified Flowdown coordinator reasoning runs",
+    when: [
+      { provider: "agent", value: "coordinator" },
+      { provider: "task", value: "job" },
+      { provider: "scope", value: "reasoning" },
+    ],
+    role: "reasoning",
+    previewContext: {
+      agentId: "coordinator",
+      taskKind: "job",
+      scope: "reasoning",
+    },
   },
   {
     id: "flows",
@@ -149,6 +199,13 @@ export const RULE_SCENARIOS: RuleScenario[] = [
     role: "chat",
   },
 ];
+
+export const FLOWDOWN_PREVIEW_SCENARIOS = RULE_SCENARIOS.filter(
+  (scenario): scenario is RuleScenario & { previewContext: RoutingTestContext } =>
+    scenario.id === "flowdown-planner" ||
+    scenario.id === "flowdown-compiler" ||
+    scenario.id === "flowdown-coordinator",
+);
 
 // Friendly names for raw predicate values, used wherever a rule is described
 // in a sentence (rule rows, simulator). The engine keys stay what they are.

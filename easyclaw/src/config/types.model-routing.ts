@@ -73,6 +73,40 @@ export type ModelRoutingConfig = {
   migratedFrom?: string;
 };
 
+export type RoutingDiagnosticSeverity = "error" | "warning";
+
+export type RoutingDiagnosticCode =
+  | "duplicate_rule_id"
+  | "empty_rule"
+  | "unknown_predicate_provider"
+  | "empty_predicate_value"
+  | "invalid_predicate_shape"
+  | "invalid_predicate_pattern"
+  | "impossible_predicate_value"
+  | "conflicting_predicates"
+  | "unknown_list"
+  | "unknown_role"
+  | "empty_model_chain"
+  | "shadowed_rule"
+  | "flowdown_stages_collapsed";
+
+/**
+ * A deterministic routing-table finding returned by routing.get/set.
+ * Errors make a proposed routing.set unsafe to persist. Warnings describe
+ * legal first-match behavior that may not be what the operator intended.
+ */
+export type RoutingDiagnostic = {
+  severity: RoutingDiagnosticSeverity;
+  code: RoutingDiagnosticCode;
+  message: string;
+  ruleId?: string;
+  ruleIndex?: number;
+  predicateIndex?: number;
+  /** Earlier rule responsible for a first-match warning. */
+  relatedRuleId?: string;
+  relatedRuleIndex?: number;
+};
+
 /**
  * Session-scoped route override (per-chat). A `routing_sessions` row in the
  * routing store, point-queried by session key -- NOT a rule -- so thousands

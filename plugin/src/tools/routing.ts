@@ -25,11 +25,22 @@ import { isSubscriptionServed } from "./model-billing.js";
 function ok(data: Record<string, unknown>) {
   return { status: "ok", ...data };
 }
-function err(code: string, message: string) {
-  return { status: "error", error: code, message };
+function err(code: string, message: string, data: Record<string, unknown> = {}) {
+  return { status: "error", error: code, message, ...data };
 }
 
-type ListRef = { list: string } | { models: string[] };
+type ListRef = { list: string } | { models: string[] } | { role: string };
+
+type RoutingDiagnostic = {
+  severity: "error" | "warning";
+  code: string;
+  message: string;
+  ruleId?: string;
+  ruleIndex?: number;
+  predicateIndex?: number;
+  relatedRuleId?: string;
+  relatedRuleIndex?: number;
+};
 
 interface RoutingRule {
   id: string;
@@ -56,21 +67,36 @@ type RoutingUnavailableModel = {
 function listRefModels(table: RoutingTable, use: ListRef | undefined): string[] {
   if (!use) return [];
   if ("models" in use) return use.models;
-  return table.lists?.[use.list]?.models ?? [];
+  if ("list" in use) return table.lists?.[use.list]?.models ?? [];
+  return [];
+}
+
+function routingDiagnostics(value: unknown): RoutingDiagnostic[] {
+  if (!value || typeof value !== "object") return [];
+  const record = value as Record<string, unknown>;
+  const details =
+    record.details && typeof record.details === "object"
+      ? (record.details as Record<string, unknown>)
+      : undefined;
+  const candidates = record.diagnostics ?? details?.diagnostics;
+  return Array.isArray(candidates) ? (candidates as RoutingDiagnostic[]) : [];
 }
 
 async function getRoutingState(): Promise<{
   table: RoutingTable;
   unavailable: RoutingUnavailableModel[];
+  diagnostics: RoutingDiagnostic[];
 }> {
   return withLoopbackGateway(async (client) => {
     const payload = await client.request<{
       table?: RoutingTable;
       unavailable?: RoutingUnavailableModel[];
+      diagnostics?: RoutingDiagnostic[];
     }>("routing.get", {});
     return {
       table: payload?.table ?? {},
       unavailable: Array.isArray(payload?.unavailable) ? payload.unavailable : [],
+      diagnostics: Array.isArray(payload?.diagnostics) ? payload.diagnostics : [],
     };
   });
 }
@@ -79,9 +105,12 @@ async function getTable(): Promise<RoutingTable> {
   return (await getRoutingState()).table;
 }
 
-async function setTable(table: RoutingTable): Promise<void> {
-  await withLoopbackGateway(async (client) => {
-    await client.request("routing.set", { table });
+async function setTable(table: RoutingTable): Promise<RoutingDiagnostic[]> {
+  return withLoopbackGateway(async (client) => {
+    const payload = await client.request<{ diagnostics?: RoutingDiagnostic[] }>("routing.set", {
+      table,
+    });
+    return Array.isArray(payload?.diagnostics) ? payload.diagnostics : [];
   });
 }
 
@@ -177,7 +206,7 @@ export function createRoutingTool(registrationCtx?: { sessionKey?: string }) {
     name: "routing",
     label: "Model routing (rules / chains / simulate)",
     description:
-      "The Model Router: which models serve which work on this instance (rules match on agent, surface, voice, task, job, flow, channel; first match wins; each route is a complete ordered chain of primary + fallbacks; the default chain is not inherited, so one model means no automatic failover). action=get (default): the full routing table. action=simulate: which models a context would get -- pass any of agentId, surface (ui/fold/cli/voice/extension/messaging/api), taskKind (job/flow/run), jobId, flowId, channel. action=set_default: replace the catch-all chain with models (instance-wide). action=set_agent: give agentId its own chain (models; empty list clears the agent rule; instance-wide). action=set_rule: upsert a full rule by ruleId -- conditions in `when` (AND-chained {provider, op?, value}), chain in models, optional role and position (instance-wide). action=remove_rule: delete rules by ruleId or ruleIds (use ruleIds to remove several in one call -- never issue parallel single removes). action=set_provider_order: set the operator provider priority (providers; leads the implicit 'first provider, first model' default; empty list clears to unordered). action=set_chat: route THIS chat through models (empty list clears it). To REORDER models in a chain, re-set it with the new order (chains are ordered arrays); to reorder a rule, set_rule with position. Changes apply from the next message; chains are 'provider/model-id' strings in priority order. Use the models tool to see what's available.",
+      "The Model Router: which models serve which work on this instance (rules match on agent, surface, voice, task, job, flow, channel, and scope; first match wins; each route is a complete ordered chain of primary + fallbacks; the default chain is not inherited, so one model means no automatic failover). action=get (default): the full routing table plus semantic diagnostics. action=simulate: which models a context would get -- pass any of agentId, surface (ui/fold/cli/voice/extension/messaging/api), taskKind (job/flow/run), jobId, flowId, channel, or scope (reasoning/coding/etc). action=set_default: replace the catch-all chain with models (instance-wide). action=set_agent: give agentId its own chain (models; empty list clears the agent rule; instance-wide). action=set_rule: upsert a full rule by ruleId -- conditions in `when` (AND-chained {provider, op?, value}), chain in models, optional role and position (instance-wide). action=remove_rule: delete rules by ruleId or ruleIds (use ruleIds to remove several in one call -- never issue parallel single removes). action=set_provider_order: set the operator provider priority (providers; leads the implicit 'first provider, first model' default; empty list clears to unordered). action=set_chat: route THIS chat through models (empty list clears it). To REORDER models in a chain, re-set it with the new order (chains are ordered arrays); to reorder a rule, set_rule with position. Changes apply from the next message; chains are 'provider/model-id' strings in priority order. Use the models tool to see what's available.",
     parameters: {
       type: "object",
       properties: {
@@ -229,7 +258,8 @@ export function createRoutingTool(registrationCtx?: { sessionKey?: string }) {
             properties: {
               provider: {
                 type: "string",
-                description: "Condition kind: agent, surface, voice, task, job, flow, channel.",
+                description:
+                  "Condition kind: agent, surface, voice, task, job, flow, channel, or scope.",
               },
               op: { type: "string", description: "eq (default), in, or matches (regex)." },
               value: {
@@ -258,7 +288,7 @@ export function createRoutingTool(registrationCtx?: { sessionKey?: string }) {
         scope: {
           type: "string",
           description:
-            "simulate only. Run scope: what KIND of run (auto-title = chat-title generation, test = provider probe, aa = web chat, subagent, flow-runtime).",
+            "simulate only. Run scope: what kind of run (for example reasoning, coding, auto-title, test, aa, subagent, or flow-runtime).",
         },
       },
     },
@@ -269,9 +299,10 @@ export function createRoutingTool(registrationCtx?: { sessionKey?: string }) {
       try {
         switch (action) {
           case "get": {
-            const { table, unavailable } = await getRoutingState();
+            const { table, unavailable, diagnostics } = await getRoutingState();
             return ok({
               table,
+              diagnostics,
               defaultChain: listRefModels(table, table.default),
               providerOrder: table.providerOrder ?? [],
               unavailableModels: unavailable,
@@ -295,7 +326,7 @@ export function createRoutingTool(registrationCtx?: { sessionKey?: string }) {
           case "set_default": {
             const models = parseModels(params);
             if (!models) return err("invalid_params", "set_default needs models: string[]");
-            await withTableLock(async () => {
+            const diagnostics = await withTableLock(async () => {
               const table = await getTable();
               if (models.length === 0) {
                 delete table.default;
@@ -305,9 +336,13 @@ export function createRoutingTool(registrationCtx?: { sessionKey?: string }) {
               } else {
                 table.default = { models };
               }
-              await setTable(table);
+              return setTable(table);
             });
-            return ok({ defaultChain: models, warning: await chainWarnings(models) });
+            return ok({
+              defaultChain: models,
+              diagnostics,
+              warning: await chainWarnings(models),
+            });
           }
           case "set_agent": {
             const agentId = typeof params.agentId === "string" ? params.agentId.trim() : "";
@@ -315,7 +350,7 @@ export function createRoutingTool(registrationCtx?: { sessionKey?: string }) {
             if (!agentId || !models) {
               return err("invalid_params", "set_agent needs agentId and models: string[]");
             }
-            await withTableLock(async () => {
+            const diagnostics = await withTableLock(async () => {
               const table = await getTable();
               const rules = [...(table.rules ?? [])];
               const idx = rules.findIndex(
@@ -338,9 +373,14 @@ export function createRoutingTool(registrationCtx?: { sessionKey?: string }) {
                 if (idx >= 0) rules[idx] = rule;
                 else rules.push(rule);
               }
-              await setTable({ ...table, rules });
+              return setTable({ ...table, rules });
             });
-            return ok({ agentId, chain: models, warning: await chainWarnings(models) });
+            return ok({
+              agentId,
+              chain: models,
+              diagnostics,
+              warning: await chainWarnings(models),
+            });
           }
           case "set_rule": {
             const ruleId = typeof params.ruleId === "string" ? params.ruleId.trim() : "";
@@ -356,7 +396,7 @@ export function createRoutingTool(registrationCtx?: { sessionKey?: string }) {
                 "set_rule needs ruleId, when: [{provider, value, op?}] (at least one condition), and a non-empty models chain.",
               );
             }
-            const finalPosition = await withTableLock(async () => {
+            const { diagnostics, finalPosition } = await withTableLock(async () => {
               const table = await getTable();
               const rules = [...(table.rules ?? [])];
               const idx = rules.findIndex((rule) => rule.id === ruleId);
@@ -373,12 +413,13 @@ export function createRoutingTool(registrationCtx?: { sessionKey?: string }) {
                 const to = Math.max(0, Math.min(rules.length - 1, params.position));
                 rules.splice(to, 0, ...rules.splice(from, 1));
               }
-              await setTable({ ...table, rules });
-              return rules.findIndex((r) => r.id === ruleId);
+              const diagnostics = await setTable({ ...table, rules });
+              return { diagnostics, finalPosition: rules.findIndex((r) => r.id === ruleId) };
             });
             return ok({
               ruleId,
               position: finalPosition,
+              diagnostics,
               warning: await chainWarnings(models),
               note: "Rules are first-match-wins; simulate the contexts you care about to confirm.",
             });
@@ -393,7 +434,7 @@ export function createRoutingTool(registrationCtx?: { sessionKey?: string }) {
                 : [typeof params.ruleId === "string" ? params.ruleId.trim() : ""]
             ).filter(Boolean);
             if (ids.length === 0) return err("invalid_params", "remove_rule needs ruleId or ruleIds.");
-            const { removed, missing } = await withTableLock(async () => {
+            const { removed, missing, diagnostics } = await withTableLock(async () => {
               const table = await getTable();
               const rules = [...(table.rules ?? [])];
               const removed: RoutingRule[] = [];
@@ -403,14 +444,15 @@ export function createRoutingTool(registrationCtx?: { sessionKey?: string }) {
                 if (idx < 0) missing.push(id);
                 else removed.push(...rules.splice(idx, 1));
               }
-              if (removed.length > 0) await setTable({ ...table, rules });
-              return { removed, missing };
+              const diagnostics = removed.length > 0 ? await setTable({ ...table, rules }) : [];
+              return { removed, missing, diagnostics };
             });
             if (removed.length === 0) {
               return err("not_found", `No rule with id ${ids.map((i) => `"${i}"`).join(", ")}.`);
             }
             return ok({
               removed,
+              diagnostics,
               ...(missing.length > 0 ? { missing } : {}),
             });
           }
@@ -419,14 +461,15 @@ export function createRoutingTool(registrationCtx?: { sessionKey?: string }) {
               return err("invalid_params", "set_provider_order needs providers: string[] (priority order; empty clears).");
             }
             const order = params.providers.map((p) => String(p ?? "").trim()).filter(Boolean);
-            await withTableLock(async () => {
+            const diagnostics = await withTableLock(async () => {
               const table = await getTable();
               if (order.length === 0) delete table.providerOrder;
               else table.providerOrder = order;
-              await setTable(table);
+              return setTable(table);
             });
             return ok({
               providerOrder: order,
+              diagnostics,
               note:
                 "Provider priority saved. It leads the implicit default (first provider, first model) and the Providers page order; unlisted connected providers follow after the listed ones.",
             });
@@ -452,7 +495,10 @@ export function createRoutingTool(registrationCtx?: { sessionKey?: string }) {
             return err("invalid_action", `Unknown action: ${action}`);
         }
       } catch (e) {
-        return err("routing_failed", e instanceof Error ? e.message : String(e));
+        const diagnostics = routingDiagnostics(e);
+        return err("routing_failed", e instanceof Error ? e.message : String(e), {
+          ...(diagnostics.length > 0 ? { diagnostics } : {}),
+        });
       }
     },
   };
