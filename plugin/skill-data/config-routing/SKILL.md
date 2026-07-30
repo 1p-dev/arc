@@ -169,7 +169,18 @@ Every curated model carries `capabilities` -- role grades, each
 from the `models` tool (action `list` with `format: "full"`; the default
 compact rows carry only native-grade flags); never infer a model's fitness,
 the data is explicit. The roles: `agentic`, `chat`, `tool-use`, `coding`,
-`reasoning`, `passthrough`, `vision`.
+`reasoning`, `passthrough`, `vision`, `translate`, `image`.
+
+That list is the complete, only vocabulary a `role` may take, on a rule or on a
+`use`. `routing get` returns it live as `roles` -- read it there rather than
+guessing. A role names a model CAPABILITY; it is never a condition value. The
+values you match on (`voice`, `job`, `auto-title`, ...) belong in `when`, and
+putting one in `role` is rejected as `unknown_role`.
+
+Saving refuses only the errors your write INTRODUCES. Errors already stored do
+not block you, so a table that arrived in a bad state can always be repaired --
+one rule at a time, in any order, and unrelated edits still save. Fix the rules
+the diagnostics name rather than deleting them.
 
 **`agentic` is the master flag.** It answers: can this model DRIVE an
 autonomous, tool-using workload (plan, call tools, loop, self-correct)?

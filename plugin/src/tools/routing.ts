@@ -86,17 +86,21 @@ async function getRoutingState(): Promise<{
   table: RoutingTable;
   unavailable: RoutingUnavailableModel[];
   diagnostics: RoutingDiagnostic[];
+  roles: string[];
 }> {
   return withLoopbackGateway(async (client) => {
     const payload = await client.request<{
       table?: RoutingTable;
       unavailable?: RoutingUnavailableModel[];
       diagnostics?: RoutingDiagnostic[];
+      roles?: string[];
     }>("routing.get", {});
     return {
       table: payload?.table ?? {},
       unavailable: Array.isArray(payload?.unavailable) ? payload.unavailable : [],
       diagnostics: Array.isArray(payload?.diagnostics) ? payload.diagnostics : [],
+      // Older gateways omit `roles`; an empty list simply means "not advertised".
+      roles: Array.isArray(payload?.roles) ? payload.roles : [],
     };
   });
 }
@@ -299,14 +303,15 @@ export function createRoutingTool(registrationCtx?: { sessionKey?: string }) {
       try {
         switch (action) {
           case "get": {
-            const { table, unavailable, diagnostics } = await getRoutingState();
+            const { table, unavailable, diagnostics, roles } = await getRoutingState();
             return ok({
               table,
               diagnostics,
               defaultChain: listRefModels(table, table.default),
               providerOrder: table.providerOrder ?? [],
               unavailableModels: unavailable,
-              note: "Rules are checked top to bottom; the first match decides the chain. No match = default chain; no default = the implicit pick (first provider in providerOrder, first model). `unavailableModels` are skipped by automatic routing; operator_ignored and model_not_found entries remain manually selectable, while not_in_catalog entries do not. Use the models tool to ignore or unignore one.",
+              roles,
+              note: "Rules are checked top to bottom; the first match decides the chain. No match = default chain; no default = the implicit pick (first provider in providerOrder, first model). `unavailableModels` are skipped by automatic routing; operator_ignored and model_not_found entries remain manually selectable, while not_in_catalog entries do not. Use the models tool to ignore or unignore one. `roles` is the complete set a rule's `role` may take -- a role names a model CAPABILITY, never a condition value. Saving refuses only errors your write INTRODUCES, so pre-existing errors never block repairing them.",
             });
           }
           case "simulate": {

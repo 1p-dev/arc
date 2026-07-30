@@ -1,6 +1,6 @@
 import {
   diagnoseRoutingTable,
-  hasRoutingDiagnosticErrors,
+  newRoutingDiagnosticErrors,
 } from "../../agents/routing/diagnostics.js";
 import { emitRouteEvent } from "../../agents/routing/events.js";
 import {
@@ -92,6 +92,10 @@ export const routingHandlers: GatewayRequestHandlers = {
         table,
         unavailable: readUnavailableModels(),
         diagnostics: diagnoseRoutingTable(table),
+        // The valid role vocabulary, inline. Callers that cannot reach
+        // `routing.providers` (the agent-facing `routing` tool exposes no such
+        // action) still need to know what a role may be before writing one.
+        roles: MODEL_ROLES,
       },
       undefined,
     );
@@ -119,22 +123,37 @@ export const routingHandlers: GatewayRequestHandlers = {
       return;
     }
     const diagnostics = diagnoseRoutingTable(parsed.data);
-    if (hasRoutingDiagnosticErrors(diagnostics)) {
+    // The gate is NON-REGRESSIVE: it refuses the errors this write would
+    // introduce, not every error the table happens to carry. An absolute gate
+    // deadlocks a table that is already invalid -- the offending rules cannot
+    // be repaired (fixing one still leaves the others failing the check) and
+    // unrelated edits such as the default chain become collateral. A store we
+    // cannot read yields an empty baseline, which falls back to the strict gate.
+    let existing: ReturnType<typeof readRoutingTable> | undefined;
+    let baseline: ReturnType<typeof diagnoseRoutingTable> = [];
+    try {
+      existing = readRoutingTable();
+      baseline = diagnoseRoutingTable(existing);
+    } catch {
+      existing = undefined;
+      baseline = [];
+    }
+    const introduced = newRoutingDiagnosticErrors(diagnostics, baseline);
+    if (introduced.length > 0) {
       respond(
         false,
-        { ok: false, diagnostics },
+        { ok: false, diagnostics, introduced },
         errorShape(
           ErrorCodes.INVALID_REQUEST,
-          "routing table has semantic errors; fix the reported conditions before saving",
-          { details: { diagnostics } },
+          "routing table change introduces new semantic errors; fix the reported conditions before saving",
+          { details: { diagnostics, introduced } },
         ),
       );
       return;
     }
     try {
       // Preserve the migration stamp; the table replace is otherwise total.
-      const existing = readRoutingTable();
-      writeRoutingTable({ ...parsed.data, migratedFrom: existing.migratedFrom });
+      writeRoutingTable({ ...parsed.data, migratedFrom: existing?.migratedFrom });
       // Tell live UI surfaces (composer default label, catch-all summary
       // cards) to re-resolve -- a provider re-order changes the implicit
       // default without any config.changed signal.

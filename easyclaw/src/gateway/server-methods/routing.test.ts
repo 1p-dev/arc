@@ -139,6 +139,116 @@ describe("routing.get/set diagnostics", () => {
     expect(readRoutingTable()).toEqual(before);
   });
 
+  // Regression: an absolute write gate froze any table that already violated a
+  // newly added check. `unknown_role` shipped in 1b08b28f3 and locked a live
+  // table whose rules carried condition values ("voice"/"titles"/"jobs") in
+  // `role` -- neither the offending rules nor the unrelated default chain could
+  // be written again. The gate must refuse only what a write INTRODUCES.
+  describe("non-regressive write gate", () => {
+    // Seeded through the store, not the RPC -- exactly how such a table comes
+    // to exist once a new error-severity diagnostic is introduced.
+    const seedAlreadyInvalid = () =>
+      writeRoutingTable({
+        default: { models: ["anthropic/claude-opus-5"] },
+        rules: [
+          {
+            id: "voice-grok",
+            role: "voice",
+            when: [{ provider: "surface", value: "voice" }],
+            use: { models: ["xai/grok-4.3"] },
+          },
+          {
+            id: "chat-titles",
+            role: "titles",
+            when: [{ provider: "scope", value: "auto-title" }],
+            use: { models: ["anthropic/claude-haiku-4-5-20251001"] },
+          },
+          {
+            id: "smart-jobs",
+            role: "jobs",
+            when: [{ provider: "task", value: "job" }],
+            use: { models: ["anthropic/claude-opus-4-8"] },
+          },
+        ],
+      });
+
+    it("allows repairing one offending rule while the others stay invalid", async () => {
+      seedAlreadyInvalid();
+      const proposed = readRoutingTable();
+      delete proposed.rules?.[1].role;
+
+      const request = call("routing.set", { table: proposed });
+      await request.run();
+
+      expect(response(request.respond)[0]).toBe(true);
+      const stored = readRoutingTable();
+      expect(stored.rules?.[1].role).toBeUndefined();
+      // The untouched rules keep their bad roles -- and keep reporting them.
+      expect(stored.rules?.[0].role).toBe("voice");
+      const payload = response(request.respond)[1] as { diagnostics?: RoutingDiagnostic[] };
+      expect(payload.diagnostics).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ code: "unknown_role", ruleId: "voice-grok" }),
+        ]),
+      );
+    });
+
+    it("allows an unrelated edit to a table that is already invalid", async () => {
+      seedAlreadyInvalid();
+      const proposed = readRoutingTable();
+      proposed.default = { models: ["openai-codex/gpt-5.6-terra", "xai/grok-4.5"] };
+
+      const request = call("routing.set", { table: proposed });
+      await request.run();
+
+      expect(response(request.respond)[0]).toBe(true);
+      expect(readRoutingTable().default).toEqual({
+        models: ["openai-codex/gpt-5.6-terra", "xai/grok-4.5"],
+      });
+    });
+
+    it("still refuses an error the write introduces", async () => {
+      seedAlreadyInvalid();
+      const before = readRoutingTable();
+      const proposed = readRoutingTable();
+      proposed.rules?.push({
+        id: "new-broken",
+        role: "titel",
+        when: [{ provider: "scope", value: "coding" }],
+        use: { models: ["anthropic/claude-opus-5"] },
+      });
+
+      const request = call("routing.set", { table: proposed });
+      await request.run();
+
+      const [ok, payload, error] = response(request.respond);
+      expect(ok).toBe(false);
+      expect(error?.code).toBe(ErrorCodes.INVALID_REQUEST);
+      // Only the NEW error is charged against the write; the three
+      // pre-existing ones are reported but do not block.
+      const introduced = (payload as { introduced?: RoutingDiagnostic[] }).introduced ?? [];
+      expect(introduced).toHaveLength(1);
+      expect(introduced[0]).toMatchObject({ code: "unknown_role", ruleId: "new-broken" });
+      expect(readRoutingTable()).toEqual(before);
+    });
+
+    it("names the valid roles instead of an action the caller cannot reach", async () => {
+      seedAlreadyInvalid();
+
+      const request = call("routing.get", {});
+      await request.run();
+
+      const payload = response(request.respond)[1] as {
+        diagnostics?: RoutingDiagnostic[];
+        roles?: string[];
+      };
+      expect(payload.roles).toContain("reasoning");
+      const unknownRole = payload.diagnostics?.find((d) => d.code === "unknown_role");
+      expect(unknownRole?.message).toContain("Valid roles:");
+      expect(unknownRole?.message).not.toContain("routing.providers");
+    });
+  });
+
   it("persists valid first-match overlap and returns its warning", async () => {
     const proposed: ModelRoutingConfig = {
       rules: [

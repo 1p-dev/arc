@@ -7,7 +7,7 @@ import type {
 } from "../../config/types.model-routing.js";
 import { compilePredicate, matchesPredicate, ROUTING_PREDICATE_PROVIDERS } from "./providers.js";
 import type { RoutingContext } from "./providers.js";
-import { isKnownRole } from "./roles.js";
+import { isKnownRole, MODEL_ROLES } from "./roles.js";
 
 const FLOWDOWN_PLANNER_CONTEXT: RoutingContext = {
   agentId: "flowdown-compiler",
@@ -42,7 +42,7 @@ function validateRole(params: {
     {
       severity: "error",
       code: "unknown_role",
-      message: `${params.label} uses unknown model role "${params.role}". Choose a role returned by routing.providers.`,
+      message: `${params.label} uses unknown model role "${params.role}". Valid roles: ${MODEL_ROLES.join(", ")}. Roles name a model CAPABILITY -- they are not condition values (a surface, task or scope value such as "voice" or "job" belongs in \`when\`, not in \`role\`).`,
       ...(params.rule ? { ruleId: params.rule.id, ruleIndex: params.ruleIndex } : {}),
     },
   ];
@@ -101,7 +101,7 @@ function validatePredicate(params: {
       {
         severity: "error",
         code: "unknown_predicate_provider",
-        message: `Rule "${rule.id}" uses unknown condition "${predicate.provider}". Choose a condition returned by routing.providers.`,
+        message: `Rule "${rule.id}" uses unknown condition "${predicate.provider}". Valid conditions: ${Object.keys(ROUTING_PREDICATE_PROVIDERS).join(", ")}.`,
         ...base,
       },
     ];
@@ -497,4 +497,41 @@ export function diagnoseRoutingTable(table: ModelRoutingConfig): RoutingDiagnost
 
 export function hasRoutingDiagnosticErrors(diagnostics: RoutingDiagnostic[]): boolean {
   return diagnostics.some((diagnostic) => diagnostic.severity === "error");
+}
+
+/**
+ * Identity of a diagnostic, independent of rule ORDER -- `ruleIndex` shifts
+ * whenever rules are reordered, so it must not take part. Two errors are "the
+ * same problem" when they share a code, the rule they sit on, and their text
+ * (which carries the offending value).
+ */
+function diagnosticKey(diagnostic: RoutingDiagnostic): string {
+  return [diagnostic.code, diagnostic.ruleId ?? "", diagnostic.message].join(" ");
+}
+
+/**
+ * Errors `candidate` introduces that `baseline` did not already carry.
+ *
+ * The write gate is deliberately NON-REGRESSIVE rather than absolute. An
+ * absolute gate means any newly added error-severity diagnostic retroactively
+ * freezes every stored table that violates it: the invalid rules cannot be
+ * repaired (each single-rule write still leaves the others invalid), and
+ * unrelated edits -- the default chain, provider order -- become collateral.
+ * That is a deadlock with no escape through the API, which is exactly what
+ * `unknown_role` caused on 2026-07-30.
+ *
+ * Refusing only the errors a write INTRODUCES keeps the useful half of the
+ * guard (you can never make the table worse) while always leaving a path to
+ * make it better.
+ */
+export function newRoutingDiagnosticErrors(
+  candidate: RoutingDiagnostic[],
+  baseline: RoutingDiagnostic[],
+): RoutingDiagnostic[] {
+  const known = new Set(
+    baseline.filter((diagnostic) => diagnostic.severity === "error").map(diagnosticKey),
+  );
+  return candidate.filter(
+    (diagnostic) => diagnostic.severity === "error" && !known.has(diagnosticKey(diagnostic)),
+  );
 }
