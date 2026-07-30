@@ -1202,7 +1202,7 @@ html[data-sidebar-page-navigation-pending="true"] [data-sidebar-page-surface] {
   color: hsl(var(--sidebar-primary-foreground)) !important;
 }
 
-[data-sidebar-navigation-row][data-navigation-active="true"] svg {
+[data-sidebar-navigation-row][data-navigation-active] svg {
   color: currentColor !important;
 }
 
