@@ -954,7 +954,8 @@ export async function checkJob(
       needsResume = true;
       resumeReason =
         `Run ${run.id} has all tasks terminal but is still active. ` +
-        `Call run_complete(jobId, runId="${run.id}", summary=...) to finalise it, then job_close if appropriate.`;
+        `Call run_complete(jobId, runId="${run.id}", summary=...) to finalise it. ` +
+        "If that response says the job completed, do not call job_close.";
       resumeTrigger = { kind: "stale-active-run", runId: run.id };
       log.infoDedup(
         { evt: "stale-active-run", job: job.id, run: run.id, sig: run.id },

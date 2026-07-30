@@ -55,6 +55,12 @@ describe("job attention status", () => {
       subject: "Job complete: Attention job",
       inputNeeded: false,
     });
+    expect(payload).toMatchObject({
+      completed: true,
+      jobStatus: "completed",
+      jobCompleted: true,
+      hint: expect.stringMatching(/do not call job_close/i),
+    });
     expect(payload.completionTurn).toBe("queued");
     expect(deliver).toHaveBeenCalledWith(
       expect.objectContaining({

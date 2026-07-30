@@ -1,72 +1,63 @@
 // REFERENCE scenarios.test.mjs (v5) — for sub-flow-compose-child.
 //
-// A direct-callable flow has no primitives/asks, so its scenarios drive
-// main() directly with a mock rt and assert on the structured result it
-// hands back via rt.result. (flow_build runs this before smoke.)
+// A direct-callable flow has no asks, so each ScenarioRunner case drives
+// main() with a direct invocation and checks the structured rt.result.
+// flow_build runs this before smoke.
 
 process.env.FLOWDOWN_TEST_MODE = "1";
-import assert from "node:assert/strict";
+import { ScenarioRunner } from "flowdown-runtime/scenario-runner";
 import { main } from "./artifact.mjs";
 
-// Minimal mock rt: a direct-callable flow only needs reason, input, log, result.
-function rtFor(reason, input) {
-  return {
-    reason,
-    input,
-    __result: null,
-    async log() {},
-    async result(data) { this.__result = data; return data; },
-  };
-}
-
-async function run(name, fn) {
-  try { await fn(); console.log(`ok - ${name}`); }
-  catch (e) { console.error(`not ok - ${name}`); console.error(e); process.exitCode = 1; }
-}
+const runner = new ScenarioRunner({ main });
 
 // 1. Happy direct call: valid input -> structured quote result.
-await run("direct call computes a quote", async () => {
-  const rt = rtFor("direct", { weightKg: 5, distanceKm: 200, priority: "standard" });
-  await main(rt);
-  assert.equal(rt.__result.ok, true);
-  assert.match(rt.__result.quoteId, /^QUOTE-/);
-  assert.equal(typeof rt.__result.costMinor, "number");
-  assert.equal(rt.__result.currency, "GBP");
-  assert.equal(rt.__result.etaDays, 5);
+runner.scenario("direct call computes a quote", () => {
+  return {
+    direct: { weightKg: 5, distanceKm: 200, priority: "standard" },
+    expect: (x) => x.resultContains({
+      ok: true,
+      costMinor: 1700,
+      currency: "GBP",
+      etaDays: 5,
+    }),
+  };
 });
 
 // 2. Express priority changes the cost + ETA (deterministic).
-await run("express priority is costlier and faster", async () => {
-  const std = rtFor("direct", { weightKg: 5, distanceKm: 200, priority: "standard" });
-  const exp = rtFor("direct", { weightKg: 5, distanceKm: 200, priority: "express" });
-  await main(std); await main(exp);
-  assert.ok(exp.__result.costMinor > std.__result.costMinor);
-  assert.ok(exp.__result.etaDays < std.__result.etaDays);
+runner.scenario("express priority is costlier and faster", () => {
+  return {
+    direct: { weightKg: 5, distanceKm: 200, priority: "express" },
+    expect: (x) => x.resultContains({
+      ok: true,
+      costMinor: 3060,
+      etaDays: 2,
+      breakdown: { priorityMultiplier: 1.8 },
+    }),
+  };
 });
 
 // 3. Schema-invalid input -> INVALID_INPUT (missing required field).
-await run("schema-invalid input is rejected", async () => {
-  const rt = rtFor("direct", { weightKg: 5 }); // missing distanceKm
-  await main(rt);
-  assert.equal(rt.__result.ok, false);
-  assert.equal(rt.__result.code, "INVALID_INPUT");
+runner.scenario("schema-invalid input is rejected", () => {
+  return {
+    direct: { weightKg: 5 },
+    expect: (x) => x.resultContains({ ok: false, code: "INVALID_INPUT" }),
+  };
 });
 
 // 4. Domain-invalid input (non-positive) -> INVALID_INPUT.
-await run("non-positive values are rejected", async () => {
-  const rt = rtFor("direct", { weightKg: -1, distanceKm: 200 });
-  await main(rt);
-  assert.equal(rt.__result.ok, false);
-  assert.equal(rt.__result.code, "INVALID_INPUT");
+runner.scenario("non-positive values are rejected", () => {
+  return {
+    direct: { weightKg: -1, distanceKm: 200 },
+    expect: (x) => x.resultContains({ ok: false, code: "INVALID_INPUT" }),
+  };
 });
 
 // 5. Wrong reason (this flow is direct-callable only) -> UNSUPPORTED_REASON.
-await run("non-direct reason is refused", async () => {
-  const rt = rtFor("trigger", {});
-  await main(rt);
-  assert.equal(rt.__result.ok, false);
-  assert.equal(rt.__result.code, "UNSUPPORTED_REASON");
+runner.scenario("non-direct reason is refused", () => {
+  return {
+    trigger: {},
+    expect: (x) => x.resultContains({ ok: false, code: "UNSUPPORTED_REASON" }),
+  };
 });
 
-if (process.exitCode === 1) console.error("\nSCENARIOS: FAILED");
-else console.log("\nSCENARIOS: all passed");
+await runner.run();

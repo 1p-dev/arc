@@ -205,6 +205,62 @@ describe("Flowdown acceptance project context", () => {
     });
   });
 
+  it("starts direct-callable case input with a direct invocation reason", async () => {
+    mocks.listEvents.mockReturnValue([{
+      kind: "result_saved",
+      payload: { result: { ok: true, code: "done" } },
+    }]);
+
+    await runAcceptanceSmokeSuite({
+      workspaceId: "workspace",
+      flowName: "direct-flow",
+      flowPath: "C:/flows/direct-flow/FLOW.md",
+      artifact: { command: process.execPath },
+      directCallable: true,
+      cases: [{
+        index: 0,
+        name: "direct call",
+        input: { value: 42 },
+        inputSource: "case-input",
+        trigger: null,
+        tape: [],
+        expectedResultCode: "done",
+      }],
+    });
+
+    expect(mocks.startArtifactRun).toHaveBeenCalledWith(expect.objectContaining({
+      invocationReason: "direct",
+    }));
+  });
+
+  it("keeps trigger fixtures on the trigger invocation reason for direct-callable flows", async () => {
+    mocks.listEvents.mockReturnValue([{
+      kind: "result_saved",
+      payload: { result: { ok: true, code: "done" } },
+    }]);
+
+    await runAcceptanceSmokeSuite({
+      workspaceId: "workspace",
+      flowName: "hybrid-flow",
+      flowPath: "C:/flows/hybrid-flow/FLOW.md",
+      artifact: { command: process.execPath },
+      directCallable: true,
+      cases: [{
+        index: 0,
+        name: "trigger fixture",
+        input: { value: 42 },
+        inputSource: "trigger-fixture",
+        trigger: { kind: "event", eventType: "channel.message" },
+        tape: [],
+        expectedResultCode: "done",
+      }],
+    });
+
+    expect(mocks.startArtifactRun).toHaveBeenCalledWith(expect.objectContaining({
+      invocationReason: "trigger",
+    }));
+  });
+
   it("uses a fresh app-data boundary for each acceptance suite", async () => {
     mocks.listEvents.mockReturnValue([{
       kind: "result_saved",

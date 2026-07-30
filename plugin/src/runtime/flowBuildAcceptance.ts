@@ -279,10 +279,15 @@ function summariseResultValue(
     const normalised = candidate.toLowerCase().replace(/[ -]+/g, "_");
     return FAILURE_RESULT_CODES.has(normalised) || /error|fail/.test(normalised);
   }) ?? null;
-  const code = failureCode ?? codes[0] ?? null;
+  // `ok` owns the business-success contract. Codes are domain vocabulary:
+  // a flow may deliberately report a handled `invalid_input` branch as
+  // `{ ok:true, code:"invalid_input" }`, and an acceptance case can require
+  // that exact outcome. Keep the code heuristic only for legacy results that
+  // omitted `ok`; it must never override an explicit success.
+  const code = ok !== true && failureCode ? failureCode : codes[0] ?? null;
   const failureReason = ok === false
     ? code || "ok:false"
-    : failureCode
+    : ok !== true && failureCode
       ? code
       : null;
 

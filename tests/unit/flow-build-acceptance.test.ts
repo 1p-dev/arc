@@ -301,4 +301,28 @@ describe("Flowdown build acceptance results", () => {
       failureReason: null,
     });
   });
+
+  it("accepts an explicitly handled result even when its code sounds negative", () => {
+    expect(summariseAcceptanceResult([{
+      kind: "result_saved",
+      payload: { result: { ok: true, code: "invalid_input", reported: true } },
+    }], undefined)).toEqual({
+      source: "event",
+      ok: true,
+      code: "invalid_input",
+      failureReason: null,
+    });
+  });
+
+  it("retains failure-code classification for legacy results without ok", () => {
+    expect(summariseAcceptanceResult([{
+      kind: "result_saved",
+      payload: { result: { code: "invalid_input" } },
+    }], undefined)).toEqual({
+      source: "event",
+      ok: null,
+      code: "invalid_input",
+      failureReason: "invalid_input",
+    });
+  });
 });

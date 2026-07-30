@@ -15,6 +15,7 @@ import {
 } from "../../plugin/src/flowRuntimeGateway.js";
 import { createFlowRuntimeGrant } from "../../plugin/src/flowRuntimeGrants.js";
 import { buildAcceptanceAgentFixtureEnvironment } from "../../plugin/src/runtime/flowBuildAcceptance.js";
+import { registerCoreVerbs } from "../../plugin/src/runtime/verbs.js";
 import { setFlowBuildArtifactRootForTests } from "../../plugin/src/flowBuildArtifacts.js";
 import {
   clearFlowVaultInvocationsForTests,
@@ -400,6 +401,36 @@ describe("flow runtime gateway", () => {
       "runtime_progress_updated",
       "result_saved",
     ]);
+  });
+
+  it("persists the terminal result through the v4 runtime adapter", async () => {
+    const run = createTestRun();
+    const handlers = new Map<string, any>();
+    registerCoreVerbs({
+      registerGatewayMethod(name: string, handler: any) {
+        handlers.set(name, handler);
+      },
+    } as any);
+    const handler = handlers.get("flow.runtime.saveResult");
+    let response: { ok: boolean; payload?: unknown } | null = null;
+
+    await handler({
+      params: {
+        runId: run.id,
+        result: { ok: true, code: "quoted", total: 4052.16 },
+      },
+      respond(ok: boolean, payload?: unknown) {
+        response = { ok, payload };
+      },
+    });
+
+    expect(response).toEqual({ ok: true, payload: { ok: true } });
+    expect(getRun(run.id)).toMatchObject({
+      status: "completed",
+      output: { ok: true, code: "quoted", total: 4052.16 },
+    });
+    expect(listEvents({ runId: run.id }).filter((event) => event.kind === "result_saved"))
+      .toHaveLength(1);
   });
 
   it("reports no heartbeat stop request for running runs", async () => {

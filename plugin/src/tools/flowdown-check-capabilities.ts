@@ -76,6 +76,9 @@ function selectFlowdownReferenceExample(flow: ParsedFlow): string {
   if (flow.steps.some((step) => step.keywords.RUN_FLOW.length > 0)) {
     return "sub-flow-compose";
   }
+  if (flow.entryPoint && flow.triggers.length === 0) {
+    return "sub-flow-compose-child";
+  }
   if (/\b(race|first response|whichever.*first)\b/iu.test(source)) {
     return "race-asks";
   }

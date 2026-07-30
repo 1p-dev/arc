@@ -601,19 +601,17 @@ plan.md is current, links work, then fixes anything broken.
 ### After verification (either path)
 
 1. `run_complete(jobId, runId, summary)`.
-2. Announce to operator with workspace links + inline previews (see Operator
-   communication).
-3. If the operator requests changes, create new tasks -- do not do the work
-   yourself.
+2. Read the returned `jobStatus` / `jobCompleted`. The final clean run auto-completes the job. When `jobCompleted` is true, **do not call `job_close`**; that would only retry a transition already completed.
+3. Announce to operator with workspace links + inline previews (see Operator communication).
+4. If the operator requests changes, create new tasks -- do not do the work yourself.
 
 If the operator asks to cancel or the objective is met before all planned
 runs complete:
 
 - Cancel / stop work now: `job_cancel(jobId, reason)`.
-- Mark complete after active work is already done: `job_close(jobId, summary)`.
+- Mark complete when no active run is available to finish, for example after the operator accepts a deliberately partial result: `job_close(jobId, summary)`.
 
-`job_close` is not a stop button. It refuses active runs; use `job_cancel` for
-live cancellation.
+`job_close` is not a stop button. It refuses active runs; use `job_cancel` for live cancellation. It is also not a follow-up to a successful final `run_complete`.
 
 ---
 

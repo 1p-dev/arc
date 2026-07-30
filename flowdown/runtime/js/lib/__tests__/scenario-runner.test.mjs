@@ -105,6 +105,28 @@ test("notSent passes when no matching send occurred", async () => {
   process.exitCode = 0;
 });
 
+test("runner drives a direct-callable artifact with typed input", async () => {
+  const directArtifact = async (rt) => {
+    await rt.result({
+      ok: true,
+      reason: rt.reason,
+      doubled: Number(rt.input.value) * 2,
+    });
+  };
+  const runner = new ScenarioRunner({ main: directArtifact });
+  runner.scenario("direct input reaches the artifact", () => ({
+    direct: { value: 21 },
+    expect: (x) => x.resultContains({
+      ok: true,
+      reason: "direct",
+      doubled: 42,
+    }),
+  }));
+  const result = await runner.run();
+  assert.equal(result.ok, true);
+  process.exitCode = 0;
+});
+
 test("runner reports artifact throw as failure", async () => {
   const runner = new ScenarioRunner({ main: async () => { throw new Error("boom"); } });
   runner.scenario("artifact crashes", () => ({

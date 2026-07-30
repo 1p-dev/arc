@@ -29,6 +29,13 @@
 //   });
 //
 //   await runner.run();  // exits non-zero if any scenario fails
+//
+// A direct-callable flow uses `direct` instead of `trigger`:
+//
+//   return {
+//     direct: { customerId: "C-1" },
+//     expect: (x) => x.resultContains({ ok: true }),
+//   };
 
 process.env.FLOWDOWN_TEST_MODE = "1";
 
@@ -75,10 +82,12 @@ export class ScenarioRunner {
 
       // A scenario is one or more WAKES against the SAME rt (state persists
       // across them, like a real flow). `wakes: [...]` is the general form;
-      // `trigger: {...}` is sugar for a single wake.
+      // `trigger: {...}` and `direct: {...}` are single-wake sugar.
       const wakes = Array.isArray(spec.wakes) && spec.wakes.length > 0
         ? spec.wakes
-        : [spec.trigger ?? {}];
+        : Object.hasOwn(spec, "direct")
+          ? [{ reason: "direct", input: spec.direct ?? {} }]
+          : [spec.trigger ?? {}];
       const rt = this.makeRt();
       let route = null;
       let threw = null;
@@ -246,8 +255,9 @@ function defaultMakeRt() {
   return rt;
 }
 
-// Mutate rt for a single wake. `wake` is either a channel-message trigger
-// spec ({channel, senderId, text, ...}) or a resume spec
+// Mutate rt for a single wake. `wake` is a channel-message trigger spec
+// ({channel, senderId, text, ...}), a direct invocation
+// ({reason:"direct", input:{...}}), or a resume spec
 // ({reason:"resume", resumeEvent:{event:{kind, payload}}}).
 function applyEvent(rt, wake) {
   if (wake && wake.reason === "resume") {
@@ -255,6 +265,15 @@ function applyEvent(rt, wake) {
     rt.resumeEvent = wake.resumeEvent ?? null;
     rt.input = { event: wake.resumeEvent?.event ?? null };
     rt.trigger = null;
+    return;
+  }
+  if (wake && wake.reason === "direct") {
+    rt.reason = "direct";
+    rt.input = wake.input && typeof wake.input === "object" && !Array.isArray(wake.input)
+      ? { ...wake.input }
+      : {};
+    rt.trigger = null;
+    rt.resumeEvent = null;
     return;
   }
   rt.reason = "trigger";

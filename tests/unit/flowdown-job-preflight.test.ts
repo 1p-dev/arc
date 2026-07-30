@@ -828,6 +828,40 @@ Do it.
     });
   });
 
+  it("recommends the direct-callable reference for an entry-point-only flow", async () => {
+    const source = `# Flow: preflight-example
+
+## Trigger
+
+Run only when called directly.
+
+## Entry Point
+
+- \`quantity\` (number, required) - Quantity to calculate.
+
+## Steps
+
+### Calculate
+
+Return the calculated result.
+`;
+    const fixture = createSignedFlow({ source });
+    const tool = createFlowdownCheckCapabilitiesTool(
+      setup.defaultWorkspace.localPath,
+      { agentId: "main", projectId: setup.project.id },
+    );
+    const checked = resultJson(await tool.execute("direct-reference", {
+      path: fixture.relativeFlowPath,
+      workspaceId: setup.defaultWorkspace.id,
+      available: [],
+    }));
+
+    expect(checked.references).toMatchObject({
+      recommendedExampleName: "sub-flow-compose-child",
+      recommendedExamplePath: expect.stringContaining("sub-flow-compose-child"),
+    });
+  });
+
   it("binds readable email readiness into the permit accepted by job creation", async () => {
     const fixture = createSignedFlow({ source: MODERN_CHANNEL_SOURCE });
     const tool = createFlowdownCheckCapabilitiesTool(

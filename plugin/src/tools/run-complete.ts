@@ -177,8 +177,19 @@ export function createRunCompleteTool(completionDeliver?: SessionInputDeliver) {
             runId: run.id,
             summary: run.summary,
             unblockedRuns,
+            jobStatus: job.status,
+            jobCompleted: job.status === "completed",
             completionTurn,
-            hint: "Now present deliverables to the operator. For EVERY output file, show both: (a) the full workspace location -- workspace name and relative path, e.g. `main / haikus.md` -- and (b) a `workspace://workspaceId/path` link using the `workspaceLink` returned by `workspace_write_file`. The workspaceId is the UUID from the tool result; never substitute the workspace name, slug, or agent ID. If you delegated and have no tool-returned link, say so in words rather than inventing one. Include inline previews for small files. Replace every bare filename with a link before sending.",
+            hint:
+              `${job.status === "completed"
+                ? "The job auto-completed with this final run. Do not call job_close."
+                : "The job remains open because other runs or review work remain."
+              } Now present deliverables to the operator. For EVERY output file, show both: ` +
+              "(a) the full workspace location -- workspace name and relative path, e.g. `main / haikus.md` -- and " +
+              "(b) a `workspace://workspaceId/path` link using the `workspaceLink` returned by `workspace_write_file`. " +
+              "The workspaceId is the UUID from the tool result; never substitute the workspace name, slug, or agent ID. " +
+              "If you delegated and have no tool-returned link, say so in words rather than inventing one. Include inline " +
+              "previews for small files. Replace every bare filename with a link before sending.",
           }, null, 2),
         }],
       };

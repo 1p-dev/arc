@@ -1098,6 +1098,7 @@ export async function runFlowBuild(
         flowPath,
         artifact: acceptanceArtifact,
         shape,
+        directCallable: Boolean(agentEntryPoint ?? resolveEntryPointInputSchema(params, artifact.cwd)),
         cases: smokeCasesUsed,
         smokeTimeoutMs: resolveSmokeTimeoutMs(params),
       }),
@@ -1121,6 +1122,7 @@ export async function runFlowBuild(
         flowPath,
         artifact: acceptanceArtifact,
         shape,
+        directCallable: Boolean(resolveEntryPointInputSchema(params, artifact.cwd)),
         cases: smokeCasesUsed,
         smokeTimeoutMs: resolveSmokeTimeoutMs(params),
       }),
@@ -1205,6 +1207,7 @@ export async function runFlowBuild(
           flowPath,
           artifact: acceptanceArtifact,
           shape,
+          directCallable: Boolean(resolveEntryPointInputSchema(params, artifact.cwd)),
           cases: smokeCasesUsed,
           smokeTimeoutMs: resolveSmokeTimeoutMs(params),
         });
@@ -1487,6 +1490,7 @@ export async function runFlowPatchConfig(params: {
           ),
         },
         shape: prior.shape,
+        directCallable: Boolean(prior.entryPointInputSchema),
         cases: smokeCases,
         smokeTimeoutMs: params.smokeTimeoutMs,
       }),
@@ -1860,6 +1864,7 @@ export async function runFlowInstantiate(params: {
       flowPath: newFlowPath,
       artifact: acceptanceArtifact,
       shape: prior.shape,
+      directCallable: Boolean(prior.entryPointInputSchema),
       cases: smokeCases,
       smokeTimeoutMs: params.smokeTimeoutMs,
     }),
@@ -2945,6 +2950,7 @@ interface RunAcceptanceSmokeParams {
   flowPath: string;
   artifact: FlowArtifactSpec;
   shape?: FlowShape;
+  invocationReason?: "trigger" | "direct";
   smokeInput: Record<string, unknown>;
   smokeTape?: unknown[] | null;
   requireAgentFixtures?: boolean;
@@ -3011,6 +3017,7 @@ async function runAcceptanceSmokeAttempt(
     input: params.smokeInput,
     agentId: "passthrough",
     triggeredBy: { kind: "validation", ref: "flow.build.acceptance_smoke" },
+    invocationReason: params.invocationReason ?? "trigger",
   });
   let final = await waitForTerminalRun(run.id, timeoutMs, { acceptSuspended: v4Mode });
   throwAcceptanceAgentFixtureFailure(run.id);
@@ -3141,6 +3148,7 @@ export async function runAcceptanceSmokeSuite(params: {
   flowPath: string;
   artifact: FlowArtifactSpec;
   shape?: FlowShape;
+  directCallable?: boolean;
   cases: AcceptanceSmokeCase[];
   smokeTimeoutMs?: number;
 }): Promise<AcceptanceSmokeResult> {
@@ -3158,6 +3166,12 @@ export async function runAcceptanceSmokeSuite(params: {
           flowPath: params.flowPath,
           artifact: params.artifact,
           shape: params.shape,
+          invocationReason:
+            params.directCallable === true
+            && smokeCase.inputSource !== "trigger-fixture"
+            && smokeCase.inputSource !== "trigger-tape"
+              ? "direct"
+              : "trigger",
           smokeInput: smokeCase.input,
           smokeTape: smokeCase.tape,
           requireAgentFixtures: smokeCase.agentFixturesRequired === true,

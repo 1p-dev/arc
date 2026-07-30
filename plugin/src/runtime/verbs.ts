@@ -34,7 +34,13 @@
 // these.
 
 import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
-import { appendRuntimeEvent, applyTransition, getRun, newId } from "../flowRegistry.js";
+import {
+  appendRuntimeEvent,
+  applyTransition,
+  getRun,
+  newId,
+  saveRunResult,
+} from "../flowRegistry.js";
 import { createWait } from "./runWaits.js";
 import { getState, setState, deleteState } from "./runState.js";
 import { publishEvent } from "./eventBus.js";
@@ -140,10 +146,14 @@ export function registerCoreVerbs(api: OpenClawPluginApi): void {
   registerRuntimeMethod(api, "flow.runtime.saveResult", async (params) => {
     const runId = requiredString(params.runId, "runId");
     const data = "result" in params ? params.result : "data" in params ? params.data : null;
-    appendRuntimeEvent(runId, "result_saved", { result: data });
+    // Use the registry's atomic result transition. The previous adapter
+    // appended result_saved separately and then completed the run without
+    // copying the result into flow_runs.output. Completed direct calls therefore
+    // exposed output:null even though their event log held the real result.
+    await saveRunResult(runId, data);
 
     // Mark the run completed (idempotent: if already terminal, do nothing).
-    applyTransition(runId, (current) => {
+    await applyTransition(runId, (current) => {
       if (["completed", "failed", "stopped", "cancelled"].includes(current.status)) {
         return { runAfter: current, events: [] };
       }

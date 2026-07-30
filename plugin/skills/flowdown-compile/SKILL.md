@@ -60,7 +60,7 @@ Before creating a job, finish the full `flow-build-chat` arc:
 
 This is a hard dispatch gate. Do not create a compile job while a foreseeable operator question remains. The job system's `job_request_input` is a last resort for a genuinely new decision discovered during implementation, not a substitute for build-chat pre-flight.
 
-These are the only two capability calls in the normal path: one inventory call and one final permit call after the review seal. Do not repeat either call when its inputs are unchanged. Run readiness again only after an account, admission rule, registration or ingress contract changes.
+The normal path uses one inventory call and one final permit call. If operator answers changed `REVIEW.md` after the inventory call, one intermediate capability call is required to obtain the new exact `sourceHash` and `reviewHash` before writing the seal; this is not a repeated confidence check. Do not call again when the files and ingress inputs are unchanged. Run readiness again only after an account, admission rule, registration or ingress contract changes.
 
 ## 4. Choose the smallest update path
 
