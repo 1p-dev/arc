@@ -1146,6 +1146,7 @@ export function registerJobRpcs(api: OpenClawPluginApi): void {
       // resumeJob so its guard parks it (alert + needsOperatorAt) rather than
       // resuming past the per-job cap (#29).
       if (
+        job.status === "active" &&
         job.orchestrator?.needsResume &&
         (resumeBudgetExhausted(job, MAX_RESUME_ATTEMPTS) || canResumeNow(job))
       ) {

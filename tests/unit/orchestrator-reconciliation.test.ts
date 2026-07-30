@@ -239,6 +239,64 @@ describe("orchestrator state reconciliation", () => {
     expect(progressing?.orchestrator?.needsResume).toBe(false);
   });
 
+  it("does not resume a clean completed job and clears stale resume-limit attention", async () => {
+    const job = makeJob({
+      status: "completed",
+      orchestrator: {
+        needsResume: false,
+        resumeAttempts: 3,
+        needsOperatorAt: OLD,
+        needsOperatorReason: "Resume blocked by maxResumeAttempts=3.",
+        operatorAlertedAt: OLD,
+      },
+    });
+    await saveJob(job);
+    await saveRuns(JOB_ID, [makeRun("done")]);
+    await saveTasks(JOB_ID, [makeTask("completed-work", "done", { completedAt: OLD })]);
+
+    const subagentRun = vi.fn(async () => ({ runId: "must-not-run" }));
+    const resumed = await resumeJob(job, subagentRun, makeLogger());
+
+    expect(resumed).toBe(false);
+    expect(subagentRun).not.toHaveBeenCalled();
+    const stored = await getJob(JOB_ID);
+    expect(stored?.status).toBe("completed");
+    expect(stored?.orchestrator?.needsOperatorAt).toBeUndefined();
+    expect(stored?.orchestrator?.needsOperatorReason).toBeUndefined();
+    expect(stored?.orchestrator?.operatorAlertedAt).toBeUndefined();
+    expect(stored?.orchestrator?.resumeAttempts).toBe(3);
+  });
+
+  it("does not overwrite completion when a dispatched resume returns late", async () => {
+    const job = makeJob({
+      orchestrator: {
+        needsResume: true,
+        needsResumeReason: "Continue remaining work.",
+        needsResumeSince: OLD,
+      },
+    });
+    await saveJob(job);
+    await saveRuns(JOB_ID, [makeRun("active")]);
+    await saveTasks(JOB_ID, [makeTask("remaining-work", "pending")]);
+
+    const subagentRun = vi.fn(async () => {
+      const completed = await getJob(JOB_ID);
+      completed!.status = "completed";
+      completed!.orchestrator = { needsResume: false };
+      completed!.updatedAt = new Date().toISOString();
+      await saveJob(completed!);
+      return { runId: "late-resume" };
+    });
+    const resumed = await resumeJob(job, subagentRun, makeLogger());
+
+    expect(resumed).toBe(false);
+    expect(subagentRun).toHaveBeenCalledTimes(1);
+    const stored = await getJob(JOB_ID);
+    expect(stored?.status).toBe("completed");
+    expect(stored?.orchestrator?.needsResume).toBe(false);
+    expect(stored?.orchestrator?.resumeAttempts).toBeUndefined();
+  });
+
   it("does not overwrite a review raised during terminal-state reconciliation (#150)", async () => {
     const job = makeJob({ createdBySession: "agent:main:aa:approval-test" });
     await saveJob(job);

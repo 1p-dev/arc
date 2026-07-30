@@ -151,6 +151,38 @@ async function reconcileResumeAttention(job: Job, log: TaggedLogger): Promise<bo
   });
 }
 
+async function clearCompletedResumeAttention(job: Job, log: TaggedLogger): Promise<boolean> {
+  if (job.status !== "completed" || !resumeLimitAttentionAt(job)) return false;
+
+  return withJobLock(job.id, async () => {
+    const currentJob = await getJob(job.id);
+    if (
+      !currentJob
+      || currentJob.status !== "completed"
+      || !resumeLimitAttentionAt(currentJob)
+    ) {
+      if (currentJob) syncJobSnapshot(job, currentJob);
+      return false;
+    }
+
+    const [runs, tasks] = await Promise.all([
+      listRuns(job.id),
+      listTasks(job.id),
+    ]);
+    if (!classifyTerminal(runs, tasks).allClean) return false;
+
+    currentJob.orchestrator = clearOperatorAttention(currentJob.orchestrator);
+    currentJob.updatedAt = new Date().toISOString();
+    await saveJob(currentJob);
+    syncJobSnapshot(job, currentJob);
+    log.info(
+      { evt: "completed-resume-attention-cleared", job: job.id },
+      "cleared stale resume-limit attention from a clean completed job",
+    );
+    return true;
+  });
+}
+
 async function clearSupersededResumeRequest(job: Job, log: TaggedLogger): Promise<void> {
   const since = job.orchestrator?.needsResumeSince;
   if (!job.orchestrator?.needsResume || !since) return;
@@ -364,6 +396,18 @@ async function resetTask(job: Job, task: Task, _tasks: Task[], reason: string, l
  * gap between queueing the coordinator and its first state write (#150).
  */
 export async function resumeJob(job: Job, subagentRun: SubagentRun, log: TaggedLogger): Promise<boolean> {
+  const currentJob = await getJob(job.id);
+  if (!currentJob) return false;
+  syncJobSnapshot(job, currentJob);
+  if (job.status !== "active") {
+    await clearCompletedResumeAttention(job, log);
+    log.info(
+      { evt: "resume-skipped-terminal-job", job: job.id, status: job.status },
+      "resume request ignored because the job is no longer active",
+    );
+    return false;
+  }
+
   // Load governor (#138 Phase 3): at shed/halt (enforce mode) hold resumes.
   // Checked here rather than in the tick because job.healthCheck (the UI's
   // 15s poll) calls resumeJob independently. Returning false BEFORE any flag
@@ -411,19 +455,35 @@ export async function resumeJob(job: Job, subagentRun: SubagentRun, log: TaggedL
       );
     }
     const nowIso = new Date().toISOString();
-    job.orchestrator = {
-      ...job.orchestrator,
-      needsResume: false,
-      needsResumeReason: undefined,
-      needsResumeSince: undefined,
-      needsOperatorAt: job.orchestrator?.needsOperatorAt ?? nowIso,
-      needsOperatorReason:
-        job.orchestrator?.needsOperatorReason ?? `Resume blocked by maxResumeAttempts=${cap}.`,
-      operatorAlertedAt: job.orchestrator?.operatorAlertedAt ?? nowIso,
-      operatorBubbleAt: job.orchestrator?.operatorBubbleAt ?? (bubbled ? nowIso : undefined),
-    };
-    job.updatedAt = nowIso;
-    await saveJob(job);
+    const parked = await withJobLock(job.id, async () => {
+      const latest = await getJob(job.id);
+      if (!latest || latest.status !== "active") {
+        if (latest) syncJobSnapshot(job, latest);
+        return false;
+      }
+      latest.orchestrator = {
+        ...latest.orchestrator,
+        needsResume: false,
+        needsResumeReason: undefined,
+        needsResumeSince: undefined,
+        needsOperatorAt: latest.orchestrator?.needsOperatorAt ?? nowIso,
+        needsOperatorReason:
+          latest.orchestrator?.needsOperatorReason ?? `Resume blocked by maxResumeAttempts=${cap}.`,
+        operatorAlertedAt: latest.orchestrator?.operatorAlertedAt ?? nowIso,
+        operatorBubbleAt: latest.orchestrator?.operatorBubbleAt ?? (bubbled ? nowIso : undefined),
+      };
+      latest.updatedAt = nowIso;
+      await saveJob(latest);
+      syncJobSnapshot(job, latest);
+      return true;
+    });
+    if (!parked) {
+      log.info(
+        { evt: "resume-cap-attention-skipped-terminal-job", job: job.id, status: job.status },
+        "resume-limit attention was not stored because the job completed",
+      );
+      return false;
+    }
     log.warn({ evt: "resume-blocked-by-cap", job: job.id, cap: String(cap) }, "per-job resume cap reached");
     return false;
   }
@@ -468,20 +528,37 @@ export async function resumeJob(job: Job, subagentRun: SubagentRun, log: TaggedL
     return false;
   }
 
-  job.orchestrator = {
-    ...job.orchestrator,
-    lastResumedAt: new Date().toISOString(),
-    resumeAttempts: (job.orchestrator?.resumeAttempts ?? 0) + 1,
-  };
-  job.updatedAt = new Date().toISOString();
-  await saveJob(job);
+  const recorded = await withJobLock(job.id, async () => {
+    const latest = await getJob(job.id);
+    if (!latest || latest.status !== "active") {
+      if (latest) syncJobSnapshot(job, latest);
+      return false;
+    }
+    const resumedAt = new Date().toISOString();
+    latest.orchestrator = {
+      ...latest.orchestrator,
+      lastResumedAt: resumedAt,
+      resumeAttempts: (latest.orchestrator?.resumeAttempts ?? 0) + 1,
+    };
+    latest.updatedAt = resumedAt;
+    await saveJob(latest);
+    syncJobSnapshot(job, latest);
+    return true;
+  });
+  if (!recorded) {
+    log.info(
+      { evt: "resume-result-discarded-terminal-job", job: job.id, status: job.status },
+      "coordinator resume returned after the job completed; terminal state preserved",
+    );
+    return false;
+  }
 
   log.info(
     {
       evt: "resume-dispatched",
       job: job.id,
       session: targetSessionKey,
-      attempt: String(job.orchestrator.resumeAttempts),
+      attempt: String(job.orchestrator?.resumeAttempts ?? 0),
       mode: existingSessionKey ? "inject" : "spawn",
     },
     reason,
@@ -1085,6 +1162,11 @@ async function startupRecovery(log: TaggedLogger): Promise<void> {
   const nowIso = new Date().toISOString();
 
   for (const job of jobs) {
+    if (job.status !== "active") {
+      await clearCompletedResumeAttention(job, log);
+      continue;
+    }
+
     const tasks = await listTasks(job.id);
     const inFlight = tasks.filter((task) => ["claimed", "planning"].includes(task.status));
     if (inFlight.length === 0) continue;
