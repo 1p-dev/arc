@@ -27,6 +27,8 @@ disable-model-invocation: true
 
 - Want to *nudge* the operator into a specific chat — surface a new feature, offer a walk-through, "want to try X?" → `operator_open_chat({ prompt, message?, agentId? })` drops a one-click notification in their bell that opens a fresh chat (default `main`) and auto-sends `prompt`. In-app only, one-way. Detail in the `communication` skill.
 
+- A command known to fit within 128 MiB → call `exec({ ..., memoryClass: "lightweight" })`. This is a hard cap for the whole process tree, not automatic classification; crossing it stops the command. Leave `memoryClass` unset when uncertain.
+
 - `printf: --: invalid option` → first arg started with `--`. Fix: `printf '%s\n' "$value"` or `printf -- "$value"`.
 
 - Check a tool's stored load state → `tools_search({name})`. `loaded: true` does not prove it is dispatchable in this turn; follow `nano-tool-naming` when its live schema is absent. Don't probe with fake arguments because that fires the real RPC and pollutes notes.
