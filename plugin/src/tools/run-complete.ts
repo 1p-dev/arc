@@ -2,7 +2,11 @@ import { randomUUID } from "crypto";
 import { RunCompleteInput } from "../tool-schemas.js";
 import { getJob, listMessages, listRuns, saveJob, saveMessages, updateRun } from "../registry.js";
 import { withJobLock } from "../job-mutex.js";
-import { classifyTerminal, clearOperatorAttention } from "../job-safety.js";
+import {
+  classifyTerminal,
+  clearOperatorAttention,
+  hasPendingOperatorWork,
+} from "../job-safety.js";
 import {
   queueJobCompletionTurn,
   type SessionInputDeliver,
@@ -22,15 +26,16 @@ export function createRunCompleteTool(completionDeliver?: SessionInputDeliver) {
         summary: string;
       };
 
-      const job = await getJob(jobId);
-      if (!job) {
-        return {
-          content: [{ type: "text", text: JSON.stringify({ error: "not_found", message: `Job ${jobId} not found.` }) }],
-        };
-      }
-
       // Lock: reads all runs, updates target + unblocks downstream
       const result = await withJobLock(jobId, async () => {
+        // Read the job inside the same lock used by job_request_input and
+        // job_provide_input. An earlier snapshot could erase a newly raised
+        // operator question when the final run saves the job.
+        const job = await getJob(jobId);
+        if (!job) {
+          return { error: { error: "not_found", message: `Job ${jobId} not found.` } } as const;
+        }
+
         const runs = await listRuns(jobId);
         const run = runs.find((candidate) => candidate.id === runId);
         if (!run) {
@@ -68,11 +73,11 @@ export function createRunCompleteTool(completionDeliver?: SessionInputDeliver) {
         // the job did not finish cleanly -- park it for the operator instead of
         // flipping to `completed`.
         const term = classifyTerminal(runs);
-        if (term.allClean && job.status === "active") {
+        const cleanlyComplete = term.allClean && !hasPendingOperatorWork(job);
+        if (cleanlyComplete && job.status === "active") {
           job.status = "completed";
-          // A closed job cannot still require operator input. This direct
-          // auto-close runs before the orchestrator sweep, so clear the same
-          // attention state as manual close.
+          // Clear stale attention flags only after operator work has been
+          // ruled out and the clean terminal transition is committed.
           job.orchestrator = clearOperatorAttention(job.orchestrator);
           job.updatedAt = new Date().toISOString();
           await saveJob(job);
@@ -86,7 +91,15 @@ export function createRunCompleteTool(completionDeliver?: SessionInputDeliver) {
           await saveJob(job);
         }
 
-        return { run, runs, unblockedRuns, allTerminal: term.allTerminal, cleanlyComplete: term.allClean } as const;
+        return {
+          job,
+          run,
+          runs,
+          unblockedRuns,
+          allTerminal: term.allTerminal,
+          cleanlyComplete,
+          hasFailures: term.hasFailures,
+        } as const;
       });
 
       if ("error" in result) {
@@ -95,8 +108,8 @@ export function createRunCompleteTool(completionDeliver?: SessionInputDeliver) {
         };
       }
 
-      const { run, runs, unblockedRuns, allTerminal, cleanlyComplete } = result;
-      const dirtyClose = allTerminal && !cleanlyComplete;
+      const { job, run, runs, unblockedRuns, allTerminal, cleanlyComplete, hasFailures } = result;
+      const dirtyClose = allTerminal && hasFailures;
       let completionTurn: "queued" | "retry" | "skipped" = "skipped";
 
       if (cleanlyComplete && completionDeliver) {

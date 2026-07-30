@@ -5,7 +5,12 @@ import { getJob, listRuns, listTasks, recordTaskSession, saveJob, updateTaskFiel
 import type { Job } from "../types.js";
 import { getTaggedLogger } from "../log.js";
 import { type SessionInputDeliverFn, wakeCoordinatorForTaskEvent } from "../coordinator-wake.js";
-import { classifyTerminal, clearOperatorAttention } from "../job-safety.js";
+import {
+  classifyTerminal,
+  clearOperatorAttention,
+  hasPendingOperatorWork,
+} from "../job-safety.js";
+import { withJobLock } from "../job-mutex.js";
 import { authoriseTaskMutation, refusedContent } from "./task-authorise.js";
 import { clearWorkerInFlight } from "./worker-inflight-tracker.js";
 import { markWorkerTerminal, workerCancellationRequested } from "../worker-ledger.js";
@@ -176,29 +181,35 @@ export function createTaskCompleteTool(ctxSessionKey?: string, sessionInputDeliv
       // FAILED task/run means the job didn't finish cleanly -- park it for the
       // operator instead of flipping to `completed`.
       {
-        const runs = await listRuns(jobId);
-        const term = classifyTerminal(runs, tasks);
-        if (term.allTerminal) {
-          const job = await getJob(jobId);
-          if (job && job.status === "active") {
-            if (term.allClean) {
-              job.status = "completed";
-              // Keep the terminal-state invariant aligned with run_complete and
-              // manual close if task completion observes the final clean state.
-              job.orchestrator = clearOperatorAttention(job.orchestrator);
-              job.updatedAt = new Date().toISOString();
-              await saveJob(job);
-            } else if (term.hasFailures) {
-              job.orchestrator = {
-                ...job.orchestrator,
-                needsOperatorAt: new Date().toISOString(),
-                needsOperatorReason: "Job finished with failed tasks/runs; awaiting operator review.",
-              };
-              job.updatedAt = new Date().toISOString();
-              await saveJob(job);
-            }
+        await withJobLock(jobId, async () => {
+          // Re-read every terminal input under the same lock used by operator
+          // input transitions. This prevents a final task from completing the
+          // job with a stale snapshot while a question is being raised.
+          const [runs, currentTasks, job] = await Promise.all([
+            listRuns(jobId),
+            listTasks(jobId),
+            getJob(jobId),
+          ]);
+          const term = classifyTerminal(runs, currentTasks);
+          if (!term.allTerminal || !job || job.status !== "active") return;
+
+          if (term.allClean && !hasPendingOperatorWork(job)) {
+            job.status = "completed";
+            // Clear stale attention flags only after operator work has been
+            // ruled out and the clean terminal transition is committed.
+            job.orchestrator = clearOperatorAttention(job.orchestrator);
+            job.updatedAt = new Date().toISOString();
+            await saveJob(job);
+          } else if (term.hasFailures) {
+            job.orchestrator = {
+              ...job.orchestrator,
+              needsOperatorAt: new Date().toISOString(),
+              needsOperatorReason: "Job finished with failed tasks/runs; awaiting operator review.",
+            };
+            job.updatedAt = new Date().toISOString();
+            await saveJob(job);
           }
-        }
+        });
       }
 
       return {

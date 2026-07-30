@@ -72,6 +72,15 @@ const RUN_TERMINAL = new Set(["done", "failed", "cancelled"]);
 const TASK_TERMINAL = new Set(["done", "failed", "dropped", "cancelled"]);
 
 /**
+ * True while a job has an unresolved operator decision, or an answered
+ * decision is still waiting for durable resumed work. Terminal-looking run
+ * and task rows must not auto-complete the job in either state.
+ */
+export function hasPendingOperatorWork(job: Job): boolean {
+  return Boolean(job.orchestrator?.pendingReview || job.orchestrator?.needsResume);
+}
+
+/**
  * Classify a set of runs (and optionally tasks). A job is only "cleanly
  * complete" when there is real work and all of it succeeded. If anything ended
  * failed/dropped the close is dirty -- the orchestrator must surface it to the

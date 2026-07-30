@@ -72,7 +72,7 @@ describe("job attention status", () => {
     expect((await getJob(job.id))?.orchestrator?.completionNotifiedAt).toBeTruthy();
   });
 
-  it("clears input-required state when the last run auto-closes the job", async () => {
+  it("does not auto-close the last run while operator input is pending", async () => {
     const job = fixtureJob({
       orchestrator: {
         pendingReview: {
@@ -82,34 +82,33 @@ describe("job attention status", () => {
         },
         needsOperatorAt: "2026-07-31T10:01:00.000Z",
         needsOperatorReason: "Waiting for a delivery target.",
-        bailedOutAt: "2026-07-31T10:02:00.000Z",
-        needsResume: true,
-        needsResumeReason: "Resume after the operator answers.",
       },
     });
     await saveJob(job);
     await saveRuns(job.id, [fixtureRun(job.id, "active")]);
 
-    await createRunCompleteTool().execute("tool", {
+    const result = await createRunCompleteTool().execute("tool", {
       jobId: job.id,
       runId: "run-attention-1",
       summary: "The final run completed.",
     });
+    const payload = JSON.parse(result.content[0].text);
 
     const after = await getJob(job.id);
-    expect(after?.status).toBe("completed");
-    expect(after?.orchestrator?.pendingReview).toBeUndefined();
-    expect(after?.orchestrator?.needsOperatorAt).toBeUndefined();
-    expect(after?.orchestrator?.needsOperatorReason).toBeUndefined();
-    expect(after?.orchestrator?.bailedOutAt).toBeUndefined();
-    expect(after?.orchestrator?.needsResume).toBe(false);
-    expect(after?.orchestrator?.needsResumeReason).toBeUndefined();
-
-    expect((await listJobsView({ view: "needs_input" })).jobs).toHaveLength(0);
-    expect((await listJobsView({ view: "completed" })).jobs.map((listed) => listed.id)).toContain(job.id);
+    expect(after?.status).toBe("active");
+    expect(after?.orchestrator?.pendingReview).toMatchObject({
+      summary: "Choose a delivery target.",
+    });
+    expect(payload).toMatchObject({
+      jobStatus: "active",
+      jobCompleted: false,
+      completionTurn: "skipped",
+      hint: expect.stringMatching(/remains open/i),
+    });
+    expect((await listJobsView({ view: "needs_input" })).jobs.map((listed) => listed.id)).toContain(job.id);
   });
 
-  it("clears input-required state when the final task observes a clean terminal job", async () => {
+  it("does not auto-close the final task while operator input is pending", async () => {
     const job = fixtureJob({
       orchestrator: {
         pendingReview: {
@@ -132,10 +131,62 @@ describe("job attention status", () => {
     });
 
     const after = await getJob(job.id);
+    expect(after?.status).toBe("active");
+    expect(after?.orchestrator?.pendingReview).toMatchObject({
+      summary: "Choose a delivery target.",
+    });
+    expect((await listJobsView({ view: "needs_input" })).jobs.map((listed) => listed.id)).toContain(job.id);
+  });
+
+  it("does not auto-close terminal-looking work while an answered decision still needs resumed work", async () => {
+    const job = fixtureJob({
+      orchestrator: {
+        needsResume: true,
+        needsResumeReason: "Resume with the operator's delivery decision.",
+      },
+    });
+    await saveJob(job);
+    await saveRuns(job.id, [fixtureRun(job.id, "active")]);
+
+    const result = await createRunCompleteTool().execute("tool", {
+      jobId: job.id,
+      runId: "run-attention-1",
+      summary: "The planning run completed.",
+    });
+    const payload = JSON.parse(result.content[0].text);
+
+    const after = await getJob(job.id);
+    expect(after?.status).toBe("active");
+    expect(after?.orchestrator?.needsResume).toBe(true);
+    expect(payload).toMatchObject({
+      jobStatus: "active",
+      jobCompleted: false,
+      completionTurn: "skipped",
+    });
+  });
+
+  it("clears stale attention flags when a clean job genuinely auto-closes", async () => {
+    const job = fixtureJob({
+      orchestrator: {
+        needsOperatorAt: "2026-07-31T10:01:00.000Z",
+        needsOperatorReason: "Stale steering state.",
+        bailedOutAt: "2026-07-31T10:02:00.000Z",
+      },
+    });
+    await saveJob(job);
+    await saveRuns(job.id, [fixtureRun(job.id, "active")]);
+
+    await createRunCompleteTool().execute("tool", {
+      jobId: job.id,
+      runId: "run-attention-1",
+      summary: "The final run completed.",
+    });
+
+    const after = await getJob(job.id);
     expect(after?.status).toBe("completed");
-    expect(after?.orchestrator?.pendingReview).toBeUndefined();
     expect(after?.orchestrator?.needsOperatorAt).toBeUndefined();
     expect(after?.orchestrator?.needsOperatorReason).toBeUndefined();
+    expect(after?.orchestrator?.bailedOutAt).toBeUndefined();
     expect((await listJobsView({ view: "needs_input" })).jobs).toHaveLength(0);
   });
 
