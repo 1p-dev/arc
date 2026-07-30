@@ -35,6 +35,8 @@ Read `FLOW.md` and sibling `REVIEW.md` when present.
 
 A missing, stale or `blocked_on_operator` plan stops the task. Return the exact blocker; do not invent a replacement decision.
 
+The server-defined `operatorPreflight.reviewHash` covers the canonical REVIEW.md body before the generated `## Operator pre-flight` block. It deliberately excludes that exact block, its separator and trailing whitespace. Never compare it with a raw whole-file SHA-256 or a home-grown block-removal hash. The job snapshot and dispatch gate already verify the canonical hash.
+
 ## 2. Load only relevant detail
 
 Always load `flowdown-compiler-artifact` for the runtime, manifest and acceptance contract.
@@ -99,6 +101,8 @@ Omit `agentId` for ordinary `AgentConversation` judgement so it uses passthrough
 Acceptance gives each `flow_build` attempt fresh app data while sharing that data across cases in the same attempt. Keep fixture IDs stable across retries; do not rename or namespace them merely because an earlier attempt ran. Within one attempt, use distinct IDs for unrelated cases. Reuse an ID only when the case deliberately proves idempotency or deduplication, and distinguish that branch with its expected result code.
 
 ## 6. Test locally
+
+Call `flowdown_prepare_local_tests` once immediately before the first local test command and require `prepared: true`. It replaces any older pinned `node_modules/flowdown-runtime` with the gateway's current shipped runtime. Do this even when the local package already exists; its presence does not prove it matches the current test harness.
 
 Run one focused command covering the reference-derived business and scenario tests. Add cases for every material business branch, idempotent duplicate and unhappy result. Fix failures before preflight.
 

@@ -114,6 +114,7 @@ import { createFlowdownLintTool } from "./tools/flowdown-lint.js";
 import { createFlowCompilationNotesTool } from "./tools/flow-compilation-notes.js";
 import { createFlowdownCheckCapabilitiesTool } from "./tools/flowdown-check-capabilities.js";
 import { createFlowdownCheckReadinessTool } from "./tools/flowdown-check-readiness.js";
+import { createFlowdownPrepareLocalTestsTool } from "./tools/flowdown-prepare-local-tests.js";
 import { createFlowdownScanScriptsTool } from "./tools/flowdown-scan-scripts.js";
 import {
   createFlowTriggersListTool,
@@ -571,6 +572,10 @@ export function registerAgentTools(api: OpenClawPluginApi): void {
     workspaceCallerContext(ctx),
   ));
   api.registerTool((ctx: any) => createFlowdownCheckReadinessTool(
+    ctx.workspaceDir,
+    workspaceCallerContext(ctx),
+  ));
+  api.registerTool((ctx: any) => createFlowdownPrepareLocalTestsTool(
     ctx.workspaceDir,
     workspaceCallerContext(ctx),
   ));

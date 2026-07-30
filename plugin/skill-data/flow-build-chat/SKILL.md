@@ -45,7 +45,9 @@ When the build will pause for an operator answer, compile callback or later test
 4. Await the accepted build
 5. Test and verify the flow
 
-Mark each transition as it happens and attach only useful durable, non-secret flow or job references. Clear the list after verification and the final report. This is the operator-facing build-chat checkpoint; coordinator and compiler progress remains in the job tasks and canonical `plan.md`.
+Mark each transition as it happens and attach only useful durable, non-secret flow or job references. After verification and the final report, mark every finished item `completed` but do not clear, replace or shorten the list. The completed checklist is the operator's visible build record.
+
+This instruction concerns only the conversation-scoped `todo` list shown in chat. Job tasks are the separate internal coordinator/compiler work record: do not copy them into `todo`, clear them through `todo`, or treat completion of one list as completion of the other. Coordinator and compiler progress remains in job tasks and canonical `plan.md`.
 
 ## The arc — what a build chat looks like end to end
 
@@ -177,6 +179,8 @@ Do NOT proceed past gap-closing with any gap open. For a Flowdown compile, after
 ```
 
 Call `flowdown_check_capabilities` again with the exact prebuild `readiness` record and `ingress` contract when external ingress is declared. Require `readyForJobDispatch: true`; pass its complete `operatorPreflight` and `dispatchPermit` objects, plus the readiness record when required, into the matching typed `job_create.workflow` fields. Any later source, review or ingress amendment invalidates the seal and requires a fresh interactive sign-off. A missing, stale, reused or unresolved permit blocks job creation and worker dispatch instead of creating an unnecessary `job_request_input` callback downstream.
+
+`operatorPreflight.reviewHash` is the server's canonical hash of the REVIEW.md content before this generated block, not a hash of the whole sealed file. Record the returned value exactly. Do not recompute it with a raw file hash or a custom block stripper.
 
 The job system is not an extension of this interview. Known recipients, rosters, accounts, permissions, policy choices and setup actions must be resolved while the operator is present here. A managed job may request input only for a genuinely new operator-only decision that could not reasonably have been discovered from the source, setup, review and readiness checks.
 
