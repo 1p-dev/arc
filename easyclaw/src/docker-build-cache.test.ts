@@ -89,6 +89,23 @@ describe("docker build cache layout", () => {
     }
   });
 
+  it("keeps the bare-metal browser image referenced by a running keeper", async () => {
+    const setupScript = await readRepoFile("scripts/sandbox-browser-setup.sh");
+    const dockerfile = await readRepoFile("Dockerfile.sandbox-browser");
+
+    expect(dockerfile).toContain('LABEL easy.browser-login.image="true"');
+    expect(setupScript).toContain(
+      'IMAGE_NAME="${EASY_BROWSER_LOGIN_DOCKER_IMAGE:-easy-browser-login:bookworm-slim}"',
+    );
+    expect(setupScript).toContain('KEEPER_LABEL="easy.browser-login.image-keeper=true"');
+    expect(setupScript).toContain("--network none");
+    expect(setupScript).toContain("--read-only");
+    expect(setupScript).toContain("--restart unless-stopped");
+    expect(setupScript).toContain("-c 'exec sleep infinity'");
+    expect(setupScript).toContain("docker ps -aq --no-trunc");
+    expect(setupScript).toContain("docker rm -f");
+  });
+
   it("copies only install inputs before pnpm install in the e2e image", async () => {
     const dockerfile = await readRepoFile("scripts/e2e/Dockerfile");
     const installIndex = dockerfile.indexOf("pnpm install --frozen-lockfile");
