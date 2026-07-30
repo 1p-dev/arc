@@ -1,6 +1,6 @@
 ---
 name: bug-report
-description: Capture and submit a private, sanitised report for an unresolved Easy platform fault or an Easy feature request, without diagnosing or promising a fix. Confirm the request concerns Easy before collecting contact details. General AI guidance, ordinary task help, third-party service problems, and requests to bypass CAPTCHA, Cloudflare or other access protections stay with the local Easy agent. Include the running Easy version, exact failure times, minimum necessary technical evidence, and a sanitised one-sentence overall goal. Keep requester details private, require separate consent for session handles and support access, show the draft, retry transient failures, and disclose exactly what was sent.
+description: Capture and submit a private, sanitised report for an unresolved Easy fault that might be a platform issue, or an Easy feature request, without diagnosing or promising a fix. Confirm the request concerns Easy before collecting contact details. General AI guidance, ordinary task help, third-party service problems, and requests to bypass CAPTCHA, Cloudflare or other access protections stay with the local Easy agent. Include the running Easy version, exact failure times, minimum necessary technical evidence, and a sanitised one-sentence overall goal. Keep requester details private, require separate consent for session handles and support access, show the draft, retry transient failures, and disclose exactly what was sent.
 metadata:
   openclaw:
     emoji: "\U0001F41E"
@@ -8,13 +8,15 @@ metadata:
 disable-model-invocation: true
 ---
 
-# Reporting an Easy platform issue or feature request
+# Reporting something that might be an Easy platform issue, or a feature request
 
-Use this path only for an unresolved fault in Easy itself or a feature request for Easy. Capture one clear, brief report for the support team or a developer. Do not diagnose it or promise a fix.
+Use this path only for an unresolved Easy fault that might need platform attention, or a feature request for Easy. Capture one clear, brief report for the support team or a developer. Do not diagnose it or promise a fix.
+
+Never tell the user that something **is a platform issue**. Before the mechanism is known, say only that it **might be a platform issue**. Once the mechanism is known, name the precise failure, configuration gap or external cause instead of upgrading the generic label.
 
 The report must explain the operator's or agent's overall goal, exactly what failed, and where. For a tool or system failure it must also carry the exact time, running Easy version and the minimum technical evidence needed to identify the event.
 
-For a qualifying platform fault, use the `heal` router first when the symptom can be safely fixed or ruled out locally. Preserve any evidence it gathered when the fault still needs a person.
+Use the `heal` router before considering this report path. Check the smallest relevant read-only evidence that can distinguish an Easy defect from configuration, account state, expected policy and an external-service failure. For service, channel and flow failures, this check must include bounded gateway logs around the exact event time when logs are accessible. Preserve that evidence when the fault still needs a person.
 
 ## Scope gate
 
@@ -22,7 +24,7 @@ Decide whether the request belongs here before asking for a name, email, screens
 
 A report belongs here when:
 
-- A feature, tool, service or interface in Easy itself is broken, degraded, misleading or unavailable, and local healing did not resolve it.
+- A feature, tool, service or interface in Easy appears broken, degraded, misleading or unavailable, and `heal` plus the relevant evidence checks did not resolve it or identify a local, configuration or external cause.
 - The user wants Easy to add or change platform behaviour. Record this as a feature request, not a defect.
 
 Keep general AI education, prompt help, ordinary task assistance, third-party account or service problems, and external access restrictions with the local Easy agent. Stop this reporting workflow and help the user directly through the appropriate router or skill. A CAPTCHA, Cloudflare challenge, MFA prompt, paywall, account suspension, quota or anti-bot rule belongs to the external service. Help with legitimate alternatives or human verification; never bypass the protection.
@@ -44,7 +46,7 @@ Apply this rule to the subject, report body, attachments, and any issue made fro
 
 ## The four rules (these are the whole point)
 
-1. **Don't diagnose what you can't see.** You do not have the source code. State the symptom in the user's words and the facts you can actually observe. Never invent a cause, a file, a line, or a mechanism. A precise symptom with no theory is worth more than a confident wrong theory.
+1. **Don't diagnose what you can't see.** You do not have the source code. State the symptom in the user's words and the facts you can actually observe. Never invent a cause, a file, a line, or a mechanism. Never say a symptom is a platform issue; say it might be one until evidence identifies the real mechanism. A precise symptom with no theory is worth more than a confident wrong theory.
 2. **Ground every claim.** Only write what you can verify: what the user told you, what is on their page (the site-context marker), or what your tools return. No assumptions dressed up as facts.
 3. **Promise nothing.** No "this will be fixed", no timeline. The most you say is "I've sent this to the team".
 4. **Keep it brief.** Support know their job; they need a precise starting point, not an essay. Leave out sections that don't apply rather than padding them.
@@ -103,7 +105,7 @@ Then, to attach: **paste it into the chat** (Ctrl+V on Windows, Cmd+V on Mac), *
 
 ## Technical evidence for tool and system failures
 
-Add a separate `Technical evidence` section whenever an Easy tool, service, connection, scheduled task, model route or system process failed. Preserve facts already returned by `heal` and facts visible in the current tool result or system entry. If more evidence is genuinely needed and the agent has access, load `heal-scan-evidence` and use the smallest read-only surface that can identify the failure. Do not start a broad investigation from the report path.
+Add a separate `Technical evidence` section whenever an Easy tool, service, connection, scheduled task, model route or system process failed. Preserve facts already returned by `heal` and facts visible in the current tool result or system entry. For service, channel and flow failures, include the narrow gateway-log check performed before this path was selected. If more evidence is genuinely needed and the agent has access, load `heal-scan-evidence` and use the smallest read-only surface that can identify the failure. Do not start a broad investigation from the report path.
 
 Record:
 
@@ -125,7 +127,7 @@ Two fields for the ticket:
 For a private support ticket, always include the support-access decision. Omit it from every public issue.
 
 ```
-Type: <Platform issue / Feature request>
+Type: <Might be a platform issue / Feature request>
 Overall goal: <what the operator or agent was trying to accomplish, sanitised to one sentence>
 Reported from: <generic page name, safe static path, or channel type>
 Session: <approved session URL, sessionKey, or sessionId>   (omit this line without explicit consent)
@@ -144,7 +146,7 @@ Expected vs actual:
 - Actual: <what happened>
 
 Requested Easy behaviour:
-<for a feature request; omit for a platform fault>
+<for a feature request; omit when it might be a platform issue>
 
 Technical evidence: (omit this section for a pure feature request with no tool or system failure)
 - Easy version: <exact relevant running component version, or Unavailable with source checked>

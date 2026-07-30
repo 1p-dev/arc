@@ -12,7 +12,7 @@ disable-model-invocation: true
 
 # Bug-report decision examples
 
-Classify by the remedy the user wants. Help with their work locally. Report an unresolved fault in Easy itself or a requested change to Easy.
+Classify by the remedy the user wants. Help with their work locally. Report an unresolved Easy fault or a requested change to Easy only after the relevant evidence checks. Until the mechanism is known, tell the user only that it might be a platform issue. Once known, describe the precise failure instead of using the generic label.
 
 ## Keep with the local Easy agent
 
@@ -30,7 +30,7 @@ Classify by the remedy the user wants. Help with their work locally. Report an u
 
 Use a plain handback such as: "This does not need a support report. I can help you with it here. The website requires human verification, which I cannot bypass, but I can help you take control and complete it normally."
 
-## Report an Easy platform fault
+## Report a possible Easy fault
 
 | Easy behaviour | Action |
 | --- | --- |
@@ -59,9 +59,9 @@ Use a plain handback such as: "This does not need a support report. I can help y
 | Cloudflare challenge appears | "Get past it for me." | Local help within legitimate limits; no report. |
 | Cloudflare challenge appears | "Let me take control and complete it." | Use the existing handover locally. |
 | Cloudflare challenge appears | "Easy should offer takeover automatically." | Feature request. |
-| Human takeover opens but does not work | "Fix the failed takeover." | Platform fault. |
+| Human takeover opens but does not work | "Fix the failed takeover." | Possible Easy fault; check local evidence first. |
 | A model gives a weak answer | "Help me improve it." | Local assistance. |
-| Easy drops the task after a model or tool transition | "This keeps breaking the workflow." | Platform fault. |
+| Easy drops the task after a model or tool transition | "This keeps breaking the workflow." | Possible Easy fault; check local evidence first. |
 
 ## Sanitised overall goals
 
@@ -77,7 +77,7 @@ Keep enough functional context to explain why the Easy feature was being used. R
 
 ## Technical evidence examples
 
-For tool or system failures, include a separate `Technical evidence` section. Copy facts from visible tool results, system entries, the prompt's `Component versions` block or bounded read-only evidence. Never infer missing values.
+For tool or system failures, include a separate `Technical evidence` section. Copy facts from visible tool results, system entries, the prompt's `Component versions` block or bounded read-only evidence. For service, channel and flow failures, check bounded gateway logs around the event before selecting the report path. Never infer missing values.
 
 ```text
 Technical evidence:
