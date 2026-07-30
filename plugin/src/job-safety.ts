@@ -72,6 +72,29 @@ const RUN_TERMINAL = new Set(["done", "failed", "cancelled"]);
 const TASK_TERMINAL = new Set(["done", "failed", "dropped", "cancelled"]);
 
 /**
+ * Summarise a run from its task board for display. This is not the stored run
+ * lifecycle status: an active coordinator run whose tasks are all done still
+ * needs `run_complete`.
+ */
+export function deriveRunStatus(run: Run, tasks: Task[]): Run["status"] {
+  if (run.status === "planned") return "planned";
+
+  const runTasks = tasks.filter((task) => task.runId === run.id);
+  if (runTasks.length === 0) {
+    if (run.status === "active") return "active";
+    if (run.status === "done") return "done";
+    if (run.status === "failed") return "failed";
+    if (run.status === "cancelled") return "cancelled";
+    return "pending";
+  }
+  if (runTasks.every((task) => task.status === "done")) return "done";
+  if (runTasks.some((task) => ["planning", "approved", "claimed"].includes(task.status))) return "active";
+  if (runTasks.some((task) => task.status === "failed")) return "failed";
+  if (runTasks.every((task) => task.status === "cancelled")) return "cancelled";
+  return "pending";
+}
+
+/**
  * True while a job has an unresolved operator decision, or an answered
  * decision is still waiting for durable resumed work. Terminal-looking run
  * and task rows must not auto-complete the job in either state.

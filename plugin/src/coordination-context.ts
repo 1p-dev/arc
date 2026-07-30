@@ -12,27 +12,10 @@ import * as path from "path";
 import { getStateDir, statePath } from "./openclaw-paths.js";
 import { buildSandboxConstraints } from "./sandbox.js";
 import { getDb } from "./db.js";
+export { deriveRunStatus } from "./job-safety.js";
 import { saveJob } from "./registry.js";
 import { initLocalWorkspace } from "./workspace.js";
 import type { Job, Run, Task, WorkspaceRef } from "./types.js";
-
-export function deriveRunStatus(run: Run, tasks: Task[]): Run["status"] {
-  if (run.status === "planned") return "planned";
-
-  const runTasks = tasks.filter((task) => task.runId === run.id);
-  if (runTasks.length === 0) {
-    if (run.status === "active") return "active";
-    if (run.status === "done") return "done";
-    if (run.status === "failed") return "failed";
-    if (run.status === "cancelled") return "cancelled";
-    return "pending";
-  }
-  if (runTasks.every((task) => task.status === "done")) return "done";
-  if (runTasks.some((task) => ["planning", "approved", "claimed"].includes(task.status))) return "active";
-  if (runTasks.some((task) => task.status === "failed")) return "failed";
-  if (runTasks.every((task) => task.status === "cancelled")) return "cancelled";
-  return "pending";
-}
 
 export function workspaceErrorMessage(error: unknown): string {
   if (!(error instanceof Error)) return "workspace_operation_failed";

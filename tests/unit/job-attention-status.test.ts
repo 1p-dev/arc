@@ -72,6 +72,29 @@ describe("job attention status", () => {
     expect((await getJob(job.id))?.orchestrator?.completionNotifiedAt).toBeTruthy();
   });
 
+  it("keeps stored run status distinct from task-derived completion progress", async () => {
+    const job = fixtureJob();
+    await saveJob(job);
+    await saveRuns(job.id, [fixtureRun(job.id, "active")]);
+    await saveTasks(job.id, [fixtureTask(job.id, "done")]);
+
+    const result = await createJobStatusTool().execute("tool", { jobId: job.id });
+    const payload = JSON.parse(result.content[0].text);
+
+    expect(payload.runs[0]).toMatchObject({
+      id: "run-attention-1",
+      status: "active",
+      taskProgressStatus: "done",
+    });
+    expect(payload.runsByStatus).toMatchObject({ active: 1, done: 0 });
+    expect(payload.runsAwaitingCompletion).toEqual([{
+      runId: "run-attention-1",
+      action: "run_complete",
+      reason: "All tasks are done, but the stored coordinator run is still active.",
+    }]);
+    expect(payload).not.toHaveProperty("availableAgents");
+  });
+
   it("does not auto-close the last run while operator input is pending", async () => {
     const job = fixtureJob({
       orchestrator: {

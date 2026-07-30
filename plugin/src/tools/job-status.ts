@@ -1,7 +1,8 @@
 import { JobIdInput } from "../tool-schemas.js";
 import { getJob, listMessages, listRuns, listTasks } from "../registry.js";
-import type { Job, Run, Task } from "../types.js";
-import { getAllAgentProfiles, getAgentProfile } from "../agent-registry.js";
+import type { Job, Run } from "../types.js";
+import { getAgentProfile } from "../agent-registry.js";
+import { deriveRunStatus } from "../job-safety.js";
 import {
   ENGAGEMENT_WINDOW_MS,
   lastOperatorMessageMs,
@@ -90,23 +91,13 @@ function buildAttentionState(job: Job) {
   return { state: job.status, flags, recommendedActions };
 }
 
-function deriveRunStatus(run: Run, tasks: Task[]): Run["status"] {
-  if (run.status === "planned") return "planned";
-
-  const runTasks = tasks.filter((task) => task.runId === run.id);
-  if (runTasks.length === 0) return run.status === "active" ? "active" : run.status === "done" ? "done" : run.status === "failed" ? "failed" : run.status === "cancelled" ? "cancelled" : "pending";
-  if (runTasks.every((task) => task.status === "done")) return "done";
-  if (runTasks.some((task) => ["planning", "approved", "claimed"].includes(task.status))) return "active";
-  if (runTasks.some((task) => task.status === "failed")) return "failed";
-  if (runTasks.every((task) => task.status === "cancelled")) return "cancelled";
-  return "pending";
-}
-
 export function createJobStatusTool() {
   return {
     name: "job_status",
     label: "Job Status",
-    description: "Get the current status of a job: team, runs, tasks, and recent messages.",
+    description:
+      "Get current job, stored run lifecycle, task progress, attention and recent messages. " +
+      "An active run with taskProgressStatus=done still requires run_complete.",
     parameters: JobIdInput,
     async execute(_id: string, params: Record<string, unknown>) {
       const { jobId } = params as { jobId: string };
@@ -141,7 +132,10 @@ export function createJobStatusTool() {
       const orderedRuns = job.runs
         .map((runId) => runsById.get(runId))
         .filter((run): run is Run => Boolean(run))
-        .map((run) => ({ ...run, status: deriveRunStatus(run, tasks) }));
+        .map((run) => ({
+          ...run,
+          taskProgressStatus: deriveRunStatus(run, tasks),
+        }));
       const runsByStatus: Record<string, number> = {
         planned: 0,
         pending: 0,
@@ -153,6 +147,13 @@ export function createJobStatusTool() {
       for (const run of orderedRuns) {
         runsByStatus[run.status] = (runsByStatus[run.status] ?? 0) + 1;
       }
+      const runsAwaitingCompletion = orderedRuns
+        .filter((run) => run.status === "active" && run.taskProgressStatus === "done")
+        .map((run) => ({
+          runId: run.id,
+          action: "run_complete",
+          reason: "All tasks are done, but the stored coordinator run is still active.",
+        }));
 
       // Enrich team members with capability data from the registry
       const enrichedMembers = job.team.members.map((m) => {
@@ -193,10 +194,10 @@ export function createJobStatusTool() {
             attention: buildAttentionState(enrichedJob),
             runs: orderedRuns,
             runsByStatus,
+            runsAwaitingCompletion,
             tasks: tasksByStatus,
             taskList: enrichedTasks,
             recentMessages: messages.slice(-10),
-            availableAgents: getAllAgentProfiles(),
           }, null, 2),
         }],
       };
