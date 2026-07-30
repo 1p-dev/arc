@@ -115,6 +115,11 @@ beforeEach(() => {
   mocks.getFlowdownCompileDispatch.mockReturnValue({
     taskId: TASK_ID,
     sourceHash: SOURCE_HASH,
+    planHash: "plan-hash",
+  });
+  mocks.verifyFlowdownCompileContext.mockReturnValue({
+    ok: true,
+    planHash: "plan-hash",
   });
   mocks.getWorkerRunBySession.mockReturnValue({
     jobId: JOB_ID,
@@ -151,7 +156,10 @@ describe("flow_build project membership", () => {
       sessionKey: SESSION_KEY,
     });
     expect(mocks.runFlowBuild).toHaveBeenCalledWith(
-      expect.objectContaining({ project_id: "project-a" }),
+      expect.objectContaining({
+        project_id: "project-a",
+        executionProjectId: "project-a",
+      }),
       ADMISSION,
     );
     expect(mocks.ensureEntityLinked).toHaveBeenCalledWith(
@@ -169,6 +177,10 @@ describe("flow_build project membership", () => {
       projectId: undefined,
       sessionKey: SESSION_KEY,
     });
+    expect(mocks.runFlowBuild).toHaveBeenCalledWith(
+      expect.objectContaining({ executionProjectId: "project-from-chat" }),
+      ADMISSION,
+    );
     expect(mocks.ensureEntityLinked).toHaveBeenCalledWith(
       "flow",
       "workspace-projects::daily-brief",

@@ -25,6 +25,7 @@ import { requestFlowRunHealing } from "./flowRuntimeHealing.js";
 import { releaseConversationLock } from "./flowConversationLocks.js";
 import { publishEvent } from "./runtime/eventBus.js";
 import { findChannelByAddress } from "./runtime/contacts.js";
+import { checkFlowExecutionProjectBinding } from "./flowExecutionProject.js";
 
 type GatewayHandler = (args: {
   params?: Record<string, unknown>;
@@ -354,7 +355,7 @@ export async function fireCompiledTrigger(
   /** Set on failures that can NEVER succeed until a new build is accepted --
    *  callers with a schedule (the cron ticker) use it to stop re-firing into
    *  the void. Absent on transient/run-time failures. */
-  code?: "inactive" | "no_build" | "artifact_missing";
+  code?: "inactive" | "no_build" | "artifact_missing" | "execution_project_invalid";
 }> {
   const build = getLatestSuccessfulFlowBuild({
     workspaceId: subscription.workspaceId,
@@ -427,10 +428,36 @@ export async function fireCompiledTrigger(
         buildId: dispatchBuild?.id ?? build.id,
       };
     }
+    let executionProjectId = params.projectId;
+    if (dispatchBuild.executionProjectId) {
+      if (params.projectId && params.projectId !== dispatchBuild.executionProjectId) {
+        const error = "Trigger execution Project does not match the authority sealed onto the accepted build.";
+        recordFlowTriggerFire({ subscription: currentSubscription, error });
+        return {
+          ok: false,
+          error,
+          code: "execution_project_invalid",
+          buildId: dispatchBuild.id,
+        };
+      }
+      const binding = checkFlowExecutionProjectBinding(dispatchBuild);
+      if (!binding.ok) {
+        recordFlowTriggerFire({ subscription: currentSubscription, error: binding.message });
+        return {
+          ok: false,
+          error: binding.message,
+          code: "execution_project_invalid",
+          buildId: dispatchBuild.id,
+        };
+      }
+      executionProjectId = binding.projectId!;
+    }
     const run = await startArtifactRun({
       workspaceId: currentSubscription.workspaceId,
       flowName: currentSubscription.flowName,
-      projectId: params.projectId,
+      // Legacy builds without a binding preserve the old resolver behaviour.
+      // Every newly accepted build supplies this explicit authority.
+      projectId: executionProjectId,
       flowPath: currentSubscription.flowPath,
       artifact: dispatchBuild.artifact,
       shape: dispatchBuild.shape,

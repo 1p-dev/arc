@@ -506,6 +506,7 @@ export async function applyImport(
         resolution: chosen,
         includeSecrets: master.flags.includeSecrets,
         entityIdMap: plan?.entityIdMap,
+        projectIdMap: plan?.projectIdMap,
         targetId: planned?.targetId,
         fsUndo,
         fsCleanup,

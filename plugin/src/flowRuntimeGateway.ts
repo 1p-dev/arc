@@ -85,7 +85,12 @@ import {
   newId,
   saveRunResult,
 } from "./flowRegistry.js";
-import { DEFAULT_PROJECT_ID, projectMembershipSet } from "./projects.js";
+import {
+  DEFAULT_PROJECT_ID,
+  ensureEntityLinked,
+  flowProjectEntityId,
+  projectMembershipSet,
+} from "./projects.js";
 import {
   flowTriggerRequiresStagedActivation,
   type FlowTriggerRuntimeState,
@@ -1014,6 +1019,9 @@ export async function runFlowBuild(
   const flowName = requiredString(params.flowName, "flowName");
   const flowPath = requiredString(params.flowPath ?? params.sourcePath, "flowPath");
   const status: "failed" | "built" = params.status === "failed" ? "failed" : "built";
+  const executionProjectId = status === "built"
+    ? requiredString(params.executionProjectId, "executionProjectId")
+    : null;
   const shape = resolveBuildShape(params, flowPath);
   if (status === "built") {
     assertFlowdownModernBuildAcceptance(params, {
@@ -1213,6 +1221,7 @@ export async function runFlowBuild(
       workspaceId,
       flowName,
       flowPath,
+      executionProjectId,
       shape,
       runtimeVersion,
       expectedSourceHash: expectedSourceHash ?? undefined,
@@ -1504,6 +1513,7 @@ export async function runFlowPatchConfig(params: {
           workspaceId,
           flowName,
           flowPath: prior.flowPath,
+          executionProjectId: prior.executionProjectId,
           shape: prior.shape,
           runtimeVersion: prior.runtimeVersion,
           artifact,
@@ -1863,6 +1873,7 @@ export async function runFlowInstantiate(params: {
       workspaceId,
       flowName: newFlowName,
       flowPath: newFlowPath,
+      executionProjectId: prior.executionProjectId,
       shape: prior.shape,
       runtimeVersion: prior.runtimeVersion,
       artifact,
@@ -1882,6 +1893,13 @@ export async function runFlowInstantiate(params: {
   });
   stagedBuildArtifact.retain();
   accepted = true;
+  if (build.executionProjectId) {
+    ensureEntityLinked(
+      "flow",
+      flowProjectEntityId(workspaceId, newFlowName),
+      [build.executionProjectId],
+    );
+  }
 
   writeFlowBuildInfo(newDir, build, acceptance, "flow.instantiate", smokeCases);
   snapshotFlowMdIfChanged(newDir);
@@ -2009,6 +2027,7 @@ function writeFlowBuildInfo(
     buildId: build.id,
     flowName: build.flowName,
     workspaceId: build.workspaceId,
+    executionProjectId: build.executionProjectId,
     shape: build.shape,
     status: build.status,
     createdAt: build.createdAt,

@@ -16,6 +16,11 @@ export interface FlowBuild {
   workspaceId: string;
   flowName: string;
   flowPath: string;
+  /**
+   * One durable execution authority for automatic starts. A flow may belong
+   * to several Projects, so event-time membership inference is ambiguous.
+   */
+  executionProjectId: string | null;
   /** v6: the canonical shape of this build, propagated to its runs. */
   shape: FlowShape;
   /** v6: content hash of the flowdown-runtime vendored into the flow at build
@@ -46,6 +51,8 @@ export interface CreateFlowBuildParams {
   workspaceId: string;
   flowName: string;
   flowPath: string;
+  /** Project authority sealed onto this build for automatic trigger starts. */
+  executionProjectId?: string | null;
   /** v6 shape; defaults to state-machine (the compiled-artifact shape). */
   shape?: FlowShape;
   /** v6: runtime content hash recorded after vendoring the runtime into the flow. */
@@ -113,6 +120,7 @@ function rowToBuild(row: Record<string, unknown>): FlowBuild {
     workspaceId: row.workspaceId as string,
     flowName: row.flowName as string,
     flowPath: row.flowPath as string,
+    executionProjectId: (row.executionProjectId as string) ?? null,
     shape: ((row.shape as string) || DEFAULT_FLOW_SHAPE) as FlowShape,
     runtimeVersion: (row.runtimeVersion as string) ?? null,
     sourceHash: (row.sourceHash as string) ?? null,
@@ -169,6 +177,7 @@ export function createFlowBuild(params: CreateFlowBuildParams): FlowBuild {
     workspaceId: requiredString(params.workspaceId, "workspaceId"),
     flowName: requiredString(params.flowName, "flowName"),
     flowPath: requiredString(params.flowPath, "flowPath"),
+    executionProjectId: params.executionProjectId?.trim() || null,
     shape: params.shape ?? DEFAULT_FLOW_SHAPE,
     runtimeVersion: params.runtimeVersion ?? null,
     // Store the hash of the ON-DISK FLOW.md at build time. The trigger registry
@@ -198,15 +207,16 @@ export function createFlowBuild(params: CreateFlowBuildParams): FlowBuild {
 
   db.prepare(
     `INSERT INTO flow_builds (
-      id, workspaceId, flowName, flowPath, shape, runtimeVersion, sourceHash,
+      id, workspaceId, flowName, flowPath, executionProjectId, shape, runtimeVersion, sourceHash,
       artifact, compileReport, acceptance, specHashes, status, createdAt,
       acceptedAt, acceptedRevision, artifactAvailable, cleanedAt, entryPointInputSchema
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   ).run(
     sql(build.id),
     sql(build.workspaceId),
     sql(build.flowName),
     sql(build.flowPath),
+    sql(build.executionProjectId),
     sql(build.shape),
     sql(build.runtimeVersion),
     sql(build.sourceHash),

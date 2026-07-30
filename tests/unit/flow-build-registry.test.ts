@@ -74,6 +74,20 @@ function createBuild(name: string, options: { acceptedAt: string; status?: "buil
 }
 
 describe("flow build registry", () => {
+  it("persists the execution Project sealed onto a build", () => {
+    const dir = makeArtifactDir("execution-project");
+    const build = createFlowBuild({
+      workspaceId: "ws_test",
+      flowName: "cleanup-test",
+      flowPath: "flows/execution-project/FLOW.md",
+      executionProjectId: "project-execution",
+      artifact: { command: process.execPath, args: ["artifact.mjs"], cwd: dir },
+    });
+
+    expect(build.executionProjectId).toBe("project-execution");
+    expect(getFlowBuild(build.id)?.executionProjectId).toBe("project-execution");
+  });
+
   it("stores the on-disk FLOW.md hash, not the (possibly normalised) sourceText hash", () => {
     // Regression guard for the trigger-vanish bug: the trigger registry compares
     // build.sourceHash against sha256(on-disk FLOW.md), so createFlowBuild must store

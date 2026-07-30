@@ -20,7 +20,11 @@ import {
   setFlowProviderVaultDependenciesForTests,
 } from "../../plugin/src/flowProviderVaultRuntime.js";
 import { DEFAULT_PROJECT_ID } from "../../plugin/src/projects.js";
-import { registerFlowTriggerGateway } from "../../plugin/src/flowTriggerRuntime.js";
+import {
+  getAllFlowTriggerSubscriptions,
+  registerFlowTriggerGateway,
+} from "../../plugin/src/flowTriggerRuntime.js";
+import { setFlowTriggerState } from "../../plugin/src/flowTriggerRegistry.js";
 
 let tmpDir: string;
 let workspaceDir: string;
@@ -461,6 +465,11 @@ describe("flow provider runtime", () => {
     });
 
     const api = makeApi();
+    const compiledSubscription = (await getAllFlowTriggerSubscriptions({
+      workspaceId: "ws_test",
+    })).find((subscription) => subscription.flowName === "compiled-provider-route");
+    expect(compiledSubscription).toBeDefined();
+    setFlowTriggerState({ subscription: compiledSubscription!, state: "active" });
     const provider = (await api.call("flow.providers.list", { workspaceId: "ws_test" })).payload.providers[0];
     await api.call("flow.providers.setState", {
       providerId: provider.id,

@@ -190,6 +190,7 @@ describe("backup export -> import round trip (workspace + flow)", () => {
       workspaceId: "ws_1",
       flowName: "urgent-request-routing",
       flowPath,
+      executionProjectId: DEFAULT_PROJECT_ID,
       artifact: acceptedArtifact,
       compileReport: {
         triggerSubscriptions: [
@@ -381,6 +382,7 @@ describe("backup export -> import round trip (workspace + flow)", () => {
       workspaceId: "ws_1",
       flowName: "urgent-request-routing",
     });
+    expect(restoredBuild?.executionProjectId).toBe(DEFAULT_PROJECT_ID);
     expect(restoredBuild).not.toBeNull();
     expect(restoredBuild?.sourceHash).toBe(originalSourceHash);
     expect(restoredBuild?.flowPath).toBe(restoredFlowPath);

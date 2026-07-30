@@ -376,7 +376,14 @@ export function createFlowBuildTool(
           projectId: params.project_id,
           sessionKey,
         });
-        const result = await runBuild(params, createFlowdownCompilerBuildAdmission());
+        const executionProjectId = projectIds[0];
+        if (!executionProjectId || projectIds.length !== 1) {
+          throw new Error("flow_build requires exactly one execution Project.");
+        }
+        const result = await runBuild(
+          { ...params, executionProjectId },
+          createFlowdownCompilerBuildAdmission(),
+        );
         ensureEntityLinked("flow", flowProjectEntityId(ws, flowName), projectIds);
         return ok({
           build: result.build,

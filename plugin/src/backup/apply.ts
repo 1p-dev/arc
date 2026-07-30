@@ -87,6 +87,8 @@ export interface ApplyContext {
   includeSecrets: boolean;
   /** Immutable source-to-target identity map from the reviewed import plan. */
   entityIdMap?: Record<string, string>;
+  /** Immutable source-to-target Project map from the reviewed import plan. */
+  projectIdMap?: Record<string, string>;
   /** Target id for the entity currently being applied. */
   targetId?: string;
   /**
@@ -1149,6 +1151,12 @@ export const flowApplier: EntityApplier = {
       }
       build.workspaceId = workspaceId;
       build.flowName = flowName;
+      const sourceExecutionProjectId = typeof build.executionProjectId === "string"
+        ? build.executionProjectId.trim()
+        : "";
+      build.executionProjectId = sourceExecutionProjectId
+        ? (ctx.projectIdMap?.[sourceExecutionProjectId] ?? null)
+        : null;
       const toPosix = (p: string) => p.split("\\").join("/");
       const oldFlowPath = typeof build.flowPath === "string" ? build.flowPath : "";
       // Normalise to posix for the prefix match so a Windows<->Linux restore

@@ -54,7 +54,13 @@ vi.mock("../../plugin/src/runtime/pendingAsks.js", () => ({
   listAsks: mocks.listAsks,
 }));
 
-import { DEFAULT_PROJECT_ID } from "../../plugin/src/projects.js";
+import {
+  DEFAULT_PROJECT_ID,
+  flowProjectEntityId,
+  getProjectLink,
+  linkEntity,
+} from "../../plugin/src/projects.js";
+import { closeEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/database.js";
 import { closeDb, getDb, setDbPathForTests } from "../../plugin/src/db.js";
 import { createFlowBuild } from "../../plugin/src/flowBuildRegistry.js";
 import {
@@ -243,7 +249,13 @@ describe("Flowdown acceptance project context", () => {
     nodeFs.mkdirSync(sourceDir, { recursive: true });
     nodeFs.writeFileSync(flowPath, "# Flow: manifest-source\n\nRun the accepted branch.\n");
     nodeFs.writeFileSync(nodePath.join(sourceDir, "artifact.mjs"), "process.exit(0);\n");
+    setEasyDbPathForTests(nodePath.join(root, "easy.db"));
     setDbPathForTests(nodePath.join(root, "test.db"));
+    linkEntity(
+      "flow",
+      flowProjectEntityId("workspace", "manifest-source"),
+      DEFAULT_PROJECT_ID,
+    );
 
     const triggerSubscriptions = [{
       kind: "event",
@@ -280,6 +292,7 @@ describe("Flowdown acceptance project context", () => {
           workspaceId: "workspace",
           flowName: "manifest-source",
           flowPath,
+          executionProjectId: DEFAULT_PROJECT_ID,
           shape: "llm-stepped",
           artifact: { command: process.execPath, args: ["artifact.mjs"], cwd: sourceDir },
           triggerSubscriptions,
@@ -352,6 +365,12 @@ describe("Flowdown acceptance project context", () => {
         { shared: "accepted", branch: "accepted" },
       ]);
       expect(replayed.build.compileReport).toEqual(report);
+      expect(replayed.build.executionProjectId).toBe(DEFAULT_PROJECT_ID);
+      expect(getProjectLink(
+        DEFAULT_PROJECT_ID,
+        "flow",
+        flowProjectEntityId("workspace", "manifest-copy"),
+      )).not.toBeNull();
       expect(replayed.triggers).toEqual([
         expect.objectContaining({
           declaration: expect.objectContaining({
@@ -361,7 +380,9 @@ describe("Flowdown acceptance project context", () => {
       ]);
     } finally {
       closeDb();
+      closeEasyDb();
       setDbPathForTests(null);
+      setEasyDbPathForTests(null);
       nodeFs.rmSync(root, { recursive: true, force: true });
     }
   });

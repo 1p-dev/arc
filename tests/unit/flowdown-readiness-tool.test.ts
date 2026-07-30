@@ -4,6 +4,13 @@ import { tmpdir } from "node:os";
 import nodePath from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { closeDb, setDbPathForTests } from "../../plugin/src/db.js";
+import { closeEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/database.js";
+import {
+  createProject,
+  flowProjectEntityId,
+  linkEntity,
+  unlinkEntity,
+} from "../../plugin/src/projects.js";
 import type { FlowProvider } from "../../plugin/src/flowProviderRegistry.js";
 import type { FlowTriggerSubscription } from "../../plugin/src/flowTriggerRegistry.js";
 import {
@@ -19,12 +26,15 @@ let dbRoot: string;
 
 beforeEach(() => {
   dbRoot = mkdtempSync(nodePath.join(tmpdir(), "flowdown-readiness-db-"));
+  setEasyDbPathForTests(nodePath.join(dbRoot, "easy.db"));
   setDbPathForTests(nodePath.join(dbRoot, "orchestration.db"));
 });
 
 afterEach(() => {
   closeDb();
+  closeEasyDb();
   setDbPathForTests(null);
+  setEasyDbPathForTests(null);
   rmSync(dbRoot, { recursive: true, force: true });
 });
 
@@ -205,6 +215,12 @@ describe("flowdown_check_readiness tool", () => {
       ]),
     }));
     const recordIssuedReport = vi.fn<FlowdownReadinessDependencies["recordIssuedReport"]>();
+    const executionProject = createProject({ name: "Readiness execution" });
+    linkEntity(
+      "flow",
+      flowProjectEntityId("workspace-1", "bad-formatting"),
+      executionProject.id,
+    );
     const dependencies: FlowdownReadinessDependencies = {
       now: () => now,
       reconcileProviders: vi.fn(),
@@ -212,11 +228,14 @@ describe("flowdown_check_readiness tool", () => {
       getSubscriptions: async () => [subscription],
       getLatestAcceptedBuild: () => ({
         id: "flow_build_current",
+        workspaceId: "workspace-1",
+        flowName: "bad-formatting",
         acceptedAt: new Date(now - 500).toISOString(),
         createdAt: new Date(now - 1_000).toISOString(),
         sourceHash,
         flowPath,
         artifactAvailable: true,
+        executionProjectId: executionProject.id,
       }),
       recordIssuedReport,
       readGateway,
@@ -269,6 +288,31 @@ describe("flowdown_check_readiness tool", () => {
     expect(text).not.toContain(sender);
     expect(text).toContain("gateway_diagnostics_checked");
     expect(text).toContain("email_sender_allowed");
+    expect(text).toContain("execution_project_bound");
     expect(diagnosticCheck?.evidence).toMatchObject({ evidenceCount: 1, rejectionCount: 1 });
+
+    unlinkEntity(
+      "flow",
+      flowProjectEntityId("workspace-1", "bad-formatting"),
+      executionProject.id,
+    );
+    const staleBindingResult = await tool.execute("call-2", {
+      path: flowPath,
+      phase: "activation",
+      ingress: [{
+        id: "github-mail",
+        kind: "channel",
+        channel: "email",
+        accountId: "primary",
+        senderId: sender,
+        messageType: "text",
+      }],
+    });
+    const staleBindingReport = JSON.parse(
+      staleBindingResult.content[0]?.text ?? "",
+    ) as Record<string, unknown>;
+    expect(staleBindingReport.readyForActivation).toBe(false);
+    expect(staleBindingReport.buildId).toBeNull();
+    expect(staleBindingResult.content[0]?.text).toContain("flow_not_linked");
   });
 });

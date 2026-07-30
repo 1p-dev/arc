@@ -42,6 +42,7 @@ import { withLoopbackGateway } from "../gateway-loopback.js";
 import type { WorkspaceCallerContext } from "../workspace-access.js";
 import { resolveWorkspaceIdForLocalPathSync } from "../coordination-context.js";
 import { resolveAgentFlowPath } from "./flowdown-lint.js";
+import { checkFlowExecutionProjectBinding } from "../flowExecutionProject.js";
 
 export type {
   ChannelIngressExpectation,
@@ -83,7 +84,18 @@ export type FlowdownReadinessDependencies = {
   getLatestAcceptedBuild?: (
     workspaceId: string,
     flowName: string,
-  ) => Pick<FlowBuild, "id" | "acceptedAt" | "createdAt" | "sourceHash" | "flowPath" | "artifactAvailable"> | undefined;
+  ) => Pick<
+    FlowBuild,
+    | "id"
+    | "workspaceId"
+    | "flowName"
+    | "acceptedAt"
+    | "createdAt"
+    | "sourceHash"
+    | "flowPath"
+    | "artifactAvailable"
+    | "executionProjectId"
+  > | undefined;
   /** @deprecated Test seam retained while callers move to getLatestAcceptedBuild. */
   getLatestAcceptedAt?: (workspaceId: string, flowName: string) => number | undefined;
   recordIssuedReport: (report: Omit<IssuedFlowReadinessReport, "issuedAt">) => void;
@@ -284,13 +296,19 @@ export function createFlowdownCheckReadinessTool(
             ),
       );
 
-      const activationBuild = phase === "activation"
+      const currentActivationBuild = phase === "activation"
         && acceptedBuild
         && acceptedBuild.artifactAvailable
         && acceptedBuild.sourceHash === sourceHash
         && sameCanonicalPath(acceptedBuild.flowPath, resolved)
           ? acceptedBuild
           : undefined;
+      const executionProjectBinding = currentActivationBuild
+        ? checkFlowExecutionProjectBinding(currentActivationBuild)
+        : null;
+      const activationBuild = executionProjectBinding?.ok
+        ? currentActivationBuild
+        : undefined;
       if (phase === "activation") {
         ingressResults = ingressResults.map((entry) => ({
           ...entry,
@@ -301,12 +319,23 @@ export function createFlowdownCheckReadinessTool(
             ...entry.checks,
             {
               code: "accepted_build_current",
-              status: activationBuild ? "pass" : "block",
+              status: currentActivationBuild ? "pass" : "block",
               required: true,
-              message: activationBuild
+              message: currentActivationBuild
                 ? "The activation report is bound to the current accepted build."
                 : "No current accepted build matches this exact source and path.",
-              evidence: { currentAcceptedBuild: Boolean(activationBuild) },
+              evidence: { currentAcceptedBuild: Boolean(currentActivationBuild) },
+            },
+            {
+              code: "execution_project_bound",
+              status: executionProjectBinding?.ok ? "pass" : "block",
+              required: true,
+              message: executionProjectBinding?.message
+                ?? "No current accepted build exists to provide an execution Project.",
+              evidence: {
+                projectId: executionProjectBinding?.projectId ?? null,
+                bindingStatus: executionProjectBinding?.status ?? "missing_build",
+              },
             },
           ],
         }));

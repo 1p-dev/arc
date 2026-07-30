@@ -3,6 +3,7 @@ import * as nodeFs from "node:fs";
 import * as nodePath from "node:path";
 import * as nodeOs from "node:os";
 import { setDbPathForTests, closeDb, getDb } from "../../plugin/src/db.js";
+import { closeEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/database.js";
 import { createFlowBuild } from "../../plugin/src/flowBuildRegistry.js";
 import { setFlowTriggerState } from "../../plugin/src/flowTriggerRegistry.js";
 import {
@@ -25,6 +26,11 @@ import {
   registerFlowTriggerGateway,
 } from "../../plugin/src/flowTriggerRuntime.js";
 import { createFlowTriggersSetStateTool } from "../../plugin/src/tools/flow-triggers.js";
+import {
+  createProject,
+  flowProjectEntityId,
+  setEntityProjects,
+} from "../../plugin/src/projects.js";
 
 let tmpDir: string;
 let workspaceDir: string;
@@ -34,13 +40,16 @@ beforeEach(() => {
   workspaceDir = nodePath.join(tmpDir, "workspace");
   nodeFs.mkdirSync(workspaceDir, { recursive: true });
   setFlowBuildArtifactRootForTests(nodePath.join(tmpDir, "flowdown-builds"));
+  setEasyDbPathForTests(nodePath.join(tmpDir, "easy.db"));
   setDbPathForTests(nodePath.join(tmpDir, "test.db"));
   insertWorkspace("ws_test", workspaceDir);
 });
 
 afterEach(() => {
   closeDb();
+  closeEasyDb();
   setDbPathForTests(null);
+  setEasyDbPathForTests(null);
   setFlowBuildArtifactRootForTests(null);
   try {
     nodeFs.rmSync(tmpDir, { recursive: true, force: true });
@@ -311,10 +320,18 @@ describe("flow trigger runtime", () => {
     const artifactPath = nodePath.join(tmpDir, "artifact.mjs");
     nodeFs.writeFileSync(artifactPath, "console.log('trigger artifact ran');\n");
     const sourceText = nodeFs.readFileSync(flowPath, "utf8");
+    const executionProject = createProject({ name: "Trigger execution" });
+    const visibleProject = createProject({ name: "Trigger visibility" });
+    setEntityProjects(
+      "flow",
+      flowProjectEntityId("ws_test", "trigger-compiled"),
+      [executionProject.id, visibleProject.id],
+    );
     const build = createFlowBuild({
       workspaceId: "ws_test",
       flowName: "trigger-compiled",
       flowPath,
+      executionProjectId: executionProject.id,
       sourceText,
       artifact: {
         command: process.execPath,
@@ -344,6 +361,7 @@ describe("flow trigger runtime", () => {
       flowName: "trigger-compiled",
       buildId: build.id,
       sourceHash: build.sourceHash,
+      projectId: executionProject.id,
       triggeredBy: { kind: "trigger", ref: sub.id },
     });
     await waitFor(() => getRun(run!.id)?.status === "completed");
@@ -351,6 +369,49 @@ describe("flow trigger runtime", () => {
     expect(events.find((event) => event.kind === "artifact_stdout")?.payload).toMatchObject({
       text: expect.stringContaining("trigger artifact ran"),
     });
+  });
+
+  it("does not start an automatic trigger when its build Project binding is stale", async () => {
+    const flowPath = writeFlow("trigger-stale-project", baseFlow("Every weekday morning.")
+      .replace("# Flow: trigger-stale", "# Flow: trigger-stale-project"));
+    const artifactPath = nodePath.join(tmpDir, "artifact-stale-project.mjs");
+    nodeFs.writeFileSync(artifactPath, "console.log('must not run');\n");
+    const executionProject = createProject({ name: "Stale trigger execution" });
+    const entityId = flowProjectEntityId("ws_test", "trigger-stale-project");
+    setEntityProjects("flow", entityId, [executionProject.id]);
+    const build = createFlowBuild({
+      workspaceId: "ws_test",
+      flowName: "trigger-stale-project",
+      flowPath,
+      executionProjectId: executionProject.id,
+      artifact: {
+        command: process.execPath,
+        args: [artifactPath],
+        cwd: tmpDir,
+      },
+    });
+    const api = makeApi();
+    const listed = await api.call("flowdown.triggers.list");
+    const sub = listed.payload.subscriptions.find(
+      (entry: any) => entry.flowName === "trigger-stale-project",
+    );
+    setEntityProjects("flow", entityId, []);
+
+    const fired = await fireCompiledTrigger(api as any, sub, {
+      reason: "cron",
+      payload: {},
+    });
+
+    expect(fired).toMatchObject({
+      ok: false,
+      code: "execution_project_invalid",
+      buildId: build.id,
+      error: expect.stringContaining("no longer linked"),
+    });
+    expect(listRuns({
+      workspaceId: "ws_test",
+      flowName: "trigger-stale-project",
+    })).toHaveLength(0);
   });
 
   it("keeps v1 executable after an overwritten v2 candidate is rejected", async () => {

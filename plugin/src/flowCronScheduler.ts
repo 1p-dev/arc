@@ -118,7 +118,11 @@ async function tick(api: OpenClawPluginApi): Promise<void> {
           // Disable it with the failure recorded on its fire history;
           // accepting a new build re-registers the flow's trigger rows
           // active, so this self-heals on the next compile.
-          if (outcome.code === "no_build" || outcome.code === "artifact_missing") {
+          if (
+            outcome.code === "no_build"
+            || outcome.code === "artifact_missing"
+            || outcome.code === "execution_project_invalid"
+          ) {
             setFlowTriggerState({ subscription, state: "disabled" });
             api.logger.warn(
               `[flow-cron] DISABLED trigger ${subscription.flowName}/${subscription.id} (${outcome.code}) -- it cannot succeed until the flow is recompiled and accepted; flow_build reactivates it`,
