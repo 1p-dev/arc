@@ -14,6 +14,8 @@ const VISIBLE_MODEL_CONTROLS_SELECTOR =
 const MODEL_LABEL_SELECTOR = "[data-composer-model-label]";
 const EFFORT_LABEL_SELECTOR = "[data-composer-effort-label]";
 const CONTEXT_INDICATOR_SELECTOR = "[data-composer-context-indicator]";
+const COMPOSER_ACTIVE_FRAME_SELECTOR = '[data-composer-active-frame="true"]';
+const PRESERVED_COMPOSER_FRAME_SELECTOR = "[data-preserve-navigation-focus]";
 const RIGHT_PANEL_TOGGLE_SELECTOR = '[data-chat-right-panel-toggle="true"]';
 const CHAT_HEADER_CONTROLS_SELECTOR = '[data-chat-header-controls="true"]';
 const CHAT_CHROME_SELECTOR =
@@ -153,6 +155,9 @@ function beginSidebarNavigation(
   if (surface === "chat") {
     doc.documentElement.dataset.sidebarChatNavigationPending = "true";
     preserveChatChrome(doc);
+    doc.querySelectorAll<HTMLElement>(COMPOSER_ACTIVE_FRAME_SELECTOR).forEach((frame) => {
+      frame.dataset.preserveNavigationFocus = "true";
+    });
     const visibleControls = doc.querySelector<HTMLElement>(VISIBLE_MODEL_CONTROLS_SELECTOR);
     if (visibleControls) {
       doc.documentElement.dataset.sidebarChatControlsPreserved = "true";
@@ -224,6 +229,9 @@ export function finishSidebarNavigation(doc: Document = document): void {
   if (doc.querySelector(CHAT_CHROME_SELECTOR)) {
     clearPreservedChatChrome(doc);
   }
+  doc.querySelectorAll<HTMLElement>(PRESERVED_COMPOSER_FRAME_SELECTOR).forEach((frame) => {
+    delete frame.dataset.preserveNavigationFocus;
+  });
 }
 
 export function afterNextPaint(

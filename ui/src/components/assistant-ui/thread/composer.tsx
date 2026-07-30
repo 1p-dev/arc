@@ -648,6 +648,8 @@ const StopRestoreGuard = () => {
 };
 
 const RECORDER_HELP_HOVER_DELAY_MS = 500;
+const COMPOSER_FRAME_HANDOFF_CLASS =
+  "data-[preserve-navigation-focus=true]:border-transparent data-[preserve-navigation-focus=true]:shadow-[0_0_0_3px_hsl(var(--brand-icon)/0.12),0_2px_12px_-2px_rgba(13,13,18,0.08)] data-[preserve-navigation-focus=true]:transition-none";
 
 export const Composer = ({ extra, placeholder, compact, minRows = 1, started, onVoiceCall, voiceMode, onVoiceEnd, hideAttachments, hideSpeakBack, hideVoiceCall, onSend, homeQuickActions, keyboardOpen }: { extra?: ReactNode; placeholder?: string; compact?: boolean; minRows?: number; started?: boolean; onNewChat?: () => void; onVoiceCall?: () => void; voiceMode?: boolean; onVoiceEnd?: () => void; hideAttachments?: boolean; hideSpeakBack?: boolean; hideVoiceCall?: boolean; onSend?: () => void; homeQuickActions?: boolean; keyboardOpen: boolean }) => {
   const { overrideHidden: sidebarHidden } = useSidebarCollapse();
@@ -1152,9 +1154,11 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, started, on
         }}
       />
       <div
+        data-composer-active-frame={!flat && queuedCount > 0 ? "true" : undefined}
         className={cn(
           !flat && queuedCount > 0 && cn(
             "overflow-hidden rounded-t-2xl rounded-b-[40px] border border-border/80 bg-card shadow-[0_2px_8px_-2px_rgba(13,13,18,0.06)] transition-[border-color,box-shadow] hover:border-border focus-within:border-transparent focus-within:shadow-[0_0_0_3px_hsl(var(--brand-icon)/0.12),0_2px_12px_-2px_rgba(13,13,18,0.08)]",
+            COMPOSER_FRAME_HANDOFF_CLASS,
             recorderOpen &&
               "border-transparent hover:border-transparent shadow-[0_0_0_3px_hsl(var(--brand-icon)/0.12),0_2px_12px_-2px_rgba(13,13,18,0.08)]",
           ),
@@ -1170,9 +1174,11 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, started, on
          */}
         <ComposerPrimitive.Root
         ref={composerRef}
+        data-composer-active-frame={!flat && queuedCount === 0 ? "true" : undefined}
         onSubmit={handleComposerSubmit}
         className={cn(
           "composer-root flex bg-card transition-all",
+          COMPOSER_FRAME_HANDOFF_CLASS,
           recorderOpen && "overflow-hidden",
           flat
             // Phones / sidebar-hidden embed: flat bar, top border only.

@@ -31,6 +31,7 @@ describe("sidebar navigation feedback", () => {
       <div data-chat-composer>Composer stays mounted</div>
       <button data-chat-right-panel-toggle="true">Open panel</button>
       <div data-chat-header-controls="true">Info and actions</div>
+      <form data-composer-active-frame="true">Focused composer</form>
       <div data-composer-model-controls data-visible="true">
         <span data-composer-model-label>Claude Opus 4.8</span>
         <span data-composer-effort-label>High</span>
@@ -89,6 +90,10 @@ describe("sidebar navigation feedback", () => {
     expect(document.querySelector("[data-chat-header-controls]")).toHaveStyle({
       visibility: "hidden",
     });
+    expect(document.querySelector("[data-composer-active-frame]")).toHaveAttribute(
+      "data-preserve-navigation-focus",
+      "true",
+    );
 
     finishSidebarNavigation();
     expect(document.documentElement).not.toHaveAttribute(
@@ -106,6 +111,9 @@ describe("sidebar navigation feedback", () => {
     expect(document.querySelector("[data-chat-header-controls]")).not.toHaveStyle({
       visibility: "hidden",
     });
+    expect(document.querySelector("[data-composer-active-frame]")).not.toHaveAttribute(
+      "data-preserve-navigation-focus",
+    );
   });
 
   it("uses the whole page surface when no persistent chat composer is mounted", () => {
