@@ -157,7 +157,7 @@ Notify the operator and **STOP**
     expect(y6Errors.every((result) => result.status === "error")).toBe(true);
   });
 
-  it("rejects source that leaves compile-blocking external details vague", () => {
+  it("keeps concrete bindings out of source but rejects an unclear sending boundary", () => {
     const results = lint(`# Flow: support-review
 
 > Review unread support emails.
@@ -172,7 +172,57 @@ Every weekday morning.
 - A place to keep the review log.
 
 ## Business Rules
-- Simple replies can be sent automatically when they match approved guidance.
+- Simple replies can be sent.
+
+## Healing
+Runtime healing may repair generated-code defects only.
+
+### Safe to fix
+- Generated artifact bugs that preserve the business process.
+
+### Warn operator
+- Any change to approvals, recipients, external side effects, or final outputs.
+
+### Notes
+Use the source flow and run events to judge failures.
+
+## Steps
+
+### Review emails
+Check the support inbox for unread emails.
+Review risky replies before sending.
+Write everything to the review log.
+
+**RETURN** the final summary
+
+## On Flow Error
+Notify the operator and **STOP**
+`);
+
+    const c7 = results.filter(
+      (result) => result.rule === "C7" && result.status !== "pass",
+    );
+    expect(c7).toHaveLength(1);
+    expect(c7[0]?.status).toBe("error");
+    expect(c7[0]?.message).toContain("automatic-send condition");
+  });
+
+  it("allows binding slots to remain as plain business needs", () => {
+    const results = lint(`# Flow: support-review
+
+> Review unread support emails.
+
+## Trigger
+Every weekday morning.
+
+## What This Process Needs
+- Access to the support inbox.
+- The current approved support guidance.
+- A way to ask Frank for approval.
+- A place to keep the review log.
+
+## Business Rules
+- Simple replies can be sent in the same thread when they match approved guidance.
 
 ## Healing
 Runtime healing may repair generated-code defects only.
@@ -199,27 +249,40 @@ Write everything to the review log.
 Notify the operator and **STOP**
 `);
 
-    const c7 = results.filter((result) => result.rule === "C7");
-    expect(c7.length).toBeGreaterThanOrEqual(4);
-    expect(c7.every((result) => result.status === "error")).toBe(true);
+    expect(results.find((result) => result.rule === "C7")?.status).toBe("pass");
   });
 
-  it("allows compile-critical details as plain business needs or hints", () => {
-    const results = lint(`# Flow: support-review
+  it.each([
+    "Send the approved reply.",
+    "Simple replies can be sent automatically when they match approved guidance.",
+    "Send email drafts only; do not send emails.",
+  ])("allows an explicit sending safety boundary: %s", (businessRule) => {
+    const results = lint(
+      baseFlow(`${businessRule}
 
-> Review unread support emails.
+**RETURN** the final summary`),
+    );
+    const c7 = results.filter(
+      (result) => result.rule === "C7" && result.status !== "pass",
+    );
+
+    expect(c7).toEqual([]);
+  });
+
+  it("does not mistake an arbitrary inbox address for a required source binding", () => {
+    const results = lint(`# Flow: github-email-triage
+
+> Summarise relevant GitHub notifications.
 
 ## Trigger
-Every weekday morning.
+When a GitHub notification reaches Frank's main inbox.
 
 ## What This Process Needs
-- Access to the connected support@example.com mailbox.
-- Approved support guidance stored in the workspace support manual.
-- An in-app operator approval prompt for risky messages.
-- A review log saved to a workspace file.
+- Access to the connected me@example.com inbox.
+- A way to notify Frank in his usual operator channel.
 
 ## Business Rules
-- Simple replies can be sent through the connected mailbox in the same thread when they match approved guidance.
+- Do not reply to the source email or change its read state.
 
 ## Healing
 Runtime healing may repair generated-code defects only.
@@ -228,17 +291,15 @@ Runtime healing may repair generated-code defects only.
 - Generated artifact bugs that preserve the business process.
 
 ### Warn operator
-- Any change to approvals, recipients, external side effects, or final outputs.
+- Any change to the inbox, notification recipient, or message handling.
 
 ### Notes
-Use the source flow and run events to judge failures.
+Preserve the source email.
 
 ## Steps
 
-### Review emails
-Check the support inbox for unread emails.
-Ask Frank to approve risky replies before sending.
-Write everything to the review log.
+### Classify the notification
+Classify the incoming notification and notify Frank when it is relevant.
 
 **RETURN** the final summary
 

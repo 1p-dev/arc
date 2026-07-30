@@ -70,7 +70,7 @@ export const RULES: Rule[] = [
   { code: 'C4', severity: 'warning', pass: 2, description: 'Implicit capability needs' },
   { code: 'C5', severity: 'warning', pass: 2, description: 'Executable with declared capabilities' },
   { code: 'C6', severity: 'error', pass: 1, description: 'Requires entries have descriptions' },
-  { code: 'C7', severity: 'error', pass: 1, description: 'Compile-blocking external business details are explicit' },
+  { code: 'C7', severity: 'error', pass: 1, description: 'Compile-blocking business safety boundaries are explicit' },
   { code: 'C8', severity: 'warning', pass: 2, description: 'People are addressed through contacts (no ad-hoc {name, channel, address} triples or raw emails/phones)' },
   { code: 'C9', severity: 'warning', pass: 1, description: 'Operator notification needs channel:operator declared (the async counterpart of C3)' },
 

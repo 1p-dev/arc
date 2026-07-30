@@ -751,35 +751,15 @@ function findFirstLine(raw: string, pattern: RegExp): number | null {
 }
 
 const COMPILE_NEED_CHECKS: CompileNeedCheck[] = [
-  {
-    trigger: /\b(?:support\s+)?inbox\b|\bunread\s+(?:email|emails|message|messages)\b/i,
-    detail: /\b(?:gmail|google\s+workspace|outlook|microsoft\s+365|imap|front|helpscout|zendesk|intercom|shared\s+mailbox|support@|connected\s+(?:support\s+)?(?:mailbox|email)|named\s+(?:mailbox|inbox))\b/i,
-    message: 'The flow uses an email inbox but does not say which real inbox or mailbox the compiled artifact should use.',
-    fix: 'Add a plain-English need or hint naming the inbox, for example "the connected support@example.com mailbox" or "the company support inbox in Help Scout".',
-  },
-  {
-    trigger: /\b(?:approved|standard|current)\s+(?:support|sales)?\s*guidance\b|\bguidance\b/i,
-    detail: /\b(?:knowledge\s+base|policy\s+(?:document|file)|workspace\s+(?:file|document)|support\s+manual|stored\s+in|kept\s+in|available\s+in|source\s+of\s+truth|skill)\b/i,
-    message: 'The flow depends on approved guidance but does not say where that guidance comes from.',
-    fix: 'Add a plain-English need or hint naming the guidance source, such as a support manual, workspace file, knowledge base, or skill.',
-  },
-  {
-    trigger: /\b(?:review\s+)?log\b|\blog\s+of\b|\blogged\b/i,
-    detail: /\b(?:workspace\s+file|spreadsheet|sheet|database|notion|crm|ticket|append|stored\s+in|saved\s+to|write\s+to|kept\s+in)\b/i,
-    message: 'The flow requires a log but does not say where the log should be kept.',
-    fix: 'Add a plain-English need or hint naming the log destination, such as a workspace file, spreadsheet, ticket system, or database.',
-  },
-  {
-    trigger: /\b(?:ask\s+(?:the\s+)?(?:operator|owner)|approval|approve|approves)\b/i,
-    detail: /\b(?:in-app|operator\s+(?:prompt|channel|approval)|telegram|slack|email\s+approval|approval\s+channel|Easy\s+approval)\b/i,
-    message: 'The flow waits for approval but does not say how the operator should be asked.',
-    fix: 'Add a plain-English need or hint naming the approval route, for example "an in-app operator approval prompt".',
-  },
+  // Concrete inboxes, guidance sources, log destinations and operator routes
+  // are bindings. FLOW.md names those needs in business language; bindings.json,
+  // REVIEW.md amendments and the sealed pre-flight record resolve them before a
+  // production build. C7 therefore checks only business safety decisions.
   {
     trigger: /\b(?:send|sent|sending)\s+(?:a\s+)?(?:reply|replies|email|emails)\b|\breplies\s+can\s+be\s+sent\b/i,
-    detail: /\b(?:reply\s+from|same\s+thread|send\s+through|connected\s+(?:mailbox|email)|draft-only|draft\s+only|do\s+not\s+send|mailbox)\b/i,
-    message: 'The flow may send replies but does not define the sending boundary clearly enough to compile safely.',
-    fix: 'Say whether the artifact sends through the connected mailbox, replies in the same thread, or only drafts for review.',
+    detail: /\b(?:approved\s+(?:reply|email)|operator\s+approval|approval\s+(?:is\s+)?(?:required|needed|obtained)|approve\b[^.\n]{0,80}\bbefore\s+sending|automatically\s+(?:only\s+)?(?:when|if)|(?:send|sending|replies?\s+can\s+be\s+sent)\b[^.\n]{0,80}\bonly\s+(?:when|if|after|for)|draft(?:-|\s+)only|do\s+not\s+(?:send|reply)|never\s+(?:send|reply))\b/i,
+    message: 'The flow may send email but does not state an approval, automatic-send condition, or draft/no-send boundary.',
+    fix: 'State the business safety rule, for example "send the approved reply", "send automatically only when ...", or "draft only; do not send".',
   },
 ];
 
