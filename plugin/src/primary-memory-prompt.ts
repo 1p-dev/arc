@@ -1,14 +1,16 @@
 import * as nodePath from "node:path";
 
 import { readFileCached } from "./file-cache.js";
-import { getPrimaryAgentMemorySystem } from "./memory-systems.js";
+import { getPrimaryAgentMemorySystem, type MemorySystemRow } from "./memory-systems.js";
 
 export const PRIMARY_MEMORY_READ_NOTE =
   "This is a copy of the READ.md from your primary memory system. " +
   "Consider this when searching for things and when being asked to remember things.";
 
 type PrimaryMemoryPromptDependencies = {
-  getPrimaryMemorySystem: (agentId: string) => { system_root: string } | null;
+  getPrimaryMemorySystem: (
+    agentId: string,
+  ) => Pick<MemorySystemRow, "system_root" | "title" | "slug" | "memory_id"> | null;
   readFile: (path: string) => Promise<string | null>;
   warn: (message: string) => void;
 };
@@ -36,6 +38,11 @@ export async function buildPrimaryMemoryReadSection(
 
     return [
       "## Primary memory READ.md",
+      "",
+      "Primary Memory Space identity:",
+      `- Name: ${primaryMemory.title ?? primaryMemory.slug}`,
+      `- Slug: \`${primaryMemory.slug}\``,
+      `- ID: \`${primaryMemory.memory_id}\``,
       "",
       PRIMARY_MEMORY_READ_NOTE,
       "",

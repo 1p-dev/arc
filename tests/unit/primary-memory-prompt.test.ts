@@ -7,7 +7,7 @@ import {
 } from "../../plugin/src/primary-memory-prompt.js";
 
 describe("primary memory prompt section", () => {
-  it("loads the owning agent's READ.md with the memory note above it", async () => {
+  it("loads the owning agent's READ.md with clearly labelled memory identity", async () => {
     const systemRoot = nodePath.join(
       nodePath.parse(process.cwd()).root,
       "workspaces",
@@ -19,14 +19,32 @@ describe("primary memory prompt section", () => {
     );
 
     const result = await buildPrimaryMemoryReadSection("iris", {
-      getPrimaryMemorySystem: () => ({ system_root: systemRoot }),
+      getPrimaryMemorySystem: () => ({
+        system_root: systemRoot,
+        title: "Iris Memory",
+        slug: "iris-memory",
+        memory_id: "memory-iris",
+      }),
       readFile,
       warn: vi.fn(),
     });
 
     expect(readFile).toHaveBeenCalledWith(nodePath.join(systemRoot, "READ.md"));
     expect(result).toBe(
-      `## Primary memory READ.md\n\n${PRIMARY_MEMORY_READ_NOTE}\n\n# How to read this memory\n\nSearch decisions first.`,
+      [
+        "## Primary memory READ.md",
+        "",
+        "Primary Memory Space identity:",
+        "- Name: Iris Memory",
+        "- Slug: `iris-memory`",
+        "- ID: `memory-iris`",
+        "",
+        PRIMARY_MEMORY_READ_NOTE,
+        "",
+        "# How to read this memory",
+        "",
+        "Search decisions first.",
+      ].join("\n"),
     );
   });
 
