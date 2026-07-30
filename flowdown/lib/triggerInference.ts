@@ -9,7 +9,10 @@ const TRIGGER_PATTERNS: Array<{ type: InferredTriggerType; pattern: RegExp }> = 
   { type: "manual", pattern: /\b(manual|operator requests|when asked|on demand|when needed|run by hand)\b/i },
   { type: "webhook", pattern: /\b(webhook|http callback)\b/i },
   { type: "poller", pattern: /\b(poll|check every|refresh every)\b/i },
-  { type: "event", pattern: /\b(new|arrives|received|created|updated|changed|signal|event)\b/i },
+  {
+    type: "event",
+    pattern: /\b(new|arriv(?:e|es|ed|ing|al)|receiv(?:e|es|ed|ing)|receipt|created|updated|changed|signal|event)\b/i,
+  },
   { type: "cron", pattern: /\b(every|weekday|daily|weekly|monthly|hourly|morning|evening|\d{1,2}:\d{2})\b/i },
 ];
 

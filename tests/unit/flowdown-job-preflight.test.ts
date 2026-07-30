@@ -2,6 +2,7 @@ import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "n
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { validateToolArguments } from "../../easyclaw/node_modules/@earendil-works/pi-ai/dist/utils/validation.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { parseFlow } from "../../flowdown/lib/parser.js";
@@ -57,6 +58,23 @@ When a new email arrives.
 ## Requires
 
 - \`channel:email\` - Receive the selected account's mail.
+
+## Steps
+
+### Process
+
+Process the input.
+`;
+
+const MODERN_CHANNEL_SOURCE = `# Flow: preflight-example
+
+## Trigger
+
+When a new GitHub notification email arrives in the main inbox.
+
+## What This Process Needs
+
+- Access to read incoming GitHub notification emails delivered to the connected main inbox.
 
 ## Steps
 
@@ -318,6 +336,97 @@ afterEach(() => {
 });
 
 describe("Flowdown job pre-flight permit", () => {
+  it("classifies a readable email trigger as channel ingress", () => {
+    const profile = classifyFlowdownIngress(parseFlow(MODERN_CHANNEL_SOURCE, "FLOW.md"));
+
+    expect(profile).toMatchObject({
+      external: true,
+      readinessRequired: true,
+      supportedKinds: ["channel"],
+      requirements: [{ kind: "channel", channel: "email" }],
+      unsupportedTypes: [],
+    });
+    expect(flowdownIngressContractCoversProfile(profile, CHANNEL_INGRESS)).toBe(true);
+  });
+
+  it.each([
+    ["Gmail", "When a new Gmail message arrives.", "email"],
+    ["Outlook", "When a new Outlook message arrives.", "email"],
+    ["Signal", "When a new Signal message arrives.", "signal"],
+    ["LINE", "When a new LINE message arrives.", "line"],
+    ["IRC", "When a new IRC message arrives.", "irc"],
+    ["Teams", "When a new Teams message arrives.", "msteams"],
+  ])("requires readiness for readable %s ingress", (_name, trigger, channel) => {
+    const profile = classifyFlowdownIngress(parseFlow(
+      `# Flow: prose-channel\n\n## Trigger\n\n${trigger}\n\n## Steps\n\n### Process\n\nDo it.\n`,
+      "FLOW.md",
+    ));
+
+    expect(profile).toMatchObject({
+      external: true,
+      readinessRequired: true,
+      supportedKinds: ["channel"],
+      requirements: [{ kind: "channel", channel }],
+      unsupportedTypes: [],
+    });
+  });
+
+  it.each([
+    "When an email arrives, post it to Slack.",
+    "Post to Slack when an email arrives.",
+    "Send a new Slack message whenever an email is received.",
+    "Create a new Slack message after an email is received.",
+    "Post to Slack on receipt of an email.",
+    "Send a Slack alert upon receipt of an email.",
+    "Post to Slack upon an email arriving.",
+    "Post to Slack after an email has arrived.",
+  ])("keeps outbound channel wording out of the ingress requirement: %s", (trigger) => {
+    const profile = classifyFlowdownIngress(parseFlow(
+      `# Flow: one-inbound\n\n## Trigger\n\n${trigger}\n\n## Steps\n\n### Process\n\nDo it.\n`,
+      "FLOW.md",
+    ));
+
+    expect(profile.requirements).toEqual([{ kind: "channel", channel: "email" }]);
+  });
+
+  it.each(["Mattermost", "mattermost"])(
+    "requires exact readiness for the unrecognised %s channel",
+    (channelName) => {
+      const profile = classifyFlowdownIngress(parseFlow(
+        `# Flow: future-channel\n\n## Trigger\n\nWhen a new ${channelName} message arrives.\n\n## Steps\n\n### Process\n\nDo it.\n`,
+        "FLOW.md",
+      ));
+
+      expect(profile).toMatchObject({
+        readinessRequired: true,
+        requirements: [{ kind: "channel", channel: "mattermost" }],
+        unsupportedTypes: [],
+      });
+      expect(flowdownIngressContractCoversProfile(profile, CHANNEL_INGRESS)).toBe(false);
+      expect(flowdownIngressContractCoversProfile(profile, [{
+        ...CHANNEL_INGRESS[0],
+        channel: "mattermost",
+      }])).toBe(true);
+    },
+  );
+
+  it.each([
+    "When I message the customer and a reply arrives.",
+    "When a customer service message arrives.",
+    "When a high priority message arrives.",
+  ])("fails closed without inventing a channel id: %s", (trigger) => {
+    const profile = classifyFlowdownIngress(parseFlow(
+      `# Flow: ordinary-message\n\n## Trigger\n\n${trigger}\n\n## Steps\n\n### Process\n\nDo it.\n`,
+      "FLOW.md",
+    ));
+
+    expect(profile).toMatchObject({
+      readinessRequired: true,
+      requirements: [{ kind: "channel" }],
+    });
+    expect(flowdownIngressContractCoversProfile(profile, CHANNEL_INGRESS)).toBe(false);
+  });
+
   it("binds structured channel and webhook scope to the readiness contract", () => {
     const channelFlow = parseFlow(`# Flow: scoped-channel
 
@@ -400,6 +509,11 @@ Do it.
         },
         dispatchPermit: {
           required: expect.arrayContaining(["capabilityReportDigest", "token"]),
+          properties: {
+            readinessReportId: {
+              anyOf: [{ type: "null" }, { type: "string" }],
+            },
+          },
         },
       },
     });
@@ -614,6 +728,39 @@ Do it.
     });
   });
 
+  it("binds readable email readiness into the permit accepted by job creation", async () => {
+    const fixture = createSignedFlow({ source: MODERN_CHANNEL_SOURCE });
+    const tool = createFlowdownCheckCapabilitiesTool(
+      setup.defaultWorkspace.localPath,
+      { agentId: "main", projectId: setup.project.id },
+    );
+    const checked = resultJson(await tool.execute("readable-email", {
+      path: fixture.relativeFlowPath,
+      workspaceId: setup.defaultWorkspace.id,
+      available: ["channel:email"],
+      readiness: fixture.readiness,
+      ingress: fixture.ingress,
+    }));
+
+    expect(checked).toMatchObject({
+      ready: true,
+      readyForJobDispatch: true,
+      readinessForJobDispatch: {
+        required: true,
+        ready: true,
+      },
+      dispatchPermit: {
+        readinessReportId: fixture.readiness?.reportId,
+        token: expect.stringMatching(/^[a-f0-9]{64}$/), // secret-scan-ok: validates nonce shape only.
+      },
+    });
+    const created = await createFlowdownJob({
+      ...fixture.workflow,
+      dispatchPermit: checked.dispatchPermit as FlowdownJobDispatchPermit,
+    });
+    expect(created.id).toEqual(expect.any(String));
+  });
+
   it("does not let a ready Telegram report authorise an email-trigger source", async () => {
     const fixture = createSignedFlow();
     const telegramIngress: FlowdownIngressExpectation[] = [{
@@ -753,6 +900,39 @@ Do it.
       readinessReportId: null,
     });
     const created = await createFlowdownJob(fixture.workflow);
+    expect(created.id).toEqual(expect.any(String));
+  });
+
+  it("preserves a null readiness id across Pi validation before job creation", async () => {
+    const fixture = createSignedFlow({
+      source: "# Flow: preflight-example\n\n## Trigger\n\nWhen a customer record is updated.\n\n## Steps\n\n### Process\n\nDo it.\n",
+    });
+    const rawArguments = {
+      title: "Compile validated generic event",
+      description: "Compile the reviewed generic event source.",
+      project_id: setup.project.id,
+      members: [{ agentId: "flowdown-compiler", role: "compiler" }],
+      workflow: fixture.workflow,
+      autoRun: false,
+    };
+    const converted = validateToolArguments(
+      {
+        name: "job_create",
+        description: "",
+        parameters: JobCreateInput as never,
+      },
+      {
+        type: "toolCall",
+        id: "null-readiness-permit",
+        name: "job_create",
+        arguments: rawArguments,
+      },
+    ) as typeof rawArguments;
+
+    expect(converted.workflow.dispatchPermit.readinessReportId).toBeNull();
+    const created = resultJson(await jobTool(
+      "agent:main:aa:validated-null-readiness",
+    ).execute("validated-null-readiness", converted));
     expect(created.id).toEqual(expect.any(String));
   });
 
