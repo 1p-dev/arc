@@ -1,7 +1,7 @@
 {
   "logLevel": "info",
   "skills": [],
-  "reasoningAgentId": "main",
+  "reasoningAgentId": "",
   "operatorUrgency": "normal",
   "allowedTools": {
     "disk_usage": { "bin": "df", "args": ["-h"], "label": "disk usage on the build box" },

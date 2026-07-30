@@ -43,7 +43,7 @@ import {
 export const defaultConfig = {
   logLevel: "info",
   skills: [],
-  reasoningAgentId: "main",
+  reasoningAgentId: "",
   operatorUrgency: "normal",
   // The path segment after /webhooks/ this flow listens on. Mirrors the
   // manifest's triggerSubscriptions filter.name; the gateway routes by that,
@@ -159,7 +159,11 @@ async function handleWebhook(rt, config, store, debug) {
   // 6. Classify priority with the LLM (the routing primitive). Pure logic
   //    would do for a fixed rule, but real flows lean on the agent to read
   //    nuance off the event — this is the AgentConversation classify shape.
-  const classifier = new AgentConversation(rt, { id: "classifier", agentId: config.reasoningAgentId, skills: config.skills });
+  const classifier = new AgentConversation(rt, {
+    id: "classifier",
+    ...(config.reasoningAgentId ? { agentId: config.reasoningAgentId } : {}),
+    skills: config.skills,
+  });
   const priority = await classifier.ask(
     "priority",
     `A form submission arrived. How urgent is it for the operator?\n\nform: ${submission.formId}\nlist: ${submission.listId ?? "none"}\nsubmittedAt: ${submission.submittedAt ?? "unknown"}`,

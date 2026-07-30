@@ -79,7 +79,7 @@ Checkpoint the private `__rt.step` before each wait. After `rt.await`, return an
 
 Human-written text is data, not a routing API. Use `normaliseInbound` for address fields, then a schema-constrained `AgentConversation` for classification, extraction or routing. Dispatch on the structured result.
 
-Use a configurable capable agent, normally `config.reasoningAgentId` with `main` as the default, for judgement. `passthrough` is only for deliberate text relay and has no tools or standing reasoning context.
+Omit `agentId` for ordinary judgement so the runtime uses passthrough. Never default a configurable agent to `main`: an acceptance run does not grant an assumed main agent. A flow may target a named reasoning agent only when the source deliberately requires that agent's tools, workspace or memory and the sealed compile input proves the matching runtime grant. Prompt guidance and response schemas belong in the flow and do not by themselves justify a named agent.
 
 Use `HumanConversation` for human delivery and replies. For email, set an intentional subject. Do not implement SMTP or use raw send calls as a replacement channel API.
 
@@ -95,14 +95,14 @@ Validate every ID before passing it to a runtime call. Log raw technical errors 
 
 ## Structured results
 
-Every terminal business branch saves one truthful result:
+Keep execution health and business outcome separate. The runtime status describes whether the process ran. The saved result describes whether the flow fulfilled its obligation.
 
-- success: `{ok:true, ...}`;
+- handled success, including an expected negative decision: `{ok:true, code:"<positive handled outcome>", ...}`;
 - missing input: `{ok:false, code:"missing_input", missing:[...]}`;
 - blocked dependency or rule: `{ok:false, code:"blocked", reason:"..."}`;
 - unhandled exception: let the runtime record `artifact_failed`.
 
-Do not return `ok:true` for a paused, skipped or failed branch. Do not swallow an exception and claim success. Acceptance rejects a saved semantic failure even when the process exits cleanly.
+For example, a non-matching message handled according to policy may return `{ok:true, code:"ignored_not_relevant"}`. Failure to perform a required classification returns `ok:false`; successfully sending the required fallback report returns `{ok:true, code:"reported_unclassifiable"}`. Do not swallow an exception and claim success. Acceptance rejects a saved business failure even when the process exits cleanly.
 
 ## Manifest contract
 
@@ -133,6 +133,7 @@ Prefer `smokeRuns` for every new compile:
   "smokeRuns": [
     {
       "name": "urgent message is escalated",
+      "expectedResult": { "code": "escalated" },
       "trigger": {
         "payload": {
           "message": {
@@ -169,6 +170,7 @@ Each case contains:
 - optional direct `input`;
 - at most one initial `trigger` fixture, or one legacy trigger tape entry;
 - one scripted tape sequence for the asks and waits in that branch;
+- `expectedResult.code` naming the exact successful handled branch;
 - an artifact result whose success or failure matches the case expectation.
 
 The trigger fixture supplies the actual start input. For a channel trigger, include the real `payload.message` fields used by the artifact and match the subscription's channel, account, sender, conversation and message type. The subscription filter must use exact `source`, `channel` and `accountId`, a non-wildcard `from` subset, and matching optional conversation/message-type constraints from the sealed readiness contract. Put direct-only fields such as `mediatorSessionKey` in the case `input`; the build boundary merges them with the trigger envelope.
@@ -177,7 +179,9 @@ Use one tape entry per ask or wait. `AgentConversation` assigns `call_agent:conv
 
 Include a human-style `reply` entry for each real human reply path so the actual suspend/resume path runs. For a structured human decision, also fixture its schema parser as `call_agent:conversation=human-reply:step=<human-step>`; this keeps the parser deterministic without bypassing ask registration, completion or resume.
 
-An empty tape is valid for a branch that makes no asks. A case with two initial trigger entries, an invalid input object, mismatched channel/account or a completed `{ok:false}` result must fail acceptance.
+An empty tape is valid for a branch that makes no asks. A case with two initial trigger entries, an invalid input object, mismatched channel/account, a completed `{ok:false}` result or a different successful result code must fail acceptance.
+
+The gateway gives each build attempt a fresh `FLOWDOWN_APP_DATA_DIR`. Cases within that attempt share it so deliberate duplicate and idempotency cases still work; later build attempts cannot inherit an earlier attempt's ledger. Use unique event IDs for unrelated cases and reuse one only when the expected branch is explicitly the duplicate path.
 
 Acceptance proves artifact behaviour under controlled input. It does not prove provider admission, an allowlist, public webhook reachability or real external delivery. Those remain readiness evidence.
 
@@ -227,6 +231,7 @@ Do not open a hand-written gateway client, write build rows directly, start a sy
 - Forgetting timeout and failed resume outcomes.
 - Passing an empty ID into contacts or another runtime call.
 - Calling an LLM skill with `passthrough` and assuming the skill grants tools.
+- Hard-coding `main` as an `AgentConversation` default without a matching runtime grant.
 - Polling instead of registering a timer wait.
 - Passing `undefined` to `rt.state.set`; omit the call or use `null` deliberately.
 - Sending unsanitised agent text to a human surface.

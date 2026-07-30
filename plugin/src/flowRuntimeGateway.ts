@@ -38,6 +38,8 @@ import {
 } from "./flowRuntimeLocalBridge.js";
 import {
   FLOWDOWN_VAULT_BINDINGS_ENV,
+  FLOWDOWN_ACCEPTANCE_ATTEMPT_ENV,
+  cleanupFlowdownAcceptanceAppData,
   configureFlowConnectionRuntime,
   getFlowVaultInvocationBinding,
   instantiateAgentFlowArtifact,
@@ -1012,8 +1014,12 @@ export async function runFlowBuild(
   const flowName = requiredString(params.flowName, "flowName");
   const flowPath = requiredString(params.flowPath ?? params.sourcePath, "flowPath");
   const status: "failed" | "built" = params.status === "failed" ? "failed" : "built";
-  if (status === "built") assertFlowdownModernBuildAcceptance(params);
   const shape = resolveBuildShape(params, flowPath);
+  if (status === "built") {
+    assertFlowdownModernBuildAcceptance(params, {
+      requireExpectedResultCode: shape === "state-machine",
+    });
+  }
   let artifact = params.artifact as FlowArtifactSpec;
   const effectiveCompileReport = mergeCompileReportFromManifest(params);
   const buildTriggerState = status === "built"
@@ -1263,7 +1269,10 @@ function assertFlowdownBuildAdmission(admission: FlowdownBuildAdmission | undefi
   }
 }
 
-export function assertFlowdownModernBuildAcceptance(params: Record<string, unknown>): void {
+export function assertFlowdownModernBuildAcceptance(
+  params: Record<string, unknown>,
+  options: { requireExpectedResultCode?: boolean } = {},
+): void {
   if (!Array.isArray(params.smokeRuns) || params.smokeRuns.length === 0) {
     throw new Error(
       "Flowdown build acceptance failed: verified compiler jobs must provide one or more modern smokeRuns cases.",
@@ -1273,6 +1282,21 @@ export function assertFlowdownModernBuildAcceptance(params: Record<string, unkno
     throw new Error(
       "Flowdown build acceptance failed: verified compiler jobs cannot use legacy smokeTape or smokeInput. Put each case's input and tape inside smokeRuns.",
     );
+  }
+  if (options.requireExpectedResultCode) {
+    for (let index = 0; index < params.smokeRuns.length; index += 1) {
+      const smokeCase = isPlainObject(params.smokeRuns[index])
+        ? params.smokeRuns[index]
+        : null;
+      const expected = smokeCase && isPlainObject(smokeCase.expectedResult)
+        ? smokeCase.expectedResult
+        : null;
+      if (typeof expected?.code !== "string" || !expected.code.trim()) {
+        throw new Error(
+          `Flowdown build acceptance failed: smokeRuns[${index}].expectedResult.code is required for state-machine builds so acceptance can prove the intended business branch.`,
+        );
+      }
+    }
   }
 }
 
@@ -2007,6 +2031,9 @@ function writeFlowBuildInfo(
         : {}),
       ...(smokeCase.trigger ? { trigger: smokeCase.trigger } : {}),
       ...(Array.isArray(smokeCase.tape) ? { tape: smokeCase.tape } : {}),
+      ...(smokeCase.expectedResultCode
+        ? { expectedResult: { code: smokeCase.expectedResultCode } }
+        : {}),
     }));
     if (smokeCases.length === 1) {
       info.smokeInput = smokeCases[0].input;
@@ -2905,7 +2932,7 @@ function validateBuildAcceptanceInputs(params: {
   }
 }
 
-export async function runAcceptanceSmoke(params: {
+interface RunAcceptanceSmokeParams {
   workspaceId: string;
   flowName: string;
   flowPath: string;
@@ -2914,8 +2941,34 @@ export async function runAcceptanceSmoke(params: {
   smokeInput: Record<string, unknown>;
   smokeTape?: unknown[] | null;
   requireAgentFixtures?: boolean;
+  expectedResultCode?: string | null;
+  acceptanceAttemptId?: string;
   smokeTimeoutMs?: number;
-}): Promise<AcceptanceSmokeRunResult> {
+}
+
+export async function runAcceptanceSmoke(
+  params: RunAcceptanceSmokeParams,
+): Promise<AcceptanceSmokeRunResult> {
+  const acceptanceAttemptId = params.acceptanceAttemptId ?? randomUUID();
+  try {
+    return await runAcceptanceSmokeAttempt({
+      ...params,
+      acceptanceAttemptId,
+    });
+  } finally {
+    if (!params.acceptanceAttemptId) {
+      cleanupFlowdownAcceptanceAppData({
+        workspaceId: params.workspaceId,
+        flowName: params.flowName,
+        acceptanceAttemptId,
+      });
+    }
+  }
+}
+
+async function runAcceptanceSmokeAttempt(
+  params: RunAcceptanceSmokeParams & { acceptanceAttemptId: string },
+): Promise<AcceptanceSmokeRunResult> {
   const timeoutMs = clampSmokeTimeoutMs(params.smokeTimeoutMs);
   const agentFixtureEnvironment = buildAcceptanceAgentFixtureEnvironment({
     tape: params.smokeTape,
@@ -2943,6 +2996,7 @@ export async function runAcceptanceSmoke(params: {
         FLOWDOWN_TEST_MODE: "1",
         FLOWDOWN_ACCEPTANCE_SMOKE: "1",
         FLOWDOWN_DISABLE_EXTERNAL_SIDE_EFFECTS: "1",
+        [FLOWDOWN_ACCEPTANCE_ATTEMPT_ENV]: params.acceptanceAttemptId,
         ...agentFixtureEnvironment,
       },
     },
@@ -3057,6 +3111,14 @@ export async function runAcceptanceSmoke(params: {
       `Flowdown acceptance smoke failed for run ${run.id}: the modern smoke case ${detail}.`,
     );
   }
+  if (
+    params.expectedResultCode
+    && result.code !== params.expectedResultCode
+  ) {
+    throw new Error(
+      `Flowdown acceptance smoke failed for run ${run.id}: business outcome mismatch; expected result code "${params.expectedResultCode}", received ${result.code ? `"${result.code}"` : "no code"}.`,
+    );
+  }
   return {
     status: "passed",
     runId: run.id,
@@ -3078,39 +3140,53 @@ export async function runAcceptanceSmokeSuite(params: {
   if (params.cases.length === 0) {
     throw new Error("Flowdown build acceptance failed: no smoke cases were provided.");
   }
-  const runs: AcceptanceSmokeResult["runs"] = [];
-  for (const smokeCase of params.cases) {
-    try {
-      const run = await runAcceptanceSmoke({
-        workspaceId: params.workspaceId,
-        flowName: params.flowName,
-        flowPath: params.flowPath,
-        artifact: params.artifact,
-        shape: params.shape,
-        smokeInput: smokeCase.input,
-        smokeTape: smokeCase.tape,
-        requireAgentFixtures: smokeCase.agentFixturesRequired === true,
-        smokeTimeoutMs: params.smokeTimeoutMs,
-      });
-      runs.push({
-        ...run,
-        caseIndex: smokeCase.index,
-        caseName: smokeCase.name,
-        inputSource: smokeCase.inputSource,
-      });
-    } catch (error) {
-      throw new Error(
-        `Flowdown acceptance case ${smokeCase.index + 1} ("${smokeCase.name}") failed: ${(error as Error).message}`,
-      );
+  const acceptanceAttemptId = randomUUID();
+  try {
+    const runs: AcceptanceSmokeResult["runs"] = [];
+    for (const smokeCase of params.cases) {
+      try {
+        const run = await runAcceptanceSmoke({
+          workspaceId: params.workspaceId,
+          flowName: params.flowName,
+          flowPath: params.flowPath,
+          artifact: params.artifact,
+          shape: params.shape,
+          smokeInput: smokeCase.input,
+          smokeTape: smokeCase.tape,
+          requireAgentFixtures: smokeCase.agentFixturesRequired === true,
+          expectedResultCode: smokeCase.expectedResultCode,
+          acceptanceAttemptId,
+          smokeTimeoutMs: params.smokeTimeoutMs,
+        });
+        runs.push({
+          ...run,
+          caseIndex: smokeCase.index,
+          caseName: smokeCase.name,
+          inputSource: smokeCase.inputSource,
+          ...(smokeCase.expectedResultCode
+            ? { expectedResultCode: smokeCase.expectedResultCode }
+            : {}),
+        });
+      } catch (error) {
+        throw new Error(
+          `Flowdown acceptance case ${smokeCase.index + 1} ("${smokeCase.name}") failed: ${(error as Error).message}`,
+        );
+      }
     }
+    const primary = runs[0];
+    return {
+      status: "passed",
+      runId: primary.runId,
+      events: primary.events,
+      runs,
+    };
+  } finally {
+    cleanupFlowdownAcceptanceAppData({
+      workspaceId: params.workspaceId,
+      flowName: params.flowName,
+      acceptanceAttemptId,
+    });
   }
-  const primary = runs[0];
-  return {
-    status: "passed",
-    runId: primary.runId,
-    events: primary.events,
-    runs,
-  };
 }
 
 /** Pull `{ for?, reply }` entries out of a smokeTape — the scripted replies that

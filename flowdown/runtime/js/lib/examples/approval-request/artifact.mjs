@@ -42,7 +42,7 @@ import { createReimbursement } from "./accounting-api.mjs";
 export const defaultConfig = {
   logLevel: "info",
   skills: [],
-  reasoningAgentId: "main",
+  reasoningAgentId: "",
   operatorUrgency: "normal",
   escalationThreshold: 1000,         // amounts above this need senior sign-off
   accountingBaseUrl: "https://accounting.example.com/api",
@@ -125,7 +125,11 @@ async function handleInbound(rt, config, store, debug) {
   await rt.log("info", "inbound_received", { channel: inbound.channel, sender: inbound.senderId });
 
   // FIRST move is interpretation, NOT a regex / payload-shape branch.
-  const router = new AgentConversation(rt, { id: "router", agentId: config.reasoningAgentId, skills: config.skills });
+  const router = new AgentConversation(rt, {
+    id: "router",
+    ...(config.reasoningAgentId ? { agentId: config.reasoningAgentId } : {}),
+    skills: config.skills,
+  });
   await rt.log("info", "routing_inbound", { agent: config.reasoningAgentId });
   const route = await router.ask(
     "route",

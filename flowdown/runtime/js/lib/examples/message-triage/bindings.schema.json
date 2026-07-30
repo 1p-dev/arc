@@ -5,7 +5,7 @@
   "properties": {
     "logLevel": { "type": "string", "enum": ["debug", "info", "warn", "error"], "default": "info" },
     "skills": { "type": "array", "items": { "type": "string" }, "default": [] },
-    "reasoningAgentId": { "type": "string", "default": "main" },
+    "reasoningAgentId": { "type": "string", "default": "", "description": "Optional named reasoning agent. Leave empty for passthrough; set one only when its tools, workspace or memory are required." },
     "operatorTarget": { "type": "object", "default": { "kind": "operator" } },
     "expectedSenders": { "type": "array", "items": { "type": "string" }, "minItems": 1 },
     "classifyPromptTemplate": { "type": "string", "minLength": 1 },

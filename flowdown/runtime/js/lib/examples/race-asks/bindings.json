@@ -1,8 +1,8 @@
 {
   "logLevel": "info",
   "skills": [],
-  "reasoningAgentId": "main",
-  "triageAgentId": "main",
+  "reasoningAgentId": "",
+  "triageAgentId": "",
   "operatorTarget": { "kind": "operator" },
   "noActionNote": "A non-incident message arrived from {reporter}: \"{text}\". No action taken.",
   "triagePromptTemplate": "Triage this incident reported by {reporter}:\n\n{summary}\n\nReturn a severity and the first action to take.",

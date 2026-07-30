@@ -17,8 +17,8 @@ Write one canonical `<basePath>/plan.md`. Do not copy it into the flow directory
 
 This skill has two callers:
 
-- A dedicated reasoning worker for a complex flow. Load `flowdown-compiler-architect`, investigate the non-obvious decisions, write the context, then `task_complete`.
-- The coding worker for a simple flow. Do not load the architect or start another worker; write the context directly, then implement it in the same session.
+- A dedicated reasoning worker for a complex flow. Resolve only the non-obvious architectural decisions, write the context, then `task_complete`.
+- The coding worker for a simple flow. Write the context directly, then implement it in the same session.
 
 The plan is a compact hand-off, not a tutorial or a second version of `FLOW.md`.
 
@@ -29,26 +29,18 @@ Read, in order:
 1. the source `FLOW.md` from the exact path in the brief;
 2. sibling `REVIEW.md`, if present, as authoritative amendments;
 3. chat-side resolved decisions and the sealed prebuild readiness summary from the job snapshot;
-4. the reference catalogue path stored from the build chat and only the closest relevant reference;
+4. the exact recommended reference path from the capability report;
 5. existing `compilation-notes.md` only for decisions still valid for the current source hash.
 
 The brief must state that operator pre-flight is complete for the current source hash. Never infer a recipient, roster, account, permission or irreversible business choice. If a foreseeable gap remains, return `preflight_incomplete`; do not turn routine build-chat setup into `job_request_input`. Reserve `blocked_on_operator` for a genuinely new decision that only emerged during technical investigation.
 
 ## Load discipline
 
-For a complex planning worker, load `flowdown-compiler-architect` first. Then load only domain skills needed to resolve a real decision:
+Start by listing only decisions that materially change architecture, safety, dependencies or acceptance. The sealed source, review, readiness report and recommended reference should normally resolve them without another search.
 
-| Source feature | Optional skill |
-|---|---|
-| External connection or `RUN SKILL` | `flowdown-compiler-credentials` |
-| Persistent webhook or polling | `flowdown-compiler-triggers` |
-| Email inbound or outbound | `flowdown-compiler-email-channel` |
-| People, operator asks or contact lists | `flowdown-compiler-contacts` |
-| Provider source or channel-specific contract | `flowdown-compiler-providers` |
+Do not load the Node compiler, artifact, config, logging and every provider skill. Do not load the architect or a domain compiler skill merely because the source mentions email, a trigger, a contact or a provider. Those contracts are already sealed or belong to the coding worker. Load one focused domain skill only when a genuinely non-obvious planning decision cannot be settled from the supplied inputs.
 
-Do not load the Node compiler, artifact, config, logging and every provider skill to write a plan. The coding worker owns implementation detail.
-
-The planning worker may use read-only discovery tools, workspace reads and context search. It consumes the server-verified capability and readiness snapshot; it does not rerun operator pre-flight inside the job. It must not call `flow_build`, start a flow, activate a trigger, register an external webhook or make a production change.
+The planning worker may use read-only discovery tools and workspace reads. Use context search only to answer a named live decision, never to find an alternative reference or collect general background. If the recommended reference path is missing, return `preflight_incomplete`; do not scan other workspaces. Consume the server-verified capability and readiness snapshot without rerunning operator pre-flight. Do not call `flow_build`, start a flow, activate a trigger, register an external webhook or make a production change.
 
 ## Required `plan.md` shape
 
@@ -61,7 +53,7 @@ status: ready
 ---
 ```
 
-Follow it with exactly these five `###` sections. Keep the whole file proportionate to the flow; a simple flow should usually fit on one screen.
+Use exactly these five sections, each as a `###` heading, after the preamble. Keep the whole file below 8 KiB. A simple flow should usually fit on one screen.
 
 ### 1. Source and intent
 
@@ -102,7 +94,7 @@ List ordered, concrete cases for `manifest.smokeRuns`. Each case has:
 
 - input or trigger fixture;
 - scripted replies where required;
-- expected successful result and important side effects;
+- exact expected successful result code and important side effects;
 - an unhappy path for each material branch.
 
 Each case becomes a separate acceptance run. Never place two initial trigger entries in one case. Include real trigger envelope fields for channel fixtures. A completed `ok:false` result is a failure.
@@ -130,5 +122,6 @@ Before completing:
 - external-trigger readiness is represented by the typed report, not “provider active” prose;
 - no section contains `TBD`, invented facts, secrets or raw log output;
 - `<basePath>/plan.md` was written once and read back successfully.
+- the file is below 8 KiB and contains no copied skill or runtime documentation.
 
 Return a short task result: status, reference, number of obligations, number of acceptance cases and any blocker. Do not repeat the plan in the task result.

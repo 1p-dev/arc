@@ -205,7 +205,7 @@ export function createFlowBuildTool(
       "writes a flow_builds row, and atomically registers any triggerSubscriptions from the manifest. " +
       "Pass `workspaceId`, `flowName`, an absolute `flowPath` (relative paths break trigger registration), " +
       "the `artifact` spec ({command, args, cwd}), and one or more independent `smokeRuns` cases " +
-      "({name?, input?, trigger?, tape?}). Legacy top-level `smokeTape` and `smokeInput` are rejected. " +
+      "({name?, input?, trigger?, tape?, expectedResult:{code}}). State-machine cases require the exact successful result code. Legacy top-level `smokeTape` and `smokeInput` are rejected. " +
       "Returns {build, acceptance, triggers}. Use this in compile " +
       "workers — never hand-roll a WebSocket gateway client. For an AGENT-shape flow (`shape: agent` in " +
       "the FLOW.md) OMIT `artifact`: the build instantiates the shared concierge backbone for you (no codegen).",
@@ -243,7 +243,7 @@ export function createFlowBuildTool(
             "Ordered, independent acceptance cases. Every item starts a separate runtime run; cases are never " +
             "flattened together. Supply input directly, or trigger:{payload:{...}} to derive the real trigger " +
             "start envelope from triggerSubscriptions. Tape entries drive asks/replies for that case only. " +
-            "Every reached agent call requires an exact {for:'call_agent:conversation=<id>:step=<step>',payload:<schema-valid reply>} fixture. Every reached child flow requires {for:'ask_flow:flowName=<name>[:step=<step>]',payload:<schema-valid result>}. Missing fixtures fail before provider or child dispatch. Human prose replies still use the real suspend/resume path.",
+            "Every state-machine case names its intended successful branch as expectedResult:{code}. Every reached agent call requires an exact {for:'call_agent:conversation=<id>:step=<step>',payload:<schema-valid reply>} fixture. Every reached child flow requires {for:'ask_flow:flowName=<name>[:step=<step>]',payload:<schema-valid result>}. Missing fixtures fail before provider or child dispatch. Human prose replies still use the real suspend/resume path.",
           items: {
             type: "object",
             properties: {
@@ -260,6 +260,15 @@ export function createFlowBuildTool(
                 type: "array",
                 description: "Case-local ask/await payloads and prose replies.",
                 items: { type: "object" },
+              },
+              expectedResult: {
+                type: "object",
+                description:
+                  "Exact successful business outcome expected from this case. Required for state-machine builds; use a handled positive code, not an error-shaped code.",
+                required: ["code"],
+                properties: {
+                  code: { type: "string" },
+                },
               },
             },
           },

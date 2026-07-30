@@ -1,7 +1,7 @@
 {
   "logLevel": "debug",
   "skills": [],
-  "reasoningAgentId": "main",
+  "reasoningAgentId": "",
   "allowedTools": {
     "disk_usage": { "bin": "df", "args": ["-h"], "label": "disk usage on the build box" },
     "git_status": { "bin": "git", "args": ["status", "--porcelain"], "label": "git status of the repo" },

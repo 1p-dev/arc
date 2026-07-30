@@ -19,7 +19,7 @@ The coordinator brief supplies:
 - `mode: simple` or `mode: complex`;
 - workspace ID, flow name and absolute `FLOW.md` path;
 - job `basePath` and the single `<basePath>/plan.md` path;
-- resolved runtime catalogue and reference paths from `flowdown_check_capabilities`;
+- resolved runtime catalogue and exact recommended reference path from `flowdown_check_capabilities`;
 - the server-verified operator, capability and prebuild readiness snapshot, plus whether triggers must remain disabled.
 
 Load `job-worker` first and follow its lifecycle. Never rediscover a known path with `find /` or a whole-filesystem scan.
@@ -35,10 +35,7 @@ A missing, stale or `blocked_on_operator` plan stops the task. Return the exact 
 
 ## 2. Load only relevant detail
 
-Always load:
-
-- `flowdown-compiler-artifact` for the runtime, manifest and acceptance contract;
-- `flowdown-compiler-preflight` for deterministic build and activation gates.
+Always load `flowdown-compiler-artifact` for the runtime, manifest and acceptance contract.
 
 Load other skills only when the source or plan selects the concern:
 
@@ -56,7 +53,7 @@ Do not load every domain skill as a precaution. If a later concrete check needs 
 
 ## 3. Start from the selected reference
 
-Read the catalogue path and one reference directory from the brief or capability report. The reference must exist and its tests must currently pass. Copy its structure, then adapt it to the plan.
+Read the exact recommended reference directory from the brief or capability report. Do not search other workspaces or the filesystem for an alternative. If the path is missing, return `preflight_incomplete`. The reference must exist and its tests must currently pass. Copy its structure, then adapt it to the plan.
 
 Keep orchestration in `artifact.mjs`, pure rules in `business-logic.mjs`, each genuine external I/O surface in a focused module, and tests beside them. Use the runtime primitives through bare `flowdown-runtime/*` imports. Do not turn `artifact.mjs` into a shim over one monolithic file.
 
@@ -81,13 +78,23 @@ For email, use `HumanConversation.send` or `.ask`, always set an intentional sub
 
 ## 5. Write truthful acceptance cases
 
-Translate every case in plan section 4 to a separate `manifest.smokeRuns[]` entry. Preserve its `input`, initial trigger fixture and reply tape. Split cases that contain more than one initial trigger.
+Translate every case in plan section 4 to a separate `manifest.smokeRuns[]` entry. Preserve its `input`, initial trigger fixture and reply tape, and set `expectedResult.code` to the exact successful handled branch. Split cases that contain more than one initial trigger.
 
 The initial trigger fixture must use the real runtime envelope. A channel fixture includes `payload.message.channel`, `accountId`, `senderId`, `messageType` and the fields used by the artifact. Its manifest subscription uses exact `filter.source`, `filter.channel`, `filter.accountId`, `filter.from` and `filter.messageType` constraints that are a subset of the sealed ingress contract. When the artifact also needs direct fields such as `mediatorSessionKey`, put them in the case input; `flow_build` combines them with the derived trigger envelope.
 
 Add an exact schema-valid tape fixture for every agent call the case reaches. `AgentConversation` uses `call_agent:conversation=<id>:step=<step>`. Modern `smokeRuns` fail before provider dispatch when a fixture is absent. Keep human asks as prose `reply` entries so acceptance still exercises the real suspend/resume path; fixture the separate human-reply parser when the ask schema is structured.
 
 Each branch saves an explicit success or failure result. Do not rely on process exit alone: `flow_build` rejects completed `ok:false` and failure codes.
+
+Use three distinct outcomes:
+
+- a handled negative business case saves `ok:true` with a positive code such as `ignored_not_relevant` or `reported_unclassifiable`;
+- an unmet flow obligation saves `ok:false` with a precise failure code;
+- an execution fault throws or exits non-zero so the runtime records the failed process.
+
+Omit `agentId` for ordinary `AgentConversation` judgement so it uses passthrough. A flow may target a named reasoning agent only when the sealed brief deliberately requires that agent's tools, workspace or memory and the runtime grant proves it is available. A skill or demanding classification prompt alone is not a reason to inherit an agent's standing context.
+
+Acceptance gives each `flow_build` attempt fresh app data while sharing that data across cases in the same attempt. Use distinct message or event IDs for unrelated cases. Reuse an ID only when the case deliberately proves idempotency or deduplication; the expected result code must distinguish that duplicate branch.
 
 ## 6. Test locally
 
@@ -97,7 +104,7 @@ The scenario harness proves artifact behaviour, not real provider admission. Do 
 
 ## 7. Run deterministic preflight
 
-Follow the coding-worker portion of `flowdown-compiler-preflight`:
+Run the coding-worker gates directly:
 
 1. `flowdown_scan_scripts` passes;
 2. connections and credential use are safe and resolvable;
@@ -105,6 +112,8 @@ Follow the coding-worker portion of `flowdown-compiler-preflight`:
 4. every helper dry-run passes.
 
 Do not rerun the operator-chat prebuild check merely to duplicate it. `task_spawn_worker` already revalidated the source, review, capability and readiness snapshot before this task started. If any sealed input must change, stop and return `preflight_incomplete` so build chat can resolve it interactively and issue a new permit. When readiness requires later real proof, keep `triggerState: "disabled"`. Do not widen access or manufacture evidence.
+
+Use Workspace read, write and edit tools for project files. Do not fall back to a generic write tool or raw shell copy after a path-policy refusal. Do not call `save_memory` or edit runtime skill notes during compilation; durable build-specific findings belong in `compilation-notes.md`.
 
 ## 8. Record concrete build evidence
 
@@ -125,6 +134,7 @@ Call `flow_build` only from this reserved compiler task and only after tests, pr
 - real workspace UUID, flow name and absolute flow path;
 - `{command:"node", args:["artifact.mjs"], cwd:<flow directory>}`;
 - manifest trigger subscriptions and all `smokeRuns` unchanged;
+- every state-machine smoke case has an exact positive `expectedResult.code`;
 - `triggerState: "disabled"` when activation proof is pending.
 
 Do not parallelise `flow_build` with reads or shell commands. If it rejects, fix the named cause, rerun the affected test and preflight check, then submit the revised artifact.

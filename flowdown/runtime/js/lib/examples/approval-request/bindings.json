@@ -1,7 +1,7 @@
 {
   "logLevel": "info",
   "skills": [],
-  "reasoningAgentId": "main",
+  "reasoningAgentId": "",
   "operatorUrgency": "normal",
   "escalationThreshold": 1000,
   "accountingBaseUrl": "https://accounting.example.com/api",

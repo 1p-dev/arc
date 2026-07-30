@@ -37,7 +37,7 @@ Read `## Description`, `## What This Process Needs`, `## Setup`, `## Requires`, 
 - schedules and operator-tunable choices;
 - every expected external sender or webhook source.
 
-Call `flowdown_check_capabilities` for declared tools and skills. Its result also supplies the runtime catalogue path and the current operator-preflight state used by the compiler.
+Call `flowdown_check_capabilities` once for declared tools and skills. Its result also supplies the runtime catalogue, exact recommended reference path and current operator-preflight state used by the compiler.
 
 Call `flowdown_check_readiness({phase:"prebuild", path, ingress:[...]})` for each channel or webhook input. Pass exact human and automated senders, account IDs, conversations, event types and source scopes. Do not stop at “provider active” and do not manually reproduce channel allowlist semantics.
 
@@ -56,9 +56,11 @@ Before creating a job, finish the full `flow-build-chat` arc:
 3. readiness has no build blocker;
 4. the operator has seen the plain-language summary and confirmed the flow in the UI;
 5. `REVIEW.md` ends with the exact `## Operator pre-flight` block from `flow-build-chat`, bound to both this source hash and the preceding review content with no unresolved operator inputs.
-6. Call `flowdown_check_capabilities` again with the exact `readiness` record and `ingress` contract used above. Require `readyForJobDispatch: true`, then retain its complete `operatorPreflight` and `dispatchPermit` objects plus the readiness record for `job_create`.
+6. Call `flowdown_check_capabilities` once more with the exact `readiness` record and `ingress` contract used above. Require `readyForJobDispatch: true`, then retain its complete `operatorPreflight`, `dispatchPermit` and `references` objects plus the readiness record for `job_create`.
 
 This is a hard dispatch gate. Do not create a compile job while a foreseeable operator question remains. The job system's `job_request_input` is a last resort for a genuinely new decision discovered during implementation, not a substitute for build-chat pre-flight.
+
+These are the only two capability calls in the normal path: one inventory call and one final permit call after the review seal. Do not repeat either call when its inputs are unchanged. Run readiness again only after an account, admission rule, registration or ingress contract changes.
 
 ## 4. Choose the smallest update path
 
@@ -133,7 +135,7 @@ Resolved inputs:
 - operator pre-flight: complete for source hash <sha256>
 - operator pre-flight permit: attached as typed job workflow metadata
 - unresolved operator inputs: none
-- capability report: <compact result including catalogue path>
+- capability report: <compact result including catalogue and exact recommended reference paths>
 - readiness report: <report id, readyForBuild, readyForActivation, readyForLive, non-pass check codes>
 - trigger state required at build: active | disabled
 

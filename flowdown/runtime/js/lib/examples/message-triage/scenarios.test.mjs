@@ -19,7 +19,7 @@ runner.scenario("admitted automated sender reaches urgent triage", (t) => {
     expect: (x) => {
       x.usedLlmRouter("triage");
       x.routedVia("urgent");
-      x.resultContains({ ok: true, notified: true });
+      x.resultContains({ ok: true, code: "notified_urgent", notified: true });
       x.sent("operator", /Production deploy failed/);
     },
   };
@@ -37,7 +37,7 @@ runner.scenario("unexpected sender is ignored before classification", () => ({
   },
   expect: (x) => {
     x.routedVia("source_not_selected");
-    x.resultContains({ ok: true, ignored: true });
+    x.resultContains({ ok: true, code: "ignored_source", ignored: true });
     x.observed(
       (log) => !log.some((entry) => entry.kind === "callAgent"),
       "no classifier call for an unselected source",
@@ -58,7 +58,7 @@ runner.scenario("irrelevant notification is classified but not delivered", (t) =
     },
     expect: (x) => {
       x.routedVia("irrelevant");
-      x.resultContains({ ok: true, ignored: true });
+      x.resultContains({ ok: true, code: "ignored_irrelevant", ignored: true });
       x.notSent(/marketing newsletter/);
     },
   };
@@ -78,7 +78,7 @@ runner.scenario("ordinary notification is summarised for the operator", (t) => {
     },
     expect: (x) => {
       x.routedVia("ordinary");
-      x.resultContains({ ok: true, summary: "Build 42 passed" });
+      x.resultContains({ ok: true, code: "notified_ordinary", summary: "Build 42 passed" });
       x.sent("operator", /Build 42 passed/);
     },
   };
@@ -99,7 +99,7 @@ runner.scenario("duplicate message id produces one notification", (t) => {
     wakes: [event, event],
     expect: (x) => {
       x.routedVia("duplicate");
-      x.resultContains({ ok: true, duplicate: true });
+      x.resultContains({ ok: true, code: "already_handled", duplicate: true });
       x.observed(
         () => HumanConversation.__test.observe({
           conversationKind: "human",

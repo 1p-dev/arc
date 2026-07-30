@@ -51,7 +51,7 @@ import {
 export const defaultConfig = {
   logLevel: "info",
   skills: [],
-  reasoningAgentId: "main",
+  reasoningAgentId: "",
   operatorUrgency: "normal",
   childFlowName: "sub-flow-compose-child",
   childTimeoutMs: 300000,             // 5 min for the child run to finish
@@ -131,7 +131,11 @@ async function handleInbound(rt, config, store, debug) {
   await rt.log("info", "inbound_received", { channel: inbound.channel, sender: inbound.senderId });
 
   // FIRST move is interpretation, NOT a regex / payload-shape branch.
-  const router = new AgentConversation(rt, { id: "router", agentId: config.reasoningAgentId, skills: config.skills });
+  const router = new AgentConversation(rt, {
+    id: "router",
+    ...(config.reasoningAgentId ? { agentId: config.reasoningAgentId } : {}),
+    skills: config.skills,
+  });
   await rt.log("info", "routing_inbound", { agent: config.reasoningAgentId });
   const route = await router.ask(
     "route",

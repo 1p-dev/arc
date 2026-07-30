@@ -13,7 +13,7 @@ import {
 export const defaultConfig = {
   logLevel: "info",
   skills: [],
-  reasoningAgentId: "main",
+  reasoningAgentId: "",
   operatorTarget: { kind: "operator" },
   expectedSenders: ["notifications@example.com"],
   classifyPromptTemplate: "Classify this admitted notification as urgent, ordinary, or irrelevant. Summarise relevant messages without inventing facts.\n\nSender: {sender}\nSubject: {subject}\n\n{text}",
@@ -52,18 +52,28 @@ export async function main(rtOverride) {
   const dedupeKey = messageDedupeKey(inbound);
   if (ledger.has(dedupeKey)) {
     await rt.log("info", "duplicate_ignored", { dedupeKey });
-    return rt.result({ ok: true, routeKind: "duplicate", duplicate: true });
+    return rt.result({
+      ok: true,
+      code: "already_handled",
+      routeKind: "duplicate",
+      duplicate: true,
+    });
   }
 
   if (!isExpectedSender(inbound.senderId, config.expectedSenders)) {
     ledger.mark(dedupeKey, { routeKind: "source_not_selected" });
     await rt.log("info", "source_not_selected", { senderId: inbound.senderId });
-    return rt.result({ ok: true, routeKind: "source_not_selected", ignored: true });
+    return rt.result({
+      ok: true,
+      code: "ignored_source",
+      routeKind: "source_not_selected",
+      ignored: true,
+    });
   }
 
   const classifier = new AgentConversation(rt, {
     id: "triage",
-    agentId: config.reasoningAgentId,
+    ...(config.reasoningAgentId ? { agentId: config.reasoningAgentId } : {}),
     skills: config.skills,
   });
   const classification = await classifier.ask(
@@ -85,7 +95,12 @@ export async function main(rtOverride) {
   if (classification.kind === "irrelevant") {
     ledger.mark(dedupeKey, { routeKind: "irrelevant" });
     await rt.log("info", "irrelevant_ignored", { senderId: inbound.senderId });
-    return rt.result({ ok: true, routeKind: "irrelevant", ignored: true });
+    return rt.result({
+      ok: true,
+      code: "ignored_irrelevant",
+      routeKind: "irrelevant",
+      ignored: true,
+    });
   }
 
   const notification = formatNotification({
@@ -111,6 +126,7 @@ export async function main(rtOverride) {
   });
   return rt.result({
     ok: true,
+    code: `notified_${classification.kind}`,
     routeKind: classification.kind,
     summary: classification.summary,
     notified: true,

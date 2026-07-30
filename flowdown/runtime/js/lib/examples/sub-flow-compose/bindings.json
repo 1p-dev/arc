@@ -1,7 +1,7 @@
 {
   "logLevel": "info",
   "skills": [],
-  "reasoningAgentId": "main",
+  "reasoningAgentId": "",
   "operatorUrgency": "normal",
   "childFlowName": "sub-flow-compose-child",
   "childTimeoutMs": 300000,

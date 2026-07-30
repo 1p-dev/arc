@@ -18,7 +18,10 @@ import {
   digestFlowdownIngressContract,
   type FlowdownIngressExpectation,
 } from "../../plugin/src/flowdownIngressContract.js";
-import { inspectFlowdownOperatorPreflight } from "../../plugin/src/flowdownOperatorPreflight.js";
+import {
+  classifyFlowdownCompileComplexity,
+  inspectFlowdownOperatorPreflight,
+} from "../../plugin/src/flowdownOperatorPreflight.js";
 import {
   deriveIssuedFlowReadinessReportId,
   saveIssuedFlowReadinessReport,
@@ -336,6 +339,51 @@ afterEach(() => {
 });
 
 describe("Flowdown job pre-flight permit", () => {
+  it("keeps ordinary multi-branch channel delivery in one compiler context", () => {
+    const flow = parseFlow(`# Flow: message-routing
+
+## Trigger
+
+When an email notification arrives.
+
+## Steps
+
+### Route
+
+IF it is a relevant notification, send the summary.
+ELSE send a short ignored result.
+ON ERROR send the required fallback report.
+`, "FLOW.md");
+
+    expect(classifyFlowdownCompileComplexity(flow)).toEqual({
+      version: 1,
+      mode: "simple",
+      reason: null,
+      signals: [],
+    });
+  });
+
+  it("uses a planner when irreversible effects need explicit ordering", () => {
+    const flow = parseFlow(`# Flow: ordered-effects
+
+## Trigger
+
+Manual run.
+
+## Steps
+
+### Apply
+
+Create the external record.
+Only after that succeeds, send the confirmation.
+`, "FLOW.md");
+
+    expect(classifyFlowdownCompileComplexity(flow)).toMatchObject({
+      mode: "complex",
+      reason: "irreversible_effect_ordering_or_compensation",
+    });
+  });
+
   it("classifies a readable email trigger as channel ingress", () => {
     const profile = classifyFlowdownIngress(parseFlow(MODERN_CHANNEL_SOURCE, "FLOW.md"));
 
@@ -723,6 +771,10 @@ Do it.
     expect(correct).toMatchObject({
       ready: true,
       readyForJobDispatch: true,
+      references: {
+        recommendedExampleName: "message-triage",
+        recommendedExamplePath: expect.stringContaining("message-triage"),
+      },
       readinessForJobDispatch: { ready: true },
       dispatchPermit: { token: expect.stringMatching(/^[a-f0-9]{64}$/) }, // secret-scan-ok: validates nonce shape only.
     });

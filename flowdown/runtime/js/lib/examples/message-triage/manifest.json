@@ -21,6 +21,7 @@
   "smokeRuns": [
     {
       "name": "automated-notification",
+      "expectedResult": { "code": "notified_ordinary" },
       "trigger": {
         "payload": {
           "message": {

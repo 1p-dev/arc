@@ -197,8 +197,10 @@ No LLM acts as the human. The only way an `ask_human` completes is a real inboun
 1. Required manifest fields are present and referenced files exist.
 2. Every `smokeRuns[]` case has one unambiguous start input and a valid tape.
 3. Each case runs independently through the compiled state machine.
-4. The process and runtime finish successfully and no saved result reports `ok:false` or a failure code.
-5. Ordered per-case evidence is persisted on the accepted build.
+4. The process and runtime finish successfully.
+5. No saved result reports `ok:false` or a failure-shaped code.
+6. Every state-machine case returns its exact declared `expectedResult.code`.
+7. Ordered per-case evidence is persisted on the accepted build.
 
 No shape-validator, no contracts file, no evidence directory.
 
@@ -210,9 +212,11 @@ Three env vars are set:
 - `FLOWDOWN_ACCEPTANCE_SMOKE=1`
 - `FLOWDOWN_DISABLE_EXTERNAL_SIDE_EFFECTS=1`
 
-Each case starts a fresh acceptance run. Modern `smokeRuns` resolve every reached agent call from an exact case-local `call_agent:conversation=<id>:step=<step>` fixture and every reached child flow from `ask_flow:flowName=<name>[:step=<step>]`. The runtime validates each payload against the requested result schema and drives child results through the normal correlation wait and resume path. A missing fixture fails before provider or child dispatch. Legacy top-level smoke input/tape remains compatible with its real-call fallback while retaining acceptance identity and side-effect guards in child runs.
+Each `flow_build` attempt receives a fresh app-data directory. Cases within that attempt share it, so deliberate deduplication cases work, but a rejected attempt cannot contaminate the next. Each case starts a fresh acceptance run. Modern `smokeRuns` resolve every reached agent call from an exact case-local `call_agent:conversation=<id>:step=<step>` fixture and every reached child flow from `ask_flow:flowName=<name>[:step=<step>]`. The runtime validates each payload against the requested result schema and drives child results through the normal correlation wait and resume path. A missing fixture fails before provider or child dispatch. Legacy top-level smoke input/tape remains compatible with its real-call fallback while retaining acceptance identity and side-effect guards in child runs.
 
 Human asks keep the real pending-ask, suspend, prose-completion and resume path. External delivery stays suppressed. `rt.notify_*` records without delivery, and direct external libraries still require their own smoke guard. A structured human reply parser may have its own deterministic `call_agent:conversation=human-reply:step=<step>` fixture without bypassing the suspend/resume lifecycle.
+
+Agent calls omit `agentId` by default and therefore use passthrough. A flow may target a named reasoning agent only when it deliberately needs that agent's tools, workspace or memory and the runtime grant includes it.
 
 External libs the artifact uses directly (Stripe SDK, IMAP, raw `fetch`, file writes outside `FLOWDOWN_APP_DATA_DIR`) are NOT covered. Templates burn in `if (!SMOKE) { /* external */ }` guards at every external-call site.
 
@@ -230,9 +234,19 @@ rt.ask_human({ ..., metadata: { __rt: { smokeKey: "ask_human:step=decide_refund"
 
 Any deterministic scheme works as long as keys match. Payloads must validate against the ask's schema.
 
-Multi-branch coverage uses ordered independent cases: `smokeRuns: [{name, trigger?, input?, tape:[...]}, ...]`. The platform does not flatten their tapes. A trigger fixture becomes that case's real start envelope and must match exactly one manifest subscription. A case may instead use one legacy `for:"trigger:..."` tape entry, but never both forms or more than one initial trigger.
+Multi-branch coverage uses ordered independent cases: `smokeRuns: [{name, trigger?, input?, tape:[...], expectedResult:{code}}, ...]`. The platform does not flatten their tapes. A trigger fixture becomes that case's real start envelope and must match exactly one manifest subscription. A case may instead use one legacy `for:"trigger:..."` tape entry, but never both forms or more than one initial trigger.
 
-An empty tape is valid when the case makes no asks. A trigger-backed flow still requires a trigger fixture or explicit input. `flow_build` returns `acceptance.runs[]`; every item must pass.
+An empty tape is valid when the case makes no asks. A trigger-backed flow still requires a trigger fixture or explicit input. Use unique event IDs except for a deliberate duplicate case. `flow_build` returns `acceptance.runs[]`; every item must pass with its expected result code.
+
+## Valid outcomes and faults
+
+Read run status and saved result separately:
+
+- A valid handled negative outcome has runtime status `completed` and a positive result such as `{ok:true, code:"ignored_not_relevant"}`.
+- A flow obligation failure has runtime status `completed` but saves `ok:false`.
+- An execution fault has runtime status `failed`, `stopped` or `cancelled`, or records an artifact exception, timeout or fixture/grant failure.
+
+Do not call an execution fault a platform issue until gateway and runtime evidence identifies a platform-owned mechanism. Until then, it might be a platform issue.
 
 Missing agent fixture, wait payload or human reply rejects the affected case with its exact marker.
 
@@ -273,6 +287,7 @@ After `rt.await` exit 0. After `rt.result(...)` exit 0 — further `rt.*` calls 
   "smokeRuns": [
     {
       "name": "approved",
+      "expectedResult": { "code": "approved" },
       "trigger": { "payload": { "message": { "channel": "email", "accountId": "support", "senderId": "sender@example.com", "messageType": "text", "text": "Please review" } } },
       "tape": [{ "for": "ask_human:step=decide", "payload": { "outcome": "approved" } }]
     }

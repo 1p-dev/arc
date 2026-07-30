@@ -43,10 +43,10 @@ The flow is `simple` only when every statement below is true:
 
 - it has exactly one trigger or one direct entry;
 - it has no durable wait/resume, `ASK OPERATOR`, callback correlation, race, fanout, quorum or subflow;
-- it has at most one irreversible external mutation;
+- it has no several independently failing branches or irreversible effects needing explicit ordering or compensation;
 - one tested reference matches the runtime shape without architectural fusion.
 
-The dependency and operator pre-flight is a prerequisite, not a complexity signal. If any structural statement above is false, the flow is `complex`. Do not use source length, number of prose steps, a single channel trigger or a missing operator answer as a reason to add a planner.
+The dependency and operator pre-flight is a prerequisite, not a complexity signal. If any structural statement above is false, the flow is `complex`. Do not count repeated mentions of the same send or ordinary error handlers as separate irreversible effects. Do not use source length, number of prose steps, a standard channel or webhook trigger, or a missing operator answer as a reason to add a planner.
 
 Record the server-classified mode and the first failed simple condition in the job log. `task_spawn_worker` enforces the corresponding lane and cardinality: one coding worker for simple flows; at most one completed planner followed by one coding worker for complex flows.
 

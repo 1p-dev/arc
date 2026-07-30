@@ -5,7 +5,7 @@
   "properties": {
     "logLevel": { "type": "string", "enum": ["debug", "info", "warn", "error"], "default": "info", "description": "Verbosity. Crank to debug for a noisy run without recompiling." },
     "skills": { "type": "array", "items": { "type": "string" }, "default": [], "description": "Skill names threaded into every LLM call." },
-    "reasoningAgentId": { "type": "string", "default": "main", "description": "Agent that routes + interprets. Needs tools, so 'main' not 'passthrough'." },
+    "reasoningAgentId": { "type": "string", "default": "", "description": "Optional named reasoning agent. Leave empty for passthrough; set one only when its tools, workspace or memory are required." },
     "operatorUrgency": { "type": "string", "enum": ["low", "normal", "high"], "default": "normal" },
     "allowedTools": {
       "type": "object",

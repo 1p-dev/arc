@@ -1,7 +1,7 @@
 {
   "logLevel": "debug",
   "skills": [],
-  "reasoningAgentId": "main",
+  "reasoningAgentId": "",
   "ticketsBaseUrl": "https://tickets.smoke.local/api",
   "agentTimeoutMs": 5000,
   "continueOnError": true

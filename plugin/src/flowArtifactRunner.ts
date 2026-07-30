@@ -84,6 +84,8 @@ export interface FlowVaultBindingDefinition {
 }
 
 export const FLOWDOWN_VAULT_BINDINGS_ENV = "FLOWDOWN_VAULT_BINDINGS_JSON";
+export const FLOWDOWN_ACCEPTANCE_ATTEMPT_ENV =
+  "FLOWDOWN_ACCEPTANCE_ATTEMPT_ID";
 
 export interface StartArtifactRunParams {
   workspaceId: string;
@@ -853,6 +855,8 @@ function buildFlowInvocationEnvironment(params: {
   vaultDescriptors?: FlowVaultInvocation["descriptors"];
 }): Record<string, string> {
   const installationProfile = runtimeDependencies().installationProfile;
+  const artifactEnvironment = { ...(params.artifactEnv ?? {}) };
+  delete artifactEnvironment[FLOWDOWN_ACCEPTANCE_ATTEMPT_ENV];
   const hasVaultBindings = Boolean(
     params.vaultDescriptors && Object.keys(params.vaultDescriptors).length > 0,
   );
@@ -872,11 +876,11 @@ function buildFlowInvocationEnvironment(params: {
     ...baseEnvironment,
     ...(runtimeProfile === "legacy-compatible"
       ? buildAgentRuntimeBaseEnv({
-          sourceEnv: params.artifactEnv ?? {},
+          sourceEnv: artifactEnvironment,
           platform: params.platform,
           installationProfile: runtimeProfile,
         })
-      : safeArtifactEnvironment(params.artifactEnv)),
+      : safeArtifactEnvironment(artifactEnvironment)),
     EASY_RUN_ID: params.run.id,
     EASY_WORKSPACE_ID: params.run.workspaceId,
     EASY_FLOW_NAME: params.run.flowName,
@@ -1006,10 +1010,14 @@ async function startSpawnedArtifactRun(params: StartArtifactRunParams): Promise<
       params.runtimeGrant?.agents ??
       Array.from(new Set([run.agentId || "main", DEFAULT_RAW_LLM_AGENT_ID])),
   });
-  const appDataDir = resolveFlowdownAppDataDir(run.workspaceId, run.flowName);
-  nodeFs.mkdirSync(appDataDir, { recursive: true });
   const triggerSmoke =
     artifact.env?.FLOWDOWN_ACCEPTANCE_SMOKE === "1" || artifact.env?.FLOWDOWN_TEST_MODE === "1";
+  const appDataDir = resolveFlowdownAppDataDir(
+    run.workspaceId,
+    run.flowName,
+    triggerSmoke ? artifact.env?.[FLOWDOWN_ACCEPTANCE_ATTEMPT_ENV] : undefined,
+  );
+  nodeFs.mkdirSync(appDataDir, { recursive: true });
   const triggerConfigPath = resolveArtifactConfigPath({
     artifact,
     workspaceId: run.workspaceId,
@@ -1299,10 +1307,14 @@ async function resumeSpawnedArtifactRun(params: ResumeArtifactRunParams): Promis
   const grant = createFlowRuntimeGrant(run, {
     agents: Array.from(new Set([run.agentId || "main", DEFAULT_RAW_LLM_AGENT_ID])),
   });
-  const appDataDir = resolveFlowdownAppDataDir(run.workspaceId, run.flowName);
-  nodeFs.mkdirSync(appDataDir, { recursive: true });
   const resumeSmoke =
     artifact.env?.FLOWDOWN_ACCEPTANCE_SMOKE === "1" || artifact.env?.FLOWDOWN_TEST_MODE === "1";
+  const appDataDir = resolveFlowdownAppDataDir(
+    run.workspaceId,
+    run.flowName,
+    resumeSmoke ? artifact.env?.[FLOWDOWN_ACCEPTANCE_ATTEMPT_ENV] : undefined,
+  );
+  nodeFs.mkdirSync(appDataDir, { recursive: true });
   const resumeConfigPath = resolveArtifactConfigPath({
     artifact,
     workspaceId: run.workspaceId,
@@ -2010,9 +2022,39 @@ function resolveArtifactConfigPath(params: {
   return resolveFlowConfigPath(params.workspaceId, params.flowPath, params.smokeMode);
 }
 
-function resolveFlowdownAppDataDir(workspaceId: string, flowName: string): string {
+function resolveFlowdownAppDataDir(
+  workspaceId: string,
+  flowName: string,
+  acceptanceAttemptId?: string,
+): string {
   const root = process.env.FLOWDOWN_APP_DATA_ROOT || statePath("flowdown-app-data");
-  return nodePath.join(root, safePathPart(workspaceId), safePathPart(flowName));
+  const flowRoot = nodePath.join(root, safePathPart(workspaceId), safePathPart(flowName));
+  const attemptId = normaliseAcceptanceAttemptId(acceptanceAttemptId);
+  return attemptId
+    ? nodePath.join(flowRoot, ".acceptance", attemptId)
+    : flowRoot;
+}
+
+export function cleanupFlowdownAcceptanceAppData(params: {
+  workspaceId: string;
+  flowName: string;
+  acceptanceAttemptId: string;
+}): void {
+  const attemptId = normaliseAcceptanceAttemptId(params.acceptanceAttemptId);
+  if (!attemptId) throw new Error("Flowdown acceptance attempt id is required");
+  nodeFs.rmSync(
+    resolveFlowdownAppDataDir(params.workspaceId, params.flowName, attemptId),
+    { recursive: true, force: true },
+  );
+}
+
+function normaliseAcceptanceAttemptId(value: string | undefined): string | null {
+  const candidate = value?.trim();
+  if (!candidate) return null;
+  if (!/^[a-zA-Z0-9_-]{1,128}$/u.test(candidate)) {
+    throw new Error("invalid Flowdown acceptance attempt id");
+  }
+  return candidate;
 }
 
 function safePathPart(value: string): string {

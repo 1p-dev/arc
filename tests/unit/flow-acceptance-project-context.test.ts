@@ -11,10 +11,13 @@ const mocks = vi.hoisted(() => ({
   listOpenWaits: vi.fn(),
   newId: vi.fn(),
   vendorRuntimeIntoFlow: vi.fn(),
+  cleanupFlowdownAcceptanceAppData: vi.fn(),
 }));
 
 vi.mock("../../plugin/src/flowArtifactRunner.js", () => ({
+  FLOWDOWN_ACCEPTANCE_ATTEMPT_ENV: "FLOWDOWN_ACCEPTANCE_ATTEMPT_ID",
   FLOWDOWN_VAULT_BINDINGS_ENV: "FLOWDOWN_VAULT_BINDINGS_JSON",
+  cleanupFlowdownAcceptanceAppData: mocks.cleanupFlowdownAcceptanceAppData,
   startArtifactRun: mocks.startArtifactRun,
   stopArtifactRun: vi.fn(),
   vendorRuntimeIntoFlow: mocks.vendorRuntimeIntoFlow,
@@ -89,6 +92,7 @@ beforeEach(() => {
     status: "open",
   }]);
   mocks.vendorRuntimeIntoFlow.mockReset().mockReturnValue({ runtimeVersion: "test-runtime" });
+  mocks.cleanupFlowdownAcceptanceAppData.mockReset();
 });
 
 afterEach(() => {
@@ -142,6 +146,7 @@ describe("Flowdown acceptance project context", () => {
           inputSource: "case-input",
           trigger: null,
           tape: [],
+          expectedResultCode: "branch_a",
         },
         {
           index: 1,
@@ -150,6 +155,7 @@ describe("Flowdown acceptance project context", () => {
           inputSource: "case-input",
           trigger: null,
           tape: [],
+          expectedResultCode: "branch_b",
         },
       ],
     });
@@ -159,6 +165,15 @@ describe("Flowdown acceptance project context", () => {
       { branch: "a" },
       { branch: "b" },
     ]);
+    const acceptanceAttemptIds = mocks.startArtifactRun.mock.calls.map(
+      ([call]) => call.artifact.env.FLOWDOWN_ACCEPTANCE_ATTEMPT_ID,
+    );
+    expect(new Set(acceptanceAttemptIds)).toEqual(new Set([acceptanceAttemptIds[0]]));
+    expect(mocks.cleanupFlowdownAcceptanceAppData).toHaveBeenCalledWith({
+      workspaceId: "workspace",
+      flowName: "branched-flow",
+      acceptanceAttemptId: acceptanceAttemptIds[0],
+    });
     expect(result).toMatchObject({
       status: "passed",
       runId: "run-a",
@@ -170,6 +185,7 @@ describe("Flowdown acceptance project context", () => {
           runId: "run-a",
           runtimeStatus: "completed",
           result: { ok: true, code: "branch_a", failureReason: null },
+          expectedResultCode: "branch_a",
         },
         {
           caseIndex: 1,
@@ -177,9 +193,47 @@ describe("Flowdown acceptance project context", () => {
           runId: "run-b",
           runtimeStatus: "completed",
           result: { ok: true, code: "branch_b", failureReason: null },
+          expectedResultCode: "branch_b",
         },
       ],
     });
+  });
+
+  it("uses a fresh app-data boundary for each acceptance suite", async () => {
+    mocks.listEvents.mockReturnValue([{
+      kind: "result_saved",
+      payload: { result: { ok: true, code: "done" } },
+    }]);
+    const smokeCase = {
+      index: 0,
+      name: "done",
+      input: {},
+      inputSource: "case-input" as const,
+      trigger: null,
+      tape: [],
+      expectedResultCode: "done",
+    };
+
+    await runAcceptanceSmokeSuite({
+      workspaceId: "workspace",
+      flowName: "isolated-flow",
+      flowPath: "C:/flows/isolated-flow/FLOW.md",
+      artifact: { command: process.execPath },
+      cases: [smokeCase],
+    });
+    await runAcceptanceSmokeSuite({
+      workspaceId: "workspace",
+      flowName: "isolated-flow",
+      flowPath: "C:/flows/isolated-flow/FLOW.md",
+      artifact: { command: process.execPath },
+      cases: [smokeCase],
+    });
+
+    const attemptIds = mocks.startArtifactRun.mock.calls.map(
+      ([call]) => call.artifact.env.FLOWDOWN_ACCEPTANCE_ATTEMPT_ID,
+    );
+    expect(attemptIds[0]).not.toBe(attemptIds[1]);
+    expect(mocks.cleanupFlowdownAcceptanceAppData).toHaveBeenCalledTimes(2);
   });
 
   it("keeps the promoted manifest contract aligned across acceptance, storage, triggers and replay", async () => {
@@ -424,6 +478,24 @@ describe("Flowdown acceptance project context", () => {
       smokeTape: [],
       requireAgentFixtures: true,
     })).rejects.toThrow(/ok:true/i);
+  });
+
+  it("rejects a successful result from the wrong business branch", async () => {
+    mocks.listEvents.mockReturnValue([{
+      kind: "result_saved",
+      payload: { result: { ok: true, code: "already_notified" } },
+    }]);
+
+    await expect(runAcceptanceSmoke({
+      workspaceId: "workspace",
+      flowName: "branch-proof-flow",
+      flowPath: "C:/flows/branch-proof-flow/FLOW.md",
+      artifact: { command: process.execPath },
+      smokeInput: {},
+      smokeTape: [],
+      requireAgentFixtures: true,
+      expectedResultCode: "notified",
+    })).rejects.toThrow(/business outcome mismatch.*notified.*already_notified/i);
   });
 
   it("waits for a sub-flow fixture continuation instead of accepting the first suspension", async () => {

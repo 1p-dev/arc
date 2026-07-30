@@ -6,6 +6,8 @@ import { setDbPathForTests, closeDb } from "../../plugin/src/db.js";
 import { applyTransition, createRun, getRun, listEvents } from "../../plugin/src/flowRegistry.js";
 import { registerFlowRuntimeGateway } from "../../plugin/src/flowRuntimeGateway.js";
 import {
+  FLOWDOWN_ACCEPTANCE_ATTEMPT_ENV,
+  cleanupFlowdownAcceptanceAppData,
   configureFlowConnectionRuntime,
   flowRuntimePrincipalId,
   formatFlowVaultSetupFailure,
@@ -14,6 +16,7 @@ import {
   resolveFlowVaultBindingDefinition,
   serialiseFlowVaultChildMetadata,
   setFlowArtifactRuntimeDependenciesForTests,
+  startArtifactRun,
 } from "../../plugin/src/flowArtifactRunner.js";
 import {
   setFlowBuildArtifactRootForTests,
@@ -679,6 +682,81 @@ describe("flow artifact runner", () => {
     expect(events.find((event) => event.kind === "artifact_stdout")?.payload).toMatchObject({
       text: expect.stringContaining("hello artifact"),
     });
+  });
+
+  it("isolates acceptance app data from live state and other build attempts", async () => {
+    const scriptPath = nodePath.join(tmpDir, "acceptance-app-data.cjs");
+    nodeFs.writeFileSync(scriptPath, "process.exit(0);\n");
+
+    const first = await startArtifactRun({
+      workspaceId: "ws_test",
+      flowName: "acceptance-state-test",
+      flowPath: nodePath.join(tmpDir, "FLOW.md"),
+      artifact: {
+        command: process.execPath,
+        args: [scriptPath],
+        cwd: tmpDir,
+        env: {
+          FLOWDOWN_ACCEPTANCE_SMOKE: "1",
+          [FLOWDOWN_ACCEPTANCE_ATTEMPT_ENV]: "attempt-one",
+        },
+      },
+      agentId: "passthrough",
+      triggeredBy: { kind: "validation", ref: "flow.build.acceptance_smoke" },
+    });
+    const second = await startArtifactRun({
+      workspaceId: "ws_test",
+      flowName: "acceptance-state-test",
+      flowPath: nodePath.join(tmpDir, "FLOW.md"),
+      artifact: {
+        command: process.execPath,
+        args: [scriptPath],
+        cwd: tmpDir,
+        env: {
+          FLOWDOWN_ACCEPTANCE_SMOKE: "1",
+          [FLOWDOWN_ACCEPTANCE_ATTEMPT_ENV]: "attempt-two",
+        },
+      },
+      agentId: "passthrough",
+      triggeredBy: { kind: "validation", ref: "flow.build.acceptance_smoke" },
+    });
+
+    await waitFor(() => getRun(first.id)?.status === "completed");
+    await waitFor(() => getRun(second.id)?.status === "completed");
+
+    const firstStarted = listEvents({ runId: first.id })
+      .find((event) => event.kind === "artifact_started");
+    const secondStarted = listEvents({ runId: second.id })
+      .find((event) => event.kind === "artifact_started");
+    const firstDir = String(firstStarted?.payload.appDataDir);
+    const secondDir = String(secondStarted?.payload.appDataDir);
+    expect(firstDir).toBe(nodePath.join(
+      process.env.FLOWDOWN_APP_DATA_ROOT!,
+      "ws_test",
+      "acceptance-state-test",
+      ".acceptance",
+      "attempt-one",
+    ));
+    expect(secondDir).toBe(nodePath.join(
+      process.env.FLOWDOWN_APP_DATA_ROOT!,
+      "ws_test",
+      "acceptance-state-test",
+      ".acceptance",
+      "attempt-two",
+    ));
+    expect(firstDir).not.toBe(secondDir);
+    expect(firstDir).not.toBe(nodePath.join(
+      process.env.FLOWDOWN_APP_DATA_ROOT!,
+      "ws_test",
+      "acceptance-state-test",
+    ));
+
+    cleanupFlowdownAcceptanceAppData({
+      workspaceId: "ws_test",
+      flowName: "acceptance-state-test",
+      acceptanceAttemptId: "attempt-one",
+    });
+    expect(nodeFs.existsSync(firstDir)).toBe(false);
   });
 
   // TODO: same v4 compilation-notes.md requirement as the build test above.

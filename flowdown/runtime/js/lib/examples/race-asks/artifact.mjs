@@ -49,8 +49,8 @@ import { fireRaceAndSuspend, resolveRaceWinner } from "flowdown-runtime/race";
 export const defaultConfig = {
   logLevel: "info",
   skills: [],
-  reasoningAgentId: "main",      // classifies + extracts (needs tools)
-  triageAgentId: "main",         // the auto-triage racer
+  reasoningAgentId: "",
+  triageAgentId: "",             // empty selects passthrough; name an agent only when its context is required
   operatorTarget: { kind: "operator" },
   noActionNote: 'A non-incident message arrived from {reporter}: "{text}". No action taken.',
   triagePromptTemplate: "Triage this incident reported by {reporter}:\n\n{summary}\n\nReturn a severity and the first action to take.",
@@ -141,7 +141,11 @@ async function handleInbound(rt, config, store, debug) {
   await rt.log("info", "inbound_received", { channel: inbound.channel, sender: inbound.senderId });
 
   // FIRST move is interpretation, NOT a regex / payload-shape branch.
-  const router = new AgentConversation(rt, { id: "router", agentId: config.reasoningAgentId, skills: config.skills });
+  const router = new AgentConversation(rt, {
+    id: "router",
+    ...(config.reasoningAgentId ? { agentId: config.reasoningAgentId } : {}),
+    skills: config.skills,
+  });
   await rt.log("info", "routing_inbound", { agent: config.reasoningAgentId });
   const route = await router.ask(
     "route",

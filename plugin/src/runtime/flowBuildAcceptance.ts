@@ -12,6 +12,8 @@ export interface AcceptanceSmokeCase {
   inputSource: AcceptanceInputSource;
   trigger: Record<string, unknown> | null;
   tape: unknown[] | null;
+  /** Exact successful business outcome required from this case. */
+  expectedResultCode?: string | null;
   /** Modern smokeRuns must never reach a provider without an exact case-local fixture. */
   agentFixturesRequired?: true;
 }
@@ -50,6 +52,7 @@ export interface AcceptanceSmokeRunEvidence extends AcceptanceSmokeRunResult {
   caseIndex: number;
   caseName: string;
   inputSource: AcceptanceInputSource;
+  expectedResultCode?: string | null;
 }
 
 export interface AcceptanceSmokeResult {
@@ -105,9 +108,17 @@ export function resolveAcceptanceSmokeCases(
       if (Object.hasOwn(value, "trigger") && !isPlainObject(value.trigger)) {
         throw new Error(`Flowdown build acceptance failed: smokeRuns[${index}].trigger must be an object.`);
       }
+      if (Object.hasOwn(value, "expectedResult") && !isPlainObject(value.expectedResult)) {
+        throw new Error(`Flowdown build acceptance failed: smokeRuns[${index}].expectedResult must be an object.`);
+      }
       const tape = Array.isArray(value.tape) ? value.tape : [];
       const trigger = isPlainObject(value.trigger) ? value.trigger : null;
       const caseInput = isPlainObject(value.input) ? value.input : null;
+      const expectedResult = isPlainObject(value.expectedResult) ? value.expectedResult : null;
+      const expectedResultCode = typeof expectedResult?.code === "string"
+        && expectedResult.code.trim()
+        ? expectedResult.code.trim()
+        : null;
       return buildSmokeCase({
         index,
         name: typeof value.name === "string" && value.name.trim()
@@ -118,6 +129,7 @@ export function resolveAcceptanceSmokeCases(
         trigger,
         tape,
         subscriptions,
+        expectedResultCode,
         agentFixturesRequired: true,
       });
     });
@@ -132,6 +144,7 @@ export function resolveAcceptanceSmokeCases(
       trigger: null,
       tape: params.smokeTape as unknown[],
       subscriptions,
+      expectedResultCode: null,
       agentFixturesRequired: false,
     })];
   }
@@ -284,6 +297,7 @@ function buildSmokeCase(params: {
   trigger: Record<string, unknown> | null;
   tape: unknown[];
   subscriptions: Record<string, unknown>[];
+  expectedResultCode: string | null;
   agentFixturesRequired: boolean;
 }): AcceptanceSmokeCase {
   const tapeTriggers = params.tape.filter(isTriggerTapeEntry);
@@ -342,6 +356,9 @@ function buildSmokeCase(params: {
     inputSource,
     trigger: params.trigger,
     tape: params.tape,
+    ...(params.expectedResultCode
+      ? { expectedResultCode: params.expectedResultCode }
+      : {}),
     ...(params.agentFixturesRequired ? { agentFixturesRequired: true as const } : {}),
   };
 }

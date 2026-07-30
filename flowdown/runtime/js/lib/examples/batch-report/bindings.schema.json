@@ -5,7 +5,7 @@
   "properties": {
     "logLevel": { "type": "string", "enum": ["debug", "info", "warn", "error"], "default": "info", "description": "Verbosity. Crank to debug for a noisy run without recompiling." },
     "skills": { "type": "array", "items": { "type": "string" }, "default": [], "description": "Skill names threaded into every LLM call." },
-    "reasoningAgentId": { "type": "string", "default": "main", "description": "Agent that classifies each ticket. Needs tools, so 'main' not 'passthrough'." },
+    "reasoningAgentId": { "type": "string", "default": "", "description": "Optional named reasoning agent. Leave empty for passthrough; set one only when its tools, workspace or memory are required." },
     "operatorUrgency": { "type": "string", "enum": ["low", "normal", "high"], "default": "normal", "description": "Urgency of the digest notification." },
     "ticketsBaseUrl": { "type": "string", "default": "https://tickets.example.com/api", "description": "Support tickets API base URL." },
     "ticketsBinding": { "type": "string", "default": "tickets", "description": "Approved broker binding name. Authentication is injected by the broker." },

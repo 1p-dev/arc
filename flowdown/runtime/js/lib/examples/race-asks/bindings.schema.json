@@ -5,8 +5,8 @@
   "properties": {
     "logLevel": { "type": "string", "enum": ["debug", "info", "warn", "error"], "default": "info", "description": "Verbosity. Crank to debug for a noisy run without recompiling." },
     "skills": { "type": "array", "items": { "type": "string" }, "default": [], "description": "Skill names threaded into every LLM call and both racers." },
-    "reasoningAgentId": { "type": "string", "default": "main", "description": "Agent that classifies + extracts the incident. Needs tools, so 'main' not 'passthrough'." },
-    "triageAgentId": { "type": "string", "default": "main", "description": "The auto-triage racer — the agent that competes against the on-call human." },
+    "reasoningAgentId": { "type": "string", "default": "", "description": "Optional named reasoning agent. Leave empty for passthrough; set one only when its tools, workspace or memory are required." },
+    "triageAgentId": { "type": "string", "default": "", "description": "Optional named auto-triage racer. Leave empty for passthrough; set one only when its tools, workspace or memory are required." },
     "operatorTarget": { "type": "object", "default": { "kind": "operator" }, "description": "AskHumanTarget for the on-call human racer (e.g. {kind:'operator'} or {kind:'contact', id:'contact_alice'})." },
     "noActionNote": { "type": "string", "description": "FYI sent to the operator for non-incident messages. {reporter} {text}." },
     "triagePromptTemplate": { "type": "string", "description": "Prompt asked of BOTH racers (they answer the same schema). {reporter} {summary}." },

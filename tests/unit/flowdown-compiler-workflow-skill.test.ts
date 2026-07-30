@@ -118,4 +118,39 @@ describe("Flowdown compiler workflow skills", () => {
       },
     });
   });
+
+  it("defaults reference reasoning to passthrough while retaining named-agent opt-in", () => {
+    const examples = [
+      "approval-request",
+      "batch-report",
+      "cli-inspect",
+      "message-triage",
+      "race-asks",
+      "sub-flow-compose",
+      "webhook-triggered",
+    ];
+
+    for (const name of examples) {
+      const bindings = JSON.parse(
+        readSkill(`flowdown/runtime/js/lib/examples/${name}/bindings.json`),
+      );
+      const schema = JSON.parse(
+        readSkill(`flowdown/runtime/js/lib/examples/${name}/bindings.schema.json`),
+      );
+      expect(bindings.reasoningAgentId).toBe("");
+      expect(schema.properties.reasoningAgentId.default).toBe("");
+    }
+
+    for (const name of examples.filter((name) => name !== "message-triage")) {
+      const smokeBindings = JSON.parse(
+        readSkill(`flowdown/runtime/js/lib/examples/${name}/bindings.smoke.json`),
+      );
+      expect(smokeBindings.reasoningAgentId).toBe("");
+    }
+
+    const raceBindings = JSON.parse(
+      readSkill("flowdown/runtime/js/lib/examples/race-asks/bindings.json"),
+    );
+    expect(raceBindings.triageAgentId).toBe("");
+  });
 });

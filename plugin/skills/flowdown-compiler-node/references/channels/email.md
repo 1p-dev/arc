@@ -111,6 +111,7 @@ Each material branch gets a separate modern `smokeRuns[]` case. Its sender must 
 ```json
 {
   "name": "support-question",
+  "expectedResult": { "code": "handled_support_question" },
   "trigger": {
     "payload": {
       "message": {

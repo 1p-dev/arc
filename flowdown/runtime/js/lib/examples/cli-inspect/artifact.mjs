@@ -50,7 +50,7 @@ import { runTool } from "./cli.mjs";
 export const defaultConfig = {
   logLevel: "info",
   skills: [],
-  reasoningAgentId: "main",
+  reasoningAgentId: "",
   operatorUrgency: "normal",
   allowedTools: {
     disk_usage: { bin: "df", args: ["-h"], label: "disk usage on the build box" },
@@ -148,7 +148,11 @@ async function handleInbound(rt, config, store, debug) {
   // FIRST move is interpretation, NOT a regex / payload-shape branch. The
   // router picks WHICH allowlisted tool the operator wants (or "none"). The
   // operator's text is the prompt; it is never turned into a command.
-  const router = new AgentConversation(rt, { id: "router", agentId: config.reasoningAgentId, skills: config.skills });
+  const router = new AgentConversation(rt, {
+    id: "router",
+    ...(config.reasoningAgentId ? { agentId: config.reasoningAgentId } : {}),
+    skills: config.skills,
+  });
   await rt.log("info", "routing_inbound", { agent: config.reasoningAgentId, choices: toolNames });
   const route = await router.ask(
     "route",
@@ -215,7 +219,11 @@ async function handleInbound(rt, config, store, debug) {
   // SECOND LLM use: funnel the captured output to the interpreter. The
   // prompt carries the tool LABEL + captured output — not the operator text.
   await rt.log("info", "interpreting_output", { ref: job.ref, agent: config.reasoningAgentId });
-  const interpreter = new AgentConversation(rt, { id: "interpreter", agentId: config.reasoningAgentId, skills: config.skills });
+  const interpreter = new AgentConversation(rt, {
+    id: "interpreter",
+    ...(config.reasoningAgentId ? { agentId: config.reasoningAgentId } : {}),
+    skills: config.skills,
+  });
   const interpreted = await interpreter.ask(
     "interpret",
     buildInterpretPrompt(resolved.label, captured),

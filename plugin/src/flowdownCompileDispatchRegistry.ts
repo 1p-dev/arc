@@ -89,6 +89,7 @@ const REQUIRED_PLAN_SECTIONS = [
   "4. Acceptance cases",
   "5. Build constraints",
 ] as const;
+const MAX_COMPILE_CONTEXT_BYTES = 8 * 1024;
 
 export function verifyFlowdownCompileContext(
   job: Job,
@@ -105,6 +106,13 @@ export function verifyFlowdownCompileContext(
     plan = fs.readFileSync(planPath, "utf8");
   } catch {
     return { ok: false, reason: "The complex-flow planner has not persisted the canonical plan.md compile context." };
+  }
+  if (Buffer.byteLength(plan, "utf8") > MAX_COMPILE_CONTEXT_BYTES) {
+    return {
+      ok: false,
+      reason:
+        "The compact plan.md exceeds 8 KiB. Keep only non-default decisions, resolved dependencies, obligations and acceptance cases; the compiler reads FLOW.md and the selected reference directly.",
+    };
   }
 
   let lastSectionOffset = -1;

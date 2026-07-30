@@ -43,7 +43,7 @@ import { fetchDailyTickets } from "./tickets-api.mjs";
 export const defaultConfig = {
   logLevel: "info",
   skills: [],
-  reasoningAgentId: "main",
+  reasoningAgentId: "",
   operatorUrgency: "normal",
   ticketsBaseUrl: "https://tickets.example.com/api",
   ticketsBinding: "tickets",
@@ -125,7 +125,11 @@ async function handleTrigger(rt, config, store, debug) {
 
   // Build the Pipeline. One AgentConversation classifier, reused across
   // items; each item gets a distinct step name so its LLM call is isolated.
-  const classifier = new AgentConversation(rt, { id: "classifier", agentId: config.reasoningAgentId, skills: config.skills });
+  const classifier = new AgentConversation(rt, {
+    id: "classifier",
+    ...(config.reasoningAgentId ? { agentId: config.reasoningAgentId } : {}),
+    skills: config.skills,
+  });
 
   const pipeline = new Pipeline(rt, {
     continueOnError: config.continueOnError,

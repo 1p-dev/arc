@@ -39,15 +39,72 @@ export interface FlowdownReferencePaths {
   runtimeRoot: string;
   referenceCataloguePath: string;
   examplesPath: string;
+  recommendedExampleName: string | null;
+  recommendedExamplePath: string | null;
 }
 
-export function resolveFlowdownReferencePaths(): FlowdownReferencePaths | null {
+export function resolveFlowdownReferencePaths(flow?: ParsedFlow): FlowdownReferencePaths | null {
   const runtimeRoot = resolveFlowdownRuntimeJsDir();
   if (!runtimeRoot) return null;
   const referenceCataloguePath = nodePath.join(runtimeRoot, "lib", "CATALOGUE.md");
   const examplesPath = nodePath.join(runtimeRoot, "lib", "examples");
   if (!nodeFs.existsSync(referenceCataloguePath) || !nodeFs.existsSync(examplesPath)) return null;
-  return { runtimeRoot, referenceCataloguePath, examplesPath };
+  const recommendedExampleName = flow
+    ? selectFlowdownReferenceExample(flow)
+    : null;
+  const candidate = recommendedExampleName
+    ? nodePath.join(examplesPath, recommendedExampleName)
+    : null;
+  const recommendedExamplePath = candidate && nodeFs.existsSync(candidate)
+    ? candidate
+    : null;
+  return {
+    runtimeRoot,
+    referenceCataloguePath,
+    examplesPath,
+    recommendedExampleName: recommendedExamplePath ? recommendedExampleName : null,
+    recommendedExamplePath,
+  };
+}
+
+function selectFlowdownReferenceExample(flow: ParsedFlow): string {
+  const source = [
+    flow.trigger,
+    flow.descriptionLong,
+    ...flow.steps.map((step) => step.body),
+  ].join("\n");
+  if (flow.steps.some((step) => step.keywords.RUN_FLOW.length > 0)) {
+    return "sub-flow-compose";
+  }
+  if (/\b(race|first response|whichever.*first)\b/iu.test(source)) {
+    return "race-asks";
+  }
+  if (
+    flow.triggers.some((trigger) => {
+      const type = trigger.type.toLowerCase();
+      const eventType = typeof trigger.raw.eventType === "string"
+        ? trigger.raw.eventType.toLowerCase()
+        : "";
+      return type === "webhook" || eventType === "webhook.fired";
+    })
+  ) {
+    return "webhook-triggered";
+  }
+  if (
+    flow.triggers.some((trigger) => {
+      const eventType = typeof trigger.raw.eventType === "string"
+        ? trigger.raw.eventType.toLowerCase()
+        : "";
+      return eventType === "channel.message";
+    })
+    || /\b(email|message|inbox|notification)\b/iu.test(flow.trigger)
+  ) {
+    return "message-triage";
+  }
+  if (flow.steps.some((step) => step.keywords.ASK_OPERATOR.length > 0)) {
+    return "approval-request";
+  }
+  return "batch-report";
 }
 
 function addCompileContext(
@@ -125,7 +182,7 @@ function addCompileContext(
   }
   return {
     ...report,
-    references: resolveFlowdownReferencePaths(),
+    references: resolveFlowdownReferencePaths(flow),
     operatorPreflight,
     capabilityReportDigest,
     externalIngress: ingressProfile.external,

@@ -50,7 +50,7 @@ function recordTestObservation(entry) {
  * @param opts.human.goal         prompt for the human ask
  * @param opts.human.subject      email subject for the human ask (optional)
  * @param opts.human.timeoutMs    hard timeout for the human ask
- * @param opts.agent.agentId      agent id for the agent racer
+ * @param opts.agent.agentId      optional named agent; omit for passthrough
  * @param opts.agent.conversationId stable conversation id for the agent racer
  * @param opts.agent.prompt       prompt for the agent ask
  * @param opts.agent.timeoutMs    hard timeout for the agent ask

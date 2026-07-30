@@ -1,7 +1,7 @@
 {
   "logLevel": "info",
   "skills": [],
-  "reasoningAgentId": "main",
+  "reasoningAgentId": "",
   "operatorUrgency": "normal",
   "ticketsBaseUrl": "https://tickets.example.com/api",
   "ticketsBinding": "tickets",

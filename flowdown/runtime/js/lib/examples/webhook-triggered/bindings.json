@@ -1,7 +1,7 @@
 {
   "logLevel": "info",
   "skills": [],
-  "reasoningAgentId": "main",
+  "reasoningAgentId": "",
   "operatorUrgency": "normal",
   "webhookName": "form-events",
   "eventIdPaths": ["event_id", "id", "data.id"],

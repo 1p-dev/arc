@@ -35,9 +35,6 @@ export function classifyFlowdownCompileComplexity(
     signals.push("durable_operator_interaction");
   }
   if (steps.some((step) => step.keywords.RUN_FLOW.length > 0)) signals.push("subflow");
-  if (steps.filter((step) => step.keywords.ON_ERROR.length > 0).length > 1) {
-    signals.push("independently_failing_branches");
-  }
 
   const source = [
     flow.trigger,
@@ -74,14 +71,7 @@ export function classifyFlowdownCompileComplexity(
     signals.push("multiple_or_cross_provider");
   }
 
-  if (
-    flow.triggers.some((trigger) => {
-      const type = trigger.type.toLowerCase();
-      const eventType = stringForComplexity(trigger.raw.eventType)?.toLowerCase();
-      return type === "webhook" || eventType === "webhook.fired";
-    })
-    || /\bpersistent webhook\b/iu.test(source)
-  ) {
+  if (/\bpersistent webhook\b|\bwebhook\b.{0,40}\b(register|revoke|rotate|lifecycle|ownership)\b/iu.test(source)) {
     signals.push("persistent_webhook_lifecycle");
   }
 
@@ -89,7 +79,6 @@ export function classifyFlowdownCompileComplexity(
     .map((line) => line.text)
     .filter((line) =>
       /\b(send|post|publish|create|update|delete|remove|write|charge|refund|register|enable|disable|invite|book|cancel)\b/iu.test(line));
-  if (externalMutationLines.length > 1) signals.push("multiple_irreversible_effects");
   if (
     externalMutationLines.length > 0
     && /\b(compensat(?:e|ion)|roll\s*back|undo|strict ordering|only after)\b/iu.test(source)

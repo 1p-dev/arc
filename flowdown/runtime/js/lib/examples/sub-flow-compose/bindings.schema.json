@@ -5,7 +5,7 @@
   "properties": {
     "logLevel": { "type": "string", "enum": ["debug", "info", "warn", "error"], "default": "info", "description": "Verbosity. Crank to debug for a noisy run without recompiling." },
     "skills": { "type": "array", "items": { "type": "string" }, "default": [], "description": "Skill names threaded into every LLM call." },
-    "reasoningAgentId": { "type": "string", "default": "main", "description": "Agent that classifies + extracts. Needs tools, so 'main' not 'passthrough'." },
+    "reasoningAgentId": { "type": "string", "default": "", "description": "Optional named reasoning agent. Leave empty for passthrough; set one only when its tools, workspace or memory are required." },
     "operatorUrgency": { "type": "string", "enum": ["low", "normal", "high"], "default": "normal" },
     "childFlowName": { "type": "string", "default": "sub-flow-compose-child", "description": "The child flow this parent calls via askFlow." },
     "childTimeoutMs": { "type": "number", "default": 300000, "description": "How long the child run may take before the askFlow hard-times-out (5 min)." },
