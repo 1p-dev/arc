@@ -53,7 +53,7 @@ status: ready
 ---
 ```
 
-Use exactly these five sections, each as a `###` heading, after the preamble. Keep the whole file below 8 KiB. A simple flow should usually fit on one screen.
+Use exactly these five sections, each as a `###` heading, after the preamble. Keep every section focused on decisions the compiler cannot recover mechanically. A simple flow should usually fit on one screen; a complex flow may be longer only where its structure creates real decisions.
 
 ### 1. Source and intent
 
@@ -122,6 +122,6 @@ Before completing:
 - external-trigger readiness is represented by the typed report, not “provider active” prose;
 - no section contains `TBD`, invented facts, secrets or raw log output;
 - `<basePath>/plan.md` was written once and read back successfully.
-- the file is below 8 KiB and contains no copied skill or runtime documentation.
+- the file is a concise decision hand-off with no copied source, typed reports, skill text or runtime documentation.
 
 Return a short task result: status, reference, number of obligations, number of acceptance cases and any blocker. Do not repeat the plan in the task result.

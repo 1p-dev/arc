@@ -9,7 +9,10 @@ import { parseFlow } from "../../flowdown/lib/parser.js";
 import { closeEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/database.js";
 import { closeDb, getDb, setDbPathForTests } from "../../plugin/src/db.js";
 import { issueFlowdownJobDispatchPermit } from "../../plugin/src/flowdownDispatchPermitRegistry.js";
-import { reserveFlowdownCompileDispatch } from "../../plugin/src/flowdownCompileDispatchRegistry.js";
+import {
+  reserveFlowdownCompileDispatch,
+  verifyFlowdownCompileContext,
+} from "../../plugin/src/flowdownCompileDispatchRegistry.js";
 import {
   classifyFlowdownIngress,
   flowdownIngressContractCoversProfile,
@@ -1654,6 +1657,70 @@ Use the selected wait primitive.
       .toBe(beforeBuilds);
     expect((getDb().prepare("SELECT COUNT(*) AS count FROM flow_trigger_state").get() as { count: number }).count)
       .toBe(beforeTriggers);
+  });
+
+  it("accepts a valid plan above the former normal limit and keeps only an emergency size guard", async () => {
+    const fixture = createSignedFlow({
+      source: `# Flow: preflight-example
+
+## Trigger
+
+Manual run.
+
+## Steps
+
+### Pause
+
+WAIT for one minute.
+ON TIMEOUT: after one minute, STOP.
+`,
+    });
+    const running = await createRunningFlowdownJob(fixture.workflow, "plan-safety-limit");
+    const job = await getJob(running.jobId);
+    const workspace = job?.workspaces[0];
+    if (!job || !workspace?.uri) throw new Error("missing Flowdown job workspace");
+    const planDirectory = join(workspace.uri, workspace.path ?? "");
+    const planPath = join(planDirectory, "plan.md");
+    mkdirSync(planDirectory, { recursive: true });
+
+    const planWith = (detail: string) => `---
+sourceHash: ${fixture.permit.sourceHash}
+status: ready
+---
+
+### 1. Source and intent
+
+Compile the sealed flow.
+
+### 2. Resolved dependencies and ingress
+
+All dependencies are resolved.
+
+### 3. Non-default design and safety decisions
+
+${detail}
+
+### 4. Acceptance cases
+
+Resume after the timer and stop.
+
+### 5. Build constraints
+
+Use the selected wait primitive.
+`;
+
+    const validPlan = planWith("Decision evidence. ".repeat(600));
+    expect(Buffer.byteLength(validPlan, "utf8")).toBeGreaterThan(8 * 1024);
+    writeFileSync(planPath, validPlan, "utf8");
+    expect(verifyFlowdownCompileContext(job, fixture.permit.sourceHash)).toMatchObject({
+      ok: true,
+    });
+
+    writeFileSync(planPath, planWith("Copied context. ".repeat(2_300)), "utf8");
+    expect(verifyFlowdownCompileContext(job, fixture.permit.sourceHash)).toEqual({
+      ok: false,
+      reason: expect.stringContaining("32 KiB safety limit"),
+    });
   });
 
   it("rechecks the source and review before task claim or worker spawn", async () => {

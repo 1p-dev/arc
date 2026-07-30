@@ -89,7 +89,7 @@ const REQUIRED_PLAN_SECTIONS = [
   "4. Acceptance cases",
   "5. Build constraints",
 ] as const;
-const MAX_COMPILE_CONTEXT_BYTES = 8 * 1024;
+const MAX_COMPILE_CONTEXT_SAFETY_BYTES = 32 * 1024;
 
 export function verifyFlowdownCompileContext(
   job: Job,
@@ -107,11 +107,11 @@ export function verifyFlowdownCompileContext(
   } catch {
     return { ok: false, reason: "The complex-flow planner has not persisted the canonical plan.md compile context." };
   }
-  if (Buffer.byteLength(plan, "utf8") > MAX_COMPILE_CONTEXT_BYTES) {
+  if (Buffer.byteLength(plan, "utf8") > MAX_COMPILE_CONTEXT_SAFETY_BYTES) {
     return {
       ok: false,
       reason:
-        "The compact plan.md exceeds 8 KiB. Keep only non-default decisions, resolved dependencies, obligations and acceptance cases; the compiler reads FLOW.md and the selected reference directly.",
+        "The plan.md exceeds the 32 KiB safety limit. Keep it as a concise decision hand-off and reference the sealed source, typed reports and selected example instead of copying them.",
     };
   }
 
