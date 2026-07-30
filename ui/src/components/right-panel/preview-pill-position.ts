@@ -6,27 +6,27 @@ import { useState } from "react";
  * it once and it stays put -- globally per site (one localStorage key shared by
  * both panes and every page), NOT per page/session.
  *
- * Offsets are measured from the top-right of the preview area: `right` = px from
- * the right edge, `top` = px from the top. Only one preview pane is mounted at a
+ * Offsets are measured from the bottom-right of the preview area: `right` = px
+ * from the right edge, `bottom` = px from the bottom. Only one preview pane is mounted at a
  * time, so each reads the saved position on mount; there's no need for live
  * cross-instance sync.
  */
-const KEY = "easy:preview-pill-pos";
+const KEY = "easy:preview-pill-pos:v2";
 
 export interface PillPos {
   right: number;
-  top: number;
+  bottom: number;
 }
 
-export const DEFAULT_PILL_POS: PillPos = { right: 12, top: 8 };
+export const DEFAULT_PILL_POS: PillPos = { right: 12, bottom: 12 };
 
 export function loadPillPos(): PillPos {
   try {
     const raw = localStorage.getItem(KEY);
     if (!raw) return DEFAULT_PILL_POS;
     const parsed = JSON.parse(raw) as Partial<PillPos> | null;
-    if (parsed && typeof parsed.right === "number" && typeof parsed.top === "number") {
-      return { right: parsed.right, top: parsed.top };
+    if (parsed && typeof parsed.right === "number" && typeof parsed.bottom === "number") {
+      return { right: parsed.right, bottom: parsed.bottom };
     }
   } catch {
     /* corrupt/unavailable storage -- fall back to default */

@@ -23,6 +23,7 @@ const browserTabs = vi.fn(async (): Promise<BrowserTab[]> => []);
 const browserNavigate = vi.fn(async () => ({ ok: true }));
 const backendStop = vi.fn(async () => {});
 const notifyHandBack = vi.fn(async () => {});
+const notifyControlRequest = vi.fn(async () => {});
 const onAutomationAttached = vi.fn(async () => {});
 let downloadDir = "";
 const startBackend = vi.fn(
@@ -63,6 +64,7 @@ beforeEach(() => {
     browserNavigate: browserNavigate as never,
     loadConfig: loadConfig as never,
     notifyHandBack: notifyHandBack as never,
+    notifyControlRequest: notifyControlRequest as never,
     startBackend: startBackend as never,
   });
 });
@@ -334,9 +336,15 @@ describe("human browser login", () => {
     const observer = await startBrowserObserve({
       profile: "client-one",
       startUrl: "https://example.test",
+      agentSessionKey: "agent:main:aa:test-project",
     });
 
-    expect(observer).toMatchObject({ active: false, viewOnly: true });
+    expect(observer).toMatchObject({
+      active: false,
+      viewOnly: true,
+      canRequestControl: true,
+      controlRequested: false,
+    });
     expect(observer.url).toContain("mode=observe");
     expect(startBackend).toHaveBeenCalledOnce();
 
@@ -424,12 +432,77 @@ describe("human browser login", () => {
       expect(notifyHandBack).toHaveBeenCalledWith({
         sessionKey: "agent:main:aa:test-project",
         profile: "client-one",
-        idempotencyKey: expect.stringMatching(/^browser-handback:client-one:\d+$/),
+        idempotencyKey: expect.stringMatching(/^browser-handback:client-one:\d+:1$/),
       });
       expect(getBrowserLoginStatus("client-one")).toMatchObject({
         active: false,
         viewOnly: true,
+        canRequestControl: true,
         profile: "client-one",
+      });
+
+      await startBrowserLogin({ profile: "client-one" });
+      const secondResponse = await fetch(`http://127.0.0.1:${gatewayPort}${info.path}hand-back`, {
+        method: "POST",
+      });
+      expect(secondResponse.status).toBe(200);
+      expect(notifyHandBack).toHaveBeenLastCalledWith({
+        sessionKey: "agent:main:aa:test-project",
+        profile: "client-one",
+        idempotencyKey: expect.stringMatching(/^browser-handback:client-one:\d+:2$/),
+      });
+      expect(notifyHandBack).toHaveBeenCalledTimes(2);
+    } finally {
+      await new Promise<void>((resolve) => gateway.close(() => resolve()));
+    }
+  });
+
+  it("asks the originating agent to make an observer interactive", async () => {
+    const info = await startBrowserObserve({
+      profile: "client-one",
+      agentSessionKey: "agent:main:aa:test-project",
+    });
+    const gateway = createServer((req, res) => {
+      if (!handleBrowserLoginHttpRequest(req, res)) {
+        res.statusCode = 404;
+        res.end();
+      }
+    });
+    await new Promise<void>((resolve) => gateway.listen(0, "127.0.0.1", resolve));
+    const gatewayPort = (gateway.address() as AddressInfo).port;
+    const requestUrl =
+      `http://127.0.0.1:${gatewayPort}${info.path.split("?")[0]}` + "request-control";
+    try {
+      const first = await fetch(requestUrl, { method: "POST" });
+      expect(first.status).toBe(200);
+      await expect(first.json()).resolves.toMatchObject({
+        ok: true,
+        requested: true,
+        notified: true,
+      });
+      expect(notifyControlRequest).toHaveBeenCalledWith({
+        sessionKey: "agent:main:aa:test-project",
+        profile: "client-one",
+        idempotencyKey: expect.stringMatching(/^browser-control-request:client-one:\d+:1$/),
+      });
+      expect(getBrowserLoginStatus("client-one")).toMatchObject({
+        viewOnly: true,
+        controlRequested: true,
+      });
+
+      const repeated = await fetch(requestUrl, { method: "POST" });
+      await expect(repeated.json()).resolves.toMatchObject({
+        ok: true,
+        requested: true,
+        notified: false,
+      });
+      expect(notifyControlRequest).toHaveBeenCalledOnce();
+
+      await startBrowserLogin({ profile: "client-one" });
+      expect(getBrowserLoginStatus("client-one")).toMatchObject({
+        active: true,
+        viewOnly: false,
+        controlRequested: false,
       });
     } finally {
       await new Promise<void>((resolve) => gateway.close(() => resolve()));
@@ -451,7 +524,13 @@ describe("human browser login", () => {
       const active = await fetch(statusUrl);
       expect(active.status).toBe(200);
       expect(active.headers.get("access-control-allow-origin")).toBe("*");
-      await expect(active.json()).resolves.toEqual({ active: true, downloads: [] });
+      await expect(active.json()).resolves.toEqual({
+        active: true,
+        viewOnly: false,
+        canRequestControl: false,
+        controlRequested: false,
+        downloads: [],
+      });
 
       const preflight = await fetch(statusUrl, {
         method: "OPTIONS",
@@ -468,7 +547,13 @@ describe("human browser login", () => {
 
       const stopped = await fetch(statusUrl);
       expect(stopped.status).toBe(410);
-      await expect(stopped.json()).resolves.toEqual({ active: false, downloads: [] });
+      await expect(stopped.json()).resolves.toEqual({
+        active: false,
+        viewOnly: false,
+        canRequestControl: false,
+        controlRequested: false,
+        downloads: [],
+      });
     } finally {
       await new Promise<void>((resolve) => gateway.close(() => resolve()));
     }
@@ -639,6 +724,8 @@ describe("human browser login", () => {
       );
       const bridgeSource = await bridge.text();
       expect(bridgeSource).toContain("const ALLOW_INPUT = false");
+      expect(bridgeSource).toContain("cursor: not-allowed !important");
+      expect(bridgeSource).toContain('send("control-cue")');
       expect(bridgeSource).toContain("rfb._requestRemoteResize()");
       expect(bridgeSource).toContain("rfb.viewOnly = false");
       expect(bridgeSource).toContain("rfb.viewOnly = wasViewOnly");

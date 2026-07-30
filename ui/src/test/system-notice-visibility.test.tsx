@@ -1,6 +1,5 @@
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
-
 import { SystemNoticeCard } from "@/components/assistant-ui/thread/cards";
 
 describe("SystemNoticeCard explicit notice visibility", () => {
@@ -34,6 +33,23 @@ describe("SystemNoticeCard explicit notice visibility", () => {
     const card = screen.getByRole("status");
     expect(card).toHaveTextContent("Operator finished the browser step");
     expect(card).toHaveTextContent("client-one");
+  });
+
+  it("renders the browser control request widget", () => {
+    render(
+      <SystemNoticeCard
+        system={{
+          type: "browser-control-request",
+          severity: "info",
+          data: { source: "browser-login", event: "control-request", profile: "client-one" },
+        }}
+        text='The operator requested browser control for profile "client-one".'
+      />,
+    );
+
+    const card = screen.getByRole("status");
+    expect(card).toHaveTextContent("Operator requested browser control");
+    expect(card).not.toHaveTextContent("oc_browser");
   });
 
   it("renders the durable running compaction status", () => {
@@ -74,10 +90,7 @@ describe("SystemNoticeCard explicit notice visibility", () => {
     const text = "Memory pressure is high; reduce concurrent work.";
 
     render(
-      <SystemNoticeCard
-        system={{ type: "resource-pressure", severity: "warn" }}
-        text={text}
-      />,
+      <SystemNoticeCard system={{ type: "resource-pressure", severity: "warn" }} text={text} />,
     );
 
     expect(screen.getByText(text).closest("div.my-2")).not.toBeNull();
@@ -126,10 +139,7 @@ describe("SystemNoticeCard explicit notice visibility", () => {
     },
   ])("renders the explicit $name system-notice widget", ({ data, text }) => {
     render(
-      <SystemNoticeCard
-        system={{ type: "system-notice", severity: "info", data }}
-        text={text}
-      />,
+      <SystemNoticeCard system={{ type: "system-notice", severity: "info", data }} text={text} />,
     );
 
     expect(screen.getByText(text).closest("div.my-2")).not.toBeNull();

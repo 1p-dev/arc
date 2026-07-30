@@ -57,6 +57,9 @@ type BrowserLoginSession = BrowserLoginBackend & {
   profile: string;
   viewOnly: boolean;
   agentSessionKey?: string;
+  controlRequestedAt?: number;
+  controlRequestSequence: number;
+  handBackSequence: number;
   startedAt: number;
   expiresAt: number;
   timer?: ReturnType<typeof setTimeout>;
@@ -65,6 +68,8 @@ type BrowserLoginSession = BrowserLoginBackend & {
 export type BrowserLoginInfo = {
   active: boolean;
   viewOnly: boolean;
+  canRequestControl: boolean;
+  controlRequested: boolean;
   profile: string;
   mode: "local" | "docker";
   downloadDir: string;
@@ -94,6 +99,7 @@ const browserLoginDeps = {
   browserNavigate,
   loadConfig,
   notifyHandBack: notifyBrowserLoginHandBack,
+  notifyControlRequest: notifyBrowserLoginControlRequest,
   startBackend: startBrowserLoginBackend,
 };
 
@@ -271,6 +277,8 @@ function toInfo(session: BrowserLoginSession): BrowserLoginInfo {
   return {
     active: !session.viewOnly,
     viewOnly: session.viewOnly,
+    canRequestControl: session.viewOnly && Boolean(session.agentSessionKey),
+    controlRequested: session.controlRequestedAt !== undefined,
     profile: session.profile,
     mode: session.mode,
     downloadDir: session.downloadDir,
@@ -432,6 +440,8 @@ function createBrowserLoginSession(params: {
     profile: params.profile,
     viewOnly: params.viewOnly,
     ...(params.agentSessionKey?.trim() ? { agentSessionKey: params.agentSessionKey.trim() } : {}),
+    controlRequestSequence: 0,
+    handBackSequence: 0,
     startedAt,
     expiresAt: startedAt,
   };
@@ -444,6 +454,7 @@ export async function startBrowserObserve(params: {
   profile: string;
   startUrl?: string;
   ttlMs?: number;
+  agentSessionKey?: string;
 }): Promise<BrowserLoginInfo> {
   const profileName = normalizeProfileName(params.profile);
   if (findSessionByProfile(profileName)) {
@@ -457,6 +468,9 @@ export async function startBrowserObserve(params: {
       profile,
       startUrl: params.startUrl?.trim() || undefined,
     });
+    if (params.agentSessionKey?.trim()) {
+      existing.agentSessionKey = params.agentSessionKey.trim();
+    }
     scheduleSessionExpiry(
       existing,
       Math.max(60_000, Math.min(params.ttlMs ?? DEFAULT_LOGIN_TTL_MS, 2 * 60 * 60_000)),
@@ -474,13 +488,19 @@ export async function startBrowserObserve(params: {
     throw new Error(`profile "${profileName}" entered a human login session`);
   }
   existing = findObserverSessionByProfile(profileName);
-  if (existing) return toInfo(existing);
+  if (existing) {
+    if (params.agentSessionKey?.trim()) {
+      existing.agentSessionKey = params.agentSessionKey.trim();
+    }
+    return toInfo(existing);
+  }
   const ttlMs = Math.max(60_000, Math.min(params.ttlMs ?? DEFAULT_LOGIN_TTL_MS, 2 * 60 * 60_000));
   const session = createBrowserLoginSession({
     profile: profileName,
     backend,
     viewOnly: true,
     ttlMs,
+    agentSessionKey: params.agentSessionKey,
   });
   observerTokenByProfile.set(profileName, session.token);
   return toInfo(session);
@@ -518,10 +538,9 @@ export async function startBrowserLogin(params: {
   if (observer) {
     observerTokenByProfile.delete(profileName);
     session.viewOnly = false;
+    delete session.controlRequestedAt;
     if (params.agentSessionKey?.trim()) {
       session.agentSessionKey = params.agentSessionKey.trim();
-    } else {
-      delete session.agentSessionKey;
     }
     scheduleSessionExpiry(session, ttlMs);
   }
@@ -549,7 +568,7 @@ export async function finishBrowserLogin(params: {
   if (resumeAutomation) {
     tokenByProfile.delete(profile);
     session.viewOnly = true;
-    delete session.agentSessionKey;
+    delete session.controlRequestedAt;
     observerTokenByProfile.set(profile, session.token);
     scheduleSessionExpiry(session, DEFAULT_LOGIN_TTL_MS);
     await browserLoginDeps.browserStart(undefined, { profile });
@@ -596,13 +615,75 @@ async function notifyBrowserLoginHandBack(params: {
   });
 }
 
+async function notifyBrowserLoginControlRequest(params: {
+  sessionKey: string;
+  profile: string;
+  idempotencyKey: string;
+}): Promise<void> {
+  const runtime = createPluginRuntime({ allowGatewaySessionInputBinding: true });
+  await runtime.sessionInput.deliver({
+    sessionKey: params.sessionKey,
+    idempotencyKey: params.idempotencyKey,
+    steerMode: "interrupt",
+    input: {
+      kind: "system",
+      type: "browser-control-request",
+      text: `The operator requested mouse and keyboard control of the visible managed browser profile "${params.profile}". Call oc_browser with action "start_login" for that same profile now. The existing preview will become interactive automatically. Do not automate browser input again until the operator hands it back.`,
+      data: {
+        source: "browser-login",
+        event: "control-request",
+        profile: params.profile,
+      },
+    },
+  });
+}
+
+async function requestBrowserLoginControl(session: BrowserLoginSession): Promise<{
+  ok: true;
+  profile: string;
+  requested: boolean;
+  notified: boolean;
+}> {
+  if (!session.viewOnly) {
+    return { ok: true, profile: session.profile, requested: false, notified: false };
+  }
+  const agentSessionKey = session.agentSessionKey;
+  if (!agentSessionKey) {
+    throw new Error("This browser preview is not linked to an active agent session");
+  }
+  if (session.controlRequestedAt !== undefined) {
+    return { ok: true, profile: session.profile, requested: true, notified: false };
+  }
+  session.controlRequestSequence += 1;
+  session.controlRequestedAt = Date.now();
+  const idempotencyKey =
+    `browser-control-request:${session.profile}:${session.startedAt}:` +
+    `${session.controlRequestSequence}`;
+  try {
+    await browserLoginDeps.notifyControlRequest({
+      sessionKey: agentSessionKey,
+      profile: session.profile,
+      idempotencyKey,
+    });
+  } catch (error) {
+    delete session.controlRequestedAt;
+    throw error;
+  }
+  return { ok: true, profile: session.profile, requested: true, notified: true };
+}
+
 async function handBackBrowserLogin(session: BrowserLoginSession): Promise<{
   ok: true;
   profile: string;
   resumed: boolean;
   notified: boolean;
 }> {
-  const idempotencyKey = `browser-handback:${session.profile}:${session.startedAt}`;
+  if (session.viewOnly) {
+    return { ok: true, profile: session.profile, resumed: false, notified: false };
+  }
+  session.handBackSequence += 1;
+  const idempotencyKey =
+    `browser-handback:${session.profile}:${session.startedAt}:` + `${session.handBackSequence}`;
   const agentSessionKey = session.agentSessionKey;
   const result = await finishBrowserLogin({
     profile: session.profile,
@@ -644,10 +725,23 @@ export function handleBrowserLoginHttpRequest(req: IncomingMessage, res: ServerR
     }
     const active = Boolean(parsed.session && getVisualBrowserBackend(parsed.session.profile));
     const downloads = active && parsed.session ? listBrowserLoginDownloads(parsed.session) : [];
+    const viewOnly = parsed.session?.viewOnly ?? true;
+    const canRequestControl = active && viewOnly && Boolean(parsed.session?.agentSessionKey);
+    const controlRequested = active && parsed.session?.controlRequestedAt !== undefined;
     res.statusCode = active ? 200 : 410;
     res.setHeader("Cache-Control", "no-store");
     res.setHeader("Content-Type", "application/json");
-    res.end(req.method === "HEAD" ? undefined : JSON.stringify({ active, downloads }));
+    res.end(
+      req.method === "HEAD"
+        ? undefined
+        : JSON.stringify({
+            active,
+            viewOnly,
+            canRequestControl,
+            controlRequested,
+            downloads,
+          }),
+    );
     return true;
   }
   if (!parsed.session) {
@@ -699,6 +793,33 @@ export function handleBrowserLoginHttpRequest(req: IncomingMessage, res: ServerR
       },
       (error) => {
         res.statusCode = 502;
+        res.end(
+          JSON.stringify({
+            ok: false,
+            error: error instanceof Error ? error.message : String(error),
+          }),
+        );
+      },
+    );
+    return true;
+  }
+  if (parsed.suffix === "/request-control") {
+    if (handleBrowserLoginCapabilityCors(req, res, "POST")) return true;
+    if (req.method !== "POST") {
+      res.statusCode = 405;
+      res.setHeader("Allow", "POST, OPTIONS");
+      res.end("Method Not Allowed");
+      return true;
+    }
+    res.setHeader("Cache-Control", "no-store");
+    res.setHeader("Content-Type", "application/json");
+    void requestBrowserLoginControl(parsed.session).then(
+      (result) => {
+        res.statusCode = 200;
+        res.end(JSON.stringify(result));
+      },
+      (error) => {
+        res.statusCode = 409;
         res.end(
           JSON.stringify({
             ok: false,
@@ -1473,6 +1594,7 @@ export const __testing = {
       browserNavigate: typeof browserNavigate;
       loadConfig: typeof loadConfig;
       notifyHandBack: typeof notifyBrowserLoginHandBack;
+      notifyControlRequest: typeof notifyBrowserLoginControlRequest;
       startBackend: typeof startBrowserLoginBackend;
     }> | null,
   ) {
@@ -1482,6 +1604,8 @@ export const __testing = {
     browserLoginDeps.browserNavigate = overrides?.browserNavigate ?? browserNavigate;
     browserLoginDeps.loadConfig = overrides?.loadConfig ?? loadConfig;
     browserLoginDeps.notifyHandBack = overrides?.notifyHandBack ?? notifyBrowserLoginHandBack;
+    browserLoginDeps.notifyControlRequest =
+      overrides?.notifyControlRequest ?? notifyBrowserLoginControlRequest;
     browserLoginDeps.startBackend = overrides?.startBackend ?? startBrowserLoginBackend;
   },
   reset: stopAllBrowserLoginSessions,

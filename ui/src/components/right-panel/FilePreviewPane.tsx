@@ -1,9 +1,23 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Copy, Download, GripVertical, Loader2, Maximize2, Minimize2, MoreVertical, Pencil, Scissors, Trash2, X, RefreshCw } from "lucide-react";
+import {
+  Copy,
+  Download,
+  GripVertical,
+  Loader2,
+  Maximize2,
+  Minimize2,
+  MoreVertical,
+  Pencil,
+  Scissors,
+  Trash2,
+  X,
+  RefreshCw,
+} from "lucide-react";
 import mime from "mime";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
-import FileViewer from "@/components/workspace/FileViewer";
 import { RowActionsDropdown, type RowAction } from "@/components/RowActionsMenu";
+import FileViewer from "@/components/workspace/FileViewer";
+import { dirnameOf } from "@/components/workspace/resolveMarkdownLink";
 import { useClipboard } from "@/contexts/ClipboardContext";
 import { useGateway } from "@/gateway/hooks";
 import { useJobsApi, type WorkspaceDirEntry } from "@/gateway/jobsApi";
@@ -11,26 +25,36 @@ import { useOrchestrationEvents } from "@/gateway/useOrchestrationEvents";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { isPowerPointMime } from "@/lib/file-mime";
 import { usePillPosition, savePillPos } from "./preview-pill-position";
-import { useRightPanel, type PreviewMode, type PreviewTarget } from "./RightPanelContext";
 import { buildPreviewRefreshUrl, shouldReloadFilePreview } from "./preview-utils";
-import { dirnameOf } from "@/components/workspace/resolveMarkdownLink";
+import { useRightPanel, type PreviewMode, type PreviewTarget } from "./RightPanelContext";
 
 // ---------------------------------------------------------------------------
 // MIME helpers (same logic as WorkspaceFileModal)
 // ---------------------------------------------------------------------------
 
 const CODE_EXT_OVERRIDES: Record<string, string> = {
-  js: "application/javascript", mjs: "application/javascript", cjs: "application/javascript",
+  js: "application/javascript",
+  mjs: "application/javascript",
+  cjs: "application/javascript",
   jsx: "application/javascript",
-  ts: "text/x-typescript", tsx: "text/x-typescript",
+  ts: "text/x-typescript",
+  tsx: "text/x-typescript",
   jsonc: "application/json",
-  yml: "application/yaml", yaml: "application/yaml",
+  yml: "application/yaml",
+  yaml: "application/yaml",
   py: "text/x-python",
-  rs: "text/x-rustsrc", go: "text/x-go", rb: "text/x-ruby",
-  cs: "text/x-csharp", kt: "text/x-kotlin", swift: "text/x-swift",
-  vue: "text/x-vue", svelte: "text/x-svelte",
-  sh: "text/x-shellscript", bash: "text/x-shellscript",
-  toml: "text/x-toml", env: "text/x-dotenv",
+  rs: "text/x-rustsrc",
+  go: "text/x-go",
+  rb: "text/x-ruby",
+  cs: "text/x-csharp",
+  kt: "text/x-kotlin",
+  swift: "text/x-swift",
+  vue: "text/x-vue",
+  svelte: "text/x-svelte",
+  sh: "text/x-shellscript",
+  bash: "text/x-shellscript",
+  toml: "text/x-toml",
+  env: "text/x-dotenv",
 };
 
 function inferMimeType(fileName: string): string {
@@ -73,11 +97,11 @@ function decodeBase64ToBytes(base64: string): Uint8Array<ArrayBuffer> {
 
 function decodeText(base64: string): string {
   const bytes = decodeBase64ToBytes(base64);
-  if (bytes.length >= 2 && bytes[0] === 0xFF && bytes[1] === 0xFE)
+  if (bytes.length >= 2 && bytes[0] === 0xff && bytes[1] === 0xfe)
     return new TextDecoder("utf-16le").decode(bytes);
-  if (bytes.length >= 2 && bytes[0] === 0xFE && bytes[1] === 0xFF)
+  if (bytes.length >= 2 && bytes[0] === 0xfe && bytes[1] === 0xff)
     return new TextDecoder("utf-16be").decode(bytes);
-  if (bytes.length >= 3 && bytes[0] === 0xEF && bytes[1] === 0xBB && bytes[2] === 0xBF)
+  if (bytes.length >= 3 && bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf)
     return new TextDecoder("utf-8").decode(bytes.slice(3));
   return new TextDecoder().decode(bytes);
 }
@@ -144,18 +168,24 @@ export default function FilePreviewPane({
   // via a signed URL. See resolveMarkdownLink.ts.
   const baseDir = useMemo(() => dirnameOf(target.path), [target.path]);
 
-  const handleOpenPath = useCallback((path: string) => {
-    openPreview({ workspaceId: target.workspaceId, path }, mode);
-  }, [openPreview, target.workspaceId, mode]);
+  const handleOpenPath = useCallback(
+    (path: string) => {
+      openPreview({ workspaceId: target.workspaceId, path }, mode);
+    },
+    [openPreview, target.workspaceId, mode],
+  );
 
-  const resolveAssetUrl = useCallback(async (assetPath: string) => {
-    const base = gateway.httpBaseUrl;
-    if (!base || !gateway.token) throw new Error("Gateway unavailable");
-    const u = new URL("/__jobs__/workspace-file", base);
-    u.searchParams.set("workspaceId", target.workspaceId);
-    u.searchParams.set("path", assetPath);
-    return gateway.signedUrl(u.toString());
-  }, [gateway, target.workspaceId]);
+  const resolveAssetUrl = useCallback(
+    async (assetPath: string) => {
+      const base = gateway.httpBaseUrl;
+      if (!base || !gateway.token) throw new Error("Gateway unavailable");
+      const u = new URL("/__jobs__/workspace-file", base);
+      u.searchParams.set("workspaceId", target.workspaceId);
+      u.searchParams.set("path", assetPath);
+      return gateway.signedUrl(u.toString());
+    },
+    [gateway, target.workspaceId],
+  );
 
   const mdLinkResolver = useMemo(
     () => ({ baseDir, onOpenPath: handleOpenPath, resolveAssetUrl }),
@@ -184,8 +214,18 @@ export default function FilePreviewPane({
         setLoading(false);
       }
     });
-    return () => { cancelled = true; };
-  }, [target.workspaceId, target.path, gateway, useDirectStream, usePowerPointPreview, inferredMime, revision]);
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    target.workspaceId,
+    target.path,
+    gateway,
+    useDirectStream,
+    usePowerPointPreview,
+    inferredMime,
+    revision,
+  ]);
 
   // Fetch file content for text-based types
   useEffect(() => {
@@ -196,7 +236,8 @@ export default function FilePreviewPane({
     setError(null);
     setMimeType(inferredMime);
 
-    api.downloadNamedWorkspaceFile(target.workspaceId, target.path)
+    api
+      .downloadNamedWorkspaceFile(target.workspaceId, target.path)
       .then((result) => {
         if (loadIdRef.current !== id) return;
         const serverMime = result.mimeType || "application/octet-stream";
@@ -218,7 +259,9 @@ export default function FilePreviewPane({
   }, [target.workspaceId, target.path, api, useDirectStream, inferredMime, revision]);
 
   // Reset loaded state when target changes
-  useEffect(() => { hasLoadedOnce.current = false; }, [target.workspaceId, target.path]);
+  useEffect(() => {
+    hasLoadedOnce.current = false;
+  }, [target.workspaceId, target.path]);
 
   useEffect(() => {
     if (refreshNonce === seenRefreshNonceRef.current) return;
@@ -228,12 +271,15 @@ export default function FilePreviewPane({
   }, [refreshNonce]);
 
   // Live reload: listen for workspace file change events (debounced)
-  const handleEvent = useCallback((event: { type: string; workspaceId?: string; payload?: Record<string, unknown> }) => {
-    if (event.type !== "workspace.files.updated") return;
-    if (event.workspaceId !== target.workspaceId) return;
-    if (!shouldReloadFilePreview(event.payload, target.path)) return;
-    bumpRevision();
-  }, [target.workspaceId, target.path, bumpRevision]);
+  const handleEvent = useCallback(
+    (event: { type: string; workspaceId?: string; payload?: Record<string, unknown> }) => {
+      if (event.type !== "workspace.files.updated") return;
+      if (event.workspaceId !== target.workspaceId) return;
+      if (!shouldReloadFilePreview(event.payload, target.path)) return;
+      bumpRevision();
+    },
+    [target.workspaceId, target.path, bumpRevision],
+  );
 
   useOrchestrationEvents(handleEvent);
 
@@ -252,12 +298,15 @@ export default function FilePreviewPane({
   const { setClipboard } = useClipboard();
   const [downloading, setDownloading] = useState(false);
 
-  const clipboardEntry = useCallback((): WorkspaceDirEntry => ({
-    name: fileName,
-    path: target.path,
-    kind: "file",
-    modifiedAt: new Date().toISOString(),
-  }), [fileName, target.path]);
+  const clipboardEntry = useCallback(
+    (): WorkspaceDirEntry => ({
+      name: fileName,
+      path: target.path,
+      kind: "file",
+      modifiedAt: new Date().toISOString(),
+    }),
+    [fileName, target.path],
+  );
 
   const handleDownload = useCallback(async () => {
     // Direct-stream types (video/audio/image/PDF) can be arbitrarily large --
@@ -329,12 +378,20 @@ export default function FilePreviewPane({
   // Unlike the explorer, no row picks up cut/copy styling here -- a toast is
   // the only feedback, so both actions get one.
   const handleCut = useCallback(() => {
-    setClipboard({ entries: [clipboardEntry()], sourceWorkspaceId: target.workspaceId, mode: "cut" });
+    setClipboard({
+      entries: [clipboardEntry()],
+      sourceWorkspaceId: target.workspaceId,
+      mode: "cut",
+    });
     toast.success(`Cut "${fileName}"`);
   }, [setClipboard, clipboardEntry, target.workspaceId, fileName]);
 
   const handleCopy = useCallback(() => {
-    setClipboard({ entries: [clipboardEntry()], sourceWorkspaceId: target.workspaceId, mode: "copy" });
+    setClipboard({
+      entries: [clipboardEntry()],
+      sourceWorkspaceId: target.workspaceId,
+      mode: "copy",
+    });
     toast.success(`Copied "${fileName}"`);
   }, [setClipboard, clipboardEntry, target.workspaceId, fileName]);
 
@@ -344,47 +401,100 @@ export default function FilePreviewPane({
       label: downloading ? "Downloading..." : "Download",
       icon: Download,
       disabled: downloading,
-      onSelect: () => { void handleDownload(); },
+      onSelect: () => {
+        void handleDownload();
+      },
     },
-    { key: "rename", label: "Rename", icon: Pencil, separatorBefore: true, onSelect: () => { void handleRename(); } },
+    {
+      key: "rename",
+      label: "Rename",
+      icon: Pencil,
+      separatorBefore: true,
+      onSelect: () => {
+        void handleRename();
+      },
+    },
     { key: "cut", label: "Cut", icon: Scissors, onSelect: handleCut },
     { key: "copy", label: "Copy", icon: Copy, onSelect: handleCopy },
-    { key: "delete", label: "Delete", icon: Trash2, destructive: true, onSelect: () => { void handleDelete(); } },
+    {
+      key: "delete",
+      label: "Delete",
+      icon: Trash2,
+      destructive: true,
+      onSelect: () => {
+        void handleDelete();
+      },
+    },
   ];
-
 
   // Draggable floating controls
   const controlsRef = useRef<HTMLDivElement>(null);
-  const dragState = useRef<{ startX: number; startY: number; startRight: number; startTop: number } | null>(null);
+  const dragState = useRef<{
+    startX: number;
+    startY: number;
+    startRight: number;
+    startBottom: number;
+    currentRight: number;
+    currentBottom: number;
+  } | null>(null);
   const [pillPos, setPillPos] = usePillPosition();
 
-  const onPointerDown = useCallback((e: React.PointerEvent) => {
-    // Only drag from the pill background, not the buttons
-    if ((e.target as HTMLElement).closest("button")) return;
-    e.preventDefault();
-    dragState.current = { startX: e.clientX, startY: e.clientY, startRight: pillPos.right, startTop: pillPos.top };
-    (e.target as HTMLElement).setPointerCapture(e.pointerId);
-  }, [pillPos.right, pillPos.top]);
+  const onPointerDown = useCallback(
+    (e: React.PointerEvent) => {
+      // Only drag from the pill background, not the buttons
+      if ((e.target as HTMLElement).closest("button")) return;
+      e.preventDefault();
+      dragState.current = {
+        startX: e.clientX,
+        startY: e.clientY,
+        startRight: pillPos.right,
+        startBottom: pillPos.bottom,
+        currentRight: pillPos.right,
+        currentBottom: pillPos.bottom,
+      };
+      (e.target as HTMLElement).setPointerCapture(e.pointerId);
+    },
+    [pillPos.bottom, pillPos.right],
+  );
 
-  const onPointerMove = useCallback((e: React.PointerEvent) => {
-    if (!dragState.current || !controlsRef.current) return;
-    const parent = controlsRef.current.parentElement;
-    if (!parent) return;
-    const parentWidth = parent.clientWidth;
-    const pillWidth = controlsRef.current.offsetWidth;
-    const deltaX = dragState.current.startX - e.clientX;
-    const right = Math.max(4, Math.min(parentWidth - pillWidth - 4, dragState.current.startRight + deltaX));
-    const top = Math.max(4, dragState.current.startTop + (e.clientY - dragState.current.startY));
-    setPillPos({ right, top });
-  }, [setPillPos]);
+  const onPointerMove = useCallback(
+    (e: React.PointerEvent) => {
+      const drag = dragState.current;
+      const controls = controlsRef.current;
+      if (!drag || !controls) return;
+      const parent = controls.parentElement;
+      if (!parent) return;
+      const parentWidth = parent.clientWidth;
+      const parentHeight = parent.clientHeight;
+      const pillWidth = controls.offsetWidth;
+      const pillHeight = controls.offsetHeight;
+      const deltaX = drag.startX - e.clientX;
+      const right = Math.max(
+        4,
+        Math.min(parentWidth - pillWidth - 4, drag.startRight + deltaX),
+      );
+      const bottom = Math.max(
+        4,
+        Math.min(
+          parentHeight - pillHeight - 4,
+          drag.startBottom - (e.clientY - drag.startY),
+        ),
+      );
+      drag.currentRight = right;
+      drag.currentBottom = bottom;
+      controls.style.right = `${right}px`;
+      controls.style.bottom = `${bottom}px`;
+    },
+    [],
+  );
 
   const onPointerUp = useCallback(() => {
+    const drag = dragState.current;
     dragState.current = null;
-    // Persist the final position once (not on every pointermove).
-    setPillPos((p) => {
-      savePillPos(p);
-      return p;
-    });
+    if (!drag) return;
+    const next = { right: drag.currentRight, bottom: drag.currentBottom };
+    setPillPos(next);
+    savePillPos(next);
   }, [setPillPos]);
 
   return (
@@ -398,31 +508,38 @@ export default function FilePreviewPane({
           onPointerDown={onPointerDown}
           onPointerMove={onPointerMove}
           onPointerUp={onPointerUp}
-          className="absolute z-20 flex items-center gap-0.5 rounded-full border border-white/10 bg-gray-900/80 backdrop-blur-md shadow-sm px-1 py-0.5 cursor-grab active:cursor-grabbing select-none"
-          style={{ top: pillPos.top, right: pillPos.right }}
+          className="absolute z-20 flex select-none items-center gap-1 rounded-xl border border-white/15 bg-gray-900/85 px-2 py-1 shadow-md backdrop-blur-md cursor-grab active:cursor-grabbing"
+          style={{ bottom: pillPos.bottom, right: pillPos.right }}
         >
-          <GripVertical className="h-3.5 w-3.5 text-white/50" />
+          <GripVertical className="h-4 w-4 text-white/50" aria-hidden="true" />
           <button
             type="button"
             onClick={handleRefresh}
-            className="inline-flex h-7 w-7 items-center justify-center rounded-full text-white/70 transition-colors hover:bg-white/10 hover:text-white"
+            className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-white/75 transition-colors hover:bg-white/10 hover:text-white"
             title="Refresh"
+            aria-label="Refresh preview"
           >
-            <RefreshCw className="h-3.5 w-3.5" />
+            <RefreshCw className="h-4 w-4" aria-hidden="true" />
           </button>
           <button
             type="button"
             onClick={onToggleMode}
-            className="inline-flex h-7 w-7 items-center justify-center rounded-full text-white/70 transition-colors hover:bg-white/10 hover:text-white"
+            className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-white/75 transition-colors hover:bg-white/10 hover:text-white"
             title={mode === "wide" ? "Standard view" : "Wide view"}
+            aria-label={mode === "wide" ? "Use standard preview" : "Use wide preview"}
           >
-            {mode === "wide" ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
+            {mode === "wide" ? (
+              <Minimize2 className="h-3.5 w-3.5" />
+            ) : (
+              <Maximize2 className="h-3.5 w-3.5" />
+            )}
           </button>
           <button
             type="button"
             onClick={onClose}
-            className="inline-flex h-7 w-7 items-center justify-center rounded-full text-white/70 transition-colors hover:bg-white/10 hover:text-white"
+            className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-white/75 transition-colors hover:bg-white/10 hover:text-white"
             title="Close preview"
+            aria-label="Close preview"
           >
             <X className="h-3.5 w-3.5" />
           </button>
@@ -439,7 +556,6 @@ export default function FilePreviewPane({
               </button>
             }
           />
-
         </div>
       )}
 

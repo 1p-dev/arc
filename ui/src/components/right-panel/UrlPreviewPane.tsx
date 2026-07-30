@@ -1,16 +1,18 @@
-import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Bot,
   ClipboardCopy,
   ClipboardPaste,
   Download,
+  Eye,
   ExternalLink,
   GripVertical,
   Loader2,
+  MousePointer2,
   RefreshCw,
   ShieldAlert,
   X,
 } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { useOrchestrationEvents } from "@/gateway/useOrchestrationEvents";
 import { useIsMobile } from "@/hooks/use-mobile";
@@ -28,6 +30,13 @@ type BrowserLoginDownload = {
   size: number;
   modifiedAt: string;
   url: string;
+};
+
+type BrowserControlState = {
+  url: string;
+  viewOnly: boolean;
+  canRequestControl: boolean;
+  controlRequested: boolean;
 };
 
 function parseBrowserLoginDownloads(value: unknown, statusUrl: string): BrowserLoginDownload[] {
@@ -80,9 +89,7 @@ function BrowserDownloadsMenu({ downloads }: { downloads: BrowserLoginDownload[]
       <PopoverContent align="end" side="bottom" className="z-[80] w-80 p-2">
         <div className="px-2 pb-1.5 pt-1">
           <div className="text-sm font-medium text-foreground">Downloaded files</div>
-          <div className="text-xs text-muted-foreground">
-            Click a file to save it again.
-          </div>
+          <div className="text-xs text-muted-foreground">Click a file to save it again.</div>
         </div>
         <div className="max-h-64 space-y-0.5 overflow-y-auto">
           {downloads.map((download) => (
@@ -108,7 +115,10 @@ function BrowserDownloadsMenu({ downloads }: { downloads: BrowserLoginDownload[]
   );
 }
 
-function browserLoginEndpointUrl(url: string, endpoint: "hand-back" | "status"): string | null {
+function browserLoginEndpointUrl(
+  url: string,
+  endpoint: "hand-back" | "request-control" | "status",
+): string | null {
   try {
     const parsed = new URL(url, window.location.href);
     const match = parsed.pathname.match(BROWSER_LOGIN_PATH_PATTERN);
@@ -122,13 +132,12 @@ function browserLoginEndpointUrl(url: string, endpoint: "hand-back" | "status"):
   }
 }
 
-function browserLoginHandBackUrl(url: string): string | null {
+function browserLoginStartsViewOnly(url: string): boolean {
   try {
     const parsed = new URL(url, window.location.href);
-    if (parsed.searchParams.get("mode") === "observe") return null;
-    return browserLoginEndpointUrl(url, "hand-back");
+    return parsed.searchParams.get("mode") === "observe";
   } catch {
-    return null;
+    return false;
   }
 }
 
@@ -199,17 +208,45 @@ export default function UrlPreviewPane({
   const frameKey = `${url}#${refreshNonce}:${reloadCounter}`;
   const [loadedFrameKey, setLoadedFrameKey] = useState<string | null>(null);
   const loading = loadedFrameKey !== frameKey;
-  const handBackUrl = browserLoginHandBackUrl(url);
   const browserLoginStatusUrl = browserLoginEndpointUrl(url, "status");
-  const clipboardTargetOrigin = handBackUrl ? browserLoginOrigin(url) : null;
+  const initialBrowserViewOnly = browserLoginStartsViewOnly(url);
+  const [browserControlState, setBrowserControlState] = useState<BrowserControlState>(() => ({
+    url,
+    viewOnly: initialBrowserViewOnly,
+    canRequestControl: initialBrowserViewOnly,
+    controlRequested: false,
+  }));
+  const currentBrowserControlState =
+    browserControlState.url === url
+      ? browserControlState
+      : {
+          url,
+          viewOnly: initialBrowserViewOnly,
+          canRequestControl: initialBrowserViewOnly,
+          controlRequested: false,
+        };
+  const browserViewOnly = currentBrowserControlState.viewOnly;
+  const handBackUrl =
+    browserLoginStatusUrl && !browserViewOnly ? browserLoginEndpointUrl(url, "hand-back") : null;
+  const requestControlUrl =
+    browserLoginStatusUrl && browserViewOnly
+      ? browserLoginEndpointUrl(url, "request-control")
+      : null;
+  const browserFrameOrigin = browserLoginStatusUrl ? browserLoginOrigin(url) : null;
+  const clipboardTargetOrigin = handBackUrl ? browserFrameOrigin : null;
   const [handingBack, setHandingBack] = useState(false);
   const [handBackError, setHandBackError] = useState<string | null>(null);
+  const [requestingControl, setRequestingControl] = useState(false);
+  const [controlRequestError, setControlRequestError] = useState<string | null>(null);
+  const [controlCueNonce, setControlCueNonce] = useState(0);
   const [clipboardBusy, setClipboardBusy] = useState<"copy" | "paste" | null>(null);
   const [clipboardNotice, setClipboardNotice] = useState<string | null>(null);
   const [remoteClipboardText, setRemoteClipboardText] = useState<string | null>(null);
   const [browserDownloads, setBrowserDownloads] = useState<BrowserLoginDownload[]>([]);
   const clipboardNoticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const fileEventTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const browserViewOnlyRef = useRef(initialBrowserViewOnly);
+  const browserTransitionRef = useRef(0);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
 
@@ -344,12 +381,59 @@ export default function UrlPreviewPane({
         const detail = await response.text().catch(() => "");
         throw new Error(detail || `Hand-back failed (${response.status})`);
       }
-      onClose();
+      browserTransitionRef.current += 1;
+      browserViewOnlyRef.current = true;
+      setBrowserControlState({
+        url,
+        viewOnly: true,
+        canRequestControl: true,
+        controlRequested: false,
+      });
+      setHandingBack(false);
+      setReloadCounter((counter) => counter + 1);
     } catch (error) {
       setHandBackError(error instanceof Error ? error.message : "Hand-back failed");
       setHandingBack(false);
     }
-  }, [handBackUrl, handingBack, onClose]);
+  }, [handBackUrl, handingBack, url]);
+
+  const handleRequestControl = useCallback(async () => {
+    if (!requestControlUrl || requestingControl || currentBrowserControlState.controlRequested) {
+      return;
+    }
+    setRequestingControl(true);
+    setControlRequestError(null);
+    try {
+      const response = await fetch(requestControlUrl, {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { Accept: "application/json" },
+      });
+      if (!response.ok) {
+        const payload = (await response.json().catch(() => null)) as { error?: unknown } | null;
+        const detail =
+          typeof payload?.error === "string"
+            ? payload.error
+            : `Control request failed (${response.status})`;
+        throw new Error(detail);
+      }
+      setBrowserControlState((current) => ({
+        ...(current.url === url
+          ? current
+          : {
+              url,
+              viewOnly: true,
+              canRequestControl: true,
+              controlRequested: false,
+            }),
+        controlRequested: true,
+      }));
+    } catch (error) {
+      setControlRequestError(error instanceof Error ? error.message : "Control request failed");
+    } finally {
+      setRequestingControl(false);
+    }
+  }, [currentBrowserControlState.controlRequested, requestControlUrl, requestingControl, url]);
 
   // Live-reload: when the operator is previewing a workspace-backed URL
   // (typically a host_site mount), debounce file-change events for that
@@ -375,18 +459,28 @@ export default function UrlPreviewPane({
 
   useEffect(() => {
     setBrowserDownloads([]);
+    browserViewOnlyRef.current = initialBrowserViewOnly;
+    browserTransitionRef.current += 1;
+    setBrowserControlState({
+      url,
+      viewOnly: initialBrowserViewOnly,
+      canRequestControl: initialBrowserViewOnly,
+      controlRequested: false,
+    });
+    setHandingBack(false);
+    setHandBackError(null);
+    setRequestingControl(false);
+    setControlRequestError(null);
     if (!browserLoginStatusUrl) return;
     let cancelled = false;
     let pollTimer: number | null = null;
     let requestController: AbortController | null = null;
 
     const checkStatus = async () => {
+      const transition = browserTransitionRef.current;
       const controller = new AbortController();
       requestController = controller;
-      const timeout = window.setTimeout(
-        () => controller.abort(),
-        BROWSER_LOGIN_STATUS_TIMEOUT_MS,
-      );
+      const timeout = window.setTimeout(() => controller.abort(), BROWSER_LOGIN_STATUS_TIMEOUT_MS);
       try {
         const response = await fetch(browserLoginStatusUrl, {
           method: "GET",
@@ -401,13 +495,30 @@ export default function UrlPreviewPane({
         }
         if (!cancelled && response.status === 200) {
           const payload = (await response.json().catch(() => null)) as {
+            viewOnly?: unknown;
+            canRequestControl?: unknown;
+            controlRequested?: unknown;
             downloads?: unknown;
           } | null;
-          if (!cancelled) {
-            const downloads = parseBrowserLoginDownloads(
-              payload?.downloads,
-              browserLoginStatusUrl,
-            );
+          if (!cancelled && transition === browserTransitionRef.current) {
+            const nextViewOnly =
+              typeof payload?.viewOnly === "boolean"
+                ? payload.viewOnly
+                : browserViewOnlyRef.current;
+            const viewOnlyChanged = browserViewOnlyRef.current !== nextViewOnly;
+            browserViewOnlyRef.current = nextViewOnly;
+            setBrowserControlState({
+              url,
+              viewOnly: nextViewOnly,
+              canRequestControl:
+                typeof payload?.canRequestControl === "boolean" ? payload.canRequestControl : false,
+              controlRequested:
+                typeof payload?.controlRequested === "boolean" ? payload.controlRequested : false,
+            });
+            if (viewOnlyChanged) {
+              setReloadCounter((counter) => counter + 1);
+            }
+            const downloads = parseBrowserLoginDownloads(payload?.downloads, browserLoginStatusUrl);
             setBrowserDownloads(downloads);
           }
         }
@@ -428,7 +539,7 @@ export default function UrlPreviewPane({
       if (pollTimer) window.clearTimeout(pollTimer);
       requestController?.abort();
     };
-  }, [browserLoginStatusUrl]);
+  }, [browserLoginStatusUrl, initialBrowserViewOnly, url]);
 
   useEffect(() => {
     return () => {
@@ -438,13 +549,15 @@ export default function UrlPreviewPane({
   }, []);
 
   useEffect(() => {
-    if (!clipboardTargetOrigin) return;
+    if (!browserFrameOrigin) return;
     const handleClipboardMessage = (event: MessageEvent) => {
       if (event.source !== iframeRef.current?.contentWindow) return;
-      if (event.origin !== clipboardTargetOrigin) return;
+      if (event.origin !== browserFrameOrigin) return;
       const message = event.data as { channel?: unknown; action?: unknown; text?: unknown } | null;
       if (!message || message.channel !== BROWSER_CLIPBOARD_CHANNEL) return;
-      if (message.action === "remote-text" && typeof message.text === "string") {
+      if (message.action === "control-cue") {
+        setControlCueNonce((nonce) => nonce + 1);
+      } else if (message.action === "remote-text" && typeof message.text === "string") {
         setRemoteClipboardText(message.text);
       } else if (message.action === "copied") {
         showClipboardNotice("Copied");
@@ -456,42 +569,67 @@ export default function UrlPreviewPane({
     };
     window.addEventListener("message", handleClipboardMessage);
     return () => window.removeEventListener("message", handleClipboardMessage);
-  }, [clipboardTargetOrigin, showClipboardNotice]);
+  }, [browserFrameOrigin, showClipboardNotice]);
 
   // Draggable controls (same pattern as FilePreviewPane)
   const controlsRef = useRef<HTMLDivElement>(null);
-  const dragState = useRef<{ startX: number; startY: number; startRight: number; startTop: number } | null>(null);
+  const dragState = useRef<{
+    startX: number;
+    startY: number;
+    startRight: number;
+    startBottom: number;
+    currentRight: number;
+    currentBottom: number;
+  } | null>(null);
   const [pillPos, setPillPos] = usePillPosition();
 
-  const onPointerDown = useCallback((e: React.PointerEvent) => {
-    // Only initiate a drag when the pointerdown lands on the pill background
-    // -- NOT on a button. Without this guard, setPointerCapture below routes
-    // the subsequent click to the pill (not the button), so the refresh and
-    // close buttons never fire. Same fix FilePreviewPane already had.
-    if ((e.target as HTMLElement).closest("button")) return;
-    const el = controlsRef.current;
-    if (!el) return;
-    el.setPointerCapture(e.pointerId);
-    dragState.current = { startX: e.clientX, startY: e.clientY, startRight: pillPos.right, startTop: pillPos.top };
-  }, [pillPos.right, pillPos.top]);
+  const onPointerDown = useCallback(
+    (e: React.PointerEvent) => {
+      // Only initiate a drag when the pointerdown lands on the pill background
+      // -- NOT on a button. Without this guard, setPointerCapture below routes
+      // the subsequent click to the pill (not the button), so the refresh and
+      // close buttons never fire. Same fix FilePreviewPane already had.
+      if ((e.target as HTMLElement).closest("button")) return;
+      const el = controlsRef.current;
+      if (!el) return;
+      el.setPointerCapture(e.pointerId);
+      dragState.current = {
+        startX: e.clientX,
+        startY: e.clientY,
+        startRight: pillPos.right,
+        startBottom: pillPos.bottom,
+        currentRight: pillPos.right,
+        currentBottom: pillPos.bottom,
+      };
+    },
+    [pillPos.bottom, pillPos.right],
+  );
 
-  const onPointerMove = useCallback((e: React.PointerEvent) => {
-    if (!dragState.current) return;
-    const dx = e.clientX - dragState.current.startX;
-    const dy = e.clientY - dragState.current.startY;
-    setPillPos({
-      right: Math.max(4, dragState.current.startRight - dx),
-      top: Math.max(4, dragState.current.startTop + dy),
-    });
-  }, [setPillPos]);
+  const onPointerMove = useCallback(
+    (e: React.PointerEvent) => {
+      const drag = dragState.current;
+      const controls = controlsRef.current;
+      const parent = controls?.parentElement;
+      if (!drag || !controls || !parent) return;
+      const dx = e.clientX - drag.startX;
+      const dy = e.clientY - drag.startY;
+      const maxRight = Math.max(4, parent.clientWidth - controls.offsetWidth - 4);
+      const maxBottom = Math.max(4, parent.clientHeight - controls.offsetHeight - 4);
+      drag.currentRight = Math.max(4, Math.min(maxRight, drag.startRight - dx));
+      drag.currentBottom = Math.max(4, Math.min(maxBottom, drag.startBottom - dy));
+      controls.style.right = `${drag.currentRight}px`;
+      controls.style.bottom = `${drag.currentBottom}px`;
+    },
+    [],
+  );
 
   const onPointerUp = useCallback(() => {
+    const drag = dragState.current;
     dragState.current = null;
-    // Persist the final position once (not on every pointermove).
-    setPillPos((p) => {
-      savePillPos(p);
-      return p;
-    });
+    if (!drag) return;
+    const next = { right: drag.currentRight, bottom: drag.currentBottom };
+    setPillPos(next);
+    savePillPos(next);
   }, [setPillPos]);
 
   const isMobile = useIsMobile();
@@ -503,16 +641,63 @@ export default function UrlPreviewPane({
           so the floating pill is just clutter. */}
       {!isMobile && (
         <div
+          key={`browser-preview-controls-${controlCueNonce}`}
+          data-testid="preview-controls"
           ref={controlsRef}
           onPointerDown={onPointerDown}
           onPointerMove={onPointerMove}
           onPointerUp={onPointerUp}
-          className="absolute z-20 flex items-center gap-0.5 rounded-full border border-white/10 bg-gray-900/80 backdrop-blur-md shadow-sm px-1 py-0.5 cursor-grab active:cursor-grabbing select-none"
-          style={{ top: pillPos.top, right: pillPos.right }}
+          className={`absolute z-20 flex select-none items-center gap-1 rounded-xl border border-white/15 bg-gray-900/85 px-2 py-1 shadow-md backdrop-blur-md cursor-grab active:cursor-grabbing ${
+            controlCueNonce > 0
+              ? "animate-in zoom-in-95 duration-200 motion-reduce:animate-none"
+              : ""
+          }`}
+          style={{ bottom: pillPos.bottom, right: pillPos.right }}
         >
-          <GripVertical className="h-3.5 w-3.5 text-white/50" />
+          <GripVertical className="h-4 w-4 text-white/50" aria-hidden="true" />
           {browserLoginStatusUrl && browserDownloads.length > 0 && !block ? (
             <BrowserDownloadsMenu downloads={browserDownloads} />
+          ) : null}
+          {browserLoginStatusUrl && browserViewOnly && !block ? (
+            <>
+              <span className="inline-flex items-center gap-1.5 px-1 text-xs font-medium text-white/70">
+                <Eye className="h-4 w-4" aria-hidden="true" />
+                View only
+              </span>
+              <button
+                type="button"
+                onClick={() => void handleRequestControl()}
+                disabled={
+                  requestingControl ||
+                  currentBrowserControlState.controlRequested ||
+                  !currentBrowserControlState.canRequestControl
+                }
+                className="inline-flex h-8 cursor-pointer items-center justify-center gap-1.5 rounded-lg bg-white px-3 text-xs font-semibold text-gray-950 transition-[background-color,transform] hover:bg-white/90 active:scale-[0.98] disabled:cursor-pointer disabled:opacity-60"
+                title={
+                  controlRequestError ??
+                  (!currentBrowserControlState.canRequestControl
+                    ? "Ask the agent to reopen this browser preview"
+                    : currentBrowserControlState.controlRequested
+                      ? "Waiting for the agent to enable control"
+                      : "Ask the agent to give you mouse and keyboard control")
+                }
+                aria-label="Take control of browser"
+              >
+                {requestingControl || currentBrowserControlState.controlRequested ? (
+                  <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                ) : (
+                  <MousePointer2 className="h-4 w-4" aria-hidden="true" />
+                )}
+                <span>
+                  {currentBrowserControlState.controlRequested ? "Requested" : "Take control"}
+                </span>
+              </button>
+              {controlRequestError ? (
+                <span className="max-w-48 px-1 text-xs text-red-200" role="status">
+                  {controlRequestError}
+                </span>
+              ) : null}
+            </>
           ) : null}
           {handBackUrl && !block && (
             <>
@@ -520,28 +705,28 @@ export default function UrlPreviewPane({
                 type="button"
                 onClick={() => void handlePasteIntoBrowser()}
                 disabled={loading || clipboardBusy !== null}
-                className="inline-flex h-7 w-7 items-center justify-center rounded-full text-white/70 transition-colors hover:bg-white/10 hover:text-white disabled:cursor-wait disabled:opacity-50"
+                className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-white/75 transition-colors hover:bg-white/10 hover:text-white disabled:cursor-wait disabled:opacity-50"
                 title="Paste clipboard text into the remote browser"
                 aria-label="Paste into browser"
               >
                 {clipboardBusy === "paste" ? (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
                 ) : (
-                  <ClipboardPaste className="h-3.5 w-3.5" />
+                  <ClipboardPaste className="h-4 w-4" aria-hidden="true" />
                 )}
               </button>
               <button
                 type="button"
                 onClick={() => void handleCopyFromBrowser()}
                 disabled={loading || clipboardBusy !== null}
-                className="inline-flex h-7 w-7 items-center justify-center rounded-full text-white/70 transition-colors hover:bg-white/10 hover:text-white disabled:cursor-wait disabled:opacity-50"
+                className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-white/75 transition-colors hover:bg-white/10 hover:text-white disabled:cursor-wait disabled:opacity-50"
                 title="Copy text from the remote browser"
                 aria-label="Copy from browser"
               >
                 {clipboardBusy === "copy" ? (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
                 ) : (
-                  <ClipboardCopy className="h-3.5 w-3.5" />
+                  <ClipboardCopy className="h-4 w-4" aria-hidden="true" />
                 )}
               </button>
               {clipboardNotice ? (
@@ -553,14 +738,14 @@ export default function UrlPreviewPane({
                 type="button"
                 onClick={() => void handleHandBack()}
                 disabled={handingBack}
-                className="inline-flex h-7 items-center justify-center gap-1.5 rounded-full px-2 text-xs font-medium text-white/80 transition-colors hover:bg-white/10 hover:text-white disabled:cursor-wait disabled:opacity-60"
+                className="inline-flex h-8 cursor-pointer items-center justify-center gap-1.5 rounded-lg px-3 text-xs font-medium text-white/85 transition-colors hover:bg-white/10 hover:text-white disabled:cursor-wait disabled:opacity-60"
                 title={handBackError ?? "Tell the agent this browser step is done"}
                 aria-label="Tell agent browser step is done"
               >
                 {handingBack ? (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
                 ) : (
-                  <Bot className="h-3.5 w-3.5" />
+                  <Bot className="h-4 w-4" aria-hidden="true" />
                 )}
                 <span>Hand back</span>
               </button>
@@ -570,19 +755,21 @@ export default function UrlPreviewPane({
             <button
               type="button"
               onClick={handleRefresh}
-              className="inline-flex h-7 w-7 items-center justify-center rounded-full text-white/70 transition-colors hover:bg-white/10 hover:text-white"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-white/75 transition-colors hover:bg-white/10 hover:text-white"
               title="Refresh"
+              aria-label="Refresh preview"
             >
-              <RefreshCw className="h-3.5 w-3.5" />
+              <RefreshCw className="h-4 w-4" aria-hidden="true" />
             </button>
           )}
           <button
             type="button"
             onClick={onClose}
-            className="inline-flex h-7 w-7 items-center justify-center rounded-full text-white/70 transition-colors hover:bg-white/10 hover:text-white"
+            className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-white/75 transition-colors hover:bg-white/10 hover:text-white"
             title="Close preview"
+            aria-label="Close preview"
           >
-            <X className="h-3.5 w-3.5" />
+            <X className="h-4 w-4" aria-hidden="true" />
           </button>
         </div>
       )}
@@ -614,6 +801,15 @@ export default function UrlPreviewPane({
             allow={clipboardTargetOrigin ? "clipboard-read; clipboard-write" : undefined}
             title="URL Preview"
           />
+          {!isMobile && browserLoginStatusUrl && browserViewOnly ? (
+            <div
+              data-testid="view-only-browser-shield"
+              className="absolute inset-0 z-[15] cursor-not-allowed"
+              title="View only. Use Take control to interact with this browser."
+              aria-hidden="true"
+              onPointerDown={() => setControlCueNonce((nonce) => nonce + 1)}
+            />
+          ) : null}
         </>
       )}
     </div>

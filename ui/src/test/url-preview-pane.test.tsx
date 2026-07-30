@@ -15,7 +15,7 @@ vi.mock("@/gateway/useOrchestrationEvents", () => ({
 }));
 vi.mock("@/hooks/use-mobile", () => ({ useIsMobile: () => false }));
 vi.mock("@/components/right-panel/preview-pill-position", () => ({
-  usePillPosition: () => [{ top: 12, right: 12 }, vi.fn()],
+  usePillPosition: () => [{ bottom: 12, right: 12 }, vi.fn()],
   savePillPos: vi.fn(),
 }));
 
@@ -114,7 +114,9 @@ describe("UrlPreviewPane", () => {
       "https://gateway.example/v1/browser-login/token/hand-back",
       expect.objectContaining({ method: "POST", credentials: "same-origin" }),
     );
-    expect(onClose).toHaveBeenCalledOnce();
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.getByText("View only")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Take control of browser" })).toBeInTheDocument();
   });
 
   it("closes only when its browser-login capability is gone", async () => {
@@ -199,6 +201,69 @@ describe("UrlPreviewPane", () => {
     ).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Paste into browser" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Copy from browser" })).not.toBeInTheDocument();
+    expect(screen.getByText("View only")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Take control of browser" })).toBeInTheDocument();
+  });
+
+  it("requests control from the originating agent", async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const requestUrl = String(input);
+      if (requestUrl.endsWith("/status")) {
+        return {
+          status: 200,
+          json: async () => ({
+            active: true,
+            viewOnly: true,
+            canRequestControl: true,
+            controlRequested: false,
+            downloads: [],
+          }),
+        } as Response;
+      }
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ ok: true, requested: true, notified: true }),
+      } as Response;
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    render(
+      <UrlPreviewPane
+        url="https://gateway.example/v1/browser-login/token/?mode=observe"
+        onClose={() => {}}
+      />,
+    );
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Take control of browser" }));
+      await Promise.resolve();
+    });
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      "https://gateway.example/v1/browser-login/token/request-control",
+      expect.objectContaining({ method: "POST", credentials: "same-origin" }),
+    );
+    expect(screen.getByRole("button", { name: "Take control of browser" })).toHaveTextContent(
+      "Requested",
+    );
+  });
+
+  it("zooms the controls when a view-only browser is clicked", () => {
+    render(
+      <UrlPreviewPane
+        url="https://gateway.example/v1/browser-login/token/?mode=observe"
+        onClose={() => {}}
+      />,
+    );
+    const shield = screen.getByTestId("view-only-browser-shield");
+    expect(shield).toHaveClass("cursor-not-allowed");
+    fireEvent.pointerDown(shield);
+
+    expect(screen.getByTestId("preview-controls")).toHaveClass("zoom-in-95");
   });
 
   it("lets the operator save completed remote-browser downloads to this device", async () => {

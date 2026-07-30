@@ -20,6 +20,21 @@ function send(action, detail = {}) {
   window.parent.postMessage({ channel: CHANNEL, action, ...detail }, "*");
 }
 
+function installObserverPointerCue() {
+  if (ALLOW_INPUT) return;
+  const style = document.createElement("style");
+  style.textContent =
+    "#noVNC_screen, #noVNC_canvas, #noVNC_canvas canvas { cursor: not-allowed !important; }";
+  document.head.appendChild(style);
+  window.addEventListener(
+    "pointerdown",
+    () => {
+      send("control-cue");
+    },
+    true,
+  );
+}
+
 function parseDownloads(value) {
   if (!Array.isArray(value)) return [];
   return value.flatMap((item) => {
@@ -270,6 +285,7 @@ window.addEventListener(
   { once: true },
 );
 attachClipboard();
+installObserverPointerCue();
 void pollDownloads();
 `;
 

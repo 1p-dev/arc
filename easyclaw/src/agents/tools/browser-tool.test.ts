@@ -420,6 +420,7 @@ describe("browser tool managed profiles", () => {
     expect(browserLoginMocks.startBrowserObserve).toHaveBeenCalledWith({
       profile: "client-one",
       startUrl: "https://example.test",
+      agentSessionKey: "agent:main:aa:project-1",
     });
     expect(browserLoginMocks.isBrowserLoginActive).not.toHaveBeenCalledWith("client-one");
   });

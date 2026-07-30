@@ -40,6 +40,7 @@ export const ENGRAM_COMPLETION_ONLY_SYSTEM_PROMPT =
 const ORDINARY_TOOL_CAPABLE_SYSTEM_ENTRY_TYPES = new Set<SystemEntryType>([
   "timer-callback",
   "browser-handback",
+  "browser-control-request",
   "connection-status",
   "connection-setup",
   "job-completion",

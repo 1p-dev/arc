@@ -622,6 +622,7 @@ export function createBrowserTool(opts?: {
               readStringParam(params, "startUrl") ??
               readStringParam(params, "targetUrl") ??
               readStringParam(params, "url"),
+            agentSessionKey: opts?.agentSessionKey,
           }),
         );
       }
@@ -680,9 +681,7 @@ export function createBrowserTool(opts?: {
         action !== "profiles" &&
         !isProjectProfile(effectiveHostProfile)
       ) {
-        throw new Error(
-          `browser profile "${effectiveHostProfile}" is not linked to this Project`,
-        );
+        throw new Error(`browser profile "${effectiveHostProfile}" is not linked to this Project`);
       }
 
       const nodeTarget = await resolveBrowserNodeTarget({
@@ -787,8 +786,7 @@ export function createBrowserTool(opts?: {
             profiles:
               opts?.allowHostControl === false && resolvedTarget === "host"
                 ? availableProfiles.filter(
-                    (entry) =>
-                      typeof entry.name === "string" && isProjectProfile(entry.name),
+                    (entry) => typeof entry.name === "string" && isProjectProfile(entry.name),
                   )
                 : availableProfiles,
             project: {

@@ -90,6 +90,7 @@ describe("Engram runtime policy", () => {
     for (const inputType of [
       "timer-callback",
       "browser-handback",
+      "browser-control-request",
       "connection-status",
       "connection-setup",
       "job-completion",

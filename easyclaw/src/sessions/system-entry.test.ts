@@ -77,6 +77,14 @@ describe("normalizeSystemEntryMeta", () => {
     });
   });
 
+  it("accepts a browser control request callback", () => {
+    expect(normalizeSystemEntryMeta({ type: "browser-control-request" })).toMatchObject({
+      type: "browser-control-request",
+      severity: "info",
+      forwardToModel: true,
+    });
+  });
+
   it("ignores invalid model context limits", () => {
     expect(
       normalizeSystemEntryMeta({ type: "mode-change", modelContextLimit: 0 })?.modelContextLimit,

@@ -2,8 +2,6 @@
 // subagent context, internal task-completion events, and the small
 // system-event badges (sentry, reminder, job completion, cron, abort).
 
-import { useContext, useEffect, useMemo, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
 import {
   Activity,
   AudioLines,
@@ -18,15 +16,21 @@ import {
   Terminal,
   Volume2,
 } from "lucide-react";
-import { useAgentList, useConnectedModels, type ModelChoice } from "@/monitors/hooks";
-import { useChatModelOptional, useChatModelSendRef } from "@/contexts/ChatModelContext";
+import { useContext, useEffect, useMemo, useState } from "react";
+import { Link, useNavigate } from "react-router-dom";
+import { CompactionRunningIndicator } from "@/components/chat/CompactionRunningIndicator";
+import { EasyGatewayOkHeader } from "@/components/chat/EasyGatewayOkHeader";
+import { isModelFresh } from "@/components/ModelPickerModal";
 import {
   groupModelsByFamily,
   resolveProviderFamily,
   compareOllamaModels,
   compareModelsByRelease,
 } from "@/components/modelProviders";
-import { isModelFresh } from "@/components/ModelPickerModal";
+import { useChatModelOptional, useChatModelSendRef } from "@/contexts/ChatModelContext";
+import { resolveExecApproval } from "@/gateway/execApprovals";
+import { useGateway } from "@/gateway/hooks";
+import { getAgentAvatarUrl } from "@/lib/agentAvatar";
 import {
   classifyLLMError,
   describeLLMError,
@@ -35,12 +39,8 @@ import {
   parseTerminalModelFailure,
   type TerminalModelFailurePresentation,
 } from "@/lib/llm-error-classifier";
-import { EasyGatewayOkHeader } from "@/components/chat/EasyGatewayOkHeader";
-import { CompactionRunningIndicator } from "@/components/chat/CompactionRunningIndicator";
-import { getAgentAvatarUrl } from "@/lib/agentAvatar";
 import { cn } from "@/lib/utils";
-import { useGateway } from "@/gateway/hooks";
-import { resolveExecApproval } from "@/gateway/execApprovals";
+import { useAgentList, useConnectedModels, type ModelChoice } from "@/monitors/hooks";
 import { MessageCallbacksContext } from "./contexts";
 import { AnimatedCollapse, CopyablePre, useCardExpanded, useStableToggle } from "./disclosure";
 import { MarkdownText } from "./markdown";
@@ -1199,6 +1199,16 @@ export function SystemNoticeCard({ system, text }: { system: SystemNoticeMeta; t
         severity="info"
         text="Operator finished the browser step"
         detail={text}
+        headline
+        role="status"
+      />
+    );
+  }
+  if (system.type === "browser-control-request") {
+    return (
+      <SystemNoticeStrip
+        severity="info"
+        text="Operator requested browser control"
         headline
         role="status"
       />

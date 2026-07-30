@@ -15,7 +15,7 @@ An Easy noVNC link is a temporary, clickable web link to the visible Chromium wi
 
 This link opens in Chrome, Edge, Firefox or Safari and needs no installed VNC application. Easy sets it to connect and reconnect automatically.
 
-If the link is view-only, tell the user that watching is expected and their clicks and typing are intentionally ignored while the agent works. When they need control, the agent must use the `browser-login` procedure to provide a control link. Do not troubleshoot the lack of input as a broken connection.
+If the link is view-only, tell the user that watching is expected and their clicks and typing are intentionally ignored while the agent works. Easy's wide-preview controls show **View only** and **Take control**. Clicking inside the remote browser briefly highlights that panel; clicking **Take control** asks the agent to enable mouse and keyboard input in the same preview. Do not troubleshoot the lack of input as a broken connection.
 
 ## Guide the user
 
@@ -24,7 +24,7 @@ Give one instruction at a time and stay with the user until the remote browser i
 1. In Easy webchat, ensure `preview_url` is attached, using `tools_load({tools:["preview_url"]})` if needed, then call `preview_url({url:"<url>", mode:"wide", cacheBust:true})`. Use `preview-url://<URL-encoded-url>?mode=wide&cacheBust=1` for the reopen button and include the ordinary `start_login` URL, so the user can choose the wide preview or a separate tab. The cache-bust option gives each open a fresh viewer document; do not add a random query parameter to the handoff URL yourself. Tell them to allow about ten seconds for the remote browser to appear.
 2. Once connected, the large central area is the remote Chromium window. Ask them to click inside it, then use the website as normal. If noVNC shows a **Connect** button instead, ask them to click it once. Ordinary Ctrl+V or Cmd+V sends local clipboard text directly into the remote browser, and Ctrl+C or Cmd+C attempts to copy remote text straight back to the local clipboard. The web browser may ask for clipboard permission the first time. In Easy's wide preview, **Paste into browser** and **Copy from browser** remain available when browser permissions block the direct shortcuts.
 3. Ask them to enter passwords and verification codes directly in the remote website. They do not need to disclose them in chat. A VNC password prompt is not part of the normal Easy handoff, so never tell them to enter a business password into that prompt.
-4. When the website shows the signed-in page, ask them to click **Hand back** in the floating controls above the wide preview. This closes the preview, tells the agent that their browser step is complete and lets automation interact again. If they opened a separate browser tab or cannot see that button, ask them to close the tab and reply **done**. Closing the viewer does not discard the login.
+4. When the website shows the signed-in page, ask them to click **Hand back** in the floating controls. This returns the preview to **View only**, tells the agent that their browser step is complete and lets automation interact again while they continue watching. If they opened a separate browser tab or cannot see that button, ask them to close the tab and reply **done**. Closing the viewer does not discard the login.
 
 Use plain language such as:
 
@@ -32,7 +32,7 @@ Use plain language such as:
 
 ## Where the useful controls are
 
-Easy's wide-preview controls provide **Paste into browser** and **Copy from browser** beside **Hand back**. Normally the person can click the destination field and use Ctrl+V or Cmd+V directly. They can select remote text and use Ctrl+C or Cmd+C to copy it back. Use the buttons only when the browser denies clipboard permission or a shortcut does not transfer the text.
+Easy's wide-preview controls sit at the bottom-right by default and can be dragged elsewhere. In view-only mode they show **View only** and **Take control**. In control mode they provide **Paste into browser** and **Copy from browser** beside **Hand back**. Normally the person can click the destination field and use Ctrl+V or Cmd+V directly. They can select remote text and use Ctrl+C or Cmd+C to copy it back. Use the buttons only when the browser denies clipboard permission or a shortcut does not transfer the text.
 
 When a website downloads a file, wait for the remote Chromium download to finish. Easy then starts a local copy automatically on the current phone or computer, in either wide preview or a separate noVNC tab. If nothing arrives, allow automatic or multiple downloads when the local browser asks, then click **Save downloaded file** or the named file in the bottom-right noVNC tray. Easy's wide-preview controls also offer **Save N**. A file shown only in remote Chromium is not yet on the person's device.
 

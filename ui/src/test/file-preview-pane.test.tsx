@@ -40,7 +40,7 @@ vi.mock("@/components/right-panel/RightPanelContext", () => ({
   useRightPanel: () => ({ openPreview: vi.fn() }),
 }));
 vi.mock("@/components/right-panel/preview-pill-position", () => ({
-  usePillPosition: () => [{ top: 12, right: 12 }, vi.fn()],
+  usePillPosition: () => [{ bottom: 12, right: 12 }, vi.fn()],
   savePillPos: vi.fn(),
 }));
 vi.mock("@/components/RowActionsMenu", () => ({ RowActionsDropdown: () => null }));
@@ -84,7 +84,9 @@ describe("FilePreviewPane", () => {
     expect(unsigned).toContain("workspaceId=ws-1");
     expect(unsigned).toContain("path=slides%2Fdeck.pptx");
     expect(unsigned).toContain("preview=pdf");
-    expect(screen.getByTestId("file-viewer").getAttribute("data-mime-type")).toBe("application/pdf");
+    expect(screen.getByTestId("file-viewer").getAttribute("data-mime-type")).toBe(
+      "application/pdf",
+    );
     expect(mocks.downloadNamedWorkspaceFile).not.toHaveBeenCalled();
   });
 
