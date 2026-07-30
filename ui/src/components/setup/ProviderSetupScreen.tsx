@@ -16,6 +16,13 @@ import {
 } from "lucide-react";
 import { ProviderLogo } from "@/components/ProviderLogo";
 import { ProviderHelpVideo } from "@/components/setup/ProviderHelpVideo";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { useProject } from "@/contexts/ProjectContext";
 import { useGateway, useGatewayStatus } from "@/gateway/hooks";
 import { createVaultApi, type VaultItemKind, type VaultRef } from "@/gateway/vaultApi";
@@ -72,6 +79,8 @@ interface ProviderDef {
 
 /** Provider IDs that use subsidised subscription pricing (not per-token API billing). */
 const SUBSCRIPTION_PROVIDER_IDS = new Set(["claude-code", "codex"]);
+
+const REDIRECT_WARNING_WORDS = ["When", "it", "FAILS,", "copy", "the", "URL"];
 
 const PROVIDERS_SUBSCRIPTION: ProviderDef[] = [
   {
@@ -360,6 +369,33 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, onSelectedNa
   const [showRedirectWarning, setShowRedirectWarning] = useState(false);
   const [redirectWarningPhase, setRedirectWarningPhase] = useState<"words" | "buttons" | "explain" | null>(null);
   const [visibleWords, setVisibleWords] = useState(0);
+  const redirectWarningTriggerRef = useRef<HTMLButtonElement>(null);
+
+  const closeRedirectWarning = useCallback(() => {
+    setShowRedirectWarning(false);
+    setRedirectWarningPhase(null);
+    setVisibleWords(0);
+  }, []);
+
+  useEffect(() => {
+    if (!showRedirectWarning || redirectWarningPhase !== "words") return;
+
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      setVisibleWords(REDIRECT_WARNING_WORDS.length);
+      setRedirectWarningPhase("buttons");
+      return;
+    }
+
+    const timers = REDIRECT_WARNING_WORDS.map((_, index) => (
+      window.setTimeout(() => setVisibleWords(index + 1), (index + 1) * 200)
+    ));
+    timers.push(window.setTimeout(
+      () => setRedirectWarningPhase("buttons"),
+      REDIRECT_WARNING_WORDS.length * 200 + 1000,
+    ));
+
+    return () => timers.forEach((timer) => window.clearTimeout(timer));
+  }, [redirectWarningPhase, showRedirectWarning]);
 
   // Custom provider fields
   const [cpName, setCpName] = useState("");
@@ -912,21 +948,17 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, onSelectedNa
 
               {oauthFlowType === "redirect" ? (
                 <button
+                  ref={redirectWarningTriggerRef}
+                  type="button"
                   onClick={() => {
                     setShowRedirectWarning(true);
                     setRedirectWarningPhase("words");
                     setVisibleWords(0);
-                    const words = ["When", "it", "FAILS,", "copy", "the", "URL"];
-                    words.forEach((_, i) => {
-                      setTimeout(() => setVisibleWords(i + 1), (i + 1) * 200);
-                    });
-                    // After all words shown + 1s pause, show buttons
-                    setTimeout(() => setRedirectWarningPhase("buttons"), words.length * 200 + 1000);
                   }}
                   className="flex items-center justify-center gap-2 w-full h-11 rounded-lg bg-foreground text-background text-sm font-semibold hover:opacity-90 transition-opacity"
                 >
                   {`Sign in with ${oauthProviderName}`}
-                  <ExternalLink className="w-4 h-4" />
+                  <ExternalLink aria-hidden="true" className="w-4 h-4" />
                 </button>
               ) : (
                 <a
@@ -940,28 +972,42 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, onSelectedNa
                 </a>
               )}
 
-              {/* Redirect warning modal */}
-              {showRedirectWarning && (
-                <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50">
-                  <div className="bg-card border border-border rounded-xl p-6 max-w-sm mx-4 space-y-4 shadow-lg">
+              {/* Redirect warning dialog. It must portal outside the provider dialog,
+                  whose transform would otherwise constrain a fixed descendant. */}
+              <Dialog
+                open={showRedirectWarning}
+                onOpenChange={(open) => {
+                  if (!open) closeRedirectWarning();
+                }}
+              >
+                <DialogContent
+                  className="max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] overflow-y-auto overscroll-contain sm:max-w-sm"
+                  onCloseAutoFocus={(event) => {
+                    event.preventDefault();
+                    redirectWarningTriggerRef.current?.focus();
+                  }}
+                >
+                  <DialogHeader className="sr-only">
+                    <DialogTitle>Before You Sign In</DialogTitle>
+                    <DialogDescription>
+                      Instructions for completing ChatGPT sign-in after the browser redirect.
+                    </DialogDescription>
+                  </DialogHeader>
 
                     {/* Phase 1: Animated words */}
-                    {redirectWarningPhase === "words" && (() => {
-                      const words = ["When", "it", "FAILS,", "copy", "the", "URL"];
-                      return (
+                    {redirectWarningPhase === "words" && (
                         <p className="text-lg font-semibold text-foreground text-center py-8">
-                          {words.map((word, i) => (
+                          {REDIRECT_WARNING_WORDS.map((word, i) => (
                             <span
                               key={i}
-                              className="transition-opacity duration-200"
+                              className="transition-opacity duration-200 motion-reduce:transition-none"
                               style={{ opacity: i < visibleWords ? 1 : 0 }}
                             >
                               {word}{" "}
                             </span>
                           ))}
                         </p>
-                      );
-                    })()}
+                    )}
 
                     {/* Phase 2: Two buttons */}
                     {redirectWarningPhase === "buttons" && (
@@ -971,10 +1017,9 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, onSelectedNa
                         </p>
                         <div className="flex flex-col gap-3">
                           <button
+                            type="button"
                             onClick={() => {
-                              setShowRedirectWarning(false);
-                              setRedirectWarningPhase(null);
-                              setVisibleWords(0);
+                              closeRedirectWarning();
                               window.open(oauthAuthUrl!, "_blank", "noopener,noreferrer");
                             }}
                             className="w-full h-11 rounded-lg bg-foreground text-background text-sm font-semibold hover:opacity-90 transition-opacity"
@@ -982,10 +1027,11 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, onSelectedNa
                             I won't freak out
                           </button>
                           <button
+                            type="button"
                             onClick={() => setRedirectWarningPhase("explain")}
                             className="w-full h-11 rounded-lg text-sm font-medium border border-border text-muted-foreground hover:text-foreground hover:bg-accent transition-colors"
                           >
-                            I don't understand
+                            I don’t understand
                           </button>
                         </div>
                       </div>
@@ -994,11 +1040,11 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, onSelectedNa
                     {/* Phase 3: Explanation */}
                     {redirectWarningPhase === "explain" && (
                       <div className="space-y-4">
-                        <h3 className="text-sm font-semibold text-foreground">Here's what will happen</h3>
+                        <h3 className="text-sm font-semibold text-foreground">Here’s What Will Happen</h3>
                         <div className="space-y-3 text-sm text-muted-foreground">
-                          <p>You'll sign in to {oauthProviderName} in a new browser tab. That part is normal.</p>
-                          <p>After you sign in, {oauthProviderName} will redirect your browser to a page that <strong className="text-foreground">won't load</strong>. It will look broken -- a connection error, a blank page, something like that.</p>
-                          <p><strong className="text-foreground">This is expected.</strong> The page doesn't need to load.</p>
+                          <p>You’ll sign in to {oauthProviderName} in a new browser tab. That part is normal.</p>
+                          <p>After you sign in, {oauthProviderName} will redirect your browser to a page that <strong className="text-foreground">won’t load</strong>. It will look broken: a connection error, a blank page or something similar.</p>
+                          <p><strong className="text-foreground">This is expected.</strong> The page doesn’t need to load.</p>
                           <p>What you need is the <strong className="text-foreground">URL in your address bar</strong>. It will look something like:</p>
                           <code className="block text-xs bg-muted px-3 py-2 rounded-lg break-all">
                             http://localhost:1455/auth/callback?code=...&state=...
@@ -1007,10 +1053,9 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, onSelectedNa
                         </div>
                         <div className="flex gap-3">
                           <button
+                            type="button"
                             onClick={() => {
-                              setShowRedirectWarning(false);
-                              setRedirectWarningPhase(null);
-                              setVisibleWords(0);
+                              closeRedirectWarning();
                               window.open(oauthAuthUrl!, "_blank", "noopener,noreferrer");
                             }}
                             className="flex-1 h-11 rounded-lg bg-foreground text-background text-sm font-semibold hover:opacity-90 transition-opacity"
@@ -1018,10 +1063,9 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, onSelectedNa
                             Got it, sign in
                           </button>
                           <button
+                            type="button"
                             onClick={() => {
-                              setShowRedirectWarning(false);
-                              setRedirectWarningPhase(null);
-                              setVisibleWords(0);
+                              closeRedirectWarning();
                               handleBack();
                             }}
                             className="flex-1 h-11 rounded-lg text-sm font-medium border border-border text-muted-foreground hover:text-foreground hover:bg-accent transition-colors"
@@ -1032,9 +1076,8 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, onSelectedNa
                       </div>
                     )}
 
-                  </div>
-                </div>
-              )}
+                </DialogContent>
+              </Dialog>
 
               <div className="space-y-2">
                 <label className={`text-sm font-medium ${oauthFlowType === "code" ? "text-foreground" : "text-destructive"}`}>
