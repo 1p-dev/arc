@@ -25,6 +25,8 @@ disable-model-invocation: true
 
 - Reminder: You do not need to prompt the user to write to another agent, you can do that for them.
 
+- Prefer API-based scans. Before assigning browser scanning, use an API equivalent when available. If finding one needs investigation, tell the customer that browser work is less reliable and uses substantial memory, then ask whether they want the API route explored first.
+
 - Want to *nudge* the operator into a specific chat — surface a new feature, offer a walk-through, "want to try X?" → `operator_open_chat({ prompt, message?, agentId? })` drops a one-click notification in their bell that opens a fresh chat (default `main`) and auto-sends `prompt`. In-app only, one-way. Detail in the `communication` skill.
 
 - A command known to fit within 128 MiB → call `exec({ ..., memoryClass: "lightweight" })`. This is a hard cap for the whole process tree, not automatic classification; crossing it stops the command. Leave `memoryClass` unset when uncertain.
