@@ -35,6 +35,18 @@ HERE; the coordinator / instantiator / step validator that runs after the build
 chat only **verifies** — they won't ask the operator anew because the operator
 may not be there.
 
+## Keep the build visible across turns
+
+When the build will pause for an operator answer, compile callback or later test turn, use `todo` before the first pause and keep this conversation checklist current:
+
+1. Resolve operator choices and setup
+2. Seal operator pre-flight
+3. Create the build job
+4. Await the accepted build
+5. Test and verify the flow
+
+Mark each transition as it happens and attach only useful durable, non-secret flow or job references. Clear the list after verification and the final report. This is the operator-facing build-chat checkpoint; coordinator and compiler progress remains in the job tasks and canonical `plan.md`.
+
 ## The arc — what a build chat looks like end to end
 
 Five phases, in order. The three "shape-agnostic things to do" below

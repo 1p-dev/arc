@@ -84,6 +84,9 @@ describe("Flowdown compiler workflow skills", () => {
     expect(buildChat).toContain("## Operator pre-flight");
     expect(buildChat).toContain("- Unresolved operator inputs: none");
     expect(buildChat).toContain("The job system is not an extension of this interview");
+    expect(buildChat).toContain("use `todo` before the first pause");
+    expect(buildChat).toContain("Await the accepted build");
+    expect(buildChat).toContain("coordinator and compiler progress remains in the job tasks");
   });
 
   it("keeps trigger diagnostics neutral until bounded evidence identifies a mechanism", () => {
