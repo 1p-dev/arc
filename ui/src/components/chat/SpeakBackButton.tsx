@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import { Loader2, Speech } from "lucide-react";
 
 import { cn } from "@/lib/utils";
@@ -9,8 +10,24 @@ interface SpeakBackButtonProps {
   onChange: (enabled: boolean) => void;
 }
 
+export const SPEAK_BACK_SPINNER_DELAY_MS = 100;
+
 /** Speak-back mode toggle for the composer's normal action row. */
 export function SpeakBackButton({ enabled, pending, onChange }: SpeakBackButtonProps) {
+  const [pendingDelayElapsed, setPendingDelayElapsed] = useState(false);
+  useEffect(() => {
+    if (!pending) {
+      setPendingDelayElapsed(false);
+      return;
+    }
+    const timer = window.setTimeout(
+      () => setPendingDelayElapsed(true),
+      SPEAK_BACK_SPINNER_DELAY_MS,
+    );
+    return () => window.clearTimeout(timer);
+  }, [pending]);
+  const showPendingSpinner = pending && pendingDelayElapsed;
+
   return (
     <ComposerActionTooltip
       icon={<Speech className="h-4 w-4" />}
@@ -31,7 +48,7 @@ export function SpeakBackButton({ enabled, pending, onChange }: SpeakBackButtonP
             : "text-muted-foreground hover:bg-accent hover:text-foreground",
         )}
       >
-        {pending ? (
+        {showPendingSpinner ? (
           <Loader2 className="h-4 w-4 animate-spin" />
         ) : (
           <Speech className="h-4 w-4" />

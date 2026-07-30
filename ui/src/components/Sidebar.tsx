@@ -3558,6 +3558,8 @@ export default function Sidebar() {
                   to={item.to}
                   data-sidebar-navigation-row
                   data-sidebar-navigation-current={isActive && !item.children ? "true" : undefined}
+                  data-sidebar-navigation-parent-key={item.children ? item.to : undefined}
+                  data-sidebar-navigation-parent-keys={item.children ? item.to : undefined}
                   onClick={(e) => {
                     const destination = item.to === "/" && scopedAgentId
                       ? `/chat/${scopedAgentId}`
@@ -3614,6 +3616,7 @@ export default function Sidebar() {
                     to={child.to}
                     data-sidebar-navigation-row
                     data-sidebar-navigation-current={childActive ? "true" : undefined}
+                    data-sidebar-navigation-parent-keys={item.to}
                     onClick={(event) => handleSidebarRouteClick(event, child.to, "page")}
                     className={`flex items-center gap-3 pl-7 pr-3 py-1.5 rounded-l-full text-sm font-normal ${
                       childActive ? "bg-sidebar-primary text-sidebar-primary-foreground" : "text-sidebar-foreground hover:bg-sidebar-accent"
@@ -3628,6 +3631,7 @@ export default function Sidebar() {
           );
         })}
         <button
+          data-sidebar-navigation-parent-key="manage"
           onClick={handleManageClick}
           title={collapsed ? "Manage" : undefined}
           className={`${collapsed ? "w-11 h-11 mx-auto justify-center rounded-full" : "px-2.5 py-1.5 gap-2 w-full rounded-l-full"} flex items-center text-sm font-normal ${
@@ -3652,6 +3656,7 @@ export default function Sidebar() {
                   to={item.to}
                   data-sidebar-navigation-row
                   data-sidebar-navigation-current={isActive ? "true" : undefined}
+                  data-sidebar-navigation-parent-keys="manage"
                   onClick={(event) => handleSidebarRouteClick(event, item.to, "page", () => {
                     setAdvancedSubOpen(false);
                     setSystemSubOpen(false);
@@ -3667,6 +3672,7 @@ export default function Sidebar() {
             })}
             {/* System is nested INSIDE Manage (above Advanced) -- its own toggle. */}
             <button
+              data-sidebar-navigation-parent-key="system"
               onClick={() => { setSystemSubOpen((v) => !v); setAdvancedSubOpen(false); setMenuPulse((p) => p + 1); }}
               className={`flex w-full items-center gap-3 pl-7 pr-3 py-1.5 rounded-l-full text-sm font-normal ${
                 isSystemItemActive ? "bg-sidebar-accent text-brand-icon" : "text-sidebar-foreground hover:bg-sidebar-accent"
@@ -3684,6 +3690,7 @@ export default function Sidebar() {
                   to={item.to}
                   data-sidebar-navigation-row
                   data-sidebar-navigation-current={isActive ? "true" : undefined}
+                  data-sidebar-navigation-parent-keys="manage system"
                   onClick={(event) => handleSidebarRouteClick(event, item.to, "page")}
                   className={`flex items-center gap-3 pl-11 pr-3 py-1.5 rounded-l-full text-sm font-normal ${
                     isActive ? "bg-sidebar-primary text-sidebar-primary-foreground" : "text-sidebar-foreground hover:bg-sidebar-accent"
@@ -3698,6 +3705,7 @@ export default function Sidebar() {
               <>
                 {/* Advanced is nested INSIDE Manage -- its own independent toggle. */}
                 <button
+                  data-sidebar-navigation-parent-key="advanced"
                   onClick={() => { setAdvancedSubOpen((v) => !v); setSystemSubOpen(false); setMenuPulse((p) => p + 1); }}
                   className={`flex w-full items-center gap-3 pl-7 pr-3 py-1.5 rounded-l-full text-sm font-normal ${
                     isDevItemActive ? "bg-sidebar-accent text-brand-icon" : "text-sidebar-foreground hover:bg-sidebar-accent"
@@ -3715,6 +3723,7 @@ export default function Sidebar() {
                       to={item.to}
                       data-sidebar-navigation-row
                       data-sidebar-navigation-current={isActive ? "true" : undefined}
+                      data-sidebar-navigation-parent-keys="manage advanced"
                       onClick={(event) => handleSidebarRouteClick(event, item.to, "page")}
                       className={`flex items-center gap-3 pl-11 pr-3 py-1.5 rounded-l-full text-sm font-normal ${
                         isActive ? "bg-sidebar-primary text-sidebar-primary-foreground" : "text-sidebar-foreground hover:bg-sidebar-accent"

@@ -1,9 +1,12 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { AudioRecorder } from "@/components/chat/AudioRecorder";
 import { ComposerActionTooltip } from "@/components/chat/ComposerActionTooltip";
-import { SpeakBackButton } from "@/components/chat/SpeakBackButton";
+import {
+  SPEAK_BACK_SPINNER_DELAY_MS,
+  SpeakBackButton,
+} from "@/components/chat/SpeakBackButton";
 import type { AudioRecorderControls } from "@/hooks/useAudioRecorder";
 
 function controls(): AudioRecorderControls {
@@ -53,6 +56,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
   if (originalScrollIntoView) {
     Object.defineProperty(HTMLElement.prototype, "scrollIntoView", {
@@ -531,6 +535,28 @@ describe("AudioRecorder mode controls", () => {
 });
 
 describe("SpeakBackButton", () => {
+  it("delays its pending spinner so short chat hand-offs keep the speech icon", () => {
+    vi.useFakeTimers();
+    const { rerender } = render(
+      <SpeakBackButton enabled={false} pending onChange={vi.fn()} />,
+    );
+    const button = screen.getByRole("button", { name: "Speak back" });
+
+    expect(button).toBeDisabled();
+    expect(button.querySelector(".lucide-speech")).not.toBeNull();
+    expect(button.querySelector(".animate-spin")).toBeNull();
+
+    act(() => vi.advanceTimersByTime(SPEAK_BACK_SPINNER_DELAY_MS - 1));
+    expect(button.querySelector(".lucide-speech")).not.toBeNull();
+
+    act(() => vi.advanceTimersByTime(1));
+    expect(button.querySelector(".animate-spin")).not.toBeNull();
+
+    rerender(<SpeakBackButton enabled={false} pending={false} onChange={vi.fn()} />);
+    expect(button.querySelector(".lucide-speech")).not.toBeNull();
+    expect(button.querySelector(".animate-spin")).toBeNull();
+  });
+
   it("uses the primary selected state and the rich composer tooltip", async () => {
     const onChange = vi.fn();
     render(<SpeakBackButton enabled pending={false} onChange={onChange} />);

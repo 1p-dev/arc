@@ -6,6 +6,8 @@ const CURRENT_ROW_SELECTOR =
 const PENDING_ROW_SELECTOR = `${NAVIGATION_ROW_SELECTOR}[data-navigation-active]`;
 const PENDING_ACTIVE_ROW_SELECTOR =
   `${NAVIGATION_ROW_SELECTOR}[data-navigation-active="true"]`;
+const PARENT_ROW_SELECTOR = "[data-sidebar-navigation-parent-key]";
+const PENDING_PARENT_ROW_SELECTOR = `${PARENT_ROW_SELECTOR}[data-navigation-parent-active]`;
 const CHAT_TRANSCRIPT_SELECTOR = "[data-chat-transcript-region]";
 
 type SidebarNavigationSurface = "chat" | "page";
@@ -35,6 +37,15 @@ function beginSidebarNavigation(
   }
 
   row.dataset.navigationActive = "true";
+  const parentKeys = new Set(
+    (row.dataset.sidebarNavigationParentKeys ?? "").split(" ").filter(Boolean),
+  );
+  scope.querySelectorAll<HTMLElement>(PARENT_ROW_SELECTOR).forEach((parent) => {
+    const parentKey = parent.dataset.sidebarNavigationParentKey;
+    parent.dataset.navigationParentActive =
+      parentKey && parentKeys.has(parentKey) ? "true" : "false";
+  });
+
   const doc = target.ownerDocument;
   const surface = requestedSurface === "chat" && doc.querySelector(CHAT_TRANSCRIPT_SELECTOR)
     ? "chat"
@@ -62,6 +73,9 @@ export function finishSidebarNavigation(doc: Document = document): void {
   delete doc.documentElement.dataset.sidebarPageNavigationPending;
   doc.querySelectorAll<HTMLElement>(PENDING_ROW_SELECTOR).forEach((row) => {
     delete row.dataset.navigationActive;
+  });
+  doc.querySelectorAll<HTMLElement>(PENDING_PARENT_ROW_SELECTOR).forEach((row) => {
+    delete row.dataset.navigationParentActive;
   });
 }
 

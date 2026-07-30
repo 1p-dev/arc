@@ -77,8 +77,10 @@ describe("sidebar navigation feedback", () => {
   it("shares immediate selection feedback with routed sidebar menu rows", () => {
     document.body.innerHTML = `
       <div data-sidebar-navigation-scope>
+        <button data-sidebar-navigation-parent-key="manage">Manage</button>
+        <button data-sidebar-navigation-parent-key="system">System</button>
         <a data-sidebar-navigation-row data-sidebar-navigation-current="true" id="current" href="/jobs">Jobs</a>
-        <a data-sidebar-navigation-row id="destination" href="/usage">Usage</a>
+        <a data-sidebar-navigation-row data-sidebar-navigation-parent-keys="manage system" id="destination" href="/usage">Usage</a>
       </div>
     `;
 
@@ -94,6 +96,35 @@ describe("sidebar navigation feedback", () => {
     expect(document.documentElement).toHaveAttribute(
       "data-sidebar-page-navigation-pending",
       "true",
+    );
+    expect(document.querySelector('[data-sidebar-navigation-parent-key="manage"]')).toHaveAttribute(
+      "data-navigation-parent-active",
+      "true",
+    );
+    expect(document.querySelector('[data-sidebar-navigation-parent-key="system"]')).toHaveAttribute(
+      "data-navigation-parent-active",
+      "true",
+    );
+  });
+
+  it("clears the previous parent chain when the destination has no parent", () => {
+    document.body.innerHTML = `
+      <div data-sidebar-navigation-scope>
+        <button data-sidebar-navigation-parent-key="manage" class="active">Manage</button>
+        <button data-sidebar-navigation-parent-key="system" class="active">System</button>
+        <a data-sidebar-navigation-row id="destination" href="/jobs">Jobs</a>
+      </div>
+    `;
+
+    beginSidebarPageNavigation(document.querySelector("#destination")!);
+
+    expect(document.querySelector('[data-sidebar-navigation-parent-key="manage"]')).toHaveAttribute(
+      "data-navigation-parent-active",
+      "false",
+    );
+    expect(document.querySelector('[data-sidebar-navigation-parent-key="system"]')).toHaveAttribute(
+      "data-navigation-parent-active",
+      "false",
     );
   });
 

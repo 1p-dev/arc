@@ -1211,6 +1211,16 @@ html[data-sidebar-page-navigation-pending="true"] [data-sidebar-page-surface] {
   color: hsl(var(--sidebar-foreground)) !important;
 }
 
+[data-sidebar-navigation-parent-key][data-navigation-parent-active="true"] {
+  background-color: hsl(var(--sidebar-accent)) !important;
+  color: hsl(var(--brand-icon)) !important;
+}
+
+[data-sidebar-navigation-parent-key][data-navigation-parent-active="false"] {
+  background-color: transparent !important;
+  color: hsl(var(--sidebar-foreground)) !important;
+}
+
 [data-sidebar-navigation-row][data-navigation-active="true"] > button {
   color: hsl(var(--sidebar-primary-foreground)) !important;
 }
