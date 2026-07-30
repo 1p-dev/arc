@@ -5,7 +5,7 @@ import { getJob, listRuns, listTasks, recordTaskSession, saveJob, updateTaskFiel
 import type { Job } from "../types.js";
 import { getTaggedLogger } from "../log.js";
 import { type SessionInputDeliverFn, wakeCoordinatorForTaskEvent } from "../coordinator-wake.js";
-import { classifyTerminal } from "../job-safety.js";
+import { classifyTerminal, clearOperatorAttention } from "../job-safety.js";
 import { authoriseTaskMutation, refusedContent } from "./task-authorise.js";
 import { clearWorkerInFlight } from "./worker-inflight-tracker.js";
 import { markWorkerTerminal, workerCancellationRequested } from "../worker-ledger.js";
@@ -183,12 +183,9 @@ export function createTaskCompleteTool(ctxSessionKey?: string, sessionInputDeliv
           if (job && job.status === "active") {
             if (term.allClean) {
               job.status = "completed";
-              // NB: do NOT clear operator-attention flags here. A task completing
-              // does not mean a pending operator question is resolved -- clearing
-              // it from a worker/coordinator tool could wipe a still-needed reply.
-              // Attention-clearing is owned by the orchestrator + operator
-              // close/resume; the orchestrator also guards against setting a
-              // spurious "steering" flag on an all-tasks-terminal run.
+              // Keep the terminal-state invariant aligned with run_complete and
+              // manual close if task completion observes the final clean state.
+              job.orchestrator = clearOperatorAttention(job.orchestrator);
               job.updatedAt = new Date().toISOString();
               await saveJob(job);
             } else if (term.hasFailures) {

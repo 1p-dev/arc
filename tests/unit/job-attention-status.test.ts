@@ -17,6 +17,7 @@ import { createJobCloseTool } from "../../plugin/src/tools/job-close.js";
 import { createJobResumeTool } from "../../plugin/src/tools/job-resume.js";
 import { createJobStatusTool } from "../../plugin/src/tools/job-status.js";
 import { createRunCompleteTool } from "../../plugin/src/tools/run-complete.js";
+import { createTaskCompleteTool } from "../../plugin/src/tools/task-complete.js";
 import type { Job, Run, Task } from "../../plugin/src/types.js";
 
 let dir: string;
@@ -63,6 +64,73 @@ describe("job attention status", () => {
       }),
     );
     expect((await getJob(job.id))?.orchestrator?.completionNotifiedAt).toBeTruthy();
+  });
+
+  it("clears input-required state when the last run auto-closes the job", async () => {
+    const job = fixtureJob({
+      orchestrator: {
+        pendingReview: {
+          summary: "Choose a delivery target.",
+          questions: ["Which target should be used?"],
+          requestedAt: "2026-07-31T10:00:00.000Z",
+        },
+        needsOperatorAt: "2026-07-31T10:01:00.000Z",
+        needsOperatorReason: "Waiting for a delivery target.",
+        bailedOutAt: "2026-07-31T10:02:00.000Z",
+        needsResume: true,
+        needsResumeReason: "Resume after the operator answers.",
+      },
+    });
+    await saveJob(job);
+    await saveRuns(job.id, [fixtureRun(job.id, "active")]);
+
+    await createRunCompleteTool().execute("tool", {
+      jobId: job.id,
+      runId: "run-attention-1",
+      summary: "The final run completed.",
+    });
+
+    const after = await getJob(job.id);
+    expect(after?.status).toBe("completed");
+    expect(after?.orchestrator?.pendingReview).toBeUndefined();
+    expect(after?.orchestrator?.needsOperatorAt).toBeUndefined();
+    expect(after?.orchestrator?.needsOperatorReason).toBeUndefined();
+    expect(after?.orchestrator?.bailedOutAt).toBeUndefined();
+    expect(after?.orchestrator?.needsResume).toBe(false);
+    expect(after?.orchestrator?.needsResumeReason).toBeUndefined();
+
+    expect((await listJobsView({ view: "needs_input" })).jobs).toHaveLength(0);
+    expect((await listJobsView({ view: "completed" })).jobs.map((listed) => listed.id)).toContain(job.id);
+  });
+
+  it("clears input-required state when the final task observes a clean terminal job", async () => {
+    const job = fixtureJob({
+      orchestrator: {
+        pendingReview: {
+          summary: "Choose a delivery target.",
+          questions: ["Which target should be used?"],
+          requestedAt: "2026-07-31T10:00:00.000Z",
+        },
+        needsOperatorAt: "2026-07-31T10:01:00.000Z",
+        needsOperatorReason: "Waiting for a delivery target.",
+      },
+    });
+    await saveJob(job);
+    await saveRuns(job.id, [fixtureRun(job.id, "done")]);
+    await saveTasks(job.id, [fixtureTask(job.id, "claimed")]);
+
+    await createTaskCompleteTool().execute("tool", {
+      jobId: job.id,
+      taskId: "task-attention-1",
+      result: "The final task completed.",
+    });
+
+    const after = await getJob(job.id);
+    expect(after?.status).toBe("completed");
+    expect(after?.orchestrator?.pendingReview).toBeUndefined();
+    expect(after?.orchestrator?.needsOperatorAt).toBeUndefined();
+    expect(after?.orchestrator?.needsOperatorReason).toBeUndefined();
+    expect((await listJobsView({ view: "needs_input" })).jobs).toHaveLength(0);
   });
 
   it("keeps a dirty terminal job marked for operator review", async () => {

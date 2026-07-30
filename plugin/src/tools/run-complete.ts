@@ -2,7 +2,7 @@ import { randomUUID } from "crypto";
 import { RunCompleteInput } from "../tool-schemas.js";
 import { getJob, listMessages, listRuns, saveJob, saveMessages, updateRun } from "../registry.js";
 import { withJobLock } from "../job-mutex.js";
-import { classifyTerminal } from "../job-safety.js";
+import { classifyTerminal, clearOperatorAttention } from "../job-safety.js";
 import {
   queueJobCompletionTurn,
   type SessionInputDeliver,
@@ -70,10 +70,10 @@ export function createRunCompleteTool(completionDeliver?: SessionInputDeliver) {
         const term = classifyTerminal(runs);
         if (term.allClean && job.status === "active") {
           job.status = "completed";
-          // NB: do NOT clear operator-attention flags here -- a run completing
-          // must not wipe a still-pending operator question. The orchestrator
-          // owns attention (and guards against setting a spurious "steering" flag
-          // on an all-tasks-terminal run); the operator clears via close/resume.
+          // A closed job cannot still require operator input. This direct
+          // auto-close runs before the orchestrator sweep, so clear the same
+          // attention state as manual close.
+          job.orchestrator = clearOperatorAttention(job.orchestrator);
           job.updatedAt = new Date().toISOString();
           await saveJob(job);
         } else if (term.allTerminal && term.hasFailures && job.status === "active") {
