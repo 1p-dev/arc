@@ -67,9 +67,24 @@ vi.mock("@/components/chat/AudioMessagePart", () => ({
   AudioMessagePart: () => null,
 }));
 
-vi.mock("@/components/chat/TodoCard", () => ({
-  TodoCard: () => <div data-testid="todo-card" />,
-}));
+vi.mock("@/components/chat/TodoCard", async () => {
+  const { useLayoutEffect } = await import("react");
+  return {
+    TodoCard: ({
+      result,
+      onConfirmedEmpty,
+    }: {
+      result?: { items?: unknown[] };
+      onConfirmedEmpty?: () => void;
+    }) => {
+      const confirmedEmpty = Array.isArray(result?.items) && result.items.length === 0;
+      useLayoutEffect(() => {
+        if (confirmedEmpty) onConfirmedEmpty?.();
+      }, [confirmedEmpty, onConfirmedEmpty]);
+      return confirmedEmpty ? null : <div data-testid="todo-card" />;
+    },
+  };
+});
 
 vi.mock("@/components/assistant-ui/thread/activity", () => ({
   ActivityGroup: ({ isActive }: { isActive: boolean }) => (
@@ -222,7 +237,11 @@ describe("assistant tool activity hand-off", () => {
         toolCallId: "todo-old",
         toolName: "todo",
         args: { action: "view" },
-        result: { status: "ok", revision: 0, items: [] },
+        result: {
+          status: "ok",
+          revision: 1,
+          items: [{ id: "task-1", text: "Keep this visible", status: "pending" }],
+        },
       }],
       createdAt: new Date("2026-07-30T21:00:00Z"),
       isLast: false,
@@ -245,6 +264,35 @@ describe("assistant tool activity hand-off", () => {
     rerender(
       <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
         <LatestTodoCallContext.Provider value={newerKey}>
+          <AssistantMessage />
+        </LatestTodoCallContext.Provider>
+      </MemoryRouter>,
+    );
+
+    expect(screen.queryByTestId("todo-card")).not.toBeInTheDocument();
+    expect(screen.queryByAltText("Mai")).not.toBeInTheDocument();
+  });
+
+  it("hides the whole assistant message when the latest todo is confirmed empty", () => {
+    testState.message = {
+      id: "assistant-empty",
+      content: [{
+        type: "tool-call",
+        toolCallId: "todo-empty",
+        toolName: "todo",
+        args: { action: "view" },
+        result: { status: "ok", revision: 1, items: [] },
+      }],
+      createdAt: new Date("2026-07-30T21:00:00Z"),
+      isLast: false,
+      status: { type: "complete" },
+      metadata: { custom: { agentId: "main" } },
+    };
+
+    const emptyKey = todoCallRenderKey("assistant-empty", "todo-empty", 0);
+    render(
+      <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+        <LatestTodoCallContext.Provider value={emptyKey}>
           <AssistantMessage />
         </LatestTodoCallContext.Provider>
       </MemoryRouter>,

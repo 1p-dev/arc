@@ -98,10 +98,12 @@ describe("TodoCard", () => {
       }),
     );
 
-    render(
+    const onConfirmedEmpty = vi.fn();
+    const { container } = render(
       <TodoCard
         isRunning={false}
         result={{ status: "ok", revision: 0, updatedAt: null, items: [] }}
+        onConfirmedEmpty={onConfirmedEmpty}
       />,
     );
 
@@ -116,8 +118,10 @@ describe("TodoCard", () => {
       });
     });
 
-    expect(await screen.findByText("Empty")).toBeInTheDocument();
-    expect(screen.getByText("No tasks in this conversation.")).toBeInTheDocument();
+    await waitFor(() => {
+      expect(onConfirmedEmpty).toHaveBeenCalledOnce();
+      expect(container).toBeEmptyDOMElement();
+    });
   });
 
   it("does not let a late historical result replace a newer fetched revision", async () => {

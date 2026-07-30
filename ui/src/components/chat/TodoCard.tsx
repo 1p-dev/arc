@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useState } from "react";
 import { CheckCircle2, Circle, CircleDotDashed, ListTodo, Loader2, XCircle } from "lucide-react";
 
 import { useChatComposer } from "@/components/assistant-ui/AgentRuntimeProvider";
@@ -38,7 +38,15 @@ function todoStatusLabel(status: ConversationTodoItem["status"]): string {
   return "Pending";
 }
 
-export function TodoCard({ result, isRunning }: { result: unknown; isRunning: boolean }) {
+export function TodoCard({
+  result,
+  isRunning,
+  onConfirmedEmpty,
+}: {
+  result: unknown;
+  isRunning: boolean;
+  onConfirmedEmpty?: () => void;
+}) {
   const gateway = useGateway();
   const { sessionKey } = useChatComposer();
   const seeded = useMemo(() => parseTodoToolResult(result), [result]);
@@ -75,6 +83,13 @@ export function TodoCard({ result, isRunning }: { result: unknown; isRunning: bo
 
   const completed = state.items.filter((item) => item.status === "completed").length;
   const awaitingCurrentState = state.items.length === 0 && (loading || isRunning);
+  const confirmedEmpty = state.items.length === 0 && !loading && !isRunning;
+
+  useLayoutEffect(() => {
+    if (confirmedEmpty) onConfirmedEmpty?.();
+  }, [confirmedEmpty, onConfirmedEmpty]);
+
+  if (confirmedEmpty) return null;
 
   return (
     <Card className="my-3 overflow-hidden">
@@ -85,9 +100,7 @@ export function TodoCard({ result, isRunning }: { result: unknown; isRunning: bo
           <span className="text-xs text-muted-foreground">
             {awaitingCurrentState
               ? "Loading"
-              : state.items.length === 0
-                ? "Empty"
-                : `${completed}/${state.items.length} done`}
+              : `${completed}/${state.items.length} done`}
           </span>
         </div>
         {(loading || isRunning) && (
@@ -96,9 +109,6 @@ export function TodoCard({ result, isRunning }: { result: unknown; isRunning: bo
       </div>
 
       <div className="space-y-1 p-3">
-        {!loading && !isRunning && state.items.length === 0 && (
-          <p className="px-1 py-2 text-sm text-muted-foreground">No tasks in this conversation.</p>
-        )}
         {state.items.map((item) => (
           <div
             key={item.id}

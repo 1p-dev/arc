@@ -178,11 +178,18 @@ export const AssistantMessage = memo(function AssistantMessage() {
   const squeezed = useContext(CompactLayoutContext);
   const latestTodoCallKey = useContext(LatestTodoCallContext);
   const { segments, isRunning } = useMessageSegments(message);
+  const [confirmedEmptyTodoCallKey, setConfirmedEmptyTodoCallKey] = useState<string | null>(null);
   const visibleSegments = latestTodoCallKey
     ? segments.filter(
-        (segment) => segment.kind !== "todo" || segment.renderKey === latestTodoCallKey,
+        (segment) =>
+          segment.kind !== "todo" ||
+          (segment.renderKey === latestTodoCallKey &&
+            segment.renderKey !== confirmedEmptyTodoCallKey),
       )
-    : segments;
+    : segments.filter(
+        (segment) =>
+          segment.kind !== "todo" || segment.renderKey !== confirmedEmptyTodoCallKey,
+      );
 
   // Model-directive ack messages ("Model set to ...") render nothing. Detect it
   // here but DO NOT return yet -- every hook below must run on every render, or
@@ -364,7 +371,14 @@ export const AssistantMessage = memo(function AssistantMessage() {
               );
             }
             if (seg.kind === "todo") {
-              return <TodoCard key={seg.key} result={seg.result} isRunning={seg.isRunning} />;
+              return (
+                <TodoCard
+                  key={seg.key}
+                  result={seg.result}
+                  isRunning={seg.isRunning}
+                  onConfirmedEmpty={() => setConfirmedEmptyTodoCallKey(seg.renderKey)}
+                />
+              );
             }
             if (seg.kind === "media") {
               const fileParts = extractFileParts(seg.parts);
