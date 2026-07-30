@@ -1574,6 +1574,43 @@ describe("runEmbeddedPiAgent auth profile rotation", () => {
     });
   });
 
+  it("turns OpenRouter's no-endpoints response into a model fallback signal", async () => {
+    await withAgentWorkspace(async ({ agentDir, workspaceDir }) => {
+      await writeAuthStore(agentDir);
+      mockSingleErrorAttempt({
+        errorMessage: "404 No endpoints found for orcea-ai/trinity-large-preview:free",
+        provider: "openai",
+        model: "mock-1",
+      });
+
+      await expect(
+        runEmbeddedPiAgentInline({
+          sessionId: "session:test",
+          sessionKey: "agent:test:openrouter-no-endpoints",
+          sessionFile: path.join(workspaceDir, "session.jsonl"),
+          workspaceDir,
+          agentDir,
+          config: makeConfig({ fallbacks: ["openai/mock-2"] }),
+          prompt: "hello",
+          provider: "openai",
+          model: "mock-1",
+          authProfileId: "openai:p1",
+          authProfileIdSource: "user",
+          authProfileProbe: true,
+          timeoutMs: 5_000,
+          runId: "run:openrouter-no-endpoints",
+        }),
+      ).rejects.toMatchObject({
+        name: "FailoverError",
+        reason: "model_not_found",
+        provider: "openai",
+        model: "mock-1",
+        status: 404,
+      });
+      expect(runEmbeddedAttemptMock).toHaveBeenCalledTimes(1);
+    });
+  });
+
   it("skips profiles in cooldown when rotating after failure", async () => {
     await withTimedAgentWorkspace(async ({ agentDir, workspaceDir, now }) => {
       const authPath = path.join(agentDir, "auth-profiles.json");

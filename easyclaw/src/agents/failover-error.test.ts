@@ -18,6 +18,8 @@ const GEMINI_RESOURCE_EXHAUSTED_MESSAGE =
   "RESOURCE_EXHAUSTED: Resource has been exhausted (e.g. check quota).";
 // OpenRouter 402 billing example: https://openrouter.ai/docs/api-reference/errors
 const OPENROUTER_CREDITS_MESSAGE = "Payment Required: insufficient credits";
+const OPENROUTER_NO_ENDPOINTS_MESSAGE =
+  "404 No endpoints found for orcea-ai/trinity-large-preview:free";
 const TOGETHER_MONTHLY_SPEND_CAP_MESSAGE =
   "The account associated with this API key has reached its maximum allowed monthly spending limit.";
 // Issue-backed Anthropic/OpenAI-compatible insufficient_quota payload under HTTP 400:
@@ -113,6 +115,12 @@ describe("failover-error", () => {
         message: OPENROUTER_CREDITS_MESSAGE,
       }),
     ).toBe("billing");
+    expect(
+      resolveFailoverReasonFromError({
+        status: 404,
+        message: OPENROUTER_NO_ENDPOINTS_MESSAGE,
+      }),
+    ).toBe("model_not_found");
     expect(
       resolveFailoverReasonFromError({
         status: 429,

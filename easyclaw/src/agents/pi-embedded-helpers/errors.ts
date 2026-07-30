@@ -530,6 +530,9 @@ export function classifyFailoverReasonFromHttpStatus(
     }
     return "rate_limit";
   }
+  if (status === 404 && message && isModelNotFoundErrorMessage(message)) {
+    return "model_not_found";
+  }
   if (status === 401 || status === 403) {
     // A 403 that names a specific model (e.g. xAI's region gate) is
     // model-scoped, not a credential failure: classifying it as auth benches
@@ -966,6 +969,7 @@ export function isModelNotFoundErrorMessage(raw: string): boolean {
     lower.includes("model not found") ||
     lower.includes("model_not_found") ||
     lower.includes("not_found_error") ||
+    lower.includes("no endpoints found for") ||
     (lower.includes("does not exist") && lower.includes("model")) ||
     (lower.includes("invalid model") && !lower.includes("invalid model reference"))
   ) {

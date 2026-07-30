@@ -13,6 +13,7 @@ import {
   isFailoverErrorMessage,
   isImageDimensionErrorMessage,
   isLikelyContextOverflowError,
+  isModelNotFoundErrorMessage,
   isTimeoutErrorMessage,
   isTransientHttpError,
   parseImageDimensionError,
@@ -30,6 +31,8 @@ const ANTHROPIC_OVERLOADED_PAYLOAD =
   '{"type":"error","error":{"type":"overloaded_error","message":"Overloaded"},"request_id":"req_test"}';
 // OpenRouter 402 billing example: https://openrouter.ai/docs/api-reference/errors
 const OPENROUTER_CREDITS_MESSAGE = "Payment Required: insufficient credits";
+const OPENROUTER_NO_ENDPOINTS_MESSAGE =
+  "404 No endpoints found for orcea-ai/trinity-large-preview:free";
 // Issue-backed Anthropic/OpenAI-compatible insufficient_quota payload under HTTP 400:
 // https://github.com/openclaw/openclaw/issues/23440
 const INSUFFICIENT_QUOTA_PAYLOAD =
@@ -602,6 +605,13 @@ describe("classifyFailoverReasonFromHttpStatus", () => {
     expect(classifyFailoverReasonFromHttpStatus(429, "Too Many Requests")).toBe("rate_limit");
     expect(classifyFailoverReasonFromHttpStatus(429, undefined)).toBe("rate_limit");
   });
+
+  it("treats OpenRouter's model-scoped HTTP 404 as model_not_found", () => {
+    expect(classifyFailoverReasonFromHttpStatus(404, OPENROUTER_NO_ENDPOINTS_MESSAGE)).toBe(
+      "model_not_found",
+    );
+    expect(classifyFailoverReasonFromHttpStatus(404, "Route not found")).toBeNull();
+  });
 });
 
 describe("isFailoverErrorMessage", () => {
@@ -663,6 +673,13 @@ describe("isFailoverErrorMessage", () => {
     expect(isTimeoutErrorMessage(sample)).toBe(false);
     expect(classifyFailoverReason(sample)).toBe(null);
     expect(isFailoverErrorMessage(sample)).toBe(false);
+  });
+
+  it("matches OpenRouter's no-endpoints model error without matching generic endpoint failures", () => {
+    expect(isModelNotFoundErrorMessage(OPENROUTER_NO_ENDPOINTS_MESSAGE)).toBe(true);
+    expect(classifyFailoverReason(OPENROUTER_NO_ENDPOINTS_MESSAGE)).toBe("model_not_found");
+    expect(isFailoverErrorMessage(OPENROUTER_NO_ENDPOINTS_MESSAGE)).toBe(true);
+    expect(isModelNotFoundErrorMessage("No healthy endpoints are currently available")).toBe(false);
   });
 });
 
