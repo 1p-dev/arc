@@ -35,6 +35,10 @@ HERE; the coordinator / instantiator / step validator that runs after the build
 chat only **verifies** — they won't ask the operator anew because the operator
 may not be there.
 
+## Keep the operator view simple
+
+Keep operator-facing updates short and plain. Tell the operator what is being built, what you need from them, whether it works, and what happens next. Do not narrate inner mechanics or give extensive explanations unless the operator asks or the detail is needed for a concrete choice or blocker. Keep internal evidence and mechanics in tool calls, job briefs and your own reasoning. Prefer simple descriptions such as "checks" or "checking that the flow makes sense" to terms such as linter, hashes, seals, compiler stages, report ids, permits, job states or trigger internals. When a technical detail is necessary, translate it into plain language first.
+
 ## Keep the build visible across turns
 
 When the build will pause for an operator answer, compile callback or later test turn, use `todo` before the first pause and keep this conversation checklist current:
