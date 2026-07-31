@@ -36,7 +36,8 @@ const TimerToolSchema = Type.Object(
       Type.Integer({
         minimum: 1,
         maximum: MAX_REPEAT_COUNT,
-        description: "Total callbacks including the first. Defaults to 1; maximum 10.",
+        description:
+          "Total callbacks including the first. Defaults to 1; maximum 10. For polling that should stop when a condition becomes terminal, keep this at 1 and schedule another one-shot callback only after confirming the condition is still pending. Repeating timers cannot be cancelled from chat and always use their full count.",
       }),
     ),
   },
@@ -69,7 +70,7 @@ export function createTimerTool(options?: TimerToolOptions, deps?: TimerToolDeps
     label: "Timer",
     name: "timer",
     description:
-      "Schedule a quick reminder, poll or callback into this current chat only. Cron-backed callbacks survive gateway restarts and auto-delete after their final run. delay_seconds has a minimum of 2; repeat_count defaults to 1 and is capped at 10. Use Scheduled Tasks for absolute dates, cron expressions or another session.",
+      "Schedule a quick reminder, poll or callback into this current chat only. Cron-backed callbacks survive gateway restarts and auto-delete after their final run. For stop-on-condition polling, use a one-shot callback and schedule the next only if the condition is still pending; repeating callbacks cannot be cancelled from chat and continue for their full count. delay_seconds has a minimum of 2; repeat_count defaults to 1 and is capped at 10. Use Scheduled Tasks for absolute dates, cron expressions or another session.",
     parameters: TimerToolSchema,
     execute: async (_toolCallId, args) => {
       const params = args as Record<string, unknown>;

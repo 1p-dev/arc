@@ -149,9 +149,9 @@ function coerceErrorKind(value: unknown): string | undefined {
  */
 const ABORT_SYNTHETIC_MESSAGE_REGEX = /^\s*(?:Not run:|Aborted\b)/;
 
-/** Media path validation is actionable input guidance, not a reusable lesson. */
-const NON_LEARNABLE_MEDIA_VALIDATION_REGEX =
-  /\b(?:local_media_path_not_allowed|workspace_media_reference_invalid|workspace_media_access_denied)\b/;
+/** Expected policy guards provide the correction inline; saving them creates noise. */
+const NON_LEARNABLE_VALIDATION_REGEX =
+  /\b(?:local_media_path_not_allowed|workspace_media_reference_invalid|workspace_media_access_denied|invalid_workspace_path)\b/;
 
 const EXPLORATORY_ERROR_CODES: ReadonlySet<string> = new Set([
   // Resource probes: file/path doesn't exist, search returned nothing.
@@ -166,6 +166,10 @@ const EXPLORATORY_ERROR_CODES: ReadonlySet<string> = new Set([
   // Dependency check during planning: task A depends on B; B isn't done;
   // claim is correctly blocked. Expected during multi-phase orchestration.
   "blocked",
+  // A Flowdown plan is intentionally immutable after it binds the first build.
+  // The rejection already directs evidence to the typed result or requires a
+  // fresh compile stage, so it is a guard outcome rather than a new lesson.
+  "flowdown_compile_plan_locked",
   // Media validation: the caller should use the authorised Workspace link or
   // the trusted scratch root named in the remedy. Re-saving that fixed product
   // contract as a skill lesson creates contradictory notes.
@@ -225,7 +229,7 @@ export function detectToolFailure(input: {
       exploratory:
         TOOL_NOT_FOUND_MESSAGE_REGEX.test(summary) ||
         ABORT_SYNTHETIC_MESSAGE_REGEX.test(summary) ||
-        NON_LEARNABLE_MEDIA_VALIDATION_REGEX.test(summary),
+        NON_LEARNABLE_VALIDATION_REGEX.test(summary),
     };
   }
   if (input?.error) {
@@ -236,7 +240,7 @@ export function detectToolFailure(input: {
       summary,
       exploratory:
         ABORT_SYNTHETIC_MESSAGE_REGEX.test(summary) ||
-        NON_LEARNABLE_MEDIA_VALIDATION_REGEX.test(summary),
+        NON_LEARNABLE_VALIDATION_REGEX.test(summary),
     };
   }
   // Structured details envelope — the authoritative discriminator for tools that
@@ -267,14 +271,18 @@ export function detectToolFailure(input: {
             : typeof envelope.error === "string"
               ? envelope.error
               : "";
+      const summary = summariseError(
+        envelope.error?.message ?? envelope.message ?? envelope.error ?? status ?? "error",
+      );
       // "missing" (unloaded/unknown tool) is owned by the loop tracker — keep it
       // exploratory so it does not also fire the save-the-lesson hint, matching
       // the not-found regex case above.
-      const exploratory = errorKind === "missing" || EXPLORATORY_ERROR_CODES.has(code);
+      const exploratory =
+        errorKind === "missing" ||
+        EXPLORATORY_ERROR_CODES.has(code) ||
+        NON_LEARNABLE_VALIDATION_REGEX.test(summary);
       return {
-        summary: summariseError(
-          envelope.error?.message ?? envelope.message ?? envelope.error ?? status ?? "error",
-        ),
+        summary,
         exploratory,
       };
     }
@@ -290,9 +298,11 @@ export function detectToolFailure(input: {
           : typeof r.error === "string"
             ? r.error
             : "";
+      const summary = summariseError(r.error?.message ?? r.message ?? r.error ?? r);
       return {
-        summary: summariseError(r.error?.message ?? r.message ?? r.error ?? r),
-        exploratory: EXPLORATORY_ERROR_CODES.has(code),
+        summary,
+        exploratory:
+          EXPLORATORY_ERROR_CODES.has(code) || NON_LEARNABLE_VALIDATION_REGEX.test(summary),
       };
     }
     if (typeof r.exitCode === "number" && r.exitCode !== 0) {
@@ -319,7 +329,7 @@ export function detectToolFailure(input: {
       summary: summariseError(text),
       exploratory:
         TOOL_NOT_FOUND_MESSAGE_REGEX.test(text) ||
-        NON_LEARNABLE_MEDIA_VALIDATION_REGEX.test(text),
+        NON_LEARNABLE_VALIDATION_REGEX.test(text),
     };
   }
   // "Tool X not found" on its own doesn't match the shell-error markers above,
@@ -333,7 +343,7 @@ export function detectToolFailure(input: {
   if (text && ABORT_SYNTHETIC_MESSAGE_REGEX.test(text)) {
     return { summary: summariseError(text), exploratory: true };
   }
-  if (text && NON_LEARNABLE_MEDIA_VALIDATION_REGEX.test(text)) {
+  if (text && NON_LEARNABLE_VALIDATION_REGEX.test(text)) {
     return { summary: summariseError(text), exploratory: true };
   }
   return null;

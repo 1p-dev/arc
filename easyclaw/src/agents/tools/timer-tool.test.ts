@@ -61,6 +61,15 @@ describe("timer tool", () => {
   it("uses a bounded interval and auto-cleanup count for polling", async () => {
     const { tool, callGatewayTool } = createHarness();
 
+    expect(tool.description).toContain("For stop-on-condition polling, use a one-shot callback");
+    expect(tool.description).toContain("repeating callbacks cannot be cancelled from chat");
+    expect(
+      (tool.parameters as { properties?: { repeat_count?: { description?: string } } }).properties
+        ?.repeat_count?.description,
+    ).toContain(
+      "schedule another one-shot callback only after confirming the condition is still pending",
+    );
+
     await tool.execute("timer-call", {
       system_message: "Check the deployment status again.",
       ui_message: "Checking deployment status",
