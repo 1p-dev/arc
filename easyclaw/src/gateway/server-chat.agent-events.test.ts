@@ -56,7 +56,8 @@ describe("agent event handler", () => {
     resetAgentRunContextForTest();
   });
 
-  afterEach(() => {
+  afterEach(async () => {
+    await new Promise<void>((resolve) => setImmediate(resolve));
     resetAgentRunContextForTest();
     if (originalAutoContinuationLookup === undefined) {
       delete (globalThis as Record<string, unknown>).__g1_peekAutoContinuationPending;
@@ -1013,7 +1014,7 @@ describe("agent event handler", () => {
     resetAgentRunContextForTest();
   });
 
-  it("broadcasts terminal session status to session subscribers on lifecycle end", () => {
+  it("broadcasts terminal session status before deferred lifecycle persistence", async () => {
     const { broadcastToConnIds, sessionEventSubscribers, handler } = createHarness({
       resolveSessionKeyForRun: () => "session-finished",
     });
@@ -1062,6 +1063,8 @@ describe("agent event handler", () => {
         abortedLastRun: false,
       }),
     );
+    expect(persistGatewaySessionLifecycleEventMock).not.toHaveBeenCalled();
+    await new Promise<void>((resolve) => setImmediate(resolve));
     expect(persistGatewaySessionLifecycleEventMock).toHaveBeenCalledWith({
       sessionKey: "session-finished",
       event: expect.objectContaining({

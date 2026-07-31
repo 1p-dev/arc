@@ -251,6 +251,26 @@ describe("gateway chat transcript writes (guardrail)", () => {
     expect(helperSrc).toContain("SessionManager.open(params.transcriptPath)");
     expect(helperSrc).toContain("appendMessage(messageBody)");
   });
+
+  it("keeps Stop and lifecycle notifications off full-session read paths", () => {
+    const abortPersistenceTs = fileURLToPath(
+      new URL("../../agents/pi-embedded-runner/chat-abort-persistence.ts", import.meta.url),
+    );
+    const abortPersistenceSrc = fs.readFileSync(abortPersistenceTs, "utf-8");
+    const serverChatTs = fileURLToPath(new URL("../server-chat.ts", import.meta.url));
+    const serverChatSrc = fs.readFileSync(serverChatTs, "utf-8");
+    const serverImplTs = fileURLToPath(new URL("../server.impl.ts", import.meta.url));
+    const serverImplSrc = fs.readFileSync(serverImplTs, "utf-8");
+
+    expect(abortPersistenceSrc).not.toContain("SessionManager.open");
+    expect(abortPersistenceSrc).not.toContain("readFile");
+    expect(abortPersistenceSrc).not.toContain("getEntries");
+    expect(abortPersistenceSrc).toContain("sessionManager.appendMessage");
+    expect(serverChatSrc).not.toContain("loadGatewaySessionRow");
+    expect(serverChatSrc).toContain("deriveGatewaySessionLifecycleSnapshot");
+    expect(serverImplSrc).toContain("includeRelationships: false");
+    expect(serverImplSrc).toContain("includeTranscriptUsageFallback: false");
+  });
 });
 
 describe("exec approval handlers", () => {

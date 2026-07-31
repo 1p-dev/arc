@@ -1,12 +1,12 @@
 import fs from "node:fs";
 import path from "node:path";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
-import {
-  type AbortReason,
-  abortLogFields,
-  describeAbortReason,
-} from "../../agents/abort-reason.js";
+import type { AbortReason } from "../../agents/abort-reason.js";
 import { resolveSessionAgentId } from "../../agents/agent-scope.js";
+import {
+  discardPendingChatAbortPersistence,
+  queuePendingChatAbortPersistence,
+} from "../../agents/pi-embedded-runner/chat-abort-persistence.js";
 import { resolveSessionLane } from "../../agents/pi-embedded-runner/lanes.js";
 import { rewriteTranscriptEntriesInSessionFile } from "../../agents/pi-embedded-runner/transcript-rewrite.js";
 import {
@@ -16,7 +16,7 @@ import {
 import { resolveAgentTimeoutMs } from "../../agents/timeout.js";
 import { resolveTextCommand } from "../../auto-reply/commands-registry.js";
 import { dispatchInboundMessage } from "../../auto-reply/dispatch.js";
-import { stopSubagentsForRequester } from "../../auto-reply/reply/abort.js";
+import { stopSubagentsForRequesterYielding } from "../../auto-reply/reply/abort.js";
 import {
   cancelPendingFollowupRuns,
   isQueuedFollowupCancelledError,
@@ -35,7 +35,6 @@ import { getQueuedCommandCount } from "../../process/command-queue.js";
 import { normalizeInputProvenance, type InputProvenance } from "../../sessions/input-provenance.js";
 import { resolveSendPolicy } from "../../sessions/send-policy.js";
 import { parseAgentSessionKey } from "../../sessions/session-key-utils.js";
-import { type SystemEntryMeta, systemForwardingPolicy } from "../../sessions/system-entry.js";
 import { stripInlineDirectiveTagsFromMessageForDisplay } from "../../utils/directive-tags.js";
 import {
   INTERNAL_MESSAGE_CHANNEL,
@@ -85,6 +84,7 @@ import {
   resolveSessionThinkingState,
   resolveSessionTranscriptCandidates,
 } from "../session-utils.js";
+import { transcriptHasIdempotencyKey } from "../system-entry.js";
 import { formatForLog } from "../ws-log.js";
 import { injectTimestamp, timestampOptsFromConfig } from "./agent-timestamp.js";
 import { setGatewayDedupeEntry } from "./agent-wait-dedupe.js";
@@ -113,14 +113,6 @@ type AbortOrigin = "rpc" | "stop-command";
 function abortReasonFromOrigin(origin: AbortOrigin): AbortReason {
   return origin === "stop-command" ? "stop_command" : "user_stop";
 }
-
-type AbortedPartialSnapshot = {
-  runId: string;
-  sessionId: string;
-  text: string;
-  abortOrigin: AbortOrigin;
-  abortReason: AbortReason;
-};
 
 type ChatAbortRequester = {
   connId?: string;
@@ -478,24 +470,6 @@ function ensureTranscriptFile(params: {
   }
 }
 
-function transcriptHasIdempotencyKey(transcriptPath: string, idempotencyKey: string): boolean {
-  try {
-    const lines = fs.readFileSync(transcriptPath, "utf-8").split(/\r?\n/);
-    for (const line of lines) {
-      if (!line.trim()) {
-        continue;
-      }
-      const parsed = JSON.parse(line) as { message?: { idempotencyKey?: unknown } };
-      if (parsed?.message?.idempotencyKey === idempotencyKey) {
-        return true;
-      }
-    }
-    return false;
-  } catch {
-    return false;
-  }
-}
-
 function appendAssistantTranscriptMessage(params: {
   message: string;
   label?: string;
@@ -611,133 +585,6 @@ function appendUserTranscriptMessage(params: {
   });
 }
 
-function collectSessionAbortPartials(params: {
-  chatAbortControllers: Map<string, ChatAbortControllerEntry>;
-  chatRunBuffers: Map<string, string>;
-  runIds: ReadonlySet<string>;
-  abortOrigin: AbortOrigin;
-}): AbortedPartialSnapshot[] {
-  const out: AbortedPartialSnapshot[] = [];
-  for (const [runId, active] of params.chatAbortControllers) {
-    if (!params.runIds.has(runId)) {
-      continue;
-    }
-    const text = params.chatRunBuffers.get(runId);
-    if (!text || !text.trim()) {
-      continue;
-    }
-    out.push({
-      runId,
-      sessionId: active.sessionId,
-      text,
-      abortOrigin: params.abortOrigin,
-      abortReason: abortReasonFromOrigin(params.abortOrigin),
-    });
-  }
-  return out;
-}
-
-function persistAbortedPartials(params: {
-  context: Pick<GatewayRequestContext, "logGateway">;
-  sessionKey: string;
-  snapshots: AbortedPartialSnapshot[];
-}) {
-  if (params.snapshots.length === 0) {
-    return;
-  }
-  const { storePath, entry } = loadSessionEntry(params.sessionKey);
-  for (const snapshot of params.snapshots) {
-    const sessionId = entry?.sessionId ?? snapshot.sessionId ?? snapshot.runId;
-    const appended = appendAssistantTranscriptMessage({
-      message: snapshot.text,
-      sessionId,
-      storePath,
-      sessionFile: entry?.sessionFile,
-      easySessionVersion: entry?.easySessionVersion,
-      createIfMissing: true,
-      idempotencyKey: `${snapshot.runId}:assistant`,
-      abortMeta: {
-        aborted: true,
-        origin: snapshot.abortOrigin,
-        runId: snapshot.runId,
-      },
-    });
-    if (!appended.ok) {
-      params.context.logGateway.warn(
-        `chat.abort transcript append failed: ${appended.error ?? "unknown error"}`,
-      );
-    }
-  }
-}
-
-/** Per-run abort-notice target. Unlike AbortedPartialSnapshot this carries no
- *  buffered text: the notice must persist for EVERY aborted run -- a Stop that
- *  lands during the tool phase has an empty stream buffer but still needs the
- *  durable "[Response interrupted...]" record (the UI shows nothing and the
- *  next-turn model never learns it was stopped otherwise). */
-type AbortNoticeTarget = {
-  runId: string;
-  sessionId: string;
-  abortOrigin: AbortOrigin;
-  abortReason: AbortReason;
-};
-
-function persistAbortNotice(params: {
-  context: Pick<GatewayRequestContext, "logGateway">;
-  sessionKey: string;
-  targets: AbortNoticeTarget[];
-}) {
-  if (params.targets.length === 0) {
-    return;
-  }
-  const { storePath, entry } = loadSessionEntry(params.sessionKey);
-  for (const snapshot of params.targets) {
-    const sessionId = entry?.sessionId ?? snapshot.sessionId ?? snapshot.runId;
-    const reason: AbortReason = snapshot.abortReason ?? "unknown";
-    // Keep the canonical user-stop wording (existing UI parser + tests rely on
-    // it); for any other reason embed the structured cause so the UI and the LLM
-    // both know *why* the turn stopped instead of guessing "by user".
-    const noticeMessage =
-      reason === "user_stop"
-        ? "[Response interrupted by user]"
-        : `[Response interrupted: ${describeAbortReason(reason)}]`;
-    params.context.logGateway.info(
-      `chat.abort notice: ${abortLogFields(reason, {
-        runId: snapshot.runId,
-        sessionId,
-        sessionKey: params.sessionKey,
-        origin: snapshot.abortOrigin,
-      })}`,
-    );
-    // Tag the notice as a type:"abort" system entry so it renders through the
-    // unified system-notice path and is classifiable, while staying an
-    // assistant-role message (the wording + role are unchanged, so the model,
-    // the existing UI text parser, and tests all behave exactly as before --
-    // only the metadata is additive). reason is carried in data for the UI.
-    const abortSystemMeta: SystemEntryMeta = {
-      type: "abort",
-      severity: "info",
-      forwardToModel: systemForwardingPolicy("abort").forwardToModel,
-      data: { reason },
-    };
-    const appended = appendAssistantTranscriptMessage({
-      message: noticeMessage,
-      sessionId,
-      storePath,
-      sessionFile: entry?.sessionFile,
-      easySessionVersion: entry?.easySessionVersion,
-      createIfMissing: true,
-      idempotencyKey: `${snapshot.runId}:abort-notice`,
-      system: abortSystemMeta,
-    });
-    if (!appended.ok) {
-      params.context.logGateway.warn(
-        `chat.abort notice append failed: ${appended.error ?? "unknown error"}`,
-      );
-    }
-  }
-}
-
 function createChatAbortOps(context: GatewayRequestContext): ChatAbortOps {
   return {
     chatAbortControllers: context.chatAbortControllers,
@@ -834,6 +681,43 @@ function cancelAuthorizedPendingChatFollowups(params: {
   return cancelledRunIds;
 }
 
+function deferAbortedRunCleanup(params: {
+  context: Pick<GatewayRequestContext, "logGateway">;
+  sessionKey: string;
+  runIds: string[];
+  cascadeSubagents: boolean;
+}): void {
+  if (params.runIds.length === 0) {
+    return;
+  }
+  setImmediate(() => {
+    for (const runId of params.runIds) {
+      markRunEnded({ runId });
+    }
+    if (!params.cascadeSubagents) {
+      return;
+    }
+    try {
+      void stopSubagentsForRequesterYielding({
+        cfg: loadConfig(),
+        requesterSessionKey: params.sessionKey,
+      }).catch((error) => {
+        params.context.logGateway.warn(
+          `chat.abort subagent cleanup failed: ${
+            error instanceof Error ? error.message : String(error)
+          }`,
+        );
+      });
+    } catch (error) {
+      params.context.logGateway.warn(
+        `chat.abort subagent cleanup failed: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      );
+    }
+  });
+}
+
 function abortChatRunsForSessionKeyWithPartials(params: {
   context: GatewayRequestContext;
   ops: ChatAbortOps;
@@ -865,29 +749,18 @@ function abortChatRunsForSessionKeyWithPartials(params: {
   });
   const pausedRunIdSet = new Set(pausedRunIds);
   const activeRunIds = authorizedRunIds.filter((runId) => !pausedRunIdSet.has(runId));
-  const authorizedRunIdSet = new Set(activeRunIds);
-  const snapshots = collectSessionAbortPartials({
-    chatAbortControllers: params.context.chatAbortControllers,
-    chatRunBuffers: params.context.chatRunBuffers,
-    runIds: authorizedRunIdSet,
-    abortOrigin: params.abortOrigin,
-  });
   const abortReason = abortReasonFromOrigin(params.abortOrigin);
-  // Capture notice targets BEFORE aborting -- abortChatRunById deletes the
-  // controller entry, and the notice needs each run's sessionId even when
-  // there is no buffered partial (snapshots only cover non-empty buffers).
-  const noticeTargets = new Map<string, AbortNoticeTarget>();
+  const runIds: string[] = [];
   for (const runId of activeRunIds) {
     const active = params.context.chatAbortControllers.get(runId);
-    noticeTargets.set(runId, {
+    queuePendingChatAbortPersistence({
       runId,
       sessionId: active?.sessionId ?? runId,
+      sessionKey: params.sessionKey,
+      partialText: params.context.chatRunBuffers.get(runId),
       abortOrigin: params.abortOrigin,
       abortReason,
     });
-  }
-  const runIds: string[] = [];
-  for (const runId of activeRunIds) {
     const res = abortChatRunById(params.ops, {
       runId,
       sessionKey: params.sessionKey,
@@ -896,41 +769,16 @@ function abortChatRunsForSessionKeyWithPartials(params: {
     });
     if (res.aborted) {
       runIds.push(runId);
+    } else {
+      discardPendingChatAbortPersistence(runId);
     }
   }
-  const res = {
+  return {
     aborted: runIds.length > 0,
     runIds,
     pausedRunIds,
     unauthorized: false,
   };
-  if (res.aborted) {
-    // Drop aborted runs from the in-flight set. The lifecycle end/error handler
-    // also clears these, but an abort does not always emit that phase, so an
-    // aborted run could otherwise linger and -- after a later gateway restart --
-    // surface a false "gateway restarted mid-response" notice on this session.
-    for (const runId of runIds) {
-      markRunEnded({ runId });
-    }
-    persistAbortedPartials({
-      context: params.context,
-      sessionKey: params.sessionKey,
-      snapshots,
-    });
-    // Inject a visible abort notice so the LLM (and UI) knows the previous
-    // response was interrupted.  Uses its own idempotency key to avoid
-    // colliding with the runner's own flush or the abort partial above.
-    // One notice per aborted RUN -- not per buffered partial: a Stop during
-    // the tool phase has an empty buffer but must still leave a record.
-    persistAbortNotice({
-      context: params.context,
-      sessionKey: params.sessionKey,
-      targets: runIds
-        .map((runId) => noticeTargets.get(runId))
-        .filter((t): t is AbortNoticeTarget => Boolean(t)),
-    });
-  }
-  return res;
 }
 
 function nextChatSeq(context: { agentRunSeq: Map<string, number> }, runId: string) {
@@ -1339,20 +1187,18 @@ export const chatHandlers: GatewayRequestHandlers = {
         respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, "unauthorized"));
         return;
       }
-      // Cascade abort to sub-agents spawned by this session.
-      if (res.aborted) {
-        try {
-          stopSubagentsForRequester({ cfg: loadConfig(), requesterSessionKey: rawSessionKey });
-        } catch {
-          // Best-effort: sub-agent stop failures should not block the abort response.
-        }
-      }
       respond(true, {
         ok: true,
         aborted: res.aborted,
         cancelled: false,
         pausedRunIds: res.pausedRunIds,
         runIds: res.runIds,
+      });
+      deferAbortedRunCleanup({
+        context,
+        sessionKey: rawSessionKey,
+        runIds: res.runIds,
+        cascadeSubagents: true,
       });
       return;
     }
@@ -1404,57 +1250,22 @@ export const chatHandlers: GatewayRequestHandlers = {
       runIds: new Set(authorizedSessionRuns.authorizedRunIds),
       disposition: "paused",
     });
-    const partialText = context.chatRunBuffers.get(runId);
+    queuePendingChatAbortPersistence({
+      runId,
+      sessionId: active.sessionId,
+      sessionKey: rawSessionKey,
+      partialText: context.chatRunBuffers.get(runId),
+      abortOrigin: "rpc",
+      abortReason: "user_stop",
+    });
     const res = abortChatRunById(ops, {
       runId,
       sessionKey: rawSessionKey,
       stopReason: "rpc",
       abortReason: "user_stop",
     });
-    // Cascade abort to sub-agents spawned by this session.
-    if (res.aborted) {
-      try {
-        stopSubagentsForRequester({ cfg: loadConfig(), requesterSessionKey: rawSessionKey });
-      } catch {
-        // Best-effort.
-      }
-    }
-    if (res.aborted) {
-      // Drop the aborted run from the in-flight set (parity with the
-      // session-scoped path): an abort does not always emit the lifecycle
-      // end phase, and a lingering entry surfaces a false "gateway restarted
-      // mid-response" notice on this session after a later restart.
-      markRunEnded({ runId });
-      if (partialText && partialText.trim()) {
-        persistAbortedPartials({
-          context,
-          sessionKey: rawSessionKey,
-          snapshots: [
-            {
-              runId,
-              sessionId: active.sessionId,
-              text: partialText,
-              abortOrigin: "rpc",
-              abortReason: "user_stop",
-            },
-          ],
-        });
-      }
-      // The notice is deliberately NOT gated on partial text: a Stop that
-      // lands during the tool phase has an empty stream buffer but still
-      // needs the durable "[Response interrupted by user]" record.
-      persistAbortNotice({
-        context,
-        sessionKey: rawSessionKey,
-        targets: [
-          {
-            runId,
-            sessionId: active.sessionId,
-            abortOrigin: "rpc",
-            abortReason: "user_stop",
-          },
-        ],
-      });
+    if (!res.aborted) {
+      discardPendingChatAbortPersistence(runId);
     }
     respond(true, {
       ok: true,
@@ -1463,6 +1274,14 @@ export const chatHandlers: GatewayRequestHandlers = {
       pausedRunIds,
       runIds: res.aborted ? [runId] : [],
     });
+    if (res.aborted) {
+      deferAbortedRunCleanup({
+        context,
+        sessionKey: rawSessionKey,
+        runIds: [runId],
+        cascadeSubagents: true,
+      });
+    }
   },
   "chat.send": async ({ params, respond, context, client }) => {
     // G1 patch (turn-timing): anchor the turn before any handler work so the
@@ -1622,6 +1441,12 @@ export const chatHandlers: GatewayRequestHandlers = {
         return;
       }
       respond(true, { ok: true, aborted: res.aborted, runIds: res.runIds });
+      deferAbortedRunCleanup({
+        context,
+        sessionKey: rawSessionKey,
+        runIds: res.runIds,
+        cascadeSubagents: false,
+      });
       return;
     }
 
@@ -2081,7 +1906,7 @@ export const chatHandlers: GatewayRequestHandlers = {
           });
         })
         .catch(async (err) => {
-      if (isQueuedFollowupCancelledError(err)) {
+          if (isQueuedFollowupCancelledError(err)) {
             // A removed item is terminal and should stay deduplicated. A paused
             // item is intentionally resumable with the same stable client ID,
             // so leave no completed entry that would swallow its retry.

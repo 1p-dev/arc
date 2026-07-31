@@ -128,6 +128,32 @@ function normalizeRequesterSessionKey(
   return resolveInternalSessionKey({ key: cleaned, alias, mainKey });
 }
 
+function stopActiveSubagentRun(params: {
+  cfg: OpenClawConfig;
+  run: {
+    runId: string;
+    childSessionKey: string;
+    endedAt?: number;
+  };
+}): boolean {
+  if (params.run.endedAt) {
+    return false;
+  }
+  const childKey = params.run.childSessionKey;
+  const cleared = clearSessionQueues([childKey]);
+  const parsed = parseAgentSessionKey(childKey);
+  const storePath = resolveStorePath(params.cfg.session?.store, { agentId: parsed?.agentId });
+  const sessionId = SessionStore.get(storePath, childKey)?.sessionId;
+  const aborted = sessionId ? abortDeps.abortEmbeddedPiRun(sessionId) : false;
+  const markedTerminated =
+    abortDeps.markSubagentRunTerminated({
+      runId: params.run.runId,
+      childSessionKey: childKey,
+      reason: "killed",
+    }) > 0;
+  return markedTerminated || aborted || cleared.followupCleared > 0 || cleared.laneCleared > 0;
+}
+
 export function stopSubagentsForRequester(params: {
   cfg: OpenClawConfig;
   requesterSessionKey?: string;
@@ -151,22 +177,8 @@ export function stopSubagentsForRequester(params: {
     }
     seenChildKeys.add(childKey);
 
-    if (!run.endedAt) {
-      const cleared = clearSessionQueues([childKey]);
-      const parsed = parseAgentSessionKey(childKey);
-      const storePath = resolveStorePath(params.cfg.session?.store, { agentId: parsed?.agentId });
-      const sessionId = SessionStore.get(storePath, childKey)?.sessionId;
-      const aborted = sessionId ? abortDeps.abortEmbeddedPiRun(sessionId) : false;
-      const markedTerminated =
-        abortDeps.markSubagentRunTerminated({
-          runId: run.runId,
-          childSessionKey: childKey,
-          reason: "killed",
-        }) > 0;
-
-      if (markedTerminated || aborted || cleared.followupCleared > 0 || cleared.laneCleared > 0) {
-        stopped += 1;
-      }
+    if (stopActiveSubagentRun({ cfg: params.cfg, run: { ...run, childSessionKey: childKey } })) {
+      stopped += 1;
     }
 
     // Cascade: also stop any sub-sub-agents spawned by this child.
@@ -175,6 +187,56 @@ export function stopSubagentsForRequester(params: {
       requesterSessionKey: childKey,
     });
     stopped += cascadeResult.stopped;
+  }
+
+  if (stopped > 0) {
+    logVerbose(`abort: stopped ${stopped} subagent run(s) for ${requesterKey}`);
+  }
+  return { stopped };
+}
+
+/**
+ * Stop a requester tree without monopolising the gateway event loop.
+ *
+ * Each child still uses the same queue, runner and registry operations as the
+ * synchronous command path, but control returns to the event loop between
+ * children so health checks and websocket traffic can continue.
+ */
+export async function stopSubagentsForRequesterYielding(params: {
+  cfg: OpenClawConfig;
+  requesterSessionKey?: string;
+}): Promise<{ stopped: number }> {
+  const requesterKey = normalizeRequesterSessionKey(params.cfg, params.requesterSessionKey);
+  if (!requesterKey) {
+    return { stopped: 0 };
+  }
+
+  const controllerKeys = [requesterKey];
+  const seenControllerKeys = new Set<string>();
+  const seenChildKeys = new Set<string>();
+  let stopped = 0;
+
+  while (controllerKeys.length > 0) {
+    const controllerKey = controllerKeys.shift();
+    if (!controllerKey || seenControllerKeys.has(controllerKey)) {
+      continue;
+    }
+    seenControllerKeys.add(controllerKey);
+
+    for (const run of abortDeps.listSubagentRunsForController(controllerKey)) {
+      const childKey = run.childSessionKey?.trim();
+      if (!childKey || seenChildKeys.has(childKey)) {
+        continue;
+      }
+      seenChildKeys.add(childKey);
+
+      if (stopActiveSubagentRun({ cfg: params.cfg, run: { ...run, childSessionKey: childKey } })) {
+        stopped += 1;
+      }
+
+      controllerKeys.push(childKey);
+      await new Promise<void>((resolve) => setImmediate(resolve));
+    }
   }
 
   if (stopped > 0) {

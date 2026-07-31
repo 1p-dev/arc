@@ -207,6 +207,7 @@ import { resolveHookClientIpConfig } from "./server/hooks.js";
 import { createReadinessChecker } from "./server/readiness.js";
 import { loadGatewayTlsRuntime } from "./server/tls.js";
 import { createGatewayBoundSessionInputRuntime } from "./session-input-runtime.js";
+import { LiveSessionUsageTracker } from "./session-live-usage.js";
 import { resolveSessionKeyForTranscriptFile } from "./session-transcript-key.js";
 import { attachOpenClawTranscriptMeta, loadGatewaySessionRow } from "./session-utils.js";
 import {
@@ -1288,13 +1289,13 @@ export async function startGatewayServer(
     writeSafeModeCommandNotices();
   }
 
+  const liveSessionUsage = new LiveSessionUsageTracker();
   const transcriptUnsub = minimalTestGateway
     ? null
     : onSessionTranscriptUpdate((update) => {
-        const hasDurableMessage =
-          update.message !== undefined &&
-          typeof update.messageId === "string" &&
-          Boolean(update.messageId.trim());
+        const durableMessageId =
+          typeof update.messageId === "string" ? update.messageId.trim() : "";
+        const hasDurableMessage = update.message !== undefined && durableMessageId.length > 0;
         const sessionKey =
           update.sessionKey ?? resolveSessionKeyForTranscriptFile(update.sessionFile);
         if (!sessionKey || !hasDurableMessage) {
@@ -1321,7 +1322,23 @@ export async function startGatewayServer(
           return;
         }
         const messageSeq = update.messageSeq;
-        const sessionRow = loadGatewaySessionRow(sessionKey);
+        const sessionRow = loadGatewaySessionRow(sessionKey, {
+          includeRelationships: false,
+          includeTranscriptUsageFallback: false,
+        });
+        const liveUsage = sessionRow
+          ? liveSessionUsage.observe({
+              sessionKey,
+              messageId: durableMessageId,
+              message: update.message,
+              base: sessionRow,
+            })
+          : null;
+        const inputTokens = liveUsage?.inputTokens ?? sessionRow?.inputTokens; // secret-scan-ok: usage count
+        const outputTokens = liveUsage?.outputTokens ?? sessionRow?.outputTokens; // secret-scan-ok: usage count
+        const totalTokens = liveUsage?.totalTokens ?? sessionRow?.totalTokens; // secret-scan-ok: usage count
+        const totalTokensFresh = liveUsage?.totalTokensFresh ?? sessionRow?.totalTokensFresh;
+        const estimatedCostUsd = liveUsage?.estimatedCostUsd ?? sessionRow?.estimatedCostUsd;
         const sessionSnapshot = sessionRow
           ? {
               session: {
@@ -1346,11 +1363,11 @@ export async function startGatewayServer(
                 reasoningLevel: sessionRow.reasoningLevel,
                 elevatedLevel: sessionRow.elevatedLevel,
                 sendPolicy: sessionRow.sendPolicy,
-                inputTokens: sessionRow.inputTokens, // secret-scan-ok: usage count
-                outputTokens: sessionRow.outputTokens, // secret-scan-ok: usage count
-                totalTokens: sessionRow.totalTokens, // secret-scan-ok: usage count
-                totalTokensFresh: sessionRow.totalTokensFresh,
-                estimatedCostUsd: sessionRow.estimatedCostUsd,
+                inputTokens, // secret-scan-ok: usage count
+                outputTokens, // secret-scan-ok: usage count
+                totalTokens, // secret-scan-ok: usage count
+                totalTokensFresh,
+                estimatedCostUsd,
                 status: sessionRow.status,
                 startedAt: sessionRow.startedAt,
                 endedAt: sessionRow.endedAt,
@@ -1380,10 +1397,10 @@ export async function startGatewayServer(
               lastChannel: sessionRow.lastChannel,
               lastTo: sessionRow.lastTo,
               lastAccountId: sessionRow.lastAccountId,
-              totalTokens: sessionRow.totalTokens,
-              totalTokensFresh: sessionRow.totalTokensFresh,
+              totalTokens,
+              totalTokensFresh,
               contextTokens: sessionRow.contextTokens,
-              estimatedCostUsd: sessionRow.estimatedCostUsd,
+              estimatedCostUsd,
               modelProvider: sessionRow.modelProvider,
               model: sessionRow.model,
               status: sessionRow.status,
@@ -1449,7 +1466,10 @@ export async function startGatewayServer(
         if (connIds.size === 0) {
           return;
         }
-        const sessionRow = loadGatewaySessionRow(event.sessionKey);
+        const sessionRow = loadGatewaySessionRow(event.sessionKey, {
+          includeRelationships: false,
+          includeTranscriptUsageFallback: false,
+        });
         broadcastToConnIds(
           "sessions.changed",
           {

@@ -125,6 +125,7 @@ import { derivePromptTokens, normalizeUsage, type UsageLike } from "../../usage.
 import { DEFAULT_BOOTSTRAP_FILENAME } from "../../workspace.js";
 import { isRunnerAbortError, isSessionsYieldAbort } from "../abort.js";
 import { isCacheTtlEligibleProvider } from "../cache-ttl.js";
+import { persistPendingChatAbortToSessionManager } from "../chat-abort-persistence.js";
 import type { CompactEmbeddedPiSessionParams } from "../compact.js";
 import { buildEmbeddedCompactionRuntimeContext } from "../compaction-runtime-context.js";
 import { resolveCompactionTimeoutMs } from "../compaction-safety-timeout.js";
@@ -3939,6 +3940,14 @@ export async function runEmbeddedAttempt(
         ...(toolFlushTimeoutMs !== undefined ? { timeoutMs: toolFlushTimeoutMs } : {}),
         clearPendingOnTimeout: true,
       });
+      if (sessionManager) {
+        persistPendingChatAbortToSessionManager({
+          runId: params.runId,
+          sessionId: params.sessionId,
+          sessionFile: params.sessionFile,
+          sessionManager,
+        });
+      }
       session?.dispose();
       releaseWsSession(params.sessionId);
       await bundleMcpRuntime?.dispose();

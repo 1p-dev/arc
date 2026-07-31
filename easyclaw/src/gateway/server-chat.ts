@@ -35,7 +35,7 @@ import {
   deriveGatewaySessionLifecycleSnapshot,
   persistGatewaySessionLifecycleEvent,
 } from "./session-lifecycle-state.js";
-import { loadGatewaySessionRow, loadSessionEntry } from "./session-utils.js";
+import { loadSessionEntry } from "./session-utils.js";
 import { formatForLog } from "./ws-log.js";
 
 const TEAM_CHAT_TOOL_NAMES = new Set([
@@ -544,29 +544,27 @@ export function createAgentEventHandler({
   onTeamChatTerminalFailure,
   onMalformedToolCallFailure,
 }: AgentEventHandlerOptions) {
-  const buildSessionEventSnapshot = (sessionKey: string, evt?: AgentEventPayload) => {
-    const row = loadGatewaySessionRow(sessionKey);
-    const lifecyclePatch = evt
-      ? deriveGatewaySessionLifecycleSnapshot({
-          session: row
-            ? {
-                updatedAt: row.updatedAt ?? undefined,
-                status: row.status,
-                startedAt: row.startedAt,
-                endedAt: row.endedAt,
-                runtimeMs: row.runtimeMs,
-                abortedLastRun: row.abortedLastRun,
-              }
-            : undefined,
-          event: evt,
-        })
-      : {};
-    const session = row ? { ...row, ...lifecyclePatch } : undefined;
-    const snapshotSource = session ?? lifecyclePatch;
+  const lifecycleSnapshots = new Map<
+    string,
+    ReturnType<typeof deriveGatewaySessionLifecycleSnapshot>
+  >();
+
+  const buildSessionEventSnapshot = (sessionKey: string, evt: AgentEventPayload) => {
     const phase =
       evt?.stream === "lifecycle" && typeof evt.data?.phase === "string"
         ? evt.data.phase
         : undefined;
+    const previous = lifecycleSnapshots.get(sessionKey);
+    const lifecyclePatch = deriveGatewaySessionLifecycleSnapshot({
+      session: previous,
+      event: evt,
+    });
+    const snapshotSource = { ...previous, ...lifecyclePatch };
+    if (phase === "start") {
+      lifecycleSnapshots.set(sessionKey, snapshotSource);
+    } else if (phase === "end" || phase === "error") {
+      lifecycleSnapshots.delete(sessionKey);
+    }
     const activeRunId = phase === "start" ? evt?.runId : undefined;
     const queuedRunPending = getQueuedCommandCount(resolveSessionLane(sessionKey)) > 0;
     // Force null on end/error so an end snapshot can never be re-activated by a
@@ -595,13 +593,7 @@ export function createAgentEventHandler({
       status,
     });
     return {
-      ...(session ? { session } : {}),
-      totalTokens: row?.totalTokens,
-      totalTokensFresh: row?.totalTokensFresh,
-      contextTokens: row?.contextTokens,
-      estimatedCostUsd: row?.estimatedCostUsd,
-      modelProvider: row?.modelProvider,
-      model: row?.model,
+      session: snapshotSource,
       status,
       activeRunId: activeRunId ?? null,
       queuedRunPending,
@@ -613,6 +605,25 @@ export function createAgentEventHandler({
       updatedAt: snapshotSource.updatedAt,
       abortedLastRun: snapshotSource.abortedLastRun,
     };
+  };
+
+  const deferLifecycleDurability = (params: {
+    event: AgentEventPayload;
+    runId: string;
+    sessionKey?: string;
+    terminal: boolean;
+  }) => {
+    setImmediate(() => {
+      if (params.terminal) {
+        markRunEnded({ runId: params.runId });
+      }
+      if (params.sessionKey) {
+        void persistGatewaySessionLifecycleEvent({
+          sessionKey: params.sessionKey,
+          event: params.event,
+        }).catch(() => undefined);
+      }
+    });
   };
 
   const emitChatDelta = (
@@ -1108,9 +1119,6 @@ export function createAgentEventHandler({
       clearAgentRunContext(evt.runId);
       agentRunSeq.delete(evt.runId);
       agentRunSeq.delete(clientRunId);
-      // Run finished cleanly -> drop it from the in-flight set so a restart
-      // afterward doesn't mistake it for an interrupted run.
-      markRunEnded({ runId: clientRunId });
       // Drop any accept marker so it can never re-assert "active" after a clean
       // end (runs before the sessions.changed broadcast below, in this same
       // synchronous pass).
@@ -1119,11 +1127,20 @@ export function createAgentEventHandler({
       }
     }
 
-    if (
-      sessionKey &&
-      (lifecyclePhase === "start" || lifecyclePhase === "end" || lifecyclePhase === "error")
-    ) {
-      void persistGatewaySessionLifecycleEvent({ sessionKey, event: evt }).catch(() => undefined);
+    const shouldPersistLifecycle =
+      lifecyclePhase === "start" || lifecyclePhase === "end" || lifecyclePhase === "error";
+    const lifecycleSnapshot =
+      sessionKey && shouldPersistLifecycle ? buildSessionEventSnapshot(sessionKey, evt) : undefined;
+    if (shouldPersistLifecycle) {
+      deferLifecycleDurability({
+        event: evt,
+        runId: clientRunId,
+        sessionKey,
+        terminal: lifecyclePhase === "end" || lifecyclePhase === "error",
+      });
+    }
+
+    if (sessionKey && shouldPersistLifecycle) {
       const sessionEventConnIds = sessionEventSubscribers.getAll();
       if (sessionEventConnIds.size > 0) {
         broadcastToConnIds(
@@ -1133,7 +1150,7 @@ export function createAgentEventHandler({
             phase: lifecyclePhase,
             runId: evt.runId,
             ts: evt.ts,
-            ...buildSessionEventSnapshot(sessionKey, evt),
+            ...lifecycleSnapshot,
           },
           sessionEventConnIds,
           { dropIfSlow: true },

@@ -193,6 +193,11 @@ function open(): StoreState | null {
       db = new sqlite.DatabaseSync(file);
       db.exec("PRAGMA journal_mode = WAL;");
       db.exec("PRAGMA busy_timeout = 5000;");
+      // NORMAL preserves database consistency in WAL mode while avoiding an
+      // extra fsync on every small metadata write. A host power loss may lose
+      // the most recent committed metadata transaction, which is preferable to
+      // making routine lifecycle writes stall the shared gateway event loop.
+      db.exec("PRAGMA synchronous = NORMAL;");
       migrate(db);
       state = { db, statements: new Map() };
       return state;

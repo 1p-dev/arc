@@ -1,8 +1,12 @@
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { CURRENT_SESSION_VERSION } from "@earendil-works/pi-coding-agent";
+import { CURRENT_SESSION_VERSION, SessionManager } from "@earendil-works/pi-coding-agent";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  __testing as abortPersistenceTesting,
+  persistPendingChatAbortToSessionManager,
+} from "../../agents/pi-embedded-runner/chat-abort-persistence.js";
 import {
   createActiveRun,
   createChatAbortContext,
@@ -66,6 +70,22 @@ function setMockSessionEntry(transcriptPath: string, sessionId: string) {
   sessionEntryState.sessionId = sessionId;
 }
 
+function flushPendingAbortPersistence(params: {
+  transcriptPath: string;
+  sessionId: string;
+  runIds: string[];
+}) {
+  const sessionManager = SessionManager.open(params.transcriptPath);
+  for (const runId of params.runIds) {
+    persistPendingChatAbortToSessionManager({
+      runId,
+      sessionId: params.sessionId,
+      sessionFile: params.transcriptPath,
+      sessionManager,
+    });
+  }
+}
+
 async function createTranscriptFixture(prefix: string) {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), prefix));
   const sessionId = "sess-main";
@@ -76,6 +96,7 @@ async function createTranscriptFixture(prefix: string) {
 }
 
 afterEach(() => {
+  abortPersistenceTesting.reset();
   vi.restoreAllMocks();
 });
 
@@ -99,6 +120,7 @@ describe("chat abort transcript persistence", () => {
       nodeSendToSession: vi.fn(),
       logGateway: { info: vi.fn(), warn: vi.fn() },
     });
+    const sessionOpenSpy = vi.spyOn(SessionManager, "open");
 
     await invokeChatAbortHandler({
       handler: chatHandlers["chat.abort"],
@@ -110,6 +132,14 @@ describe("chat abort transcript persistence", () => {
     const [ok1, payload1] = respond.mock.calls.at(-1) ?? [];
     expect(ok1).toBe(true);
     expect(payload1).toMatchObject({ aborted: true, runIds: [runId] });
+    expect(sessionOpenSpy).not.toHaveBeenCalled();
+    sessionOpenSpy.mockRestore();
+    expect(
+      (await readTranscriptLines(transcriptPath)).some(
+        (line) => line.message?.idempotencyKey === `${runId}:assistant`,
+      ),
+    ).toBe(false);
+    flushPendingAbortPersistence({ transcriptPath, sessionId, runIds: [runId] });
 
     context.chatAbortControllers.set(runId, createActiveRun("main", { sessionId }));
     context.chatRunBuffers.set(runId, "Partial from run abort");
@@ -121,6 +151,7 @@ describe("chat abort transcript persistence", () => {
       request: { sessionKey: "main", runId },
       respond,
     });
+    flushPendingAbortPersistence({ transcriptPath, sessionId, runIds: [runId] });
 
     const lines = await readTranscriptLines(transcriptPath);
     const persisted = lines
@@ -173,6 +204,11 @@ describe("chat abort transcript persistence", () => {
     expect(ok).toBe(true);
     expect(payload).toMatchObject({ aborted: true });
     expect(payload.runIds).toEqual(expect.arrayContaining(["run-a", "run-b"]));
+    flushPendingAbortPersistence({
+      transcriptPath,
+      sessionId,
+      runIds: ["run-a", "run-b"],
+    });
 
     const lines = await readTranscriptLines(transcriptPath);
     const runAPersisted = lines
@@ -238,6 +274,11 @@ describe("chat abort transcript persistence", () => {
     const [ok, payload] = respond.mock.calls.at(-1) ?? [];
     expect(ok).toBe(true);
     expect(payload).toMatchObject({ aborted: true, runIds: ["run-stop-1"] });
+    flushPendingAbortPersistence({
+      transcriptPath,
+      sessionId,
+      runIds: ["run-stop-1"],
+    });
 
     const lines = await readTranscriptLines(transcriptPath);
     const persisted = lines
@@ -276,6 +317,7 @@ describe("chat abort transcript persistence", () => {
     const [ok, payload] = respond.mock.calls.at(-1) ?? [];
     expect(ok).toBe(true);
     expect(payload).toMatchObject({ aborted: true, runIds: [runId] });
+    flushPendingAbortPersistence({ transcriptPath, sessionId, runIds: [runId] });
 
     const lines = await readTranscriptLines(transcriptPath);
     const persisted = lines

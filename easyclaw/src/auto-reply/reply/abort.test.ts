@@ -16,6 +16,7 @@ import {
   resolveSessionEntryForKey,
   setAbortMemory,
   shouldSkipMessageByAbortCutoff,
+  stopSubagentsForRequesterYielding,
   tryFastAbortFromMessage,
 } from "./abort.js";
 import { enqueueFollowupRun, getFollowupQueueDepth, type FollowupRun } from "./queue.js";
@@ -692,5 +693,50 @@ describe("abort detection", () => {
     expect(subagentRegistryMocks.markSubagentRunTerminated).toHaveBeenCalledWith(
       expect.objectContaining({ runId: "run-2", childSessionKey: depth2Key }),
     );
+  });
+
+  it("yielding cascade releases the event loop between child stops", async () => {
+    subagentRegistryMocks.listSubagentRunsForRequester.mockClear();
+    subagentRegistryMocks.markSubagentRunTerminated.mockClear();
+    const sessionKey = "telegram:parent";
+    const firstChildKey = "agent:main:subagent:first";
+    const secondChildKey = "agent:main:subagent:second";
+    const { cfg } = await createAbortConfig({
+      sessionIdsByKey: {
+        [firstChildKey]: "session-first",
+        [secondChildKey]: "session-second",
+      },
+    });
+    subagentRegistryMocks.listSubagentRunsForRequester
+      .mockReturnValueOnce([
+        {
+          runId: "run-first",
+          childSessionKey: firstChildKey,
+          requesterSessionKey: sessionKey,
+          requesterDisplayKey: sessionKey,
+          task: "first",
+          cleanup: "keep",
+          createdAt: Date.now(),
+        },
+        {
+          runId: "run-second",
+          childSessionKey: secondChildKey,
+          requesterSessionKey: sessionKey,
+          requesterDisplayKey: sessionKey,
+          task: "second",
+          cleanup: "keep",
+          createdAt: Date.now(),
+        },
+      ])
+      .mockReturnValue([]);
+
+    const stopping = stopSubagentsForRequesterYielding({
+      cfg,
+      requesterSessionKey: sessionKey,
+    });
+
+    expect(subagentRegistryMocks.markSubagentRunTerminated).toHaveBeenCalledTimes(1);
+    await expect(stopping).resolves.toEqual({ stopped: 2 });
+    expect(subagentRegistryMocks.markSubagentRunTerminated).toHaveBeenCalledTimes(2);
   });
 });
