@@ -10,16 +10,25 @@ import { main } from "./artifact.mjs";
 
 const runner = new ScenarioRunner({ main });
 
+// Use x.result for custom checks. It throws when the artifact saved no result,
+// so a missing output cannot make an assertion pass accidentally.
+
 // 1. Happy direct call: valid input -> structured quote result.
 runner.scenario("direct call computes a quote", () => {
   return {
     direct: { weightKg: 5, distanceKm: 200, priority: "standard" },
-    expect: (x) => x.resultContains({
-      ok: true,
-      costMinor: 1700,
-      currency: "GBP",
-      etaDays: 5,
-    }),
+    expect: (x) => {
+      const result = x.result;
+      x.resultContains({
+        ok: true,
+        costMinor: 1700,
+        currency: "GBP",
+        etaDays: 5,
+      });
+      if (result.breakdown?.baseMinor !== 500) {
+        throw new Error("expected a quote breakdown");
+      }
+    },
   };
 });
 

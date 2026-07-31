@@ -104,6 +104,8 @@ Keep execution health and business outcome separate. The runtime status describe
 
 For example, a non-matching message handled according to policy may return `{ok:true, code:"ignored_not_relevant"}`. Failure to perform a required classification returns `ok:false`; successfully sending the required fallback report returns `{ok:true, code:"reported_unclassifiable"}`. Do not swallow an exception and claim success. Acceptance rejects a saved business failure even when the process exits cleanly.
 
+Prefer safety by construction. Keep restricted data out of downstream composers and effects instead of adding a token-overlap or substring scanner over their finished output. Any additional rejection guard must be required by the source or `REVIEW.md` and precise enough to preserve nearby valid cases.
+
 ## Manifest contract
 
 Required fields for a managed compile are `flowName`, `flowPath`, `sourceHash`, `artifact`, and a non-empty modern `smokeRuns` suite. Include `triggerSubscriptions`, `bindings` and `entryPoint` when declared. The single-case `smokeInput` and `smokeTape` forms are compatibility inputs for trusted legacy re-acceptance only; a managed compiler job cannot downgrade to them.
@@ -172,6 +174,10 @@ Each case contains:
 - one scripted tape sequence for the asks and waits in that branch;
 - `expectedResult.code` naming the exact successful handled branch;
 - an artifact result whose success or failure matches the case expectation.
+
+For every rejection or safety guard, include a close pair: one case where the guard must fire and one nearby valid case that must return its full successful result and material effect. Hold unrelated inputs steady where practical. A negative-only case proves that a guard fires, not that it is precise.
+
+Use `x.result` for custom `ScenarioRunner` assertions. It throws when the artifact saved no result, so a missing output cannot make an assertion pass accidentally. Use `x.resultContains(...)` for subset checks; do not read the mock runtime's private result field.
 
 The trigger fixture supplies the actual start input. For a channel trigger, include the real `payload.message` fields used by the artifact and match the subscription's channel, account, sender, conversation and message type. The subscription filter must use exact `source`, `channel` and `accountId`, a non-wildcard `from` subset, and matching optional conversation/message-type constraints from the sealed readiness contract. Put direct-only fields such as `mediatorSessionKey` in the case `input`; the build boundary merges them with the trigger envelope.
 

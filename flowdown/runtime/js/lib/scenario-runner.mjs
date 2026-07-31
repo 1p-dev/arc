@@ -34,7 +34,10 @@
 //
 //   return {
 //     direct: { customerId: "C-1" },
-//     expect: (x) => x.resultContains({ ok: true }),
+//     expect: (x) => {
+//       const result = x.result; // throws if the artifact saved no result
+//       x.resultContains({ ok: true });
+//     },
 //   };
 
 process.env.FLOWDOWN_TEST_MODE = "1";
@@ -164,6 +167,13 @@ class ScenarioAssertions {
 
   _fail(msg) { this._failures.push(msg); }
 
+  /** The captured flow result. Throws so custom assertions cannot inspect a missing result. */
+  get result() {
+    const result = this.rt?.__result;
+    if (result == null) throw new Error("expected a result, none captured");
+    return result;
+  }
+
   /** An ask was fired on a conversation at a step. */
   asked(conversationId, step) {
     const hit = this._all.some((o) => (o.kind === "ask" || o.kind === "callAgent")
@@ -212,8 +222,13 @@ class ScenarioAssertions {
 
   /** The flow result (rt.result captured by the mock) deep-contains a subset. */
   resultContains(subset) {
-    const result = this.rt.__result ?? null;
-    if (!result) { this._fail(`expected a result, none captured`); return this; }
+    let result;
+    try {
+      result = this.result;
+    } catch (err) {
+      this._fail(err?.message ?? String(err));
+      return this;
+    }
     if (!_deepContains(result, subset)) {
       this._fail(`result ${JSON.stringify(result)} does not contain ${JSON.stringify(subset)}`);
     }

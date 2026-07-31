@@ -83,6 +83,8 @@ Record only choices the compiler could not recover mechanically from the source 
 - operator-tunable config keys;
 - credential and source-scope constraints.
 
+Prefer structural boundaries over heuristic post-checks. Do not add a guard that changes valid business outcomes unless the source or `REVIEW.md` requires it.
+
 Do not add a second obligations table. Section 4 names the cases that prove material branches, and the coding worker generates concrete obligation-to-code coverage from the finished artifact in `compilation-notes.md`.
 
 ### 4. Acceptance cases
@@ -90,6 +92,8 @@ Do not add a second obligations table. Section 4 names the cases that prove mate
 List ordered cases for `manifest.smokeRuns`, one line per case: short label, the fixture or reply difference that selects the branch, exact expected successful result code and any material side effect. Refer to the sealed source for fields common to every case.
 
 Each case becomes a separate acceptance run. Never place two initial trigger entries in one case. Include real trigger envelope fields for channel fixtures. A completed `ok:false` result is a failure.
+
+For every rejection or safety guard, pair the rejecting case with a nearby valid case that must still succeed. Change only the boundary condition where practical so an over-broad guard is exposed.
 
 Name only focused business or scenario tests beyond those cases. Do not claim that a synthetic case proves channel or webhook admission.
 
@@ -107,6 +111,7 @@ Before completing:
 - the front matter uses the exact keys above and its source hash matches the file read;
 - every dependency is resolved, or the status accurately distinguishes `preflight_incomplete` from a genuinely emergent `blocked_on_operator` decision;
 - every material branch has an acceptance or scenario case;
+- every rejection or safety guard has a paired nearby pass case;
 - the selected reference exists and was read;
 - external-trigger readiness is represented by the typed report, not “provider active” prose;
 - no section contains `TBD`, invented facts, secrets or raw log output;

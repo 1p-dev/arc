@@ -127,6 +127,32 @@ test("runner drives a direct-callable artifact with typed input", async () => {
   process.exitCode = 0;
 });
 
+test("runner exposes the captured result through a safe public accessor", async () => {
+  const saved = { ok: true, code: "ready", value: 42 };
+  const runner = new ScenarioRunner({
+    main: async (rt) => rt.result(saved),
+  });
+  runner.scenario("custom assertions inspect the saved result", () => ({
+    direct: {},
+    expect: (x) => assert.deepEqual(x.result, saved),
+  }));
+  const result = await runner.run();
+  assert.equal(result.ok, true);
+  process.exitCode = 0;
+});
+
+test("runner fails a custom assertion that reads a missing result", async () => {
+  const runner = new ScenarioRunner({ main: async () => undefined });
+  runner.scenario("missing result cannot pass vacuously", () => ({
+    direct: {},
+    expect: (x) => void x.result,
+  }));
+  const result = await runner.run();
+  assert.equal(result.ok, false);
+  assert.match(result.failures[0].error, /expected a result, none captured/);
+  process.exitCode = 0;
+});
+
 test("runner reports artifact throw as failure", async () => {
   const runner = new ScenarioRunner({ main: async () => { throw new Error("boom"); } });
   runner.scenario("artifact crashes", () => ({

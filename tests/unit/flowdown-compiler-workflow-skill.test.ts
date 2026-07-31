@@ -42,6 +42,7 @@ describe("Flowdown compiler workflow skills", () => {
     expect(plan).toContain("Do not copy it into the flow directory");
     expect(plan).toContain("Do not load the Node compiler, artifact, config, logging and every provider skill");
     expect(plan).toContain("Do not add a second obligations table");
+    expect(plan).toContain("every rejection or safety guard has a paired nearby pass case");
     expect(plan).toContain("there is no outcome, completion, test-result");
     expect(plan).toContain("do not update it during close-out");
     expect(preflight).toContain("flowdown_check_readiness");
@@ -61,6 +62,8 @@ describe("Flowdown compiler workflow skills", () => {
     expect(node).toContain("Do not repeat the plan, coverage rows, revision history");
     expect(artifact).toContain("executes cases independently and in order");
     expect(artifact).toContain("Never flatten branches into one tape");
+    expect(artifact).toContain("one nearby valid case that must return its full successful result");
+    expect(artifact).toContain("Use `x.result` for custom `ScenarioRunner` assertions");
     expect(artifact).not.toContain("Coverage Contract");
   });
 
