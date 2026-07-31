@@ -25,6 +25,7 @@ import {
   updateSessionStore,
 } from "../../config/sessions.js";
 import { isEngramAgentId } from "../../engram/runtime-policy.js";
+import { createSubsystemLogger } from "../../logging/subsystem.js";
 import {
   normalizeAgentId,
   parseAgentSessionKey,
@@ -92,6 +93,7 @@ import {
   loadCombinedSessionStoreForGateway,
   loadGatewaySessionRow,
   loadSessionGroup,
+  loadSessionGroupCooperatively,
   loadSessionEntry,
   migrateAndPruneGatewaySessionStoreKey,
   readSessionPreviewItemsFromTranscript,
@@ -104,6 +106,7 @@ import {
   type SessionsPreviewEntry,
   type SessionsPreviewResult,
   readSessionMessages,
+  type SessionGroupTraversalProgress,
 } from "../session-utils.js";
 import { applySessionsPatchToStore } from "../sessions-patch.js";
 import { resolveSessionKeyFromResolveParams } from "../sessions-resolve.js";
@@ -118,6 +121,8 @@ import type {
   RespondFn,
 } from "./types.js";
 import { assertValidParams } from "./validation.js";
+
+const sessionGroupLog = createSubsystemLogger("session-group");
 
 function requireSessionKey(key: unknown, respond: RespondFn): string | null {
   const raw =
@@ -2447,7 +2452,7 @@ export const sessionsHandlers: GatewayRequestHandlers = {
     const messages = limit < allMessages.length ? allMessages.slice(-limit) : allMessages;
     respond(true, { messages }, undefined);
   },
-  "session_group.get": ({ params, respond }) => {
+  "session_group.get": async ({ params, respond }) => {
     if (!assertValidParams(params, validateSessionGroupGetParams, "session_group.get", respond)) {
       return;
     }
@@ -2456,8 +2461,44 @@ export const sessionsHandlers: GatewayRequestHandlers = {
     if (!key) {
       return;
     }
-    const group = loadSessionGroup(key);
-    respond(true, group ?? { rootKey: key, activeKey: key, members: [] }, undefined);
+    const startedAt = Date.now();
+    let progress: SessionGroupTraversalProgress = { phase: "initial", members: 0 };
+    const slowLog = setTimeout(() => {
+      sessionGroupLog.warn("session_group.get still running", {
+        sessionKey: key,
+        elapsedMs: Date.now() - startedAt,
+        ...progress,
+      });
+    }, 1_000);
+    slowLog.unref?.();
+    try {
+      const group = await loadSessionGroupCooperatively(key, {
+        timeoutMs: 10_000,
+        onProgress: (nextProgress) => {
+          progress = nextProgress;
+        },
+      });
+      const elapsedMs = Date.now() - startedAt;
+      if (elapsedMs >= 500) {
+        sessionGroupLog.warn("session_group.get completed slowly", {
+          sessionKey: key,
+          elapsedMs,
+          members: group?.members.length ?? 0,
+          phase: "complete",
+        });
+      }
+      respond(true, group ?? { rootKey: key, activeKey: key, members: [] }, undefined);
+    } catch (error) {
+      sessionGroupLog.warn("session_group.get failed", {
+        sessionKey: key,
+        elapsedMs: Date.now() - startedAt,
+        ...progress,
+        error: error instanceof Error ? error.message : String(error),
+      });
+      throw error;
+    } finally {
+      clearTimeout(slowLog);
+    }
   },
   "sessions.compact": async ({ params, respond, context }) => {
     if (!assertValidParams(params, validateSessionsCompactParams, "sessions.compact", respond)) {

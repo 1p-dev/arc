@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import { setImmediate as setImmediatePromise } from "node:timers/promises";
 import { resolveAgentWorkspaceDir, resolveDefaultAgentId } from "../agents/agent-scope.js";
 import { lookupContextTokens, resolveContextTokensForModel } from "../agents/context.js";
 import { DEFAULT_CONTEXT_TOKENS, DEFAULT_MODEL, DEFAULT_PROVIDER } from "../agents/defaults.js";
@@ -1336,6 +1337,14 @@ export interface SessionGroupResult {
   members: SessionGroupMember[];
 }
 
+const MAX_SESSION_GROUP_MEMBERS = 10_000;
+const DEFAULT_SESSION_GROUP_TIMEOUT_MS = 10_000;
+
+export type SessionGroupTraversalProgress = {
+  phase: "initial" | "ancestor" | "descendant";
+  members: number;
+};
+
 function resolveGroupParentKey(
   key: string,
   store: Record<string, SessionEntry>,
@@ -1445,7 +1454,9 @@ function buildSessionGroupMember(params: {
  * parent/child links so the UI can render the tree relative to `activeKey`.
  * Reads stored links only -- never scans transcripts.
  */
-export function loadSessionGroup(sessionKey: string): SessionGroupResult | null {
+function* traverseSessionGroup(
+  sessionKey: string,
+): Generator<SessionGroupTraversalProgress, SessionGroupResult | null, void> {
   const cfg = loadConfig();
   const activeKey = resolveSessionStoreKey({ cfg, sessionKey });
   const targets = resolveSessionGroupStoreTargets(cfg);
@@ -1489,6 +1500,9 @@ export function loadSessionGroup(sessionKey: string): SessionGroupResult | null 
     childKeysByParent.set(key, resolved);
     return resolved;
   };
+  // The RPC wrapper yields here and between graph nodes. The synchronous
+  // internal wrapper consumes the same traversal without yielding.
+  yield { phase: "initial", members: 0 };
   const activeChildren = getChildKeys(activeKey);
   if (
     !getEntry(activeKey) &&
@@ -1508,6 +1522,7 @@ export function loadSessionGroup(sessionKey: string): SessionGroupResult | null 
     rootKey = parentOf;
     getEntry(parentOf);
     parentOf = resolveGroupParentKey(parentOf, store);
+    yield { phase: "ancestor", members: 0 };
   }
 
   // Walk down from the root, collecting the full descendant tree.
@@ -1516,8 +1531,9 @@ export function loadSessionGroup(sessionKey: string): SessionGroupResult | null 
   const queue: Array<{ key: string; depth: number; parentKey?: string }> = [
     { key: rootKey, depth: 0 },
   ];
-  while (queue.length > 0) {
-    const node = queue.shift()!;
+  const scheduled = new Set<string>([rootKey]);
+  for (let queueIndex = 0; queueIndex < queue.length; queueIndex += 1) {
+    const node = queue[queueIndex]!;
     if (visited.has(node.key)) {
       continue;
     }
@@ -1534,12 +1550,56 @@ export function loadSessionGroup(sessionKey: string): SessionGroupResult | null 
       }),
     );
     for (const ck of childKeys) {
-      if (!visited.has(ck)) {
-        queue.push({ key: ck, depth: node.depth + 1, parentKey: node.key });
+      if (scheduled.has(ck)) {
+        continue;
       }
+      if (scheduled.size >= MAX_SESSION_GROUP_MEMBERS) {
+        throw new Error(
+          `session group exceeds the safe traversal limit (${MAX_SESSION_GROUP_MEMBERS})`,
+        );
+      }
+      scheduled.add(ck);
+      queue.push({ key: ck, depth: node.depth + 1, parentKey: node.key });
     }
+    yield { phase: "descendant", members: members.length };
   }
   return { rootKey, activeKey, members };
+}
+
+export function loadSessionGroup(sessionKey: string): SessionGroupResult | null {
+  const traversal = traverseSessionGroup(sessionKey);
+  let step = traversal.next();
+  while (!step.done) {
+    step = traversal.next();
+  }
+  return step.value;
+}
+
+/**
+ * Resolve a group without monopolising the gateway event loop. This is the RPC
+ * path: each graph node remains a bounded point/index lookup, and control
+ * returns to HTTP and websocket handling between nodes.
+ */
+export async function loadSessionGroupCooperatively(
+  sessionKey: string,
+  options: {
+    timeoutMs?: number;
+    onProgress?: (progress: SessionGroupTraversalProgress) => void;
+  } = {},
+): Promise<SessionGroupResult | null> {
+  const timeoutMs = options.timeoutMs ?? DEFAULT_SESSION_GROUP_TIMEOUT_MS;
+  const startedAt = Date.now();
+  const traversal = traverseSessionGroup(sessionKey);
+  let step = traversal.next();
+  while (!step.done) {
+    options.onProgress?.(step.value);
+    await setImmediatePromise();
+    if (timeoutMs > 0 && Date.now() - startedAt >= timeoutMs) {
+      throw new Error(`session group traversal timed out after ${timeoutMs}ms`);
+    }
+    step = traversal.next();
+  }
+  return step.value;
 }
 
 export function listSessionsFromStore(params: {

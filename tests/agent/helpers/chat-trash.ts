@@ -2,6 +2,7 @@ import type { GatewayTestClient } from "openclaw-test";
 
 const CHAT_TRASH_TYPE = "chat" as const;
 const MAX_TREE_SYNC_ROUNDS = 8;
+const ABORT_SETTLE_TIMEOUT_MS = 30_000;
 
 type TrashTreeItem = {
   key: string;
@@ -52,6 +53,28 @@ function orderTree(items: TrashTreeItem[], childrenFirst: boolean): TrashTreeIte
   });
 }
 
+async function waitForAbortToSettle(client: GatewayTestClient, sessionKey: string): Promise<void> {
+  const deadline = Date.now() + ABORT_SETTLE_TIMEOUT_MS;
+  while (Date.now() < deadline) {
+    const activity = await client.request<{
+      activeRunId?: string | null;
+      queuedRunPending?: boolean;
+      acceptPending?: boolean;
+      status?: string;
+    }>("chat.activity", { sessionKey });
+    if (
+      activity.activeRunId === null &&
+      activity.queuedRunPending !== true &&
+      activity.acceptPending !== true &&
+      activity.status !== "running"
+    ) {
+      return;
+    }
+    await new Promise<void>((resolve) => setTimeout(resolve, 50));
+  }
+  throw new Error(`The test chat did not become idle after abort: ${sessionKey}`);
+}
+
 async function resolveTree(
   client: GatewayTestClient,
   requestedKey: string,
@@ -69,6 +92,7 @@ async function resolveTree(
   for (let round = 0; round < MAX_TREE_SYNC_ROUNDS; round++) {
     for (const item of items) {
       await client.request("chat.abort", { sessionKey: item.key });
+      await waitForAbortToSettle(client, item.key);
     }
 
     const group = await client.request<SessionGroup>("session_group.get", { key: rootKey });

@@ -22,6 +22,7 @@ import {
   loadCombinedSessionStoreForGateway,
   loadSessionEntry,
   loadSessionGroup,
+  loadSessionGroupCooperatively,
   parseGroupKey,
   pruneLegacyStoreKeys,
   resolveGatewaySessionStoreTarget,
@@ -407,6 +408,49 @@ describe("gateway session utils", () => {
         } finally {
           errorSpy.mockRestore();
         }
+      } finally {
+        setSessionsDbPathForTests(null);
+        clearConfigCache();
+      }
+    });
+  });
+
+  test("loadSessionGroupCooperatively yields while traversing linked sessions", async () => {
+    clearConfigCache();
+    await withStateDirEnv("session-group-yielding-", async ({ stateDir }) => {
+      const dbFile = path.join(stateDir, "sessions.db");
+      const storePath = path.join(stateDir, "agents", "main", "sessions", "sessions.json");
+      setSessionsDbPathForTests(dbFile);
+      try {
+        await writeConfigFile({
+          session: {
+            mainKey: "main",
+            store: path.join(stateDir, "agents", "{agentId}", "sessions", "sessions.json"),
+          },
+          agents: { list: [{ id: "main", default: true }] },
+        });
+        clearConfigCache();
+
+        const rootKey = "agent:main:yield-root";
+        const childKey = "agent:main:yield-child";
+        await saveSessionStore(storePath, {
+          [rootKey]: { sessionId: "yield-root-session", updatedAt: 2 },
+          [childKey]: {
+            sessionId: "yield-child-session",
+            updatedAt: 1,
+            parentSessionKey: rootKey,
+          },
+        });
+
+        let settled = false;
+        const pending = loadSessionGroupCooperatively(childKey).then((group) => {
+          settled = true;
+          return group;
+        });
+
+        expect(settled).toBe(false);
+        const group = await pending;
+        expect(group?.members.map((member) => member.key)).toEqual([rootKey, childKey]);
       } finally {
         setSessionsDbPathForTests(null);
         clearConfigCache();
