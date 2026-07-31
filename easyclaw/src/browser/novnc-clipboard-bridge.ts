@@ -7,7 +7,7 @@ const NOVNC_CLIPBOARD_BRIDGE_SOURCE_TEMPLATE = String.raw`
 import UI from "./ui.js";
 
 const CHANNEL = "easy.browser.clipboard.v1";
-const ALLOW_INPUT = __EASY_ALLOW_INPUT__;
+let allowInput = __EASY_ALLOW_INPUT__;
 const DOWNLOAD_STATUS_URL = new URL("status", window.location.href).toString();
 const DOWNLOAD_POLL_MS = 2000;
 const REMOTE_CLIPBOARD_SETTLE_MS = 75;
@@ -25,18 +25,63 @@ function send(action, detail = {}) {
 }
 
 function installObserverPointerCue() {
-  if (ALLOW_INPUT) return;
   const style = document.createElement("style");
   style.textContent =
-    "#noVNC_screen, #noVNC_canvas, #noVNC_canvas canvas { cursor: not-allowed !important; }";
+    'html[data-easy-browser-view-only="true"] #noVNC_screen,' +
+    'html[data-easy-browser-view-only="true"] #noVNC_canvas,' +
+    'html[data-easy-browser-view-only="true"] #noVNC_canvas canvas {' +
+    "cursor: not-allowed !important; }";
   document.head.appendChild(style);
   window.addEventListener(
     "pointerdown",
     () => {
-      send("control-cue");
+      if (!allowInput) send("control-cue");
     },
     true,
   );
+}
+
+function applyInputMode(nextAllowInput) {
+  if (allowInput === nextAllowInput) {
+    if (UI.rfb && UI.rfb.viewOnly !== !nextAllowInput) {
+      UI.rfb.viewOnly = !nextAllowInput;
+    }
+    return;
+  }
+  allowInput = nextAllowInput;
+  document.documentElement.dataset.easyBrowserViewOnly = nextAllowInput ? "false" : "true";
+  if (UI.rfb && UI.rfb.viewOnly !== !nextAllowInput) {
+    UI.rfb.viewOnly = !nextAllowInput;
+  }
+  if (!nextAllowInput) {
+    pendingPaste = null;
+    clearLocalCopyRequest();
+  }
+}
+
+function applyStatusControlState(payload) {
+  if (typeof payload?.viewOnly === "boolean") {
+    applyInputMode(!payload.viewOnly);
+  }
+}
+
+async function refreshControlState() {
+  try {
+    const response = await fetch(DOWNLOAD_STATUS_URL, {
+      method: "GET",
+      credentials: "same-origin",
+      cache: "no-store",
+      headers: { Accept: "application/json" },
+    });
+    if (response.status === 410) {
+      applyInputMode(false);
+      return;
+    }
+    if (!response.ok) return;
+    applyStatusControlState(await response.json());
+  } catch {
+    // The regular status poll will retry transient failures.
+  }
 }
 
 function parseDownloads(value) {
@@ -129,9 +174,13 @@ async function pollDownloads() {
       cache: "no-store",
       headers: { Accept: "application/json" },
     });
-    if (response.status === 410) return;
+    if (response.status === 410) {
+      applyInputMode(false);
+      return;
+    }
     if (response.ok) {
       const payload = await response.json();
+      applyStatusControlState(payload);
       const downloads = parseDownloads(payload?.downloads);
       updateDownloadTray(downloads);
       for (const download of downloads) {
@@ -174,7 +223,7 @@ async function pasteIntoRemoteBrowser(rfb, text) {
 }
 
 async function copyRemoteTextToSystemClipboard(text) {
-  if (!ALLOW_INPUT || !text || typeof navigator.clipboard?.writeText !== "function") return;
+  if (!allowInput || !text || typeof navigator.clipboard?.writeText !== "function") return;
   try {
     await navigator.clipboard.writeText(text);
     send("copied");
@@ -211,7 +260,7 @@ function expectRemoteCopy() {
 
 function resizeObserverSession(rfb) {
   if (
-    ALLOW_INPUT ||
+    allowInput ||
     !UI.connected ||
     !rfb.resizeSession ||
     rfb._supportsSetDesktopSize !== true ||
@@ -241,7 +290,9 @@ function resizeObserverSession(rfb) {
 function attachClipboard() {
   const rfb = UI.rfb;
   if (!rfb) return;
-  if (!ALLOW_INPUT) rfb.viewOnly = true;
+  if (rfb.viewOnly !== !allowInput) {
+    rfb.viewOnly = !allowInput;
+  }
   resizeObserverSession(rfb);
 
   if (rfb !== attachedRfb) {
@@ -253,7 +304,7 @@ function attachClipboard() {
     send("remote-text", { text: clipboardText() });
   }
 
-  if (UI.connected && pendingPaste !== null) {
+  if (allowInput && UI.connected && pendingPaste !== null) {
     const text = pendingPaste;
     pendingPaste = null;
     void pasteIntoRemoteBrowser(rfb, text).then(
@@ -267,7 +318,7 @@ window.addEventListener(
   "keydown",
   (event) => {
     if (
-      !ALLOW_INPUT ||
+      !allowInput ||
       event.repeat ||
       (!event.ctrlKey && !event.metaKey) ||
       !UI.connected ||
@@ -315,8 +366,18 @@ window.addEventListener("message", (event) => {
     return;
   }
 
+  if (message.action === "view-only") {
+    applyInputMode(false);
+    return;
+  }
+
+  if (message.action === "refresh-control") {
+    void refreshControlState();
+    return;
+  }
+
   if (message.action === "paste" && typeof message.text === "string") {
-    if (!ALLOW_INPUT) return;
+    if (!allowInput) return;
     pendingPaste = message.text;
     attachClipboard();
   }
@@ -332,6 +393,7 @@ window.addEventListener(
   },
   { once: true },
 );
+document.documentElement.dataset.easyBrowserViewOnly = allowInput ? "false" : "true";
 attachClipboard();
 installObserverPointerCue();
 void pollDownloads();

@@ -104,6 +104,8 @@ describe("UrlPreviewPane", () => {
         onClose={onClose}
       />,
     );
+    const originalFrame = screen.getByTitle("URL Preview") as HTMLIFrameElement;
+    const postMessage = vi.spyOn(originalFrame.contentWindow!, "postMessage");
 
     const handBackButton = screen.getByRole("button", {
       name: "Tell agent browser step is done",
@@ -119,6 +121,14 @@ describe("UrlPreviewPane", () => {
       "https://gateway.example/v1/browser-login/token/hand-back",
       expect.objectContaining({ method: "POST", credentials: "same-origin" }),
     );
+    expect(postMessage).toHaveBeenCalledWith(
+      {
+        channel: "easy.browser.clipboard.v1",
+        action: "view-only",
+      },
+      "https://gateway.example",
+    );
+    expect(screen.getByTitle("URL Preview")).toBe(originalFrame);
     expect(onClose).not.toHaveBeenCalled();
     expect(screen.getByText("View only")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Take control of browser" })).toBeInTheDocument();
@@ -208,6 +218,10 @@ describe("UrlPreviewPane", () => {
     expect(screen.queryByRole("button", { name: "Copy from browser" })).not.toBeInTheDocument();
     expect(screen.getByText("View only")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Take control of browser" })).toBeInTheDocument();
+    expect(screen.getByTitle("URL Preview")).toHaveAttribute(
+      "allow",
+      "clipboard-read; clipboard-write",
+    );
   });
 
   it("requests control from the originating agent", async () => {
@@ -255,6 +269,52 @@ describe("UrlPreviewPane", () => {
     expect(screen.getByRole("button", { name: "Take control of browser" })).toHaveTextContent(
       "Requested",
     );
+  });
+
+  it("upgrades the live viewer without remounting its iframe", async () => {
+    let viewOnly = true;
+    const fetchMock = vi.fn(async () => {
+      return {
+        status: 200,
+        json: async () => ({
+          active: !viewOnly,
+          viewOnly,
+          canRequestControl: viewOnly,
+          controlRequested: false,
+          downloads: [],
+        }),
+      } as Response;
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    render(
+      <UrlPreviewPane
+        url="https://gateway.example/v1/browser-login/token/?mode=observe"
+        onClose={() => {}}
+      />,
+    );
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    const originalFrame = screen.getByTitle("URL Preview") as HTMLIFrameElement;
+    const postMessage = vi.spyOn(originalFrame.contentWindow!, "postMessage");
+
+    viewOnly = false;
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2_000);
+    });
+
+    expect(screen.getByTitle("URL Preview")).toBe(originalFrame);
+    expect(postMessage).toHaveBeenCalledWith(
+      {
+        channel: "easy.browser.clipboard.v1",
+        action: "refresh-control",
+      },
+      "https://gateway.example",
+    );
+    expect(
+      screen.getByRole("button", { name: "Tell agent browser step is done" }),
+    ).toBeInTheDocument();
   });
 
   it("zooms the controls when a view-only browser is clicked", () => {

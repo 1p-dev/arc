@@ -677,7 +677,7 @@ describe("human browser login", () => {
       expect(bridge.headers.get("content-type")).toContain("text/javascript");
       const bridgeSource = await bridge.text();
       expect(bridgeSource).toContain('const CHANNEL = "easy.browser.clipboard.v1"');
-      expect(bridgeSource).toContain("const ALLOW_INPUT = true");
+      expect(bridgeSource).toContain("let allowInput = true");
       expect(bridgeSource).toContain('window.addEventListener(\n  "keydown"');
       expect(bridgeSource).toContain("navigator.clipboard.readText()");
       expect(bridgeSource).toContain("navigator.clipboard.writeText(text)");
@@ -687,6 +687,9 @@ describe("human browser login", () => {
       expect(bridgeSource).not.toContain(
         "void copyRemoteTextToSystemClipboard(event.detail.text)",
       );
+      expect(bridgeSource).toContain("rfb.viewOnly = !allowInput");
+      expect(bridgeSource).toContain('message.action === "refresh-control"');
+      expect(bridgeSource).toContain("applyStatusControlState(payload)");
       expect(bridgeSource).toContain('const DOWNLOAD_STATUS_URL = new URL("status"');
       expect(bridgeSource).toContain('tray.id = "easy_browser_downloads"');
       expect(bridgeSource).toContain("void pollDownloads()");
@@ -728,9 +731,10 @@ describe("human browser login", () => {
         `http://127.0.0.1:${gatewayPort}${info.path.split("?")[0]}app/easy-clipboard.js`,
       );
       const bridgeSource = await bridge.text();
-      expect(bridgeSource).toContain("const ALLOW_INPUT = false");
+      expect(bridgeSource).toContain("let allowInput = false");
       expect(bridgeSource).toContain("cursor: not-allowed !important");
-      expect(bridgeSource).toContain('send("control-cue")');
+      expect(bridgeSource).toContain('if (!allowInput) send("control-cue")');
+      expect(bridgeSource).toContain("applyStatusControlState(payload)");
       expect(bridgeSource).toContain("rfb._requestRemoteResize()");
       expect(bridgeSource).toContain("rfb.viewOnly = false");
       expect(bridgeSource).toContain("rfb.viewOnly = wasViewOnly");

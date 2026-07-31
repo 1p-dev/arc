@@ -277,6 +277,15 @@ export default function UrlPreviewPane({
     [clipboardTargetOrigin],
   );
 
+  const postBrowserControlMessage = useCallback(
+    (action: "refresh-control" | "view-only") => {
+      const frameWindow = iframeRef.current?.contentWindow;
+      if (!frameWindow || !browserFrameOrigin) return;
+      frameWindow.postMessage({ channel: BROWSER_CLIPBOARD_CHANNEL, action }, browserFrameOrigin);
+    },
+    [browserFrameOrigin],
+  );
+
   const handleIframeLoad = useCallback(() => {
     setLoadedFrameKey(frameKey);
     if (clipboardTargetOrigin) {
@@ -368,6 +377,7 @@ export default function UrlPreviewPane({
 
   const handleHandBack = useCallback(async () => {
     if (!handBackUrl || handingBack) return;
+    postBrowserControlMessage("view-only");
     setHandingBack(true);
     setHandBackError(null);
     try {
@@ -389,12 +399,12 @@ export default function UrlPreviewPane({
         controlRequested: false,
       });
       setHandingBack(false);
-      setReloadCounter((counter) => counter + 1);
     } catch (error) {
+      postBrowserControlMessage("refresh-control");
       setHandBackError(error instanceof Error ? error.message : "Hand-back failed");
       setHandingBack(false);
     }
-  }, [handBackUrl, handingBack, url]);
+  }, [handBackUrl, handingBack, postBrowserControlMessage, url]);
 
   const handleRequestControl = useCallback(async () => {
     if (!requestControlUrl || requestingControl || currentBrowserControlState.controlRequested) {
@@ -515,7 +525,7 @@ export default function UrlPreviewPane({
                 typeof payload?.controlRequested === "boolean" ? payload.controlRequested : false,
             });
             if (viewOnlyChanged) {
-              setReloadCounter((counter) => counter + 1);
+              postBrowserControlMessage(nextViewOnly ? "view-only" : "refresh-control");
             }
             const downloads = parseBrowserLoginDownloads(payload?.downloads, browserLoginStatusUrl);
             setBrowserDownloads(downloads);
@@ -538,7 +548,7 @@ export default function UrlPreviewPane({
       if (pollTimer) window.clearTimeout(pollTimer);
       requestController?.abort();
     };
-  }, [browserLoginStatusUrl, initialBrowserViewOnly, url]);
+  }, [browserLoginStatusUrl, initialBrowserViewOnly, postBrowserControlMessage, url]);
 
   useEffect(() => {
     return () => {
@@ -797,7 +807,7 @@ export default function UrlPreviewPane({
             sandbox={`allow-scripts allow-same-origin allow-forms allow-popups${
               browserLoginStatusUrl ? " allow-downloads" : ""
             }`}
-            allow={clipboardTargetOrigin ? "clipboard-read; clipboard-write" : undefined}
+            allow={browserFrameOrigin ? "clipboard-read; clipboard-write" : undefined}
             title="URL Preview"
           />
           {!isMobile && browserLoginStatusUrl && browserViewOnly ? (
