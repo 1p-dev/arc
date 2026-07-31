@@ -321,6 +321,88 @@ describe("agent chat runtime", () => {
     );
   });
 
+  it("routes ACP and embedded targets through the identical durable dispatch (no ACP branch)", async () => {
+    // Regression guard: teammate sends must NOT fork on the target kind. An
+    // ACP child (agent:*:acp:*) and an ordinary embedded target both ride the
+    // same durable session-input dispatch with a byte-identical payload shape;
+    // the ACP-vs-embedded divergence happens only later inside the live agent
+    // command when the queued turn runs.
+    const embeddedThread = openTeamChatThread({
+      kind: "explicit",
+      requesterAgentId: "main",
+      requesterSessionKey: "agent:main:main",
+      targetAgentId: "researcher",
+      targetSessionKey: "agent:researcher:main",
+      createdBy: "agent:main:main",
+    }).thread;
+    const acpThread = openTeamChatThread({
+      kind: "explicit",
+      requesterAgentId: "main",
+      requesterSessionKey: "agent:main:main",
+      targetAgentId: "claude",
+      targetSessionKey: "agent:claude:acp:11111111-2222-3333-4444-555555555555",
+      createdBy: "agent:main:main",
+    }).thread;
+    const gateway = vi.fn();
+    const deliverSessionInput = vi.fn(async (_params: DeliverSessionInputParams) => ({
+      deliveryId: `delivery-${deliverSessionInput.mock.calls.length + 1}`,
+      status: "queued" as const,
+    }));
+    const execute = createAgentChatRuntime(
+      {
+        agentSessionKey: "agent:main:main",
+        config: config(),
+        callGateway: gateway as never,
+      },
+      { deliverSessionInput },
+    );
+
+    const embeddedResult = await execute({
+      action: "send",
+      threadId: embeddedThread.threadId,
+      message: "Same path please",
+      __deliveryIdempotencyKey: "delivery-key-embedded",
+    });
+    const acpResult = await execute({
+      action: "send",
+      threadId: acpThread.threadId,
+      message: "Same path please",
+      __deliveryIdempotencyKey: "delivery-key-acp",
+    });
+
+    expect(embeddedResult.details).toMatchObject({ status: "accepted" });
+    expect(acpResult.details).toMatchObject({ status: "accepted" });
+    expect(gateway).not.toHaveBeenCalled();
+    expect(deliverSessionInput).toHaveBeenCalledTimes(2);
+
+    const [embeddedDelivery, acpDelivery] = deliverSessionInput.mock.calls.map(([call]) => call);
+    expect(embeddedDelivery).toMatchObject({
+      sessionKey: "agent:researcher:main",
+      idempotencyKey: "delivery-key-embedded",
+    });
+    expect(acpDelivery).toMatchObject({
+      sessionKey: "agent:claude:acp:11111111-2222-3333-4444-555555555555",
+      idempotencyKey: "delivery-key-acp",
+    });
+    const normalize = (delivery: DeliverSessionInputParams | undefined) => {
+      const input = delivery?.input;
+      if (input?.kind !== "user") {
+        return undefined;
+      }
+      return {
+        keys: Object.keys(delivery ?? {}).toSorted(),
+        inputKeys: Object.keys(input).toSorted(),
+        provenance: input.inputProvenance,
+        recordKeys: Object.keys(input.teamChat?.record ?? {}).toSorted(),
+        deliveryMode: input.teamChat?.record.deliveryMode,
+        direction: input.teamChat?.record.direction,
+      };
+    };
+    // Identical payload structure for both target kinds: same top-level keys,
+    // same input shape, same provenance, same team-chat record fields.
+    expect(normalize(acpDelivery)).toEqual(normalize(embeddedDelivery));
+  });
+
   it("keeps explicit diagnostic waits status-only and caps them at 30 seconds", async () => {
     const thread = openPair();
     recordTeamChatRun(thread.threadId, "wait-run");
