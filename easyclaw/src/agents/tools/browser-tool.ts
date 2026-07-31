@@ -504,7 +504,7 @@ export function createBrowserTool(opts?: {
       'For the logged-in user browser on the local host, use profile="user". A supported Chromium-based browser (v144+) must be running. Use only when existing logins/cookies matter and the user is present.',
       'When a node-hosted browser proxy is available, the tool may auto-route to it. Pin a node with node=<id|name> or target="node".',
       "When using refs from snapshot (e.g. e12), keep the same tab: prefer passing targetId from the snapshot response into subsequent actions (act/click/type/etc).",
-      'For stable, self-resolving refs across calls, use snapshot with refs="aria" (Playwright aria-ref ids). Default refs="role" are role+name-based.',
+      'For actionable, self-resolving refs, use snapshotFormat="ai" with refs="aria" (Playwright aria-ref ids such as e12). snapshotFormat="aria" is inspection-only and returns raw Chrome AX node ids such as ax12, which cannot be passed to act. Requests containing refs are automatically normalised to snapshotFormat="ai".',
       "Use snapshot+act for UI automation. Avoid act:wait by default; use only in exceptional cases when no reliable UI state exists.",
       `target selects browser location (sandbox|host|node). Default: ${targetDefault}.`,
       hostHint,

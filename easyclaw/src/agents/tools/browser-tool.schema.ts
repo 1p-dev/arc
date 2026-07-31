@@ -58,7 +58,12 @@ const BrowserActSchema = Type.Object({
   kind: stringEnum(BROWSER_ACT_KINDS),
   // Common fields
   targetId: Type.Optional(Type.String()),
-  ref: Type.Optional(Type.String()),
+  ref: Type.Optional(
+    Type.String({
+      description:
+        'Actionable e... ref from snapshotFormat="ai". Raw ax... ids from snapshotFormat="aria" are inspection-only.',
+    }),
+  ),
   // click
   doubleClick: Type.Optional(Type.Boolean()),
   button: Type.Optional(Type.String()),
@@ -112,8 +117,14 @@ export const BrowserToolSchema = Type.Object({
   limit: Type.Optional(Type.Number()),
   maxChars: Type.Optional(Type.Number()),
   mode: optionalStringEnum(BROWSER_SNAPSHOT_MODES),
-  snapshotFormat: optionalStringEnum(BROWSER_SNAPSHOT_FORMATS),
-  refs: optionalStringEnum(BROWSER_SNAPSHOT_REFS),
+  snapshotFormat: optionalStringEnum(BROWSER_SNAPSHOT_FORMATS, {
+    description:
+      'Use "ai" for UI actions and actionable e... refs. "aria" returns inspection-only raw accessibility nodes with non-actionable ax... ids.',
+  }),
+  refs: optionalStringEnum(BROWSER_SNAPSHOT_REFS, {
+    description:
+      'Reference strategy for actionable AI snapshots. Supplying refs automatically selects snapshotFormat="ai". Prefer "aria" for stable Playwright e... refs.',
+  }),
   interactive: Type.Optional(Type.Boolean()),
   compact: Type.Optional(Type.Boolean()),
   depth: Type.Optional(Type.Number()),
@@ -121,7 +132,12 @@ export const BrowserToolSchema = Type.Object({
   frame: Type.Optional(Type.String()),
   labels: Type.Optional(Type.Boolean()),
   fullPage: Type.Optional(Type.Boolean()),
-  ref: Type.Optional(Type.String()),
+  ref: Type.Optional(
+    Type.String({
+      description:
+        'Actionable e... ref from snapshotFormat="ai". Raw ax... ids from snapshotFormat="aria" are inspection-only.',
+    }),
+  ),
   element: Type.Optional(Type.String()),
   type: optionalStringEnum(BROWSER_IMAGE_TYPES),
   level: Type.Optional(Type.String()),

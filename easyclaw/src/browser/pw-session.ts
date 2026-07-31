@@ -597,6 +597,12 @@ export function refLocator(page: Page, ref: string) {
       ? ref.slice(4)
       : ref;
 
+  if (/^ax\d+$/i.test(normalized)) {
+    throw new Error(
+      `Ref "${normalized}" is a raw accessibility node from snapshotFormat="aria" and is not actionable. Run a new snapshot with snapshotFormat="ai" and refs="aria", then use its e... ref.`,
+    );
+  }
+
   if (/^e\d+$/.test(normalized)) {
     const state = pageStates.get(page);
     if (state?.roleRefsMode === "aria") {

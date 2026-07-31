@@ -71,6 +71,15 @@ describe("pw-session refLocator", () => {
 
     expect(mocks.locator).toHaveBeenCalledWith("aria-ref=e1");
   });
+
+  it("rejects raw accessibility node ids without waiting for a locator timeout", () => {
+    const { page, mocks } = fakePage();
+
+    expect(() => refLocator(page, "ax189")).toThrow(
+      /snapshotFormat="aria".*snapshotFormat="ai".*refs="aria"/,
+    );
+    expect(mocks.locator).not.toHaveBeenCalled();
+  });
 });
 
 describe("pw-session role refs cache", () => {

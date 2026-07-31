@@ -175,10 +175,16 @@ export async function executeSnapshotAction(params: {
 }): Promise<AgentToolResult<unknown>> {
   const { input, baseUrl, profile, proxyRequest } = params;
   const snapshotDefaults = browserToolActionDeps.loadConfig().browser?.snapshotDefaults;
-  const format: "ai" | "aria" | undefined =
+  const requestedFormat: "ai" | "aria" | undefined =
     input.snapshotFormat === "ai" || input.snapshotFormat === "aria"
       ? input.snapshotFormat
       : undefined;
+  const refs: "aria" | "role" | undefined =
+    input.refs === "aria" || input.refs === "role" ? input.refs : undefined;
+  // Raw ARIA snapshots contain inspection-only Chrome AX node ids (ax123).
+  // Any request for action refs must use the AI snapshot contract, which
+  // returns refs that the subsequent act call can resolve.
+  const format: "ai" | "aria" | undefined = refs ? "ai" : requestedFormat;
   const mode: "efficient" | undefined =
     input.mode === "efficient"
       ? "efficient"
@@ -186,8 +192,6 @@ export async function executeSnapshotAction(params: {
         ? "efficient"
         : undefined;
   const labels = typeof input.labels === "boolean" ? input.labels : undefined;
-  const refs: "aria" | "role" | undefined =
-    input.refs === "aria" || input.refs === "role" ? input.refs : undefined;
   const hasMaxChars = Object.hasOwn(input, "maxChars");
   const targetId = typeof input.targetId === "string" ? input.targetId.trim() : undefined;
   const limit =

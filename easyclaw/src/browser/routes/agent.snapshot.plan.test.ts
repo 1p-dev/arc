@@ -35,4 +35,19 @@ describe("resolveSnapshotPlan", () => {
 
     expect(plan.format).toBe("ai");
   });
+
+  it("normalises refs requested with raw aria format to an actionable ai snapshot", () => {
+    const resolved = resolveBrowserConfig({});
+    const profile = resolveProfile(resolved, "openclaw");
+    expect(profile).toBeTruthy();
+
+    const plan = resolveSnapshotPlan({
+      profile: profile as NonNullable<typeof profile>,
+      query: { format: "aria", refs: "aria" },
+      hasPlaywright: true,
+    });
+
+    expect(plan.format).toBe("ai");
+    expect(plan.refsMode).toBe("aria");
+  });
 });

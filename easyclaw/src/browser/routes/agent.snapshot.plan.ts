@@ -33,12 +33,18 @@ export function resolveSnapshotPlan(params: {
 }): BrowserSnapshotPlan {
   const mode = params.query.mode === "efficient" ? "efficient" : undefined;
   const labels = toBoolean(params.query.labels) ?? undefined;
+  const refsModeRaw = toStringOrEmpty(params.query.refs).trim();
+  const refsMode: "aria" | "role" | undefined =
+    refsModeRaw === "aria" ? "aria" : refsModeRaw === "role" ? "role" : undefined;
   const explicitFormat =
     params.query.format === "aria" ? "aria" : params.query.format === "ai" ? "ai" : undefined;
   const format = resolveDefaultSnapshotFormat({
     profile: params.profile,
     hasPlaywright: params.hasPlaywright,
-    explicitFormat,
+    // Raw ARIA snapshots expose Chrome AX ids that cannot drive actions.
+    // A refs request is always an actionable AI snapshot, including callers
+    // that bypass the agent tool and reach this route directly.
+    explicitFormat: refsMode ? "ai" : explicitFormat,
     mode,
   });
   const limitRaw = typeof params.query.limit === "string" ? Number(params.query.limit) : undefined;
@@ -61,9 +67,6 @@ export function resolveSnapshotPlan(params: {
   const interactiveRaw = toBoolean(params.query.interactive);
   const compactRaw = toBoolean(params.query.compact);
   const depthRaw = toNumber(params.query.depth);
-  const refsModeRaw = toStringOrEmpty(params.query.refs).trim();
-  const refsMode: "aria" | "role" | undefined =
-    refsModeRaw === "aria" ? "aria" : refsModeRaw === "role" ? "role" : undefined;
   const interactive = interactiveRaw ?? (mode === "efficient" ? true : undefined);
   const compact = compactRaw ?? (mode === "efficient" ? true : undefined);
   const depth =
