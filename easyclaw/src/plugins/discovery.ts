@@ -54,8 +54,13 @@ export type PluginDiscoveryResult = {
 
 const discoveryCache = new Map<string, { expiresAt: number; result: PluginDiscoveryResult }>();
 
-// Keep a short cache window to collapse bursty reloads during startup flows.
-const DEFAULT_DISCOVERY_CACHE_MS = 1000;
+// Freshness is owned by the explicit clears (install/enable/disable flows call
+// clearPluginManifestRegistryCache, which cascades here; out-of-process
+// installs restart the gateway via the plugins.* restart-class config reload),
+// so the TTL only bounds staleness for unsignalled external edits. The old 1s
+// TTL made the boot-time skill/watcher train (one call per agent workspace,
+// ~600ms apart under starvation) miss on almost every call -- #234.
+const DEFAULT_DISCOVERY_CACHE_MS = 60_000;
 
 export function clearPluginDiscoveryCache(): void {
   discoveryCache.clear();
@@ -866,6 +871,13 @@ export function discoverOpenClawPlugins(params: {
   const workspaceDir = params.workspaceDir?.trim();
   const workspaceRoot = workspaceDir ? resolveUserPath(workspaceDir, env) : undefined;
   const roots = resolvePluginSourceRoots({ workspaceDir: workspaceRoot, env });
+  // Candidates carry a workspace stamp only when the workspace actually
+  // contributes a plugin root. Otherwise the result is workspace-independent
+  // and is SHARED across workspaces via the collapsed cache key (see
+  // resolvePluginCacheInputs) -- a caller-specific stamp would leak the first
+  // caller's workspace into every later caller's cached candidates.
+  const workspaceContributes = Boolean(roots.workspace && fs.existsSync(roots.workspace));
+  const stampWorkspaceDir = workspaceContributes ? workspaceDir || undefined : undefined;
 
   const extra = params.extraPaths ?? [];
   for (const extraPath of extra) {
@@ -880,14 +892,14 @@ export function discoverOpenClawPlugins(params: {
       rawPath: trimmed,
       origin: "config",
       ownershipUid: params.ownershipUid,
-      workspaceDir: workspaceDir?.trim() || undefined,
+      workspaceDir: stampWorkspaceDir,
       env,
       candidates,
       diagnostics,
       seen,
     });
   }
-  if (roots.workspace && workspaceRoot) {
+  if (workspaceContributes && roots.workspace && workspaceRoot) {
     discoverInDirectory({
       dir: roots.workspace,
       origin: "workspace",

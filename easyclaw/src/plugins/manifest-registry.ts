@@ -5,7 +5,11 @@ import { resolveUserPath } from "../utils.js";
 import { resolveRuntimeServiceVersion } from "../version.js";
 import { loadBundleManifest } from "./bundle-manifest.js";
 import { normalizePluginsConfig, type NormalizedPluginsConfig } from "./config-state.js";
-import { discoverOpenClawPlugins, type PluginCandidate } from "./discovery.js";
+import {
+  clearPluginDiscoveryCache,
+  discoverOpenClawPlugins,
+  type PluginCandidate,
+} from "./discovery.js";
 import { loadPluginManifest, type PluginManifest } from "./manifest.js";
 import { checkMinHostVersion } from "./min-host-version.js";
 import { isPathInside, safeRealpathSync } from "./path-safety.js";
@@ -73,11 +77,20 @@ export type PluginManifestRegistry = {
 
 const registryCache = new Map<string, { expiresAt: number; registry: PluginManifestRegistry }>();
 
-// Keep a short cache window to collapse bursty reloads during startup flows.
-const DEFAULT_MANIFEST_CACHE_MS = 1000;
+// Freshness is owned by the explicit clears below (install/enable/disable
+// flows call clearPluginManifestRegistryCache; out-of-process installs
+// restart the gateway via the plugins.* restart-class config reload), so the
+// TTL only bounds staleness for unsignalled external edits. The old 1s TTL
+// made the boot-time per-workspace skill/watcher train miss on almost every
+// call (#234).
+const DEFAULT_MANIFEST_CACHE_MS = 60_000;
 
 export function clearPluginManifestRegistryCache(): void {
   registryCache.clear();
+  // A manifest rebuild re-runs discovery; with the long discovery TTL a
+  // manifest clear must invalidate the cached candidates too, or the rebuild
+  // reads stale discovery (the install/uninstall flows call only this).
+  clearPluginDiscoveryCache();
 }
 
 function resolveManifestCacheMs(env: NodeJS.ProcessEnv): number {

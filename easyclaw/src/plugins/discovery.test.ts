@@ -607,6 +607,63 @@ describe("discoverOpenClawPlugins", () => {
     expect(third.candidates.some((candidate) => candidate.idHint === "cached")).toBe(false);
   });
 
+  it("shares one cached discovery across workspaces without an extensions dir", () => {
+    const stateDir = makeTempDir();
+    const globalExt = path.join(stateDir, "extensions");
+    mkdirSafe(globalExt);
+    fs.writeFileSync(path.join(globalExt, "alpha.ts"), "export default function () {}", "utf-8");
+    const workspaceA = path.join(stateDir, "workspace-a");
+    const workspaceB = path.join(stateDir, "workspace-b");
+    mkdirSafe(workspaceA);
+    mkdirSafe(workspaceB);
+
+    const env = {
+      ...buildDiscoveryEnv(stateDir),
+      OPENCLAW_PLUGIN_DISCOVERY_CACHE_MS: "5000",
+    };
+    const first = discoverOpenClawPlugins({ workspaceDir: workspaceA, env });
+    const second = discoverOpenClawPlugins({ workspaceDir: workspaceB, env });
+
+    // Neither workspace has .openclaw/extensions, so the discovery result is
+    // workspace-independent: both calls must resolve to the SAME cache entry
+    // (the boot-time per-agent skill/watcher train previously missed once per
+    // workspace and paid a full plugin scan each time).
+    expect(second).toBe(first);
+    expect(first.candidates.some((candidate) => candidate.idHint === "alpha")).toBe(true);
+    // The shared entry must not leak the first caller's workspace stamp.
+    expect(first.candidates.every((candidate) => candidate.workspaceDir === undefined)).toBe(true);
+  });
+
+  it("keeps a separate cache entry for a workspace with an extensions dir", () => {
+    const stateDir = makeTempDir();
+    const globalExt = path.join(stateDir, "extensions");
+    mkdirSafe(globalExt);
+    fs.writeFileSync(path.join(globalExt, "alpha.ts"), "export default function () {}", "utf-8");
+    const plainWorkspace = path.join(stateDir, "workspace-plain");
+    mkdirSafe(plainWorkspace);
+    const pluginWorkspace = path.join(stateDir, "workspace-plugins");
+    const pluginWorkspaceExt = path.join(pluginWorkspace, ".openclaw", "extensions");
+    mkdirSafe(pluginWorkspaceExt);
+    fs.writeFileSync(
+      path.join(pluginWorkspaceExt, "gamma.ts"),
+      "export default function () {}",
+      "utf-8",
+    );
+
+    const env = {
+      ...buildDiscoveryEnv(stateDir),
+      OPENCLAW_PLUGIN_DISCOVERY_CACHE_MS: "5000",
+    };
+    const plain = discoverOpenClawPlugins({ workspaceDir: plainWorkspace, env });
+    const withPlugins = discoverOpenClawPlugins({ workspaceDir: pluginWorkspace, env });
+
+    expect(withPlugins).not.toBe(plain);
+    expect(plain.candidates.some((candidate) => candidate.idHint === "gamma")).toBe(false);
+    expect(withPlugins.candidates.some((candidate) => candidate.idHint === "gamma")).toBe(true);
+    const gamma = withPlugins.candidates.find((candidate) => candidate.idHint === "gamma");
+    expect(gamma?.workspaceDir).toBe(pluginWorkspace);
+  });
+
   it("does not reuse discovery results across env root changes", () => {
     const stateDirA = makeTempDir();
     const stateDirB = makeTempDir();

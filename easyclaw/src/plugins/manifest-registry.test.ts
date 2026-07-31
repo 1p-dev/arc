@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import type { PluginCandidate } from "./discovery.js";
+import { discoverOpenClawPlugins, type PluginCandidate } from "./discovery.js";
 import {
   clearPluginManifestRegistryCache,
   loadPluginManifestRegistry,
@@ -750,5 +750,37 @@ describe("loadPluginManifestRegistry", () => {
     expect(
       fs.realpathSync(second.plugins.find((plugin) => plugin.id === "demo")?.rootDir ?? ""),
     ).toBe(fs.realpathSync(demoB));
+  });
+});
+
+describe("clearPluginManifestRegistryCache", () => {
+  it("also invalidates the discovery cache so a manifest rebuild sees fresh candidates", () => {
+    const stateDir = makeTempDir();
+    const globalExt = path.join(stateDir, "extensions");
+    mkdirSafe(globalExt);
+    const pluginPath = path.join(globalExt, "cached.ts");
+    fs.writeFileSync(pluginPath, "export default function () {}", "utf-8");
+    const env: NodeJS.ProcessEnv = {
+      OPENCLAW_STATE_DIR: stateDir,
+      OPENCLAW_HOME: undefined,
+      OPENCLAW_BUNDLED_PLUGINS_DIR: "/nonexistent/bundled/plugins",
+      OPENCLAW_PLUGIN_DISCOVERY_CACHE_MS: "60000",
+    };
+
+    const first = discoverOpenClawPlugins({ env });
+    expect(first.candidates.some((candidate) => candidate.idHint === "cached")).toBe(true);
+
+    fs.rmSync(pluginPath, { force: true });
+    // Still cached: the long TTL alone must not surface the removal.
+    const second = discoverOpenClawPlugins({ env });
+    expect(second.candidates.some((candidate) => candidate.idHint === "cached")).toBe(true);
+
+    // The install/uninstall flows call ONLY this clear; with the long
+    // discovery TTL it must cascade, or a manifest rebuild would re-read
+    // stale candidates for up to the TTL.
+    clearPluginManifestRegistryCache();
+
+    const third = discoverOpenClawPlugins({ env });
+    expect(third.candidates.some((candidate) => candidate.idHint === "cached")).toBe(false);
   });
 });
