@@ -304,7 +304,7 @@ export const AssistantMessage = memo(function AssistantMessage() {
         {!isRunning && (
           <MessageCopyButton
             text={extractMessageText(message.content)}
-            className="absolute right-0 top-[7px] z-10 bg-transparent shadow-none"
+            className="absolute right-0 top-[10px] z-10 bg-transparent shadow-none"
           />
         )}
         <div className="flex items-center gap-2 pt-3 pb-1 md:hidden">

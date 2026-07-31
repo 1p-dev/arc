@@ -152,7 +152,7 @@ describe("TeamChatMessageCard", () => {
     expect(copyButton).toHaveClass(
       "absolute",
       "right-2",
-      "top-[7px]",
+      "top-[10px]",
       "bg-transparent",
       "shadow-none",
     );
