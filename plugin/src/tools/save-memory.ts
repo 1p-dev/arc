@@ -18,7 +18,11 @@
  *
  * 2. Direct-write route (skill notes):
  *    `skill` + `lesson` -> append to that skill's NOTES.md. The only route
- *    where save_memory has side effects. Notes follow the resolved skill by
+ *    where save_memory has side effects. Every write responds with the
+ *    current NOTES.md text per applicable home (`current_notes`) so the agent
+ *    can spot stale or duplicated entries, and `skill` + `notes` replaces the
+ *    resolved home's NOTES.md wholesale with the supplied text (bulk edit;
+ *    empty string clears it). Notes follow the resolved skill by
  *    default and may be directed with `scope`:
  *      - "project": next to a project-owned skill's SKILL.md.
  *      - "shared": ~/.openclaw/custom-skills/<skill>/NOTES.md --
@@ -37,13 +41,19 @@ import * as path from "path";
 import { existsSync, lstatSync, realpathSync, statSync } from "fs";
 import { clearFailures } from "../turn-failures.js";
 import { isAgentSandboxed } from "../agent-sandbox.js";
-import { appendProjectSkillNote, getSessionProjectId } from "../projects.js";
+import {
+  appendProjectSkillNote,
+  getSessionProjectId,
+  replaceProjectSkillNotes,
+} from "../projects.js";
 import { resolveSkillWithContext } from "../skill-resolution.js";
 import {
   appendSkillNote,
   readSkillNoteSources,
+  replaceSkillNotes,
   sharedSkillNotesDir,
   userSkillNotesDir,
+  type SkillNoteSources,
 } from "../skill-notes.js";
 import {
   getMemorySystem,
@@ -322,6 +332,18 @@ function formatFriendlyDate(d: Date): string {
   return `${MONTHS_SHORT[d.getMonth()]} ${day}${ordinal(day)} ${d.getFullYear()}`;
 }
 
+/**
+ * Bound the notes reveal so one bloated NOTES.md can't flood the model
+ * context. A truncated reveal must never feed a bulk edit: a `notes`
+ * replacement written from a partial view would silently delete the hidden
+ * tail, so the marker says to read the file first.
+ */
+const REVEAL_MAX_CHARS = 16_000;
+function truncateReveal(text: string): string {
+  if (text.length <= REVEAL_MAX_CHARS) return text;
+  return `${text.slice(0, REVEAL_MAX_CHARS)}\n… (truncated — ${text.length - REVEAL_MAX_CHARS} more chars. Do NOT bulk-edit from this view: read the full NOTES.md at its path first, or the hidden tail is deleted.)`;
+}
+
 export function createSaveMemoryTool(
   workspaceDir?: string,
   context: WorkspaceCallerContext = {},
@@ -332,7 +354,8 @@ export function createSaveMemoryTool(
     label: "Save Memory",
     description:
       "Save a learning. Two destinations:\n" +
-      "- `{ skill, lesson }`: appends one line to that skill's NOTES.md. Project-owned skills always use their project bundle; other skills default to shared notes and may use agent scope.\n" +
+      "- `{ skill, lesson }`: appends one line to that skill's NOTES.md. Project-owned skills always use their project bundle; other skills default to shared notes and may use agent scope. The response includes the file's current text so you can spot stale or duplicated entries.\n" +
+      "- `{ skill, notes }`: bulk edit — replaces that skill's NOTES.md for the resolved scope with exactly this text. Send the entries to keep (edited as needed); anything omitted is deleted, and an empty string clears the file.\n" +
       "- `{ target_slug }`: returns that memory system's READ.md + WRITE.md + guarded Workspace target. Create ordinary durable notes only in its inbox and retain intact source/reference files only in its library.\n" +
       "- `{}`: list writable memory systems. If only one exists, its full guide is returned; reuse it.\n\n" +
       "`{ lesson }` alone is refused — pick `skill` or `target_slug`.",
@@ -358,6 +381,11 @@ export function createSaveMemoryTool(
           type: "string",
           description:
             "Optional short tag rendered in brackets before the entry, e.g. [mistake], [preference], [decision], [fact], [workflow], [tool behaviour]. Only used for the skill-notes route.",
+        },
+        notes: {
+          type: "string",
+          description:
+            "Skill notes only, with `skill`. Bulk edit: replaces the skill's NOTES.md for the resolved scope with exactly this text. Start from the `current_notes` a previous save returned, keep the entries that are still true (edit or merge freely), drop the rest. An empty string clears the file. Mutually exclusive with `lesson`.",
         },
         scope: {
           type: "string",
@@ -423,11 +451,19 @@ export function createSaveMemoryTool(
           if (targetSlug) {
             return err("conflicting_targets", "Pass `target_slug` OR `skill`, not both. Memory-system writes don't use the skill route.");
           }
-          if (!lessonRaw) {
-            return err("nothing_to_save", "Pass `lesson` (one sentence) when saving to a skill's NOTES.md.");
+          const notesEdit = typeof params.notes === "string" ? params.notes : undefined;
+          if (notesEdit !== undefined && lessonRaw) {
+            return err("conflicting_params", "Pass `lesson` (append one entry) OR `notes` (replace the whole NOTES.md), not both.");
           }
-          if (lessonRaw.length > 1200) {
-            return err("invalid_lesson", "lesson too long -- keep it to one or two sentences (max 1200 chars)");
+          if (notesEdit === undefined) {
+            if (!lessonRaw) {
+              return err("nothing_to_save", "Pass `lesson` (one sentence) to append to a skill's NOTES.md, or `notes` (full replacement text) to bulk-edit it.");
+            }
+            if (lessonRaw.length > 1200) {
+              return err("invalid_lesson", "lesson too long -- keep it to one or two sentences (max 1200 chars)");
+            }
+          } else if (notesEdit.length > 32_000 || notesEdit.includes("\0")) {
+            return err("invalid_notes", "notes replacement too large (max 32000 chars) or contains a NUL byte. Trim the text and retry.");
           }
           if (scopeRaw && !["shared", "agent", "project"].includes(scopeRaw)) {
             return err("invalid_scope", `scope must be "shared", "agent" or "project" (got "${scopeRaw}").`);
@@ -473,6 +509,54 @@ export function createSaveMemoryTool(
             : scope === "agent"
               ? userSkillNotesDir(skillName, workspaceDir as string, workspaceSkillDir)
               : sharedSkillNotesDir(skillName);
+          const scopeLabel = scope === "project"
+            ? "the project skill"
+            : scope === "agent"
+              ? "your workspace folder"
+              : "the shared skills folder";
+          // Re-read AFTER the write so the reveal is the file the write left
+          // behind, not the pre-write snapshot the dedup used.
+          const revealNotes = async (): Promise<Record<string, string>> => {
+            const sources: SkillNoteSources = await readSkillNoteSources(
+              skillName,
+              scope === "project"
+                ? { projectSkillDir: destDir }
+                : { workspaceDir, workspaceSkillDir },
+            );
+            const reveal: Record<string, string> = {};
+            if (sources.project !== null) reveal.project = truncateReveal(sources.project);
+            if (sources.user !== null) reveal.agent = truncateReveal(sources.user);
+            if (sources.shared !== null) reveal.shared = truncateReveal(sources.shared);
+            return reveal;
+          };
+          const bulkEditHint =
+            `To clean up, call save_memory({ skill: "${skillName}", notes: "<full replacement text>" }) — it rewrites the ${scope} NOTES.md with exactly that text (edit or drop entries freely; an empty string clears the file).`;
+
+          if (notesEdit !== undefined) {
+            const editResult: { cleared: boolean; path?: string } = scope === "project"
+              ? await replaceProjectSkillNotes({
+                  projectId: resolved.projectId!,
+                  library: resolved.projectLibrary!,
+                  name: skillName,
+                  content: notesEdit,
+                })
+              : await replaceSkillNotes(destDir, notesEdit);
+            if (sessionKey) clearFailures(sessionKey);
+            console.log(`[memory-systems] save_memory agent=${agentId} skill=${skillName} scope=${scope} notes_replaced cleared=${editResult.cleared}`);
+            return {
+              saved: true,
+              target: "skill_notes_edit",
+              skill: skillName,
+              scope,
+              ...(editResult.path ? { path: editResult.path } : {}),
+              cleared: editResult.cleared,
+              current_notes: await revealNotes(),
+              message: editResult.cleared
+                ? `Cleared ${skillName}'s NOTES.md in ${scopeLabel}.`
+                : `Replaced ${skillName}'s NOTES.md in ${scopeLabel} with the supplied text.`,
+            };
+          }
+
           const skillEntry = `- ${formatFriendlyDate(now)} [${kind}] ${lessonRaw}`;
           const result: { written: boolean; reason?: string; path?: string } = scope === "project"
             ? await appendProjectSkillNote({
@@ -491,11 +575,6 @@ export function createSaveMemoryTool(
                 ]);
               })();
           if (sessionKey) clearFailures(sessionKey);
-          const scopeLabel = scope === "project"
-            ? "the project skill"
-            : scope === "agent"
-              ? "your workspace folder"
-              : "the shared skills folder";
           if (!result.written) {
             console.log(`[memory-systems] save_memory agent=${agentId} skill=${skillName} scope=${scope} skipped=${result.reason}`);
             return {
@@ -505,7 +584,8 @@ export function createSaveMemoryTool(
               scope,
               ...(result.path ? { path: result.path } : {}),
               entry: skillEntry,
-              message: `Skipped: a near-identical lesson is already in ${skillName}'s applicable notes. If you meant to record a distinct lesson, phrase it differently (dedup compares lesson tokens, not exact strings).`,
+              current_notes: await revealNotes(),
+              message: `Skipped: a near-identical lesson is already in ${skillName}'s applicable notes (see current_notes). If you meant to record a distinct lesson, phrase it differently (dedup compares lesson tokens, not exact strings). ${bulkEditHint}`,
             };
           }
           console.log(`[memory-systems] save_memory agent=${agentId} skill=${skillName} scope=${scope} bytes=${skillEntry.length}`);
@@ -516,7 +596,8 @@ export function createSaveMemoryTool(
             scope,
             ...(result.path ? { path: result.path } : {}),
             entry: skillEntry,
-            message: `Saved to ${skillName}/NOTES.md in ${scopeLabel}. Future skills_load calls for '${skillName}' will surface this lesson under the skill-notes sections.`,
+            current_notes: await revealNotes(),
+            message: `Saved to ${skillName}/NOTES.md in ${scopeLabel}. Future skills_load calls for '${skillName}' will surface this lesson under the skill-notes sections. Review current_notes for entries that are now stale, wrong or duplicated. ${bulkEditHint}`,
           };
         }
 

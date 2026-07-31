@@ -105,6 +105,96 @@ describe("project skill notes", () => {
       status: "error",
       error: "project_skill_scope_required",
     });
+
+    const edited = await createSaveMemoryTool(undefined, {
+      sessionKey,
+      agentId: "main",
+    }).execute("edit", {
+      skill: ref.name,
+      notes: "- Kept entry only.",
+    });
+    expect(edited).toMatchObject({
+      saved: true,
+      target: "skill_notes_edit",
+      scope: "project",
+      cleared: false,
+    });
+    expect((await readProjectSkillFile({ ...ref, filePath: "NOTES.md" })).toString("utf8"))
+      .toBe("- Kept entry only.\n");
+
+    const cleared = await createSaveMemoryTool(undefined, {
+      sessionKey,
+      agentId: "main",
+    }).execute("clear", {
+      skill: ref.name,
+      notes: "",
+    });
+    expect(cleared).toMatchObject({
+      saved: true,
+      target: "skill_notes_edit",
+      scope: "project",
+      cleared: true,
+    });
+    await expect(readProjectSkillFile({ ...ref, filePath: "NOTES.md" })).rejects.toThrow();
+  });
+
+  it("reveals current notes after a save and supports pure-text bulk edits", async () => {
+    const workspace = join(directory, "workspace-bulk");
+    const skillName = "bulk-edit-lessons";
+    const skillDirectory = join(workspace, "skills", skillName);
+    mkdirSync(skillDirectory, { recursive: true });
+    writeFileSync(
+      join(skillDirectory, "SKILL.md"),
+      `---\nname: ${skillName}\ndescription: Bulk edit test.\n---\n\n# Bulk\n`,
+      "utf8",
+    );
+
+    const tool = createSaveMemoryTool(workspace, {
+      sessionKey: "agent:main:aa:bulk-edit",
+      agentId: "main",
+    });
+    const saved = await tool.execute("save", {
+      skill: skillName,
+      lesson: "Use the staging cluster for load tests.",
+    });
+    expect(saved).toMatchObject({ saved: true, scope: "shared" });
+    expect((saved as { current_notes: Record<string, string> }).current_notes.shared)
+      .toContain("staging cluster");
+
+    expect(await tool.execute("both", {
+      skill: skillName,
+      lesson: "One entry.",
+      notes: "- Replacement.",
+    })).toMatchObject({
+      status: "error",
+      error: "conflicting_params",
+    });
+
+    const replaced = await tool.execute("edit", {
+      skill: skillName,
+      notes: "- Only this entry survives.",
+    });
+    expect(replaced).toMatchObject({
+      saved: true,
+      target: "skill_notes_edit",
+      scope: "shared",
+      cleared: false,
+    });
+    expect(readFileSync(join(sharedSkillNotesDir(skillName), "NOTES.md"), "utf8"))
+      .toBe("- Only this entry survives.\n");
+    expect((replaced as { current_notes: Record<string, string> }).current_notes.shared)
+      .toBe("- Only this entry survives.\n");
+
+    const cleared = await tool.execute("clear", { skill: skillName, notes: "" });
+    expect(cleared).toMatchObject({
+      saved: true,
+      target: "skill_notes_edit",
+      scope: "shared",
+      cleared: true,
+    });
+    expect(existsSync(join(sharedSkillNotesDir(skillName), "NOTES.md"))).toBe(false);
+    expect((cleared as { current_notes: Record<string, string> }).current_notes.shared)
+      .toBeUndefined();
   });
 
   it("attaches only bundled notes when a project-owned skill wins resolution", async () => {

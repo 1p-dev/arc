@@ -190,6 +190,31 @@ export async function appendSkillNote(
 }
 
 /**
+ * Replace `<dir>/NOTES.md` wholesale with the supplied text -- the bulk-edit
+ * path. After every save_memory skill-note write the current notes are
+ * revealed to the agent; it can send back the text to keep (edited, merged,
+ * or a subset) and everything omitted is gone. Empty/whitespace text deletes
+ * the file. Only NOTES.md is touched: the folder stays, because the
+ * agent-workspace home can sit beside a workspace-local SKILL.md.
+ */
+export async function replaceSkillNotes(
+  dir: string,
+  content: string,
+): Promise<{ path: string; cleared: boolean }> {
+  const notesPath = path.join(dir, "NOTES.md");
+  return withFileLock(notesPath, async () => {
+    const text = content.trim();
+    if (!text) {
+      await fs.rm(notesPath, { force: true });
+      return { path: notesPath, cleared: true };
+    }
+    await fs.mkdir(dir, { recursive: true });
+    await fs.writeFile(notesPath, `${text}\n`, "utf-8");
+    return { path: notesPath, cleared: false };
+  });
+}
+
+/**
  * Per-path in-process serialization. All skill-note writes happen inside the
  * gateway process, so an in-memory promise chain keyed by absolute path is
  * enough to stop concurrent read-modify-writes to the same file from losing an

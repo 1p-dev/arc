@@ -42,11 +42,12 @@ If the target or existing file is uncertain, create an inbox note instead of gue
 
 ## `save_memory` contract
 
-`save_memory` has three useful forms:
+`save_memory` has four useful forms:
 
 - `save_memory({})` lists the Memory Spaces you can write to, labels how each one is available, and puts current-project Spaces first. When only one is writable, it returns that Space's full guide instead; use that guide rather than immediately requesting the same slug again.
 - `save_memory({ target_slug: "<slug>" })` checks access and returns the selected Space's exact guarded Workspace target, `READ.md` and `WRITE.md`. It does not write a memory file.
 - `save_memory({ skill: "<name>", lesson: "<clear lesson>" })` writes a skill note immediately. Omit `scope` normally: a resolved project-owned skill uses its project bundle and every other skill uses shared notes. Use `scope: "agent"` only for a lesson private to your workspace. Project scope is ownership, not a chat override: only a skill owned by the current project can receive a project note. If the skill itself should become project-specific, create or copy it into that project first, then save the lesson against the project-owned copy.
+- `save_memory({ skill: "<name>", notes: "<replacement text>" })` bulk-edits that skill's notes. Every skill-note save responds with the file's current text (`current_notes`); read it, and when entries are stale, wrong or duplicated, send back exactly the text to keep — omitted entries are deleted and an empty string clears the file. Never bulk-edit from a truncated reveal; read the full file first.
 
 An unchanged Memory Space guide requested again in the same conversation returns a short reuse notice. Reuse the earlier guide, or pass `refresh: true` only when it is no longer in context.
 

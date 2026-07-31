@@ -71,6 +71,15 @@ export type ProjectSkillNoteAppendResult = {
   reason?: "duplicate_lesson_recent";
 };
 
+export type ProjectSkillNotesReplaceInput = ProjectSkillRef & {
+  content: string;
+};
+
+export type ProjectSkillNotesReplaceResult = {
+  written: boolean;
+  cleared: boolean;
+};
+
 export type ProjectSkillTrashRecord = {
   trashId: string;
   source: ProjectSkillRef;
@@ -984,6 +993,55 @@ export async function appendProjectSkillNote(
       }
       emitProjectSkillsChanged([ref]);
       return { written: true };
+    } catch (error) {
+      if (rollbackPath && (await lstatOrNull(rollbackPath))) {
+        const targetPath = resolveProjectSkillDirectory(ref);
+        await fs.rm(targetPath, { recursive: true, force: true }).catch(() => undefined);
+        await fs.rename(rollbackPath, targetPath).catch(() => undefined);
+      }
+      throw error;
+    } finally {
+      await fs.rm(staged.operationRoot, { recursive: true, force: true }).catch(() => undefined);
+    }
+  });
+}
+
+export async function replaceProjectSkillNotes(
+  inputValue: ProjectSkillNotesReplaceInput,
+): Promise<ProjectSkillNotesReplaceResult> {
+  return await withMutation(async () => {
+    const ref = normalizeProjectSkillRef(inputValue);
+    const content = typeof inputValue.content === "string" ? inputValue.content : "";
+    if (content.length > 32_768 || content.includes("\0")) {
+      throw new Error("invalid_project_skill_notes_content");
+    }
+    const staged = await stageExistingBundle(ref, "note");
+    let rollbackPath: string | null = null;
+    try {
+      const notesPath = path.join(staged.bundlePath, "NOTES.md");
+      const text = content.trim();
+      if (text) {
+        await writeTextAtomic(notesPath, `${text}\n`, { mode: 0o600 });
+      } else {
+        await fs.rm(notesPath, { force: true });
+      }
+      const inspection = await inspectProjectSkillBundle(staged.bundlePath);
+      const scan = await scanProjectSkillBundle(staged.bundlePath);
+      rollbackPath = await commitStagedBundle(staged.bundlePath, ref, true);
+      const metadata = await getProjectSkill(ref);
+      if (!metadata) throw new Error("project_skill_note_write_failed");
+      await appendAudit({
+        action: "note",
+        projectIds: [ref.projectId],
+        destination: ref,
+        inspection,
+        scan: compactScan(scan),
+      });
+      if (rollbackPath) {
+        await fs.rm(rollbackPath, { recursive: true, force: true }).catch(() => undefined);
+      }
+      emitProjectSkillsChanged([ref]);
+      return { written: true, cleared: !text };
     } catch (error) {
       if (rollbackPath && (await lstatOrNull(rollbackPath))) {
         const targetPath = resolveProjectSkillDirectory(ref);

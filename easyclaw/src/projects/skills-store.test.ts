@@ -18,6 +18,7 @@ import {
   projectSkillEntityId,
   readProjectSkillFile,
   readProjectSkillsConfig,
+  replaceProjectSkillNotes,
   resolveProjectContentRoot,
   resolveProjectSkill,
   resolveProjectSkillDirectory,
@@ -266,6 +267,33 @@ describe("project skill store", () => {
       .split("\n")
       .map((line) => (JSON.parse(line) as { action: string }).action);
     expect(actions).toEqual(["create", "note"]);
+  });
+
+  it("replaces and clears project notes wholesale through the audited lifecycle", async () => {
+    const project = createProject({ name: "Notes replace" });
+    const ref = { projectId: project.id, library: "skills", name: "replace-skill" } as const;
+    await createProjectSkill(writeInput(ref));
+    await appendProjectSkillNote({
+      ...ref,
+      entry: "- Jul 31st 2026 [workflow] Original entry to be replaced.",
+    });
+
+    await expect(replaceProjectSkillNotes({
+      ...ref,
+      content: "- Jul 31st 2026 [workflow] The only entry kept.",
+    })).resolves.toEqual({ written: true, cleared: false });
+    expect((await readProjectSkillFile({ ...ref, filePath: "NOTES.md" })).toString("utf8"))
+      .toBe("- Jul 31st 2026 [workflow] The only entry kept.\n");
+
+    await expect(replaceProjectSkillNotes({ ...ref, content: "" }))
+      .resolves.toEqual({ written: true, cleared: true });
+    const notesPath = path.join(resolveProjectSkillDirectory(ref), "NOTES.md");
+    await expect(readFile(notesPath, "utf8")).rejects.toThrow();
+
+    await expect(replaceProjectSkillNotes({
+      ...ref,
+      content: `- ${"x".repeat(40_000)}`,
+    })).rejects.toThrow("invalid_project_skill_notes_content");
   });
 
   it("validates and persists disjoint force/hint visibility only for searchable skills", async () => {
