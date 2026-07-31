@@ -179,13 +179,33 @@ function hashConfigRaw(raw: string | null): string {
     .digest("hex");
 }
 
-async function tightenStateDirPermissionsIfNeeded(params: {
+/**
+ * Best-effort hardening of the state dir on config writes: force owner rwx and
+ * strip world access, but NEVER touch the group permission octet.
+ *
+ * On Linux, when the state dir carries POSIX ACLs, the group bits ARE the ACL
+ * mask: rewriting them makes chmod recalculate the mask and silently revokes
+ * the effective rights of every named ACL entry. Runtime principals depend on
+ * exactly such entries -- plugin/scripts/runtime-principal.sh grants named
+ * `user:ocr-*:--x` traverse ACLs on the state dir -- and the previous blanket
+ * chmod 0700 here collapsed those grants on every config write (observed live
+ * on mai, 2026-07-31: principals lost traverse until the next spawn re-ran the
+ * helper). Mirror security/fix.ts (see chmodCredentialsAndAgentState): from a
+ * silent, recurring path, preserve the group octet (and setgid/sticky bits)
+ * and tighten only the unambiguous bits. Full group tightening stays with the
+ * explicit, operator-visible paths (`openclaw security audit --fix`, doctor).
+ *
+ * Exported for tests only.
+ */
+export async function tightenStateDirPermissionsIfNeeded(params: {
   configPath: string;
   env: NodeJS.ProcessEnv;
   homedir: () => string;
   fsModule: typeof fs;
+  platform?: NodeJS.Platform;
 }): Promise<void> {
-  if (process.platform === "win32") {
+  const platform = params.platform ?? process.platform;
+  if (platform === "win32") {
     return;
   }
   const stateDir = resolveStateDir(params.env, params.homedir);
@@ -195,11 +215,14 @@ async function tightenStateDirPermissionsIfNeeded(params: {
   }
   try {
     const stat = await params.fsModule.promises.stat(configDir);
-    const mode = stat.mode & 0o777;
-    if ((mode & 0o077) === 0) {
+    const mode = stat.mode & 0o7777;
+    // Keep special bits and the group octet (the ACL mask position) verbatim;
+    // owner becomes rwx, world access is removed.
+    const target = (mode & 0o7070) | 0o700;
+    if (target === mode) {
       return;
     }
-    await params.fsModule.promises.chmod(configDir, 0o700);
+    await params.fsModule.promises.chmod(configDir, target);
   } catch {
     // Best-effort hardening only; callers still need the config write to proceed.
   }

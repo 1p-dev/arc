@@ -143,7 +143,7 @@ describe("config io write", () => {
   });
 
   it.runIf(process.platform !== "win32")(
-    "tightens world-writable state dir when writing the default config",
+    "strips world access from a world-writable state dir on write without touching the group octet",
     async () => {
       await withSuiteHome(async (home) => {
         const stateDir = path.join(home, ".openclaw");
@@ -158,8 +158,11 @@ describe("config io write", () => {
 
         await io.writeConfigFile({ gateway: { mode: "local" } });
 
+        // Group bits are preserved: on ACL-carrying state dirs they are the
+        // POSIX ACL mask, and rewriting them revokes named runtime-principal
+        // grants. Only owner and world bits may be adjusted per write.
         const stat = await fs.stat(stateDir);
-        expect(stat.mode & 0o777).toBe(0o700);
+        expect(stat.mode & 0o777).toBe(0o770);
       });
     },
   );
