@@ -159,13 +159,12 @@ function setupIdForProvider(info: ProviderInfo): string | undefined {
   return PROVIDER_TO_SETUP_ID[info.provider];
 }
 
-/** Preferred test model per provider -- used before auto-selection. */
-const PROVIDER_TEST_MODEL: Record<string, string> = {
-  // The cheapest current curated Gemini tier (the old preview id is shut down).
-  google: "gemini-3.1-flash-lite",
-  gemini: "gemini-3.1-flash-lite",
-  "google-vertex": "gemini-3.1-flash-lite",
-};
+/** Preferred test model per provider -- used before auto-selection. Empty on
+ *  purpose: pinned ids go stale when providers retire models (a pinned Gemini
+ *  id broke the Google test), so the connectivity test relies on pickCheapest
+ *  over the live catalogue. Pin here only when auto-selection picks a model a
+ *  provider's plans commonly lack. */
+const PROVIDER_TEST_MODEL: Record<string, string> = {};
 
 /** Credential-compatible aliases, tried only when the exact provider has no models. */
 const PROVIDER_FALLBACKS: Record<string, string[]> = {

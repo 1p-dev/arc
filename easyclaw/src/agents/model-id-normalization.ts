@@ -10,8 +10,10 @@ export function normalizeGoogleModelId(id: string): string {
   if (id === "gemini-3.1-pro") {
     return "gemini-3.1-pro-preview";
   }
-  if (id === "gemini-3.1-flash-lite") {
-    return "gemini-3.1-flash-lite-preview";
+  // The 3.1 Flash-Lite preview id was shut down when the stable id went GA
+  // (7 May 2026); map configs still pointing at the preview to the GA id.
+  if (id === "gemini-3.1-flash-lite-preview") {
+    return "gemini-3.1-flash-lite";
   }
   // Preserve compatibility with earlier OpenClaw docs/config that pointed at a
   // non-existent Gemini Flash preview ID. Google's current Flash text model is

@@ -211,10 +211,10 @@ describe("model-selection", () => {
         expected: { provider: "google", model: "gemini-3-flash-preview" },
       },
       {
-        name: "normalizes gemini 3.1 flash-lite ids",
-        variants: ["google/gemini-3.1-flash-lite", "gemini-3.1-flash-lite"],
+        name: "normalizes shut-down gemini 3.1 flash-lite preview ids",
+        variants: ["google/gemini-3.1-flash-lite-preview", "gemini-3.1-flash-lite-preview"],
         defaultProvider: "google",
-        expected: { provider: "google", model: "gemini-3.1-flash-lite-preview" },
+        expected: { provider: "google", model: "gemini-3.1-flash-lite" },
       },
       {
         name: "normalizes deprecated xai grok 4.20 beta ids",
@@ -274,10 +274,10 @@ describe("model-selection", () => {
         expected: { provider: "openai", model: "gpt-5.4-codex-codex" },
       },
       {
-        name: "normalizes gemini 3.1 flash-lite ids for google-vertex",
-        variants: ["google-vertex/gemini-3.1-flash-lite", "gemini-3.1-flash-lite"],
+        name: "normalizes shut-down gemini 3.1 flash-lite preview ids for google-vertex",
+        variants: ["google-vertex/gemini-3.1-flash-lite-preview", "gemini-3.1-flash-lite-preview"],
         defaultProvider: "google-vertex",
-        expected: { provider: "google-vertex", model: "gemini-3.1-flash-lite-preview" },
+        expected: { provider: "google-vertex", model: "gemini-3.1-flash-lite" },
       },
     ])("$name", ({ variants, defaultProvider, expected }) => {
       expectParsedModelVariants(variants, defaultProvider, expected);
