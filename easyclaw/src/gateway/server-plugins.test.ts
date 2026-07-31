@@ -321,6 +321,27 @@ describe("loadGatewayPlugins", () => {
     expect(typeof subagent?.send).toBe("function");
   });
 
+  test("preserves whether an agent.wait timeout is a nonterminal wait expiry", async () => {
+    handleGatewayRequest.mockImplementationOnce(async (opts: HandleGatewayRequestOptions) => {
+      expect(opts.req.method).toBe("agent.wait");
+      opts.respond(true, { status: "timeout", waitExpired: true });
+    });
+    const runtime = await createSubagentRuntime(serverPluginsModule);
+    const scope = {
+      context: createTestContext("agent-wait-expiry"),
+      client: {
+        connect: { scopes: ["operator.admin"] },
+      } as GatewayRequestOptions["client"],
+      isWebchatConnect: () => false,
+    } satisfies PluginRuntimeGatewayRequestScope;
+
+    await expect(
+      gatewayRequestScopeModule.withPluginRuntimeGatewayRequestScope(scope, () =>
+        runtime.waitForRun({ runId: "run-wait-expired", timeoutMs: 50 }),
+      ),
+    ).resolves.toEqual({ status: "timeout", waitExpired: true });
+  });
+
   test("spawns registry-backed plugin workers with typed context", async () => {
     const runtime = await createSubagentRuntime(serverPluginsModule);
     const result = await runtime.spawn({

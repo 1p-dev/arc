@@ -147,6 +147,8 @@ export type SubagentWaitParams = {
 export type SubagentWaitResult = {
   status: "ok" | "error" | "timeout";
   error?: string;
+  /** True only when this wait slice expired without a terminal run result. */
+  waitExpired?: boolean;
 };
 
 export type SubagentGetSessionMessagesParams = {

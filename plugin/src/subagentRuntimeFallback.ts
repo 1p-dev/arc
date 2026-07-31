@@ -11,7 +11,11 @@ type SubagentRunRequest = {
 type SubagentBackend = {
   kind: "plugin-runtime" | "loopback-gateway";
   run: (request: SubagentRunRequest) => Promise<{ runId: string }>;
-  waitForRun: (params: { runId: string; timeoutMs?: number }) => Promise<{ status: "ok" | "error" | "timeout"; error?: string }>;
+  waitForRun: (params: { runId: string; timeoutMs?: number }) => Promise<{
+    status: "ok" | "error" | "timeout";
+    error?: string;
+    waitExpired?: boolean;
+  }>;
   getSessionMessages: (params: { sessionKey: string; limit?: number }) => Promise<{ messages: unknown[] }>;
   close: () => Promise<void>;
 };
@@ -30,7 +34,11 @@ type PluginApiLike = {
         idempotencyKey?: string;
         agentId?: string;
       }) => Promise<{ runId: string }>;
-      waitForRun: (params: { runId: string; timeoutMs?: number }) => Promise<{ status: "ok" | "error" | "timeout"; error?: string }>;
+      waitForRun: (params: { runId: string; timeoutMs?: number }) => Promise<{
+        status: "ok" | "error" | "timeout";
+        error?: string;
+        waitExpired?: boolean;
+      }>;
       getSessionMessages: (params: { sessionKey: string; limit?: number }) => Promise<{ messages: unknown[] }>;
     };
   };
@@ -80,7 +88,11 @@ export async function createLoopbackGatewaySubagentBackend(params: {
     },
     async waitForRun(waitParams) {
       const timeoutMs = waitParams.timeoutMs == null ? null : waitParams.timeoutMs + 5_000;
-      const payload = await client.request<{ status?: string; error?: string }>("agent.wait", {
+      const payload = await client.request<{
+        status?: string;
+        error?: string;
+        waitExpired?: boolean;
+      }>("agent.wait", {
         runId: waitParams.runId,
         ...(waitParams.timeoutMs != null ? { timeoutMs: waitParams.timeoutMs } : {}),
       }, { timeoutMs });
@@ -90,6 +102,7 @@ export async function createLoopbackGatewaySubagentBackend(params: {
       return {
         status: payload.status,
         ...(typeof payload.error === "string" && payload.error ? { error: payload.error } : {}),
+        ...(typeof payload.waitExpired === "boolean" ? { waitExpired: payload.waitExpired } : {}),
       };
     },
     async getSessionMessages(sessionParams) {

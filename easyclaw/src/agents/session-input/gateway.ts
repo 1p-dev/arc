@@ -262,7 +262,16 @@ export function createGatewaySessionInputDeliveryService(params: {
             params.subagent.waitForRun({ runId: started.runId, timeoutMs: WAIT_SLICE_MS }),
             signal,
           );
-          if (result.status === "timeout") continue;
+          if (result.status === "timeout") {
+            if (result.waitExpired !== true) {
+              throw new Error(result.error || "queued session input turn timed out");
+            }
+            await abortable(
+              new Promise<void>((resolve) => setImmediate(resolve)),
+              signal,
+            );
+            continue;
+          }
           if (result.status === "error") {
             throw new Error(result.error || "queued session input turn failed");
           }

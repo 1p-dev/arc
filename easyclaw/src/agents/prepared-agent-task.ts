@@ -121,7 +121,15 @@ async function waitForRun(
       runId,
       timeoutMs: WAIT_SLICE_MS,
     });
-    if (result.status === "timeout") continue;
+    if (result.status === "timeout") {
+      if (result.waitExpired !== true) {
+        throw new Error(result.error || "prepared_agent_task_run_timed_out");
+      }
+      // A defensive macrotask yield prevents a malformed or old gateway from
+      // turning immediately-resolved wait slices into a promise microtask spin.
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      continue;
+    }
     if (result.status === "error") throw new Error(result.error || "prepared_agent_task_failed");
     return;
   }

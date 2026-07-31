@@ -377,7 +377,11 @@ export type EngramRuntimeAdapter = {
   waitForRun: (
     agentRunId: string,
     timeoutMs: number,
-  ) => Promise<{ status: "ok" | "error" | "timeout"; error?: string }>;
+  ) => Promise<{
+    status: "ok" | "error" | "timeout";
+    error?: string;
+    waitExpired?: boolean;
+  }>;
 };
 
 export type EngramOperatorFaultNotice =

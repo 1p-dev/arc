@@ -122,6 +122,7 @@ describe("gateway server chat", () => {
   const expectAgentWaitTimeout = (res: Awaited<ReturnType<typeof rpcReq>>) => {
     expect(res.ok).toBe(true);
     expect(res.payload?.status).toBe("timeout");
+    expect(res.payload?.waitExpired).toBe(true);
   };
 
   const expectAgentWaitStartedAt = (res: Awaited<ReturnType<typeof rpcReq>>, startedAt: number) => {
@@ -905,6 +906,24 @@ describe("gateway server chat", () => {
         expect(res.ok).toBe(true);
         expect(res.payload?.status).toBe("ok");
         expect(res.payload?.startedAt).toBe(50);
+      }
+
+      {
+        emitAgentEvent({
+          runId: "run-wait-aborted",
+          stream: "lifecycle",
+          data: { phase: "end", aborted: true, startedAt: 60, endedAt: 65 },
+        });
+
+        const res = await rpcReq(webchatWs, "agent.wait", {
+          runId: "run-wait-aborted",
+          timeoutMs: 200,
+        });
+        expect(res.ok).toBe(true);
+        expect(res.payload?.status).toBe("timeout");
+        expect(res.payload?.waitExpired).toBe(false);
+        expect(res.payload?.startedAt).toBe(60);
+        expect(res.payload?.endedAt).toBe(65);
       }
 
       {

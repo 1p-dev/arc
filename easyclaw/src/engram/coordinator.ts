@@ -1190,7 +1190,7 @@ export class EngramCoordinator {
         } catch (error) {
           result = { status: "error", error: asError(error) };
         }
-        if (result.status === "timeout") {
+        if (result.status === "timeout" && result.waitExpired === true) {
           continue;
         }
         const active = getActiveEngramBySession(sessionKey, this.db);

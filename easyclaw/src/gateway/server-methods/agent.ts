@@ -1350,6 +1350,7 @@ export const agentHandlers: GatewayRequestHandlers = {
       respond(true, {
         runId,
         status: cachedGatewaySnapshot.status,
+        waitExpired: false,
         startedAt: cachedGatewaySnapshot.startedAt,
         endedAt: cachedGatewaySnapshot.endedAt,
         error: cachedGatewaySnapshot.error,
@@ -1402,12 +1403,14 @@ export const agentHandlers: GatewayRequestHandlers = {
       respond(true, {
         runId,
         status: "timeout",
+        waitExpired: true,
       });
       return;
     }
     respond(true, {
       runId,
       status: snapshot.status,
+      waitExpired: false,
       startedAt: snapshot.startedAt,
       endedAt: snapshot.endedAt,
       error: snapshot.error,

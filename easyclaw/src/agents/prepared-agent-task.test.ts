@@ -10,7 +10,7 @@ import {
 function dependencies() {
   const subagent = {
     run: vi.fn(async () => ({ runId: "run-1" })),
-    waitForRun: vi.fn(async () => ({ status: "ok" as const })),
+    waitForRun: vi.fn<PluginRuntime["subagent"]["waitForRun"]>(async () => ({ status: "ok" })),
     getSessionMessages: vi.fn(async () => ({
       messages: [{ role: "assistant", content: [{ type: "text", text: "worker result" }] }],
     })),
@@ -111,5 +111,54 @@ describe("prepared agent tasks", () => {
       sessionKey: "agent:passthrough:prepared-task:task-1",
       deleteTranscript: true,
     });
+  });
+
+  it("retries only when an agent.wait slice expires without a terminal result", async () => {
+    const deps = dependencies();
+    deps.mocks.subagent.waitForRun
+      .mockResolvedValueOnce({ status: "timeout", waitExpired: true })
+      .mockResolvedValueOnce({ status: "ok", waitExpired: false });
+
+    const result = await createPreparedAgentTaskRuntime(deps).run({
+      taskId: "task-wait-expired",
+      targetSessionKey: "agent:main:chat",
+      sourceTool: "semantic_lint",
+      idempotencyKey: "prepared:task-wait-expired",
+      prompt: "Review.",
+    });
+
+    expect(result.status).toBe("complete");
+    expect(deps.mocks.subagent.waitForRun).toHaveBeenCalledTimes(2);
+    expect(deps.mocks.subagent.getSessionMessages).toHaveBeenCalledOnce();
+  });
+
+  it("treats a terminal agent.wait timeout as failure without polling again", async () => {
+    const deps = dependencies();
+    deps.mocks.subagent.waitForRun.mockResolvedValue({
+      status: "timeout",
+      waitExpired: false,
+      error: "run aborted",
+    });
+
+    const result = await createPreparedAgentTaskRuntime(deps).run({
+      taskId: "task-aborted",
+      targetSessionKey: "agent:main:chat",
+      sourceTool: "semantic_lint",
+      idempotencyKey: "prepared:task-aborted",
+      prompt: "Review.",
+    });
+
+    expect(result.status).toBe("failed");
+    expect(deps.mocks.subagent.waitForRun).toHaveBeenCalledOnce();
+    expect(deps.mocks.subagent.getSessionMessages).not.toHaveBeenCalled();
+    expect(deps.mocks.sessionInput.deliver).toHaveBeenCalledWith(
+      expect.objectContaining({
+        input: expect.objectContaining({
+          text: "Prepared background task failed: run aborted",
+          data: expect.objectContaining({ status: "failed" }),
+        }),
+      }),
+    );
+    expect(deps.mocks.subagent.deleteSession).toHaveBeenCalledOnce();
   });
 });

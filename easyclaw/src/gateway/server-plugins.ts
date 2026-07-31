@@ -570,7 +570,11 @@ function createGatewaySubagentRuntime(options?: {
       return { runId };
     },
     async waitForRun(params) {
-      const payload = await dispatchGatewayMethod<{ status?: string; error?: string }>(
+      const payload = await dispatchGatewayMethod<{
+        status?: string;
+        error?: string;
+        waitExpired?: boolean;
+      }>(
         "agent.wait",
         {
           runId: params.runId,
@@ -584,6 +588,9 @@ function createGatewaySubagentRuntime(options?: {
       return {
         status,
         ...(typeof payload?.error === "string" && payload.error && { error: payload.error }),
+        ...(typeof payload?.waitExpired === "boolean" && {
+          waitExpired: payload.waitExpired,
+        }),
       };
     },
     getSessionMessages,
