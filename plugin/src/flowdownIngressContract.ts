@@ -48,6 +48,8 @@ export const FlowdownIngressInputSchema = {
             minItems: 1,
             maxItems: 100,
             items: { type: "string" },
+            description:
+              "Expected inbound senders. Use [\"*\"] (the sole entry) to accept any sender the account's adapter admission policy admits; the adapter-owned allowlist still gates delivery.",
           },
           conversationId: { type: "string" },
           messageType: { type: "string" },
@@ -85,6 +87,16 @@ export const FlowdownIngressInputSchema = {
   },
 } as const;
 
+/**
+ * True when a sender set defers sender policy to the channel adapter: the flow
+ * accepts any sender the account's adapter admission policy admits. The
+ * adapter-owned allowlist remains the operator's gate; the wildcard only widens
+ * the flow-layer contract, never actual admission.
+ */
+export function isWildcardSenderSet(senderIds: readonly string[]): boolean {
+  return senderIds.includes("*");
+}
+
 export function parseFlowdownIngressContract(value: unknown): FlowdownIngressExpectation[] {
   if (!Array.isArray(value) || value.length === 0) {
     throw new Error("ingress must contain at least one entry");
@@ -102,6 +114,11 @@ export function parseFlowdownIngressContract(value: unknown): FlowdownIngressExp
       }
       if (senderIds.length > 100) {
         throw new Error(`ingress[${index}] accepts at most 100 expected senders`);
+      }
+      if (senderIds.includes("*") && senderIds.length > 1) {
+        throw new Error(
+          `ingress[${index}] wildcard sender "*" must be the only entry — it already covers every sender the adapter admits`,
+        );
       }
       return {
         id,

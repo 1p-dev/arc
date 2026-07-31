@@ -16,6 +16,7 @@ import {
 } from "./flowTriggerRegistry.js";
 import {
   digestFlowdownIngressContract,
+  isWildcardSenderSet,
   parseFlowdownIngressContract,
   type FlowdownIngressExpectation,
 } from "./flowdownIngressContract.js";
@@ -594,12 +595,21 @@ export function flowTriggerSubscriptionCoveredByIngressContract(
     if (!exactConstraint(filter.accountId, expectation.accountId, false)) return false;
 
     const allowedSenders = stringValues(filter.from);
-    if (allowedSenders.length === 0 || allowedSenders.includes("*")) return false;
-    const expectedSenders = new Set(expectation.senderIds.map(canonicalAddressToken));
-    if (
-      allowedSenders.some((senderId) => !expectedSenders.has(canonicalAddressToken(senderId)))
-    ) {
+    if (isWildcardSenderSet(expectation.senderIds)) {
+      // A sealed wildcard contract defers sender policy to the adapter: it
+      // covers `from: ["*"]` and any narrower explicit list. The manifest must
+      // still declare its execution allowlist — an omitted `from` stays
+      // uncoverable.
+      if (allowedSenders.length === 0) return false;
+    } else if (allowedSenders.length === 0 || allowedSenders.includes("*")) {
       return false;
+    } else {
+      const expectedSenders = new Set(expectation.senderIds.map(canonicalAddressToken));
+      if (
+        allowedSenders.some((senderId) => !expectedSenders.has(canonicalAddressToken(senderId)))
+      ) {
+        return false;
+      }
     }
     if (!optionalConstraintIsSubset(
       firstString(filter.chatId, filter.conversationId),
@@ -668,7 +678,7 @@ export function channelEventMatches(subscription: FlowTriggerSubscription, messa
   if (expectedAccountId && expectedAccountId !== "*" && message.accountId !== expectedAccountId) return false;
   if (expectedChatId && expectedChatId !== "*" && !chatIdMatches(expectedChatId, message)) return false;
   if (expectedType && expectedType !== "*" && message.messageType !== expectedType) return false;
-  if (Array.isArray(filter.from) && filter.from.length > 0) {
+  if (Array.isArray(filter.from) && filter.from.length > 0 && !filter.from.includes("*")) {
     const allowedRaw = filter.from.filter((entry): entry is string => typeof entry === "string");
     const sender = String(message.senderId ?? "");
     const allowed = new Set(allowedRaw);

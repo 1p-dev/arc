@@ -1,6 +1,6 @@
 ---
 created: 2026-05-12
-updated: 2026-07-30
+updated: 2026-07-31
 ---
 
 # Channel reference: email
@@ -31,7 +31,12 @@ An email flow must declare an explicit execution allowlist that is an exact or n
 }
 ```
 
-`accountId` is the configured account key, not the mailbox address. `from` is the canonical expected sender set and must not be omitted or replaced with `"*"`. Every sender must also pass the account's adapter-owned `filters.allowFrom` policy. The manifest and adapter policy are separate gates.
+`accountId` is the configured account key, not the mailbox address. `from` is the canonical expected sender set and must not be omitted. Two forms are valid:
+
+- **Explicit senders** -- list every expected address, as above. The sealed readiness contract must carry the same set.
+- **Wildcard** -- `"from": ["*"]` (the sole entry) when the flow should react to any sender the account admits. The sealed readiness contract must declare `senderIds: ["*"]` to match; a wildcard manifest is never covered by an explicit-sender contract. The wildcard defers sender policy to the account's adapter-owned `filters.allowFrom`: senders outside that allowlist are still dropped at the adapter, so "anyone" means "anyone the operator's account policy admits". To truly accept any sender, the operator must also open the account allowlist (empty `allowFrom`, or a glob such as `*@example.com`).
+
+Every explicit sender must also pass the account's adapter-owned `filters.allowFrom` policy. The manifest and adapter policy are separate gates.
 
 The first-class trigger matcher does not filter `subject`. Read the structured subject after admission and branch in the artifact. Do not approximate subject scope with a broad sender or account filter.
 
@@ -90,7 +95,7 @@ For an HTML-only message, `text` can be empty. Save an explicit failure such as 
 
 ## Adapter admission and self-loop rules
 
-The adapter drops a sender that does not match `filters.allowFrom` before Flowdown sees an event. Include every expected human sender, automated service sender and authorised test sender in readiness; never assume a connected account admits them.
+The adapter drops a sender that does not match `filters.allowFrom` before Flowdown sees an event. Include every expected human sender, automated service sender and authorised test sender in readiness; never assume a connected account admits them. Under a wildcard contract the readiness report instead states the allowlist's configuration (`email_sender_policy_deferred`), because admission is per message: check that the operator's `allowFrom` actually admits the senders the flow is meant to serve.
 
 The adapter also rejects mail whose `From` matches the listening account's own address. This prevents reply loops. Test from a different admitted address. If the operator intends to initiate the flow from the same mailbox, use another admitted address or another channel rather than weakening the guard.
 

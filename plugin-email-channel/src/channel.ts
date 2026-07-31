@@ -64,10 +64,32 @@ const emailSecurity = {
     { account }: { account: ResolvedEmailAccount },
     expectation: EmailIngressExpectation,
   ): EmailAdmissionResult {
+    const allowFrom = account.filters.allowFrom;
+    if (expectation.senderIds.includes("*")) {
+      // Wildcard contract: the flow defers sender policy to this account's
+      // allowlist. Delivery is still gated per message by checkAllowList, so
+      // admission is whatever the operator's allowFrom admits.
+      return {
+        decision: "allow",
+        checks: [
+          {
+            code: "email_sender_policy_deferred",
+            status: "pass",
+            message:
+              allowFrom.length === 0
+                ? "Wildcard sender contract: the account has no allowlist, so any sender is admitted."
+                : "Wildcard sender contract: senders admitted by the account allowlist (filters.allowFrom) will be delivered; all others are dropped at the adapter.",
+            evidence: {
+              allowlistEntryCount: allowFrom.length,
+              allowlistConfigured: allowFrom.length > 0,
+            },
+          },
+        ],
+      };
+    }
     const senders = canonicaliseSenders({
       from: expectation.senderIds.map((address) => ({ address, name: null })),
     });
-    const allowFrom = account.filters.allowFrom;
     const outcome = checkAllowList(senders, allowFrom);
     const evidence = {
       senderCount: senders.all.length,

@@ -64,7 +64,9 @@ filters use the account id.
 }
 ```
 
-The manifest filter is an execution allowlist, not optional decoration. For activation it must be an exact or narrower subset of the sealed readiness contract: exact `source`, `channel`, `accountId`, non-wildcard `from`, and `messageType` when the contract declares one. Branch on subject inside the artifact; subject is not a first-class trigger filter.
+The manifest filter is an execution allowlist, not optional decoration. For activation it must be an exact or narrower subset of the sealed readiness contract: exact `source`, `channel`, `accountId`, explicit `from`, and `messageType` when the contract declares one. Branch on subject inside the artifact; subject is not a first-class trigger filter.
+
+`from` accepts a wildcard: `"from": ["*"]` (the sole entry) means "any sender the account's adapter policy admits". It requires a sealed readiness contract with `senderIds: ["*"]` -- an explicit-sender contract never covers a wildcard manifest, and vice versa a wildcard contract covers `["*"]` or any narrower explicit list, but never an omitted `from`. The wildcard does not widen actual admission: the account's `filters.allowFrom` still drops unlisted senders at the adapter. Use it for flows that should serve whoever the operator has admitted (for example a shared support mailbox); use explicit senders when the flow is for known parties.
 
 Acceptance fixtures describe an event after adapter admission; they do not redefine the adapter contract. Email fixtures use `messageType: "text"`. Never infer another transport value from a synthetic fixture.
 
@@ -138,6 +140,7 @@ The account configuration has `filters.allowFrom`. Inbound is dropped at the ada
 - Include each expected human, service sender and authorised test sender as a `channel` ingress expectation in `flowdown_check_readiness`, then copy that exact or narrower set into the manifest's `filter.from`.
 - The readiness tool calls the adapter-owned admission check, so its exact canonicalisation and wildcard semantics remain authoritative.
 - A denied sender blocks readiness. Surface the missing policy entry; never edit the allowlist from the compiler.
+- For a wildcard contract (`senderIds: ["*"]`) the admission check reports `email_sender_policy_deferred` with the allowlist's entry count instead of a per-sender verdict. Confirm with the operator that `filters.allowFrom` admits the senders the flow is meant to serve -- a wildcard flow behind a narrow allowlist silently receives only the allowlisted senders.
 
 ### 3. UID cursor — independent of the user's reading state
 

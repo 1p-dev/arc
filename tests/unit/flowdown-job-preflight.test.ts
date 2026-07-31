@@ -586,6 +586,37 @@ Process the submission.
     expect(flowdownIngressContractCoversProfile(profile, CHANNEL_INGRESS)).toBe(false);
   });
 
+  it("covers explicit and wildcard trigger senders under a wildcard contract entry", () => {
+    const wildcardTriggerFlow = parseFlow(`# Flow: any-sender
+
+## Trigger
+
+\`\`\`json
+[{"type":"event","eventType":"channel.message","channel":"email","filter":{"accountId":"primary","from":["*"],"messageType":"text"}}]
+\`\`\`
+
+## Steps
+
+### Process
+
+Do it.
+`, "FLOW.md");
+    const profile = classifyFlowdownIngress(wildcardTriggerFlow);
+    const wildcardEntry: FlowdownIngressExpectation[] = [{
+      ...CHANNEL_INGRESS[0],
+      senderIds: ["*"],
+    }];
+
+    // A wildcard entry covers a wildcard trigger and an explicit-sender flow.
+    expect(flowdownIngressContractCoversProfile(profile, wildcardEntry)).toBe(true);
+    expect(flowdownIngressContractCoversProfile(
+      classifyFlowdownIngress(parseFlow(MODERN_CHANNEL_SOURCE, "FLOW.md")),
+      wildcardEntry,
+    )).toBe(true);
+    // An explicit-sender entry never covers a wildcard trigger.
+    expect(flowdownIngressContractCoversProfile(profile, CHANNEL_INGRESS)).toBe(false);
+  });
+
   it("binds structured channel and webhook scope to the readiness contract", () => {
     const channelFlow = parseFlow(`# Flow: scoped-channel
 

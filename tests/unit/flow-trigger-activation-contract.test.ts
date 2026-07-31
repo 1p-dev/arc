@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { flowTriggerSubscriptionCoveredByIngressContract } from "../../plugin/src/flowTriggerRuntime.js";
+import { parseFlowdownIngressContract } from "../../plugin/src/flowdownIngressContract.js";
 import type { FlowTriggerSubscription } from "../../plugin/src/flowTriggerRegistry.js";
 
 describe("Flowdown trigger activation contract coverage", () => {
@@ -35,6 +36,54 @@ describe("Flowdown trigger activation contract coverage", () => {
 
     expect(flowTriggerSubscriptionCoveredByIngressContract(broad, contract)).toBe(false);
     expect(flowTriggerSubscriptionCoveredByIngressContract(exact, contract)).toBe(true);
+  });
+
+  it("parses a wildcard sender contract only as the sole entry", () => {
+    const base = { id: "any-mail", kind: "channel", channel: "email", accountId: "primary" };
+    expect(parseFlowdownIngressContract([{ ...base, senderIds: ["*"] }])).toMatchObject([
+      { kind: "channel", senderIds: ["*"] },
+    ]);
+    expect(() =>
+      parseFlowdownIngressContract([{ ...base, senderIds: ["*", "alice@example.com"] }]),
+    ).toThrow(/must be the only entry/);
+  });
+
+  it("covers wildcard and narrower subscriptions under a wildcard sender contract", () => {
+    const contract = {
+      id: "any-mail",
+      kind: "channel" as const,
+      channel: "email",
+      accountId: "primary",
+      senderIds: ["*"],
+      messageType: "text",
+    };
+    const filterBase = {
+      source: "channel",
+      channel: "email",
+      accountId: "primary",
+      messageType: "text",
+    };
+    const wildcard = subscription({
+      eventType: "channel.message",
+      filter: { ...filterBase, from: ["*"] },
+    });
+    const narrower = subscription({
+      eventType: "channel.message",
+      filter: { ...filterBase, from: ["alice@example.com"] },
+    });
+    const omitted = subscription({
+      eventType: "channel.message",
+      filter: filterBase,
+    });
+
+    expect(flowTriggerSubscriptionCoveredByIngressContract(wildcard, contract)).toBe(true);
+    expect(flowTriggerSubscriptionCoveredByIngressContract(narrower, contract)).toBe(true);
+    expect(flowTriggerSubscriptionCoveredByIngressContract(omitted, contract)).toBe(false);
+    // An explicit-sender contract never covers a wildcard subscription.
+    expect(flowTriggerSubscriptionCoveredByIngressContract(wildcard, {
+      ...contract,
+      senderIds: ["alice@example.com"],
+    })).toBe(false);
   });
 
   it("accepts provider and event scope only on a provider-backed webhook subscription", () => {

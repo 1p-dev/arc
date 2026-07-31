@@ -133,6 +133,33 @@ describe("emailChannelPlugin — SDK shape", () => {
     });
   });
 
+  it("defers to the account allowlist for a wildcard sender contract", async () => {
+    const cfg = {
+      channels: {
+        email: {
+          accounts: {
+            support: {
+              ...exampleCfg.channels.email.accounts.support,
+              filters: { allowFrom: ["*@customer.com"] },
+            },
+          },
+        },
+      },
+    };
+    const account = emailChannelPlugin.config.resolveAccount(cfg as never, "support");
+    const result = await emailChannelPlugin.security!.assessInbound!(
+      { cfg: cfg as never, accountId: "support", account },
+      { senderIds: ["*"] },
+    );
+
+    expect(result.decision).toBe("allow");
+    expect(result.checks[0]).toMatchObject({
+      code: "email_sender_policy_deferred",
+      status: "pass",
+      evidence: { allowlistEntryCount: 1, allowlistConfigured: true },
+    });
+  });
+
   it("blocks a disallowed sender without returning raw identities", async () => {
     const cfg = {
       channels: {

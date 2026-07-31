@@ -1,6 +1,6 @@
 import { analyseTriggerText } from "../../flowdown/lib/triggerInference.js";
 import type { ParsedFlow } from "../../flowdown/lib/types.js";
-import type { FlowdownIngressExpectation } from "./flowdownIngressContract.js";
+import { isWildcardSenderSet, type FlowdownIngressExpectation } from "./flowdownIngressContract.js";
 
 const EXTERNAL_TRIGGER_TYPES = new Set(["event", "webhook", "poller"]);
 
@@ -132,7 +132,8 @@ export function flowdownIngressContractCoversProfile(
         && matchesOptional(requirement.accountId, entry.accountId)
         && matchesOptional(requirement.conversationId, entry.conversationId)
         && matchesOptional(requirement.messageType, entry.messageType, true)
-        && (requirement.senderIds ?? []).every((senderId) => entry.senderIds.includes(senderId));
+        && (isWildcardSenderSet(entry.senderIds)
+          || (requirement.senderIds ?? []).every((senderId) => entry.senderIds.includes(senderId)));
     }
     if (requirement.kind === "webhook" && entry.kind === "webhook") {
       return matchesOptional(requirement.name, entry.name, true)

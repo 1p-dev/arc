@@ -113,4 +113,9 @@ describe("#140 WhatsApp JID <-> E.164 trigger matching", () => {
     // suffix strip is scoped to WhatsApp address domains, never generic e-mail.
     expect(matches(inbound("email", "bob@example.com"), { source: "channel", channel: "email", from: ["alice@example.com"] })).toBe(false);
   });
+
+  it("wildcard `from: [\"*\"]` admits any sender (adapter policy still gates upstream)", () => {
+    expect(matches(inbound("email", "anyone@anywhere.example"), { source: "channel", channel: "email", from: ["*"] })).toBe(true); // pii-ok: reserved synthetic test domain.
+    expect(matches(whatsappInbound(), { ...baseWa, from: ["*"] })).toBe(true);
+  });
 });
