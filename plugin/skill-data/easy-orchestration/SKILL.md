@@ -30,7 +30,7 @@ Status flows: `planned → active → done` (or `failed` / `cancelled`). Tasks a
 
 ## How a job runs
 
-1. **Create.** The originating agent follows `work-router` and calls `job_create` with a title, description and `members: []`. The tool creates the initial Run, sends the full brief and starts its coordinator atomically. The job inherits the current chat's project; use `project_list` and pass `project_id` only to target another.
+1. **Create.** The originating agent follows `work-router` and calls `job_create` with a title, an outcome brief and `members: []`. The brief carries relevant context, deliverables, acceptance criteria and genuine constraints, including execution constraints the operator explicitly requested. Within those constraints and any specialist workflow contract, the coordinator owns task breakdown, agent selection, sequencing, tools, synthesis and verification. The tool creates the initial Run, sends the brief and starts its coordinator atomically. The job inherits the current chat's project; use `project_list` and pass `project_id` only to target another.
 2. **Plan.** The coordinator breaks the job into runs and tasks using rolling-wave planning — next phase in detail, later phases sketched.
 3. **Approve (optional).** Irreversible or sensitive phases can be gated with `task_approve_plan` / `task_reject_plan` so the operator has the final say.
 4. **Delegate.** The coordinator picks an agent based on their **strengths** text (positive matching only; no anti-patterns), then calls `task_spawn_worker` so claim + spawn are recorded atomically.

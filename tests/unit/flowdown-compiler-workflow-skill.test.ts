@@ -81,12 +81,15 @@ describe("Flowdown compiler workflow skills", () => {
     expect(entry).toContain("readyForJobDispatch: true");
     expect(entry).toContain('"dispatchPermit"');
     expect(entry).toContain('"readiness"');
+    expect(entry).toContain("not a task plan; the specialist coordinator owns the execution shape");
+    expect(entry).toContain("This is a managed Flowdown compile; use flowdown-compile-coordinator");
+    expect(entry).not.toContain("Classify simple versus complex deterministically");
     expect(buildChat).toContain("## Operator pre-flight");
     expect(buildChat).toContain("- Unresolved operator inputs: none");
     expect(buildChat).toContain("The job system is not an extension of this interview");
     expect(buildChat).toContain("use `todo` before the first pause");
     expect(buildChat).toContain("Await the accepted build");
-    expect(buildChat).toContain("coordinator and compiler progress remains in the job tasks");
+    expect(buildChat).toContain("Coordinator and compiler progress remains in job tasks");
   });
 
   it("keeps trigger diagnostics neutral until bounded evidence identifies a mechanism", () => {

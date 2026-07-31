@@ -116,7 +116,7 @@ For a manual or schedule-only flow, omit `readiness`; its issued `dispatchPermit
 
 `job_create` verifies these records against the current files, exact ingress contract and server-issued records before writing the job, then consumes the dispatch permit once. `task_spawn_worker` verifies the durable job snapshot before every planner or compiler claim. A missing, reused or stale permit returns to this build chat without opening a job callback.
 
-Keep the brief compact and factual:
+Keep the brief compact and factual. It carries source facts, operator decisions and acceptance criteria, not a task plan; the specialist coordinator owns the execution shape.
 
 ```text
 Compile the Flowdown source at <absolute FLOW.md path>.
@@ -140,7 +140,7 @@ Resolved inputs:
 - recorded execution-process error: <stable code or none>; gateway diagnostics: pass | block | unknown
 - trigger state required at build: active | disabled
 
-Follow flowdown-compile-coordinator. Classify simple versus complex deterministically, dispatch the minimum workers, and return typed build plus readiness evidence.
+Return typed build plus readiness evidence. This is a managed Flowdown compile; use flowdown-compile-coordinator.
 ```
 
 Do not paste skill procedures, provider records, log tails, secrets or `FLOW.md` into the job brief. The line above is the only trigger-error diagnosis in the brief. Do not label ownership or add a free-form cause.

@@ -282,6 +282,40 @@ describe("triage", () => {
 // ---------------------------------------------------------------------------
 
 describe("job creation", () => {
+  it("keeps an operator execution constraint without prescribing the coordinator's process", async () => {
+    const sessionKey = `e2e:create-outcome-brief:${Date.now()}`;
+    const canonical = `agent:main:${sessionKey}`;
+    ctx.collector.collect(canonical);
+
+    await ctx.client.sendMessage(
+      sessionKey,
+      testPrompt(
+        "Create a job to produce exactly three original English haikus using contributions from two different agents. " +
+        "Deliver them together in one Markdown file. Verify that every haiku follows a 5-7-5 syllable structure.",
+      ),
+    );
+
+    const trace = await waitOrPartial(180_000);
+    const createCall = trace.events
+      .filter((event) => event.type === "tool_call" && event.toolName === "job_create")
+      .at(-1);
+
+    expect(createCall, "main should create the requested job").toBeDefined();
+    const args = createCall!.toolArgs as Record<string, unknown>;
+    const description = String(args.description ?? "");
+    expect(description).toMatch(/three original English haikus/i);
+    expect(description).toMatch(/two different agents/i);
+    expect(description).toMatch(/Markdown/i);
+    expect(description).toMatch(/5-7-5/i);
+    expect(description).not.toMatch(/\b(?:Mia|Sam)\b/);
+    expect(description).not.toMatch(/\bassign(?:ing)?\b/i);
+    expect(description).not.toMatch(/(?:two|2) haikus.*(?:one|1) haiku/i);
+    expect(description).not.toMatch(/coordinator must/i);
+    expect(args.members ?? []).toEqual([]);
+
+    await registerForCleanup(trace);
+  }, 240_000);
+
   it("lets a worker create a job from its own operator-facing chat", async () => {
     const sessionKey = `e2e:worker-create-job:${Date.now()}`;
     const canonical = `agent:general:${sessionKey}`;

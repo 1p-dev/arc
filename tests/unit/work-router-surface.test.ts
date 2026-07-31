@@ -40,6 +40,41 @@ describe("work router surface", () => {
     expect(coding).not.toContain("reached from `work-router`");
   });
 
+  it("keeps general job creation outcome-first and adaptive", () => {
+    const router = readFileSync(join(root, "plugin/skill-data/work-router/SKILL.md"), "utf8");
+    const orchestration = readFileSync(
+      join(root, "plugin/skill-data/easy-orchestration/SKILL.md"),
+      "utf8",
+    );
+    const coordinator = readFileSync(
+      join(root, "plugin/skills/job-coordinator/SKILL.md"),
+      "utf8",
+    );
+    const coordinatorPrompt = readFileSync(
+      join(root, "plugin/prompts/coordinator-system.md"),
+      "utf8",
+    );
+    const jobPromptSource = readFileSync(join(root, "plugin/src/job-prompt.ts"), "utf8");
+    const promptBuilderSource = readFileSync(
+      join(root, "plugin/src/hooks/prompt-builder.ts"),
+      "utf8",
+    );
+
+    expect(router).toContain("an outcome brief");
+    expect(router).toContain("execution constraints the operator explicitly requested");
+    expect(router).toContain("Leave task breakdown, agent selection, sequencing, tools, synthesis and verification approach to the coordinator");
+    expect(router).toContain("unless a specialist workflow contract requires something specific");
+    expect(orchestration).toContain("the coordinator owns task breakdown, agent selection, sequencing, tools, synthesis and verification");
+    expect(orchestration).toContain("any specialist workflow contract");
+    expect(coordinator).toContain("The job brief defines the outcome and genuine constraints");
+    expect(coordinator).toContain("then own the task breakdown");
+
+    expect(coordinatorPrompt).not.toContain("Setup & Plan");
+    expect(coordinatorPrompt).not.toContain("setupTaskId");
+    expect(jobPromptSource).not.toContain("setupTaskId");
+    expect(promptBuilderSource).not.toContain("pre-created Setup & Plan");
+  });
+
   it("retires searchable, hinted, and legacy preload copies", () => {
     const builder = readFileSync(join(root, "plugin/scripts/build-skills-index.mjs"), "utf8");
     const runtime = readFileSync(join(root, "plugin/src/skills-sync.ts"), "utf8");

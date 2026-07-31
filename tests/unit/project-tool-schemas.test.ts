@@ -33,6 +33,14 @@ describe("project-aware creation tool schemas", () => {
     }
   });
 
+  it("keeps job descriptions outcome-first and coordinator-owned", () => {
+    const description = JobCreateInput.properties.description.description;
+    expect(description).toContain("what must be achieved, not how to orchestrate it");
+    expect(description).toContain("execution constraints explicitly requested by the operator");
+    expect(description).toContain("Leave task breakdown, agent selection, sequencing, tools, synthesis and verification approach to the coordinator");
+    expect(description).toContain("a specialist workflow contract");
+  });
+
   it("keeps new Memory Space creation neutral", () => {
     const schema = createMemorySystemCreateTool().parameters;
     expect(schema.required).toEqual(["slug", "title", "audience", "readme"]);

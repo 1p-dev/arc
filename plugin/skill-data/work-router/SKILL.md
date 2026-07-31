@@ -229,7 +229,7 @@ The work has multiple distinct parts, benefits from planning, or needs more than
 
 **Action:**
 1. Search for an equivalent open job before creating another.
-2. Call `job_create` with a clear title and description. Leave `members: []` so the coordinator assigns agents. It inherits this chat's Project; if the operator names another Project and you can resolve it, pass its id or exact name as `project_id`.
+2. Call `job_create` with a clear title and an outcome brief: relevant context, deliverables, acceptance criteria and genuine constraints. Preserve execution constraints the operator explicitly requested, such as contributions from two agents. Leave task breakdown, agent selection, sequencing, tools, synthesis and verification approach to the coordinator unless a specialist workflow contract requires something specific. Leave `members: []` so the coordinator assigns agents. The job inherits this chat's Project; if the operator names another Project and you can resolve it, pass its id or exact name as `project_id`.
 3. If the operator asked to plan together, set `config.requirePlanning: true`.
 4. Keep `autoRun` at its default. `job_create` creates the initial Run, sends the full brief and starts its coordinator atomically. Treat only `status: "accepted"` as started; on an error, tell the operator that no background work is running. Do not call `job_run` for the initial run.
 5. Return control to the operator. The coordinator takes over and reports back to this originating session.
