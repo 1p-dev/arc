@@ -43,6 +43,7 @@ import type { WorkspaceCallerContext } from "../workspace-access.js";
 import { resolveWorkspaceIdForLocalPathSync } from "../coordination-context.js";
 import { resolveAgentFlowPath } from "./flowdown-lint.js";
 import { checkFlowExecutionProjectBinding } from "../flowExecutionProject.js";
+import { listRuns as listFlowRuns } from "../flowRegistry.js";
 
 export type {
   ChannelIngressExpectation,
@@ -76,6 +77,16 @@ export type GatewayReadinessSnapshot = {
   webhooks?: WebhookListPayload;
 };
 
+export type NaturalIngressRunEvidence = {
+  id: string;
+  flowName: string;
+  workspaceId: string;
+  buildId?: string | null;
+  startedAt: string;
+  inputs: Record<string, unknown>;
+  triggeredBy: unknown;
+};
+
 export type FlowdownReadinessDependencies = {
   now: () => number;
   reconcileProviders: () => void;
@@ -98,6 +109,11 @@ export type FlowdownReadinessDependencies = {
   > | undefined;
   /** @deprecated Test seam retained while callers move to getLatestAcceptedBuild. */
   getLatestAcceptedAt?: (workspaceId: string, flowName: string) => number | undefined;
+  getRuns?: (params: {
+    workspaceId: string;
+    flowName: string;
+    limit: number;
+  }) => NaturalIngressRunEvidence[];
   recordIssuedReport: (report: Omit<IssuedFlowReadinessReport, "issuedAt">) => void;
   readGateway: (params: {
     ingress: IngressExpectation[];
@@ -112,6 +128,7 @@ const defaultDependencies: FlowdownReadinessDependencies = {
   getSubscriptions: async (workspaceId) => getAllFlowTriggerSubscriptions({ workspaceId }),
   getLatestAcceptedBuild: (workspaceId, flowName) =>
     getLatestSuccessfulFlowBuild({ workspaceId, flowName }) ?? undefined,
+  getRuns: (params) => listFlowRuns(params),
   recordIssuedReport: saveIssuedFlowReadinessReport,
   readGateway: readGatewayReadinessSnapshot,
 };
@@ -278,6 +295,8 @@ export function createFlowdownCheckReadinessTool(
                 gateway,
                 requireRecentEvidence,
                 evidenceSince,
+                acceptedBuildId: acceptedBuild?.id,
+                getRuns: dependencies.getRuns,
               }),
               phase,
             )
@@ -291,6 +310,8 @@ export function createFlowdownCheckReadinessTool(
                 gateway,
                 requireRecentEvidence,
                 evidenceSince,
+                acceptedBuildId: acceptedBuild?.id,
+                getRuns: dependencies.getRuns,
               }),
               phase,
             ),
@@ -449,6 +470,8 @@ function buildChannelSnapshot(params: {
   gateway: GatewayReadinessSnapshot;
   requireRecentEvidence: boolean;
   evidenceSince: number;
+  acceptedBuildId?: string;
+  getRuns?: FlowdownReadinessDependencies["getRuns"];
 }): ChannelReadinessSnapshot {
   const accountRows = params.gateway.channelStatus?.channelAccounts?.[params.expectation.channel];
   const accountRow = accountRows?.find((row) => row.accountId === params.expectation.accountId);
@@ -475,6 +498,9 @@ function buildChannelSnapshot(params: {
     hasRun: Boolean(subscription.lastRunId),
     hasError: Boolean(subscription.lastError),
   })) satisfies ReadinessTriggerSnapshot[];
+  const compatibleSubscriptions = params.subscriptions.filter((subscription) =>
+    flowTriggerSubscriptionCoveredByIngressContract(subscription, params.expectation)
+  );
   return {
     id: params.expectation.id,
     channel: params.expectation.channel,
@@ -482,6 +508,13 @@ function buildChannelSnapshot(params: {
     account,
     admission,
     triggers,
+    naturalIngressAt: latestDurableNaturalIngressAt({
+      subscriptions: compatibleSubscriptions,
+      acceptedBuildId: params.acceptedBuildId,
+      evidenceSince: params.evidenceSince,
+      getRuns: params.getRuns,
+      naturalReasons: ["message_received"],
+    }),
     triggerCoverageComplete: params.expectation.senderIds.every((senderId) =>
       params.subscriptions.some(
         (subscription) =>
@@ -512,6 +545,8 @@ function buildWebhookSnapshot(params: {
   gateway: GatewayReadinessSnapshot;
   requireRecentEvidence: boolean;
   evidenceSince: number;
+  acceptedBuildId?: string;
+  getRuns?: FlowdownReadinessDependencies["getRuns"];
 }): WebhookReadinessSnapshot {
   const candidates = params.subscriptions.filter(isWebhookSubscription);
   const compatible = candidates.filter((subscription) =>
@@ -557,6 +592,13 @@ function buildWebhookSnapshot(params: {
     },
     requiredAuth: params.expectation.requireAuth,
     eventScope: webhookEventScope(compatible, params.expectation.expectedEventTypes),
+    naturalIngressAt: latestDurableNaturalIngressAt({
+      subscriptions: compatible,
+      acceptedBuildId: params.acceptedBuildId,
+      evidenceSince: params.evidenceSince,
+      getRuns: params.getRuns,
+      naturalReasons: ["webhook_received"],
+    }),
     diagnostics: summariseGatewayDiagnostics(
       params.gateway.lines,
       params.expectation,
@@ -566,6 +608,39 @@ function buildWebhookSnapshot(params: {
     requireRecentEvidence: params.requireRecentEvidence,
     evidenceSince: params.evidenceSince,
   };
+}
+
+function latestDurableNaturalIngressAt(params: {
+  subscriptions: FlowTriggerSubscription[];
+  acceptedBuildId?: string;
+  evidenceSince: number;
+  getRuns?: FlowdownReadinessDependencies["getRuns"];
+  naturalReasons: readonly string[];
+}): number | undefined {
+  if (!params.acceptedBuildId || !params.getRuns || params.subscriptions.length === 0) {
+    return undefined;
+  }
+  let latestAt: number | undefined;
+  const firstSubscription = params.subscriptions[0]!;
+  const subscriptionIds = new Set(params.subscriptions.map((entry) => entry.id));
+  const runs = params.getRuns({
+    workspaceId: firstSubscription.workspaceId,
+    flowName: firstSubscription.flowName,
+    limit: 100,
+  });
+  for (const run of runs) {
+    if (run.buildId !== params.acceptedBuildId) continue;
+    const triggeredBy = isPlainObject(run.triggeredBy) ? run.triggeredBy : {};
+    if (triggeredBy.kind !== "trigger" || !subscriptionIds.has(String(triggeredBy.ref ?? ""))) {
+      continue;
+    }
+    const trigger = isPlainObject(run.inputs.trigger) ? run.inputs.trigger : {};
+    if (!params.naturalReasons.includes(stringValue(trigger.reason) ?? "")) continue;
+    const startedAt = timestampValue(run.startedAt);
+    if (!startedAt || startedAt < params.evidenceSince) continue;
+    latestAt = latestAt ? Math.max(latestAt, startedAt) : startedAt;
+  }
+  return latestAt;
 }
 
 function providerSnapshot(provider: FlowProvider | null): ReadinessProviderSnapshot | undefined {

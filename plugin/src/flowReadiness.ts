@@ -93,6 +93,7 @@ export type ChannelReadinessSnapshot = {
   admission?: ReadinessAdmissionSnapshot;
   triggers: ReadinessTriggerSnapshot[];
   triggerCoverageComplete?: boolean;
+  naturalIngressAt?: number;
   diagnostics: ReadinessDiagnostic[];
   requireRecentEvidence: boolean;
   evidenceSince: number;
@@ -116,6 +117,7 @@ export type WebhookReadinessSnapshot = {
   };
   requiredAuth?: "path" | "hmac" | "bearer";
   eventScope: "compatible" | "mismatch" | "unknown";
+  naturalIngressAt?: number;
   diagnostics: ReadinessDiagnostic[];
   requireRecentEvidence: boolean;
   evidenceSince: number;
@@ -409,7 +411,10 @@ export function assessChannelReadiness(
   }
   const activationChecks = [...checks];
 
-  const recentNaturalFire = hasRecentDiagnostic(
+  const durableNaturalFire = Boolean(
+    snapshot.naturalIngressAt && snapshot.naturalIngressAt >= snapshot.evidenceSince,
+  );
+  const recentNaturalFire = durableNaturalFire || hasRecentDiagnostic(
     snapshot.diagnostics,
     "flow_trigger_natural_fired",
     snapshot.evidenceSince,
@@ -424,6 +429,7 @@ export function assessChannelReadiness(
       snapshot.requireRecentEvidence,
       {
         recentNaturalTriggerFire: recentNaturalFire,
+        durableNaturalRun: durableNaturalFire,
         recentAccountInbound: Boolean(
           account?.lastInboundAt && account.lastInboundAt >= snapshot.evidenceSince,
         ),
@@ -550,7 +556,10 @@ export function assessWebhookReadiness(
   );
   const activationChecks = [...checks];
 
-  const recentNaturalDelivery = hasRecentDiagnostic(
+  const durableNaturalDelivery = Boolean(
+    snapshot.naturalIngressAt && snapshot.naturalIngressAt >= snapshot.evidenceSince,
+  );
+  const recentNaturalDelivery = durableNaturalDelivery || hasRecentDiagnostic(
     snapshot.diagnostics,
     "webhook_natural_fired",
     snapshot.evidenceSince,
@@ -563,7 +572,7 @@ export function assessWebhookReadiness(
         ? "A recent real delivery proves the external registration reaches this webhook."
         : "External webhook registration is not proven by local configuration or trigger counters alone.",
       snapshot.requireRecentEvidence,
-      { recentNaturalDelivery },
+      { recentNaturalDelivery, durableNaturalRun: durableNaturalDelivery },
     ),
   );
   checks.push(diagnosticCheck(snapshot.diagnostics));

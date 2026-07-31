@@ -315,4 +315,134 @@ describe("flowdown_check_readiness tool", () => {
     expect(staleBindingReport.buildId).toBeNull();
     expect(staleBindingResult.content[0]?.text).toContain("flow_not_linked");
   });
+
+  it("uses the accepted run record as durable natural-ingress proof", async () => {
+    const repoRoot = nodePath.resolve(process.cwd(), "..");
+    const flowPath = nodePath.join(repoRoot, "flowdown", "test", "bad-formatting", "FLOW.md");
+    const sourceHash = createHash("sha256").update(readFileSync(flowPath, "utf8")).digest("hex");
+    const sender = "notifications@github.com"; // pii-ok: public GitHub notification sender.
+    const now = Date.parse("2026-07-31T16:06:30.000Z");
+    const buildId = "flow_build_current";
+    const subscription = {
+      id: "trigger-1",
+      subscriptionId: "trigger-1",
+      flowName: "bad-formatting",
+      flowPath,
+      workspaceId: "workspace-1",
+      type: "event",
+      state: "active",
+      declaration: {
+        eventType: "channel.message",
+        filter: {
+          source: "channel",
+          channel: "email",
+          accountId: "primary",
+          from: [sender],
+          messageType: "text",
+        },
+      },
+      registeredAt: now - 60_000,
+      fireCount: 1,
+      lastFiredAt: now - 1_000,
+      lastRunId: "natural-run",
+      nextFireAt: null,
+    } satisfies FlowTriggerSubscription;
+    const executionProject = createProject({ name: "Durable readiness execution" });
+    linkEntity(
+      "flow",
+      flowProjectEntityId("workspace-1", "bad-formatting"),
+      executionProject.id,
+    );
+    let runReason = "message_received";
+    const dependencies: FlowdownReadinessDependencies = {
+      now: () => now,
+      reconcileProviders: vi.fn(),
+      getProvider: () => ({
+        id: "channel-message-email-primary",
+        state: "active",
+        lastError: null,
+      } as FlowProvider),
+      getSubscriptions: async () => [subscription],
+      getLatestAcceptedBuild: () => ({
+        id: buildId,
+        workspaceId: "workspace-1",
+        flowName: "bad-formatting",
+        acceptedAt: new Date(now - 5_000).toISOString(),
+        createdAt: new Date(now - 10_000).toISOString(),
+        sourceHash,
+        flowPath,
+        artifactAvailable: true,
+        executionProjectId: executionProject.id,
+      }),
+      getRuns: () => [{
+        id: "natural-run",
+        flowName: "bad-formatting",
+        workspaceId: "workspace-1",
+        buildId,
+        startedAt: new Date(now - 1_000).toISOString(),
+        inputs: { trigger: { reason: runReason } },
+        triggeredBy: { kind: "trigger", ref: "trigger-1" },
+      }],
+      recordIssuedReport: vi.fn(),
+      readGateway: async () => ({
+        lines: [],
+        channelStatus: {
+          channelAccounts: {
+            email: [{
+              accountId: "primary",
+              enabled: true,
+              configured: true,
+              running: true,
+              connected: true,
+              healthState: "healthy",
+            }],
+          },
+        },
+        admissions: new Map([[
+          "github-mail",
+          {
+            decision: "allow" as const,
+            checks: [{ code: "email_sender_allowed", status: "pass" as const }],
+          },
+        ]]),
+      }),
+    };
+    const tool = createFlowdownCheckReadinessTool(repoRoot, {}, dependencies);
+    const input = {
+      path: flowPath,
+      phase: "activation",
+      requireRecentEvidence: true,
+      ingress: [{
+        id: "github-mail",
+        kind: "channel",
+        channel: "email",
+        accountId: "primary",
+        senderId: sender,
+        messageType: "text",
+      }],
+    };
+
+    const naturalResult = await tool.execute("natural", input);
+    const naturalReport = JSON.parse(naturalResult.content[0]?.text ?? "") as Record<string, unknown>;
+    const naturalIngress = (naturalReport.ingress as Array<Record<string, unknown>>)[0];
+    const naturalEvidence = ((naturalIngress?.checks ?? []) as Array<Record<string, unknown>>).find(
+      (check) => check.code === "channel_live_evidence",
+    );
+    expect(naturalReport.status).toBe("ready");
+    expect(naturalReport.liveProofSatisfied).toBe(true);
+    expect(naturalReport.readyForLive).toBe(true);
+    expect(naturalEvidence?.evidence).toMatchObject({
+      recentNaturalTriggerFire: true,
+      durableNaturalRun: true,
+    });
+
+    runReason = "test_fire";
+    const syntheticResult = await tool.execute("synthetic", input);
+    const syntheticReport = JSON.parse(
+      syntheticResult.content[0]?.text ?? "",
+    ) as Record<string, unknown>;
+    expect(syntheticReport.status).toBe("pending_live_proof");
+    expect(syntheticReport.liveProofSatisfied).toBe(false);
+    expect(syntheticReport.readyForLive).toBe(false);
+  });
 });
