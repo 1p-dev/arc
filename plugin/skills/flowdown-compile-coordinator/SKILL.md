@@ -45,6 +45,8 @@ If the resume reason says `job_provide_input` refreshed the active workflow, the
 
 When the server-verified workflow has `operation:"revise"`, require the latest accepted `baseBuildId` and the refreshed source, review, capability and readiness records. This job and run have been resumed deliberately. Do not create a new job or run.
 
+The sealed amendment must already be present in `REVIEW.md`. A changed review hash is expected after a correction: build chat records the amendment and issues the replacement seal before resuming. Never preserve stale review instructions merely to retain the previous hash, and do not accept a worker result that leaves the durable source of the corrected behaviour wrong.
+
 Create one correction task in the current run and dispatch `flowdown-compiler` with `taskType:"coding"`. Tell it to load `job-worker`, then `flowdown-revise`, apply only the sealed amendment, add or adjust the focused scenario, test and call `flow_build`. Do not create a research task, planner or new `plan.md`, and do not amend the old compile plan. The original source complexity does not change this revision topology.
 
 Verify the returned build ID, acceptance runs and corrected scenario, then complete the resumed run using the normal terminal verbs. If the amendment is structural rather than focused, return it to build chat for a fresh compile job.

@@ -17,6 +17,8 @@ A correction to a flow that ALREADY compiled. The flow directory is self-contain
 
 `flow_build` accepts only the current Flowdown job's server-verified pre-flight. When an operator corrects a flow after acceptance, the build chat records the amendment, refreshes the source-bound seal and readiness evidence, then calls `job_run` with the original job ID, its existing `resumeRunId`, `operation:"revise"` and the latest accepted `baseBuildId`. This resumes the original coordinator, which creates one coding task for the compiler worker. Do not create a second job, planner or plan. The operator chat does not edit generated artifact files or call `flow_build` directly.
 
+The previous review hash protects the previous input snapshot; it is not a reason to preserve stale instructions. A durable correction changes `REVIEW.md`, after which build chat issues the replacement seal before resuming the job. Leaving `REVIEW.md` wrong to keep the old hash makes the revision incomplete and lets a later full compile restore the defect.
+
 ## When this runs — and when it does NOT
 
 - **Use revise** for a CODE-level correction to a flow with an accepted build (new
