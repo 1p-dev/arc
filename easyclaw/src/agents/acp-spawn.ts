@@ -46,6 +46,7 @@ import {
 import { checkGovernor } from "../infra/resource-governor.js";
 import { areSentryEnabled } from "../infra/sentry-wake.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
+import { inheritSessionProjectId } from "../projects/store.js";
 import {
   isSubagentSessionKey,
   normalizeAgentId,
@@ -903,6 +904,10 @@ export async function spawnAcpDirect(
       timeoutMs: 10_000,
     });
     sessionCreated = true;
+    // The child lives in the spawner's Project so project-scoped surfaces
+    // (sidebar, Workspaces, Memory) show it next to its parent instead of
+    // falling back to Default Project (mirrors subagent-spawn).
+    inheritSessionProjectId(requesterInternalKey, sessionKey);
     // Forward children index on the spawner's own record (see subagent-spawn).
     // Non-fatal: the registry + child-side spawnedBy still record the link.
     try {

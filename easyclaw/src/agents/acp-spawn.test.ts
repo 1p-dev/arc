@@ -17,6 +17,7 @@ import {
   type SessionBindingRecord,
 } from "../infra/outbound/session-binding-service.js";
 import * as heartbeatWake from "../infra/sentry-wake.js";
+import * as projectsStore from "../projects/store.js";
 import * as acpSpawnCwd from "./acp-spawn-cwd.js";
 import * as acpSpawnParentStream from "./acp-spawn-parent-stream.js";
 
@@ -101,6 +102,7 @@ const realSessionStoreGet = sessionConfig.SessionStore.get;
 const sessionStoreGetSpy = vi.spyOn(sessionConfig.SessionStore, "get");
 const isLabelTakenSpy = vi.spyOn(sessionConfig.SessionStore, "isLabelTaken");
 const ensureAcpSpawnCwdSpy = vi.spyOn(acpSpawnCwd, "ensureAcpSpawnCwd");
+const inheritSessionProjectIdSpy = vi.spyOn(projectsStore, "inheritSessionProjectId");
 const ensureSessionTranscriptHeaderSpy = vi.spyOn(
   sessionTranscript,
   "ensureSessionTranscriptHeader",
@@ -370,6 +372,9 @@ describe("spawnAcpDirect", () => {
       .mockReset()
       .mockImplementation(async (cwd: string) => ({ ok: true, cwd }));
     ensureSessionTranscriptHeaderSpy.mockReset().mockResolvedValue(undefined);
+    inheritSessionProjectIdSpy
+      .mockReset()
+      .mockReturnValue("00000000-0000-0000-0000-000000000000");
     hoisted.loadSessionStoreMock.mockReset().mockImplementation(() => {
       const store: Record<string, { sessionId: string; updatedAt: number }> = {};
       return new Proxy(store, {
@@ -510,6 +515,13 @@ describe("spawnAcpDirect", () => {
       key: "agent:main:aa:webchat-parent",
       appendChildSessionKey: result.childSessionKey,
     });
+    // The child must land in the spawner's Project -- otherwise project-scoped
+    // surfaces (sidebar) file it under Default Project, away from its parent.
+    expect(inheritSessionProjectIdSpy).toHaveBeenCalledTimes(1);
+    expect(inheritSessionProjectIdSpy).toHaveBeenCalledWith(
+      "agent:main:aa:webchat-parent",
+      result.childSessionKey,
+    );
     expectAgentGatewayCall({
       deliver: false,
       channel: undefined,
