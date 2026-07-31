@@ -54,7 +54,10 @@ export async function applyManagerRuntimeControls(params: {
   handle: AcpRuntimeHandle;
   meta: SessionAcpMeta;
   getCachedRuntimeState: (sessionKey: string) => CachedRuntimeState | null;
+  /** Test seam; defaults to the host platform. */
+  platform?: NodeJS.Platform;
 }): Promise<void> {
+  const platform = params.platform ?? process.platform;
   let options = resolveRuntimeOptionsFromMeta(params.meta);
   // No explicit per-session model? Resolve the harness's model from the Model Router +
   // curated catalogue (operator route on scope `harness:<agent>` wins; else the catalogue's
@@ -88,6 +91,19 @@ export async function applyManagerRuntimeControls(params: {
           thought_level: "high",
         },
       };
+    }
+    // Codex's own inner sandbox (bubblewrap) cannot run inside the Linux
+    // runtime-principal identity boundary: bwrap needs user/net-namespace
+    // privileges the unprivileged principal does not have and fails with
+    // "bwrap: loopback: Failed RTM_NEWADDR: Operation not permitted", after
+    // which codex silently degrades. Under isolation the OS principal IS the
+    // sandbox (workspace-scoped ACLs), same principle as Claude Code's
+    // auto-approved permission mode, so default codex ACP sessions to the
+    // adapter's no-inner-sandbox mode. Linux-only: that is the only platform
+    // with runtime principals, and elsewhere codex's own sandbox still adds
+    // value. An explicit per-session runtimeMode always wins.
+    if (!normalizeText(options.runtimeMode) && platform === "linux") {
+      options = { ...options, runtimeMode: "agent-full-access" };
     }
   }
   const signature = buildRuntimeControlSignature(options);
