@@ -96,7 +96,7 @@ An expired, revoked or invalid provider token is account state, not an isolation
 
 ## Setup, diagnostics and recovery
 
-For Claude, Codex or Gemini setup, load `oc_acpx_setup` and `oc_acp_test` by exact tool name. Run setup first, then the bounded smoke test. Setup safely enables the runtime, removes stale global command/version overrides, and prepares the harness-specific authentication path.
+For Claude, Codex, Gemini, Kimi or OpenCode setup, load `oc_acpx_setup` and `oc_acp_test` by exact tool name. Run setup first, then the bounded smoke test. Setup safely enables the runtime, removes stale global command/version overrides, and prepares the harness-specific authentication path (for Kimi and OpenCode the login is native to the harness, so the smoke test is the auth check).
 
 When a Claude or Codex launch fails or account validity is unclear, load `providers_info` and `oc_acp_test` by exact tool name. Call `providers_info` first: `current: true` is the account most recently proven by the provider and `accountOrder` is fallback order. Then call `oc_acp_test({ agent: "<agentId>" })`; it performs the real provider/native-login check with the same router/catalogue model selection as a full ACP session, and `authProfileId` identifies the account actually tested. Use this as troubleshooting evidence, not as a routine preflight before every session.
 

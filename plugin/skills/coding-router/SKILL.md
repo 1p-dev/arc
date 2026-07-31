@@ -124,7 +124,7 @@ session:
 |---|---|
 | Drive the bundled `claw` agent (build/compile/test/fix) | `claw-code` |
 | Launch an external harness (Claude Code, Codex, Gemini, …) | `acp-router` |
-| Install / set up a harness (it isn't on this instance yet) | `claude-code-setup` / `codex-setup` / `gemini-setup` |
+| Install / set up a harness (it isn't on this instance yet) | `claude-code-setup` / `codex-setup` / `gemini-setup` / `kimi-setup` / `opencode-setup` |
 | Want the Claude Code working method on Easy | `claudeish` |
 | Want the Codex working method on Easy | `codexish` |
 | Want the Gemini CLI working method on Easy | `geminish` |

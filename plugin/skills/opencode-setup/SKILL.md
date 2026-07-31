@@ -1,0 +1,101 @@
+---
+name: opencode-setup
+description: "Install and set up OpenCode on this instance so it can be used as a coding harness (in chat via acpx, and as the `opencode` CLI). Walks the on-demand flow: install the CLI, enable the ACP runtime, connect a provider with the user's permission, and verify. Load when the user says: set up / install OpenCode, use OpenCode here, enable the OpenCode coding agent. Sibling of claude-code-setup / codex-setup / gemini-setup (same shape, different harness)."
+metadata:
+  openclaw:
+    emoji: "⌥"
+tier: deferred
+tags: [coding, opencode, setup, install, acp, acpx, onboarding, harness]
+disable-model-invocation: true
+---
+
+# OpenCode setup
+
+Get OpenCode working on this instance, on demand. It is **off until set up** —
+nothing is installed or enabled until the user asks.
+
+Same shape as `claude-code-setup` / `codex-setup`, with one difference in how it
+**authenticates**: OpenCode keeps its **own native provider logins** in its isolated
+harness home (its `auth.json`). There is no OAuth projection from a platform account
+and no key copying from another harness — `oc_acp_test` is the authoritative check.
+
+OpenCode is multi-provider: unlike Claude Code / Codex / Gemini it isn't tied to one
+vendor, so step 3 is about whichever provider the user wants it to run on.
+
+## What "working" needs (three things)
+
+1. **The CLI is present** — the `opencode` binary.
+2. **The ACP runtime is enabled** — the bundled `acpx` plugin + `acp` config.
+3. **A provider is connected** — via OpenCode's own `opencode auth login`, stored in
+   its own auth file.
+
+acpx (the shared ACP layer) is **baked into the image**, so you never install it.
+You install only the `opencode` CLI, sudo-free.
+
+## The flow
+
+### 1. Install the `opencode` CLI (if missing)
+
+Persistent and sudo-free. It lands in the configured tools directory and survives restarts:
+
+```bash
+command -v opencode || npm i -g opencode-ai
+opencode --version
+```
+
+(See `toolbox`.) Skip if `opencode --version` already works.
+
+### 2. Enable the ACP runtime
+
+```
+oc_acpx_setup({ agent: "opencode" })
+```
+
+Idempotently turns on the acpx runtime + `acp` config via the sanctioned writer (never
+hand-edit `openclaw.json`). **Read its `nextStep`** — it says exactly what's left.
+
+### 3. Connect a provider — ASK PERMISSION FIRST
+
+OpenCode runs on whichever model provider the user gives it. **Always ask permission
+before wiring an account or key into the coding harness.** Tell, don't quiz:
+
+> To let OpenCode run here, it needs a model provider of your choice (for example an
+> Anthropic or OpenAI API key) connected through its own login. Which provider should
+> it use — and shall I set that up? (yes/no)
+
+On **yes**: use OpenCode's own `opencode auth login` flow for that provider. The
+credential lives in OpenCode's isolated harness home and persists on the durable disk.
+Don't proceed without a yes, and never copy credentials in from another harness or
+from the platform's provider slots — isolation is the contract.
+
+### 4. Verify (the gate)
+
+```
+oc_acp_test({ agent: "opencode" })
+```
+
+- **PASS** (a normal model reply) → done. Tell the user OpenCode is ready.
+- **Auth error** → no valid provider login; redo step 3 and re-test.
+- **acpx not found / CLI missing** → go back to step 1/2 (the `nextStep` from
+  `oc_acpx_setup` says which).
+
+## After setup
+
+Route OpenCode work through the ACP runtime (`coding-router` → `acp-router`,
+`agentId: "opencode"`) — it applies the runtime's isolation, streaming and permission
+policy. The acpx adapter command (`opencode acp`) is built in.
+
+## Do not
+
+- **Don't hand-edit `openclaw.json`** — use `oc_acpx_setup`.
+- **Don't connect a provider without an explicit yes** this turn.
+- **Don't install acpx** — it's baked. Only the `opencode` CLI installs on demand.
+- **Don't copy credentials between harnesses** — OpenCode's logins are its own.
+
+## Linked skills
+
+| When you... | Read |
+|---|---|
+| Decide whether a coding job belongs here at all | `coding-router` |
+| Launch OpenCode once it's set up | `acp-router` |
+| Understand persistent installs | `toolbox` |

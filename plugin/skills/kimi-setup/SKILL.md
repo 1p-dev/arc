@@ -1,0 +1,100 @@
+---
+name: kimi-setup
+description: "Install and set up the Kimi Code CLI (Moonshot AI) on this instance so it can be used as a coding harness (in chat via acpx, and as the `kimi` CLI). Walks the on-demand flow: install the CLI, enable the ACP runtime, sign in with the user's Kimi/Moonshot account, and verify. Load when the user says: set up / install Kimi, use Kimi here, enable the Kimi coding agent, kimi cli. Sibling of claude-code-setup / codex-setup / gemini-setup (same shape, different harness)."
+metadata:
+  openclaw:
+    emoji: "🌙"
+tier: deferred
+tags: [coding, kimi, moonshot, setup, install, acp, acpx, onboarding, harness]
+disable-model-invocation: true
+---
+
+# Kimi setup
+
+Get the Kimi Code CLI (Moonshot AI) working on this instance, on demand. It is
+**off until set up** — nothing is installed or enabled until the user asks.
+
+Same shape as `claude-code-setup` / `codex-setup`, with one difference in how it
+**authenticates**: Kimi keeps its **own native login** inside its isolated harness
+home. There is no OAuth projection from a platform account and no key copying from
+another harness — the login belongs to Kimi itself, and `oc_acp_test` is the
+authoritative check of its state.
+
+## What "working" needs (three things)
+
+1. **The CLI is present** — the `kimi` binary.
+2. **The ACP runtime is enabled** — the bundled `acpx` plugin + `acp` config.
+3. **Kimi is signed in** — the user's Kimi account (Kimi Code OAuth) or a Moonshot
+   Open Platform API key, held in Kimi's own login store.
+
+acpx (the shared ACP layer) is **baked into the image**, so you never install it.
+You install only the `kimi` CLI, sudo-free.
+
+## The flow
+
+### 1. Install the `kimi` CLI (if missing)
+
+Persistent and sudo-free. It lands in the configured tools directory and survives restarts:
+
+```bash
+command -v kimi || npm i -g @kimi-code/cli
+kimi --version
+```
+
+(See `toolbox`.) Kimi Code CLI is the **Node** distribution (`@kimi-code/cli`); the
+legacy Python/uv `kimi-cli` is unmaintained — don't install that one.
+
+### 2. Enable the ACP runtime
+
+```
+oc_acpx_setup({ agent: "kimi" })
+```
+
+Idempotently turns on the acpx runtime + `acp` config via the sanctioned writer (never
+hand-edit `openclaw.json`). **Read its `nextStep`** — it says exactly what's left.
+
+### 3. Sign in to Kimi — ASK PERMISSION FIRST
+
+Kimi runs on the user's own Kimi/Moonshot account or API key. **Always ask permission
+before wiring an account into the coding harness.** Tell, don't quiz:
+
+> To let Kimi run here, it needs to sign in to your Kimi (Moonshot) account — either
+> the Kimi Code login or a Moonshot API key. Shall I set that up? (yes/no)
+
+On **yes**: run Kimi's own login (`/login` inside the CLI offers Kimi Code OAuth or an
+API key). The login lives in Kimi's isolated harness home and persists on the durable
+disk. Don't proceed without a yes, and never copy credentials in from another harness
+or provider slot — isolation is the contract.
+
+### 4. Verify (the gate)
+
+```
+oc_acp_test({ agent: "kimi" })
+```
+
+- **PASS** (a normal model reply) → done. Tell the user Kimi is ready.
+- **Auth error** → the Kimi login isn't valid; redo step 3 and re-test.
+- **acpx not found / CLI missing** → go back to step 1/2 (the `nextStep` from
+  `oc_acpx_setup` says which).
+
+## After setup
+
+Route Kimi work through the ACP runtime (`coding-router` → `acp-router`,
+`agentId: "kimi"`) — it applies the runtime's isolation, streaming and permission
+policy. The acpx adapter command is `kimi acp` (built in — never override it to bare
+`kimi`, which bypasses ACP mode).
+
+## Do not
+
+- **Don't hand-edit `openclaw.json`** — use `oc_acpx_setup`.
+- **Don't sign in without an explicit yes** this turn.
+- **Don't install acpx** — it's baked. Only the `kimi` CLI installs on demand.
+- **Don't copy credentials between harnesses** — Kimi's login is its own.
+
+## Linked skills
+
+| When you... | Read |
+|---|---|
+| Decide whether a coding job belongs here at all | `coding-router` |
+| Launch Kimi once it's set up | `acp-router` |
+| Understand persistent installs | `toolbox` |

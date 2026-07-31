@@ -89,11 +89,13 @@ oc_acp_test({ agent: "claude" })
 Drive Claude Code with `claude --print` (no PTY). The flags below are **confirmed
 (live-tested 2026-06-29)**; the first two are non-negotiable for headless use:
 
-- **File writes need `--permission-mode acceptEdits`.** Plain `claude --print` STOPS to
-  ask for write approval (*"write permissions need to be approved"*) — impossible
-  headlessly, so it writes **nothing**. `acceptEdits` auto-accepts file edits and, unlike
-  `--permission-mode bypassPermissions` / the legacy `--dangerously-skip-permissions`
-  (REFUSED under root), works regardless of user. Use `acceptEdits`.
+- **Headless runs need `--permission-mode acceptEdits`.** Since Claude Code 2.1.200
+  (July 2026) the default permission mode is **manual** — EVERY tool call (not just
+  file writes) stalls waiting for an interactive "Allow", so a plain `claude --print`
+  hangs silently at the first tool call. `acceptEdits` auto-accepts file edits and,
+  unlike `--permission-mode bypassPermissions` / the legacy
+  `--dangerously-skip-permissions` (REFUSED under root), works regardless of user.
+  Use `acceptEdits`.
 - **`--output-format stream-json` requires `--verbose`** (else the CLI errors). Add
   **`--include-partial-messages`** for live token streaming.
 - **In chat (ACP runtime), the platform picks the model for you.** On the
