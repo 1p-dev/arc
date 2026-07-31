@@ -1154,7 +1154,10 @@ export const agentHandlers: GatewayRequestHandlers = {
       });
     }
 
-    const routingScope = request.routingScope?.trim() || undefined;
+    // A capability-routed subagent keeps its logical role across idle wakes and
+    // later runs. A caller can still supply a scope for this run explicitly.
+    const routingScope =
+      request.routingScope?.trim() || sessionEntry?.subagentRoutingScope?.trim() || undefined;
     const routingSurface = request.routing?.surface?.trim() || undefined;
     const routingVoiceMode = request.routing?.voiceMode;
     const hasExplicitRouting =
@@ -1190,8 +1193,8 @@ export const agentHandlers: GatewayRequestHandlers = {
           groupChannel: resolvedGroupChannel,
           groupSpace: resolvedGroupSpace,
           currentThreadTs: resolvedThreadId != null ? String(resolvedThreadId) : undefined,
-          // Caller-declared Model Router scope (e.g. the auto-titler sends
-          // "auto-title"): explicit beats the session-key derivation.
+          // An explicit run scope beats the stored subagent capability, which
+          // beats session-key derivation in the agent command.
           ...(hasExplicitRouting
             ? {
                 routing: {

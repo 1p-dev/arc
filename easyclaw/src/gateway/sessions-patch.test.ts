@@ -410,6 +410,57 @@ describe("gateway sessions patch", () => {
     expect(entry.spawnedWorkspaceDir).toBe("/tmp/subagent-workspace");
   });
 
+  test("sets an immutable subagent capability routing scope", async () => {
+    const key = "agent:main:subagent:child";
+    const entry = expectPatchOk(
+      await runPatch({
+        storeKey: key,
+        patch: { key, subagentRoutingScope: " Reasoning " },
+      }),
+    );
+    expect(entry.subagentRoutingScope).toBe("reasoning");
+
+    const result = await runPatch({
+      storeKey: key,
+      store: { [key]: entry },
+      patch: { key, subagentRoutingScope: "coding" },
+    });
+    expectPatchError(result, "subagentRoutingScope cannot be changed");
+  });
+
+  test("rejects invalid subagent capability routing scopes", async () => {
+    const key = "agent:main:subagent:child";
+    const existing = {
+      sessionId: "session-child",
+      updatedAt: Date.now(),
+      subagentRoutingScope: "reasoning",
+    } satisfies SessionEntry;
+
+    expectPatchError(
+      await runPatch({
+        storeKey: key,
+        store: { [key]: existing },
+        patch: { key, subagentRoutingScope: null },
+      }),
+      "subagentRoutingScope cannot be cleared",
+    );
+    expectPatchError(
+      await runPatch({
+        patch: { key: MAIN_SESSION_KEY, subagentRoutingScope: "reasoning" },
+      }),
+      "subagentRoutingScope is only supported",
+    );
+    for (const invalidScope of ["agentic", "unknown-role"]) {
+      expectPatchError(
+        await runPatch({
+          storeKey: key,
+          patch: { key, subagentRoutingScope: invalidScope },
+        }),
+        "invalid subagentRoutingScope",
+      );
+    }
+  });
+
   test("sets spawnDepth for ACP sessions", async () => {
     const entry = expectPatchOk(
       await runPatch({

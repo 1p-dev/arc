@@ -1554,6 +1554,65 @@ describe("gateway agent handler", () => {
     });
   });
 
+  it("reuses a subagent capability scope on a later run", async () => {
+    primeMainAgentRun();
+    const sessionKey = "agent:coordinator:subagent:job-run";
+    mocks.loadSessionEntry.mockReturnValue({
+      cfg: {},
+      storePath: "/tmp/sessions.json",
+      entry: buildExistingMainStoreEntry({ subagentRoutingScope: "reasoning" }),
+      canonicalKey: sessionKey,
+    });
+    mocks.updateSessionStore.mockImplementation(async (_path, updater) => {
+      const store: Record<string, unknown> = {
+        [sessionKey]: buildExistingMainStoreEntry({ subagentRoutingScope: "reasoning" }),
+      };
+      return await updater(store);
+    });
+
+    await invokeAgent({
+      message: "worker completion arrived while idle",
+      sessionKey,
+      idempotencyKey: "stored-subagent-routing-scope",
+    });
+
+    await waitForAssertion(() => expect(mocks.agentCommand).toHaveBeenCalled());
+    const callArgs = mocks.agentCommand.mock.calls.at(-1)?.[0] as {
+      runContext?: { routing?: { scope?: string } };
+    };
+    expect(callArgs.runContext?.routing).toEqual({ scope: "reasoning" });
+  });
+
+  it("lets an explicit run scope override the stored subagent capability", async () => {
+    primeMainAgentRun();
+    const sessionKey = "agent:coordinator:subagent:job-run";
+    mocks.loadSessionEntry.mockReturnValue({
+      cfg: {},
+      storePath: "/tmp/sessions.json",
+      entry: buildExistingMainStoreEntry({ subagentRoutingScope: "reasoning" }),
+      canonicalKey: sessionKey,
+    });
+    mocks.updateSessionStore.mockImplementation(async (_path, updater) => {
+      const store: Record<string, unknown> = {
+        [sessionKey]: buildExistingMainStoreEntry({ subagentRoutingScope: "reasoning" }),
+      };
+      return await updater(store);
+    });
+
+    await invokeAgent({
+      message: "run this turn as coding",
+      sessionKey,
+      routingScope: "coding",
+      idempotencyKey: "explicit-subagent-routing-scope",
+    });
+
+    await waitForAssertion(() => expect(mocks.agentCommand).toHaveBeenCalled());
+    const callArgs = mocks.agentCommand.mock.calls.at(-1)?.[0] as {
+      runContext?: { routing?: { scope?: string } };
+    };
+    expect(callArgs.runContext?.routing).toEqual({ scope: "coding" });
+  });
+
   it("rejects internal system-entry turns from ordinary gateway callers", async () => {
     primeMainAgentRun();
     mocks.agentCommand.mockClear();

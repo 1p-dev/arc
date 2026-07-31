@@ -6,6 +6,7 @@ import {
   resolveDefaultModelForAgent,
   resolveSubagentConfiguredModelSelection,
 } from "../agents/model-selection.js";
+import { isKnownRole } from "../agents/routing/roles.js";
 import { noteVoiceRoutingModelSelection } from "../agents/routing/voice-session.js";
 import { normalizeGroupActivation } from "../auto-reply/group-activation.js";
 import {
@@ -252,6 +253,27 @@ export async function applySessionsPatchToStore(params: {
         return invalid("subagentControlScope cannot be changed once set");
       }
       next.subagentControlScope = normalized;
+    }
+  }
+
+  if ("subagentRoutingScope" in patch) {
+    const raw = patch.subagentRoutingScope;
+    if (raw === null) {
+      if (existing?.subagentRoutingScope) {
+        return invalid("subagentRoutingScope cannot be cleared once set");
+      }
+    } else if (raw !== undefined) {
+      if (!supportsSpawnLineage(storeKey)) {
+        return invalid("subagentRoutingScope is only supported for subagent:* or acp:* sessions");
+      }
+      const normalized = String(raw).trim().toLowerCase();
+      if (!normalized || normalized === "agentic" || !isKnownRole(normalized)) {
+        return invalid("invalid subagentRoutingScope (use a specialised capability role)");
+      }
+      if (existing?.subagentRoutingScope && existing.subagentRoutingScope !== normalized) {
+        return invalid("subagentRoutingScope cannot be changed once set");
+      }
+      next.subagentRoutingScope = normalized;
     }
   }
 

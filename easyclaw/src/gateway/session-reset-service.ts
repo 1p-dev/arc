@@ -345,6 +345,7 @@ export async function performGatewaySessionReset(params: {
       modelProvider: resolvedModel.provider,
       contextTokens: resetEntry?.contextTokens,
       sendPolicy: currentEntry?.sendPolicy,
+      subagentRoutingScope: currentEntry?.subagentRoutingScope,
       label: currentEntry?.label,
       origin: snapshotSessionOrigin(currentEntry),
       lastChannel: currentEntry?.lastChannel,

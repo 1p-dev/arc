@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_MODEL, DEFAULT_PROVIDER } from "./defaults.js";
 import "./test-helpers/fast-core-tools.js";
 import {
@@ -9,6 +9,10 @@ import {
 } from "./openclaw-tools.subagents.sessions-spawn.test-harness.js";
 import { resetSubagentRegistryForTests } from "./subagent-registry.js";
 import { SUBAGENT_SPAWN_ACCEPTED_NOTE } from "./subagent-spawn.js";
+
+vi.mock("../plugins/runtime/index.js", () => ({
+  createPluginRuntime: () => ({ sessionInput: { deliver: vi.fn() } }),
+}));
 
 const callGatewayMock = getCallGatewayMock();
 type GatewayCall = { method?: string; params?: unknown };
@@ -134,6 +138,33 @@ describe("openclaw-tools: subagents (sessions_spawn model + thinking)", () => {
       key: expect.stringContaining("subagent:"),
       model: "claude-haiku-4-5",
       spawnDepth: 1,
+    });
+  });
+
+  it("sessions_spawn persists a subagent capability routing scope", async () => {
+    const calls: GatewayCall[] = [];
+    mockLongRunningSpawnFlow({ calls, acceptedAtBase: 3500 });
+
+    const tool = await getSessionsSpawnTool({
+      agentSessionKey: "agent:main:main",
+      agentChannel: "webchat",
+    });
+
+    const result = await tool.execute("call-capability-scope", {
+      task: "research the issue",
+      taskType: "research",
+    });
+
+    expect(result.details).toMatchObject({ status: "accepted" });
+    expect(
+      calls.find(
+        (call) =>
+          call.method === "sessions.patch" &&
+          (call.params as { subagentRoutingScope?: string })?.subagentRoutingScope,
+      )?.params,
+    ).toMatchObject({ subagentRoutingScope: "reasoning" });
+    expect(calls.find((call) => call.method === "agent")?.params).toMatchObject({
+      routingScope: "reasoning",
     });
   });
 

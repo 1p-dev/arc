@@ -2587,6 +2587,34 @@ describe("gateway server sessions", () => {
     ws.close();
   });
 
+  test("sessions.reset preserves subagent capability routing scope", async () => {
+    const { dir } = await createSessionStoreDir();
+    await writeSingleLineSession(dir, "sess-capability", "hello");
+    await writeSessionStore({
+      entries: {
+        "agent:main:subagent:capability": {
+          sessionId: "sess-capability",
+          updatedAt: Date.now(),
+          subagentRoutingScope: "reasoning",
+        },
+      },
+    });
+
+    const { ws } = await openClient();
+    const reset = await rpcReq<{
+      ok: true;
+      key: string;
+      entry: { sessionId: string; subagentRoutingScope?: string };
+    }>(ws, "sessions.reset", {
+      key: "agent:main:subagent:capability",
+    });
+
+    expect(reset.ok).toBe(true);
+    expect(reset.payload?.entry.sessionId).not.toBe("sess-capability");
+    expect(reset.payload?.entry.subagentRoutingScope).toBe("reasoning");
+    ws.close();
+  });
+
   test("sessions.reset emits subagent targetKind for subagent sessions", async () => {
     const { dir } = await createSessionStoreDir();
     await writeSingleLineSession(dir, "sess-subagent", "hello");

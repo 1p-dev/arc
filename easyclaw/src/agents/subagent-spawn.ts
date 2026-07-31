@@ -4,13 +4,13 @@ import { formatThinkingLevels, normalizeThinkLevel } from "../auto-reply/thinkin
 import { DEFAULT_SUBAGENT_MAX_SPAWN_DEPTH } from "../config/agent-limits.js";
 import { loadConfig } from "../config/config.js";
 import { mergeSessionEntry, updateSessionStore } from "../config/sessions.js";
+import { isEngramAgentId } from "../engram/runtime-policy.js";
 import { callGateway } from "../gateway/call.js";
 import {
   pruneLegacyStoreKeys,
   resolveGatewaySessionStoreTarget,
 } from "../gateway/session-utils.js";
 import { checkGovernor, getResourceGovernorStatus } from "../infra/resource-governor.js";
-import { isEngramAgentId } from "../engram/runtime-policy.js";
 import { getGlobalHookRunner } from "../plugins/hook-runner-global.js";
 import { inheritSessionProjectId } from "../projects/store.js";
 import {
@@ -560,6 +560,7 @@ export async function spawnSubagentDirect(
     spawnDepth: childDepth,
     subagentRole: childCapabilities.role === "main" ? null : childCapabilities.role,
     subagentControlScope: childCapabilities.controlScope,
+    ...(routingScope ? { subagentRoutingScope: routingScope } : {}),
   };
   if (resolvedModel) {
     initialChildSessionPatch.model = resolvedModel;
