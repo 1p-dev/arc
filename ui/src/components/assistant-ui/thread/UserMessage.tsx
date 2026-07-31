@@ -419,7 +419,7 @@ export const UserMessage = memo(function UserMessage() {
         <div className="group/message-copy relative text-foreground text-base max-w-full">
           <MessageCopyButton
             text={textContent}
-            className="absolute right-2 top-2 z-10"
+            className="absolute right-1.5 top-1.5 z-10"
           />
           {replyToMessage ? <ReplyIndicator /> : null}
           {hasText && (
@@ -499,7 +499,7 @@ export const UserMessage = memo(function UserMessage() {
         <div className="group/message-copy relative text-foreground text-base max-w-full">
           <MessageCopyButton
             text={textContent}
-            className="absolute right-2 top-2 z-10"
+            className="absolute right-1.5 top-1.5 z-10"
           />
           {replyToMessage ? <ReplyIndicator /> : null}
           {hasText && (
@@ -565,7 +565,7 @@ export const UserMessage = memo(function UserMessage() {
       >
         <MessageCopyButton
           text={textContent}
-          className="absolute right-2 top-2 z-10"
+          className="absolute right-1.5 top-1.5 z-10"
         />
         {replyToMessage ? <ReplyIndicator /> : null}
         <VoiceTranscriptionReveal pending={voiceTranscriptionPending}>

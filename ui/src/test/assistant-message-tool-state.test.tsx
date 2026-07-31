@@ -231,7 +231,7 @@ describe("assistant tool activity hand-off", () => {
     expect(screen.getByRole("button", { name: "Copy message" })).toHaveClass(
       "absolute",
       "right-0",
-      "top-[9px]",
+      "top-[7px]",
     );
   });
 

@@ -263,7 +263,7 @@ export const TeamChatMessageCard = memo(function TeamChatMessageCard({
         <div className="group/message-copy relative mt-1 rounded-lg bg-muted/60 px-3.5 py-2.5">
           <MessageCopyButton
             text={displayText}
-            className="absolute right-2 top-[9px] z-10"
+            className="absolute right-2 top-[7px] z-10"
           />
           <SmartText text={displayText} />
         </div>
