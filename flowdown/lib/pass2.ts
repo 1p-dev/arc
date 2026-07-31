@@ -14,8 +14,9 @@ import url from 'node:url';
 //
 // Resolution order:
 //   1. process.env.FLOWDOWN_LINT_PROMPT_PATH (explicit override)
-//   2. Same-tree sibling: <thisFile>/../../plugin/skill-data/flowdown-lint/SKILL.md (dev / repo layout)
-//   3. Deployed sibling:  <thisFile>/../../skills/flowdown-lint/SKILL.md     (team-orchestration deploy)
+//   2. Plugin bundle sibling: <plugin>/dist/../skill-data/... (deployed gateway)
+//   3. Same-tree sibling: <repo>/flowdown/lib/../../plugin/skill-data/... (repo)
+//   4. Runtime sibling: <plugin>/flowdown/runtime/lib/../../../skill-data/... (CLI deploy)
 //
 // No inline fallback: a hardcoded copy here would silently drift from
 // the skill file. If the skill is missing, the linter sends the LLM a
@@ -29,6 +30,29 @@ const FRONTMATTER_RE = /^---\r?\n[\s\S]*?\r?\n---\r?\n?/;
 
 function stripFrontmatter(content: string): string {
   return content.replace(FRONTMATTER_RE, '').trim();
+}
+
+function moduleDirectory(): string {
+  // The gateway bundles this module into CommonJS, where import.meta.url is
+  // unavailable but __dirname points at <plugin>/dist. The standalone CLI and
+  // source tests use ESM, where import.meta.url remains authoritative.
+  if (typeof __dirname === 'string') return __dirname;
+  try {
+    return path.dirname(url.fileURLToPath(import.meta.url));
+  } catch {
+    return process.cwd();
+  }
+}
+
+export function resolvePass2SkillCandidates(baseDir = moduleDirectory()): string[] {
+  return [
+    path.resolve(baseDir, '../skill-data/flowdown-lint/SKILL.md'),
+    path.resolve(baseDir, '../../plugin/skill-data/flowdown-lint/SKILL.md'),
+    path.resolve(baseDir, '../../../skill-data/flowdown-lint/SKILL.md'),
+    path.resolve(baseDir, '../../skill-data/flowdown-lint/SKILL.md'),
+    path.resolve(baseDir, '../../skills/flowdown-lint/SKILL.md'),
+    path.resolve(baseDir, '../../../skills/flowdown-lint/SKILL.md'),
+  ];
 }
 
 function buildMisconfigPrompt(triedPaths: string[]): string {
@@ -109,17 +133,7 @@ function loadSystemPromptFromSkill(): LoadedPrompt {
     }
     return { prompt: buildMisconfigPrompt([explicit + '  (from FLOWDOWN_LINT_PROMPT_PATH)']), misconfigured: true };
   }
-  let baseDir: string;
-  try {
-    baseDir = path.dirname(url.fileURLToPath(import.meta.url));
-  } catch {
-    baseDir = process.cwd();
-  }
-  const candidates = [
-    path.resolve(baseDir, '../../plugin/skill-data/flowdown-lint/SKILL.md'),
-    path.resolve(baseDir, '../../skills/flowdown-lint/SKILL.md'),
-    path.resolve(baseDir, '../../../skills/flowdown-lint/SKILL.md'),
-  ];
+  const candidates = resolvePass2SkillCandidates();
   for (const c of candidates) {
     if (fs.existsSync(c)) {
       return { prompt: stripFrontmatter(fs.readFileSync(c, 'utf8')), misconfigured: false };

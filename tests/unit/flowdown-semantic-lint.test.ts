@@ -13,6 +13,7 @@ import {
 } from "../../plugin/src/flowdownSemanticLintRegistry.js";
 import { inspectFlowdownOperatorPreflight } from "../../plugin/src/flowdownOperatorPreflight.js";
 import { createFlowdownLintTool } from "../../plugin/src/tools/flowdown-lint.js";
+import { resolvePass2SkillCandidates } from "../../flowdown/lib/pass2.js";
 
 const SOURCE = `# Flow: semantic-lint-test
 
@@ -80,6 +81,15 @@ afterEach(() => {
 });
 
 describe("Flowdown semantic lint", () => {
+  it("finds the canonical lint skill beside a deployed CommonJS plugin bundle", () => {
+    const extensionRoot = join(directory, "team-orchestration");
+    const candidates = resolvePass2SkillCandidates(join(extensionRoot, "dist"));
+
+    expect(candidates).toContain(
+      join(extensionRoot, "skill-data", "flowdown-lint", "SKILL.md"),
+    );
+  });
+
   it("returns pending, delegates through the prepared task service, and stores a source-bound failure", async () => {
     const start = vi.fn((params: { taskId?: string }) => ({ taskId: params.taskId! }));
     const tool = createFlowdownLintTool(
@@ -158,6 +168,36 @@ describe("Flowdown semantic lint", () => {
       status: "incomplete",
       error: "Semantic lint was interrupted before completion.",
     });
+  });
+
+  it("classifies linter configuration errors as an incomplete process, not a flow failure", async () => {
+    const start = vi.fn((params: { taskId?: string }) => ({ taskId: params.taskId! }));
+    const tool = createFlowdownLintTool(
+      workspace,
+      "main",
+      "agent:main:test",
+      { agentId: "main", sessionKey: "agent:main:test" },
+      () => ({ preparedAgentTask: { start, run: vi.fn() } }) as any,
+    );
+
+    const result = await tool.execute("lint", { path: flowPath });
+    const report = JSON.parse(result.content[0].text) as Record<string, any>;
+    const prepared = start.mock.calls[0]![0] as any;
+    const delivered = await prepared.prepareResult({
+      taskId: report.semanticLint.id,
+      text: "FAIL Z1: canonical lint skill is unavailable.",
+    });
+
+    expect(delivered).toMatchObject({
+      severity: "warn",
+      data: { semanticStatus: "incomplete" },
+    });
+    expect(inspectCurrentFlowdownSemanticLint({
+      sourceHash: report.semanticLint.sourceHash,
+      reviewHash: report.semanticLint.reviewHash,
+      flowPath,
+      workspaceId: "",
+    })).toMatchObject({ status: "incomplete" });
   });
 
   it("never treats an empty or damaged stored pass as compilation authority", () => {

@@ -324,6 +324,7 @@ function lintFile(
 }
 
 function semanticStatus(results: LintResult[]): Exclude<FlowdownSemanticLintStatus, "pending"> {
+  if (results.some((result) => result.rule === "Z1" && (result.status === "error" || result.status === "warning"))) return "incomplete";
   if (results.some((result) => result.status === "error")) return "fail";
   if (results.some((result) => result.status === "skip")) return "incomplete";
   return "pass";
