@@ -183,7 +183,9 @@ export const TaskSpawnWorkerInput = {
     taskId: { type: "string", description: "Task to claim and dispatch. Must be in `pending` or `approved` status; the tool fails fast if another session already claimed it." },
     agentId: {
       type: "string",
-      description: "Worker agent id (e.g. `general`, `flowdown-compiler`). The task is delegated to this agent and the spawned session runs on it.",
+      description:
+        "Worker agent id from this coordinator's Available Agents list (e.g. `general`, `flowdown-compiler`). " +
+        "The server rejects agents outside the job's Project.",
     },
     brief: {
       type: "string",

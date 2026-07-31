@@ -3,6 +3,7 @@ import * as path from "path";
 import type { Job, Run, Task, WorkspaceRef } from "./types.js";
 import { buildExecWrapper } from "./sandbox.js";
 import { buildAgentSelectionBlock } from "./agent-registry.js";
+import { resolveJobProjectScope } from "./job-project-scope.js";
 
 // ---------------------------------------------------------------------------
 // Prompt template loader
@@ -153,10 +154,13 @@ export async function buildJobSystemPrompt(job: Job, run: Run, strategy: string,
   const workspaceLines = formatWorkspaceList(job.workspaces);
 
   const systemTemplate = await loadPrompt("coordinator-system");
+  const projectScope = resolveJobProjectScope(job.id);
 
   const systemPrompt = interpolate(systemTemplate, {
     jobTitle: job.title,
-    agentSelectionBlock: buildAgentSelectionBlock(),
+    agentSelectionBlock: projectScope.ok
+      ? buildAgentSelectionBlock(projectScope.agentIds)
+      : buildAgentSelectionBlock(new Set(), projectScope.message),
   });
 
   const sections: string[] = [

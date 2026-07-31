@@ -1,8 +1,9 @@
 import * as fs from "fs/promises";
 import * as nodePath from "path";
 import { TaskClaimInput } from "../tool-schemas.js";
-import { appendActivity, buildActivity, getJob, getTask, recordTaskSession, saveJob, listTasks, claimTaskConditional, updateTaskFields } from "../registry.js";
+import { appendActivity, buildActivity, getJob, getTask, recordTaskSession, upsertJobTeamMember, listTasks, claimTaskConditional, updateTaskFields } from "../registry.js";
 import { getAgentProfile } from "../agent-registry.js";
+import { validateJobAgentMembership } from "../job-project-scope.js";
 import { getTaggedLogger } from "../log.js";
 import { governorCheck } from "../resource-governor.js";
 import type { Job } from "../types.js";
@@ -121,6 +122,15 @@ export async function claimTaskInternal(input: {
   if (!job) {
     return { ok: false, error: "not_found", message: `Job ${jobId} not found.` };
   }
+  const resolvedAgentId = explicitAgentId || callerAgentId || "unknown";
+  const membership = validateJobAgentMembership(jobId, resolvedAgentId);
+  if (!membership.ok) {
+    return {
+      ok: false,
+      error: membership.error,
+      message: membership.message,
+    };
+  }
 
   const tasks = await listTasks(jobId);
   const task = tasks.find((candidate) => candidate.id === taskId);
@@ -159,7 +169,6 @@ export async function claimTaskInternal(input: {
     }
   }
 
-  const resolvedAgentId = explicitAgentId || callerAgentId || "unknown";
   // `main` is the operator chat agent. Worker tasks claimed by `main`
   // typically result in the agent loading tools and chatting instead
   // of producing the deliverable (observed job 2bcf587a). Warn loudly
@@ -202,23 +211,17 @@ export async function claimTaskInternal(input: {
     };
   }
 
-  // Always bump job.updatedAt when a task is claimed
-  job.updatedAt = new Date().toISOString();
-
-  // Auto-register the agent as a team member if not already present
-  if (
-    resolvedAgentId !== "unknown" &&
-    resolvedAgentId !== job.team.coordinator.agentId &&
-    !job.team.members.some((m) => m.agentId === resolvedAgentId)
-  ) {
+  // Auto-register the agent as a team member through a narrow atomic update.
+  // Two parallel claims may have loaded the same Job snapshot, so mutating and
+  // saving that snapshot would let the last writer erase the other member.
+  if (resolvedAgentId !== job.team.coordinator.agentId) {
     const profile = getAgentProfile(resolvedAgentId);
-    job.team.members.push({
+    upsertJobTeamMember(jobId, {
       agentId: resolvedAgentId,
       role: "worker",
       capabilities: profile?.capabilities,
     });
   }
-  await saveJob(job);
 
   await appendActivity(jobId, buildActivity(jobId, taskId, "claimed", resolvedAgentId, task.title, callerSessionKey));
   recordTaskSession({

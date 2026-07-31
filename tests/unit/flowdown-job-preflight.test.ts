@@ -31,6 +31,7 @@ import {
   saveIssuedFlowReadinessReport,
 } from "../../plugin/src/flowReadinessRegistry.js";
 import { createProvisionedProject } from "../../plugin/src/project-setup.js";
+import { setSystemAgentIds } from "../../plugin/src/projects.js";
 import {
   appendActivity,
   getJob,
@@ -372,11 +373,13 @@ beforeEach(async () => {
   process.env.WORKSPACE_BASE_PATH = join(directory, "workspaces");
   setEasyDbPathForTests(join(directory, "easy.db"));
   setDbPathForTests(join(directory, "orchestration.db"));
+  setSystemAgentIds(["flowdown-compiler"]);
   setup = await createProvisionedProject({ name: "Flowdown pre-flight" });
   seedActiveChannelProvider("email");
 });
 
 afterEach(() => {
+  setSystemAgentIds([]);
   closeEasyDb();
   closeDb();
   setEasyDbPathForTests(null);
