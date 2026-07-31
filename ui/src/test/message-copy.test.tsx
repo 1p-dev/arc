@@ -36,7 +36,16 @@ describe("message copy text", () => {
     });
 
     render(<MessageCopyButton text={AUDIO_REPLY} />);
-    fireEvent.click(screen.getByTitle("Copy message"));
+    const copyButton = screen.getByTitle("Copy message");
+    expect(copyButton).toHaveClass(
+      "rounded-md",
+      "p-1.5",
+      "opacity-0",
+      "pointer-events-none",
+      "group-hover/message-copy:opacity-100",
+      "group-focus-within/message-copy:opacity-100",
+    );
+    fireEvent.click(copyButton);
 
     expect(writeText).toHaveBeenCalledWith("Got it, test received. Speak-back's on.");
   });

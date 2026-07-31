@@ -46,7 +46,7 @@ export const MessageCopyButton = ({ text, className }: { text: string; className
       }}
       title="Copy message"
       className={cn(
-        "inline-flex items-center p-1 rounded text-muted-foreground/50 hover:text-foreground transition-colors fade-in-soft",
+        "inline-flex items-center rounded-md bg-background/90 p-1.5 text-muted-foreground/60 opacity-0 pointer-events-none shadow-sm transition-[color,opacity] group-hover/message-copy:opacity-100 group-hover/message-copy:pointer-events-auto group-focus-within/message-copy:opacity-100 group-focus-within/message-copy:pointer-events-auto focus-visible:opacity-100 focus-visible:pointer-events-auto hover:text-foreground",
         className,
       )}
     >

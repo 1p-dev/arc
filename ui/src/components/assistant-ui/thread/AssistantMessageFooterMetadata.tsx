@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { Cpu, Gauge } from "lucide-react";
 
 import { ComposerActionTooltip } from "@/components/chat/ComposerActionTooltip";
@@ -292,15 +293,17 @@ export function AssistantMessageFooterMetadata({
   provider,
   usage,
   usageAccounting,
+  afterModel,
 }: {
   model?: string;
   provider?: string;
   usage?: AssistantMessageUsage;
   usageAccounting?: AssistantMessageUsageAccounting;
+  afterModel?: ReactNode;
 }) {
   const hasUsage = usage && usageAccounting?.version === 1 &&
     resolveUsage(usageAccounting.sinceCompaction).total > 0;
-  if (!model && !hasUsage) return null;
+  if (!model && !hasUsage && !afterModel) return null;
 
   return (
     <>
@@ -310,6 +313,7 @@ export function AssistantMessageFooterMetadata({
           <ModelDetails model={model} provider={provider} />
         </>
       ) : null}
+      {afterModel}
       {hasUsage && usage && usageAccounting ? (
         <>
           <span aria-hidden="true">·</span>
