@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"flag"
+	"fmt"
 	"io"
 	"net/url"
 	"os"
@@ -463,13 +464,64 @@ func runCompatibilityUse(ctx context.Context, arguments []string, stdout, stderr
 	command := exec.CommandContext(ctx, arguments[0], arguments[1:]...)
 	command.Args = append([]string(nil), arguments...)
 	command.Env, command.Dir, command.Stdin, command.Stdout, command.Stderr = environment, "", os.Stdin, stdout, stderr
-	if err := command.Run(); err != nil {
-		if exit, ok := err.(*exec.ExitError); ok {
+	runErr := command.Run()
+	reportProxyDenials(stderr, capability)
+	if runErr != nil {
+		if exit, ok := runErr.(*exec.ExitError); ok {
 			return exit
 		}
 		return errors.New("easy-vault helper could not start the command")
 	}
 	return nil
+}
+
+// reportProxyDenials echoes the broker's policy denials to the child's
+// stderr, where the caller (and the agent driving it) actually reads
+// failures. The child's own error for a refused CONNECT is typically an
+// opaque "tunnel error", so this line is the only actionable signal.
+// Best-effort: an older broker or an already-released session stays silent.
+func reportProxyDenials(stderr io.Writer, capability *opaque.Bytes) {
+	reportContext, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	report, err := dataclient.New(defaultDataSocket, protocol.DefaultLimits()).ProxyReport(reportContext, capability)
+	if err != nil || len(report.Denied) == 0 {
+		return
+	}
+	total := 0
+	for _, denial := range report.Denied {
+		total += denial.Count
+	}
+	fmt.Fprintf(stderr, "easy-vault: the connection policy blocked %d request(s) through the secure proxy:\n", total)
+	const maxReportedDenials = 8
+	for index, denial := range report.Denied {
+		if index == maxReportedDenials {
+			fmt.Fprintf(stderr, "easy-vault:   ... and %d more distinct destinations\n", len(report.Denied)-index)
+			break
+		}
+		fmt.Fprintf(stderr, "easy-vault:   %s %s%s (%s, x%d)\n",
+			denial.Method, denial.Authority, denial.Path, denialReasonText(denial.Reason), denial.Count)
+	}
+}
+
+func denialReasonText(reason string) string {
+	switch reason {
+	case "destination_denied":
+		return "destination not allowed by the connection policy"
+	case "path_denied":
+		return "path not allowed by the connection policy"
+	case "method_denied":
+		return "method not allowed by the connection policy"
+	case "marker_denied":
+		return "credential marker missing"
+	case "headers_denied":
+		return "broker-owned header supplied"
+	case "ssrf_denied":
+		return "destination address not allowed"
+	case "public_limit":
+		return "public request limit reached"
+	default:
+		return reason
+	}
 }
 
 func urlWithCapability(endpoint string, capability *opaque.Bytes) (string, error) {

@@ -75,59 +75,126 @@ func (e *Executor) Execute(
 	}
 	var response Response
 	err = secret.Use(func(secretBytes []byte) error {
-		headers := headersFromContract(validated.headers)
-		target, body, err := injectCredential(
-			binding.Policy,
-			validated.target,
-			headers,
-			request.Body,
-			secretBytes,
-		)
-		if err != nil {
-			return err
-		}
-		defer clear(body)
-
-		upstream, err := http.NewRequestWithContext(requestContext, validated.method, target.String(), bytes.NewReader(body))
-		if err != nil {
-			return safeError("request_invalid", "the HTTP request could not be created")
-		}
-		upstream.Header = headers
-		upstream.ContentLength = int64(len(body))
-
-		transport := e.transport(binding, addresses, time.Duration(validated.timeout)*time.Millisecond)
-		defer transport.CloseIdleConnections()
-		client := &http.Client{
-			Transport: transport,
-			Timeout:   time.Duration(validated.timeout) * time.Millisecond,
-			CheckRedirect: func(next *http.Request, previous []*http.Request) error {
-				if !binding.Policy.AllowSameOriginRedirects || len(previous) >= 10 {
-					return errRedirectDenied
-				}
-				if !contains(binding.Policy.Methods, next.Method) {
-					return errRedirectDenied
-				}
-				if _, err := validateURL(binding.Policy, next.URL.String()); err != nil {
-					return errRedirectDenied
-				}
-				return nil
-			},
-		}
-		result, err := client.Do(upstream)
-		if err != nil {
-			if errors.Is(err, errRedirectDenied) {
-				return safeError("redirect_denied", "the upstream redirect is not allowed")
-			}
-			return safeError("upstream_failed", "the upstream HTTP request failed")
-		}
-		defer result.Body.Close()
-		response, err = readResponse(result, binding.Policy, secretBytes)
-		return err
+		var performError error
+		response, performError = e.perform(requestContext, binding, validated, request.Body, addresses, secretBytes)
+		return performError
 	})
 	if err != nil {
 		return Response{}, err
 	}
 	return response, nil
+}
+
+// ExecutePublic serves one credential-free request to an allowlisted public
+// target of the binding's policy. Nothing is injected, and any credential the
+// caller supplied has been stripped before this point; the response is not
+// redacted because the broker released no secret for it.
+func (e *Executor) ExecutePublic(
+	ctx context.Context,
+	binding contract.UseBinding,
+	target contract.HTTPPublicTarget,
+	request Request,
+) (Response, error) {
+	public := binding
+	public.Policy = publicTargetPolicy(binding.Policy, target)
+	validated, err := validateRequest(public.Policy, request, int64(len(request.Body)))
+	if err != nil {
+		return Response{}, err
+	}
+	requestContext, cancel := context.WithTimeout(ctx, time.Duration(validated.timeout)*time.Millisecond)
+	defer cancel()
+	addresses, err := resolveDestination(requestContext, e.resolver, public.Policy)
+	if err != nil {
+		return Response{}, err
+	}
+	return e.perform(requestContext, public, validated, request.Body, addresses, nil)
+}
+
+// publicTargetPolicy narrows the binding policy to one public target: same
+// byte limits, response mode and private-network stance, read-only methods,
+// no redirects. The injection field is a placeholder for validation only; a
+// nil secret in perform() means it is never exercised.
+func publicTargetPolicy(policy contract.HTTPPolicy, target contract.HTTPPublicTarget) contract.HTTPPolicy {
+	return contract.HTTPPolicy{
+		Protocol:                 "http",
+		Transport:                policy.Transport,
+		Scheme:                   "https",
+		Host:                     target.Host,
+		Port:                     target.Port,
+		Methods:                  append([]string(nil), target.Methods...),
+		PathPrefixes:             append([]string(nil), target.PathPrefixes...),
+		Injection:                contract.HTTPInjection{Type: contract.HTTPInjectionBearer},
+		AllowPrivateNetwork:      policy.AllowPrivateNetwork,
+		AllowSameOriginRedirects: false,
+		MaxRequestBytes:          policy.MaxRequestBytes,
+		MaxResponseBytes:         policy.MaxResponseBytes,
+		ResponseMode:             policy.ResponseMode,
+	}
+}
+
+// perform sends one validated request. A nil secret selects the public lane:
+// no credential injection and no response redaction.
+func (e *Executor) perform(
+	requestContext context.Context,
+	binding contract.UseBinding,
+	validated validatedRequest,
+	requestBody []byte,
+	addresses []netip.Addr,
+	secretBytes []byte,
+) (Response, error) {
+	headers := headersFromContract(validated.headers)
+	target := validated.target
+	body := requestBody
+	if secretBytes != nil {
+		injectedTarget, injectedBody, err := injectCredential(
+			binding.Policy,
+			validated.target,
+			headers,
+			requestBody,
+			secretBytes,
+		)
+		if err != nil {
+			return Response{}, err
+		}
+		defer clear(injectedBody)
+		target = injectedTarget
+		body = injectedBody
+	}
+
+	upstream, err := http.NewRequestWithContext(requestContext, validated.method, target.String(), bytes.NewReader(body))
+	if err != nil {
+		return Response{}, safeError("request_invalid", "the HTTP request could not be created")
+	}
+	upstream.Header = headers
+	upstream.ContentLength = int64(len(body))
+
+	transport := e.transport(binding, addresses, time.Duration(validated.timeout)*time.Millisecond)
+	defer transport.CloseIdleConnections()
+	client := &http.Client{
+		Transport: transport,
+		Timeout:   time.Duration(validated.timeout) * time.Millisecond,
+		CheckRedirect: func(next *http.Request, previous []*http.Request) error {
+			if !binding.Policy.AllowSameOriginRedirects || len(previous) >= 10 {
+				return errRedirectDenied
+			}
+			if !contains(binding.Policy.Methods, next.Method) {
+				return errRedirectDenied
+			}
+			if _, err := validateURL(binding.Policy, next.URL.String()); err != nil {
+				return errRedirectDenied
+			}
+			return nil
+		},
+	}
+	result, err := client.Do(upstream)
+	if err != nil {
+		if errors.Is(err, errRedirectDenied) {
+			return Response{}, safeError("redirect_denied", "the upstream redirect is not allowed")
+		}
+		return Response{}, safeError("upstream_failed", "the upstream HTTP request failed")
+	}
+	defer result.Body.Close()
+	return readResponse(result, binding.Policy, secretBytes)
 }
 
 func (e *Executor) transport(binding contract.UseBinding, addresses []netip.Addr, timeout time.Duration) *http.Transport {

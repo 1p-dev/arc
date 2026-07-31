@@ -5,6 +5,7 @@ import {
   VAULT_HTTP_TRANSPORTS,
   type VaultCommandUsePolicy,
   type VaultHttpInjection,
+  type VaultHttpPublicTarget,
   type VaultHttpUsePolicy,
   type VaultSshSignUsePolicy,
   type VaultUseLimits,
@@ -21,6 +22,9 @@ const MAX_IDLE_TIMEOUT_MS = 30 * 60 * 1000;
 const MAX_ABSOLUTE_TIMEOUT_MS = 24 * 60 * 60 * 1000;
 const HTTP_TOKEN = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/u;
 const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/u;
+const MAX_PUBLIC_TARGETS = 8;
+const MAX_PUBLIC_TARGET_PATH_PREFIXES = 32;
+const PUBLIC_TARGET_METHODS = ["GET", "HEAD"] as const;
 
 export const DEFAULT_VAULT_USE_LIMITS: VaultUseLimits = {
   maxConcurrentRequests: 1,
@@ -107,6 +111,33 @@ function normalizeInjection(value: VaultHttpInjection): VaultHttpInjection {
   }
 }
 
+/** The public lane forwards no credential, so it stays read-only regardless of the main policy. */
+function normalizePublicTarget(target: VaultHttpPublicTarget): VaultHttpPublicTarget {
+  const methods = [
+    ...new Set(uniqueStrings(target.methods, "public target methods", 8).map((m) => m.toUpperCase())),
+  ];
+  if (
+    methods.length === 0 ||
+    methods.some((method) => !PUBLIC_TARGET_METHODS.includes(method as "GET" | "HEAD"))
+  ) {
+    throw new Error("Vault use policy public targets allow only GET and HEAD");
+  }
+  const pathPrefixes = uniqueStrings(target.pathPrefixes, "public target path prefixes", 2048);
+  if (
+    pathPrefixes.length === 0 ||
+    pathPrefixes.length > MAX_PUBLIC_TARGET_PATH_PREFIXES ||
+    pathPrefixes.some((prefix) => !prefix.startsWith("/"))
+  ) {
+    throw new Error("Vault use policy public target must allow at least one absolute path prefix");
+  }
+  return {
+    host: normalizeHost(target.host),
+    port: boundedInteger(target.port, "public target port", 65_535),
+    methods,
+    pathPrefixes,
+  };
+}
+
 function normalizeHttpPolicy(policy: VaultHttpUsePolicy): VaultHttpUsePolicy {
   if (!VAULT_HTTP_TRANSPORTS.includes(policy.transport)) {
     throw new Error("Vault use policy HTTP transport is invalid");
@@ -131,6 +162,10 @@ function normalizeHttpPolicy(policy: VaultHttpUsePolicy): VaultHttpUsePolicy {
   if (!VAULT_HTTP_RESPONSE_MODES.includes(policy.responseMode)) {
     throw new Error("Vault use policy response mode is invalid");
   }
+  const publicTargets = (policy.publicTargets ?? []).map(normalizePublicTarget);
+  if (publicTargets.length > MAX_PUBLIC_TARGETS) {
+    throw new Error("Vault use policy public targets are invalid");
+  }
   return {
     protocol: "http",
     transport: policy.transport,
@@ -139,6 +174,9 @@ function normalizeHttpPolicy(policy: VaultHttpUsePolicy): VaultHttpUsePolicy {
     port: boundedInteger(policy.port, "port", 65_535),
     methods,
     pathPrefixes,
+    // Omitted entirely when empty: older brokers reject unknown policy fields,
+    // so only policies that genuinely need the public lane carry the field.
+    ...(publicTargets.length > 0 ? { publicTargets } : {}),
     injection: normalizeInjection(policy.injection),
     envAliases,
     allowPrivateNetwork: policy.allowPrivateNetwork === true,

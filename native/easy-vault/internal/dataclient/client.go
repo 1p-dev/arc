@@ -183,6 +183,41 @@ func (c *Client) StartProxy(ctx context.Context, capability *opaque.Bytes) (wire
 	return endpoint, nil
 }
 
+// ProxyReport fetches the policy denials this session's compatibility proxies
+// recorded. Callers treat every failure as "no report": an older broker
+// rejects the frame kind and the helper's diagnostic simply stays silent.
+func (c *Client) ProxyReport(ctx context.Context, capability *opaque.Bytes) (wire.ProxyReport, error) {
+	if !validCapability(capability) {
+		return wire.ProxyReport{}, ErrInvalidRequest
+	}
+	connection, err := c.connect(ctx)
+	if err != nil {
+		return wire.ProxyReport{}, err
+	}
+	defer connection.Close()
+	const streamID uint64 = 1
+	if err := protocol.WriteJSON(connection, protocol.KindProxyReport, streamID, wire.ProxyReportRequest{}, c.limits); err != nil ||
+		writeCapability(connection, streamID, capability, c.limits) != nil {
+		return wire.ProxyReport{}, ErrUnavailable
+	}
+	frame, err := protocol.ReadFrame(connection, c.limits)
+	if err != nil {
+		return wire.ProxyReport{}, ErrUnavailable
+	}
+	defer frame.Clear()
+	if frame.StreamID != streamID {
+		return wire.ProxyReport{}, ErrProtocol
+	}
+	if frame.Kind == protocol.KindError {
+		return wire.ProxyReport{}, decodeRemoteError(frame)
+	}
+	var report wire.ProxyReport
+	if frame.Kind != protocol.KindProxyReportResult || protocol.DecodeJSON(frame, &report) != nil {
+		return wire.ProxyReport{}, ErrProtocol
+	}
+	return report, nil
+}
+
 func (c *Client) SignSSH(ctx context.Context, capability *opaque.Bytes, request wire.SSHSignRequest, data []byte) (wire.SSHSignature, error) {
 	if !validCapability(capability) || len(data) == 0 || len(data) > contract.MaxRequestBytes {
 		return wire.SSHSignature{}, ErrInvalidRequest

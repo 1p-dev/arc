@@ -46,4 +46,39 @@ describe("normalizeVaultUsePolicy", () => {
   ] as VaultHttpUsePolicy[])("rejects a broad or malformed policy", (policy) => {
     expect(() => normalizeVaultUsePolicy(policy)).toThrow(/vault use policy/i);
   });
+
+  it("normalizes read-only public targets and omits the field when empty", () => {
+    const publicTarget = {
+      host: "Discovery.Example.Test.",
+      port: 443,
+      methods: ["get", "head", "GET"],
+      pathPrefixes: ["/discovery/v1/"],
+    };
+    expect(normalizeVaultUsePolicy({ ...base, publicTargets: [publicTarget] })).toMatchObject({
+      publicTargets: [
+        {
+          host: "discovery.example.test",
+          port: 443,
+          methods: ["GET", "HEAD"],
+          pathPrefixes: ["/discovery/v1/"],
+        },
+      ],
+    });
+    expect(normalizeVaultUsePolicy(base)).not.toHaveProperty("publicTargets");
+    expect(normalizeVaultUsePolicy({ ...base, publicTargets: [] })).not.toHaveProperty(
+      "publicTargets",
+    );
+  });
+
+  it.each([
+    [{ host: "discovery.example.test", port: 443, methods: ["POST"], pathPrefixes: ["/d/"] }],
+    [{ host: "discovery.example.test", port: 443, methods: [], pathPrefixes: ["/d/"] }],
+    [{ host: "discovery.example.test", port: 443, methods: ["GET"], pathPrefixes: ["relative"] }],
+    [{ host: "*.example.test", port: 443, methods: ["GET"], pathPrefixes: ["/d/"] }],
+    [{ host: "discovery.example.test", port: 0, methods: ["GET"], pathPrefixes: ["/d/"] }],
+  ])("rejects a writable or malformed public target", (publicTarget) => {
+    expect(() =>
+      normalizeVaultUsePolicy({ ...base, publicTargets: [publicTarget] }),
+    ).toThrow(/vault use policy/i);
+  });
 });

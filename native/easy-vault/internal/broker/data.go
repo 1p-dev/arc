@@ -37,6 +37,9 @@ func (s *Server) handleData(ctx context.Context, connection net.Conn) {
 	case protocol.KindStartProxy:
 		s.handleDataStartProxy(connection, identity, frame)
 		return
+	case protocol.KindProxyReport:
+		s.handleDataProxyReport(connection, identity, frame)
+		return
 	case protocol.KindSignSSH:
 		s.handleDataSignSSH(ctx, connection, identity, frame)
 		return
@@ -230,6 +233,48 @@ func (s *Server) handleDataStartProxy(connection net.Conn, identity peer.Identit
 	if err := protocol.WriteJSON(connection, protocol.KindProxyEndpoint, frame.StreamID, endpoint, s.config.ProtocolLimits); err != nil {
 		clear(endpoint.CACertPEM)
 	}
+}
+
+// handleDataProxyReport returns the policy denials recorded by this session's
+// compatibility proxies. It releases no secret and requires the same runtime
+// identity as every other data operation, so the report stays visible only to
+// the process that owns the session.
+func (s *Server) handleDataProxyReport(connection net.Conn, identity peer.Identity, frame protocol.Frame) {
+	var request wire.ProxyReportRequest
+	if protocol.DecodeJSON(frame, &request) != nil {
+		s.writeDataError(connection, frame.StreamID, "request_invalid", "the proxy report request is invalid")
+		return
+	}
+	capability, err := s.readDataOpaque(connection, protocol.KindCapability, frame.StreamID, s.config.ProtocolLimits)
+	if err != nil {
+		s.writeDataError(connection, frame.StreamID, "protocol_invalid", "the session capability frame is invalid")
+		return
+	}
+	defer capability.Destroy()
+	lease, err := s.sessions.AcquireOpaque(capability, identity.UID)
+	if err != nil {
+		s.writeSessionError(connection, frame.StreamID, err)
+		return
+	}
+	defer lease.Release()
+	registration, ok := lease.BrokerRegistration()
+	if !ok || peer.ValidateRuntime(identity, registration.RuntimeUID) != nil {
+		s.writeDataError(connection, frame.StreamID, "session_denied", "the vault use session does not belong to this process")
+		return
+	}
+	s.proxies.mu.Lock()
+	proxies := append([]*httpbroker.CompatibilityProxy(nil), s.proxies.byID[registration.Session.ID]...)
+	s.proxies.mu.Unlock()
+	report := wire.ProxyReport{}
+	for _, proxy := range proxies {
+		for _, denial := range proxy.Denials() {
+			report.Denied = append(report.Denied, wire.ProxyDenial{
+				Method: denial.Method, Authority: denial.Authority, Path: denial.Path,
+				Reason: denial.Reason, Count: denial.Count,
+			})
+		}
+	}
+	_ = protocol.WriteJSON(connection, protocol.KindProxyReportResult, frame.StreamID, report, s.config.ProtocolLimits)
 }
 
 func (s *Server) handleDataSignSSH(ctx context.Context, connection net.Conn, identity peer.Identity, frame protocol.Frame) {

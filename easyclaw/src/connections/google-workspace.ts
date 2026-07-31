@@ -5,7 +5,10 @@ import {
   type VaultService,
 } from "../vault/service.js";
 import type { VaultAuthorizationContext, VaultRef, VaultStoredItem } from "../vault/types.js";
-import { GOOGLE_WORKSPACE_API_TARGETS } from "./google-workspace-api-targets.js";
+import {
+  GOOGLE_WORKSPACE_API_TARGETS,
+  GOOGLE_WORKSPACE_DISCOVERY_TARGETS,
+} from "./google-workspace-api-targets.js";
 import { handleGoogleWorkspaceOAuthCallback } from "./google-workspace-callback.js";
 import {
   assertGoogleOAuthClientSource,
@@ -188,6 +191,11 @@ function googleWorkspaceUse(input: {
       methods:
         access === "readonly" ? ["GET", "HEAD"] : ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"],
       pathPrefixes: [target.pathPrefix],
+      // Proxy transport only: the gws CLI must fetch public discovery
+      // documents before its first credentialed call, and only new brokers
+      // understand the field (structured-lane callers build raw requests and
+      // never need it, so they stay compatible with older brokers).
+      ...(transport === "proxy" ? { publicTargets: GOOGLE_WORKSPACE_DISCOVERY_TARGETS } : {}),
       injection: { type: "bearer" },
       envAliases: transport === "proxy" ? [GOOGLE_WORKSPACE_TOKEN_ENV] : [],
       allowPrivateNetwork: false,

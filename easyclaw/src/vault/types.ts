@@ -166,6 +166,19 @@ export type VaultHttpInjection =
   | { type: "path"; marker: string }
   | { type: "json-pointer"; pointer: string };
 
+/**
+ * One additional credential-free destination the compatibility proxy serves
+ * read-only. For public protocol metadata a CLI needs before it can call the
+ * credentialed API (for example Google's discovery documents); the broker
+ * never injects or forwards credentials on this lane.
+ */
+export interface VaultHttpPublicTarget {
+  host: string;
+  port: number;
+  methods: string[];
+  pathPrefixes: string[];
+}
+
 export interface VaultHttpUsePolicy {
   protocol: "http";
   transport: VaultHttpTransport;
@@ -174,6 +187,8 @@ export interface VaultHttpUsePolicy {
   port: number;
   methods: string[];
   pathPrefixes: string[];
+  /** Omit entirely when empty: older brokers reject unknown policy fields. */
+  publicTargets?: VaultHttpPublicTarget[];
   injection: VaultHttpInjection;
   envAliases: string[];
   allowPrivateNetwork: boolean;

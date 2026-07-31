@@ -1,6 +1,6 @@
 ---
 name: gws-shared
-version: 1.2.10
+version: 1.2.11
 description: "gws CLI: on-demand installation, Easy-brokered Google Workspace OAuth, monthly maintenance, global flags and output formatting."
 metadata:
   openclaw:
@@ -65,7 +65,9 @@ Easy validates the durable agent/project assignment, selects the connection's pr
 
 Only one direct `gws` command is accepted. Do not wrap it in a chain, pipeline or generated script. If the tool reports an internal connection-state failure, report it once with the exact error and stop. Do not inspect or delete platform state, fall back to a workspace cache, or retry in a loop.
 
-The durable Vault assignment is the only credential approval. Easy still enforces the selected Google service host, API path prefix and read-only or read/write HTTP methods internally. If Google rejects the refresh token, report that the Workspace connection must be reconnected. Never fall back to exposing the OAuth bundle.
+The durable Vault assignment is the only credential approval. Easy still enforces the selected Google service host, API path prefix and read-only or read/write HTTP methods internally. Google's public discovery documents (`/discovery/v1/` on `www.googleapis.com` and `discovery.googleapis.com`) are additionally allowed read-only with no credential attached, because `gws` compiles its commands from them. If Google rejects the refresh token, report that the Workspace connection must be reconnected. Never fall back to exposing the OAuth bundle.
+
+If the command output contains `easy-vault: the connection policy blocked N request(s)`, the tool reached a host or path outside the connection policy and the platform refused it. That diagnostic lists exactly what was blocked. Do not retry in a loop or reconnect OAuth for it; report the blocked destination once. A destination that `gws` legitimately needs but the policy lacks is a platform gap to report, not something to work around.
 
 If Google returns `SERVICE_DISABLED`, `accessNotConfigured`, or says an API is disabled in the Cloud project, the OAuth connection and Vault binding may already be healthy. Follow the selected-service enablement and verification flow in `google-workspace`; do not reconnect OAuth or replace the Vault item for this error.
 

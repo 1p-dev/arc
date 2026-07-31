@@ -100,6 +100,23 @@ func (c *CertificateAuthority) certificateFor(host string) (tlsCertificate, erro
 
 type ProxyAuthorizer func(context.Context) (*opaque.Bytes, error)
 
+const (
+	maxRecordedProxyDenials = 16
+	maxDeniedPathBytes      = 120
+	maxPublicProxyRequests  = 256
+)
+
+// ProxyDenial is one distinct request shape the proxy refused, kept so the
+// helper can echo an actionable diagnostic to the child's stderr. It carries
+// no request bodies, queries or credentials.
+type ProxyDenial struct {
+	Method    string
+	Authority string
+	Path      string
+	Reason    string
+	Count     int
+}
+
 type CompatibilityProxy struct {
 	listener   net.Listener
 	server     *http.Server
@@ -110,6 +127,10 @@ type CompatibilityProxy struct {
 	authorize  ProxyAuthorizer
 	ca         *CertificateAuthority
 	cleanup    func()
+
+	denialMu       sync.Mutex
+	denials        []*ProxyDenial
+	publicRequests int
 }
 
 type CompatibilityConfig struct {
@@ -180,7 +201,9 @@ func (p *CompatibilityProxy) authenticate(request *http.Request) bool {
 }
 
 func (p *CompatibilityProxy) serveConnect(writer http.ResponseWriter, request *http.Request) {
-	if !p.matchesAuthority(request.Host) {
+	connectHost, ok := p.allowedAuthorityHost(request.Host)
+	if !ok {
+		p.recordDenial(http.MethodConnect, request.Host, "", "destination_denied")
 		http.Error(writer, "destination denied", http.StatusForbidden)
 		return
 	}
@@ -197,11 +220,11 @@ func (p *CompatibilityProxy) serveConnect(writer http.ResponseWriter, request *h
 	if _, err := buffer.WriteString("HTTP/1.1 200 Connection Established\r\n\r\n"); err != nil || buffer.Flush() != nil {
 		return
 	}
-	certificate, err := p.ca.certificateFor(p.policy.Host)
+	certificate, err := p.ca.certificateFor(connectHost)
 	if err != nil {
 		return
 	}
-	tlsConnection := tlsServer(bufferedConn{Conn: connection, reader: buffer.Reader}, certificate, p.policy.Host)
+	tlsConnection := tlsServer(bufferedConn{Conn: connection, reader: buffer.Reader}, certificate, connectHost)
 	if err := tlsConnection.Handshake(); err != nil {
 		return
 	}
@@ -210,7 +233,8 @@ func (p *CompatibilityProxy) serveConnect(writer http.ResponseWriter, request *h
 		return
 	}
 	defer inner.Body.Close()
-	if !p.matchesAuthority(inner.Host) {
+	if innerHost, innerOK := p.allowedAuthorityHost(inner.Host); !innerOK || innerHost != connectHost {
+		p.recordDenial(inner.Method, inner.Host, deniedPath(inner.URL), "destination_denied")
 		return
 	}
 	target := &url.URL{Scheme: "https", Host: request.Host, Path: inner.URL.Path, RawPath: inner.URL.RawPath, RawQuery: inner.URL.RawQuery}
@@ -220,7 +244,13 @@ func (p *CompatibilityProxy) serveConnect(writer http.ResponseWriter, request *h
 }
 
 func (p *CompatibilityProxy) serveRequest(writer responseWriter, request *http.Request, target *url.URL, expectedScheme string) {
-	if target == nil || target.Scheme != expectedScheme || !p.matchesAuthority(target.Host) {
+	if target == nil || target.Scheme != expectedScheme {
+		http.Error(writer, "destination denied", http.StatusForbidden)
+		return
+	}
+	canonicalHost, ok := p.allowedAuthorityHost(target.Host)
+	if !ok {
+		p.recordDenial(request.Method, target.Host, deniedPath(target), "destination_denied")
 		http.Error(writer, "destination denied", http.StatusForbidden)
 		return
 	}
@@ -232,8 +262,13 @@ func (p *CompatibilityProxy) serveRequest(writer responseWriter, request *http.R
 	}
 	defer clear(body)
 	headers := compatibilityRequestHeaders(request.Header)
+	if public := p.publicTargetFor(canonicalHost, target); public != nil {
+		p.servePublicRequest(writer, request, target, headers, body, public)
+		return
+	}
 	prepared, err := prepareCompatibilityRequest(p.policy, p.marker, Request{Method: request.Method, URL: target.String(), Headers: headers, Body: body, TimeoutMs: defaultTimeout})
 	if err != nil {
+		p.recordDenialError(request.Method, target, err)
 		p.writePublicError(writer, err)
 		return
 	}
@@ -245,15 +280,98 @@ func (p *CompatibilityProxy) serveRequest(writer responseWriter, request *http.R
 	defer secret.Destroy()
 	response, err := p.executor.Execute(request.Context(), contract.UseBinding{Policy: p.policy, Limits: contract.UseLimits{MaxConcurrentRequests: 1}}, prepared, secret)
 	if err != nil {
+		p.recordDenialError(request.Method, target, err)
 		p.writePublicError(writer, err)
 		return
 	}
+	p.writeUpstreamResponse(writer, response)
+}
+
+// servePublicRequest forwards one read-only request to an allowlisted public
+// target without releasing or forwarding any credential. The credential
+// marker and any Authorization material the child attached are stripped, not
+// rejected, because clients routinely send their session marker on every
+// request regardless of destination.
+func (p *CompatibilityProxy) servePublicRequest(writer responseWriter, request *http.Request, target *url.URL, headers []contract.Header, body []byte, public *contract.HTTPPublicTarget) {
+	p.denialMu.Lock()
+	p.publicRequests++
+	exhausted := p.publicRequests > maxPublicProxyRequests
+	p.denialMu.Unlock()
+	if exhausted {
+		p.recordDenial(request.Method, target.Host, deniedPath(target), "public_limit")
+		http.Error(writer, "public request limit exceeded", http.StatusTooManyRequests)
+		return
+	}
+	prepared := Request{Method: request.Method, URL: target.String(), Headers: p.stripCredentialHeaders(headers), Body: body, TimeoutMs: defaultTimeout}
+	response, err := p.executor.ExecutePublic(request.Context(), contract.UseBinding{Policy: p.policy, Limits: contract.UseLimits{MaxConcurrentRequests: 1}}, *public, prepared)
+	if err != nil {
+		p.recordDenialError(request.Method, target, err)
+		p.writePublicError(writer, err)
+		return
+	}
+	p.writeUpstreamResponse(writer, response)
+}
+
+func (p *CompatibilityProxy) writeUpstreamResponse(writer responseWriter, response Response) {
 	for _, header := range response.Headers {
 		writer.Header().Add(header.Name, header.Value)
 	}
 	writer.WriteHeader(response.StatusCode)
 	_, _ = writer.Write(response.Body)
 	clear(response.Body)
+}
+
+// stripCredentialHeaders removes the broker-owned credential surfaces from a
+// public-lane request: Authorization and the policy's injection header. The
+// public lane must never forward the session marker or anything a client
+// mistook for a credential.
+func (p *CompatibilityProxy) stripCredentialHeaders(headers []contract.Header) []contract.Header {
+	owned := map[string]struct{}{"authorization": {}}
+	switch p.policy.Injection.Type {
+	case contract.HTTPInjectionBearer:
+		if p.policy.Injection.Header != "" {
+			owned[strings.ToLower(p.policy.Injection.Header)] = struct{}{}
+		}
+	case contract.HTTPInjectionHeader:
+		owned[strings.ToLower(p.policy.Injection.Name)] = struct{}{}
+	}
+	kept := make([]contract.Header, 0, len(headers))
+	for _, header := range headers {
+		if _, found := owned[strings.ToLower(header.Name)]; found {
+			continue
+		}
+		kept = append(kept, header)
+	}
+	return kept
+}
+
+// publicTargetFor selects the public lane for one request. The credentialed
+// policy always wins on its own host and path prefixes, so a public target
+// can never shadow a credentialed destination.
+func (p *CompatibilityProxy) publicTargetFor(canonicalHost string, target *url.URL) *contract.HTTPPublicTarget {
+	path := target.Path
+	if path == "" {
+		path = "/"
+	}
+	if canonicalHost == p.policy.Host && pathHasAnyPrefix(path, p.policy.PathPrefixes) {
+		return nil
+	}
+	for index := range p.policy.PublicTargets {
+		public := &p.policy.PublicTargets[index]
+		if canonicalHost == public.Host && pathHasAnyPrefix(path, public.PathPrefixes) {
+			return public
+		}
+	}
+	return nil
+}
+
+func pathHasAnyPrefix(path string, prefixes []string) bool {
+	for _, prefix := range prefixes {
+		if strings.HasPrefix(path, prefix) {
+			return true
+		}
+	}
+	return false
 }
 
 // An HTTP proxy owns hop-by-hop transport headers. Consume them at the proxy
@@ -324,16 +442,77 @@ func (p *CompatibilityProxy) writePublicError(writer responseWriter, err error) 
 	_, message := PublicError(err)
 	http.Error(writer, message, http.StatusForbidden)
 }
-func (p *CompatibilityProxy) matchesAuthority(authority string) bool {
+
+// allowedAuthorityHost resolves one request authority against the
+// credentialed destination and every public target. It returns the canonical
+// policy host so certificates, SNI checks and lane selection all agree on one
+// spelling. A missing port matches the candidate's own port.
+func (p *CompatibilityProxy) allowedAuthorityHost(authority string) (string, bool) {
 	host, port, err := net.SplitHostPort(authority)
 	if err != nil {
 		host = authority
 		port = ""
 	}
-	if port == "" {
-		port = strconv.Itoa(int(p.policy.Port))
+	host = strings.ToLower(strings.TrimSuffix(host, "."))
+	if host == p.policy.Host && (port == "" || port == strconv.Itoa(int(p.policy.Port))) {
+		return p.policy.Host, true
 	}
-	return strings.EqualFold(strings.TrimSuffix(host, "."), p.policy.Host) && port == strconv.Itoa(int(p.policy.Port))
+	for index := range p.policy.PublicTargets {
+		public := &p.policy.PublicTargets[index]
+		if host == public.Host && (port == "" || port == strconv.Itoa(int(public.Port))) {
+			return public.Host, true
+		}
+	}
+	return "", false
+}
+
+// Only policy-shaped refusals are recorded; upstream transport failures are
+// already visible to the child as HTTP errors and are not the proxy's doing.
+func (p *CompatibilityProxy) recordDenialError(method string, target *url.URL, err error) {
+	code, _ := PublicError(err)
+	switch code {
+	case "destination_denied", "path_denied", "method_denied", "marker_denied", "headers_denied", "ssrf_denied":
+		p.recordDenial(method, target.Host, deniedPath(target), code)
+	}
+}
+
+func (p *CompatibilityProxy) recordDenial(method, authority, path, reason string) {
+	p.denialMu.Lock()
+	defer p.denialMu.Unlock()
+	for _, denial := range p.denials {
+		if denial.Method == method && denial.Authority == authority && denial.Path == path && denial.Reason == reason {
+			denial.Count++
+			return
+		}
+	}
+	if len(p.denials) >= maxRecordedProxyDenials {
+		return
+	}
+	p.denials = append(p.denials, &ProxyDenial{Method: method, Authority: authority, Path: path, Reason: reason, Count: 1})
+}
+
+// Denials reports the distinct request shapes this proxy refused so far.
+func (p *CompatibilityProxy) Denials() []ProxyDenial {
+	p.denialMu.Lock()
+	defer p.denialMu.Unlock()
+	report := make([]ProxyDenial, 0, len(p.denials))
+	for _, denial := range p.denials {
+		report = append(report, *denial)
+	}
+	return report
+}
+
+// deniedPath keeps a diagnostic path only: no query, bounded length, and
+// nothing when the URL is absent.
+func deniedPath(target *url.URL) string {
+	if target == nil {
+		return ""
+	}
+	path := target.Path
+	if len(path) > maxDeniedPathBytes {
+		path = path[:maxDeniedPathBytes] + "..."
+	}
+	return path
 }
 
 type bufferedConn struct {

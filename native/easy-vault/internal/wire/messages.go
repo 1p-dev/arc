@@ -63,6 +63,25 @@ type ProxyEndpoint struct {
 	EnvAliases []string `json:"envAliases"`
 }
 
+type ProxyReportRequest struct{}
+
+// ProxyDenial mirrors httpbroker.ProxyDenial for the data socket: one
+// distinct request shape the compatibility proxy refused, with no query
+// strings, bodies or credential material.
+type ProxyDenial struct {
+	Method    string `json:"method,omitempty"`
+	Authority string `json:"authority"`
+	Path      string `json:"path,omitempty"`
+	Reason    string `json:"reason"`
+	Count     int    `json:"count"`
+}
+
+// ProxyReport lets the helper echo policy denials to the child's stderr
+// after the wrapped command finishes.
+type ProxyReport struct {
+	Denied []ProxyDenial `json:"denied,omitempty"`
+}
+
 type SSHSignRequest struct {
 	Host          string `json:"host"`
 	Port          uint16 `json:"port"`

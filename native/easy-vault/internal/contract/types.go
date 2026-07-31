@@ -20,6 +20,8 @@ const (
 	MaxConcurrentRequests       = 64
 	MaxIdleTimeoutMilliseconds  = 30 * 60 * 1000
 	MaxTotalTimeoutMilliseconds = 24 * 60 * 60 * 1000
+	MaxPublicTargets            = 8
+	MaxPublicTargetPathPrefixes = 32
 
 	HTTPTransportStructured  = "structured"
 	HTTPTransportProxy       = "proxy"
@@ -52,21 +54,34 @@ type HTTPInjection struct {
 	Pointer  string `json:"pointer,omitempty"`
 }
 
+// HTTPPublicTarget names one additional credential-free destination the
+// compatibility proxy may serve read-only. It exists for public protocol
+// metadata a CLI must fetch before it can call the credentialed API (for
+// example Google's discovery documents); the broker never injects or even
+// forwards credentials on this lane.
+type HTTPPublicTarget struct {
+	Host         string   `json:"host"`
+	Port         uint16   `json:"port"`
+	Methods      []string `json:"methods"`
+	PathPrefixes []string `json:"pathPrefixes"`
+}
+
 type HTTPPolicy struct {
-	Protocol                 string        `json:"protocol"`
-	Transport                string        `json:"transport"`
-	Scheme                   string        `json:"scheme"`
-	Host                     string        `json:"host"`
-	Port                     uint16        `json:"port"`
-	Methods                  []string      `json:"methods"`
-	PathPrefixes             []string      `json:"pathPrefixes"`
-	Injection                HTTPInjection `json:"injection"`
-	EnvAliases               []string      `json:"envAliases"`
-	AllowPrivateNetwork      bool          `json:"allowPrivateNetwork"`
-	AllowSameOriginRedirects bool          `json:"allowSameOriginRedirects"`
-	MaxRequestBytes          int64         `json:"maxRequestBytes"`
-	MaxResponseBytes         int64         `json:"maxResponseBytes"`
-	ResponseMode             string        `json:"responseMode"`
+	Protocol                 string             `json:"protocol"`
+	Transport                string             `json:"transport"`
+	Scheme                   string             `json:"scheme"`
+	Host                     string             `json:"host"`
+	Port                     uint16             `json:"port"`
+	Methods                  []string           `json:"methods"`
+	PathPrefixes             []string           `json:"pathPrefixes"`
+	PublicTargets            []HTTPPublicTarget `json:"publicTargets,omitempty"`
+	Injection                HTTPInjection      `json:"injection"`
+	EnvAliases               []string           `json:"envAliases"`
+	AllowPrivateNetwork      bool               `json:"allowPrivateNetwork"`
+	AllowSameOriginRedirects bool               `json:"allowSameOriginRedirects"`
+	MaxRequestBytes          int64              `json:"maxRequestBytes"`
+	MaxResponseBytes         int64              `json:"maxResponseBytes"`
+	ResponseMode             string             `json:"responseMode"`
 }
 
 // SSHPolicy deliberately describes one SSH authority. It is not a generic
@@ -191,6 +206,14 @@ func (p HTTPPolicy) Validate() error {
 			return errors.New("HTTP policy path prefix is invalid")
 		}
 	}
+	if len(p.PublicTargets) > MaxPublicTargets {
+		return errors.New("HTTP policy public targets are invalid")
+	}
+	for _, target := range p.PublicTargets {
+		if err := target.validate(); err != nil {
+			return err
+		}
+	}
 	if len(p.EnvAliases) > 128 {
 		return errors.New("HTTP policy environment aliases are invalid")
 	}
@@ -216,10 +239,44 @@ func (p HTTPPolicy) Validate() error {
 
 func (p HTTPPolicy) ValidateCommand() error {
 	if p.Protocol != CommandProtocol || p.Transport != "" || p.Scheme != "" || p.Host != "" ||
-		p.Port != 0 || len(p.Methods) != 0 || len(p.PathPrefixes) != 0 || p.Injection != (HTTPInjection{}) ||
+		p.Port != 0 || len(p.Methods) != 0 || len(p.PathPrefixes) != 0 || len(p.PublicTargets) != 0 ||
+		p.Injection != (HTTPInjection{}) ||
 		len(p.EnvAliases) != 0 || p.AllowPrivateNetwork || p.AllowSameOriginRedirects ||
 		p.MaxRequestBytes != 0 || p.MaxResponseBytes != 0 || p.ResponseMode != "" {
 		return errors.New("command vault use policy is invalid")
+	}
+	return nil
+}
+
+// The public lane forwards no credential, so it stays restricted to read-only
+// methods regardless of what the credentialed policy allows.
+func (t HTTPPublicTarget) validate() error {
+	if err := validateHost(t.Host); err != nil {
+		return errors.New("HTTP public target host is invalid")
+	}
+	if t.Port == 0 {
+		return errors.New("HTTP public target port is invalid")
+	}
+	if len(t.Methods) == 0 || len(t.Methods) > 2 {
+		return errors.New("HTTP public target methods are invalid")
+	}
+	seenMethods := make(map[string]struct{}, len(t.Methods))
+	for _, method := range t.Methods {
+		if method != "GET" && method != "HEAD" {
+			return errors.New("HTTP public target method is invalid")
+		}
+		if _, found := seenMethods[method]; found {
+			return errors.New("HTTP public target methods contain a duplicate")
+		}
+		seenMethods[method] = struct{}{}
+	}
+	if len(t.PathPrefixes) == 0 || len(t.PathPrefixes) > MaxPublicTargetPathPrefixes {
+		return errors.New("HTTP public target path prefixes are invalid")
+	}
+	for _, prefix := range t.PathPrefixes {
+		if err := validatePath(prefix); err != nil {
+			return errors.New("HTTP public target path prefix is invalid")
+		}
 	}
 	return nil
 }
@@ -378,6 +435,15 @@ func CloneBrokerRegistration(value BrokerSessionRegistration) BrokerSessionRegis
 	cloned.Binding.Policy.Methods = append([]string(nil), value.Binding.Policy.Methods...)
 	cloned.Binding.Policy.PathPrefixes = append([]string(nil), value.Binding.Policy.PathPrefixes...)
 	cloned.Binding.Policy.EnvAliases = append([]string(nil), value.Binding.Policy.EnvAliases...)
+	if len(value.Binding.Policy.PublicTargets) > 0 {
+		targets := make([]HTTPPublicTarget, len(value.Binding.Policy.PublicTargets))
+		for index, target := range value.Binding.Policy.PublicTargets {
+			target.Methods = append([]string(nil), target.Methods...)
+			target.PathPrefixes = append([]string(nil), target.PathPrefixes...)
+			targets[index] = target
+		}
+		cloned.Binding.Policy.PublicTargets = targets
+	}
 	if value.Binding.SSH != nil {
 		ssh := *value.Binding.SSH
 		cloned.Binding.SSH = &ssh

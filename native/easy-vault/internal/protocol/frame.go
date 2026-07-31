@@ -46,6 +46,8 @@ const (
 	KindSignSSH            Kind = 0x15
 	KindSSHSignature       Kind = 0x16
 	KindResolveSecret      Kind = 0x17
+	KindProxyReport        Kind = 0x18
+	KindProxyReportResult  Kind = 0x19
 
 	KindCapability Kind = 0x20
 	KindSecret     Kind = 0x21
@@ -63,6 +65,7 @@ var validKinds = map[Kind]struct{}{
 	KindAuthorizeRequest: {}, KindAuthorizeResult: {},
 	KindExecuteHTTPRequest: {}, KindHTTPResponse: {}, KindReleaseSession: {},
 	KindStartProxy: {}, KindProxyEndpoint: {}, KindSignSSH: {}, KindSSHSignature: {}, KindResolveSecret: {},
+	KindProxyReport: {}, KindProxyReportResult: {},
 	KindCapability: {}, KindSecret: {}, KindBody: {},
 	KindHealthRequest: {}, KindHealthResponse: {}, KindAck: {}, KindError: {},
 }
