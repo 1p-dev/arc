@@ -43,14 +43,17 @@ import {
   runFlowBuild,
 } from "../flowRuntimeGateway.js";
 import { ensureEntityLinked, flowProjectEntityId } from "../projects.js";
-import { getJob, getJobIdForSession, listRuns, listTasks } from "../registry.js";
+import { getJob, getJobIdForSession, listJobs, listRuns, listTasks } from "../registry.js";
 import { resolveCreationProjectIds } from "../tools/project-context.js";
 import { getWorkerRunBySession } from "../worker-ledger.js";
-import { verifyFlowdownRevisionBase } from "../flowdownRevision.js";
+import {
+  findFlowdownRevisionResumeTarget,
+  verifyFlowdownRevisionBase,
+} from "../flowdownRevision.js";
 
 type ToolResult =
   | { status: "ok"; [k: string]: unknown }
-  | { status: "error"; error: string; message: string };
+  | { status: "error"; error: string; message: string; [k: string]: unknown };
 
 function ok(data: Record<string, unknown> = {}): ToolResult {
   return { status: "ok", ...data };
@@ -74,9 +77,36 @@ async function verifyFlowdownBuildSeal(input: {
   // A compiler outside a permitted job must not bypass job_create and the
   // operator-present pre-flight by calling flow_build directly.
   if (!workflow || workflow.kind !== "flowdown-compile") {
+    const workspaceId = typeof input.params.workspaceId === "string"
+      ? input.params.workspaceId.trim()
+      : "";
+    const flowName = typeof input.params.flowName === "string"
+      ? input.params.flowName.trim()
+      : "";
+    const flowPath = typeof input.params.flowPath === "string"
+      ? input.params.flowPath
+      : "";
+    if (workspaceId && flowName && flowPath) {
+      const revisionTarget = findFlowdownRevisionResumeTarget({
+        jobs: await listJobs(),
+        workspaceId,
+        flowName,
+        flowPath,
+      });
+      if (revisionTarget) {
+        return {
+          status: "error",
+          error: "flowdown_revision_requires_resume",
+          message:
+            `This accepted flow must be revised through its original compile lane. Resume job ${revisionTarget.jobId}, run ${revisionTarget.resumeRunId}, with job_run and operation revise against base build ${revisionTarget.baseBuildId}. No build was accepted.`,
+          ...revisionTarget,
+          nextTool: "job_run",
+        };
+      }
+    }
     return err(
       "flowdown_preflight_required",
-      "flow_build requires the current Flowdown job's server-verified pre-flight. Return to the build chat and create the permitted compile job; do not request this known input from the job system.",
+      "flow_build requires the current Flowdown job's server-verified pre-flight. Return to the build chat and use the managed Flowdown compile path; do not request this known input from the job system.",
     );
   }
 

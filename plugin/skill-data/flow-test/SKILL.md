@@ -39,13 +39,9 @@ All in `flows/<flow>/`:
 | `bindings.json` / `bindings.smoke.json` | runtime config / the grounded test fixtures the scenarios load |
 | `REVIEW.md` | the operator's AUTHORITATIVE corrections — the compiler honours these over FLOW.md |
 | `TESTING.md` | **this loop's durable log** — what's been tried, what passed, what was corrected, what's left. Resume from here. |
-| `business-logic.mjs` / `artifact.mjs` / `manifest.json` | the compiled flow (you rarely edit these directly here; corrections go through the patch path) |
+| `business-logic.mjs` / `artifact.mjs` / `manifest.json` / `scenarios.test.mjs` | generated compiler output; the resumed compiler worker changes these through the revision path |
 
-Tools: `flow_runs_start` / `flow_step` / `flow_runs_events` / `flow_runs_get` (run +
-inspect a real case), `flow_patch` / the revise path / `flowdown-compile` (apply a
-correction — see below), the contact tools (populate a test roster), `edit` (write
-`scenarios.test.mjs`, `REVIEW.md`, `TESTING.md`). Load `flowdown-tools` for exact
-method names; `flowdown-revise` when a correction is code-level.
+Tools: `flow_runs_start` / `flow_step` / `flow_runs_events` / `flow_runs_get` (run + inspect a real case), `flow_patch` / the revise path / `flowdown-compile` (apply a correction, see below), the contact tools (populate a test roster), `edit` (write `FLOW.md`, `REVIEW.md`, `TESTING.md`). Load `flowdown-tools` for exact method names. For every code-level correction, load `flowdown-revise` and follow its original-job resume contract before touching generated files or calling `flow_build`.
 
 `scenarios.test.mjs` runs grounded but with external sends OFF
 (`FLOWDOWN_DISABLE_EXTERNAL_SIDE_EFFECTS=1`): a scenario asserts the flow WOULD send /
@@ -87,16 +83,14 @@ without really sending. That is the "grounded, with side-effect assertions" bar.
 4. **Confirm or correct.** If the user says it's right, mark the case passed in
    `TESTING.md`. If they correct it, go to 5.
 5. **Capture the correction durably, then apply it.**
-   - Write the correction to `REVIEW.md` in plain terms (what should happen instead,
-     and why). This is authoritative and survives any recompile.
-   - Add or adjust a scenario in `scenarios.test.mjs` that PINS the corrected
-     behaviour (the user's words become a named scenario + the side-effect assertion).
+   - Write the correction to `REVIEW.md` in plain terms (what should happen instead, and why), and reflect permanent behaviour in `FLOW.md`. These sources survive any recompile.
+   - State the expected pinned scenario in the correction. The resumed compiler worker adds or adjusts `scenarios.test.mjs`; the operator chat does not edit generated artefacts, `manifest.json`, or call `flow_build`.
    - Apply it through the right-sized path:
 
      | Change | Path |
      |---|---|
      | a value (list id, threshold, tone, timeout, a data path) | `flow_patch` (~seconds) |
-     | code-level logic (a branch, a condition, wording in code) | the revise path ([[flowdown-revise]]) |
+     | code-level logic (a branch, a condition, wording in code) | load `flowdown-revise` and follow its `job_run` hand-off to the original job/run |
      | structural (steps added/removed, a trigger kind, an ask-schema shape) | full `flowdown-compile` |
 
    - Re-run the pinned scenario and re-test the case with the user.

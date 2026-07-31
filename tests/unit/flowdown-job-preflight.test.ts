@@ -1820,6 +1820,57 @@ ON TIMEOUT: after one minute, STOP.
     expect(runBuild).not.toHaveBeenCalled();
   });
 
+  it("redirects a direct flow_build attempt for an accepted flow to its original job", async () => {
+    const originalSource = "# Flow: preflight-example\n\n## Trigger\n\nManual run.\n\n## Steps\n\n### Process\n\nProcess the input.\n";
+    const original = createSignedFlow({ source: originalSource });
+    const running = await createRunningFlowdownJob(original.workflow, "direct-build-revision-target");
+    getDb().prepare("UPDATE runs SET status = 'done' WHERE id = ?").run(running.runId);
+    const completedJob = await getJob(running.jobId);
+    if (!completedJob) throw new Error("missing completed Flowdown job");
+    completedJob.status = "completed";
+    await saveJob(completedJob);
+    const baseBuild = createFlowBuild({
+      workspaceId: setup.defaultWorkspace.id,
+      flowName: "preflight-example",
+      flowPath: original.flowPath,
+      executionProjectId: setup.project.id,
+      sourceHash: original.permit.sourceHash,
+      artifact: {
+        command: "node",
+        args: ["artifact.mjs"],
+        cwd: dirname(original.flowPath),
+      },
+      status: "built",
+    });
+    const revised = createSignedFlow({
+      source: originalSource.replace("Process the input.", "Process the corrected input."),
+    });
+    const runBuild = vi.fn(async (): Promise<never> => {
+      throw new Error("operator chat reached build acceptance");
+    });
+
+    expect(await createFlowBuildTool(
+      "agent:main:aa:direct-build-revision-target",
+      "main",
+      runBuild,
+    ).execute("redirect-direct-revision", {
+      workspaceId: setup.defaultWorkspace.id,
+      flowName: "preflight-example",
+      flowPath: revised.flowPath,
+      artifact: { command: "node", args: ["artifact.mjs"] },
+      smokeRuns: [{ name: "corrected branch", input: {}, tape: [] }],
+      project_id: setup.project.id,
+    })).toMatchObject({
+      status: "error",
+      error: "flowdown_revision_requires_resume",
+      jobId: running.jobId,
+      resumeRunId: running.runId,
+      baseBuildId: baseBuild.id,
+      nextTool: "job_run",
+    });
+    expect(runBuild).not.toHaveBeenCalled();
+  });
+
   it("rejects a compiler admission when its persisted job lane is no longer active", async () => {
     const fixture = createSignedFlow({
       source: "# Flow: preflight-example\n\n## Trigger\n\nManual run.\n\n## Steps\n\n### Process\n\nProcess the input.\n",
