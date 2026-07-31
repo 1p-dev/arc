@@ -71,18 +71,26 @@ L13: The business rules must be internally consistent across the whole
       PASS L13
       FAIL L13 <step or section>: <the two conflicting rules and why both cannot hold>
 
-C4: Implicit capability needs. Scan each step for actions that require
-    tools, skills, or external systems NOT declared in the ## Requires
-    section. For example, "check the CRM for an existing record" implies
-    a CRM tool. "send an email" implies an email skill. Flag capabilities
-    the prose clearly needs but the author forgot to declare. Do NOT
-    flag things that are genuinely obvious from the Trigger or Inputs.
+C4: Implicit external capability needs. Scan each step for actions that
+    require tools, skills, data, or external systems NOT declared in the
+    ## Requires section. For example, "check the CRM for an existing record"
+    implies a CRM tool, and "send an email" implies an email channel. Ordinary
+    model work on supplied content, including reading, classifying, extracting,
+    summarising, drafting, and creative composition, is intrinsic runtime
+    judgement and does not require a skill declaration. A skill is required
+    when the source calls it or depends on reusable or domain-specific guidance.
+    Report an omitted external declaration as WARN C4 whether ## Requires is
+    absent or partial. Do not repeat the same omission as C5.
 
-C5: Executability. Given the declared ## Requires section (if any), is
-    each step actually doable? Would an agent with exactly those tools
-    and skills be able to complete every action in the step? Flag steps
-    where the declared capabilities are insufficient for what the prose
-    asks. If ## Requires is empty, skip this check.
+C5: Executability. Evaluate each step with the declared ## Requires section
+    plus intrinsic model judgement. ## Requires lists external dependencies;
+    it is not an exhaustive list of the model's language and reasoning
+    abilities. Fail only when the declared resources are being used outside
+    their scope or the action remains impossible with the declared resources
+    and intrinsic judgement together. Do not fail ordinary classification,
+    extraction, summarisation, drafting, or creative composition, and do not
+    duplicate an omitted declaration already reported by C4. If ## Requires is
+    empty, skip this check.
 
 K2: Instructional content extractable to a skill. K1 (pass 1) catches
     obvious cases by bullet count and char volume. Your job is the
@@ -104,7 +112,10 @@ K2: Instructional content extractable to a skill. K1 (pass 1) catches
       WARN K2 <step>: extract <what> to skill `<proposed-skill-name>` (<one-line description>)
     Do NOT flag steps that already do nothing but call `**RUN SKILL:** `<name>``.
     Do NOT flag short procedural prose ("validate the email format",
-    "check the calendar for availability") — those are flow logic.
+    "check the calendar for availability") — those are flow logic. A familiar
+    output request or compact constraint ("write a haiku", "summarise in three
+    bullets") is also flow logic, not a new skill. Never invent a skill merely
+    to make ordinary model reasoning or writing executable.
     Skip if the step is purely orchestration (IF/ELSE/GOTO/RUN FLOW).
 
 Q1: Ambiguous references. Scan each step for vague or under-specified

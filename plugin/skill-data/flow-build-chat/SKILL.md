@@ -117,6 +117,8 @@ matter for pre-flight, in this order:
 
 For each declared requirement (`## What This Process Needs`) and each Setup expectation (`## Setup`), check the live state: providers (`flow.providers.list`), declared `manifest.bindings.credentials`, durable credential assignment and binding readiness, contacts directory (`flow.runtime.contacts.find` / `.primary`), skills (workspace + global), and any non-secret data file the flow declares (`*Path` in expected bindings). Existing ENV or credential-file consumers go through `heal-vault-migration` before compilation.
 
+Inventory external-ingress admission before asking the operator to choose sender, webhook, conversation, or source scope. Use the shape's read-only pre-flight surface to learn what the selected account currently admits, then present only choices that are possible under that policy or clearly identify the account-level change each wider choice would require. A business-scope question asked before this inventory is unresolved because the available choices are not yet known.
+
 **ALSO inventory operator routing if the flow notifies the operator.** If the
 FLOW.md (any step body, or `## On Flow Error`) contains "notify the operator",
 "warn the operator", "operator notification", or similar prose, AND/OR has

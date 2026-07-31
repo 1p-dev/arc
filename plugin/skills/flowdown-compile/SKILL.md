@@ -41,6 +41,8 @@ Call `flowdown_check_capabilities` once for declared tools and skills. Its resul
 
 Call `flowdown_check_readiness({phase:"prebuild", path, ingress:[...]})` for each channel or webhook input. Pass exact human and automated senders, account IDs, conversations, event types and source scopes. Do not stop at “provider active” and do not manually reproduce channel allowlist semantics.
 
+Run this admission inventory before asking the operator to choose ingress scope. For a newly authored flow, write the provisional source implied by the operator's requested outcome, then check it before presenting sender or webhook options. When the requested sender scope is broad or undecided, use `senderIds:["*"]` to inspect the existing adapter policy; this means every sender that policy admits, not unrestricted inbound access. Present true account-level widening as a separate operator action. Re-run readiness against the final scope after the operator decides.
+
 Resolve safe lookups with existing tools. Missing recipients, rosters, accounts, permissions and business choices require the operator. Execute the source's `## Setup` steps with them interactively and record every answer or completed action in `REVIEW.md` before dispatch. Use the operator-present chat for these questions; do not defer a known question to the job system.
 
 The readiness tool is read-only. With operator approval, use the owning setup surface to correct a denied sender, disconnected account or webhook registration, then re-run readiness. Never widen access silently.
