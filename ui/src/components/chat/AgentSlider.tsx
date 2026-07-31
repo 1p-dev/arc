@@ -7,6 +7,7 @@ import {
   type SessionGroupMemberRow,
 } from "@/monitors/hooks";
 import type { AgentEntry } from "@/monitors/agents";
+import { acpHarnessAgentLike } from "@/lib/acp-harness";
 import { getAgentAvatarUrl, handleAvatarError } from "@/lib/agentAvatar";
 import { avatarPopClass } from "@/lib/avatarPop";
 import {
@@ -22,6 +23,21 @@ const SLIDER_H = 72;
 /** Session key (colon-delimited) -> chat route path (slash-delimited). */
 function keyToPath(key: string): string {
   return `/chat/${key.replaceAll(":", "/")}`;
+}
+
+/**
+ * Count shown on a card's badge. Counts come from session_index.messageCount
+ * (the real-counts seam: external ACP turns now feed the catalog through the
+ * before_message_write guard in persistExternalTurnTranscript, so new turns
+ * produce real counts). ACP children indexed BEFORE that fix carry
+ * messageCount 0 despite holding a conversation -- show a deliberate stopgap
+ * of 1 for those rows so the chat is visibly there; the first counted turn
+ * replaces it with the real number.
+ */
+export function badgeCount(m: SessionGroupMemberRow): number | undefined {
+  if (typeof m.count === "number" && m.count > 0) return m.count;
+  if (m.key.includes(":acp:")) return 1;
+  return undefined;
 }
 
 /**
@@ -96,12 +112,12 @@ function SessionCard({
           <path d="M19 12H5M12 19l-7-7 7-7" />
         </svg>
       )}
-      {typeof m.count === "number" && m.count > 0 && (
+      {badgeCount(m) !== undefined && (
         <span
-          key={m.count}
+          key={badgeCount(m)}
           className="absolute -top-2 -right-2 min-w-[1.45rem] h-[1.45rem] px-1.5 rounded-full bg-primary text-[11px] font-semibold leading-[1.45rem] text-center text-primary-foreground shadow-[0_2px_6px_-1px_rgba(0,0,0,0.25)] animate-[sessionTreePop_0.35s_ease-out]"
         >
-          {m.count}
+          {badgeCount(m)}
         </span>
       )}
     </button>
@@ -150,6 +166,12 @@ export function AgentSlider({ sessionKey }: { sessionKey: string | null | undefi
   );
   const nameOf = useCallback(
     (m: SessionGroupMemberRow): string => {
+      // ACP coding-harness children carry the harness id ("claude"/"codex")
+      // as agentId with no embedded agent record behind it; show the product
+      // name from the static harness map instead of the raw id. Keyed on the
+      // session key, zero RPC.
+      const harness = acpHarnessAgentLike(m.key);
+      if (harness) return harness.name;
       const a = agentOf(m.agentId);
       return a.identity?.name || a.name || m.agentId;
     },
@@ -253,8 +275,8 @@ export function AgentSlider({ sessionKey }: { sessionKey: string | null | undefi
   // how many cards there are -- hidden mode still reflects the same "items"
   // number the badges would have shown.
   const totalCount =
-    (typeof parent?.count === "number" ? parent.count : 0) +
-    children.reduce((acc, c) => acc + (typeof c.count === "number" ? c.count : 0), 0);
+    (parent ? (badgeCount(parent) ?? 0) : 0) +
+    children.reduce((acc, c) => acc + (badgeCount(c) ?? 0), 0);
 
   if (hasCards && hidden) {
     // Collapsed: a compact pill with the cards' total item count. The bubble
