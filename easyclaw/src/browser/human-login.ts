@@ -628,7 +628,7 @@ async function notifyBrowserLoginControlRequest(params: {
     input: {
       kind: "system",
       type: "browser-control-request",
-      text: `The operator requested mouse and keyboard control of the visible managed browser profile "${params.profile}". Call oc_browser with action "start_login" for that same profile now. The existing preview will become interactive automatically. Do not automate browser input again until the operator hands it back.`,
+      text: `The operator requested mouse and keyboard control of the visible managed browser profile "${params.profile}". Call oc_browser with action "start_login" for that same profile now. Make only that tool call: do not call preview_url because the existing preview will become interactive automatically. Do not automate browser input again until the operator hands it back.`,
       data: {
         source: "browser-login",
         event: "control-request",

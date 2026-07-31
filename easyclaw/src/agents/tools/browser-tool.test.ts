@@ -331,6 +331,10 @@ describe("browser tool managed profiles", () => {
       'preview_url({ url: "<returned url>", mode: "wide", cacheBust: true })',
     );
     expect(description).toContain("before saying the browser is ready");
+    expect(description).toContain(
+      "when a browser-control-request asks you to upgrade an already-open View only preview",
+    );
+    expect(description).toContain("call only start_login and never call preview_url again");
     expect(description).toContain("completed downloads with exact sourcePath values");
   });
 
