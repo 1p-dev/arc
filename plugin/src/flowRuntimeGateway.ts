@@ -1440,15 +1440,15 @@ export async function runFlowPatchConfig(params: {
     }
   }
 
-  // Stage the proposed config. The currently accepted artifact keeps reading
-  // the old bindings while validation and smoke run, so a rejected patch can
-  // never change live behaviour.
+  // Stage the proposed config in the private candidate. The currently accepted
+  // artifact remains untouched, while acceptance and promotion seal the same
+  // bytes. A rejected patch therefore cannot change live behaviour.
   const stagedBuildArtifact = stageFlowBuildArtifact(priorArtifact, artifactCwd);
   let artifact = stagedBuildArtifact.artifact;
   const next = { ...current, ...set };
   const nextText = `${JSON.stringify(next, null, 2)}\n`;
-  const stagedBindingsPath = join(stagedBuildArtifact.stagingCwd, `.bindings.patch-${randomUUID()}.json`);
-  writeFileSync(stagedBindingsPath, nextText);
+  const stagedBindingsPath = join(stagedBuildArtifact.stagingCwd, "bindings.json");
+  writeTextFileAtomic(stagedBindingsPath, nextText);
 
   try {
     // Re-accept against the UNCHANGED artifact and staged bindings. The
@@ -1498,8 +1498,6 @@ export async function runFlowPatchConfig(params: {
 
     // Promote only after every gate passed. The old accepted directory is
     // never edited; this patch becomes a new immutable build snapshot.
-    writeTextFileAtomic(join(stagedBuildArtifact.stagingCwd, "bindings.json"), nextText);
-    rmSync(stagedBindingsPath, { force: true });
     assertFlowSourceHash(prior.flowPath, prior.sourceHash);
     artifact = stagedBuildArtifact.promote();
 
@@ -1552,7 +1550,6 @@ export async function runFlowPatchConfig(params: {
 
     return { patched: keys, bindingsPath: sourceBindingsPath, build, acceptance, triggers };
   } finally {
-    rmSync(stagedBindingsPath, { force: true });
     stagedBuildArtifact.discard();
   }
 }

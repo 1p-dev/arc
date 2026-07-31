@@ -751,13 +751,60 @@ describe("Flowdown acceptance project context", () => {
       })).rejects.toThrow(/injected smoke failure/i);
 
       expect(JSON.parse(stagedConfig)).toEqual({ mode: "new" });
-      expect(stagedPath).toMatch(/\.bindings\.patch-[a-f0-9-]+\.json$/i);
+      expect(nodePath.basename(stagedPath)).toBe("bindings.json");
       expect(nodeFs.existsSync(stagedPath)).toBe(false);
       expect(nodeFs.readFileSync(bindingsPath, "utf8")).toBe("{\n  \"mode\": \"old\"\n}\n");
       expect(nodeFs.readFileSync(reviewPath, "utf8")).toBe("# Existing review\n");
       expect(
         (getDb().prepare("SELECT count(*) AS count FROM flow_builds").get() as { count: number }).count,
       ).toBe(1);
+    } finally {
+      closeDb();
+      setDbPathForTests(null);
+      nodeFs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("promotes the same patched bindings snapshot that acceptance verified", async () => {
+    const root = nodeFs.mkdtempSync(nodePath.join(nodeOs.tmpdir(), "flow-patch-promote-"));
+    const flowDir = nodePath.join(root, "flows", "patch-promote");
+    const flowPath = nodePath.join(flowDir, "FLOW.md");
+    const bindingsPath = nodePath.join(flowDir, "bindings.json");
+    nodeFs.mkdirSync(flowDir, { recursive: true });
+    nodeFs.writeFileSync(flowPath, "# Flow: patch-promote\n\n## Steps\n\n### Start\n\nReturn.\n");
+    nodeFs.writeFileSync(nodePath.join(flowDir, "artifact.mjs"), "process.exit(0);\n");
+    nodeFs.writeFileSync(bindingsPath, "{\n  \"mode\": \"old\"\n}\n");
+    setDbPathForTests(nodePath.join(root, "test.db"));
+    mocks.getRun.mockReturnValue({
+      id: "validation-run",
+      status: "completed",
+      terminalReason: null,
+    });
+    mocks.listEvents.mockReturnValue([{
+      kind: "result_saved",
+      payload: { result: { ok: true } },
+    }]);
+
+    try {
+      createFlowBuild({
+        workspaceId: "workspace",
+        flowName: "patch-promote",
+        flowPath,
+        artifact: { command: process.execPath, args: ["artifact.mjs"], cwd: flowDir },
+        compileReport: { smokeRuns: [{ name: "patch", input: {} }] },
+        status: "built",
+      });
+
+      const result = await runFlowPatchConfig({
+        workspaceId: "workspace",
+        flowName: "patch-promote",
+        set: { mode: "new" },
+      });
+
+      expect(result.patched).toEqual(["mode"]);
+      expect(JSON.parse(nodeFs.readFileSync(result.bindingsPath, "utf8"))).toEqual({ mode: "new" });
+      expect(JSON.parse(nodeFs.readFileSync(nodePath.join(result.build.artifact.cwd!, "bindings.json"), "utf8")))
+        .toEqual({ mode: "new" });
     } finally {
       closeDb();
       setDbPathForTests(null);
