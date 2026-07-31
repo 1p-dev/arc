@@ -20,6 +20,14 @@ const TeammateToolSchema = Type.Object({
         "Exact existing target for action=send, or an optional new canonical key to create for action=start. For an incoming team-chat reply, use its typed fromSessionKey.",
     }),
   ),
+  label: Type.Optional(
+    Type.String({
+      minLength: 1,
+      maxLength: 512,
+      description:
+        "Target an existing session by its unique label for action=send (e.g. an ACP coding-harness session spawned with a label) when the exact sessionKey is not at hand.",
+    }),
+  ),
   message: Type.String({
     minLength: 1,
     description:
@@ -40,7 +48,7 @@ export function createTeammateTool(options?: AgentChatRuntimeOptions): AnyAgentT
     label: "Teammate",
     name: "teammate",
     description:
-      "Send a message to another agent session. Use action=start with agentId to create a new chat, or action=send with the exact sessionKey from authoritative incoming team-chat metadata or an earlier tool result. Delivery is durable: an active target is interrupted or steered and an idle target starts a turn. The gateway attaches the sender's return route outside the message body, so never copy a callback or return sessionKey into action=start message text. The returned replyId and optional replyTo are cosmetic correlation only.",
+      "Send a message to another agent session. Use action=start with agentId to create a new chat, or action=send with the exact sessionKey from authoritative incoming team-chat metadata or an earlier tool result (or its unique label, e.g. for an ACP coding-harness session). Delivery is durable: an active target is interrupted or steered and an idle target starts a turn; an ACP harness target runs the message as a prompt turn and its final answer is relayed back to this session. The gateway attaches the sender's return route outside the message body, so never copy a callback or return sessionKey into action=start message text. The returned replyId and optional replyTo are cosmetic correlation only.",
     parameters: TeammateToolSchema,
     execute: async (toolCallId, args, _signal, onUpdate) => {
       const input = args as Record<string, unknown>;
@@ -49,9 +57,14 @@ export function createTeammateTool(options?: AgentChatRuntimeOptions): AnyAgentT
         if (typeof input.agentId !== "string" || !input.agentId.trim()) {
           return jsonResult({ status: "error", error: "agentId is required for start." });
         }
+        if (input.label !== undefined) {
+          return jsonResult({ status: "error", error: "start does not accept label." });
+        }
       } else if (action === "send") {
-        if (typeof input.sessionKey !== "string" || !input.sessionKey.trim()) {
-          return jsonResult({ status: "error", error: "sessionKey is required for send." });
+        const hasSessionKey = typeof input.sessionKey === "string" && input.sessionKey.trim();
+        const hasLabel = typeof input.label === "string" && input.label.trim();
+        if (!hasSessionKey && !hasLabel) {
+          return jsonResult({ status: "error", error: "sessionKey or label is required for send." });
         }
         if (input.agentId !== undefined) {
           return jsonResult({ status: "error", error: "send does not accept agentId." });

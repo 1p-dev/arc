@@ -38,7 +38,7 @@ describe("teammate tool", () => {
     expect(schema.properties?.message?.description).not.toContain("acknowledgement");
   });
 
-  it("requires agentId for start and an exact sessionKey for send", async () => {
+  it("requires agentId for start and a sessionKey or label for send", async () => {
     const tool = createTeammateTool({ agentSessionKey: "agent:main:main", config });
 
     await expect(
@@ -47,9 +47,19 @@ describe("teammate tool", () => {
       details: { status: "error", error: "agentId is required for start." },
     });
     await expect(
+      tool.execute("start-2", {
+        action: "start",
+        agentId: "researcher",
+        label: "some-label",
+        message: "Hello",
+      }),
+    ).resolves.toMatchObject({
+      details: { status: "error", error: "start does not accept label." },
+    });
+    await expect(
       tool.execute("send-1", { action: "send", message: "Hello" }),
     ).resolves.toMatchObject({
-      details: { status: "error", error: "sessionKey is required for send." },
+      details: { status: "error", error: "sessionKey or label is required for send." },
     });
     await expect(
       tool.execute("send-2", {
@@ -61,5 +71,15 @@ describe("teammate tool", () => {
     ).resolves.toMatchObject({
       details: { status: "error", error: "send does not accept agentId." },
     });
+  });
+
+  it("advertises label targeting for send", () => {
+    const tool = createTeammateTool({ agentSessionKey: "agent:main:main", config });
+    const schema = tool.parameters as {
+      properties?: { label?: { description?: string } };
+    };
+    expect(schema.properties).toHaveProperty("label");
+    expect(schema.properties?.label?.description).toContain("label");
+    expect(tool.description).toContain("label");
   });
 });

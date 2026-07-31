@@ -16,6 +16,22 @@ import {
 
 export type SessionsResolveResult = { ok: true; key: string } | { ok: false; error: ErrorShape };
 
+type SessionsResolveStore = Parameters<typeof listSessionsFromStore>[0]["store"];
+
+/** Exact-equality candidates for a sessionId lookup (entry sessionId or key). */
+export function filterStoreBySessionId(
+  store: SessionsResolveStore,
+  sessionId: string,
+): SessionsResolveStore {
+  const candidates: SessionsResolveStore = {};
+  for (const [key, entry] of Object.entries(store)) {
+    if (key === sessionId || entry?.sessionId === sessionId) {
+      candidates[key] = entry;
+    }
+  }
+  return candidates;
+}
+
 export async function resolveSessionKeyFromResolveParams(params: {
   cfg: OpenClawConfig;
   p: SessionsResolveParams;
@@ -69,16 +85,23 @@ export async function resolveSessionKeyFromResolveParams(params: {
 
   if (hasSessionId) {
     const { storePath, store } = loadCombinedSessionStoreForGateway(cfg);
+    // Pre-filter to exact sessionId/key matches BEFORE the listing enriches
+    // rows. The generic `search` path builds a full gateway row (transcript
+    // stats and friends) for EVERY store entry and then substring-matches --
+    // observed at 12.7s for ~4.5k sessions on a live instance, which blows the
+    // callers' 10s gateway timeout. The final result set here was always the
+    // exact-equality subset, so filtering first is behavior-identical and
+    // leaves the enrichment to run on at most a handful of rows.
+    const candidates = filterStoreBySessionId(store, sessionId);
     const list = listSessionsFromStore({
       cfg,
       storePath,
-      store,
+      store: candidates,
       opts: {
         includeGlobal: p.includeGlobal === true,
         includeUnknown: p.includeUnknown === true,
         spawnedBy: p.spawnedBy,
         agentId: p.agentId,
-        search: sessionId,
         limit: 8,
       },
     });
