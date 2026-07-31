@@ -4,6 +4,7 @@ import chokidar, { type FSWatcher } from "chokidar";
 import type { OpenClawConfig } from "../../config/config.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { CONFIG_DIR, resolveUserPath } from "../../utils.js";
+import { bumpSkillsInvalidationEpoch } from "./invalidation-epoch.js";
 import { resolvePluginSkillDirs } from "./plugin-skills.js";
 
 type SkillsChangeEvent = {
@@ -107,6 +108,8 @@ export function bumpSkillsSnapshotVersion(params?: {
   reason?: SkillsChangeEvent["reason"];
   changedPath?: string;
 }): number {
+  // Shared skill-source caches (workspace.ts) key on this epoch.
+  bumpSkillsInvalidationEpoch();
   const reason = params?.reason ?? "manual";
   const changedPath = params?.changedPath;
   if (params?.workspaceDir) {

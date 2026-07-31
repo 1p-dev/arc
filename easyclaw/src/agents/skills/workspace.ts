@@ -20,6 +20,7 @@ import {
   resolveOpenClawMetadata,
   resolveSkillInvocationPolicy,
 } from "./frontmatter.js";
+import { getSkillsInvalidationEpoch } from "./invalidation-epoch.js";
 import { resolvePluginSkillDirs } from "./plugin-skills.js";
 import { serializeByKey } from "./serialize.js";
 import type {
@@ -33,6 +34,78 @@ import type {
 const fsp = fs.promises;
 const skillsLogger = createSubsystemLogger("skills");
 const skillCommandDebugOnce = new Set<string>();
+
+// ---------------------------------------------------------------------------
+// Shared skill-source caches (#234)
+// ---------------------------------------------------------------------------
+// The per-workspace snapshot build walks and parses the same workspace-
+// independent skill sources (bundled ~234 skills, managed, personal, extra +
+// plugin dirs) once per agent. Channel native-command registration builds a
+// snapshot for EVERY agent back-to-back, so on a 23-agent tenant that was
+// ~22 x ~430ms of identical synchronous fs walking + SKILL.md parsing -- a
+// 10.8s event-loop block just after ready (measured live on 0.3.122).
+//
+// Two memo layers, both safe to share because nothing mutates the cached
+// objects (audited: consumers only read Skill/frontmatter/metadata fields):
+//  - sharedSkillListCache: the per-directory Skill list, keyed dir+source and
+//    validated against the skills invalidation epoch (bumped by refresh.ts on
+//    every watcher/manual snapshot bump -- each workspace's watcher also
+//    covers the shared dirs) plus the effective load limits. Only sources
+//    marked `shareable` use it; workspace-local dirs stay uncached.
+//  - skillEntryPartsCache: the per-file frontmatter parse (frontmatter,
+//    metadata, invocation), validated by mtime+size so an edit is picked up
+//    on the very next build even before a watcher bump lands.
+type SharedSkillListCacheEntry = { epoch: number; limitsKey: string; skills: Skill[] };
+const sharedSkillListCache = new Map<string, SharedSkillListCacheEntry>();
+const SHARED_SKILL_LIST_CACHE_CAP = 512;
+
+type SkillEntryParts = {
+  frontmatter: ParsedSkillFrontmatter;
+  metadata: SkillEntry["metadata"];
+  invocation: SkillEntry["invocation"];
+};
+type SkillEntryPartsCacheEntry = SkillEntryParts & { mtimeMs: number; size: number };
+const skillEntryPartsCache = new Map<string, SkillEntryPartsCacheEntry>();
+const SKILL_ENTRY_PARTS_CACHE_CAP = 8192;
+
+export function clearWorkspaceSkillCachesForTest(): void {
+  sharedSkillListCache.clear();
+  skillEntryPartsCache.clear();
+}
+
+function resolveSkillEntryParts(filePath: string): SkillEntryParts {
+  let stat: fs.Stats | null = null;
+  try {
+    stat = fs.statSync(filePath);
+  } catch {
+    // Missing/unreadable file: fall through to the uncached parse attempt,
+    // which yields the same empty frontmatter the old inline code produced.
+  }
+  if (stat) {
+    const cached = skillEntryPartsCache.get(filePath);
+    if (cached && cached.mtimeMs === stat.mtimeMs && cached.size === stat.size) {
+      return { frontmatter: cached.frontmatter, metadata: cached.metadata, invocation: cached.invocation };
+    }
+  }
+  let frontmatter: ParsedSkillFrontmatter = {};
+  try {
+    frontmatter = parseFrontmatter(fs.readFileSync(filePath, "utf-8"));
+  } catch {
+    // ignore malformed skills
+  }
+  const parts: SkillEntryParts = {
+    frontmatter,
+    metadata: resolveOpenClawMetadata(frontmatter),
+    invocation: resolveSkillInvocationPolicy(frontmatter),
+  };
+  if (stat) {
+    if (skillEntryPartsCache.size >= SKILL_ENTRY_PARTS_CACHE_CAP) {
+      skillEntryPartsCache.clear();
+    }
+    skillEntryPartsCache.set(filePath, { ...parts, mtimeMs: stat.mtimeMs, size: stat.size });
+  }
+  return parts;
+}
 
 /**
  * Replace the user's home directory prefix with `~` in skill file paths
@@ -300,8 +373,9 @@ function loadSkillEntries(
   },
 ): SkillEntry[] {
   const limits = resolveSkillsLimits(opts?.config);
+  const limitsKey = JSON.stringify(limits);
 
-  const loadSkills = (params: { dir: string; source: string }): Skill[] => {
+  const loadSkillsUncached = (params: { dir: string; source: string }): Skill[] => {
     const rootDir = path.resolve(params.dir);
     const rootRealPath = tryRealpath(rootDir) ?? rootDir;
     const resolved = resolveNestedSkillsRoot(params.dir, {
@@ -444,6 +518,31 @@ function loadSkillEntries(
     return loadedSkills;
   };
 
+  // `shareable` marks sources whose content is workspace-independent AND whose
+  // dirs the skills watchers cover (or that are immutable at runtime, like the
+  // bundled dir baked into the image) -- those go through the epoch-validated
+  // shared cache. Workspace-local sources always load fresh: they are cheap
+  // (usually empty) and the Easy-project dir is not on the watch list.
+  const loadSkills = (params: { dir: string; source: string; shareable?: boolean }): Skill[] => {
+    if (!params.shareable) {
+      return loadSkillsUncached(params);
+    }
+    const key = `${path.resolve(params.dir)}::${params.source}`;
+    const epoch = getSkillsInvalidationEpoch();
+    const cached = sharedSkillListCache.get(key);
+    if (cached && cached.epoch === epoch && cached.limitsKey === limitsKey) {
+      // Callers only iterate/merge these arrays and never mutate the Skill
+      // objects (audited); handing out the shared instances is safe.
+      return cached.skills;
+    }
+    const skills = loadSkillsUncached(params);
+    if (sharedSkillListCache.size >= SHARED_SKILL_LIST_CACHE_CAP) {
+      sharedSkillListCache.clear();
+    }
+    sharedSkillListCache.set(key, { epoch, limitsKey, skills });
+    return skills;
+  };
+
   const managedSkillsDir = opts?.managedSkillsDir ?? path.join(CONFIG_DIR, "skills");
   const workspaceSkillsDir = path.resolve(workspaceDir, "skills");
   const bundledSkillsDir = opts?.bundledSkillsDir ?? resolveBundledSkillsDir();
@@ -461,6 +560,7 @@ function loadSkillEntries(
     ? loadSkills({
         dir: bundledSkillsDir,
         source: "openclaw-bundled",
+        shareable: true,
       })
     : [];
   const extraSkills = mergedExtraDirs.flatMap((dir) => {
@@ -468,16 +568,19 @@ function loadSkillEntries(
     return loadSkills({
       dir: resolved,
       source: "openclaw-extra",
+      shareable: true,
     });
   });
   const managedSkills = loadSkills({
     dir: managedSkillsDir,
     source: "openclaw-managed",
+    shareable: true,
   });
   const personalAgentsSkillsDir = path.resolve(os.homedir(), ".agents", "skills");
   const personalAgentsSkills = loadSkills({
     dir: personalAgentsSkillsDir,
     source: "agents-skills-personal",
+    shareable: true,
   });
   const projectAgentsSkillsDir = path.resolve(workspaceDir, ".agents", "skills");
   const projectAgentsSkills = loadSkills({
@@ -518,18 +621,14 @@ function loadSkillEntries(
   }
 
   const skillEntries: SkillEntry[] = Array.from(merged.values()).map((skill) => {
-    let frontmatter: ParsedSkillFrontmatter = {};
-    try {
-      const raw = fs.readFileSync(skill.filePath, "utf-8");
-      frontmatter = parseFrontmatter(raw);
-    } catch {
-      // ignore malformed skills
-    }
+    // mtime+size-validated memo: this used to re-read and re-parse every
+    // merged SKILL.md on every snapshot build (~270 files per agent).
+    const parts = resolveSkillEntryParts(skill.filePath);
     return {
       skill,
-      frontmatter,
-      metadata: resolveOpenClawMetadata(frontmatter),
-      invocation: resolveSkillInvocationPolicy(frontmatter),
+      frontmatter: parts.frontmatter,
+      metadata: parts.metadata,
+      invocation: parts.invocation,
     };
   });
   return skillEntries;
