@@ -57,7 +57,7 @@ If the user replies **done** instead:
 - During a human login session, read-only inspection remains available. If an interaction is blocked, wait for hand-back or call `finish_login` after the person confirms they are done. Never start a second browser process against the same profile directory.
 - If the user clicked **Hand back**, do not wait for a separate chat reply. The typed system update is the confirmation and instruction to continue.
 - If a `browser-control-request` system update arrives, call `start_login` for its named profile. This upgrades the existing observer in place; opening another preview creates needless confusion.
-- If the gateway restarts during login, the link ends. Start a fresh handoff; the browser's last cleanly written cookies remain in the managed profile.
+- After a gateway or Easy restart, restart the whole managed browser process for the same profile before reopening observation or control: call `stop`, then `observe` or `start_login`, and open the newly returned cache-busted preview. Reusing a surviving Chromium or noVNC process can leave the preview unable to reconnect. The profile's cleanly written cookies and site state remain persistent.
 
 ## Network shape
 
