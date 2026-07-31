@@ -154,6 +154,72 @@ export function touchWorkerSession(workerSessionKey: string | undefined, status?
   });
 }
 
+/**
+ * Restore an ended worker ledger row when the same session is genuinely back
+ * on its still-active claim. A normal automatic continuation may emit
+ * `subagent_ended` before the next turn starts, so chat activity alone is not
+ * enough to keep this durable ledger current.
+ *
+ * `allowFailed` is reserved for an explicit task retry followed by a fresh
+ * self-claim. Ordinary run starts may only restore `stale_unknown`; they must
+ * never revive a worker that deliberately failed or was cancelled.
+ */
+export function resumeWorkerSessionForActiveClaim(input: {
+  workerSessionKey?: string;
+  allowFailed?: boolean;
+}): WorkerRun | null {
+  if (!input.workerSessionKey) return null;
+  const existing = getWorkerRunBySession(input.workerSessionKey);
+  if (!existing) return null;
+  const resumable = existing.status === "stale_unknown"
+    || (input.allowFailed === true && existing.status === "failed");
+  if (!resumable) return existing;
+
+  const lane = getDb().prepare(
+    `SELECT j.status AS jobStatus,
+            r.status AS runStatus,
+            t.status AS taskStatus,
+            t.assignedTo AS assignedTo,
+            t.sessionKey AS taskSessionKey
+       FROM jobs j
+       JOIN runs r ON r.jobId = j.id AND r.id = ?
+       JOIN tasks t ON t.jobId = j.id AND t.runId = r.id AND t.id = ?
+      WHERE j.id = ?`,
+  ).get(...sqlParams(existing.runId, existing.taskId, existing.jobId)) as {
+    jobStatus: string;
+    runStatus: string;
+    taskStatus: string;
+    assignedTo?: string;
+    taskSessionKey?: string;
+  } | undefined;
+  if (
+    !lane
+    || lane.jobStatus !== "active"
+    || lane.runStatus !== "active"
+    || lane.taskStatus !== "claimed"
+    || lane.assignedTo !== existing.agentId
+    || (Boolean(lane.taskSessionKey) && lane.taskSessionKey !== input.workerSessionKey)
+  ) {
+    return existing;
+  }
+
+  const now = new Date().toISOString();
+  const result = getDb().prepare(
+    `UPDATE job_worker_runs
+        SET status = 'running',
+            endedAt = NULL,
+            error = NULL,
+            lastSeenAt = ?
+      WHERE workerSessionKey = ?
+        AND status IN (${input.allowFailed === true ? "'stale_unknown', 'failed'" : "'stale_unknown'"})`,
+  ).run(...sqlParams(now, input.workerSessionKey));
+  const updated = getWorkerRunBySession(input.workerSessionKey);
+  if (Number(result.changes) === 1 && updated) {
+    emitJobUpdated(updated.jobId, { field: "workers", action: "resumed" });
+  }
+  return updated;
+}
+
 export function markWorkerTerminal(input: {
   workerSessionKey?: string;
   status: Extract<WorkerRunStatus, "done" | "failed" | "cancelled" | "stale_unknown">;

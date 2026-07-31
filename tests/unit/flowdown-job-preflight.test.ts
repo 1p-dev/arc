@@ -58,12 +58,19 @@ import {
   JobRequestInputInput,
 } from "../../plugin/src/tools/job-operator-input.js";
 import { createTaskLogTool } from "../../plugin/src/tools/task-log.js";
+import { createTaskClaimTool } from "../../plugin/src/tools/task-claim.js";
+import { createTaskRetryTool } from "../../plugin/src/tools/task-retry.js";
 import { createTaskSpawnWorkerTool } from "../../plugin/src/tools/task-spawn-worker.js";
 import {
   createWorkspaceEditFileTool,
   createWorkspaceWriteFileTool,
 } from "../../plugin/src/tools/workspace-files.js";
-import { recordWorkerSpawn } from "../../plugin/src/worker-ledger.js";
+import {
+  getWorkerRunBySession,
+  markWorkerTerminal,
+  recordWorkerSpawn,
+  resumeWorkerSessionForActiveClaim,
+} from "../../plugin/src/worker-ledger.js";
 import type {
   FlowdownCompileWorkflowRequest,
   FlowdownJobDispatchPermit,
@@ -2166,6 +2173,73 @@ ON TIMEOUT: after one minute, STOP.
     getDb().prepare("UPDATE jobs SET status = 'completed' WHERE id = ?").run(running.jobId);
     await expectInactive("completed-job");
     expect(runBuild).not.toHaveBeenCalled();
+  });
+
+  it("restores the same compiler ledger after an automatic continuation or explicit retry", async () => {
+    const fixture = createSignedFlow({
+      source: "# Flow: preflight-example\n\n## Trigger\n\nManual run.\n\n## Steps\n\n### Process\n\nProcess the input.\n",
+    });
+    const running = await createRunningFlowdownJob(fixture.workflow, "resumed-compiler-lane");
+    const taskId = "12000000-0000-4000-8000-000000000001";
+    await addFlowdownTask({
+      jobId: running.jobId,
+      runId: running.runId,
+      id: taskId,
+      title: "Compile resumed flow",
+    });
+    const spawn = resultJson(await createTaskSpawnWorkerTool(
+      "coordinator",
+      running.coordinatorSessionKey,
+      vi.fn(async (params: { sessionKey?: string }) => ({
+        runId: "resumed-compiler-worker",
+        childSessionKey: params.sessionKey!,
+      })),
+    ).execute("spawn-resumed-compiler", {
+      jobId: running.jobId,
+      taskId,
+      agentId: "flowdown-compiler",
+      brief: "Compile the flow.",
+      taskType: "coding",
+    }));
+    const workerSessionKey = spawn.workerSessionKey as string;
+
+    markWorkerTerminal({ workerSessionKey, status: "stale_unknown" });
+    expect(resumeWorkerSessionForActiveClaim({ workerSessionKey })).toMatchObject({
+      status: "running",
+      endedAt: undefined,
+      error: undefined,
+    });
+
+    markWorkerTerminal({ workerSessionKey, status: "failed", error: "build turn ended" });
+    expect(resumeWorkerSessionForActiveClaim({ workerSessionKey })).toMatchObject({
+      status: "failed",
+    });
+    await updateTaskFields(running.jobId, taskId, {
+      status: "failed",
+      completedAt: new Date().toISOString(),
+      result: "build turn ended",
+    });
+    expect(resultJson(await createTaskRetryTool(
+      "coordinator",
+      running.coordinatorSessionKey,
+    ).execute("retry-resumed-compiler", {
+      jobId: running.jobId,
+      taskId,
+      reason: "Resume the same compiler session.",
+    }))).toMatchObject({ retried: true, newStatus: "pending" });
+    expect(resultJson(await createTaskClaimTool(
+      "flowdown-compiler",
+      workerSessionKey,
+    ).execute("reclaim-resumed-compiler", {
+      jobId: running.jobId,
+      taskId,
+      agentId: "flowdown-compiler",
+    }))).toMatchObject({ task: { status: "claimed", sessionKey: workerSessionKey } });
+    expect(getWorkerRunBySession(workerSessionKey)).toMatchObject({
+      status: "running",
+      endedAt: undefined,
+      error: undefined,
+    });
   });
 
   it("enforces planner completion, compact context, build caller and one compiler for a complex flow", async () => {

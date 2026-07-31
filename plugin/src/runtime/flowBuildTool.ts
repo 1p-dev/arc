@@ -213,7 +213,7 @@ async function verifyFlowdownBuildSeal(input: {
   ) {
     return err(
       "flowdown_build_caller_inactive",
-      "The sealed Flowdown compiler job, run, task or worker session is no longer active. No build row or trigger change was written; dispatch a fresh compiler stage from the coordinator.",
+      "The sealed Flowdown compiler job, run, task or worker session is no longer active. No build row or trigger change was written; the coordinator must retry and resume this job's existing compiler task and session.",
     );
   }
   if (input.params.status !== "failed") {

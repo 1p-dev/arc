@@ -7,6 +7,7 @@ import { validateJobAgentMembership } from "../job-project-scope.js";
 import { getTaggedLogger } from "../log.js";
 import { governorCheck } from "../resource-governor.js";
 import type { Job } from "../types.js";
+import { resumeWorkerSessionForActiveClaim } from "../worker-ledger.js";
 
 const log = getTaggedLogger("task-claim");
 
@@ -250,6 +251,12 @@ export async function claimTaskInternal(input: {
   // Return the freshly persisted row (status=claimed, sessionKey stamped),
   // not the pre-claim in-memory snapshot.
   const claimedTask = (await getTask(taskId, jobId)) ?? task;
+  if (!delegated && claimSessionKey) {
+    resumeWorkerSessionForActiveClaim({
+      workerSessionKey: claimSessionKey,
+      allowFailed: true,
+    });
+  }
   return { ok: true, task: claimedTask, plan, delegated };
 }
 

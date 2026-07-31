@@ -1,10 +1,23 @@
 import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
 
-import { markWorkerEndedFromHook, pruneOldTerminalWorkerRuns, reapStaleWorkerRuns } from "../worker-ledger.js";
+import {
+  markWorkerEndedFromHook,
+  pruneOldTerminalWorkerRuns,
+  reapStaleWorkerRuns,
+  resumeWorkerSessionForActiveClaim,
+} from "../worker-ledger.js";
 
 const PRUNED = Symbol.for("easy.workerLedger.pruned");
 
 export function installWorkerLedgerHooks(api: OpenClawPluginApi): void {
+  api.on("before_model_resolve", (_event, ctx) => {
+    try {
+      resumeWorkerSessionForActiveClaim({ workerSessionKey: ctx.sessionKey });
+    } catch (err) {
+      api.logger.warn(`worker-ledger: worker resume update failed: ${(err as Error)?.message ?? err}`);
+    }
+  });
+
   api.on("subagent_ended", (event: any) => {
     try {
       markWorkerEndedFromHook(event);
