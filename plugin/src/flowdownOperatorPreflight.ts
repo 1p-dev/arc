@@ -52,25 +52,6 @@ export function classifyFlowdownCompileComplexity(
     signals.push("independently_failing_branches");
   }
 
-  const providerKeys = new Set<string>();
-  for (const requirement of flow.requires) {
-    const kind = requirement.kind.toLowerCase();
-    if (kind === "channel" || kind === "provider") {
-      providerKeys.add(`${kind}:${requirement.name.toLowerCase()}`);
-    }
-  }
-  for (const trigger of flow.triggers) {
-    const raw = trigger.raw;
-    const filter = plainObjectForComplexity(raw.filter);
-    const channel = stringForComplexity(raw.channel) ?? stringForComplexity(filter.channel);
-    const providerId = stringForComplexity(raw.providerId) ?? stringForComplexity(filter.providerId);
-    if (channel) providerKeys.add(`channel:${channel.toLowerCase()}`);
-    if (providerId) providerKeys.add(`provider:${providerId.toLowerCase()}`);
-  }
-  if (providerKeys.size > 1 || /\bcross-provider\b/iu.test(source)) {
-    signals.push("multiple_or_cross_provider");
-  }
-
   if (/\bpersistent webhook\b|\bwebhook\b.{0,40}\b(register|revoke|rotate|lifecycle|ownership)\b/iu.test(source)) {
     signals.push("persistent_webhook_lifecycle");
   }
@@ -97,16 +78,6 @@ export function classifyFlowdownCompileComplexity(
     reason: uniqueSignals[0] ?? null,
     signals: uniqueSignals,
   };
-}
-
-function plainObjectForComplexity(value: unknown): Record<string, unknown> {
-  return value && typeof value === "object" && !Array.isArray(value)
-    ? value as Record<string, unknown>
-    : {};
-}
-
-function stringForComplexity(value: unknown): string | undefined {
-  return typeof value === "string" && value.trim() ? value.trim() : undefined;
 }
 
 export interface FlowdownOperatorPreflight {

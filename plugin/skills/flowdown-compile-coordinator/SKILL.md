@@ -68,6 +68,8 @@ Record the server-classified mode and the first failed simple condition in the j
 
 Use `task_spawn_worker`; it links and starts the worker atomically. The brief carries paths and compact typed evidence, never copied skill bodies or raw provider records.
 
+Every planner and compiler brief must copy the stored capability report's exact runtime root, catalogue path and recommended reference path. A reference name without its path is not enough. Never dispatch a worker that would need to rediscover a known path; if the stored path is missing, return `preflight_incomplete`.
+
 ### Simple path: one coding worker
 
 Create one compile task and spawn:
@@ -92,7 +94,7 @@ Create a plan task and spawn:
 task_spawn_worker({jobId, taskId, agentId:"flowdown-compiler", taskType:"research", brief, label})
 ```
 
-The planner brief names the single `<basePath>/plan.md`, source path, readiness report summary, resolved dependencies and catalogue path. It tells the worker to load `job-worker`, then `flowdown-compile-plan`, write the compact context and call `task_complete`. It forbids build, trigger and external mutation tools.
+The planner brief names the single `<basePath>/plan.md`, source path, readiness report summary, resolved dependencies, runtime catalogue path and exact recommended reference path. It tells the worker to load `job-worker`, then `flowdown-compile-plan`, write the compact context and call `task_complete`. It forbids build, trigger and external mutation tools.
 
 After the planner completes, read `plan.md` once and require:
 
@@ -128,7 +130,7 @@ Then call:
 
 The server verifies that the job and run are active, the caller is that run's coordinator, and the referenced `task_log` activity belongs to the same coordinator session and a task in the current run after the sealed pre-flight. A worker reports its discovery to the coordinator; it does not open the callback itself. Missing, stale or cross-lane evidence is rejected without parking the job. Ask once with the exact new choice, then resume the same run. Do not restart planning from scratch.
 
-When the plan gate passes, create the compile task and spawn the same coding worker call as the simple path with `mode: complex`. Its brief tells it to read the existing plan before loading `flowdown-compiler-node`.
+When the plan gate passes, create the compile task and spawn the same coding worker call as the simple path with `mode: complex`. Its brief tells it to read the existing plan before loading `flowdown-compiler-node`, and repeats the exact runtime catalogue and recommended reference paths from the stored snapshot. Do not assume the plan preserved those paths.
 
 ## 5. Handle worker progress
 

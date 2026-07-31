@@ -34,6 +34,8 @@ Read, in order:
 
 The brief must state that operator pre-flight is complete for the current source hash. Never infer a recipient, roster, account, permission or irreversible business choice. If a foreseeable gap remains, return `preflight_incomplete`; do not turn routine build-chat setup into `job_request_input`. Reserve `blocked_on_operator` for a genuinely new decision that only emerged during technical investigation.
 
+The job snapshot already verifies the canonical `REVIEW.md` body hash. Use that typed verification as truth. Never compare it with a raw whole-file SHA-256 or a home-grown attempt to remove the generated pre-flight block; those values deliberately describe different content and create a false discrepancy.
+
 ## Load discipline
 
 Start by listing only decisions that materially change architecture, safety, dependencies or acceptance. The sealed source, review, readiness report and recommended reference should normally resolve them without another search.

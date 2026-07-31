@@ -439,6 +439,33 @@ ON ERROR send the required fallback report.
     });
   });
 
+  it("keeps a linear cross-channel delivery in one compiler context", () => {
+    const flow = parseFlow(`# Flow: telegram-email-note
+
+## Trigger
+
+A Telegram message arrives from the operator.
+
+## Requires
+
+- \`channel:telegram\` — receives the note
+- \`channel:email\` — sends the note
+
+## Steps
+
+### Deliver
+
+If the message contains a note, send it by email.
+`, "FLOW.md");
+
+    expect(classifyFlowdownCompileComplexity(flow)).toEqual({
+      version: 1,
+      mode: "simple",
+      reason: null,
+      signals: [],
+    });
+  });
+
   it("uses a planner when irreversible effects need explicit ordering", () => {
     const flow = parseFlow(`# Flow: ordered-effects
 
