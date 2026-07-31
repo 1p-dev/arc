@@ -8,8 +8,10 @@ import { makeModelFallbackCfg } from "./test-helpers/model-fallback-config-fixtu
 // Mock auth-profiles module — must be before importing model-fallback
 vi.mock("./auth-profiles.js", () => ({
   ensureAuthProfileStore: vi.fn(),
+  formatUsageCooldownMessage: vi.fn(() => null),
   getSoonestCooldownExpiry: vi.fn(),
   isProfileInCooldown: vi.fn(),
+  listActiveUsageCooldowns: vi.fn(() => []),
   resolveProfilesUnavailableReason: vi.fn(),
   resolveAuthProfileOrder: vi.fn(),
 }));

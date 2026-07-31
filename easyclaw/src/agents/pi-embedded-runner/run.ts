@@ -25,8 +25,11 @@ import { hasConfiguredModelFallbacks } from "../agent-scope.js";
 import {
   type AccountPreferenceSource,
   type AccountSelection,
+  formatUsageCooldownMessage,
   isProfileInCooldown,
+  isProfileInUsageCooldown,
   type AuthProfileFailureReason,
+  listActiveUsageCooldowns,
   markAuthProfileFailure,
   markAuthProfileGood,
   markAuthProfileUsed,
@@ -90,6 +93,7 @@ import {
   pickFallbackThinkingLevel,
   type FailoverReason,
 } from "../pi-embedded-helpers.js";
+import { providerDisplayName } from "../providers/provider-issue.js";
 import { ensureRuntimePluginsLoaded } from "../runtime-plugins.js";
 import { derivePromptTokens, normalizeUsage, type UsageLike } from "../usage.js";
 import { redactRunIdentifier, resolveRunWorkspaceDir } from "../workspace-run.js";
@@ -797,7 +801,31 @@ export async function runEmbeddedPiAgent(
         message?: string;
         error?: unknown;
       }): never => {
-        const fallbackMessage = `No available auth profile for ${provider} (all in cooldown or unavailable).`;
+        // Name WHO is usage-limited and WHEN it resets instead of an opaque
+        // "no available auth profile": with a single subscription account in a
+        // 5h/weekly window this line IS the user-facing explanation.
+        const fallbackMessage = (() => {
+          const generic = `No available auth profile for ${provider} (all in cooldown or unavailable).`;
+          if (!params.allInCooldown) {
+            return generic;
+          }
+          const candidateIds = profileCandidates.filter(
+            (id): id is string => typeof id === "string" && id.length > 0,
+          );
+          const usageMessage = formatUsageCooldownMessage({
+            providerLabel: providerDisplayName(provider),
+            cooldowns: listActiveUsageCooldowns(authStore, candidateIds),
+          });
+          if (!usageMessage) {
+            return generic;
+          }
+          // Every account usage-limited -> the sentence stands alone; a mix of
+          // usage and transient cooldowns keeps the generic lead-in as context.
+          const allUsageCooled = candidateIds.every((id) =>
+            isProfileInUsageCooldown(authStore, id),
+          );
+          return allUsageCooled ? usageMessage : `${generic} ${usageMessage}`;
+        })();
         const message =
           params.message?.trim() ||
           (params.error ? describeUnknownError(params.error).trim() : "") ||
@@ -1015,7 +1043,15 @@ export async function runEmbeddedPiAgent(
         isIsolatedAuthProfileProbe ||
         (params.allowTransientCooldownProbe === true &&
           allCandidatesCooled &&
-          shouldAllowCooldownProbeForReason(unavailableReason));
+          shouldAllowCooldownProbeForReason(unavailableReason) &&
+          // A deliberate usage cooldown is never probed away (the promise the
+          // comment above makes): when EVERY candidate sits inside
+          // `usageCooldownUntil`, a probe is a guaranteed re-limit -- skip it so
+          // the run fails over to the next provider immediately. Recovery from a
+          // stale usage cooldown is the usage.status reconciler's job, not a
+          // burned in-run attempt. Mixed transient/usage cooldowns keep the
+          // probe (the transient account may have recovered).
+          !profileCandidates.every((id) => isProfileInUsageCooldown(authStore, id)));
 
       // Surface a one-line notice when a USER pin is passed over because it is
       // cooled (or rotated off mid-run) and a healthy sibling is used instead.

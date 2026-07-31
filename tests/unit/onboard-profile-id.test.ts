@@ -9,6 +9,10 @@ import {
 // Multi-account onboarding: a second subscription of the same provider (e.g. a
 // second Claude Code login) must become its OWN profile, while the first/only
 // account keeps the historic `provider:default` id so nothing existing breaks.
+// Hard rule (second-subscription overwrite bug): a slot is only reused when the
+// incoming identity PROVABLY matches its recorded one -- anything unprovable
+// gets a new profile, because a duplicate card is recoverable and an
+// overwritten credential is not.
 
 const cred = (provider: string) => ({ provider });
 
@@ -95,12 +99,60 @@ describe("chooseOAuthProfileId", () => {
     );
   });
 
-  it("updates a legacy single profile in place when its identity is unknown", () => {
-    // No account record for the existing :default -> cannot prove a different
-    // account, so re-auth updates in place rather than spawning a duplicate.
+  it("NEVER overwrites an identity-less profile: an identifiable connect gets its own id", () => {
+    // The overwrite regression: one legacy :default with no recorded identity,
+    // and a connect that resolves to an account. We cannot prove it is the same
+    // account (the caller's backfill failed or was inconclusive), so the
+    // existing credential must survive and the connect gets a derived id.
     const profiles = { "anthropic:default": cred("anthropic") };
     expect(chooseOAuthProfileId("anthropic", { accountId: "a1" }, profiles, {})).toBe(
-      "anthropic:default",
+      "anthropic:a1",
+    );
+  });
+
+  it("NEVER overwrites on an unidentifiable connect either: stable account-N fallback", () => {
+    // Neither side identifiable -> still a new profile (accepted trade-off: the
+    // user deletes a spare card; an overwritten subscription is unrecoverable).
+    const profiles = { "anthropic:default": cred("anthropic") };
+    expect(chooseOAuthProfileId("anthropic", undefined, profiles, {})).toBe("anthropic:account-2");
+    expect(chooseOAuthProfileId("anthropic", {}, profiles, {})).toBe("anthropic:account-2");
+  });
+
+  it("increments the account-N fallback past occupied slots", () => {
+    const profiles = {
+      "anthropic:default": cred("anthropic"),
+      "anthropic:account-2": cred("anthropic"),
+    };
+    const accounts: Record<string, AccountIdentity> = {
+      "anthropic:default": { accountId: "a1" },
+    };
+    expect(chooseOAuthProfileId("anthropic", undefined, profiles, accounts)).toBe(
+      "anthropic:account-3",
+    );
+  });
+
+  it("suffixes past an identity-less occupied slot on a slug collision", () => {
+    // "anthropic:sam" exists but has no recorded identity -- unproven, so the
+    // incoming account whose slug is also "sam" must not take the slot.
+    const profiles = {
+      "anthropic:default": cred("anthropic"),
+      "anthropic:sam": cred("anthropic"),
+    };
+    const accounts: Record<string, AccountIdentity> = {
+      "anthropic:default": { accountId: "a1" },
+    };
+    expect(chooseOAuthProfileId("anthropic", { email: "sam" }, profiles, accounts)).toBe(
+      "anthropic:sam-2",
+    );
+  });
+
+  it("suffixes a slug that derives to 'default' instead of taking the default slot", () => {
+    const profiles = { "anthropic:default": cred("anthropic") };
+    const accounts: Record<string, AccountIdentity> = {
+      "anthropic:default": { accountId: "a1" },
+    };
+    expect(chooseOAuthProfileId("anthropic", { accountId: "default" }, profiles, accounts)).toBe(
+      "anthropic:default-2",
     );
   });
 

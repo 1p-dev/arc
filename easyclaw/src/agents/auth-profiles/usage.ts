@@ -1,5 +1,6 @@
 import type { OpenClawConfig } from "../../config/config.js";
 import { normalizeProviderId } from "../model-selection.js";
+import { authProfileDisplayName, readStoredAccounts } from "./accounts.js";
 import { logAuthProfileFailureStateChange } from "./state-observation.js";
 import { saveAuthProfileStore, updateAuthProfileStoreWithLock } from "./store.js";
 import type { AuthProfileFailureReason, AuthProfileStore, ProfileUsageStats } from "./types.js";
@@ -107,7 +108,10 @@ export function isProfileInUsageCooldown(
   profileId: string,
   now?: number,
 ): boolean {
-  return isActiveUnusableWindow(store.usageStats?.[profileId]?.usageCooldownUntil, now ?? Date.now());
+  return isActiveUnusableWindow(
+    store.usageStats?.[profileId]?.usageCooldownUntil,
+    now ?? Date.now(),
+  );
 }
 
 /**
@@ -140,6 +144,17 @@ export function resolveProfilesUnavailableReason(params: {
     if (disabledActive && stats.disabledReason && FAILURE_REASON_SET.has(stats.disabledReason)) {
       // Disabled reasons are explicit and high-signal; weight heavily.
       addScore(stats.disabledReason, 1_000);
+      continue;
+    }
+
+    if (isActiveUnusableWindow(stats.usageCooldownUntil, now)) {
+      // A deliberate usage cooldown (meter window at 100% or a genuine
+      // rate-limit burst) is an explicit rate-limit verdict; weight it like a
+      // disabled reason. Without this, a purely usage-cooled account (only
+      // `usageCooldownUntil` set, e.g. a subscription's 5h/weekly limit) scored
+      // nothing and the whole provider degraded to "unknown" -- presented as
+      // "request failed" instead of "usage limit reached".
+      addScore("rate_limit", 1_000);
       continue;
     }
 
@@ -187,6 +202,105 @@ export function resolveProfilesUnavailableReason(params: {
     }
   }
   return best;
+}
+
+export type ActiveUsageCooldown = {
+  profileId: string;
+  /** Operator display name, else the signed-in email, else the profile slot name. */
+  accountLabel: string;
+  until: number;
+  /** Machine reason as written by the cooldown coordinator, e.g. "5h-limit". */
+  reason?: string;
+};
+
+/**
+ * The active DELIBERATE usage cooldowns (`usageCooldownUntil`) among the given
+ * profiles, soonest reset first, each labeled with the most user-recognizable
+ * name we hold for the account. Powers user-facing "who is limited and until
+ * when" copy -- transient failover `cooldownUntil` windows are ignored.
+ */
+export function listActiveUsageCooldowns(
+  store: AuthProfileStore,
+  profileIds: string[],
+  now?: number,
+): ActiveUsageCooldown[] {
+  const ts = now ?? Date.now();
+  const accounts = readStoredAccounts(store);
+  const rows: ActiveUsageCooldown[] = [];
+  for (const profileId of profileIds) {
+    const stats = store.usageStats?.[profileId];
+    if (!stats || !isActiveUnusableWindow(stats.usageCooldownUntil, ts)) {
+      continue;
+    }
+    const slotName = profileId.split(":").slice(1).join(":");
+    const accountLabel =
+      authProfileDisplayName(store.profiles[profileId]) ??
+      accounts[profileId]?.email ??
+      (slotName || profileId);
+    rows.push({
+      profileId,
+      accountLabel,
+      until: stats.usageCooldownUntil as number,
+      reason: stats.usageCooldownReason,
+    });
+  }
+  rows.sort((a, b) => a.until - b.until);
+  return rows;
+}
+
+const USAGE_COOLDOWN_REASON_LABELS: Record<string, string> = {
+  "5h-limit": "5-hour usage limit",
+  "weekly-limit": "weekly usage limit",
+  meter: "usage limit",
+  "rate-limit-burst": "rate limit",
+};
+
+function usageCooldownReasonLabel(reason: string | undefined): string {
+  return (reason && USAGE_COOLDOWN_REASON_LABELS[reason]) || "usage limit";
+}
+
+function formatApproxDelay(ms: number): string {
+  const minutes = Math.max(1, Math.round(ms / 60_000));
+  if (minutes < 90) {
+    return `${minutes} minute${minutes === 1 ? "" : "s"}`;
+  }
+  const hours = Math.round(minutes / 60);
+  if (hours < 36) {
+    return `${hours} hour${hours === 1 ? "" : "s"}`;
+  }
+  const days = Math.round(hours / 24);
+  return `${days} day${days === 1 ? "" : "s"}`;
+}
+
+/**
+ * One user-facing sentence naming WHO is usage-limited and WHEN it resets,
+ * e.g. `Your Claude account (<signed-in email>) hit its 5-hour usage limit;
+ * it is usable again in about 25 minutes (09:55 UTC).` -- instead of an opaque
+ * "provider is not available". Relative time first because the gateway clock's
+ * timezone is not the user's; the absolute time is pinned as UTC. Returns null
+ * when nothing is usage-cooled (callers fall back to their generic copy).
+ */
+export function formatUsageCooldownMessage(params: {
+  /** Display label for the provider, e.g. "Claude" (pass providerDisplayName). */
+  providerLabel: string;
+  cooldowns: ActiveUsageCooldown[];
+  now?: number;
+}): string | null {
+  const { providerLabel, cooldowns } = params;
+  if (cooldowns.length === 0) {
+    return null;
+  }
+  const now = params.now ?? Date.now();
+  const soonest = cooldowns[0];
+  const resetClock = `${new Date(soonest.until).toISOString().slice(11, 16)} UTC`;
+  const resetPhrase = `usable again in about ${formatApproxDelay(soonest.until - now)} (${resetClock})`;
+  if (cooldowns.length === 1) {
+    return `Your ${providerLabel} account (${soonest.accountLabel}) hit its ${usageCooldownReasonLabel(
+      soonest.reason,
+    )}; it is ${resetPhrase}.`;
+  }
+  const labels = cooldowns.map((c) => c.accountLabel).join(", ");
+  return `All ${cooldowns.length} ${providerLabel} accounts (${labels}) hit their usage limits; the first is ${resetPhrase}.`;
 }
 
 /**
@@ -661,7 +775,10 @@ export async function clearAuthProfileCooldown(params: {
       }
 
       updateUsageStatsEntry(freshStore, profileId, (existing) =>
-        resetUsageStats(existing, { usageCooldownUntil: undefined, usageCooldownReason: undefined }),
+        resetUsageStats(existing, {
+          usageCooldownUntil: undefined,
+          usageCooldownReason: undefined,
+        }),
       );
       return true;
     },

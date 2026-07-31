@@ -64,11 +64,15 @@ export {
   calculateAuthProfileCooldownMs,
   clearAuthProfileCooldown,
   clearExpiredCooldowns,
+  formatUsageCooldownMessage,
   getSoonestCooldownExpiry,
   isProfileInCooldown,
+  isProfileInUsageCooldown,
+  listActiveUsageCooldowns,
   markAuthProfileCooldown,
   markAuthProfileFailure,
   markAuthProfileUsed,
   resolveProfilesUnavailableReason,
   resolveProfileUnusableUntilForDisplay,
 } from "./auth-profiles/usage.js";
+export type { ActiveUsageCooldown } from "./auth-profiles/usage.js";

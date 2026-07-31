@@ -292,7 +292,10 @@ export async function loadRunOverflowCompactionHarness(): Promise<{
   }));
 
   vi.doMock("../auth-profiles.js", () => ({
+    formatUsageCooldownMessage: vi.fn(() => null),
     isProfileInCooldown: vi.fn(() => false),
+    isProfileInUsageCooldown: vi.fn(() => false),
+    listActiveUsageCooldowns: vi.fn(() => []),
     markAuthProfileFailure: vi.fn(async () => {}),
     markAuthProfileGood: vi.fn(async () => {}),
     markAuthProfileUsed: vi.fn(async () => {}),

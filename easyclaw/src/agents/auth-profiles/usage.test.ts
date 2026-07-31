@@ -5,7 +5,9 @@ import {
   clearAuthProfileCooldown,
   clearExpiredCooldowns,
   clearProfileUsageCooldown,
+  formatUsageCooldownMessage,
   isProfileInCooldown,
+  listActiveUsageCooldowns,
   markAuthProfileFailure,
   markAuthProfileUsed,
   markProfileUsageCooldown,
@@ -280,6 +282,158 @@ describe("resolveProfilesUnavailableReason", () => {
         now,
       }),
     ).toBe("auth");
+  });
+
+  it("classifies a pure usage cooldown as rate_limit (was silently 'unknown')", () => {
+    // The customer store shape: ONLY usageCooldownUntil + reason, no transient
+    // cooldownUntil, no failureCounts. Previously scored nothing -> "unknown"
+    // -> presented as "request failed" instead of "usage limit reached".
+    const now = Date.now();
+    const store = makeStore({
+      "anthropic:default": {
+        lastFailureAt: now - 5_000,
+        usageCooldownUntil: now + 60_000,
+        usageCooldownReason: "5h-limit",
+      },
+    });
+
+    expect(
+      resolveProfilesUnavailableReason({
+        store,
+        profileIds: ["anthropic:default"],
+        now,
+      }),
+    ).toBe("rate_limit");
+  });
+
+  it("lets an explicit disabled reason outrank a sibling's usage cooldown", () => {
+    const now = Date.now();
+    const store = makeStore({
+      "anthropic:default": {
+        disabledUntil: now + 60_000,
+        disabledReason: "billing",
+      },
+      "openai:default": {
+        usageCooldownUntil: now + 60_000,
+        usageCooldownReason: "weekly-limit",
+      },
+    });
+
+    expect(
+      resolveProfilesUnavailableReason({
+        store,
+        profileIds: ["anthropic:default", "openai:default"],
+        now,
+      }),
+    ).toBe("billing");
+  });
+
+  it("ignores an expired usage cooldown", () => {
+    const now = Date.now();
+    const store = makeStore({
+      "anthropic:default": {
+        usageCooldownUntil: now - 1_000,
+        usageCooldownReason: "5h-limit",
+      },
+    });
+
+    expect(
+      resolveProfilesUnavailableReason({
+        store,
+        profileIds: ["anthropic:default"],
+        now,
+      }),
+    ).toBeNull();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// listActiveUsageCooldowns + formatUsageCooldownMessage
+// ---------------------------------------------------------------------------
+
+describe("listActiveUsageCooldowns", () => {
+  it("returns active usage cooldowns soonest-first with the best account label", () => {
+    const now = Date.UTC(2026, 0, 1, 9, 30);
+    const store = makeStore({
+      "anthropic:default": {
+        usageCooldownUntil: now + 50 * 60_000,
+        usageCooldownReason: "5h-limit",
+      },
+      "anthropic:work": {
+        usageCooldownUntil: now + 20 * 60_000,
+        usageCooldownReason: "weekly-limit",
+      },
+      "openai:default": { cooldownUntil: now + 60_000 }, // transient only -> excluded
+    });
+    store.profiles["anthropic:work"] = {
+      type: "api_key",
+      provider: "anthropic",
+      key: "sk-test-3",
+      metadata: { displayName: "D2" },
+    };
+    Object.assign(store, {
+      accounts: { "anthropic:default": { email: "max@acme.io" } }, // pii-ok: synthetic fixture
+    });
+
+    const rows = listActiveUsageCooldowns(
+      store,
+      ["anthropic:default", "anthropic:work", "openai:default"],
+      now,
+    );
+    expect(rows.map((r) => r.profileId)).toEqual(["anthropic:work", "anthropic:default"]);
+    // Operator display name wins, then the signed-in email.
+    expect(rows[0].accountLabel).toBe("D2");
+    expect(rows[1].accountLabel).toBe("max@acme.io"); // pii-ok: synthetic fixture
+    expect(rows[1].reason).toBe("5h-limit");
+  });
+
+  it("falls back to the profile slot name and drops expired windows", () => {
+    const now = Date.now();
+    const store = makeStore({
+      "anthropic:default": { usageCooldownUntil: now + 60_000 },
+      "openai:default": { usageCooldownUntil: now - 1_000, usageCooldownReason: "meter" },
+    });
+
+    const rows = listActiveUsageCooldowns(store, ["anthropic:default", "openai:default"], now);
+    expect(rows).toHaveLength(1);
+    expect(rows[0].accountLabel).toBe("default");
+  });
+});
+
+describe("formatUsageCooldownMessage", () => {
+  it("names the single limited account, its limit, and the reset time", () => {
+    const until = Date.UTC(2026, 0, 1, 9, 55);
+    const now = until - 25 * 60_000;
+    const message = formatUsageCooldownMessage({
+      providerLabel: "Claude",
+      cooldowns: [
+        { profileId: "anthropic:default", accountLabel: "max@acme.io", until, reason: "5h-limit" }, // pii-ok: synthetic fixture
+      ],
+      now,
+    });
+    expect(message).toBe(
+      "Your Claude account (max@acme.io) hit its 5-hour usage limit; it is usable again in about 25 minutes (09:55 UTC).", // pii-ok: synthetic fixture
+    );
+  });
+
+  it("summarizes multiple limited accounts with the soonest reset", () => {
+    const until = Date.UTC(2026, 0, 1, 12, 0);
+    const now = until - 2 * 60 * 60_000;
+    const message = formatUsageCooldownMessage({
+      providerLabel: "Claude",
+      cooldowns: [
+        { profileId: "anthropic:default", accountLabel: "a@x.io", until, reason: "5h-limit" }, // pii-ok: synthetic fixture
+        { profileId: "anthropic:work", accountLabel: "b@x.io", until: until + 60_000 }, // pii-ok: synthetic fixture
+      ],
+      now,
+    });
+    expect(message).toBe(
+      "All 2 Claude accounts (a@x.io, b@x.io) hit their usage limits; the first is usable again in about 2 hours (12:00 UTC).", // pii-ok: synthetic fixture
+    );
+  });
+
+  it("returns null when nothing is usage-cooled", () => {
+    expect(formatUsageCooldownMessage({ providerLabel: "Claude", cooldowns: [] })).toBeNull();
   });
 });
 
@@ -846,9 +1000,7 @@ describe("isProfileInCooldown — usageCooldownUntil (decision B)", () => {
 
 describe("resolveProfileUnusableUntil — usageCooldownUntil", () => {
   it("includes usageCooldownUntil in the latest-active max", () => {
-    expect(
-      resolveProfileUnusableUntil({ cooldownUntil: 100, usageCooldownUntil: 500 }),
-    ).toBe(500);
+    expect(resolveProfileUnusableUntil({ cooldownUntil: 100, usageCooldownUntil: 500 })).toBe(500);
     expect(resolveProfileUnusableUntil({ usageCooldownUntil: 300 })).toBe(300);
   });
 });

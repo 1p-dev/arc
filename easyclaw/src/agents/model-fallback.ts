@@ -11,8 +11,10 @@ import { sanitizeForLog } from "../terminal/ansi.js";
 import { abortLogFields, makeAbortReason } from "./abort-reason.js";
 import {
   ensureAuthProfileStore,
+  formatUsageCooldownMessage,
   getSoonestCooldownExpiry,
   isProfileInCooldown,
+  listActiveUsageCooldowns,
   resolveProfilesUnavailableReason,
   resolveAuthProfileOrder,
 } from "./auth-profiles.js";
@@ -49,6 +51,7 @@ import {
 } from "./model-selection.js";
 import type { FailoverReason } from "./pi-embedded-helpers.js";
 import { isLikelyContextOverflowError } from "./pi-embedded-helpers.js";
+import { providerDisplayName } from "./providers/provider-issue.js";
 import { markRouteModelUnavailable, resolveRoute } from "./routing/router.js";
 
 const log = createSubsystemLogger("model-fallback");
@@ -745,10 +748,20 @@ function resolveCooldownDecision(params: {
         inferredReason === "overloaded" ||
         inferredReason === "unknown"));
   if (!shouldAttemptDespiteCooldown) {
+    // Name the usage-limited account(s) and the reset time in the attempt
+    // record -- "in cooldown (all profiles unavailable)" told a user with one
+    // subscription account nothing about what happened or when it recovers.
+    const usageDetail = formatUsageCooldownMessage({
+      providerLabel: providerDisplayName(params.candidate.provider),
+      cooldowns: listActiveUsageCooldowns(params.authStore, params.profileIds, params.now),
+      now: params.now,
+    });
     return {
       type: "skip",
       reason: inferredReason,
-      error: `Provider ${params.candidate.provider} is in cooldown (all profiles unavailable)`,
+      error: usageDetail
+        ? `Provider ${params.candidate.provider} is in cooldown: ${usageDetail}`
+        : `Provider ${params.candidate.provider} is in cooldown (all profiles unavailable)`,
     };
   }
 
