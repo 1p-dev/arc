@@ -26,6 +26,16 @@ export function isEngramSession(
   return agentId === ENGRAM_AGENT_ID || keyAgentId === ENGRAM_AGENT_ID;
 }
 
+/**
+ * ACP coding-harness child sessions (`agent:<id>:acp:<uuid>`). The harness is
+ * an external process: it cannot receive webchat messages, so its transcript
+ * is browse-only. Interact with it from the parent chat that spawned it. Same
+ * structural-key classifier the monitors use.
+ */
+export function isAcpHarnessSession(sessionKey: string | null | undefined): boolean {
+  return Boolean(sessionKey?.includes(":acp:"));
+}
+
 export type AgentDetailAccess = {
   reserved: boolean;
   editableIdentity: boolean;

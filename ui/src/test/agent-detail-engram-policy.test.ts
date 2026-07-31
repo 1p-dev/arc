@@ -5,6 +5,7 @@ import {
   canChatWithAgent,
   filterChatCapableAgents,
   filterSessionBrowsableAgents,
+  isAcpHarnessSession,
   isEngramSession,
 } from "@/lib/agent-detail-policy";
 
@@ -47,5 +48,16 @@ describe("Engram agent detail policy", () => {
     expect(isEngramSession("agent:engram:sleep:run-1", "main")).toBe(true);
     expect(isEngramSession("agent:main:aa:chat-1", "engram")).toBe(true);
     expect(isEngramSession("agent:main:aa:chat-1", "main")).toBe(false);
+  });
+
+  it("classifies ACP harness child sessions as browse-only transcripts", () => {
+    expect(isAcpHarnessSession("agent:claude-code:acp:3f6f2d1a")).toBe(true);
+    expect(isAcpHarnessSession("agent:main:acp:3f6f2d1a")).toBe(true);
+    expect(isAcpHarnessSession("agent:main:aa:chat-1")).toBe(false);
+    expect(isAcpHarnessSession("agent:main:subagent:run-1")).toBe(false);
+    expect(isAcpHarnessSession("agent:engram:sleep:run-1")).toBe(false);
+    expect(isAcpHarnessSession("")).toBe(false);
+    expect(isAcpHarnessSession(null)).toBe(false);
+    expect(isAcpHarnessSession(undefined)).toBe(false);
   });
 });

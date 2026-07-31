@@ -11,6 +11,9 @@ const DEFAULT_NO_OUTPUT_POLL_MS = 15_000;
 const DEFAULT_MAX_RELAY_LIFETIME_MS = 6 * 60 * 60 * 1000;
 const STREAM_BUFFER_MAX_CHARS = 4_000;
 const STREAM_SNIPPET_MAX_CHARS = 220;
+// The harness's final answer is relayed verbatim into the parent turn on
+// completion; cap it so a runaway transcript cannot flood the parent context.
+const FINAL_MESSAGE_MAX_CHARS = 16_000;
 
 function compactWhitespace(value: string): string {
   return value.replace(/\s+/g, " ").trim();
@@ -91,6 +94,11 @@ export function startAcpSpawnParentStreamRelay(params: {
   noOutputPollMs?: number;
   maxRelayLifetimeMs?: number;
   emitStartNotice?: boolean;
+  /** When false, suppress progress snippets and stall notices; the relay still
+   * watches the run and delivers the completion (with the final message) or the
+   * failure to the parent. This is the completion-only mode every ACP spawn
+   * with a parent gets; full streaming remains opt-in. */
+  streamProgress?: boolean;
   deps?: {
     deliverSystemSessionInput?: typeof deliverSystemSessionInput;
   };
@@ -123,6 +131,7 @@ export function startAcpSpawnParentStreamRelay(params: {
 
   const relayLabel = truncate(compactWhitespace(params.agentId), 40) || "ACP child";
   const contextPrefix = `acp-spawn:${runId}`;
+  const streamProgress = params.streamProgress !== false;
   const deliverSessionInput = params.deps?.deliverSystemSessionInput ?? deliverSystemSessionInput;
   const logPath = toTrimmedString(params.logPath);
   let logDirReady = false;
@@ -199,18 +208,22 @@ export function startAcpSpawnParentStreamRelay(params: {
     if (!cleaned) {
       return;
     }
+    const terminal = event === "complete" || event === "error" || event === "timeout";
     logEvent("system_event", { contextKey, text: cleaned });
     eventSequence += 1;
     void deliverSessionInput({
       sessionKey: parentSessionKey,
       idempotencyKey: `${contextKey}:${eventSequence}`,
+      // The terminal signal is what the parent is waiting on; let it join an
+      // occupied queue or active run instead of sitting behind queued turns.
+      ...(terminal ? { steerMode: "interrupt" as const } : {}),
       input: {
         kind: "system",
         type: "acp-progress",
         text: cleaned,
         rollupKey: `${contextPrefix}:status`,
         modelContextLimit: 1,
-        suppressAssistantDisplay: event !== "complete" && event !== "error" && event !== "timeout",
+        suppressAssistantDisplay: !terminal,
         data: {
           source: "acp",
           event,
@@ -235,6 +248,9 @@ export function startAcpSpawnParentStreamRelay(params: {
       });
   };
   const emitStartNotice = () => {
+    if (!streamProgress) {
+      return;
+    }
     emit(
       `Started ${relayLabel} session ${params.childSessionKey}. Streaming progress updates to parent session.`,
       `${contextPrefix}:start`,
@@ -244,6 +260,8 @@ export function startAcpSpawnParentStreamRelay(params: {
 
   let disposed = false;
   let pendingText = "";
+  let finalText = "";
+  let finalTextTruncated = false;
   let lastProgressAt = Date.now();
   let stallNotified = false;
   let flushTimer: NodeJS.Timeout | undefined;
@@ -288,7 +306,7 @@ export function startAcpSpawnParentStreamRelay(params: {
   };
 
   const noOutputWatcherTimer = setInterval(() => {
-    if (disposed || noOutputNoticeMs <= 0) {
+    if (disposed || noOutputNoticeMs <= 0 || !streamProgress) {
       return;
     }
     if (stallNotified) {
@@ -339,12 +357,30 @@ export function startAcpSpawnParentStreamRelay(params: {
       }
       logEvent("assistant_delta", { delta });
 
+      // Keep the whole answer (head-capped) for the completion delivery,
+      // independent of the rolling progress-snippet buffer below.
+      if (finalText.length < FINAL_MESSAGE_MAX_CHARS) {
+        const remaining = FINAL_MESSAGE_MAX_CHARS - finalText.length;
+        if (delta.length > remaining) {
+          finalText += delta.slice(0, remaining);
+          finalTextTruncated = true;
+        } else {
+          finalText += delta;
+        }
+      } else {
+        finalTextTruncated = true;
+      }
+
+      lastProgressAt = Date.now();
+      if (!streamProgress) {
+        return;
+      }
+
       if (stallNotified) {
         stallNotified = false;
         emit(`${relayLabel} resumed output.`, `${contextPrefix}:resumed`, "resumed");
       }
 
-      lastProgressAt = Date.now();
       pendingText += delta;
       if (pendingText.length > STREAM_BUFFER_MAX_CHARS) {
         pendingText = pendingText.slice(-STREAM_BUFFER_MAX_CHARS);
@@ -373,15 +409,17 @@ export function startAcpSpawnParentStreamRelay(params: {
         startedAt != null && endedAt != null && endedAt >= startedAt
           ? endedAt - startedAt
           : undefined;
-      if (durationMs != null) {
-        emit(
-          `${relayLabel} run completed in ${Math.max(1, Math.round(durationMs / 1000))}s.`,
-          `${contextPrefix}:done`,
-          "complete",
-        );
-      } else {
-        emit(`${relayLabel} run completed.`, `${contextPrefix}:done`, "complete");
-      }
+      const headline =
+        durationMs != null
+          ? `${relayLabel} run completed in ${Math.max(1, Math.round(durationMs / 1000))}s.`
+          : `${relayLabel} run completed.`;
+      // Deliver the harness's answer itself, newlines intact — the parent has
+      // no other way to receive it (an external harness cannot call our tools).
+      const answer = finalText.trim();
+      const completionText = answer
+        ? `${headline}\n\nFinal message from ${relayLabel}:\n\n${answer}${finalTextTruncated ? "\n\n…(final message truncated)" : ""}`
+        : headline;
+      emit(completionText, `${contextPrefix}:done`, "complete");
       dispose();
       return;
     }

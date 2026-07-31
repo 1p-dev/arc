@@ -882,15 +882,17 @@ export async function spawnAcpDirect(
   });
   const childIdem = crypto.randomUUID();
   let childRunId: string = childIdem;
-  const streamLogPath =
-    effectiveStreamToParent && parentSessionKey
-      ? resolveAcpSpawnStreamLogPath({
-          childSessionKey: sessionKey,
-        })
-      : undefined;
+  const streamLogPath = parentSessionKey
+    ? resolveAcpSpawnStreamLogPath({
+        childSessionKey: sessionKey,
+      })
+    : undefined;
   let parentRelay: AcpSpawnParentRelayHandle | undefined;
-  if (effectiveStreamToParent && parentSessionKey) {
+  if (parentSessionKey) {
     // Register relay before dispatch so fast lifecycle failures are not missed.
+    // Every ACP spawn with a parent gets the completion-return watch (an
+    // external harness cannot message back on its own); full progress
+    // streaming stays gated on the stream plan.
     parentRelay = startAcpSpawnParentStreamRelay({
       runId: childIdem,
       parentSessionKey,
@@ -898,6 +900,7 @@ export async function spawnAcpDirect(
       agentId: targetAgentId,
       logPath: streamLogPath,
       emitStartNotice: false,
+      streamProgress: effectiveStreamToParent,
     });
   }
   try {
@@ -934,7 +937,7 @@ export async function spawnAcpDirect(
     };
   }
 
-  if (effectiveStreamToParent && parentSessionKey) {
+  if (parentSessionKey) {
     if (parentRelay && childRunId !== childIdem) {
       parentRelay.dispose();
       // Defensive fallback if gateway returns a runId that differs from idempotency key.
@@ -945,6 +948,7 @@ export async function spawnAcpDirect(
         agentId: targetAgentId,
         logPath: streamLogPath,
         emitStartNotice: false,
+        streamProgress: effectiveStreamToParent,
       });
     }
     parentRelay?.notifyStarted();
@@ -953,7 +957,7 @@ export async function spawnAcpDirect(
       childSessionKey: sessionKey,
       runId: childRunId,
       mode: spawnMode,
-      ...(streamLogPath ? { streamLogPath } : {}),
+      ...(effectiveStreamToParent && streamLogPath ? { streamLogPath } : {}),
       note: spawnMode === "session" ? ACP_SPAWN_SESSION_ACCEPTED_NOTE : ACP_SPAWN_ACCEPTED_NOTE,
     };
   }

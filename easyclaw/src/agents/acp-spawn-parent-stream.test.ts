@@ -205,6 +205,118 @@ describe("startAcpSpawnParentStreamRelay", () => {
     relay.dispose();
   });
 
+  it("delivers the child's final message on completion, newlines intact, as an interrupt", () => {
+    const relay = startAcpSpawnParentStreamRelay({
+      runId: "run-6",
+      parentSessionKey: "agent:coordinator:aa:parent-6",
+      childSessionKey: "agent:claude:acp:child-6",
+      agentId: "claude",
+      streamFlushMs: 10,
+      noOutputNoticeMs: 120_000,
+      deps: { deliverSystemSessionInput: deliverSystemSessionInputMock },
+    });
+
+    emitAgentEvent({
+      runId: "run-6",
+      stream: "assistant",
+      data: {
+        delta: "Done.\n\n**Output:**\n```\nHello, World!\n```",
+      },
+    });
+    emitAgentEvent({
+      runId: "run-6",
+      stream: "lifecycle",
+      data: {
+        phase: "end",
+        startedAt: 1_000,
+        endedAt: 2_000,
+      },
+    });
+
+    const completion = deliverSystemSessionInputMock.mock.calls
+      .map((call) => call[0] as { steerMode?: string; input?: { text?: string; suppressAssistantDisplay?: boolean } })
+      .find((params) => params.input?.text?.includes("run completed"));
+    expect(completion).toBeDefined();
+    expect(completion?.input?.text).toContain("Final message from claude:");
+    expect(completion?.input?.text).toContain("**Output:**\n```\nHello, World!\n```");
+    expect(completion?.input?.suppressAssistantDisplay).toBe(false);
+    expect(completion?.steerMode).toBe("interrupt");
+    relay.dispose();
+  });
+
+  it("completion-only mode suppresses progress and stall but still returns the final message", () => {
+    const relay = startAcpSpawnParentStreamRelay({
+      runId: "run-7",
+      parentSessionKey: "agent:coordinator:aa:parent-7",
+      childSessionKey: "agent:claude:acp:child-7",
+      agentId: "claude",
+      streamFlushMs: 1,
+      noOutputNoticeMs: 1_000,
+      noOutputPollMs: 250,
+      streamProgress: false,
+      deps: { deliverSystemSessionInput: deliverSystemSessionInputMock },
+    });
+
+    relay.notifyStarted();
+    vi.advanceTimersByTime(1_500);
+    emitAgentEvent({
+      runId: "run-7",
+      stream: "assistant",
+      data: {
+        delta: "the answer",
+      },
+    });
+    vi.advanceTimersByTime(50);
+
+    expect(collectedTexts()).toHaveLength(0);
+
+    emitAgentEvent({
+      runId: "run-7",
+      stream: "lifecycle",
+      data: {
+        phase: "end",
+      },
+    });
+
+    const texts = collectedTexts();
+    expect(texts).toHaveLength(1);
+    expect(texts[0]).toContain("claude run completed.");
+    expect(texts[0]).toContain("the answer");
+    relay.dispose();
+  });
+
+  it("marks an over-long final message as truncated", () => {
+    const relay = startAcpSpawnParentStreamRelay({
+      runId: "run-8",
+      parentSessionKey: "agent:main:aa:parent-8",
+      childSessionKey: "agent:claude:acp:child-8",
+      agentId: "claude",
+      streamProgress: false,
+      deps: { deliverSystemSessionInput: deliverSystemSessionInputMock },
+    });
+
+    emitAgentEvent({
+      runId: "run-8",
+      stream: "assistant",
+      data: {
+        delta: "x".repeat(17_000),
+      },
+    });
+    emitAgentEvent({
+      runId: "run-8",
+      stream: "lifecycle",
+      data: {
+        phase: "end",
+      },
+    });
+
+    const texts = collectedTexts();
+    expect(texts).toHaveLength(1);
+    expect(texts[0]).toContain("…(final message truncated)");
+    expect(texts[0].length).toBeLessThan(16_500);
+    relay.dispose();
+  });
+
   it("resolves ACP spawn stream log path from session metadata", () => {
     readAcpSessionEntryMock.mockReturnValue({
       storePath: "/tmp/openclaw/agents/codex/sessions/sessions.json",

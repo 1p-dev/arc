@@ -11,9 +11,9 @@ import { isWelcomeSessionKey, WELCOME_KICKOFF } from "@/lib/welcomeSession";
 import ChatArtifactWorkspace from "@/components/chat-artifacts/ChatArtifactWorkspace";
 import { Popover, PopoverTrigger, PopoverContent } from "@/components/ui/popover";
 import { Drawer, DrawerTrigger, DrawerContent, DrawerHeader, DrawerTitle, DrawerDescription } from "@/components/ui/drawer";
-import { useAgentsMonitor } from "@/monitors/hooks";
+import { useAgentsMonitor, useSessionGroup } from "@/monitors/hooks";
 import { useAgentUsage, rankAgentsByUsage, type AgentUsageMap } from "@/hooks/useAgentUsage";
-import { canChatWithAgent, filterChatCapableAgents, isEngramSession } from "@/lib/agent-detail-policy";
+import { canChatWithAgent, filterChatCapableAgents, isAcpHarnessSession, isEngramSession } from "@/lib/agent-detail-policy";
 import { useProjectScopedAgentsState } from "@/hooks/useProjectLinks";
 import { getAgentAvatarUrl, handleAvatarError } from "@/lib/agentAvatar";
 import { cn } from "@/lib/utils";
@@ -29,6 +29,35 @@ import { ExamplePromptBox } from "@/components/chat-home/ExamplePromptBox";
 import { ChatPageLoadingState } from "@/components/chat/OpenedChatLoadingState";
 import HomeAnnouncementModal from "@/components/HomeAnnouncementModal";
 
+/** Read-only footer notice for ACP coding-harness child chats. The external
+ *  harness process cannot receive webchat sends, so the transcript is
+ *  browse-only; interaction happens in the parent chat that spawned it, so
+ *  offer the way back. Wording stays provider-agnostic (the session may be
+ *  backed by any ACP harness). The parent key comes from the session-group
+ *  query ChatHeaderControls already issues for this chat (same react-query
+ *  key), so this resolves from cache without extra gateway reads. */
+function AcpReadOnlyNotice({ sessionKey }: { sessionKey: string }) {
+  const navigate = useNavigate();
+  const group = useSessionGroup(sessionKey);
+  // The server echoes the canonical active key; match members on it so key
+  // canonicalisation can't hide the row for the chat we're looking at.
+  const activeKey = group?.activeKey ?? sessionKey;
+  const parentKey = group?.members.find((member) => member.key === activeKey)?.parentKey;
+  return (
+    <>
+      This coding session is read-only.
+      {parentKey ? (
+        <button
+          type="button"
+          className="ml-1.5 underline underline-offset-2 hover:text-foreground"
+          onClick={() => navigate(`/chat/${parentKey.replaceAll(":", "/")}`)}
+        >
+          Open the original chat
+        </button>
+      ) : null}
+    </>
+  );
+}
 
 const PHRASES = [
   "All the LLMs you can swing a cat at",
@@ -1252,19 +1281,23 @@ export default function Dashboard() {
     [sessionKeyFromPath],
   );
   const readOnlyEngramSession = isEngramSession(renderSessionKey ?? "");
+  // ACP harness children are browse-only: the external harness process cannot
+  // receive webchat sends (they error as unknown embedded agents). The parent
+  // chat that spawned the session is the interaction surface.
+  const readOnlyTranscript = readOnlyEngramSession || isAcpHarnessSession(renderSessionKey);
 
   // Resolve the agent's named workspace for the right panel
   const [agentWorkspaceId, setAgentWorkspaceId] = useState<string | undefined>();
   useEffect(() => {
     const agentId = selected?.id;
-    if (readOnlyEngramSession || !agentId || gwStatus !== "connected") { setAgentWorkspaceId(undefined); return; }
+    if (readOnlyTranscript || !agentId || gwStatus !== "connected") { setAgentWorkspaceId(undefined); return; }
     let cancelled = false;
     api.findWorkspace({ agentId, kind: "agent" }).then((workspace) => {
       if (cancelled) return;
       setAgentWorkspaceId(workspace?.id);
     }).catch(() => {});
     return () => { cancelled = true; };
-  }, [selected?.id, gwStatus, api, readOnlyEngramSession]);
+  }, [selected?.id, gwStatus, api, readOnlyTranscript]);
 
   // When a session is active, derive the agent from the session key (not the dropdown)
   const effectiveAgentId = parseAgentIdFromKey(renderSessionKey ?? "") ?? selected?.id ?? "none";
@@ -1319,10 +1352,17 @@ export default function Dashboard() {
           key={runtimeKey}
           agentName={effectiveAgentId}
           sessionKey={renderSessionKey}
-          readOnly={readOnlyEngramSession}
+          readOnly={readOnlyTranscript}
+          // Engram sleep sessions keep Thread's default notice; ACP harness
+          // children explain themselves and link back to the parent chat.
+          readOnlyNotice={
+            readOnlyTranscript && !readOnlyEngramSession && renderSessionKey
+              ? <AcpReadOnlyNotice sessionKey={renderSessionKey} />
+              : undefined
+          }
           composerDraftId={composerDraftId}
           initialMessages={activeSession && activeSession.key === renderSessionKey ? activeSession.messages : undefined}
-          namedWorkspaceId={readOnlyEngramSession ? undefined : agentWorkspaceId}
+          namedWorkspaceId={readOnlyTranscript ? undefined : agentWorkspaceId}
           scrollToMessageIndex={scrollToMessageIndex}
           forgeGallery={isForgeSession}
           flowEditTarget={flowEditTarget}

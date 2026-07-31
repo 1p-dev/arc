@@ -79,6 +79,9 @@ interface ChatArtifactWorkspaceProps {
   sessionKey?: string;
   /** Keep an existing transcript observable without allowing chat mutations. */
   readOnly?: boolean;
+  /** Custom read-only footer notice passed through to Thread (the page knows
+   *  why the chat is read-only); absent, Thread's Engram default applies. */
+  readOnlyNotice?: ReactNode;
   composerDraftId?: string;
   initialMessages?: SessionMessage[];
   autoSendMessage?: string | AutoSendMessageConfig;
@@ -305,6 +308,7 @@ function ChatArtifactWorkspaceView({
   agentName,
   sessionKey,
   readOnly,
+  readOnlyNotice,
   composerDraftId,
   hydration,
   autoSendMessage,
@@ -347,6 +351,7 @@ function ChatArtifactWorkspaceView({
   agentName: string;
   sessionKey?: string;
   readOnly?: boolean;
+  readOnlyNotice?: ReactNode;
   composerDraftId?: string;
   hydration: InitialHydration;
   autoSendMessage?: string | AutoSendMessageConfig;
@@ -1615,6 +1620,7 @@ function ChatArtifactWorkspaceView({
                   <Thread
                     compact
                     readOnly={readOnly}
+                    readOnlyNotice={readOnlyNotice}
                     aboveComposer={readOnly ? undefined : <AgentSlider sessionKey={sessionKey} />}
                     topLeft={!hideChatHeaderControls && sessionKey ? <ChatHeaderControls sessionKey={sessionKey} readOnly={readOnly} /> : undefined}
                     topRight={topRight}
@@ -1659,6 +1665,7 @@ function ChatArtifactWorkspaceView({
                     <Thread
                       squeezed={isWidePreview}
                       readOnly={readOnly}
+                      readOnlyNotice={readOnlyNotice}
                       aboveComposer={readOnly ? undefined : <AgentSlider sessionKey={sessionKey} />}
                       topLeft={!hideChatHeaderControls && sessionKey ? <ChatHeaderControls sessionKey={sessionKey} readOnly={readOnly} /> : undefined}
                       topRight={topRight}
@@ -1770,6 +1777,7 @@ export default function ChatArtifactWorkspace({
   agentName,
   sessionKey,
   readOnly = false,
+  readOnlyNotice,
   composerDraftId,
   initialMessages,
   autoSendMessage,
@@ -1892,6 +1900,7 @@ export default function ChatArtifactWorkspace({
         agentName={agentName}
         sessionKey={effectiveSessionKey}
         readOnly={readOnly}
+        readOnlyNotice={readOnlyNotice}
         composerDraftId={composerDraftId}
         hydration={hydration}
         autoSendMessage={effectiveAutoSend}

@@ -90,6 +90,14 @@ const resolveAcpSpawnStreamLogPathSpy = vi.spyOn(
   acpSpawnParentStream,
   "resolveAcpSpawnStreamLogPath",
 );
+// hasSessionLocalHeartbeatRelayRoute reads the requester's delivery route via
+// the SessionStore.get point query (backed by the shared in-memory SQLite
+// store, which test setup wipes between tests), NOT via loadSessionStore, so
+// the loadSessionStore spy cannot seed parent entries for it. Tests that need
+// a parent delivery route must prime this seam. `SessionStore` is the same
+// object acp-spawn imports, so spying on its method intercepts the real read.
+const realSessionStoreGet = sessionConfig.SessionStore.get;
+const sessionStoreGetSpy = vi.spyOn(sessionConfig.SessionStore, "get");
 
 const { spawnAcpDirect } = await import("./acp-spawn.js");
 type SpawnRequest = Parameters<typeof spawnAcpDirect>[0];
@@ -347,6 +355,9 @@ describe("spawnAcpDirect", () => {
     resolveStorePathSpy
       .mockReset()
       .mockImplementation((store, opts) => hoisted.resolveStorePathMock(store, opts));
+    sessionStoreGetSpy
+      .mockReset()
+      .mockImplementation((storePath, sessionKey) => realSessionStoreGet(storePath, sessionKey));
     hoisted.loadSessionStoreMock.mockReset().mockImplementation(() => {
       const store: Record<string, { sessionId: string; updatedAt: number }> = {};
       return new Proxy(store, {
@@ -585,7 +596,11 @@ describe("spawnAcpDirect", () => {
     expect(result.status).toBe("accepted");
     expect(result.mode).toBe("run");
     expect(result.streamLogPath).toBeUndefined();
-    expect(hoisted.startAcpSpawnParentStreamRelayMock).not.toHaveBeenCalled();
+    // Parented spawns always get the completion-return watch; progress
+    // streaming stays off unless the stream plan enables it.
+    expect(hoisted.startAcpSpawnParentStreamRelayMock).toHaveBeenCalledWith(
+      expect.objectContaining({ streamProgress: false }),
+    );
     if (expectTranscriptPersistence) {
       expect(hoisted.resolveSessionTranscriptFileMock).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -840,30 +855,23 @@ describe("spawnAcpDirect", () => {
       .mockReset()
       .mockReturnValueOnce(firstHandle)
       .mockReturnValueOnce(secondHandle);
-    hoisted.loadSessionStoreMock.mockReset().mockImplementation(() => {
-      const store: Record<
-        string,
-        { sessionId: string; updatedAt: number; deliveryContext?: unknown }
-      > = {
-        "agent:main:subagent:parent": {
-          sessionId: "parent-sess-1",
-          updatedAt: Date.now(),
-          deliveryContext: {
-            channel: "discord",
-            to: "channel:parent-channel",
-            accountId: "default",
-          },
-        },
-      };
-      return new Proxy(store, {
-        get(target, prop) {
-          if (typeof prop === "string" && prop.startsWith("agent:codex:acp:")) {
-            return { sessionId: "sess-123", updatedAt: Date.now() };
+    // The implicit-stream gate reads the parent entry through SessionStore.get
+    // (see the seam comment at the spy declaration); a loadSessionStore
+    // override never reaches it. Serve the parent's session-local delivery
+    // route through the seam the source actually reads.
+    sessionStoreGetSpy.mockImplementation((storePath, sessionKey) =>
+      sessionKey === "agent:main:subagent:parent"
+        ? {
+            sessionId: "parent-sess-1",
+            updatedAt: Date.now(),
+            deliveryContext: {
+              channel: "discord",
+              to: "channel:parent-channel",
+              accountId: "default",
+            },
           }
-          return target[prop as keyof typeof target];
-        },
-      });
-    });
+        : realSessionStoreGet(storePath, sessionKey),
+    );
 
     const result = await spawnAcpDirect(
       {
@@ -888,12 +896,17 @@ describe("spawnAcpDirect", () => {
     expect(agentCall?.params?.channel).toBeUndefined();
     expect(agentCall?.params?.to).toBeUndefined();
     expect(agentCall?.params?.threadId).toBeUndefined();
+    expect(sessionStoreGetSpy).toHaveBeenCalledWith(
+      "/tmp/codex-sessions.json",
+      "agent:main:subagent:parent",
+    );
     expect(hoisted.startAcpSpawnParentStreamRelayMock).toHaveBeenCalledWith(
       expect.objectContaining({
         parentSessionKey: "agent:main:subagent:parent",
         agentId: "codex",
         logPath: "/tmp/sess-main.acp-stream.jsonl",
         emitStartNotice: false,
+        streamProgress: true,
       }),
     );
     expect(firstHandle.dispose).toHaveBeenCalledTimes(1);
@@ -927,7 +940,9 @@ describe("spawnAcpDirect", () => {
     expect(result.status).toBe("accepted");
     expect(result.mode).toBe("run");
     expect(result.streamLogPath).toBeUndefined();
-    expect(hoisted.startAcpSpawnParentStreamRelayMock).not.toHaveBeenCalled();
+    expect(hoisted.startAcpSpawnParentStreamRelayMock).toHaveBeenCalledWith(
+      expect.objectContaining({ streamProgress: false }),
+    );
   });
 
   it("does not implicitly stream when session scope is global", async () => {
@@ -960,7 +975,9 @@ describe("spawnAcpDirect", () => {
     expect(result.status).toBe("accepted");
     expect(result.mode).toBe("run");
     expect(result.streamLogPath).toBeUndefined();
-    expect(hoisted.startAcpSpawnParentStreamRelayMock).not.toHaveBeenCalled();
+    expect(hoisted.startAcpSpawnParentStreamRelayMock).toHaveBeenCalledWith(
+      expect.objectContaining({ streamProgress: false }),
+    );
   });
 
   it("does not implicitly stream for subagent requester sessions when sentry is disabled", async () => {
@@ -984,7 +1001,9 @@ describe("spawnAcpDirect", () => {
     expect(result.status).toBe("accepted");
     expect(result.mode).toBe("run");
     expect(result.streamLogPath).toBeUndefined();
-    expect(hoisted.startAcpSpawnParentStreamRelayMock).not.toHaveBeenCalled();
+    expect(hoisted.startAcpSpawnParentStreamRelayMock).toHaveBeenCalledWith(
+      expect.objectContaining({ streamProgress: false }),
+    );
   });
 
   it("does not implicitly stream for subagent requester sessions when sentry cadence is invalid", async () => {
@@ -1013,7 +1032,9 @@ describe("spawnAcpDirect", () => {
     expect(result.status).toBe("accepted");
     expect(result.mode).toBe("run");
     expect(result.streamLogPath).toBeUndefined();
-    expect(hoisted.startAcpSpawnParentStreamRelayMock).not.toHaveBeenCalled();
+    expect(hoisted.startAcpSpawnParentStreamRelayMock).toHaveBeenCalledWith(
+      expect.objectContaining({ streamProgress: false }),
+    );
   });
 
   it("does not implicitly stream when heartbeats are runtime-disabled", async () => {
@@ -1032,7 +1053,9 @@ describe("spawnAcpDirect", () => {
     expect(result.status).toBe("accepted");
     expect(result.mode).toBe("run");
     expect(result.streamLogPath).toBeUndefined();
-    expect(hoisted.startAcpSpawnParentStreamRelayMock).not.toHaveBeenCalled();
+    expect(hoisted.startAcpSpawnParentStreamRelayMock).toHaveBeenCalledWith(
+      expect.objectContaining({ streamProgress: false }),
+    );
   });
 
   it("does not implicitly stream for legacy subagent requester session keys", async () => {
@@ -1049,7 +1072,9 @@ describe("spawnAcpDirect", () => {
     expect(result.status).toBe("accepted");
     expect(result.mode).toBe("run");
     expect(result.streamLogPath).toBeUndefined();
-    expect(hoisted.startAcpSpawnParentStreamRelayMock).not.toHaveBeenCalled();
+    expect(hoisted.startAcpSpawnParentStreamRelayMock).toHaveBeenCalledWith(
+      expect.objectContaining({ streamProgress: false }),
+    );
   });
 
   it("does not implicitly stream for subagent requester sessions with thread context", async () => {
@@ -1070,7 +1095,9 @@ describe("spawnAcpDirect", () => {
     expect(result.status).toBe("accepted");
     expect(result.mode).toBe("run");
     expect(result.streamLogPath).toBeUndefined();
-    expect(hoisted.startAcpSpawnParentStreamRelayMock).not.toHaveBeenCalled();
+    expect(hoisted.startAcpSpawnParentStreamRelayMock).toHaveBeenCalledWith(
+      expect.objectContaining({ streamProgress: false }),
+    );
   });
 
   it("does not implicitly stream for thread-bound subagent requester sessions", async () => {
@@ -1103,7 +1130,9 @@ describe("spawnAcpDirect", () => {
     expect(result.status).toBe("accepted");
     expect(result.mode).toBe("run");
     expect(result.streamLogPath).toBeUndefined();
-    expect(hoisted.startAcpSpawnParentStreamRelayMock).not.toHaveBeenCalled();
+    expect(hoisted.startAcpSpawnParentStreamRelayMock).toHaveBeenCalledWith(
+      expect.objectContaining({ streamProgress: false }),
+    );
   });
 
   it("announces parent relay start only after successful child dispatch", async () => {

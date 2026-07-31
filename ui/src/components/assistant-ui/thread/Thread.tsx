@@ -137,6 +137,11 @@ interface ThreadProps {
   hideScrollbar?: boolean;
   /** Show an existing transcript without exposing any action that changes it. */
   readOnly?: boolean;
+  /** Rendered inside the read-only footer note in place of the default Engram
+   *  sleep text. The page that decides a chat is read-only knows WHY, so it
+   *  supplies the wording (and any action, e.g. a link back to the parent
+   *  chat); absent, the Engram default keeps existing behaviour unchanged. */
+  readOnlyNotice?: ReactNode;
   /** Rendered in-flow directly above the composer (the agent-card slider). Its
    *  height changes (0 <-> N as cards appear/disappear) push the chat content
    *  up; the viewport is re-pinned to the bottom across the change when the
@@ -480,6 +485,7 @@ const Thread = ({
   topRight,
   hideScrollbar = false,
   readOnly = false,
+  readOnlyNotice,
   aboveComposer,
   onArtifactOpen,
   onWorkspaceOpen,
@@ -1108,7 +1114,7 @@ const Thread = ({
             layout, which would hide the row exactly where we want it. */}
         {readOnly ? (
           <div className="mx-auto w-full max-w-[795px] px-3 pb-3 text-center text-xs text-muted-foreground" role="note">
-            This Engram sleep session is read-only.
+            {readOnlyNotice ?? "This Engram sleep session is read-only."}
           </div>
         ) : (
           <Composer extra={composerExtra} placeholder={placeholder} compact={compact} started={messageCount > 0} minRows={centered ? 2 : 1} onNewChat={onNewChat} onVoiceCall={onVoiceCall} voiceMode={voiceMode} onVoiceEnd={onVoiceEnd} hideAttachments={hideAttachments} hideSpeakBack={hideSpeakBack} hideVoiceCall={hideVoiceCall} onSend={scrollToBottom} homeQuickActions={!voiceSessionKey} keyboardOpen={keyboardOpen} />
