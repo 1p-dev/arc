@@ -7,7 +7,7 @@
 // (nothing imports it) -- do not be fooled into editing that one.
 // See engram: 2026-06-01-two-agent-command-implementations.
 import fs from "node:fs/promises";
-import { SessionManager } from "@earendil-works/pi-coding-agent";
+import { SessionManager } from "@earendil-works/pi-coding-agent/core/session-manager";
 import { getAcpSessionManager } from "../acp/control-plane/manager.js";
 import { resolveAcpAgentPolicyError, resolveAcpDispatchPolicyError } from "../acp/policy.js";
 import { toAcpRuntimeError } from "../acp/runtime/errors.js";

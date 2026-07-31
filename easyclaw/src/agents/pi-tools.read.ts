@@ -1,6 +1,10 @@
 import path from "node:path";
 import type { AgentToolResult } from "@earendil-works/pi-agent-core";
-import { createEditTool, createReadTool, createWriteTool } from "@earendil-works/pi-coding-agent";
+import {
+  createHeadlessEditTool as createEditTool,
+  createHeadlessReadTool as createReadTool,
+  createHeadlessWriteTool as createWriteTool,
+} from "@earendil-works/pi-coding-agent/core/tools/headless";
 import {
   AgentProtectedPathError,
   createAgentProtectedPathPolicy,

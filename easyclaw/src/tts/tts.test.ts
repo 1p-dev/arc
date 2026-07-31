@@ -9,12 +9,10 @@ import { setActivePluginRegistry } from "../plugins/runtime.js";
 import { withEnv } from "../test-utils/env.js";
 import * as tts from "./tts.js";
 
-let completeSimple: typeof import("@earendil-works/pi-ai/compat").completeSimple;
+let completeSimple: typeof import("../agents/pi-api-registry.js").completeSimple;
 
-vi.mock("@earendil-works/pi-ai/compat", async (importOriginal) => {
-  const original = await importOriginal<typeof import("@earendil-works/pi-ai/compat")>();
+vi.mock("../agents/pi-api-registry.js", () => {
   return {
-    ...original,
     completeSimple: vi.fn(),
   };
 });
@@ -128,7 +126,7 @@ function createOpenAiTelephonyCfg(model: "tts-1" | "gpt-4o-mini-tts"): OpenClawC
 
 describe("tts", () => {
   beforeEach(async () => {
-    ({ completeSimple } = await import("@earendil-works/pi-ai/compat"));
+    ({ completeSimple } = await import("../agents/pi-api-registry.js"));
     const registry = createEmptyPluginRegistry();
     registry.speechProviders = [
       { pluginId: "openai", provider: buildOpenAISpeechProvider(), source: "test" },
@@ -391,7 +389,7 @@ describe("tts", () => {
   describe("summarizeText", () => {
     let summarizeTextForTest: typeof summarizeText;
     let resolveTtsConfigForTest: typeof resolveTtsConfig;
-    let completeSimpleForTest: typeof import("@earendil-works/pi-ai/compat").completeSimple;
+    let completeSimpleForTest: typeof import("../agents/pi-api-registry.js").completeSimple;
     let getApiKeyForModelForTest: typeof import("../agents/model-auth.js").getApiKeyForModel;
     let resolveModelAsyncForTest: typeof import("../agents/pi-embedded-runner/model.js").resolveModelAsync;
     let ensureCustomApiRegisteredForTest: typeof import("../agents/custom-api-registry.js").ensureCustomApiRegistered;
@@ -403,10 +401,8 @@ describe("tts", () => {
 
     beforeEach(async () => {
       vi.resetModules();
-      vi.doMock("@earendil-works/pi-ai/compat", async (importOriginal) => {
-        const original = await importOriginal<typeof import("@earendil-works/pi-ai/compat")>();
+      vi.doMock("../agents/pi-api-registry.js", () => {
         return {
-          ...original,
           completeSimple: vi.fn(),
         };
       });
@@ -439,7 +435,7 @@ describe("tts", () => {
       vi.doMock("../agents/custom-api-registry.js", () => ({
         ensureCustomApiRegistered: vi.fn(),
       }));
-      ({ completeSimple: completeSimpleForTest } = await import("@earendil-works/pi-ai/compat"));
+      ({ completeSimple: completeSimpleForTest } = await import("../agents/pi-api-registry.js"));
       ({ getApiKeyForModel: getApiKeyForModelForTest } = await import("../agents/model-auth.js"));
       ({ resolveModelAsync: resolveModelAsyncForTest } =
         await import("../agents/pi-embedded-runner/model.js"));

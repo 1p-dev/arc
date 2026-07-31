@@ -33,7 +33,7 @@ import type {
   TextContent,
   ToolCall,
 } from "@earendil-works/pi-ai";
-import * as piAi from "@earendil-works/pi-ai/compat";
+import { createAssistantMessageEventStream } from "@earendil-works/pi-ai";
 import {
   OpenAIWebSocketManager,
   type ContentPart,
@@ -44,6 +44,7 @@ import {
   type PromptCacheOptions,
   type ResponseObject,
 } from "./openai-ws-connection.js";
+import { streamSimple } from "./pi-api-registry.js";
 import { log } from "./pi-embedded-runner/logger.js";
 import {
   buildAssistantMessage,
@@ -73,12 +74,12 @@ const wsRegistry = new Map<string, WsSession>();
 
 type OpenAIWsStreamDeps = {
   createManager: (options?: OpenAIWebSocketManagerOptions) => OpenAIWebSocketManager;
-  streamSimple: typeof piAi.streamSimple;
+  streamSimple: typeof streamSimple;
 };
 
 const defaultOpenAIWsStreamDeps: OpenAIWsStreamDeps = {
   createManager: (options) => new OpenAIWebSocketManager(options),
-  streamSimple: (...args) => piAi.streamSimple(...args),
+  streamSimple: (...args) => streamSimple(...args),
 };
 
 let openAIWsStreamDeps: OpenAIWsStreamDeps = defaultOpenAIWsStreamDeps;
@@ -158,8 +159,8 @@ class LocalAssistantMessageEventStream implements AssistantMessageEventStreamLik
 }
 
 function createEventStream(): AssistantMessageEventStream {
-  return typeof piAi.createAssistantMessageEventStream === "function"
-    ? piAi.createAssistantMessageEventStream()
+  return typeof createAssistantMessageEventStream === "function"
+    ? createAssistantMessageEventStream()
     : (new LocalAssistantMessageEventStream() as unknown as AssistantMessageEventStream);
 }
 

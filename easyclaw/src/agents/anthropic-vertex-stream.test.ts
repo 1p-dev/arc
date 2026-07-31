@@ -13,10 +13,8 @@ const hoisted = vi.hoisted(() => {
   };
 });
 
-vi.mock("@earendil-works/pi-ai", async (importOriginal) => {
-  const original = await importOriginal<typeof import("@earendil-works/pi-ai")>();
+vi.mock("./pi-api-registry.js", () => {
   return {
-    ...original,
     streamAnthropic: (model: unknown, context: unknown, options: unknown) =>
       hoisted.streamAnthropicMock(model, context, options),
   };

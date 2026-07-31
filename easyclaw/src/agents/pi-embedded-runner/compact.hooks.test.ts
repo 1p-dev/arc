@@ -1,6 +1,5 @@
 import { resolve } from "node:path";
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
-import { getApiProvider, unregisterApiProviders } from "@earendil-works/pi-ai/compat";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { ENGRAM_COMPLETION_ONLY_SYSTEM_PROMPT } from "../../engram/runtime-policy.js";
 import { getCustomApiRegistrySourceId } from "../custom-api-registry.js";
@@ -27,6 +26,8 @@ import {
 let compactEmbeddedPiSessionDirect: typeof import("./compact.js").compactEmbeddedPiSessionDirect;
 let compactEmbeddedPiSession: typeof import("./compact.js").compactEmbeddedPiSession;
 let compactTesting: typeof import("./compact.js").__testing;
+let getApiProvider: typeof import("../pi-api-registry.js").getApiProvider;
+let unregisterApiProviders: typeof import("../pi-api-registry.js").unregisterApiProviders;
 let onSessionTranscriptUpdate: typeof import("../../sessions/transcript-events.js").onSessionTranscriptUpdate;
 
 const TEST_SESSION_ID = "session-1";
@@ -103,6 +104,8 @@ beforeAll(async () => {
   compactEmbeddedPiSessionDirect = loaded.compactEmbeddedPiSessionDirect;
   compactEmbeddedPiSession = loaded.compactEmbeddedPiSession;
   compactTesting = loaded.__testing;
+  getApiProvider = loaded.getApiProvider;
+  unregisterApiProviders = loaded.unregisterApiProviders;
   onSessionTranscriptUpdate = loaded.onSessionTranscriptUpdate;
 });
 
@@ -667,7 +670,7 @@ describe("compactEmbeddedPiSessionDirect hooks", () => {
       customInstructions: "focus on decisions",
     });
 
-    expect(result.ok).toBe(true);
+    expect(result.ok, JSON.stringify(result)).toBe(true);
   });
 
   it("aborts in-flight compaction when the caller abort signal fires", async () => {

@@ -1,11 +1,11 @@
 import { AnthropicVertex } from "@anthropic-ai/vertex-sdk";
 import type { StreamFn } from "@earendil-works/pi-agent-core";
 import type { AnthropicOptions, Model } from "@earendil-works/pi-ai";
-import { streamAnthropic } from "@earendil-works/pi-ai/compat";
 import {
   resolveAnthropicVertexClientRegion,
   resolveAnthropicVertexProjectId,
 } from "./anthropic-vertex-provider.js";
+import { streamAnthropic } from "./pi-api-registry.js";
 
 type AnthropicVertexEffort = NonNullable<AnthropicOptions["effort"]>;
 

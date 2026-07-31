@@ -1,11 +1,8 @@
 import fs from "node:fs/promises";
 import os from "node:os";
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
-import {
-  createAgentSession,
-  estimateTokens,
-  SessionManager,
-} from "@earendil-works/pi-coding-agent";
+import { estimateTokens } from "@earendil-works/pi-coding-agent/core/compaction/compaction";
+import { SessionManager } from "@earendil-works/pi-coding-agent/core/session-manager";
 import { resolveSentryPrompt } from "../../auto-reply/sentry.js";
 import type { ReasoningLevel, ThinkLevel } from "../../auto-reply/thinking.js";
 import { resolveChannelCapabilities } from "../../config/channel-capabilities.js";
@@ -69,6 +66,7 @@ import { supportsModelTools } from "../model-tool-support.js";
 import { ensureOpenClawModelsJson } from "../models-config.js";
 import { createConfiguredOllamaStreamFn } from "../ollama-stream.js";
 import { resolveOwnerDisplaySetting } from "../owner-display.js";
+import { createHeadlessAgentSession } from "../pi-agent-session.runtime.js";
 import { createBundleLspToolRuntime } from "../pi-bundle-lsp-runtime.js";
 import { createBundleMcpToolRuntime } from "../pi-bundle-mcp-tools.js";
 import {
@@ -1112,7 +1110,7 @@ export async function compactEmbeddedPiSessionDirect(
       // inline-config and plugin-dynamic models need a minimal registration.
       await ensureRuntimeAuthForModel(modelRegistry as DiscoveredModelRegistry, effectiveModel);
 
-      const { session } = await createAgentSession({
+      const { session } = await createHeadlessAgentSession({
         cwd: effectiveWorkspace,
         agentDir,
         // pi 0.8x: createAgentSession takes the composed ModelRuntime instead

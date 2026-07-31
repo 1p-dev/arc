@@ -1,11 +1,11 @@
 import type { Context } from "@earendil-works/pi-ai";
-import { complete } from "@earendil-works/pi-ai/compat";
 import { Type } from "@sinclair/typebox";
 import { curatedMediaFallbackChain } from "../../catalog/curated-models.js";
 import type { OpenClawConfig } from "../../config/config.js";
 import { extractPdfContent, type PdfExtractedContent } from "../../media/pdf-extract.js";
 import { loadWebMediaRaw } from "../../media/web-media.js";
 import { resolveUserPath } from "../../utils.js";
+import { complete } from "../pi-api-registry.js";
 import {
   coerceImageModelConfig,
   type ImageModelConfig,

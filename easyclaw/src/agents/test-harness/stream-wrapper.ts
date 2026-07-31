@@ -1,5 +1,5 @@
 import type { StreamFn } from "@earendil-works/pi-agent-core";
-import { streamSimple } from "@earendil-works/pi-ai/compat";
+import { streamSimple } from "../pi-api-registry.js";
 import { TEST_HARNESS_PROVIDER_ID } from "./catalog.js";
 
 export function createTestHarnessContextWrapper(

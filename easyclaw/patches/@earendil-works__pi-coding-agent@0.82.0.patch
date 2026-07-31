@@ -1,11 +1,460 @@
+diff --git a/dist/core/agent-session.d.ts b/dist/core/agent-session.d.ts
+index b7a4833..36ca04e 100644
+--- a/dist/core/agent-session.d.ts
++++ b/dist/core/agent-session.d.ts
+@@ -13,7 +13,7 @@
+  * Modes use this class and add their own I/O layer on top.
+  */
+ import type { Agent, AgentEvent, AgentMessage, AgentState, AgentTool, ThinkingLevel } from "@earendil-works/pi-agent-core";
+-import type { ImageContent, Model, TextContent } from "@earendil-works/pi-ai/compat";
++import type { ImageContent, Model, TextContent } from "@earendil-works/pi-ai";
+ import { type BashResult } from "./bash-executor.ts";
+ import { type CompactionResult } from "./compaction/index.ts";
+ import { type ContextUsage, type ExtensionCommandContextActions, type ExtensionErrorListener, type ExtensionMode, ExtensionRunner, type ExtensionUIContext, type InputSource, type ReplacedSessionContext, type SessionStartEvent, type ShutdownHandler, type ToolDefinition, type ToolInfo } from "./extensions/index.ts";
+@@ -135,6 +135,10 @@ export interface AgentSessionConfig {
+      * a definition-first registry even when callers provide plain AgentTool instances.
+      */
+     baseToolsOverride?: Record<string, AgentTool>;
++    /** @internal Prebuilt definitions used by the headless SDK to avoid loading TUI renderers. */
++    baseToolDefinitions?: Record<string, ToolDefinition>;
++    /** Reset API provider state during reload. Defaults to Pi's compatibility registry reset. */
++    apiProviderReset?: () => void | Promise<void>;
+     /** Mutable ref used by Agent to access the current ExtensionRunner */
+     extensionRunnerRef?: {
+         current?: ExtensionRunner;
+@@ -142,6 +146,8 @@ export interface AgentSessionConfig {
+     /** Session start event metadata emitted when extensions bind to this runtime. */
+     sessionStartEvent?: SessionStartEvent;
+ }
++/** @internal Install stock tool definitions only from the full package entrypoint. */
++export declare function setDefaultBaseToolDefinitionsFactory(factory: (cwd: string, options?: unknown) => Record<string, ToolDefinition>): void;
+ export interface ExtensionBindings {
+     uiContext?: ExtensionUIContext;
+     mode?: ExtensionMode;
+@@ -224,6 +230,8 @@ export declare class AgentSession {
+     private _allowedToolNames?;
+     private _excludedToolNames?;
+     private _baseToolsOverride?;
++    private _baseToolDefinitionsOverride?;
++    private _apiProviderReset?;
+     private _sessionStartEvent;
+     private _extensionUIContext?;
+     private _extensionMode;
+@@ -650,4 +658,4 @@ export declare class AgentSession {
+      */
+     get extensionRunner(): ExtensionRunner;
+ }
+-//# sourceMappingURL=agent-session.d.ts.map
+\ No newline at end of file
++//# sourceMappingURL=agent-session.d.ts.map
+diff --git a/dist/core/agent-session.js b/dist/core/agent-session.js
+index 64f82bf..d9252c1 100644
+--- a/dist/core/agent-session.js
++++ b/dist/core/agent-session.js
+@@ -14,9 +14,7 @@
+  */
+ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+ import { basename, dirname } from "node:path";
+-import { contentText } from "@earendil-works/pi-ai";
+-import { clampThinkingLevel, cleanupSessionResources, getSupportedThinkingLevels, isContextOverflow, isRetryableAssistantError, modelsAreEqual, resetApiProviders, streamSimple, } from "@earendil-works/pi-ai/compat";
+-import { getThemeByName, theme } from "../modes/interactive/theme/theme.js";
++import { clampThinkingLevel, cleanupSessionResources, contentText, getSupportedThinkingLevels, isContextOverflow, isRetryableAssistantError, modelsAreEqual, } from "@earendil-works/pi-ai";
+ import { stripFrontmatter } from "../utils/frontmatter.js";
+ import { resolvePath } from "../utils/paths.js";
+ import { sleep } from "../utils/sleep.js";
+@@ -24,8 +22,6 @@ import { formatNoApiKeyFoundMessage, formatNoModelSelectedMessage } from "./auth
+ import { executeBashWithOperations } from "./bash-executor.js";
+ import { calculateContextTokens, collectEntriesForBranchSummary, compact, estimateContextTokens, estimateTokens, generateBranchSummary, prepareCompaction, shouldCompact, } from "./compaction/index.js";
+ import { DEFAULT_THINKING_LEVEL } from "./defaults.js";
+-import { exportSessionToHtml } from "./export-html/index.js";
+-import { createToolHtmlRenderer } from "./export-html/tool-renderer.js";
+ import { ExtensionRunner, wrapRegisteredTools, } from "./extensions/index.js";
+ import { emitSessionShutdownEvent } from "./extensions/runner.js";
+ import { ModelRegistry } from "./model-registry.js";
+@@ -33,10 +29,15 @@ import { expandPromptTemplate } from "./prompt-templates.js";
+ import { CURRENT_SESSION_VERSION, getLatestCompactionEntry } from "./session-manager.js";
+ import { createSyntheticSourceInfo } from "./source-info.js";
+ import { buildSystemPrompt } from "./system-prompt.js";
+-import { createLocalBashOperations } from "./tools/bash.js";
+-import { createAllToolDefinitions } from "./tools/index.js";
+ import { createToolDefinitionFromAgentTool } from "./tools/tool-definition-wrapper.js";
+ import { addUsageToTotals, createUsageTotals } from "./usage-totals.js";
++const LAZY_COMPAT_STREAM_SIMPLE = Symbol.for("pi-coding-agent.lazy-compat-stream-simple");
++const isLazyCompatStreamSimple = (streamFunction) => streamFunction?.[LAZY_COMPAT_STREAM_SIMPLE] === true;
++let defaultBaseToolDefinitionsFactory;
++/** @internal Install stock tool definitions only from the full package entrypoint. */
++export function setDefaultBaseToolDefinitionsFactory(factory) {
++    defaultBaseToolDefinitionsFactory = factory;
++}
+ /**
+  * Parse a skill block from message text.
+  * Returns null if the text doesn't contain a skill block.
+@@ -116,6 +117,8 @@ export class AgentSession {
+     _allowedToolNames;
+     _excludedToolNames;
+     _baseToolsOverride;
++    _baseToolDefinitionsOverride;
++    _apiProviderReset;
+     _sessionStartEvent;
+     _extensionUIContext;
+     _extensionMode = "print";
+@@ -148,6 +151,8 @@ export class AgentSession {
+         this._allowedToolNames = config.allowedToolNames ? new Set(config.allowedToolNames) : undefined;
+         this._excludedToolNames = config.excludedToolNames ? new Set(config.excludedToolNames) : undefined;
+         this._baseToolsOverride = config.baseToolsOverride;
++        this._baseToolDefinitionsOverride = config.baseToolDefinitions;
++        this._apiProviderReset = config.apiProviderReset;
+         this._sessionStartEvent = config.sessionStartEvent ?? { type: "session_start", reason: "startup" };
+         // Always subscribe to agent events for internal handling
+         // (session persistence, extensions, auto-compaction, retry logic)
+@@ -190,7 +195,7 @@ export class AgentSession {
+         throw new Error(formatNoApiKeyFoundMessage(model.provider));
+     }
+     async _getSummarizationRequestAuth(model) {
+-        if (this.agent.streamFunction === streamSimple) {
++        if (isLazyCompatStreamSimple(this.agent.streamFunction)) {
+             return this._getRequiredRequestAuth(model);
+         }
+         try {
+@@ -1598,7 +1603,7 @@ export class AgentSession {
+             let apiKey;
+             let headers;
+             let env;
+-            if (this.agent.streamFunction === streamSimple) {
++            if (isLazyCompatStreamSimple(this.agent.streamFunction)) {
+                 const authResult = await this._modelRuntime.getAuth(this.model);
+                 if (!authResult?.auth.apiKey)
+                     return false;
+@@ -2022,15 +2027,19 @@ export class AgentSession {
+         const autoResizeImages = this.settingsManager.getImageAutoResize();
+         const shellCommandPrefix = this.settingsManager.getShellCommandPrefix();
+         const shellPath = this.settingsManager.getShellPath();
+-        const baseToolDefinitions = this._baseToolsOverride
+-            ? Object.fromEntries(Object.entries(this._baseToolsOverride).map(([name, tool]) => [
++        const baseToolDefinitions = this._baseToolDefinitionsOverride ??
++            (this._baseToolsOverride
++                ? Object.fromEntries(Object.entries(this._baseToolsOverride).map(([name, tool]) => [
+                 name,
+                 createToolDefinitionFromAgentTool(tool),
+             ]))
+-            : createAllToolDefinitions(this._cwd, {
++                : defaultBaseToolDefinitionsFactory?.(this._cwd, {
+                 read: { autoResizeImages },
+                 bash: { commandPrefix: shellCommandPrefix, shellPath },
+-            });
++            }));
++        if (!baseToolDefinitions) {
++            throw new Error("Built-in tool definitions are unavailable from the headless AgentSession entrypoint. Use createAgentSession() or provide baseToolDefinitions.");
++        }
+         this._baseToolDefinitions = new Map(Object.entries(baseToolDefinitions).map(([name, tool]) => [name, tool]));
+         const extensionsResult = this._resourceLoader.getExtensions();
+         if (options.flagValues) {
+@@ -2058,7 +2067,12 @@ export class AgentSession {
+         await emitSessionShutdownEvent(this._extensionRunner, { type: "session_shutdown", reason: "reload" });
+         await this.settingsManager.reload();
+         this.syncQueueModesFromSettings();
+-        resetApiProviders();
++        if (this._apiProviderReset) {
++            await this._apiProviderReset();
++        }
++        else {
++            await this._modelRuntime.resetCompatibilityApiProviders();
++        }
+         await this._resourceLoader.reload();
+         this._buildRuntime({
+             activeToolNames: this.getActiveToolNames(),
+@@ -2205,7 +2219,9 @@ export class AgentSession {
+         const shellPath = this.settingsManager.getShellPath();
+         const resolvedCommand = prefix ? `${prefix}\n${command}` : command;
+         try {
+-            const result = await executeBashWithOperations(resolvedCommand, this.sessionManager.getCwd(), options?.operations ?? createLocalBashOperations({ shellPath }), {
++            const operations = options?.operations ??
++                (await import("./tools/bash.js")).createLocalBashOperations({ shellPath });
++            const result = await executeBashWithOperations(resolvedCommand, this.sessionManager.getCwd(), operations, {
+                 onChunk: (delta) => {
+                     onChunk?.(delta);
+                     this._emit({ type: "bash_execution_update", id: options?.id, delta });
+@@ -2582,6 +2598,11 @@ export class AgentSession {
+      * @returns Path to exported file
+      */
+     async exportToHtml(outputPath) {
++        const [{ exportSessionToHtml }, { createToolHtmlRenderer }, { getThemeByName, theme }] = await Promise.all([
++            import("./export-html/index.js"),
++            import("./export-html/tool-renderer.js"),
++            import("../modes/interactive/theme/theme.js"),
++        ]);
+         const configuredThemeName = this.settingsManager.getTheme();
+         const themeName = configuredThemeName && getThemeByName(configuredThemeName) ? configuredThemeName : undefined;
+         // Create tool renderer if we have an extension runner (for custom tool HTML rendering)
+@@ -2680,4 +2701,4 @@ export class AgentSession {
+         return this._extensionRunner;
+     }
+ }
+-//# sourceMappingURL=agent-session.js.map
+\ No newline at end of file
++//# sourceMappingURL=agent-session.js.map
+diff --git a/dist/core/compaction/compaction.js b/dist/core/compaction/compaction.js
+index e7ffee7..97ef12f 100644
+--- a/dist/core/compaction/compaction.js
++++ b/dist/core/compaction/compaction.js
+@@ -5,7 +5,6 @@
+  * and after compaction the session is reloaded.
+  */
+ import { contentText, retryAssistantCall, uuidv7 } from "@earendil-works/pi-ai";
+-import { completeSimple } from "@earendil-works/pi-ai/compat";
+ import { convertToLlm } from "../messages.js";
+ import { buildSessionContext, sessionEntryToContextMessages, } from "../session-manager.js";
+ import { computeFileLists, createFileOps, extractFileOpsFromMessage, formatFileOperations, SUMMARIZATION_SYSTEM_PROMPT, serializeConversation, } from "./utils.js";
+@@ -444,9 +443,13 @@ export async function completeSummarization(model, context, options, streamFn, r
+         cacheRetention: "none",
+         sessionId: uuidv7(),
+     };
+-    const produce = async () => streamFn
+-        ? (await streamFn(model, context, requestOptions)).result()
+-        : completeSimple(model, context, requestOptions);
++    const produce = async () => {
++        if (streamFn) {
++            return (await streamFn(model, context, requestOptions)).result();
++        }
++        const { completeSimple } = await import("@earendil-works/pi-ai/compat");
++        return completeSimple(model, context, requestOptions);
++    };
+     return retryAssistantCall(produce, retry, requestOptions.signal, callbacks);
+ }
+ /**
+@@ -642,4 +645,4 @@ async function generateTurnPrefixSummary(messages, model, reserveTokens, apiKey,
+         usage: response.usage,
+     };
+ }
+-//# sourceMappingURL=compaction.js.map
+\ No newline at end of file
++//# sourceMappingURL=compaction.js.map
+diff --git a/dist/core/extensions/loader.js b/dist/core/extensions/loader.js
+index 099e74e..12f2591 100644
+--- a/dist/core/extensions/loader.js
++++ b/dist/core/extensions/loader.js
+@@ -6,53 +6,50 @@ import * as fs from "node:fs";
+ import { createRequire } from "node:module";
+ import * as path from "node:path";
+ import { fileURLToPath } from "node:url";
+-import * as _bundledPiAgentCore from "@earendil-works/pi-agent-core";
+-import * as _bundledPiAiCompat from "@earendil-works/pi-ai/compat";
+-import * as _bundledPiAiOauth from "@earendil-works/pi-ai/oauth";
+-import * as _bundledPiAiProviders from "@earendil-works/pi-ai/providers/all";
+-import * as _bundledPiTui from "@earendil-works/pi-tui";
+ import { createJiti } from "jiti/static";
+-// Static imports of packages that extensions may use.
+-// These MUST be static so Bun bundles them into the compiled binary.
+-// The virtualModules option then makes them available to extensions.
+-import * as _bundledTypebox from "typebox";
+-import * as _bundledTypeboxCompile from "typebox/compile";
+-import * as _bundledTypeboxValue from "typebox/value";
+ import { CONFIG_DIR_NAME, getAgentDir, isBunBinary } from "../../config.js";
+-// NOTE: This import works because loader.ts exports are NOT re-exported from index.ts,
+-// avoiding a circular dependency. Extensions can import from @earendil-works/pi-coding-agent.
+-import * as _bundledPiCodingAgent from "../../index.js";
+ import { resolvePath } from "../../utils/paths.js";
+ import { createEventBus } from "../event-bus.js";
+ import { execCommand } from "../exec.js";
+ import { createSyntheticSourceInfo } from "../source-info.js";
+ import { time } from "../timings.js";
+-/** Modules available to extensions via virtualModules (for compiled Bun binary) */
+-const VIRTUAL_MODULES = {
+-    typebox: _bundledTypebox,
+-    "typebox/compile": _bundledTypeboxCompile,
+-    "typebox/value": _bundledTypeboxValue,
+-    "@sinclair/typebox": _bundledTypebox,
+-    "@sinclair/typebox/compile": _bundledTypeboxCompile,
+-    "@sinclair/typebox/value": _bundledTypeboxValue,
+-    "@earendil-works/pi-agent-core": _bundledPiAgentCore,
+-    "@earendil-works/pi-tui": _bundledPiTui,
+-    // Extensions resolve the pi-ai root to the compat entrypoint (a strict
+-    // superset of the core entrypoint): existing extensions using the old
+-    // global API keep working at runtime until compat is removed.
+-    "@earendil-works/pi-ai": _bundledPiAiCompat,
+-    "@earendil-works/pi-ai/compat": _bundledPiAiCompat,
+-    "@earendil-works/pi-ai/oauth": _bundledPiAiOauth,
+-    "@earendil-works/pi-ai/providers/all": _bundledPiAiProviders,
+-    "@earendil-works/pi-coding-agent": _bundledPiCodingAgent,
+-    "@mariozechner/pi-agent-core": _bundledPiAgentCore,
+-    "@mariozechner/pi-tui": _bundledPiTui,
+-    "@mariozechner/pi-ai": _bundledPiAiCompat,
+-    "@mariozechner/pi-ai/compat": _bundledPiAiCompat,
+-    "@mariozechner/pi-ai/oauth": _bundledPiAiOauth,
+-    "@mariozechner/pi-ai/providers/all": _bundledPiAiProviders,
+-    "@mariozechner/pi-coding-agent": _bundledPiCodingAgent,
+-};
++let virtualModulesPromise;
++/** Modules made available to extensions only when a compiled Bun binary needs them. */
++function loadVirtualModules() {
++    virtualModulesPromise ??= Promise.all([
++        import("typebox"),
++        import("typebox/compile"),
++        import("typebox/value"),
++        import("@earendil-works/pi-agent-core"),
++        import("@earendil-works/pi-tui"),
++        import("@earendil-works/pi-ai/compat"),
++        import("@earendil-works/pi-ai/oauth"),
++        import("@earendil-works/pi-ai/providers/all"),
++        import("../../index.js"),
++    ]).then(([typebox, typeboxCompile, typeboxValue, piAgentCore, piTui, piAiCompat, piAiOauth, piAiProviders, piCodingAgent,]) => ({
++        typebox,
++        "typebox/compile": typeboxCompile,
++        "typebox/value": typeboxValue,
++        "@sinclair/typebox": typebox,
++        "@sinclair/typebox/compile": typeboxCompile,
++        "@sinclair/typebox/value": typeboxValue,
++        "@earendil-works/pi-agent-core": piAgentCore,
++        "@earendil-works/pi-tui": piTui,
++        "@earendil-works/pi-ai": piAiCompat,
++        "@earendil-works/pi-ai/compat": piAiCompat,
++        "@earendil-works/pi-ai/oauth": piAiOauth,
++        "@earendil-works/pi-ai/providers/all": piAiProviders,
++        "@earendil-works/pi-coding-agent": piCodingAgent,
++        "@mariozechner/pi-agent-core": piAgentCore,
++        "@mariozechner/pi-tui": piTui,
++        "@mariozechner/pi-ai": piAiCompat,
++        "@mariozechner/pi-ai/compat": piAiCompat,
++        "@mariozechner/pi-ai/oauth": piAiOauth,
++        "@mariozechner/pi-ai/providers/all": piAiProviders,
++        "@mariozechner/pi-coding-agent": piCodingAgent,
++    }));
++    return virtualModulesPromise;
++}
+ const require = createRequire(import.meta.url);
+ /**
+  * Get aliases for jiti (used in Node.js/development mode).
+@@ -322,12 +319,15 @@ async function loadExtensionModule(extensionPath, cacheToken) {
+             return cachedFactory;
+         }
+     }
++    const moduleResolution = isBunBinary
++        ? { virtualModules: await loadVirtualModules(), tryNative: false }
++        : { alias: getAliases() };
+     const jiti = createJiti(import.meta.url, {
+         moduleCache: false,
+         // In Bun binary: use virtualModules for bundled packages (no filesystem resolution)
+         // Also disable tryNative so jiti handles ALL imports (not just the entry point)
+         // In Node.js/dev: use aliases to resolve to node_modules paths
+-        ...(isBunBinary ? { virtualModules: VIRTUAL_MODULES, tryNative: false } : { alias: getAliases() }),
++        ...moduleResolution,
+     });
+     const module = await jiti.import(extensionPath, { default: true });
+     const factory = module;
+@@ -555,4 +555,4 @@ export async function discoverAndLoadExtensions(configuredPaths, cwd, agentDir =
+     }
+     return loadExtensions(allPaths, resolvedCwd, eventBus);
+ }
+-//# sourceMappingURL=loader.js.map
+\ No newline at end of file
++//# sourceMappingURL=loader.js.map
+diff --git a/dist/core/extensions/runner.d.ts b/dist/core/extensions/runner.d.ts
+index 7a772b3..fa53e5a 100644
+--- a/dist/core/extensions/runner.d.ts
++++ b/dist/core/extensions/runner.d.ts
+@@ -58,6 +58,8 @@ export type SwitchSessionHandler = (sessionPath: string, options?: {
+ }>;
+ export type ReloadHandler = () => Promise<void>;
+ export type ShutdownHandler = () => void;
++/** @internal Install the interactive theme only from the full package entrypoint. */
++export declare function setFallbackExtensionTheme(theme: ExtensionUIContext["theme"]): void;
+ /**
+  * Helper function to emit session_shutdown event to extensions.
+  * Returns true if the event was emitted, false if there were no handlers.
+@@ -168,4 +170,4 @@ export declare class ExtensionRunner {
+     emitInput(text: string, images: ImageContent[] | undefined, source: InputSource, streamingBehavior?: "steer" | "followUp"): Promise<InputEventResult>;
+ }
+ export {};
+-//# sourceMappingURL=runner.d.ts.map
+\ No newline at end of file
++//# sourceMappingURL=runner.d.ts.map
+diff --git a/dist/core/extensions/runner.js b/dist/core/extensions/runner.js
+index 686ff32..ecc0e9e 100644
+--- a/dist/core/extensions/runner.js
++++ b/dist/core/extensions/runner.js
+@@ -1,7 +1,14 @@
+ /**
+  * Extension runner - executes extensions and manages their lifecycle.
+  */
+-import { theme } from "../../modes/interactive/theme/theme.js";
++const headlessTheme = new Proxy({}, {
++    get: (_target, property) => property === "name" ? "headless" : (...args) => String(args.at(-1) ?? ""),
++});
++let fallbackTheme = headlessTheme;
++/** @internal Install the interactive theme only from the full package entrypoint. */
++export function setFallbackExtensionTheme(theme) {
++    fallbackTheme = theme;
++}
+ // Extension shortcuts compete with canonical keybinding ids from keybindings.json.
+ // Only editor-global shortcuts are reserved here. Picker-specific bindings are not.
+ const RESERVED_KEYBINDINGS_FOR_EXTENSION_CONFLICTS = [
+@@ -109,7 +116,7 @@ const noOpUIContext = {
+     setEditorComponent: () => { },
+     getEditorComponent: () => undefined,
+     get theme() {
+-        return theme;
++        return fallbackTheme;
+     },
+     getAllThemes: () => [],
+     getTheme: () => undefined,
+@@ -954,4 +961,4 @@ export class ExtensionRunner {
+             : { action: "continue" };
+     }
+ }
+-//# sourceMappingURL=runner.js.map
+\ No newline at end of file
++//# sourceMappingURL=runner.js.map
+diff --git a/dist/core/model-resolver.js b/dist/core/model-resolver.js
+index 720f0a3..a1dd637 100644
+--- a/dist/core/model-resolver.js
++++ b/dist/core/model-resolver.js
+@@ -4,8 +4,11 @@
+ import { modelsAreEqual } from "@earendil-works/pi-ai";
+ import chalk from "chalk";
+ import { minimatch } from "minimatch";
+-import { isValidThinkingLevel } from "../cli/args.js";
+ import { DEFAULT_THINKING_LEVEL } from "./defaults.js";
++const VALID_THINKING_LEVELS = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
++function isValidThinkingLevel(level) {
++    return VALID_THINKING_LEVELS.includes(level);
++}
+ /** Default model IDs for each known provider */
+ export const defaultModelPerProvider = {
+     "amazon-bedrock": "us.anthropic.claude-opus-4-6-v1",
+@@ -538,4 +541,4 @@ export async function restoreModelFromSession(savedProvider, savedModelId, curre
+     // No models available
+     return { model: undefined, fallbackMessage: undefined };
+ }
+-//# sourceMappingURL=model-resolver.js.map
+\ No newline at end of file
++//# sourceMappingURL=model-resolver.js.map
 diff --git a/dist/core/model-runtime.d.ts b/dist/core/model-runtime.d.ts
-index 79280f1d9079b7a9690f9152cd8ad2ac3f1f5b3d..4ccd39c78aed19dfccf2ac246c54613d3301475b 100644
+index 79280f1..965f0a6 100644
 --- a/dist/core/model-runtime.d.ts
 +++ b/dist/core/model-runtime.d.ts
-@@ -12,6 +12,12 @@ export interface CreateModelRuntimeOptions {
+@@ -1,5 +1,11 @@
+ import { type Api, type AssistantMessage, type AssistantMessageEventStream, type AuthCheck, type AuthInteraction, type AuthResult, type AuthType, type Context, type Credential, type CredentialInfo, type CredentialStore, type Model, type Models, type ModelsApiStreamOptions, type ModelsRefreshOptions, type ModelsRefreshResult, type ModelsSimpleStreamOptions, type ModelsStore, type Provider } from "@earendil-works/pi-ai";
+-import { type AuthStatus, type CompatibilityRequestConfig, type ProviderConfigInput } from "./provider-composer.ts";
++import { type ApiProviderResolver, type AuthStatus, type CompatibilityRequestConfig, type ProviderConfigInput } from "./provider-composer.ts";
++export interface RadiusProviderOptions {
++    id: string;
++    name: string;
++    gateway: string;
++}
++export type RadiusProviderFactory = (options: RadiusProviderOptions) => Provider;
+ export interface CreateModelRuntimeOptions {
+     /** Credential storage. Defaults to the file at authPath. */
+     credentials?: CredentialStore;
+@@ -12,6 +18,18 @@ export interface CreateModelRuntimeOptions {
      /** Timeout for the create-time network model refresh. */
      modelRefreshTimeoutMs?: number;
      catalogBaseUrl?: string;
++    /** Native providers supplied by a host-owned catalogue. Stock providers load lazily when omitted. */
++    nativeProviders?: readonly Provider[];
++    /** Resolve API adapters at stream time so host registrations remain live. */
++    apiProviderResolver?: ApiProviderResolver;
++    /** Build Radius providers without loading the full stock provider catalogue. */
++    radiusProviderFactory?: RadiusProviderFactory;
 +    /**
 +     * Return before the initial model refresh so callers can batch provider
 +     * registrations. Call finishBootstrap() before using the runtime.
@@ -15,7 +464,7 @@ index 79280f1d9079b7a9690f9152cd8ad2ac3f1f5b3d..4ccd39c78aed19dfccf2ac246c54613d
  }
  export interface ModelRuntimeAuthOverrides {
      apiKey?: string;
-@@ -32,8 +38,16 @@ export declare class ModelRuntime implements Models {
+@@ -32,8 +50,20 @@ export declare class ModelRuntime implements Models {
      private snapshot;
      private availabilityRefresh;
      private availabilityError;
@@ -24,15 +473,19 @@ index 79280f1d9079b7a9690f9152cd8ad2ac3f1f5b3d..4ccd39c78aed19dfccf2ac246c54613d
 +    private bootstrapFailure;
 +    private bootstrapAllowNetwork;
 +    private bootstrapRefreshTimeoutMs;
++    private readonly apiProviderResolver;
++    private radiusProviderFactory;
      private constructor();
      static create(options?: CreateModelRuntimeOptions): Promise<ModelRuntime>;
 +    private assertBootstrapReady;
 +    private assertBootstrapMutable;
 +    finishBootstrap(options?: ModelsRefreshOptions): Promise<ModelsRefreshResult>;
++    /** @internal Reset the stock global API registry only when this runtime uses it. */
++    resetCompatibilityApiProviders(): Promise<void>;
      private configureRadiusProviders;
      private providerIds;
      private recomposeProvider;
-@@ -74,6 +88,7 @@ export declare class ModelRuntime implements Models {
+@@ -74,8 +104,9 @@ export declare class ModelRuntime implements Models {
      login(providerId: string, type: AuthType, interaction: AuthInteraction): Promise<Credential>;
      logout(providerId: string): Promise<void>;
      refresh(options?: ModelsRefreshOptions): Promise<ModelsRefreshResult>;
@@ -40,34 +493,91 @@ index 79280f1d9079b7a9690f9152cd8ad2ac3f1f5b3d..4ccd39c78aed19dfccf2ac246c54613d
      registerNativeProvider(provider: Provider): void;
      registerProvider(providerId: string, config: ProviderConfigInput): void;
      unregisterProvider(providerId: string): void;
+ }
+-//# sourceMappingURL=model-runtime.d.ts.map
+\ No newline at end of file
++//# sourceMappingURL=model-runtime.d.ts.map
 diff --git a/dist/core/model-runtime.js b/dist/core/model-runtime.js
-index e81a5368e8072e452a16ffbbfb4db7767a3a0e38..4420a04799800122addcd83e82e9c6555fc714e5 100644
+index e81a536..506ec23 100644
 --- a/dist/core/model-runtime.js
 +++ b/dist/core/model-runtime.js
-@@ -43,6 +43,11 @@ export class ModelRuntime {
+@@ -1,6 +1,5 @@
+ import { dirname, join } from "node:path";
+ import { createModels, lazyStream, ModelsError, } from "@earendil-works/pi-ai";
+-import * as builtinProviderCatalog from "@earendil-works/pi-ai/providers/all";
+ import { getAgentDir } from "../config.js";
+ import { AuthStorage as DefaultAuthStorage } from "./auth-storage.js";
+ import { ModelConfig } from "./model-config.js";
+@@ -43,11 +42,20 @@ export class ModelRuntime {
      };
      availabilityRefresh;
      availabilityError;
+-    constructor(credentials, config, modelsPath, modelsStore, providers, modelNetworkEnabled) {
 +    bootstrapState = "pending";
 +    bootstrapPromise;
 +    bootstrapFailure;
 +    bootstrapAllowNetwork = false;
 +    bootstrapRefreshTimeoutMs = 15_000;
-     constructor(credentials, config, modelsPath, modelsStore, providers, modelNetworkEnabled) {
++    apiProviderResolver;
++    radiusProviderFactory;
++    constructor(credentials, config, modelsPath, modelsStore, providers, modelNetworkEnabled, apiProviderResolver, radiusProviderFactory) {
          this.credentials = credentials;
          this.config = config;
-@@ -71,19 +76,60 @@ export class ModelRuntime {
-         const runtime = new ModelRuntime(credentials, config, modelsPath, modelsStore, providers, process.env.PI_OFFLINE === undefined);
-         runtime.configureRadiusProviders();
-         runtime.rebuildProviders();
+         this.modelsPath = modelsPath;
+         this.modelNetworkEnabled = modelNetworkEnabled;
++        this.apiProviderResolver = apiProviderResolver;
++        this.radiusProviderFactory = radiusProviderFactory;
+         this.defaultBuiltins = new Map(providers.map((provider) => [provider.id, provider]));
+         for (const [providerId, provider] of this.defaultBuiltins)
+             this.builtins.set(providerId, provider);
+@@ -62,38 +70,103 @@ export class ModelRuntime {
+             (modelsPath
+                 ? new FileModelsStore(options.modelsStorePath ?? join(dirname(modelsPath), "models-store.json"))
+                 : new InMemoryCodingAgentModelsStore());
+-        const builtinModelDataGeneratedAt = builtinProviderCatalog.getBuiltinModelDataGeneratedAt();
+-        const providers = builtinProviderCatalog
+-            .builtinProviders()
+-            .map((provider) => provider.id === "radius"
+-            ? provider
+-            : withRemoteCatalog(provider, options.catalogBaseUrl, builtinModelDataGeneratedAt));
+-        const runtime = new ModelRuntime(credentials, config, modelsPath, modelsStore, providers, process.env.PI_OFFLINE === undefined);
+-        runtime.configureRadiusProviders();
+-        runtime.rebuildProviders();
 -        const refreshFromNetwork = runtime.modelNetworkEnabled && options.allowModelNetwork === true;
 -        const controller = refreshFromNetwork ? new AbortController() : undefined;
+-        const timeout = controller
+-            ? setTimeout(() => controller.abort(), options.modelRefreshTimeoutMs ?? 15_000)
+-            : undefined;
+-        try {
+-            await runtime.refresh({ allowNetwork: refreshFromNetwork, signal: controller?.signal });
++        let providers;
++        let radiusProviderFactory = options.radiusProviderFactory;
++        if (options.nativeProviders) {
++            providers = [...options.nativeProviders];
+         }
+-        finally {
+-            if (timeout)
+-                clearTimeout(timeout);
++        else {
++            const builtinProviderCatalog = await import("@earendil-works/pi-ai/providers/all");
++            const builtinModelDataGeneratedAt = builtinProviderCatalog.getBuiltinModelDataGeneratedAt();
++            providers = builtinProviderCatalog
++                .builtinProviders()
++                .map((provider) => provider.id === "radius"
++                ? provider
++                : withRemoteCatalog(provider, options.catalogBaseUrl, builtinModelDataGeneratedAt));
++            radiusProviderFactory ??= builtinProviderCatalog.radiusProvider;
+         }
++        const runtime = new ModelRuntime(credentials, config, modelsPath, modelsStore, providers, process.env.PI_OFFLINE === undefined, options.apiProviderResolver, radiusProviderFactory);
++        await runtime.configureRadiusProviders();
++        runtime.rebuildProviders();
 +        runtime.bootstrapAllowNetwork = runtime.modelNetworkEnabled && options.allowModelNetwork === true;
 +        runtime.bootstrapRefreshTimeoutMs = options.modelRefreshTimeoutMs ?? 15_000;
 +        if (!options.deferInitialRefresh)
 +            await runtime.finishBootstrap();
-+        return runtime;
-+    }
+         return runtime;
+     }
+-    configureRadiusProviders() {
 +    assertBootstrapReady(operation) {
 +        if (this.bootstrapState === "ready")
 +            return;
@@ -88,18 +598,9 @@ index e81a5368e8072e452a16ffbbfb4db7767a3a0e38..4420a04799800122addcd83e82e9c655
 +        const requestedNetwork = options.allowNetwork ?? this.bootstrapAllowNetwork;
 +        const allowNetwork = this.modelNetworkEnabled && requestedNetwork;
 +        const controller = allowNetwork && !options.signal ? new AbortController() : undefined;
-         const timeout = controller
--            ? setTimeout(() => controller.abort(), options.modelRefreshTimeoutMs ?? 15_000)
++        const timeout = controller
 +            ? setTimeout(() => controller.abort(), this.bootstrapRefreshTimeoutMs)
-             : undefined;
--        try {
--            await runtime.refresh({ allowNetwork: refreshFromNetwork, signal: controller?.signal });
--        }
--        finally {
--            if (timeout)
--                clearTimeout(timeout);
--        }
--        return runtime;
++            : undefined;
 +        const run = (async () => {
 +            try {
 +                return await this.refreshImpl({
@@ -125,10 +626,45 @@ index e81a5368e8072e452a16ffbbfb4db7767a3a0e38..4420a04799800122addcd83e82e9c655
 +        });
 +        this.bootstrapPromise = bootstrap;
 +        return bootstrap;
-     }
-     configureRadiusProviders() {
++    }
++    /** @internal Reset the stock global API registry only when this runtime uses it. */
++    async resetCompatibilityApiProviders() {
++        if (this.apiProviderResolver)
++            return;
++        const { resetApiProviders } = await import("@earendil-works/pi-ai/compat");
++        resetApiProviders();
++    }
++    async configureRadiusProviders() {
          this.builtins.clear();
-@@ -194,21 +240,27 @@ export class ModelRuntime {
+         for (const [providerId, provider] of this.defaultBuiltins)
+             this.builtins.set(providerId, provider);
++        const radiusConfigs = [];
+         for (const providerId of this.config.getProviderIds()) {
+             const config = this.config.getProvider(providerId);
+             if (config?.oauth !== "radius" || !config.baseUrl)
+                 continue;
+-            this.builtins.set(providerId, builtinProviderCatalog.radiusProvider({
++            radiusConfigs.push([providerId, config]);
++        }
++        if (radiusConfigs.length > 0 && !this.radiusProviderFactory) {
++            const { radiusProvider } = await import("@earendil-works/pi-ai/providers/radius");
++            this.radiusProviderFactory = radiusProvider;
++        }
++        for (const [providerId, config] of radiusConfigs) {
++            this.builtins.set(providerId, this.radiusProviderFactory({
+                 id: providerId,
+                 name: config.name ?? providerId,
+                 gateway: config.baseUrl.replace(/\/v1\/?$/u, ""),
+@@ -123,7 +196,7 @@ export class ModelRuntime {
+             return;
+         }
+         try {
+-            this.models.setProvider(composeModelProvider(providerId, base, this.config, extension));
++            this.models.setProvider(composeModelProvider(providerId, base, this.config, extension, this.apiProviderResolver));
+             this.compositionErrors.delete(providerId);
+         }
+         catch (error) {
+@@ -194,21 +267,27 @@ export class ModelRuntime {
          return this.queueAvailabilityRefresh(this.availabilityRefresh);
      }
      getProviders() {
@@ -156,7 +692,7 @@ index e81a5368e8072e452a16ffbbfb4db7767a3a0e38..4420a04799800122addcd83e82e9c655
          if (providerId) {
              if (this.availabilityRefresh) {
                  await this.availabilityRefresh;
-@@ -226,6 +278,7 @@ export class ModelRuntime {
+@@ -226,6 +305,7 @@ export class ModelRuntime {
          return this.snapshot.available;
      }
      getAvailableSnapshot() {
@@ -164,7 +700,7 @@ index e81a5368e8072e452a16ffbbfb4db7767a3a0e38..4420a04799800122addcd83e82e9c655
          return this.snapshot.available;
      }
      getError() {
-@@ -238,6 +291,8 @@ export class ModelRuntime {
+@@ -238,6 +318,8 @@ export class ModelRuntime {
          }
          if (this.availabilityError)
              errors.push(`Availability refresh: ${this.availabilityError}`);
@@ -173,7 +709,7 @@ index e81a5368e8072e452a16ffbbfb4db7767a3a0e38..4420a04799800122addcd83e82e9c655
          return errors.length > 0 ? errors.join("\n\n") : undefined;
      }
      getRegisteredProviderConfig(providerId) {
-@@ -251,15 +306,19 @@ export class ModelRuntime {
+@@ -251,15 +333,19 @@ export class ModelRuntime {
      }
      /** @internal Compatibility fallback for ModelRegistry when provider auth is unconfigured. */
      getCompatibilityRequestConfig(model) {
@@ -193,7 +729,7 @@ index e81a5368e8072e452a16ffbbfb4db7767a3a0e38..4420a04799800122addcd83e82e9c655
          if (typeof providerOrModel === "string")
              return this.models.getAuth(providerOrModel, overrides);
          const resolution = await this.models.getAuth(providerOrModel, overrides);
-@@ -275,6 +334,7 @@ export class ModelRuntime {
+@@ -275,6 +361,7 @@ export class ModelRuntime {
          };
      }
      async setRuntimeApiKey(providerId, apiKey, refreshOptions = {}) {
@@ -201,7 +737,7 @@ index e81a5368e8072e452a16ffbbfb4db7767a3a0e38..4420a04799800122addcd83e82e9c655
          this.credentials.setRuntimeApiKey(providerId, apiKey);
          const auth = new Map(this.snapshot.auth).set(providerId, { type: "api_key", source: "runtime API key" });
          const configuredProviders = new Set(this.snapshot.configuredProviders).add(providerId);
-@@ -289,13 +349,16 @@ export class ModelRuntime {
+@@ -289,13 +376,16 @@ export class ModelRuntime {
          await this.refresh(refreshOptions);
      }
      async removeRuntimeApiKey(providerId) {
@@ -218,7 +754,7 @@ index e81a5368e8072e452a16ffbbfb4db7767a3a0e38..4420a04799800122addcd83e82e9c655
          if (this.credentials.hasRuntimeApiKey(providerId))
              return { configured: true, source: "runtime" };
          if (this.snapshot.storedProviders.has(providerId))
-@@ -307,6 +370,7 @@ export class ModelRuntime {
+@@ -307,6 +397,7 @@ export class ModelRuntime {
          return check ? { configured: true, source: "environment", label: check.source } : { configured: false };
      }
      async prepareRequest(model, options) {
@@ -226,7 +762,7 @@ index e81a5368e8072e452a16ffbbfb4db7767a3a0e38..4420a04799800122addcd83e82e9c655
          const provider = this.models.getProvider(model.provider);
          if (!provider)
              throw new ModelsError("provider", `Unknown provider: ${model.provider}`);
-@@ -332,6 +396,7 @@ export class ModelRuntime {
+@@ -332,6 +423,7 @@ export class ModelRuntime {
          };
      }
      stream(model, context, options) {
@@ -234,7 +770,7 @@ index e81a5368e8072e452a16ffbbfb4db7767a3a0e38..4420a04799800122addcd83e82e9c655
          return lazyStream(model, async () => {
              const prepared = await this.prepareRequest(model, options);
              return prepared.provider.stream(prepared.model, context, prepared.options);
-@@ -341,6 +406,7 @@ export class ModelRuntime {
+@@ -341,6 +433,7 @@ export class ModelRuntime {
          return this.stream(model, context, options).result();
      }
      streamSimple(model, context, options) {
@@ -242,7 +778,7 @@ index e81a5368e8072e452a16ffbbfb4db7767a3a0e38..4420a04799800122addcd83e82e9c655
          return lazyStream(model, async () => {
              const prepared = await this.prepareRequest(model, options);
              return prepared.provider.streamSimple(prepared.model, context, prepared.options);
-@@ -350,17 +416,23 @@ export class ModelRuntime {
+@@ -350,19 +443,25 @@ export class ModelRuntime {
          return this.streamSimple(model, context, options).result();
      }
      async login(providerId, type, interaction) {
@@ -264,9 +800,12 @@ index e81a5368e8072e452a16ffbbfb4db7767a3a0e38..4420a04799800122addcd83e82e9c655
 +    }
 +    async refreshImpl(options = {}) {
          this.config = await ModelConfig.load(this.modelsPath);
-         this.configureRadiusProviders();
+-        this.configureRadiusProviders();
++        await this.configureRadiusProviders();
          this.rebuildProviders();
-@@ -384,15 +456,18 @@ export class ModelRuntime {
+         const refreshOptions = {
+             ...options,
+@@ -384,15 +483,18 @@ export class ModelRuntime {
          return result;
      }
      registerNativeProvider(provider) {
@@ -286,7 +825,7 @@ index e81a5368e8072e452a16ffbbfb4db7767a3a0e38..4420a04799800122addcd83e82e9c655
          // Validate the incoming registration on its own, like the legacy registry:
          // a broken re-registration must throw without touching the stored config.
          validateExtensionProvider(providerId, this.builtins.get(providerId), this.config.getProvider(providerId), config);
-@@ -426,14 +501,17 @@ export class ModelRuntime {
+@@ -426,14 +528,17 @@ export class ModelRuntime {
                  available: this.snapshot.all.filter((model) => configuredProviders.has(model.provider)),
              };
          }
@@ -305,4 +844,1150 @@ index e81a5368e8072e452a16ffbbfb4db7767a3a0e38..4420a04799800122addcd83e82e9c655
 +            void this.refresh({ allowNetwork: false });
      }
  }
- //# sourceMappingURL=model-runtime.js.map
+-//# sourceMappingURL=model-runtime.js.map
+\ No newline at end of file
++//# sourceMappingURL=model-runtime.js.map
+diff --git a/dist/core/provider-composer.d.ts b/dist/core/provider-composer.d.ts
+index 30f450d..7393c51 100644
+--- a/dist/core/provider-composer.d.ts
++++ b/dist/core/provider-composer.d.ts
+@@ -41,10 +41,11 @@ export type AuthStatus = {
+     source?: "stored" | "runtime" | "environment" | "fallback" | "models_json_key" | "models_json_command";
+     label?: string;
+ };
++export type ApiProviderResolver = (api: Api) => Pick<Provider, "stream" | "streamSimple"> | undefined;
+ export declare const clearApiKeyCache: typeof clearConfigValueCache;
+ export declare function validateExtensionProvider(providerId: string, base: Provider | undefined, modelsConfig: ModelsJsonProvider | undefined, extension: ProviderConfigInput): void;
+ /** Compose built-in, models.json, and extension layers without reading credentials. */
+-export declare function composeModelProvider(providerId: string, base: Provider | undefined, modelConfig: ModelConfig, extension: ProviderConfigInput | undefined): Provider;
++export declare function composeModelProvider(providerId: string, base: Provider | undefined, modelConfig: ModelConfig, extension: ProviderConfigInput | undefined, apiProviderResolver?: ApiProviderResolver): Provider;
+ export declare function resolveConfiguredModelHeaders(model: Model<Api>, config: ModelsJsonProvider | undefined, extension: ProviderConfigInput | undefined, env?: Record<string, string>): Record<string, string> | undefined;
+ export interface CompatibilityRequestConfig {
+     headers?: ProviderHeaders;
+@@ -52,4 +53,4 @@ export interface CompatibilityRequestConfig {
+ }
+ export declare function resolveCompatibilityRequestConfig(model: Model<Api>, config: ModelsJsonProvider | undefined, extension: ProviderConfigInput | undefined): CompatibilityRequestConfig;
+ export declare function configuredRequestAuthStatus(config: ModelsJsonProvider | undefined, extension: ProviderConfigInput | undefined): AuthStatus | undefined;
+-//# sourceMappingURL=provider-composer.d.ts.map
+\ No newline at end of file
++//# sourceMappingURL=provider-composer.d.ts.map
+diff --git a/dist/core/provider-composer.js b/dist/core/provider-composer.js
+index 6a9e2ef..ec2b37a 100644
+--- a/dist/core/provider-composer.js
++++ b/dist/core/provider-composer.js
+@@ -1,7 +1,11 @@
+ import { lazyStream, } from "@earendil-works/pi-ai";
+-import { getApiProvider } from "@earendil-works/pi-ai/compat";
+ import { clearConfigValueCache, getConfigValueEnvVarNames, isCommandConfigValue, isConfigValueConfigured, resolveConfigValueOrThrow, resolveHeadersOrThrow, } from "./resolve-config-value.js";
+ export const clearApiKeyCache = clearConfigValueCache;
++let compatApiProviderResolverPromise;
++async function resolveCompatApiProvider(api) {
++    compatApiProviderResolverPromise ??= import("@earendil-works/pi-ai/compat").then(({ getApiProvider }) => getApiProvider);
++    return (await compatApiProviderResolverPromise)(api);
++}
+ function mergeCompat(base, override) {
+     if (!override)
+         return base;
+@@ -277,7 +281,7 @@ export function validateExtensionProvider(providerId, base, modelsConfig, extens
+     applyExtension(providerId, applyModelsJson(providerId, base?.getModels() ?? [], modelsConfig), extension);
+ }
+ /** Compose built-in, models.json, and extension layers without reading credentials. */
+-export function composeModelProvider(providerId, base, modelConfig, extension) {
++export function composeModelProvider(providerId, base, modelConfig, extension, apiProviderResolver) {
+     const config = modelConfig.getProvider(providerId);
+     let extensionOAuthCredential;
+     let refreshedExtensionModels;
+@@ -310,7 +314,9 @@ export function composeModelProvider(providerId, base, modelConfig, extension) {
+                 ? base.streamSimple(model, context, options)
+                 : base.stream(model, context, options);
+         }
+-        const api = getApiProvider(model.api);
++        const api = apiProviderResolver
++            ? apiProviderResolver(model.api)
++            : await resolveCompatApiProvider(model.api);
+         if (!api)
+             throw new Error(`No API provider registered for api: ${model.api}`);
+         return simple
+@@ -372,4 +378,4 @@ export function configuredRequestAuthStatus(config, extension) {
+     }
+     return { configured: true, source: extension?.apiKey !== undefined ? "fallback" : "models_json_key" };
+ }
+-//# sourceMappingURL=provider-composer.js.map
+\ No newline at end of file
++//# sourceMappingURL=provider-composer.js.map
+diff --git a/dist/core/resource-loader.js b/dist/core/resource-loader.js
+index 8f4ac47..b0b0ceb 100644
+--- a/dist/core/resource-loader.js
++++ b/dist/core/resource-loader.js
+@@ -2,7 +2,6 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+ import { dirname, join, resolve, sep } from "node:path";
+ import chalk from "chalk";
+ import { CONFIG_DIR_NAME } from "../config.js";
+-import { loadThemeFromPath } from "../modes/interactive/theme/theme.js";
+ import { canonicalizePath, isLocalPath, resolvePath } from "../utils/paths.js";
+ import { createEventBus } from "./event-bus.js";
+ import { clearExtensionCache, createExtensionRuntime, loadExtensionFromFactory, loadExtensionsCached, } from "./extensions/loader.js";
+@@ -12,6 +11,12 @@ import { SettingsManager } from "./settings-manager.js";
+ import { loadSkills } from "./skills.js";
+ import { createSourceInfo } from "./source-info.js";
+ import { resetTimings } from "./timings.js";
++let loadThemeFromPath;
++async function ensureThemeLoader() {
++    if (!loadThemeFromPath) {
++        ({ loadThemeFromPath } = await import("../modes/interactive/theme/theme.js"));
++    }
++}
+ function resolvePromptInput(input, description) {
+     if (!input) {
+         return undefined;
+@@ -312,6 +317,9 @@ export class DefaultResourceLoader {
+             ? this.mergePaths(cliEnabledThemes, this.additionalThemePaths)
+             : this.mergePaths([...cliEnabledThemes, ...enabledThemes], this.additionalThemePaths);
+         this.lastThemePaths = themePaths;
++        if (!this.noThemes || themePaths.length > 0) {
++            await ensureThemeLoader();
++        }
+         this.updateThemesFromPaths(themePaths, metadataByPath);
+         for (const p of this.additionalThemePaths) {
+             const resolved = this.resolveResourcePath(p);
+@@ -673,6 +681,8 @@ export class DefaultResourceLoader {
+     }
+     loadThemeFromFile(filePath, themes, diagnostics) {
+         try {
++            if (!loadThemeFromPath)
++                throw new Error("Theme loader is unavailable in headless mode");
+             themes.push(loadThemeFromPath(filePath));
+         }
+         catch (error) {
+@@ -814,4 +824,4 @@ export class DefaultResourceLoader {
+         return conflicts;
+     }
+ }
+-//# sourceMappingURL=resource-loader.js.map
+\ No newline at end of file
++//# sourceMappingURL=resource-loader.js.map
+diff --git a/dist/core/sdk.d.ts b/dist/core/sdk.d.ts
+index 7778619..3886ada 100644
+--- a/dist/core/sdk.d.ts
++++ b/dist/core/sdk.d.ts
+@@ -1,12 +1,11 @@
+ import { type ThinkingLevel } from "@earendil-works/pi-agent-core";
+-import { type Model } from "@earendil-works/pi-ai/compat";
++import { type Model } from "@earendil-works/pi-ai";
+ import { AgentSession } from "./agent-session.ts";
+ import type { LoadExtensionsResult, SessionStartEvent, ToolDefinition } from "./extensions/index.ts";
+ import { ModelRuntime } from "./model-runtime.ts";
+ import type { ResourceLoader } from "./resource-loader.ts";
+ import { SessionManager } from "./session-manager.ts";
+ import { SettingsManager } from "./settings-manager.ts";
+-import { createBashTool, createCodingTools, createEditTool, createFindTool, createGrepTool, createLsTool, createReadOnlyTools, createReadTool, createWriteTool, withFileMutationQueue } from "./tools/index.ts";
+ export interface CreateAgentSessionOptions {
+     /** Working directory for project-local discovery. Default: process.cwd() */
+     cwd?: string;
+@@ -51,6 +50,8 @@ export interface CreateAgentSessionOptions {
+     settingsManager?: SettingsManager;
+     /** Session start event metadata for extension runtime startup. */
+     sessionStartEvent?: SessionStartEvent;
++    /** Reset API provider state during reload. Defaults to Pi's compatibility registry reset. */
++    apiProviderReset?: () => void | Promise<void>;
+ }
+ /** Result from createAgentSession */
+ export interface CreateAgentSessionResult {
+@@ -66,7 +67,6 @@ export type { ExtensionAPI, ExtensionCommandContext, ExtensionContext, Extension
+ export type { PromptTemplate } from "./prompt-templates.ts";
+ export type { Skill } from "./skills.ts";
+ export type { Tool } from "./tools/index.ts";
+-export { withFileMutationQueue, createCodingTools, createReadOnlyTools, createReadTool, createBashTool, createEditTool, createWriteTool, createGrepTool, createFindTool, createLsTool, };
+ /**
+  * Create an AgentSession with the specified options.
+  *
+@@ -103,4 +103,9 @@ export { withFileMutationQueue, createCodingTools, createReadOnlyTools, createRe
+  * ```
+  */
+ export declare function createAgentSession(options?: CreateAgentSessionOptions): Promise<CreateAgentSessionResult>;
+-//# sourceMappingURL=sdk.d.ts.map
+\ No newline at end of file
++/**
++ * Create an AgentSession without evaluating Pi's interactive tool renderers or theme stack.
++ * Built-in tools are omitted; callers can supply customTools or import core/tools/headless.
++ */
++export declare function createHeadlessAgentSession(options?: CreateAgentSessionOptions): Promise<CreateAgentSessionResult>;
++//# sourceMappingURL=sdk.d.ts.map
+diff --git a/dist/core/sdk.js b/dist/core/sdk.js
+index 2e8e67c..90eb7d5 100644
+--- a/dist/core/sdk.js
++++ b/dist/core/sdk.js
+@@ -1,6 +1,6 @@
+ import { join } from "node:path";
+ import { Agent, setDefaultStreamFn } from "@earendil-works/pi-agent-core";
+-import { clampThinkingLevel, streamSimple } from "@earendil-works/pi-ai/compat";
++import { clampThinkingLevel, lazyStream } from "@earendil-works/pi-ai";
+ import { getAgentDir } from "../config.js";
+ import { resolvePath } from "../utils/paths.js";
+ import { AgentSession } from "./agent-session.js";
+@@ -14,16 +14,19 @@ import { DefaultResourceLoader } from "./resource-loader.js";
+ import { getDefaultSessionDir, SessionManager } from "./session-manager.js";
+ import { SettingsManager } from "./settings-manager.js";
+ import { time } from "./timings.js";
+-import { createBashTool, createCodingTools, createEditTool, createFindTool, createGrepTool, createLsTool, createReadOnlyTools, createReadTool, createWriteTool, withFileMutationQueue, } from "./tools/index.js";
++// Easy headless patch contract: planning/pi-headless-runtime-patch.md
++const LAZY_COMPAT_STREAM_SIMPLE = Symbol.for("pi-coding-agent.lazy-compat-stream-simple");
++const lazyCompatStreamSimple = (model, context, options) => lazyStream(model, async () => {
++    const { streamSimple } = await import("@earendil-works/pi-ai/compat");
++    return streamSimple(model, context, options);
++});
++Object.defineProperty(lazyCompatStreamSimple, LAZY_COMPAT_STREAM_SIMPLE, { value: true });
+ // Preserve the pre-0.81 fallback for extensions that construct Agent instances
+ // or invoke low-level agent loops without supplying streamFn. Agent core remains
+ // provider-agnostic and does not import pi-ai/compat itself.
+-setDefaultStreamFn(streamSimple);
++setDefaultStreamFn(lazyCompatStreamSimple);
+ // Re-exports
+ export * from "./agent-session-runtime.js";
+-export { withFileMutationQueue, 
+-// Tool factories (for custom cwd)
+-createCodingTools, createReadOnlyTools, createReadTool, createBashTool, createEditTool, createWriteTool, createGrepTool, createFindTool, createLsTool, };
+ // Helper Functions
+ function getDefaultAgentDir() {
+     return getAgentDir();
+@@ -64,6 +67,16 @@ function getDefaultAgentDir() {
+  * ```
+  */
+ export async function createAgentSession(options = {}) {
++    return createAgentSessionInternal(options, false);
++}
++/**
++ * Create an AgentSession without evaluating Pi's interactive tool renderers or theme stack.
++ * Built-in tools are omitted; callers can supply customTools or import core/tools/headless.
++ */
++export async function createHeadlessAgentSession(options = {}) {
++    return createAgentSessionInternal(options, true);
++}
++async function createAgentSessionInternal(options, headless) {
+     const cwd = resolvePath(options.cwd ?? options.sessionManager?.getCwd() ?? process.cwd());
+     const agentDir = options.agentDir ? resolvePath(options.agentDir) : getDefaultAgentDir();
+     let resourceLoader = options.resourceLoader;
+@@ -73,7 +86,7 @@ export async function createAgentSession(options = {}) {
+     const settingsManager = options.settingsManager ?? SettingsManager.create(cwd, agentDir);
+     const sessionManager = options.sessionManager ?? SessionManager.create(cwd, getDefaultSessionDir(cwd, agentDir));
+     if (!resourceLoader) {
+-        resourceLoader = new DefaultResourceLoader({ cwd, agentDir, settingsManager });
++        resourceLoader = new DefaultResourceLoader({ cwd, agentDir, settingsManager, noThemes: headless });
+         await resourceLoader.reload();
+         time("resourceLoader.reload");
+     }
+@@ -129,7 +142,7 @@ export async function createAgentSession(options = {}) {
+     else {
+         thinkingLevel = clampThinkingLevel(model, thinkingLevel);
+     }
+-    const defaultActiveToolNames = ["read", "bash", "edit", "write"];
++    const defaultActiveToolNames = headless ? [] : ["read", "bash", "edit", "write"];
+     const allowedToolNames = options.tools ?? (options.noTools === "all" ? [] : undefined);
+     const excludedToolNames = options.excludeTools;
+     const excludedToolNameSet = excludedToolNames ? new Set(excludedToolNames) : undefined;
+@@ -242,6 +255,17 @@ export async function createAgentSession(options = {}) {
+         }
+         sessionManager.appendThinkingLevelChange(thinkingLevel);
+     }
++    let baseToolDefinitions = {};
++    if (!headless && !options.noTools) {
++        const { createAllToolDefinitions } = await import("./tools/index.js");
++        baseToolDefinitions = createAllToolDefinitions(cwd, {
++            read: { autoResizeImages: settingsManager.getImageAutoResize() },
++            bash: {
++                commandPrefix: settingsManager.getShellCommandPrefix(),
++                shellPath: settingsManager.getShellPath(),
++            },
++        });
++    }
+     const session = new AgentSession({
+         agent,
+         sessionManager,
+@@ -254,6 +278,8 @@ export async function createAgentSession(options = {}) {
+         initialActiveToolNames,
+         allowedToolNames,
+         excludedToolNames,
++        baseToolDefinitions,
++        apiProviderReset: options.apiProviderReset,
+         extensionRunnerRef,
+         sessionStartEvent: options.sessionStartEvent,
+     });
+@@ -264,4 +290,4 @@ export async function createAgentSession(options = {}) {
+         modelFallbackMessage,
+     };
+ }
+-//# sourceMappingURL=sdk.js.map
+\ No newline at end of file
++//# sourceMappingURL=sdk.js.map
+diff --git a/dist/core/tools/edit.js b/dist/core/tools/edit.js
+index 1940549..05cce3a 100644
+--- a/dist/core/tools/edit.js
++++ b/dist/core/tools/edit.js
+@@ -1,59 +1,9 @@
+ import { Box, Container, Spacer, Text } from "@earendil-works/pi-tui";
+-import { constants } from "fs";
+-import { access as fsAccess, readFile as fsReadFile, writeFile as fsWriteFile } from "fs/promises";
+-import { Type } from "typebox";
+ import { renderDiff } from "../../modes/interactive/components/diff.js";
+-import { applyEditsToNormalizedContent, computeEditsDiff, detectLineEnding, generateDiffString, generateUnifiedPatch, normalizeToLF, restoreLineEndings, stripBom, } from "./edit-diff.js";
+-import { withFileMutationQueue } from "./file-mutation-queue.js";
+-import { resolveToCwd } from "./path-utils.js";
++import { computeEditsDiff } from "./edit-diff.js";
++import { createHeadlessEditToolDefinition } from "./headless.js";
+ import { renderToolPath, str } from "./render-utils.js";
+ import { wrapToolDefinition } from "./tool-definition-wrapper.js";
+-const replaceEditSchema = Type.Object({
+-    oldText: Type.String({
+-        description: "Exact text for one targeted replacement. It must be unique in the original file and must not overlap with any other edits[].oldText in the same call.",
+-    }),
+-    newText: Type.String({ description: "Replacement text for this targeted edit." }),
+-}, {});
+-const editSchema = Type.Object({
+-    path: Type.String({ description: "Path to the file to edit (relative or absolute)" }),
+-    edits: Type.Array(replaceEditSchema, {
+-        description: "One or more targeted replacements. Each edit is matched against the original file, not incrementally. Do not include overlapping or nested edits. If two changes touch the same block or nearby lines, merge them into one edit instead.",
+-    }),
+-}, {});
+-const defaultEditOperations = {
+-    readFile: (path) => fsReadFile(path),
+-    writeFile: (path, content) => fsWriteFile(path, content, "utf-8"),
+-    access: (path) => fsAccess(path, constants.R_OK | constants.W_OK),
+-};
+-function prepareEditArguments(input) {
+-    if (!input || typeof input !== "object") {
+-        return input;
+-    }
+-    const args = input;
+-    // Some models (Opus 4.6, GLM-5.1) send edits as a JSON string instead of an array
+-    if (typeof args.edits === "string") {
+-        try {
+-            const parsed = JSON.parse(args.edits);
+-            if (Array.isArray(parsed))
+-                args.edits = parsed;
+-        }
+-        catch { }
+-    }
+-    const legacy = args;
+-    if (typeof legacy.oldText !== "string" || typeof legacy.newText !== "string") {
+-        return args;
+-    }
+-    const edits = Array.isArray(legacy.edits) ? [...legacy.edits] : [];
+-    edits.push({ oldText: legacy.oldText, newText: legacy.newText });
+-    const { oldText: _oldText, newText: _newText, ...rest } = legacy;
+-    return { ...rest, edits };
+-}
+-function validateEditInput(input) {
+-    if (!Array.isArray(input.edits) || input.edits.length === 0) {
+-        throw new Error("Edit tool input is invalid. edits must contain at least one replacement.");
+-    }
+-    return { path: input.path, edits: input.edits };
+-}
+ function createEditCallRenderComponent() {
+     return Object.assign(new Box(1, 1, (text) => text), {
+         preview: undefined,
+@@ -156,70 +106,8 @@ function setEditPreview(component, preview, argsKey) {
+     return changed;
+ }
+ export function createEditToolDefinition(cwd, options) {
+-    const ops = options?.operations ?? defaultEditOperations;
+     return {
+-        name: "edit",
+-        label: "edit",
+-        description: "Edit a single file using exact text replacement. Every edits[].oldText must match a unique, non-overlapping region of the original file. If two changes affect the same block or nearby lines, merge them into one edit instead of emitting overlapping edits. Do not include large unchanged regions just to connect distant changes.",
+-        promptSnippet: "Make precise file edits with exact text replacement, including multiple disjoint edits in one call",
+-        promptGuidelines: [
+-            "Use edit for precise changes (edits[].oldText must match exactly)",
+-            "When changing multiple separate locations in one file, use one edit call with multiple entries in edits[] instead of multiple edit calls",
+-            "Each edits[].oldText is matched against the original file, not after earlier edits are applied. Do not emit overlapping or nested edits. Merge nearby changes into one edit.",
+-            "Keep edits[].oldText as small as possible while still being unique in the file. Do not pad with large unchanged regions.",
+-        ],
+-        parameters: editSchema,
+-        renderShell: "self",
+-        prepareArguments: prepareEditArguments,
+-        async execute(_toolCallId, input, signal, _onUpdate, _ctx) {
+-            const { path, edits } = validateEditInput(input);
+-            const absolutePath = resolveToCwd(path, cwd);
+-            return withFileMutationQueue(absolutePath, async () => {
+-                // Do not reject from an abort event listener here: that would release the
+-                // mutation queue while an in-flight filesystem operation may still finish.
+-                // Checking signal.aborted after each await observes the same aborts while
+-                // keeping the queue locked until the current operation has settled.
+-                const throwIfAborted = () => {
+-                    if (signal?.aborted)
+-                        throw new Error("Operation aborted");
+-                };
+-                throwIfAborted();
+-                // Check if file exists.
+-                try {
+-                    await ops.access(absolutePath);
+-                }
+-                catch (error) {
+-                    throwIfAborted();
+-                    const errorMessage = error instanceof Error && "code" in error ? `Error code: ${error.code}` : String(error);
+-                    throw new Error(`Could not edit file: ${path}. ${errorMessage}.`);
+-                }
+-                throwIfAborted();
+-                // Read the file.
+-                const buffer = await ops.readFile(absolutePath);
+-                const rawContent = buffer.toString("utf-8");
+-                throwIfAborted();
+-                // Strip BOM before matching. The model will not include an invisible BOM in oldText.
+-                const { bom, text: content } = stripBom(rawContent);
+-                const originalEnding = detectLineEnding(content);
+-                const normalizedContent = normalizeToLF(content);
+-                const { baseContent, newContent } = applyEditsToNormalizedContent(normalizedContent, edits, path);
+-                throwIfAborted();
+-                const finalContent = bom + restoreLineEndings(newContent, originalEnding);
+-                await ops.writeFile(absolutePath, finalContent);
+-                throwIfAborted();
+-                const diffResult = generateDiffString(baseContent, newContent);
+-                const patch = generateUnifiedPatch(path, baseContent, newContent);
+-                return {
+-                    content: [
+-                        {
+-                            type: "text",
+-                            text: `Successfully replaced ${edits.length} block(s) in ${path}.`,
+-                        },
+-                    ],
+-                    details: { diff: diffResult.diff, patch, firstChangedLine: diffResult.firstChangedLine },
+-                };
+-            });
+-        },
++        ...createHeadlessEditToolDefinition(cwd, options),
+         renderCall(args, theme, context) {
+             const component = getEditCallRenderComponent(context.state, context.lastComponent);
+             const previewInput = getRenderablePreviewInput(args);
+@@ -281,4 +169,4 @@ export function createEditToolDefinition(cwd, options) {
+ export function createEditTool(cwd, options) {
+     return wrapToolDefinition(createEditToolDefinition(cwd, options));
+ }
+-//# sourceMappingURL=edit.js.map
+\ No newline at end of file
++//# sourceMappingURL=edit.js.map
+diff --git a/dist/core/tools/headless.d.ts b/dist/core/tools/headless.d.ts
+new file mode 100644
+index 0000000..844c9c6
+--- /dev/null
++++ b/dist/core/tools/headless.d.ts
+@@ -0,0 +1,11 @@
++import type { AgentTool } from "@earendil-works/pi-agent-core";
++import type { ToolDefinition } from "../extensions/types.ts";
++import type { EditToolOptions } from "./edit.ts";
++import type { ReadToolOptions } from "./read.ts";
++import type { WriteToolOptions } from "./write.ts";
++export declare function createHeadlessReadToolDefinition(cwd: string, options?: ReadToolOptions): ToolDefinition;
++export declare function createHeadlessWriteToolDefinition(cwd: string, options?: WriteToolOptions): ToolDefinition;
++export declare function createHeadlessEditToolDefinition(cwd: string, options?: EditToolOptions): ToolDefinition;
++export declare function createHeadlessReadTool(cwd: string, options?: ReadToolOptions): AgentTool;
++export declare function createHeadlessWriteTool(cwd: string, options?: WriteToolOptions): AgentTool;
++export declare function createHeadlessEditTool(cwd: string, options?: EditToolOptions): AgentTool;
+diff --git a/dist/core/tools/headless.js b/dist/core/tools/headless.js
+new file mode 100644
+index 0000000..ce5dc59
+--- /dev/null
++++ b/dist/core/tools/headless.js
+@@ -0,0 +1,298 @@
++import { constants } from "node:fs";
++import { access as fsAccess, mkdir as fsMkdir, readFile as fsReadFile, writeFile as fsWriteFile, } from "node:fs/promises";
++import { dirname } from "node:path";
++import { Type } from "typebox";
++import { processImage } from "../../utils/image-process.js";
++import { detectSupportedImageMimeTypeFromFile } from "../../utils/mime.js";
++import { applyEditsToNormalizedContent, detectLineEnding, generateDiffString, generateUnifiedPatch, normalizeToLF, restoreLineEndings, stripBom, } from "./edit-diff.js";
++import { withFileMutationQueue } from "./file-mutation-queue.js";
++import { resolveReadPathAsync, resolveToCwd } from "./path-utils.js";
++import { wrapToolDefinition } from "./tool-definition-wrapper.js";
++import { DEFAULT_MAX_BYTES, DEFAULT_MAX_LINES, formatSize, truncateHead } from "./truncate.js";
++const readSchema = Type.Object({
++    path: Type.String({ description: "Path to the file to read (relative or absolute)" }),
++    offset: Type.Optional(Type.Number({ description: "Line number to start reading from (1-indexed)" })),
++    limit: Type.Optional(Type.Number({ description: "Maximum number of lines to read" })),
++});
++const writeSchema = Type.Object({
++    path: Type.String({ description: "Path to the file to write (relative or absolute)" }),
++    content: Type.String({ description: "Content to write to the file" }),
++});
++const replaceEditSchema = Type.Object({
++    oldText: Type.String({
++        description: "Exact text for one targeted replacement. It must be unique in the original file and must not overlap with any other edits[].oldText in the same call.",
++    }),
++    newText: Type.String({ description: "Replacement text for this targeted edit." }),
++}, {});
++const editSchema = Type.Object({
++    path: Type.String({ description: "Path to the file to edit (relative or absolute)" }),
++    edits: Type.Array(replaceEditSchema, {
++        description: "One or more targeted replacements. Each edit is matched against the original file, not incrementally. Do not include overlapping or nested edits. If two changes touch the same block or nearby lines, merge them into one edit instead.",
++    }),
++}, {});
++const defaultReadOperations = {
++    readFile: (path) => fsReadFile(path),
++    access: (path) => fsAccess(path, constants.R_OK),
++    detectImageMimeType: detectSupportedImageMimeTypeFromFile,
++};
++const defaultWriteOperations = {
++    writeFile: (path, content) => fsWriteFile(path, content, "utf-8"),
++    mkdir: (dir) => fsMkdir(dir, { recursive: true }).then(() => { }),
++};
++const defaultEditOperations = {
++    readFile: (path) => fsReadFile(path),
++    writeFile: (path, content) => fsWriteFile(path, content, "utf-8"),
++    access: (path) => fsAccess(path, constants.R_OK | constants.W_OK),
++};
++function getNonVisionImageNote(model) {
++    if (!model || model.input.includes("image")) {
++        return undefined;
++    }
++    return "[Current model does not support images. The image will be omitted from this request.]";
++}
++function prepareEditArguments(input) {
++    if (!input || typeof input !== "object") {
++        return input;
++    }
++    const args = input;
++    if (typeof args.edits === "string") {
++        try {
++            const parsed = JSON.parse(args.edits);
++            if (Array.isArray(parsed))
++                args.edits = parsed;
++        }
++        catch { }
++    }
++    const legacy = args;
++    if (typeof legacy.oldText !== "string" || typeof legacy.newText !== "string") {
++        return args;
++    }
++    const edits = Array.isArray(legacy.edits) ? [...legacy.edits] : [];
++    edits.push({ oldText: legacy.oldText, newText: legacy.newText });
++    const { oldText: _oldText, newText: _newText, ...rest } = legacy;
++    return { ...rest, edits };
++}
++function validateEditInput(input) {
++    if (!Array.isArray(input.edits) || input.edits.length === 0) {
++        throw new Error("Edit tool input is invalid. edits must contain at least one replacement.");
++    }
++    return { path: input.path, edits: input.edits };
++}
++export function createHeadlessReadToolDefinition(cwd, options) {
++    const autoResizeImages = options?.autoResizeImages ?? true;
++    const ops = options?.operations ?? defaultReadOperations;
++    return {
++        name: "read",
++        label: "read",
++        description: `Read the contents of a file. Supports text files and images (jpg, png, gif, webp, bmp). Images are sent as attachments. For text files, output is truncated to ${DEFAULT_MAX_LINES} lines or ${DEFAULT_MAX_BYTES / 1024}KB (whichever is hit first). Use offset/limit for large files. When you need the full file, continue with offset until complete.`,
++        promptSnippet: "Read file contents",
++        promptGuidelines: ["Use read to examine files instead of cat or sed."],
++        parameters: readSchema,
++        async execute(_toolCallId, { path, offset, limit }, signal, _onUpdate, ctx) {
++            return new Promise((resolve, reject) => {
++                if (signal?.aborted) {
++                    reject(new Error("Operation aborted"));
++                    return;
++                }
++                let aborted = false;
++                const onAbort = () => {
++                    aborted = true;
++                    reject(new Error("Operation aborted"));
++                };
++                signal?.addEventListener("abort", onAbort, { once: true });
++                (async () => {
++                    try {
++                        const absolutePath = await resolveReadPathAsync(path, cwd);
++                        if (aborted)
++                            return;
++                        await ops.access(absolutePath);
++                        if (aborted)
++                            return;
++                        const mimeType = ops.detectImageMimeType ? await ops.detectImageMimeType(absolutePath) : undefined;
++                        let content;
++                        let details;
++                        const nonVisionImageNote = getNonVisionImageNote(ctx?.model);
++                        if (mimeType) {
++                            const buffer = await ops.readFile(absolutePath);
++                            const processed = await processImage(buffer, mimeType, { autoResizeImages });
++                            if (!processed.ok) {
++                                let textNote = `Read image file [${mimeType}]\n${processed.message}`;
++                                if (nonVisionImageNote)
++                                    textNote += `\n${nonVisionImageNote}`;
++                                content = [{ type: "text", text: textNote }];
++                            }
++                            else {
++                                let textNote = `Read image file [${processed.mimeType}]`;
++                                if (processed.hints.length > 0)
++                                    textNote += `\n${processed.hints.join("\n")}`;
++                                if (nonVisionImageNote)
++                                    textNote += `\n${nonVisionImageNote}`;
++                                content = [
++                                    { type: "text", text: textNote },
++                                    { type: "image", data: processed.data, mimeType: processed.mimeType },
++                                ];
++                            }
++                        }
++                        else {
++                            const buffer = await ops.readFile(absolutePath);
++                            const textContent = buffer.toString("utf-8");
++                            const allLines = textContent.split("\n");
++                            const totalFileLines = allLines.length;
++                            const startLine = offset ? Math.max(0, offset - 1) : 0;
++                            const startLineDisplay = startLine + 1;
++                            if (startLine >= allLines.length) {
++                                throw new Error(`Offset ${offset} is beyond end of file (${allLines.length} lines total)`);
++                            }
++                            let selectedContent;
++                            let userLimitedLines;
++                            if (limit !== undefined) {
++                                const endLine = Math.min(startLine + limit, allLines.length);
++                                selectedContent = allLines.slice(startLine, endLine).join("\n");
++                                userLimitedLines = endLine - startLine;
++                            }
++                            else {
++                                selectedContent = allLines.slice(startLine).join("\n");
++                            }
++                            const truncation = truncateHead(selectedContent);
++                            let outputText;
++                            if (truncation.firstLineExceedsLimit) {
++                                const firstLineSize = formatSize(Buffer.byteLength(allLines[startLine], "utf-8"));
++                                outputText = `[Line ${startLineDisplay} is ${firstLineSize}, exceeds ${formatSize(DEFAULT_MAX_BYTES)} limit. Use bash: sed -n '${startLineDisplay}p' ${path} | head -c ${DEFAULT_MAX_BYTES}]`;
++                                details = { truncation };
++                            }
++                            else if (truncation.truncated) {
++                                const endLineDisplay = startLineDisplay + truncation.outputLines - 1;
++                                const nextOffset = endLineDisplay + 1;
++                                outputText = truncation.content;
++                                if (truncation.truncatedBy === "lines") {
++                                    outputText += `\n\n[Showing lines ${startLineDisplay}-${endLineDisplay} of ${totalFileLines}. Use offset=${nextOffset} to continue.]`;
++                                }
++                                else {
++                                    outputText += `\n\n[Showing lines ${startLineDisplay}-${endLineDisplay} of ${totalFileLines} (${formatSize(DEFAULT_MAX_BYTES)} limit). Use offset=${nextOffset} to continue.]`;
++                                }
++                                details = { truncation };
++                            }
++                            else if (userLimitedLines !== undefined && startLine + userLimitedLines < allLines.length) {
++                                const remaining = allLines.length - (startLine + userLimitedLines);
++                                const nextOffset = startLine + userLimitedLines + 1;
++                                outputText = `${truncation.content}\n\n[${remaining} more lines in file. Use offset=${nextOffset} to continue.]`;
++                            }
++                            else {
++                                outputText = truncation.content;
++                            }
++                            content = [{ type: "text", text: outputText }];
++                        }
++                        if (aborted)
++                            return;
++                        signal?.removeEventListener("abort", onAbort);
++                        resolve({ content, details });
++                    }
++                    catch (error) {
++                        signal?.removeEventListener("abort", onAbort);
++                        if (!aborted)
++                            reject(error);
++                    }
++                })();
++            });
++        },
++    };
++}
++export function createHeadlessWriteToolDefinition(cwd, options) {
++    const ops = options?.operations ?? defaultWriteOperations;
++    return {
++        name: "write",
++        label: "write",
++        description: "Write content to a file. Creates the file if it doesn't exist, overwrites if it does. Automatically creates parent directories.",
++        promptSnippet: "Create or overwrite files",
++        promptGuidelines: ["Use write only for new files or complete rewrites."],
++        parameters: writeSchema,
++        async execute(_toolCallId, { path, content }, signal, _onUpdate, _ctx) {
++            const absolutePath = resolveToCwd(path, cwd);
++            const dir = dirname(absolutePath);
++            return withFileMutationQueue(absolutePath, async () => {
++                const throwIfAborted = () => {
++                    if (signal?.aborted)
++                        throw new Error("Operation aborted");
++                };
++                throwIfAborted();
++                await ops.mkdir(dir);
++                throwIfAborted();
++                await ops.writeFile(absolutePath, content);
++                throwIfAborted();
++                return {
++                    content: [{ type: "text", text: `Successfully wrote ${content.length} bytes to ${path}` }],
++                    details: undefined,
++                };
++            });
++        },
++    };
++}
++export function createHeadlessEditToolDefinition(cwd, options) {
++    const ops = options?.operations ?? defaultEditOperations;
++    return {
++        name: "edit",
++        label: "edit",
++        description: "Edit a single file using exact text replacement. Every edits[].oldText must match a unique, non-overlapping region of the original file. If two changes affect the same block or nearby lines, merge them into one edit instead of emitting overlapping edits. Do not include large unchanged regions just to connect distant changes.",
++        promptSnippet: "Make precise file edits with exact text replacement, including multiple disjoint edits in one call",
++        promptGuidelines: [
++            "Use edit for precise changes (edits[].oldText must match exactly)",
++            "When changing multiple separate locations in one file, use one edit call with multiple entries in edits[] instead of multiple edit calls",
++            "Each edits[].oldText is matched against the original file, not after earlier edits are applied. Do not emit overlapping or nested edits. Merge nearby changes into one edit.",
++            "Keep edits[].oldText as small as possible while still being unique in the file. Do not pad with large unchanged regions.",
++        ],
++        parameters: editSchema,
++        renderShell: "self",
++        prepareArguments: prepareEditArguments,
++        async execute(_toolCallId, input, signal, _onUpdate, _ctx) {
++            const { path, edits } = validateEditInput(input);
++            const absolutePath = resolveToCwd(path, cwd);
++            return withFileMutationQueue(absolutePath, async () => {
++                const throwIfAborted = () => {
++                    if (signal?.aborted)
++                        throw new Error("Operation aborted");
++                };
++                throwIfAborted();
++                try {
++                    await ops.access(absolutePath);
++                }
++                catch (error) {
++                    throwIfAborted();
++                    const errorMessage = error instanceof Error && "code" in error ? `Error code: ${error.code}` : String(error);
++                    throw new Error(`Could not edit file: ${path}. ${errorMessage}.`);
++                }
++                throwIfAborted();
++                const buffer = await ops.readFile(absolutePath);
++                const rawContent = buffer.toString("utf-8");
++                throwIfAborted();
++                const { bom, text: content } = stripBom(rawContent);
++                const originalEnding = detectLineEnding(content);
++                const normalizedContent = normalizeToLF(content);
++                const { baseContent, newContent } = applyEditsToNormalizedContent(normalizedContent, edits, path);
++                throwIfAborted();
++                const finalContent = bom + restoreLineEndings(newContent, originalEnding);
++                await ops.writeFile(absolutePath, finalContent);
++                throwIfAborted();
++                const diffResult = generateDiffString(baseContent, newContent);
++                const patch = generateUnifiedPatch(path, baseContent, newContent);
++                return {
++                    content: [
++                        {
++                            type: "text",
++                            text: `Successfully replaced ${edits.length} block(s) in ${path}.`,
++                        },
++                    ],
++                    details: { diff: diffResult.diff, patch, firstChangedLine: diffResult.firstChangedLine },
++                };
++            });
++        },
++    };
++}
++export function createHeadlessReadTool(cwd, options) {
++    return wrapToolDefinition(createHeadlessReadToolDefinition(cwd, options));
++}
++export function createHeadlessWriteTool(cwd, options) {
++    return wrapToolDefinition(createHeadlessWriteToolDefinition(cwd, options));
++}
++export function createHeadlessEditTool(cwd, options) {
++    return wrapToolDefinition(createHeadlessEditToolDefinition(cwd, options));
++}
+diff --git a/dist/core/tools/read.js b/dist/core/tools/read.js
+index 863dec5..c8e7558 100644
+--- a/dist/core/tools/read.js
++++ b/dist/core/tools/read.js
+@@ -1,29 +1,15 @@
+ import { basename, dirname, isAbsolute, relative, resolve as resolvePath, sep } from "node:path";
+ import { Text } from "@earendil-works/pi-tui";
+-import { constants } from "fs";
+-import { access as fsAccess, readFile as fsReadFile } from "fs/promises";
+-import { Type } from "typebox";
+ import { getReadmePath } from "../../config.js";
+ import { keyHint, keyText } from "../../modes/interactive/components/keybinding-hints.js";
+ import { getLanguageFromPath, highlightCode } from "../../modes/interactive/theme/theme.js";
+-import { processImage } from "../../utils/image-process.js";
+-import { detectSupportedImageMimeTypeFromFile } from "../../utils/mime.js";
+ import { formatPathRelativeToCwdOrAbsolute } from "../../utils/paths.js";
+-import { resolveReadPathAsync, resolveToCwd } from "./path-utils.js";
++import { createHeadlessReadToolDefinition } from "./headless.js";
++import { resolveToCwd } from "./path-utils.js";
+ import { getTextOutput, renderToolPath, replaceTabs, str } from "./render-utils.js";
+ import { wrapToolDefinition } from "./tool-definition-wrapper.js";
+-import { DEFAULT_MAX_BYTES, DEFAULT_MAX_LINES, formatSize, truncateHead } from "./truncate.js";
+-const readSchema = Type.Object({
+-    path: Type.String({ description: "Path to the file to read (relative or absolute)" }),
+-    offset: Type.Optional(Type.Number({ description: "Line number to start reading from (1-indexed)" })),
+-    limit: Type.Optional(Type.Number({ description: "Maximum number of lines to read" })),
+-});
++import { DEFAULT_MAX_BYTES, DEFAULT_MAX_LINES, formatSize } from "./truncate.js";
+ const COMPACT_RESOURCE_FILE_NAMES = new Set(["AGENTS.md", "AGENTS.MD", "CLAUDE.md", "CLAUDE.MD"]);
+-const defaultReadOperations = {
+-    readFile: (path) => fsReadFile(path),
+-    access: (path) => fsAccess(path, constants.R_OK),
+-    detectImageMimeType: detectSupportedImageMimeTypeFromFile,
+-};
+ function formatReadLineRange(args, theme) {
+     if (args?.offset === undefined && args?.limit === undefined)
+         return "";
+@@ -42,12 +28,6 @@ function trimTrailingEmptyLines(lines) {
+     }
+     return lines.slice(0, end);
+ }
+-function getNonVisionImageNote(model) {
+-    if (!model || model.input.includes("image")) {
+-        return undefined;
+-    }
+-    return "[Current model does not support images. The image will be omitted from this request.]";
+-}
+ function toPosixPath(filePath) {
+     return filePath.split(sep).join("/");
+ }
+@@ -128,133 +108,8 @@ function formatReadResult(args, result, options, theme, showImages, _cwd, isErro
+     return text;
+ }
+ export function createReadToolDefinition(cwd, options) {
+-    const autoResizeImages = options?.autoResizeImages ?? true;
+-    const ops = options?.operations ?? defaultReadOperations;
+     return {
+-        name: "read",
+-        label: "read",
+-        description: `Read the contents of a file. Supports text files and images (jpg, png, gif, webp, bmp). Images are sent as attachments. For text files, output is truncated to ${DEFAULT_MAX_LINES} lines or ${DEFAULT_MAX_BYTES / 1024}KB (whichever is hit first). Use offset/limit for large files. When you need the full file, continue with offset until complete.`,
+-        promptSnippet: "Read file contents",
+-        promptGuidelines: ["Use read to examine files instead of cat or sed."],
+-        parameters: readSchema,
+-        async execute(_toolCallId, { path, offset, limit }, signal, _onUpdate, ctx) {
+-            return new Promise((resolve, reject) => {
+-                if (signal?.aborted) {
+-                    reject(new Error("Operation aborted"));
+-                    return;
+-                }
+-                let aborted = false;
+-                const onAbort = () => {
+-                    aborted = true;
+-                    reject(new Error("Operation aborted"));
+-                };
+-                signal?.addEventListener("abort", onAbort, { once: true });
+-                (async () => {
+-                    try {
+-                        const absolutePath = await resolveReadPathAsync(path, cwd);
+-                        if (aborted)
+-                            return;
+-                        // Check if file exists and is readable.
+-                        await ops.access(absolutePath);
+-                        if (aborted)
+-                            return;
+-                        const mimeType = ops.detectImageMimeType ? await ops.detectImageMimeType(absolutePath) : undefined;
+-                        let content;
+-                        let details;
+-                        const nonVisionImageNote = getNonVisionImageNote(ctx?.model);
+-                        if (mimeType) {
+-                            // Read image as binary.
+-                            const buffer = await ops.readFile(absolutePath);
+-                            const processed = await processImage(buffer, mimeType, { autoResizeImages });
+-                            if (!processed.ok) {
+-                                let textNote = `Read image file [${mimeType}]\n${processed.message}`;
+-                                if (nonVisionImageNote)
+-                                    textNote += `\n${nonVisionImageNote}`;
+-                                content = [{ type: "text", text: textNote }];
+-                            }
+-                            else {
+-                                let textNote = `Read image file [${processed.mimeType}]`;
+-                                if (processed.hints.length > 0)
+-                                    textNote += `\n${processed.hints.join("\n")}`;
+-                                if (nonVisionImageNote)
+-                                    textNote += `\n${nonVisionImageNote}`;
+-                                content = [
+-                                    { type: "text", text: textNote },
+-                                    { type: "image", data: processed.data, mimeType: processed.mimeType },
+-                                ];
+-                            }
+-                        }
+-                        else {
+-                            // Read text content.
+-                            const buffer = await ops.readFile(absolutePath);
+-                            const textContent = buffer.toString("utf-8");
+-                            const allLines = textContent.split("\n");
+-                            const totalFileLines = allLines.length;
+-                            // Apply offset if specified. Convert from 1-indexed input to 0-indexed array access.
+-                            const startLine = offset ? Math.max(0, offset - 1) : 0;
+-                            const startLineDisplay = startLine + 1;
+-                            // Check if offset is out of bounds.
+-                            if (startLine >= allLines.length) {
+-                                throw new Error(`Offset ${offset} is beyond end of file (${allLines.length} lines total)`);
+-                            }
+-                            let selectedContent;
+-                            let userLimitedLines;
+-                            // If limit is specified by the user, honor it first. Otherwise truncateHead decides.
+-                            if (limit !== undefined) {
+-                                const endLine = Math.min(startLine + limit, allLines.length);
+-                                selectedContent = allLines.slice(startLine, endLine).join("\n");
+-                                userLimitedLines = endLine - startLine;
+-                            }
+-                            else {
+-                                selectedContent = allLines.slice(startLine).join("\n");
+-                            }
+-                            // Apply truncation, respecting both line and byte limits.
+-                            const truncation = truncateHead(selectedContent);
+-                            let outputText;
+-                            if (truncation.firstLineExceedsLimit) {
+-                                // First line alone exceeds the byte limit. Point the model at a bash fallback.
+-                                const firstLineSize = formatSize(Buffer.byteLength(allLines[startLine], "utf-8"));
+-                                outputText = `[Line ${startLineDisplay} is ${firstLineSize}, exceeds ${formatSize(DEFAULT_MAX_BYTES)} limit. Use bash: sed -n '${startLineDisplay}p' ${path} | head -c ${DEFAULT_MAX_BYTES}]`;
+-                                details = { truncation };
+-                            }
+-                            else if (truncation.truncated) {
+-                                // Truncation occurred. Build an actionable continuation notice.
+-                                const endLineDisplay = startLineDisplay + truncation.outputLines - 1;
+-                                const nextOffset = endLineDisplay + 1;
+-                                outputText = truncation.content;
+-                                if (truncation.truncatedBy === "lines") {
+-                                    outputText += `\n\n[Showing lines ${startLineDisplay}-${endLineDisplay} of ${totalFileLines}. Use offset=${nextOffset} to continue.]`;
+-                                }
+-                                else {
+-                                    outputText += `\n\n[Showing lines ${startLineDisplay}-${endLineDisplay} of ${totalFileLines} (${formatSize(DEFAULT_MAX_BYTES)} limit). Use offset=${nextOffset} to continue.]`;
+-                                }
+-                                details = { truncation };
+-                            }
+-                            else if (userLimitedLines !== undefined && startLine + userLimitedLines < allLines.length) {
+-                                // User-specified limit stopped early, but the file still has more content.
+-                                const remaining = allLines.length - (startLine + userLimitedLines);
+-                                const nextOffset = startLine + userLimitedLines + 1;
+-                                outputText = `${truncation.content}\n\n[${remaining} more lines in file. Use offset=${nextOffset} to continue.]`;
+-                            }
+-                            else {
+-                                // No truncation and no remaining user-limited content.
+-                                outputText = truncation.content;
+-                            }
+-                            content = [{ type: "text", text: outputText }];
+-                        }
+-                        if (aborted)
+-                            return;
+-                        signal?.removeEventListener("abort", onAbort);
+-                        resolve({ content, details });
+-                    }
+-                    catch (error) {
+-                        signal?.removeEventListener("abort", onAbort);
+-                        if (!aborted)
+-                            reject(error);
+-                    }
+-                })();
+-            });
+-        },
++        ...createHeadlessReadToolDefinition(cwd, options),
+         renderCall(args, theme, context) {
+             const text = context.lastComponent ?? new Text("", 0, 0);
+             const classification = !context.expanded ? getCompactReadClassification(args, context.cwd) : undefined;
+@@ -273,4 +128,4 @@ export function createReadToolDefinition(cwd, options) {
+ export function createReadTool(cwd, options) {
+     return wrapToolDefinition(createReadToolDefinition(cwd, options));
+ }
+-//# sourceMappingURL=read.js.map
+\ No newline at end of file
++//# sourceMappingURL=read.js.map
+diff --git a/dist/core/tools/write.js b/dist/core/tools/write.js
+index a80b81d..dc91242 100644
+--- a/dist/core/tools/write.js
++++ b/dist/core/tools/write.js
+@@ -1,21 +1,9 @@
+ import { Container, Text } from "@earendil-works/pi-tui";
+-import { mkdir as fsMkdir, writeFile as fsWriteFile } from "fs/promises";
+-import { dirname } from "path";
+-import { Type } from "typebox";
+ import { keyHint } from "../../modes/interactive/components/keybinding-hints.js";
+ import { getLanguageFromPath, highlightCode } from "../../modes/interactive/theme/theme.js";
+-import { withFileMutationQueue } from "./file-mutation-queue.js";
+-import { resolveToCwd } from "./path-utils.js";
++import { createHeadlessWriteToolDefinition } from "./headless.js";
+ import { normalizeDisplayText, renderToolPath, replaceTabs, str } from "./render-utils.js";
+ import { wrapToolDefinition } from "./tool-definition-wrapper.js";
+-const writeSchema = Type.Object({
+-    path: Type.String({ description: "Path to the file to write (relative or absolute)" }),
+-    content: Type.String({ description: "Content to write to the file" }),
+-});
+-const defaultWriteOperations = {
+-    writeFile: (path, content) => fsWriteFile(path, content, "utf-8"),
+-    mkdir: (dir) => fsMkdir(dir, { recursive: true }).then(() => { }),
+-};
+ class WriteCallRenderComponent extends Text {
+     cache;
+     constructor() {
+@@ -129,39 +117,8 @@ function formatWriteResult(result, theme) {
+     return `\n${theme.fg("error", output)}`;
+ }
+ export function createWriteToolDefinition(cwd, options) {
+-    const ops = options?.operations ?? defaultWriteOperations;
+     return {
+-        name: "write",
+-        label: "write",
+-        description: "Write content to a file. Creates the file if it doesn't exist, overwrites if it does. Automatically creates parent directories.",
+-        promptSnippet: "Create or overwrite files",
+-        promptGuidelines: ["Use write only for new files or complete rewrites."],
+-        parameters: writeSchema,
+-        async execute(_toolCallId, { path, content }, signal, _onUpdate, _ctx) {
+-            const absolutePath = resolveToCwd(path, cwd);
+-            const dir = dirname(absolutePath);
+-            return withFileMutationQueue(absolutePath, async () => {
+-                // Do not reject from an abort event listener here: that would release the
+-                // mutation queue while an in-flight filesystem operation may still finish.
+-                // Checking signal.aborted after each await observes the same aborts while
+-                // keeping the queue locked until the current operation has settled.
+-                const throwIfAborted = () => {
+-                    if (signal?.aborted)
+-                        throw new Error("Operation aborted");
+-                };
+-                throwIfAborted();
+-                // Create parent directories if needed.
+-                await ops.mkdir(dir);
+-                throwIfAborted();
+-                // Write the file contents.
+-                await ops.writeFile(absolutePath, content);
+-                throwIfAborted();
+-                return {
+-                    content: [{ type: "text", text: `Successfully wrote ${content.length} bytes to ${path}` }],
+-                    details: undefined,
+-                };
+-            });
+-        },
++        ...createHeadlessWriteToolDefinition(cwd, options),
+         renderCall(args, theme, context) {
+             const renderArgs = args;
+             const rawPath = str(renderArgs?.file_path ?? renderArgs?.path);
+@@ -194,4 +151,4 @@ export function createWriteToolDefinition(cwd, options) {
+ export function createWriteTool(cwd, options) {
+     return wrapToolDefinition(createWriteToolDefinition(cwd, options));
+ }
+-//# sourceMappingURL=write.js.map
+\ No newline at end of file
++//# sourceMappingURL=write.js.map
+diff --git a/dist/index.d.ts b/dist/index.d.ts
+index e91e38f..5990487 100644
+--- a/dist/index.d.ts
++++ b/dist/index.d.ts
+@@ -15,13 +15,13 @@ export type { PackageManager, PathMetadata, ProgressCallback, ProgressEvent, Res
+ export { DefaultPackageManager } from "./core/package-manager.ts";
+ export type { ResourceCollision, ResourceDiagnostic, ResourceLoader } from "./core/resource-loader.ts";
+ export { DefaultResourceLoader, loadProjectContextFiles } from "./core/resource-loader.ts";
+-export { AgentSessionRuntime, type AgentSessionRuntimeDiagnostic, type AgentSessionServices, type CreateAgentSessionFromServicesOptions, type CreateAgentSessionOptions, type CreateAgentSessionResult, type CreateAgentSessionRuntimeFactory, type CreateAgentSessionRuntimeResult, type CreateAgentSessionServicesOptions, createAgentSession, createAgentSessionFromServices, createAgentSessionRuntime, createAgentSessionServices, createBashTool, createCodingTools, createEditTool, createFindTool, createGrepTool, createLsTool, createReadOnlyTools, createReadTool, createWriteTool, type PromptTemplate, } from "./core/sdk.ts";
++export { AgentSessionRuntime, type AgentSessionRuntimeDiagnostic, type AgentSessionServices, type CreateAgentSessionFromServicesOptions, type CreateAgentSessionOptions, type CreateAgentSessionResult, type CreateAgentSessionRuntimeFactory, type CreateAgentSessionRuntimeResult, type CreateAgentSessionServicesOptions, createAgentSession, createAgentSessionFromServices, createAgentSessionRuntime, createAgentSessionServices, createHeadlessAgentSession, type PromptTemplate, } from "./core/sdk.ts";
+ export { type BranchSummaryEntry, buildContextEntries, buildSessionContext, type CompactionEntry, CURRENT_SESSION_VERSION, type CustomEntry, type CustomMessageEntry, type FileEntry, getLatestCompactionEntry, type ModelChangeEntry, migrateSessionEntries, type NewSessionOptions, parseSessionEntries, type SessionContext, type SessionEntry, type SessionEntryBase, type SessionHeader, type SessionInfo, type SessionInfoEntry, SessionManager, type SessionMessageEntry, type SessionTreeNode, sessionEntryToContextMessages, type ThinkingLevelChangeEntry, } from "./core/session-manager.ts";
+ export { type CompactionSettings, type DefaultProjectTrust, type ImageSettings, type PackageSource, type RetrySettings, SettingsManager, type SettingsManagerCreateOptions, } from "./core/settings-manager.ts";
+ export { formatSkillsForPrompt, type LoadSkillsFromDirOptions, type LoadSkillsResult, loadSkills, loadSkillsFromDir, type Skill, type SkillFrontmatter, } from "./core/skills.ts";
+ export { createSyntheticSourceInfo } from "./core/source-info.ts";
+ export { type EditDiffResult, generateDiffString, generateUnifiedPatch } from "./core/tools/edit-diff.ts";
+-export { type BashOperations, type BashSpawnContext, type BashSpawnHook, type BashToolDetails, type BashToolInput, type BashToolOptions, createBashToolDefinition, createEditToolDefinition, createFindToolDefinition, createGrepToolDefinition, createLocalBashOperations, createLsToolDefinition, createReadToolDefinition, createWriteToolDefinition, DEFAULT_MAX_BYTES, DEFAULT_MAX_LINES, type EditOperations, type EditToolDetails, type EditToolInput, type EditToolOptions, type FindOperations, type FindToolDetails, type FindToolInput, type FindToolOptions, formatSize, type GrepOperations, type GrepToolDetails, type GrepToolInput, type GrepToolOptions, type LsOperations, type LsToolDetails, type LsToolInput, type LsToolOptions, type ReadOperations, type ReadToolDetails, type ReadToolInput, type ReadToolOptions, type ToolsOptions, type TruncationOptions, type TruncationResult, truncateHead, truncateLine, truncateTail, type WriteOperations, type WriteToolInput, type WriteToolOptions, withFileMutationQueue, } from "./core/tools/index.ts";
++export { type BashOperations, type BashSpawnContext, type BashSpawnHook, type BashToolDetails, type BashToolInput, type BashToolOptions, createBashTool, createBashToolDefinition, createCodingTools, createEditTool, createEditToolDefinition, createFindTool, createFindToolDefinition, createGrepTool, createGrepToolDefinition, createLocalBashOperations, createLsTool, createLsToolDefinition, createReadOnlyTools, createReadTool, createReadToolDefinition, createWriteTool, createWriteToolDefinition, DEFAULT_MAX_BYTES, DEFAULT_MAX_LINES, type EditOperations, type EditToolDetails, type EditToolInput, type EditToolOptions, type FindOperations, type FindToolDetails, type FindToolInput, type FindToolOptions, formatSize, type GrepOperations, type GrepToolDetails, type GrepToolInput, type GrepToolOptions, type LsOperations, type LsToolDetails, type LsToolInput, type LsToolOptions, type ReadOperations, type ReadToolDetails, type ReadToolInput, type ReadToolOptions, type ToolsOptions, type TruncationOptions, type TruncationResult, truncateHead, truncateLine, truncateTail, type WriteOperations, type WriteToolInput, type WriteToolOptions, withFileMutationQueue, } from "./core/tools/index.ts";
+ export { hasTrustRequiringProjectResources, type ProjectTrustDecision, ProjectTrustStore, type ProjectTrustStoreEntry, type ProjectTrustUpdate, } from "./core/trust-manager.ts";
+ export { type MainOptions, main } from "./main.ts";
+ export { InteractiveMode, type InteractiveModeOptions, type ModelInfo, type PrintModeOptions, RpcClient, type RpcClientOptions, type RpcCommand, type RpcEventListener, type RpcExtensionUIRequest, type RpcExtensionUIResponse, type RpcResponse, type RpcSessionState, runPrintMode, runRpcMode, } from "./modes/index.ts";
+@@ -32,4 +32,4 @@ export { parseFrontmatter, stripFrontmatter } from "./utils/frontmatter.ts";
+ export { convertToPng } from "./utils/image-convert.ts";
+ export { formatDimensionNote, type ResizedImage, resizeImage } from "./utils/image-resize.ts";
+ export { getShellConfig } from "./utils/shell.ts";
+-//# sourceMappingURL=index.d.ts.map
+\ No newline at end of file
++//# sourceMappingURL=index.d.ts.map
+diff --git a/dist/index.js b/dist/index.js
+index a2ee192..a4d5f4b 100644
+--- a/dist/index.js
++++ b/dist/index.js
+@@ -1,3 +1,9 @@
++import { setDefaultBaseToolDefinitionsFactory } from "./core/agent-session.js";
++import { setFallbackExtensionTheme } from "./core/extensions/runner.js";
++import { createAllToolDefinitions } from "./core/tools/index.js";
++import { theme } from "./modes/interactive/theme/theme.js";
++setDefaultBaseToolDefinitionsFactory(createAllToolDefinitions);
++setFallbackExtensionTheme(theme);
+ // Core session management
+ export { parseArgs } from "./cli/args.js";
+ // Config paths
+@@ -17,9 +23,7 @@ export { DefaultResourceLoader, loadProjectContextFiles } from "./core/resource-
+ // SDK for programmatic usage
+ export { AgentSessionRuntime, 
+ // Factory
+-createAgentSession, createAgentSessionFromServices, createAgentSessionRuntime, createAgentSessionServices, createBashTool, 
+-// Tool factories (for custom cwd)
+-createCodingTools, createEditTool, createFindTool, createGrepTool, createLsTool, createReadOnlyTools, createReadTool, createWriteTool, } from "./core/sdk.js";
++createAgentSession, createAgentSessionFromServices, createAgentSessionRuntime, createAgentSessionServices, createHeadlessAgentSession, } from "./core/sdk.js";
+ export { buildContextEntries, buildSessionContext, CURRENT_SESSION_VERSION, getLatestCompactionEntry, migrateSessionEntries, parseSessionEntries, SessionManager, sessionEntryToContextMessages, } from "./core/session-manager.js";
+ export { SettingsManager, } from "./core/settings-manager.js";
+ // Skills
+@@ -27,7 +31,7 @@ export { formatSkillsForPrompt, loadSkills, loadSkillsFromDir, } from "./core/sk
+ export { createSyntheticSourceInfo } from "./core/source-info.js";
+ export { generateDiffString, generateUnifiedPatch } from "./core/tools/edit-diff.js";
+ // Tools
+-export { createBashToolDefinition, createEditToolDefinition, createFindToolDefinition, createGrepToolDefinition, createLocalBashOperations, createLsToolDefinition, createReadToolDefinition, createWriteToolDefinition, DEFAULT_MAX_BYTES, DEFAULT_MAX_LINES, formatSize, truncateHead, truncateLine, truncateTail, withFileMutationQueue, } from "./core/tools/index.js";
++export { createBashTool, createBashToolDefinition, createCodingTools, createEditTool, createEditToolDefinition, createFindTool, createFindToolDefinition, createGrepTool, createGrepToolDefinition, createLocalBashOperations, createLsTool, createLsToolDefinition, createReadOnlyTools, createReadTool, createReadToolDefinition, createWriteTool, createWriteToolDefinition, DEFAULT_MAX_BYTES, DEFAULT_MAX_LINES, formatSize, truncateHead, truncateLine, truncateTail, withFileMutationQueue, } from "./core/tools/index.js";
+ export { hasTrustRequiringProjectResources, ProjectTrustStore, } from "./core/trust-manager.js";
+ // Main entry point
+ export { main } from "./main.js";
+@@ -44,4 +48,4 @@ export { convertToPng } from "./utils/image-convert.js";
+ export { formatDimensionNote, resizeImage } from "./utils/image-resize.js";
+ // Shell utilities
+ export { getShellConfig } from "./utils/shell.js";
+-//# sourceMappingURL=index.js.map
+\ No newline at end of file
++//# sourceMappingURL=index.js.map
+diff --git a/package.json b/package.json
+index 91ca693..7f9658f 100644
+--- a/package.json
++++ b/package.json
+@@ -18,6 +18,66 @@
+ 		},
+ 		"./rpc-entry": {
+ 			"import": "./dist/rpc-entry.js"
++		},
++		"./core/agent-session": {
++			"types": "./dist/core/agent-session.d.ts",
++			"import": "./dist/core/agent-session.js"
++		},
++		"./core/compaction": {
++			"types": "./dist/core/compaction/index.d.ts",
++			"import": "./dist/core/compaction/index.js"
++		},
++		"./core/compaction/compaction": {
++			"types": "./dist/core/compaction/compaction.d.ts",
++			"import": "./dist/core/compaction/compaction.js"
++		},
++		"./core/extensions/loader": {
++			"types": "./dist/core/extensions/loader.d.ts",
++			"import": "./dist/core/extensions/loader.js"
++		},
++		"./core/extensions/types": {
++			"types": "./dist/core/extensions/types.d.ts",
++			"import": "./dist/core/extensions/types.js"
++		},
++		"./core/model-registry": {
++			"types": "./dist/core/model-registry.d.ts",
++			"import": "./dist/core/model-registry.js"
++		},
++		"./core/model-runtime": {
++			"types": "./dist/core/model-runtime.d.ts",
++			"import": "./dist/core/model-runtime.js"
++		},
++		"./core/package-manager": {
++			"types": "./dist/core/package-manager.d.ts",
++			"import": "./dist/core/package-manager.js"
++		},
++		"./core/resource-loader": {
++			"types": "./dist/core/resource-loader.d.ts",
++			"import": "./dist/core/resource-loader.js"
++		},
++		"./core/sdk": {
++			"types": "./dist/core/sdk.d.ts",
++			"import": "./dist/core/sdk.js"
++		},
++		"./core/session-manager": {
++			"types": "./dist/core/session-manager.d.ts",
++			"import": "./dist/core/session-manager.js"
++		},
++		"./core/settings-manager": {
++			"types": "./dist/core/settings-manager.d.ts",
++			"import": "./dist/core/settings-manager.js"
++		},
++		"./core/skills": {
++			"types": "./dist/core/skills.d.ts",
++			"import": "./dist/core/skills.js"
++		},
++		"./core/source-info": {
++			"types": "./dist/core/source-info.d.ts",
++			"import": "./dist/core/source-info.js"
++		},
++		"./core/tools/headless": {
++			"types": "./dist/core/tools/headless.d.ts",
++			"import": "./dist/core/tools/headless.js"
+ 		}
+ 	},
+ 	"files": [

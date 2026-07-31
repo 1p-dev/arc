@@ -1,6 +1,6 @@
 import type { StreamFn } from "@earendil-works/pi-agent-core";
-import { streamSimple } from "@earendil-works/pi-ai/compat";
 import type { ThinkLevel } from "../../auto-reply/thinking.js";
+import { streamSimple } from "../pi-api-registry.js";
 import { usesMoonshotThinkingPayloadCompat } from "../provider-capabilities.js";
 
 type MoonshotThinkingType = "enabled" | "disabled";

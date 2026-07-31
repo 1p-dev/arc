@@ -1,12 +1,15 @@
 import fs from "node:fs";
 import path from "node:path";
 import type { Credential, CredentialInfo, CredentialStore } from "@earendil-works/pi-ai";
-import { ModelRegistry, ModelRuntime } from "@earendil-works/pi-coding-agent";
+import { ModelRegistry } from "@earendil-works/pi-coding-agent/core/model-registry";
+import { ModelRuntime } from "@earendil-works/pi-coding-agent/core/model-runtime";
 import { registerCuratedProviders } from "../catalog/register-curated-providers.js";
 import { resolveCredentialLayout } from "../config/credential-paths.js";
 import { resolveStateDir } from "../config/paths.js";
 import { ensureAuthProfileStore } from "./auth-profiles.js";
+import { getApiProvider } from "./pi-api-registry.js";
 import { resolvePiCredentialMapFromStore, type PiCredentialMap } from "./pi-auth-credentials.js";
+import { loadPiNativeRuntimeProviders } from "./pi-native-providers.js";
 import { getDiscoveredModels, maybeRefreshProviderDiscovery } from "./providers/discovery-cache.js";
 import { readProviders } from "./providers/store.js";
 import { registerTestHarnessProvider } from "./test-harness/registry.js";
@@ -359,13 +362,17 @@ export async function discoverModels(
   const deferInitialRefresh =
     options.deferInitialRefresh ??
     (process.env[DEFER_MODEL_RUNTIME_BOOTSTRAP_ENV] ?? "").trim() === "1";
-  // pi 0.8x: the registry facade wraps an async-created ModelRuntime. Network
-  // model refresh stays off — parity with the old constructor, which only read
-  // models.json.
+  // Easy owns the catalogue and API registry. The fixed native set preserves
+  // provider auth behavior only; it is not a second source of picker rows.
+  // Omitting either injection activates Pi's lazy stock providers/all fallback.
+  // Network model refresh stays off, matching the old models.json-only path.
+  const nativeProviders = await loadPiNativeRuntimeProviders();
   const runtime = await ModelRuntime.create({
     credentials,
     modelsPath: path.join(agentDir, "models.json"),
     allowModelNetwork: false,
+    nativeProviders,
+    apiProviderResolver: getApiProvider,
     ...(deferInitialRefresh ? { deferInitialRefresh: true } : {}),
   });
   const registry = new DiscoveredModelRegistry(runtime, credentials);

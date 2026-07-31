@@ -1,4 +1,4 @@
-import { CURRENT_SESSION_VERSION } from "@earendil-works/pi-coding-agent";
+import { CURRENT_SESSION_VERSION } from "@earendil-works/pi-coding-agent/core/session-manager";
 import { CURRENT_EASY_SESSION_VERSION } from "./types.js";
 
 export type SessionTranscriptHeader = {

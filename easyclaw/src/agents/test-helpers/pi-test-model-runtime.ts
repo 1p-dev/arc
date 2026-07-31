@@ -1,5 +1,5 @@
 import type { Api, Model } from "@earendil-works/pi-ai";
-import { ModelRuntime } from "@earendil-works/pi-coding-agent";
+import { ModelRuntime } from "@earendil-works/pi-coding-agent/core/model-runtime";
 import { AuthProfilesCredentialStore } from "../pi-model-discovery.js";
 
 /**

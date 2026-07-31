@@ -1,4 +1,3 @@
-import { createCodingTools, createReadTool } from "@earendil-works/pi-coding-agent";
 import type { OpenClawConfig } from "../config/config.js";
 import type { ModelCompatConfig } from "../config/types.models.js";
 import type { ToolLoopDetectionConfig } from "../config/types.tools.js";
@@ -63,12 +62,6 @@ import {
   resolveToolProfilePolicy,
 } from "./tool-policy.js";
 import { resolveWorkspaceRoot } from "./workspace-dir.js";
-
-// pi 0.82.0 removed the prebuilt `codingTools`/`readTool` constants in favour of
-// factories. Recreate the old process.cwd()-based constants; every tool we keep
-// from this set is replaced or wrapped with an explicit workspace root below.
-const codingTools = createCodingTools(process.cwd());
-const readTool = createReadTool(process.cwd());
 
 function isOpenAIProvider(provider?: string) {
   const normalized = provider?.trim().toLowerCase();
@@ -294,7 +287,6 @@ export function createOpenClawCodingTools(options?: {
     });
   }
 
-  const execToolName = "exec";
   const sandbox = options?.sandbox?.enabled ? options.sandbox : undefined;
   const {
     agentId,
@@ -396,57 +388,45 @@ export function createOpenClawCodingTools(options?: {
   }
   const imageSanitization = resolveImageSanitizationLimits(options?.config);
 
-  const base = (codingTools as unknown as AnyAgentTool[]).flatMap((tool) => {
-    if (tool.name === readTool.name) {
-      if (sandboxRoot) {
-        const sandboxed = createSandboxedReadTool({
-          root: sandboxRoot,
-          bridge: sandboxFsBridge!,
-          protectedPathPolicy,
-          modelContextWindowTokens: options?.modelContextWindowTokens,
-          imageSanitization,
-        });
-        return [
-          workspaceOnly
-            ? wrapToolWorkspaceRootGuardWithOptions(sandboxed, sandboxRoot, {
-                containerWorkdir: sandbox.containerWorkdir,
-              })
-            : sandboxed,
-        ];
-      }
-      const wrapped = createHostWorkspaceReadTool(workspaceRoot, {
+  const read = sandboxRoot
+    ? createSandboxedReadTool({
+        root: sandboxRoot,
+        bridge: sandboxFsBridge!,
+        protectedPathPolicy,
+        modelContextWindowTokens: options?.modelContextWindowTokens, // secret-scan-ok: token-count limit
+        imageSanitization,
+      })
+    : createHostWorkspaceReadTool(workspaceRoot, {
         workspaceOnly,
         protectedPathPolicy,
-        modelContextWindowTokens: options?.modelContextWindowTokens,
+        modelContextWindowTokens /* secret-scan-ok: token-count limit */:
+          options?.modelContextWindowTokens,
         imageSanitization,
       });
-      return [workspaceOnly ? wrapToolWorkspaceRootGuard(wrapped, workspaceRoot) : wrapped];
-    }
-    if (tool.name === "bash" || tool.name === execToolName) {
-      return [];
-    }
-    if (tool.name === "write") {
-      if (sandboxRoot) {
-        return [];
-      }
-      const wrapped = createHostWorkspaceWriteTool(workspaceRoot, {
-        workspaceOnly,
-        protectedPathPolicy,
-      });
-      return [workspaceOnly ? wrapToolWorkspaceRootGuard(wrapped, workspaceRoot) : wrapped];
-    }
-    if (tool.name === "edit") {
-      if (sandboxRoot) {
-        return [];
-      }
-      const wrapped = createHostWorkspaceEditTool(workspaceRoot, {
-        workspaceOnly,
-        protectedPathPolicy,
-      });
-      return [workspaceOnly ? wrapToolWorkspaceRootGuard(wrapped, workspaceRoot) : wrapped];
-    }
-    return [tool];
-  });
+  const guardedRead = sandboxRoot
+    ? workspaceOnly
+      ? wrapToolWorkspaceRootGuardWithOptions(read, sandboxRoot, {
+          containerWorkdir: sandbox.containerWorkdir,
+        })
+      : read
+    : workspaceOnly
+      ? wrapToolWorkspaceRootGuard(read, workspaceRoot)
+      : read;
+  const base: AnyAgentTool[] = [guardedRead];
+  if (!sandboxRoot) {
+    const edit = createHostWorkspaceEditTool(workspaceRoot, {
+      workspaceOnly,
+      protectedPathPolicy,
+    });
+    const write = createHostWorkspaceWriteTool(workspaceRoot, {
+      workspaceOnly,
+      protectedPathPolicy,
+    });
+    base.push(
+      workspaceOnly ? wrapToolWorkspaceRootGuard(edit, workspaceRoot) : edit,
+      workspaceOnly ? wrapToolWorkspaceRootGuard(write, workspaceRoot) : write,
+    );
+  }
   const { cleanupMs: cleanupMsOverride, ...execDefaults } = options?.exec ?? {};
   const execTool = createExecTool({
     ...execDefaults,

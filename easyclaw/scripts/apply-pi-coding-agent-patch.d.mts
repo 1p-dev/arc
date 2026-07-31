@@ -1,13 +1,15 @@
-export type PiModelRuntimeTarget = {
+export type PiCodingAgentPatchTarget = {
   relativePath: string;
-  pristineSha256: string;
+  pristineSha256: string | null;
   patchedSha256: string;
 };
 
 export const PI_CODING_AGENT_VERSION: string;
 export const PI_CODING_AGENT_PATCH_PATH: string;
 export const PI_CODING_AGENT_PATCH_SHA256: string;
-export const PI_MODEL_RUNTIME_TARGETS: readonly PiModelRuntimeTarget[];
+export const PI_CODING_AGENT_PATCH_CONTRACT: string;
+export const PI_CODING_AGENT_PATCH_CONTRACT_URL: string;
+export const PI_CODING_AGENT_PATCH_TARGETS: readonly PiCodingAgentPatchTarget[];
 
 export function applyUnifiedFilePatch(
   sourceText: string,
@@ -17,7 +19,12 @@ export function applyUnifiedFilePatch(
 ): string;
 
 export interface PiCodingAgentPatchOptions {
-  replaceFile?: (sourcePath: string, targetPath: string, targetIndex: number) => void;
+  replaceFile?: (
+    sourcePath: string,
+    targetPath: string,
+    targetIndex: number,
+    isNewFile: boolean,
+  ) => void;
 }
 
 export function applyPiCodingAgentPatch(

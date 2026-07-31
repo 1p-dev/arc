@@ -1,5 +1,5 @@
 import type { AuthEvent, AuthPrompt, OAuthCredentials } from "@earendil-works/pi-ai";
-import { builtinProviders } from "@earendil-works/pi-ai/providers/all";
+import { loadPiNativeOAuthProvider } from "../agents/pi-native-providers.js";
 import { ensureGlobalUndiciEnvProxyDispatcher } from "../infra/net/undici-global-dispatcher.js";
 import type { RuntimeEnv } from "../runtime.js";
 import type { WizardPrompter } from "../wizard/prompts.js";
@@ -63,7 +63,7 @@ export async function loginOpenAICodexOAuth(params: {
     // driven through an AuthInteraction. The adapter below preserves the old
     // behaviour: browser flow on both paths, VPS pastes the code manually,
     // local waits for the loopback callback.
-    const flow = builtinProviders().find((provider) => provider.id === "openai-codex")?.auth?.oauth;
+    const flow = (await loadPiNativeOAuthProvider("openai-codex"))?.auth.oauth;
     if (!flow) {
       throw new Error("openai-codex OAuth flow is unavailable in pi-ai");
     }

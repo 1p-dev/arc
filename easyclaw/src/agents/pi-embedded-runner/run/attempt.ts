@@ -1,8 +1,7 @@
 import fs from "node:fs/promises";
 import os from "node:os";
 import type { AgentMessage, StreamFn } from "@earendil-works/pi-agent-core";
-import { streamSimple } from "@earendil-works/pi-ai/compat";
-import { createAgentSession, SessionManager } from "@earendil-works/pi-coding-agent";
+import { SessionManager } from "@earendil-works/pi-coding-agent/core/session-manager";
 import {
   resolveTelegramInlineButtonsScope,
   resolveTelegramReactionLevel,
@@ -70,6 +69,8 @@ import { supportsModelTools } from "../../model-tool-support.js";
 import { createConfiguredOllamaStreamFn } from "../../ollama-stream.js";
 import { createOpenAIWebSocketStreamFn, releaseWsSession } from "../../openai-ws-stream.js";
 import { resolveOwnerDisplaySetting } from "../../owner-display.js";
+import { createHeadlessAgentSession } from "../../pi-agent-session.runtime.js";
+import { streamSimple } from "../../pi-api-registry.js";
 import { createBundleLspToolRuntime } from "../../pi-bundle-lsp-runtime.js";
 import { createBundleMcpToolRuntime } from "../../pi-bundle-mcp-tools.js";
 import {
@@ -2355,7 +2356,7 @@ export async function runEmbeddedAttempt(
     });
 
     let sessionManager: ReturnType<typeof guardSessionManager> | undefined;
-    let session: Awaited<ReturnType<typeof createAgentSession>>["session"] | undefined;
+    let session: Awaited<ReturnType<typeof createHeadlessAgentSession>>["session"] | undefined;
     let removeReplyTimeContext: (() => void) | undefined;
     let removeToolResultContextGuard: (() => void) | undefined;
     try {
@@ -2523,7 +2524,7 @@ export async function runEmbeddedAttempt(
       // inline-config and plugin-dynamic models need a minimal registration.
       await ensureRuntimeAuthForModel(params.modelRegistry, params.model);
 
-      ({ session } = await createAgentSession({
+      ({ session } = await createHeadlessAgentSession({
         cwd: resolvedWorkspace,
         agentDir,
         // pi 0.82: createAgentSession takes the composed ModelRuntime instead
@@ -2706,7 +2707,7 @@ export async function runEmbeddedAttempt(
         // streamAnthropic for GCP IAM auth instead of Anthropic API keys.
         activeSession.agent.streamFunction = createAnthropicVertexStreamFnForModel(params.model);
       } else {
-        // Force a stable streamFn reference so vitest can reliably mock @earendil-works/pi-ai.
+        // Force the stable gateway-owned API-registry stream reference.
         activeSession.agent.streamFunction = streamSimple;
       }
 

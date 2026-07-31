@@ -1,6 +1,9 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { estimateTokens, generateSummary } from "@earendil-works/pi-coding-agent";
+import {
+  estimateTokens,
+  generateSummary,
+} from "@earendil-works/pi-coding-agent/core/compaction/compaction";
 import type { AgentCompactionIdentifierPolicy } from "../config/types.agent-defaults.js";
 import { retryAsync } from "../infra/retry.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";

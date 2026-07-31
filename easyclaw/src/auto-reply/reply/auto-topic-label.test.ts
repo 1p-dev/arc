@@ -7,10 +7,8 @@ const resolveDefaultModelForAgent = vi.hoisted(() => vi.fn());
 const resolveModelAsync = vi.hoisted(() => vi.fn());
 const prepareModelForSimpleCompletion = vi.hoisted(() => vi.fn());
 
-vi.mock("@earendil-works/pi-ai", async (importOriginal) => {
-  const original = await importOriginal<typeof import("@earendil-works/pi-ai")>();
+vi.mock("../../agents/pi-api-registry.js", () => {
   return {
-    ...original,
     completeSimple,
   };
 });

@@ -1,11 +1,7 @@
 import { createAssistantMessageEventStream } from "@earendil-works/pi-ai";
-import {
-  getApiProvider,
-  resetApiProviders,
-  unregisterApiProviders,
-} from "@earendil-works/pi-ai/compat";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ensureCustomApiRegistered, getCustomApiRegistrySourceId } from "./custom-api-registry.js";
+import { getApiProvider, resetApiProviders, unregisterApiProviders } from "./pi-api-registry.js";
 
 describe("ensureCustomApiRegistered", () => {
   afterEach(() => {

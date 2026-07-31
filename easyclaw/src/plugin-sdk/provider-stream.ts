@@ -1,5 +1,7 @@
 // Public stream-wrapper helpers for provider plugins.
 
+export { stream, streamSimple } from "../agents/pi-api-registry.js";
+
 export {
   createBedrockNoCacheWrapper,
   isAnthropicBedrockModel,

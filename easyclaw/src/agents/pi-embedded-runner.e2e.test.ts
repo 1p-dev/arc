@@ -31,8 +31,10 @@ function createMockUsage(input: number, output: number) {
   };
 }
 
-vi.mock("@earendil-works/pi-ai", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@earendil-works/pi-ai")>();
+vi.mock("./pi-api-registry.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./pi-api-registry.js")>();
+  const piAi =
+    await vi.importActual<typeof import("@earendil-works/pi-ai")>("@earendil-works/pi-ai");
 
   const buildAssistantMessage = (model: { api: string; provider: string; id: string }) => ({
     role: "assistant" as const,
@@ -72,7 +74,7 @@ vi.mock("@earendil-works/pi-ai", async (importOriginal) => {
       return buildAssistantMessage(model);
     },
     streamSimple: (model: { api: string; provider: string; id: string }) => {
-      const stream = actual.createAssistantMessageEventStream();
+      const stream = piAi.createAssistantMessageEventStream();
       queueMicrotask(() => {
         stream.push({
           type: "done",

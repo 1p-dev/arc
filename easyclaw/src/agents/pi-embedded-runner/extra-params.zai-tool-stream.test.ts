@@ -4,10 +4,8 @@ import type { OpenClawConfig } from "../../config/config.js";
 import { runExtraParamsCase } from "./extra-params.test-support.js";
 
 // Mock streamSimple for testing
-vi.mock("@earendil-works/pi-ai", async (importOriginal) => {
-  const original = await importOriginal<typeof import("@earendil-works/pi-ai")>();
+vi.mock("../pi-api-registry.js", () => {
   return {
-    ...original,
     streamSimple: vi.fn(() => ({
       push: vi.fn(),
       result: vi.fn(),

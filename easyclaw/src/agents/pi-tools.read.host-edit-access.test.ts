@@ -11,11 +11,12 @@ const mocks = vi.hoisted(() => ({
   operations: undefined as CapturedEditOperations | undefined,
 }));
 
-vi.mock("@earendil-works/pi-coding-agent", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@earendil-works/pi-coding-agent")>();
+vi.mock("@earendil-works/pi-coding-agent/core/tools/headless", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("@earendil-works/pi-coding-agent/core/tools/headless")>();
   return {
     ...actual,
-    createEditTool: (_cwd: string, options?: { operations?: CapturedEditOperations }) => {
+    createHeadlessEditTool: (_cwd: string, options?: { operations?: CapturedEditOperations }) => {
       mocks.operations = options?.operations;
       return {
         name: "edit",

@@ -1,6 +1,6 @@
 import type { StreamFn } from "@earendil-works/pi-agent-core";
 import type { Api, StreamOptions } from "@earendil-works/pi-ai";
-import { getApiProvider, registerApiProvider } from "@earendil-works/pi-ai/compat";
+import { getApiProvider, registerApiProvider } from "./pi-api-registry.js";
 
 const CUSTOM_API_SOURCE_PREFIX = "openclaw-custom-api:";
 

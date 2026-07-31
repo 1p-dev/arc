@@ -29,11 +29,8 @@ const {
   discoverModelsMock,
 } = hoisted;
 
-// image.ts imports complete from the pi 0.8x /compat entrypoint.
-vi.mock("@earendil-works/pi-ai/compat", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@earendil-works/pi-ai/compat")>();
+vi.mock("../agents/pi-api-registry.js", () => {
   return {
-    ...actual,
     complete: completeMock,
   };
 });
@@ -68,10 +65,8 @@ let describeImageWithModel: typeof import("./image.js").describeImageWithModel;
 describe("describeImageWithModel", () => {
   beforeEach(async () => {
     vi.resetModules();
-    vi.doMock("@earendil-works/pi-ai", async (importOriginal) => {
-      const actual = await importOriginal<typeof import("@earendil-works/pi-ai")>();
+    vi.doMock("../agents/pi-api-registry.js", () => {
       return {
-        ...actual,
         complete: completeMock,
       };
     });

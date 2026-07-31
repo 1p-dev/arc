@@ -1,6 +1,5 @@
 import type { StreamFn } from "@earendil-works/pi-agent-core";
 import type { SimpleStreamOptions } from "@earendil-works/pi-ai";
-import { streamSimple } from "@earendil-works/pi-ai/compat";
 import type { ThinkLevel } from "../../auto-reply/thinking.js";
 import { curatedModelParams } from "../../catalog/curated-models.js";
 import type { OpenClawConfig } from "../../config/config.js";
@@ -8,6 +7,7 @@ import {
   prepareProviderExtraParams as prepareProviderExtraParamsRuntime,
   wrapProviderStreamFn as wrapProviderStreamFnRuntime,
 } from "../../plugins/provider-runtime.js";
+import { streamSimple } from "../pi-api-registry.js";
 import { isTestHarnessAnthropicModel } from "../test-harness/catalog.js";
 import {
   createAnthropicBetaHeadersWrapper,

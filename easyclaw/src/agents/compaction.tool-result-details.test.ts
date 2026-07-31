@@ -8,10 +8,10 @@ const piCodingAgentMocks = vi.hoisted(() => ({
   estimateTokens: vi.fn((_message: unknown) => 1),
 }));
 
-vi.mock("@earendil-works/pi-coding-agent", async () => {
-  const actual = await vi.importActual<typeof import("@earendil-works/pi-coding-agent")>(
-    "@earendil-works/pi-coding-agent",
-  );
+vi.mock("@earendil-works/pi-coding-agent/core/compaction/compaction", async () => {
+  const actual = await vi.importActual<
+    typeof import("@earendil-works/pi-coding-agent/core/compaction/compaction")
+  >("@earendil-works/pi-coding-agent/core/compaction/compaction");
   return {
     ...actual,
     generateSummary: piCodingAgentMocks.generateSummary,

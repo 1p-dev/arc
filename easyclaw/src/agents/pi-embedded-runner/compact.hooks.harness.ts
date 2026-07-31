@@ -93,6 +93,36 @@ export const sessionMessages: unknown[] = [
 export const sessionAbortCompactionMock: Mock<(reason?: unknown) => void> = vi.fn();
 export const createOpenClawCodingToolsMock = vi.fn(() => []);
 
+async function createMockAgentSession() {
+  const state = {
+    messages: sessionMessages.map((message) =>
+      typeof structuredClone === "function"
+        ? structuredClone(message)
+        : JSON.parse(JSON.stringify(message)),
+    ),
+  };
+  const session = {
+    sessionId: "session-1",
+    get messages() {
+      return state.messages;
+    },
+    agent: {
+      state,
+      replaceMessages: vi.fn((messages: unknown[]) => {
+        state.messages = [...messages];
+      }),
+      streamFn: vi.fn(),
+    },
+    compact: vi.fn(async () => {
+      state.messages.splice(1);
+      return await sessionCompactImpl();
+    }),
+    abortCompaction: sessionAbortCompactionMock,
+    dispose: vi.fn(),
+  };
+  return { session };
+}
+
 export function resetCompactHooksHarnessMocks(): void {
   hookRunner.hasHooks.mockReset();
   hookRunner.hasHooks.mockReturnValue(false);
@@ -185,6 +215,8 @@ export async function loadCompactHooksHarness(): Promise<{
   compactEmbeddedPiSessionDirect: typeof import("./compact.js").compactEmbeddedPiSessionDirect;
   compactEmbeddedPiSession: typeof import("./compact.js").compactEmbeddedPiSession;
   __testing: typeof import("./compact.js").__testing;
+  getApiProvider: typeof import("../pi-api-registry.js").getApiProvider;
+  unregisterApiProviders: typeof import("../pi-api-registry.js").unregisterApiProviders;
   onSessionTranscriptUpdate: typeof import("../../sessions/transcript-events.js").onSessionTranscriptUpdate;
 }> {
   resetCompactHooksHarnessMocks();
@@ -226,29 +258,7 @@ export async function loadCompactHooksHarness(): Promise<{
   vi.doMock("@earendil-works/pi-coding-agent", () => ({
     AuthStorage: class AuthStorage {},
     ModelRegistry: class ModelRegistry {},
-    createAgentSession: vi.fn(async () => {
-      const session = {
-        sessionId: "session-1",
-        messages: sessionMessages.map((message) =>
-          typeof structuredClone === "function"
-            ? structuredClone(message)
-            : JSON.parse(JSON.stringify(message)),
-        ),
-        agent: {
-          replaceMessages: vi.fn((messages: unknown[]) => {
-            session.messages = [...(messages as typeof session.messages)];
-          }),
-          streamFn: vi.fn(),
-        },
-        compact: vi.fn(async () => {
-          session.messages.splice(1);
-          return await sessionCompactImpl();
-        }),
-        abortCompaction: sessionAbortCompactionMock,
-        dispose: vi.fn(),
-      };
-      return { session };
-    }),
+    createAgentSession: vi.fn(createMockAgentSession),
     DefaultResourceLoader: class DefaultResourceLoader {},
     SessionManager: {
       open: vi.fn(() => ({})),
@@ -257,6 +267,10 @@ export async function loadCompactHooksHarness(): Promise<{
       create: vi.fn(() => ({})),
     },
     estimateTokens: estimateTokensMock,
+  }));
+
+  vi.doMock("../pi-agent-session.runtime.js", () => ({
+    createHeadlessAgentSession: vi.fn(createMockAgentSession),
   }));
 
   vi.doMock("../session-tool-result-guard-wrapper.js", () => ({
@@ -425,11 +439,23 @@ export async function loadCompactHooksHarness(): Promise<{
   }));
 
   vi.doMock("../agent-scope.js", () => ({
+    resolveAgentDir: vi.fn(() => "/tmp"),
+    resolveAgentWorkspaceDir: vi.fn(() => "/tmp"),
     resolveSessionAgentId: resolveSessionAgentIdMock,
     resolveSessionAgentIds: vi.fn(() => ({
       defaultAgentId: "main",
       sessionAgentId: resolveSessionAgentIdMock(),
     })),
+  }));
+
+  vi.doMock("../compaction-status.js", () => ({
+    appendCompactionStatusToLiveSession: vi.fn(() => ({ ok: true })),
+    appendCompactionStatusToTranscript: vi.fn(() => ({ ok: true })),
+  }));
+
+  vi.doMock("../pi-model-discovery.js", () => ({
+    ensureRuntimeAuthForModel: vi.fn(async () => {}),
+    installRuntimeApiKeyResolver: vi.fn(),
   }));
 
   vi.doMock("../memory-search.js", () => ({
@@ -516,13 +542,16 @@ export async function loadCompactHooksHarness(): Promise<{
     resolveExecToolDefaults: vi.fn(() => undefined),
   }));
 
-  const [compactModule, transcriptEvents] = await Promise.all([
+  const [compactModule, transcriptEvents, apiRegistry] = await Promise.all([
     import("./compact.js"),
     import("../../sessions/transcript-events.js"),
+    import("../pi-api-registry.js"),
   ]);
 
   return {
     ...compactModule,
+    getApiProvider: apiRegistry.getApiProvider,
+    unregisterApiProviders: apiRegistry.unregisterApiProviders,
     onSessionTranscriptUpdate: transcriptEvents.onSessionTranscriptUpdate,
   };
 }

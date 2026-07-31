@@ -1,5 +1,4 @@
 import type { OAuthCredentials } from "@earendil-works/pi-ai";
-import { builtinProviders } from "@earendil-works/pi-ai/providers/all";
 import { loadConfig, type OpenClawConfig } from "../../config/config.js";
 import { coerceSecretRef } from "../../config/types.secrets.js";
 import {
@@ -14,6 +13,7 @@ import {
 } from "../../vault/oauth-credentials.js";
 import { createVaultSecretRefResolver } from "../../vault/runtime.js";
 import { refreshChutesTokens } from "../chutes-oauth.js";
+import { isPiOAuthProviderId, refreshPiOAuthCredential } from "../pi-native-providers.js";
 import { log } from "./constants.js";
 import { resolveTokenExpiryState } from "./credential-state.js";
 import { formatAuthDoctorHint } from "./doctor.js";
@@ -29,48 +29,8 @@ import {
 } from "./store.js";
 import type { AuthProfileStore, OAuthCredential, ResolvedOAuthCredential } from "./types.js";
 
-// pi 0.8x: OAuth capability lives on the provider definitions (ProviderAuth),
-// not a dedicated getOAuthProviders export. Fail-open like the old shape check.
-function listOAuthProviderIds(): string[] {
-  try {
-    return builtinProviders()
-      .filter((provider) => provider.auth?.oauth)
-      .map((provider) => provider.id);
-  } catch {
-    return [];
-  }
-}
-
-const OAUTH_PROVIDER_IDS = new Set<string>(listOAuthProviderIds());
-
-const isOAuthProvider = (provider: string): boolean => OAUTH_PROVIDER_IDS.has(provider);
-
 const resolveOAuthProvider = (provider: string): string | null =>
-  isOAuthProvider(provider) ? provider : null;
-
-/**
- * Refresh an OAuth credential through the provider's pi OAuthAuth flow and
- * derive the request api key from it. Replaces pi 0.61.1's getOAuthApiKey,
- * keeping its result shape. Returns null when the provider has no flow.
- */
-async function refreshOAuthCredentialViaPiFlow(
-  provider: string,
-  credentials: OAuthCredentials, // secret-scan-ok: type annotation only
-): Promise<{ apiKey: string; newCredentials: OAuthCredentials } | null> { // secret-scan-ok: type only
-  let flow;
-  try {
-    flow = builtinProviders().find((candidate) => candidate.id === provider)?.auth?.oauth;
-  } catch {
-    return null;
-  }
-  if (!flow) {
-    return null;
-  }
-  const refreshed = await flow.refresh({ ...credentials, type: "oauth" });
-  const auth = await flow.toAuth(refreshed);
-  const { type: _type, ...newCredentials } = refreshed;
-  return { apiKey: auth.apiKey ?? refreshed.access, newCredentials }; // secret-scan-ok: runtime refresh result
-}
+  isPiOAuthProviderId(provider) ? provider : null;
 
 /** Bearer-token auth modes that are interchangeable (oauth tokens and raw tokens). */
 const BEARER_AUTH_MODES = new Set(["oauth", "token"]);
@@ -251,7 +211,7 @@ async function refreshOAuthTokenWithLock(params: {
                 if (!oauthProvider) {
                   return null;
                 }
-                return await refreshOAuthCredentialViaPiFlow(oauthProvider, cred);
+                return await refreshPiOAuthCredential(oauthProvider, cred);
               })();
       } catch (err) {
         oauthDebugLog("refresh_FAILED", {

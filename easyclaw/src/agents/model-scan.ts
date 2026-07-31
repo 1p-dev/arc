@@ -1,7 +1,7 @@
 import type { Context, Model, OpenAICompletionsOptions, Tool } from "@earendil-works/pi-ai";
-import { complete, getEnvApiKey, getModel } from "@earendil-works/pi-ai/compat";
 import { Type } from "@sinclair/typebox";
 import { inferParamBFromIdOrName } from "../shared/model-param-b.js";
+import { complete, getEnvApiKey } from "./pi-api-registry.js";
 
 const OPENROUTER_MODELS_URL = "https://openrouter.ai/api/v1/models";
 const DEFAULT_TIMEOUT_MS = 12_000;
@@ -432,7 +432,13 @@ export async function scanOpenRouterModels(
     return true;
   });
 
-  const baseModel = getModel("openrouter", "openrouter/auto") as OpenAIModel;
+  const { openrouterProvider } = await import("@earendil-works/pi-ai/providers/openrouter");
+  const baseModel = openrouterProvider()
+    .getModels()
+    .find((model) => model.id === "openrouter/auto") as OpenAIModel | undefined;
+  if (!baseModel) {
+    throw new Error("The pinned OpenRouter provider does not define openrouter/auto.");
+  }
 
   options.onProgress?.({
     phase: "probe",

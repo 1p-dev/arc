@@ -1,12 +1,12 @@
+import type { AgentSession } from "@earendil-works/pi-coding-agent/core/agent-session";
+import { createExtensionRuntime } from "@earendil-works/pi-coding-agent/core/extensions/loader";
+import type { ExtensionFactory } from "@earendil-works/pi-coding-agent/core/extensions/types";
+import type { PathMetadata } from "@earendil-works/pi-coding-agent/core/package-manager";
 import {
-  createExtensionRuntime,
   DefaultResourceLoader,
-  type AgentSession,
-  type ExtensionFactory,
-  type PathMetadata,
   type ResourceLoader,
-  type SettingsManager,
-} from "@earendil-works/pi-coding-agent";
+} from "@earendil-works/pi-coding-agent/core/resource-loader";
+import type { SettingsManager } from "@earendil-works/pi-coding-agent/core/settings-manager";
 import { isEngramAgentId } from "../../engram/runtime-policy.js";
 
 class EngramResourceLoader implements ResourceLoader {
@@ -84,6 +84,7 @@ export async function createEmbeddedResourceLoader(params: {
     agentDir: params.agentDir,
     settingsManager: params.settingsManager,
     extensionFactories: params.extensionFactories,
+    noThemes: true,
   });
   await loader.reload();
   return loader;

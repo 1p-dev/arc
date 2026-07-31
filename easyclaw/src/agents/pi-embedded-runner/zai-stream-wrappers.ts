@@ -1,10 +1,10 @@
 import type { StreamFn } from "@earendil-works/pi-agent-core";
-import { streamSimple } from "@earendil-works/pi-ai/compat";
 import {
   clampEffortLevel,
   curatedEffortSpec,
   type EffortLevel,
 } from "../../catalog/curated-models.js";
+import { streamSimple } from "../pi-api-registry.js";
 import { streamWithPayloadPatch } from "./stream-payload-utils.js";
 
 /**

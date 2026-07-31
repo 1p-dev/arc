@@ -1,6 +1,6 @@
 import type { StreamFn } from "@earendil-works/pi-agent-core";
-import { streamSimple } from "@earendil-works/pi-ai/compat";
 import type { ThinkLevel } from "../../auto-reply/thinking.js";
+import { streamSimple } from "../pi-api-registry.js";
 import { resolveProviderAttributionHeaders } from "../provider-attribution.js";
 import { getFinalSystemContextForCache } from "./system-prompt-cache-context.js";
 const KILOCODE_FEATURE_HEADER = "X-KILOCODE-FEATURE";

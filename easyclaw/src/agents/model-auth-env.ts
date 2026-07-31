@@ -1,4 +1,6 @@
-import { getEnvApiKey } from "@earendil-works/pi-ai/compat";
+import { existsSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
 import { getShellEnvAppliedKeys } from "../infra/shell-env.js";
 import { normalizeOptionalSecretInput } from "../utils/normalize-secret-input.js";
 import { hasAnthropicVertexAvailableAuth } from "./anthropic-vertex-provider.js";
@@ -10,6 +12,13 @@ export type EnvApiKeyResult = {
   apiKey: string;
   source: string;
 };
+
+function hasGoogleVertexAdc(env: NodeJS.ProcessEnv): boolean {
+  const explicitCredentialsPath = normalizeOptionalSecretInput(env.GOOGLE_APPLICATION_CREDENTIALS);
+  return explicitCredentialsPath
+    ? existsSync(explicitCredentialsPath)
+    : existsSync(join(homedir(), ".config", "gcloud", "application_default_credentials.json"));
+}
 
 export function resolveEnvApiKey(
   provider: string,
@@ -41,11 +50,19 @@ export function resolveEnvApiKey(
   }
 
   if (normalized === "google-vertex") {
-    const envKey = getEnvApiKey(normalized);
-    if (!envKey) {
-      return null;
+    const explicitApiKey = pick("GOOGLE_CLOUD_API_KEY");
+    if (explicitApiKey) {
+      return explicitApiKey;
     }
-    return { apiKey: envKey, source: "gcloud adc" };
+    const hasProject = Boolean(
+      normalizeOptionalSecretInput(env.GOOGLE_CLOUD_PROJECT) ||
+      normalizeOptionalSecretInput(env.GCLOUD_PROJECT),
+    );
+    const hasLocation = Boolean(normalizeOptionalSecretInput(env.GOOGLE_CLOUD_LOCATION));
+    if (hasGoogleVertexAdc(env) && hasProject && hasLocation) {
+      return { apiKey: GCP_VERTEX_CREDENTIALS_MARKER, source: "gcloud adc" }; // secret-scan-ok: marker, not credential material
+    }
+    return null;
   }
 
   if (normalized === "anthropic-vertex") {

@@ -2,10 +2,8 @@ import type { Model } from "@earendil-works/pi-ai";
 import { describe, expect, it, vi } from "vitest";
 import { runExtraParamsCase } from "./extra-params.test-support.js";
 
-vi.mock("@earendil-works/pi-ai", async (importOriginal) => {
-  const original = await importOriginal<typeof import("@earendil-works/pi-ai")>();
+vi.mock("../pi-api-registry.js", () => {
   return {
-    ...original,
     streamSimple: vi.fn(() => ({
       push: vi.fn(),
       result: vi.fn(),
