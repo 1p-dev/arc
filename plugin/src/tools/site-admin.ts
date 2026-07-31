@@ -257,7 +257,7 @@ async function writeConfig(
     }
   }
 
-  const release = await acquireConfigLock();
+  const release = await acquireConfigLock(5000, "site-admin");
   try {
     let before: Record<string, any> = {};
     try {

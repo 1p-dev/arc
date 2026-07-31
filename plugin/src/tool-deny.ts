@@ -67,9 +67,10 @@ export async function ensureToolsDenied(
       if (toAdd.length === 0) return SKIP_WRITE; // already up to date
       config.tools.deny = [...existing, ...toAdd];
       return toAdd;
-      // Generous lock budget: several boot writers queue on the shared config
-      // lock; a queued boot write must wait its turn, not silently drop.
-    }, { lockTimeoutMs: 60_000 });
+      // Generous lock budget: a queued boot write must wait its turn, not
+      // silently drop. In-process waiters hand off FIFO without polling, so
+      // this budget is only ever consumed by real cross-process contention.
+    }, { lockTimeoutMs: 60_000, label: "tools-denied" });
     if (outcome !== SKIP_WRITE) {
       log.info(`tool-deny: added [${outcome.join(", ")}] to tools.deny in config`);
     }

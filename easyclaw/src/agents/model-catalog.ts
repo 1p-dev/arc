@@ -67,6 +67,11 @@ type DiscoveredModel = {
 type PiSdkModule = typeof import("./pi-model-discovery.js");
 
 let modelCatalogPromise: Promise<ModelCatalogEntry[]> | null = null;
+// Builds per process, logged on every (re)build so a boot's rebuild count is a
+// grep away ("model catalog build #N") -- the catalogue-reprime-storm diagnosis
+// needs exactly this number (planning/boot-config-writes-model-catalogue-
+// reprime-storm.md: N cache clears are only a problem if they cause N builds).
+let modelCatalogBuildCount = 0;
 let hasLoggedModelCatalogError = false;
 const defaultImportPiSdk = () => import("./pi-model-discovery-runtime.js");
 let importPiSdk = defaultImportPiSdk;
@@ -279,6 +284,10 @@ export async function loadModelCatalog(params?: {
   }
 
   modelCatalogPromise = (async () => {
+    modelCatalogBuildCount += 1;
+    log.info(
+      `model catalog build #${modelCatalogBuildCount} (uptime ${Math.round(process.uptime())}s)`,
+    );
     const models: ModelCatalogEntry[] = [];
     const timingEnabled = shouldLogModelCatalogTiming();
     const startMs = timingEnabled ? Date.now() : 0;

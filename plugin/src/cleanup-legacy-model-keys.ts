@@ -67,7 +67,7 @@ export async function cleanupLegacyModelKeys(params: { logger: Logger }): Promis
       }
       return removed;
       // Generous lock budget: boot writers queue on the shared config lock.
-    }, { lockTimeoutMs: 60_000 });
+    }, { lockTimeoutMs: 60_000, label: "cleanup-legacy-model-keys" });
     if (outcome === SKIP_WRITE) {
       return { changed: false, reason: "no legacy model keys" };
     }

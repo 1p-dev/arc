@@ -202,7 +202,7 @@ export async function checkAndFixModelRouting(params: {
       if (edits.length === 0 || !apply) return SKIP_WRITE;
       return true;
       // Generous lock budget: boot writers queue on the shared config lock.
-    }, { lockTimeoutMs: 60_000 });
+    }, { lockTimeoutMs: 60_000, label: "model-routing-check" });
 
     for (const edit of edits) {
       if (edit.action === "replace") {
