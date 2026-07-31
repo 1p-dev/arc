@@ -1,5 +1,4 @@
 import { randomUUID } from "node:crypto";
-
 import type {
   PluginRuntimePreparedAgentTask,
   PreparedAgentTaskParams,
@@ -11,10 +10,7 @@ import type { InputSystemEntry } from "../sessions/system-entry.js";
 export const PREPARED_AGENT_TASK_MAX_INPUT_BYTES = 256_000;
 const WAIT_SLICE_MS = 30_000;
 
-export function preparedAgentTaskSessionKey(input: {
-  taskId: string;
-  agentId?: string;
-}): string {
+export function preparedAgentTaskSessionKey(input: { taskId: string; agentId?: string }): string {
   const agentId = input.agentId?.trim() || "passthrough";
   return `agent:${agentId}:prepared-task:${input.taskId.trim()}`;
 }
@@ -232,7 +228,9 @@ export function createPreparedAgentTaskRuntime(
       }
     }
     try {
-      await deliverPreparedResult({ dependencies, params, taskId, result: prepared, status });
+      if (!params.suppressResultDelivery) {
+        await deliverPreparedResult({ dependencies, params, taskId, result: prepared, status });
+      }
       return { taskId, hiddenSessionKey, status };
     } finally {
       await dependencies.subagent

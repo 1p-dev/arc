@@ -1,5 +1,4 @@
 import { describe, expect, it, vi } from "vitest";
-
 import type { PluginRuntime } from "../plugins/runtime/types.js";
 import {
   buildPreparedAgentTaskEntries,
@@ -111,6 +110,29 @@ describe("prepared agent tasks", () => {
       sessionKey: "agent:passthrough:prepared-task:task-1",
       deleteTranscript: true,
     });
+  });
+
+  it("can collect a prepared result without waking the target session", async () => {
+    const deps = dependencies();
+    const prepareResult = vi.fn(({ text }: { text: string }) => ({ text }));
+
+    const result = await createPreparedAgentTaskRuntime(deps).run({
+      taskId: "task-collected",
+      targetSessionKey: "agent:main:chat",
+      sourceTool: "semantic_lint",
+      idempotencyKey: "prepared:task-collected",
+      prompt: "Review independently.",
+      suppressResultDelivery: true,
+      prepareResult,
+    });
+
+    expect(result.status).toBe("complete");
+    expect(prepareResult).toHaveBeenCalledWith({
+      taskId: "task-collected",
+      text: "worker result",
+    });
+    expect(deps.mocks.sessionInput.deliver).not.toHaveBeenCalled();
+    expect(deps.mocks.subagent.deleteSession).toHaveBeenCalledOnce();
   });
 
   it("returns the hidden session key immediately for progress inspection", async () => {

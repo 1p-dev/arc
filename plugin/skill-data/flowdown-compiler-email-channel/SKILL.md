@@ -130,10 +130,7 @@ What this means for the compiler:
 - A flow that watches account A and sends via account B (different
   mailbox) loses this guard and MUST not produce inbound that would
   trip its own trigger filter.
-- **Test sends from outside the account address.** Don't test with
-  the operator's own address as `From` — the self-loop guard will
-  drop it before the flow ever sees it. Use a different sender on the
-  account's `allowFrom` list (see below).
+- **Check the exact live-test sender before asking for the test.** A wildcard readiness contract means any sender the adapter admits; it does not admit the listening account's own address. Check the planned `From` address through adapter admission, then use another admitted sender or another kick-off channel if it is the account address. Never count a send from the listening mailbox as natural ingress proof.
 
 ### 2. allowFrom allowlist — sender must be whitelisted
 

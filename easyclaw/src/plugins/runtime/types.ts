@@ -213,6 +213,8 @@ export type PreparedAgentTaskParams = {
   routeRole?: string;
   prompt: string;
   attachments?: PreparedAgentTaskAttachment[];
+  /** Run and clean up the prepared task without waking the target session. */
+  suppressResultDelivery?: boolean;
   /** Optional authority proof forwarded only to the target-session delivery. */
   engramAdmission?: object;
   prepareResult?: (input: {
@@ -233,10 +235,9 @@ export type PreparedAgentTaskRunResult = {
 
 export type PluginRuntimePreparedAgentTask = {
   run: (params: PreparedAgentTaskParams) => Promise<PreparedAgentTaskRunResult>;
-  start: (params: PreparedAgentTaskParams) => Pick<
-    PreparedAgentTaskRunResult,
-    "taskId" | "hiddenSessionKey"
-  >;
+  start: (
+    params: PreparedAgentTaskParams,
+  ) => Pick<PreparedAgentTaskRunResult, "taskId" | "hiddenSessionKey">;
 };
 
 export type PluginRuntimeEngram = {

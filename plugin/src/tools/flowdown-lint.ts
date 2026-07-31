@@ -331,6 +331,32 @@ function semanticStatus(results: LintResult[]): Exclude<FlowdownSemanticLintStat
   return "pass";
 }
 
+function mergeSemanticResults(primary: LintResult[], challenge: LintResult[]): LintResult[] {
+  const ruleOrder = [...new Set([...primary, ...challenge].map((result) => result.rule))];
+  return ruleOrder.flatMap((rule) => {
+    const candidates = [...primary, ...challenge].filter((result) => result.rule === rule);
+    const findings = candidates.filter((result) => result.status !== "pass");
+    if (findings.length === 0) return candidates.slice(0, 1);
+    const seen = new Set<string>();
+    return findings.filter((result) => {
+      const key = [result.status, result.step ?? "", result.message].join("\u0000");
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+  });
+}
+
+function combinedSemanticStatus(
+  primary: LintResult[],
+  challenge: LintResult[],
+): Exclude<FlowdownSemanticLintStatus, "pending"> {
+  const statuses = [semanticStatus(primary), semanticStatus(challenge)];
+  if (statuses.includes("incomplete")) return "incomplete";
+  if (statuses.includes("fail")) return "fail";
+  return "pass";
+}
+
 function semanticResultOutput(input: {
   filename: string;
   flow: ParsedFlow;
@@ -361,6 +387,32 @@ function startSemanticLintTask(input: {
   record: FlowdownSemanticLintRecord;
 }): { taskId: string; hiddenSessionKey: string } {
   const prompt = buildPass2SystemPrompt(input.pass1Results).systemPrompt;
+  const attachments = () => [
+    {
+      name: "FLOW.md",
+      loadText: () => {
+        const content = nodeFs.readFileSync(input.record.flowPath, "utf8");
+        const current = inspectFlowdownOperatorPreflight(input.record.flowPath, content);
+        if (current.sourceHash !== input.record.sourceHash || current.reviewHash !== input.record.reviewHash) {
+          throw new Error("semantic_lint_source_changed_before_review");
+        }
+        return content;
+      },
+    },
+    {
+      name: "REVIEW.md",
+      loadText: () => {
+        const flowContent = nodeFs.readFileSync(input.record.flowPath, "utf8");
+        const current = inspectFlowdownOperatorPreflight(input.record.flowPath, flowContent);
+        if (current.sourceHash !== input.record.sourceHash || current.reviewHash !== input.record.reviewHash) {
+          throw new Error("semantic_lint_source_changed_before_review");
+        }
+        const reviewPath = nodePath.join(nodePath.dirname(input.record.flowPath), "REVIEW.md");
+        return nodeFs.existsSync(reviewPath) ? nodeFs.readFileSync(reviewPath, "utf8") : "(no REVIEW.md exists)";
+      },
+    },
+    { name: "PASS-1.json", text: JSON.stringify(input.pass1Results) },
+  ];
   const prepare = (record: FlowdownSemanticLintRecord) => ({
     text: [
       "Flowdown semantic lint completed. Continue the build-chat lint step from this result.",
@@ -374,45 +426,53 @@ function startSemanticLintTask(input: {
       reviewHash: record.reviewHash,
     },
   });
+
+  let challengeResults: LintResult[] | null = null;
+  let challengeError: string | null = null;
+  const challengePromise = input.runtime.preparedAgentTask.run({
+    taskId: `${input.record.id}-challenge`,
+    targetSessionKey: input.targetSessionKey,
+    sourceTool: "flowdown_lint",
+    idempotencyKey: `flowdown-lint:${input.record.id}:challenge`,
+    agentId: "passthrough",
+    suppressResultDelivery: true,
+    prompt: `${prompt}\n\nPerform an independent challenge review of the attached FLOW.md, REVIEW.md and PASS-1.json. Evaluate the rules in reverse order, try to falsify a pass with concrete source evidence, and return only the required lint result lines. Do not assume that a problem exists.`,
+    attachments: attachments(),
+    prepareResult: ({ text }) => {
+      challengeResults = parsePass2Response(text);
+      return { text: "Independent semantic review collected." };
+    },
+    prepareError: ({ error }) => {
+      challengeError = error instanceof Error ? error.message : String(error);
+      return { text: "Independent semantic review could not complete.", severity: "warn" as const };
+    },
+  }).catch((error) => {
+    challengeError = error instanceof Error ? error.message : String(error);
+  });
+
   return input.runtime.preparedAgentTask.start({
     taskId: input.record.id,
     targetSessionKey: input.targetSessionKey,
     sourceTool: "flowdown_lint",
-    idempotencyKey: `flowdown-lint:${input.record.id}`,
+    idempotencyKey: `flowdown-lint:${input.record.id}:primary`,
     agentId: "passthrough",
-    prompt: `${prompt}\n\nInspect the attached FLOW.md, REVIEW.md and PASS-1.json. Return only the required lint result lines.`,
-    attachments: [
-      {
-        name: "FLOW.md",
-        loadText: () => {
-          const content = nodeFs.readFileSync(input.record.flowPath, "utf8");
-          const current = inspectFlowdownOperatorPreflight(input.record.flowPath, content);
-          if (current.sourceHash !== input.record.sourceHash || current.reviewHash !== input.record.reviewHash) {
-            throw new Error("semantic_lint_source_changed_before_review");
-          }
-          return content;
-        },
-      },
-      {
-        name: "REVIEW.md",
-        loadText: () => {
-          const flowContent = nodeFs.readFileSync(input.record.flowPath, "utf8");
-          const current = inspectFlowdownOperatorPreflight(input.record.flowPath, flowContent);
-          if (current.sourceHash !== input.record.sourceHash || current.reviewHash !== input.record.reviewHash) {
-            throw new Error("semantic_lint_source_changed_before_review");
-          }
-          const reviewPath = nodePath.join(nodePath.dirname(input.record.flowPath), "REVIEW.md");
-          return nodeFs.existsSync(reviewPath) ? nodeFs.readFileSync(reviewPath, "utf8") : "(no REVIEW.md exists)";
-        },
-      },
-      { name: "PASS-1.json", text: JSON.stringify(input.pass1Results) },
-    ],
-    prepareResult: ({ text }) => {
-      const results = parsePass2Response(text);
-      const status = semanticStatus(results);
+    prompt: `${prompt}\n\nInspect the attached FLOW.md, REVIEW.md and PASS-1.json. Evaluate every rule in the listed order, test each proposed pass against the source, and return only the required lint result lines.`,
+    attachments: attachments(),
+    prepareResult: async ({ text }) => {
+      const primaryResults = parsePass2Response(text);
+      await challengePromise;
+      const results = challengeResults
+        ? mergeSemanticResults(primaryResults, challengeResults)
+        : primaryResults;
+      const status = challengeResults
+        ? combinedSemanticStatus(primaryResults, challengeResults)
+        : "incomplete";
+      const error = challengeResults
+        ? null
+        : challengeError || "semantic_lint_challenge_result_missing";
       const completedAt = Date.now();
-      completeFlowdownSemanticLint({ id: input.record.id, status, results, now: completedAt });
-      return prepare({ ...input.record, status, results, completedAt });
+      completeFlowdownSemanticLint({ id: input.record.id, status, results, error, now: completedAt });
+      return prepare({ ...input.record, status, results, error, completedAt });
     },
     prepareError: ({ error }) => {
       const message = error instanceof Error ? error.message : String(error);
@@ -438,8 +498,8 @@ export function createFlowdownLintTool(
     label: "Flowdown Lint",
     description:
       "Validate a Flowdown FLOW.md and sibling REVIEW.md. Pass 1 returns immediately. " +
-      "When structural checks have no errors, semantic Pass 2 starts in a hidden tool-less " +
-      "passthrough session and its source-bound result is injected back into this chat. " +
+      "When structural checks have no errors, two independent semantic reviews run in parallel " +
+      "through hidden tool-less passthrough sessions; the stricter combined result returns to this chat. " +
       "A PENDING result includes the live hidden session key for optional progress inspection. " +
       "PENDING, INCOMPLETE or skipped semantic lint is not a pass and cannot authorise compilation. " +
       "If the gateway restarts while Pass 2 is pending, resume by calling flowdown_lint again for the same path; start the lint again from scratch.",
@@ -576,7 +636,7 @@ export function createFlowdownLintTool(
           },
           result: "PENDING",
           message:
-            "Structural lint completed. Semantic lint is running in a hidden tool-less passthrough session; its result will return to this chat. " +
+            "The quick checks passed. Two independent meaning checks are running in parallel; their combined result will return to this chat. " +
             "The live progress session is identified by semanticLint.hiddenSessionKey. If the gateway restarts before that result arrives, resume by calling flowdown_lint again for this same path; start the lint again from scratch.",
         };
       });

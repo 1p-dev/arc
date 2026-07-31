@@ -222,7 +222,6 @@ You may produce multiple lines for C4, C5, C8, K2, and Q1 if there are
 multiple distinct findings. For the other rules, produce exactly one
 line.
 
-Be strict. The purpose of flows is to eliminate ambiguity. If something
-is borderline, flag it as a warning.
+Evaluate every rule independently; a strong result for one rule says nothing about another. Before passing a rule, try to find a concrete counterexample in the supplied source. Every failure or warning must name the exact step or section and explain the source facts that make the finding real. Do not invent intended behaviour, external requirements or hypothetical failure cases. Flag only evidence that could change execution or the promised outcome.
 
 Respond ONLY with the rule results, one per line. No preamble.

@@ -58,6 +58,39 @@ Return the supplied message.
 Return a failure result without exposing internal details, then **STOP**.
 `;
 
+const SEMANTIC_RULES = [
+  "D2", "E5", "L2", "L5", "L6", "L7", "L9", "L13",
+  "C4", "C5", "C8", "Q1", "Y2", "K2",
+];
+
+function semanticResponse(overrides: Record<string, string> = {}): string {
+  return SEMANTIC_RULES.map((rule) => overrides[rule] ?? `PASS ${rule}`).join("\n");
+}
+
+function preparedRuntime(challengeText = semanticResponse(), challengeError?: string) {
+  const start = vi.fn((params: { taskId?: string }) => ({
+    taskId: params.taskId!,
+    hiddenSessionKey: `agent:passthrough:prepared-task:${params.taskId!}`,
+  }));
+  const run = vi.fn(async (params: any) => {
+    if (challengeError) {
+      await params.prepareError?.({ taskId: params.taskId, error: new Error(challengeError) });
+      return {
+        taskId: params.taskId,
+        hiddenSessionKey: `agent:passthrough:prepared-task:${params.taskId}`,
+        status: "failed",
+      };
+    }
+    await params.prepareResult?.({ taskId: params.taskId, text: challengeText });
+    return {
+      taskId: params.taskId,
+      hiddenSessionKey: `agent:passthrough:prepared-task:${params.taskId}`,
+      status: "complete",
+    };
+  });
+  return { start, run, get: () => ({ preparedAgentTask: { start, run } }) as any };
+}
+
 let directory: string;
 let workspace: string;
 let flowPath: string;
@@ -91,16 +124,13 @@ describe("Flowdown semantic lint", () => {
   });
 
   it("returns pending, delegates through the prepared task service, and stores a source-bound failure", async () => {
-    const start = vi.fn((params: { taskId?: string }) => ({
-      taskId: params.taskId!,
-      hiddenSessionKey: `agent:passthrough:prepared-task:${params.taskId!}`,
-    }));
+    const runtime = preparedRuntime();
     const tool = createFlowdownLintTool(
       workspace,
       "main",
       "agent:main:test",
       { agentId: "main", sessionKey: "agent:main:test" },
-      () => ({ preparedAgentTask: { start, run: vi.fn() } }) as any,
+      runtime.get,
     );
 
     const result = await tool.execute("lint", { path: flowPath });
@@ -115,14 +145,21 @@ describe("Flowdown semantic lint", () => {
       },
       message: expect.stringContaining("start the lint again from scratch"),
     });
-    expect(start).toHaveBeenCalledOnce();
-    const prepared = start.mock.calls[0]![0] as any;
+    expect(runtime.start).toHaveBeenCalledOnce();
+    expect(runtime.run).toHaveBeenCalledOnce();
+    expect(runtime.run.mock.calls[0]![0]).toMatchObject({
+      suppressResultDelivery: true,
+      agentId: "passthrough",
+    });
+    expect(runtime.run.mock.calls[0]![0].prompt).toContain("reverse order");
+    const prepared = runtime.start.mock.calls[0]![0] as any;
     expect(prepared).toMatchObject({
       targetSessionKey: "agent:main:test",
       sourceTool: "flowdown_lint",
       agentId: "passthrough",
     });
     expect(prepared.prompt).toContain("L13");
+    expect(prepared.prompt).toContain("listed order");
     expect(prepared.attachments.map((attachment: { name: string }) => attachment.name)).toEqual([
       "FLOW.md",
       "REVIEW.md",
@@ -179,21 +216,18 @@ describe("Flowdown semantic lint", () => {
   });
 
   it("classifies linter configuration errors as an incomplete process, not a flow failure", async () => {
-    const start = vi.fn((params: { taskId?: string }) => ({
-      taskId: params.taskId!,
-      hiddenSessionKey: `agent:passthrough:prepared-task:${params.taskId!}`,
-    }));
+    const runtime = preparedRuntime();
     const tool = createFlowdownLintTool(
       workspace,
       "main",
       "agent:main:test",
       { agentId: "main", sessionKey: "agent:main:test" },
-      () => ({ preparedAgentTask: { start, run: vi.fn() } }) as any,
+      runtime.get,
     );
 
     const result = await tool.execute("lint", { path: flowPath });
     const report = JSON.parse(result.content[0].text) as Record<string, any>;
-    const prepared = start.mock.calls[0]![0] as any;
+    const prepared = runtime.start.mock.calls[0]![0] as any;
     const delivered = await prepared.prepareResult({
       taskId: report.semanticLint.id,
       text: "FAIL Z1: canonical lint skill is unavailable.",
@@ -212,28 +246,21 @@ describe("Flowdown semantic lint", () => {
   });
 
   it("passes complete healthy lint output without requiring a Z1 verdict", async () => {
-    const start = vi.fn((params: { taskId?: string }) => ({
-      taskId: params.taskId!,
-      hiddenSessionKey: `agent:passthrough:prepared-task:${params.taskId!}`,
-    }));
+    const runtime = preparedRuntime();
     const tool = createFlowdownLintTool(
       workspace,
       "main",
       "agent:main:test",
       { agentId: "main", sessionKey: "agent:main:test" },
-      () => ({ preparedAgentTask: { start, run: vi.fn() } }) as any,
+      runtime.get,
     );
 
     const result = await tool.execute("lint", { path: flowPath });
     const report = JSON.parse(result.content[0].text) as Record<string, any>;
-    const prepared = start.mock.calls[0]![0] as any;
+    const prepared = runtime.start.mock.calls[0]![0] as any;
     const delivered = await prepared.prepareResult({
       taskId: report.semanticLint.id,
-      text: [
-        "PASS D2", "PASS E5", "PASS L2", "PASS L5", "PASS L6", "PASS L7",
-        "PASS L9", "PASS L13", "PASS C4", "PASS C5", "PASS C8", "PASS Q1",
-        "PASS Y2", "PASS K2",
-      ].join("\n"),
+      text: semanticResponse(),
     });
 
     expect(delivered).toMatchObject({
@@ -246,6 +273,76 @@ describe("Flowdown semantic lint", () => {
       flowPath,
       workspaceId: "",
     })).toMatchObject({ status: "pass" });
+  });
+
+  it("keeps legitimate findings when an independent review disagrees with a clean result", async () => {
+    const runtime = preparedRuntime(semanticResponse({
+      L13: "FAIL L13 Return: the stated outcome contradicts the decision branch.",
+      Q1: "WARN Q1 Return: define which result should be returned.",
+      D2: "WARN D2: description omits the failure outcome.",
+    }));
+    const tool = createFlowdownLintTool(
+      workspace,
+      "main",
+      "agent:main:test",
+      { agentId: "main", sessionKey: "agent:main:test" },
+      runtime.get,
+    );
+
+    const result = await tool.execute("lint", { path: flowPath });
+    const report = JSON.parse(result.content[0].text) as Record<string, any>;
+    const prepared = runtime.start.mock.calls[0]![0] as any;
+    const delivered = await prepared.prepareResult({
+      taskId: report.semanticLint.id,
+      text: semanticResponse(),
+    });
+
+    expect(delivered).toMatchObject({
+      severity: "error",
+      data: { semanticStatus: "fail" },
+    });
+    const stored = inspectCurrentFlowdownSemanticLint({
+      sourceHash: report.semanticLint.sourceHash,
+      reviewHash: report.semanticLint.reviewHash,
+      flowPath,
+      workspaceId: "",
+    });
+    expect(stored.status).toBe("fail");
+    expect(stored.results).toEqual(expect.arrayContaining([
+      expect.objectContaining({ rule: "L13", status: "error" }),
+      expect.objectContaining({ rule: "Q1", status: "warning" }),
+      expect.objectContaining({ rule: "D2", status: "warning" }),
+    ]));
+  });
+
+  it("does not authorise compilation when the independent review cannot complete", async () => {
+    const runtime = preparedRuntime(semanticResponse(), "challenge unavailable");
+    const tool = createFlowdownLintTool(
+      workspace,
+      "main",
+      "agent:main:test",
+      { agentId: "main", sessionKey: "agent:main:test" },
+      runtime.get,
+    );
+
+    const result = await tool.execute("lint", { path: flowPath });
+    const report = JSON.parse(result.content[0].text) as Record<string, any>;
+    const prepared = runtime.start.mock.calls[0]![0] as any;
+    const delivered = await prepared.prepareResult({
+      taskId: report.semanticLint.id,
+      text: semanticResponse(),
+    });
+
+    expect(delivered).toMatchObject({
+      severity: "warn",
+      data: { semanticStatus: "incomplete" },
+    });
+    expect(inspectCurrentFlowdownSemanticLint({
+      sourceHash: report.semanticLint.sourceHash,
+      reviewHash: report.semanticLint.reviewHash,
+      flowPath,
+      workspaceId: "",
+    })).toMatchObject({ status: "incomplete", error: "challenge unavailable" });
   });
 
   it("never treats an empty or damaged stored pass as compilation authority", () => {
