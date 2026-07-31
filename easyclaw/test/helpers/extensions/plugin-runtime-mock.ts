@@ -355,6 +355,10 @@ export function createPluginRuntimeMock(overrides: DeepPartial<PluginRuntime> = 
     sessionInput: {
       deliver: vi.fn(),
     },
+    preparedAgentTask: {
+      run: vi.fn(),
+      start: vi.fn(),
+    },
     subagent: {
       run: vi.fn(),
       spawn: vi.fn(),

@@ -1351,6 +1351,7 @@ export async function runEmbeddedPiAgent(
             skillsSnapshot: params.skillsSnapshot,
             prompt,
             inputSystemEntry: params.inputSystemEntry,
+            inputSystemEntries: params.inputSystemEntries,
             suppressAssistantDisplay: params.suppressAssistantDisplay,
             images: params.images,
             clientTools: params.clientTools,

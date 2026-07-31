@@ -29,6 +29,7 @@ export type { RuntimeLogger };
 export type SubagentRunParams = {
   sessionKey: string;
   message: string;
+  agentId?: string;
   provider?: string;
   model?: string;
   /**
@@ -60,6 +61,8 @@ export type SubagentRunParams = {
   };
   /** Run a typed system entry as the turn input instead of prompting with `message`. */
   inputSystemEntry?: InputSystemEntry;
+  /** Append a prepared batch of typed entries, then continue the agent exactly once. */
+  inputSystemEntries?: InputSystemEntry[];
   /** Persist the assistant result for model continuity without exposing it to user surfaces. */
   suppressAssistantDisplay?: boolean;
   inputProvenance?: InputProvenance;
@@ -185,6 +188,52 @@ export type SubagentDeleteSessionParams = {
   deleteTranscript?: boolean;
 };
 
+export type PreparedAgentTaskAttachment = {
+  name: string;
+  /** Bounded text already held by the caller. */
+  text?: string;
+  /** Load one bounded attachment only when the gateway is ready to stage it. */
+  loadText?: () => string | Promise<string>;
+};
+
+export type PreparedAgentTaskPreparedResult = {
+  text: string;
+  severity?: "info" | "warn" | "error";
+  data?: Record<string, unknown>;
+};
+
+export type PreparedAgentTaskParams = {
+  targetSessionKey: string;
+  sourceTool: string;
+  idempotencyKey: string;
+  taskId?: string;
+  agentId?: string;
+  routeRole?: string;
+  prompt: string;
+  attachments?: PreparedAgentTaskAttachment[];
+  /** Optional authority proof forwarded only to the target-session delivery. */
+  engramAdmission?: object;
+  prepareResult?: (input: {
+    taskId: string;
+    text: string;
+  }) => PreparedAgentTaskPreparedResult | Promise<PreparedAgentTaskPreparedResult>;
+  prepareError?: (input: {
+    taskId: string;
+    error: unknown;
+  }) => PreparedAgentTaskPreparedResult | Promise<PreparedAgentTaskPreparedResult>;
+};
+
+export type PreparedAgentTaskRunResult = {
+  taskId: string;
+  hiddenSessionKey: string;
+  status: "complete" | "failed";
+};
+
+export type PluginRuntimePreparedAgentTask = {
+  run: (params: PreparedAgentTaskParams) => Promise<PreparedAgentTaskRunResult>;
+  start: (params: PreparedAgentTaskParams) => { taskId: string };
+};
+
 export type PluginRuntimeEngram = {
   getMemoryStates: (slugs: readonly string[]) => Promise<EngramMemoryCoordinatorState[]>;
   triggerSleep: (input: EngramSleepTriggerInput) => Promise<EngramSleepTriggerResult>;
@@ -203,6 +252,7 @@ export type PluginRuntime = PluginRuntimeCore & {
     /** Durably queue input for a chat, steering an active turn or starting one when idle. */
     deliver: (params: DeliverSessionInputParams) => Promise<DeliverSessionInputResult>;
   };
+  preparedAgentTask: PluginRuntimePreparedAgentTask;
   subagent: {
     run: (params: SubagentRunParams) => Promise<SubagentRunResult>;
     spawn: (params: SubagentSpawnParams) => Promise<SubagentSpawnResult>;

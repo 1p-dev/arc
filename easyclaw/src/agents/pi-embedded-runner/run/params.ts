@@ -100,6 +100,8 @@ export type RunEmbeddedPiAgentParams = {
   prompt: string;
   /** Typed internal turn input; `prompt` remains a non-visible run description. */
   inputSystemEntry?: InputSystemEntry;
+  /** Prepared typed entries appended in order before one model continuation. */
+  inputSystemEntries?: InputSystemEntry[];
   /** Persist the assistant result while suppressing user-facing events and payloads. */
   suppressAssistantDisplay?: boolean;
   /** Browser-generated identity attached only to the persisted user-message copy. */

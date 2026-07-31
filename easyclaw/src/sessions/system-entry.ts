@@ -75,6 +75,9 @@ export const SYSTEM_ENTRY_TYPE_VALUES = [
   "cli-watchdog", // a CLI-backed run stalled and its originating chat should recover
   "acp-progress", // an ACP child emitted progress or completed and its parent chat should resume
   "tool-call-recovery", // retry a provider-rejected malformed tool call through a fresh turn
+  "prepared-agent-attachment", // bounded untrusted source staged for a prepared worker turn
+  "prepared-agent-task", // trusted bounded instructions that start a prepared worker turn
+  "prepared-agent-result", // completed hidden worker result resumes the originating chat
 ] as const;
 
 export type SystemEntryType = (typeof SYSTEM_ENTRY_TYPE_VALUES)[number];

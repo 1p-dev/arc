@@ -1686,6 +1686,47 @@ describe("gateway agent handler", () => {
     );
   });
 
+  it("forwards a prepared system-entry batch and uses its final task as the turn authority", async () => {
+    primeMainAgentRun();
+
+    const inputSystemEntries = [
+      {
+        type: "prepared-agent-attachment" as const,
+        text: "FLOW.md source",
+        idempotencyKey: "prepared:test:attachment:0",
+      },
+      {
+        type: "prepared-agent-task" as const,
+        text: "Review the source.",
+        idempotencyKey: "prepared:test:task",
+      },
+    ];
+    await invokeAgent(
+      {
+        message: ".",
+        sessionKey: "agent:passthrough:prepared-task:test",
+        inputSystemEntries,
+        suppressAssistantDisplay: true,
+        idempotencyKey: "prepared:test:run",
+      },
+      {
+        client: {
+          connect: { scopes: ["operator.write"] },
+          internal: { allowInternalSystemEntry: true },
+        } as AgentHandlerArgs["client"],
+      },
+    );
+
+    await waitForAssertion(() => expect(mocks.agentCommand).toHaveBeenCalled());
+    expect(mocks.agentCommand.mock.calls.at(-1)?.[0]).toEqual(
+      expect.objectContaining({
+        inputSystemEntries,
+        inputSystemEntry: inputSystemEntries.at(-1),
+        suppressAssistantDisplay: true,
+      }),
+    );
+  });
+
   it("delegates owner authority to a trusted internal system-entry turn", async () => {
     primeMainAgentRun();
 

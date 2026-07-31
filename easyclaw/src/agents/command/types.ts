@@ -116,6 +116,8 @@ export type AgentCommandOpts = {
   internalEvents?: AgentInternalEvent[];
   /** Use a canonical typed system entry as this run's actual turn input. */
   inputSystemEntry?: InputSystemEntry;
+  /** Append a prepared batch of typed entries, then continue the agent exactly once. */
+  inputSystemEntries?: InputSystemEntry[];
   /** Keep the assistant result in model history but hide it from user surfaces. */
   suppressAssistantDisplay?: boolean;
   /** Browser-generated identity persisted as per-message metadata, never message text. */

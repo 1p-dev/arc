@@ -600,6 +600,40 @@ describe("loadGatewayPlugins", () => {
     expect(getLastDispatchedClientInternal()).not.toHaveProperty("trustedRunAuthority");
   });
 
+  test("forwards a prepared system-entry batch as one trusted internal run", async () => {
+    const runtime = await createSubagentRuntime(serverPluginsModule);
+    serverPluginsModule.setFallbackGatewayContext(createTestContext("prepared-system-entries"));
+
+    await runtime.run({
+      sessionKey: "agent:passthrough:prepared-task:test-1",
+      agentId: "passthrough",
+      message: ".",
+      deliver: false,
+      inputSystemEntries: [
+        {
+          type: "prepared-agent-attachment",
+          text: "FLOW.md source",
+          idempotencyKey: "prepared:test-1:attachment:0",
+        },
+        {
+          type: "prepared-agent-task",
+          text: "Review the source.",
+          idempotencyKey: "prepared:test-1:task",
+        },
+      ],
+      suppressAssistantDisplay: true,
+    });
+
+    expect(getLastDispatchedParams()).toMatchObject({
+      sessionKey: "agent:passthrough:prepared-task:test-1",
+      inputSystemEntries: [{ type: "prepared-agent-attachment" }, { type: "prepared-agent-task" }],
+      suppressAssistantDisplay: true,
+    });
+    expect(getLastDispatchedClientInternal()).toMatchObject({
+      allowInternalSystemEntry: true,
+    });
+  });
+
   test("does not let ambient admin authority elevate an ordinary queued row", async () => {
     const scope = {
       context: createTestContext("ambient-admin-session-input"),

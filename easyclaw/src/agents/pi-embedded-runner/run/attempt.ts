@@ -215,6 +215,7 @@ import { detectAndLoadPromptImages } from "./images.js";
 import { resolveEngramSessionContextCatalogIdentity } from "./input-system-entry-catalog.js";
 import {
   prepareInputSystemEntryRetryForModel,
+  runInputSystemEntryBatchTurn,
   runInputSystemEntryTurn,
 } from "./input-system-entry.js";
 import { closeInterruptedTurnIfNeeded } from "./interrupted-turn.js";
@@ -3527,6 +3528,29 @@ export async function runEmbeddedAttempt(
               throw new Error("Fallback continuation is missing its typed system entry");
             }
             await abortable(continueFailedTurn(activeSession, fallbackSystemEntry?.idempotencyKey));
+          } else if (params.inputSystemEntries) {
+            await abortable(
+              runInputSystemEntryBatchTurn({
+                session: activeSession,
+                sessionManager,
+                inputs: params.inputSystemEntries,
+                disableTools: params.disableTools,
+                onCanonicalEntry: (input, entry) => {
+                  const identity = resolveEngramSessionContextCatalogIdentity({
+                    agentId: sessionAgentId,
+                    sessionKey: params.sessionKey,
+                    sessionId: params.sessionId,
+                    input,
+                  });
+                  if (identity) {
+                    recordEngramSessionContextChat({
+                      ...identity,
+                      activityAtMs: entry.timestamp,
+                    });
+                  }
+                },
+              }),
+            );
           } else if (params.inputSystemEntry) {
             // runEmbeddedPiAgent has already enforced the active Engram
             // admission. Record only its canonical context entry, after the

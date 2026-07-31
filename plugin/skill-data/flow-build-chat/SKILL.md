@@ -61,8 +61,12 @@ arc — lint, clarify findings, summary, UI check — is on you to run after.
    they can override. Don't bury the question in a wall of prose.
 2. **Lint once, after the batch.** When the build-out has resolved every open
    gap and FLOW.md / REVIEW.md / bindings are in their final shape, run
-   `flowdown_lint` ONCE. Don't lint after every small change — you'll waste
-   turns + crowd context. Batch the changes, then check.
+   `flowdown_lint` ONCE. Structural results return immediately and semantic
+   lint normally returns `PENDING`; its hidden tool-less review then returns to
+   this chat automatically. Do not call lint again, create a timer or poll while
+   it is pending. Continue only after the source-bound semantic status is
+   `PASS`. `INCOMPLETE`, missing, stale or skipped semantic lint is not a pass.
+   Don't lint after every small change — batch the changes, then check.
 3. **Clarify any business-logic findings with the operator.** Linter errors
    that are purely structural (missing `## On Flow Error`, an unreachable step,
    a backtick gap) you fix yourself silently. Findings that touch business
@@ -178,7 +182,7 @@ Do NOT proceed past gap-closing with any gap open. For a Flowdown compile, after
 - Unresolved operator inputs: none
 ```
 
-Call `flowdown_check_capabilities` again with the exact prebuild `readiness` record and `ingress` contract when external ingress is declared. Require `readyForJobDispatch: true`; pass its complete `operatorPreflight` and `dispatchPermit` objects, plus the readiness record when required, into the matching typed `job_create.workflow` fields. Any later source, review or ingress amendment invalidates the seal and requires a fresh interactive sign-off. A missing, stale, reused or unresolved permit blocks job creation and worker dispatch instead of creating an unnecessary `job_request_input` callback downstream.
+Call `flowdown_check_capabilities` again with the exact prebuild `readiness` record and `ingress` contract when external ingress is declared. Require both `semanticLintForJobDispatch.ready: true` and `readyForJobDispatch: true`; pass its complete `operatorPreflight` and `dispatchPermit` objects, plus the readiness record when required, into the matching typed `job_create.workflow` fields. Any later source, review or ingress amendment invalidates both lint and seal and requires a fresh semantic lint plus interactive sign-off. A missing, stale, reused or unresolved permit blocks job creation and worker dispatch instead of creating an unnecessary `job_request_input` callback downstream.
 
 `operatorPreflight.reviewHash` is the server's canonical hash of the REVIEW.md content before this generated block, not a hash of the whole sealed file. Record the returned value exactly. Do not recompute it with a raw file hash or a custom block stripper.
 

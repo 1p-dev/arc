@@ -398,6 +398,7 @@ export const agentHandlers: GatewayRequestHandlers = {
       };
       internalEvents?: AgentInternalEvent[];
       inputSystemEntry?: InputSystemEntry;
+      inputSystemEntries?: InputSystemEntry[];
       suppressAssistantDisplay?: boolean;
       clientMessageId?: string;
       idempotencyKey: string;
@@ -407,9 +408,21 @@ export const agentHandlers: GatewayRequestHandlers = {
       inputProvenance?: InputProvenance;
       teamChat?: TeamChatRunContext;
     };
+    if (request.inputSystemEntry && request.inputSystemEntries) {
+      respond(
+        false,
+        undefined,
+        errorShape(
+          ErrorCodes.INVALID_REQUEST,
+          "inputSystemEntry and inputSystemEntries are mutually exclusive.",
+        ),
+      );
+      return;
+    }
+    const inputSystemEntry = request.inputSystemEntry ?? request.inputSystemEntries?.at(-1);
     const senderIsOwner =
       resolveSenderIsOwnerFromClient(client) ||
-      (request.inputSystemEntry !== undefined && client?.internal?.trustedRunAuthority === "owner");
+      (inputSystemEntry !== undefined && client?.internal?.trustedRunAuthority === "owner");
     const allowModelOverride = resolveAllowModelOverrideFromClient(client);
     const allowInternalSystemEntry = resolveAllowInternalSystemEntryFromClient(client);
     const canResetSession = resolveCanResetSessionFromClient(client);
@@ -428,7 +441,7 @@ export const agentHandlers: GatewayRequestHandlers = {
     const providerOverride = allowModelOverride ? request.provider : undefined;
     const modelOverride = allowModelOverride ? request.model : undefined;
     const requestedInternalSystemEntry =
-      request.inputSystemEntry !== undefined ||
+      inputSystemEntry !== undefined ||
       request.suppressAssistantDisplay !== undefined ||
       request.clientMessageId !== undefined;
     if (requestedInternalSystemEntry && !allowInternalSystemEntry) {
@@ -949,7 +962,7 @@ export const agentHandlers: GatewayRequestHandlers = {
       registerAgentRunContext(idem, {
         sessionKey: canonicalSessionKey,
         ...(inputProvenance ? { inputProvenance } : {}),
-        ...(request.inputSystemEntry ? { inputSystemEntry: request.inputSystemEntry } : {}),
+        ...(inputSystemEntry ? { inputSystemEntry } : {}),
         ...(teamChat
           ? {
               teamChat: {
@@ -1081,7 +1094,7 @@ export const agentHandlers: GatewayRequestHandlers = {
     if (resolvedSessionKey) {
       registerAgentRunContext(idem, {
         sessionKey: resolvedSessionKey,
-        ...(request.inputSystemEntry ? { inputSystemEntry: request.inputSystemEntry } : {}),
+        ...(inputSystemEntry ? { inputSystemEntry } : {}),
         delivery: {
           deliver,
           channel: resolvedChannel,
@@ -1216,7 +1229,8 @@ export const agentHandlers: GatewayRequestHandlers = {
         lane: dispatchLane,
         extraSystemPrompt: request.extraSystemPrompt,
         internalEvents: request.internalEvents,
-        inputSystemEntry: request.inputSystemEntry,
+        inputSystemEntry,
+        inputSystemEntries: request.inputSystemEntries,
         suppressAssistantDisplay: request.suppressAssistantDisplay,
         clientMessageId,
         inputProvenance,

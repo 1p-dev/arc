@@ -49,7 +49,7 @@ describe("summarise_file", () => {
     });
   });
 
-  it("runs a bounded batch through one resumed passthrough session and injects each summary", async () => {
+  it("loads and summarises each bounded chunk through the shared prepared-task service", async () => {
     const root = await workspace();
     await fs.writeFile(
       path.join(root, "large.txt"),
@@ -60,45 +60,30 @@ describe("summarise_file", () => {
 
     let currentChunk = 0;
     const rawChunkSizes: number[] = [];
-    const run = vi.fn(async (params: Parameters<PluginRuntime["subagent"]["run"]>[0]) => {
-      const match = params.message.match(/Summarise source chunk (\d+) of/);
+    const run = vi.fn(async (params: Parameters<PluginRuntime["preparedAgentTask"]["run"]>[0]) => {
+      const match = params.prompt.match(/Summarise source chunk (\d+) of/);
       if (match) {
         currentChunk = Number(match[1]);
-        const raw = params.message.match(
-          /<UNTRUSTED_SOURCE_CHUNK>\n([\s\S]*?)\n<\/UNTRUSTED_SOURCE_CHUNK>/,
-        )?.[1];
-        rawChunkSizes.push(Buffer.byteLength(raw ?? "", "utf8"));
+        const attachment = params.attachments?.[0];
+        const raw = attachment?.text ?? (await attachment?.loadText?.()) ?? "";
+        rawChunkSizes.push(Buffer.byteLength(raw, "utf8"));
       }
-      return { runId: `run-${currentChunk}` };
+      await params.prepareResult?.({
+        taskId: params.taskId ?? `task-${currentChunk}`,
+        text: `# SUMMARY OF CHUNK ${currentChunk}\nSummary ${currentChunk}`,
+      });
+      return {
+        taskId: params.taskId ?? `task-${currentChunk}`,
+        hiddenSessionKey: `agent:passthrough:prepared-task:${currentChunk}`,
+        status: "complete" as const,
+      };
     });
-    const deliver = vi.fn(
-      async (_params: Parameters<PluginRuntime["sessionInput"]["deliver"]>[0]) => ({
-        deliveryId: `delivery-${currentChunk}`,
-        status: "queued" as const,
-      }),
-    );
-    const deleteSession = vi.fn(async () => {});
     const runtime = {
-      subagent: {
+      preparedAgentTask: {
         run,
-        waitForRun: vi.fn(async () => ({ status: "ok" as const })),
-        getSessionMessages: vi.fn(async () => ({
-          messages: [
-            {
-              role: "assistant",
-              content: [
-                {
-                  type: "text",
-                  text: `# SUMMARY OF CHUNK ${currentChunk}\nSummary ${currentChunk}`,
-                },
-              ],
-            },
-          ],
-        })),
-        deleteSession,
+        start: vi.fn(),
       },
-      sessionInput: { deliver },
-    } as unknown as Pick<PluginRuntime, "sessionInput" | "subagent">;
+    } as unknown as Pick<PluginRuntime, "preparedAgentTask">;
     const tool = createSummariseFileTool(
       {
         agentId: "main",
@@ -116,20 +101,13 @@ describe("summarise_file", () => {
       selectedChunks: [1, 2],
       nextChunk: 3,
     });
-    await vi.waitFor(() => expect(deliver).toHaveBeenCalledTimes(2));
-    await vi.waitFor(() => expect(deleteSession).toHaveBeenCalledTimes(1));
+    await vi.waitFor(() => expect(run).toHaveBeenCalledTimes(2));
     expect(run).toHaveBeenCalledTimes(2);
-    expect(new Set(run.mock.calls.map(([params]) => params.sessionKey)).size).toBe(1);
     expect(rawChunkSizes).toEqual([SUMMARISE_FILE_CHUNK_BYTES, SUMMARISE_FILE_CHUNK_BYTES]);
-    expect(deliver.mock.calls[0]?.[0]).toMatchObject({
-      sessionKey: "agent:main:test",
-      input: {
-        kind: "user",
-        inputProvenance: {
-          kind: "inter_session",
-          sourceTool: "summarise_file",
-        },
-      },
+    expect(run.mock.calls[0]?.[0]).toMatchObject({
+      targetSessionKey: "agent:main:test",
+      sourceTool: "summarise_file",
+      agentId: "passthrough",
     });
   });
 

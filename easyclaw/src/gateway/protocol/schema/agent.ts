@@ -169,6 +169,9 @@ export const AgentParamsSchema = Type.Object(
     ),
     internalEvents: Type.Optional(Type.Array(AgentInternalEventSchema)),
     inputSystemEntry: Type.Optional(InputSystemEntrySchema),
+    inputSystemEntries: Type.Optional(
+      Type.Array(InputSystemEntrySchema, { minItems: 1, maxItems: 64 }),
+    ),
     suppressAssistantDisplay: Type.Optional(Type.Boolean()),
     // Trusted internal callers use this stable identity for crash-safe replay.
     clientMessageId: Type.Optional(NonEmptyString),

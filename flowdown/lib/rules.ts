@@ -41,6 +41,7 @@ export const RULES: Rule[] = [
   { code: 'L10', severity: 'error', pass: 1, description: 'ELSE unambiguous (no parallel IF blocks)' },
   { code: 'L11', severity: 'error', pass: 1, description: 'RETURN/STOP used as terminators, not prose' },
   { code: 'L12', severity: 'error', pass: 1, description: 'Branch body indented under IF / ELSE IF / ELSE' },
+  { code: 'L13', severity: 'error', pass: 2, description: 'Business rules are internally consistent' },
 
   // Reference
   { code: 'R1', severity: 'error', pass: 1, description: 'Flow references valid' },

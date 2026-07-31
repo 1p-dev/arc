@@ -576,6 +576,7 @@ export function registerAgentTools(api: OpenClawPluginApi): void {
     ctx.agentId,
     ctx.sessionKey,
     workspaceCallerContext(ctx),
+    () => api.runtime,
   ));
   api.registerTool((ctx: any) => createFlowdownCheckCapabilitiesTool(
     ctx.workspaceDir,

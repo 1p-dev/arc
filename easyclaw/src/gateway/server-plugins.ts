@@ -544,6 +544,7 @@ function createGatewaySubagentRuntime(options?: {
           ...(params.clientMessageId && { clientMessageId: params.clientMessageId }),
           ...(params.routing && { routing: params.routing }),
           ...(params.inputSystemEntry && { inputSystemEntry: params.inputSystemEntry }),
+          ...(params.inputSystemEntries && { inputSystemEntries: params.inputSystemEntries }),
           ...(params.suppressAssistantDisplay !== undefined && {
             suppressAssistantDisplay: params.suppressAssistantDisplay,
           }),
@@ -554,6 +555,7 @@ function createGatewaySubagentRuntime(options?: {
           allowSyntheticModelOverride,
           allowInternalSystemEntry:
             params.inputSystemEntry !== undefined ||
+            params.inputSystemEntries !== undefined ||
             params.suppressAssistantDisplay !== undefined ||
             params.clientMessageId !== undefined,
           engramAdmission: params.engramAdmission,

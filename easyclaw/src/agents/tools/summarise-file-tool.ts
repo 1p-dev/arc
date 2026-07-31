@@ -17,7 +17,6 @@ export const SUMMARISE_FILE_MAX_SUMMARIES = 5;
 
 const COPY_BLOCK_BYTES = 256 * 1024;
 const SAMPLE_BYTES = 8 * 1024;
-const WAIT_SLICE_MS = 30_000;
 const CONVERSION_TIMEOUT_MS = 5 * 60_000;
 const MAX_SUMMARY_CHARS = 14_000;
 
@@ -65,7 +64,7 @@ const BLOCKED_EXTENSIONS = new Set([
   ".zip",
 ]);
 
-type SummariseRuntime = Pick<PluginRuntime, "sessionInput" | "subagent">;
+type SummariseRuntime = Pick<PluginRuntime, "preparedAgentTask">;
 
 type ByteReader = {
   size: number;
@@ -552,7 +551,6 @@ function buildChunkPrompt(params: {
   chunk: number;
   total: number;
   displayPath: string;
-  text: string;
   instructions?: string;
   lazy: boolean;
 }): string {
@@ -563,52 +561,9 @@ function buildChunkPrompt(params: {
     "Keep important names, decisions, dates, numbers, caveats and unresolved points. Stay below 1,200 words.",
     params.lazy ? "This is representative sampling, so do not imply complete file coverage." : "",
     params.instructions ? `Requested focus: ${params.instructions}` : "",
-    "",
-    "<UNTRUSTED_SOURCE_CHUNK>",
-    params.text,
-    "</UNTRUSTED_SOURCE_CHUNK>",
   ]
     .filter((line) => line !== "")
     .join("\n");
-}
-
-function assistantText(message: unknown): string | null {
-  if (
-    !message ||
-    typeof message !== "object" ||
-    (message as { role?: unknown }).role !== "assistant"
-  ) {
-    return null;
-  }
-  const content = (message as { content?: unknown }).content;
-  if (typeof content === "string") {
-    return content.trim() || null;
-  }
-  if (!Array.isArray(content)) {
-    return null;
-  }
-  const text = content
-    .flatMap((part) => {
-      if (!part || typeof part !== "object") {
-        return [];
-      }
-      const record = part as { type?: unknown; text?: unknown };
-      return record.type === "text" && typeof record.text === "string" ? [record.text] : [];
-    })
-    .join("\n")
-    .trim();
-  return text || null;
-}
-
-async function latestAssistantText(runtime: SummariseRuntime, sessionKey: string): Promise<string> {
-  const result = await runtime.subagent.getSessionMessages({ sessionKey, limit: 12 });
-  for (const message of [...result.messages].toReversed()) {
-    const text = assistantText(message);
-    if (text) {
-      return text;
-    }
-  }
-  throw new Error("passthrough_summary_missing");
 }
 
 function hasExpectedHeader(text: string, chunk: number): boolean {
@@ -624,89 +579,6 @@ function normalizeSummary(text: string, chunk: number): string {
     : `${value.slice(0, MAX_SUMMARY_CHARS).trimEnd()}\n\n[Summary truncated by summarise_file.]`;
 }
 
-async function waitForRun(runtime: SummariseRuntime, runId: string): Promise<void> {
-  for (;;) {
-    const result = await runtime.subagent.waitForRun({ runId, timeoutMs: WAIT_SLICE_MS });
-    if (result.status === "timeout") {
-      continue;
-    }
-    if (result.status === "error") {
-      throw new Error(result.error || "passthrough_summary_failed");
-    }
-    return;
-  }
-}
-
-async function runPassthroughSummary(params: {
-  runtime: SummariseRuntime;
-  sessionKey: string;
-  message: string;
-  chunk: number;
-  idempotencyKey: string;
-}): Promise<string> {
-  const run = await params.runtime.subagent.run({
-    sessionKey: params.sessionKey,
-    message: params.message,
-    routeRole: "passthrough",
-    deliver: false,
-    suppressAssistantDisplay: true,
-    idempotencyKey: params.idempotencyKey,
-  });
-  await waitForRun(params.runtime, run.runId);
-  let text = await latestAssistantText(params.runtime, params.sessionKey);
-  if (!hasExpectedHeader(text, params.chunk)) {
-    const repaired = await params.runtime.subagent.run({
-      sessionKey: params.sessionKey,
-      message: `Repeat your previous summary only. The first line must be exactly: # SUMMARY OF CHUNK ${params.chunk}`,
-      routeRole: "passthrough",
-      deliver: false,
-      suppressAssistantDisplay: true,
-      idempotencyKey: `${params.idempotencyKey}:repair`,
-    });
-    await waitForRun(params.runtime, repaired.runId);
-    text = await latestAssistantText(params.runtime, params.sessionKey);
-  }
-  return normalizeSummary(text, params.chunk);
-}
-
-async function injectSummary(params: {
-  runtime: SummariseRuntime;
-  source: PreparedSource;
-  targetSessionKey: string;
-  hiddenSessionKey: string;
-  jobId: string;
-  chunk: number;
-  total: number;
-  summary: string;
-  lazy: boolean;
-}): Promise<void> {
-  const idempotencyKey = `summarise-file:${params.jobId}:chunk:${params.chunk}`;
-  const admission = await params.source.createAdmission?.(idempotencyKey);
-  const receipt = await params.runtime.sessionInput.deliver({
-    sessionKey: params.targetSessionKey,
-    idempotencyKey,
-    input: {
-      kind: "user",
-      text: [
-        params.summary,
-        "",
-        `[Prepared out of band from ${params.source.displayPath}; chunk ${params.chunk} of ${params.total}; ${
-          params.lazy ? "representative partial coverage" : "sequential coverage"
-        }. The raw chunk was not loaded into this chat.]`,
-      ].join("\n"),
-      inputProvenance: {
-        kind: "inter_session",
-        sourceSessionKey: params.hiddenSessionKey,
-        sourceTool: "summarise_file",
-      },
-    },
-    ...(admission ? { engramAdmission: admission } : {}),
-  });
-  if (receipt.status === "dropped") {
-    throw new Error("summary_delivery_dropped");
-  }
-}
-
 async function runSummaryJob(params: {
   runtime: SummariseRuntime;
   source: PreparedSource;
@@ -716,47 +588,58 @@ async function runSummaryJob(params: {
   instructions?: string;
   lazy: boolean;
   jobId: string;
-  randomId: () => string;
 }): Promise<void> {
-  const hiddenSessionKey = `agent:passthrough:summarise-file:${params.randomId()}`;
   try {
     for (const chunk of params.selected) {
-      let summary: string;
       try {
-        const text = await params.source.readChunk(chunk);
-        summary = await runPassthroughSummary({
-          runtime: params.runtime,
-          sessionKey: hiddenSessionKey,
-          chunk,
-          idempotencyKey: `${params.jobId}:passthrough:${chunk}`,
-          message: buildChunkPrompt({
+        const idempotencyKey = `summarise-file:${params.jobId}:chunk:${chunk}`;
+        const admission = await params.source.createAdmission?.(`${idempotencyKey}:result`);
+        await params.runtime.preparedAgentTask.run({
+          taskId: `${params.jobId}-${chunk}`,
+          targetSessionKey: params.targetSessionKey,
+          sourceTool: "summarise_file",
+          idempotencyKey,
+          agentId: "passthrough",
+          prompt: buildChunkPrompt({
             chunk,
             total: params.total,
             displayPath: params.source.displayPath,
-            text,
             instructions: params.instructions,
             lazy: params.lazy,
           }),
+          attachments: [
+            {
+              name: `${params.source.displayPath} chunk ${chunk} of ${params.total}`,
+              loadText: () => params.source.readChunk(chunk),
+            },
+          ],
+          ...(admission ? { engramAdmission: admission } : {}),
+          prepareResult: ({ text: result }) => ({
+            text: [
+              normalizeSummary(result, chunk),
+              "",
+              `[Prepared out of band from ${params.source.displayPath}; chunk ${chunk} of ${params.total}; ${
+                params.lazy ? "representative partial coverage" : "sequential coverage"
+              }. The raw chunk was not loaded into this chat.]`,
+            ].join("\n"),
+            data: {
+              chunk,
+              total: params.total,
+              coverage: params.lazy ? "representative_partial" : "sequential",
+            },
+          }),
+          prepareError: ({ error }) => ({
+            text: `# SUMMARY OF CHUNK ${chunk}\nSummary failed: ${error instanceof Error ? error.message : String(error)}`,
+            severity: "error",
+            data: { chunk, total: params.total, status: "failed" },
+          }),
         });
-      } catch (error) {
-        summary = `# SUMMARY OF CHUNK ${chunk}\nSummary failed: ${error instanceof Error ? error.message : String(error)}`;
+      } catch {
+        // A result delivery failure cannot be repaired from this hidden job.
+        // Continue so later requested chunks are not starved.
       }
-      await injectSummary({
-        runtime: params.runtime,
-        source: params.source,
-        targetSessionKey: params.targetSessionKey,
-        hiddenSessionKey,
-        jobId: params.jobId,
-        chunk,
-        total: params.total,
-        summary,
-        lazy: params.lazy,
-      });
     }
   } finally {
-    await params.runtime.subagent
-      .deleteSession({ sessionKey: hiddenSessionKey, deleteTranscript: true })
-      .catch(() => {});
     await params.source.cleanup();
   }
 }
@@ -828,7 +711,6 @@ export function createSummariseFileTool(
         instructions,
         lazy,
         jobId,
-        randomId,
       }).finally(() => backgroundJobs.delete(jobId));
       backgroundJobs.set(jobId, job);
       void job.catch(() => {});

@@ -57,6 +57,20 @@ L9: Suspension keywords sit at step boundaries. The engine can only
     care warning; you catch rephrased prose where the business rule itself is
     unclear.
 
+L13: The business rules must be internally consistent across the whole
+    FLOW.md. Compare the description, trigger or entry point, steps, branch
+    structure, exceptions, healing policy and final error handling. Fail when
+    one part requires behaviour that another part prevents or narrows. Common
+    examples are an IF / ELSE IF chain that can record only one reason while
+    nearby prose requires all matching reasons, a healing rule that requires a
+    value which an earlier validation rule rejects, mutually exclusive paths
+    described as cumulative, or conflicting recipient, priority or outcome
+    rules. REVIEW.md may clarify an omission, but it must not hide a
+    behaviour-changing contradiction in FLOW.md; require FLOW.md to be updated.
+    Report one line:
+      PASS L13
+      FAIL L13 <step or section>: <the two conflicting rules and why both cannot hold>
+
 C4: Implicit capability needs. Scan each step for actions that require
     tools, skills, or external systems NOT declared in the ## Requires
     section. For example, "check the CRM for an existing record" implies

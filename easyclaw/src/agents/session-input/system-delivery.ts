@@ -1,9 +1,15 @@
 import { createPluginRuntime } from "../../plugins/runtime/index.js";
+import type { PluginRuntime } from "../../plugins/runtime/types.js";
 import type { DeliverSessionInputParams, DeliverSessionInputResult } from "./types.js";
 
-const sessionInputRuntime = createPluginRuntime({
-  allowGatewaySessionInputBinding: true,
-}).sessionInput;
+let sessionInputRuntime: PluginRuntime["sessionInput"] | undefined;
+
+function getSessionInputRuntime(): PluginRuntime["sessionInput"] {
+  sessionInputRuntime ??= createPluginRuntime({
+    allowGatewaySessionInputBinding: true,
+  }).sessionInput;
+  return sessionInputRuntime;
+}
 
 /**
  * Deliver a typed internal turn through the gateway's durable per-session queue.
@@ -15,5 +21,5 @@ export async function deliverSystemSessionInput(
   if (params.input.kind !== "system") {
     throw new Error("deliverSystemSessionInput requires a system input");
   }
-  return await sessionInputRuntime.deliver(params);
+  return await getSessionInputRuntime().deliver(params);
 }

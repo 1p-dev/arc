@@ -1,0 +1,192 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { closeEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/database.js";
+import { closeDb, getDb, setDbPathForTests } from "../../plugin/src/db.js";
+import {
+  completeFlowdownSemanticLint,
+  inspectCurrentFlowdownSemanticLint,
+  startFlowdownSemanticLint,
+} from "../../plugin/src/flowdownSemanticLintRegistry.js";
+import { inspectFlowdownOperatorPreflight } from "../../plugin/src/flowdownOperatorPreflight.js";
+import { createFlowdownLintTool } from "../../plugin/src/tools/flowdown-lint.js";
+
+const SOURCE = `# Flow: semantic-lint-test
+
+> Return a supplied message without changing external state.
+
+## Shape
+
+\`state-machine\`
+
+## Description
+
+This verification flow returns a supplied message. It has no external side effects.
+
+## Entry Point
+
+Called with:
+
+- \`message\` (string, required) -- the message to return.
+
+## Healing
+
+### Safe to fix
+
+- Generated artifact defects that preserve the returned message.
+
+### Warn operator
+
+- Any proposed change to the input or returned result.
+
+### Notes
+
+Keep this direct-callable flow read-only.
+
+## Steps
+
+### Return
+
+Return the supplied message.
+
+## On Flow Error
+
+Return a failure result without exposing internal details, then **STOP**.
+`;
+
+let directory: string;
+let workspace: string;
+let flowPath: string;
+
+beforeEach(() => {
+  directory = mkdtempSync(join(tmpdir(), "flowdown-semantic-lint-"));
+  workspace = join(directory, "workspace");
+  flowPath = join(workspace, "flows", "semantic-lint-test", "FLOW.md");
+  mkdirSync(join(workspace, "flows", "semantic-lint-test"), { recursive: true });
+  writeFileSync(flowPath, SOURCE, "utf8");
+  setEasyDbPathForTests(join(directory, "easy.db"));
+  setDbPathForTests(join(directory, "plugin.db"));
+});
+
+afterEach(() => {
+  closeDb();
+  setDbPathForTests(null);
+  closeEasyDb();
+  setEasyDbPathForTests(null);
+  rmSync(directory, { recursive: true, force: true });
+});
+
+describe("Flowdown semantic lint", () => {
+  it("returns pending, delegates through the prepared task service, and stores a source-bound failure", async () => {
+    const start = vi.fn((params: { taskId?: string }) => ({ taskId: params.taskId! }));
+    const tool = createFlowdownLintTool(
+      workspace,
+      "main",
+      "agent:main:test",
+      { agentId: "main", sessionKey: "agent:main:test" },
+      () => ({ preparedAgentTask: { start, run: vi.fn() } }) as any,
+    );
+
+    const result = await tool.execute("lint", { path: flowPath });
+    const report = JSON.parse(result.content[0].text) as Record<string, any>;
+
+    expect(report).toMatchObject({
+      result: "PENDING",
+      semanticLint: { status: "pending", id: expect.any(String) },
+    });
+    expect(start).toHaveBeenCalledOnce();
+    const prepared = start.mock.calls[0]![0] as any;
+    expect(prepared).toMatchObject({
+      targetSessionKey: "agent:main:test",
+      sourceTool: "flowdown_lint",
+      agentId: "passthrough",
+    });
+    expect(prepared.prompt).toContain("L13");
+    expect(prepared.attachments.map((attachment: { name: string }) => attachment.name)).toEqual([
+      "FLOW.md",
+      "REVIEW.md",
+      "PASS-1.json",
+    ]);
+
+    const delivered = await prepared.prepareResult({
+      taskId: report.semanticLint.id,
+      text: "FAIL L13: Step 1: the branching rules contradict the stated cumulative behaviour.",
+    });
+    expect(delivered).toMatchObject({
+      severity: "error",
+      data: { semanticStatus: "fail" },
+    });
+
+    const preflight = inspectFlowdownOperatorPreflight(flowPath, SOURCE);
+    const stored = inspectCurrentFlowdownSemanticLint({
+      sourceHash: preflight.sourceHash,
+      reviewHash: preflight.reviewHash,
+      flowPath,
+      workspaceId: "",
+    });
+    expect(stored).toMatchObject({
+      id: report.semanticLint.id,
+      status: "fail",
+    });
+    expect(stored.results).toContainEqual(
+      expect.objectContaining({ rule: "L13", status: "error" }),
+    );
+  });
+
+  it("marks a semantic lint interrupted by a gateway restart as incomplete", () => {
+    const preflight = inspectFlowdownOperatorPreflight(flowPath, SOURCE);
+    const pending = startFlowdownSemanticLint({
+      sourceHash: preflight.sourceHash,
+      reviewHash: preflight.reviewHash,
+      flowPath,
+      workspaceId: "",
+    });
+
+    closeDb();
+
+    const restored = inspectCurrentFlowdownSemanticLint({
+      sourceHash: preflight.sourceHash,
+      reviewHash: preflight.reviewHash,
+      flowPath,
+      workspaceId: "",
+    });
+    expect(restored).toMatchObject({
+      id: pending.id,
+      status: "incomplete",
+      error: "Semantic lint was interrupted before completion.",
+    });
+  });
+
+  it("never treats an empty or damaged stored pass as compilation authority", () => {
+    const preflight = inspectFlowdownOperatorPreflight(flowPath, SOURCE);
+    const empty = startFlowdownSemanticLint({
+      sourceHash: preflight.sourceHash,
+      reviewHash: preflight.reviewHash,
+      flowPath,
+      workspaceId: "",
+    });
+    completeFlowdownSemanticLint({ id: empty.id, status: "pass", results: [] });
+
+    let stored = inspectCurrentFlowdownSemanticLint({
+      sourceHash: preflight.sourceHash,
+      reviewHash: preflight.reviewHash,
+      flowPath,
+      workspaceId: "",
+    });
+    expect(stored.status).toBe("incomplete");
+
+    getDb()
+      .prepare("UPDATE flow_semantic_lint_results SET status = 'pass', results = '{' WHERE id = ?")
+      .run(empty.id);
+    stored = inspectCurrentFlowdownSemanticLint({
+      sourceHash: preflight.sourceHash,
+      reviewHash: preflight.reviewHash,
+      flowPath,
+      workspaceId: "",
+    });
+    expect(stored.status).toBe("incomplete");
+  });
+});

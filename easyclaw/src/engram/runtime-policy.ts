@@ -50,6 +50,8 @@ const ORDINARY_TOOL_CAPABLE_SYSTEM_ENTRY_TYPES = new Set<SystemEntryType>([
   "cli-watchdog",
   "acp-progress",
   "tool-call-recovery",
+  "prepared-agent-task",
+  "prepared-agent-result",
 ]);
 
 export function isEngramAgentId(agentId: string | undefined): boolean {

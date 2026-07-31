@@ -9,6 +9,7 @@ vi.mock("openclaw/plugin-sdk/system-entry", () => ({
 }));
 
 import { closeEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/database.js";
+import { closeDb, setDbPathForTests } from "../../plugin/src/db.js";
 import {
   createProject,
   createProjectSkill,
@@ -88,16 +89,18 @@ beforeEach(() => {
   previousStateDir = process.env.OPENCLAW_STATE_DIR;
   process.env.OPENCLAW_STATE_DIR = join(directory, "state");
   setEasyDbPathForTests(join(directory, "easy.db"));
+  setDbPathForTests(join(directory, "plugin.db"));
 });
 
 afterEach(() => {
+  closeDb();
+  setDbPathForTests(null);
   closeEasyDb();
   setEasyDbPathForTests(null);
   if (previousStateDir === undefined) delete process.env.OPENCLAW_STATE_DIR;
   else process.env.OPENCLAW_STATE_DIR = previousStateDir;
   rmSync(directory, { recursive: true, force: true });
 });
-
 describe("project-aware Flowdown skill linting", () => {
   it("uses the calling session's live project and recognises both project skill libraries", async () => {
     const projectOne = createProject({ name: "Flowdown project one" });

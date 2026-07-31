@@ -21,6 +21,17 @@ function createHarness() {
 }
 
 describe("timer tool", () => {
+  it("reserves polling for conditions without an event-driven wake path", () => {
+    const { tool } = createHarness();
+
+    expect(tool.description).toContain(
+      "a background command, process or external condition that will not emit its own completion event",
+    );
+    expect(tool.description).toContain(
+      "Never poll jobs, tasks, workers, delegated agents or Flowdown builds",
+    );
+  });
+
   it("schedules a one-shot callback into only the originating chat", async () => {
     const { tool, callGatewayTool } = createHarness();
 

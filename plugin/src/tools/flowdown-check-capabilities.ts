@@ -27,6 +27,7 @@ import {
   inspectFlowdownOperatorPreflight,
   type FlowdownOperatorPreflight,
 } from "../flowdownOperatorPreflight.js";
+import { inspectCurrentFlowdownSemanticLint } from "../flowdownSemanticLintRegistry.js";
 import type {
   FlowdownJobDispatchPermit,
   FlowdownPrebuildReadinessRecord,
@@ -131,6 +132,14 @@ function addCompileContext(
     unsupportedTypes: string[];
     reason?: string;
   };
+  semanticLintForJobDispatch: {
+    id: string | null;
+    status: "missing" | "stale" | "pending" | "pass" | "fail" | "incomplete";
+    ready: boolean;
+    sourceHash: string;
+    reviewHash: string;
+    error: string | null;
+  };
   dispatchPermit: FlowdownJobDispatchPermit | null;
   dispatchPermitError: "dispatch_permit_record_failed" | null;
   readyForJobDispatch: boolean;
@@ -161,9 +170,17 @@ function addCompileContext(
       ? "ingress_contract_mismatch"
       : undefined;
   const capabilityReportDigest = digestCapabilityReport(report);
+  const semanticLint = inspectCurrentFlowdownSemanticLint({
+    sourceHash: operatorPreflight.sourceHash,
+    reviewHash: operatorPreflight.reviewHash,
+    flowPath,
+    workspaceId,
+  });
+  const semanticLintReady = semanticLint.status === "pass";
   const dispatchReady = report.ready
     && operatorPreflight.status === "complete"
-    && readinessReady;
+    && readinessReady
+    && semanticLintReady;
   let dispatchPermit: FlowdownJobDispatchPermit | null = null;
   let dispatchIssueFailed = false;
   if (dispatchReady) {
@@ -196,6 +213,14 @@ function addCompileContext(
       sourceRequirements: ingressProfile.requirements,
       unsupportedTypes: ingressProfile.unsupportedTypes,
       ...(readinessReason ? { reason: readinessReason } : {}),
+    },
+    semanticLintForJobDispatch: {
+      id: semanticLint.id,
+      status: semanticLint.status,
+      ready: semanticLintReady,
+      sourceHash: semanticLint.sourceHash,
+      reviewHash: semanticLint.reviewHash,
+      error: semanticLint.error,
     },
     dispatchPermit,
     dispatchPermitError: dispatchIssueFailed ? "dispatch_permit_record_failed" : null,
@@ -292,7 +317,8 @@ export function createFlowdownCheckCapabilitiesTool(
       "needs from RUN SKILL, ASK OPERATOR, and RUN JOB keywords. Returns a " +
       "JSON report indicating which capabilities are missing, plus the resolved " +
       "runtime catalogue and examples paths for compiler workers. It also validates the " +
-      "operator-present pre-flight marker in sibling REVIEW.md, the exact issued channel or webhook " +
+      "operator-present pre-flight marker in sibling REVIEW.md, the completed semantic lint result, " +
+      "the exact issued channel or webhook " +
       "ingress contract when required, and the current source hash. Only a result with " +
       "readyForJobDispatch=true carries the server-issued permit required by job_create.",
     parameters: FlowdownCheckCapabilitiesInput,

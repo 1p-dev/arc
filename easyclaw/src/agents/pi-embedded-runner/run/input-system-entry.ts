@@ -126,6 +126,32 @@ export type InputSystemEntryTurnResult =
   | { status: "continued"; entry: SystemEntryAgentMessage }
   | { status: "duplicate"; entry: SystemEntryAgentMessage };
 
+export type InputSystemEntryBatchTurnResult = {
+  status: "continued" | "duplicate";
+  entries: SystemEntryAgentMessage[];
+};
+
+function appendCanonicalInputSystemEntry(params: {
+  session: AgentSession;
+  sessionManager: SessionManager;
+  input: InputSystemEntry;
+  now?: number;
+}): { status: "appended" | "duplicate"; entry: SystemEntryAgentMessage } {
+  const existing = findExistingEntry({
+    session: params.session,
+    sessionManager: params.sessionManager,
+    idempotencyKey: params.input.idempotencyKey,
+  });
+  if (existing) return { status: "duplicate", entry: existing };
+
+  const entry = buildSystemEntryMessage({
+    ...params.input,
+    ...(params.now !== undefined ? { now: params.now } : {}),
+  });
+  params.sessionManager.appendMessage(entry);
+  return { status: "appended", entry };
+}
+
 /**
  * Append a canonical typed entry through the live writer and continue it as
  * the turn input. A duplicate skips the append and provider call but still
@@ -142,26 +168,59 @@ export async function runInputSystemEntryTurn(params: {
   /** Runs once the canonical entry exists, including duplicate-repair attempts. */
   onCanonicalEntry?: (entry: { timestamp: number }) => void;
 }): Promise<InputSystemEntryTurnResult> {
-  const existing = findExistingEntry({
+  const result = appendCanonicalInputSystemEntry({
     session: params.session,
     sessionManager: params.sessionManager,
-    idempotencyKey: params.input.idempotencyKey,
-  });
-  if (existing) {
-    params.onCanonicalEntry?.(existing);
-    return { status: "duplicate", entry: existing };
-  }
-
-  const entry = buildSystemEntryMessage({
-    ...params.input,
+    input: params.input,
     ...(params.now !== undefined ? { now: params.now } : {}),
   });
-  params.sessionManager.appendMessage(entry);
-  params.onCanonicalEntry?.(entry);
-  const modelEntry = params.disableTools ? withToolsUnavailableModelNotice(entry) : entry;
+  params.onCanonicalEntry?.(result.entry);
+  if (result.status === "duplicate") {
+    return { status: "duplicate", entry: result.entry };
+  }
+  const modelEntry = params.disableTools
+    ? withToolsUnavailableModelNotice(result.entry)
+    : result.entry;
   params.session.agent.state.messages = [...params.session.agent.state.messages, modelEntry];
 
   await params.session.agent.continue();
   await waitForAutomaticRetry(params.session);
-  return { status: "continued", entry };
+  return { status: "continued", entry: result.entry };
+}
+
+/** Append a prepared sequence through one live writer, then continue once. */
+export async function runInputSystemEntryBatchTurn(params: {
+  session: AgentSession;
+  sessionManager: SessionManager;
+  inputs: InputSystemEntry[];
+  disableTools?: boolean;
+  now?: number;
+  onCanonicalEntry?: (input: InputSystemEntry, entry: { timestamp: number }) => void;
+}): Promise<InputSystemEntryBatchTurnResult> {
+  if (params.inputs.length === 0) throw new Error("input_system_entry_batch_empty");
+  const entries: SystemEntryAgentMessage[] = [];
+  const modelEntries: AgentMessage[] = [];
+  let appended = false;
+  for (const [index, input] of params.inputs.entries()) {
+    const result = appendCanonicalInputSystemEntry({
+      session: params.session,
+      sessionManager: params.sessionManager,
+      input,
+      ...(params.now !== undefined ? { now: params.now + index } : {}),
+    });
+    entries.push(result.entry);
+    params.onCanonicalEntry?.(input, result.entry);
+    if (result.status === "duplicate") continue;
+    appended = true;
+    modelEntries.push(
+      params.disableTools && index === params.inputs.length - 1
+        ? withToolsUnavailableModelNotice(result.entry)
+        : result.entry,
+    );
+  }
+  if (!appended) return { status: "duplicate", entries };
+  params.session.agent.state.messages = [...params.session.agent.state.messages, ...modelEntries];
+  await params.session.agent.continue();
+  await waitForAutomaticRetry(params.session);
+  return { status: "continued", entries };
 }

@@ -14,6 +14,7 @@ import {
 } from "../../shared/lazy-runtime.js";
 import { listWebSearchProviders, runWebSearch } from "../../web-search/runtime.js";
 import { createRuntimeAgent } from "./runtime-agent.js";
+import { createPreparedAgentTaskRuntime } from "../../agents/prepared-agent-task.js";
 import { createRuntimeChannel } from "./runtime-channel.js";
 import { createRuntimeConfig } from "./runtime-config.js";
 import { createRuntimeEvents } from "./runtime-events.js";
@@ -290,20 +291,23 @@ export type CreatePluginRuntimeOptions = {
 
 export function createPluginRuntime(_options: CreatePluginRuntimeOptions = {}): PluginRuntime {
   const mediaUnderstanding = createRuntimeMediaUnderstandingFacade();
+  const subagent = createLateBindingSubagent(
+    _options.subagent,
+    _options.allowGatewaySubagentBinding === true,
+  );
+  const sessionInput = createLateBindingSessionInput(
+    _options.sessionInput,
+    _options.allowGatewaySessionInputBinding === true,
+  );
   const runtime = {
     version: resolveVersion(),
     engram: createPluginScopedEngramRuntime(undefined),
     memorySpaces: createPluginScopedMemorySpacesRuntime(undefined),
     config: createRuntimeConfig(),
     agent: createRuntimeAgent(),
-    subagent: createLateBindingSubagent(
-      _options.subagent,
-      _options.allowGatewaySubagentBinding === true,
-    ),
-    sessionInput: createLateBindingSessionInput(
-      _options.sessionInput,
-      _options.allowGatewaySessionInputBinding === true,
-    ),
+    subagent,
+    sessionInput,
+    preparedAgentTask: createPreparedAgentTaskRuntime({ subagent, sessionInput }),
     connections: createLateBindingConnections(
       _options.connections,
       _options.allowGatewayConnectionsBinding === true,

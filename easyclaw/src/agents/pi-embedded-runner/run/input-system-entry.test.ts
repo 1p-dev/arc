@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 import { buildSystemEntryMessage } from "../../../sessions/system-entry.js";
 import {
   prepareInputSystemEntryRetryForModel,
+  runInputSystemEntryBatchTurn,
   runInputSystemEntryTurn,
   SYSTEM_ENTRY_TOOLS_UNAVAILABLE_MODEL_NOTICE,
 } from "./input-system-entry.js";
@@ -114,6 +115,48 @@ describe("runInputSystemEntryTurn", () => {
     expect(continueTurn).not.toHaveBeenCalled();
     expect(waitForRetry).not.toHaveBeenCalled();
     expect(onCanonicalEntry).toHaveBeenCalledOnce();
+  });
+
+  it("appends a prepared batch in order and continues exactly once", async () => {
+    const sessionManager = SessionManager.inMemory();
+    const { session, continueTurn, waitForRetry } = createSession();
+
+    const result = await runInputSystemEntryBatchTurn({
+      session,
+      sessionManager,
+      inputs: [
+        {
+          type: "prepared-agent-attachment",
+          text: "FLOW.md source",
+          idempotencyKey: "prepared:1:attachment:0",
+        },
+        {
+          type: "prepared-agent-attachment",
+          text: "REVIEW.md source",
+          idempotencyKey: "prepared:1:attachment:1",
+        },
+        {
+          type: "prepared-agent-task",
+          text: "Review the attached files.",
+          idempotencyKey: "prepared:1:task",
+        },
+      ],
+      now: 100,
+    });
+
+    expect(result.status).toBe("continued");
+    expect(
+      sessionManager
+        .getEntries()
+        .map((entry) =>
+          entry.type === "message"
+            ? (entry.message as unknown as { openclawSystem?: { type?: string } }).openclawSystem
+                ?.type
+            : entry.type,
+        ),
+    ).toEqual(["prepared-agent-attachment", "prepared-agent-attachment", "prepared-agent-task"]);
+    expect(continueTurn).toHaveBeenCalledOnce();
+    expect(waitForRetry).toHaveBeenCalledOnce();
   });
 
   it("adds a model-only notice when the turn has no tools", async () => {

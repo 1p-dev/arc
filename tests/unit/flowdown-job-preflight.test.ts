@@ -9,6 +9,10 @@ import { parseFlow } from "../../flowdown/lib/parser.js";
 import { closeEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/database.js";
 import { closeDb, getDb, setDbPathForTests } from "../../plugin/src/db.js";
 import { issueFlowdownJobDispatchPermit } from "../../plugin/src/flowdownDispatchPermitRegistry.js";
+import {
+  completeFlowdownSemanticLint,
+  startFlowdownSemanticLint,
+} from "../../plugin/src/flowdownSemanticLintRegistry.js";
 import { createFlowBuild } from "../../plugin/src/flowBuildRegistry.js";
 import {
   getFlowdownCompileDispatch,
@@ -150,6 +154,7 @@ function createSignedFlow(options: {
   target?: Awaited<ReturnType<typeof createProvisionedProject>>;
   source?: string;
   issueReadiness?: boolean;
+  semanticLint?: boolean;
   generatedAt?: string;
 } = {}): Fixture {
   const target = options.target ?? setup;
@@ -172,6 +177,19 @@ function createSignedFlow(options: {
   const signed = inspectFlowdownOperatorPreflight(flowPath, source);
   if (!signed.token || signed.status !== "complete") {
     throw new Error("failed to create signed pre-flight fixture");
+  }
+  if (options.semanticLint !== false) {
+    const semantic = startFlowdownSemanticLint({
+      sourceHash: signed.sourceHash,
+      reviewHash: signed.reviewHash,
+      flowPath,
+      workspaceId: target.defaultWorkspace.id,
+    });
+    completeFlowdownSemanticLint({
+      id: semantic.id,
+      status: "pass",
+      results: [{ rule: "L13", status: "pass", message: "Business rules are consistent." }],
+    });
   }
 
   const parsed = parseFlow(source, "FLOW.md");
@@ -885,6 +903,28 @@ Do it.
       ...first.workflow,
       dispatchPermit: second.dispatchPermit,
     })).toMatchObject({ error: "flowdown_dispatch_permit_stale" });
+  });
+
+  it("does not issue a dispatch permit before semantic lint passes", async () => {
+    const fixture = createSignedFlow({ semanticLint: false });
+    const tool = createFlowdownCheckCapabilitiesTool(
+      setup.defaultWorkspace.localPath,
+      { agentId: "main", projectId: setup.project.id },
+    );
+    const checked = resultJson(await tool.execute("semantic-missing", {
+      path: fixture.relativeFlowPath,
+      workspaceId: setup.defaultWorkspace.id,
+      available: ["channel:email"],
+      readiness: fixture.readiness,
+      ingress: fixture.ingress,
+    }));
+
+    expect(checked).toMatchObject({
+      ready: true,
+      semanticLintForJobDispatch: { status: "missing", ready: false },
+      readyForJobDispatch: false,
+      dispatchPermit: null,
+    });
   });
 
   it("requires the capability check to use the exact issued ingress contract", async () => {

@@ -213,7 +213,25 @@ describe("Engram durable health input admission", () => {
 });
 
 describe("Engram summarise_file continuation admission", () => {
-  it("starts the queued summary on the Engram lane and adopts its run", async () => {
+  it.each([
+    {
+      label: "legacy user summary",
+      input: {
+        kind: "user" as const,
+        text: "# SUMMARY OF CHUNK 1\nPrepared summary",
+        inputProvenance: { kind: "inter_session" as const, sourceTool: "summarise_file" },
+      },
+    },
+    {
+      label: "prepared system summary",
+      input: {
+        kind: "system" as const,
+        type: "prepared-agent-result" as const,
+        text: "# SUMMARY OF CHUNK 1\nPrepared summary",
+        data: { sourceTool: "summarise_file" },
+      },
+    },
+  ])("starts the queued $label on the Engram lane and adopts its run", async ({ input }) => {
     const db = createDb();
     const active = prepareRunningHealthCheck(db);
     const idempotencyKey = "summarise-file:test:chunk:1";
@@ -263,11 +281,7 @@ describe("Engram summarise_file continuation admission", () => {
         sessionKey: active.sessionKey,
         idempotencyKey,
         engramAdmission: capability,
-        input: {
-          kind: "user",
-          text: "# SUMMARY OF CHUNK 1\nPrepared summary",
-          inputProvenance: { kind: "inter_session", sourceTool: "summarise_file" },
-        },
+        input,
       }).status,
     ).toBe("queued");
 

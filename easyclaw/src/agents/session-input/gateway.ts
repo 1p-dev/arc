@@ -244,8 +244,10 @@ export function createGatewaySessionInputDeliveryService(params: {
         const started = await abortable(startedPromise, signal);
         if (
           engramAdmission &&
-          input.kind === "user" &&
-          input.inputProvenance?.sourceTool === "summarise_file"
+          ((input.kind === "user" && input.inputProvenance?.sourceTool === "summarise_file") ||
+            (input.kind === "system" &&
+              input.type === "prepared-agent-result" &&
+              input.data?.sourceTool === "summarise_file"))
         ) {
           const adopted = getEngramCoordinator().adoptSessionInputRun(
             item.sessionKey,

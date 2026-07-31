@@ -696,6 +696,7 @@ function runAgentAttempt(params: {
     prompt: effectivePrompt,
     inboundSystemContext: params.requestSystemContext,
     inputSystemEntry: params.opts.inputSystemEntry,
+    inputSystemEntries: params.opts.inputSystemEntries,
     suppressAssistantDisplay: params.opts.suppressAssistantDisplay,
     images: params.resumeFailedTurn ? undefined : params.opts.images,
     clientTools: params.opts.inputSystemEntry ? undefined : params.opts.clientTools,
@@ -964,6 +965,16 @@ async function agentCommandInternalAdmitted(
   runtime: RuntimeEnv = defaultRuntime,
   deps: CliDeps = createDefaultDeps(),
 ) {
+  if (opts.inputSystemEntries) {
+    if (opts.inputSystemEntries.length === 0 || opts.inputSystemEntries.length > 64) {
+      throw new Error("inputSystemEntries must contain between 1 and 64 entries.");
+    }
+    const primary = opts.inputSystemEntries.at(-1)!;
+    if (opts.inputSystemEntry && opts.inputSystemEntry !== primary) {
+      throw new Error("inputSystemEntry must be the final prepared entry when both are supplied.");
+    }
+    opts = { ...opts, inputSystemEntry: primary };
+  }
   const prepared = await prepareAgentCommandExecution(opts, runtime);
   const {
     body,

@@ -52,11 +52,11 @@ A `block` result stops the compile. A result that is ready for build but still n
 Before creating a job, finish the full `flow-build-chat` arc:
 
 1. every declared dependency, setup action and business choice is resolved;
-2. the final `FLOW.md` and `REVIEW.md` pass `flowdown_lint`;
+2. the final `FLOW.md` and `REVIEW.md` have a completed source-bound semantic `PASS` from `flowdown_lint`; if the first response is `PENDING`, wait for its automatic chat callback without polling or scheduling a timer;
 3. readiness has no build blocker;
 4. the operator has seen the plain-language summary and confirmed the flow in the UI;
 5. `REVIEW.md` ends with the exact `## Operator pre-flight` block from `flow-build-chat`, bound to both this source hash and the preceding review content with no unresolved operator inputs.
-6. Call `flowdown_check_capabilities` once more with the exact `readiness` record and `ingress` contract used above. Require `readyForJobDispatch: true`, then retain its complete `operatorPreflight`, `dispatchPermit` and `references` objects plus the readiness record for `job_create`.
+6. Call `flowdown_check_capabilities` once more with the exact `readiness` record and `ingress` contract used above. Require `semanticLintForJobDispatch.ready: true` and `readyForJobDispatch: true`, then retain its complete `operatorPreflight`, `dispatchPermit` and `references` objects plus the readiness record for `job_create`.
 
 This is a hard dispatch gate. Do not create a compile job while a foreseeable operator question remains. The job system's `job_request_input` is a last resort for a genuinely new decision discovered during implementation, not a substitute for build-chat pre-flight.
 
