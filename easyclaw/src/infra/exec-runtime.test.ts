@@ -139,6 +139,73 @@ describe("agent exec runtime", () => {
     );
   });
 
+  it("keeps concurrent preparations independent: each spawn pins its own principal HOME", async () => {
+    // Regression shape for the live "codex saw the gateway HOME" report: two
+    // harness spawns prepared CONCURRENTLY (claude + codex) must each end up
+    // with their own principal identity, with no cross-talk through shared
+    // objects and no mutation of the caller's env (a shared base env leaking
+    // one spawn's pins into the other would reproduce the report).
+    const principalB: RuntimePrincipalResolution = {
+      status: "isolated",
+      principal: {
+        agentId: "worker-b",
+        principalKey: "b".repeat(64),
+        username: "ocr-bbbbbbbbbbbbbbbbbbbbbbbb",
+        uid: 22002,
+        gid: 22002,
+        homeDir: "/home/ocr-bbbbbbbbbbbbbbbbbbbbbbbb",
+        shell: "/bin/bash",
+        identityFile: "/state/runtime-principals/keys/ocr-bbbbbbbbbbbbbbbbbbbbbbbb",
+        runtimeIdentity: "uid:22002",
+      },
+    };
+    const sharedEnv = baseParams().env;
+    const originalSharedEnv = { ...sharedEnv };
+
+    // Interleave the resolutions: A starts first but finishes LAST, so B's
+    // preparation completes in the middle of A's. Shared mutable state in the
+    // assembly path would let the late finisher observe the other's pins.
+    let releaseA: (value: RuntimePrincipalResolution) => void = () => {};
+    const resolveA = vi.fn(
+      () => new Promise<RuntimePrincipalResolution>((resolve) => { releaseA = resolve; }),
+    );
+    const resolveB = vi.fn(async () => principalB);
+
+    const prepareA = prepareAgentExecRuntime({
+      ...baseParams(),
+      env: sharedEnv,
+      canonicalCliCredential: "codex" as const,
+      canonicalCliCredentialScope: "session-aaaaaaaaaaaaaaaaaaaa",
+      resolvePrincipal: resolveA,
+    });
+    const resultB = await prepareAgentExecRuntime({
+      ...baseParams(),
+      agentId: "worker-b",
+      env: sharedEnv,
+      resolvePrincipal: resolveB,
+    });
+    releaseA(isolatedPrincipal);
+    const resultA = await prepareA;
+
+    expect(resultA.env).toMatchObject({
+      HOME: "/home/ocr-aaaaaaaaaaaaaaaaaaaaaaaa",
+      USER: "ocr-aaaaaaaaaaaaaaaaaaaaaaaa",
+      CODEX_HOME:
+        "/home/ocr-aaaaaaaaaaaaaaaaaaaaaaaa/.codex-sessions/session-aaaaaaaaaaaaaaaaaaaa",
+    });
+    expect(resultB.env).toMatchObject({
+      HOME: "/home/ocr-bbbbbbbbbbbbbbbbbbbbbbbb",
+      USER: "ocr-bbbbbbbbbbbbbbbbbbbbbbbb",
+    });
+    // The codex-only CODEX_HOME projection must not bleed into the other spawn.
+    expect(resultB.env.CODEX_HOME).toBeUndefined();
+    // The caller's shared env object stays untouched -- assembly is pure.
+    expect(sharedEnv).toEqual(originalSharedEnv);
+    // Neither result aliases the shared input object.
+    expect(resultA.env).not.toBe(sharedEnv);
+    expect(resultB.env).not.toBe(sharedEnv);
+  });
+
   it("passes ordinary sh commands as one unchanged shell argument", async () => {
     const command = 'printf "%s" "$HOME"; exit 7';
     const result = await prepareAgentExecRuntime({
