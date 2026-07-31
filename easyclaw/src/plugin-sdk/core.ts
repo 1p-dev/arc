@@ -11,6 +11,10 @@ import type {
   ChannelMessagingAdapter,
   ChannelOutboundSessionRoute,
   ChannelThreadingAdapter,
+  ChannelIngressAdmissionResult,
+  ChannelIngressExpectation,
+  ChannelId,
+  ChannelSecurityContext,
 } from "../channels/plugins/types.core.js";
 import type { ChannelPlugin } from "../channels/plugins/types.plugin.js";
 import { getChatChannelMeta } from "../channels/registry.js";
@@ -20,6 +24,12 @@ import { buildOutboundBaseSessionKey } from "../infra/outbound/base-session-key.
 import { emptyPluginConfigSchema } from "../plugins/config-schema.js";
 import type { PluginRuntime } from "../plugins/runtime/types.js";
 import type { OpenClawPluginApi, OpenClawPluginConfigSchema } from "../plugins/types.js";
+import { DEFAULT_ACCOUNT_ID, normalizeAccountId } from "../routing/session-key.js";
+import {
+  readStoreAllowFromForDmPolicy,
+  resolveDmGroupAccessWithLists,
+} from "../security/dm-policy-shared.js";
+import { resolveAllowlistMatchSimple } from "./allow-from.js";
 import { createScopedDmSecurityResolver } from "./channel-config-helpers.js";
 import { createTextPairingAdapter } from "./channel-pairing.js";
 import { createAttachedChannelResultAdapter } from "./channel-send-result.js";
@@ -88,7 +98,7 @@ export { emptyPluginConfigSchema } from "../plugins/config-schema.js";
 export { definePluginEntry } from "./plugin-entry.js";
 export { KeyedAsyncQueue, enqueueKeyedTask } from "./keyed-async-queue.js";
 export { delegateCompactionToRuntime } from "../context-engine/delegate.js";
-export { DEFAULT_ACCOUNT_ID, normalizeAccountId } from "../routing/session-key.js";
+export { DEFAULT_ACCOUNT_ID, normalizeAccountId };
 export { buildChannelConfigSchema } from "../channels/plugins/config-schema.js";
 export {
   applyAccountNameToChannelSection,
@@ -288,19 +298,23 @@ type ChatChannelPluginBase<TResolvedAccount, Probe, Audit> = Omit<
     >
   >;
 
+type ChatChannelDmSecurityOptions<TResolvedAccount extends { accountId?: string | null }> = {
+  channelKey: string;
+  resolvePolicy: (account: TResolvedAccount) => string | null | undefined;
+  resolveAllowFrom: (account: TResolvedAccount) => Array<string | number> | null | undefined;
+  resolveFallbackAccountId?: (account: TResolvedAccount) => string | null | undefined;
+  defaultPolicy?: string;
+  allowFromPathSuffix?: string;
+  policyPathSuffix?: string;
+  approveChannelId?: string;
+  approveHint?: string;
+  normalizeEntry?: (raw: string) => string;
+  matchSender?: (params: { senderId: string; allowFrom: Array<string | number> }) => boolean;
+  readStoreAllowFrom?: (provider: ChannelId, accountId: string) => Promise<string[]>;
+};
+
 type ChatChannelSecurityOptions<TResolvedAccount extends { accountId?: string | null }> = {
-  dm: {
-    channelKey: string;
-    resolvePolicy: (account: TResolvedAccount) => string | null | undefined;
-    resolveAllowFrom: (account: TResolvedAccount) => Array<string | number> | null | undefined;
-    resolveFallbackAccountId?: (account: TResolvedAccount) => string | null | undefined;
-    defaultPolicy?: string;
-    allowFromPathSuffix?: string;
-    policyPathSuffix?: string;
-    approveChannelId?: string;
-    approveHint?: string;
-    normalizeEntry?: (raw: string) => string;
-  };
+  dm: ChatChannelDmSecurityOptions<TResolvedAccount>;
   collectWarnings?: ChannelSecurityAdapter<TResolvedAccount>["collectWarnings"];
 };
 
@@ -338,6 +352,103 @@ type ChatChannelAttachedOutboundOptions = {
   attachedResults: Parameters<typeof createAttachedChannelResultAdapter>[0];
 };
 
+function normaliseChatIngressEntry(
+  value: string | number,
+  normalise?: (raw: string) => string,
+): string {
+  const raw = String(value).trim();
+  return (normalise?.(raw) ?? raw).trim();
+}
+
+function createChatChannelAdmissionAssessor<TResolvedAccount extends { accountId?: string | null }>(
+  dm: ChatChannelDmSecurityOptions<TResolvedAccount>,
+) {
+  return async (
+    ctx: ChannelSecurityContext<TResolvedAccount>,
+    expectation: ChannelIngressExpectation,
+  ): Promise<ChannelIngressAdmissionResult> => {
+    const policy = dm.resolvePolicy(ctx.account) ?? dm.defaultPolicy ?? "pairing";
+    const configuredAllowFrom = dm.resolveAllowFrom(ctx.account) ?? [];
+    const accountId =
+      ctx.accountId ??
+      dm.resolveFallbackAccountId?.(ctx.account) ??
+      ctx.account.accountId ??
+      DEFAULT_ACCOUNT_ID;
+    const storeAllowFrom = await readStoreAllowFromForDmPolicy({
+      provider: dm.channelKey,
+      accountId,
+      dmPolicy: policy,
+      readStore: dm.readStoreAllowFrom,
+    });
+    const expectedSenders = expectation.senderIds
+      .map((senderId) => normaliseChatIngressEntry(senderId, dm.normalizeEntry))
+      .filter(Boolean);
+    const wildcardContract = expectedSenders.length === 1 && expectedSenders[0] === "*";
+    const senderMatches = (senderId: string, allowFrom: string[]) =>
+      dm.matchSender?.({ senderId, allowFrom }) ??
+      resolveAllowlistMatchSimple({
+        allowFrom: allowFrom.map((entry) => normaliseChatIngressEntry(entry, dm.normalizeEntry)),
+        senderId,
+      }).allowed;
+    const access = resolveDmGroupAccessWithLists({
+      isGroup: false,
+      dmPolicy: policy,
+      allowFrom: configuredAllowFrom,
+      storeAllowFrom,
+      isSenderAllowed: (allowFrom) =>
+        wildcardContract
+          ? allowFrom.length > 0
+          : expectedSenders.length > 0 &&
+            expectedSenders.every((senderId) => senderMatches(senderId, allowFrom)),
+    });
+    const evidence = {
+      senderCount: expectedSenders.length,
+      configuredAllowlistEntryCount: configuredAllowFrom.length,
+      effectiveAllowlistEntryCount: access.effectiveAllowFrom.length,
+      policy,
+    };
+
+    if (access.decision === "allow") {
+      return {
+        decision: "allow",
+        checks: [
+          {
+            code: wildcardContract ? "chat_sender_policy_deferred" : "chat_sender_allowed",
+            status: "pass",
+            message: wildcardContract
+              ? "The flow accepts any sender admitted by this channel account."
+              : "Every expected sender is admitted by this channel account.",
+            evidence,
+          },
+        ],
+      };
+    }
+
+    const pairingRequired = access.decision === "pairing";
+    return {
+      decision: "deny",
+      checks: [
+        {
+          code:
+            policy === "disabled"
+              ? "chat_ingress_disabled"
+              : pairingRequired
+                ? "chat_sender_pairing_required"
+                : "chat_sender_disallowed",
+          status: "block",
+          message:
+            policy === "disabled"
+              ? "Direct messages are disabled for this channel account."
+              : pairingRequired
+                ? "At least one expected sender must be paired before this flow can be activated."
+                : "At least one expected sender is not admitted by this channel account.",
+          evidence,
+        },
+      ],
+    };
+  };
+}
+
 function resolveChatChannelSecurity<TResolvedAccount extends { accountId?: string | null }>(
   security:
     | ChannelSecurityAdapter<TResolvedAccount>
@@ -352,6 +463,7 @@ function resolveChatChannelSecurity<TResolvedAccount extends { accountId?: strin
   }
   return {
     resolveDmPolicy: createScopedDmSecurityResolver<TResolvedAccount>(security.dm),
+    assessInbound: createChatChannelAdmissionAssessor<TResolvedAccount>(security.dm),
     ...(security.collectWarnings ? { collectWarnings: security.collectWarnings } : {}),
   };
 }

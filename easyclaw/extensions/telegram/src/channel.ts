@@ -42,6 +42,7 @@ import {
 } from "./accounts.js";
 import { buildTelegramExecApprovalButtons } from "./approval-buttons.js";
 import { auditTelegramGroupMembership, collectTelegramUnmentionedGroupIds } from "./audit.js";
+import { isSenderAllowed, normalizeAllowFrom } from "./bot-access.js";
 import { buildTelegramGroupPeerId } from "./bot/helpers.js";
 import {
   listTelegramDirectoryGroupsFromConfig,
@@ -682,6 +683,11 @@ export const telegramPlugin = createChatChannelPlugin({
       resolveAllowFrom: (account) => account.config.allowFrom,
       policyPathSuffix: "dmPolicy",
       normalizeEntry: (raw) => raw.replace(/^(telegram|tg):/i, ""),
+      matchSender: ({ senderId, allowFrom }) =>
+        isSenderAllowed({
+          allow: normalizeAllowFrom(allowFrom),
+          senderId,
+        }),
     },
     collectWarnings: collectTelegramSecurityWarnings,
   },

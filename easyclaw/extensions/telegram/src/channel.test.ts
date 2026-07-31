@@ -184,6 +184,45 @@ describe("telegramPlugin groups", () => {
   });
 });
 
+describe("telegramPlugin inbound admission", () => {
+  it("uses the live DM allowlist semantics for readiness checks", async () => {
+    const cfg = createCfg();
+    cfg.channels!.telegram!.accounts!.ops = {
+      ...cfg.channels!.telegram!.accounts!.ops,
+      dmPolicy: "allowlist",
+      allowFrom: ["telegram:424242"],
+    };
+    const account = resolveAccount(cfg, "ops");
+
+    const allowed = await telegramPlugin.security!.assessInbound!(
+      { cfg, accountId: "ops", account },
+      { senderIds: ["424242"] },
+    );
+    const denied = await telegramPlugin.security!.assessInbound!(
+      { cfg, accountId: "ops", account },
+      { senderIds: ["111111"] },
+    );
+    const wildcard = await telegramPlugin.security!.assessInbound!(
+      { cfg, accountId: "ops", account },
+      { senderIds: ["*"] },
+    );
+
+    expect(allowed).toMatchObject({
+      decision: "allow",
+      checks: [{ code: "chat_sender_allowed", status: "pass" }],
+    });
+    expect(denied).toMatchObject({
+      decision: "deny",
+      checks: [{ code: "chat_sender_disallowed", status: "block" }],
+    });
+    expect(wildcard).toMatchObject({
+      decision: "allow",
+      checks: [{ code: "chat_sender_policy_deferred", status: "pass" }],
+    });
+    expect(JSON.stringify(denied)).not.toContain("111111");
+  });
+});
+
 describe("telegramPlugin duplicate token guard", () => {
   it("marks secondary account as not configured when token is shared", async () => {
     const cfg = createCfg();
