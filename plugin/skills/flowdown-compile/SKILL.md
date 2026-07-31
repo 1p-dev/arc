@@ -20,7 +20,7 @@ Load `flow-build-chat` first. It owns the operator-facing setup and beta notice.
 
 ## 1. Resolve the correct workspace and source
 
-Use `project_current` and `workspace_list` to select the current Project's default non-agent workspace. Use its real UUID; never pick the first workspace or use a placeholder.
+Use `project_current` and `workspace_list` to select the current Project's default non-agent workspace. Retain both its real UUID and the `localPath` returned by `workspace_list`; every absolute `flowPath` passed to a job tool is that `localPath` joined with the workspace-relative `FLOW.md` path. Workspace and Project UUIDs identify registry records and do not encode directory names.
 
 Read `FLOW.md` and sibling `REVIEW.md`. `REVIEW.md` is authoritative where it clarifies or overrides the source. If the source is missing or needs structural authoring, stop and route to `flowdown`.
 
