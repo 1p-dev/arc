@@ -270,14 +270,17 @@ RUN npm install -g "playwright-core@${PLAYWRIGHT_CORE_VERSION}" \
     && ln -sf "$CHROMIUM_PATH" /usr/bin/chromium
 
 # Install acpx -- the single ACP runtime backend that drives every coding harness
-# (Claude Code, Codex, Gemini, ...). This is the ONLY coding-harness component baked
-# into the image: baked HERE, BEFORE the EASY_TOOLS npm-prefix redirect below
-# (~line 439), so it is always present and needs no sudo/runtime install on k8s. The
-# per-harness CLIs (claude / codex / gemini) are NOT baked -- the <harness>-setup
-# skills install them ON DEMAND into the persistent /data/state/tools area (so users
-# bring their own, on their own subscription). Keep this version aligned with the
-# acpx plugin pin (extensions/acpx ACPX_PINNED_VERSION / entries.acpx
-# config.expectedVersion). See plugin/skills + acp-router.
+# (Claude Code, Codex, Gemini, ...). The PRIMARY copy is plugin-local: the easyclaw
+# build stages acpx into dist/extensions/acpx/node_modules at build time
+# (stageRuntimeDependencies in extensions/acpx/package.json, version pinned by its
+# dependencies.acpx entry -- the single source of truth), so the runtime ensure step
+# no-ops with no registry egress. This global copy is a PATH-visible fallback for
+# user shells and harness setup flows: baked HERE, BEFORE the EASY_TOOLS npm-prefix
+# redirect below, so it survives the redirect and needs no sudo. The per-harness
+# CLIs (claude / codex / gemini) are NOT baked -- the <harness>-setup skills install
+# them ON DEMAND into the persistent /data/state/tools area (so users bring their
+# own, on their own subscription). Keep this version aligned with the
+# extensions/acpx dependencies.acpx pin. See plugin/skills + acp-router.
 RUN npm install -g acpx@0.12.1 && npm cache clean --force
 
 # Install mcporter (MCP CLI) so agents can call MCP servers like Context7 over
