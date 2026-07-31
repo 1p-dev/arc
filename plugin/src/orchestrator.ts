@@ -29,6 +29,7 @@ import {
 import { runDbMaintenance } from "./events/store.js";
 import type { Job, Task, TaskResumeNudge } from "./types.js";
 import {
+  queueJobCancellationTurn,
   queueJobCompletionTurn,
   type SessionInputDeliver,
 } from "./job-completion-turn.js";
@@ -1270,6 +1271,48 @@ async function deliverCompletedJobTurn(
   }
 }
 
+async function deliverCancelledJobTurn(
+  job: Job,
+  deliver: SessionInputDeliver,
+  log: TaggedLogger,
+): Promise<void> {
+  const runs = await listRuns(job.id);
+  const runReason = [...runs]
+    .reverse()
+    .find((run) => run.status === "cancelled" && run.summary?.trim())
+    ?.summary?.replace(/^Cancelled:\s*/i, "")
+    .trim();
+  const reason =
+    job.orchestrator?.cancellationReason?.trim() ||
+    runReason ||
+    "Cancelled by the operator.";
+  try {
+    const result = await queueJobCancellationTurn({ job, reason, deliver });
+    if (result === "queued") {
+      job.updatedAt = new Date().toISOString();
+      await saveJob(job);
+      log.info(
+        { evt: "job-cancellation-turn-queued", job: job.id, session: job.createdBySession },
+        job.title,
+      );
+    } else if (result === "retry") {
+      log.warn(
+        { evt: "job-cancellation-turn-dropped", job: job.id, session: job.createdBySession },
+        "durable session-input queue dropped the cancellation callback; retrying next tick",
+      );
+    }
+  } catch (error) {
+    log.warn(
+      {
+        evt: "job-cancellation-turn-failed",
+        job: job.id,
+        session: job.createdBySession,
+      },
+      error instanceof Error ? error.message : String(error),
+    );
+  }
+}
+
 export function createOrchestrationService(deps: OrchestrationServiceDeps = {}) {
   let timer: ReturnType<typeof setInterval> | null = null;
 
@@ -1307,6 +1350,15 @@ export function createOrchestrationService(deps: OrchestrationServiceDeps = {}) 
               deps.sessionInputDeliver
             ) {
               await deliverCompletedJobTurn(job, deps.sessionInputDeliver, log);
+            }
+
+            if (
+              job.status === "cancelled" &&
+              job.createdBySession &&
+              !job.orchestrator?.cancellationNotifiedAt &&
+              deps.sessionInputDeliver
+            ) {
+              await deliverCancelledJobTurn(job, deps.sessionInputDeliver, log);
             }
 
             if (job.status !== "active") continue;

@@ -14,6 +14,7 @@ import {
   saveTasks,
 } from "../../plugin/src/registry.js";
 import { createJobCloseTool } from "../../plugin/src/tools/job-close.js";
+import { createJobCancelTool } from "../../plugin/src/tools/job-cancel.js";
 import { createJobResumeTool } from "../../plugin/src/tools/job-resume.js";
 import { createJobStatusTool } from "../../plugin/src/tools/job-status.js";
 import { createRunCompleteTool } from "../../plugin/src/tools/run-complete.js";
@@ -70,6 +71,47 @@ describe("job attention status", () => {
       }),
     );
     expect((await getJob(job.id))?.orchestrator?.completionNotifiedAt).toBeTruthy();
+  });
+
+  it("notifies the originating chat when a job is cancelled", async () => {
+    const job = fixtureJob({ createdBySession: "agent:origin:aa:operator-chat" });
+    const deliver = vi.fn().mockResolvedValue({ deliveryId: "delivery-2", status: "queued" });
+    await saveJob(job);
+    await saveRuns(job.id, [fixtureRun(job.id, "active")]);
+    await saveTasks(job.id, [fixtureTask(job.id, "claimed")]);
+
+    const result = await createJobCancelTool(
+      "agent:coordinator:subagent:job-attention-1",
+      undefined,
+      deliver,
+    ).execute("tool", {
+      jobId: job.id,
+      reason: "The operator stopped this job.",
+    });
+    const payload = JSON.parse(result.content[0].text);
+
+    expect(payload).toMatchObject({
+      status: "ok",
+      cancelled: true,
+      cancellationTurn: "queued",
+    });
+    expect(deliver).toHaveBeenCalledWith(
+      expect.objectContaining({
+        sessionKey: "agent:origin:aa:operator-chat",
+        idempotencyKey: "job-cancelled:job-attention-1",
+        input: expect.objectContaining({
+          kind: "system",
+          type: "job-cancelled",
+          data: expect.objectContaining({
+            reason: "The operator stopped this job.",
+          }),
+        }),
+      }),
+    );
+    expect((await getJob(job.id))?.orchestrator).toMatchObject({
+      cancellationReason: "The operator stopped this job.",
+      cancellationNotifiedAt: expect.any(String),
+    });
   });
 
   it("keeps stored run status distinct from task-derived completion progress", async () => {

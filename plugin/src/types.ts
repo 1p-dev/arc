@@ -298,6 +298,10 @@ export type OrchestratorState = {
   resumeAttempts?: number;
   /** Set when the originating session has been notified of job completion. */
   completionNotifiedAt?: string;
+  /** Set when the originating session has been notified that the job was cancelled. */
+  cancellationNotifiedAt?: string;
+  /** Durable reason used when a cancelled-job notification needs retrying. */
+  cancellationReason?: string;
   /**
    * Set when the orchestrator has alerted the operator about resume-attempt
    * exhaustion for this job. Prevents the same alert firing on every 30s

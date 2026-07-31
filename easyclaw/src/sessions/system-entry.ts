@@ -65,6 +65,7 @@ export const SYSTEM_ENTRY_TYPE_VALUES = [
   "connection-setup", // a trusted connection setup workflow requested action in its chat
   "session-input-failed", // durable automatic input was dropped after bounded retries
   "job-completion", // a delegated job finished and its originating chat should resume
+  "job-cancelled", // a delegated job was cancelled and its originating chat should resume
   "timer-callback", // a scheduled callback injected into its originating chat
   "browser-handback", // a person returned a managed browser profile to the agent
   "browser-control-request", // an operator requested input control of a visible browser

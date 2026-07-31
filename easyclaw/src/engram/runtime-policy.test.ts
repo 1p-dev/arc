@@ -94,6 +94,7 @@ describe("Engram runtime policy", () => {
       "connection-status",
       "connection-setup",
       "job-completion",
+      "job-cancelled",
       "exec-event",
       "notification-event",
       "cli-watchdog",

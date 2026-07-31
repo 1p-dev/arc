@@ -26,4 +26,29 @@ describe("SystemNoticeCard job completion", () => {
     fireEvent.click(screen.getByRole("button"));
     expect(screen.getByText("Completed successfully.")).toBeInTheDocument();
   });
+
+  it("renders a cancelled callback without exposing its model instruction", () => {
+    render(
+      <SystemNoticeCard
+        system={{
+          type: "job-cancelled",
+          severity: "info",
+          data: {
+            jobTitle: "Example job",
+            reason: "The operator stopped it.",
+          },
+        }}
+        text="Internal instruction to brief the operator about cancellation"
+      />,
+    );
+
+    expect(screen.getByText("Job cancelled")).toBeInTheDocument();
+    expect(screen.getByText("Example job")).toBeInTheDocument();
+    expect(
+      screen.queryByText("Internal instruction to brief the operator about cancellation"),
+    ).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button"));
+    expect(screen.getByText("The operator stopped it.")).toBeInTheDocument();
+  });
 });

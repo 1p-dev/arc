@@ -226,7 +226,9 @@ export function registerAgentTools(api: OpenClawPluginApi): void {
     createTodoTool({ sessionKey: ctx?.sessionKey, agentId: ctx?.agentId }),
   );
   api.registerTool((_ctx: any) => createJobCloseTool());
-  api.registerTool((ctx: any) => createJobCancelTool(ctx.sessionKey, subagentRunForWake));
+  api.registerTool((ctx: any) =>
+    createJobCancelTool(ctx.sessionKey, subagentRunForWake, sessionInputForWake),
+  );
   api.registerTool((_ctx: any) => createJobDeleteTool());
   api.registerTool((ctx: any) =>
     createJobCreateTool(

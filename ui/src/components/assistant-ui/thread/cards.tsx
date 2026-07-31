@@ -7,6 +7,7 @@ import {
   AudioLines,
   Bell,
   CheckCircle,
+  CircleX,
   ChevronDown,
   ChevronRight,
   Clock,
@@ -365,9 +366,18 @@ const SystemEventCard = ({ content }: { content: string }) => (
 
 // Collapsed by default: the header line (check + title) is usually all the
 // operator needs; the summary expands on click for the ones they care about.
-const JobCompletionCard = ({ title, summary }: { title: string; summary: string }) => {
+const JobTerminalCard = ({
+  title,
+  summary,
+  outcome,
+}: {
+  title: string;
+  summary: string;
+  outcome: "completed" | "cancelled";
+}) => {
   const [open, setOpen] = useState(false);
   const hasSummary = !!summary;
+  const completed = outcome === "completed";
   return (
     <div className="my-2 rounded-lg border border-border overflow-hidden">
       <button
@@ -375,8 +385,14 @@ const JobCompletionCard = ({ title, summary }: { title: string; summary: string 
         onClick={() => hasSummary && setOpen((v) => !v)}
         className={`w-full flex items-center gap-2 px-3 py-2 bg-muted/50 text-left transition-colors ${hasSummary ? "cursor-pointer hover:bg-muted/70" : "cursor-default"}`}
       >
-        <CheckCircle className="w-3.5 h-3.5 text-[hsl(var(--status-done))] shrink-0" />
-        <span className="text-xs font-medium text-foreground">Job complete</span>
+        {completed ? (
+          <CheckCircle className="w-3.5 h-3.5 text-[hsl(var(--status-done))] shrink-0" />
+        ) : (
+          <CircleX className="w-3.5 h-3.5 text-[hsl(var(--status-warn))] shrink-0" />
+        )}
+        <span className="text-xs font-medium text-foreground">
+          {completed ? "Job complete" : "Job cancelled"}
+        </span>
         <span className="ml-auto text-[11px] text-muted-foreground truncate max-w-[60%]">
           {title}
         </span>
@@ -395,6 +411,14 @@ const JobCompletionCard = ({ title, summary }: { title: string; summary: string 
     </div>
   );
 };
+
+const JobCompletionCard = (props: { title: string; summary: string }) => (
+  <JobTerminalCard {...props} outcome="completed" />
+);
+
+const JobCancelledCard = (props: { title: string; summary: string }) => (
+  <JobTerminalCard {...props} outcome="cancelled" />
+);
 
 const CronTriggerCard = ({ name, prompt }: { name: string; prompt: string }) => (
   <div className="my-2 rounded-lg border border-border overflow-hidden">
@@ -731,7 +755,7 @@ const ErrorBubbleCard = ({
   );
 };
 
-/** Detect system-injected sentry / cron / exec / job-completion / abort messages and render as cards. */
+/** Detect system-injected sentry / cron / exec / job-terminal / abort messages and render as cards. */
 export function parseSystemEventCard(text: string): React.ReactNode | null {
   if (ABORT_NOTICE_RE.test(text)) return <AbortNoticeBadge reason={parseAbortNoticeReason(text)} />;
   if (SENTRY_OK_RE.test(text)) return <SentryOkBadge />;
@@ -1171,6 +1195,14 @@ export function SystemNoticeCard({ system, text }: { system: SystemNoticeMeta; t
         : "Completed job";
     const summary = typeof system.data?.summary === "string" ? system.data.summary.trim() : "";
     return <JobCompletionCard title={title} summary={summary} />;
+  }
+  if (system.type === "job-cancelled") {
+    const title =
+      typeof system.data?.jobTitle === "string" && system.data.jobTitle.trim()
+        ? system.data.jobTitle.trim()
+        : "Cancelled job";
+    const reason = typeof system.data?.reason === "string" ? system.data.reason.trim() : "";
+    return <JobCancelledCard title={title} summary={reason} />;
   }
   if (system.type === "connection-status") {
     return <ConnectionStatusCard text={text} data={system.data} />;

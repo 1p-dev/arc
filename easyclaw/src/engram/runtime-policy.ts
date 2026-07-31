@@ -44,6 +44,7 @@ const ORDINARY_TOOL_CAPABLE_SYSTEM_ENTRY_TYPES = new Set<SystemEntryType>([
   "connection-status",
   "connection-setup",
   "job-completion",
+  "job-cancelled",
   "exec-event",
   "notification-event",
   "cli-watchdog",

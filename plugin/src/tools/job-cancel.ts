@@ -13,6 +13,10 @@ import {
   saveTasks,
 } from "../registry.js";
 import { listWorkerRuns, markWorkerTerminal } from "../worker-ledger.js";
+import {
+  queueJobCancellationTurn,
+  type SessionInputDeliver,
+} from "../job-completion-turn.js";
 
 type SubagentRunFn = (params: {
   sessionKey: string;
@@ -30,7 +34,11 @@ const JobCancelInput = {
   },
 } as const;
 
-export function createJobCancelTool(callerSessionKey?: string, subagentRun?: SubagentRunFn) {
+export function createJobCancelTool(
+  callerSessionKey?: string,
+  subagentRun?: SubagentRunFn,
+  cancellationDeliver?: SessionInputDeliver,
+) {
   return {
     name: "job_cancel",
     label: "Cancel Job",
@@ -114,6 +122,7 @@ export function createJobCancelTool(callerSessionKey?: string, subagentRun?: Sub
         operatorAlertedAt: undefined,
         operatorBubbleAt: undefined,
         pendingReview: undefined,
+        cancellationReason: reason,
       };
       job.updatedAt = now;
       await saveJob(job);
@@ -138,6 +147,25 @@ export function createJobCancelTool(callerSessionKey?: string, subagentRun?: Sub
       });
       await saveMessages(jobId, messages);
 
+      let cancellationTurn: "queued" | "retry" | "skipped" = "skipped";
+      if (cancellationDeliver) {
+        try {
+          cancellationTurn = await queueJobCancellationTurn({
+            job,
+            reason,
+            deliver: cancellationDeliver,
+          });
+          if (cancellationTurn === "queued") {
+            job.updatedAt = new Date().toISOString();
+            await saveJob(job);
+          }
+        } catch {
+          // The durable orchestrator sweep retries any cancellation that was
+          // not accepted here. Cancelling the job itself must still succeed.
+          cancellationTurn = "retry";
+        }
+      }
+
       return json({
         status: "ok",
         cancelled: true,
@@ -146,6 +174,7 @@ export function createJobCancelTool(callerSessionKey?: string, subagentRun?: Sub
         tasksCancelled: cancelledTaskIds.length,
         workersCancelled: workers.length,
         killConfirmed: false,
+        cancellationTurn,
         stopMessages,
       });
     },
