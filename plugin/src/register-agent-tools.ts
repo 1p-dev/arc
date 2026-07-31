@@ -352,10 +352,12 @@ export function registerAgentTools(api: OpenClawPluginApi): void {
   api.registerTool((ctx: any) => createSandboxSearchGetFileTool(ctx.agentId));
 
   // --- Sandbox agent notebook (sandboxed agents only; writes to their own SUGGESTIONS.md) ---
-  api.registerTool((ctx: any) => createSuggestionRecordTool(ctx.agentId));
+  api.registerTool((ctx: any) =>
+    createSuggestionRecordTool(ctx.agentId, ctx.workspaceDir, ctx.config),
+  );
 
   // --- Sandbox agent editor (owner-only wrapper over group / skills / prompt / knowledge / shares) ---
-  api.registerTool((ctx: any) => createSandboxAgentEditTool(ctx.agentId));
+  api.registerTool((ctx: any) => createSandboxAgentEditTool(ctx.agentId, ctx.config));
 
   // --- Dynamic tool authoring (main-only; sandboxed agents never see these) ---
   {

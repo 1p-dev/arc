@@ -10,11 +10,7 @@
  */
 import * as fs from "fs/promises";
 import * as path from "path";
-import { workspaceDir } from "../openclaw-paths.js";
-
-function agentWorkspaceDir(agentId: string): string {
-  return workspaceDir(agentId);
-}
+import { resolveAgentWorkspaceDirSync } from "../agent-workspace.js";
 
 const VALID_KINDS = new Set(["observation", "request", "question"]);
 const TOPIC_RE = /^[a-z][a-z0-9_-]{1,63}$/;
@@ -27,7 +23,11 @@ function ok(payload: Record<string, unknown>) {
   return { content: [{ type: "text", text: JSON.stringify(payload) }] };
 }
 
-export function createSuggestionRecordTool(callerAgentId: string) {
+export function createSuggestionRecordTool(
+  callerAgentId: string,
+  callerWorkspaceDir?: string,
+  config?: unknown,
+) {
   return {
     name: "suggestion_record",
     label: "Record a suggestion for review",
@@ -70,7 +70,10 @@ export function createSuggestionRecordTool(callerAgentId: string) {
         return err("observation_too_long", "observation exceeds 2000 characters; split into multiple entries");
       }
 
-      const workspace = agentWorkspaceDir(callerAgentId);
+      const workspace = resolveAgentWorkspaceDirSync(callerAgentId, {
+        runtimeWorkspaceDir: callerWorkspaceDir,
+        config,
+      });
       const filePath = path.join(workspace, "SUGGESTIONS.md");
 
       const timestamp = new Date().toISOString().replace("T", " ").slice(0, 16);

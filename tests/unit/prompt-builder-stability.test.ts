@@ -25,8 +25,10 @@ const promptState = vi.hoisted(() => ({
 }));
 
 const promptMocks = vi.hoisted(() => ({
+  getPromptConfig: vi.fn(),
   hasDynamicSurface: vi.fn(),
   readDiskSafeguard: vi.fn(),
+  resolveAgentWorkspace: vi.fn(),
   resolveSkill: vi.fn(),
 }));
 
@@ -39,15 +41,7 @@ vi.mock("../../plugin/src/openclaw-paths.js", () => ({
 vi.mock("../../plugin/src/prompt-config.js", () => ({
   STANDARD_BOOTSTRAP_FILES: [],
   FORCE_DISABLED_FILES: [],
-  getPromptConfigCached: async () => ({
-    basePrompt: { mode: "custom" },
-    plugin: {
-      appendText: "",
-      jobContext: false,
-      prependText: "",
-      skillPreload: promptState.skillPreload,
-    },
-  }),
+  getPromptConfigCached: promptMocks.getPromptConfig,
   getEnabledCustomFiles: () => [],
   isBootstrapFileEnabled: () => false,
   shouldSuppressBasePrompt: () => false,
@@ -60,6 +54,11 @@ vi.mock("../../plugin/src/prompt-config.js", () => ({
 
 vi.mock("../../plugin/src/role-resolvers.js", () => ({
   resolveRoleHint: () => "general",
+}));
+
+vi.mock("../../plugin/src/agent-workspace.js", () => ({
+  resolveAgentWorkspaceDirSync: promptMocks.resolveAgentWorkspace,
+  resolveDefaultAgentId: (config: any) => config?.agents?.default ?? "main",
 }));
 
 vi.mock("../../plugin/src/skills-visibility.js", () => ({
@@ -234,6 +233,22 @@ beforeEach(() => {
     recoverySamples: 0,
     triggerMounts: [],
   });
+  promptMocks.getPromptConfig.mockReset().mockImplementation(async () => ({
+    basePrompt: { mode: "custom" },
+    plugin: {
+      appendText: "",
+      jobContext: false,
+      prependText: "",
+      skillPreload: promptState.skillPreload,
+    },
+  }));
+  promptMocks.resolveAgentWorkspace.mockReset().mockImplementation(
+    (agentId: string, options?: { runtimeWorkspaceDir?: unknown; config?: any }) =>
+      typeof options?.runtimeWorkspaceDir === "string"
+        ? options.runtimeWorkspaceDir
+        : options?.config?.agents?.list?.find((entry: any) => entry.id === agentId)?.workspace ??
+          `/workspaces/${agentId}`,
+  );
   promptMocks.hasDynamicSurface.mockReset().mockReturnValue(false);
   promptMocks.resolveSkill.mockReset().mockImplementation(async (name: string) => {
     if (name !== "heal-diskspace") return undefined;
@@ -241,6 +256,27 @@ beforeEach(() => {
       content: "# Heal Disk Space\n\nOPERATOR-GATED RECOVERY BODY",
       skillFile: "/skills/heal-diskspace/SKILL.md",
     };
+  });
+});
+
+describe("agent workspace selection", () => {
+  it("uses the runtime-resolved workspace when the hook context has no config", async () => {
+    const workspaceDir = "/custom/coordinator/workspace";
+
+    await installPromptHandler()(
+      { messages: [{ role: "user", content: "Hello" }] },
+      {
+        agentId: "coordinator",
+        sessionKey: "agent:coordinator:main",
+        workspaceDir,
+      },
+    );
+
+    expect(promptMocks.resolveAgentWorkspace).toHaveBeenCalledWith(
+      "coordinator",
+      expect.objectContaining({ runtimeWorkspaceDir: workspaceDir }),
+    );
+    expect(promptMocks.getPromptConfig).toHaveBeenCalledWith(workspaceDir, "general");
   });
 });
 

@@ -14,7 +14,11 @@ import { composeAgentsIntoConfig, mutateConfigFile, SKIP_WRITE } from "./config-
 import * as fs from "fs/promises";
 import { existsSync } from "fs";
 import * as path from "path";
-import { getConfigPath, getStateDir, statePath, workspaceDir } from "./openclaw-paths.js";
+import { getConfigPath, statePath, workspaceDir } from "./openclaw-paths.js";
+import {
+  resolveAgentWorkspaceDirSync,
+  resolveDefaultAgentId,
+} from "./agent-workspace.js";
 import { bootstrapAgentWorkspace, cleanPassthroughWorkspace, seedMainAgentWorkspace, type AgentRole } from "./agent-workspace-bootstrap.js";
 import {
   getDefaultConfig,
@@ -879,11 +883,10 @@ export async function ensureCoreAgents(
   // on a fresh install this seeds our templates before EasyClaw's first
   // session triggers its own bootstrap; on an existing install it's a no-op.
   //
-  // Read the workspace path from the config (the default agent marked with
-  // `default: true`, or the first agent in the list). Fall back to the
-  // legacy path if no config is available.
-  const mainAgent = config.agents?.list?.find((a: any) => a.default) ?? config.agents?.list?.[0];
-  const defaultWorkspace = mainAgent?.workspace ?? path.join(getStateDir(), "workspace");
+  // Match EasyClaw's default-agent selection, then honour that registration's
+  // custom or shared workspace path.
+  const mainId = resolveDefaultAgentId(config);
+  const defaultWorkspace = resolveAgentWorkspaceDirSync(mainId, { config });
   try {
     const seeded = await seedMainAgentWorkspace(defaultWorkspace);
     if (seeded.length > 0) {
@@ -895,7 +898,6 @@ export async function ensureCoreAgents(
 
   // Seed main agent voice config
   {
-    const mainId = mainAgent?.id ?? "main";
     const existing = getAgentVoiceConfig(mainId);
     if (!existing) {
       try {

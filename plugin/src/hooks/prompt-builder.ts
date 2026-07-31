@@ -4,7 +4,11 @@ import * as os from "os";
 import * as nodePath from "path";
 import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
 import type { DiskSafeguardStatus } from "openclaw/plugin-sdk/resource-monitor";
-import { getConfigPath, getStateDir, getWorkspacesDir } from "../openclaw-paths.js";
+import { getConfigPath, getStateDir } from "../openclaw-paths.js";
+import {
+  resolveAgentWorkspaceDirSync,
+  resolveDefaultAgentId,
+} from "../agent-workspace.js";
 
 import type { Run } from "../types.js";
 import {
@@ -102,15 +106,6 @@ function buildDiskSafeguardDirective(status: DiskSafeguardStatus): string {
   return [...DISK_SAFEGUARD_DIRECTIVE_LINES, entryReading].join("\n\n");
 }
 
-function resolveConfiguredDefaultAgentId(config: any): string {
-  const configured = config?.agents?.default;
-  if (typeof configured === "string" && configured.trim()) {
-    return configured.trim();
-  }
-  const marked = (config?.agents?.list ?? []).find((entry: any) => entry?.default === true);
-  return typeof marked?.id === "string" && marked.id.trim() ? marked.id.trim() : "main";
-}
-
 /**
  * Register the `before_prompt_build` hook on the EasyClaw plugin API.
  *
@@ -153,6 +148,7 @@ export function installPromptBuilderHook(api: OpenClawPluginApi): void {
   const buildPromptForTurn = async (_event: any, ctx: any) => {
     const agentId = ctx.agentId ?? "unknown";
     const sessionKey = typeof ctx.sessionKey === "string" ? ctx.sessionKey : "";
+    const runtimeConfig = ctx.config ?? api.config;
     const gatewayChannel = resolveGatewayChannelForPrompt({
       sessionKey,
       channelId: ctx.channelId,
@@ -181,10 +177,13 @@ export function installPromptBuilderHook(api: OpenClawPluginApi): void {
     // See planning/tiered-tools-visibility/README.md.
     if (event.phase === "tools") {
       try {
-        const agentEntry = (ctx.config?.agents?.list ?? []).find(
+        const agentEntry = (runtimeConfig?.agents?.list ?? []).find(
           (a: any) => a.id === agentId || (a.default && agentId === "main"),
         );
-        const workspaceDir = agentEntry?.workspace ?? nodePath.join(getWorkspacesDir(), agentId);
+        const workspaceDir = resolveAgentWorkspaceDirSync(agentId, {
+          runtimeWorkspaceDir: ctx.workspaceDir,
+          config: runtimeConfig,
+        });
         const promptConfig = await getPromptConfigCached(workspaceDir, resolveRoleHint(agentId));
 
         // Loaded tools live on SessionEntry.loadedTools (G1 patch
@@ -225,7 +224,7 @@ export function installPromptBuilderHook(api: OpenClawPluginApi): void {
             allow?: string[];
             deny?: string[];
           };
-          let globalAllow: string[] | undefined = ((ctx.config as any)?.tools?.sandbox?.tools ?? {})
+          let globalAllow: string[] | undefined = ((runtimeConfig as any)?.tools?.sandbox?.tools ?? {})
             .allow;
           if (!globalAllow && !sb.allow?.length) {
             try {
@@ -276,13 +275,16 @@ export function installPromptBuilderHook(api: OpenClawPluginApi): void {
     }
 
     // Resolve agent workspace for prompt config lookup
-    const agentEntry = (ctx.config?.agents?.list ?? []).find(
+    const agentEntry = (runtimeConfig?.agents?.list ?? []).find(
       (a: any) => a.id === agentId || (a.default && agentId === "main"),
     );
-    const configuredDefaultAgentId = resolveConfiguredDefaultAgentId(ctx.config);
+    const configuredDefaultAgentId = resolveDefaultAgentId(runtimeConfig);
     const isDefaultAgent =
       agentId === configuredDefaultAgentId || agentEntry?.id === configuredDefaultAgentId;
-    const workspaceDir = agentEntry?.workspace ?? nodePath.join(getWorkspacesDir(), agentId);
+    const workspaceDir = resolveAgentWorkspaceDirSync(agentId, {
+      runtimeWorkspaceDir: ctx.workspaceDir,
+      config: runtimeConfig,
+    });
 
     const sandboxed = isAgentSandboxed(agentId);
     const promptConfig = await getPromptConfigCached(workspaceDir, resolveRoleHint(agentId));
@@ -341,8 +343,7 @@ export function installPromptBuilderHook(api: OpenClawPluginApi): void {
       try {
         const mainWs =
           ((globalThis as any).__updateGateMainWorkspace as string | undefined) ??
-          agentEntry?.workspace ??
-          nodePath.join(getWorkspacesDir(), "main");
+          workspaceDir;
         const currentVersion =
           ((globalThis as any).__updateGateCurrentVersion as string | undefined) ??
           getBuildInfo().version;

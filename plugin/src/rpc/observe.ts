@@ -1,9 +1,13 @@
 import * as fs from "fs/promises";
-import * as os from "os";
 import * as nodePath from "path";
 import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
 
 import { CAPTURES_DIRNAME, CAPTURE_FILENAME, type CapturedLlmInput } from "../prompt-capture.js";
+import {
+  listConfiguredAgentWorkspaces,
+  resolveAgentWorkspaceDir,
+} from "../agent-workspace.js";
+import { getWorkspacesDir } from "../openclaw-paths.js";
 
 /**
  * observe.* — trace viewer surface over our existing prompt-capture data.
@@ -21,17 +25,11 @@ import { CAPTURES_DIRNAME, CAPTURE_FILENAME, type CapturedLlmInput } from "../pr
  *     for one specific session capture file. The fileHash is the 32-char
  *     SHA-256 prefix already used as the on-disk filename.
  *
- * The workspaces dir layout we scan:
- *   ~/.openclaw/workspaces/<agentId>/captures/<fileHash>.json    (per-session)
- *   ~/.openclaw/workspaces/<agentId>/.prompt-capture.json         (latest)
- *
- * If an agent's workspace lives elsewhere (per openclaw.json override)
- * this scan won't see it — but the vast majority of installations use
- * the default path. The UI uses this RPC purely for read-only browsing,
- * so a missed capture just means the operator opens that agent directly.
+ * Agent registrations provide the workspace paths. Shared workspaces are
+ * scanned once, and the session key attributes each capture to its agent.
+ * Directory enumeration remains only as a recovery fallback when the
+ * registration roster cannot be read.
  */
-
-const WORKSPACES_ROOT = nodePath.join(os.homedir(), ".openclaw", "workspaces");
 
 interface SessionSummary {
   agentId: string;
@@ -77,18 +75,34 @@ function summarise(
   };
 }
 
-async function listAgents(): Promise<string[]> {
+function capturedAgentId(data: CapturedLlmInput, fallbackAgentId: string): string {
+  const match = /^agent:([^:]+):/.exec(data.sessionKey ?? "");
+  return match?.[1] || fallbackAgentId;
+}
+
+async function listAgentWorkspaces(): Promise<Array<{ agentId: string; workspaceDir: string }>> {
+  const configured = await listConfiguredAgentWorkspaces();
+  if (configured.length > 0) return configured;
+
+  const workspacesRoot = getWorkspacesDir();
   try {
-    const entries = await fs.readdir(WORKSPACES_ROOT, { withFileTypes: true });
-    return entries.filter((e) => e.isDirectory()).map((e) => e.name);
+    const entries = await fs.readdir(workspacesRoot, { withFileTypes: true });
+    return entries
+      .filter((entry) => entry.isDirectory())
+      .map((entry) => ({
+        agentId: entry.name,
+        workspaceDir: nodePath.join(workspacesRoot, entry.name),
+      }));
   } catch {
     return [];
   }
 }
 
-async function scanAgentSessions(agentId: string): Promise<SessionSummary[]> {
+async function scanAgentSessions(
+  fallbackAgentId: string,
+  workspaceDir: string,
+): Promise<SessionSummary[]> {
   const summaries: SessionSummary[] = [];
-  const workspaceDir = nodePath.join(WORKSPACES_ROOT, agentId);
 
   // Per-session captures under <workspaceDir>/captures/
   const capturesDir = nodePath.join(workspaceDir, CAPTURES_DIRNAME);
@@ -99,7 +113,7 @@ async function scanAgentSessions(agentId: string): Promise<SessionSummary[]> {
       const fileHash = file.replace(/\.json$/, "");
       const data = await safeReadJson<CapturedLlmInput>(nodePath.join(capturesDir, file));
       if (!data || typeof data.capturedAt !== "number") continue;
-      summaries.push(summarise(agentId, fileHash, false, data));
+      summaries.push(summarise(capturedAgentId(data, fallbackAgentId), fileHash, false, data));
     }
   } catch {
     /* no captures dir for this agent — skip silently */
@@ -109,7 +123,9 @@ async function scanAgentSessions(agentId: string): Promise<SessionSummary[]> {
   const latestPath = nodePath.join(workspaceDir, CAPTURE_FILENAME);
   const latest = await safeReadJson<CapturedLlmInput>(latestPath);
   if (latest && typeof latest.capturedAt === "number") {
-    summaries.push(summarise(agentId, "__latest__", true, latest));
+    summaries.push(
+      summarise(capturedAgentId(latest, fallbackAgentId), "__latest__", true, latest),
+    );
   }
 
   return summaries;
@@ -124,19 +140,28 @@ export function registerObserveRpcs(api: OpenClawPluginApi): void {
         agentId?: string;
       };
 
-      const agents = filterAgent ? [filterAgent] : await listAgents();
-      const all: SessionSummary[] = [];
-      for (const agentId of agents) {
-        all.push(...(await scanAgentSessions(agentId)));
+      const workspaces = filterAgent
+        ? [{ agentId: filterAgent, workspaceDir: await resolveAgentWorkspaceDir(filterAgent) }]
+        : await listAgentWorkspaces();
+      const uniqueWorkspaces = new Map<string, { agentId: string; workspaceDir: string }>();
+      for (const workspace of workspaces) {
+        const key = nodePath.resolve(workspace.workspaceDir);
+        if (!uniqueWorkspaces.has(key)) uniqueWorkspaces.set(key, workspace);
       }
+      const all: SessionSummary[] = [];
+      for (const workspace of uniqueWorkspaces.values()) {
+        all.push(...(await scanAgentSessions(workspace.agentId, workspace.workspaceDir)));
+      }
+
+      const visible = filterAgent ? all.filter((summary) => summary.agentId === filterAgent) : all;
 
       // Newest first. Latest-per-agent rows usually duplicate one of the
       // per-session rows (same capturedAt); ordering is stable enough that
       // the UI can render both and let the operator pick the per-session.
-      all.sort((a, b) => b.capturedAt - a.capturedAt);
+      visible.sort((a, b) => b.capturedAt - a.capturedAt);
 
-      const total = all.length;
-      const page = all.slice(offset, offset + limit);
+      const total = visible.length;
+      const page = visible.slice(offset, offset + limit);
       respond(true, { sessions: page, total, limit, offset });
     } catch (err: any) {
       respond(false, { error: "observe_list_failed", message: err?.message ?? String(err) });
@@ -150,7 +175,7 @@ export function registerObserveRpcs(api: OpenClawPluginApi): void {
         respond(false, { error: "missing_params", message: "agentId and fileHash required" });
         return;
       }
-      const workspaceDir = nodePath.join(WORKSPACES_ROOT, agentId);
+      const workspaceDir = await resolveAgentWorkspaceDir(agentId);
       const path =
         fileHash === "__latest__"
           ? nodePath.join(workspaceDir, CAPTURE_FILENAME)

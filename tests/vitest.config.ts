@@ -16,10 +16,9 @@ export default defineConfig({
     poolOptions: {
       forks: { singleFork: true },
     },
-    // Alias for the openclaw plugin-sdk sub-packages so unit tests can
-    // import plugin code that uses `openclaw/plugin-sdk` and
-    // `openclaw/plugin-sdk/conversation-runtime` without a published
-    // npm dep. The actual JS lives in ../easyclaw/dist/plugin-sdk/
+    // Alias the openclaw plugin SDK and its selected sub-packages so unit
+    // tests can import plugin code without a published npm dependency. The
+    // actual JS lives in ../easyclaw/dist/plugin-sdk/
     // (the package is still named `openclaw`; the directory is easyclaw).
     // Tests that want to stub these out further (e.g. the v4
     // targetResolver tests) overlay this with vi.mock("openclaw/...").
@@ -27,6 +26,10 @@ export default defineConfig({
       {
         find: /^openclaw\/plugin-sdk\/conversation-runtime$/,
         replacement: resolve(__dirname, "../easyclaw/dist/plugin-sdk/conversation-runtime.js"),
+      },
+      {
+        find: /^openclaw\/plugin-sdk\/agent-runtime$/,
+        replacement: resolve(__dirname, "../easyclaw/dist/plugin-sdk/agent-runtime.js"),
       },
       {
         find: /^openclaw\/plugin-sdk\/curated-models$/,

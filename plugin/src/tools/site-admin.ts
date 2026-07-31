@@ -9,7 +9,6 @@
 
 import * as fs from "fs/promises";
 import * as path from "path";
-import * as os from "os";
 import { isDeepStrictEqual } from "node:util";
 import {
   beginUpdateWalkthrough,
@@ -27,6 +26,7 @@ import { diffConfig, summariseConfigDiff, type ConfigDiff } from "./config-diff.
 // at every read/write site, never cache the value -- setStateDir() may not have
 // run yet when this module is first imported.
 import { getConfigPath, getStateDir } from "../openclaw-paths.js";
+import { resolveDefaultAgentWorkspaceDirSync } from "../agent-workspace.js";
 import { acquireConfigLock, composeAgentsIntoConfig, stripAgentsListForDisk } from "../config-write.js";
 import { ENGRAM_AGENT_ID } from "../system-agent-policy.js";
 function configPath(): string { return getConfigPath(); }
@@ -730,10 +730,7 @@ export function createSiteAdminTool(sessionKey?: string) {
         }
 
         case "begin_update": {
-          const mainEntry = (config?.agents?.list ?? []).find((a: any) => a?.default);
-          const mainWs = (typeof mainEntry?.workspace === "string" && mainEntry.workspace.length > 0)
-            ? mainEntry.workspace
-            : path.join(os.homedir(), ".openclaw", "workspaces", "main");
+          const mainWs = resolveDefaultAgentWorkspaceDirSync(config);
           if (!sessionKey) {
             // No session identity on this call path (e.g. HTTP tools/invoke).
             // Degrade OPEN: never let missing lock context block a walkthrough.
@@ -788,10 +785,7 @@ export function createSiteAdminTool(sessionKey?: string) {
         }
 
         case "clear_update": {
-          const mainEntry = (config?.agents?.list ?? []).find((a: any) => a?.default);
-          const mainWs = (typeof mainEntry?.workspace === "string" && mainEntry.workspace.length > 0)
-            ? mainEntry.workspace
-            : path.join(os.homedir(), ".openclaw", "workspaces", "main");
+          const mainWs = resolveDefaultAgentWorkspaceDirSync(config);
           const currentVersion = getBuildInfo().version;
           const reason = typeof params.reason === "string" && params.reason.length > 0
             ? params.reason

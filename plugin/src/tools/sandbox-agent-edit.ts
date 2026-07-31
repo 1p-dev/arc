@@ -14,8 +14,8 @@
  */
 import * as fs from "fs/promises";
 import * as path from "path";
-import { workspaceDir } from "../openclaw-paths.js";
 import { ENGRAM_AGENT_ID } from "../system-agent-policy.js";
+import { resolveAgentWorkspaceDir } from "../agent-workspace.js";
 
 import { assertOwnerOrThrow } from "../agent-ownership.js";
 import { setAgentToolConfig, deleteAgentToolConfig } from "../agent-tool-config.js";
@@ -49,10 +49,6 @@ function err(code: string, message: string, extra: Record<string, unknown> = {})
   return { content: [{ type: "text", text: JSON.stringify({ error: code, message, ...extra }) }] };
 }
 
-function agentWorkspaceDir(agentId: string): string {
-  return workspaceDir(agentId);
-}
-
 function sanitiseKnowledgePath(relPath: string): string | null {
   // Must be inside KNOWLEDGE/ and must be a markdown file. No path traversal.
   if (!relPath || typeof relPath !== "string") return null;
@@ -63,7 +59,7 @@ function sanitiseKnowledgePath(relPath: string): string | null {
   return normalised;
 }
 
-export function createSandboxAgentEditTool(callerAgentId: string) {
+export function createSandboxAgentEditTool(callerAgentId: string, config?: unknown) {
   return {
     name: "sandbox_agent_edit",
     label: "Edit a sandboxed agent",
@@ -131,7 +127,7 @@ export function createSandboxAgentEditTool(callerAgentId: string) {
         return err("not_sandboxed", `agent '${agentId}' is not sandboxed; use the regular edit tools instead`);
       }
 
-      const workspace = agentWorkspaceDir(agentId);
+      const workspace = await resolveAgentWorkspaceDir(agentId, { config });
       const summary: Record<string, unknown> = { agentId };
 
       // 1. Tool config

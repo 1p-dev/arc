@@ -1,7 +1,8 @@
 import * as nodePath from "path";
 import * as fs from "node:fs/promises";
 import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
-import { getWorkspacesDir, workspaceStatePath } from "../openclaw-paths.js";
+import { workspaceStatePath } from "../openclaw-paths.js";
+import { resolveDefaultAgentWorkspaceDirSync } from "../agent-workspace.js";
 
 import { getBuildInfo } from "../build-info.js";
 import { ensureGatewayWarmup, getGatewayWarmupState } from "../gateway-warmup.js";
@@ -54,6 +55,8 @@ function isDevUpdatePreviewEnabled(): boolean {
  * persists the main-agent reminder before the operator returns to the site.
  */
 export function registerStatusRpcs(api: OpenClawPluginApi): void {
+  const defaultWorkspace = () => resolveDefaultAgentWorkspaceDirSync(api.config);
+
   // --- Onboarding status (cached -- instant response) ---
 
   api.registerGatewayMethod("onboarding.status", async ({ respond }: any) => {
@@ -64,7 +67,7 @@ export function registerStatusRpcs(api: OpenClawPluginApi): void {
     if (!g.__onboardingDone) {
       try {
         const fsSync = require("fs");
-        const wsDir = nodePath.join(getWorkspacesDir(), "main");
+        const wsDir = defaultWorkspace();
         const statePath = workspaceStatePath(wsDir);
         const raw = fsSync.readFileSync(statePath, "utf-8");
         if (raw.includes('"setupCompletedAt"')) g.__onboardingDone = true;
@@ -95,7 +98,7 @@ export function registerStatusRpcs(api: OpenClawPluginApi): void {
         return;
       }
       const mainWs = (globalThis as any).__updateGateMainWorkspace as string | undefined
-        ?? nodePath.join(getWorkspacesDir(), "main");
+        ?? defaultWorkspace();
       const currentVersion = (globalThis as any).__updateGateCurrentVersion as string | undefined
         ?? getBuildInfo().version;
       const status = await readUpdateStatus({ mainWorkspace: mainWs, currentVersion });
@@ -108,7 +111,7 @@ export function registerStatusRpcs(api: OpenClawPluginApi): void {
   api.registerGatewayMethod("update.clear", async ({ respond }: any) => {
     try {
       const mainWs = (globalThis as any).__updateGateMainWorkspace as string | undefined
-        ?? nodePath.join(getWorkspacesDir(), "main");
+        ?? defaultWorkspace();
       const currentVersion = (globalThis as any).__updateGateCurrentVersion as string | undefined
         ?? getBuildInfo().version;
       const reason = "operator-continued-to-site";
@@ -141,7 +144,7 @@ export function registerStatusRpcs(api: OpenClawPluginApi): void {
         return;
       }
       const mainWs = (globalThis as any).__updateGateMainWorkspace as string | undefined
-        ?? nodePath.join(getWorkspacesDir(), "main");
+        ?? defaultWorkspace();
       const currentVersion = (globalThis as any).__updateGateCurrentVersion as string | undefined
         ?? getBuildInfo().version;
       const result = await skipUpdateGate({ mainWorkspace: mainWs, currentVersion });
@@ -163,7 +166,7 @@ export function registerStatusRpcs(api: OpenClawPluginApi): void {
       }
 
       const mainWs = (globalThis as any).__updateGateMainWorkspace as string | undefined
-        ?? nodePath.join(getWorkspacesDir(), "main");
+        ?? defaultWorkspace();
       const workspace = nodePath.join(mainWs, ".openclaw", "dev-update-preview");
       if (params?.action === "clear") {
         delete (globalThis as any).__updateGateDevPreview;

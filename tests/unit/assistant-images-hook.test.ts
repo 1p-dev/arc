@@ -3,9 +3,17 @@ import * as os from "os";
 import * as path from "path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+const workspaceMocks = vi.hoisted(() => ({
+  resolve: vi.fn(),
+}));
+
 // The hook resolves the workspace id via SQLite; pin it to a constant instead.
 vi.mock("../../plugin/src/coordination-context.js", () => ({
   resolveWorkspaceIdForLocalPathSync: () => "ws-test",
+}));
+
+vi.mock("../../plugin/src/agent-workspace.js", () => ({
+  resolveAgentWorkspaceDirSync: workspaceMocks.resolve,
 }));
 
 import { installAssistantImagesHook } from "../../plugin/src/hooks/assistant-images.js";
@@ -56,6 +64,8 @@ beforeEach(() => {
   fs.mkdirSync(stagingDir, { recursive: true });
   fs.mkdirSync(destDir, { recursive: true });
 
+  workspaceMocks.resolve.mockReset().mockReturnValue(workspaceDir);
+
   handlers = {};
   warns = [];
   installAssistantImagesHook({
@@ -73,7 +83,6 @@ beforeEach(() => {
   ctx = {
     sessionKey: SESSION,
     agentId: "main",
-    config: { agents: { list: [{ id: "main", workspace: workspaceDir }] } },
   };
 });
 
@@ -93,6 +102,10 @@ describe("assistant-images before_message_write", () => {
     expect(text).toContain('"path":"media/generated/image-1---aaa.jpg"');
     expect(fs.existsSync(path.join(destDir, "image-1---aaa.jpg"))).toBe(true);
     expect(fs.existsSync(staged)).toBe(false); // moved, not copied
+    expect(workspaceMocks.resolve).toHaveBeenCalledWith(
+      "main",
+      expect.objectContaining({ runtimeWorkspaceDir: undefined }),
+    );
   });
 
   it("pending media survives an earlier stash's expiry window (stale-timer regression)", () => {

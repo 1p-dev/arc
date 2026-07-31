@@ -1,6 +1,5 @@
 import * as fs from "fs";
 import * as nodePath from "path";
-import * as os from "os";
 import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
 
 import {
@@ -22,6 +21,7 @@ import {
   resetFailureLoop,
 } from "../tool-not-found-tracker.js";
 import { classifyNotFound, type NotFoundCase } from "../agent-tool-allowlist.js";
+import { resolveAgentWorkspaceDirSync } from "../agent-workspace.js";
 
 /** Flatten a tool-result message body (+ runtime error) to scannable text for
  *  the failure-loop tracker. Covers string and content-array shapes. */
@@ -159,11 +159,10 @@ export function installAssistantImagesHook(api: OpenClawPluginApi): void {
     if (detected.length === 0) return;
 
     const agentId = ctx.agentId ?? "main";
-    const agentEntry = (ctx.config?.agents?.list ?? []).find(
-      (a: any) => a.id === agentId || (a.default && agentId === "main"),
-    );
-    const workspaceDir =
-      agentEntry?.workspace ?? nodePath.join(os.homedir(), ".openclaw", "workspaces", agentId);
+    const workspaceDir = resolveAgentWorkspaceDirSync(agentId, {
+      runtimeWorkspaceDir: ctx.workspaceDir,
+      config: ctx.config ?? api.config,
+    });
     const mediaDir = nodePath.join(workspaceDir, "media", "generated");
 
     try {
@@ -340,11 +339,10 @@ export function installAssistantImagesHook(api: OpenClawPluginApi): void {
     }
 
     const agentId = ctx.agentId ?? "main";
-    const agentEntry = ((ctx as any).config?.agents?.list ?? []).find(
-      (a: any) => a.id === agentId || (a.default && agentId === "main"),
-    );
-    const workspaceDir =
-      agentEntry?.workspace ?? nodePath.join(os.homedir(), ".openclaw", "workspaces", agentId);
+    const workspaceDir = resolveAgentWorkspaceDirSync(agentId, {
+      runtimeWorkspaceDir: (ctx as any).workspaceDir,
+      config: (ctx as any).config ?? api.config,
+    });
     const wsId = resolveWorkspaceIdForLocalPathSync(workspaceDir);
     if (!wsId) {
       api.logger.warn(`[image] No workspace id found for ${workspaceDir}`);
