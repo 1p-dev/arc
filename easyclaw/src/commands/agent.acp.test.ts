@@ -5,6 +5,7 @@ import { withTempHome as withTempHomeBase } from "../../test/helpers/temp-home.j
 import * as acpManagerModule from "../acp/control-plane/manager.js";
 import { AcpRuntimeError } from "../acp/runtime/errors.js";
 import * as embeddedModule from "../agents/pi-embedded.js";
+import * as guardModule from "../agents/session-tool-result-guard-wrapper.js";
 import type { OpenClawConfig } from "../config/config.js";
 import * as configModule from "../config/config.js";
 import { loadSessionStore } from "../config/sessions.js";
@@ -17,6 +18,7 @@ import { agentCommand } from "./agent.js";
 const loadConfigSpy = vi.spyOn(configModule, "loadConfig");
 const runEmbeddedPiAgentSpy = vi.spyOn(embeddedModule, "runEmbeddedPiAgent");
 const getAcpSessionManagerSpy = vi.spyOn(acpManagerModule, "getAcpSessionManager");
+const guardSessionManagerSpy = vi.spyOn(guardModule, "guardSessionManager");
 
 const runtime: RuntimeEnv = {
   log: vi.fn(),
@@ -286,6 +288,29 @@ describe("agentCommand ACP runtime routing", () => {
   it("persists ACP child session history to the transcript store", async () => {
     await withAcpSessionEnvInfo(async ({ storePath }) => {
       await runAcpTurnWithTextDeltas({ chunks: ["ACP_", "OK"] });
+      expectPersistedAcpTranscript({
+        storePath,
+        userContent: "ping",
+        assistantText: "ACP_OK",
+      });
+    });
+  });
+
+  it("persists non-teammate ACP turns through the hook-firing guard", async () => {
+    // The guard wrapper is what fires before_message_write, which feeds the
+    // chat catalog (messageCount behind the agent-slider count badges).
+    // A raw SessionManager write would leave ACP children at count 0 --
+    // the live "ACP rows have no counts" defect.
+    await withAcpSessionEnvInfo(async ({ storePath }) => {
+      guardSessionManagerSpy.mockClear();
+      await runAcpTurnWithTextDeltas({ chunks: ["ACP_", "OK"] });
+      const guardCall = guardSessionManagerSpy.mock.calls.find(
+        ([, opts]) => opts?.sessionKey === "agent:codex:acp:test",
+      );
+      expect(guardCall).toBeDefined();
+      expect(guardCall?.[1]).toMatchObject({ agentId: "codex" });
+      expect(guardCall?.[1]?.teamChat).toBeUndefined();
+      // The guarded manager must still write the exact same messages.
       expectPersistedAcpTranscript({
         storePath,
         userContent: "ping",

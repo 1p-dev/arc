@@ -318,15 +318,21 @@ async function persistExternalTurnTranscript(params: {
     .then(() => true)
     .catch(() => false);
   const rawSessionManager = SessionManager.open(sessionFile);
-  const sessionManager = params.teamChat
-    ? guardSessionManager(rawSessionManager, {
-        agentId: params.sessionAgentId,
-        sessionKey: params.sessionKey,
-        clientMessageId: params.clientMessageId,
-        inputProvenance: params.inputProvenance,
-        teamChat: params.teamChat,
-      })
-    : rawSessionManager;
+  // Always guard, not only for team-chat turns: the guard wrapper fires the
+  // before_message_write plugin hook, which is what feeds the chat catalog
+  // (session_index messageCount/lastText -- the agent-slider count badges and
+  // the sidebar's messageCount >= 1 visibility floor). The raw manager writes
+  // the transcript but leaves the catalog at 0, which is why ACP children
+  // spawned or typed into outside team chat showed no counts. Without
+  // teamChat every team-chat transform in the wrapper degrades to a
+  // pass-through, so non-teammate turns persist the same messages as before.
+  const sessionManager = guardSessionManager(rawSessionManager, {
+    agentId: params.sessionAgentId,
+    sessionKey: params.sessionKey,
+    clientMessageId: params.clientMessageId,
+    inputProvenance: params.inputProvenance,
+    teamChat: params.teamChat,
+  });
   await prepareSessionManagerForRun({
     sessionManager,
     sessionFile,
