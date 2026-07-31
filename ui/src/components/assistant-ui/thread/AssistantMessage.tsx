@@ -451,8 +451,8 @@ export const AssistantMessage = memo(function AssistantMessage() {
                     provider={msgProvider}
                     usage={msgUsage}
                     usageAccounting={msgUsageAccounting}
-                    afterModel={<MessageOverflowMenu />}
                   />
+                  <MessageOverflowMenu />
                 </span>
               </>
             )}

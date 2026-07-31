@@ -53,24 +53,6 @@ describe("AssistantMessageFooterMetadata", () => {
     expect(screen.queryByText("22.0k tokens")).not.toBeInTheDocument();
   });
 
-  it("places an assistant action immediately after the model and before usage", () => {
-    render(
-      <AssistantMessageFooterMetadata
-        provider="anthropic"
-        model="claude-opus-4-8"
-        usage={usage}
-        usageAccounting={usageAccounting}
-        afterModel={<button type="button">Message actions</button>}
-      />,
-    );
-
-    const model = screen.getByLabelText(/model details: claude opus 4\.8/i);
-    const actions = screen.getByRole("button", { name: "Message actions" });
-    const usageLabel = screen.getByLabelText(/token usage:/i);
-    expect(model.compareDocumentPosition(actions) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(actions.compareDocumentPosition(usageLabel) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  });
-
   it("opens full provider and model identity from the model text", async () => {
     render(
       <AssistantMessageFooterMetadata

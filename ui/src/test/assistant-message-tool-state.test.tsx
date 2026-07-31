@@ -100,7 +100,7 @@ vi.mock("@/components/assistant-ui/thread/disclosure", () => ({
 vi.mock("@/components/assistant-ui/thread/message-parts", () => ({
   MessageCopyButton: ({ text, className }: { text: string; className?: string }) =>
     text ? <button type="button" aria-label="Copy message" className={className} /> : null,
-  MessageOverflowMenu: () => null,
+  MessageOverflowMenu: () => <button type="button">Message actions</button>,
   MessageTime: () => null,
   UserFilePart: () => null,
   UserImagePart: () => null,
@@ -235,6 +235,38 @@ describe("assistant tool activity hand-off", () => {
       "bg-transparent",
       "shadow-none",
     );
+  });
+
+  it("places message actions after cache and usage metadata", () => {
+    testState.message = {
+      content: [{ type: "text", text: "A measured reply." }],
+      createdAt: new Date("2026-08-01T12:00:00Z"),
+      isLast: false,
+      status: { type: "complete" },
+      metadata: {
+        custom: {
+          agentId: "main",
+          model: "anthropic/claude-opus-4-8",
+          provider: "anthropic",
+          usage: { input: 100, output: 50, cacheRead: 900 },
+          usageAccounting: {
+            version: 1,
+            epoch: 0,
+            sinceCompaction: { input: 100, output: 50, cacheRead: 900 },
+          },
+        },
+      },
+    };
+
+    render(
+      <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+        <AssistantMessage />
+      </MemoryRouter>,
+    );
+
+    const usage = screen.getByLabelText(/token usage:/i);
+    const actions = screen.getByRole("button", { name: "Message actions" });
+    expect(usage.compareDocumentPosition(actions) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it("unmounts an older todo card when a newer todo call becomes visible", () => {
