@@ -359,7 +359,7 @@ function startSemanticLintTask(input: {
   flow: ParsedFlow;
   pass1Results: LintResult[];
   record: FlowdownSemanticLintRecord;
-}): void {
+}): { taskId: string; hiddenSessionKey: string } {
   const prompt = buildPass2SystemPrompt(input.pass1Results).systemPrompt;
   const prepare = (record: FlowdownSemanticLintRecord) => ({
     text: [
@@ -374,7 +374,7 @@ function startSemanticLintTask(input: {
       reviewHash: record.reviewHash,
     },
   });
-  input.runtime.preparedAgentTask.start({
+  return input.runtime.preparedAgentTask.start({
     taskId: input.record.id,
     targetSessionKey: input.targetSessionKey,
     sourceTool: "flowdown_lint",
@@ -440,7 +440,9 @@ export function createFlowdownLintTool(
       "Validate a Flowdown FLOW.md and sibling REVIEW.md. Pass 1 returns immediately. " +
       "When structural checks have no errors, semantic Pass 2 starts in a hidden tool-less " +
       "passthrough session and its source-bound result is injected back into this chat. " +
-      "PENDING, INCOMPLETE or skipped semantic lint is not a pass and cannot authorise compilation.",
+      "A PENDING result includes the live hidden session key for optional progress inspection. " +
+      "PENDING, INCOMPLETE or skipped semantic lint is not a pass and cannot authorise compilation. " +
+      "If the gateway restarts while Pass 2 is pending, resume by calling flowdown_lint again for the same path; start the lint again from scratch.",
     parameters: FlowdownLintInput,
     async execute(_id: string, params: Record<string, unknown>, ctx?: any) {
       const rawPath = params.path as string;
@@ -554,7 +556,7 @@ export function createFlowdownLintTool(
           flowPath: filePath,
           workspaceId,
         });
-        startSemanticLintTask({
+        const started = startSemanticLintTask({
           runtime,
           targetSessionKey: sessionKey,
           filename: result.filename,
@@ -567,12 +569,15 @@ export function createFlowdownLintTool(
           pass2: { results: [], skipped: false, status: "pending" },
           semanticLint: {
             id: record.id,
+            hiddenSessionKey: started.hiddenSessionKey,
             status: "pending",
             sourceHash: record.sourceHash,
             reviewHash: record.reviewHash,
           },
           result: "PENDING",
-          message: "Structural lint completed. Semantic lint is running in a hidden tool-less passthrough session; its result will return to this chat.",
+          message:
+            "Structural lint completed. Semantic lint is running in a hidden tool-less passthrough session; its result will return to this chat. " +
+            "The live progress session is identified by semanticLint.hiddenSessionKey. If the gateway restarts before that result arrives, resume by calling flowdown_lint again for this same path; start the lint again from scratch.",
         };
       });
 

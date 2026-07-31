@@ -8,6 +8,7 @@ import { requireActiveNativeEngramTarget } from "../../engram/active-target.js";
 import { getEngramCoordinator } from "../../engram/coordinator.js";
 import { createPluginRuntime } from "../../plugins/runtime/index.js";
 import type { PluginRuntime } from "../../plugins/runtime/types.js";
+import { preparedAgentTaskSessionKey } from "../prepared-agent-task.js";
 import type { SandboxFsBridge } from "../sandbox/fs-bridge.js";
 import type { AnyAgentTool } from "./common.js";
 import { jsonResult } from "./common.js";
@@ -579,6 +580,15 @@ function normalizeSummary(text: string, chunk: number): string {
     : `${value.slice(0, MAX_SUMMARY_CHARS).trimEnd()}\n\n[Summary truncated by summarise_file.]`;
 }
 
+function preparedSummaryTask(jobId: string, chunk: number) {
+  const taskId = `${jobId}-${chunk}`;
+  return {
+    chunk,
+    taskId,
+    hiddenSessionKey: preparedAgentTaskSessionKey({ taskId, agentId: "passthrough" }),
+  };
+}
+
 async function runSummaryJob(params: {
   runtime: SummariseRuntime;
   source: PreparedSource;
@@ -592,10 +602,11 @@ async function runSummaryJob(params: {
   try {
     for (const chunk of params.selected) {
       try {
+        const preparedTask = preparedSummaryTask(params.jobId, chunk);
         const idempotencyKey = `summarise-file:${params.jobId}:chunk:${chunk}`;
         const admission = await params.source.createAdmission?.(`${idempotencyKey}:result`);
         await params.runtime.preparedAgentTask.run({
-          taskId: `${params.jobId}-${chunk}`,
+          taskId: preparedTask.taskId,
           targetSessionKey: params.targetSessionKey,
           sourceTool: "summarise_file",
           idempotencyKey,
@@ -662,7 +673,7 @@ export function createSummariseFileTool(
     name: "summarise_file",
     label: "Summarise large file",
     description:
-      "Inspect and summarise a large LLM-readable file without loading raw chunks into this chat. Call with path only to get the chunk count, then call again with limit (1-5). Supports text, source files, DOCX, XLSX, PPTX, PDF, EPUB and MSG. Rejects images, executables, archives and unreadable binary files. Results arrive later as # SUMMARY OF CHUNK N messages. Set lazy=true for representative partial coverage.",
+      "Inspect and summarise a large LLM-readable file without loading raw chunks into this chat. Call with path only to get the chunk count, then call again with limit (1-5). Supports text, source files, DOCX, XLSX, PPTX, PDF, EPUB and MSG. Rejects images, executables, archives and unreadable binary files. Results arrive later as # SUMMARY OF CHUNK N messages. Set lazy=true for representative partial coverage. The accepted result includes live hidden session keys for optional progress inspection. If the gateway restarts before every requested result arrives, resume by calling summarise_file again and start the summary again from scratch.",
     parameters: SummariseFileSchema,
     async execute(_id: string, rawParams: unknown) {
       const params = rawParams as Record<string, unknown>;
@@ -722,10 +733,11 @@ export function createSummariseFileTool(
         format: source.format,
         totalChunks: chunks,
         selectedChunks: selected,
+        preparedTasks: selected.map((chunk) => preparedSummaryTask(jobId, chunk)),
         coverage: lazy ? "representative_partial" : "sequential",
         nextChunk: !lazy && last < chunks ? last + 1 : null,
         message:
-          "Summary work has started in a hidden tool-less passthrough session. Each structured chunk summary will be injected into this chat when ready; you may continue working or wait here.",
+          "Summary work has started in hidden tool-less passthrough sessions. Each structured chunk summary will be injected into this chat when ready; preparedTasks contains the live progress session keys. You may continue working or wait here. If the gateway restarts before every requested result arrives, resume by calling summarise_file again and start the summary again from scratch.",
       });
     },
   };

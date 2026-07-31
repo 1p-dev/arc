@@ -91,7 +91,10 @@ describe("Flowdown semantic lint", () => {
   });
 
   it("returns pending, delegates through the prepared task service, and stores a source-bound failure", async () => {
-    const start = vi.fn((params: { taskId?: string }) => ({ taskId: params.taskId! }));
+    const start = vi.fn((params: { taskId?: string }) => ({
+      taskId: params.taskId!,
+      hiddenSessionKey: `agent:passthrough:prepared-task:${params.taskId!}`,
+    }));
     const tool = createFlowdownLintTool(
       workspace,
       "main",
@@ -105,7 +108,12 @@ describe("Flowdown semantic lint", () => {
 
     expect(report).toMatchObject({
       result: "PENDING",
-      semanticLint: { status: "pending", id: expect.any(String) },
+      semanticLint: {
+        status: "pending",
+        id: expect.any(String),
+        hiddenSessionKey: expect.stringMatching(/^agent:passthrough:prepared-task:/),
+      },
+      message: expect.stringContaining("start the lint again from scratch"),
     });
     expect(start).toHaveBeenCalledOnce();
     const prepared = start.mock.calls[0]![0] as any;
@@ -171,7 +179,10 @@ describe("Flowdown semantic lint", () => {
   });
 
   it("classifies linter configuration errors as an incomplete process, not a flow failure", async () => {
-    const start = vi.fn((params: { taskId?: string }) => ({ taskId: params.taskId! }));
+    const start = vi.fn((params: { taskId?: string }) => ({
+      taskId: params.taskId!,
+      hiddenSessionKey: `agent:passthrough:prepared-task:${params.taskId!}`,
+    }));
     const tool = createFlowdownLintTool(
       workspace,
       "main",
@@ -201,7 +212,10 @@ describe("Flowdown semantic lint", () => {
   });
 
   it("passes complete healthy lint output without requiring a Z1 verdict", async () => {
-    const start = vi.fn((params: { taskId?: string }) => ({ taskId: params.taskId! }));
+    const start = vi.fn((params: { taskId?: string }) => ({
+      taskId: params.taskId!,
+      hiddenSessionKey: `agent:passthrough:prepared-task:${params.taskId!}`,
+    }));
     const tool = createFlowdownLintTool(
       workspace,
       "main",

@@ -233,7 +233,10 @@ export type PreparedAgentTaskRunResult = {
 
 export type PluginRuntimePreparedAgentTask = {
   run: (params: PreparedAgentTaskParams) => Promise<PreparedAgentTaskRunResult>;
-  start: (params: PreparedAgentTaskParams) => { taskId: string };
+  start: (params: PreparedAgentTaskParams) => Pick<
+    PreparedAgentTaskRunResult,
+    "taskId" | "hiddenSessionKey"
+  >;
 };
 
 export type PluginRuntimeEngram = {

@@ -156,6 +156,17 @@ describe("task_complete output validation (flaw 2.3)", () => {
     expect(await findMissingDeclaredOutputs(localJob(wsDir), result)).toEqual([]);
   });
 
+  it("does not treat a JSON closing quote as part of the workspace path", async () => {
+    const wsDir = nodePath.join(tmpDir, "ws");
+    nodeFs.mkdirSync(nodePath.join(wsDir, "jobs/2026/Jun/demo"), { recursive: true });
+    nodeFs.writeFileSync(nodePath.join(wsDir, "jobs/2026/Jun/demo/plan.md"), "x");
+
+    const result = JSON.stringify({
+      plan: "workspace://WS1/jobs/2026/Jun/demo/plan.md",
+    });
+    expect(await findMissingDeclaredOutputs(localJob(wsDir), result)).toEqual([]);
+  });
+
   it("flags a declared link that does not resolve (the phantom-dir write)", async () => {
     const wsDir = nodePath.join(tmpDir, "ws");
     nodeFs.mkdirSync(wsDir, { recursive: true });

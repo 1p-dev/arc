@@ -34,12 +34,15 @@ export async function findMissingDeclaredOutputs(job: Job | null, result: string
   if (!ws || ws.provider !== "local" || !ws.uri || !ws.workspaceId) return [];
   const missing: string[] = [];
   const seen = new Set<string>();
-  const re = /workspace:\/\/([^/\s)]+)\/([^\s)\]]+)/g;
+  // Stop at prose and serialization delimiters. In particular, a
+  // JSON-encoded result places a closing quote immediately after the URL; that
+  // quote is not part of the workspace path and must never reach fs.stat.
+  const re = /workspace:\/\/([^/\s)\]>"'`]+)\/([^\s)\]>"'`]+)/g;
   let m: RegExpExecArray | null;
   while ((m = re.exec(result)) !== null) {
     const wsId = m[1];
     if (wsId !== ws.workspaceId) continue; // only the job's own workspace
-    const rel = m[2].replace(/[).,;]+$/, "");
+    const rel = m[2].replace(/[.,;]+$/, "");
     if (!rel || seen.has(rel)) continue;
     seen.add(rel);
     try {

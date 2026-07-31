@@ -52,13 +52,15 @@ A `block` result stops the compile. A result that is ready for build but still n
 Before creating a job, finish the full `flow-build-chat` arc:
 
 1. every declared dependency, setup action and business choice is resolved;
-2. the final `FLOW.md` and `REVIEW.md` have a completed source-bound semantic `PASS` from `flowdown_lint`; if the first response is `PENDING`, wait for its automatic chat callback without polling or scheduling a timer;
+2. the final `FLOW.md` and `REVIEW.md` have a completed source-bound semantic `PASS` from `flowdown_lint`; if the first response is `PENDING`, wait for its automatic chat callback without polling or scheduling a timer; if a gateway-restart system message arrives first, resume by calling `flowdown_lint` again for the same path and start the lint again from scratch;
 3. readiness has no build blocker;
 4. the operator has seen the plain-language summary and confirmed the flow in the UI;
 5. `REVIEW.md` ends with the exact `## Operator pre-flight` block from `flow-build-chat`, bound to both this source hash and the preceding review content with no unresolved operator inputs.
 6. Call `flowdown_check_capabilities` once more with the exact `readiness` record and `ingress` contract used above. Require `semanticLintForJobDispatch.ready: true` and `readyForJobDispatch: true`, then retain its complete `operatorPreflight`, `dispatchPermit` and `references` objects plus the readiness record for `job_create`.
 
 This is a hard dispatch gate. Do not create a compile job while a foreseeable operator question remains. The job system's `job_request_input` is a last resort for a genuinely new decision discovered during implementation, not a substitute for build-chat pre-flight.
+
+Finish all ordinary `REVIEW.md` prose before semantic lint, then write only the excluded `## Operator pre-flight` seal block after the lint passes. Do not add findings, explanations or corrections elsewhere in `REVIEW.md` after linting. Any such change creates a new review hash: re-lint that final content, then write the seal.
 
 The normal path uses one inventory call and one final permit call. If operator answers changed `REVIEW.md` after the inventory call, one intermediate capability call is required to obtain the new exact `sourceHash` and `reviewHash` before writing the seal; this is not a repeated confidence check. Do not call again when the files and ingress inputs are unchanged. Run readiness again only after an account, admission rule, registration or ingress contract changes.
 
@@ -167,7 +169,7 @@ After activation, offer the operator testing phase. Run real cases, verify decis
 
 ## Diagnostic language
 
-When a channel or trigger receives no event, check the readiness report and its bounded gateway evidence first. Until evidence identifies the precise mechanism, say it *might* be a platform issue. Once known, name that mechanism; never state the generic platform-issue label as fact.
+Never use “platform issue” as a confident category or heading. For an unexplained failure, check the relevant bounded gateway evidence first and say it *might* be a platform issue only while the mechanism remains unknown. Once evidence identifies the mechanism, name it directly and omit the generic label. Report build observations under a neutral heading such as “Findings from this build”.
 
 ## Constraints
 

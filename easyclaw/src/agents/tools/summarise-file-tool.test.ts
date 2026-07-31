@@ -99,7 +99,20 @@ describe("summarise_file", () => {
       status: "accepted",
       totalChunks: 3,
       selectedChunks: [1, 2],
+      preparedTasks: [
+        {
+          chunk: 1,
+          taskId: "fixed-1",
+          hiddenSessionKey: "agent:passthrough:prepared-task:fixed-1",
+        },
+        {
+          chunk: 2,
+          taskId: "fixed-2",
+          hiddenSessionKey: "agent:passthrough:prepared-task:fixed-2",
+        },
+      ],
       nextChunk: 3,
+      message: expect.stringContaining("start the summary again from scratch"),
     });
     await vi.waitFor(() => expect(run).toHaveBeenCalledTimes(2));
     expect(run).toHaveBeenCalledTimes(2);

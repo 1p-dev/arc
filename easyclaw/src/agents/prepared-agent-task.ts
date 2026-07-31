@@ -11,6 +11,14 @@ import type { InputSystemEntry } from "../sessions/system-entry.js";
 export const PREPARED_AGENT_TASK_MAX_INPUT_BYTES = 256_000;
 const WAIT_SLICE_MS = 30_000;
 
+export function preparedAgentTaskSessionKey(input: {
+  taskId: string;
+  agentId?: string;
+}): string {
+  const agentId = input.agentId?.trim() || "passthrough";
+  return `agent:${agentId}:prepared-task:${input.taskId.trim()}`;
+}
+
 type PreparedAgentTaskDependencies = {
   subagent: Pick<
     import("../plugins/runtime/types.js").PluginRuntime["subagent"],
@@ -193,7 +201,7 @@ export function createPreparedAgentTaskRuntime(
   const run = async (params: PreparedAgentTaskParams): Promise<PreparedAgentTaskRunResult> => {
     const taskId = params.taskId?.trim() || randomId();
     const agentId = params.agentId?.trim() || "passthrough";
-    const hiddenSessionKey = `agent:${agentId}:prepared-task:${taskId}`;
+    const hiddenSessionKey = preparedAgentTaskSessionKey({ taskId, agentId });
     let status: "complete" | "failed" = "complete";
     let prepared: PreparedAgentTaskPreparedResult;
     try {
@@ -237,10 +245,11 @@ export function createPreparedAgentTaskRuntime(
     run,
     start(params) {
       const taskId = params.taskId?.trim() || randomId();
+      const hiddenSessionKey = preparedAgentTaskSessionKey({ taskId, agentId: params.agentId });
       const job = run({ ...params, taskId }).finally(() => jobs.delete(taskId));
       jobs.set(taskId, job);
       void job.catch(() => {});
-      return { taskId };
+      return { taskId, hiddenSessionKey };
     },
   };
 }

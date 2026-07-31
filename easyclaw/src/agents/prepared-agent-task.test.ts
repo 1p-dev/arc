@@ -113,6 +113,25 @@ describe("prepared agent tasks", () => {
     });
   });
 
+  it("returns the hidden session key immediately for progress inspection", async () => {
+    const deps = dependencies();
+    const runtime = createPreparedAgentTaskRuntime(deps);
+
+    const started = runtime.start({
+      taskId: "task-progress",
+      targetSessionKey: "agent:main:chat",
+      sourceTool: "semantic_lint",
+      idempotencyKey: "prepared:task-progress",
+      prompt: "Review.",
+    });
+
+    expect(started).toEqual({
+      taskId: "task-progress",
+      hiddenSessionKey: "agent:passthrough:prepared-task:task-progress",
+    });
+    await vi.waitFor(() => expect(deps.mocks.subagent.deleteSession).toHaveBeenCalledOnce());
+  });
+
   it("retries only when an agent.wait slice expires without a terminal result", async () => {
     const deps = dependencies();
     deps.mocks.subagent.waitForRun
