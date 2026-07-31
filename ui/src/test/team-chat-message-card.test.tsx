@@ -35,8 +35,8 @@ vi.mock("@/components/assistant-ui/AgentRuntimeProvider", () => ({
 }));
 
 vi.mock("@/components/assistant-ui/thread/message-parts", () => ({
-  MessageCopyButton: ({ text }: { text: string }) => (
-    <button type="button" data-copy-text={text}>Copy</button>
+  MessageCopyButton: ({ text, className }: { text: string; className?: string }) => (
+    <button type="button" data-copy-text={text} className={className}>Copy</button>
   ),
   MessageOverflowMenu: () => <button type="button">More</button>,
   MessageTime: () => <span>Now</span>,
@@ -144,10 +144,13 @@ describe("TeamChatMessageCard", () => {
     expect(desktopSourceAvatar.closest("button")?.nextElementSibling).toContainElement(messageBody);
     expect(mobileSourceAvatar.closest("button")?.parentElement?.parentElement).toContainElement(messageBody);
     expect(messageBody.parentElement).toHaveClass("bg-muted/60");
-    expect(screen.getByRole("button", { name: "Copy" })).toHaveAttribute(
+    const copyButton = screen.getByRole("button", { name: "Copy" });
+    expect(copyButton).toHaveAttribute(
       "data-copy-text",
       "Hi Eira — Yuna here.",
     );
+    expect(copyButton).toHaveClass("absolute", "right-2", "top-2");
+    expect(copyButton.parentElement).toBe(messageBody.parentElement);
     expect(screen.getAllByRole("img")).toHaveLength(2);
   });
 });

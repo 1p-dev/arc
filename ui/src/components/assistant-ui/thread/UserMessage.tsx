@@ -417,9 +417,13 @@ export const UserMessage = memo(function UserMessage() {
           {operatorName}
         </div>
         <div className="relative text-foreground text-base max-w-full">
+          <MessageCopyButton
+            text={textContent}
+            className="absolute right-2 top-2 z-10"
+          />
           {replyToMessage ? <ReplyIndicator /> : null}
           {hasText && (
-            <div className="bg-[hsl(var(--brand-icon)/0.08)] text-foreground rounded-t-2xl px-3.5 py-2 leading-relaxed border border-b-0 border-[hsl(var(--brand-icon)/0.12)]">
+            <div className="bg-[hsl(var(--brand-icon)/0.08)] text-foreground rounded-t-2xl pl-3.5 pr-10 py-2 leading-relaxed border border-b-0 border-[hsl(var(--brand-icon)/0.12)]">
               <OperatorText text={textContent} />
             </div>
           )}
@@ -474,7 +478,6 @@ export const UserMessage = memo(function UserMessage() {
           <span className="text-xs text-muted-foreground">
             <MessageTime date={message.createdAt} />
           </span>
-          <MessageCopyButton text={textContent} />
           <MessageEditButton text={textContent} />
           <MessageReplayButton text={textContent} />
           <MessageOverflowMenu />
@@ -494,9 +497,13 @@ export const UserMessage = memo(function UserMessage() {
           {operatorName}
         </div>
         <div className="relative text-foreground text-base max-w-full">
+          <MessageCopyButton
+            text={textContent}
+            className="absolute right-2 top-2 z-10"
+          />
           {replyToMessage ? <ReplyIndicator /> : null}
           {hasText && (
-            <div className="bg-[hsl(var(--brand-icon)/0.08)] text-foreground rounded-t-2xl px-3.5 py-2 leading-relaxed border border-b-0 border-[hsl(var(--brand-icon)/0.12)]">
+            <div className="bg-[hsl(var(--brand-icon)/0.08)] text-foreground rounded-t-2xl pl-3.5 pr-10 py-2 leading-relaxed border border-b-0 border-[hsl(var(--brand-icon)/0.12)]">
               <OperatorText text={textContent} />
             </div>
           )}
@@ -527,7 +534,6 @@ export const UserMessage = memo(function UserMessage() {
           <span className="text-xs text-muted-foreground">
             <MessageTime date={message.createdAt} />
           </span>
-          <MessageCopyButton text={textContent} />
           <MessageEditButton text={textContent} />
           <MessageReplayButton text={textContent} />
           <MessageOverflowMenu />
@@ -555,8 +561,12 @@ export const UserMessage = memo(function UserMessage() {
         </div>
       )}
       <div
-        className="relative mt-2 bg-card text-foreground rounded-lg px-3.5 py-2 text-base leading-relaxed max-w-[95vw] sm:max-w-[80%] shadow-[0_1px_2px_0_hsl(var(--gray-900)/0.04)] border border-border"
+        className="relative mt-2 bg-card text-foreground rounded-lg pl-3.5 pr-10 py-2 text-base leading-relaxed max-w-[95vw] sm:max-w-[80%] shadow-[0_1px_2px_0_hsl(var(--gray-900)/0.04)] border border-border"
       >
+        <MessageCopyButton
+          text={textContent}
+          className="absolute right-2 top-2 z-10"
+        />
         {replyToMessage ? <ReplyIndicator /> : null}
         <VoiceTranscriptionReveal pending={voiceTranscriptionPending}>
           {interruptedAt ? (
@@ -577,7 +587,6 @@ export const UserMessage = memo(function UserMessage() {
         <span className="text-xs text-muted-foreground">
           <MessageTime date={message.createdAt} />
         </span>
-        <MessageCopyButton text={textContent} />
         <MessageOverflowMenu />
       </span>
     </MessagePrimitive.Root>

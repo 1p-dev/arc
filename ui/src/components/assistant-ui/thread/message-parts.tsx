@@ -32,7 +32,7 @@ export const MessageTime = ({ date }: { date: Date }) => {
 };
 
 /** Small copy button for message text. */
-export const MessageCopyButton = ({ text }: { text: string }) => {
+export const MessageCopyButton = ({ text, className }: { text: string; className?: string }) => {
   const [copied, setCopied] = useState(false);
   const copyText = useMemo(() => toCopyableMessageText(text), [text]);
   if (!copyText) return null;
@@ -45,7 +45,10 @@ export const MessageCopyButton = ({ text }: { text: string }) => {
         setTimeout(() => setCopied(false), 1500);
       }}
       title="Copy message"
-      className="inline-flex items-center p-1 rounded text-muted-foreground/50 hover:text-foreground transition-colors fade-in-soft"
+      className={cn(
+        "inline-flex items-center p-1 rounded text-muted-foreground/50 hover:text-foreground transition-colors fade-in-soft",
+        className,
+      )}
     >
       {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
     </button>

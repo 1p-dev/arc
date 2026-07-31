@@ -339,6 +339,7 @@ Mobile-width message.`,
     expect(desktopAvatar).toHaveClass("hidden", "md:block");
     expect(mobileAvatar.parentElement).toHaveClass("md:hidden");
     expect(screen.getByText("Mobile-width message.")).toBeInTheDocument();
+    expect(screen.getByTitle("Copy message")).toHaveClass("absolute", "right-2", "top-2");
   });
 
   it("shows a reply icon on a replied user bubble", () => {

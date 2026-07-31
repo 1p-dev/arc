@@ -300,8 +300,14 @@ export const AssistantMessage = memo(function AssistantMessage() {
         // operator avatar, so message text stays centred over the composer.
         renderSenderAvatar("hidden md:block mt-3 -ml-11")
       )}
-      <MessagePrimitive.Root className="group flex-1 min-w-0">
-        <div className="flex items-center gap-2 pt-3 pb-1 md:hidden">
+      <MessagePrimitive.Root className="group relative flex-1 min-w-0">
+        {!isRunning && (
+          <MessageCopyButton
+            text={extractMessageText(message.content)}
+            className="absolute right-0 top-2 z-10"
+          />
+        )}
+        <div className="flex items-center gap-2 pt-3 pb-1 pr-8 md:hidden">
           {!squeezed && renderSenderAvatar("")}
           <button
             type="button"
@@ -312,7 +318,7 @@ export const AssistantMessage = memo(function AssistantMessage() {
             {senderDisplayName}
           </button>
         </div>
-        <div className="hidden text-xs font-semibold text-foreground leading-tight pt-3 tracking-tight md:block">
+        <div className="hidden text-xs font-semibold text-foreground leading-tight pt-3 pr-8 tracking-tight md:block">
           <button
             type="button"
             onClick={() => navigate(`/agents/${senderAgent.id}`)}
@@ -447,7 +453,6 @@ export const AssistantMessage = memo(function AssistantMessage() {
                     usageAccounting={msgUsageAccounting}
                   />
                 </span>
-                <MessageCopyButton text={extractMessageText(message.content)} />
                 <MessageOverflowMenu />
               </>
             )}

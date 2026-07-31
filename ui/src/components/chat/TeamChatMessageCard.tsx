@@ -260,7 +260,11 @@ export const TeamChatMessageCard = memo(function TeamChatMessageCard({
       <div className="text-foreground pb-3 text-base">
         {/* The tint is the only visual difference from a normal assistant
             reply -- it marks the words as a teammate's, not this agent's. */}
-        <div className="mt-1 rounded-lg bg-muted/60 px-3.5 py-2.5">
+        <div className="relative mt-1 rounded-lg bg-muted/60 pl-3.5 pr-10 py-2.5">
+          <MessageCopyButton
+            text={displayText}
+            className="absolute right-2 top-2 z-10"
+          />
           <SmartText text={displayText} />
         </div>
       </div>
@@ -292,7 +296,6 @@ export const TeamChatMessageCard = memo(function TeamChatMessageCard({
             <span title={identitySessionKey}>{routeLabel}</span>
           )}
         </span>
-        <MessageCopyButton text={displayText} />
         {!embedded && <MessageOverflowMenu />}
       </div>
     </>

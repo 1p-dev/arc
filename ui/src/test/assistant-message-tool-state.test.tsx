@@ -98,7 +98,8 @@ vi.mock("@/components/assistant-ui/thread/disclosure", () => ({
 }));
 
 vi.mock("@/components/assistant-ui/thread/message-parts", () => ({
-  MessageCopyButton: () => null,
+  MessageCopyButton: ({ text, className }: { text: string; className?: string }) =>
+    text ? <button type="button" aria-label="Copy message" className={className} /> : null,
   MessageOverflowMenu: () => null,
   MessageTime: () => null,
   UserFilePart: () => null,
@@ -227,6 +228,11 @@ describe("assistant tool activity hand-off", () => {
     expect(desktopAvatar.parentElement).toHaveClass("hidden", "md:block");
     expect(mobileAvatar.parentElement?.parentElement).toHaveClass("md:hidden");
     expect(screen.getByText("A compact mobile reply.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Copy message" })).toHaveClass(
+      "absolute",
+      "right-0",
+      "top-2",
+    );
   });
 
   it("unmounts an older todo card when a newer todo call becomes visible", () => {
