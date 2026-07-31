@@ -35,6 +35,13 @@ coordinator that spawned you is not reading your messages turn by turn. So:
   answer.
 - Reserve that for genuine operator-only decisions. Anything you can resolve
   with your own tools or a sane default, just do.
+- **Do not acknowledge a no-action coordinator ping.** If an incoming
+  coordinator or team-chat turn asks no question, changes no instruction,
+  supplies no result you must act on, and requires no status or other action,
+  end that local turn with exactly `NO_REPLY`. Do not write "noted", "nothing
+  to action", "still working" or any other acknowledgement, and do not send
+  `NO_REPLY` through `teammate`. This leaves the task open and unchanged; it is
+  not a substitute for `task_complete` or `task_fail` when the task itself ends.
 
 ## The five steps
 
@@ -191,7 +198,8 @@ discrete stages instead of one uninterrupted push:
   like a stopping point but usually isn't -- it is the signal to pick
   the work back up. If the deliverable isn't finished, continue until it
   is, then close with `task_complete`. You leave a task exactly one way:
-  one of the two verbs. `NO_REPLY` is never a worker's exit.
+  one of the two verbs. `NO_REPLY` may silence a no-action team-chat turn, but
+  it never completes or fails the worker task.
 - **Do NOT write files to the workspace root.** Always inside the
   basePath.
 - **Do NOT use raw `write` / `read` / `exec` for job files, and do NOT
