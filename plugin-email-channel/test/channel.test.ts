@@ -127,6 +127,45 @@ describe("emailChannelPlugin — SDK shape", () => {
             senderCount: 2,
             allowlistEntryCount: 2,
             allowlistConfigured: true,
+            selfLoopSenderCount: 0,
+          },
+        },
+      ],
+    });
+  });
+
+  it("blocks an expected sender that the self-loop guard will reject", async () => {
+    const cfg = {
+      channels: {
+        email: {
+          accounts: {
+            support: {
+              ...exampleCfg.channels.email.accounts.support,
+              filters: { allowFrom: ["support@example.com", "alice@example.com"] },
+            },
+          },
+        },
+      },
+    };
+    const account = emailChannelPlugin.config.resolveAccount(cfg as never, "support");
+    const result = await emailChannelPlugin.security!.assessInbound!(
+      { cfg: cfg as never, accountId: "support", account },
+      { senderIds: ["support@example.com", "alice@example.com"] },
+    );
+
+    expect(result).toEqual({
+      decision: "deny",
+      checks: [
+        {
+          code: "email_sender_self_loop",
+          status: "block",
+          message:
+            "At least one expected sender is the email account's own address and would be dropped by loop prevention.",
+          evidence: {
+            senderCount: 2,
+            allowlistEntryCount: 2,
+            allowlistConfigured: true,
+            selfLoopSenderCount: 1,
           },
         },
       ],

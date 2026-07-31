@@ -87,7 +87,7 @@ The Flowdown trigger bridge lifts the email adapter's header block into structur
 }
 ```
 
-Use `normaliseInbound(rt)` from `flowdown-runtime/inbound` as the single payload-shape normaliser. It returns the channel, account, sender, message type, subject, clean text and raw envelope. Do not maintain a flow-specific candidate-path scanner or parse subject headers from `text`; `rawText` exists only for unusual low-level needs.
+Use `normaliseInbound(rt)` from `flowdown-runtime/inbound` as the single payload-shape normaliser. It returns the channel, account, transport `senderId`, resolved `contactId` when present, message type, subject, clean text and raw envelope. Compare channel and manifest address rules with `senderId`; use `contactId` for contact ownership and contact-targeted actions. Do not substitute one identity for the other, maintain a flow-specific candidate-path scanner or parse subject headers from `text`; `rawText` exists only for unusual low-level needs.
 
 At trigger entry, require only the guaranteed envelope fields used by the flow: `channel`, `accountId`, `senderId`, `messageType`, and `text` or `rawText`. Business identifiers belong to the handler's routing logic because the first message in a conversation may not contain an identifier the flow has not issued yet.
 
@@ -119,6 +119,7 @@ Each material branch gets a separate modern `smokeRuns[]` case. Its sender must 
   "expectedResult": { "code": "handled_support_question" },
   "trigger": {
     "payload": {
+      "contactId": "alice",
       "message": {
         "channel": "email",
         "accountId": "support",
@@ -137,6 +138,8 @@ Each material branch gets a separate modern `smokeRuns[]` case. Its sender must 
 ```
 
 Acceptance runs with external effects disabled. It proves the artifact handles an already-admitted event; it does not prove IMAP delivery, adapter admission or natural trigger dispatch.
+
+For a known sender, include both the real `message.senderId` address and resolved `payload.contactId` in at least one qualifying acceptance case and assert the selected branch. An unselected-sender case alone cannot prove that address and contact identities remain distinct.
 
 ## Diagnosing a missing event
 

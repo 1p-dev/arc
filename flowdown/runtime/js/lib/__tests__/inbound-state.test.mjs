@@ -27,6 +27,28 @@ test("normaliseInbound flattens a nested channel.message payload", () => {
   assert.equal(m.text, "schedule a meeting");
 });
 
+test("normaliseInbound preserves the transport sender alongside a resolved contact", () => {
+  const rt = {
+    reason: "trigger",
+    input: {
+      payload: {
+        contactId: "alice",
+        message: {
+          channel: "telegram",
+          accountId: "main",
+          senderId: "12345",
+          messageType: "text",
+          text: "hello",
+        },
+      },
+    },
+  };
+  const m = normaliseInbound(rt);
+  assert.equal(m.ok, true);
+  assert.equal(m.senderId, "12345");
+  assert.equal(m.contactId, "alice");
+});
+
 test("normaliseInbound handles a flat payload without message wrapper", () => {
   const rt = { reason: "trigger", input: { channel: "telegram", senderId: "12345", text: "hello", messageType: "text" } };
   const m = normaliseInbound(rt);
@@ -101,6 +123,15 @@ test("matchToConversation respects channel when both present", () => {
     { id: "conv_tg", senderId: "123", channel: "telegram" },
   ];
   assert.equal(matchToConversation(inbound, convs), "conv_tg");
+});
+
+test("matchToConversation can match a resolved contact without replacing the transport sender", () => {
+  const inbound = { ok: true, channel: "telegram", senderId: "12345", contactId: "alice" };
+  const convs = [
+    { id: "conv_bob", contactId: "bob", channel: "telegram" },
+    { id: "conv_alice", contactId: "alice", channel: "telegram" },
+  ];
+  assert.equal(matchToConversation(inbound, convs), "conv_alice");
 });
 
 test("matchToConversation returns null when no match", () => {

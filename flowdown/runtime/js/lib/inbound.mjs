@@ -33,7 +33,16 @@ export function normaliseInbound(rt) {
   const channel = _firstString(msg.channel, body.channel, msg.provider, msg.kind);
   const accountId = _firstString(msg.accountId, body.accountId, msg.account, msg.botId);
   const messageType = _firstString(msg.messageType, body.messageType, msg.type);
-  const senderId = _firstString(body.contactId, msg.senderId, msg.from, msg.fromId, msg.chatId);
+  const contactId = _firstString(body.contactId, msg.contactId);
+  const fromAddress = msg.from && typeof msg.from === "object" ? msg.from.address : msg.from;
+  const senderId = _firstString(
+    msg.senderId,
+    body.senderId,
+    fromAddress,
+    msg.fromId,
+    msg.chatId,
+    contactId,
+  );
   const subject = _firstString(msg.subject, body.subject);
   const text = typeof msg.text === "string"
     ? msg.text
@@ -52,6 +61,7 @@ export function normaliseInbound(rt) {
     channel,
     accountId: accountId ?? null,
     senderId: String(senderId),
+    contactId: contactId ?? null,
     messageType: messageType ?? null,
     subject: subject ?? null,
     text: text.trim(),
@@ -115,8 +125,9 @@ export function normaliseWebhook(rt, opts = {}) {
 // matchToConversation -- for multi-party flows: given an inbound and a list
 // of open conversations, find which one this inbound belongs to.
 //
-// Each conversation entry is { id, senderId, channel? }. Matches by
-// senderId (and channel if both present). Returns the matching id or null.
+// Each conversation entry is { id, senderId?, contactId?, channel? }. Matches
+// like-for-like identities (and channel if both present), without treating a
+// directory contact id as a transport sender id. Returns the matching id or null.
 // This replaces the campaignRef-regex-on-text bug: the artifact doesn't
 // parse the text to find the conversation -- it matches by who sent it.
 // ---------------------------------------------------------------------------
@@ -124,8 +135,12 @@ export function normaliseWebhook(rt, opts = {}) {
 export function matchToConversation(inbound, conversations) {
   if (!inbound?.ok || !Array.isArray(conversations)) return null;
   for (const conv of conversations) {
-    if (!conv || conv.senderId == null) continue;
-    if (String(conv.senderId) !== inbound.senderId) continue;
+    if (!conv) continue;
+    const senderMatches = conv.senderId != null && String(conv.senderId) === inbound.senderId;
+    const contactMatches = conv.contactId != null
+      && inbound.contactId != null
+      && String(conv.contactId) === inbound.contactId;
+    if (!senderMatches && !contactMatches) continue;
     if (conv.channel && inbound.channel && conv.channel !== inbound.channel) continue;
     return conv.id;
   }

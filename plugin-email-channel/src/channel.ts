@@ -90,12 +90,31 @@ const emailSecurity = {
     const senders = canonicaliseSenders({
       from: expectation.senderIds.map((address) => ({ address, name: null })),
     });
-    const outcome = checkAllowList(senders, allowFrom);
+    const accountAddress = account.address.trim().toLowerCase();
+    const selfLoopSenderCount = accountAddress
+      ? senders.all.filter((address) => address === accountAddress).length
+      : 0;
     const evidence = {
       senderCount: senders.all.length,
       allowlistEntryCount: allowFrom.length,
       allowlistConfigured: allowFrom.length > 0,
+      selfLoopSenderCount,
     };
+    if (selfLoopSenderCount > 0) {
+      return {
+        decision: "deny",
+        checks: [
+          {
+            code: "email_sender_self_loop",
+            status: "block",
+            message:
+              "At least one expected sender is the email account's own address and would be dropped by loop prevention.",
+            evidence,
+          },
+        ],
+      };
+    }
+    const outcome = checkAllowList(senders, allowFrom);
     if (outcome.outcome === "accept") {
       return {
         decision: "allow",

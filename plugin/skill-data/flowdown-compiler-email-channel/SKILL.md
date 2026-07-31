@@ -97,6 +97,8 @@ and with the header block removed; `rawText` keeps the original if you
 need it. For HTML-only emails `text` may be empty — surface as
 `{ok: false, code: "no_text_body"}` rather than crashing.
 
+When the contacts directory recognises the sender, the event also carries `payload.contactId`. `normaliseInbound(rt)` preserves the transport address as `senderId` and returns the directory identity separately as `contactId`. Compare manifest and address allowlists with `senderId`; use `contactId` for contact ownership, conversation matching and contact-targeted actions. Never compare a contact id with an email-address list.
+
 ## What to validate at trigger entry (envelope only)
 
 The trigger validator MUST only check fields the email channel
@@ -273,7 +275,7 @@ Minimum fields:
       "ts": 1700000000000,
       "messageId": "<smoke-1@example.com>"
     },
-    "contactId": null
+    "contactId": "alice"
   }
 }
 ```
@@ -281,6 +283,8 @@ Minimum fields:
 Smoke runs with `FLOWDOWN_ACCEPTANCE_SMOKE=1` so the artifact's outbound
 SMTP calls are dry-runs (no real email sent). The smoke tape proves
 the wake loop is correct against the declared trigger shape.
+
+For a known sender, include both its real `message.senderId` address and resolved `payload.contactId` in at least one qualifying acceptance case. Assert the selected branch, not only the unselected-sender branch. This reproduces the live channel boundary and catches address/contact identity substitution.
 
 ## Readiness inputs and remediation
 

@@ -71,6 +71,7 @@ Required invariants:
 
 - handle `trigger`, `resume` and declared `direct` reasons explicitly;
 - normalise inbound channel or webhook payloads before business routing;
+- keep a channel event's transport `senderId` separate from its resolved directory `contactId`; use `senderId` for trigger and channel identity checks, and `contactId` for contact ownership and contact-targeted actions;
 - use schema-validated agent results for programmatic judgement;
 - use contacts and conversation primitives for human delivery;
 - make external effects idempotent or ledger-guarded;
@@ -85,6 +86,8 @@ For email, use `HumanConversation.send` or `.ask`, always set an intentional sub
 Translate every case in plan section 4 to a separate `manifest.smokeRuns[]` entry. Preserve its `input`, initial trigger fixture and reply tape, and set `expectedResult.code` to the exact successful handled branch. Split cases that contain more than one initial trigger.
 
 The initial trigger fixture must use the real runtime envelope. A channel fixture includes `payload.message.channel`, `accountId`, `senderId`, `messageType` and the fields used by the artifact. Its manifest subscription uses exact `filter.source`, `filter.channel`, `filter.accountId`, `filter.from` and `filter.messageType` constraints that are a subset of the sealed ingress contract. When the artifact also needs direct fields such as `mediatorSessionKey`, put them in the case input; `flow_build` combines them with the derived trigger envelope.
+
+When the channel bridge resolves a known person, at least one qualifying case includes both `payload.message.senderId` and `payload.contactId` and asserts the selected branch. This applies to every channel: the transport sender may be an address or opaque peer id, while the contact id is a separate directory identity. An unselected-sender case alone does not prove this boundary.
 
 Add an exact schema-valid tape fixture for every agent call the case reaches. `AgentConversation` uses `call_agent:conversation=<id>:step=<step>`. Modern `smokeRuns` fail before provider dispatch when a fixture is absent. Keep human asks as prose `reply` entries so acceptance still exercises the real suspend/resume path; fixture the separate human-reply parser when the ask schema is structured.
 
