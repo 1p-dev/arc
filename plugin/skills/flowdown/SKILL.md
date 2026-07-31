@@ -55,10 +55,10 @@ operator attention.
 
 **IF** the message involves refunds, legal threats, angry customers,
 account closure, billing disputes, or unclear technical detail
-- **ASK OPERATOR:** "Approve the proposed handling for this message?"
-- **WAIT** for operator response
-  - **ON TIMEOUT:** after 4 hours, leave it escalated and include in
-    the final summary
+  - **ASK OPERATOR:** "Approve the proposed handling for this message?"
+  - **WAIT** for operator response
+    - **ON TIMEOUT:** after 4 hours, leave it escalated and include in
+      the final summary
 
 > **ON ERROR:** log the failure, leave unhandled messages escalated,
 > and continue to the final summary
@@ -130,7 +130,7 @@ Context the healing system must use when judging failures.
 Plain-English business instruction.
 
 **IF** condition
-- business action
+  - business action
 
 > **ON ERROR:** recovery action
 
@@ -282,6 +282,7 @@ Common English words inside backticks (`` `error` ``, `` `payload` ``, `` `webho
 ## Authoring rules
 
 - Write business prose. If the operator would say "this looks like code", rewrite.
+- Indent every action under `**IF**`, `**ELSE IF**`, and `**ELSE**` by at least two spaces. L12 treats column-zero actions as step-level work, not branch bodies.
 - One step per meaningful business phase, not one step per loop iteration.
 - Give every step a **unique, stable heading** (`### Send the welcome email`, not a second `### Send email`). The heading is how the flow addresses a step — `**GOTO**` targets it, and in the llm-stepped shape the conductor re-injects a step by heading ("do step *Send the welcome email*") to keep the agent in sync. Duplicate headings (case-insensitive) are an ambiguous address and the linter rejects them (rule S6). Make headings descriptive so a one-line "do step X" is self-explanatory.
 - For repeated work say *"review every unread email"*, not *"pop the queue"*.
