@@ -21,7 +21,6 @@ import { cn } from "@/lib/utils";
 import { captureVaultMaterial, type VaultCaptureReceipt } from "@/gateway/vaultApi";
 import {
   Check,
-  ChevronLeft,
   ChevronRight,
   Eye,
   EyeOff,
@@ -786,6 +785,35 @@ export function UserPromptCard({
       (!skippedFields.has(field.id) && hasRequiredAnswer(field, answers[field.id])),
   );
 
+  const firstIncompleteRequiredBefore = useCallback(
+    (endExclusive: number) =>
+      fields.findIndex(
+        (field, index) =>
+          index < endExclusive &&
+          field.required &&
+          (skippedFields.has(field.id) || !hasRequiredAnswer(field, answers[field.id])),
+      ),
+    [answers, fields, skippedFields],
+  );
+
+  const handlePageChange = useCallback(
+    (page: number) => {
+      const targetPage = Math.max(0, Math.min(page, fields.length - 1));
+      if (targetPage > currentPage) {
+        const incompleteIndex = firstIncompleteRequiredBefore(targetPage);
+        if (incompleteIndex >= 0) {
+          const field = fields[incompleteIndex];
+          setCurrentPage(incompleteIndex);
+          setSubmitError(`${field.label} is required.`);
+          return;
+        }
+      }
+      setSubmitError(null);
+      setCurrentPage(targetPage);
+    },
+    [currentPage, fields, firstIncompleteRequiredBefore],
+  );
+
   const handleNext = useCallback(() => {
     if (!currentField) return;
     if (!currentFieldComplete) {
@@ -793,8 +821,8 @@ export function UserPromptCard({
       return;
     }
     setSubmitError(null);
-    setCurrentPage((page) => Math.min(page + 1, fields.length - 1));
-  }, [currentField, currentFieldComplete, fields.length]);
+    handlePageChange(currentPage + 1);
+  }, [currentField, currentFieldComplete, currentPage, handlePageChange]);
 
   // Per-secret-field "Save permanently" toggle. Default is the schema's
   // `persist.default`, falling back to false.
@@ -1110,28 +1138,36 @@ export function UserPromptCard({
     <div
       ref={cardRef}
       role="form"
-      aria-label={args.title ?? "Agent question"}
+      aria-label={
+        isPaginated ? (currentField?.label ?? "Agent question") : (args.title ?? "Agent question")
+      }
       className={cn(
         "my-2 rounded-lg border overflow-hidden transition-colors duration-200",
         submitted ? "border-border bg-muted/20" : "border-primary/30 bg-card",
       )}
     >
       {/* Header */}
-      {(args.title || args.description) && (
+      {(isPaginated ? currentField : args.title || args.description) && (
         <div className="px-4 pt-3 pb-1">
-          {args.title && (
+          {(isPaginated ? currentField?.label : args.title) && (
             <div className="flex items-center gap-2">
               <MessageSquare className="w-4 h-4 text-primary" aria-hidden="true" />
-              <h4 className="text-sm font-semibold">{args.title}</h4>
-              {isPaginated && !submitted && (
-                <span className="text-xs text-muted-foreground ml-auto" aria-live="polite">
-                  {currentPage + 1} / {fields.length}
-                </span>
-              )}
+              <h4
+                className="text-sm font-semibold"
+                aria-live={isPaginated ? "polite" : undefined}
+              >
+                {isPaginated ? currentField?.label : args.title}
+              </h4>
             </div>
           )}
-          {args.description && (
+          {args.description && (!isPaginated || currentPage === 0) && (
             <MarkdownText text={args.description} className="text-xs text-muted-foreground mt-1" />
+          )}
+          {isPaginated && currentField?.description && (
+            <MarkdownText
+              text={currentField.description}
+              className="text-xs text-muted-foreground mt-1"
+            />
           )}
         </div>
       )}
@@ -1157,14 +1193,14 @@ export function UserPromptCard({
                   ? `field-input-${currentField.id}`
                   : undefined
               }
-              className="text-sm font-medium"
+              className={cn("text-sm font-medium", isPaginated && "sr-only")}
             >
               {currentField.label}
               {currentField.required && (
                 <span className="ml-1 text-xs font-normal text-muted-foreground">(required)</span>
               )}
             </Label>
-            {currentField.description && (
+            {!isPaginated && currentField.description && (
               <MarkdownText
                 text={currentField.description}
                 className="text-xs text-muted-foreground"
@@ -1257,33 +1293,49 @@ export function UserPromptCard({
 
       {/* Footer: navigation + submit + skip */}
       <div className="flex items-center gap-2 px-4 py-2 border-t border-border bg-muted/10">
-        {/* Pagination arrows */}
+        {/* Numbered question navigation */}
         {isPaginated && (
-          <div className="flex items-center gap-1">
-            <Button
-              variant="ghost"
-              size="icon"
-              className="h-7 w-7"
-              disabled={currentPage === 0}
-              onClick={() => setCurrentPage((p) => p - 1)}
-              aria-label="Previous question"
-            >
-              <ChevronLeft className="w-4 h-4" />
-            </Button>
-            <Button
-              variant="ghost"
-              size="icon"
-              className="h-7 w-7"
-              disabled={isLastPage || !currentFieldComplete}
-              onClick={handleNext}
-              aria-label="Next question"
-            >
-              <ChevronRight className="w-4 h-4" />
-            </Button>
-          </div>
+          <nav aria-label="Questions" className="min-w-0 flex-1 overflow-x-auto">
+            <ol className="flex min-w-max items-center px-0.5">
+              {fields.map((field, index) => {
+                const isCurrent = index === currentPage;
+                const isPast = index < currentPage;
+                const disabled =
+                  index > currentPage && firstIncompleteRequiredBefore(index) >= 0;
+                return (
+                  <li key={field.id} className="flex items-center">
+                    {index > 0 && (
+                      <span
+                        aria-hidden="true"
+                        className={cn(
+                          "h-px w-3 shrink-0 sm:w-4",
+                          index <= currentPage ? "bg-primary" : "bg-border",
+                        )}
+                      />
+                    )}
+                    <Button
+                      type="button"
+                      variant={isCurrent ? "default" : "outline"}
+                      size="icon"
+                      className={cn(
+                        "h-11 w-11 shrink-0 rounded-full text-xs sm:h-7 sm:w-7",
+                        isPast && "border-primary/50 text-primary",
+                      )}
+                      aria-label={`Question ${index + 1}: ${field.label}`}
+                      aria-current={isCurrent ? "step" : undefined}
+                      disabled={disabled}
+                      onClick={() => handlePageChange(index)}
+                    >
+                      {index + 1}
+                    </Button>
+                  </li>
+                );
+              })}
+            </ol>
+          </nav>
         )}
 
-        <div className="flex-1" />
+        {!isPaginated && <div className="flex-1" />}
 
         {/* Skip */}
         {skippable && !currentField?.required && (
