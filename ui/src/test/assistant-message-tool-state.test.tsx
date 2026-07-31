@@ -232,6 +232,8 @@ describe("assistant tool activity hand-off", () => {
       "absolute",
       "right-0",
       "top-[7px]",
+      "bg-transparent",
+      "shadow-none",
     );
   });
 

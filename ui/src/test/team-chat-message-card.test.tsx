@@ -149,7 +149,13 @@ describe("TeamChatMessageCard", () => {
       "data-copy-text",
       "Hi Eira — Yuna here.",
     );
-    expect(copyButton).toHaveClass("absolute", "right-2", "top-[7px]");
+    expect(copyButton).toHaveClass(
+      "absolute",
+      "right-2",
+      "top-[7px]",
+      "bg-transparent",
+      "shadow-none",
+    );
     expect(copyButton.parentElement).toBe(messageBody.parentElement);
     expect(screen.getAllByRole("img")).toHaveLength(2);
   });
