@@ -92,6 +92,10 @@ const tokenByProfile = new Map<string, string>();
 const observerTokenByProfile = new Map<string, string>();
 const backendStartingByProfile = new Map<string, Promise<BrowserLoginBackend>>();
 
+export function humanLoginSessionRecoveryHint(profileName: string): string {
+  return `Call start_login for profile "${profileName}" to get the existing session link. If the operator needs control and no preview is open, open that link with preview_url. Otherwise wait for Hand back, or call finish_login after the operator is done.`;
+}
+
 const browserLoginDeps = {
   browserStart,
   browserStop,
@@ -458,7 +462,9 @@ export async function startBrowserObserve(params: {
 }): Promise<BrowserLoginInfo> {
   const profileName = normalizeProfileName(params.profile);
   if (findSessionByProfile(profileName)) {
-    throw new Error(`profile "${profileName}" is in a human login session`);
+    throw new Error(
+      `profile "${profileName}" is already in a human login session. ${humanLoginSessionRecoveryHint(profileName)}`,
+    );
   }
   let existing = findObserverSessionByProfile(profileName);
   if (existing && getVisualBrowserBackend(profileName)) {
@@ -485,7 +491,9 @@ export async function startBrowserObserve(params: {
     startUrl: params.startUrl?.trim() || undefined,
   });
   if (findSessionByProfile(profileName)) {
-    throw new Error(`profile "${profileName}" entered a human login session`);
+    throw new Error(
+      `profile "${profileName}" entered a human login session while observation was starting. ${humanLoginSessionRecoveryHint(profileName)}`,
+    );
   }
   existing = findObserverSessionByProfile(profileName);
   if (existing) {

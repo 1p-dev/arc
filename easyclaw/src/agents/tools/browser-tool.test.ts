@@ -455,7 +455,9 @@ describe("browser tool managed profiles", () => {
         profile: "client-one",
         url: "https://example.test",
       }),
-    ).rejects.toThrow(/browser interaction waits for hand-back or finish_login/i);
+    ).rejects.toThrow(
+      /call start_login for profile "client-one".*existing session link.*preview_url/i,
+    );
   });
 });
 

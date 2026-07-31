@@ -23,6 +23,7 @@ import { DEFAULT_OPENCLAW_BROWSER_PROFILE_NAME } from "../../browser/constants.j
 import {
   finishBrowserLogin,
   getBrowserLoginStatus,
+  humanLoginSessionRecoveryHint,
   isBrowserLoginActive,
   startBrowserLogin,
   startBrowserObserve,
@@ -648,7 +649,7 @@ export function createBrowserTool(opts?: {
         !BROWSER_HUMAN_CONTROL_INSPECTION_ACTIONS.has(action)
       ) {
         throw new Error(
-          `profile "${profile}" is in a human login session; inspection remains available, but browser interaction waits for hand-back or finish_login`,
+          `profile "${profile}" is in a human login session; inspection remains available. ${humanLoginSessionRecoveryHint(profile)}`,
         );
       }
       if (profile) {

@@ -327,7 +327,7 @@ describe("human browser login", () => {
     await startBrowserLogin({ profile: "client-one" });
 
     await expect(startBrowserObserve({ profile: "client-one" })).rejects.toThrow(
-      'profile "client-one" is in a human login session',
+      'Call start_login for profile "client-one" to get the existing session link',
     );
     expect(startBackend).toHaveBeenCalledOnce();
   });
