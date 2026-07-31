@@ -200,6 +200,40 @@ describe("Flowdown semantic lint", () => {
     })).toMatchObject({ status: "incomplete" });
   });
 
+  it("passes complete healthy lint output without requiring a Z1 verdict", async () => {
+    const start = vi.fn((params: { taskId?: string }) => ({ taskId: params.taskId! }));
+    const tool = createFlowdownLintTool(
+      workspace,
+      "main",
+      "agent:main:test",
+      { agentId: "main", sessionKey: "agent:main:test" },
+      () => ({ preparedAgentTask: { start, run: vi.fn() } }) as any,
+    );
+
+    const result = await tool.execute("lint", { path: flowPath });
+    const report = JSON.parse(result.content[0].text) as Record<string, any>;
+    const prepared = start.mock.calls[0]![0] as any;
+    const delivered = await prepared.prepareResult({
+      taskId: report.semanticLint.id,
+      text: [
+        "PASS D2", "PASS E5", "PASS L2", "PASS L5", "PASS L6", "PASS L7",
+        "PASS L9", "PASS L13", "PASS C4", "PASS C5", "PASS C8", "PASS Q1",
+        "PASS Y2", "PASS K2",
+      ].join("\n"),
+    });
+
+    expect(delivered).toMatchObject({
+      severity: "info",
+      data: { semanticStatus: "pass" },
+    });
+    expect(inspectCurrentFlowdownSemanticLint({
+      sourceHash: report.semanticLint.sourceHash,
+      reviewHash: report.semanticLint.reviewHash,
+      flowPath,
+      workspaceId: "",
+    })).toMatchObject({ status: "pass" });
+  });
+
   it("never treats an empty or damaged stored pass as compilation authority", () => {
     const preflight = inspectFlowdownOperatorPreflight(flowPath, SOURCE);
     const empty = startFlowdownSemanticLint({

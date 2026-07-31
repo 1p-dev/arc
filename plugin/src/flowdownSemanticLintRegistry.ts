@@ -34,6 +34,13 @@ export type CurrentFlowdownSemanticLint =
       completedAt: null;
     };
 
+function invalidStoredPassResult(result: LintResult): boolean {
+  if (result.rule === "Z1") {
+    return result.status === "error" || result.status === "warning";
+  }
+  return result.status === "error" || result.status === "skip";
+}
+
 export function startFlowdownSemanticLint(input: {
   sourceHash: string;
   reviewHash: string;
@@ -85,7 +92,7 @@ export function completeFlowdownSemanticLint(input: {
   const status =
     input.status === "pass" &&
     (results.length === 0 ||
-      results.some((result) => result.status === "error" || result.status === "skip"))
+      results.some(invalidStoredPassResult))
       ? "incomplete"
       : input.status;
   getDb()
@@ -162,7 +169,7 @@ function storedRecord(row: Record<string, unknown>): FlowdownSemanticLintRecord 
     status === "pass" &&
     (!resultsValid ||
       results.length === 0 ||
-      results.some((result) => result.status === "error" || result.status === "skip"))
+      results.some(invalidStoredPassResult))
   ) {
     status = "incomplete";
   }
