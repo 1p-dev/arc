@@ -14,6 +14,12 @@ import { Drawer, DrawerTrigger, DrawerContent, DrawerHeader, DrawerTitle, Drawer
 import { useAgentsMonitor, useSessionGroup } from "@/monitors/hooks";
 import { useAgentUsage, rankAgentsByUsage, type AgentUsageMap } from "@/hooks/useAgentUsage";
 import { canChatWithAgent, filterChatCapableAgents, isAcpHarnessSession, isEngramSession } from "@/lib/agent-detail-policy";
+import {
+  acpHarnessAgentLike,
+  acpHarnessDisplayName,
+  acpHarnessIdFromSessionKey,
+  isAcpSessionEnded,
+} from "@/lib/acp-harness";
 import { useProjectScopedAgentsState } from "@/hooks/useProjectLinks";
 import { getAgentAvatarUrl, handleAvatarError } from "@/lib/agentAvatar";
 import { cn } from "@/lib/utils";
@@ -29,23 +35,24 @@ import { ExamplePromptBox } from "@/components/chat-home/ExamplePromptBox";
 import { ChatPageLoadingState } from "@/components/chat/OpenedChatLoadingState";
 import HomeAnnouncementModal from "@/components/HomeAnnouncementModal";
 
-/** Read-only footer notice for ACP coding-harness child chats. The external
- *  harness process cannot receive webchat sends, so the transcript is
- *  browse-only; interaction happens in the parent chat that spawned it, so
- *  offer the way back. Wording stays provider-agnostic (the session may be
- *  backed by any ACP harness). The parent key comes from the session-group
+/** Footer notice for an ENDED ACP coding-harness child chat. Live ACP chats
+ *  get the ordinary composer (direct typing became a prompt turn on the named
+ *  harness session); once the session has deliberately finished -- runtime
+ *  metadata cleared, or a one-shot whose task completed -- the chat reverts to
+ *  read-only with this notice. The parent key comes from the session-group
  *  query ChatHeaderControls already issues for this chat (same react-query
  *  key), so this resolves from cache without extra gateway reads. */
-function AcpReadOnlyNotice({ sessionKey }: { sessionKey: string }) {
+function AcpEndedNotice({ sessionKey }: { sessionKey: string }) {
   const navigate = useNavigate();
   const group = useSessionGroup(sessionKey);
   // The server echoes the canonical active key; match members on it so key
   // canonicalisation can't hide the row for the chat we're looking at.
   const activeKey = group?.activeKey ?? sessionKey;
   const parentKey = group?.members.find((member) => member.key === activeKey)?.parentKey;
+  const harnessName = acpHarnessDisplayName(acpHarnessIdFromSessionKey(sessionKey));
   return (
     <>
-      This coding session is read-only.
+      {`This ${harnessName} session has ended.`}
       {parentKey ? (
         <button
           type="button"
@@ -56,6 +63,28 @@ function AcpReadOnlyNotice({ sessionKey }: { sessionKey: string }) {
         </button>
       ) : null}
     </>
+  );
+}
+
+/** Static composer badge for ACP coding-harness chats: the harness product
+ *  mark + name instead of the embedded-agent picker (you cannot switch a
+ *  running harness session to another agent). Static local mapping, no RPCs. */
+function AcpHarnessBadge({ sessionKey }: { sessionKey: string }) {
+  const agentLike = acpHarnessAgentLike(sessionKey);
+  if (!agentLike) return null;
+  return (
+    <span className="flex items-center gap-1.5 shrink-0 p-1" title={`Talking to ${agentLike.name}`}>
+      <img
+        data-agent-avatar-target
+        src={getAgentAvatarUrl(agentLike)}
+        onError={handleAvatarError(agentLike)}
+        alt={agentLike.name}
+        className="h-8 w-8 rounded-full object-cover"
+      />
+      <span className="hidden max-w-[110px] truncate text-xs text-foreground min-[500px]:inline">
+        {agentLike.name}
+      </span>
+    </span>
   );
 }
 
@@ -1281,10 +1310,19 @@ export default function Dashboard() {
     [sessionKeyFromPath],
   );
   const readOnlyEngramSession = isEngramSession(renderSessionKey ?? "");
-  // ACP harness children are browse-only: the external harness process cannot
-  // receive webchat sends (they error as unknown embedded agents). The parent
-  // chat that spawned the session is the interaction surface.
-  const readOnlyTranscript = readOnlyEngramSession || isAcpHarnessSession(renderSessionKey);
+  // ACP harness children are a first-class conversation surface: typing sends
+  // a prompt turn on the named harness session (the gateway routes by the
+  // session key). They only revert to read-only once the session has ENDED --
+  // deliberately closed, or a one-shot whose task finished. A dead queue
+  // owner is NOT ended (the next prompt revives the session). The liveness
+  // signal rides the session-group query this chat already issues (same
+  // react-query key as the header controls; refreshed by the existing
+  // session-index event subscription) -- no extra RPCs, no polling.
+  const acpChatSession = isAcpHarnessSession(renderSessionKey);
+  const acpSessionGroup = useSessionGroup(acpChatSession ? (renderSessionKey ?? null) : null);
+  const acpEnded =
+    acpChatSession && isAcpSessionEnded({ sessionKey: renderSessionKey, group: acpSessionGroup });
+  const readOnlyTranscript = readOnlyEngramSession || acpEnded;
 
   // Resolve the agent's named workspace for the right panel
   const [agentWorkspaceId, setAgentWorkspaceId] = useState<string | undefined>();
@@ -1353,11 +1391,12 @@ export default function Dashboard() {
           agentName={effectiveAgentId}
           sessionKey={renderSessionKey}
           readOnly={readOnlyTranscript}
-          // Engram sleep sessions keep Thread's default notice; ACP harness
-          // children explain themselves and link back to the parent chat.
+          // Engram sleep sessions keep Thread's default notice; ENDED ACP
+          // harness children explain themselves and link back to the parent
+          // chat (live ACP children get the ordinary composer instead).
           readOnlyNotice={
-            readOnlyTranscript && !readOnlyEngramSession && renderSessionKey
-              ? <AcpReadOnlyNotice sessionKey={renderSessionKey} />
+            acpEnded && renderSessionKey
+              ? <AcpEndedNotice sessionKey={renderSessionKey} />
               : undefined
           }
           composerDraftId={composerDraftId}
@@ -1478,9 +1517,21 @@ export default function Dashboard() {
             ) : null
           }
           composerExtra={
-            <AgentSelector agents={agents} selectedIndex={safeIndex} onSelect={handleAgentSelect} usage={usage} />
+            acpChatSession && renderSessionKey ? (
+              <AcpHarnessBadge sessionKey={renderSessionKey} />
+            ) : (
+              <AgentSelector agents={agents} selectedIndex={safeIndex} onSelect={handleAgentSelect} usage={usage} />
+            )
           }
-          placeholder={isForgeSession ? "Write to the forge..." : flowEditTarget ? "Edit this flow..." : `Ask ${name} something...`}
+          placeholder={
+            isForgeSession
+              ? "Write to the forge..."
+              : flowEditTarget
+                ? "Edit this flow..."
+                : acpChatSession && renderSessionKey
+                  ? `Message ${acpHarnessDisplayName(acpHarnessIdFromSessionKey(renderSessionKey))}...`
+                  : `Ask ${name} something...`
+          }
         />
       ) : selected ? (
         <ChatPageLoadingState openedChat={false} />

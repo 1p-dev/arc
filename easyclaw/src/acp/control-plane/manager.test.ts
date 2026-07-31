@@ -572,6 +572,59 @@ describe("AcpSessionManager", () => {
     expect(maxInFlight).toBe(2);
   });
 
+  it("serializes racing turns on the same ACP session (human turn vs relayed turn)", async () => {
+    // Direct webchat typing can race a parent-relayed teammate turn into the
+    // same child session. The per-session actor queue must run them one after
+    // the other -- never interleaved inside the runtime.
+    const runtimeState = createRuntime();
+    hoisted.requireAcpRuntimeBackendMock.mockReturnValue({
+      id: "acpx",
+      runtime: runtimeState.runtime,
+    });
+    hoisted.readAcpSessionEntryMock.mockReturnValue({
+      sessionKey: "agent:claude:acp:session-1",
+      storeSessionKey: "agent:claude:acp:session-1",
+      acp: readySessionMeta({ agent: "claude" }),
+    });
+
+    let inFlight = 0;
+    let maxInFlight = 0;
+    const turnOrder: string[] = [];
+    runtimeState.runTurn.mockImplementation(async function* (input: unknown) {
+      inFlight += 1;
+      maxInFlight = Math.max(maxInFlight, inFlight);
+      turnOrder.push((input as { text?: string }).text ?? "");
+      try {
+        await sleep(15);
+        yield { type: "done" as const };
+      } finally {
+        inFlight -= 1;
+      }
+    });
+
+    const manager = new AcpSessionManager();
+    await Promise.all([
+      manager.runTurn({
+        cfg: baseCfg,
+        sessionKey: "agent:claude:acp:session-1",
+        text: "human turn",
+        mode: "prompt",
+        requestId: "human-run",
+      }),
+      manager.runTurn({
+        cfg: baseCfg,
+        sessionKey: "agent:claude:acp:session-1",
+        text: "relayed turn",
+        mode: "prompt",
+        requestId: "relay-run",
+      }),
+    ]);
+
+    expect(maxInFlight).toBe(1);
+    expect(turnOrder).toHaveLength(2);
+    expect(runtimeState.runTurn).toHaveBeenCalledTimes(2);
+  });
+
   it("reuses runtime session handles for repeat turns in the same manager process", async () => {
     const runtimeState = createRuntime();
     hoisted.requireAcpRuntimeBackendMock.mockReturnValue({

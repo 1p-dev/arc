@@ -82,6 +82,39 @@ describe("startAcpSpawnParentStreamRelay", () => {
     relay.dispose();
   });
 
+  it("ignores turns with other runIds in the same child session (human-driven turns stay out of the parent)", () => {
+    // Direct typing into the child chat starts its own run on the SAME child
+    // session. The spawn relay is scoped to the spawn task's runId, so a
+    // human-driven turn must produce NO acp-progress delivery to the parent.
+    const relay = startAcpSpawnParentStreamRelay({
+      runId: "spawn-run-1",
+      parentSessionKey: "agent:main:aa:parent-1",
+      childSessionKey: "agent:claude:acp:child-1",
+      agentId: "claude",
+      streamFlushMs: 10,
+      noOutputNoticeMs: 120_000,
+      emitStartNotice: false,
+      streamProgress: false,
+      deps: { deliverSystemSessionInput: deliverSystemSessionInputMock },
+    });
+
+    const before = deliverSystemSessionInputMock.mock.calls.length;
+    emitAgentEvent({
+      runId: "human-webchat-run-1",
+      stream: "assistant",
+      data: { delta: "answer typed back to the human" },
+    });
+    emitAgentEvent({
+      runId: "human-webchat-run-1",
+      stream: "lifecycle",
+      data: { phase: "end", startedAt: 1_000, endedAt: 2_000 },
+    });
+    vi.advanceTimersByTime(50);
+
+    expect(deliverSystemSessionInputMock.mock.calls).toHaveLength(before);
+    relay.dispose();
+  });
+
   it("emits a no-output notice and a resumed notice when output returns", () => {
     const relay = startAcpSpawnParentStreamRelay({
       runId: "run-2",

@@ -1,0 +1,82 @@
+import type { SessionGroupMemberRow } from "@/monitors/hooks";
+import { isAcpHarnessSession } from "@/lib/agent-detail-policy";
+
+/**
+ * Product identity for ACP coding-harness sessions (`agent:<harness>:acp:*`).
+ * One map keeps the display name and the bundled brand mark in sync; both key
+ * off the harness id segment of the session key. Harnesses without a bundled
+ * asset fall back to the ordinary generated avatar, and unknown harness ids
+ * fall back to the raw id -- nothing is invented.
+ */
+const ACP_HARNESS_INFO: Record<string, { displayName: string; avatarUrl?: string }> = {
+  claude: { displayName: "Claude Code", avatarUrl: "/claude-logo.png" },
+  codex: { displayName: "Codex", avatarUrl: "/chatgpt-logo.png" },
+  gemini: { displayName: "Gemini CLI", avatarUrl: "/google-logo.png" },
+  kimi: { displayName: "Kimi" },
+  opencode: { displayName: "OpenCode" },
+  pi: { displayName: "Pi" },
+};
+
+export function acpHarnessIdFromSessionKey(
+  sessionKey: string | null | undefined,
+): string | null {
+  if (!isAcpHarnessSession(sessionKey)) return null;
+  return /^agent:([^:]+):/.exec(sessionKey ?? "")?.[1] ?? null;
+}
+
+export function acpHarnessDisplayName(harnessId: string | null | undefined): string {
+  if (!harnessId) return "Coding session";
+  return ACP_HARNESS_INFO[harnessId]?.displayName ?? harnessId;
+}
+
+export function acpHarnessAvatarUrl(harnessId: string | null | undefined): string | undefined {
+  if (!harnessId) return undefined;
+  return ACP_HARNESS_INFO[harnessId]?.avatarUrl;
+}
+
+/**
+ * Agent-like identity for avatar/name surfaces when the chat is an ACP child.
+ * Returns undefined for non-ACP sessions so callers can fall back to the
+ * ordinary agent object. The avatar itself resolves through the central
+ * `getAgentAvatarFallback` harness mapping (keyed on this id), so the bundled
+ * asset is served same-origin and never rewritten to the gateway base URL.
+ */
+export function acpHarnessAgentLike(
+  sessionKey: string | null | undefined,
+): { id: string; name: string } | undefined {
+  const harnessId = acpHarnessIdFromSessionKey(sessionKey);
+  if (!harnessId) return undefined;
+  return {
+    id: harnessId,
+    name: acpHarnessDisplayName(harnessId),
+  };
+}
+
+/**
+ * Whether an ACP child session has ENDED (composer must revert to read-only).
+ *
+ * Truth model (from the gateway's ACP runtime semantics):
+ * - A DEAD QUEUE OWNER is NOT ended: the runtime metadata persists and the
+ *   next prompt revives the session, so a persistent session stays live in
+ *   every state (idle / running / error).
+ * - Ended means deliberately finished: the session row exists but its ACP
+ *   runtime metadata was cleared (`/acp close`, cleanup), or a one-shot
+ *   (`mode: "run"` spawn) whose only task is no longer running.
+ * - While the group data has not loaded (or the member is missing from the
+ *   tree), fail OPEN to live: a wrong ended-flash would hide the composer,
+ *   and a genuinely ended session still rejects sends server-side.
+ */
+export function isAcpSessionEnded(params: {
+  sessionKey: string | null | undefined;
+  group: { activeKey?: string; members: SessionGroupMemberRow[] } | null | undefined;
+}): boolean {
+  if (!isAcpHarnessSession(params.sessionKey)) return false;
+  const group = params.group;
+  if (!group) return false;
+  const activeKey = group.activeKey ?? params.sessionKey ?? "";
+  const member = group.members.find((row) => row.key === activeKey);
+  if (!member) return false;
+  if (!member.acp) return true;
+  if (member.acp.mode === "oneshot" && member.acp.state !== "running") return true;
+  return false;
+}

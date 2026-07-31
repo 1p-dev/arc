@@ -876,6 +876,15 @@ export interface SessionGroupMemberRow {
   status?: string;
   startedAt?: number;
   endedAt?: number;
+  /** ACP coding-harness runtime facts (agent:*:acp:* members only). Absent
+   * when the harness session ended and its runtime metadata was cleared. A
+   * dead queue owner still carries this block -- prompts revive the session,
+   * so presence (not state) is the liveness signal. */
+  acp?: {
+    agent: string;
+    mode: "persistent" | "oneshot";
+    state: "idle" | "running" | "error";
+  };
   /** Message/event count from session_index, merged in for the badge. */
   count?: number;
 }

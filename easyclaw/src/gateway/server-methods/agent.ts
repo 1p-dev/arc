@@ -29,7 +29,11 @@ import { resolveMessageChannelSelection } from "../../infra/outbound/channel-sel
 import { checkGovernor, getResourceGovernorStatus } from "../../infra/resource-governor.js";
 import { traceChat } from "../../logging/chat-trace.js";
 import { CommandLane } from "../../process/lanes.js";
-import { classifySessionKeyShape, normalizeAgentId } from "../../routing/session-key.js";
+import {
+  classifySessionKeyShape,
+  isAcpSessionKey,
+  normalizeAgentId,
+} from "../../routing/session-key.js";
 import { defaultRuntime } from "../../runtime.js";
 import { normalizeInputProvenance, type InputProvenance } from "../../sessions/input-provenance.js";
 import type { ModelFitRefusal } from "../../sessions/model-fit-check.js";
@@ -340,6 +344,23 @@ function dispatchAgentRunFromGateway(params: {
     });
 }
 
+/**
+ * True when an explicit agentId merely restates the agent segment of an ACP
+ * session key. Webchat composer sends carry the URL's agent id mechanically
+ * (`agent:<harness>:acp:<uuid>` routes as agentId=<harness>), and harness ids
+ * are not embedded agents, so they must not be validated against the
+ * configured agent list -- the session key drives routing into the ACP turn
+ * path instead. A harness id WITHOUT its ACP session key (or with a
+ * mismatched one) stays subject to the strict embedded-agent validation.
+ */
+export function isAgentIdDerivedFromAcpSessionKey(
+  agentId: string,
+  sessionKey: string | undefined,
+): boolean {
+  const key = sessionKey?.trim() ?? "";
+  return isAcpSessionKey(key) && resolveAgentIdFromSessionKey(key) === agentId;
+}
+
 export const agentHandlers: GatewayRequestHandlers = {
   agent: async ({ params, respond, context, client, isWebchatConnect }) => {
     const p = params;
@@ -559,17 +580,31 @@ export const agentHandlers: GatewayRequestHandlers = {
     const agentIdRaw = typeof request.agentId === "string" ? request.agentId.trim() : "";
     const agentId = agentIdRaw ? normalizeAgentId(agentIdRaw) : undefined;
     if (agentId) {
-      const knownAgents = listAgentIds(cfg);
-      if (!knownAgents.includes(agentId)) {
-        respond(
-          false,
-          undefined,
-          errorShape(
-            ErrorCodes.INVALID_REQUEST,
-            `invalid agent params: unknown agent id "${request.agentId}"`,
-          ),
-        );
-        return;
+      // Webchat sends into an ACP child chat mechanically carry the harness id
+      // from the URL (agent:<harness>:acp:<uuid>) as agentId. Harness ids are
+      // not embedded agents, so validating them against the configured agent
+      // list rejected every such send ("unknown agent id"). When the request
+      // also names an ACP session key whose agent segment matches, the id is
+      // derived from the key rather than selecting an embedded agent: accept
+      // it and let the session key drive routing into the ACP turn path (the
+      // same by-sessionKey dispatch the durable session-input queue uses with
+      // no agentId at all). Everything else keeps the strict check, including
+      // harness ids without a session key.
+      const requestedKeyForAgentCheck =
+        typeof request.sessionKey === "string" ? request.sessionKey : undefined;
+      if (!isAgentIdDerivedFromAcpSessionKey(agentId, requestedKeyForAgentCheck)) {
+        const knownAgents = listAgentIds(cfg);
+        if (!knownAgents.includes(agentId)) {
+          respond(
+            false,
+            undefined,
+            errorShape(
+              ErrorCodes.INVALID_REQUEST,
+              `invalid agent params: unknown agent id "${request.agentId}"`,
+            ),
+          );
+          return;
+        }
       }
     }
 

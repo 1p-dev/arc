@@ -1329,6 +1329,16 @@ export interface SessionGroupMember {
   status?: string;
   startedAt?: number;
   endedAt?: number;
+  /** ACP coding-harness runtime facts for `agent:*:acp:*` members. Absent when
+   * the session has no ACP runtime metadata (for example after `/acp close`
+   * cleared it) -- the UI treats that absence as "session ended". A dead
+   * queue owner is NOT ended: the meta persists and the next prompt revives
+   * the session, so `state` alone never means unusable. */
+  acp?: {
+    agent: string;
+    mode: "persistent" | "oneshot";
+    state: "idle" | "running" | "error";
+  };
 }
 
 export interface SessionGroupResult {
@@ -1444,6 +1454,15 @@ function buildSessionGroupMember(params: {
     status: run ? resolveSubagentSessionStatus(run) : entry?.status,
     startedAt: run ? getSubagentSessionStartedAt(run) : entry?.startedAt,
     endedAt: run ? run.endedAt : entry?.endedAt,
+    ...(entry?.acp
+      ? {
+          acp: {
+            agent: entry.acp.agent,
+            mode: entry.acp.mode,
+            state: entry.acp.state,
+          },
+        }
+      : {}),
   };
 }
 

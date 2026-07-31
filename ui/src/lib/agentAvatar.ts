@@ -1,4 +1,5 @@
 import type React from "react";
+import { acpHarnessAvatarUrl } from "@/lib/acp-harness";
 
 type AgentLike = {
   id?: string;
@@ -44,6 +45,13 @@ export function getAgentAvatarFallback(agent: AgentLike): string {
   // here (rather than only in getAgentAvatarUrl) means the onError swap lands
   // on the mark too, so a transient load hiccup never reveals a DiceBear face.
   if (agent.id === EASY_AGENT_ID) return EASY_MARK_AVATAR;
+  // ACP coding-harness identities (message avatars carry the harness id from
+  // the session key, e.g. "claude"/"codex") show the provider's bundled brand
+  // mark. Static local map, zero RPC; an uploaded custom avatar on a real
+  // embedded agent that happens to share the id still wins in
+  // getAgentAvatarUrl -- only the fallback changes.
+  const harnessAvatar = acpHarnessAvatarUrl(agent.id);
+  if (harnessAvatar) return harnessAvatar;
   const seed = encodeURIComponent(agent.id || agent.identity?.name || agent.name || "agent");
   const bg = BG_POOL[hashSeed(seed) % BG_POOL.length];
   return `https://api.dicebear.com/9.x/personas/svg?seed=${seed}&radius=50&scale=110&backgroundColor=${bg}`;

@@ -7,6 +7,7 @@ import { toast } from "sonner";
 import { ComposerPrimitive, AttachmentPrimitive } from "@assistant-ui/react";
 import { useAui, useAuiState } from "@assistant-ui/store";
 import { cn } from "@/lib/utils";
+import { isAcpHarnessSession } from "@/lib/agent-detail-policy";
 import { Progress } from "@/components/ui/progress";
 import {
   DropdownMenu,
@@ -1342,36 +1343,42 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, started, on
                       opens the full picker; the adjoining effort zone opens a
                       mini level menu. Thin divider between the zones; the effort
                       zone renders nothing for models without a controllable
-                      effort surface. */}
-                  <ComposerModelControlsReveal ready={modelControlsReady}>
-                    <div className="flex items-center shrink-0 min-w-0">
-                      <ModelMenuPopover
-                        currentSessionTokens={currentSessionTokens /* secret-scan-ok: chat usage count, not a credential */}
-                        onCompactRequest={() => setCompactConfirmOpen(true)}
-                      />
-                      {/* Divider lives inside EffortMenu so it renders only when the
-                          effort zone does -- a model with no controllable effort
-                          surface shows the model chip alone, not a dangling
-                          separator. */}
-                      {!isMobile ? <EffortMenu /> : null}
-                    </div>
-                    <div className={isMobile ? "hidden" : "contents"}>
-                      <ContextUsageIndicator
-                        sessionRow={currentSessionRow}
-                        sessionKey={composerSessionKey}
-                        confirmOpen={compactConfirmOpen}
-                        onConfirmOpenChange={setCompactConfirmOpen}
-                        onCompactRequest={() => {
-                          // Inject the `/compact` slash command into the composer
-                          // and send it. chat.send treats `/compact` as a server-
-                          // side command, acks immediately, and runs the actual
-                          // compaction asynchronously (see useChatSync's
-                          // sendSlashCommand).
-                          handleCompactSend();
-                        }}
-                      />
-                    </div>
-                  </ComposerModelControlsReveal>
+                      effort surface.
+                      Hidden entirely for ACP coding-harness chats: the harness
+                      owns its model, so a model/effort patch on the child
+                      session row would only write a misleading override that
+                      the harness never reads. */}
+                  {!isAcpHarnessSession(composerSessionKey) ? (
+                    <ComposerModelControlsReveal ready={modelControlsReady}>
+                      <div className="flex items-center shrink-0 min-w-0">
+                        <ModelMenuPopover
+                          currentSessionTokens={currentSessionTokens /* secret-scan-ok: chat usage count, not a credential */}
+                          onCompactRequest={() => setCompactConfirmOpen(true)}
+                        />
+                        {/* Divider lives inside EffortMenu so it renders only when the
+                            effort zone does -- a model with no controllable effort
+                            surface shows the model chip alone, not a dangling
+                            separator. */}
+                        {!isMobile ? <EffortMenu /> : null}
+                      </div>
+                      <div className={isMobile ? "hidden" : "contents"}>
+                        <ContextUsageIndicator
+                          sessionRow={currentSessionRow}
+                          sessionKey={composerSessionKey}
+                          confirmOpen={compactConfirmOpen}
+                          onConfirmOpenChange={setCompactConfirmOpen}
+                          onCompactRequest={() => {
+                            // Inject the `/compact` slash command into the composer
+                            // and send it. chat.send treats `/compact` as a server-
+                            // side command, acks immediately, and runs the actual
+                            // compaction asynchronously (see useChatSync's
+                            // sendSlashCommand).
+                            handleCompactSend();
+                          }}
+                        />
+                      </div>
+                    </ComposerModelControlsReveal>
+                  ) : null}
                 </div>
                 <div className="flex shrink-0 items-center gap-0.5 md:gap-1">
                   {!hideAttachments && <ComposerAddAttachmentButton />}
