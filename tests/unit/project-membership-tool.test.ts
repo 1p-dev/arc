@@ -268,7 +268,7 @@ describe("project inspection, navigation, and administration tools", () => {
     expect(memberships.main).toContain(created.project.id);
     expect(memberships.coordinator).toContain(created.project.id);
     expect(memberships["flowdown-compiler"]).toContain(created.project.id);
-    expect(memberships.passthrough).toEqual([DEFAULT_PROJECT_ID]);
+    expect(memberships.passthrough).toEqual([DEFAULT_PROJECT_ID, created.project.id]);
 
     const beforeSecondRepair = bulkMembership("agent");
     expect(body(await admin.execute("repair-again", { action: "repair_defaults" }))).toMatchObject({

@@ -210,7 +210,7 @@ describe("easy.db Projects store", () => {
     for (const entityType of PROJECT_ENTITY_TYPES)
       linkEntity(entityType, `${entityType}-1`, project.id);
     expect(getProject(project.id)?.counts).toEqual({
-      agent: 3,
+      agent: 4,
       workspace: 1,
       memory: 1,
       job: 1,
@@ -231,14 +231,17 @@ describe("easy.db Projects store", () => {
         .map((project) => project.id)
         .sort(),
     ).toEqual([one.id, two.id].sort());
-    expect(projectMembershipSet(one.id, "agent")).toEqual(new Set(["agent-1", "general", "main"]));
+    expect(projectMembershipSet(one.id, "agent")).toEqual(
+      new Set(["agent-1", "general", "main", "passthrough"]),
+    );
     const oneAgentLinks = listLinksForProject(one.id, "agent");
-    expect(oneAgentLinks).toHaveLength(3);
+    expect(oneAgentLinks).toHaveLength(4);
     expect(oneAgentLinks).toEqual(
       expect.arrayContaining([
         expect.objectContaining({ entityId: "main", entityType: "agent", projectId: one.id }),
         expect.objectContaining({ entityId: "general", entityType: "agent", projectId: one.id }),
         expect.objectContaining({ entityId: "agent-1", entityType: "agent", projectId: one.id }),
+        expect.objectContaining({ entityId: "passthrough", entityType: "agent", projectId: one.id }),
       ]),
     );
 
@@ -446,7 +449,7 @@ describe("easy.db Projects store", () => {
     },
   );
 
-  it("derives System agents across projects and keeps reserved agents in Default Project only", () => {
+  it("derives System agents and passthrough across projects and keeps engram in Default Project only", () => {
     const one = createProject({ name: "One" });
     const two = createProject({ name: "Two" });
     setSystemAgentIds(["coordinator", "flowdown-compiler", "engram", "passthrough"]);
@@ -457,10 +460,10 @@ describe("easy.db Projects store", () => {
       "flowdown-compiler": [DEFAULT_PROJECT_ID, one.id, two.id],
       general: [DEFAULT_PROJECT_ID, one.id, two.id],
       main: [DEFAULT_PROJECT_ID, one.id, two.id],
-      passthrough: [DEFAULT_PROJECT_ID],
+      passthrough: [DEFAULT_PROJECT_ID, one.id, two.id],
     });
     expect(projectMembershipSet(two.id, "agent")).toEqual(
-      new Set(["coordinator", "flowdown-compiler", "general", "main"]),
+      new Set(["coordinator", "flowdown-compiler", "general", "main", "passthrough"]),
     );
     expect(listProjectsForEntity("agent", "coordinator").map((project) => project.id)).toEqual([
       DEFAULT_PROJECT_ID,
@@ -469,6 +472,8 @@ describe("easy.db Projects store", () => {
     ]);
     expect(listProjectsForEntity("agent", "passthrough").map((project) => project.id)).toEqual([
       DEFAULT_PROJECT_ID,
+      one.id,
+      two.id,
     ]);
     expect(listProjectsForEntity("agent", "engram").map((project) => project.id)).toEqual([
       DEFAULT_PROJECT_ID,
@@ -478,17 +483,16 @@ describe("easy.db Projects store", () => {
       expect.objectContaining({ entityId: "flowdown-compiler", mutable: false }),
       expect.objectContaining({ entityId: "general", mutable: true }),
       expect.objectContaining({ entityId: "main", mutable: false }),
+      expect.objectContaining({ entityId: "passthrough", mutable: false }),
     ]);
-    expect(
-      listLinksForProject(DEFAULT_PROJECT_ID, "agent").some(
-        (link) => link.entityId === "passthrough",
-      ),
-    ).toBe(false);
+    expect(listLinksForProject(DEFAULT_PROJECT_ID, "agent")).toContainEqual(
+      expect.objectContaining({ entityId: "passthrough", mutable: false }),
+    );
     expect(listLinksForProject(DEFAULT_PROJECT_ID, "agent")).toContainEqual(
       expect.objectContaining({ entityId: "engram", mutable: false }),
     );
-    expect(getProject(one.id)?.counts.agent).toBe(4);
-    expect(getProject(DEFAULT_PROJECT_ID)?.counts.agent).toBe(5);
+    expect(getProject(one.id)?.counts.agent).toBe(5);
+    expect(getProject(DEFAULT_PROJECT_ID)?.counts.agent).toBe(6);
 
     for (const agentId of ["coordinator", "flowdown-compiler", "engram", "passthrough"]) {
       expect(() => linkEntity("agent", agentId, one.id)).toThrow(

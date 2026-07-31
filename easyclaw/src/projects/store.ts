@@ -95,7 +95,10 @@ const systemAgentState = globalThis as typeof globalThis & {
   __easyProjectSystemAgentIds?: Set<string>;
 };
 const systemAgentIds = (systemAgentState.__easyProjectSystemAgentIds ??= new Set<string>());
-const DEFAULT_ONLY_SYSTEM_AGENT_IDS = new Set([ENGRAM_AGENT_ID, PASSTHROUGH_AGENT_ID]);
+const DEFAULT_ONLY_SYSTEM_AGENT_IDS = new Set([ENGRAM_AGENT_ID]);
+// Reserved System agents keep fixed derived membership independent of tag sync:
+// engram stays in Default Project only, passthrough is a member of every project.
+const RESERVED_SYSTEM_AGENT_IDS = new Set([ENGRAM_AGENT_ID, PASSTHROUGH_AGENT_ID]);
 
 function isEngramSessionKey(sessionKey: string): boolean {
   return parseAgentSessionKey(sessionKey)?.agentId === ENGRAM_AGENT_ID;
@@ -108,7 +111,7 @@ function isSingleProjectEntityType(entityType: ProjectEntityType): boolean {
 function isDerivedAgent(entityType: ProjectEntityType, entityId: string): boolean {
   return (
     entityType === "agent" &&
-    (DEFAULT_ONLY_SYSTEM_AGENT_IDS.has(entityId) || systemAgentIds.has(entityId))
+    (RESERVED_SYSTEM_AGENT_IDS.has(entityId) || systemAgentIds.has(entityId))
   );
 }
 
@@ -134,7 +137,7 @@ function allProjectIds(db: DatabaseSync): string[] {
 
 function derivedAgentProjectIds(db: DatabaseSync, agentId: string): string[] | null {
   if (DEFAULT_ONLY_SYSTEM_AGENT_IDS.has(agentId)) return [DEFAULT_PROJECT_ID];
-  if (systemAgentIds.has(agentId)) return allProjectIds(db);
+  if (agentId === PASSTHROUGH_AGENT_ID || systemAgentIds.has(agentId)) return allProjectIds(db);
   return null;
 }
 
@@ -263,7 +266,8 @@ function rowToProject(row: ProjectRow): Project {
       agent:
         Number(row.agent_count ?? 0) +
         systemAgentIds.size +
-        (row.id === DEFAULT_PROJECT_ID ? 1 : 0),
+        1 + // passthrough is derived into every project
+        (row.id === DEFAULT_PROJECT_ID ? DEFAULT_ONLY_SYSTEM_AGENT_IDS.size : 0),
       workspace: Number(row.workspace_count ?? 0),
       memory: Number(row.memory_count ?? 0),
       job: Number(row.job_count ?? 0),
@@ -371,7 +375,7 @@ export function setSystemAgentIds(agentIds: string[]): void {
   const next = new Set(
     agentIds
       .map((id) => id.trim())
-      .filter((id) => id && !DEFAULT_ONLY_SYSTEM_AGENT_IDS.has(id) && id !== DEFAULT_AGENT_ID),
+      .filter((id) => id && !RESERVED_SYSTEM_AGENT_IDS.has(id) && id !== DEFAULT_AGENT_ID),
   );
   const unchanged =
     next.size === systemAgentIds.size && [...next].every((id) => systemAgentIds.has(id));
@@ -1095,6 +1099,16 @@ export function listLinksForProject(
         mutable: false,
       });
     }
+    if (!links.some((link) => link.entityId === PASSTHROUGH_AGENT_ID)) {
+      links.push({
+        projectId,
+        entityType: "agent",
+        entityId: PASSTHROUGH_AGENT_ID,
+        access: "use",
+        createdAt: project.createdAt,
+        mutable: false,
+      });
+    }
     if (
       projectId === DEFAULT_PROJECT_ID &&
       !links.some((link) => link.entityId === ENGRAM_AGENT_ID)
@@ -1130,7 +1144,7 @@ export function bulkMembership(entityTypeValue: ProjectEntityType): Record<strin
   if (entityType === "agent") {
     const projectIds = allProjectIds(getEasyDb());
     for (const agentId of systemAgentIds) result[agentId] = [...projectIds];
-    result[PASSTHROUGH_AGENT_ID] = [DEFAULT_PROJECT_ID];
+    result[PASSTHROUGH_AGENT_ID] = [...projectIds];
     result[ENGRAM_AGENT_ID] = [DEFAULT_PROJECT_ID];
   }
   return result;
@@ -1165,8 +1179,8 @@ export function projectMembershipSet(
   const result = new Set(rows.map((row) => row.entity_id));
   if (entityType === "agent") {
     for (const agentId of systemAgentIds) result.add(agentId);
+    result.add(PASSTHROUGH_AGENT_ID);
     if (projectId === DEFAULT_PROJECT_ID) {
-      result.add(PASSTHROUGH_AGENT_ID);
       result.add(ENGRAM_AGENT_ID);
     }
   }

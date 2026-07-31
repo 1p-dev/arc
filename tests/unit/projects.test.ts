@@ -108,7 +108,7 @@ describe("project schema and data layer", () => {
     expect(created.name).toBe("Launch");
     expect(created.description).toBe("First release");
     expect(getProject(created.id)?.counts).toEqual({
-      agent: 2, workspace: 0, memory: 0, job: 0,
+      agent: 3, workspace: 0, memory: 0, job: 0,
       flow: 0, scheduled_task: 0, contact_list: 0,
     });
 
@@ -145,7 +145,7 @@ describe("project schema and data layer", () => {
       zebra.id,
     ]);
     expect(getProject(alpha.id)?.counts).toEqual({
-      agent: 3, workspace: 1, memory: 1, job: 1,
+      agent: 4, workspace: 1, memory: 1, job: 1,
       flow: 1, scheduled_task: 1, contact_list: 1,
     });
     expect(getProject(zebra.id)?.counts.job).toBe(1);
@@ -192,16 +192,18 @@ describe("project schema and data layer", () => {
     expect(listLinksForProject(project.id).map(({ entityType, entityId }) => [entityType, entityId])).toEqual([
       ["agent", "general"],
       ["agent", "main"],
+      ["agent", "passthrough"],
       ["agent", "agent-1"],
       ["workspace", "workspace-1"],
     ]);
     expect(listLinksForProject(project.id, "agent").map((link) => link.entityId)).toEqual([
       "general",
       "main",
+      "passthrough",
       "agent-1",
     ]);
     expect(projectMembershipSet(project.id, "agent")).toEqual(
-      new Set(["general", "main", "agent-1"]),
+      new Set(["general", "main", "passthrough", "agent-1"]),
     );
     expect(deleteLinksForEntity("agent", "agent-1")).toBe(1);
     expect(deleteLinksForEntity("agent", "agent-1")).toBe(0);
