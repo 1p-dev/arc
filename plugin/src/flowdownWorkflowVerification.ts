@@ -21,7 +21,7 @@ import type { WorkspaceCallerContext } from "./workspace-access.js";
 import { resolveAgentFlowPath } from "./tools/flowdown-lint.js";
 
 export type FlowdownWorkflowVerificationResult =
-  | { ok: true; workflow: FlowdownCompileWorkflow }
+  | { ok: true; workflow: FlowdownCompileWorkflow; flowName: string }
   | {
       ok: false;
       error: string;
@@ -188,6 +188,7 @@ export async function verifyFlowdownWorkflowRequest(input: {
 
   return {
     ok: true,
+    flowName,
     workflow: {
       kind: "flowdown-compile",
       operation,

@@ -5,6 +5,7 @@ import {
   getLatestSuccessfulFlowBuild,
   type FlowBuild,
 } from "./flowBuildRegistry.js";
+import type { Job } from "./types.js";
 
 export type FlowdownRevisionBaseVerification =
   | { ok: true; build: FlowBuild }
@@ -17,6 +18,54 @@ export type FlowdownRevisionBaseVerification =
         | "revision_base_artifact_missing";
       message: string;
     };
+
+export type FlowdownRevisionResumeTarget = {
+  jobId: string;
+  resumeRunId: string;
+  baseBuildId: string;
+};
+
+/** Find the completed compile lane which owns the latest accepted build. */
+export function findFlowdownRevisionResumeTarget(input: {
+  jobs: Job[];
+  workspaceId: string;
+  flowName: string;
+  flowPath: string;
+}): FlowdownRevisionResumeTarget | null {
+  const build = getLatestSuccessfulFlowBuild({
+    workspaceId: input.workspaceId,
+    flowName: input.flowName,
+  });
+  if (
+    !build
+    || !build.artifactAvailable
+    || build.shape !== "state-machine"
+    || path.resolve(build.flowPath) !== path.resolve(input.flowPath)
+  ) {
+    return null;
+  }
+
+  const candidates = input.jobs
+    .filter((job) => {
+      const workflow = job.team.config.workflow;
+      return job.status === "completed"
+        && job.runs.length > 0
+        && workflow?.kind === "flowdown-compile"
+        && workflow.verification.workspaceId === input.workspaceId
+        && path.resolve(workflow.verification.flowPath) === path.resolve(input.flowPath);
+    })
+    .sort((left, right) => {
+      const leftMatchesBuild = left.team.config.workflow?.verification.sourceHash === build.sourceHash ? 1 : 0;
+      const rightMatchesBuild = right.team.config.workflow?.verification.sourceHash === build.sourceHash ? 1 : 0;
+      return rightMatchesBuild - leftMatchesBuild
+        || right.updatedAt.localeCompare(left.updatedAt);
+    });
+  const job = candidates[0];
+  const resumeRunId = job?.runs.at(-1);
+  return job && resumeRunId
+    ? { jobId: job.id, resumeRunId, baseBuildId: build.id }
+    : null;
+}
 
 /** Bind an in-place revision to the latest accepted build it is correcting. */
 export function verifyFlowdownRevisionBase(input: {

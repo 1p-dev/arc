@@ -692,6 +692,43 @@ Do it.
     expect(await listJobs()).toEqual([]);
   });
 
+  it("refuses a fresh-compile disguise when an accepted build has a completed job", async () => {
+    const originalSource = "# Flow: preflight-example\n\n## Trigger\n\nManual run.\n\n## Steps\n\n### Process\n\nProcess the input.\n";
+    const original = createSignedFlow({ source: originalSource });
+    const running = await createRunningFlowdownJob(original.workflow, "accepted-revision-target");
+    getDb().prepare("UPDATE runs SET status = 'done' WHERE id = ?").run(running.runId);
+    const completedJob = await getJob(running.jobId);
+    if (!completedJob) throw new Error("missing completed Flowdown job");
+    completedJob.status = "completed";
+    await saveJob(completedJob);
+    const baseBuild = createFlowBuild({
+      workspaceId: setup.defaultWorkspace.id,
+      flowName: "preflight-example",
+      flowPath: original.flowPath,
+      executionProjectId: setup.project.id,
+      sourceHash: original.permit.sourceHash,
+      artifact: {
+        command: "node",
+        args: ["artifact.mjs"],
+        cwd: dirname(original.flowPath),
+      },
+      status: "built",
+    });
+
+    const revised = createSignedFlow({
+      source: originalSource.replace("Process the input.", "Process the corrected input."),
+    });
+    expect(await createFlowdownJob(revised.workflow)).toMatchObject({
+      error: "flowdown_revision_requires_resume",
+      jobId: running.jobId,
+      resumeRunId: running.runId,
+      baseBuildId: baseBuild.id,
+      nextTool: "job_run",
+      message: expect.stringContaining("No new job was created"),
+    });
+    expect((await listJobs()).map((job) => job.id)).toEqual([running.jobId]);
+  });
+
   it("rejects a permit made stale by a FLOW.md change", async () => {
     const fixture = createSignedFlow();
     appendFileSync(fixture.flowPath, "\nA new unresolved branch.\n", "utf8");

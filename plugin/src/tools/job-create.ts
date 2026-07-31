@@ -26,6 +26,7 @@ import {
   FLOWDOWN_COMPILER_AGENT_ID,
 } from "../flowdownOperatorPreflight.js";
 import { consumeIssuedFlowdownJobDispatchPermit } from "../flowdownDispatchPermitRegistry.js";
+import { findFlowdownRevisionResumeTarget } from "../flowdownRevision.js";
 import { verifyFlowdownWorkflowRequest } from "../flowdownWorkflowVerification.js";
 import { resolveCreationProjectIds } from "./project-context.js";
 
@@ -150,7 +151,7 @@ export function createJobCreateTool(
     name: "job_create",
     label: "Create Job",
     description:
-      "Create a new job. By default, creates a run and durably starts its coordinator in the same tool call (set autoRun: false to create without running). A job with a flowdown-compiler member must include a current typed workflow permit from the operator-present build-chat pre-flight; missing or stale permits stop creation before anything is written. When workspaces is omitted, the job uses the single resolved Project's default Workspace. An explicit local Workspace wins when it is registered and the caller, coordinator, and every declared worker have manage access in that Project. If any required Workspace access or the Project default is unavailable, creation stops before writing anything and explains how to repair it.",
+      "Create a new job. By default, creates a run and durably starts its coordinator in the same tool call (set autoRun: false to create without running). A job with a flowdown-compiler member must be a genuinely fresh compile and include a current typed workflow permit from the operator-present build-chat pre-flight; an existing accepted build returns its original job/run revision target instead of creating a replacement. Missing or stale permits stop creation before anything is written. When workspaces is omitted, the job uses the single resolved Project's default Workspace. An explicit local Workspace wins when it is registered and the caller, coordinator, and every declared worker have manage access in that Project. If any required Workspace access or the Project default is unavailable, creation stops before writing anything and explains how to repair it.",
     parameters: JobCreateInput,
     async execute(_id: string, params: Record<string, unknown>) {
       const input = params as {
@@ -221,6 +222,7 @@ export function createJobCreateTool(
         .some((member) => member.agentId.trim() === FLOWDOWN_COMPILER_AGENT_ID);
       const requestsFlowdownWorkflow = input.workflow !== undefined;
       let verifiedWorkflow: FlowdownCompileWorkflow | undefined;
+      let verifiedFlowName: string | undefined;
       if (hasFlowdownCompilerMember || requestsFlowdownWorkflow) {
         if (!input.workflow || input.workflow.kind !== "flowdown-compile") {
           return {
@@ -268,9 +270,32 @@ export function createJobCreateTool(
           };
         }
         verifiedWorkflow = workflowVerification.workflow;
+        verifiedFlowName = workflowVerification.flowName;
       }
 
       const existing = await listJobs();
+      if (verifiedWorkflow?.operation === "compile" && verifiedFlowName) {
+        const revisionTarget = findFlowdownRevisionResumeTarget({
+          jobs: existing,
+          workspaceId: verifiedWorkflow.verification.workspaceId,
+          flowName: verifiedFlowName,
+          flowPath: verifiedWorkflow.verification.flowPath,
+        });
+        if (revisionTarget) {
+          return {
+            content: [{
+              type: "text",
+              text: JSON.stringify({
+                error: "flowdown_revision_requires_resume",
+                message:
+                  `This flow already has an accepted build. Resume job ${revisionTarget.jobId}, run ${revisionTarget.resumeRunId}, with job_run and operation revise against base build ${revisionTarget.baseBuildId}. No new job was created.`,
+                ...revisionTarget,
+                nextTool: "job_run",
+              }),
+            }],
+          };
+        }
+      }
       if (existing.some((j) => (j.slug ?? toSlug(j.title)) === metadata.slug)) {
         return {
           content: [{ type: "text", text: JSON.stringify({ error: "job_exists", message: `A job with slug "${metadata.slug}" already exists.` }) }],
