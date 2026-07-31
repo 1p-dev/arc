@@ -137,6 +137,26 @@ describe("job attention status", () => {
     expect(payload).not.toHaveProperty("availableAgents");
   });
 
+  it("rejects run completion while a task is still active", async () => {
+    const job = fixtureJob();
+    await saveJob(job);
+    await saveRuns(job.id, [fixtureRun(job.id, "active")]);
+    await saveTasks(job.id, [fixtureTask(job.id, "claimed")]);
+
+    const result = await createRunCompleteTool().execute("tool", {
+      jobId: job.id,
+      runId: "run-attention-1",
+      summary: "A stale recovery reminder said this run was finished.",
+    });
+    const payload = JSON.parse(result.content[0].text);
+
+    expect(payload).toMatchObject({ error: "run_has_active_tasks" });
+    expect(payload.message).toContain("task-attention-1 (claimed)");
+    expect((await getJob(job.id))?.status).toBe("active");
+    const status = await createJobStatusTool().execute("tool", { jobId: job.id });
+    expect(JSON.parse(status.content[0].text).runs[0].status).toBe("active");
+  });
+
   it("does not auto-close the last run while operator input is pending", async () => {
     const job = fixtureJob({
       orchestrator: {

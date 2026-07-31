@@ -1,6 +1,14 @@
 import { randomUUID } from "crypto";
 import { RunCompleteInput } from "../tool-schemas.js";
-import { getJob, listMessages, listRuns, saveJob, saveMessages, updateRun } from "../registry.js";
+import {
+  getJob,
+  listMessages,
+  listRuns,
+  listTasks,
+  saveJob,
+  saveMessages,
+  updateRun,
+} from "../registry.js";
 import { withJobLock } from "../job-mutex.js";
 import {
   classifyTerminal,
@@ -44,6 +52,26 @@ export function createRunCompleteTool(completionDeliver?: SessionInputDeliver) {
 
         if (run.status === "done") {
           return { error: { error: "already_done", message: `Run ${runId} is already completed.` } } as const;
+        }
+
+        // A recovery reminder can be queued while every task is terminal, then
+        // arrive after the coordinator has retried or added work. Never let
+        // stale completion prose close a run out from under a live worker.
+        const activeTasks = (await listTasks(jobId)).filter(
+          (task) =>
+            task.runId === runId &&
+            ["pending", "approved", "claimed", "planning"].includes(task.status),
+        );
+        if (activeTasks.length > 0) {
+          return {
+            error: {
+              error: "run_has_active_tasks",
+              message:
+                `Run ${runId} still has active task work: ` +
+                activeTasks.map((task) => `${task.id} (${task.status})`).join(", ") +
+                ". Re-read job_status and wait for those tasks to become terminal before calling run_complete.",
+            },
+          } as const;
         }
 
         // Mark this run done

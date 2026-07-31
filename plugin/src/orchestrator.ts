@@ -74,6 +74,10 @@ const AGENT = "orchestrator";
  * before flagging the run as stuck.
  */
 const STALE_RUN_GRACE_MS = 90_000;
+// A failed-task event wakes the coordinator immediately. Give that live turn
+// time to inspect, retry or escalate the failure before the watchdog labels it
+// unhandled and queues a second, already-obsolete recovery turn.
+const UNHANDLED_FAILURE_GRACE_MS = 90_000;
 /**
  * Server-side agent dispatcher injected at service construction. Mirrors
  * `api.runtime.subagent.run` so the orchestrator can wake a coordinator
@@ -919,6 +923,8 @@ export async function checkJob(
 
   for (const task of tasks) {
     if (task.status !== "failed") continue;
+    const failedAt = task.completedAt ? new Date(task.completedAt).getTime() : 0;
+    if (failedAt > 0 && now - failedAt < UNHANDLED_FAILURE_GRACE_MS) continue;
     const taskActivities = activities.filter((activity) => activity.taskId === task.id);
     const hasEscalation = taskActivities.some(
       (activity) => (activity.kind === "escalated" || activity.kind === "retried") && activity.agent !== task.assignedTo,
@@ -999,9 +1005,12 @@ export async function checkJob(
       );
       if (inFlight.length > 0) continue;
       // Find the most recent terminal-task timestamp -- either completedAt
-      // on a done/failed task, or claimedAt as a fallback. If nothing is
-      // recent enough, skip; the coordinator gets its thinking room.
-      let latestActivityMs = 0;
+      // on a done/failed task, or claimedAt as a fallback. Include the job's
+      // updatedAt because resuming an old terminal run deliberately reopens
+      // coordinator work before any task has been retried. Without that
+      // timestamp the watchdog immediately replays the run's old completion.
+      let latestActivityMs = new Date(job.updatedAt).getTime();
+      if (!Number.isFinite(latestActivityMs)) latestActivityMs = 0;
       for (const t of runTasks) {
         const ts = t.completedAt ?? t.claimedAt ?? t.createdAt;
         if (!ts) continue;
@@ -1031,8 +1040,8 @@ export async function checkJob(
       }
       needsResume = true;
       resumeReason =
-        `Run ${run.id} has all tasks terminal but is still active. ` +
-        `Call run_complete(jobId, runId="${run.id}", summary=...) to finalise it. ` +
+        `Re-read job_status. Only if run ${run.id} is still listed in runsAwaitingCompletion ` +
+        `and has no active or pending tasks, call run_complete(jobId, runId="${run.id}", summary=...) to finalise it. ` +
         "If that response says the job completed, do not call job_close.";
       resumeTrigger = { kind: "stale-active-run", runId: run.id };
       log.infoDedup(

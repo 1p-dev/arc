@@ -126,6 +126,36 @@ describe("orchestrator state reconciliation", () => {
     expect(subagentRun).not.toHaveBeenCalled();
   });
 
+  it("does not replay old terminal tasks immediately after a job is reactivated", async () => {
+    const job = makeJob({ updatedAt: new Date().toISOString() });
+    await saveJob(job);
+    await saveRuns(JOB_ID, [makeRun()]);
+    await saveTasks(JOB_ID, [makeTask("old-terminal-task", "done", { completedAt: OLD })]);
+
+    const subagentRun = vi.fn(async () => ({ runId: "unexpected" }));
+    await checkJob(job, makeLogger(), subagentRun);
+
+    const stored = await getJob(JOB_ID);
+    expect(stored?.status).toBe("active");
+    expect(stored?.orchestrator?.needsResume).not.toBe(true);
+    expect(subagentRun).not.toHaveBeenCalled();
+  });
+
+  it("gives the coordinator time to handle a newly failed task", async () => {
+    const now = new Date().toISOString();
+    const job = makeJob({ updatedAt: now });
+    await saveJob(job);
+    await saveRuns(JOB_ID, [makeRun()]);
+    await saveTasks(JOB_ID, [makeTask("new-failure", "failed", { completedAt: now })]);
+
+    const subagentRun = vi.fn(async () => ({ runId: "unexpected" }));
+    await checkJob(job, makeLogger(), subagentRun);
+
+    const stored = await getJob(JOB_ID);
+    expect(stored?.orchestrator?.needsResume).not.toBe(true);
+    expect(subagentRun).not.toHaveBeenCalled();
+  });
+
   it("clears a resume-limit attention alert when live work supersedes it", async () => {
     const job = makeJob({
       orchestrator: {
