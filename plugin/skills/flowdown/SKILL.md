@@ -24,7 +24,7 @@ If the operator is asking to build, accept, run, schedule, watch, or manage prov
 
 `FLOW.md` says **what** the business process does — start, normal path, decisions, exceptions, approvals, side effects, failure handling, healing policy, final result. In plain business words: *"the support inbox"*, *"approved guidance"*, *"the operator's approval"*.
 
-It does **not** say how the implementation works. No queues, no "on first entry", no `previousResults`, no payload wiring, no JSON literals, no provider ids, no credentials, no `snake_case_names`, no API endpoints. The compiler turns business phrases into bindings.
+It does **not** say how the implementation works. No queues, no "on first entry", no `previousResults`, no payload wiring, no JSON literals, no provider ids, no credentials, no snake_case binding placeholders, no API endpoints. Exact result field names and business outcome values may use snake_case when they are explicitly declared as part of the caller-facing contract. The compiler turns business phrases into bindings.
 
 The compiled artifact runs as a sequence of process invocations (trigger + one resume per matched event), so steps that **WAIT** for an operator or external callback yield naturally — no special syntax in FLOW.md, no "long-running process" caveat.
 
@@ -367,7 +367,7 @@ The compiled artifact will, at the step referencing the skill, prompt its bound 
 - `RETURN` / `STOP` used as prose
 - runtime mechanics (`previousResults`, `stepScratchpad`, queue popping) leaking into source
 - JSON literals, code fences, schemas, cron objects in source
-- technical placeholders (`support_inbox`, `service:support-inbox`, identifiers, payloads, endpoints, credentials, tokens)
+- technical placeholders (`support_inbox`, `service:support-inbox`, identifiers, payloads, endpoints, credentials, tokens); explicitly declared result fields and business outcome values are not placeholders
 
 If a flow passes lint but still contains runtime mechanics, that's a linter bug — fix before proceeding.
 

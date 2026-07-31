@@ -1003,11 +1003,6 @@ CHECKERS.Y5 = (_flow, options) => {
 
 const TECHNICAL_SOURCE_PATTERNS: Array<{ pattern: RegExp; label: string; fix: string }> = [
   {
-    pattern: /`[a-z]+(?:_[a-z0-9]+)+`/,
-    label: 'snake_case placeholder',
-    fix: 'Replace technical placeholders with ordinary business words, e.g. "the support inbox" or "approved support guidance".',
-  },
-  {
     pattern: /`(?:service|tool|skill|channel|api):[^`]+`/i,
     label: 'capability id',
     fix: 'Replace capability ids with a plain-English statement of what the process needs.',
@@ -1018,6 +1013,35 @@ const TECHNICAL_SOURCE_PATTERNS: Array<{ pattern: RegExp; label: string; fix: st
     fix: 'Move integration detail into a Hint or the compiled artifact; keep the step body in business language.',
   },
 ];
+
+const SNAKE_CASE_TOKEN_PATTERN = /`[a-z]+(?:_[a-z0-9]+)+`/g;
+const SNAKE_CASE_TOKEN_REPLACEMENT_PATTERN = /`[a-z]+(?:_[a-z0-9]+)+`/g;
+const RESULT_CONTRACT_LIST_PATTERN = /\b(?:exact|fixed|named)\s+(?:business\s+)?(?:(?:outcome|result|status)(?:\s+(?:code|name|value|field)s?)?|(?:code|field|name)s?)\b/i;
+const RESULT_CONTRACT_CLAUSE_PATTERN = /\b(?:outcome|result|status)(?:\s+(?:code|name|value|field))?\s+(?:is|are|be|to|as|equals?|called|named)\b/i;
+
+function isDeclaredResultContractIdentifier(line: string, index: number, section: string): boolean {
+  if (section === 'entry point') return true;
+
+  const before = line.slice(0, index);
+  const listMatch = before.match(RESULT_CONTRACT_LIST_PATTERN);
+  if (listMatch?.index !== undefined) {
+    const listTail = before
+      .slice(listMatch.index + listMatch[0].length)
+      .replace(SNAKE_CASE_TOKEN_REPLACEMENT_PATTERN, ' ')
+      .replace(/[,:;()[\]-]/g, ' ')
+      .trim();
+    if (/^(?:(?:is|are|be|include|includes|use|uses|one|of|and|or|the|values?)\s*)*$/i.test(listTail)) {
+      return true;
+    }
+  }
+
+  const clauseStart = Math.max(
+    before.lastIndexOf(','),
+    before.lastIndexOf(';'),
+    before.toLowerCase().lastIndexOf(' and '),
+  );
+  return RESULT_CONTRACT_CLAUSE_PATTERN.test(before.slice(clauseStart + 1));
+}
 
 CHECKERS.Y6 = (_flow, options) => {
   const raw = options.rawContent;
@@ -1033,7 +1057,7 @@ CHECKERS.Y6 = (_flow, options) => {
   // bug fixed 2026-05-26: a rule firing in a context where it shouldn't.)
   // Same exemption for `## What This Process Needs`, the alternate operator-
   // facing name for the same section.
-  let inRequires = false;
+  let section = '';
 
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
@@ -1043,13 +1067,32 @@ CHECKERS.Y6 = (_flow, options) => {
     const headingMatch = trimmed.match(/^##\s+(.+?)\s*$/);
     if (headingMatch) {
       const heading = headingMatch[1].trim().toLowerCase();
-      inRequires = heading === 'requires' || heading === 'what this process needs';
+      section = heading;
       continue;
     }
 
     if (!trimmed) continue;
-    if (inRequires) continue;
+    if (section === 'requires' || section === 'what this process needs') continue;
     if (/^>\s*(?:Hint|Skills|\*\*Notes)/i.test(trimmed)) continue;
+
+    // Exact result fields and business outcome values are part of the public
+    // contract, not unresolved implementation placeholders. FLOW-SPEC v2.8
+    // permits them in Entry Point declarations and explicit result language.
+    // Keep checking other snake_case tokens on the same line so a valid
+    // outcome does not mask an unrelated binding placeholder.
+    SNAKE_CASE_TOKEN_PATTERN.lastIndex = 0;
+    let snakeCaseMatch: RegExpExecArray | null;
+    while ((snakeCaseMatch = SNAKE_CASE_TOKEN_PATTERN.exec(line)) !== null) {
+      if (isDeclaredResultContractIdentifier(line, snakeCaseMatch.index, section)) continue;
+      errs.push(fail(
+        'Y6',
+        `FLOW.md contains technical source language (snake_case placeholder). Flowdown source should read like a non-technical business process; tool bindings and data plumbing belong in hints, compiler output, or runtime metadata.`,
+        null,
+        i + 1,
+        'Replace technical placeholders with ordinary business words, e.g. "the support inbox" or "approved support guidance".',
+      ));
+      break;
+    }
 
     for (const item of TECHNICAL_SOURCE_PATTERNS) {
       if (!item.pattern.test(line)) continue;

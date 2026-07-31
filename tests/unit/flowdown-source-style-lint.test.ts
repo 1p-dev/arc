@@ -113,6 +113,63 @@ Return each email with the identifiers needed for replying and logging.
     expect(y6.every((result) => result.status === "error")).toBe(true);
   });
 
+  it("allows exact snake_case result fields and business outcome values", () => {
+    const results = lint(`# Flow: returns-decision
+
+> Decide whether a returned item qualifies for a refund.
+
+## Entry Point
+- \`days_since_purchase\` (integer, required) — whole days since purchase
+- Return \`decision_code\`, \`ok\`, and \`reason\` to the caller.
+
+## Business Rules
+- The exact outcome codes are \`refund_due\`, \`store_credit\`, and \`declined_used\`.
+
+## Healing
+Runtime healing may repair generated-code defects only.
+
+### Safe to fix
+- Generated artifact bugs that preserve the business process.
+
+### Warn operator
+- Any change to the return decision or its exact outcome codes.
+
+### Notes
+The outcome codes are a contract with the caller.
+
+## Steps
+
+### Decide the return
+**IF** the item has been used
+  - the outcome is \`declined_used\`
+  - **RETURN** the decision
+
+**ELSE**
+  - the outcome is \`refund_due\`
+  - **RETURN** the decision
+
+## On Flow Error
+Report that no decision was produced and **STOP**
+`);
+
+    const y6Errors = results.filter(
+      (result) => result.rule === "Y6" && result.status !== "pass",
+    );
+    expect(y6Errors).toEqual([]);
+  });
+
+  it("does not let a valid outcome mask a binding placeholder on the same line", () => {
+    const results = lint(baseFlow(`The exact outcome codes are \`refund_due\` and \`store_credit\`; write the decision to \`support_inbox\`.
+
+**RETURN** the final summary`));
+
+    const y6Errors = results.filter(
+      (result) => result.rule === "Y6" && result.status !== "pass",
+    );
+    expect(y6Errors).toHaveLength(1);
+    expect(y6Errors[0]?.status).toBe("error");
+  });
+
   it("rejects tool-bound capability ids in step bodies", () => {
     // Y6 was updated to allow backticked capability ids inside `## Requires`
     // (the documented place to declare them) but still flags them in step
