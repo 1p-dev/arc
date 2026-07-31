@@ -3,7 +3,6 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { OpenClawConfig } from "../config/config.js";
 import type { AuthProfileStore } from "./auth-profiles.js";
-import { makeModelFallbackCfg } from "./test-helpers/model-fallback-config-fixture.js";
 
 // Mock auth-profiles module — must be before importing model-fallback
 vi.mock("./auth-profiles.js", () => ({
@@ -19,6 +18,7 @@ vi.mock("./auth-profiles.js", () => ({
 type AuthProfilesModule = typeof import("./auth-profiles.js");
 type ModelFallbackModule = typeof import("./model-fallback.js");
 type LoggerModule = typeof import("../logging/logger.js");
+type FixtureModule = typeof import("./test-helpers/model-fallback-config-fixture.js");
 
 let mockedEnsureAuthProfileStore: ReturnType<
   typeof vi.mocked<AuthProfilesModule["ensureAuthProfileStore"]>
@@ -41,7 +41,7 @@ let registerLogTransport: LoggerModule["registerLogTransport"];
 let resetLogger: LoggerModule["resetLogger"];
 let setLoggerOverride: LoggerModule["setLoggerOverride"];
 
-const makeCfg = makeModelFallbackCfg;
+let makeCfg: FixtureModule["makeModelFallbackCfg"];
 let unregisterLogTransport: (() => void) | undefined;
 
 async function loadModelFallbackProbeModules() {
@@ -49,6 +49,16 @@ async function loadModelFallbackProbeModules() {
   const authProfilesModule = await import("./auth-profiles.js");
   const loggerModule = await import("../logging/logger.js");
   const modelFallbackModule = await import("./model-fallback.js");
+  // The fixture seeds the routing store through module-level state, so it MUST
+  // be (re-)imported from the same post-reset module registry as
+  // model-fallback.js. A statically imported fixture seeds a stale store
+  // instance while the code under test reads a fresh one, which hermetically
+  // defaults to an empty :memory: store -- the chain then collapses to the
+  // built-in default model and every chain assertion fails.
+  const fixtureModule: FixtureModule = await import(
+    "./test-helpers/model-fallback-config-fixture.js"
+  );
+  makeCfg = fixtureModule.makeModelFallbackCfg;
   mockedEnsureAuthProfileStore = vi.mocked(authProfilesModule.ensureAuthProfileStore);
   mockedGetSoonestCooldownExpiry = vi.mocked(authProfilesModule.getSoonestCooldownExpiry);
   mockedIsProfileInCooldown = vi.mocked(authProfilesModule.isProfileInCooldown);

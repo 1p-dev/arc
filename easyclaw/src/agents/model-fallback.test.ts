@@ -819,12 +819,20 @@ describe("runWithModelFallback", () => {
       });
 
       expect(result.result).toBe("ok");
+      // The collapsed identifier ("gpt-6spoof": ESC sequence and newline gone)
+      // is the sanitization proof -- a leaked raw identifier would not match.
       const warning = warnSpy.mock.calls
         .map((call) => call[0] as string)
         .find((value) => value.includes('Model "openai/gpt-6spoof" not found'));
       expect(warning).toContain('Model "openai/gpt-6spoof" not found');
-      expect(warning).not.toContain("\u001B");
-      expect(warning).not.toContain("\n");
+      // The console transport colorizes the subsystem prefix and body (vitest
+      // forces FORCE_COLOR), so strip SGR color sequences before the blanket
+      // control-character assertions. Input sanitization is already proven by
+      // the collapsed identifier above: a leaked raw "gpt-6\u001B[31m\nspoof"
+      // would never match the found warning in the first place.
+      const withoutLoggerColor = (warning ?? "").replace(/\u001B\[[0-9;]*m/g, "");
+      expect(withoutLoggerColor).not.toContain("\u001B");
+      expect(withoutLoggerColor).not.toContain("\n");
     } finally {
       warnSpy.mockRestore();
       setLoggerOverride(null);
