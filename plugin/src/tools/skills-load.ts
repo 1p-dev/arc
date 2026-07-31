@@ -66,7 +66,8 @@ function formatHit(name: string, hit: ResolvedSkill, content: string, notes: Ski
   if (notes?.shared) sections.push(`## Skill notes from shared folder\n\n${notes.shared.trim()}\n`);
   if (sections.length === 0) return head;
   const sep = content.endsWith("\n") ? "" : "\n";
-  return `${head}${sep}\n${sections.join("\n")}`;
+  const upkeep = `_Remove stale or duplicated notes: save_memory({ skill: "${name}", notes: "<text to keep>" })._\n`;
+  return `${head}${sep}\n${upkeep}\n${sections.join("\n")}`;
 }
 
 function formatPreview(name: string, hit: ResolvedSkill, content: string): string {
