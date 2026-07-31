@@ -281,7 +281,7 @@ describe("pw-tools-core", () => {
     });
 
     expect(sessionMocks.refLocator).toHaveBeenCalledWith(page, "1");
-    expect(scrollIntoViewIfNeeded).toHaveBeenCalledWith({ timeout: 60_000 });
+    expect(scrollIntoViewIfNeeded).toHaveBeenCalledWith({ timeout: 8_000 });
   });
   it("requires a ref for scrollIntoView", async () => {
     setPwToolsCoreCurrentRefLocator({ scrollIntoViewIfNeeded: vi.fn(async () => {}) });

@@ -15,7 +15,10 @@ import {
   toAIFriendlyError,
 } from "./pw-tools-core.shared.js";
 import { closePageViaPlaywright, resizeViewportViaPlaywright } from "./pw-tools-core.snapshot.js";
-import { DEFAULT_BROWSER_OPERATION_TIMEOUT_MS } from "./timeouts.js";
+import {
+  DEFAULT_BROWSER_ACTION_TIMEOUT_MS,
+  DEFAULT_BROWSER_OPERATION_TIMEOUT_MS,
+} from "./timeouts.js";
 
 type TargetOpts = {
   cdpUrl: string;
@@ -47,7 +50,7 @@ async function getRestoredPageForTarget(opts: TargetOpts) {
 function resolveInteractionTimeoutMs(timeoutMs?: number): number {
   return Math.max(
     500,
-    Math.min(60_000, Math.floor(timeoutMs ?? DEFAULT_BROWSER_OPERATION_TIMEOUT_MS)),
+    Math.min(60_000, Math.floor(timeoutMs ?? DEFAULT_BROWSER_ACTION_TIMEOUT_MS)),
   );
 }
 
@@ -429,7 +432,7 @@ export async function scrollIntoViewViaPlaywright(opts: {
 }): Promise<void> {
   const resolved = requireRefOrSelector(opts.ref, opts.selector);
   const page = await getRestoredPageForTarget(opts);
-  const timeout = normalizeTimeoutMs(opts.timeoutMs, DEFAULT_BROWSER_OPERATION_TIMEOUT_MS);
+  const timeout = normalizeTimeoutMs(opts.timeoutMs, DEFAULT_BROWSER_ACTION_TIMEOUT_MS);
 
   const label = resolved.ref ?? resolved.selector!;
   const locator = resolved.ref

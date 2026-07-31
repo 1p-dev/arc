@@ -7,6 +7,7 @@ import { buildProfileQuery, withBaseUrl } from "./client-actions-url.js";
 import { fetchBrowserJson } from "./client-fetch.js";
 import {
   DEFAULT_BROWSER_TRANSPORT_TIMEOUT_MS,
+  resolveBrowserActionTransportTimeoutMs,
   resolveBrowserTransportTimeoutMs,
 } from "./timeouts.js";
 
@@ -260,7 +261,7 @@ export async function browserAct(
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(req),
-    timeoutMs: resolveBrowserTransportTimeoutMs("timeoutMs" in req ? req.timeoutMs : undefined),
+    timeoutMs: resolveBrowserActionTransportTimeoutMs(req),
   });
 }
 

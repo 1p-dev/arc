@@ -4,7 +4,7 @@ import { browserSnapshot, browserTabs } from "../../browser/client.js";
 import { resolveBrowserConfig, resolveProfile } from "../../browser/config.js";
 import { DEFAULT_AI_SNAPSHOT_MAX_CHARS } from "../../browser/constants.js";
 import { getBrowserProfileCapabilities } from "../../browser/profile-capabilities.js";
-import { resolveBrowserTransportTimeoutMs } from "../../browser/timeouts.js";
+import { resolveBrowserActionTransportTimeoutMs } from "../../browser/timeouts.js";
 import { loadConfig } from "../../config/config.js";
 import { wrapExternalContent } from "../../security/external-content.js";
 import { imageResultFromFile, jsonResult } from "./common.js";
@@ -345,9 +345,7 @@ export async function executeActAction(params: {
           path: "/act",
           profile,
           body: request,
-          timeoutMs: resolveBrowserTransportTimeoutMs(
-            "timeoutMs" in request ? request.timeoutMs : undefined,
-          ),
+          timeoutMs: resolveBrowserActionTransportTimeoutMs(request),
         })
       : await browserToolActionDeps.browserAct(baseUrl, request, {
           profile,
@@ -375,9 +373,7 @@ export async function executeActAction(params: {
                 path: "/act",
                 profile,
                 body: retryRequest,
-                timeoutMs: resolveBrowserTransportTimeoutMs(
-                  "timeoutMs" in retryRequest ? retryRequest.timeoutMs : undefined,
-                ),
+                timeoutMs: resolveBrowserActionTransportTimeoutMs(retryRequest),
               })
             : await browserToolActionDeps.browserAct(baseUrl, retryRequest, {
                 profile,
