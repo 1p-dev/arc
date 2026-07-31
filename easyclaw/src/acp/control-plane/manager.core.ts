@@ -54,6 +54,7 @@ import {
   canonicalizeAcpSessionKey,
   createUnsupportedControlError,
   hasLegacyAcpIdentityProjection,
+  isRecoverableAcpxExitMessage,
   normalizeAcpErrorCode,
   normalizeActorKey,
   requireReadySessionMeta,
@@ -1395,17 +1396,25 @@ export class AcpSessionManager {
   }
 
   private isRuntimeStatusUnavailable(status: AcpRuntimeStatus | undefined): boolean {
+    // Only a MISSING session record makes a cached handle unusable. A "dead"
+    // status merely means the detached queue owner is gone -- the steady state
+    // under runtime isolation, where systemd tears down each invocation's
+    // transport-session cgroup (SIGTERM to the owner ~10s after it ends).
+    // `prompt` transparently revives a dead-but-recorded session in-process,
+    // so evicting on "dead" only forced a full re-ensure/replace cycle per
+    // turn (new session records, one wasted owner+adapter spin, sudo
+    // provisioning churn) and destroyed session identity/resume state.
     if (!status) {
       return false;
     }
     const detailsStatus =
       typeof status.details?.status === "string" ? status.details.status.trim().toLowerCase() : "";
-    if (detailsStatus === "dead" || detailsStatus === "no-session") {
+    if (detailsStatus === "no-session") {
       return true;
     }
     const summaryMatch = status.summary?.match(/\bstatus=([^\s]+)/i);
     const summaryStatus = summaryMatch?.[1]?.trim().toLowerCase() ?? "";
-    return summaryStatus === "dead" || summaryStatus === "no-session";
+    return summaryStatus === "no-session";
   }
 
   private async persistRuntimeOptions(params: {
@@ -1511,7 +1520,7 @@ export class AcpSessionManager {
   }
 
   private isRecoverableAcpxExitError(message: string): boolean {
-    return /^acpx exited with code \d+/i.test(message.trim());
+    return isRecoverableAcpxExitMessage(message);
   }
 
   private async evictIdleRuntimeHandles(params: { cfg: OpenClawConfig }): Promise<void> {

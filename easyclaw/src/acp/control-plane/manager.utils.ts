@@ -104,6 +104,18 @@ export function createUnsupportedControlError(params: {
   );
 }
 
+/**
+ * Failures of the "an acpx CLI invocation exited non-zero" class. Under
+ * runtime isolation the detached acpx queue owner never survives its spawning
+ * transport session (systemd tears the session cgroup down), so control verbs
+ * hitting a dead owner fail this way while a subsequent `prompt` transparently
+ * revives the session. Callers treat this class as recoverable rather than
+ * fatal for the turn.
+ */
+export function isRecoverableAcpxExitMessage(message: string): boolean {
+  return /^acpx exited with code \d+/i.test(message.trim());
+}
+
 export function resolveRuntimeIdleTtlMs(cfg: OpenClawConfig): number {
   const ttlMinutes = cfg.acp?.runtime?.ttlMinutes;
   if (typeof ttlMinutes !== "number" || !Number.isFinite(ttlMinutes) || ttlMinutes <= 0) {

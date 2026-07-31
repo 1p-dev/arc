@@ -604,7 +604,10 @@ describe("AcpSessionManager", () => {
     expect(runtimeState.runTurn).toHaveBeenCalledTimes(2);
   });
 
-  it("re-ensures cached runtime handles when the backend reports the session is dead", async () => {
+  it("reuses cached runtime handles when the backend reports a dead queue owner", async () => {
+    // "dead" only means the detached queue owner is gone (the steady state
+    // under runtime isolation); prompt revives the recorded session, so the
+    // cached handle stays usable and no re-ensure/replace cycle runs.
     const runtimeState = createRuntime();
     runtimeState.getStatus
       .mockResolvedValueOnce({
@@ -645,9 +648,82 @@ describe("AcpSessionManager", () => {
       requestId: "r2",
     });
 
-    expect(runtimeState.ensureSession).toHaveBeenCalledTimes(2);
+    expect(runtimeState.ensureSession).toHaveBeenCalledTimes(1);
     expect(runtimeState.getStatus).toHaveBeenCalledTimes(3);
     expect(runtimeState.runTurn).toHaveBeenCalledTimes(2);
+  });
+
+  it("evicts cached runtime handles when the backend reports the session record missing", async () => {
+    const runtimeState = createRuntime();
+    runtimeState.getStatus
+      .mockResolvedValueOnce({
+        summary: "status=alive",
+        details: { status: "alive" },
+      })
+      .mockResolvedValueOnce({
+        summary: "status=no-session",
+        details: { status: "no-session" },
+      })
+      .mockResolvedValueOnce({
+        summary: "status=alive",
+        details: { status: "alive" },
+      });
+    hoisted.requireAcpRuntimeBackendMock.mockReturnValue({
+      id: "acpx",
+      runtime: runtimeState.runtime,
+    });
+    hoisted.readAcpSessionEntryMock.mockReturnValue({
+      sessionKey: "agent:codex:acp:session-1",
+      storeSessionKey: "agent:codex:acp:session-1",
+      acp: readySessionMeta(),
+    });
+
+    const manager = new AcpSessionManager();
+    await manager.runTurn({
+      cfg: baseCfg,
+      sessionKey: "agent:codex:acp:session-1",
+      text: "first",
+      mode: "prompt",
+      requestId: "r1",
+    });
+    await manager.runTurn({
+      cfg: baseCfg,
+      sessionKey: "agent:codex:acp:session-1",
+      text: "second",
+      mode: "prompt",
+      requestId: "r2",
+    });
+
+    expect(runtimeState.ensureSession).toHaveBeenCalledTimes(2);
+    expect(runtimeState.runTurn).toHaveBeenCalledTimes(2);
+  });
+
+  it("runs the turn even when pre-prompt runtime controls fail with a recoverable acpx exit", async () => {
+    const runtimeState = createRuntime();
+    runtimeState.setConfigOption.mockRejectedValue(
+      new AcpRuntimeError("ACP_TURN_FAILED", "acpx exited with code 1"),
+    );
+    hoisted.requireAcpRuntimeBackendMock.mockReturnValue({
+      id: "acpx",
+      runtime: runtimeState.runtime,
+    });
+    hoisted.readAcpSessionEntryMock.mockReturnValue({
+      sessionKey: "agent:codex:acp:session-1",
+      storeSessionKey: "agent:codex:acp:session-1",
+      acp: readySessionMeta(),
+    });
+
+    const manager = new AcpSessionManager();
+    await manager.runTurn({
+      cfg: baseCfg,
+      sessionKey: "agent:codex:acp:session-1",
+      text: "first",
+      mode: "prompt",
+      requestId: "r1",
+    });
+
+    expect(runtimeState.setConfigOption).toHaveBeenCalled();
+    expect(runtimeState.runTurn).toHaveBeenCalledTimes(1);
   });
 
   it("rehydrates runtime handles after a manager restart", async () => {
