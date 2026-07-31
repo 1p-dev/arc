@@ -319,7 +319,13 @@ export function registerAgentTools(api: OpenClawPluginApi): void {
       sessionKey: ctx.sessionKey,
     }),
   );
-  api.registerTool(() => createJobProvideInputTool(subagentRunForWake));
+  api.registerTool((ctx: any) =>
+    createJobProvideInputTool(
+      subagentRunForWake,
+      ctx.workspaceDir,
+      workspaceCallerContext(ctx),
+    ),
+  );
 
   // --- Agent provisioning ---
   api.registerTool((ctx: any) => createAgentCreateTool({ sessionKey: ctx.sessionKey }));

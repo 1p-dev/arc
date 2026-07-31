@@ -6,8 +6,6 @@ import {
   getJob,
   insertRun,
   listRuns,
-  persistJobRecord,
-  publishJobSaved,
   updateRun,
 } from "../registry.js";
 import { withJobLock } from "../job-mutex.js";
@@ -19,8 +17,8 @@ import type {
 import { listProjectsForEntity } from "../projects.js";
 import type { WorkspaceCallerContext } from "../workspace-access.js";
 import { verifyFlowdownWorkflowRequest } from "../flowdownWorkflowVerification.js";
-import { consumeIssuedFlowdownJobDispatchPermit } from "../flowdownDispatchPermitRegistry.js";
-import { clearFlowdownCompileDispatches } from "../flowdownCompileDispatchRegistry.js";
+import { replaceFlowdownJobWorkflow } from "../flowdownWorkflowReplacement.js";
+import { getLatestSuccessfulFlowBuild } from "../flowBuildRegistry.js";
 import { reactivateJobIfNeeded } from "./reactivate-job.js";
 
 const MIN_SPAWN_DEPTH = 2;
@@ -66,15 +64,19 @@ export function createJobRunTool(
         };
       }
 
-      let verifiedRevisionWorkflow: FlowdownCompileWorkflow | undefined;
+      let verifiedReplacementWorkflow: FlowdownCompileWorkflow | undefined;
       if (workflow) {
-        if (workflow.kind !== "flowdown-compile" || workflow.operation !== "revise") {
+        if (
+          workflow.kind !== "flowdown-compile"
+          || (workflow.operation !== "compile" && workflow.operation !== "revise")
+        ) {
           return {
             content: [{
               type: "text",
               text: JSON.stringify({
-                error: "flowdown_revision_workflow_invalid",
-                message: "job_run accepts typed Flowdown workflow metadata only for operation revise.",
+                error: "flowdown_workflow_invalid",
+                message:
+                  "job_run accepts a re-sealed Flowdown workflow for a pre-acceptance compile correction or an accepted-build revision.",
               }),
             }],
           };
@@ -138,7 +140,37 @@ export function createJobRunTool(
             }],
           };
         }
-        verifiedRevisionWorkflow = verification.workflow;
+        if (verification.workflow.operation === "compile") {
+          if ((currentWorkflow.operation ?? "compile") !== "compile") {
+            return {
+              content: [{
+                type: "text",
+                text: JSON.stringify({
+                  error: "flowdown_compile_correction_job_mismatch",
+                  message:
+                    "A pre-acceptance compile correction cannot replace an accepted-build revision workflow.",
+                }),
+              }],
+            };
+          }
+          const accepted = getLatestSuccessfulFlowBuild({
+            workspaceId: verification.workflow.verification.workspaceId,
+            flowName: verification.flowName,
+          });
+          if (accepted) {
+            return {
+              content: [{
+                type: "text",
+                text: JSON.stringify({
+                  error: "flowdown_revision_base_required",
+                  message:
+                    `This flow already has accepted build ${accepted.id}. Resume it with operation revise and that baseBuildId.`,
+                }),
+              }],
+            };
+          }
+        }
+        verifiedReplacementWorkflow = verification.workflow;
       }
 
       if (maxSpawnDepth !== undefined && maxSpawnDepth < MIN_SPAWN_DEPTH) {
@@ -169,12 +201,13 @@ export function createJobRunTool(
           if (!target) {
             return { error: { error: "run_not_found", message: `Run ${resumeRunId} not found on job ${jobId}.` } } as const;
           }
-          if (verifiedRevisionWorkflow) {
+          if (verifiedReplacementWorkflow) {
             if (target.status !== "done" && target.status !== "failed") {
               return {
                 error: {
-                  error: "flowdown_revision_run_not_terminal",
-                  message: "The original Flowdown run must finish before a correction can replace its verified workflow.",
+                  error: "flowdown_correction_run_not_terminal",
+                  message:
+                    "Use job_provide_input while a Flowdown run is awaiting an operator answer. job_run replaces the workflow only after that run is terminal.",
                 },
               } as const;
             }
@@ -185,48 +218,24 @@ export function createJobRunTool(
               return {
                 error: {
                   error: "flowdown_revision_job_busy",
-                  message: `Run ${liveSibling.id} is still active on this job. Finish or cancel it before revising the accepted build.`,
+                  message: `Run ${liveSibling.id} is still active on this job. Finish it before replacing the sealed Flowdown workflow.`,
                 },
               } as const;
             }
 
-            const previousWorkflow = job.team.config.workflow;
-            const previousUpdatedAt = job.updatedAt;
-            job.team.config.workflow = verifiedRevisionWorkflow;
-            job.updatedAt = new Date().toISOString();
-            let consumption: ReturnType<typeof consumeIssuedFlowdownJobDispatchPermit>;
-            try {
-              consumption = consumeIssuedFlowdownJobDispatchPermit({
-                token: verifiedRevisionWorkflow.dispatchPermit.token, // secret-scan-ok: consumes a verified admission nonce.
-                jobId,
-                persistJob: () => persistJobRecord(job),
-              });
-            } catch {
-              job.team.config.workflow = previousWorkflow;
-              job.updatedAt = previousUpdatedAt;
+            const replacement = replaceFlowdownJobWorkflow({
+              job,
+              workflow: verifiedReplacementWorkflow,
+              mode: "clear-stages",
+            });
+            if (!replacement.ok) {
               return {
                 error: {
-                  error: "flowdown_job_persistence_failed",
-                  message: "The revised Flowdown workflow could not be persisted. The existing run was not resumed.",
+                  error: replacement.error,
+                  message: replacement.message,
                 },
               } as const;
             }
-            if (!consumption.ok) {
-              job.team.config.workflow = previousWorkflow;
-              job.updatedAt = previousUpdatedAt;
-              return {
-                error: {
-                  error: consumption.reason === "dispatch_permit_consumed"
-                    ? "flowdown_dispatch_permit_consumed"
-                    : consumption.reason === "dispatch_permit_expired"
-                      ? "flowdown_dispatch_permit_expired"
-                      : "flowdown_dispatch_permit_not_issued",
-                  message: consumption.message,
-                },
-              } as const;
-            }
-            clearFlowdownCompileDispatches(jobId);
-            publishJobSaved(jobId);
             await reactivateJobIfNeeded(job, new Date().toISOString());
           }
           const sk =

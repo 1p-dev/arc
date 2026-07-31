@@ -37,7 +37,11 @@ A blocking readiness check returns to build chat. If only real activation proof 
 
 Do not reproduce provider, allowlist, channel-health or webhook policy checks in prose. The stored readiness report is the source of truth until a source, review or ingress change invalidates it; that invalidation returns to build chat for a new interactive seal.
 
-## 2. Handle a focused revision before complexity
+## 2. Handle resumed corrections before complexity
+
+If the existing run was resumed with a fresh `operation:"compile"` workflow because its first build was rejected and no build was accepted, continue in this job and run. Update the canonical `plan.md` to the new source hash and amended decision, reuse the existing artifact and tests, and dispatch only the minimum stage needed to re-accept it. Do not recreate unaffected work or open another job.
+
+If the resume reason says `job_provide_input` refreshed the active workflow, the server has retained the compiler task and worker session while unlocking its plan binding. Update `plan.md`, use `task_retry` on that failed task, then resume its recorded worker session with the operator decision. Do not spawn a replacement worker unless that session is unavailable.
 
 When the server-verified workflow has `operation:"revise"`, require the latest accepted `baseBuildId` and the refreshed source, review, capability and readiness records. This job and run have been resumed deliberately. Do not create a new job or run.
 
@@ -97,7 +101,7 @@ After the planner completes, read `plan.md` once and require:
 - at least one acceptance case per material branch;
 - no `TBD`, secret, raw log or second copied plan.
 
-You may amend a planning error before compiler dispatch, then read the corrected file back. Compiler dispatch binds the exact complex-flow plan hash and makes it immutable. On the simple path, the coding worker prepares the plan and the first valid `flow_build` call binds it. Do not update either plan during worker close-out. A later decision change requires a fresh compile stage.
+You may amend a planning error before compiler dispatch, then read the corrected file back. Compiler dispatch binds the exact complex-flow plan hash and makes it immutable. On the simple path, the coding worker prepares the plan and the first valid `flow_build` call binds it. Do not update either plan during worker close-out. A re-sealed operator answer explicitly unlocks the binding for the coordinator to update before retrying the same compiler task; other later decision changes require a fresh compile stage.
 
 If it says `preflight_incomplete`, return that typed result to build chat without spawning the compiler. A predictable recipient, roster, account, permission or business choice should have been resolved there and must not become a job callback.
 

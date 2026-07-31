@@ -69,10 +69,13 @@ The normal path uses one inventory call and one final permit call. If operator a
 | Change | Path |
 |---|---|
 | A value already in `bindings.json` | `flow_patch` |
+| A local correction after the first build was rejected and no build was accepted | Resume the original job/run with a fresh `operation:"compile"` workflow and no `baseBuildId` |
 | A local code or wording correction to an accepted artifact | Resume the original job/run; one `flowdown-compiler` worker using `flowdown-revise` |
 | New or reordered steps, trigger kind, first skill/flow call, ask schema or reference shape | Managed compile job |
 
-For a local correction, record the amendment in `REVIEW.md` and `FLOW.md` where appropriate, repeat the affected pre-flight and final capability check, then call `job_run` with the original job ID, original run ID as `resumeRunId`, and typed workflow metadata containing `operation:"revise"` plus the latest accepted `baseBuildId`. The server replaces that job's verified source snapshot and resumes its original coordinator. Do not create a second job merely because the first run completed.
+For either local correction, record the amendment in `REVIEW.md` and `FLOW.md` where appropriate, repeat the affected pre-flight and final capability check, then resume the original job and run with the fresh typed workflow. Use `operation:"compile"` without `baseBuildId` when no build has yet been accepted; use `operation:"revise"` with the latest accepted `baseBuildId` after acceptance. The server rejects the wrong mode and replaces that job's verified source snapshot before resuming its original coordinator. Do not create a second job merely because the first run completed.
+
+When the active compile itself used `job_request_input`, and the operator answer changes `FLOW.md` or `REVIEW.md`, pass the fresh `operation:"compile"` workflow in `job_provide_input` with the answer. This atomically refreshes the same job's seal and unlocks its plan binding so the coordinator can update the plan and resume the existing compiler task. Passing the new hashes only in answer prose leaves the old seal intact and is insufficient.
 
 The coordinator adds one correction task and dispatches one coding worker. It does not add a planner, rewrite `plan.md` or repeat the structural compile, even when the source was originally classified as complex. `task_spawn_worker` enforces this revision shape.
 
@@ -120,7 +123,7 @@ Pass the sealed records as typed job metadata, not only as prose. For an externa
 
 For a manual or schedule-only flow, omit `readiness`; its issued `dispatchPermit` has `externalIngress:false` and `readinessReportId:null`.
 
-`job_create` accepts only a fresh compile. It verifies these records against the current files, exact ingress contract and server-issued records before writing the job, then consumes the dispatch permit once. `job_run` owns accepted-build revisions and requires the existing `jobId`, `resumeRunId`, fresh sealed workflow, `operation:"revise"` and latest `baseBuildId`. `task_spawn_worker` verifies the durable job snapshot before every planner or compiler claim. A missing, reused or stale permit returns to this build chat without opening a job callback.
+`job_create` accepts only a genuinely new compile. It verifies these records against the current files, exact ingress contract and server-issued records before writing the job, then consumes the dispatch permit once. `job_run` resumes the existing job for either a corrected, not-yet-accepted compile (`operation:"compile"`, no `baseBuildId`) or an accepted-build revision (`operation:"revise"`, latest `baseBuildId`). `task_spawn_worker` verifies the durable job snapshot before every planner or compiler claim. A missing, reused or stale permit returns to this build chat without opening a job callback.
 
 Keep the brief compact and factual. It carries source facts, operator decisions and acceptance criteria, not a task plan; the specialist coordinator owns the execution shape.
 

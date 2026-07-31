@@ -51,7 +51,12 @@ import { createFlowdownCheckCapabilitiesTool } from "../../plugin/src/tools/flow
 import { createFlowBuildTool } from "../../plugin/src/runtime/flowBuildTool.js";
 import { createJobCreateTool } from "../../plugin/src/tools/job-create.js";
 import { createJobRunTool } from "../../plugin/src/tools/job-run.js";
-import { createJobRequestInputTool, JobRequestInputInput } from "../../plugin/src/tools/job-operator-input.js";
+import {
+  createJobProvideInputTool,
+  createJobRequestInputTool,
+  JobProvideInputInput,
+  JobRequestInputInput,
+} from "../../plugin/src/tools/job-operator-input.js";
 import { createTaskLogTool } from "../../plugin/src/tools/task-log.js";
 import { createTaskSpawnWorkerTool } from "../../plugin/src/tools/task-spawn-worker.js";
 import {
@@ -673,10 +678,16 @@ Do it.
       },
     });
     expect(JobRunInput.properties.workflow).toMatchObject({
-      required: expect.arrayContaining(["operation", "baseBuildId"]),
+      required: expect.arrayContaining(["operation"]),
       properties: {
         kind: { enum: ["flowdown-compile"] },
-        operation: { enum: ["revise"] },
+        operation: { enum: ["compile", "revise"] },
+      },
+    });
+    expect(JobProvideInputInput.properties.workflow).toMatchObject({
+      properties: {
+        kind: { enum: ["flowdown-compile"] },
+        operation: { enum: ["compile"] },
       },
     });
   });
@@ -1299,6 +1310,131 @@ Do it.
       nextAction: "send",
     });
     expect((await getJob(createdDetails.jobId))?.team.config.workflow).toBeUndefined();
+  });
+
+  it("resumes a rejected pre-acceptance compile on its original job and run", async () => {
+    const source = "# Flow: preflight-example\n\n## Trigger\n\nManual run.\n\n## Steps\n\n### Process\n\nReturn the first decision.\n";
+    const original = createSignedFlow({ source });
+    const running = await createRunningFlowdownJob(original.workflow, "preaccept-correction");
+    expect(reserveFlowdownCompileDispatch({
+      jobId: running.jobId,
+      stage: "compiler",
+      taskId: "31000000-0000-4000-8000-000000000001",
+      sourceHash: original.permit.sourceHash,
+      planHash: "a".repeat(64),
+    })).toMatchObject({ ok: true });
+    getDb().prepare("UPDATE runs SET status = 'done' WHERE id = ?").run(running.runId);
+    const completedJob = await getJob(running.jobId);
+    if (!completedJob) throw new Error("missing pre-acceptance compile job");
+    completedJob.status = "completed";
+    await saveJob(completedJob);
+
+    const amended = createSignedFlow({
+      source: source.replace("first decision", "corrected decision"),
+    });
+    const result = await createJobRunTool(
+      2,
+      setup.defaultWorkspace.localPath,
+      {
+        agentId: "main",
+        sessionKey: "agent:main:aa:preaccept-correction",
+        projectId: setup.project.id,
+      },
+    ).execute("resume-preaccept-correction", {
+      jobId: running.jobId,
+      resumeRunId: running.runId,
+      task: "Apply the re-sealed decision correction without rebuilding unaffected work.",
+      workflow: { ...amended.workflow, operation: "compile" },
+    });
+
+    expect(JSON.parse(String(result.content.at(-1)?.text))).toMatchObject({
+      runId: running.runId,
+      sessionKey: running.coordinatorSessionKey,
+      resumed: true,
+      nextAction: "send",
+    });
+    expect((await getJob(running.jobId))?.team.config.workflow).toMatchObject({
+      operation: "compile",
+      verification: {
+        sourceHash: amended.permit.sourceHash,
+        reviewHash: amended.permit.reviewHash,
+      },
+    });
+    expect(getFlowdownCompileDispatch(running.jobId, "compiler")).toBeNull();
+  });
+
+  it("refreshes an active Flowdown seal through job_provide_input", async () => {
+    const source = "# Flow: preflight-example\n\n## Trigger\n\nManual run.\n\n## Steps\n\n### Process\n\nReturn the first decision.\n";
+    const original = createSignedFlow({ source });
+    const running = await createRunningFlowdownJob(original.workflow, "active-seal-refresh");
+    const taskId = "32000000-0000-4000-8000-000000000001";
+    await addFlowdownTask({
+      jobId: running.jobId,
+      runId: running.runId,
+      id: taskId,
+      title: "Compile the current decision",
+    });
+    expect(reserveFlowdownCompileDispatch({
+      jobId: running.jobId,
+      stage: "compiler",
+      taskId,
+      sourceHash: original.permit.sourceHash,
+      planHash: "b".repeat(64),
+    })).toMatchObject({ ok: true });
+    const coordinatorLog = resultJson(await createTaskLogTool(
+      "coordinator",
+      running.coordinatorSessionKey,
+    ).execute("active-seal-evidence", {
+      jobId: running.jobId,
+      taskId,
+      message: "Acceptance exposed an operator-only result contract decision.",
+    }));
+    expect(resultJson(await createJobRequestInputTool(undefined, {
+      agentId: "coordinator",
+      sessionKey: running.coordinatorSessionKey,
+    }).execute("active-seal-request", {
+      jobId: running.jobId,
+      summary: "The result contract needs an operator decision.",
+      questions: ["Which exact result envelope should callers receive?"],
+      emergentEvidence: { activityId: coordinatorLog.activityId },
+    }))).toMatchObject({ status: "ok", state: "pending-review" });
+
+    const amended = createSignedFlow({
+      source: source.replace("first decision", "operator-approved decision"),
+    });
+    const provided = resultJson(await createJobProvideInputTool(
+      undefined,
+      setup.defaultWorkspace.localPath,
+      {
+        agentId: "main",
+        sessionKey: "agent:main:aa:active-seal-refresh",
+        projectId: setup.project.id,
+      },
+    ).execute("active-seal-answer", {
+      jobId: running.jobId,
+      answer: "Use the corrected result envelope.",
+      workflow: { ...amended.workflow, operation: "compile" },
+    }));
+
+    expect(provided).toMatchObject({
+      status: "ok",
+      state: "resuming",
+      workflowUpdated: true,
+      sourceHash: amended.permit.sourceHash,
+    });
+    const stored = await getJob(running.jobId);
+    expect(stored?.orchestrator?.pendingReview).toBeUndefined();
+    expect(stored?.orchestrator?.needsResume).toBe(true);
+    expect(stored?.orchestrator?.needsResumeReason).toContain("Update the existing plan.md");
+    expect(stored?.team.config.workflow?.verification).toMatchObject({
+      sourceHash: amended.permit.sourceHash,
+      reviewHash: amended.permit.reviewHash,
+    });
+    expect(getFlowdownCompileDispatch(running.jobId, "compiler")).toMatchObject({
+      taskId,
+      sourceHash: amended.permit.sourceHash,
+      planHash: null,
+    });
   });
 
   it("requires coordinator-bound post-preflight task-log evidence before a Flowdown job can request input", async () => {

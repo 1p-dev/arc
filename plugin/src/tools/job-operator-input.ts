@@ -21,6 +21,7 @@
 // this (compiles parking invisibly on contact-list:team / contact-list:finance).
 
 import { randomUUID } from "node:crypto";
+import path from "node:path";
 
 import { withJobLock } from "../job-mutex.js";
 import {
@@ -31,7 +32,17 @@ import {
   saveJob,
 } from "../registry.js";
 import { getTaggedLogger } from "../log.js";
-import type { FlowdownEmergentInputEvidence, Job } from "../types.js";
+import { listProjectsForEntity } from "../projects.js";
+import { JobCreateInput } from "../tool-schemas.js";
+import type {
+  FlowdownCompileWorkflow,
+  FlowdownCompileWorkflowRequest,
+  FlowdownEmergentInputEvidence,
+  Job,
+} from "../types.js";
+import type { WorkspaceCallerContext } from "../workspace-access.js";
+import { verifyFlowdownWorkflowRequest } from "../flowdownWorkflowVerification.js";
+import { replaceFlowdownJobWorkflow } from "../flowdownWorkflowReplacement.js";
 
 const log = getTaggedLogger("job-operator-input");
 
@@ -229,35 +240,94 @@ export const JobProvideInputInput = {
       type: "string",
       description: "The operator's decision, verbatim and specific enough for the coordinator to act on.",
     },
+    workflow: {
+      ...JobCreateInput.properties.workflow,
+      description:
+        "For an active Flowdown compile whose operator answer amended FLOW.md or REVIEW.md, include the fresh operation compile workflow returned by the final capability check. The server replaces this same job's verified snapshot before resuming it. Omit for ordinary jobs and answers that do not change the sealed files.",
+    },
   },
 } as const;
 
-export function createJobProvideInputTool(subagentRun?: SubagentRunFn) {
+export function createJobProvideInputTool(
+  subagentRun?: SubagentRunFn,
+  workspaceDir: string = process.cwd(),
+  callerContext: WorkspaceCallerContext = {},
+) {
   return {
     name: "job_provide_input",
     label: "Provide Operator Input",
     description:
       "Deliver the operator's answer to a job that is in pending-review (it asked a question via job_request_input). " +
       "Records the answer, clears the pending-review block, and resumes the coordinator carrying the decision so it " +
-      "can resolve the dependency and finish the job.",
+      "can resolve the dependency and finish the job. If the answer changed a Flowdown source or review, attach the " +
+      "fresh typed workflow from flowdown_check_capabilities so this same job resumes against the new seal.",
     parameters: JobProvideInputInput,
     async execute(_id: string, params: Record<string, unknown>) {
-      const { jobId, answer } = params as { jobId: string; answer: string };
+      const { jobId, answer, workflow } = params as {
+        jobId: string;
+        answer: string;
+        workflow?: FlowdownCompileWorkflowRequest;
+      };
       const transition = await withJobLock(jobId, async () => {
         const job = await getJob(jobId);
         if (!job) return { error: "not_found" as const };
         const pending = job.orchestrator?.pendingReview;
         if (!pending) return { error: "not_pending" as const };
 
+        let verifiedWorkflow: FlowdownCompileWorkflow | undefined;
+        if (workflow) {
+          const currentWorkflow = job.team.config.workflow;
+          if (
+            currentWorkflow?.kind !== "flowdown-compile"
+            || !pending.emergentEvidence
+            || (currentWorkflow.operation ?? "compile") !== "compile"
+            || (workflow.operation ?? "compile") !== "compile"
+            || workflow.baseBuildId
+          ) {
+            return { error: "flowdown_workflow_refresh_invalid" as const };
+          }
+          const projects = listProjectsForEntity("job", jobId);
+          if (projects.length !== 1) {
+            return { error: "flowdown_workflow_refresh_project_invalid" as const };
+          }
+          const verification = await verifyFlowdownWorkflowRequest({
+            workflow,
+            workspaceDir,
+            callerContext,
+            projectId: projects[0].id,
+            allowConsumedByJobId: jobId,
+          });
+          if (!verification.ok) {
+            return {
+              error: "flowdown_workflow_refresh_rejected" as const,
+              detail: verification,
+            };
+          }
+          if (
+            path.resolve(currentWorkflow.flowPath) !== path.resolve(verification.workflow.flowPath)
+            || (currentWorkflow.workspaceId ?? "") !== (verification.workflow.workspaceId ?? "")
+            || currentWorkflow.verification.complexity.mode
+              !== verification.workflow.verification.complexity.mode
+          ) {
+            return { error: "flowdown_workflow_refresh_scope_changed" as const };
+          }
+          verifiedWorkflow = verification.workflow;
+        }
+
         // Clear the block and arm a resume carrying the answer. The resume
         // prompt (built by buildJobResumePrompt / dispatched by the
         // orchestrator) surfaces needsResumeReason to the coordinator, so we
         // pack the answer there.
+        const workflowRefreshReason = verifiedWorkflow
+          ? `\nThe job's verified Flowdown workflow was refreshed to sourceHash ${verifiedWorkflow.verification.sourceHash}. ` +
+            "Its compile-stage plan binding is unlocked. Update the existing plan.md to the current source hash and decision, " +
+            "then retry the failed compiler task and resume its existing worker session. Do not create another job or repeat unaffected work."
+          : "";
         const resumeReason =
           `Operator answered the pending-review question for this job. ` +
           `Apply this decision, resolve the dependency it unblocks, and continue the compile:\n\n` +
           `Question(s): ${pending.questions.join(" | ")}\n` +
-          `Operator's answer: ${answer}`;
+          `Operator's answer: ${answer}${workflowRefreshReason}`;
         job.orchestrator = {
           ...job.orchestrator,
           pendingReview: undefined,
@@ -269,21 +339,64 @@ export function createJobProvideInputTool(subagentRun?: SubagentRunFn) {
           bailedOutAt: undefined,
         };
         if (job.status !== "active") job.status = "active";
-        job.updatedAt = new Date().toISOString();
-        await saveJob(job);
-        return { resumeReason };
+        if (verifiedWorkflow) {
+          const replacement = replaceFlowdownJobWorkflow({
+            job,
+            workflow: verifiedWorkflow,
+            mode: "refresh-active-stage",
+          });
+          if (!replacement.ok) {
+            return {
+              error: "flowdown_workflow_refresh_persistence_failed" as const,
+              detail: replacement,
+            };
+          }
+        } else {
+          job.updatedAt = new Date().toISOString();
+          await saveJob(job);
+        }
+        return { resumeReason, verifiedWorkflow };
       });
       if ("error" in transition) {
-        return transition.error === "not_found"
-          ? err("not_found", `Job ${jobId} not found.`)
-          : err("not_pending", `Job ${jobId} is not awaiting operator input.`);
+        if (transition.error === "not_found") {
+          return err("not_found", `Job ${jobId} not found.`);
+        }
+        if (transition.error === "not_pending") {
+          return err("not_pending", `Job ${jobId} is not awaiting operator input.`);
+        }
+        if (transition.error === "flowdown_workflow_refresh_project_invalid") {
+          return err(
+            transition.error,
+            "The Flowdown job must belong to exactly one Project before its sealed workflow can be refreshed.",
+          );
+        }
+        if (transition.error === "flowdown_workflow_refresh_rejected") {
+          return err(transition.detail.error, transition.detail.message);
+        }
+        if (transition.error === "flowdown_workflow_refresh_scope_changed") {
+          return err(
+            transition.error,
+            "The amended Flowdown workflow changed path, Workspace or compile complexity. Start a newly sealed compile job for that structural change.",
+          );
+        }
+        if (transition.error === "flowdown_workflow_refresh_persistence_failed") {
+          return err(transition.detail.error, transition.detail.message);
+        }
+        return err(
+          "flowdown_workflow_refresh_invalid",
+          "A pending Flowdown compile can refresh only its own pre-acceptance operation compile workflow after verified emergent input.",
+        );
       }
       log.info({ evt: "job-input-provided", job: jobId }, answer.slice(0, 200));
 
       return ok({
         jobId,
         state: "resuming",
-        message: "Answer recorded; the coordinator will resume and apply it on the next orchestrator tick.",
+        workflowUpdated: Boolean(transition.verifiedWorkflow),
+        sourceHash: transition.verifiedWorkflow?.verification.sourceHash ?? null,
+        message: transition.verifiedWorkflow
+          ? "Answer and refreshed Flowdown seal recorded; the original coordinator will update its plan and resume the existing compiler task."
+          : "Answer recorded; the coordinator will resume and apply it on the next orchestrator tick.",
       });
     },
   };

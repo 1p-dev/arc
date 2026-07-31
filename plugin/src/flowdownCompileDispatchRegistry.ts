@@ -85,6 +85,22 @@ export function clearFlowdownCompileDispatches(jobId: string): void {
   ).run(...sqlParams(jobId));
 }
 
+/**
+ * Rebind an in-flight compile lane after the operator has re-sealed the source.
+ * The task and worker session stay intact, while clearing planHash unlocks the
+ * coordinator-owned plan for the amended decision before acceptance resumes.
+ */
+export function refreshFlowdownCompileDispatches(
+  jobId: string,
+  sourceHash: string,
+): void {
+  getDb().prepare(
+    `UPDATE flow_compile_dispatches
+        SET sourceHash = ?, planHash = NULL, reservedAt = ?
+      WHERE jobId = ?`,
+  ).run(...sqlParams(sourceHash, Date.now(), jobId));
+}
+
 export function bindFlowdownCompilePlan(input: {
   jobId: string;
   taskId: string;
