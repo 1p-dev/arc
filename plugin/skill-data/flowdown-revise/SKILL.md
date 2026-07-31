@@ -1,6 +1,6 @@
 ---
 name: flowdown-revise
-description: "Apply a correction to an ALREADY-BUILT Flowdown flow by editing the existing build in place, not recompiling from scratch. Use when a flow with an accepted build needs a CODE-level change (a new branch, a fixed condition, a reworded hard-coded step). NOT for config-only changes (use flow_patch) and NOT for structural changes — steps/triggers/RUN-SKILL/schema-shape — which need a full compile via flowdown-compile. One worker, no coordinator."
+description: "Apply a correction to an ALREADY-BUILT Flowdown flow by editing the existing build in place, not recompiling from scratch. Use when a flow with an accepted build needs a CODE-level change (a new branch, a fixed condition, a reworded hard-coded step). NOT for config-only changes (use flow_patch) and NOT for structural changes such as steps, triggers, RUN SKILL or schema shape, which need a full compile via flowdown-compile. Runs as one compiler task after the original job and run resume."
 color: indigo
 emoji: "✏️"
 disable-model-invocation: true
@@ -11,10 +11,11 @@ metadata:
 
 # Flowdown — Revise a built flow (edit in place, don't rebuild)
 
-A correction to a flow that ALREADY compiled. The flow directory is self-contained,
-so you edit what the correction changes and re-accept — seconds-to-minutes, not the
-~15-min from-scratch compile. You are ONE worker doing the whole thing; there is no
-coordinator and no plan-task/build-task split.
+A correction to a flow that ALREADY compiled. The flow directory is self-contained, so edit what the correction changes and re-accept in seconds or minutes, rather than repeating the roughly 15-minute from-scratch compile. One compiler worker does the edit and re-acceptance in the resumed original job and run; there is no planner or full plan/build split.
+
+## Invocation boundary
+
+`flow_build` accepts only the current Flowdown job's server-verified pre-flight. When an operator corrects a flow after acceptance, the build chat records the amendment, refreshes the source-bound seal and readiness evidence, then calls `job_run` with the original job ID, its existing `resumeRunId`, `operation:"revise"` and the latest accepted `baseBuildId`. This resumes the original coordinator, which creates one coding task for the compiler worker. Do not create a second job, planner or plan. The operator chat does not edit generated artifact files or call `flow_build` directly.
 
 ## When this runs — and when it does NOT
 
@@ -47,15 +48,15 @@ All in `flows/<flow>/`, alongside `FLOW.md`:
 | `build-info.json` | the last accepted build's provenance |
 | `backups/<timestamp>.FLOW.md` | auto-snapshotted FLOW.md history — every accepted build writes one here if the FLOW.md content changed. Read-only audit trail; revert by copying back to `FLOW.md`. You don't manage this. |
 
-Tools: `edit` (targeted edits), `flow_build` (re-accept — same gate + smoke as a fresh
-build). Load `flowdown-tools` only if your edit touches `rt.*` runtime calls; a pure
-logic edit needs nothing else.
+Worker tools: `edit` (targeted edits), `flow_build` (re-accept — same gate + smoke as a
+fresh build). Load `flowdown-tools` only if your edit touches `rt.*` runtime calls; a
+pure logic edit needs nothing else.
 
 ## The job
 
 Apply the `REVIEW.md` correction by changing ONLY what it requires:
 
-1. Record the correction in `REVIEW.md` and add one scenario that pins the corrected behaviour. The managed compile plan belongs to its job workspace; do not create or copy a plan beside `FLOW.md`.
+1. Confirm the sealed correction is already recorded in `REVIEW.md`, then add one scenario that pins the corrected behaviour. Do not change `FLOW.md` or `REVIEW.md` after the revision seal, and do not create or copy a plan.
 2. Edit `business-logic.mjs` (and `artifact.mjs` only if the change reaches the
    runtime shell).
 3. Add/adjust the `scenarios.test.mjs` case for the corrected behaviour.
@@ -111,8 +112,7 @@ email. Who should be on it?" not "recipient list finance resolved 0 contacts". S
   observed 2026-05-25: a revise edited `business-logic.mjs` + re-accepted + kept
   scenarios green but wrote no `REVIEW.md` and left `FLOW.md` stale, so the change
   would vanish on a from-scratch recompile.
-- **One unit of work.** Don't create tasks, spawn workers, or hand off to a
-  coordinator. Plan-revise + edit + re-accept are yours, in this session.
+- **One compiler task.** Inside the resumed original job and run, don't create more tasks or spawn workers. Edit, test and re-accept in this compiler session; the coordinator verifies the result and closes the job.
 
 ## Done — the edit is NOT the deliverable; the re-accepted build is
 

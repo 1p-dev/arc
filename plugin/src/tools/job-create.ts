@@ -1,7 +1,5 @@
 import { randomUUID } from "crypto";
-import fs from "node:fs";
 import * as path from "path";
-import { parseFlow } from "../../../flowdown/lib/parser.js";
 import { JobCreateInput, COORDINATOR_AGENT_ID } from "../tool-schemas.js";
 import {
   insertRun,
@@ -25,20 +23,10 @@ import { linkEntity } from "../projects.js";
 import { resolveProjectDefaultWorkspace } from "../project-setup.js";
 import { requireWorkspaceAccess, type WorkspaceCallerContext } from "../workspace-access.js";
 import {
-  classifyFlowdownCompileComplexity,
   FLOWDOWN_COMPILER_AGENT_ID,
-  verifyFlowdownOperatorPreflightPermit,
 } from "../flowdownOperatorPreflight.js";
-import {
-  classifyFlowdownIngress,
-  type FlowdownIngressProfile,
-} from "../flowdownIngress.js";
-import { verifyIssuedFlowReadinessReport } from "../flowReadinessRegistry.js";
-import {
-  consumeIssuedFlowdownJobDispatchPermit,
-  verifyIssuedFlowdownJobDispatchPermit,
-} from "../flowdownDispatchPermitRegistry.js";
-import { resolveAgentFlowPath } from "./flowdown-lint.js";
+import { consumeIssuedFlowdownJobDispatchPermit } from "../flowdownDispatchPermitRegistry.js";
+import { verifyFlowdownWorkflowRequest } from "../flowdownWorkflowVerification.js";
 import { resolveCreationProjectIds } from "./project-context.js";
 
 function normalizeWhitespace(value: string): string {
@@ -246,166 +234,40 @@ export function createJobCreateTool(
             }],
           };
         }
-
-        let resolvedFlowPath: string;
-        let flowWorkspaceRoot: string;
-        try {
-          const resolution = await resolveAgentFlowPath({
-            rawPath: input.workflow.flowPath,
-            workspaceId: input.workflow.workspaceId,
-            workspaceDir,
-            context: { ...callerContext, projectId: projectIds[0] },
-          });
-          resolvedFlowPath = resolution.resolved;
-          flowWorkspaceRoot = resolution.workspaceRoot;
-        } catch (error) {
+        if ((input.workflow.operation ?? "compile") !== "compile") {
           return {
             content: [{
               type: "text",
               text: JSON.stringify({
-                error: "flowdown_preflight_invalid",
-                message: `The Flowdown source could not be resolved for this Project: ${error instanceof Error ? error.message : String(error)}. No job was created.`,
+                error: "flowdown_revision_requires_resume",
+                message:
+                  "A correction to an accepted flow must resume its existing job and run with job_run(resumeRunId, workflow). No new job was created.",
               }),
             }],
           };
         }
 
-        const verification = verifyFlowdownOperatorPreflightPermit(
-          resolvedFlowPath,
-          input.workflow.operatorPreflight,
-        );
-        if (!verification.ok) {
-          const error = verification.reason === "permit_invalid"
-            ? "flowdown_preflight_required"
-            : verification.reason === "permit_stale"
-              ? "flowdown_preflight_stale"
-              : verification.reason === "preflight_incomplete"
-                ? "flowdown_preflight_incomplete"
-                : "flowdown_preflight_invalid";
-          return {
-            content: [{
-              type: "text",
-              text: JSON.stringify({
-                error,
-                message: `${verification.message} No job was created.`,
-                preflightStatus: verification.current?.status,
-              }),
-            }],
-          };
-        }
-
-        let ingressProfile: FlowdownIngressProfile;
-        let complexity: ReturnType<typeof classifyFlowdownCompileComplexity>;
-        try {
-          const parsedFlow = parseFlow(fs.readFileSync(resolvedFlowPath, "utf8"), "FLOW.md");
-          ingressProfile = classifyFlowdownIngress(parsedFlow);
-          complexity = classifyFlowdownCompileComplexity(parsedFlow);
-        } catch {
-          return {
-            content: [{
-              type: "text",
-              text: JSON.stringify({
-                error: "flowdown_preflight_stale",
-                message: "The Flowdown source could not be read and classified. Return to the build chat and repeat pre-flight. No job was created.",
-              }),
-            }],
-          };
-        }
-        const canonicalWorkspaceId = resolveWorkspaceIdForLocalPathSync(flowWorkspaceRoot)
-          ?? input.workflow.workspaceId?.trim()
-          ?? "";
-        let verifiedReadiness = input.workflow.readiness;
-        if (ingressProfile.readinessRequired) {
-          const readinessVerification = verifyIssuedFlowReadinessReport({
-            readiness: input.workflow.readiness,
-            sourceHash: verification.current.sourceHash,
-            flowPath: resolvedFlowPath,
-            workspaceId: canonicalWorkspaceId,
-            ingressContractDigest: input.workflow.readiness?.ingressContractDigest ?? "",
-            requireFresh: true,
-          });
-          if (!readinessVerification.ok) {
-            const error = readinessVerification.reason === "readiness_not_ready"
-              ? "flowdown_readiness_not_ready"
-              : readinessVerification.reason === "readiness_stale"
-                ? "flowdown_readiness_stale"
-                : readinessVerification.reason === "readiness_not_issued"
-                  ? "flowdown_readiness_not_issued"
-                  : readinessVerification.reason === "readiness_expired"
-                    ? "flowdown_readiness_expired"
-                    : "flowdown_readiness_required";
-            return {
-              content: [{
-                type: "text",
-                text: JSON.stringify({
-                  error,
-                  message: `${readinessVerification.message} Complete the ingress check interactively in the build chat. No job was created.`,
-                }),
-              }],
-            };
-          }
-          verifiedReadiness = readinessVerification.readiness;
-        } else {
-          verifiedReadiness = undefined;
-        }
-
-        const dispatchVerification = verifyIssuedFlowdownJobDispatchPermit({
-          permit: input.workflow.dispatchPermit,
-          current: verification.current,
-          readiness: verifiedReadiness,
-          externalIngress: ingressProfile.external,
-          readinessRequired: ingressProfile.readinessRequired,
-          flowPath: resolvedFlowPath,
-          workspaceId: canonicalWorkspaceId,
+        const workflowVerification = await verifyFlowdownWorkflowRequest({
+          workflow: input.workflow,
+          workspaceDir,
+          callerContext,
+          projectId: projectIds[0],
         });
-        if (!dispatchVerification.ok) {
-          const error = dispatchVerification.reason === "dispatch_permit_stale"
-            ? "flowdown_dispatch_permit_stale"
-            : dispatchVerification.reason === "dispatch_permit_not_issued"
-              ? "flowdown_dispatch_permit_not_issued"
-              : dispatchVerification.reason === "dispatch_permit_expired"
-                ? "flowdown_dispatch_permit_expired"
-                : dispatchVerification.reason === "dispatch_permit_consumed"
-                  ? "flowdown_dispatch_permit_consumed"
-              : "flowdown_dispatch_permit_required";
+        if (!workflowVerification.ok) {
           return {
             content: [{
               type: "text",
               text: JSON.stringify({
-                error,
-                message: `${dispatchVerification.message} No job was created.`,
+                error: workflowVerification.error,
+                message: `${workflowVerification.message} No job was created.`,
+                ...(workflowVerification.preflightStatus
+                  ? { preflightStatus: workflowVerification.preflightStatus }
+                  : {}),
               }),
             }],
           };
         }
-
-        verifiedWorkflow = {
-          kind: "flowdown-compile",
-          flowPath: resolvedFlowPath,
-          workspaceId: canonicalWorkspaceId || undefined,
-          operatorPreflight: {
-            version: 1,
-            sourceHash: verification.current.sourceHash,
-            reviewHash: verification.current.reviewHash,
-            token: verification.current.token!, // secret-scan-ok: carries a verified admission nonce.
-          },
-          readiness: verifiedReadiness,
-          dispatchPermit: dispatchVerification.permit,
-          verification: {
-            version: 1,
-            verifiedAt: new Date().toISOString(),
-            sourceHash: verification.current.sourceHash,
-            reviewHash: verification.current.reviewHash,
-            capabilityReportDigest: dispatchVerification.permit.capabilityReportDigest,
-            externalIngress: ingressProfile.external,
-            readinessRequired: ingressProfile.readinessRequired,
-            readinessReportId: verifiedReadiness?.reportId ?? null,
-            ingressContractDigest: verifiedReadiness?.ingressContractDigest ?? null,
-            flowPath: resolvedFlowPath,
-            workspaceId: canonicalWorkspaceId,
-            complexity,
-          },
-        };
+        verifiedWorkflow = workflowVerification.workflow;
       }
 
       const existing = await listJobs();

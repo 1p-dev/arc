@@ -245,7 +245,13 @@ export function registerAgentTools(api: OpenClawPluginApi): void {
   api.registerTool((_ctx: any) => createJobResumeTool());
   api.registerTool((_ctx: any) => createJobStatusTool());
   api.registerTool((_ctx: any) => createJobWorkspaceRepairTool());
-  api.registerTool((ctx: any) => createJobRunTool(ctx.config?.agents?.defaults?.subagents?.maxSpawnDepth));
+  api.registerTool((ctx: any) =>
+    createJobRunTool(
+      ctx.config?.agents?.defaults?.subagents?.maxSpawnDepth,
+      ctx.workspaceDir,
+      workspaceCallerContext(ctx),
+    ),
+  );
   api.registerTool((_ctx: any) => createRunCreateTool());
   api.registerTool((ctx: any) => createRunStartTool(ctx.config?.agents?.defaults?.subagents?.maxSpawnDepth));
   api.registerTool((_ctx: any) =>

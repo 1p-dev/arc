@@ -7,7 +7,11 @@ export interface TriggerInferenceResult {
 
 const TRIGGER_PATTERNS: Array<{ type: InferredTriggerType; pattern: RegExp }> = [
   { type: "manual", pattern: /\b(manual|operator requests|when asked|on demand|when needed|run by hand)\b/i },
-  { type: "webhook", pattern: /\b(webhook|http callback)\b/i },
+  {
+    type: "webhook",
+    pattern:
+      /\b(?:webhook|http\s+callback|https?\s+post|post\s+request)\b|\b(?:website|web\s*form|online\s+form)\b[^\n]{0,160}\bposts?\b[^\n]{0,120}\b(?:to|into)\s+(?:this|the)\s+flow\b/i,
+  },
   { type: "poller", pattern: /\b(poll|check every|refresh every)\b/i },
   {
     type: "event",

@@ -27,7 +27,9 @@
 // from a single tool surface.
 
 import { createHash } from "node:crypto";
+import fs from "node:fs";
 import path from "node:path";
+import { parseFlow } from "../../../flowdown/lib/parser.js";
 
 import { FLOWDOWN_COMPILER_AGENT_ID, verifyFlowdownOperatorPreflightPermit } from "../flowdownOperatorPreflight.js";
 import {
@@ -44,6 +46,7 @@ import { ensureEntityLinked, flowProjectEntityId } from "../projects.js";
 import { getJob, getJobIdForSession, listRuns, listTasks } from "../registry.js";
 import { resolveCreationProjectIds } from "../tools/project-context.js";
 import { getWorkerRunBySession } from "../worker-ledger.js";
+import { verifyFlowdownRevisionBase } from "../flowdownRevision.js";
 
 type ToolResult =
   | { status: "ok"; [k: string]: unknown }
@@ -116,6 +119,9 @@ async function verifyFlowdownBuildSeal(input: {
   }
 
   const snapshot = workflow.verification;
+  const operation = workflow.operation ?? "compile";
+  const snapshotOperation = snapshot?.operation ?? "compile";
+  const baseBuildId = workflow.baseBuildId?.trim() || null;
   if (
     !snapshot
     || snapshot.version !== 1
@@ -125,6 +131,8 @@ async function verifyFlowdownBuildSeal(input: {
     || snapshot.workspaceId !== sealedWorkspaceId
     || workflow.operatorPreflight.sourceHash !== snapshot.sourceHash
     || workflow.operatorPreflight.reviewHash !== snapshot.reviewHash
+    || snapshotOperation !== operation
+    || (snapshot.baseBuildId ?? null) !== baseBuildId
   ) {
     return err(
       "flowdown_dispatch_permit_stale",
@@ -181,25 +189,46 @@ async function verifyFlowdownBuildSeal(input: {
   if (input.params.status !== "failed") {
     assertFlowdownModernBuildAcceptance(input.params);
   }
-  const context = verifyFlowdownCompileContext(job!, snapshot.sourceHash);
-  if (!context.ok) {
-    return err(
-      "flowdown_compile_context_stale",
-      `${context.reason} No build row or trigger change was accepted; correct the compile context before its binding point, or return to the coordinator for a fresh compile stage.`,
-    );
-  }
-  const boundDispatch = compilerDispatch.planHash
-    ? compilerDispatch
-    : bindFlowdownCompilePlan({
-        jobId: jobId!,
-        taskId: compilerDispatch.taskId,
-        planHash: context.planHash,
-      });
-  if (!boundDispatch || boundDispatch.planHash !== context.planHash) {
-    return err(
-      "flowdown_compile_context_stale",
-      "The Flowdown plan.md changed or became invalid after the compiler context was bound. No build row or trigger change was accepted; return to the coordinator for a fresh compile stage.",
-    );
+  if (operation === "revise") {
+    let flowName: string;
+    try {
+      flowName = parseFlow(fs.readFileSync(workflow.flowPath, "utf8"), "FLOW.md").name;
+    } catch {
+      return err(
+        "flowdown_preflight_stale",
+        "The revised Flowdown source can no longer be read. No build row or trigger change was accepted.",
+      );
+    }
+    const revisionBase = verifyFlowdownRevisionBase({
+      baseBuildId: baseBuildId ?? "",
+      workspaceId: sealedWorkspaceId,
+      flowName,
+      flowPath: workflow.flowPath,
+    });
+    if (!revisionBase.ok) {
+      return err(`flowdown_${revisionBase.reason}`, revisionBase.message);
+    }
+  } else {
+    const context = verifyFlowdownCompileContext(job!, snapshot.sourceHash);
+    if (!context.ok) {
+      return err(
+        "flowdown_compile_context_stale",
+        `${context.reason} No build row or trigger change was accepted; correct the compile context before its binding point, or return to the coordinator for a fresh compile stage.`,
+      );
+    }
+    const boundDispatch = compilerDispatch.planHash
+      ? compilerDispatch
+      : bindFlowdownCompilePlan({
+          jobId: jobId!,
+          taskId: compilerDispatch.taskId,
+          planHash: context.planHash,
+        });
+    if (!boundDispatch || boundDispatch.planHash !== context.planHash) {
+      return err(
+        "flowdown_compile_context_stale",
+        "The Flowdown plan.md changed or became invalid after the compiler context was bound. No build row or trigger change was accepted; return to the coordinator for a fresh compile stage.",
+      );
+    }
   }
 
   return null;

@@ -1,6 +1,6 @@
 import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
 import { validateToolArguments } from "../../easyclaw/node_modules/@earendil-works/pi-ai/dist/utils/validation.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -9,6 +9,7 @@ import { parseFlow } from "../../flowdown/lib/parser.js";
 import { closeEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/database.js";
 import { closeDb, getDb, setDbPathForTests } from "../../plugin/src/db.js";
 import { issueFlowdownJobDispatchPermit } from "../../plugin/src/flowdownDispatchPermitRegistry.js";
+import { createFlowBuild } from "../../plugin/src/flowBuildRegistry.js";
 import {
   getFlowdownCompileDispatch,
   reserveFlowdownCompileDispatch,
@@ -41,10 +42,11 @@ import {
   saveJob,
   updateTaskFields,
 } from "../../plugin/src/registry.js";
-import { JobCreateInput } from "../../plugin/src/tool-schemas.js";
+import { JobCreateInput, JobRunInput } from "../../plugin/src/tool-schemas.js";
 import { createFlowdownCheckCapabilitiesTool } from "../../plugin/src/tools/flowdown-check-capabilities.js";
 import { createFlowBuildTool } from "../../plugin/src/runtime/flowBuildTool.js";
 import { createJobCreateTool } from "../../plugin/src/tools/job-create.js";
+import { createJobRunTool } from "../../plugin/src/tools/job-run.js";
 import { createJobRequestInputTool, JobRequestInputInput } from "../../plugin/src/tools/job-operator-input.js";
 import { createTaskLogTool } from "../../plugin/src/tools/task-log.js";
 import { createTaskSpawnWorkerTool } from "../../plugin/src/tools/task-spawn-worker.js";
@@ -448,6 +450,41 @@ Only after that succeeds, send the confirmation.
     expect(flowdownIngressContractCoversProfile(profile, CHANNEL_INGRESS)).toBe(true);
   });
 
+  it("classifies an inbound website POST as webhook ingress", () => {
+    const profile = classifyFlowdownIngress(parseFlow(`# Flow: website-form
+
+## Trigger
+
+An RSVP is submitted through the event website. The website posts each submission to this flow as it happens, one run per submission.
+
+## Entry Point
+
+Run directly with an RSVP submission.
+
+## Steps
+
+### Process
+
+Process the submission.
+`, "FLOW.md"));
+
+    expect(profile).toEqual({
+      external: true,
+      readinessRequired: true,
+      supportedKinds: ["webhook"],
+      requirements: [{ kind: "webhook" }],
+      unsupportedTypes: [],
+    });
+    expect(flowdownIngressContractCoversProfile(profile, CHANNEL_INGRESS)).toBe(false);
+    expect(flowdownIngressContractCoversProfile(profile, [{
+      id: "website-rsvp",
+      kind: "webhook",
+      name: "event-rsvp",
+      expectedEventTypes: ["*"],
+      requireAuth: "hmac",
+    }])).toBe(true);
+  });
+
   it.each([
     ["Gmail", "When a new Gmail message arrives.", "email"],
     ["Outlook", "When a new Outlook message arrives.", "email"],
@@ -593,6 +630,7 @@ Do it.
       required: ["kind", "flowPath", "operatorPreflight", "dispatchPermit"],
       properties: {
         kind: { enum: ["flowdown-compile"] },
+        operation: { enum: ["compile"] },
         operatorPreflight: {
           required: ["version", "sourceHash", "reviewHash", "token"],
         },
@@ -616,6 +654,13 @@ Do it.
         },
       },
     });
+    expect(JobRunInput.properties.workflow).toMatchObject({
+      required: expect.arrayContaining(["operation", "baseBuildId"]),
+      properties: {
+        kind: { enum: ["flowdown-compile"] },
+        operation: { enum: ["revise"] },
+      },
+    });
   });
 
   it("rejects a compiler member before writing a job when pre-flight is missing", async () => {
@@ -628,6 +673,22 @@ Do it.
     });
 
     expect(resultJson(result)).toMatchObject({ error: "flowdown_preflight_required" });
+    expect(await listJobs()).toEqual([]);
+  });
+
+  it("routes accepted-build corrections back to the existing job instead of creating another", async () => {
+    const fixture = createSignedFlow({
+      source: "# Flow: preflight-example\n\n## Trigger\n\nManual run.\n\n## Steps\n\n### Process\n\nProcess the input.\n",
+    });
+
+    expect(await createFlowdownJob({
+      ...fixture.workflow,
+      operation: "revise",
+      baseBuildId: "flow_build_existing",
+    })).toMatchObject({
+      error: "flowdown_revision_requires_resume",
+      message: expect.stringContaining("job_run"),
+    });
     expect(await listJobs()).toEqual([]);
   });
 
@@ -1120,6 +1181,49 @@ Do it.
     expect(job.team.config.workflow).toBeUndefined();
   });
 
+  it("keeps ordinary corrections on the original run without Flowdown metadata", async () => {
+    const callerSessionKey = "agent:main:aa:ordinary-correction";
+    const created = await createJobCreateTool(
+      "main",
+      callerSessionKey,
+      2,
+      callerSessionKey,
+      vi.fn(async (params: { sessionKey?: string }) => ({
+        runId: "ordinary-coordinator-provider-run",
+        childSessionKey: params.sessionKey!,
+      })),
+      setup.defaultWorkspace.localPath,
+      { agentId: "main", sessionKey: callerSessionKey, projectId: setup.project.id },
+    ).execute("create-ordinary-correction", {
+      title: "Prepare ordinary correction",
+      description: "Prepare a report, then accept a later correction.",
+      project_id: setup.project.id,
+    });
+    const createdDetails = (created as any).details as {
+      jobId: string;
+      runId: string;
+      coordinatorSessionKey: string;
+    };
+    getDb().prepare("UPDATE runs SET status = 'done' WHERE id = ?").run(createdDetails.runId);
+    const completedJob = await getJob(createdDetails.jobId);
+    if (!completedJob) throw new Error("missing ordinary job");
+    completedJob.status = "completed";
+    await saveJob(completedJob);
+
+    const resumed = await createJobRunTool(2).execute("resume-ordinary-correction", {
+      jobId: createdDetails.jobId,
+      resumeRunId: createdDetails.runId,
+      task: "Correct one sentence in the report.",
+    });
+    expect(JSON.parse(String(resumed.content.at(-1)?.text))).toMatchObject({
+      runId: createdDetails.runId,
+      sessionKey: createdDetails.coordinatorSessionKey,
+      resumed: true,
+      nextAction: "send",
+    });
+    expect((await getJob(createdDetails.jobId))?.team.config.workflow).toBeUndefined();
+  });
+
   it("requires coordinator-bound post-preflight task-log evidence before a Flowdown job can request input", async () => {
     expect(JobRequestInputInput.properties.emergentEvidence).toMatchObject({
       required: ["activityId"],
@@ -1485,6 +1589,174 @@ ON TIMEOUT: after one minute, STOP.
       error: "flowdown_compile_plan_locked",
       message: expect.stringContaining("bound context"),
     });
+  });
+
+  it("resumes the original coordinator for one plan-free correction to a complex flow", async () => {
+    const originalSource = `# Flow: preflight-example
+
+## Trigger
+
+Manual run.
+
+## Steps
+
+### Pause
+
+WAIT for one minute.
+ON TIMEOUT: after one minute, STOP.
+`;
+    const original = createSignedFlow({ source: originalSource });
+    const running = await createRunningFlowdownJob(original.workflow, "focused-revision");
+    const baseBuild = createFlowBuild({
+      workspaceId: setup.defaultWorkspace.id,
+      flowName: "preflight-example",
+      flowPath: original.flowPath,
+      executionProjectId: setup.project.id,
+      artifact: {
+        command: "node",
+        args: ["artifact.mjs"],
+        cwd: dirname(original.flowPath),
+      },
+      status: "built",
+    });
+    expect(reserveFlowdownCompileDispatch({
+      jobId: running.jobId,
+      stage: "planner",
+      taskId: "30000000-0000-4000-8000-000000000001",
+      sourceHash: original.permit.sourceHash,
+    })).toMatchObject({ ok: true });
+    expect(reserveFlowdownCompileDispatch({
+      jobId: running.jobId,
+      stage: "compiler",
+      taskId: "30000000-0000-4000-8000-000000000002",
+      sourceHash: original.permit.sourceHash,
+    })).toMatchObject({ ok: true });
+
+    getDb().prepare("UPDATE runs SET status = 'done' WHERE id = ?").run(running.runId);
+    const completedJob = await getJob(running.jobId);
+    if (!completedJob) throw new Error("missing completed Flowdown job");
+    completedJob.status = "completed";
+    await saveJob(completedJob);
+
+    const revised = createSignedFlow({
+      source: originalSource.replace(
+        "WAIT for one minute.",
+        "Reject a blank attendee name.\nThen WAIT for one minute.",
+      ),
+    });
+    const revisionWorkflow: FlowdownCompileWorkflowRequest = {
+      ...revised.workflow,
+      operation: "revise",
+      baseBuildId: baseBuild.id,
+    };
+    const runResult = await createJobRunTool(
+      2,
+      setup.defaultWorkspace.localPath,
+      {
+        agentId: "main",
+        sessionKey: "agent:main:aa:focused-revision",
+        projectId: setup.project.id,
+      },
+    ).execute("resume-focused-revision", {
+      jobId: running.jobId,
+      resumeRunId: running.runId,
+      task: "Apply the sealed attendee-name wording correction and re-accept the build.",
+      workflow: revisionWorkflow,
+    });
+    const runDetails = JSON.parse(String(runResult.content.at(-1)?.text));
+    expect(runDetails).toMatchObject({
+      runId: running.runId,
+      sessionKey: running.coordinatorSessionKey,
+      resumed: true,
+      nextAction: "send",
+    });
+    const resumedJob = await getJob(running.jobId);
+    expect(resumedJob).toMatchObject({
+      status: "active",
+      team: {
+        config: {
+          workflow: {
+            operation: "revise",
+            baseBuildId: baseBuild.id,
+            verification: {
+              operation: "revise",
+              baseBuildId: baseBuild.id,
+            },
+          },
+        },
+      },
+    });
+    expect(getFlowdownCompileDispatch(running.jobId, "planner")).toBeNull();
+    expect(getFlowdownCompileDispatch(running.jobId, "compiler")).toBeNull();
+    expect((getDb().prepare("SELECT status FROM runs WHERE id = ?").get(running.runId) as { status: string }).status)
+      .toBe("active");
+
+    const plannerTaskId = "30000000-0000-4000-8000-000000000003";
+    const correctionTaskId = "30000000-0000-4000-8000-000000000004";
+    await addFlowdownTask({
+      jobId: running.jobId,
+      runId: running.runId,
+      id: plannerTaskId,
+      title: "Unnecessary revision planner",
+    });
+    await addFlowdownTask({
+      jobId: running.jobId,
+      runId: running.runId,
+      id: correctionTaskId,
+      title: "Apply focused correction",
+    });
+    const spawn = vi.fn(async (params: { sessionKey?: string }) => ({
+      runId: "focused-revision-worker",
+      childSessionKey: params.sessionKey!,
+    }));
+    const workerTool = createTaskSpawnWorkerTool(
+      "coordinator",
+      running.coordinatorSessionKey,
+      spawn,
+    );
+    expect(resultJson(await workerTool.execute("reject-revision-planner", {
+      jobId: running.jobId,
+      taskId: plannerTaskId,
+      agentId: "flowdown-compiler",
+      brief: "Plan the wording correction.",
+      taskType: "research",
+    }))).toMatchObject({
+      status: "error",
+      error: "flowdown_revision_planner_not_allowed",
+    });
+
+    const compilerSpawn = resultJson(await workerTool.execute("spawn-revision-compiler", {
+      jobId: running.jobId,
+      taskId: correctionTaskId,
+      agentId: "flowdown-compiler",
+      brief: "Load flowdown-revise, apply the sealed correction and re-accept.",
+      taskType: "coding",
+    }));
+    expect(compilerSpawn).toMatchObject({
+      status: "ok",
+      workerSessionKey: expect.any(String),
+    });
+    expect(spawn).toHaveBeenCalledOnce();
+
+    const runBuild = vi.fn(async (): Promise<any> => ({
+      build: { id: "revised-build" },
+      acceptance: null,
+      triggers: { registered: 0, subscriptions: [] },
+    }));
+    expect(await createFlowBuildTool(
+      compilerSpawn.workerSessionKey as string,
+      "flowdown-compiler",
+      runBuild,
+    ).execute("accept-focused-revision", {
+      workspaceId: setup.defaultWorkspace.id,
+      flowName: "preflight-example",
+      flowPath: revised.flowPath,
+      artifact: { command: "node", args: ["artifact.mjs"] },
+      smokeRuns: [{ name: "blank attendee", input: {}, tape: [] }],
+      project_id: setup.project.id,
+    })).toMatchObject({ status: "ok", build: { id: "revised-build" } });
+    expect(runBuild).toHaveBeenCalledOnce();
+    expect(getFlowdownCompileDispatch(running.jobId, "compiler")?.planHash).toBeNull();
   });
 
   it("rejects flow_build outside a verified Flowdown compiler job for every caller", async () => {

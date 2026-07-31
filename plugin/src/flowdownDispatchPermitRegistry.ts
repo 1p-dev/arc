@@ -81,6 +81,7 @@ export function verifyIssuedFlowdownJobDispatchPermit(input: {
   readinessRequired: boolean;
   flowPath: string;
   workspaceId: string;
+  allowConsumedByJobId?: string;
   now?: number;
 }): IssuedFlowdownDispatchVerification {
   const structural = verifyFlowdownJobDispatchPermit(
@@ -100,7 +101,12 @@ export function verifyIssuedFlowdownJobDispatchPermit(input: {
       message: "The Flowdown dispatch permit was not issued by flowdown_check_capabilities on this instance.",
     };
   }
-  if (stored.consumedAt !== null) {
+  const alreadyConsumedByAllowedJob = stored.consumedAt !== null
+    && stored.consumedByJobId === input.allowConsumedByJobId;
+  if (
+    stored.consumedAt !== null
+    && !alreadyConsumedByAllowedJob
+  ) {
     return {
       ok: false,
       reason: "dispatch_permit_consumed",
@@ -109,7 +115,10 @@ export function verifyIssuedFlowdownJobDispatchPermit(input: {
   }
   const now = input.now ?? Date.now();
   const age = now - stored.issuedAt;
-  if (age > FLOWDOWN_DISPATCH_JOB_CREATE_MAX_AGE_MS || age < -MAX_FUTURE_SKEW_MS) {
+  if (
+    !alreadyConsumedByAllowedJob
+    && (age > FLOWDOWN_DISPATCH_JOB_CREATE_MAX_AGE_MS || age < -MAX_FUTURE_SKEW_MS)
+  ) {
     return {
       ok: false,
       reason: "dispatch_permit_expired",
@@ -159,8 +168,11 @@ export function consumeIssuedFlowdownJobDispatchPermit(input: {
       now + MAX_FUTURE_SKEW_MS,
     );
     if (Number(result.changes ?? 0) !== 1) {
-      db.exec("ROLLBACK");
-      return dispatchConsumptionFailure(input.token);
+      const stored = getStoredFlowdownDispatchPermit(input.token);
+      if (stored?.consumedByJobId !== input.jobId) {
+        db.exec("ROLLBACK");
+        return dispatchConsumptionFailure(input.token);
+      }
     }
 
     input.persistJob();

@@ -78,6 +78,13 @@ export function releaseFlowdownCompileDispatch(
   ).run(...sqlParams(jobId, stage, taskId));
 }
 
+/** Start a verified correction attempt on the same job without inheriting its old stages. */
+export function clearFlowdownCompileDispatches(jobId: string): void {
+  getDb().prepare(
+    "DELETE FROM flow_compile_dispatches WHERE jobId = ?",
+  ).run(...sqlParams(jobId));
+}
+
 export function bindFlowdownCompilePlan(input: {
   jobId: string;
   taskId: string;

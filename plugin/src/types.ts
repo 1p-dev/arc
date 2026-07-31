@@ -201,8 +201,14 @@ export type FlowdownJobDispatchPermit = {
   token: string;
 };
 
+export type FlowdownCompileOperation = "compile" | "revise";
+
 export type FlowdownCompileWorkflowRequest = {
   kind: "flowdown-compile";
+  /** Defaults to compile. Revise edits and re-accepts one existing accepted build. */
+  operation?: FlowdownCompileOperation;
+  /** Required for revise; the current accepted build this correction changes. */
+  baseBuildId?: string;
   /** FLOW.md path resolved and access-checked at job creation. */
   flowPath: string;
   /** Workspace used to resolve flowPath. */
@@ -217,6 +223,8 @@ export type FlowdownCompileWorkflowRequest = {
 
 export type FlowdownCompileVerification = {
   version: 1;
+  operation: FlowdownCompileOperation;
+  baseBuildId: string | null;
   verifiedAt: string;
   sourceHash: string;
   reviewHash: string;

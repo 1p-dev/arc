@@ -69,6 +69,7 @@ import {
   type FlowdownCompileDispatchStage,
   verifyFlowdownCompileContext,
 } from "../flowdownCompileDispatchRegistry.js";
+import { verifyFlowdownRevisionBase } from "../flowdownRevision.js";
 
 const log = getTaggedLogger("task-spawn-worker");
 
@@ -284,10 +285,12 @@ export function createTaskSpawnWorkerTool(
         }
         let ingressProfile: FlowdownIngressProfile;
         let complexity: ReturnType<typeof classifyFlowdownCompileComplexity>;
+        let flowName: string;
         try {
           const parsedFlow = parseFlow(fs.readFileSync(workflow.flowPath, "utf8"), "FLOW.md");
           ingressProfile = classifyFlowdownIngress(parsedFlow);
           complexity = classifyFlowdownCompileComplexity(parsedFlow);
+          flowName = parsedFlow.name;
         } catch {
           return err(
             "flowdown_preflight_stale",
@@ -295,6 +298,9 @@ export function createTaskSpawnWorkerTool(
           );
         }
         const snapshot = workflow.verification;
+        const operation = workflow.operation ?? "compile";
+        const snapshotOperation = snapshot?.operation ?? "compile";
+        const baseBuildId = workflow.baseBuildId?.trim() || null;
         if (
           !snapshot
           || snapshot.version !== 1
@@ -306,6 +312,8 @@ export function createTaskSpawnWorkerTool(
           || snapshot.externalIngress !== ingressProfile.external
           || snapshot.readinessRequired !== ingressProfile.readinessRequired
           || snapshot.capabilityReportDigest !== workflow.dispatchPermit.capabilityReportDigest
+          || snapshotOperation !== operation
+          || (snapshot.baseBuildId ?? null) !== baseBuildId
           || JSON.stringify(snapshot.complexity) !== JSON.stringify(complexity)
         ) {
           return err(
@@ -319,13 +327,34 @@ export function createTaskSpawnWorkerTool(
             "Flowdown compile jobs use only the flowdown-compiler worker identity. No task was claimed and no worker was started.",
           );
         }
-        if (complexity.mode === "simple" && taskType !== "coding") {
+        if (operation === "revise") {
+          if (taskType !== "coding") {
+            return err(
+              "flowdown_revision_planner_not_allowed",
+              "A focused correction uses one coding worker in the existing run. Do not add a planner or repeat the structural compile.",
+            );
+          }
+          const revisionBase = verifyFlowdownRevisionBase({
+            baseBuildId: baseBuildId ?? "",
+            workspaceId: workflow.workspaceId ?? "",
+            flowName,
+            flowPath: workflow.flowPath,
+          });
+          if (!revisionBase.ok) {
+            return err(`flowdown_${revisionBase.reason}`, revisionBase.message);
+          }
+        } else if (complexity.mode === "simple" && taskType !== "coding") {
           return err(
             "flowdown_planner_not_allowed",
             "This source is server-classified as simple, so a separate reasoning planner is not allowed. Spawn the Flowdown coding worker directly; it writes the compact plan and compiles in one context.",
           );
         }
-        if (complexity.mode === "complex" && taskType !== "research" && taskType !== "coding") {
+        if (
+          operation === "compile"
+          && complexity.mode === "complex"
+          && taskType !== "research"
+          && taskType !== "coding"
+        ) {
           return err(
             "flowdown_worker_task_type_invalid",
             "A Flowdown worker must be the coding compiler, except that a complex source may first use one research planner.",
@@ -336,7 +365,11 @@ export function createTaskSpawnWorkerTool(
         if (existingStage) {
           return flowdownStageAlreadyDispatched(flowdownStage, existingStage.taskId);
         }
-        if (complexity.mode === "complex" && flowdownStage === "compiler") {
+        if (
+          operation === "compile"
+          && complexity.mode === "complex"
+          && flowdownStage === "compiler"
+        ) {
           const planner = getFlowdownCompileDispatch(jobId, "planner");
           if (!planner) {
             return err(

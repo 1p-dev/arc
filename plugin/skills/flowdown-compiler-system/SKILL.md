@@ -20,7 +20,7 @@ Make the operator's process work in real life, not merely compile. Resolve what 
 
 - `FLOW.md` states the process and business intent.
 - `REVIEW.md` contains authoritative amendments and overrides `FLOW.md` where they differ.
-- `<job basePath>/plan.md` is the single compile context for one attempt. It is not copied into the flow directory.
+- `<job basePath>/plan.md` is the single context for a fresh structural compile. A focused revision uses the latest accepted build and sealed amendment instead of recreating or changing this plan.
 - Generated files implement the process. `bindings.json` and `bindings.schema.json` hold non-secret operator-tunable values.
 - `compilation-notes.md` records concrete build evidence, decisions and pitfalls. It is not a second plan.
 - An accepted build runs from its immutable server snapshot and integrity seal. Current-build authority uses the server-assigned logical accepted revision, not a caller timestamp or mutable source directory.
@@ -37,7 +37,8 @@ operator chat
      complex: one reasoning planner, then one coding worker
   -> flow_build acceptance suite
   -> real ingress proof where an external trigger is used
-  -> operator testing and revision
+  -> operator testing
+  -> focused correction: refresh the seal, resume the original job/run and send one coding worker
 ```
 
 `flow_build` proves that the artifact compiles, its declared scenarios pass and every acceptance case reaches an allowed outcome. It does not prove that an external channel or webhook admits a real event.
@@ -61,6 +62,7 @@ operator chat
 | Adaptive dispatch, job lifecycle and final evidence | `flowdown-compile-coordinator` |
 | Complex-flow compile context | `flowdown-compile-plan` |
 | Node artifact implementation and verification | `flowdown-compiler-node` |
+| Focused correction to an accepted build | `flowdown-revise` in the resumed original job/run |
 | Build and ingress gates | `flowdown-compiler-preflight` |
 | Manifest, runtime and acceptance details | `flowdown-compiler-artifact` |
 | Config, credentials, channels, contacts and trigger details | Load the matching `flowdown-compiler-*` skill only when the flow needs it |

@@ -16,7 +16,7 @@ disable-model-invocation: true
 
 This is the compile-specific extension of `job-coordinator`. Load `job-coordinator` first and let it own task verbs, lane discipline, waiting, recovery, operator escalation and run completion.
 
-You own one flow and one compile attempt. Do not write the artifact or call `flow_build` yourself. A correction to an accepted artifact belongs to `flowdown-revise`, not this pipeline.
+You own one flow and one compile or revision attempt. Do not write the artifact or call `flow_build` yourself. A focused correction follows the revision branch below; the structural compile pipeline remains unchanged.
 
 ## 1. Establish clean inputs
 
@@ -37,7 +37,15 @@ A blocking readiness check returns to build chat. If only real activation proof 
 
 Do not reproduce provider, allowlist, channel-health or webhook policy checks in prose. The stored readiness report is the source of truth until a source, review or ingress change invalidates it; that invalidation returns to build chat for a new interactive seal.
 
-## 2. Classify complexity without a score
+## 2. Handle a focused revision before complexity
+
+When the server-verified workflow has `operation:"revise"`, require the latest accepted `baseBuildId` and the refreshed source, review, capability and readiness records. This job and run have been resumed deliberately. Do not create a new job or run.
+
+Create one correction task in the current run and dispatch `flowdown-compiler` with `taskType:"coding"`. Tell it to load `job-worker`, then `flowdown-revise`, apply only the sealed amendment, add or adjust the focused scenario, test and call `flow_build`. Do not create a research task, planner or new `plan.md`, and do not amend the old compile plan. The original source complexity does not change this revision topology.
+
+Verify the returned build ID, acceptance runs and corrected scenario, then complete the resumed run using the normal terminal verbs. If the amendment is structural rather than focused, return it to build chat for a fresh compile job.
+
+## 3. Classify fresh-compile complexity without a score
 
 The flow is `simple` only when every statement below is true:
 
@@ -50,7 +58,7 @@ The dependency and operator pre-flight is a prerequisite, not a complexity signa
 
 Record the server-classified mode and the first failed simple condition in the job log. `task_spawn_worker` enforces the corresponding lane and cardinality: one coding worker for simple flows; at most one completed planner followed by one coding worker for complex flows.
 
-## 3. Dispatch the minimum workers
+## 4. Dispatch the minimum workers
 
 Use `task_spawn_worker`; it links and starts the worker atomically. The brief carries paths and compact typed evidence, never copied skill bodies or raw provider records.
 
@@ -116,13 +124,13 @@ The server verifies that the job and run are active, the caller is that run's co
 
 When the plan gate passes, create the compile task and spawn the same coding worker call as the simple path with `mode: complex`. Its brief tells it to read the existing plan before loading `flowdown-compiler-node`.
 
-## 4. Handle worker progress
+## 5. Handle worker progress
 
 An internal run-end is only a hint. Check `job_status` and `worker_list`; claimed or active means keep waiting. Resume a suitable existing session before replacing it, following `job-coordinator`.
 
 The coding worker owns at most two targeted revisions after a rejected `flow_build`. A genuinely emergent operator-only decision may park once through the structured `job_request_input` gate; a routine dependency gap returns `preflight_incomplete`. Neither condition starts a full replanning loop for a local test or code defect.
 
-## 5. Verify typed completion
+## 6. Verify typed completion
 
 On worker success, require:
 
@@ -137,7 +145,7 @@ On worker success, require:
 
 Do not copy the plan, individual acceptance cases or coverage rows into the coordinator result. Do not rerun the flow, start a replacement smoke, or perform one LLM review per coverage row. The build boundary owns deterministic compilation, reachability, primitive, scenario and semantic-result checks. Return a precise rejected condition to the coding worker when typed evidence is missing.
 
-## 6. Activation evidence
+## 7. Activation evidence
 
 For an external trigger, use the worker's activation readiness result or call `flowdown_check_readiness({phase:"activation", requireRecentEvidence:false, ...})` after the route exists.
 
@@ -147,7 +155,7 @@ For an external trigger, use the worker's activation readiness result or call `f
 
 Never call a synthetic `flow_runs_start` ingress proof. Do not send a real external event unless the operator explicitly authorised that probe. A trigger counter or `test_fire` is not live proof.
 
-## 7. Complete the job
+## 8. Complete the job
 
 Record one structured result:
 
@@ -160,6 +168,7 @@ Use the terminal verbs from `job-coordinator`. Do not append this result to `pla
 ## Constraints
 
 - One compile worker for a simple flow; planner plus compiler for a complex flow.
+- One coding worker and no planner or plan rewrite for a focused revision.
 - Planner is `taskType:"research"`; compiler is `taskType:"coding"`. Model selection stays in routing configuration.
 - One canonical job `plan.md`; never copy it beside `FLOW.md`.
 - No eager load of every Flowdown skill.

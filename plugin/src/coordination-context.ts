@@ -242,10 +242,14 @@ export async function buildTaskWorkerContext(job: Job, task: Task, workspaceRefs
   ]);
   const planContext = extractPlanContext(planText ?? undefined, task.title);
   const isFlowdownCompile = job.team.config.workflow?.kind === "flowdown-compile";
+  const isFlowdownRevision = isFlowdownCompile
+    && job.team.config.workflow?.operation === "revise";
   const completionResultInstruction = isFlowdownCompile
     ? "FLOWDOWN COMPLETION RESULT: Return only the compact typed evidence required by `flowdown-compiler-node`. Do not repeat the plan, individual acceptance-case prose, coverage rows, revision history or diagnostic narrative; those remain in their canonical files and typed build result."
     : "COMPLETION RESULT SHAPE: The `result` string in `task_complete` MUST enumerate every output file with BOTH (a) the full workspace location -- workspace name + relative path, e.g. `main / haikus.md` -- and (b) the `workspace://workspaceId/path` link from `workspace_write_file.workspaceLink`. The coordinator relays this verbatim to the operator; if you omit the location or the link the operator cannot find the file.";
-  const planInstruction = isFlowdownCompile
+  const planInstruction = isFlowdownRevision
+    ? "FLOWDOWN REVISION BOUNDARY: This is a focused correction to the latest accepted build. Do not create, copy, read or update plan.md. Load flowdown-revise, change only the sealed amendment, test it and re-accept with flow_build."
+    : isFlowdownCompile
     ? "FLOWDOWN PLAN BOUNDARY: `plan.md` is compile context, not a living progress log. A complex-flow coordinator may amend it before compiler dispatch; a simple-flow worker may amend it before the first valid `flow_build` call. Once bound, leave it unchanged. Do not append completion, test, acceptance, coverage or revision results; return those through typed task evidence."
     : "PLAN UPDATE OBLIGATION: After completing or failing, update the living plan. Read the `plan-update` skill, then use `workspace_read_file` and `workspace_write_file` to update `plan.md` in the job workspace.";
 
@@ -268,7 +272,7 @@ export async function buildTaskWorkerContext(job: Job, task: Task, workspaceRefs
     "TASK COMPLETION OBLIGATION: You MUST call `task_complete(taskId, jobId, result)` when finished, or `task_fail(taskId, jobId, reason)` if you attempted the work and could not complete it. If a task is no longer needed (plan changed, superseded, triviality gate fired), use `task_drop(taskId, jobId, reason)` instead -- `task_fail` is for genuine failures and triggers operator alerts.",
     completionResultInstruction,
     planInstruction,
-    ...(planContext ? [planContext] : []),
+    ...(!isFlowdownRevision && planContext ? [planContext] : []),
   ].join("\n");
 }
 
@@ -306,7 +310,11 @@ export function buildCoordinatorContext(job: Job, tasks: Task[], agentId: string
 
   if (job.team.config.workflow?.kind === "flowdown-compile") {
     lines.push("");
-    lines.push("FLOWDOWN PLAN BOUNDARY: You may correct the canonical compile plan while preparing it. For a complex flow it becomes immutable when the compiler is dispatched; for a simple flow it becomes immutable on the first valid flow_build call. After binding, record outcomes in typed task and build evidence. A decision change requires a fresh compile stage.");
+    if (job.team.config.workflow.operation === "revise") {
+      lines.push("FLOWDOWN REVISION: Resume this run with one new coding correction task for flowdown-compiler. Do not create a planner, a new run or a new plan.md, and do not repeat the structural compile. The worker loads flowdown-revise, applies the sealed amendment, tests and calls flow_build.");
+    } else {
+      lines.push("FLOWDOWN PLAN BOUNDARY: You may correct the canonical compile plan while preparing it. For a complex flow it becomes immutable when the compiler is dispatched; for a simple flow it becomes immutable on the first valid flow_build call. After binding, record outcomes in typed task and build evidence. A decision change requires a fresh compile stage.");
+    }
   }
 
   lines.push("");

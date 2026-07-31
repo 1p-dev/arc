@@ -1,13 +1,35 @@
 import { randomUUID } from "crypto";
+import path from "node:path";
 import { JobRunInput } from "../tool-schemas.js";
-import { getJob, listRuns, insertRun, updateRun, appendJobRunId } from "../registry.js";
+import {
+  appendJobRunId,
+  getJob,
+  insertRun,
+  listRuns,
+  persistJobRecord,
+  publishJobSaved,
+  updateRun,
+} from "../registry.js";
 import { withJobLock } from "../job-mutex.js";
-import type { Run } from "../types.js";
+import type {
+  FlowdownCompileWorkflow,
+  FlowdownCompileWorkflowRequest,
+  Run,
+} from "../types.js";
+import { listProjectsForEntity } from "../projects.js";
+import type { WorkspaceCallerContext } from "../workspace-access.js";
+import { verifyFlowdownWorkflowRequest } from "../flowdownWorkflowVerification.js";
+import { consumeIssuedFlowdownJobDispatchPermit } from "../flowdownDispatchPermitRegistry.js";
+import { clearFlowdownCompileDispatches } from "../flowdownCompileDispatchRegistry.js";
 import { reactivateJobIfNeeded } from "./reactivate-job.js";
 
 const MIN_SPAWN_DEPTH = 2;
 
-export function createJobRunTool(maxSpawnDepth?: number) {
+export function createJobRunTool(
+  maxSpawnDepth?: number,
+  workspaceDir: string = process.cwd(),
+  callerContext: WorkspaceCallerContext = {},
+) {
   return {
     name: "job_run",
     label: "Run Job",
@@ -16,11 +38,12 @@ export function createJobRunTool(maxSpawnDepth?: number) {
       "For a FOLLOW-UP or REVISION of work already done on the job, do NOT start a new run: pass `resumeRunId` (the existing run id from job_status) so that run re-opens and its original coordinator continues in the SAME run, workspace and report.",
     parameters: JobRunInput,
     async execute(_id: string, params: Record<string, unknown>) {
-      const { jobId, task, strategy: rawStrategy, resumeRunId } = params as {
+      const { jobId, task, strategy: rawStrategy, resumeRunId, workflow } = params as {
         jobId: string;
         task: string;
         strategy?: string;
         resumeRunId?: string;
+        workflow?: FlowdownCompileWorkflowRequest;
       };
       const strategy = rawStrategy ?? "captain";
 
@@ -29,6 +52,93 @@ export function createJobRunTool(maxSpawnDepth?: number) {
         return {
           content: [{ type: "text", text: JSON.stringify({ error: "not_found", message: `Job ${jobId} not found.` }) }],
         };
+      }
+
+      if (workflow && !resumeRunId) {
+        return {
+          content: [{
+            type: "text",
+            text: JSON.stringify({
+              error: "flowdown_revision_requires_resume",
+              message: "A Flowdown correction must name the existing run in resumeRunId. No new run was created.",
+            }),
+          }],
+        };
+      }
+
+      let verifiedRevisionWorkflow: FlowdownCompileWorkflow | undefined;
+      if (workflow) {
+        if (workflow.kind !== "flowdown-compile" || workflow.operation !== "revise") {
+          return {
+            content: [{
+              type: "text",
+              text: JSON.stringify({
+                error: "flowdown_revision_workflow_invalid",
+                message: "job_run accepts typed Flowdown workflow metadata only for operation revise.",
+              }),
+            }],
+          };
+        }
+        const currentWorkflow = job.team.config.workflow;
+        if (!currentWorkflow || currentWorkflow.kind !== "flowdown-compile") {
+          return {
+            content: [{
+              type: "text",
+              text: JSON.stringify({
+                error: "flowdown_revision_job_mismatch",
+                message: "This job is not the existing managed compile job for the flow.",
+              }),
+            }],
+          };
+        }
+        const projects = listProjectsForEntity("job", jobId);
+        if (projects.length !== 1) {
+          return {
+            content: [{
+              type: "text",
+              text: JSON.stringify({
+                error: "flowdown_revision_project_invalid",
+                message: "The existing Flowdown job must belong to exactly one Project before it can be revised.",
+              }),
+            }],
+          };
+        }
+        const verification = await verifyFlowdownWorkflowRequest({
+          workflow,
+          workspaceDir,
+          callerContext,
+          projectId: projects[0].id,
+          allowConsumedByJobId: jobId,
+        });
+        if (!verification.ok) {
+          return {
+            content: [{
+              type: "text",
+              text: JSON.stringify({
+                error: verification.error,
+                message: verification.message,
+                ...(verification.preflightStatus
+                  ? { preflightStatus: verification.preflightStatus }
+                  : {}),
+              }),
+            }],
+          };
+        }
+        if (
+          path.resolve(currentWorkflow.flowPath) !== path.resolve(verification.workflow.flowPath)
+          || (currentWorkflow.workspaceId ?? "") !== (verification.workflow.workspaceId ?? "")
+        ) {
+          return {
+            content: [{
+              type: "text",
+              text: JSON.stringify({
+                error: "flowdown_revision_job_mismatch",
+                message: "The correction belongs to another flow path or Workspace. Resume the job that built that flow.",
+              }),
+            }],
+          };
+        }
+        verifiedRevisionWorkflow = verification.workflow;
       }
 
       if (maxSpawnDepth !== undefined && maxSpawnDepth < MIN_SPAWN_DEPTH) {
@@ -58,6 +168,66 @@ export function createJobRunTool(maxSpawnDepth?: number) {
           const target = runs.find((r) => r.id === resumeRunId);
           if (!target) {
             return { error: { error: "run_not_found", message: `Run ${resumeRunId} not found on job ${jobId}.` } } as const;
+          }
+          if (verifiedRevisionWorkflow) {
+            if (target.status !== "done" && target.status !== "failed") {
+              return {
+                error: {
+                  error: "flowdown_revision_run_not_terminal",
+                  message: "The original Flowdown run must finish before a correction can replace its verified workflow.",
+                },
+              } as const;
+            }
+            const liveSibling = runs.find((run) =>
+              run.id !== target.id
+              && (run.status === "active" || run.status === "planned" || run.status === "pending"));
+            if (liveSibling) {
+              return {
+                error: {
+                  error: "flowdown_revision_job_busy",
+                  message: `Run ${liveSibling.id} is still active on this job. Finish or cancel it before revising the accepted build.`,
+                },
+              } as const;
+            }
+
+            const previousWorkflow = job.team.config.workflow;
+            const previousUpdatedAt = job.updatedAt;
+            job.team.config.workflow = verifiedRevisionWorkflow;
+            job.updatedAt = new Date().toISOString();
+            let consumption: ReturnType<typeof consumeIssuedFlowdownJobDispatchPermit>;
+            try {
+              consumption = consumeIssuedFlowdownJobDispatchPermit({
+                token: verifiedRevisionWorkflow.dispatchPermit.token, // secret-scan-ok: consumes a verified admission nonce.
+                jobId,
+                persistJob: () => persistJobRecord(job),
+              });
+            } catch {
+              job.team.config.workflow = previousWorkflow;
+              job.updatedAt = previousUpdatedAt;
+              return {
+                error: {
+                  error: "flowdown_job_persistence_failed",
+                  message: "The revised Flowdown workflow could not be persisted. The existing run was not resumed.",
+                },
+              } as const;
+            }
+            if (!consumption.ok) {
+              job.team.config.workflow = previousWorkflow;
+              job.updatedAt = previousUpdatedAt;
+              return {
+                error: {
+                  error: consumption.reason === "dispatch_permit_consumed"
+                    ? "flowdown_dispatch_permit_consumed"
+                    : consumption.reason === "dispatch_permit_expired"
+                      ? "flowdown_dispatch_permit_expired"
+                      : "flowdown_dispatch_permit_not_issued",
+                  message: consumption.message,
+                },
+              } as const;
+            }
+            clearFlowdownCompileDispatches(jobId);
+            publishJobSaved(jobId);
+            await reactivateJobIfNeeded(job, new Date().toISOString());
           }
           const sk =
             target.coordinatorSessionKey ??
