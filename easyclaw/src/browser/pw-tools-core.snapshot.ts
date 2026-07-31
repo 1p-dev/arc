@@ -20,6 +20,7 @@ import {
   storeRoleRefsForTarget,
 } from "./pw-session.js";
 import { withPageScopedCdpClient } from "./pw-session.page-cdp.js";
+import { DEFAULT_BROWSER_OPERATION_TIMEOUT_MS } from "./timeouts.js";
 
 export async function snapshotAriaViaPlaywright(opts: {
   cdpUrl: string;
@@ -183,7 +184,10 @@ export async function navigateViaPlaywright(opts: {
     url,
     ...withBrowserNavigationPolicy(opts.ssrfPolicy),
   });
-  const timeout = Math.max(1000, Math.min(120_000, opts.timeoutMs ?? 20_000));
+  const timeout = Math.max(
+    1000,
+    Math.min(120_000, opts.timeoutMs ?? DEFAULT_BROWSER_OPERATION_TIMEOUT_MS),
+  );
   let page = await getPageForTargetId(opts);
   ensurePageState(page);
   const navigate = async () => await page.goto(url, { timeout });

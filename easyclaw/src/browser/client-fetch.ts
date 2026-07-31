@@ -18,6 +18,13 @@ class BrowserServiceError extends Error {
   }
 }
 
+class BrowserDispatcherDeadlineError extends Error {
+  constructor(readonly timeoutMs: number) {
+    super(`browser operation transport timed out after ${timeoutMs}ms`);
+    this.name = "BrowserDispatcherDeadlineError";
+  }
+}
+
 type LoopbackBrowserAuthDeps = {
   loadConfig: typeof loadConfig;
   resolveBrowserControlAuth: typeof resolveBrowserControlAuth;
@@ -168,6 +175,16 @@ function enhanceDispatcherPathError(url: string, err: unknown): Error {
   return new Error(`${normalized} ${suffix}`, err instanceof Error ? { cause: err } : undefined);
 }
 
+function enhanceDispatcherDeadlineError(err: BrowserDispatcherDeadlineError): Error {
+  return new Error(
+    `Browser operation did not complete within the ${err.timeoutMs}ms transport window. ` +
+      "The browser may still be healthy and the operation may have completed. " +
+      "Check browser status or take a fresh snapshot before deciding whether to retry. " +
+      "If the profile is in a human login session, call start_login for that same profile to let the operator take control.",
+    { cause: err },
+  );
+}
+
 function enhanceBrowserFetchError(url: string, err: unknown, timeoutMs: number): Error {
   const operatorHint = resolveBrowserFetchOperatorHint(url);
   const msg = String(err);
@@ -285,7 +302,10 @@ export async function fetchBrowserJson<T>(
 
     let timer: ReturnType<typeof setTimeout> | undefined;
     if (timeoutMs) {
-      timer = setTimeout(() => abortCtrl.abort(new Error("timed out")), timeoutMs);
+      timer = setTimeout(
+        () => abortCtrl.abort(new BrowserDispatcherDeadlineError(timeoutMs)),
+        timeoutMs,
+      );
     }
 
     const dispatchPromise = dispatcher.dispatch({
@@ -330,6 +350,9 @@ export async function fetchBrowserJson<T>(
   } catch (err) {
     if (err instanceof BrowserServiceError) {
       throw err;
+    }
+    if (err instanceof BrowserDispatcherDeadlineError) {
+      throw enhanceDispatcherDeadlineError(err);
     }
     // Dispatcher-path failures are service-operation failures, not network
     // reachability failures. Keep the original context, but retain anti-retry hints.

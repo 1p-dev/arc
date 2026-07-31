@@ -6,6 +6,10 @@ import type {
   BrowserNetworkRequest,
   BrowserPageError,
 } from "./pw-session.js";
+import {
+  DEFAULT_BROWSER_TRANSPORT_TIMEOUT_MS,
+  resolveBrowserTransportTimeoutMs,
+} from "./timeouts.js";
 
 function buildQuerySuffix(params: Array<[string, string | boolean | undefined]>): string {
   const query = new URLSearchParams();
@@ -35,7 +39,9 @@ export async function browserConsoleMessages(
     ok: true;
     messages: BrowserConsoleMessage[];
     targetId: string;
-  }>(withBaseUrl(baseUrl, `/console${suffix}`), { timeoutMs: 20000 });
+  }>(withBaseUrl(baseUrl, `/console${suffix}`), {
+    timeoutMs: DEFAULT_BROWSER_TRANSPORT_TIMEOUT_MS,
+  });
 }
 
 export async function browserPdfSave(
@@ -47,7 +53,7 @@ export async function browserPdfSave(
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ targetId: opts.targetId }),
-    timeoutMs: 20000,
+    timeoutMs: DEFAULT_BROWSER_TRANSPORT_TIMEOUT_MS,
   });
 }
 
@@ -64,7 +70,9 @@ export async function browserPageErrors(
     ok: true;
     targetId: string;
     errors: BrowserPageError[];
-  }>(withBaseUrl(baseUrl, `/errors${suffix}`), { timeoutMs: 20000 });
+  }>(withBaseUrl(baseUrl, `/errors${suffix}`), {
+    timeoutMs: DEFAULT_BROWSER_TRANSPORT_TIMEOUT_MS,
+  });
 }
 
 export async function browserRequests(
@@ -86,7 +94,9 @@ export async function browserRequests(
     ok: true;
     targetId: string;
     requests: BrowserNetworkRequest[];
-  }>(withBaseUrl(baseUrl, `/requests${suffix}`), { timeoutMs: 20000 });
+  }>(withBaseUrl(baseUrl, `/requests${suffix}`), {
+    timeoutMs: DEFAULT_BROWSER_TRANSPORT_TIMEOUT_MS,
+  });
 }
 
 export async function browserTraceStart(
@@ -109,7 +119,7 @@ export async function browserTraceStart(
       snapshots: opts.snapshots,
       sources: opts.sources,
     }),
-    timeoutMs: 20000,
+    timeoutMs: DEFAULT_BROWSER_TRANSPORT_TIMEOUT_MS,
   });
 }
 
@@ -122,7 +132,7 @@ export async function browserTraceStop(
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ targetId: opts.targetId, path: opts.path }),
-    timeoutMs: 20000,
+    timeoutMs: DEFAULT_BROWSER_TRANSPORT_TIMEOUT_MS,
   });
 }
 
@@ -135,7 +145,7 @@ export async function browserHighlight(
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ targetId: opts.targetId, ref: opts.ref }),
-    timeoutMs: 20000,
+    timeoutMs: DEFAULT_BROWSER_TRANSPORT_TIMEOUT_MS,
   });
 }
 
@@ -179,6 +189,6 @@ export async function browserResponseBody(
       timeoutMs: opts.timeoutMs,
       maxChars: opts.maxChars,
     }),
-    timeoutMs: 20000,
+    timeoutMs: resolveBrowserTransportTimeoutMs(opts.timeoutMs),
   });
 }

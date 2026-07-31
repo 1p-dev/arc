@@ -36,6 +36,10 @@ import {
   trackSessionBrowserTab,
   untrackSessionBrowserTab,
 } from "../../browser/session-tab-registry.js";
+import {
+  DEFAULT_BROWSER_TRANSPORT_TIMEOUT_MS,
+  resolveBrowserTransportTimeoutMs,
+} from "../../browser/timeouts.js";
 import { loadConfig } from "../../config/config.js";
 import {
   getProjectDefaultBrowserProfile,
@@ -260,7 +264,7 @@ type BrowserProxyResult = {
   files?: BrowserProxyFile[];
 };
 
-const DEFAULT_BROWSER_PROXY_TIMEOUT_MS = 20_000;
+const DEFAULT_BROWSER_PROXY_TIMEOUT_MS = DEFAULT_BROWSER_TRANSPORT_TIMEOUT_MS;
 const BROWSER_PROXY_GATEWAY_TIMEOUT_SLACK_MS = 5_000;
 
 type BrowserNodeTarget = {
@@ -907,15 +911,17 @@ export function createBrowserTool(opts?: {
         }
         case "navigate": {
           const targetUrl = readTargetUrlParam(params);
-          const targetId = readStringParam(params, "targetId");
+          const { targetId, timeoutMs } = readOptionalTargetAndTimeout(params);
           if (proxyRequest) {
             const result = await proxyRequest({
               method: "POST",
               path: "/navigate",
               profile,
+              timeoutMs: resolveBrowserTransportTimeoutMs(timeoutMs),
               body: {
                 url: targetUrl,
                 targetId,
+                timeoutMs,
               },
             });
             return jsonResult(result);
@@ -925,6 +931,7 @@ export function createBrowserTool(opts?: {
               url: targetUrl,
               targetId,
               profile,
+              timeoutMs,
             }),
           );
         }

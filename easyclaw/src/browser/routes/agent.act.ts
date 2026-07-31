@@ -13,6 +13,7 @@ import type { BrowserActRequest, BrowserFormField } from "../client-actions-core
 import { normalizeBrowserFormField } from "../form-fields.js";
 import { getBrowserProfileCapabilities } from "../profile-capabilities.js";
 import type { BrowserRouteContext } from "../server-context.js";
+import { DEFAULT_BROWSER_OPERATION_TIMEOUT_MS } from "../timeouts.js";
 import { matchBrowserUrlPattern } from "../url-pattern.js";
 import { registerBrowserAgentActDownloadRoutes } from "./agent.act.download.js";
 import { registerBrowserAgentActHookRoutes } from "./agent.act.hooks.js";
@@ -96,7 +97,7 @@ async function waitForExistingSessionCondition(params: {
   if (!predicate && !params.url) {
     return;
   }
-  const timeoutMs = Math.max(250, params.timeoutMs ?? 10_000);
+  const timeoutMs = Math.max(250, params.timeoutMs ?? DEFAULT_BROWSER_OPERATION_TIMEOUT_MS);
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     let ready = true;

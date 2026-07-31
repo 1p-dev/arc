@@ -1,4 +1,5 @@
 import { fetchBrowserJson } from "./client-fetch.js";
+import { DEFAULT_BROWSER_TRANSPORT_TIMEOUT_MS } from "./timeouts.js";
 
 export type BrowserTransport = "cdp" | "chrome-mcp";
 
@@ -153,7 +154,7 @@ export async function browserResetProfile(
     withBaseUrl(baseUrl, `/reset-profile${q}`),
     {
       method: "POST",
-      timeoutMs: 20000,
+      timeoutMs: DEFAULT_BROWSER_TRANSPORT_TIMEOUT_MS,
     },
   );
 }
@@ -210,7 +211,7 @@ export async function browserDeleteProfile(
     withBaseUrl(baseUrl, `/profiles/${encodeURIComponent(profile)}`),
     {
       method: "DELETE",
-      timeoutMs: 20000,
+      timeoutMs: DEFAULT_BROWSER_TRANSPORT_TIMEOUT_MS,
     },
   );
 }
@@ -346,7 +347,7 @@ export async function browserSnapshot(
     q.set("profile", opts.profile);
   }
   return await fetchBrowserJson<SnapshotResult>(withBaseUrl(baseUrl, `/snapshot?${q.toString()}`), {
-    timeoutMs: 20000,
+    timeoutMs: DEFAULT_BROWSER_TRANSPORT_TIMEOUT_MS,
   });
 }
 

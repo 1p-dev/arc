@@ -11,6 +11,7 @@ import {
   resolveRequestedBrowserProfile,
 } from "../browser/request-policy.js";
 import { createBrowserRouteDispatcher } from "../browser/routes/dispatcher.js";
+import { DEFAULT_BROWSER_TRANSPORT_TIMEOUT_MS } from "../browser/timeouts.js";
 import { loadConfig } from "../config/config.js";
 import { detectMime } from "../media/mime.js";
 import { withTimeout } from "./with-timeout.js";
@@ -36,7 +37,7 @@ type BrowserProxyResult = {
 };
 
 const BROWSER_PROXY_MAX_FILE_BYTES = 10 * 1024 * 1024;
-const DEFAULT_BROWSER_PROXY_TIMEOUT_MS = 20_000;
+const DEFAULT_BROWSER_PROXY_TIMEOUT_MS = DEFAULT_BROWSER_TRANSPORT_TIMEOUT_MS;
 const BROWSER_PROXY_STATUS_TIMEOUT_MS = 750;
 
 function normalizeProfileAllowlist(raw?: string[]): string[] {

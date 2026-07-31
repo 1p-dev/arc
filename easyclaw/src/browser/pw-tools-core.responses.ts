@@ -1,6 +1,7 @@
 import { formatCliCommand } from "../cli/command-format.js";
 import { ensurePageState, getPageForTargetId } from "./pw-session.js";
 import { normalizeTimeoutMs } from "./pw-tools-core.shared.js";
+import { DEFAULT_BROWSER_OPERATION_TIMEOUT_MS } from "./timeouts.js";
 import { matchBrowserUrlPattern } from "./url-pattern.js";
 
 export async function responseBodyViaPlaywright(opts: {
@@ -24,7 +25,7 @@ export async function responseBodyViaPlaywright(opts: {
     typeof opts.maxChars === "number" && Number.isFinite(opts.maxChars)
       ? Math.max(1, Math.min(5_000_000, Math.floor(opts.maxChars)))
       : 200_000;
-  const timeout = normalizeTimeoutMs(opts.timeoutMs, 20_000);
+  const timeout = normalizeTimeoutMs(opts.timeoutMs, DEFAULT_BROWSER_OPERATION_TIMEOUT_MS);
 
   const page = await getPageForTargetId(opts);
   ensurePageState(page);

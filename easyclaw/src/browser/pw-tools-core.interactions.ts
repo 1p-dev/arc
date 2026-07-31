@@ -15,6 +15,7 @@ import {
   toAIFriendlyError,
 } from "./pw-tools-core.shared.js";
 import { closePageViaPlaywright, resizeViewportViaPlaywright } from "./pw-tools-core.snapshot.js";
+import { DEFAULT_BROWSER_OPERATION_TIMEOUT_MS } from "./timeouts.js";
 
 type TargetOpts = {
   cdpUrl: string;
@@ -44,7 +45,10 @@ async function getRestoredPageForTarget(opts: TargetOpts) {
 }
 
 function resolveInteractionTimeoutMs(timeoutMs?: number): number {
-  return Math.max(500, Math.min(60_000, Math.floor(timeoutMs ?? 8000)));
+  return Math.max(
+    500,
+    Math.min(60_000, Math.floor(timeoutMs ?? DEFAULT_BROWSER_OPERATION_TIMEOUT_MS)),
+  );
 }
 
 async function awaitEvalWithAbort<T>(
@@ -306,7 +310,7 @@ export async function evaluateViaPlaywright(opts: {
   // NOTE: Playwright's { timeout } on evaluate only applies to installing the function,
   // NOT to its execution time. We must inject a Promise.race timeout into the browser
   // context itself so async functions are bounded.
-  const outerTimeout = normalizeTimeoutMs(opts.timeoutMs, 20_000);
+  const outerTimeout = normalizeTimeoutMs(opts.timeoutMs, DEFAULT_BROWSER_OPERATION_TIMEOUT_MS);
   // Leave headroom for routing/serialization overhead so the outer request timeout
   // doesn't fire first and strand a long-running evaluate.
   let evaluateTimeout = Math.max(1000, Math.min(120_000, outerTimeout - 500));
@@ -425,7 +429,7 @@ export async function scrollIntoViewViaPlaywright(opts: {
 }): Promise<void> {
   const resolved = requireRefOrSelector(opts.ref, opts.selector);
   const page = await getRestoredPageForTarget(opts);
-  const timeout = normalizeTimeoutMs(opts.timeoutMs, 20_000);
+  const timeout = normalizeTimeoutMs(opts.timeoutMs, DEFAULT_BROWSER_OPERATION_TIMEOUT_MS);
 
   const label = resolved.ref ?? resolved.selector!;
   const locator = resolved.ref
@@ -452,7 +456,7 @@ export async function waitForViaPlaywright(opts: {
 }): Promise<void> {
   const page = await getPageForTargetId(opts);
   ensurePageState(page);
-  const timeout = normalizeTimeoutMs(opts.timeoutMs, 20_000);
+  const timeout = normalizeTimeoutMs(opts.timeoutMs, DEFAULT_BROWSER_OPERATION_TIMEOUT_MS);
 
   if (typeof opts.timeMs === "number" && Number.isFinite(opts.timeMs)) {
     await page.waitForTimeout(resolveBoundedDelayMs(opts.timeMs, "wait timeMs", MAX_WAIT_TIME_MS));

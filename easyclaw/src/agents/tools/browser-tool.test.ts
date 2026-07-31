@@ -732,12 +732,12 @@ describe("browser tool snapshot maxChars", () => {
 
     expect(gatewayMocks.callGatewayTool).toHaveBeenCalledWith(
       "node.invoke",
-      { timeoutMs: 25000 },
+      { timeoutMs: 70_000 },
       expect.objectContaining({
         nodeId: "node-1",
         command: "browser.proxy",
         params: expect.objectContaining({
-          timeoutMs: 20000,
+          timeoutMs: 65_000,
         }),
       }),
     );
@@ -761,10 +761,10 @@ describe("browser tool snapshot maxChars", () => {
 
     expect(gatewayMocks.callGatewayTool).toHaveBeenCalledWith(
       "node.invoke",
-      { timeoutMs: 25000 },
+      { timeoutMs: 70_000 },
       expect.objectContaining({
         params: expect.objectContaining({
-          timeoutMs: 20000,
+          timeoutMs: 65_000,
         }),
       }),
     );

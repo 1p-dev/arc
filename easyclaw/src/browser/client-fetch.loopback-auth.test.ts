@@ -108,6 +108,7 @@ describe("fetchBrowserJson loopback auth", () => {
   });
 
   afterEach(() => {
+    vi.useRealTimers();
     vi.unstubAllGlobals();
     vi.unstubAllEnvs();
   });
@@ -174,6 +175,26 @@ describe("fetchBrowserJson loopback auth", () => {
       contains: ["Chrome CDP handshake timeout", "Do NOT retry the browser tool"],
       omits: ["Can't reach the Easy browser control service"],
     });
+  });
+
+  it("classifies the local operation deadline without claiming the browser is unavailable", async () => {
+    vi.useFakeTimers();
+    mocks.dispatch.mockImplementationOnce(async () => await new Promise(() => {}));
+
+    const pending = expectThrownBrowserFetchError(
+      () => fetchBrowserJson<{ ok: boolean }>("/act", { timeoutMs: 60 }),
+      {
+        contains: [
+          "Browser operation did not complete within the 60ms transport window",
+          "browser may still be healthy",
+          "take a fresh snapshot",
+          "call start_login",
+        ],
+        omits: ["Restart the Easy gateway", "Do NOT retry", "Can't reach"],
+      },
+    );
+    await vi.advanceTimersByTimeAsync(60);
+    await pending;
   });
 
   it("surfaces 429 from HTTP URL as rate-limit error with no-retry hint", async () => {

@@ -1,6 +1,7 @@
 import type { BrowserActionOk, BrowserActionTargetOk } from "./client-actions-types.js";
 import { buildProfileQuery, withBaseUrl } from "./client-actions-url.js";
 import { fetchBrowserJson } from "./client-fetch.js";
+import { DEFAULT_BROWSER_TRANSPORT_TIMEOUT_MS } from "./timeouts.js";
 
 type TargetedProfileOptions = {
   targetId?: string;
@@ -45,7 +46,7 @@ async function postProfileJson<T>(
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(params.body),
-    timeoutMs: 20000,
+    timeoutMs: DEFAULT_BROWSER_TRANSPORT_TIMEOUT_MS,
   });
 }
 
@@ -76,7 +77,9 @@ export async function browserCookies(
     ok: true;
     targetId: string;
     cookies: unknown[];
-  }>(withBaseUrl(baseUrl, `/cookies${suffix}`), { timeoutMs: 20000 });
+  }>(withBaseUrl(baseUrl, `/cookies${suffix}`), {
+    timeoutMs: DEFAULT_BROWSER_TRANSPORT_TIMEOUT_MS,
+  });
 }
 
 export async function browserCookiesSet(
@@ -119,7 +122,9 @@ export async function browserStorageGet(
     ok: true;
     targetId: string;
     values: Record<string, string>;
-  }>(withBaseUrl(baseUrl, `/storage/${opts.kind}${suffix}`), { timeoutMs: 20000 });
+  }>(withBaseUrl(baseUrl, `/storage/${opts.kind}${suffix}`), {
+    timeoutMs: DEFAULT_BROWSER_TRANSPORT_TIMEOUT_MS,
+  });
 }
 
 export async function browserStorageSet(

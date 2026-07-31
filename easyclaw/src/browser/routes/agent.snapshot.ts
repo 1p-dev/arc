@@ -23,6 +23,7 @@ import {
   normalizeBrowserScreenshot,
 } from "../screenshot.js";
 import type { BrowserRouteContext } from "../server-context.js";
+import { DEFAULT_BROWSER_OPERATION_TIMEOUT_MS } from "../timeouts.js";
 import {
   getPwAiModule,
   handleRouteError,
@@ -221,6 +222,10 @@ export function registerBrowserAgentSnapshotRoutes(
     const body = readBody(req);
     const url = toStringOrEmpty(body.url);
     const targetId = toStringOrEmpty(body.targetId) || undefined;
+    const timeoutMs =
+      typeof body.timeoutMs === "number" && Number.isFinite(body.timeoutMs)
+        ? Math.max(1, Math.floor(body.timeoutMs))
+        : DEFAULT_BROWSER_OPERATION_TIMEOUT_MS;
     if (!url) {
       return jsonError(res, 400, "url is required");
     }
@@ -238,6 +243,7 @@ export function registerBrowserAgentSnapshotRoutes(
             userDataDir: profileCtx.profile.userDataDir,
             targetId: tab.targetId,
             url,
+            timeoutMs,
           });
           await assertBrowserNavigationResultAllowed({ url: result.url, ...ssrfPolicyOpts });
           return res.json({ ok: true, targetId: tab.targetId, ...result });
@@ -250,6 +256,7 @@ export function registerBrowserAgentSnapshotRoutes(
           cdpUrl,
           targetId: tab.targetId,
           url,
+          timeoutMs,
           ...withBrowserNavigationPolicy(ctx.state().resolved.ssrfPolicy),
         });
         const currentTargetId = await resolveTargetIdAfterNavigate({

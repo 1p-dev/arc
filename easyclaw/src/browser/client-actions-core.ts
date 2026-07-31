@@ -5,6 +5,10 @@ import type {
 } from "./client-actions-types.js";
 import { buildProfileQuery, withBaseUrl } from "./client-actions-url.js";
 import { fetchBrowserJson } from "./client-fetch.js";
+import {
+  DEFAULT_BROWSER_TRANSPORT_TIMEOUT_MS,
+  resolveBrowserTransportTimeoutMs,
+} from "./timeouts.js";
 
 export type BrowserFormField = {
   ref: string;
@@ -115,13 +119,14 @@ async function postDownloadRequest(
   route: "/wait/download" | "/download",
   body: Record<string, unknown>,
   profile?: string,
+  timeoutMs?: number,
 ): Promise<BrowserDownloadResult> {
   const q = buildProfileQuery(profile);
   return await fetchBrowserJson<BrowserDownloadResult>(withBaseUrl(baseUrl, `${route}${q}`), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
-    timeoutMs: 20000,
+    timeoutMs: resolveBrowserTransportTimeoutMs(timeoutMs ?? 120_000),
   });
 }
 
@@ -131,14 +136,19 @@ export async function browserNavigate(
     url: string;
     targetId?: string;
     profile?: string;
+    timeoutMs?: number;
   },
 ): Promise<BrowserActionTabResult> {
   const q = buildProfileQuery(opts.profile);
   return await fetchBrowserJson<BrowserActionTabResult>(withBaseUrl(baseUrl, `/navigate${q}`), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ url: opts.url, targetId: opts.targetId }),
-    timeoutMs: 20000,
+    body: JSON.stringify({
+      url: opts.url,
+      targetId: opts.targetId,
+      timeoutMs: opts.timeoutMs,
+    }),
+    timeoutMs: resolveBrowserTransportTimeoutMs(opts.timeoutMs),
   });
 }
 
@@ -162,7 +172,7 @@ export async function browserArmDialog(
       targetId: opts.targetId,
       timeoutMs: opts.timeoutMs,
     }),
-    timeoutMs: 20000,
+    timeoutMs: DEFAULT_BROWSER_TRANSPORT_TIMEOUT_MS,
   });
 }
 
@@ -190,7 +200,7 @@ export async function browserArmFileChooser(
       targetId: opts.targetId,
       timeoutMs: opts.timeoutMs,
     }),
-    timeoutMs: 20000,
+    timeoutMs: DEFAULT_BROWSER_TRANSPORT_TIMEOUT_MS,
   });
 }
 
@@ -212,6 +222,7 @@ export async function browserWaitForDownload(
       timeoutMs: opts.timeoutMs,
     },
     opts.profile,
+    opts.timeoutMs,
   );
 }
 
@@ -235,6 +246,7 @@ export async function browserDownload(
       timeoutMs: opts.timeoutMs,
     },
     opts.profile,
+    opts.timeoutMs,
   );
 }
 
@@ -248,7 +260,7 @@ export async function browserAct(
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(req),
-    timeoutMs: 20000,
+    timeoutMs: resolveBrowserTransportTimeoutMs("timeoutMs" in req ? req.timeoutMs : undefined),
   });
 }
 
@@ -274,6 +286,6 @@ export async function browserScreenshotAction(
       element: opts.element,
       type: opts.type,
     }),
-    timeoutMs: 20000,
+    timeoutMs: DEFAULT_BROWSER_TRANSPORT_TIMEOUT_MS,
   });
 }
