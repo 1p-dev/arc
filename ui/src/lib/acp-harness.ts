@@ -53,6 +53,27 @@ export function acpHarnessAgentLike(
 }
 
 /**
+ * Card subtitle for an ACP child row in the agent strip: what the process IS,
+ * from data the row already carries (payload guardrail: no extra RPCs).
+ * Preference: the spawn label (human-meaningful process name, e.g.
+ * "codex-hello-world"), else the basename of the session's working directory
+ * (the project it works in), else the short session id. Returns undefined for
+ * non-ACP rows so those keep their existing subtitle behaviour.
+ */
+export function acpCardSubtitle(
+  m: Pick<SessionGroupMemberRow, "key" | "label" | "acp">,
+): string | undefined {
+  if (!isAcpHarnessSession(m.key)) return undefined;
+  const label = m.label?.trim();
+  if (label) return label;
+  const cwd = m.acp?.cwd?.trim().replace(/[\\/]+$/, "");
+  const base = cwd?.split(/[\\/]/).pop();
+  if (base) return base;
+  const shortId = m.key.split(":").pop()?.slice(0, 8);
+  return shortId || undefined;
+}
+
+/**
  * Whether an ACP child session has ENDED (composer must revert to read-only).
  *
  * Truth model (from the gateway's ACP runtime semantics):

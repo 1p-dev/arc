@@ -1338,6 +1338,9 @@ export interface SessionGroupMember {
     agent: string;
     mode: "persistent" | "oneshot";
     state: "idle" | "running" | "error";
+    /** Session working directory (runtime-options override wins). Scalar for
+     * the card subtitle; absent when the session has no recorded cwd. */
+    cwd?: string;
   };
 }
 
@@ -1460,6 +1463,12 @@ function buildSessionGroupMember(params: {
             agent: entry.acp.agent,
             mode: entry.acp.mode,
             state: entry.acp.state,
+            // Working directory for the card subtitle (basename shown in the
+            // UI). One scalar on the existing request/response row; the
+            // runtime-options override wins, mirroring resolveAcpSessionCwd.
+            ...((entry.acp.runtimeOptions?.cwd?.trim() || entry.acp.cwd?.trim())
+              ? { cwd: entry.acp.runtimeOptions?.cwd?.trim() || entry.acp.cwd?.trim() }
+              : {}),
           },
         }
       : {}),

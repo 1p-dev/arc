@@ -7,7 +7,7 @@ import {
   type SessionGroupMemberRow,
 } from "@/monitors/hooks";
 import type { AgentEntry } from "@/monitors/agents";
-import { acpHarnessAgentLike } from "@/lib/acp-harness";
+import { acpCardSubtitle, acpHarnessAgentLike } from "@/lib/acp-harness";
 import { getAgentAvatarUrl, handleAvatarError } from "@/lib/agentAvatar";
 import { avatarPopClass } from "@/lib/avatarPop";
 import {
@@ -347,6 +347,9 @@ export function AgentSlider({ sessionKey }: { sessionKey: string | null | undefi
                 m={c}
                 agent={agentOf(c.agentId)}
                 name={nameOf(c)}
+                // ACP rows: label -> cwd basename -> short id. Non-ACP rows
+                // return undefined here and keep the existing m.label fallback.
+                subtitle={acpCardSubtitle(c)}
                 accent="child"
                 onOpen={openSession}
               />

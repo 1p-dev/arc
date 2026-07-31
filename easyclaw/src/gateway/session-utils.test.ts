@@ -375,6 +375,16 @@ describe("gateway session utils", () => {
             sessionId: "grandchild-session",
             updatedAt: 1,
             parentSessionKey: childKey,
+            acp: {
+              backend: "acpx",
+              agent: "codex",
+              runtimeSessionName: grandchildKey,
+              mode: "persistent",
+              state: "idle",
+              lastActivityAt: 1,
+              cwd: "/workspaces/base-dir",
+              runtimeOptions: { cwd: "/workspaces/override-dir" },
+            },
           },
         };
         for (let index = 0; index < 300; index += 1) {
@@ -397,7 +407,19 @@ describe("gateway session utils", () => {
             members: [
               { key: rootKey, depth: 0, childKeys: [childKey] },
               { key: childKey, depth: 1, childKeys: [grandchildKey] },
-              { key: grandchildKey, depth: 2, childKeys: [] },
+              {
+                key: grandchildKey,
+                depth: 2,
+                childKeys: [],
+                // ACP runtime scalars ride the member row; the runtime-options
+                // cwd override wins over the base session cwd (subtitle data).
+                acp: {
+                  agent: "codex",
+                  mode: "persistent",
+                  state: "idle",
+                  cwd: "/workspaces/override-dir",
+                },
+              },
             ],
           });
           expect(

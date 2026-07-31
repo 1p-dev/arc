@@ -884,6 +884,8 @@ export interface SessionGroupMemberRow {
     agent: string;
     mode: "persistent" | "oneshot";
     state: "idle" | "running" | "error";
+    /** Session working directory scalar; basename feeds the card subtitle. */
+    cwd?: string;
   };
   /** Message/event count from session_index, merged in for the badge. */
   count?: number;

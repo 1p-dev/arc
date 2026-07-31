@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  acpCardSubtitle,
   acpHarnessAgentLike,
   acpHarnessAvatarUrl,
   acpHarnessDisplayName,
@@ -69,6 +70,30 @@ describe("avatar fallback harness mapping", () => {
     expect(
       getAgentAvatarUrl({ id: "claude", identity: { avatarUrl: "https://example.com/me.png" } }),
     ).toBe("https://example.com/me.png");
+  });
+});
+
+describe("acpCardSubtitle", () => {
+  it("prefers the spawn label", () => {
+    expect(
+      acpCardSubtitle(member({ label: "codex-hello-world", acp: { agent: "claude", mode: "persistent", state: "idle", cwd: "/home/x/projects/shop" } })),
+    ).toBe("codex-hello-world");
+  });
+
+  it("falls back to the cwd basename, tolerating trailing separators", () => {
+    expect(
+      acpCardSubtitle(member({ acp: { agent: "claude", mode: "persistent", state: "idle", cwd: "/home/x/projects/shop/" } })),
+    ).toBe("shop");
+  });
+
+  it("falls back to the short session id when no label or cwd exists", () => {
+    expect(acpCardSubtitle(member({}))).toBe("403fecbc");
+  });
+
+  it("returns undefined for non-ACP rows so their subtitle behaviour is untouched", () => {
+    expect(
+      acpCardSubtitle(member({ key: "agent:main:aa:chat-1", label: "worker" })),
+    ).toBeUndefined();
   });
 });
 
