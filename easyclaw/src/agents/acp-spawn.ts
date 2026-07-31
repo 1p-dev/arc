@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import { getAcpSessionManager } from "../acp/control-plane/manager.js";
+import { validateRuntimeCwdInput } from "../acp/control-plane/runtime-options.js";
 import {
   cleanupFailedAcpSpawn,
   type AcpSpawnRuntimeCloseHandle,
@@ -31,7 +32,10 @@ import {
   SessionStore,
   type SessionEntry,
 } from "../config/sessions.js";
-import { resolveSessionTranscriptFile } from "../config/sessions/transcript.js";
+import {
+  ensureSessionTranscriptHeader,
+  resolveSessionTranscriptFile,
+} from "../config/sessions/transcript.js";
 import { callGateway } from "../gateway/call.js";
 import { resolveConversationIdFromTargets } from "../infra/outbound/conversation-id.js";
 import {
@@ -47,12 +51,14 @@ import {
   normalizeAgentId,
   parseAgentSessionKey,
 } from "../routing/session-key.js";
+import { parseSessionLabel } from "../sessions/session-label.js";
 import {
   deliveryContextFromSession,
   formatConversationTarget,
   normalizeDeliveryContext,
   resolveConversationDeliveryTarget,
 } from "../utils/delivery-context.js";
+import { ensureAcpSpawnCwd } from "./acp-spawn-cwd.js";
 import {
   type AcpSpawnParentRelayHandle,
   resolveAcpSpawnStreamLogPath,
@@ -555,6 +561,27 @@ async function initializeAcpSpawnRuntime(params: {
     backendId: params.cfg.acp?.backend,
   });
 
+  // Seed the child transcript header with the session's ACTUAL runtime cwd
+  // before any fallback writer (system entries, failed-turn persistence,
+  // history reads) creates it with the gateway process cwd. Without this, a
+  // child whose first turn fails records cwd=<gateway process cwd>, which
+  // reads as "the spawn cwd was ignored" during incident debugging.
+  const headerCwd = resolveAcpSessionCwd(initialized.meta) ?? params.cwd;
+  if (sessionId && sessionEntry?.sessionFile && headerCwd) {
+    try {
+      await ensureSessionTranscriptHeader({
+        sessionFile: sessionEntry.sessionFile,
+        sessionId,
+        easySessionVersion: sessionEntry.easySessionVersion,
+        cwd: headerCwd,
+      });
+    } catch (error) {
+      log.warn(
+        `ACP transcript header seed failed for ${params.sessionKey}: ${summarizeError(error)}`,
+      );
+    }
+  }
+
   return {
     initialized,
     runtimeCloseHandle: {
@@ -793,6 +820,54 @@ export async function spawnAcpDirect(
     };
   }
 
+  // Resolve and auto-create the requested working directory BEFORE any session
+  // state exists. Easy is the user's own computer: a missing directory is a
+  // directory to create, not an error. Anything that still fails here returns
+  // a plain error instead of leaking into runtime-principal provisioning,
+  // whose "workspace does not exist" failure surfaced as a misleading
+  // "ACP agent runtime isolation is unavailable" message.
+  let spawnCwd: string | undefined;
+  if (typeof params.cwd === "string" && params.cwd.trim()) {
+    let validatedCwd: string;
+    try {
+      validatedCwd = validateRuntimeCwdInput(params.cwd);
+    } catch (err) {
+      return {
+        status: "error",
+        error: summarizeError(err),
+      };
+    }
+    const ensuredCwd = await ensureAcpSpawnCwd(validatedCwd);
+    if (!ensuredCwd.ok) {
+      return {
+        status: "error",
+        error: ensuredCwd.error,
+      };
+    }
+    spawnCwd = ensuredCwd.cwd;
+  }
+
+  // Validate the label BEFORE creating any session state. The authoritative
+  // uniqueness check stays inside sessions.patch (it runs under the store
+  // write lock); this pre-check turns the common duplicate case into a clean
+  // failure with zero side effects instead of a create-then-cleanup cycle.
+  if (params.label) {
+    const parsedLabel = parseSessionLabel(params.label);
+    if (!parsedLabel.ok) {
+      return {
+        status: "error",
+        error: parsedLabel.error,
+      };
+    }
+    const labelStorePath = resolveStorePath(cfg.session?.store, { agentId: targetAgentId });
+    if (SessionStore.isLabelTaken(labelStorePath, parsedLabel.label)) {
+      return {
+        status: "error",
+        error: `label already in use: ${parsedLabel.label}`,
+      };
+    }
+  }
+
   const sessionKey = `agent:${targetAgentId}:acp:${crypto.randomUUID()}`;
   const runtimeMode = resolveAcpSessionMode(spawnMode);
 
@@ -845,7 +920,7 @@ export async function spawnAcpDirect(
       targetAgentId,
       runtimeMode,
       resumeSessionId: params.resumeSessionId,
-      cwd: params.cwd,
+      cwd: spawnCwd,
     });
     initializedRuntime = initializedSession.runtimeCloseHandle;
 

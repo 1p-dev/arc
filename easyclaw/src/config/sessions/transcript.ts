@@ -73,6 +73,9 @@ export async function ensureSessionTranscriptHeader(params: {
   sessionFile: string;
   sessionId: string;
   easySessionVersion?: number;
+  /** Session working directory for the header. Defaults to the process cwd,
+   * which is wrong for ACP children -- pass the runtime cwd when known. */
+  cwd?: string;
 }): Promise<void> {
   const existingSize = await fs.promises
     .stat(params.sessionFile)
@@ -85,6 +88,7 @@ export async function ensureSessionTranscriptHeader(params: {
   const header = createSessionTranscriptHeader({
     sessionId: params.sessionId,
     easySessionVersion: params.easySessionVersion,
+    ...(params.cwd ? { cwd: params.cwd } : {}),
   });
   await fs.promises.writeFile(params.sessionFile, `${JSON.stringify(header)}\n`, {
     encoding: "utf-8",
