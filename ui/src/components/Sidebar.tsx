@@ -114,6 +114,7 @@ import {
   beginSidebarPageNavigation,
   finishSidebarNavigation,
   preserveSidebarComposerFocusFrame,
+  pushSidebarChatHistoryEntry,
 } from "@/lib/sidebar-navigation";
 import {
   DropdownMenu,
@@ -1589,7 +1590,7 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
       markReadLocal(key);
       markFolderReadLocal(key);
       void continueSession(key);
-      navigate(`/chat/${key.split(":").join("/")}`, { replace: true });
+      pushSidebarChatHistoryEntry(navigate, key);
       // Tell the parent shell we've navigated so it can dismiss any
       // overlay it's hosting us inside. On desktop the prop is unset
       // and this is a no-op; on mobile the MobileMenuSheet passes

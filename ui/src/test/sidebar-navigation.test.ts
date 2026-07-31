@@ -8,6 +8,7 @@ import {
   beginSidebarPageNavigation,
   finishSidebarNavigation,
   preserveSidebarComposerFocusFrame,
+  pushSidebarChatHistoryEntry,
   type AnimationFrameHost,
 } from "@/lib/sidebar-navigation";
 
@@ -17,6 +18,14 @@ afterEach(() => {
 });
 
 describe("sidebar navigation feedback", () => {
+  it("pushes opened chats into browser history", () => {
+    const navigate = vi.fn();
+
+    pushSidebarChatHistoryEntry(navigate, "agent:main:session-id");
+
+    expect(navigate.mock.calls).toEqual([["/chat/agent/main/session-id"]]);
+  });
+
   it("selects the destination row and blanks only the mounted transcript", () => {
     document.body.innerHTML = `
       <div data-sidebar-navigation-scope>

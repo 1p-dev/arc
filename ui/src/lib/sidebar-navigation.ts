@@ -31,6 +31,13 @@ export type AnimationFrameHost = {
   cancelAnimationFrame(handle: number): void;
 };
 
+export function pushSidebarChatHistoryEntry(
+  navigate: (path: string) => void,
+  sessionKey: string,
+): void {
+  navigate(`/chat/${sessionKey.split(":").join("/")}`);
+}
+
 export function preserveSidebarComposerFocusFrame(
   doc: Document = document,
 ): void {
