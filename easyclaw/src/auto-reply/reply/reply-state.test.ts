@@ -202,7 +202,7 @@ describe("memory reminder", () => {
     expect(MEMORY_REMINDER_TEXT).toBe("[system-message] Reminder to remember");
   });
 
-  it("defaults to six completed replies, a five-minute first delay, and 15-minute repeats", () => {
+  it("defaults to five completed replies, a five-minute first delay, and 15-minute repeats", () => {
     expect(resolveMemoryReminderSettings()).toEqual({
       initialDelayMs: DEFAULT_MEMORY_REMINDER_INITIAL_DELAY_MS,
       repeatIntervalMs: DEFAULT_MEMORY_REMINDER_REPEAT_INTERVAL_MS,
@@ -210,7 +210,7 @@ describe("memory reminder", () => {
     });
     expect(DEFAULT_MEMORY_REMINDER_INITIAL_DELAY_MS).toBe(5 * 60 * 1000);
     expect(DEFAULT_MEMORY_REMINDER_REPEAT_INTERVAL_MS).toBe(15 * 60 * 1000);
-    expect(DEFAULT_MEMORY_REMINDER_REPLY_THRESHOLD).toBe(6);
+    expect(DEFAULT_MEMORY_REMINDER_REPLY_THRESHOLD).toBe(5);
   });
 
   it("schedules the first reminder without injecting it immediately", () => {
@@ -227,14 +227,14 @@ describe("memory reminder", () => {
       resolveMemoryReminderDecision({
         entry: {
           memoryReminderNextAt: nowMs,
-          memoryReminderReplyCount: 1,
+          memoryReminderReplyCount: DEFAULT_MEMORY_REMINDER_REPLY_THRESHOLD - 1,
         },
         nowMs,
       }),
     ).toEqual({ action: "none" });
   });
 
-  it("does not remind before the interval even after six replies", () => {
+  it("does not remind before the interval even after five replies", () => {
     expect(
       resolveMemoryReminderDecision({
         entry: {

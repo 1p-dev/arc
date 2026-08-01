@@ -2,7 +2,7 @@ import type { SessionEntry } from "../../config/sessions.js";
 
 export const DEFAULT_MEMORY_REMINDER_INITIAL_DELAY_MS = 5 * 60 * 1000;
 export const DEFAULT_MEMORY_REMINDER_REPEAT_INTERVAL_MS = 15 * 60 * 1000;
-export const DEFAULT_MEMORY_REMINDER_REPLY_THRESHOLD = 6;
+export const DEFAULT_MEMORY_REMINDER_REPLY_THRESHOLD = 5;
 export const MEMORY_REMINDER_ROLLUP_KEY = "memory:conversation-reminder";
 export const MEMORY_REMINDER_TEXT = "[system-message] Reminder to remember";
 
