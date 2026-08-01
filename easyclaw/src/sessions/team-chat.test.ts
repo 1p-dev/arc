@@ -221,8 +221,7 @@ describe("team chat transcript metadata", () => {
     const staleRoute =
       'Reply with teammate(action="send", sessionKey="agent:main:aa:stale", message="...").';
     const annotated = buildTeamChatModelText(`Hello\n\n${staleRoute}`, incoming);
-    expect(annotated).toContain('This message is from your teammate "main", not the operator.');
-    expect(annotated).not.toContain("[Team chat:");
+    expect(annotated).toContain('[Team chat: message from agent "main", not the operator]');
     expect(annotated).toContain("fromSessionKey=agent:main:main");
     expect(annotated).toContain("replyId=reply-1");
     expect(annotated).not.toContain('message="<reply>"');
@@ -235,9 +234,8 @@ describe("team chat transcript metadata", () => {
   it("puts the exact ordinary return route in hidden inbound context", () => {
     const context = buildTeamChatInboundSystemContext(incoming);
     expect(context).toContain(
-      'The preceding message is from your teammate "main", not the operator.',
+      '[Team chat: message from agent "main", not the operator]\nThis marker applies to the preceding message.',
     );
-    expect(context).not.toContain("[Team chat");
     expect(context).toContain(
       'teammate(action="send", sessionKey="agent:main:main", message="<reply>")',
     );
@@ -251,11 +249,16 @@ describe("team chat transcript metadata", () => {
     expect(context).toContain("normal final is local output");
     expect(context).toContain("explicitly asks for no reply");
     expect(context).toContain("answer the operator here");
+    expect(context).toContain("substantive reply only in the teammate message");
+    expect(context).toContain("ordinary assistant text before or after the tool call");
     expect(context).toContain("After calling teammate");
     expect(context).toContain('call returned status "accepted"');
-    expect(context).toContain("successful teammate send is already visible in chat");
-    expect(context).toContain("do not repeat its content in your normal response");
-    expect(context).toContain("or separately say that you sent it");
+    expect(context).toContain("teammate call and accepted send are already visible in chat");
+    expect(context).toContain("do not narrate the routing");
+    expect(context).toContain("say that you are replying or sending");
+    expect(context).toContain("or separately announce the send");
+    expect(context).not.toContain("finish without");
+    expect(context).not.toContain("end the turn");
     expect(context).toContain("does not deliver a reply to the teammate");
     expect(context).toContain("sessionKey above is authoritative");
     expect(context).not.toContain("NO_REPLY");
@@ -273,13 +276,15 @@ describe("team chat transcript metadata", () => {
       jobId: "job-1",
       taskId: "task-1",
     });
-    expect(context).toContain('The preceding message is from your teammate "main"');
+    expect(context).toContain(
+      '[Team chat: message from agent "main", not the operator]\nThis marker applies to the preceding message.',
+    );
     expect(context).toContain("task_complete, task_fail, or task_drop");
     expect(context).toContain("Do not send a separate teammate completion");
     expect(context).not.toContain('teammate(action="send"');
   });
 
-  it("builds hidden typed guidance without a bracketed model label", () => {
+  it("builds hidden typed guidance for the canonical team-chat marker", () => {
     const entry = buildTeamChatGuidanceSystemEntry({
       teamChat: incoming,
       idempotencyKey: "delivery-1:team-chat-guidance",
@@ -297,6 +302,7 @@ describe("team chat transcript metadata", () => {
         data: { source: "team-chat", threadId: "thread-1", fromAgentId: "main" },
       },
     });
+    expect(entry?.content).toContain('[Team chat: message from agent "main", not the operator]');
     expect(entry?.content).toContain('Wording such as "reply with exactly ..."');
     expect(
       buildTeamChatGuidanceSystemEntry({

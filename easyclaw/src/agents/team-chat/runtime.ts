@@ -48,6 +48,10 @@ function nextWakeChain(current: TeamChatCausalChain | undefined): TeamChatCausal
   };
 }
 
+function hopsRemaining(chain: TeamChatCausalChain): number {
+  return Math.max(0, TEAM_CHAT_MAX_CAUSAL_HOPS - chain.hop);
+}
+
 function publicResult(
   payload: Record<string, unknown>,
   teamChatMessages?: TeamChatMessageDescriptor[],
@@ -130,6 +134,7 @@ export function createAgentChatRuntime(
         threadId: typeof args.threadId === "string" ? args.threadId.trim() || undefined : undefined,
         chain: parentChain,
         maxHops: TEAM_CHAT_MAX_CAUSAL_HOPS,
+        hopsRemaining: 0,
       });
     }
 
@@ -317,6 +322,7 @@ export function createAgentChatRuntime(
         runId: exchange.runId,
         replyId: exchange.replyId,
         deliveryId: exchange.deliveryId,
+        hopsRemaining: hopsRemaining(chain),
         thread: teamChatThreadStatus(exchange.thread),
         sessionKey: exchange.incoming.toSessionKey,
       },

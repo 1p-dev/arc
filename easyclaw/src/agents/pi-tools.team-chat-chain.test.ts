@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { OpenClawConfig } from "../config/config.js";
+import { TEAM_CHAT_MAX_CAUSAL_HOPS } from "../sessions/team-chat.js";
 import { createOpenClawCodingTools } from "./pi-tools.js";
 
 describe("coding-tool team-chat causal context", () => {
@@ -7,7 +8,7 @@ describe("coding-tool team-chat causal context", () => {
     const tool = createOpenClawCodingTools({
       sessionKey: "agent:main:main",
       config: { tools: { sessions: { visibility: "all" } } } as OpenClawConfig,
-      teamChatChain: { id: "chain-1", hop: 14 },
+      teamChatChain: { id: "chain-1", hop: TEAM_CHAT_MAX_CAUSAL_HOPS },
     }).find((candidate) => candidate.name === "oc_agent_chat");
 
     expect(tool).toBeDefined();
@@ -20,8 +21,9 @@ describe("coding-tool team-chat causal context", () => {
     expect(result?.details).toMatchObject({
       status: "error",
       code: "team_chat_causal_hop_limit",
-      chain: { id: "chain-1", hop: 14 },
-      maxHops: 14,
+      chain: { id: "chain-1", hop: TEAM_CHAT_MAX_CAUSAL_HOPS },
+      maxHops: TEAM_CHAT_MAX_CAUSAL_HOPS,
+      hopsRemaining: 0,
     });
   });
 });

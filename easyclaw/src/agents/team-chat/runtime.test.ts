@@ -3,6 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { OpenClawConfig } from "../../config/config.js";
+import { TEAM_CHAT_MAX_CAUSAL_HOPS } from "../../sessions/team-chat.js";
 import type { DeliverSessionInputParams } from "../session-input/types.js";
 import { createAgentChatRuntime } from "./runtime.js";
 import {
@@ -191,6 +192,7 @@ describe("agent chat runtime", () => {
       runId: expect.any(String),
       replyId: expect.any(String),
       deliveryId: "delivery-1",
+      hopsRemaining: TEAM_CHAT_MAX_CAUSAL_HOPS - 1,
       teamChatMessages: [
         {
           message: "Find the answer",
@@ -602,7 +604,7 @@ describe("agent chat runtime", () => {
     expect(getTeamChatThread(thread.threadId)).not.toHaveProperty("turnsUsed");
   });
 
-  it("limits only the current causal chain to 14 waking sends", async () => {
+  it("limits only the current causal chain to the fixed maximum waking sends", async () => {
     const thread = openPair();
     recordTeamChatRun(thread.threadId, "prior-run");
     const gateway = vi.fn();
@@ -610,53 +612,65 @@ describe("agent chat runtime", () => {
       deliveryId: "delivery-hop",
       status: "queued" as const,
     }));
-    const atHop13 = createAgentChatRuntime(
+    const atPenultimateHop = createAgentChatRuntime(
       {
         agentSessionKey: "agent:main:main",
-        teamChatChain: { id: "chain-1", hop: 13 },
+        teamChatChain: { id: "chain-1", hop: TEAM_CHAT_MAX_CAUSAL_HOPS - 1 },
         config: config(),
         callGateway: gateway as never,
       },
       { deliverSessionInput },
     );
 
-    const fourteenth = await atHop13({
+    const finalAllowed = await atPenultimateHop({
       action: "send",
       threadId: thread.threadId,
       message: "One final hand-off",
     });
 
-    expect(fourteenth.details).toMatchObject({
+    expect(finalAllowed.details).toMatchObject({
       status: "accepted",
+      hopsRemaining: 0,
       teamChatMessages: [
-        { teamChat: { direction: "outgoing", chain: { id: "chain-1", hop: 14 } } },
+        {
+          teamChat: {
+            direction: "outgoing",
+            chain: { id: "chain-1", hop: TEAM_CHAT_MAX_CAUSAL_HOPS },
+          },
+        },
       ],
     });
     expect(deliverSessionInput.mock.calls[0]?.[0]).toMatchObject({
-      input: { teamChat: { record: { chain: { id: "chain-1", hop: 14 } } } },
+      input: {
+        teamChat: {
+          record: { chain: { id: "chain-1", hop: TEAM_CHAT_MAX_CAUSAL_HOPS } },
+        },
+      },
     });
 
     deliverSessionInput.mockClear();
-    const atHop14 = createAgentChatRuntime(
+    const atLimit = createAgentChatRuntime(
       {
         agentSessionKey: "agent:main:main",
-        teamChatChain: { id: "chain-1", hop: 14 },
+        teamChatChain: { id: "chain-1", hop: TEAM_CHAT_MAX_CAUSAL_HOPS },
         config: config(),
         callGateway: gateway as never,
       },
       { deliverSessionInput },
     );
-    const blocked = await atHop14({
+    const blocked = await atLimit({
       action: "send",
       threadId: thread.threadId,
-      message: "This would be hop 15",
+      message: "This would exceed the chain limit",
     });
 
     expect(blocked.details).toMatchObject({
       status: "error",
       code: "team_chat_causal_hop_limit",
       threadId: thread.threadId,
-      chain: { id: "chain-1", hop: 14 },
+      chain: { id: "chain-1", hop: TEAM_CHAT_MAX_CAUSAL_HOPS },
+      maxHops: TEAM_CHAT_MAX_CAUSAL_HOPS,
+      hopsRemaining: 0,
     });
     expect(deliverSessionInput).not.toHaveBeenCalled();
 
@@ -689,7 +703,7 @@ describe("agent chat runtime", () => {
     recordTeamChatRun(thread.threadId, "prior-run");
     const execute = createAgentChatRuntime({
       agentSessionKey: "agent:main:main",
-      teamChatChain: { id: "chain-1", hop: 14 },
+      teamChatChain: { id: "chain-1", hop: TEAM_CHAT_MAX_CAUSAL_HOPS },
       config: config(),
       callGateway: vi.fn() as never,
     });
@@ -704,7 +718,12 @@ describe("agent chat runtime", () => {
     expect(result.details).toMatchObject({
       status: "posted",
       teamChatMessages: [
-        { teamChat: { deliveryMode: "next-turn", chain: { id: "chain-1", hop: 14 } } },
+        {
+          teamChat: {
+            deliveryMode: "next-turn",
+            chain: { id: "chain-1", hop: TEAM_CHAT_MAX_CAUSAL_HOPS },
+          },
+        },
       ],
     });
   });

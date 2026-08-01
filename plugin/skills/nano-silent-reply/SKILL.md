@@ -18,7 +18,7 @@ An automatic source only makes silence available; it does not make the message a
 DO NOT use it in a reply to an operator turn.
 
 Rules:
-- ONLY for group chats, channels, auto-messages, and a team-chat turn whose injected system context says no response is needed. A person messaging you directly (webchat, DM) ALWAYS gets a real reply -- even to "test" or "hi". Silence in a direct chat looks like the system died.
+- ONLY for group chats, channels, auto-messages, and a `[Team chat: ...]` turn whose injected system context says no response is needed. A person messaging you directly (webchat, DM) ALWAYS gets a real reply -- even to "test" or "hi". Silence in a direct chat looks like the system died.
 - It must be your ENTIRE message -- nothing before it, nothing after.
 - **Don't narrate the decision.** The reason you're staying quiet ("nothing to add", "just a confirming signal", "already handled this") stays in your head -- it is NOT the message. One sentence before the token is a leak: the user sees your internal monologue. Visible output = the token, alone.
 - Never append it to a real response. Never wrap it in markdown, fences, or quotes.
@@ -29,4 +29,4 @@ Right: `NO_REPLY` (the whole message -- nothing before or after)
 
 ENSURE: Ending a coordinator turn, or a complex turn with lots of stages, = just stop. Do NOT emit NO_REPLY. The token is only for group chats, channels, auto-messages, and system-marked silent turns -- never after dispatching work or any normal turn-end.
 
-For team chat, follow the injected system context. When it says no response is needed and nothing else remains here, output ONLY `NO_REPLY` locally. Never put `NO_REPLY` in a `teammate` message.
+For `[Team chat: ...]`, follow the injected system context. When it says no response is needed and nothing else remains here, output ONLY `NO_REPLY` locally. Never put `NO_REPLY` in a `teammate` message.

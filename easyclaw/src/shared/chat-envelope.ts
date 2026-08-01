@@ -16,6 +16,8 @@ const ENVELOPE_CHANNELS = [
 ];
 
 const MESSAGE_ID_LINE = /^\s*\[message_id:\s*[^\]]+\]\s*$/i;
+const MID_TURN_TEAM_CHAT_MARKER =
+  /^\[Team chat: (?:message from agent "[^"\r\n]+"|message from another agent), not the operator\]\r?\n(?:\r?\n)?/;
 // AI-facing mid-turn steering markers (src/agents/steering.ts user,
 // inter-session, and runtime headers) -- never shown to humans.
 const MID_TURN_HEADER_PREFIXES = ["Mid-turn message", "Mid-turn runtime event"];
@@ -53,7 +55,7 @@ export function stripEnvelope(text: string): string {
   // A mid-turn marker wraps the normal inbound body, which may carry several
   // further leading envelopes (inbound context, channel, timestamp). Strip
   // every recognized one so the display shows the user's text.
-  let out = stripped;
+  let out = stripped.replace(MID_TURN_TEAM_CHAT_MARKER, "");
   for (;;) {
     const inner = out.match(ENVELOPE_PREFIX);
     if (!inner || !looksLikeEnvelopeHeader(inner[1] ?? "")) {

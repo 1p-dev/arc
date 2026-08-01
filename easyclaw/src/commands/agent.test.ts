@@ -2071,9 +2071,8 @@ describe("agentCommand", () => {
         const cliPrompt = runCliAgentSpy.mock.calls[0]?.[0]?.prompt;
         expect(cliPrompt).toMatch(/^\[system\] time: .+ UTC \[\/system\]\n\n/);
         expect(cliPrompt).toContain(
-          'This message is from your teammate "coordinator", not the operator.',
+          '[Team chat: message from agent "coordinator", not the operator]',
         );
-        expect(cliPrompt).not.toContain("[Team chat:");
         const persistedStore = loadSessionStore(store) as Record<string, { sessionFile?: string }>;
         const sessionFile = persistedStore[sessionKey]?.sessionFile;
         const messages = readSessionMessages("session-cli-team", store, sessionFile);

@@ -170,6 +170,7 @@ import {
   createSystemPromptOverride,
 } from "../system-prompt.js";
 import { queueTrailingTeamChatGuidance } from "../team-chat-guidance.js";
+import { wrapStreamFnAnnotateIncomingTeamChat } from "../team-chat-model-context.js";
 import { dropThinkingBlocks } from "../thinking.js";
 import { collectAllowedToolNames } from "../tool-name-allowlist.js";
 import { installToolResultContextGuard } from "../tool-result-context-guard.js";
@@ -2879,6 +2880,15 @@ export async function runEmbeddedAttempt(
         activeSession.agent.streamFunction,
         allowedToolNames,
         transcriptPolicy,
+      );
+      activeSession.agent.streamFunction = wrapStreamFnAnnotateIncomingTeamChat(
+        activeSession.agent.streamFunction,
+        !params.resumeFailedTurn &&
+          !params.inputSystemEntry &&
+          !params.inputSystemEntries &&
+          !isToolsLoadContinuationInputProvenance(params.inputProvenance)
+          ? params.teamChat?.record
+          : undefined,
       );
       activeSession.agent.streamFunction = wrapStreamFnTrimToolCallNames(
         activeSession.agent.streamFunction,

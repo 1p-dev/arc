@@ -48,7 +48,10 @@ describe("mid-turn steering", () => {
 
   it("wraps inter-session text with a named non-user header", () => {
     const wrapped = formatMidTurnSteerText("answer ready", "inter_session", "researcher");
-    expect(wrapped).toBe(`${buildMidTurnInterSessionHeader("researcher")}\n\nanswer ready`);
+    expect(wrapped).toBe(
+      `${buildMidTurnInterSessionHeader("researcher")}\n\n` +
+        '[Team chat: message from agent "researcher", not the operator]\n\nanswer ready',
+    );
     expect(wrapped).toContain('from agent "researcher"');
     expect(wrapped).toContain("not user speech");
     expect(wrapped).not.toContain("the user sent this");
@@ -175,7 +178,9 @@ describe("mid-turn steering", () => {
       '[Mid-turn message from agent "researcher" — it arrived while you were working;',
     );
     expect(message.content).toContain("Finished answer");
-    expect(message.content).not.toContain("[Team chat:");
+    expect(message.content).toContain(
+      '[Team chat: message from agent "researcher", not the operator]',
+    );
     expect(message.content).not.toContain("fromSessionKey=");
     expect(message.content).not.toContain('teammate(action="send"');
     expect(message.content).not.toContain("the user sent this");
@@ -189,6 +194,9 @@ describe("mid-turn steering", () => {
         data: { source: "team-chat", threadId: "thread-1", fromAgentId: "researcher" },
       },
     });
+    expect(guidance.content).toContain(
+      '[Team chat: message from agent "researcher", not the operator]',
+    );
     expect(guidance.content).toContain(
       'teammate(action="send", sessionKey="agent:researcher:main", message="<reply>")',
     );
@@ -228,6 +236,9 @@ describe("mid-turn steering", () => {
 
     expect(steerCustom).toHaveBeenCalledOnce();
     expect(steerMessage).not.toHaveBeenCalled();
+    expect(steerCustom.mock.calls[0]?.[0].content).toContain(
+      '[Team chat: message from agent "researcher", not the operator]',
+    );
     expect(__testingPendingSteers.size()).toBe(1);
     expect(notifyMidTurnSteerDrained(steerCustom.mock.results[0]?.value as object)).toBe(true);
   });
@@ -300,7 +311,8 @@ describe("mid-turn steering", () => {
     expect(section).toContain("## Mid-turn messages");
     expect(section).toContain("[Mid-turn message —");
     expect(section).toContain("[Mid-turn message from");
-    expect(section).toContain("Send every substantive reply with teammate");
+    expect(section).toContain("[Team chat:");
+    expect(section).toContain("reply instructions");
     expect(section).toContain("teammate context, not user speech");
     expect(section).toContain("[Mid-turn runtime event");
   });

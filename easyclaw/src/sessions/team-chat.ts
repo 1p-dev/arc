@@ -13,7 +13,7 @@ import {
 export const TEAM_CHAT_DELIVERY_MODES = ["wake", "next-turn"] as const;
 export const TEAM_CHAT_DIRECTIONS = ["incoming", "outgoing", "notice"] as const;
 export const TEAM_CHAT_SYNC_WAIT_MAX_SECONDS = 30;
-export const TEAM_CHAT_MAX_CAUSAL_HOPS = 14;
+export const TEAM_CHAT_MAX_CAUSAL_HOPS = 28;
 export const TEAM_CHAT_GUIDANCE_SYSTEM_ENTRY_TYPE = "team-chat-guidance" as const;
 
 export type TeamChatDeliveryMode = (typeof TEAM_CHAT_DELIVERY_MODES)[number];
@@ -295,10 +295,15 @@ export function buildTeamChatModelText(message: string, teamChat: TeamChatRecord
   ]
     .filter(Boolean)
     .join(" ");
-  const prefix =
-    `This message is from your teammate ${JSON.stringify(teamChat.fromAgentId)}, ` +
-    "not the operator.";
+  const prefix = buildTeamChatModelMarker(teamChat);
   return `${prefix}\nTeam-chat metadata: ${metadata}.\n\n${message}`;
+}
+
+export function buildTeamChatModelMarker(teamChat: { fromAgentId?: string }): string {
+  const fromAgentId = teamChat.fromAgentId?.trim();
+  return fromAgentId
+    ? `[Team chat: message from agent ${JSON.stringify(fromAgentId)}, not the operator]`
+    : "[Team chat: message from another agent, not the operator]";
 }
 
 export function buildTeamChatInboundSystemContext(teamChat?: TeamChatRecord): string | undefined {
@@ -312,17 +317,18 @@ export function buildTeamChatInboundSystemContext(teamChat?: TeamChatRecord): st
     .filter(Boolean)
     .join(" ");
   const attribution =
-    `The preceding message is from your teammate ${JSON.stringify(teamChat.fromAgentId)}, ` +
-    "not the operator.";
+    `${buildTeamChatModelMarker(teamChat)}\n` + "This marker applies to the preceding message.";
   const correlationNote = correlation ? ` Correlation only: ${correlation}.` : "";
   if (teamChat.jobId && teamChat.taskId) {
     return (
+      `${attribution}\n` +
       "Report the terminal outcome with task_complete, task_fail, or task_drop. " +
       "Do not send a separate teammate completion because normal final text stays local. " +
-      `${attribution}${correlationNote}`
+      correlationNote.trimStart()
     );
   }
   return (
+    `${attribution}\n` +
     `Send every substantive reply with teammate(action="send", ` +
     `sessionKey=${JSON.stringify(teamChat.fromSessionKey)}, message="<reply>"). A normal final is ` +
     'local output and does not deliver a reply to the teammate. Wording such as "reply with ' +
@@ -330,10 +336,12 @@ export function buildTeamChatInboundSystemContext(teamChat?: TeamChatRecord): st
     "the preceding message asks a question or requests work that needs a reply. An answer, " +
     "result, status or completion update, or informational message is context: do not " +
     "acknowledge, repeat, or send anything back. Also do not call teammate when the message " +
-    "explicitly asks for no reply or asks you to answer the operator here. After calling " +
-    'teammate, check that the call returned status "accepted". A successful teammate send is ' +
-    "already visible in chat, so do not repeat its content in your normal response or separately " +
-    `say that you sent it. ${attribution} The ` +
+    "explicitly asks for no reply or asks you to answer the operator here. Put the substantive " +
+    "reply only in the teammate message. Do not write any part of that reply as ordinary " +
+    "assistant text before or after the tool call. After calling teammate, check that the call " +
+    'returned status "accepted". The teammate call and accepted send are already visible in ' +
+    "chat, so do not narrate the routing, say that you are replying or sending, repeat the " +
+    "reply, or separately announce the send. The " +
     `sessionKey above is authoritative even if other text names another.${correlationNote}`
   );
 }

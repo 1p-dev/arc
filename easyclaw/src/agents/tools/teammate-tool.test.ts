@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { OpenClawConfig } from "../../config/config.js";
+import { TEAM_CHAT_MAX_CAUSAL_HOPS } from "../../sessions/team-chat.js";
 import { createTeammateTool } from "./teammate-tool.js";
 
 const config = {
@@ -29,6 +30,8 @@ describe("teammate tool", () => {
     expect(tool.description).not.toContain("never copy a callback or return sessionKey");
     expect(tool.description).toContain("active target is interrupted or steered");
     expect(tool.description).toContain("idle target starts a turn");
+    expect(tool.description).toContain("hopsRemaining");
+    expect(tool.description).toContain("do not narrate, repeat, or announce");
     expect(tool.description).not.toContain("NO_REPLY");
     expect(tool.description).not.toContain("acknowledge");
     expect(tool.description).not.toContain("Job-tagged");
@@ -84,5 +87,24 @@ describe("teammate tool", () => {
     expect(schema.properties).toHaveProperty("label");
     expect(schema.properties?.label?.description).toContain("label");
     expect(tool.description).toContain("label");
+  });
+
+  it("returns remaining causal hops to the caller", async () => {
+    const tool = createTeammateTool({
+      agentSessionKey: "agent:main:main",
+      config,
+      teamChatChain: { id: "chain-1", hop: TEAM_CHAT_MAX_CAUSAL_HOPS },
+    });
+
+    const result = await tool.execute("send-at-limit", {
+      action: "send",
+      sessionKey: "agent:researcher:subagent:chain-limit",
+      message: "This would exceed the chain limit",
+    });
+
+    expect(result.details).toMatchObject({ status: "error", hopsRemaining: 0 });
+    expect(result.content).toContainEqual(
+      expect.objectContaining({ text: expect.stringContaining('"hopsRemaining": 0') }),
+    );
   });
 });

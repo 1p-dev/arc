@@ -48,7 +48,7 @@ export function createTeammateTool(options?: AgentChatRuntimeOptions): AnyAgentT
     label: "Teammate",
     name: "teammate",
     description:
-      "Send a message to another agent session. Use action=start with agentId to create a chat, or action=send with an exact sessionKey or unique label. Delivery is durable: an active target is interrupted or steered and an idle target starts a turn. ACP harness targets relay their final answer here. The returned replyId and optional replyTo are cosmetic correlation only.",
+      "Send a message to another agent session. Use action=start with agentId to create a chat, or action=send with an exact sessionKey or unique label. Delivery is durable: an active target is interrupted or steered and an idle target starts a turn. Accepted sends report hopsRemaining for the current causal chain. The tool call and send are visible in chat, so do not narrate, repeat, or announce an accepted send. ACP harness targets relay their final answer here. The returned replyId and optional replyTo are cosmetic correlation only.",
     parameters: TeammateToolSchema,
     execute: async (toolCallId, args, _signal, onUpdate) => {
       const input = args as Record<string, unknown>;
@@ -88,6 +88,7 @@ export function createTeammateTool(options?: AgentChatRuntimeOptions): AnyAgentT
         status: details.status,
         replyId: details.replyId,
         sessionKey: details.sessionKey,
+        hopsRemaining: details.hopsRemaining,
         error: details.error,
       };
       const teamChatMessages = Array.isArray(details.teamChatMessages)

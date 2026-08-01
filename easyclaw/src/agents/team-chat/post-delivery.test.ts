@@ -87,7 +87,9 @@ describe("next-turn team chat delivery", () => {
         ),
     ).toEqual([
       "message:First",
-      expect.stringContaining("message:[system] Send every substantive reply with teammate"),
+      expect.stringContaining(
+        'message:[system] [Team chat: message from agent "main", not the operator]',
+      ),
       "message:Second",
     ]);
     expect(sessionManager.getEntries()[0]).toMatchObject({

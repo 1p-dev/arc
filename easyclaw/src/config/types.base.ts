@@ -126,7 +126,7 @@ export type SessionConfig = {
   mainKey?: string;
   sendPolicy?: SessionSendPolicyConfig;
   agentToAgent?: {
-    /** Deprecated compatibility input. Team chat uses a fixed per-chain 14-hop guard. */
+    /** Deprecated compatibility input. Team chat uses a fixed per-chain 28-hop guard. */
     maxPingPongTurns?: number;
   };
   /** Shared defaults for thread-bound session routing across channels/providers. */

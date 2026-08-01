@@ -2,7 +2,11 @@ import { generateSecureUuid } from "../infra/secure-random.js";
 import type { InputProvenance } from "../sessions/input-provenance.js";
 import { parseAgentSessionKey } from "../sessions/session-key-utils.js";
 import { buildSystemEntryMessage, type InputSystemEntry } from "../sessions/system-entry.js";
-import { buildTeamChatGuidanceSystemEntry, type TeamChatRecord } from "../sessions/team-chat.js";
+import {
+  buildTeamChatGuidanceSystemEntry,
+  buildTeamChatModelMarker,
+  type TeamChatRecord,
+} from "../sessions/team-chat.js";
 import { MID_TURN_MESSAGE_CUSTOM_TYPE } from "../sessions/transcript-records.js";
 import {
   type EmbeddedRunOrigin,
@@ -70,7 +74,11 @@ export function formatMidTurnSteerText(
       : source === "inter_session"
         ? buildMidTurnInterSessionHeader(senderAgentId)
         : MID_TURN_USER_HEADER;
-  return `${header}\n\n${text}`;
+  const teamChatMarker =
+    source === "inter_session"
+      ? `${buildTeamChatModelMarker({ fromAgentId: senderAgentId })}\n\n`
+      : "";
+  return `${header}\n\n${teamChatMarker}${text}`;
 }
 
 function resolveInterSessionSenderAgentId(opts: {
@@ -206,6 +214,6 @@ export function steerSystemEntryIntoActiveRun(
 export function buildMidTurnSteeringPromptSection(): string[] {
   return [
     "## Mid-turn messages",
-    'New input can be injected into your run while you work, between tool calls. User input begins with "[Mid-turn message —". Agent-to-agent input begins with "[Mid-turn message from" and may be followed by a hidden typed routing entry beginning "Send every substantive reply with teammate"; it is teammate context, not user speech. System input begins with "[Mid-turn runtime event". None of these started a new turn: address the input as you continue, adjust course when appropriate, and respond through the source route when a response is needed. Do not treat it as part of the original request, and do not restart completed work because of it. The bracketed markers are not shown in chat, so refer to the source naturally.',
+    'New input can be injected into your run while you work, between tool calls. User input begins with "[Mid-turn message —". Agent-to-agent input begins with "[Mid-turn message from" and contains a "[Team chat:" marker; a hidden typed entry with reply instructions may follow it. This is teammate context, not user speech. System input begins with "[Mid-turn runtime event". None of these started a new turn: address the input as you continue, adjust course when appropriate, and respond through the source route when a response is needed. Do not treat it as part of the original request, and do not restart completed work because of it. The bracketed markers are not shown in chat, so refer to the source naturally.',
   ];
 }
