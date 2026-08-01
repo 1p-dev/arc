@@ -1,15 +1,37 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import type { SessionManager } from "@earendil-works/pi-coding-agent";
-import { buildTeamChatTranscriptMessage } from "../../sessions/team-chat.js";
+import {
+  buildTeamChatInboundSystemContext,
+  buildTeamChatTranscriptMessage,
+} from "../../sessions/team-chat.js";
+import { INBOUND_CONTEXT_CUSTOM_TYPE } from "../../sessions/transcript-records.js";
 import { acknowledgeTeamChatPost, listPendingTeamChatPosts } from "./thread-store.js";
 
-function hasPost(sessionManager: SessionManager, idempotencyKey: string): boolean {
-  return sessionManager.getEntries().some((entry) => {
-    if (entry.type !== "message") return false;
-    return (
-      (entry.message as unknown as { idempotencyKey?: unknown }).idempotencyKey === idempotencyKey
-    );
-  });
+function collectPersistedPostIds(sessionManager: SessionManager): {
+  messages: Set<string>;
+  contexts: Set<string>;
+} {
+  const messages = new Set<string>();
+  const contexts = new Set<string>();
+  for (const entry of sessionManager.getEntries()) {
+    if (entry.type === "message") {
+      const idempotencyKey = (entry.message as unknown as { idempotencyKey?: unknown })
+        .idempotencyKey;
+      if (typeof idempotencyKey === "string") {
+        messages.add(idempotencyKey);
+      }
+    } else if (
+      entry.type === "custom_message" &&
+      entry.customType === INBOUND_CONTEXT_CUSTOM_TYPE
+    ) {
+      const idempotencyKey = (entry.details as { idempotencyKey?: unknown } | undefined)
+        ?.idempotencyKey;
+      if (typeof idempotencyKey === "string") {
+        contexts.add(idempotencyKey);
+      }
+    }
+  }
+  return { messages, contexts };
 }
 
 /**
@@ -21,11 +43,23 @@ export function drainPendingTeamChatPostsIntoSessionManager(
   sessionKey: string | undefined,
 ): number {
   if (!sessionKey) return 0;
+  const persisted = collectPersistedPostIds(sessionManager);
   let delivered = 0;
   for (const post of listPendingTeamChatPosts(sessionKey)) {
     const idempotencyKey = `team-chat-post:${post.postId}`;
+    const contextIdempotencyKey = `${idempotencyKey}:context`;
     try {
-      if (!hasPost(sessionManager, idempotencyKey)) {
+      if (!persisted.messages.has(idempotencyKey)) {
+        const inboundContext = buildTeamChatInboundSystemContext(post.descriptor.teamChat);
+        if (inboundContext && !persisted.contexts.has(contextIdempotencyKey)) {
+          sessionManager.appendCustomMessageEntry(
+            INBOUND_CONTEXT_CUSTOM_TYPE,
+            inboundContext,
+            false,
+            { source: "request_context", idempotencyKey: contextIdempotencyKey },
+          );
+          persisted.contexts.add(contextIdempotencyKey);
+        }
         const message = {
           ...(buildTeamChatTranscriptMessage(post.descriptor) as unknown as Record<
             string,
@@ -34,6 +68,7 @@ export function drainPendingTeamChatPostsIntoSessionManager(
           idempotencyKey,
         } as unknown as AgentMessage;
         sessionManager.appendMessage(message as never);
+        persisted.messages.add(idempotencyKey);
       }
       if (acknowledgeTeamChatPost(post.postId)) {
         delivered += 1;

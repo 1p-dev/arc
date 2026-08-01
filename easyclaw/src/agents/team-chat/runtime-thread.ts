@@ -10,6 +10,7 @@ import type {
   TeamChatRunContext,
 } from "../../sessions/team-chat.js";
 import { jsonResult } from "../tools/common.js";
+import { decideTeamChatReplyGuidance } from "./reply-guidance.js";
 import {
   resolveAgentChatTarget,
   type AgentChatRuntimeOptions,
@@ -39,24 +40,6 @@ type OrientedThread = {
   recipientSessionKey: string;
   firstContact: boolean;
 };
-
-const TEAM_CHAT_REPLY_GUIDANCE_INTERVAL = 5;
-const TEAM_CHAT_REPLY_GUIDANCE_COUNTER_LIMIT = 4096;
-const teamChatReplyGuidanceCounts = new Map<string, number>();
-
-function shouldAttachReplyGuidance(threadId: string, targetSessionKey: string): boolean {
-  const key = `${threadId}\0${targetSessionKey}`;
-  const count = (teamChatReplyGuidanceCounts.get(key) ?? 0) + 1;
-  teamChatReplyGuidanceCounts.delete(key);
-  teamChatReplyGuidanceCounts.set(key, count);
-  if (teamChatReplyGuidanceCounts.size > TEAM_CHAT_REPLY_GUIDANCE_COUNTER_LIMIT) {
-    const oldest = teamChatReplyGuidanceCounts.keys().next().value;
-    if (oldest !== undefined) {
-      teamChatReplyGuidanceCounts.delete(oldest);
-    }
-  }
-  return count === 1 || count % TEAM_CHAT_REPLY_GUIDANCE_INTERVAL === 0;
-}
 
 export type StartedTeamChatExchange = {
   thread: TeamChatThread;
@@ -341,7 +324,13 @@ export async function startTeamChatExchange(params: {
     const idempotencyKey = params.idempotencyKey?.trim() || crypto.randomUUID();
     const incoming: TeamChatRecord = {
       threadId: current.threadId,
-      replyGuidance: shouldAttachReplyGuidance(current.threadId, oriented.recipientSessionKey),
+      replyGuidance: decideTeamChatReplyGuidance({
+        threadId: current.threadId,
+        threadKind: current.kind,
+        recipientSessionKey: oriented.recipientSessionKey,
+        jobId: params.jobId,
+        taskId: params.taskId,
+      }),
       replyId,
       replyTo: params.replyTo,
       fromAgentId: oriented.senderAgentId,
@@ -474,7 +463,13 @@ export async function queueTeamChatPost(params: {
     const postId = params.postId?.trim() || crypto.randomUUID();
     const incoming: TeamChatRecord = {
       threadId: current.threadId,
-      replyGuidance: shouldAttachReplyGuidance(current.threadId, oriented.recipientSessionKey),
+      replyGuidance: decideTeamChatReplyGuidance({
+        threadId: current.threadId,
+        threadKind: current.kind,
+        recipientSessionKey: oriented.recipientSessionKey,
+        jobId: params.jobId,
+        taskId: params.taskId,
+      }),
       replyId: crypto.randomUUID(),
       fromAgentId: oriented.senderAgentId,
       fromSessionKey: oriented.senderSessionKey,

@@ -79,7 +79,18 @@ describe("session input active-run routing", () => {
       }),
     ).toBe(true);
 
-    const message = steerCustom.mock.calls[0]?.[0];
+    expect(steerCustom).toHaveBeenCalledTimes(2);
+    const context = steerCustom.mock.calls[0]?.[0];
+    expect(context).toMatchObject({
+      customType: "openclaw.inbound_context",
+      display: false,
+      details: { source: "request_context" },
+    });
+    expect(context.content).toContain(
+      'teammate(action="send", sessionKey="agent:researcher:worker", message="<reply>")',
+    );
+
+    const message = steerCustom.mock.calls[1]?.[0];
     expect(message).toMatchObject({
       customType: "openclaw.mid_turn_message",
       display: false,
@@ -99,13 +110,10 @@ describe("session input active-run routing", () => {
       },
     });
     expect(message.content).toContain('[Mid-turn message from agent "researcher"');
-    expect(message.content).toContain(
-      'teammate(action="send", sessionKey="agent:researcher:worker", message="...")',
-    );
-    expect(message.content).toContain("gateway-attached route is authoritative");
+    expect(message.content).not.toContain('teammate(action="send"');
     expect(message.content).not.toContain("the user sent this");
 
-    const persistedRef = steerCustom.mock.results[0]?.value as object;
+    const persistedRef = steerCustom.mock.results[1]?.value as object;
     expect(notifyMidTurnSteerDrained(persistedRef)).toBe(true);
     expect(onDrained).toHaveBeenCalledOnce();
     expect(onLost).not.toHaveBeenCalled();

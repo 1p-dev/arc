@@ -1,6 +1,6 @@
 import type { ErrorObject } from "ajv";
 import { describe, expect, it } from "vitest";
-import { formatValidationErrors, validateTalkConfigResult } from "./index.js";
+import { formatValidationErrors, validateAgentParams, validateTalkConfigResult } from "./index.js";
 
 const makeError = (overrides: Partial<ErrorObject>): ErrorObject => ({
   keyword: "type",
@@ -115,5 +115,29 @@ describe("validateTalkConfigResult", () => {
         },
       }),
     ).toBe(false);
+  });
+});
+
+describe("validateAgentParams", () => {
+  it.each([true, false])("accepts replyGuidance=%s in a persisted team-chat delivery", (value) => {
+    expect(
+      validateAgentParams({
+        message: "Hello",
+        sessionKey: "agent:general:subagent:a2a-test",
+        idempotencyKey: "delivery-1",
+        teamChat: {
+          record: {
+            threadId: "thread-1",
+            replyGuidance: value,
+            fromAgentId: "main",
+            fromSessionKey: "agent:main:main",
+            toAgentId: "general",
+            toSessionKey: "agent:general:subagent:a2a-test",
+            deliveryMode: "wake",
+            direction: "incoming",
+          },
+        },
+      }),
+    ).toBe(true);
   });
 });

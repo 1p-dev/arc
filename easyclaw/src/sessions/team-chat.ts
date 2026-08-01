@@ -20,7 +20,7 @@ export type TeamChatCausalChain = {
 
 export type TeamChatRecord = {
   threadId: string;
-  /** Hidden reply guidance is attached on first contact and periodically thereafter. */
+  /** Persisted policy decision for hidden reply guidance on this exact delivery. */
   replyGuidance?: boolean;
   /** Public correlation for this message. Routing never depends on it. */
   replyId?: string;

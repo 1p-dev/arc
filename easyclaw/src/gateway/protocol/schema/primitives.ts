@@ -35,6 +35,11 @@ export const InputProvenanceSchema = Type.Object(
 export const TeamChatRecordSchema = Type.Object(
   {
     threadId: NonEmptyString,
+    replyGuidance: Type.Optional(
+      Type.Boolean({
+        description: "Persisted policy decision for hidden reply guidance on this delivery.",
+      }),
+    ),
     replyId: Type.Optional(NonEmptyString),
     replyTo: Type.Optional(Type.Array(NonEmptyString, { maxItems: 50 })),
     fromAgentId: NonEmptyString,
