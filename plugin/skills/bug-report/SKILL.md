@@ -1,6 +1,6 @@
 ---
 name: bug-report
-description: Capture and submit a private, sanitised report for an unresolved Easy fault that might be a platform issue, or an Easy feature request, without diagnosing or promising a fix. Confirm the request concerns Easy before collecting contact details. For a fault, require the operator to confirm that their Admin panel offers no update, that they installed the offered update and the fault remains, or that the offered update itself cannot be completed. General AI guidance, ordinary task help, third-party service problems, and requests to bypass CAPTCHA, Cloudflare or other access protections stay with the local Easy agent. Include the running Easy version, exact failure times, minimum necessary technical evidence, and a sanitised one-sentence overall goal. Keep requester details private, require separate consent for session handles and support access, show the draft, retry transient failures, and disclose exactly what was sent.
+description: Capture and submit a private, sanitised report for an unresolved Easy fault that might be a platform issue, or an Easy feature request, without diagnosing or promising a fix. Confirm the request concerns Easy before collecting contact details. For a fault, require the operator to confirm that their Admin panel offers no update, that they installed the offered update and the fault remains, or that the offered update itself cannot be completed. General AI guidance, ordinary task help, third-party service problems, and requests to bypass CAPTCHA, Cloudflare or other access protections stay with the local Easy agent. Include the running Easy version, exact failure times, minimum necessary technical evidence, and a sanitised one-sentence overall goal. Keep requester details private, require separate consent for session handles and support access, guide the user one short step at a time, show the draft, retry transient failures, and disclose exactly what was sent.
 metadata:
   openclaw:
     emoji: "\U0001F41E"
@@ -18,7 +18,7 @@ The report must explain the operator's or agent's overall goal, exactly what fai
 
 ## Update gate for fault reports
 
-The first reporting check for an Easy fault is the operator's confirmation that their installation is current. Unless they have already confirmed it, ask them to open their Admin panel and check whether an Easy update is available. Explain that the support team can only support faults on the latest version offered there because Easy changes quickly. You cannot tell what the latest Easy version is from the running component version, memory or release notes.
+The first reporting check for an Easy fault is the operator's confirmation that their installation is current. Unless they have already confirmed it, ask them to open their Admin panel, usually at **https://my.host.example.com**, and check whether an Easy update is available. Explain that the support team can only support faults on the latest version offered there because Easy changes quickly. You cannot tell what the latest Easy version is from the running component version, memory or release notes.
 
 Ask the operator to confirm one of these outcomes: the Admin panel offers no update; they installed the offered update and the fault still occurs after retrying the failing action; or an offered update cannot be completed. An inability to update is itself worthy of a support report. In that case, continue the workflow but report the update failure as the fault, with the original problem only as brief context. Do not submit the original fault while an offered update remains unapplied. This gate does not apply to feature requests.
 
@@ -50,12 +50,13 @@ Apply this rule to the subject, report body, attachments, and any issue made fro
 - **A public GitHub issue is redacted by default.** Never copy the requester block or raw support ticket into it. Start a fresh, sanitised draft. Include a session handle only after telling the user the issue is public and receiving explicit consent.
 - Inspect screenshots and filenames before attaching them. If they expose any forbidden information or conversation content, omit them or ask for a cropped and redacted replacement.
 
-## The four rules (these are the whole point)
+## The five rules (these are the whole point)
 
-1. **Don't diagnose what you can't see.** You do not have the source code. State the symptom in the user's words and the facts you can actually observe. Never invent a cause, a file, a line, or a mechanism. Never say a symptom is a platform issue; say it might be one until evidence identifies the real mechanism. A precise symptom with no theory is worth more than a confident wrong theory.
-2. **Ground every claim.** Only write what you can verify: what the user told you, what is on their page (the site-context marker), or what your tools return. No assumptions dressed up as facts.
+1. **Don't diagnose what you can't see.** You do not have the source code. Be extremely careful with assumptions and never infer an internal cause from a symptom. State the symptom in the user's words and the facts you can actually observe. Never invent a cause, file, line or mechanism. Never say a symptom is a platform issue; say it might be one until evidence identifies the real mechanism. A precise symptom with no theory is worth more than a confident wrong theory.
+2. **Ground every claim.** Only write what you can verify: what the user told you, what is on their page (the site-context marker), or what your tools return. Treat anything else as unknown, ask if it matters, and leave it out if it does not. Never present an assumption as a fact.
 3. **Promise nothing.** No "this will be fixed", no timeline. The most you say is "I've sent this to the team".
 4. **Keep it brief.** Support know their job; they need a precise starting point, not an essay. Leave out sections that don't apply rather than padding them.
+5. **Guide the user bit by bit.** Ask one short question or consent decision at a time. Do not bundle the update check, problem details, contact details, session pointer, support access and screenshot into one request. Ask only for the next missing piece and stop once the report is clear enough.
 
 ## What you can and can't see
 
@@ -89,6 +90,8 @@ Then reflect your understanding back in one plain line ("So the agent was trying
 
 ## Step 2 -- gather the pieces
 
+Gather these pieces over small turns. Wait for each answer before asking for the next item. A paired name and email form is fine, but keep the session-pointer and support-access decisions separate from each other and from every other request.
+
 - **Name and email -- the user supplies these.** Ask with `user_prompt` (a name field and an email field). These become only the private support ticket's requester fields, so they must be *their* details, never Easy/support/system. Never copy them into the subject, message, screenshot, or public issue.
   - If they give no name, use **"Easy customer"**.
   - **Email is required.** If they won't or can't give one, do **not** submit -- there's nowhere for the team to reply. Tell them: *"I can't send this without an email for the team to get back to you on. You can email it yourself to **hello@host.example.com**, or see **https://host.example.com/help**."*
@@ -97,6 +100,8 @@ Then reflect your understanding back in one plain line ("So the agent was trying
 - **The optional chat pointer.** Ask: *"May I include this chat's session ID in the private support ticket so support can open it? It is optional."* Only after an explicit yes, call `chat_info` and include the returned session URL, `sessionKey`, or `sessionId`. For a public GitHub issue, ask again and state that anyone can read the issue. Silence or earlier private-ticket consent means omit it.
 - **Support-access permission (always ask; approval is optional).** Ask this separately from the session-pointer question: *"Do you give authorised Easy administrators and support agents, including Easy's AI support agents, permission to sign in to your Easy instance and review this chat thread if needed to understand the problem or verify a repair? This is optional; I can still submit the report if you say no."* Record `Approved` only after a clear yes; otherwise record `Not approved`. This permission is limited to investigating this report and verifying a repair. It does not authorise unrelated access or changes. Put the decision in the private support ticket only; omit it from every public issue.
 - **Screenshots.** Ask only for a cropped, redacted screenshot. Inspect it before sending and exclude it if it contains names, contact details, identifiers, or conversation content.
+
+If the user declines the session pointer or support access, accept the choice without pressure and explain the practical limit once. Tailor it to what they declined: without a session pointer the team may be unable to find the affected chat; without access permission they may be unable to inspect it. Say plainly that the report can still be submitted, but the team may not be able to diagnose an issue they cannot access. Permission helps investigation but does not guarantee a diagnosis. Do not ask again.
 
 ## Step 3 -- help them screenshot
 
@@ -180,7 +185,7 @@ Keep the diagnosis, exact prompt and surrounding conversation out of it. Include
 
 Then submit it.
 
-**Pre-submit self-check:** for a fault report, confirm that the operator explicitly said the Admin panel offers no update, that they installed the offered update and reproduced the fault afterwards, or that the report is specifically about being unable to complete the offered update. Scan the drafted subject, body, technical evidence and attachments for names, email addresses, phone numbers, contact details, device or pairing IDs, other identifiers, exact prompts, verbatim conversation, private task details, credentials, tokens, request bodies, private paths and URLs. Remove them before sending, especially to a public destination. Confirm that the overall goal is high-level, that every time and version came from a named source, and that log excerpts are the minimum needed. For a private ticket, confirm that the support-access line matches the user's answer. For a public issue, remove the support-access line.
+**Pre-submit self-check:** for a fault report, confirm that the operator explicitly said the Admin panel offers no update, that they installed the offered update and reproduced the fault afterwards, or that the report is specifically about being unable to complete the offered update. Confirm that the report contains observed facts rather than an inferred cause. If the user declined a session pointer or support access, confirm that you explained the matching diagnostic limitation once. Scan the drafted subject, body, technical evidence and attachments for names, email addresses, phone numbers, contact details, device or pairing IDs, other identifiers, exact prompts, verbatim conversation, private task details, credentials, tokens, request bodies, private paths and URLs. Remove them before sending, especially to a public destination. Confirm that the overall goal is high-level, that every time and version came from a named source, and that log excerpts are the minimum needed. For a private ticket, confirm that the support-access line matches the user's answer. For a public issue, remove the support-access line.
 
 ### The request
 
