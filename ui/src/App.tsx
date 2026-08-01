@@ -203,6 +203,7 @@ const App = () => (
                     <Route path="/devices" element={<Devices />} />
                     <Route path="/automations" element={<AutomationsHub />} />
                     <Route path="/manage/observe" element={<Observe />} />
+                    <Route path="/manage/observe/conversations" element={<Observe />} />
                     <Route path="/manage/system" element={<SystemResources />} />
                     <Route path="/manage/engram" element={<EngramCoordinator />} />
                     <Route path="/manage/engram/history" element={<EngramCoordinator />} />

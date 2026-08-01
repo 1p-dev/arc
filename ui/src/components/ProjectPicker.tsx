@@ -207,20 +207,26 @@ export function ProjectPicker({
 }) {
   const [open, setOpen] = useState(false);
   const selected = projects.find((project) => project.id === value);
+  const selectedSpecial = specialOption?.value === value ? specialOption : undefined;
+  const triggerLabel = selected?.name ?? selectedSpecial?.label ?? value ?? placeholder;
 
   const defaultTrigger = (
     <button
       type="button"
       disabled={disabled}
-      aria-label={placeholder}
+      aria-label={triggerLabel}
       className={cn(
         "group flex h-11 w-full min-w-0 items-center gap-2 rounded-md border border-border bg-card px-2.5 text-left text-xs transition-colors hover:bg-accent/50 disabled:cursor-not-allowed disabled:opacity-50 sm:h-8",
         triggerClassName,
       )}
     >
-      {selected ? <ProjectAvatar project={withAvatar(selected)} size="md" /> : null}
-      <span className={cn("min-w-0 flex-1 truncate", !selected && "text-muted-foreground")}>
-        {selected ? selected.name : (value ?? placeholder)}
+      {selected ? (
+        <ProjectAvatar project={withAvatar(selected)} size="md" />
+      ) : selectedSpecial ? (
+        <Globe className="h-4 w-4 shrink-0 text-brand-icon" aria-hidden="true" />
+      ) : null}
+      <span className={cn("min-w-0 flex-1 truncate", !selected && !selectedSpecial && "text-muted-foreground")}>
+        {triggerLabel}
       </span>
       <ChevronDown className="h-3.5 w-3.5 shrink-0 text-muted-foreground transition-transform group-data-[state=open]:rotate-180" />
     </button>

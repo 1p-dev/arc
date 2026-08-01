@@ -332,17 +332,13 @@ export function registerDebugRpcs(api: OpenClawPluginApi): void {
       }
 
       if (meta) {
-        result.meta = {
-          label: (meta as any).label,
-          displayName: (meta as any).displayName,
-          inputTokens: (meta as any).inputTokens,
-          outputTokens: (meta as any).outputTokens,
-          totalTokens: (meta as any).totalTokens,
-          contextTokens: (meta as any).contextTokens,
-          spawnedBy: (meta as any).spawnedBy,
-          spawnDepth: (meta as any).spawnDepth,
-          updatedAt: (meta as any).updatedAt ? new Date((meta as any).updatedAt).toISOString() : undefined,
-        };
+        // This is the raw developer diagnostic. Return the complete stored
+        // session record rather than maintaining a lossy projection that can
+        // drift whenever the gateway adds metadata. __agentDir is an internal
+        // lookup hint injected by this module, not part of the stored record.
+        const storedMeta = { ...(meta as Record<string, unknown>) };
+        delete storedMeta.__agentDir;
+        result.meta = storedMeta;
       }
 
       respond(true, result);

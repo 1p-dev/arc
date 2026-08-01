@@ -1,22 +1,28 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useVirtualizer } from "@tanstack/react-virtual";
 import {
   ArrowLeft,
-  Braces,
   ChevronDown,
   ChevronRight,
   Copy,
+  ExternalLink,
   RefreshCw,
   Search,
   X,
 } from "lucide-react";
+import { Link } from "react-router-dom";
 import { appendUnique, cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
+import { AgentPicker } from "@/components/AgentPicker";
+import { ProjectPicker } from "@/components/ProjectPicker";
+import { useProject } from "@/contexts/ProjectContext";
 import { useGateway, useGatewayStatus } from "@/gateway/hooks";
+import { rankAgentsByUsage, useAgentUsage } from "@/hooks/useAgentUsage";
 import { useInfiniteSentinel } from "@/hooks/useInfiniteSentinel";
+import { useAgentList } from "@/monitors/hooks";
+import { listProjectMemberIds } from "@/monitors/projects";
 
 /**
  * Raw sessions viewer — the full-transcript inspector.
@@ -24,12 +30,12 @@ import { useInfiniteSentinel } from "@/hooks/useInfiniteSentinel";
  * The heavy inner components (`SessionList`, `SessionDetailView`) are shared
  * by both the standalone `/debug/sessions` page and the "Sessions" tab on
  * `/manage/observe`. They read the real gateway session store and transcripts
- * (`debug.session.list` / `debug.session.read`) and render every message with
- * its raw per-message metadata (usage, model, stop reason, provenance,
+ * (`session_index.list` / `session_index.search` / `debug.session.read`) and
+ * render every transcript record with its raw metadata (usage, model, stop reason, provenance,
  * system-entry data, tool calls).
  *
- * Both lists are endless-scroll: an IntersectionObserver sentinel auto-loads
- * the next window as the user reaches the bottom. The transcript is still
+ * The page owns scrolling. IntersectionObserver sentinels auto-load the next
+ * window as the user reaches the bottom. The transcript is still
  * fetched in `DETAIL_PAGE_SIZE` windows on the backend (the system prompt and
  * whole-file token analysis are only fetched on the first window) — the
  * windows are just stitched together in the UI instead of paged with buttons.
@@ -43,8 +49,18 @@ export interface SessionSummary {
   sessionKey: string;
   sessionId: string;
   agentId: string;
+  projectId?: string;
+  title?: string | null;
+  titleSource?: string | null;
+  kind?: string | null;
+  messageCount?: number;
+  durationMs?: number | null;
+  lastText?: string | null;
+  lastTextAt?: string | null;
+  createdAt?: string;
   label?: string;
-  model?: string;
+  model?: string | null;
+  modelProvider?: string | null;
   provider?: string;
   inputTokens?: number;
   outputTokens?: number;
@@ -149,6 +165,72 @@ function MetaCell({
   );
 }
 
+function MetadataDisclosure({
+  title,
+  data,
+}: {
+  title: string;
+  data: Record<string, unknown>;
+}) {
+  const entries = Object.entries(data).filter(([, value]) => value !== undefined);
+  if (entries.length === 0) return null;
+  return (
+    <details className="border-b border-border/60 py-2">
+      <summary className="cursor-pointer select-none text-xs font-medium text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+        {title} <span className="font-normal text-muted-foreground">({entries.length} fields)</span>
+      </summary>
+      <dl className="mt-2 divide-y divide-border/50 border-y border-border/50 text-xs">
+        {entries.map(([key, value]) => (
+          <div key={key} className="grid gap-1 py-2 sm:grid-cols-[12rem_minmax(0,1fr)] sm:gap-4">
+            <dt className="font-mono text-[11px] text-muted-foreground">{key}</dt>
+            <dd className="min-w-0 text-foreground">
+              {value !== null && typeof value === "object" ? (
+                <pre className="overflow-x-auto whitespace-pre-wrap break-words font-mono text-[11px]">
+                  {JSON.stringify(value, null, 2)}
+                </pre>
+              ) : (
+                <span className="break-all font-mono text-[11px]">{value === null ? "null" : String(value)}</span>
+              )}
+            </dd>
+          </div>
+        ))}
+      </dl>
+    </details>
+  );
+}
+
+function RawJsonDisclosure({
+  title = "Raw JSON",
+  value,
+}: {
+  title?: string;
+  value: unknown;
+}) {
+  const raw = useMemo(() => JSON.stringify(value, null, 2), [value]);
+  return (
+    <details className="border-b border-border/60 py-2">
+      <summary className="cursor-pointer select-none text-xs font-medium text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+        {title}
+      </summary>
+      <div className="mt-2">
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          onClick={() => void navigator.clipboard.writeText(raw)}
+          className="mb-2 h-7 px-2 text-xs"
+        >
+          <Copy className="mr-1 h-3 w-3" aria-hidden="true" />
+          Copy JSON
+        </Button>
+        <pre className="max-h-[60vh] overflow-auto whitespace-pre-wrap break-words border-y border-border/50 bg-muted/20 p-3 font-mono text-[11px] text-foreground">
+          {raw}
+        </pre>
+      </div>
+    </details>
+  );
+}
+
 /** "toolResult" → "Tool result", "user" → "User", etc. */
 function prettifyRole(role: string): string {
   if (!role) return role;
@@ -237,6 +319,20 @@ function formatUsage(usage: NonNullable<TranscriptMessage["usage"]>): string {
 // ---------------------------------------------------------------------------
 
 const PAGE_SIZE = 50;
+const ALL_PROJECTS_SCOPE = "__all_projects__";
+const ALL_AGENTS_SCOPE = "__all_agents__";
+
+function sessionTitle(session: SessionSummary): string {
+  return session.title?.trim() || session.label?.trim() || session.sessionKey;
+}
+
+function sessionDescription(session: SessionSummary): string {
+  return session.lastText?.trim() || session.sessionKey;
+}
+
+function chatPath(sessionKey: string): string {
+  return `/chat/${sessionKey.split(":").map(encodeURIComponent).join("/")}`;
+}
 
 export function SessionList({
   onSelect,
@@ -245,327 +341,362 @@ export function SessionList({
 }) {
   const gw = useGateway();
   const { status } = useGatewayStatus();
+  const { projects, selectedProjectId } = useProject();
+  const agents = useAgentList();
+  const { usage: agentUsage } = useAgentUsage();
   const [sessions, setSessions] = useState<SessionSummary[]>([]);
-  const [total, setTotal] = useState(0);
+  const [total, setTotal] = useState<number | null>(null);
+  const [hasMore, setHasMore] = useState(false);
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
-  const [filter, setFilter] = useState("");
-  const [agentFilter, setAgentFilter] = useState("");
-  const [showRawJson, setShowRawJson] = useState(false);
-  const scrollRef = useRef<HTMLDivElement>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [query, setQuery] = useState("");
+  const [debouncedQuery, setDebouncedQuery] = useState("");
+  const [agentScope, setAgentScope] = useState(ALL_AGENTS_SCOPE);
+  // This is an independent diagnostic scope. It starts from the application's
+  // current project, but changing it does not mutate the global project context.
+  const [projectScope, setProjectScope] = useState(selectedProjectId);
+  const [projectAgentIds, setProjectAgentIds] = useState<Set<string> | null>(
+    () => selectedProjectId === ALL_PROJECTS_SCOPE ? null : new Set(),
+  );
+  const [projectAgentsLoading, setProjectAgentsLoading] = useState(
+    selectedProjectId !== ALL_PROJECTS_SCOPE,
+  );
   const sentinelRef = useRef<HTMLDivElement>(null);
-  // Guards the endless-scroll sentinel from firing overlapping fetches for the
-  // same offset before setSessions has applied.
   const inFlightRef = useRef(false);
-  const sessionsLenRef = useRef(0);
-  useEffect(() => {
-    sessionsLenRef.current = sessions.length;
-  }, [sessions.length]);
-  // Bumped on every reset (load). An in-flight loadMore captures the current
-  // generation and drops its result if a reset superseded it in the meantime,
-  // so a stale page can't append onto a freshly-reset list.
+  const nextOffsetRef = useRef(0);
   const genRef = useRef(0);
 
-  const buildParams = useCallback(
-    (offset: number) => {
-      const p: Record<string, unknown> = { limit: PAGE_SIZE, offset };
-      if (agentFilter) p.agentId = agentFilter;
-      return p;
-    },
-    [agentFilter],
-  );
-
-  const load = useCallback(async () => {
-    const myGen = ++genRef.current;
-    inFlightRef.current = false;
-    setLoading(true);
-    try {
-      const res = await gw.request("debug.session.list", buildParams(0));
-      if (myGen !== genRef.current) return; // superseded by a newer reset
-      if (res.ok) {
-        const payload =
-          typeof res.payload === "string"
-            ? JSON.parse(res.payload)
-            : res.payload;
-        const data =
-          payload?.sessions ?? (Array.isArray(payload) ? payload : []);
-        setSessions(data);
-        setTotal(payload?.total ?? data.length);
-      }
-    } catch {
-      /* ignore */
-    } finally {
-      if (myGen === genRef.current) setLoading(false);
-    }
-  }, [gw, buildParams]);
-
-  const loadMore = useCallback(async () => {
-    if (inFlightRef.current) return;
-    inFlightRef.current = true;
-    const myGen = genRef.current;
-    setLoadingMore(true);
-    try {
-      const res = await gw.request(
-        "debug.session.list",
-        buildParams(sessionsLenRef.current),
-      );
-      if (myGen !== genRef.current) return; // a reset happened — drop this page
-      if (res.ok) {
-        const payload =
-          typeof res.payload === "string"
-            ? JSON.parse(res.payload)
-            : res.payload;
-        const data: SessionSummary[] =
-          payload?.sessions ?? (Array.isArray(payload) ? payload : []);
-        // Dedup by sessionKey: offset paging over a mutable newest-first list
-        // can re-return the boundary session.
-        setSessions((prev) => appendUnique(prev, data, (s) => s.sessionKey));
-        setTotal((prev) => payload?.total ?? prev);
-      }
-    } catch {
-      /* ignore */
-    } finally {
-      inFlightRef.current = false;
-      setLoadingMore(false);
-    }
-  }, [gw, buildParams]);
+  useEffect(() => {
+    const timer = window.setTimeout(() => setDebouncedQuery(query.trim()), 250);
+    return () => window.clearTimeout(timer);
+  }, [query]);
 
   useEffect(() => {
-    if (status === "connected") load();
+    if (projectScope === ALL_PROJECTS_SCOPE) {
+      setProjectAgentIds(null);
+      setProjectAgentsLoading(false);
+      return;
+    }
+    if (status !== "connected") return;
+
+    let current = true;
+    setProjectAgentsLoading(true);
+    setProjectAgentIds(new Set());
+    void listProjectMemberIds(gw, projectScope, "agent")
+      .then(({ entityIds }) => {
+        if (current) setProjectAgentIds(new Set(entityIds));
+      })
+      .catch(() => {
+        // Do not fail open here: showing agents from another project would make
+        // the local filter misleading. The all-agents scope remains available.
+        if (current) setProjectAgentIds(new Set());
+      })
+      .finally(() => {
+        if (current) setProjectAgentsLoading(false);
+      });
+
+    return () => {
+      current = false;
+    };
+  }, [gw, projectScope, status]);
+
+  const loadPage = useCallback(async (mode: "reset" | "more") => {
+    if (mode === "more" && inFlightRef.current) return;
+    const myGen = mode === "reset" ? ++genRef.current : genRef.current;
+    if (mode === "reset") {
+      inFlightRef.current = false;
+      nextOffsetRef.current = 0;
+      setLoading(true);
+      setError(null);
+    } else {
+      inFlightRef.current = true;
+      setLoadingMore(true);
+    }
+
+    const offset = mode === "reset" ? 0 : nextOffsetRef.current;
+    const params: Record<string, unknown> = {
+      limit: PAGE_SIZE,
+      offset,
+      orderBy: "lastTextAt",
+      order: "desc",
+    };
+    if (agentScope !== ALL_AGENTS_SCOPE) params.agentId = agentScope;
+    if (projectScope !== ALL_PROJECTS_SCOPE) params.projectId = projectScope;
+    if (debouncedQuery) params.query = debouncedQuery;
+
+    try {
+      const response = await gw.request(
+        debouncedQuery ? "session_index.search" : "session_index.list",
+        params,
+      );
+      if (myGen !== genRef.current) return;
+      if (!response.ok || !response.payload) {
+        setError(response.error?.message ?? "Unable to load conversations");
+        return;
+      }
+      const payload = response.payload as { sessions?: SessionSummary[]; total?: number };
+      const incoming = payload.sessions ?? [];
+      nextOffsetRef.current = offset + incoming.length;
+      setSessions((previous) =>
+        mode === "reset"
+          ? incoming
+          : appendUnique(previous, incoming, (session) => session.sessionKey),
+      );
+      const nextTotal = debouncedQuery ? null : (payload.total ?? incoming.length);
+      setTotal(nextTotal);
+      setHasMore(
+        debouncedQuery
+          ? incoming.length === PAGE_SIZE
+          : nextOffsetRef.current < nextTotal,
+      );
+    } catch (cause) {
+      if (myGen === genRef.current) {
+        setError(cause instanceof Error ? cause.message : "Unable to load conversations");
+      }
+    } finally {
+      if (mode === "more") {
+        inFlightRef.current = false;
+        setLoadingMore(false);
+      } else if (myGen === genRef.current) {
+        setLoading(false);
+      }
+    }
+  }, [agentScope, debouncedQuery, gw, projectScope]);
+
+  const load = useCallback(() => loadPage("reset"), [loadPage]);
+  const loadMore = useCallback(() => loadPage("more"), [loadPage]);
+
+  useEffect(() => {
+    if (status === "connected") void load();
   }, [status, load]);
 
-  const filtered = useMemo(() => {
-    if (!filter) return sessions;
-    const lc = filter.toLowerCase();
-    return sessions.filter(
-      (s) =>
-        s.sessionKey?.toLowerCase().includes(lc) ||
-        s.label?.toLowerCase().includes(lc) ||
-        s.agentId?.toLowerCase().includes(lc) ||
-        s.model?.toLowerCase().includes(lc),
-    );
-  }, [sessions, filter]);
+  useInfiniteSentinel(sentinelRef, null, loadMore, hasMore && !loading && !loadingMore);
 
-  // Endless scroll — only while the client-side filter is off (a filter
-  // narrows the already-loaded set; auto-paging the server behind it would be
-  // surprising). Disabled in raw-JSON mode where the virtualiser isn't mounted.
-  const canLoadMore = !filter && !showRawJson && sessions.length < total;
-  useInfiniteSentinel(sentinelRef, scrollRef, loadMore, canLoadMore && !loading);
+  const projectById = useMemo(
+    () => new Map(projects.map((project) => [project.id, project])),
+    [projects],
+  );
+  const agentById = useMemo(
+    () => new Map(agents.map((agent) => [agent.id, agent])),
+    [agents],
+  );
+  const projectAgents = useMemo(
+    () => rankAgentsByUsage(
+      projectAgentIds === null
+        ? agents
+        : agents.filter((agent) => projectAgentIds.has(agent.id)),
+      agentUsage,
+      ["main", "general", "passthrough"],
+    ),
+    [agentUsage, agents, projectAgentIds],
+  );
 
-  const virtualizer = useVirtualizer({
-    count: filtered.length,
-    getScrollElement: () => scrollRef.current,
-    // Estimate generously — actual height is measured dynamically via
-    // measureElement on the row ref, so cards with extra chips (tools,
-    // skills, spawn metadata) don't get their bottom row clipped on
-    // narrow viewports where content wraps to a fourth line.
-    estimateSize: () => 120,
-    overscan: 12,
-  });
-
-  // Colour-code by agent type (parsed from the sessionKey prefix or agentId).
-  const agentTypeStyle = (agentId: string | undefined): { dot: string; chip: string } => {
-    const a = (agentId || "").toLowerCase();
-    if (a.startsWith("coord")) return { dot: "bg-blue-500", chip: "bg-blue-500/10 text-blue-600 border-blue-200" };
-    if (a === "dev" || a.startsWith("dev")) return { dot: "bg-emerald-500", chip: "bg-emerald-500/10 text-emerald-600 border-emerald-200" };
-    if (a.startsWith("general")) return { dot: "bg-slate-400", chip: "bg-slate-500/10 text-slate-600 border-slate-200" };
-    if (a.startsWith("pass")) return { dot: "bg-amber-500", chip: "bg-amber-500/10 text-amber-600 border-amber-200" };
-    if (a.startsWith("qa")) return { dot: "bg-purple-500", chip: "bg-purple-500/10 text-purple-600 border-purple-200" };
-    return { dot: "bg-muted-foreground", chip: "bg-muted text-muted-foreground border-border" };
-  };
-
-  if (loading) {
-    return (
-      <div className="flex flex-col h-full">
-        {Array.from({ length: 8 }).map((_, i) => (
-          <div key={i} className="px-4 py-4 border-b border-border/50 space-y-3">
-            <div className="flex items-center gap-2">
-              <Skeleton className="h-6 flex-1 max-w-[480px]" />
-              <Skeleton className="h-5 w-20 ml-auto" />
-            </div>
-            <Skeleton className="h-5 w-[65%]" />
-            <div className="flex items-center gap-3">
-              <Skeleton className="h-5 w-28" />
-              <Skeleton className="h-6 w-32 rounded-full" />
-              <Skeleton className="h-5 w-16" />
-              <Skeleton className="h-5 w-20" />
-            </div>
-          </div>
-        ))}
-      </div>
-    );
-  }
+  const changeProjectScope = useCallback((nextProjectId: string) => {
+    setProjectScope(nextProjectId);
+    setAgentScope(ALL_AGENTS_SCOPE);
+    setProjectAgentIds(nextProjectId === ALL_PROJECTS_SCOPE ? null : new Set());
+    setProjectAgentsLoading(nextProjectId !== ALL_PROJECTS_SCOPE);
+  }, []);
 
   return (
-    <div className="flex flex-col h-full">
-      {/* Filter bar — search on its own full-width row, then the agent
-          input + raw/refresh icon buttons + count line up tight underneath.
-          The old single-row layout pushed the agent filter and refresh
-          buttons past the viewport on mobile. */}
-      <div className="flex flex-col gap-2 px-3 sm:px-4 py-2.5 sm:py-3 border-b border-border">
-        <div className="relative w-full">
+    <div className="min-w-0">
+      <div className="grid gap-2 border-b border-border py-3 sm:grid-cols-[minmax(16rem,1fr)_minmax(10rem,13rem)_minmax(10rem,13rem)_auto]">
+        <div className="relative min-w-0">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
           <Input
-            value={filter}
-            onChange={(e) => setFilter(e.target.value)}
-            placeholder="Filter loaded conversations..."
-            className="pl-9 h-9"
+            type="search"
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            placeholder="Search titles and messages…"
+            aria-label="Search conversations"
+            className="h-8 pl-9 pr-8 text-sm"
           />
-          {filter && (
+          {query ? (
             <button
-              onClick={() => setFilter("")}
-              className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+              type="button"
+              onClick={() => setQuery("")}
+              aria-label="Clear conversation search"
+              className="absolute right-2 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
             >
               <X className="w-3.5 h-3.5" />
             </button>
-          )}
+          ) : null}
         </div>
-        <div className="flex items-center gap-2 flex-wrap">
-          <Input
-            value={agentFilter}
-            onChange={(e) => setAgentFilter(e.target.value)}
-            onKeyDown={(e) => { if (e.key === "Enter") load(); }}
-            placeholder="Agent ID (server)"
-            className="h-8 sm:h-9 flex-1 min-w-0 sm:flex-initial sm:w-[160px] text-xs font-mono"
-          />
+        <ProjectPicker
+          projects={projects}
+          value={projectScope}
+          onChange={changeProjectScope}
+          placeholder="All projects"
+          triggerClassName="h-8"
+          specialOption={{
+            value: ALL_PROJECTS_SCOPE,
+            label: "All projects",
+            hint: "Conversations from every project",
+          }}
+        />
+        <AgentPicker
+          agents={projectAgents}
+          value={agentScope}
+          onChange={setAgentScope}
+          disabled={projectAgentsLoading}
+          placeholder="All agents"
+          triggerClassName="h-8"
+          specialOption={{
+            value: ALL_AGENTS_SCOPE,
+            label: "All agents",
+            hint: "Conversations from every agent",
+          }}
+        />
+        <Button
+          variant="ghost"
+          size="icon"
+          onClick={() => void load()}
+          disabled={loading}
+          className="h-8 w-8 justify-self-end"
+          aria-label="Refresh conversations"
+          title="Refresh conversations"
+        >
+          <RefreshCw className={cn("h-4 w-4", loading && "animate-spin")} aria-hidden="true" />
+        </Button>
+      </div>
+
+      <div className="flex items-center justify-between gap-3 py-2 text-xs text-muted-foreground">
+        <span aria-live="polite">
+          {loading
+            ? "Loading conversations…"
+            : total == null
+              ? `${formatNumber(sessions.length)} search result${sessions.length === 1 ? "" : "s"} loaded`
+              : `${formatNumber(sessions.length)} of ${formatNumber(total)} conversations`}
+        </span>
+        {(agentScope !== ALL_AGENTS_SCOPE || projectScope !== ALL_PROJECTS_SCOPE || debouncedQuery) ? (
           <Button
             variant="ghost"
             size="sm"
-            onClick={() => setShowRawJson(!showRawJson)}
-            className={`shrink-0 h-8 sm:h-9 ${showRawJson ? "bg-muted" : ""}`}
-            title="Toggle raw JSON"
+            className="h-7 px-2 text-xs"
+            onClick={() => {
+              setQuery("");
+              setDebouncedQuery("");
+              setAgentScope(ALL_AGENTS_SCOPE);
+              changeProjectScope(ALL_PROJECTS_SCOPE);
+            }}
           >
-            <Braces className="w-4 h-4" />
+            Clear filters
           </Button>
-          <Button variant="ghost" size="sm" onClick={load} className="shrink-0 h-8 sm:h-9" title="Refresh">
-            <RefreshCw className="w-4 h-4" />
-          </Button>
-          <span className="text-[11px] sm:text-xs text-muted-foreground shrink-0 ml-auto">
-            {filtered.length} / {total}
-          </span>
-        </div>
+        ) : null}
       </div>
 
-      {/* Content */}
-      {showRawJson ? (
-        <div className="flex-1 overflow-auto p-4">
-          <div className="flex items-center gap-2 mb-2">
-            <span className="text-xs font-medium text-muted-foreground">
-              Raw session list ({filtered.length} sessions)
-            </span>
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => navigator.clipboard.writeText(JSON.stringify(filtered, null, 2))}
-              className="h-6 px-2 text-xs"
-            >
-              <Copy className="w-3 h-3 mr-1" />
-              Copy
-            </Button>
-          </div>
-          <pre className="text-xs font-mono whitespace-pre-wrap break-words bg-muted/50 rounded-xl p-3 border border-border/50">
-            {JSON.stringify(filtered, null, 2)}
-          </pre>
+      <div className="hidden grid-cols-[minmax(0,1fr)_minmax(9rem,0.35fr)_5rem_7rem_6rem] gap-4 border-y border-border bg-muted/20 px-3 py-1.5 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground lg:grid">
+        <span>Conversation</span>
+        <span>Agent / project</span>
+        <span className="text-right">Messages</span>
+        <span className="text-right">Tokens</span>
+        <span className="text-right">Updated</span>
+      </div>
+
+      {loading && sessions.length === 0 ? (
+        <div aria-label="Loading conversations">
+          {Array.from({ length: 8 }).map((_, index) => (
+            <div key={index} className="grid min-h-16 grid-cols-[minmax(0,1fr)_6rem] items-center gap-4 border-b border-border/60 px-3 py-2 lg:grid-cols-[minmax(0,1fr)_minmax(9rem,0.35fr)_5rem_7rem_6rem]">
+              <div className="space-y-1.5">
+                <Skeleton className="h-4 w-2/5" />
+                <Skeleton className="h-3 w-4/5" />
+              </div>
+              <Skeleton className="hidden h-7 w-28 lg:block" />
+              <Skeleton className="hidden h-4 w-8 justify-self-end lg:block" />
+              <Skeleton className="hidden h-4 w-14 justify-self-end lg:block" />
+              <Skeleton className="h-4 w-14 justify-self-end" />
+            </div>
+          ))}
+        </div>
+      ) : error ? (
+        <div className="border-b border-border py-10 text-center">
+          <p className="text-sm text-destructive">{error}</p>
+          <Button variant="outline" size="sm" className="mt-3" onClick={() => void load()}>
+            Retry
+          </Button>
+        </div>
+      ) : sessions.length === 0 ? (
+        <div className="border-b border-border py-12 text-center text-sm text-muted-foreground">
+          {debouncedQuery ? "No conversations match this search." : "No conversations match these filters."}
         </div>
       ) : (
-      <div ref={scrollRef} className="flex-1 overflow-auto px-4 py-3">
-        <div
-          style={{ height: virtualizer.getTotalSize(), position: "relative" }}
-        >
-          {virtualizer.getVirtualItems().map((vi) => {
-            const s = filtered[vi.index];
-            const style = agentTypeStyle(s.agentId);
+        <div>
+          {sessions.map((session) => {
+            const title = sessionTitle(session);
+            const updatedAt = session.lastTextAt || session.updatedAt;
+            const agent = agentById.get(session.agentId);
+            const project = session.projectId ? projectById.get(session.projectId) : undefined;
+            const agentName = agent?.name || session.agentId || "Unknown agent";
+            const projectName = project?.name || session.projectId || "No project";
             return (
-              <div
-                key={vi.key}
-                data-index={vi.index}
-                ref={virtualizer.measureElement}
-                style={{
-                  position: "absolute",
-                  top: 0,
-                  left: 0,
-                  width: "100%",
-                  transform: `translateY(${vi.start}px)`,
-                  paddingBottom: "8px",
-                }}
-              >
+              <div key={session.sessionKey} className="relative border-b border-border/60">
                 <button
-                  onClick={() => onSelect(s)}
-                  className="w-full text-left rounded-lg border border-border bg-card hover:border-primary/40 hover:shadow-sm transition-all px-3 sm:px-4 py-2.5 sm:py-3 flex items-start gap-2.5 sm:gap-3"
+                  type="button"
+                  onClick={() => onSelect(session)}
+                  aria-label={`Inspect ${title}`}
+                  className="grid min-h-16 w-full grid-cols-[minmax(0,1fr)_6rem] items-center gap-4 px-3 py-2 pr-11 text-left transition-colors hover:bg-muted/35 focus-visible:z-10 lg:grid-cols-[minmax(0,1fr)_minmax(9rem,0.35fr)_5rem_7rem_6rem]"
                 >
-                  <span className={`mt-1.5 w-2 h-2 rounded-full ${style.dot} shrink-0`} />
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-center gap-2 mb-1.5">
-                      <span className={`inline-flex items-center px-2 py-0.5 rounded-full border text-[10px] font-semibold uppercase tracking-wide ${style.chip}`}>
-                        {s.agentId || "unknown"}
-                      </span>
-                      {s.spawnDepth != null && s.spawnDepth > 0 && (
-                        <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-muted text-muted-foreground text-[10px] font-semibold">
-                          depth {s.spawnDepth}
-                        </span>
-                      )}
-                      {s.label && s.label !== s.sessionKey && (
-                        <span className="text-xs text-muted-foreground truncate">{s.label}</span>
-                      )}
-                      <span className="ml-auto text-xs text-muted-foreground shrink-0">
-                        {relativeTime(s.updatedAt)}
-                      </span>
-                    </div>
-                    <div className="font-mono text-[13px] truncate text-foreground">{s.sessionKey}</div>
-                    <div className="flex items-center gap-2 text-[11px] text-muted-foreground mt-1 flex-wrap">
-                      {s.sessionId && (
-                        <span className="font-mono opacity-70">id:{s.sessionId.slice(0, 8)}</span>
-                      )}
-                      {s.model && (
-                        <Badge variant="outline" className="text-[10px] px-1.5 py-0 rounded-full">
-                          {s.model}
-                        </Badge>
-                      )}
-                      {s.provider && <span className="opacity-70">{s.provider}</span>}
-                      {s.totalTokens != null && <span className="tabular-nums">{formatNumber(s.totalTokens)} tok</span>}
-                      {s.spawnedBy && <span className="opacity-70">spawn:{s.spawnedBy}</span>}
-                      {s.loadedTools && s.loadedTools.length > 0 && (
-                        <Badge variant="outline" className="text-[10px] px-1.5 py-0 rounded-full" title={s.loadedTools.join(", ")}>
-                          +{s.loadedTools.length} tools
-                        </Badge>
-                      )}
-                      {s.loadedSkills && s.loadedSkills.length > 0 && (
-                        <Badge variant="outline" className="text-[10px] px-1.5 py-0 rounded-full" title={s.loadedSkills.join(", ")}>
-                          +{s.loadedSkills.length} skills
-                        </Badge>
-                      )}
-                    </div>
+                <div className="min-w-0">
+                  <div className="truncate text-sm font-medium text-foreground">{title}</div>
+                  <div className="truncate text-xs text-muted-foreground" title={sessionDescription(session)}>
+                    {sessionDescription(session)}
                   </div>
+                  <div className="mt-1 flex min-w-0 items-center gap-2 text-[10px] text-muted-foreground lg:hidden">
+                    <span className="truncate">{agentName}</span>
+                    <span aria-hidden="true">·</span>
+                    <span className="truncate">{projectName}</span>
+                    <span aria-hidden="true">·</span>
+                    <span className="shrink-0 tabular-nums">{formatNumber(session.messageCount)} msg</span>
+                    <span aria-hidden="true">·</span>
+                    <span className="shrink-0 tabular-nums">{formatNumber(session.totalTokens)} tok</span>
+                  </div>
+                </div>
+                <div className="hidden min-w-0 lg:block">
+                  <div className="truncate text-xs text-foreground">{agentName}</div>
+                  <div className="truncate text-[10px] text-muted-foreground">{projectName}</div>
+                </div>
+                <span className="hidden text-right text-xs tabular-nums text-foreground lg:block">
+                  {formatNumber(session.messageCount)}
+                </span>
+                <span className="hidden text-right text-xs tabular-nums text-foreground lg:block">
+                  {formatNumber(session.totalTokens)}
+                </span>
+                <time
+                  dateTime={updatedAt}
+                  title={new Date(updatedAt).toLocaleString("en-GB")}
+                  className="text-right text-xs tabular-nums text-muted-foreground"
+                >
+                  {relativeTime(updatedAt)}
+                </time>
                 </button>
+                <Link
+                  to={chatPath(session.sessionKey)}
+                  aria-label={`Open ${title} in chat`}
+                  title="Open chat"
+                  className="absolute right-2 top-1/2 z-10 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+                </Link>
               </div>
             );
           })}
         </div>
-        {/* Endless-scroll sentinel + status. Auto-loads the next page when it
-            scrolls into view; falls back to a click if the observer misses. */}
-        {canLoadMore && (
-          <div
-            ref={sentinelRef}
-            className="flex items-center justify-center py-4 border-t border-border/50"
-          >
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={loadMore}
-              disabled={loadingMore}
-              className="text-xs text-muted-foreground"
-            >
-              {loadingMore ? "Loading…" : `Load more (${sessions.length} of ${total})`}
-            </Button>
-          </div>
-        )}
-        {filter && sessions.length < total && (
-          <div className="py-3 text-center text-[11px] text-muted-foreground">
-            Showing {filtered.length} of {sessions.length} loaded. Clear the filter to load more.
-          </div>
-        )}
-      </div>
       )}
+
+      {hasMore ? (
+        <div ref={sentinelRef} className="flex items-center justify-center py-4">
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => void loadMore()}
+            disabled={loadingMore}
+            className="text-xs text-muted-foreground"
+          >
+            {loadingMore ? "Loading more…" : "Load more conversations"}
+          </Button>
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -599,6 +730,15 @@ function MessageRow({ msg, prevTimestamp }: { msg: TranscriptMessage; prevTimest
     (msg.raw != null ? JSON.stringify(msg.raw, null, 2) : "");
   const charCount = text.length;
   const preview = text.slice(0, 200);
+  const rawRecord = msg.raw && typeof msg.raw === "object"
+    ? msg.raw as Record<string, unknown>
+    : null;
+  const recordSubtype = typeof rawRecord?.customType === "string"
+    ? rawRecord.customType
+    : msg.type && msg.type !== msg.role
+      ? msg.type
+      : null;
+  const contentId = `transcript-record-${msg.index}`;
 
   const copyContent = useCallback(() => {
     navigator.clipboard.writeText(text);
@@ -608,13 +748,16 @@ function MessageRow({ msg, prevTimestamp }: { msg: TranscriptMessage; prevTimest
     <div className="border-b border-border/40 hover:bg-muted/30 transition-colors">
       {/* Header row */}
       <button
+        type="button"
         onClick={() => setExpanded(!expanded)}
+        aria-expanded={expanded}
+        aria-controls={contentId}
         className="w-full text-left flex items-center gap-2 px-4 py-2"
       >
         {expanded ? (
-          <ChevronDown className="w-3.5 h-3.5 shrink-0 text-muted-foreground" />
+          <ChevronDown className="w-3.5 h-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
         ) : (
-          <ChevronRight className="w-3.5 h-3.5 shrink-0 text-muted-foreground" />
+          <ChevronRight className="w-3.5 h-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
         )}
         <span className="text-[11px] text-muted-foreground font-mono w-8 shrink-0">
           #{msg.index}
@@ -624,6 +767,11 @@ function MessageRow({ msg, prevTimestamp }: { msg: TranscriptMessage; prevTimest
         >
           {msg.role ?? "?"}
         </span>
+        {recordSubtype ? (
+          <span className="shrink-0 font-mono text-[11px] text-muted-foreground">
+            {recordSubtype}
+          </span>
+        ) : null}
         {msg.toolName && (
           <span className="text-[11px] font-mono text-[hsl(var(--status-warn))] dark:text-[hsl(var(--status-warn))] shrink-0">
             {msg.toolName}
@@ -666,7 +814,7 @@ function MessageRow({ msg, prevTimestamp }: { msg: TranscriptMessage; prevTimest
 
       {/* Expanded content */}
       {expanded && (
-        <div className="px-4 pb-3 ml-[60px]">
+        <div id={contentId} className="px-4 pb-3 sm:ml-[60px]">
           <div className="flex items-center gap-1 mb-2">
             <Button
               variant="ghost"
@@ -776,6 +924,9 @@ function MessageRow({ msg, prevTimestamp }: { msg: TranscriptMessage; prevTimest
               ))}
             </div>
           )}
+          <div className="mt-2">
+            <RawJsonDisclosure title="Raw transcript record" value={msg.raw ?? msg} />
+          </div>
         </div>
       )}
     </div>
@@ -801,10 +952,9 @@ export function SessionDetailView({
   const [messages, setMessages] = useState<TranscriptMessage[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [roleFilter, setRoleFilter] = useState<string | null>(null);
-  const [showRawJson, setShowRawJson] = useState(false);
-  const scrollRef = useRef<HTMLDivElement>(null);
   const sentinelRef = useRef<HTMLDivElement>(null);
   // Endless-scroll bookkeeping: contiguous windows are stitched together, so
   // the next offset is simply the count already loaded. Refs keep the
@@ -823,7 +973,10 @@ export function SessionDetailView({
       if (inFlightRef.current) return;
       inFlightRef.current = true;
       const first = offset === 0;
-      if (first) setLoading(true);
+      if (first) {
+        setLoading(true);
+        setError(null);
+      }
       else setLoadingMore(true);
       try {
         const res = await gw.request("debug.session.read", {
@@ -849,7 +1002,6 @@ export function SessionDetailView({
           if (first) {
             setMeta(p);
             setMessages(incoming);
-            scrollRef.current?.scrollTo({ top: 0 });
           } else {
             // Keep the first window's system prompt / token analysis; only the
             // total can legitimately grow if the session is still running.
@@ -863,9 +1015,11 @@ export function SessionDetailView({
               return fresh.length ? [...prev, ...fresh] : prev;
             });
           }
+        } else {
+          setError(res.error?.message ?? "Failed to load conversation");
         }
-      } catch {
-        /* ignore */
+      } catch (cause) {
+        setError(cause instanceof Error ? cause.message : "Failed to load conversation");
       }
       inFlightRef.current = false;
       if (first) setLoading(false);
@@ -879,6 +1033,7 @@ export function SessionDetailView({
     inFlightRef.current = false;
     setMeta(null);
     setMessages([]);
+    setError(null);
     setLoading(true);
     void loadWindow(0);
   }, [loadWindow]);
@@ -900,8 +1055,12 @@ export function SessionDetailView({
       const lc = search.toLowerCase();
       msgs = msgs.filter((m) => {
         const text = contentToString(m.content).toLowerCase();
+        const raw = m.raw == null ? "" : JSON.stringify(m.raw).toLowerCase();
         return (
           text.includes(lc) ||
+          raw.includes(lc) ||
+          m.role?.toLowerCase().includes(lc) ||
+          m.system?.type?.toLowerCase().includes(lc) ||
           m.toolName?.toLowerCase().includes(lc) ||
           m.toolCalls?.some((tc) => tc.name.toLowerCase().includes(lc))
         );
@@ -929,14 +1088,14 @@ export function SessionDetailView({
   // fall back to an explicit "load more" affordance to search deeper.
   useInfiniteSentinel(
     sentinelRef,
-    scrollRef,
+    null,
     loadNext,
-    hasMore && !hasActiveFilter && !showRawJson && !loading,
+    hasMore && !hasActiveFilter && !loading,
   );
 
   if (loading && messages.length === 0) {
     return (
-      <div className="p-4 space-y-3">
+      <div className="space-y-3 py-3">
         <Skeleton className="h-8 w-48" />
         <Skeleton className="h-20 w-full" />
         {Array.from({ length: 8 }).map((_, i) => (
@@ -953,15 +1112,19 @@ export function SessionDetailView({
           <ArrowLeft className="w-4 h-4 mr-2" />
           Back
         </Button>
-        <p className="text-muted-foreground">Failed to load conversation.</p>
+        <p className="text-muted-foreground">{error ?? "Failed to load conversation."}</p>
       </div>
     );
   }
 
+  const rawSessionMetadata = { ...meta } as Partial<SessionDetail>;
+  delete rawSessionMetadata.messages;
+  delete rawSessionMetadata.systemPrompt;
+
   return (
-    <div className="flex flex-col h-full">
+    <div className="min-w-0">
       {/* Header */}
-      <div className="px-3 sm:px-4 py-2 sm:py-3 border-b border-border space-y-2">
+      <div className="space-y-3 border-b border-border py-3">
         <div className="flex items-center gap-2">
           <Button
             variant="ghost"
@@ -971,25 +1134,24 @@ export function SessionDetailView({
           >
             <ArrowLeft className="w-4 h-4" />
           </Button>
-          <span className="font-medium text-sm truncate">
-            {session.label || session.sessionKey}
+          <span className="min-w-0 flex-1 truncate text-sm font-medium">
+            {sessionTitle(session)}
           </span>
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => setShowRawJson(!showRawJson)}
-            className={`ml-auto h-7 px-2 ${showRawJson ? "bg-muted" : ""}`}
-            title="Toggle raw JSON"
-          >
-            <Braces className="w-4 h-4" />
+          <Button variant="ghost" size="sm" className="h-7 px-2 text-xs" asChild>
+            <Link to={chatPath(session.sessionKey)}>
+              Open chat
+              <ExternalLink className="ml-1 h-3.5 w-3.5" aria-hidden="true" />
+            </Link>
           </Button>
           <Button
             variant="ghost"
             size="sm"
             onClick={reload}
             className="h-7 px-2"
+            aria-label="Reload conversation"
+            title="Reload conversation"
           >
-            <RefreshCw className="w-4 h-4" />
+            <RefreshCw className="w-4 h-4" aria-hidden="true" />
           </Button>
         </div>
 
@@ -997,14 +1159,17 @@ export function SessionDetailView({
             Long collections (Loaded tools, Loaded skills) collapse into
             <details> so they don't dominate the panel above the message
             list. Two cols on mobile, four on desktop. */}
-        <div className="ml-0 sm:ml-9 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-x-3 gap-y-2 text-xs">
+        <div className="grid grid-cols-2 gap-x-3 gap-y-2 text-xs sm:ml-9 sm:grid-cols-3 lg:grid-cols-4">
           <MetaCell label="Session key" value={session.sessionKey} mono className="col-span-2 lg:col-span-4" />
           {session.sessionId && (
             <MetaCell label="Session ID" value={session.sessionId} mono className="col-span-2" />
           )}
           <MetaCell label="Agent" value={session.agentId} mono />
+          {session.projectId ? <MetaCell label="Project" value={session.projectId} mono /> : null}
           <MetaCell label="Model" value={session.model ?? "—"} />
-          {session.provider && <MetaCell label="Provider" value={session.provider} />}
+          {(session.modelProvider || session.provider) && (
+            <MetaCell label="Provider" value={session.modelProvider || session.provider || "—"} />
+          )}
           <MetaCell label="Messages" value={String(meta.totalMessages)} />
           {meta.transcriptBytes != null && (
             <MetaCell label="File" value={formatBytes(meta.transcriptBytes)} />
@@ -1030,6 +1195,41 @@ export function SessionDetailView({
           {session.updatedAt && (
             <MetaCell label="Updated" value={session.updatedAt} className="col-span-2 lg:col-span-3" />
           )}
+        </div>
+        <div className="sm:ml-9">
+          <MetadataDisclosure title="Session index metadata" data={session as unknown as Record<string, unknown>} />
+          {meta.meta ? <MetadataDisclosure title="Gateway session metadata" data={meta.meta} /> : null}
+          {meta.tokenBreakdown ? (
+            <MetadataDisclosure title="Token analysis" data={meta.tokenBreakdown} />
+          ) : null}
+          {meta.systemPrompt != null ? (
+            <details className="border-b border-border/60 py-2">
+              <summary className="cursor-pointer select-none text-xs font-medium text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                System prompt <span className="font-normal text-muted-foreground">({formatNumber(meta.systemPromptLength)} characters)</span>
+              </summary>
+              <div className="mt-2">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => void navigator.clipboard.writeText(meta.systemPrompt ?? "")}
+                  className="mb-2 h-7 px-2 text-xs"
+                >
+                  <Copy className="mr-1 h-3 w-3" aria-hidden="true" />
+                  Copy prompt
+                </Button>
+                <pre className="max-h-[60vh] overflow-auto whitespace-pre-wrap break-words border-y border-border/50 bg-muted/20 p-3 font-mono text-[11px] text-foreground">
+                  {meta.systemPrompt || "(empty)"}
+                </pre>
+              </div>
+            </details>
+          ) : null}
+          <RawJsonDisclosure
+            value={{
+              sessionIndex: session,
+              gatewaySession: rawSessionMetadata,
+            }}
+          />
         </div>
         {(session.loadedTools?.length || session.loadedSkills?.length) ? (
           <div className="ml-0 sm:ml-9 space-y-1 text-xs">
@@ -1061,19 +1261,23 @@ export function SessionDetailView({
             buttons stop wrapping each label onto two lines (which was
             knocking the row out of alignment). The role row scrolls
             horizontally when it doesn't fit. */}
-        <div className="ml-0 sm:ml-9 space-y-2">
+        <div className="space-y-2 sm:ml-9">
           <div className="relative w-full sm:max-w-sm">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted-foreground" />
             <Input
+              type="search"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search content..."
-              className="pl-8 h-8 text-xs"
+              placeholder="Search loaded records…"
+              aria-label="Search loaded transcript records"
+              className="h-8 pl-8 pr-8 text-xs"
             />
             {search && (
               <button
+                type="button"
                 onClick={() => setSearch("")}
-                className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                aria-label="Clear transcript search"
+                className="absolute right-1 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
               >
                 <X className="w-3 h-3" />
               </button>
@@ -1081,7 +1285,9 @@ export function SessionDetailView({
           </div>
           <div className="flex items-center gap-1 overflow-x-auto scrollbar-none">
             <button
+              type="button"
               onClick={() => setRoleFilter(null)}
+              aria-pressed={roleFilter === null}
               className={`shrink-0 whitespace-nowrap text-[11px] px-2 py-1 rounded transition-colors ${
                 roleFilter === null
                   ? "bg-foreground text-background"
@@ -1092,10 +1298,12 @@ export function SessionDetailView({
             </button>
             {Object.entries(roleCounts).map(([role, count]) => (
               <button
+                type="button"
                 key={role}
                 onClick={() =>
                   setRoleFilter(roleFilter === role ? null : role)
                 }
+                aria-pressed={roleFilter === role}
                 className={`shrink-0 whitespace-nowrap text-[11px] px-2 py-1 rounded transition-colors ${
                   roleFilter === role
                     ? roleBadgeColour(role)
@@ -1116,79 +1324,50 @@ export function SessionDetailView({
         </div>
       </div>
 
-      {/* Content */}
-      {showRawJson ? (
-        <div ref={scrollRef} className="flex-1 overflow-auto p-4">
-          <div className="flex items-center gap-2 mb-2">
-            <span className="text-xs font-medium text-muted-foreground">
-              Raw session data (summary + loaded transcript window)
-            </span>
+      <div>
+        {filteredMessages.map((msg, i) => (
+          <MessageRow
+            key={msg.index}
+            msg={msg}
+            prevTimestamp={i > 0 ? filteredMessages[i - 1].timestamp : undefined}
+          />
+        ))}
+        {filteredMessages.length === 0 && (
+          <div className="p-8 text-center text-muted-foreground text-sm">
+            No transcript records match the current filter.
+          </div>
+        )}
+        {hasMore && !hasActiveFilter && (
+          <div ref={sentinelRef} className="flex items-center justify-center py-4 border-t border-border/40">
             <Button
               variant="ghost"
               size="sm"
-              onClick={() => {
-                const raw = JSON.stringify({ summary: session, meta, messages }, null, 2);
-                navigator.clipboard.writeText(raw);
-              }}
-              className="h-6 px-2 text-xs"
+              onClick={loadNext}
+              disabled={loadingMore}
+              className="text-[11px] text-muted-foreground"
             >
-              <Copy className="w-3 h-3 mr-1" />
-              Copy
+              {loadingMore
+                ? "Loading more records…"
+                : `${formatNumber(messages.length)} of ${formatNumber(totalMessages)} — scroll or click for more`}
             </Button>
           </div>
-          <pre className="text-xs font-mono whitespace-pre-wrap break-words bg-muted/50 rounded-xl p-3 border border-border/50">
-            {JSON.stringify({ summary: session, meta, messages }, null, 2)}
-          </pre>
-        </div>
-      ) : (
-        <div ref={scrollRef} className="flex-1 overflow-auto">
-          {filteredMessages.map((msg, i) => (
-            <MessageRow
-              key={msg.index}
-              msg={msg}
-              prevTimestamp={i > 0 ? filteredMessages[i - 1].timestamp : undefined}
-            />
-          ))}
-          {filteredMessages.length === 0 && (
-            <div className="p-8 text-center text-muted-foreground text-sm">
-              No messages match the current filter.
-            </div>
-          )}
-          {/* Endless-scroll sentinel (unfiltered) / manual load (filtered).
-              The sentinel is also clickable as a fallback if the observer
-              misses (e.g. very short windows). */}
-          {hasMore && !hasActiveFilter && (
-            <div ref={sentinelRef} className="flex items-center justify-center py-4 border-t border-border/40">
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={loadNext}
-                disabled={loadingMore}
-                className="text-[11px] text-muted-foreground"
-              >
-                {loadingMore
-                  ? "Loading more messages…"
-                  : `${formatNumber(messages.length)} of ${formatNumber(totalMessages)} — scroll or click for more`}
-              </Button>
-            </div>
-          )}
-          {hasMore && hasActiveFilter && (
-            <div className="flex items-center justify-center py-4 border-t border-border/40">
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={loadNext}
-                disabled={loadingMore}
-                className="text-xs"
-              >
-                {loadingMore
-                  ? "Loading…"
-                  : `Load more to search (${formatNumber(messages.length)} of ${formatNumber(totalMessages)})`}
-              </Button>
-            </div>
-          )}
-        </div>
-      )}
+        )}
+        {hasMore && hasActiveFilter && (
+          <div className="flex items-center justify-center py-4 border-t border-border/40">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={loadNext}
+              disabled={loadingMore}
+              className="text-xs"
+            >
+              {loadingMore
+                ? "Loading…"
+                : `Load more to search (${formatNumber(messages.length)} of ${formatNumber(totalMessages)})`}
+            </Button>
+          </div>
+        )}
+      </div>
     </div>
   );
 }

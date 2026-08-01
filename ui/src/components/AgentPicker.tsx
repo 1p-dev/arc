@@ -13,6 +13,12 @@ import type { AgentEntry } from "@/monitors/agents";
  */
 export const AGENT_PICKER_ALL_TRUSTED = "trusted-agents";
 
+export type AgentPickerSpecialOption = {
+  value: string;
+  label: string;
+  hint?: string;
+};
+
 function displayName(agent: AgentEntry): string {
   return agent.name || agent.id;
 }
@@ -46,6 +52,7 @@ export function AgentPicker({
   triggerClassName,
   trigger,
   excludeIds,
+  specialOption,
 }: {
   agents: AgentEntry[];
   /** Agent id, or `AGENT_PICKER_ALL_TRUSTED` when `includeAllTrusted` is set. */
@@ -59,6 +66,8 @@ export function AgentPicker({
   trigger?: ReactElement;
   /** Agent ids (and optionally AGENT_PICKER_ALL_TRUSTED) to hide from the list. */
   excludeIds?: string[];
+  /** Extra first row above the agents (for example an all-agents scope). */
+  specialOption?: AgentPickerSpecialOption;
 }) {
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState("");
@@ -93,12 +102,17 @@ export function AgentPicker({
   const showAllTrusted =
     includeAllTrusted && !(excludeIds ?? []).includes(AGENT_PICKER_ALL_TRUSTED);
   const allTrustedSelected = includeAllTrusted && value === AGENT_PICKER_ALL_TRUSTED;
-  const selectedAgent = allTrustedSelected ? undefined : agents.find((agent) => agent.id === value);
-  const triggerLabel = allTrustedSelected
-    ? "All trusted agents"
-    : selectedAgent
-      ? displayName(selectedAgent)
-      : (value ?? placeholder);
+  const specialSelected = specialOption?.value === value;
+  const selectedAgent = allTrustedSelected || specialSelected
+    ? undefined
+    : agents.find((agent) => agent.id === value);
+  const triggerLabel = specialSelected
+    ? specialOption.label
+    : allTrustedSelected
+      ? "All trusted agents"
+      : selectedAgent
+        ? displayName(selectedAgent)
+        : (value ?? placeholder);
 
   const pick = (next: string) => {
     onChange(next);
@@ -109,13 +123,13 @@ export function AgentPicker({
     <button
       type="button"
       disabled={disabled}
-      aria-label={placeholder}
+      aria-label={triggerLabel}
       className={cn(
         "group flex h-11 w-full min-w-0 items-center gap-2 rounded-md border border-border bg-card px-2.5 text-left text-xs transition-colors hover:bg-accent/50 disabled:cursor-not-allowed disabled:opacity-50 sm:h-8",
         triggerClassName,
       )}
     >
-      {allTrustedSelected ? (
+      {allTrustedSelected || specialSelected ? (
         <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-muted text-muted-foreground">
           <Users className="h-3 w-3" aria-hidden="true" />
         </span>
@@ -159,6 +173,35 @@ export function AgentPicker({
           onScroll={(event) => setScrolled(event.currentTarget.scrollTop > 0)}
         >
           <div className="py-1">
+            {specialOption ? (
+              <button
+                type="button"
+                onClick={() => pick(specialOption.value)}
+                className={cn(
+                  "flex min-h-[3rem] w-full items-center gap-2 px-2.5 py-1.5 text-left transition-colors",
+                  specialSelected ? "bg-[hsl(var(--brand-950))]" : "hover:bg-accent",
+                )}
+              >
+                <span
+                  className={cn(
+                    "flex h-7 w-7 shrink-0 items-center justify-center rounded-full",
+                    specialSelected ? "bg-white/10 text-white" : "bg-muted text-muted-foreground",
+                  )}
+                >
+                  <Users className="h-3.5 w-3.5" aria-hidden="true" />
+                </span>
+                <div className="min-w-0 flex-1">
+                  <div className={cn("truncate text-[13px] font-medium", specialSelected ? "text-white" : "text-foreground")}>
+                    {specialOption.label}
+                  </div>
+                  {specialOption.hint ? (
+                    <div className={cn("truncate text-[11px]", specialSelected ? "text-white/70" : "text-muted-foreground")}>
+                      {specialOption.hint}
+                    </div>
+                  ) : null}
+                </div>
+              </button>
+            ) : null}
             {showAllTrusted ? (
               <button
                 type="button"

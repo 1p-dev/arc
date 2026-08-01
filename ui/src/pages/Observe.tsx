@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useLocation, useNavigate } from "react-router-dom";
 import { Activity, ChevronDown, ChevronRight, Copy, RefreshCw, Wrench } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -173,7 +174,11 @@ const OBSERVE_ASSIST_DEF = defineAssist({
 export default function Observe() {
   useAssistDefinition(OBSERVE_ASSIST_DEF, "page");
   const gw = useGateway();
-  const [tab, setTab] = useState<"trace" | "sessions">("trace");
+  const location = useLocation();
+  const navigate = useNavigate();
+  const tab: "trace" | "sessions" = location.pathname.endsWith("/conversations")
+    ? "sessions"
+    : "trace";
 
   // --- Trace tab (prompt-capture) state ------------------------------------
   const [sessions, setSessions] = useState<SessionSummary[]>([]);
@@ -307,7 +312,13 @@ export default function Observe() {
           description="Trace captured LLM calls and inspect raw session transcripts — every prompt, tool, message, and token count."
         />
 
-        <Tabs value={tab} onValueChange={(v) => setTab(v as "trace" | "sessions")} className="w-full">
+        <Tabs
+          value={tab}
+          onValueChange={(value) => {
+            navigate(value === "sessions" ? "/manage/observe/conversations" : "/manage/observe");
+          }}
+          className="w-full"
+        >
           <TabsList variant="underline">
             <TabsTrigger variant="underline" value="trace">
               Trace
@@ -617,19 +628,14 @@ export default function Observe() {
             )}
           </TabsContent>
 
-          {/* ---------------------------------------------------------------
-              Sessions tab — full raw transcript viewer (shared with
-              /debug/sessions). Bounded height so the inner list/detail
-              manage their own scroll.
-              --------------------------------------------------------------- */}
+          {/* Conversations tab — full raw transcript viewer, shared with
+              /debug/sessions. The page owns scrolling. */}
           <TabsContent value="sessions" className="mt-6">
-            <div className="h-[calc(100dvh-16rem)] min-h-[520px] rounded-xl border border-border bg-card overflow-hidden flex flex-col">
-              {rawSelected ? (
-                <SessionDetailView session={rawSelected} onBack={() => setRawSelected(null)} />
-              ) : (
-                <SessionList onSelect={setRawSelected} />
-              )}
-            </div>
+            {rawSelected ? (
+              <SessionDetailView session={rawSelected} onBack={() => setRawSelected(null)} />
+            ) : (
+              <SessionList onSelect={setRawSelected} />
+            )}
           </TabsContent>
         </Tabs>
       </div>
