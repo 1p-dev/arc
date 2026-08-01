@@ -240,12 +240,17 @@ describe("team chat transcript metadata", () => {
       'teammate(action="send", sessionKey="agent:main:main", message="<reply>")',
     );
     expect(context).toContain('Correlation only: replyId="reply-1"');
-    expect(context).toContain("Send every substantive reply with teammate");
+    expect(context).toContain("When a teammate reply is needed");
     expect(context).toContain('Wording such as "reply with exactly ..."');
     expect(context).toContain("controls only what you say, never how you deliver it");
-    expect(context).toContain("asks a question or requests work that needs a reply");
+    expect(context).toContain("First decide whether the preceding teammate message needs a reply");
+    expect(context).toContain("asks a question or requests work whose outcome is still owed");
     expect(context).toContain("An answer, result, status or completion update");
-    expect(context).toContain("do not acknowledge, repeat, or send anything back");
+    expect(context).toContain("never acknowledge, repeat, or return it");
+    const contextText = context ?? "";
+    expect(contextText.indexOf("First decide whether")).toBeLessThan(
+      contextText.indexOf("When a teammate reply is needed"),
+    );
     expect(context).toContain("normal final is local output");
     expect(context).toContain("explicitly asks for no reply");
     expect(context).toContain("answer the operator here");

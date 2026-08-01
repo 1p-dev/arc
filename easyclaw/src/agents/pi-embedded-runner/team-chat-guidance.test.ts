@@ -61,12 +61,18 @@ describe("trailing team-chat guidance", () => {
       openclawSystem: { type: "team-chat-guidance" },
     });
     const content = (guidance as unknown as { content?: string } | undefined)?.content;
+    expect(content).toBeTypeOf("string");
+    const guidanceText = content ?? "";
     expect(content).toContain('teammate(action="send", sessionKey="agent:main:aa:source"');
     expect(content).toContain(
       'Wording such as "reply with exactly ..." controls only what you say',
     );
+    expect(content).toContain("First decide whether the preceding teammate message needs a reply");
     expect(content).toContain("An answer, result, status or completion update");
-    expect(content).toContain("do not acknowledge, repeat, or send anything back");
+    expect(content).toContain("never acknowledge, repeat, or return it");
+    expect(guidanceText.indexOf("First decide whether")).toBeLessThan(
+      guidanceText.indexOf("When a teammate reply is needed"),
+    );
     expect(content).toContain("substantive reply only in the teammate message");
     expect(content).toContain("ordinary assistant text before or after the tool call");
     expect(content).toContain("teammate call and accepted send are already visible in chat");
