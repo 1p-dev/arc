@@ -125,10 +125,13 @@ function runtimeHarness() {
   waitForRun.mockResolvedValue({ status: "timeout" });
   const deliver = vi.fn<PluginRuntime["sessionInput"]["deliver"]>();
   deliver.mockResolvedValue({ deliveryId: "delivery-1", status: "queued" });
+  const deliveryStatus = vi.fn<PluginRuntime["sessionInput"]["deliveryStatus"]>();
+  deliveryStatus.mockResolvedValue({ status: "missing" });
   return {
-    runtime: { subagent: { run, waitForRun }, sessionInput: { deliver } },
+    runtime: { subagent: { run, waitForRun }, sessionInput: { deliveryStatus, deliver } },
     run,
     waitForRun,
+    deliveryStatus,
     deliver,
   };
 }
