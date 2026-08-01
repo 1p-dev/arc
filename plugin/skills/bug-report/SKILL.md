@@ -16,14 +16,6 @@ Never tell the user that something **is a platform issue**. Before the mechanism
 
 The report must explain the operator's or agent's overall goal, exactly what failed, and where. For a tool or system failure it must also carry the exact time, running Easy version and the minimum technical evidence needed to identify the event.
 
-## Update gate for fault reports
-
-The first reporting check for an Easy fault is the operator's confirmation that their installation is current. Unless they have already confirmed it, ask them to open their Admin panel, usually at **https://my.host.example.com**, and check whether an Easy update is available. Explain that the support team can only support faults on the latest version offered there because Easy changes quickly. You cannot tell what the latest Easy version is from the running component version, memory or release notes.
-
-Ask the operator to confirm one of these outcomes: the Admin panel offers no update; they installed the offered update and the fault still occurs after retrying the failing action; or an offered update cannot be completed. An inability to update is itself worthy of a support report. In that case, continue the workflow but report the update failure as the fault, with the original problem only as brief context. Do not submit the original fault while an offered update remains unapplied. This gate does not apply to feature requests.
-
-Use the `heal` router before considering this report path. Check the smallest relevant read-only evidence that can distinguish an Easy defect from configuration, account state, expected policy and an external-service failure. For service, channel and flow failures, this check must include bounded gateway logs around the exact event time when logs are accessible. Preserve that evidence when the fault still needs a person.
-
 ## Scope gate
 
 Decide whether the request belongs here before asking for a name, email, screenshot, session handle or support-access permission.
@@ -38,6 +30,14 @@ Keep general AI education, prompt help, ordinary task assistance, third-party ac
 An external restriction can still reveal a reportable Easy problem. Report the Easy behaviour, such as a broken human-takeover window, failure to resume after the user completed verification, or a requested handover feature. Do not report the external protection itself.
 
 If the boundary, report type or safe level of detail is unclear, load `bug-report-examples` and compare the case before continuing. If it remains unclear, ask whether the user wants help completing the task or wants Easy changed.
+
+## Update gate for fault reports
+
+Once the scope gate confirms a possible Easy fault, make the operator's confirmation that their installation is current the first reporting step. Unless they have already confirmed it, ask them to open their Admin panel, usually at **https://my.host.example.com**, and check whether an Easy update is available. Explain that the support team can only support faults on the latest version offered there because Easy changes quickly. You cannot tell what the latest Easy version is from the running component version, memory or release notes.
+
+Ask the operator to confirm one of these outcomes: the Admin panel offers no update; they installed the offered update and the fault still occurs after retrying the failing action; or an offered update cannot be completed. An inability to update is itself worthy of a support report. In that case, continue the workflow but report the update failure as the fault, with the original problem only as brief context. Do not submit the original fault while an offered update remains unapplied. This gate does not apply to feature requests.
+
+Use the `heal` router before considering this report path. Check the smallest relevant read-only evidence that can distinguish an Easy defect from configuration, account state, expected policy and an external-service failure. For service, channel and flow failures, this check must include bounded gateway logs around the exact event time when logs are accessible. Preserve that evidence when the fault still needs a person.
 
 ## Privacy rule: useful, minimal and approved
 
@@ -140,12 +140,13 @@ Two fields for the ticket:
 - **`subject`** -- one short plain-language line ("Save button does nothing on the Settings page"). Prefix a feature request with `Feature request:`.
 - **`message`** -- the report itself, in the user's words. Fill only the parts you have; a "this button looks wrong" report may have no reproduction steps and that's fine.
 
-For a private support ticket, always include the support-access decision. Omit it from every public issue.
+For a private support ticket, always include the support-access decision. Omit it from every public issue. For a fault report, include the operator's confirmed update-check outcome so support can see that the gate was satisfied; omit it for a feature request.
 
 ```
 Type: <Might be a platform issue / Feature request>
 Overall goal: <what the operator or agent was trying to accomplish, clearly stated in one sentence>
 Reported from: <generic page name, safe static path, or channel type>
+Update check: <No update offered / Updated and fault reproduced / Update could not be completed>   (omit for feature requests)
 Session ID: <approved current sessionId>   (omit without explicit consent; use Unavailable only after the required retry)
 Session link: <approved Public UI base URL + /chat/<sessionKey with colons changed to slashes>>   (omit when unavailable or without explicit consent)
 Session key: <approved current sessionKey>   (include only as a fallback when the ID or link is unavailable)
@@ -196,7 +197,7 @@ In the same message, disclose the exact private information in that final packag
 
 If there is no ordinary private information in the report body or attachments, say so, while still naming the private requester name and email. Wait for an explicit yes to the complete final report and disclosure. If the answer is no or unclear, revise it and show the whole final package again, including the complete report, attachment list and updated privacy disclosure. Submit only the latest package the user explicitly approved.
 
-**Pre-submit self-check:** for a fault report, confirm that the operator explicitly said the Admin panel offers no update, that they installed the offered update and reproduced the fault afterwards, or that the report is specifically about being unable to complete the offered update. Confirm that the report contains observed facts rather than an inferred cause and gives support enough context to understand the problem. If the user declined a session pointer or support access, confirm that you explained the matching diagnostic limitation once. Remove all prohibited data, credentials, full prompts, full conversations, private file contents, unnecessary identifiers, private paths and private URLs. For every ordinary private detail that remains in a private ticket, confirm that the user volunteered it, it materially helps explain the fault, it appeared in the final privacy list, and the user explicitly approved that list. Confirm that every time and version came from a named source and that log excerpts are the minimum needed. For a private ticket, confirm that the support-access line matches the user's answer. For a public issue, remove the support-access line, requester details and ordinary private context.
+**Pre-submit self-check:** for a fault report, confirm that the operator explicitly said the Admin panel offers no update, that they installed the offered update and reproduced the fault afterwards, or that the report is specifically about being unable to complete the offered update. Confirm that the `Update check` line records that outcome accurately. Confirm that the report contains observed facts rather than an inferred cause and gives support enough context to understand the problem. If the user declined a session pointer or support access, confirm that you explained the matching diagnostic limitation once. Remove all prohibited data, credentials, full prompts, full conversations, private file contents, unnecessary identifiers, private paths and private URLs. For every ordinary private detail that remains in a private ticket, confirm that the user volunteered it, it materially helps explain the fault, it appeared in the final privacy list, and the user explicitly approved that list. Confirm that every time and version came from a named source and that log excerpts are the minimum needed. For a private ticket, confirm that the support-access line matches the user's answer. For a public issue, remove the support-access line, requester details and ordinary private context.
 
 ### The request
 
@@ -227,13 +228,13 @@ The `name` and `email` fields are private requester fields. Omit any optional fi
 
 **Screenshots** ride in `screenshots[]` as base64 **data URLs**. Attach only an image you have inspected, found free of prohibited data, and covered by the final privacy approval for every ordinary private detail it still shows. Use a generic filename rather than the original filename. For each safe image (the `attachment` skill covers getting at files they dropped in chat), read its bytes and base64-encode it (e.g. your shell tool: `base64 -w0 file.png`), set `data` to the full `data:<mime>;base64,...` string and `contentType` to its MIME type. Enforce before sending: **max 5 images**, **PNG / JPEG / WebP only**, **≤10MB each**, **≤25MB total**. If a screenshot is unsafe or breaks those limits, drop it and tell the user rather than failing the whole report.
 
-Build the payload as a file and post it through your shell/exec tool, reading the HTTP status back:
+Write the payload to a private temporary file outside every shared or tracked workspace, then post it through your shell/exec tool and read the HTTP status back. Delete the temporary file as soon as each request finishes, whether it succeeds or fails. Create and remove a fresh temporary file for every retry; never leave the payload in a workspace or memory note.
 
 ```
 curl -sS -X POST "https://host.example.com/api/support/report" \
   -H "Content-Type: application/json" \
   -H "X-Easy-Report-Source: easy-agent" \
-  --data @report.json \
+  --data "@<temporary-payload-file>" \
   -w '\n%{http_code}' --max-time 30
 ```
 
@@ -242,12 +243,13 @@ curl -sS -X POST "https://host.example.com/api/support/report" \
 - **It sent (`2xx`).** Give the returned ticket URL or reference, then complete the required privacy disclosure below. No promise of a fix, no timeline.
 - **Temporary failure** -- no response, a timeout, a connection error, or a `408` / `429` / `5xx` (the API is down, busy, or flaking). **Try again** a couple of times with a short pause; the second attempt often sticks.
 - **Images rejected** (a `4xx` that names the screenshots/upload): resend **without** `screenshots`, and tell them: *"One of the screenshots could not be attached. Please try a smaller PNG or send the report without screenshots."* The text report still gets through.
-- **Still won't send after the quick retries.** Tell them, plainly: *"there seems to be a problem with the support system, so I've set it to resend itself automatically over the next few hours."* Then create a **scheduled task** (see `cron-scheduling`; call it a "scheduled task" to the user, never "cron") that re-attempts the `POST` **every ~3 hours, stopping the moment it sends or after 10 tries**:
+- **Still won't send after the quick retries.** Explain that the exact approved report must be held temporarily in Easy's scheduled-task state while retries run, then ask one short question: *"There seems to be a problem with the support system. I can keep the exact report you approved in a private scheduled task and retry over the next few hours. It will be deleted when it sends or after the final attempt. Would you like me to do that?"* Only after an explicit yes, create a **scheduled task** (see `cron-scheduling`; call it a "scheduled task" to the user, never "cron") that re-attempts the `POST` **every ~3 hours, stopping the moment it sends or after 10 tries**. If they decline, use the manual route below.
   - Make it self-contained -- put the full payload and the endpoint in the task's own prompt, because an isolated scheduled run starts with nothing loaded (`cron-scheduling`).
-  - It deletes its own job as soon as a submit returns `2xx`, and deletes it after the **10th** failed attempt -- keep the count somewhere durable it can re-read (e.g. a small workspace note keyed to this report), since each run is a fresh session.
-  - On success, it must send the user the same required privacy disclosure, based on the payload it actually filed.
+  - Create a private temporary payload file for each attempt and delete it immediately after the request finishes.
+  - It deletes its own job and every separate retry-state record as soon as a submit returns `2xx`, and does the same after the **10th** failed attempt. Keep only an opaque job key and the attempt count in separate durable state, never names, email addresses, session pointers, the subject or report content. Verify the cleanup before finishing the task.
+  - On success, it must send the user the same required privacy disclosure, based on the payload it actually filed, and confirm that the scheduled task and retry state were deleted.
   - It's a safety net, not a guarantee -- don't promise it'll get through.
-- **It genuinely can't send** -- a permanent error (a `400` / `401` / `403` that isn't about the images), or the 10 scheduled tries are used up. Now it's down to them:
+- **It genuinely can't send** -- a permanent error (a `400` / `401` / `403` that isn't about the images), the user declines temporary scheduled-task retention, or the 10 scheduled tries are used up. Now it's down to them:
 
   > "I couldn't get this through to the team automatically. Please send it yourself: email it to **hello@host.example.com**, or take a look at the help page at **https://host.example.com/help**. Your report is in the box above -- just copy it into the email."
 
