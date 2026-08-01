@@ -180,8 +180,8 @@ export const execSchema = Type.Object({
   memoryClass: Type.Optional(
     Type.Union([Type.Literal("standard"), Type.Literal("lightweight")], {
       description:
-        `Use lightweight for small status or read-only commands. It requests a ${DEFAULT_EXEC_LIGHTWEIGHT_MEMORY_MIB} MiB hard cap so the command can start with less protected headroom; ` +
-        "the complete process tree is stopped if it exceeds that cap. Defaults to standard.",
+        `Clearly low-memory commands are classified automatically. Set lightweight to request a ${DEFAULT_EXEC_LIGHTWEIGHT_MEMORY_MIB} MiB hard cap; ` +
+        "the complete process tree is stopped if it exceeds that cap. Set standard to disable automatic classification.",
     }),
   ),
   timeout: Type.Optional(

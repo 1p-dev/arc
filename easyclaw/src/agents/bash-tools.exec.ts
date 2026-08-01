@@ -11,6 +11,7 @@ import {
 import type { ConnectionRef, ConnectionRuntime } from "../connections/types.js";
 import { buildAgentRuntimeBaseEnv } from "../infra/agent-runtime-env.js";
 import { type ExecHost, loadExecApprovals, maxAsk, minSecurity } from "../infra/exec-approvals.js";
+import { resolveExecMemoryClass } from "../infra/exec-memory-class.js";
 import { prepareAgentExecRuntime } from "../infra/exec-runtime.js";
 import { resolveExecSafeBinRuntimePolicy } from "../infra/exec-safe-bin-runtime-policy.js";
 import { sanitizeHostExecEnvWithDiagnostics } from "../infra/host-env-security.js";
@@ -960,6 +961,13 @@ export function createExecTool(
       let run: Awaited<ReturnType<typeof runExecProcess>>;
       if (!sandbox) {
         try {
+          const memoryClass = resolveExecMemoryClass({
+            requested: params.memoryClass,
+            command: params.command,
+            cwd: workdir,
+            env,
+            platform: process.platform,
+          });
           const cgroupReader = new CgroupReader();
           const admission = await reserveExecMemoryBudgetWithWait({
             readAdmissionInput: () => {
@@ -969,9 +977,7 @@ export function createExecTool(
                 containerLimitBytes: memory?.limitBytes,
                 containerWorkingSetBytes: memory?.workingSetBytes,
                 requestedMemoryMiB:
-                  params.memoryClass === "lightweight"
-                    ? DEFAULT_EXEC_LIGHTWEIGHT_MEMORY_MIB
-                    : undefined,
+                  memoryClass === "lightweight" ? DEFAULT_EXEC_LIGHTWEIGHT_MEMORY_MIB : undefined,
               };
             },
             owner: {

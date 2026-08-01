@@ -146,6 +146,8 @@ describe("exec memory admission", () => {
     expect(admission.allowed).toBe(false);
     expect(!admission.allowed && admission.constraint).toBe("measured-memory");
     expect(!admission.allowed && admission.minimumBytes).toBe(128 * MIB);
+    expect(!admission.allowed && admission.reason).toContain("128 MiB command minimum");
+    expect(!admission.allowed && admission.reason).not.toContain("384 MiB command minimum");
   });
 
   it("reserves 25% or 1 GiB for Easy and never inflates unsafe headroom to the floor", () => {

@@ -295,7 +295,7 @@ export function resolveExecMemoryAdmission(params: ExecMemoryAdmissionInput): Ex
       constraint,
       reason:
         `Command not started: ${mib(availableBytes)} MiB remains in Easy's protected exec ` +
-        `budget, below the ${resolved.minMemoryMiB} MiB command minimum. ` +
+        `budget, below the ${mib(minimumBytes)} MiB command minimum. ` +
         `${admissionConstraintNote({
           constraint,
           activeReservedBytes: params.activeReservedBytes,

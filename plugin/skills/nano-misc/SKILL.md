@@ -29,7 +29,7 @@ disable-model-invocation: true
 
 - Want to *nudge* the operator into a specific chat — surface a new feature, offer a walk-through, "want to try X?" → `operator_open_chat({ prompt, message?, agentId? })` drops a one-click notification in their bell that opens a fresh chat (default `main`) and auto-sends `prompt`. In-app only, one-way. Detail in the `communication` skill.
 
-- A command known to fit within 128 MiB → call `exec({ ..., memoryClass: "lightweight" })`. This is a hard cap for the whole process tree, not automatic classification; crossing it stops the command. Leave `memoryClass` unset when uncertain.
+- `exec` classifies common low-memory commands automatically. For another command known to fit within 128 MiB, set `memoryClass: "lightweight"`; this hard cap covers its whole process tree. An admission refusal can reflect commands, including SSH calls, still running in other chats even when this chat's `process list` is empty; those reservations normally clear when the commands finish. If useful, set one short one-shot `timer`, then refresh `oc_resource_status` and retry only if capacity returned. Do not schedule a recurring timer or keep retrying; if the bounded check is still blocked, report it and stop.
 
 - `printf: --: invalid option` → first arg started with `--`. Fix: `printf '%s\n' "$value"` or `printf -- "$value"`.
 
