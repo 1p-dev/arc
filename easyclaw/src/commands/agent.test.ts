@@ -745,7 +745,7 @@ describe("agentCommand", () => {
       expect(call?.inboundSystemContext).toContain(
         'teammate(action="send", sessionKey="agent:main:main", message="<reply>")',
       );
-      expect(call?.inboundSystemContext).toContain("Check that you made this teammate tool call");
+      expect(call?.inboundSystemContext).toContain("check that you made this teammate tool call");
     });
   });
 

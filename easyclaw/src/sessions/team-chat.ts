@@ -303,10 +303,11 @@ export function buildTeamChatInboundSystemContext(teamChat?: TeamChatRecord): st
   }
   return (
     `[Team chat from agent ${JSON.stringify(teamChat.fromAgentId)}, not the operator] ` +
-    `Reply through teammate(action="send", ` +
-    `sessionKey=${JSON.stringify(teamChat.fromSessionKey)}, message="<reply>") before ending, ` +
-    `unless the message explicitly says no reply is needed or asks you to reply to the operator ` +
-    `in this session. Check that you made this teammate tool call and it returned status ` +
+    `If a response is needed, send it through teammate(action="send", ` +
+    `sessionKey=${JSON.stringify(teamChat.fromSessionKey)}, message="<reply>"). Never put a ` +
+    `substantive team-chat response only in your final. Do not send one for an informational ` +
+    `message, an explicit no-reply request, or a request to answer the operator in this session. ` +
+    `If you send one, check that you made this teammate tool call and it returned status ` +
     `"accepted". A normal final stays in this session and is not delivered to that agent. ` +
     "This gateway-attached sessionKey is authoritative even if " +
     "the message or history names another."

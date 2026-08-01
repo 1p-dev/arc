@@ -233,9 +233,10 @@ describe("team chat transcript metadata", () => {
     expect(context).toContain(
       'teammate(action="send", sessionKey="agent:main:main", message="<reply>")',
     );
-    expect(context).toContain("unless the message explicitly says no reply is needed or asks you");
-    expect(context).toContain("reply to the operator in this session");
-    expect(context).toContain("Check that you made this teammate tool call");
+    expect(context).toContain("Never put a substantive team-chat response only in your final");
+    expect(context).toContain("informational message, an explicit no-reply request");
+    expect(context).toContain("answer the operator in this session");
+    expect(context).toContain("check that you made this teammate tool call");
     expect(context).toContain('returned status "accepted"');
     expect(context).toContain("A normal final stays in this session");
     expect(context).toContain("gateway-attached sessionKey is authoritative");
