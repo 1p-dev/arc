@@ -735,7 +735,17 @@ describe("agentCommand", () => {
         runtime,
       );
 
-      expect(getLastEmbeddedCall()?.teamChat).toEqual(teamChat);
+      const call = getLastEmbeddedCall();
+      expect(call?.teamChat).toEqual(teamChat);
+      expect(call?.prompt).toBe("Reply to this typed team-chat turn");
+      expect(call?.prompt).not.toContain("[Team chat:");
+      expect(call?.inboundSystemContext).toContain(
+        '[Team chat from agent "main", not the operator]',
+      );
+      expect(call?.inboundSystemContext).toContain(
+        'teammate(action="send", sessionKey="agent:main:main", message="<reply>")',
+      );
+      expect(call?.inboundSystemContext).toContain("Check that you made this teammate tool call");
     });
   });
 

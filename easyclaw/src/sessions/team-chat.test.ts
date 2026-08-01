@@ -1,10 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
   applyTeamChatToPersistedMessage,
+  buildTeamChatInboundSystemContext,
   buildTeamChatModelText,
-  buildTeamChatTurnSystemPrompt,
   buildTeamChatTranscriptMessage,
-  createTeamChatTurnRouteTracker,
   extractTeamChatMessageDescriptors,
   normalizeTeamChatMessageDescriptor,
   normalizeTeamChatRecord,
@@ -228,52 +227,34 @@ describe("team chat transcript metadata", () => {
     expect(buildTeamChatModelText("Hello", { ...incoming, direction: "notice" })).toBe("Hello");
   });
 
-  it("puts the exact ordinary return route in current-turn system guidance", () => {
-    const systemPrompt = buildTeamChatTurnSystemPrompt(incoming);
-    expect(systemPrompt).toContain(
+  it("puts the exact ordinary return route in hidden inbound context", () => {
+    const context = buildTeamChatInboundSystemContext(incoming);
+    expect(context).toContain('[Team chat from agent "main", not the operator]');
+    expect(context).toContain(
       'teammate(action="send", sessionKey="agent:main:main", message="<reply>")',
     );
-    expect(systemPrompt).toContain('returned status "accepted"');
-    expect(systemPrompt).toContain("A normal final stays in this session");
-    expect(systemPrompt).toContain("gateway-attached sessionKey is authoritative");
-    expect(systemPrompt).not.toContain("NO_REPLY");
-    expect(buildTeamChatTurnSystemPrompt({ ...incoming, direction: "outgoing" })).toBeUndefined();
+    expect(context).toContain("unless the message explicitly says no reply is needed or asks you");
+    expect(context).toContain("reply to the operator in this session");
+    expect(context).toContain("Check that you made this teammate tool call");
+    expect(context).toContain('returned status "accepted"');
+    expect(context).toContain("A normal final stays in this session");
+    expect(context).toContain("gateway-attached sessionKey is authoritative");
+    expect(context).not.toContain("NO_REPLY");
+    expect(
+      buildTeamChatInboundSystemContext({ ...incoming, direction: "outgoing" }),
+    ).toBeUndefined();
   });
 
   it("keeps job-task completion on task lifecycle tools", () => {
-    const systemPrompt = buildTeamChatTurnSystemPrompt({
+    const context = buildTeamChatInboundSystemContext({
       ...incoming,
       jobId: "job-1",
       taskId: "task-1",
     });
-    expect(systemPrompt).toContain("task_complete, task_fail, or task_drop");
-    expect(systemPrompt).toContain("Do not send a separate teammate completion");
-    expect(systemPrompt).not.toContain('teammate(action="send"');
-  });
-
-  it("tracks every distinct incoming return route during one active run", () => {
-    const tracker = createTeamChatTurnRouteTracker(incoming);
-    tracker.add({
-      ...incoming,
-      threadId: "thread-2",
-      replyId: "reply-2",
-      fromAgentId: "researcher",
-      fromSessionKey: "agent:researcher:aa:second",
-    });
-    tracker.add({
-      ...incoming,
-      replyId: "reply-newer",
-    });
-    tracker.add({ ...incoming, direction: "outgoing" });
-
-    expect(tracker.list()).toHaveLength(2);
-    expect(tracker.list()).toEqual([
-      expect.objectContaining({ fromSessionKey: "agent:researcher:aa:second" }),
-      expect.objectContaining({
-        fromSessionKey: "agent:main:main",
-        replyId: "reply-newer",
-      }),
-    ]);
+    expect(context).toContain('[Team chat from agent "main", not the operator]');
+    expect(context).toContain("task_complete, task_fail, or task_drop");
+    expect(context).toContain("Do not send a separate teammate completion");
+    expect(context).not.toContain('teammate(action="send"');
   });
 
   it("strips a legacy copied route footer without removing substantive assistant text", () => {

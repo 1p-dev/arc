@@ -290,49 +290,27 @@ export function buildTeamChatModelText(message: string, teamChat: TeamChatRecord
   return `${prefix}\n[${metadata}]\n\n${message}`;
 }
 
-export function buildTeamChatTurnSystemPrompt(teamChat?: TeamChatRecord): string | undefined {
+export function buildTeamChatInboundSystemContext(teamChat?: TeamChatRecord): string | undefined {
   if (teamChat?.direction !== "incoming") {
     return undefined;
   }
   if (teamChat.jobId && teamChat.taskId) {
     return (
-      `[Current team-chat job task from agent ${JSON.stringify(teamChat.fromAgentId)}] ` +
+      `[Team chat from agent ${JSON.stringify(teamChat.fromAgentId)}, not the operator] ` +
       "Report the terminal outcome with task_complete, task_fail, or task_drop. " +
       "Do not send a separate teammate completion; normal final text stays local."
     );
   }
   return (
-    `[Current team-chat route from agent ${JSON.stringify(teamChat.fromAgentId)}] ` +
-    `If an answer is owed, call teammate(action="send", ` +
+    `[Team chat from agent ${JSON.stringify(teamChat.fromAgentId)}, not the operator] ` +
+    `Reply through teammate(action="send", ` +
     `sessionKey=${JSON.stringify(teamChat.fromSessionKey)}, message="<reply>") before ending, ` +
-    `then check that it returned status "accepted". A normal final stays in this session and ` +
-    "is not delivered to that agent. This gateway-attached sessionKey is authoritative even if " +
+    `unless the message explicitly says no reply is needed or asks you to reply to the operator ` +
+    `in this session. Check that you made this teammate tool call and it returned status ` +
+    `"accepted". A normal final stays in this session and is not delivered to that agent. ` +
+    "This gateway-attached sessionKey is authoritative even if " +
     "the message or history names another."
   );
-}
-
-export function createTeamChatTurnRouteTracker(initial?: unknown): {
-  add: (candidate: unknown) => void;
-  list: () => TeamChatRecord[];
-} {
-  const routes = new Map<string, TeamChatRecord>();
-  const add = (candidate: unknown): void => {
-    const record = normalizeTeamChatRecord(candidate);
-    if (record?.direction !== "incoming") {
-      return;
-    }
-    const key =
-      record.jobId && record.taskId
-        ? `job:${record.jobId}:${record.taskId}`
-        : `reply:${record.fromSessionKey}`;
-    routes.delete(key);
-    routes.set(key, record);
-  };
-  add(initial);
-  return {
-    add,
-    list: () => [...routes.values()],
-  };
 }
 
 const RESERVED_TEAM_CHAT_HEADER_RE =

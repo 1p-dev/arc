@@ -34,7 +34,6 @@ import type {
   PluginHookBeforePromptBuildResult,
 } from "../../../plugins/types.js";
 import { isCronSessionKey, isSubagentSessionKey } from "../../../routing/session-key.js";
-import { createTeamChatTurnRouteTracker } from "../../../sessions/team-chat.js";
 import { joinPresentTextSegments } from "../../../shared/text/join-segments.js";
 import { buildTtsSystemPromptHint } from "../../../tts/tts.js";
 import { resolveUserPath } from "../../../utils.js";
@@ -141,7 +140,6 @@ import {
   logToolSchemasForGoogle,
   sanitizeSessionHistory,
   sanitizeToolsForGoogle,
-  wrapStreamFnAnnotateIncomingTeamChat,
 } from "../google.js";
 import { getDmHistoryLimitFromSessionKey, limitHistoryTurns } from "../history.js";
 import { createLiveToolAttach } from "../live-tool-attach.js";
@@ -2950,13 +2948,6 @@ export async function runEmbeddedAttempt(
           },
         },
       );
-      const teamChatTurnRoutes = createTeamChatTurnRouteTracker(params.teamChat?.record);
-      activeSession.agent.streamFunction = wrapStreamFnAnnotateIncomingTeamChat(
-        activeSession.agent.streamFunction,
-        params.teamChat?.record,
-        teamChatTurnRoutes.list,
-      );
-
       try {
         const prior = await sanitizeSessionHistory({
           messages: activeSession.messages,
@@ -3174,7 +3165,6 @@ export async function runEmbeddedAttempt(
             timestamp: Date.now(),
           };
           activeSession.agent.steer(msg);
-          teamChatTurnRoutes.add(message.details?.teamChat);
           return msg;
         },
         steerMessage: (message) => {

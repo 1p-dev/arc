@@ -1,17 +1,11 @@
 import { EventEmitter } from "node:events";
-import type { AgentMessage, AgentTool, StreamFn } from "@earendil-works/pi-agent-core";
+import type { AgentMessage, AgentTool } from "@earendil-works/pi-agent-core";
 import type { TSchema } from "@earendil-works/pi-ai";
 import type { SessionManager } from "@earendil-works/pi-coding-agent";
 import type { OpenClawConfig } from "../../config/config.js";
 import { registerUnhandledRejectionHandler } from "../../infra/unhandled-rejections.js";
 import { inheritPluginToolMeta } from "../../plugins/tool-provenance.js";
 import { stripMessageDisplayMetadata } from "../../sessions/message-display.js";
-import {
-  buildTeamChatModelText,
-  buildTeamChatTurnSystemPrompt,
-  normalizeTeamChatRecord,
-  type TeamChatRecord,
-} from "../../sessions/team-chat.js";
 import { resolveImageSanitizationLimits } from "../image-sanitization.js";
 import type { ResolvedProviderAuth } from "../model-auth.js";
 import {
@@ -38,10 +32,6 @@ import {
   type UsageLike,
 } from "../usage.js";
 import { log } from "./logger.js";
-import {
-  getFinalSystemContextForCache,
-  withFinalSystemContextForCache,
-} from "./system-prompt-cache-context.js";
 import { dropThinkingBlocks } from "./thinking.js";
 import { describeUnknownError } from "./utils.js";
 
@@ -71,146 +61,6 @@ const GOOGLE_SCHEMA_UNSUPPORTED_KEYWORDS = new Set([
 
 type AssistantHistoryMessage = Extract<AgentMessage, { role: "assistant" }>;
 type RawAssistantHistoryMessage = Omit<AssistantHistoryMessage, "content"> & { content?: unknown };
-
-export function annotateIncomingTeamChatUserMessagesForModel(
-  messages: AgentMessage[],
-): AgentMessage[] {
-  let touched = false;
-  const out: AgentMessage[] = [];
-  for (const msg of messages) {
-    if ((msg as { role?: unknown }).role !== "user") {
-      out.push(msg);
-      continue;
-    }
-    const teamChat = normalizeTeamChatRecord((msg as unknown as { teamChat?: unknown }).teamChat);
-    if (!teamChat || teamChat.direction !== "incoming") {
-      out.push(msg);
-      continue;
-    }
-    const annotateText = (text: string, record: TeamChatRecord): string => {
-      const metadataMarker = `[thread=${record.threadId}`;
-      if (text.startsWith("[Team chat") && text.slice(0, 500).includes(metadataMarker)) {
-        return text;
-      }
-      return buildTeamChatModelText(text, record);
-    };
-    const user = msg as Extract<AgentMessage, { role: "user" }>;
-    if (typeof user.content === "string") {
-      const nextText = annotateText(user.content, teamChat);
-      if (nextText === user.content) {
-        out.push(msg);
-        continue;
-      }
-      touched = true;
-      out.push({
-        ...(msg as unknown as Record<string, unknown>),
-        content: nextText,
-      } as AgentMessage);
-      continue;
-    }
-    if (!Array.isArray(user.content)) {
-      out.push(msg);
-      continue;
-    }
-
-    const textIndex = user.content.findIndex(
-      (block) =>
-        block &&
-        typeof block === "object" &&
-        (block as { type?: unknown }).type === "text" &&
-        typeof (block as { text?: unknown }).text === "string",
-    );
-
-    if (textIndex >= 0) {
-      const existing = user.content[textIndex] as { type: "text"; text: string };
-      const nextText = annotateText(existing.text, teamChat);
-      if (nextText === existing.text) {
-        out.push(msg);
-        continue;
-      }
-      const nextContent = [...user.content];
-      nextContent[textIndex] = {
-        ...existing,
-        text: nextText,
-      };
-      touched = true;
-      out.push({
-        ...(msg as unknown as Record<string, unknown>),
-        content: nextContent,
-      } as AgentMessage);
-      continue;
-    }
-
-    touched = true;
-    out.push({
-      ...(msg as unknown as Record<string, unknown>),
-      content: [
-        {
-          type: "text",
-          text: buildTeamChatModelText("", teamChat).trimEnd(),
-        },
-        ...user.content,
-      ],
-    } as AgentMessage);
-  }
-  return touched ? out : messages;
-}
-
-/** Annotate the current typed team-chat turn for the provider without changing persisted text. */
-export function wrapStreamFnAnnotateIncomingTeamChat(
-  baseFn: StreamFn,
-  currentTeamChat?: TeamChatRecord,
-  currentTeamChatRoutes?: () => readonly TeamChatRecord[],
-): StreamFn {
-  return (model, context, options) => {
-    const contextMessages = context.messages as unknown as AgentMessage[];
-    let sourceMessages = contextMessages;
-    if (currentTeamChat?.direction === "incoming") {
-      for (let index = sourceMessages.length - 1; index >= 0; index -= 1) {
-        const message = sourceMessages[index];
-        if ((message as { role?: unknown }).role !== "user") continue;
-        if (!normalizeTeamChatRecord((message as unknown as { teamChat?: unknown }).teamChat)) {
-          sourceMessages = [...sourceMessages];
-          sourceMessages[index] = {
-            ...(message as unknown as Record<string, unknown>),
-            teamChat: currentTeamChat,
-          } as unknown as AgentMessage;
-        }
-        break;
-      }
-    }
-    const messages = annotateIncomingTeamChatUserMessagesForModel(sourceMessages);
-    const teamChatSystemPrompt = [
-      ...(currentTeamChat ? [currentTeamChat] : []),
-      ...(currentTeamChatRoutes?.() ?? []),
-    ]
-      .map((record) => buildTeamChatTurnSystemPrompt(record))
-      .filter((text): text is string => Boolean(text))
-      .filter((text, index, all) => all.indexOf(text) === index)
-      .join("\n");
-    const systemPrompt = teamChatSystemPrompt
-      ? context.systemPrompt?.trim()
-        ? `${context.systemPrompt.trimEnd()}\n\n${teamChatSystemPrompt}`
-        : teamChatSystemPrompt
-      : context.systemPrompt;
-    let providerContext =
-      messages === contextMessages && systemPrompt === context.systemPrompt
-        ? context
-        : {
-            ...context,
-            messages: messages as unknown as typeof context.messages,
-            systemPrompt,
-          };
-    if (teamChatSystemPrompt) {
-      const existingFinalSystemContext = getFinalSystemContextForCache(context);
-      const finalSystemContext = existingFinalSystemContext
-        ? `${existingFinalSystemContext}\n\n${teamChatSystemPrompt}`
-        : teamChatSystemPrompt;
-      providerContext = withFinalSystemContextForCache(providerContext, finalSystemContext);
-    }
-    return baseFn(model, providerContext, options);
-  };
-}
 
 function describeAssistantContentKind(content: unknown): string {
   if (Array.isArray(content)) {
@@ -737,10 +587,8 @@ export async function sanitizeSessionHistory(params: {
   // UI visibility remains a separate concern.
   const withSystemMessages = prepareSystemMessagesForModel(withoutAborted);
   const withoutDisplayMetadata = withSystemMessages.map(stripMessageDisplayMetadata);
-  const withInterSessionMarkers =
-    annotateIncomingTeamChatUserMessagesForModel(withoutDisplayMetadata);
   const canonicalizedAssistantHistory = canonicalizeAssistantHistoryMessages({
-    messages: withInterSessionMarkers,
+    messages: withoutDisplayMetadata,
     sessionId: params.sessionId,
   });
   const sanitizedImages = await sanitizeSessionMessagesImages(

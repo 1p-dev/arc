@@ -31,6 +31,13 @@ export type EmbeddedSteerRejectReason =
   | "compacting"
   | "origin_mismatch";
 
+type EmbeddedSteerOptions = {
+  origin?: EmbeddedRunOrigin;
+  /** Canonical session key supplied by an already-authorized session-scoped caller. */
+  sessionKey?: string;
+  onRejected?: (reason: EmbeddedSteerRejectReason) => void;
+};
+
 type EmbeddedPiQueueHandle = {
   queueMessage: (text: string) => Promise<void>;
   /**
@@ -117,13 +124,21 @@ export function queueEmbeddedPiMessage(sessionId: string, text: string): boolean
 export function steerCustomEmbeddedPiMessage(
   sessionId: string,
   message: EmbeddedSteerCustomMessage,
-  opts?: {
-    origin?: EmbeddedRunOrigin;
-    /** Canonical session key supplied by an already-authorized session-scoped caller. */
-    sessionKey?: string;
-    onRejected?: (reason: EmbeddedSteerRejectReason) => void;
-  },
+  opts?: EmbeddedSteerOptions,
 ): object | null {
+  return steerCustomEmbeddedPiMessages(sessionId, [message], opts)?.[0] ?? null;
+}
+
+/**
+ * Queue related custom messages after one active-run check, preserving their
+ * order in pi's steering queue. This is the active-run counterpart to writing
+ * hidden inbound context immediately before an idle prompt.
+ */
+export function steerCustomEmbeddedPiMessages(
+  sessionId: string,
+  messages: readonly EmbeddedSteerCustomMessage[],
+  opts?: EmbeddedSteerOptions,
+): object[] | null {
   const handle = ACTIVE_EMBEDDED_RUNS.get(sessionId);
   if (!handle) {
     diag.debug(`steer custom failed: sessionId=${sessionId} reason=no_active_run`);
@@ -154,7 +169,7 @@ export function steerCustomEmbeddedPiMessage(
     return null;
   }
   logMessageQueued({ sessionId, source: "pi-embedded-runner" });
-  return handle.steerCustom(message);
+  return messages.map((message) => handle.steerCustom(message));
 }
 
 /**

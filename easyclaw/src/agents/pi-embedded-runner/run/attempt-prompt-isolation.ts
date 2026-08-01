@@ -1,10 +1,9 @@
 import type { EngramPromptBuildResolution } from "../../../engram/prompt-boundary.js";
 import { isEngramAgentId } from "../../../engram/runtime-policy.js";
+import { INBOUND_CONTEXT_CUSTOM_TYPE } from "../../../sessions/transcript-records.js";
 import { prependBootstrapPromptWarning } from "../../bootstrap-budget.js";
 import type { AttemptContextEngine } from "./attempt.context-engine-helpers.js";
 import { installAgentReplyTimeContext } from "./reply-time-context.js";
-
-export const INBOUND_CONTEXT_CUSTOM_TYPE = "openclaw.inbound_context";
 
 type ReplyTimeAgent = Parameters<typeof installAgentReplyTimeContext>[0]["agent"];
 

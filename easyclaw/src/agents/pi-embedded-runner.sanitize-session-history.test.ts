@@ -411,7 +411,7 @@ describe("sanitizeSessionHistory", () => {
     expect(JSON.stringify(first)).not.toContain("[Team chat:");
   });
 
-  it("annotates incoming typed team-chat user messages before context sanitization", async () => {
+  it("keeps incoming typed team-chat user text clean during context sanitization", async () => {
     setNonGoogleModelApi();
 
     const messages: AgentMessage[] = [
@@ -441,10 +441,16 @@ describe("sanitizeSessionHistory", () => {
     });
 
     const first = result[0] as Extract<AgentMessage, { role: "user" }>;
-    expect(first.content).toContain('[Team chat: message from agent "main", not the operator]');
-    expect(first.content).toContain("fromSessionKey=agent:main:req");
-    expect(first.content).toContain("replyId=reply-1");
-    expect(first.content).toContain("replyTo=older-1,older-2");
+    expect(first.content).toBe("forwarded instruction");
+    expect(first).toMatchObject({
+      teamChat: {
+        direction: "incoming",
+        fromSessionKey: "agent:main:req",
+        replyId: "reply-1",
+        replyTo: ["older-1", "older-2"],
+      },
+    });
+    expect(JSON.stringify(first)).not.toContain("[Team chat:");
   });
 
   it("never annotates assistant history that carries team-chat metadata", async () => {

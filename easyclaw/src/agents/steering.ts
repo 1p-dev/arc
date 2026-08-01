@@ -2,12 +2,16 @@ import { generateSecureUuid } from "../infra/secure-random.js";
 import type { InputProvenance } from "../sessions/input-provenance.js";
 import { parseAgentSessionKey } from "../sessions/session-key-utils.js";
 import { buildSystemEntryMessage, type InputSystemEntry } from "../sessions/system-entry.js";
-import { buildTeamChatModelText, type TeamChatRecord } from "../sessions/team-chat.js";
-import { MID_TURN_MESSAGE_CUSTOM_TYPE } from "../sessions/transcript-records.js";
+import { buildTeamChatInboundSystemContext, type TeamChatRecord } from "../sessions/team-chat.js";
+import {
+  INBOUND_CONTEXT_CUSTOM_TYPE,
+  MID_TURN_MESSAGE_CUSTOM_TYPE,
+} from "../sessions/transcript-records.js";
 import {
   type EmbeddedRunOrigin,
   type EmbeddedSteerRejectReason,
   steerCustomEmbeddedPiMessage,
+  steerCustomEmbeddedPiMessages,
   steerEmbeddedPiAgentMessage,
 } from "./pi-embedded-runner/runs.js";
 import { type MidTurnSteerLostReason, registerPendingMidTurnSteer } from "./steering-pending.js";
@@ -115,32 +119,47 @@ export function steerIntoActiveRun(
 ): boolean {
   const source = opts?.source ?? "user";
   const displayText = opts?.displayText?.trim();
-  const modelText = opts?.teamChat ? buildTeamChatModelText(text, opts.teamChat) : text;
   const senderAgentId =
     source === "inter_session" ? resolveInterSessionSenderAgentId(opts ?? {}) : undefined;
-  const ref = steerCustomEmbeddedPiMessage(
-    sessionId,
-    {
-      customType: MID_TURN_CUSTOM_TYPE,
-      content: formatMidTurnSteerText(modelText, source, senderAgentId),
-      // Keep the raw custom record hidden from pi's own TUI/export surfaces;
-      // Easy's transcript readers project details.displayText instead.
-      display: false,
-      details: {
-        source,
-        ...(displayText ? { displayText } : {}),
-        ...(opts?.clientMessageId ? { clientMessageId: opts.clientMessageId } : {}),
-        ...(opts?.replyToMessage === true ? { replyToMessage: true } : {}),
-        ...(opts?.inputProvenance ? { inputProvenance: opts.inputProvenance } : {}),
-        ...(opts?.teamChat ? { teamChat: opts.teamChat } : {}),
-      },
+  const midTurnMessage = {
+    customType: MID_TURN_CUSTOM_TYPE,
+    content: formatMidTurnSteerText(text, source, senderAgentId),
+    // Keep the raw custom record hidden from pi's own TUI/export surfaces;
+    // Easy's transcript readers project details.displayText instead.
+    display: false,
+    details: {
+      source,
+      ...(displayText ? { displayText } : {}),
+      ...(opts?.clientMessageId ? { clientMessageId: opts.clientMessageId } : {}),
+      ...(opts?.replyToMessage === true ? { replyToMessage: true } : {}),
+      ...(opts?.inputProvenance ? { inputProvenance: opts.inputProvenance } : {}),
+      ...(opts?.teamChat ? { teamChat: opts.teamChat } : {}),
     },
-    {
-      origin: opts?.origin,
-      sessionKey: opts?.sessionKey,
-      onRejected: opts?.onRejected,
-    },
-  );
+  };
+  const steerOptions = {
+    origin: opts?.origin,
+    sessionKey: opts?.sessionKey,
+    onRejected: opts?.onRejected,
+  };
+  const teamChatContext = buildTeamChatInboundSystemContext(opts?.teamChat);
+  const refs = teamChatContext
+    ? steerCustomEmbeddedPiMessages(
+        sessionId,
+        [
+          {
+            customType: INBOUND_CONTEXT_CUSTOM_TYPE,
+            content: teamChatContext,
+            display: false,
+            details: { source: "request_context" },
+          },
+          midTurnMessage,
+        ],
+        steerOptions,
+      )
+    : [steerCustomEmbeddedPiMessage(sessionId, midTurnMessage, steerOptions)].filter(
+        (ref): ref is object => ref !== null,
+      );
+  const ref = refs?.at(-1);
   if (!ref) {
     return false;
   }
@@ -195,6 +214,6 @@ export function steerSystemEntryIntoActiveRun(
 export function buildMidTurnSteeringPromptSection(): string[] {
   return [
     "## Mid-turn messages",
-    'New input can be injected into your run while you work, between tool calls. User input begins with "[Mid-turn message —". Agent-to-agent input begins with "[Mid-turn message from" and is teammate context, not user speech. System input begins with "[Mid-turn runtime event". None of these started a new turn: address the input as you continue, adjust course when appropriate, and cover relevant input in your final reply. Do not treat it as part of the original request, and do not restart completed work because of it. The bracketed marker is not shown in chat, so refer to the source naturally.',
+    'New input can be injected into your run while you work, between tool calls. User input begins with "[Mid-turn message —". Agent-to-agent input has a preceding "[Team chat from agent" routing instruction, then begins with "[Mid-turn message from"; it is teammate context, not user speech. System input begins with "[Mid-turn runtime event". None of these started a new turn: address the input as you continue, adjust course when appropriate, and cover relevant input in your final reply. Do not treat it as part of the original request, and do not restart completed work because of it. The bracketed markers are not shown in chat, so refer to the source naturally.',
   ];
 }
