@@ -1,10 +1,12 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
-import { hasTrustedOwnerRunAuthority } from "./types.js";
+import { hasTrustedModelOverrideAuthorization, hasTrustedOwnerRunAuthority } from "./types.js";
 import type {
   DeliverSessionInputParams,
   DeliverSessionInputResult,
   QueuedSessionInput,
+  SessionInputDeliveryStatusParams,
+  SessionInputDeliveryStatusResult,
   SessionInputRunAuthority,
   StoredSessionInputPayload,
 } from "./types.js";
@@ -27,6 +29,15 @@ type QueueRow = {
 type ReceiptRow = {
   delivery_id: string;
   outcome: "processed" | "dropped";
+};
+
+type DeliveryStatusRow = {
+  delivery_id: string;
+  outcome: "processed" | "dropped" | null;
+  attempts: number | null;
+  lease_owner: string | null;
+  lease_expires_at: number | null;
+  last_error: string | null;
 };
 
 export type SessionInputQueueStore = ReturnType<typeof createSessionInputQueueStore>;
@@ -67,6 +78,18 @@ export function createSessionInputQueueStore(db: DatabaseSync) {
   const findQueued = db.prepare(
     `SELECT * FROM session_input_queue
       WHERE session_key = ? AND idempotency_key = ?`,
+  );
+  const findDeliveryStatus = db.prepare(
+    `SELECT delivery_id, outcome, NULL AS attempts, NULL AS lease_owner,
+            NULL AS lease_expires_at, NULL AS last_error
+       FROM session_input_receipts
+      WHERE session_key = ? AND idempotency_key = ?
+      UNION ALL
+     SELECT delivery_id, NULL AS outcome, attempts, lease_owner,
+            lease_expires_at, last_error
+       FROM session_input_queue
+      WHERE session_key = ? AND idempotency_key = ?
+      LIMIT 1`,
   );
   const insertQueued = db.prepare(
     `INSERT OR IGNORE INTO session_input_queue (
@@ -109,6 +132,33 @@ export function createSessionInputQueueStore(db: DatabaseSync) {
   };
 
   return {
+    deliveryStatus(
+      params: SessionInputDeliveryStatusParams,
+      options: { now?: number } = {},
+    ): SessionInputDeliveryStatusResult {
+      const row = findDeliveryStatus.get(
+        params.sessionKey,
+        params.idempotencyKey,
+        params.sessionKey,
+        params.idempotencyKey,
+      ) as DeliveryStatusRow | undefined;
+      if (!row) return { status: "missing" };
+      if (row.outcome) {
+        return { deliveryId: row.delivery_id, status: row.outcome };
+      }
+      const now = options.now ?? Date.now();
+      const processing =
+        row.lease_owner !== null &&
+        row.lease_expires_at !== null &&
+        Number(row.lease_expires_at) > now;
+      return {
+        deliveryId: row.delivery_id,
+        status: processing ? "processing" : "queued",
+        attempts: Number(row.attempts ?? 0),
+        ...(row.last_error !== null ? { lastError: row.last_error } : {}),
+      };
+    },
+
     enqueue(
       params: DeliverSessionInputParams,
       options: {
@@ -116,6 +166,8 @@ export function createSessionInputQueueStore(db: DatabaseSync) {
         deliveryId?: string;
         /** Trusted gateway stamp. This is deliberately separate from caller params. */
         runAuthority?: SessionInputRunAuthority;
+        /** Trusted gateway stamp for an authorised session model override. */
+        modelOverrideAuthorized?: true;
       } = {},
     ): DeliverSessionInputResult {
       const now = options.now ?? Date.now();
@@ -132,6 +184,19 @@ export function createSessionInputQueueStore(db: DatabaseSync) {
       ) {
         throw new Error("session input run authority requires a deferred system input");
       }
+      if (
+        options.modelOverrideAuthorized &&
+        !hasTrustedModelOverrideAuthorization({
+          input: params.input,
+          runDispatchId,
+          steerMode: params.steerMode,
+          modelOverrideAuthorized: true,
+        })
+      ) {
+        throw new Error(
+          "session input model override authorization requires a deferred user model override",
+        );
+      }
       const payload: StoredSessionInputPayload = {
         version: 1,
         input: params.input,
@@ -141,6 +206,7 @@ export function createSessionInputQueueStore(db: DatabaseSync) {
         ...(params.steerMode ? { steerMode: params.steerMode } : {}),
         ...(params.consumeOnClaim ? { consumeOnClaim: true } : {}),
         ...(options.runAuthority ? { runAuthority: options.runAuthority } : {}),
+        ...(options.modelOverrideAuthorized ? { modelOverrideAuthorized: true } : {}),
       };
       const payloadJson = JSON.stringify(payload);
 

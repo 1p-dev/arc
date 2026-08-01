@@ -37,6 +37,11 @@ function connectionSetup(): DeliverSessionInputParams {
 }
 
 function createHarness() {
+  const deliveryStatus = vi.fn(async () => ({
+    deliveryId: "ordinary-delivery",
+    status: "queued" as const,
+    attempts: 0,
+  }));
   const deliver = vi.fn(async () => ({
     deliveryId: "ordinary-delivery",
     status: "queued" as const,
@@ -45,17 +50,42 @@ function createHarness() {
     deliveryId: "owner-delivery",
     status: "queued" as const,
   }));
+  const deliverWithModelOverrideAuthorization = vi.fn(async () => ({
+    deliveryId: "model-delivery",
+    status: "queued" as const,
+  }));
   return {
+    deliveryStatus,
     deliver,
     deliverWithRunAuthority,
+    deliverWithModelOverrideAuthorization,
     runtime: createGatewayBoundSessionInputRuntime({
+      deliveryStatus,
       deliver,
       deliverWithRunAuthority,
+      deliverWithModelOverrideAuthorization,
     }),
   };
 }
 
 describe("gateway-bound session input authority", () => {
+  it("passes an exact delivery status query through without mutation", async () => {
+    const harness = createHarness();
+    const params = {
+      sessionKey: "agent:main:voice-chat",
+      idempotencyKey: "voice-message-1",
+    };
+
+    await expect(harness.runtime.deliveryStatus(params)).resolves.toEqual({
+      deliveryId: "ordinary-delivery",
+      status: "queued",
+      attempts: 0,
+    });
+    expect(harness.deliveryStatus).toHaveBeenCalledWith(params);
+    expect(harness.deliver).not.toHaveBeenCalled();
+    expect(harness.deliverWithRunAuthority).not.toHaveBeenCalled();
+  });
+
   it("preserves owner authority for an admin-enqueued connection setup turn", async () => {
     const harness = createHarness();
     const params = connectionSetup();
@@ -132,6 +162,49 @@ describe("gateway-bound session input authority", () => {
 
     expect(harness.deliver).toHaveBeenCalledWith(params);
     expect(harness.deliverWithRunAuthority).not.toHaveBeenCalled();
+  });
+
+  it("stamps an admin-authorised session model override before durable enqueue", async () => {
+    const harness = createHarness();
+    const params: DeliverSessionInputParams = {
+      sessionKey: "agent:main:new-chat",
+      idempotencyKey: "voice-message-1",
+      input: {
+        kind: "user",
+        text: "Voice transcript",
+        sessionOverrides: { model: "openai/gpt-5.2", thinkingLevel: "high" },
+      },
+      steerMode: "defer",
+    };
+
+    await withPluginRuntimeGatewayRequestScope(requestScope([ADMIN_SCOPE]), () =>
+      harness.runtime.deliver(params),
+    );
+
+    expect(harness.deliverWithModelOverrideAuthorization).toHaveBeenCalledWith(params);
+    expect(harness.deliver).not.toHaveBeenCalled();
+  });
+
+  it("rejects a session model override from a write-only request", async () => {
+    const harness = createHarness();
+    const params: DeliverSessionInputParams = {
+      sessionKey: "agent:main:new-chat",
+      idempotencyKey: "voice-message-2",
+      input: {
+        kind: "user",
+        text: "Voice transcript",
+        sessionOverrides: { model: "openai/gpt-5.2" },
+      },
+      steerMode: "defer",
+    };
+
+    await expect(
+      withPluginRuntimeGatewayRequestScope(requestScope([WRITE_SCOPE]), () =>
+        harness.runtime.deliver(params),
+      ),
+    ).rejects.toThrow("provider/model overrides are not authorized for this caller");
+    expect(harness.deliver).not.toHaveBeenCalled();
+    expect(harness.deliverWithModelOverrideAuthorization).not.toHaveBeenCalled();
   });
 });
 

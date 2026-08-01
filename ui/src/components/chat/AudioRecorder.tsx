@@ -1,6 +1,6 @@
 /** Compact recorder row that replaces the composer's normal bottom controls. */
 
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowUp, Loader2, Pause, Play, Trash2 } from "lucide-react";
 import type { AudioRecorderState, AudioRecorderControls } from "@/hooks/useAudioRecorder";
 import { cn } from "@/lib/utils";
@@ -202,26 +202,76 @@ export function AudioRecorder({
   onInputDeviceChange,
 }: AudioRecorderProps) {
   const hoverDelayMs = useFreshHoverDelay(300);
-  const handleCancel = useCallback(() => {
-    controls.cancel();
-    onCancel();
-  }, [controls, onCancel]);
+  const playbackRef = useRef<HTMLAudioElement>(null);
+  const [isPlayingRecovered, setIsPlayingRecovered] = useState(false);
+  const [isCancelling, setIsCancelling] = useState(false);
+  const handleCancel = useCallback(async () => {
+    if (isCancelling) return;
+    setIsCancelling(true);
+    try {
+      await controls.cancel();
+      onCancel();
+    } catch {
+      // The recorder keeps the item visible and shows its durable storage error.
+    } finally {
+      setIsCancelling(false);
+    }
+  }, [controls, isCancelling, onCancel]);
 
   const isPaused = state.phase === "paused";
+  const isRecovered = state.phase === "recovered";
   const isSending = state.phase === "sending";
   const isWaiting = state.phase === "waiting";
-  const cancelTitle = continueListeningEnabled ? "Exit Continue Listening" : "Cancel recording";
+  const cancelTitle = isRecovered
+    ? "Delete saved recording"
+    : continueListeningEnabled
+      ? "Exit Continue Listening"
+      : "Cancel recording";
   const cancelDescription = continueListeningEnabled
     ? isSending || isWaiting
       ? "Close the recorder and stop listening again after this reply."
       : "Stop this recording, delete its audio, and exit Continue Listening."
-    : "Stop this recording and delete the audio captured so far.";
-  const canSend = state.phase === "recording" || isPaused;
+    : isRecovered
+      ? "Delete this recovered voice note from this device."
+      : "Stop this recording and delete the audio captured so far.";
+  const canSend = (
+    state.phase === "recording" || isPaused || isRecovered
+  ) && state.durability !== "saving" && !isCancelling;
   const elapsedLabel = formatTime(state.elapsed);
   const handlePauseToggle = useCallback(() => {
     if (isPaused) controls.resume();
-    else controls.pause();
+    else void controls.pause();
   }, [controls, isPaused]);
+  const handleRecordOrPlaybackToggle = useCallback(() => {
+    if (!isRecovered) {
+      handlePauseToggle();
+      return;
+    }
+    const audio = playbackRef.current;
+    if (!audio) return;
+    if (audio.paused) {
+      void audio.play().then(() => setIsPlayingRecovered(true)).catch(() => {});
+    } else {
+      audio.pause();
+      setIsPlayingRecovered(false);
+    }
+  }, [handlePauseToggle, isRecovered]);
+
+  useEffect(() => {
+    const playback = playbackRef.current;
+    setIsPlayingRecovered(false);
+    return () => {
+      if (playback && !playback.paused) playback.pause();
+    };
+  }, [state.playbackUrl]);
+
+  const checkpointLabel = state.durability === "error"
+    ? state.durabilityError ?? "Couldn’t save this recording. Keep this tab open."
+    : isRecovered
+      ? "Recovered recording · Saved on this device"
+      : state.durability === "saving"
+      ? "Saving recording..."
+      : "Paused · Saved on this device";
 
   return (
     <TooltipProvider delayDuration={hoverDelayMs}>
@@ -235,11 +285,16 @@ export function AudioRecorder({
             <TooltipTrigger asChild>
               <button
                 type="button"
-                onClick={handleCancel}
+                onClick={() => void handleCancel()}
+                disabled={isCancelling}
                 className={cn(recorderActionClass, "text-destructive hover:bg-destructive/10")}
-                aria-label={cancelTitle}
+                aria-label={isCancelling ? "Deleting recording" : cancelTitle}
               >
-                <Trash2 className="h-3.5 w-3.5" data-testid="cancel-recording-icon" />
+                {isCancelling ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Trash2 className="h-3.5 w-3.5" data-testid="cancel-recording-icon" />
+                )}
               </button>
             </TooltipTrigger>
             <TooltipContent side="top" arrow className="p-3">
@@ -255,32 +310,38 @@ export function AudioRecorder({
             <TooltipTrigger asChild>
               <button
                 type="button"
-                onClick={handlePauseToggle}
-                disabled={state.phase !== "recording" && !isPaused}
+                onClick={handleRecordOrPlaybackToggle}
+                disabled={
+                  isCancelling || (isRecovered
+                    ? !state.playbackUrl
+                    : (state.phase !== "recording" && !isPaused) || state.durability === "saving")
+                }
                 className={cn(
                   "flex h-8 min-h-[36px] min-w-[36px] shrink-0 items-center justify-start overflow-hidden rounded-full px-2.5 transition-[width,margin,background-color,color,box-shadow] duration-200 ease-out disabled:opacity-60 motion-reduce:transition-none sm:min-h-0 sm:min-w-0",
-                  isPaused
+                  isPaused || isRecovered
                     ? "mr-1 w-[124px] bg-accent text-foreground shadow-sm hover:bg-accent/80"
                     : "mr-0 w-9 text-muted-foreground hover:bg-accent hover:text-foreground",
                 )}
-                aria-label={isPaused ? "Resume recording" : "Pause recording"}
+                aria-label={isRecovered
+                  ? isPlayingRecovered ? "Pause recovered recording" : "Play recovered recording"
+                  : isPaused ? "Resume recording" : "Pause recording"}
               >
                 <span
                   className="relative h-4 w-4 shrink-0"
                   data-testid="pause-resume-icon"
                   aria-hidden="true"
                 >
-                  {isPaused
+                  {isPaused || (isRecovered && !isPlayingRecovered)
                     ? <Play className="h-4 w-4 fill-current" />
                     : <Pause className="h-4 w-4 fill-current" />}
                 </span>
                 <span className={cn(
                   "overflow-hidden whitespace-nowrap text-xs font-semibold transition-[max-width,margin,transform,opacity] duration-200 motion-reduce:transition-none",
-                  isPaused
+                  isPaused || isRecovered
                     ? "ml-1.5 max-w-[5rem] translate-x-0 opacity-100"
                     : "ml-0 max-w-0 -translate-x-1 opacity-0",
                 )} data-testid="resume-content">
-                  <span>Resume</span>
+                  <span>{isRecovered ? isPlayingRecovered ? "Pause" : "Play" : "Resume"}</span>
                   <span className="ml-1 font-medium tabular-nums text-muted-foreground">
                     {elapsedLabel}
                   </span>
@@ -289,13 +350,17 @@ export function AudioRecorder({
             </TooltipTrigger>
             <TooltipContent side="top" arrow className="p-3">
               <ComposerActionTooltipPanel
-                icon={isPaused
+                icon={isPaused || (isRecovered && !isPlayingRecovered)
                   ? <Play className="h-4 w-4 fill-current" />
                   : <Pause className="h-4 w-4 fill-current" />}
-                title={isPaused ? "Resume recording" : "Pause recording"}
-                description={isPaused
-                  ? "Continue recording without losing the audio already captured."
-                  : "Pause capture without discarding the audio already recorded."}
+                title={isRecovered
+                  ? isPlayingRecovered ? "Pause recovered recording" : "Play recovered recording"
+                  : isPaused ? "Resume recording" : "Pause recording"}
+                description={isRecovered
+                  ? "Listen to the voice note recovered from this device before sending it."
+                  : isPaused
+                    ? "Continue recording without losing the audio already captured."
+                    : "Pause capture and save the audio already recorded on this device."}
               />
             </TooltipContent>
           </Tooltip>
@@ -303,7 +368,7 @@ export function AudioRecorder({
 
         <div className={cn(
           "flex min-w-0 flex-1 items-center gap-1 px-0",
-          !isPaused && "sm:gap-2 sm:pl-1 sm:pr-2",
+          !isPaused && !isRecovered && "sm:gap-2 sm:pl-1 sm:pr-2",
         )}>
           {isSending || isWaiting ? (
             <div
@@ -315,6 +380,17 @@ export function AudioRecorder({
               <span className="truncate text-sm">
                 {isSending ? "Sending audio..." : "Waiting for agent..."}
               </span>
+            </div>
+          ) : isPaused || isRecovered ? (
+            <div
+              className={cn(
+                "min-w-0 flex-1 truncate text-center text-xs",
+                state.durability === "error" ? "text-destructive" : "text-muted-foreground",
+              )}
+              role="status"
+              aria-live="polite"
+            >
+              {checkpointLabel}
             </div>
           ) : (
             <>
@@ -330,17 +406,17 @@ export function AudioRecorder({
               <span
                 className={cn(
                   "mr-2 min-w-[3ch] shrink-0 text-sm font-medium tabular-nums text-foreground",
-                  isPaused
+                  isPaused || isRecovered
                     ? "opacity-0 transition-none"
                     : "opacity-100 transition-opacity delay-200 duration-150 ease-out motion-reduce:transition-none",
                 )}
                 data-testid="recorder-elapsed"
-                aria-hidden={isPaused}
+                aria-hidden={isPaused || isRecovered}
               >
                 {elapsedLabel}
               </span>
               <div className="min-w-0 flex-1">
-                <WaveformCanvas waveform={state.waveform} paused={isPaused} />
+                <WaveformCanvas waveform={state.waveform} paused={isPaused || isRecovered} />
               </div>
               {state.streaming ? (
                 <span
@@ -384,7 +460,7 @@ export function AudioRecorder({
                   recorderActionClass,
                   "bg-foreground text-background hover:bg-foreground/80 disabled:opacity-60",
                 )}
-                aria-label="Send recording"
+                aria-label={isRecovered ? "Send recovered recording" : "Send recording"}
               >
                 <ArrowUp className="h-4 w-4" />
               </button>
@@ -393,12 +469,22 @@ export function AudioRecorder({
               <ComposerActionTooltipPanel
                 icon={<ArrowUp className="h-4 w-4" />}
                 title="Send now"
-                description="Stop recording and submit this voice note immediately."
+                description={isRecovered
+                  ? "Send this recovered voice note."
+                  : "Stop recording and submit this voice note immediately."}
               />
             </TooltipContent>
           </Tooltip>
         </div>
       </div>
+      {state.playbackUrl ? (
+        <audio
+          ref={playbackRef}
+          src={state.playbackUrl}
+          className="hidden"
+          onEnded={() => setIsPlayingRecovered(false)}
+        />
+      ) : null}
     </TooltipProvider>
   );
 }

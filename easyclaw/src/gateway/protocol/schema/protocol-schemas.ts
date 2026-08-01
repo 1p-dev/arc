@@ -130,6 +130,8 @@ import {
 import {
   ChatAbortParamsSchema,
   ChatActivityParamsSchema,
+  ChatDeliveryStatusParamsSchema,
+  ChatDeliveryStatusResultSchema,
   ChatEventSchema,
   ChatHistoryParamsSchema,
   ChatHistoryPageParamsSchema,
@@ -363,6 +365,8 @@ export const ProtocolSchemas = {
   DevicePairRequestedEvent: DevicePairRequestedEventSchema,
   DevicePairResolvedEvent: DevicePairResolvedEventSchema,
   ChatActivityParams: ChatActivityParamsSchema,
+  ChatDeliveryStatusParams: ChatDeliveryStatusParamsSchema,
+  ChatDeliveryStatusResult: ChatDeliveryStatusResultSchema,
   ChatHistoryParams: ChatHistoryParamsSchema,
   ChatHistoryPageParams: ChatHistoryPageParamsSchema,
   ChatSendParams: ChatSendParamsSchema,

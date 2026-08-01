@@ -353,7 +353,10 @@ async function dispatchGatewayMethod<T>(
 
 function createGatewaySubagentRuntime(options?: {
   /** Present only while dispatching one validated durable session-input row. */
-  sessionInputRow?: { runAuthority?: "owner" };
+  sessionInputRow?: {
+    runAuthority?: "owner";
+    modelOverrideAuthorized?: true;
+  };
 }): PluginRuntime["subagent"] {
   const getSessionMessages: PluginRuntime["subagent"]["getSessionMessages"] = async (params) => {
     const payload = await dispatchGatewayMethod<{ messages?: unknown[] }>("sessions.get", {
@@ -491,15 +494,33 @@ function createGatewaySubagentRuntime(options?: {
     },
     async run(params) {
       const scope = getPluginRuntimeGatewayRequestScope();
-      const overrideRequested = Boolean(params.provider || params.model);
-      const hasRequestScopeClient = Boolean(scope?.client);
-      let allowOverride = hasRequestScopeClient && canClientUseModelOverride(scope?.client ?? null);
-      let allowSyntheticModelOverride = false;
-      if (overrideRequested && !allowOverride && !hasRequestScopeClient) {
+      const directOverrideRequested = Boolean(params.provider || params.model);
+      const sessionModelOverrideRequested = Boolean(
+        params.sessionOverrides &&
+        Object.prototype.hasOwnProperty.call(params.sessionOverrides, "model") &&
+        params.sessionOverrides.model !== undefined,
+      );
+      const overrideRequested = directOverrideRequested || sessionModelOverrideRequested;
+      const durableSessionInput = options?.sessionInputRow !== undefined;
+      const hasRequestScopeClient = !durableSessionInput && Boolean(scope?.client);
+      const storedSessionOverrideAllowed =
+        durableSessionInput &&
+        options.sessionInputRow?.modelOverrideAuthorized === true &&
+        sessionModelOverrideRequested &&
+        !directOverrideRequested;
+      let allowOverride =
+        storedSessionOverrideAllowed ||
+        (hasRequestScopeClient && canClientUseModelOverride(scope?.client ?? null));
+      let allowSyntheticModelOverride = storedSessionOverrideAllowed;
+      if (overrideRequested && !allowOverride && !hasRequestScopeClient && !durableSessionInput) {
         const fallbackAuth = authorizeFallbackModelOverride({
           pluginId: scope?.pluginId,
           provider: params.provider,
-          model: params.model,
+          model:
+            params.model ??
+            (typeof params.sessionOverrides?.model === "string"
+              ? params.sessionOverrides.model
+              : undefined),
         });
         if (!fallbackAuth.allowed) {
           throw new Error(fallbackAuth.reason);
@@ -538,6 +559,7 @@ function createGatewaySubagentRuntime(options?: {
           ...(routingScope && { routingScope }),
           ...(allowOverride && params.provider && { provider: params.provider }),
           ...(allowOverride && params.model && { model: params.model }),
+          ...(params.sessionOverrides && { sessionOverrides: params.sessionOverrides }),
           ...(params.extraSystemPrompt && { extraSystemPrompt: params.extraSystemPrompt }),
           ...(params.lane && { lane: params.lane }),
           ...(params.idempotencyKey && { idempotencyKey: params.idempotencyKey }),
@@ -619,14 +641,18 @@ function createGatewaySubagentRuntime(options?: {
 
 /**
  * Gateway-only dispatch for a durable session-input row. Ambient request
- * authority is ignored; only the validated authority stored on that row is
- * delegated to the typed system-entry turn.
+ * authority is ignored; only the narrow run/model authorization stored on
+ * that row is delegated to the agent turn.
  */
 export async function runGatewaySubagentFromSessionInput(
   params: SubagentRunParams,
   runAuthority?: "owner",
+  modelOverrideAuthorized?: true,
 ): Promise<SubagentRunResult> {
-  const sessionInputRow = runAuthority ? { runAuthority } : {};
+  const sessionInputRow = {
+    ...(runAuthority ? { runAuthority } : {}),
+    ...(modelOverrideAuthorized ? { modelOverrideAuthorized: true as const } : {}),
+  };
   return await createGatewaySubagentRuntime({ sessionInputRow }).run(params);
 }
 

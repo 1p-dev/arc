@@ -1,5 +1,16 @@
 import { createReadStream, readFileSync } from "fs";
-import { appendFile, mkdir, readFile, readdir, rm, stat, writeFile } from "fs/promises";
+import {
+  appendFile,
+  lstat,
+  mkdir,
+  readFile,
+  readdir,
+  rename,
+  rm,
+  stat,
+  truncate,
+  writeFile,
+} from "fs/promises";
 import type { IncomingMessage, ServerResponse } from "http";
 import * as path from "path";
 import { createHash, createHmac, randomUUID, timingSafeEqual } from "crypto";
@@ -70,6 +81,8 @@ const SIGNED_URL_WINDOW_SECONDS = 7 * 24 * 60 * 60;
 const SIGNED_URL_MAX_FUTURE_SECONDS = SIGNED_URL_WINDOW_SECONDS * 2 + 300;
 const UPLOAD_TMP_DIR = resolve(resolveManagedEasyTmpDir(), "workspace-uploads");
 const UPLOAD_STALE_MS = 24 * 60 * 60 * 1000;
+const UPLOAD_ID_RE =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const MAX_UPLOAD_FILE_SIZE = 1_000_000_000;
 const MAX_UPLOAD_CHUNK_BYTES = 8 * 1024 * 1024;
 const TEMPORARY_CAPTURE_ITEM_TTL_MS = 24 * 60 * 60 * 1000;
@@ -414,6 +427,13 @@ const UPLOAD_CORS_HEADERS = {
   "Access-Control-Allow-Headers": "Authorization, Content-Type",
 };
 
+type WorkspaceUploadResult = Awaited<ReturnType<typeof writeWorkspaceFileFromLocalPath>>;
+
+interface WorkspaceUploadCompletionReceipt {
+  completedAt: string;
+  result: WorkspaceUploadResult;
+}
+
 interface UploadSessionMeta {
   uploadId: string;
   workspaceId: string;
@@ -427,6 +447,8 @@ interface UploadSessionMeta {
   kind?: "workspace" | "backup-import";
   /** For kind="backup-import": the import session this part belongs to. */
   importId?: string;
+  /** Durable receipt retained after a workspace upload has been committed. */
+  completed?: WorkspaceUploadCompletionReceipt;
 }
 
 function json(
@@ -443,12 +465,26 @@ function json(
   res.end(JSON.stringify(payload));
 }
 
+function isValidUploadId(uploadId: string): boolean {
+  return UPLOAD_ID_RE.test(uploadId);
+}
+
+function uploadSessionPath(uploadId: string, extension: ".json" | ".part"): string {
+  if (!isValidUploadId(uploadId)) throw new Error("invalid_upload_id");
+  const candidate = resolve(UPLOAD_TMP_DIR, `${uploadId}${extension}`);
+  const relative = path.relative(UPLOAD_TMP_DIR, candidate);
+  if (!relative || path.isAbsolute(relative) || relative.startsWith(`..${sep}`)) {
+    throw new Error("invalid_upload_id");
+  }
+  return candidate;
+}
+
 function uploadMetaPath(uploadId: string): string {
-  return resolve(UPLOAD_TMP_DIR, `${uploadId}.json`);
+  return uploadSessionPath(uploadId, ".json");
 }
 
 function uploadDataPath(uploadId: string): string {
-  return resolve(UPLOAD_TMP_DIR, `${uploadId}.part`);
+  return uploadSessionPath(uploadId, ".part");
 }
 
 async function cleanupStaleUploadSessions(): Promise<void> {
@@ -459,15 +495,18 @@ async function cleanupStaleUploadSessions(): Promise<void> {
     entries.map(async (entry) => {
       if (!entry.endsWith(".json")) return;
       const uploadId = entry.slice(0, -5);
-      const meta = await readUploadMeta(uploadId);
-      if (!meta) {
-        await removeUploadSession(uploadId);
-        return;
-      }
-      const updatedAt = new Date(meta.updatedAt).getTime();
-      if (Number.isNaN(updatedAt) || now - updatedAt > UPLOAD_STALE_MS) {
-        await removeUploadSession(uploadId);
-      }
+      if (!isValidUploadId(uploadId)) return;
+      await withUploadSessionLock(uploadId, async () => {
+        const meta = await readUploadMeta(uploadId);
+        if (!meta) {
+          await removeUploadSession(uploadId);
+          return;
+        }
+        const updatedAt = new Date(meta.updatedAt).getTime();
+        if (Number.isNaN(updatedAt) || now - updatedAt > UPLOAD_STALE_MS) {
+          await removeUploadSession(uploadId);
+        }
+      });
     }),
   );
 }
@@ -483,7 +522,15 @@ async function readUploadMeta(uploadId: string): Promise<UploadSessionMeta | nul
 
 async function writeUploadMeta(meta: UploadSessionMeta): Promise<void> {
   await mkdir(UPLOAD_TMP_DIR, { recursive: true });
-  await writeFile(uploadMetaPath(meta.uploadId), JSON.stringify(meta), "utf8");
+  const target = uploadMetaPath(meta.uploadId);
+  const temporary = `${target}.tmp-${process.pid}-${randomUUID()}`;
+  await writeFile(temporary, JSON.stringify(meta), "utf8");
+  try {
+    await rename(temporary, target);
+  } catch (error) {
+    await rm(temporary, { force: true }).catch(() => undefined);
+    throw error;
+  }
 }
 
 async function removeUploadSession(uploadId: string): Promise<void> {
@@ -491,6 +538,75 @@ async function removeUploadSession(uploadId: string): Promise<void> {
     rm(uploadMetaPath(uploadId), { force: true }),
     rm(uploadDataPath(uploadId), { force: true }),
   ]);
+}
+
+const uploadSessionLocks = new Map<string, Promise<void>>();
+
+async function withUploadSessionLock<T>(
+  uploadId: string,
+  operation: () => Promise<T>,
+): Promise<T> {
+  const previous = uploadSessionLocks.get(uploadId) ?? Promise.resolve();
+  let release!: () => void;
+  const current = new Promise<void>((resolveLock) => {
+    release = resolveLock;
+  });
+  uploadSessionLocks.set(uploadId, current);
+  await previous;
+  try {
+    return await operation();
+  } finally {
+    release();
+    if (uploadSessionLocks.get(uploadId) === current) uploadSessionLocks.delete(uploadId);
+  }
+}
+
+async function reconcileUploadData(meta: UploadSessionMeta): Promise<void> {
+  if (meta.kind !== "backup-import" && meta.completed) {
+    await rm(uploadDataPath(meta.uploadId), { force: true });
+    return;
+  }
+  const dataPath = uploadDataPath(meta.uploadId);
+  let dataStat;
+  try {
+    dataStat = await lstat(dataPath);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT" && meta.receivedBytes === 0) {
+      await writeFile(dataPath, Buffer.alloc(0), { flag: "wx" });
+      return;
+    }
+    throw error;
+  }
+  if (!dataStat.isFile() || dataStat.isSymbolicLink()) {
+    throw new Error("upload_data_invalid");
+  }
+  if (dataStat.size < meta.receivedBytes) {
+    throw new Error("upload_data_incomplete");
+  }
+  // The JSON receipt is authoritative. A longer part means the process died
+  // after appending bytes but before acknowledging them, so discard that tail.
+  if (dataStat.size > meta.receivedBytes) {
+    await truncate(dataPath, meta.receivedBytes);
+  }
+}
+
+async function withExistingUploadSession(
+  res: ServerResponse,
+  uploadId: string,
+  operation: (meta: UploadSessionMeta) => Promise<void>,
+): Promise<void> {
+  if (!isValidUploadId(uploadId)) {
+    json(res, 400, { error: "invalid_request", message: "Invalid uploadId" });
+    return;
+  }
+  await withUploadSessionLock(uploadId, async () => {
+    const meta = await readUploadMeta(uploadId);
+    if (!meta) {
+      json(res, 404, { error: "not_found", message: "Upload session not found" });
+      return;
+    }
+    await operation(meta);
+  });
 }
 
 async function readRequestBody(req: IncomingMessage, maxBytes: number): Promise<Buffer> {
@@ -1205,12 +1321,19 @@ async function handleWorkspaceUpload(
         json(res, 400, { error: "invalid_request", message: "Missing uploadId" });
         return;
       }
-      const meta = await readUploadMeta(uploadId);
-      if (!meta) {
-        json(res, 404, { error: "not_found", message: "Upload session not found" });
-        return;
-      }
-      json(res, 200, { uploadId, receivedBytes: meta.receivedBytes, totalBytes: meta.totalBytes });
+      await withExistingUploadSession(res, uploadId, async (meta) => {
+        await reconcileUploadData(meta);
+        const status: Record<string, unknown> = {
+          uploadId,
+          receivedBytes: meta.receivedBytes,
+          totalBytes: meta.totalBytes,
+        };
+        if (meta.kind !== "backup-import") {
+          status.completed = Boolean(meta.completed);
+          if (meta.completed) status.size = meta.completed.result.size;
+        }
+        json(res, 200, status);
+      });
       return;
     }
 
@@ -1225,37 +1348,45 @@ async function handleWorkspaceUpload(
         json(res, 400, { error: "invalid_request", message: "Missing uploadId or invalid offset" });
         return;
       }
+      await withExistingUploadSession(res, uploadId, async (meta) => {
+        if (meta.kind !== "backup-import" && meta.completed) {
+          json(res, 409, {
+            error: "upload_completed",
+            message: "Upload is already complete",
+            receivedBytes: meta.receivedBytes,
+            totalBytes: meta.totalBytes,
+            completed: true,
+            size: meta.completed.result.size,
+          });
+          return;
+        }
+        await reconcileUploadData(meta);
+        if (offset !== meta.receivedBytes) {
+          json(res, 409, {
+            error: "offset_mismatch",
+            message: "Offset mismatch",
+            receivedBytes: meta.receivedBytes,
+            totalBytes: meta.totalBytes,
+          });
+          return;
+        }
 
-      const meta = await readUploadMeta(uploadId);
-      if (!meta) {
-        json(res, 404, { error: "not_found", message: "Upload session not found" });
-        return;
-      }
-      if (offset !== meta.receivedBytes) {
-        json(res, 409, {
-          error: "offset_mismatch",
-          message: "Offset mismatch",
+        const chunk = await readRequestBody(req, MAX_UPLOAD_CHUNK_BYTES);
+        if (meta.receivedBytes + chunk.length > meta.totalBytes) {
+          json(res, 400, { error: "invalid_request", message: "Chunk exceeds declared upload size" });
+          return;
+        }
+
+        await appendFile(uploadDataPath(uploadId), chunk);
+        meta.receivedBytes += chunk.length;
+        meta.updatedAt = new Date().toISOString();
+        await writeUploadMeta(meta);
+        json(res, 200, {
+          uploadId,
           receivedBytes: meta.receivedBytes,
           totalBytes: meta.totalBytes,
+          done: meta.receivedBytes === meta.totalBytes,
         });
-        return;
-      }
-
-      const chunk = await readRequestBody(req, MAX_UPLOAD_CHUNK_BYTES);
-      if (meta.receivedBytes + chunk.length > meta.totalBytes) {
-        json(res, 400, { error: "invalid_request", message: "Chunk exceeds declared upload size" });
-        return;
-      }
-
-      await appendFile(uploadDataPath(uploadId), chunk);
-      meta.receivedBytes += chunk.length;
-      meta.updatedAt = new Date().toISOString();
-      await writeUploadMeta(meta);
-      json(res, 200, {
-        uploadId,
-        receivedBytes: meta.receivedBytes,
-        totalBytes: meta.totalBytes,
-        done: meta.receivedBytes === meta.totalBytes,
       });
       return;
     }
@@ -1272,77 +1403,84 @@ async function handleWorkspaceUpload(
         return;
       }
 
-      const meta = await readUploadMeta(uploadId);
-      if (!meta) {
-        json(res, 404, { error: "not_found", message: "Upload session not found" });
-        return;
-      }
-      if (meta.receivedBytes !== meta.totalBytes) {
-        json(res, 409, {
-          error: "upload_incomplete",
-          message: "Upload is incomplete",
-          receivedBytes: meta.receivedBytes,
-          totalBytes: meta.totalBytes,
-        });
-        return;
-      }
-
-      if (meta.kind === "backup-import") {
-        if (!meta.importId) {
-          await removeUploadSession(uploadId);
-          json(res, 400, {
-            error: "invalid_request",
-            message: "Missing importId on upload session",
+      await withExistingUploadSession(res, uploadId, async (meta) => {
+        if (meta.kind !== "backup-import" && meta.completed) {
+          await rm(uploadDataPath(uploadId), { force: true });
+          json(res, 200, meta.completed.result);
+          return;
+        }
+        await reconcileUploadData(meta);
+        if (meta.receivedBytes !== meta.totalBytes) {
+          json(res, 409, {
+            error: "upload_incomplete",
+            message: "Upload is incomplete",
+            receivedBytes: meta.receivedBytes,
+            totalBytes: meta.totalBytes,
           });
           return;
         }
-        const { importStagingDir, onPartUploaded } = await import("./backup/import.js");
-        const stagingDir = importStagingDir(meta.importId);
-        // Backstop the /start allowlist: re-derive the basename and confirm the
-        // resolved destination stays inside the staging dir before writing.
-        const safeName = basename(meta.path);
-        const destPath = resolve(stagingDir, safeName);
-        const rootPrefix = `${resolve(stagingDir)}${sep}`;
-        if (destPath !== resolve(stagingDir) && !destPath.startsWith(rootPrefix)) {
+
+        if (meta.kind === "backup-import") {
+          if (!meta.importId) {
+            await removeUploadSession(uploadId);
+            json(res, 400, {
+              error: "invalid_request",
+              message: "Missing importId on upload session",
+            });
+            return;
+          }
+          const { importStagingDir, onPartUploaded } = await import("./backup/import.js");
+          const stagingDir = importStagingDir(meta.importId);
+          // Backstop the /start allowlist: re-derive the basename and confirm the
+          // resolved destination stays inside the staging dir before writing.
+          const safeName = basename(meta.path);
+          const destPath = resolve(stagingDir, safeName);
+          const rootPrefix = `${resolve(stagingDir)}${sep}`;
+          if (destPath !== resolve(stagingDir) && !destPath.startsWith(rootPrefix)) {
+            await removeUploadSession(uploadId);
+            json(res, 400, { error: "invalid_request", message: "Invalid backup part path" });
+            return;
+          }
+          const { copyFile } = await import("node:fs/promises");
+          await copyFile(uploadDataPath(uploadId), destPath);
           await removeUploadSession(uploadId);
-          json(res, 400, { error: "invalid_request", message: "Invalid backup part path" });
+          // onPartUploaded counts staged parts idempotently and promotes the
+          // import to "staged" once all parts have arrived; await it so the 200
+          // reflects the final state and a manifest-read failure surfaces.
+          try {
+            await onPartUploaded(meta.importId, destPath, safeName);
+          } catch (err) {
+            json(res, 500, {
+              error: "import_part_failed",
+              message: err instanceof Error ? err.message : String(err),
+            });
+            return;
+          }
+          json(res, 200, { ok: true, importId: meta.importId, filename: safeName });
           return;
         }
-        const { copyFile } = await import("node:fs/promises");
-        await copyFile(uploadDataPath(uploadId), destPath);
-        await removeUploadSession(uploadId);
-        // onPartUploaded counts staged parts idempotently and promotes the
-        // import to "staged" once all parts have arrived; await it so the 200
-        // reflects the final state and a manifest-read failure surfaces.
-        try {
-          await onPartUploaded(meta.importId, destPath, safeName);
-        } catch (err) {
-          json(res, 500, {
-            error: "import_part_failed",
-            message: err instanceof Error ? err.message : String(err),
-          });
+
+        const workspace = await workspaceGet(meta.workspaceId).catch(() => null);
+        if (!workspace?.localPath) {
+          await removeUploadSession(uploadId);
+          json(res, 404, { error: "not_found", message: "Workspace not found" });
           return;
         }
-        json(res, 200, { ok: true, importId: meta.importId, filename: safeName });
-        return;
-      }
 
-      const workspace = await workspaceGet(meta.workspaceId).catch(() => null);
-      if (!workspace?.localPath) {
-        await removeUploadSession(uploadId);
-        json(res, 404, { error: "not_found", message: "Workspace not found" });
-        return;
-      }
-
-      const ref = { provider: "local" as const, uri: workspace.localPath };
-      const result = await writeWorkspaceFileFromLocalPath(
-        ref,
-        meta.path,
-        uploadDataPath(uploadId),
-        meta.overwrite,
-      );
-      await removeUploadSession(uploadId);
-      json(res, 200, result);
+        const ref = { provider: "local" as const, uri: workspace.localPath };
+        const result = await writeWorkspaceFileFromLocalPath(
+          ref,
+          meta.path,
+          uploadDataPath(uploadId),
+          meta.overwrite,
+        );
+        const completedAt = new Date().toISOString();
+        meta.completed = { completedAt, result };
+        meta.updatedAt = completedAt;
+        await writeUploadMeta(meta);
+        await rm(uploadDataPath(uploadId), { force: true });
+        json(res, 200, result);
+      });
       return;
     }
 
@@ -1357,8 +1495,14 @@ async function handleWorkspaceUpload(
         json(res, 400, { error: "invalid_request", message: "Missing uploadId" });
         return;
       }
-      await removeUploadSession(uploadId);
-      json(res, 200, { cancelled: true });
+      if (!isValidUploadId(uploadId)) {
+        json(res, 400, { error: "invalid_request", message: "Invalid uploadId" });
+        return;
+      }
+      await withUploadSessionLock(uploadId, async () => {
+        await removeUploadSession(uploadId);
+        json(res, 200, { cancelled: true });
+      });
       return;
     }
 

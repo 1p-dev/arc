@@ -9,6 +9,7 @@
 
 import { createContext, useContext, useRef } from "react";
 import type { ReactNode } from "react";
+import type { AudioRecordingResult } from "@/hooks/useAudioRecorder";
 
 export interface AudioChunkMeta {
   seq: number;
@@ -17,7 +18,7 @@ export interface AudioChunkMeta {
 
 interface AudioRecordingContextValue {
   /** Send an audio blob as a chat message. Wired by AgentRuntimeProvider. */
-  sendAudio: (blob: Blob) => Promise<void>;
+  sendAudio: (recording: AudioRecordingResult) => Promise<void>;
   /** Append a streaming audio chunk; the final chunk starts one durable agent turn. */
   sendAudioChunk: (blob: Blob, meta: AudioChunkMeta) => Promise<void>;
 }
@@ -29,7 +30,7 @@ export function AudioRecordingProvider({
   onSendAudioChunk,
   children,
 }: {
-  onSendAudio: (blob: Blob) => Promise<void>;
+  onSendAudio: (recording: AudioRecordingResult) => Promise<void>;
   onSendAudioChunk: (blob: Blob, meta: AudioChunkMeta) => Promise<void>;
   children: ReactNode;
 }) {
@@ -40,7 +41,7 @@ export function AudioRecordingProvider({
   sendChunkRef.current = onSendAudioChunk;
 
   const stableValue = useRef<AudioRecordingContextValue>({
-    sendAudio: (blob: Blob) => sendRef.current(blob),
+    sendAudio: (recording: AudioRecordingResult) => sendRef.current(recording),
     sendAudioChunk: (blob: Blob, meta: AudioChunkMeta) => sendChunkRef.current(blob, meta),
   });
 

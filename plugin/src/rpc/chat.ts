@@ -43,8 +43,70 @@ import {
   resolveSessionFile,
 } from "../tools/debug-utils.js";
 
+type ChatSessionOverrides = {
+  model?: string | null;
+  thinkingLevel?: string | null;
+  fastMode?: boolean | null;
+  verboseLevel?: string | null;
+  reasoningLevel?: string | null;
+  responseUsage?: "off" | "tokens" | "full" | "on" | null;
+  elevatedLevel?: string | null;
+};
+
+const CHAT_SESSION_OVERRIDE_KEYS = new Set<keyof ChatSessionOverrides>([
+  "model",
+  "thinkingLevel",
+  "fastMode",
+  "verboseLevel",
+  "reasoningLevel",
+  "responseUsage",
+  "elevatedLevel",
+]);
+
+function parseChatSessionOverrides(
+  raw: unknown,
+): { ok: true; value?: ChatSessionOverrides } | { ok: false; message: string } {
+  if (raw === undefined) return { ok: true };
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    return { ok: false, message: "sessionOverrides must be an object" };
+  }
+  const parsed: ChatSessionOverrides = {};
+  for (const [rawKey, value] of Object.entries(raw)) {
+    const key = rawKey as keyof ChatSessionOverrides;
+    if (!CHAT_SESSION_OVERRIDE_KEYS.has(key)) {
+      return { ok: false, message: `sessionOverrides contains an unsupported field: ${rawKey}` };
+    }
+    if (key === "fastMode") {
+      if (value !== null && typeof value !== "boolean") {
+        return { ok: false, message: "sessionOverrides.fastMode must be a boolean or null" };
+      }
+    } else if (key === "responseUsage") {
+      if (
+        value !== null &&
+        value !== "off" &&
+        value !== "tokens" &&
+        value !== "full" &&
+        value !== "on"
+      ) {
+        return {
+          ok: false,
+          message: "sessionOverrides.responseUsage must be off, tokens, full, on, or null",
+        };
+      }
+    } else if (value !== null && (typeof value !== "string" || value.length === 0)) {
+      return {
+        ok: false,
+        message: `sessionOverrides.${key} must be a non-empty string or null`,
+      };
+    }
+    (parsed as Record<string, unknown>)[key] = value;
+  }
+  return { ok: true, value: parsed };
+}
+
 /**
- * Register every `chat.*` gateway method that mutates a session transcript:
+ * Register chat delivery and transcript mutation gateway methods:
+ *   - chat.deliveryStatus: reconcile one durable delivery identity
  *   - chat.appendMessage — append a user/assistant line (audio refs get
  *     transcribed inline so the transcript stays text-only)
  *   - chat.fork — copy transcript up to a seq cutoff into a new session,
@@ -53,11 +115,37 @@ import {
  *   - chat.rewind — truncate everything after a seq cutoff via
  *     stream-rewrite
  *
- * All three mutating handlers use `streamRewriteTranscript` for bounded peak
+ * The three transcript-rewrite handlers use `streamRewriteTranscript` for bounded peak
  * memory regardless of transcript size, plus temp-file + atomic rename so
  * mid-write crashes leave the original intact.
  */
 export function registerChatRpcs(api: OpenClawPluginApi): void {
+  api.registerGatewayMethod("chat.deliveryStatus", async ({ params, respond }: any) => {
+    const p = (params ?? {}) as { sessionKey?: unknown; idempotencyKey?: unknown };
+    const sessionKey = typeof p.sessionKey === "string" ? p.sessionKey.trim() : "";
+    const idempotencyKey =
+      typeof p.idempotencyKey === "string" ? p.idempotencyKey.trim() : "";
+    if (!sessionKey || !idempotencyKey) {
+      respond(false, {
+        error: "invalid_params",
+        message: "sessionKey and idempotencyKey are required",
+      });
+      return;
+    }
+    try {
+      const result = await api.runtime.sessionInput.deliveryStatus({
+        sessionKey,
+        idempotencyKey,
+      });
+      respond(true, result);
+    } catch (error) {
+      respond(false, {
+        error: "delivery_status_failed",
+        message: error instanceof Error ? error.message : "Could not check message delivery",
+      });
+    }
+  });
+
   api.registerGatewayMethod("chat.appendMessage", async ({ params, respond }: any) => {
     const p = (params ?? {}) as {
       sessionKey?: string;
@@ -66,6 +154,7 @@ export function registerChatRpcs(api: OpenClawPluginApi): void {
       displayText?: string;
       idempotencyKey?: string;
       startTurn?: boolean;
+      sessionOverrides?: unknown;
     };
     const sessionKey = typeof p.sessionKey === "string" ? p.sessionKey.trim() : "";
     const message = typeof p.message === "string" ? p.message : "";
@@ -84,6 +173,7 @@ export function registerChatRpcs(api: OpenClawPluginApi): void {
         ? p.idempotencyKey.trim()
         : undefined;
     const startTurn = p.startTurn === true;
+    const parsedSessionOverrides = parseChatSessionOverrides(p.sessionOverrides);
 
     if (!sessionKey || !message.trim() || !role) {
       respond(false, {
@@ -96,6 +186,20 @@ export function registerChatRpcs(api: OpenClawPluginApi): void {
       respond(false, {
         error: "invalid_params",
         message: "startTurn requires a user message and a stable idempotencyKey",
+      });
+      return;
+    }
+    if (!parsedSessionOverrides.ok) {
+      respond(false, {
+        error: "invalid_params",
+        message: parsedSessionOverrides.message,
+      });
+      return;
+    }
+    if (p.sessionOverrides !== undefined && !startTurn) {
+      respond(false, {
+        error: "invalid_params",
+        message: "sessionOverrides can only be used when startTurn is true",
       });
       return;
     }
@@ -143,11 +247,15 @@ export function registerChatRpcs(api: OpenClawPluginApi): void {
         const receipt = await api.runtime.sessionInput.deliver({
           sessionKey,
           idempotencyKey: idempotencyKey!,
-          input: { kind: "user", text: finalMessage },
+          input: {
+            kind: "user",
+            text: finalMessage,
+            ...(parsedSessionOverrides.value
+              ? { sessionOverrides: parsedSessionOverrides.value }
+              : {}),
+          },
+          steerMode: "defer",
         });
-        if (receipt.status === "dropped") {
-          throw new Error("The voice message could not be queued for the agent");
-        }
         respond(true, {
           ok: true,
           deliveryId: receipt.deliveryId,

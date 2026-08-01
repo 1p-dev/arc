@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   appendTranscriptMessage: vi.fn(),
+  deliveryStatus: vi.fn(),
   deliverSessionInput: vi.fn(),
   ensureAppendableSession: vi.fn(),
   sessionStoreUpsert: vi.fn(async () => undefined),
@@ -103,6 +104,7 @@ beforeEach(() => {
   });
   mocks.sessionStoreUpsert.mockClear();
   mocks.appendTranscriptMessage.mockReset();
+  mocks.deliveryStatus.mockReset();
   mocks.deliverSessionInput.mockReset();
   mocks.ensureAppendableSession.mockReset();
   mocks.writeRangesFromSource.mockClear();
@@ -137,10 +139,88 @@ function appendHandler(): (request: any) => Promise<void> {
     },
     config: {},
     logger: { warn: vi.fn() },
-    runtime: { sessionInput: { deliver: mocks.deliverSessionInput } },
+    runtime: {
+      sessionInput: {
+        deliveryStatus: mocks.deliveryStatus,
+        deliver: mocks.deliverSessionInput,
+      },
+    },
   } as any);
   return methods.get("chat.appendMessage")!;
 }
+
+function deliveryStatusHandler(): (request: any) => Promise<void> {
+  const methods = new Map<string, (request: any) => Promise<void>>();
+  registerChatRpcs({
+    registerGatewayMethod(name: string, handler: (request: any) => Promise<void>) {
+      methods.set(name, handler);
+    },
+    config: {},
+    logger: { warn: vi.fn() },
+    runtime: {
+      sessionInput: {
+        deliveryStatus: mocks.deliveryStatus,
+        deliver: mocks.deliverSessionInput,
+      },
+    },
+  } as any);
+  return methods.get("chat.deliveryStatus")!;
+}
+
+describe("chat.deliveryStatus reconciliation", () => {
+  it("queries the durable delivery by its exact chat and caller identity", async () => {
+    mocks.deliveryStatus.mockResolvedValue({
+      status: "queued",
+      deliveryId: "voice-delivery-id",
+      attempts: 1,
+      lastError: "gateway restarted",
+    });
+
+    let response: { ok: boolean; payload: any } | undefined;
+    await deliveryStatusHandler()({
+      params: {
+        sessionKey: " agent:main:aa:voice-chat ",
+        idempotencyKey: " audio-chunk:final ",
+      },
+      respond: (ok: boolean, payload: any) => {
+        response = { ok, payload };
+      },
+    });
+
+    expect(mocks.deliveryStatus).toHaveBeenCalledWith({
+      sessionKey: "agent:main:aa:voice-chat",
+      idempotencyKey: "audio-chunk:final",
+    });
+    expect(response).toEqual({
+      ok: true,
+      payload: {
+        status: "queued",
+        deliveryId: "voice-delivery-id",
+        attempts: 1,
+        lastError: "gateway restarted",
+      },
+    });
+  });
+
+  it("rejects an unscoped status query before calling the runtime", async () => {
+    let response: { ok: boolean; payload: any } | undefined;
+    await deliveryStatusHandler()({
+      params: { sessionKey: "agent:main:aa:voice-chat" },
+      respond: (ok: boolean, payload: any) => {
+        response = { ok, payload };
+      },
+    });
+
+    expect(mocks.deliveryStatus).not.toHaveBeenCalled();
+    expect(response).toEqual({
+      ok: false,
+      payload: {
+        error: "invalid_params",
+        message: "sessionKey and idempotencyKey are required",
+      },
+    });
+  });
+});
 
 describe("chat.appendMessage persistence failure", () => {
   it("fails instead of acknowledging an append that was not persisted", async () => {
@@ -198,6 +278,11 @@ describe("chat.appendMessage persistence failure", () => {
         role: "user",
         idempotencyKey: "audio-chunk:final",
         startTurn: true,
+        sessionOverrides: {
+          model: "openai/gpt-5.2",
+          thinkingLevel: "high",
+          fastMode: true,
+        },
       },
       respond: (ok: boolean, payload: any) => {
         response = { ok, payload };
@@ -207,7 +292,16 @@ describe("chat.appendMessage persistence failure", () => {
     expect(mocks.deliverSessionInput).toHaveBeenCalledWith({
       sessionKey: "agent:main:aa:voice-chat",
       idempotencyKey: "audio-chunk:final",
-      input: { kind: "user", text: "Final voice transcript" },
+      input: {
+        kind: "user",
+        text: "Final voice transcript",
+        sessionOverrides: {
+          model: "openai/gpt-5.2",
+          thinkingLevel: "high",
+          fastMode: true,
+        },
+      },
+      steerMode: "defer",
     });
     expect(mocks.appendTranscriptMessage).not.toHaveBeenCalled();
     expect(response).toEqual({
@@ -220,6 +314,73 @@ describe("chat.appendMessage persistence failure", () => {
         createdSession: true,
       },
     });
+  });
+
+  it("acknowledges a dropped durable receipt so the client can reconcile it", async () => {
+    mocks.ensureAppendableSession.mockResolvedValue({
+      agentId: "main",
+      sessionId: "existing-session",
+      filePath: join(directory, "existing.jsonl"),
+      created: false,
+      easySessionVersion: 1,
+    });
+    mocks.deliverSessionInput.mockResolvedValue({
+      deliveryId: "dropped-delivery-id",
+      status: "dropped",
+    });
+
+    let response: { ok: boolean; payload: any } | undefined;
+    await appendHandler()({
+      params: {
+        sessionKey: "agent:main:aa:voice-chat",
+        message: "Recovered voice transcript",
+        role: "user",
+        idempotencyKey: "audio-chunk:recovered",
+        startTurn: true,
+      },
+      respond: (ok: boolean, payload: any) => {
+        response = { ok, payload };
+      },
+    });
+
+    expect(mocks.appendTranscriptMessage).not.toHaveBeenCalled();
+    expect(response).toEqual({
+      ok: true,
+      payload: {
+        ok: true,
+        deliveryId: "dropped-delivery-id",
+        deliveryStatus: "dropped",
+        sessionId: "existing-session",
+        createdSession: false,
+      },
+    });
+  });
+
+  it("rejects unsupported session overrides before creating or queueing a turn", async () => {
+    let response: { ok: boolean; payload: any } | undefined;
+    await appendHandler()({
+      params: {
+        sessionKey: "agent:main:aa:voice-chat",
+        message: "Final voice transcript",
+        role: "user",
+        idempotencyKey: "audio-chunk:invalid-overrides",
+        startTurn: true,
+        sessionOverrides: { model: "openai/gpt-5.2", systemPrompt: "unsafe" },
+      },
+      respond: (ok: boolean, payload: any) => {
+        response = { ok, payload };
+      },
+    });
+
+    expect(response).toEqual({
+      ok: false,
+      payload: {
+        error: "invalid_params",
+        message: "sessionOverrides contains an unsupported field: systemPrompt",
+      },
+    });
+    expect(mocks.ensureAppendableSession).not.toHaveBeenCalled();
+    expect(mocks.deliverSessionInput).not.toHaveBeenCalled();
   });
 });
 

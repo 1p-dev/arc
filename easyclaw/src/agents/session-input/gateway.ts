@@ -23,6 +23,7 @@ import {
   toInputSystemEntry,
   type DeliverSessionInputParams,
   type QueuedSessionInput,
+  type SessionInputDeliveryStatusParams,
   type SessionInputRunAuthority,
 } from "./types.js";
 
@@ -34,6 +35,7 @@ type RunSessionInputTurn = PluginRuntime["subagent"]["run"];
 type RunSessionInputTurnFromStoredAuthority = (
   params: Parameters<RunSessionInputTurn>[0],
   runAuthority?: SessionInputRunAuthority,
+  modelOverrideAuthorized?: true,
 ) => ReturnType<RunSessionInputTurn>;
 
 type Logger = {
@@ -229,6 +231,9 @@ export function createGatewaySessionInputDeliveryService(params: {
           ...(input.kind === "user" && input.inputProvenance
             ? { inputProvenance: input.inputProvenance }
             : {}),
+          ...(input.kind === "user" && input.sessionOverrides
+            ? { sessionOverrides: input.sessionOverrides }
+            : {}),
           ...(input.kind === "user" && input.teamChat ? { teamChat: input.teamChat } : {}),
           ...(input.kind === "system"
             ? {
@@ -240,7 +245,11 @@ export function createGatewaySessionInputDeliveryService(params: {
             : {}),
           ...(engramAdmission ? { engramAdmission } : {}),
         };
-        const startedPromise = params.runFromStoredAuthority(runParams, item.payload.runAuthority);
+        const startedPromise = params.runFromStoredAuthority(
+          runParams,
+          item.payload.runAuthority,
+          item.payload.modelOverrideAuthorized,
+        );
         const started = await abortable(startedPromise, signal);
         if (
           engramAdmission &&
@@ -266,10 +275,7 @@ export function createGatewaySessionInputDeliveryService(params: {
             if (result.waitExpired !== true) {
               throw new Error(result.error || "queued session input turn timed out");
             }
-            await abortable(
-              new Promise<void>((resolve) => setImmediate(resolve)),
-              signal,
-            );
+            await abortable(new Promise<void>((resolve) => setImmediate(resolve)), signal);
             continue;
           }
           if (result.status === "error") {
@@ -307,6 +313,13 @@ export function createGatewaySessionInputDeliveryService(params: {
         releaseEngramAdmission(deliveryId);
       }
     },
+    deliveryStatus(statusParams: SessionInputDeliveryStatusParams) {
+      const loaded = loadSessionEntry(statusParams.sessionKey);
+      return service.deliveryStatus({
+        ...statusParams,
+        sessionKey: loaded.canonicalKey,
+      });
+    },
     deliver(delivery: DeliverSessionInputParams) {
       return deliver(delivery);
     },
@@ -316,9 +329,16 @@ export function createGatewaySessionInputDeliveryService(params: {
     ) {
       return deliver(delivery, runAuthority);
     },
+    deliverWithModelOverrideAuthorization(delivery: DeliverSessionInputParams) {
+      return deliver(delivery, undefined, true);
+    },
   };
 
-  function deliver(delivery: DeliverSessionInputParams, runAuthority?: SessionInputRunAuthority) {
+  function deliver(
+    delivery: DeliverSessionInputParams,
+    runAuthority?: SessionInputRunAuthority,
+    modelOverrideAuthorized?: true,
+  ) {
     const loaded = loadSessionEntry(delivery.sessionKey);
     if (!loaded.entry?.sessionId) {
       throw new SessionInputTargetNotFoundError();
@@ -348,9 +368,11 @@ export function createGatewaySessionInputDeliveryService(params: {
     try {
       // Aliases of one chat must share one FIFO rather than advancing as
       // apparently separate queues.
-      const result = runAuthority
-        ? service.deliverWithRunAuthority(canonicalDelivery, runAuthority)
-        : service.deliver(canonicalDelivery);
+      const result = modelOverrideAuthorized
+        ? service.deliverWithModelOverrideAuthorization(canonicalDelivery)
+        : runAuthority
+          ? service.deliverWithRunAuthority(canonicalDelivery, runAuthority)
+          : service.deliver(canonicalDelivery);
       if (admission && result.status === "queued") {
         engramAdmissions.set(result.deliveryId, admission);
       } else if (admission) {

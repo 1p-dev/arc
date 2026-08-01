@@ -1,3 +1,4 @@
+import type { SessionOverrides } from "../../gateway/protocol/schema/agent.js";
 import type { InputProvenance } from "../../sessions/input-provenance.js";
 import type {
   InputSystemEntry,
@@ -6,6 +7,8 @@ import type {
 } from "../../sessions/system-entry.js";
 import type { TeamChatRunContext } from "../../sessions/team-chat.js";
 import type { GatewayMessageChannel } from "../../utils/message-channel.js";
+
+export type { SessionOverrides };
 
 export type SessionInputOrigin = {
   provider?: string;
@@ -17,6 +20,8 @@ export type SessionInputOrigin = {
 export type SessionUserInput = {
   kind: "user";
   text: string;
+  /** Session settings applied atomically before this queued turn starts. */
+  sessionOverrides?: SessionOverrides;
   inputProvenance?: InputProvenance;
   teamChat?: TeamChatRunContext;
 };
@@ -80,6 +85,31 @@ export type DeliverSessionInputResult = {
   status: SessionInputReceiptStatus;
 };
 
+export type SessionInputDeliveryStatusParams = {
+  sessionKey: string;
+  idempotencyKey: string;
+};
+
+export type SessionInputDeliveryState =
+  | "queued"
+  | "processing"
+  | "processed"
+  | "dropped"
+  | "missing";
+
+export type SessionInputDeliveryStatusResult =
+  | {
+      status: Extract<SessionInputDeliveryState, "queued" | "processing">;
+      deliveryId: string;
+      attempts: number;
+      lastError?: string;
+    }
+  | {
+      status: Extract<SessionInputDeliveryState, "processed" | "dropped">;
+      deliveryId: string;
+    }
+  | { status: Extract<SessionInputDeliveryState, "missing"> };
+
 /** Permanent delivery failure: the target no longer has a session record. */
 export class SessionInputTargetNotFoundError extends Error {
   constructor(message = "target chat does not exist") {
@@ -99,7 +129,42 @@ export type StoredSessionInputPayload = {
   consumeOnClaim?: true;
   /** Gateway-stamped authority for a trusted deferred run. Never caller supplied. */
   runAuthority?: SessionInputRunAuthority;
+  /** Gateway-stamped proof that this row's session model override was authorised. */
+  modelOverrideAuthorized?: true;
 };
+
+export function requestsSessionModelOverride(input: unknown): boolean {
+  if (!input || typeof input !== "object" || Array.isArray(input)) return false;
+  const user = input as { kind?: unknown; sessionOverrides?: unknown };
+  if (
+    user.kind !== "user" ||
+    !user.sessionOverrides ||
+    typeof user.sessionOverrides !== "object" ||
+    Array.isArray(user.sessionOverrides)
+  ) {
+    return false;
+  }
+  return (
+    Object.prototype.hasOwnProperty.call(user.sessionOverrides, "model") &&
+    (user.sessionOverrides as { model?: unknown }).model !== undefined
+  );
+}
+
+/** Exact durable shape that may restore a previously authorised model override. */
+export function hasTrustedModelOverrideAuthorization(payload: {
+  input?: unknown;
+  runDispatchId?: unknown;
+  steerMode?: unknown;
+  modelOverrideAuthorized?: unknown;
+}): boolean {
+  return (
+    payload.modelOverrideAuthorized === true &&
+    typeof payload.runDispatchId === "string" &&
+    payload.runDispatchId.trim().length > 0 &&
+    payload.steerMode === "defer" &&
+    requestsSessionModelOverride(payload.input)
+  );
+}
 
 /** Exact durable shape that may restore an owner-authorised queued turn. */
 export function hasTrustedOwnerRunAuthority(payload: {

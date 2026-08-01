@@ -135,6 +135,11 @@ function createUnavailableSubagentRuntime(): PluginRuntime["subagent"] {
 
 function createUnavailableSessionInputRuntime(): PluginRuntime["sessionInput"] {
   return {
+    deliveryStatus: async () => {
+      throw new Error(
+        "Plugin runtime session input is only available while the gateway is running.",
+      );
+    },
     deliver: async () => {
       throw new Error(
         "Plugin runtime session input is only available while the gateway is running.",

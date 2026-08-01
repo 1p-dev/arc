@@ -28,6 +28,7 @@ describe("method scope resolution", () => {
     ["sessions.messages.open", ["operator.read"]],
     ["sessions.messages.subscribe", ["operator.read"]],
     ["sessions.messages.unsubscribe", ["operator.read"]],
+    ["chat.deliveryStatus", ["operator.read"]],
     ["session_index.titles", ["operator.read"]],
     ["system.resources.status", ["operator.read"]],
     ["system.resources.history", ["operator.read"]],

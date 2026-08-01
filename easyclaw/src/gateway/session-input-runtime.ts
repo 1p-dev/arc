@@ -1,13 +1,19 @@
-import type {
-  DeliverSessionInputParams,
-  DeliverSessionInputResult,
-  SessionInputRunAuthority,
+import {
+  requestsSessionModelOverride,
+  type DeliverSessionInputParams,
+  type DeliverSessionInputResult,
+  type SessionInputDeliveryStatusParams,
+  type SessionInputDeliveryStatusResult,
+  type SessionInputRunAuthority,
 } from "../agents/session-input/types.js";
 import { getPluginRuntimeGatewayRequestScope } from "../plugins/runtime/gateway-request-scope.js";
 import type { PluginRuntime } from "../plugins/runtime/types.js";
 import { ADMIN_SCOPE } from "./method-scopes.js";
 
 type GatewaySessionInputDeliveryTarget = {
+  deliveryStatus(
+    params: SessionInputDeliveryStatusParams,
+  ): SessionInputDeliveryStatusResult | Promise<SessionInputDeliveryStatusResult>;
   deliver(
     params: DeliverSessionInputParams,
   ): DeliverSessionInputResult | Promise<DeliverSessionInputResult>;
@@ -15,7 +21,16 @@ type GatewaySessionInputDeliveryTarget = {
     params: DeliverSessionInputParams,
     runAuthority: SessionInputRunAuthority,
   ): DeliverSessionInputResult | Promise<DeliverSessionInputResult>;
+  deliverWithModelOverrideAuthorization(
+    params: DeliverSessionInputParams,
+  ): DeliverSessionInputResult | Promise<DeliverSessionInputResult>;
 };
+
+function canCurrentRequestOverrideModel(): boolean {
+  const client = getPluginRuntimeGatewayRequestScope()?.client;
+  const scopes = Array.isArray(client?.connect?.scopes) ? client.connect.scopes : [];
+  return scopes.includes(ADMIN_SCOPE) || client?.internal?.allowModelOverride === true;
+}
 
 function resolveGatewayBoundRunAuthority(
   params: DeliverSessionInputParams,
@@ -39,11 +54,21 @@ export function createGatewayBoundSessionInputRuntime(
   target: GatewaySessionInputDeliveryTarget,
 ): PluginRuntime["sessionInput"] {
   return {
+    async deliveryStatus(params) {
+      return await target.deliveryStatus(params);
+    },
     async deliver(params) {
       const runAuthority = resolveGatewayBoundRunAuthority(params);
-      return runAuthority
-        ? await target.deliverWithRunAuthority(params, runAuthority)
-        : await target.deliver(params);
+      if (runAuthority) {
+        return await target.deliverWithRunAuthority(params, runAuthority);
+      }
+      if (requestsSessionModelOverride(params.input)) {
+        if (!canCurrentRequestOverrideModel()) {
+          throw new Error("provider/model overrides are not authorized for this caller.");
+        }
+        return await target.deliverWithModelOverrideAuthorization(params);
+      }
+      return await target.deliver(params);
     },
   };
 }

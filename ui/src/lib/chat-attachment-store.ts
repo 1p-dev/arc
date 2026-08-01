@@ -25,6 +25,16 @@ interface UploadProgressInfo {
   total: number;
 }
 
+export interface ChatAttachmentUploadCheckpoint {
+  uploadId: string;
+  workspaceId: string;
+  path: string;
+  receivedBytes: number;
+  totalBytes: number;
+  completed?: boolean;
+  size?: number;
+}
+
 interface UploadSessionStartResult {
   uploadId: string;
   receivedBytes: number;
@@ -37,6 +47,8 @@ interface UploadSessionStatusResult {
   uploadId: string;
   receivedBytes: number;
   totalBytes: number;
+  completed?: boolean;
+  size?: number;
   /** Error message returned by the upload endpoint on failure. */
   message?: string;
 }
@@ -142,6 +154,10 @@ export async function uploadChatAttachment(
     now?: Date;
     onProgress?: (info: UploadProgressInfo) => void;
     signal?: AbortSignal;
+    checkpoint?: ChatAttachmentUploadCheckpoint;
+    onCheckpoint?: (checkpoint: ChatAttachmentUploadCheckpoint) => void | Promise<void>;
+    /** Keep the server-side upload session so a durable local job can resume it. */
+    preserveSessionOnAbort?: boolean;
   },
 ): Promise<ChatAttachmentRef> {
   const workspaceId = await resolveAgentWorkspaceId(gateway, agentId);
@@ -153,8 +169,16 @@ export async function uploadChatAttachment(
     throw new Error(`Attachment exceeds the ${formatBytes(MAX_CHAT_ATTACHMENT_BYTES)} upload limit.`);
   }
 
+  const checkpoint =
+    attachment.checkpoint?.workspaceId === workspaceId &&
+    attachment.checkpoint.totalBytes === fileSize
+      ? attachment.checkpoint
+      : undefined;
+
   for (let attempt = 0; attempt < 100; attempt += 1) {
-    const path = buildRelativePath(attachment.fileName, attempt, now);
+    const path = attempt === 0 && checkpoint
+      ? checkpoint.path
+      : buildRelativePath(attachment.fileName, checkpoint ? attempt - 1 : attempt, now);
     try {
       const payload = await uploadWorkspaceFileHttp(gateway, {
         workspaceId,
@@ -163,6 +187,9 @@ export async function uploadChatAttachment(
         overwrite: false,
         onProgress: attachment.onProgress,
         signal: attachment.signal,
+        checkpoint: attempt === 0 ? checkpoint : undefined,
+        onCheckpoint: attachment.onCheckpoint,
+        preserveSessionOnAbort: attachment.preserveSessionOnAbort,
       });
       const storedName = sanitiseFileName(path.split("/").pop() ?? attachment.fileName);
       return {
@@ -230,6 +257,9 @@ async function uploadWorkspaceFileHttp(
     overwrite: boolean;
     onProgress?: (info: UploadProgressInfo) => void;
     signal?: AbortSignal;
+    checkpoint?: ChatAttachmentUploadCheckpoint;
+    onCheckpoint?: (checkpoint: ChatAttachmentUploadCheckpoint) => void | Promise<void>;
+    preserveSessionOnAbort?: boolean;
   },
 ): Promise<{ size?: number }> {
   await waitForGatewayConnection(gateway, input.signal);
@@ -239,28 +269,67 @@ async function uploadWorkspaceFileHttp(
     throw new Error("Gateway not connected — cannot upload attachments.");
   }
 
-  const startUrl = new URL("/__jobs__/workspace-upload/start", base);
-  const startRes = await fetch(startUrl.toString(), {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${token}`,
-      "Content-Type": "application/json",
-    },
-    signal: input.signal,
-    body: JSON.stringify({
+  let uploadId = input.checkpoint?.uploadId;
+  let acknowledgedBytes = 0;
+  if (uploadId) {
+    const status = await getUploadStatus(base, token, uploadId, input.signal);
+    if (
+      status &&
+      status.totalBytes === input.file.size &&
+      status.receivedBytes >= 0 &&
+      status.receivedBytes <= input.file.size
+    ) {
+      acknowledgedBytes = status.receivedBytes;
+      await input.onCheckpoint?.({
+        uploadId,
+        workspaceId: input.workspaceId,
+        path: input.path,
+        receivedBytes: acknowledgedBytes,
+        totalBytes: input.file.size,
+        completed: status.completed,
+        size: status.size,
+      });
+      input.onProgress?.({ loaded: acknowledgedBytes, total: input.file.size });
+      if (status.completed) {
+        return { size: status.size ?? input.file.size };
+      }
+    } else {
+      uploadId = undefined;
+    }
+  }
+
+  if (!uploadId) {
+    const startUrl = new URL("/__jobs__/workspace-upload/start", base);
+    const startRes = await fetch(startUrl.toString(), {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "application/json",
+      },
+      signal: input.signal,
+      body: JSON.stringify({
+        workspaceId: input.workspaceId,
+        path: input.path,
+        totalBytes: input.file.size,
+        overwrite: input.overwrite,
+      }),
+    });
+    const startPayload = await parseUploadJson<UploadSessionStartResult>(startRes);
+    if (!startRes.ok || !startPayload?.uploadId) {
+      throw new Error(startPayload?.message ?? "Failed to start upload");
+    }
+    uploadId = startPayload.uploadId;
+    acknowledgedBytes = startPayload.receivedBytes;
+    await input.onCheckpoint?.({
+      uploadId,
       workspaceId: input.workspaceId,
       path: input.path,
+      receivedBytes: acknowledgedBytes,
       totalBytes: input.file.size,
-      overwrite: input.overwrite,
-    }),
-  });
-  const startPayload = await parseUploadJson<UploadSessionStartResult>(startRes);
-  if (!startRes.ok || !startPayload?.uploadId) {
-    throw new Error(startPayload?.message ?? "Failed to start upload");
+    });
   }
 
   const chunkSize = 8 * 1024 * 1024;
-  let acknowledgedBytes = 0;
   let retryCount = 0;
   try {
     while (acknowledgedBytes < input.file.size) {
@@ -270,7 +339,7 @@ async function uploadWorkspaceFileHttp(
 
       try {
         const chunkPayload = await putUploadChunk(base, token, {
-          uploadId: startPayload.uploadId,
+          uploadId,
           offset: acknowledgedBytes,
           chunk,
           totalBytes: input.file.size,
@@ -280,10 +349,17 @@ async function uploadWorkspaceFileHttp(
         });
         acknowledgedBytes = chunkPayload.receivedBytes;
         retryCount = 0;
+        await input.onCheckpoint?.({
+          uploadId,
+          workspaceId: input.workspaceId,
+          path: input.path,
+          receivedBytes: acknowledgedBytes,
+          totalBytes: input.file.size,
+        });
         input.onProgress?.({ loaded: acknowledgedBytes, total: input.file.size });
       } catch (error) {
         if (error instanceof Error && error.name === "AbortError") throw error;
-        const status = await getUploadStatus(base, token, startPayload.uploadId, input.signal);
+        const status = await getUploadStatus(base, token, uploadId, input.signal);
         if (!status) throw error;
         if (status.receivedBytes < acknowledgedBytes) throw error;
         if (status.receivedBytes === acknowledgedBytes) {
@@ -293,6 +369,18 @@ async function uploadWorkspaceFileHttp(
           retryCount = 0;
         }
         acknowledgedBytes = status.receivedBytes;
+        await input.onCheckpoint?.({
+          uploadId,
+          workspaceId: input.workspaceId,
+          path: input.path,
+          receivedBytes: acknowledgedBytes,
+          totalBytes: input.file.size,
+          completed: status.completed,
+          size: status.size,
+        });
+        if (status.completed) {
+          return { size: status.size ?? input.file.size };
+        }
         input.onProgress?.({ loaded: acknowledgedBytes, total: input.file.size });
       }
     }
@@ -305,17 +393,30 @@ async function uploadWorkspaceFileHttp(
         "Content-Type": "application/json",
       },
       signal: input.signal,
-      body: JSON.stringify({ uploadId: startPayload.uploadId }),
+      body: JSON.stringify({ uploadId }),
     });
     const completePayload = await parseUploadJson<{ size?: number; message?: string }>(completeRes);
     if (!completeRes.ok) {
       throw new Error(completePayload?.message ?? "Failed to complete upload");
     }
+    await input.onCheckpoint?.({
+      uploadId,
+      workspaceId: input.workspaceId,
+      path: input.path,
+      receivedBytes: input.file.size,
+      totalBytes: input.file.size,
+      completed: true,
+      size: completePayload?.size ?? input.file.size,
+    });
     input.onProgress?.({ loaded: input.file.size, total: input.file.size });
     return completePayload ?? {};
   } catch (error) {
-    if (error instanceof Error && error.name === "AbortError") {
-      await cancelUploadSession(base, token, startPayload.uploadId);
+    if (
+      error instanceof Error &&
+      error.name === "AbortError" &&
+      !input.preserveSessionOnAbort
+    ) {
+      await cancelUploadSession(base, token, uploadId);
     }
     throw error;
   }

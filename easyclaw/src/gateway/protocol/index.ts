@@ -8,6 +8,8 @@ import {
   type AgentIdentityResult,
   AgentIdentityResultSchema,
   AgentParamsSchema,
+  type SessionOverrides,
+  SessionOverridesSchema,
   type AgentSummary,
   AgentSummarySchema,
   type AgentsFileEntry,
@@ -63,6 +65,10 @@ import {
   type ChatAbortParams,
   ChatAbortParamsSchema,
   ChatActivityParamsSchema,
+  type ChatDeliveryStatusParams,
+  ChatDeliveryStatusParamsSchema,
+  type ChatDeliveryStatusResult,
+  ChatDeliveryStatusResultSchema,
   type ChatEvent,
   ChatEventSchema,
   ChatHistoryParamsSchema,
@@ -337,6 +343,7 @@ export const validateEventFrame = ajv.compile<EventFrame>(EventFrameSchema);
 export const validateSendParams = ajv.compile(SendParamsSchema);
 export const validatePollParams = ajv.compile<PollParams>(PollParamsSchema);
 export const validateAgentParams = ajv.compile(AgentParamsSchema);
+export const validateSessionOverrides = ajv.compile<SessionOverrides>(SessionOverridesSchema);
 export const validateAgentIdentityParams =
   ajv.compile<AgentIdentityParams>(AgentIdentityParamsSchema);
 export const validateAgentWaitParams = ajv.compile<AgentWaitParams>(AgentWaitParamsSchema);
@@ -571,6 +578,12 @@ export const validateExecApprovalsNodeSetParams = ajv.compile<ExecApprovalsNodeS
 );
 export const validateLogsTailParams = ajv.compile<LogsTailParams>(LogsTailParamsSchema);
 export const validateChatActivityParams = ajv.compile(ChatActivityParamsSchema);
+export const validateChatDeliveryStatusParams = ajv.compile<ChatDeliveryStatusParams>(
+  ChatDeliveryStatusParamsSchema,
+);
+export const validateChatDeliveryStatusResult = ajv.compile<ChatDeliveryStatusResult>(
+  ChatDeliveryStatusResultSchema,
+);
 export const validateChatHistoryParams = ajv.compile(ChatHistoryParamsSchema);
 export const validateChatHistoryPageParams = ajv.compile(ChatHistoryPageParamsSchema);
 export const validateChatSendParams = ajv.compile(ChatSendParamsSchema);
@@ -634,6 +647,7 @@ export {
   SendParamsSchema,
   PollParamsSchema,
   AgentParamsSchema,
+  SessionOverridesSchema,
   AgentIdentityParamsSchema,
   AgentIdentityResultSchema,
   WakeParamsSchema,
@@ -726,6 +740,8 @@ export {
   LogsTailParamsSchema,
   LogsTailResultSchema,
   ChatActivityParamsSchema,
+  ChatDeliveryStatusParamsSchema,
+  ChatDeliveryStatusResultSchema,
   ChatHistoryParamsSchema,
   ChatHistoryPageParamsSchema,
   ChatSendParamsSchema,
@@ -754,6 +770,8 @@ export type {
   AgentIdentityParams,
   AgentIdentityResult,
   AgentWaitParams,
+  ChatDeliveryStatusParams,
+  ChatDeliveryStatusResult,
   ChatEvent,
   TickEvent,
   ShutdownEvent,

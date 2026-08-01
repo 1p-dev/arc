@@ -670,7 +670,16 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, started, on
   // the sidebar-hidden embed and squeezed side chats always use.)
   const flat = sidebarHidden || squeezed || isMobile;
   const composerRef = useRef<HTMLFormElement>(null);
-  const [recorderState, recorderControls] = useAudioRecorder();
+  const {
+    queuedCount,
+    sessionKey: composerSessionKey,
+    draftId: composerDraftId,
+    agentName: composerAgentName,
+  } = useChatComposer();
+  const [recorderState, recorderControls] = useAudioRecorder({
+    ownerId: composerDraftId,
+    sessionKey: composerSessionKey,
+  });
   const recorderOpen = recorderState.phase !== "idle";
   const setDraftSurfaceRef = useCallback((node: HTMLDivElement | null) => {
     node?.toggleAttribute("inert", recorderOpen);
@@ -688,12 +697,6 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, started, on
   // Lifted so both the ContextUsageIndicator gauge AND the model picker's
   // "Compaction Needed" row can open the same compact-now confirm dialog.
   const [compactConfirmOpen, setCompactConfirmOpen] = useState(false);
-  const {
-    queuedCount,
-    sessionKey: composerSessionKey,
-    draftId: composerDraftId,
-    agentName: composerAgentName,
-  } = useChatComposer();
   const {
     enabled: speakBackEnabled,
     loading: speakBackLoading,
@@ -853,9 +856,9 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, started, on
     const finishGeneration = ++finishRecordingGenerationRef.current;
     try {
       const wasStreaming = recorderStreamingRef.current;
-      const blob = await recorderControls.stop();
+      const recording = await recorderControls.stop();
       if (finishGeneration !== finishRecordingGenerationRef.current) return;
-      if (!blob || blob.size === 0) {
+      if (!recording || recording.blob.size === 0) {
         const action = getContinueListeningPostSendAction({
           enabled: continueListeningEnabledRef.current,
           sessionActive: continueListeningSessionActiveRef.current,
@@ -876,13 +879,17 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, started, on
       recorderPhaseRef.current = "sending";
       recorderControls.setSending();
       let sent = false;
+      let handoffFailed = false;
       try {
-        await audioCtx.sendAudio(blob);
+        await audioCtx.sendAudio(recording);
         sent = true;
       } catch (err) {
         toast.error(describeChatAttachmentUploadError(err));
+        recorderPhaseRef.current = "recovered";
+        recorderControls.restore(recording);
+        handoffFailed = true;
       } finally {
-        if (finishGeneration === finishRecordingGenerationRef.current) {
+        if (!handoffFailed && finishGeneration === finishRecordingGenerationRef.current) {
           const action = getContinueListeningPostSendAction({
             enabled: continueListeningEnabledRef.current,
             sessionActive: continueListeningSessionActiveRef.current,
@@ -900,6 +907,11 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, started, on
             }
           }
         }
+      }
+    } catch (err) {
+      if (finishGeneration === finishRecordingGenerationRef.current) {
+        recorderPhaseRef.current = "recovered";
+        toast.error(describeChatAttachmentUploadError(err));
       }
     } finally {
       if (finishGeneration === finishRecordingGenerationRef.current) {

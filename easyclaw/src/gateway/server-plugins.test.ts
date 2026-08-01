@@ -687,6 +687,74 @@ describe("loadGatewayPlugins", () => {
     expect(getLastDispatchedClientInternal()).not.toHaveProperty("trustedRunAuthority");
   });
 
+  test("forwards only a model override authorised on the durable session-input row", async () => {
+    const scope = {
+      context: createTestContext("durable-model-override"),
+      client: {
+        connect: {
+          scopes: ["operator.write"],
+        },
+      } as GatewayRequestOptions["client"],
+      isWebchatConnect: () => false,
+    } satisfies PluginRuntimeGatewayRequestScope;
+
+    await gatewayRequestScopeModule.withPluginRuntimeGatewayRequestScope(scope, () =>
+      serverPluginsModule.runGatewaySubagentFromSessionInput(
+        {
+          sessionKey: "agent:main:new-chat",
+          message: "Voice transcript",
+          deliver: false,
+          sessionOverrides: {
+            model: "openai/gpt-5.2",
+            thinkingLevel: "high",
+            fastMode: true,
+          },
+          clientMessageId: "voice-message-1",
+        },
+        undefined,
+        true,
+      ),
+    );
+
+    expect(getLastDispatchedParams()).toMatchObject({
+      sessionKey: "agent:main:new-chat",
+      sessionOverrides: {
+        model: "openai/gpt-5.2",
+        thinkingLevel: "high",
+        fastMode: true,
+      },
+    });
+    expect(getLastDispatchedClientScopes()).toEqual(["operator.write"]);
+    expect(getLastDispatchedClientInternal()).toMatchObject({
+      allowModelOverride: true,
+      allowInternalSystemEntry: true,
+    });
+  });
+
+  test("does not borrow ambient admin authority for an unmarked durable model override", async () => {
+    const scope = {
+      context: createTestContext("unmarked-durable-model-override"),
+      client: {
+        connect: {
+          scopes: ["operator.admin"],
+        },
+      } as GatewayRequestOptions["client"],
+      isWebchatConnect: () => false,
+    } satisfies PluginRuntimeGatewayRequestScope;
+
+    await expect(
+      gatewayRequestScopeModule.withPluginRuntimeGatewayRequestScope(scope, () =>
+        serverPluginsModule.runGatewaySubagentFromSessionInput({
+          sessionKey: "agent:main:new-chat",
+          message: "Voice transcript",
+          deliver: false,
+          sessionOverrides: { model: "openai/gpt-5.2" },
+          clientMessageId: "voice-message-2",
+        }),
+      ),
+    ).rejects.toThrow("provider/model override is not authorized");
+  });
+
   test("does not transitively forward ambient owner authority through ordinary subagent runs", async () => {
     const runtime = await createSubagentRuntime(serverPluginsModule);
     const engramAdmission = {};

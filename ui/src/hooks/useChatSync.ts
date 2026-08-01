@@ -41,11 +41,21 @@ import {
 import type { TransformAssistantText } from "@/components/assistant-ui/AgentRuntimeProvider";
 import { useOrchestrationEvents } from "@/gateway/useOrchestrationEvents";
 import {
+  appendAttachmentManifest,
   buildSignedWorkspaceFileUrl,
   extractAttachmentManifest,
+  uploadChatAttachment,
   type ChatAttachmentRef,
+  type ChatAttachmentUploadCheckpoint,
 } from "@/lib/chat-attachment-store";
 import { chatDebug } from "@/lib/chat-debug";
+import { getVoiceMediaStore } from "@/lib/voice-media-store";
+import {
+  CHAT_QUEUE_STORAGE_VERSION,
+  CHAT_QUEUE_STORAGE_PREFIX,
+  chatQueueStorageKey,
+  normaliseStoredChatQueueState as normaliseSharedStoredQueueState,
+} from "@/lib/chat-queue-storage";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -139,6 +149,8 @@ export interface UseChatSyncOptions {
 export interface RpcAttachment {
   mimeType: string;
   content?: string;  // base64 when forwarded to the gateway
+  /** IndexedDB media job. The binary never enters localStorage or the WebSocket. */
+  localVoiceJobId?: string;
   fileName?: string;
   workspaceId?: string;
   path?: string;
@@ -174,6 +186,10 @@ interface PendingSend extends PendingQueueItemBase {
    *  /model command turn, no second round-trip. Open key/value bag; validated
    *  gateway-side. Only set on the first message of a new chat. */
   sessionOverrides?: Record<string, unknown>;
+  /** Durable gateway session-input receipt for a workspace-reference voice turn. */
+  serverDeliveryId?: string;
+  /** Fresh transport identity after a terminal server-delivery failure. */
+  serverAttemptId?: string;
   preview?: RawChatMessage;
   /** A normal idle send keeps this hidden outbox row behind its optimistic
    *  timeline bubble. Queue and mid-turn messages omit it and remain visible
@@ -233,6 +249,13 @@ export type QueuedChatMessagePreview = {
   status?: "applying";
 };
 
+interface DurableDeliveryStatusPayload {
+  status: "queued" | "processing" | "processed" | "dropped" | "missing";
+  deliveryId?: string;
+  attempts?: number;
+  lastError?: string;
+}
+
 interface StoredPendingSend {
   kind?: "message";
   id: string;
@@ -248,6 +271,8 @@ interface StoredPendingSend {
   displayText?: string;
   suppressPreview?: boolean;
   sessionOverrides?: Record<string, unknown>;
+  serverDeliveryId?: string;
+  serverAttemptId?: string;
 }
 
 interface StoredPendingSessionSettingsChange {
@@ -279,6 +304,9 @@ export interface SendMessageOptions {
   suppressPreview?: boolean;
   /** Session-mode overrides forwarded to the `agent` RPC (see PendingSend). */
   sessionOverrides?: Record<string, unknown>;
+  /** Fail before accepting a media hand-off unless its small outbox reference
+   *  has been synchronously persisted. */
+  requireDurableOutbox?: boolean;
 }
 
 interface StoredQueueState {
@@ -351,9 +379,7 @@ export interface UseChatSyncResult {
 // silently dropped event and should normally return metadata only.
 const DEFAULT_POLL_INTERVAL = 60_000;
 const POLL_BACKOFF_MAX = 120_000;
-const QUEUE_STORAGE_VERSION = 1;
-const QUEUE_STORAGE_PREFIX = "agency-agent:chat-queue:";
-const QUEUE_ITEM_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
+const QUEUE_STORAGE_VERSION = CHAT_QUEUE_STORAGE_VERSION;
 const QUEUED_SEND_GRACE_MS = 1_000;
 const QUEUE_NEXT_SEND_DELAY_MS = 1_500;
 const AUTO_CONTINUATION_PENDING_TIMEOUT_MS = 120_000;
@@ -364,7 +390,7 @@ const ACTIVITY_RECONCILE_SILENCE_MS = 3_500;
 const WATCHDOG_ACTIVITY_PROBE_INTERVAL_MS = 15_000;
 const LIVE_TEAM_CHAT_MESSAGE_PREFIX = "live-team-chat:";
 const RESTARTED_DELIVERY_NOTICE =
-  "The chat service restarted before delivery was confirmed. Your message is safe. Resume to try again, or remove it.";
+  "The chat service restarted before it confirmed delivery. The message is still in Delivery. Resume to try again, or remove it.";
 /** Page size for server-backed load-older (chat.history.page). */
 const OLDER_PAGE_SIZE = 100;
 
@@ -1814,10 +1840,6 @@ function buildOptimisticUserMessage(
   };
 }
 
-function queueStorageKey(sessionKey: string): string {
-  return `${QUEUE_STORAGE_PREFIX}${sessionKey}`;
-}
-
 function isPendingSend(pending: PendingQueueItem): pending is PendingSend {
   return pending.kind === "message";
 }
@@ -1825,6 +1847,28 @@ function isPendingSend(pending: PendingQueueItem): pending is PendingSend {
 function isPendingSendInFlight(pending: PendingQueueItem): boolean {
   return pending.kind === "message" &&
     (pending.status === "sending" || pending.status === "delivering");
+}
+
+function isDurableVoiceReferenceSend(pending: PendingSend): boolean {
+  const voiceAttachments = pending.attachments?.filter(
+    (attachment) => attachment.origin === "voice-recorder",
+  ) ?? [];
+  return voiceAttachments.length > 0 && voiceAttachments.every(
+    (attachment) => Boolean(attachment.workspaceId && attachment.path),
+  );
+}
+
+function deleteLocalVoiceJobs(items: PendingQueueItem[]): void {
+  const jobIds = new Set<string>();
+  for (const item of items) {
+    if (!isPendingSend(item)) continue;
+    for (const attachment of item.attachments ?? []) {
+      if (attachment.localVoiceJobId) jobIds.add(attachment.localVoiceJobId);
+    }
+  }
+  if (jobIds.size === 0) return;
+  const store = getVoiceMediaStore();
+  void Promise.allSettled([...jobIds].map((jobId) => store.deleteJob(jobId)));
 }
 
 function sameSessionSettingsPatch(
@@ -1901,6 +1945,8 @@ function serializePendingQueueItem(pending: PendingQueueItem): StoredPendingQueu
     displayText: pending.displayText,
     suppressPreview: pending.suppressPreview,
     sessionOverrides: pending.sessionOverrides,
+    serverDeliveryId: pending.serverDeliveryId,
+    serverAttemptId: pending.serverAttemptId,
     // Deliberately do not persist status, interruption semantics, or
     // timeline-preview placement/anchor: an in-flight request may not have
     // reached the gateway before a reload/crash. Restoring it as a visible
@@ -1942,6 +1988,9 @@ function deserializePendingQueueItem(
     displayText: stored.displayText,
     suppressPreview: stored.suppressPreview,
     sessionOverrides: stored.sessionOverrides,
+    serverDeliveryId: stored.serverDeliveryId,
+    serverAttemptId: stored.serverAttemptId,
+    status: stored.serverDeliveryId ? "delivering" : undefined,
     preview,
   };
 }
@@ -1950,55 +1999,16 @@ function normaliseStoredQueueState(
   raw: string,
   now: number,
 ): { state: StoredQueueState; changed: boolean } | null {
-  const parsed = JSON.parse(raw) as Partial<StoredQueueState>;
-  if (parsed.version !== QUEUE_STORAGE_VERSION || !Array.isArray(parsed.pending)) {
-    return null;
-  }
-
-  let changed = false;
-  const pending: StoredPendingQueueItem[] = [];
-  for (const entry of parsed.pending) {
-    if (!entry || typeof entry.id !== "string") {
-      changed = true;
-      continue;
-    }
-    if (entry.kind === "session-settings") {
-      if (!entry.patch || typeof entry.patch !== "object" || Array.isArray(entry.patch)) {
-        changed = true;
-        continue;
-      }
-    } else if (typeof entry.text !== "string") {
-      changed = true;
-      continue;
-    }
-
-    const hasTimestamp =
-      typeof entry.createdAt === "number" && Number.isFinite(entry.createdAt);
-    const createdAt = hasTimestamp ? entry.createdAt! : now;
-    if (!hasTimestamp) changed = true;
-    if (now - createdAt >= QUEUE_ITEM_RETENTION_MS) {
-      changed = true;
-      continue;
-    }
-    pending.push({ ...entry, createdAt } as StoredPendingQueueItem);
-  }
-
-  const requestedEditingId =
-    typeof parsed.editingId === "string" ? parsed.editingId : null;
-  const editingId = requestedEditingId &&
-    pending.some((entry) => entry.id === requestedEditingId)
-    ? requestedEditingId
-    : null;
-  if (requestedEditingId !== editingId) changed = true;
-
+  const normalised = normaliseSharedStoredQueueState(raw, now);
+  if (!normalised) return null;
   return {
     state: {
       version: QUEUE_STORAGE_VERSION,
-      paused: Boolean(parsed.paused),
-      pending,
-      editingId,
+      paused: normalised.state.paused,
+      pending: normalised.state.pending as unknown as StoredPendingQueueItem[],
+      editingId: normalised.state.editingId,
     },
-    changed,
+    changed: normalised.changed,
   };
 }
 
@@ -2020,7 +2030,7 @@ function pruneStoredQueueStates(now = Date.now()): void {
     const keys: string[] = [];
     for (let index = 0; index < window.localStorage.length; index += 1) {
       const key = window.localStorage.key(index);
-      if (key?.startsWith(QUEUE_STORAGE_PREFIX)) keys.push(key);
+      if (key?.startsWith(CHAT_QUEUE_STORAGE_PREFIX)) keys.push(key);
     }
     for (const key of keys) {
       try {
@@ -2042,7 +2052,7 @@ function pruneStoredQueueStates(now = Date.now()): void {
 function readStoredQueueState(sessionKey: string): StoredQueueState | null {
   if (typeof window === "undefined") return null;
   try {
-    const key = queueStorageKey(sessionKey);
+    const key = chatQueueStorageKey(sessionKey);
     const raw = window.localStorage.getItem(key);
     if (!raw) return null;
     const normalised = normaliseStoredQueueState(raw, Date.now());
@@ -2062,7 +2072,7 @@ function writeStoredQueueState(
 ): boolean {
   if (typeof window === "undefined") return false;
   try {
-    const key = queueStorageKey(sessionKey);
+    const key = chatQueueStorageKey(sessionKey);
     if (pending.length === 0 && !paused && !editingId) {
       window.localStorage.removeItem(key);
       return true;
@@ -2099,7 +2109,7 @@ function persistQueueBeforeTransport(
   if (typeof window === "undefined") return false;
 
   try {
-    const key = queueStorageKey(sessionKey);
+    const key = chatQueueStorageKey(sessionKey);
     const raw = window.localStorage.getItem(key);
     const existing = raw ? normaliseStoredQueueState(raw, Date.now()) : null;
     // Do not overwrite a malformed record whose other messages cannot be
@@ -2151,7 +2161,7 @@ function rehomePendingToOrigin(pending: PendingQueueItem): void {
       pending: entries,
       editingId: existing?.editingId ?? undefined,
     };
-    window.localStorage.setItem(queueStorageKey(pending.sessionKey), JSON.stringify(payload));
+    window.localStorage.setItem(chatQueueStorageKey(pending.sessionKey), JSON.stringify(payload));
   } catch {
     // Best-effort: worst case the message stays only in memory for this tab.
   }
@@ -2329,6 +2339,10 @@ export function useChatSync(
   const steerSendBusyRef = useRef(false);
   const lastGatewayBootMsRef = useRef<number | null>(gateway.snapshot?.bootedAtMs ?? null);
   const gatewayRestartRecoveryEpochRef = useRef(0);
+  const deliveryStatusReconcileInFlightRef = useRef<{
+    sessionKey: string;
+    promise: Promise<void>;
+  } | null>(null);
   const pumpSendQueueRef = useRef<(() => Promise<void>) | null>(null);
   const [isQueuePaused, _setIsQueuePaused] = useState(false);
   const isQueuePausedRef = useRef(false);
@@ -2345,6 +2359,52 @@ export function useChatSync(
     pendingSendsRef.current = next;
     setPendingSends(next);
   }, []);
+
+  const setQueuePaused = useCallback((next: boolean) => {
+    isQueuePausedRef.current = next;
+    _setIsQueuePaused(next);
+  }, []);
+
+  const parkFailedServerDeliveries = useCallback((
+    ids: ReadonlySet<string>,
+    reason: "dropped" | "missing",
+  ) => {
+    if (ids.size === 0) return false;
+    let changed = false;
+    const next = pendingSendsRef.current.map((pending) => {
+      if (!ids.has(pending.id) || !isPendingSend(pending)) return pending;
+      changed = true;
+      return {
+        ...pending,
+        status: undefined,
+        serverDeliveryId: undefined,
+        serverAttemptId: reason === "dropped"
+          ? crypto.randomUUID()
+          : pending.serverAttemptId,
+        previewPlacement: undefined,
+        previewAfterSeq: undefined,
+        previewAfterMessageId: undefined,
+        previewStartsTimeline: undefined,
+        previewAnchorPending: undefined,
+        steerTargetRunId: undefined,
+        steerTargetGeneration: undefined,
+        deliveryIssue: reason === "dropped"
+          ? "The chat service couldn’t finish delivering this voice note. It is still saved. Resume to try again, or remove it."
+          : "The chat service couldn’t confirm this delivery after reconnecting. The voice note is still saved. Resume to try again, or remove it.",
+      };
+    });
+    if (!changed) return false;
+    const key = sessionKeyRef.current;
+    if (key) persistQueueBeforeTransport(key, next, true, editingQueuedIdRef.current);
+    syncPendingSends(next);
+    setQueuePaused(true);
+    toast.error(
+      reason === "dropped"
+        ? "A voice note couldn’t be delivered. It is still in Delivery so you can try again or remove it."
+        : "A voice note’s delivery couldn’t be confirmed after reconnecting. It is still in Delivery so you can try again or remove it.",
+    );
+    return true;
+  }, [setQueuePaused, syncPendingSends]);
 
   const bindUnnamedSteerTargetsToRun = useCallback((runId: string) => {
     if (!isRunningRef.current || activeRunIdRef.current) return;
@@ -2386,6 +2446,7 @@ export function useChatSync(
   ) => {
     const clientIds = new Set<string>();
     const hiddenInputKinds = new Set<NonNullable<RawChatMessage["coveredHiddenInputs"]>[number]>();
+    const failedDeliveryIds = new Set<string>();
     for (const message of messages) {
       const seq = maxTranscriptSeq(message);
       if (seq != null && seq > 0 && message.clientId) {
@@ -2397,10 +2458,26 @@ export function useChatSync(
       for (const kind of message.coveredHiddenInputs ?? []) {
         hiddenInputKinds.add(kind);
       }
+      if (message.system?.type === "session-input-failed") {
+        const deliveryId = message.system.data?.deliveryId;
+        if (typeof deliveryId === "string" && deliveryId) {
+          failedDeliveryIds.add(deliveryId);
+        }
+      }
+    }
+    if (failedDeliveryIds.size > 0) {
+      const failedIds = new Set(pendingSendsRef.current.filter((pending) =>
+        isPendingSend(pending) &&
+        pending.serverDeliveryId != null &&
+        failedDeliveryIds.has(pending.serverDeliveryId),
+      ).map((pending) => pending.id));
+      parkFailedServerDeliveries(failedIds, "dropped");
     }
     if (clientIds.size === 0 && hiddenInputKinds.size === 0) return;
     const isAcknowledged = (pending: PendingQueueItem) => {
-      if (clientIds.has(pending.id)) return true;
+      if (clientIds.has(
+        isPendingSend(pending) ? pending.serverAttemptId ?? pending.id : pending.id,
+      )) return true;
       if (!isPendingSend(pending)) return false;
       const hiddenInputKind = classifyHiddenSyntheticInput(pending.text);
       return hiddenInputKind ? hiddenInputKinds.has(hiddenInputKind) : false;
@@ -2450,6 +2527,7 @@ export function useChatSync(
       );
     }
 
+    deleteLocalVoiceJobs(pendingSendsRef.current.filter(isAcknowledged));
     syncPendingSends(
       pendingSendsRef.current.filter((pending) => !isAcknowledged(pending)),
     );
@@ -2465,12 +2543,7 @@ export function useChatSync(
     queueMicrotask(() => {
       void pumpSendQueueRef.current?.();
     });
-  }, [resetStreamState, syncPendingSends]);
-
-  const setQueuePaused = useCallback((next: boolean) => {
-    isQueuePausedRef.current = next;
-    _setIsQueuePaused(next);
-  }, []);
+  }, [parkFailedServerDeliveries, resetStreamState, syncPendingSends]);
 
   const parkOrphanedDeliveriesAfterRestart = useCallback((
     key: string,
@@ -2482,6 +2555,7 @@ export function useChatSync(
         pending.sessionKey !== key ||
         !oldBootDeliveryIds.has(pending.id) ||
         !isPendingSend(pending) ||
+        pending.serverDeliveryId != null ||
         !isPendingSendInFlight(pending)
       ) {
         return pending;
@@ -3373,6 +3447,115 @@ export function useChatSync(
     [requestTranscriptSync],
   );
 
+  const reconcileServerDeliveries = useCallback(async (
+    reason: string,
+    transcriptAlreadySynced = false,
+  ) => {
+    const key = sessionKeyRef.current;
+    if (!key || gateway.status !== "connected") return;
+    if (deliveryStatusReconcileInFlightRef.current?.sessionKey === key) {
+      await deliveryStatusReconcileInFlightRef.current.promise;
+      return;
+    }
+    const candidates = pendingSendsRef.current.flatMap((pending) => {
+      if (
+        !isPendingSend(pending)
+        || pending.sessionKey !== key
+        || !pending.serverDeliveryId
+      ) return [];
+      return [{
+        id: pending.id,
+        attemptId: pending.serverAttemptId ?? pending.id,
+        deliveryId: pending.serverDeliveryId,
+      }];
+    });
+    if (candidates.length === 0) return;
+
+    const reconciliation = (async () => {
+      const settled = await Promise.allSettled(candidates.map(async (candidate) => {
+        const response = await gateway.request("chat.deliveryStatus", {
+          sessionKey: key,
+          idempotencyKey: candidate.attemptId,
+        });
+        if (!response.ok) return null;
+        const payload = response.payload as DurableDeliveryStatusPayload | undefined;
+        if (
+          !payload
+          || !["queued", "processing", "processed", "dropped", "missing"]
+            .includes(payload.status)
+        ) return null;
+        return { candidate, payload };
+      }));
+      if (!isMountedRef.current || sessionKeyRef.current !== key) return;
+      const results = settled.flatMap((entry) =>
+        entry.status === "fulfilled" && entry.value ? [entry.value] : []
+      );
+      if (results.length === 0) return;
+
+      if (
+        !transcriptAlreadySynced
+        && results.some(({ payload }) => payload.status === "processed" || payload.status === "missing")
+      ) {
+        await syncTranscriptDelta(`voice-delivery-${reason}`);
+      }
+      if (!isMountedRef.current || sessionKeyRef.current !== key) return;
+
+      const stillOwnsAttempt = (id: string, attemptId: string, deliveryId: string) => {
+        const current = pendingSendsRef.current.find((pending) => pending.id === id);
+        return Boolean(
+          current
+          && isPendingSend(current)
+          && (current.serverAttemptId ?? current.id) === attemptId
+          && current.serverDeliveryId === deliveryId,
+        );
+      };
+      const droppedIds = new Set<string>();
+      const missingIds = new Set<string>();
+      let receiptChanged = false;
+      const reconciled = pendingSendsRef.current.map((pending) => {
+        if (!isPendingSend(pending)) return pending;
+        const result = results.find(({ candidate }) => candidate.id === pending.id);
+        if (!result || !stillOwnsAttempt(
+          result.candidate.id,
+          result.candidate.attemptId,
+          result.candidate.deliveryId,
+        )) return pending;
+        if (result.payload.status === "dropped") {
+          droppedIds.add(pending.id);
+          return pending;
+        }
+        if (result.payload.status === "missing") {
+          missingIds.add(pending.id);
+          return pending;
+        }
+        if (
+          (result.payload.status === "queued" || result.payload.status === "processing")
+          && result.payload.deliveryId
+          && result.payload.deliveryId !== pending.serverDeliveryId
+        ) {
+          receiptChanged = true;
+          return { ...pending, serverDeliveryId: result.payload.deliveryId };
+        }
+        return pending;
+      });
+      if (receiptChanged) {
+        persistQueueBeforeTransport(key, reconciled, isQueuePausedRef.current, editingQueuedIdRef.current);
+        syncPendingSends(reconciled);
+      }
+      parkFailedServerDeliveries(droppedIds, "dropped");
+      parkFailedServerDeliveries(missingIds, "missing");
+    })();
+    const inFlight = { sessionKey: key, promise: reconciliation };
+    deliveryStatusReconcileInFlightRef.current = inFlight;
+    try {
+      await reconciliation;
+    } finally {
+      if (deliveryStatusReconcileInFlightRef.current === inFlight) {
+        deliveryStatusReconcileInFlightRef.current = null;
+      }
+    }
+  }, [gateway, parkFailedServerDeliveries, syncPendingSends, syncTranscriptDelta]);
+
   const ensureTargetedMessageSubscription = useCallback(async (key: string) => {
     let supported = false;
     try {
@@ -3465,7 +3648,8 @@ export function useChatSync(
   // returns new rows; a server-declared rewrite promotes to one bounded reset.
   const heartbeat = useCallback(async () => {
     await syncTranscriptDelta("heartbeat");
-  }, [syncTranscriptDelta]);
+    await reconcileServerDeliveries("heartbeat", true);
+  }, [reconcileServerDeliveries, syncTranscriptDelta]);
 
   const schedulePoll = useCallback(() => {
     if (pollTimerRef.current) clearTimeout(pollTimerRef.current);
@@ -3534,6 +3718,8 @@ export function useChatSync(
         await syncTranscriptDelta("initial-message-subscribe-catch-up");
       }
       if (cancelled || !isMountedRef.current || sessionKeyRef.current !== key) return;
+      await reconcileServerDeliveries("initial-load", true);
+      if (cancelled || !isMountedRef.current || sessionKeyRef.current !== key) return;
       setInitialHistoryState((previous) => (
         previous.sessionKey === key && previous.ready
           ? previous
@@ -3563,6 +3749,7 @@ export function useChatSync(
     doFetch,
     ensureTargetedMessageSubscription,
     gateway,
+    reconcileServerDeliveries,
     syncTranscriptDelta,
   ]);
 
@@ -3579,14 +3766,15 @@ export function useChatSync(
         // resume the quiet cursor heartbeat.
         const key = sessionKeyRef.current;
         if (!key) return;
-        void reconcileSessionActivity("visibility-return", true).then(() => {
+        void reconcileSessionActivity("visibility-return", true).then(async () => {
+          await reconcileServerDeliveries("visibility-return");
           if (isMountedRef.current && sessionKeyRef.current === key) schedulePoll();
         });
       }
     };
     document.addEventListener("visibilitychange", handler);
     return () => document.removeEventListener("visibilitychange", handler);
-  }, [reconcileSessionActivity, schedulePoll]);
+  }, [reconcileServerDeliveries, reconcileSessionActivity, schedulePoll]);
 
   const scheduleMutationReconcile = useCallback((
     delayMs: number,
@@ -3725,6 +3913,8 @@ export function useChatSync(
         if (!isMountedRef.current || sessionKeyRef.current !== key) return;
         await reconcileSessionActivity("gateway-reconnect", true);
         if (!isMountedRef.current || sessionKeyRef.current !== key) return;
+        await reconcileServerDeliveries("gateway-reconnect");
+        if (!isMountedRef.current || sessionKeyRef.current !== key) return;
         if (
           oldBootDeliveryIds &&
           gatewayRestartRecoveryEpochRef.current === restartRecoveryEpoch &&
@@ -3744,6 +3934,7 @@ export function useChatSync(
     ensureTargetedMessageSubscription,
     gateway,
     parkOrphanedDeliveriesAfterRestart,
+    reconcileServerDeliveries,
     reconcileSessionActivity,
     schedulePoll,
   ]);
@@ -4785,6 +4976,136 @@ export function useChatSync(
     syncTranscriptDelta,
   ]);
 
+  const prepareVoiceMediaPending = useCallback(async (
+    pending: PendingSend,
+  ): Promise<PendingSend | null> => {
+    const localAttachments = pending.attachments?.filter(
+      (attachment) => attachment.origin === "voice-recorder" && attachment.localVoiceJobId,
+    ) ?? [];
+    if (localAttachments.length === 0) return pending;
+    if (!options?.agentId) {
+      throw new Error("This voice note has no destination agent yet. It is still saved in Delivery.");
+    }
+
+    const store = getVoiceMediaStore();
+    await store.open();
+    const completedJobIds: string[] = [];
+    const preparedAttachments: RpcAttachment[] = [];
+
+    for (const attachment of pending.attachments ?? []) {
+      const jobId = attachment.localVoiceJobId;
+      if (!jobId || attachment.origin !== "voice-recorder") {
+        preparedAttachments.push(attachment);
+        continue;
+      }
+
+      const job = await store.getJob(jobId);
+      if (!job) {
+        if (attachment.workspaceId && attachment.path) {
+          const { localVoiceJobId: _discarded, ...workspaceAttachment } = attachment;
+          preparedAttachments.push(workspaceAttachment);
+          continue;
+        }
+        throw new Error("This saved voice note could not be opened. It has not been sent.");
+      }
+      if (job.sessionKey !== pending.sessionKey) {
+        throw new Error(
+          "This saved voice note belongs to another chat. It remains saved there and was not sent.",
+        );
+      }
+
+      let ref: ChatAttachmentRef | undefined = job.workspaceRef;
+      if (!ref) {
+        const blob = await store.reconstructBlob(jobId);
+        const mimeType = job.mimeType || attachment.mimeType || "audio/webm";
+        const ext = mimeType.includes("mp4") ? "m4a" : "webm";
+        const fileName = job.fileName
+          ?? attachment.fileName
+          ?? `recording-${new Date(job.createdAt).toISOString().replace(/[:.]/g, "-")}.${ext}`;
+        const checkpoint = job.uploadCheckpoint as ChatAttachmentUploadCheckpoint | undefined;
+        ref = await uploadChatAttachment(gateway, options.agentId, {
+          fileName,
+          mimeType,
+          file: blob,
+          now: new Date(job.createdAt),
+          checkpoint,
+          preserveSessionOnAbort: true,
+          onCheckpoint: async (nextCheckpoint) => {
+            await store.checkpointJob(jobId, {
+              status: "uploading",
+              uploadCheckpoint: {
+                uploadId: nextCheckpoint.uploadId,
+                workspaceId: nextCheckpoint.workspaceId,
+                path: nextCheckpoint.path,
+                receivedBytes: nextCheckpoint.receivedBytes,
+                totalBytes: nextCheckpoint.totalBytes,
+              },
+            });
+          },
+        });
+        ref = { ...ref, origin: "voice-recorder" };
+        await store.checkpointJob(jobId, {
+          status: "uploaded",
+          uploadCheckpoint: null,
+          workspaceRef: ref,
+        });
+      }
+
+      const { localVoiceJobId: _discarded, ...rest } = attachment;
+      preparedAttachments.push({
+        ...rest,
+        mimeType: ref.mimeType,
+        fileName: ref.fileName,
+        workspaceId: ref.workspaceId,
+        path: ref.path,
+        size: ref.size,
+        content: undefined,
+        url: undefined,
+        origin: "voice-recorder",
+      });
+      completedJobIds.push(jobId);
+    }
+
+    const voiceRefs: ChatAttachmentRef[] = preparedAttachments
+      .filter((attachment) =>
+        attachment.origin === "voice-recorder" &&
+        attachment.workspaceId &&
+        attachment.path,
+      )
+      .map((attachment) => ({
+        workspaceId: attachment.workspaceId!,
+        path: attachment.path!,
+        fileName: attachment.fileName ?? "recording.webm",
+        mimeType: attachment.mimeType,
+        size: attachment.size ?? 0,
+        origin: "voice-recorder",
+      }));
+    const baseText = extractAttachmentManifest(pending.text).text;
+    const prepared: PendingSend = {
+      ...pending,
+      text: appendAttachmentManifest(baseText, voiceRefs),
+      attachments: preparedAttachments,
+    };
+    const current = pendingSendsRef.current.find((candidate) => candidate.id === pending.id);
+    if (!current || !isPendingSend(current)) return null;
+    const next = pendingSendsRef.current.map((candidate) =>
+      candidate.id === pending.id ? { ...prepared, status: current.status } : candidate,
+    );
+    if (!persistQueueBeforeTransport(
+      pending.sessionKey,
+      next,
+      isQueuePausedRef.current,
+      editingQueuedIdRef.current,
+    )) {
+      throw new Error("browser outbox unavailable");
+    }
+    syncPendingSends(next);
+    await Promise.allSettled(completedJobIds.map((jobId) => store.deleteJob(jobId)));
+    return next.find((candidate): candidate is PendingSend =>
+      candidate.id === pending.id && isPendingSend(candidate),
+    ) ?? null;
+  }, [gateway, options?.agentId, syncPendingSends]);
+
   const performSendMessageNow = useCallback(async (pending: PendingSend) => {
     // Send to the ORIGIN session, never the live one (#119). If the user
     // switched chats between dequeue and this call, re-home the item to its
@@ -4798,6 +5119,15 @@ export function useChatSync(
       return;
     }
 
+    try {
+      const prepared = await prepareVoiceMediaPending(pending);
+      if (!prepared) return;
+      pending = prepared;
+    } catch (error) {
+      restoreUnpersistedSend(pending, error);
+      return;
+    }
+
     chatDebug.log(
       "ui",
       "send-message",
@@ -4806,13 +5136,84 @@ export function useChatSync(
         runId: pending.id,
         data: {
           clientId: pending.id,
-          transport: "agent",
+          transport: isDurableVoiceReferenceSend(pending) ? "session-input" : "agent",
           messageChars: pending.text.length,
           attachmentCount: pending.attachments?.length ?? 0,
         },
       },
       `text=${pending.text.length} attachments=${pending.attachments?.length ?? 0}`,
     );
+
+    if (pending.text.trimStart().startsWith("/")) {
+      await sendSlashCommand(pending);
+      return;
+    }
+
+    if (isDurableVoiceReferenceSend(pending)) {
+      const attemptId = pending.serverAttemptId ?? pending.id;
+      try {
+        const response = await gateway.request("chat.appendMessage", {
+          sessionKey: key,
+          role: "user",
+          message: pending.text,
+          displayText: pending.displayText?.trim() || "Voice note",
+          idempotencyKey: attemptId,
+          startTurn: true,
+          ...(pending.sessionOverrides ? { sessionOverrides: pending.sessionOverrides } : {}),
+        });
+        if (!response.ok) {
+          restoreUnpersistedSend(pending, response.error ?? response.payload);
+          return;
+        }
+        const delivery = response.payload as {
+          deliveryId?: string;
+          deliveryStatus?: "queued" | "processing" | "processed" | "dropped";
+        } | undefined;
+        if (delivery?.deliveryStatus === "dropped") {
+          parkFailedServerDeliveries(new Set([pending.id]), "dropped");
+          return;
+        }
+        const deliveryId = delivery?.deliveryId;
+        if (!deliveryId) {
+          restoreUnpersistedSend(pending, "invalid response: no delivery receipt");
+          return;
+        }
+        const next = pendingSendsRef.current.map((candidate) =>
+          candidate.id === pending.id && isPendingSend(candidate)
+            ? {
+                ...candidate,
+                status: "delivering" as const,
+                serverDeliveryId: deliveryId,
+                serverAttemptId: attemptId === pending.id ? undefined : attemptId,
+                deliveryIssue: undefined,
+              }
+            : candidate,
+        );
+        syncPendingSends(next);
+        if (!persistQueueBeforeTransport(
+          key,
+          next,
+          isQueuePausedRef.current,
+          editingQueuedIdRef.current,
+        )) {
+          toast.error("The voice note was accepted, but this tab couldn’t save its delivery receipt. Keep this chat open while it appears.");
+        }
+        chatDebug.log(
+          "ui",
+          "voice-send-accepted",
+          {
+            sessionKey: key,
+            runId: attemptId,
+            data: { clientId: attemptId, deliveryId, transport: "session-input" },
+          },
+          `deliveryId=${deliveryId}`,
+        );
+        void syncTranscriptDelta("voice-send-accepted");
+      } catch (error) {
+        restoreUnpersistedSend(pending, error);
+      }
+      return;
+    }
 
     // Reset streaming state -- don't create an empty placeholder message.
     // The queue row remains visible until the durable user record arrives, and
@@ -4841,14 +5242,6 @@ export function useChatSync(
           content: att.content!,
           fileName: att.fileName,
         }));
-
-      // Slash commands have no command layer on the `agent` method -- route
-      // them through chat.send instead (it intercepts the command and keeps the
-      // body raw, so no timestamp leaks). No streaming agent run follows.
-      if (pending.text.trimStart().startsWith("/")) {
-        await sendSlashCommand(pending);
-        return;
-      }
 
       try {
         (window as unknown as { __lastRpc?: unknown }).__lastRpc = {
@@ -4902,10 +5295,13 @@ export function useChatSync(
   }, [
     gateway,
     options?.agentId,
+    parkFailedServerDeliveries,
+    prepareVoiceMediaPending,
     resetStreamState,
     restoreUnpersistedSend,
     setIsRunning,
     sendSlashCommand,
+    syncPendingSends,
     syncTranscriptDelta,
   ]);
 
@@ -5322,10 +5718,24 @@ export function useChatSync(
         ? true
         : undefined,
     };
-    syncPendingSends([
+    const nextPending = [
       ...pendingSendsRef.current,
       pending,
-    ]);
+    ];
+    if (
+      options?.requireDurableOutbox &&
+      !persistQueueBeforeTransport(
+        key,
+        nextPending,
+        isQueuePausedRef.current,
+        editingQueuedIdRef.current,
+      )
+    ) {
+      throw new Error(
+        "This browser couldn’t save the voice note in Delivery. It is still available in the recorder.",
+      );
+    }
+    syncPendingSends(nextPending);
     chatDebug.log(
       "ui",
       "message-enqueued",
@@ -5403,6 +5813,7 @@ export function useChatSync(
     syncPendingSends(
       pendingSendsRef.current.filter((pending) => pending.id !== id),
     );
+    deleteLocalVoiceJobs([item]);
   }, [gateway, syncPendingSends]);
 
   const updateQueuedMessage = useCallback((id: string, text: string, displayText?: string) => {
@@ -5440,9 +5851,14 @@ export function useChatSync(
   const clearQueuedMessages = useCallback(() => {
     // Keep in-flight messages and settings boundaries. The trash action clears
     // editable queued messages without silently cancelling a picker change.
-    syncPendingSends(pendingSendsRef.current.filter((pending) =>
+    const kept = pendingSendsRef.current.filter((pending) =>
       isPendingSendInFlight(pending) || pending.kind === "session-settings",
-    ));
+    );
+    const keptIds = new Set(kept.map((pending) => pending.id));
+    deleteLocalVoiceJobs(
+      pendingSendsRef.current.filter((pending) => !keptIds.has(pending.id)),
+    );
+    syncPendingSends(kept);
     setEditingQueuedId(null);
   }, [syncPendingSends, setEditingQueuedId]);
 
@@ -5512,52 +5928,11 @@ export function useChatSync(
       restoreUnpersistedSend(item, "browser outbox unavailable");
       return;
     }
-    // Fire the RPC. The server appends it to the transcript.
-    const gatewayAttachments = item.attachments
-      ?.filter((att) => att.content && (att.mimeType.startsWith("image/") || att.mimeType.startsWith("audio/")))
-      .map((att) => ({ mimeType: att.mimeType, content: att.content!, fileName: att.fileName }));
-    try {
-      (window as unknown as { __lastRpc?: unknown }).__lastRpc = {
-        fn: "sendPendingOrImmediate(1660)",
-        hasExtra: !!item.extraSystemPrompt,
-        extraLen: item.extraSystemPrompt?.length ?? 0,
-        idempotencyKey: item.id,
-      };
-    } catch { /* ignore */ }
-    if (item.text.trimStart().startsWith("/")) {
-      await sendSlashCommand(item);
-      return;
-    }
-    try {
-      const response = await gateway.request("agent", {
-        message: item.text,
-        agentId: options?.agentId || undefined,
-        sessionKey: key,
-        ...(item.extraSystemPrompt ? { extraSystemPrompt: item.extraSystemPrompt } : {}),
-        ...(gatewayAttachments?.length ? { attachments: gatewayAttachments } : {}),
-        ...(item.sessionOverrides ? { sessionOverrides: item.sessionOverrides } : {}),
-        idempotencyKey: item.id,
-      });
-      if (!response.ok) {
-        if (responseHasPersistedChatFailure(response)) {
-          void syncTranscriptDelta("queued-send-now-rejected");
-        } else {
-          restoreUnpersistedSend(item, response.error);
-        }
-        return;
-      }
-      const runId = (response.payload as { runId?: string } | undefined)?.runId;
-      if (!runId) restoreUnpersistedSend(item, "invalid response: no runId");
-    } catch (error) {
-      restoreUnpersistedSend(item, error);
-    }
+    await performSendMessageNow(sendingItem);
   }, [
-    syncPendingSends,
-    gateway,
-    options?.agentId,
+    performSendMessageNow,
     restoreUnpersistedSend,
-    sendSlashCommand,
-    syncTranscriptDelta,
+    syncPendingSends,
   ]);
 
   // -------------------------------------------------------------------------

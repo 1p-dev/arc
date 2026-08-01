@@ -1,6 +1,9 @@
 import type {
   DeliverSessionInputParams,
   DeliverSessionInputResult,
+  SessionInputDeliveryStatusParams,
+  SessionInputDeliveryStatusResult,
+  SessionOverrides,
 } from "../../agents/session-input/types.js";
 import type { ConnectionRuntime } from "../../connections/types.js";
 import type {
@@ -32,6 +35,8 @@ export type SubagentRunParams = {
   agentId?: string;
   provider?: string;
   model?: string;
+  /** Session settings applied atomically before this queued turn starts. */
+  sessionOverrides?: SessionOverrides;
   /**
    * Route this run's model by capability role (e.g. "coding", "reasoning")
    * instead of pinning a model. Sets a per-session capability route so the
@@ -257,6 +262,10 @@ export type PluginRuntime = PluginRuntimeCore & {
   sessionInput: {
     /** Durably queue input for a chat, steering an active turn or starting one when idle. */
     deliver: (params: DeliverSessionInputParams) => Promise<DeliverSessionInputResult>;
+    /** Reconcile one caller-owned delivery identity against durable queue authority. */
+    deliveryStatus: (
+      params: SessionInputDeliveryStatusParams,
+    ) => Promise<SessionInputDeliveryStatusResult>;
   };
   preparedAgentTask: PluginRuntimePreparedAgentTask;
   subagent: {

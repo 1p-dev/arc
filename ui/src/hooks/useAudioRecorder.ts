@@ -12,6 +12,14 @@ import {
   AudioGapDetector,
   DEFAULT_MINIMUM_SPEECH_MS,
 } from "@/lib/audio-gap-detector";
+import {
+  VoiceMediaStorageError,
+  asVoiceMediaStorageError,
+  createVoiceMediaStore,
+  type VoiceMediaJob,
+  type VoiceMediaStore,
+} from "@/lib/voice-media-store";
+import { storedChatQueueClaimsVoiceJob } from "@/lib/chat-queue-storage";
 
 export type RecorderPhase =
   | "idle"
@@ -19,8 +27,24 @@ export type RecorderPhase =
   | "listening"
   | "recording"
   | "paused"
+  | "recovered"
   | "sending"
   | "waiting";
+
+export type VoiceRecorderDurability = "none" | "saving" | "saved" | "error";
+
+export interface AudioRecorderDurableIdentity {
+  ownerId: string;
+  sessionKey: string;
+}
+
+export interface AudioRecordingResult {
+  blob: Blob;
+  jobId?: string;
+  durationMs: number;
+  ownerId?: string;
+  sessionKey?: string;
+}
 
 export interface AudioRecorderState {
   /** Current lifecycle phase. */
@@ -31,6 +55,14 @@ export interface AudioRecorderState {
   waveform: Uint8Array | null;
   /** True when start() was called with a chunkMs — the recorder is emitting chunks continuously. */
   streaming: boolean;
+  /** Local persistence truth. Streaming and legacy recordings report none. */
+  durability?: VoiceRecorderDurability;
+  /** Friendly reason why the latest durable checkpoint failed. */
+  durabilityError?: string;
+  /** Local playback URL for a recovered recording. */
+  playbackUrl?: string;
+  /** Durable recording identity, when enabled. */
+  jobId?: string;
 }
 
 export interface ChunkMeta {
@@ -72,14 +104,16 @@ export interface StartOptions {
 export interface AudioRecorderControls {
   /** Request microphone access and start recording. Pass chunkMs+onChunk for streaming mode. */
   start: (options?: StartOptions) => Promise<void>;
-  /** Stop recording and return the audio blob (null in streaming mode — chunks were already delivered). */
-  stop: () => Promise<Blob | null>;
+  /** Stop recording and return its durable hand-off (null in streaming mode). */
+  stop: () => Promise<AudioRecordingResult | null>;
   /** Pause capture without discarding buffered audio. */
-  pause: () => void;
+  pause: () => Promise<void>;
   /** Resume a paused capture. */
   resume: () => void;
   /** Cancel recording and discard audio. */
-  cancel: () => void;
+  cancel: () => Promise<void>;
+  /** Restore a stopped durable result after a later queue/upload hand-off fails. */
+  restore: (recording: AudioRecordingResult) => void;
   /** Transition to the "sending" phase (shown while transcribing). */
   setSending: () => void;
   /** Stay open without capturing while the assistant turn is in progress. */
@@ -95,6 +129,49 @@ const DEFAULT_SPEECH_PRE_ROLL_MS = 500;
 // Chrome writes a bogus 1 ms WebM duration when a recorder is stopped without
 // periodic data flushes. Provider APIs then reject valid multi-second audio.
 const RECORDER_DATA_TIMESLICE_MS = 1000;
+const RECORDER_CHECKPOINT_EVENT_TIMEOUT_MS = 5_000;
+
+function waitForRecorderEvent(
+  recorder: MediaRecorder,
+  eventName: "pause" | "dataavailable",
+  trigger: () => void,
+): Promise<void> {
+  let settled = false;
+  let resolvePromise: (() => void) | undefined;
+  let rejectPromise: ((error: Error) => void) | undefined;
+  const promise = new Promise<void>((resolve, reject) => {
+    resolvePromise = resolve;
+    rejectPromise = reject;
+  });
+  const cleanup = () => {
+    clearTimeout(timeout);
+    recorder.removeEventListener(eventName, onEvent);
+  };
+  const onEvent = () => {
+    if (settled) return;
+    settled = true;
+    cleanup();
+    resolvePromise?.();
+  };
+  recorder.addEventListener(eventName, onEvent, { once: true });
+  const timeout = setTimeout(() => {
+    if (settled) return;
+    settled = true;
+    cleanup();
+    rejectPromise?.(new VoiceMediaStorageError(
+      "unavailable",
+      "This browser did not confirm that the latest part of the recording was ready to save.",
+    ));
+  }, RECORDER_CHECKPOINT_EVENT_TIMEOUT_MS);
+  try {
+    trigger();
+  } catch (error) {
+    settled = true;
+    cleanup();
+    throw error;
+  }
+  return promise;
+}
 
 function disconnectAudioNode(node: AudioNode | null, destination?: AudioNode): boolean {
   if (!node || typeof node.disconnect !== "function") return false;
@@ -107,11 +184,19 @@ function disconnectAudioNode(node: AudioNode | null, destination?: AudioNode): b
   }
 }
 
-export function useAudioRecorder(): [AudioRecorderState, AudioRecorderControls] {
+export function useAudioRecorder(
+  durableIdentity?: AudioRecorderDurableIdentity,
+): [AudioRecorderState, AudioRecorderControls] {
+  const durableOwnerId = durableIdentity?.ownerId;
+  const durableSessionKey = durableIdentity?.sessionKey;
   const [phase, setPhase] = useState<RecorderPhase>("idle");
   const [elapsed, setElapsed] = useState(0);
   const [waveform, setWaveform] = useState<Uint8Array | null>(null);
   const [streaming, setStreaming] = useState(false);
+  const [durability, setDurability] = useState<VoiceRecorderDurability>("none");
+  const [durabilityError, setDurabilityError] = useState<string>();
+  const [playbackUrl, setPlaybackUrl] = useState<string>();
+  const [durableJobId, setDurableJobId] = useState<string>();
 
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
@@ -130,6 +215,19 @@ export function useAudioRecorder(): [AudioRecorderState, AudioRecorderControls] 
   const captureStartedRef = useRef(false);
   const resolveStopRef = useRef<((blob: Blob | null) => void) | null>(null);
   const startGenerationRef = useRef(0);
+  const durableStoreRef = useRef<VoiceMediaStore | null>(null);
+  if (!durableStoreRef.current) durableStoreRef.current = createVoiceMediaStore();
+  const durableJobIdRef = useRef<string | null>(null);
+  const durableSequenceRef = useRef(0);
+  const durableWriteChainRef = useRef<Promise<void>>(Promise.resolve());
+  const durableTaskChainRef = useRef<Promise<void>>(Promise.resolve());
+  const durableWriteErrorRef = useRef<VoiceMediaStorageError | null>(null);
+  const unmountCheckpointRef = useRef<(() => void) | null>(null);
+  const recoveredResultRef = useRef<AudioRecordingResult | null>(null);
+  const recoveredUrlRef = useRef<string | null>(null);
+  const recoveryGenerationRef = useRef(0);
+  const mountGenerationRef = useRef(0);
+  const mountedRef = useRef(true);
   const invalidatePendingStart = useCallback(() => {
     startGenerationRef.current++;
   }, []);
@@ -161,13 +259,228 @@ export function useAudioRecorder(): [AudioRecorderState, AudioRecorderControls] 
   const speechCaptureStarterRef = useRef<(() => void) | null>(null);
   const captureDelayMsRef = useRef(0);
 
+  const currentDurationMs = useCallback(() => {
+    const activeDuration = !captureStartedRef.current || capturePausedRef.current
+      ? 0
+      : Math.max(0, Date.now() - startTimeRef.current);
+    return capturedDurationRef.current + activeDuration;
+  }, []);
+
+  const revokeRecoveredUrl = useCallback(() => {
+    if (recoveredUrlRef.current) URL.revokeObjectURL(recoveredUrlRef.current);
+    recoveredUrlRef.current = null;
+    setPlaybackUrl(undefined);
+  }, []);
+
+  const reportDurabilityError = useCallback((error: unknown) => {
+    const storageError = asVoiceMediaStorageError(error);
+    durableWriteErrorRef.current = storageError;
+    if (mountedRef.current) {
+      setDurability("error");
+      setDurabilityError(storageError.message);
+    }
+    return storageError;
+  }, []);
+
+  const awaitDurableWrites = useCallback(async () => {
+    await durableWriteChainRef.current;
+    if (durableWriteErrorRef.current) throw durableWriteErrorRef.current;
+  }, []);
+
+  const trackDurableTask = useCallback(<T,>(task: Promise<T>): Promise<T> => {
+    const settled = task.then(
+      () => undefined,
+      () => undefined,
+    );
+    durableTaskChainRef.current = Promise.all([
+      durableTaskChainRef.current,
+      settled,
+    ]).then(() => undefined);
+    return task;
+  }, []);
+
+  const enqueueDurableChunk = useCallback((blob: Blob) => {
+    const jobId = durableJobIdRef.current;
+    if (!jobId || streamingRef.current || blob.size <= 0) return;
+    const sequence = durableSequenceRef.current++;
+    if (mountedRef.current) {
+      setDurability("saving");
+      setDurabilityError(undefined);
+    }
+    const store = durableStoreRef.current!;
+    const write = durableWriteChainRef.current.then(async () => {
+      if (durableWriteErrorRef.current) throw durableWriteErrorRef.current;
+      await store.appendChunk(jobId, { sequence, blob });
+    });
+    durableWriteChainRef.current = write.then(
+      () => {
+        if (mountedRef.current && durableJobIdRef.current === jobId) {
+          setDurability("saved");
+        }
+      },
+      (error) => {
+        reportDurabilityError(error);
+      },
+    );
+  }, [reportDurabilityError]);
+
+  const flushLatestDurableData = useCallback(async (recorder: MediaRecorder) => {
+    if (!durableJobIdRef.current || streamingRef.current) return;
+    try {
+      await waitForRecorderEvent(recorder, "dataavailable", () => recorder.requestData());
+    } catch (error) {
+      throw reportDurabilityError(new VoiceMediaStorageError(
+        "unavailable",
+        "This browser could not save the latest part of the recording safely.",
+        error,
+      ));
+    }
+    await awaitDurableWrites();
+  }, [awaitDurableWrites, reportDurabilityError]);
+
+  const showRecoveredRecording = useCallback((recording: AudioRecordingResult) => {
+    revokeRecoveredUrl();
+    const url = URL.createObjectURL(recording.blob);
+    recoveredUrlRef.current = url;
+    recoveredResultRef.current = recording;
+    durableJobIdRef.current = recording.jobId ?? null;
+    capturedDurationRef.current = recording.durationMs;
+    capturePausedRef.current = true;
+    captureStartedRef.current = false;
+    setDurableJobId(recording.jobId);
+    setPlaybackUrl(url);
+    setElapsed(Math.floor(recording.durationMs / 1000));
+    setWaveform(null);
+    setStreaming(false);
+    const durabilityFailure = durableWriteErrorRef.current;
+    setDurability(durabilityFailure ? "error" : recording.jobId ? "saved" : "none");
+    setDurabilityError(durabilityFailure?.message);
+    setPhase("recovered");
+  }, [revokeRecoveredUrl]);
+
+  useEffect(() => {
+    const generation = ++recoveryGenerationRef.current;
+    let cancelled = false;
+    if (!durableOwnerId || !durableSessionKey) return;
+    const store = durableStoreRef.current!;
+    setDurability("saving");
+    setDurabilityError(undefined);
+    const recovery = (async () => {
+      try {
+        await store.open();
+        await store.pruneExpired();
+        const jobs = await store.listByOwner(durableOwnerId);
+        const candidate = jobs
+          .filter((job) => (
+            job.sessionKey === durableSessionKey
+            && ["recording", "paused", "ready", "recovered"].includes(job.status)
+            && job.chunkCount > 0
+            && !storedChatQueueClaimsVoiceJob(durableSessionKey, job.id)
+          ))
+          .sort((a, b) => (
+            b.updatedAt - a.updatedAt
+            || b.createdAt - a.createdAt
+            || b.id.localeCompare(a.id)
+          ))[0];
+        if (cancelled || generation !== recoveryGenerationRef.current || mediaRecorderRef.current) {
+          return;
+        }
+        if (!candidate) {
+          setDurability("none");
+          return;
+        }
+        const recovered: VoiceMediaJob = candidate.status === "recovered"
+          ? candidate
+          : await store.checkpointJob(candidate.id, { status: "recovered" });
+        const blob = await store.reconstructBlob(recovered.id);
+        if (cancelled || generation !== recoveryGenerationRef.current || mediaRecorderRef.current) {
+          return;
+        }
+        showRecoveredRecording({
+          blob,
+          jobId: recovered.id,
+          durationMs: recovered.durationMs ?? 0,
+          ownerId: recovered.ownerId,
+          sessionKey: recovered.sessionKey,
+        });
+      } catch (error) {
+        if (!cancelled && generation === recoveryGenerationRef.current) {
+          reportDurabilityError(error);
+        }
+      }
+    })();
+    void trackDurableTask(recovery);
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    durableOwnerId,
+    durableSessionKey,
+    reportDurabilityError,
+    showRecoveredRecording,
+    trackDurableTask,
+  ]);
+
   // Clean up on unmount
   useEffect(() => {
+    const generationRef = mountGenerationRef;
+    const mountGeneration = ++generationRef.current;
+    mountedRef.current = true;
     return () => {
+      mountedRef.current = false;
       invalidatePendingStart();
       cancelAnimationFrame(rafRef.current);
       if (timerRef.current) clearInterval(timerRef.current);
       if (cycleTimerRef.current) clearTimeout(cycleTimerRef.current);
+      const recorder = mediaRecorderRef.current;
+      const jobId = durableJobIdRef.current;
+      const store = durableStoreRef.current!;
+      const closeAfterDurableTasks = async (checkpoint?: () => Promise<unknown>) => {
+        try {
+          await durableWriteChainRef.current;
+          await durableTaskChainRef.current;
+          if (!durableWriteErrorRef.current && checkpoint) await checkpoint();
+        } catch {
+          // The durable state already carries the useful failure. Closing the
+          // connection must not turn an unmount into an unhandled rejection.
+        } finally {
+          // React Strict Mode immediately remounts effects on the same hook.
+          // A cleanup from the superseded effect must not close its live store.
+          if (generationRef.current === mountGeneration) store.close();
+        }
+      };
+      if (
+        recorder
+        && jobId
+        && !streamingRef.current
+        && (recorder.state === "recording" || recorder.state === "paused")
+      ) {
+        stopRequestedRef.current = true;
+        const durationMs = currentDurationMs();
+        unmountCheckpointRef.current = () => {
+          void closeAfterDurableTasks(() => store.checkpointJob(jobId, {
+            status: "recovered",
+            durationMs,
+          }));
+        };
+        try { recorder.requestData(); } catch { /* prior chunks remain recoverable */ }
+        try {
+          recorder.stop();
+        } catch {
+          // A recorder that cannot emit its final stop event still leaves every
+          // previously persisted chunk recoverable.
+          unmountCheckpointRef.current();
+          unmountCheckpointRef.current = null;
+        }
+      } else if (recorder && jobId && !streamingRef.current && recorder.state === "inactive") {
+        // stop() was called and its ordered onstop event has not run yet. The
+        // normal finaliser runs first, then onstop invokes this close barrier.
+        unmountCheckpointRef.current = () => {
+          void closeAfterDurableTasks();
+        };
+      } else {
+        void closeAfterDurableTasks();
+      }
       const recordingStream = recordingStreamRef.current;
       if (recordingStream && recordingStream !== streamRef.current) {
         recordingStream.getTracks().forEach((t) => t.stop());
@@ -176,8 +489,9 @@ export function useAudioRecorder(): [AudioRecorderState, AudioRecorderControls] 
       disconnectAudioNode(sourceNodeRef.current);
       disconnectAudioNode(delayNodeRef.current);
       audioCtxRef.current?.close();
+      if (recoveredUrlRef.current) URL.revokeObjectURL(recoveredUrlRef.current);
     };
-  }, [invalidatePendingStart]);
+  }, [currentDurationMs, invalidatePendingStart]);
 
   // Smoothed waveform for slow decay effect
   const smoothedRef = useRef<Float32Array | null>(null);
@@ -286,7 +600,10 @@ export function useAudioRecorder(): [AudioRecorderState, AudioRecorderControls] 
     chunksRef.current = [];
 
     recorder.ondataavailable = (e) => {
-      if (e.data.size > 0) chunksRef.current.push(e.data);
+      if (e.data.size > 0) {
+        chunksRef.current.push(e.data);
+        if (!streamingRef.current) enqueueDurableChunk(e.data);
+      }
     };
 
     recorder.onstop = () => {
@@ -325,13 +642,19 @@ export function useAudioRecorder(): [AudioRecorderState, AudioRecorderControls] 
         resolveStopRef.current?.(blob);
         resolveStopRef.current = null;
       }
+      unmountCheckpointRef.current?.();
+      unmountCheckpointRef.current = null;
     };
 
     return recorder;
-  }, [scheduleNextCycle]);
+  }, [enqueueDurableChunk, scheduleNextCycle]);
 
   const start = useCallback(async (options?: StartOptions) => {
     const startGeneration = ++startGenerationRef.current;
+    recoveryGenerationRef.current++;
+    unmountCheckpointRef.current = null;
+    revokeRecoveredUrl();
+    recoveredResultRef.current = null;
     setPhase("warming");
     capturedDurationRef.current = 0;
     capturePausedRef.current = false;
@@ -346,6 +669,14 @@ export function useAudioRecorder(): [AudioRecorderState, AudioRecorderControls] 
     captureDelayMsRef.current = 0;
 
     const useStreaming = !!(options?.chunkMs && options.chunkMs > 0 && options.onChunk);
+    // MediaRecorder capability checks do not need a live stream, so choose the
+    // format and create the durable job before requesting microphone capture.
+    const mimeType = typeof MediaRecorder === "undefined"
+      ? "audio/webm"
+      : ["audio/webm;codecs=opus", "audio/webm", "audio/mp4"].find(
+        (candidate) => MediaRecorder.isTypeSupported(candidate),
+      ) ?? "audio/webm";
+    mimeTypeRef.current = mimeType;
     const startOnSpeech = options?.startOnSpeech !== undefined;
     const minimumSpeechMs = Math.max(
       0,
@@ -373,11 +704,55 @@ export function useAudioRecorder(): [AudioRecorderState, AudioRecorderControls] 
     gapSilenceMsRef.current = options?.gapDetection?.getSilenceMs ?? null;
     setStreaming(useStreaming);
 
-    const stream = await navigator.mediaDevices.getUserMedia({
-      audio: options?.deviceId
-        ? { deviceId: { ideal: options.deviceId } }
-        : true,
-    });
+    durableJobIdRef.current = null;
+    durableSequenceRef.current = 0;
+    durableWriteChainRef.current = Promise.resolve();
+    durableWriteErrorRef.current = null;
+    setDurableJobId(undefined);
+    setDurabilityError(undefined);
+    if (durableOwnerId && durableSessionKey && !useStreaming) {
+      setDurability("saving");
+      try {
+        const store = durableStoreRef.current!;
+        await store.open();
+        await store.pruneExpired();
+        const job = await store.createJob({
+          ownerId: durableOwnerId,
+          sessionKey: durableSessionKey,
+          mimeType,
+        });
+        if (startGeneration !== startGenerationRef.current) {
+          await store.deleteJob(job.id);
+          return;
+        }
+        durableJobIdRef.current = job.id;
+        setDurableJobId(job.id);
+        setDurability("saved");
+      } catch (error) {
+        setPhase("idle");
+        throw reportDurabilityError(error);
+      }
+    } else {
+      // Streaming voice uses its existing server pipeline; legacy callers have
+      // no durable identity. Neither path may claim browser durability.
+      setDurability("none");
+    }
+
+    let stream: MediaStream;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({
+        audio: options?.deviceId
+          ? { deviceId: { ideal: options.deviceId } }
+          : true,
+      });
+    } catch (error) {
+      const jobId = durableJobIdRef.current;
+      if (jobId) await durableStoreRef.current?.deleteJob(jobId);
+      durableJobIdRef.current = null;
+      setDurableJobId(undefined);
+      setDurability("none");
+      throw error;
+    }
     if (startGeneration !== startGenerationRef.current) {
       stream.getTracks().forEach((track) => track.stop());
       return;
@@ -407,12 +782,6 @@ export function useAudioRecorder(): [AudioRecorderState, AudioRecorderControls] 
       }
     }
     if (startGeneration !== startGenerationRef.current) return;
-
-    // MediaRecorder -- Safari only supports audio/mp4
-    const mimeType = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4"].find(
-      (t) => MediaRecorder.isTypeSupported(t),
-    ) ?? "";
-    mimeTypeRef.current = mimeType;
 
     if (startOnSpeech) {
       const preRollMs = Math.max(
@@ -516,9 +885,18 @@ export function useAudioRecorder(): [AudioRecorderState, AudioRecorderControls] 
     setPhase("recording");
     setElapsed(0);
     startVisualTracking();
-  }, [buildRecorder, scheduleNextCycle, startVisualTracking, stopVisualTracking]);
+  }, [
+    buildRecorder,
+    durableOwnerId,
+    durableSessionKey,
+    reportDurabilityError,
+    revokeRecoveredUrl,
+    scheduleNextCycle,
+    startVisualTracking,
+    stopVisualTracking,
+  ]);
 
-  const cleanup = useCallback(() => {
+  const cleanup = useCallback((preserveUi = false) => {
     stopVisualTracking();
     if (cycleTimerRef.current) {
       clearTimeout(cycleTimerRef.current);
@@ -555,17 +933,25 @@ export function useAudioRecorder(): [AudioRecorderState, AudioRecorderControls] 
     capturePausedRef.current = false;
     captureStartedRef.current = false;
     setStreaming(false);
-    setPhase("idle");
-    setElapsed(0);
-    setWaveform(null);
+    if (!preserveUi) {
+      setPhase("idle");
+      setElapsed(0);
+      setWaveform(null);
+    }
   }, [stopVisualTracking]);
 
-  const pause = useCallback(() => {
+  const pause = useCallback(async () => {
     const recorder = mediaRecorderRef.current;
     if (!recorder || recorder.state !== "recording" || capturePausedRef.current) return;
     const now = Date.now();
+    const jobId = durableJobIdRef.current;
+    const durablePause = Boolean(jobId && !streamingRef.current);
+    let pauseConfirmed: Promise<void> | undefined;
     try {
-      recorder.pause();
+      pauseConfirmed = durablePause
+        ? waitForRecorderEvent(recorder, "pause", () => recorder.pause())
+        : undefined;
+      if (!durablePause) recorder.pause();
     } catch {
       return;
     }
@@ -579,7 +965,25 @@ export function useAudioRecorder(): [AudioRecorderState, AudioRecorderControls] 
     gapDetectorRef.current?.pause(now);
     setElapsed(Math.floor(capturedDurationRef.current / 1000));
     setPhase("paused");
-  }, [stopVisualTracking]);
+    if (!jobId || !durablePause) return;
+    setDurability("saving");
+    setDurabilityError(undefined);
+    const checkpoint = (async () => {
+      await pauseConfirmed;
+      await flushLatestDurableData(recorder);
+      if (stopRequestedRef.current || durableJobIdRef.current !== jobId) return;
+      await durableStoreRef.current!.checkpointJob(jobId, {
+        status: "paused",
+        durationMs: capturedDurationRef.current,
+      });
+      if (durableJobIdRef.current === jobId) setDurability("saved");
+    })();
+    try {
+      await trackDurableTask(checkpoint);
+    } catch (error) {
+      reportDurabilityError(error);
+    }
+  }, [flushLatestDurableData, reportDurabilityError, stopVisualTracking, trackDurableTask]);
 
   const resume = useCallback(() => {
     const recorder = mediaRecorderRef.current;
@@ -598,21 +1002,25 @@ export function useAudioRecorder(): [AudioRecorderState, AudioRecorderControls] 
     startVisualTracking();
   }, [scheduleNextCycle, startVisualTracking]);
 
-  const stop = useCallback(async (): Promise<Blob | null> => {
+  const stop = useCallback(async (): Promise<AudioRecordingResult | null> => {
+    if (recoveredResultRef.current) return recoveredResultRef.current;
     const recorder = mediaRecorderRef.current;
     if (!recorder || (recorder.state !== "recording" && recorder.state !== "paused")) {
       cleanup();
       return null;
     }
 
+    const durationMs = currentDurationMs();
+
     // In streaming mode there is no minimum -- stop emits the final chunk and resolves null.
     // In one-shot mode enforce a minimum so accidental taps don't ship empty audio.
     if (!streamingRef.current) {
-      const activeDuration = capturePausedRef.current
-        ? 0
-        : Math.max(0, Date.now() - startTimeRef.current);
-      const duration = capturedDurationRef.current + activeDuration;
-      if (duration < MIN_DURATION_MS) {
+      if (durationMs < MIN_DURATION_MS) {
+        const jobId = durableJobIdRef.current;
+        if (jobId) await durableStoreRef.current?.deleteJob(jobId);
+        durableJobIdRef.current = null;
+        setDurableJobId(undefined);
+        setDurability("none");
         cleanup();
         return null;
       }
@@ -652,71 +1060,188 @@ export function useAudioRecorder(): [AudioRecorderState, AudioRecorderControls] 
     }
 
     const wasStreaming = streamingRef.current;
-    return new Promise<Blob | null>((resolve) => {
+    const jobId = durableJobIdRef.current ?? undefined;
+    return new Promise<AudioRecordingResult | null>((resolve, reject) => {
       resolveStopRef.current = (blob) => {
-        // Stop media. In one-shot mode keep the current capture phase so the caller can
-        // transition to "sending" while the blob is uploaded. In streaming mode the
-        // chunks were already shipped, so go straight to idle.
-        stopVisualTracking();
-        const recordingStream = recordingStreamRef.current;
-        if (recordingStream && recordingStream !== streamRef.current) {
-          recordingStream.getTracks().forEach((t) => t.stop());
-        }
-        streamRef.current?.getTracks().forEach((t) => t.stop());
-        streamRef.current = null;
-        recordingStreamRef.current = null;
-        mediaRecorderRef.current = null;
-        disconnectAudioNode(sourceNodeRef.current);
-        disconnectAudioNode(delayNodeRef.current);
-        sourceNodeRef.current = null;
-        delayNodeRef.current = null;
-        destinationNodeRef.current = null;
-        audioCtxRef.current?.close();
-        audioCtxRef.current = null;
-        analyserRef.current = null;
-        smoothedRef.current = null;
-        streamingRef.current = false;
-        onChunkRef.current = null;
-        vadThresholdRef.current = null;
-        chunkVoicedFramesRef.current = 0;
-        gapDetectorRef.current = null;
-        gapEnabledRef.current = null;
-        gapCallbackRef.current = null;
-        gapSilenceMsRef.current = null;
-        speechGatePendingRef.current = false;
-        speechCaptureStartingRef.current = false;
-        speechCaptureStarterRef.current = null;
-        captureDelayMsRef.current = 0;
-        capturedDurationRef.current = 0;
-        capturePausedRef.current = false;
-        captureStartedRef.current = false;
-        setStreaming(false);
-        setWaveform(null);
-        if (wasStreaming) {
-          setPhase("idle");
-          setElapsed(0);
-        }
-        resolve(blob);
+        const finalisation = (async () => {
+          try {
+            // Stop media. In one-shot mode keep the current capture phase so the caller can
+            // transition to "sending" while the blob is uploaded. In streaming mode the
+            // chunks were already shipped, so go straight to idle.
+            stopVisualTracking();
+            const recordingStream = recordingStreamRef.current;
+            if (recordingStream && recordingStream !== streamRef.current) {
+              recordingStream.getTracks().forEach((t) => t.stop());
+            }
+            streamRef.current?.getTracks().forEach((t) => t.stop());
+            streamRef.current = null;
+            recordingStreamRef.current = null;
+            mediaRecorderRef.current = null;
+            disconnectAudioNode(sourceNodeRef.current);
+            disconnectAudioNode(delayNodeRef.current);
+            sourceNodeRef.current = null;
+            delayNodeRef.current = null;
+            destinationNodeRef.current = null;
+            audioCtxRef.current?.close();
+            audioCtxRef.current = null;
+            analyserRef.current = null;
+            smoothedRef.current = null;
+            streamingRef.current = false;
+            onChunkRef.current = null;
+            vadThresholdRef.current = null;
+            chunkVoicedFramesRef.current = 0;
+            gapDetectorRef.current = null;
+            gapEnabledRef.current = null;
+            gapCallbackRef.current = null;
+            gapSilenceMsRef.current = null;
+            speechGatePendingRef.current = false;
+            speechCaptureStartingRef.current = false;
+            speechCaptureStarterRef.current = null;
+            captureDelayMsRef.current = 0;
+            capturedDurationRef.current = 0;
+            capturePausedRef.current = false;
+            captureStartedRef.current = false;
+            setStreaming(false);
+            setWaveform(null);
+            if (wasStreaming) {
+              setDurability("none");
+              setPhase("idle");
+              setElapsed(0);
+              resolve(null);
+              return;
+            }
+            if (!blob || blob.size === 0) {
+              resolve(null);
+              return;
+            }
+            const recording: AudioRecordingResult = {
+              blob,
+              jobId,
+              durationMs,
+              ownerId: durableOwnerId,
+              sessionKey: durableSessionKey,
+            };
+            recoveredResultRef.current = recording;
+            if (jobId) {
+              setDurability("saving");
+              try {
+                await awaitDurableWrites();
+                await durableStoreRef.current!.checkpointJob(jobId, {
+                  status: "ready",
+                  durationMs,
+                });
+                setDurability("saved");
+              } catch (error) {
+                const storageError = reportDurabilityError(error);
+                showRecoveredRecording(recording);
+                reject(storageError);
+                return;
+              }
+            }
+            resolve(recording);
+          } catch (error) {
+            reject(reportDurabilityError(error));
+          }
+        })();
+        void trackDurableTask(finalisation);
       };
       // Request any buffered data before stopping
       try { recorder.requestData(); } catch { /* not all browsers support this */ }
       recorder.stop();
     });
-  }, [cleanup, stopVisualTracking]);
+  }, [
+    awaitDurableWrites,
+    cleanup,
+    currentDurationMs,
+    durableOwnerId,
+    durableSessionKey,
+    reportDurabilityError,
+    showRecoveredRecording,
+    stopVisualTracking,
+    trackDurableTask,
+  ]);
 
-  const cancel = useCallback(() => {
+  const cancel = useCallback(async () => {
     invalidatePendingStart();
     const recorder = mediaRecorderRef.current;
+    const jobId = durableJobIdRef.current;
+    const preservedResult = recoveredResultRef.current;
+    const preservedDurationMs = preservedResult?.durationMs ?? currentDurationMs();
     stopRequestedRef.current = true;
     if (recorder && recorder.state !== "inactive") {
       // Clear the onstop handler so it doesn't resolve or emit a final chunk
       recorder.onstop = null;
+      recorder.ondataavailable = null;
       recorder.stop();
     }
     resolveStopRef.current = null;
     chunksRef.current = [];
+    cleanup(Boolean(jobId));
+    unmountCheckpointRef.current = null;
+    if (jobId) {
+      const deletion = (async () => {
+        await durableWriteChainRef.current;
+        await durableStoreRef.current?.deleteJob(jobId);
+      })();
+      try {
+        await trackDurableTask(deletion);
+      } catch (error) {
+        const storageError = reportDurabilityError(new VoiceMediaStorageError(
+          "unavailable",
+          "This browser couldn’t delete the saved recording. It is still available here.",
+          error,
+        ));
+        durableJobIdRef.current = jobId;
+        setDurableJobId(jobId);
+        let recording = preservedResult;
+        if (!recording) {
+          try {
+            const blob = await durableStoreRef.current!.reconstructBlob(jobId);
+            recording = {
+              blob,
+              jobId,
+              durationMs: preservedDurationMs,
+              ownerId: durableOwnerId,
+              sessionKey: durableSessionKey,
+            };
+          } catch {
+            setPhase("recovered");
+          }
+        }
+        if (recording) showRecoveredRecording(recording);
+        throw storageError;
+      }
+    }
+    recoveredResultRef.current = null;
+    revokeRecoveredUrl();
+    durableJobIdRef.current = null;
+    durableWriteErrorRef.current = null;
+    setDurableJobId(undefined);
+    setDurability("none");
+    setDurabilityError(undefined);
     cleanup();
-  }, [cleanup, invalidatePendingStart]);
+  }, [
+    cleanup,
+    currentDurationMs,
+    durableOwnerId,
+    durableSessionKey,
+    invalidatePendingStart,
+    reportDurabilityError,
+    revokeRecoveredUrl,
+    showRecoveredRecording,
+    trackDurableTask,
+  ]);
+
+  const restore = useCallback((recording: AudioRecordingResult) => {
+    showRecoveredRecording(recording);
+    if (recording.jobId) {
+      const checkpoint = durableStoreRef.current!.checkpointJob(recording.jobId, {
+        status: "recovered",
+        durationMs: recording.durationMs,
+      });
+      void trackDurableTask(checkpoint).catch(reportDurabilityError);
+    }
+  }, [reportDurabilityError, showRecoveredRecording, trackDurableTask]);
 
   const setSending = useCallback(() => setPhase("sending"), []);
   const setWaiting = useCallback(() => {
@@ -730,13 +1255,23 @@ export function useAudioRecorder(): [AudioRecorderState, AudioRecorderControls] 
     setElapsed(0);
   }, []);
 
-  const state: AudioRecorderState = { phase, elapsed, waveform, streaming };
+  const state: AudioRecorderState = {
+    phase,
+    elapsed,
+    waveform,
+    streaming,
+    durability,
+    ...(durabilityError ? { durabilityError } : {}),
+    ...(playbackUrl ? { playbackUrl } : {}),
+    ...(durableJobId ? { jobId: durableJobId } : {}),
+  };
   const controls: AudioRecorderControls = {
     start,
     stop,
     pause,
     resume,
     cancel,
+    restore,
     setSending,
     setWaiting,
     setIdle,

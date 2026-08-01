@@ -442,7 +442,7 @@
           "exportName": "PluginRuntime",
           "kind": "type",
           "source": {
-            "line": 198,
+            "line": 258,
             "path": "src/plugins/runtime/types.ts"
           }
         },
@@ -577,7 +577,7 @@
           "exportName": "SubagentRunParams",
           "kind": "type",
           "source": {
-            "line": 29,
+            "line": 32,
             "path": "src/plugins/runtime/types.ts"
           }
         },
@@ -586,7 +586,7 @@
           "exportName": "SubagentRunResult",
           "kind": "type",
           "source": {
-            "line": 71,
+            "line": 79,
             "path": "src/plugins/runtime/types.ts"
           }
         },
@@ -3036,7 +3036,7 @@
           "exportName": "buildChannelOutboundSessionRoute",
           "kind": "function",
           "source": {
-            "line": 162,
+            "line": 172,
             "path": "src/plugin-sdk/core.ts"
           }
         },
@@ -3072,7 +3072,7 @@
           "exportName": "createChannelPluginBase",
           "kind": "function",
           "source": {
-            "line": 436,
+            "line": 548,
             "path": "src/plugin-sdk/core.ts"
           }
         },
@@ -3081,7 +3081,7 @@
           "exportName": "createChatChannelPlugin",
           "kind": "function",
           "source": {
-            "line": 413,
+            "line": 525,
             "path": "src/plugin-sdk/core.ts"
           }
         },
@@ -3090,7 +3090,7 @@
           "exportName": "defineChannelPluginEntry",
           "kind": "function",
           "source": {
-            "line": 245,
+            "line": 255,
             "path": "src/plugin-sdk/core.ts"
           }
         },
@@ -3108,7 +3108,7 @@
           "exportName": "defineSetupPluginEntry",
           "kind": "function",
           "source": {
-            "line": 276,
+            "line": 286,
             "path": "src/plugin-sdk/core.ts"
           }
         },
@@ -3297,7 +3297,7 @@
           "exportName": "stripChannelTargetPrefix",
           "kind": "function",
           "source": {
-            "line": 142,
+            "line": 152,
             "path": "src/plugin-sdk/core.ts"
           }
         },
@@ -3306,7 +3306,7 @@
           "exportName": "stripTargetKindPrefix",
           "kind": "function",
           "source": {
-            "line": 154,
+            "line": 164,
             "path": "src/plugin-sdk/core.ts"
           }
         },
@@ -3378,7 +3378,7 @@
           "exportName": "ChannelOutboundSessionRouteParams",
           "kind": "type",
           "source": {
-            "line": 137,
+            "line": 147,
             "path": "src/plugin-sdk/core.ts"
           }
         },
@@ -3531,7 +3531,7 @@
           "exportName": "PluginRuntime",
           "kind": "type",
           "source": {
-            "line": 198,
+            "line": 258,
             "path": "src/plugins/runtime/types.ts"
           }
         },
@@ -3929,7 +3929,7 @@
           "exportName": "EngramPluginRuntime",
           "kind": "type",
           "source": {
-            "line": 188,
+            "line": 248,
             "path": "src/plugins/runtime/types.ts"
           }
         },
@@ -5109,7 +5109,7 @@
           "exportName": "PluginRuntime",
           "kind": "type",
           "source": {
-            "line": 198,
+            "line": 258,
             "path": "src/plugins/runtime/types.ts"
           }
         }
@@ -5275,7 +5275,7 @@
           "exportName": "PluginRuntime",
           "kind": "type",
           "source": {
-            "line": 198,
+            "line": 258,
             "path": "src/plugins/runtime/types.ts"
           }
         },

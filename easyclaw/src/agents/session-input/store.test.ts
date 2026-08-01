@@ -16,6 +16,80 @@ afterEach(() => {
 });
 
 describe("session input queue store", () => {
+  it("reconciles queue and receipt state by exact session and idempotency key", () => {
+    const { db, store } = createStore();
+    openDatabases.push(db);
+    const request = {
+      sessionKey: "agent:main:voice-chat",
+      idempotencyKey: "voice-message-1",
+      input: { kind: "user" as const, text: "Voice transcript" },
+    };
+    store.enqueue(request, { now: 1, deliveryId: "delivery-voice" });
+
+    expect(store.deliveryStatus(request, { now: 1 })).toEqual({
+      status: "queued",
+      deliveryId: "delivery-voice",
+      attempts: 0,
+    });
+    expect(
+      store.deliveryStatus(
+        { sessionKey: "agent:main:other-chat", idempotencyKey: request.idempotencyKey },
+        { now: 1 },
+      ),
+    ).toEqual({ status: "missing" });
+
+    expect(
+      store.claimReadyHeads({ owner: "old-worker", now: 2, leaseMs: 10, limit: 1 }),
+    ).toHaveLength(1);
+    expect(store.deliveryStatus(request, { now: 11 })).toMatchObject({
+      status: "processing",
+      deliveryId: "delivery-voice",
+      attempts: 0,
+    });
+    expect(store.deliveryStatus(request, { now: 12 })).toMatchObject({
+      status: "queued",
+      deliveryId: "delivery-voice",
+    });
+
+    expect(
+      store.claimReadyHeads({ owner: "new-worker", now: 12, leaseMs: 10, limit: 1 }),
+    ).toHaveLength(1);
+    expect(
+      store.recordFailure({
+        deliveryId: "delivery-voice",
+        owner: "new-worker",
+        now: 13,
+        retryAt: 14,
+        error: "gateway restarted",
+        terminal: false,
+      }),
+    ).toBe(1);
+    expect(store.deliveryStatus(request, { now: 13 })).toEqual({
+      status: "queued",
+      deliveryId: "delivery-voice",
+      attempts: 1,
+      lastError: "gateway restarted",
+    });
+
+    expect(
+      store.claimReadyHeads({ owner: "final-worker", now: 14, leaseMs: 10, limit: 1 }),
+    ).toHaveLength(1);
+    expect(
+      store.finish({
+        deliveryId: "delivery-voice",
+        owner: "final-worker",
+        sessionKey: request.sessionKey,
+        idempotencyKey: request.idempotencyKey,
+        outcome: "processed",
+        now: 15,
+      }),
+    ).toBe(true);
+    expect(store.deliveryStatus(request, { now: 15 })).toEqual({
+      status: "processed",
+      deliveryId: "delivery-voice",
+    });
+  });
+
   it("claims one FIFO head per chat while allowing different chats concurrently", () => {
     const { db, store } = createStore();
     openDatabases.push(db);

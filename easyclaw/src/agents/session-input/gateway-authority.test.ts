@@ -42,6 +42,60 @@ afterEach(() => {
 });
 
 describe("trusted session input run authority", () => {
+  it("reconciles aliases against the canonical queued chat and scopes missing results", () => {
+    const db = new (requireNodeSqlite().DatabaseSync)(":memory:");
+    databases.push(db);
+    migrateEasyDb(db);
+    const store = createSessionInputQueueStore(db);
+    const service = createGatewaySessionInputDeliveryService({
+      store,
+      logger: { warn: vi.fn() },
+      subagent: {
+        waitForRun: vi.fn(async () => ({ status: "ok" as const })),
+      },
+      runFromStoredAuthority: vi.fn(async () => ({ runId: "unused" })),
+    });
+    const canonical = {
+      cfg: { agents: { list: [{ id: "main", default: true }] } },
+      entry: { sessionId: "voice-session" },
+      canonicalKey: "agent:main:aa:voice-chat",
+      storePath: "missing-sessions.db",
+    };
+    mocks.loadSessionEntry.mockReturnValueOnce(canonical).mockReturnValueOnce(canonical);
+
+    service.deliver({
+      sessionKey: "agent:main:voice-chat-alias",
+      idempotencyKey: "voice-message-1",
+      input: { kind: "user", text: "Voice transcript" },
+    });
+
+    expect(
+      service.deliveryStatus({
+        sessionKey: "agent:main:voice-chat-alias",
+        idempotencyKey: "voice-message-1",
+      }),
+    ).toMatchObject({ status: "queued", deliveryId: expect.any(String) });
+    expect(
+      store.deliveryStatus({
+        sessionKey: "agent:main:voice-chat-alias",
+        idempotencyKey: "voice-message-1",
+      }),
+    ).toEqual({ status: "missing" });
+
+    mocks.loadSessionEntry.mockReturnValueOnce({
+      cfg: canonical.cfg,
+      entry: { sessionId: "" },
+      canonicalKey: "agent:main:missing",
+      storePath: "missing-sessions.db",
+    });
+    expect(
+      service.deliveryStatus({
+        sessionKey: "agent:main:missing",
+        idempotencyKey: "voice-message-1",
+      }),
+    ).toEqual({ status: "missing" });
+  });
+
   it("survives the durable queue and uses only the owner-authorised runner", async () => {
     const db = new (requireNodeSqlite().DatabaseSync)(":memory:");
     databases.push(db);
@@ -150,5 +204,74 @@ describe("trusted session input run authority", () => {
         clientMessageId: "legacy-callback-key",
       }),
     );
+  });
+
+  it("preserves an authorised session model override across durable queue recovery", async () => {
+    const db = new (requireNodeSqlite().DatabaseSync)(":memory:");
+    databases.push(db);
+    migrateEasyDb(db);
+    const run = vi.fn(async (_params: SubagentRunParams) => ({ runId: "model-run" }));
+    const storedAuthorization = vi.fn(
+      async (
+        params: SubagentRunParams,
+        _runAuthority?: "owner",
+        modelOverrideAuthorized?: true,
+      ) => {
+        expect(modelOverrideAuthorized).toBe(true);
+        return await run(params);
+      },
+    );
+    const service = createGatewaySessionInputDeliveryService({
+      store: createSessionInputQueueStore(db),
+      logger: { warn: vi.fn() },
+      subagent: {
+        waitForRun: vi.fn(async () => ({ status: "ok" as const })),
+      },
+      runFromStoredAuthority: storedAuthorization,
+    });
+
+    const receipt = service.deliverWithModelOverrideAuthorization({
+      sessionKey: "agent:main:main",
+      idempotencyKey: "voice-message:model-override",
+      input: {
+        kind: "user",
+        text: "Voice transcript",
+        sessionOverrides: {
+          model: "openai/gpt-5.2",
+          thinkingLevel: "high",
+          fastMode: true,
+        },
+      },
+    });
+    const stored = db
+      .prepare("SELECT payload_json FROM session_input_queue WHERE delivery_id = ?")
+      .get(receipt.deliveryId) as { payload_json: string };
+    expect(JSON.parse(stored.payload_json)).toMatchObject({
+      steerMode: "defer",
+      modelOverrideAuthorized: true,
+      input: {
+        sessionOverrides: {
+          model: "openai/gpt-5.2",
+          thinkingLevel: "high",
+          fastMode: true,
+        },
+      },
+    });
+
+    service.start();
+    await service.drainNow();
+    await service.waitForIdle();
+    service.stop();
+
+    expect(run).toHaveBeenCalledWith(
+      expect.objectContaining({
+        sessionOverrides: {
+          model: "openai/gpt-5.2",
+          thinkingLevel: "high",
+          fastMode: true,
+        },
+      }),
+    );
+    expect(mocks.steerIntoActiveRun).not.toHaveBeenCalled();
   });
 });

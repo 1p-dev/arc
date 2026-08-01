@@ -1,4 +1,4 @@
-import { Type } from "@sinclair/typebox";
+import { Type, type Static } from "@sinclair/typebox";
 import {
   SYSTEM_ENTRY_TYPE_VALUES,
   SYSTEM_SEVERITY_VALUES,
@@ -112,6 +112,8 @@ export const SessionOverridesSchema = Type.Object(
   },
   { additionalProperties: false },
 );
+
+export type SessionOverrides = Static<typeof SessionOverridesSchema>;
 
 export const InputSystemEntrySchema = Type.Object(
   {

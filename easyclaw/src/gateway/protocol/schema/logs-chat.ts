@@ -63,6 +63,34 @@ export const ChatActivityParamsSchema = Type.Object(
   { additionalProperties: false },
 );
 
+export const ChatDeliveryStatusParamsSchema = Type.Object(
+  {
+    sessionKey: NonEmptyString,
+    idempotencyKey: NonEmptyString,
+  },
+  { additionalProperties: false },
+);
+
+export const ChatDeliveryStatusResultSchema = Type.Union([
+  Type.Object(
+    {
+      status: Type.Union([Type.Literal("queued"), Type.Literal("processing")]),
+      deliveryId: NonEmptyString,
+      attempts: Type.Integer({ minimum: 0 }),
+      lastError: Type.Optional(Type.String()),
+    },
+    { additionalProperties: false },
+  ),
+  Type.Object(
+    {
+      status: Type.Union([Type.Literal("processed"), Type.Literal("dropped")]),
+      deliveryId: NonEmptyString,
+    },
+    { additionalProperties: false },
+  ),
+  Type.Object({ status: Type.Literal("missing") }, { additionalProperties: false }),
+]);
+
 export const ChatSendParamsSchema = Type.Object(
   {
     sessionKey: ChatSendSessionKeyString,

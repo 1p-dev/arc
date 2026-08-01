@@ -8,6 +8,7 @@ import { beginEarlyChatOpen } from "@/gateway/chatOpenCoordinator";
 import { useChatSync } from "@/hooks/useChatSync";
 import { chatDebug } from "@/lib/chat-debug";
 import { withHiddenKickoff } from "@/lib/hiddenKickoff";
+import { appendAttachmentManifest } from "@/lib/chat-attachment-store";
 
 const mocks = vi.hoisted(() => ({ toastError: vi.fn() }));
 vi.mock("sonner", () => ({ toast: { error: mocks.toastError } }));
@@ -37,6 +38,8 @@ class MockGatewayClient {
   maxHistoryPageRequestsInFlight = 0;
   targetedMessageSubscriptionsSupported = true;
   activitySupported = true;
+  deliveryStatusPayloads = new Map<string, Record<string, unknown>>();
+  appendMessagePayloads = new Map<string, Record<string, unknown>>();
   requestObserver: ((method: string, params: Record<string, unknown>) => void) | null = null;
 
   private eventSubs = new Map<string, Set<(payload: unknown) => void>>();
@@ -227,6 +230,27 @@ class MockGatewayClient {
         } finally {
           this.chatSendRequestsInFlight -= 1;
         }
+      case "chat.appendMessage": {
+        const idempotencyKey = String(params.idempotencyKey ?? "voice");
+        return {
+          ok: true,
+          payload: this.appendMessagePayloads.get(idempotencyKey) ?? {
+            deliveryId: `delivery:${idempotencyKey}`,
+            deliveryStatus: "queued",
+          },
+        };
+      }
+      case "chat.deliveryStatus": {
+        const idempotencyKey = String(params.idempotencyKey ?? "voice");
+        return {
+          ok: true,
+          payload: this.deliveryStatusPayloads.get(idempotencyKey) ?? {
+            status: "queued",
+            deliveryId: `delivery:${idempotencyKey}`,
+            attempts: 0,
+          },
+        };
+      }
       default:
         return { ok: true, payload: params };
     }
@@ -467,6 +491,90 @@ describe("useChatSync", () => {
     } finally {
       storageWrite.mockRestore();
     }
+  });
+
+  it("rejects a voice hand-off before hiding the recorder when its outbox claim cannot be saved", async () => {
+    const gateway = new MockGatewayClient();
+    const sessionKey = "agent:test:aa:voice-outbox-write-failure";
+    const { result } = renderHook(
+      () => useChatSync(sessionKey, { agentId: "test" }),
+      { wrapper: createWrapper(gateway) },
+    );
+    await waitFor(() => expect(result.current.isLoadingHistory).toBe(false));
+    const storageWrite = vi.spyOn(Storage.prototype, "setItem")
+      .mockImplementation(() => {
+        throw new Error("storage full");
+      });
+    let failure: unknown;
+
+    try {
+      await act(async () => {
+        try {
+          await result.current.sendMessage(
+            "",
+            undefined,
+            [{
+              mimeType: "audio/webm",
+              fileName: "voice.webm",
+              size: 5,
+              localVoiceJobId: "voice-job-not-handed-off",
+              origin: "voice-recorder",
+            }],
+            "Voice note",
+            { requireDurableOutbox: true },
+          );
+        } catch (error) {
+          failure = error;
+        }
+      });
+
+      expect(failure).toEqual(expect.objectContaining({
+        message: expect.stringContaining("still available in the recorder"),
+      }));
+      expect(result.current.queuedCount).toBe(0);
+      expect(gateway.request.mock.calls.some(([method]) => method === "agent")).toBe(false);
+      expect(gateway.request.mock.calls.some(([method]) => method === "chat.appendMessage"))
+        .toBe(false);
+    } finally {
+      storageWrite.mockRestore();
+    }
+  });
+
+  it("persists a voice hand-off before accepting it while the gateway is disconnected", async () => {
+    const gateway = new MockGatewayClient();
+    gateway.status = "disconnected";
+    const sessionKey = "agent:test:aa:voice-outbox-disconnected";
+    const { result } = renderHook(
+      () => useChatSync(sessionKey, { agentId: "test" }),
+      { wrapper: createWrapper(gateway) },
+    );
+
+    await act(async () => {
+      await result.current.sendMessage(
+        "",
+        undefined,
+        [{
+          mimeType: "audio/webm",
+          fileName: "voice.webm",
+          size: 5,
+          localVoiceJobId: "voice-job-disconnected",
+          origin: "voice-recorder",
+        }],
+        "Voice note",
+        { requireDurableOutbox: true },
+      );
+    });
+
+    expect(JSON.parse(
+      window.localStorage.getItem(`agency-agent:chat-queue:${sessionKey}`) ?? "{}",
+    )).toMatchObject({
+      pending: [{
+        attachments: [{ localVoiceJobId: "voice-job-disconnected" }],
+      }],
+    });
+    expect(result.current.queuedCount).toBe(1);
+    expect(gateway.request.mock.calls.some(([method]) => method === "chat.appendMessage"))
+      .toBe(false);
   });
 
   it("keeps an idle send at its turn boundary while initial history settles", async () => {
@@ -1305,7 +1413,7 @@ describe("useChatSync", () => {
       expect(result.current.queuedMessages.every((message) =>
         message.kind === "message" &&
         message.deliveryIssue ===
-          "The chat service restarted before delivery was confirmed. Your message is safe. Resume to try again, or remove it."
+          "The chat service restarted before it confirmed delivery. The message is still in Delivery. Resume to try again, or remove it."
       )).toBe(true);
     });
     expect(JSON.parse(
@@ -1372,6 +1480,407 @@ describe("useChatSync", () => {
     expect(result.current.isQueuePaused).toBe(false);
     expect(JSON.stringify(result.current.messages)).toContain("persisted before restart");
     expect(gateway.request).not.toHaveBeenCalledWith("agent", expect.anything());
+  });
+
+  it("keeps a server-receipted voice delivery owned across a gateway restart", async () => {
+    const gateway = new MockGatewayClient();
+    gateway.snapshot = { bootedAtMs: 10_000 };
+    const sessionKey = "agent:test:aa:durable-voice-restart";
+    const clientId = "voice-browser-row";
+    const voiceRef = {
+      workspaceId: "workspace-test",
+      path: "attachments/voice.webm",
+      fileName: "voice.webm",
+      mimeType: "audio/webm",
+      size: 128,
+      origin: "voice-recorder" as const,
+    };
+    window.localStorage.setItem(
+      `agency-agent:chat-queue:${sessionKey}`,
+      JSON.stringify({
+        version: 1,
+        paused: true,
+        pending: [{
+          kind: "message",
+          id: clientId,
+          createdAt: Date.now(),
+          sessionKey,
+          text: appendAttachmentManifest("", [voiceRef]),
+          displayText: "Voice note",
+          attachments: [voiceRef],
+        }],
+      }),
+    );
+    const { result } = renderHook(
+      () => useChatSync(sessionKey, { agentId: "test" }),
+      { wrapper: createWrapper(gateway) },
+    );
+
+    await waitFor(() => expect(result.current.queuedCount).toBe(1));
+    await act(async () => {
+      await result.current.sendNowFromQueue(clientId);
+    });
+
+    expect(gateway.request).toHaveBeenCalledWith(
+      "chat.appendMessage",
+      expect.objectContaining({
+        sessionKey,
+        idempotencyKey: clientId,
+        startTurn: true,
+        displayText: "Voice note",
+      }),
+    );
+    await waitFor(() => expect(result.current.queuedMessages[0]?.status).toBe("delivering"));
+    expect(JSON.parse(
+      window.localStorage.getItem(`agency-agent:chat-queue:${sessionKey}`) ?? "{}",
+    )).toMatchObject({
+      pending: [{ id: clientId, serverDeliveryId: `delivery:${clientId}` }],
+    });
+    act(() => result.current.resumeQueue());
+    expect(result.current.isQueuePaused).toBe(false);
+
+    gateway.snapshot = { bootedAtMs: 11_000 };
+    act(() => gateway.emitStatus("connected"));
+
+    await waitFor(() => expect(result.current.queuedMessages[0]?.status).toBe("delivering"));
+    expect(result.current.isQueuePaused).toBe(false);
+    expect(result.current.queuedMessages[0]).toMatchObject({
+      id: clientId,
+      deliveryIssue: undefined,
+    });
+
+    act(() => {
+      gateway.emit("session.message", {
+        sessionKey,
+        messageId: "voice-durable-row",
+        messageSeq: 1,
+        message: {
+          role: "user",
+          content: "transcribed voice note",
+          timestamp: Date.now(),
+          __openclaw: {
+            id: "voice-durable-row",
+            seq: 1,
+            clientMessageId: clientId,
+          },
+        },
+      });
+    });
+    await waitFor(() => expect(result.current.queuedCount).toBe(0));
+  });
+
+  it("parks a dropped voice delivery after restore without relying on a failure transcript", async () => {
+    const gateway = new MockGatewayClient();
+    const sessionKey = "agent:test:aa:dropped-voice-restore";
+    const clientId = "dropped-voice-browser-row";
+    gateway.deliveryStatusPayloads.set(clientId, {
+      status: "dropped",
+      deliveryId: `delivery:${clientId}`,
+      lastError: "failure notice append also failed",
+    });
+    window.localStorage.setItem(
+      `agency-agent:chat-queue:${sessionKey}`,
+      JSON.stringify({
+        version: 1,
+        paused: false,
+        pending: [{
+          kind: "message",
+          id: clientId,
+          createdAt: Date.now(),
+          sessionKey,
+          text: "Voice note",
+          displayText: "Voice note",
+          attachments: [{
+            workspaceId: "workspace-test",
+            path: "attachments/dropped.webm",
+            fileName: "dropped.webm",
+            mimeType: "audio/webm",
+            size: 128,
+            origin: "voice-recorder",
+          }],
+          serverDeliveryId: `delivery:${clientId}`,
+        }],
+      }),
+    );
+
+    const { result } = renderHook(
+      () => useChatSync(sessionKey, { agentId: "test" }),
+      { wrapper: createWrapper(gateway) },
+    );
+
+    await waitFor(() => {
+      expect(result.current.isQueuePaused).toBe(true);
+      expect(result.current.queuedMessages[0]).toMatchObject({
+        id: clientId,
+        status: undefined,
+        deliveryIssue: expect.stringContaining("still saved"),
+      });
+    });
+    const stored = JSON.parse(
+      window.localStorage.getItem(`agency-agent:chat-queue:${sessionKey}`) ?? "{}",
+    ) as { pending?: Array<{ serverAttemptId?: string; serverDeliveryId?: string }> };
+    expect(stored.pending?.[0]?.serverAttemptId).toEqual(expect.any(String));
+    expect(stored.pending?.[0]?.serverAttemptId).not.toBe(clientId);
+    expect(stored.pending?.[0]?.serverDeliveryId).toBeUndefined();
+  });
+
+  it("rotates a dropped attempt when the browser lost its original delivery receipt", async () => {
+    const gateway = new MockGatewayClient();
+    const sessionKey = "agent:test:aa:dropped-voice-lost-receipt";
+    const clientId = "dropped-lost-receipt-row";
+    const voiceRef = {
+      workspaceId: "workspace-test",
+      path: "attachments/dropped-lost-receipt.webm",
+      fileName: "dropped-lost-receipt.webm",
+      mimeType: "audio/webm",
+      size: 128,
+      origin: "voice-recorder" as const,
+    };
+    gateway.appendMessagePayloads.set(clientId, {
+      deliveryId: `delivery:${clientId}`,
+      deliveryStatus: "dropped",
+    });
+    window.localStorage.setItem(
+      `agency-agent:chat-queue:${sessionKey}`,
+      JSON.stringify({
+        version: 1,
+        paused: true,
+        pending: [{
+          kind: "message",
+          id: clientId,
+          createdAt: Date.now(),
+          sessionKey,
+          text: appendAttachmentManifest("", [voiceRef]),
+          displayText: "Voice note",
+          attachments: [voiceRef],
+        }],
+      }),
+    );
+    const { result } = renderHook(
+      () => useChatSync(sessionKey, { agentId: "test" }),
+      { wrapper: createWrapper(gateway) },
+    );
+    await waitFor(() => expect(result.current.queuedCount).toBe(1));
+
+    await act(async () => {
+      await result.current.sendNowFromQueue(clientId);
+    });
+    await waitFor(() => {
+      expect(result.current.isQueuePaused).toBe(true);
+      expect(result.current.queuedMessages[0]).toMatchObject({
+        id: clientId,
+        status: undefined,
+        deliveryIssue: expect.stringContaining("still saved"),
+      });
+    });
+    const stored = JSON.parse(
+      window.localStorage.getItem(`agency-agent:chat-queue:${sessionKey}`) ?? "{}",
+    ) as { pending?: Array<{ serverAttemptId?: string }> };
+    const retryId = stored.pending?.[0]?.serverAttemptId;
+    expect(retryId).toEqual(expect.any(String));
+    expect(retryId).not.toBe(clientId);
+
+    act(() => result.current.resumeQueue());
+    await waitFor(() => {
+      expect(gateway.request).toHaveBeenCalledWith(
+        "chat.appendMessage",
+        expect.objectContaining({ idempotencyKey: retryId }),
+      );
+    });
+  });
+
+  it("parks a missing delivery for a same-identity retry after checking the transcript", async () => {
+    const gateway = new MockGatewayClient();
+    const sessionKey = "agent:test:aa:missing-voice-restore";
+    const clientId = "missing-voice-browser-row";
+    gateway.deliveryStatusPayloads.set(clientId, { status: "missing" });
+    window.localStorage.setItem(
+      `agency-agent:chat-queue:${sessionKey}`,
+      JSON.stringify({
+        version: 1,
+        paused: false,
+        pending: [{
+          kind: "message",
+          id: clientId,
+          createdAt: Date.now(),
+          sessionKey,
+          text: "Voice note",
+          displayText: "Voice note",
+          attachments: [{
+            workspaceId: "workspace-test",
+            path: "attachments/missing.webm",
+            fileName: "missing.webm",
+            mimeType: "audio/webm",
+            size: 128,
+            origin: "voice-recorder",
+          }],
+          serverDeliveryId: `delivery:${clientId}`,
+        }],
+      }),
+    );
+
+    const { result } = renderHook(
+      () => useChatSync(sessionKey, { agentId: "test" }),
+      { wrapper: createWrapper(gateway) },
+    );
+    await waitFor(() => {
+      expect(result.current.isQueuePaused).toBe(true);
+      expect(result.current.queuedMessages[0]).toMatchObject({
+        kind: "message",
+        deliveryIssue: expect.stringContaining("couldn’t confirm this delivery"),
+      });
+    });
+    const stored = JSON.parse(
+      window.localStorage.getItem(`agency-agent:chat-queue:${sessionKey}`) ?? "{}",
+    ) as { pending?: Array<{ serverAttemptId?: string; serverDeliveryId?: string }> };
+    expect(stored.pending?.[0]?.serverAttemptId).toBeUndefined();
+    expect(stored.pending?.[0]?.serverDeliveryId).toBeUndefined();
+
+    act(() => result.current.resumeQueue());
+    await waitFor(() => {
+      expect(gateway.request).toHaveBeenCalledWith(
+        "chat.appendMessage",
+        expect.objectContaining({ idempotencyKey: clientId }),
+      );
+    });
+  });
+
+  it("retires a missing receipt when the matching durable transcript row exists", async () => {
+    const gateway = new MockGatewayClient();
+    const sessionKey = "agent:test:aa:missing-receipt-with-transcript";
+    const clientId = "missing-receipt-transcript-row";
+    gateway.deliveryStatusPayloads.set(clientId, { status: "missing" });
+    gateway.historyPayload = {
+      messages: [{
+        role: "user",
+        content: "transcribed voice note",
+        timestamp: Date.now(),
+        __openclaw: {
+          id: "durable-voice-row",
+          seq: 1,
+          clientMessageId: clientId,
+        },
+      }],
+      status: null,
+      activeRunId: null,
+    };
+    window.localStorage.setItem(
+      `agency-agent:chat-queue:${sessionKey}`,
+      JSON.stringify({
+        version: 1,
+        paused: false,
+        pending: [{
+          kind: "message",
+          id: clientId,
+          createdAt: Date.now(),
+          sessionKey,
+          text: "Voice note",
+          displayText: "Voice note",
+          attachments: [{
+            workspaceId: "workspace-test",
+            path: "attachments/found.webm",
+            fileName: "found.webm",
+            mimeType: "audio/webm",
+            size: 128,
+            origin: "voice-recorder",
+          }],
+          serverDeliveryId: `delivery:${clientId}`,
+        }],
+      }),
+    );
+
+    const { result } = renderHook(
+      () => useChatSync(sessionKey, { agentId: "test" }),
+      { wrapper: createWrapper(gateway) },
+    );
+
+    await waitFor(() => expect(result.current.queuedCount).toBe(0));
+    expect(gateway.request).not.toHaveBeenCalledWith(
+      "chat.appendMessage",
+      expect.anything(),
+    );
+  });
+
+  it("keeps a terminally failed voice delivery removable and gives retry a fresh identity", async () => {
+    const gateway = new MockGatewayClient();
+    const sessionKey = "agent:test:aa:failed-voice-delivery";
+    const clientId = "failed-voice-row";
+    const voiceRef = {
+      workspaceId: "workspace-test",
+      path: "attachments/failed.webm",
+      fileName: "failed.webm",
+      mimeType: "audio/webm",
+      size: 256,
+      origin: "voice-recorder" as const,
+    };
+    window.localStorage.setItem(
+      `agency-agent:chat-queue:${sessionKey}`,
+      JSON.stringify({
+        version: 1,
+        paused: true,
+        pending: [{
+          kind: "message",
+          id: clientId,
+          createdAt: Date.now(),
+          sessionKey,
+          text: appendAttachmentManifest("", [voiceRef]),
+          displayText: "Voice note",
+          attachments: [voiceRef],
+        }],
+      }),
+    );
+    const { result } = renderHook(
+      () => useChatSync(sessionKey, { agentId: "test" }),
+      { wrapper: createWrapper(gateway) },
+    );
+    await waitFor(() => expect(result.current.queuedCount).toBe(1));
+    await act(async () => {
+      await result.current.sendNowFromQueue(clientId);
+    });
+    const firstDeliveryId = `delivery:${clientId}`;
+
+    act(() => {
+      gateway.emit("session.message", {
+        sessionKey,
+        messageId: "voice-delivery-failed",
+        messageSeq: 1,
+        message: {
+          role: "user",
+          content: "[system] Voice delivery failed",
+          timestamp: Date.now(),
+          openclawSystem: {
+            type: "session-input-failed",
+            severity: "warn",
+            data: { deliveryId: firstDeliveryId },
+          },
+          __openclaw: { id: "voice-delivery-failed", seq: 1 },
+        },
+      });
+    });
+
+    await waitFor(() => {
+      expect(result.current.isQueuePaused).toBe(true);
+      expect(result.current.queuedMessages[0]).toMatchObject({
+        id: clientId,
+        status: undefined,
+        deliveryIssue: expect.stringContaining("still saved"),
+      });
+    });
+    const stored = JSON.parse(
+      window.localStorage.getItem(`agency-agent:chat-queue:${sessionKey}`) ?? "{}",
+    ) as { pending?: Array<{ serverAttemptId?: string; serverDeliveryId?: string }> };
+    const retryId = stored.pending?.[0]?.serverAttemptId;
+    expect(retryId).toEqual(expect.any(String));
+    expect(retryId).not.toBe(clientId);
+    expect(stored.pending?.[0]?.serverDeliveryId).toBeUndefined();
+
+    act(() => result.current.resumeQueue());
+    await waitFor(() => {
+      expect(gateway.request).toHaveBeenCalledWith(
+        "chat.appendMessage",
+        expect.objectContaining({ idempotencyKey: retryId }),
+      );
+    });
   });
 
   it("does not release a delivery on an ordinary same-boot reconnect", async () => {

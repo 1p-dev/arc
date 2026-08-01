@@ -16,6 +16,7 @@ function controls(): AudioRecorderControls {
     pause: vi.fn(),
     resume: vi.fn(),
     cancel: vi.fn(),
+    restore: vi.fn(),
     setSending: vi.fn(),
     setWaiting: vi.fn(),
     setIdle: vi.fn(),
@@ -389,7 +390,7 @@ describe("AudioRecorder mode controls", () => {
 
     fireEvent.click(cancel);
     expect(recorderControls.cancel).toHaveBeenCalledOnce();
-    expect(onCancel).toHaveBeenCalledOnce();
+    await waitFor(() => expect(onCancel).toHaveBeenCalledOnce());
   });
 
   it("resumes a paused recording and still allows it to be sent", () => {
@@ -398,7 +399,13 @@ describe("AudioRecorder mode controls", () => {
     render(
       <AudioRecorder
         {...defaultInputDeviceProps}
-        state={{ phase: "paused", elapsed: 8, waveform: null, streaming: false }}
+        state={{
+          phase: "paused",
+          elapsed: 8,
+          waveform: null,
+          streaming: false,
+          durability: "saved",
+        }}
         controls={recorderControls}
         onSend={vi.fn()}
         onCancel={vi.fn()}
@@ -442,27 +449,166 @@ describe("AudioRecorder mode controls", () => {
     expect(screen.getByTestId("pause-resume-icon").querySelectorAll("svg")).toHaveLength(1);
     expect(resume.querySelector("svg.fill-current")).not.toBeNull();
     expect(screen.queryByTestId("recorder-activity-indicator")).not.toBeInTheDocument();
-    expect(screen.getByTestId("recorder-elapsed")).toHaveClass(
-      "mr-2",
-      "min-w-[3ch]",
-      "text-sm",
-      "text-foreground",
-      "opacity-0",
-      "transition-none",
-    );
-    expect(screen.getByTestId("recorder-elapsed")).toHaveAttribute("aria-hidden", "true");
-    expect(screen.getByTestId("audio-recorder-row").querySelector("canvas")).toHaveClass(
-      "opacity-0",
-      "transition-opacity",
-      "motion-reduce:transition-none",
-    );
+    expect(screen.queryByTestId("recorder-elapsed")).not.toBeInTheDocument();
+    expect(screen.getByTestId("audio-recorder-row").querySelector("canvas")).toBeNull();
     expect(screen.getByRole("button", { name: "Send recording" })).toBeEnabled();
+    expect(screen.getByRole("status")).toHaveTextContent("Paused · Saved on this device");
 
     fireEvent.click(resume);
     expect(recorderControls.resume).toHaveBeenCalledOnce();
   });
 
-  it("keeps mode exits visible while waiting for the agent reply", () => {
+  it("shows when a paused recording is still being saved", () => {
+    render(
+      <AudioRecorder
+        {...defaultInputDeviceProps}
+        state={{
+          phase: "paused",
+          elapsed: 8,
+          waveform: null,
+          streaming: false,
+          durability: "saving",
+        }}
+        controls={controls()}
+        onSend={vi.fn()}
+        onCancel={vi.fn()}
+        sendDisabled={false}
+        speakBackEnabled={false}
+        speakBackPending={false}
+        onSpeakBackChange={vi.fn()}
+        continueListeningEnabled={false}
+        onContinueListeningChange={vi.fn()}
+        autoSubmitEnabled
+        onAutoSubmitChange={vi.fn()}
+        autoSubmitSensitivity="balanced"
+        onAutoSubmitSensitivityChange={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByRole("status")).toHaveTextContent("Saving recording...");
+    expect(screen.getByRole("button", { name: "Resume recording" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Send recording" })).toBeDisabled();
+  });
+
+  it("shows a recovered recording with playback and deletion controls", () => {
+    render(
+      <AudioRecorder
+        {...defaultInputDeviceProps}
+        state={{
+          phase: "recovered",
+          elapsed: 205,
+          waveform: null,
+          streaming: false,
+          durability: "saved",
+          playbackUrl: "blob:recovered-recording",
+          jobId: "voice-job",
+        }}
+        controls={controls()}
+        onSend={vi.fn()}
+        onCancel={vi.fn()}
+        sendDisabled={false}
+        speakBackEnabled={false}
+        speakBackPending={false}
+        onSpeakBackChange={vi.fn()}
+        continueListeningEnabled={false}
+        onContinueListeningChange={vi.fn()}
+        autoSubmitEnabled
+        onAutoSubmitChange={vi.fn()}
+        autoSubmitSensitivity="balanced"
+        onAutoSubmitSensitivityChange={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Recovered recording · Saved on this device",
+    );
+    expect(screen.getByRole("button", { name: "Play recovered recording" }))
+      .toHaveTextContent(/Play\s*3:25/);
+    expect(screen.getByRole("button", { name: "Delete saved recording" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Send recovered recording" })).toBeEnabled();
+  });
+
+  it("shows the storage error instead of claiming a recovered recording is saved", () => {
+    render(
+      <AudioRecorder
+        {...defaultInputDeviceProps}
+        state={{
+          phase: "recovered",
+          elapsed: 205,
+          waveform: null,
+          streaming: false,
+          durability: "error",
+          durabilityError: "This browser couldn’t delete the saved recording. It is still available here.",
+          playbackUrl: "blob:recovered-recording",
+          jobId: "voice-job",
+        }}
+        controls={controls()}
+        onSend={vi.fn()}
+        onCancel={vi.fn()}
+        sendDisabled={false}
+        speakBackEnabled={false}
+        speakBackPending={false}
+        onSpeakBackChange={vi.fn()}
+        continueListeningEnabled={false}
+        onContinueListeningChange={vi.fn()}
+        autoSubmitEnabled
+        onAutoSubmitChange={vi.fn()}
+        autoSubmitSensitivity="balanced"
+        onAutoSubmitSensitivityChange={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByRole("status")).toHaveTextContent("couldn’t delete");
+    expect(screen.getByRole("status")).not.toHaveTextContent("Saved on this device");
+  });
+
+  it("keeps a recovered recording visible when durable deletion fails", async () => {
+    let rejectDelete: ((error: Error) => void) | undefined;
+    const recorderControls = controls();
+    recorderControls.cancel = vi.fn(() => new Promise<void>((_resolve, reject) => {
+      rejectDelete = reject;
+    }));
+    const onCancel = vi.fn();
+    render(
+      <AudioRecorder
+        {...defaultInputDeviceProps}
+        state={{
+          phase: "recovered",
+          elapsed: 205,
+          waveform: null,
+          streaming: false,
+          durability: "saved",
+          playbackUrl: "blob:recovered-recording",
+          jobId: "voice-job",
+        }}
+        controls={recorderControls}
+        onSend={vi.fn()}
+        onCancel={onCancel}
+        sendDisabled={false}
+        speakBackEnabled={false}
+        speakBackPending={false}
+        onSpeakBackChange={vi.fn()}
+        continueListeningEnabled={false}
+        onContinueListeningChange={vi.fn()}
+        autoSubmitEnabled
+        onAutoSubmitChange={vi.fn()}
+        autoSubmitSensitivity="balanced"
+        onAutoSubmitSensitivityChange={vi.fn()}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Delete saved recording" }));
+    expect(screen.getByRole("button", { name: "Deleting recording" })).toBeDisabled();
+    await act(async () => rejectDelete?.(new Error("IndexedDB delete failed")));
+
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "Delete saved recording" })).toBeEnabled();
+    });
+    expect(onCancel).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "Send recovered recording" })).toBeEnabled();
+  });
+
+  it("keeps mode exits visible while waiting for the agent reply", async () => {
     const recorderControls = controls();
     const onCancel = vi.fn();
 
@@ -498,7 +644,7 @@ describe("AudioRecorder mode controls", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Exit Continue Listening" }));
     expect(recorderControls.cancel).toHaveBeenCalledOnce();
-    expect(onCancel).toHaveBeenCalledOnce();
+    await waitFor(() => expect(onCancel).toHaveBeenCalledOnce());
   });
 
   it("keeps the recorder controls mounted while audio is being submitted", () => {

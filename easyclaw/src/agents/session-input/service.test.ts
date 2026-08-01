@@ -263,6 +263,37 @@ describe("session input delivery service", () => {
     expect(harness.deps.runTurn).toHaveBeenCalledOnce();
   });
 
+  it("rejects unknown or invalid fields in queued session overrides", () => {
+    const harness = createHarness();
+    harnesses.push(harness);
+
+    expect(() =>
+      harness.service.deliver({
+        sessionKey: "agent:main:invalid-overrides",
+        idempotencyKey: "invalid-overrides-1",
+        input: {
+          kind: "user",
+          text: "Voice transcript",
+          sessionOverrides: { systemPrompt: "unsafe" },
+        } as never,
+        steerMode: "defer",
+      }),
+    ).toThrow("session input sessionOverrides are invalid");
+    expect(() =>
+      harness.service.deliver({
+        sessionKey: "agent:main:invalid-overrides",
+        idempotencyKey: "invalid-overrides-2",
+        input: {
+          kind: "user",
+          text: "Voice transcript",
+          sessionOverrides: { fastMode: "yes" },
+        } as never,
+        steerMode: "defer",
+      }),
+    ).toThrow("session input sessionOverrides are invalid");
+    expect(harness.store.countQueued()).toBe(0);
+  });
+
   it("gives a trusted callback its own durable owner-authorised turn", async () => {
     const harness = createHarness({ trySteer: vi.fn(() => true) });
     harnesses.push(harness);

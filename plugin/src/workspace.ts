@@ -1,6 +1,7 @@
 import * as fs from "fs/promises";
 import * as fsSync from "fs";
 import * as path from "path";
+import { createHash } from "crypto";
 import { homedir } from "os";
 import type { Workspace, WorkspaceRef } from "./types.js";
 
@@ -969,40 +970,364 @@ export async function writeWorkspaceFileFromBuffer(
   return writeWorkspaceFileFromRaw(ref, relativePath, raw, overwrite, beforeCommit);
 }
 
+type ExistingUploadTarget = "missing" | "identical" | "different";
+type UploadFileIdentity = {
+  dev: number;
+  ino: number;
+  size: number;
+  mtimeMs: number;
+  ctimeMs: number;
+};
+
+function sameUploadFileIdentity(left: UploadFileIdentity, right: UploadFileIdentity): boolean {
+  return (
+    left.dev === right.dev &&
+    left.ino === right.ino &&
+    left.size === right.size &&
+    left.mtimeMs === right.mtimeMs &&
+    left.ctimeMs === right.ctimeMs
+  );
+}
+
+function sameUploadFileNode(left: UploadFileIdentity, right: UploadFileIdentity): boolean {
+  return left.dev === right.dev && left.ino === right.ino;
+}
+
+async function uploadTargetPathIdentity(
+  targetPath: string,
+  expected: UploadFileIdentity,
+): Promise<"missing" | "same" | "different"> {
+  let current;
+  try {
+    current = await fs.lstat(targetPath);
+  } catch (error) {
+    if (isMissingPathError(error)) return "missing";
+    throw error;
+  }
+  if (
+    !current.isFile() ||
+    current.isSymbolicLink() ||
+    current.dev !== expected.dev ||
+    current.ino !== expected.ino ||
+    current.size !== expected.size ||
+    current.mtimeMs !== expected.mtimeMs ||
+    current.ctimeMs !== expected.ctimeMs
+  ) {
+    return "different";
+  }
+  return "same";
+}
+
+async function compareExistingUploadTarget(
+  sourcePath: string,
+  targetPath: string,
+): Promise<ExistingUploadTarget> {
+  let targetPathStat;
+  try {
+    targetPathStat = await fs.lstat(targetPath);
+  } catch (error) {
+    if (isMissingPathError(error)) return "missing";
+    throw error;
+  }
+  if (!targetPathStat.isFile() || targetPathStat.isSymbolicLink()) return "different";
+
+  const noFollowFlag =
+    typeof fsSync.constants.O_NOFOLLOW === "number" ? fsSync.constants.O_NOFOLLOW : 0;
+  const readFlags = fsSync.constants.O_RDONLY | noFollowFlag;
+  const sourceHandle = await fs.open(sourcePath, readFlags);
+  let targetHandle;
+  try {
+    targetHandle = await fs.open(targetPath, readFlags);
+  } catch (error) {
+    await sourceHandle.close().catch(() => undefined);
+    if (isMissingPathError(error)) return "missing";
+    if ((error as NodeJS.ErrnoException).code === "ELOOP") return "different";
+    throw error;
+  }
+  try {
+    const [sourceStat, targetStat] = await Promise.all([
+      sourceHandle.stat(),
+      targetHandle.stat(),
+    ]);
+    if (!sourceStat.isFile() || !targetStat.isFile() || sourceStat.size !== targetStat.size) {
+      return "different";
+    }
+    if (sourceStat.dev === targetStat.dev && sourceStat.ino === targetStat.ino) {
+      const identity = await uploadTargetPathIdentity(targetPath, targetStat);
+      return identity === "same" ? "identical" : identity;
+    }
+
+    const sourceBuffer = Buffer.allocUnsafe(64 * 1024);
+    const targetBuffer = Buffer.allocUnsafe(64 * 1024);
+    let position = 0;
+    while (position < sourceStat.size) {
+      const length = Math.min(sourceBuffer.length, sourceStat.size - position);
+      const [sourceRead, targetRead] = await Promise.all([
+        sourceHandle.read(sourceBuffer, 0, length, position),
+        targetHandle.read(targetBuffer, 0, length, position),
+      ]);
+      if (
+        sourceRead.bytesRead !== targetRead.bytesRead ||
+        !sourceBuffer
+          .subarray(0, sourceRead.bytesRead)
+          .equals(targetBuffer.subarray(0, targetRead.bytesRead))
+      ) {
+        return "different";
+      }
+      if (sourceRead.bytesRead === 0) return "different";
+      position += sourceRead.bytesRead;
+    }
+
+    const identity = await uploadTargetPathIdentity(targetPath, targetStat);
+    return identity === "same" ? "identical" : identity;
+  } finally {
+    await Promise.allSettled([sourceHandle.close(), targetHandle.close()]);
+  }
+}
+
+function workspaceUploadCommitTempPath(targetPath: string, sourcePath: string): string {
+  const sourceKey = createHash("sha256")
+    .update(path.resolve(sourcePath))
+    .digest("hex")
+    .slice(0, 16);
+  return path.join(
+    path.dirname(targetPath),
+    `.${path.basename(targetPath)}.${sourceKey}.uploading`,
+  );
+}
+
+/** Prepare complete bytes beside the destination without exposing them there. */
+async function prepareWorkspaceUploadCommitFile(
+  sourcePath: string,
+  temporaryPath: string,
+  expectedSource: UploadFileIdentity,
+): Promise<UploadFileIdentity> {
+  const existing = await compareExistingUploadTarget(sourcePath, temporaryPath);
+  if (existing === "identical") {
+    const [currentSource, temporary] = await Promise.all([
+      fs.lstat(sourcePath),
+      fs.lstat(temporaryPath),
+    ]);
+    if (!sameUploadFileIdentity(currentSource, expectedSource)) {
+      throw new Error("workspace_upload_commit_mismatch");
+    }
+    return temporary;
+  }
+  if (existing === "different") await fs.rm(temporaryPath, { force: true });
+
+  await fs.copyFile(sourcePath, temporaryPath, fsSync.constants.COPYFILE_EXCL);
+  const [currentSource, temporary] = await Promise.all([
+    fs.lstat(sourcePath),
+    fs.lstat(temporaryPath),
+  ]);
+  if (
+    !currentSource.isFile() ||
+    currentSource.isSymbolicLink() ||
+    !sameUploadFileIdentity(currentSource, expectedSource) ||
+    !temporary.isFile() ||
+    temporary.isSymbolicLink() ||
+    temporary.size !== expectedSource.size
+  ) {
+    throw new Error("workspace_upload_commit_mismatch");
+  }
+  return temporary;
+}
+
+/** Publish one complete inode atomically, without replacing a concurrent file. */
+async function publishWorkspaceUploadMissingOnly(
+  sourcePath: string,
+  publicationPath: string,
+  targetPath: string,
+): Promise<"published" | "identical"> {
+  try {
+    fsSync.linkSync(publicationPath, targetPath);
+    return "published";
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+    if ((await compareExistingUploadTarget(sourcePath, targetPath)) === "identical") {
+      return "identical";
+    }
+    throw new Error("workspace_file_exists");
+  }
+}
+
+function resolveWorkspaceUploadCommitTargetSync(
+  ref: WorkspaceRef,
+  relativePath: string,
+  expectedRoot: WorkspacePhysicalRootIdentity,
+  expectedParent: WorkspaceDirectoryIdentity,
+): string {
+  const target = resolveWorkspacePath(ref, relativePath);
+  assertWorkspacePathPhysicallyContainedSync(ref, relativePath, {
+    allowMissing: true,
+    rejectSymlinks: true,
+    expectedRoot,
+  });
+  const parentRelative = path.dirname(target.relative);
+  const parent = resolveSafeExistingWorkspaceDirectorySync(
+    ref,
+    parentRelative === "." ? undefined : parentRelative,
+    expectedRoot,
+  );
+  if (!sameDirectoryIdentity(expectedParent, parent.identity)) {
+    throw new Error("workspace_directory_parent_changed");
+  }
+  return path.join(parent.identity.realPath, path.basename(target.abs));
+}
+
+function assertPreparedWorkspaceUploadCommitFileSync(
+  temporaryPath: string,
+  expected: UploadFileIdentity,
+): void {
+  const current = fsSync.lstatSync(temporaryPath);
+  if (
+    !current.isFile() ||
+    current.isSymbolicLink() ||
+    !sameUploadFileIdentity(expected, current)
+  ) {
+    throw new Error("workspace_upload_commit_mismatch");
+  }
+}
+
 export async function writeWorkspaceFileFromLocalPath(
   ref: WorkspaceRef,
   relativePath: string,
   sourcePath: string,
   overwrite = true,
-): Promise<{ root: string; path: string; fileName: string; size: number; modifiedAt: string }> {
+  beforeCommit?: WorkspaceMutationBeforeCommit,
+): Promise<WorkspaceFileWriteResult> {
   const { root, abs, relative } = resolveWorkspacePath(ref, relativePath);
-  const sourceStat = await fs.stat(sourcePath);
+  const sourceStat = await fs.lstat(sourcePath);
 
+  if (!sourceStat.isFile() || sourceStat.isSymbolicLink()) {
+    throw new Error("workspace_upload_source_invalid");
+  }
   if (sourceStat.size > MAX_UPLOAD_FILE_SIZE) {
     throw new Error("workspace_upload_too_large");
   }
+  if (!relative) throw new Error("invalid_workspace_path");
 
+  const expectedRoot = workspacePhysicalRootIdentity(root);
   const parentDir = path.dirname(abs);
-  await fs.mkdir(parentDir, { recursive: true });
-
-  if (!overwrite) {
-    try {
-      await fs.stat(abs);
+  assertWorkspacePathPhysicallyContainedSync(ref, relativePath, {
+    allowMissing: true,
+    rejectSymlinks: true,
+    expectedRoot,
+  });
+  fsSync.mkdirSync(parentDir, { recursive: true });
+  assertWorkspacePathPhysicallyContainedSync(ref, relativePath, {
+    allowMissing: true,
+    rejectSymlinks: true,
+    expectedRoot,
+  });
+  const parentRelative = path.dirname(relative);
+  const expectedParent = resolveSafeExistingWorkspaceDirectorySync(
+    ref,
+    parentRelative === "." ? undefined : parentRelative,
+    expectedRoot,
+  ).identity;
+  const guardedTargetPath = path.join(expectedParent.realPath, path.basename(abs));
+  const temporaryPath = workspaceUploadCommitTempPath(guardedTargetPath, sourcePath);
+  let prepared: UploadFileIdentity | undefined;
+  try {
+    const existing = await compareExistingUploadTarget(sourcePath, guardedTargetPath);
+    if (existing === "identical") {
+      const commitTargetPath = resolveWorkspaceUploadCommitTargetSync(
+        ref,
+        relativePath,
+        expectedRoot,
+        expectedParent,
+      );
+      const stat = fsSync.statSync(commitTargetPath);
+      return {
+        root,
+        path: relative,
+        fileName: path.basename(abs),
+        size: stat.size,
+        modifiedAt: stat.mtime.toISOString(),
+      };
+    }
+    if (existing === "different" && !overwrite) {
       throw new Error("workspace_file_exists");
-    } catch (error) {
-      if (error instanceof Error && error.message === "workspace_file_exists") throw error;
+    }
+
+    resolveWorkspaceUploadCommitTargetSync(ref, relativePath, expectedRoot, expectedParent);
+    prepared = await prepareWorkspaceUploadCommitFile(
+      sourcePath,
+      temporaryPath,
+      sourceStat,
+    );
+    await beforeCommit?.();
+    const commitTargetPath = resolveWorkspaceUploadCommitTargetSync(
+      ref,
+      relativePath,
+      expectedRoot,
+      expectedParent,
+    );
+    assertPreparedWorkspaceUploadCommitFileSync(temporaryPath, prepared);
+    if (!overwrite) {
+      const publication = await publishWorkspaceUploadMissingOnly(
+        sourcePath,
+        temporaryPath,
+        commitTargetPath,
+      );
+      if (publication === "published") {
+        const publicationStat = fsSync.lstatSync(temporaryPath);
+        const targetStat = fsSync.lstatSync(commitTargetPath);
+        if (
+          !targetStat.isFile() ||
+          targetStat.isSymbolicLink() ||
+          publicationStat.dev !== targetStat.dev ||
+          publicationStat.ino !== targetStat.ino ||
+          targetStat.size !== sourceStat.size
+        ) {
+          throw new Error("workspace_upload_commit_mismatch");
+        }
+      }
+    } else {
+      fsSync.renameSync(temporaryPath, commitTargetPath);
+      const targetStat = fsSync.lstatSync(commitTargetPath);
+      if (
+        !targetStat.isFile() ||
+        targetStat.isSymbolicLink() ||
+        prepared.dev !== targetStat.dev ||
+        prepared.ino !== targetStat.ino ||
+        targetStat.size !== sourceStat.size
+      ) {
+        throw new Error("workspace_upload_commit_mismatch");
+      }
+    }
+    const finalTargetPath = resolveWorkspaceUploadCommitTargetSync(
+      ref,
+      relativePath,
+      expectedRoot,
+      expectedParent,
+    );
+    const stat = fsSync.statSync(finalTargetPath);
+    return {
+      root,
+      path: relative,
+      fileName: path.basename(abs),
+      size: stat.size,
+      modifiedAt: stat.mtime.toISOString(),
+    };
+  } finally {
+    if (prepared) {
+      try {
+        resolveWorkspaceUploadCommitTargetSync(ref, relativePath, expectedRoot, expectedParent);
+        const currentTemporary = fsSync.lstatSync(temporaryPath);
+        if (
+          currentTemporary.isFile() &&
+          !currentTemporary.isSymbolicLink() &&
+          sameUploadFileNode(prepared, currentTemporary)
+        ) {
+          fsSync.unlinkSync(temporaryPath);
+        }
+      } catch {
+        // A rebound parent or replaced staging path must not be followed during cleanup.
+      }
     }
   }
-
-  await fs.copyFile(sourcePath, abs);
-  const stat = await fs.stat(abs);
-  return {
-    root,
-    path: relative,
-    fileName: path.basename(abs),
-    size: stat.size,
-    modifiedAt: stat.mtime.toISOString(),
-  };
 }
 
 export async function deleteWorkspacePath(ref: WorkspaceRef, relativePath: string): Promise<void> {

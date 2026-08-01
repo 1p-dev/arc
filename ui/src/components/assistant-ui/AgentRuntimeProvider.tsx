@@ -32,6 +32,8 @@ import {
   uploadChatAttachment,
 } from "@/lib/chat-attachment-store";
 import { ChatAttachmentAdapter } from "@/lib/chat-attachment-adapter";
+import { getVoiceMediaStore } from "@/lib/voice-media-store";
+import type { AudioRecordingResult } from "@/hooks/useAudioRecorder";
 import {
   useChatModelSendRef,
   useChatModel,
@@ -929,11 +931,12 @@ export function AgentRuntimeProvider({
     },
   });
 
-  // Audio recording: upload blob to workspace and send as a message
-  const handleSendAudio = useCallback(async (blob: Blob) => {
-    if (readOnly) return;
+  // Audio recording: hand a small IndexedDB job reference to the durable chat
+  // outbox. The outbox owns upload, ordering and server delivery from here.
+  const handleSendAudio = useCallback(async (recording: AudioRecordingResult) => {
+    if (readOnly) throw new Error("This chat is read-only, so the voice note was not sent.");
     if (chatStartedRef.current && !(await awaitPendingSessionSettings())) {
-      return;
+      throw new Error("The voice note is still saved, but the chat settings were not ready. Try sending it again.");
     }
     // Signal chat started for audio recordings (same as text messages)
     let firstTurnOverrides: Record<string, unknown> | undefined;
@@ -950,65 +953,83 @@ export function AgentRuntimeProvider({
       chatStartedRef.current = true;
     }
 
-    const uploadAbort = new AbortController();
-    uploadAbortRef.current = uploadAbort;
-    try {
-      const base64 = await blobToBase64(blob);
-      const mimeType = blob.type || "audio/webm";
-      const ext = mimeType.includes("mp4") ? "m4a" : "webm";
-      const fileName = `recording-${new Date().toISOString().replace(/[:.]/g, "-")}.${ext}`;
-      const label = "Uploading voice recording...";
-      setUploadProgress({ active: true, label, value: 4, canCancel: true, cancel: () => uploadAbort.abort() });
-      const ref = await uploadChatAttachment(gateway, agentName, {
-        fileName,
-        mimeType,
-        file: blob,
-        onProgress: ({ loaded, total }) => {
-          setUploadProgress({
-            active: true,
-            label,
-            value: total > 0 ? Math.min(99, Math.round((loaded / total) * 100)) : 0,
-            canCancel: true,
-            cancel: () => uploadAbort.abort(),
-          });
-        },
-        signal: uploadAbort.signal,
-      });
-      const voiceRef: ChatAttachmentRef = { ...ref, origin: "voice-recorder" };
-      const url = await buildSignedWorkspaceFileUrl(gateway, ref, {
-        fileName: ref.fileName,
-      });
-      setUploadProgress({ active: true, label, value: 100, canCancel: false });
-
-      // Send as an attachment
-      const attachment: RpcAttachment = {
-        mimeType,
-        content: base64,
-        fileName: ref.fileName,
-        workspaceId: ref.workspaceId,
-        path: ref.path,
-        size: ref.size,
-        url,
-        origin: "voice-recorder",
-      };
-      await submitMessage(
-        appendAttachmentManifest("", [voiceRef]),
-        undefined,
-        [attachment],
-        "",
-        firstTurnOverrides ? { sessionOverrides: firstTurnOverrides } : undefined,
+    const store = getVoiceMediaStore();
+    await store.open();
+    const mimeType = recording.blob.type || "audio/webm";
+    const ext = mimeType.includes("mp4") ? "m4a" : "webm";
+    const fileName = `recording-${new Date().toISOString().replace(/[:.]/g, "-")}.${ext}`;
+    if (recording.sessionKey && recording.sessionKey !== effectiveKey) {
+      throw new Error(
+        "This saved voice note belongs to another chat. Return to that chat to send it.",
       );
-    } catch (error) {
-      if (error instanceof Error && error.name === "AbortError") {
-        return;
-      }
-      throw error;
-    } finally {
-      uploadAbortRef.current = null;
-      setUploadProgress(idleUploadProgress);
     }
+    const recordingOwnerId = recording.ownerId?.trim() || effectiveKey;
+    let jobId = recording.jobId;
+    let supersededJobId: string | undefined;
+    if (jobId) {
+      const existing = await store.getJob(jobId);
+      let completeForThisChat = Boolean(
+        existing
+        && existing.ownerId === recordingOwnerId
+        && existing.sessionKey === effectiveKey
+        && existing.chunkCount > 0
+        && existing.byteLength === recording.blob.size,
+      );
+      if (completeForThisChat) {
+        try {
+          completeForThisChat = (await store.reconstructBlob(jobId)).size === recording.blob.size;
+        } catch {
+          completeForThisChat = false;
+        }
+      }
+      if (completeForThisChat) {
+        await store.checkpointJob(jobId, {
+          status: "ready",
+          durationMs: recording.durationMs,
+        });
+      } else {
+        if (existing?.sessionKey === effectiveKey) supersededJobId = existing.id;
+        jobId = undefined;
+      }
+    }
+    if (!jobId) {
+      const job = await store.createJob({
+        ownerId: recordingOwnerId,
+        sessionKey: effectiveKey,
+        mimeType,
+        fileName,
+      });
+      jobId = job.id;
+      await store.finaliseJob(jobId, { sequence: 0, blob: recording.blob });
+      await store.checkpointJob(jobId, {
+        status: "ready",
+        durationMs: recording.durationMs,
+      });
+      if (supersededJobId) {
+        await store.deleteJob(supersededJobId).catch(() => undefined);
+      }
+    }
+    recording.jobId = jobId;
+    recording.ownerId = recordingOwnerId;
+    recording.sessionKey = effectiveKey;
+    const attachment: RpcAttachment = {
+      mimeType,
+      fileName,
+      size: recording.blob.size,
+      localVoiceJobId: jobId,
+      origin: "voice-recorder",
+    };
+    await submitMessage(
+      "",
+      undefined,
+      [attachment],
+      "Voice note",
+      {
+        requireDurableOutbox: true,
+        ...(firstTurnOverrides ? { sessionOverrides: firstTurnOverrides } : {}),
+      },
+    );
   }, [
-    agentName,
     effectiveKey,
     gateway,
     submitMessage,
@@ -1019,6 +1040,7 @@ export function AgentRuntimeProvider({
     chatStartedRef,
     stampNewChatProject,
     readOnly,
+    agentName,
   ]);
 
   // Streaming audio chunks append in order without interrupting the agent. The

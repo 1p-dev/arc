@@ -1,13 +1,20 @@
 import { randomUUID } from "node:crypto";
+import { formatValidationErrors, validateSessionOverrides } from "../../gateway/protocol/index.js";
 import { SYSTEM_ENTRY_TYPE_VALUES, SYSTEM_SEVERITY_VALUES } from "../../sessions/system-entry.js";
 import { normalizeTeamChatRunContext } from "../../sessions/team-chat.js";
 import type { SessionInputQueueStore } from "./store.js";
-import { hasTrustedOwnerRunAuthority } from "./types.js";
+import {
+  hasTrustedModelOverrideAuthorization,
+  hasTrustedOwnerRunAuthority,
+  requestsSessionModelOverride,
+} from "./types.js";
 import type {
   DeliverSessionInputParams,
   DeliverSessionInputResult,
   QueuedSessionInput,
   SessionInput,
+  SessionInputDeliveryStatusParams,
+  SessionInputDeliveryStatusResult,
   SessionInputRunAuthority,
   StoredSessionInputPayload,
 } from "./types.js";
@@ -69,6 +76,11 @@ function assertInput(input: unknown): asserts input is SessionInput {
   if (!isPlainObject(input)) throw new Error("session input must be an object");
   if (input.kind === "user") {
     cleanRequiredString(input.text, "session input text");
+    if (input.sessionOverrides !== undefined && !validateSessionOverrides(input.sessionOverrides)) {
+      throw new Error(
+        `session input sessionOverrides are invalid: ${formatValidationErrors(validateSessionOverrides.errors)}`,
+      );
+    }
     if (input.inputProvenance !== undefined && !isPlainObject(input.inputProvenance)) {
       throw new Error("session input provenance must be an object");
     }
@@ -222,7 +234,8 @@ function validateStoredPayload(payload: unknown): payload is StoredSessionInputP
     (payload.consumeOnClaim === undefined || payload.consumeOnClaim === true) &&
     (payload.steerMode !== "interrupt" ||
       (payload.input.kind === "system" && payload.consumeOnClaim === undefined)) &&
-    (payload.runAuthority === undefined || hasTrustedOwnerRunAuthority(payload))
+    (payload.runAuthority === undefined || hasTrustedOwnerRunAuthority(payload)) &&
+    (payload.modelOverrideAuthorized === undefined || hasTrustedModelOverrideAuthorization(payload))
   );
 }
 
@@ -283,17 +296,26 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
 
   const deliver = (
     params: DeliverSessionInputParams,
-    runAuthority?: SessionInputRunAuthority,
+    authorization: {
+      runAuthority?: SessionInputRunAuthority;
+      modelOverrideAuthorized?: true;
+    } = {},
   ): DeliverSessionInputResult => {
+    const { runAuthority, modelOverrideAuthorized } = authorization;
     if (runAuthority && params.input.kind !== "system") {
       throw new Error("session input run authority is only available for system inputs");
     }
+    if (modelOverrideAuthorized && !requestsSessionModelOverride(params.input)) {
+      throw new Error(
+        "session input model override authorization requires a user input with a model override",
+      );
+    }
     const normalized = normalizeDelivery(
-      runAuthority
+      runAuthority || modelOverrideAuthorized
         ? {
             ...params,
-            // Authority cannot be added to an already-running turn. Give the
-            // trusted callback its own queued turn so the stamp is effective.
+            // Stored authorization cannot be added to an already-running
+            // turn. Give this input its own queued turn so the stamp applies.
             steerMode: "defer",
           }
         : params,
@@ -301,6 +323,7 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
     const result = deps.store.enqueue(normalized, {
       now: now(),
       ...(runAuthority ? { runAuthority } : {}),
+      ...(modelOverrideAuthorized ? { modelOverrideAuthorized: true } : {}),
     });
     if (result.status === "queued" || result.status === "duplicate") {
       if (normalized.steerMode === "interrupt") {
@@ -558,33 +581,33 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
         );
       }
 
-      const outcome = await new Promise<
-        "not-active" | "drained" | "ended" | "aborted" | "stopped"
-      >((resolve) => {
-        let settled = false;
-        const settle = (
-          value: "not-active" | "drained" | "ended" | "aborted" | "stopped",
-        ): void => {
-          if (settled) return;
-          settled = true;
-          resolve(value);
-        };
-        controller.signal.addEventListener("abort", () => settle("stopped"), {
-          once: true,
-        });
-        try {
-          const accepted = deps.trySteer(item, {
-            onDrained: () => settle("drained"),
-            onLost: (reason) => settle(reason),
+      const outcome = await new Promise<"not-active" | "drained" | "ended" | "aborted" | "stopped">(
+        (resolve) => {
+          let settled = false;
+          const settle = (
+            value: "not-active" | "drained" | "ended" | "aborted" | "stopped",
+          ): void => {
+            if (settled) return;
+            settled = true;
+            resolve(value);
+          };
+          controller.signal.addEventListener("abort", () => settle("stopped"), {
+            once: true,
           });
-          if (!accepted) settle("not-active");
-        } catch (error) {
-          deps.logger.debug?.(
-            `session input interrupt steer failed; preserving FIFO fallback: deliveryId=${item.deliveryId} ${errorText(error)}`,
-          );
-          settle("not-active");
-        }
-      });
+          try {
+            const accepted = deps.trySteer(item, {
+              onDrained: () => settle("drained"),
+              onLost: (reason) => settle(reason),
+            });
+            if (!accepted) settle("not-active");
+          } catch (error) {
+            deps.logger.debug?.(
+              `session input interrupt steer failed; preserving FIFO fallback: deliveryId=${item.deliveryId} ${errorText(error)}`,
+            );
+            settle("not-active");
+          }
+        },
+      );
 
       if (stopped || outcome === "stopped") return;
       if (outcome === "drained") {
@@ -665,6 +688,19 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
   };
 
   return {
+    deliveryStatus(params: SessionInputDeliveryStatusParams): SessionInputDeliveryStatusResult {
+      return deps.store.deliveryStatus(
+        {
+          sessionKey: cleanRequiredString(params.sessionKey, "session input sessionKey"),
+          idempotencyKey: cleanRequiredString(
+            params.idempotencyKey,
+            "session input idempotencyKey",
+          ),
+        },
+        { now: now() },
+      );
+    },
+
     deliver(params: DeliverSessionInputParams): DeliverSessionInputResult {
       return deliver(params);
     },
@@ -674,7 +710,14 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
       params: DeliverSessionInputParams,
       runAuthority: SessionInputRunAuthority,
     ): DeliverSessionInputResult {
-      return deliver(params, runAuthority);
+      return deliver(params, { runAuthority });
+    },
+
+    /** Gateway-only authorization seam. Public runtime callers cannot stamp rows. */
+    deliverWithModelOverrideAuthorization(
+      params: DeliverSessionInputParams,
+    ): DeliverSessionInputResult {
+      return deliver(params, { modelOverrideAuthorized: true });
     },
 
     start(): void {
