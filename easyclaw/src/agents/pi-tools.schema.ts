@@ -102,6 +102,17 @@ export function normalizeToolParameters(
     return s;
   }
 
+  // Some plugin tools declare "no arguments" as a bare `{}`. That carries no
+  // `type`, and strict validators (e.g. DeepSeek) reject the function schema
+  // outright ("schema must be a JSON Schema of 'type: \"object\"'").
+  // Canonicalize to an explicit empty object schema.
+  if (Object.keys(schema).length === 0) {
+    return {
+      ...tool,
+      parameters: applyProviderCleaning({ type: "object", properties: {} }),
+    };
+  }
+
   // If schema already has type + properties (no top-level anyOf to merge),
   // clean it for Gemini/xAI compatibility as appropriate.
   if ("type" in schema && "properties" in schema && !Array.isArray(schema.anyOf)) {
