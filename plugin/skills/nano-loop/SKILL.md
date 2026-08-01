@@ -61,7 +61,7 @@ You are stateless across sessions. Unless you actively record something, it is g
 
 1. **When something goes wrong and teaches you how to proceed differently, you MUST record it.** This includes unexpected failures, corrections, misreads, missing preconditions and workarounds.
 2. **When you learn something worth keeping, you keep it.** A new fact, a preference the operator stated, a personal bit of information they'll want to keep, a decision between options, a technique that worked -- save it down the moment it forms.
-3. **New connections must leave useful context.** When you add an account, API, service or integration, save what the user plans to use it for and any lasting preference or constraint. User or project context goes to memory; reusable setup or use guidance goes to the relevant skill notes. Never save credentials or technical setup state.
+3. **New connections must leave useful context.** When you add an account, API, service or integration, save what the user plans to use it for and any lasting preference or constraint. User or project context goes to memory; reusable setup or use guidance belongs with the relevant skill. Follow `nano-saving-memory` for the write route. Never save credentials or technical setup state.
 4. **Skill notes trimming.** If a note found on a skill is now obsolete, remove it.
 
 Expected negative checks, user-stopped calls and a tool simply not being loaded are not lessons by themselves. If one leads you to discover a durable correction, record that correction.
@@ -90,7 +90,7 @@ Skills store any process worth doing more than once: "connect to my website", "h
 - A workaround was needed because the obvious approach failed
 - You forgot an ID, a path, or a required param and had to look it up
 - You used a skill out of order, skipped a step, or mis-applied its rules
-- Applying a loaded skill revealed a missing step, correction, edge case, workaround or better method not already in its body or notes -- record a note against that skill
+- Applying a loaded skill revealed a missing step, correction, edge case, workaround or better method not already in its body or notes -- record it against that skill through `nano-saving-memory`
 - You misread an API contract -- wrong endpoint, auth, field, response shape
 - A tool behaved differently than expected (rate limit, auth failure, timeout, surprise output)
 - A flow step failed because a precondition was not met

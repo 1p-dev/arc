@@ -12,7 +12,7 @@ disable-model-invocation: true
 
 Your job is to help the operator fill a memory system. Not to write content yourself; not to invent facts; not to wander off. You're a patient interviewer + a tidy filer. The operator does the knowing; you do the asking and the saving.
 
-This skill is for **populating** existing memory systems. To CREATE a new one, use `memory-system` first; to record an individual learning at save-trigger time, use `agent-memory`; to consolidate accumulated inbox entries, you have nothing to do — that's the engram agent's job, and it runs on its own.
+This skill is for **populating** existing memory systems. To CREATE a new one, use `memory-system` first; to record an individual learning at save-trigger time, call `save_memory` directly; to consolidate accumulated inbox entries, you have nothing to do — that's the engram agent's job, and it runs on its own.
 
 ## When to load
 
@@ -117,12 +117,12 @@ Avoid: "Excellent!", "Perfect!", emoji bursts, pep talks. The operator notices t
 ## Related skills
 
 - **`memory-system`** — the router for CREATING new memory systems. Load this BEFORE memory-building if the operator wants to start from scratch (no system exists yet).
-- **`agent-memory`** — the save-side rule loaded at every save trigger. Carries the discover-first contract (`save_memory({})` then write the file yourself per WRITE.md).
+- **`nano-saving-memory`** — the force-loaded ordinary-save route. It calls `save_memory` directly, then follows the returned guide.
 
 ## Linking
 
 This skill is referenced from:
-- `agent-memory` — for "the operator wants to do a bulk capture session"
+- `memory-router` — routes "the operator wants to do a bulk capture session" here
 - `memory-system` — at the end of a successful create flow ("now let's fill it")
 - `agent-ops` — in the Memory and knowledge bases section
 - `easy-memory-search` — operator-facing reference

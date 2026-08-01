@@ -21,10 +21,10 @@ Every turn, every agent:
 
 Search is `context_search`. Work is whatever the task requires. Save is interrupt-driven — when something goes wrong, when a workaround is needed, when the operator corrects something, the agent stops and records before continuing.
 
-Two skills enforce this:
+Two force-loaded skills enforce this:
 
 - **`nano-loop`** — force-loaded. The skeleton + the triggers for when to save.
-- **`agent-memory`** — loaded on demand at save time. Decides whether to save (or edit a skill / AGENTS.md instead), then calls `save_memory`.
+- **`nano-saving-memory`** — the direct save route. It calls `save_memory` without another search or skill load, then follows the tool's result.
 
 Sandboxed agents (support bots, voice bots) have a separate path — see `sandbox-remember`.
 
@@ -49,7 +49,7 @@ The flow:
 
 Trigger phrasings: "let's build out X", "help me fill the Y knowledge base", "I have a pile of docs for Z", "quiz me about what should be in W", or just accepting Easy's offer right after a create.
 
-The `memory-building` skill is the orchestrator; it pairs with `memory-system` (create), `agent-memory` (per-turn save rule), and the Engram agent's background consolidation.
+The `memory-building` skill is the orchestrator; it pairs with `memory-system` (create), the direct `save_memory` route for each capture, and the Engram agent's background consolidation.
 
 ## Memory systems
 
@@ -169,7 +169,7 @@ A metadata index of chat sessions — token counts, message counts, pins, last-u
 ## Related skills
 
 - `nano-loop` — the search / work / save skeleton (force-loaded)
-- `agent-memory` — the save-side rule (load on save)
+- `nano-saving-memory` — the force-loaded save-side rule (call `save_memory` directly)
 - `memory-system` — router for creating/managing memory systems
 - `memory-building` — guided multi-turn sessions to fill a memory system
 - `easy-context-search` — deeper detail on the unified search tool

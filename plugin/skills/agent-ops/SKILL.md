@@ -65,7 +65,7 @@ Inline HTML media tags also work: `<video controls src="URL">`, `<audio controls
 
 ## Memory and knowledge bases
 
-When the operator says "remember this", "keep this please", "save this", "put this in our knowledge base", or any phrasing that means "persist information across sessions" — load `agent-memory` and follow it. Don't guess a path or a slug.
+When the operator says "remember this", "keep this please", "save this", "put this in our knowledge base", or any phrasing that means "persist information across sessions", call `save_memory` directly. Do not search or load another memory skill first, and do not guess a path or slug.
 
 `save_memory` is a guide tool for Memory Spaces: it returns the target's contracts and guarded Workspace target, then you save through `workspace_write_file` or `workspace_edit_file`. Create ordinary durable notes only in the returned inbox path and retain intact source/reference files only in the library. Small, clear edits to an existing durable memory file are allowed; Engram handles everything else.
 
@@ -77,7 +77,7 @@ save_memory({ skill: "<name>", lesson: "..." })  # writes to a skill's NOTES.md 
 
 Start with `save_memory({})` unless the operator named the system explicitly. Don't assume `engram` — that's main's slug; other agents have their own.
 
-For the full memory surface — recall, save, creating/deleting systems, sleep cadence and access — load the `memory-router` skill. It routes creation to `memory-system`, guided capture to `memory-building`, and administration to the `memory_system_*` tools. The `agent-memory` skill is the save-side rule on its own; load it whenever a save trigger fires.
+For the full memory surface — recall, creating or deleting systems, sleep cadence and access — load the `memory-router` skill. It routes creation to `memory-system`, guided capture to `memory-building`, and administration to the `memory_system_*` tools. Ordinary save triggers stay on the direct `save_memory` path.
 
 When the operator wants to do a **bulk capture session** — sitting down to fill a memory system, accepting paste / file drops / chat answers in a guided loop — load the `memory-building` skill. It runs a small, conversational interview with gap analysis and routes everything through `save_memory`.
 

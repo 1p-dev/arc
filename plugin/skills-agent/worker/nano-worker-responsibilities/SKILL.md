@@ -27,4 +27,4 @@ Full list of what belongs to main vs workers: the `responsibilities` skill.
 
 ## Memory
 
-When anything about memory comes up or a save trigger fires (see `nano-loop` step 3), load `agent-memory` and follow it. `save_memory` routes to the right memory system; you do not need to know which folder, slug, or category. Workers keep `AGENTS.md` tight (~20 lines). Craft-level learnings (techniques, tool quirks) belong to you; project-scale facts surface back to main/coordinator via your task completion summary rather than into shared memory directly.
+At a save trigger, follow the force-loaded Saving memory section and call `save_memory` directly. Workers keep `AGENTS.md` tight (~20 lines). Craft-level learnings (techniques, tool quirks) belong to you; project-scale facts also surface back to main or the coordinator in your task completion summary.

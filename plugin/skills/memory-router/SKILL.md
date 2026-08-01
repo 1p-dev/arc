@@ -18,7 +18,7 @@ Multiple **memory systems** exist on this instance: each agent has its own, plus
 - **`easy-memory-search`** — the model: the search → work → save loop, how recall works, and which memories you search.
 
 ## Save — record a learning
-- **`agent-memory`** — when a save trigger fires, decides what to save (a memory entry vs a skill / AGENTS.md edit) and calls `save_memory`, which routes to the right system.
+- **Ordinary save:** call the already-loaded `save_memory` tool directly and follow its result. The force-loaded `nano-saving-memory` section carries the destination rule; no memory search or skill load is required first.
 
 ## Which memories you search
 You auto-search your canonical primary Memory, shared Memories connected to the current project or globally, and existing legacy direct grants. Every other agent's primary remains private to its owner.

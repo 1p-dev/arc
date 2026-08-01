@@ -353,7 +353,7 @@ export function createSaveMemoryTool(
     name: "save_memory",
     label: "Save Memory",
     description:
-      "Save a learning. Two destinations:\n" +
+      "Save a learning. Call this directly when a save trigger fires; no memory search or memory skill load is required first. Two destinations:\n" +
       "- `{ skill, lesson }`: appends one line to that skill's NOTES.md. Project-owned skills always use their project bundle; other skills default to shared notes and may use agent scope. The response includes the file's current text so you can spot stale or duplicated entries.\n" +
       "- `{ skill, notes }`: bulk edit — replaces that skill's NOTES.md for the resolved scope with exactly this text. Send the entries to keep (edited as needed); anything omitted is deleted, and an empty string clears the file.\n" +
       "- `{ target_slug }`: returns that memory system's READ.md + WRITE.md + guarded Workspace target. Create ordinary durable notes only in its inbox and retain intact source/reference files only in its library.\n" +

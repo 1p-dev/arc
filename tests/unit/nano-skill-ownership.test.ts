@@ -7,17 +7,38 @@ const repoRoot = path.resolve(import.meta.dirname, "../..");
 
 describe("nano skill ownership", () => {
   it("separates active checkpoints from durable connection context", async () => {
-    const [loop, todo, memory] = await Promise.all([
+    const [loop, todo, memory, saving, skillLearning, mainRouter, workerResponsibilities] = await Promise.all([
       readFile(path.join(repoRoot, "plugin", "skills", "nano-loop", "SKILL.md"), "utf8"),
       readFile(path.join(repoRoot, "plugin", "skills", "nano-todo", "SKILL.md"), "utf8"),
       readFile(path.join(repoRoot, "plugin", "skills", "agent-memory", "SKILL.md"), "utf8"),
+      readFile(path.join(repoRoot, "plugin", "skills", "nano-saving-memory", "SKILL.md"), "utf8"),
+      readFile(path.join(repoRoot, "plugin", "skill-data", "skill-learning", "SKILL.md"), "utf8"),
+      readFile(path.join(repoRoot, "plugin", "skills-agent", "main", "nano-main-router", "SKILL.md"), "utf8"),
+      readFile(path.join(repoRoot, "plugin", "skills-agent", "worker", "nano-worker-responsibilities", "SKILL.md"), "utf8"),
     ]);
 
     expect(todo).toContain("Before a workflow pauses");
     expect(todo).not.toContain("agent-memory");
     expect(loop).not.toContain("Checkpoint before yielding");
     expect(loop).toContain("New connections must leave useful context");
-    expect(loop).toContain("relevant skill notes");
+    expect(loop).toContain("Follow `nano-saving-memory` for the write route");
     expect(memory).not.toContain("Resumable workflow checkpoints");
+    expect(saving).toContain("call `save_memory` immediately");
+    expect(saving).toContain("`READ.md` is already in your prompt");
+    expect(saving).toContain("load that exact tool once with `tools_load`");
+    expect(saving).toContain("follow the `Saving changes:` line");
+    expect(saving).toContain("Do not run `context_search`, `skills_search`, `skills_load` or load `agent-memory` first");
+    expect(skillLearning).toContain("follow its `Saving changes:` line");
+    expect(skillLearning).toContain("review every attached notes section before editing");
+    expect(skillLearning).toContain("Do not ask for separate confirmation merely to persist the correction");
+    expect(skillLearning).not.toContain("should I update it?");
+    for (const routedSkill of [loop, memory, saving, skillLearning]) {
+      expect(routedSkill).not.toContain("Bundled/system, managed, role and child");
+    }
+    for (const basePromptSkill of [mainRouter, workerResponsibilities]) {
+      expect(basePromptSkill).not.toContain("load `agent-memory`");
+    }
+    expect(mainRouter).toContain("call `save_memory` directly");
+    expect(workerResponsibilities).toContain("call `save_memory` directly");
   });
 });

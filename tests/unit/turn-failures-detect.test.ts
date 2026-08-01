@@ -4,6 +4,7 @@ import {
   clearFailures,
   consumeSuccessHint,
   detectToolFailure,
+  isDirectSkillSave,
   recordToolFailure,
 } from "../../plugin/src/turn-failures.js";
 
@@ -223,5 +224,19 @@ describe("success-after-failure hint gating (the mis-fire)", () => {
     expect(consumeSuccessHint(sessionKey)).toBe(true);
     expect(consumeSuccessHint(sessionKey)).toBe(false);
     clearFailures(sessionKey);
+  });
+});
+
+describe("direct skill-save recognition", () => {
+  it("recognises an existing SKILL.md edit and a project skill update", () => {
+    expect(isDirectSkillSave("edit", { path: "/workspace/skills/example/SKILL.md" })).toBe(true);
+    expect(isDirectSkillSave("edit", { file_path: String.raw`C:\\agent\\skills\\example\\skill.md` })).toBe(true);
+    expect(isDirectSkillSave("project_skills_admin", { action: "update", skill: "example" })).toBe(true);
+  });
+
+  it("does not treat unrelated edits or project-skill lifecycle actions as a saved correction", () => {
+    expect(isDirectSkillSave("edit", { path: "/workspace/README.md" })).toBe(false);
+    expect(isDirectSkillSave("write", { path: "/workspace/skills/example/SKILL.md" })).toBe(false);
+    expect(isDirectSkillSave("project_skills_admin", { action: "create", skill: "example" })).toBe(false);
   });
 });

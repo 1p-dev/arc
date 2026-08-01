@@ -32,7 +32,7 @@ Watch for these during every interaction:
 
 ## When NOT to learn
 
-- One-line fixes or trivial preferences (those belong in a memory system via `save_memory`, or a skill's NOTES.md).
+- Trivial preferences belong in a memory system via `save_memory`. Corrections to an existing skill follow the `Saving changes:` line returned by `skills_load`.
 - Things already covered by an existing skill (check with `skills_search` first).
 - Temporary workarounds that will be obsolete soon.
 
@@ -84,24 +84,25 @@ When you get corrected:
 
 1. Acknowledge the correction clearly.
 2. Decide the right home for the lesson:
-   - **Small correction, edge case, refined step** an existing skill missed -> `save_memory({ skill: "<name>", lesson: "..." })`. A project-owned resolved skill always keeps notes in its project bundle; other skills default to shared notes and may use `scope: "agent"`. `skills_load` attaches the applicable notes every time the skill loads.
-   - **Recurring or systemic mistake** (twice or more, or the body is misleading) -> edit the SKILL.md itself.
+   - **Correction, edge case, refined step or missing guidance** in a loaded skill -> follow its `Saving changes:` line. When it permits a direct update, review every attached notes section before editing, fold relevant notes into the body, and remove only entries made duplicate or outdated by the edit. The edit is the complete save; do not also create a note.
+   - **Notes-only or unknown route** -> `save_memory({ skill: "<name>", lesson: "..." })`. This writes a durable notes overlay without guessing a body write path. A project-owned resolved skill keeps notes in its project bundle; other skills default to shared notes and may use `scope: "agent"`. `skills_load` attaches the applicable notes every time the skill loads.
+   - **Intentionally separate observation** where an editable skill body remains correct -> use the same `save_memory({ skill, lesson })` note route.
    - **Worth a whole new skill** -> run the loop above.
 3. Frame a rewrite as a "do this, not that" guide -- include what went wrong and why the correct approach works, as a "Common pitfalls" section.
 
 ## NOTES.md -- the per-skill lesson file
 
-Lessons live in `NOTES.md` files keyed by skill name at project, agent-workspace or instance-shared scope. Append-only; surfaces automatically:
+Lessons live in `NOTES.md` files keyed by skill name at project, agent-workspace or instance-shared scope and surface automatically:
 
 - **Write**: `save_memory({ skill: "<name>", lesson: "...", kind: "mistake" | "preference" | ... })`. Omit `scope` to follow the resolved body: project-owned skills write project notes, other skills write shared notes. Project-owned notes cannot be redirected to a same-named lower-scope skill; lower-scope skills may use `scope: "agent"` when the lesson is private to that workspace.
 - **Read**: `skills_load` attaches notes that apply to the resolved body and labels each scope. Treat those as authoritative corrections to the body.
-- **Graduate**: if a NOTES.md entry survives multiple sessions or every load needs it, fold it into the body and trim NOTES.md.
+- **Maintain**: review the labelled notes before changing a skill. If the loaded skill permits direct edits, graduate relevant guidance into the body and use the scope-specific command shown by `skills_load` to remove only stale or duplicated notes. Preserve unrelated entries.
 
 ## Maintenance
 
 When you find a skill that is outdated or incomplete:
 
 1. Note what is wrong or missing.
-2. Ask the operator: "This skill seems outdated -- should I update it?"
-3. If yes: small correction -> `save_memory`; body-level rewrite -> edit the SKILL.md in place.
-4. **Before rewriting, run the 200-line check.** At or over 200 lines, load `skill-refactor` and run an audit before writing -- split into a router plus sub-skills, or extract reference material into a sibling. Keeps every skill loadable in a small context window.
+2. Load the full skill if needed and follow its `Saving changes:` line. Do not ask for separate confirmation merely to persist the correction.
+3. For a permitted direct update, review the attached notes and update the skill now; the edit is the save. A notes-only or unknown route uses `save_memory({ skill, lesson })`.
+4. **Before a body rewrite, run the 200-line check.** At or over 200 lines, load `skill-refactor` and run an audit before writing -- split into a router plus sub-skills, or extract reference material into a sibling. Keeps every skill loadable in a small context window.

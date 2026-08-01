@@ -4,13 +4,12 @@
  * The plugin's `after_tool_call` hook records any tool call that errored.
  * The `before_prompt_build` hook reads the recent failures for the current
  * session and prepends a reminder to the system prompt: "the last turn had
- * tool failures -- save the fix to a skill (read agent-memory) before
- * continuing".
+ * tool failures -- save the fix directly before continuing".
  *
  * This is a mechanical safety net for step 3 of the agent loop: even if the
  * agent ignores the prose rule in `nano-loop`, the next system-prompt build
- * surfaces the failure explicitly. Once the agent acknowledges (any save
- * action would do, but for v1 we just rely on TTL), the entry expires.
+ * surfaces the failure explicitly. A skill-note save or recognised direct
+ * skill update clears it; otherwise the entry expires on the short TTL.
  *
  * Storage: in-memory Map keyed by sessionKey. Survives within a process,
  * lost on gateway restart. That's fine -- the goal is to nudge the agent
@@ -51,13 +50,13 @@ function prune(records: FailureRecord[]): FailureRecord[] {
  * agent's next thought toward saving, and the trusted system-prompt warning
  * (buildFailuresWarning) picks up from here.
  *
- * Points the agent at the `agent-memory` skill so it gets the decision tree
- * (skill update preferred, memory fallback), not a raw tool-call instruction.
+ * Gives the already-loaded save tool's direct route. Loading another skill here
+ * used to turn a one-line save into several discovery turns.
  */
 export const TOOL_FAILURE_INLINE_HINT =
   "⚠ **The tool call below failed.**\n" +
   "\n" +
-  "Read the `agent-memory` skill and save the lesson before your next user-facing message. The best place is almost always a one-line update to the skill that documents this tool or area; that reaches every agent, not just your future sessions. For a quick skill note, use `save_memory({ skill, lesson })` and omit scope so the resolved skill's ownership selects the destination. The error output follows this notice.\n" +
+  "Save the lesson before your next user-facing message. If the owning skill is already loaded, follow its `Saving changes:` line. Otherwise call `save_memory({ skill, lesson })`; use `save_memory({})` for other durable knowledge. Do not search or load a memory skill first. The error output follows this notice.\n" +
   "\n---\n";
 
 /**
@@ -70,7 +69,7 @@ export const TOOL_FAILURE_INLINE_HINT =
 export const TOOL_SUCCESS_AFTER_FAILURE_HINT =
   "⚠ **This tool call succeeded AFTER a previous failure in this session.** You just figured out the workaround — that IS the learning.\n" +
   "\n" +
-  "Before you respond to the user: read the `agent-memory` skill and save it. A one-line update to the skill that owns this tool / API / area is the most valuable save because it loads automatically for every agent reading that skill. For a quick skill note, use `save_memory({ skill, lesson })` with scope omitted.\n" +
+  "Before you respond to the user, save the lesson. If the owning skill is already loaded, follow its `Saving changes:` line. Otherwise call `save_memory({ skill, lesson })`; use `save_memory({})` for other durable knowledge. Do not search or load a memory skill first.\n" +
   "\n---\n";
 
 /**
@@ -78,13 +77,13 @@ export const TOOL_SUCCESS_AFTER_FAILURE_HINT =
  * the agent is probing for state and a negative answer is information, not
  * a problem to learn from. Failures with these codes are still surfaced to
  * the agent (the tool result body is unchanged) but the
- * `TOOL_FAILURE_INLINE_HINT` "read agent-memory and save the lesson"
+ * direct `TOOL_FAILURE_INLINE_HINT` save instruction
  * prompt is suppressed and the failure is NOT recorded for the success-
  * after-failure hint either.
  *
  * Rationale: the save-the-lesson ceremony was costing 3-5 LLM turns per
- * failure (read agent-memory -> tools_load save_memory -> auto-bump ->
- * call save_memory -> resume). For probe-shaped failures (look for X,
+ * failure (load memory guidance -> load save_memory -> auto-bump -> call
+ * save_memory -> resume). For probe-shaped failures (look for X,
  * X isn't there) there's nothing learnable -- the agent's next move is
  * "OK, try Y" not "let me save that X-isn't-there is bad". Seen in the
  * wild on job 4849a0b1 (2026-05-21): the plan worker hit five
@@ -103,8 +102,8 @@ export const TOOL_SUCCESS_AFTER_FAILURE_HINT =
  * to learn (the fix is "load it or stop calling it"), and the dedicated
  * consecutive-failure loop tracker (tool-not-found-tracker.ts) already owns this
  * case with a targeted STOP directive on the tool-result channel. Classifying it
- * exploratory here suppresses the redundant "read agent-memory and save the
- * lesson" ceremony that otherwise fired on every iteration of a not-found loop
+ * exploratory here suppresses the redundant save-the-lesson ceremony that
+ * otherwise fired on every iteration of a not-found loop
  * (it both wasted Opus turns and competed with the real STOP message). See the
  * 440x `process`-not-found incident. The regex shape now lives in
  * agent-tool-allowlist.ts (TOOL_NOT_FOUND_MESSAGE_REGEX), the plugin's
@@ -156,7 +155,7 @@ const NON_LEARNABLE_VALIDATION_REGEX =
 /**
  * Ordinary transport state is useful to the current diagnosis but not a durable
  * lesson. A host being offline, refusing a socket, or timing out during an SSH
- * banner exchange should not send the agent through the agent-memory ceremony.
+ * banner exchange should not trigger a durable-memory ceremony.
  */
 const NON_LEARNABLE_TRANSIENT_TRANSPORT_REGEX =
   /\b(?:connection(?: to [^\r\n]+)? timed out|timed out during banner exchange|no route to host|destination host unreachable|network is unreachable|temporary failure in name resolution|connection reset by peer|connection refused|econnrefused|econnreset|etimedout)\b/i;
@@ -463,6 +462,16 @@ export function clearFailures(sessionKey: string): void {
   store.hintShown.delete(sessionKey);
 }
 
+/** A successful call that directly persisted a correction to an existing skill. */
+export function isDirectSkillSave(toolName: unknown, params: unknown): boolean {
+  if (!params || typeof params !== "object") return false;
+  const raw = params as Record<string, unknown>;
+  if (toolName === "project_skills_admin") return raw.action === "update";
+  if (toolName !== "edit") return false;
+  const filePath = raw.path ?? raw.file_path ?? raw.filePath;
+  return typeof filePath === "string" && /(?:^|[\\/])SKILL\.md$/i.test(filePath.trim());
+}
+
 /**
  * Build the prompt section to inject when there are recent failures.
  * Returns empty string if no failures.
@@ -478,15 +487,15 @@ export function buildFailuresWarning(sessionKey: string): string {
   return [
     "## ⚠ MANDATORY: save the fix before your next user-facing message",
     "",
-    "Tool call(s) failed in the last few minutes and no save has been recorded. Before you send another message to the user, **read the `agent-memory` skill and save the lesson**.",
+    "Tool call(s) failed in the last few minutes and the lesson may not have been saved. Before you send another message to the user, persist the fix. Do not search or load a memory skill first.",
     "",
     "Failed:",
     ...lines,
     "",
-    "**First choice: update the skill that owns this tool / API / area.** A one-line hint inside the right SKILL.md loads automatically for every agent that reads that skill -- it reaches the whole fleet, not just your future sessions. For tool failures, the lesson almost always belongs in a skill.",
+    "**First choice: save against the skill that owns this tool / API / area.** If that skill is already loaded, follow its `Saving changes:` line. A permitted body update is the complete save; do not also create a duplicate note.",
     "",
-    "Fallbacks: `save_memory({ skill, lesson })` with scope omitted to attach the lesson according to the resolved skill's ownership, or `save_memory({})` to file it into a memory system, or edit the relevant `.flow.md` if a flow itself is broken. `agent-memory` has the decision tree and the file-level how-to.",
+    "If the owning skill is not loaded or its route is uncertain, use `save_memory({ skill, lesson })` rather than searching only to classify it. Use `save_memory({})` for other durable knowledge, or edit the relevant `.flow.md` if a flow itself is broken.",
     "",
-    "This warning clears once any save is recorded. Do not skip -- the warning will keep showing until the lesson is persisted.",
+    "Do not skip the save before responding.",
   ].join("\n");
 }

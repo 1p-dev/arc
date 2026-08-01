@@ -1,6 +1,6 @@
 ---
 name: nano-saving-memory
-description: Saving-memory baseline for every active agent. Prefer a writable current-project Memory Space for project knowledge, use your own role Memory Space for personal or cross-project knowledge, and load agent-memory for anything beyond quick capture.
+description: Direct saving-memory baseline for main and ordinary workers. At a save trigger, follow a loaded skill's Saving changes line or call save_memory immediately, without searching or loading another memory skill first.
 metadata:
   openclaw:
     emoji: "🧠"
@@ -10,18 +10,21 @@ disable-model-invocation: true
 
 # Saving memory
 
-Ordinary durable project knowledge goes to the current project's writable Memory Space when one exists. Use your own role Memory Space for personal, cross-project or role-specific knowledge, or when no project Space is available. Use other Memory Spaces only when their purpose and audience fit.
+When `nano-loop` says to save, continue the current work without starting a discovery detour:
 
-When the operator, task, or a reminder gives you something useful to retain:
+- If the learning changes a skill already loaded in this conversation, follow the `Saving changes:` line directly under that skill's `Source:` line. If it says to edit the skill, that edit is the complete save; do not also create a note. If it says to write notes, call the shown `save_memory` form.
+- If the skill is not loaded or the route is uncertain, use `save_memory({ skill: "<name>", lesson: "..." })` rather than searching merely to classify it.
+- For every other durable save, call `save_memory` immediately.
 
-- Use `READ.md` to decide whether the Space fits. Use `WRITE.md` only for its permitted intake path and what the note must contain.
-- Create ordinary notes only in the Space's inbox. Put intact source or reference files only in its library.
-- A small, contained correction to an existing durable memory file is allowed. Do not create, move or delete files elsewhere.
-- Never edit `SUMMARY.md`, `RECALL.md`, `READ.md`, `WRITE.md`, `NOTES.md`, `system/` or the taxonomy. Engram manages the Memory Space during sleep.
-- If you know your own guarded target, use `workspace_write_file` or `workspace_edit_file`. Otherwise load `agent-memory`; its `save_memory({})` route finds the right writable Space.
+Saving is not a new search boundary. Do not run `context_search`, `skills_search`, `skills_load` or load `agent-memory` first.
+
+Your primary Memory Space's `READ.md` is already in your prompt, and `save_memory` returns the writable Space choices, full filing guide and exact guarded target you need:
+
+- If the operator named a Space, call `save_memory({ target_slug: "<slug>" })`. Otherwise call `save_memory({})`; with one writable Space it returns that Space's full guide, and with several it puts current-project Spaces first.
+- Follow the returned guide. Reuse a guide already in this conversation instead of requesting it again.
+- If the returned guide names a Workspace write or edit tool that is not callable, load that exact tool once with `tools_load`; do not search for it.
+- Skill-note saves return the current notes. Review them and replace only the relevant scope when guidance is duplicated or outdated; preserve unrelated entries.
 
 **Always-on rules versus searchable memory.** A fact you must apply EVERY turn -- a hard always-on rule ("owner is vegetarian; never suggest meat") -- goes in your own `AGENTS.md`, which loads every turn: keep it lean and, on every write, trim anything now stale. Everything else durable goes to a memory system, recalled via `context_search` when it's relevant -- default here; `AGENTS.md` is the rare exception, not a dumping ground.
 
-**Skill manage is the first-choice destination for any lesson about how a tool, skill, or flow behaves.** If an existing skill covers the topic, edit it. If no skill exists, offer to create one (via `skill-learning`). For a quick correction to an existing skill that doesn't warrant a body rewrite, `save_memory({ skill: "<name>", lesson: "..." })` appends to the skill's notes, which surface on every future `skills_load` of that skill. Each save returns the notes file's current text: when entries there are stale or duplicated, send back the text to keep with `save_memory({ skill, notes: "..." })`, which replaces the file (empty string clears it). Omit scope unless the note is deliberately private to your workspace; only a skill owned by the current project can receive a project note, so create or copy the skill there first when the skill itself should become project-specific.
-
-`agent-memory` has the complete saving-memory process.
+Ordinary project knowledge belongs in the current project's writable Memory Space when one fits. Personal, cross-project or role-specific knowledge belongs in your primary Space. Use the audience and purpose returned by `save_memory`; do not guess a slug or raw path. Never claim to have remembered something until the write succeeded.

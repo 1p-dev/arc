@@ -91,7 +91,7 @@ Workers save new ordinary notes to a permitted Space's inbox and intact retained
 - Answer direct questions within their subject (no orchestration)
 - Return deliverables to the session that spawned them (main or coordinator)
 - Report completion / failure via `task_complete` / `task_fail`
-- Save lessons via their memory skill -- including one-line updates to relevant SKILL.md files when they learn something (triggers inline in `nano-loop` step 3; how-to in `agent-memory`)
+- Save lessons through the direct `nano-saving-memory` route. For a loaded skill, follow its `Saving changes:` line; use `save_memory` immediately for other durable knowledge (triggers inline in `nano-loop` step 3)
 
 ## Edge cases
 

@@ -1,6 +1,6 @@
 ---
 name: agent-memory
-description: Full save-side filing overview for agents with writable memory. Load when nano-saving-memory points here to route durable knowledge to a primary Memory Space, another writable Memory Space, a skill note, or AGENTS.md, using save_memory for discovery and guarded Workspace tools for memory files.
+description: Detailed reference for unusual save-side filing questions, guide failures and skill-note maintenance. Ordinary saves use the force-loaded nano-saving-memory instruction and call save_memory directly.
 metadata:
   openclaw:
     emoji: "\U0001F9E0"
@@ -10,7 +10,7 @@ disable-model-invocation: true
 
 # Saving memory
 
-`nano-loop` decides **when** to save. `nano-saving-memory` gives the quick routing rule. This skill covers the filing details.
+`nano-loop` decides **when** to save, and `nano-saving-memory` sends ordinary saves straight to `save_memory`. This reference covers unusual filing questions and troubleshooting; it is not a prerequisite for a normal save.
 
 Use `context_search` to recall memory. Load `easy-memory-search` only when you need the wider search and memory architecture. For a guided, multi-turn session that fills a Memory Space from interviews, pasted material or file drops, load `memory-building`.
 
@@ -19,7 +19,7 @@ Use `context_search` to recall memory. Load `easy-memory-search` only when you n
 Save where the future recall cue lives:
 
 - **An always-on rule** that must affect every turn belongs in your own `AGENTS.md`. Keep it lean and remove stale rules whenever you edit it.
-- **A lesson about a tool, skill or flow** belongs in that skill. Edit a project-owned skill when its body needs correction; use a skill note for a small lesson that should surface on future `skills_load` calls.
+- **A lesson about a tool, skill or flow** belongs with that skill. If it is loaded, follow the `Saving changes:` line under `Source:`; that line accounts for project, agent-workspace, instance-custom and system-managed sources plus this agent's available writer. If it is not loaded or the route is uncertain, use `save_memory({ skill, lesson })` rather than searching only to classify it.
 - **Project-specific knowledge** belongs in the current project's writable Memory Space when one exists. Prefer it to your primary Memory Space so the knowledge stays with the project.
 - **Personal, cross-project or role-specific knowledge** belongs in your own primary Memory Space. A coder keeps reusable coding context, a travel agent keeps travel context, and the main agent keeps broad operator context. Use another Memory Space only when its purpose and audience are the natural home.
 

@@ -179,8 +179,8 @@ const CONFIG_FILENAME = "prompt-config.json";
 // Hints kept for the ROUTER/ORCHESTRATOR roles (main, coordinator) and the
 // flowdown-compiler -- NOT workers. Ordered by importance; role-specific hints
 // are prepended and the whole list is sliced to HINT_CAP, so trailing entries
-// may drop for these roles. Workers deliberately do NOT get this list any more
-// (see WORKER_COMMON): a worker force-loads the nano/router baseline every turn
+// may drop for these roles. Workers deliberately do NOT get this list any more:
+// a worker force-loads the nano/router baseline every turn
 // (nano-common-router, nano-platform-reference, nano-skill-loading) plus its
 // job-worker-<domain> core, so the platform/meta capabilities these hints point
 // at are already reachable -- hinting them to a worker is duplicative token cost.
@@ -189,7 +189,6 @@ const CONFIG_FILENAME = "prompt-config.json";
 const COMMON_HINTS = [
   "things-we-can-do",
   "agent-ops",
-  "agent-memory",
   "easy-system",
   "user-prompt",
   "skill-learning",
@@ -200,33 +199,26 @@ const COMMON_HINTS = [
   "playwright",
 ];
 
-// The ONLY common hint a WORKER keeps. `agent-memory` survives because nano-loop
-// points OUT to it for the save-routing contract rather than restating it, and
-// nothing force-loaded carries that procedure. Everything else that used to ride
-// into workers via COMMON_HINTS is now covered by the force-loaded router layer
-// and is stripped from existing workers on boot (see DEPRECATED_HINTED_SKILLS).
-const WORKER_COMMON = ["agent-memory"];
-
 /** Max hinted skills per agent. Applies to main / coordinator / flowdown-compiler,
- * which still carry COMMON_HINTS + role-specific hints; worker roles are lean and
- * well under the cap. */
+ * which still carry COMMON_HINTS + role-specific hints; worker roles keep only
+ * genuinely additive domain hints and stay well under the cap. */
 const HINT_CAP = 13;
 
 /**
  * Default hinted skills per agent role/id. Capped at HINT_CAP (via slice in
- * getDefaultHintedSkills). Worker roles use the lean WORKER_COMMON (their one or
- * two genuinely-additive skills + agent-memory); only main, coordinator and the
- * flowdown-compiler keep the fuller COMMON_HINTS. Role-specific hints come first.
+ * getDefaultHintedSkills). Worker roles keep only their genuinely additive domain
+ * skills; main, coordinator and the flowdown-compiler keep the fuller COMMON_HINTS.
+ * Role-specific hints come first.
  */
 export const ROLE_HINT_DEFAULTS: Record<string, string[]> = {
   main: ["create-agent", "flow-router", "flowdown-tools", "system-knowledge", "schedule-router", "cron-scheduling", "web-tools", "google-workspace", ...COMMON_HINTS],
   coordinator: ["schedule-router", "editing-documents", "job-debugger", "plan-update", "synthesize", ...COMMON_HINTS],
-  // Workers: lean lists -- the role's genuinely-additive skill(s) + agent-memory.
+  // Workers: lean lists containing only the role's genuinely additive skills.
   // The old platform/meta tail (things-we-can-do, easy-system, user-prompt,
   // google-workspace, web-tools, hosting, ...) is reached for free
   // via a worker's force-loaded router layer; DEPRECATED_HINTED_SKILLS strips it
   // from existing workers on boot.
-  general: [...WORKER_COMMON],
+  general: [],
   "flowdown-compiler": [
     "flowdown-compiler-system",
     "flowdown",
@@ -239,19 +231,19 @@ export const ROLE_HINT_DEFAULTS: Record<string, string[]> = {
     "engineering-database-optimizer",
     ...COMMON_HINTS,
   ],
-  coder: ["git-workspace", ...WORKER_COMMON],
-  writer: ["editing-documents", ...WORKER_COMMON],
-  designer: ["laws-of-ux", ...WORKER_COMMON],
-  researcher: [...WORKER_COMMON],
-  sysadmin: ["git-workspace", ...WORKER_COMMON],
-  debugger: ["job-debugger", ...WORKER_COMMON],
+  coder: ["git-workspace"],
+  writer: ["editing-documents"],
+  designer: ["laws-of-ux"],
+  researcher: [],
+  sysadmin: ["git-workspace"],
+  debugger: ["job-debugger"],
   engram: [],
   passthrough: [],
 };
 
 // Fallback for any worker id not matched above (e.g. a forged worker whose role
 // could not be inferred). Lean, like every other worker role.
-const DEFAULT_HINTS = [...WORKER_COMMON];
+const DEFAULT_HINTS: string[] = [];
 
 /**
  * Hinted skills ALWAYS stripped from a WORKER agent's persisted `skills.hinted`
@@ -270,11 +262,10 @@ const DEFAULT_HINTS = [...WORKER_COMMON];
  * runtime and boot-time guards.
  *
  * To retire another default worker hint, add its name here. This is intentionally
- * `COMMON_HINTS` minus the survivor(s) in `WORKER_COMMON` (agent-memory), plus the
- * legacy `general` extras (google-workspace, web-tools, sidecar) and
+ * the former worker-facing platform/meta tail, plus the legacy `general` extras
+ * (google-workspace, web-tools, sidecar) and
  * the older `fold-search` alias -- kept as an explicit list (not derived) so it's
- * obvious which names get retired. If you add a new worker survivor to
- * WORKER_COMMON, make sure it is NOT in this list.
+ * obvious which names get retired.
  */
 export const DEPRECATED_HINTED_SKILLS: readonly string[] = [
   "things-we-can-do",
@@ -300,6 +291,7 @@ export const DEPRECATED_HINTED_SKILLS: readonly string[] = [
 export const RETIRED_HINTED_SKILLS: readonly string[] = [
   "context-search", // -> search-router; no replacement default hint
   "work-router",    // -> hidden child behind nano-common-router
+  "agent-memory",   // ordinary saves go straight through nano-saving-memory + save_memory
 ];
 
 /**
@@ -314,7 +306,7 @@ export const RETIRED_HINTED_SKILLS: readonly string[] = [
 /** Nano-skills that every active agent loads. The baseline operating kit. */
 const NANO_BASELINE = [
   "nano-loop",                // 1-2-3 search/work/save skeleton
-  "nano-saving-memory",       // universal Memory Space baseline; agent-memory owns detailed filing
+  "nano-saving-memory",       // universal direct save_memory route
   "nano-skill-loading",       // use skills_load/search before filesystem reads; skill-data can be hidden
   "nano-delegate",            // detect specialists + delegate (spawn as background helper, cross-agent)
   "nano-jobs",                // route job asks; guard nesting; handle incoming job events

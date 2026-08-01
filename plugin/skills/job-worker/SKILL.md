@@ -238,8 +238,7 @@ If you cannot proceed, choose the most specific path:
 If you hit something the next worker would waste time on -- a tool quirk, a
 workaround, an environment detail, a wrong skill instruction -- save it right
 after you close. You already know how; saving is part of your base operating
-loop, so just do it before the session ends. (`agent-memory` has the full
-routine if you want it.)
+loop, so call `save_memory` directly before the session ends.
 
 ## Router skills
 
@@ -251,7 +250,7 @@ starting. The coordinator's spawn prompt often names one; if not, use
 |---|---|
 | Flowdown compile (artifact build) | `flowdown-compiler-node` |
 | Plan writing (you are the planner, not a normal worker) | `job-planning` |
-| Memory / engram saves | `agent-memory` |
+| Memory / engram saves | Base Saving memory section; call `save_memory` directly |
 | Writing in a specific style | `british-writing-style` or operator-named style |
 | Workspace tool patterns | (in your base tools list; no skill needed) |
 

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   DEPRECATED_HINTED_SKILLS,
+  RETIRED_HINTED_SKILLS,
   buildForgedSkillsConfig,
   getCacheSharedSkillNames,
   getDefaultForceLoadedSkills,
@@ -91,6 +92,28 @@ describe("prompt-config role inference", () => {
     expect(getDefaultForceLoadedSkills("passthrough")).not.toContain("nano-jobs");
   });
 
+  it("force-loads direct saving guidance for main and every non-sandbox worker role", () => {
+    for (const role of [
+      "main",
+      "coordinator",
+      "coder",
+      "writer",
+      "designer",
+      "researcher",
+      "sysadmin",
+      "debugger",
+      "general",
+      "flowdown-compiler",
+      "custom-worker",
+    ]) {
+      expect(getDefaultForceLoadedSkills(role)).toContain("nano-saving-memory");
+    }
+
+    expect(getDefaultForceLoadedSkills("sandbox")).not.toContain("nano-saving-memory");
+    expect(getDefaultForceLoadedSkills("engram")).not.toContain("nano-saving-memory");
+    expect(getDefaultForceLoadedSkills("passthrough")).not.toContain("nano-saving-memory");
+  });
+
   it("force-loads the hosted-server guard for ordinary active roles only", () => {
     for (const role of ["main", "coordinator", "coder", "writer", "general", "sandbox"]) {
       expect(getDefaultForceLoadedSkills(role)).toContain("nano-hosting");
@@ -109,6 +132,9 @@ describe("prompt-config role inference", () => {
     expect(getEffectiveSkillsConfig(config, "support-bot", true).forceLoaded).toContain("nano-hosting");
     expect(getEffectiveSkillsConfig(config, "main", false).forceLoaded).toContain("nano-hosting");
     expect(getEffectiveSkillsConfig(config, "main", false).forceLoaded).toContain(
+      "nano-saving-memory",
+    );
+    expect(getEffectiveSkillsConfig(config, "main", false).forceLoaded).toContain(
       "nano-agent-security",
     );
     expect(getEffectiveSkillsConfig(config, "support-bot", true).forceLoaded).not.toContain(
@@ -119,13 +145,11 @@ describe("prompt-config role inference", () => {
     expect(getEffectiveToolsConfig(config, "main", false).forceLoaded).toContain("todo");
   });
 
-  it("gives workers lean hint defaults (WORKER_COMMON), not the legacy meta tail", () => {
-    // general keeps only agent-memory; the platform/meta tail is covered by the
-    // force-loaded router layer and lives in DEPRECATED_HINTED_SKILLS.
-    expect(getDefaultHintedSkills("general")).toEqual(["agent-memory"]);
+  it("gives workers lean domain hints, not memory or the legacy meta tail", () => {
+    expect(getDefaultHintedSkills("general")).toEqual([]);
     const coder = getDefaultHintedSkills("coder");
     expect(coder).toContain("git-workspace");
-    expect(coder).toContain("agent-memory");
+    expect(coder).not.toContain("agent-memory");
     expect(coder).not.toContain("work-router");
     expect(coder).not.toContain("things-we-can-do");
   });
@@ -136,6 +160,7 @@ describe("prompt-config role inference", () => {
     expect(main).not.toContain("work-router");
     expect(main).not.toContain("context-search");
     expect(main).not.toContain("search-router");
+    expect(main).not.toContain("agent-memory");
     expect(getDefaultHintedSkills("coordinator")).not.toContain("work-router");
   });
 
@@ -152,22 +177,25 @@ describe("prompt-config role inference", () => {
     const effective = getEffectiveSkillsConfig(config, "main", false);
     expect(effective.forceLoaded).not.toContain("context-search");
     expect(effective.forceLoaded).not.toContain("work-router");
-    expect(effective.hinted).toEqual(["agent-memory"]);
+    expect(effective.hinted).toEqual([]);
   });
 
   it("derives the cross-role cache prefix from the ordinary role defaults", () => {
     const shared = getCacheSharedSkillNames();
 
     expect([...shared.forceLoaded]).toContain("nano-loop");
+    expect([...shared.forceLoaded]).toContain("nano-saving-memory");
     expect([...shared.forceLoaded]).toContain("nano-agent-security");
     expect([...shared.forceLoaded]).not.toContain("nano-main-identity");
     expect([...shared.forceLoaded]).not.toContain("nano-worker-responsibilities");
-    expect([...shared.hinted]).toEqual(["agent-memory"]);
+    expect([...shared.hinted]).toEqual([]);
   });
 
-  it("never deprecates a kept worker hint", () => {
-    for (const kept of ["agent-memory", "git-workspace", "editing-documents", "laws-of-ux", "job-debugger"]) {
+  it("retires the old memory hint while preserving worker domain hints", () => {
+    expect(RETIRED_HINTED_SKILLS).toContain("agent-memory");
+    for (const kept of ["git-workspace", "editing-documents", "laws-of-ux", "job-debugger"]) {
       expect(DEPRECATED_HINTED_SKILLS).not.toContain(kept);
+      expect(RETIRED_HINTED_SKILLS).not.toContain(kept);
     }
   });
 });

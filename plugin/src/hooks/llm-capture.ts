@@ -10,7 +10,12 @@ import {
 } from "../prompt-capture.js";
 import { workspaceList } from "../tools/workspace-manager.js";
 import { emitWorkspaceFilesUpdated } from "../events/publishers.js";
-import { detectToolFailure, recordToolFailure } from "../turn-failures.js";
+import {
+  clearFailures,
+  detectToolFailure,
+  isDirectSkillSave,
+  recordToolFailure,
+} from "../turn-failures.js";
 import { recordLlmInput, recordLlmOutput } from "../turn-timing.js";
 
 /** Tool names whose successful invocation should emit workspace.files.updated. */
@@ -80,6 +85,7 @@ export function installLlmCaptureHooks(api: OpenClawPluginApi): void {
         // success-after-failure hint and trigger an unwanted save-the-lesson
         // ceremony on the next successful call. See EXPLORATORY_ERROR_CODES.
         if (failure && !failure.exploratory) recordToolFailure(sessionKey, tn, failure.summary);
+        if (!failure && isDirectSkillSave(tn, event?.params)) clearFailures(sessionKey);
         // NOTE: consecutive-failure loop counting (the "Tool X not found" /
         // repeated-identical-failure tracker) now happens in the
         // before_message_write hook (assistant-images.ts), synchronous with the

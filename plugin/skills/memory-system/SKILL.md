@@ -136,4 +136,4 @@ Never hard-delete a Memory Space, edit the registry with SQL, or perform bulk de
 - Do not claim a new space is recallable until Fold verification succeeds.
 - Do not load this creation flow when the request is only to add material to an existing space.
 
-For the full search, access and save model, load `easy-memory-search`. For durable capture rules, load `agent-memory`. For guided initial capture, load `memory-building`.
+For the full search, access and save model, load `easy-memory-search`. Ordinary durable captures call `save_memory` directly under the force-loaded `nano-saving-memory` rule. For guided initial capture, load `memory-building`.

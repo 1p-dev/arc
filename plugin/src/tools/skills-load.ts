@@ -31,7 +31,12 @@
  * lives in this turn's tool result and may be compacted away).
  */
 
-import { searchSkills, type SearchableSkill } from "../skills-sync.js";
+import { readAgentToolAllowlist } from "../agent-tool-allowlist.js";
+import {
+  readCanonicalBundledSkill,
+  searchSkills,
+  type SearchableSkill,
+} from "../skills-sync.js";
 import { resolveAgentSkillRole } from "../agent-role.js";
 import { resolveEffectiveHintedSkills } from "../prompt-config.js";
 import {
@@ -58,19 +63,141 @@ import { formatResolvedSkillSource } from "../skill-output.js";
  */
 const MAX_OUTPUT_CHARS = 92_000;
 
-function formatHit(name: string, hit: ResolvedSkill, content: string, notes: SkillNoteSources | null): string {
-  const head = `# Skill: ${name}\n${formatResolvedSkillSource(hit)}\n\n${content}`;
-  const sections: string[] = [];
-  if (notes?.project) sections.push(`## Skill notes from project\n\n${notes.project.trim()}\n`);
-  if (notes?.user) sections.push(`## Skill notes from user's folder\n\n${notes.user.trim()}\n`);
-  if (notes?.shared) sections.push(`## Skill notes from shared folder\n\n${notes.shared.trim()}\n`);
-  if (sections.length === 0) return head;
-  const sep = content.endsWith("\n") ? "" : "\n";
-  const upkeep = `_Remove stale or duplicated notes: save_memory({ skill: "${name}", notes: "<text to keep>" })._\n`;
-  return `${head}${sep}\n${upkeep}\n${sections.join("\n")}`;
+export type SkillChangeRoute =
+  | { mode: "direct"; tool: "edit" | "project_skills_admin" }
+  | { mode: "notes"; reason: "system-managed" | "edit-tool-unavailable" }
+  | { mode: "owner" };
+
+/**
+ * Decide how this caller may persist a change to the resolved skill. Resolution
+ * source alone is insufficient: project routed skills are mutable, bundled
+ * routed skills are not, and the global directory can contain both bundled and
+ * legacy operator-authored skills.
+ */
+export function classifySkillChangeRoute(params: {
+  hit: ResolvedSkill;
+  toolAllowlist: ReadonlySet<string> | null;
+  bundledGlobal: boolean;
+  sandbox: boolean;
+}): SkillChangeRoute {
+  const { hit, toolAllowlist, bundledGlobal, sandbox } = params;
+  if (sandbox) return { mode: "owner" };
+
+  const toolIsAvailable = (name: string) => toolAllowlist === null || toolAllowlist.has(name);
+  if (hit.projectId) {
+    return toolIsAvailable("project_skills_admin")
+      ? { mode: "direct", tool: "project_skills_admin" }
+      : { mode: "notes", reason: "edit-tool-unavailable" };
+  }
+
+  const fileBodyIsMutable =
+    hit.source === "workspace"
+    || hit.source === "custom"
+    || (hit.source === "global" && !bundledGlobal);
+  if (fileBodyIsMutable) {
+    return toolIsAvailable("edit")
+      ? { mode: "direct", tool: "edit" }
+      : { mode: "notes", reason: "edit-tool-unavailable" };
+  }
+
+  return { mode: "notes", reason: "system-managed" };
 }
 
-function formatPreview(name: string, hit: ResolvedSkill, content: string): string {
+function hasNotes(notes: SkillNoteSources | null): boolean {
+  return Boolean(notes?.project?.trim() || notes?.user?.trim() || notes?.shared?.trim());
+}
+
+function formatChangeGuidance(
+  name: string,
+  route: SkillChangeRoute,
+  notes: SkillNoteSources | null,
+  preview: boolean,
+): string {
+  const notesAttached = hasNotes(notes);
+  if (preview) {
+    const review = notesAttached
+      ? "Load the full skill first so you can review its body and attached notes before changing it."
+      : "Load the full skill before changing it.";
+    return route.mode === "direct"
+      ? `Saving changes: this skill can be updated with \`${route.tool}\` (load that exact tool if needed). ${review}`
+      : route.mode === "owner"
+        ? `Saving changes: this sandbox must report changes with \`suggestion_record\`. ${review}`
+        : `Saving changes: write changes as notes with \`save_memory({ skill: "${name}", lesson: "..." })\`. ${review}`;
+  }
+
+  if (route.mode === "direct") {
+    const noteReview = notesAttached
+      ? "Review every attached notes section first. Fold relevant guidance into the body, remove only notes made duplicate or outdated by this edit, and preserve unrelated notes."
+      : "No attached notes need review.";
+    return `Saving changes: write changes directly to this skill with \`${route.tool}\` (load that exact tool if needed). The edit is the save; do not add a note for the same change. ${noteReview}`;
+  }
+  if (route.mode === "owner") {
+    const noteReview = notesAttached
+      ? "Include relevant attached-note context and preserve unrelated notes."
+      : "No notes are currently attached.";
+    return `Saving changes: report the change to the owner with \`suggestion_record\`; this sandbox cannot edit the skill body or write skill notes. ${noteReview}`;
+  }
+  const reason = route.reason === "system-managed"
+    ? "This skill body is system-managed and must not be edited."
+    : "This agent does not have the skill's supported edit tool.";
+  const noteReview = notesAttached
+    ? "Review every attached notes section first; update the correct note scope instead of duplicating or retaining outdated guidance, and preserve unrelated notes."
+    : "No notes are currently attached.";
+  return `Saving changes: write changes as notes with \`save_memory({ skill: "${name}", lesson: "..." })\`. ${reason} ${noteReview}`;
+}
+
+function formatNotesSection(
+  name: string,
+  heading: string,
+  content: string,
+  scope: "project" | "agent" | "shared",
+  ownerOnly: boolean,
+): string {
+  const scopeArg = scope === "project" ? "" : `, scope: "${scope}"`;
+  const label = scope === "project" ? "project" : scope === "agent" ? "agent-workspace" : "shared";
+  const upkeep = ownerOnly
+    ? `_Only the owner may clean these ${label} notes; include any proposed cleanup in \`suggestion_record\`._`
+    : `_Clean only these ${label} notes with \`save_memory({ skill: "${name}"${scopeArg}, notes: "<full text to keep>" })\`; preserve unrelated entries._`;
+  return [
+    `## ${heading}`,
+    "",
+    content.trim(),
+    "",
+    upkeep,
+    "",
+  ].join("\n");
+}
+
+function formatHit(
+  name: string,
+  hit: ResolvedSkill,
+  content: string,
+  notes: SkillNoteSources | null,
+  changeRoute: SkillChangeRoute,
+): string {
+  const head = `# Skill: ${name}\n${formatResolvedSkillSource(hit)}\n${formatChangeGuidance(name, changeRoute, notes, false)}\n\n${content}`;
+  const sections: string[] = [];
+  if (notes?.project) {
+    sections.push(formatNotesSection(name, "Skill notes from project", notes.project, "project", changeRoute.mode === "owner"));
+  }
+  if (notes?.user) {
+    sections.push(formatNotesSection(name, "Skill notes from user's folder", notes.user, "agent", changeRoute.mode === "owner"));
+  }
+  if (notes?.shared) {
+    sections.push(formatNotesSection(name, "Skill notes from shared folder", notes.shared, "shared", changeRoute.mode === "owner"));
+  }
+  if (sections.length === 0) return head;
+  const sep = content.endsWith("\n") ? "" : "\n";
+  return `${head}${sep}\n${sections.join("\n")}`;
+}
+
+function formatPreview(
+  name: string,
+  hit: ResolvedSkill,
+  content: string,
+  notes: SkillNoteSources | null,
+  changeRoute: SkillChangeRoute,
+): string {
   // Frontmatter (everything up to and including the closing `---`) + first ~10 body lines.
   const lines = content.split("\n");
   let bodyStart = 0;
@@ -83,7 +210,7 @@ function formatPreview(name: string, hit: ResolvedSkill, content: string): strin
   const bodyLines = lines.slice(bodyStart).filter((l, i, arr) => l.trim() !== "" || (i > 0 && arr[i-1].trim() !== ""));
   const previewBody = bodyLines.slice(0, 12).join("\n");
   const truncatedMarker = bodyLines.length > 12 ? `\n\n_… preview truncated (${bodyLines.length - 12} more body lines; call skills_load without preview to see full). Skill is ${content.length.toLocaleString()} chars._` : "";
-  return `# Skill: ${name} (preview)\n${formatResolvedSkillSource(hit)}\n\n${frontmatter}\n\n${previewBody}${truncatedMarker}`;
+  return `# Skill: ${name} (preview)\n${formatResolvedSkillSource(hit)}\n${formatChangeGuidance(name, changeRoute, notes, true)}\n\n${frontmatter}\n\n${previewBody}${truncatedMarker}`;
 }
 
 function collectNames(params: Record<string, unknown>): string[] {
@@ -222,6 +349,12 @@ export function createSkillsLoadTool(
         return "skills_load: error | provide `skill` (string) or `skills` (non-empty array of strings)";
       }
 
+      // Eligibility belongs to the resolved skill, not its name. Project skills,
+      // agent-workspace skills, instance custom skills and legacy global skills
+      // can each have a different supported writer for this caller.
+      const toolAllowlist = !sandbox && agentId
+        ? await readAgentToolAllowlist(agentId)
+        : null;
       const resolved = await Promise.all(
         names.map(async (name) => {
           const hit = await resolveOne(name, sessionKey);
@@ -235,11 +368,25 @@ export function createSkillsLoadTool(
             projectSkillDir: hit.projectId ? hit.dir : undefined,
             includeShared: !sandbox,
           });
-          return { name, hit, notes };
+          const bundledGlobal = hit.source === "global"
+            ? (await readCanonicalBundledSkill(name)) !== null
+            : false;
+          const changeRoute = classifySkillChangeRoute({
+            hit,
+            toolAllowlist,
+            bundledGlobal,
+            sandbox,
+          });
+          return { name, hit, notes, changeRoute };
         }),
       );
 
-      const hits = resolved.filter((r): r is { name: string; hit: NonNullable<typeof r.hit>; notes: SkillNoteSources } => r.hit !== null);
+      const hits = resolved.filter((r): r is {
+        name: string;
+        hit: ResolvedSkill;
+        notes: SkillNoteSources;
+        changeRoute: SkillChangeRoute;
+      } => r.hit !== null);
       const misses = resolved.filter((r) => r.hit === null).map((r) => r.name);
 
       // Persistent mode: pin every successful hit into SessionEntry.loadedSkills
@@ -264,8 +411,8 @@ export function createSkillsLoadTool(
         const only = resolved[0];
         if (only.hit) {
           const body = preview
-            ? formatPreview(only.name, only.hit, only.hit.content)
-            : formatHit(only.name, only.hit, only.hit.content, only.notes ?? null);
+            ? formatPreview(only.name, only.hit, only.hit.content, only.notes ?? null, only.changeRoute)
+            : formatHit(only.name, only.hit, only.hit.content, only.notes ?? null, only.changeRoute);
           // A single skill can itself exceed the gateway tool-result limit. Warn
           // at the top (survives the gateway's tail-truncation) so the agent
           // knows the content below is cut rather than acting on a partial skill.
@@ -294,8 +441,8 @@ export function createSkillsLoadTool(
         const deliveredNames: string[] = [];
         for (const h of hits) {
           const body = preview
-            ? formatPreview(h.name, h.hit, h.hit.content)
-            : formatHit(h.name, h.hit, h.hit.content, h.notes ?? null);
+            ? formatPreview(h.name, h.hit, h.hit.content, h.notes ?? null, h.changeRoute)
+            : formatHit(h.name, h.hit, h.hit.content, h.notes ?? null, h.changeRoute);
           // Always deliver at least one skill; omit any further skill that would bust the budget.
           if (delivered.length > 0 && used + body.length > MAX_OUTPUT_CHARS) {
             omitted.push(h.name);

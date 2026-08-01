@@ -47,8 +47,8 @@ vi.mock("../../plugin/src/prompt-config.js", () => ({
   shouldSuppressBasePrompt: () => false,
   getCustomBasePrompt: () => promptState.customBase,
   getCacheSharedSkillNames: () => ({
-    forceLoaded: new Set(["nano-loop", "nano-agent-security"]),
-    hinted: new Set(["agent-memory"]),
+    forceLoaded: new Set(["nano-loop", "nano-saving-memory", "nano-agent-security"]),
+    hinted: new Set(),
   }),
 }));
 
@@ -527,6 +527,17 @@ describe("custom prompt stability", () => {
           ),
         },
         {
+          name: "nano-saving-memory",
+          content: "# Direct Save Memory",
+          path: nodePath.join(
+            nodePath.parse(process.cwd()).root,
+            "state",
+            "skills",
+            "nano-saving-memory",
+            "SKILL.md",
+          ),
+        },
+        {
           name: "nano-worker-responsibilities",
           content: "# Worker Responsibilities",
           path: nodePath.join(
@@ -539,20 +550,7 @@ describe("custom prompt stability", () => {
           promptScope: "role",
         },
       ],
-      hinted: [
-        {
-          name: "agent-memory",
-          description: "Memory routing guidance.",
-          path: nodePath.join(
-            nodePath.parse(process.cwd()).root,
-            "state",
-            "skills",
-            "agent-memory",
-            "SKILL.md",
-          ),
-          promptScope: "shared",
-        },
-      ],
+      hinted: [],
       discoverable: [],
     };
     promptMocks.resolveSkill.mockImplementation(async (name: string) => {
@@ -591,7 +589,7 @@ describe("custom prompt stability", () => {
     );
 
     expect(result.systemPrompt.startsWith("# Shared Worker Loop")).toBe(true);
-    expect(result.systemPrompt.indexOf("| agent-memory |")).toBeLessThan(
+    expect(result.systemPrompt.indexOf("# Direct Save Memory")).toBeLessThan(
       result.systemPrompt.indexOf("## System paths"),
     );
     expect(result.systemPrompt).not.toContain("# Worker Responsibilities");

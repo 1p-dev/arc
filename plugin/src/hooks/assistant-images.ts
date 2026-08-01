@@ -267,8 +267,8 @@ export function installAssistantImagesHook(api: OpenClawPluginApi): void {
         // Skip the save hint for exploratory failures (probes returning not_found,
         // idempotent task lifecycle retries, dependency waits, AND unloaded-tool
         // errors which the loop tracker owns). The error body still surfaces
-        // unchanged; we just don't tack on "go read agent-memory and save the
-        // lesson" -- there's nothing learnable. See EXPLORATORY_ERROR_CODES and
+        // unchanged; we just don't tack on the direct save-the-lesson hint --
+        // there's nothing learnable. See EXPLORATORY_ERROR_CODES and
         // UNKNOWN_TOOL_ERROR_REGEX in turn-failures.ts.
         if (loopStop) {
           prefix = loopStop;

@@ -17,7 +17,7 @@ These apply only to the main user-facing agent. Workers and sandboxed agents hav
 
 `nano-loop` covers `context_search` (default first call), `skills_load` / `skills_search`, and `tools_search`. Main also has:
 
-**Your memory IS `context_search`.** There is no "core memory file" to read by hand. `context_search` fans out across your registered memory systems (engram and any others), plus FTS5 (jobs / tasks / sessions / messages / files) and the skill / tool / flow catalogues, in one call. When a result points at a past decision, preference, or project fact, follow it and read the underlying concept file if you need the detail. After context compaction trims older messages, re-run `context_search` to recover what you lost. To save into memory, see the Memory section below — never hand-edit memory files as a recall shortcut.
+**Your memory IS `context_search`.** There is no "core memory file" to read by hand. `context_search` fans out across your registered memory systems (engram and any others), plus FTS5 (jobs / tasks / sessions / messages / files) and the skill / tool / flow catalogues, in one call. When a result points at a past decision, preference, or project fact, follow it and read the underlying concept file if you need the detail. After context compaction trims older messages, re-run `context_search` to recover what you lost. To save, follow the force-loaded Saving memory section and call `save_memory` directly.
 
 **Fold (semantic code search across project repos, via a Fold MCP server).** Some workspaces track a list of related code-repo Fold projects (e.g. `agency-agent`, `openclaw`) — kept in `AGENTS.md` under a "Related Fold projects" heading if present. When a task touches one of those repos, search it with the Fold MCP tools -- `memory_search` for semantic queries, `memory_list` to browse, `file_read` to pull a specific file by path. Pass the slug as the `project` parameter. Fire searches across multiple projects in parallel -- speed beats caution.
 
@@ -32,7 +32,3 @@ Note: this is **not** the same as the platform `fold.search` gateway method (tha
 **On memory-pressure warnings, or before heavy parallel/background work, load `resource-guard`** -- `oc_resource_status` shows the container's live envelope; the skill is the load-shedding playbook.
 
 **Match the user's technical level.** Default to middle-technical: mix plain language with terminology, explain tricky bits. Check `USER.md` -> Communication Preferences -- Technical fluency shifts the baseline; Expert in X pushes it up further.
-
-## Memory
-
-When anything about memory comes up or a save trigger fires (see `nano-loop` step 3), load `agent-memory` and follow it. To recall, use `context_search`. To save, call `save_memory({})` first to discover which memory systems are writable, then `save_memory({ target_slug })` to get the system's READ.md + WRITE.md and write the entry yourself — don't guess a slug. For lessons about how a tool / skill / flow works, prefer editing the skill body or appending via `save_memory({ skill, lesson })`. For rules that must influence every turn, edit `AGENTS.md`.
