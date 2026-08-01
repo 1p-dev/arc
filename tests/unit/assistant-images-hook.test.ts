@@ -17,6 +17,7 @@ vi.mock("../../plugin/src/agent-workspace.js", () => ({
 }));
 
 import { installAssistantImagesHook } from "../../plugin/src/hooks/assistant-images.js";
+import { clearFailures } from "../../plugin/src/turn-failures.js";
 
 type Handler = (event: any, ctx: any) => any;
 
@@ -53,6 +54,7 @@ const deadManifest = (file: string) =>
 
 beforeEach(() => {
   vi.useFakeTimers();
+  clearFailures(SESSION);
   // The caches live on globalThis (dual-eval survival); reset between tests.
   delete (globalThis as any).__assistantImageCache;
   delete (globalThis as any).__toolMediaCache;
@@ -93,6 +95,38 @@ afterEach(() => {
 const write = (message: any) => handlers.before_message_write({ message }, ctx);
 
 describe("assistant-images before_message_write", () => {
+  it("does not add a failure wrapper to skill content containing shell error examples", () => {
+    const message = {
+      role: "toolResult",
+      toolName: "skills_load",
+      isError: false,
+      content: [{
+        type: "text",
+        text: "# Skill: windows-help\n\nTroubleshooting: Permission denied means SSH is reachable.",
+      }],
+      details: "# Skill: windows-help\n\nTroubleshooting: Permission denied means SSH is reachable.",
+    };
+
+    expect(write(message)).toBeUndefined();
+    expect(message.content[0].text).not.toContain("The tool call below failed");
+  });
+
+  it("does not add a save-the-lesson wrapper to an ordinary SSH timeout", () => {
+    const message = {
+      role: "toolResult",
+      toolName: "exec",
+      isError: false,
+      content: [{
+        type: "text",
+        text: "Connection timed out during banner exchange\n\n(Command exited with code 255)",
+      }],
+      details: { status: "completed", exitCode: 255 },
+    };
+
+    expect(write(message)).toBeUndefined();
+    expect(message.content[0].text).not.toContain("Read the `agent-memory` skill");
+  });
+
   it("moves tool media into the workspace and stamps a verified manifest", () => {
     const staged = stageFile("image-1---aaa.jpg");
     write(toolResultMsg([staged]));

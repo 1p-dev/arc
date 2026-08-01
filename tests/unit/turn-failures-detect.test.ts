@@ -40,6 +40,19 @@ describe("detectToolFailure — structured details envelope", () => {
     expect(failure?.exploratory).toBe(false);
   });
 
+  it("treats a structured transient failure as non-learnable", () => {
+    const failure = detectToolFailure({
+      isError: false,
+      details: {
+        status: "error",
+        errorContext: { kind: "transient", retriable: true },
+        error: "socket hang up",
+      },
+    });
+    expect(failure).not.toBeNull();
+    expect(failure?.exploratory).toBe(true);
+  });
+
   it("prefers the structured code over the human error message for media validation", () => {
     const failure = detectToolFailure({
       isError: false,
@@ -120,6 +133,49 @@ describe("detectToolFailure — envelope-absent fallback is unchanged", () => {
 
   it("still returns null for a plain successful text result", () => {
     expect(detectToolFailure({ content: [{ type: "text", text: "done, 3 rows updated" }] })).toBeNull();
+  });
+
+  it("does not classify documentation returned by skills_load as shell failure output", () => {
+    expect(
+      detectToolFailure({
+        toolName: "skills_load",
+        isError: false,
+        details: "# Skill: windows-help\n\nTroubleshooting: Permission denied means SSH is reachable.",
+        content: [{
+          type: "text",
+          text: "# Skill: windows-help\n\nTroubleshooting: Permission denied means SSH is reachable.",
+        }],
+      }),
+    ).toBeNull();
+  });
+
+  it("still classifies the same shell marker when exec returns it", () => {
+    expect(
+      detectToolFailure({
+        toolName: "exec",
+        content: [{ type: "text", text: "Permission denied\n\n(Command exited with code 1)" }],
+      }),
+    ).toEqual({
+      summary: "Permission denied (Command exited with code 1)",
+      exploratory: false,
+    });
+  });
+
+  it("treats an ordinary SSH connection timeout as non-learnable", () => {
+    expect(
+      detectToolFailure({
+        toolName: "exec",
+        isError: false,
+        details: { status: "completed", exitCode: 255 },
+        content: [{
+          type: "text",
+          text: "Connection timed out during banner exchange\nConnection to host port 22 timed out\n\n(Command exited with code 255)",
+        }],
+      }),
+    ).toEqual({
+      summary: "Connection timed out during banner exchange Connection to host port 22 timed out (Command exited with code 255)",
+      exploratory: true,
+    });
   });
 
   it("suppresses lesson prompts for a thrown structured Workspace media denial", () => {

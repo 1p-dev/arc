@@ -251,6 +251,7 @@ export function installAssistantImagesHook(api: OpenClawPluginApi): void {
         recordToolCallOutcome({ sessionKey, toolName, isError, resultText, notFoundCase, canSelfGrant });
 
         const failure = detectToolFailure({
+          toolName,
           isError: (msg as any).isError,
           error: (msg as any).error,
           result: msg.content,

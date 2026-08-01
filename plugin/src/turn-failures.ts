@@ -153,6 +153,38 @@ const ABORT_SYNTHETIC_MESSAGE_REGEX = /^\s*(?:Not run:|Aborted\b)/;
 const NON_LEARNABLE_VALIDATION_REGEX =
   /\b(?:local_media_path_not_allowed|workspace_media_reference_invalid|workspace_media_access_denied|invalid_workspace_path)\b/;
 
+/**
+ * Ordinary transport state is useful to the current diagnosis but not a durable
+ * lesson. A host being offline, refusing a socket, or timing out during an SSH
+ * banner exchange should not send the agent through the agent-memory ceremony.
+ */
+const NON_LEARNABLE_TRANSIENT_TRANSPORT_REGEX =
+  /\b(?:connection(?: to [^\r\n]+)? timed out|timed out during banner exchange|no route to host|destination host unreachable|network is unreachable|temporary failure in name resolution|connection reset by peer|connection refused|econnrefused|econnreset|etimedout)\b/i;
+
+/**
+ * Only command-producing tools may infer failure from unstructured shell text.
+ * Content tools such as skills_load and read legitimately return documentation
+ * containing phrases like "permission denied" and "command not found".
+ */
+const SHELL_TEXT_FAILURE_TOOLS: ReadonlySet<string> = new Set([
+  "exec",
+  "process",
+  "bash",
+  "shell",
+  "terminal",
+  "oc_exec",
+]);
+
+function shouldScanShellFailureText(toolName: unknown): boolean {
+  if (typeof toolName !== "string" || !toolName.trim()) return true;
+  return SHELL_TEXT_FAILURE_TOOLS.has(toolName.trim());
+}
+
+function isNonLearnableTransientTransport(value: unknown): boolean {
+  const text = typeof value === "string" ? value : summariseError(value);
+  return NON_LEARNABLE_TRANSIENT_TRANSPORT_REGEX.test(text);
+}
+
 const EXPLORATORY_ERROR_CODES: ReadonlySet<string> = new Set([
   // Resource probes: file/path doesn't exist, search returned nothing.
   // workspace_read_file / workspace_search / context_search / agent_inspect
@@ -182,8 +214,9 @@ export interface FailureDetection {
   /** Short, prompt-friendly error summary. */
   summary: string;
   /**
-   * True when the failure is an expected-exploratory shape (resource
-   * probe returned not-found, idempotent retry, dependency wait). Callers
+   * True when the failure is non-learnable: an expected exploratory shape
+   * (resource probe returned not-found, idempotent retry, dependency wait) or
+   * transient transport state. Callers
    * skip the save-the-lesson hint AND skip recording into the per-session
    * failure tracker, so no follow-on success-after-failure hint fires
    * either. The error is still surfaced to the agent unchanged.
@@ -207,6 +240,9 @@ export interface FailureDetection {
  * "save the lesson" hint or recording into the failure tracker.
  */
 export function detectToolFailure(input: {
+  /** Tool identity. Shell-text inference is limited to command-producing tools
+   *  so successful content cannot be mistaken for its quoted examples. */
+  toolName?: unknown;
   isError?: unknown;
   result?: unknown;
   content?: unknown;
@@ -229,7 +265,8 @@ export function detectToolFailure(input: {
       exploratory:
         TOOL_NOT_FOUND_MESSAGE_REGEX.test(summary) ||
         ABORT_SYNTHETIC_MESSAGE_REGEX.test(summary) ||
-        NON_LEARNABLE_VALIDATION_REGEX.test(summary),
+        NON_LEARNABLE_VALIDATION_REGEX.test(summary) ||
+        isNonLearnableTransientTransport(summary),
     };
   }
   if (input?.error) {
@@ -240,7 +277,8 @@ export function detectToolFailure(input: {
       summary,
       exploratory:
         ABORT_SYNTHETIC_MESSAGE_REGEX.test(summary) ||
-        NON_LEARNABLE_VALIDATION_REGEX.test(summary),
+        NON_LEARNABLE_VALIDATION_REGEX.test(summary) ||
+        isNonLearnableTransientTransport(summary),
     };
   }
   // Structured details envelope — the authoritative discriminator for tools that
@@ -279,6 +317,7 @@ export function detectToolFailure(input: {
       // the not-found regex case above.
       const exploratory =
         errorKind === "missing" ||
+        errorKind === "transient" ||
         EXPLORATORY_ERROR_CODES.has(code) ||
         NON_LEARNABLE_VALIDATION_REGEX.test(summary);
       return {
@@ -302,11 +341,14 @@ export function detectToolFailure(input: {
       return {
         summary,
         exploratory:
-          EXPLORATORY_ERROR_CODES.has(code) || NON_LEARNABLE_VALIDATION_REGEX.test(summary),
+          EXPLORATORY_ERROR_CODES.has(code) ||
+          NON_LEARNABLE_VALIDATION_REGEX.test(summary) ||
+          isNonLearnableTransientTransport(summary),
       };
     }
     if (typeof r.exitCode === "number" && r.exitCode !== 0) {
-      return { summary: summariseError(`exit ${r.exitCode}: ${r.stderr ?? r.stdout ?? "(no output)"}`), exploratory: false };
+      const summary = summariseError(`exit ${r.exitCode}: ${r.stderr ?? r.stdout ?? "(no output)"}`);
+      return { summary, exploratory: isNonLearnableTransientTransport(summary) };
     }
   }
   // Text-shaped results: scan for shell-style failure markers.
@@ -324,12 +366,16 @@ export function detectToolFailure(input: {
       .map((c: any) => c.text ?? "")
       .join("\n");
   }
-  if (text && /^\s*error\b|unexpected EOF|command not found|permission denied|connection refused|HTTP\/[\d.]+\s+[45]\d\d|\(Command exited with code [^0]/i.test(text)) {
+  const leadingError = !!text && /^\s*error\b/i.test(text);
+  const shellFailure = !!text && shouldScanShellFailureText(input?.toolName) &&
+    /unexpected EOF|command not found|permission denied|connection refused|HTTP\/[\d.]+\s+[45]\d\d|\(Command exited with code [^0]/i.test(text);
+  if (text && (leadingError || shellFailure)) {
     return {
       summary: summariseError(text),
       exploratory:
         TOOL_NOT_FOUND_MESSAGE_REGEX.test(text) ||
-        NON_LEARNABLE_VALIDATION_REGEX.test(text),
+        NON_LEARNABLE_VALIDATION_REGEX.test(text) ||
+        isNonLearnableTransientTransport(text),
     };
   }
   // "Tool X not found" on its own doesn't match the shell-error markers above,

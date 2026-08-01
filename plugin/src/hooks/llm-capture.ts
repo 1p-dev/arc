@@ -66,6 +66,7 @@ export function installLlmCaptureHooks(api: OpenClawPluginApi): void {
       if (sessionKey && tn) {
         const rawResult = event?.result ?? event?.output ?? event?.toolResult;
         const failure = detectToolFailure({
+          toolName: tn,
           isError: event?.isError,
           error: event?.error,
           result: rawResult,
