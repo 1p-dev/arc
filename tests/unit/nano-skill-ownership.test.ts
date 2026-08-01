@@ -28,6 +28,8 @@ describe("nano skill ownership", () => {
     expect(saving).toContain("load that exact tool once with `tools_load`");
     expect(saving).toContain("follow the `Saving changes:` line");
     expect(saving).toContain("Do not run `context_search`, `skills_search`, `skills_load` or load `agent-memory` first");
+    expect(saving).toContain("it is agent-reported knowledge, not an operator preference");
+    expect(saving).toContain("unless the operator confirms it directly");
     expect(skillLearning).toContain("follow its `Saving changes:` line");
     expect(skillLearning).toContain("review every attached notes section before editing");
     expect(skillLearning).toContain("Do not ask for separate confirmation merely to persist the correction");
