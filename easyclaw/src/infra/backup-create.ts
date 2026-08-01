@@ -1,7 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { constants as fsConstants, realpathSync } from "node:fs";
 import fs from "node:fs/promises";
-import os from "node:os";
 import path from "node:path";
 import * as tar from "tar";
 import {
@@ -16,6 +15,7 @@ import { resolveHomeDir, resolveUserPath } from "../utils.js";
 import { createVaultDatabaseSnapshot } from "../vault/backup.js";
 import { resolveDefaultVaultKeyRingPath } from "../vault/key-provider.js";
 import { resolveRuntimeServiceVersion } from "../version.js";
+import { createManagedTempDir } from "./managed-temp.js";
 
 export type BackupCreateOptions = {
   output?: string;
@@ -348,7 +348,7 @@ export async function createBackupArchive(
   }
 
   await fs.mkdir(path.dirname(outputPath), { recursive: true });
-  const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-backup-"));
+  const tempDir = await createManagedTempDir("backup");
   const manifestPath = path.join(tempDir, "manifest.json");
   const tempArchivePath = buildTempArchivePath(outputPath);
   const vaultDbPath = path.join(plan.stateDir, "vault.db");

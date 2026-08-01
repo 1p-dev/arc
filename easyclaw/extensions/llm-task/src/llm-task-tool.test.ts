@@ -37,6 +37,7 @@ vi.mock("ajv", () => ({
 }));
 
 vi.mock("../api.js", () => ({
+  createManagedTempDir: async () => "/tmp/llm-task-test",
   formatXHighModelHint: () => "provider models that advertise xhigh reasoning",
   normalizeThinkLevel: (raw?: string | null) => {
     if (!raw) {

@@ -7,6 +7,7 @@ vi.mock("openclaw/plugin-sdk/infra-runtime", async (importOriginal) => {
   const actual = await importOriginal<typeof import("openclaw/plugin-sdk/infra-runtime")>();
   return {
     ...actual,
+    resolveManagedEasyTmpDir: () => "/tmp",
     resolvePreferredOpenClawTmpDir: () => "/tmp",
   };
 });
@@ -71,7 +72,7 @@ describe("ensureOggOpus", () => {
     const result = await ensureOggOpus("/tmp/input.ogg");
 
     expect(result.cleanup).toBe(true);
-    expect(result.path).toMatch(/^\/tmp\/voice-.*\.ogg$/);
+    expect(result.path).toMatch(/^[\\/]tmp[\\/]voice-.*\.ogg$/);
     expect(runFfmpegMock).toHaveBeenCalledWith(
       expect.arrayContaining(["-t", "1200", "-ar", "48000", "/tmp/input.ogg", result.path]),
     );

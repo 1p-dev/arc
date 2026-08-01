@@ -55,7 +55,7 @@ Use `workspace_write_file` to save any file the operator should see (images, vid
 
 **Workspace IDs are UUIDs, not names.** Before writing to a workspace, call `workspace_list` or use a workspace ID returned by a workspace tool. Do not pass human-readable names like `"main"`, `"default"`, or `"my-project"` as `workspaceId`. If `workspace_write_file` returns `workspace_not_found`, first assume the ID is wrong: call `workspace_list`, find the real UUID, and retry. Do not tell the operator to repair permissions, reinitialise a workspace, run `chmod/chown`, or involve an admin unless you have confirmed the write used a real workspace UUID and still failed.
 
-For **binary files** (videos, screenshots, PDFs), use `source_path` instead of `content` -- it copies directly without encoding (e.g. `source_path: "/tmp/screenshot.png"`).
+For **binary files** (videos, screenshots, PDFs), use `source_path` instead of `content` -- it copies directly without encoding (e.g. `source_path: "/tmp/easy/managed/screenshot.png"`).
 
 Inline HTML media tags also work: `<video controls src="URL">`, `<audio controls src="URL">`, `<iframe src="URL">`.
 

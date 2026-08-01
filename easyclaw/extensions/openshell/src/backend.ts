@@ -1,5 +1,4 @@
 import fs from "node:fs/promises";
-import os from "node:os";
 import path from "node:path";
 import type {
   CreateSandboxBackendParams,
@@ -13,9 +12,9 @@ import type {
   SshSandboxSession,
 } from "openclaw/plugin-sdk/sandbox";
 import {
+  createManagedTempDir,
   createRemoteShellSandboxFsBridge,
   disposeSshSandboxSession,
-  resolvePreferredOpenClawTmpDir,
   runSshSandboxCommand,
 } from "openclaw/plugin-sdk/sandbox";
 import {
@@ -400,9 +399,7 @@ class OpenShellSandboxBackendImpl {
   }
 
   private async syncWorkspaceFromRemote(): Promise<void> {
-    const tmpDir = await fs.mkdtemp(
-      path.join(resolveOpenShellTmpRoot(), "openclaw-openshell-sync-"),
-    );
+    const tmpDir = await createManagedTempDir("openshell-sync");
     try {
       const result = await runOpenShellCli({
         context: this.params.execContext,
@@ -482,8 +479,4 @@ function buildOpenShellSandboxName(scopeKey: string): string {
     5381,
   );
   return `openclaw-${safe || "session"}-${hash.toString(16).slice(0, 8)}`;
-}
-
-function resolveOpenShellTmpRoot(): string {
-  return path.resolve(resolvePreferredOpenClawTmpDir() ?? os.tmpdir());
 }

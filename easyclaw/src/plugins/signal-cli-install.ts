@@ -1,11 +1,11 @@
 import { createWriteStream } from "node:fs";
 import fs from "node:fs/promises";
 import { request } from "node:https";
-import os from "node:os";
 import path from "node:path";
 import { pipeline } from "node:stream/promises";
 import { extractArchive } from "../infra/archive.js";
 import { resolveBrewExecutable } from "../infra/brew.js";
+import { createManagedTempDir } from "../infra/managed-temp.js";
 import { runCommandWithTimeout } from "../process/exec.js";
 import type { RuntimeEnv } from "../runtime.js";
 import { CONFIG_DIR } from "../utils.js";
@@ -242,39 +242,43 @@ async function installSignalCliFromRelease(runtime: RuntimeEnv): Promise<SignalI
     };
   }
 
-  const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-signal-"));
-  const archivePath = path.join(tmpDir, asset.name);
-
-  runtime.log(`Downloading signal-cli ${version} (${asset.name})…`);
-  await downloadToFile(asset.browser_download_url, archivePath);
-
-  const installRoot = path.join(CONFIG_DIR, "tools", "signal-cli", version);
-  await fs.mkdir(installRoot, { recursive: true });
-
-  if (!looksLikeArchive(asset.name.toLowerCase())) {
-    return { ok: false, error: `Unsupported archive type: ${asset.name}` };
-  }
+  const tmpDir = await createManagedTempDir("signal-cli-install");
   try {
-    await extractSignalCliArchive(archivePath, installRoot, 60_000);
-  } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
-    return {
-      ok: false,
-      error: `Failed to extract ${asset.name}: ${message}`,
-    };
+    const archivePath = path.join(tmpDir, asset.name);
+
+    runtime.log(`Downloading signal-cli ${version} (${asset.name})…`);
+    await downloadToFile(asset.browser_download_url, archivePath);
+
+    const installRoot = path.join(CONFIG_DIR, "tools", "signal-cli", version);
+    await fs.mkdir(installRoot, { recursive: true });
+
+    if (!looksLikeArchive(asset.name.toLowerCase())) {
+      return { ok: false, error: `Unsupported archive type: ${asset.name}` };
+    }
+    try {
+      await extractSignalCliArchive(archivePath, installRoot, 60_000);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      return {
+        ok: false,
+        error: `Failed to extract ${asset.name}: ${message}`,
+      };
+    }
+
+    const cliPath = await findSignalCliBinary(installRoot);
+    if (!cliPath) {
+      return {
+        ok: false,
+        error: `signal-cli binary not found after extracting ${asset.name}`,
+      };
+    }
+
+    await fs.chmod(cliPath, 0o755).catch(() => {});
+
+    return { ok: true, cliPath, version };
+  } finally {
+    await fs.rm(tmpDir, { recursive: true, force: true }).catch(() => undefined);
   }
-
-  const cliPath = await findSignalCliBinary(installRoot);
-  if (!cliPath) {
-    return {
-      ok: false,
-      error: `signal-cli binary not found after extracting ${asset.name}`,
-    };
-  }
-
-  await fs.chmod(cliPath, 0o755).catch(() => {});
-
-  return { ok: true, cliPath, version };
 }
 
 // ---------------------------------------------------------------------------

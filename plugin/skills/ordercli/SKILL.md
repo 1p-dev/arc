@@ -76,5 +76,5 @@ Deliveroo (WIP, not working yet)
 
 Notes
 
-- Use `--config /tmp/ordercli.json` for testing.
+- Use `--config /tmp/easy/managed/ordercli.json` for testing.
 - Confirm before any reorder or cart-changing action.

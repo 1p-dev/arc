@@ -52,6 +52,10 @@ export default defineConfig({
         replacement: resolve(__dirname, "../easyclaw/src/plugin-sdk/gateway-runtime.ts"),
       },
       {
+        find: /^openclaw\/plugin-sdk\/infra-runtime$/,
+        replacement: resolve(__dirname, "../easyclaw/src/plugin-sdk/infra-runtime.ts"),
+      },
+      {
         find: /^openclaw\/plugin-sdk\/vault$/,
         replacement: resolve(__dirname, "../easyclaw/src/plugin-sdk/vault.ts"),
       },

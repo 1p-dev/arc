@@ -1,12 +1,12 @@
 import { randomUUID } from "node:crypto";
 import fs from "node:fs/promises";
-import os from "node:os";
 import path from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+import { createManagedTempDir } from "../infra/managed-temp.js";
+import { CHROME_MCP_ATTACH_READY_WINDOW_MS } from "./cdp-timeouts.js";
 import type { ChromeMcpSnapshotNode } from "./chrome-mcp.snapshot.js";
 import type { BrowserTab } from "./client.js";
-import { CHROME_MCP_ATTACH_READY_WINDOW_MS } from "./cdp-timeouts.js";
 import { BrowserProfileUnavailableError, BrowserTabNotFoundError } from "./errors.js";
 
 type ChromeMcpStructuredPage = {
@@ -313,8 +313,7 @@ async function getSession(profileName: string, userDataDir?: string): Promise<Ch
     try {
       session = await pending;
     } catch (err) {
-      const failure =
-        err instanceof Error ? err : new BrowserProfileUnavailableError(String(err));
+      const failure = err instanceof Error ? err : new BrowserProfileUnavailableError(String(err));
       failedSessions.set(cacheKey, {
         error: failure,
         retryAfterMs: Date.now() + CHROME_MCP_FAILURE_RETRY_DELAY_MS,
@@ -393,7 +392,7 @@ async function callTool(
 }
 
 async function withTempFile<T>(fn: (filePath: string) => Promise<T>): Promise<T> {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-chrome-mcp-"));
+  const dir = await createManagedTempDir("chrome-mcp");
   const filePath = path.join(dir, randomUUID());
   try {
     return await fn(filePath);

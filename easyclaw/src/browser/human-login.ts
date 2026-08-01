@@ -7,6 +7,7 @@ import path from "node:path";
 import type { Duplex } from "node:stream";
 import { generateNoVncPassword, NOVNC_PASSWORD_ENV_KEY } from "../agents/sandbox/novnc-auth.js";
 import { loadConfig } from "../config/config.js";
+import { createManagedTempDirSync } from "../infra/managed-temp.js";
 import { createPluginRuntime } from "../plugins/runtime/index.js";
 import { killProcessTree } from "../process/kill-tree.js";
 import { withCdpSocket, type CdpSendFn } from "./cdp.helpers.js";
@@ -1075,7 +1076,7 @@ async function startTigerVnc(): Promise<{
   const display = `:${displayNumber}`;
   const vncPort = await allocateLoopbackPort();
   const password = generateNoVncPassword(); // secret-scan-ok: generated ephemeral VNC credential
-  const passwordDir = fs.mkdtempSync("/tmp/easy-browser-login-");
+  const passwordDir = createManagedTempDirSync("browser-login");
   const passwordFile = `${passwordDir}/passwd`;
   let child: ChildProcess | null = null;
   try {

@@ -2,6 +2,7 @@
 // Keep this list additive and scoped to symbols used under extensions/llm-task.
 
 export { definePluginEntry } from "./plugin-entry.js";
+export { createManagedTempDir } from "../infra/managed-temp.js";
 export { resolvePreferredOpenClawTmpDir } from "../infra/tmp-openclaw-dir.js";
 export {
   formatThinkingLevels,

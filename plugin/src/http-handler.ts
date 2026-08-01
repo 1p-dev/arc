@@ -3,7 +3,8 @@ import { appendFile, mkdir, readFile, readdir, rm, stat, writeFile } from "fs/pr
 import type { IncomingMessage, ServerResponse } from "http";
 import * as path from "path";
 import { createHash, createHmac, randomUUID, timingSafeEqual } from "crypto";
-import { homedir, tmpdir } from "os";
+import { homedir } from "os";
+import { resolveManagedEasyTmpDir } from "./managed-temp.js";
 import { workspaceGet } from "./tools/workspace-manager.js";
 import { getStateDir } from "./tools/debug-utils.js";
 import { getConfigPath, statePath } from "./openclaw-paths.js";
@@ -67,7 +68,7 @@ const VAULT_BASE_PATH = "/__jobs__/vault";
 const DEVICE_BOOTSTRAP_BASE_PATH = "/__jobs__/device-bootstrap";
 const SIGNED_URL_WINDOW_SECONDS = 7 * 24 * 60 * 60;
 const SIGNED_URL_MAX_FUTURE_SECONDS = SIGNED_URL_WINDOW_SECONDS * 2 + 300;
-const UPLOAD_TMP_DIR = resolve(tmpdir(), "agency-agent-workspace-uploads");
+const UPLOAD_TMP_DIR = resolve(resolveManagedEasyTmpDir(), "workspace-uploads");
 const UPLOAD_STALE_MS = 24 * 60 * 60 * 1000;
 const MAX_UPLOAD_FILE_SIZE = 1_000_000_000;
 const MAX_UPLOAD_CHUNK_BYTES = 8 * 1024 * 1024;

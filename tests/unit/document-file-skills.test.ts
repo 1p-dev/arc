@@ -41,7 +41,9 @@ describe("PDF and presentation skill graph", () => {
     const pdf = readFileSync(join(root, "plugin/skills/pdf/SKILL.md"), "utf8");
     const presentations = readFileSync(join(root, "plugin/skills/presentations/SKILL.md"), "utf8");
     expect(design).toContain("EasyOne and Easy UI styling are not defaults");
-    expect(design).toContain("Supplied template, brand guide, existing file, assets, and reference examples");
+    expect(design).toContain(
+      "Supplied template, brand guide, existing file, assets, and reference examples",
+    );
     expect(pdf).toContain("load `pdf-qa`");
     expect(presentations).toContain("load `presentation-qa`");
   });
@@ -49,8 +51,10 @@ describe("PDF and presentation skill graph", () => {
   it("bakes and smoke-tests the essential document runtime", () => {
     const dockerfile = readFileSync(join(root, "Dockerfile"), "utf8");
     expect(dockerfile).toContain("AS document-runtime");
-    expect(dockerfile).toContain("libreoffice-impress libreoffice-draw pandoc weasyprint imagemagick");
-    expect(dockerfile).toContain("qpdf ocrmypdf tesseract-ocr");
+    expect(dockerfile).toContain(
+      "libreoffice-impress libreoffice-draw pandoc weasyprint imagemagick",
+    );
+    expect(dockerfile).toContain("poppler-utils qpdf ocrmypdf tesseract-ocr");
     expect(dockerfile).toContain("COPY tools/easy-docs /opt/easy-docs");
     expect(dockerfile).toContain("node /opt/easy-docs/test/smoke.mjs");
   });

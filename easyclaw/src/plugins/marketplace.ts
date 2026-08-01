@@ -1,8 +1,8 @@
 import fs from "node:fs/promises";
-import os from "node:os";
 import path from "node:path";
 import { resolveArchiveKind } from "../infra/archive.js";
 import { resolveOsHomeRelativePath } from "../infra/home-dir.js";
+import { createManagedTempDir } from "../infra/managed-temp.js";
 import { runCommandWithTimeout } from "../process/exec.js";
 import { resolveUserPath } from "../utils.js";
 import { installPluginFromPath, type InstallPluginResult } from "./install.js";
@@ -429,7 +429,7 @@ async function cloneMarketplaceRepo(params: {
     return { ok: false, error: `unsupported marketplace source: ${params.source}` };
   }
 
-  const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-marketplace-"));
+  const tmpDir = await createManagedTempDir("marketplace");
   const repoDir = path.join(tmpDir, "repo");
   const argv = ["git", "clone", "--depth", "1"];
   if (normalized.ref) {
@@ -603,7 +603,7 @@ async function downloadUrlToTempFile(url: string): Promise<
 
   const pathname = new URL(url).pathname;
   const fileName = path.basename(pathname) || "plugin.tgz";
-  const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-marketplace-download-"));
+  const tmpDir = await createManagedTempDir("marketplace-download");
   const targetPath = path.join(tmpDir, fileName);
   await fs.writeFile(targetPath, Buffer.from(await response.arrayBuffer()));
   return {

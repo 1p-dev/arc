@@ -17,7 +17,7 @@ import * as fs from "fs/promises";
 import * as fsSync from "fs";
 import * as path from "path";
 import * as crypto from "crypto";
-import * as os from "os";
+import { resolveManagedEasyTmpDir } from "../managed-temp.js";
 
 import { tryServeMountedSite, tryServeMountedSitePost } from "./host-site.js";
 
@@ -44,11 +44,7 @@ function getStore(): Map<string, ServedFile> {
 }
 
 function getServeDir(): string {
-  const dir = path.join(os.tmpdir(), "openclaw-served-files");
-  if (!fsSync.existsSync(dir)) {
-    fsSync.mkdirSync(dir, { recursive: true });
-  }
-  return dir;
+  return resolveManagedEasyTmpDir();
 }
 
 // Periodic cleanup (every 60s, guarded by globalThis)

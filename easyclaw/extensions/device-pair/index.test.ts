@@ -18,6 +18,11 @@ const pluginApiMocks = vi.hoisted(() => ({
   revokeDeviceBootstrapToken: vi.fn(async () => ({ removed: true })),
   renderQrPngBase64: vi.fn(async () => "ZmFrZXBuZw=="),
   resolvePreferredOpenClawTmpDir: vi.fn(() => path.join(os.tmpdir(), "openclaw-device-pair-tests")),
+  createManagedTempDir: vi.fn(async (prefix: string) => {
+    const root = path.join(os.tmpdir(), "openclaw-device-pair-tests");
+    await fs.mkdir(root, { recursive: true });
+    return await fs.mkdtemp(path.join(root, `${prefix}-`));
+  }),
 }));
 
 vi.mock("./api.js", () => {
@@ -28,6 +33,7 @@ vi.mock("./api.js", () => {
     },
     approveDevicePairing: vi.fn(),
     clearDeviceBootstrapTokens: pluginApiMocks.clearDeviceBootstrapTokens,
+    createManagedTempDir: pluginApiMocks.createManagedTempDir,
     definePluginEntry: vi.fn((entry) => entry),
     issueDeviceBootstrapToken: pluginApiMocks.issueDeviceBootstrapToken,
     listDevicePairing: vi.fn(async () => ({ pending: [] })),

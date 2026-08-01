@@ -21,6 +21,16 @@ export * from "../infra/home-dir.js";
 export * from "../infra/http-body.js";
 export * from "../infra/json-files.js";
 export * from "../infra/local-file-access.js";
+export {
+  createManagedTempDir,
+  createManagedTempDirSync,
+  MANAGED_EASY_TMP_MAX_AGE_MS,
+  MANAGED_EASY_TMP_SUBDIRECTORY,
+  MANAGED_EASY_TMP_SWEEP_INTERVAL_MS,
+  reapStaleManagedTempEntries,
+  resolveManagedEasyTmpDir,
+  type ManagedTempReapResult,
+} from "../infra/managed-temp.js";
 export * from "../infra/map-size.js";
 export * from "../infra/net/hostname.ts";
 export * from "../infra/net/fetch-guard.js";

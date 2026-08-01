@@ -4,6 +4,10 @@ import { resolveAgentSessionDirs } from "../agents/session-dirs.js";
 import type { HealthSummary, SlimHealthSummary } from "../commands/health.js";
 import { resolveStateDir } from "../config/paths.js";
 import { SessionStore } from "../config/sessions/session-store.js";
+import {
+  MANAGED_EASY_TMP_SWEEP_INTERVAL_MS,
+  reapStaleManagedTempEntries,
+} from "../infra/managed-temp.js";
 import { cleanOldMedia } from "../media/store.js";
 import { abortChatRunById, type ChatAbortControllerEntry } from "./chat-abort.js";
 import type { ChatRunEntry } from "./server-chat.js";
@@ -51,6 +55,7 @@ export function startGatewayMaintenanceTimers(params: {
   dedupeCleanup: ReturnType<typeof setInterval>;
   mediaCleanup: ReturnType<typeof setInterval> | null;
   routingMaintenance: ReturnType<typeof setInterval>;
+  tempCleanup: ReturnType<typeof setInterval>;
 } {
   setBroadcastHealthUpdate((snap: SlimHealthSummary) => {
     params.broadcast("health", snap, {
@@ -128,7 +133,12 @@ export function startGatewayMaintenanceTimers(params: {
         // request_timeout, not the default user_stop: this is the expiry
         // sweeper, and the abort reason drives user-facing copy ("You
         // stopped this response.") plus the tool-call synthetics.
-        { runId, sessionKey: entry.sessionKey, stopReason: "timeout", abortReason: "request_timeout" },
+        {
+          runId,
+          sessionKey: entry.sessionKey,
+          stopReason: "timeout",
+          abortReason: "request_timeout",
+        },
       );
     }
 
@@ -197,8 +207,42 @@ export function startGatewayMaintenanceTimers(params: {
     6 * 60 * 60_000,
   );
 
+  let tempCleanupInFlight: Promise<void> | null = null;
+  const runTempCleanup = (): Promise<void> => {
+    if (tempCleanupInFlight) {
+      return tempCleanupInFlight;
+    }
+    tempCleanupInFlight = reapStaleManagedTempEntries()
+      .then((result) => {
+        if (result.failed > 0) {
+          params.logHealth.error(
+            `managed temp cleanup skipped ${result.failed} entr${result.failed === 1 ? "y" : "ies"} after filesystem errors`,
+          );
+        }
+      })
+      .catch((err) => {
+        params.logHealth.error(`managed temp cleanup failed: ${formatError(err)}`);
+      })
+      .finally(() => {
+        tempCleanupInFlight = null;
+      });
+    return tempCleanupInFlight;
+  };
+
+  const tempCleanup = setInterval(() => {
+    void runTempCleanup();
+  }, MANAGED_EASY_TMP_SWEEP_INTERVAL_MS);
+  void runTempCleanup();
+
   if (typeof params.mediaCleanupTtlMs !== "number") {
-    return { tickInterval, healthInterval, dedupeCleanup, mediaCleanup: null, routingMaintenance };
+    return {
+      tickInterval,
+      healthInterval,
+      dedupeCleanup,
+      mediaCleanup: null,
+      routingMaintenance,
+      tempCleanup,
+    };
   }
 
   let mediaCleanupInFlight: Promise<void> | null = null;
@@ -225,5 +269,12 @@ export function startGatewayMaintenanceTimers(params: {
 
   void runMediaCleanup();
 
-  return { tickInterval, healthInterval, dedupeCleanup, mediaCleanup, routingMaintenance };
+  return {
+    tickInterval,
+    healthInterval,
+    dedupeCleanup,
+    mediaCleanup,
+    routingMaintenance,
+    tempCleanup,
+  };
 }

@@ -18,7 +18,7 @@
 import * as fs from "fs/promises";
 import * as fsSync from "fs";
 import * as path from "path";
-import * as os from "os";
+import { resolveManagedEasyTmpDir } from "../managed-temp.js";
 import { resolveCredentialLayout } from "openclaw/plugin-sdk/state-paths";
 import { serveFilePath, removeServedFile } from "./serve-file.js";
 import { getConfigPath, getStateDir, statePath } from "../openclaw-paths.js";
@@ -114,7 +114,7 @@ async function getWhatsAppApi(): Promise<WhatsAppLoginApi | null> {
 
 // ── QR file management ───────────────────────────────────────────────────
 
-const QR_DIR = path.join(os.tmpdir(), "openclaw-served-files");
+const QR_DIR = resolveManagedEasyTmpDir();
 let _activeQrToken: string | null = null;
 
 function extractBase64FromDataUrl(dataUrl: string): string | null {

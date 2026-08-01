@@ -1218,28 +1218,35 @@ export async function startGatewayServer(
   let dedupeCleanup = noopInterval();
   let mediaCleanup: ReturnType<typeof setInterval> | null = null;
   let routingMaintenance: ReturnType<typeof setInterval> | null = null;
+  let tempCleanup: ReturnType<typeof setInterval> | null = null;
   if (!minimalTestGateway) {
-    ({ tickInterval, healthInterval, dedupeCleanup, mediaCleanup, routingMaintenance } =
-      startGatewayMaintenanceTimers({
-        broadcast,
-        nodeSendToAllSubscribed,
-        getPresenceVersion,
-        getHealthVersion,
-        refreshGatewayHealthSnapshot,
-        logHealth,
-        dedupe,
-        chatAbortControllers,
-        chatRunState,
-        chatRunBuffers,
-        chatDeltaSentAt,
-        chatDeltaLastBroadcastLen,
-        removeChatRun,
-        agentRunSeq,
-        nodeSendToSession,
-        ...(typeof cfgAtStart.media?.ttlHours === "number"
-          ? { mediaCleanupTtlMs: resolveMediaCleanupTtlMs(cfgAtStart.media.ttlHours) }
-          : {}),
-      }));
+    ({
+      tickInterval,
+      healthInterval,
+      dedupeCleanup,
+      mediaCleanup,
+      routingMaintenance,
+      tempCleanup,
+    } = startGatewayMaintenanceTimers({
+      broadcast,
+      nodeSendToAllSubscribed,
+      getPresenceVersion,
+      getHealthVersion,
+      refreshGatewayHealthSnapshot,
+      logHealth,
+      dedupe,
+      chatAbortControllers,
+      chatRunState,
+      chatRunBuffers,
+      chatDeltaSentAt,
+      chatDeltaLastBroadcastLen,
+      removeChatRun,
+      agentRunSeq,
+      nodeSendToSession,
+      ...(typeof cfgAtStart.media?.ttlHours === "number"
+        ? { mediaCleanupTtlMs: resolveMediaCleanupTtlMs(cfgAtStart.media.ttlHours) }
+        : {}),
+    }));
   }
 
   const agentUnsub = minimalTestGateway
@@ -2048,6 +2055,7 @@ export async function startGatewayServer(
     dedupeCleanup,
     mediaCleanup,
     routingMaintenance,
+    tempCleanup,
     agentUnsub,
     heartbeatUnsub,
     resourcePressureUnsub,

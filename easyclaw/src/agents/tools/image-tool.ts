@@ -287,7 +287,7 @@ export function createImageTool(options?: {
     (options?.modelHasVision
       ? "Analyze one or more images with a vision model. Use image for a single path/URL, or images for multiple (up to 20). Only use this tool when images were NOT already provided in the user's message. Images mentioned in the prompt are automatically visible to you."
       : "Analyze one or more images with the configured image model (agents.defaults.imageModel). Use image for a single path/URL, or images for multiple (up to 20). Provide a prompt describing what to analyze.") +
-    " Easy accepts authorized workspace:// links. Put generated scratch media under /tmp/easy.";
+    " Easy accepts authorized workspace:// links. Put generated scratch media under /tmp/easy/managed/<job>.";
 
   const localRoots = resolveMediaToolLocalRoots(options?.workspaceDir, {
     workspaceOnly: options?.fsPolicy?.workspaceOnly === true,

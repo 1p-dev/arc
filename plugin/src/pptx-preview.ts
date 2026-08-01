@@ -1,10 +1,10 @@
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { chmod, mkdir, mkdtemp, readdir, rename, rm, stat } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import { basename, extname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
+import { resolveManagedEasyTmpDir } from "./managed-temp.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -70,7 +70,7 @@ async function existingNonEmptyFile(filePath: string): Promise<boolean> {
 export function createPptxPreviewService(
   options: PptxPreviewServiceOptions = {},
 ): PptxPreviewService {
-  const cacheRoot = resolve(options.cacheRoot ?? join(tmpdir(), "easy-pptx-preview"));
+  const cacheRoot = resolve(options.cacheRoot ?? join(resolveManagedEasyTmpDir(), "pptx-preview"));
   const cacheMaxAgeMs = options.cacheMaxAgeMs ?? DEFAULT_CACHE_MAX_AGE_MS;
   const maxSourceBytes = options.maxSourceBytes ?? DEFAULT_MAX_SOURCE_BYTES;
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;

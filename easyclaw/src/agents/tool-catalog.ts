@@ -49,7 +49,8 @@ const CORE_TOOL_DEFINITIONS: CoreToolDefinition[] = [
   {
     id: "summarise_file",
     label: "summarise_file",
-    description: "Summarise large readable files without adding raw chunks to chat context",
+    description:
+      "Summarise large readable files from their original path using disk-backed document conversion and bounded reads",
     sectionId: "fs",
     profiles: ["minimal", "coding", "messaging"],
     includeInOpenClawGroup: true,

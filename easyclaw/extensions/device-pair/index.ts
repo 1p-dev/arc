@@ -1,9 +1,10 @@
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import {
   approveDevicePairing,
   clearDeviceBootstrapTokens,
+  createManagedTempDir,
   definePluginEntry,
   issueDeviceBootstrapToken,
   listDevicePairing,
@@ -11,7 +12,6 @@ import {
   renderQrPngBase64,
   revokeDeviceBootstrapToken,
   resolveGatewayBindUrl,
-  resolvePreferredOpenClawTmpDir,
   resolveTailnetHostWithRunner,
   runPluginCommandWithTimeout,
   type OpenClawPluginApi,
@@ -30,8 +30,7 @@ async function renderQrDataUrl(data: string): Promise<string> {
 
 async function writeQrPngTempFile(data: string): Promise<string> {
   const pngBase64 = await renderQrPngBase64(data);
-  const tmpRoot = resolvePreferredOpenClawTmpDir();
-  const qrDir = await mkdtemp(path.join(tmpRoot, "device-pair-qr-"));
+  const qrDir = await createManagedTempDir("device-pair-qr");
   const filePath = path.join(qrDir, "pair-qr.png");
   await writeFile(filePath, Buffer.from(pngBase64, "base64"));
   return filePath;

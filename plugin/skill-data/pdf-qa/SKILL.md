@@ -20,7 +20,7 @@ easy-docs pdf render output.pdf rendered-pages/
 easy-docs pdf montage output.pdf overview.png
 ```
 
-Use `/tmp/easy/<job>/` for temporary QA renders. Pass existing Workspace media to `oc_image` or `oc_pdf` with the `workspace://` link returned by the Workspace tool; the media tools authorise that link against the chat's Workspace access.
+Use `/tmp/easy/managed/<job>/` for temporary QA renders. Entries there are reaped after one week. Pass existing Workspace media to `oc_image` or `oc_pdf` with the `workspace://` link returned by the Workspace tool; the media tools authorise that link against the chat's Workspace access.
 
 Inspect the montage and any dense or unusual pages at full size. Confirm:
 

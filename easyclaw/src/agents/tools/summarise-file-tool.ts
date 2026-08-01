@@ -1,11 +1,12 @@
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import fs from "node:fs/promises";
-import os from "node:os";
 import path from "node:path";
 import { Type } from "@sinclair/typebox";
 import { requireActiveNativeEngramTarget } from "../../engram/active-target.js";
 import { getEngramCoordinator } from "../../engram/coordinator.js";
+import { hasErrnoCode } from "../../infra/errors.js";
+import { createManagedTempDir } from "../../infra/managed-temp.js";
 import { createPluginRuntime } from "../../plugins/runtime/index.js";
 import type { PluginRuntime } from "../../plugins/runtime/types.js";
 import { preparedAgentTaskSessionKey } from "../prepared-agent-task.js";
@@ -67,6 +68,8 @@ const BLOCKED_EXTENSIONS = new Set([
 
 type SummariseRuntime = Pick<PluginRuntime, "preparedAgentTask">;
 
+type DocumentCommandRunner = (command: string, args: readonly string[]) => Promise<void>;
+
 type ByteReader = {
   size: number;
   readRange: (offset: number, length: number) => Promise<Buffer>;
@@ -93,6 +96,7 @@ export type SummariseFileToolContext = {
 type SummariseFileToolDependencies = {
   runtime?: SummariseRuntime;
   convertDocument?: (inputPath: string, outputPath: string) => Promise<void>;
+  runDocumentCommand?: DocumentCommandRunner;
   randomId?: () => string;
 };
 
@@ -325,9 +329,9 @@ async function copyReaderToFile(reader: ByteReader, target: string): Promise<voi
   }
 }
 
-async function runMarkItDown(inputPath: string, outputPath: string): Promise<void> {
+async function runDocumentCommand(command: string, args: readonly string[]): Promise<void> {
   await new Promise<void>((resolve, reject) => {
-    const child = spawn("markitdown", [inputPath, "-o", outputPath], {
+    const child = spawn(command, [...args], {
       stdio: ["ignore", "ignore", "pipe"],
       windowsHide: true,
     });
@@ -354,7 +358,13 @@ async function runMarkItDown(inputPath: string, outputPath: string): Promise<voi
         stderr += chunk.toString("utf8");
       }
     });
-    child.once("error", (error) => finish(error));
+    child.once("error", (error) =>
+      finish(
+        hasErrnoCode(error, "ENOENT")
+          ? new Error(`document_extraction_runtime_unavailable:${command}`)
+          : new Error(`document_extraction_failed:${error.message || error.name}`),
+      ),
+    );
     child.once("close", (code) => {
       if (code === 0) {
         finish();
@@ -365,6 +375,41 @@ async function runMarkItDown(inputPath: string, outputPath: string): Promise<voi
       }
     });
   });
+}
+
+function isDocumentRuntimeUnavailable(error: unknown, command: string): boolean {
+  return (
+    hasErrnoCode(error, "ENOENT") ||
+    (error instanceof Error &&
+      error.message === `document_extraction_runtime_unavailable:${command}`)
+  );
+}
+
+async function runDocumentConversion(
+  inputPath: string,
+  outputPath: string,
+  runCommand: DocumentCommandRunner = runDocumentCommand,
+): Promise<void> {
+  try {
+    await runCommand("markitdown", [inputPath, "-o", outputPath]);
+    return;
+  } catch (error) {
+    if (
+      path.extname(inputPath).toLowerCase() !== ".pdf" ||
+      !isDocumentRuntimeUnavailable(error, "markitdown")
+    ) {
+      throw error;
+    }
+  }
+
+  try {
+    await runCommand("pdftotext", ["-layout", inputPath, outputPath]);
+  } catch (error) {
+    if (isDocumentRuntimeUnavailable(error, "pdftotext")) {
+      throw new Error("document_extraction_runtime_unavailable:markitdown,pdftotext");
+    }
+    throw error;
+  }
 }
 
 async function prepareRawSource(
@@ -481,7 +526,7 @@ async function prepareSource(
     }
   }
 
-  const temporaryDirectory = await fs.mkdtemp(path.join(os.tmpdir(), "summarise-file-"));
+  const temporaryDirectory = await createManagedTempDir("summarise-file");
   const materializedPath = path.join(temporaryDirectory, `source${extension}`);
   const extractedPath = path.join(temporaryDirectory, "extracted.md");
   let extracted: ByteReader | undefined;
@@ -667,13 +712,20 @@ export function createSummariseFileTool(
   dependencies: SummariseFileToolDependencies = {},
 ): AnyAgentTool {
   const runtime = dependencies.runtime ?? defaultRuntime();
-  const convertDocument = dependencies.convertDocument ?? runMarkItDown;
+  const convertDocument =
+    dependencies.convertDocument ??
+    ((inputPath, outputPath) =>
+      runDocumentConversion(
+        inputPath,
+        outputPath,
+        dependencies.runDocumentCommand ?? runDocumentCommand,
+      ));
   const randomId = dependencies.randomId ?? randomUUID;
   return {
     name: "summarise_file",
     label: "Summarise large file",
     description:
-      "Inspect and summarise a large LLM-readable file without loading raw chunks into this chat. Call with path only to get the chunk count, then call again with limit (1-5). Supports text, source files, DOCX, XLSX, PPTX, PDF, EPUB and MSG. Rejects images, executables, archives and unreadable binary files. Results arrive later as # SUMMARY OF CHUNK N messages. Set lazy=true for representative partial coverage. The accepted result includes live hidden session keys for optional progress inspection. If the gateway restarts before every requested result arrives, resume by calling summarise_file again and start the summary again from scratch.",
+      "Inspect and summarise a large LLM-readable file without loading raw chunks into this chat. Pass the original file path directly. Supported documents are copied in bounded blocks, converted to a temporary on-disk Markdown file, and read in bounded chunks, so their raw and converted contents stay out of this chat. Call with path only to get the chunk count, then call again with limit (1-5). Supports text, source files, DOCX, XLSX, PPTX, PDF, EPUB and MSG. Rejects images, executables, archives and unreadable binary files. Results arrive later as # SUMMARY OF CHUNK N messages. Set lazy=true for representative partial coverage. The accepted result includes live hidden session keys for optional progress inspection. If the gateway restarts before every requested result arrives, resume by calling summarise_file again and start the summary again from scratch.",
     parameters: SummariseFileSchema,
     async execute(_id: string, rawParams: unknown) {
       const params = rawParams as Record<string, unknown>;

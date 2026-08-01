@@ -3,6 +3,19 @@ import type { HealthSummary } from "../commands/health.js";
 import type { ChatAbortControllerEntry } from "./chat-abort.js";
 
 const cleanOldMediaMock = vi.fn(async () => {});
+const reapStaleManagedTempEntriesMock = vi.fn(async () => ({
+  removed: 0,
+  skipped: 0,
+  failed: 0,
+}));
+
+vi.mock("../infra/managed-temp.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../infra/managed-temp.js")>();
+  return {
+    ...actual,
+    reapStaleManagedTempEntries: reapStaleManagedTempEntriesMock,
+  };
+});
 
 vi.mock("../media/store.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../media/store.js")>();
@@ -13,6 +26,7 @@ vi.mock("../media/store.js", async (importOriginal) => {
 });
 
 const MEDIA_CLEANUP_TTL_MS = 24 * 60 * 60_000;
+const TEMP_CLEANUP_INTERVAL_MS = 24 * 60 * 60_000;
 const ABORTED_RUN_TTL_MS = 60 * 60_000;
 
 function createActiveRun(sessionKey: string): ChatAbortControllerEntry {
@@ -51,6 +65,8 @@ function stopMaintenanceTimers(timers: {
   healthInterval: NodeJS.Timeout;
   dedupeCleanup: NodeJS.Timeout;
   mediaCleanup: NodeJS.Timeout | null;
+  routingMaintenance: NodeJS.Timeout;
+  tempCleanup: NodeJS.Timeout;
 }) {
   clearInterval(timers.tickInterval);
   clearInterval(timers.healthInterval);
@@ -58,6 +74,8 @@ function stopMaintenanceTimers(timers: {
   if (timers.mediaCleanup) {
     clearInterval(timers.mediaCleanup);
   }
+  clearInterval(timers.routingMaintenance);
+  clearInterval(timers.tempCleanup);
 }
 
 describe("startGatewayMaintenanceTimers", () => {
@@ -100,6 +118,48 @@ describe("startGatewayMaintenanceTimers", () => {
       recursive: true,
       pruneEmptyDirs: true,
     });
+
+    stopMaintenanceTimers(timers);
+  });
+
+  it("runs managed temp cleanup at startup and then once per day", async () => {
+    vi.useFakeTimers();
+    const { startGatewayMaintenanceTimers } = await import("./server-maintenance.js");
+
+    const timers = startGatewayMaintenanceTimers(createMaintenanceTimerDeps());
+
+    expect(reapStaleManagedTempEntriesMock).toHaveBeenCalledTimes(1);
+    reapStaleManagedTempEntriesMock.mockClear();
+
+    await vi.advanceTimersByTimeAsync(TEMP_CLEANUP_INTERVAL_MS);
+    expect(reapStaleManagedTempEntriesMock).toHaveBeenCalledTimes(1);
+
+    stopMaintenanceTimers(timers);
+  });
+
+  it("skips overlapping managed temp cleanup runs", async () => {
+    vi.useFakeTimers();
+    let resolveCleanup = () => {};
+    reapStaleManagedTempEntriesMock.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveCleanup = () => resolve({ removed: 0, skipped: 0, failed: 0 });
+        }),
+    );
+    const { startGatewayMaintenanceTimers } = await import("./server-maintenance.js");
+
+    const timers = startGatewayMaintenanceTimers(createMaintenanceTimerDeps());
+    expect(reapStaleManagedTempEntriesMock).toHaveBeenCalledTimes(1);
+
+    await vi.advanceTimersByTimeAsync(TEMP_CLEANUP_INTERVAL_MS);
+    expect(reapStaleManagedTempEntriesMock).toHaveBeenCalledTimes(1);
+
+    resolveCleanup();
+    await Promise.resolve();
+    await Promise.resolve();
+
+    await vi.advanceTimersByTimeAsync(TEMP_CLEANUP_INTERVAL_MS);
+    expect(reapStaleManagedTempEntriesMock).toHaveBeenCalledTimes(2);
 
     stopMaintenanceTimers(timers);
   });

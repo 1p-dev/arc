@@ -26,6 +26,18 @@ afterEach(async () => {
 });
 
 describe("summarise_file", () => {
+  it("tells agents to pass document paths directly for disk-backed conversion", () => {
+    const tool = createSummariseFileTool({
+      agentId: "main",
+      sessionKey: "agent:main:test",
+      workspaceDir: "/workspace",
+    });
+
+    expect(tool.description).toContain("Pass the original file path directly");
+    expect(tool.description).toContain("temporary on-disk Markdown file");
+    expect(tool.description).toContain("read in bounded chunks");
+  });
+
   it("previews a text file without loading it into an agent turn", async () => {
     const root = await workspace();
     await fs.writeFile(
@@ -172,4 +184,58 @@ describe("summarise_file", () => {
       });
     },
   );
+
+  it("falls back to pdftotext when the MarkItDown runtime is unavailable", async () => {
+    const root = await workspace();
+    await fs.writeFile(path.join(root, "report.pdf"), Buffer.alloc(1_000, 7));
+    const runDocumentCommand = vi.fn(async (command: string, args: readonly string[]) => {
+      if (command === "markitdown") {
+        throw Object.assign(new Error("spawn markitdown ENOENT"), { code: "ENOENT" });
+      }
+      await fs.writeFile(args.at(-1)!, "fallback PDF text");
+    });
+    const tool = createSummariseFileTool(
+      {
+        agentId: "main",
+        sessionKey: "agent:main:test",
+        workspaceDir: root,
+      },
+      { runDocumentCommand },
+    );
+
+    const result = await tool.execute!("preview", { path: "report.pdf" });
+
+    expect(runDocumentCommand.mock.calls.map(([command]) => command)).toEqual([
+      "markitdown",
+      "pdftotext",
+    ]);
+    expect(runDocumentCommand.mock.calls[1]?.[1]?.[0]).toBe("-layout");
+    expect(result.details).toMatchObject({
+      status: "ready",
+      format: "document",
+      extractedFrom: "pdf",
+      extractedBytes: 17,
+      totalChunks: 1,
+    });
+  });
+
+  it("reports both missing PDF extraction runtimes", async () => {
+    const root = await workspace();
+    await fs.writeFile(path.join(root, "report.pdf"), Buffer.alloc(1_000, 7));
+    const runDocumentCommand = vi.fn(async (command: string) => {
+      throw Object.assign(new Error(`spawn ${command} ENOENT`), { code: "ENOENT" });
+    });
+    const tool = createSummariseFileTool(
+      {
+        agentId: "main",
+        sessionKey: "agent:main:test",
+        workspaceDir: root,
+      },
+      { runDocumentCommand },
+    );
+
+    await expect(tool.execute!("preview", { path: "report.pdf" })).rejects.toThrow(
+      "document_extraction_runtime_unavailable:markitdown,pdftotext",
+    );
+  });
 });

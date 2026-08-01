@@ -62,7 +62,7 @@ const browser = await chromium.launch({
 const page = await browser.newPage();
 await page.goto("https://example.com");
 const title = await page.title();
-const screenshot = await page.screenshot({ path: "/tmp/screenshot.png" });
+const screenshot = await page.screenshot({ path: "/tmp/easy/managed/screenshot.png" });
 await browser.close();
 ```
 
@@ -149,7 +149,7 @@ const browser = await chromium.launch({
 });
 const context = await browser.newContext({
   recordVideo: {
-    dir: "/tmp/videos/",
+    dir: "/tmp/easy/managed/playwright-videos/",
     size: { width: 1280, height: 720 },
   },
 });
@@ -164,7 +164,7 @@ await page.waitForTimeout(2000);
 await context.close();
 await browser.close();
 
-// The video is saved in /tmp/videos/ as a .webm file
+// The video is saved in /tmp/easy/managed/playwright-videos/ as a .webm file
 ```
 
 **Tips:**
@@ -180,7 +180,7 @@ Save output files to a workspace (via `workspace_write_file`) so the operator ca
 For **binary files** (videos, screenshots, PDFs), use `source_path` instead of `content` -- it copies the file directly without encoding:
 
 ```
-workspace_write_file(workspaceId: "...", path: "demo.webm", source_path: "/tmp/videos/output.webm")
+workspace_write_file(workspaceId: "...", path: "demo.webm", source_path: "/tmp/easy/managed/playwright-videos/output.webm")
 ```
 
 Do **not** pass binary file contents as the `content` parameter -- use `source_path` for anything that is not plain text.

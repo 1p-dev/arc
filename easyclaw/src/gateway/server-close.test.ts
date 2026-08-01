@@ -38,6 +38,7 @@ describe("createGatewayCloseHandler", () => {
       healthInterval: setInterval(() => undefined, 60_000),
       dedupeCleanup: setInterval(() => undefined, 60_000),
       mediaCleanup: null,
+      tempCleanup: setInterval(() => undefined, 60_000),
       agentUnsub: null,
       heartbeatUnsub: null,
       transcriptUnsub: null,

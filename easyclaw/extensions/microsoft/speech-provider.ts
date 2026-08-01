@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { readFileSync, rmSync } from "node:fs";
 import path from "node:path";
 import {
   CHROMIUM_FULL_VERSION,
@@ -6,7 +6,7 @@ import {
   generateSecMsGecToken,
 } from "node-edge-tts/dist/drm.js";
 import type { SpeechProviderPlugin } from "openclaw/plugin-sdk/core";
-import { resolvePreferredOpenClawTmpDir } from "openclaw/plugin-sdk/llm-task";
+import { createManagedTempDirSync } from "openclaw/plugin-sdk/infra-runtime";
 import { isVoiceCompatibleAudio } from "openclaw/plugin-sdk/media-runtime";
 import { edgeTTS, inferEdgeExtension, type SpeechVoiceOption } from "openclaw/plugin-sdk/speech";
 
@@ -79,9 +79,7 @@ export function buildMicrosoftSpeechProvider(): SpeechProviderPlugin {
     listVoices: async () => await listMicrosoftVoices(),
     isConfigured: ({ config }) => config.edge.enabled,
     synthesize: async (req) => {
-      const tempRoot = resolvePreferredOpenClawTmpDir();
-      mkdirSync(tempRoot, { recursive: true, mode: 0o700 });
-      const tempDir = mkdtempSync(path.join(tempRoot, "tts-microsoft-"));
+      const tempDir = createManagedTempDirSync("tts-microsoft");
       let outputFormat = req.overrides?.microsoft?.outputFormat ?? req.config.edge.outputFormat;
       const fallbackOutputFormat =
         outputFormat !== DEFAULT_EDGE_OUTPUT_FORMAT ? DEFAULT_EDGE_OUTPUT_FORMAT : undefined;

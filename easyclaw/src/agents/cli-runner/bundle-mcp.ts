@@ -1,9 +1,9 @@
 import fs from "node:fs/promises";
-import os from "node:os";
 import path from "node:path";
 import type { OpenClawConfig } from "../../config/config.js";
 import { applyMergePatch } from "../../config/merge-patch.js";
 import type { CliBackendConfig } from "../../config/types.js";
+import { createManagedTempDir } from "../../infra/managed-temp.js";
 import {
   extractMcpServerMap,
   loadEnabledBundleMcpConfig,
@@ -100,7 +100,7 @@ export async function prepareCliBundleMcpConfig(params: {
     return { backend: params.backend };
   }
 
-  const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-cli-mcp-"));
+  const tempDir = await createManagedTempDir("cli-mcp");
   const mcpConfigPath = path.join(tempDir, "mcp.json");
   await fs.writeFile(mcpConfigPath, `${JSON.stringify(mergedConfig, null, 2)}\n`, "utf-8");
 

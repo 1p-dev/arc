@@ -4,7 +4,6 @@ import {
   mkdirSync,
   readFileSync,
   writeFileSync,
-  mkdtempSync,
   renameSync,
   unlinkSync,
 } from "node:fs";
@@ -23,7 +22,7 @@ import type {
   TtsModelOverrideConfig,
 } from "../config/types.tts.js";
 import { logVerbose } from "../globals.js";
-import { resolvePreferredOpenClawTmpDir } from "../infra/tmp-openclaw-dir.js";
+import { createManagedTempDirSync } from "../infra/managed-temp.js";
 import {
   OPENAI_DEFAULT_TTS_MODEL as DEFAULT_OPENAI_MODEL,
   OPENAI_DEFAULT_TTS_VOICE as DEFAULT_OPENAI_VOICE,
@@ -658,9 +657,7 @@ export async function textToSpeech(params: {
     return buildTtsFailureResult([synthesis.error ?? "TTS conversion failed"]);
   }
 
-  const tempRoot = resolvePreferredOpenClawTmpDir();
-  mkdirSync(tempRoot, { recursive: true, mode: 0o700 });
-  const tempDir = mkdtempSync(path.join(tempRoot, "tts-"));
+  const tempDir = createManagedTempDirSync("tts");
   const audioPath = path.join(tempDir, `voice-${Date.now()}${synthesis.fileExtension}`);
   writeFileSync(audioPath, synthesis.audioBuffer);
   scheduleCleanup(tempDir);

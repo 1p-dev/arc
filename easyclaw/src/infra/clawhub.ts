@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { createManagedTempDir } from "./managed-temp.js";
 import { isAtLeast, parseSemver } from "./runtime-guard.js";
 
 const DEFAULT_CLAWHUB_URL = "https://clawhub.ai";
@@ -676,7 +677,7 @@ export async function downloadClawHubPackageArchive(params: {
     });
   }
   const bytes = new Uint8Array(await response.arrayBuffer());
-  const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-clawhub-package-"));
+  const tmpDir = await createManagedTempDir("clawhub-package");
   const archivePath = path.join(tmpDir, `${params.name}.zip`);
   await fs.writeFile(archivePath, bytes);
   return {
@@ -714,7 +715,7 @@ export async function downloadClawHubSkillArchive(params: {
     });
   }
   const bytes = new Uint8Array(await response.arrayBuffer());
-  const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-clawhub-skill-"));
+  const tmpDir = await createManagedTempDir("clawhub-skill");
   const archivePath = path.join(tmpDir, `${params.slug}.zip`);
   await fs.writeFile(archivePath, bytes);
   return {

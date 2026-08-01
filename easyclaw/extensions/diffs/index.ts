@@ -1,9 +1,5 @@
 import path from "node:path";
-import {
-  definePluginEntry,
-  resolvePreferredOpenClawTmpDir,
-  type OpenClawPluginApi,
-} from "./api.js";
+import { definePluginEntry, resolveManagedEasyTmpDir, type OpenClawPluginApi } from "./api.js";
 import {
   diffsPluginConfigSchema,
   resolveDiffsPluginDefaults,
@@ -23,7 +19,7 @@ export default definePluginEntry({
     const defaults = resolveDiffsPluginDefaults(api.pluginConfig);
     const security = resolveDiffsPluginSecurity(api.pluginConfig);
     const store = new DiffArtifactStore({
-      rootDir: path.join(resolvePreferredOpenClawTmpDir(), "openclaw-diffs"),
+      rootDir: path.join(resolveManagedEasyTmpDir(), "diffs"),
       logger: api.logger,
     });
 

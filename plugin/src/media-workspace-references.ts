@@ -3,10 +3,7 @@ import path from "node:path";
 import { buildRandomTempFilePath } from "openclaw/plugin-sdk/temp-path";
 
 import { readWorkspaceFileForDownload } from "./workspace.js";
-import {
-  requireWorkspaceFileAccess,
-  type WorkspaceCallerContext,
-} from "./workspace-access.js";
+import { requireWorkspaceFileAccess, type WorkspaceCallerContext } from "./workspace-access.js";
 
 type MediaToolFields = {
   single: "image" | "pdf";
@@ -67,9 +64,7 @@ function invalidReference(): WorkspaceMediaError {
 }
 
 export function parseWorkspaceMediaReference(value: string): ParsedWorkspaceMediaReference {
-  const match = /^workspace:\/\/([^/?#]+)(\/[^?#]*)?(?:\?[^#]*)?(?:#.*)?$/i.exec(
-    value.trim(),
-  );
+  const match = /^workspace:\/\/([^/?#]+)(\/[^?#]*)?(?:\?[^#]*)?(?:#.*)?$/i.exec(value.trim());
   if (!match) {
     throw invalidReference();
   }
@@ -229,7 +224,7 @@ export async function rewriteMediaWorkspaceReferences(
           "workspace_media_stage_failed",
           "transient",
           "Workspace media could not be staged for analysis.",
-          "Retry the analysis. If it still fails, place the media under /tmp/easy and use that path.",
+          "Retry the analysis. If it still fails, place the media under /tmp/easy/managed/<job> and use that path.",
           true,
         );
       }
