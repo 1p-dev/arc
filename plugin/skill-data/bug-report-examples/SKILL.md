@@ -1,7 +1,7 @@
 ---
 name: bug-report-examples
 parent: bug-report
-description: Decision examples for the bug-report scope gate, feature-request boundary, local-agent handback, sanitised overall-goal wording and safe technical evidence. Load only when classification or redaction is uncertain.
+description: Decision examples for the bug-report scope gate, feature-request boundary, local-agent handback, useful overall-goal wording, private-context approval and safe technical evidence. Load only when classification or privacy treatment is uncertain.
 tier: deferred
 tags: [support, bug-report, feature-request, triage, privacy, examples]
 metadata:
@@ -63,9 +63,11 @@ Use a plain handback such as: "This does not need a support report. I can help y
 | A model gives a weak answer | "Help me improve it." | Local assistance. |
 | Easy drops the task after a model or tool transition | "This keeps breaking the workflow." | Possible Easy fault; check local evidence first. |
 
-## Sanitised overall goals
+## Useful overall goals and private context
 
-| Unsafe detail | Safe report wording |
+The table shows the safe default for a public issue or a private ticket whose ordinary private context has not been approved. Do not redact so heavily that support cannot understand what the user was trying to do, what failed or which item was affected.
+
+| Unapproved or public detail | Safe default wording |
 | --- | --- |
 | Exact prompt, company names and requested output | "The agent was preparing a business document." |
 | Recipient names, addresses and email subject | "The agent was scheduling an email to a contact group." |
@@ -73,7 +75,9 @@ Use a plain handback such as: "This does not need a support report. I can help y
 | Account name, private URL and login details | "The operator was connecting an authenticated external service." |
 | Named products, customer details and account identifiers | "The agent was gathering public product information from an external website." |
 
-Keep enough functional context to explain why the Easy feature was being used. Remove the exact prompt, verbatim conversation, names, contact details, private subject matter, file contents, account details, URLs, IDs and credentials.
+For a private support ticket, an ordinary detail the user volunteered may remain when it materially explains the fault. For example, `The 'Acme onboarding' project vanished from Projects after Save` is clearer than `A project vanished` and may be used if the user approves that exact project name in the final privacy check. Without approval, use `A named onboarding project vanished from Projects after Save`. Keep the functional symptom either way.
+
+Never include health or medical information, payment or financial-account data, credentials, government identifiers, full prompts, full conversations, private file contents or other high-risk data, even with approval. Remove irrelevant private detail. Public GitHub issues always use the redacted form, and private-ticket approval never carries over to them.
 
 ## Technical evidence examples
 
@@ -94,4 +98,4 @@ Technical evidence:
 
 Use the running version shown in the current `Component versions` prompt block. For component-specific failures, include the relevant Gateway, Fold, Voice or Search version. A version recalled by the user is useful context but is not a verified running component version. Record timestamps as ISO 8601 with `Z` or an explicit UTC offset. If an exact time or version is unavailable, write `Unavailable` and state which source was checked. Omit the `Technical evidence` section for a pure feature request with no tool or system failure.
 
-Include only the smallest log window that proves the failure. Keep timestamps, component, event name, tool name, status or error code and sanitised error text. Remove credentials, tokens, request bodies, prompts, conversation text, file contents, names, contact details, private paths, URLs and user or tenant identifiers. Do not read a full session or transcript to build a report; use an exact event or narrow time range. Full transcript access requires the user's explicit confirmation.
+Include only the smallest log window that proves the failure. Keep timestamps, component, event name, tool name, status or error code and sanitised error text. Logs are not user-volunteered private context: remove credentials, tokens, request bodies, prompts, conversation text, file contents, names, contact details, private paths, URLs and user or tenant identifiers. Do not read a full session or transcript to build a report; use an exact event or narrow time range. Full transcript access requires the user's explicit confirmation.

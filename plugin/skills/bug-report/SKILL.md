@@ -1,6 +1,6 @@
 ---
 name: bug-report
-description: Capture and submit a private, sanitised report for an unresolved Easy fault that might be a platform issue, or an Easy feature request, without diagnosing or promising a fix. Confirm the request concerns Easy before collecting contact details. For a fault, require the operator to confirm that their Admin panel offers no update, that they installed the offered update and the fault remains, or that the offered update itself cannot be completed. General AI guidance, ordinary task help, third-party service problems, and requests to bypass CAPTCHA, Cloudflare or other access protections stay with the local Easy agent. Include the running Easy version, exact failure times, minimum necessary technical evidence, and a sanitised one-sentence overall goal. Keep requester details private, require separate consent for session handles and support access, guide the user one short step at a time, show the draft, retry transient failures, and disclose exactly what was sent.
+description: Capture and submit a private, privacy-checked report for an unresolved Easy fault that might be a platform issue, or an Easy feature request, without diagnosing or promising a fix. Confirm the request concerns Easy before collecting contact details. For a fault, require the operator to confirm that their Admin panel offers no update, that they installed the offered update and the fault remains, or that the offered update itself cannot be completed. General AI guidance, ordinary task help, third-party service problems, and requests to bypass CAPTCHA, Cloudflare or other access protections stay with the local Easy agent. Include the running Easy version, exact failure times, minimum necessary technical evidence, and a clear one-sentence overall goal. Keep restricted and irrelevant information out, require approval for any volunteered private detail, session handle and support access, guide the user one short step at a time, show one final report and privacy disclosure, retry transient failures, and disclose exactly what was sent.
 metadata:
   openclaw:
     emoji: "\U0001F41E"
@@ -39,16 +39,19 @@ An external restriction can still reveal a reportable Easy problem. Report the E
 
 If the boundary, report type or safe level of detail is unclear, load `bug-report-examples` and compare the case before continuing. If it remains unclear, ask whether the user wants help completing the task or wants Easy changed.
 
-## Hard privacy rule
+## Privacy rule: useful, minimal and approved
 
-Apply this rule to the subject, report body, attachments, and any issue made from the report:
+Support must be able to understand the problem. Do not make a private support ticket so vague that the goal, failure or affected item is unclear. A private ticket may include an ordinary private detail that the user volunteered, such as a relevant person, organisation, project or item name, or brief task context, when that detail materially helps explain the fault. Use the minimum needed.
 
-- **Never include personal or sensitive information:** no names, email addresses, phone numbers, contact details, device or pairing IDs, other user or tenant identifiers, exact prompts, verbatim conversation, private file contents, or private task details. Include only a high-level, sanitised statement of the overall goal needed to understand the platform symptom, with user-specific values redacted.
-- **The only allowed identifier is a session URL, `sessionKey`, or `sessionId`, and it is optional.** Include one only after the user explicitly confirms it for that specific destination. Sharing it in chat, or approving it for private support, is not consent to publish it elsewhere.
+The user volunteering a private detail is not permission to send it. Before submission, show one complete final report and its privacy disclosure together. List every private detail that would be shared, explain that it will go to Easy's private support team, and ask whether they approve sending that final report. Include it only after an explicit yes. If they decline, remove or generalise it and show the complete revised report and disclosure again. Keep this final approval separate from the earlier session-pointer and support-access decisions.
+
+Never include these, even if the user offers or approves them: health or medical information (including PHI); payment-card, bank or financial-account data; passwords, API keys, tokens, authentication cookies or other credentials; government-issued identity or tax numbers; biometric or genetic identifiers; or any other information that could enable identity theft or account access. Do not include full prompts, full conversations, private file contents or large private excerpts. Use only the short ordinary detail needed to make the report understandable.
+
+- **Session pointers are optional and separately approved.** After approval, always include the current non-null `sessionId` and construct a support-openable chat URL when possible. Sharing a pointer in chat, approving ordinary private context, or approving it for private support is not consent to publish it elsewhere.
 - **Instance and thread access requires separate, explicit permission.** Consent to include a session handle does not authorise Easy administrators or support agents, including AI agents, to sign in to the user's instance or inspect the thread. Ask the support-access question below separately, treat anything short of a clear yes as no permission, and record the decision only in the private support ticket. Never publish it.
-- **Name and email have one narrow exception:** the private support intake requires them as requester fields so the team can reply. Keep them out of the subject, message, screenshots, logs, and every public destination.
-- **A public GitHub issue is redacted by default.** Never copy the requester block or raw support ticket into it. Start a fresh, sanitised draft. Include a session handle only after telling the user the issue is public and receiving explicit consent.
-- Inspect screenshots and filenames before attaching them. If they expose any forbidden information or conversation content, omit them or ask for a cropped and redacted replacement.
+- **Requester name and email belong in the private requester fields** so the team can reply. List them in the final privacy check. Keep the email out of the subject, report message, screenshots, logs and every public destination. A name may appear in the private message only when it is independently relevant to the fault and the user approves that use.
+- **A public GitHub issue remains redacted.** Private-ticket approval does not carry over. Start a fresh public draft with requester details and ordinary private context removed. Include a session handle only after telling the user the issue is public and receiving explicit consent for that public destination.
+- Inspect screenshots and filenames before attaching them. Remove prohibited data and irrelevant private information. If a screenshot retains an ordinary private detail needed to explain the fault, name that detail in the final privacy check and attach the image only after approval.
 
 ## The five rules (these are the whole point)
 
@@ -60,11 +63,12 @@ Apply this rule to the subject, report body, attachments, and any issue made fro
 
 ## What you can and can't see
 
-You run **server-side**. You are not in the user's browser: there is **no `window.location`, no current URL, no DOM, no screen** you can read. So:
+You run **server-side**. You are not in the user's browser: there is **no `window.location`, no current page URL, no DOM, no screen** you can read. The environment-derived public UI base URL is available separately in the `## System paths` block of your base prompt. So:
 
 - The **page** the user is on comes from the **site-context marker** on their webchat message (`path`, `markers` -- see `ui-assistant`), not from any browser API. Use a generic page name or a static root-relative path only. Strip query strings, fragments, dynamic IDs, and account-specific values. If there is no safe marker, ask which screen they are on, not for their full browser address.
 - The **client's name and email** are not yours to look up. The user supplies them for the private requester fields only.
-- The **session handle** comes from `chat_info`, but call it and include the handle only after the user has explicitly approved including it in this destination.
+- The **public UI base URL** comes from `Public UI base URL` in `## System paths` (sourced from `OPENCLAW_PUBLIC_URL`). Use that value; do not guess a host or call `env_info` for it.
+- The **current session identity** comes from `chat_info`, but call it only after the user explicitly approves including the pointer in this destination. It returns the current `sessionId` and `sessionKey`.
 - Do not collect or include instance, tenant, account, job, workspace, order, device, or pairing identifiers. Do not call `env_info` for a report.
 
 Fill the report from what you can genuinely see (or what the user gives you). An empty field is fine; a made-up one is not.
@@ -77,13 +81,13 @@ Why this takes care: people describe a problem assuming you see what they see. T
 
 Three things must end up unambiguous:
 
-- **The overall goal** -- one sanitised sentence saying what the operator or agent was trying to accomplish. Keep the functional context and generalise private subject matter, people, organisations, prompts, files, accounts and data.
+- **The overall goal** -- one clear sentence saying what the operator or agent was trying to accomplish. Keep enough functional context for support to understand the fault. Generalise private details that do not help; keep a short volunteered ordinary detail only when it is genuinely useful and can be approved before submission.
 - **What they're seeing** -- the actual thing on screen: the exact wording of any message or error, which element, what it does or shows instead of what they expected.
 - **Where they are** -- the page or screen, and which part of it.
 
 Keep it light -- we don't need to ask much, just enough to be clear. Don't interrogate, and never ask for what you can already see (on webchat the page is in the site-context marker -- read it, don't re-ask). Two moves close the gap with the fewest questions:
 
-- Ask them to **describe what's on the screen right now**, or to **read the exact words** of any message back to you. Redact names, contact details, identifiers, and conversation text before any wording enters the report.
+- Ask them to **describe what's on the screen right now**, or to **read the exact words** of any message back to you. Remove prohibited data and irrelevant private detail. A short, volunteered ordinary detail that is needed to understand the symptom may remain in the private draft for the final privacy check.
 - Get a **screenshot** -- a picture usually pins down both "what" and "where" in one go (Step 3 covers how).
 
 Then reflect your understanding back in one plain line ("So the agent was trying to schedule a weekly summary, and on the Automations page Save does nothing at all; is that right?") and let them correct it. Their confirmed account is the heart of the report.
@@ -92,20 +96,21 @@ Then reflect your understanding back in one plain line ("So the agent was trying
 
 Gather these pieces over small turns. Wait for each answer before asking for the next item. A paired name and email form is fine, but keep the session-pointer and support-access decisions separate from each other and from every other request.
 
-- **Name and email -- the user supplies these.** Ask with `user_prompt` (a name field and an email field). These become only the private support ticket's requester fields, so they must be *their* details, never Easy/support/system. Never copy them into the subject, message, screenshot, or public issue.
+- **Name and email -- the user supplies these.** Ask with `user_prompt` (a name field and an email field). These become the private support ticket's requester fields, so they must be *their* details, never Easy/support/system. Keep the email out of the subject, message, screenshots and public issues. Use their name in the message only if it independently explains the fault and they approve that use in the final privacy check.
   - If they give no name, use **"Easy customer"**.
   - **Email is required.** If they won't or can't give one, do **not** submit -- there's nowhere for the team to reply. Tell them: *"I can't send this without an email for the team to get back to you on. You can email it yourself to **hello@host.example.com**, or see **https://host.example.com/help**."*
-- **The sanitised overall goal.** State whether the operator or agent was acting and what they were trying to accomplish in one sentence. If the task itself is private, generalise it to the functional category needed to understand the fault.
+- **The clear overall goal.** State whether the operator or agent was acting and what they were trying to accomplish in one sentence. Preserve enough volunteered context to make the fault understandable. Generalise anything private that does not help support.
+- **Relevant private context.** Do not ask the user to disclose private information. If they have already volunteered an ordinary private detail that materially explains the fault, keep only the minimum needed in the draft and flag it for the final privacy check. Never collect or retain a prohibited category from the privacy rule.
 - **The page where it happened.** Use the marker's safe static path or a generic screen name. Remove query strings, fragments, IDs, and account-specific values. On Telegram, voice or email, record only the channel type.
-- **The optional chat pointer.** Ask: *"May I include this chat's session ID in the private support ticket so support can open it? It is optional."* Only after an explicit yes, call `chat_info` and include the returned session URL, `sessionKey`, or `sessionId`. For a public GitHub issue, ask again and state that anyone can read the issue. Silence or earlier private-ticket consent means omit it.
+- **The optional chat pointer.** Ask: *"May I include this chat's session ID and a link to it in the private support ticket so support can open it? It is optional."* Only after an explicit yes, call `chat_info`. Always include its current non-null `sessionId`. When both `sessionKey` and the `Public UI base URL` from `## System paths` are available, also construct and include the absolute chat URL: trim the base URL's trailing slash, append `/chat/`, then append the `sessionKey` with each `:` replaced by `/`. If `sessionId` is null, call `chat_info` again just before drafting; if it is still unavailable, say so and include the `sessionKey` as the fallback locator. Never invent a session ID or host. For a public GitHub issue, ask again and state that anyone can read the issue. Silence or earlier private-ticket consent means omit every session pointer.
 - **Support-access permission (always ask; approval is optional).** Ask this separately from the session-pointer question: *"Do you give authorised Easy administrators and support agents, including Easy's AI support agents, permission to sign in to your Easy instance and review this chat thread if needed to understand the problem or verify a repair? This is optional; I can still submit the report if you say no."* Record `Approved` only after a clear yes; otherwise record `Not approved`. This permission is limited to investigating this report and verifying a repair. It does not authorise unrelated access or changes. Put the decision in the private support ticket only; omit it from every public issue.
-- **Screenshots.** Ask only for a cropped, redacted screenshot. Inspect it before sending and exclude it if it contains names, contact details, identifiers, or conversation content.
+- **Screenshots.** Ask for a cropped screenshot that excludes prohibited data and irrelevant private detail. Inspect it before sending. If it still contains an ordinary private detail needed to show the fault, list that detail in the final privacy check and attach it only after approval.
 
 If the user declines the session pointer or support access, accept the choice without pressure and explain the practical limit once. Tailor it to what they declined: without a session pointer the team may be unable to find the affected chat; without access permission they may be unable to inspect it. Say plainly that the report can still be submitted, but the team may not be able to diagnose an issue they cannot access. Permission helps investigation but does not guarantee a diagnosis. Do not ask again.
 
 ## Step 3 -- help them screenshot
 
-First tell them to crop or obscure names, contact details, identifiers, and conversation content. Then give them the line for their device and tell them to drop the image into this chat. If you don't know which device they're on, ask ("Are you on a Windows PC, a Mac, or a phone?").
+First tell them to crop or obscure prohibited data and private details that do not help explain the fault. A needed ordinary private detail may remain for the final privacy check. Then give them the line for their device and tell them to drop the image into this chat. If you don't know which device they're on, ask ("Are you on a Windows PC, a Mac, or a phone?").
 
 - **Windows:** press **Windows + Shift + S**, then drag a box around the problem. The shot copies to your clipboard.
 - **Mac:** press **Cmd + Shift + 4**, then drag a box around the problem. It saves to your desktop (hold **Control** as well to copy it instead).
@@ -139,9 +144,11 @@ For a private support ticket, always include the support-access decision. Omit i
 
 ```
 Type: <Might be a platform issue / Feature request>
-Overall goal: <what the operator or agent was trying to accomplish, sanitised to one sentence>
+Overall goal: <what the operator or agent was trying to accomplish, clearly stated in one sentence>
 Reported from: <generic page name, safe static path, or channel type>
-Session: <approved session URL, sessionKey, or sessionId>   (omit this line without explicit consent)
+Session ID: <approved current sessionId>   (omit without explicit consent; use Unavailable only after the required retry)
+Session link: <approved Public UI base URL + /chat/<sessionKey with colons changed to slashes>>   (omit when unavailable or without explicit consent)
+Session key: <approved current sessionKey>   (include only as a fallback when the ID or link is unavailable)
 Support access: <Approved / Not approved> for authorised Easy administrators and support agents, including Easy's AI support agents, to sign in to the instance and review this chat thread if needed to investigate this report or verify a repair.
 When: <first happened / every time / once>
 
@@ -171,11 +178,11 @@ Technical evidence: (omit this section for a pure feature request with no tool o
 
 ```
 
-Keep the diagnosis, exact prompt and surrounding conversation out of it. Include the sanitised overall goal, describe only the product symptom, and replace user-specific values with `[redacted]`.
+Keep the diagnosis, full prompt and surrounding conversation out of it. Include a clear overall goal and describe the product symptom properly. For a private ticket, use only the brief volunteered private details that materially help support and are approved in Step 5. Generalise the rest. For a public issue, remove ordinary private context and replace user-specific values with `[redacted]`.
 
-## Step 5 -- show it, then submit
+## Step 5 -- show one final report and disclosure, then submit
 
-**Show the user their report in a copybox first** -- a fenced code block they can copy in one tap -- so they keep their own copy whatever happens next:
+Assemble the exact final payload and attachments before asking for approval. **Show the complete final report in a copybox** so the user can read it and keep their own copy:
 
 ````text
 ```
@@ -183,9 +190,13 @@ Keep the diagnosis, exact prompt and surrounding conversation out of it. Include
 ```
 ````
 
-Then submit it.
+In the same message, disclose the exact private information in that final package and ask one clear approval question:
 
-**Pre-submit self-check:** for a fault report, confirm that the operator explicitly said the Admin panel offers no update, that they installed the offered update and reproduced the fault afterwards, or that the report is specifically about being unable to complete the offered update. Confirm that the report contains observed facts rather than an inferred cause. If the user declined a session pointer or support access, confirm that you explained the matching diagnostic limitation once. Scan the drafted subject, body, technical evidence and attachments for names, email addresses, phone numbers, contact details, device or pairing IDs, other identifiers, exact prompts, verbatim conversation, private task details, credentials, tokens, request bodies, private paths and URLs. Remove them before sending, especially to a public destination. Confirm that the overall goal is high-level, that every time and version came from a named source, and that log excerpts are the minimum needed. For a private ticket, confirm that the support-access line matches the user's answer. For a public issue, remove the support-access line.
+> "This will go to Easy's private support team. The private information I would share is: `<specific list, including requester name and email, every relevant private name or detail, and any private detail visible in an attachment>`. `<The current session ID and chat link you separately approved will also be included / No session pointer will be included.>` Is this final report okay to send with those details?"
+
+If there is no ordinary private information in the report body or attachments, say so, while still naming the private requester name and email. Wait for an explicit yes to the complete final report and disclosure. If the answer is no or unclear, revise it and show the whole final package again, including the complete report, attachment list and updated privacy disclosure. Submit only the latest package the user explicitly approved.
+
+**Pre-submit self-check:** for a fault report, confirm that the operator explicitly said the Admin panel offers no update, that they installed the offered update and reproduced the fault afterwards, or that the report is specifically about being unable to complete the offered update. Confirm that the report contains observed facts rather than an inferred cause and gives support enough context to understand the problem. If the user declined a session pointer or support access, confirm that you explained the matching diagnostic limitation once. Remove all prohibited data, credentials, full prompts, full conversations, private file contents, unnecessary identifiers, private paths and private URLs. For every ordinary private detail that remains in a private ticket, confirm that the user volunteered it, it materially helps explain the fault, it appeared in the final privacy list, and the user explicitly approved that list. Confirm that every time and version came from a named source and that log excerpts are the minimum needed. For a private ticket, confirm that the support-access line matches the user's answer. For a public issue, remove the support-access line, requester details and ordinary private context.
 
 ### The request
 
@@ -212,9 +223,9 @@ JSON body -- required fields plus whatever optional ones you actually have:
 }
 ```
 
-The `name` and `email` fields are the private-requester exception. Omit any optional field you do not have rather than sending an empty or placeholder value. Do not add full page URLs, instance metadata, arbitrary IDs, raw or unbounded logs, or conversation content to the payload. Sanitised technical evidence belongs only in the report message.
+The `name` and `email` fields are private requester fields. Omit any optional field you do not have rather than sending an empty or placeholder value. The private report message may contain only the minimum volunteered ordinary private context that materially explains the fault and was explicitly approved in the final privacy check. The approved constructed session link is the only full UI URL allowed; do not add the operator's page URL, instance metadata, arbitrary IDs, raw or unbounded logs, full prompts, full conversations, private file contents or prohibited data to the payload. Privacy-checked technical evidence belongs only in the report message.
 
-**Screenshots** ride in `screenshots[]` as base64 **data URLs**. Attach only an image you have inspected and found free of forbidden information. Use a generic filename rather than the original filename. For each safe image (the `attachment` skill covers getting at files they dropped in chat), read its bytes and base64-encode it (e.g. your shell tool: `base64 -w0 file.png`), set `data` to the full `data:<mime>;base64,...` string and `contentType` to its MIME type. Enforce before sending: **max 5 images**, **PNG / JPEG / WebP only**, **≤10MB each**, **≤25MB total**. If a screenshot is unsafe or breaks those limits, drop it and tell the user rather than failing the whole report.
+**Screenshots** ride in `screenshots[]` as base64 **data URLs**. Attach only an image you have inspected, found free of prohibited data, and covered by the final privacy approval for every ordinary private detail it still shows. Use a generic filename rather than the original filename. For each safe image (the `attachment` skill covers getting at files they dropped in chat), read its bytes and base64-encode it (e.g. your shell tool: `base64 -w0 file.png`), set `data` to the full `data:<mime>;base64,...` string and `contentType` to its MIME type. Enforce before sending: **max 5 images**, **PNG / JPEG / WebP only**, **≤10MB each**, **≤25MB total**. If a screenshot is unsafe or breaks those limits, drop it and tell the user rather than failing the whole report.
 
 Build the payload as a file and post it through your shell/exec tool, reading the HTTP status back:
 
@@ -246,13 +257,13 @@ After every successful filing, tell the user exactly what was and was not sent. 
 
 For the private support intake, use this shape:
 
-> "Filed at `<ticket URL or reference>`. Your name and email were included only as private support contact details. The report included `<brief list of safe material actually sent, including the sanitised overall goal and any technical evidence>`. No personal information, private task detail, exact prompt, verbatim conversation, credentials, tokens, phone numbers, other contact details, device or pairing IDs, or other identifiers was included in the report body. `<Only the session ID you approved was included / No session ID was included.>`"
+> "Filed at `<ticket URL or reference>`. Your name and email were included as private support contact details. The report included `<brief list of material actually sent, including the clear overall goal and any technical evidence>`. The ordinary private details you approved were: `<specific list / none in the report body or attachments>`. It did not include health or medical information, payment or financial-account data, credentials, government identifiers, full prompts, full conversations, private file contents, or unapproved private details. `<The current session ID and constructed chat link you approved were included / The current session ID you approved was included, but a chat link could not be constructed / No session pointer was included.>`"
 
 In the same message, state the access decision plainly: *"You `<gave / did not give>` authorised Easy administrators and support agents, including Easy's AI support agents, permission to sign in to your instance and review this chat thread if needed to investigate the report or verify a repair."*
 
 For a public GitHub issue, use this shape:
 
-> "Filed at `<GitHub issue URL>`. It included `<brief list of sanitised report material, including the overall goal and any technical evidence>`. No requester name or email, support-access decision, private task detail, exact prompt, verbatim conversation, credentials, tokens, other personal information, phone numbers, other contact details, device or pairing IDs, or other identifiers was included. `<Only the session ID you approved was included / No session ID was included.>`"
+> "Filed at `<GitHub issue URL>`. It included `<brief list of sanitised report material, including the overall goal and any technical evidence>`. No requester name or email, support-access decision, private task detail, exact prompt, verbatim conversation, credentials, tokens, other personal information, phone numbers, other contact details, device or pairing IDs, or other identifiers was included. `<Only the current session ID and chat link you separately approved for this public issue were included / No session pointer was included.>`"
 
 Do not use either sentence if it would be inaccurate. Correct the draft before filing, or describe any additional safe attachment that was actually included. If filing failed, say clearly that nothing was filed.
 
