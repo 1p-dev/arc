@@ -100,6 +100,7 @@ describe("Engram runtime policy", () => {
       "cli-watchdog",
       "acp-progress",
       "tool-call-recovery",
+      "onboarding-kickoff",
     ] as const) {
       expect(
         resolveSystemEntryToolDisable({

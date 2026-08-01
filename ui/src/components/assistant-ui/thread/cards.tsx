@@ -13,6 +13,7 @@ import {
   Clock,
   Link2,
   ShieldCheck,
+  Sparkles,
   Square,
   Terminal,
   Volume2,
@@ -690,7 +691,7 @@ const ErrorBubbleCard = ({
               </div>
             </div>
           )}
-          {modelFailure && (
+          {modelFailure?.action.path === "/settings/models" && (
             <div className="mt-2">
               <Link
                 to={modelFailure.action.path}
@@ -1102,6 +1103,19 @@ const GuardedNoticeCard = ({ text, data }: { text: string; data?: Record<string,
 
 const CONNECTION_FAILURE_STATUSES = new Set(["failed", "denied", "expired", "error"]);
 
+/** The durable first-run trigger. It is deliberately compact: the onboarding
+ * conversation itself provides the detail, while this row makes the automatic
+ * start visible and distinguishable from an operator message. */
+const OnboardingKickoffCard = () => (
+  <div
+    className="my-2 flex items-center gap-2.5 rounded-lg border border-border border-l-4 border-l-blue-400 bg-card px-3 py-2 text-xs dark:border-l-blue-500"
+    data-onboarding-kickoff="true"
+  >
+    <Sparkles className="h-4 w-4 shrink-0 text-brand-icon" aria-hidden="true" />
+    <div className="font-medium text-foreground/90">Welcome to Easy onboarding</div>
+  </div>
+);
+
 /** A calm adapter/account status card. OAuth callbacks use this typed entry so
  *  connection state is visible without pretending that the system was a user. */
 const ConnectionStatusCard = ({ text, data }: { text: string; data?: Record<string, unknown> }) => {
@@ -1203,6 +1217,9 @@ export function SystemNoticeCard({ system, text }: { system: SystemNoticeMeta; t
         : "Cancelled job";
     const reason = typeof system.data?.reason === "string" ? system.data.reason.trim() : "";
     return <JobCancelledCard title={title} summary={reason} />;
+  }
+  if (system.type === "onboarding-kickoff") {
+    return <OnboardingKickoffCard />;
   }
   if (system.type === "connection-status") {
     return <ConnectionStatusCard text={text} data={system.data} />;

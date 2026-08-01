@@ -52,6 +52,7 @@ const ORDINARY_TOOL_CAPABLE_SYSTEM_ENTRY_TYPES = new Set<SystemEntryType>([
   "tool-call-recovery",
   "prepared-agent-task",
   "prepared-agent-result",
+  "onboarding-kickoff",
 ]);
 
 export function isEngramAgentId(agentId: string | undefined): boolean {

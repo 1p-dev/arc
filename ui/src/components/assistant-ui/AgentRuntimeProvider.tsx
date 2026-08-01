@@ -208,9 +208,7 @@ export interface AutoSendMessageConfig {
   displayText?: string;
   extraSystemPrompt?: string;
   suppressPreview?: boolean;
-  /** Only fire if the session's history is empty once it has loaded. Used by the
-   *  onboarding kickoff so it triggers the first turn on a fresh session but
-   *  never re-fires when an existing onboarding session is reopened. */
+  /** Only fire if the session's history is empty once it has loaded. */
   onlyWhenEmpty?: boolean;
 }
 
@@ -444,10 +442,8 @@ export function AgentRuntimeProvider({
 
   // Auto-send a message once after mount. Two effects share one consumed-ref so
   // exactly one fires: the first handles the normal callers (skill-import drag-
-  // drop, forge bootstrap, replay); the second handles `onlyWhenEmpty` (the
-  // onboarding kickoff), which must wait for history and fire only on an empty
-  // session, so reopening an existing onboarding session resumes it instead of
-  // re-triggering the agent's first turn.
+  // drop, forge bootstrap, replay); the second handles `onlyWhenEmpty`, which
+  // must wait for history and fire only on a genuinely empty session.
   const autoSendConsumedRef = useRef(false);
   const messagesLenRef = useRef(messages.length);
   messagesLenRef.current = messages.length;
@@ -479,9 +475,9 @@ export function AgentRuntimeProvider({
     return () => clearTimeout(timer);
   }, [autoSendMessage, readOnly, runAutoSend]);
 
-  // onlyWhenEmpty (onboarding kickoff): wait for history to resolve, then fire
-  // only if the session is empty. Re-runs when isLoadingHistory flips; reads the
-  // message count via a ref so a later count change can't cancel the armed timer.
+  // onlyWhenEmpty: wait for history to resolve, then fire only if the session
+  // is empty. Re-runs when isLoadingHistory flips; reads the message count via a
+  // ref so a later count change can't cancel the armed timer.
   useEffect(() => {
     if (readOnly) return;
     if (!autoSendMessage || autoSendConsumedRef.current) return;

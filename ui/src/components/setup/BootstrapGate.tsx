@@ -17,7 +17,6 @@ import { lazyWithRetry } from "@/lib/lazyWithRetry";
 import {
   ONBOARDING_SESSION_KEY,
   ONBOARDING_SESSION_PATH,
-  ONBOARDING_KICKOFF,
 } from "@/lib/onboardingSession";
 
 const ChatArtifactWorkspace = lazyWithRetry(
@@ -237,6 +236,33 @@ function BootstrapChat({ onOnboarded }: { onOnboarded: (path?: string) => void }
   const [providerError, setProviderError] = useState<string | null>(null);
   const [showModal, setShowModal] = useState(false);
 
+  // Ask the server to ensure the durable typed kickoff exists. The server
+  // inspects the fixed transcript, so repeat requests are harmless and a
+  // terminal provider failure can resume after credentials recover.
+  useEffect(() => {
+    let cancelled = false;
+    let retryTimer: ReturnType<typeof setTimeout> | undefined;
+    let retryCount = 0;
+
+    const ensureKickoff = () => {
+      gw.request("onboarding.kickoff", {})
+        .then((response) => {
+          if (!response.ok) throw new Error("onboarding kickoff was not accepted");
+        })
+        .catch(() => {
+          if (cancelled) return;
+          retryCount += 1;
+          retryTimer = setTimeout(ensureKickoff, Math.min(500 * (2 ** retryCount), 5000));
+        });
+    };
+
+    ensureKickoff();
+    return () => {
+      cancelled = true;
+      if (retryTimer) clearTimeout(retryTimer);
+    };
+  }, [gw]);
+
   // Hand off into the full app exactly once, on the onboarding session's own
   // (fixed, known) URL. No reload: the providers + live connection above the
   // gate are reused; handleOnboarded sets the URL and flips the gate so the app
@@ -296,7 +322,6 @@ function BootstrapChat({ onOnboarded }: { onOnboarded: (path?: string) => void }
         <ChatArtifactWorkspace
           agentName="main"
           sessionKey={ONBOARDING_SESSION_KEY}
-          autoSendMessage={ONBOARDING_KICKOFF}
           placeholder="Type a message..."
           centerOnEmpty
           hideAttachments

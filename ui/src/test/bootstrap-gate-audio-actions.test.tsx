@@ -41,6 +41,9 @@ describe("BootstrapGate composer actions", () => {
       if (method === "onboarding.status") {
         return { ok: true, payload: { onboarded: false } };
       }
+      if (method === "onboarding.kickoff") {
+        return { ok: true, payload: { ensured: true, status: "queued" } };
+      }
       throw new Error(`Unexpected RPC: ${method}`);
     });
 
@@ -51,6 +54,7 @@ describe("BootstrapGate composer actions", () => {
     );
 
     await screen.findByTestId("bootstrap-chat");
+    await waitFor(() => expect(request).toHaveBeenCalledWith("onboarding.kickoff", {}));
     await waitFor(() => expect(mocks.chatProps.at(-1)).toMatchObject({
       hideAttachments: true,
       hideChatHeaderControls: true,
@@ -59,6 +63,7 @@ describe("BootstrapGate composer actions", () => {
       hideSpeakBack: true,
       hideVoiceCall: true,
     }));
+    expect(mocks.chatProps.at(-1)).not.toHaveProperty("autoSendMessage");
     expect(mocks.chatProps.at(-1)).not.toHaveProperty("hideAudioActions");
 
     const providersButton = screen.getByRole("button", { name: "Providers" });

@@ -65,10 +65,7 @@ describe("SystemNoticeCard provider failures", () => {
       "aria-expanded",
       "false",
     );
-    expect(screen.getByRole("link", { name: "Reconnect provider" })).toHaveAttribute(
-      "href",
-      "/settings/providers",
-    );
+    expect(screen.queryByRole("link", { name: "Reconnect provider" })).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Details" }));
     const attempts = within(screen.getByRole("list")).getAllByRole("listitem");

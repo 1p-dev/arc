@@ -78,6 +78,7 @@ export const SYSTEM_ENTRY_TYPE_VALUES = [
   "prepared-agent-attachment", // bounded untrusted source staged for a prepared worker turn
   "prepared-agent-task", // trusted bounded instructions that start a prepared worker turn
   "prepared-agent-result", // completed hidden worker result resumes the originating chat
+  "onboarding-kickoff", // start or recover the fixed first-run onboarding chat
 ] as const;
 
 export type SystemEntryType = (typeof SYSTEM_ENTRY_TYPE_VALUES)[number];

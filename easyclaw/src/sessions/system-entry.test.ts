@@ -15,6 +15,7 @@ describe("systemForwardingPolicy", () => {
     expect(systemForwardingPolicy("resource-pressure").forwardToModel).toBe(true);
     expect(systemForwardingPolicy("mode-change").forwardToModel).toBe(true);
     expect(systemForwardingPolicy("engram-session-context").forwardToModel).toBe(true);
+    expect(systemForwardingPolicy("onboarding-kickoff").forwardToModel).toBe(true);
   });
 });
 
@@ -80,6 +81,14 @@ describe("normalizeSystemEntryMeta", () => {
   it("accepts a browser control request callback", () => {
     expect(normalizeSystemEntryMeta({ type: "browser-control-request" })).toMatchObject({
       type: "browser-control-request",
+      severity: "info",
+      forwardToModel: true,
+    });
+  });
+
+  it("accepts the onboarding kickoff turn", () => {
+    expect(normalizeSystemEntryMeta({ type: "onboarding-kickoff" })).toMatchObject({
+      type: "onboarding-kickoff",
       severity: "info",
       forwardToModel: true,
     });

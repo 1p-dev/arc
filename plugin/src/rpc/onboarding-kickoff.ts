@@ -1,0 +1,228 @@
+import { createReadStream } from "node:fs";
+import * as fs from "node:fs/promises";
+import * as readline from "node:readline";
+import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
+
+export const ONBOARDING_SESSION_KEY = "agent:main:aa:onboarding";
+export const ONBOARDING_KICKOFF_TYPE = "onboarding-kickoff";
+export const ONBOARDING_KICKOFF_TEXT =
+  "The operator has arrived. Start or resume onboarding now by following BOOTSTRAP.md.";
+
+const TERMINAL_ONBOARDING_TYPES = new Set([
+  "api-error",
+  "rate-limit",
+  "usage-limit",
+  "overloaded",
+  "billing",
+  "auth",
+  "timeout",
+  "context-overflow",
+  "transport",
+  "run-incomplete",
+  "abort",
+  "tool-guard",
+  "disk-safeguard",
+  "session-input-failed",
+]);
+
+export type OnboardingTranscriptEntry = {
+  id: string;
+  parentId: string | null;
+  role: string | null;
+  systemType: string | null;
+  hasVisibleAssistantText: boolean;
+};
+
+export type OnboardingKickoffDecision =
+  | {
+      action: "deliver";
+      attempt: number;
+      idempotencyKey: string;
+      reason: "initial" | "retry";
+    }
+  | { action: "skip"; reason: "pending" | "responded" };
+
+function readSystemType(message: Record<string, unknown>): string | null {
+  const direct = message.openclawSystem;
+  if (direct && typeof direct === "object" && !Array.isArray(direct)) {
+    const type = (direct as Record<string, unknown>).type;
+    if (typeof type === "string") return type;
+  }
+  const envelope = message.__openclaw;
+  if (envelope && typeof envelope === "object" && !Array.isArray(envelope)) {
+    const system = (envelope as Record<string, unknown>).system;
+    if (system && typeof system === "object" && !Array.isArray(system)) {
+      const type = (system as Record<string, unknown>).type;
+      if (typeof type === "string") return type;
+    }
+  }
+  return null;
+}
+
+function hasVisibleAssistantText(message: Record<string, unknown>): boolean {
+  if (message.role !== "assistant") return false;
+  if (typeof message.content === "string") return message.content.trim().length > 0;
+  if (!Array.isArray(message.content)) return false;
+  return message.content.some((part) => {
+    if (!part || typeof part !== "object" || Array.isArray(part)) return false;
+    const record = part as Record<string, unknown>;
+    return record.type === "text" && typeof record.text === "string" && record.text.trim().length > 0;
+  });
+}
+
+function currentTranscriptPath(
+  entries: readonly OnboardingTranscriptEntry[],
+): OnboardingTranscriptEntry[] {
+  const byId = new Map(entries.map((entry) => [entry.id, entry]));
+  const path: OnboardingTranscriptEntry[] = [];
+  const seen = new Set<string>();
+  let cursor = entries.at(-1);
+  while (cursor && !seen.has(cursor.id)) {
+    path.push(cursor);
+    seen.add(cursor.id);
+    cursor = cursor.parentId ? byId.get(cursor.parentId) : undefined;
+  }
+  return path.reverse();
+}
+
+export function resolveOnboardingKickoffDecision(params: {
+  entries: readonly OnboardingTranscriptEntry[];
+  sessionId: string;
+  transcriptRevision: string;
+}): OnboardingKickoffDecision {
+  const path = currentTranscriptPath(params.entries);
+  const kickoffIndexes = path.flatMap((entry, index) =>
+    entry.systemType === ONBOARDING_KICKOFF_TYPE ? [index] : [],
+  );
+  const latestKickoffIndex = kickoffIndexes.at(-1);
+
+  if (latestKickoffIndex === undefined) {
+    const currentLeaf = path.at(-1)?.id ?? params.transcriptRevision;
+    return {
+      action: "deliver",
+      attempt: 1,
+      idempotencyKey: `onboarding-kickoff:${params.sessionId}:start:${currentLeaf}`,
+      reason: "initial",
+    };
+  }
+
+  let latestAssistantIndex = -1;
+  let latestFailureIndex = -1;
+  for (let index = latestKickoffIndex + 1; index < path.length; index += 1) {
+    const entry = path[index];
+    if (entry.hasVisibleAssistantText) latestAssistantIndex = index;
+    if (entry.systemType && TERMINAL_ONBOARDING_TYPES.has(entry.systemType)) {
+      latestFailureIndex = index;
+    }
+  }
+
+  if (latestAssistantIndex > latestFailureIndex) {
+    return { action: "skip", reason: "responded" };
+  }
+  if (latestFailureIndex < 0) {
+    return { action: "skip", reason: "pending" };
+  }
+
+  const failure = path[latestFailureIndex];
+  return {
+    action: "deliver",
+    attempt: kickoffIndexes.length + 1,
+    idempotencyKey: `onboarding-kickoff:${params.sessionId}:retry:${failure.id}`,
+    reason: "retry",
+  };
+}
+
+export async function inspectOnboardingTranscript(params: {
+  filePath: string;
+  sessionId: string;
+}): Promise<OnboardingKickoffDecision> {
+  const entries: OnboardingTranscriptEntry[] = [];
+  const stat = await fs.stat(params.filePath);
+  const input = createReadStream(params.filePath, { encoding: "utf8" });
+  const lines = readline.createInterface({ input, crlfDelay: Infinity });
+
+  for await (const line of lines) {
+    let parsed: Record<string, unknown>;
+    try {
+      parsed = JSON.parse(line) as Record<string, unknown>;
+    } catch {
+      continue;
+    }
+    if (parsed.type === "session" || typeof parsed.id !== "string") continue;
+    const message =
+      parsed.message && typeof parsed.message === "object" && !Array.isArray(parsed.message)
+        ? (parsed.message as Record<string, unknown>)
+        : {};
+    entries.push({
+      id: parsed.id,
+      parentId: typeof parsed.parentId === "string" ? parsed.parentId : null,
+      role: typeof message.role === "string" ? message.role : null,
+      systemType: readSystemType(message),
+      hasVisibleAssistantText: hasVisibleAssistantText(message),
+    });
+  }
+
+  return resolveOnboardingKickoffDecision({
+    entries,
+    sessionId: params.sessionId,
+    transcriptRevision: `${stat.size}-${Math.trunc(stat.mtimeMs)}`,
+  });
+}
+
+type EnsureSession = (sessionKey: string) => Promise<{
+  agentId: string;
+  sessionId: string;
+  filePath: string;
+  created: boolean;
+  easySessionVersion?: number;
+}>;
+
+const defaultEnsureSession: EnsureSession = async (sessionKey) => {
+  const { ensureAppendableSession } = await import("../chat-attachments.js");
+  return ensureAppendableSession(sessionKey);
+};
+
+type EnsureOnboardingKickoffDependencies = {
+  ensureSession?: EnsureSession;
+  inspectTranscript?: typeof inspectOnboardingTranscript;
+};
+
+export async function ensureOnboardingKickoff(
+  api: OpenClawPluginApi,
+  dependencies: EnsureOnboardingKickoffDependencies = {},
+): Promise<
+  | { ensured: true; status: "queued" | "duplicate" | "processed" | "dropped" }
+  | { ensured: false; reason: "pending" | "responded" }
+> {
+  const ensureSession = dependencies.ensureSession ?? defaultEnsureSession;
+  const inspectTranscript = dependencies.inspectTranscript ?? inspectOnboardingTranscript;
+  const session = await ensureSession(ONBOARDING_SESSION_KEY);
+  const decision = await inspectTranscript({
+    filePath: session.filePath,
+    sessionId: session.sessionId,
+  });
+  if (decision.action === "skip") {
+    return { ensured: false, reason: decision.reason };
+  }
+
+  const receipt = await api.runtime.sessionInput.deliver({
+    sessionKey: ONBOARDING_SESSION_KEY,
+    idempotencyKey: decision.idempotencyKey,
+    input: {
+      kind: "system",
+      type: ONBOARDING_KICKOFF_TYPE,
+      text: ONBOARDING_KICKOFF_TEXT,
+      severity: "info",
+      rollupKey: "onboarding:kickoff",
+      modelContextLimit: 1,
+      data: {
+        source: "onboarding",
+        event: "kickoff",
+        attempt: decision.attempt,
+      },
+    },
+    steerMode: "defer",
+  });
+
+  return { ensured: true, status: receipt.status };
+}

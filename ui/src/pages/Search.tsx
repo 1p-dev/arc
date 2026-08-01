@@ -169,8 +169,8 @@ function buildChatSerp(hits: SearchHit[]): ChatSerpResult[] {
     if (hit.type === "session") {
       sessionHits.set(key, hit);
     } else if (hit.type === "session_message") {
-      // Hidden UI bootstrap turns (onboarding kickoff, forge bootstrap) are
-      // persisted user messages -- never surface them as search hits.
+      // Legacy hidden onboarding turns and Forge bootstrap turns are persisted
+      // user messages. Never surface them as search hits.
       const body = hit.body ?? "";
       if (isHiddenKickoffMessage(body) || isForgeBootstrapMessage(body)) continue;
       const arr = messagesByKey.get(key) ?? [];

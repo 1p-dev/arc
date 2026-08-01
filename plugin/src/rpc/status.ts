@@ -7,6 +7,7 @@ import { resolveDefaultAgentWorkspaceDirSync } from "../agent-workspace.js";
 import { getBuildInfo } from "../build-info.js";
 import { ensureGatewayWarmup, getGatewayWarmupState } from "../gateway-warmup.js";
 import { clearUpdateGate, compareSemver, readUpdateStatus, skipUpdateGate, updateDbPath } from "../update-gate.js";
+import { ensureOnboardingKickoff } from "./onboarding-kickoff.js";
 
 type DevUpdatePreview = {
   fromVersion: string;
@@ -34,6 +35,8 @@ function isDevUpdatePreviewEnabled(): boolean {
  *     (cached on `globalThis.__onboardingDone` once true; before that,
  *     re-reads workspace-state.json each call so a mid-pod-life
  *     completion is observed without a gateway restart)
+ *   - onboarding.kickoff — idempotently start or recover the fixed onboarding
+ *     chat through a durable typed system-entry turn
  *   - update.status — read update-db.json off disk so the UI can render a
  *     blocking modal. Never mutates.
  *   - update.clear — explicit operator exit from the reduced update site.
@@ -57,23 +60,44 @@ function isDevUpdatePreviewEnabled(): boolean {
 export function registerStatusRpcs(api: OpenClawPluginApi): void {
   const defaultWorkspace = () => resolveDefaultAgentWorkspaceDirSync(api.config);
 
+  const onboardingCompleted = (): boolean => {
+    const g = globalThis as any;
+    if (!g.__onboardingDone) {
+      try {
+        const fsSync = require("fs");
+        const statePath = workspaceStatePath(defaultWorkspace());
+        const raw = fsSync.readFileSync(statePath, "utf-8");
+        if (raw.includes('"setupCompletedAt"')) g.__onboardingDone = true;
+      } catch { /* leave false */ }
+    }
+    return !!g.__onboardingDone;
+  };
+
   // --- Onboarding status (cached -- instant response) ---
 
   api.registerGatewayMethod("onboarding.status", async ({ respond }: any) => {
     // While not yet onboarded, re-read workspace-state.json on every call
     // so a completion mid-pod-life is observed without a gateway restart.
     // Once true, the flag is sticky -- no further disk I/O.
-    const g = globalThis as any;
-    if (!g.__onboardingDone) {
-      try {
-        const fsSync = require("fs");
-        const wsDir = defaultWorkspace();
-        const statePath = workspaceStatePath(wsDir);
-        const raw = fsSync.readFileSync(statePath, "utf-8");
-        if (raw.includes('"setupCompletedAt"')) g.__onboardingDone = true;
-      } catch { /* leave false */ }
+    respond(true, { onboarded: onboardingCompleted() });
+  });
+
+  api.registerGatewayMethod("onboarding.kickoff", async ({ respond }: any) => {
+    if (onboardingCompleted()) {
+      respond(true, { ensured: false, reason: "completed" });
+      return;
     }
-    respond(true, { onboarded: !!g.__onboardingDone });
+    try {
+      respond(true, await ensureOnboardingKickoff(api));
+    } catch (error) {
+      api.logger.warn(
+        `onboarding kickoff failed: ${error instanceof Error ? error.message : String(error)}`,
+      );
+      respond(false, {
+        error: "onboarding_kickoff_failed",
+        message: "Could not start onboarding yet",
+      });
+    }
   });
 
   // --- Update gate status (read-only; never re-runs the gate check) ---

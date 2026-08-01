@@ -1847,9 +1847,9 @@ export default function ChatArtifactWorkspace({
     const pending = sessionStorage.getItem("aa:replayMessage");
     if (!pending) return undefined;
     sessionStorage.removeItem("aa:replayMessage");
-    // The onboarding kickoff must win on the fixed onboarding session: never let
-    // a stale replay string post a visible user turn there (it would bypass the
-    // hidden/empty-only kickoff). Consume the key either way so it can't leak on.
+    // The server owns the fixed onboarding session's kickoff. Never let a stale
+    // replay string post a visible user turn into that gated conversation.
+    // Consume the key either way so it cannot leak into another chat.
     if (sessionKey === ONBOARDING_SESSION_KEY) return undefined;
     return pending;
   });
