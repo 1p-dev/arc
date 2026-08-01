@@ -1,6 +1,6 @@
 ---
 name: bug-report
-description: Capture and submit a private, sanitised report for an unresolved Easy fault that might be a platform issue, or an Easy feature request, without diagnosing or promising a fix. Confirm the request concerns Easy before collecting contact details. General AI guidance, ordinary task help, third-party service problems, and requests to bypass CAPTCHA, Cloudflare or other access protections stay with the local Easy agent. Include the running Easy version, exact failure times, minimum necessary technical evidence, and a sanitised one-sentence overall goal. Keep requester details private, require separate consent for session handles and support access, show the draft, retry transient failures, and disclose exactly what was sent.
+description: Capture and submit a private, sanitised report for an unresolved Easy fault that might be a platform issue, or an Easy feature request, without diagnosing or promising a fix. Confirm the request concerns Easy before collecting contact details. For a fault, require the operator to confirm that their Admin panel offers no update, that they installed the offered update and the fault remains, or that the offered update itself cannot be completed. General AI guidance, ordinary task help, third-party service problems, and requests to bypass CAPTCHA, Cloudflare or other access protections stay with the local Easy agent. Include the running Easy version, exact failure times, minimum necessary technical evidence, and a sanitised one-sentence overall goal. Keep requester details private, require separate consent for session handles and support access, show the draft, retry transient failures, and disclose exactly what was sent.
 metadata:
   openclaw:
     emoji: "\U0001F41E"
@@ -15,6 +15,12 @@ Use this path only for an unresolved Easy fault that might need platform attenti
 Never tell the user that something **is a platform issue**. Before the mechanism is known, say only that it **might be a platform issue**. Once the mechanism is known, name the precise failure, configuration gap or external cause instead of upgrading the generic label.
 
 The report must explain the operator's or agent's overall goal, exactly what failed, and where. For a tool or system failure it must also carry the exact time, running Easy version and the minimum technical evidence needed to identify the event.
+
+## Update gate for fault reports
+
+The first reporting check for an Easy fault is the operator's confirmation that their installation is current. Unless they have already confirmed it, ask them to open their Admin panel and check whether an Easy update is available. Explain that the support team can only support faults on the latest version offered there because Easy changes quickly. You cannot tell what the latest Easy version is from the running component version, memory or release notes.
+
+Ask the operator to confirm one of these outcomes: the Admin panel offers no update; they installed the offered update and the fault still occurs after retrying the failing action; or an offered update cannot be completed. An inability to update is itself worthy of a support report. In that case, continue the workflow but report the update failure as the fault, with the original problem only as brief context. Do not submit the original fault while an offered update remains unapplied. This gate does not apply to feature requests.
 
 Use the `heal` router before considering this report path. Check the smallest relevant read-only evidence that can distinguish an Easy defect from configuration, account state, expected policy and an external-service failure. For service, channel and flow failures, this check must include bounded gateway logs around the exact event time when logs are accessible. Preserve that evidence when the fault still needs a person.
 
@@ -174,7 +180,7 @@ Keep the diagnosis, exact prompt and surrounding conversation out of it. Include
 
 Then submit it.
 
-**Pre-submit self-check:** scan the drafted subject, body, technical evidence and attachments for names, email addresses, phone numbers, contact details, device or pairing IDs, other identifiers, exact prompts, verbatim conversation, private task details, credentials, tokens, request bodies, private paths and URLs. Remove them before sending, especially to a public destination. Confirm that the overall goal is high-level, that every time and version came from a named source, and that log excerpts are the minimum needed. For a private ticket, confirm that the support-access line matches the user's answer. For a public issue, remove the support-access line.
+**Pre-submit self-check:** for a fault report, confirm that the operator explicitly said the Admin panel offers no update, that they installed the offered update and reproduced the fault afterwards, or that the report is specifically about being unable to complete the offered update. Scan the drafted subject, body, technical evidence and attachments for names, email addresses, phone numbers, contact details, device or pairing IDs, other identifiers, exact prompts, verbatim conversation, private task details, credentials, tokens, request bodies, private paths and URLs. Remove them before sending, especially to a public destination. Confirm that the overall goal is high-level, that every time and version came from a named source, and that log excerpts are the minimum needed. For a private ticket, confirm that the support-access line matches the user's answer. For a public issue, remove the support-access line.
 
 ### The request
 
