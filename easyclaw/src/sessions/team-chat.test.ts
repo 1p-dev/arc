@@ -245,7 +245,9 @@ describe("team chat transcript metadata", () => {
     expect(context).toContain("Send every substantive reply with teammate");
     expect(context).toContain('Wording such as "reply with exactly ..."');
     expect(context).toContain("controls only what you say, never how you deliver it");
-    expect(context).toContain("Do not acknowledge or repeat pure updates");
+    expect(context).toContain("asks a question or requests work that needs a reply");
+    expect(context).toContain("An answer, result, status or completion update");
+    expect(context).toContain("do not acknowledge, repeat, or send anything back");
     expect(context).toContain("normal final is local output");
     expect(context).toContain("explicitly asks for no reply");
     expect(context).toContain("answer the operator here");

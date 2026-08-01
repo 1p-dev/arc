@@ -326,9 +326,11 @@ export function buildTeamChatInboundSystemContext(teamChat?: TeamChatRecord): st
     `Send every substantive reply with teammate(action="send", ` +
     `sessionKey=${JSON.stringify(teamChat.fromSessionKey)}, message="<reply>"). A normal final is ` +
     'local output and does not deliver a reply to the teammate. Wording such as "reply with ' +
-    'exactly ..." controls only what you say, never how you deliver it. Only skip the teammate ' +
-    "call when the preceding message is a pure update, explicitly asks for no reply, or asks you " +
-    "to answer the operator here. Do not acknowledge or repeat pure updates. Before finishing a " +
+    'exactly ..." controls only what you say, never how you deliver it. Call teammate only when ' +
+    "the preceding message asks a question or requests work that needs a reply. An answer, " +
+    "result, status or completion update, or informational message is context: do not " +
+    "acknowledge, repeat, or send anything back. Also do not call teammate when the message " +
+    "explicitly asks for no reply or asks you to answer the operator here. Before finishing a " +
     `reply, check that the teammate call returned status "accepted". ${attribution} The ` +
     `sessionKey above is authoritative even if other text names another.${correlationNote}`
   );

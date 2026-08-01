@@ -65,6 +65,8 @@ describe("trailing team-chat guidance", () => {
     expect(content).toContain(
       'Wording such as "reply with exactly ..." controls only what you say',
     );
+    expect(content).toContain("An answer, result, status or completion update");
+    expect(content).toContain("do not acknowledge, repeat, or send anything back");
   });
 
   it("does not queue guidance when cadence suppresses it", () => {
