@@ -173,13 +173,14 @@ export const execSchema = Type.Object({
   ),
   yieldMs: Type.Optional(
     Type.Number({
-      description: "Milliseconds to wait before backgrounding (default 10000)",
+      description:
+        "Milliseconds to keep the command in this turn before backgrounding (default 10000). In ordinary interactive chat, use about 10000 or another short sensible window so the chat is free while the completion callback waits.",
     }),
   ),
   background: Type.Optional(
     Type.Boolean({
       description:
-        "Run in Easy's managed background immediately. Prefer this to shell & or nohup; omit timeout for work that should run until completion, then poll it with process.",
+        "Run in Easy's managed background immediately. Prefer this to shell & or nohup. Ordinary interactive chat receives the completion callback; scheduled and orchestrated runs must stay active and await the command with process.",
     }),
   ),
   memoryClass: Type.Optional(
@@ -299,50 +300,72 @@ export function applyShellPath(env: Record<string, string>, shellPath?: string |
   }
 }
 
-function maybeNotifyOnExit(session: ProcessSession, status: "completed" | "failed") {
-  if (!session.backgrounded || !session.notifyOnExit || session.exitNotified) {
-    return;
-  }
+export function registerExecCompletionCallback(opts: {
+  session: ProcessSession;
+  completion: Promise<ExecProcessOutcome>;
+  deliver?: typeof deliverSystemSessionInput;
+}): boolean {
+  const { session } = opts;
   const sessionKey = session.sessionKey?.trim();
-  if (!sessionKey) {
-    return;
+  if (
+    !session.backgrounded ||
+    !session.notifyOnExit ||
+    session.completionCallbackRegistered ||
+    !sessionKey
+  ) {
+    return false;
   }
-  session.exitNotified = true;
-  const exitLabel = session.exitSignal
-    ? `signal ${session.exitSignal}`
-    : `code ${session.exitCode ?? 0}`;
-  const output = compactNotifyOutput(
-    tail(session.tail || session.aggregated || "", DEFAULT_NOTIFY_TAIL_CHARS),
-  );
-  if (status === "completed" && !output && session.notifyOnExitEmptySuccess !== true) {
-    return;
-  }
-  const summary = output
-    ? `Exec ${status} (${session.id.slice(0, 8)}, ${exitLabel}) :: ${output}`
-    : `Exec ${status} (${session.id.slice(0, 8)}, ${exitLabel})`;
-  void deliverSystemSessionInput({
-    sessionKey,
-    idempotencyKey: `exec-completion:${session.id}`,
-    input: {
-      kind: "system",
-      type: "exec-event",
-      text: summary,
-      severity: status === "completed" ? "info" : "warn",
-      rollupKey: `exec:${session.id}`,
-      modelContextLimit: 1,
-      data: {
-        source: "exec",
-        event: status,
-        execSessionId: session.id,
-        exitCode: session.exitCode,
-        exitSignal: session.exitSignal,
-      },
-    },
-  }).catch((error) => {
-    logWarn(
-      `exec completion delivery failed: ${error instanceof Error ? error.message : String(error)}`,
-    );
-  });
+
+  session.completionCallbackRegistered = true;
+  const deliver = opts.deliver ?? deliverSystemSessionInput;
+  void opts.completion
+    .then(async (outcome) => {
+      const exitLabel = outcome.exitSignal
+        ? `signal ${outcome.exitSignal}`
+        : `code ${outcome.exitCode ?? 0}`;
+      const output = compactNotifyOutput(
+        tail(outcome.aggregated || session.tail || "", DEFAULT_NOTIFY_TAIL_CHARS),
+      );
+      const summary = output
+        ? `Exec ${outcome.status} (${session.id.slice(0, 8)}, ${exitLabel}) :: ${output}`
+        : `Exec ${outcome.status} (${session.id.slice(0, 8)}, ${exitLabel})`;
+      await deliver({
+        sessionKey,
+        idempotencyKey: `exec-completion:${session.id}`,
+        steerMode: "interrupt",
+        input: {
+          kind: "system",
+          type: "exec-event",
+          text: summary,
+          severity: outcome.status === "completed" ? "info" : "warn",
+          rollupKey: `exec:${session.id}`,
+          modelContextLimit: 1,
+          data: {
+            source: "exec",
+            event: outcome.status,
+            execSessionId: session.id,
+            exitCode: outcome.exitCode,
+            exitSignal: outcome.exitSignal,
+            result: {
+              status: outcome.status,
+              exitCode: outcome.exitCode,
+              exitSignal: outcome.exitSignal,
+              durationMs: outcome.durationMs,
+              output,
+              ...(outcome.status === "failed"
+                ? { failureKind: outcome.failureKind, reason: outcome.reason }
+                : {}),
+            },
+          },
+        },
+      });
+    })
+    .catch((error) => {
+      logWarn(
+        `exec completion callback failed: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    });
+  return true;
 }
 
 export function createApprovalSlug(id: string) {
@@ -605,7 +628,7 @@ export async function runExecProcess(opts: {
     sessionKey: opts.sessionKey,
     notifyOnExit: opts.notifyOnExit,
     notifyOnExitEmptySuccess: opts.notifyOnExitEmptySuccess === true,
-    exitNotified: false,
+    completionCallbackRegistered: false,
     child: undefined,
     stdin: undefined,
     pid: undefined,
@@ -804,12 +827,10 @@ export async function runExecProcess(opts: {
         });
       } catch (retryErr) {
         markExited(session, null, null, "failed");
-        maybeNotifyOnExit(session, "failed");
         throw retryErr;
       }
     } else {
       markExited(session, null, null, "failed");
-      maybeNotifyOnExit(session, "failed");
       throw err;
     }
   }
@@ -828,7 +849,6 @@ export async function runExecProcess(opts: {
       });
 
       markExited(session, exit.exitCode, exit.exitSignal, outcome.status);
-      maybeNotifyOnExit(session, outcome.status);
       if (!session.child && session.stdin) {
         session.stdin.destroyed = true;
       }
@@ -844,7 +864,6 @@ export async function runExecProcess(opts: {
     })
     .catch((err): ExecProcessOutcome => {
       markExited(session, null, null, "failed");
-      maybeNotifyOnExit(session, "failed");
       return buildExecRuntimeErrorOutcome({
         error: err,
         aggregated: session.aggregated.trim(),

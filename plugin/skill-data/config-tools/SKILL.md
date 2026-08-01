@@ -42,8 +42,8 @@ tools.exec.node          -- node binding (for delegated exec)
 tools.exec.applyPatch.enabled                        (experimental, OpenAI models)
 tools.exec.applyPatch.workspaceOnly                  -- default true; false is dangerous
 tools.exec.applyPatch.allowModels                    -- e.g. ["gpt-5.2", "openai/gpt-5.2"]
-tools.exec.notifyOnExit (default: true)
-tools.exec.notifyOnExitEmptySuccess (default: false)
+tools.exec.notifyOnExit (default: true)                 -- interactive in-memory completion callback; never scheduled or orchestrated
+tools.exec.notifyOnExitEmptySuccess                        -- deprecated compatibility key; callbacks always report empty success
 tools.exec.pathPrepend                               -- prepend dirs to PATH
 tools.exec.safeBins                                  -- allow stdin-only safe binaries without allowlist
 tools.exec.strictInlineEval                          -- require approval for `python -c`, `node -e`, etc.

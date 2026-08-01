@@ -426,7 +426,7 @@ export function buildAgentSystemPrompt(params: {
           '- session_status: show usage/time/model state and answer "what model are we using?"',
         ].join("\n"),
     "TOOLS.md does not control tool availability; it is user guidance for how to use external tools.",
-    `For long waits, avoid rapid poll loops: use ${execToolName} with enough yieldMs or ${processToolName}(action=poll, timeout=<ms>).`,
+    `In an ordinary interactive turn, use ${execToolName} with yieldMs around 10000 so the chat is free while its in-memory completion callback waits; do not poll. In a scheduled or orchestrated run, keep command waits inside that run and use ${processToolName}(action=poll, timeout=<ms>) only as a bounded wait. Never end a worker turn while relying on the interactive callback.`,
     "For a complex or long task, start a suitable agent chat with teammate and give it a self-contained substantive brief.",
     ...(acpHarnessSpawnAllowed
       ? [

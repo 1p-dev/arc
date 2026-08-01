@@ -1,13 +1,8 @@
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import {
-  resetSentryWakeStateForTests,
-  setSentryWakeHandler,
-} from "../infra/sentry-wake.js";
 import { applyPathPrepend, findPathKey } from "../infra/path-prepend.js";
-import { peekSystemEvents, resetSystemEventsForTest } from "../infra/system-events.js";
 import { captureEnv } from "../test-utils/env.js";
-import { getFinishedSession, resetProcessRegistryForTests } from "./bash-process-registry.js";
+import { resetProcessRegistryForTests } from "./bash-process-registry.js";
 import { createExecTool, createProcessTool } from "./bash-tools.js";
 import { resolveShellFromPath, sanitizeBinaryOutput } from "./shell-utils.js";
 
@@ -20,13 +15,8 @@ const shortDelayCmd = isWin ? "Start-Sleep -Milliseconds 4" : "sleep 0.004";
 const yieldDelayCmd = isWin ? "Start-Sleep -Milliseconds 16" : "sleep 0.016";
 const POLL_INTERVAL_MS = 15;
 const BACKGROUND_POLL_TIMEOUT_MS = isWin ? 8000 : 1200;
-const NOTIFY_EVENT_TIMEOUT_MS = isWin ? 12_000 : 5_000;
 const BACKGROUND_POLL_OPTIONS = {
   timeout: BACKGROUND_POLL_TIMEOUT_MS,
-  interval: POLL_INTERVAL_MS,
-};
-const NOTIFY_POLL_OPTIONS = {
-  timeout: NOTIFY_EVENT_TIMEOUT_MS,
   interval: POLL_INTERVAL_MS,
 };
 const SHELL_ENV_KEYS = ["SHELL"] as const;
@@ -36,7 +26,6 @@ const PROCESS_STATUS_COMPLETED = "completed";
 const PROCESS_STATUS_FAILED = "failed";
 const OUTPUT_DONE = "done";
 const OUTPUT_NOPE = "nope";
-const OUTPUT_EXEC_COMPLETED = "Exec completed";
 const OUTPUT_EXIT_CODE_1 = "Command exited with code 1";
 const shellEcho = (message: string) => (isWin ? `Write-Output ${message}` : `echo ${message}`);
 const COMMAND_ECHO_HELLO = shellEcho("hello");
@@ -195,27 +184,6 @@ const requireRunningSessionId = (result: { details: unknown }) => {
   return requireSessionId(result.details as { sessionId?: string });
 };
 
-function hasNotifyEventForPrefix(prefix: string): boolean {
-  return peekSystemEvents(DEFAULT_NOTIFY_SESSION_KEY).some((event) => event.includes(prefix));
-}
-
-async function waitForNotifyEvent(sessionId: string) {
-  const prefix = sessionId.slice(0, 8);
-  let finished = getFinishedSession(sessionId);
-  let hasEvent = hasNotifyEventForPrefix(prefix);
-  await expect
-    .poll(() => {
-      finished = getFinishedSession(sessionId);
-      hasEvent = hasNotifyEventForPrefix(prefix);
-      return Boolean(finished && hasEvent);
-    }, NOTIFY_POLL_OPTIONS)
-    .toBe(true);
-  return {
-    finished: finished ?? getFinishedSession(sessionId),
-    hasEvent: hasEvent || hasNotifyEventForPrefix(prefix),
-  };
-}
-
 async function startBackgroundCommand(tool: ExecToolInstance, command: string) {
   const result = await executeExecCommand(tool, command, { background: true });
   return requireRunningSessionId(result);
@@ -263,15 +231,6 @@ type DisallowedElevationCase = LabeledCase & {
   expectedError?: string;
   expectedOutputIncludes?: string;
 };
-type NotifyNoopCase = LabeledCase & {
-  notifyOnExitEmptySuccess: boolean;
-};
-const NOOP_NOTIFY_CASES: NotifyNoopCase[] = [
-  withLabel("default behavior skips no-op completion events", { notifyOnExitEmptySuccess: false }),
-  withLabel("explicitly enabling no-op completion emits completion events", {
-    notifyOnExitEmptySuccess: true,
-  }),
-];
 const DISALLOWED_ELEVATION_CASES: DisallowedElevationCase[] = [
   withLabel("rejects elevated requests when not allowed", {
     defaultLevel: "off",
@@ -317,21 +276,6 @@ const LONG_LOG_EXPECTATION_CASES: LongLogExpectationCase[] = [
     mustNotContain: ["showing last 200"],
   }),
 ];
-const expectNotifyNoopEvents = (
-  events: string[],
-  notifyOnExitEmptySuccess: boolean,
-  label: string,
-) => {
-  if (!notifyOnExitEmptySuccess) {
-    expect(events, label).toEqual([]);
-    return;
-  }
-  expect(events.length, label).toBeGreaterThan(0);
-  expect(
-    events.some((event) => event.includes(OUTPUT_EXEC_COMPLETED)),
-    label,
-  ).toBe(true);
-};
 const runDisallowedElevationCase = async ({
   defaultLevel,
   overrides,
@@ -395,21 +339,9 @@ const runLongLogExpectationCase = async ({
   expectTextContainsValues(snapshot.text, mustContain, true);
   expectTextContainsValues(snapshot.text, mustNotContain, false);
 };
-const runNotifyNoopCase = async ({ label, notifyOnExitEmptySuccess }: NotifyNoopCase) => {
-  const tool = createNotifyOnExitExecTool(
-    notifyOnExitEmptySuccess ? { notifyOnExitEmptySuccess: true } : {},
-  );
-
-  const { status } = await runBackgroundCommandToCompletion(tool, shortDelayCmd);
-  expect(status).toBe(PROCESS_STATUS_COMPLETED);
-  const events = peekSystemEvents(DEFAULT_NOTIFY_SESSION_KEY);
-  expectNotifyNoopEvents(events, notifyOnExitEmptySuccess, label);
-};
-
 beforeEach(() => {
   callIdCounter = 0;
   resetProcessRegistryForTests();
-  resetSystemEventsForTest();
 });
 
 describe("exec tool backgrounding", () => {
@@ -501,65 +433,44 @@ describe("exec exit codes", () => {
 });
 
 describe("exec notifyOnExit", () => {
-  beforeEach(() => {
-    resetSentryWakeStateForTests();
-  });
-
-  afterEach(() => {
-    resetSentryWakeStateForTests();
-  });
-
-  it("enqueues a system event when a backgrounded exec exits", async () => {
+  it("tells interactive agents that completion will arrive without polling", async () => {
     const tool = createNotifyOnExitExecTool();
 
-    const sessionId = await startBackgroundCommand(tool, echoAfterDelay("notify"));
+    const result = await executeExecCommand(tool, echoAfterDelay("notify"), { background: true });
+    const sessionId = requireRunningSessionId(result);
+    const text = readTextContent(result.content) ?? "";
 
-    const { finished, hasEvent } = await waitForNotifyEvent(sessionId);
-
-    expect(finished).toBeTruthy();
-    expect(hasEvent).toBe(true);
+    expect(text).toContain("Completion is registered and will arrive automatically");
+    expect(text).toContain("The chat is free for other work");
+    expect(text).toContain("Do not poll for completion");
+    expect(text).toContain("Restarts will clear this callback");
+    await waitForCompletion(sessionId);
   });
 
-  it("scopes notifyOnExit heartbeat wake to the exec session key", async () => {
-    const tool = createNotifyOnExitExecTool();
-    const wakeHandler = vi.fn().mockResolvedValue({ status: "skipped", reason: "disabled" });
-    const dispose = setSentryWakeHandler(
-      wakeHandler as unknown as Parameters<typeof setSentryWakeHandler>[0],
-    );
-    try {
-      const sessionId = await startBackgroundCommand(tool, echoAfterDelay("notify"));
+  it.each([
+    ["scheduled task", "agent:main:cron:job-1"],
+    [
+      "orchestrated worker",
+      "agent:general:subagent:job-6a7043f5-8980-4b36-a0a2-4ac49fc2ac21-run-1-worker-1",
+    ],
+  ])("does not register the interactive callback for a %s", async (_label, sessionKey) => {
+    const tool = createNotifyOnExitExecTool({ sessionKey });
 
-      await expect
-        .poll(() => wakeHandler.mock.calls[0]?.[0], NOTIFY_POLL_OPTIONS)
-        .toMatchObject({
-          reason: `exec:${sessionId}:exit`,
-          sessionKey: DEFAULT_NOTIFY_SESSION_KEY,
-        });
-    } finally {
-      dispose();
-    }
+    const result = await executeExecCommand(tool, echoAfterDelay("notify"), { background: true });
+    const sessionId = requireRunningSessionId(result);
+
+    expect(readTextContent(result.content)).toContain("No completion callback was registered");
+    await waitForCompletion(sessionId);
   });
 
-  it("keeps notifyOnExit heartbeat wake unscoped for non-agent session keys", async () => {
-    const tool = createNotifyOnExitExecTool({ sessionKey: "global" });
-    const wakeHandler = vi.fn().mockResolvedValue({ status: "skipped", reason: "disabled" });
-    const dispose = setSentryWakeHandler(
-      wakeHandler as unknown as Parameters<typeof setSentryWakeHandler>[0],
-    );
-    try {
-      const sessionId = await startBackgroundCommand(tool, echoAfterDelay("notify"));
-
-      await expect
-        .poll(() => wakeHandler.mock.calls[0]?.[0], NOTIFY_POLL_OPTIONS)
-        .toEqual({
-          reason: `exec:${sessionId}:exit`,
-        });
-    } finally {
-      dispose();
-    }
+  it("documents the callback lifecycle boundary in both tool descriptions", () => {
+    expect(execTool.description).toContain("ordinary interactive chat");
+    expect(execTool.description).toContain("yieldMs of 10000");
+    expect(execTool.description).toContain("orchestrated background task");
+    expect(execTool.description).toContain("scheduled tasks");
+    expect(processTool.description).toContain("scheduled or orchestrated run");
+    expect(processTool.description).toContain("orchestrated worker turn");
   });
-
-  it.each<NotifyNoopCase>(NOOP_NOTIFY_CASES)("$label", runNotifyNoopCase);
 });
 
 describe("exec PATH handling", () => {

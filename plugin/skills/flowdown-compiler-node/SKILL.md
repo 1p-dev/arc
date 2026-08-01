@@ -109,6 +109,8 @@ Call `flowdown_prepare_local_tests` once immediately before the first local test
 
 Run one focused command covering the reference-derived business and scenario tests. Add cases for every material business branch, idempotent duplicate and unhappy result. Fix failures before preflight.
 
+This compiler is an orchestrated background worker. Never defer an exec command to the interactive completion callback. Keep the worker turn active until every local command finishes, using a bounded process poll when exec has already yielded, then report through `task_complete`. A generated Flowdown artifact never uses this callback; the Flowdown runtime owns waits, resume dispatch and completion.
+
 The scenario harness proves artifact behaviour, not real provider admission. Do not call a fixture “end to end”.
 
 ## 7. Run deterministic preflight

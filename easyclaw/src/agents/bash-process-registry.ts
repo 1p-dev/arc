@@ -32,7 +32,7 @@ export interface ProcessSession {
   sessionKey?: string;
   notifyOnExit?: boolean;
   notifyOnExitEmptySuccess?: boolean;
-  exitNotified?: boolean;
+  completionCallbackRegistered?: boolean;
   child?: ChildProcessWithoutNullStreams;
   stdin?: SessionStdin;
   pid?: number;

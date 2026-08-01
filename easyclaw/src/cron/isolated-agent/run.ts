@@ -405,6 +405,10 @@ export async function runCronIsolatedAgentTurn(params: {
     // Internal/trusted source - use original format
     commandBody = `${base}\n${timeLine}`.trim();
   }
+  commandBody = [
+    commandBody,
+    "Scheduled-task rule: do not defer shell-command completion to exec's interactive callback. Keep this run active until every command has finished, using a bounded process poll when needed, and return the final result through this scheduled run.",
+  ].join("\n\n");
   commandBody = appendCronDeliveryInstruction({ commandBody, deliveryRequested });
 
   const existingSkillsSnapshot = cronSession.sessionEntry.skillsSnapshot;

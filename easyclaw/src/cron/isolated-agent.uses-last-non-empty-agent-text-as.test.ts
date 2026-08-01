@@ -217,6 +217,10 @@ describe("runCronIsolatedAgentTurn", () => {
       expect(lines[0]).toContain("[cron:job-1");
       expect(lines[0]).toContain("do it");
       expect(lines[1]).toMatch(/^Current time: .+ \(.+\) \/ \d{4}-\d{2}-\d{2} \d{2}:\d{2} UTC$/);
+      expect(call?.prompt).toContain(
+        "do not defer shell-command completion to exec's interactive callback",
+      );
+      expect(call?.prompt).toContain("return the final result through this scheduled run");
     });
   });
 

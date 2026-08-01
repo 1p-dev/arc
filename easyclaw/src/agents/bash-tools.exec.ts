@@ -32,6 +32,8 @@ import {
 import { logInfo } from "../logger.js";
 import {
   extractCronJobIdFromSessionKey,
+  isCronSessionKey,
+  isSubagentSessionKey,
   parseAgentSessionKey,
   resolveAgentIdFromSessionKey,
 } from "../routing/session-key.js";
@@ -67,6 +69,7 @@ import {
   normalizeExecHost,
   normalizeExecSecurity,
   normalizePathPrepend,
+  registerExecCompletionCallback,
   renderExecHostLabel,
   resolveApprovalRunningNoticeMs,
   runExecProcess,
@@ -328,6 +331,8 @@ export function createExecTool(
   const notifyOnExit = defaults?.notifyOnExit !== false;
   const notifyOnExitEmptySuccess = defaults?.notifyOnExitEmptySuccess === true;
   const notifySessionKey = defaults?.sessionKey?.trim() || undefined;
+  const allowCompletionCallback =
+    notifyOnExit && !isCronSessionKey(notifySessionKey) && !isSubagentSessionKey(notifySessionKey);
   const approvalRunningNoticeMs = resolveApprovalRunningNoticeMs(defaults?.approvalRunningNoticeMs);
   // Derive agentId only when sessionKey is an agent session key.
   const parsedAgentSession = parseAgentSessionKey(defaults?.sessionKey);
@@ -339,7 +344,7 @@ export function createExecTool(
     name: "exec",
     label: "exec",
     description:
-      "Execute shell commands with background continuation. Use yieldMs/background to continue later via process tool. Use pty=true for TTY-required commands (terminal UIs, coding agents).",
+      "Execute shell commands. In an ordinary interactive chat, use the default yieldMs of 10000, or another short sensible window, so the chat is free while a one-shot in-memory completion callback waits in the same session; do not poll for it. Never use that callback inside an orchestrated background task or while acting as its worker, including scheduled tasks; keep that run active until its command finishes and report through its own lifecycle. Restarts will clear this callback. Use pty=true for TTY-required commands (terminal UIs, coding agents).",
     parameters: execSchema,
     execute: async (_toolCallId, args, signal, onUpdate) => {
       const params = args as {
@@ -1027,7 +1032,7 @@ export function createExecTool(
           warnings,
           maxOutput,
           pendingMaxOutput,
-          notifyOnExit,
+          notifyOnExit: allowCompletionCallback,
           notifyOnExitEmptySuccess,
           scopeKey: defaults?.scopeKey,
           sessionKey: notifySessionKey,
@@ -1073,25 +1078,17 @@ export function createExecTool(
       }
 
       return new Promise<AgentToolResult<ExecToolDetails>>((resolve, reject) => {
-        const resolveRunning = () =>
+        const resolveRunning = (callbackRegistered: boolean) =>
           resolve({
             content: [
               {
                 type: "text",
-                // Guard against the "advertise a tool that isn't loaded" trap:
-                // `process` is policy-gated by allowBackground, but tiered tool
-                // loading can still leave it out of THIS session's active set,
-                // in which case calling it returns "Tool process not found".
-                // Tell the agent how to recover (load it once) and, crucially,
-                // NOT to retry it blindly — a hard "use process" instruction sent
-                // a model into a 440x not-found loop. See the loop circuit
-                // breaker + tool-not-found-tracker for the runtime backstops.
                 text: `${getWarningText()}Command still running (session ${run.session.id}, pid ${
                   run.session.pid ?? "n/a"
-                }).${
-                  allowBackground
-                    ? ' Follow up with the `process` tool (list/poll/log/write/kill/clear/remove). If that returns "not found", it is not loaded in this session: load it once with tools_load, or just re-run this command to check status — do NOT call a missing tool repeatedly.'
-                    : " It keeps running in the background; re-run this command to check on it."
+                }). ${
+                  callbackRegistered
+                    ? "Completion is registered and will arrive automatically in this chat. The chat is free for other work. Do not poll for completion. Use the process tool only to inspect logs, provide input or cancel the command. Restarts will clear this callback."
+                    : "No completion callback was registered for this run. Keep the run active and use the process tool with a bounded poll to await completion, inspect logs, provide input or cancel the command. If process is unavailable, load it once with tools_load; do not repeat a missing tool call."
                 }`,
               },
             ],
@@ -1114,21 +1111,18 @@ export function createExecTool(
           }
           yielded = true;
           markBackgrounded(run.session);
-          resolveRunning();
+          const callbackRegistered = registerExecCompletionCallback({
+            session: run.session,
+            completion: settledRunPromise,
+          });
+          resolveRunning(callbackRegistered);
         };
 
         if (allowBackground && yieldWindow !== null) {
           if (yieldWindow === 0) {
             onYieldNow();
           } else {
-            yieldTimer = setTimeout(() => {
-              if (yielded) {
-                return;
-              }
-              yielded = true;
-              markBackgrounded(run.session);
-              resolveRunning();
-            }, yieldWindow);
+            yieldTimer = setTimeout(onYieldNow, yieldWindow);
           }
         }
 

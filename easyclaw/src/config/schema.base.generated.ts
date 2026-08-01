@@ -13804,12 +13804,12 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
     },
     "tools.exec.notifyOnExit": {
       label: "Exec Notify On Exit",
-      help: "When true (default), backgrounded exec sessions on exit and node exec lifecycle events enqueue a system event and request a sentry.",
+      help: "When true (default), an ordinary interactive exec registers an in-memory completion callback after backgrounding. Scheduled and orchestrated runs do not use it. Restarts clear the callback.",
       tags: ["tools"],
     },
     "tools.exec.notifyOnExitEmptySuccess": {
       label: "Exec Notify On Empty Success",
-      help: "When true, successful backgrounded exec exits with empty output still enqueue a completion system event (default: false).",
+      help: "Deprecated compatibility setting. Registered exec completion callbacks always report terminal status, including successful commands with no output.",
       tags: ["tools"],
     },
     "tools.exec.approvalRunningNoticeMs": {

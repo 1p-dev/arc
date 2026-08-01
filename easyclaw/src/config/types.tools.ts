@@ -255,11 +255,11 @@ export type ExecToolConfig = {
   approvalRunningNoticeMs?: number;
   /** How long to keep finished sessions in memory (ms). */
   cleanupMs?: number;
-  /** Emit a system event and heartbeat when a backgrounded exec exits. */
+  /** Register an interactive completion callback when a local exec backgrounds. */
   notifyOnExit?: boolean;
   /**
-   * Also emit success exit notifications when a backgrounded exec has no output.
-   * Default false to reduce context noise.
+   * @deprecated Registered exec completion callbacks always report terminal status,
+   * including successful commands with no output. Retained for config compatibility.
    */
   notifyOnExitEmptySuccess?: boolean;
   /** apply_patch subtool configuration (experimental). */

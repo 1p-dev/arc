@@ -118,7 +118,7 @@ describe("buildAgentSystemPrompt", () => {
     expect(prompt).not.toContain("## Heartbeats");
     expect(prompt).toContain("## Safety");
     expect(prompt).toContain(
-      "For long waits, avoid rapid poll loops: use exec with enough yieldMs or process(action=poll, timeout=<ms>).",
+      "In an ordinary interactive turn, use exec with yieldMs around 10000 so the chat is free while its in-memory completion callback waits; do not poll. In a scheduled or orchestrated run, keep command waits inside that run and use process(action=poll, timeout=<ms>) only as a bounded wait. Never end a worker turn while relying on the interactive callback.",
     );
     expect(prompt).toContain("You have no independent goals");
     expect(prompt).toContain("Prioritize safety and human oversight");
@@ -217,7 +217,7 @@ describe("buildAgentSystemPrompt", () => {
     });
 
     expect(prompt).toContain(
-      "For long waits, avoid rapid poll loops: use exec with enough yieldMs or process(action=poll, timeout=<ms>).",
+      "In an ordinary interactive turn, use exec with yieldMs around 10000 so the chat is free while its in-memory completion callback waits; do not poll. In a scheduled or orchestrated run, keep command waits inside that run and use process(action=poll, timeout=<ms>) only as a bounded wait. Never end a worker turn while relying on the interactive callback.",
     );
     expect(prompt).toContain(
       "For a complex or long task, start a suitable agent chat with teammate and give it a self-contained substantive brief.",

@@ -205,7 +205,7 @@ export function createProcessTool(
     name: "process",
     label: "process",
     description:
-      "Manage exec sessions: list, poll, log, write, send-keys, submit, paste, kill, clear, remove.",
+      "Manage exec sessions: list, poll, log, write, send-keys, submit, paste, kill, clear, remove. Ordinary interactive exec completion arrives through its automatic callback, so do not poll for it. Use a bounded poll only to keep a scheduled or orchestrated run active until its own command finishes; never end an orchestrated worker turn while relying on the interactive callback.",
     parameters: processSchema,
     execute: async (_toolCallId, args, _signal, _onUpdate): Promise<AgentToolResult<unknown>> => {
       const params = args as {

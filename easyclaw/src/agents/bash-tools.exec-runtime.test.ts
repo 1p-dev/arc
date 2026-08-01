@@ -1,13 +1,130 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { ProcessSession } from "./bash-process-registry.js";
 import {
   buildExecExitOutcome,
   emitExecSystemEvent,
   formatExecFailureReason,
+  registerExecCompletionCallback,
 } from "./bash-tools.exec-runtime.js";
 const deliverSystemSessionInputMock = vi.fn(async (_params: unknown) => ({
   deliveryId: "delivery-1",
   status: "queued" as const,
 }));
+
+function createBackgroundSession(overrides: Partial<ProcessSession> = {}): ProcessSession {
+  return {
+    id: "exec-session-1",
+    command: "echo done",
+    sessionKey: "agent:ops:main",
+    notifyOnExit: true,
+    startedAt: 1,
+    maxOutputChars: 200_000,
+    totalOutputChars: 0,
+    pendingStdout: [],
+    pendingStderr: [],
+    pendingStdoutChars: 0,
+    pendingStderrChars: 0,
+    aggregated: "",
+    tail: "",
+    exited: false,
+    truncated: false,
+    backgrounded: true,
+    ...overrides,
+  };
+}
+
+describe("registerExecCompletionCallback", () => {
+  beforeEach(() => {
+    deliverSystemSessionInputMock.mockClear();
+  });
+
+  it("registers one interrupt delivery with the terminal result", async () => {
+    let resolveCompletion!: (outcome: {
+      status: "completed";
+      exitCode: number;
+      exitSignal: null;
+      durationMs: number;
+      aggregated: string;
+      timedOut: false;
+    }) => void;
+    const completion = new Promise<Parameters<typeof resolveCompletion>[0]>((resolve) => {
+      resolveCompletion = resolve;
+    });
+    const session = createBackgroundSession();
+
+    expect(
+      registerExecCompletionCallback({
+        session,
+        completion,
+        deliver: deliverSystemSessionInputMock,
+      }),
+    ).toBe(true);
+    expect(
+      registerExecCompletionCallback({
+        session,
+        completion,
+        deliver: deliverSystemSessionInputMock,
+      }),
+    ).toBe(false);
+
+    resolveCompletion({
+      status: "completed",
+      exitCode: 0,
+      exitSignal: null,
+      durationMs: 25,
+      aggregated: "done",
+      timedOut: false,
+    });
+    await vi.waitFor(() => expect(deliverSystemSessionInputMock).toHaveBeenCalledOnce());
+
+    expect(deliverSystemSessionInputMock).toHaveBeenCalledWith({
+      sessionKey: "agent:ops:main",
+      idempotencyKey: "exec-completion:exec-session-1",
+      steerMode: "interrupt",
+      input: expect.objectContaining({
+        kind: "system",
+        type: "exec-event",
+        text: expect.stringContaining("done"),
+        data: expect.objectContaining({
+          event: "completed",
+          result: expect.objectContaining({
+            status: "completed",
+            exitCode: 0,
+            output: "done",
+          }),
+        }),
+      }),
+    });
+  });
+
+  it("delivers an empty successful result once a callback is registered", async () => {
+    const session = createBackgroundSession({ id: "empty-success" });
+    const completion = Promise.resolve({
+      status: "completed" as const,
+      exitCode: 0,
+      exitSignal: null,
+      durationMs: 10,
+      aggregated: "",
+      timedOut: false as const,
+    });
+
+    expect(
+      registerExecCompletionCallback({
+        session,
+        completion,
+        deliver: deliverSystemSessionInputMock,
+      }),
+    ).toBe(true);
+    await vi.waitFor(() => expect(deliverSystemSessionInputMock).toHaveBeenCalledOnce());
+    expect(deliverSystemSessionInputMock.mock.calls[0]?.[0]).toMatchObject({
+      input: {
+        data: {
+          result: { status: "completed", output: "" },
+        },
+      },
+    });
+  });
+});
 
 describe("emitExecSystemEvent", () => {
   beforeEach(() => {
