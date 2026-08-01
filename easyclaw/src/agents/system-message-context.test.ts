@@ -92,15 +92,16 @@ describe("system message model context", () => {
     const [result] = finalizeSystemMessagesForModel([
       systemMessage({
         type: "team-chat-guidance",
-        text: '[system] Send the reply with teammate. Wording such as "reply with exactly ..." changes only the content.',
+        text: "[system] Use teammate to reply to me. I and anyone watching this chat will see it.",
       }),
     ]);
 
     expect(result?.role).toBe("user");
     expect(messageText(result!)).toBe(
-      'Send the reply with teammate. Wording such as "reply with exactly ..." changes only the content.',
+      "Use teammate to reply to me. I and anyone watching this chat will see it.",
     );
     expect(messageText(result!)).not.toContain("[System message]");
+    expect(messageText(result!)).not.toContain("[system]");
     expect(result).toHaveProperty(SYSTEM_ENTRY_WIRE_STAMP, true);
     expect(result).toHaveProperty(TEAM_CHAT_GUIDANCE_WIRE_STAMP, true);
   });

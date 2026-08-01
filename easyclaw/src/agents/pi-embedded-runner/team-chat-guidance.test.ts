@@ -6,12 +6,16 @@ import {
   type Model,
 } from "@earendil-works/pi-ai";
 import { describe, expect, it, vi } from "vitest";
-import type { TeamChatRecord } from "../../sessions/team-chat.js";
+import {
+  buildTeamChatInboundSystemContext,
+  type TeamChatRecord,
+} from "../../sessions/team-chat.js";
 import {
   finalizeSystemMessagesForModel,
   SYSTEM_ENTRY_WIRE_STAMP,
 } from "../system-message-context.js";
 import { queueTrailingTeamChatGuidance } from "./team-chat-guidance.js";
+import { wrapStreamFnAnnotateIncomingTeamChat } from "./team-chat-model-context.js";
 
 const incoming: TeamChatRecord = {
   threadId: "thread-1",
@@ -62,25 +66,14 @@ describe("trailing team-chat guidance", () => {
     });
     const content = (guidance as unknown as { content?: string } | undefined)?.content;
     expect(content).toBeTypeOf("string");
-    const guidanceText = content ?? "";
     expect(content).toContain('teammate(action="send", sessionKey="agent:main:aa:source"');
-    expect(content).toContain(
-      'Wording such as "reply with exactly ..." controls only what you say',
-    );
-    expect(content).toContain("First decide whether the preceding teammate message needs a reply");
-    expect(content).toContain("An answer, result, status or completion update");
-    expect(content).toContain("never acknowledge, repeat, or return it");
-    expect(guidanceText.indexOf("First decide whether")).toBeLessThan(
-      guidanceText.indexOf("When a teammate reply is needed"),
-    );
-    expect(content).toContain("substantive reply only in the teammate message");
-    expect(content).toContain("ordinary assistant text before or after the tool call");
-    expect(content).toContain("teammate call and accepted send are already visible in chat");
-    expect(content).toContain("do not narrate the routing");
-    expect(content).toContain("say that you are replying or sending");
-    expect(content).toContain("or separately announce the send");
-    expect(content).not.toContain("finish without");
-    expect(content).not.toContain("end the turn");
+    expect(content).toContain("when you have something useful to add. Otherwise stay silent");
+    expect(content).toContain("I and anyone watching this chat will see that message");
+    expect(content).toContain("do not repeat or announce it as ordinary assistant text");
+    expect(content).toContain("If I ask for no reply, stay silent");
+    expect(content).toContain("answer normally here instead");
+    expect(content).toContain('"Reply exactly" changes the message');
+    expect(content).not.toContain("[Team chat:");
   });
 
   it("does not queue guidance when cadence suppresses it", () => {
@@ -121,6 +114,7 @@ describe("trailing team-chat guidance", () => {
         });
       },
     });
+    agent.streamFunction = wrapStreamFnAnnotateIncomingTeamChat(agent.streamFunction, incoming);
     agent.steeringMode = "all";
     queueTrailingTeamChatGuidance((message) => agent.steer(message), {
       teamChat: incoming,
@@ -133,16 +127,23 @@ describe("trailing team-chat guidance", () => {
     expect(contexts).toHaveLength(1);
     expect(contexts[0]?.messages).toHaveLength(2);
     expect(contexts[0]?.messages[0]).toMatchObject({ role: "user" });
+    expect(JSON.stringify(contexts[0]?.messages[0]?.content)).toContain(
+      '[Team chat: message from agent \\"main\\", not the operator]',
+    );
     expect(contexts[0]?.messages[1]).toMatchObject({
       role: "user",
       [SYSTEM_ENTRY_WIRE_STAMP]: true,
     });
-    expect(contexts[0]?.messages[1]?.content).toEqual([
+    const renderedContent = contexts[0]?.messages[1]?.content;
+    expect(renderedContent).toEqual([
       expect.objectContaining({
         type: "text",
-        text: expect.stringContaining('teammate(action="send", sessionKey="agent:main:aa:source"'),
+        text: buildTeamChatInboundSystemContext(incoming),
       }),
     ]);
+    expect(JSON.stringify(renderedContent)).not.toContain("[system]");
+    expect(JSON.stringify(renderedContent)).not.toContain("[System message]");
+    expect(JSON.stringify(renderedContent)).not.toContain("[Team chat:");
     expect(agent.state.messages).toMatchObject([
       { role: "user" },
       {

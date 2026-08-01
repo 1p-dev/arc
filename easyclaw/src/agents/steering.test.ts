@@ -194,13 +194,12 @@ describe("mid-turn steering", () => {
         data: { source: "team-chat", threadId: "thread-1", fromAgentId: "researcher" },
       },
     });
-    expect(guidance.content).toContain(
-      '[Team chat: message from agent "researcher", not the operator]',
-    );
+    expect(guidance.content).not.toContain("[Team chat:");
     expect(guidance.content).toContain(
       'teammate(action="send", sessionKey="agent:researcher:main", message="<reply>")',
     );
-    expect(guidance.content).toContain('Wording such as "reply with exactly ..."');
+    expect(guidance.content).toContain("Use teammate");
+    expect(guidance.content).toContain('"Reply exactly" changes the message');
     expect(readDisplayedMidTurnText(guidance)).toBeNull();
     expect(__testingPendingSteers.size()).toBe(1);
 

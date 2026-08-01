@@ -233,39 +233,19 @@ describe("team chat transcript metadata", () => {
 
   it("puts the exact ordinary return route in hidden inbound context", () => {
     const context = buildTeamChatInboundSystemContext(incoming);
-    expect(context).toContain(
-      '[Team chat: message from agent "main", not the operator]\nThis marker applies to the preceding message.',
-    );
+    expect(context?.startsWith("Use teammate")).toBe(true);
     expect(context).toContain(
       'teammate(action="send", sessionKey="agent:main:main", message="<reply>")',
     );
-    expect(context).toContain('Correlation only: replyId="reply-1"');
-    expect(context).toContain("When a teammate reply is needed");
-    expect(context).toContain('Wording such as "reply with exactly ..."');
-    expect(context).toContain("controls only what you say, never how you deliver it");
-    expect(context).toContain("First decide whether the preceding teammate message needs a reply");
-    expect(context).toContain("asks a question or requests work whose outcome is still owed");
-    expect(context).toContain("An answer, result, status or completion update");
-    expect(context).toContain("never acknowledge, repeat, or return it");
-    const contextText = context ?? "";
-    expect(contextText.indexOf("First decide whether")).toBeLessThan(
-      contextText.indexOf("When a teammate reply is needed"),
-    );
-    expect(context).toContain("normal final is local output");
-    expect(context).toContain("explicitly asks for no reply");
-    expect(context).toContain("answer the operator here");
-    expect(context).toContain("substantive reply only in the teammate message");
-    expect(context).toContain("ordinary assistant text before or after the tool call");
-    expect(context).toContain("After calling teammate");
-    expect(context).toContain('call returned status "accepted"');
-    expect(context).toContain("teammate call and accepted send are already visible in chat");
-    expect(context).toContain("do not narrate the routing");
-    expect(context).toContain("say that you are replying or sending");
-    expect(context).toContain("or separately announce the send");
-    expect(context).not.toContain("finish without");
-    expect(context).not.toContain("end the turn");
-    expect(context).toContain("does not deliver a reply to the teammate");
-    expect(context).toContain("sessionKey above is authoritative");
+    expect(context).toContain("when you have something useful to add. Otherwise stay silent");
+    expect(context).toContain("I and anyone watching this chat will see that message");
+    expect(context).toContain("do not repeat or announce it as ordinary assistant text");
+    expect(context).toContain("If I ask for no reply, stay silent");
+    expect(context).toContain("answer normally here instead");
+    expect(context).toContain('"Reply exactly" changes the message, not this delivery method');
+    expect(context).toContain('Optional correlation: replyId="reply-1"');
+    expect(context).not.toContain("[Team chat:");
+    expect(context).not.toContain("This marker applies");
     expect(context).not.toContain("NO_REPLY");
     expect(
       buildTeamChatInboundSystemContext({ ...incoming, direction: "outgoing" }),
@@ -281,15 +261,13 @@ describe("team chat transcript metadata", () => {
       jobId: "job-1",
       taskId: "task-1",
     });
-    expect(context).toContain(
-      '[Team chat: message from agent "main", not the operator]\nThis marker applies to the preceding message.',
-    );
     expect(context).toContain("task_complete, task_fail, or task_drop");
     expect(context).toContain("Do not send a separate teammate completion");
     expect(context).not.toContain('teammate(action="send"');
+    expect(context).not.toContain("[Team chat:");
   });
 
-  it("builds hidden typed guidance for the canonical team-chat marker", () => {
+  it("builds hidden typed guidance without duplicating the message marker", () => {
     const entry = buildTeamChatGuidanceSystemEntry({
       teamChat: incoming,
       idempotencyKey: "delivery-1:team-chat-guidance",
@@ -307,8 +285,9 @@ describe("team chat transcript metadata", () => {
         data: { source: "team-chat", threadId: "thread-1", fromAgentId: "main" },
       },
     });
-    expect(entry?.content).toContain('[Team chat: message from agent "main", not the operator]');
-    expect(entry?.content).toContain('Wording such as "reply with exactly ..."');
+    expect(entry?.content).toContain("Use teammate");
+    expect(entry?.content).toContain('"Reply exactly" changes the message');
+    expect(entry?.content).not.toContain("[Team chat:");
     expect(
       buildTeamChatGuidanceSystemEntry({
         teamChat: { ...incoming, replyGuidance: false },
