@@ -84,7 +84,8 @@ function buildMisconfigPrompt(triedPaths: string[]): string {
     `   the current working directory and parents, \`~/.openclaw\`,`,
     `   \`/app\`, \`/opt\`, and \`/home/*/.openclaw/extensions\`. Glob:`,
     `   \`**/flowdown-lint/SKILL.md\`. If multiple matches, pick the one`,
-    `   whose body contains rules E5, L2, L5, L6, L7, L9, C4, C5, K2, Q1.`,
+    `   whose body contains rules D2, E5, L2, L5, L6, L7, L9, L13, C4,`,
+    `   C5, C8, K2, Q1, and Y2.`,
     ``,
     `2. **Copy it into one of the expected locations** (the candidates`,
     `   listed above). \`cp\` or \`ln -s\` — both work. The first existing`,
@@ -97,7 +98,8 @@ function buildMisconfigPrompt(triedPaths: string[]): string {
     ``,
     `4. **Only if step 1 finds nothing**, AND you are confident from`,
     `   training knowledge what the pass-2 rule set should contain`,
-    `   (E5, L2, L5, L6, L7, L9, C4, C5, K2, Q1, Y2), MAY you recreate`,
+    `   (D2, E5, L2, L5, L6, L7, L9, L13, C4, C5, C8, K2, Q1, Y2),`,
+    `   MAY you recreate`,
     `   the file from scratch at one of the candidate paths. Flag this`,
     `   loudly — the operator MUST review and replace it with the`,
     `   canonical version from the repo afterwards.`,
@@ -243,12 +245,49 @@ export function parsePass2Response(text: string, pass2Rules = RULES.filter(r => 
     seen.add(code);
 
     const status = verdict === 'PASS' ? 'pass' : verdict === 'FAIL' ? 'error' : 'warning';
-    const stepM = rest.match(/^(?:Step\s+)?(\d+):\s*(.*)/i);
+    if (status === 'pass') {
+      results.push({
+        rule: code,
+        status,
+        message: RULE_MAP[code].description,
+        step: null,
+        line: null,
+      });
+      continue;
+    }
+
+    if (code === 'Z1') {
+      results.push({
+        rule: code,
+        status,
+        message: rest.trim().replace(/^:\s*/, '') || RULE_MAP[code].description,
+        step: null,
+        line: null,
+      });
+      continue;
+    }
+
+    const trimmed = rest.trim();
+    const locationText = trimmed.startsWith(':') && trimmed.slice(1).includes(':')
+      ? trimmed.slice(1).trim()
+      : trimmed;
+    const finding = locationText.match(/^([^:]+?):\s*(\S[\s\S]*)$/);
+    if (!finding) {
+      results.push({
+        rule: code,
+        status: 'skip',
+        message: `Malformed LLM result: ${verdict} ${code} must name the exact step or section before ":"`,
+        step: null,
+        line: null,
+      });
+      continue;
+    }
+
     results.push({
       rule: code,
       status,
-      message: stepM ? stepM[2].trim() || RULE_MAP[code].description : rest.trim() || RULE_MAP[code].description,
-      step: stepM ? stepM[1] : null,
+      message: finding[2].trim(),
+      step: finding[1].trim(),
       line: null,
     });
   }

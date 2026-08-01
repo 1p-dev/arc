@@ -4,7 +4,7 @@ export const RULES: Rule[] = [
   // Structure
   { code: 'S1', severity: 'error', pass: 1, description: 'Flow header' },
   { code: 'S2', severity: 'error', pass: 1, description: 'Description' },
-  { code: 'S3', severity: 'error', pass: 1, description: 'Trigger section' },
+  { code: 'S3', severity: 'error', pass: 1, description: 'Trigger or Entry Point section' },
   { code: 'S4', severity: 'error', pass: 1, description: 'Steps section' },
   { code: 'S5', severity: 'error', pass: 1, description: 'On Flow Error section' },
   { code: 'S6', severity: 'error', pass: 1, description: 'Unique step names' },
@@ -55,7 +55,7 @@ export const RULES: Rule[] = [
   // Entry Point (direct-invocation contract)
   { code: 'EP1', severity: 'error',   pass: 1, description: 'Entry Point bullets parse into a valid JSON Schema' },
   { code: 'EP2', severity: 'error',   pass: 1, description: 'Entry Point argument names are valid identifiers' },
-  { code: 'EP3', severity: 'warning', pass: 1, description: 'Flow with both ## Trigger and ## Entry Point: artifact must handle both invocation reasons' },
+  { code: 'EP3', severity: 'warning', pass: 1, description: 'Trigger and Entry Point coexist safely' },
 
   // Triggers (v2 -- structured ## Trigger blocks)
   { code: 'T1', severity: 'warning', pass: 1, description: 'Structured trigger block parses' },
@@ -87,7 +87,7 @@ export const RULES: Rule[] = [
   // Style
   { code: 'Y1', severity: 'warning', pass: 1, description: 'Keywords UPPERCASE' },
   { code: 'Y2', severity: 'warning', pass: 2, description: 'Normal sentence case' },
-  { code: 'Y3', severity: 'warning', pass: 1, description: 'Steps under 15 lines' },
+  { code: 'Y3', severity: 'warning', pass: 1, description: 'Step length advisory (over 30 lines)' },
   { code: 'Y4', severity: 'error', pass: 1, description: 'No runtime implementation mechanics in source' },
   { code: 'Y5', severity: 'error', pass: 1, description: 'No code fences or JSON literals in source' },
   { code: 'Y6', severity: 'error', pass: 1, description: 'No technical placeholders or capability ids in source' },

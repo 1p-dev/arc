@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -13,7 +13,11 @@ import {
 } from "../../plugin/src/flowdownSemanticLintRegistry.js";
 import { inspectFlowdownOperatorPreflight } from "../../plugin/src/flowdownOperatorPreflight.js";
 import { createFlowdownLintTool } from "../../plugin/src/tools/flowdown-lint.js";
-import { resolvePass2SkillCandidates } from "../../flowdown/lib/pass2.js";
+import {
+  buildPass2SystemPrompt,
+  parsePass2Response,
+  resolvePass2SkillCandidates,
+} from "../../flowdown/lib/pass2.js";
 
 const SOURCE = `# Flow: semantic-lint-test
 
@@ -114,6 +118,74 @@ afterEach(() => {
 });
 
 describe("Flowdown semantic lint", () => {
+  it("keeps the Flowdown authoring skill frontmatter valid", () => {
+    const authoringSkill = readFileSync(
+      new URL("../../plugin/skills/flowdown/SKILL.md", import.meta.url),
+      "utf8",
+    );
+
+    expect(authoringSkill).toMatch(/^---\nname: flowdown\n/);
+  });
+
+  it("keeps canonical Flowdown headings out of the sentence-case warning", () => {
+    const { systemPrompt, misconfigured } = buildPass2SystemPrompt([]);
+
+    expect(misconfigured).toBe(false);
+    expect(systemPrompt).toContain("Never apply this rule to the fixed Flowdown headings");
+    expect(systemPrompt).toContain("`## What This Process Needs`");
+    expect(systemPrompt).toContain("`## On Flow Error`");
+  });
+
+  it("parses a named semantic finding without leaking its separator into the message", () => {
+    const results = parsePass2Response(
+      semanticResponse({ Y2: "WARN Y2 ## Description: prose uses title case." }),
+    );
+
+    expect(results).toContainEqual(expect.objectContaining({
+      rule: "Y2",
+      status: "warning",
+      step: "## Description",
+      message: "prose uses title case.",
+    }));
+  });
+
+  it("treats a semantic finding without a location as incomplete linter output", () => {
+    const results = parsePass2Response(
+      semanticResponse({ Y2: "WARN Y2: section headings use title case." }),
+    );
+
+    expect(results).toContainEqual(expect.objectContaining({
+      rule: "Y2",
+      status: "skip",
+      step: null,
+      message: expect.stringContaining("must name the exact step or section"),
+    }));
+  });
+
+  it("does not authorise compilation from a semantic finding without a location", async () => {
+    const runtime = preparedRuntime();
+    const tool = createFlowdownLintTool(
+      workspace,
+      "main",
+      "agent:main:test",
+      { agentId: "main", sessionKey: "agent:main:test" },
+      runtime.get,
+    );
+
+    const result = await tool.execute("lint", { path: flowPath });
+    const report = JSON.parse(result.content[0].text) as Record<string, any>;
+    const prepared = runtime.start.mock.calls[0]![0] as any;
+    const delivered = await prepared.prepareResult({
+      taskId: report.semanticLint.id,
+      text: semanticResponse({ Y2: "WARN Y2: section headings use title case." }),
+    });
+
+    expect(delivered).toMatchObject({
+      severity: "warn",
+      data: { semanticStatus: "incomplete" },
+    });
+  });
+
   it("finds the canonical lint skill beside a deployed CommonJS plugin bundle", () => {
     const extensionRoot = join(directory, "team-orchestration");
     const candidates = resolvePass2SkillCandidates(join(extensionRoot, "dist"));
@@ -168,7 +240,7 @@ describe("Flowdown semantic lint", () => {
 
     const delivered = await prepared.prepareResult({
       taskId: report.semanticLint.id,
-      text: "FAIL L13: Step 1: the branching rules contradict the stated cumulative behaviour.",
+      text: "FAIL L13 Step 1: the branching rules contradict the stated cumulative behaviour.",
     });
     expect(delivered).toMatchObject({
       severity: "error",
@@ -279,7 +351,7 @@ describe("Flowdown semantic lint", () => {
     const runtime = preparedRuntime(semanticResponse({
       L13: "FAIL L13 Return: the stated outcome contradicts the decision branch.",
       Q1: "WARN Q1 Return: define which result should be returned.",
-      D2: "WARN D2: description omits the failure outcome.",
+      D2: "WARN D2 ## Description: description omits the failure outcome.",
     }));
     const tool = createFlowdownLintTool(
       workspace,

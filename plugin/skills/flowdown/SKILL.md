@@ -1,4 +1,4 @@
-when ---
+---
 name: flowdown
 description: "Author, review, lint, and preview Flowdown FLOW.md business-process specifications after flow-router has selected the source workflow. Use for readable FLOW.md authoring/editing and source validation only."
 color: emerald

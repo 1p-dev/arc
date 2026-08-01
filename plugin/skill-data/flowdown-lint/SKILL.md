@@ -71,26 +71,9 @@ L13: The business rules must be internally consistent across the whole
       PASS L13
       FAIL L13 <step or section>: <the two conflicting rules and why both cannot hold>
 
-C4: Implicit external capability needs. Scan each step for actions that
-    require tools, skills, data, or external systems NOT declared in the
-    ## Requires section. For example, "check the CRM for an existing record"
-    implies a CRM tool, and "send an email" implies an email channel. Ordinary
-    model work on supplied content, including reading, classifying, extracting,
-    summarising, drafting, and creative composition, is intrinsic runtime
-    judgement and does not require a skill declaration. A skill is required
-    when the source calls it or depends on reusable or domain-specific guidance.
-    Report an omitted external declaration as WARN C4 whether ## Requires is
-    absent or partial. Do not repeat the same omission as C5.
+C4: Implicit external capability needs. Scan each step for actions that require tools, skills, data, or external systems NOT declared in the plain-English ## What This Process Needs section or the legacy technical ## Requires section. For example, "check the CRM for an existing record" implies a CRM tool, and "send an email" implies an email channel. Ordinary model work on supplied content, including reading, classifying, extracting, summarising, drafting, and creative composition, is intrinsic runtime judgement and does not require a skill declaration. A skill is required when the source calls it or depends on reusable or domain-specific guidance. Report an omitted external declaration as WARN C4 when both supported declaration forms omit it or describe it only partially. Do not require a technical capability id when the plain-English need is clear. Do not repeat the same omission as C5.
 
-C5: Executability. Evaluate each step with the declared ## Requires section
-    plus intrinsic model judgement. ## Requires lists external dependencies;
-    it is not an exhaustive list of the model's language and reasoning
-    abilities. Fail only when the declared resources are being used outside
-    their scope or the action remains impossible with the declared resources
-    and intrinsic judgement together. Do not fail ordinary classification,
-    extraction, summarisation, drafting, or creative composition, and do not
-    duplicate an omitted declaration already reported by C4. If ## Requires is
-    empty, skip this check.
+C5: Executability. Evaluate each step with the needs declared in ## What This Process Needs, any legacy technical ## Requires declarations, and intrinsic model judgement. These sections list external dependencies; neither is an exhaustive list of the model's language and reasoning abilities. Fail only when the declared resources are being used outside their scope or the action remains impossible with the declared resources and intrinsic judgement together. Do not fail ordinary classification, extraction, summarisation, drafting, or creative composition, and do not duplicate an omitted declaration already reported by C4. If both supported declaration sections are empty, skip this check.
 
 K2: Instructional content extractable to a skill. K1 (pass 1) catches
     obvious cases by bullet count and char volume. Your job is the
@@ -127,15 +110,14 @@ Q1: Ambiguous references. Scan each step for vague or under-specified
       with whom? when?)
     - It's a relative term without a baseline ("soon", "high priority")
     A reference is NOT ambiguous if:
-    - It's already declared in ## Inputs, ## Requires, or ## Assumptions
+    - It's already resolved in ## Inputs, ## Entry Point, ## What This Process Needs, ## Setup, ## Business Rules, ## Requires, or ## Assumptions
     - The answer is obvious from context (e.g. "the client" when
       `client` is an input)
     - It would be obvious to any competent operator in the business
     Report only genuine gaps. Over-flagging is worse than under-flagging.
     Format each: WARN Q1 <step>: <question that needs answering>
 
-Y2: Natural language uses normal sentence case (not a rule about
-    keywords - those are already checked).
+Y2: Author-written natural language and author-defined headings use normal sentence case (not a rule about keywords - those are already checked). Never apply this rule to the fixed Flowdown headings. Canonical headings must retain their documented spelling and capitalisation, including `## Description`, `## Trigger`, `## Entry Point`, `## What This Process Needs`, `## Setup`, `## Business Rules`, `## Healing`, `### Safe to fix`, `### Warn operator`, `### Notes`, `## Steps`, and `## On Flow Error`. Legacy documented headings such as `## Inputs`, `## Requires`, and `## Assumptions` are also exempt. Flag title case only in the author's own prose or custom headings, and name the exact location.
 
 C8: People are first-class contacts. Anyone the flow addresses (ASK
     OPERATOR, named-person send, notify the team, draft to customer)
@@ -209,14 +191,16 @@ D2: Description fidelity. The flow has a `## Description` section
 
     Report one line. Cite the specific gap if there is one:
       PASS D2
-      WARN D2: description does not mention the operator-confirmation step
-      WARN D2: description claims the flow sends a calendar invite, no step does
-      WARN D2: description uses implementation jargon ("payload", "subscription")
+      WARN D2 ## Description: does not mention the operator-confirmation step
+      WARN D2 ## Description: claims the flow sends a calendar invite, but no step does
+      WARN D2 ## Description: uses implementation jargon ("payload", "subscription")
 
 For each rule, respond with EXACTLY one line per rule in this format:
   PASS <code>
-  FAIL <code> <step if applicable>: <explanation>
-  WARN <code> <step if applicable>: <explanation>
+  FAIL <code> <exact step or section>: <explanation>
+  WARN <code> <exact step or section>: <explanation>
+
+Every FAIL or WARN line must include a non-empty location before the colon, for example `WARN Y2 ## Description: prose uses title case`. Do not write `WARN Y2: ...`; a finding without a usable location is incomplete linter output. Z1 is the sole exception because it diagnoses the linter itself rather than a location in the flow.
 
 You may produce multiple lines for C4, C5, C8, K2, and Q1 if there are
 multiple distinct findings. For the other rules, produce exactly one
