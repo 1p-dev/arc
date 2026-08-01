@@ -13,6 +13,7 @@ import {
   chatQueueStorageKey,
 } from "@/lib/chat-queue-storage";
 import { createVoiceMediaStore } from "@/lib/voice-media-store";
+import * as voiceMediaStoreModule from "@/lib/voice-media-store";
 
 const jsdomBlob = globalThis.Blob;
 const originalMediaDevices = navigator.mediaDevices;
@@ -205,6 +206,59 @@ describe("useAudioRecorder durable media", () => {
       phase: "recording",
       durability: "saved",
     });
+    await act(async () => {
+      await result.current[1].cancel();
+    });
+  });
+
+  it("keeps periodic background saves out of the visible checkpoint state", async () => {
+    const durableIdentity = identity("periodic-save");
+    installMediaHarness();
+    const createStore = voiceMediaStoreModule.createVoiceMediaStore;
+    let releaseAppend!: () => void;
+    let reportAppendStarted!: () => void;
+    const appendGate = new Promise<void>((resolve) => { releaseAppend = resolve; });
+    const appendStarted = new Promise<void>((resolve) => { reportAppendStarted = resolve; });
+    const createStoreSpy = vi.spyOn(voiceMediaStoreModule, "createVoiceMediaStore")
+      .mockImplementation((options) => {
+        const store = createStore(options);
+        const appendChunk = store.appendChunk.bind(store);
+        return {
+          ...store,
+          appendChunk: async (...args) => {
+            reportAppendStarted();
+            await appendGate;
+            return await appendChunk(...args);
+          },
+        };
+      });
+    const { result } = renderHook(() => useAudioRecorder(durableIdentity));
+    createStoreSpy.mockRestore();
+    await waitForRecoveryCheck(result);
+    await act(async () => {
+      await result.current[1].start();
+    });
+
+    act(() => {
+      FakeMediaRecorder.latest?.emitData("periodic");
+    });
+
+    await appendStarted;
+    const stateWhileWriting = result.current[0];
+    await act(async () => {
+      releaseAppend();
+    });
+    const jobId = result.current[0].jobId!;
+    const inspector = createVoiceMediaStore();
+    await waitFor(async () => {
+      expect(await inspector.getJob(jobId)).toMatchObject({ chunkCount: 1 });
+    });
+    inspector.close();
+    expect(stateWhileWriting).toMatchObject({
+      phase: "recording",
+      durability: "saved",
+    });
+    expect(result.current[0].durability).toBe("saved");
     await act(async () => {
       await result.current[1].cancel();
     });

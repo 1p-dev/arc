@@ -303,21 +303,15 @@ export function useAudioRecorder(
     const jobId = durableJobIdRef.current;
     if (!jobId || streamingRef.current || blob.size <= 0) return;
     const sequence = durableSequenceRef.current++;
-    if (mountedRef.current) {
-      setDurability("saving");
-      setDurabilityError(undefined);
-    }
     const store = durableStoreRef.current!;
     const write = durableWriteChainRef.current.then(async () => {
       if (durableWriteErrorRef.current) throw durableWriteErrorRef.current;
       await store.appendChunk(jobId, { sequence, blob });
     });
+    // Periodic chunks are persisted in the background. Only explicit
+    // Pause and Stop checkpoints change the visible durability state.
     durableWriteChainRef.current = write.then(
-      () => {
-        if (mountedRef.current && durableJobIdRef.current === jobId) {
-          setDurability("saved");
-        }
-      },
+      () => undefined,
       (error) => {
         reportDurabilityError(error);
       },
