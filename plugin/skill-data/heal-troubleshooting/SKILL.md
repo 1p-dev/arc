@@ -1,7 +1,7 @@
 ---
 name: heal-troubleshooting
 parent: heal
-description: General first response when something in Easy looks broken: classify UI, login, connection, chat, provider, orchestration and gateway symptoms; try safe user-side checks; use known repair tools; and gate dangerous config changes.
+description: General first response when something in Easy looks broken: classify UI, login, connection, external-service access, chat, provider, orchestration and gateway symptoms; try safe user-side checks; use known repair tools; and gate dangerous config changes.
 metadata:
   openclaw:
     emoji: "\U0001F527"
@@ -55,6 +55,12 @@ Only **then** investigate the platform. Do not skip ahead to config.
 2. **Has the gateway been restarted recently?** A restart drops open sessions; the UI should reconnect automatically but sometimes needs a page reload. A restart that interrupted a reply mid-response also leaves an in-line "gateway restarted" notice in that chat on its next turn -- to confirm or inspect abandoned runs, load the `active-runs` skill and use `oc_active_runs`.
 3. **Check the service registry** (`~/.openclaw/services.json`) and ask the operator whether anything else on the box was changed.
 4. **Network / VPN / firewall** on the operator's side -- a surprising amount of "it broke" is local network.
+
+### External services blocking cloud-hosting IP addresses
+
+When the evidence shows that an external service is rejecting Easy by IP address or network type, explain it simply: Easy runs on cloud-hosting infrastructure, and many external services block or challenge cloud-provider and data-centre IP addresses to limit automated traffic and abuse. This can block Easy even when the same account works from the operator's own browser or home connection. It is normally the external service's access policy rather than an Easy platform fault.
+
+Do not infer IP blocking from a generic `403`, timeout or failed request. Use the exact error, response or a clear comparison with the operator's own connection. If the evidence is incomplete, say cloud-IP blocking is one possible explanation, not the diagnosis. Do not suggest rotating IP addresses, proxies, VPNs or any other way to evade the restriction. Guide the operator through one service-approved next step at a time, such as checking the service's access policy, asking it to allow cloud-hosted access, using its official API or integration, or completing a required human step in their own browser.
 
 ## 3a. The AI / a model / a provider is failing
 
