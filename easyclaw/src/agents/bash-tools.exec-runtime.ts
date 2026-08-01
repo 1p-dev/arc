@@ -176,7 +176,12 @@ export const execSchema = Type.Object({
       description: "Milliseconds to wait before backgrounding (default 10000)",
     }),
   ),
-  background: Type.Optional(Type.Boolean({ description: "Run in background immediately" })),
+  background: Type.Optional(
+    Type.Boolean({
+      description:
+        "Run in Easy's managed background immediately. Prefer this to shell & or nohup; omit timeout for work that should run until completion, then poll it with process.",
+    }),
+  ),
   memoryClass: Type.Optional(
     Type.Union([Type.Literal("standard"), Type.Literal("lightweight")], {
       description:
