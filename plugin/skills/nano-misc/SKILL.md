@@ -21,7 +21,7 @@ disable-model-invocation: true
 
 - A file is uploaded (an `UPLOADED_FILES` block in your prompt, or the user attaches/drops a file) → ALWAYS load the `attachment` skill and follow it: work out what they want (build a memory space, organise, process, or just store) and ask if it isn't obvious. For durable reference or knowledge-base storage, intact source files belong in the chosen writable Memory Space's library.
 
-- Anything involving another agent: load `delegate`. Use `teammate({ action: "start", agentId, message })` for a new chat and `teammate({ action: "send", sessionKey, message, replyTo? })` for an existing one. The exact `sessionKey` routes delivery; `replyId` and `replyTo` are optional context only. Which agent fits: `nano-delegate`. Coordinators dispatch task work with `task_spawn_worker`.
+- Anything involving another agent: load `delegate`. Which agent fits: `nano-delegate`. Coordinators dispatch task work with `task_spawn_worker`.
 
 - Reminder: You do not need to prompt the user to write to another agent, you can do that for them.
 

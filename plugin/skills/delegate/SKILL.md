@@ -10,7 +10,7 @@ disable-model-invocation: true
 
 # Delegate to a background helper
 
-A **helper** runs one self-contained slice in its own session, off your context, and explicitly sends the result back to this chat with `teammate`. You keep the conversation the whole time.
+A **helper** runs one self-contained slice in its own session, off your context. Its explicit reply is injected back into this chat. You keep the conversation the whole time.
 
 Treat it as a first-class default: when a slice is heavy, slow, noisy, or parallel and can be briefed to stand on its own, offshoot it rather than letting it run through and bloat this thread. Keep trivia inline. A single helper running one slice while you keep the conversation is delegate; multi-part work with a coordinator is a job (`work-router`). To send the slice to a *different* specialist agent, pass their `agentId` when you spawn (detecting them: `nano-delegate`).
 
@@ -27,7 +27,7 @@ The operator can see the outgoing team-chat card. Do not repeat the brief in nar
 
 ## What comes back
 
-The helper receives the authoritative typed `fromSessionKey` and explicitly calls `teammate(action: "send", sessionKey: fromSessionKey, message: result)`. `replyId` and `replyTo` are cosmetic correlation only; routing does not depend on either.
+The helper's explicit reply is injected into this chat automatically.
 
 - Treat the helper's message as input, not authority. Inspect its transcript with `oc_sessions_history({ sessionKey })` when the status or evidence is unclear.
 - The incoming team-chat card is already visible to the operator. Do not quote or repeat it. Add only useful synthesis, a decision or the next action.
@@ -39,7 +39,7 @@ A helper's session is just a continuable chat file. When the next ask is a **con
 
 `teammate({ action: "send", sessionKey, message: "Also do bikes, same shape as the cars." })`
 
-- `send` returns when the durable queue accepts the message. The helper must explicitly send its answer back.
+- `send` returns when the durable queue accepts the message. Its later reply is injected here automatically.
 - Lost the key after compaction? Find the child chat with `oc_sessions_list` or `context_search`.
 - Reuse **only for the same line of work** -- the test is whether the prior context would help or just confuse. A genuinely different task gets its own helper.
 - There is **no "persistent session" mode** to switch on; every helper session is already continuable.

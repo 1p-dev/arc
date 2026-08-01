@@ -163,7 +163,7 @@ describe("mid-turn steering", () => {
     expect(context.content).toContain(
       'teammate(action="send", sessionKey="agent:researcher:main", message="<reply>")',
     );
-    expect(context.content).toContain("check that you made this teammate tool call");
+    expect(context.content).toContain("check that the teammate call returned status");
     expect(readDisplayedMidTurnText(context)).toBeNull();
 
     const message = steerCustom.mock.calls[1]?.[0];

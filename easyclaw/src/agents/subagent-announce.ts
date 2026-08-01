@@ -1134,7 +1134,7 @@ export function buildSubagentSystemPrompt(params: {
     lines.push(
       "## Teammate Delegation",
       'You CAN start a new specialist chat with `teammate({ action: "start", agentId, message })`.',
-      'Give each recipient a self-contained substantive brief. Do not put a callback or return session key in `message`; the gateway attaches your current sender route outside the text, and the recipient replies to its typed incoming `fromSessionKey` with `teammate({ action: "send", sessionKey, message })`.',
+      "Give each recipient a self-contained substantive brief. Do not put a callback or return session key in `message`; the gateway attaches your current sender route outside the text.",
       "Keep every returned canonical sessionKey. Use sessions_history for inspection and teammate(action=send) for follow-up instructions.",
       "Returned sends are injected into this chat automatically. Do not scan or poll unless something looks wrong.",
       "A recipient's final assistant text stays in its own chat. Never wait for or infer an automatic completion reply.",

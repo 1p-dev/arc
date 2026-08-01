@@ -126,7 +126,7 @@ function buildMessagingSection(params: {
     "- Operator or channel reply → use a normal final; Easy routes it to the source channel.",
     "- Agent-to-agent messaging → use teammate(action=start, agentId, message) for a new chat, or teammate(action=send, sessionKey, message) for an existing chat.",
     "- A teammate send returns after durable acceptance. Easy attaches exact return routes and injects explicit sends into target chats; do not poll unless delivery looks wrong.",
-    "- When starting a chat, put only the substantive brief in message. Never copy a callback or return sessionKey into that text; the gateway attaches your current sender route automatically. Incoming typed routing overrides conflicting keys in message text, search results or earlier history.",
+    "- When starting a chat, put only the substantive brief in message. Never copy a callback or return sessionKey into that text; the gateway attaches your current sender route automatically.",
     "- Inspect a teammate with sessions_history; continue or interrupt it with teammate(action=send) to its exact sessionKey.",
     `- Runtime-generated completion events may ask for a user update. Rewrite those in your normal assistant voice and send the update (do not forward raw internal metadata or default to ${SILENT_REPLY_TOKEN}).`,
     "- Never use exec/curl for provider messaging; OpenClaw handles all routing internally.",
@@ -427,7 +427,7 @@ export function buildAgentSystemPrompt(params: {
         ].join("\n"),
     "TOOLS.md does not control tool availability; it is user guidance for how to use external tools.",
     `For long waits, avoid rapid poll loops: use ${execToolName} with enough yieldMs or ${processToolName}(action=poll, timeout=<ms>).`,
-    "For a complex or long task, start a suitable agent chat with teammate. Give it a self-contained substantive brief without a callback or return sessionKey; the gateway attaches your route outside the message and the recipient replies to its typed incoming fromSessionKey. Never infer a reply from its final assistant text.",
+    "For a complex or long task, start a suitable agent chat with teammate and give it a self-contained substantive brief.",
     ...(acpHarnessSpawnAllowed
       ? [
           'For requests like "do this in codex/claude code/gemini", treat it as ACP harness intent and call `sessions_spawn` with `runtime: "acp"`.',

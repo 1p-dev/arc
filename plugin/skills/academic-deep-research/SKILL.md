@@ -389,7 +389,7 @@ Smith, R. (2020). Protein requirements for muscle preservation during
 
 For independent themes, use `teammate(action:"start")` to start separate researcher chats. This is appropriate when themes do not depend on each other's findings.
 
-Easy attaches the authoritative sender route to each start as typed metadata outside `message`. Never include a callback or return session key in the brief. The researcher replies with `teammate(action:"send")` to the incoming typed `fromSessionKey`; it may copy the incoming `replyId` into cosmetic `replyTo`.
+Give each researcher a self-contained brief. Their explicit replies are injected here automatically.
 
 ### When to Use Parallel Research
 - Themes investigate distinct aspects (e.g., "market landscape" vs "technical capabilities")
@@ -425,7 +425,7 @@ Theme B (Security):
   )
 ```
 
-Each start returns a canonical `sessionKey` and cosmetic `replyId`. Keep both for inspection and optional correlation. Delivery and replies route only by session key.
+Each start returns a canonical `sessionKey` and cosmetic `replyId`. Keep the session key for inspection or follow-up.
 
 **Step 2: Synthesize Results**
 

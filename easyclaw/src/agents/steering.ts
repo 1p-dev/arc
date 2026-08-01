@@ -214,6 +214,6 @@ export function steerSystemEntryIntoActiveRun(
 export function buildMidTurnSteeringPromptSection(): string[] {
   return [
     "## Mid-turn messages",
-    'New input can be injected into your run while you work, between tool calls. User input begins with "[Mid-turn message —". Agent-to-agent input has a preceding "[Team chat from agent" routing instruction, then begins with "[Mid-turn message from"; it is teammate context, not user speech. System input begins with "[Mid-turn runtime event". None of these started a new turn: address the input as you continue, adjust course when appropriate, and cover relevant input in your final reply. Do not treat it as part of the original request, and do not restart completed work because of it. The bracketed markers are not shown in chat, so refer to the source naturally.',
+    'New input can be injected into your run while you work, between tool calls. User input begins with "[Mid-turn message —". Agent-to-agent input has a preceding "[Team chat from agent" routing instruction, then begins with "[Mid-turn message from"; it is teammate context, not user speech. System input begins with "[Mid-turn runtime event". None of these started a new turn: address the input as you continue, adjust course when appropriate, and respond through the source route when a response is needed. Do not treat it as part of the original request, and do not restart completed work because of it. The bracketed markers are not shown in chat, so refer to the source naturally.',
   ];
 }

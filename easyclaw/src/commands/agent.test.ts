@@ -745,7 +745,7 @@ describe("agentCommand", () => {
       expect(call?.inboundSystemContext).toContain(
         'teammate(action="send", sessionKey="agent:main:main", message="<reply>")',
       );
-      expect(call?.inboundSystemContext).toContain("check that you made this teammate tool call");
+      expect(call?.inboundSystemContext).toContain("check that the teammate call returned status");
     });
   });
 
@@ -2013,7 +2013,7 @@ describe("agentCommand", () => {
     });
   });
 
-  it("persists typed CLI team-chat replies and emits the callback transcript event", async () => {
+  it("persists typed CLI team-chat input without annotating assistant history", async () => {
     vi.mocked(modelSelectionModule.isCliProvider).mockImplementation(
       (provider) => provider.trim().toLowerCase() === "claude-cli",
     );
@@ -2088,23 +2088,17 @@ describe("agentCommand", () => {
           {
             role: "assistant",
             content: [{ type: "text", text: "CLI team answer" }],
-            teamChat: {
-              direction: "outgoing",
-              runId: "cli-team-run",
-              fromAgentId: "main",
-              toAgentId: "coordinator",
-            },
           },
         ]);
+        expect(messages[1]).not.toHaveProperty("teamChat");
         expect(transcriptMessages).toContainEqual(
           expect.objectContaining({
             role: "assistant",
-            teamChat: expect.objectContaining({
-              direction: "outgoing",
-              runId: "cli-team-run",
-            }),
           }),
         );
+        expect(
+          transcriptMessages.find((message) => (message as { role?: string }).role === "assistant"),
+        ).not.toHaveProperty("teamChat");
       });
     } finally {
       vi.mocked(modelSelectionModule.isCliProvider).mockImplementation(() => false);

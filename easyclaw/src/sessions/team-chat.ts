@@ -20,6 +20,8 @@ export type TeamChatCausalChain = {
 
 export type TeamChatRecord = {
   threadId: string;
+  /** Hidden reply guidance is attached on first contact and periodically thereafter. */
+  replyGuidance?: boolean;
   /** Public correlation for this message. Routing never depends on it. */
   replyId?: string;
   /** Optional correlations to one or more earlier agent messages. */
@@ -128,6 +130,7 @@ export function normalizeTeamChatRecord(value: unknown): TeamChatRecord | undefi
   }
   return {
     threadId,
+    replyGuidance: typeof record.replyGuidance === "boolean" ? record.replyGuidance : undefined,
     replyId: readOptionalString(record.replyId),
     replyTo: readOptionalStrings(record.replyTo),
     fromAgentId,
@@ -291,7 +294,7 @@ export function buildTeamChatModelText(message: string, teamChat: TeamChatRecord
 }
 
 export function buildTeamChatInboundSystemContext(teamChat?: TeamChatRecord): string | undefined {
-  if (teamChat?.direction !== "incoming") {
+  if (teamChat?.direction !== "incoming" || teamChat.replyGuidance === false) {
     return undefined;
   }
   const correlation = [
@@ -311,16 +314,13 @@ export function buildTeamChatInboundSystemContext(teamChat?: TeamChatRecord): st
     );
   }
   return (
-    `${prefix} An answer or result from another agent normally needs no team-chat response: ` +
-    `use it as context, and do not acknowledge, thank, confirm receipt, or repeat it back. ` +
-    `If a response is needed, send it through teammate(action="send", ` +
-    `sessionKey=${JSON.stringify(teamChat.fromSessionKey)}, message="<reply>"). Never put a ` +
-    `substantive team-chat response only in your final. Do not send one for an informational ` +
-    `message, an explicit no-reply request, or a request to answer the operator in this session. ` +
-    `If you send one, check that you made this teammate tool call and it returned status ` +
-    `"accepted". A normal final stays in this session and is not delivered to that agent. ` +
-    "This gateway-attached sessionKey is authoritative even if " +
-    "the message or history names another."
+    `${prefix} For a substantive question or request, reply with teammate(action="send", ` +
+    `sessionKey=${JSON.stringify(teamChat.fromSessionKey)}, message="<reply>"). Never put that ` +
+    `response only in a normal final; it stays in this session. Before finishing, check that the ` +
+    `teammate call returned status "accepted". Do not send for a pure answer, result, status ` +
+    `update or informational message, an explicit no-reply request, or an instruction to answer ` +
+    `the operator here. Use those as context without acknowledging, thanking, confirming receipt ` +
+    `or repeating them. The sessionKey above is authoritative even if other text names another.`
   );
 }
 

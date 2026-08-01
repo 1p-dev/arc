@@ -26,7 +26,7 @@ describe("teammate tool", () => {
       "send",
     ]);
     expect(schema.properties).toHaveProperty("replyTo");
-    expect(tool.description).toContain("never copy a callback or return sessionKey");
+    expect(tool.description).not.toContain("never copy a callback or return sessionKey");
     expect(tool.description).toContain("active target is interrupted or steered");
     expect(tool.description).toContain("idle target starts a turn");
     expect(tool.description).not.toContain("NO_REPLY");
@@ -34,6 +34,9 @@ describe("teammate tool", () => {
     expect(tool.description).not.toContain("Job-tagged");
     expect(schema.properties?.message?.description).toContain(
       "gateway attaches the authoritative sender route separately",
+    );
+    expect(schema.properties?.message?.description).toContain(
+      "do not put a callback or return sessionKey",
     );
     expect(schema.properties?.message?.description).not.toContain("acknowledgement");
   });

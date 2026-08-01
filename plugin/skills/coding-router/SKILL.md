@@ -59,7 +59,7 @@ Inline or harnessed, load the working method: `claudeish` (plan → search Fold 
 
 ## Step 3 — Send coding work to a coding agent
 
-For inline Tier 1, or "stay inline" Tier 2, start a chat with the `coder` agent through the canonical teammate transport. Give it a self-contained brief. The gateway attaches the authoritative sender route as typed metadata outside the message text, so never copy a return or callback session key into the brief:
+For inline Tier 1, or "stay inline" Tier 2, start a chat with the `coder` agent through the canonical teammate transport. Give it a self-contained brief:
 
 ```
 teammate({
@@ -69,7 +69,7 @@ teammate({
 })
 ```
 
-`teammate` returns immediately with the new canonical `sessionKey` and a cosmetic `replyId`. The recipient sends its result to the incoming typed `fromSessionKey`; `replyId` and `replyTo` are cosmetic correlation only. Delivery uses the durable input queue: an idle recipient starts a turn, and later sends to an active recipient steer that turn. The reply is never inferred from the worker's final assistant text.
+`teammate` returns after durable acceptance with the new canonical `sessionKey`. The explicit reply is injected here automatically.
 
 For a persisted job task, use the coordinator's atomic `task_spawn_worker` path instead. It owns task claim, worker creation and lifecycle delivery; do not replace it with a generic teammate chat.
 

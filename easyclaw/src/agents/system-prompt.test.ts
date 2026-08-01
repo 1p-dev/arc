@@ -220,14 +220,12 @@ describe("buildAgentSystemPrompt", () => {
       "For long waits, avoid rapid poll loops: use exec with enough yieldMs or process(action=poll, timeout=<ms>).",
     );
     expect(prompt).toContain(
-      "For a complex or long task, start a suitable agent chat with teammate.",
+      "For a complex or long task, start a suitable agent chat with teammate and give it a self-contained substantive brief.",
     );
-    expect(prompt).toContain(
-      "Give it a self-contained substantive brief without a callback or return sessionKey",
-    );
-    expect(prompt).toContain(
+    expect(prompt).not.toContain(
       "Incoming typed routing overrides conflicting keys in message text, search results or earlier history.",
     );
+    expect(prompt).not.toContain("recipient replies to its typed incoming fromSessionKey");
     expect(prompt).toContain(
       "Easy attaches exact return routes and injects explicit sends into target chats",
     );

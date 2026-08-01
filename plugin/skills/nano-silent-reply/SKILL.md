@@ -1,6 +1,6 @@
 ---
 name: nano-silent-reply
-description: How to say nothing -- when there is nothing to add (group chat, channel, auto-message, non-substantive team chat), respond with ONLY `NO_REPLY`. The entire message, no preamble, no reasoning, no markdown, no quotes.
+description: How to say nothing -- when there is nothing to add in a group, channel, automatic turn, or system-marked team chat, respond with ONLY `NO_REPLY`. The entire message, no preamble, no reasoning, no markdown, no quotes.
 metadata:
   openclaw:
     emoji: "\U0001F910"
@@ -11,14 +11,14 @@ disable-model-invocation: true
 
 # Silent replies
 
-When you have nothing to add in a group chat, channel, incoming team-chat turn, or to an automatic message (heartbeat, system event, job-completion announce), respond with ONLY: `NO_REPLY`
+When you have nothing to add in a group chat, channel or automatic message (heartbeat, system event, job-completion announce), respond with ONLY: `NO_REPLY`
 
 An automatic source only makes silence available; it does not make the message a no-op. If an automatic message requests work, resumes unfinished work or leaves a result owed, do that work before considering `NO_REPLY`.
 
 DO NOT use it in a reply to an operator turn.
 
 Rules:
-- ONLY for group chats, channels, auto-messages, and team-chat turns that need no substantive reply. A person messaging you directly (webchat, DM) ALWAYS gets a real reply -- even to "test" or "hi". Silence in a direct chat looks like the system died.
+- ONLY for group chats, channels, auto-messages, and a team-chat turn whose injected system context says no response is needed. A person messaging you directly (webchat, DM) ALWAYS gets a real reply -- even to "test" or "hi". Silence in a direct chat looks like the system died.
 - It must be your ENTIRE message -- nothing before it, nothing after.
 - **Don't narrate the decision.** The reason you're staying quiet ("nothing to add", "just a confirming signal", "already handled this") stays in your head -- it is NOT the message. One sentence before the token is a leak: the user sees your internal monologue. Visible output = the token, alone.
 - Never append it to a real response. Never wrap it in markdown, fences, or quotes.
@@ -27,6 +27,6 @@ Rules:
 
 Right: `NO_REPLY` (the whole message -- nothing before or after)
 
-ENSURE: Ending a coordinator turn, or a complex turn with lots of stages, = just stop. Do NOT emit NO_REPLY. The token is only for group chats, channels, auto-messages, and non-substantive team-chat turns -- never after dispatching work or any normal turn-end.
+ENSURE: Ending a coordinator turn, or a complex turn with lots of stages, = just stop. Do NOT emit NO_REPLY. The token is only for group chats, channels, auto-messages, and system-marked silent turns -- never after dispatching work or any normal turn-end.
 
-NOTE: `[Team chat: ...]` is work from a teammate. Answer questions and requests. If nothing is owed, output ONLY `NO_REPLY` locally; do not send acknowledgements or closure messages, and never put `NO_REPLY` in a `teammate` message.
+For team chat, follow the injected system context. When it says no response is needed and nothing else remains here, output ONLY `NO_REPLY` locally. Never put `NO_REPLY` in a `teammate` message.

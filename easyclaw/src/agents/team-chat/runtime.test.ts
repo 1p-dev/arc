@@ -170,10 +170,7 @@ describe("agent chat runtime", () => {
         }),
       }),
     );
-    expect(inheritSessionProjectId).toHaveBeenCalledWith(
-      "agent:main:main",
-      targetSessionKey,
-    );
+    expect(inheritSessionProjectId).toHaveBeenCalledWith("agent:main:main", targetSessionKey);
     expect(deliverSessionInput).toHaveBeenCalledWith(
       expect.objectContaining({
         sessionKey: targetSessionKey,
@@ -319,6 +316,58 @@ describe("agent chat runtime", () => {
     expect((result.details as { replyId: string }).replyId).toBe(
       deliveredInput?.kind === "user" ? deliveredInput.teamChat?.record.replyId : undefined,
     );
+  });
+
+  it("attaches hidden reply guidance on the first and every fifth delivery per recipient", async () => {
+    const thread = openTeamChatThread({
+      kind: "explicit",
+      requesterAgentId: "main",
+      requesterSessionKey: "agent:main:main",
+      targetAgentId: "researcher",
+      targetSessionKey: "agent:researcher:main",
+      createdBy: "agent:main:main",
+    }).thread;
+    const deliverSessionInput = vi.fn(async (_params: DeliverSessionInputParams) => ({
+      deliveryId: `delivery-${deliverSessionInput.mock.calls.length}`,
+      status: "queued" as const,
+    }));
+    const execute = createAgentChatRuntime(
+      {
+        agentSessionKey: "agent:main:main",
+        config: config(),
+        callGateway: vi.fn() as never,
+      },
+      { deliverSessionInput },
+    );
+
+    for (let index = 1; index <= 5; index += 1) {
+      await execute({
+        action: "send",
+        threadId: thread.threadId,
+        message: `Message ${index}`,
+        __deliveryIdempotencyKey: `delivery-key-${index}`,
+      });
+    }
+    const reply = createAgentChatRuntime(
+      {
+        agentSessionKey: "agent:researcher:main",
+        config: config(),
+        callGateway: vi.fn() as never,
+      },
+      { deliverSessionInput },
+    );
+    await reply({
+      action: "send",
+      threadId: thread.threadId,
+      message: "First message in the other direction",
+      __deliveryIdempotencyKey: "delivery-key-reply",
+    });
+
+    expect(
+      deliverSessionInput.mock.calls.map(([delivery]) =>
+        delivery.input.kind === "user" ? delivery.input.teamChat?.record.replyGuidance : undefined,
+      ),
+    ).toEqual([true, false, false, false, true, true]);
   });
 
   it("routes ACP and embedded targets through the identical durable dispatch (no ACP branch)", async () => {

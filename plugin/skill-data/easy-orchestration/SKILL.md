@@ -17,7 +17,7 @@ When work is too big for a single turn — spans multiple agents, takes minutes 
 - **Run** — an execution phase inside a job. Runs can depend on each other so you get sequential phases with parallel tasks inside.
 - **Task** — a unit of work inside a run, assigned to a specific agent.
 - **Activity** — the audit trail. Every state change leaves a row.
-- **Message**: typed agent chat. Use `teammate(action: "start")` for a new chat and `teammate(action: "send")` with the exact existing `sessionKey` for follow-up. The gateway attaches the authoritative sender route as a typed `fromSessionKey` outside the message text. Keep return or callback session keys out of the brief; the recipient replies to that incoming route. `replyId` and `replyTo` are cosmetic correlation only. The central queue steers an active recipient or starts a turn when idle. Send separately to each recipient for a broadcast.
+- **Message**: typed agent chat. Use `teammate(action: "start")` for a new chat and `teammate(action: "send")` with the exact existing `sessionKey` for follow-up. The central queue steers an active recipient or starts a turn when idle. Send separately to each recipient for a broadcast.
 
 Status flows: `planned → active → done` (or `failed` / `cancelled`). Tasks also have `planning` and `approved` states so plans can be reviewed before execution.
 
@@ -97,7 +97,7 @@ Here, **trusted caller** means main, coordinator or an ordinary worker. Support,
 | `task_complete` / `task_fail` | Worker | Marks the task done or failed with a reason |
 | `task_log` | Worker / coordinator | Appends a note to the task's activity trail |
 | `task_attach` | Worker | Attaches an artifact (file, URL) to a task |
-| `teammate` | Any active agent | Starts a new agent chat or sends to an exact existing session. Replies are explicit sends back to the gateway-attached typed `fromSessionKey`. |
+| `teammate` | Any active agent | Starts a new agent chat or sends to an exact existing session. |
 | `worker_list` / `worker_status` | Main / coordinator | Reads the restart-safe spawned-worker ledger (operator-driven debug + coord-driven oversight) |
 | `worker_cancel` | Main / coordinator | Requests one worker to stop without deleting its session |
 | `session_digest` | Any active agent | Reads a session transcript as clean markdown |
