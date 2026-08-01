@@ -354,7 +354,7 @@ export function createSaveMemoryTool(
     label: "Save Memory",
     description:
       "Save a learning. Call this directly when a save trigger fires; no memory search or memory skill load is required first. Two destinations:\n" +
-      "- `{ skill, lesson }`: appends one line to that skill's NOTES.md. Project-owned skills always use their project bundle; other skills default to shared notes and may use agent scope. The response includes the file's current text so you can spot stale or duplicated entries.\n" +
+      "- `{ skill, lesson }`: appends one future-facing correction or addition to that skill's NOTES.md. Project-owned skills always use their project bundle; other skills default to shared notes and may use agent scope. The response includes the file's current text so you can spot stale or duplicated entries.\n" +
       "- `{ skill, notes }`: bulk edit — replaces that skill's NOTES.md for the resolved scope with exactly this text. Send the entries to keep (edited as needed); anything omitted is deleted, and an empty string clears the file.\n" +
       "- `{ target_slug }`: returns that memory system's READ.md + WRITE.md + guarded Workspace target. Create ordinary durable notes only in its inbox and retain intact source/reference files only in its library.\n" +
       "- `{}`: list writable memory systems. If only one exists, its full guide is returned; reuse it.\n\n" +
@@ -370,17 +370,17 @@ export function createSaveMemoryTool(
         skill: {
           type: "string",
           description:
-            "Optional. Exact name of the skill this lesson belongs to (e.g. 'flowdown-compiler-node'). When set with `lesson`, the lesson is appended to that skill's NOTES.md immediately. Mutually exclusive with `target_slug`.",
+            "Optional. Exact name of the skill this future-facing guidance belongs to (e.g. 'flowdown-compiler-node'). When set with `lesson`, the guidance is appended to that skill's NOTES.md immediately. Mutually exclusive with `target_slug`.",
         },
         lesson: {
           type: "string",
           description:
-            "One clear sentence describing what to remember. Required for the skill-notes route (`skill` + `lesson`). Max 1200 chars. Ignored for memory-system routes (those use the LLM-written file body, not this param).",
+            "One clear, future-facing correction or addition that could belong in the skill body. Distil incidents into reusable guidance. Usage history stays in the task or session record; independently durable user or project facts use a Memory Space. Required for the skill-notes route (`skill` + `lesson`). Max 1200 chars. Ignored for memory-system routes (those use the LLM-written file body, not this param).",
         },
         kind: {
           type: "string",
           description:
-            "Optional short tag rendered in brackets before the entry, e.g. [mistake], [preference], [decision], [fact], [workflow], [tool behaviour]. Only used for the skill-notes route.",
+            "Optional short tag rendered in brackets before the entry, e.g. [mistake], [constraint], [edge case], [workflow], [tool behaviour]. Only used for the skill-notes route.",
         },
         notes: {
           type: "string",

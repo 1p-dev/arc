@@ -56,7 +56,7 @@ function prune(records: FailureRecord[]): FailureRecord[] {
 export const TOOL_FAILURE_INLINE_HINT =
   "⚠ **The tool call below failed.**\n" +
   "\n" +
-  "Save the lesson before your next user-facing message. If the owning skill is already loaded, follow its `Saving changes:` line. Otherwise call `save_memory({ skill, lesson })`; use `save_memory({})` for other durable knowledge. Do not search or load a memory skill first. The error output follows this notice.\n" +
+  "Distil the failure into a reusable correction or workaround before your next user-facing message; leave the run history in the session. If the owning skill is already loaded, follow its `Saving changes:` line. Otherwise call `save_memory({ skill, lesson })`; use `save_memory({})` for other durable knowledge. Do not search or load a memory skill first. The error output follows this notice.\n" +
   "\n---\n";
 
 /**
@@ -69,7 +69,7 @@ export const TOOL_FAILURE_INLINE_HINT =
 export const TOOL_SUCCESS_AFTER_FAILURE_HINT =
   "⚠ **This tool call succeeded AFTER a previous failure in this session.** You just figured out the workaround — that IS the learning.\n" +
   "\n" +
-  "Before you respond to the user, save the lesson. If the owning skill is already loaded, follow its `Saving changes:` line. Otherwise call `save_memory({ skill, lesson })`; use `save_memory({})` for other durable knowledge. Do not search or load a memory skill first.\n" +
+  "Before you respond to the user, save the reusable correction or workaround; leave the run history in the session. If the owning skill is already loaded, follow its `Saving changes:` line. Otherwise call `save_memory({ skill, lesson })`; use `save_memory({})` for other durable knowledge. Do not search or load a memory skill first.\n" +
   "\n---\n";
 
 /**
@@ -487,7 +487,7 @@ export function buildFailuresWarning(sessionKey: string): string {
   return [
     "## ⚠ MANDATORY: save the fix before your next user-facing message",
     "",
-    "Tool call(s) failed in the last few minutes and the lesson may not have been saved. Before you send another message to the user, persist the fix. Do not search or load a memory skill first.",
+    "Tool call(s) failed in the last few minutes and the lesson may not have been saved. Before you send another message to the user, persist the reusable correction or workaround. The failure list below is evidence; its run history stays in the session. Do not search or load a memory skill first.",
     "",
     "Failed:",
     ...lines,

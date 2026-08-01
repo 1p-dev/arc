@@ -86,15 +86,15 @@ When you get corrected:
 2. Decide the right home for the lesson:
    - **Correction, edge case, refined step or missing guidance** in a loaded skill -> follow its `Saving changes:` line. When it permits a direct update, review every attached notes section before editing, fold relevant notes into the body, and remove only entries made duplicate or outdated by the edit. The edit is the complete save; do not also create a note.
    - **Notes-only or unknown route** -> `save_memory({ skill: "<name>", lesson: "..." })`. This writes a durable notes overlay without guessing a body write path. A project-owned resolved skill keeps notes in its project bundle; other skills default to shared notes and may use `scope: "agent"`. `skills_load` attaches the applicable notes every time the skill loads.
-   - **Intentionally separate observation** where an editable skill body remains correct -> use the same `save_memory({ skill, lesson })` note route.
+   - **Usage history or task-specific context** -> leave it in the task or session record, or save independently durable user or project knowledge to the relevant Memory Space.
    - **Worth a whole new skill** -> run the loop above.
 3. Frame a rewrite as a "do this, not that" guide -- include what went wrong and why the correct approach works, as a "Common pitfalls" section.
 
 ## NOTES.md -- the per-skill lesson file
 
-Lessons live in `NOTES.md` files keyed by skill name at project, agent-workspace or instance-shared scope and surface automatically:
+Lessons live in `NOTES.md` files keyed by skill name at project, agent-workspace or instance-shared scope and surface automatically. Each entry is future-facing guidance that would belong in the skill body if it were editable. Distil an incident into a reusable instruction; keep the run history and its task-specific details in their own record.
 
-- **Write**: `save_memory({ skill: "<name>", lesson: "...", kind: "mistake" | "preference" | ... })`. Omit `scope` to follow the resolved body: project-owned skills write project notes, other skills write shared notes. Project-owned notes cannot be redirected to a same-named lower-scope skill; lower-scope skills may use `scope: "agent"` when the lesson is private to that workspace.
+- **Write**: `save_memory({ skill: "<name>", lesson: "...", kind: "mistake" | "constraint" | "edge case" | ... })`. Omit `scope` to follow the resolved body: project-owned skills write project notes, other skills write shared notes. Project-owned notes cannot be redirected to a same-named lower-scope skill; lower-scope skills may use `scope: "agent"` when the lesson is private to that workspace.
 - **Read**: `skills_load` attaches notes that apply to the resolved body and labels each scope. Treat those as authoritative corrections to the body.
 - **Maintain**: review the labelled notes before changing a skill. If the loaded skill permits direct edits, graduate relevant guidance into the body and use the scope-specific command shown by `skills_load` to remove only stale or duplicated notes. Preserve unrelated entries.
 

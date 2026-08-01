@@ -157,6 +157,7 @@ describe("project skill RPCs and tools", () => {
       .execute("load", { skill: "agent-created" });
     expect(loaded).toContain(`Source: project/skills (project ${project.id})`);
     expect(loaded).toContain("Saving changes: write changes directly to this skill with `project_skills_admin`");
+    expect(loaded).toContain("Only reusable guidance that changes future use of this skill belongs in the skill or its notes");
     expect(loaded).toContain("## Skill notes from project");
     expect(loaded).toContain('save_memory({ skill: "agent-created", notes: "<full text to keep>" })');
     expect(loaded.indexOf("Source:")).toBeLessThan(loaded.indexOf("Saving changes:"));

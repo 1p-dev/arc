@@ -30,11 +30,15 @@ describe("nano skill ownership", () => {
     expect(saving).toContain("`READ.md` is already in your prompt");
     expect(saving).toContain("load that exact tool once with `tools_load`");
     expect(saving).toContain("follow the `Saving changes:` line");
+    expect(saving).toContain("future-facing guidance that could belong in the skill body");
+    expect(saving).toContain("Usage history, including who used the skill");
     expect(saving).toContain("Do not run `context_search`, `skills_search`, `skills_load` or load `agent-memory` first");
     expect(saving).toContain("it is agent-reported knowledge, not an operator preference");
     expect(saving).toContain("unless the operator confirms it directly");
     expect(skillLearning).toContain("follow its `Saving changes:` line");
     expect(skillLearning).toContain("review every attached notes section before editing");
+    expect(skillLearning).toContain("Each entry is future-facing guidance that would belong in the skill body if it were editable");
+    expect(skillLearning).not.toContain("Intentionally separate observation");
     expect(skillLearning).toContain("Do not ask for separate confirmation merely to persist the correction");
     expect(skillLearning).not.toContain("should I update it?");
     for (const routedSkill of [loop, memory, saving, skillLearning]) {

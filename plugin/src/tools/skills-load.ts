@@ -107,6 +107,9 @@ function hasNotes(notes: SkillNoteSources | null): boolean {
   return Boolean(notes?.project?.trim() || notes?.user?.trim() || notes?.shared?.trim());
 }
 
+const SKILL_CHANGE_ELIGIBILITY =
+  "Only reusable guidance that changes future use of this skill belongs in the skill or its notes. Usage history stays in the task or session record; independently durable user or project facts use a Memory Space.";
+
 function formatChangeGuidance(
   name: string,
   route: SkillChangeRoute,
@@ -119,23 +122,23 @@ function formatChangeGuidance(
       ? "Load the full skill first so you can review its body and attached notes before changing it."
       : "Load the full skill before changing it.";
     return route.mode === "direct"
-      ? `Saving changes: this skill can be updated with \`${route.tool}\` (load that exact tool if needed). ${review}`
+      ? `Saving changes: this skill can be updated with \`${route.tool}\` (load that exact tool if needed). ${SKILL_CHANGE_ELIGIBILITY} ${review}`
       : route.mode === "owner"
-        ? `Saving changes: this sandbox must report changes with \`suggestion_record\`. ${review}`
-        : `Saving changes: write changes as notes with \`save_memory({ skill: "${name}", lesson: "..." })\`. ${review}`;
+        ? `Saving changes: this sandbox must report changes with \`suggestion_record\`. ${SKILL_CHANGE_ELIGIBILITY} ${review}`
+        : `Saving changes: write changes as notes with \`save_memory({ skill: "${name}", lesson: "..." })\`. ${SKILL_CHANGE_ELIGIBILITY} ${review}`;
   }
 
   if (route.mode === "direct") {
     const noteReview = notesAttached
       ? "Review every attached notes section first. Fold relevant guidance into the body, remove only notes made duplicate or outdated by this edit, and preserve unrelated notes."
       : "No attached notes need review.";
-    return `Saving changes: write changes directly to this skill with \`${route.tool}\` (load that exact tool if needed). The edit is the save; do not add a note for the same change. ${noteReview}`;
+    return `Saving changes: write changes directly to this skill with \`${route.tool}\` (load that exact tool if needed). ${SKILL_CHANGE_ELIGIBILITY} The edit is the save; do not add a note for the same change. ${noteReview}`;
   }
   if (route.mode === "owner") {
     const noteReview = notesAttached
       ? "Include relevant attached-note context and preserve unrelated notes."
       : "No notes are currently attached.";
-    return `Saving changes: report the change to the owner with \`suggestion_record\`; this sandbox cannot edit the skill body or write skill notes. ${noteReview}`;
+    return `Saving changes: report the change to the owner with \`suggestion_record\`; this sandbox cannot edit the skill body or write skill notes. ${SKILL_CHANGE_ELIGIBILITY} ${noteReview}`;
   }
   const reason = route.reason === "system-managed"
     ? "This skill body is system-managed and must not be edited."
@@ -143,7 +146,7 @@ function formatChangeGuidance(
   const noteReview = notesAttached
     ? "Review every attached notes section first; update the correct note scope instead of duplicating or retaining outdated guidance, and preserve unrelated notes."
     : "No notes are currently attached.";
-  return `Saving changes: write changes as notes with \`save_memory({ skill: "${name}", lesson: "..." })\`. ${reason} ${noteReview}`;
+  return `Saving changes: write changes as notes with \`save_memory({ skill: "${name}", lesson: "..." })\`. ${SKILL_CHANGE_ELIGIBILITY} ${reason} ${noteReview}`;
 }
 
 function formatNotesSection(

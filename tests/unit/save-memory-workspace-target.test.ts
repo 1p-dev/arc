@@ -111,6 +111,20 @@ afterEach(() => {
 });
 
 describe("save_memory guarded Workspace targets", () => {
+  it("describes skill notes as future-use guidance rather than task history", () => {
+    const tool = createSaveMemoryTool(undefined, { agentId: "worker" });
+    expect(tool.description).toContain("one future-facing correction or addition");
+    expect(tool.parameters.properties.lesson.description).toContain(
+      "could belong in the skill body",
+    );
+    expect(tool.parameters.properties.lesson.description).toContain(
+      "Usage history stays in the task or session record",
+    );
+    expect(tool.parameters.properties.kind.description).not.toContain("[preference]");
+    expect(tool.parameters.properties.kind.description).not.toContain("[decision]");
+    expect(tool.parameters.properties.kind.description).not.toContain("[fact]");
+  });
+
   it("returns an exact UUID and basePath which can write inside a nested Memory root", async () => {
     const container = join(directory, "memory-systems");
     const systemRoot = join(container, "memories", "research");

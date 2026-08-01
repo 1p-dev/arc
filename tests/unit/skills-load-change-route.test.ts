@@ -93,6 +93,8 @@ describe("skills_load change routing", () => {
       const output = await createSkillsLoadTool(workspace, "sandbox", undefined, { sandbox: true })
         .execute("load", { skill: "example" });
       expect(output).toContain("Saving changes: report the change to the owner with `suggestion_record`");
+      expect(output).toContain("Only reusable guidance that changes future use of this skill belongs in the skill or its notes");
+      expect(output).toContain("Usage history stays in the task or session record");
       expect(output).toContain("Only the owner may clean these agent-workspace notes");
       expect(output).not.toContain("Clean only these agent-workspace notes with `save_memory");
     } finally {
