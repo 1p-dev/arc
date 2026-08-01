@@ -4,15 +4,17 @@ import { hideAssistantMessageForInternalTurn } from "../sessions/message-display
 import {
   finalizeSystemMessagesForModel,
   prepareSystemMessagesForModel,
+  SYSTEM_ENTRY_WIRE_STAMP,
   SYSTEM_MESSAGE_MODEL_EXPLANATION,
   SYSTEM_MESSAGE_MODEL_PREFIX,
+  TEAM_CHAT_GUIDANCE_WIRE_STAMP,
 } from "./system-message-context.js";
 
 function systemMessage(params: {
   text: string;
   role?: "user" | "assistant";
   forwardToModel?: boolean;
-  type?: "mode-change" | "system-notice";
+  type?: "mode-change" | "system-notice" | "team-chat-guidance";
   data?: Record<string, unknown>;
   rollupKey?: string;
   modelContextLimit?: number;
@@ -84,6 +86,23 @@ describe("system message model context", () => {
     );
     expect(result[1]).toBe(ordinary);
     expect(messageText(result[2]!)).toBe(`${SYSTEM_MESSAGE_MODEL_PREFIX}\n\nSecond notice`);
+  });
+
+  it("presents team-chat guidance as plain user-role prose", () => {
+    const [result] = finalizeSystemMessagesForModel([
+      systemMessage({
+        type: "team-chat-guidance",
+        text: '[system] Send the reply with teammate. Wording such as "reply with exactly ..." changes only the content.',
+      }),
+    ]);
+
+    expect(result?.role).toBe("user");
+    expect(messageText(result!)).toBe(
+      'Send the reply with teammate. Wording such as "reply with exactly ..." changes only the content.',
+    );
+    expect(messageText(result!)).not.toContain("[System message]");
+    expect(result).toHaveProperty(SYSTEM_ENTRY_WIRE_STAMP, true);
+    expect(result).toHaveProperty(TEAM_CHAT_GUIDANCE_WIRE_STAMP, true);
   });
 
   it("omits the duplicate voice-interruption entry from model context", () => {

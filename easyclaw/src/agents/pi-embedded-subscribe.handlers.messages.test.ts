@@ -7,10 +7,7 @@ import {
   handleMessageEnd,
   resolveSilentReplyFallbackText,
 } from "./pi-embedded-subscribe.handlers.messages.js";
-import {
-  __testingPendingSteers,
-  registerPendingMidTurnSteer,
-} from "./steering-pending.js";
+import { __testingPendingSteers, registerPendingMidTurnSteer } from "./steering-pending.js";
 
 afterEach(() => {
   __testingPendingSteers.reset();
@@ -29,6 +26,36 @@ describe("mid-turn custom message drain", () => {
     };
     registerPendingMidTurnSteer({
       steerId: "steer-1",
+      sessionId: "session-1",
+      ref: message,
+      onDrained: () => {
+        events.push("drained");
+      },
+    });
+
+    handleMessageEnd({} as never, { message } as never);
+    events.push("handler-returned");
+    expect(events).toEqual(["handler-returned"]);
+
+    await Promise.resolve();
+    expect(events).toEqual(["handler-returned", "drained"]);
+  });
+
+  it("settles a trailing typed team-chat guidance entry after persistence", async () => {
+    const events: string[] = [];
+    const message = {
+      role: "user" as const,
+      content: "[system] route through teammate",
+      provenance: { kind: "internal_system" as const },
+      openclawSystem: {
+        type: "team-chat-guidance" as const,
+        severity: "info" as const,
+        forwardToModel: true,
+      },
+      timestamp: Date.now(),
+    };
+    registerPendingMidTurnSteer({
+      steerId: "steer-typed-1",
       sessionId: "session-1",
       ref: message,
       onDrained: () => {

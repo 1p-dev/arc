@@ -23,6 +23,8 @@ export const SYSTEM_MESSAGE_MODEL_EXPLANATION =
  * messages, so the field never reaches a provider or the transcript.
  */
 export const SYSTEM_ENTRY_WIRE_STAMP = "openclawSystemEntry";
+/** Wire-only marker preserving the team-message/guidance boundary during validation. */
+export const TEAM_CHAT_GUIDANCE_WIRE_STAMP = "openclawTeamChatGuidance";
 
 const SYSTEM_MESSAGE_TEXT_BLOCK = Symbol("openclaw-system-message-text-block");
 const LEGACY_MODEL_CONTEXT_LIMIT_BY_ROLLUP_KEY = new Map<string, number>([
@@ -99,7 +101,20 @@ function markSystemMessageContent(content: unknown): unknown[] {
   return blocks;
 }
 
-function convertSystemMessage(message: AgentMessage): AgentMessage {
+function markPlainSystemMessageContent(content: unknown): unknown[] {
+  const blocks = Array.isArray(content)
+    ? [...content]
+    : typeof content === "string"
+      ? [{ type: "text", text: content }]
+      : [];
+  const textIndex = blocks.findIndex(isTextBlock);
+  if (textIndex === -1) return blocks;
+  const block = blocks[textIndex] as TextBlock;
+  blocks[textIndex] = { ...block, text: stripSystemMessagePrefix(block.text) };
+  return blocks;
+}
+
+function convertSystemMessage(message: AgentMessage, meta: SystemEntryMeta): AgentMessage {
   const raw = message as unknown as Record<string, unknown>;
   const next = { ...raw };
   delete next.openclawSystem;
@@ -119,9 +134,15 @@ function convertSystemMessage(message: AgentMessage): AgentMessage {
       ? (raw.provenance as Record<string, unknown>)
       : {};
   next.role = "user";
-  next.content = markSystemMessageContent(raw.content);
+  next.content =
+    meta.type === "team-chat-guidance"
+      ? markPlainSystemMessageContent(raw.content)
+      : markSystemMessageContent(raw.content);
   next.provenance = { ...provenance, kind: "internal_system" };
   next[SYSTEM_ENTRY_WIRE_STAMP] = true;
+  if (meta.type === "team-chat-guidance") {
+    next[TEAM_CHAT_GUIDANCE_WIRE_STAMP] = true;
+  }
   return next as unknown as AgentMessage;
 }
 
@@ -274,7 +295,7 @@ export function prepareSystemMessagesForModel(messages: AgentMessage[]): AgentMe
     if (isDuplicateVoiceInterruptionEntry(meta)) {
       continue;
     }
-    converted.push(convertSystemMessage(message));
+    converted.push(convertSystemMessage(message, meta));
   }
   return applySystemMessageExplanations(touched ? converted : rolledUp, false);
 }

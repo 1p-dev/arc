@@ -125,9 +125,17 @@ describe("mid-turn steering", () => {
     expect(__testingPendingSteers.size()).toBe(0);
   });
 
-  it("queues hidden team-chat context immediately before the visible mid-turn message", () => {
-    const steerCustom = vi.fn((message) => ({ role: "custom", ...message }));
-    setActiveEmbeddedRun("session-team-chat", createRunHandle({ steerCustom }));
+  it("queues the teammate message and trailing typed guidance in one mid-turn batch", () => {
+    const order: string[] = [];
+    const steerCustom = vi.fn((message) => {
+      order.push("teammate");
+      return { role: "custom", ...message };
+    });
+    const steerMessage = vi.fn((message) => {
+      order.push("guidance");
+      return message;
+    });
+    setActiveEmbeddedRun("session-team-chat", createRunHandle({ steerCustom, steerMessage }));
     const teamChat = {
       threadId: "thread-1",
       fromAgentId: "researcher",
@@ -143,6 +151,7 @@ describe("mid-turn steering", () => {
       steerIntoActiveRun("session-team-chat", "Finished answer", {
         source: "inter_session",
         displayText: "Finished answer",
+        clientMessageId: "send-1",
         inputProvenance: {
           kind: "inter_session",
           sourceSessionKey: "agent:researcher:main",
@@ -152,21 +161,10 @@ describe("mid-turn steering", () => {
       }),
     ).toBe(true);
 
-    expect(steerCustom).toHaveBeenCalledTimes(2);
-    const context = steerCustom.mock.calls[0]?.[0];
-    expect(context).toMatchObject({
-      customType: "openclaw.inbound_context",
-      display: false,
-      details: { source: "request_context" },
-    });
-    expect(context.content).toContain('[Team chat from agent "researcher", not the operator]');
-    expect(context.content).toContain(
-      'teammate(action="send", sessionKey="agent:researcher:main", message="<reply>")',
-    );
-    expect(context.content).toContain("check that the teammate call returned status");
-    expect(readDisplayedMidTurnText(context)).toBeNull();
-
-    const message = steerCustom.mock.calls[1]?.[0];
+    expect(order).toEqual(["teammate", "guidance"]);
+    expect(steerCustom).toHaveBeenCalledOnce();
+    expect(steerMessage).toHaveBeenCalledOnce();
+    const message = steerCustom.mock.calls[0]?.[0];
     expect(message.details).toMatchObject({
       source: "inter_session",
       displayText: "Finished answer",
@@ -181,11 +179,57 @@ describe("mid-turn steering", () => {
     expect(message.content).not.toContain("fromSessionKey=");
     expect(message.content).not.toContain('teammate(action="send"');
     expect(message.content).not.toContain("the user sent this");
+    const guidance = steerMessage.mock.calls[0]?.[0];
+    expect(guidance).toMatchObject({
+      role: "user",
+      idempotencyKey: "send-1:team-chat-guidance",
+      provenance: { kind: "internal_system" },
+      openclawSystem: {
+        type: "team-chat-guidance",
+        data: { source: "team-chat", threadId: "thread-1", fromAgentId: "researcher" },
+      },
+    });
+    expect(guidance.content).toContain(
+      'teammate(action="send", sessionKey="agent:researcher:main", message="<reply>")',
+    );
+    expect(guidance.content).toContain('Wording such as "reply with exactly ..."');
+    expect(readDisplayedMidTurnText(guidance)).toBeNull();
     expect(__testingPendingSteers.size()).toBe(1);
 
-    // Drain tracking follows the visible message, not its hidden prelude.
+    // Drain tracking waits for the trailing guidance, so the visible row is
+    // acknowledged only after the full input batch has landed.
     expect(notifyMidTurnSteerDrained(steerCustom.mock.results[0]?.value as object)).toBe(false);
-    expect(notifyMidTurnSteerDrained(steerCustom.mock.results[1]?.value as object)).toBe(true);
+    expect(notifyMidTurnSteerDrained(steerMessage.mock.results[0]?.value as object)).toBe(true);
+  });
+
+  it("tracks the visible teammate message when guidance cadence is suppressed", () => {
+    const steerCustom = vi.fn((message) => ({ role: "custom", ...message }));
+    const steerMessage = vi.fn((message) => message);
+    setActiveEmbeddedRun(
+      "session-team-chat-suppressed",
+      createRunHandle({ steerCustom, steerMessage }),
+    );
+
+    expect(
+      steerIntoActiveRun("session-team-chat-suppressed", "Status only", {
+        source: "inter_session",
+        clientMessageId: "send-2",
+        teamChat: {
+          threadId: "thread-1",
+          fromAgentId: "researcher",
+          fromSessionKey: "agent:researcher:main",
+          toAgentId: "main",
+          deliveryMode: "wake",
+          direction: "incoming",
+          replyGuidance: false,
+        },
+      }),
+    ).toBe(true);
+
+    expect(steerCustom).toHaveBeenCalledOnce();
+    expect(steerMessage).not.toHaveBeenCalled();
+    expect(__testingPendingSteers.size()).toBe(1);
+    expect(notifyMidTurnSteerDrained(steerCustom.mock.results[0]?.value as object)).toBe(true);
   });
 
   it("steers a typed system entry without losing its transcript metadata", () => {
@@ -256,7 +300,7 @@ describe("mid-turn steering", () => {
     expect(section).toContain("## Mid-turn messages");
     expect(section).toContain("[Mid-turn message —");
     expect(section).toContain("[Mid-turn message from");
-    expect(section).toContain("[Team chat from agent");
+    expect(section).toContain("Send every substantive reply with teammate");
     expect(section).toContain("teammate context, not user speech");
     expect(section).toContain("[Mid-turn runtime event");
   });

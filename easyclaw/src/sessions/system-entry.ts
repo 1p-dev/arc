@@ -56,6 +56,7 @@ export const SYSTEM_ENTRY_TYPE_VALUES = [
   "abort", // run interrupted
   "gateway-restart", // gateway went down / came back
   "mode-change", // a conversation mode was enabled or disabled
+  "team-chat-guidance", // hidden delivery guidance paired with an incoming teammate message
   "engram-session-context", // context and admitted work injected for an Engram turn
   "system-notice", // catch-all operator/system message
   "tool-guard", // a tool-failure guard stepped in (loop STOP / circuit-breaker abort / auto-load cap)

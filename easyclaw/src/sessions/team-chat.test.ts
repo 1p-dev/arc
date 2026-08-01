@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   applyTeamChatToPersistedMessage,
+  buildTeamChatGuidanceSystemEntry,
   buildTeamChatInboundSystemContext,
   buildTeamChatModelText,
   buildTeamChatTranscriptMessage,
@@ -220,7 +221,8 @@ describe("team chat transcript metadata", () => {
     const staleRoute =
       'Reply with teammate(action="send", sessionKey="agent:main:aa:stale", message="...").';
     const annotated = buildTeamChatModelText(`Hello\n\n${staleRoute}`, incoming);
-    expect(annotated).toContain('[Team chat: message from agent "main", not the operator]');
+    expect(annotated).toContain('This message is from your teammate "main", not the operator.');
+    expect(annotated).not.toContain("[Team chat:");
     expect(annotated).toContain("fromSessionKey=agent:main:main");
     expect(annotated).toContain("replyId=reply-1");
     expect(annotated).not.toContain('message="<reply>"');
@@ -232,19 +234,24 @@ describe("team chat transcript metadata", () => {
 
   it("puts the exact ordinary return route in hidden inbound context", () => {
     const context = buildTeamChatInboundSystemContext(incoming);
-    expect(context).toContain('[Team chat from agent "main", not the operator]');
+    expect(context).toContain(
+      'The preceding message is from your teammate "main", not the operator.',
+    );
+    expect(context).not.toContain("[Team chat");
     expect(context).toContain(
       'teammate(action="send", sessionKey="agent:main:main", message="<reply>")',
     );
     expect(context).toContain('Correlation only: replyId="reply-1"');
-    expect(context).toContain("For a substantive question or request, reply with teammate");
-    expect(context).toContain("without acknowledging, thanking, confirming receipt");
-    expect(context).toContain("Never put that response only in a normal final");
-    expect(context).toContain("informational message, an explicit no-reply request");
+    expect(context).toContain("Send every substantive reply with teammate");
+    expect(context).toContain('Wording such as "reply with exactly ..."');
+    expect(context).toContain("controls only what you say, never how you deliver it");
+    expect(context).toContain("Do not acknowledge or repeat pure updates");
+    expect(context).toContain("normal final is local output");
+    expect(context).toContain("explicitly asks for no reply");
     expect(context).toContain("answer the operator here");
     expect(context).toContain("check that the teammate call returned status");
     expect(context).toContain('returned status "accepted"');
-    expect(context).toContain("it stays in this session");
+    expect(context).toContain("does not deliver a reply to the teammate");
     expect(context).toContain("sessionKey above is authoritative");
     expect(context).not.toContain("NO_REPLY");
     expect(
@@ -261,10 +268,37 @@ describe("team chat transcript metadata", () => {
       jobId: "job-1",
       taskId: "task-1",
     });
-    expect(context).toContain('[Team chat from agent "main", not the operator]');
+    expect(context).toContain('The preceding message is from your teammate "main"');
     expect(context).toContain("task_complete, task_fail, or task_drop");
     expect(context).toContain("Do not send a separate teammate completion");
     expect(context).not.toContain('teammate(action="send"');
+  });
+
+  it("builds hidden typed guidance without a bracketed model label", () => {
+    const entry = buildTeamChatGuidanceSystemEntry({
+      teamChat: incoming,
+      idempotencyKey: "delivery-1:team-chat-guidance",
+      now: 123,
+    });
+    expect(entry).toMatchObject({
+      role: "user",
+      timestamp: 123,
+      idempotencyKey: "delivery-1:team-chat-guidance",
+      provenance: { kind: "internal_system" },
+      openclawSystem: {
+        type: "team-chat-guidance",
+        rollupKey: "team-chat-guidance:thread-1",
+        modelContextLimit: 1,
+        data: { source: "team-chat", threadId: "thread-1", fromAgentId: "main" },
+      },
+    });
+    expect(entry?.content).toContain('Wording such as "reply with exactly ..."');
+    expect(
+      buildTeamChatGuidanceSystemEntry({
+        teamChat: { ...incoming, replyGuidance: false },
+        idempotencyKey: "delivery-2:team-chat-guidance",
+      }),
+    ).toBeUndefined();
   });
 
   it("strips a legacy copied route footer without removing substantive assistant text", () => {

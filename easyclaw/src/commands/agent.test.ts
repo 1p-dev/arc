@@ -739,13 +739,8 @@ describe("agentCommand", () => {
       expect(call?.teamChat).toEqual(teamChat);
       expect(call?.prompt).toBe("Reply to this typed team-chat turn");
       expect(call?.prompt).not.toContain("[Team chat:");
-      expect(call?.inboundSystemContext).toContain(
-        '[Team chat from agent "main", not the operator]',
-      );
-      expect(call?.inboundSystemContext).toContain(
-        'teammate(action="send", sessionKey="agent:main:main", message="<reply>")',
-      );
-      expect(call?.inboundSystemContext).toContain("check that the teammate call returned status");
+      expect(call?.inboundSystemContext).not.toContain("teammate(action=");
+      expect(call?.inboundSystemContext).not.toContain("Team chat");
     });
   });
 
@@ -2075,7 +2070,10 @@ describe("agentCommand", () => {
 
         const cliPrompt = runCliAgentSpy.mock.calls[0]?.[0]?.prompt;
         expect(cliPrompt).toMatch(/^\[system\] time: .+ UTC \[\/system\]\n\n/);
-        expect(cliPrompt).toContain('message from agent "coordinator", not the operator');
+        expect(cliPrompt).toContain(
+          'This message is from your teammate "coordinator", not the operator.',
+        );
+        expect(cliPrompt).not.toContain("[Team chat:");
         const persistedStore = loadSessionStore(store) as Record<string, { sessionFile?: string }>;
         const sessionFile = persistedStore[sessionKey]?.sessionFile;
         const messages = readSessionMessages("session-cli-team", store, sessionFile);

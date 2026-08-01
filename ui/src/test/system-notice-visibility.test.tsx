@@ -166,6 +166,10 @@ describe("SystemNoticeCard explicit notice visibility", () => {
       name: "unmapped typed entry",
       system: { type: "compaction", severity: "info" as const },
     },
+    {
+      name: "team-chat guidance",
+      system: { type: "team-chat-guidance", severity: "info" as const },
+    },
   ])("does not render the $name without an explicit widget", ({ system }) => {
     const { container } = render(<SystemNoticeCard system={system} text="Internal context" />);
 

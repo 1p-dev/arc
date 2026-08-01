@@ -1,10 +1,16 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import { describe, expect, it } from "vitest";
+import { buildTeamChatGuidanceSystemEntry } from "../sessions/team-chat.js";
 import {
   mergeConsecutiveUserTurns,
   validateAnthropicTurns,
   validateGeminiTurns,
 } from "./pi-embedded-helpers.js";
+import {
+  finalizeSystemMessagesForModel,
+  SYSTEM_ENTRY_WIRE_STAMP,
+  TEAM_CHAT_GUIDANCE_WIRE_STAMP,
+} from "./system-message-context.js";
 
 function asMessages(messages: unknown[]): AgentMessage[] {
   return messages as AgentMessage[];
@@ -190,6 +196,38 @@ describe("validateAnthropicTurns", () => {
     expect(content[1]).toEqual({ type: "text", text: "Second message" });
     // Should take timestamp from the newer message
     expect((result[0] as { timestamp?: number }).timestamp).toBe(2000);
+  });
+
+  it("preserves the teammate and typed-guidance boundary for system-role promotion", () => {
+    const guidance = buildTeamChatGuidanceSystemEntry({
+      teamChat: {
+        threadId: "thread-1",
+        fromAgentId: "main",
+        fromSessionKey: "agent:main:aa:source",
+        toAgentId: "general",
+        deliveryMode: "wake",
+        direction: "incoming",
+        replyGuidance: true,
+      },
+      idempotencyKey: "delivery-1:team-chat-guidance",
+    });
+    expect(guidance).toBeDefined();
+    const rendered = finalizeSystemMessagesForModel(
+      asMessages([
+        { role: "user", content: [{ type: "text", text: "Reply with exactly 42" }] },
+        guidance,
+      ]),
+    );
+
+    const result = validateAnthropicTurns(rendered);
+
+    expect(result).toHaveLength(2);
+    expect(result[0]).not.toHaveProperty(SYSTEM_ENTRY_WIRE_STAMP);
+    expect(result[1]).toMatchObject({
+      role: "user",
+      [SYSTEM_ENTRY_WIRE_STAMP]: true,
+      [TEAM_CHAT_GUIDANCE_WIRE_STAMP]: true,
+    });
   });
 
   it("should merge three consecutive user messages", () => {

@@ -140,10 +140,7 @@ import { applyVerboseOverride } from "../sessions/level-overrides.js";
 import { assertSessionFitsCandidateModel } from "../sessions/model-fit-check.js";
 import { applyModelOverrideToSessionEntry } from "../sessions/model-overrides.js";
 import { resolveSendPolicy } from "../sessions/send-policy.js";
-import {
-  buildTeamChatInboundSystemContext,
-  buildTeamChatModelText,
-} from "../sessions/team-chat.js";
+import { buildTeamChatModelText } from "../sessions/team-chat.js";
 import { emitSessionTranscriptUpdate } from "../sessions/transcript-events.js";
 import { sanitizeForLog } from "../terminal/ansi.js";
 import { resolveGatewayMessageChannel, resolveMessageChannel } from "../utils/message-channel.js";
@@ -599,13 +596,6 @@ function runAgentAttempt(params: {
     inputDataKind: params.opts.inputSystemEntry?.data?.kind,
     admission: params.opts.engramAdmission,
   });
-  const teamChatInboundSystemContext =
-    params.opts.teamChat && !isToolsLoadContinuationInputProvenance(params.opts.inputProvenance)
-      ? buildTeamChatInboundSystemContext(params.opts.teamChat.record)
-      : undefined;
-  const inboundSystemContext = teamChatInboundSystemContext
-    ? `${params.requestSystemContext}\n\n${teamChatInboundSystemContext}`
-    : params.requestSystemContext;
   return runEmbeddedPiAgent({
     sessionId: params.sessionId,
     sessionKey: params.sessionKey,
@@ -630,7 +620,7 @@ function runAgentAttempt(params: {
     config: params.cfg,
     skillsSnapshot: params.skillsSnapshot,
     prompt: effectivePrompt,
-    inboundSystemContext,
+    inboundSystemContext: params.requestSystemContext,
     inputSystemEntry: params.opts.inputSystemEntry,
     inputSystemEntries: params.opts.inputSystemEntries,
     suppressAssistantDisplay: params.opts.suppressAssistantDisplay,

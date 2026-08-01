@@ -61,6 +61,14 @@ export type SessionInputDeliveryDeps = {
 
 export type SessionInputDeliveryService = ReturnType<typeof createSessionInputDeliveryService>;
 
+/** Signals that part of a compound input persisted and only its missing entry may be retried. */
+export class SessionInputPersistenceRepairError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "SessionInputPersistenceRepairError";
+  }
+}
+
 function cleanRequiredString(value: unknown, label: string): string {
   if (typeof value !== "string" || !value.trim()) {
     throw new Error(`${label} is required`);
@@ -442,6 +450,10 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
           return;
         }
       } catch (error) {
+        if (error instanceof SessionInputPersistenceRepairError) {
+          await fail(item, error);
+          return;
+        }
         deps.logger.debug?.(
           `session input persistence preflight failed: deliveryId=${item.deliveryId} ${errorText(error)}`,
         );
@@ -499,7 +511,11 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
             finish(item, "processed");
             return;
           }
-        } catch {
+        } catch (persistenceError) {
+          if (persistenceError instanceof SessionInputPersistenceRepairError) {
+            await fail(item, persistenceError);
+            return;
+          }
           // Without durable proof, use the bounded retry path below.
         }
         await fail(item, error);

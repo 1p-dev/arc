@@ -113,6 +113,29 @@ describe("observeTurnPersistence", () => {
     expect(onTurnPersisted).toHaveBeenCalledOnce();
   });
 
+  it("waits for the required trailing input in a multi-message turn", () => {
+    const { sessionManager } = createFileBackedManager();
+    sessionManager.appendMessage(errorAssistant());
+    const harness = createSessionHarness();
+    const onTurnPersisted = vi.fn();
+    observeTurnPersistence({
+      session: harness.session,
+      sessionManager,
+      onTurnPersisted,
+      requiredUserMessageIdempotencyKey: "delivery-1:team-chat-guidance",
+    });
+
+    sessionManager.appendMessage(userMessage("visible teammate message"));
+    expect(onTurnPersisted).not.toHaveBeenCalled();
+
+    sessionManager.appendMessage({
+      ...(userMessage("hidden guidance") as unknown as Record<string, unknown>),
+      idempotencyKey: "delivery-1:team-chat-guidance",
+    } as unknown as PersistableMessage);
+
+    expect(onTurnPersisted).toHaveBeenCalledOnce();
+  });
+
   it("does not signal when no actionable user message is appended", () => {
     const { sessionManager } = createFileBackedManager();
     const harness = createSessionHarness();

@@ -12,10 +12,16 @@ import { loadSessionEntry } from "../../gateway/session-utils.js";
 import { appendSystemEntryInSessionLane } from "../../gateway/system-entry.js";
 import type { PluginRuntime } from "../../plugins/runtime/types.js";
 import { readClientMessageId } from "../../sessions/client-message-id.js";
+import { isToolsLoadContinuationInputProvenance } from "../../sessions/input-provenance.js";
+import { buildTeamChatGuidanceSystemEntry } from "../../sessions/team-chat.js";
 import { readMidTurnClientMessageId } from "../../sessions/transcript-records.js";
 import { resolveSessionAgentId } from "../agent-scope.js";
 import { steerIntoActiveRun, steerSystemEntryIntoActiveRun } from "../steering.js";
-import { createSessionInputDeliveryService, type SessionInputSteerCallbacks } from "./service.js";
+import {
+  createSessionInputDeliveryService,
+  SessionInputPersistenceRepairError,
+  type SessionInputSteerCallbacks,
+} from "./service.js";
 import { createSessionInputQueueStore, type SessionInputQueueStore } from "./store.js";
 import {
   resolveSessionInputRunDispatchId,
@@ -65,11 +71,13 @@ function readTranscriptTail(file: string): string {
   }
 }
 
-/** Durable proof used before replaying an item after a crash or ambiguous run failure. */
-export function transcriptHasSessionInputDelivery(
+/** Find the requested delivery identities in one bounded transcript-tail scan. */
+function findTranscriptSessionInputDeliveries(
   transcriptPath: string,
-  idempotencyKey: string,
-): boolean {
+  idempotencyKeys: readonly string[],
+): Set<string> {
+  const wanted = new Set(idempotencyKeys);
+  const found = new Set<string>();
   try {
     for (const line of readTranscriptTail(transcriptPath).split(/\r?\n/)) {
       if (!line.trim()) continue;
@@ -80,12 +88,17 @@ export function transcriptHasSessionInputDelivery(
           message && typeof message === "object" && !Array.isArray(message)
             ? (message as { idempotencyKey?: unknown }).idempotencyKey
             : undefined;
-        if (
-          storedKey === idempotencyKey ||
-          readClientMessageId(message) === idempotencyKey ||
-          readMidTurnClientMessageId(parsed) === idempotencyKey
-        ) {
-          return true;
+        for (const candidate of [
+          storedKey,
+          readClientMessageId(message),
+          readMidTurnClientMessageId(parsed),
+        ]) {
+          if (typeof candidate === "string" && wanted.has(candidate)) {
+            found.add(candidate);
+          }
+        }
+        if (found.size === wanted.size) {
+          break;
         }
       } catch {
         // Ignore malformed or partial transcript lines.
@@ -94,7 +107,77 @@ export function transcriptHasSessionInputDelivery(
   } catch {
     // An unreadable transcript cannot prove consumption.
   }
-  return false;
+  return found;
+}
+
+/** Durable proof used before replaying an item after a crash or ambiguous run failure. */
+export function transcriptHasSessionInputDelivery(
+  transcriptPath: string,
+  idempotencyKey: string,
+): boolean {
+  return findTranscriptSessionInputDeliveries(transcriptPath, [idempotencyKey]).has(idempotencyKey);
+}
+
+function requiredTeamChatGuidanceKey(item: QueuedSessionInput): string | undefined {
+  const input = item.payload.input;
+  if (
+    input.kind !== "user" ||
+    input.teamChat?.record.direction !== "incoming" ||
+    input.teamChat.record.replyGuidance === false ||
+    isToolsLoadContinuationInputProvenance(input.inputProvenance)
+  ) {
+    return undefined;
+  }
+  return `${item.idempotencyKey}:team-chat-guidance`;
+}
+
+async function hasOrRepairPersistedSessionInput(params: {
+  item: QueuedSessionInput;
+  transcriptPath: string;
+  appendGuidance?: typeof appendSystemEntryInSessionLane;
+}): Promise<boolean> {
+  const guidanceKey = requiredTeamChatGuidanceKey(params.item);
+  const keys = guidanceKey
+    ? [params.item.idempotencyKey, guidanceKey]
+    : [params.item.idempotencyKey];
+  const found = findTranscriptSessionInputDeliveries(params.transcriptPath, keys);
+  if (!found.has(params.item.idempotencyKey)) {
+    return false;
+  }
+  if (!guidanceKey || found.has(guidanceKey)) {
+    return true;
+  }
+
+  const input = params.item.payload.input;
+  if (input.kind !== "user") {
+    return false;
+  }
+  const guidance = buildTeamChatGuidanceSystemEntry({
+    teamChat: input.teamChat?.record,
+    idempotencyKey: guidanceKey,
+  });
+  if (!guidance) {
+    return false;
+  }
+  const repaired = await (params.appendGuidance ?? appendSystemEntryInSessionLane)({
+    sessionKey: params.item.sessionKey,
+    type: guidance.openclawSystem.type,
+    text: guidance.content,
+    severity: guidance.openclawSystem.severity,
+    ...(guidance.openclawSystem.rollupKey ? { rollupKey: guidance.openclawSystem.rollupKey } : {}),
+    ...(guidance.openclawSystem.modelContextLimit !== undefined
+      ? { modelContextLimit: guidance.openclawSystem.modelContextLimit }
+      : {}),
+    ...(guidance.openclawSystem.data ? { data: guidance.openclawSystem.data } : {}),
+    idempotencyKey: guidanceKey,
+    now: guidance.timestamp,
+  });
+  if (!repaired.ok) {
+    throw new SessionInputPersistenceRepairError(
+      repaired.error || "team-chat guidance recovery failed",
+    );
+  }
+  return true;
 }
 
 function resolveTranscriptPath(sessionKey: string): string | undefined {
@@ -172,10 +255,10 @@ export function createGatewaySessionInputDeliveryService(params: {
   const service = createSessionInputDeliveryService({
     store,
     logger: params.logger,
-    hasPersisted: (item) => {
+    hasPersisted: async (item) => {
       const transcriptPath = resolveTranscriptPath(item.sessionKey);
       const persisted = transcriptPath
-        ? transcriptHasSessionInputDelivery(transcriptPath, item.idempotencyKey)
+        ? await hasOrRepairPersistedSessionInput({ item, transcriptPath })
         : false;
       if (persisted) releaseEngramAdmission(item.deliveryId);
       return persisted;
@@ -387,5 +470,6 @@ export function createGatewaySessionInputDeliveryService(params: {
 }
 
 export const __testing = {
+  hasOrRepairPersistedSessionInput,
   steerQueuedSessionInputIntoActiveRun,
 };

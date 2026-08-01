@@ -1,4 +1,5 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
+import { TEAM_CHAT_GUIDANCE_WIRE_STAMP } from "../system-message-context.js";
 
 type AnthropicContentBlock = {
   type: "text" | "toolUse" | "toolResult";
@@ -96,8 +97,12 @@ function validateTurnsWithConsecutiveMerge<TRole extends "assistant" | "user">(p
     previous: Extract<AgentMessage, { role: TRole }>,
     current: Extract<AgentMessage, { role: TRole }>,
   ) => Extract<AgentMessage, { role: TRole }>;
+  shouldMerge?: (
+    previous: Extract<AgentMessage, { role: TRole }>,
+    current: Extract<AgentMessage, { role: TRole }>,
+  ) => boolean;
 }): AgentMessage[] {
-  const { messages, role, merge } = params;
+  const { messages, role, merge, shouldMerge } = params;
   if (!Array.isArray(messages) || messages.length === 0) {
     return messages;
   }
@@ -123,8 +128,10 @@ function validateTurnsWithConsecutiveMerge<TRole extends "assistant" | "user">(p
 
       if (lastMsg && typeof lastMsg === "object") {
         const lastTyped = lastMsg as Extract<AgentMessage, { role: TRole }>;
-        result[result.length - 1] = merge(lastTyped, currentMsg);
-        continue;
+        if (!shouldMerge || shouldMerge(lastTyped, currentMsg)) {
+          result[result.length - 1] = merge(lastTyped, currentMsg);
+          continue;
+        }
       }
     }
 
@@ -183,6 +190,18 @@ export function mergeConsecutiveUserTurns(
   };
 }
 
+function isTeamChatGuidanceBoundary(message: AgentMessage): boolean {
+  const raw = message as unknown as Record<string, unknown>;
+  if (raw[TEAM_CHAT_GUIDANCE_WIRE_STAMP] === true) return true;
+  const system = raw.openclawSystem;
+  return (
+    !!system &&
+    typeof system === "object" &&
+    !Array.isArray(system) &&
+    (system as { type?: unknown }).type === "team-chat-guidance"
+  );
+}
+
 /**
  * Validates and fixes conversation turn sequences for Anthropic API.
  * Anthropic requires strict alternating user→assistant pattern.
@@ -197,5 +216,10 @@ export function validateAnthropicTurns(messages: AgentMessage[]): AgentMessage[]
     messages: stripped,
     role: "user",
     merge: mergeConsecutiveUserTurns,
+    // The provider adapter may promote this exact entry to Anthropic's
+    // mid-conversation system role. Merging it with teammate speech would
+    // incorrectly promote both and destroy the durable two-entry boundary.
+    shouldMerge: (previous, current) =>
+      !isTeamChatGuidanceBoundary(previous) && !isTeamChatGuidanceBoundary(current),
   });
 }

@@ -1,7 +1,7 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
 import { describe, expect, it } from "vitest";
-import type { TeamChatRecord } from "../sessions/team-chat.js";
+import { buildTeamChatGuidanceSystemEntry, type TeamChatRecord } from "../sessions/team-chat.js";
 import { guardSessionManager } from "./session-tool-result-guard-wrapper.js";
 import { sanitizeToolUseResultPairing } from "./session-transcript-repair.js";
 
@@ -176,6 +176,45 @@ describe("guardSessionManager integration", () => {
       .map((entry) => (entry as { message: AgentMessage }).message);
     expect(messages[0]).toMatchObject({ teamChat: incoming });
     expect(messages[1]).not.toHaveProperty("teamChat");
+  });
+
+  it("does not decorate typed team-chat guidance as the visible incoming turn", () => {
+    const incoming: TeamChatRecord = {
+      threadId: "thread-1",
+      fromAgentId: "main",
+      fromSessionKey: "agent:main:main",
+      toAgentId: "researcher",
+      toSessionKey: "agent:researcher:subagent:a2a-thread-1",
+      deliveryMode: "wake",
+      direction: "incoming",
+      replyGuidance: true,
+    };
+    const sm = guardSessionManager(SessionManager.inMemory(), {
+      clientMessageId: "delivery-1",
+      replyToMessage: true,
+      inputProvenance: { kind: "inter_session", sourceSessionKey: incoming.fromSessionKey },
+      teamChat: { record: incoming },
+    });
+    const guidance = buildTeamChatGuidanceSystemEntry({
+      teamChat: incoming,
+      idempotencyKey: "delivery-1:team-chat-guidance",
+    });
+    expect(guidance).toBeDefined();
+
+    sm.appendMessage(guidance as never);
+
+    const persisted = sm.getEntries().find((entry) => entry.type === "message");
+    expect(persisted).toMatchObject({
+      type: "message",
+      message: {
+        idempotencyKey: "delivery-1:team-chat-guidance",
+        provenance: { kind: "internal_system" },
+        openclawSystem: { type: "team-chat-guidance" },
+      },
+    });
+    expect(persisted).not.toHaveProperty("message.clientMessageId");
+    expect(persisted).not.toHaveProperty("message.replyToMessage");
+    expect(persisted).not.toHaveProperty("message.teamChat");
   });
 
   it("strips a copied model-only team-chat envelope before persistence", () => {

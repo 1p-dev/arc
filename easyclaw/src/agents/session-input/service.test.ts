@@ -1,7 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { migrateEasyDb } from "../../easy-db/schema.js";
 import { requireNodeSqlite } from "../../memory/sqlite.js";
-import { createSessionInputDeliveryService, type SessionInputSteerCallbacks } from "./service.js";
+import {
+  createSessionInputDeliveryService,
+  SessionInputPersistenceRepairError,
+  type SessionInputSteerCallbacks,
+} from "./service.js";
 import { createSessionInputQueueStore } from "./store.js";
 
 function deferred() {
@@ -128,8 +132,7 @@ describe("session input delivery service", () => {
       if (item.idempotencyKey === "connection-callback-1") await firstRun.promise;
     });
     const harness = createHarness({
-      trySteer:
-        trySteer as Parameters<typeof createSessionInputDeliveryService>[0]["trySteer"],
+      trySteer: trySteer as Parameters<typeof createSessionInputDeliveryService>[0]["trySteer"],
       runTurn: runTurn as Parameters<typeof createSessionInputDeliveryService>[0]["runTurn"],
     });
     harnesses.push(harness);
@@ -244,6 +247,28 @@ describe("session input delivery service", () => {
 
     expect(harness.deps.runTurn).toHaveBeenCalledOnce();
     expect(harness.store.countQueued()).toBe(0);
+  });
+
+  it("retries a partial-persistence repair failure without replaying the input", async () => {
+    const hasPersisted = vi.fn(() => {
+      throw new SessionInputPersistenceRepairError("guidance append failed");
+    });
+    const harness = createHarness({ hasPersisted });
+    harnesses.push(harness);
+    harness.service.deliver({
+      sessionKey: "agent:main:partial-persistence",
+      idempotencyKey: "partial-persistence-1",
+      input: { kind: "user", text: "Already persisted" },
+    });
+
+    await harness.service.drainNow();
+    await harness.service.waitForIdle();
+
+    expect(hasPersisted).toHaveBeenCalledOnce();
+    expect(harness.deps.trySteer).not.toHaveBeenCalled();
+    expect(harness.deps.runTurn).not.toHaveBeenCalled();
+    expect(harness.deps.appendFailureNotice).not.toHaveBeenCalled();
+    expect(harness.store.countQueued()).toBe(1);
   });
 
   it("defers reply-bearing input to a dedicated queued turn", async () => {

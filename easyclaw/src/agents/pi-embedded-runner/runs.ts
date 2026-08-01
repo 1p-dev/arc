@@ -18,6 +18,10 @@ export type EmbeddedSteerCustomMessage = {
   details?: Record<string, unknown>;
 };
 
+export type EmbeddedSteerMessage =
+  | { kind: "custom"; message: EmbeddedSteerCustomMessage }
+  | { kind: "agent"; message: AgentMessage };
+
 export type EmbeddedRunOrigin = {
   provider?: string;
   accountId?: string;
@@ -139,19 +143,35 @@ export function steerCustomEmbeddedPiMessages(
   messages: readonly EmbeddedSteerCustomMessage[],
   opts?: EmbeddedSteerOptions,
 ): object[] | null {
+  return steerEmbeddedPiMessages(
+    sessionId,
+    messages.map((message) => ({ kind: "custom" as const, message })),
+    opts,
+  );
+}
+
+/** Queue one ordered input batch after a single active-run gate. */
+export function steerEmbeddedPiMessages(
+  sessionId: string,
+  messages: readonly EmbeddedSteerMessage[],
+  opts?: EmbeddedSteerOptions,
+): object[] | null {
   const handle = ACTIVE_EMBEDDED_RUNS.get(sessionId);
-  if (!handle) {
-    diag.debug(`steer custom failed: sessionId=${sessionId} reason=no_active_run`);
+  if (
+    !handle ||
+    (messages.some((item) => item.kind === "agent") && typeof handle.steerMessage !== "function")
+  ) {
+    diag.debug(`steer batch failed: sessionId=${sessionId} reason=no_active_run`);
     opts?.onRejected?.("no_active_run");
     return null;
   }
   if (!handle.isStreaming()) {
-    diag.debug(`steer custom failed: sessionId=${sessionId} reason=not_streaming`);
+    diag.debug(`steer batch failed: sessionId=${sessionId} reason=not_streaming`);
     opts?.onRejected?.("not_streaming");
     return null;
   }
   if (handle.isCompacting()) {
-    diag.debug(`steer custom failed: sessionId=${sessionId} reason=compacting`);
+    diag.debug(`steer batch failed: sessionId=${sessionId} reason=compacting`);
     opts?.onRejected?.("compacting");
     return null;
   }
@@ -164,12 +184,14 @@ export function steerCustomEmbeddedPiMessages(
       opts?.sessionKey,
     )
   ) {
-    diag.debug(`steer custom failed: sessionId=${sessionId} reason=origin_mismatch`);
+    diag.debug(`steer batch failed: sessionId=${sessionId} reason=origin_mismatch`);
     opts.onRejected?.("origin_mismatch");
     return null;
   }
   logMessageQueued({ sessionId, source: "pi-embedded-runner" });
-  return messages.map((message) => handle.steerCustom(message));
+  return messages.map((item) =>
+    item.kind === "custom" ? handle.steerCustom(item.message) : handle.steerMessage!(item.message),
+  );
 }
 
 /**
@@ -186,33 +208,7 @@ export function steerEmbeddedPiAgentMessage(
     sessionKey?: string;
   },
 ): object | null {
-  const handle = ACTIVE_EMBEDDED_RUNS.get(sessionId);
-  if (!handle || !handle.steerMessage) {
-    diag.debug(`steer message failed: sessionId=${sessionId} reason=no_active_run`);
-    return null;
-  }
-  if (!handle.isStreaming()) {
-    diag.debug(`steer message failed: sessionId=${sessionId} reason=not_streaming`);
-    return null;
-  }
-  if (handle.isCompacting()) {
-    diag.debug(`steer message failed: sessionId=${sessionId} reason=compacting`);
-    return null;
-  }
-  if (
-    (opts?.origin || opts?.sessionKey) &&
-    !doesEmbeddedRunSourceMatch(
-      handle,
-      opts?.origin,
-      ACTIVE_EMBEDDED_RUN_INFO.get(sessionId)?.sessionKey,
-      opts?.sessionKey,
-    )
-  ) {
-    diag.debug(`steer message failed: sessionId=${sessionId} reason=origin_mismatch`);
-    return null;
-  }
-  logMessageQueued({ sessionId, source: "pi-embedded-runner" });
-  return handle.steerMessage(message);
+  return steerEmbeddedPiMessages(sessionId, [{ kind: "agent", message }], opts)?.[0] ?? null;
 }
 
 function normalizeOriginPart(value: string | number | undefined): string | undefined {

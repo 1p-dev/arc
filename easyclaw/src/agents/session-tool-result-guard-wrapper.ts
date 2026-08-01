@@ -16,6 +16,7 @@ import { hideAssistantMessageForInternalTurn } from "../sessions/message-display
 import { applyReplyToMessageFlag } from "../sessions/reply-to-message.js";
 import {
   applyTeamChatToPersistedMessage,
+  isTeamChatGuidanceSystemEntry,
   stripTeamChatModelEnvelopeFromAssistantMessage,
   type TeamChatRunContext,
 } from "../sessions/team-chat.js";
@@ -95,6 +96,11 @@ export function guardSessionManager(
   const guard = installSessionToolResultGuard(sessionManager, {
     sessionKey: opts?.sessionKey,
     transformMessageForPersistence: (message) => {
+      // This typed internal entry is already complete. Do not decorate it as
+      // the visible user/team-chat turn that immediately precedes it.
+      if (isTeamChatGuidanceSystemEntry(message)) {
+        return message;
+      }
       const transformed = applyTeamChatToPersistedMessage(
         stripTeamChatModelEnvelopeFromAssistantMessage(
           applyInputProvenanceToUserMessage(

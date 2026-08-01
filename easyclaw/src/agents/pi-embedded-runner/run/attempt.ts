@@ -34,6 +34,7 @@ import type {
   PluginHookBeforePromptBuildResult,
 } from "../../../plugins/types.js";
 import { isCronSessionKey, isSubagentSessionKey } from "../../../routing/session-key.js";
+import { isToolsLoadContinuationInputProvenance } from "../../../sessions/input-provenance.js";
 import { joinPresentTextSegments } from "../../../shared/text/join-segments.js";
 import { buildTtsSystemPromptHint } from "../../../tts/tts.js";
 import { resolveUserPath } from "../../../utils.js";
@@ -168,6 +169,7 @@ import {
   buildEmbeddedSystemPrompt,
   createSystemPromptOverride,
 } from "../system-prompt.js";
+import { queueTrailingTeamChatGuidance } from "../team-chat-guidance.js";
 import { dropThinkingBlocks } from "../thinking.js";
 import { collectAllowedToolNames } from "../tool-name-allowlist.js";
 import { installToolResultContextGuard } from "../tool-result-context-guard.js";
@@ -2948,6 +2950,24 @@ export async function runEmbeddedAttempt(
           },
         },
       );
+      let requiredTurnPersistenceIdempotencyKey: string | undefined;
+      if (
+        !params.resumeFailedTurn &&
+        !isToolsLoadContinuationInputProvenance(params.inputProvenance) &&
+        params.teamChat?.record.direction === "incoming" &&
+        params.teamChat.record.replyGuidance !== false
+      ) {
+        const teamChat = params.teamChat.record;
+        const guidanceIdempotencyKey = `${params.clientMessageId?.trim() || params.runId}:team-chat-guidance`;
+        const guidance = queueTrailingTeamChatGuidance(
+          (message) => activeSession.agent.steer(message),
+          { teamChat, idempotencyKey: guidanceIdempotencyKey },
+        );
+        if (!guidance) {
+          throw new Error("team_chat_guidance_queue_failed");
+        }
+        requiredTurnPersistenceIdempotencyKey = guidanceIdempotencyKey;
+      }
       try {
         const prior = await sanitizeSessionHistory({
           messages: activeSession.messages,
@@ -3126,6 +3146,7 @@ export async function runEmbeddedAttempt(
         session: activeSession,
         sessionManager,
         onTurnPersisted: params.onTurnPersisted,
+        requiredUserMessageIdempotencyKey: requiredTurnPersistenceIdempotencyKey,
       });
 
       const {

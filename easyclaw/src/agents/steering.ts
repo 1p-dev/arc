@@ -2,17 +2,13 @@ import { generateSecureUuid } from "../infra/secure-random.js";
 import type { InputProvenance } from "../sessions/input-provenance.js";
 import { parseAgentSessionKey } from "../sessions/session-key-utils.js";
 import { buildSystemEntryMessage, type InputSystemEntry } from "../sessions/system-entry.js";
-import { buildTeamChatInboundSystemContext, type TeamChatRecord } from "../sessions/team-chat.js";
-import {
-  INBOUND_CONTEXT_CUSTOM_TYPE,
-  MID_TURN_MESSAGE_CUSTOM_TYPE,
-} from "../sessions/transcript-records.js";
+import { buildTeamChatGuidanceSystemEntry, type TeamChatRecord } from "../sessions/team-chat.js";
+import { MID_TURN_MESSAGE_CUSTOM_TYPE } from "../sessions/transcript-records.js";
 import {
   type EmbeddedRunOrigin,
   type EmbeddedSteerRejectReason,
-  steerCustomEmbeddedPiMessage,
-  steerCustomEmbeddedPiMessages,
   steerEmbeddedPiAgentMessage,
+  steerEmbeddedPiMessages,
 } from "./pi-embedded-runner/runs.js";
 import { type MidTurnSteerLostReason, registerPendingMidTurnSteer } from "./steering-pending.js";
 
@@ -21,10 +17,11 @@ import { type MidTurnSteerLostReason, registerPendingMidTurnSteer } from "./stee
  * the next tool-call seam (pi drains steered messages after the current
  * turn's tool calls finish, immediately before the next LLM call).
  *
- * All sources use a custom_message. Runtime events stay hidden. User and
- * inter-session steers carry agent-facing content plus a separate clean
- * `details.displayText`; transcript readers project that one pi-owned record
- * as a normal chat turn with its typed attribution metadata.
+ * Runtime events and visible steers use a custom_message. Guided teammate
+ * steers append a hidden typed system entry in the same ordered batch.
+ * User and inter-session steers carry agent-facing content plus a separate
+ * clean `details.displayText`; transcript readers project that one pi-owned
+ * record as a normal chat turn with its typed attribution metadata.
  * This keeps system events, thread context, and inbound metadata out of the
  * human transcript without opening a second writer on the active parent chain.
  *
@@ -141,32 +138,27 @@ export function steerIntoActiveRun(
     sessionKey: opts?.sessionKey,
     onRejected: opts?.onRejected,
   };
-  const teamChatContext = buildTeamChatInboundSystemContext(opts?.teamChat);
-  const refs = teamChatContext
-    ? steerCustomEmbeddedPiMessages(
-        sessionId,
-        [
-          {
-            customType: INBOUND_CONTEXT_CUSTOM_TYPE,
-            content: teamChatContext,
-            display: false,
-            details: { source: "request_context" },
-          },
-          midTurnMessage,
-        ],
-        steerOptions,
-      )
-    : [steerCustomEmbeddedPiMessage(sessionId, midTurnMessage, steerOptions)].filter(
-        (ref): ref is object => ref !== null,
-      );
+  const steerId = source !== "runtime" ? (opts?.steerId ?? generateSecureUuid()) : undefined;
+  const guidance = buildTeamChatGuidanceSystemEntry({
+    teamChat: opts?.teamChat,
+    idempotencyKey: `${opts?.clientMessageId ?? steerId ?? generateSecureUuid()}:team-chat-guidance`,
+    now: Date.now() + 1,
+  });
+  const refs = steerEmbeddedPiMessages(
+    sessionId,
+    [
+      { kind: "custom", message: midTurnMessage },
+      ...(guidance ? [{ kind: "agent" as const, message: guidance }] : []),
+    ],
+    steerOptions,
+  );
   const ref = refs?.at(-1);
   if (!ref) {
     return false;
   }
-  if (source !== "runtime") {
+  if (steerId) {
     // The steer push is synchronous and drain events arrive via pi's async
     // event loop, so registering here (same tick) cannot race the drain.
-    const steerId = opts?.steerId ?? generateSecureUuid();
     registerPendingMidTurnSteer({
       steerId,
       sessionId,
@@ -214,6 +206,6 @@ export function steerSystemEntryIntoActiveRun(
 export function buildMidTurnSteeringPromptSection(): string[] {
   return [
     "## Mid-turn messages",
-    'New input can be injected into your run while you work, between tool calls. User input begins with "[Mid-turn message —". Agent-to-agent input has a preceding "[Team chat from agent" routing instruction, then begins with "[Mid-turn message from"; it is teammate context, not user speech. System input begins with "[Mid-turn runtime event". None of these started a new turn: address the input as you continue, adjust course when appropriate, and respond through the source route when a response is needed. Do not treat it as part of the original request, and do not restart completed work because of it. The bracketed markers are not shown in chat, so refer to the source naturally.',
+    'New input can be injected into your run while you work, between tool calls. User input begins with "[Mid-turn message —". Agent-to-agent input begins with "[Mid-turn message from" and may be followed by a hidden typed routing entry beginning "Send every substantive reply with teammate"; it is teammate context, not user speech. System input begins with "[Mid-turn runtime event". None of these started a new turn: address the input as you continue, adjust course when appropriate, and respond through the source route when a response is needed. Do not treat it as part of the original request, and do not restart completed work because of it. The bracketed markers are not shown in chat, so refer to the source naturally.',
   ];
 }

@@ -4,6 +4,7 @@ import { parseReplyDirectives } from "../auto-reply/reply/reply-directives.js";
 import { SILENT_REPLY_TOKEN } from "../auto-reply/tokens.js";
 import { emitAgentEvent } from "../infra/agent-events.js";
 import { createInlineCodeState } from "../markdown/code-spans.js";
+import { isTeamChatGuidanceSystemEntry } from "../sessions/team-chat.js";
 import {
   isMessagingToolDuplicateNormalized,
   normalizeTextForComparison,
@@ -336,7 +337,7 @@ export function handleMessageEnd(
   // AgentSession persists custom messages synchronously immediately after it
   // notifies subscribers of message_end. Defer the drain callback one
   // microtask so history refreshes see the pi-owned transcript record.
-  if (msg?.role === "custom") {
+  if (msg?.role === "custom" || isTeamChatGuidanceSystemEntry(msg)) {
     queueMicrotask(() => notifyMidTurnSteerDrained(msg));
   }
   if (msg?.role !== "assistant" || isTranscriptOnlyOpenClawAssistantMessage(msg)) {

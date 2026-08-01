@@ -55,6 +55,8 @@ export function observeTurnPersistence(params: {
   session: AgentSession;
   sessionManager: SessionManager;
   onTurnPersisted?: () => void;
+  /** Wait for this trailing input before acknowledging a multi-message turn. */
+  requiredUserMessageIdempotencyKey?: string;
 }): TurnPersistenceObserver {
   if (!params.onTurnPersisted) {
     return {
@@ -101,7 +103,12 @@ export function observeTurnPersistence(params: {
       return result;
     }
 
-    if (persisted.message.role === "user" && !userWriteObserved) {
+    const persistedIdempotencyKey = (persisted.message as { idempotencyKey?: unknown })
+      .idempotencyKey;
+    const isRequiredUserWrite =
+      !params.requiredUserMessageIdempotencyKey ||
+      persistedIdempotencyKey === params.requiredUserMessageIdempotencyKey;
+    if (persisted.message.role === "user" && !userWriteObserved && isRequiredUserWrite) {
       userWriteObserved = true;
       pendingUserEntryId = result;
       userWrite.resolve();
