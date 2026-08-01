@@ -294,15 +294,25 @@ export function buildTeamChatInboundSystemContext(teamChat?: TeamChatRecord): st
   if (teamChat?.direction !== "incoming") {
     return undefined;
   }
+  const correlation = [
+    teamChat.replyId ? `replyId=${JSON.stringify(teamChat.replyId)}` : undefined,
+    teamChat.replyTo?.length ? `replyTo=${JSON.stringify(teamChat.replyTo)}` : undefined,
+  ]
+    .filter(Boolean)
+    .join(" ");
+  const prefix =
+    `[Team chat from agent ${JSON.stringify(teamChat.fromAgentId)}, not the operator]` +
+    (correlation ? ` [Correlation only: ${correlation}]` : "");
   if (teamChat.jobId && teamChat.taskId) {
     return (
-      `[Team chat from agent ${JSON.stringify(teamChat.fromAgentId)}, not the operator] ` +
+      `${prefix} ` +
       "Report the terminal outcome with task_complete, task_fail, or task_drop. " +
       "Do not send a separate teammate completion; normal final text stays local."
     );
   }
   return (
-    `[Team chat from agent ${JSON.stringify(teamChat.fromAgentId)}, not the operator] ` +
+    `${prefix} An answer or result from another agent normally needs no team-chat response: ` +
+    `use it as context, and do not acknowledge, thank, confirm receipt, or repeat it back. ` +
     `If a response is needed, send it through teammate(action="send", ` +
     `sessionKey=${JSON.stringify(teamChat.fromSessionKey)}, message="<reply>"). Never put a ` +
     `substantive team-chat response only in your final. Do not send one for an informational ` +

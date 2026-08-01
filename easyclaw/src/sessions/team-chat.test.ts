@@ -233,6 +233,9 @@ describe("team chat transcript metadata", () => {
     expect(context).toContain(
       'teammate(action="send", sessionKey="agent:main:main", message="<reply>")',
     );
+    expect(context).toContain('Correlation only: replyId="reply-1"');
+    expect(context).toContain("An answer or result from another agent normally needs no");
+    expect(context).toContain("do not acknowledge, thank, confirm receipt, or repeat it back");
     expect(context).toContain("Never put a substantive team-chat response only in your final");
     expect(context).toContain("informational message, an explicit no-reply request");
     expect(context).toContain("answer the operator in this session");
