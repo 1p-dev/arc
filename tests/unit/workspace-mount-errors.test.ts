@@ -12,4 +12,12 @@ describe("workspace mount error classification", () => {
       detail: raw,
     });
   });
+
+  it("explains an rclone job that disappeared before completion", () => {
+    expect(classifySyncError("rclone_job_evicted_before_completion")).toEqual({
+      kind: "service",
+      message: "Failed: the cloud sync result was lost before completion could be confirmed. Use Sync now to retry. Repeated failures pause automatic sync.",
+      detail: "rclone_job_evicted_before_completion",
+    });
+  });
 });

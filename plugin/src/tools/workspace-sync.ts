@@ -1067,9 +1067,13 @@ export async function handleWorkspaceOAuthCallback(params: {
 function rcloneJobConfig(): Record<string, unknown> {
   const transfersRaw = Number.parseInt(process.env.WORKSPACE_SYNC_TRANSFERS ?? "", 10);
   const checkersRaw = Number.parseInt(process.env.WORKSPACE_SYNC_CHECKERS ?? "", 10);
+  const listCutoffRaw = Number.parseInt(process.env.WORKSPACE_SYNC_LIST_CUTOFF ?? "", 10);
   const config: Record<string, unknown> = {
     Transfers: Number.isFinite(transfersRaw) && transfersRaw > 0 ? transfersRaw : 2,
     Checkers: Number.isFinite(checkersRaw) && checkersRaw > 0 ? checkersRaw : 4,
+    // Rclone's one-million-entry default can consume about 1 GB while sorting
+    // one large directory. Spill to disk much sooner on the shared instance.
+    ListCutoff: Number.isFinite(listCutoffRaw) && listCutoffRaw > 0 ? listCutoffRaw : 10_000,
     // Recursive listing (--fast-list). An rc-submitted bisync does NOT enable
     // ListR by itself, and without it the listing phase walks the remote one
     // directory per API call at round-trip latency -- on a 2.3k-dir Google
@@ -1089,6 +1093,7 @@ function rcloneCliJobOptions(): Record<string, RcloneCommandOption> {
   return {
     transfers: String(config.Transfers),
     checkers: String(config.Checkers),
+    "list-cutoff": String(config.ListCutoff),
     "fast-list": Boolean(config.UseListR),
     ...(config.BwLimit ? { bwlimit: String(config.BwLimit) } : {}),
   };

@@ -31,6 +31,7 @@ import {
   describeMountConflict,
   findMountOverlaps,
   assessWorkspaceMountCapacity,
+  isScheduledSyncCircuitOpen,
   shouldSkipScheduledSync,
   type MountPathInfo,
   type WorkspaceMountCapacityDecision,
@@ -1108,9 +1109,11 @@ export async function workspaceSyncAll(params: {
     if (params.scheduled) {
       const { failures, lastAttemptAtMs, lastCompletedAtMs, lastDurationMs } = mountRecentSyncSignals(db, mount.id);
       if (shouldSkipScheduledSync({ consecutiveFailures: failures, lastAttemptAtMs, nowMs: Date.now(), lastCompletedAtMs, lastDurationMs })) {
-        const reason = failures >= 3
-          ? `backing off after ${failures} consecutive failures`
-          : `paced — the previous sync pass took ${Math.round((lastDurationMs ?? 0) / 1000)}s; waiting before the next scheduled pass`;
+        const reason = isScheduledSyncCircuitOpen(failures)
+          ? `automatic sync paused after ${failures} consecutive failures; use Sync now to retry`
+          : failures >= 3
+            ? `backing off after ${failures} consecutive failures`
+            : `paced — the previous sync pass took ${Math.round((lastDurationMs ?? 0) / 1000)}s; waiting before the next scheduled pass`;
         tasks.push(Promise.resolve({ mountId: mount.id, operationId: "", status: "skipped" as const, error: reason }));
         continue;
       }

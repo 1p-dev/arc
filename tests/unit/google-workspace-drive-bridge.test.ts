@@ -83,6 +83,7 @@ describe("Google Workspace Drive rclone bridge", () => {
       arg: [
         "--transfers=2",
         "--checkers=4",
+        "--list-cutoff=10000",
         "--fast-list",
         "--create-empty-src-dirs",
         "--force",
@@ -100,6 +101,18 @@ describe("Google Workspace Drive rclone bridge", () => {
     );
     expect(safeError).toContain("<google-drive-connection>:Folder A");
     expect(safeError).not.toContain("refresh:one"); // secret-scan-ok: fixture assertion
+
+    const daemonRequest = buildRcloneTransferRequest({
+      direction: "bisync",
+      localPath: "/workspace",
+      remotePath: "drive:Folder A",
+      memoryOnlyConfig: false,
+    });
+    expect(daemonRequest.payload._config).toMatchObject({
+      Transfers: 2,
+      Checkers: 4,
+      ListCutoff: 10_000,
+    });
   });
 
   it("resolves a Vault-backed remote for each operation without creating rclone config", async () => {
@@ -439,6 +452,87 @@ describe("Google Workspace Drive rclone bridge", () => {
     })).resolves.toEqual([
       expect.objectContaining({ mountId: "mount-1", status: "done" }),
     ]);
+  });
+
+  it("pauses scheduled sync after six failures but keeps manual retry available", async () => {
+    configureGoogleWorkspaceDriveRuntime({
+      googleWorkspaceDriveCredentials: async () => ({
+        connectionId: "vault-item-1",
+        accountEmail: DRIVE_USER_EMAIL,
+        clientId: "client.apps.googleusercontent.com", // secret-scan-ok: fixture
+        clientSecret: "client-secret", // secret-scan-ok: fixture
+        refreshToken: "refresh-token", // secret-scan-ok: fixture
+        accessToken: "access-token", // secret-scan-ok: fixture
+        accessTokenExpiresAt: Date.now() + 3_600_000,
+      }),
+    });
+    const remote = workspaceGoogleDriveRemoteConnect({
+      connectionId: "vault-item-1",
+      projectId: "project-a",
+      accountEmail: DRIVE_USER_EMAIL,
+    });
+    const db = getDb();
+    const now = new Date().toISOString();
+    db.prepare(
+      "INSERT INTO workspaces (id, slug, name, localPath, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?, ?)",
+    ).run("workspace-circuit", "workspace-circuit", "Workspace", root, now, now);
+    db.prepare(
+      `INSERT INTO workspace_mount_points
+       (id, workspaceId, remoteId, remotePath, localSubPath, direction, createdAt)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    ).run("mount-circuit", "workspace-circuit", remote.id, "Easy", "Google Drive", "bisync", now);
+    const insertFailure = db.prepare(
+      `INSERT INTO sync_operations
+       (id, jobId, remoteId, mountId, direction, status, startedAt, completedAt, error)
+       VALUES (?, ?, ?, ?, ?, 'failed', ?, ?, ?)`,
+    );
+    for (let index = 0; index < 6; index += 1) {
+      const at = new Date(Date.now() - index * 60_000).toISOString();
+      insertFailure.run(
+        `failed-operation-${index}`,
+        "workspace-circuit",
+        remote.id,
+        "mount-circuit",
+        "bisync",
+        at,
+        at,
+        "rclone_job_evicted_before_completion",
+      );
+    }
+
+    const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.endsWith("/core/command")) {
+        return new Response(JSON.stringify({ jobid: 42 }), { status: 200 });
+      }
+      if (url.endsWith("/job/status")) {
+        return new Response(JSON.stringify({ finished: true, success: true, output: {} }), { status: 200 });
+      }
+      throw new Error(`Unexpected rclone endpoint: ${url}`);
+    });
+
+    await expect(workspaceSyncAll({
+      workspaceId: "workspace-circuit",
+      jobId: "workspace-circuit",
+      mountId: "mount-circuit",
+      scheduled: true,
+    })).resolves.toEqual([
+      expect.objectContaining({
+        mountId: "mount-circuit",
+        status: "skipped",
+        error: "automatic sync paused after 6 consecutive failures; use Sync now to retry",
+      }),
+    ]);
+    expect(fetch).not.toHaveBeenCalled();
+
+    await expect(workspaceSyncAll({
+      workspaceId: "workspace-circuit",
+      jobId: "workspace-circuit",
+      mountId: "mount-circuit",
+    })).resolves.toEqual([
+      expect.objectContaining({ mountId: "mount-circuit", status: "done" }),
+    ]);
+    expect(fetch).toHaveBeenCalled();
   });
 
   it("reuses one logical remote and disconnects it without touching persistent rclone config", async () => {

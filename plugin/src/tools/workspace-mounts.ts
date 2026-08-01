@@ -18,6 +18,7 @@ export type SyncErrorKind =
   | "auth"
   | "throttled"
   | "network"
+  | "service"
   | "too_large"
   | "unknown";
 
@@ -106,6 +107,13 @@ export function classifySyncError(raw: string | undefined | null): ClassifiedSyn
     return {
       kind: "network",
       message: "Failed — could not reach the cloud provider (network problem).",
+      detail,
+    };
+  }
+  if (lower.includes("rclone_job_evicted_before_completion")) {
+    return {
+      kind: "service",
+      message: "Failed: the cloud sync result was lost before completion could be confirmed. Use Sync now to retry. Repeated failures pause automatic sync.",
       detail,
     };
   }
@@ -308,15 +316,22 @@ export function defaultLocalSubPathFor(remote: { label?: string | null; provider
 // Scheduled-sync backoff
 // ---------------------------------------------------------------------------
 
+export const WORKSPACE_SYNC_FAILURE_CIRCUIT_THRESHOLD = 6;
+
+export function isScheduledSyncCircuitOpen(consecutiveFailures: number): boolean {
+  return consecutiveFailures >= WORKSPACE_SYNC_FAILURE_CIRCUIT_THRESHOLD;
+}
+
 /**
  * Backoff window for scheduler-driven syncs of a mount that keeps failing.
- * Manual "sync now" is never subject to this -- only the periodic poller.
- * Returns the minimum quiet period since the last attempt, in ms.
+ * Manual "sync now" is never subject to this -- only automatic syncs.
+ * Returns the minimum quiet period since the last attempt, in ms, or Infinity
+ * once the failure circuit is open.
  */
 export function scheduledSyncBackoffMs(consecutiveFailures: number): number {
   if (consecutiveFailures < 3) return 0;
-  if (consecutiveFailures < 6) return 10 * 60 * 1000;
-  return 60 * 60 * 1000;
+  if (!isScheduledSyncCircuitOpen(consecutiveFailures)) return 10 * 60 * 1000;
+  return Number.POSITIVE_INFINITY;
 }
 
 /**
@@ -349,6 +364,7 @@ export function shouldSkipScheduledSync(input: {
   lastCompletedAtMs?: number | null;
   lastDurationMs?: number | null;
 }): boolean {
+  if (isScheduledSyncCircuitOpen(input.consecutiveFailures)) return true;
   const backoff = scheduledSyncBackoffMs(input.consecutiveFailures);
   if (backoff > 0 && input.lastAttemptAtMs !== null && input.nowMs - input.lastAttemptAtMs < backoff) {
     return true;
