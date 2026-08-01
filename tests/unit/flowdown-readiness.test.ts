@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  assessChannelDeliveryReadiness,
   assessChannelReadiness,
   assessWebhookReadiness,
   finaliseFlowReadinessReport,
@@ -84,6 +85,43 @@ function webhookSnapshot(
 }
 
 describe("Flowdown ingress readiness", () => {
+  it("blocks an outbound route that names a channel account which does not exist", () => {
+    const missing = assessChannelDeliveryReadiness({
+      id: "operator-whatsapp",
+      channel: "whatsapp",
+      accountId: "main",
+    });
+    const ready = assessChannelDeliveryReadiness({
+      id: "operator-whatsapp",
+      channel: "whatsapp",
+      accountId: "default",
+      account: {
+        exists: true,
+        enabled: true,
+        configured: true,
+        running: true,
+        connected: true,
+        healthState: "healthy",
+        hasError: false,
+      },
+    });
+
+    expect(missing).toMatchObject({
+      status: "blocked",
+      readyForBuild: false,
+      readyForActivation: false,
+    });
+    expect(missing.checks).toContainEqual(expect.objectContaining({
+      code: "delivery_account_missing",
+      status: "block",
+    }));
+    expect(ready).toMatchObject({
+      status: "ready",
+      readyForBuild: true,
+      readyForActivation: false,
+    });
+  });
+
   it("passes healthy static channel checks without claiming live proof", () => {
     const result = assessChannelReadiness(channelSnapshot({ triggers: [] }), "prebuild");
 

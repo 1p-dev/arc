@@ -30,7 +30,7 @@ Make the operator's process work in real life, not merely compile. Resolve what 
 
 ```text
 operator chat
-  -> interactive source, dependency and ingress preflight
+  -> interactive source, dependency and external readiness preflight
   -> source-bound, single-use dispatch permit
   -> managed compile coordinator
   -> simple: one coding worker
@@ -43,7 +43,7 @@ operator chat
 
 `flow_build` proves that the artifact compiles, its declared scenarios pass and every acceptance case reaches an allowed outcome. It does not prove that an external channel or webhook admits a real event.
 
-`flowdown_check_readiness` owns provider and ingress evidence. A provider marked active is only configured. The operator chat seals its prebuild result into the job; coordinator and worker contexts consume the durable snapshot instead of repeating the interview and checks. External-trigger flows are not described as live until the readiness report says they are ready for activation. Synthetic `flow_runs_start` calls and acceptance fixtures do not count as real ingress proof.
+`flowdown_check_readiness` owns provider, ingress and declared delivery-account evidence. A provider marked active is only configured, and a healthy channel does not prove that a contact's named account exists. The operator chat seals its prebuild result into the job; coordinator and worker contexts consume the durable snapshot instead of repeating the interview and checks. One operator-authorised test message through the exact contact route belongs in that interactive pre-flight, never in activation. External-trigger flows are not described as live until the readiness report says they are ready for activation. Synthetic `flow_runs_start` calls and acceptance fixtures do not count as real ingress proof.
 
 ## Runtime boundary
 

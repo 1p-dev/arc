@@ -37,6 +37,7 @@ describe("Flowdown compiler workflow skills", () => {
   it("keeps planning compact and readiness evidence typed", () => {
     const plan = readSkill("plugin/skill-data/flowdown-compile-plan/SKILL.md");
     const preflight = readSkill("plugin/skill-data/flowdown-compiler-preflight/SKILL.md");
+    const system = readSkill("plugin/skills/flowdown-compiler-system/SKILL.md");
 
     expect(plan).toContain("Use exactly these five sections");
     expect(plan).toContain("Do not copy it into the flow directory");
@@ -49,6 +50,10 @@ describe("Flowdown compiler workflow skills", () => {
     expect(preflight).toContain("read-only");
     expect(preflight).toContain("readyForActivation");
     expect(preflight).toContain("readyForLive");
+    expect(preflight).toContain("every distinct outbound channel/account route");
+    expect(preflight).toContain("the same `delivery` entries");
+    expect(system).toContain("provider, ingress and declared delivery-account evidence");
+    expect(system).toContain("never in activation");
   });
 
   it("requires independent acceptance cases and rejects the old coverage-table contract", () => {
@@ -86,6 +91,11 @@ describe("Flowdown compiler workflow skills", () => {
     expect(entry).toContain('"readiness"');
     expect(entry).toContain("not a task plan; the specialist coordinator owns the execution shape");
     expect(entry).toContain("This is a managed Flowdown compile; use flowdown-compile-coordinator");
+    expect(entry).toContain("one entry per distinct channel/account route");
+    expect(entry).toContain('A blank contact account means `accountId:"default"`');
+    expect(entry).toContain("Send it once during this interactive pre-flight");
+    expect(entry).toContain("Activation only reruns read-only readiness");
+    expect(entry).toContain("delivery routes: <channel/account pairs or none");
     expect(entry).not.toContain("Classify simple versus complex deterministically");
     expect(buildChat).toContain("## Operator pre-flight");
     expect(buildChat).toContain("- Unresolved operator inputs: none");
@@ -93,6 +103,11 @@ describe("Flowdown compiler workflow skills", () => {
     expect(buildChat).toContain("use `todo` before the first pause");
     expect(buildChat).toContain("Await the accepted build");
     expect(buildChat).toContain("Coordinator and compiler progress remains in job tasks");
+
+    const whatsapp = readSkill("plugin/skills/whatsapp-connect/SKILL.md");
+    expect(whatsapp).toContain("WhatsApp contact accounts are channel-specific");
+    expect(whatsapp).toContain("never copy an account such as `main` from Telegram");
+    expect(whatsapp).toContain("must use the stored WhatsApp address and the same `accountId`");
   });
 
   it("keeps trigger diagnostics neutral until bounded evidence identifies a mechanism", () => {

@@ -15,7 +15,7 @@ Synthetic acceptance starts after the external admission boundary. It can prove 
 
 ## 1. Seal external readiness with the operator
 
-The operator-present build chat owns prebuild readiness. Before `job_create`, call `flowdown_check_readiness` with `phase:"prebuild"`, the exact source path and every intended external ingress.
+The operator-present build chat owns prebuild readiness. Before `job_create`, call `flowdown_check_readiness` with `phase:"prebuild"`, the exact source path, every intended external ingress and every distinct outbound channel/account route.
 
 ```jsonc
 {
@@ -31,11 +31,18 @@ The operator-present build chat owns prebuild readiness. Before `job_create`, ca
       "senderIds": ["<expected human or automated sender>"],
       "messageType": "text"
     }
+  ],
+  "delivery": [
+    {
+      "id": "primary-output",
+      "channel": "<delivery channel>",
+      "accountId": "<exact channel account or default>"
+    }
   ]
 }
 ```
 
-Derive expected senders, conversations, provider identities and event types from `FLOW.md`, `REVIEW.md`, real samples and the operator's decisions. A channel trigger must narrow the same contract in its manifest with exact `filter.source`, `filter.channel`, `filter.accountId`, non-wildcard `filter.from`, and `filter.messageType` where the readiness expectation declares one. The trigger may be narrower than the readiness contract, never broader.
+Derive expected senders, conversations, provider identities, event types and delivery routes from `FLOW.md`, `REVIEW.md`, the contacts directory, real samples and the operator's decisions. A blank contact account is the channel's `default` account; never reuse an account ID from another channel. A channel trigger must narrow the same ingress contract in its manifest with exact `filter.source`, `filter.channel`, `filter.accountId`, non-wildcard `filter.from`, and `filter.messageType` where the readiness expectation declares one. The trigger may be narrower than the ingress contract, never broader.
 
 Interpret the typed result:
 
@@ -74,7 +81,7 @@ When the sealed trigger record carries an earlier execution error, pass it inter
 
 ## 4. Prove activation and live ingress separately
 
-After `flow_build` accepts the immutable artifact and registers external triggers disabled, call `flowdown_check_readiness` with `phase:"activation"` and `requireRecentEvidence:false`. This report must bind the exact current build, source, path, workspace and ingress digest.
+After `flow_build` accepts the immutable artifact and registers external triggers disabled, call `flowdown_check_readiness` with `phase:"activation"`, `requireRecentEvidence:false` and the same `delivery` entries. This report must bind the exact current build, source, path, workspace and ingress digest. It rechecks delivery status without sending another message.
 
 - `readyForActivation:false`: leave the route disabled and return the stable blocking check.
 - `readyForActivation:true`: the coordinator may enable the exact route.

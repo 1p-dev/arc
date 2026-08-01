@@ -155,7 +155,7 @@ Do not copy the plan, individual acceptance cases or coverage rows into the coor
 
 ## 7. Activation evidence
 
-For an external trigger, use the worker's activation readiness result or call `flowdown_check_readiness({phase:"activation", requireRecentEvidence:false, ...})` after the route exists.
+For an external trigger, use the worker's activation readiness result or call `flowdown_check_readiness({phase:"activation", requireRecentEvidence:false, ...})` with the same sealed delivery entries after the route exists. This check is read-only; the one authorised test message already happened in operator pre-flight.
 
 - `readyForActivation: false`: leave it disabled and return the stable blocking check and remediation owner.
 - `readyForActivation: true`: activate the disabled route with `flow_triggers_set_state` and confirm the resulting state. This says it is safe to enable, not that real ingress has been proven.

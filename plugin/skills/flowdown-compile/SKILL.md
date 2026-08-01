@@ -33,13 +33,16 @@ Read `## Description`, `## What This Process Needs`, `## Setup`, `## Requires`, 
 - accounts and external services;
 - connections or direct broker bindings;
 - contacts, recipients and rosters;
+- exact outbound channel and account routes for every external recipient;
 - skills and data sources;
 - schedules and operator-tunable choices;
 - every expected external sender or webhook source.
 
 Call `flowdown_check_capabilities` once for declared tools and skills. Its result also supplies the runtime catalogue, exact recommended reference path and current operator-preflight state used by the compiler.
 
-Call `flowdown_check_readiness({phase:"prebuild", path, ingress:[...]})` for each channel or webhook input. Pass exact human and automated senders, account IDs, conversations, event types and source scopes. Do not stop at “provider active” and do not manually reproduce channel allowlist semantics.
+Call `flowdown_check_readiness({phase:"prebuild", path, ingress:[...], delivery:[...]})` for each channel or webhook input and every external output. Pass exact human and automated senders, conversations, event types and source scopes for ingress. For delivery, resolve the contact directory first and pass one entry per distinct channel/account route. A blank contact account means `accountId:"default"`; account IDs are channel-specific, so never copy one from another channel.
+
+After static readiness passes, ask the operator for permission to send one short test message per distinct delivery route. Use `oc_message` with the contact row's exact channel, address and `accountId`; do not omit or change a named account for the test. Send it once during this interactive pre-flight and record the successful route in `REVIEW.md`. Activation only reruns read-only readiness with the same `delivery` entries. If the operator declines the message, record delivery as unproven and do not describe the flow as end-to-end verified.
 
 Run this admission inventory before asking the operator to choose ingress scope. For a newly authored flow, write the provisional source implied by the operator's requested outcome, then check it before presenting sender or webhook options. When the requested sender scope is broad or undecided, use `senderIds:["*"]` to inspect the existing adapter policy; this means every sender that policy admits, not unrestricted inbound access. Present true account-level widening as a separate operator action. Re-run readiness against the final scope after the operator decides.
 
@@ -141,6 +144,7 @@ Resolved inputs:
 - REVIEW.md amendments: <short list or none>
 - connections/bindings: <stable names or none>
 - contacts/lists: <stable ids or none>
+- delivery routes: <channel/account pairs or none; pre-flight message pass | unproven>
 - skills/data sources: <names or none>
 - operator decisions: <short list or none>
 - operator pre-flight: complete for source hash <sha256>

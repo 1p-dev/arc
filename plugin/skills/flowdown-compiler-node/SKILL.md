@@ -154,7 +154,7 @@ An accepted artifact is an immutable server snapshot with an integrity seal. Do 
 
 ## 10. Finish with evidence
 
-If external ingress is required, call `flowdown_check_readiness` with `phase:"activation"` and `requireRecentEvidence:false` after the disabled route exists. Return `readyForActivation` to the coordinator; the worker does not enable the route. If the brief includes already-observed natural evidence, a second `requireRecentEvidence:true` report may also return `readyForLive`. Do not send a real external event unless the operator or brief explicitly authorised that test, and never treat `test_fire` as live proof.
+If external ingress is required, call `flowdown_check_readiness` with `phase:"activation"`, `requireRecentEvidence:false` and the same sealed delivery entries after the disabled route exists. Return `readyForActivation` to the coordinator; the worker does not enable the route or send another delivery test. If the brief includes already-observed natural evidence, a second `requireRecentEvidence:true` report may also return `readyForLive`. Do not send a real external event unless the operator or brief explicitly authorised that test, and never treat `test_fire` as live proof.
 
 Call `task_complete` with one compact structured result:
 

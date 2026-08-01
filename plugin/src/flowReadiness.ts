@@ -24,6 +24,16 @@ export type FlowReadinessIngressResult = {
   checks: FlowReadinessCheck[];
 };
 
+export type FlowReadinessDeliveryResult = {
+  id: string;
+  channel: string;
+  accountId: string;
+  status: "ready" | "blocked";
+  readyForBuild: boolean;
+  readyForActivation: boolean;
+  checks: FlowReadinessCheck[];
+};
+
 export type FlowReadinessReport = {
   version: 1;
   phase: FlowReadinessPhase;
@@ -38,6 +48,7 @@ export type FlowReadinessReport = {
     sourceHash: string;
   };
   ingress: FlowReadinessIngressResult[];
+  delivery: FlowReadinessDeliveryResult[];
   reportId: string;
   digest: string;
   generatedAt: string;
@@ -97,6 +108,13 @@ export type ChannelReadinessSnapshot = {
   diagnostics: ReadinessDiagnostic[];
   requireRecentEvidence: boolean;
   evidenceSince: number;
+};
+
+export type ChannelDeliveryReadinessSnapshot = {
+  id: string;
+  channel: string;
+  accountId: string;
+  account?: ReadinessAccountSnapshot;
 };
 
 export type WebhookReadinessSnapshot = {
@@ -191,6 +209,63 @@ function accountHealthStatus(
   return "unknown";
 }
 
+function channelAccountChecks(params: {
+  channel: string;
+  account: ReadinessAccountSnapshot | undefined;
+  purpose: "ingress" | "delivery";
+}): FlowReadinessCheck[] {
+  const prefix = params.purpose === "ingress" ? "channel_account" : "delivery_account";
+  const purpose = params.purpose === "ingress" ? "receive events" : "send messages";
+  const account = params.account;
+  if (!account?.exists) {
+    return [
+      check(
+        `${prefix}_missing`,
+        "block",
+        `The selected channel account does not exist in live channel status for ${purpose}.`,
+      ),
+    ];
+  }
+
+  const enabledStatus: FlowReadinessCheckStatus =
+    account.enabled === true ? "pass" : account.enabled === false ? "block" : "unknown";
+  const configuredStatus: FlowReadinessCheckStatus =
+    account.configured === true ? "pass" : account.configured === false ? "block" : "unknown";
+  const healthStatus = accountHealthStatus(params.channel, account);
+  return [
+    check(
+      `${prefix}_enabled`,
+      enabledStatus,
+      enabledStatus === "pass"
+        ? "The selected channel account is enabled."
+        : enabledStatus === "block"
+          ? "The selected channel account is disabled."
+          : "The selected channel account's enabled state is unavailable.",
+    ),
+    check(
+      `${prefix}_configured`,
+      configuredStatus,
+      configuredStatus === "pass"
+        ? "The selected channel account is configured."
+        : configuredStatus === "block"
+          ? "The selected channel account is not configured."
+          : "The selected channel account's configured state is unavailable.",
+    ),
+    check(
+      `${prefix}_healthy`,
+      healthStatus,
+      healthStatus === "pass"
+        ? `The selected channel account is healthy enough to ${purpose}.`
+        : `The selected channel account is not confirmed healthy enough to ${purpose}.`,
+      true,
+      {
+        running: account.running ?? null,
+        connected: account.connected ?? null,
+      },
+    ),
+  ];
+}
+
 function diagnosticCheck(diagnostics: readonly ReadinessDiagnostic[]): FlowReadinessCheck {
   const total = diagnostics.reduce((sum, entry) => sum + entry.count, 0);
   const rejectionCount = diagnostics
@@ -254,58 +329,11 @@ export function assessChannelReadiness(
 ): FlowReadinessIngressResult {
   const checks = providerChecks(snapshot.provider);
   const activationRequired = phase === "activation";
-  const account = snapshot.account;
-  if (!account?.exists) {
-    checks.push(
-      check(
-        "channel_account_missing",
-        "block",
-        "The selected channel account does not exist in live channel status.",
-      ),
-    );
-  } else {
-    const enabledStatus: FlowReadinessCheckStatus =
-      account.enabled === true ? "pass" : account.enabled === false ? "block" : "unknown";
-    checks.push(
-      check(
-        "channel_account_enabled",
-        enabledStatus,
-        enabledStatus === "pass"
-          ? "The selected channel account is enabled."
-          : enabledStatus === "block"
-            ? "The selected channel account is disabled."
-            : "The selected channel account's enabled state is unavailable.",
-      ),
-    );
-    const configuredStatus: FlowReadinessCheckStatus =
-      account.configured === true ? "pass" : account.configured === false ? "block" : "unknown";
-    checks.push(
-      check(
-        "channel_account_configured",
-        configuredStatus,
-        configuredStatus === "pass"
-          ? "The selected channel account is configured."
-          : configuredStatus === "block"
-            ? "The selected channel account is not configured."
-            : "The selected channel account's configured state is unavailable.",
-      ),
-    );
-    const healthStatus = accountHealthStatus(snapshot.channel, account);
-    checks.push(
-      check(
-        "channel_account_healthy",
-        healthStatus,
-        healthStatus === "pass"
-          ? "The selected channel account is healthy enough to receive events."
-          : "The selected channel account is not confirmed healthy for inbound events.",
-        true,
-        {
-          running: account.running ?? null,
-          connected: account.connected ?? null,
-        },
-      ),
-    );
-  }
+  checks.push(...channelAccountChecks({
+    channel: snapshot.channel,
+    account: snapshot.account,
+    purpose: "ingress",
+  }));
 
   if (!snapshot.admission) {
     checks.push(
@@ -431,7 +459,8 @@ export function assessChannelReadiness(
         recentNaturalTriggerFire: recentNaturalFire,
         durableNaturalRun: durableNaturalFire,
         recentAccountInbound: Boolean(
-          account?.lastInboundAt && account.lastInboundAt >= snapshot.evidenceSince,
+          snapshot.account?.lastInboundAt
+          && snapshot.account.lastInboundAt >= snapshot.evidenceSince,
         ),
       },
     ),
@@ -448,6 +477,27 @@ export function assessChannelReadiness(
     liveProofRequired: snapshot.requireRecentEvidence,
     liveProofSatisfied: recentNaturalFire,
     readyForLive: readyForActivation && recentNaturalFire,
+    checks,
+  };
+}
+
+export function assessChannelDeliveryReadiness(
+  snapshot: ChannelDeliveryReadinessSnapshot,
+  phase: FlowReadinessPhase = "prebuild",
+): FlowReadinessDeliveryResult {
+  const checks = channelAccountChecks({
+    channel: snapshot.channel,
+    account: snapshot.account,
+    purpose: "delivery",
+  });
+  const ready = requiredChecksPass(checks);
+  return {
+    id: snapshot.id,
+    channel: snapshot.channel,
+    accountId: snapshot.accountId,
+    status: ready ? "ready" : "blocked",
+    readyForBuild: ready,
+    readyForActivation: phase === "activation" && ready,
     checks,
   };
 }
@@ -596,9 +646,12 @@ export function finaliseFlowReadinessReport(params: {
   flowName: string;
   sourceHash: string;
   ingress: FlowReadinessIngressResult[];
+  delivery?: FlowReadinessDeliveryResult[];
   generatedAt: string;
 }): FlowReadinessReport {
+  const delivery = params.delivery ?? [];
   const status: FlowReadinessStatus = params.ingress.some((entry) => entry.status === "blocked")
+    || delivery.some((entry) => entry.status === "blocked")
     ? "blocked"
     : params.ingress.some((entry) => entry.status === "pending_live_proof")
       ? "pending_live_proof"
@@ -607,15 +660,22 @@ export function finaliseFlowReadinessReport(params: {
     version: 1 as const,
     phase: params.phase,
     status,
-    readyForBuild: params.ingress.every((entry) => entry.readyForBuild),
+    readyForBuild:
+      params.ingress.every((entry) => entry.readyForBuild)
+      && delivery.every((entry) => entry.readyForBuild),
     readyForActivation:
-      params.phase === "activation" && params.ingress.every((entry) => entry.readyForActivation),
+      params.phase === "activation"
+      && params.ingress.every((entry) => entry.readyForActivation)
+      && delivery.every((entry) => entry.readyForActivation),
     liveProofRequired: params.ingress.some((entry) => entry.liveProofRequired),
     liveProofSatisfied: params.ingress.every((entry) => entry.liveProofSatisfied),
     readyForLive:
-      params.phase === "activation" && params.ingress.every((entry) => entry.readyForLive),
+      params.phase === "activation"
+      && params.ingress.every((entry) => entry.readyForLive)
+      && delivery.every((entry) => entry.readyForActivation),
     source: { flowName: params.flowName, sourceHash: params.sourceHash },
     ingress: params.ingress,
+    delivery,
   };
   const digest = createHash("sha256").update(stableStringify(unsigned)).digest("hex");
   return { ...unsigned, reportId: digest, digest, generatedAt: params.generatedAt };

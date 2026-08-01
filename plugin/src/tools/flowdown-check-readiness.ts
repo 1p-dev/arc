@@ -27,9 +27,11 @@ import {
 import type { FlowTriggerSubscription } from "../flowTriggerRegistry.js";
 import {
   assessChannelReadiness,
+  assessChannelDeliveryReadiness,
   assessWebhookReadiness,
   finaliseFlowReadinessReport,
   type ChannelReadinessSnapshot,
+  type ChannelDeliveryReadinessSnapshot,
   type ReadinessAccountSnapshot,
   type ReadinessAdmissionSnapshot,
   type ReadinessDiagnostic,
@@ -50,6 +52,12 @@ export type {
   WebhookIngressExpectation,
 } from "../flowdownIngressContract.js";
 
+type ChannelDeliveryExpectation = {
+  id: string;
+  channel: string;
+  accountId: string;
+};
+
 type ChannelStatusPayload = {
   channelAccounts?: Record<string, Array<Record<string, unknown>>>;
 };
@@ -69,6 +77,7 @@ type WebhookListPayload = {
 };
 
 export const FLOWDOWN_LIVE_PROOF_MAX_AGE_MS = 15 * 60_000;
+const DEFAULT_CHANNEL_ACCOUNT_ID = "default";
 
 export type GatewayReadinessSnapshot = {
   lines: string[];
@@ -149,7 +158,7 @@ export const FlowdownCheckReadinessInput = {
     phase: {
       enum: ["prebuild", "activation"],
       description:
-        "Readiness gate to evaluate. Prebuild checks provider, account and admission without requiring a registered route; activation also requires a compatible active or safely disabled route. Defaults to prebuild.",
+        "Readiness gate to evaluate. Prebuild checks ingress provider, account and admission plus declared delivery accounts without requiring a registered route; activation rechecks delivery and also requires a compatible active or safely disabled ingress route. Defaults to prebuild.",
     },
     probe: {
       type: "boolean",
@@ -167,6 +176,27 @@ export const FlowdownCheckReadinessInput = {
         "Earliest accepted live-evidence timestamp in ISO-8601 form. Defaults to 15 minutes ago.",
     },
     ingress: FlowdownIngressInputSchema,
+    delivery: {
+      type: "array",
+      minItems: 1,
+      maxItems: 100,
+      description:
+        "Exact outbound channel/account routes used by the flow. Omit only when the flow sends nothing externally. Use accountId 'default' when the contact row has no named account.",
+      items: {
+        type: "object",
+        required: ["id", "channel"],
+        additionalProperties: false,
+        properties: {
+          id: { type: "string" },
+          channel: { type: "string" },
+          accountId: {
+            type: "string",
+            description:
+              "The exact contact-route account. Omit or pass 'default' only when the contact row has no named account.",
+          },
+        },
+      },
+    },
   },
 };
 
@@ -179,7 +209,7 @@ export function createFlowdownCheckReadinessTool(
     name: "flowdown_check_readiness",
     label: "Flowdown Check Readiness",
     description:
-      "Non-mutating phased Flowdown ingress preflight. Prebuild checks provider, account and adapter-owned admission without requiring a route; activation also checks a compatible active or safely disabled route. readyForActivation means it is safe to enable; only readyForLive confirms attributable natural ingress. Trigger counters and test fires never satisfy live proof. It records only the issued redacted report needed for compile dispatch or activation, and never enables, disables, registers or widens policy.",
+      "Non-mutating phased Flowdown external-readiness preflight. Prebuild checks ingress provider, account and adapter-owned admission plus every declared outbound channel/account route. Activation rechecks those routes and requires compatible active or safely disabled ingress. readyForActivation means it is safe to enable; only readyForLive confirms attributable natural ingress. Trigger counters and test fires never satisfy live proof. It records only the issued redacted report needed for compile dispatch or activation, and never sends, enables, disables, registers or widens policy.",
     parameters: FlowdownCheckReadinessInput,
     async execute(_id: string, params: Record<string, unknown>) {
       const rawPath = typeof params.path === "string" ? params.path.trim() : "";
@@ -217,6 +247,17 @@ export function createFlowdownCheckReadinessTool(
       const uniqueIds = new Set(ingress.map((entry) => entry.id));
       if (uniqueIds.size !== ingress.length) {
         return toolError("invalid_ingress", "ingress ids must be unique");
+      }
+
+      let delivery: ChannelDeliveryExpectation[];
+      try {
+        delivery = parseChannelDeliveryExpectations(params.delivery);
+      } catch (error) {
+        return toolError("invalid_delivery", (error as Error).message);
+      }
+      const uniqueDeliveryIds = new Set(delivery.map((entry) => entry.id));
+      if (uniqueDeliveryIds.size !== delivery.length) {
+        return toolError("invalid_delivery", "delivery ids must be unique");
       }
 
       const now = dependencies.now();
@@ -316,6 +357,12 @@ export function createFlowdownCheckReadinessTool(
               phase,
             ),
       );
+      const deliveryResults = delivery.map((expectation) =>
+        assessChannelDeliveryReadiness(
+          buildChannelDeliverySnapshot({ expectation, gateway }),
+          phase,
+        ),
+      );
 
       const currentActivationBuild = phase === "activation"
         && acceptedBuild
@@ -367,6 +414,7 @@ export function createFlowdownCheckReadinessTool(
         flowName,
         sourceHash,
         ingress: ingressResults,
+        delivery: deliveryResults,
         generatedAt: new Date(now).toISOString(),
       });
       const ingressContractDigest = digestFlowdownIngressContract(ingress);
@@ -407,6 +455,25 @@ export function createFlowdownCheckReadinessTool(
       return { content: [{ type: "text", text: JSON.stringify(report, null, 2) }] };
     },
   };
+}
+
+function parseChannelDeliveryExpectations(value: unknown): ChannelDeliveryExpectation[] {
+  if (value == null) return [];
+  if (!Array.isArray(value) || value.length === 0) {
+    throw new Error("delivery must contain at least one entry when provided");
+  }
+  if (value.length > 100) {
+    throw new Error("delivery accepts at most 100 entries");
+  }
+  return value.map((raw, index) => {
+    if (!isPlainObject(raw)) throw new Error(`delivery[${index}] must be an object`);
+    const id = stringValue(raw.id)?.trim();
+    const channel = stringValue(raw.channel)?.trim().toLowerCase();
+    const accountId = stringValue(raw.accountId)?.trim() || DEFAULT_CHANNEL_ACCOUNT_ID;
+    if (!id) throw new Error(`delivery[${index}].id is required`);
+    if (!channel) throw new Error(`delivery[${index}].channel is required`);
+    return { id, channel, accountId };
+  });
 }
 
 async function readGatewayReadinessSnapshot(params: {
@@ -535,6 +602,18 @@ function buildChannelSnapshot(params: {
     ),
     requireRecentEvidence: params.requireRecentEvidence,
     evidenceSince: params.evidenceSince,
+  };
+}
+
+function buildChannelDeliverySnapshot(params: {
+  expectation: ChannelDeliveryExpectation;
+  gateway: GatewayReadinessSnapshot;
+}): ChannelDeliveryReadinessSnapshot {
+  const accountRows = params.gateway.channelStatus?.channelAccounts?.[params.expectation.channel];
+  const accountRow = accountRows?.find((row) => row.accountId === params.expectation.accountId);
+  return {
+    ...params.expectation,
+    account: accountSnapshot(accountRow),
   };
 }
 

@@ -196,6 +196,16 @@ describe("flowdown_check_readiness tool", () => {
               healthState: "healthy",
             },
           ],
+          whatsapp: [
+            {
+              accountId: "default",
+              enabled: true,
+              configured: true,
+              running: true,
+              connected: true,
+              healthState: "healthy",
+            },
+          ],
         },
       },
       admissions: new Map([
@@ -256,6 +266,12 @@ describe("flowdown_check_readiness tool", () => {
           messageType: "text",
         },
       ],
+      delivery: [
+        {
+          id: "operator-whatsapp",
+          channel: "whatsapp",
+        },
+      ],
     });
     const text = result.content[0]?.text ?? "";
     const report = JSON.parse(text) as Record<string, unknown>;
@@ -274,6 +290,15 @@ describe("flowdown_check_readiness tool", () => {
     expect(report.reportId).toEqual(expect.stringMatching(/^[a-f0-9]{64}$/));
     expect(report.ingressContractDigest).toEqual(expect.stringMatching(/^[a-f0-9]{64}$/));
     expect(report.buildId).toBe("flow_build_current");
+    expect(report.delivery).toEqual([
+      expect.objectContaining({
+        id: "operator-whatsapp",
+        channel: "whatsapp",
+        accountId: "default",
+        status: "ready",
+        readyForActivation: true,
+      }),
+    ]);
     expect(readGateway).toHaveBeenCalledOnce();
     expect(recordIssuedReport).toHaveBeenCalledWith(expect.objectContaining({
       phase: "activation",

@@ -92,6 +92,8 @@ If the phone shows an explicit error like **"Couldn't link device"** right after
 
 Once `wait` returned `connected: true`, the gateway brings the WhatsApp account online automatically — the inbound listener starts the moment pairing completes. You do **not** need to restart the gateway. Go straight to the end-to-end test:
 
+**WhatsApp contact accounts are channel-specific.** The ordinary WhatsApp setup uses the default account, represented by an empty `account` on a contact row and `accountId:"default"` in channel tools. Set a named account only when that exact WhatsApp account exists; never copy an account such as `main` from Telegram. `whatsapp_connect({action:"status"})` reports the default stored link; by itself it proves neither that an arbitrary named contact account exists nor that the route can send. When a flow will use the contact, its one pre-flight message must use the stored WhatsApp address and the same `accountId`; a direct test that drops a named account proves a different route.
+
 1. Ask the user if you can send a WhatsApp message **to their own number** — this is the cleanest end-to-end test.
 
 **Tell the user not to wait for a notification.** A message to your own number lands in the "Message yourself" / note-to-self chat and WhatsApp does **not** raise a notification for it, so a missing banner does **not** mean failure. The real confirmation is on our side: the gateway receives the inbound message and the agent reacts to it. Judge success by whether the message reached the agent, not by a phone alert.
