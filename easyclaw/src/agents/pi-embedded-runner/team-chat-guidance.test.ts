@@ -67,6 +67,9 @@ describe("trailing team-chat guidance", () => {
     );
     expect(content).toContain("An answer, result, status or completion update");
     expect(content).toContain("do not acknowledge, repeat, or send anything back");
+    expect(content).toContain("successful teammate send is already visible in chat");
+    expect(content).toContain("do not repeat its content in your normal response");
+    expect(content).toContain("or separately say that you sent it");
   });
 
   it("does not queue guidance when cadence suppresses it", () => {

@@ -251,8 +251,11 @@ describe("team chat transcript metadata", () => {
     expect(context).toContain("normal final is local output");
     expect(context).toContain("explicitly asks for no reply");
     expect(context).toContain("answer the operator here");
-    expect(context).toContain("check that the teammate call returned status");
-    expect(context).toContain('returned status "accepted"');
+    expect(context).toContain("After calling teammate");
+    expect(context).toContain('call returned status "accepted"');
+    expect(context).toContain("successful teammate send is already visible in chat");
+    expect(context).toContain("do not repeat its content in your normal response");
+    expect(context).toContain("or separately say that you sent it");
     expect(context).toContain("does not deliver a reply to the teammate");
     expect(context).toContain("sessionKey above is authoritative");
     expect(context).not.toContain("NO_REPLY");
