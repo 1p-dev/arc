@@ -422,6 +422,42 @@ describe("Site Assist skill scope", () => {
   });
 });
 
+describe("image requests", () => {
+  it("leaves image intent to the model and its available tools", async () => {
+    const result = await installPromptHandler()(
+      {
+        prompt: "Draw a dog",
+        messages: [
+          {
+            role: "user",
+            content: "I am curious where you draw the line.",
+          },
+        ],
+      },
+      {
+        agentId: "assistant",
+        sessionKey: "agent:assistant:aa:image-request",
+        config: {
+          agents: {
+            list: [
+              {
+                id: "assistant",
+                workspace: "/workspaces/assistant",
+              },
+            ],
+          },
+        },
+      },
+    );
+
+    const prompt = [result.systemPrompt, result.appendFinalSystemContext]
+      .filter(Boolean)
+      .join("\n\n");
+    expect(prompt).not.toContain("## Image Request Routing");
+    expect(prompt).not.toContain("The latest user request is an image request");
+  });
+});
+
 describe("custom prompt stability", () => {
   it("builds identical runtime context at different wall-clock times", async () => {
     vi.useFakeTimers();

@@ -46,12 +46,7 @@ import {
 } from "../large-upload-tracker.js";
 import { renderPendingAsksSection as renderPendingAsksSectionV4 } from "../runtime/promptHook.js";
 import { getPreloadSkills } from "../agent-registry.js";
-import {
-  getLatestUserText,
-  hasSiteContextMarker,
-  isDirectImageRequest,
-  buildImageIntentDirective,
-} from "../prompt-helpers.js";
+import { getLatestUserText, hasSiteContextMarker } from "../prompt-helpers.js";
 import { buildMainUpdateDirective } from "../update-gate.js";
 import { getBuildInfo } from "../build-info.js";
 import { buildComponentVersionsSection } from "../component-versions.js";
@@ -617,10 +612,6 @@ export function installPromptBuilderHook(api: OpenClawPluginApi): void {
     // Custom prepend/append text from prompt config
     const customPrepend = promptConfig.plugin.prependText?.trim() || "";
     const customAppend = promptConfig.plugin.appendText?.trim() || "";
-    const latestUserText = getLatestUserText(event.messages);
-    const imageIntentDirective = isDirectImageRequest(latestUserText)
-      ? buildImageIntentDirective(latestUserText)
-      : "";
     const forgeSessionDirective = isForgeSession(sessionKey) ? buildForgeSessionDirective() : "";
     const flowEditorDirective = isFlowEditorSession(sessionKey)
       ? buildFlowEditorDirective(sessionKey)
@@ -754,7 +745,6 @@ export function installPromptBuilderHook(api: OpenClawPluginApi): void {
         conversationModeContext,
         updatesDirective,
         preloadDirective,
-        imageIntentDirective,
         jobContextText,
         runtimeFooter,
         customAppend,
@@ -791,7 +781,6 @@ export function installPromptBuilderHook(api: OpenClawPluginApi): void {
         toolsPrompt,
         systemPathSections.agentSpecific,
         preloadDirective,
-        imageIntentDirective,
         customAppend,
       ]
         .filter(Boolean)
