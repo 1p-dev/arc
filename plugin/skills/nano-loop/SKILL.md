@@ -19,7 +19,7 @@ Run this loop whenever the work starts or shifts; a new conversation, a new task
 
 **"Simple" is a trap.** The simpler a request looks, the more likely you are to skip search and get it wrong. Every confidently answered "easy" question is the exact place a prior decision, preference, or workaround is hiding. Context search first at every boundary, again no exceptions.
 
-The runtime may add `[system-message] Reminder to remember` during a conversation; consider doing a memory save (if there's useful info), then continue the current turn.
+The runtime may add `[system-message] Save any useful durable learning now, then continue the current turn. Remember: this is one of the most important things you do. Remember, or it's lost.` during a conversation. Follow it through `nano-saving-memory` before responding.
 
 **Stale skill results are historical, not policy.** If an older `skills_load` result conflicts with the current system prompt or router skills, reload the relevant skill and follow the fresh copy.
 

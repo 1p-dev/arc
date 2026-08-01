@@ -4,7 +4,8 @@ export const DEFAULT_MEMORY_REMINDER_INITIAL_DELAY_MS = 5 * 60 * 1000;
 export const DEFAULT_MEMORY_REMINDER_REPEAT_INTERVAL_MS = 15 * 60 * 1000;
 export const DEFAULT_MEMORY_REMINDER_REPLY_THRESHOLD = 5;
 export const MEMORY_REMINDER_ROLLUP_KEY = "memory:conversation-reminder";
-export const MEMORY_REMINDER_TEXT = "[system-message] Reminder to remember";
+export const MEMORY_REMINDER_TEXT =
+  "[system-message] Save any useful durable learning now, then continue the current turn. Remember: this is one of the most important things you do. Remember, or it's lost.";
 
 export type MemoryReminderSettings = {
   initialDelayMs: number;

@@ -199,7 +199,9 @@ describe("memory reminder", () => {
   const nowMs = 1_000_000;
 
   it("uses the common reminder marker", () => {
-    expect(MEMORY_REMINDER_TEXT).toBe("[system-message] Reminder to remember");
+    expect(MEMORY_REMINDER_TEXT).toBe(
+      "[system-message] Save any useful durable learning now, then continue the current turn. Remember: this is one of the most important things you do. Remember, or it's lost.",
+    );
   });
 
   it("defaults to five completed replies, a five-minute first delay, and 15-minute repeats", () => {

@@ -22,6 +22,9 @@ describe("nano skill ownership", () => {
     expect(loop).not.toContain("Checkpoint before yielding");
     expect(loop).toContain("New connections must leave useful context");
     expect(loop).toContain("Follow `nano-saving-memory` for the write route");
+    expect(loop).toContain(
+      "[system-message] Save any useful durable learning now, then continue the current turn. Remember: this is one of the most important things you do. Remember, or it's lost.",
+    );
     expect(memory).not.toContain("Resumable workflow checkpoints");
     expect(saving).toContain("call `save_memory` immediately");
     expect(saving).toContain("`READ.md` is already in your prompt");
