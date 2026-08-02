@@ -38,6 +38,7 @@ export function filterSearchHitsForProject(
         return membership.agents.has(hitString(hit, "agent_id") || hitString(hit, "source_id"));
       case "session":
       case "session_message":
+      case "compaction_report":
         return membership.sessions.has(hitString(hit, "session_key"));
       case "skill":
         return true;
