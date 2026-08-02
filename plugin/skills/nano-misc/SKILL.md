@@ -13,6 +13,8 @@ disable-model-invocation: true
 
 - Use the `timer` tool for quick reminders and to revisit a background command, process or external condition that will not emit its own completion event. Jobs, tasks, workers, delegated agents and Flowdown builds already send lifecycle events or team chat messages, so wait for those instead of scheduling a timer. Follow the tool schema's one-shot versus recurring contract. When a `timer-callback` fires, treat its `system_message` as the callback contract: re-check existing authority and current state, then complete any requested work in this turn. If it is blocked, unsafe, obsolete or needs user input, say so. Use `NO_REPLY` only when the callback contract says the UI notice alone completes it and no work or result remains. Use Scheduled Tasks for absolute dates, cron schedules, longer workflows or another session.
 
+- In an ordinary interactive chat, give a long `exec` command `yieldMs: 10000`; once it yields, stop polling and wait for its automatic completion callback. Restarts clear it. Scheduled, Flowdown and other orchestrated runs do not receive this callback: keep the run active and use a bounded `process` poll.
+
 - **Can you take the user to the finish line of an action — book, buy, sign up, order, request a service? Offer a deep link** to that exact step on the provider's own site so they complete it themselves (you prepare; they finish — never enter payment or credentials). Caveat them: the agentic web is still maturing, so the link may land imperfectly or not at all — tell them to check the page.
 
 - `PENDING_FLOW_ASKS` in your prompt → informational. The runtime completes asks when the user replies. Don't call `complete_ask`; don't fabricate. Mention conversationally if it helps.
