@@ -44,6 +44,10 @@ import {
   loadAuthProfileStoreForRuntime,
   resolveAuthProfileStoreIdentityForProfile,
 } from "../auth-profiles/store.js";
+import {
+  isCompactionImpossibleFitReason,
+  type CompactionImpossibleFitReason,
+} from "../compaction-policy.js";
 import { createEasyCompactionContinuationGate } from "../compaction-scheduler.js";
 import { appendCompactionStatusToTranscript } from "../compaction-status.js";
 import {
@@ -109,6 +113,7 @@ import { createFailoverDecisionLogger } from "./run/failover-observation.js";
 import type { RunEmbeddedPiAgentParams } from "./run/params.js";
 import { buildEmbeddedRunPayloads } from "./run/payloads.js";
 import { buildResolvedRunTerminalErrorData } from "./run/terminal-lifecycle.js";
+import { isPreemptiveContextOverflowError } from "./tool-result-context-guard.js";
 import {
   truncateOversizedToolResultsInSession,
   sessionLikelyHasOversizedToolResults,
@@ -161,6 +166,9 @@ function resolveResolvedRunTerminalError(
   const hasTerminalError = result.meta.stopReason === "error" || result.meta.error !== undefined;
   if (!hasTerminalError) {
     return undefined;
+  }
+  if (result.meta.error && isCompactionImpossibleFitReason(result.meta.error.kind)) {
+    return result.meta.error.message.trim();
   }
   const payloadError = result.payloads?.find(
     (payload) => payload.isError === true && payload.text?.trim(),
@@ -363,6 +371,47 @@ function buildErrorAgentMeta(params: {
     ...(usage ? { usage } : {}),
     ...(lastCallUsage ? { lastCallUsage } : {}),
     ...(promptTokens ? { promptTokens } : {}),
+  };
+}
+
+function buildCompactionImpossibleFitRunResult(params: {
+  reason: CompactionImpossibleFitReason;
+  startedAtMs: number;
+  sessionId: string;
+  provider: string;
+  model: string;
+  usageAccumulator: UsageAccumulator;
+  lastRunPromptUsage: ReturnType<typeof normalizeUsage> | undefined;
+  lastAssistant?: { usage?: unknown } | null;
+  lastTurnTotal?: number;
+  systemPromptReport?: EmbeddedPiRunResult["meta"]["systemPromptReport"];
+}): EmbeddedPiRunResult {
+  const errorText =
+    `Context overflow: ${params.reason}. ` +
+    "The active model cannot fit the mandatory prompt and protected current turn.";
+  return {
+    payloads: [
+      {
+        text:
+          "Context overflow: prompt too large for the model. " +
+          "Try /reset (or /new) to start a fresh session, or use a larger-context model.",
+        isError: true,
+      },
+    ],
+    meta: {
+      durationMs: Date.now() - params.startedAtMs,
+      agentMeta: buildErrorAgentMeta({
+        sessionId: params.sessionId,
+        provider: params.provider,
+        model: params.model,
+        usageAccumulator: params.usageAccumulator,
+        lastRunPromptUsage: params.lastRunPromptUsage,
+        lastAssistant: params.lastAssistant,
+        lastTurnTotal: params.lastTurnTotal,
+      }),
+      systemPromptReport: params.systemPromptReport,
+      error: { kind: params.reason, message: errorText },
+    },
   };
 }
 
@@ -1531,6 +1580,23 @@ export async function runEmbeddedPiAgent(
           // so this block becomes the last-resort safety net rather than the
           // primary path for non-OpenAI-direct providers.
           if (contextOverflowError) {
+            const providerConfirmedOverflow =
+              contextOverflowError.source === "assistantError" ||
+              !isPreemptiveContextOverflowError(promptError);
+            if (attempt.preflightImpossibleFitReason && providerConfirmedOverflow) {
+              return buildCompactionImpossibleFitRunResult({
+                reason: attempt.preflightImpossibleFitReason,
+                startedAtMs: started,
+                sessionId: sessionIdUsed,
+                provider,
+                model: model.id,
+                usageAccumulator,
+                lastRunPromptUsage,
+                lastAssistant,
+                lastTurnTotal,
+                systemPromptReport: attempt.systemPromptReport,
+              });
+            }
             const overflowDiagId = createCompactionDiagId();
             const errorText = contextOverflowError.text;
             const msgCount = attempt.messagesSnapshot?.length ?? 0;
@@ -2192,6 +2258,7 @@ export async function runEmbeddedPiAgent(
               trigger: "local_easy",
               mechanism: request.mechanism,
               currentTokenCount: request.projectedInputTokens,
+              triggerPolicy: request.boundaries.diagnostics,
             };
             log.info(
               `[compaction] mechanism=local_easy provider=${provider}/${modelId} ` +
@@ -2317,33 +2384,18 @@ export async function runEmbeddedPiAgent(
                 continue;
               }
               if (pausedResolution.action === "impossible_fit") {
-                const errorText =
-                  `Context overflow: ${pausedResolution.reason}. ` +
-                  "The active model cannot fit the mandatory prompt and protected current turn.";
-                return {
-                  payloads: [
-                    {
-                      text:
-                        "Context overflow: prompt too large for the model. " +
-                        "Try /reset (or /new) to start a fresh session, or use a larger-context model.",
-                      isError: true,
-                    },
-                  ],
-                  meta: {
-                    durationMs: Date.now() - started,
-                    agentMeta: buildErrorAgentMeta({
-                      sessionId: sessionIdUsed,
-                      provider,
-                      model: model.id,
-                      usageAccumulator,
-                      lastRunPromptUsage,
-                      lastAssistant,
-                      lastTurnTotal,
-                    }),
-                    systemPromptReport: attempt.systemPromptReport,
-                    error: { kind: pausedResolution.reason, message: errorText },
-                  },
-                };
+                return buildCompactionImpossibleFitRunResult({
+                  reason: pausedResolution.reason,
+                  startedAtMs: started,
+                  sessionId: sessionIdUsed,
+                  provider,
+                  model: model.id,
+                  usageAccumulator,
+                  lastRunPromptUsage,
+                  lastAssistant,
+                  lastTurnTotal,
+                  systemPromptReport: attempt.systemPromptReport,
+                });
               }
               throw new Error(
                 `Easy compaction could not resume the paused tool loop: ${pausedResolution.reason ?? "unknown"}`,

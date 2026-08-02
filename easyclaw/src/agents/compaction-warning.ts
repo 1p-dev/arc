@@ -248,6 +248,12 @@ export function emitCompactionWarning(params: {
               contextWindowTokens: params.boundaries.contextWindowTokens, // secret-scan-ok
               warningBoundaryTokens: params.boundaries.warningBoundaryTokens, // secret-scan-ok
               compactionTriggerTokens: params.boundaries.compactionTriggerTokens, // secret-scan-ok
+              ...(params.boundaries.diagnostics
+                ? {
+                    estimatedImmutablePromptTokens:
+                      params.boundaries.diagnostics.estimatedImmutablePromptTokens, // secret-scan-ok
+                  }
+                : {}),
               remainingTokens,
               model: `${params.provider}/${params.model}`,
               mechanism: COMPACTION_WARNING_MECHANISM,
@@ -266,7 +272,9 @@ export function emitCompactionWarning(params: {
 export type CompactionWarningMonitorSnapshot = {
   projectedTokens: number | undefined;
   estimatedContextChars: number | undefined;
+  estimatedImmutablePromptTokens: number;
   observedPromptTokens: number | undefined;
+  observedImmutablePromptTokens: number | undefined;
   armed: boolean;
   aboveBoundary: boolean;
   emitted: boolean;
@@ -275,7 +283,12 @@ export type CompactionWarningMonitorSnapshot = {
 };
 
 export type CompactionWarningMonitor = {
-  observeEstimatedContextChars: (estimatedContextChars: number) => number;
+  updateBoundaries: (boundaries: CompactionBoundaries) => void;
+  observeEstimatedContextChars: (
+    estimatedContextChars: number,
+    estimatedImmutablePromptTokens?: number,
+    suppressWarning?: boolean,
+  ) => number;
   observeAssistantPromptTokens: (promptTokens: number) => number; // secret-scan-ok
   snapshot: () => CompactionWarningMonitorSnapshot;
 };
@@ -284,22 +297,30 @@ export function createCompactionWarningMonitor(params: {
   boundaries: CompactionBoundaries;
   onWarning: (projectedTokens: number) => void;
   initialState?: CompactionWarningMonitorInitialState;
+  estimatedImmutablePromptTokens?: number;
 }): CompactionWarningMonitor {
+  let boundaries = params.boundaries;
   let projectedTokens: number | undefined;
   let estimatedContextChars: number | undefined;
   let observedContextChars: number | undefined;
   let observedPromptTokens: number | undefined;
+  let observedImmutablePromptTokens: number | undefined;
   let armed = params.initialState?.armed ?? true;
   let aboveBoundary = false;
   let emitted = params.initialState?.emitted ?? false;
   let authoritativeRearmPending = params.initialState?.authoritativeRearmPending ?? false;
-  const hysteresisTokens = Math.floor(
-    params.boundaries.contextWindowTokens * WARNING_REARM_WINDOW_RATIO,
-  );
-  const rearmBoundaryTokens = Math.max(
+  let estimatedImmutablePromptTokens = Math.max(
     0,
-    params.boundaries.warningBoundaryTokens - hysteresisTokens,
+    Math.floor(params.estimatedImmutablePromptTokens ?? 0),
   );
+  let hysteresisTokens =
+    /* secret-scan-ok -- token count */ Math.floor(
+      boundaries.contextWindowTokens * WARNING_REARM_WINDOW_RATIO,
+    );
+  let rearmBoundaryTokens = Math.max(0, boundaries.warningBoundaryTokens - hysteresisTokens);
+  let fixedSuppression =
+    boundaries.suppression !== undefined || boundaries.impossibleFitReason !== undefined;
+  let suppressed = fixedSuppression;
 
   const observeProjection = (value: number, authoritative: boolean): number => {
     const next = Math.max(0, Math.floor(value));
@@ -316,7 +337,7 @@ export function createCompactionWarningMonitor(params: {
       aboveBoundary = false;
       return next;
     }
-    if (next < params.boundaries.warningBoundaryTokens) {
+    if (next < boundaries.warningBoundaryTokens) {
       aboveBoundary = false;
       return next;
     }
@@ -324,7 +345,7 @@ export function createCompactionWarningMonitor(params: {
       aboveBoundary = true;
       if (armed) {
         armed = false;
-        if (!emitted && !params.boundaries.suppression) {
+        if (!emitted && !suppressed) {
           emitted = true;
           params.onWarning(next);
         }
@@ -334,33 +355,78 @@ export function createCompactionWarningMonitor(params: {
   };
 
   return {
-    observeEstimatedContextChars(nextEstimatedContextChars) {
+    updateBoundaries(nextBoundaries) {
+      boundaries = nextBoundaries;
+      hysteresisTokens =
+        /* secret-scan-ok -- token count */ Math.floor(
+          boundaries.contextWindowTokens * WARNING_REARM_WINDOW_RATIO,
+        );
+      rearmBoundaryTokens = Math.max(0, boundaries.warningBoundaryTokens - hysteresisTokens);
+      fixedSuppression =
+        boundaries.suppression !== undefined || boundaries.impossibleFitReason !== undefined;
+      suppressed = fixedSuppression;
+      if (projectedTokens === undefined || projectedTokens < boundaries.warningBoundaryTokens) {
+        aboveBoundary = false;
+      }
+    },
+    observeEstimatedContextChars(
+      nextEstimatedContextChars,
+      nextEstimatedImmutablePromptTokens,
+      suppressWarning,
+    ) {
+      suppressed = fixedSuppression || suppressWarning === true;
       const normalizedChars = Math.max(0, Math.floor(nextEstimatedContextChars));
       estimatedContextChars = normalizedChars;
-      if (observedPromptTokens === undefined || observedContextChars === undefined) {
-        return observeProjection(Math.ceil(normalizedChars / CHARS_PER_TOKEN_ESTIMATE), false);
+      if (nextEstimatedImmutablePromptTokens !== undefined) {
+        estimatedImmutablePromptTokens = Math.max(
+          0,
+          Math.floor(nextEstimatedImmutablePromptTokens),
+        );
+      }
+      if (
+        observedPromptTokens === undefined ||
+        observedContextChars === undefined ||
+        observedImmutablePromptTokens === undefined
+      ) {
+        return observeProjection(
+          estimatedImmutablePromptTokens + Math.ceil(normalizedChars / CHARS_PER_TOKEN_ESTIMATE),
+          false,
+        );
       }
       const trailingChars = normalizedChars - observedContextChars;
+      const immutableGrowthTokens = Math.max(
+        0,
+        estimatedImmutablePromptTokens - observedImmutablePromptTokens,
+      );
       return observeProjection(
-        Math.max(0, observedPromptTokens + Math.ceil(trailingChars / CHARS_PER_TOKEN_ESTIMATE)),
+        Math.max(
+          0,
+          observedPromptTokens +
+            Math.ceil(trailingChars / CHARS_PER_TOKEN_ESTIMATE) +
+            immutableGrowthTokens,
+        ),
         false,
       );
     },
     observeAssistantPromptTokens(nextPromptTokens) {
       observedPromptTokens = Math.max(0, Math.floor(nextPromptTokens));
       observedContextChars = estimatedContextChars;
+      observedImmutablePromptTokens =
+        /* secret-scan-ok -- token count */ estimatedImmutablePromptTokens;
       return observeProjection(observedPromptTokens, true);
     },
     snapshot() {
       return {
         projectedTokens,
         estimatedContextChars,
+        estimatedImmutablePromptTokens,
         observedPromptTokens,
+        observedImmutablePromptTokens,
         armed,
         aboveBoundary,
         emitted,
         authoritativeRearmPending,
-        suppressed: params.boundaries.suppression !== undefined,
+        suppressed,
       };
     },
   };

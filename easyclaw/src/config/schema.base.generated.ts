@@ -15166,7 +15166,7 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
     },
     "agents.defaults.compaction.triggerTokens": {
       label: "Compaction Trigger Tokens",
-      help: "Optional projected-input token threshold for Easy-owned compaction. Leave unset to derive the threshold from the effective model window and reserve; use an explicit value only when you need an earlier trigger. Values are clamped when the selected model cannot support them.",
+      help: "Optional projected-input token threshold for Easy-owned compaction. Leave unset to derive a model-relative threshold from the effective window, reserve, mandatory prompt, retained-history target, and checkpoint reduction floor. Use an explicit value only for an earlier viable trigger; Easy raises values that would compact too little history and lowers values later than the derived default.",
       tags: ["security", "auth"],
     },
     "agents.defaults.compaction.checkpointOutputAllowanceTokens": {

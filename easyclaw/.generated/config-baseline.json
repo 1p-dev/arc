@@ -1134,7 +1134,21 @@
         "advanced"
       ],
       "label": "Compaction Preserve Recent Turns",
-      "help": "Number of most recent user/assistant turns kept verbatim outside safeguard summarization (default: 3). Raise this to preserve exact recent dialogue context, or lower it to maximize compaction savings.",
+      "help": "Number of most recent user/assistant turns represented as bounded excerpts outside safeguard summarization (default: 3). Raise this for more recent dialogue context, or lower it to maximise compaction savings.",
+      "hasChildren": false
+    },
+    {
+      "path": "agents.defaults.compaction.reportInstructions",
+      "kind": "core",
+      "type": "string",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "advanced"
+      ],
+      "label": "Compaction Report Instructions",
+      "help": "Optional operator-owned content template for searchable compaction reports (maximum 4,000 characters). It controls which important facts are listed; Easy still enforces the report tag, size cap, one-item-per-line format and exact entry-id citation grammar.",
       "hasChildren": false
     },
     {
@@ -1209,7 +1223,7 @@
         "security"
       ],
       "label": "Compaction Trigger Tokens",
-      "help": "Optional projected-input token threshold for Easy-owned compaction. Leave unset to derive the threshold from the effective model window and reserve; explicit values are clamped when the selected model cannot support them.",
+      "help": "Optional projected-input token threshold for Easy-owned compaction. Leave unset to derive a model-relative threshold from the effective window, reserve, mandatory prompt, retained-history target, and checkpoint reduction floor. Use an explicit value only for an earlier viable trigger; Easy raises values that would compact too little history and lowers values later than the derived default.",
       "hasChildren": false
     },
     {

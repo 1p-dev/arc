@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { CURATED } from "../catalog/curated-models.js";
 import type { OpenClawConfig } from "../config/config.js";
 import { resetLogger, setLoggerOverride } from "../logging/logger.js";
 import type { ModelCatalogEntry } from "./model-catalog.js";
@@ -159,6 +160,9 @@ describe("loadModelCatalog", { timeout: 600_000 }, () => {
                   tagline: "Fastest, cheapest Claude",
                   description: "Cheap and fast for plain chat.",
                   releasedAt: "2025-10-15",
+                  // applyModelDefaults synthesises this when cost is omitted;
+                  // it must not replace the curated real price.
+                  cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
                 },
               ],
             },
@@ -174,6 +178,11 @@ describe("loadModelCatalog", { timeout: 600_000 }, () => {
     expect(haiku[0]?.capabilities).toEqual({ reasoning: "limited", chat: "native" });
     expect(haiku[0]?.tagline).toBe("Fastest, cheapest Claude");
     expect(haiku[0]?.releasedAt).toBe("2025-10-15");
+    const curatedHaiku = CURATED.anthropic.find(
+      (model) => model.id === "claude-haiku-4-5-20251001",
+    );
+    expect(haiku[0]?.api).toBe(curatedHaiku?.api);
+    expect(haiku[0]?.cost).toEqual(curatedHaiku?.cost);
   });
 
   it("overlays curated supplemental fields onto live-discovered duplicates and adds new rows", async () => {
@@ -248,9 +257,11 @@ describe("loadModelCatalog", { timeout: 600_000 }, () => {
     expect(glm52).toBeTruthy();
     // Bare registry name replaced by the curated display name.
     expect(glm52?.name).toBe("GLM-5.2");
+    expect(glm52?.api).toBe("openai-completions");
     expect(glm52?.tagline).toBe("Z.ai flagship with a usable 1M-token context");
     expect(glm52?.recommended).toBe(true);
     expect(glm52?.tokenUsage).toBe("average");
+    expect(glm52?.cost).toEqual(CURATED.zai.find((model) => model.id === "glm-5.2")?.cost);
     expect(glm52?.capabilities).toEqual({
       agentic: "native",
       vision: "unsupported",
@@ -327,6 +338,8 @@ describe("loadModelCatalog", { timeout: 600_000 }, () => {
         provider: "kilocode",
         id: "google/gemini-3-pro-preview",
         name: "Gemini 3 Pro Preview",
+        api: "openai-completions",
+        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
       }),
     );
   });
@@ -424,6 +437,6 @@ describe("loadModelCatalog", { timeout: 600_000 }, () => {
 
     mergeConfiguredOptInProviderModels({ config, models });
 
-    expect(models.map((m) => m.id).sort()).toEqual(["a", "b"]);
+    expect(models.map((m) => m.id).toSorted()).toEqual(["a", "b"]);
   });
 });

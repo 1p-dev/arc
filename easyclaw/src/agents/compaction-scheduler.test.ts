@@ -21,8 +21,66 @@ describe("createEasyCompactionScheduler", () => {
     expect(scheduler.observeProjectedInputTokens(107_999)).toBeUndefined();
     const request = scheduler.observeProjectedInputTokens(108_000);
     expect(request).toMatchObject({ mechanism: "local_easy", projectedInputTokens: 108_000 });
-    expect(scheduler.observeProjectedInputTokens(120_000)).toBe(request);
+    const refreshedRequest = scheduler.observeProjectedInputTokens(120_000);
+    expect(refreshedRequest).not.toBe(request);
+    expect(refreshedRequest).toMatchObject({
+      mechanism: "local_easy",
+      projectedInputTokens: 120_000,
+    });
+    expect(scheduler.getPendingRequest()).toBe(refreshedRequest);
     expect(onTrigger).toHaveBeenCalledTimes(1);
+  });
+
+  it("refreshes pending diagnostics and clears a request made stale by tool growth", () => {
+    const onTrigger = vi.fn();
+    const scheduler = createEasyCompactionScheduler({ boundaries, onTrigger });
+    const initialRequest = scheduler.observeProjectedInputTokens(110_000);
+    const refreshedBoundaries = {
+      ...boundaries,
+      compactionTriggerTokens: 109_000,
+      diagnostics: {
+        contextWindowTokens: 128_000,
+        estimatedImmutablePromptTokens: 20_000,
+        retainedHistoryTargetTokens: 20_000,
+        checkpointAllowanceTokens: 4_000,
+        replyHeadroomTokens: 1_000,
+        minimumSavingsTokens: 1_000,
+        compactionTriggerTokens: 109_000,
+        reasons: ["compaction_trigger:model_relative_viability_floor"],
+      },
+      reasons: ["compaction_trigger:model_relative_viability_floor"],
+    };
+
+    const refreshedRequest = scheduler.observeProjectedInputTokens(110_000, refreshedBoundaries);
+    expect(refreshedRequest).not.toBe(initialRequest);
+    expect(refreshedRequest?.boundaries.diagnostics).toMatchObject({
+      estimatedImmutablePromptTokens: 20_000,
+      compactionTriggerTokens: 109_000,
+    });
+    expect(onTrigger).toHaveBeenCalledTimes(1);
+
+    const raisedBoundaries = {
+      ...refreshedBoundaries,
+      compactionTriggerTokens: 112_000,
+      diagnostics: {
+        ...refreshedBoundaries.diagnostics,
+        estimatedImmutablePromptTokens: 23_000,
+        compactionTriggerTokens: 112_000,
+      },
+    };
+    expect(scheduler.observeProjectedInputTokens(110_000, raisedBoundaries)).toBeUndefined();
+    expect(scheduler.getPendingRequest()).toBeUndefined();
+
+    expect(scheduler.observeProjectedInputTokens(112_000, raisedBoundaries)).toMatchObject({
+      projectedInputTokens: 112_000,
+      boundaries: {
+        diagnostics: {
+          estimatedImmutablePromptTokens: 23_000,
+          compactionTriggerTokens: 112_000,
+        },
+      },
+    });
+    expect(onTrigger).toHaveBeenCalledTimes(2);
   });
 
   it("does not trigger while OpenAI server compaction owns the boundary", () => {

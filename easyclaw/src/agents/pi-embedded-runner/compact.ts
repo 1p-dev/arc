@@ -2,7 +2,11 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import { estimateTokens } from "@earendil-works/pi-coding-agent/core/compaction/compaction";
-import { SessionManager } from "@earendil-works/pi-coding-agent/core/session-manager";
+import {
+  SessionManager,
+  buildSessionContext,
+  sessionEntryToContextMessages,
+} from "@earendil-works/pi-coding-agent/core/session-manager";
 import { resolveSentryPrompt } from "../../auto-reply/sentry.js";
 import type { ReasoningLevel, ThinkLevel } from "../../auto-reply/thinking.js";
 import { resolveChannelCapabilities } from "../../config/channel-capabilities.js";
@@ -43,6 +47,7 @@ import { resolveSessionAgentId, resolveSessionAgentIds } from "../agent-scope.js
 import type { ExecElevatedDefaults } from "../bash-tools.js";
 import { makeBootstrapWarn, resolveBootstrapContextForRun } from "../bootstrap-files.js";
 import { listChannelSupportedActions, resolveChannelMessageToolHints } from "../channel-tools.js";
+import { MINIMUM_COMPACTION_SAVINGS_TOKENS } from "../compaction-boundaries.js";
 import { resolveCompactionPolicy, type CompactionMechanism } from "../compaction-policy.js";
 import {
   hasMeaningfulConversationContent,
@@ -56,8 +61,11 @@ import {
 import {
   appendCompactionStatusToLiveSession,
   appendCompactionStatusToTranscript,
-  type CompactionStatusReportDiagnostics,
+  type CompactionStatusCompletedDiagnostics,
+  type CompactionStatusDetails,
+  type CompactionStatusReductivenessDiagnostics,
   type CompactionStatusState,
+  type CompactionStatusTriggerPolicyDiagnostics,
 } from "../compaction-status.js";
 import {
   collectCompactionBranchTurns,
@@ -208,7 +216,9 @@ function hasExactCompactionCoveredRange(
   value: unknown,
   expected: CompactionReportHandoff["coveredRange"],
 ): boolean {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return false;
+  }
   const range = value as Record<string, unknown>;
   if (
     range.firstEntryId !== expected.firstEntryId ||
@@ -235,7 +245,9 @@ function compactionResultDetailsMatchHandoff(params: {
   handoff: CompactionReportHandoff;
 }): boolean {
   const details = params.details;
-  if (!details || typeof details !== "object" || Array.isArray(details)) return false;
+  if (!details || typeof details !== "object" || Array.isArray(details)) {
+    return false;
+  }
   const candidate = details as { operationId?: unknown; coveredRange?: unknown };
   return (
     candidate.operationId === params.operationId &&
@@ -249,7 +261,9 @@ function readCompactionEntryIdentity(entry: unknown):
       operationId: string | undefined;
     }
   | undefined {
-  if (!entry || typeof entry !== "object" || Array.isArray(entry)) return undefined;
+  if (!entry || typeof entry !== "object" || Array.isArray(entry)) {
+    return undefined;
+  }
   const candidate = entry as { id?: unknown; type?: unknown; details?: unknown };
   if (candidate.type !== "compaction" || typeof candidate.id !== "string" || !candidate.id) {
     return undefined;
@@ -417,14 +431,138 @@ function persistCompletedCompactionReport(
   };
 }
 
+type CompactionReductivenessMeasurement = {
+  diagnostics: CompactionStatusReductivenessDiagnostics;
+  sourceContextTokens: number;
+  replacementContextTokens: number;
+  retainedSuffixTokens: number;
+};
+
+function readCompactionContextMessages(
+  sessionManager: Pick<SessionManager, "buildSessionContext">,
+): AgentMessage[] | undefined {
+  try {
+    return sessionManager.buildSessionContext().messages.slice();
+  } catch {
+    return undefined;
+  }
+}
+
+function readPersistedCompactionProjection(params: {
+  sessionManager: Pick<SessionManager, "getBranch" | "getEntries">;
+  operationId: string;
+  summary: string;
+  firstKeptEntryId: string;
+}):
+  | {
+      contextMessages: AgentMessage[];
+      checkpointMessages: AgentMessage[];
+    }
+  | undefined {
+  try {
+    const branch = params.sessionManager.getBranch();
+    let compactionEntry = branch.findLast((entry) => {
+      if (entry.type !== "compaction") {
+        return false;
+      }
+      const details = entry.details;
+      return (
+        details !== null &&
+        typeof details === "object" &&
+        !Array.isArray(details) &&
+        (details as { operationId?: unknown }).operationId === params.operationId
+      );
+    });
+    compactionEntry ??= branch.findLast(
+      (entry) =>
+        entry.type === "compaction" &&
+        entry.summary === params.summary &&
+        entry.firstKeptEntryId === params.firstKeptEntryId,
+    );
+    if (!compactionEntry) {
+      return undefined;
+    }
+    const checkpointMessages = sessionEntryToContextMessages(compactionEntry);
+    if (checkpointMessages.length === 0) {
+      return undefined;
+    }
+    const entries = params.sessionManager.getEntries();
+    return {
+      contextMessages: buildSessionContext(entries, compactionEntry.id).messages,
+      checkpointMessages,
+    };
+  } catch {
+    return undefined;
+  }
+}
+
+function measureCompactionReductiveness(params: {
+  sourceContextMessages: AgentMessage[];
+  replacementContextMessages: AgentMessage[];
+  replacementCheckpointMessages: AgentMessage[];
+  estimateTokensFn: (message: AgentMessage) => number;
+}): CompactionReductivenessMeasurement | undefined {
+  const sourceContextTokens = /* secret-scan-ok -- token count */ estimateTokenCountSafe(
+    params.sourceContextMessages,
+    params.estimateTokensFn,
+  );
+  const replacementContextTokens = /* secret-scan-ok -- token count */ estimateTokenCountSafe(
+    params.replacementContextMessages,
+    params.estimateTokensFn,
+  );
+  const replacementTokens = /* secret-scan-ok -- token count */ estimateTokenCountSafe(
+    params.replacementCheckpointMessages,
+    params.estimateTokensFn,
+  );
+  if (
+    sourceContextTokens === undefined ||
+    replacementContextTokens === undefined ||
+    replacementTokens === undefined
+  ) {
+    return undefined;
+  }
+
+  const retainedSuffixTokens =
+    /* secret-scan-ok -- token count */ replacementContextTokens - replacementTokens;
+  const savingsTokens =
+    /* secret-scan-ok -- token count */ sourceContextTokens - replacementContextTokens;
+  const sourcePrefixTokens =
+    /* secret-scan-ok -- token count */ sourceContextTokens - retainedSuffixTokens;
+  if (
+    retainedSuffixTokens < 0 ||
+    sourcePrefixTokens < 0 ||
+    sourcePrefixTokens - replacementTokens !== savingsTokens
+  ) {
+    return undefined;
+  }
+
+  return {
+    diagnostics: {
+      sourcePrefixTokens,
+      replacementTokens,
+      minimumSavingsTokens: /* secret-scan-ok -- token count */ MINIMUM_COMPACTION_SAVINGS_TOKENS,
+      savingsTokens,
+    },
+    sourceContextTokens,
+    replacementContextTokens,
+    retainedSuffixTokens,
+  };
+}
+
 function buildCompactionReportStatusDiagnostics(
   outcome: CompactionReportPersistenceOutcome,
-): CompactionStatusReportDiagnostics | undefined {
-  if (!outcome.applicable) return undefined;
+  details?: CompactionStatusDetails,
+): CompactionStatusCompletedDiagnostics | undefined {
+  const completedDetails =
+    details?.triggerPolicy || details?.reductiveness ? { details } : undefined;
+  if (!outcome.applicable) {
+    return completedDetails;
+  }
   if (!outcome.persisted) {
     return {
       reportStatus: "reportless",
       reportFailureReason: outcome.reason,
+      ...completedDetails,
     };
   }
   return {
@@ -432,6 +570,7 @@ function buildCompactionReportStatusDiagnostics(
     reportWriteStatus: outcome.status,
     reportEntryId: outcome.reportEntryId,
     reportIndexed: outcome.indexed,
+    ...completedDetails,
   };
 }
 
@@ -492,6 +631,7 @@ export type CompactEmbeddedPiSessionParams = {
   tokenBudget?: number;
   force?: boolean;
   trigger?: "local_easy" | "manual" | "overflow" | "overflow_recovery";
+  triggerPolicy?: CompactionStatusTriggerPolicyDiagnostics;
   diagId?: string;
   attempt?: number;
   maxAttempts?: number;
@@ -1480,7 +1620,7 @@ export async function compactEmbeddedPiSessionDirect(
       let durableCompactionClosed = false;
       const writeDurableCompactionStatus = (
         state: CompactionStatusState,
-        report?: CompactionStatusReportDiagnostics,
+        report?: CompactionStatusCompletedDiagnostics,
       ): boolean => {
         const statusResult = appendCompactionStatusToLiveSession({
           sessionManager,
@@ -1683,6 +1823,7 @@ export async function compactEmbeddedPiSessionDirect(
           // If token estimation throws on a malformed message, fall back to 0 so
           // the sanity check below becomes a no-op instead of crashing compaction.
         }
+        const sourceContextMessages = readCompactionContextMessages(sessionManager);
         const clearActiveCompactionOperationId =
           compactionRuntimeDeps.setActiveCompactionOperationId(
             sessionManager,
@@ -1705,6 +1846,59 @@ export async function compactEmbeddedPiSessionDirect(
             clearActiveCompactionOperationId();
           }
         })();
+        const persistedCompactionProjection = readPersistedCompactionProjection({
+          sessionManager,
+          operationId: compactionOperationId,
+          summary: result.summary,
+          firstKeptEntryId: result.firstKeptEntryId,
+        });
+        const reductivenessMeasurement =
+          sourceContextMessages && persistedCompactionProjection
+            ? measureCompactionReductiveness({
+                sourceContextMessages,
+                replacementContextMessages: persistedCompactionProjection.contextMessages,
+                replacementCheckpointMessages: persistedCompactionProjection.checkpointMessages,
+                estimateTokensFn: estimateTokens,
+              })
+            : undefined;
+        if (reductivenessMeasurement) {
+          const reductiveness = reductivenessMeasurement.diagnostics;
+          const diagnosticFields = {
+            sourcePrefixTokens:
+              /* secret-scan-ok -- token count */ reductiveness.sourcePrefixTokens,
+            replacementTokens: /* secret-scan-ok -- token count */ reductiveness.replacementTokens,
+            retainedSuffixTokens:
+              /* secret-scan-ok -- token count */ reductivenessMeasurement.retainedSuffixTokens,
+            sourceContextTokens:
+              /* secret-scan-ok -- token count */ reductivenessMeasurement.sourceContextTokens,
+            replacementContextTokens:
+              /* secret-scan-ok -- token count */ reductivenessMeasurement.replacementContextTokens,
+            minimumSavingsTokens:
+              /* secret-scan-ok -- token count */ reductiveness.minimumSavingsTokens,
+            savingsTokens: /* secret-scan-ok -- token count */ reductiveness.savingsTokens,
+          };
+          if (reductiveness.savingsTokens < reductiveness.minimumSavingsTokens) {
+            log.warn("[compaction-reductiveness] replacement did not meet minimum savings", {
+              operationId: compactionOperationId,
+              ...diagnosticFields,
+            });
+          } else {
+            log.info("[compaction-reductiveness] retained suffix cancelled", {
+              operationId: compactionOperationId,
+              ...diagnosticFields,
+            });
+          }
+        } else {
+          log.warn("[compaction-reductiveness] diagnostics unavailable", {
+            operationId: compactionOperationId,
+          });
+        }
+        const completedStatusDetails: CompactionStatusDetails = {
+          ...(params.triggerPolicy ? { triggerPolicy: params.triggerPolicy } : {}),
+          ...(reductivenessMeasurement
+            ? { reductiveness: reductivenessMeasurement.diagnostics }
+            : {}),
+        };
         let tokensAfter: number | undefined;
         let messageCountAfter = 0;
         let compactedCount = 0;
@@ -1785,7 +1979,7 @@ export async function compactEmbeddedPiSessionDirect(
               durableCompactionClosed = true;
               writeDurableCompactionStatus(
                 "completed",
-                buildCompactionReportStatusDiagnostics(outcome),
+                buildCompactionReportStatusDiagnostics(outcome, completedStatusDetails),
               );
             }
           },
@@ -2104,6 +2298,8 @@ export const __testing = {
   hasMeaningfulConversationContent,
   containsRealConversationMessages,
   estimateTokensAfterCompaction,
+  readPersistedCompactionProjection,
+  measureCompactionReductiveness,
   persistCompletedCompactionReport,
   buildCompactionReportStatusDiagnostics,
   runCompletedCompactionReportSequence,

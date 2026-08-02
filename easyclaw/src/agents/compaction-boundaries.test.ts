@@ -1,12 +1,18 @@
+import type { AgentTool } from "@earendil-works/pi-agent-core";
 import { describe, expect, it } from "vitest";
 import type { OpenClawConfig } from "../config/config.js";
 import {
   COMPACTOR_HEADROOM_TOKENS,
+  estimateCompactionImmutablePromptTokens,
   MINIMUM_WARNING_GAP_TOKENS,
   resolveCompactionBoundaries,
   WARNING_REARM_WINDOW_RATIO,
   WARNING_WINDOW_RATIO,
 } from "./compaction-boundaries.js";
+import {
+  composeSystemPromptTerminalContext,
+  composeSystemPromptWithHookContext,
+} from "./pi-embedded-runner/run/attempt.thread-helpers.js";
 
 function resolveForWindow(contextWindowTokens: number) {
   return resolveCompactionBoundaries({
@@ -95,6 +101,288 @@ describe("resolveCompactionBoundaries", () => {
       reasons: expect.arrayContaining([
         "compaction_trigger:configured_clamped_to_effective_window_minus_reserve",
       ]),
+    });
+  });
+
+  it("defers a tight-window trigger until compaction can replace a checkpoint reductively", () => {
+    expect(
+      resolveCompactionBoundaries({
+        cfg: undefined,
+        provider: "test",
+        model: "tight-32k",
+        modelContextWindow: 32_000,
+        effectiveContextWindowTokens: 32_000,
+        compactionReserveTokens: 16_384,
+        estimatedImmutablePromptTokens: 16_584,
+        compactionKeepRecentTokens: 20_000,
+      }),
+    ).toMatchObject({
+      compactionTriggerTokens: 31_000,
+      warningBoundaryTokens: 21_000,
+      reasons: expect.arrayContaining([
+        "compaction_trigger:model_relative_viability_floor",
+        "compaction_viability:checkpoint_reduction_floor_applied",
+        "compaction_viability:latest_safe_cap_applied",
+      ]),
+      diagnostics: {
+        contextWindowTokens: 32_000,
+        estimatedImmutablePromptTokens: 16_584,
+        retainedHistoryTargetTokens: 20_000,
+        checkpointAllowanceTokens: 4_000,
+        replyHeadroomTokens: 1_000,
+        minimumSavingsTokens: 1_000,
+        compactionTriggerTokens: 31_000,
+        reasons: expect.arrayContaining([
+          "compaction_trigger:model_relative_viability_floor",
+          "compaction_viability:latest_safe_cap_applied",
+        ]),
+      },
+    });
+  });
+
+  it("uses the final hook-adjusted prompt and complete offered tools for viability", () => {
+    const withContextEngine = `context-engine:${"c".repeat(8_000)}\n\nbase system`;
+    const withHookContext = composeSystemPromptWithHookContext({
+      baseSystemPrompt: withContextEngine,
+      prependSystemContext: `hook-prepend:${"p".repeat(4_000)}`,
+      appendSystemContext: `hook-append:${"a".repeat(4_000)}`,
+    });
+    expect(withHookContext).toBeDefined();
+    const finalSystemPrompt = composeSystemPromptTerminalContext({
+      baseSystemPrompt: withHookContext ?? "",
+      standingSystemContext: "mid-turn guidance",
+      finalSystemContext: `hook-final:${"f".repeat(4_000)}`,
+    });
+    const tools = [
+      {
+        name: "lookup_plan_state",
+        label: "Lookup plan state",
+        description: `Long offered-tool description ${"d".repeat(12_000)}`,
+        parameters: {
+          type: "object",
+          properties: { query: { type: "string" } },
+          required: ["query"],
+          additionalProperties: false,
+        },
+        execute: () => Promise.resolve({ content: [] }),
+      } as unknown as AgentTool,
+    ];
+
+    const estimatedImmutablePromptTokens =
+      /* secret-scan-ok -- token count */ estimateCompactionImmutablePromptTokens({
+        systemPrompt: finalSystemPrompt,
+        tools,
+      });
+    expect(estimatedImmutablePromptTokens).toBe(
+      Math.ceil(finalSystemPrompt.length / 4) + Math.ceil(JSON.stringify(tools).length / 4),
+    );
+    expect(estimatedImmutablePromptTokens).toBeGreaterThan(
+      estimateCompactionImmutablePromptTokens({
+        systemPrompt: "base system",
+        tools,
+      }),
+    );
+    expect(estimatedImmutablePromptTokens).toBeGreaterThan(
+      estimateCompactionImmutablePromptTokens({
+        systemPrompt: finalSystemPrompt,
+        tools: [{ ...tools[0], name: "x", description: "" }],
+      }),
+    );
+
+    const commonBoundaryParams = {
+      cfg: undefined,
+      provider: "test",
+      model: "tight-32k",
+      modelContextWindow: 32_000,
+      effectiveContextWindowTokens: 32_000,
+      compactionReserveTokens: 16_384,
+      compactionKeepRecentTokens: 10_000,
+    };
+    const finalBoundaries = resolveCompactionBoundaries({
+      ...commonBoundaryParams,
+      estimatedImmutablePromptTokens,
+    });
+    const baseBoundaries = resolveCompactionBoundaries({
+      ...commonBoundaryParams,
+      estimatedImmutablePromptTokens:
+        /* secret-scan-ok -- token count */ estimateCompactionImmutablePromptTokens({
+          systemPrompt: "base system",
+          tools: [],
+        }),
+    });
+    expect(finalBoundaries.compactionTriggerTokens).toBeGreaterThan(
+      baseBoundaries.compactionTriggerTokens,
+    );
+  });
+
+  it("re-resolves the managed trigger when the immutable tool prefix grows", () => {
+    const common = {
+      cfg: undefined,
+      provider: "test",
+      model: "dynamic-tools-64k",
+      modelContextWindow: 64_000,
+      effectiveContextWindowTokens: 64_000,
+      compactionReserveTokens: 20_000,
+      compactionKeepRecentTokens: 20_000,
+    };
+
+    const initial = resolveCompactionBoundaries({
+      ...common,
+      estimatedImmutablePromptTokens: 10_000,
+    });
+    const afterToolLoad = resolveCompactionBoundaries({
+      ...common,
+      estimatedImmutablePromptTokens: 20_000,
+    });
+
+    expect(initial.compactionTriggerTokens).toBe(44_000);
+    expect(afterToolLoad).toMatchObject({
+      compactionTriggerTokens: 45_000,
+      diagnostics: {
+        estimatedImmutablePromptTokens: 20_000,
+        compactionTriggerTokens: 45_000,
+      },
+    });
+  });
+
+  it("keeps the reserve-derived trigger when it already leaves a reductive prefix", () => {
+    expect(
+      resolveCompactionBoundaries({
+        cfg: undefined,
+        provider: "test",
+        model: "roomy-64k",
+        modelContextWindow: 64_000,
+        effectiveContextWindowTokens: 64_000,
+        compactionReserveTokens: 20_000,
+        estimatedImmutablePromptTokens: 16_000,
+        compactionKeepRecentTokens: 20_000,
+      }),
+    ).toMatchObject({
+      compactionTriggerTokens: 44_000,
+      warningBoundaryTokens: 34_000,
+      reasons: expect.arrayContaining([
+        "compaction_trigger:effective_window_minus_reserve",
+        "compaction_viability:reserve_trigger_sufficient",
+      ]),
+    });
+  });
+
+  it("raises an explicitly early trigger to the model-relative viability floor", () => {
+    expect(
+      resolveCompactionBoundaries({
+        cfg: undefined,
+        provider: "test",
+        model: "tight-custom",
+        modelContextWindow: 64_000,
+        effectiveContextWindowTokens: 64_000,
+        compactionReserveTokens: 20_000,
+        estimatedImmutablePromptTokens: 25_000,
+        compactionKeepRecentTokens: 20_000,
+        compactionTriggerTokens: 30_000,
+      }),
+    ).toMatchObject({
+      compactionTriggerTokens: 50_000,
+      warningBoundaryTokens: 40_000,
+      reasons: expect.arrayContaining([
+        "compaction_trigger:configured_raised_to_model_relative_viability_floor",
+      ]),
+    });
+  });
+
+  it("clamps an explicitly late trigger to the model-relative default", () => {
+    expect(
+      resolveCompactionBoundaries({
+        cfg: undefined,
+        provider: "test",
+        model: "tight-custom-late",
+        modelContextWindow: 64_000,
+        effectiveContextWindowTokens: 64_000,
+        compactionReserveTokens: 20_000,
+        estimatedImmutablePromptTokens: 25_000,
+        compactionKeepRecentTokens: 20_000,
+        compactionTriggerTokens: 60_000,
+      }),
+    ).toMatchObject({
+      compactionTriggerTokens: 50_000,
+      warningBoundaryTokens: 40_000,
+      reasons: expect.arrayContaining([
+        "compaction_trigger:configured_clamped_to_model_relative_default",
+      ]),
+    });
+  });
+
+  it("honors an explicitly earlier trigger when it remains above the viability floor", () => {
+    expect(
+      resolveCompactionBoundaries({
+        cfg: undefined,
+        provider: "test",
+        model: "roomy-custom",
+        modelContextWindow: 64_000,
+        effectiveContextWindowTokens: 64_000,
+        compactionReserveTokens: 20_000,
+        estimatedImmutablePromptTokens: 16_000,
+        compactionKeepRecentTokens: 20_000,
+        compactionTriggerTokens: 42_000,
+      }),
+    ).toMatchObject({
+      compactionTriggerTokens: 42_000,
+      warningBoundaryTokens: 32_000,
+      reasons: expect.arrayContaining(["compaction_trigger:configured"]),
+    });
+  });
+
+  it("preserves minimum reply headroom for a managed trigger when reserve is below it", () => {
+    expect(
+      resolveCompactionBoundaries({
+        cfg: undefined,
+        provider: "test",
+        model: "low-reserve",
+        modelContextWindow: 32_000,
+        effectiveContextWindowTokens: 32_000,
+        compactionReserveTokens: 100,
+        estimatedImmutablePromptTokens: 10_000,
+        compactionKeepRecentTokens: 10_000,
+      }),
+    ).toMatchObject({
+      compactionTriggerTokens: 31_000,
+      warningBoundaryTokens: 21_000,
+    });
+  });
+
+  it("keeps Pi-native low-reserve boundaries aligned with Pi", () => {
+    const resolved = resolveCompactionBoundaries({
+      cfg: undefined,
+      provider: "test",
+      model: "pi-native-low-reserve",
+      modelContextWindow: 32_000,
+      effectiveContextWindowTokens: 32_000,
+      compactionReserveTokens: 100,
+    });
+
+    expect(resolved).toMatchObject({
+      compactionTriggerTokens: 31_900,
+      warningBoundaryTokens: 21_900,
+    });
+    expect(resolved.diagnostics).toBeUndefined();
+  });
+
+  it("marks a managed mandatory prompt that cannot leave reply headroom", () => {
+    expect(
+      resolveCompactionBoundaries({
+        cfg: undefined,
+        provider: "test",
+        model: "impossible-16k",
+        modelContextWindow: 16_000,
+        effectiveContextWindowTokens: 16_000,
+        compactionReserveTokens: 16_384,
+        estimatedImmutablePromptTokens: 15_000,
+        compactionKeepRecentTokens: 20_000,
+      }),
+    ).toMatchObject({
+      compactionTriggerTokens: 15_000,
+      warningBoundaryTokens: 5_000,
+      impossibleFitReason: "base_prompt_exceeds_model_window",
+      reasons: expect.arrayContaining(["compaction_viability:base_prompt_exceeds_model_window"]),
     });
   });
 

@@ -11,7 +11,10 @@ export type EasyCompactionRequest = {
 };
 
 export type EasyCompactionScheduler = {
-  observeProjectedInputTokens: (projectedInputTokens: number) => EasyCompactionRequest | undefined;
+  observeProjectedInputTokens: (
+    projectedInputTokens: number,
+    boundaries?: CompactionBoundaries,
+  ) => EasyCompactionRequest | undefined;
   getPendingRequest: () => EasyCompactionRequest | undefined;
 };
 
@@ -86,26 +89,42 @@ export function createEasyCompactionScheduler(params: {
   onTrigger?: (request: EasyCompactionRequest) => void;
 }): EasyCompactionScheduler {
   let pendingRequest: EasyCompactionRequest | undefined;
-  const enabled = params.enabled !== false && params.boundaries.suppression === undefined;
+  const enabled = params.enabled !== false;
 
   return {
-    observeProjectedInputTokens(projectedInputTokens) {
-      if (!enabled || pendingRequest) {
-        return pendingRequest;
-      }
+    observeProjectedInputTokens(projectedInputTokens, nextBoundaries) {
+      const boundaries = nextBoundaries ?? params.boundaries;
       const normalized =
         typeof projectedInputTokens === "number" && Number.isFinite(projectedInputTokens)
           ? Math.max(0, Math.floor(projectedInputTokens))
           : 0;
-      if (normalized < params.boundaries.compactionTriggerTokens) {
+      if (
+        !enabled ||
+        boundaries.suppression !== undefined ||
+        boundaries.impossibleFitReason !== undefined ||
+        normalized < boundaries.compactionTriggerTokens
+      ) {
+        pendingRequest = undefined;
         return undefined;
       }
+      if (pendingRequest?.boundaries === boundaries) {
+        if (pendingRequest.projectedInputTokens !== normalized) {
+          pendingRequest = {
+            ...pendingRequest,
+            projectedInputTokens: normalized,
+          };
+        }
+        return pendingRequest;
+      }
+      const wasPending = pendingRequest !== undefined;
       pendingRequest = {
         mechanism: "local_easy",
         projectedInputTokens: normalized,
-        boundaries: params.boundaries,
+        boundaries,
       };
-      params.onTrigger?.(pendingRequest);
+      if (!wasPending) {
+        params.onTrigger?.(pendingRequest);
+      }
       return pendingRequest;
     },
     getPendingRequest() {

@@ -79,6 +79,8 @@ export type EmbeddedRunAttemptResult = {
   easyCompactionRequest?: EasyCompactionRequest;
   /** Provider dispatch paused at transformContext so Easy can compact between tool-loop subcalls. */
   easyCompactionPaused?: boolean;
+  /** Conservative pre-call fit warning, confirmed only if the provider rejects the prompt. */
+  preflightImpossibleFitReason?: "base_prompt_exceeds_model_window";
   /** Client tool call detected (OpenResponses hosted tools). */
   clientToolCall?: { name: string; params: Record<string, unknown> };
   /** True when sessions_yield tool was called during this attempt. */

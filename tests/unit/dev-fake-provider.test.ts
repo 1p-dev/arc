@@ -1,23 +1,13 @@
-import { describe, it, expect, afterEach } from "vitest";
 import * as http from "node:http";
-
+import { describe, it, expect, afterEach } from "vitest";
 import {
-  buildCompactionFixtureReply,
-  buildReply,
-  createDevFakeServer,
-  detectCompactionRequest,
-  DEV_FAKE_COMPACTION_FIXTURE_MARKER,
-  DEV_FAKE_COMPACTION_TRANSPORT_ERROR_CODE,
-  DEV_FAKE_COMPACTION_TRANSPORT_PROOF,
-  EASY_COMPACTION_V2_SYSTEM_PURPOSE_MARKER,
-  estimatePromptTokens,
-  extractProvisionalCompactionEntryIds,
-  lastUserText,
-  overflowErrorBody,
-  parseToolCallCommand,
-  parseToolChainCommand,
-  validateV2CompactionTransport,
-} from "../../plugin/src/dev-fake-provider/server.js";
+  EASY_COMPACTION_PURPOSE_MARKER,
+  EASY_COMPACTION_REQUEST_OPEN_TAG,
+  renderProvisionalCompactionEntryMarker,
+  renderCanonicalCompactionSystemInstruction,
+  renderEasyCompactionRequestEnvelope,
+} from "../../easyclaw/src/agents/compaction-prompt.js";
+import { summarizeInStagesV2 } from "../../easyclaw/src/agents/compaction.js";
 import {
   buildProviderModelDefs,
   contextWindowFor,
@@ -28,14 +18,26 @@ import {
   devFakeAgentId,
   devFakeAgentToolProfile,
 } from "../../plugin/src/dev-fake-provider/catalog.js";
-import { applyDevFakeRoutingMutations } from "../../plugin/src/dev-fake-provider/routing-table.js";
 import { applyDevFakeMutations } from "../../plugin/src/dev-fake-provider/index.js";
+import { applyDevFakeRoutingMutations } from "../../plugin/src/dev-fake-provider/routing-table.js";
 import {
-  renderProvisionalCompactionEntryMarker,
-  renderCanonicalCompactionSystemInstruction,
-  renderEasyCompactionRequestEnvelope,
-} from "../../easyclaw/src/agents/compaction-prompt.js";
-import { summarizeInStagesV2 } from "../../easyclaw/src/agents/compaction.js";
+  buildCompactionFixtureReply,
+  buildReply,
+  createDevFakeServer,
+  detectCompactionRequest,
+  DEV_FAKE_COMPACTION_FIXTURE_MARKER,
+  DEV_FAKE_COMPACTION_TRANSPORT_ERROR_CODE,
+  DEV_FAKE_COMPACTION_TRANSPORT_PROOF,
+  EASY_COMPACTION_V2_REQUEST_OPEN_TAG,
+  EASY_COMPACTION_V2_SYSTEM_PURPOSE_MARKER,
+  estimatePromptTokens,
+  extractProvisionalCompactionEntryIds,
+  lastUserText,
+  overflowErrorBody,
+  parseToolCallCommand,
+  parseToolChainCommand,
+  validateV2CompactionTransport,
+} from "../../plugin/src/dev-fake-provider/server.js";
 
 const ISO = "2026-06-02T00:00:00Z";
 const COMPACTION_ENTRY_A =
@@ -258,6 +260,34 @@ describe("dev-fake-provider catalogue", () => {
 });
 
 describe("dev-fake-provider compaction fixture", () => {
+  it.each([
+    { variant: "initial", reportOnly: false },
+    { variant: "update", reportOnly: false },
+    { variant: "merge", reportOnly: false },
+    { variant: "split_turn", reportOnly: false },
+    { variant: "initial", reportOnly: true },
+  ] as const)(
+    "keeps the Easy $variant frame in parity with the fake parser (reportOnly=$reportOnly)",
+    ({ variant, reportOnly }) => {
+      const messages = v2CompactionMessages();
+      messages[0] = {
+        role: "system",
+        content: renderCanonicalCompactionSystemInstruction({
+          variant,
+          reportOnly,
+          additionalInstructions: ["Preserve the parity sentinel exactly."],
+        }),
+      };
+
+      expect(EASY_COMPACTION_V2_SYSTEM_PURPOSE_MARKER).toBe(EASY_COMPACTION_PURPOSE_MARKER);
+      expect(EASY_COMPACTION_V2_REQUEST_OPEN_TAG).toBe(EASY_COMPACTION_REQUEST_OPEN_TAG);
+      expect(validateV2CompactionTransport({ messages })).toEqual({
+        ok: true,
+        reportOnly,
+      });
+    },
+  );
+
   it("requires both internal v2 signals and does not trust quoted user text", () => {
     const envelope = v2CompactionMessages()[1].content as string;
     expect(detectCompactionRequest(v2CompactionMessages())).toBe("v2");
@@ -614,7 +644,9 @@ describe("dev-fake-provider HTTP server", () => {
     server = createDevFakeServer();
     await new Promise<void>((r) => server!.listen(0, "127.0.0.1", () => r()));
     const addr = server!.address();
-    if (!addr || typeof addr === "string") throw new Error("no address");
+    if (!addr || typeof addr === "string") {
+      throw new Error("no address");
+    }
     return `http://127.0.0.1:${addr.port}/v1/chat/completions`;
   }
 

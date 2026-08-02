@@ -5,6 +5,7 @@ import {
   CONTEXT_LIMIT_TRUNCATION_NOTICE,
   PREEMPTIVE_CONTEXT_OVERFLOW_MESSAGE,
   PREEMPTIVE_TOOL_RESULT_COMPACTION_PLACEHOLDER,
+  isPreemptiveContextOverflowError,
   installToolResultContextGuard,
 } from "./tool-result-context-guard.js";
 
@@ -325,6 +326,37 @@ describe("installToolResultContextGuard", () => {
     await expect(
       agent.transformContext?.(contextForNextCall, new AbortController().signal),
     ).resolves.not.toThrow();
+  });
+
+  it("allows one provider overflow confirmation for a preflight impossible fit", async () => {
+    const agent = makeGuardableAgent();
+    const allowProviderOverflowConfirmation = vi.fn(() => true);
+
+    installToolResultContextGuard({
+      agent,
+      contextWindowTokens: 1_000,
+      allowProviderOverflowConfirmation,
+    });
+
+    const contextForNextCall = [makeUser("u".repeat(3_700)), makeToolResult("call_1", "small")];
+    await expect(
+      agent.transformContext?.(contextForNextCall, new AbortController().signal),
+    ).resolves.toBe(contextForNextCall);
+    expect(allowProviderOverflowConfirmation).toHaveBeenCalledOnce();
+  });
+
+  it("marks locally generated preemptive overflow errors", async () => {
+    const agent = makeGuardableAgent();
+    installToolResultContextGuard({ agent, contextWindowTokens: 1_000 });
+
+    const contextForNextCall = [makeUser("u".repeat(3_700))];
+    let thrown: unknown;
+    try {
+      await agent.transformContext?.(contextForNextCall, new AbortController().signal);
+    } catch (error) {
+      thrown = error;
+    }
+    expect(isPreemptiveContextOverflowError(thrown)).toBe(true);
   });
 
   it("compacts tool results before checking the preemptive overflow threshold", async () => {

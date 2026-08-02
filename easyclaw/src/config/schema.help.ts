@@ -1037,7 +1037,7 @@ export const FIELD_HELP: Record<string, string> = {
   "agents.defaults.compaction.keepRecentTokens":
     "Minimum token budget preserved from the most recent conversation window during compaction. Use higher values to protect immediate context continuity and lower values to keep more long-tail history.",
   "agents.defaults.compaction.triggerTokens":
-    "Optional projected-input token threshold for Easy-owned compaction. Leave unset to derive the threshold from the effective model window and reserve; use an explicit value only when you need an earlier trigger. Values are clamped when the selected model cannot support them.",
+    "Optional projected-input token threshold for Easy-owned compaction. Leave unset to derive a model-relative threshold from the effective window, reserve, mandatory prompt, retained-history target, and checkpoint reduction floor. Use an explicit value only for an earlier viable trigger; Easy raises values that would compact too little history and lowers values later than the derived default.",
   "agents.defaults.compaction.checkpointOutputAllowanceTokens":
     "Output token allowance reserved for the durable compaction checkpoint (default: 4000). It is clamped with the report allowance to fit the selected compaction model.",
   "agents.defaults.compaction.reportOutputAllowanceTokens":

@@ -6,6 +6,7 @@ import {
   appendSystemEntryToTranscript,
   type AppendSystemEntryResult,
 } from "../gateway/system-entry.js";
+import type { CompactionTriggerPolicyDiagnostics } from "./compaction-boundaries.js";
 
 export const COMPACTION_STATUS_ROLLUP_KEY = "compaction:status";
 
@@ -19,12 +20,31 @@ export const COMPACTION_STATUS_STATE_VALUES = [
 
 export type CompactionStatusState = (typeof COMPACTION_STATUS_STATE_VALUES)[number];
 
-export type CompactionStatusReportDiagnostics = {
-  reportStatus: "persisted" | "reportless";
+export type CompactionStatusReductivenessDiagnostics = {
+  sourcePrefixTokens: number;
+  replacementTokens: number;
+  minimumSavingsTokens: number;
+  savingsTokens: number;
+};
+
+export type CompactionStatusTriggerPolicyDiagnostics = CompactionTriggerPolicyDiagnostics;
+
+export type CompactionStatusDetails = {
+  triggerPolicy?: CompactionStatusTriggerPolicyDiagnostics;
+  reductiveness?: CompactionStatusReductivenessDiagnostics;
+};
+
+export type CompactionStatusCompletedDiagnostics = {
+  reportStatus?: "persisted" | "reportless";
   reportWriteStatus?: "appended" | "deduplicated";
   reportEntryId?: string;
   reportIndexed?: boolean;
   reportFailureReason?: string;
+  details?: CompactionStatusDetails;
+};
+
+export type CompactionStatusReportDiagnostics = CompactionStatusCompletedDiagnostics & {
+  reportStatus: "persisted" | "reportless";
 };
 
 const COMPACTION_MARKER_TAIL_BYTES = 1024 * 1024;
@@ -123,7 +143,7 @@ type CompactionStatusParams = {
   state: CompactionStatusState;
   runId?: string;
   trigger?: string;
-  report?: CompactionStatusReportDiagnostics;
+  report?: CompactionStatusCompletedDiagnostics;
 };
 
 function compactionStatusText(state: CompactionStatusState): string {

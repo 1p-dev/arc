@@ -58,6 +58,7 @@ import {
   resolveChannelMessageToolHints,
 } from "../../channel-tools.js";
 import {
+  estimateCompactionImmutablePromptTokens,
   resolveCompactionBoundaries,
   type CompactionBoundaries,
 } from "../../compaction-boundaries.js";
@@ -2479,6 +2480,11 @@ export async function runEmbeddedAttempt(
       );
       const warningSessionKey = params.sessionKey?.trim();
       let compactionBoundaries: CompactionBoundaries | undefined;
+      let estimatedImmutablePromptTokens = 0;
+      let preflightImpossibleFitReason: CompactionBoundaries["impossibleFitReason"];
+      let easyCompactionScheduler: ReturnType<typeof createEasyCompactionScheduler> | undefined;
+      let compactionWarningMonitor: ReturnType<typeof createCompactionWarningMonitor> | undefined;
+      let refreshCompactionBoundaryInputs: (() => void) | undefined;
       const configuredExtraParams = resolveExtraParams({
         cfg: params.config,
         provider: params.provider,
@@ -2493,76 +2499,6 @@ export async function runEmbeddedAttempt(
             params.config?.agents?.defaults?.compaction?.openaiServerCompaction,
         }).filter(([, value]) => value !== undefined),
       );
-      if (!engramCompactionSession) {
-        const openAIResponsesServerCompactionEnabled = shouldEnableOpenAIResponsesServerCompaction(
-          params.model,
-          Object.assign({}, configuredExtraParams, attemptExtraParams),
-        );
-        compactionBoundaries = resolveCompactionBoundaries({
-          cfg: params.config,
-          provider: params.provider,
-          model: params.modelId,
-          modelContextWindow:
-            params.modelRegistry.find(params.provider, params.modelId)?.contextWindow ??
-            params.model.contextWindow,
-          effectiveContextWindowTokens,
-          compactionReserveTokens: settingsManager.getCompactionReserveTokens(), // secret-scan-ok
-          compactionTriggerTokens: managedCompactionSession
-            ? params.config?.agents?.defaults?.compaction?.triggerTokens
-            : undefined,
-          // Safeguard mode disables Pi's threshold and gives the trigger to Easy.
-          // Explicit default mode keeps Pi-native threshold behavior.
-          automaticCompactionEnabled: managedCompactionSession
-            ? true
-            : settingsManager.getCompactionEnabled(),
-          openAIResponsesServerCompactionEnabled,
-        });
-      }
-      const easyCompactionScheduler =
-        managedCompactionSession && compactionBoundaries
-          ? createEasyCompactionScheduler({
-              boundaries: compactionBoundaries,
-              enabled: !params.suppressEasyCompaction,
-            })
-          : undefined;
-      const compactionWarningMonitor = compactionBoundaries
-        ? (() => {
-            const boundaries = compactionBoundaries;
-            const warningRuntime = warningSessionKey
-              ? resolveCompactionWarningRuntimeState({
-                  sessionManager,
-                  transcriptPath: params.sessionFile,
-                  provider: params.provider,
-                  model: params.modelId,
-                  boundaries,
-                })
-              : undefined;
-            const generation = warningRuntime?.generation;
-            if (warningSessionKey && generation && boundaries.suppression) {
-              log.debug(
-                `[compaction-warning] suppressed session=${warningSessionKey} mechanism=${boundaries.suppression} generation=${generation}`,
-              );
-            }
-            return createCompactionWarningMonitor({
-              boundaries,
-              ...(warningRuntime ? { initialState: warningRuntime.initialState } : {}),
-              onWarning: (projectedTokens) => {
-                if (!warningSessionKey || !generation) {
-                  return;
-                }
-                emitCompactionWarning({
-                  sessionKey: warningSessionKey,
-                  generation,
-                  provider: params.provider,
-                  model: params.modelId,
-                  projectedTokens,
-                  boundaries,
-                });
-              },
-            });
-          })()
-        : undefined;
-
       // Sets compaction/pruning runtime state and returns extension factories
       // that must be passed to the resource loader for the safeguard to be active.
       const extensionFactories = engramPromptBuild
@@ -2757,12 +2693,25 @@ export async function runEmbeddedAttempt(
       removeToolResultContextGuard = installToolResultContextGuard({
         agent: activeSession.agent,
         contextWindowTokens: effectiveContextWindowTokens, // secret-scan-ok
-        ...(compactionWarningMonitor
+        allowProviderOverflowConfirmation: () => preflightImpossibleFitReason !== undefined,
+        ...(!engramCompactionSession
           ? {
               onContextEstimate: ({ estimatedContextChars }) => {
+                refreshCompactionBoundaryInputs?.();
+                const warningMonitor = compactionWarningMonitor;
+                if (!warningMonitor) {
+                  return;
+                }
                 const projectedTokens =
-                  compactionWarningMonitor.observeEstimatedContextChars(estimatedContextChars);
-                easyCompactionScheduler?.observeProjectedInputTokens(projectedTokens);
+                  /* secret-scan-ok -- token count */ warningMonitor.observeEstimatedContextChars(
+                    estimatedContextChars,
+                    estimatedImmutablePromptTokens,
+                    preflightImpossibleFitReason !== undefined,
+                  );
+                easyCompactionScheduler?.observeProjectedInputTokens(
+                  projectedTokens,
+                  compactionBoundaries,
+                );
                 params.onProjectedInputTokens?.(projectedTokens);
                 // transformContext runs after the preceding tool batch is
                 // durable and before the next provider subcall. Pause here so
@@ -3267,12 +3216,21 @@ export async function runEmbeddedAttempt(
         onAssistantMessageStart: params.suppressAssistantDisplay
           ? undefined
           : params.onAssistantMessageStart,
-        ...(compactionWarningMonitor
+        ...(!engramCompactionSession
           ? {
               onAssistantPromptTokens: /* secret-scan-ok */ (promptTokens: number) => {
+                const warningMonitor = compactionWarningMonitor;
+                if (!warningMonitor) {
+                  return;
+                }
                 const projectedTokens =
-                  compactionWarningMonitor.observeAssistantPromptTokens(promptTokens);
-                easyCompactionScheduler?.observeProjectedInputTokens(projectedTokens);
+                  /* secret-scan-ok -- token count */ warningMonitor.observeAssistantPromptTokens(
+                    promptTokens,
+                  );
+                easyCompactionScheduler?.observeProjectedInputTokens(
+                  projectedTokens,
+                  compactionBoundaries,
+                );
                 params.onProjectedInputTokens?.(projectedTokens);
               },
             }
@@ -3532,6 +3490,125 @@ export async function runEmbeddedAttempt(
                 );
             }
           }
+        }
+
+        if (!engramCompactionSession) {
+          const openAIResponsesServerCompactionEnabled =
+            shouldEnableOpenAIResponsesServerCompaction(
+              params.model,
+              Object.assign({}, configuredExtraParams, attemptExtraParams),
+            );
+          const modelContextWindow =
+            params.modelRegistry.find(params.provider, params.modelId)?.contextWindow ??
+            params.model.contextWindow;
+          const compactionReserveTokens = settingsManager.getCompactionReserveTokens(); // secret-scan-ok
+          const compactionKeepRecentTokens =
+            /* secret-scan-ok -- token count */ managedCompactionSession
+              ? settingsManager.getCompactionKeepRecentTokens()
+              : undefined;
+          const resolveAttemptCompactionBoundaries = (
+            nextEstimatedImmutablePromptTokens: number,
+          ): CompactionBoundaries =>
+            resolveCompactionBoundaries({
+              cfg: params.config,
+              provider: params.provider,
+              model: params.modelId,
+              modelContextWindow,
+              effectiveContextWindowTokens,
+              compactionReserveTokens,
+              ...(managedCompactionSession && compactionKeepRecentTokens !== undefined
+                ? {
+                    estimatedImmutablePromptTokens:
+                      /* secret-scan-ok -- token count */ nextEstimatedImmutablePromptTokens,
+                    compactionKeepRecentTokens,
+                  }
+                : {}),
+              compactionTriggerTokens:
+                /* secret-scan-ok -- token count */ managedCompactionSession
+                  ? params.config?.agents?.defaults?.compaction?.triggerTokens
+                  : undefined,
+              // Safeguard mode disables Pi's threshold and gives the trigger to Easy.
+              // Explicit default mode keeps Pi-native threshold behavior.
+              automaticCompactionEnabled: managedCompactionSession
+                ? true
+                : settingsManager.getCompactionEnabled(),
+              openAIResponsesServerCompactionEnabled,
+            });
+          const compactionSystemPrompt = systemPromptText;
+          estimatedImmutablePromptTokens =
+            /* secret-scan-ok -- token count */ estimateCompactionImmutablePromptTokens({
+              systemPrompt: compactionSystemPrompt,
+              tools: activeSession.agent.state.tools,
+            });
+          const boundaries = resolveAttemptCompactionBoundaries(estimatedImmutablePromptTokens);
+          compactionBoundaries = boundaries;
+          preflightImpossibleFitReason = managedCompactionSession
+            ? boundaries.impossibleFitReason
+            : undefined;
+          refreshCompactionBoundaryInputs = () => {
+            const nextEstimatedImmutablePromptTokens =
+              /* secret-scan-ok -- token count */ estimateCompactionImmutablePromptTokens({
+                systemPrompt: compactionSystemPrompt,
+                tools: activeSession.agent.state.tools,
+              });
+            if (nextEstimatedImmutablePromptTokens === estimatedImmutablePromptTokens) {
+              return;
+            }
+            estimatedImmutablePromptTokens =
+              /* secret-scan-ok -- token count */ nextEstimatedImmutablePromptTokens;
+            if (!managedCompactionSession) {
+              return;
+            }
+            const nextBoundaries = resolveAttemptCompactionBoundaries(
+              nextEstimatedImmutablePromptTokens,
+            );
+            compactionBoundaries = nextBoundaries;
+            preflightImpossibleFitReason = nextBoundaries.impossibleFitReason;
+            compactionWarningMonitor?.updateBoundaries(nextBoundaries);
+          };
+          easyCompactionScheduler =
+            managedCompactionSession && !preflightImpossibleFitReason
+              ? createEasyCompactionScheduler({
+                  boundaries,
+                  enabled: !params.suppressEasyCompaction,
+                })
+              : undefined;
+
+          const warningRuntime = warningSessionKey
+            ? resolveCompactionWarningRuntimeState({
+                sessionManager,
+                transcriptPath: params.sessionFile,
+                provider: params.provider,
+                model: params.modelId,
+                boundaries,
+              })
+            : undefined;
+          const generation = warningRuntime?.generation;
+          if (warningSessionKey && generation && boundaries.suppression) {
+            log.debug(
+              `[compaction-warning] suppressed session=${warningSessionKey} mechanism=${boundaries.suppression} generation=${generation}`,
+            );
+          }
+          compactionWarningMonitor = preflightImpossibleFitReason
+            ? undefined
+            : createCompactionWarningMonitor({
+                boundaries,
+                estimatedImmutablePromptTokens,
+                ...(warningRuntime ? { initialState: warningRuntime.initialState } : {}),
+                onWarning: (projectedTokens) => {
+                  if (!warningSessionKey || !generation) {
+                    return;
+                  }
+                  emitCompactionWarning({
+                    sessionKey: warningSessionKey,
+                    generation,
+                    provider: params.provider,
+                    model: params.modelId,
+                    projectedTokens,
+                    boundaries: compactionBoundaries ?? boundaries,
+                  });
+                },
+              });
         }
 
         log.debug(`embedded run prompt start: runId=${params.runId} sessionId=${params.sessionId}`);
@@ -4101,6 +4178,7 @@ export async function runEmbeddedAttempt(
         compactionCount: getCompactionCount(),
         easyCompactionRequest: easyCompactionScheduler?.getPendingRequest(),
         easyCompactionPaused: easyCompactionPaused || undefined,
+        preflightImpossibleFitReason,
         // Client tool call detected (OpenResponses hosted tools)
         clientToolCall: clientToolCallDetected ?? undefined,
         yieldDetected: yieldDetected || undefined,

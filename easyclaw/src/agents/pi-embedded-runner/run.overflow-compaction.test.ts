@@ -22,6 +22,7 @@ import {
   mockedTruncateOversizedToolResultsInSession,
   overflowBaseRunParams,
 } from "./run.overflow-compaction.harness.js";
+import { PreemptiveContextOverflowError } from "./tool-result-context-guard.js";
 
 let runEmbeddedPiAgent: typeof import("./run.js").runEmbeddedPiAgent;
 
@@ -159,6 +160,53 @@ describe("runEmbeddedPiAgent overflow compaction trigger routing", () => {
       }),
     );
     expect(result.meta.error).toBeUndefined();
+  });
+
+  it("surfaces a provider-confirmed impossible base prompt without compaction or retry", async () => {
+    const lifecycle: Array<Record<string, unknown>> = [];
+    mockedRunEmbeddedAttempt.mockResolvedValueOnce(
+      makeAttemptResult({
+        promptError: makeOverflowError(),
+        preflightImpossibleFitReason: "base_prompt_exceeds_model_window",
+      }),
+    );
+
+    const result = await runEmbeddedPiAgent({
+      ...overflowBaseRunParams,
+      onAgentEvent: (event) => {
+        if (event.stream === "lifecycle") {
+          lifecycle.push(event.data);
+        }
+      },
+    });
+
+    expect(mockedRunEmbeddedAttempt).toHaveBeenCalledTimes(1);
+    expect(mockedCompactDirect).not.toHaveBeenCalled();
+    expect(mockedRunContextEngineMaintenance).not.toHaveBeenCalled();
+    expect(mockedGlobalHookRunner.runBeforeCompaction).not.toHaveBeenCalled();
+    expect(mockedGlobalHookRunner.runAfterCompaction).not.toHaveBeenCalled();
+    expect(result.meta.error?.kind).toBe("base_prompt_exceeds_model_window");
+    expect(lifecycle).toContainEqual(
+      expect.objectContaining({
+        phase: "error",
+        error: expect.stringContaining("base_prompt_exceeds_model_window"),
+      }),
+    );
+  });
+
+  it("does not accept a local preemptive guard as provider confirmation", async () => {
+    mockedRunEmbeddedAttempt.mockResolvedValue(
+      makeAttemptResult({
+        promptError: new PreemptiveContextOverflowError(),
+        preflightImpossibleFitReason: "base_prompt_exceeds_model_window",
+      }),
+    );
+
+    const result = await runEmbeddedPiAgent(overflowBaseRunParams);
+
+    expect(mockedRunEmbeddedAttempt).toHaveBeenCalledTimes(3);
+    expect(result.meta.error?.kind).not.toBe("base_prompt_exceeds_model_window");
+    expect(mockedCompactDirect).toHaveBeenCalled();
   });
 
   it("does not reset compaction attempt budget after successful tool-result truncation", async () => {

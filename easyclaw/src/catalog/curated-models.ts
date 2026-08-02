@@ -273,12 +273,15 @@ export interface CuratedModelEntry extends CuratedModelMeta {
   name: string;
   recommended?: boolean;
   provider: string;
+  api?: CuratedModelApi;
   contextWindow?: number;
   maxTokens?: number;
   reasoning?: boolean;
   input?: Array<"text" | "image" | "document">;
   capabilities?: Partial<Record<ModelRole, CapabilityGrade>>;
   effort?: EffortSpec;
+  /** Standard USD price per million tokens for the provider surface. */
+  cost?: { input: number; output: number; cacheRead: number; cacheWrite: number };
 }
 
 /** Dispatch projection used by provider setup and per-run registry construction. */
@@ -341,12 +344,14 @@ export function toModelEntry(m: CuratedModel): CuratedModelEntry {
     name: m.name,
     recommended: m.recommended,
     provider: m.provider,
+    api: m.api,
     contextWindow: m.contextWindow,
     maxTokens: m.maxTokens,
     reasoning: m.reasoning,
     input: m.input,
     capabilities: effectiveCapabilities(m),
     effort: effectiveEffortSpec(m),
+    cost: m.cost,
     releasedAt: m.releasedAt,
     tagline: m.tagline,
     description: m.description,

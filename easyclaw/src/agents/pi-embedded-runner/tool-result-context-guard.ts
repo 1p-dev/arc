@@ -27,6 +27,26 @@ export const PREEMPTIVE_TOOL_RESULT_COMPACTION_PLACEHOLDER =
 export const PREEMPTIVE_CONTEXT_OVERFLOW_MESSAGE =
   "Preemptive context overflow: estimated context size exceeds safe threshold during tool loop";
 
+export class PreemptiveContextOverflowError extends Error {
+  readonly code = "PREEMPTIVE_CONTEXT_OVERFLOW";
+
+  constructor() {
+    super(PREEMPTIVE_CONTEXT_OVERFLOW_MESSAGE);
+    this.name = "PreemptiveContextOverflowError";
+  }
+}
+
+export function isPreemptiveContextOverflowError(
+  value: unknown,
+): value is PreemptiveContextOverflowError {
+  return (
+    value instanceof PreemptiveContextOverflowError ||
+    (value !== null &&
+      typeof value === "object" &&
+      (value as { code?: unknown }).code === "PREEMPTIVE_CONTEXT_OVERFLOW")
+  );
+}
+
 type GuardableTransformContext = (
   messages: AgentMessage[],
   signal: AbortSignal,
@@ -190,6 +210,7 @@ function enforceToolResultContextBudgetInPlace(params: {
 export function installToolResultContextGuard(params: {
   agent: GuardableAgent;
   contextWindowTokens: number;
+  allowProviderOverflowConfirmation?: () => boolean;
   onContextEstimate?: (estimate: {
     messages: AgentMessage[];
     estimatedContextChars: number;
@@ -241,8 +262,11 @@ export function installToolResultContextGuard(params: {
       estimatedContextChars: postEnforcementChars,
       estimateCache,
     });
-    if (postEnforcementChars > preemptiveOverflowChars) {
-      throw new Error(PREEMPTIVE_CONTEXT_OVERFLOW_MESSAGE);
+    if (
+      postEnforcementChars > preemptiveOverflowChars &&
+      params.allowProviderOverflowConfirmation?.() !== true
+    ) {
+      throw new PreemptiveContextOverflowError();
     }
 
     return contextMessages;

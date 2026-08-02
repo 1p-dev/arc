@@ -5,7 +5,7 @@ import {
   toModelEntry,
 } from "../catalog/curated-models.js";
 import { type OpenClawConfig, loadConfig } from "../config/config.js";
-import type { ModelCapabilityGrade } from "../config/types.models.js";
+import { MODEL_APIS, type ModelApi, type ModelCapabilityGrade } from "../config/types.models.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { augmentModelCatalogWithProviderPlugins } from "../plugins/provider-runtime.runtime.js";
 import { resolveOpenClawAgentDir } from "./agent-paths.js";
@@ -20,6 +20,7 @@ export type ModelCatalogEntry = {
   id: string;
   name: string;
   provider: string;
+  api?: ModelApi;
   contextWindow?: number;
   reasoning?: boolean;
   input?: ModelInputType[];
@@ -35,6 +36,8 @@ export type ModelCatalogEntry = {
   recommended?: boolean;
   /** Relative token cost WITHIN the provider (subscription burn or API dollars). */
   tokenUsage?: "low" | "average" | "high";
+  /** Standard USD price per million tokens for the provider surface. */
+  cost?: { input: number; output: number; cacheRead: number; cacheWrite: number };
   /** Per-model effort surface. Stamped once at catalog assembly from the
    *  curated EffortSpec (uncurated models get the derived generic surface),
    *  so pickers and validators share one truth over the wire. */
@@ -109,6 +112,54 @@ function normalizeConfiguredText(raw: unknown): string | undefined {
   return trimmed.length > 0 ? trimmed : undefined;
 }
 
+function normalizeConfiguredModelApi(raw: unknown): ModelApi | undefined {
+  return typeof raw === "string" && MODEL_APIS.includes(raw as ModelApi)
+    ? (raw as ModelApi)
+    : undefined;
+}
+
+function normalizeConfiguredModelCost(raw: unknown): ModelCatalogEntry["cost"] {
+  if (!raw || typeof raw !== "object") {
+    return undefined;
+  }
+  const record = raw as Record<string, unknown>;
+  const values = [record.input, record.output, record.cacheRead, record.cacheWrite];
+  if (!values.every((value) => typeof value === "number" && Number.isFinite(value) && value >= 0)) {
+    return undefined;
+  }
+  return {
+    input: record.input as number,
+    output: record.output as number,
+    cacheRead: record.cacheRead as number,
+    cacheWrite: record.cacheWrite as number,
+  };
+}
+
+function mergeDefinedCatalogMetadata(
+  base: ModelCatalogEntry | undefined,
+  override: ModelCatalogEntry,
+): ModelCatalogEntry {
+  if (!base) {
+    return override;
+  }
+  const merged: ModelCatalogEntry = { ...base };
+  const target = merged as unknown as Record<string, unknown>;
+  for (const [key, value] of Object.entries(override)) {
+    // Config normalisation fills an omitted cost with zeroes. A curated price
+    // is authoritative; otherwise a configured duplicate could look free.
+    if (key === "cost" && base.cost !== undefined) {
+      continue;
+    }
+    if (value !== undefined) {
+      target[key] = value;
+    }
+  }
+  if (override.name === override.id && base.name !== base.id) {
+    merged.name = base.name;
+  }
+  return merged;
+}
+
 function normalizeConfiguredCapabilities(
   raw: unknown,
 ): Record<string, ModelCapabilityGrade> | undefined {
@@ -136,6 +187,8 @@ function readConfiguredOptInProviderModels(config: OpenClawConfig): ModelCatalog
     if (!providerValue || typeof providerValue !== "object") {
       continue;
     }
+
+    const providerApi = normalizeConfiguredModelApi((providerValue as { api?: unknown }).api);
 
     const configuredModels = (providerValue as { models?: unknown }).models;
     if (!Array.isArray(configuredModels)) {
@@ -179,10 +232,14 @@ function readConfiguredOptInProviderModels(config: OpenClawConfig): ModelCatalog
         tokenUsageRaw === "low" || tokenUsageRaw === "average" || tokenUsageRaw === "high"
           ? tokenUsageRaw
           : undefined;
+      const api =
+        normalizeConfiguredModelApi((configuredModel as { api?: unknown }).api) ?? providerApi;
+      const cost = normalizeConfiguredModelCost((configuredModel as { cost?: unknown }).cost);
       out.push({
         id,
         name,
         provider,
+        api,
         contextWindow,
         reasoning,
         input,
@@ -192,6 +249,7 @@ function readConfiguredOptInProviderModels(config: OpenClawConfig): ModelCatalog
         description,
         recommended,
         tokenUsage,
+        cost,
       });
     }
   }
@@ -364,6 +422,7 @@ export async function loadModelCatalog(params?: {
             id: projected.id,
             name: projected.name,
             provider: projected.provider,
+            api: projected.api,
             contextWindow: projected.contextWindow,
             reasoning: projected.reasoning,
             input: projected.input,
@@ -373,11 +432,13 @@ export async function loadModelCatalog(params?: {
             description: projected.description,
             recommended: projected.recommended,
             tokenUsage: projected.tokenUsage,
+            cost: projected.cost,
           });
         }
       }
       for (const entry of readConfiguredOptInProviderModels(cfg)) {
-        metaByKey.set(`${entry.provider.toLowerCase()}::${entry.id.toLowerCase()}`, entry);
+        const key = `${entry.provider.toLowerCase()}::${entry.id.toLowerCase()}`;
+        metaByKey.set(key, mergeDefinedCatalogMetadata(metaByKey.get(key), entry));
       }
       for (const entry of entries) {
         const id = String(entry?.id ?? "").trim();
@@ -408,6 +469,7 @@ export async function loadModelCatalog(params?: {
           id,
           name,
           provider,
+          api: curated?.api,
           contextWindow,
           reasoning,
           input,
@@ -417,6 +479,7 @@ export async function loadModelCatalog(params?: {
           description: curated?.description,
           recommended: curated?.recommended,
           tokenUsage: curated?.tokenUsage,
+          cost: curated?.cost,
         });
       }
       // The curated catalogue is the single list of sanctioned models, but the
@@ -476,11 +539,13 @@ export async function loadModelCatalog(params?: {
             existing.name =
               existing.name === existing.id ? (entry.name ?? existing.name) : existing.name;
             existing.capabilities ??= entry.capabilities;
+            existing.api ??= entry.api;
             existing.releasedAt ??= entry.releasedAt;
             existing.tagline ??= entry.tagline;
             existing.description ??= entry.description;
             existing.recommended ??= entry.recommended;
             existing.tokenUsage ??= entry.tokenUsage;
+            existing.cost ??= entry.cost;
             existing.contextWindow ??= entry.contextWindow;
             continue;
           }

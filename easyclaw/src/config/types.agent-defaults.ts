@@ -314,7 +314,7 @@ export type AgentCompactionConfig = {
   reserveTokens?: number;
   /** Pi keepRecentTokens budget used for cut-point selection. */
   keepRecentTokens?: number;
-  /** Easy-owned projected-input trigger override. Defaults to effective window minus reserve. */
+  /** Earlier-only Easy trigger override, clamped to preserve a useful compaction prefix. */
   triggerTokens?: number;
   /** Output tokens reserved for the durable checkpoint artifact. */
   checkpointOutputAllowanceTokens?: number;

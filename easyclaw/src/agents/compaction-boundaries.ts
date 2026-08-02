@@ -1,11 +1,27 @@
+import type { AgentTool } from "@earendil-works/pi-agent-core";
 import type { OpenClawConfig } from "../config/config.js";
+import { CHARS_PER_TOKEN_ESTIMATE } from "./pi-embedded-runner/tool-result-char-estimator.js";
 
 export const WARNING_WINDOW_RATIO = 0.9;
 export const MINIMUM_WARNING_GAP_TOKENS = 10_000;
 export const WARNING_REARM_WINDOW_RATIO = 0.05;
 export const COMPACTOR_HEADROOM_TOKENS = 1_000;
+export const MINIMUM_REPLY_HEADROOM_TOKENS = 1_000;
+export const MAX_CHECKPOINT_CONTEXT_TOKENS = 4_000;
+export const MINIMUM_COMPACTION_SAVINGS_TOKENS = 1_000;
 
 export type CompactionBoundarySuppression = "openai_server";
+
+export type CompactionTriggerPolicyDiagnostics = {
+  contextWindowTokens: number;
+  estimatedImmutablePromptTokens: number;
+  retainedHistoryTargetTokens: number;
+  checkpointAllowanceTokens: number;
+  replyHeadroomTokens: number;
+  minimumSavingsTokens: number;
+  compactionTriggerTokens: number;
+  reasons: string[];
+};
 
 export type CompactionBoundaries = {
   /** The uncapped provider-surface context window. */
@@ -13,6 +29,9 @@ export type CompactionBoundaries = {
   warningBoundaryTokens: number;
   compactionTriggerTokens: number;
   suppression?: CompactionBoundarySuppression;
+  /** A managed pre-call guard can surface this without starting a compaction lifecycle. */
+  impossibleFitReason?: "base_prompt_exceeds_model_window";
+  diagnostics?: CompactionTriggerPolicyDiagnostics;
   reasons: string[];
 };
 
@@ -25,11 +44,39 @@ export type ResolveCompactionBoundariesParams = {
   /** The effective window after the agent context cap has been applied. */
   effectiveContextWindowTokens: number;
   compactionReserveTokens: number;
-  /** An Easy-owned trigger may override the interim Pi threshold. */
+  /** Estimated non-compactable ordinary prompt, including offered tool schemas. */
+  estimatedImmutablePromptTokens?: number;
+  /** Configured recent-history preference used to avoid a non-reductive cut. */
+  compactionKeepRecentTokens?: number;
+  /** An Easy-owned trigger may request an earlier viable threshold. */
   compactionTriggerTokens?: number;
   automaticCompactionEnabled?: boolean;
   openAIResponsesServerCompactionEnabled?: boolean;
 };
+
+function safeJsonStringify(value: unknown): string {
+  try {
+    return JSON.stringify(value) ?? "undefined";
+  } catch {
+    return "[unserializable]";
+  }
+}
+
+/** Mirrors Pi's first-call prefix estimate: final system text plus full offered tools. */
+export function estimateCompactionImmutablePromptTokens(params: {
+  systemPrompt: string;
+  tools: readonly AgentTool[];
+}): number {
+  const systemPromptTokens =
+    /* secret-scan-ok -- token count */ Math.ceil(
+      params.systemPrompt.length / CHARS_PER_TOKEN_ESTIMATE,
+    );
+  const toolTokens =
+    params.tools.length > 0
+      ? Math.ceil(safeJsonStringify(params.tools).length / CHARS_PER_TOKEN_ESTIMATE)
+      : 0;
+  return systemPromptTokens + toolTokens;
+}
 
 function normalizeNonNegativeInteger(value: unknown): number | undefined {
   if (typeof value !== "number" || !Number.isFinite(value)) {
@@ -71,11 +118,55 @@ export function resolveCompactionBoundaries(
     configuredContextWindowTokens ?? modelContextWindowTokens ?? effectiveContextWindowTokens;
   const reserveTokens = normalizeNonNegativeInteger(params.compactionReserveTokens) ?? 0; // secret-scan-ok
   const configuredTriggerTokens = normalizeNonNegativeInteger(params.compactionTriggerTokens); // secret-scan-ok
-  const latestSafeTriggerTokens = Math.max(0, effectiveContextWindowTokens - reserveTokens); // secret-scan-ok
-  const compactionTriggerTokens =
-    configuredTriggerTokens === undefined
-      ? latestSafeTriggerTokens
-      : Math.min(configuredTriggerTokens, latestSafeTriggerTokens);
+  const estimatedImmutablePromptTokens =
+    /* secret-scan-ok -- token count */ normalizeNonNegativeInteger(
+      params.estimatedImmutablePromptTokens,
+    );
+  const compactionKeepRecentTokens =
+    /* secret-scan-ok -- token count */ normalizePositiveInteger(params.compactionKeepRecentTokens);
+  const managedViabilityInputsAvailable =
+    estimatedImmutablePromptTokens !== undefined && compactionKeepRecentTokens !== undefined;
+  const minimumReplyHeadroomTokens = Math.min(
+    MINIMUM_REPLY_HEADROOM_TOKENS,
+    Math.max(0, effectiveContextWindowTokens - 1),
+  );
+  const enforcedReplyHeadroomTokens =
+    /* secret-scan-ok -- token count */ managedViabilityInputsAvailable
+      ? minimumReplyHeadroomTokens
+      : 0;
+  const preferredTriggerTokens = Math.max(
+    0,
+    effectiveContextWindowTokens - Math.max(reserveTokens, enforcedReplyHeadroomTokens),
+  );
+  const latestSafeTriggerTokens =
+    /* secret-scan-ok -- token count */ managedViabilityInputsAvailable
+      ? Math.max(0, effectiveContextWindowTokens - minimumReplyHeadroomTokens)
+      : preferredTriggerTokens;
+  const requestedMinimumViableTriggerTokens =
+    /* secret-scan-ok -- token count */ !managedViabilityInputsAvailable
+      ? undefined
+      : estimatedImmutablePromptTokens! +
+        compactionKeepRecentTokens! +
+        MAX_CHECKPOINT_CONTEXT_TOKENS +
+        MINIMUM_COMPACTION_SAVINGS_TOKENS;
+  const impossibleFitReason =
+    managedViabilityInputsAvailable &&
+    estimatedImmutablePromptTokens! >= effectiveContextWindowTokens - minimumReplyHeadroomTokens
+      ? ("base_prompt_exceeds_model_window" as const)
+      : undefined;
+  const minimumViableTriggerTokens = Math.min(
+    latestSafeTriggerTokens,
+    requestedMinimumViableTriggerTokens ?? 0,
+  );
+  const defaultTriggerTokens =
+    /* secret-scan-ok -- token count */ Math.max(
+      preferredTriggerTokens,
+      minimumViableTriggerTokens,
+    );
+  const compactionTriggerTokens = Math.max(
+    minimumViableTriggerTokens,
+    Math.min(configuredTriggerTokens ?? defaultTriggerTokens, defaultTriggerTokens),
+  );
   const automaticCompactionEnabled = params.automaticCompactionEnabled !== false;
   const ratioBoundaryTokens = Math.floor(contextWindowTokens * WARNING_WINDOW_RATIO); // secret-scan-ok
   const triggerLeadBoundaryTokens = compactionTriggerTokens - MINIMUM_WARNING_GAP_TOKENS; // secret-scan-ok
@@ -93,10 +184,26 @@ export function resolveCompactionBoundaries(
         ? "context_window:model"
         : "context_window:effective_fallback",
     configuredTriggerTokens === undefined
-      ? "compaction_trigger:effective_window_minus_reserve"
-      : configuredTriggerTokens > latestSafeTriggerTokens
-        ? "compaction_trigger:configured_clamped_to_effective_window_minus_reserve"
-        : "compaction_trigger:configured",
+      ? minimumViableTriggerTokens > preferredTriggerTokens
+        ? "compaction_trigger:model_relative_viability_floor"
+        : "compaction_trigger:effective_window_minus_reserve"
+      : configuredTriggerTokens < compactionTriggerTokens
+        ? "compaction_trigger:configured_raised_to_model_relative_viability_floor"
+        : configuredTriggerTokens > compactionTriggerTokens
+          ? minimumViableTriggerTokens > preferredTriggerTokens
+            ? "compaction_trigger:configured_clamped_to_model_relative_default"
+            : "compaction_trigger:configured_clamped_to_effective_window_minus_reserve"
+          : "compaction_trigger:configured",
+    minimumViableTriggerTokens > 0
+      ? minimumViableTriggerTokens > preferredTriggerTokens
+        ? "compaction_viability:checkpoint_reduction_floor_applied"
+        : "compaction_viability:reserve_trigger_sufficient"
+      : "compaction_viability:estimate_unavailable",
+    ...(requestedMinimumViableTriggerTokens !== undefined &&
+    requestedMinimumViableTriggerTokens > latestSafeTriggerTokens
+      ? ["compaction_viability:latest_safe_cap_applied"]
+      : []),
+    ...(impossibleFitReason ? ["compaction_viability:base_prompt_exceeds_model_window"] : []),
     automaticCompactionEnabled
       ? "warning:ratio_and_trigger_gap"
       : "warning:ratio_only_auto_compaction_disabled",
@@ -106,6 +213,24 @@ export function resolveCompactionBoundaries(
     contextWindowTokens,
     warningBoundaryTokens,
     compactionTriggerTokens,
+    ...(impossibleFitReason ? { impossibleFitReason } : {}),
+    ...(estimatedImmutablePromptTokens !== undefined && compactionKeepRecentTokens !== undefined
+      ? {
+          diagnostics: {
+            contextWindowTokens,
+            estimatedImmutablePromptTokens,
+            retainedHistoryTargetTokens:
+              /* secret-scan-ok -- token count */ compactionKeepRecentTokens,
+            checkpointAllowanceTokens:
+              /* secret-scan-ok -- token count */ MAX_CHECKPOINT_CONTEXT_TOKENS,
+            replyHeadroomTokens: /* secret-scan-ok -- token count */ minimumReplyHeadroomTokens,
+            minimumSavingsTokens:
+              /* secret-scan-ok -- token count */ MINIMUM_COMPACTION_SAVINGS_TOKENS,
+            compactionTriggerTokens,
+            reasons: [...reasons],
+          },
+        }
+      : {}),
     ...(params.openAIResponsesServerCompactionEnabled
       ? { suppression: "openai_server" as const }
       : {}),

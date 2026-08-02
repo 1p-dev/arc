@@ -1,6 +1,9 @@
-import { COMPACTOR_HEADROOM_TOKENS } from "./compaction-boundaries.js";
+import {
+  COMPACTOR_HEADROOM_TOKENS,
+  MINIMUM_REPLY_HEADROOM_TOKENS,
+} from "./compaction-boundaries.js";
 
-export const MINIMUM_REPLY_HEADROOM_TOKENS = 1_000;
+export { MINIMUM_REPLY_HEADROOM_TOKENS } from "./compaction-boundaries.js";
 export const DEFAULT_CHECKPOINT_OUTPUT_ALLOWANCE_TOKENS = 4_000;
 export const DEFAULT_REPORT_OUTPUT_ALLOWANCE_TOKENS = 1_000;
 export const COMPACTOR_OUTPUT_FRAMING_ALLOWANCE_TOKENS = 64;

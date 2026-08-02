@@ -6,7 +6,10 @@ import type { AgentSession } from "@earendil-works/pi-coding-agent";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
 import { describe, expect, it, vi } from "vitest";
 import { appendSystemEntryToSessionManager } from "../gateway/system-entry.js";
-import type { CompactionBoundaries } from "./compaction-boundaries.js";
+import {
+  estimateCompactionImmutablePromptTokens,
+  type CompactionBoundaries,
+} from "./compaction-boundaries.js";
 import {
   appendCompactionStatusToLiveSession,
   readLatestCompletedCompactionMarker,
@@ -156,6 +159,37 @@ The platform controls compaction. Do not attempt to start, defer or cancel it.`,
     });
   });
 
+  it("records the immutable prompt estimate for point-in-time boundary evidence", async () => {
+    const deliver = vi.fn(queuedResult);
+    emitCompactionWarning({
+      sessionKey: "agent:main:chat",
+      generation: "none:test/model-a",
+      provider: "test",
+      model: "model-a",
+      projectedTokens: 171_000,
+      boundaries: {
+        ...boundaries,
+        diagnostics: {
+          contextWindowTokens: 200_000,
+          estimatedImmutablePromptTokens: 25_000,
+          retainedHistoryTargetTokens: 20_000,
+          checkpointAllowanceTokens: 4_000,
+          replyHeadroomTokens: 1_000,
+          minimumSavingsTokens: 1_000,
+          compactionTriggerTokens: 180_000,
+          reasons: ["compaction_trigger:model_relative_viability_floor"],
+        },
+      },
+      deliver,
+    });
+    await waitForMicrotasks();
+
+    expect(deliver.mock.calls[0]?.[0].input).toMatchObject({
+      kind: "system",
+      data: { estimatedImmutablePromptTokens: 25_000 },
+    });
+  });
+
   it("keeps an idle warning turn tool-free only in the model copy", async () => {
     const deliver = vi.fn(queuedResult);
     emitCompactionWarning({
@@ -225,6 +259,149 @@ describe("createCompactionWarningMonitor", () => {
     expect(onWarning).toHaveBeenCalledWith(120_000);
   });
 
+  it("includes immutable prompt and tool pressure before authoritative usage exists", () => {
+    const onWarning = vi.fn();
+    const estimatedImmutablePromptTokens =
+      /* secret-scan-ok -- token count */ estimateCompactionImmutablePromptTokens({
+        systemPrompt: `base\n\nlate-hook:${"h".repeat(39_980)}`,
+        tools: [
+          {
+            name: "lookup",
+            description: `offered definition ${"d".repeat(39_920)}`,
+            parameters: { type: "object", properties: {} },
+          } as never,
+        ],
+      });
+    const initialProjection = estimatedImmutablePromptTokens + 100_000;
+    const monitor = createCompactionWarningMonitor({
+      boundaries: {
+        ...boundaries,
+        warningBoundaryTokens: /* secret-scan-ok -- token count */ initialProjection,
+      },
+      estimatedImmutablePromptTokens,
+      onWarning,
+    });
+
+    expect(estimatedImmutablePromptTokens).toBeGreaterThan(
+      estimateCompactionImmutablePromptTokens({
+        systemPrompt: `base\n\nlate-hook:${"h".repeat(39_980)}`,
+        tools: [],
+      }),
+    );
+    expect(monitor.observeEstimatedContextChars(400_000)).toBe(initialProjection);
+    expect(onWarning).toHaveBeenCalledWith(initialProjection);
+
+    monitor.observeAssistantPromptTokens(110_000);
+    expect(monitor.observeEstimatedContextChars(440_000)).toBe(120_000);
+  });
+
+  it("adds newly offered immutable tools without changing the generation warning boundary", () => {
+    const onWarning = vi.fn();
+    const monitor = createCompactionWarningMonitor({
+      boundaries: {
+        ...boundaries,
+        contextWindowTokens: 160_000,
+        warningBoundaryTokens: 130_000,
+        compactionTriggerTokens: 145_000,
+      },
+      estimatedImmutablePromptTokens: 10_000,
+      onWarning,
+    });
+
+    expect(monitor.observeEstimatedContextChars(400_000, 10_000)).toBe(110_000);
+    expect(monitor.observeAssistantPromptTokens(110_000)).toBe(110_000);
+    expect(monitor.snapshot()).toMatchObject({
+      estimatedImmutablePromptTokens: 10_000,
+      observedImmutablePromptTokens: 10_000,
+    });
+
+    expect(monitor.observeEstimatedContextChars(440_000, 15_000)).toBe(125_000);
+    expect(onWarning).not.toHaveBeenCalled();
+    expect(monitor.snapshot()).toMatchObject({
+      estimatedImmutablePromptTokens: 15_000,
+      observedImmutablePromptTokens: 10_000,
+    });
+
+    expect(monitor.observeAssistantPromptTokens(125_000)).toBe(125_000);
+    expect(monitor.observeEstimatedContextChars(480_000, 15_000)).toBe(135_000);
+    expect(onWarning).toHaveBeenCalledOnce();
+    expect(onWarning).toHaveBeenCalledWith(135_000);
+  });
+
+  it("uses refreshed managed boundaries after immutable tool growth", () => {
+    const onWarning = vi.fn();
+    const monitor = createCompactionWarningMonitor({
+      boundaries: {
+        ...boundaries,
+        contextWindowTokens: 160_000,
+        warningBoundaryTokens: 115_000,
+        compactionTriggerTokens: 130_000,
+      },
+      estimatedImmutablePromptTokens: 10_000,
+      onWarning,
+    });
+
+    expect(monitor.observeEstimatedContextChars(400_000, 10_000)).toBe(110_000);
+    monitor.updateBoundaries({
+      ...boundaries,
+      contextWindowTokens: 160_000,
+      warningBoundaryTokens: 118_000,
+      compactionTriggerTokens: 132_000,
+      diagnostics: {
+        contextWindowTokens: 160_000,
+        estimatedImmutablePromptTokens: 15_000,
+        retainedHistoryTargetTokens: 20_000,
+        checkpointAllowanceTokens: 4_000,
+        replyHeadroomTokens: 1_000,
+        minimumSavingsTokens: 1_000,
+        compactionTriggerTokens: 132_000,
+        reasons: ["compaction_trigger:model_relative_viability_floor"],
+      },
+      reasons: ["compaction_trigger:model_relative_viability_floor"],
+    });
+
+    expect(monitor.observeEstimatedContextChars(420_000, 15_000)).toBe(120_000);
+    expect(onWarning).toHaveBeenCalledOnce();
+    expect(onWarning).toHaveBeenCalledWith(120_000);
+  });
+
+  it("keeps one point-in-time warning when later tool growth raises the trigger", () => {
+    const onWarning = vi.fn();
+    const monitor = createCompactionWarningMonitor({
+      boundaries: {
+        ...boundaries,
+        contextWindowTokens: 160_000,
+        warningBoundaryTokens: 130_000,
+        compactionTriggerTokens: 145_000,
+      },
+      estimatedImmutablePromptTokens: 10_000,
+      onWarning,
+    });
+
+    expect(monitor.observeEstimatedContextChars(488_000, 10_000)).toBe(132_000);
+    monitor.updateBoundaries({
+      ...boundaries,
+      contextWindowTokens: 160_000,
+      warningBoundaryTokens: 136_000,
+      compactionTriggerTokens: 150_000,
+      diagnostics: {
+        contextWindowTokens: 160_000,
+        estimatedImmutablePromptTokens: 15_000,
+        retainedHistoryTargetTokens: 20_000,
+        checkpointAllowanceTokens: 4_000,
+        replyHeadroomTokens: 1_000,
+        minimumSavingsTokens: 1_000,
+        compactionTriggerTokens: 150_000,
+        reasons: ["compaction_trigger:model_relative_viability_floor"],
+      },
+      reasons: ["compaction_trigger:model_relative_viability_floor"],
+    });
+    expect(monitor.observeEstimatedContextChars(500_000, 15_000)).toBe(140_000);
+
+    expect(onWarning).toHaveBeenCalledOnce();
+    expect(onWarning).toHaveBeenCalledWith(132_000);
+  });
+
   it("records a suppressed crossing without emitting", () => {
     const onWarning = vi.fn();
     const monitor = createCompactionWarningMonitor({
@@ -236,6 +413,53 @@ describe("createCompactionWarningMonitor", () => {
 
     expect(onWarning).not.toHaveBeenCalled();
     expect(monitor.snapshot()).toMatchObject({ suppressed: true, aboveBoundary: true });
+  });
+
+  it("suppresses warnings while preserving projection for an impossible-fit guard", () => {
+    const onWarning = vi.fn();
+    const monitor = createCompactionWarningMonitor({
+      boundaries: {
+        ...boundaries,
+        warningBoundaryTokens: 5_000,
+        compactionTriggerTokens: 15_000,
+        impossibleFitReason: "base_prompt_exceeds_model_window",
+      },
+      estimatedImmutablePromptTokens: 15_000,
+      onWarning,
+    });
+
+    expect(monitor.observeEstimatedContextChars(4_000)).toBe(16_000);
+    expect(onWarning).not.toHaveBeenCalled();
+    expect(monitor.snapshot()).toMatchObject({
+      projectedTokens: 16_000,
+      emitted: false,
+      suppressed: true,
+    });
+  });
+
+  it("suppresses a warning when same-turn tool growth becomes impossible to fit", () => {
+    const onWarning = vi.fn();
+    const monitor = createCompactionWarningMonitor({
+      boundaries: {
+        ...boundaries,
+        contextWindowTokens: 160_000,
+        warningBoundaryTokens: 130_000,
+        compactionTriggerTokens: 145_000,
+      },
+      estimatedImmutablePromptTokens: 10_000,
+      onWarning,
+    });
+
+    expect(monitor.observeEstimatedContextChars(400_000, 10_000)).toBe(110_000);
+    expect(monitor.observeAssistantPromptTokens(110_000)).toBe(110_000);
+    expect(monitor.observeEstimatedContextChars(440_000, 35_000, true)).toBe(145_000);
+    expect(onWarning).not.toHaveBeenCalled();
+    expect(monitor.snapshot()).toMatchObject({
+      projectedTokens: 145_000,
+      aboveBoundary: true,
+      emitted: false,
+      suppressed: true,
+    });
   });
 
   it("waits for the hysteresis re-arm band after a same-model compaction", () => {
