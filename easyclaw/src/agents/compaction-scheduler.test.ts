@@ -1,10 +1,22 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { Agent, type AgentMessage } from "@earendil-works/pi-agent-core";
+import type { Model } from "@earendil-works/pi-ai";
+import { SessionManager } from "@earendil-works/pi-coding-agent";
 import { describe, expect, it, vi } from "vitest";
 import {
   EasyCompactionSafeSeamPause,
   createEasyCompactionContinuationGate,
   createEasyCompactionScheduler,
   pauseForPendingEasyCompaction,
+  type EasyCompactionRequest,
 } from "./compaction-scheduler.js";
+import {
+  captureEasyCompactionSafeSeamSnapshot,
+  removeEasyCompactionSafeSeamSyntheticTail,
+  type EasyCompactionSafeSeamSnapshot,
+} from "./pi-embedded-runner/run/attempt.thread-helpers.js";
 
 const boundaries = {
   contextWindowTokens: 128_000,
@@ -111,6 +123,152 @@ describe("createEasyCompactionScheduler", () => {
     expect(scheduler.getPendingRequest()).toMatchObject({
       mechanism: "local_easy",
       projectedInputTokens: 108_000,
+    });
+  });
+
+  it("keeps the pause request when Pi swallows the transform error and reports zero usage", async () => {
+    const sessionDir = mkdtempSync(path.join(tmpdir(), "easy-compaction-safe-seam-"));
+    const scheduler = createEasyCompactionScheduler({ boundaries });
+    scheduler.observeProjectedInputTokens(108_000);
+
+    const model = {
+      api: "openai-completions",
+      provider: "test",
+      id: "test-model",
+    } as Model<"openai-completions">;
+    const streamFn = vi.fn(() => {
+      throw new Error("the provider must not be called while compaction is pending");
+    });
+    let paused = false;
+    let pausedRequest: EasyCompactionRequest | undefined;
+    let safeSeamSnapshot: EasyCompactionSafeSeamSnapshot | undefined;
+    let syntheticAssistant: AgentMessage | undefined;
+    const sessionManager = SessionManager.create(process.cwd(), sessionDir);
+    const agent = new Agent({
+      initialState: { model, tools: [], messages: [] },
+      transformContext: async (messages) => {
+        pauseForPendingEasyCompaction(scheduler, (pause) => {
+          paused = true;
+          pausedRequest = pause.request;
+          safeSeamSnapshot = captureEasyCompactionSafeSeamSnapshot({
+            session: { agent },
+            sessionManager,
+          });
+        });
+        return messages;
+      },
+      streamFn,
+    });
+    agent.subscribe((event) => {
+      if (event.type === "message_end") {
+        sessionManager.appendMessage(
+          event.message as Parameters<SessionManager["appendMessage"]>[0],
+        );
+        if (event.message.role === "assistant") {
+          syntheticAssistant = event.message;
+          scheduler.observeProjectedInputTokens(event.message.usage.input);
+        }
+      }
+    });
+
+    try {
+      await expect(agent.prompt("continue")).resolves.toBeUndefined();
+
+      expect(streamFn).not.toHaveBeenCalled();
+      expect(paused).toBe(true);
+      expect(syntheticAssistant).toMatchObject({
+        role: "assistant",
+        content: [{ type: "text", text: "" }],
+        stopReason: "error",
+        errorMessage: "Easy compaction is pending at the next pre-call safe seam",
+        usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0 },
+      });
+      expect(scheduler.getPendingRequest()).toBeUndefined();
+      expect(pausedRequest).toMatchObject({
+        mechanism: "local_easy",
+        projectedInputTokens: 108_000,
+        boundaries,
+      });
+
+      expect(
+        removeEasyCompactionSafeSeamSyntheticTail({
+          request: pausedRequest,
+          snapshot: safeSeamSnapshot,
+          session: { agent },
+          sessionManager,
+          api: model.api,
+          provider: model.provider,
+          model: model.id,
+        }),
+      ).toBe(true);
+      expect(agent.state.messages.at(-1)).toMatchObject({ role: "user" });
+      expect(agent.state.errorMessage).toBeUndefined();
+      expect(sessionManager.getLeafEntry()).toMatchObject({ type: "message" });
+
+      const sessionFile = sessionManager.getSessionFile();
+      expect(sessionFile).toBeTypeOf("string");
+      const reopened = SessionManager.open(sessionFile!);
+      expect(reopened.getLeafEntry()).toMatchObject({ type: "message" });
+      expect(reopened.buildSessionContext().messages).toEqual([
+        expect.objectContaining({ role: "user" }),
+      ]);
+      expect(
+        reopened
+          .getEntries()
+          .filter((entry) => entry.type === "message")
+          .map((entry) => entry.message),
+      ).not.toContainEqual(syntheticAssistant);
+    } finally {
+      rmSync(sessionDir, { recursive: true, force: true });
+    }
+  });
+
+  it("does not remove a same-text assistant error with the wrong Pi shape", () => {
+    const scheduler = createEasyCompactionScheduler({ boundaries });
+    const request = scheduler.observeProjectedInputTokens(108_000);
+    const sessionManager = SessionManager.inMemory("unrelated-error");
+    sessionManager.appendMessage({ role: "user", content: "continue", timestamp: 1 });
+    const session = {
+      agent: { state: { messages: sessionManager.buildSessionContext().messages } },
+    };
+    const snapshot = captureEasyCompactionSafeSeamSnapshot({ session, sessionManager });
+    sessionManager.appendMessage({
+      role: "assistant",
+      content: [{ type: "text", text: "" }],
+      stopReason: "error",
+      errorMessage: "Easy compaction is pending at the next pre-call safe seam",
+      api: "openai-completions",
+      provider: "test",
+      model: "test-model",
+      usage: {
+        input: 1,
+        output: 0,
+        cacheRead: 0,
+        cacheWrite: 0,
+        totalTokens: 0,
+        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+      },
+      timestamp: 2,
+    });
+    session.agent.state.messages = sessionManager.buildSessionContext().messages;
+    const leafId = sessionManager.getLeafId();
+
+    expect(
+      removeEasyCompactionSafeSeamSyntheticTail({
+        request,
+        snapshot,
+        session,
+        sessionManager,
+        api: "openai-completions",
+        provider: "test",
+        model: "test-model",
+      }),
+    ).toBe(false);
+    expect(sessionManager.getLeafId()).toBe(leafId);
+    expect(sessionManager.buildSessionContext().messages.at(-1)).toMatchObject({
+      role: "assistant",
+      errorMessage: "Easy compaction is pending at the next pre-call safe seam",
+      usage: { input: 1 },
     });
   });
 

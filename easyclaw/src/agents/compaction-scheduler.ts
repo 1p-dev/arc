@@ -33,6 +33,9 @@ export type EasyCompactionContinuationGate = {
   consumeThresholdSuppression: () => boolean;
 };
 
+export const EASY_COMPACTION_SAFE_SEAM_PAUSE_MESSAGE =
+  "Easy compaction is pending at the next pre-call safe seam";
+
 export function createEasyCompactionContinuationGate(): EasyCompactionContinuationGate {
   let thresholdSuppressionPending = false;
 
@@ -62,7 +65,7 @@ export class EasyCompactionSafeSeamPause extends Error {
   readonly request: EasyCompactionRequest;
 
   constructor(request: EasyCompactionRequest) {
-    super("Easy compaction is pending at the next pre-call safe seam");
+    super(EASY_COMPACTION_SAFE_SEAM_PAUSE_MESSAGE);
     this.name = "EasyCompactionSafeSeamPause";
     this.request = request;
   }
@@ -70,10 +73,13 @@ export class EasyCompactionSafeSeamPause extends Error {
 
 export function pauseForPendingEasyCompaction(
   scheduler: EasyCompactionScheduler | undefined,
+  onPause?: (pause: EasyCompactionSafeSeamPause) => void,
 ): void {
   const request = scheduler?.getPendingRequest();
   if (request) {
-    throw new EasyCompactionSafeSeamPause(request);
+    const pause = new EasyCompactionSafeSeamPause(request);
+    onPause?.(pause);
+    throw pause;
   }
 }
 

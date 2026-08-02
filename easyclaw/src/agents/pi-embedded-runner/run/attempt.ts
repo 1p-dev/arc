@@ -66,6 +66,7 @@ import {
   createEasyCompactionScheduler,
   isEasyCompactionSafeSeamPause,
   pauseForPendingEasyCompaction,
+  type EasyCompactionRequest,
 } from "../../compaction-scheduler.js";
 import {
   createCompactionWarningMonitor,
@@ -215,9 +216,12 @@ import {
 } from "./attempt.progressive-tools.js";
 import {
   appendAttemptCacheTtlIfNeeded,
+  captureEasyCompactionSafeSeamSnapshot,
   composeSystemPromptTerminalContext,
   composeSystemPromptWithHookContext,
+  removeEasyCompactionSafeSeamSyntheticTail,
   resolveAttemptSpawnWorkspaceDir,
+  type EasyCompactionSafeSeamSnapshot,
 } from "./attempt.thread-helpers.js";
 import { waitForCompactionRetryWithAggregateTimeout } from "./compaction-retry-aggregate-timeout.js";
 import {
@@ -2483,6 +2487,10 @@ export async function runEmbeddedAttempt(
       let estimatedImmutablePromptTokens = 0;
       let preflightImpossibleFitReason: CompactionBoundaries["impossibleFitReason"];
       let easyCompactionScheduler: ReturnType<typeof createEasyCompactionScheduler> | undefined;
+      let easyCompactionPaused = false;
+      let easyCompactionPausedRequest: EasyCompactionRequest | undefined;
+      let easyCompactionPausePropagated = false;
+      let easyCompactionSafeSeamSnapshot: EasyCompactionSafeSeamSnapshot | undefined;
       let compactionWarningMonitor: ReturnType<typeof createCompactionWarningMonitor> | undefined;
       let refreshCompactionBoundaryInputs: (() => void) | undefined;
       const configuredExtraParams = resolveExtraParams({
@@ -2610,6 +2618,7 @@ export async function runEmbeddedAttempt(
         expectedSystemPrompt: systemPromptText,
       });
       const activeSession = session;
+      const activeSessionManager = sessionManager;
       const fallbackSystemEntry = prepareFallbackTransitionContext({
         session: activeSession,
         sessionManager,
@@ -2716,7 +2725,18 @@ export async function runEmbeddedAttempt(
                 // transformContext runs after the preceding tool batch is
                 // durable and before the next provider subcall. Pause here so
                 // Easy can compact outside the active Pi session, then resume.
-                pauseForPendingEasyCompaction(easyCompactionScheduler);
+                pauseForPendingEasyCompaction(easyCompactionScheduler, (pause) => {
+                  // Pi deliberately converts transformContext failures into a
+                  // zero-usage assistant error. Capture the control signal at
+                  // its source so the later message_end observation cannot
+                  // erase the pending request before run.ts receives it.
+                  easyCompactionPausedRequest = pause.request;
+                  easyCompactionPaused = true;
+                  easyCompactionSafeSeamSnapshot = captureEasyCompactionSafeSeamSnapshot({
+                    session: activeSession,
+                    sessionManager: activeSessionManager,
+                  });
+                });
               },
             }
           : {}),
@@ -3401,7 +3421,6 @@ export async function runEmbeddedAttempt(
 
       let promptError: unknown = null;
       let promptErrorSource: "prompt" | "compaction" | null = null;
-      let easyCompactionPaused = false;
       const prePromptMessageCount = activeSession.messages.length;
       try {
         const promptStartedAt = Date.now();
@@ -3845,7 +3864,9 @@ export async function runEmbeddedAttempt(
           } else if (isEasyCompactionSafeSeamPause(err)) {
             // The preceding assistant/tool batch is complete. Return control to
             // run.ts without classifying this intentional pause as a model error.
+            easyCompactionPausedRequest = err.request;
             easyCompactionPaused = true;
+            easyCompactionPausePropagated = true;
           } else {
             promptError = err;
             promptErrorSource = "prompt";
@@ -3860,6 +3881,28 @@ export async function runEmbeddedAttempt(
           log.debug(
             `embedded run prompt end: runId=${params.runId} sessionId=${params.sessionId} durationMs=${Date.now() - promptStartedAt}`,
           );
+        }
+
+        const removedEasyCompactionSyntheticTail = removeEasyCompactionSafeSeamSyntheticTail({
+          request: easyCompactionPausedRequest,
+          snapshot: easyCompactionSafeSeamSnapshot,
+          session: activeSession,
+          sessionManager,
+          api: params.model.api,
+          provider: params.model.provider,
+          model: params.model.id,
+          sessionKey: params.sessionKey,
+        });
+        if (
+          easyCompactionPausedRequest &&
+          !easyCompactionPausePropagated &&
+          !removedEasyCompactionSyntheticTail
+        ) {
+          // The runtime did not propagate the typed pause and its resolved
+          // error tail was not the exact Pi control artefact. Treat it as an
+          // ordinary assistant failure instead of removing real history.
+          easyCompactionPausedRequest = undefined;
+          easyCompactionPaused = false;
         }
 
         // Capture snapshot before compaction wait so we have complete messages if timeout occurs
@@ -4176,7 +4219,8 @@ export async function runEmbeddedAttempt(
         ),
         attemptUsage: getUsageTotals(),
         compactionCount: getCompactionCount(),
-        easyCompactionRequest: easyCompactionScheduler?.getPendingRequest(),
+        easyCompactionRequest:
+          easyCompactionPausedRequest ?? easyCompactionScheduler?.getPendingRequest(),
         easyCompactionPaused: easyCompactionPaused || undefined,
         preflightImpossibleFitReason,
         // Client tool call detected (OpenResponses hosted tools)

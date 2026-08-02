@@ -1,7 +1,203 @@
+import type { AgentMessage } from "@earendil-works/pi-agent-core";
+import type { SessionManager } from "@earendil-works/pi-coding-agent";
 import type { OpenClawConfig } from "../../../config/config.js";
+import { emitSessionTranscriptUpdate } from "../../../sessions/transcript-events.js";
+import { invalidateSessionTranscriptMutation } from "../../../sessions/transcript-mutations.js";
+import { markSessionTranscriptSeqFullRewrite } from "../../../sessions/transcript-seq.js";
 import { joinPresentTextSegments } from "../../../shared/text/join-segments.js";
+import {
+  EASY_COMPACTION_SAFE_SEAM_PAUSE_MESSAGE,
+  type EasyCompactionRequest,
+} from "../../compaction-scheduler.js";
 
 export const ATTEMPT_CACHE_TTL_CUSTOM_TYPE = "openclaw.cache-ttl";
+
+type EasyCompactionSafeSeamSession = {
+  agent: {
+    state: {
+      messages: AgentMessage[];
+      errorMessage?: string;
+    };
+  };
+};
+
+type EasyCompactionSafeSeamFileEntry = {
+  type: string;
+  id?: string;
+  parentId?: string | null;
+  message?: AgentMessage;
+};
+
+type EasyCompactionSafeSeamSessionManager = Pick<
+  SessionManager,
+  "getLeafEntry" | "getLeafId" | "getSessionFile"
+>;
+
+type EasyCompactionSafeSeamSessionManagerInternals = EasyCompactionSafeSeamSessionManager & {
+  fileEntries?: EasyCompactionSafeSeamFileEntry[];
+  byId?: Map<string, EasyCompactionSafeSeamFileEntry>;
+  leafId?: string | null;
+  _rewriteFile?: () => void;
+};
+
+export type EasyCompactionSafeSeamSnapshot = {
+  messagesBefore: AgentMessage[];
+  leafBeforeId: string;
+  fileEntryCountBefore: number;
+};
+
+function isZero(value: unknown): boolean {
+  return value === 0;
+}
+
+function isPiEasyCompactionSafeSeamAssistant(params: {
+  message: unknown;
+  api: string;
+  provider: string;
+  model: string;
+}): boolean {
+  if (!params.message || typeof params.message !== "object") {
+    return false;
+  }
+  const message = params.message as Record<string, unknown>;
+  const content = message.content;
+  const usage = message.usage;
+  if (!Array.isArray(content) || content.length !== 1 || !usage || typeof usage !== "object") {
+    return false;
+  }
+  const textBlock = content[0] as Record<string, unknown> | undefined;
+  const usageRecord = usage as Record<string, unknown>;
+  const cost = usageRecord.cost;
+  if (!cost || typeof cost !== "object") {
+    return false;
+  }
+  const costRecord = cost as Record<string, unknown>;
+  return (
+    message.role === "assistant" &&
+    message.stopReason === "error" &&
+    message.errorMessage === EASY_COMPACTION_SAFE_SEAM_PAUSE_MESSAGE &&
+    message.api === params.api &&
+    message.provider === params.provider &&
+    message.model === params.model &&
+    typeof message.timestamp === "number" &&
+    textBlock?.type === "text" &&
+    textBlock.text === "" &&
+    isZero(usageRecord.input) &&
+    isZero(usageRecord.output) &&
+    isZero(usageRecord.cacheRead) &&
+    isZero(usageRecord.cacheWrite) &&
+    isZero(usageRecord.totalTokens) &&
+    isZero(costRecord.input) &&
+    isZero(costRecord.output) &&
+    isZero(costRecord.cacheRead) &&
+    isZero(costRecord.cacheWrite) &&
+    isZero(costRecord.total)
+  );
+}
+
+export function captureEasyCompactionSafeSeamSnapshot(params: {
+  session: EasyCompactionSafeSeamSession;
+  sessionManager: EasyCompactionSafeSeamSessionManager;
+}): EasyCompactionSafeSeamSnapshot | undefined {
+  const internals = params.sessionManager as EasyCompactionSafeSeamSessionManagerInternals;
+  const fileEntries = internals.fileEntries;
+  const leaf = params.sessionManager.getLeafEntry();
+  const leafId = params.sessionManager.getLeafId();
+  if (!fileEntries || !leaf?.id || leafId !== leaf.id || fileEntries.at(-1)?.id !== leaf.id) {
+    return undefined;
+  }
+  return {
+    messagesBefore: params.session.agent.state.messages.slice(),
+    leafBeforeId: leaf.id,
+    fileEntryCountBefore: fileEntries.length,
+  };
+}
+
+export function removeEasyCompactionSafeSeamSyntheticTail(params: {
+  request: EasyCompactionRequest | undefined;
+  snapshot: EasyCompactionSafeSeamSnapshot | undefined;
+  session: EasyCompactionSafeSeamSession;
+  sessionManager: EasyCompactionSafeSeamSessionManager;
+  api: string;
+  provider: string;
+  model: string;
+  sessionKey?: string;
+}): boolean {
+  if (!params.request || !params.snapshot) {
+    return false;
+  }
+  const internals = params.sessionManager as EasyCompactionSafeSeamSessionManagerInternals;
+  const fileEntries = internals.fileEntries;
+  const byId = internals.byId;
+  const rewriteFile = internals._rewriteFile;
+  const leaf = params.sessionManager.getLeafEntry();
+  const stateMessages = params.session.agent.state.messages;
+  const stateTail = stateMessages.at(-1);
+  const finalFileEntry = fileEntries?.at(-1);
+  const unchangedStatePrefix = params.snapshot.messagesBefore.every(
+    (message, index) => stateMessages[index] === message,
+  );
+  if (
+    !fileEntries ||
+    !byId ||
+    typeof rewriteFile !== "function" ||
+    leaf?.type !== "message" ||
+    !leaf.id ||
+    leaf.parentId !== params.snapshot.leafBeforeId ||
+    params.sessionManager.getLeafId() !== leaf.id ||
+    internals.leafId !== leaf.id ||
+    finalFileEntry !== leaf ||
+    byId.get(leaf.id) !== leaf ||
+    fileEntries.length !== params.snapshot.fileEntryCountBefore + 1 ||
+    stateMessages.length !== params.snapshot.messagesBefore.length + 1 ||
+    !unchangedStatePrefix ||
+    !stateTail ||
+    !isPiEasyCompactionSafeSeamAssistant({
+      message: leaf.message,
+      api: params.api,
+      provider: params.provider,
+      model: params.model,
+    }) ||
+    !isPiEasyCompactionSafeSeamAssistant({
+      message: stateTail,
+      api: params.api,
+      provider: params.provider,
+      model: params.model,
+    }) ||
+    leaf.message.timestamp !== stateTail.timestamp
+  ) {
+    return false;
+  }
+
+  const removedEntry = fileEntries.pop();
+  if (removedEntry !== leaf) {
+    if (removedEntry) {
+      fileEntries.push(removedEntry);
+    }
+    return false;
+  }
+  byId.delete(leaf.id);
+  internals.leafId = params.snapshot.leafBeforeId;
+  try {
+    Reflect.apply(rewriteFile, internals, []);
+  } catch (error) {
+    fileEntries.push(leaf);
+    byId.set(leaf.id, leaf);
+    internals.leafId = leaf.id;
+    throw error;
+  }
+  markSessionTranscriptSeqFullRewrite(params.sessionManager as SessionManager);
+  params.session.agent.state.messages = params.snapshot.messagesBefore;
+  if (params.session.agent.state.errorMessage === EASY_COMPACTION_SAFE_SEAM_PAUSE_MESSAGE) {
+    params.session.agent.state.errorMessage = undefined;
+  }
+  const sessionFile = params.sessionManager.getSessionFile();
+  if (sessionFile) {
+    invalidateSessionTranscriptMutation({ path: sessionFile, reason: "rewrite" });
+    emitSessionTranscriptUpdate({ sessionFile, sessionKey: params.sessionKey });
+  }
+  return true;
+}
 
 export function composeSystemPromptWithHookContext(params: {
   baseSystemPrompt?: string;
