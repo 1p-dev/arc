@@ -1,7 +1,7 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { onSessionTranscriptUpdate } from "../../sessions/transcript-events.js";
+import { onSessionTranscriptMutation } from "../../sessions/transcript-mutations.js";
 import { installSessionToolResultGuard } from "../session-tool-result-guard.js";
 
 const acquireSessionWriteLockReleaseMock = vi.hoisted(() => vi.fn(async () => {}));
@@ -13,10 +13,7 @@ vi.mock("../session-write-lock.js", () => ({
   acquireSessionWriteLock: (params: unknown) => acquireSessionWriteLockMock(params),
 }));
 
-import {
-  rewriteTranscriptEntriesInSessionFile,
-  rewriteTranscriptEntriesInSessionManager,
-} from "./transcript-rewrite.js";
+import { rewriteTranscriptEntriesInSessionManager } from "./transcript-rewrite.js";
 
 type AppendMessage = Parameters<SessionManager["appendMessage"]>[0];
 
@@ -326,10 +323,66 @@ describe("rewriteTranscriptEntriesInSessionManager", () => {
       content: [{ type: "text", text: "summarized" }],
     });
   });
+
+  it("publishes the complete suffix entry-id remap after replay", () => {
+    const sessionFile = "/tmp/rewrite-remap.jsonl";
+    const sessionManager = SessionManager.inMemory();
+    sessionManager.appendMessage(
+      asAppendMessage({ role: "user", content: "run tool", timestamp: 1 }),
+    );
+    const oldEntryId = sessionManager.appendMessage(
+      asAppendMessage({
+        role: "toolResult",
+        toolCallId: "call_1",
+        toolName: "exec",
+        content: [{ type: "text", text: "before rewrite" }],
+        isError: false,
+        timestamp: 2,
+      }),
+    );
+    const mutations: unknown[] = [];
+    const unsubscribe = onSessionTranscriptMutation((mutation) => mutations.push(mutation));
+
+    try {
+      const result = rewriteTranscriptEntriesInSessionManager({
+        sessionManager,
+        transcriptPath: sessionFile,
+        replacements: [
+          {
+            entryId: oldEntryId,
+            message: {
+              role: "toolResult",
+              toolCallId: "call_1",
+              toolName: "exec",
+              content: [{ type: "text", text: "after rewrite" }],
+              isError: false,
+              timestamp: 2,
+            },
+          },
+        ],
+      });
+      expect(result.changed).toBe(true);
+    } finally {
+      unsubscribe();
+    }
+
+    const newEntryId = sessionManager.getBranch().at(-1)?.id;
+    expect(mutations).toEqual([
+      expect.objectContaining({
+        kind: "entry_remap",
+        remaps: [{ oldEntryId, newEntryId }],
+      }),
+    ]);
+  });
 });
 
 describe("rewriteTranscriptEntriesInSessionFile", () => {
   it("emits transcript updates when the active branch changes", async () => {
+    vi.resetModules();
+    const { rewriteTranscriptEntriesInSessionFile: rewriteSessionFile } =
+      await import("./transcript-rewrite.js");
+    const { onSessionTranscriptUpdate: onTranscriptUpdate } =
+      await import("../../sessions/transcript-events.js");
     const sessionFile = "/tmp/session.jsonl";
     const sessionManager = SessionManager.inMemory();
     sessionManager.appendMessage(
@@ -359,10 +412,10 @@ describe("rewriteTranscriptEntriesInSessionFile", () => {
       .spyOn(SessionManager, "open")
       .mockReturnValue(sessionManager as unknown as ReturnType<typeof SessionManager.open>);
     const listener = vi.fn();
-    const cleanup = onSessionTranscriptUpdate(listener);
+    const cleanup = onTranscriptUpdate(listener);
 
     try {
-      const result = await rewriteTranscriptEntriesInSessionFile({
+      const result = await rewriteSessionFile({
         sessionFile,
         sessionKey: "agent:main:test",
         request: {

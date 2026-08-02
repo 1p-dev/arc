@@ -23,7 +23,8 @@ const EASY_BROWSER_PROFILE_RENAME_SCHEMA_VERSION =
 const SESSION_EXTERNAL_USER_AT_SCHEMA_VERSION = EASY_BROWSER_PROFILE_RENAME_SCHEMA_VERSION + 1;
 const SESSION_ARCHIVED_SCHEMA_VERSION = SESSION_EXTERNAL_USER_AT_SCHEMA_VERSION + 1;
 const UI_PREFERENCES_SCHEMA_VERSION = SESSION_ARCHIVED_SCHEMA_VERSION + 1;
-const EASY_DB_SCHEMA_VERSION = UI_PREFERENCES_SCHEMA_VERSION;
+const SESSION_LOCATOR_SCHEMA_VERSION = UI_PREFERENCES_SCHEMA_VERSION + 1;
+const EASY_DB_SCHEMA_VERSION = SESSION_LOCATOR_SCHEMA_VERSION;
 
 function normalizeFoldEndpointUrl(value: unknown): string | null {
   if (typeof value !== "string" || !value.trim()) return null;
@@ -298,6 +299,13 @@ function ensureChatHistoryColumns(db: DatabaseSync): void {
   ensureColumn("chat_history_offsets", offsetColumns, "toolCallId", "TEXT");
   ensureColumn("chat_history_offsets", offsetColumns, "toolName", "TEXT");
   ensureColumn("chat_history_offsets", offsetColumns, "toolResultIsError", "INTEGER");
+  ensureColumn("chat_history_offsets", offsetColumns, "entryId", "TEXT");
+  ensureColumn("chat_history_offsets", offsetColumns, "turnNo", "INTEGER");
+
+  db.exec(`
+    CREATE INDEX IF NOT EXISTS idx_chat_history_offsets_entry_id
+      ON chat_history_offsets(sessionId, entryId)
+  `);
 }
 
 function ensureEngramTargetBindingColumns(db: DatabaseSync): void {
@@ -1062,6 +1070,8 @@ export function migrateEasyDb(db: DatabaseSync): void {
       kind        TEXT NOT NULL,
       role        TEXT,
       timestampMs INTEGER,
+      entryId     TEXT,
+      turnNo      INTEGER,
       toolCallId  TEXT,
       toolName    TEXT,
       toolResultIsError INTEGER,
@@ -1075,6 +1085,48 @@ export function migrateEasyDb(db: DatabaseSync): void {
 
     CREATE INDEX IF NOT EXISTS idx_chat_history_index_path
       ON chat_history_index(transcriptPath);
+
+    CREATE TABLE IF NOT EXISTS entry_aliases (
+      sessionId  TEXT NOT NULL,
+      oldEntryId TEXT NOT NULL,
+      newEntryId TEXT NOT NULL,
+      ts         INTEGER,
+      PRIMARY KEY (sessionId, oldEntryId)
+    );
+
+    CREATE TABLE IF NOT EXISTS session_turn_state (
+      sessionKey TEXT PRIMARY KEY,
+      nextTurnNo INTEGER NOT NULL,
+      updatedAt  TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS session_locator_state (
+      sessionKey TEXT PRIMARY KEY,
+      state      TEXT,
+      cursorSeq  INTEGER,
+      updatedAt  TEXT,
+      attempts   INTEGER,
+      lastError  TEXT
+    );
+
+    CREATE TABLE IF NOT EXISTS compaction_reports (
+      sessionKey        TEXT NOT NULL,
+      operationId       TEXT NOT NULL,
+      reportEntryId     TEXT,
+      compactionEntryId TEXT,
+      firstEntryId      TEXT,
+      lastEntryId       TEXT,
+      firstTurnNo       INTEGER,
+      lastTurnNo        INTEGER,
+      fromTs            INTEGER,
+      toTs              INTEGER,
+      report            TEXT,
+      createdAt         TEXT,
+      PRIMARY KEY (sessionKey, operationId)
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_compaction_reports_created_at
+      ON compaction_reports(createdAt DESC);
 
     CREATE TABLE IF NOT EXISTS session_input_queue (
       delivery_id TEXT PRIMARY KEY,

@@ -19,8 +19,42 @@ describe("easy.db schema", () => {
       .all();
     expect(tables).toEqual([{ name: "chat_history_index" }, { name: "chat_history_offsets" }]);
     expect(db.prepare("SELECT value FROM easy_meta WHERE key = 'schema_version'").get()).toEqual({
-      value: "31",
+      value: "32",
     });
+    expect(db.prepare("PRAGMA table_info(chat_history_offsets)").all()).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ name: "entryId", type: "TEXT" }),
+        expect.objectContaining({ name: "turnNo", type: "INTEGER" }),
+      ]),
+    );
+    expect(
+      db
+        .prepare(
+          `SELECT name FROM sqlite_master
+            WHERE type = 'table'
+              AND name IN ('entry_aliases', 'session_turn_state', 'session_locator_state', 'compaction_reports')
+            ORDER BY name`,
+        )
+        .all(),
+    ).toEqual([
+      { name: "compaction_reports" },
+      { name: "entry_aliases" },
+      { name: "session_locator_state" },
+      { name: "session_turn_state" },
+    ]);
+    expect(
+      db
+        .prepare(
+          `SELECT name FROM sqlite_master
+            WHERE type = 'index'
+              AND name IN ('idx_chat_history_offsets_entry_id', 'idx_compaction_reports_created_at')
+            ORDER BY name`,
+        )
+        .all(),
+    ).toEqual([
+      { name: "idx_chat_history_offsets_entry_id" },
+      { name: "idx_compaction_reports_created_at" },
+    ]);
     expect(db.prepare("PRAGMA table_info(session_index)").all()).toEqual(
       expect.arrayContaining([
         expect.objectContaining({ name: "lastExternalUserAt" }),
@@ -43,7 +77,7 @@ describe("easy.db schema", () => {
       expect.arrayContaining([expect.objectContaining({ name: "lastExternalUserAt" })]),
     );
     expect(db.prepare("SELECT value FROM easy_meta WHERE key = 'schema_version'").get()).toEqual({
-      value: "31",
+      value: "32",
     });
     db.close();
   });
@@ -61,7 +95,7 @@ describe("easy.db schema", () => {
       expect.arrayContaining([expect.objectContaining({ name: "isArchived", dflt_value: "0" })]),
     );
     expect(db.prepare("SELECT value FROM easy_meta WHERE key = 'schema_version'").get()).toEqual({
-      value: "31",
+      value: "32",
     });
     db.close();
   });
@@ -510,7 +544,7 @@ describe("easy.db schema", () => {
       history_aggregated: 1,
     });
     expect(db.prepare("SELECT value FROM easy_meta WHERE key = 'schema_version'").get()).toEqual({
-      value: "31",
+      value: "32",
     });
     db.close();
   });
@@ -1111,7 +1145,7 @@ describe("easy.db schema", () => {
         .run("https://fold.example.test", "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"),
     ).toThrow();
     expect(db.prepare("SELECT value FROM easy_meta WHERE key = 'schema_version'").get()).toEqual({
-      value: "31",
+      value: "32",
     });
     db.close();
   });
@@ -1177,6 +1211,8 @@ describe("easy.db schema", () => {
         "toolCallId",
         "toolName",
         "toolResultIsError",
+        "entryId",
+        "turnNo",
       ]),
     );
     db.close();

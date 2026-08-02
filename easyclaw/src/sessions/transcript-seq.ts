@@ -79,7 +79,7 @@ let FULL_REWRITE_RECOVERY = new WeakSet<SessionManager>();
 let persistedSeedFullScans = 0;
 
 onSessionTranscriptMutation((mutation) => {
-  if (mutation.kind === "invalidate") {
+  if (mutation.kind !== "append") {
     PERSISTED_SEED_CACHE.delete(mutation.path);
   }
 });

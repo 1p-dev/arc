@@ -6,6 +6,7 @@ import type {
   TranscriptRewriteResult,
 } from "../../context-engine/types.js";
 import { emitSessionTranscriptUpdate } from "../../sessions/transcript-events.js";
+import { publishSessionTranscriptEntryRemap } from "../../sessions/transcript-mutations.js";
 import { getRawSessionAppendMessage } from "../session-tool-result-guard.js";
 import { acquireSessionWriteLock } from "../session-write-lock.js";
 import { log } from "./logger.js";
@@ -90,6 +91,7 @@ function appendBranchEntry(params: {
 export function rewriteTranscriptEntriesInSessionManager(params: {
   sessionManager: SessionManagerLike;
   replacements: TranscriptRewriteReplacement[];
+  transcriptPath?: string;
 }): TranscriptRewriteResult {
   const replacementsById = new Map(
     params.replacements
@@ -180,6 +182,14 @@ export function rewriteTranscriptEntriesInSessionManager(params: {
     rewrittenEntryIds.set(entry.id, newEntryId);
   }
 
+  const transcriptPath = params.transcriptPath ?? params.sessionManager.getSessionFile();
+  if (transcriptPath) {
+    publishSessionTranscriptEntryRemap({
+      path: transcriptPath,
+      rewrittenEntryIds,
+    });
+  }
+
   return {
     changed: true,
     bytesFreed,
@@ -206,6 +216,7 @@ export async function rewriteTranscriptEntriesInSessionFile(params: {
     const result = rewriteTranscriptEntriesInSessionManager({
       sessionManager,
       replacements: params.request.replacements,
+      transcriptPath: params.sessionFile,
     });
     if (result.changed) {
       emitSessionTranscriptUpdate(params.sessionFile);

@@ -3,6 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
 import { afterEach, describe, expect, it } from "vitest";
+import { onSessionTranscriptMutation } from "../../sessions/transcript-mutations.js";
 import { makeAgentAssistantMessage } from "../test-helpers/agent-message-fixtures.js";
 import { truncateSessionAfterCompaction } from "./session-truncation.js";
 
@@ -78,6 +79,47 @@ describe("truncateSessionAfterCompaction", () => {
     // Session context should still work
     const ctx = smAfter.buildSessionContext();
     expect(ctx.messages.length).toBeGreaterThan(0);
+  });
+
+  it("publishes the kept entry and a bounded descriptor for the removed range", async () => {
+    const dir = await createTmpDir();
+    const sessionFile = createSessionWithCompaction(dir);
+    const before = SessionManager.open(sessionFile).getBranch();
+    const compactionIndex = before.findIndex((entry) => entry.type === "compaction");
+    const compaction = before[compactionIndex];
+    expect(compaction?.type).toBe("compaction");
+    if (compaction?.type !== "compaction") throw new Error("missing compaction fixture");
+    const firstKeptIndex = before.findIndex((entry) => entry.id === compaction.firstKeptEntryId);
+    const removedMessages = before
+      .slice(0, firstKeptIndex)
+      .filter((entry) => entry.type === "message");
+    const mutations: unknown[] = [];
+    const unsubscribe = onSessionTranscriptMutation((mutation) => mutations.push(mutation));
+
+    try {
+      const result = await truncateSessionAfterCompaction({ sessionFile });
+      expect(result.truncated).toBe(true);
+    } finally {
+      unsubscribe();
+    }
+
+    expect(mutations).toHaveLength(1);
+    expect(mutations[0]).toMatchObject({
+      kind: "invalidate",
+      reason: "truncate",
+      path: path.resolve(sessionFile),
+      firstKeptEntryId: compaction.firstKeptEntryId,
+      removedRange: {
+        firstEntryId: removedMessages[0]?.id,
+        lastEntryId: removedMessages.at(-1)?.id,
+        fromTs: expect.any(Number),
+        toTs: expect.any(Number),
+      },
+    });
+    const range = (mutations[0] as { removedRange: { fromTs: number; toTs: number } }).removedRange;
+    expect(Number.isSafeInteger(range.fromTs)).toBe(true);
+    expect(Number.isSafeInteger(range.toTs)).toBe(true);
+    expect(range.fromTs).toBeLessThanOrEqual(range.toTs);
   });
 
   it("skips truncation when no compaction entry exists", async () => {

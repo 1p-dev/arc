@@ -33,16 +33,44 @@ export type SessionTranscriptAppendCertificate = {
   entryType: string;
 };
 
+export type SessionTranscriptEntryIdRemap = {
+  oldEntryId: string;
+  newEntryId: string;
+};
+
+export type SessionTranscriptEntryRemap = {
+  kind: "entry_remap";
+  path: string;
+  epoch: string;
+  generation: number;
+  remaps: readonly SessionTranscriptEntryIdRemap[];
+};
+
+export type SessionTranscriptRemovedRange = {
+  firstEntryId: string;
+  lastEntryId: string;
+  fromTs: number;
+  toTs: number;
+};
+
+export type SessionTranscriptTruncationDetails = {
+  firstKeptEntryId: string | null;
+  removedRange: SessionTranscriptRemovedRange;
+};
+
 export type SessionTranscriptInvalidation = {
   kind: "invalidate";
   path: string;
   epoch: string;
   generation: number;
   reason: SessionTranscriptInvalidationReason;
+  firstKeptEntryId?: string | null;
+  removedRange?: SessionTranscriptRemovedRange;
 };
 
 export type SessionTranscriptMutation =
   | SessionTranscriptAppendCertificate
+  | SessionTranscriptEntryRemap
   | SessionTranscriptInvalidation;
 
 type SessionTranscriptMutationListener = (mutation: SessionTranscriptMutation) => void;
@@ -118,6 +146,7 @@ function publishInvalidation(
   transcriptPath: string,
   state: PathMutationState,
   reason: SessionTranscriptInvalidationReason,
+  truncation?: SessionTranscriptTruncationDetails,
 ): SessionTranscriptInvalidation {
   state.generation += 1;
   state.head = undefined;
@@ -127,6 +156,7 @@ function publishInvalidation(
     epoch: MUTATION_EPOCH,
     generation: state.generation,
     reason,
+    ...(reason === "truncate" && truncation ? truncation : {}),
   };
   publish(invalidation);
   return invalidation;
@@ -144,9 +174,48 @@ export function onSessionTranscriptMutation(
 export function invalidateSessionTranscriptMutation(params: {
   path: string;
   reason: SessionTranscriptInvalidationReason;
+  firstKeptEntryId?: string | null;
+  removedRange?: SessionTranscriptRemovedRange;
 }): SessionTranscriptInvalidation {
   const transcriptPath = normalizeTranscriptPath(params.path);
-  return publishInvalidation(transcriptPath, stateFor(transcriptPath), params.reason);
+  const truncation =
+    params.reason === "truncate" && params.removedRange
+      ? {
+          firstKeptEntryId: params.firstKeptEntryId ?? null,
+          removedRange: params.removedRange,
+        }
+      : undefined;
+  return publishInvalidation(transcriptPath, stateFor(transcriptPath), params.reason, truncation);
+}
+
+export function publishSessionTranscriptEntryRemap(params: {
+  path: string;
+  rewrittenEntryIds: ReadonlyMap<string, string>;
+}): SessionTranscriptEntryRemap | null {
+  const remaps = Array.from(params.rewrittenEntryIds, ([oldEntryId, newEntryId]) => ({
+    oldEntryId,
+    newEntryId,
+  })).filter(
+    (remap) =>
+      remap.oldEntryId.trim().length > 0 &&
+      remap.newEntryId.trim().length > 0 &&
+      remap.oldEntryId !== remap.newEntryId,
+  );
+  if (remaps.length === 0) return null;
+
+  const transcriptPath = normalizeTranscriptPath(params.path);
+  const state = stateFor(transcriptPath);
+  state.generation += 1;
+  state.head = undefined;
+  const mutation: SessionTranscriptEntryRemap = {
+    kind: "entry_remap",
+    path: transcriptPath,
+    epoch: MUTATION_EPOCH,
+    generation: state.generation,
+    remaps,
+  };
+  publish(mutation);
+  return mutation;
 }
 
 /** Read the current mutation generation without changing the certificate chain. */

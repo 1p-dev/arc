@@ -39,7 +39,9 @@ import { readClientMessageId } from "../sessions/client-message-id.js";
 import { readReplyToMessageFlag } from "../sessions/reply-to-message.js";
 import type {
   SessionTranscriptAppendCertificate,
+  SessionTranscriptEntryRemap,
   SessionTranscriptMutation,
+  SessionTranscriptTruncationDetails,
   TranscriptFileSnapshot,
 } from "../sessions/transcript-mutations.js";
 import { onSessionTranscriptMutation } from "../sessions/transcript-mutations.js";
@@ -74,7 +76,9 @@ function sqlParams(...values: unknown[]): SQLInputValue[] {
 // version 1 transcripts. Legacy transcripts remain deliberately unannotated.
 // v6 (2026-07-16): retain tool-result identity in the offset cache so an
 // oversized body can still render inside its original tool-call panel.
-const SCHEMA_VERSION = 6;
+// v7 (2026-08-02): retain Pi entry ids and Easy turn stamps so durable
+// locators resolve without reading unrelated transcript bytes.
+const SCHEMA_VERSION = 7;
 const USAGE_LEDGER_VERSION = 1;
 const SNAPSHOT_RETRIES = 3;
 const DIGEST_ALGORITHM = "sha256";
@@ -82,6 +86,7 @@ const MAX_CERTIFICATES_PER_PATH = 256;
 const MAX_MUTATION_PATHS = 128;
 const MAX_HASH_STATES = 64;
 const MAX_HISTORY_PAGE_LIMIT = 1000;
+const MAX_TRUNCATION_RANGES_PER_PATH = 16;
 const ORPHAN_SWEEP_BATCH_SIZE = 16;
 const ORPHAN_SWEEP_INTERVAL_MS = 5 * 60 * 1000;
 
@@ -153,11 +158,12 @@ interface CachedHashState {
 }
 
 interface MessageOffsetRuntimeCache {
-  version: 2;
+  version: 3;
   epoch?: string;
   mutationRings: Map<string, TranscriptMutationRing>;
   hashStates: Map<string, CachedHashState>;
   invalidatedPaths: Map<string, true>;
+  truncationRanges: Map<string, SessionTranscriptTruncationDetails[]>;
   certifiedAppendHits: number;
   fallbackPrefixBytesHashed: number;
   nextOrphanSweepAt?: number;
@@ -170,12 +176,13 @@ const runtimeCacheGlobal = globalThis as typeof globalThis & {
 
 function runtimeCache(): MessageOffsetRuntimeCache {
   const existing = runtimeCacheGlobal.__easyGatewayMessageOffsetRuntimeCache;
-  if (existing?.version === 2) return existing;
+  if (existing?.version === 3) return existing;
   const created: MessageOffsetRuntimeCache = {
-    version: 2,
+    version: 3,
     mutationRings: new Map(),
     hashStates: new Map(),
     invalidatedPaths: new Map(),
+    truncationRanges: new Map(),
     certifiedAppendHits: 0,
     fallbackPrefixBytesHashed: 0,
   };
@@ -249,6 +256,8 @@ type ClassifiedLine = {
   kind: OffsetItemKind;
   role: string | null;
   timestampMs: number | null;
+  entryId: string | null;
+  turnNo: number | null;
   toolCallId?: string;
   toolName?: string;
   toolResultIsError?: boolean;
@@ -348,21 +357,35 @@ function classifyLine(text: string): ClassifiedLine | null {
   }
   const kind = classifyTranscriptSeqEntry(parsed);
   if (kind === null) return null;
+  const entryId = typeof parsed.id === "string" && parsed.id.length > 0 ? parsed.id : null;
   if (kind === "message") {
     const projectedMidTurnText =
       parsed.type === "custom_message" ? readDisplayedMidTurnText(parsed) : null;
     if (projectedMidTurnText) {
-      return { kind, role: "user", timestampMs: toMs(parsed.timestamp) };
+      const turnNo =
+        typeof parsed.openclawTurn === "number" &&
+        Number.isSafeInteger(parsed.openclawTurn) &&
+        parsed.openclawTurn > 0
+          ? parsed.openclawTurn
+          : null;
+      return { kind, role: "user", timestampMs: toMs(parsed.timestamp), entryId, turnNo };
     }
     const message =
       parsed.message && typeof parsed.message === "object" && !Array.isArray(parsed.message)
         ? (parsed.message as Record<string, unknown>)
         : undefined;
     const role = messageRole(message);
+    const rawTurnNo = message?.openclawTurn;
+    const turnNo =
+      typeof rawTurnNo === "number" && Number.isSafeInteger(rawTurnNo) && rawTurnNo > 0
+        ? rawTurnNo
+        : null;
     return {
       kind,
       role,
-      timestampMs: messageTimestampMs(message),
+      timestampMs: toMs(parsed.timestamp) ?? messageTimestampMs(message),
+      entryId,
+      turnNo,
       ...(role === "toolResult" && message
         ? {
             ...(typeof message.toolCallId === "string" && message.toolCallId.length > 0
@@ -380,7 +403,13 @@ function classifyLine(text: string): ClassifiedLine | null {
     };
   }
   // compaction + model/effort switch markers all render as system items.
-  return { kind, role: "system", timestampMs: toMs(parsed.timestamp) };
+  return {
+    kind,
+    role: "system",
+    timestampMs: toMs(parsed.timestamp),
+    entryId,
+    turnNo: null,
+  };
 }
 
 interface BigIntStatLike {
@@ -552,6 +581,130 @@ function clearTrustedPath(state: MessageOffsetRuntimeCache, transcriptPath: stri
   evictHashStatesForPath(state, transcriptPath);
 }
 
+function isValidTruncationDetails(
+  mutation: SessionTranscriptMutation,
+): mutation is SessionTranscriptMutation & SessionTranscriptTruncationDetails {
+  if (mutation.kind !== "invalidate" || mutation.reason !== "truncate") return false;
+  const range = mutation.removedRange;
+  return Boolean(
+    range &&
+    (mutation.firstKeptEntryId === null ||
+      (typeof mutation.firstKeptEntryId === "string" && mutation.firstKeptEntryId.length > 0)) &&
+    typeof range.firstEntryId === "string" &&
+    range.firstEntryId.length > 0 &&
+    typeof range.lastEntryId === "string" &&
+    range.lastEntryId.length > 0 &&
+    Number.isSafeInteger(range.fromTs) &&
+    Number.isSafeInteger(range.toTs) &&
+    range.fromTs <= range.toTs,
+  );
+}
+
+function recordTruncationRange(
+  state: MessageOffsetRuntimeCache,
+  transcriptPath: string,
+  details: SessionTranscriptTruncationDetails,
+): void {
+  const ranges = state.truncationRanges.get(transcriptPath) ?? [];
+  ranges.push({
+    firstKeptEntryId: details.firstKeptEntryId,
+    removedRange: { ...details.removedRange },
+  });
+  if (ranges.length > MAX_TRUNCATION_RANGES_PER_PATH) {
+    ranges.splice(0, ranges.length - MAX_TRUNCATION_RANGES_PER_PATH);
+  }
+  state.truncationRanges.delete(transcriptPath);
+  state.truncationRanges.set(transcriptPath, ranges);
+  while (state.truncationRanges.size > MAX_MUTATION_PATHS) {
+    const oldestPath = state.truncationRanges.keys().next().value as string | undefined;
+    if (oldestPath === undefined) break;
+    state.truncationRanges.delete(oldestPath);
+  }
+}
+
+export function findRecordedTranscriptTruncation(params: {
+  transcriptPath: string;
+  entryId: string;
+  timestampMs?: number;
+}): SessionTranscriptTruncationDetails | null {
+  const ranges = runtimeCache().truncationRanges.get(resolvePath(params.transcriptPath));
+  if (!ranges) return null;
+  for (let index = ranges.length - 1; index >= 0; index -= 1) {
+    const details = ranges[index];
+    if (!details) continue;
+    const range = details.removedRange;
+    const boundaryMatch =
+      params.entryId === range.firstEntryId || params.entryId === range.lastEntryId;
+    const timestampMatch =
+      Number.isSafeInteger(params.timestampMs) &&
+      params.timestampMs! >= range.fromTs &&
+      params.timestampMs! <= range.toTs;
+    if (boundaryMatch || timestampMatch) {
+      return {
+        firstKeptEntryId: details.firstKeptEntryId,
+        removedRange: { ...range },
+      };
+    }
+  }
+  return null;
+}
+
+function applyEntryRemapBestEffort(
+  transcriptPath: string,
+  mutation: SessionTranscriptEntryRemap,
+): void {
+  const remaps = mutation.remaps.filter(
+    (remap) =>
+      typeof remap.oldEntryId === "string" &&
+      remap.oldEntryId.length > 0 &&
+      typeof remap.newEntryId === "string" &&
+      remap.newEntryId.length > 0 &&
+      remap.oldEntryId !== remap.newEntryId,
+  );
+  if (remaps.length === 0) return;
+
+  try {
+    const db = getEasyDb();
+    const sessions = db
+      .prepare(`SELECT sessionId FROM chat_history_index WHERE transcriptPath = ?`)
+      .all(transcriptPath) as Array<{ sessionId: string }>;
+    if (sessions.length === 0) return;
+    inTransaction(() => {
+      const findTimestamp = db.prepare(
+        `SELECT timestampMs FROM chat_history_offsets
+          WHERE sessionId = ? AND entryId = ? ORDER BY seq DESC LIMIT 1`,
+      );
+      const updateOffset = db.prepare(
+        `UPDATE chat_history_offsets SET entryId = ?
+          WHERE sessionId = ? AND entryId = ?`,
+      );
+      const upsertAlias = db.prepare(
+        `INSERT INTO entry_aliases (sessionId, oldEntryId, newEntryId, ts)
+         VALUES (?, ?, ?, ?)
+         ON CONFLICT(sessionId, oldEntryId) DO UPDATE SET
+           newEntryId = excluded.newEntryId,
+           ts = COALESCE(entry_aliases.ts, excluded.ts)`,
+      );
+      for (const { sessionId } of sessions) {
+        for (const remap of remaps) {
+          const timestamp = findTimestamp.get(sessionId, remap.oldEntryId) as
+            | { timestampMs: number | null }
+            | undefined;
+          updateOffset.run(remap.newEntryId, sessionId, remap.oldEntryId);
+          upsertAlias.run(
+            sessionId,
+            remap.oldEntryId,
+            remap.newEntryId,
+            timestamp?.timestampMs ?? null,
+          );
+        }
+      }
+    });
+  } catch {
+    // Aliases accelerate honest resolution. Snapshot validation remains authoritative.
+  }
+}
+
 function invalidatePersistedIndexesForPath(transcriptPath: string): boolean {
   try {
     const db = getEasyDb();
@@ -614,6 +767,7 @@ function observeMutationEpoch(state: MessageOffsetRuntimeCache, epoch: string): 
   state.epoch = epoch;
   state.mutationRings.clear();
   state.hashStates.clear();
+  state.truncationRanges.clear();
 }
 
 function trimMutationPaths(state: MessageOffsetRuntimeCache): void {
@@ -647,7 +801,17 @@ export function recordSessionTranscriptMutation(mutation: SessionTranscriptMutat
   observeMutationEpoch(state, mutation.epoch);
 
   if (mutation.kind === "invalidate") {
+    if (isValidTruncationDetails(mutation)) {
+      recordTruncationRange(state, transcriptPath, mutation);
+    } else if (mutation.reason !== "truncate") {
+      state.truncationRanges.delete(transcriptPath);
+    }
     markPathInvalidated(state, transcriptPath);
+    return;
+  }
+  if (mutation.kind === "entry_remap") {
+    clearTrustedPath(state, transcriptPath);
+    applyEntryRemapBestEffort(transcriptPath, mutation);
     return;
   }
   if (mutation.kind !== "append") {
@@ -1186,10 +1350,10 @@ function buildFull(
     db.prepare(`DELETE FROM chat_history_offsets WHERE sessionId = ?`).run(sessionId);
     const insertStmt = db.prepare(
       `INSERT OR REPLACE INTO chat_history_offsets
-         (sessionId, seq, byteStart, byteLen, kind, role, timestampMs,
+         (sessionId, seq, byteStart, byteLen, kind, role, timestampMs, entryId, turnNo,
           toolCallId, toolName, toolResultIsError,
           usageEpoch, usageInput, usageOutput, usageCacheRead, usageCacheWrite)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     );
 
     const chunk = Buffer.alloc(REBUILD_CHUNK_BYTES);
@@ -1223,6 +1387,8 @@ function buildFull(
           info.kind,
           info.role,
           info.timestampMs,
+          info.entryId,
+          info.turnNo,
           info.toolCallId,
           info.toolName,
           info.toolResultIsError === undefined ? null : Number(info.toolResultIsError),
@@ -1316,10 +1482,10 @@ function appendExtend(header: IndexHeader, fd: number, snapshot: FileSnapshot): 
   inTransaction(() => {
     const insertStmt = getEasyDb().prepare(
       `INSERT OR REPLACE INTO chat_history_offsets
-         (sessionId, seq, byteStart, byteLen, kind, role, timestampMs,
+         (sessionId, seq, byteStart, byteLen, kind, role, timestampMs, entryId, turnNo,
           toolCallId, toolName, toolResultIsError,
           usageEpoch, usageInput, usageOutput, usageCacheRead, usageCacheWrite)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     );
     let itemCount = header.itemCount;
     let easySessionVersion = header.easySessionVersion;
@@ -1361,6 +1527,8 @@ function appendExtend(header: IndexHeader, fd: number, snapshot: FileSnapshot): 
           info.kind,
           info.role,
           info.timestampMs,
+          info.entryId,
+          info.turnNo,
           info.toolCallId,
           info.toolName,
           info.toolResultIsError === undefined ? null : Number(info.toolResultIsError),

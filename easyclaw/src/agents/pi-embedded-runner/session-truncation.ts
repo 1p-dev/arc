@@ -5,6 +5,21 @@ import { SessionManager } from "@earendil-works/pi-coding-agent/core/session-man
 import { invalidateSessionTranscriptMutation } from "../../sessions/transcript-mutations.js";
 import { log } from "./logger.js";
 
+function readSessionEntryTimestampMs(entry: SessionEntry): number | null {
+  const record = entry as unknown as {
+    timestamp?: unknown;
+    message?: { timestamp?: unknown };
+  };
+  for (const value of [record.timestamp, record.message?.timestamp]) {
+    if (typeof value === "number" && Number.isFinite(value)) return Math.trunc(value);
+    if (typeof value === "string") {
+      const parsed = Date.parse(value);
+      if (Number.isFinite(parsed)) return parsed;
+    }
+  }
+  return null;
+}
+
 /**
  * Truncate a session JSONL file after compaction by removing only the
  * message entries that the compaction actually summarized.
@@ -133,6 +148,30 @@ export async function truncateSessionAfterCompaction(params: {
     return { truncated: false, entriesRemoved: 0, reason: "no entries to remove" };
   }
 
+  const removedMessages = allEntries.filter(
+    (entry) => removedIds.has(entry.id) && entry.type === "message",
+  );
+  const removedTimestamps = removedMessages
+    .map((entry) => readSessionEntryTimestampMs(entry))
+    .filter((timestamp): timestamp is number => timestamp !== null);
+  const firstRemovedMessage = removedMessages[0];
+  const lastRemovedMessage = removedMessages.at(-1);
+  const removedTimestampBounds = removedTimestamps.reduce(
+    (bounds, timestamp) => ({
+      fromTs: Math.min(bounds.fromTs, timestamp),
+      toTs: Math.max(bounds.toTs, timestamp),
+    }),
+    { fromTs: Number.POSITIVE_INFINITY, toTs: Number.NEGATIVE_INFINITY },
+  );
+  const removedRange =
+    firstRemovedMessage && lastRemovedMessage && removedTimestamps.length === removedMessages.length
+      ? {
+          firstEntryId: firstRemovedMessage.id,
+          lastEntryId: lastRemovedMessage.id,
+          ...removedTimestampBounds,
+        }
+      : undefined;
+
   // Build an id→entry map for walking parent chains during re-parenting.
   const entryById = new Map<string, SessionEntry>();
   for (const entry of allEntries) {
@@ -194,7 +233,12 @@ export async function truncateSessionAfterCompaction(params: {
   try {
     await fs.writeFile(tmpFile, content, "utf-8");
     await fs.rename(tmpFile, sessionFile);
-    invalidateSessionTranscriptMutation({ path: sessionFile, reason: "truncate" });
+    invalidateSessionTranscriptMutation({
+      path: sessionFile,
+      reason: "truncate",
+      firstKeptEntryId: firstKeptEntryId ?? null,
+      ...(removedRange ? { removedRange } : {}),
+    });
   } catch (err) {
     // Clean up temp file on failure
     try {

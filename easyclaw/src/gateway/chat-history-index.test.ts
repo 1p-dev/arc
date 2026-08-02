@@ -7,6 +7,7 @@ import { closeEasyDb, getEasyDb, setEasyDbPathForTests } from "../easy-db/databa
 import { publishSessionTranscriptAppend } from "../sessions/transcript-mutations.js";
 import {
   dropIndex,
+  findRecordedTranscriptTruncation,
   getMessageOffsetIndexCacheStatsForTests,
   readHistoryPage,
   recordSessionTranscriptMutation,
@@ -714,6 +715,143 @@ describe("gateway chat history index forward cursor lineage", () => {
 });
 
 describe("gateway chat history index certified append fast path", () => {
+  it("persists entry ids and turn stamps through full builds and certified appends", () => {
+    const first = msg("e1", null, "user", "one");
+    (first.message as Record<string, unknown>).openclawTurn = 7;
+    writeTranscript([first]);
+
+    readHistoryPage(SESSION, transcriptPath, { limit: 100 });
+    const second = msg("e2", "e1", "user", "two");
+    (second.message as Record<string, unknown>).openclawTurn = 8;
+    appendWithCertificate(second, 1);
+    readHistoryPage(SESSION, transcriptPath, { limit: 100 });
+
+    expect(
+      getEasyDb()
+        .prepare(
+          `SELECT seq, entryId, turnNo FROM chat_history_offsets
+            WHERE sessionId = ? ORDER BY seq`,
+        )
+        .all(SESSION),
+    ).toEqual([
+      { seq: 1, entryId: "e1", turnNo: 7 },
+      { seq: 2, entryId: "e2", turnNo: 8 },
+    ]);
+    expect(
+      getEasyDb()
+        .prepare(`SELECT schemaVersion FROM chat_history_index WHERE sessionId = ?`)
+        .get(SESSION),
+    ).toEqual({ schemaVersion: 7 });
+  });
+
+  it("applies suffix entry-id remaps and retains a bounded alias chain", () => {
+    writeTranscript([msg("e1", null, "user", "one"), msg("e2", "e1", "assistant", "two")]);
+    readHistoryPage(SESSION, transcriptPath, { limit: 100 });
+
+    recordSessionTranscriptMutation({
+      kind: "entry_remap",
+      path: transcriptPath,
+      epoch: MUTATION_EPOCH,
+      generation: 1,
+      remaps: [{ oldEntryId: "e2", newEntryId: "e2-next" }],
+    });
+    recordSessionTranscriptMutation({
+      kind: "entry_remap",
+      path: transcriptPath,
+      epoch: MUTATION_EPOCH,
+      generation: 2,
+      remaps: [{ oldEntryId: "e2-next", newEntryId: "e2-latest" }],
+    });
+
+    expect(
+      getEasyDb()
+        .prepare(
+          `SELECT entryId FROM chat_history_offsets
+            WHERE sessionId = ? AND seq = 2`,
+        )
+        .get(SESSION),
+    ).toEqual({ entryId: "e2-latest" });
+    expect(
+      getEasyDb()
+        .prepare(
+          `SELECT oldEntryId, newEntryId, ts FROM entry_aliases
+            WHERE sessionId = ? ORDER BY oldEntryId`,
+        )
+        .all(SESSION),
+    ).toEqual([
+      {
+        oldEntryId: "e2",
+        newEntryId: "e2-next",
+        ts: Date.parse("2026-06-01T10:00:00.000Z"),
+      },
+      {
+        oldEntryId: "e2-next",
+        newEntryId: "e2-latest",
+        ts: Date.parse("2026-06-01T10:00:00.000Z"),
+      },
+    ]);
+  });
+
+  it("records bounded truncation descriptors for current-process miss classification", () => {
+    recordSessionTranscriptMutation({
+      kind: "invalidate",
+      path: transcriptPath,
+      epoch: MUTATION_EPOCH,
+      generation: 1,
+      reason: "truncate",
+      firstKeptEntryId: "kept",
+      removedRange: {
+        firstEntryId: "removed-first",
+        lastEntryId: "removed-last",
+        fromTs: 100,
+        toTs: 200,
+      },
+    });
+
+    expect(
+      findRecordedTranscriptTruncation({
+        transcriptPath,
+        entryId: "removed-middle",
+        timestampMs: 150,
+      }),
+    ).toEqual({
+      firstKeptEntryId: "kept",
+      removedRange: {
+        firstEntryId: "removed-first",
+        lastEntryId: "removed-last",
+        fromTs: 100,
+        toTs: 200,
+      },
+    });
+    expect(
+      findRecordedTranscriptTruncation({
+        transcriptPath,
+        entryId: "removed-first",
+      }),
+    ).not.toBeNull();
+    expect(
+      findRecordedTranscriptTruncation({
+        transcriptPath,
+        entryId: "other",
+        timestampMs: 250,
+      }),
+    ).toBeNull();
+
+    recordSessionTranscriptMutation({
+      kind: "invalidate",
+      path: transcriptPath,
+      epoch: MUTATION_EPOCH,
+      generation: 2,
+      reason: "reset",
+    });
+    expect(
+      findRecordedTranscriptTruncation({
+        transcriptPath,
+        entryId: "removed-first",
+      }),
+    ).toBeNull();
+  });
+
   it("extends a cached SHA-256 state across a contiguous certificate chain", () => {
     writeTranscript([msg("e1", null, "user", "one"), msg("e2", "e1", "assistant", "two")]);
     const initial = readHistoryPage(SESSION, transcriptPath, { limit: 100 });

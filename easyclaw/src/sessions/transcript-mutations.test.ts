@@ -12,6 +12,7 @@ import {
   MAX_SESSION_TRANSCRIPT_MUTATION_PATHS,
   onSessionTranscriptMutation,
   publishSessionTranscriptAppend,
+  publishSessionTranscriptEntryRemap,
   type SessionTranscriptAppendCertificate,
   type SessionTranscriptMutation,
 } from "./transcript-mutations.js";
@@ -271,6 +272,55 @@ describe("session transcript mutation certificates", () => {
     const second = mutations[2] as SessionTranscriptAppendCertificate;
     expect(second.from.size).toBe(first.to.size + Buffer.byteLength(externalEntry));
     expect(getSessionTranscriptSeqForEntry(sessionManager, secondMessageId)).toBeUndefined();
+  });
+
+  it("publishes typed entry-id remaps and detailed truncation ranges", () => {
+    const { sessionFile } = createPersistedSession();
+    const mutations: SessionTranscriptMutation[] = [];
+    cleanupListeners.push(onSessionTranscriptMutation((mutation) => mutations.push(mutation)));
+
+    const remap = publishSessionTranscriptEntryRemap({
+      path: sessionFile,
+      rewrittenEntryIds: new Map([
+        ["old-a", "new-a"],
+        ["old-b", "new-b"],
+      ]),
+    });
+    const truncation = invalidateSessionTranscriptMutation({
+      path: sessionFile,
+      reason: "truncate",
+      firstKeptEntryId: "kept-c",
+      removedRange: {
+        firstEntryId: "old-a",
+        lastEntryId: "old-b",
+        fromTs: 100,
+        toTs: 200,
+      },
+    });
+
+    expect(remap).toMatchObject({
+      kind: "entry_remap",
+      path: sessionFile,
+      generation: 1,
+      remaps: [
+        { oldEntryId: "old-a", newEntryId: "new-a" },
+        { oldEntryId: "old-b", newEntryId: "new-b" },
+      ],
+    });
+    expect(truncation).toMatchObject({
+      kind: "invalidate",
+      path: sessionFile,
+      generation: 2,
+      reason: "truncate",
+      firstKeptEntryId: "kept-c",
+      removedRange: {
+        firstEntryId: "old-a",
+        lastEntryId: "old-b",
+        fromTs: 100,
+        toTs: 200,
+      },
+    });
+    expect(mutations).toEqual([remap, truncation]);
   });
 
   it("invalidates old and new paths when a tracked manager resets to another transcript", () => {
