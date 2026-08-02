@@ -6321,8 +6321,7 @@ export function useChatSync(
     entryWindowRequestSequenceRef.current = requestSequence;
     navigationMessagesRef.current = [];
     setNavigationMessages([]);
-    let promise!: Promise<EntryWindowResult>;
-    promise = (async (): Promise<EntryWindowResult> => {
+    const promise: Promise<EntryWindowResult> = (async (): Promise<EntryWindowResult> => {
       try {
         const cursorAtStart = historyCursorRef.current;
         const response = await gateway.request("chat.history.page", {
