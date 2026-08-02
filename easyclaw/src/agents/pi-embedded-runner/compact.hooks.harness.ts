@@ -85,6 +85,9 @@ export const resolveMemorySearchConfigMock = vi.fn(() => ({
 }));
 export const resolveSessionAgentIdMock = vi.fn(() => "main");
 export const estimateTokensMock = vi.fn((_message?: unknown) => 10);
+export const getCompactionReserveTokensMock = vi.fn(() => 1_000);
+export const getCompactionKeepRecentTokensMock = vi.fn(() => 20_000);
+export const applyCompactionSettingsOverridesMock = vi.fn();
 export const sessionMessages: unknown[] = [
   { role: "user", content: "hello", timestamp: 1 },
   { role: "assistant", content: [{ type: "text", text: "hi" }], timestamp: 2 },
@@ -205,6 +208,11 @@ export function resetCompactHooksHarnessMocks(): void {
   resolveSessionAgentIdMock.mockReturnValue("main");
   estimateTokensMock.mockReset();
   estimateTokensMock.mockReturnValue(10);
+  getCompactionReserveTokensMock.mockReset();
+  getCompactionReserveTokensMock.mockReturnValue(1_000);
+  getCompactionKeepRecentTokensMock.mockReset();
+  getCompactionKeepRecentTokensMock.mockReturnValue(20_000);
+  applyCompactionSettingsOverridesMock.mockReset();
   sessionMessages.splice(
     0,
     sessionMessages.length,
@@ -291,15 +299,20 @@ export async function loadCompactHooksHarness(): Promise<{
     estimateTokens: estimateTokensMock,
   }));
 
-  vi.doMock("@earendil-works/pi-coding-agent/core/session-manager", () => ({
-    SessionManager: {
-      open: vi.fn(() => {
-        const sessionManager: Record<string, unknown> = {};
-        sessionManagerRef.current = sessionManager;
-        return sessionManager;
-      }),
-    },
-  }));
+  vi.doMock("@earendil-works/pi-coding-agent/core/session-manager", async (importOriginal) => {
+    const actual =
+      await importOriginal<typeof import("@earendil-works/pi-coding-agent/core/session-manager")>();
+    return {
+      ...actual,
+      SessionManager: {
+        open: vi.fn(() => {
+          const sessionManager: Record<string, unknown> = {};
+          sessionManagerRef.current = sessionManager;
+          return sessionManager;
+        }),
+      },
+    };
+  });
 
   vi.doMock("../pi-agent-session.runtime.js", () => ({
     createHeadlessAgentSession: vi.fn(createMockAgentSession),
@@ -555,6 +568,9 @@ export async function loadCompactHooksHarness(): Promise<{
   vi.doMock("../pi-project-settings.js", () => ({
     createPreparedEmbeddedPiSettingsManager: vi.fn(() => ({
       getGlobalSettings: vi.fn(() => ({})),
+      getCompactionReserveTokens: getCompactionReserveTokensMock, // secret-scan-ok -- token budget getter
+      getCompactionKeepRecentTokens: getCompactionKeepRecentTokensMock, // secret-scan-ok -- token budget getter
+      applyOverrides: applyCompactionSettingsOverridesMock,
     })),
   }));
 

@@ -9,6 +9,7 @@ import type {
 import { getCustomApiRegistrySourceId } from "../custom-api-registry.js";
 import type { CompactionReportHandoff } from "../pi-extensions/compaction-safeguard-runtime.js";
 import {
+  applyCompactionSettingsOverridesMock,
   assertEngramExecutionAdmissionMock,
   contextEngineCompactMock,
   ensureRuntimePluginsLoaded,
@@ -708,6 +709,100 @@ describe("compactEmbeddedPiSessionDirect hooks", () => {
       });
 
       expect(result.ok, JSON.stringify(result)).toBe(true);
+      expect(clearOperationId).toHaveBeenCalledOnce();
+    } finally {
+      compactTesting.setActiveCompactionOperationIdForTest();
+    }
+  });
+
+  it("applies the Easy turn cut to forced manual compaction", async () => {
+    const branch = [
+      {
+        type: "message",
+        id: "turn-1-user",
+        parentId: null,
+        timestamp: 1,
+        message: { role: "user", content: "first request", timestamp: 1 },
+      },
+      {
+        type: "message",
+        id: "turn-1-assistant",
+        parentId: "turn-1-user",
+        timestamp: 2,
+        message: {
+          role: "assistant",
+          content: [{ type: "text", text: "first answer" }],
+          stopReason: "stop",
+          timestamp: 2,
+        },
+      },
+      {
+        type: "message",
+        id: "turn-2-user",
+        parentId: "turn-1-assistant",
+        timestamp: 3,
+        message: { role: "user", content: "second request", timestamp: 3 },
+      },
+      {
+        type: "message",
+        id: "turn-2-assistant",
+        parentId: "turn-2-user",
+        timestamp: 4,
+        message: {
+          role: "assistant",
+          content: [{ type: "text", text: "second answer" }],
+          stopReason: "stop",
+          timestamp: 4,
+        },
+      },
+    ];
+    sanitizeSessionHistoryMock.mockImplementation(async (params: { messages: unknown[] }) => {
+      Object.assign(sessionManagerRef.current ?? {}, {
+        getBranch: vi.fn(() => branch),
+      });
+      return params.messages;
+    });
+    sessionCompactImpl.mockResolvedValue({
+      summary: "summary",
+      firstKeptEntryId: "turn-2-user",
+      tokensBefore: 120,
+      details: { ok: true },
+    });
+    const clearOperationId = vi.fn();
+    const bindOperationId = vi.fn(() => clearOperationId);
+    compactTesting.setActiveCompactionOperationIdForTest(bindOperationId);
+
+    try {
+      const result = await compactEmbeddedPiSessionDirect({
+        sessionId: "session-1",
+        runId: "run-1",
+        diagId: "manual-policy",
+        sessionKey: "agent:main:session-1",
+        sessionFile: "/tmp/session.jsonl",
+        workspaceDir: "/tmp",
+        trigger: "manual",
+        force: true,
+        tokenBudget: 32_000,
+      });
+
+      expect(result.ok, JSON.stringify(result)).toBe(true);
+      expect(result.compacted).toBe(true);
+      expect(applyCompactionSettingsOverridesMock).toHaveBeenCalledWith({
+        compaction: {
+          reserveTokens: 1_000,
+          keepRecentTokens: expect.any(Number), // secret-scan-ok -- token count assertion
+        },
+      });
+      const keepRecentTokens = (
+        applyCompactionSettingsOverridesMock.mock.calls[0]?.[0] as {
+          compaction?: { keepRecentTokens?: number };
+        }
+      )?.compaction?.keepRecentTokens;
+      expect(keepRecentTokens).toBeGreaterThan(0);
+      expect(keepRecentTokens).toBeLessThan(20_000);
+      expect(bindOperationId).toHaveBeenCalledWith(expect.anything(), "run-1:manual-policy", {
+        forcedFirstKeptEntryId: "turn-2-user",
+      });
       expect(clearOperationId).toHaveBeenCalledOnce();
     } finally {
       compactTesting.setActiveCompactionOperationIdForTest();

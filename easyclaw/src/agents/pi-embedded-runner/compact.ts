@@ -1704,7 +1704,11 @@ export async function compactEmbeddedPiSessionDirect(
         }
 
         let forcedFirstKeptEntryId: string | undefined;
-        if (mechanism !== "manual") {
+        // The public /compact path reaches this function with force=true. Apply
+        // Easy's model-relative cut there as well, otherwise Pi falls back to
+        // its fixed keepRecentTokens default and small-window manual compaction
+        // can have no eligible prefix before the automatic trigger is reached.
+        if (mechanism !== "manual" || params.force === true) {
           const compactionBranchEntries = sessionManager.getBranch();
           const compactableTurns = collectCompactionBranchTurns(compactionBranchEntries);
           const configuredReserveTokens = settingsManager.getCompactionReserveTokens(); // secret-scan-ok
