@@ -151,7 +151,8 @@ export function ensureHistoryReadServiceApiKey(
       record.name === HISTORY_READ_SERVICE_KEY_NAME &&
       record.revokedAt === null &&
       (record.expiresAt === null || record.expiresAt > now) &&
-      record.scopes.includes("history.read"),
+      record.scopes.length === 1 &&
+      record.scopes[0] === "history.read",
   );
   if (existing) {
     const knownToken = input.knownToken?.trim(); // secret-scan-ok: caller-supplied reference only

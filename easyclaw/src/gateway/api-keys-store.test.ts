@@ -131,6 +131,29 @@ describe("ensureHistoryReadServiceApiKey", () => {
     expect(proven).toMatchObject({ created: false, token: first.token });
     expect(ensureHistoryReadServiceApiKey({ knownToken: "ek_wrong" }).token).toBeUndefined();
   });
+
+  it("does not reuse or mutate a same-name key with broader scopes", () => {
+    const mixed = createApiKey({
+      name: HISTORY_READ_SERVICE_KEY_NAME,
+      scopes: ["history.read", "completions"],
+    });
+
+    const created = ensureHistoryReadServiceApiKey({ knownToken: mixed.token });
+    expect(created.created).toBe(true);
+    expect(created.record.id).not.toBe(mixed.record.id);
+    expect(created.record.scopes).toEqual(["history.read"]);
+    expect(storedRecord(mixed.record.id)).toMatchObject({
+      scopes: ["history.read", "completions"],
+      revokedAt: null,
+    });
+
+    const reused = ensureHistoryReadServiceApiKey({ knownToken: mixed.token });
+    expect(reused).toMatchObject({ created: false, record: { id: created.record.id } });
+    expect(reused.token).toBeUndefined();
+    expect(
+      listApiKeys().filter((record) => record.name === HISTORY_READ_SERVICE_KEY_NAME),
+    ).toHaveLength(2);
+  });
 });
 
 describe("listApiKeys", () => {
