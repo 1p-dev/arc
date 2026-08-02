@@ -2242,10 +2242,15 @@ function deduplicateResults(results: UnifiedResult[]): UnifiedResult[] {
   for (let r of results) {
     // Normalise path for dedup (strip line ranges)
     const normPath = r.path.replace(/:\d+(-\d+)?$/, "").trim();
-    // Normalise snippet for content-based dedup (first 60 chars, lowercase, no whitespace variance)
-    const snippetKey = r.snippet
-      ? r.snippet.toLowerCase().replace(/\s+/g, " ").trim().slice(0, 60)
-      : "";
+    // Normalise snippet for content-based dedup (first 60 chars, lowercase, no whitespace variance).
+    // Compaction reports are distinct operation records addressed by their
+    // compaction-entry paths; repeated report prose must not collapse them.
+    const snippetKey =
+      r.type === "compaction_report"
+        ? ""
+        : r.snippet
+          ? r.snippet.toLowerCase().replace(/\s+/g, " ").trim().slice(0, 60)
+          : "";
 
     // Snippet-based dedup: catches the "same content embedded in N different
     // docs" case. Same-file pairs fall through to the path merge below (which

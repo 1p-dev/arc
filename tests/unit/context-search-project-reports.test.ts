@@ -1,0 +1,114 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const querySearchIndex = vi.hoisted(() => vi.fn());
+
+vi.mock("../../plugin/src/events/search-indexer.js", () => ({
+  querySearchIndex,
+  getSearchIndexerStatus: vi.fn(),
+  triggerSearchIndexerFullReindex: vi.fn(),
+}));
+
+vi.mock("../../plugin/src/subagentRuntimeFallback.js", () => ({
+  createPluginSubagentBackend: () => ({ run: async () => ({}), close: async () => undefined }),
+  createLoopbackGatewaySubagentBackend: async () => ({
+    run: async () => ({}),
+    close: async () => undefined,
+  }),
+  shouldFallbackToLoopbackSubagent: () => false,
+}));
+
+import { closeEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/database.js";
+import { closeDb, setDbPathForTests } from "../../plugin/src/db.js";
+import { createProject } from "../../plugin/src/projects.js";
+import { sessionIndexSetProjectId } from "../../plugin/src/session-index.js";
+import { handleSearchWithHits } from "../../plugin/src/tools/context-search.js";
+
+let directory: string;
+
+beforeEach(() => {
+  directory = mkdtempSync(join(tmpdir(), "context-search-project-reports-"));
+  setEasyDbPathForTests(join(directory, "easy.db"));
+  setDbPathForTests(join(directory, "orchestration.db"));
+  querySearchIndex.mockReset();
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  closeDb();
+  closeEasyDb();
+  setDbPathForTests(null);
+  setEasyDbPathForTests(null);
+  rmSync(directory, { recursive: true, force: true });
+});
+
+describe("Project-scoped context_search compaction reports", () => {
+  it("keeps every in-Project report anchor when report snippets are identical", async () => {
+    const project = createProject({ name: "Report search" });
+    const sessionKey = "agent:main:project-report-session";
+    sessionIndexSetProjectId(sessionKey, project.id);
+    const repeatedBody =
+      "This mechanics-only report is not semantic analysis of the covered conversation. Transport proof.";
+    const hits = [
+      {
+        type: "compaction_report",
+        session_key: "agent:main:outside-session",
+        entry_id: "outside-anchor",
+        body: repeatedBody,
+      },
+      ...["anchor-one", "anchor-two", "anchor-three"].map((entryId) => ({
+        type: "compaction_report",
+        session_key: sessionKey,
+        entry_id: entryId,
+        body: repeatedBody,
+      })),
+    ];
+    querySearchIndex.mockResolvedValue({
+      hits,
+      query: "transport proof",
+      processingTimeMs: 1,
+      limit: hits.length,
+    });
+
+    const result = await handleSearchWithHits(
+      "main",
+      {
+        keywords: "transport proof",
+        types: ["compaction_report"],
+        limit: 10,
+        providers: {
+          fts5: 10,
+          fold: 0,
+          skills: 0,
+          tools: 0,
+          flows: 0,
+          triggers: 0,
+          forge_templates: 0,
+          agents: 0,
+        },
+      },
+      undefined,
+      project.id,
+    );
+
+    expect(querySearchIndex).toHaveBeenCalledWith(
+      {
+        q: "transport proof",
+        filter: 'type = "compaction_report"',
+        limit: 40,
+      },
+      expect.objectContaining({ timeoutMs: expect.any(Number) }),
+    );
+    const expectedPaths = [
+      `session:${sessionKey}@anchor-one (compaction_report)`,
+      `session:${sessionKey}@anchor-two (compaction_report)`,
+      `session:${sessionKey}@anchor-three (compaction_report)`,
+    ];
+    expect(result.hits.map((hit) => hit.path)).toEqual(expectedPaths);
+    for (const path of expectedPaths) expect(result.text).toContain(path);
+    expect(result.text).not.toContain("outside-anchor");
+  });
+});
