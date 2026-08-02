@@ -20,6 +20,7 @@ export const DEFAULT_TOOL_ALLOW = [
   "image",
   "sessions_list",
   "sessions_history",
+  "session_reports",
   "sessions_send",
   "agent_chat",
   "sessions_spawn",

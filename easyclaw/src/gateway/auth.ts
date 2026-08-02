@@ -8,6 +8,13 @@ import { resolveSecretInputRef } from "../config/types.secrets.js";
 import { readTailscaleWhoisIdentity, type TailscaleWhoisIdentity } from "../infra/tailscale.js";
 import { safeEqualSecret } from "../security/secret-equal.js";
 import {
+  API_KEY_TOKEN_PREFIX,
+  resolveApiKeyByToken,
+  touchApiKeyUsage,
+  type ApiKeyScope,
+} from "./api-keys-store.js";
+import {
+  AUTH_RATE_LIMIT_SCOPE_API_KEY,
   AUTH_RATE_LIMIT_SCOPE_SHARED_SECRET,
   type AuthRateLimiter,
   type RateLimitCheckResult,
@@ -48,7 +55,9 @@ export type GatewayAuthResult = {
     | "tailscale"
     | "device-token"
     | "bootstrap-token"
+    | "api-key"
     | "trusted-proxy";
+  apiKeyId?: string;
   user?: string;
   reason?: string;
   /** Present when the request was blocked by the rate limiter. */
@@ -483,10 +492,53 @@ export async function authorizeGatewayConnect(
 }
 
 export async function authorizeHttpGatewayConnect(
-  params: Omit<AuthorizeGatewayConnectParams, "authSurface">,
+  params: Omit<AuthorizeGatewayConnectParams, "authSurface"> & {
+    requiredApiKeyScope?: ApiKeyScope;
+    allowGatewayAuth?: boolean;
+  },
 ): Promise<GatewayAuthResult> {
+  const { requiredApiKeyScope, allowGatewayAuth = true, ...gatewayParams } = params;
+  if (requiredApiKeyScope) {
+    const presented = gatewayParams.connectAuth?.token;
+    const clientIp =
+      gatewayParams.clientIp ??
+      resolveRequestClientIp(
+        gatewayParams.req,
+        gatewayParams.trustedProxies,
+        gatewayParams.allowRealIpFallback === true,
+      );
+    if (presented?.startsWith(API_KEY_TOKEN_PREFIX)) {
+      const rateLimit = gatewayParams.rateLimiter?.check(clientIp, AUTH_RATE_LIMIT_SCOPE_API_KEY);
+      if (rateLimit && !rateLimit.allowed) {
+        return {
+          ok: false,
+          reason: "rate_limited",
+          rateLimited: true,
+          retryAfterMs: rateLimit.retryAfterMs,
+        };
+      }
+      const record = resolveApiKeyByToken(presented);
+      if (record?.scopes.includes(requiredApiKeyScope)) {
+        gatewayParams.rateLimiter?.reset(clientIp, AUTH_RATE_LIMIT_SCOPE_API_KEY);
+        try {
+          touchApiKeyUsage(record.id);
+        } catch {
+          // Usage metering must not fail an authenticated request.
+        }
+        return { ok: true, method: "api-key", apiKeyId: record.id };
+      }
+      gatewayParams.rateLimiter?.recordFailure(clientIp, AUTH_RATE_LIMIT_SCOPE_API_KEY);
+      return { ok: false, reason: "token_mismatch" };
+    }
+    if (!allowGatewayAuth) {
+      if (presented) {
+        gatewayParams.rateLimiter?.recordFailure(clientIp, AUTH_RATE_LIMIT_SCOPE_API_KEY);
+      }
+      return { ok: false, reason: presented ? "token_mismatch" : "token_missing" };
+    }
+  }
   return authorizeGatewayConnect({
-    ...params,
+    ...gatewayParams,
     authSurface: "http",
   });
 }

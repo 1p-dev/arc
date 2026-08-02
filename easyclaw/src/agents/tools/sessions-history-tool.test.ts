@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { OpenClawConfig } from "../../config/config.js";
 import { createSessionsHistoryTool } from "./sessions-history-tool.js";
 
@@ -147,5 +147,123 @@ describe("sessions_history reasoning and turn info toggles", () => {
     expect(first.cost).toEqual({ total: 0.01 });
     // Reasoning stays off unless independently requested.
     expect(first.content).toEqual([{ type: "text", text: "answer" }]);
+  });
+});
+
+describe("sessions_history locator modes", () => {
+  function locatorTool(result: Record<string, unknown>) {
+    const gatewayCall = vi.fn(async () => result);
+    return {
+      gatewayCall,
+      tool: createSessionsHistoryTool({
+        agentSessionKey: "agent:ops:subagent:abc",
+        config: {} as OpenClawConfig,
+        callGateway: gatewayCall as never,
+      }),
+    };
+  }
+
+  it("reads a centred entry window and preserves locator metadata", async () => {
+    const { gatewayCall, tool } = locatorTool({
+      messages: [
+        {
+          role: "assistant",
+          content: "answer",
+          __openclaw: { id: "entry-7", seq: 12, ts: 1_786_000_000_000, turnNo: 4 },
+        },
+      ],
+    });
+    const result = await tool.execute("call-around", {
+      sessionKey: "main",
+      aroundEntry: { entryId: "entry-7", ts: 1_786_000_000_000 },
+      includeTurnInfo: true,
+      limit: 25,
+    });
+    expect(gatewayCall).toHaveBeenCalledWith({
+      method: "chat.history.page",
+      params: {
+        sessionKey: "agent:ops:main",
+        aroundEntryId: "entry-7",
+        aroundTs: 1_786_000_000_000,
+        limit: 25,
+      },
+    });
+    expect(parseResult(result as never).messages).toEqual([
+      expect.objectContaining({
+        turnLabel: "Turn 4",
+        __openclaw: { id: "entry-7", seq: 12, ts: 1_786_000_000_000, turnNo: 4 },
+      }),
+    ]);
+  });
+
+  it("passes a numbered turn range through the bounded page reader", async () => {
+    const { gatewayCall, tool } = locatorTool({ messages: [] });
+    await tool.execute("call-turns", {
+      sessionKey: "main",
+      turnRange: { from: 3, to: 5 },
+    });
+    expect(gatewayCall).toHaveBeenCalledWith({
+      method: "chat.history.page",
+      params: { sessionKey: "agent:ops:main", turnRange: { from: 3, to: 5 } },
+    });
+  });
+
+  it.each([
+    {
+      resolution: {
+        state: "summarised",
+        compaction: { operationId: "operation-1", compactionEntryId: "compaction-entry-1" },
+      },
+      message: "summarised",
+    },
+    { resolution: { state: "gone", reason: "truncated" }, message: "truncated" },
+    { resolution: { state: "unindexed", reason: "partial" }, message: "not indexed" },
+  ])("surfaces a $resolution.state miss without falling back to the tail", async (fixture) => {
+    const { gatewayCall, tool } = locatorTool({ messages: [], resolution: fixture.resolution });
+    const result = await tool.execute("call-miss", {
+      sessionKey: "main",
+      aroundEntry: { entryId: "missing-entry" },
+    });
+    const payload = parseResult(result as never);
+    expect(payload.resolution).toEqual(fixture.resolution);
+    expect(payload.message).toContain(fixture.message);
+    expect(payload.messages).toEqual([]);
+    expect(gatewayCall).toHaveBeenCalledTimes(1);
+  });
+
+  it("rejects ambiguous locator modes before calling the gateway", async () => {
+    const { gatewayCall, tool } = locatorTool({ messages: [] });
+    const result = await tool.execute("call-ambiguous", {
+      sessionKey: "main",
+      aroundEntry: { entryId: "entry-1" },
+      turnRange: { from: 1, to: 2 },
+    });
+    expect(parseResult(result as never)).toMatchObject({
+      status: "error",
+      error: expect.stringContaining("mutually exclusive"),
+    });
+    expect(gatewayCall).not.toHaveBeenCalled();
+  });
+
+  it("keeps locator-mode output under its byte cap and redacts credentials", async () => {
+    const { tool } = locatorTool({
+      messages: Array.from({ length: 4 }, (_, index) => ({
+        role: "assistant",
+        content: `${"x".repeat(40_000)} OPENAI_API_KEY=sk-1234567890abcdef ${index}`, // secret-scan-ok: redaction fixture
+        __openclaw: { id: `entry-${index}`, seq: index + 1, ts: index + 1, turnNo: 1 },
+      })),
+    });
+    const result = await tool.execute("call-cap", {
+      sessionKey: "main",
+      aroundEntry: { entryId: "entry-2" },
+    });
+    const payload = parseResult(result as never);
+    expect(payload.bytes).toBeLessThanOrEqual(80 * 1024);
+    expect(payload.truncated).toBe(true);
+    expect(payload.contentRedacted).toBe(true);
+    expect(JSON.stringify(payload)).not.toContain("sk-1234567890abcdef");
+    expect(
+      (payload.messages as Array<Record<string, unknown>>).every((item) => item.__openclaw),
+    ).toBe(true);
   });
 });

@@ -1,0 +1,162 @@
+import { Type } from "@sinclair/typebox";
+import { type OpenClawConfig, loadConfig } from "../../config/config.js";
+import { callGateway } from "../../gateway/call.js";
+import { jsonUtf8Bytes } from "../../infra/json-utf8-bytes.js";
+import { redactSensitiveText } from "../../logging/redact.js";
+import { truncateUtf16Safe } from "../../utils.js";
+import type { AnyAgentTool } from "./common.js";
+import { jsonResult, readStringParam } from "./common.js";
+import {
+  createAgentToAgentPolicy,
+  createSessionVisibilityGuard,
+  resolveEffectiveSessionToolsVisibility,
+  resolveSandboxedSessionToolContext,
+  resolveSessionReference,
+  resolveVisibleSessionReference,
+} from "./sessions-helpers.js";
+
+const SessionReportsToolSchema = Type.Object({
+  sessionKey: Type.String(),
+});
+
+const SESSION_REPORTS_MAX_BYTES = 96 * 1024;
+const SESSION_REPORT_TEXT_MAX_CHARS = 64 * 1024;
+
+type GatewayCaller = typeof callGateway;
+
+type SessionReport = {
+  sessionKey: string;
+  operationId: string;
+  reportEntryId: string;
+  compactionEntryId: string;
+  coveredRange: {
+    firstEntryId: string;
+    lastEntryId: string;
+    firstTurnNo?: number;
+    lastTurnNo?: number;
+    fromTs: number;
+    toTs: number;
+  };
+  report: string;
+  createdAt: string;
+};
+
+function sanitizeReport(report: SessionReport): { report: SessionReport; changed: boolean } {
+  const redacted = redactSensitiveText(report.report);
+  const truncated = redacted.length > SESSION_REPORT_TEXT_MAX_CHARS;
+  return {
+    report: {
+      ...report,
+      report: truncated
+        ? `${truncateUtf16Safe(redacted, SESSION_REPORT_TEXT_MAX_CHARS)}\n…(truncated)…`
+        : redacted,
+    },
+    changed: truncated || redacted !== report.report,
+  };
+}
+
+function capReports(reports: SessionReport[]): {
+  reports: SessionReport[];
+  bytes: number;
+  truncated: boolean;
+} {
+  const selected: SessionReport[] = [];
+  let bytes = 2;
+  for (const report of reports) {
+    const reportBytes = jsonUtf8Bytes(report);
+    const nextBytes = bytes + reportBytes + (selected.length > 0 ? 1 : 0);
+    if (nextBytes > SESSION_REPORTS_MAX_BYTES) break;
+    selected.push(report);
+    bytes = nextBytes;
+  }
+  if (selected.length === 0 && reports.length > 0) {
+    const first = reports[0]!;
+    const placeholder: SessionReport = {
+      ...first,
+      report: "[session_reports omitted: report too large]",
+    };
+    return { reports: [placeholder], bytes: jsonUtf8Bytes([placeholder]), truncated: true };
+  }
+  return { reports: selected, bytes, truncated: selected.length < reports.length };
+}
+
+export function createSessionReportsTool(opts?: {
+  agentSessionKey?: string;
+  sandboxed?: boolean;
+  config?: OpenClawConfig;
+  callGateway?: GatewayCaller;
+}): AnyAgentTool {
+  return {
+    label: "Session Reports",
+    name: "session_reports",
+    description:
+      "Fetch compaction reports for one visible session, including navigation anchors and covered entry or turn ranges. Sessions from before report rollout legitimately return no reports.",
+    parameters: SessionReportsToolSchema,
+    execute: async (_toolCallId, args) => {
+      const params = args as Record<string, unknown>;
+      const sessionKeyParam = readStringParam(params, "sessionKey", { required: true });
+      const cfg = opts?.config ?? loadConfig();
+      const { mainKey, alias, mainSessionKey, effectiveRequesterKey, restrictToSpawned } =
+        resolveSandboxedSessionToolContext({
+          cfg,
+          agentSessionKey: opts?.agentSessionKey,
+          sandboxed: opts?.sandboxed,
+        });
+      const resolvedSession = await resolveSessionReference({
+        sessionKey: sessionKeyParam,
+        alias,
+        mainKey,
+        requesterInternalKey: effectiveRequesterKey,
+        restrictToSpawned,
+        mainTargetKey: mainSessionKey,
+      });
+      if (!resolvedSession.ok) {
+        return jsonResult({ status: resolvedSession.status, error: resolvedSession.error });
+      }
+      const visibleSession = await resolveVisibleSessionReference({
+        resolvedSession,
+        requesterSessionKey: effectiveRequesterKey,
+        restrictToSpawned,
+        visibilitySessionKey: sessionKeyParam,
+      });
+      if (!visibleSession.ok) {
+        return jsonResult({ status: visibleSession.status, error: visibleSession.error });
+      }
+      const a2aPolicy = createAgentToAgentPolicy(cfg, {
+        requesterSandboxed: opts?.sandboxed === true,
+      });
+      const visibility = resolveEffectiveSessionToolsVisibility({
+        cfg,
+        sandboxed: opts?.sandboxed === true,
+      });
+      const visibilityGuard = await createSessionVisibilityGuard({
+        action: "history",
+        requesterSessionKey: effectiveRequesterKey,
+        visibility,
+        a2aPolicy,
+      });
+      const access = visibilityGuard.check(visibleSession.key);
+      if (!access.allowed) {
+        return jsonResult({ status: access.status, error: access.error });
+      }
+
+      const result = await (opts?.callGateway ?? callGateway)<{
+        reports?: SessionReport[];
+        eventuallyConsistent?: boolean;
+      }>({
+        method: "chat.reports.list",
+        params: { sessionKey: visibleSession.key },
+      });
+      const rawReports = Array.isArray(result?.reports) ? result.reports : [];
+      const sanitized = rawReports.map(sanitizeReport);
+      const capped = capReports(sanitized.map((item) => item.report));
+      return jsonResult({
+        sessionKey: visibleSession.displayKey,
+        reports: capped.reports,
+        eventuallyConsistent: result?.eventuallyConsistent !== false,
+        truncated: capped.truncated || sanitized.some((item) => item.changed),
+        bytes: capped.bytes,
+      });
+    },
+  };
+}

@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { getEasyDb } from "../easy-db/database.js";
 
-// Scoped gateway API keys for the generic completion endpoint. Tokens are
+// Scoped gateway API keys for service HTTP endpoints. Tokens are
 // shown in plaintext exactly once at creation; only the sha256/base64url hash
 // persists in easy.db (api_keys table, easy-db/schema.ts).
 //
@@ -9,7 +9,7 @@ import { getEasyDb } from "../easy-db/database.js";
 // (easy-db/database.ts). The easy.db handle is shared, so a separate
 // store-path override would be redundant and is deliberately not exported.
 
-export type ApiKeyScope = "completions";
+export type ApiKeyScope = "completions" | "history.read";
 
 export type ApiKeyRecord = {
   id: string;
@@ -24,12 +24,13 @@ export type ApiKeyRecord = {
 };
 
 export const API_KEY_TOKEN_PREFIX = "ek_";
+export const HISTORY_READ_SERVICE_KEY_NAME = "search-indexer history reader";
 
 const API_KEY_ID_PREFIX = "ak_";
 const KEY_PREFIX_DISPLAY_LENGTH = 12;
 const LAST_USED_WRITE_THROTTLE_MS = 60_000;
 
-const KNOWN_SCOPES = new Set<string>(["completions"]);
+const KNOWN_SCOPES = new Set<string>(["completions", "history.read"]);
 
 type ApiKeyRow = {
   id: string;
@@ -128,6 +129,44 @@ export function createApiKey(input: {
     },
     token,
   };
+}
+
+export type HistoryReadServiceApiKeyProvision =
+  | { created: true; record: ApiKeyRecord; token: string }
+  | { created: false; record: ApiKeyRecord; token?: string };
+
+/**
+ * Ensure the search indexer's dedicated history reader key exists. The raw
+ * token is returned only when this call creates it, or when the deploy caller
+ * supplies and proves the token it already owns.
+ */
+export function ensureHistoryReadServiceApiKey(
+  input: {
+    knownToken?: string;
+  } = {},
+): HistoryReadServiceApiKeyProvision {
+  const now = Date.now();
+  const existing = listApiKeys().find(
+    (record) =>
+      record.name === HISTORY_READ_SERVICE_KEY_NAME &&
+      record.revokedAt === null &&
+      (record.expiresAt === null || record.expiresAt > now) &&
+      record.scopes.includes("history.read"),
+  );
+  if (existing) {
+    const knownToken = input.knownToken?.trim(); // secret-scan-ok: caller-supplied reference only
+    const proven = knownToken ? resolveApiKeyByToken(knownToken) : null;
+    return {
+      created: false,
+      record: existing,
+      ...(proven?.id === existing.id ? { token: knownToken } : {}),
+    };
+  }
+  const created = createApiKey({
+    name: HISTORY_READ_SERVICE_KEY_NAME,
+    scopes: ["history.read"],
+  });
+  return { created: true, ...created };
 }
 
 /** All keys, including revoked ones, newest first. Never exposes key_hash. */

@@ -2,8 +2,12 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
+import { SessionStore } from "../config/sessions.js";
 import { appendAssistantMessageToSessionTranscript } from "../config/sessions/transcript.js";
+import { getEasyDb } from "../easy-db/database.js";
 import { emitSessionTranscriptUpdate } from "../sessions/transcript-events.js";
+import { createApiKey } from "./api-keys-store.js";
+import { readHistoryPage } from "./chat-history-index.js";
 import { testState } from "./test-helpers.mocks.js";
 import {
   createGatewaySuiteHarness,
@@ -56,6 +60,11 @@ async function seedSession(params?: { text?: string }) {
   return { storePath, sessionFile };
 }
 
+function apiKeyHeader(scope: "completions" | "history.read") {
+  const { token } = createApiKey({ name: `${scope}-${Date.now()}`, scopes: [scope] });
+  return { Authorization: `Bearer ${token}` };
+}
+
 async function readSseEvent(
   reader: ReadableStreamDefaultReader<Uint8Array>,
   state: { buffer: string },
@@ -106,10 +115,18 @@ describe("session history HTTP endpoints", () => {
       const body = (await res.json()) as {
         sessionKey?: string;
         messages?: Array<{ content?: Array<{ text?: string }> }>;
+        rev?: string;
+        lineage?: string | null;
+        totalCount?: number;
+        latestSeq?: number;
       };
       expect(body.sessionKey).toBe("agent:main:main");
       expect(body.messages).toHaveLength(1);
       expect(body.messages?.[0]?.content?.[0]?.text).toBe("hello from history");
+      expect(body.rev).toEqual(expect.any(String));
+      expect(body.lineage).toEqual(expect.any(String));
+      expect(body.totalCount).toBe(1);
+      expect(body.latestSeq).toBe(1);
       expect(
         (
           body.messages?.[0] as {
@@ -119,6 +136,64 @@ describe("session history HTTP endpoints", () => {
       ).toMatchObject({
         seq: 1,
       });
+    } finally {
+      await harness.close();
+    }
+  });
+
+  test("accepts a history.read service key on history while preserving operator-token access", async () => {
+    await seedSession({ text: "scoped history" });
+    const headers = apiKeyHeader("history.read");
+    const harness = await createGatewaySuiteHarness();
+    try {
+      const scoped = await fetch(
+        `http://127.0.0.1:${harness.port}/sessions/${encodeURIComponent("agent:main:main")}/history`,
+        { headers },
+      );
+      expect(scoped.status).toBe(200);
+      await expect(scoped.json()).resolves.toMatchObject({ totalCount: 1, latestSeq: 1 });
+
+      const operator = await fetch(
+        `http://127.0.0.1:${harness.port}/sessions/${encodeURIComponent("agent:main:main")}/history`,
+        { headers: AUTH_HEADER },
+      );
+      expect(operator.status).toBe(200);
+    } finally {
+      await harness.close();
+    }
+  });
+
+  test("refuses a completions-only key on every history reader surface", async () => {
+    await seedSession({ text: "private history" });
+    const headers = apiKeyHeader("completions");
+    const harness = await createGatewaySuiteHarness();
+    try {
+      for (const pathname of [
+        `/sessions/${encodeURIComponent("agent:main:main")}/history`,
+        "/sessions/catalog",
+        `/sessions/${encodeURIComponent("agent:main:main")}/reports`,
+      ]) {
+        const response = await fetch(`http://127.0.0.1:${harness.port}${pathname}`, { headers });
+        expect(response.status).toBe(401);
+      }
+    } finally {
+      await harness.close();
+    }
+  });
+
+  test("keeps the new catalog and reports endpoints scoped-key only", async () => {
+    await seedSession({ text: "private history" });
+    const harness = await createGatewaySuiteHarness();
+    try {
+      for (const pathname of [
+        "/sessions/catalog",
+        `/sessions/${encodeURIComponent("agent:main:main")}/reports`,
+      ]) {
+        const response = await fetch(`http://127.0.0.1:${harness.port}${pathname}`, {
+          headers: AUTH_HEADER,
+        });
+        expect(response.status).toBe(401);
+      }
     } finally {
       await harness.close();
     }
@@ -213,6 +288,148 @@ describe("session history HTTP endpoints", () => {
     }
   });
 
+  test("supports bounded forward reads with after and full reader metadata", async () => {
+    const { storePath } = await seedSession({ text: "first message" });
+    for (const text of ["second message", "third message"]) {
+      expect(
+        await appendAssistantMessageToSessionTranscript({
+          sessionKey: "agent:main:main",
+          text,
+          storePath,
+        }),
+      ).toMatchObject({ ok: true });
+    }
+
+    const harness = await createGatewaySuiteHarness();
+    try {
+      const response = await fetch(
+        `http://127.0.0.1:${harness.port}/sessions/${encodeURIComponent("agent:main:main")}/history?after=1&limit=1`,
+        { headers: apiKeyHeader("history.read") },
+      );
+      expect(response.status).toBe(200);
+      const body = (await response.json()) as {
+        items: Array<{ content?: Array<{ text?: string }>; __openclaw?: { seq?: number } }>;
+        hasMore: boolean;
+        nextCursor?: string;
+        totalCount: number;
+        latestSeq: number;
+      };
+      expect(body.items.map((item) => item.content?.[0]?.text)).toEqual(["second message"]);
+      expect(body.items[0]?.__openclaw?.seq).toBe(2);
+      expect(body.hasMore).toBe(true);
+      expect(body.nextCursor).toBeUndefined();
+      expect(body.totalCount).toBe(3);
+      expect(body.latestSeq).toBe(3);
+
+      const ambiguous = await fetch(
+        `http://127.0.0.1:${harness.port}/sessions/${encodeURIComponent("agent:main:main")}/history?after=1&cursor=2`,
+        { headers: apiKeyHeader("history.read") },
+      );
+      expect(ambiguous.status).toBe(400);
+    } finally {
+      await harness.close();
+    }
+  });
+
+  test("serves a bounded catalog page with authority title and typed Trash projection", async () => {
+    const { storePath, sessionFile } = await seedSession({ text: "catalogued" });
+    expect(sessionFile).toBeTruthy();
+    const indexed = readHistoryPage("sess-main", sessionFile!, { limit: 1 });
+    await SessionStore.upsert(storePath, "other", {
+      sessionId: "sess-other",
+      updatedAt: 1,
+    });
+    await SessionStore.setTitle(storePath, "other", "Other title", "user");
+
+    const harness = await createGatewaySuiteHarness();
+    try {
+      const first = await fetch(`http://127.0.0.1:${harness.port}/sessions/catalog?limit=1`, {
+        headers: apiKeyHeader("history.read"),
+      });
+      expect(first.status).toBe(200);
+      const firstBody = (await first.json()) as {
+        sessions: Array<Record<string, unknown>>;
+        nextCursor?: string;
+      };
+      expect(firstBody.sessions).toHaveLength(1);
+      expect(firstBody.sessions[0]).toMatchObject({
+        sessionKey: "agent:main:main",
+        sessionId: "sess-main",
+        title: null,
+        excluded: false,
+        rev: indexed.rev,
+        lineage: indexed.lineage,
+      });
+      expect(firstBody.nextCursor).toEqual(expect.any(String));
+
+      const second = await fetch(
+        `http://127.0.0.1:${harness.port}/sessions/catalog?limit=1&cursor=${encodeURIComponent(firstBody.nextCursor ?? "")}`,
+        { headers: apiKeyHeader("history.read") },
+      );
+      expect(second.status).toBe(200);
+      await expect(second.json()).resolves.toMatchObject({
+        sessions: [
+          {
+            sessionKey: "agent:main:other",
+            sessionId: "sess-other",
+            title: "Other title",
+            excluded: false,
+          },
+        ],
+      });
+    } finally {
+      await harness.close();
+    }
+  });
+
+  test("serves derived compaction reports without scanning the transcript", async () => {
+    await seedSession({ text: "report source" });
+    getEasyDb()
+      .prepare(
+        `INSERT INTO compaction_reports
+          (sessionKey, operationId, reportEntryId, compactionEntryId, firstEntryId,
+           lastEntryId, firstTurnNo, lastTurnNo, fromTs, toTs, report, createdAt)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        "agent:main:main",
+        "operation-1",
+        "report-entry-1",
+        "compaction-entry-1",
+        "entry-1",
+        "entry-4",
+        1,
+        2,
+        1000,
+        4000,
+        "The compacted report",
+        "2026-08-02T10:00:00.000Z",
+      );
+
+    const harness = await createGatewaySuiteHarness();
+    try {
+      const response = await fetch(
+        `http://127.0.0.1:${harness.port}/sessions/${encodeURIComponent("agent:main:main")}/reports`,
+        { headers: apiKeyHeader("history.read") },
+      );
+      expect(response.status).toBe(200);
+      await expect(response.json()).resolves.toMatchObject({
+        sessionKey: "agent:main:main",
+        eventuallyConsistent: true,
+        reports: [
+          {
+            operationId: "operation-1",
+            compactionEntryId: "compaction-entry-1",
+            coveredRange: { firstTurnNo: 1, lastTurnNo: 2 },
+            report: "The compacted report",
+          },
+        ],
+      });
+    } finally {
+      await harness.close();
+    }
+  });
+
   test("caps an omitted limit at the 1000-message compatibility window", async () => {
     const { storePath } = await seedSession();
     const seeded = await appendAssistantMessageToSessionTranscript({
@@ -257,6 +474,10 @@ describe("session history HTTP endpoints", () => {
         messages?: Array<{ __openclaw?: { seq?: number } }>;
         nextCursor?: string;
         hasMore?: boolean;
+        rev?: string;
+        lineage?: string | null;
+        totalCount?: number;
+        latestSeq?: number;
       };
       expect(body.items).toHaveLength(1000);
       expect(body.messages).toHaveLength(1000);
@@ -264,6 +485,28 @@ describe("session history HTTP endpoints", () => {
       expect(body.messages?.at(-1)?.__openclaw?.seq).toBe(1001);
       expect(body.hasMore).toBe(true);
       expect(body.nextCursor).toBe("2");
+      expect(body.totalCount).toBe(1001);
+      expect(body.latestSeq).toBe(1001);
+
+      const finalPage = await fetch(
+        `http://127.0.0.1:${harness.port}/sessions/${encodeURIComponent("agent:main:main")}/history?cursor=${body.nextCursor}`,
+        { headers: apiKeyHeader("history.read") },
+      );
+      expect(finalPage.status).toBe(200);
+      const finalBody = (await finalPage.json()) as {
+        items: Array<{ __openclaw?: { seq?: number } }>;
+        hasMore: boolean;
+        rev: string;
+        lineage: string | null;
+        totalCount: number;
+        latestSeq: number;
+      };
+      expect(finalBody.items.map((item) => item.__openclaw?.seq)).toEqual([1]);
+      expect(finalBody.hasMore).toBe(false);
+      expect(finalBody.rev).toBe(body.rev);
+      expect(finalBody.lineage).toBe(body.lineage);
+      expect(finalBody.totalCount).toBe(1001);
+      expect(finalBody.latestSeq).toBe(1001);
     } finally {
       await harness.close();
     }

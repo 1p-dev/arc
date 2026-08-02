@@ -20,6 +20,24 @@ import {
 const SessionsHistoryToolSchema = Type.Object({
   sessionKey: Type.String(),
   limit: Type.Optional(Type.Number({ minimum: 1 })),
+  aroundEntry: Type.Optional(
+    Type.Object(
+      {
+        entryId: Type.String({ minLength: 1 }),
+        ts: Type.Optional(Type.Integer({ minimum: 0 })),
+      },
+      { additionalProperties: false },
+    ),
+  ),
+  turnRange: Type.Optional(
+    Type.Object(
+      {
+        from: Type.Integer({ minimum: 1 }),
+        to: Type.Integer({ minimum: 1 }),
+      },
+      { additionalProperties: false },
+    ),
+  ),
   includeTools: Type.Optional(Type.Boolean()),
   includeReasoning: Type.Optional(
     Type.Boolean({
@@ -41,6 +59,14 @@ const SESSIONS_HISTORY_TEXT_MAX_CHARS = 100000;
 // caller sets includeTurnInfo.
 const TURN_INFO_FIELDS = ["api", "provider", "model", "responseId", "stopReason", "errorMessage"];
 type GatewayCaller = typeof callGateway;
+
+type HistoryResolution =
+  | {
+      state: "summarised";
+      compaction: { operationId: string; compactionEntryId: string };
+    }
+  | { state: "gone"; reason?: string }
+  | { state: "unindexed"; reason?: string };
 
 type HistorySanitizeOptions = {
   includeReasoning: boolean;
@@ -160,6 +186,14 @@ function sanitizeHistoryMessage(
         delete entry[field];
       }
     }
+  } else {
+    const meta =
+      entry.__openclaw && typeof entry.__openclaw === "object" && !Array.isArray(entry.__openclaw)
+        ? (entry.__openclaw as Record<string, unknown>)
+        : undefined;
+    if (Number.isSafeInteger(meta?.turnNo) && (meta?.turnNo as number) > 0) {
+      entry.turnLabel = `Turn ${String(meta!.turnNo)}`;
+    }
   }
 
   if (typeof entry.content === "string") {
@@ -215,6 +249,43 @@ function enforceSessionsHistoryHardCap(params: {
   return { items: placeholder, bytes: jsonUtf8Bytes(placeholder), hardCapped: true };
 }
 
+function readAroundEntryParam(value: unknown): { entryId: string; ts?: number } | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const record = value as Record<string, unknown>;
+  const entryId = typeof record.entryId === "string" ? record.entryId.trim() : "";
+  const ts = record.ts;
+  if (!entryId || (ts !== undefined && (!Number.isSafeInteger(ts) || (ts as number) < 0))) {
+    return null;
+  }
+  return { entryId, ...(ts === undefined ? {} : { ts: ts as number }) };
+}
+
+function readTurnRangeParam(value: unknown): { from: number; to: number } | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const record = value as Record<string, unknown>;
+  if (
+    !Number.isSafeInteger(record.from) ||
+    !Number.isSafeInteger(record.to) ||
+    (record.from as number) < 1 ||
+    (record.to as number) < (record.from as number)
+  ) {
+    return null;
+  }
+  return { from: record.from as number, to: record.to as number };
+}
+
+function historyResolutionText(resolution: HistoryResolution): string {
+  if (resolution.state === "summarised") {
+    return `The requested history was summarised. Fetch report ${resolution.compaction.operationId} and navigate from ${resolution.compaction.compactionEntryId}.`;
+  }
+  if (resolution.state === "unindexed") {
+    return "The requested history is not indexed yet. Retry after the session index catches up.";
+  }
+  return resolution.reason === "truncated"
+    ? "The requested history was truncated and has no covering report."
+    : "The requested history entry is gone.";
+}
+
 export function createSessionsHistoryTool(opts?: {
   agentSessionKey?: string;
   sandboxed?: boolean;
@@ -225,7 +296,7 @@ export function createSessionsHistoryTool(opts?: {
     label: "Session History",
     name: "sessions_history",
     description:
-      "Fetch message history for a session. Tool calls/results, assistant reasoning, and per-turn agent metadata (model, token usage, stop reason) are omitted by default; set includeTools / includeReasoning / includeTurnInfo to return them.",
+      "Fetch a session tail, a window around one entry, or a numbered turn range. Tool calls/results, assistant reasoning, and per-turn agent metadata (model, token usage, stop reason) are omitted by default; set includeTools / includeReasoning / includeTurnInfo to return them.",
     parameters: SessionsHistoryToolSchema,
     execute: async (_toolCallId, args) => {
       const params = args as Record<string, unknown>;
@@ -288,19 +359,65 @@ export function createSessionsHistoryTool(opts?: {
         });
       }
 
+      const hasAroundEntry = params.aroundEntry !== undefined;
+      const hasTurnRange = params.turnRange !== undefined;
+      if (hasAroundEntry && hasTurnRange) {
+        return jsonResult({
+          status: "error",
+          error: "aroundEntry and turnRange are mutually exclusive",
+        });
+      }
+      const aroundEntry = hasAroundEntry ? readAroundEntryParam(params.aroundEntry) : undefined;
+      const turnRange = hasTurnRange ? readTurnRangeParam(params.turnRange) : undefined;
+      if (hasAroundEntry && !aroundEntry) {
+        return jsonResult({ status: "error", error: "aroundEntry is invalid" });
+      }
+      if (hasTurnRange && !turnRange) {
+        return jsonResult({ status: "error", error: "turnRange is invalid" });
+      }
+      const locatorMode = Boolean(aroundEntry || turnRange);
       const limit =
         typeof params.limit === "number" && Number.isFinite(params.limit)
-          ? Math.max(1, Math.floor(params.limit))
+          ? Math.min(locatorMode ? 500 : 1000, Math.max(1, Math.floor(params.limit)))
           : undefined;
       const includeTools = Boolean(params.includeTools);
       const sanitizeOptions: HistorySanitizeOptions = {
         includeReasoning: Boolean(params.includeReasoning),
         includeTurnInfo: Boolean(params.includeTurnInfo),
       };
-      const result = await gatewayCall<{ messages: Array<unknown>; found?: boolean }>({
-        method: "chat.history",
-        params: { sessionKey: resolvedKey, limit },
+      const result = await gatewayCall<{
+        messages: Array<unknown>;
+        found?: boolean;
+        resolution?: HistoryResolution;
+      }>({
+        method: locatorMode ? "chat.history.page" : "chat.history",
+        params: locatorMode
+          ? {
+              sessionKey: resolvedKey,
+              ...(limit === undefined ? {} : { limit }),
+              ...(aroundEntry
+                ? {
+                    aroundEntryId: aroundEntry.entryId,
+                    ...(aroundEntry.ts === undefined ? {} : { aroundTs: aroundEntry.ts }),
+                  }
+                : {}),
+              ...(turnRange ? { turnRange } : {}),
+            }
+          : { sessionKey: resolvedKey, limit },
       });
+      if (result?.resolution) {
+        return jsonResult({
+          sessionKey: displayKey,
+          resolution: result.resolution,
+          message: historyResolutionText(result.resolution),
+          messages: [],
+          truncated: false,
+          droppedMessages: false,
+          contentTruncated: false,
+          contentRedacted: false,
+          bytes: 2,
+        });
+      }
       // Only exact false counts: the flag distinguishes a missing session from
       // an existing one with an empty transcript (both return messages: []).
       // The requester's own main (and global) are always addressable even

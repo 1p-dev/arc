@@ -20,6 +20,7 @@ import { apiKeysHandlers } from "./server-methods/api-keys.js";
 import { browserHandlers } from "./server-methods/browser.js";
 import { channelsHandlers } from "./server-methods/channels.js";
 import { chatHistoryPageHandlers } from "./server-methods/chat-history-page.js";
+import { chatReportsHandlers } from "./server-methods/chat-reports.js";
 import { chatHandlers } from "./server-methods/chat.js";
 import { configHandlers } from "./server-methods/config.js";
 import { connectHandlers } from "./server-methods/connect.js";
@@ -42,9 +43,9 @@ import { pushHandlers } from "./server-methods/push.js";
 import { rejectReservedEngramGatewayMutation } from "./server-methods/reserved-engram-session.js";
 import { routingHandlers } from "./server-methods/routing.js";
 import { sendHandlers } from "./server-methods/send.js";
-import { sidebarHandlers } from "./server-methods/sidebar.js";
 import { sessionMessagesOpenHandlers } from "./server-methods/session-messages-open.js";
 import { sessionsHandlers } from "./server-methods/sessions.js";
+import { sidebarHandlers } from "./server-methods/sidebar.js";
 import { skillsHandlers } from "./server-methods/skills.js";
 import { systemResourcesHandlers } from "./server-methods/system-resources.js";
 import { systemHandlers } from "./server-methods/system.js";
@@ -61,7 +62,11 @@ import { webhookHandlers } from "./server-methods/webhooks.js";
 import { wizardHandlers } from "./server-methods/wizard.js";
 
 const CONTROL_PLANE_WRITE_METHODS = new Set(["config.apply", "config.patch", "update.run"]);
-const UNSHADOWABLE_CORE_METHODS = new Set(["chat.history.page", "sessions.messages.open"]);
+const UNSHADOWABLE_CORE_METHODS = new Set([
+  "chat.history.page",
+  "chat.reports.list",
+  "sessions.messages.open",
+]);
 function authorizeGatewayMethod(method: string, client: GatewayRequestOptions["client"]) {
   const localRuntimeCapability = client?.internal?.localRuntimeCapability;
   if (localRuntimeCapability) {
@@ -109,6 +114,7 @@ export const coreGatewayHandlers: GatewayRequestHandlers = {
   ...channelsHandlers,
   ...chatHandlers,
   ...chatHistoryPageHandlers,
+  ...chatReportsHandlers,
   ...cronHandlers,
   ...webhookHandlers,
   ...deviceHandlers,

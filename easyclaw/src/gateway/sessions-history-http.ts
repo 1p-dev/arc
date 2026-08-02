@@ -1,13 +1,17 @@
 import fs from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import path from "node:path";
+import { listAgentIds } from "../agents/agent-scope.js";
 import { loadConfig } from "../config/config.js";
-import { SessionStore } from "../config/sessions.js";
+import { resolveStorePath, SessionStore } from "../config/sessions.js";
+import { toAgentStoreSessionKey } from "../routing/session-key.js";
 import { onSessionTranscriptUpdate } from "../sessions/transcript-events.js";
+import { isChatGenerationTrashed } from "../trash/store.js";
 import type { AuthRateLimiter } from "./auth-rate-limit.js";
 import { authorizeHttpGatewayConnect, type ResolvedGatewayAuth } from "./auth.js";
-import { readHistoryPage } from "./chat-history-index.js";
+import { getIndexHeadersBySessionIds, readHistoryPage } from "./chat-history-index.js";
 import { stripEnvelopeFromMessage } from "./chat-sanitize.js";
+import { listSessionCompactionReports } from "./compaction-reports-store.js";
 import {
   sendGatewayAuthFailure,
   sendInvalidRequest,
@@ -23,17 +27,70 @@ import {
 } from "./session-utils.js";
 
 const MAX_SESSION_HISTORY_LIMIT = 1000;
+const DEFAULT_SESSION_CATALOG_LIMIT = 100;
+const MAX_SESSION_CATALOG_LIMIT = 200;
+const MAX_SESSION_CATALOG_SCAN_MULTIPLIER = 4;
+const MAX_SESSION_CATALOG_AGENT_SCANS = 64;
 
-function resolveSessionHistoryPath(req: IncomingMessage): string | null {
-  const url = new URL(req.url ?? "/", `http://${req.headers.host ?? "localhost"}`);
-  const match = url.pathname.match(/^\/sessions\/([^/]+)\/history$/);
-  if (!match) {
-    return null;
-  }
+type SessionReaderRoute =
+  | { kind: "catalog" }
+  | { kind: "history"; sessionKey: string }
+  | { kind: "reports"; sessionKey: string };
+
+type SessionCatalogCursor = {
+  version: 1;
+  agentId: string;
+  offset: number;
+};
+
+function decodePathSegment(value: string): string {
   try {
-    return decodeURIComponent(match[1] ?? "").trim() || null;
+    return decodeURIComponent(value).trim();
   } catch {
     return "";
+  }
+}
+
+function resolveSessionReaderRoute(req: IncomingMessage): SessionReaderRoute | null {
+  const url = new URL(req.url ?? "/", `http://${req.headers.host ?? "localhost"}`);
+  if (url.pathname === "/sessions/catalog") {
+    return { kind: "catalog" };
+  }
+  const match = url.pathname.match(/^\/sessions\/([^/]+)\/(history|reports)$/);
+  if (!match) return null;
+  return {
+    kind: match[2] === "reports" ? "reports" : "history",
+    sessionKey: decodePathSegment(match[1] ?? ""),
+  };
+}
+
+function canonicalSessionKey(agentId: string, storeKey: string, mainKey?: string): string {
+  const normalized = storeKey.trim().toLowerCase();
+  if (normalized === "global" || normalized === "unknown") return normalized;
+  return toAgentStoreSessionKey({ agentId, requestKey: normalized, mainKey });
+}
+
+function encodeSessionCatalogCursor(cursor: SessionCatalogCursor): string {
+  return Buffer.from(JSON.stringify(cursor), "utf8").toString("base64url");
+}
+
+function decodeSessionCatalogCursor(value: string | undefined): SessionCatalogCursor | null {
+  if (value === undefined) return { version: 1, agentId: "", offset: 0 };
+  try {
+    const parsed = JSON.parse(
+      Buffer.from(value, "base64url").toString("utf8"),
+    ) as Partial<SessionCatalogCursor>;
+    if (
+      parsed.version !== 1 ||
+      typeof parsed.agentId !== "string" ||
+      !Number.isSafeInteger(parsed.offset) ||
+      (parsed.offset ?? -1) < 0
+    ) {
+      return null;
+    }
+    return { version: 1, agentId: parsed.agentId, offset: parsed.offset! };
+  } catch {
+    return null;
   }
 }
 
@@ -46,7 +103,10 @@ function getRequestUrl(req: IncomingMessage): URL {
   return new URL(req.url ?? "/", `http://${req.headers.host ?? "localhost"}`);
 }
 
-function resolveLimit(req: IncomingMessage): number | undefined {
+function resolveLimit(
+  req: IncomingMessage,
+  maximum = MAX_SESSION_HISTORY_LIMIT,
+): number | undefined {
   const raw = getRequestUrl(req).searchParams.get("limit");
   if (raw == null || raw.trim() === "") {
     return undefined;
@@ -55,7 +115,7 @@ function resolveLimit(req: IncomingMessage): number | undefined {
   if (!Number.isFinite(value) || value < 1) {
     return 1;
   }
-  return Math.min(MAX_SESSION_HISTORY_LIMIT, Math.max(1, value));
+  return Math.min(maximum, Math.max(1, value));
 }
 
 function resolveCursor(req: IncomingMessage): string | undefined {
@@ -69,6 +129,10 @@ type PaginatedSessionHistory = {
   messages: unknown[];
   nextCursor?: string;
   hasMore: boolean;
+  rev: string;
+  lineage: string | null;
+  totalCount: number;
+  latestSeq: number;
 };
 
 function resolveCursorSeq(cursor: string | undefined): number | undefined {
@@ -85,20 +149,36 @@ function paginateSessionMessages(
   transcriptPath: string | undefined,
   limit: number,
   cursor: string | undefined,
+  after: number | undefined,
 ): PaginatedSessionHistory {
   if (!transcriptPath) {
-    return { items: [], messages: [], hasMore: false };
+    return {
+      items: [],
+      messages: [],
+      hasMore: false,
+      rev: "missing",
+      lineage: null,
+      totalCount: 0,
+      latestSeq: 0,
+    };
   }
   const before = resolveCursorSeq(cursor);
   const page = readHistoryPage(sessionId, transcriptPath, {
     limit,
     ...(before === undefined ? {} : { before }),
+    ...(after === undefined ? {} : { after }),
   });
   return {
     items: page.messages,
     messages: page.messages,
     hasMore: page.hasMore,
-    ...(page.hasMore && page.oldestSeq !== null ? { nextCursor: String(page.oldestSeq) } : {}),
+    rev: page.rev,
+    lineage: page.lineage,
+    totalCount: page.totalCount,
+    latestSeq: page.latestSeq,
+    ...(after === undefined && page.hasMore && page.oldestSeq !== null
+      ? { nextCursor: String(page.oldestSeq) }
+      : {}),
   };
 }
 
@@ -113,6 +193,184 @@ function canonicalizePath(value: string | undefined): string | undefined {
   } catch {
     return resolved;
   }
+}
+
+function resolveAfter(req: IncomingMessage): number | undefined | null {
+  const raw = getRequestUrl(req).searchParams.get("after");
+  if (raw == null || raw.trim() === "") return undefined;
+  const value = Number(raw);
+  return Number.isSafeInteger(value) && value >= 0 ? value : null;
+}
+
+function statDerivedHistoryRev(params: {
+  sessionId: string;
+  storePath: string;
+  sessionFile?: string;
+  agentId: string;
+}): string {
+  const transcriptPath = resolveSessionTranscriptCandidates(
+    params.sessionId,
+    params.storePath,
+    params.sessionFile,
+    params.agentId,
+  ).find((candidate) => fs.existsSync(candidate));
+  if (!transcriptPath) return `missing:${params.sessionId}`;
+  try {
+    const stat = fs.statSync(transcriptPath, { bigint: true });
+    if (stat.size > BigInt(Number.MAX_SAFE_INTEGER)) return `oversized:${params.sessionId}`;
+    return [
+      Number(stat.size),
+      stat.mtimeNs.toString(),
+      stat.ctimeNs.toString(),
+      stat.birthtimeNs.toString(),
+      stat.dev.toString(),
+      stat.ino.toString(),
+      "",
+    ].join(":");
+  } catch {
+    return `missing:${params.sessionId}`;
+  }
+}
+
+function isCurrentGenerationTrashed(sessionKey: string, sessionId: string): boolean {
+  try {
+    return isChatGenerationTrashed(sessionKey, sessionId);
+  } catch {
+    return false;
+  }
+}
+
+function readSessionCatalog(
+  req: IncomingMessage,
+):
+  | { ok: true; payload: { sessions: unknown[]; nextCursor?: string } }
+  | { ok: false; message: string } {
+  const cfg = loadConfig();
+  const agentIds = listAgentIds(cfg);
+  const requestedCursor = resolveCursor(req);
+  const cursor = decodeSessionCatalogCursor(requestedCursor);
+  if (!cursor) return { ok: false, message: "invalid catalog cursor" };
+  let agentIndex = cursor.agentId ? agentIds.indexOf(cursor.agentId) : 0;
+  if (agentIndex < 0) return { ok: false, message: "catalog cursor no longer matches an agent" };
+  let offset = cursor.offset;
+  const limit = resolveLimit(req, MAX_SESSION_CATALOG_LIMIT) ?? DEFAULT_SESSION_CATALOG_LIMIT;
+  const maxRowsScanned = limit * MAX_SESSION_CATALOG_SCAN_MULTIPLIER;
+  const candidates: Array<{
+    sessionKey: string;
+    sessionId: string;
+    updatedAt: number;
+    title: string | null;
+    excluded: boolean;
+    storePath: string;
+    agentId: string;
+    sessionFile?: string;
+  }> = [];
+  let rowsScanned = 0;
+  let agentsScanned = 0;
+
+  while (
+    candidates.length < limit &&
+    agentIndex < agentIds.length &&
+    rowsScanned < maxRowsScanned &&
+    agentsScanned < MAX_SESSION_CATALOG_AGENT_SCANS
+  ) {
+    const agentId = agentIds[agentIndex]!;
+    const storePath = resolveStorePath(cfg.session?.store, { agentId });
+    const batchLimit = Math.min(limit - candidates.length + 1, maxRowsScanned - rowsScanned);
+    const rows = SessionStore.list(storePath, { limit: batchLimit, offset });
+    agentsScanned += 1;
+    if (rows.length === 0) {
+      agentIndex += 1;
+      offset = 0;
+      continue;
+    }
+    for (const row of rows) {
+      offset += 1;
+      rowsScanned += 1;
+      const sessionId = row.entry.sessionId?.trim();
+      if (!sessionId) continue;
+      const sessionKey = canonicalSessionKey(agentId, row.sessionKey, cfg.session?.mainKey);
+      candidates.push({
+        sessionKey,
+        sessionId,
+        updatedAt: row.entry.updatedAt ?? 0,
+        title:
+          typeof row.entry.title === "string" && row.entry.title.trim()
+            ? row.entry.title.trim()
+            : null,
+        excluded: isCurrentGenerationTrashed(sessionKey, sessionId),
+        storePath,
+        agentId,
+        ...(row.entry.sessionFile ? { sessionFile: row.entry.sessionFile } : {}),
+      });
+      if (candidates.length >= limit) break;
+    }
+    if (rows.length < batchLimit) {
+      agentIndex += 1;
+      offset = 0;
+    }
+  }
+
+  const nextCursor =
+    agentIndex < agentIds.length
+      ? encodeSessionCatalogCursor({ version: 1, agentId: agentIds[agentIndex]!, offset })
+      : undefined;
+  const storedHeaders = new Map(
+    getIndexHeadersBySessionIds(candidates.map((candidate) => candidate.sessionId)).map(
+      (header) => [header.sessionId, header],
+    ),
+  );
+  const sessions = candidates.map((candidate) => {
+    const header = storedHeaders.get(candidate.sessionId);
+    return {
+      sessionKey: candidate.sessionKey,
+      sessionId: candidate.sessionId,
+      updatedAt: candidate.updatedAt,
+      rev:
+        header?.rev ??
+        statDerivedHistoryRev({
+          sessionId: candidate.sessionId,
+          storePath: candidate.storePath,
+          agentId: candidate.agentId,
+          ...(candidate.sessionFile ? { sessionFile: candidate.sessionFile } : {}),
+        }),
+      lineage: header?.lineage ?? null,
+      title: candidate.title,
+      excluded: candidate.excluded,
+    };
+  });
+  return {
+    ok: true,
+    payload: { sessions, ...(nextCursor ? { nextCursor } : {}) },
+  };
+}
+
+async function authorizeSessionReaderRequest(params: {
+  req: IncomingMessage;
+  res: ServerResponse;
+  opts: {
+    auth: ResolvedGatewayAuth;
+    trustedProxies?: string[];
+    allowRealIpFallback?: boolean;
+    rateLimiter?: AuthRateLimiter;
+  };
+  allowGatewayAuth: boolean;
+}): Promise<boolean> {
+  const cfg = loadConfig();
+  const token = getBearerToken(params.req); // secret-scan-ok: request reference only
+  const authResult = await authorizeHttpGatewayConnect({
+    auth: params.opts.auth,
+    connectAuth: token ? { token, password: token } : null,
+    req: params.req,
+    trustedProxies: params.opts.trustedProxies ?? cfg.gateway?.trustedProxies,
+    allowRealIpFallback: params.opts.allowRealIpFallback ?? cfg.gateway?.allowRealIpFallback,
+    rateLimiter: params.opts.rateLimiter,
+    requiredApiKeyScope: "history.read",
+    allowGatewayAuth: params.allowGatewayAuth,
+  });
+  if (authResult.ok) return true;
+  sendGatewayAuthFailure(params.res, authResult);
+  return false;
 }
 
 function sseWrite(res: ServerResponse, event: string, payload: unknown): void {
@@ -130,11 +388,11 @@ export async function handleSessionHistoryHttpRequest(
     rateLimiter?: AuthRateLimiter;
   },
 ): Promise<boolean> {
-  const sessionKey = resolveSessionHistoryPath(req);
-  if (sessionKey === null) {
+  const route = resolveSessionReaderRoute(req);
+  if (route === null) {
     return false;
   }
-  if (!sessionKey) {
+  if ("sessionKey" in route && !route.sessionKey) {
     sendInvalidRequest(res, "invalid session key");
     return true;
   }
@@ -143,20 +401,28 @@ export async function handleSessionHistoryHttpRequest(
     return true;
   }
 
-  const cfg = loadConfig();
-  const token = getBearerToken(req);
-  const authResult = await authorizeHttpGatewayConnect({
-    auth: opts.auth,
-    connectAuth: token ? { token, password: token } : null,
+  const authorized = await authorizeSessionReaderRequest({
     req,
-    trustedProxies: opts.trustedProxies ?? cfg.gateway?.trustedProxies,
-    allowRealIpFallback: opts.allowRealIpFallback ?? cfg.gateway?.allowRealIpFallback,
-    rateLimiter: opts.rateLimiter,
+    res,
+    opts,
+    allowGatewayAuth: route.kind === "history",
   });
-  if (!authResult.ok) {
-    sendGatewayAuthFailure(res, authResult);
+  if (!authorized) {
     return true;
   }
+
+  if (route.kind === "catalog") {
+    const catalog = readSessionCatalog(req);
+    if (!catalog.ok) {
+      sendInvalidRequest(res, catalog.message);
+    } else {
+      sendJson(res, 200, catalog.payload);
+    }
+    return true;
+  }
+
+  const cfg = loadConfig();
+  const sessionKey = route.sessionKey;
 
   const target = resolveGatewaySessionStoreTarget({ cfg, key: sessionKey });
   const entry = target.storeKeys
@@ -172,9 +438,26 @@ export async function handleSessionHistoryHttpRequest(
     });
     return true;
   }
+  if (route.kind === "reports") {
+    sendJson(res, 200, {
+      sessionKey: target.canonicalKey,
+      reports: listSessionCompactionReports(target.canonicalKey),
+      eventuallyConsistent: true,
+    });
+    return true;
+  }
   const requestedLimit = resolveLimit(req);
   const limit = requestedLimit ?? MAX_SESSION_HISTORY_LIMIT;
   const cursor = resolveCursor(req);
+  const after = resolveAfter(req);
+  if (after === null) {
+    sendInvalidRequest(res, "after must be a non-negative integer");
+    return true;
+  }
+  if (after !== undefined && cursor !== undefined) {
+    sendInvalidRequest(res, "after and cursor are mutually exclusive");
+    return true;
+  }
   const resolveTranscriptPath = () =>
     resolveSessionTranscriptCandidates(
       entry.sessionId,
@@ -183,7 +466,7 @@ export async function handleSessionHistoryHttpRequest(
       target.agentId,
     ).find((candidate) => fs.existsSync(candidate));
   const readCurrentHistory = () =>
-    paginateSessionMessages(entry.sessionId, resolveTranscriptPath(), limit, cursor);
+    paginateSessionMessages(entry.sessionId, resolveTranscriptPath(), limit, cursor, after);
   const history = readCurrentHistory();
 
   const transcriptCandidates = new Set(

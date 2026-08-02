@@ -6,7 +6,9 @@ import { closeEasyDb, getEasyDb, setEasyDbPathForTests } from "../easy-db/databa
 import { migrateEasyDb } from "../easy-db/schema.js";
 import {
   API_KEY_TOKEN_PREFIX,
+  HISTORY_READ_SERVICE_KEY_NAME,
   createApiKey,
+  ensureHistoryReadServiceApiKey,
   generateApiKey,
   hashApiKey,
   listApiKeys,
@@ -34,14 +36,14 @@ function storedRecord(id: string) {
 }
 
 describe("api_keys migration", () => {
-  it("creates the api_keys table idempotently and stamps schema version 18", () => {
+  it("creates the api_keys table idempotently and keeps the current schema version", () => {
     const db = getEasyDb();
     migrateEasyDb(db); // Second run must be a no-op.
     expect(
       db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'api_keys'").get(),
     ).toEqual({ name: "api_keys" });
     expect(db.prepare("SELECT value FROM easy_meta WHERE key = 'schema_version'").get()).toEqual({
-      value: "18",
+      value: "32",
     });
   });
 });
@@ -96,6 +98,38 @@ describe("createApiKey", () => {
     expect(() => createApiKey({ name: "x", expiresAt: 0 })).toThrow();
     expect(() => createApiKey({ name: "x", expiresAt: -5 })).toThrow();
     expect(() => createApiKey({ name: "x", expiresAt: 1.5 })).toThrow();
+  });
+
+  it("persists the history.read scope independently of completions", () => {
+    const { record, token } = createApiKey({ name: "history reader", scopes: ["history.read"] });
+    expect(record.scopes).toEqual(["history.read"]);
+    expect(resolveApiKeyByToken(token)?.scopes).toEqual(["history.read"]);
+  });
+});
+
+describe("ensureHistoryReadServiceApiKey", () => {
+  it("creates one dedicated key and returns its raw token only on creation", () => {
+    const first = ensureHistoryReadServiceApiKey();
+    expect(first.created).toBe(true);
+    expect(first.record.name).toBe(HISTORY_READ_SERVICE_KEY_NAME);
+    expect(first.record.scopes).toEqual(["history.read"]);
+    expect(first.token).toMatch(/^ek_/);
+
+    const second = ensureHistoryReadServiceApiKey();
+    expect(second).toMatchObject({ created: false, record: { id: first.record.id } });
+    expect(second.token).toBeUndefined();
+    expect(
+      listApiKeys().filter((record) => record.name === HISTORY_READ_SERVICE_KEY_NAME),
+    ).toHaveLength(1);
+  });
+
+  it("returns a caller-owned token only when it proves the existing row", () => {
+    const first = ensureHistoryReadServiceApiKey();
+    expect(first.created).toBe(true);
+    if (!first.created) throw new Error("service key was not created");
+    const proven = ensureHistoryReadServiceApiKey({ knownToken: first.token });
+    expect(proven).toMatchObject({ created: false, token: first.token });
+    expect(ensureHistoryReadServiceApiKey({ knownToken: "ek_wrong" }).token).toBeUndefined();
   });
 });
 
