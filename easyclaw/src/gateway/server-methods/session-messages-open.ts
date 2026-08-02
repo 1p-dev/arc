@@ -4,6 +4,7 @@ import {
   formatValidationErrors,
   validateSessionsMessagesOpenParams,
 } from "../protocol/index.js";
+import { prioritizeSessionLocator } from "../chat-history-index.js";
 import { loadSessionEntry } from "../session-utils.js";
 import { readChatHistoryPage } from "./chat-history-page.js";
 import { resolveChatActivitySnapshot } from "./chat.js";
@@ -39,6 +40,7 @@ export const sessionMessagesOpenHandlers: GatewayRequestHandlers = {
 
     const { canonicalKey } = loadSessionEntry(key);
     const added = context.subscribeSessionMessageEvents(connId, canonicalKey);
+    prioritizeSessionLocator(canonicalKey, "watched");
     let historyResult: ReturnType<typeof readChatHistoryPage>;
     try {
       historyResult = readChatHistoryPage({

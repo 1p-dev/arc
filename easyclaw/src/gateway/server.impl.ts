@@ -178,6 +178,10 @@ import { logoutChannelAccount } from "./server-methods/channels.js";
 import { createExecApprovalHandlers } from "./server-methods/exec-approval.js";
 import { safeParseJson } from "./server-methods/nodes.helpers.js";
 import { createSecretsHandlers } from "./server-methods/secrets.js";
+import {
+  startSessionLocatorRuntime,
+  stopSessionLocatorRuntime,
+} from "./session-locator-runtime.js";
 import { hasConnectedMobileNode } from "./server-mobile-nodes.js";
 import { loadGatewayModelCatalog } from "./server-model-catalog.js";
 import { createNodeSubscriptionManager } from "./server-node-subscriptions.js";
@@ -899,6 +903,9 @@ export async function startGatewayServer(
     }));
   }
   coreBootMark("after-plugins");
+  if (!minimalTestGateway) {
+    startSessionLocatorRuntime();
+  }
   const channelLogs = Object.fromEntries(
     listChannelPlugins().map((plugin) => [plugin.id, logChannels.child(plugin.id)]),
   ) as Record<ChannelId, ReturnType<typeof createSubsystemLogger>>;
@@ -2075,6 +2082,9 @@ export async function startGatewayServer(
 
   return {
     close: async (opts) => {
+      if (!minimalTestGateway) {
+        stopSessionLocatorRuntime();
+      }
       // Run gateway_stop plugin hook before shutdown
       await runGlobalGatewayStopSafely({
         event: { reason: opts?.reason ?? "gateway stopping" },

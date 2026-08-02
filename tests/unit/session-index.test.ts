@@ -79,6 +79,7 @@ import {
 
 let tmpDir: string;
 let authoritativeGroupMembers: AuthoritativeChatTrashGroupMember[] | null = null;
+const locatorSurfacePriorityBridge = Symbol.for("easy.session-locator.surface-priority");
 
 function loadTestTrashGroup(rootKey: string) {
   const members = authoritativeGroupMembers;
@@ -190,6 +191,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  delete (globalThis as unknown as Record<PropertyKey, unknown>)[locatorSurfacePriorityBridge];
   setTrashProofCaptureForTests(null);
   closeDb();
   setDbPathForTests(null);
@@ -559,6 +561,9 @@ describe("session unread state", () => {
   it("keeps assistant output read while a dynamic webchat viewer is attached", () => {
     const sessionKey = "agent:main:aa:watched";
     const instanceId = "viewer-1";
+    const priorityBridge = vi.fn();
+    const root = globalThis as unknown as Record<PropertyKey, unknown>;
+    root[locatorSurfacePriorityBridge] = priorityBridge;
     sessionIndexOnStart({ sessionKey, sessionId: "watched-session", agentId: "main" });
 
     // The key-derived webchat baseline describes the session's origin. It must
@@ -567,6 +572,7 @@ describe("session unread state", () => {
     expect(hasDynamicSurface(sessionKey, "webchat")).toBe(false);
 
     attachSurface(sessionKey, { surface: "webchat", instanceId });
+    expect(priorityBridge).toHaveBeenCalledWith(sessionKey);
     expect(hasDynamicSurface(sessionKey, "webchat")).toBe(true);
     sessionIndexOnMessage({
       sessionKey,

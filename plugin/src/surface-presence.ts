@@ -119,6 +119,18 @@ const presenceState: SurfacePresenceState = (_gs.__g1_surfacePresenceState as Su
 _gs.__g1_surfacePresenceState = presenceState;
 
 const attachmentsBySession = presenceState.attachmentsBySession;
+const locatorSurfacePriorityBridge = Symbol.for("easy.session-locator.surface-priority");
+
+function prioritizeSurfaceSession(sessionKey: string): void {
+  const root = globalThis as unknown as Record<PropertyKey, unknown>;
+  const prioritize = root[locatorSurfacePriorityBridge];
+  if (typeof prioritize !== "function") return;
+  try {
+    (prioritize as (key: string) => void)(sessionKey);
+  } catch {
+    // Presence remains authoritative even when the disposable locator is unavailable.
+  }
+}
 
 function descriptorFor(surface: string): { label: string; entryWorthy: boolean; skill?: string } {
   return SURFACE_DESCRIPTORS[surface] ?? { label: surface, entryWorthy: false };
@@ -173,6 +185,7 @@ export function attachSurface(sessionKey: string, input: AttachInput): SurfaceAt
     refreshedAt: now,
   };
   map.set(record.instanceId, record);
+  prioritizeSurfaceSession(sessionKey);
 
   const descriptor = descriptorFor(record.surface);
   if (!existing && descriptor.entryWorthy) {
@@ -201,6 +214,7 @@ export function refreshSurface(sessionKey: string, input: AttachInput): SurfaceA
     refreshedAt: now,
   };
   map.set(record.instanceId, record);
+  prioritizeSurfaceSession(sessionKey);
   return record;
 }
 

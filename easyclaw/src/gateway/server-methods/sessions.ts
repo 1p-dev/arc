@@ -36,7 +36,7 @@ import { announceSessionSettingsChange } from "../../sessions/settings-change.js
 import { countTrashItems, getTrashItem, listTrashItems } from "../../trash/store.js";
 import { CHAT_TRASH_TYPE, type TrashItem } from "../../trash/types.js";
 import { listActiveSessionRuns } from "../active-session-runs.js";
-import { dropIndexBestEffort } from "../chat-history-index.js";
+import { dropIndexBestEffort, prioritizeSessionLocator } from "../chat-history-index.js";
 import {
   preparePermanentChatDelete,
   purgePermanentChatDeleteTranscripts,
@@ -945,6 +945,7 @@ export const sessionsHandlers: GatewayRequestHandlers = {
     const { canonicalKey } = loadSessionEntry(key);
     if (connId) {
       context.subscribeSessionMessageEvents(connId, canonicalKey);
+      prioritizeSessionLocator(canonicalKey, "watched");
       respond(true, { subscribed: true, key: canonicalKey }, undefined);
       return;
     }

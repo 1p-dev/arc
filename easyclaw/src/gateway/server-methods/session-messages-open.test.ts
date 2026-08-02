@@ -2,8 +2,13 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   loadSessionEntry: vi.fn(),
+  prioritizeSessionLocator: vi.fn(),
   readChatHistoryPage: vi.fn(),
   resolveChatActivitySnapshot: vi.fn(),
+}));
+
+vi.mock("../chat-history-index.js", () => ({
+  prioritizeSessionLocator: mocks.prioritizeSessionLocator,
 }));
 
 vi.mock("../session-utils.js", () => ({
@@ -22,6 +27,7 @@ import { sessionMessagesOpenHandlers } from "./session-messages-open.js";
 
 beforeEach(() => {
   mocks.loadSessionEntry.mockReset();
+  mocks.prioritizeSessionLocator.mockReset();
   mocks.readChatHistoryPage.mockReset();
   mocks.resolveChatActivitySnapshot.mockReset();
 });
@@ -92,6 +98,7 @@ describe("sessions.messages.open", () => {
     );
 
     expect(order).toEqual(["subscribe", "history", "activity"]);
+    expect(mocks.prioritizeSessionLocator).toHaveBeenCalledWith("agent:main:main", "watched");
     expect(mocks.readChatHistoryPage).toHaveBeenCalledWith({
       sessionKey: "agent:main:main",
       limit: 175,
