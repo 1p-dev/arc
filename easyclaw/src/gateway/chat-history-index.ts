@@ -96,6 +96,10 @@ const MAX_INDEX_HEADER_ID_LOOKUP = 4096;
 const INDEX_HEADER_ID_QUERY_CHUNK = 256;
 const ORPHAN_SWEEP_BATCH_SIZE = 16;
 const ORPHAN_SWEEP_INTERVAL_MS = 5 * 60 * 1000;
+const LOCATOR_CATCHUP_BATCH_SIZE = 16;
+const LOCATOR_CATCHUP_INTERVAL_MS = 1_000;
+const LOCATOR_CATCHUP_FAILED_RETRY_MS = 5 * 60 * 1000;
+const MAX_LOCATOR_PRIORITY_HINTS = 256;
 
 const NL = 0x0a; // \n
 const CR = 0x0d; // \r
@@ -177,8 +181,32 @@ interface MessageOffsetRuntimeCache {
   orphanSweepCursorSessionId?: string;
 }
 
+export type SessionLocatorState = "unindexed" | "indexing" | "ready" | "stale" | "failed";
+
+export type SessionLocatorPriorityReason = "watched" | "surface" | "resolver";
+
+export type SessionLocatorCatchupStats = {
+  slices: number;
+  rows: number;
+  ready: number;
+  stale: number;
+  failed: number;
+  skippedForeground: number;
+};
+
+interface SessionLocatorCatchupRuntime {
+  version: 1;
+  started: boolean;
+  timer?: ReturnType<typeof setTimeout>;
+  watchedHints: Map<string, true>;
+  resolverHints: Map<string, true>;
+  foregroundReads: Map<string, number>;
+  stats: SessionLocatorCatchupStats;
+}
+
 const runtimeCacheGlobal = globalThis as typeof globalThis & {
   __easyGatewayMessageOffsetRuntimeCache?: MessageOffsetRuntimeCache;
+  __easyGatewaySessionLocatorCatchupRuntime?: SessionLocatorCatchupRuntime;
 };
 
 function runtimeCache(): MessageOffsetRuntimeCache {
@@ -194,6 +222,28 @@ function runtimeCache(): MessageOffsetRuntimeCache {
     fallbackPrefixBytesHashed: 0,
   };
   runtimeCacheGlobal.__easyGatewayMessageOffsetRuntimeCache = created;
+  return created;
+}
+
+function locatorCatchupRuntime(): SessionLocatorCatchupRuntime {
+  const existing = runtimeCacheGlobal.__easyGatewaySessionLocatorCatchupRuntime;
+  if (existing?.version === 1) return existing;
+  const created: SessionLocatorCatchupRuntime = {
+    version: 1,
+    started: false,
+    watchedHints: new Map(),
+    resolverHints: new Map(),
+    foregroundReads: new Map(),
+    stats: {
+      slices: 0,
+      rows: 0,
+      ready: 0,
+      stale: 0,
+      failed: 0,
+      skippedForeground: 0,
+    },
+  };
+  runtimeCacheGlobal.__easyGatewaySessionLocatorCatchupRuntime = created;
   return created;
 }
 
@@ -753,9 +803,15 @@ function invalidatePersistedIndexesForPath(transcriptPath: string): boolean {
   try {
     const db = getEasyDb();
     const rows = db
-      .prepare(`SELECT sessionId FROM chat_history_index WHERE transcriptPath = ?`)
-      .all(transcriptPath) as { sessionId: string }[];
-    const sessionIds = rows.map((row) => row.sessionId);
+      .prepare(
+        `SELECT hi.sessionId, si.sessionKey
+           FROM chat_history_index hi
+           LEFT JOIN session_index si
+             ON si.sessionId = hi.sessionId AND si.deletedAt IS NULL
+          WHERE hi.transcriptPath = ?`,
+      )
+      .all(transcriptPath) as Array<{ sessionId: string; sessionKey: string | null }>;
+    const sessionIds = [...new Set(rows.map((row) => row.sessionId))];
     if (sessionIds.length === 0) return true;
     inTransaction(() => {
       const deleteOffsets = db.prepare(`DELETE FROM chat_history_offsets WHERE sessionId = ?`);
@@ -765,6 +821,11 @@ function invalidatePersistedIndexesForPath(transcriptPath: string): boolean {
         deleteHeader.run(sessionId);
       }
     });
+    for (const sessionKey of new Set(
+      rows.flatMap((row) => (row.sessionKey ? [row.sessionKey] : [])),
+    )) {
+      markLocatorStaleBestEffort(sessionKey);
+    }
     return true;
   } catch {
     return false;
@@ -951,9 +1012,8 @@ function snapshotFields(
   };
 }
 
-function headerHasStableIdentity(header: IndexHeader): boolean {
+function headerHasSnapshotIdentity(header: IndexHeader): boolean {
   return (
-    header.schemaVersion === SCHEMA_VERSION &&
     header.lineage !== null &&
     header.prefixDigest !== null &&
     header.mtimeNs !== null &&
@@ -964,9 +1024,13 @@ function headerHasStableIdentity(header: IndexHeader): boolean {
   );
 }
 
-function headerMatchesSnapshot(header: IndexHeader, snapshot: FileSnapshot): boolean {
+function headerHasStableIdentity(header: IndexHeader): boolean {
+  return header.schemaVersion === SCHEMA_VERSION && headerHasSnapshotIdentity(header);
+}
+
+function headerSnapshotMatches(header: IndexHeader, snapshot: FileSnapshot): boolean {
   return (
-    headerHasStableIdentity(header) &&
+    headerHasSnapshotIdentity(header) &&
     header.fileSize === snapshot.size &&
     header.mtimeNs === snapshot.mtimeNs &&
     header.ctimeNs === snapshot.ctimeNs &&
@@ -974,6 +1038,10 @@ function headerMatchesSnapshot(header: IndexHeader, snapshot: FileSnapshot): boo
     header.fileDev === snapshot.dev &&
     header.fileIno === snapshot.ino
   );
+}
+
+function headerMatchesSnapshot(header: IndexHeader, snapshot: FileSnapshot): boolean {
+  return header.schemaVersion === SCHEMA_VERSION && headerSnapshotMatches(header, snapshot);
 }
 
 function hashStateKey(header: IndexHeader): string | null {
@@ -1619,6 +1687,10 @@ function buildFull(
 
   rememberHashState(header, prefixHash);
   repairSessionReportsAfterRebuildBestEffort(sessionId, transcriptPath, sessionKey);
+  markLocatorReadyBestEffort(
+    resolveSessionKeyBestEffort(sessionId, sessionKey) ?? undefined,
+    header.itemCount,
+  );
   return header;
 }
 
@@ -1797,6 +1869,7 @@ function ensureFresh(
 ): IndexHeader {
   const normalizedPath = resolvePath(transcriptPath);
   const authoritativeEasySessionVersion = normalizeEasySessionVersion(requestedEasySessionVersion);
+  const locatorSessionKey = resolveSessionKeyBestEffort(sessionId, sessionKey) ?? undefined;
   if (!existsSync(transcriptPath)) {
     dropIndex(sessionId);
     runtimeCache().invalidatedPaths.delete(normalizedPath);
@@ -1805,14 +1878,17 @@ function ensureFresh(
 
   try {
     return withStableFile(transcriptPath, (fd, snapshot) => {
-      if (runtimeCache().invalidatedPaths.has(normalizedPath)) {
+      if (
+        runtimeCache().invalidatedPaths.has(normalizedPath) ||
+        readLocatorState(locatorSessionKey) === "stale"
+      ) {
         const rebuilt = buildFull(
           sessionId,
           transcriptPath,
           fd,
           snapshot,
           authoritativeEasySessionVersion,
-          sessionKey,
+          locatorSessionKey,
         );
         runtimeCache().invalidatedPaths.delete(normalizedPath);
         return rebuilt;
@@ -1826,6 +1902,7 @@ function ensureFresh(
         (authoritativeEasySessionVersion === undefined ||
           header.easySessionVersion === authoritativeEasySessionVersion)
       ) {
+        markLocatorReadyBestEffort(locatorSessionKey, header.itemCount);
         return header;
       }
 
@@ -1838,7 +1915,10 @@ function ensureFresh(
         snapshot.size > header.fileSize
       ) {
         const extended = appendExtend(header, fd, snapshot);
-        if (extended) return extended;
+        if (extended) {
+          markLocatorReadyBestEffort(locatorSessionKey, extended.itemCount);
+          return extended;
+        }
       }
 
       // Shrink, replacement, same-size mutation, schema upgrade, incomplete
@@ -1849,7 +1929,7 @@ function ensureFresh(
         fd,
         snapshot,
         authoritativeEasySessionVersion,
-        sessionKey,
+        locatorSessionKey,
       );
     });
   } catch (error) {
@@ -2354,20 +2434,211 @@ type LocatorOffsetRow = {
 
 type EntryLocatorResult = { row: LocatorOffsetRow } | { resolution: HistoryResolution };
 
-function readLocatorState(sessionKey: string | undefined): string | null {
+type SessionLocatorProgress = {
+  state: SessionLocatorState;
+  cursorSeq: number;
+  attempts: number;
+};
+
+type SessionLocatorCatchupCandidate = {
+  sessionKey: string;
+  sessionId: string;
+  transcriptPath: string;
+};
+
+export type SessionLocatorCatchupSliceResult =
+  | { status: "idle" }
+  | { status: "skipped_foreground"; sessionKey: string }
+  | { status: "indexing"; sessionKey: string; cursorSeq: number; rows: number }
+  | { status: "ready"; sessionKey: string; cursorSeq: number; rows: number }
+  | { status: "stale"; sessionKey: string }
+  | { status: "failed"; sessionKey: string; reason: string };
+
+class SessionLocatorStaleError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "SessionLocatorStaleError";
+  }
+}
+
+function isSessionLocatorState(value: unknown): value is SessionLocatorState {
+  return (
+    value === "unindexed" ||
+    value === "indexing" ||
+    value === "ready" ||
+    value === "stale" ||
+    value === "failed"
+  );
+}
+
+function readLocatorProgress(sessionKey: string | undefined): SessionLocatorProgress | null {
   if (!sessionKey) return null;
   try {
     const row = getEasyDb()
-      .prepare(`SELECT state FROM session_locator_state WHERE sessionKey = ?`)
-      .get(sessionKey) as { state?: unknown } | undefined;
-    return typeof row?.state === "string" ? row.state : null;
+      .prepare(`SELECT state, cursorSeq, attempts FROM session_locator_state WHERE sessionKey = ?`)
+      .get(sessionKey) as { state?: unknown; cursorSeq?: unknown; attempts?: unknown } | undefined;
+    if (!row || !isSessionLocatorState(row.state)) return null;
+    const cursorSeq = Number(row.cursorSeq);
+    const attempts = Number(row.attempts);
+    return {
+      state: row.state,
+      cursorSeq: Number.isSafeInteger(cursorSeq) && cursorSeq >= 0 ? cursorSeq : 0,
+      attempts: Number.isSafeInteger(attempts) && attempts >= 0 ? attempts : 0,
+    };
   } catch {
-    return "failed";
+    return { state: "failed", cursorSeq: 0, attempts: 0 };
+  }
+}
+
+function readLocatorState(sessionKey: string | undefined): SessionLocatorState | null {
+  return readLocatorProgress(sessionKey)?.state ?? null;
+}
+
+function trimLocatorPriorityHints(hints: Map<string, true>): void {
+  while (hints.size > MAX_LOCATOR_PRIORITY_HINTS) {
+    const oldest = hints.keys().next().value as string | undefined;
+    if (oldest === undefined) return;
+    hints.delete(oldest);
+  }
+}
+
+function queueLocatorPriorityHint(sessionKey: string, reason: SessionLocatorPriorityReason): void {
+  const hints =
+    reason === "resolver"
+      ? locatorCatchupRuntime().resolverHints
+      : locatorCatchupRuntime().watchedHints;
+  hints.delete(sessionKey);
+  hints.set(sessionKey, true);
+  trimLocatorPriorityHints(hints);
+}
+
+function writeLocatorReady(sessionKey: string, cursorSeq: number): void {
+  const boundedCursor = Math.max(0, Math.floor(cursorSeq));
+  getEasyDb()
+    .prepare(
+      `INSERT INTO session_locator_state
+         (sessionKey, state, cursorSeq, updatedAt, attempts, lastError)
+       VALUES (?, 'ready', ?, ?, 0, NULL)
+       ON CONFLICT(sessionKey) DO UPDATE SET
+         state = 'ready',
+         cursorSeq = excluded.cursorSeq,
+         updatedAt = excluded.updatedAt,
+         attempts = 0,
+         lastError = NULL`,
+    )
+    .run(...sqlParams(sessionKey, boundedCursor, new Date().toISOString()));
+}
+
+function markLocatorReadyBestEffort(sessionKey: string | undefined, cursorSeq: number): void {
+  if (!sessionKey) return;
+  const boundedCursor = Math.max(0, Math.floor(cursorSeq));
+  const current = readLocatorProgress(sessionKey);
+  if (current?.state === "ready" && current.cursorSeq === boundedCursor) return;
+  try {
+    writeLocatorReady(sessionKey, boundedCursor);
+  } catch {
+    // Locator state is derived and must never affect a foreground read.
+  }
+}
+
+function markLocatorIndexing(sessionKey: string, cursorSeq: number): void {
+  getEasyDb()
+    .prepare(
+      `INSERT INTO session_locator_state
+         (sessionKey, state, cursorSeq, updatedAt, attempts, lastError)
+       VALUES (?, 'indexing', ?, ?, 0, NULL)
+       ON CONFLICT(sessionKey) DO UPDATE SET
+         state = 'indexing',
+         cursorSeq = MAX(COALESCE(session_locator_state.cursorSeq, 0), excluded.cursorSeq),
+         updatedAt = excluded.updatedAt,
+         lastError = NULL`,
+    )
+    .run(...sqlParams(sessionKey, Math.max(0, cursorSeq), new Date().toISOString()));
+}
+
+function markLocatorStaleBestEffort(sessionKey: string | undefined): void {
+  if (!sessionKey) return;
+  try {
+    getEasyDb()
+      .prepare(
+        `INSERT INTO session_locator_state
+           (sessionKey, state, cursorSeq, updatedAt, attempts, lastError)
+         VALUES (?, 'stale', 0, ?, 0, NULL)
+         ON CONFLICT(sessionKey) DO UPDATE SET
+           state = 'stale',
+           cursorSeq = 0,
+           updatedAt = excluded.updatedAt,
+           lastError = NULL`,
+      )
+      .run(...sqlParams(sessionKey, new Date().toISOString()));
+  } catch {
+    // The next foreground snapshot check remains authoritative.
+  }
+}
+
+function normalizeLocatorFailure(error: unknown): string {
+  if (error instanceof Error && error.message) return error.message.slice(0, 240);
+  return "locator_catchup_failed";
+}
+
+function markLocatorFailedBestEffort(
+  sessionKey: string,
+  cursorSeq: number,
+  error: unknown,
+): string {
+  const reason = normalizeLocatorFailure(error);
+  try {
+    getEasyDb()
+      .prepare(
+        `INSERT INTO session_locator_state
+           (sessionKey, state, cursorSeq, updatedAt, attempts, lastError)
+         VALUES (?, 'failed', ?, ?, 1, ?)
+         ON CONFLICT(sessionKey) DO UPDATE SET
+           state = 'failed',
+           cursorSeq = MAX(COALESCE(session_locator_state.cursorSeq, 0), excluded.cursorSeq),
+           updatedAt = excluded.updatedAt,
+           attempts = COALESCE(session_locator_state.attempts, 0) + 1,
+           lastError = excluded.lastError`,
+      )
+      .run(...sqlParams(sessionKey, Math.max(0, cursorSeq), new Date().toISOString(), reason));
+  } catch {
+    // Metrics still record the failure when the state database is unavailable.
+  }
+  return reason;
+}
+
+/**
+ * Raise a session in the low-priority catch-up order. Watched and surface
+ * hints share the same priority tier; resolver misses are the next tier.
+ */
+export function prioritizeSessionLocator(
+  sessionKey: string,
+  reason: SessionLocatorPriorityReason,
+): void {
+  const normalized = sessionKey.trim();
+  if (!normalized) return;
+  queueLocatorPriorityHint(normalized, reason);
+  if (reason === "resolver") {
+    markLocatorUnindexedBestEffort(normalized, 0);
+    return;
+  }
+  try {
+    getEasyDb()
+      .prepare(
+        `INSERT INTO session_locator_state
+           (sessionKey, state, cursorSeq, updatedAt, attempts, lastError)
+         VALUES (?, 'unindexed', 0, ?, 0, NULL)
+         ON CONFLICT(sessionKey) DO UPDATE SET updatedAt = excluded.updatedAt`,
+      )
+      .run(...sqlParams(normalized, new Date().toISOString()));
+  } catch {
+    // An in-memory hint is enough for this process; persistence is best effort.
   }
 }
 
 function markLocatorUnindexedBestEffort(sessionKey: string | undefined, cursorSeq: number): void {
   if (!sessionKey) return;
+  queueLocatorPriorityHint(sessionKey, "resolver");
   try {
     getEasyDb()
       .prepare(
@@ -2377,15 +2648,391 @@ function markLocatorUnindexedBestEffort(sessionKey: string | undefined, cursorSe
          ON CONFLICT(sessionKey) DO UPDATE SET
            state = CASE
              WHEN session_locator_state.state = 'ready' THEN 'stale'
+             WHEN session_locator_state.state = 'failed' THEN 'unindexed'
              ELSE session_locator_state.state
            END,
-           cursorSeq = MIN(session_locator_state.cursorSeq, excluded.cursorSeq),
-           updatedAt = excluded.updatedAt`,
+           cursorSeq = CASE
+             WHEN session_locator_state.state = 'ready'
+               THEN MIN(COALESCE(session_locator_state.cursorSeq, excluded.cursorSeq), excluded.cursorSeq)
+             ELSE COALESCE(session_locator_state.cursorSeq, excluded.cursorSeq)
+           END,
+           updatedAt = excluded.updatedAt,
+           attempts = CASE
+             WHEN session_locator_state.state = 'failed' THEN 0
+             ELSE session_locator_state.attempts
+           END,
+           lastError = CASE
+             WHEN session_locator_state.state = 'failed' THEN NULL
+             ELSE session_locator_state.lastError
+           END`,
       )
       .run(...sqlParams(sessionKey, Math.max(0, cursorSeq), new Date().toISOString()));
   } catch {
     // A priority hint must never affect history resolution.
   }
+}
+
+function candidateForSessionKey(sessionKey: string): SessionLocatorCatchupCandidate | null {
+  try {
+    return (
+      (getEasyDb()
+        .prepare(
+          `SELECT si.sessionKey, si.sessionId, hi.transcriptPath
+             FROM session_index si
+             JOIN chat_history_index hi ON hi.sessionId = si.sessionId
+            WHERE si.sessionKey = ? AND si.deletedAt IS NULL
+            LIMIT 1`,
+        )
+        .get(sessionKey) as SessionLocatorCatchupCandidate | undefined) ?? null
+    );
+  } catch {
+    return null;
+  }
+}
+
+function takeHintedCatchupCandidate(
+  hints: Map<string, true>,
+): SessionLocatorCatchupCandidate | null {
+  for (const sessionKey of hints.keys()) {
+    hints.delete(sessionKey);
+    const candidate = candidateForSessionKey(sessionKey);
+    if (candidate) return candidate;
+  }
+  return null;
+}
+
+function selectPersistedCatchupCandidate(): SessionLocatorCatchupCandidate | null {
+  try {
+    const retryBefore = new Date(Date.now() - LOCATOR_CATCHUP_FAILED_RETRY_MS).toISOString();
+    return (
+      (getEasyDb()
+        .prepare(
+          `SELECT sl.sessionKey, si.sessionId, hi.transcriptPath
+             FROM session_locator_state sl
+             JOIN session_index si ON si.sessionKey = sl.sessionKey
+             JOIN chat_history_index hi ON hi.sessionId = si.sessionId
+            WHERE si.deletedAt IS NULL
+              AND hi.schemaVersion = ?
+              AND (
+                sl.state IN ('indexing', 'unindexed') OR
+                (sl.state = 'failed' AND sl.updatedAt <= ?)
+              )
+            ORDER BY CASE sl.state
+                       WHEN 'indexing' THEN 0
+                       WHEN 'unindexed' THEN 1
+                       ELSE 2
+                     END,
+                     sl.updatedAt ASC,
+                     sl.sessionKey ASC
+            LIMIT 1`,
+        )
+        .get(...sqlParams(SCHEMA_VERSION - 1, retryBefore)) as
+        | SessionLocatorCatchupCandidate
+        | undefined) ?? null
+    );
+  } catch {
+    return null;
+  }
+}
+
+function selectColdCatchupCandidate(): SessionLocatorCatchupCandidate | null {
+  try {
+    return (
+      (getEasyDb()
+        .prepare(
+          `SELECT si.sessionKey, si.sessionId, hi.transcriptPath
+             FROM chat_history_index hi
+             JOIN session_index si ON si.sessionId = hi.sessionId
+             LEFT JOIN session_locator_state sl ON sl.sessionKey = si.sessionKey
+            WHERE si.deletedAt IS NULL
+              AND hi.schemaVersion = ?
+              AND (sl.state IS NULL OR sl.state NOT IN ('ready', 'stale', 'failed'))
+            ORDER BY CASE WHEN si.lastTextAt IS NULL THEN 1 ELSE 0 END,
+                     si.lastTextAt DESC,
+                     si.sessionKey ASC
+            LIMIT 1`,
+        )
+        .get(SCHEMA_VERSION - 1) as SessionLocatorCatchupCandidate | undefined) ?? null
+    );
+  } catch {
+    return null;
+  }
+}
+
+function selectNextCatchupCandidate(): SessionLocatorCatchupCandidate | null {
+  const runtime = locatorCatchupRuntime();
+  return (
+    takeHintedCatchupCandidate(runtime.watchedHints) ??
+    takeHintedCatchupCandidate(runtime.resolverHints) ??
+    selectPersistedCatchupCandidate() ??
+    selectColdCatchupCandidate()
+  );
+}
+
+function catchupHeadersEqual(expected: IndexHeader, actual: IndexHeader): boolean {
+  return (
+    expected.sessionId === actual.sessionId &&
+    expected.transcriptPath === actual.transcriptPath &&
+    expected.schemaVersion === actual.schemaVersion &&
+    expected.lineage === actual.lineage &&
+    expected.fileSize === actual.fileSize &&
+    expected.mtimeNs === actual.mtimeNs &&
+    expected.ctimeNs === actual.ctimeNs &&
+    expected.birthtimeNs === actual.birthtimeNs &&
+    expected.fileDev === actual.fileDev &&
+    expected.fileIno === actual.fileIno &&
+    expected.prefixDigest === actual.prefixDigest &&
+    expected.itemCount === actual.itemCount
+  );
+}
+
+type LocatorCatchupOffset = {
+  seq: number;
+  byteStart: number;
+  byteLen: number;
+  kind: OffsetItemKind;
+};
+
+type LocatorCatchupUpdate = {
+  seq: number;
+  entryId: string | null;
+  turnNo: number | null;
+};
+
+function isValidCatchupOffset(
+  row: LocatorCatchupOffset,
+  expectedSeq: number,
+  fileSize: number,
+): boolean {
+  return (
+    Number.isSafeInteger(row.seq) &&
+    row.seq === expectedSeq &&
+    Number.isSafeInteger(row.byteStart) &&
+    row.byteStart >= 0 &&
+    Number.isSafeInteger(row.byteLen) &&
+    row.byteLen >= 0 &&
+    row.byteStart + row.byteLen <= fileSize
+  );
+}
+
+function readCatchupOffsets(sessionId: string, cursorSeq: number): LocatorCatchupOffset[] {
+  return getEasyDb()
+    .prepare(
+      `SELECT seq, byteStart, byteLen, kind
+         FROM chat_history_offsets
+        WHERE sessionId = ? AND seq > ?
+        ORDER BY seq ASC
+        LIMIT ?`,
+    )
+    .all(...sqlParams(sessionId, cursorSeq, LOCATOR_CATCHUP_BATCH_SIZE)) as LocatorCatchupOffset[];
+}
+
+function runCatchupForCandidate(
+  candidate: SessionLocatorCatchupCandidate,
+): SessionLocatorCatchupSliceResult {
+  const runtime = locatorCatchupRuntime();
+  if ((runtime.foregroundReads.get(candidate.sessionId) ?? 0) > 0) {
+    runtime.stats.skippedForeground += 1;
+    return { status: "skipped_foreground", sessionKey: candidate.sessionKey };
+  }
+
+  const header = getHeader(candidate.sessionId);
+  if (!header) return { status: "idle" };
+  if (header.schemaVersion === SCHEMA_VERSION) {
+    markLocatorReadyBestEffort(candidate.sessionKey, header.itemCount);
+    return {
+      status: "ready",
+      sessionKey: candidate.sessionKey,
+      cursorSeq: header.itemCount,
+      rows: 0,
+    };
+  }
+  if (header.schemaVersion !== SCHEMA_VERSION - 1) {
+    markLocatorStaleBestEffort(candidate.sessionKey);
+    runtime.stats.stale += 1;
+    return { status: "stale", sessionKey: candidate.sessionKey };
+  }
+
+  const progress = readLocatorProgress(candidate.sessionKey);
+  if (progress?.state === "stale") {
+    return { status: "stale", sessionKey: candidate.sessionKey };
+  }
+  const cursorSeq = progress?.cursorSeq ?? 0;
+  if (cursorSeq > header.itemCount) {
+    markLocatorStaleBestEffort(candidate.sessionKey);
+    runtime.stats.stale += 1;
+    return { status: "stale", sessionKey: candidate.sessionKey };
+  }
+
+  try {
+    const offsets = readCatchupOffsets(candidate.sessionId, cursorSeq);
+    if (offsets.length === 0 && cursorSeq < header.itemCount) {
+      throw new SessionLocatorStaleError("locator_offset_gap");
+    }
+
+    const outcome = withStableFile(candidate.transcriptPath, (fd, snapshot) => {
+      if (!headerSnapshotMatches(header, snapshot)) {
+        throw new SessionLocatorStaleError("locator_transcript_changed");
+      }
+
+      const updates: LocatorCatchupUpdate[] = [];
+      let expectedSeq = cursorSeq + 1;
+      for (const row of offsets) {
+        if (!isValidCatchupOffset(row, expectedSeq, snapshot.size)) {
+          throw new SessionLocatorStaleError("locator_offset_mismatch");
+        }
+        const buffer = Buffer.alloc(row.byteLen);
+        readExact(fd, buffer, 0, buffer.length, row.byteStart);
+        const info = classifyLine(buffer.toString("utf8"));
+        if (!info || info.kind !== row.kind) {
+          throw new SessionLocatorStaleError("locator_record_mismatch");
+        }
+        updates.push({ seq: row.seq, entryId: info.entryId, turnNo: info.turnNo });
+        expectedSeq += 1;
+      }
+
+      assertStableSnapshot(fd, candidate.transcriptPath, snapshot);
+      const nextCursor = updates.at(-1)?.seq ?? cursorSeq;
+      const complete = nextCursor === header.itemCount;
+      inTransaction(() => {
+        const currentHeader = getHeader(candidate.sessionId);
+        if (!currentHeader || !catchupHeadersEqual(header, currentHeader)) {
+          throw new SessionLocatorStaleError("locator_header_changed");
+        }
+        const updateOffset = getEasyDb().prepare(
+          `UPDATE chat_history_offsets
+              SET entryId = COALESCE(entryId, ?), turnNo = COALESCE(turnNo, ?)
+            WHERE sessionId = ? AND seq = ?`,
+        );
+        for (const update of updates) {
+          updateOffset.run(
+            ...sqlParams(update.entryId, update.turnNo, candidate.sessionId, update.seq),
+          );
+        }
+        if (complete) {
+          const promoted = getEasyDb()
+            .prepare(
+              `UPDATE chat_history_index
+                  SET schemaVersion = ?, updatedAt = ?
+                WHERE sessionId = ? AND schemaVersion = ?`,
+            )
+            .run(
+              ...sqlParams(
+                SCHEMA_VERSION,
+                new Date().toISOString(),
+                candidate.sessionId,
+                header.schemaVersion,
+              ),
+            );
+          if (Number(promoted.changes) !== 1) {
+            throw new SessionLocatorStaleError("locator_header_promotion_race");
+          }
+          writeLocatorReady(candidate.sessionKey, nextCursor);
+        } else {
+          markLocatorIndexing(candidate.sessionKey, nextCursor);
+        }
+      });
+      return { nextCursor, complete, rows: updates.length };
+    });
+
+    runtime.stats.slices += 1;
+    runtime.stats.rows += outcome.rows;
+    if (outcome.complete) {
+      runtime.stats.ready += 1;
+      return {
+        status: "ready",
+        sessionKey: candidate.sessionKey,
+        cursorSeq: outcome.nextCursor,
+        rows: outcome.rows,
+      };
+    }
+    return {
+      status: "indexing",
+      sessionKey: candidate.sessionKey,
+      cursorSeq: outcome.nextCursor,
+      rows: outcome.rows,
+    };
+  } catch (error) {
+    if (error instanceof SessionLocatorStaleError || isRetryableSnapshotError(error)) {
+      markLocatorStaleBestEffort(candidate.sessionKey);
+      runtime.stats.stale += 1;
+      return { status: "stale", sessionKey: candidate.sessionKey };
+    }
+    const reason = markLocatorFailedBestEffort(candidate.sessionKey, cursorSeq, error);
+    runtime.stats.failed += 1;
+    return { status: "failed", sessionKey: candidate.sessionKey, reason };
+  }
+}
+
+/** Process one bounded catch-up slice. The timer calls this once, then yields. */
+export function runSessionLocatorCatchupSliceForTests(): SessionLocatorCatchupSliceResult {
+  try {
+    const candidate = selectNextCatchupCandidate();
+    return candidate ? runCatchupForCandidate(candidate) : { status: "idle" };
+  } catch {
+    locatorCatchupRuntime().stats.failed += 1;
+    return { status: "idle" };
+  }
+}
+
+function scheduleSessionLocatorCatchupSlice(): void {
+  const runtime = locatorCatchupRuntime();
+  if (!runtime.started || runtime.timer) return;
+  runtime.timer = setTimeout(() => {
+    runtime.timer = undefined;
+    if (!runtime.started) return;
+    try {
+      runSessionLocatorCatchupSliceForTests();
+    } finally {
+      scheduleSessionLocatorCatchupSlice();
+    }
+  }, LOCATOR_CATCHUP_INTERVAL_MS);
+  runtime.timer.unref?.();
+}
+
+/** Start the single low-priority in-process locator catch-up loop. */
+export function startSessionLocatorCatchupWorker(): void {
+  const runtime = locatorCatchupRuntime();
+  if (runtime.started) return;
+  runtime.started = true;
+  scheduleSessionLocatorCatchupSlice();
+}
+
+/** Stop the locator catch-up loop during gateway shutdown. */
+export function stopSessionLocatorCatchupWorker(): void {
+  const runtime = locatorCatchupRuntime();
+  runtime.started = false;
+  if (runtime.timer) clearTimeout(runtime.timer);
+  runtime.timer = undefined;
+}
+
+export function getSessionLocatorCatchupStats(): Readonly<SessionLocatorCatchupStats> {
+  return { ...locatorCatchupRuntime().stats };
+}
+
+/** Reset only process-local scheduler state; durable cursors stay in easy.db. */
+export function resetSessionLocatorCatchupRuntimeForTests(): void {
+  stopSessionLocatorCatchupWorker();
+  const runtime = locatorCatchupRuntime();
+  runtime.watchedHints.clear();
+  runtime.resolverHints.clear();
+  runtime.foregroundReads.clear();
+  runtime.stats = {
+    slices: 0,
+    rows: 0,
+    ready: 0,
+    stale: 0,
+    failed: 0,
+    skippedForeground: 0,
+  };
+}
+
+export function setSessionLocatorForegroundReadForTests(sessionId: string, active: boolean): void {
+  const normalized = sessionId.trim();
+  if (!normalized) return;
+  const reads = locatorCatchupRuntime().foregroundReads;
+  if (active) reads.set(normalized, (reads.get(normalized) ?? 0) + 1);
+  else reads.delete(normalized);
 }
 
 function resolveCurrentEntryId(
@@ -2847,19 +3494,27 @@ export function readHistoryPage(
   transcriptPath: string,
   opts: HistoryPageOptions,
 ): HistoryPage {
-  pruneMissingIndexesBestEffort();
-  let lastError: unknown;
-  for (let attempt = 0; attempt < SNAPSHOT_RETRIES; attempt += 1) {
-    try {
-      return readHistoryPageOnce(sessionId, transcriptPath, opts);
-    } catch (error) {
-      if (!isRetryableSnapshotError(error)) throw error;
-      lastError = error;
+  const runtime = locatorCatchupRuntime();
+  runtime.foregroundReads.set(sessionId, (runtime.foregroundReads.get(sessionId) ?? 0) + 1);
+  try {
+    pruneMissingIndexesBestEffort();
+    let lastError: unknown;
+    for (let attempt = 0; attempt < SNAPSHOT_RETRIES; attempt += 1) {
+      try {
+        return readHistoryPageOnce(sessionId, transcriptPath, opts);
+      } catch (error) {
+        if (!isRetryableSnapshotError(error)) throw error;
+        lastError = error;
+      }
     }
+    throw lastError instanceof Error
+      ? lastError
+      : new TranscriptChangedError("Transcript did not remain stable while reading history");
+  } finally {
+    const remaining = (runtime.foregroundReads.get(sessionId) ?? 1) - 1;
+    if (remaining > 0) runtime.foregroundReads.set(sessionId, remaining);
+    else runtime.foregroundReads.delete(sessionId);
   }
-  throw lastError instanceof Error
-    ? lastError
-    : new TranscriptChangedError("Transcript did not remain stable while reading history");
 }
 
 // The gateway consumes its transcript mutation stream directly.

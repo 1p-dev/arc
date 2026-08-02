@@ -849,7 +849,7 @@ describe("gateway chat history locator windows", () => {
       getEasyDb()
         .prepare(`SELECT state FROM session_locator_state WHERE sessionKey = ?`)
         .get("agent:main:main"),
-    ).toEqual({ state: "unindexed" });
+    ).toEqual({ state: "stale" });
   });
 
   it("attributes a turn range through the record before the next stamped turn", () => {
