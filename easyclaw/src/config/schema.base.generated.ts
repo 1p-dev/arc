@@ -2480,6 +2480,10 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
                     exclusiveMinimum: 0,
                     maximum: 9007199254740991,
                   },
+                  reportInstructions: {
+                    type: "string",
+                    maxLength: 4000,
+                  },
                   openaiServerCompaction: {
                     type: "boolean",
                   },
@@ -15162,7 +15166,7 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
     },
     "agents.defaults.compaction.triggerTokens": {
       label: "Compaction Trigger Tokens",
-      help: "Optional projected-input token threshold for Easy-owned compaction. Leave unset to derive the threshold from the effective model window and reserve; explicit values are clamped when the selected model cannot support them.",
+      help: "Optional projected-input token threshold for Easy-owned compaction. Leave unset to derive the threshold from the effective model window and reserve; use an explicit value only when you need an earlier trigger. Values are clamped when the selected model cannot support them.",
       tags: ["security", "auth"],
     },
     "agents.defaults.compaction.checkpointOutputAllowanceTokens": {
@@ -15174,6 +15178,11 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
       label: "Compaction Report Output Allowance",
       help: "Output token allowance reserved for the searchable compaction report (default: 1000). It is budgeted separately even when the current compactor emits a single artifact.",
       tags: ["security", "auth", "access"],
+    },
+    "agents.defaults.compaction.reportInstructions": {
+      label: "Compaction Report Instructions",
+      help: "Optional operator-owned content template for searchable compaction reports (maximum 4,000 characters). It controls which important facts are listed; Easy still enforces the report tag, size cap, one-item-per-line format and exact entry-id citation grammar.",
+      tags: ["advanced"],
     },
     "agents.defaults.compaction.openaiServerCompaction": {
       label: "OpenAI Server Compaction",
@@ -15202,7 +15211,7 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
     },
     "agents.defaults.compaction.recentTurnsPreserve": {
       label: "Compaction Preserve Recent Turns",
-      help: "Number of most recent user/assistant turns kept verbatim outside safeguard summarization (default: 3). Raise this to preserve exact recent dialogue context, or lower it to maximize compaction savings.",
+      help: "Number of most recent user/assistant turns represented as bounded excerpts outside safeguard summarization (default: 3). Raise this for more recent dialogue context, or lower it to maximise compaction savings.",
       tags: ["advanced"],
     },
     "agents.defaults.compaction.qualityGuard": {

@@ -1,4 +1,5 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
+import type { ProviderHeaders } from "@earendil-works/pi-ai";
 import { convertToLlm, type ExtensionContext } from "@earendil-works/pi-coding-agent";
 import {
   estimateTokens,
@@ -7,6 +8,19 @@ import {
 } from "@earendil-works/pi-coding-agent/core/compaction";
 import type { AgentCompactionIdentifierPolicy } from "../config/types.agent-defaults.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
+import {
+  EASY_COMPACTION_REPORT_MAX_CHARS,
+  PROVISIONAL_EASY_ENTRY_MARKER_PATTERN,
+  decodeEasyCompactionResponse,
+  parseProvisionalCompactionEntryMarkers,
+  renderCanonicalCompactionSystemInstruction,
+  renderEasyCompactionRequestEnvelope,
+  renderProvisionalCompactionEntryMarker,
+  validateCheckpointStructure,
+  validateCompactionReport,
+  type CompactionCoveredRange,
+  type EasyCompactionPromptVariant,
+} from "./compaction-prompt.js";
 import {
   SummaryRequestOverflowError,
   buildEasyCompactorRequest,
@@ -45,11 +59,40 @@ const IDENTIFIER_PRESERVATION_INSTRUCTIONS =
 const V1_SUMMARY_TASK =
   "Summarize the conversation into a compact factual checkpoint for a continuing agent. " +
   "Do not answer the conversation or add facts that are not present.";
+const SPLIT_TURN_STAGING_INSTRUCTIONS =
+  "Platform split-prefix contract: every source fragment is from the discarded prefix of one split turn. Preserve the original request, early progress and context required to understand the retained suffix. Apply this contract to partial checkpoints and their final merge.";
 
 export type CompactionSummarizationInstructions = {
   identifierPolicy?: AgentCompactionIdentifierPolicy;
   identifierInstructions?: string;
 };
+
+export type CompactionReportFragment = {
+  report: string;
+  coveredRange: CompactionCoveredRange;
+  entryIds: string[];
+};
+
+export type EasyCompactionArtifacts = {
+  checkpoint: string;
+  reportFragments: CompactionReportFragment[];
+  reportStatus: "valid" | "reportless";
+};
+
+export type CompactionQuality = "complete" | "partial" | "unsafe_to_discard";
+
+export class CompactionCheckpointInvalidError extends Error {
+  readonly reasons: string[];
+  readonly outcome = "unsafe_to_discard" as const satisfies CompactionQuality;
+
+  constructor(reasons: readonly string[]) {
+    super(`Compactor checkpoint is invalid: ${reasons.join(", ")}`);
+    this.name = "CompactionCheckpointInvalidError";
+    this.reasons = [...reasons];
+  }
+}
+
+export type CompactionReportRetryBudget = { remaining: number };
 
 function resolveIdentifierPreservationInstructions(
   instructions?: CompactionSummarizationInstructions,
@@ -120,6 +163,41 @@ export function buildV1CompactorRequest(params: {
     userEnvelope,
     estimatedFixedInputTokens: estimateTextTokens(fixedText),
     estimatedSourceInputTokens: estimateTextTokens(params.serializedConversation),
+  });
+}
+
+export function buildV2CompactorRequest(params: {
+  serializedConversation: string;
+  previousSummary?: string;
+  continuityHints?: string;
+  variant: EasyCompactionPromptVariant;
+  instructionBlocks?: readonly string[];
+  reportInstructions?: string;
+  reportOnly?: boolean;
+}) {
+  const systemInstruction = renderCanonicalCompactionSystemInstruction({
+    variant: params.variant,
+    reportInstructions: params.reportInstructions,
+    reportOnly: params.reportOnly,
+  });
+  const userEnvelope = renderEasyCompactionRequestEnvelope({
+    previousSummary: params.previousSummary,
+    serializedConversation: params.serializedConversation,
+    continuityHints: params.continuityHints,
+  });
+  const fixedEnvelope = renderEasyCompactionRequestEnvelope({
+    previousSummary: params.previousSummary,
+    serializedConversation: "",
+    continuityHints: params.continuityHints,
+  });
+  return buildEasyCompactorRequest({
+    systemInstruction,
+    instructionBlocks: params.instructionBlocks,
+    userEnvelope,
+    estimatedFixedInputTokens: /* secret-scan-ok: token estimate */ estimateTextTokens(
+      [systemInstruction, ...(params.instructionBlocks ?? []), fixedEnvelope].join("\n\n"),
+    ),
+    estimatedSourceInputTokens: estimateTextTokens(params.serializedConversation), // secret-scan-ok: token estimate
   });
 }
 
@@ -373,6 +451,721 @@ async function summarizeSerializedConversation(params: {
   }
 }
 
+export function resolveSerializedCompactionCoveredRange(params: {
+  serializedConversation: string;
+  expectedNonce: string;
+}): CompactionCoveredRange | null {
+  const markers = parseProvisionalCompactionEntryMarkers(params.serializedConversation, {
+    expectedNonce: params.expectedNonce,
+  });
+  const uniqueMarkers = markers.filter(
+    (marker, index) =>
+      markers.findIndex((candidate) => candidate.entryId === marker.entryId) === index,
+  );
+  const first = uniqueMarkers[0];
+  const last = uniqueMarkers.at(-1);
+  if (!first || !last) return null;
+  const fromTs = Date.parse(first.timestamp);
+  const toTs = Date.parse(last.timestamp);
+  if (!Number.isSafeInteger(fromTs) || !Number.isSafeInteger(toTs) || fromTs > toTs) return null;
+  return {
+    firstEntryId: first.entryId,
+    lastEntryId: last.entryId,
+    ...(first.turnNo === undefined ? {} : { firstTurnNo: first.turnNo }),
+    ...(last.turnNo === undefined ? {} : { lastTurnNo: last.turnNo }),
+    fromTs,
+    toTs,
+  };
+}
+
+export function assembleCompactionReportFragments(params: {
+  fragments: readonly CompactionReportFragment[];
+  orderedEntryIds: readonly string[];
+  operationCoveredRange: CompactionCoveredRange;
+}):
+  | {
+      ok: true;
+      report: string;
+      omitted: boolean;
+      coveredRange: CompactionCoveredRange;
+    }
+  | { ok: false; reason: string } {
+  const orderedEntryIds = [...new Set(params.orderedEntryIds)];
+  if (
+    orderedEntryIds.length === 0 ||
+    orderedEntryIds[0] !== params.operationCoveredRange.firstEntryId ||
+    orderedEntryIds.at(-1) !== params.operationCoveredRange.lastEntryId
+  ) {
+    return { ok: false, reason: "operation_range_mismatch" };
+  }
+  const markerIndex = new Map(orderedEntryIds.map((entryId, index) => [entryId, index]));
+  const covered = new Array<boolean>(orderedEntryIds.length).fill(false);
+  const orderedFragments = params.fragments
+    .map((fragment, sourceIndex) => ({
+      fragment,
+      sourceIndex,
+      fromIndex: markerIndex.get(fragment.coveredRange.firstEntryId),
+      toIndex: markerIndex.get(fragment.coveredRange.lastEntryId),
+    }))
+    .toSorted(
+      (left, right) =>
+        (left.fromIndex ?? Number.MAX_SAFE_INTEGER) -
+          (right.fromIndex ?? Number.MAX_SAFE_INTEGER) || left.sourceIndex - right.sourceIndex,
+    );
+  for (const item of orderedFragments) {
+    if (
+      item.fromIndex === undefined ||
+      item.toIndex === undefined ||
+      item.fromIndex > item.toIndex
+    ) {
+      return { ok: false, reason: "fragment_range_invalid" };
+    }
+    const fragmentIndexes = item.fragment.entryIds.map((entryId) => markerIndex.get(entryId));
+    if (
+      fragmentIndexes.length === 0 ||
+      fragmentIndexes[0] !== item.fromIndex ||
+      fragmentIndexes.at(-1) !== item.toIndex ||
+      fragmentIndexes.some(
+        (index, position) =>
+          index === undefined ||
+          (position > 0 &&
+            index !== (fragmentIndexes[position - 1] ?? Number.MAX_SAFE_INTEGER) + 1),
+      )
+    ) {
+      return { ok: false, reason: "fragment_entry_ids_invalid" };
+    }
+    for (const index of fragmentIndexes) {
+      if (index !== undefined) covered[index] = true;
+    }
+  }
+  if (covered.some((value) => !value)) return { ok: false, reason: "fragment_range_gap" };
+  if (orderedFragments.length === 0) return { ok: false, reason: "missing_report_fragments" };
+
+  const joined = orderedFragments.map((item) => item.fragment.report.trim()).join("\n\n");
+  if (joined.length <= EASY_COMPACTION_REPORT_MAX_CHARS) {
+    return {
+      ok: true,
+      report: joined,
+      omitted: false,
+      coveredRange: params.operationCoveredRange,
+    };
+  }
+
+  const reportChoices = orderedFragments.map(({ fragment }) => {
+    const citation = JSON.stringify({
+      fromEntryId: fragment.coveredRange.firstEntryId,
+      toEntryId: fragment.coveredRange.lastEntryId,
+    });
+    return {
+      full: fragment.report.trim(),
+      minimal: `- Covered source range. ${citation}`,
+    };
+  });
+  const selected = reportChoices.map((choice) => choice.minimal);
+  let usedChars = selected.reduce((total, value) => total + value.length, 0);
+  usedChars += Math.max(0, selected.length - 1) * 2;
+  if (usedChars > EASY_COMPACTION_REPORT_MAX_CHARS) {
+    return { ok: false, reason: "report_cap_too_small_for_ranges" };
+  }
+  for (const [index, choice] of reportChoices.entries()) {
+    const upgradedChars = usedChars - choice.minimal.length + choice.full.length;
+    if (upgradedChars > EASY_COMPACTION_REPORT_MAX_CHARS) continue;
+    selected[index] = choice.full;
+    usedChars = upgradedChars;
+  }
+  return {
+    ok: true,
+    report: selected.join("\n\n"),
+    omitted: true,
+    coveredRange: params.operationCoveredRange,
+  };
+}
+
+function mergeEasyCompactionArtifacts(
+  older: EasyCompactionArtifacts,
+  newer: EasyCompactionArtifacts,
+): EasyCompactionArtifacts {
+  return {
+    checkpoint: newer.checkpoint,
+    reportFragments: [...older.reportFragments, ...newer.reportFragments],
+    reportStatus:
+      older.reportStatus === "valid" && newer.reportStatus === "valid" ? "valid" : "reportless",
+  };
+}
+
+async function runV2CompactorRequest(params: {
+  serializedConversation: string;
+  model: NonNullable<ExtensionContext["model"]>;
+  apiKey: string;
+  headers?: ProviderHeaders;
+  signal: AbortSignal;
+  previousSummary?: string;
+  continuityHints?: string;
+  instructionBlocks: readonly string[];
+  reportInstructions?: string;
+  variant: EasyCompactionPromptVariant;
+  checkpointOutputAllowanceTokens?: number;
+  reportOutputAllowanceTokens?: number;
+  reportOnly?: boolean;
+}) {
+  const request = buildV2CompactorRequest({
+    serializedConversation: params.serializedConversation,
+    previousSummary: params.previousSummary,
+    continuityHints: params.continuityHints,
+    instructionBlocks: params.instructionBlocks,
+    reportInstructions: params.reportInstructions,
+    variant: params.variant,
+    reportOnly: params.reportOnly,
+  });
+  const result = await compactionDeps.runEasyCompactorCall({
+    request,
+    model: params.model,
+    apiKey: params.apiKey, // secret-scan-ok: runtime credential reference
+    headers: params.headers,
+    signal: params.signal,
+    contextWindowTokens: resolveContextWindowTokens(params.model), // secret-scan-ok: token budget
+    checkpointOutputAllowanceTokens: params.reportOnly ? 1 : params.checkpointOutputAllowanceTokens, // secret-scan-ok: token budget
+    reportOutputAllowanceTokens: params.reportOutputAllowanceTokens, // secret-scan-ok: token budget
+  });
+  if (result.summaryNotSmaller) {
+    log.warn(
+      `Compaction outcome summary_not_smaller: source=${request.estimatedSourceInputTokens} ` +
+        `output=${result.outputTokens}.`,
+    );
+  }
+  return decodeEasyCompactionResponse(result.text, { reportOnly: params.reportOnly });
+}
+
+function isAbortError(error: unknown): boolean {
+  return error instanceof Error && error.name === "AbortError";
+}
+
+async function retryV2Report(params: {
+  serializedConversation: string;
+  sourceRange: CompactionCoveredRange;
+  sourceEntryIds: string[];
+  expectedNonce: string;
+  checkpoint: string;
+  model: NonNullable<ExtensionContext["model"]>;
+  apiKey: string;
+  headers?: ProviderHeaders;
+  signal: AbortSignal;
+  continuityHints?: string;
+  instructionBlocks: readonly string[];
+  reportInstructions?: string;
+  variant: EasyCompactionPromptVariant;
+  reportOutputAllowanceTokens?: number;
+}): Promise<CompactionReportFragment | null> {
+  try {
+    const decoded = await runV2CompactorRequest({
+      ...params,
+      previousSummary: params.checkpoint,
+      checkpointOutputAllowanceTokens: 1,
+      reportOnly: true,
+    });
+    if (!decoded.report.ok) return null;
+    const validated = validateCompactionReport({
+      report: decoded.report.text,
+      serializedConversation: params.serializedConversation,
+      expectedNonce: params.expectedNonce,
+      coveredRange: params.sourceRange,
+    });
+    return validated.ok
+      ? {
+          report: validated.report,
+          coveredRange: params.sourceRange,
+          entryIds: params.sourceEntryIds,
+        }
+      : null;
+  } catch (error) {
+    if (isAbortError(error)) throw error;
+    return null;
+  }
+}
+
+async function generateV2ReportOnlySerialized(params: {
+  serializedConversation: string;
+  checkpoint: string;
+  model: NonNullable<ExtensionContext["model"]>;
+  apiKey: string;
+  headers?: ProviderHeaders;
+  signal: AbortSignal;
+  continuityHints?: string;
+  instructionBlocks: readonly string[];
+  reportInstructions?: string;
+  expectedNonce: string;
+  reportRetryBudget: CompactionReportRetryBudget;
+  reportOutputAllowanceTokens?: number;
+}): Promise<EasyCompactionArtifacts> {
+  const sourceRange = resolveSerializedCompactionCoveredRange({
+    serializedConversation: params.serializedConversation,
+    expectedNonce: params.expectedNonce,
+  });
+  if (!sourceRange) {
+    return { checkpoint: params.checkpoint, reportFragments: [], reportStatus: "reportless" };
+  }
+  const sourceEntryIds = [
+    ...new Set(
+      parseProvisionalCompactionEntryMarkers(params.serializedConversation, {
+        expectedNonce: params.expectedNonce,
+      }).map((marker) => marker.entryId),
+    ),
+  ];
+  let decoded: Awaited<ReturnType<typeof runV2CompactorRequest>>;
+  try {
+    decoded = await runV2CompactorRequest({
+      ...params,
+      previousSummary: params.checkpoint,
+      variant: "update",
+      reportOnly: true,
+    });
+  } catch (error) {
+    if (isAbortError(error) || error instanceof SummaryRequestOverflowError) throw error;
+    let retriedReport: CompactionReportFragment | null = null;
+    if (params.reportRetryBudget.remaining > 0) {
+      params.reportRetryBudget.remaining -= 1;
+      retriedReport = await retryV2Report({
+        ...params,
+        sourceRange,
+        sourceEntryIds,
+        variant: "update",
+      });
+    }
+    return {
+      checkpoint: params.checkpoint,
+      reportFragments: retriedReport ? [retriedReport] : [],
+      reportStatus: retriedReport ? "valid" : "reportless",
+    };
+  }
+  const validated = decoded.report.ok
+    ? validateCompactionReport({
+        report: decoded.report.text,
+        serializedConversation: params.serializedConversation,
+        expectedNonce: params.expectedNonce,
+        coveredRange: sourceRange,
+      })
+    : null;
+  if (validated?.ok) {
+    return {
+      checkpoint: params.checkpoint,
+      reportFragments: [
+        { report: validated.report, coveredRange: sourceRange, entryIds: sourceEntryIds },
+      ],
+      reportStatus: "valid",
+    };
+  }
+  let retriedReport: CompactionReportFragment | null = null;
+  if (params.reportRetryBudget.remaining > 0) {
+    params.reportRetryBudget.remaining -= 1;
+    retriedReport = await retryV2Report({
+      ...params,
+      sourceRange,
+      sourceEntryIds,
+      variant: "update",
+    });
+  }
+  return {
+    checkpoint: params.checkpoint,
+    reportFragments: retriedReport ? [retriedReport] : [],
+    reportStatus: retriedReport ? "valid" : "reportless",
+  };
+}
+
+async function generateV2ReportOnlyMessageGroup(params: {
+  messages: AgentMessage[];
+  checkpoint: string;
+  model: NonNullable<ExtensionContext["model"]>;
+  apiKey: string;
+  headers?: ProviderHeaders;
+  signal: AbortSignal;
+  continuityHints?: string;
+  instructionBlocks: readonly string[];
+  reportInstructions?: string;
+  expectedNonce: string;
+  reportRetryBudget: CompactionReportRetryBudget;
+  reportOutputAllowanceTokens?: number;
+}): Promise<EasyCompactionArtifacts> {
+  const safeMessages = stripToolResultDetails(params.messages);
+  const serializedConversation = serializeConversation(convertToLlm(safeMessages));
+  try {
+    return await generateV2ReportOnlySerialized({ ...params, serializedConversation });
+  } catch (error) {
+    if (!(error instanceof SummaryRequestOverflowError)) throw error;
+    const midpoint = Math.floor(safeMessages.length / 2);
+    const split: [AgentMessage[], AgentMessage[]] | undefined =
+      safeMessages.length > 1
+        ? [safeMessages.slice(0, midpoint), safeMessages.slice(midpoint)]
+        : safeMessages[0]
+          ? (() => {
+              const single = splitOversizedMarkedMessage(safeMessages[0], params.expectedNonce);
+              return single ? [[single[0]], [single[1]]] : undefined;
+            })()
+          : undefined;
+    if (!split || split[0].length === 0 || split[1].length === 0) {
+      return {
+        checkpoint: params.checkpoint,
+        reportFragments: [],
+        reportStatus: "reportless",
+      };
+    }
+    const first = await generateV2ReportOnlyMessageGroup({ ...params, messages: split[0] });
+    const second = await generateV2ReportOnlyMessageGroup({ ...params, messages: split[1] });
+    return mergeEasyCompactionArtifacts(first, second);
+  }
+}
+
+export async function generateCompactionReportV2(params: {
+  messages: AgentMessage[];
+  checkpoint: string;
+  model: NonNullable<ExtensionContext["model"]>;
+  apiKey: string;
+  headers?: ProviderHeaders;
+  signal: AbortSignal;
+  maxChunkTokens: number;
+  continuityHints?: string;
+  instructionBlocks?: readonly string[];
+  reportInstructions?: string;
+  expectedNonce: string;
+  reportRetryBudget: CompactionReportRetryBudget;
+  reportOutputAllowanceTokens?: number;
+}): Promise<EasyCompactionArtifacts> {
+  const chunks = chunkMessagesByMaxTokens(params.messages, params.maxChunkTokens);
+  let artifacts: EasyCompactionArtifacts | undefined;
+  for (const chunk of chunks) {
+    const next = await generateV2ReportOnlyMessageGroup({
+      ...params,
+      messages: chunk,
+      instructionBlocks: params.instructionBlocks ?? [],
+    });
+    artifacts = artifacts ? mergeEasyCompactionArtifacts(artifacts, next) : next;
+  }
+  return (
+    artifacts ?? {
+      checkpoint: params.checkpoint,
+      reportFragments: [],
+      reportStatus: "valid",
+    }
+  );
+}
+
+async function summarizeV2SerializedConversation(params: {
+  serializedConversation: string;
+  model: NonNullable<ExtensionContext["model"]>;
+  apiKey: string;
+  headers?: ProviderHeaders;
+  signal: AbortSignal;
+  previousSummary?: string;
+  continuityHints?: string;
+  instructionBlocks: readonly string[];
+  reportInstructions?: string;
+  variant: EasyCompactionPromptVariant;
+  expectedNonce: string;
+  collectReport: boolean;
+  reportRetryBudget: CompactionReportRetryBudget;
+  checkpointOutputAllowanceTokens?: number;
+  reportOutputAllowanceTokens?: number;
+}): Promise<EasyCompactionArtifacts> {
+  const decoded = await runV2CompactorRequest(params);
+  if (!decoded.checkpoint.ok) {
+    throw new CompactionCheckpointInvalidError([`checkpoint_decode_${decoded.checkpoint.reason}`]);
+  }
+  const structure = validateCheckpointStructure(decoded.checkpoint.text, {
+    expectedNonce: params.expectedNonce,
+  });
+  if (!structure.ok) throw new CompactionCheckpointInvalidError(structure.reasons);
+  if (!params.collectReport) {
+    return { checkpoint: decoded.checkpoint.text, reportFragments: [], reportStatus: "valid" };
+  }
+
+  const sourceRange = resolveSerializedCompactionCoveredRange({
+    serializedConversation: params.serializedConversation,
+    expectedNonce: params.expectedNonce,
+  });
+  if (!sourceRange) {
+    return {
+      checkpoint: decoded.checkpoint.text,
+      reportFragments: [],
+      reportStatus: "reportless",
+    };
+  }
+  const sourceEntryIds = [
+    ...new Set(
+      parseProvisionalCompactionEntryMarkers(params.serializedConversation, {
+        expectedNonce: params.expectedNonce,
+      }).map((marker) => marker.entryId),
+    ),
+  ];
+  const validatedReport = decoded.report.ok
+    ? validateCompactionReport({
+        report: decoded.report.text,
+        serializedConversation: params.serializedConversation,
+        expectedNonce: params.expectedNonce,
+        coveredRange: sourceRange,
+      })
+    : null;
+  if (validatedReport?.ok) {
+    return {
+      checkpoint: decoded.checkpoint.text,
+      reportFragments: [
+        { report: validatedReport.report, coveredRange: sourceRange, entryIds: sourceEntryIds },
+      ],
+      reportStatus: "valid",
+    };
+  }
+
+  let retriedReport: CompactionReportFragment | null = null;
+  if (params.reportRetryBudget.remaining > 0) {
+    params.reportRetryBudget.remaining -= 1;
+    retriedReport = await retryV2Report({
+      ...params,
+      sourceRange,
+      sourceEntryIds,
+      checkpoint: decoded.checkpoint.text,
+    });
+  }
+  return {
+    checkpoint: decoded.checkpoint.text,
+    reportFragments: retriedReport ? [retriedReport] : [],
+    reportStatus: retriedReport ? "valid" : "reportless",
+  };
+}
+
+function splitOversizedMarkedMessage(
+  message: AgentMessage,
+  expectedNonce: string,
+): [AgentMessage, AgentMessage] | undefined {
+  const content = (message as { content?: unknown }).content;
+  const combinedText =
+    typeof content === "string"
+      ? content
+      : Array.isArray(content)
+        ? content
+            .flatMap((part) => {
+              if (!part || typeof part !== "object") return [];
+              const value = (part as { text?: unknown }).text;
+              return typeof value === "string" ? [value] : [];
+            })
+            .join("\n")
+        : "";
+  const markerPattern = new RegExp(`^${PROVISIONAL_EASY_ENTRY_MARKER_PATTERN}`, "u");
+  const markers: string[] = [];
+  let text = combinedText.trimStart();
+  while (text) {
+    const match = markerPattern.exec(text);
+    if (!match) break;
+    const parsed = parseProvisionalCompactionEntryMarkers(match[0], { expectedNonce });
+    const marker = parsed[0];
+    if (!marker) break;
+    markers.push(renderProvisionalCompactionEntryMarker(marker));
+    text = text.slice(match[0].length).trimStart();
+  }
+  if (markers.length === 0) return undefined;
+  const renderedMarkerBlock = markers.join("\n");
+  const split = splitSerializedConversation(text.trim());
+  if (!split) return undefined;
+  const nonTextParts = Array.isArray(content)
+    ? content.filter(
+        (part) =>
+          !part ||
+          typeof part !== "object" ||
+          typeof (part as { text?: unknown }).text !== "string",
+      )
+    : [];
+  const cloneWithText = (fragment: string, includeNonText: boolean): AgentMessage => {
+    const cloned = { ...message } as Record<string, unknown>;
+    cloned.content =
+      typeof content === "string"
+        ? `${renderedMarkerBlock}\n${fragment}`
+        : [
+            { type: "text", text: renderedMarkerBlock },
+            { type: "text", text: fragment },
+            ...(includeNonText ? nonTextParts : []),
+          ];
+    return cloned as unknown as AgentMessage;
+  };
+  return [cloneWithText(split[0], true), cloneWithText(split[1], false)];
+}
+
+async function summarizeV2MessageGroup(params: {
+  messages: AgentMessage[];
+  model: NonNullable<ExtensionContext["model"]>;
+  apiKey: string;
+  headers?: ProviderHeaders;
+  signal: AbortSignal;
+  previousSummary?: string;
+  continuityHints?: string;
+  instructionBlocks: readonly string[];
+  reportInstructions?: string;
+  variant: EasyCompactionPromptVariant;
+  expectedNonce: string;
+  collectReport: boolean;
+  reportRetryBudget: CompactionReportRetryBudget;
+  checkpointOutputAllowanceTokens?: number;
+  reportOutputAllowanceTokens?: number;
+}): Promise<EasyCompactionArtifacts> {
+  const safeMessages = stripToolResultDetails(params.messages);
+  const serializedConversation = serializeConversation(convertToLlm(safeMessages));
+  try {
+    return await summarizeV2SerializedConversation({ ...params, serializedConversation });
+  } catch (error) {
+    if (!(error instanceof SummaryRequestOverflowError)) throw error;
+    const midpoint = Math.floor(safeMessages.length / 2);
+    const split: [AgentMessage[], AgentMessage[]] | undefined =
+      safeMessages.length > 1
+        ? [safeMessages.slice(0, midpoint), safeMessages.slice(midpoint)]
+        : safeMessages[0]
+          ? (() => {
+              const single = splitOversizedMarkedMessage(safeMessages[0], params.expectedNonce);
+              return single ? [[single[0]], [single[1]]] : undefined;
+            })()
+          : undefined;
+    if (!split || split[0].length === 0 || split[1].length === 0) throw error;
+    log.warn(
+      `Compaction outcome summary_request_overflow (${error.phase}); reducing a marker-safe ` +
+        `source group of ${safeMessages.length} message(s).`,
+    );
+    const first = await summarizeV2MessageGroup({ ...params, messages: split[0] });
+    const second = await summarizeV2MessageGroup({
+      ...params,
+      messages: split[1],
+      previousSummary: first.checkpoint,
+      variant: "update",
+    });
+    return mergeEasyCompactionArtifacts(first, second);
+  }
+}
+
+async function summarizeV2Chunks(params: {
+  messages: AgentMessage[];
+  model: NonNullable<ExtensionContext["model"]>;
+  apiKey: string;
+  headers?: ProviderHeaders;
+  signal: AbortSignal;
+  previousSummary?: string;
+  continuityHints?: string;
+  instructionBlocks: readonly string[];
+  reportInstructions?: string;
+  variant: EasyCompactionPromptVariant;
+  expectedNonce: string;
+  collectReport: boolean;
+  reportRetryBudget: CompactionReportRetryBudget;
+  maxChunkTokens: number;
+  checkpointOutputAllowanceTokens?: number;
+  reportOutputAllowanceTokens?: number;
+}): Promise<EasyCompactionArtifacts> {
+  if (params.messages.length === 0) {
+    return {
+      checkpoint: params.previousSummary ?? DEFAULT_SUMMARY_FALLBACK,
+      reportFragments: [],
+      reportStatus: params.collectReport ? "reportless" : "valid",
+    };
+  }
+  const chunks = chunkMessagesByMaxTokens(params.messages, params.maxChunkTokens);
+  let artifacts: EasyCompactionArtifacts | undefined;
+  let previousSummary = params.previousSummary;
+  let hasProcessedChunk = false;
+  for (const chunk of chunks) {
+    const next = await summarizeV2MessageGroup({
+      ...params,
+      messages: chunk,
+      previousSummary,
+      variant: hasProcessedChunk ? "update" : params.variant,
+    });
+    artifacts = artifacts ? mergeEasyCompactionArtifacts(artifacts, next) : next;
+    previousSummary = next.checkpoint;
+    hasProcessedChunk = true;
+  }
+  return (
+    artifacts ?? {
+      checkpoint: params.previousSummary ?? DEFAULT_SUMMARY_FALLBACK,
+      reportFragments: [],
+      reportStatus: params.collectReport ? "reportless" : "valid",
+    }
+  );
+}
+
+export async function summarizeInStagesV2(params: {
+  messages: AgentMessage[];
+  model: NonNullable<ExtensionContext["model"]>;
+  apiKey: string;
+  headers?: ProviderHeaders;
+  signal: AbortSignal;
+  reserveTokens: number;
+  maxChunkTokens: number;
+  contextWindow: number;
+  previousSummary?: string;
+  continuityHints?: string;
+  instructionBlocks?: readonly string[];
+  reportInstructions?: string;
+  variant?: EasyCompactionPromptVariant;
+  expectedNonce: string;
+  reportRetryBudget?: CompactionReportRetryBudget;
+  checkpointOutputAllowanceTokens?: number;
+  reportOutputAllowanceTokens?: number;
+  parts?: number;
+  minMessagesForSplit?: number;
+}): Promise<EasyCompactionArtifacts> {
+  const reportRetryBudget = params.reportRetryBudget ?? { remaining: 1 };
+  const variant = params.variant ?? (params.previousSummary ? "update" : "initial");
+  const instructionBlocks =
+    variant === "split_turn"
+      ? [...(params.instructionBlocks ?? []), SPLIT_TURN_STAGING_INSTRUCTIONS]
+      : (params.instructionBlocks ?? []);
+  const minMessagesForSplit = Math.max(2, params.minMessagesForSplit ?? 4);
+  const parts = normalizeParts(params.parts ?? DEFAULT_PARTS, params.messages.length);
+  const totalTokens = estimateMessagesTokens(params.messages); // secret-scan-ok: token estimate
+  const common = {
+    ...params,
+    instructionBlocks,
+    variant,
+    reportRetryBudget,
+    collectReport: true,
+  };
+  if (
+    parts <= 1 ||
+    params.messages.length < minMessagesForSplit ||
+    totalTokens <= params.maxChunkTokens
+  ) {
+    return summarizeV2Chunks(common);
+  }
+
+  const splits = splitMessagesByTokenShare(params.messages, parts).filter(
+    (chunk) => chunk.length > 0,
+  );
+  if (splits.length <= 1) return summarizeV2Chunks(common);
+  const partials: EasyCompactionArtifacts[] = [];
+  for (const chunk of splits) {
+    partials.push(
+      await summarizeV2Chunks({
+        ...common,
+        messages: chunk,
+        previousSummary: undefined,
+        variant: variant === "split_turn" ? "split_turn" : "initial",
+      }),
+    );
+  }
+  const partialMessages: AgentMessage[] = partials.map((partial) => ({
+    role: "user",
+    content: partial.checkpoint,
+    timestamp: Date.now(),
+  }));
+  const merged = await summarizeV2Chunks({
+    ...common,
+    messages: partialMessages,
+    previousSummary: params.previousSummary,
+    variant: "merge",
+    collectReport: false,
+  });
+  const reportFragments = partials.flatMap((partial) => partial.reportFragments);
+  return {
+    checkpoint: merged.checkpoint,
+    reportFragments,
+    reportStatus: partials.every((partial) => partial.reportStatus === "valid")
+      ? "valid"
+      : "reportless",
+  };
+}
+
 /**
  * Summarize with progressive fallback for handling oversized messages.
  * If full summarization fails, tries partial summarization excluding oversized messages.
@@ -523,6 +1316,7 @@ export function pruneHistoryForContextShare(params: {
   maxContextTokens: number;
   maxHistoryShare?: number;
   parts?: number;
+  repairToolPairing?: boolean;
 }): {
   messages: AgentMessage[];
   droppedMessagesList: AgentMessage[];
@@ -554,7 +1348,10 @@ export function pruneHistoryForContextShare(params: {
     // orphaned tool_results (whose tool_use was in the dropped chunk).
     // repairToolUseResultPairing drops orphaned tool_results, preventing
     // "unexpected tool_use_id" errors from Anthropic's API.
-    const repairReport = repairToolUseResultPairing(flatRest);
+    const repairReport =
+      params.repairToolPairing === false
+        ? { messages: flatRest, droppedOrphanCount: 0 }
+        : repairToolUseResultPairing(flatRest);
     const repairedKept = repairReport.messages;
 
     // Track orphaned tool_results as dropped (they were in kept but their tool_use was dropped)
@@ -563,10 +1360,8 @@ export function pruneHistoryForContextShare(params: {
     droppedChunks += 1;
     droppedMessages += dropped.length + orphanedCount;
     droppedTokens += estimateMessagesTokens(dropped);
-    // Note: We don't have the actual orphaned messages to add to droppedMessagesList
-    // since repairToolUseResultPairing doesn't return them. This is acceptable since
-    // the dropped messages are used for summarization, and orphaned tool_results
-    // without their tool_use context aren't useful for summarization anyway.
+    // V2 callers disable repair because the source is a serialized text envelope,
+    // so every discarded marker remains available for exact report coverage.
     allDroppedMessages.push(...dropped);
     keptMessages = repairedKept;
   }
@@ -590,4 +1385,5 @@ export const __testing = {
   setRunEasyCompactorCallForTest(next?: typeof runEasyCompactorCall): void {
     compactionDeps.runEasyCompactorCall = next ?? runEasyCompactorCall;
   },
+  splitOversizedMarkedMessage,
 };

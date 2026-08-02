@@ -187,6 +187,27 @@ describe("pruneHistoryForContextShare", () => {
     expect(pruned.droppedMessages).toBeGreaterThan(pruned.droppedMessagesList.length);
   });
 
+  it("preserves orphaned tool results for the v2 serialized source envelope", () => {
+    const messages: AgentMessage[] = [
+      makeAssistantToolCall(1, "call_v2"),
+      makeToolResult(2, "call_v2", "result".repeat(500)),
+      { role: "user", content: "x".repeat(500), timestamp: 3 },
+    ];
+    const pruned = pruneHistoryForContextShare({
+      messages,
+      maxContextTokens: 2_000,
+      maxHistoryShare: 0.5,
+      parts: 2,
+      repairToolPairing: false,
+    });
+
+    const accountedFor = [...pruned.droppedMessagesList, ...pruned.messages]
+      .map((message) => message.timestamp)
+      .toSorted((left, right) => left - right);
+    expect(accountedFor).toEqual(messages.map((message) => message.timestamp));
+    expect(pruned.messages.some((message) => message.role === "toolResult")).toBe(true);
+  });
+
   it("keeps tool_result when its tool_use is also kept", () => {
     // Scenario: both tool_use and tool_result are in the kept portion
     const messages: AgentMessage[] = [

@@ -67,7 +67,7 @@ describe("runEasyCompactorCall", () => {
     });
     expect(context).not.toHaveProperty("tools");
     expect(JSON.stringify(context)).not.toContain("AGENTS.md");
-    expect(options).toMatchObject({ maxRetries: 0, maxTokens: 5_000 });
+    expect(options).toMatchObject({ maxRetries: 0, maxTokens: 5_064 });
   });
 
   it("enforces source plus both outputs plus fixed 1,000-token headroom", async () => {

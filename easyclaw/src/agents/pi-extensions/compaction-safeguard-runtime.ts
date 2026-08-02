@@ -1,5 +1,7 @@
 import type { Api, Model } from "@earendil-works/pi-ai";
 import type { AgentCompactionIdentifierPolicy } from "../../config/types.agent-defaults.js";
+import type { CompactionCoveredRange } from "../compaction-prompt.js";
+import type { CompactionQuality } from "../compaction.js";
 import { createSessionManagerRuntimeRegistry } from "./session-manager-runtime-registry.js";
 
 export type CompactionSafeguardRuntimeValue = {
@@ -24,13 +26,40 @@ export type CompactionSafeguardRuntimeValue = {
   qualityGuardMaxRetries?: number;
   checkpointOutputAllowanceTokens?: number;
   reportOutputAllowanceTokens?: number;
+  reportInstructions?: string;
+};
+
+export type CompactionReportHandoff = {
+  operationId: string;
+  coveredRange: CompactionCoveredRange;
+  report: string | null;
+  reportStatus: "valid" | "reportless";
+  quality: Exclude<CompactionQuality, "unsafe_to_discard">;
 };
 
 const registry = createSessionManagerRuntimeRegistry<CompactionSafeguardRuntimeValue>();
+const reportHandoffRegistry = createSessionManagerRuntimeRegistry<CompactionReportHandoff>();
 
 export const setCompactionSafeguardRuntime = registry.set;
 
 export const getCompactionSafeguardRuntime = registry.get;
+
+export function setCompactionReportHandoff(
+  sessionManager: unknown,
+  handoff: CompactionReportHandoff | null,
+): void {
+  reportHandoffRegistry.set(sessionManager, handoff);
+}
+
+export function takeCompactionReportHandoff(
+  sessionManager: unknown,
+  operationId: string,
+): CompactionReportHandoff | null {
+  const handoff = reportHandoffRegistry.get(sessionManager);
+  if (!handoff || handoff.operationId !== operationId) return null;
+  reportHandoffRegistry.set(sessionManager, null);
+  return handoff;
+}
 
 /**
  * Bind the exact operation around `session.compact()` without replacing the

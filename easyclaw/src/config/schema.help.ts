@@ -1042,6 +1042,8 @@ export const FIELD_HELP: Record<string, string> = {
     "Output token allowance reserved for the durable compaction checkpoint (default: 4000). It is clamped with the report allowance to fit the selected compaction model.",
   "agents.defaults.compaction.reportOutputAllowanceTokens":
     "Output token allowance reserved for the searchable compaction report (default: 1000). It is budgeted separately even when the current compactor emits a single artifact.",
+  "agents.defaults.compaction.reportInstructions":
+    "Optional operator-owned content template for searchable compaction reports (maximum 4,000 characters). It controls which important facts are listed; Easy still enforces the report tag, size cap, one-item-per-line format and exact entry-id citation grammar.",
   "agents.defaults.compaction.openaiServerCompaction":
     "Explicitly enables OpenAI Responses server-side compaction for managed sessions (default: false). Leave disabled to use Easy-owned warning, scheduling and persistence semantics.",
   "agents.defaults.compaction.reserveTokensFloor":
@@ -1053,7 +1055,7 @@ export const FIELD_HELP: Record<string, string> = {
   "agents.defaults.compaction.identifierInstructions":
     'Custom identifier-preservation instruction text used when identifierPolicy="custom". Keep this explicit and safety-focused so compaction summaries do not rewrite opaque IDs, URLs, hosts, or ports.',
   "agents.defaults.compaction.recentTurnsPreserve":
-    "Number of most recent user/assistant turns kept verbatim outside safeguard summarization (default: 3). Raise this to preserve exact recent dialogue context, or lower it to maximize compaction savings.",
+    "Number of most recent user/assistant turns represented as bounded excerpts outside safeguard summarization (default: 3). Raise this for more recent dialogue context, or lower it to maximise compaction savings.",
   "agents.defaults.compaction.qualityGuard":
     "Optional quality-audit retry settings for safeguard compaction summaries. Leave this disabled unless you explicitly want summary audits and one-shot regeneration on failed checks.",
   "agents.defaults.compaction.qualityGuard.enabled":

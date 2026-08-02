@@ -118,7 +118,10 @@ export async function runEasyCompactorCall(params: {
           apiKey: params.apiKey,
           headers: params.headers,
           signal: params.signal,
-          maxTokens: budget.checkpointOutputAllowanceTokens + budget.reportOutputAllowanceTokens,
+          maxTokens:
+            budget.checkpointOutputAllowanceTokens +
+            budget.reportOutputAllowanceTokens +
+            budget.outputFramingAllowanceTokens,
           maxRetries: 0,
           reasoning: "minimal",
         }),

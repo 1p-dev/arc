@@ -382,6 +382,7 @@ const TARGET_KEYS = [
   "agents.defaults.compaction.triggerTokens",
   "agents.defaults.compaction.checkpointOutputAllowanceTokens",
   "agents.defaults.compaction.reportOutputAllowanceTokens",
+  "agents.defaults.compaction.reportInstructions",
   "agents.defaults.compaction.openaiServerCompaction",
   "agents.defaults.compaction.reserveTokensFloor",
   "agents.defaults.compaction.maxHistoryShare",
@@ -821,7 +822,8 @@ describe("config help copy quality", () => {
     expect(identifierPolicy.includes('"custom"')).toBe(true);
 
     const recentTurnsPreserve = FIELD_HELP["agents.defaults.compaction.recentTurnsPreserve"];
-    expect(/recent.*turn|verbatim/i.test(recentTurnsPreserve)).toBe(true);
+    expect(/recent.*turn|bounded.*excerpt/i.test(recentTurnsPreserve)).toBe(true);
+    expect(recentTurnsPreserve).not.toMatch(/verbatim|exact recent dialogue/i);
     expect(/default:\s*3/i.test(recentTurnsPreserve)).toBe(true);
 
     const postCompactionSections = FIELD_HELP["agents.defaults.compaction.postCompactionSections"];

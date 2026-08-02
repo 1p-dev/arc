@@ -3,6 +3,7 @@ import { COMPACTOR_HEADROOM_TOKENS } from "./compaction-boundaries.js";
 export const MINIMUM_REPLY_HEADROOM_TOKENS = 1_000;
 export const DEFAULT_CHECKPOINT_OUTPUT_ALLOWANCE_TOKENS = 4_000;
 export const DEFAULT_REPORT_OUTPUT_ALLOWANCE_TOKENS = 1_000;
+export const COMPACTOR_OUTPUT_FRAMING_ALLOWANCE_TOKENS = 64;
 
 export const COMPACTION_MECHANISMS = [
   "local_easy",
@@ -361,6 +362,7 @@ export type CompactorInputBudgetResult =
       inputBudgetTokens: number;
       checkpointOutputAllowanceTokens: number;
       reportOutputAllowanceTokens: number;
+      outputFramingAllowanceTokens: typeof COMPACTOR_OUTPUT_FRAMING_ALLOWANCE_TOKENS;
       headroomTokens: typeof COMPACTOR_HEADROOM_TOKENS;
       clamps: CompactionClamp[];
     }
@@ -374,6 +376,7 @@ export type CompactorInputBudgetResult =
       inputBudgetTokens: 0;
       checkpointOutputAllowanceTokens: number;
       reportOutputAllowanceTokens: number;
+      outputFramingAllowanceTokens: typeof COMPACTOR_OUTPUT_FRAMING_ALLOWANCE_TOKENS;
       headroomTokens: typeof COMPACTOR_HEADROOM_TOKENS;
       clamps: CompactionClamp[];
     };
@@ -407,11 +410,12 @@ export function resolveCompactorInputBudget(params: {
     DEFAULT_REPORT_OUTPUT_ALLOWANCE_TOKENS,
   );
   const headroomTokens = COMPACTOR_HEADROOM_TOKENS;
+  const outputFramingAllowanceTokens = COMPACTOR_OUTPUT_FRAMING_ALLOWANCE_TOKENS; // secret-scan-ok: token budget
   const clamps: CompactionClamp[] = [];
 
   const maximumOutputs = Math.min(
-    providerMaxOutputTokens,
-    providerContractTokens - headroomTokens - fixedInputTokens - 1,
+    providerMaxOutputTokens - outputFramingAllowanceTokens,
+    providerContractTokens - headroomTokens - fixedInputTokens - outputFramingAllowanceTokens - 1,
   );
   if (maximumOutputs < 2) {
     return {
@@ -424,6 +428,7 @@ export function resolveCompactorInputBudget(params: {
       inputBudgetTokens: 0,
       checkpointOutputAllowanceTokens: 1,
       reportOutputAllowanceTokens: 1,
+      outputFramingAllowanceTokens,
       headroomTokens,
       clamps,
     };
@@ -460,6 +465,7 @@ export function resolveCompactorInputBudget(params: {
     fixedInputTokens -
     checkpointOutputAllowanceTokens -
     reportOutputAllowanceTokens -
+    outputFramingAllowanceTokens -
     headroomTokens;
   if (inputBudgetTokens <= 0) {
     return {
@@ -472,6 +478,7 @@ export function resolveCompactorInputBudget(params: {
       inputBudgetTokens: 0,
       checkpointOutputAllowanceTokens,
       reportOutputAllowanceTokens,
+      outputFramingAllowanceTokens,
       headroomTokens,
       clamps,
     };
@@ -486,6 +493,7 @@ export function resolveCompactorInputBudget(params: {
     inputBudgetTokens,
     checkpointOutputAllowanceTokens,
     reportOutputAllowanceTokens,
+    outputFramingAllowanceTokens,
     headroomTokens,
     clamps,
   };

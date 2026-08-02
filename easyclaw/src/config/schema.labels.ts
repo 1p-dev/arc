@@ -464,6 +464,7 @@ export const FIELD_LABELS: Record<string, string> = {
   "agents.defaults.compaction.checkpointOutputAllowanceTokens":
     "Compaction Checkpoint Output Allowance",
   "agents.defaults.compaction.reportOutputAllowanceTokens": "Compaction Report Output Allowance",
+  "agents.defaults.compaction.reportInstructions": "Compaction Report Instructions",
   "agents.defaults.compaction.openaiServerCompaction": "OpenAI Server Compaction",
   "agents.defaults.compaction.reserveTokensFloor": "Compaction Reserve Token Floor",
   "agents.defaults.compaction.maxHistoryShare": "Compaction Max History Share",

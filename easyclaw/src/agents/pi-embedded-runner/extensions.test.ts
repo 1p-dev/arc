@@ -30,6 +30,7 @@ function expectSafeguardRuntime(
     safeguardEnabled?: boolean;
     qualityGuardEnabled: boolean;
     qualityGuardMaxRetries?: number;
+    reportInstructions?: string;
   },
 ) {
   const { factories, sessionManager } = buildSafeguardFactories(cfg);
@@ -75,6 +76,7 @@ describe("buildEmbeddedExtensionFactories", () => {
               enabled: true,
               maxRetries: 2,
             },
+            reportInstructions: "Prioritise unresolved asks.",
           },
         },
       },
@@ -82,6 +84,7 @@ describe("buildEmbeddedExtensionFactories", () => {
     expectSafeguardRuntime(cfg, {
       qualityGuardEnabled: true,
       qualityGuardMaxRetries: 2,
+      reportInstructions: "Prioritise unresolved asks.",
     });
   });
 });

@@ -95,6 +95,7 @@ export const AgentDefaultsSchema = z
         triggerTokens: z.number().int().nonnegative().optional(),
         checkpointOutputAllowanceTokens: z.number().int().positive().optional(),
         reportOutputAllowanceTokens: z.number().int().positive().optional(),
+        reportInstructions: z.string().max(4000).optional(),
         openaiServerCompaction: z.boolean().optional(),
         reserveTokensFloor: z.number().int().nonnegative().optional(),
         maxHistoryShare: z.number().min(0.1).max(0.9).optional(),

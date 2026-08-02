@@ -93,6 +93,7 @@ export function buildEmbeddedExtensionFactories(params: {
       recentTurnsPreserve: compactionCfg?.recentTurnsPreserve,
       checkpointOutputAllowanceTokens: compactionCfg?.checkpointOutputAllowanceTokens,
       reportOutputAllowanceTokens: compactionCfg?.reportOutputAllowanceTokens,
+      reportInstructions: compactionCfg?.reportInstructions,
     });
     factories.push(compactionSafeguardExtension);
   }

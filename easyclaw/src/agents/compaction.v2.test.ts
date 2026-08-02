@@ -1,0 +1,664 @@
+import type { AgentMessage } from "@earendil-works/pi-agent-core";
+import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  EASY_COMPACTION_REPORT_MAX_CHARS,
+  extractCompactionReportCitations,
+  parseProvisionalCompactionEntryMarkers,
+  prefixCompactionMarkerToMessage,
+  renderProvisionalCompactionEntryMarker,
+} from "./compaction-prompt.js";
+import {
+  CompactionCheckpointInvalidError,
+  __testing,
+  assembleCompactionReportFragments,
+  generateCompactionReportV2,
+  summarizeInStagesV2,
+} from "./compaction.js";
+import {
+  runEasyCompactorCall as productionRunEasyCompactorCall,
+  SummaryRequestOverflowError,
+} from "./compactor-call.js";
+
+const nonce = "run-1:compact-1";
+const model = {
+  provider: "test",
+  model: "compactor",
+  contextWindow: 32_000,
+} as unknown as NonNullable<ExtensionContext["model"]>;
+
+function checkpoint(label = "Current state"): string {
+  return [
+    "## Goal",
+    "- Complete the task.",
+    "## Progress",
+    `- ${label}.`,
+    "## Decisions",
+    "- Use the v2 carrier.",
+    "## Constraints/Rules",
+    "- Preserve markers.",
+    "## Pending user asks",
+    "- Finish the plan.",
+    "## Next steps",
+    "- Verify the implementation.",
+    "## Critical context",
+    "- Reports are separate.",
+    "## Exact identifiers",
+    "- task-id-42",
+  ].join("\n");
+}
+
+function marker(entryId: string, offsetMinutes: number): string {
+  return renderProvisionalCompactionEntryMarker({
+    entryId,
+    turnNo: offsetMinutes + 1,
+    timestamp: Date.parse("2026-08-02T10:00:00Z") + offsetMinutes * 60_000,
+    nonce,
+  });
+}
+
+function markedUser(entryId: string, offsetMinutes: number, text = "source"): AgentMessage {
+  return prefixCompactionMarkerToMessage(
+    { role: "user", content: text, timestamp: Date.now() },
+    marker(entryId, offsetMinutes),
+  );
+}
+
+function carrierResult(text: string) {
+  return {
+    text,
+    inputTokens: 100,
+    outputTokens: 20,
+    summaryNotSmaller: false,
+    budget: {} as never,
+  };
+}
+
+function validResponseForEnvelope(envelope: string, label = "Current state"): string {
+  const ids = parseProvisionalCompactionEntryMarkers(envelope, { expectedNonce: nonce }).map(
+    (entry) => entry.entryId,
+  );
+  const first = ids[0];
+  const last = ids.at(-1);
+  const report =
+    first && last
+      ? `- Important state {"fromEntryId":"${first}","toEntryId":"${last}"}`
+      : "- Merge call has no source citations.";
+  return `<easy-checkpoint>${checkpoint(label)}</easy-checkpoint>\n<easy-report>${report}</easy-report>`;
+}
+
+function baseParams(messages: AgentMessage[]) {
+  return {
+    messages,
+    model,
+    apiKey: "test", // pragma: allowlist secret
+    signal: new AbortController().signal,
+    reserveTokens: 4_000,
+    maxChunkTokens: 20_000,
+    contextWindow: 32_000,
+    expectedNonce: nonce,
+  };
+}
+
+describe("v2 staged compaction", () => {
+  afterEach(() => {
+    __testing.setRunEasyCompactorCallForTest();
+  });
+
+  it("returns separately decoded checkpoint and report artefacts", async () => {
+    const run = vi.fn<typeof productionRunEasyCompactorCall>(async ({ request }) =>
+      carrierResult(validResponseForEnvelope(request.userMessage)),
+    );
+    __testing.setRunEasyCompactorCallForTest(run);
+    const result = await summarizeInStagesV2(
+      baseParams([markedUser("entry-a", 0), markedUser("entry-b", 1)]),
+    );
+    expect(result.checkpoint).toBe(checkpoint());
+    expect(result.reportStatus).toBe("valid");
+    expect(result.reportFragments).toEqual([
+      expect.objectContaining({
+        coveredRange: expect.objectContaining({
+          firstEntryId: "entry-a",
+          lastEntryId: "entry-b",
+        }),
+      }),
+    ]);
+    expect(run).toHaveBeenCalledTimes(1);
+  });
+
+  it("merges checkpoint stages while keeping report fragments in source order", async () => {
+    const run = vi.fn<typeof productionRunEasyCompactorCall>(async ({ request }) => {
+      const isMerge = request.systemPrompt.includes("Merge the supplied checkpoint fragments");
+      return carrierResult(
+        validResponseForEnvelope(request.userMessage, isMerge ? "Merged state" : "Partial state"),
+      );
+    });
+    __testing.setRunEasyCompactorCallForTest(run);
+    const long = "source detail ".repeat(120);
+    const result = await summarizeInStagesV2({
+      ...baseParams([
+        markedUser("entry-a", 0, long),
+        markedUser("entry-b", 1, long),
+        markedUser("entry-c", 2, long),
+        markedUser("entry-d", 3, long),
+      ]),
+      maxChunkTokens: 900,
+      parts: 2,
+      minMessagesForSplit: 2,
+    });
+    expect(result.checkpoint).toBe(checkpoint("Merged state"));
+    expect(result.reportStatus).toBe("valid");
+    expect(result.reportFragments.map((fragment) => fragment.coveredRange.firstEntryId)).toEqual([
+      "entry-a",
+      "entry-b",
+      "entry-c",
+      "entry-d",
+    ]);
+    expect(result.reportFragments.map((fragment) => fragment.coveredRange.lastEntryId)).toEqual([
+      "entry-a",
+      "entry-b",
+      "entry-c",
+      "entry-d",
+    ]);
+    expect(run).toHaveBeenCalledTimes(5);
+  });
+
+  it("starts independent staged partials fresh and introduces prior state only at merge", async () => {
+    const requests: Array<{ systemPrompt: string; userMessage: string }> = [];
+    const run = vi.fn<typeof productionRunEasyCompactorCall>(async ({ request }) => {
+      requests.push(request);
+      return carrierResult(validResponseForEnvelope(request.userMessage));
+    });
+    __testing.setRunEasyCompactorCallForTest(run);
+    const source = "source detail ".repeat(60);
+    await summarizeInStagesV2({
+      ...baseParams([
+        markedUser("entry-a", 0, source),
+        markedUser("entry-b", 1, source),
+        markedUser("entry-c", 2, source),
+        markedUser("entry-d", 3, source),
+      ]),
+      previousSummary: checkpoint("Prior state"),
+      maxChunkTokens: 600,
+      parts: 2,
+      minMessagesForSplit: 2,
+    });
+
+    const initialRequests = requests.filter((request) =>
+      request.systemPrompt.includes("Create a new checkpoint from the covered source region."),
+    );
+    const mergeRequests = requests.filter((request) =>
+      request.systemPrompt.includes("Merge the supplied checkpoint fragments"),
+    );
+    expect(initialRequests).toHaveLength(2);
+    expect(
+      initialRequests.every((request) => request.userMessage.includes("<previous-summary>\nnone")),
+    ).toBe(true);
+    expect(mergeRequests).toHaveLength(1);
+    expect(mergeRequests[0]?.userMessage).toContain(checkpoint("Prior state"));
+  });
+
+  it("keeps report mechanics fixed around a custom carrier template", async () => {
+    const requests: Array<{ systemPrompt: string }> = [];
+    const run = vi.fn<typeof productionRunEasyCompactorCall>(async ({ request }) => {
+      requests.push(request);
+      return carrierResult(validResponseForEnvelope(request.userMessage));
+    });
+    __testing.setRunEasyCompactorCallForTest(run);
+    await summarizeInStagesV2({
+      ...baseParams([markedUser("entry-a", 0)]),
+      reportInstructions: "Emphasise decisions and unresolved asks.",
+    });
+    expect(requests[0]?.systemPrompt).toContain("Operator-owned report content template");
+    expect(requests[0]?.systemPrompt).toContain("Emphasise decisions and unresolved asks.");
+    expect(requests[0]?.systemPrompt).toContain("Write one citation-bearing list item per line");
+  });
+
+  it("keeps the split-prefix contract on independent fragments and their merge", async () => {
+    const requests: Array<{ systemPrompt: string; userMessage: string }> = [];
+    const run = vi.fn<typeof productionRunEasyCompactorCall>(async ({ request }) => {
+      requests.push(request);
+      return carrierResult(validResponseForEnvelope(request.userMessage));
+    });
+    __testing.setRunEasyCompactorCallForTest(run);
+    const source = "split prefix detail ".repeat(80);
+    await summarizeInStagesV2({
+      ...baseParams([
+        markedUser("entry-a", 0, source),
+        markedUser("entry-b", 1, source),
+        markedUser("entry-c", 2, source),
+        markedUser("entry-d", 3, source),
+      ]),
+      variant: "split_turn",
+      instructionBlocks: ["Operator split focus."],
+      maxChunkTokens: 800,
+      parts: 2,
+      minMessagesForSplit: 2,
+    });
+    expect(requests.length).toBeGreaterThanOrEqual(3);
+    expect(
+      requests.every((request) => request.systemPrompt.includes("Platform split-prefix contract")),
+    ).toBe(true);
+    expect(
+      requests.every(
+        (request) =>
+          request.systemPrompt.indexOf("Operator split focus.") <
+          request.systemPrompt.indexOf("Platform split-prefix contract"),
+      ),
+    ).toBe(true);
+    expect(
+      requests.filter((request) =>
+        request.systemPrompt.includes("Checkpoint this prefix of a split turn"),
+      ).length,
+    ).toBeGreaterThanOrEqual(2);
+    expect(
+      requests.some((request) =>
+        request.systemPrompt.includes("Merge the supplied checkpoint fragments"),
+      ),
+    ).toBe(true);
+  });
+
+  it("uses one bounded report-only retry", async () => {
+    const run = vi.fn<typeof productionRunEasyCompactorCall>(async ({ request }) => {
+      if (request.systemPrompt.includes("repairing only a companion report")) {
+        return carrierResult(
+          '<easy-report>- Fixed {"fromEntryId":"entry-a","toEntryId":"entry-b"}</easy-report>',
+        );
+      }
+      return carrierResult(
+        `<easy-checkpoint>${checkpoint()}</easy-checkpoint>\n<easy-report>- Forged {"fromEntryId":"unknown","toEntryId":"entry-b"}</easy-report>`,
+      );
+    });
+    __testing.setRunEasyCompactorCallForTest(run);
+    const result = await summarizeInStagesV2(
+      baseParams([markedUser("entry-a", 0), markedUser("entry-b", 1)]),
+    );
+    expect(result.reportStatus).toBe("valid");
+    expect(result.reportFragments[0]?.report).toContain("Fixed");
+    expect(run).toHaveBeenCalledTimes(2);
+  });
+
+  it("repairs a missing report without regenerating its valid checkpoint", async () => {
+    const run = vi.fn<typeof productionRunEasyCompactorCall>(async ({ request }) =>
+      request.systemPrompt.includes("repairing only a companion report")
+        ? carrierResult(
+            '<easy-report>- Fixed {"fromEntryId":"entry-a","toEntryId":"entry-b"}</easy-report>',
+          )
+        : carrierResult(`<easy-checkpoint>${checkpoint()}</easy-checkpoint>`),
+    );
+    __testing.setRunEasyCompactorCallForTest(run);
+    const result = await summarizeInStagesV2(
+      baseParams([markedUser("entry-a", 0), markedUser("entry-b", 1)]),
+    );
+    expect(result.checkpoint).toBe(checkpoint());
+    expect(result.reportStatus).toBe("valid");
+    expect(run).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps a valid checkpoint reportless when missing-report repair fails", async () => {
+    const run = vi.fn<typeof productionRunEasyCompactorCall>(async ({ request }) =>
+      request.systemPrompt.includes("repairing only a companion report")
+        ? carrierResult("<easy-report>- Still uncited</easy-report>")
+        : carrierResult(`<easy-checkpoint>${checkpoint()}</easy-checkpoint>`),
+    );
+    __testing.setRunEasyCompactorCallForTest(run);
+    const result = await summarizeInStagesV2(
+      baseParams([markedUser("entry-a", 0), markedUser("entry-b", 1)]),
+    );
+    expect(result.checkpoint).toBe(checkpoint());
+    expect(result.reportStatus).toBe("reportless");
+    expect(result.reportFragments).toEqual([]);
+    expect(run).toHaveBeenCalledTimes(2);
+  });
+
+  it("proceeds reportless after the bounded retry remains invalid", async () => {
+    const run = vi.fn<typeof productionRunEasyCompactorCall>(async () =>
+      carrierResult(
+        `<easy-checkpoint>${checkpoint()}</easy-checkpoint>\n<easy-report>- No citation</easy-report>`,
+      ),
+    );
+    __testing.setRunEasyCompactorCallForTest(run);
+    const result = await summarizeInStagesV2(
+      baseParams([markedUser("entry-a", 0), markedUser("entry-b", 1)]),
+    );
+    expect(result.reportStatus).toBe("reportless");
+    expect(result.reportFragments).toEqual([]);
+    expect(run).toHaveBeenCalledTimes(2);
+  });
+
+  it("surfaces checkpoint-invalid output only through the quality error", async () => {
+    const run = vi.fn<typeof productionRunEasyCompactorCall>(async () =>
+      carrierResult(
+        "<easy-checkpoint>missing headings</easy-checkpoint><easy-report>none</easy-report>",
+      ),
+    );
+    __testing.setRunEasyCompactorCallForTest(run);
+    const failure = summarizeInStagesV2(baseParams([markedUser("entry-a", 0)]));
+    await expect(failure).rejects.toBeInstanceOf(CompactionCheckpointInvalidError);
+    await expect(failure).rejects.toMatchObject({ outcome: "unsafe_to_discard" });
+    expect(run).toHaveBeenCalledTimes(1);
+  });
+
+  it("preserves assistant role and metadata when splitting one oversized marked message", () => {
+    const message = prefixCompactionMarkerToMessage(
+      {
+        role: "assistant",
+        content: [{ type: "text", text: `first\n${"x".repeat(2_000)}\nlast` }],
+        api: "openai-responses",
+        provider: "test",
+        model: "compactor",
+        usage: {
+          input: 1,
+          output: 1,
+          cacheRead: 0,
+          cacheWrite: 0,
+          totalTokens: 2,
+          cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+        },
+        stopReason: "stop",
+        timestamp: 1,
+      },
+      marker("entry-assistant", 0),
+    );
+    const split = __testing.splitOversizedMarkedMessage(message, nonce);
+    expect(split?.[0]).toMatchObject({ role: "assistant", provider: "test", model: "compactor" });
+    expect(split?.[1]).toMatchObject({ role: "assistant", provider: "test", model: "compactor" });
+    expect(JSON.stringify(split?.[0])).toContain("entry-assistant");
+    expect(JSON.stringify(split?.[1])).toContain("entry-assistant");
+  });
+
+  it("preserves tool-result identity when splitting one oversized marked message", () => {
+    const message = prefixCompactionMarkerToMessage(
+      {
+        role: "toolResult",
+        toolCallId: "call-1",
+        toolName: "exec",
+        content: [{ type: "text", text: `first\n${"x".repeat(2_000)}\nlast` }],
+        isError: false,
+        timestamp: 1,
+      },
+      marker("entry-tool", 0),
+    );
+    const split = __testing.splitOversizedMarkedMessage(message, nonce);
+    expect(split?.[0]).toMatchObject({
+      role: "toolResult",
+      toolCallId: "call-1",
+      toolName: "exec",
+      isError: false,
+    });
+    expect(split?.[1]).toMatchObject({
+      role: "toolResult",
+      toolCallId: "call-1",
+      toolName: "exec",
+      isError: false,
+    });
+    expect(JSON.stringify(split?.[0])).toContain("entry-tool");
+    expect(JSON.stringify(split?.[1])).toContain("entry-tool");
+  });
+
+  it("preserves every leading marker when splitting one oversized source message", () => {
+    const messageMarker = marker("entry-message", 1);
+    const stateMarker = marker("entry-state", 0);
+    const message = prefixCompactionMarkerToMessage(
+      prefixCompactionMarkerToMessage(
+        { role: "user", content: `first\n${"x".repeat(2_000)}\nlast`, timestamp: 1 },
+        messageMarker,
+      ),
+      stateMarker,
+    );
+    const split = __testing.splitOversizedMarkedMessage(message, nonce);
+    expect(split).toBeDefined();
+    for (const fragment of split ?? []) {
+      const content = (fragment as { content?: unknown }).content;
+      const markerSource =
+        typeof content === "string"
+          ? content
+          : Array.isArray(content)
+            ? content
+                .flatMap((part) => {
+                  const text =
+                    part && typeof part === "object" ? (part as { text?: unknown }).text : null;
+                  return typeof text === "string" ? [text] : [];
+                })
+                .join("\n")
+            : "";
+      const ids = parseProvisionalCompactionEntryMarkers(markerSource, {
+        expectedNonce: nonce,
+      }).map((entry) => entry.entryId);
+      expect(ids).toEqual(["entry-state", "entry-message"]);
+    }
+  });
+
+  it("fails open when preserved-group report generation errors after its shared retry", async () => {
+    const run = vi.fn<typeof productionRunEasyCompactorCall>(async () => {
+      throw new Error("provider unavailable");
+    });
+    __testing.setRunEasyCompactorCallForTest(run);
+    const retryBudget = { remaining: 1 };
+    const result = await generateCompactionReportV2({
+      ...baseParams([markedUser("entry-a", 0)]),
+      checkpoint: checkpoint(),
+      reportRetryBudget: retryBudget,
+    });
+    expect(result).toEqual({
+      checkpoint: checkpoint(),
+      reportFragments: [],
+      reportStatus: "reportless",
+    });
+    expect(retryBudget.remaining).toBe(0);
+    expect(run).toHaveBeenCalledTimes(2);
+  });
+
+  it("retries provider overflow by reducing marker-safe message groups", async () => {
+    let calls = 0;
+    const run = vi.fn<typeof productionRunEasyCompactorCall>(async ({ request }) => {
+      calls += 1;
+      if (calls === 1) throw new SummaryRequestOverflowError("provider limit", "provider");
+      return carrierResult(validResponseForEnvelope(request.userMessage, `Call ${calls}`));
+    });
+    __testing.setRunEasyCompactorCallForTest(run);
+    const result = await summarizeInStagesV2(
+      baseParams([markedUser("entry-a", 0), markedUser("entry-b", 1)]),
+    );
+    expect(result.checkpoint).toBe(checkpoint("Call 3"));
+    expect(result.reportFragments).toHaveLength(2);
+    expect(run).toHaveBeenCalledTimes(3);
+  });
+
+  it("caps assembled reports at whole citation-bearing items without narrowing metadata", () => {
+    const orderedEntryIds = Array.from({ length: 12 }, (_, index) => `entry-${index}`);
+    const operationCoveredRange = {
+      firstEntryId: orderedEntryIds[0]!,
+      lastEntryId: orderedEntryIds.at(-1)!,
+      fromTs: 1,
+      toTs: 12,
+    };
+    const fragments = orderedEntryIds.map((entryId, index) => ({
+      report:
+        `- ${`Important detail ${index}. `.repeat(40)}` +
+        JSON.stringify({ fromEntryId: entryId, toEntryId: entryId }),
+      coveredRange: {
+        firstEntryId: entryId,
+        lastEntryId: entryId,
+        fromTs: index + 1,
+        toTs: index + 1,
+      },
+      entryIds: [entryId],
+    }));
+
+    const assembled = assembleCompactionReportFragments({
+      fragments: [...fragments].reverse(),
+      orderedEntryIds,
+      operationCoveredRange,
+    });
+
+    expect(assembled.ok).toBe(true);
+    if (!assembled.ok) return;
+    expect(assembled.report.length).toBeLessThanOrEqual(EASY_COMPACTION_REPORT_MAX_CHARS);
+    expect(assembled.omitted).toBe(true);
+    expect(assembled.coveredRange).toBe(operationCoveredRange);
+    const citedIds = extractCompactionReportCitations(assembled.report).map(
+      (citation) => citation.fromEntryId,
+    );
+    expect(citedIds).toEqual(orderedEntryIds);
+  });
+
+  it("fails reportless when required citation items alone exceed the operation cap", () => {
+    const orderedEntryIds = Array.from(
+      { length: 100 },
+      (_, index) => `entry-with-a-deliberately-long-identifier-${index}`,
+    );
+    const operationCoveredRange = {
+      firstEntryId: orderedEntryIds[0]!,
+      lastEntryId: orderedEntryIds.at(-1)!,
+      fromTs: 1,
+      toTs: 100,
+    };
+    const assembled = assembleCompactionReportFragments({
+      fragments: orderedEntryIds.map((entryId, index) => ({
+        report: `- Detail ${JSON.stringify({ fromEntryId: entryId, toEntryId: entryId })}`,
+        coveredRange: {
+          firstEntryId: entryId,
+          lastEntryId: entryId,
+          fromTs: index + 1,
+          toTs: index + 1,
+        },
+        entryIds: [entryId],
+      })),
+      orderedEntryIds,
+      operationCoveredRange,
+    });
+
+    expect(assembled).toEqual({ ok: false, reason: "report_cap_too_small_for_ranges" });
+  });
+
+  it("reserves complete minimal citation coverage before upgrading an early large fragment", () => {
+    const firstCitation = { fromEntryId: "entry-a", toEntryId: "entry-a" };
+    const secondCitation = { fromEntryId: "entry-b", toEntryId: "entry-b" };
+    const assembled = assembleCompactionReportFragments({
+      fragments: [
+        {
+          report: `- ${"x".repeat(3_900)} ${JSON.stringify(firstCitation)}`,
+          coveredRange: {
+            firstEntryId: "entry-a",
+            lastEntryId: "entry-a",
+            fromTs: 1,
+            toTs: 1,
+          },
+          entryIds: ["entry-a"],
+        },
+        {
+          report: `- Later detail ${JSON.stringify(secondCitation)}`,
+          coveredRange: {
+            firstEntryId: "entry-b",
+            lastEntryId: "entry-b",
+            fromTs: 2,
+            toTs: 2,
+          },
+          entryIds: ["entry-b"],
+        },
+      ],
+      orderedEntryIds: ["entry-a", "entry-b"],
+      operationCoveredRange: {
+        firstEntryId: "entry-a",
+        lastEntryId: "entry-b",
+        fromTs: 1,
+        toTs: 2,
+      },
+    });
+    expect(assembled.ok).toBe(true);
+    if (!assembled.ok) return;
+    expect(assembled.omitted).toBe(true);
+    expect(extractCompactionReportCitations(assembled.report)).toEqual([
+      firstCitation,
+      secondCitation,
+    ]);
+  });
+
+  it("rejects endpoint-complete fragments with an interior marker-id gap", () => {
+    const assembled = assembleCompactionReportFragments({
+      fragments: [
+        {
+          report: '- State {"fromEntryId":"entry-a","toEntryId":"entry-c"}',
+          coveredRange: {
+            firstEntryId: "entry-a",
+            lastEntryId: "entry-c",
+            fromTs: 1,
+            toTs: 3,
+          },
+          entryIds: ["entry-a", "entry-c"],
+        },
+      ],
+      orderedEntryIds: ["entry-a", "entry-b", "entry-c"],
+      operationCoveredRange: {
+        firstEntryId: "entry-a",
+        lastEntryId: "entry-c",
+        fromTs: 1,
+        toTs: 3,
+      },
+    });
+
+    expect(assembled).toEqual({ ok: false, reason: "fragment_entry_ids_invalid" });
+  });
+
+  it("rejects a non-contiguous fragment even when another fragment fills its marker gap", () => {
+    const range = {
+      firstEntryId: "entry-a",
+      lastEntryId: "entry-c",
+      fromTs: 1,
+      toTs: 3,
+    };
+    const assembled = assembleCompactionReportFragments({
+      fragments: [
+        {
+          report: '- Outer {"fromEntryId":"entry-a","toEntryId":"entry-c"}',
+          coveredRange: range,
+          entryIds: ["entry-a", "entry-c"],
+        },
+        {
+          report: '- Middle {"fromEntryId":"entry-b","toEntryId":"entry-b"}',
+          coveredRange: {
+            firstEntryId: "entry-b",
+            lastEntryId: "entry-b",
+            fromTs: 2,
+            toTs: 2,
+          },
+          entryIds: ["entry-b"],
+        },
+      ],
+      orderedEntryIds: ["entry-a", "entry-b", "entry-c"],
+      operationCoveredRange: range,
+    });
+    expect(assembled).toEqual({ ok: false, reason: "fragment_entry_ids_invalid" });
+  });
+
+  it("keeps generation order for duplicated multi-marker oversized ranges", () => {
+    const range = {
+      firstEntryId: "entry-state",
+      lastEntryId: "entry-message",
+      fromTs: 1,
+      toTs: 2,
+    };
+    const assembled = assembleCompactionReportFragments({
+      fragments: [
+        {
+          report: '- First half {"fromEntryId":"entry-state","toEntryId":"entry-message"}',
+          coveredRange: range,
+          entryIds: ["entry-state", "entry-message"],
+        },
+        {
+          report: '- Second half {"fromEntryId":"entry-state","toEntryId":"entry-message"}',
+          coveredRange: range,
+          entryIds: ["entry-state", "entry-message"],
+        },
+      ],
+      orderedEntryIds: ["entry-state", "entry-message"],
+      operationCoveredRange: range,
+    });
+    expect(assembled.ok).toBe(true);
+    if (!assembled.ok) return;
+    expect(assembled.report.indexOf("First half")).toBeLessThan(
+      assembled.report.indexOf("Second half"),
+    );
+  });
+});

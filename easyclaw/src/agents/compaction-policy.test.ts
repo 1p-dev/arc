@@ -164,8 +164,9 @@ describe("resolveCompactorInputBudget", () => {
       ok: true,
       checkpointOutputAllowanceTokens: DEFAULT_CHECKPOINT_OUTPUT_ALLOWANCE_TOKENS,
       reportOutputAllowanceTokens: DEFAULT_REPORT_OUTPUT_ALLOWANCE_TOKENS,
+      outputFramingAllowanceTokens: 64,
       headroomTokens: 1_000,
-      inputBudgetTokens: 24_000,
+      inputBudgetTokens: 23_936,
     });
   });
 
@@ -186,6 +187,7 @@ describe("resolveCompactorInputBudget", () => {
         result.inputBudgetTokens +
         result.checkpointOutputAllowanceTokens +
         result.reportOutputAllowanceTokens +
+        result.outputFramingAllowanceTokens +
         result.headroomTokens,
     ).toBeLessThanOrEqual(result.providerContractTokens);
   });

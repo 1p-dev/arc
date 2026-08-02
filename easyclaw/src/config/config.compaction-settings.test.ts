@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { loadConfig } from "./config.js";
 import { withTempHomeConfig } from "./test-helpers.js";
+import { OpenClawSchema } from "./zod-schema.js";
 
 describe("config compaction settings", () => {
   it("preserves safeguard compaction values", async () => {
@@ -13,6 +14,7 @@ describe("config compaction settings", () => {
               reserveTokensFloor: 12_345,
               identifierPolicy: "custom",
               identifierInstructions: "Keep ticket IDs unchanged.",
+              reportInstructions: "Emphasise decisions and unresolved asks.",
               qualityGuard: {
                 enabled: true,
                 maxRetries: 2,
@@ -31,6 +33,9 @@ describe("config compaction settings", () => {
         expect(cfg.agents?.defaults?.compaction?.identifierPolicy).toBe("custom");
         expect(cfg.agents?.defaults?.compaction?.identifierInstructions).toBe(
           "Keep ticket IDs unchanged.",
+        );
+        expect(cfg.agents?.defaults?.compaction?.reportInstructions).toBe(
+          "Emphasise decisions and unresolved asks.",
         );
         expect(cfg.agents?.defaults?.compaction?.qualityGuard?.enabled).toBe(true);
         expect(cfg.agents?.defaults?.compaction?.qualityGuard?.maxRetries).toBe(2);
@@ -125,5 +130,18 @@ describe("config compaction settings", () => {
         expect(cfg.agents?.defaults?.compaction?.qualityGuard?.maxRetries).toBe(99);
       },
     );
+  });
+
+  it("rejects report instructions above the bounded operator template limit", () => {
+    const parsed = OpenClawSchema.safeParse({
+      agents: {
+        defaults: {
+          compaction: {
+            reportInstructions: "x".repeat(4_001),
+          },
+        },
+      },
+    });
+    expect(parsed.success).toBe(false);
   });
 });

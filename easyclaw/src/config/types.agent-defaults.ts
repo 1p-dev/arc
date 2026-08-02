@@ -320,6 +320,8 @@ export type AgentCompactionConfig = {
   checkpointOutputAllowanceTokens?: number;
   /** Output tokens reserved for the searchable compaction report artifact. */
   reportOutputAllowanceTokens?: number;
+  /** Operator-owned content template for compaction reports. Platform framing and citations remain fixed. */
+  reportInstructions?: string;
   /** Explicitly opt in to OpenAI Responses server-side compaction. Default: false. */
   openaiServerCompaction?: boolean;
   /** Minimum reserve tokens enforced for Pi compaction (0 disables the floor). */
@@ -328,7 +330,7 @@ export type AgentCompactionConfig = {
   maxHistoryShare?: number;
   /** Additional compaction-summary instructions that can preserve language or persona continuity. */
   customInstructions?: string;
-  /** Preserve this many most-recent user/assistant turns verbatim in compaction summary context. */
+  /** Preserve bounded excerpts from this many most-recent user/assistant turns. */
   recentTurnsPreserve?: number;
   /** Identifier-preservation instruction policy for compaction summaries. */
   identifierPolicy?: AgentCompactionIdentifierPolicy;
