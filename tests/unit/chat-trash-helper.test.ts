@@ -12,6 +12,11 @@ const PROJECT_ID = "dedicated-test-project";
 const EMPTY_GENERATION_REFUSAL =
   "Stale chat cleanup stopped before runtime cleanup: " +
   "stale_absent_transcript_unverified:lineage_complete";
+const CATALOGUE_GENERATION_ID = "01234567-89ab-4cde-8f01-23456789abcd";
+const OTHER_CATALOGUE_GENERATION_ID = "fedcba98-7654-4abc-8def-0123456789ab";
+const EMPTY_CATALOGUE_GENERATION_REFUSAL =
+  `The current chat catalogue generation changed from ${CATALOGUE_GENERATION_ID} ` +
+  "to ; permanent deletion was refused.";
 
 type RequestClient = Parameters<typeof permanentlyDeleteTestChatsWithEmptyGenerationRecovery>[0];
 
@@ -25,6 +30,44 @@ function trashItem(overrides: Record<string, unknown> = {}) {
     sessionId: SESSION_ID,
     generationIds: [SESSION_ID],
     lineageStatus: "complete",
+    agentId: AGENT_ID,
+    projectId: PROJECT_ID,
+    ...overrides,
+  };
+}
+
+function catalogueEmptyTrashItem(overrides: Record<string, unknown> = {}) {
+  return trashItem({
+    sessionId: CATALOGUE_GENERATION_ID,
+    generationIds: [CATALOGUE_GENERATION_ID],
+    ...overrides,
+  });
+}
+
+function catalogueEmptyRuntimeGroup(
+  memberOverrides: Record<string, unknown> = {},
+  groupOverrides: Record<string, unknown> = {},
+) {
+  return {
+    rootKey: ROOT_KEY,
+    activeKey: ROOT_KEY,
+    members: [
+      {
+        key: ROOT_KEY,
+        sessionId: CATALOGUE_GENERATION_ID,
+        agentId: AGENT_ID,
+        childKeys: [],
+        ...memberOverrides,
+      },
+    ],
+    ...groupOverrides,
+  };
+}
+
+function blankCatalogueSession(overrides: Record<string, unknown> = {}) {
+  return {
+    sessionKey: ROOT_KEY,
+    sessionId: "",
     agentId: AGENT_ID,
     projectId: PROJECT_ID,
     ...overrides,
@@ -82,6 +125,72 @@ describe("permanentlyDeleteTestChatsWithEmptyGenerationRecovery", () => {
       name: "non-Error exact message",
       error: EMPTY_GENERATION_REFUSAL,
     },
+    {
+      name: "prefixed empty catalogue generation refusal",
+      error: new Error(`prefix: ${EMPTY_CATALOGUE_GENERATION_REFUSAL}`),
+    },
+    {
+      name: "suffixed empty catalogue generation refusal",
+      error: new Error(`${EMPTY_CATALOGUE_GENERATION_REFUSAL}: suffix`),
+    },
+    {
+      name: "newline-suffixed empty catalogue generation refusal",
+      error: new Error(`${EMPTY_CATALOGUE_GENERATION_REFUSAL}\n`),
+    },
+    {
+      name: "non-empty current catalogue generation",
+      error: new Error(
+        `The current chat catalogue generation changed from ${CATALOGUE_GENERATION_ID} ` +
+          "to 89abcdef-0123-4567-89ab-cdef01234567; permanent deletion was refused.",
+      ),
+    },
+    {
+      name: "wrong catalogue subject",
+      error: new Error(
+        `The current session catalogue generation changed from ${CATALOGUE_GENERATION_ID} ` +
+          "to ; permanent deletion was refused.",
+      ),
+    },
+    {
+      name: "malformed previous catalogue generation",
+      error: new Error(
+        "The current chat catalogue generation changed from not-a-uuid " +
+          "to ; permanent deletion was refused.",
+      ),
+    },
+    {
+      name: "uppercase previous catalogue generation",
+      error: new Error(
+        `The current chat catalogue generation changed from ${CATALOGUE_GENERATION_ID.toUpperCase()} ` +
+          "to ; permanent deletion was refused.",
+      ),
+    },
+    {
+      name: "non-v4 previous catalogue generation",
+      error: new Error(
+        "The current chat catalogue generation changed from 01234567-89ab-1cde-8f01-23456789abcd " +
+          "to ; permanent deletion was refused.",
+      ),
+    },
+    {
+      name: "non-RFC-4122-variant previous catalogue generation",
+      error: new Error(
+        "The current chat catalogue generation changed from 01234567-89ab-4cde-7f01-23456789abcd " +
+          "to ; permanent deletion was refused.",
+      ),
+    },
+    {
+      name: "nested exact empty catalogue generation refusal",
+      error: new AggregateError([new Error(EMPTY_CATALOGUE_GENERATION_REFUSAL)], "nested refusal"),
+    },
+    {
+      name: "aggregate with an exact empty catalogue generation message",
+      error: new AggregateError([], EMPTY_CATALOGUE_GENERATION_REFUSAL),
+    },
+    {
+      name: "non-Error exact empty catalogue generation message",
+      error: EMPTY_CATALOGUE_GENERATION_REFUSAL,
+    },
   ])("does not recover a $name", async ({ error }) => {
     const materialise = vi.fn();
     const client = clientFrom(async () => {
@@ -97,6 +206,297 @@ describe("permanentlyDeleteTestChatsWithEmptyGenerationRecovery", () => {
 
     expect(materialise).not.toHaveBeenCalled();
     expect(client.request).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    {
+      name: "multi-item Trash tree",
+      items: [
+        catalogueEmptyTrashItem(),
+        trashItem({
+          key: "agent:child:catalogue-empty-child",
+          sessionKey: "agent:child:catalogue-empty-child",
+          parentKey: ROOT_KEY,
+          parentRelation: "spawnedBy",
+          sessionId: OTHER_CATALOGUE_GENERATION_ID,
+          generationIds: [OTHER_CATALOGUE_GENERATION_ID],
+          agentId: "child",
+        }),
+      ],
+      message: "not a single exact root",
+    },
+    {
+      name: "frozen generation different from the refusal",
+      items: [
+        catalogueEmptyTrashItem({
+          sessionId: OTHER_CATALOGUE_GENERATION_ID,
+          generationIds: [OTHER_CATALOGUE_GENERATION_ID],
+        }),
+      ],
+      message: "does not match the frozen generation",
+    },
+  ])("refuses a $name for catalogue-empty recovery", async ({ items, message }) => {
+    let firstDelete = true;
+    const materialise = vi.fn();
+    const client = clientFrom(async (method) => {
+      if (firstDelete) {
+        firstDelete = false;
+        throw new Error(EMPTY_CATALOGUE_GENERATION_REFUSAL);
+      }
+      if (method === "trash.subtree") return { items };
+      throw new Error(`Unexpected request: ${method}`);
+    });
+
+    let failure: unknown;
+    try {
+      await permanentlyDeleteTestChatsWithEmptyGenerationRecovery(client, [ROOT_KEY], {
+        projectId: PROJECT_ID,
+        materialiseWithDeterministicFake: materialise,
+      });
+    } catch (error) {
+      failure = error;
+    }
+
+    expect(JSON.stringify(serialiseError(failure))).toContain(message);
+    expect(materialise).not.toHaveBeenCalled();
+    expect(client.request).not.toHaveBeenCalledWith("sessions.repoint", expect.anything());
+  });
+
+  it.each([
+    {
+      name: "wrong group root",
+      group: catalogueEmptyRuntimeGroup({}, { rootKey: "agent:other:root" }),
+      message: "group is not the exact root",
+    },
+    {
+      name: "extra runtime member",
+      group: {
+        ...catalogueEmptyRuntimeGroup(),
+        members: [
+          ...catalogueEmptyRuntimeGroup().members,
+          {
+            key: "agent:child:unexpected",
+            sessionId: OTHER_CATALOGUE_GENERATION_ID,
+            agentId: "child",
+            childKeys: [],
+          },
+        ],
+      },
+      message: "group is not the exact root",
+    },
+    {
+      name: "different runtime generation",
+      group: catalogueEmptyRuntimeGroup({ sessionId: OTHER_CATALOGUE_GENERATION_ID }),
+      message: "runtime identity does not match Trash",
+    },
+    {
+      name: "different runtime agent",
+      group: catalogueEmptyRuntimeGroup({ agentId: "other-agent" }),
+      message: "runtime identity does not match Trash",
+    },
+    {
+      name: "runtime parent",
+      group: catalogueEmptyRuntimeGroup({
+        parentKey: "agent:parent:unexpected",
+        parentRelation: "spawnedBy",
+      }),
+      message: "runtime parent does not match Trash",
+    },
+    {
+      name: "linked runtime child",
+      group: catalogueEmptyRuntimeGroup({ childKeys: ["agent:child:unexpected"] }),
+      message: "runtime root has linked children",
+    },
+  ])("refuses a $name for catalogue-empty recovery", async ({ group, message }) => {
+    let firstDelete = true;
+    const materialise = vi.fn();
+    const client = clientFrom(async (method) => {
+      if (firstDelete) {
+        firstDelete = false;
+        throw new Error(EMPTY_CATALOGUE_GENERATION_REFUSAL);
+      }
+      if (method === "trash.subtree") return { items: [catalogueEmptyTrashItem()] };
+      if (method === "session_group.get") return group;
+      throw new Error(`Unexpected request: ${method}`);
+    });
+
+    let failure: unknown;
+    try {
+      await permanentlyDeleteTestChatsWithEmptyGenerationRecovery(client, [ROOT_KEY], {
+        projectId: PROJECT_ID,
+        materialiseWithDeterministicFake: materialise,
+      });
+    } catch (error) {
+      failure = error;
+    }
+
+    expect(JSON.stringify(serialiseError(failure))).toContain(message);
+    expect(materialise).not.toHaveBeenCalled();
+    expect(client.request).not.toHaveBeenCalledWith("sessions.repoint", expect.anything());
+  });
+
+  it.each([
+    {
+      name: "missing catalogue row",
+      session: null,
+      message: "recovery row is missing",
+    },
+    {
+      name: "already-bound matching catalogue generation",
+      session: blankCatalogueSession({ sessionId: CATALOGUE_GENERATION_ID }),
+      message: "not the exact blank identity",
+    },
+    {
+      name: "different catalogue generation",
+      session: blankCatalogueSession({ sessionId: OTHER_CATALOGUE_GENERATION_ID }),
+      message: "not the exact blank identity",
+    },
+    {
+      name: "whitespace catalogue generation",
+      session: blankCatalogueSession({ sessionId: " " }),
+      message: "not the exact blank identity",
+    },
+    {
+      name: "different catalogue key",
+      session: blankCatalogueSession({ sessionKey: "agent:other:key" }),
+      message: "not the exact blank identity",
+    },
+    {
+      name: "different catalogue agent",
+      session: blankCatalogueSession({ agentId: "other-agent" }),
+      message: "not the exact blank identity",
+    },
+    {
+      name: "different catalogue project",
+      session: blankCatalogueSession({ projectId: "other-project" }),
+      message: "not the exact blank identity",
+    },
+  ])("refuses a $name for catalogue-empty recovery", async ({ session, message }) => {
+    let firstDelete = true;
+    const materialise = vi.fn();
+    const client = clientFrom(async (method) => {
+      if (firstDelete) {
+        firstDelete = false;
+        throw new Error(EMPTY_CATALOGUE_GENERATION_REFUSAL);
+      }
+      if (method === "trash.subtree") return { items: [catalogueEmptyTrashItem()] };
+      if (method === "session_group.get") return catalogueEmptyRuntimeGroup();
+      if (method === "session_index.get") return { session };
+      throw new Error(`Unexpected request: ${method}`);
+    });
+
+    let failure: unknown;
+    try {
+      await permanentlyDeleteTestChatsWithEmptyGenerationRecovery(client, [ROOT_KEY], {
+        projectId: PROJECT_ID,
+        materialiseWithDeterministicFake: materialise,
+      });
+    } catch (error) {
+      failure = error;
+    }
+
+    expect(JSON.stringify(serialiseError(failure))).toContain(message);
+    expect(materialise).not.toHaveBeenCalled();
+    expect(client.request).not.toHaveBeenCalledWith("sessions.repoint", expect.anything());
+  });
+
+  it.each([
+    {
+      name: "newly-created runtime",
+      response: {
+        ok: true,
+        key: ROOT_KEY,
+        previousSessionId: CATALOGUE_GENERATION_ID,
+        sessionId: CATALOGUE_GENERATION_ID,
+        created: true,
+        linksVerified: true,
+      },
+    },
+    {
+      name: "missing previous generation proof",
+      response: {
+        ok: true,
+        key: ROOT_KEY,
+        sessionId: CATALOGUE_GENERATION_ID,
+        created: false,
+        linksVerified: true,
+      },
+    },
+    {
+      name: "different previous generation",
+      response: {
+        ok: true,
+        key: ROOT_KEY,
+        previousSessionId: OTHER_CATALOGUE_GENERATION_ID,
+        sessionId: CATALOGUE_GENERATION_ID,
+        created: false,
+        linksVerified: true,
+      },
+    },
+    {
+      name: "different response generation",
+      response: {
+        ok: true,
+        key: ROOT_KEY,
+        previousSessionId: CATALOGUE_GENERATION_ID,
+        sessionId: OTHER_CATALOGUE_GENERATION_ID,
+        created: false,
+        linksVerified: true,
+      },
+    },
+    {
+      name: "different response key",
+      response: {
+        ok: true,
+        key: "agent:other:key",
+        previousSessionId: CATALOGUE_GENERATION_ID,
+        sessionId: CATALOGUE_GENERATION_ID,
+        created: false,
+        linksVerified: true,
+      },
+    },
+    {
+      name: "unverified links",
+      response: {
+        ok: true,
+        key: ROOT_KEY,
+        previousSessionId: CATALOGUE_GENERATION_ID,
+        sessionId: CATALOGUE_GENERATION_ID,
+        created: false,
+        linksVerified: false,
+      },
+    },
+  ])("refuses a $name repoint for catalogue-empty recovery", async ({ response }) => {
+    let abortCount = 0;
+    const materialise = vi.fn();
+    const client = clientFrom(async (method) => {
+      if (method === "chat.abort") {
+        abortCount += 1;
+        if (abortCount === 1) throw new Error(EMPTY_CATALOGUE_GENERATION_REFUSAL);
+        throw new Error("Catalogue-empty compensation stopped.");
+      }
+      if (method === "trash.subtree") return { items: [catalogueEmptyTrashItem()] };
+      if (method === "session_group.get") return catalogueEmptyRuntimeGroup();
+      if (method === "session_index.get") return { session: blankCatalogueSession() };
+      if (method === "sessions.repoint") return response;
+      throw new Error(`Unexpected request: ${method}`);
+    });
+
+    let failure: unknown;
+    try {
+      await permanentlyDeleteTestChatsWithEmptyGenerationRecovery(client, [ROOT_KEY], {
+        projectId: PROJECT_ID,
+        materialiseWithDeterministicFake: materialise,
+      });
+    } catch (error) {
+      failure = error;
+    }
+
+    const detail = JSON.stringify(serialiseError(failure));
+    expect(detail).toContain("catalogue-empty recovery repoint was not verified");
+    expect(detail).toContain("Catalogue-empty compensation stopped.");
+    expect(materialise).not.toHaveBeenCalled();
+    expect(client.request).not.toHaveBeenCalledWith("trash.restore", expect.anything());
   });
 
   it.each([
@@ -287,7 +687,7 @@ describe("permanentlyDeleteTestChatsWithEmptyGenerationRecovery", () => {
     expect(materialise).not.toHaveBeenCalled();
   });
 
-  it("requires the current runtime and catalogue generations to be absent", async () => {
+  it("rejects the catalogue-empty partial-current state for the lineage refusal", async () => {
     let firstDelete = true;
     const materialise = vi.fn();
     const client = clientFrom(async (method) => {
@@ -300,7 +700,24 @@ describe("permanentlyDeleteTestChatsWithEmptyGenerationRecovery", () => {
         return {
           rootKey: ROOT_KEY,
           activeKey: ROOT_KEY,
-          members: [{ key: ROOT_KEY, sessionId: SESSION_ID, agentId: AGENT_ID, childKeys: [] }],
+          members: [
+            {
+              key: ROOT_KEY,
+              sessionId: SESSION_ID,
+              agentId: AGENT_ID,
+              childKeys: [],
+            },
+          ],
+        };
+      }
+      if (method === "session_index.get") {
+        return {
+          session: {
+            sessionKey: ROOT_KEY,
+            sessionId: "",
+            agentId: AGENT_ID,
+            projectId: PROJECT_ID,
+          },
         };
       }
       throw new Error(`Unexpected request: ${method}`);
@@ -535,6 +952,173 @@ describe("permanentlyDeleteTestChatsWithEmptyGenerationRecovery", () => {
     expect(materialise).toHaveBeenCalledTimes(1);
     expect(runtimePresent).toBe(false);
     expect(indexed).toBe(false);
+  });
+
+  it("repairs the exact catalogue-empty generation before canonical deletion", async () => {
+    let firstDelete = true;
+    let runtimePresent = true;
+    let catalogueState: "blank" | "bound" | "absent" = "blank";
+    let trashMoveCount = 0;
+    const item = catalogueEmptyTrashItem();
+    const materialise = vi.fn(async (context: EmptyGenerationMaterialisationContext) => {
+      expect(context).toMatchObject({
+        rootKey: ROOT_KEY,
+        projectId: PROJECT_ID,
+        agentId: AGENT_ID,
+        sessionId: CATALOGUE_GENERATION_ID,
+      });
+      expect(context.items).toEqual([
+        {
+          key: ROOT_KEY,
+          parentKey: null,
+          parentRelation: null,
+          sessionId: CATALOGUE_GENERATION_ID,
+          generationIds: [CATALOGUE_GENERATION_ID],
+          agentId: AGENT_ID,
+          projectId: PROJECT_ID,
+        },
+      ]);
+      expect(catalogueState).toBe("blank");
+      catalogueState = "bound";
+    });
+    const client = clientFrom(async (method, params) => {
+      if (firstDelete) {
+        firstDelete = false;
+        throw new Error(EMPTY_CATALOGUE_GENERATION_REFUSAL);
+      }
+      if (method === "trash.subtree") return { items: [item] };
+      if (method === "chat.abort") return { aborted: false };
+      if (method === "chat.activity") {
+        return {
+          activeRunId: null,
+          queuedRunPending: false,
+          acceptPending: false,
+          status: "idle",
+        };
+      }
+      if (method === "session_group.get") {
+        return runtimePresent
+          ? catalogueEmptyRuntimeGroup()
+          : {
+              rootKey: ROOT_KEY,
+              activeKey: ROOT_KEY,
+              members: [{ key: ROOT_KEY, agentId: AGENT_ID, childKeys: [] }],
+            };
+      }
+      if (method === "session_index.get") {
+        if (catalogueState === "absent") return { session: null };
+        if (catalogueState === "blank") return { session: blankCatalogueSession() };
+        return {
+          session: {
+            sessionKey: ROOT_KEY,
+            sessionId: CATALOGUE_GENERATION_ID,
+            agentId: AGENT_ID,
+            projectId: PROJECT_ID,
+          },
+        };
+      }
+      if (method === "sessions.repoint") {
+        expect(params).toEqual({
+          key: ROOT_KEY,
+          sessionId: CATALOGUE_GENERATION_ID,
+          create: true,
+          restoreDeletedArchive: true,
+        });
+        return {
+          ok: true,
+          key: ROOT_KEY,
+          previousSessionId: CATALOGUE_GENERATION_ID,
+          sessionId: CATALOGUE_GENERATION_ID,
+          created: false,
+          linksVerified: true,
+        };
+      }
+      if (method === "trash.restore") {
+        expect(catalogueState).toBe("blank");
+        return { ok: true, restored: true, sessionKeys: [ROOT_KEY] };
+      }
+      if (method === "trash.move") {
+        trashMoveCount += 1;
+        return trashMoveCount === 1
+          ? { moved: true, alreadyAbsent: false, items: [item] }
+          : {
+              moved: false,
+              alreadyAbsent: true,
+              alreadyAbsentKeys: [ROOT_KEY],
+              alreadyAbsentItems: [item],
+            };
+      }
+      if (method === "sessions.delete") {
+        runtimePresent = false;
+        catalogueState = "absent";
+        return {
+          storeVerified: true,
+          purgeVerified: true,
+          linksVerified: true,
+          purgeOutcome: "deleted",
+        };
+      }
+      if (method === "trash.purge") {
+        return { purged: true, sessionKeys: [ROOT_KEY] };
+      }
+      throw new Error(`Unexpected request: ${method}`);
+    });
+
+    const result = await permanentlyDeleteTestChatsWithEmptyGenerationRecovery(client, [ROOT_KEY], {
+      projectId: PROJECT_ID,
+      materialiseWithDeterministicFake: materialise,
+    });
+
+    expect(result).toEqual({ recoveredRootKeys: [ROOT_KEY] });
+    expect(materialise).toHaveBeenCalledTimes(1);
+    expect(runtimePresent).toBe(false);
+    expect(catalogueState).toBe("absent");
+  });
+
+  it("rejects a catalogue that remains blank after deterministic materialisation", async () => {
+    let abortCount = 0;
+    const materialise = vi.fn(async () => undefined);
+    const client = clientFrom(async (method) => {
+      if (method === "chat.abort") {
+        abortCount += 1;
+        if (abortCount === 1) throw new Error(EMPTY_CATALOGUE_GENERATION_REFUSAL);
+        throw new Error("Catalogue-empty compensation failed.");
+      }
+      if (method === "trash.subtree") return { items: [catalogueEmptyTrashItem()] };
+      if (method === "session_group.get") return catalogueEmptyRuntimeGroup();
+      if (method === "session_index.get") return { session: blankCatalogueSession() };
+      if (method === "sessions.repoint") {
+        return {
+          ok: true,
+          key: ROOT_KEY,
+          previousSessionId: CATALOGUE_GENERATION_ID,
+          sessionId: CATALOGUE_GENERATION_ID,
+          created: false,
+          linksVerified: true,
+        };
+      }
+      if (method === "trash.restore") {
+        return { ok: true, restored: true, sessionKeys: [ROOT_KEY] };
+      }
+      throw new Error(`Unexpected request: ${method}`);
+    });
+
+    let failure: unknown;
+    try {
+      await permanentlyDeleteTestChatsWithEmptyGenerationRecovery(client, [ROOT_KEY], {
+        projectId: PROJECT_ID,
+        materialiseWithDeterministicFake: materialise,
+      });
+    } catch (error) {
+      failure = error;
+    }
+
+    const detail = JSON.stringify(serialiseError(failure));
+    expect(detail).toContain(EMPTY_CATALOGUE_GENERATION_REFUSAL);
+    expect(detail).toContain("restored catalogue identity does not match Trash");
+    expect(detail).toContain("Catalogue-empty compensation failed.");
+    expect(materialise).toHaveBeenCalledTimes(1);
+    expect(abortCount).toBe(2);
   });
 
   it("compensates a partial parent-first repoint without leaving mock state", async () => {

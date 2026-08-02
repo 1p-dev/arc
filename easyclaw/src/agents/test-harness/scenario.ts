@@ -56,6 +56,14 @@ export interface TestHarnessCapture {
   runId?: string;
   scenarioId?: string;
   scenarioStep?: number;
+  /** Input estimate used by the harness context-window check. */
+  estimatedInputTokens: number;
+  /** Advertised model window resolved by the harness, when the model exists. */
+  contextWindow?: number;
+  /** HTTP status written by the harness after the response path completed. */
+  responseStatus?: number;
+  /** Stable provider error code when the selected response path defines one. */
+  responseCode?: string;
 }
 
 export interface ClaimedTestHarnessStep {

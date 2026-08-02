@@ -265,6 +265,9 @@ describe("test harness HTTP provider", () => {
       scenarioId: "session:test",
       scenarioStep: 0,
       rawBody: JSON.stringify(requestBody),
+      estimatedInputTokens: Math.ceil(JSON.stringify(requestBody).length / 4), // secret-scan-ok -- deterministic token estimate
+      contextWindow: 128_000,
+      responseStatus: 200,
     });
     expect(captured.requests[0].rawHeaders).toEqual(
       expect.arrayContaining(["x-easy-harness-session", "session:test"]),
@@ -383,6 +386,16 @@ describe("test harness HTTP provider", () => {
     const body = (await response.json()) as any;
     expect(body.error.type).toBe("invalid_request_error");
     if (code) expect(body.error.code).toBe(code);
+    const captured = (await (
+      await fetch(`${origin}/control/requests/${encodeURIComponent("session:test")}`)
+    ).json()) as any;
+    expect(captured.requests).toHaveLength(1);
+    expect(captured.requests[0]).toMatchObject({
+      estimatedInputTokens: Math.ceil(JSON.stringify(requestBody).length / 4), // secret-scan-ok -- deterministic token estimate
+      contextWindow: 16_000,
+      responseStatus: 400,
+      responseCode: "context_window_exceeded",
+    });
   });
 
   it.each([

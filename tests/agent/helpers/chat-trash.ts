@@ -366,6 +366,12 @@ export async function permanentlyDeleteTestChats(
 const EMPTY_CURRENT_GENERATION_REFUSAL =
   "Stale chat cleanup stopped before runtime cleanup: " +
   "stale_absent_transcript_unverified:lineage_complete";
+const EMPTY_CATALOGUE_GENERATION_REFUSAL =
+  /^The current chat catalogue generation changed from ([0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}) to ; permanent deletion was refused\.$/u;
+
+type EmptyCurrentGenerationRefusal =
+  | Readonly<{ kind: "lineage_absent" }>
+  | Readonly<{ kind: "catalogue_empty"; sessionId: string }>;
 
 function errorValue(value: unknown): Error {
   return value instanceof Error ? value : new Error(String(value));
@@ -375,12 +381,14 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
 }
 
-function exactEmptyCurrentGenerationRefusal(error: unknown): boolean {
-  return (
-    error instanceof Error &&
-    !(error instanceof AggregateError) &&
-    error.message === EMPTY_CURRENT_GENERATION_REFUSAL
-  );
+function parseEmptyCurrentGenerationRefusal(error: unknown): EmptyCurrentGenerationRefusal | null {
+  if (!(error instanceof Error) || error instanceof AggregateError) return null;
+  if (error.message === EMPTY_CURRENT_GENERATION_REFUSAL) {
+    return Object.freeze({ kind: "lineage_absent" });
+  }
+  const catalogueMatch = EMPTY_CATALOGUE_GENERATION_REFUSAL.exec(error.message);
+  if (catalogueMatch?.[0] !== error.message || !catalogueMatch[1]) return null;
+  return Object.freeze({ kind: "catalogue_empty", sessionId: catalogueMatch[1] });
 }
 
 function requiredText(value: unknown, message: string): string {
@@ -529,6 +537,7 @@ type SessionGroupMember = {
   agentId?: string;
   parentKey?: string | null;
   parentRelation?: "spawnedBy" | "parentSessionKey" | null;
+  childKeys?: string[];
 };
 
 async function assertAuthoritativeCurrentAbsence(
@@ -628,6 +637,57 @@ function normalisedParent(member: SessionGroupMember): {
     );
   }
   return { key, relation: member.parentRelation };
+}
+
+async function assertCatalogueEmptyCurrentGeneration(
+  client: GatewayTestClient,
+  rootKey: string,
+  item: EmptyGenerationRecoveryTreeItem,
+): Promise<void> {
+  const group = await client.request<{
+    rootKey?: string;
+    activeKey?: string;
+    members?: SessionGroupMember[];
+  }>("session_group.get", { key: rootKey });
+  if (
+    group.rootKey !== rootKey ||
+    group.activeKey !== rootKey ||
+    !Array.isArray(group.members) ||
+    group.members.length !== 1
+  ) {
+    throw new Error(`The catalogue-empty recovery group is not the exact root: ${rootKey}`);
+  }
+  const member = group.members[0]!;
+  if (
+    member.key !== rootKey ||
+    member.sessionId !== item.sessionId ||
+    member.agentId !== item.agentId
+  ) {
+    throw new Error(`The catalogue-empty runtime identity does not match Trash: ${rootKey}`);
+  }
+  if (
+    (member.parentKey !== undefined && member.parentKey !== null) ||
+    (member.parentRelation !== undefined && member.parentRelation !== null)
+  ) {
+    throw new Error(`The catalogue-empty runtime parent does not match Trash: ${rootKey}`);
+  }
+  if (!Array.isArray(member.childKeys) || member.childKeys.length !== 0) {
+    throw new Error(`The catalogue-empty runtime root has linked children: ${rootKey}`);
+  }
+  const indexed = await client.request<{ session?: unknown }>("session_index.get", {
+    sessionKey: rootKey,
+  });
+  if (!isRecord(indexed.session)) {
+    throw new Error(`The catalogue-empty recovery row is missing: ${rootKey}`);
+  }
+  if (
+    indexed.session.sessionKey !== rootKey ||
+    indexed.session.agentId !== item.agentId ||
+    indexed.session.projectId !== item.projectId ||
+    indexed.session.sessionId !== ""
+  ) {
+    throw new Error(`The catalogue-empty recovery row is not the exact blank identity: ${rootKey}`);
+  }
 }
 
 async function assertRecoveredTreeOwnership(
@@ -759,6 +819,72 @@ async function restoreEmptyGenerationTree(
   return items;
 }
 
+async function restoreEmptyCatalogueGenerationTree(
+  client: GatewayTestClient,
+  rootKey: string,
+  projectId: string,
+  refusedSessionId: string,
+  markMutationStarted: () => void,
+): Promise<EmptyGenerationRecoveryTreeItem[]> {
+  const subtree = await client.request<{ items?: unknown[] }>("trash.subtree", {
+    type: CHAT_TRASH_TYPE,
+    key: rootKey,
+  });
+  const items = validateRecoveryTree(
+    Array.isArray(subtree.items) ? subtree.items : [],
+    rootKey,
+    projectId,
+  );
+  if (items.length !== 1 || items[0]?.key !== rootKey) {
+    throw new Error(`The catalogue-empty recovery tree is not a single exact root: ${rootKey}`);
+  }
+  const root = items[0]!;
+  if (root.sessionId !== refusedSessionId) {
+    throw new Error(`The catalogue-empty refusal does not match the frozen generation: ${rootKey}`);
+  }
+  await assertCatalogueEmptyCurrentGeneration(client, rootKey, root);
+  markMutationStarted();
+  const repointed = await client.request<{
+    ok?: boolean;
+    key?: string;
+    previousSessionId?: string;
+    sessionId?: string;
+    created?: boolean;
+    linksVerified?: boolean;
+  }>("sessions.repoint", {
+    key: root.key,
+    sessionId: root.sessionId,
+    create: true,
+    restoreDeletedArchive: true,
+  });
+  if (
+    repointed.ok !== true ||
+    repointed.key !== root.key ||
+    repointed.previousSessionId !== root.sessionId ||
+    repointed.sessionId !== root.sessionId ||
+    repointed.created !== false ||
+    repointed.linksVerified !== true
+  ) {
+    throw new Error(`The catalogue-empty recovery repoint was not verified: ${root.key}`);
+  }
+  const restored = await client.request<{
+    ok?: boolean;
+    restored?: boolean;
+    sessionKeys?: string[];
+  }>("trash.restore", { type: CHAT_TRASH_TYPE, key: rootKey });
+  if (
+    restored.ok !== true ||
+    restored.restored !== true ||
+    !Array.isArray(restored.sessionKeys) ||
+    restored.sessionKeys.length !== 1 ||
+    restored.sessionKeys[0] !== rootKey
+  ) {
+    throw new Error(`The catalogue-empty Trash restore was not verified: ${rootKey}`);
+  }
+  await assertCatalogueEmptyCurrentGeneration(client, rootKey, root);
+  return items;
+}
+
 /**
  * Retry only the known empty-current-generation live-test refusal. Every
  * recovery mutation remains project-gated and uses supported gateway RPCs.
@@ -784,15 +910,26 @@ export async function permanentlyDeleteTestChatsWithEmptyGenerationRecovery(
       continue;
     } catch (canonicalErrorValue) {
       const canonicalError = errorValue(canonicalErrorValue);
-      if (!exactEmptyCurrentGenerationRefusal(canonicalErrorValue)) {
+      const refusal = parseEmptyCurrentGenerationRefusal(canonicalErrorValue);
+      if (!refusal) {
         failures.push(canonicalError);
         continue;
       }
       let recoveryMutationStarted = false;
       try {
-        const items = await restoreEmptyGenerationTree(client, rootKey, projectId, () => {
+        const markMutationStarted = () => {
           recoveryMutationStarted = true;
-        });
+        };
+        const items =
+          refusal.kind === "lineage_absent"
+            ? await restoreEmptyGenerationTree(client, rootKey, projectId, markMutationStarted)
+            : await restoreEmptyCatalogueGenerationTree(
+                client,
+                rootKey,
+                projectId,
+                refusal.sessionId,
+                markMutationStarted,
+              );
         const root = items.find((item) => item.key === rootKey)!;
         await options.materialiseWithDeterministicFake(
           Object.freeze({

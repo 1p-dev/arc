@@ -906,12 +906,14 @@ async function respondToWireRequest(
   res: http.ServerResponse,
   wire: WireRequest,
   step: TestHarnessStep,
-): Promise<void> {
+  estimatedInputTokens: number,
+  contextWindow: number | undefined,
+): Promise<string | undefined> {
   if (step.type === "fail") {
-    writeFailure(res, wire.protocol, failureFromValue(step.status ?? step.mode, step.message));
-    return;
+    const failure = failureFromValue(step.status ?? step.mode, step.message);
+    writeFailure(res, wire.protocol, failure);
+    return failure.code;
   }
-  const contextWindow = testHarnessContextWindow(wire.modelId);
   if (contextWindow === undefined) {
     writeFailure(res, wire.protocol, {
       status: 400,
@@ -919,16 +921,15 @@ async function respondToWireRequest(
       code: "model_not_found",
       message: `Unknown test harness model ${wire.modelId || "(none)"}.`,
     });
-    return;
+    return "model_not_found";
   }
-  const estimate = estimateTokens(wire.body);
-  if (estimate > contextWindow) {
+  if (estimatedInputTokens > contextWindow) {
     writeFailure(
       res,
       wire.protocol,
-      overflowFailure(wire.protocol, estimate, contextWindow, wire.modelId),
+      overflowFailure(wire.protocol, estimatedInputTokens, contextWindow, wire.modelId),
     );
-    return;
+    return "context_window_exceeded";
   }
   const usage = resolveUsage(stepUsage(step), wire, step);
   if (wire.protocol === "openai-chat") {
@@ -1071,6 +1072,8 @@ async function handleWire(
     return;
   }
   const context = requestContext(req);
+  const estimatedInputTokens = estimateTokens(wire.body); // secret-scan-ok -- deterministic token estimate
+  const contextWindow = testHarnessContextWindow(wire.modelId);
   const candidates = [context.explicitScenarioId, context.sessionId, context.runId, "default"];
   let cooldown = state.getActiveCooldown(candidates);
   const claimed: ClaimedTestHarnessStep | undefined = cooldown
@@ -1096,6 +1099,8 @@ async function handleWire(
     runId: context.runId,
     scenarioId: claimed?.scenarioId ?? cooldown?.id,
     scenarioStep: claimed?.index,
+    estimatedInputTokens,
+    contextWindow,
   };
   state.recordCapture(capture, [
     context.explicitScenarioId,
@@ -1111,9 +1116,18 @@ async function handleWire(
       cooldown,
       step.type === "cooldown" ? step.message : undefined,
     );
+    capture.responseStatus = res.statusCode;
+    capture.responseCode = "rate_limit_exceeded";
     return;
   }
-  await respondToWireRequest(res, wire, step);
+  capture.responseCode = await respondToWireRequest(
+    res,
+    wire,
+    step,
+    estimatedInputTokens,
+    contextWindow,
+  );
+  capture.responseStatus = res.statusCode;
 }
 
 export function createTestHarnessServer(params?: {
