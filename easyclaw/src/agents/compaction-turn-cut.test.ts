@@ -76,6 +76,43 @@ describe("complete-turn compaction branch cut", () => {
     ).toBeGreaterThan(turns[1]?.tokens ?? 0);
   });
 
+  it("keeps internal system inputs inside the surrounding external turn", () => {
+    const entries: SessionEntry[] = [
+      messageEntry("u-1", null, { role: "user", content: "first ask", timestamp: 1 }),
+      messageEntry("time-1", "u-1", {
+        role: "user",
+        content: "[system] time: 2026-08-02T00:00:00Z [/system]",
+        timestamp: 2,
+        provenance: { kind: "internal_system" },
+      } as AgentMessage),
+      messageEntry(
+        "a-1",
+        "time-1",
+        makeAgentAssistantMessage({
+          content: [{ type: "text", text: "first answer" }],
+          timestamp: 3,
+        }),
+      ),
+      messageEntry("u-2", "a-1", { role: "user", content: "second ask", timestamp: 4 }),
+      messageEntry(
+        "a-2",
+        "u-2",
+        makeAgentAssistantMessage({
+          content: [{ type: "text", text: "second answer" }],
+          timestamp: 5,
+        }),
+      ),
+    ];
+
+    const turns = collectCompactionBranchTurns(entries);
+
+    expect(turns.map((turn) => ({ turnId: turn.turnId, complete: turn.complete }))).toEqual([
+      { turnId: "u-1", complete: true },
+      { turnId: "u-2", complete: true },
+    ]);
+    expect(turns[0]?.tokens).toBeGreaterThan(0);
+  });
+
   it("keeps an active tool loop and later pending users in the incomplete suffix", () => {
     const entries: SessionEntry[] = [
       messageEntry("u-0", null, { role: "user", content: "completed ask", timestamp: 1 }),

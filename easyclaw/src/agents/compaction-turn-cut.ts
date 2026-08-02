@@ -7,6 +7,7 @@ import {
   sessionEntryToContextMessages,
   type SessionEntry,
 } from "@earendil-works/pi-coding-agent/core/session-manager";
+import { isExternalUserConversationalMessage } from "../sessions/external-user-input.js";
 import type { CompactableTurnSpan } from "./compaction-policy.js";
 import { extractToolCallsFromAssistant } from "./tool-call-id.js";
 
@@ -68,7 +69,7 @@ export function collectCompactionBranchTurns(
     if (!entry) {
       continue;
     }
-    if (entry.type === "message" && entry.message.role === "user") {
+    if (entry.type === "message" && isExternalUserConversationalMessage(entry.message)) {
       flush();
       current = {
         turnId: entry.id,
