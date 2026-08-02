@@ -53,6 +53,36 @@ interface ThreadEntryNavigationMessage {
   metadata?: { custom?: unknown };
 }
 
+interface ScheduledThreadMessageLookupOptions {
+  getViewport: () => HTMLElement | null;
+  messageId: string;
+  onResolved: (message: HTMLElement | null) => void;
+}
+
+/** A changed locator cycle clears its completed key. Returning to the same
+ * locator after a plain-chat or different-target render starts a new scroll. */
+export function reconcileCompletedThreadNavigationKey(
+  current: string,
+  previousActiveNavigationKey: string | null,
+  nextActiveNavigationKey: string | null,
+): string {
+  return previousActiveNavigationKey === nextActiveNavigationKey ? current : "";
+}
+
+/** Look up the exact rendered card on the frame after React has committed the
+ * fetched window. This is one bounded lookup, not a DOM retry or poll loop. */
+export function scheduleThreadMessageLookup({
+  getViewport,
+  messageId,
+  onResolved,
+}: ScheduledThreadMessageLookupOptions): () => void {
+  const frame = requestAnimationFrame(() => {
+    const viewport = getViewport();
+    onResolved(viewport ? findThreadMessageElement(viewport, messageId) : null);
+  });
+  return () => cancelAnimationFrame(frame);
+}
+
 /** Returns the latest assistant reply only when no newer user turn supersedes
  * it. Trailing system notices belong to the surrounding turn and are skipped. */
 export function findCurrentAssistantReplyId(

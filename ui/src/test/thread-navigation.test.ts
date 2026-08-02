@@ -1,6 +1,6 @@
 /** @vitest-environment jsdom */
 
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   attachThreadNavigationGestureForwarding,
   captureThreadReaderAnchor,
@@ -12,6 +12,8 @@ import {
   getThreadReaderAnchorAdjustment,
   getThreadMessageScrollTop,
   getThreadNavigationWheelDelta,
+  reconcileCompletedThreadNavigationKey,
+  scheduleThreadMessageLookup,
   updateThreadNewMessageCounter,
   type ThreadNavigationMetrics,
 } from "@/components/assistant-ui/thread/thread-navigation";
@@ -25,6 +27,10 @@ const baseMetrics: ThreadNavigationMetrics = {
   replyBottom: 800,
   replyHeight: 1_000,
 };
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
 
 describe("thread navigation", () => {
   it("targets the latest assistant reply when it follows the user turn", () => {
@@ -138,6 +144,43 @@ describe("thread navigation", () => {
         },
       },
     ], "entry-compaction")).toBe("carrier");
+  });
+
+  it("looks up the exact card after its DOM commit", () => {
+    let nextFrame: FrameRequestCallback | undefined;
+    vi.stubGlobal("requestAnimationFrame", vi.fn((callback: FrameRequestCallback) => {
+      nextFrame = callback;
+      return 17;
+    }));
+    const cancelFrame = vi.fn();
+    vi.stubGlobal("cancelAnimationFrame", cancelFrame);
+    const viewport = document.createElement("div");
+    const onResolved = vi.fn();
+
+    const cancel = scheduleThreadMessageLookup({
+      getViewport: () => viewport,
+      messageId: "late-card",
+      onResolved,
+    });
+    expect(onResolved).not.toHaveBeenCalled();
+
+    const card = document.createElement("article");
+    card.dataset.messageId = "late-card";
+    viewport.append(card);
+    nextFrame?.(0);
+
+    expect(onResolved).toHaveBeenCalledWith(card);
+    cancel();
+    expect(cancelFrame).toHaveBeenCalledWith(17);
+  });
+
+  it("reopens the same locator after a plain-chat navigation", () => {
+    const completedA = "entry:a";
+    const plainChat = reconcileCompletedThreadNavigationKey(completedA, "entry:a", null);
+    const repeatedA = reconcileCompletedThreadNavigationKey(plainChat, null, "entry:a");
+
+    expect(plainChat).toBe("");
+    expect(repeatedA).not.toBe("entry:a");
   });
 
   it("calculates a scroll target with a small top gap and clamps at zero", () => {

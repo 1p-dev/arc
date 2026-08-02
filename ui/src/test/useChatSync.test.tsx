@@ -4458,6 +4458,7 @@ describe("useChatSync", () => {
           ok: true,
           payload: {
             sessionId: `session:${sessionKey}`,
+            resolvedEntryId: "target-entry",
             messages: [{
               role: "user",
               content: "Old exact target.",
@@ -4508,7 +4509,13 @@ describe("useChatSync", () => {
       resolution = await first;
       await duplicate;
     });
-    expect(resolution).toEqual({ state: "found" });
+    expect(resolution).toEqual({
+      state: "found",
+      resolvedTarget: {
+        entryId: "target-entry",
+        entryTs: 1_759_320_123_456,
+      },
+    });
     await waitFor(() => {
       expect(result.current.messages.some((message) =>
         message.entryLocators?.some((locator) => locator.entryId === "target-entry"),
@@ -4523,6 +4530,164 @@ describe("useChatSync", () => {
       method === "chat.history.page" &&
       (params as Record<string, unknown>).before === authoritativeFloor,
     )).toHaveLength(1);
+  });
+
+  it("focuses the current entry id returned after alias resolution", async () => {
+    const gateway = new MockGatewayClient();
+    const sessionKey = "agent:test:aa:alias-entry-window";
+    const entryTs = 1_759_320_654_321;
+    gateway.historyPayload = {
+      messages: historyRows("tail", 300),
+      status: null,
+      activeRunId: null,
+    };
+    const { result } = renderHook(
+      () => useChatSync(sessionKey, { agentId: "test" }),
+      { wrapper: createWrapper(gateway) },
+    );
+    await waitFor(() => expect(result.current.isLoadingHistory).toBe(false));
+    const originalRequest = gateway.request.getMockImplementation()!;
+    gateway.request.mockImplementation(async (method, params) => {
+      if (method === "chat.history.page" && params.aroundEntryId === "old-entry") {
+        return {
+          ok: true,
+          payload: {
+            sessionId: `session:${sessionKey}`,
+            resolvedEntryId: "current-entry",
+            messages: [{
+              role: "user",
+              content: "Alias-resolved target.",
+              __openclaw: {
+                id: "current-entry",
+                seq: 12,
+                ts: entryTs,
+                turnNo: 4,
+              },
+            }],
+            hasMore: true,
+            oldestSeq: 12,
+            latestSeq: 300,
+            totalCount: 300,
+            lineage: `lineage:session:${sessionKey}`,
+            throughSeq: 12,
+            rev: JSON.stringify(gateway.historyPayload.messages),
+            resetRequired: false,
+          },
+        };
+      }
+      return await originalRequest(method, params);
+    });
+
+    let resolution: Awaited<ReturnType<typeof result.current.loadEntryWindow>> | undefined;
+    await act(async () => {
+      resolution = await result.current.loadEntryWindow({
+        entryId: "old-entry",
+        entryTs,
+      });
+    });
+
+    expect(resolution).toEqual({
+      state: "found",
+      resolvedTarget: { entryId: "current-entry", entryTs },
+    });
+    await waitFor(() => expect(result.current.messages.some((message) =>
+      message.entryLocators?.some((locator) => locator.entryId === "current-entry"),
+    )).toBe(true));
+    expect(result.current.messages.some((message) =>
+      message.entryLocators?.some((locator) => locator.entryId === "old-entry"),
+    )).toBe(false);
+
+    act(() => result.current.clearEntryWindow());
+    expect(result.current.messages.some((message) =>
+      message.entryLocators?.some((locator) => locator.entryId === "current-entry"),
+    )).toBe(false);
+    await act(async () => {
+      await result.current.loadEntryWindow({ entryId: "old-entry", entryTs });
+    });
+    expect(gateway.request.mock.calls.filter(([method, params]) =>
+      method === "chat.history.page" && params.aroundEntryId === "old-entry",
+    )).toHaveLength(2);
+  });
+
+  it("keeps the newest entry window when requests finish in reverse order", async () => {
+    const gateway = new MockGatewayClient();
+    const sessionKey = "agent:test:aa:entry-window-race";
+    gateway.historyPayload = {
+      messages: historyRows("tail", 300),
+      status: null,
+      activeRunId: null,
+    };
+    const { result } = renderHook(
+      () => useChatSync(sessionKey, { agentId: "test" }),
+      { wrapper: createWrapper(gateway) },
+    );
+    await waitFor(() => expect(result.current.isLoadingHistory).toBe(false));
+    const gates = {
+      "entry-a": deferred(),
+      "entry-b": deferred(),
+    };
+    const originalRequest = gateway.request.getMockImplementation()!;
+    gateway.request.mockImplementation(async (method, params) => {
+      const entryId = typeof params.aroundEntryId === "string"
+        ? params.aroundEntryId
+        : undefined;
+      if (method === "chat.history.page" && (entryId === "entry-a" || entryId === "entry-b")) {
+        await gates[entryId].promise;
+        const seq = entryId === "entry-a" ? 10 : 20;
+        return {
+          ok: true,
+          payload: {
+            sessionId: `session:${sessionKey}`,
+            resolvedEntryId: entryId,
+            messages: [{
+              role: "user",
+              content: `Target ${entryId}.`,
+              __openclaw: { id: entryId, seq, ts: seq * 1_000 },
+            }],
+            hasMore: true,
+            oldestSeq: seq,
+            latestSeq: 300,
+            totalCount: 300,
+            lineage: `lineage:session:${sessionKey}`,
+            throughSeq: seq,
+            rev: JSON.stringify(gateway.historyPayload.messages),
+            resetRequired: false,
+          },
+        };
+      }
+      return await originalRequest(method, params);
+    });
+
+    let first!: ReturnType<typeof result.current.loadEntryWindow>;
+    let second!: ReturnType<typeof result.current.loadEntryWindow>;
+    act(() => {
+      first = result.current.loadEntryWindow({ entryId: "entry-a", entryTs: 10_000 });
+      second = result.current.loadEntryWindow({ entryId: "entry-b", entryTs: 20_000 });
+    });
+    await waitFor(() => expect(gateway.request.mock.calls.filter(([method, params]) =>
+      method === "chat.history.page" && "aroundEntryId" in params,
+    )).toHaveLength(2));
+
+    let secondResolution: Awaited<typeof second> | undefined;
+    await act(async () => {
+      gates["entry-b"].resolve();
+      secondResolution = await second;
+    });
+    expect(secondResolution).toEqual({
+      state: "found",
+      resolvedTarget: { entryId: "entry-b", entryTs: 20_000 },
+    });
+
+    await act(async () => {
+      gates["entry-a"].resolve();
+      await first;
+    });
+    await waitFor(() => expect(result.current.messages.some((message) =>
+      message.entryLocators?.some((locator) => locator.entryId === "entry-b"),
+    )).toBe(true));
+    expect(result.current.messages.some((message) =>
+      message.entryLocators?.some((locator) => locator.entryId === "entry-a"),
+    )).toBe(false);
   });
 
   it("returns a summarised entry resolution without issuing a second fetch", async () => {

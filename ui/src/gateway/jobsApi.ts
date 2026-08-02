@@ -860,7 +860,13 @@ export type SearchHit = {
   skill_key?: string;
   session_key?: string;
   session_title?: string;
-  message_index?: number;
+  lineage?: string | null;
+  seq?: number;
+  entry_id?: string | null;
+  entry_ts?: number | null;
+  turn_no?: number | null;
+  chunk_no?: number;
+  chunk_count?: number;
   message_role?: string;
   message_created_at?: string;
   tags?: string[];

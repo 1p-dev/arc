@@ -349,6 +349,8 @@ export interface UseChatSyncResult {
   /** Install one bounded history window around an exact transcript entry.
    * The window is render-only and never advances the authoritative pager. */
   loadEntryWindow: (target: EntryWindowTarget) => Promise<EntryWindowResult>;
+  /** Remove the render-only deep-link window and invalidate any pending fetch. */
+  clearEntryWindow: () => void;
   sendMessage: (
     text: string,
     extraSystemPrompt?: string,
@@ -378,7 +380,7 @@ export type EntryWindowTarget = {
 };
 
 export type EntryWindowResult =
-  | { state: "found" }
+  | { state: "found"; resolvedTarget: EntryWindowTarget }
   | {
       state: "summarised";
       compaction: { operationId: string; compactionEntryId: string };
@@ -493,6 +495,7 @@ interface HistoryPagePayload {
   resetRequired?: unknown;
   resetReason?: unknown;
   easySessionVersion?: unknown;
+  resolvedEntryId?: unknown;
   resolution?: unknown;
 }
 
@@ -596,6 +599,35 @@ function normalizeEntryWindowResolution(value: unknown): EntryWindowResult | nul
     };
   }
   return { state: "unindexed", reason: "invalid_resolution" };
+}
+
+/** Resolve the exact current entry returned for an around-entry request. Alias
+ * chasing can replace the requested id, so the gateway's resolved id is the
+ * authority. A supplied timestamp must still match the returned locator. */
+function resolvedEntryWindowTarget(
+  payload: HistoryPagePayload,
+  messages: readonly RawChatMessage[],
+  requested: EntryWindowTarget,
+): EntryWindowTarget | null {
+  const hasResolvedEntryId = Object.prototype.hasOwnProperty.call(payload, "resolvedEntryId");
+  if (hasResolvedEntryId && typeof payload.resolvedEntryId !== "string") return null;
+  const resolvedEntryId = hasResolvedEntryId
+    ? (payload.resolvedEntryId as string).trim()
+    : requested.entryId;
+  if (!resolvedEntryId) return null;
+
+  for (const message of messages) {
+    const locator = message.entryLocators?.find((candidate) =>
+      candidate.entryId === resolvedEntryId &&
+      (requested.entryTs === undefined || candidate.entryTs === requested.entryTs)
+    );
+    if (!locator) continue;
+    return {
+      entryId: locator.entryId,
+      ...(locator.entryTs === undefined ? {} : { entryTs: locator.entryTs }),
+    };
+  }
+  return null;
 }
 
 function normalizeAutoContinuationPending(raw: unknown): AutoContinuationPendingInfo | null {
@@ -2350,6 +2382,7 @@ export function useChatSync(
   const navigationMessagesRef = useRef<RawChatMessage[]>([]);
   navigationMessagesRef.current = navigationMessages;
   const entryWindowFlightsRef = useRef<Map<string, EntryWindowFlight>>(new Map());
+  const entryWindowRequestSequenceRef = useRef(0);
   const serverMessagesRef = useRef<RawChatMessage[]>(serverMessages);
   serverMessagesRef.current = serverMessages;
   const pushedTranscriptMessagesRef = useRef<Map<string, PushedTranscriptMessage>>(new Map());
@@ -2949,6 +2982,7 @@ export function useChatSync(
     navigationMessagesRef.current = [];
     setNavigationMessages([]);
     entryWindowFlightsRef.current.clear();
+    entryWindowRequestSequenceRef.current += 1;
     setSessionModelFallback(null);
     pushedTranscriptMessagesRef.current.clear();
     liveToolFramesRef.current.clear();
@@ -6265,6 +6299,14 @@ export function useChatSync(
   );
   const queuedCount = queuedMessages.length;
 
+  const clearEntryWindow = useCallback(() => {
+    entryWindowRequestSequenceRef.current += 1;
+    entryWindowFlightsRef.current.clear();
+    if (navigationMessagesRef.current.length === 0) return;
+    navigationMessagesRef.current = [];
+    setNavigationMessages([]);
+  }, []);
+
   const loadEntryWindow = useCallback((target: EntryWindowTarget): Promise<EntryWindowResult> => {
     const key = sessionKeyRef.current;
     const epoch = transcriptSyncEpochRef.current;
@@ -6275,6 +6317,8 @@ export function useChatSync(
     const active = entryWindowFlightsRef.current.get(flightKey);
     if (active?.sessionKey === key && active.epoch === epoch) return active.promise;
 
+    const requestSequence = entryWindowRequestSequenceRef.current + 1;
+    entryWindowRequestSequenceRef.current = requestSequence;
     navigationMessagesRef.current = [];
     setNavigationMessages([]);
     let promise!: Promise<EntryWindowResult>;
@@ -6288,6 +6332,7 @@ export function useChatSync(
           limit: 50,
         });
         if (
+          entryWindowRequestSequenceRef.current !== requestSequence ||
           !response.ok ||
           !response.payload ||
           !isMountedRef.current ||
@@ -6323,6 +6368,7 @@ export function useChatSync(
         const mapped = mapRawChatMessages(rawPage);
         const withAttachments = await injectPersistedAttachments(mapped, gateway);
         if (
+          entryWindowRequestSequenceRef.current !== requestSequence ||
           !isMountedRef.current ||
           sessionKeyRef.current !== key ||
           transcriptSyncEpochRef.current !== epoch ||
@@ -6334,15 +6380,13 @@ export function useChatSync(
         ) {
           return { state: "unindexed", reason: "history_changed" };
         }
-        const containsTarget = withAttachments.some((message) =>
-          message.entryLocators?.some((locator) => locator.entryId === target.entryId),
-        );
-        if (!containsTarget) {
+        const resolvedTarget = resolvedEntryWindowTarget(payload, withAttachments, target);
+        if (!resolvedTarget) {
           return { state: "unindexed", reason: "entry_not_renderable" };
         }
         navigationMessagesRef.current = withAttachments;
         setNavigationMessages(withAttachments);
-        return { state: "found" };
+        return { state: "found", resolvedTarget };
       } catch {
         return { state: "unindexed", reason: "history_unavailable" };
       }
@@ -6575,6 +6619,7 @@ export function useChatSync(
     hasMoreOlder,
     loadOlder,
     loadEntryWindow,
+    clearEntryWindow,
     sendMessage,
     enqueueSessionSettingsChange,
     removeQueuedMessage,

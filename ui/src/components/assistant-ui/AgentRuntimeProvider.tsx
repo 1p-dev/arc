@@ -1,5 +1,5 @@
 /* eslint-disable react-refresh/only-export-components */
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import {
   AssistantRuntimeProvider,
@@ -15,6 +15,7 @@ import { VoiceSendProvider, type VoiceSendFn } from "@/contexts/VoiceSendContext
 import {
   useChatSync,
   type EntryWindowResult,
+  type EntryWindowTarget,
   type ToolEventInfo,
   type RpcAttachment,
   type RunCompleteInfo,
@@ -101,7 +102,12 @@ interface MessageWindowCtx {
 export type ChatEntryNavigationState =
   | { key: ""; state: "idle" }
   | { key: string; state: "loading"; target: EntryNavigationTarget }
-  | { key: string; state: "found"; target: EntryNavigationTarget }
+  | {
+      key: string;
+      state: "found";
+      target: EntryNavigationTarget;
+      resolvedTarget: EntryWindowTarget;
+    }
   | {
       key: string;
       state: "summarised";
@@ -140,7 +146,9 @@ function resolvedEntryNavigationState(
   target: EntryNavigationTarget,
   result: EntryWindowResult,
 ): ChatEntryNavigationState {
-  if (result.state === "found") return { key, state: "found", target };
+  if (result.state === "found") {
+    return { key, state: "found", target, resolvedTarget: result.resolvedTarget };
+  }
   if (result.state === "summarised") {
     return { key, state: "summarised", target, compaction: result.compaction };
   }
@@ -440,6 +448,7 @@ export function AgentRuntimeProvider({
     hasMoreOlder,
     loadOlder,
     loadEntryWindow,
+    clearEntryWindow,
     sendMessage,
     enqueueSessionSettingsChange,
     removeQueuedMessage,
@@ -481,6 +490,12 @@ export function AgentRuntimeProvider({
   const requestedEntryTs = entryNavigationTarget?.kind === "entry"
     ? entryNavigationTarget.entryTs
     : undefined;
+  const entryWindowNavigationKeyRef = useRef(requestedNavigationKey);
+  useLayoutEffect(() => {
+    if (entryWindowNavigationKeyRef.current === requestedNavigationKey) return;
+    entryWindowNavigationKeyRef.current = requestedNavigationKey;
+    clearEntryWindow();
+  }, [clearEntryWindow, requestedNavigationKey]);
   useEffect(() => {
     if (!requestedEntryId) return;
     const key = requestedNavigationKey;
@@ -689,9 +704,8 @@ export function AgentRuntimeProvider({
     prevTotalRef.current = totalMessages;
   }, [totalMessages]);
 
-  const navigationFocusEntryId = entryNavigation.state === "found" &&
-    entryNavigation.target.kind === "entry"
-    ? entryNavigation.target.entryId
+  const navigationFocusEntryId = entryNavigation.state === "found"
+    ? entryNavigation.resolvedTarget.entryId
     : entryNavigation.state === "summarised"
       ? entryNavigation.compaction.compactionEntryId
       : null;

@@ -24,12 +24,6 @@ import { matchesSessionFilters, type SessionFilterMetadata } from "@/lib/search-
 import { useProject } from "@/contexts/ProjectContext";
 import { chatRoute, type EntryNavigationLocator } from "@/components/assistant-ui/entry-navigation";
 
-type LocatorSearchHit = SearchHit & {
-  entry_id?: string | null;
-  entry_ts?: number | null;
-  turn_no?: number | null;
-};
-
 const AGENT_COLOURS = [
   { bg: "bg-sky-100 dark:bg-sky-900/40", text: "text-[hsl(var(--status-running))] dark:text-[hsl(var(--status-running))]", border: "border-t-sky-400" },
   { bg: "bg-teal-100 dark:bg-teal-900/40", text: "text-teal-700 dark:text-teal-300", border: "border-t-teal-400" },
@@ -106,7 +100,7 @@ function hitAgentName(hit: SearchHit): string | undefined {
   return agentId.split(":").at(-1) ?? agentId;
 }
 
-function entryLocatorFromHit(hit: LocatorSearchHit): EntryNavigationLocator | null {
+function entryLocatorFromHit(hit: SearchHit): EntryNavigationLocator | null {
   const entryId = typeof hit.entry_id === "string" ? hit.entry_id.trim() : "";
   if (!entryId) return null;
   const entryTs = typeof hit.entry_ts === "number" &&
@@ -119,7 +113,7 @@ function entryLocatorFromHit(hit: LocatorSearchHit): EntryNavigationLocator | nu
   };
 }
 
-function hitRoute(hit: LocatorSearchHit): string | null {
+function hitRoute(hit: SearchHit): string | null {
   switch (hit.type) {
     case "job":
       return `/jobs/${hit.job_id ?? hit.source_id}`;
@@ -143,7 +137,7 @@ function hitRoute(hit: LocatorSearchHit): string | null {
   }
 }
 
-function hitTitle(hit: LocatorSearchHit): string {
+function hitTitle(hit: SearchHit): string {
   if (hit.type === "session" || hit.type === "session_message" || hit.type === "compaction_report") {
     return cleanSessionTitle(hit);
   }
@@ -176,13 +170,13 @@ function buildDateFilter(range: DateRange | undefined): string | undefined {
 
 type ChatSerpResult = {
   /** The session hit (if one matched), or a synthetic header from message hits. */
-  session: LocatorSearchHit | null;
+  session: SearchHit | null;
   sessionKey: string;
   /** Matching entry hits for this session, sorted by durable entry time. */
-  messages: LocatorSearchHit[];
+  messages: SearchHit[];
 };
 
-function entryHitTime(hit: LocatorSearchHit): number {
+function entryHitTime(hit: SearchHit): number {
   if (typeof hit.entry_ts === "number" && Number.isFinite(hit.entry_ts)) return hit.entry_ts;
   const fallback = hit.message_created_at ?? hit.created_at ?? hit.updated_at;
   if (!fallback) return 0;
@@ -190,16 +184,16 @@ function entryHitTime(hit: LocatorSearchHit): number {
   return Number.isFinite(parsed) ? parsed : 0;
 }
 
-function displayTurnNo(hit: LocatorSearchHit): number | null {
+function displayTurnNo(hit: SearchHit): number | null {
   return typeof hit.turn_no === "number" &&
     Number.isSafeInteger(hit.turn_no) && hit.turn_no > 0
     ? hit.turn_no
     : null;
 }
 
-function buildChatSerp(hits: LocatorSearchHit[]): ChatSerpResult[] {
-  const sessionHits = new Map<string, LocatorSearchHit>();
-  const messagesByKey = new Map<string, LocatorSearchHit[]>();
+function buildChatSerp(hits: SearchHit[]): ChatSerpResult[] {
+  const sessionHits = new Map<string, SearchHit>();
+  const messagesByKey = new Map<string, SearchHit[]>();
 
   for (const hit of hits) {
     const key = hit.session_key ?? hit.source_id ?? "";
@@ -466,7 +460,7 @@ export default function SearchPage() {
 
   const isChatScope = scope === "sessions";
 
-  const handleHitClick = useCallback((hit: LocatorSearchHit) => {
+  const handleHitClick = useCallback((hit: SearchHit) => {
     const route = hitRoute(hit);
     if (!route) return;
     if (hit.type === "session" || hit.type === "session_message" || hit.type === "compaction_report") {
@@ -576,7 +570,7 @@ export default function SearchPage() {
     searchResults?.hits.filter((h) => h.type === "agent") ?? [],
     [searchResults],
   );
-  const otherHits = useMemo<LocatorSearchHit[]>(() =>
+  const otherHits = useMemo<SearchHit[]>(() =>
     searchResults?.hits.filter((h) => h.type !== "agent") ?? [],
     [searchResults],
   );

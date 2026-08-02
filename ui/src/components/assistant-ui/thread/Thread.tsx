@@ -38,6 +38,8 @@ import {
   forwardThreadNavigationScroll,
   getThreadReaderAnchorAdjustment,
   getThreadMessageScrollTop,
+  reconcileCompletedThreadNavigationKey,
+  scheduleThreadMessageLookup,
   updateThreadNewMessageCounter,
   type ThreadNewMessageCounter,
   type ThreadReaderAnchor,
@@ -166,6 +168,10 @@ function EntryNavigationNotice({
         {navigation.state === "summarised" && (
           <div className="mt-3">
             <CompactionDivider
+              key={JSON.stringify([
+                navigation.compaction.operationId,
+                navigation.compaction.compactionEntryId,
+              ])}
               entryId={navigation.compaction.compactionEntryId}
               operationId={navigation.compaction.operationId}
               initiallyExpanded
@@ -674,6 +680,19 @@ const Thread = ({
   // A deep-link owns initial scroll only while its one fetch or exact-card
   // scroll is pending. Typed misses are terminal and release this immediately.
   const [completedNavigationKey, setCompletedNavigationKey] = useState("");
+  const activeNavigationKey = entryNavigation.state === "idle" ? null : entryNavigation.key;
+  const previousActiveNavigationKeyRef = useRef(activeNavigationKey);
+  useLayoutEffect(() => {
+    const previousActiveNavigationKey = previousActiveNavigationKeyRef.current;
+    previousActiveNavigationKeyRef.current = activeNavigationKey;
+    setCompletedNavigationKey((current) =>
+      reconcileCompletedThreadNavigationKey(
+        current,
+        previousActiveNavigationKey,
+        activeNavigationKey,
+      ),
+    );
+  }, [activeNavigationKey]);
   const navigationScrollPending = Boolean(
     navigationMessageId &&
     (entryNavigation.state === "found" || entryNavigation.state === "summarised") &&
@@ -986,24 +1005,34 @@ const Thread = ({
     ) {
       return;
     }
-    const viewport = viewportRef.current;
-    const target = viewport
-      ? findThreadMessageElement(viewport, navigationMessageId)
-      : null;
-    // One exact lookup after the fetched window commits. Success and failure
-    // are both terminal; there is no DOM retry loop and no stuck scroll latch.
-    setCompletedNavigationKey(entryNavigation.key);
-    if (!target) return;
-    lockReleasedRef.current = true;
-    stickToBottomRef.current = false;
-    readerAnchorRef.current = null;
-    target.scrollIntoView({ behavior: "smooth", block: "center" });
-    target.classList.add("search-highlight-msg");
-    window.setTimeout(
-      () => target.classList.remove("search-highlight-msg"),
-      3_000,
-    );
-  }, [completedNavigationKey, entryNavigation, navigationMessageId]);
+    const navigationKey = entryNavigation.key;
+    return scheduleThreadMessageLookup({
+      getViewport: () => viewportRef.current,
+      messageId: navigationMessageId,
+      onResolved: (target) => {
+        setCompletedNavigationKey((current) =>
+          current === navigationKey ? current : navigationKey,
+        );
+        // Success and failure are both terminal, so the auto-scroll latch
+        // cannot remain suppressed when the card is genuinely absent.
+        if (!target) return;
+        lockReleasedRef.current = true;
+        stickToBottomRef.current = false;
+        readerAnchorRef.current = null;
+        target.scrollIntoView({ behavior: "smooth", block: "center" });
+        target.classList.add("search-highlight-msg");
+        window.setTimeout(
+          () => target.classList.remove("search-highlight-msg"),
+          3_000,
+        );
+      },
+    });
+  }, [
+    entryNavigation.state,
+    entryNavigation.key,
+    completedNavigationKey,
+    navigationMessageId,
+  ]);
 
   const [loadingOlder, setLoadingOlder] = useState(false);
 
