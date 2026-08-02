@@ -33,6 +33,9 @@ export type ChatHistoryPageParams = {
   after?: number;
   afterSessionId?: string;
   afterLineage?: string;
+  aroundEntryId?: string;
+  aroundTs?: number;
+  turnRange?: { from: number; to: number };
 };
 
 export type ChatHistoryPagePayload = {
@@ -49,11 +52,38 @@ export type ChatHistoryPagePayload = {
   resetRequired: boolean;
   easySessionVersion?: number;
   resetReason?: string;
+  resolution?: ReturnType<typeof readHistoryPage>["resolution"];
 };
 
 export type ChatHistoryPageReadResult =
   | { ok: true; payload: ChatHistoryPagePayload }
   | { ok: false; error: ErrorShape };
+
+function hasInvalidLocatorWindow(params: unknown): boolean {
+  if (!params || typeof params !== "object" || Array.isArray(params)) return false;
+  const record = params as Record<string, unknown>;
+  if (
+    record.aroundTs !== undefined &&
+    (!Number.isSafeInteger(record.aroundTs) || (record.aroundTs as number) < 0)
+  ) {
+    return true;
+  }
+  if (record.turnRange === undefined) return false;
+  if (
+    !record.turnRange ||
+    typeof record.turnRange !== "object" ||
+    Array.isArray(record.turnRange)
+  ) {
+    return true;
+  }
+  const range = record.turnRange as Record<string, unknown>;
+  return (
+    !Number.isSafeInteger(range.from) ||
+    !Number.isSafeInteger(range.to) ||
+    (range.from as number) < 1 ||
+    (range.to as number) < (range.from as number)
+  );
+}
 
 function resolveHistorySource(sessionKey: string): HistorySourceResolution {
   const { storePath, entry } = loadSessionEntry(sessionKey);
@@ -116,6 +146,9 @@ export function readChatHistoryPage({
   after,
   afterSessionId,
   afterLineage,
+  aroundEntryId,
+  aroundTs,
+  turnRange,
 }: ChatHistoryPageParams): ChatHistoryPageReadResult {
   let lastResolutionError:
     | Exclude<HistorySourceResolution, { source: ResolvedHistorySource }>
@@ -139,6 +172,7 @@ export function readChatHistoryPage({
         sessionChanged
           ? {
               limit,
+              sessionKey,
               after: Number.MAX_SAFE_INTEGER,
               ...(source.easySessionVersion !== undefined
                 ? { easySessionVersion: source.easySessionVersion }
@@ -146,9 +180,13 @@ export function readChatHistoryPage({
             }
           : {
               limit,
+              sessionKey,
               ...(before !== undefined ? { before } : {}),
               ...(after !== undefined ? { after } : {}),
               ...(afterLineage !== undefined ? { afterLineage } : {}),
+              ...(aroundEntryId !== undefined ? { aroundEntryId } : {}),
+              ...(aroundTs !== undefined ? { aroundTs } : {}),
+              ...(turnRange !== undefined ? { turnRange } : {}),
               ...(source.easySessionVersion !== undefined
                 ? { easySessionVersion: source.easySessionVersion }
                 : {}),
@@ -196,6 +234,7 @@ export function readChatHistoryPage({
         throughSeq: page.throughSeq,
         rev: page.rev,
         resetRequired: sessionChanged || page.resetRequired,
+        ...(page.resolution ? { resolution: page.resolution } : {}),
         ...(source.easySessionVersion !== undefined
           ? { easySessionVersion: source.easySessionVersion }
           : page.easySessionVersion !== undefined
@@ -225,13 +264,18 @@ export function readChatHistoryPage({
 
 export const chatHistoryPageHandlers: GatewayRequestHandlers = {
   "chat.history.page": async ({ params, respond }) => {
-    if (!validateChatHistoryPageParams(params)) {
+    const schemaValid = validateChatHistoryPageParams(params);
+    if (!schemaValid || hasInvalidLocatorWindow(params)) {
       respond(
         false,
         undefined,
         errorShape(
           ErrorCodes.INVALID_REQUEST,
-          `invalid chat.history.page params: ${formatValidationErrors(validateChatHistoryPageParams.errors)}`,
+          `invalid chat.history.page params: ${
+            schemaValid
+              ? "invalid locator window"
+              : formatValidationErrors(validateChatHistoryPageParams.errors)
+          }`,
         ),
       );
       return;

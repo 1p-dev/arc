@@ -87,6 +87,9 @@ const MAX_MUTATION_PATHS = 128;
 const MAX_HASH_STATES = 64;
 const MAX_HISTORY_PAGE_LIMIT = 1000;
 const MAX_TRUNCATION_RANGES_PER_PATH = 16;
+const MAX_LOCATOR_ALIAS_DEPTH = 16;
+const MAX_LOCATOR_FALLBACK_ROWS = 64;
+const MAX_INDEX_HEADER_PAGE_LIMIT = 1000;
 const ORPHAN_SWEEP_BATCH_SIZE = 16;
 const ORPHAN_SWEEP_INTERVAL_MS = 5 * 60 * 1000;
 
@@ -225,7 +228,39 @@ export interface HistoryPage {
    *  known rev as a heartbeat; an unchanged rev means the descriptor identity
    *  and high-resolution timestamps are unchanged. */
   rev: string;
+  /** Typed locator miss. Successful window reads omit this field. */
+  resolution?: HistoryResolution;
 }
+
+export type HistoryResolution =
+  | {
+      state: "summarised";
+      compaction: { operationId: string; compactionEntryId: string };
+    }
+  | { state: "gone"; reason?: string }
+  | { state: "unindexed"; reason?: string };
+
+export type StoredIndexHeader = {
+  sessionId: string;
+  rev: string;
+  lineage: string | null;
+};
+
+export type StoredIndexHeaderPage = {
+  headers: StoredIndexHeader[];
+  nextCursor?: string;
+};
+
+type CoveredCompaction = { operationId: string; compactionEntryId: string };
+
+// Plan 03 owns the report store. Keep chapter 2 buildable until its exact
+// module lands, then replace these null boundaries with the pinned imports.
+let getCoveredRangeForEntryBoundary: (
+  sessionKey: string,
+  entryId: string,
+  entryTs?: number,
+) => CoveredCompaction | null = () => null;
+let repairSessionReportsBoundary: (sessionKey: string, transcriptPath: string) => void = () => {};
 
 // ---------------------------------------------------------------------------
 // Scan — mirror of readSessionMessages, with byte offsets
@@ -1170,6 +1205,69 @@ function getHeader(sessionId: string): IndexHeader | null {
   };
 }
 
+function historyRev(
+  header: Pick<
+    IndexHeader,
+    | "fileSize"
+    | "mtimeMs"
+    | "mtimeNs"
+    | "ctimeNs"
+    | "birthtimeNs"
+    | "fileDev"
+    | "fileIno"
+    | "prefixDigest"
+  >,
+): string {
+  return [
+    header.fileSize,
+    header.mtimeNs ?? header.mtimeMs,
+    header.ctimeNs ?? "",
+    header.birthtimeNs ?? "",
+    header.fileDev ?? "",
+    header.fileIno ?? "",
+    header.prefixDigest ?? "",
+  ].join(":");
+}
+
+/** Page stored headers only. This never stats transcripts or calls ensureFresh. */
+export function listIndexHeaders(cursor: string | undefined, limit: number): StoredIndexHeaderPage {
+  const requestedLimit = Number.isFinite(limit) ? Math.floor(limit) : 1;
+  const boundedLimit = Math.min(MAX_INDEX_HEADER_PAGE_LIMIT, Math.max(1, requestedLimit));
+  const rows = getEasyDb()
+    .prepare(
+      `SELECT sessionId, lineage, fileSize, mtimeMs, mtimeNs, ctimeNs,
+              birthtimeNs, fileDev, fileIno, prefixDigest
+         FROM chat_history_index
+        WHERE sessionId > ?
+        ORDER BY sessionId ASC
+        LIMIT ?`,
+    )
+    .all(...sqlParams(cursor ?? "", boundedLimit + 1)) as Array<{
+    sessionId: string;
+    lineage: string | null;
+    fileSize: number;
+    mtimeMs: number;
+    mtimeNs: string | null;
+    ctimeNs: string | null;
+    birthtimeNs: string | null;
+    fileDev: string | null;
+    fileIno: string | null;
+    prefixDigest: string | null;
+  }>;
+  const hasMore = rows.length > boundedLimit;
+  const pageRows = hasMore ? rows.slice(0, boundedLimit) : rows;
+  return {
+    headers: pageRows.map((row) => ({
+      sessionId: row.sessionId,
+      lineage: row.lineage,
+      rev: historyRev(row),
+    })),
+    ...(hasMore && pageRows.length > 0
+      ? { nextCursor: pageRows[pageRows.length - 1]!.sessionId }
+      : {}),
+  };
+}
+
 function writeHeader(h: IndexHeader): void {
   getEasyDb()
     .prepare(
@@ -1322,6 +1420,42 @@ function inTransaction<T>(fn: () => T): T {
 
 const REBUILD_CHUNK_BYTES = 1 << 18; // 256 KB
 
+function resolveSessionKeyBestEffort(
+  sessionId: string,
+  explicitSessionKey?: string,
+): string | null {
+  const explicit = explicitSessionKey?.trim();
+  if (explicit) return explicit;
+  try {
+    const row = getEasyDb()
+      .prepare(
+        `SELECT sessionKey FROM session_index
+          WHERE sessionId = ? AND deletedAt IS NULL
+          ORDER BY updatedAt DESC, sessionKey ASC LIMIT 1`,
+      )
+      .get(sessionId) as { sessionKey?: unknown } | undefined;
+    return typeof row?.sessionKey === "string" && row.sessionKey.trim()
+      ? row.sessionKey.trim()
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+function repairSessionReportsAfterRebuildBestEffort(
+  sessionId: string,
+  transcriptPath: string,
+  explicitSessionKey?: string,
+): void {
+  const sessionKey = resolveSessionKeyBestEffort(sessionId, explicitSessionKey);
+  if (!sessionKey) return;
+  try {
+    repairSessionReportsBoundary(sessionKey, transcriptPath);
+  } catch {
+    // Report rows are disposable and eventually consistent; history stays available.
+  }
+}
+
 /**
  * Rebuild the whole index by STREAMING the file in fixed chunks — never
  * loading the whole transcript into memory. Peak JS memory is one chunk plus
@@ -1336,6 +1470,7 @@ function buildFull(
   fd: number,
   snapshot: FileSnapshot,
   authoritativeEasySessionVersion?: number,
+  sessionKey?: string,
 ): IndexHeader {
   const db = getEasyDb();
   const lineage = randomUUID();
@@ -1441,6 +1576,7 @@ function buildFull(
   });
 
   rememberHashState(header, prefixHash);
+  repairSessionReportsAfterRebuildBestEffort(sessionId, transcriptPath, sessionKey);
   return header;
 }
 
@@ -1615,6 +1751,7 @@ function ensureFresh(
   sessionId: string,
   transcriptPath: string,
   requestedEasySessionVersion?: number,
+  sessionKey?: string,
 ): IndexHeader {
   const normalizedPath = resolvePath(transcriptPath);
   const authoritativeEasySessionVersion = normalizeEasySessionVersion(requestedEasySessionVersion);
@@ -1633,6 +1770,7 @@ function ensureFresh(
           fd,
           snapshot,
           authoritativeEasySessionVersion,
+          sessionKey,
         );
         runtimeCache().invalidatedPaths.delete(normalizedPath);
         return rebuilt;
@@ -1663,7 +1801,14 @@ function ensureFresh(
 
       // Shrink, replacement, same-size mutation, schema upgrade, incomplete
       // line growth, or failed prefix proof are all new lineages.
-      return buildFull(sessionId, transcriptPath, fd, snapshot, authoritativeEasySessionVersion);
+      return buildFull(
+        sessionId,
+        transcriptPath,
+        fd,
+        snapshot,
+        authoritativeEasySessionVersion,
+        sessionKey,
+      );
     });
   } catch (error) {
     if (isRetryableSnapshotError(error) && !existsSync(transcriptPath)) {
@@ -1861,6 +2006,8 @@ type OffsetRow = {
   kind: OffsetItemKind;
   role: string | null;
   timestampMs: number | null;
+  entryId?: string | null;
+  turnNo?: number | null;
   toolCallId?: string | null;
   toolName?: string | null;
   toolResultIsError?: number | null;
@@ -1974,7 +2121,7 @@ function readSeqRange(
   const { sessionId, transcriptPath } = header;
   const rows = getEasyDb()
     .prepare(
-      `SELECT seq, byteStart, byteLen, kind, role, timestampMs,
+      `SELECT seq, byteStart, byteLen, kind, role, timestampMs, entryId, turnNo,
               toolCallId, toolName, toolResultIsError,
               usageEpoch, usageInput, usageOutput, usageCacheRead, usageCacheWrite
          FROM chat_history_offsets
@@ -2112,6 +2259,18 @@ function readSeqRange(
       if (message != null && usageLedger) {
         message = attachOpenClawMeta(message, { usageLedger });
       }
+      if (message != null && row.kind === "message") {
+        message = attachOpenClawMeta(message, {
+          ...(typeof row.entryId === "string" && row.entryId.length > 0 ? { id: row.entryId } : {}),
+          seq: Number(row.seq),
+          ...(typeof row.timestampMs === "number" && Number.isSafeInteger(row.timestampMs)
+            ? { ts: row.timestampMs }
+            : {}),
+          ...(typeof row.turnNo === "number" && Number.isSafeInteger(row.turnNo) && row.turnNo > 0
+            ? { turnNo: row.turnNo }
+            : {}),
+        });
+      }
       if (message != null) {
         message = sanitizeChatHistoryMessages([message])[0] ?? null;
       }
@@ -2140,6 +2299,317 @@ function readSeqRange(
   });
 }
 
+type LocatorOffsetRow = {
+  seq: number;
+  byteStart: number;
+  byteLen: number;
+  kind: OffsetItemKind;
+  timestampMs: number | null;
+  entryId: string | null;
+  turnNo: number | null;
+};
+
+type EntryLocatorResult = { row: LocatorOffsetRow } | { resolution: HistoryResolution };
+
+function readLocatorState(sessionKey: string | undefined): string | null {
+  if (!sessionKey) return null;
+  try {
+    const row = getEasyDb()
+      .prepare(`SELECT state FROM session_locator_state WHERE sessionKey = ?`)
+      .get(sessionKey) as { state?: unknown } | undefined;
+    return typeof row?.state === "string" ? row.state : null;
+  } catch {
+    return "failed";
+  }
+}
+
+function markLocatorUnindexedBestEffort(sessionKey: string | undefined, cursorSeq: number): void {
+  if (!sessionKey) return;
+  try {
+    getEasyDb()
+      .prepare(
+        `INSERT INTO session_locator_state
+           (sessionKey, state, cursorSeq, updatedAt, attempts, lastError)
+         VALUES (?, 'unindexed', ?, ?, 0, NULL)
+         ON CONFLICT(sessionKey) DO UPDATE SET
+           state = CASE
+             WHEN session_locator_state.state = 'ready' THEN 'stale'
+             ELSE session_locator_state.state
+           END,
+           cursorSeq = MIN(session_locator_state.cursorSeq, excluded.cursorSeq),
+           updatedAt = excluded.updatedAt`,
+      )
+      .run(...sqlParams(sessionKey, Math.max(0, cursorSeq), new Date().toISOString()));
+  } catch {
+    // A priority hint must never affect history resolution.
+  }
+}
+
+function resolveCurrentEntryId(
+  sessionId: string,
+  requestedEntryId: string,
+): { entryId: string; complete: boolean } {
+  try {
+    const findAlias = getEasyDb().prepare(
+      `SELECT newEntryId FROM entry_aliases
+        WHERE sessionId = ? AND oldEntryId = ?`,
+    );
+    let entryId = requestedEntryId;
+    const seen = new Set<string>([entryId]);
+    for (let depth = 0; depth < MAX_LOCATOR_ALIAS_DEPTH; depth += 1) {
+      const row = findAlias.get(...sqlParams(sessionId, entryId)) as
+        | { newEntryId?: unknown }
+        | undefined;
+      if (!row) return { entryId, complete: true };
+      const next = typeof row.newEntryId === "string" ? row.newEntryId.trim() : "";
+      if (!next || seen.has(next)) return { entryId, complete: false };
+      entryId = next;
+      seen.add(entryId);
+    }
+    const overflow = findAlias.get(...sqlParams(sessionId, entryId));
+    return { entryId, complete: !overflow };
+  } catch {
+    return { entryId: requestedEntryId, complete: false };
+  }
+}
+
+function findNewestLocatorRow(sessionId: string, entryId: string): LocatorOffsetRow | null {
+  try {
+    return (
+      (getEasyDb()
+        .prepare(
+          `SELECT seq, byteStart, byteLen, kind, timestampMs, entryId, turnNo
+             FROM chat_history_offsets
+            WHERE sessionId = ? AND entryId = ?
+            ORDER BY seq DESC LIMIT 1`,
+        )
+        .get(...sqlParams(sessionId, entryId)) as LocatorOffsetRow | undefined) ?? null
+    );
+  } catch {
+    return null;
+  }
+}
+
+function scanUnresolvedLocatorRows(
+  header: IndexHeader,
+  entryId: string,
+  entryTs?: number,
+): { row: LocatorOffsetRow | null; incomplete: boolean } {
+  let candidates: LocatorOffsetRow[];
+  try {
+    candidates = getEasyDb()
+      .prepare(
+        `SELECT seq, byteStart, byteLen, kind, timestampMs, entryId, turnNo
+           FROM chat_history_offsets
+          WHERE sessionId = ? AND entryId IS NULL
+          ORDER BY CASE WHEN ? IS NOT NULL AND timestampMs = ? THEN 0 ELSE 1 END,
+                   seq DESC
+          LIMIT ?`,
+      )
+      .all(
+        ...sqlParams(
+          header.sessionId,
+          entryTs ?? null,
+          entryTs ?? null,
+          MAX_LOCATOR_FALLBACK_ROWS + 1,
+        ),
+      ) as LocatorOffsetRow[];
+  } catch {
+    return { row: null, incomplete: true };
+  }
+
+  const truncated = candidates.length > MAX_LOCATOR_FALLBACK_ROWS;
+  candidates = candidates.slice(0, MAX_LOCATOR_FALLBACK_ROWS);
+  let skippedOversized = false;
+  const found = withStableFile(header.transcriptPath, (fd, snapshot) => {
+    if (!headerMatchesSnapshot(header, snapshot)) throw new TranscriptChangedError();
+    for (const row of candidates) {
+      if (!isValidOffsetRow(row, snapshot.size)) rejectCorruptOffsets(header.sessionId);
+      if (row.byteLen > CHAT_HISTORY_MAX_SINGLE_MESSAGE_BYTES) {
+        skippedOversized = true;
+        continue;
+      }
+      const buffer = Buffer.alloc(row.byteLen);
+      readExact(fd, buffer, 0, buffer.length, row.byteStart);
+      const info = classifyLine(buffer.toString("utf8"));
+      if (!info || info.entryId !== entryId) continue;
+      const resolved: LocatorOffsetRow = {
+        ...row,
+        entryId: info.entryId,
+        timestampMs: info.timestampMs,
+        turnNo: info.turnNo,
+      };
+      try {
+        getEasyDb()
+          .prepare(
+            `UPDATE chat_history_offsets
+                SET entryId = ?, timestampMs = COALESCE(timestampMs, ?),
+                    turnNo = COALESCE(turnNo, ?)
+              WHERE sessionId = ? AND seq = ? AND entryId IS NULL`,
+          )
+          .run(
+            ...sqlParams(info.entryId, info.timestampMs, info.turnNo, header.sessionId, row.seq),
+          );
+      } catch {
+        // The transcript proof found the record; cache enrichment is optional.
+      }
+      return resolved;
+    }
+    return null;
+  });
+  return { row: found, incomplete: truncated || skippedOversized };
+}
+
+function coveredCompactionBestEffort(
+  sessionKey: string | undefined,
+  entryId: string,
+  entryTs?: number,
+): CoveredCompaction | null {
+  if (!sessionKey) return null;
+  try {
+    return getCoveredRangeForEntryBoundary(sessionKey, entryId, entryTs);
+  } catch {
+    return null;
+  }
+}
+
+function classifyLocatorMiss(params: {
+  sessionKey?: string;
+  transcriptPath: string;
+  entryId: string;
+  entryTs?: number;
+  unindexed: boolean;
+  unindexedReason?: string;
+  goneReason?: string;
+  cursorSeq: number;
+}): HistoryResolution {
+  const covered = coveredCompactionBestEffort(params.sessionKey, params.entryId, params.entryTs);
+  if (covered) return { state: "summarised", compaction: covered };
+
+  const truncation = findRecordedTranscriptTruncation({
+    transcriptPath: params.transcriptPath,
+    entryId: params.entryId,
+    ...(params.entryTs !== undefined ? { timestampMs: params.entryTs } : {}),
+  });
+  if (truncation) return { state: "gone", reason: "truncated" };
+
+  if (params.unindexed) {
+    markLocatorUnindexedBestEffort(params.sessionKey, params.cursorSeq);
+    return {
+      state: "unindexed",
+      ...(params.unindexedReason ? { reason: params.unindexedReason } : {}),
+    };
+  }
+  return { state: "gone", ...(params.goneReason ? { reason: params.goneReason } : {}) };
+}
+
+function resolveEntryLocator(
+  header: IndexHeader,
+  opts: { sessionKey?: string; entryId: string; entryTs?: number },
+): EntryLocatorResult {
+  // Alias-first is load-bearing. A later full rebuild can re-index abandoned
+  // raw ids from an append-only suffix rewrite, so accepting the direct old-id
+  // row before chasing would navigate to the wrong generation position.
+  const current = resolveCurrentEntryId(header.sessionId, opts.entryId);
+  if (!current.complete) {
+    return {
+      resolution: classifyLocatorMiss({
+        sessionKey: opts.sessionKey,
+        transcriptPath: header.transcriptPath,
+        entryId: opts.entryId,
+        entryTs: opts.entryTs,
+        unindexed: true,
+        unindexedReason: "alias_chain_incomplete",
+        cursorSeq: 0,
+      }),
+    };
+  }
+
+  const indexed = findNewestLocatorRow(header.sessionId, current.entryId);
+  const fallback = indexed
+    ? { row: indexed, incomplete: false }
+    : scanUnresolvedLocatorRows(header, current.entryId, opts.entryTs);
+  if (!fallback.row) {
+    const state = readLocatorState(opts.sessionKey);
+    const stateIncomplete =
+      state === "unindexed" || state === "indexing" || state === "stale" || state === "failed";
+    return {
+      resolution: classifyLocatorMiss({
+        sessionKey: opts.sessionKey,
+        transcriptPath: header.transcriptPath,
+        entryId: opts.entryId,
+        entryTs: opts.entryTs,
+        unindexed: fallback.incomplete || stateIncomplete,
+        unindexedReason: "locator_index_incomplete",
+        cursorSeq: 0,
+      }),
+    };
+  }
+
+  if (opts.entryTs !== undefined && fallback.row.timestampMs !== opts.entryTs) {
+    return {
+      resolution: classifyLocatorMiss({
+        sessionKey: opts.sessionKey,
+        transcriptPath: header.transcriptPath,
+        entryId: opts.entryId,
+        entryTs: opts.entryTs,
+        unindexed: false,
+        goneReason: "timestamp_mismatch",
+        cursorSeq: fallback.row.seq,
+      }),
+    };
+  }
+  return { row: fallback.row };
+}
+
+function resolveTurnSeqRange(
+  sessionId: string,
+  range: { from: number; to: number },
+  total: number,
+): { startSeq: number; endSeq: number } | null {
+  try {
+    const first = getEasyDb()
+      .prepare(
+        `SELECT seq FROM chat_history_offsets
+          WHERE sessionId = ? AND turnNo BETWEEN ? AND ?
+          ORDER BY seq ASC LIMIT 1`,
+      )
+      .get(...sqlParams(sessionId, range.from, range.to)) as { seq?: unknown } | undefined;
+    const startSeq = Number(first?.seq);
+    if (!Number.isSafeInteger(startSeq) || startSeq < 1 || startSeq > total) return null;
+    const after = getEasyDb()
+      .prepare(
+        `SELECT seq FROM chat_history_offsets
+          WHERE sessionId = ? AND turnNo > ? AND seq > ?
+          ORDER BY seq ASC LIMIT 1`,
+      )
+      .get(...sqlParams(sessionId, range.to, startSeq)) as { seq?: unknown } | undefined;
+    const nextSeq = Number(after?.seq);
+    return {
+      startSeq,
+      endSeq:
+        Number.isSafeInteger(nextSeq) && nextSeq > startSeq ? Math.min(total, nextSeq - 1) : total,
+    };
+  } catch {
+    return null;
+  }
+}
+
+function centredSeqWindow(
+  total: number,
+  anchorSeq: number,
+  limit: number,
+): {
+  startSeq: number;
+  endSeq: number;
+} {
+  const before = Math.floor((limit - 1) / 2);
+  let startSeq = Math.max(1, anchorSeq - before);
+  let endSeq = Math.min(total, startSeq + limit - 1);
+  startSeq = Math.max(1, endSeq - limit + 1);
+  return { startSeq, endSeq };
+}
+
 /**
  * Read history. Self-heals the index first, then either:
  *  - backward page (default / `before`): oldest-first page ending at `before-1`,
@@ -2151,11 +2621,16 @@ function readSeqRange(
  * `latestSeq`, so a heartbeat can compare `rev` and skip the body when nothing
  * changed.
  */
-type HistoryPageOptions = {
+export type HistoryPageOptions = {
   limit: number;
   before?: number;
   after?: number;
   afterLineage?: string;
+  aroundEntryId?: string;
+  aroundTs?: number;
+  turnRange?: { from: number; to: number };
+  /** Stable outer key used for report tombstones and catch-up priority. */
+  sessionKey?: string;
   /** First-class SessionEntry metadata. When present it overrides the durable
    * transcript-header mirror; absent entries fall back to that mirror. */
   easySessionVersion?: number;
@@ -2168,7 +2643,7 @@ function readHistoryPageOnce(
 ): HistoryPage {
   const requestedLimit = Number.isFinite(opts.limit) ? Math.floor(opts.limit) : 1;
   const limit = Math.min(MAX_HISTORY_PAGE_LIMIT, Math.max(1, requestedLimit));
-  const header = ensureFresh(sessionId, transcriptPath, opts.easySessionVersion);
+  const header = ensureFresh(sessionId, transcriptPath, opts.easySessionVersion, opts.sessionKey);
   const total = header.itemCount;
   // `rev` is opaque to clients and includes the exact snapshot identity.
   const meta = {
@@ -2180,16 +2655,63 @@ function readHistoryPageOnce(
     ...(header.easySessionVersion !== null
       ? { easySessionVersion: header.easySessionVersion }
       : {}),
-    rev: [
-      header.fileSize,
-      header.mtimeNs ?? header.mtimeMs,
-      header.ctimeNs ?? "",
-      header.birthtimeNs ?? "",
-      header.fileDev ?? "",
-      header.fileIno ?? "",
-      header.prefixDigest ?? "",
-    ].join(":"),
+    rev: historyRev(header),
   };
+
+  const missPage = (resolution: HistoryResolution): HistoryPage => ({
+    messages: [],
+    hasMore: false,
+    oldestSeq: null,
+    ...meta,
+    resolution,
+  });
+
+  if (opts.aroundEntryId) {
+    const locator = resolveEntryLocator(header, {
+      sessionKey: opts.sessionKey,
+      entryId: opts.aroundEntryId,
+      ...(opts.aroundTs !== undefined ? { entryTs: opts.aroundTs } : {}),
+    });
+    if ("resolution" in locator) return missPage(locator.resolution);
+    const window = centredSeqWindow(total, locator.row.seq, limit);
+    let result = readSeqRange(header, window.startSeq, window.endSeq, "forward");
+    // A byte-heavy prefix must not push the requested anchor out of its own
+    // bounded result. Retry from the anchor, still under the same page budget.
+    if (result.budgetLimited && (result.lastSeq ?? 0) < locator.row.seq) {
+      result = readSeqRange(header, locator.row.seq, window.endSeq, "forward");
+    }
+    return {
+      messages: result.messages,
+      hasMore: result.budgetLimited || window.startSeq > 1,
+      oldestSeq: result.messages.length > 0 ? result.firstSeq : null,
+      ...meta,
+      throughSeq: result.lastSeq ?? Math.max(0, window.startSeq - 1),
+    };
+  }
+
+  if (opts.turnRange) {
+    const resolved = resolveTurnSeqRange(sessionId, opts.turnRange, total);
+    if (!resolved) {
+      const state = readLocatorState(opts.sessionKey);
+      const unindexed =
+        state === "unindexed" || state === "indexing" || state === "stale" || state === "failed";
+      if (unindexed) markLocatorUnindexedBestEffort(opts.sessionKey, 0);
+      return missPage(
+        unindexed
+          ? { state: "unindexed", reason: "turn_index_incomplete" }
+          : { state: "gone", reason: "turn_not_found" },
+      );
+    }
+    const endSeq = Math.min(resolved.endSeq, resolved.startSeq + limit - 1);
+    const result = readSeqRange(header, resolved.startSeq, endSeq, "forward");
+    return {
+      messages: result.messages,
+      hasMore: result.budgetLimited || resolved.startSeq > 1,
+      oldestSeq: result.messages.length > 0 ? result.firstSeq : null,
+      ...meta,
+      throughSeq: result.lastSeq ?? Math.max(0, resolved.startSeq - 1),
+    };
+  }
 
   if (opts.after != null) {
     const after = Math.max(0, Math.floor(opts.after));

@@ -54,6 +54,27 @@ export const ChatHistoryPageParamsSchema = Type.Union([
     },
     { additionalProperties: false },
   ),
+  Type.Object(
+    {
+      ...ChatHistoryPageBaseProperties,
+      aroundEntryId: NonEmptyString,
+      aroundTs: Type.Optional(Type.Integer({ minimum: 0 })),
+    },
+    { additionalProperties: false },
+  ),
+  Type.Object(
+    {
+      ...ChatHistoryPageBaseProperties,
+      turnRange: Type.Object(
+        {
+          from: Type.Integer({ minimum: 1 }),
+          to: Type.Integer({ minimum: 1 }),
+        },
+        { additionalProperties: false },
+      ),
+    },
+    { additionalProperties: false },
+  ),
 ]);
 
 export const ChatActivityParamsSchema = Type.Object(

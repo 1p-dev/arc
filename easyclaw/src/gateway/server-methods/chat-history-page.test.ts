@@ -92,6 +92,7 @@ describe("chat.history.page", () => {
 
     expect(mocks.readHistoryPage).toHaveBeenCalledWith("session-one", transcriptPath, {
       limit: 25,
+      sessionKey: "agent:main:main",
     });
     expect(respond).toHaveBeenCalledWith(true, {
       sessionKey: "agent:main:main",
@@ -130,6 +131,7 @@ describe("chat.history.page", () => {
 
     expect(mocks.readHistoryPage).toHaveBeenCalledWith("session-one", transcriptPath, {
       limit: 50,
+      sessionKey: "agent:main:main",
       easySessionVersion: 1,
     });
     expect(respond).toHaveBeenCalledWith(true, expect.objectContaining({ easySessionVersion: 1 }));
@@ -148,6 +150,7 @@ describe("chat.history.page", () => {
 
     expect(mocks.readHistoryPage).toHaveBeenCalledWith("session-one", transcriptPath, {
       limit: 50,
+      sessionKey: "agent:main:main",
     });
     expect(respond).toHaveBeenCalledWith(true, expect.objectContaining({ easySessionVersion: 1 }));
   });
@@ -181,6 +184,7 @@ describe("chat.history.page", () => {
 
     expect(mocks.readHistoryPage).toHaveBeenCalledWith("session-one", transcriptPath, {
       limit: 50,
+      sessionKey: "agent:main:main",
       after: Number.MAX_SAFE_INTEGER,
     });
     expect(respond).toHaveBeenCalledWith(
@@ -487,6 +491,60 @@ describe("chat.history.page", () => {
     expect(mocks.readHistoryPage).toHaveBeenCalledTimes(3);
   });
 
+  it("threads entry-window params and typed miss resolution through the RPC", async () => {
+    mocks.readHistoryPage.mockReturnValue(
+      historyPage({
+        resolution: {
+          state: "summarised",
+          compaction: { operationId: "op-1", compactionEntryId: "compaction-1" },
+        },
+      }),
+    );
+    const respond = vi.fn();
+
+    await chatHistoryPageHandlers["chat.history.page"](
+      handlerOptions(
+        {
+          sessionKey: "agent:main:main",
+          limit: 25,
+          aroundEntryId: "entry-7",
+          aroundTs: 1_786_000_000_000,
+        },
+        respond,
+      ),
+    );
+
+    expect(mocks.readHistoryPage).toHaveBeenCalledWith("session-one", transcriptPath, {
+      limit: 25,
+      sessionKey: "agent:main:main",
+      aroundEntryId: "entry-7",
+      aroundTs: 1_786_000_000_000,
+    });
+    expect(respond).toHaveBeenCalledWith(
+      true,
+      expect.objectContaining({
+        resolution: {
+          state: "summarised",
+          compaction: { operationId: "op-1", compactionEntryId: "compaction-1" },
+        },
+      }),
+    );
+  });
+
+  it("threads turn ranges through the RPC", async () => {
+    const respond = vi.fn();
+
+    await chatHistoryPageHandlers["chat.history.page"](
+      handlerOptions({ sessionKey: "agent:main:main", turnRange: { from: 4, to: 6 } }, respond),
+    );
+
+    expect(mocks.readHistoryPage).toHaveBeenCalledWith("session-one", transcriptPath, {
+      limit: 50,
+      sessionKey: "agent:main:main",
+      turnRange: { from: 4, to: 6 },
+    });
+  });
+
   it.each([
     {
       name: "both cursor directions",
@@ -499,6 +557,14 @@ describe("chat.history.page", () => {
     {
       name: "a lineage cursor without after",
       params: { sessionKey: "agent:main:main", afterLineage: "lineage-one" },
+    },
+    {
+      name: "a timestamp without an entry id",
+      params: { sessionKey: "agent:main:main", aroundTs: 1_786_000_000_000 },
+    },
+    {
+      name: "a reversed turn range",
+      params: { sessionKey: "agent:main:main", turnRange: { from: 5, to: 4 } },
     },
   ])("rejects ambiguous history params: $name", async ({ params }) => {
     const respond = vi.fn();

@@ -9,10 +9,12 @@ import {
   dropIndex,
   findRecordedTranscriptTruncation,
   getMessageOffsetIndexCacheStatsForTests,
+  listIndexHeaders,
   readHistoryPage,
   recordSessionTranscriptMutation,
 } from "./chat-history-index.js";
 import { CHAT_HISTORY_MAX_SINGLE_MESSAGE_BYTES } from "./chat-history-policy.js";
+import { __setMaxChatHistoryMessagesBytesForTest } from "./server-constants.js";
 
 // The byte-offset reader and mutation resolver share transcript-records.ts as
 // the authority for positional `seq`: parsed messages, displayed mid-turn customs,
@@ -34,6 +36,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  __setMaxChatHistoryMessagesBytesForTest();
   closeEasyDb();
   setEasyDbPathForTests(null);
   try {
@@ -711,6 +714,243 @@ describe("gateway chat history index forward cursor lineage", () => {
     expect(reset.resetReason).toBe("cursor_ahead");
     expect(reset.latestSeq).toBe(2);
     expect(reset.throughSeq).toBe(2);
+  });
+});
+
+describe("gateway chat history locator windows", () => {
+  const entryTs = Date.parse("2026-06-01T10:00:00.000Z");
+
+  it("centres an entry window and returns durable item metadata", () => {
+    const entries = Array.from({ length: 7 }, (_, index) =>
+      msg(
+        `e${index + 1}`,
+        index === 0 ? null : `e${index}`,
+        index % 2 === 0 ? "user" : "assistant",
+        `message ${index + 1}`,
+      ),
+    );
+    (entries[3]!.message as Record<string, unknown>).openclawTurn = 4;
+    writeTranscript(entries);
+
+    const page = readHistoryPage(SESSION, transcriptPath, {
+      limit: 3,
+      sessionKey: "agent:main:main",
+      aroundEntryId: "e4",
+      aroundTs: entryTs,
+    });
+
+    expect(seqs(page.messages)).toEqual([3, 4, 5]);
+    expect(page).not.toHaveProperty("resolution");
+    expect(page.messages[1]).toMatchObject({
+      __openclaw: { id: "e4", seq: 4, ts: entryTs, turnNo: 4 },
+    });
+  });
+
+  it("treats a timestamp fingerprint mismatch as gone", () => {
+    writeTranscript([msg("e1", null, "user", "one")]);
+
+    const page = readHistoryPage(SESSION, transcriptPath, {
+      limit: 3,
+      sessionKey: "agent:main:main",
+      aroundEntryId: "e1",
+      aroundTs: entryTs + 1,
+    });
+
+    expect(page.messages).toEqual([]);
+    expect(page.resolution).toEqual({ state: "gone", reason: "timestamp_mismatch" });
+  });
+
+  it("chases aliases before a direct old-id row after a full rebuild", () => {
+    writeTranscript([msg("e1", null, "user", "one"), msg("e2", "e1", "assistant", "old")]);
+    readHistoryPage(SESSION, transcriptPath, { limit: 100 });
+    recordSessionTranscriptMutation({
+      kind: "entry_remap",
+      path: transcriptPath,
+      epoch: MUTATION_EPOCH,
+      generation: 1,
+      remaps: [{ oldEntryId: "e2", newEntryId: "e2-new" }],
+    });
+    nodeFs.appendFileSync(
+      transcriptPath,
+      `${JSON.stringify(msg("e2-new", "e1", "assistant", "rewritten"))}\n`,
+      "utf8",
+    );
+    dropIndex(SESSION);
+
+    const page = readHistoryPage(SESSION, transcriptPath, {
+      limit: 1,
+      aroundEntryId: "e2",
+      aroundTs: entryTs,
+    });
+
+    expect(seqs(page.messages)).toEqual([3]);
+    expect(page.messages[0]).toMatchObject({
+      content: [{ type: "text", text: "rewritten" }],
+      __openclaw: { id: "e2-new", seq: 3, ts: entryTs },
+    });
+  });
+
+  it("uses a bounded byte-offset scan for a partially enriched row", () => {
+    writeTranscript([
+      msg("e1", null, "user", "one"),
+      msg("e2", "e1", "assistant", "two"),
+      msg("e3", "e2", "user", "three"),
+    ]);
+    readHistoryPage(SESSION, transcriptPath, { limit: 100 });
+    getEasyDb()
+      .prepare(
+        `UPDATE chat_history_offsets SET entryId = NULL
+          WHERE sessionId = ? AND seq = 2`,
+      )
+      .run(SESSION);
+
+    const page = readHistoryPage(SESSION, transcriptPath, {
+      limit: 1,
+      aroundEntryId: "e2",
+      aroundTs: entryTs,
+    });
+
+    expect(seqs(page.messages)).toEqual([2]);
+    expect(
+      getEasyDb()
+        .prepare(
+          `SELECT entryId FROM chat_history_offsets
+            WHERE sessionId = ? AND seq = 2`,
+        )
+        .get(SESSION),
+    ).toEqual({ entryId: "e2" });
+  });
+
+  it("returns unindexed when the bounded fallback cannot cover every null row", () => {
+    const entries = Array.from({ length: 70 }, (_, index) =>
+      msg(`e${index + 1}`, index === 0 ? null : `e${index}`, "user", `message ${index + 1}`),
+    );
+    writeTranscript(entries);
+    readHistoryPage(SESSION, transcriptPath, { limit: 100 });
+    getEasyDb()
+      .prepare(`UPDATE chat_history_offsets SET entryId = NULL WHERE sessionId = ?`)
+      .run(SESSION);
+
+    const page = readHistoryPage(SESSION, transcriptPath, {
+      limit: 1,
+      sessionKey: "agent:main:main",
+      aroundEntryId: "e1",
+    });
+
+    expect(page.messages).toEqual([]);
+    expect(page.resolution).toEqual({
+      state: "unindexed",
+      reason: "locator_index_incomplete",
+    });
+    expect(
+      getEasyDb()
+        .prepare(`SELECT state FROM session_locator_state WHERE sessionKey = ?`)
+        .get("agent:main:main"),
+    ).toEqual({ state: "unindexed" });
+  });
+
+  it("attributes a turn range through the record before the next stamped turn", () => {
+    const first = msg("e1", null, "user", "turn one");
+    (first.message as Record<string, unknown>).openclawTurn = 1;
+    const second = msg("e4", "e3", "user", "turn two");
+    (second.message as Record<string, unknown>).openclawTurn = 2;
+    const third = msg("e6", "e5", "user", "turn three");
+    (third.message as Record<string, unknown>).openclawTurn = 3;
+    writeTranscript([
+      first,
+      msg("e2", "e1", "assistant", "reply one"),
+      msg("e3", "e2", "toolResult", "tool one"),
+      second,
+      msg("e5", "e4", "assistant", "reply two"),
+      third,
+      msg("e7", "e6", "assistant", "reply three"),
+    ]);
+
+    const page = readHistoryPage(SESSION, transcriptPath, {
+      limit: 100,
+      turnRange: { from: 1, to: 2 },
+    });
+
+    expect(seqs(page.messages)).toEqual([1, 2, 3, 4, 5]);
+    expect(page.messages[0]).toMatchObject({ __openclaw: { turnNo: 1 } });
+    expect(page.messages[3]).toMatchObject({ __openclaw: { turnNo: 2 } });
+  });
+
+  it("distinguishes recorded truncation from a generic missing entry", () => {
+    writeTranscript([msg("kept", null, "assistant", "kept")]);
+    recordSessionTranscriptMutation({
+      kind: "invalidate",
+      path: transcriptPath,
+      epoch: MUTATION_EPOCH,
+      generation: 1,
+      reason: "truncate",
+      firstKeptEntryId: "kept",
+      removedRange: {
+        firstEntryId: "removed-first",
+        lastEntryId: "removed-last",
+        fromTs: entryTs - 10,
+        toTs: entryTs + 10,
+      },
+    });
+
+    const truncated = readHistoryPage(SESSION, transcriptPath, {
+      limit: 3,
+      aroundEntryId: "removed-middle",
+      aroundTs: entryTs,
+    });
+    const missing = readHistoryPage(SESSION, transcriptPath, {
+      limit: 3,
+      aroundEntryId: "never-existed",
+      aroundTs: entryTs + 100,
+    });
+
+    expect(truncated.resolution).toEqual({ state: "gone", reason: "truncated" });
+    expect(missing.resolution).toEqual({ state: "gone" });
+  });
+
+  it("keeps centred windows byte-bounded while retaining the anchor", () => {
+    __setMaxChatHistoryMessagesBytesForTest(1_200);
+    writeTranscript(
+      Array.from({ length: 7 }, (_, index) =>
+        msg(
+          `e${index + 1}`,
+          index === 0 ? null : `e${index}`,
+          "user",
+          `${index + 1}:${"x".repeat(420)}`,
+        ),
+      ),
+    );
+
+    const page = readHistoryPage(SESSION, transcriptPath, {
+      limit: 7,
+      aroundEntryId: "e4",
+      aroundTs: entryTs,
+    });
+
+    expect(seqs(page.messages)).toContain(4);
+    expect(Buffer.byteLength(JSON.stringify(page.messages), "utf8")).toBeLessThanOrEqual(1_200);
+  });
+
+  it("lists stored headers without touching missing transcript files", () => {
+    writeTranscript([msg("e1", null, "user", "one")]);
+    readHistoryPage("a-session", transcriptPath, { limit: 1 });
+    const otherPath = nodePath.join(tmpDir, "other.jsonl");
+    nodeFs.writeFileSync(otherPath, `${JSON.stringify(msg("e2", null, "user", "two"))}\n`);
+    readHistoryPage("b-session", otherPath, { limit: 1 });
+    nodeFs.rmSync(transcriptPath);
+
+    const first = listIndexHeaders(undefined, 1);
+    const second = listIndexHeaders(first.nextCursor, 1);
+
+    expect(first.headers).toEqual([
+      expect.objectContaining({ sessionId: "a-session", lineage: expect.any(String) }),
+    ]);
+    expect(first.headers[0]?.rev).toEqual(expect.any(String));
+    expect(first.nextCursor).toBe("a-session");
+    expect(second.headers).toEqual([
+      expect.objectContaining({ sessionId: "b-session", lineage: expect.any(String) }),
+    ]);
+    expect(second.nextCursor).toBeUndefined();
   });
 });
 
