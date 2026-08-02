@@ -2,7 +2,11 @@ import http from "node:http";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import type { Database } from "./db.js";
+import {
+  CURRENT_INDEX_VERSION,
+  readIndexVersion,
+  type Database,
+} from "./db.js";
 import { readJobTaskDocuments, iterateWorkspaceScopes } from "./sources/plugin-db.js";
 import {
   readOpenClawAgentDocuments,
@@ -14,7 +18,10 @@ import {
   type GatewayHistoryReader,
 } from "./gateway-client.js";
 import {
+  clearSessionScopeReindexCursor,
   finalizeFullSessionReindex,
+  hasPendingFullSessionReindex,
+  SESSION_SCOPE_FULL_CATALOG_CURSOR_SOURCE,
   streamGatewaySessions,
   syncGatewaySessionByKey,
 } from "./session-sync.js";
@@ -26,6 +33,7 @@ import {
   deleteDocumentsByType,
   deleteScopeRows,
   deleteStaleDocumentRows,
+  deleteSyncCursor,
   listDistinctScopeKeys,
   loadScopeDocumentStates,
   upsertDocumentRows,
@@ -289,6 +297,16 @@ export function createServer(params: {
   type Counters = { processed: number; upserted: number; deleted: number };
 
   let activeReindex: ActiveReindex | null = null;
+  let sessionCatalogueSweepTail: Promise<void> = Promise.resolve();
+
+  function serializeSessionCatalogueSweep<T>(task: () => Promise<T>): Promise<T> {
+    const result = sessionCatalogueSweepTail.then(task);
+    sessionCatalogueSweepTail = result.then(
+      () => undefined,
+      () => undefined,
+    );
+    return result;
+  }
 
   /**
    * Apply one complete scope: diff the produced documents against what is currently
@@ -372,14 +390,16 @@ export function createServer(params: {
         await applyScope(scopeKey, docs, counters, live, force);
       }
       // Sessions: streamed per session, delta-aware (the memory-critical source).
-      await streamGatewaySessions({
-        db: params.db,
-        reader: gatewayReader,
-        mode,
-        runId,
-        paceMs: params.config.sessionPaceMs,
-        counters,
-      });
+      await serializeSessionCatalogueSweep(
+        () => streamGatewaySessions({
+          db: params.db,
+          reader: gatewayReader,
+          mode,
+          runId,
+          paceMs: params.config.sessionPaceMs,
+          counters,
+        }),
+      );
       // Whole non-session scopes that vanished entirely. Session orphan convergence is
       // handled by the complete catalogue sweep without keeping an O(N) in-memory set.
       await sweepOrphanScopes(live, counters, undefined, "session:");
@@ -422,14 +442,20 @@ export function createServer(params: {
       return { ...activeReindex, alreadyRunning: true };
     }
 
+    const effectiveMode = mode === "delta" && (
+      readIndexVersion(params.db) < CURRENT_INDEX_VERSION
+      || hasPendingFullSessionReindex(params.db)
+    )
+      ? "full"
+      : mode;
     const runId = createRunId();
-    const promise = runReindexTask(runId, mode).finally(() => {
+    const promise = runReindexTask(runId, effectiveMode).finally(() => {
       if (activeReindex?.runId === runId) {
         activeReindex = null;
       }
     });
-    activeReindex = { runId, mode, promise };
-    return { runId, mode, promise, alreadyRunning: false };
+    activeReindex = { runId, mode: effectiveMode, promise };
+    return { runId, mode: effectiveMode, promise, alreadyRunning: false };
   }
 
   async function runReindex(mode: ReindexMode): Promise<ReindexResultPublic> {
@@ -513,6 +539,9 @@ export function createServer(params: {
         if (documentsToUpsert.length > 0) {
           await upsertDocumentRows({ db: params.db, documents: documentsToUpsert });
         }
+        if (documents.length === 0 && scopeKey.startsWith("session:")) {
+          deleteSyncCursor(params.db, scopeKey);
+        }
 
         completeRun({
           db: params.db,
@@ -567,7 +596,6 @@ export function createServer(params: {
                 db: params.db,
                 reader: gatewayReader,
                 sessionKey,
-                runId,
                 counters,
               });
               completeRun({
@@ -600,13 +628,17 @@ export function createServer(params: {
             beginRun({ db: params.db, runId, runType: "scope", source: "sessions" });
             const counters: Counters = { processed: 0, upserted: 0, deleted: 0 };
             try {
-              await streamGatewaySessions({
-                db: params.db,
-                reader: gatewayReader,
-                mode: "full",
-                runId,
-                paceMs: params.config.sessionPaceMs,
-                counters,
+              await serializeSessionCatalogueSweep(async () => {
+                await streamGatewaySessions({
+                  db: params.db,
+                  reader: gatewayReader,
+                  mode: "full",
+                  runId,
+                  paceMs: params.config.sessionPaceMs,
+                  counters,
+                  fullCursorSource: SESSION_SCOPE_FULL_CATALOG_CURSOR_SOURCE,
+                });
+                clearSessionScopeReindexCursor(params.db);
               });
               completeRun({
                 db: params.db,

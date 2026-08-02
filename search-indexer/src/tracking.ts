@@ -124,19 +124,24 @@ export function writeSyncCursor(params: {
   source: string;
   value?: string;
   seenRunId?: string;
+  preserveSeenRunId?: boolean;
 }): void {
   params.db.prepare(
     `INSERT INTO search_sync_cursors (source, cursor_value, seen_run_id, updated_at)
      VALUES (?, ?, ?, ?)
      ON CONFLICT(source) DO UPDATE SET
        cursor_value = excluded.cursor_value,
-       seen_run_id = excluded.seen_run_id,
+       seen_run_id = CASE
+         WHEN ? THEN search_sync_cursors.seen_run_id
+         ELSE excluded.seen_run_id
+       END,
        updated_at = excluded.updated_at`,
   ).run(
     params.source,
     params.value ?? null,
     params.seenRunId ?? null,
     new Date().toISOString(),
+    params.preserveSeenRunId ? 1 : 0,
   );
 }
 

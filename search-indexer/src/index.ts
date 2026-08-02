@@ -10,6 +10,7 @@ const FIRST_SWEEP_DELAY_MS = 10 * 60 * 1000;
 // or misconfigured gateway can never block indexing forever.
 const GATEWAY_PROBE_INTERVAL_MS = 10_000;
 const GATEWAY_PROBE_MAX_WAIT_MS = 20 * 60 * 1000;
+const FULL_REINDEX_RETRY_DELAYS_MS = [30_000, 2 * 60_000, 5 * 60_000] as const;
 
 async function main(): Promise<void> {
   const config = loadConfig();
@@ -55,7 +56,7 @@ function startReconciliation(
   if (needsFull) {
     const why = empty ? "index empty" : `index v${storedVersion} < v${CURRENT_INDEX_VERSION}`;
     console.log(`[startup] ${why} -- triggering full reindex`);
-    runReconcile(server, "full", db);
+    void runFullReconcileWithRetry(server, db);
   }
 
   // Periodic delta reconciliation (default: hourly). Cheap: only sessions whose transcript
@@ -65,20 +66,33 @@ function startReconciliation(
     console.log(`periodic delta reconciliation enabled: every ${intervalHours}h`);
     // A current, non-empty index gets an immediate first sweep; if we just kicked off a full
     // rebuild above, skip the immediate delta (the full covers it) and only schedule recurring.
-    if (!needsFull) runReconcile(server, "delta", db);
-    setInterval(() => runReconcile(server, "delta", db), config.reindexIntervalMs);
+    if (!needsFull) void runReconcile(server, "delta", db);
+    setInterval(() => void runReconcile(server, "delta", db), config.reindexIntervalMs);
   }
+}
+
+async function runFullReconcileWithRetry(
+  server: ReturnType<typeof createServer>,
+  db: ReturnType<typeof openDatabase>,
+): Promise<void> {
+  if (await runReconcile(server, "full", db)) return;
+  for (const delayMs of FULL_REINDEX_RETRY_DELAYS_MS) {
+    console.warn(`[full-reindex] retrying incomplete index in ${delayMs / 1_000}s`);
+    await new Promise((resolve) => setTimeout(resolve, delayMs));
+    if (await runReconcile(server, "full", db)) return;
+  }
+  console.error("[full-reindex] bounded startup retries exhausted; periodic reconciliation will resume it");
 }
 
 function runReconcile(
   srv: ReturnType<typeof createServer>,
   mode: "full" | "delta",
   db: ReturnType<typeof openDatabase>,
-): void {
+): Promise<boolean> {
   const label = mode === "delta" ? "delta-reconcile" : "full-reindex";
   console.log(`[${label}] starting at ${new Date().toISOString()}`);
   const run = mode === "delta" ? srv.runDeltaReindex() : srv.runFullReindex();
-  run
+  return run
     .then((result) => {
       if (result.skipped) {
         console.log(`[${label}] done: no changes detected`);
@@ -94,9 +108,11 @@ function runReconcile(
         gc();
         console.log(`[${label}] gc: rss=${Math.round(process.memoryUsage().rss / 1048576)}MB`);
       }
+      return true;
     })
     .catch((err) => {
       console.error(`[${label}] failed: ${err instanceof Error ? err.message : String(err)}`);
+      return false;
     });
 }
 

@@ -27,6 +27,7 @@ import {
 const SESSION_CURSOR_VERSION = 1;
 const INDEX_VERSION = 4;
 const FULL_CATALOG_CURSOR_SOURCE = "reindex:v4:sessions";
+export const SESSION_SCOPE_FULL_CATALOG_CURSOR_SOURCE = "reindex-scope:v4:sessions";
 
 export type SessionSyncCounters = {
   processed: number;
@@ -60,16 +61,18 @@ export async function streamGatewaySessions(params: {
   runId: string;
   paceMs: number;
   counters: SessionSyncCounters;
+  fullCursorSource?: string;
 }): Promise<void> {
+  const fullCursorSource = params.fullCursorSource ?? FULL_CATALOG_CURSOR_SOURCE;
   const storedFullCursor = params.mode === "full"
-    ? parseFullCatalogCursor(readSyncCursor(params.db, FULL_CATALOG_CURSOR_SOURCE)?.value)
+    ? parseFullCatalogCursor(readSyncCursor(params.db, fullCursorSource)?.value)
     : null;
   const sweepId = storedFullCursor?.sweepId ?? params.runId;
   let catalogCursor = storedFullCursor?.nextCursor;
   let catalogComplete = storedFullCursor?.catalogComplete === true;
 
   if (params.mode === "full" && !storedFullCursor) {
-    writeFullCatalogCursor(params.db, {
+    writeFullCatalogCursor(params.db, fullCursorSource, {
       version: SESSION_CURSOR_VERSION,
       indexVersion: INDEX_VERSION,
       sweepId,
@@ -86,7 +89,7 @@ export async function streamGatewaySessions(params: {
         db: params.db,
         reader: params.reader,
         catalog,
-        sweepId,
+        catalogSweepId: sweepId,
         counters: params.counters,
         forceFull:
           params.mode === "full" && existing?.seenRunId !== sweepId,
@@ -100,7 +103,7 @@ export async function streamGatewaySessions(params: {
       throw new Error("gateway_catalog_cursor_did_not_advance");
     }
     if (params.mode === "full") {
-      writeFullCatalogCursor(params.db, {
+      writeFullCatalogCursor(params.db, fullCursorSource, {
         version: SESSION_CURSOR_VERSION,
         indexVersion: INDEX_VERSION,
         sweepId,
@@ -113,7 +116,10 @@ export async function streamGatewaySessions(params: {
 
   await sweepMissingSessionScopes({
     db: params.db,
+    reader: params.reader,
     sweepId,
+    forceFull: params.mode === "full",
+    paceMs: params.paceMs,
     counters: params.counters,
   });
 }
@@ -130,11 +136,18 @@ export function finalizeFullSessionReindex(db: Database): void {
   }
 }
 
+export function clearSessionScopeReindexCursor(db: Database): void {
+  deleteSyncCursor(db, SESSION_SCOPE_FULL_CATALOG_CURSOR_SOURCE);
+}
+
+export function hasPendingFullSessionReindex(db: Database): boolean {
+  return readSyncCursor(db, FULL_CATALOG_CURSOR_SOURCE) !== null;
+}
+
 export async function syncGatewaySessionByKey(params: {
   db: Database;
   reader: GatewayHistoryReader;
   sessionKey: string;
-  runId: string;
   counters: SessionSyncCounters;
 }): Promise<void> {
   const catalog = await params.reader.getCatalogSession(params.sessionKey);
@@ -150,7 +163,6 @@ export async function syncGatewaySessionByKey(params: {
     db: params.db,
     reader: params.reader,
     catalog,
-    sweepId: params.runId,
     counters: params.counters,
     forceFull: false,
   });
@@ -160,7 +172,7 @@ async function syncCatalogSession(params: {
   db: Database;
   reader: GatewayHistoryReader;
   catalog: SessionCatalogEntry;
-  sweepId: string;
+  catalogSweepId?: string;
   counters: SessionSyncCounters;
   forceFull: boolean;
 }): Promise<void> {
@@ -173,7 +185,7 @@ async function syncCatalogSession(params: {
     writeSessionCursor({
       db: params.db,
       scopeKey: sessionScope,
-      seenRunId: params.sweepId,
+      catalogSweepId: params.catalogSweepId,
       value: {
         version: SESSION_CURSOR_VERSION,
         indexVersion: INDEX_VERSION,
@@ -208,7 +220,7 @@ async function syncCatalogSession(params: {
     writeSessionCursor({
       db: params.db,
       scopeKey: sessionScope,
-      seenRunId: params.sweepId,
+      catalogSweepId: params.catalogSweepId,
       value: stored,
     });
     return;
@@ -273,7 +285,6 @@ async function syncCatalogSession(params: {
     writeSessionCursor({
       db: params.db,
       scopeKey: sessionScope,
-      seenRunId: params.sweepId,
       value: {
         version: SESSION_CURSOR_VERSION,
         indexVersion: INDEX_VERSION,
@@ -324,7 +335,7 @@ async function syncCatalogSession(params: {
   writeSessionCursor({
     db: params.db,
     scopeKey: sessionScope,
-    seenRunId: params.sweepId,
+    catalogSweepId: params.catalogSweepId,
     value: {
       version: SESSION_CURSOR_VERSION,
       indexVersion: INDEX_VERSION,
@@ -405,7 +416,10 @@ async function replaceReportDocuments(params: {
 
 async function sweepMissingSessionScopes(params: {
   db: Database;
+  reader: GatewayHistoryReader;
   sweepId: string;
+  forceFull: boolean;
+  paceMs: number;
   counters: SessionSyncCounters;
 }): Promise<void> {
   for (;;) {
@@ -415,11 +429,27 @@ async function sweepMissingSessionScopes(params: {
     });
     if (staleScopes.length === 0) return;
     for (const staleScope of staleScopes) {
-      params.counters.deleted += await deleteScopeRows({
-        db: params.db,
-        scopeKey: staleScope,
-      });
-      deleteSyncCursor(params.db, staleScope);
+      const sessionKey = staleScope.slice("session:".length);
+      const catalog = sessionKey
+        ? await params.reader.getCatalogSession(sessionKey)
+        : null;
+      if (catalog) {
+        await syncCatalogSession({
+          db: params.db,
+          reader: params.reader,
+          catalog,
+          catalogSweepId: params.sweepId,
+          counters: params.counters,
+          forceFull: params.forceFull,
+        });
+      } else {
+        params.counters.deleted += await deleteScopeRows({
+          db: params.db,
+          scopeKey: staleScope,
+        });
+        deleteSyncCursor(params.db, staleScope);
+      }
+      await pace(params.paceMs);
     }
     await yieldEventLoop();
   }
@@ -436,21 +466,26 @@ function maxItemSeq(page: SessionHistoryPage, fallback: number): number {
 function writeSessionCursor(params: {
   db: Database;
   scopeKey: string;
-  seenRunId: string;
+  catalogSweepId?: string;
   value: SessionCursorValue;
 }): void {
   writeSyncCursor({
     db: params.db,
     source: params.scopeKey,
     value: JSON.stringify(params.value),
-    seenRunId: params.seenRunId,
+    ...(params.catalogSweepId ? { seenRunId: params.catalogSweepId } : {}),
+    preserveSeenRunId: !params.catalogSweepId,
   });
 }
 
-function writeFullCatalogCursor(db: Database, value: FullCatalogCursorValue): void {
+function writeFullCatalogCursor(
+  db: Database,
+  source: string,
+  value: FullCatalogCursorValue,
+): void {
   writeSyncCursor({
     db,
-    source: FULL_CATALOG_CURSOR_SOURCE,
+    source,
     value: JSON.stringify(value),
   });
 }

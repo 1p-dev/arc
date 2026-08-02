@@ -19,6 +19,7 @@ import type {
   SessionHistoryPage,
 } from "../gateway-client.js";
 import { createServer, toFtsQuery } from "../server.js";
+import { SESSION_SCOPE_FULL_CATALOG_CURSOR_SOURCE } from "../session-sync.js";
 
 const tempDirs = new Set<string>();
 
@@ -209,7 +210,7 @@ describe("gateway-backed streaming reindex", () => {
     }
   });
 
-  it("resumes an interrupted v4 catalogue sweep from its durable cursor", async () => {
+  it("promotes the next delta reconcile to resume an interrupted v4 catalogue sweep", async () => {
     const fixture = createFixture({ catalogPageSize: 1 });
     for (const key of ["session:a", "session:b", "session:c"]) {
       fixture.reader.addSession(key, [historyItem(1, `${key}-1`, "user", key)]);
@@ -228,7 +229,7 @@ describe("gateway-backed streaming reindex", () => {
         db: fixture.db,
         gatewayReader: fixture.reader,
       });
-      await resumedServer.runFullReindex();
+      await resumedServer.runDeltaReindex();
 
       expect(fixture.reader.catalogCalls.at(-2)).toBe("1");
       expect(fixture.reader.historyCalls.filter((call) => call.sessionKey === "session:a")).toHaveLength(1);
@@ -238,6 +239,142 @@ describe("gateway-backed streaming reindex", () => {
         "SELECT 1 FROM search_sync_cursors WHERE source = 'reindex:v4:sessions'",
       ).get()).toBeUndefined();
     } finally {
+      fixture.close();
+    }
+  });
+
+  it("clears each sessions-scope cursor and supports scope-delta-scope sweeps", async () => {
+    const fixture = createFixture({ catalogPageSize: 1 });
+    fixture.reader.addSession("session:a", [historyItem(1, "a-1", "user", "first")]);
+    fixture.reader.addSession("session:b", [historyItem(1, "b-1", "user", "second")]);
+    try {
+      const first = await postJson(fixture.server, "/ingest/reindex-scope", {
+        scope: "sessions",
+      });
+
+      expect(first.status).toBe(200);
+      expect(readIndexVersion(fixture.db)).toBe(0);
+      expect(fixture.db.prepare(
+        "SELECT 1 FROM search_sync_cursors WHERE source = ?",
+      ).get(SESSION_SCOPE_FULL_CATALOG_CURSOR_SOURCE)).toBeUndefined();
+      expect(fixture.db.prepare(
+        "SELECT 1 FROM search_sync_cursors WHERE source = 'reindex:v4:sessions'",
+      ).get()).toBeUndefined();
+
+      fixture.db.pragma(`user_version = ${CURRENT_INDEX_VERSION}`);
+      fixture.reader.append("session:a", historyItem(2, "a-2", "assistant", "changed"));
+      await fixture.server.runDeltaReindex();
+
+      const second = await postJson(fixture.server, "/ingest/reindex-scope", {
+        scope: "sessions",
+      });
+
+      expect(second.status).toBe(200);
+      expect(fixture.reader.catalogCalls).toEqual([
+        undefined,
+        "1",
+        undefined,
+        "1",
+        undefined,
+        "1",
+      ]);
+      expect(countRows(fixture.db, "type = 'session_message'")).toBe(3);
+      expect(fixture.db.prepare(
+        "SELECT 1 FROM search_sync_cursors WHERE source = ?",
+      ).get(SESSION_SCOPE_FULL_CATALOG_CURSOR_SOURCE)).toBeUndefined();
+    } finally {
+      await closeServer(fixture.server);
+      fixture.close();
+    }
+  });
+
+  it("preserves catalogue membership when a point sync interleaves with a sweep", async () => {
+    const fixture = createFixture({ catalogPageSize: 1 });
+    fixture.reader.addSession("session:a", [historyItem(1, "a-1", "user", "first")]);
+    fixture.reader.addSession("session:b", [historyItem(1, "b-1", "user", "second")]);
+    let releaseGate = (): void => undefined;
+    let sweep: Promise<unknown> | undefined;
+    try {
+      await fixture.server.runFullReindex();
+      const gate = fixture.reader.pauseCatalogCursorOnce("1");
+      releaseGate = gate.release;
+      sweep = fixture.server.runDeltaReindex();
+      await gate.entered;
+
+      const point = await postJson(fixture.server, "/ingest/reindex-scope", {
+        scope: "session",
+        sessionKey: "session:a",
+      });
+      expect(point.status).toBe(200);
+
+      gate.release();
+      await sweep;
+
+      expect(fixture.reader.exactCalls).toEqual(["session:a"]);
+      expect(countRows(fixture.db, "session_key = 'session:a'")).toBeGreaterThan(0);
+      expect(countRows(fixture.db, "session_key = 'session:b'")).toBeGreaterThan(0);
+    } finally {
+      releaseGate();
+      await sweep?.catch(() => undefined);
+      await closeServer(fixture.server);
+      fixture.close();
+    }
+  });
+
+  it("exact-confirms and syncs catalogue rows skipped by a mutable page walk", async () => {
+    const fixture = createFixture({ catalogPageSize: 1 });
+    fixture.reader.addSession("session:a", [historyItem(1, "a-1", "user", "first")]);
+    fixture.reader.addSession("session:moved", [historyItem(1, "m-1", "user", "old")]);
+    try {
+      await fixture.server.runFullReindex();
+      fixture.reader.append("session:moved", historyItem(2, "m-2", "assistant", "new"));
+      fixture.reader.catalogKeys = ["session:a"];
+
+      await fixture.server.runDeltaReindex();
+
+      expect(fixture.reader.exactCalls).toContain("session:moved");
+      expect(countRows(
+        fixture.db,
+        "type = 'session_message' AND session_key = 'session:moved'",
+      )).toBe(2);
+    } finally {
+      fixture.close();
+    }
+  });
+
+  it("invalidates the session cursor on trash so a same-rev restore rebuilds the scope", async () => {
+    const fixture = createFixture();
+    fixture.reader.addSession("session:restore", [
+      historyItem(1, "restore-1", "user", "restore me"),
+    ]);
+    try {
+      await fixture.server.runFullReindex();
+      const historyCallsBeforeTrash = fixture.reader.historyCalls.length;
+
+      const trashed = await postJson(fixture.server, "/ingest/replace", {
+        scopeKey: "session:session:restore",
+        documents: [],
+      });
+      expect(trashed.status).toBe(200);
+      expect(countRows(fixture.db, "session_key = 'session:restore'")).toBe(0);
+      expect(fixture.db.prepare(
+        "SELECT 1 FROM search_sync_cursors WHERE source = 'session:session:restore'",
+      ).get()).toBeUndefined();
+
+      const restored = await postJson(fixture.server, "/ingest/reindex-scope", {
+        scope: "session",
+        sessionKey: "session:restore",
+      });
+
+      expect(restored.status).toBe(200);
+      expect(fixture.reader.historyCalls).toHaveLength(historyCallsBeforeTrash + 1);
+      expect(fixture.reader.historyCalls.at(-1)).toEqual({
+        sessionKey: "session:restore",
+        after: 0,
+      });
+      expect(countRows(fixture.db, "session_key = 'session:restore'")).toBeGreaterThan(0);
+    } finally {
+      await closeServer(fixture.server);
       fixture.close();
     }
   });
@@ -328,6 +465,12 @@ class FakeGatewayReader implements GatewayHistoryReader {
   readonly historyCalls: Array<{ sessionKey: string; after: number }> = [];
   readonly reportCalls: string[] = [];
   failCatalogCursorOnce?: string;
+  catalogKeys?: string[];
+  private catalogPause?: {
+    cursor: string;
+    entered: () => void;
+    released: Promise<void>;
+  };
 
   constructor(
     private readonly catalogPageSize = 2,
@@ -389,14 +532,39 @@ class FakeGatewayReader implements GatewayHistoryReader {
     this.required(sessionKey).reports = reports;
   }
 
+  pauseCatalogCursorOnce(cursor: string): { entered: Promise<void>; release: () => void } {
+    let markEntered = (): void => undefined;
+    const entered = new Promise<void>((resolve) => {
+      markEntered = () => resolve();
+    });
+    let release = (): void => undefined;
+    const released = new Promise<void>((resolve) => {
+      release = () => resolve();
+    });
+    this.catalogPause = { cursor, entered: markEntered, released };
+    return { entered, release };
+  }
+
   async listCatalogPage(cursor?: string) {
     this.catalogCalls.push(cursor);
     if (this.failCatalogCursorOnce !== undefined && this.failCatalogCursorOnce === cursor) {
       this.failCatalogCursorOnce = undefined;
       throw new Error("catalog_interrupted");
     }
+    const pause = this.catalogPause;
+    if (pause && pause.cursor === cursor) {
+      this.catalogPause = undefined;
+      pause.entered();
+      await pause.released;
+    }
     const offset = cursor ? Number.parseInt(cursor, 10) : 0;
-    const rows = [...this.sessions.values()]
+    const source = this.catalogKeys === undefined
+      ? [...this.sessions.values()]
+      : this.catalogKeys.flatMap((key) => {
+          const session = this.sessions.get(key);
+          return session ? [session] : [];
+        });
+    const rows = source
       .map((session) => ({ ...session.catalog }))
       .sort((left, right) => left.sessionKey.localeCompare(right.sessionKey));
     const sessions = rows.slice(offset, offset + this.catalogPageSize);
