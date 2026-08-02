@@ -207,11 +207,9 @@ function sanitizeHistoryMessage(
   if (!opts.includeTurnInfo) {
     if ("usage" in entry) {
       delete entry.usage;
-      truncated = true;
     }
     if ("cost" in entry) {
       delete entry.cost;
-      truncated = true;
     }
     for (const field of TURN_INFO_FIELDS) {
       if (field in entry) {
@@ -384,6 +382,9 @@ function historyResolutionText(resolution: HistoryResolution): string {
   if (resolution.state === "summarised") {
     return `The requested history was summarised. Fetch report ${resolution.compaction.operationId} and navigate from ${resolution.compaction.compactionEntryId}.`;
   }
+  if (resolution.state === "unindexed" && resolution.reason === "legacy_turns_unlabelled") {
+    return "This legacy history has no durable labels for that turn range. Use an entry marker or sequence range instead.";
+  }
   if (resolution.state === "unindexed") {
     return "The requested history is not indexed yet. Retry after the session index catches up.";
   }
@@ -402,7 +403,7 @@ export function createSessionsHistoryTool(opts?: {
     label: "Session History",
     name: "sessions_history",
     description:
-      "Read bounded raw transcript data. Start with aroundEntry, then follow the returned older/newer cursor; use range for an inclusive sequence interval. maxBytes controls the transcript-message budget. Every real message retains its __openclaw entry marker. Tool calls/results, assistant reasoning, and per-turn agent metadata are omitted by default; opt in with includeTools / includeReasoning / includeTurnInfo.",
+      "Read bounded session transcript data. Start with aroundEntry, then follow the returned older/newer cursor; use range for an inclusive sequence interval, turnRange for durable numbered turns, or limit for a bounded tail. maxBytes controls the message budget. Every returned message retains its __openclaw marker. Tool calls/results, assistant reasoning and per-turn metadata are omitted by default; opt in with includeTools, includeReasoning or includeTurnInfo.",
     parameters: SessionsHistoryToolSchema,
     execute: async (_toolCallId, args) => {
       const params = args as Record<string, unknown>;

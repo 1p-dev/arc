@@ -109,6 +109,8 @@ describe("sessions_history reasoning and turn info toggles", () => {
     expect(first.timestamp).toBe(1234);
     // Selection is not truncation: nothing here was cut for size.
     expect(payload.droppedMessages).toBe(false);
+    expect(payload.contentTruncated).toBe(false);
+    expect(payload.truncated).toBe(false);
   });
 
   it("returns reasoning blocks with includeReasoning, still without signatures", async () => {
@@ -372,6 +374,10 @@ describe("sessions_history locator modes", () => {
     },
     { resolution: { state: "gone", reason: "truncated" }, message: "truncated" },
     { resolution: { state: "unindexed", reason: "partial" }, message: "not indexed" },
+    {
+      resolution: { state: "unindexed", reason: "legacy_turns_unlabelled" },
+      message: "no durable labels",
+    },
   ])("surfaces a $resolution.state miss without falling back to the tail", async (fixture) => {
     const { gatewayCall, tool } = locatorTool({ messages: [], resolution: fixture.resolution });
     const result = await tool.execute("call-miss", {

@@ -3332,6 +3332,21 @@ function resolveTurnSeqRange(
   }
 }
 
+function readOldestStampedTurnNo(sessionId: string): number | null {
+  try {
+    const row = getEasyDb()
+      .prepare(
+        `SELECT MIN(turnNo) AS turnNo FROM chat_history_offsets
+          WHERE sessionId = ? AND turnNo IS NOT NULL`,
+      )
+      .get(sessionId) as { turnNo?: unknown } | undefined;
+    const turnNo = Number(row?.turnNo);
+    return Number.isSafeInteger(turnNo) && turnNo > 0 ? turnNo : null;
+  } catch {
+    return null;
+  }
+}
+
 function centredSeqWindow(
   total: number,
   anchorSeq: number,
@@ -3430,6 +3445,12 @@ function readHistoryPageOnce(
   }
 
   if (opts.turnRange) {
+    if (header.easySessionVersion === null) {
+      const oldestStampedTurnNo = readOldestStampedTurnNo(sessionId);
+      if (oldestStampedTurnNo === null || opts.turnRange.from < oldestStampedTurnNo) {
+        return missPage({ state: "unindexed", reason: "legacy_turns_unlabelled" });
+      }
+    }
     const resolved = resolveTurnSeqRange(sessionId, opts.turnRange, total);
     if (!resolved) {
       const state = readLocatorState(opts.sessionKey);

@@ -1,0 +1,16 @@
+import { describe, expect, it } from "vitest";
+import { getTool, searchTools } from "../../plugin/src/tool-registry.js";
+
+describe("tool registry", () => {
+  it("advertises bounded session-history navigation in discovery results", () => {
+    const entry = getTool("oc_sessions_history");
+
+    expect(entry?.description).toContain("limit");
+    expect(entry?.description).toContain("maxBytes");
+    expect(entry?.description).toContain("aroundEntry");
+    expect(entry?.description).toContain("turnRange");
+    expect(entry?.description).toContain("sequence range");
+    expect(entry?.description).toContain("cursor");
+    expect(searchTools("aroundEntry")).toContainEqual(entry);
+  });
+});

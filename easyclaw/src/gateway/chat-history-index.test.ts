@@ -914,6 +914,50 @@ describe("gateway chat history locator windows", () => {
     expect(page.messages[3]).toMatchObject({ __openclaw: { turnNo: 2 } });
   });
 
+  it("reports unlabelled legacy turn ranges as unavailable instead of gone", () => {
+    writeTranscript([
+      sessionHeader(),
+      msg("e1", null, "user", "legacy turn one"),
+      msg("e2", "e1", "assistant", "legacy reply one"),
+    ]);
+
+    const page = readHistoryPage(SESSION, transcriptPath, {
+      limit: 100,
+      sessionKey: "agent:main:legacy",
+      turnRange: { from: 1, to: 2 },
+    });
+
+    expect(page.messages).toEqual([]);
+    expect(page.resolution).toEqual({
+      state: "unindexed",
+      reason: "legacy_turns_unlabelled",
+    });
+  });
+
+  it("does not silently skip unlabelled legacy turns in a mixed range", () => {
+    const labelled = msg("e3", "e2", "user", "first labelled turn");
+    (labelled.message as Record<string, unknown>).openclawTurn = 2;
+    writeTranscript([
+      sessionHeader(),
+      msg("e1", null, "user", "legacy turn"),
+      msg("e2", "e1", "assistant", "legacy reply"),
+      labelled,
+      msg("e4", "e3", "assistant", "labelled reply"),
+    ]);
+
+    const page = readHistoryPage(SESSION, transcriptPath, {
+      limit: 100,
+      sessionKey: "agent:main:mixed-legacy",
+      turnRange: { from: 1, to: 2 },
+    });
+
+    expect(page.messages).toEqual([]);
+    expect(page.resolution).toEqual({
+      state: "unindexed",
+      reason: "legacy_turns_unlabelled",
+    });
+  });
+
   it("distinguishes recorded truncation from a generic missing entry", () => {
     writeTranscript([msg("kept", null, "assistant", "kept")]);
     recordSessionTranscriptMutation({
