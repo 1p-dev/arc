@@ -7,13 +7,16 @@ import {
   createDevFakeServer,
   detectCompactionRequest,
   DEV_FAKE_COMPACTION_FIXTURE_MARKER,
-  EASY_COMPACTION_V2_REQUEST_OPEN_TAG,
+  DEV_FAKE_COMPACTION_TRANSPORT_ERROR_CODE,
+  DEV_FAKE_COMPACTION_TRANSPORT_PROOF,
   EASY_COMPACTION_V2_SYSTEM_PURPOSE_MARKER,
   estimatePromptTokens,
   extractProvisionalCompactionEntryIds,
   lastUserText,
   overflowErrorBody,
   parseToolCallCommand,
+  parseToolChainCommand,
+  validateV2CompactionTransport,
 } from "../../plugin/src/dev-fake-provider/server.js";
 import {
   buildProviderModelDefs,
@@ -23,31 +26,39 @@ import {
   devFakeAgentId,
 } from "../../plugin/src/dev-fake-provider/catalog.js";
 import { applyDevFakeRoutingMutations } from "../../plugin/src/dev-fake-provider/routing-table.js";
+import {
+  renderCanonicalCompactionSystemInstruction,
+  renderEasyCompactionRequestEnvelope,
+} from "../../easyclaw/src/agents/compaction-prompt.js";
 
 const ISO = "2026-06-02T00:00:00Z";
 const COMPACTION_ENTRY_A =
   '<easy-entry entryId="entry-alpha" turnNo="7" timestamp="2026-08-02T10:00:00.000Z" nonce="operation-123"/>';
 const COMPACTION_ENTRY_B =
   '<easy-entry entryId="entry-omega" timestamp="2026-08-02T10:05:00Z" nonce="operation-123"/>';
+const COMPACTION_WARNING_TEXT = `[Pre-compaction notice]
+Automatic context compaction is approaching. About 9000 input tokens remain before the platform-managed trigger.
+
+If work is active, continue it and leave it in a state that can be resumed from a checkpoint before the trigger is reached. If no work is active, do not start or repeat work solely because of this notice.
+
+Tell the user only if compaction may interrupt a sensitive operation, requires their choice, or risks losing content that must remain exact. Do not announce routine compaction.
+
+The platform controls compaction. Do not attempt to start, defer or cancel it.`;
 
 function v2CompactionMessages(sourceText = "fixture source text") {
   return [
     {
       role: "system",
-      content: `Create the two artifacts. ${EASY_COMPACTION_V2_SYSTEM_PURPOSE_MARKER}`,
+      content: renderCanonicalCompactionSystemInstruction({ variant: "initial" }),
     },
     {
       role: "user",
-      content: [
-        EASY_COMPACTION_V2_REQUEST_OPEN_TAG,
-        "<previous-summary>none</previous-summary>",
-        "<conversation>",
-        `${COMPACTION_ENTRY_A} user: ${sourceText}`,
-        `${COMPACTION_ENTRY_B} assistant: completed source text`,
-        "</conversation>",
-        "<continuity-hints>none</continuity-hints>",
-        "</easy-compaction-request>",
-      ].join("\n"),
+      content: renderEasyCompactionRequestEnvelope({
+        serializedConversation: [
+          `${COMPACTION_ENTRY_A} user: ${sourceText}`,
+          `${COMPACTION_ENTRY_B} assistant: completed source text`,
+        ].join("\n"),
+      }),
     },
   ];
 }
@@ -64,7 +75,13 @@ describe("dev-fake-provider command parsing", () => {
 
   it("extracts text from array (multimodal) content", () => {
     const text = lastUserText([
-      { role: "user", content: [{ type: "text", text: "part one" }, { type: "text", text: "part two" }] },
+      {
+        role: "user",
+        content: [
+          { type: "text", text: "part one" },
+          { type: "text", text: "part two" },
+        ],
+      },
     ]);
     expect(text).toBe("part one part two");
   });
@@ -99,7 +116,9 @@ describe("dev-fake-provider command parsing", () => {
     expect(buildReply([{ role: "user", content: wrap("time") }], ISO)).toBe(
       `The current server time is ${ISO}`,
     );
-    expect(buildReply([{ role: "user", content: wrap("lorem 3") }], ISO).split("\n\n")).toHaveLength(3);
+    expect(
+      buildReply([{ role: "user", content: wrap("lorem 3") }], ISO).split("\n\n"),
+    ).toHaveLength(3);
     // Both the prefix and the comment are stripped from the echo too.
     expect(buildReply([{ role: "user", content: wrap("hello there") }], ISO)).toBe("hello there");
   });
@@ -126,6 +145,25 @@ describe("dev-fake-provider command parsing", () => {
     expect(parseToolCallCommand("tool exec []")).toEqual({
       ok: false,
       error: "Tool arguments must be a JSON object.",
+    });
+  });
+
+  it("parses exactly two deterministic tool-chain calls", () => {
+    const command = `toolchain ${JSON.stringify([
+      { name: "exec", arguments: { command: "printf first" } },
+      { name: "exec", arguments: { command: "printf second" } },
+    ])}`;
+    expect(parseToolChainCommand(command)).toEqual({
+      ok: true,
+      calls: [
+        { name: "exec", argumentsJson: '{"command":"printf first"}' },
+        { name: "exec", argumentsJson: '{"command":"printf second"}' },
+      ],
+    });
+    expect(parseToolChainCommand("ordinary text")).toBeUndefined();
+    expect(parseToolChainCommand('toolchain [{"name":"exec","arguments":{}}]')).toEqual({
+      ok: false,
+      error: "A fake tool chain must contain exactly two calls.",
     });
   });
 });
@@ -178,7 +216,9 @@ describe("dev-fake-provider compaction fixture", () => {
     const envelope = v2CompactionMessages()[1].content as string;
     expect(detectCompactionRequest(v2CompactionMessages())).toBe("v2");
     expect(
-      detectCompactionRequest([{ role: "system", content: EASY_COMPACTION_V2_SYSTEM_PURPOSE_MARKER }]),
+      detectCompactionRequest([
+        { role: "system", content: EASY_COMPACTION_V2_SYSTEM_PURPOSE_MARKER },
+      ]),
     ).toBeUndefined();
     expect(detectCompactionRequest([{ role: "user", content: envelope }])).toBeUndefined();
     expect(
@@ -192,7 +232,8 @@ describe("dev-fake-provider compaction fixture", () => {
   });
 
   it("recognizes Pi's current compaction wire shape only with both legacy signals", () => {
-    const legacyUser = "<conversation>\nuser: legacy source\n</conversation>\n\nUse this EXACT format:";
+    const legacyUser =
+      "<conversation>\nuser: legacy source\n</conversation>\n\nUse this EXACT format:";
     const legacySystem =
       "You are a context summarization assistant. Your task is to read a conversation.";
     expect(
@@ -204,6 +245,147 @@ describe("dev-fake-provider compaction fixture", () => {
     expect(detectCompactionRequest([{ role: "user", content: legacyUser }])).toBeUndefined();
     expect(detectCompactionRequest([{ role: "system", content: legacySystem }])).toBeUndefined();
   });
+
+  it("accepts only the isolated canonical v2 carrier", () => {
+    const messages = v2CompactionMessages();
+    expect(validateV2CompactionTransport({ messages })).toEqual({
+      ok: true,
+      reportOnly: false,
+    });
+    expect(
+      validateV2CompactionTransport({
+        messages: [
+          {
+            role: "system",
+            content: renderCanonicalCompactionSystemInstruction({
+              variant: "update",
+              reportInstructions: "Record mechanics with valid citations.",
+            }),
+          },
+          messages[1],
+        ],
+      }),
+    ).toEqual({ ok: true, reportOnly: false });
+    expect(validateV2CompactionTransport({ messages, tools: [] })).toEqual({
+      ok: false,
+      reason: "tools_present",
+    });
+    expect(
+      validateV2CompactionTransport({
+        messages: [...messages, { role: "user", content: "extra" }],
+      }),
+    ).toEqual({ ok: false, reason: "message_count" });
+    expect(
+      validateV2CompactionTransport({
+        messages: [{ ...messages[0], name: "unexpected" }, messages[1]],
+      }),
+    ).toEqual({ ok: false, reason: "message_shape" });
+    expect(
+      validateV2CompactionTransport({
+        messages: [
+          { ...messages[0], role: "user" },
+          { ...messages[1], role: "system" },
+        ],
+      }),
+    ).toEqual({ ok: false, reason: "message_roles" });
+    expect(
+      validateV2CompactionTransport({
+        messages: [
+          { ...messages[0], content: [{ type: "text", text: messages[0].content }] },
+          messages[1],
+        ],
+      }),
+    ).toEqual({ ok: false, reason: "message_content" });
+    expect(
+      validateV2CompactionTransport({
+        messages: [
+          { ...messages[0], content: `${messages[0].content}${"x".repeat(16_000)}` },
+          messages[1],
+        ],
+      }),
+    ).toEqual({ ok: false, reason: "system_instruction_too_large" });
+    expect(
+      validateV2CompactionTransport({
+        messages: [
+          {
+            ...messages[0],
+            content: `${messages[0].content}\n\n## Tooling\nTool availability (filtered by policy):`,
+          },
+          messages[1],
+        ],
+      }),
+    ).toEqual({ ok: false, reason: "ordinary_base_prompt_present" });
+    expect(
+      validateV2CompactionTransport({
+        messages: [
+          { role: "system", content: EASY_COMPACTION_V2_SYSTEM_PURPOSE_MARKER },
+          messages[1],
+        ],
+      }),
+    ).toEqual({ ok: false, reason: "invalid_system_instruction" });
+    expect(
+      validateV2CompactionTransport({
+        messages: [
+          { ...messages[0], content: `${messages[0].content}\nUnexpected system instruction.` },
+          messages[1],
+        ],
+      }),
+    ).toEqual({ ok: false, reason: "invalid_system_instruction" });
+    expect(
+      validateV2CompactionTransport({
+        messages: [
+          messages[0],
+          {
+            role: "user",
+            content: (messages[1].content as string).replace(COMPACTION_ENTRY_A, "unmarked"),
+          },
+        ],
+      }),
+    ).toEqual({ ok: true, reportOnly: false });
+    expect(
+      validateV2CompactionTransport({
+        messages: [
+          messages[0],
+          {
+            role: "user",
+            content: (messages[1].content as string)
+              .replace(COMPACTION_ENTRY_A, "unmarked")
+              .replace(COMPACTION_ENTRY_B, "also unmarked"),
+          },
+        ],
+      }),
+    ).toEqual({ ok: false, reason: "invalid_request_envelope" });
+  });
+
+  it("accepts the canonical report-only repair carrier", () => {
+    const messages = v2CompactionMessages();
+    messages[0] = {
+      role: "system",
+      content: renderCanonicalCompactionSystemInstruction({
+        variant: "initial",
+        reportOnly: true,
+      }),
+    };
+    expect(validateV2CompactionTransport({ messages })).toEqual({
+      ok: true,
+      reportOnly: true,
+    });
+  });
+
+  it.each(["initial", "update", "merge", "split_turn"] as const)(
+    "accepts the canonical %s prompt variant",
+    (variant) => {
+      const messages = v2CompactionMessages();
+      messages[0] = {
+        role: "system",
+        content: renderCanonicalCompactionSystemInstruction({ variant }),
+      };
+      expect(validateV2CompactionTransport({ messages })).toEqual({
+        ok: true,
+        reportOnly: false,
+      });
+    },
+  );
 
   it("parses unique real ids through the provisional marker seam", () => {
     expect(
@@ -219,7 +401,9 @@ describe("dev-fake-provider compaction fixture", () => {
   });
 
   it("builds a bounded two-artifact response with all checkpoint headings", () => {
-    const reply = buildCompactionFixtureReply(v2CompactionMessages("DO_NOT_COPY_SOURCE_BODY"));
+    const reply = buildCompactionFixtureReply(v2CompactionMessages("DO_NOT_COPY_SOURCE_BODY"), {
+      transportProof: true,
+    });
     const checkpoint = reply.match(/<easy-checkpoint>([\s\S]*?)<\/easy-checkpoint>/)?.[1] ?? "";
     const report = reply.match(/<easy-report>([\s\S]*?)<\/easy-report>/)?.[1] ?? "";
 
@@ -239,9 +423,14 @@ describe("dev-fake-provider compaction fixture", () => {
       expect(checkpoint).toContain(heading);
     }
     expect(checkpoint).toContain(DEV_FAKE_COMPACTION_FIXTURE_MARKER);
+    expect(report).toContain(DEV_FAKE_COMPACTION_TRANSPORT_PROOF);
+    for (const line of report.split(/\r?\n/u).filter((value) => value.trim())) {
+      expect(line).toMatch(/^- .*\{"fromEntryId":"entry-alpha","toEntryId":"entry-omega"\}$/u);
+    }
+    expect(report).not.toContain("##");
     expect(checkpoint).toContain("not a semantic summary");
-    expect(reply).toContain(
-      'Citation: {"fromEntryId":"entry-alpha","toEntryId":"entry-omega"}',
+    expect(reply.match(/\{"fromEntryId":"entry-alpha","toEntryId":"entry-omega"\}/g)).toHaveLength(
+      2,
     );
     expect(reply).not.toContain("DO_NOT_COPY_SOURCE_BODY");
   });
@@ -416,28 +605,59 @@ describe("dev-fake-provider HTTP server", () => {
   it("returns the bounded v2 artifacts and real citation ids without copying source content", async () => {
     const url = await start();
     const messages = v2CompactionMessages("DO_NOT_COPY_V2_SOURCE");
-    const expected = buildCompactionFixtureReply(messages);
+    const expected = buildCompactionFixtureReply(messages, { transportProof: true });
     const { status, json } = await post(url, {
       model: "echo-64k",
       messages,
-      tools: [
-        {
-          type: "function",
-          function: { name: "DO_NOT_COPY_TOOL_SCHEMA", parameters: { type: "object" } },
-        },
-      ],
     });
     expect(status).toBe(200);
     expect(json.choices[0].message.content).toBe(expected);
     expect(json.choices[0].message.content).not.toContain("DO_NOT_COPY_V2_SOURCE");
-    expect(json.choices[0].message.content).not.toContain("DO_NOT_COPY_TOOL_SCHEMA");
+    expect(json.choices[0].message.content).toContain(DEV_FAKE_COMPACTION_TRANSPORT_PROOF);
     expect(json.usage).toEqual(expectedUsage(messages, expected));
+  });
+
+  it.each([
+    [
+      "an empty tool catalogue",
+      (messages: ReturnType<typeof v2CompactionMessages>) => ({ messages, tools: [] }),
+      "tools_present",
+    ],
+    [
+      "ordinary base prompt material",
+      (messages: ReturnType<typeof v2CompactionMessages>) => ({
+        messages: [
+          {
+            ...messages[0],
+            content: `${messages[0].content}\n\n## Workspace Files (injected)\n# AGENTS.md`,
+          },
+          messages[1],
+        ],
+      }),
+      "ordinary_base_prompt_present",
+    ],
+    [
+      "an extra message",
+      (messages: ReturnType<typeof v2CompactionMessages>) => ({
+        messages: [...messages, { role: "assistant", content: "ordinary history" }],
+      }),
+      "message_count",
+    ],
+  ])("rejects a v2 carrier containing %s", async (_label, mutate, reason) => {
+    const url = await start();
+    const { status, json } = await post(url, {
+      model: "echo-64k",
+      ...mutate(v2CompactionMessages()),
+    });
+    expect(status).toBe(400);
+    expect(json.error.code).toBe(DEV_FAKE_COMPACTION_TRANSPORT_ERROR_CODE);
+    expect(json.error.message).toContain(reason);
   });
 
   it("streams the same bounded v2 artifacts with exact output usage", async () => {
     const url = await start();
     const messages = v2CompactionMessages();
-    const expected = buildCompactionFixtureReply(messages);
+    const expected = buildCompactionFixtureReply(messages, { transportProof: true });
     const res = await fetch(url, {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -455,6 +675,7 @@ describe("dev-fake-provider HTTP server", () => {
       .map((choice) => choice?.delta?.content ?? "")
       .join("");
     expect(output).toBe(expected);
+    expect(output).toContain(DEV_FAKE_COMPACTION_TRANSPORT_PROOF);
     expect(frames.find((frame) => frame.usage)?.usage).toEqual(expectedUsage(messages, expected));
     expect(text.trimEnd().endsWith("data: [DONE]")).toBe(true);
   });
@@ -464,8 +685,7 @@ describe("dev-fake-provider HTTP server", () => {
     const messages = [
       {
         role: "system",
-        content:
-          "You are a context summarization assistant. Your task is to read a conversation.",
+        content: "You are a context summarization assistant. Your task is to read a conversation.",
       },
       {
         role: "user",
@@ -479,10 +699,30 @@ describe("dev-fake-provider HTTP server", () => {
     expect(status).toBe(200);
     expect(json.choices[0].message.content).toContain("<easy-checkpoint>");
     expect(json.choices[0].message.content).toContain("<easy-report>");
-    expect(json.choices[0].message.content).toContain(
-      "No provisional entry markers were available for citation",
-    );
     expect(json.choices[0].message.content).not.toContain("fromEntryId");
+    expect(json.choices[0].message.content).not.toContain(DEV_FAKE_COMPACTION_TRANSPORT_PROOF);
+  });
+
+  it("returns only a proven report for the canonical report repair carrier", async () => {
+    const url = await start();
+    const messages = v2CompactionMessages();
+    messages[0] = {
+      role: "system",
+      content: renderCanonicalCompactionSystemInstruction({
+        variant: "initial",
+        reportOnly: true,
+      }),
+    };
+    const expected = buildCompactionFixtureReply(messages, {
+      transportProof: true,
+      reportOnly: true,
+    });
+    const { status, json } = await post(url, { model: "echo-64k", messages });
+    expect(status).toBe(200);
+    expect(json.choices[0].message.content).toBe(expected);
+    expect(json.choices[0].message.content).not.toContain("<easy-checkpoint>");
+    expect(json.choices[0].message.content).toContain("<easy-report>");
+    expect(json.choices[0].message.content).toContain(DEV_FAKE_COMPACTION_TRANSPORT_PROOF);
   });
 
   it("returns a standard tool call and then a deterministic tool-result reply", async () => {
@@ -503,6 +743,7 @@ describe("dev-fake-provider HTTP server", () => {
       messages: [
         { role: "user", content: command },
         { role: "user", content: "[system] time: 1:30:42pm 6/Jul/2026 UTC [/system]" },
+        { role: "user", content: COMPACTION_WARNING_TEXT },
       ],
       tools,
     });
@@ -517,15 +758,17 @@ describe("dev-fake-provider HTTP server", () => {
       (call.function.name.length + call.function.arguments.length) / 4,
     );
     expect(first.json.usage).toEqual({
-      prompt_tokens: estimatePromptTokens([ // secret-scan-ok: simulated usage count
+      prompt_tokens: /* secret-scan-ok -- simulated token count */ estimatePromptTokens([
         { role: "user", content: command },
         { role: "user", content: "[system] time: 1:30:42pm 6/Jul/2026 UTC [/system]" },
+        { role: "user", content: COMPACTION_WARNING_TEXT },
       ]),
       completion_tokens: expectedToolOutputTokens, // secret-scan-ok: simulated usage count
       total_tokens:
         estimatePromptTokens([
           { role: "user", content: command },
           { role: "user", content: "[system] time: 1:30:42pm 6/Jul/2026 UTC [/system]" },
+          { role: "user", content: COMPACTION_WARNING_TEXT },
         ]) + expectedToolOutputTokens,
     });
 
@@ -536,6 +779,7 @@ describe("dev-fake-provider HTTP server", () => {
         first.json.choices[0].message,
         { role: "tool", tool_call_id: call.id, content: "tool-ok" },
         { role: "user", content: "[system] time: 1:31:00pm 6/Jul/2026 UTC [/system]" },
+        { role: "user", content: COMPACTION_WARNING_TEXT },
       ],
       tools,
     });
@@ -545,6 +789,67 @@ describe("dev-fake-provider HTTP server", () => {
       role: "assistant",
       content: "Tool exec returned:\ntool-ok",
     });
+  });
+
+  it("runs a bounded two-call chain across hidden compaction notices", async () => {
+    const url = await start();
+    const command = `toolchain ${JSON.stringify([
+      { name: "exec", arguments: { command: "printf FIRST_CHAIN_MARKER" } },
+      { name: "exec", arguments: { command: "printf SECOND_CHAIN_MARKER" } },
+    ])}`;
+    const tools = [
+      {
+        type: "function",
+        function: { name: "exec", parameters: { type: "object" } },
+      },
+    ];
+    const first = await post(url, {
+      model: DEV_FAKE_TOOL_MODEL_ID,
+      messages: [{ role: "user", content: command }],
+      tools,
+    });
+    expect(first.status).toBe(200);
+    expect(first.json.choices[0].finish_reason).toBe("tool_calls");
+    expect(first.json.choices[0].message.tool_calls[0].function.arguments).toBe(
+      '{"command":"printf FIRST_CHAIN_MARKER"}',
+    );
+
+    const firstCall = first.json.choices[0].message.tool_calls[0];
+    const largeFirstResult = `FIRST_CHAIN_MARKER_${"x".repeat(2_000)}_FIRST_CHAIN_MARKER`;
+    const second = await post(url, {
+      model: DEV_FAKE_TOOL_MODEL_ID,
+      messages: [
+        { role: "user", content: command },
+        first.json.choices[0].message,
+        { role: "tool", tool_call_id: firstCall.id, content: largeFirstResult },
+        { role: "user", content: COMPACTION_WARNING_TEXT },
+      ],
+      tools,
+    });
+    expect(second.status).toBe(200);
+    expect(second.json.choices[0].finish_reason).toBe("tool_calls");
+    expect(second.json.choices[0].message.tool_calls[0].function.arguments).toBe(
+      '{"command":"printf SECOND_CHAIN_MARKER"}',
+    );
+
+    const secondCall = second.json.choices[0].message.tool_calls[0];
+    const third = await post(url, {
+      model: DEV_FAKE_TOOL_MODEL_ID,
+      messages: [
+        { role: "user", content: command },
+        first.json.choices[0].message,
+        { role: "tool", tool_call_id: firstCall.id, content: largeFirstResult },
+        { role: "user", content: COMPACTION_WARNING_TEXT },
+        second.json.choices[0].message,
+        { role: "tool", tool_call_id: secondCall.id, content: "SECOND_CHAIN_MARKER" },
+      ],
+      tools,
+    });
+    expect(third.status).toBe(200);
+    expect(third.json.choices[0].finish_reason).toBe("stop");
+    expect(third.json.choices[0].message.content).toContain("FIRST_CHAIN_MARKER");
+    expect(third.json.choices[0].message.content).toContain("SECOND_CHAIN_MARKER");
+    expect(third.json.choices[0].message.content.length).toBeLessThan(2_000);
   });
 
   it("streams an OpenAI-compatible tool-call delta", async () => {
@@ -570,7 +875,7 @@ describe("dev-fake-provider HTTP server", () => {
     expect(text).toContain('"name":"read"');
     expect(text).toContain('"arguments":"{\\"path\\":\\"README.md\\"}"');
     const frames = parseSseFrames(text);
-    const promptTokens = estimatePromptTokens([ // secret-scan-ok: simulated usage count
+    const promptTokens = /* secret-scan-ok -- simulated token count */ estimatePromptTokens([
       { role: "user", content: 'tool read {"path":"README.md"}' },
     ]);
     const completionTokens = Math.ceil(("read".length + '{"path":"README.md"}'.length) / 4);
