@@ -3,6 +3,11 @@ import type { AgentCompactionIdentifierPolicy } from "../../config/types.agent-d
 import { createSessionManagerRuntimeRegistry } from "./session-manager-runtime-registry.js";
 
 export type CompactionSafeguardRuntimeValue = {
+  /** Exact direct-compaction operation currently invoking session_before_compact. */
+  activeOperationId?: string;
+  /** Exact raw user-entry turn start selected by Easy's complete-turn policy. */
+  forcedFirstKeptEntryId?: string;
+  safeguardEnabled?: boolean;
   maxHistoryShare?: number;
   contextWindowTokens?: number;
   identifierPolicy?: AgentCompactionIdentifierPolicy;
@@ -17,6 +22,8 @@ export type CompactionSafeguardRuntimeValue = {
   recentTurnsPreserve?: number;
   qualityGuardEnabled?: boolean;
   qualityGuardMaxRetries?: number;
+  checkpointOutputAllowanceTokens?: number;
+  reportOutputAllowanceTokens?: number;
 };
 
 const registry = createSessionManagerRuntimeRegistry<CompactionSafeguardRuntimeValue>();
@@ -24,3 +31,30 @@ const registry = createSessionManagerRuntimeRegistry<CompactionSafeguardRuntimeV
 export const setCompactionSafeguardRuntime = registry.set;
 
 export const getCompactionSafeguardRuntime = registry.get;
+
+/**
+ * Bind the exact operation around `session.compact()` without replacing the
+ * session's configured compaction runtime. The returned cleanup restores the
+ * previous value and will not clobber a newer nested binding.
+ */
+export function setActiveCompactionOperationId(
+  sessionManager: unknown,
+  operationId: string,
+  options?: { forcedFirstKeptEntryId?: string },
+): () => void {
+  const previous = registry.get(sessionManager);
+  const next = { ...(previous ?? {}), activeOperationId: operationId };
+  if (options?.forcedFirstKeptEntryId) {
+    next.forcedFirstKeptEntryId = options.forcedFirstKeptEntryId;
+  } else {
+    delete next.forcedFirstKeptEntryId;
+  }
+  registry.set(sessionManager, next);
+  return () => {
+    const current = registry.get(sessionManager);
+    if (current?.activeOperationId !== operationId) {
+      return;
+    }
+    registry.set(sessionManager, previous);
+  };
+}

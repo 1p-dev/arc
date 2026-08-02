@@ -46,6 +46,11 @@ describe("config compaction settings", () => {
             compaction: {
               reserveTokens: 15_000,
               keepRecentTokens: 12_000,
+              triggerTokens: 70_000,
+              checkpointOutputAllowanceTokens: 6_000,
+              reportOutputAllowanceTokens: 1_500,
+              openaiServerCompaction: true,
+              truncateAfterCompaction: true,
             },
           },
         },
@@ -54,6 +59,11 @@ describe("config compaction settings", () => {
         const cfg = loadConfig();
         expect(cfg.agents?.defaults?.compaction?.reserveTokens).toBe(15_000);
         expect(cfg.agents?.defaults?.compaction?.keepRecentTokens).toBe(12_000);
+        expect(cfg.agents?.defaults?.compaction?.triggerTokens).toBe(70_000);
+        expect(cfg.agents?.defaults?.compaction?.checkpointOutputAllowanceTokens).toBe(6_000);
+        expect(cfg.agents?.defaults?.compaction?.reportOutputAllowanceTokens).toBe(1_500);
+        expect(cfg.agents?.defaults?.compaction?.openaiServerCompaction).toBe(true);
+        expect(cfg.agents?.defaults?.compaction?.truncateAfterCompaction).toBe(true);
       },
     );
   });

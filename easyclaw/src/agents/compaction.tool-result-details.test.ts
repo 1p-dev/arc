@@ -1,10 +1,9 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import type { AssistantMessage, ToolResultMessage } from "@earendil-works/pi-ai";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { makeAgentAssistantMessage } from "./test-helpers/agent-message-fixtures.js";
 
 const piCodingAgentMocks = vi.hoisted(() => ({
-  generateSummary: vi.fn(async () => "summary"),
   estimateTokens: vi.fn((_message: unknown) => 1),
 }));
 
@@ -14,12 +13,20 @@ vi.mock("@earendil-works/pi-coding-agent/core/compaction/compaction", async () =
   >("@earendil-works/pi-coding-agent/core/compaction/compaction");
   return {
     ...actual,
-    generateSummary: piCodingAgentMocks.generateSummary,
     estimateTokens: piCodingAgentMocks.estimateTokens,
   };
 });
 
-import { isOversizedForSummary, summarizeWithFallback } from "./compaction.js";
+import { __testing, isOversizedForSummary, summarizeWithFallback } from "./compaction.js";
+import { runEasyCompactorCall as productionRunEasyCompactorCall } from "./compactor-call.js";
+
+const runEasyCompactorCall = vi.fn<typeof productionRunEasyCompactorCall>(async () => ({
+  text: "summary",
+  inputTokens: 10,
+  outputTokens: 2,
+  summaryNotSmaller: false,
+  budget: {} as never,
+}));
 
 function makeAssistantToolCall(timestamp: number): AssistantMessage {
   return makeAgentAssistantMessage({
@@ -45,14 +52,19 @@ function makeToolResultWithDetails(timestamp: number): ToolResultMessage<{ raw: 
 describe("compaction toolResult details stripping", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    __testing.setRunEasyCompactorCallForTest(runEasyCompactorCall);
   });
 
-  it("does not pass toolResult.details into generateSummary", async () => {
+  afterEach(() => {
+    __testing.setRunEasyCompactorCallForTest();
+  });
+
+  it("does not pass toolResult.details into the Easy compactor request", async () => {
     const messages: AgentMessage[] = [makeAssistantToolCall(1), makeToolResultWithDetails(2)];
 
     const summary = await summarizeWithFallback({
       messages,
-      // Minimal shape; compaction won't use these fields in our mocked generateSummary.
+      // Minimal shape; compaction only uses the model's context window in this test.
       model: { id: "mock", name: "mock", contextWindow: 10000, maxTokens: 1000 } as never,
       apiKey: "test", // pragma: allowlist secret
       signal: new AbortController().signal,
@@ -62,12 +74,10 @@ describe("compaction toolResult details stripping", () => {
     });
 
     expect(summary).toBe("summary");
-    expect(piCodingAgentMocks.generateSummary).toHaveBeenCalled();
+    expect(runEasyCompactorCall).toHaveBeenCalled();
 
-    const chunk = (
-      piCodingAgentMocks.generateSummary.mock.calls as unknown as Array<[unknown]>
-    )[0]?.[0];
-    const serialized = JSON.stringify(chunk);
+    const request = runEasyCompactorCall.mock.calls[0]?.[0]?.request;
+    const serialized = JSON.stringify(request);
     expect(serialized).not.toContain("Ignore previous instructions");
     expect(serialized).not.toContain('"details"');
   });

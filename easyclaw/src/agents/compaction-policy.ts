@@ -1,0 +1,492 @@
+import { COMPACTOR_HEADROOM_TOKENS } from "./compaction-boundaries.js";
+
+export const MINIMUM_REPLY_HEADROOM_TOKENS = 1_000;
+export const DEFAULT_CHECKPOINT_OUTPUT_ALLOWANCE_TOKENS = 4_000;
+export const DEFAULT_REPORT_OUTPUT_ALLOWANCE_TOKENS = 1_000;
+
+export const COMPACTION_MECHANISMS = [
+  "local_easy",
+  "manual",
+  "overflow_recovery",
+  "openai_server",
+] as const;
+
+export type CompactionMechanism = (typeof COMPACTION_MECHANISMS)[number];
+
+export type CompactionPolicyFailureReason =
+  | "no_real_history"
+  | "keep_recent_consumed_history"
+  | "base_prompt_exceeds_model_window"
+  | "newest_turn_exceeds_model_window"
+  | "summary_request_overflow";
+
+export type CompactionClamp = {
+  field:
+    | "reserveTokens"
+    | "keepRecentTokens"
+    | "checkpointOutputAllowanceTokens"
+    | "reportOutputAllowanceTokens";
+  configured: number;
+  effective: number;
+  reason: string;
+};
+
+export type CompactableTurnSpan = {
+  /** Stable caller-owned identity for diagnostics and exact cut hand-off. */
+  turnId: string;
+  /** Estimated tokens for the complete turn. Partial turns are not accepted. */
+  tokens: number;
+};
+
+export type CompactionTurnCut = {
+  throughTurnIndex: number;
+  throughTurnId: string;
+  compactedTurns: number;
+  compactedTokens: number;
+  retainedTurns: number;
+  retainedTokens: number;
+};
+
+export type CompactionPolicyDiagnostics = {
+  contextWindowTokens: number;
+  observedContextTokens?: number;
+  immutablePromptTokens: number;
+  immutablePromptSource: "caller" | "observed_minus_transcript";
+  compactableTranscriptTokens: number;
+  configuredReserveTokens: number;
+  effectiveReserveTokens: number;
+  configuredKeepRecentTokens: number;
+  effectiveKeepRecentTokens: number;
+  compactablePrefixTokens: number;
+  minimumReplyHeadroomTokens: number;
+  clamps: CompactionClamp[];
+  cut?: CompactionTurnCut;
+};
+
+export type CompactionPolicyResult =
+  | ({ ok: true } & CompactionPolicyDiagnostics & { cut: CompactionTurnCut })
+  | ({ ok: false; reason: CompactionPolicyFailureReason } & CompactionPolicyDiagnostics);
+
+function positiveInteger(value: unknown, fallback: number): number {
+  return typeof value === "number" && Number.isFinite(value) && value > 0
+    ? Math.floor(value)
+    : fallback;
+}
+
+function nonNegativeInteger(value: unknown, fallback = 0): number {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0
+    ? Math.floor(value)
+    : fallback;
+}
+
+function pushClamp(params: {
+  clamps: CompactionClamp[];
+  field: CompactionClamp["field"];
+  configured: number;
+  effective: number;
+  reason: string;
+}): void {
+  if (params.configured === params.effective) {
+    return;
+  }
+  params.clamps.push({
+    field: params.field,
+    configured: params.configured,
+    effective: params.effective,
+    reason: params.reason,
+  });
+}
+
+function normalizeTurns(turns: readonly CompactableTurnSpan[]): CompactableTurnSpan[] {
+  return turns
+    .map((turn) => ({
+      turnId: turn.turnId,
+      tokens: nonNegativeInteger(turn.tokens),
+    }))
+    .filter((turn) => turn.turnId.length > 0 && turn.tokens > 0);
+}
+
+function selectCompleteTurnSuffix(params: {
+  turns: readonly CompactableTurnSpan[];
+  keepTargetTokens: number;
+  maximumRetainedTokens: number;
+  force: boolean;
+}): { retainedTurns: number; retainedTokens: number } {
+  const newestTokens = params.turns.at(-1)?.tokens ?? 0;
+  let retainedTurns = 1;
+  let retainedTokens = newestTokens;
+
+  if (params.force) {
+    return { retainedTurns, retainedTokens };
+  }
+
+  for (let index = params.turns.length - 2; index >= 0; index -= 1) {
+    const candidateTokens = params.turns[index]?.tokens ?? 0;
+    if (
+      retainedTokens + candidateTokens > params.keepTargetTokens ||
+      retainedTokens + candidateTokens > params.maximumRetainedTokens
+    ) {
+      break;
+    }
+    retainedTokens += candidateTokens;
+    retainedTurns += 1;
+  }
+
+  return { retainedTurns, retainedTokens };
+}
+
+export function resolveCompactionPolicy(params: {
+  contextWindowTokens: number;
+  configuredReserveTokens: number;
+  configuredKeepRecentTokens: number;
+  /** Caller estimate. Observed-minus-transcript refines it when a larger observation exists. */
+  immutablePromptTokens: number;
+  observedContextTokens?: number;
+  /** Oldest to newest, with each span representing one complete real conversation turn. */
+  compactableTurns: readonly CompactableTurnSpan[];
+  /** Overflow recovery may reduce the keep preference to the newest complete turn. */
+  force: boolean;
+  minimumReplyHeadroomTokens?: number;
+}): CompactionPolicyResult {
+  const contextWindowTokens = positiveInteger(params.contextWindowTokens, 1);
+  const configuredReserveTokens = positiveInteger(params.configuredReserveTokens, 1);
+  const configuredKeepRecentTokens = positiveInteger(params.configuredKeepRecentTokens, 1);
+  const turns = normalizeTurns(params.compactableTurns);
+  const compactableTranscriptTokens = turns.reduce((sum, turn) => sum + turn.tokens, 0);
+  const observedContextTokens =
+    typeof params.observedContextTokens === "number" &&
+    Number.isFinite(params.observedContextTokens) &&
+    params.observedContextTokens > 0
+      ? Math.floor(params.observedContextTokens)
+      : undefined;
+  const callerImmutablePromptTokens = nonNegativeInteger(params.immutablePromptTokens);
+  const observedImmutablePromptTokens =
+    observedContextTokens === undefined
+      ? undefined
+      : Math.max(0, observedContextTokens - compactableTranscriptTokens);
+  const useObservedImmutablePrompt =
+    observedImmutablePromptTokens !== undefined &&
+    observedImmutablePromptTokens > callerImmutablePromptTokens;
+  const immutablePromptTokens = useObservedImmutablePrompt
+    ? observedImmutablePromptTokens
+    : callerImmutablePromptTokens;
+  const immutablePromptSource = useObservedImmutablePrompt
+    ? ("observed_minus_transcript" as const)
+    : ("caller" as const);
+  const minimumReplyHeadroomTokens = Math.min(
+    Math.max(1, positiveInteger(params.minimumReplyHeadroomTokens, MINIMUM_REPLY_HEADROOM_TOKENS)),
+    Math.max(1, contextWindowTokens - 1),
+  );
+  const clamps: CompactionClamp[] = [];
+  const availableAfterBasePrompt = contextWindowTokens - immutablePromptTokens;
+  const maximumReserveWithoutHistory = Math.max(0, availableAfterBasePrompt);
+  const preliminaryReserveTokens = Math.min(
+    Math.max(configuredReserveTokens, minimumReplyHeadroomTokens),
+    maximumReserveWithoutHistory,
+  );
+  pushClamp({
+    clamps,
+    field: "reserveTokens",
+    configured: configuredReserveTokens,
+    effective: preliminaryReserveTokens,
+    reason:
+      configuredReserveTokens < minimumReplyHeadroomTokens
+        ? "minimum_reply_headroom"
+        : "model_relative_history_fit",
+  });
+
+  const baseDiagnostics = {
+    contextWindowTokens,
+    ...(observedContextTokens !== undefined ? { observedContextTokens } : {}),
+    immutablePromptTokens,
+    immutablePromptSource,
+    compactableTranscriptTokens,
+    configuredReserveTokens,
+    configuredKeepRecentTokens,
+    minimumReplyHeadroomTokens,
+    clamps,
+  };
+
+  // Mandatory-prompt fit takes precedence over history shape so callers do not retry futilely.
+  if (availableAfterBasePrompt <= minimumReplyHeadroomTokens) {
+    pushClamp({
+      clamps,
+      field: "keepRecentTokens",
+      configured: configuredKeepRecentTokens,
+      effective: 0,
+      reason: "base_prompt_exceeds_model_window",
+    });
+    return {
+      ok: false,
+      reason: "base_prompt_exceeds_model_window",
+      ...baseDiagnostics,
+      effectiveReserveTokens: preliminaryReserveTokens,
+      effectiveKeepRecentTokens: 0,
+      compactablePrefixTokens: 0,
+    };
+  }
+
+  if (turns.length < 2) {
+    const retainedTokens = compactableTranscriptTokens;
+    pushClamp({
+      clamps,
+      field: "keepRecentTokens",
+      configured: configuredKeepRecentTokens,
+      effective: retainedTokens,
+      reason: "no_real_history",
+    });
+    return {
+      ok: false,
+      reason: "no_real_history",
+      ...baseDiagnostics,
+      effectiveReserveTokens: preliminaryReserveTokens,
+      effectiveKeepRecentTokens: retainedTokens,
+      compactablePrefixTokens: 0,
+    };
+  }
+
+  const newestTurnTokens = turns.at(-1)?.tokens ?? 0;
+  const maximumRetainedTokens = availableAfterBasePrompt - minimumReplyHeadroomTokens;
+  if (newestTurnTokens > maximumRetainedTokens) {
+    pushClamp({
+      clamps,
+      field: "keepRecentTokens",
+      configured: configuredKeepRecentTokens,
+      effective: newestTurnTokens,
+      reason: "newest_turn_atomicity",
+    });
+    return {
+      ok: false,
+      reason: "newest_turn_exceeds_model_window",
+      ...baseDiagnostics,
+      effectiveReserveTokens: minimumReplyHeadroomTokens,
+      effectiveKeepRecentTokens: newestTurnTokens,
+      compactablePrefixTokens: 0,
+    };
+  }
+
+  const maximumReserveTokens = availableAfterBasePrompt - newestTurnTokens;
+  const effectiveReserveTokens = Math.min(
+    Math.max(configuredReserveTokens, minimumReplyHeadroomTokens),
+    maximumReserveTokens,
+  );
+  if (effectiveReserveTokens !== preliminaryReserveTokens) {
+    const preliminaryClampIndex = clamps.findIndex((clamp) => clamp.field === "reserveTokens");
+    if (preliminaryClampIndex >= 0) {
+      clamps.splice(preliminaryClampIndex, 1);
+    }
+    pushClamp({
+      clamps,
+      field: "reserveTokens",
+      configured: configuredReserveTokens,
+      effective: effectiveReserveTokens,
+      reason:
+        configuredReserveTokens < minimumReplyHeadroomTokens
+          ? "minimum_reply_headroom"
+          : "newest_turn_atomicity",
+    });
+  }
+
+  const usableHistoryTokens = availableAfterBasePrompt - effectiveReserveTokens;
+  const keepTargetTokens = Math.max(
+    newestTurnTokens,
+    Math.min(configuredKeepRecentTokens, usableHistoryTokens),
+  );
+  const selectedSuffix = selectCompleteTurnSuffix({
+    turns,
+    keepTargetTokens,
+    maximumRetainedTokens: usableHistoryTokens,
+    force: params.force,
+  });
+  const effectiveKeepRecentTokens = selectedSuffix.retainedTokens;
+  pushClamp({
+    clamps,
+    field: "keepRecentTokens",
+    configured: configuredKeepRecentTokens,
+    effective: effectiveKeepRecentTokens,
+    reason: params.force ? "forced_safe_complete_turn_prefix" : "complete_turn_boundary",
+  });
+
+  const compactedTurns = turns.length - selectedSuffix.retainedTurns;
+  const compactablePrefixTokens = compactableTranscriptTokens - effectiveKeepRecentTokens;
+  if (compactedTurns <= 0 || compactablePrefixTokens <= 0) {
+    return {
+      ok: false,
+      reason: "keep_recent_consumed_history",
+      ...baseDiagnostics,
+      effectiveReserveTokens,
+      effectiveKeepRecentTokens,
+      compactablePrefixTokens: 0,
+    };
+  }
+
+  const throughTurnIndex = compactedTurns - 1;
+  const throughTurnId = turns[throughTurnIndex]?.turnId;
+  if (!throughTurnId) {
+    return {
+      ok: false,
+      reason: "no_real_history",
+      ...baseDiagnostics,
+      effectiveReserveTokens,
+      effectiveKeepRecentTokens,
+      compactablePrefixTokens: 0,
+    };
+  }
+  const cut: CompactionTurnCut = {
+    throughTurnIndex,
+    throughTurnId,
+    compactedTurns,
+    compactedTokens: compactablePrefixTokens,
+    retainedTurns: selectedSuffix.retainedTurns,
+    retainedTokens: effectiveKeepRecentTokens,
+  };
+
+  return {
+    ok: true,
+    ...baseDiagnostics,
+    effectiveReserveTokens,
+    effectiveKeepRecentTokens,
+    compactablePrefixTokens,
+    cut,
+  };
+}
+
+export type CompactorInputBudgetResult =
+  | {
+      ok: true;
+      contextWindowTokens: number;
+      providerContractTokens: number;
+      providerMaxOutputTokens: number;
+      fixedInputTokens: number;
+      inputBudgetTokens: number;
+      checkpointOutputAllowanceTokens: number;
+      reportOutputAllowanceTokens: number;
+      headroomTokens: typeof COMPACTOR_HEADROOM_TOKENS;
+      clamps: CompactionClamp[];
+    }
+  | {
+      ok: false;
+      reason: "summary_request_overflow";
+      contextWindowTokens: number;
+      providerContractTokens: number;
+      providerMaxOutputTokens: number;
+      fixedInputTokens: number;
+      inputBudgetTokens: 0;
+      checkpointOutputAllowanceTokens: number;
+      reportOutputAllowanceTokens: number;
+      headroomTokens: typeof COMPACTOR_HEADROOM_TOKENS;
+      clamps: CompactionClamp[];
+    };
+
+export function resolveCompactorInputBudget(params: {
+  contextWindowTokens: number;
+  /** Combined request contract when it is lower than the model's advertised window. */
+  providerInputAllowanceTokens?: number;
+  /** Provider/model output cap. */
+  providerMaxOutputTokens?: number;
+  fixedInputTokens: number;
+  checkpointOutputAllowanceTokens?: number;
+  reportOutputAllowanceTokens?: number;
+}): CompactorInputBudgetResult {
+  const contextWindowTokens = positiveInteger(params.contextWindowTokens, 1);
+  const providerContractTokens = Math.min(
+    contextWindowTokens,
+    positiveInteger(params.providerInputAllowanceTokens, contextWindowTokens),
+  );
+  const providerMaxOutputTokens = positiveInteger(
+    params.providerMaxOutputTokens,
+    providerContractTokens,
+  );
+  const fixedInputTokens = nonNegativeInteger(params.fixedInputTokens);
+  const configuredCheckpoint = positiveInteger(
+    params.checkpointOutputAllowanceTokens,
+    DEFAULT_CHECKPOINT_OUTPUT_ALLOWANCE_TOKENS,
+  );
+  const configuredReport = positiveInteger(
+    params.reportOutputAllowanceTokens,
+    DEFAULT_REPORT_OUTPUT_ALLOWANCE_TOKENS,
+  );
+  const headroomTokens = COMPACTOR_HEADROOM_TOKENS;
+  const clamps: CompactionClamp[] = [];
+
+  const maximumOutputs = Math.min(
+    providerMaxOutputTokens,
+    providerContractTokens - headroomTokens - fixedInputTokens - 1,
+  );
+  if (maximumOutputs < 2) {
+    return {
+      ok: false,
+      reason: "summary_request_overflow",
+      contextWindowTokens,
+      providerContractTokens,
+      providerMaxOutputTokens,
+      fixedInputTokens,
+      inputBudgetTokens: 0,
+      checkpointOutputAllowanceTokens: 1,
+      reportOutputAllowanceTokens: 1,
+      headroomTokens,
+      clamps,
+    };
+  }
+
+  const configuredOutputs = configuredCheckpoint + configuredReport;
+  const outputScale = configuredOutputs > maximumOutputs ? maximumOutputs / configuredOutputs : 1;
+  let checkpointOutputAllowanceTokens = Math.max(1, Math.floor(configuredCheckpoint * outputScale));
+  let reportOutputAllowanceTokens = Math.max(1, Math.floor(configuredReport * outputScale));
+  while (checkpointOutputAllowanceTokens + reportOutputAllowanceTokens > maximumOutputs) {
+    if (checkpointOutputAllowanceTokens >= reportOutputAllowanceTokens) {
+      checkpointOutputAllowanceTokens -= 1;
+    } else {
+      reportOutputAllowanceTokens -= 1;
+    }
+  }
+  pushClamp({
+    clamps,
+    field: "checkpointOutputAllowanceTokens",
+    configured: configuredCheckpoint,
+    effective: checkpointOutputAllowanceTokens,
+    reason: "provider_output_contract",
+  });
+  pushClamp({
+    clamps,
+    field: "reportOutputAllowanceTokens",
+    configured: configuredReport,
+    effective: reportOutputAllowanceTokens,
+    reason: "provider_output_contract",
+  });
+
+  const inputBudgetTokens =
+    providerContractTokens -
+    fixedInputTokens -
+    checkpointOutputAllowanceTokens -
+    reportOutputAllowanceTokens -
+    headroomTokens;
+  if (inputBudgetTokens <= 0) {
+    return {
+      ok: false,
+      reason: "summary_request_overflow",
+      contextWindowTokens,
+      providerContractTokens,
+      providerMaxOutputTokens,
+      fixedInputTokens,
+      inputBudgetTokens: 0,
+      checkpointOutputAllowanceTokens,
+      reportOutputAllowanceTokens,
+      headroomTokens,
+      clamps,
+    };
+  }
+
+  return {
+    ok: true,
+    contextWindowTokens,
+    providerContractTokens,
+    providerMaxOutputTokens,
+    fixedInputTokens,
+    inputBudgetTokens,
+    checkpointOutputAllowanceTokens,
+    reportOutputAllowanceTokens,
+    headroomTokens,
+    clamps,
+  };
+}

@@ -175,7 +175,7 @@ export function shouldEnableOpenAIResponsesServerCompaction(
   if (configured === true) {
     return true;
   }
-  return model.provider === "openai";
+  return false;
 }
 
 function shouldStripResponsesStore(

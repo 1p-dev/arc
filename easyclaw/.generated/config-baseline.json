@@ -914,6 +914,22 @@
       "hasChildren": true
     },
     {
+      "path": "agents.defaults.compaction.checkpointOutputAllowanceTokens",
+      "kind": "core",
+      "type": "integer",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "access",
+        "auth",
+        "security"
+      ],
+      "label": "Compaction Checkpoint Output Allowance",
+      "help": "Output token allowance reserved for the durable compaction checkpoint (default: 4000). It is clamped with the report allowance to fit the selected compaction model.",
+      "hasChildren": false
+    },
+    {
       "path": "agents.defaults.compaction.customInstructions",
       "kind": "core",
       "type": "string",
@@ -1006,6 +1022,20 @@
       ],
       "label": "Compaction Model Override",
       "help": "Optional provider/model override used only for compaction summarization. Set this when you want compaction to run on a different model than the session default, and leave it unset to keep using the primary agent model.",
+      "hasChildren": false
+    },
+    {
+      "path": "agents.defaults.compaction.openaiServerCompaction",
+      "kind": "core",
+      "type": "boolean",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "advanced"
+      ],
+      "label": "OpenAI Server Compaction",
+      "help": "Explicitly enables OpenAI Responses server-side compaction for managed sessions (default: false). Leave disabled to use Easy-owned warning, scheduling and persistence semantics.",
       "hasChildren": false
     },
     {
@@ -1108,6 +1138,22 @@
       "hasChildren": false
     },
     {
+      "path": "agents.defaults.compaction.reportOutputAllowanceTokens",
+      "kind": "core",
+      "type": "integer",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "access",
+        "auth",
+        "security"
+      ],
+      "label": "Compaction Report Output Allowance",
+      "help": "Output token allowance reserved for the searchable compaction report (default: 1000). It is budgeted separately even when the current compactor emits a single artifact.",
+      "hasChildren": false
+    },
+    {
       "path": "agents.defaults.compaction.reserveTokens",
       "kind": "core",
       "type": "integer",
@@ -1149,6 +1195,35 @@
       ],
       "label": "Compaction Timeout (Seconds)",
       "help": "Maximum time in seconds allowed for a single compaction operation before it is aborted (default: 900). Increase this for very large sessions that need more time to summarize, or decrease it to fail faster on unresponsive models.",
+      "hasChildren": false
+    },
+    {
+      "path": "agents.defaults.compaction.triggerTokens",
+      "kind": "core",
+      "type": "integer",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "auth",
+        "security"
+      ],
+      "label": "Compaction Trigger Tokens",
+      "help": "Optional projected-input token threshold for Easy-owned compaction. Leave unset to derive the threshold from the effective model window and reserve; explicit values are clamped when the selected model cannot support them.",
+      "hasChildren": false
+    },
+    {
+      "path": "agents.defaults.compaction.truncateAfterCompaction",
+      "kind": "core",
+      "type": "boolean",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "advanced"
+      ],
+      "label": "Truncate After Compaction",
+      "help": "When enabled, rewrites the session JSONL file after compaction to remove entries that were summarized. Prevents unbounded file growth in long-running sessions with many compaction cycles. Default: false.",
       "hasChildren": false
     },
     {
@@ -59901,7 +59976,7 @@
         "tools"
       ],
       "label": "Exec Notify On Exit",
-      "help": "When true (default), backgrounded exec sessions on exit and node exec lifecycle events enqueue a system event and request a sentry.",
+      "help": "When true (default), an ordinary interactive exec registers an in-memory completion callback after backgrounding. Scheduled and orchestrated runs do not use it. Restarts clear the callback.",
       "hasChildren": false
     },
     {
@@ -59915,7 +59990,7 @@
         "tools"
       ],
       "label": "Exec Notify On Empty Success",
-      "help": "When true, successful backgrounded exec exits with empty output still enqueue a completion system event (default: false).",
+      "help": "Deprecated compatibility setting. Registered exec completion callbacks always report terminal status, including successful commands with no output.",
       "hasChildren": false
     },
     {

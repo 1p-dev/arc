@@ -8,12 +8,17 @@ import { resolveBootstrapWarningSignaturesSeen } from "../../agents/bootstrap-bu
 import { lookupContextTokens } from "../../agents/context.js";
 import { DEFAULT_CONTEXT_TOKENS } from "../../agents/defaults.js";
 import {
+  createModelFallbackCompactionController,
+  estimateModelFallbackPendingInputTokens,
+} from "../../agents/model-fallback-compaction.js";
+import {
   combineModelFallbackAbortSignals,
   runWithModelFallback,
 } from "../../agents/model-fallback.js";
 import { didAgentRunAnswerSuccessfully } from "../../agents/pi-embedded-helpers.js";
+import { compactEmbeddedPiSession } from "../../agents/pi-embedded-runner/compact.js";
 import { runEmbeddedPiAgent } from "../../agents/pi-embedded.js";
-import type { SessionEntry } from "../../config/sessions.js";
+import { resolveFreshSessionTotalTokens, type SessionEntry } from "../../config/sessions.js";
 import type { TypingMode } from "../../config/types.js";
 import { logVerbose } from "../../globals.js";
 import {
@@ -204,6 +209,49 @@ export function createFollowupRunner(params: {
       let bootstrapPromptWarningSignaturesSeen = resolveBootstrapWarningSignaturesSeen(
         activeSessionEntry?.systemPromptReport,
       );
+      const fallbackCompaction = createModelFallbackCompactionController({
+        initialProjectedInputTokens:
+          resolveFreshSessionTotalTokens(activeSessionEntry) ?? activeSessionEntry?.inputTokens,
+        pendingInputTokens: estimateModelFallbackPendingInputTokens(
+          queued.prompt,
+          queued.inboundSystemContext,
+        ),
+        compact: async (candidate) =>
+          await compactEmbeddedPiSession({
+            sessionId: queued.run.sessionId,
+            runId,
+            sessionKey: queued.run.sessionKey,
+            messageChannel: queued.originatingChannel ?? undefined,
+            messageProvider: queued.run.messageProvider,
+            agentAccountId: queued.run.agentAccountId,
+            currentChannelId: queued.originatingTo,
+            currentThreadTs:
+              queued.originatingThreadId != null ? String(queued.originatingThreadId) : undefined,
+            groupId: queued.run.groupId,
+            groupChannel: queued.run.groupChannel,
+            groupSpace: queued.run.groupSpace,
+            senderId: queued.run.senderId,
+            senderIsOwner: queued.run.senderIsOwner,
+            sessionFile: queued.run.sessionFile,
+            currentTokenCount: candidate.projectedInputTokens,
+            workspaceDir: queued.run.workspaceDir,
+            agentDir: queued.run.agentDir,
+            config: queued.run.config,
+            skillsSnapshot: queued.run.skillsSnapshot,
+            provider: candidate.provider,
+            model: candidate.model,
+            thinkLevel: queued.run.thinkLevel,
+            reasoningLevel: queued.run.reasoningLevel,
+            bashElevated: queued.run.bashElevated,
+            tokenBudget: candidate.contextWindowTokens,
+            force: true,
+            trigger: "local_easy",
+            extraSystemPrompt: queued.run.extraSystemPrompt,
+            ownerNumbers: queued.run.ownerNumbers,
+            abortSignal: queued.deferredDispatch?.abortSignal,
+            allowGatewaySubagentBinding: true,
+          }),
+      });
       // Non-primary attempts must not re-apply hook model overrides
       // (before_model_resolve) -- see isFallbackRetry in the runner.
       let fallbackAttemptIndex = 0;
@@ -224,6 +272,9 @@ export function createFollowupRunner(params: {
             agentId: queued.run.agentId,
             sessionKey: queued.run.sessionKey,
           }),
+          sessionInputTokens: fallbackCompaction.getProjectedInputTokens(),
+          getProjectedInputTokens: fallbackCompaction.getProjectedInputTokens,
+          beforeUndersizedCandidate: fallbackCompaction.beforeUndersizedCandidate,
           run: async (provider, model, runOptions) => {
             const isFallbackRetry =
               runOptions?.fallbackTransition !== undefined || fallbackAttemptIndex > 0;
@@ -282,6 +333,7 @@ export function createFollowupRunner(params: {
                 onTurnPersisted: () => {
                   turnPersisted = true;
                 },
+                onProjectedInputTokens: fallbackCompaction.observeProjectedInputTokens,
                 fallbackTransition: runOptions?.fallbackTransition,
                 ...authProfile,
                 thinkLevel: queued.run.thinkLevel,

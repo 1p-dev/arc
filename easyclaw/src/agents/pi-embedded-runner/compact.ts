@@ -43,6 +43,7 @@ import { resolveSessionAgentId, resolveSessionAgentIds } from "../agent-scope.js
 import type { ExecElevatedDefaults } from "../bash-tools.js";
 import { makeBootstrapWarn, resolveBootstrapContextForRun } from "../bootstrap-files.js";
 import { listChannelSupportedActions, resolveChannelMessageToolHints } from "../channel-tools.js";
+import { resolveCompactionPolicy, type CompactionMechanism } from "../compaction-policy.js";
 import {
   hasMeaningfulConversationContent,
   isRealConversationMessage,
@@ -52,6 +53,10 @@ import {
   appendCompactionStatusToTranscript,
   type CompactionStatusState,
 } from "../compaction-status.js";
+import {
+  collectCompactionBranchTurns,
+  estimateCompactionBranchSuffixTokens,
+} from "../compaction-turn-cut.js";
 import { resolveContextWindowInfo } from "../context-window-guard.js";
 import { ensureCustomApiRegistered } from "../custom-api-registry.js";
 import { formatUserTime, resolveUserTimeFormat, resolveUserTimezone } from "../date-time.js";
@@ -74,6 +79,7 @@ import {
   validateAnthropicTurns,
   validateGeminiTurns,
 } from "../pi-embedded-helpers.js";
+import { setActiveCompactionOperationId } from "../pi-extensions/compaction-safeguard-runtime.js";
 import {
   ensureRuntimeAuthForModel,
   installRuntimeApiKeyResolver,
@@ -137,6 +143,10 @@ import type { EmbeddedPiCompactResult } from "./types.js";
 import { describeUnknownError, mapThinkingLevel } from "./utils.js";
 import { flushPendingToolResultsAfterIdle } from "./wait-for-idle-before-flush.js";
 
+const compactionRuntimeDeps = {
+  setActiveCompactionOperationId,
+};
+
 export type CompactEmbeddedPiSessionParams = {
   sessionId: string;
   runId?: string;
@@ -175,7 +185,7 @@ export type CompactEmbeddedPiSessionParams = {
   customInstructions?: string;
   tokenBudget?: number;
   force?: boolean;
-  trigger?: "overflow" | "manual";
+  trigger?: "local_easy" | "manual" | "overflow" | "overflow_recovery";
   diagId?: string;
   attempt?: number;
   maxAttempts?: number;
@@ -212,6 +222,12 @@ function normalizeObservedTokenCount(value: unknown): number | undefined {
   return typeof value === "number" && Number.isFinite(value) && value > 0
     ? Math.floor(value)
     : undefined;
+}
+
+function resolveCompactionMechanism(
+  trigger: NonNullable<CompactEmbeddedPiSessionParams["trigger"]>,
+): CompactionMechanism {
+  return trigger === "overflow" ? "overflow_recovery" : trigger;
 }
 
 function getMessageTextChars(msg: AgentMessage): number {
@@ -643,6 +659,7 @@ export async function compactEmbeddedPiSessionDirect(
   const startedAt = Date.now();
   const diagId = params.diagId?.trim() || createCompactionDiagId();
   const trigger = params.trigger ?? "manual";
+  const mechanism = resolveCompactionMechanism(trigger);
   const attempt = params.attempt ?? 1;
   const maxAttempts = params.maxAttempts ?? 1;
   const runId = params.runId ?? params.sessionId;
@@ -699,7 +716,7 @@ export async function compactEmbeddedPiSessionDirect(
   const fail = (reason: string): EmbeddedPiCompactResult => {
     log.warn(
       `[compaction-diag] end runId=${runId} sessionKey=${params.sessionKey ?? params.sessionId} ` +
-        `diagId=${diagId} trigger=${trigger} provider=${provider}/${modelId} ` +
+        `diagId=${diagId} trigger=${trigger} mechanism=${mechanism} provider=${provider}/${modelId} ` +
         `attempt=${attempt} maxAttempts=${maxAttempts} outcome=failed reason=${classifyCompactionReason(reason)} ` +
         `durationMs=${Date.now() - startedAt}`,
     );
@@ -1240,7 +1257,7 @@ export async function compactEmbeddedPiSessionDirect(
         if (diagEnabled && preMetrics) {
           log.debug(
             `[compaction-diag] start runId=${runId} sessionKey=${params.sessionKey ?? params.sessionId} ` +
-              `diagId=${diagId} trigger=${trigger} provider=${provider}/${modelId} ` +
+              `diagId=${diagId} trigger=${trigger} mechanism=${mechanism} provider=${provider}/${modelId} ` +
               `attempt=${attempt} maxAttempts=${maxAttempts} ` +
               `pre.messages=${preMetrics.messages} pre.historyTextChars=${preMetrics.historyTextChars} ` +
               `pre.toolResultChars=${preMetrics.toolResultChars} pre.estTokens=${preMetrics.estTokens ?? "unknown"}`,
@@ -1265,6 +1282,82 @@ export async function compactEmbeddedPiSessionDirect(
           };
         }
 
+        let forcedFirstKeptEntryId: string | undefined;
+        if (mechanism !== "manual") {
+          const compactionBranchEntries = sessionManager.getBranch();
+          const compactableTurns = collectCompactionBranchTurns(compactionBranchEntries);
+          const configuredReserveTokens = settingsManager.getCompactionReserveTokens(); // secret-scan-ok
+          const configuredKeepRecentTokens = settingsManager.getCompactionKeepRecentTokens(); // secret-scan-ok
+          const immutablePromptTokens = Math.max(0, Math.ceil(systemPromptOverride().length / 4));
+          const policy = resolveCompactionPolicy({
+            contextWindowTokens: params.tokenBudget ?? ctxInfo.tokens,
+            configuredReserveTokens,
+            configuredKeepRecentTokens,
+            immutablePromptTokens,
+            observedContextTokens: observedTokenCount,
+            compactableTurns,
+            force: mechanism === "overflow_recovery" || params.force === true,
+          });
+          log.info(
+            `[compaction-policy] mechanism=${mechanism} outcome=${policy.ok ? "compact" : policy.reason} ` +
+              `contextWindow=${policy.contextWindowTokens} observedContext=${policy.observedContextTokens ?? "unknown"} ` +
+              `immutablePrompt=${policy.immutablePromptTokens} immutablePromptSource=${policy.immutablePromptSource} ` +
+              `compactableTranscript=${policy.compactableTranscriptTokens} ` +
+              `reserveConfigured=${policy.configuredReserveTokens} reserveEffective=${policy.effectiveReserveTokens} ` +
+              `keepConfigured=${policy.configuredKeepRecentTokens} keepEffective=${policy.effectiveKeepRecentTokens} ` +
+              `compactablePrefix=${policy.compactablePrefixTokens} clamps=${JSON.stringify(policy.clamps)}`,
+          );
+          if (!policy.ok) {
+            if (durableCompactionStarted) {
+              durableCompactionClosed = true;
+              writeDurableCompactionStatus("skipped");
+            }
+            return {
+              ok: true,
+              compacted: false,
+              reason: policy.reason,
+            };
+          }
+          const firstRetainedTurn = compactableTurns[policy.cut.compactedTurns];
+          if (!firstRetainedTurn) {
+            if (durableCompactionStarted) {
+              durableCompactionClosed = true;
+              writeDurableCompactionStatus("skipped");
+            }
+            return {
+              ok: true,
+              compacted: false,
+              reason: "keep_recent_consumed_history",
+            };
+          }
+          const exactKeepRecentTokens = estimateCompactionBranchSuffixTokens({
+            entries: compactionBranchEntries,
+            firstKeptEntryIndex: firstRetainedTurn.startEntryIndex,
+          });
+          if (exactKeepRecentTokens <= 0) {
+            if (durableCompactionStarted) {
+              durableCompactionClosed = true;
+              writeDurableCompactionStatus("skipped");
+            }
+            return {
+              ok: true,
+              compacted: false,
+              reason: "keep_recent_consumed_history",
+            };
+          }
+          forcedFirstKeptEntryId = firstRetainedTurn.startEntryId;
+          log.info(
+            `[compaction-policy] exactTurnCut throughTurn=${policy.cut.throughTurnId} ` +
+              `firstKeptEntry=${forcedFirstKeptEntryId} piKeepRecent=${exactKeepRecentTokens}`,
+          );
+          settingsManager.applyOverrides({
+            compaction: {
+              reserveTokens: policy.effectiveReserveTokens,
+              keepRecentTokens: exactKeepRecentTokens,
+            },
+          });
+        }
+
         const compactStartedAt = Date.now();
         // Measure compactedCount from the original pre-limiting transcript so compaction
         // lifecycle metrics represent total reduction through the compaction pipeline.
@@ -1280,16 +1373,28 @@ export async function compactEmbeddedPiSessionDirect(
           // If token estimation throws on a malformed message, fall back to 0 so
           // the sanity check below becomes a no-op instead of crashing compaction.
         }
-        const result = await compactWithSafetyTimeout(
-          () => session.compact(params.customInstructions),
-          compactionTimeoutMs,
-          {
-            abortSignal: params.abortSignal,
-            onCancel: () => {
-              session.abortCompaction();
-            },
-          },
-        );
+        const clearActiveCompactionOperationId =
+          compactionRuntimeDeps.setActiveCompactionOperationId(
+            sessionManager,
+            compactionOperationId,
+            { forcedFirstKeptEntryId },
+          );
+        const result = await (async () => {
+          try {
+            return await compactWithSafetyTimeout(
+              () => session.compact(params.customInstructions),
+              compactionTimeoutMs,
+              {
+                abortSignal: params.abortSignal,
+                onCancel: () => {
+                  session.abortCompaction();
+                },
+              },
+            );
+          } finally {
+            clearActiveCompactionOperationId();
+          }
+        })();
         await runPostCompactionSideEffects({
           config: params.config,
           sessionKey: params.sessionKey,
@@ -1308,7 +1413,7 @@ export async function compactEmbeddedPiSessionDirect(
         if (diagEnabled && preMetrics && postMetrics) {
           log.debug(
             `[compaction-diag] end runId=${runId} sessionKey=${params.sessionKey ?? params.sessionId} ` +
-              `diagId=${diagId} trigger=${trigger} provider=${provider}/${modelId} ` +
+              `diagId=${diagId} trigger=${trigger} mechanism=${mechanism} provider=${provider}/${modelId} ` +
               `attempt=${attempt} maxAttempts=${maxAttempts} outcome=compacted reason=none ` +
               `durationMs=${Date.now() - compactStartedAt} retrying=false ` +
               `post.messages=${postMetrics.messages} post.historyTextChars=${postMetrics.historyTextChars} ` +
@@ -1521,7 +1626,7 @@ export async function compactEmbeddedPiSession(
           tokenBudget: ceCtxInfo.tokens,
           currentTokenCount: params.currentTokenCount,
           customInstructions: params.customInstructions,
-          force: params.trigger === "manual",
+          force: params.force ?? params.trigger === "manual",
           runtimeContext: params as Record<string, unknown>,
         });
         if (result.ok && result.compacted) {
@@ -1603,6 +1708,9 @@ export async function compactEmbeddedPiSession(
 }
 
 export const __testing = {
+  setActiveCompactionOperationIdForTest(next?: typeof setActiveCompactionOperationId): void {
+    compactionRuntimeDeps.setActiveCompactionOperationId = next ?? setActiveCompactionOperationId;
+  },
   hasRealConversationContent,
   hasMeaningfulConversationContent,
   containsRealConversationMessages,

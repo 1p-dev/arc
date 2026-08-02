@@ -1370,6 +1370,7 @@ export async function runEmbeddedPiAgent(
             isFallbackRetry: params.isFallbackRetry,
             resumeFailedTurn: turnPersisted,
             onTurnPersisted: markTurnPersisted,
+            onProjectedInputTokens: params.onProjectedInputTokens,
             preDispatchFallbackTransition: params.preDispatchFallbackTransition,
             fallbackTransition: params.fallbackTransition,
             currentChannelId: params.currentChannelId,
@@ -2149,6 +2150,164 @@ export async function runEmbeddedPiAgent(
               });
             }
             logAssistantFailoverDecision("surface_error");
+          }
+
+          if (
+            attempt.easyCompactionRequest &&
+            !aborted &&
+            !promptError &&
+            (attempt.easyCompactionPaused || lastAssistant?.stopReason !== "error")
+          ) {
+            const request = attempt.easyCompactionRequest;
+            const localCompactionDiagId = createCompactionDiagId();
+            const localRuntimeContext = {
+              ...buildEmbeddedCompactionRuntimeContext({
+                sessionKey: params.sessionKey,
+                messageChannel: params.messageChannel,
+                messageProvider: params.messageProvider,
+                agentAccountId: params.agentAccountId,
+                currentChannelId: params.currentChannelId,
+                currentThreadTs: params.currentThreadTs,
+                currentMessageId: params.currentMessageId,
+                authProfileId: lastProfileId,
+                workspaceDir: resolvedWorkspace,
+                agentDir,
+                config: params.config,
+                skillsSnapshot: params.skillsSnapshot,
+                senderIsOwner: params.senderIsOwner,
+                senderId: params.senderId,
+                provider,
+                modelId,
+                thinkLevel,
+                reasoningLevel: params.reasoningLevel,
+                bashElevated: params.bashElevated,
+                extraSystemPrompt: params.extraSystemPrompt,
+                ownerNumbers: params.ownerNumbers,
+              }),
+              runId: params.runId,
+              diagId: localCompactionDiagId,
+              trigger: "local_easy",
+              mechanism: request.mechanism,
+              currentTokenCount: request.projectedInputTokens,
+            };
+            log.info(
+              `[compaction] mechanism=local_easy provider=${provider}/${modelId} ` +
+                `contextWindow=${request.boundaries.contextWindowTokens} ` +
+                `warningBoundary=${request.boundaries.warningBoundaryTokens} ` +
+                `trigger=${request.boundaries.compactionTriggerTokens} ` +
+                `observedContext=${request.projectedInputTokens}`,
+            );
+            const localEngineOwnsCompaction = contextEngine.info.ownsCompaction === true;
+            const localCompactionOperationId = `${params.runId}:${localCompactionDiagId}`;
+            let durableLocalCompactionStarted = false;
+            const writeDurableLocalCompactionStatus = (
+              state: "running" | "completed" | "cancelled" | "failed" | "skipped",
+            ) => {
+              const statusResult = appendCompactionStatusToTranscript({
+                transcriptPath: params.sessionFile,
+                operationId: localCompactionOperationId,
+                state,
+                runId: params.runId,
+                trigger: "local_easy",
+              });
+              if (!statusResult.ok) {
+                log.warn(
+                  `local Easy compaction status entry not written: ${statusResult.error ?? "unknown error"}`,
+                );
+              }
+              return statusResult.ok;
+            };
+            if (localEngineOwnsCompaction) {
+              durableLocalCompactionStarted = writeDurableLocalCompactionStatus("running");
+            }
+            if (localEngineOwnsCompaction && hookRunner?.hasHooks("before_compaction")) {
+              try {
+                await hookRunner.runBeforeCompaction(
+                  { messageCount: -1, sessionFile: params.sessionFile },
+                  hookCtx,
+                );
+              } catch (hookError) {
+                log.warn(
+                  `before_compaction hook failed during local Easy compaction: ${String(hookError)}`,
+                );
+              }
+            }
+            let compactResult: Awaited<ReturnType<typeof contextEngine.compact>>;
+            try {
+              compactResult = await contextEngine.compact({
+                sessionId: params.sessionId,
+                sessionKey: params.sessionKey,
+                sessionFile: params.sessionFile,
+                tokenBudget: ctxInfo.tokens,
+                currentTokenCount: request.projectedInputTokens,
+                force: false,
+                compactionTarget: "threshold",
+                runtimeContext: localRuntimeContext,
+              });
+              if (compactResult.ok && compactResult.compacted) {
+                autoCompactionCount += 1;
+                await runContextEngineMaintenance({
+                  contextEngine,
+                  sessionId: params.sessionId,
+                  sessionKey: params.sessionKey,
+                  sessionFile: params.sessionFile,
+                  reason: "compaction",
+                  runtimeContext: localRuntimeContext,
+                });
+              } else {
+                log.warn(
+                  `[compaction] mechanism=local_easy outcome=${compactResult.reason ?? "no_real_history"}`,
+                );
+              }
+            } catch (error) {
+              compactResult = { ok: false, compacted: false, reason: String(error) };
+              log.warn(
+                `[compaction] mechanism=local_easy outcome=failed error=${describeUnknownError(error)}`,
+              );
+            }
+            if (durableLocalCompactionStarted) {
+              writeDurableLocalCompactionStatus(
+                params.abortSignal?.aborted
+                  ? "cancelled"
+                  : compactResult.ok && compactResult.compacted
+                    ? "completed"
+                    : compactResult.ok
+                      ? "skipped"
+                      : "failed",
+              );
+            }
+            if (
+              localEngineOwnsCompaction &&
+              compactResult.ok &&
+              compactResult.compacted &&
+              hookRunner?.hasHooks("after_compaction")
+            ) {
+              try {
+                await hookRunner.runAfterCompaction(
+                  {
+                    messageCount: -1,
+                    compactedCount: -1,
+                    tokenCount: compactResult.result?.tokensAfter,
+                    sessionFile: params.sessionFile,
+                  },
+                  hookCtx,
+                );
+              } catch (hookError) {
+                log.warn(
+                  `after_compaction hook failed during local Easy compaction: ${String(hookError)}`,
+                );
+              }
+            }
+            if (attempt.easyCompactionPaused) {
+              if (compactResult.ok && compactResult.compacted) {
+                // The persisted assistant/tool batch remains the active turn.
+                // Reload it and continue before the provider subcall we paused.
+                continue;
+              }
+              throw new Error(
+                `Easy compaction could not resume the paused tool loop: ${compactResult.reason ?? "no_real_history"}`,
+              );
+            }
           }
 
           const usage = toNormalizedUsage(usageAccumulator);

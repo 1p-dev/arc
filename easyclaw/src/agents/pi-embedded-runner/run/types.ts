@@ -5,6 +5,7 @@ import type { SessionSystemPromptReport } from "../../../config/sessions/types.j
 import type { ContextEngine } from "../../../context-engine/types.js";
 import type { PluginHookBeforeAgentStartResult } from "../../../plugins/types.js";
 import type { AbortReason } from "../../abort-reason.js";
+import type { EasyCompactionRequest } from "../../compaction-scheduler.js";
 import type { ResolvedProviderAuth } from "../../model-auth.js";
 import type { MessagingToolSend } from "../../pi-embedded-messaging.js";
 import type {
@@ -72,6 +73,10 @@ export type EmbeddedRunAttemptResult = {
   cloudCodeAssistFormatError: boolean;
   attemptUsage?: NormalizedUsage;
   compactionCount?: number;
+  /** Easy-owned proactive compaction queued at a safe post-call seam. */
+  easyCompactionRequest?: EasyCompactionRequest;
+  /** Provider dispatch paused at transformContext so Easy can compact between tool-loop subcalls. */
+  easyCompactionPaused?: boolean;
   /** Client tool call detected (OpenResponses hosted tools). */
   clientToolCall?: { name: string; params: Record<string, unknown> };
   /** True when sessions_yield tool was called during this attempt. */

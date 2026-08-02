@@ -460,6 +460,11 @@ export const FIELD_LABELS: Record<string, string> = {
   "agents.defaults.compaction.mode": "Compaction Mode",
   "agents.defaults.compaction.reserveTokens": "Compaction Reserve Tokens",
   "agents.defaults.compaction.keepRecentTokens": "Compaction Keep Recent Tokens",
+  "agents.defaults.compaction.triggerTokens": "Compaction Trigger Tokens",
+  "agents.defaults.compaction.checkpointOutputAllowanceTokens":
+    "Compaction Checkpoint Output Allowance",
+  "agents.defaults.compaction.reportOutputAllowanceTokens": "Compaction Report Output Allowance",
+  "agents.defaults.compaction.openaiServerCompaction": "OpenAI Server Compaction",
   "agents.defaults.compaction.reserveTokensFloor": "Compaction Reserve Token Floor",
   "agents.defaults.compaction.maxHistoryShare": "Compaction Max History Share",
   "agents.defaults.compaction.identifierPolicy": "Compaction Identifier Policy",

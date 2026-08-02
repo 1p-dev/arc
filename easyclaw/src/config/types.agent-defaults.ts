@@ -314,6 +314,14 @@ export type AgentCompactionConfig = {
   reserveTokens?: number;
   /** Pi keepRecentTokens budget used for cut-point selection. */
   keepRecentTokens?: number;
+  /** Easy-owned projected-input trigger override. Defaults to effective window minus reserve. */
+  triggerTokens?: number;
+  /** Output tokens reserved for the durable checkpoint artifact. */
+  checkpointOutputAllowanceTokens?: number;
+  /** Output tokens reserved for the searchable compaction report artifact. */
+  reportOutputAllowanceTokens?: number;
+  /** Explicitly opt in to OpenAI Responses server-side compaction. Default: false. */
+  openaiServerCompaction?: boolean;
   /** Minimum reserve tokens enforced for Pi compaction (0 disables the floor). */
   reserveTokensFloor?: number;
   /** Max share of context window for history during safeguard pruning (0.1–0.9, default 0.5). */

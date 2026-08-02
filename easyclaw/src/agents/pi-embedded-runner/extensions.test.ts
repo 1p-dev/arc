@@ -26,7 +26,11 @@ function buildSafeguardFactories(cfg: OpenClawConfig) {
 
 function expectSafeguardRuntime(
   cfg: OpenClawConfig,
-  expectedRuntime: { qualityGuardEnabled: boolean; qualityGuardMaxRetries?: number },
+  expectedRuntime: {
+    safeguardEnabled?: boolean;
+    qualityGuardEnabled: boolean;
+    qualityGuardMaxRetries?: number;
+  },
 ) {
   const { factories, sessionManager } = buildSafeguardFactories(cfg);
 
@@ -35,6 +39,16 @@ function expectSafeguardRuntime(
 }
 
 describe("buildEmbeddedExtensionFactories", () => {
+  it("keeps explicit default mode on Pi-native compaction", () => {
+    const cfg = {
+      agents: { defaults: { compaction: { mode: "default" } } },
+    } as OpenClawConfig;
+    const { factories, sessionManager } = buildSafeguardFactories(cfg);
+
+    expect(factories).not.toContain(compactionSafeguardExtension);
+    expect(getCompactionSafeguardRuntime(sessionManager)).toBeNull();
+  });
+
   it("does not opt safeguard mode into quality-guard retries", () => {
     const cfg = {
       agents: {
@@ -46,6 +60,7 @@ describe("buildEmbeddedExtensionFactories", () => {
       },
     } as OpenClawConfig;
     expectSafeguardRuntime(cfg, {
+      safeguardEnabled: true,
       qualityGuardEnabled: false,
     });
   });

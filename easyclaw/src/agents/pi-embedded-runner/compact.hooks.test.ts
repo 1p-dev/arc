@@ -673,6 +673,38 @@ describe("compactEmbeddedPiSessionDirect hooks", () => {
     expect(result.ok, JSON.stringify(result)).toBe(true);
   });
 
+  it("binds the exact operation id only while session.compact is active", async () => {
+    const clearOperationId = vi.fn();
+    const bindOperationId = vi.fn(() => clearOperationId);
+    compactTesting.setActiveCompactionOperationIdForTest(bindOperationId);
+    sessionCompactImpl.mockImplementation(async () => {
+      expect(bindOperationId).toHaveBeenCalledWith(expect.anything(), "run-1:diag-1");
+      expect(clearOperationId).not.toHaveBeenCalled();
+      return {
+        summary: "summary",
+        firstKeptEntryId: "entry-1",
+        tokensBefore: 120,
+        details: { ok: true },
+      };
+    });
+
+    try {
+      const result = await compactEmbeddedPiSessionDirect({
+        sessionId: "session-1",
+        runId: "run-1",
+        diagId: "diag-1",
+        sessionKey: "agent:main:session-1",
+        sessionFile: "/tmp/session.jsonl",
+        workspaceDir: "/tmp",
+      });
+
+      expect(result.ok, JSON.stringify(result)).toBe(true);
+      expect(clearOperationId).toHaveBeenCalledOnce();
+    } finally {
+      compactTesting.setActiveCompactionOperationIdForTest();
+    }
+  });
+
   it("aborts in-flight compaction when the caller abort signal fires", async () => {
     const { compactWithSafetyTimeout } = await vi.importActual<
       typeof import("./compaction-safety-timeout.js")

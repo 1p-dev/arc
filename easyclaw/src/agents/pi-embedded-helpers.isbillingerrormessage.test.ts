@@ -518,6 +518,11 @@ describe("extractObservedOverflowTokenCount", () => {
         "This model's maximum context length is 128000 tokens. However, your messages resulted in 145000 tokens.",
       ),
     ).toBe(145000);
+    expect(
+      extractObservedOverflowTokenCount(
+        "This model's maximum context length is 32000 tokens. However, your messages resulted in ~32616 tokens.",
+      ),
+    ).toBe(32616);
   });
 
   it("returns undefined when overflow counts are not present", () => {
@@ -582,7 +587,7 @@ describe("classifyFailoverReasonFromHttpStatus", () => {
     expect(
       classifyFailoverReasonFromHttpStatus(
         403,
-        'The model grok-4.5 is not available in your region.',
+        "The model grok-4.5 is not available in your region.",
       ),
     ).toBe("model_not_found");
     // A 403 without a model reference stays auth.

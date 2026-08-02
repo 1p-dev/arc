@@ -92,6 +92,10 @@ export const AgentDefaultsSchema = z
         mode: z.union([z.literal("default"), z.literal("safeguard")]).optional(),
         reserveTokens: z.number().int().nonnegative().optional(),
         keepRecentTokens: z.number().int().positive().optional(),
+        triggerTokens: z.number().int().nonnegative().optional(),
+        checkpointOutputAllowanceTokens: z.number().int().positive().optional(),
+        reportOutputAllowanceTokens: z.number().int().positive().optional(),
+        openaiServerCompaction: z.boolean().optional(),
         reserveTokensFloor: z.number().int().nonnegative().optional(),
         maxHistoryShare: z.number().min(0.1).max(0.9).optional(),
         customInstructions: z.string().optional(),
@@ -111,6 +115,7 @@ export const AgentDefaultsSchema = z
         postCompactionSections: z.array(z.string()).optional(),
         model: z.string().optional(),
         timeoutSeconds: z.number().int().positive().optional(),
+        truncateAfterCompaction: z.boolean().optional(),
       })
       .strict()
       .optional(),

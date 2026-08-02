@@ -19,7 +19,7 @@ import {
   resolveAuthProfileOrder,
 } from "./auth-profiles.js";
 import { evaluateStoredCredentialEligibility } from "./auth-profiles/credential-state.js";
-import { lookupCachedContextTokens } from "./context-cache.js";
+import { resolveContextTokensForModel } from "./context.js";
 import { DEFAULT_MODEL, DEFAULT_PROVIDER } from "./defaults.js";
 import {
   coerceToFailoverError,
@@ -148,6 +148,18 @@ export type ModelFallbackRunOptions = {
    * (merged with any user abort signal) for the bound to take effect.
    */
   signal?: AbortSignal;
+};
+
+export type BeforeUndersizedCandidateParams = {
+  provider: string;
+  model: string;
+  projectedInputTokens: number;
+  contextWindowTokens: number;
+};
+
+export type BeforeUndersizedCandidateResult = {
+  compacted: boolean;
+  projectedInputTokens?: number;
 };
 
 /**
@@ -782,12 +794,18 @@ export async function runWithModelFallback<T>(params: {
   fallbacksOverride?: string[];
   /**
    * Current thread's accumulated input-token usage. When provided (> 0),
-   * NON-PRIMARY fallback candidates whose KNOWN context window can't hold the
-   * thread (with MODEL_FIT_MARGIN headroom) are skipped before they're
-   * attempted -- the same guard the manual `/model` switch applies
+   * candidates whose KNOWN context window can't hold the thread (with
+   * MODEL_FIT_MARGIN headroom) are deferred before they're attempted -- the
+   * same guard the manual `/model` switch applies
    * (`assertSessionFitsCandidateModel`). Without it, behaviour is unchanged.
    */
   sessionInputTokens?: number;
+  /** Fresh occupancy getter. Read again for every candidate and after compaction. */
+  getProjectedInputTokens?: () => number | undefined;
+  /** Compact immediately before dispatching a deferred undersized candidate. */
+  beforeUndersizedCandidate?: (
+    candidate: BeforeUndersizedCandidateParams,
+  ) => Promise<BeforeUndersizedCandidateResult>;
   /** Include the attempted model change in the fallback candidate's run options. */
   includeFallbackTransition?: boolean;
   run: ModelFallbackRunFn<T>;
@@ -806,61 +824,69 @@ export async function runWithModelFallback<T>(params: {
   let lastError: unknown;
   let fallbackTransitionAttempt = 0;
   const cooldownProbeUsedProviders = new Set<string>();
+  const deferredUndersizedCandidates: Array<{
+    candidate: ModelCandidate;
+    originalIndex: number;
+  }> = [];
+  let sourceCandidateIndex = 0;
+  let deferredCandidateIndex = 0;
+  let projectedInputTokens =
+    typeof params.sessionInputTokens === "number" && Number.isFinite(params.sessionInputTokens)
+      ? Math.max(0, Math.floor(params.sessionInputTokens))
+      : 0;
+  let lastDispatchedCandidate: ModelCandidate | undefined;
+  let lastDispatchedAttempt: FallbackAttempt | undefined;
+
+  const readProjectedInputTokens = (): number => {
+    const fresh = params.getProjectedInputTokens?.();
+    if (typeof fresh === "number" && Number.isFinite(fresh) && fresh >= 0) {
+      projectedInputTokens = Math.floor(fresh);
+    }
+    return projectedInputTokens;
+  };
+
+  const resolveCandidateContextWindow = (candidate: ModelCandidate): number | undefined =>
+    resolveContextTokensForModel({
+      cfg: params.cfg,
+      provider: candidate.provider,
+      model: candidate.model,
+      allowAsyncLoad: false,
+    });
 
   const hasFallbackCandidates = candidates.length > 1;
 
-  for (let i = 0; i < candidates.length; i += 1) {
-    const candidate = candidates[i];
-    const isPrimary = i === 0;
+  while (
+    sourceCandidateIndex < candidates.length ||
+    deferredCandidateIndex < deferredUndersizedCandidates.length
+  ) {
+    const fromDeferredQueue = sourceCandidateIndex >= candidates.length;
+    const deferred = fromDeferredQueue
+      ? deferredUndersizedCandidates[deferredCandidateIndex++]
+      : undefined;
+    const originalIndex = deferred?.originalIndex ?? sourceCandidateIndex;
+    const candidate = deferred?.candidate ?? candidates[sourceCandidateIndex++];
+    if (!candidate) {
+      continue;
+    }
+    const i = originalIndex;
+    const isPrimary = originalIndex === 0;
     const requestedModel =
       params.provider === candidate.provider && params.model === candidate.model;
 
-    // Pre-flight context-window fit gate for fallback candidates -- mirrors the
-    // manual /model switch guard (assertSessionFitsCandidateModel). Don't
-    // descend to a fallback whose KNOWN window can't hold the current thread:
-    // it would overflow immediately and could leave the session in the broken
-    // state that the switch guard exists to prevent (and that the reactive
-    // isLikelyContextOverflowError rethrow below already refuses to cascade
-    // into). The primary candidate is never gated here -- it's the model
-    // already in use, and the inner runner's compaction handles its overflow.
-    // Unknown windows (cache miss) are allowed, same leniency as the guard.
-    if (
-      !isPrimary &&
-      typeof params.sessionInputTokens === "number" &&
-      params.sessionInputTokens > 0
-    ) {
-      const candidateContextWindow = lookupCachedContextTokens(candidate.model);
+    // Scan the configured route first and defer every known-small candidate,
+    // including the selected primary. Unknown and fitting windows keep their
+    // route order. Only after that fit-first pass is exhausted may a deferred
+    // model compact.
+    if (!fromDeferredQueue) {
+      const requiredTokens = readProjectedInputTokens();
+      const candidateContextWindow = resolveCandidateContextWindow(candidate);
       if (
         !candidateModelFitsThread({
-          requiredTokens: params.sessionInputTokens,
+          requiredTokens,
           candidateContextWindow,
         })
       ) {
-        const error = `Skipped: ${formatContextFit(
-          params.sessionInputTokens,
-          candidateContextWindow ?? 0,
-        )}`;
-        attempts.push({
-          provider: candidate.provider,
-          model: candidate.model,
-          error,
-          reason: "context_too_small",
-        });
-        logModelFallbackDecision({
-          decision: "skip_candidate",
-          runId: params.runId,
-          requestedProvider: params.provider,
-          requestedModel: params.model,
-          candidate,
-          attempt: i + 1,
-          total: candidates.length,
-          reason: "context_too_small",
-          error,
-          nextCandidate: candidates[i + 1],
-          isPrimary,
-          requestedModelMatched: requestedModel,
-          fallbackConfigured: hasFallbackCandidates,
-        });
+        deferredUndersizedCandidates.push({ candidate, originalIndex });
         continue;
       }
     }
@@ -976,6 +1002,73 @@ export async function runWithModelFallback<T>(params: {
       }
     }
 
+    if (fromDeferredQueue) {
+      let requiredTokens = readProjectedInputTokens();
+      const candidateContextWindow = resolveCandidateContextWindow(candidate);
+      let fits = candidateModelFitsThread({
+        requiredTokens,
+        candidateContextWindow,
+      });
+      let compactionError: unknown;
+      if (!fits && params.beforeUndersizedCandidate && candidateContextWindow) {
+        try {
+          const compaction = await params.beforeUndersizedCandidate({
+            provider: candidate.provider,
+            model: candidate.model,
+            projectedInputTokens: requiredTokens,
+            contextWindowTokens: candidateContextWindow,
+          });
+          if (
+            typeof compaction.projectedInputTokens === "number" &&
+            Number.isFinite(compaction.projectedInputTokens) &&
+            compaction.projectedInputTokens >= 0
+          ) {
+            projectedInputTokens = Math.floor(compaction.projectedInputTokens);
+          }
+          requiredTokens = readProjectedInputTokens();
+          fits =
+            compaction.compacted &&
+            candidateModelFitsThread({
+              requiredTokens,
+              candidateContextWindow,
+            });
+        } catch (error) {
+          compactionError = error;
+          lastError = error;
+        }
+      }
+      if (!fits) {
+        const fitText = formatContextFit(requiredTokens, candidateContextWindow ?? 0);
+        const error = compactionError
+          ? `Skipped: ${fitText}; compaction failed: ${
+              compactionError instanceof Error ? compactionError.message : String(compactionError)
+            }`
+          : `Skipped: ${fitText}`;
+        attempts.push({
+          provider: candidate.provider,
+          model: candidate.model,
+          error,
+          reason: "context_too_small",
+        });
+        logModelFallbackDecision({
+          decision: "skip_candidate",
+          runId: params.runId,
+          requestedProvider: params.provider,
+          requestedModel: params.model,
+          candidate,
+          attempt: i + 1,
+          total: candidates.length,
+          reason: "context_too_small",
+          error,
+          nextCandidate: deferredUndersizedCandidates[deferredCandidateIndex]?.candidate,
+          isPrimary,
+          requestedModelMatched: requestedModel,
+          fallbackConfigured: hasFallbackCandidates,
+        });
+        continue;
+      }
+    }
+
     // Per-candidate wall-clock bound for non-primary candidates (#43). The loop
     // owns the timer so it can distinguish its own timeout-abort (retryable,
     // continue to next candidate) from a user abort (opts.abortSignal inside the
@@ -1001,21 +1094,24 @@ export async function runWithModelFallback<T>(params: {
       }, candidateTimeoutMs);
       runOptions = { ...(runOptions ?? {}), signal: controller.signal };
     }
-    if (!isPrimary && params.includeFallbackTransition) {
+    if (params.includeFallbackTransition && (!isPrimary || lastDispatchedCandidate !== undefined)) {
       fallbackTransitionAttempt += 1;
-      const previousAttempt = attempts.at(-1);
       runOptions = {
         ...(runOptions ?? {}),
         fallbackTransition: {
-          fromProvider: previousAttempt?.provider ?? params.provider,
-          fromModel: previousAttempt?.model ?? params.model,
+          fromProvider: lastDispatchedCandidate?.provider ?? params.provider,
+          fromModel: lastDispatchedCandidate?.model ?? params.model,
           toProvider: candidate.provider,
           toModel: candidate.model,
-          reason: formatFallbackAttemptReason(previousAttempt),
+          reason:
+            lastDispatchedCandidate === undefined
+              ? "selected model context too small"
+              : formatFallbackAttemptReason(lastDispatchedAttempt),
           attempt: fallbackTransitionAttempt,
         },
       };
     }
+    lastDispatchedCandidate = candidate;
     const attemptRun = await runFallbackAttempt({
       run: params.run,
       ...candidate,
@@ -1030,12 +1126,14 @@ export async function runWithModelFallback<T>(params: {
       const timeoutMsg = `Fallback candidate ${candidate.provider}/${candidate.model} exceeded ${candidateTimeoutMs}ms; moving to next candidate`;
       const timeoutError = "error" in attemptRun ? attemptRun.error : new Error(timeoutMsg);
       lastError = timeoutError;
-      attempts.push({
+      const timeoutAttempt: FallbackAttempt = {
         provider: candidate.provider,
         model: candidate.model,
         error: timeoutMsg,
         reason: "timeout",
-      });
+      };
+      attempts.push(timeoutAttempt);
+      lastDispatchedAttempt = timeoutAttempt;
       logModelFallbackDecision({
         decision: "candidate_failed",
         runId: params.runId,
@@ -1100,12 +1198,14 @@ export async function runWithModelFallback<T>(params: {
       const errMessage = err instanceof Error ? err.message : String(err);
       if (isLikelyContextOverflowError(errMessage)) {
         lastError = err;
-        attempts.push({
+        const overflowAttempt: FallbackAttempt = {
           provider: candidate.provider,
           model: candidate.model,
           error: errMessage,
           reason: "unknown",
-        });
+        };
+        attempts.push(overflowAttempt);
+        lastDispatchedAttempt = overflowAttempt;
         break;
       }
       const normalized =
@@ -1134,14 +1234,16 @@ export async function runWithModelFallback<T>(params: {
           );
         }
       }
-      attempts.push({
+      const failedAttempt: FallbackAttempt = {
         provider: candidate.provider,
         model: candidate.model,
         error: described.message,
         reason: described.reason ?? "unknown",
         status: described.status,
         code: described.code,
-      });
+      };
+      attempts.push(failedAttempt);
+      lastDispatchedAttempt = failedAttempt;
       logModelFallbackDecision({
         decision: "candidate_failed",
         runId: params.runId,

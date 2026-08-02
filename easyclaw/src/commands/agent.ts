@@ -32,6 +32,7 @@ function ttTag(key: string | undefined): string {
   return s.length > 28 ? `…${s.slice(-28)}` : s;
 }
 
+import { createAcpVisibleTextAccumulator } from "../agents/acp-visible-text.js";
 import {
   listAgentIds,
   resolveAgentDir,
@@ -58,6 +59,10 @@ import {
 } from "../agents/lanes.js";
 import { loadModelCatalog } from "../agents/model-catalog.js";
 import {
+  createModelFallbackCompactionController,
+  estimateModelFallbackPendingInputTokens,
+} from "../agents/model-fallback-compaction.js";
+import {
   combineModelFallbackAbortSignals,
   maybeForceDevRateLimit,
   runWithModelFallback,
@@ -76,6 +81,7 @@ import {
   resolveThinkingDefault,
 } from "../agents/model-selection.js";
 import { didAgentRunAnswerSuccessfully } from "../agents/pi-embedded-helpers.js";
+import { compactEmbeddedPiSession } from "../agents/pi-embedded-runner/compact.js";
 import { prepareSessionManagerForRun } from "../agents/pi-embedded-runner/session-manager-init.js";
 import { turnTimingEnabled } from "../agents/pi-embedded-runner/turn-timing.js";
 import { runEmbeddedPiAgent } from "../agents/pi-embedded.js";
@@ -106,7 +112,6 @@ import {
   type ThinkLevel,
   type VerboseLevel,
 } from "../auto-reply/thinking.js";
-import { createAcpVisibleTextAccumulator } from "../agents/acp-visible-text.js";
 import { formatCliCommand } from "../cli/command-format.js";
 import { resolveCommandSecretRefsViaGateway } from "../cli/command-secret-gateway.js";
 import { getAgentRuntimeCommandSecretTargetIds } from "../cli/command-secret-targets.js";
@@ -118,6 +123,7 @@ import {
 } from "../config/config.js";
 import {
   mutateSessionStoreEntry,
+  resolveFreshSessionTotalTokens,
   resolveAgentIdFromSessionKey,
   type SessionEntry,
 } from "../config/sessions.js";
@@ -265,7 +271,6 @@ function prependInternalEventContext(
   return [renderedEvents, body].filter(Boolean).join("\n\n");
 }
 
-
 const EXTERNAL_TRANSCRIPT_USAGE = {
   input: 0,
   output: 0,
@@ -401,6 +406,7 @@ function runAgentAttempt(params: {
    */
   resumeFailedTurn: boolean;
   onTurnPersisted?: () => void;
+  onProjectedInputTokens?: (projectedInputTokens: number) => void;
   /** Requested model replaced before provider dispatch (routing/catalogue validation). */
   preDispatchFallbackTransition?: ModelFallbackTransition;
   fallbackTransition?: ModelFallbackTransition;
@@ -632,6 +638,7 @@ function runAgentAttempt(params: {
     isFallbackRetry: params.isFallbackRetry,
     resumeFailedTurn: params.resumeFailedTurn,
     onTurnPersisted: params.onTurnPersisted,
+    onProjectedInputTokens: params.onProjectedInputTokens,
     fallbackTransition: params.fallbackTransition,
     preDispatchFallbackTransition: params.preDispatchFallbackTransition,
     authProfileId,
@@ -1689,6 +1696,48 @@ async function agentCommandInternalAdmitted(
       // A fallback continues only after Pi confirms the actionable input is in
       // SessionManager. Error classes cannot reveal whether prompt submission
       // happened (OAuth refresh can fail before it with the same auth reason).
+      const fallbackCompaction = createModelFallbackCompactionController({
+        initialProjectedInputTokens:
+          resolveFreshSessionTotalTokens(sessionEntryForRun ?? sessionEntry) ??
+          sessionEntryForRun?.inputTokens ??
+          sessionEntry?.inputTokens,
+        pendingInputTokens: estimateModelFallbackPendingInputTokens(
+          requestSystemContext,
+          ...(opts.inputSystemEntries?.map((entry) => entry.text) ??
+            (opts.inputSystemEntry ? [opts.inputSystemEntry.text] : [body])),
+        ),
+        compact: async (candidate) =>
+          await compactEmbeddedPiSession({
+            sessionId,
+            runId,
+            sessionKey,
+            messageChannel,
+            agentAccountId: runContext.accountId,
+            currentChannelId: runContext.currentChannelId,
+            currentThreadTs: runContext.currentThreadTs,
+            groupId: runContext.groupId,
+            groupChannel: runContext.groupChannel,
+            groupSpace: runContext.groupSpace,
+            spawnedBy,
+            senderIsOwner: opts.senderIsOwner,
+            sessionFile,
+            currentTokenCount: candidate.projectedInputTokens,
+            workspaceDir,
+            agentDir,
+            config: cfg,
+            skillsSnapshot,
+            provider: candidate.provider,
+            model: candidate.model,
+            thinkLevel: resolvedThinkLevel,
+            tokenBudget: candidate.contextWindowTokens,
+            force: true,
+            trigger: "local_easy",
+            lane: opts.lane,
+            extraSystemPrompt: opts.extraSystemPrompt,
+            abortSignal: opts.abortSignal,
+            allowGatewaySubagentBinding: opts.allowGatewaySubagentBinding,
+          }),
+      });
       const fallbackResult = await runWithModelFallback({
         cfg,
         provider,
@@ -1701,7 +1750,9 @@ async function agentCommandInternalAdmitted(
         // guard as the manual /model switch). inputTokens is the thread's
         // accumulated usage; undefined on a fresh session leaves behaviour
         // unchanged.
-        sessionInputTokens: sessionEntry?.inputTokens,
+        sessionInputTokens: fallbackCompaction.getProjectedInputTokens(),
+        getProjectedInputTokens: fallbackCompaction.getProjectedInputTokens,
+        beforeUndersizedCandidate: fallbackCompaction.beforeUndersizedCandidate,
         run: (providerOverride, modelOverride, runOptions) => {
           // Dev-only: force a rate-limit failover for listed models so the
           // fallback chain can be tested without a live rate limit.
@@ -1730,6 +1781,7 @@ async function agentCommandInternalAdmitted(
             onTurnPersisted: () => {
               turnPersisted = true;
             },
+            onProjectedInputTokens: fallbackCompaction.observeProjectedInputTokens,
             preDispatchFallbackTransition: isFirstDispatchedCandidate
               ? preDispatchFallbackTransition
               : undefined,

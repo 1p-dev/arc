@@ -71,8 +71,11 @@ export function resolveCompactionBoundaries(
     configuredContextWindowTokens ?? modelContextWindowTokens ?? effectiveContextWindowTokens;
   const reserveTokens = normalizeNonNegativeInteger(params.compactionReserveTokens) ?? 0; // secret-scan-ok
   const configuredTriggerTokens = normalizeNonNegativeInteger(params.compactionTriggerTokens); // secret-scan-ok
+  const latestSafeTriggerTokens = Math.max(0, effectiveContextWindowTokens - reserveTokens); // secret-scan-ok
   const compactionTriggerTokens =
-    configuredTriggerTokens ?? Math.max(0, effectiveContextWindowTokens - reserveTokens);
+    configuredTriggerTokens === undefined
+      ? latestSafeTriggerTokens
+      : Math.min(configuredTriggerTokens, latestSafeTriggerTokens);
   const automaticCompactionEnabled = params.automaticCompactionEnabled !== false;
   const ratioBoundaryTokens = Math.floor(contextWindowTokens * WARNING_WINDOW_RATIO); // secret-scan-ok
   const triggerLeadBoundaryTokens = compactionTriggerTokens - MINIMUM_WARNING_GAP_TOKENS; // secret-scan-ok
@@ -89,9 +92,11 @@ export function resolveCompactionBoundaries(
       : modelContextWindowTokens
         ? "context_window:model"
         : "context_window:effective_fallback",
-    configuredTriggerTokens !== undefined
-      ? "compaction_trigger:configured"
-      : "compaction_trigger:effective_window_minus_reserve",
+    configuredTriggerTokens === undefined
+      ? "compaction_trigger:effective_window_minus_reserve"
+      : configuredTriggerTokens > latestSafeTriggerTokens
+        ? "compaction_trigger:configured_clamped_to_effective_window_minus_reserve"
+        : "compaction_trigger:configured",
     automaticCompactionEnabled
       ? "warning:ratio_and_trigger_gap"
       : "warning:ratio_only_auto_compaction_disabled",

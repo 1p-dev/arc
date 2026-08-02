@@ -78,6 +78,26 @@ describe("resolveCompactionBoundaries", () => {
     });
   });
 
+  it("clamps a configured trigger to the latest safe model-relative threshold", () => {
+    expect(
+      resolveCompactionBoundaries({
+        cfg: undefined,
+        provider: "test",
+        model: "custom-too-late",
+        modelContextWindow: 128_000,
+        effectiveContextWindowTokens: 128_000,
+        compactionReserveTokens: 20_000,
+        compactionTriggerTokens: 200_000,
+      }),
+    ).toMatchObject({
+      compactionTriggerTokens: 108_000,
+      warningBoundaryTokens: 98_000,
+      reasons: expect.arrayContaining([
+        "compaction_trigger:configured_clamped_to_effective_window_minus_reserve",
+      ]),
+    });
+  });
+
   it("returns the typed OpenAI server suppression without changing the policy values", () => {
     expect(
       resolveCompactionBoundaries({

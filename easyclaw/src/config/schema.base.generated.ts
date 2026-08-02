@@ -2465,6 +2465,24 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
                     exclusiveMinimum: 0,
                     maximum: 9007199254740991,
                   },
+                  triggerTokens: {
+                    type: "integer",
+                    minimum: 0,
+                    maximum: 9007199254740991,
+                  },
+                  checkpointOutputAllowanceTokens: {
+                    type: "integer",
+                    exclusiveMinimum: 0,
+                    maximum: 9007199254740991,
+                  },
+                  reportOutputAllowanceTokens: {
+                    type: "integer",
+                    exclusiveMinimum: 0,
+                    maximum: 9007199254740991,
+                  },
+                  openaiServerCompaction: {
+                    type: "boolean",
+                  },
                   reserveTokensFloor: {
                     type: "integer",
                     minimum: 0,
@@ -2533,6 +2551,9 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
                     type: "integer",
                     exclusiveMinimum: 0,
                     maximum: 9007199254740991,
+                  },
+                  truncateAfterCompaction: {
+                    type: "boolean",
                   },
                 },
                 additionalProperties: false,
@@ -15138,6 +15159,26 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
       label: "Compaction Keep Recent Tokens",
       help: "Minimum token budget preserved from the most recent conversation window during compaction. Use higher values to protect immediate context continuity and lower values to keep more long-tail history.",
       tags: ["security", "auth"],
+    },
+    "agents.defaults.compaction.triggerTokens": {
+      label: "Compaction Trigger Tokens",
+      help: "Optional projected-input token threshold for Easy-owned compaction. Leave unset to derive the threshold from the effective model window and reserve; explicit values are clamped when the selected model cannot support them.",
+      tags: ["security", "auth"],
+    },
+    "agents.defaults.compaction.checkpointOutputAllowanceTokens": {
+      label: "Compaction Checkpoint Output Allowance",
+      help: "Output token allowance reserved for the durable compaction checkpoint (default: 4000). It is clamped with the report allowance to fit the selected compaction model.",
+      tags: ["security", "auth", "access"],
+    },
+    "agents.defaults.compaction.reportOutputAllowanceTokens": {
+      label: "Compaction Report Output Allowance",
+      help: "Output token allowance reserved for the searchable compaction report (default: 1000). It is budgeted separately even when the current compactor emits a single artifact.",
+      tags: ["security", "auth", "access"],
+    },
+    "agents.defaults.compaction.openaiServerCompaction": {
+      label: "OpenAI Server Compaction",
+      help: "Explicitly enables OpenAI Responses server-side compaction for managed sessions (default: false). Leave disabled to use Easy-owned warning, scheduling and persistence semantics.",
+      tags: ["advanced"],
     },
     "agents.defaults.compaction.reserveTokensFloor": {
       label: "Compaction Reserve Token Floor",

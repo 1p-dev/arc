@@ -1,9 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   applyPiCompactionSettingsFromConfig,
+  applyPiAutoCompactionGuard,
   applyPiRetryDefaults,
   DEFAULT_EMBEDDED_PI_MAX_RETRIES,
   DEFAULT_PI_COMPACTION_RESERVE_TOKENS_FLOOR,
+  isEasyManagedCompactionMode,
   resolveCompactionReserveTokensFloor,
 } from "./pi-settings.js";
 
@@ -121,6 +123,50 @@ describe("applyPiCompactionSettingsFromConfig", () => {
 
     expect(result.compaction.keepRecentTokens).toBe(20_000);
     expect(settingsManager.applyOverrides).not.toHaveBeenCalled();
+  });
+});
+
+describe("applyPiAutoCompactionGuard", () => {
+  it("disables Pi's automatic threshold for a managed Easy session", () => {
+    const setCompactionEnabled = vi.fn();
+
+    expect(
+      applyPiAutoCompactionGuard({
+        settingsManager: {
+          getCompactionReserveTokens: () => 20_000,
+          getCompactionKeepRecentTokens: () => 20_000,
+          applyOverrides: vi.fn(),
+          setCompactionEnabled,
+        },
+        managedSession: true,
+      }),
+    ).toEqual({ supported: true, disabled: true });
+    expect(setCompactionEnabled).toHaveBeenCalledWith(false);
+  });
+
+  it("leaves Pi settings alone for an unmanaged session", () => {
+    const setCompactionEnabled = vi.fn();
+
+    expect(
+      applyPiAutoCompactionGuard({
+        settingsManager: {
+          getCompactionReserveTokens: () => 20_000,
+          getCompactionKeepRecentTokens: () => 20_000,
+          applyOverrides: vi.fn(),
+          setCompactionEnabled,
+        },
+        managedSession: false,
+      }),
+    ).toEqual({ supported: true, disabled: false });
+    expect(setCompactionEnabled).not.toHaveBeenCalled();
+  });
+});
+
+describe("isEasyManagedCompactionMode", () => {
+  it("owns safeguard mode and leaves explicit default mode Pi-native", () => {
+    expect(isEasyManagedCompactionMode("safeguard")).toBe(true);
+    expect(isEasyManagedCompactionMode("default")).toBe(false);
+    expect(isEasyManagedCompactionMode(undefined)).toBe(false);
   });
 });
 

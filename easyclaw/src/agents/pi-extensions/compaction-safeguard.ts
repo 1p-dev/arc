@@ -10,6 +10,7 @@ import {
   hasMeaningfulConversationContent,
   isRealConversationMessage,
 } from "../compaction-real-conversation.js";
+import { applyForcedCompactionTurnCut } from "../compaction-turn-cut.js";
 import {
   BASE_CHUNK_RATIO,
   type CompactionSummarizationInstructions,
@@ -776,7 +777,24 @@ async function readWorkspaceContextForSummary(): Promise<string> {
 
 export default function compactionSafeguardExtension(api: ExtensionAPI): void {
   api.on("session_before_compact", async (event, ctx) => {
-    const { preparation, customInstructions: eventInstructions, signal } = event;
+    const { customInstructions: eventInstructions, signal } = event;
+    const runtime = getCompactionSafeguardRuntime(ctx.sessionManager);
+    let preparation = event.preparation;
+    if (runtime?.forcedFirstKeptEntryId) {
+      const adjusted = applyForcedCompactionTurnCut({
+        preparation,
+        branchEntries: event.branchEntries,
+        firstKeptEntryId: runtime.forcedFirstKeptEntryId,
+      });
+      if (!adjusted.ok) {
+        log.warn(
+          `[compaction-safeguard] refusing non-atomic forced cut ` +
+            `operationId=${runtime.activeOperationId ?? "unknown"} reason=${adjusted.reason}`,
+        );
+        return { cancel: true };
+      }
+      preparation = adjusted.preparation;
+    }
     const hasRealSummarizable = preparation.messagesToSummarize.some((message, index, messages) =>
       isRealConversationMessage(message, messages, index),
     );
@@ -818,7 +836,6 @@ export default function compactionSafeguardExtension(api: ExtensionAPI): void {
 
     // Model resolution: ctx.model is undefined in compact.ts workflow (extensionRunner.initialize() is never called).
     // Fall back to runtime.model which is explicitly passed when building extension paths.
-    const runtime = getCompactionSafeguardRuntime(ctx.sessionManager);
     const customInstructions = resolveCompactionInstructions(
       eventInstructions,
       runtime?.customInstructions,
@@ -857,6 +874,61 @@ export default function compactionSafeguardExtension(api: ExtensionAPI): void {
       const contextWindowTokens = runtime?.contextWindowTokens ?? modelContextWindow;
       const turnPrefixMessages = preparation.turnPrefixMessages ?? [];
       let messagesToSummarize = preparation.messagesToSummarize;
+      const compactorOutputAllowances = {
+        checkpointOutputAllowanceTokens: runtime?.checkpointOutputAllowanceTokens,
+        reportOutputAllowanceTokens: runtime?.reportOutputAllowanceTokens,
+      };
+      const reserveTokens = Math.max(1, Math.floor(preparation.settings.reserveTokens));
+      const allMessages = [...messagesToSummarize, ...turnPrefixMessages];
+      const adaptiveRatio = computeAdaptiveChunkRatio(allMessages, contextWindowTokens);
+      const maxChunkTokens = Math.max(
+        1,
+        Math.floor(contextWindowTokens * adaptiveRatio) - SUMMARIZATION_OVERHEAD_TOKENS,
+      );
+
+      if (runtime?.safeguardEnabled === false) {
+        let summary = messagesToSummarize.length
+          ? await compactionSafeguardDeps.summarizeInStages({
+              messages: messagesToSummarize,
+              model,
+              apiKey,
+              signal,
+              ...compactorOutputAllowances,
+              reserveTokens,
+              maxChunkTokens,
+              contextWindow: contextWindowTokens,
+              customInstructions,
+              previousSummary: preparation.previousSummary,
+            })
+          : (preparation.previousSummary ?? "");
+        if (preparation.isSplitTurn && turnPrefixMessages.length > 0) {
+          const prefixSummary = await compactionSafeguardDeps.summarizeInStages({
+            messages: turnPrefixMessages,
+            model,
+            apiKey,
+            signal,
+            ...compactorOutputAllowances,
+            reserveTokens,
+            maxChunkTokens,
+            contextWindow: contextWindowTokens,
+            customInstructions: composeSplitTurnInstructions(
+              TURN_PREFIX_INSTRUCTIONS,
+              customInstructions,
+            ),
+          });
+          const splitTurnSection = `**Turn Context (split turn):**\n\n${prefixSummary}`;
+          summary = summary.trim() ? `${summary}\n\n---\n\n${splitTurnSection}` : splitTurnSection;
+        }
+        return {
+          compaction: {
+            summary,
+            firstKeptEntryId: preparation.firstKeptEntryId,
+            tokensBefore: preparation.tokensBefore,
+            details: { readFiles, modifiedFiles },
+          },
+        };
+      }
+
       const recentTurnsPreserve = resolveRecentTurnsPreserve(runtime?.recentTurnsPreserve);
       const qualityGuardEnabled = runtime?.qualityGuardEnabled ?? false;
       const qualityGuardMaxRetries = resolveQualityGuardMaxRetries(runtime?.qualityGuardMaxRetries);
@@ -915,6 +987,7 @@ export default function compactionSafeguardExtension(api: ExtensionAPI): void {
                   model,
                   apiKey,
                   signal,
+                  ...compactorOutputAllowances,
                   reserveTokens: Math.max(1, Math.floor(preparation.settings.reserveTokens)),
                   maxChunkTokens: droppedMaxChunkTokens,
                   contextWindow: contextWindowTokens,
@@ -952,16 +1025,8 @@ export default function compactionSafeguardExtension(api: ExtensionAPI): void {
       const identifiers = extractOpaqueIdentifiers(identifierSeedText);
 
       // Use adaptive chunk ratio based on message sizes, reserving headroom for
-      // the summarization prompt, system prompt, previous summary, and reasoning budget
-      // that generateSummary adds on top of the serialized conversation chunk.
-      const allMessages = [...messagesToSummarize, ...turnPrefixMessages];
-      const adaptiveRatio = computeAdaptiveChunkRatio(allMessages, contextWindowTokens);
-      const maxChunkTokens = Math.max(
-        1,
-        Math.floor(contextWindowTokens * adaptiveRatio) - SUMMARIZATION_OVERHEAD_TOKENS,
-      );
-      const reserveTokens = Math.max(1, Math.floor(preparation.settings.reserveTokens));
-
+      // the one-shot system prompt, previous summary, output allowances, and
+      // fixed carrier headroom added around the serialized conversation chunk.
       // Feed dropped-messages summary as previousSummary so the main summarization
       // incorporates context from pruned messages instead of losing it entirely.
       const effectivePreviousSummary = droppedSummary ?? preparation.previousSummary;
@@ -986,6 +1051,7 @@ export default function compactionSafeguardExtension(api: ExtensionAPI): void {
                   model,
                   apiKey,
                   signal,
+                  ...compactorOutputAllowances,
                   reserveTokens,
                   maxChunkTokens,
                   contextWindow: contextWindowTokens,
@@ -1002,6 +1068,7 @@ export default function compactionSafeguardExtension(api: ExtensionAPI): void {
               model,
               apiKey,
               signal,
+              ...compactorOutputAllowances,
               reserveTokens,
               maxChunkTokens,
               contextWindow: contextWindowTokens,

@@ -1688,6 +1688,14 @@ export type PluginHookLlmOutputEvent = {
    * carried no usage.
    */
   lastCallPromptTokens?: number;
+  /** Real uncapped provider-surface context window for the active model. */
+  contextWindowTokens?: number;
+  /** Easy-owned warning threshold for the active provider/model. */
+  warningBoundaryTokens?: number;
+  /** Easy-owned proactive compaction threshold for the active provider/model. */
+  compactionTriggerTokens?: number;
+  /** Present when the server owns compaction and suppresses the local warning/trigger. */
+  suppression?: "openai_server";
   /**
    * Full usage of the FINAL sub-call only. The per-turn session-index columns
    * (`lastTurnInputTokens`/`lastTurnCacheReadTokens`/`lastTurnCacheWriteTokens`)

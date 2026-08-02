@@ -6,6 +6,10 @@ import { runCliAgent } from "../../agents/cli-runner.js";
 import { getCliSessionId } from "../../agents/cli-session.js";
 import { buildAgentTurnPromptWithTimeContext } from "../../agents/current-time.js";
 import {
+  createModelFallbackCompactionController,
+  estimateModelFallbackPendingInputTokens,
+} from "../../agents/model-fallback-compaction.js";
+import {
   formatTerminalModelFailureForUser,
   isModelFallbackFailureError,
   serializeTerminalModelFailure,
@@ -25,9 +29,11 @@ import {
   isTransientHttpError,
   sanitizeUserFacingText,
 } from "../../agents/pi-embedded-helpers.js";
+import { compactEmbeddedPiSession } from "../../agents/pi-embedded-runner/compact.js";
 import { runEmbeddedPiAgent } from "../../agents/pi-embedded.js";
 import {
   deleteSessionStoreEntries,
+  resolveFreshSessionTotalTokens,
   resolveGroupSessionKey,
   resolveSessionTranscriptPath,
   type SessionEntry,
@@ -172,6 +178,42 @@ async function runAgentTurnWithFallbackUnchecked(
   // one fallback cycle. Once the input is durable, no later retry may submit it
   // again, even when the whole primary-to-fallback chain restarts.
   let turnPersisted = false;
+  const fallbackCompaction = createModelFallbackCompactionController({
+    initialProjectedInputTokens:
+      resolveFreshSessionTotalTokens(params.getActiveSessionEntry()) ??
+      params.getActiveSessionEntry()?.inputTokens,
+    pendingInputTokens: estimateModelFallbackPendingInputTokens(
+      params.commandBody,
+      params.followupRun.inboundSystemContext,
+    ),
+    compact: async (candidate) => {
+      const { embeddedContext, senderContext, runBaseParams } = buildEmbeddedRunExecutionParams({
+        run: params.followupRun.run,
+        sessionCtx: params.sessionCtx,
+        hasRepliedRef: params.opts?.hasRepliedRef,
+        provider: candidate.provider,
+        model: candidate.model,
+        runId,
+      });
+      return await compactEmbeddedPiSession({
+        ...embeddedContext,
+        ...senderContext,
+        ...runBaseParams,
+        groupId: resolveGroupSessionKey(params.sessionCtx)?.id,
+        groupChannel:
+          params.sessionCtx.GroupChannel?.trim() ?? params.sessionCtx.GroupSubject?.trim(),
+        groupSpace: params.sessionCtx.GroupSpace?.trim() ?? undefined,
+        sessionFile: params.followupRun.run.sessionFile,
+        currentTokenCount: candidate.projectedInputTokens,
+        workspaceDir: params.followupRun.run.workspaceDir,
+        tokenBudget: candidate.contextWindowTokens,
+        force: true,
+        trigger: "local_easy",
+        abortSignal: params.opts?.abortSignal,
+        extraSystemPrompt: params.followupRun.run.extraSystemPrompt,
+      });
+    },
+  });
   let lifecycleEnded = false;
   let terminalError = deferAgentTerminalError(runId);
   const releaseTerminalFailure = (error: unknown): void => {
@@ -284,6 +326,9 @@ async function runAgentTurnWithFallbackUnchecked(
         ...resolveModelFallbackOptions(params.followupRun.run),
         runId,
         includeFallbackTransition: true,
+        sessionInputTokens: fallbackCompaction.getProjectedInputTokens(),
+        getProjectedInputTokens: fallbackCompaction.getProjectedInputTokens,
+        beforeUndersizedCandidate: fallbackCompaction.beforeUndersizedCandidate,
         run: (provider, model, runOptions) => {
           const resumesPersistedWholeCycle =
             didRetryTransientHttpError && fallbackAttemptIndex === 0 && turnPersisted;
@@ -421,6 +466,7 @@ async function runAgentTurnWithFallbackUnchecked(
                 onTurnPersisted: () => {
                   turnPersisted = true;
                 },
+                onProjectedInputTokens: fallbackCompaction.observeProjectedInputTokens,
                 fallbackTransition: runOptions?.fallbackTransition,
                 allowGatewaySubagentBinding: true,
                 trigger: params.isSentry ? "heartbeat" : "user",

@@ -72,6 +72,8 @@ export type RunEmbeddedPiAgentParams = {
    * boundary to decide whether to continue or submit the original input.
    */
   onTurnPersisted?: () => void;
+  /** Fresh projected prompt occupancy, updated at both compaction monitor seams. */
+  onProjectedInputTokens?: (projectedInputTokens: number) => void;
   /** Requested model replaced before dispatch; recorded without marking this attempt as a retry. */
   preDispatchFallbackTransition?: ModelFallbackTransition;
   /** Typed model transition appended before a fallback candidate starts. */

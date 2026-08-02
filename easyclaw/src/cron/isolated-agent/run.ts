@@ -16,11 +16,16 @@ import { resolveFastModeState } from "../../agents/fast-mode.js";
 import { resolveNestedAgentLane } from "../../agents/lanes.js";
 import { loadModelCatalog } from "../../agents/model-catalog.js";
 import {
+  createModelFallbackCompactionController,
+  estimateModelFallbackPendingInputTokens,
+} from "../../agents/model-fallback-compaction.js";
+import {
   combineModelFallbackAbortSignals,
   runWithModelFallback,
 } from "../../agents/model-fallback.js";
 import { isCliProvider, resolveThinkingDefault } from "../../agents/model-selection.js";
 import { didAgentRunAnswerSuccessfully } from "../../agents/pi-embedded-helpers.js";
+import { compactEmbeddedPiSession } from "../../agents/pi-embedded-runner/compact.js";
 import { runEmbeddedPiAgent } from "../../agents/pi-embedded.js";
 import {
   countActiveDescendantRunsSince,
@@ -37,6 +42,7 @@ import {
 import type { CliDeps } from "../../cli/outbound-send-deps.js";
 import type { OpenClawConfig } from "../../config/config.js";
 import {
+  resolveFreshSessionTotalTokens,
   resolveSessionTranscriptPath,
   setSessionRuntimeModel,
   upsertSessionStoreEntry,
@@ -506,8 +512,40 @@ export async function runCronIsolatedAgentTurn(params: {
     let bootstrapPromptWarningSignaturesSeen = resolveBootstrapWarningSignaturesSeen(
       cronSession.sessionEntry.systemPromptReport,
     );
+    const fallbackCompaction = createModelFallbackCompactionController({
+      initialProjectedInputTokens:
+        resolveFreshSessionTotalTokens(cronSession.sessionEntry) ??
+        cronSession.sessionEntry.inputTokens,
+      compact: async (candidate) =>
+        await compactEmbeddedPiSession({
+          sessionId: cronSession.sessionEntry.sessionId,
+          runId,
+          sessionKey: agentSessionKey,
+          messageChannel,
+          agentAccountId: resolvedDelivery.accountId,
+          senderIsOwner: true,
+          sessionFile,
+          currentTokenCount: candidate.projectedInputTokens,
+          workspaceDir,
+          agentDir,
+          config: cfgWithAgentDefaults,
+          skillsSnapshot,
+          provider: candidate.provider,
+          model: candidate.model,
+          thinkLevel,
+          tokenBudget: candidate.contextWindowTokens,
+          force: true,
+          trigger: "local_easy",
+          lane: resolveNestedAgentLane(params.lane),
+          abortSignal,
+          allowGatewaySubagentBinding: true,
+        }),
+    });
 
     const runPrompt = async (promptText: string) => {
+      fallbackCompaction.includePendingInputTokens(
+        estimateModelFallbackPendingInputTokens(promptText),
+      );
       let fallbackAttemptIndex = 0;
       let turnPersisted = false;
       const fallbackResult = await runWithModelFallback({
@@ -518,9 +556,9 @@ export async function runCronIsolatedAgentTurn(params: {
         agentDir,
         fallbacksOverride:
           payloadFallbacks ?? resolveAgentModelFallbacksOverride(params.cfg, agentId),
-        // Skip fallback candidates too small for this thread (same guard as the
-        // manual /model switch); unset usage leaves behaviour unchanged.
-        sessionInputTokens: cronSession.sessionEntry.inputTokens,
+        sessionInputTokens: fallbackCompaction.getProjectedInputTokens(),
+        getProjectedInputTokens: fallbackCompaction.getProjectedInputTokens,
+        beforeUndersizedCandidate: fallbackCompaction.beforeUndersizedCandidate,
         includeFallbackTransition: true,
         run: async (providerOverride, modelOverride, runOptions) => {
           const isFallbackRetry =
@@ -600,6 +638,7 @@ export async function runCronIsolatedAgentTurn(params: {
             onTurnPersisted: () => {
               turnPersisted = true;
             },
+            onProjectedInputTokens: fallbackCompaction.observeProjectedInputTokens,
             fallbackTransition: runOptions?.fallbackTransition,
             authProfileId,
             authProfileIdSource,

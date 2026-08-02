@@ -2,11 +2,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetLogger, setLoggerOverride } from "../logging/logger.js";
 import { MODEL_CONTEXT_TOKEN_CACHE } from "./context-cache.js";
 import { FailoverError } from "./failover-error.js";
-import { runWithModelFallback } from "./model-fallback.js";
+import { runWithModelFallback, type ModelFallbackRunOptions } from "./model-fallback.js";
 import { makeModelFallbackCfg } from "./test-helpers/model-fallback-config-fixture.js";
 
 // Fixture chain: primary openai/gpt-4.1-mini -> fallback anthropic/claude-haiku-3-5.
 const FALLBACK_MODEL = "claude-haiku-3-5";
+const SMALL_MODEL = "small-context";
+const FIT_MODEL = "large-context";
 
 function rateLimit(provider: string, model: string): FailoverError {
   return new FailoverError(`rate limited ${provider}/${model}`, {
@@ -25,6 +27,12 @@ describe("runWithModelFallback context-window fit gate", () => {
 
   afterEach(() => {
     MODEL_CONTEXT_TOKEN_CACHE.delete(FALLBACK_MODEL);
+    MODEL_CONTEXT_TOKEN_CACHE.delete("openai/gpt-4.1-mini");
+    MODEL_CONTEXT_TOKEN_CACHE.delete(`anthropic/${SMALL_MODEL}`);
+    MODEL_CONTEXT_TOKEN_CACHE.delete(`google/${FIT_MODEL}`);
+    MODEL_CONTEXT_TOKEN_CACHE.delete(`provider-a/shared-model`);
+    MODEL_CONTEXT_TOKEN_CACHE.delete(`provider-b/shared-model`);
+    delete process.env.OPENCLAW_FALLBACK_CANDIDATE_TIMEOUT_MS;
     setLoggerOverride(null);
     resetLogger();
   });
@@ -123,5 +131,279 @@ describe("runWithModelFallback context-window fit gate", () => {
 
     expect(result.result).toBe("ok");
     expect(run).toHaveBeenCalledTimes(2);
+  });
+
+  it("tries a later fitting candidate before an earlier smaller-window candidate", async () => {
+    MODEL_CONTEXT_TOKEN_CACHE.set(`anthropic/${SMALL_MODEL}`, 8_000);
+    MODEL_CONTEXT_TOKEN_CACHE.set(`google/${FIT_MODEL}`, 1_000_000);
+    const cfg = makeModelFallbackCfg({
+      agents: {
+        defaults: {
+          model: {
+            primary: "openai/gpt-4.1-mini",
+            fallbacks: [`anthropic/${SMALL_MODEL}`, `google/${FIT_MODEL}`],
+          },
+        },
+      },
+    } as never);
+    const run = vi.fn(async (provider: string, model: string) => {
+      if (provider === "openai") {
+        throw rateLimit(provider, model);
+      }
+      return `${provider}/${model}`;
+    });
+
+    const result = await runWithModelFallback({
+      cfg,
+      provider: "openai",
+      model: "gpt-4.1-mini",
+      sessionInputTokens: 180_000,
+      run,
+    });
+
+    expect(result.result).toBe(`google/${FIT_MODEL}`);
+    expect(run.mock.calls.map((call) => `${call[0]}/${call[1]}`)).toEqual([
+      "openai/gpt-4.1-mini",
+      `google/${FIT_MODEL}`,
+    ]);
+  });
+
+  it("dispatches a later fitting candidate before an undersized selected primary", async () => {
+    MODEL_CONTEXT_TOKEN_CACHE.set("openai/gpt-4.1-mini", 8_000);
+    MODEL_CONTEXT_TOKEN_CACHE.set(`google/${FIT_MODEL}`, 1_000_000);
+    const cfg = makeModelFallbackCfg({
+      agents: {
+        defaults: {
+          model: {
+            primary: "openai/gpt-4.1-mini",
+            fallbacks: [`google/${FIT_MODEL}`],
+          },
+        },
+      },
+    } as never);
+    const run = vi.fn(
+      async (provider: string, model: string, _options?: ModelFallbackRunOptions) =>
+        `${provider}/${model}`,
+    );
+
+    const result = await runWithModelFallback({
+      cfg,
+      provider: "openai",
+      model: "gpt-4.1-mini",
+      sessionInputTokens: 180_000,
+      includeFallbackTransition: true,
+      run,
+    });
+
+    expect(result.result).toBe(`google/${FIT_MODEL}`);
+    expect(run.mock.calls.map((call) => `${call[0]}/${call[1]}`)).toEqual([`google/${FIT_MODEL}`]);
+    expect(run.mock.calls[0]?.[2]?.fallbackTransition).toMatchObject({
+      fromProvider: "openai",
+      fromModel: "gpt-4.1-mini",
+      toProvider: "google",
+      toModel: FIT_MODEL,
+      reason: "selected model context too small",
+      attempt: 1,
+    });
+  });
+
+  it("compacts and dispatches the selected primary when every candidate is undersized", async () => {
+    MODEL_CONTEXT_TOKEN_CACHE.set("openai/gpt-4.1-mini", 8_000);
+    MODEL_CONTEXT_TOKEN_CACHE.set(`anthropic/${SMALL_MODEL}`, 8_000);
+    const cfg = makeModelFallbackCfg({
+      agents: {
+        defaults: {
+          model: {
+            primary: "openai/gpt-4.1-mini",
+            fallbacks: [`anthropic/${SMALL_MODEL}`],
+          },
+        },
+      },
+    } as never);
+    let projected = 180_000;
+    const beforeUndersizedCandidate = vi.fn(async () => {
+      projected = 4_000;
+      return { compacted: true, projectedInputTokens: projected };
+    });
+    const run = vi.fn(
+      async (provider: string, model: string, _options?: ModelFallbackRunOptions) =>
+        `${provider}/${model}`,
+    );
+
+    const result = await runWithModelFallback({
+      cfg,
+      provider: "openai",
+      model: "gpt-4.1-mini",
+      sessionInputTokens: projected,
+      getProjectedInputTokens: () => projected,
+      beforeUndersizedCandidate,
+      includeFallbackTransition: true,
+      run,
+    });
+
+    expect(result.result).toBe("openai/gpt-4.1-mini");
+    expect(beforeUndersizedCandidate).toHaveBeenCalledOnce();
+    expect(beforeUndersizedCandidate).toHaveBeenCalledWith({
+      provider: "openai",
+      model: "gpt-4.1-mini",
+      projectedInputTokens: 180_000,
+      contextWindowTokens: 8_000,
+    });
+    expect(run.mock.calls.map((call) => `${call[0]}/${call[1]}`)).toEqual(["openai/gpt-4.1-mini"]);
+    expect(run.mock.calls[0]?.[2]?.fallbackTransition).toBeUndefined();
+  });
+
+  it("compacts once when every remaining candidate is too small, then dispatches that model", async () => {
+    MODEL_CONTEXT_TOKEN_CACHE.set(`anthropic/${SMALL_MODEL}`, 8_000);
+    const cfg = makeModelFallbackCfg({
+      agents: {
+        defaults: {
+          model: {
+            primary: "openai/gpt-4.1-mini",
+            fallbacks: [`anthropic/${SMALL_MODEL}`],
+          },
+        },
+      },
+    } as never);
+    let projected = 180_000;
+    const beforeUndersizedCandidate = vi.fn(async () => {
+      projected = 4_000;
+      return { compacted: true, projectedInputTokens: projected };
+    });
+    const run = vi
+      .fn()
+      .mockRejectedValueOnce(rateLimit("openai", "gpt-4.1-mini"))
+      .mockResolvedValueOnce("ok");
+
+    const result = await runWithModelFallback({
+      cfg,
+      provider: "openai",
+      model: "gpt-4.1-mini",
+      sessionInputTokens: projected,
+      getProjectedInputTokens: () => projected,
+      beforeUndersizedCandidate,
+      run,
+    });
+
+    expect(result.result).toBe("ok");
+    expect(beforeUndersizedCandidate).toHaveBeenCalledOnce();
+    expect(beforeUndersizedCandidate).toHaveBeenCalledWith({
+      provider: "anthropic",
+      model: SMALL_MODEL,
+      projectedInputTokens: 180_000,
+      contextWindowTokens: 8_000,
+    });
+    expect(run.mock.calls[1]?.slice(0, 2)).toEqual(["anthropic", SMALL_MODEL]);
+  });
+
+  it("uses provider-qualified windows for identical model ids", async () => {
+    MODEL_CONTEXT_TOKEN_CACHE.set("provider-a/shared-model", 8_000);
+    MODEL_CONTEXT_TOKEN_CACHE.set("provider-b/shared-model", 1_000_000);
+    const cfg = makeModelFallbackCfg({
+      agents: {
+        defaults: {
+          model: {
+            primary: "openai/gpt-4.1-mini",
+            fallbacks: ["provider-a/shared-model", "provider-b/shared-model"],
+          },
+        },
+      },
+    } as never);
+    const run = vi.fn(async (provider: string, model: string) => {
+      if (provider === "openai") {
+        throw rateLimit(provider, model);
+      }
+      return provider;
+    });
+
+    const result = await runWithModelFallback({
+      cfg,
+      provider: "openai",
+      model: "gpt-4.1-mini",
+      sessionInputTokens: 180_000,
+      run,
+    });
+
+    expect(result.result).toBe("provider-b");
+    expect(run.mock.calls.map((call) => call[0])).toEqual(["openai", "provider-b"]);
+  });
+
+  it("keeps compaction outside the fallback candidate timeout", async () => {
+    process.env.OPENCLAW_FALLBACK_CANDIDATE_TIMEOUT_MS = "5";
+    MODEL_CONTEXT_TOKEN_CACHE.set(`anthropic/${SMALL_MODEL}`, 8_000);
+    const cfg = makeModelFallbackCfg({
+      agents: {
+        defaults: {
+          model: {
+            primary: "openai/gpt-4.1-mini",
+            fallbacks: [`anthropic/${SMALL_MODEL}`],
+          },
+        },
+      },
+    } as never);
+    let projected = 180_000;
+    const run = vi
+      .fn()
+      .mockRejectedValueOnce(rateLimit("openai", "gpt-4.1-mini"))
+      .mockResolvedValueOnce("ok");
+
+    const result = await runWithModelFallback({
+      cfg,
+      provider: "openai",
+      model: "gpt-4.1-mini",
+      sessionInputTokens: projected,
+      getProjectedInputTokens: () => projected,
+      beforeUndersizedCandidate: async () => {
+        await new Promise((resolve) => setTimeout(resolve, 15));
+        projected = 4_000;
+        return { compacted: true, projectedInputTokens: projected };
+      },
+      run,
+    });
+
+    expect(result.result).toBe("ok");
+  });
+
+  it("builds the deferred transition from the last model actually dispatched", async () => {
+    MODEL_CONTEXT_TOKEN_CACHE.set(`anthropic/${SMALL_MODEL}`, 8_000);
+    MODEL_CONTEXT_TOKEN_CACHE.set(`google/${FIT_MODEL}`, 1_000_000);
+    const cfg = makeModelFallbackCfg({
+      agents: {
+        defaults: {
+          model: {
+            primary: "openai/gpt-4.1-mini",
+            fallbacks: [`anthropic/${SMALL_MODEL}`, `google/${FIT_MODEL}`],
+          },
+        },
+      },
+    } as never);
+    let projected = 180_000;
+    const run = vi
+      .fn()
+      .mockRejectedValueOnce(rateLimit("openai", "gpt-4.1-mini"))
+      .mockRejectedValueOnce(rateLimit("google", FIT_MODEL))
+      .mockResolvedValueOnce("ok");
+
+    await runWithModelFallback({
+      cfg,
+      provider: "openai",
+      model: "gpt-4.1-mini",
+      sessionInputTokens: projected,
+      getProjectedInputTokens: () => projected,
+      beforeUndersizedCandidate: async () => {
+        projected = 4_000;
+        return { compacted: true, projectedInputTokens: projected };
+      },
+      includeFallbackTransition: true,
+      run,
+    });
+
+    expect(run.mock.calls[2]?.[2]?.fallbackTransition).toMatchObject({
+      fromProvider: "google",
+      fromModel: FIT_MODEL,
+      toProvider: "anthropic",
+      toModel: SMALL_MODEL,
+      attempt: 2,
+    });
   });
 });

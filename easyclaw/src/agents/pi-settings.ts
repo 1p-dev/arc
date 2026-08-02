@@ -148,19 +148,27 @@ export function applyPiRetryDefaults(params: { settingsManager: PiRetrySettingsM
   return { didOverride: true, maxRetries: DEFAULT_EMBEDDED_PI_MAX_RETRIES };
 }
 
-/** Decide whether Pi's internal auto-compaction should be disabled for this run. */
-export function shouldDisablePiAutoCompaction(params: {
-  contextEngineInfo?: ContextEngineInfo;
-}): boolean {
-  return params.contextEngineInfo?.ownsCompaction === true;
+/** Safeguard mode is the Easy-owned compaction path; default mode stays Pi-native. */
+export function isEasyManagedCompactionMode(mode: "default" | "safeguard" | undefined): boolean {
+  return mode === "safeguard";
 }
 
-/** Disable Pi auto-compaction via settings when a context engine owns compaction. */
+/** Decide whether Pi's internal auto-compaction should be disabled for this run. */
+export function shouldDisablePiAutoCompaction(params: {
+  managedSession: boolean;
+  contextEngineInfo?: ContextEngineInfo;
+}): boolean {
+  return params.managedSession || params.contextEngineInfo?.ownsCompaction === true;
+}
+
+/** Disable Pi's threshold only; explicit session.compact() routes remain available. */
 export function applyPiAutoCompactionGuard(params: {
   settingsManager: PiSettingsManagerLike;
+  managedSession: boolean;
   contextEngineInfo?: ContextEngineInfo;
 }): { supported: boolean; disabled: boolean } {
   const disable = shouldDisablePiAutoCompaction({
+    managedSession: params.managedSession,
     contextEngineInfo: params.contextEngineInfo,
   });
   const hasMethod = typeof params.settingsManager.setCompactionEnabled === "function";

@@ -344,9 +344,9 @@ export function isCompactionFailureError(errorMessage?: string): boolean {
 }
 
 const OBSERVED_OVERFLOW_TOKEN_PATTERNS = [
-  /prompt is too long:\s*([\d,]+)\s+tokens\s*>\s*[\d,]+\s+maximum/i,
-  /requested\s+([\d,]+)\s+tokens/i,
-  /resulted in\s+([\d,]+)\s+tokens/i,
+  /prompt is too long:\s*~?\s*([\d,]+)\s+tokens\s*>\s*[\d,]+\s+maximum/i,
+  /requested\s+~?\s*([\d,]+)\s+tokens/i,
+  /resulted in\s+~?\s*([\d,]+)\s+tokens/i,
 ];
 
 export function extractObservedOverflowTokenCount(errorMessage?: string): number | undefined {
