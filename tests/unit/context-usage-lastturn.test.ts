@@ -217,6 +217,7 @@ describe("getSessionContextUsage resolved compaction policy", () => {
       sessionId: "sid",
       provider: "dev",
       model: "fake-32k",
+      contextWindowTokens: 32_000,
       warningBoundaryTokens: 24_000,
       compactionTriggerTokens: 28_000,
       suppression: "openai_server",
@@ -230,6 +231,40 @@ describe("getSessionContextUsage resolved compaction policy", () => {
       warningBoundaryTokens: 24_000,
       compactionTriggerTokens: 28_000,
       suppression: "openai_server",
+    });
+  });
+
+  it("uses the runner's real 200k window when session metadata holds a 128k cap", async () => {
+    insertRow({
+      sessionKey: "agent:main:aa:capped-policy",
+      inputTokens: 100_000,
+      lastTurnPromptTokens: 100_000,
+    });
+    vi.mocked(loadSessionMeta).mockResolvedValueOnce({
+      sessionId: "sid",
+      model: "wide-model",
+      modelProvider: "dev",
+      contextTokens: 128_000,
+    });
+    recordSessionCompactionPolicy({
+      sessionKey: "agent:main:aa:capped-policy",
+      sessionId: "sid",
+      provider: "dev",
+      model: "wide-model",
+      contextWindowTokens: 200_000,
+      warningBoundaryTokens: 98_000,
+      compactionTriggerTokens: 108_000,
+    });
+
+    const usage = await getSessionContextUsage("agent:main:aa:capped-policy");
+
+    expect(usage).toMatchObject({
+      contextWindow: 200_000,
+      effective: 100_000,
+      pct: 50,
+      bucket: "filling",
+      warningBoundaryTokens: 98_000,
+      compactionTriggerTokens: 108_000,
     });
   });
 
@@ -253,17 +288,25 @@ describe("getSessionContextUsage resolved compaction policy", () => {
       inputTokens: 20_000,
       lastTurnPromptTokens: 20_000,
     });
+    vi.mocked(loadSessionMeta).mockResolvedValueOnce({
+      sessionId: "sid",
+      model: "claude-opus-4-8",
+      modelProvider: "anthropic",
+      contextTokens: 128_000,
+    });
     recordSessionCompactionPolicy({
       sessionKey: "agent:main:aa:replaced-policy",
       sessionId: "old-sid",
       provider: "anthropic",
       model: "claude-opus-4-8",
-      warningBoundaryTokens: 900_000,
-      compactionTriggerTokens: 950_000,
+      contextWindowTokens: 200_000,
+      warningBoundaryTokens: 98_000,
+      compactionTriggerTokens: 108_000,
     });
 
     const usage = await getSessionContextUsage("agent:main:aa:replaced-policy");
 
+    expect(usage?.contextWindow).toBe(128_000);
     expect(usage).not.toHaveProperty("warningBoundaryTokens");
     expect(usage).not.toHaveProperty("compactionTriggerTokens");
   });

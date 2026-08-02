@@ -4,11 +4,10 @@
  * Reads:
  *   - `session_index` row for the per-turn + cumulative token figures
  *     (lastTurnPromptTokens, inputTokens).
- *   - the session store entry for the active model id, provider, and the
- *     model's `contextTokens` (the window EasyClaw resolved when the session
- *     ran last). Using the session's own copy of the window keeps us in sync
- *     with whatever the gateway actually decided to use, including any
- *     per-tenant overrides, without re-walking the model catalogues.
+ *   - the session store entry for the active model id, provider, and its
+ *     legacy `contextTokens` fallback.
+ *   - the runner's generation-scoped compaction policy, whose
+ *     `contextWindowTokens` is the uncapped provider-surface window.
  *
  * Picks the "effective prompt size" the model picker (UI) and the LLM
  * (via `oc_context_usage`) should compare against the model window:
@@ -41,6 +40,7 @@ export type RecordSessionCompactionPolicyParams = {
   sessionId: string;
   provider?: string;
   model?: string;
+  contextWindowTokens?: number;
   warningBoundaryTokens?: number;
   compactionTriggerTokens?: number;
   suppression?: CompactionPolicySuppression;
@@ -50,6 +50,7 @@ type StoredSessionCompactionPolicy = {
   sessionId: string;
   provider?: string;
   model?: string;
+  contextWindowTokens: number;
   warningBoundaryTokens: number;
   compactionTriggerTokens: number;
   suppression?: CompactionPolicySuppression;
@@ -61,6 +62,11 @@ const sessionCompactionPolicies = new Map<string, StoredSessionCompactionPolicy>
 function normalizeBoundaryTokens(value: unknown): number | undefined {
   if (typeof value !== "number" || !Number.isFinite(value) || value < 0) return undefined;
   return Math.floor(value);
+}
+
+function normalizeContextWindowTokens(value: unknown): number | undefined {
+  const normalized = normalizeBoundaryTokens(value);
+  return normalized !== undefined && normalized > 0 ? normalized : undefined;
 }
 
 function normalizeOptionalText(value: unknown): string | undefined {
@@ -78,9 +84,15 @@ export function recordSessionCompactionPolicy(params: RecordSessionCompactionPol
   const sessionId = params.sessionId.trim();
   if (!sessionKey) return;
 
+  const contextWindowTokens = normalizeContextWindowTokens(params.contextWindowTokens); // secret-scan-ok -- token count
   const warningBoundaryTokens = normalizeBoundaryTokens(params.warningBoundaryTokens); // secret-scan-ok -- token count
   const compactionTriggerTokens = normalizeBoundaryTokens(params.compactionTriggerTokens); // secret-scan-ok -- token count
-  if (!sessionId || warningBoundaryTokens === undefined || compactionTriggerTokens === undefined) {
+  if (
+    !sessionId ||
+    contextWindowTokens === undefined ||
+    warningBoundaryTokens === undefined ||
+    compactionTriggerTokens === undefined
+  ) {
     sessionCompactionPolicies.delete(sessionKey);
     return;
   }
@@ -92,6 +104,7 @@ export function recordSessionCompactionPolicy(params: RecordSessionCompactionPol
     sessionId,
     ...(provider ? { provider } : {}),
     ...(model ? { model } : {}),
+    contextWindowTokens,
     warningBoundaryTokens,
     compactionTriggerTokens,
     ...(params.suppression === "openai_server" ? { suppression: params.suppression } : {}),
@@ -177,9 +190,9 @@ export interface SessionContextUsage {
   /** The session's fast-mode toggle; `null` when never set. */
   fastMode: boolean | null;
   /**
-   * Context window for the active model in tokens, as resolved by EasyClaw
-   * when the session last ran. `null` when the session entry has no model
-   * pinned yet (very new sessions) or the catalogue omitted the field.
+   * Real provider-surface context window when the current runner policy is
+   * available. Falls back to the session's last resolved window for older
+   * gateways and the first read after a restart.
    */
   contextWindow: number | null;
   /** Runner-resolved boundary for the one-per-generation warning. */
@@ -266,6 +279,18 @@ export async function getSessionContextUsage(
   // than nothing.
   if (!row && !hasSessionEntry) return null;
 
+  const compactionPolicy = row
+    ? readSessionCompactionPolicy({
+        sessionKey,
+        sessionId: row.sessionId,
+        provider: providerOverride ?? modelProvider,
+        model: modelOverride ?? model,
+      })
+    : undefined;
+  if (compactionPolicy) {
+    contextWindow = compactionPolicy.contextWindowTokens;
+  }
+
   const lastTurn = row?.lastTurnPromptTokens || 0;
   const cumulative = row?.inputTokens || 0;
 
@@ -308,16 +333,7 @@ export async function getSessionContextUsage(
           : pct >= 50
             ? "filling"
             : "ok";
-
   const tokenUsage = buildTokenUsage(row);
-  const compactionPolicy = row
-    ? readSessionCompactionPolicy({
-        sessionKey,
-        sessionId: row.sessionId,
-        provider: providerOverride ?? modelProvider,
-        model: modelOverride ?? model,
-      })
-    : undefined;
 
   return {
     sessionKey,

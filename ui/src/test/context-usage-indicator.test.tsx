@@ -244,6 +244,45 @@ describe("ContextUsageIndicator", () => {
     expect(within(tooltip).getByText("Close to the compaction point.")).toBeInTheDocument();
   });
 
+  it("keeps policy visible after a lower 128k effective cap is resolved to a real 200k window", async () => {
+    state.contextUsage = {
+      // The server replaces the persisted effective cap with the runner's real window.
+      contextWindow: 200_000,
+      effective: 100_000,
+      model: "wide-model",
+      modelProvider: "dev",
+      warningBoundaryTokens: 98_000,
+      compactionTriggerTokens: 108_000,
+    };
+    state.chatModel = {
+      activeModel: "dev/wide-model",
+      effectiveModel: "dev/wide-model",
+      modelReady: true,
+    };
+    state.activeModelLookup = {
+      model: { contextWindow: 200_000, name: "Wide model" },
+      settled: true,
+    };
+
+    render(
+      <ContextUsageIndicator
+        sessionRow={undefined}
+        sessionKey="agent:main:capped-policy"
+        onCompactRequest={vi.fn()}
+      />,
+    );
+
+    const trigger = screen.getByRole("button", {
+      name: /context usage 50% of 200,000-token window\. close to the compaction point/i,
+    });
+    fireEvent.focus(trigger);
+
+    const tooltip = await screen.findByRole("tooltip");
+    expect(within(tooltip).getByText("100k / 200k (50%)")).toBeInTheDocument();
+    expect(within(tooltip).getByText("98k")).toBeInTheDocument();
+    expect(within(tooltip).getByText("108k")).toBeInTheDocument();
+  });
+
   it("keeps the generic fullness colour and description when policy fields are absent", async () => {
     state.contextUsage = {
       contextWindow: 32_000,

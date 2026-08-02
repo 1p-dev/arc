@@ -318,6 +318,10 @@ export function installSessionIndexHooks(api: OpenClawPluginApi): void {
         sessionId,
         provider: typeof _event.provider === "string" ? _event.provider : undefined,
         model: typeof _event.model === "string" ? _event.model : undefined,
+        contextWindowTokens:
+          typeof _event.contextWindowTokens === "number"
+            ? _event.contextWindowTokens
+            : undefined,
         warningBoundaryTokens:
           typeof _event.warningBoundaryTokens === "number"
             ? _event.warningBoundaryTokens
