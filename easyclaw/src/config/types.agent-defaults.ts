@@ -354,9 +354,8 @@ export type AgentCompactionConfig = {
   /** Maximum time in seconds for a single compaction operation (default: 900). */
   timeoutSeconds?: number;
   /**
-   * Truncate the session JSONL file after compaction to remove entries that
-   * were summarized. Prevents unbounded file growth in long-running sessions.
-   * Default: false (existing behavior preserved).
+   * @deprecated Retained for configuration compatibility and ignored.
+   * Compaction always retains the full transcript.
    */
   truncateAfterCompaction?: boolean;
 };

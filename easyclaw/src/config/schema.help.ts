@@ -1071,7 +1071,7 @@ export const FIELD_HELP: Record<string, string> = {
   "agents.defaults.compaction.model":
     "Deprecated compatibility key. It is accepted when loading older configs but ignored. Compaction always uses the active candidate's provider, model, and context window.",
   "agents.defaults.compaction.truncateAfterCompaction":
-    "When enabled, rewrites the session JSONL file after compaction to remove entries that were summarized. Prevents unbounded file growth in long-running sessions with many compaction cycles. Default: false.",
+    "Deprecated compatibility key. Keep it only in older configs that already contain it; its value is ignored. Compaction always retains the full session transcript.",
   "agents.defaults.embeddedPi":
     "Embedded Pi runner hardening controls for how workspace-local Pi settings are trusted and applied in OpenClaw sessions.",
   "agents.defaults.embeddedPi.projectSettingsPolicy":

@@ -2558,6 +2558,7 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
                     maximum: 9007199254740991,
                   },
                   truncateAfterCompaction: {
+                    deprecated: true,
                     type: "boolean",
                   },
                 },
@@ -15251,8 +15252,8 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
       tags: ["models"],
     },
     "agents.defaults.compaction.truncateAfterCompaction": {
-      label: "Truncate After Compaction",
-      help: "When enabled, rewrites the session JSONL file after compaction to remove entries that were summarized. Prevents unbounded file growth in long-running sessions with many compaction cycles. Default: false.",
+      label: "Transcript Truncation (Deprecated, Ignored)",
+      help: "Deprecated compatibility key. Keep it only in older configs that already contain it; its value is ignored. Compaction always retains the full session transcript.",
       tags: ["advanced"],
     },
     "agents.defaults.embeddedPi": {

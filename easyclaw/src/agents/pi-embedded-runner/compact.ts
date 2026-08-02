@@ -151,7 +151,6 @@ import { buildModelAliasLines, resolveModelAsync } from "./model.js";
 import { resolveOrdinaryAgentPromptResources } from "./prompt-resource-policy.js";
 import { buildEmbeddedSandboxInfo } from "./sandbox-info.js";
 import { prewarmSessionFile, trackSessionManagerAccess } from "./session-manager-cache.js";
-import { truncateSessionAfterCompaction } from "./session-truncation.js";
 import { resolveEmbeddedRunSkillEntries } from "./skills-runtime.js";
 import {
   applySystemPromptOverrideToSession,
@@ -573,13 +572,6 @@ function buildCompactionReportStatusDiagnostics(
     reportIndexed: outcome.indexed,
     ...completedDetails,
   };
-}
-
-function shouldTruncateAfterCompaction(params: {
-  configured: boolean;
-  reportOutcome: CompactionReportPersistenceOutcome;
-}): boolean {
-  return params.configured && (!params.reportOutcome.applicable || params.reportOutcome.persisted);
 }
 
 async function runCompletedCompactionReportSequence(params: {
@@ -1979,37 +1971,6 @@ export async function compactEmbeddedPiSessionDirect(
           tokensBefore: result.tokensBefore,
           firstKeptEntryId: result.firstKeptEntryId,
         });
-        // Truncate summarized source only when the companion report is durable or not applicable.
-        const truncationConfigured =
-          params.config?.agents?.defaults?.compaction?.truncateAfterCompaction === true;
-        if (
-          shouldTruncateAfterCompaction({
-            configured: truncationConfigured,
-            reportOutcome,
-          })
-        ) {
-          try {
-            const truncResult = await truncateSessionAfterCompaction({
-              sessionFile: params.sessionFile,
-            });
-            if (truncResult.truncated) {
-              log.info(
-                `[compaction] post-compaction truncation removed ${truncResult.entriesRemoved} entries ` +
-                  `(sessionKey=${params.sessionKey ?? params.sessionId})`,
-              );
-            }
-          } catch (err) {
-            log.warn("[compaction] post-compaction truncation failed", {
-              errorMessage: err instanceof Error ? err.message : String(err),
-              errorStack: err instanceof Error ? err.stack : undefined,
-            });
-          }
-        } else if (truncationConfigured && reportOutcome.applicable) {
-          log.warn("[compaction-report] truncation skipped because report was not persisted", {
-            operationId: compactionOperationId,
-            reason: reportOutcome.persisted ? undefined : reportOutcome.reason,
-          });
-        }
         return {
           ok: true,
           compacted: true,
@@ -2282,7 +2243,6 @@ export const __testing = {
   persistCompletedCompactionReport,
   buildCompactionReportStatusDiagnostics,
   runCompletedCompactionReportSequence,
-  shouldTruncateAfterCompaction,
   resolveCompactionSystemPrompt,
   buildBeforeCompactionHookMetrics,
   runBeforeCompactionHooks,

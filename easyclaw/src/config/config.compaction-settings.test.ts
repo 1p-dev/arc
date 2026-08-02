@@ -43,7 +43,7 @@ describe("config compaction settings", () => {
     );
   });
 
-  it("preserves pi compaction override values", async () => {
+  it("preserves active compaction values and accepts the deprecated truncation key", async () => {
     await withTempHomeConfig(
       {
         agents: {

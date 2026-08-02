@@ -957,7 +957,7 @@ describe("Plan 04 completed report production seam", () => {
     resetCompactHooksHarnessMocks();
   });
 
-  it("persists before the existing update, completed status, after hook, and truncation", async () => {
+  it("persists before the existing update, completed status, and after hook while retaining the transcript", async () => {
     const order: string[] = [];
     const handoff = makeHandoff();
     const appendCompactionReport = makeAppendReport(() => {
@@ -1012,10 +1012,6 @@ describe("Plan 04 completed report production seam", () => {
     hookRunner.runAfterCompaction.mockImplementation(async () => {
       order.push("after-hook");
     });
-    truncateSessionAfterCompactionMock.mockImplementation(async () => {
-      order.push("truncation");
-      return { truncated: true, entriesRemoved: 1 };
-    });
     const transcriptListener = vi.fn(() => {
       order.push("transcript-update");
     });
@@ -1045,11 +1041,7 @@ describe("Plan 04 completed report production seam", () => {
       expect(order.indexOf("report")).toBeLessThan(order.indexOf("transcript-update"));
       expect(order.indexOf("transcript-update")).toBeLessThan(order.indexOf("completed-status"));
       expect(order.indexOf("completed-status")).toBeLessThan(order.indexOf("after-hook"));
-      expect(order.indexOf("after-hook")).toBeLessThan(order.indexOf("truncation"));
-      expect(truncateSessionAfterCompactionMock).toHaveBeenCalledOnce();
-      expect(truncateSessionAfterCompactionMock).toHaveBeenCalledWith({
-        sessionFile: "/tmp/session.jsonl",
-      });
+      expect(truncateSessionAfterCompactionMock).not.toHaveBeenCalled();
       expect(transcriptListener).toHaveBeenCalledTimes(1);
     } finally {
       removeTranscriptListener();

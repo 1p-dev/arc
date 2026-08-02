@@ -117,7 +117,8 @@ export const AgentDefaultsSchema = z
         /** @deprecated Retained for configuration compatibility and ignored. */
         model: z.string().optional().meta({ deprecated: true }),
         timeoutSeconds: z.number().int().positive().optional(),
-        truncateAfterCompaction: z.boolean().optional(),
+        /** @deprecated Retained for configuration compatibility and ignored. */
+        truncateAfterCompaction: z.boolean().optional().meta({ deprecated: true }),
       })
       .strict()
       .optional(),

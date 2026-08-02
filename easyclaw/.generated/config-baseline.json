@@ -1231,13 +1231,13 @@
       "kind": "core",
       "type": "boolean",
       "required": false,
-      "deprecated": false,
+      "deprecated": true,
       "sensitive": false,
       "tags": [
         "advanced"
       ],
-      "label": "Truncate After Compaction",
-      "help": "When enabled, rewrites the session JSONL file after compaction to remove entries that were summarized. Prevents unbounded file growth in long-running sessions with many compaction cycles. Default: false.",
+      "label": "Transcript Truncation (Deprecated, Ignored)",
+      "help": "Deprecated compatibility key. Keep it only in older configs that already contain it; its value is ignored. Compaction always retains the full session transcript.",
       "hasChildren": false
     },
     {
