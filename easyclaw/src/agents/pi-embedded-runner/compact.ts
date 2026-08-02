@@ -167,8 +167,10 @@ type CompactionReportPersistenceFailureReason =
   | "handoff_read_failed"
   | "missing_compaction_entry"
   | "missing_handoff"
+  | "handoff_operation_mismatch"
   | "operation_mismatch"
-  | "reportless_handoff";
+  | "reportless_handoff"
+  | "result_details_mismatch";
 
 type CompactionReportPersistenceOutcome =
   | {
@@ -197,6 +199,49 @@ type CompactionReportPersistenceDeps = Pick<
   typeof compactionRuntimeDeps,
   "appendCompactionReport" | "takeCompactionReportHandoff"
 >;
+
+function hasOwnProperty(value: object, key: PropertyKey): boolean {
+  return Object.prototype.hasOwnProperty.call(value, key);
+}
+
+function hasExactCompactionCoveredRange(
+  value: unknown,
+  expected: CompactionReportHandoff["coveredRange"],
+): boolean {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const range = value as Record<string, unknown>;
+  if (
+    range.firstEntryId !== expected.firstEntryId ||
+    range.lastEntryId !== expected.lastEntryId ||
+    range.fromTs !== expected.fromTs ||
+    range.toTs !== expected.toTs
+  ) {
+    return false;
+  }
+
+  for (const key of ["firstTurnNo", "lastTurnNo"] as const) {
+    const valueHasKey = hasOwnProperty(range, key);
+    const expectedHasKey = hasOwnProperty(expected, key);
+    if (valueHasKey !== expectedHasKey || (valueHasKey && range[key] !== expected[key])) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function compactionResultDetailsMatchHandoff(params: {
+  details: unknown;
+  operationId: string;
+  handoff: CompactionReportHandoff;
+}): boolean {
+  const details = params.details;
+  if (!details || typeof details !== "object" || Array.isArray(details)) return false;
+  const candidate = details as { operationId?: unknown; coveredRange?: unknown };
+  return (
+    candidate.operationId === params.operationId &&
+    hasExactCompactionCoveredRange(candidate.coveredRange, params.handoff.coveredRange)
+  );
+}
 
 function readCompactionEntryIdentity(entry: unknown):
   | {
@@ -250,6 +295,7 @@ function persistCompletedCompactionReport(
     sessionKey: string;
     operationId: string;
     reportsApplicable: boolean;
+    details: unknown;
   },
   deps: CompactionReportPersistenceDeps = compactionRuntimeDeps,
 ): CompactionReportPersistenceOutcome {
@@ -302,6 +348,30 @@ function persistCompletedCompactionReport(
       persisted: false,
       status: "reportless",
       reason: "missing_handoff",
+    };
+  }
+  if (handoff.operationId !== params.operationId) {
+    return {
+      applicable: true,
+      persisted: false,
+      status: "reportless",
+      reason: "handoff_operation_mismatch",
+      coveredRange: handoff.coveredRange,
+    };
+  }
+  if (
+    !compactionResultDetailsMatchHandoff({
+      details: params.details,
+      operationId: params.operationId,
+      handoff,
+    })
+  ) {
+    return {
+      applicable: true,
+      persisted: false,
+      status: "reportless",
+      reason: "result_details_mismatch",
+      coveredRange: handoff.coveredRange,
     };
   }
   if (handoff.reportStatus !== "valid" || !handoff.report?.trim()) {
@@ -1648,6 +1718,7 @@ export async function compactEmbeddedPiSessionDirect(
               sessionKey: hookSessionKey,
               operationId: compactionOperationId,
               reportsApplicable,
+              details: result.details,
             });
           },
           runAfterReport: async (outcome) => {
@@ -2011,6 +2082,21 @@ export async function compactEmbeddedPiSession(
 }
 
 export const __testing = {
+  setCompactionReportRuntimeForTest(
+    next?: Partial<
+      Pick<
+        typeof compactionRuntimeDeps,
+        "appendCompactionReport" | "getCompactionSafeguardRuntime" | "takeCompactionReportHandoff"
+      >
+    >,
+  ): void {
+    compactionRuntimeDeps.appendCompactionReport =
+      next?.appendCompactionReport ?? appendCompactionReport;
+    compactionRuntimeDeps.getCompactionSafeguardRuntime =
+      next?.getCompactionSafeguardRuntime ?? getCompactionSafeguardRuntime;
+    compactionRuntimeDeps.takeCompactionReportHandoff =
+      next?.takeCompactionReportHandoff ?? takeCompactionReportHandoff;
+  },
   setActiveCompactionOperationIdForTest(next?: typeof setActiveCompactionOperationId): void {
     compactionRuntimeDeps.setActiveCompactionOperationId = next ?? setActiveCompactionOperationId;
   },

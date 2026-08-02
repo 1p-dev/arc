@@ -51,7 +51,14 @@ export const resolveModelMock: Mock<
   authStorage: { setRuntimeApiKey: vi.fn() },
   modelRegistry: {},
 }));
-export const sessionCompactImpl = vi.fn(async () => ({
+export const sessionCompactImpl = vi.fn<
+  () => Promise<{
+    summary: string;
+    firstKeptEntryId: string;
+    tokensBefore: number;
+    details: unknown;
+  }>
+>(async () => ({
   summary: "summary",
   firstKeptEntryId: "entry-1",
   tokensBefore: 120,
@@ -91,6 +98,11 @@ export const sessionMessages: unknown[] = [
   },
 ];
 export const sessionAbortCompactionMock: Mock<(reason?: unknown) => void> = vi.fn();
+export const sessionManagerRef: { current?: Record<string, unknown> } = {};
+export const truncateSessionAfterCompactionMock = vi.fn(async () => ({
+  truncated: true,
+  entriesRemoved: 1,
+}));
 export const createOpenClawCodingToolsMock = vi.fn(() => []);
 
 async function createMockAgentSession() {
@@ -124,6 +136,7 @@ async function createMockAgentSession() {
 }
 
 export function resetCompactHooksHarnessMocks(): void {
+  delete sessionManagerRef.current;
   hookRunner.hasHooks.mockReset();
   hookRunner.hasHooks.mockReturnValue(false);
   hookRunner.runBeforePromptBuild.mockReset();
@@ -207,6 +220,11 @@ export function resetCompactHooksHarnessMocks(): void {
     },
   );
   sessionAbortCompactionMock.mockReset();
+  truncateSessionAfterCompactionMock.mockReset();
+  truncateSessionAfterCompactionMock.mockResolvedValue({
+    truncated: true,
+    entriesRemoved: 1,
+  });
   createOpenClawCodingToolsMock.mockReset();
   createOpenClawCodingToolsMock.mockReturnValue([]);
 }
@@ -261,7 +279,11 @@ export async function loadCompactHooksHarness(): Promise<{
     createAgentSession: vi.fn(createMockAgentSession),
     DefaultResourceLoader: class DefaultResourceLoader {},
     SessionManager: {
-      open: vi.fn(() => ({})),
+      open: vi.fn(() => {
+        const sessionManager: Record<string, unknown> = {};
+        sessionManagerRef.current = sessionManager;
+        return sessionManager;
+      }),
     },
     SettingsManager: {
       create: vi.fn(() => ({})),
@@ -269,14 +291,26 @@ export async function loadCompactHooksHarness(): Promise<{
     estimateTokens: estimateTokensMock,
   }));
 
+  vi.doMock("@earendil-works/pi-coding-agent/core/session-manager", () => ({
+    SessionManager: {
+      open: vi.fn(() => {
+        const sessionManager: Record<string, unknown> = {};
+        sessionManagerRef.current = sessionManager;
+        return sessionManager;
+      }),
+    },
+  }));
+
   vi.doMock("../pi-agent-session.runtime.js", () => ({
     createHeadlessAgentSession: vi.fn(createMockAgentSession),
   }));
 
   vi.doMock("../session-tool-result-guard-wrapper.js", () => ({
-    guardSessionManager: vi.fn(() => ({
-      flushPendingToolResults: vi.fn(),
-    })),
+    guardSessionManager: vi.fn((sessionManager: Record<string, unknown>) => {
+      sessionManagerRef.current = sessionManager;
+      sessionManager.flushPendingToolResults = vi.fn();
+      return sessionManager;
+    }),
   }));
 
   vi.doMock("../pi-settings.js", () => ({
@@ -293,6 +327,14 @@ export async function loadCompactHooksHarness(): Promise<{
     getApiKeyForModel: vi.fn(async () => ({ apiKey: "test", mode: "env" })),
     resolveModelAuthMode: vi.fn(() => "env"),
   }));
+
+  vi.doMock("../../plugins/provider-runtime.js", async (importOriginal) => {
+    const actual = await importOriginal<typeof import("../../plugins/provider-runtime.js")>();
+    return {
+      ...actual,
+      prepareProviderRuntimeAuth: vi.fn(async () => undefined),
+    };
+  });
 
   vi.doMock("../sandbox.js", () => ({
     resolveSandboxContext: vi.fn(async () => null),
@@ -404,6 +446,10 @@ export async function loadCompactHooksHarness(): Promise<{
       },
     ),
     resolveCompactionTimeoutMs: vi.fn(() => 30_000),
+  }));
+
+  vi.doMock("./session-truncation.js", () => ({
+    truncateSessionAfterCompaction: truncateSessionAfterCompactionMock,
   }));
 
   vi.doMock("./wait-for-idle-before-flush.js", () => ({

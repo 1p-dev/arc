@@ -1,8 +1,13 @@
 import { resolve } from "node:path";
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
-import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { ENGRAM_COMPLETION_ONLY_SYSTEM_PROMPT } from "../../engram/runtime-policy.js";
+import type {
+  AppendCompactionReportParams,
+  AppendCompactionReportResult,
+} from "../compaction-report.js";
 import { getCustomApiRegistrySourceId } from "../custom-api-registry.js";
+import type { CompactionReportHandoff } from "../pi-extensions/compaction-safeguard-runtime.js";
 import {
   assertEngramExecutionAdmissionMock,
   contextEngineCompactMock,
@@ -18,8 +23,10 @@ import {
   resetCompactHooksHarnessMocks,
   sanitizeSessionHistoryMock,
   sessionAbortCompactionMock,
+  sessionManagerRef,
   sessionMessages,
   sessionCompactImpl,
+  truncateSessionAfterCompactionMock,
   triggerInternalHook,
 } from "./compact.hooks.harness.js";
 
@@ -678,7 +685,9 @@ describe("compactEmbeddedPiSessionDirect hooks", () => {
     const bindOperationId = vi.fn(() => clearOperationId);
     compactTesting.setActiveCompactionOperationIdForTest(bindOperationId);
     sessionCompactImpl.mockImplementation(async () => {
-      expect(bindOperationId).toHaveBeenCalledWith(expect.anything(), "run-1:diag-1");
+      expect(bindOperationId).toHaveBeenCalledWith(expect.anything(), "run-1:diag-1", {
+        forcedFirstKeptEntryId: undefined,
+      });
       expect(clearOperationId).not.toHaveBeenCalled();
       return {
         summary: "summary",
@@ -896,5 +905,254 @@ describe("compactEmbeddedPiSession hooks (ownsCompaction engine)", () => {
     expect(result.ok).toBe(true);
     expect(result.compacted).toBe(true);
     expect(contextEngineCompactMock).toHaveBeenCalled();
+  });
+});
+
+const OPERATION_ID = "run-1:compact-1";
+const COMPACTION_ENTRY_ID = "compaction-entry-1";
+const COVERED_RANGE = {
+  firstEntryId: "entry-1",
+  lastEntryId: "entry-8",
+  firstTurnNo: 1,
+  lastTurnNo: 8,
+  fromTs: 100,
+  toTs: 800,
+};
+
+function makeHandoff(overrides: Partial<CompactionReportHandoff> = {}): CompactionReportHandoff {
+  return {
+    operationId: OPERATION_ID,
+    coveredRange: COVERED_RANGE,
+    report: "Marker-annotated companion report.",
+    reportStatus: "valid",
+    quality: "complete",
+    ...overrides,
+  };
+}
+
+function makeResultDetails(
+  handoff: Pick<CompactionReportHandoff, "operationId" | "coveredRange"> = makeHandoff(),
+) {
+  return {
+    operationId: handoff.operationId,
+    coveredRange: handoff.coveredRange,
+  };
+}
+
+function makeAppendReport(
+  implementation: (params: AppendCompactionReportParams) => AppendCompactionReportResult = () => ({
+    ok: true,
+    status: "appended",
+    reportEntryId: "report-entry-1",
+    indexed: true,
+  }),
+) {
+  return vi.fn(implementation);
+}
+
+describe("Plan 04 completed report production seam", () => {
+  afterEach(() => {
+    compactTesting.setCompactionReportRuntimeForTest();
+    compactTesting.setActiveCompactionOperationIdForTest();
+    resetCompactHooksHarnessMocks();
+  });
+
+  it("persists before the existing update, completed status, after hook, and truncation", async () => {
+    const order: string[] = [];
+    const handoff = makeHandoff();
+    const appendCompactionReport = makeAppendReport(() => {
+      order.push("report");
+      return {
+        ok: true,
+        status: "appended",
+        reportEntryId: "report-entry-1",
+        indexed: false,
+      };
+    });
+    const leaf = {
+      id: COMPACTION_ENTRY_ID,
+      type: "compaction",
+      details: { operationId: OPERATION_ID },
+    };
+    sessionCompactImpl.mockImplementation(async () => {
+      order.push("compact");
+      const sessionManager = sessionManagerRef.current;
+      if (!sessionManager) throw new Error("session manager was not captured before compaction");
+      Object.assign(sessionManager, {
+        getLeafEntry: vi.fn(() => {
+          order.push("leaf");
+          return leaf;
+        }),
+        getBranch: vi.fn(() => [leaf]),
+      });
+      return {
+        summary: "summary",
+        firstKeptEntryId: "entry-1",
+        tokensBefore: 120,
+        details: makeResultDetails(handoff),
+      };
+    });
+    compactTesting.setCompactionReportRuntimeForTest({
+      getCompactionSafeguardRuntime: vi.fn(() => ({ safeguardEnabled: true })) as never,
+      takeCompactionReportHandoff: vi.fn((_sessionManager, operationId) => {
+        order.push("handoff");
+        expect(operationId).toBe(OPERATION_ID);
+        return handoff;
+      }),
+      appendCompactionReport,
+    });
+    const statusModule = await import("../compaction-status.js");
+    const appendStatus = vi.mocked(statusModule.appendCompactionStatusToLiveSession);
+    appendStatus.mockReset();
+    appendStatus.mockImplementation((params) => {
+      order.push(`${params.state}-status`);
+      return { ok: true } as never;
+    });
+    hookRunner.hasHooks.mockImplementation((name) => name === "after_compaction");
+    hookRunner.runAfterCompaction.mockImplementation(async () => {
+      order.push("after-hook");
+    });
+    truncateSessionAfterCompactionMock.mockImplementation(async () => {
+      order.push("truncation");
+      return { truncated: true, entriesRemoved: 1 };
+    });
+    const transcriptListener = vi.fn(() => {
+      order.push("transcript-update");
+    });
+    const removeTranscriptListener = onSessionTranscriptUpdate(transcriptListener);
+
+    try {
+      const result = await compactEmbeddedPiSessionDirect({
+        sessionId: "session-1",
+        runId: "run-1",
+        diagId: "compact-1",
+        sessionKey: "agent:main:session-1",
+        sessionFile: "/tmp/session.jsonl",
+        workspaceDir: "/tmp",
+        config: {
+          agents: { defaults: { compaction: { truncateAfterCompaction: true } } },
+        } as never,
+      });
+
+      expect(result.ok, JSON.stringify(result)).toBe(true);
+      expect(appendCompactionReport).toHaveBeenCalledWith(
+        expect.objectContaining({
+          operationId: OPERATION_ID,
+          compactionEntryId: COMPACTION_ENTRY_ID,
+          coveredRange: COVERED_RANGE,
+        }),
+      );
+      expect(order.indexOf("report")).toBeLessThan(order.indexOf("transcript-update"));
+      expect(order.indexOf("transcript-update")).toBeLessThan(order.indexOf("completed-status"));
+      expect(order.indexOf("completed-status")).toBeLessThan(order.indexOf("after-hook"));
+      expect(order.indexOf("after-hook")).toBeLessThan(order.indexOf("truncation"));
+      expect(truncateSessionAfterCompactionMock).toHaveBeenCalledOnce();
+      expect(truncateSessionAfterCompactionMock).toHaveBeenCalledWith({
+        sessionFile: "/tmp/session.jsonl",
+      });
+      expect(transcriptListener).toHaveBeenCalledTimes(1);
+    } finally {
+      removeTranscriptListener();
+    }
+  });
+
+  it("turns a details mismatch reportless without truncation or another update", async () => {
+    const handoff = makeHandoff();
+    const appendCompactionReport = makeAppendReport();
+    const leaf = {
+      id: COMPACTION_ENTRY_ID,
+      type: "compaction",
+      details: { operationId: OPERATION_ID },
+    };
+    sessionCompactImpl.mockImplementation(async () => {
+      const sessionManager = sessionManagerRef.current;
+      if (!sessionManager) throw new Error("session manager was not captured before compaction");
+      Object.assign(sessionManager, {
+        getLeafEntry: vi.fn(() => leaf),
+        getBranch: vi.fn(() => [leaf]),
+      });
+      return {
+        summary: "summary",
+        firstKeptEntryId: "entry-1",
+        tokensBefore: 120,
+        details: {
+          ...makeResultDetails(handoff),
+          coveredRange: { ...handoff.coveredRange, lastEntryId: "stale-last-entry" },
+        },
+      };
+    });
+    compactTesting.setCompactionReportRuntimeForTest({
+      getCompactionSafeguardRuntime: vi.fn(() => ({ safeguardEnabled: true })) as never,
+      takeCompactionReportHandoff: vi.fn(() => handoff),
+      appendCompactionReport,
+    });
+    const statusModule = await import("../compaction-status.js");
+    const appendStatus = vi.mocked(statusModule.appendCompactionStatusToLiveSession);
+    appendStatus.mockReset();
+    appendStatus.mockReturnValue({ ok: true } as never);
+    const transcriptListener = vi.fn();
+    const removeTranscriptListener = onSessionTranscriptUpdate(transcriptListener);
+
+    try {
+      const result = await compactEmbeddedPiSessionDirect({
+        sessionId: "session-1",
+        runId: "run-1",
+        diagId: "compact-1",
+        sessionKey: "agent:main:session-1",
+        sessionFile: "/tmp/session.jsonl",
+        workspaceDir: "/tmp",
+        config: {
+          agents: { defaults: { compaction: { truncateAfterCompaction: true } } },
+        } as never,
+      });
+
+      expect(result.ok, JSON.stringify(result)).toBe(true);
+      expect(appendCompactionReport).not.toHaveBeenCalled();
+      expect(truncateSessionAfterCompactionMock).not.toHaveBeenCalled();
+      expect(appendStatus).toHaveBeenCalledWith(
+        expect.objectContaining({
+          state: "completed",
+          report: {
+            reportStatus: "reportless",
+            reportFailureReason: "result_details_mismatch",
+          },
+        }),
+      );
+      expect(transcriptListener).toHaveBeenCalledTimes(1);
+    } finally {
+      removeTranscriptListener();
+    }
+  });
+
+  it("defers persistence and emits only the existing update when the engine owns compaction", async () => {
+    const getCompactionSafeguardRuntime = vi.fn();
+    const takeCompactionReportHandoff = vi.fn();
+    const appendCompactionReport = makeAppendReport();
+    compactTesting.setCompactionReportRuntimeForTest({
+      getCompactionSafeguardRuntime: getCompactionSafeguardRuntime as never,
+      takeCompactionReportHandoff,
+      appendCompactionReport,
+    });
+    const transcriptListener = vi.fn();
+    const removeTranscriptListener = onSessionTranscriptUpdate(transcriptListener);
+
+    try {
+      const result = await compactEmbeddedPiSession({
+        sessionId: "session-1",
+        sessionKey: "agent:main:session-1",
+        sessionFile: "/tmp/session.jsonl",
+        workspaceDir: "/tmp",
+        enqueue: async <T>(task: () => Promise<T> | T) => await task(),
+      });
+
+      expect(result.ok, JSON.stringify(result)).toBe(true);
+      expect(sessionCompactImpl).not.toHaveBeenCalled();
+      expect(getCompactionSafeguardRuntime).not.toHaveBeenCalled();
+      expect(takeCompactionReportHandoff).not.toHaveBeenCalled();
+      expect(appendCompactionReport).not.toHaveBeenCalled();
+      expect(transcriptListener).toHaveBeenCalledTimes(1);
+    } finally {
+      removeTranscriptListener();
+    }
   });
 });
