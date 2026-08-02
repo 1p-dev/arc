@@ -110,13 +110,15 @@ describe("context_search session grouping", () => {
     expect(result.text).toContain("2 chats, 7 matching messages");
     expect(result.text).toContain("- Documentary production (main)");
     expect(result.text).toContain(`  sessionKey: ${chatA}`);
-    expect(result.text).toContain("aroundEntry=a-1 seq=1 entryTs=1001 turnNo=1 lineage=lineage-a");
+    expect(result.text).not.toContain("lineage-a");
+    expect(result.text).toContain("aroundEntry=a-1 seq=1 entryTs=1001 turnNo=1");
     expect(result.text).not.toContain(`ref: session:${chatA}@a-1`);
     expect(result.text).not.toContain("aroundEntry=a-5");
     expect(result.text).not.toContain("aroundEntry=a-6");
     expect(result.text).toContain("- Export follow-up (main)");
     expect(result.text).toContain(`  sessionKey: ${chatB}`);
-    expect(result.text).toContain("aroundEntry=b-3 seq=3 entryTs=2003 turnNo=3 lineage=lineage-b");
+    expect(result.text).not.toContain("lineage-b");
+    expect(result.text).toContain("aroundEntry=b-3 seq=3 entryTs=2003 turnNo=3");
 
     expect(result.hits).toHaveLength(7);
     expect(result.hits.filter((hit) => hit.session_key === chatA)).toHaveLength(4);
@@ -129,5 +131,24 @@ describe("context_search session grouping", () => {
       lineage: "lineage-a",
       turn_no: 1,
     });
+
+    const detailed = await handleSearchWithHits("main", {
+      keywords: "documentary exports",
+      types: ["session_message"],
+      limit: 7,
+      detail: true,
+      providers: {
+        fts5: 7,
+        fold: 0,
+        skills: 0,
+        tools: 0,
+        flows: 0,
+        triggers: 0,
+        forge_templates: 0,
+        agents: 0,
+      },
+    });
+    expect(detailed.text.match(/lineage-a/g)).toHaveLength(1);
+    expect(detailed.text.match(/lineage-b/g)).toHaveLength(1);
   });
 });

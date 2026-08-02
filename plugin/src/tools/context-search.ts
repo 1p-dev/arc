@@ -196,6 +196,9 @@ export type ContextSearchParams = {
    *  strengths, capabilities, will-nots, skills) instead of a one-line snippet.
    *  The Forge matching flow sets this; regular searches stay compact. */
   verbose?: boolean;
+  /** Include low-level diagnostic metadata in text output. Structured hits
+   *  retain the same fields regardless. */
+  detail?: boolean;
   /** Loosen forge_templates matching (waive the primary-field gate) so weaker
    *  matches surface. The Forge matching flow sets this; regular searches
    *  stay strict -- no match means no result. */
@@ -572,6 +575,12 @@ export function createContextSearchTool(
             "Expand each forge_templates hit to its full catalogue section (description, strengths, " +
             "capabilities, will-nots, skills) instead of a one-line snippet. Use when matching an operator's " +
             "intent to agent templates (the Forge flow); leave off for regular searches.",
+        },
+        detail: {
+          type: "boolean",
+          description:
+            "Include low-level diagnostic metadata such as session transcript lineage. " +
+            "Leave off for normal discovery and transcript inspection.",
         },
         relaxed: {
           type: "boolean",
@@ -1365,6 +1374,7 @@ export async function handleSearchWithHits(
     trimmedSources,
     foldRootPathBySlug,
     memoryProvenanceByFoldSlug: resourceSnapshot.memoryProvenanceByFoldSlug,
+    detail: params.detail === true,
   });
   return { text, hits: collectHits(results, hasQuery2) };
 }
@@ -2014,6 +2024,7 @@ function appendSessionResultGroups(
   lines: string[],
   results: UnifiedResult[],
   multi: boolean,
+  detail: boolean,
 ): void {
   const groups = new Map<string, UnifiedResult[]>();
   for (const result of results) {
@@ -2028,8 +2039,17 @@ function appendSessionResultGroups(
     const locator = matches.find((match) => match.session?.sessionTitle)?.session;
     const title = truncate(locator?.sessionTitle ?? "Untitled chat", 120);
     const agentLabel = locator?.agentId ? ` (${locator.agentId})` : "";
+    const lineages = [
+      ...new Set(
+        matches.flatMap((match) =>
+          match.session?.lineage ? [match.session.lineage] : [],
+        ),
+      ),
+    ];
+    const sharedLineage = lineages.length === 1 ? lineages[0] : undefined;
     lines.push(`- ${title}${agentLabel}`);
     lines.push(`  sessionKey: ${sessionKey}`);
+    if (detail && sharedLineage) lines.push(`  lineage: ${sharedLineage}`);
     lines.push(`  matches (${matches.length}, maximum ${MAX_SESSION_RESULTS_PER_CHAT}):`);
     for (const match of matches) {
       const session = match.session!;
@@ -2045,7 +2065,9 @@ function appendSessionResultGroups(
             ...(session.seq === undefined ? [] : [`seq=${session.seq}`]),
             ...(session.entryTs === undefined ? [] : [`entryTs=${session.entryTs}`]),
             ...(session.turnNo === undefined ? [] : [`turnNo=${session.turnNo}`]),
-            ...(session.lineage ? [`lineage=${session.lineage}`] : []),
+            ...(detail && !sharedLineage && session.lineage
+              ? [`lineage=${session.lineage}`]
+              : []),
           ].join(" ")
         : "no entry marker (session-level result)";
       lines.push(`    - ${score ? `${score} | ` : ""}${kind} | ${marker}`);
@@ -2075,6 +2097,7 @@ function formatResults(opts: {
   trimmedSources?: string[];
   /** Registered Fold roots, keyed by the slug rendered in result tags. */
   foldRootPathBySlug: ReadonlyMap<string, string>;
+  detail: boolean;
   /** Provenance captured with the same resource facts used by source policy. */
   memoryProvenanceByFoldSlug: ReadonlyMap<string, MemoryProvenance>;
 }): string {
@@ -2179,7 +2202,7 @@ function formatResults(opts: {
   for (const [providerTag, results] of resultGroups) {
     lines.push(`[${providerTag}]`);
     if (providerTag === "fts5:sessions") {
-      appendSessionResultGroups(lines, results, multi);
+      appendSessionResultGroups(lines, results, multi, opts.detail);
       continue;
     }
     for (const r of results) {
