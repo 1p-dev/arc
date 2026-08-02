@@ -44,7 +44,7 @@ The platform controls compaction. Do not attempt to start, defer or cancel it.`;
 async function defaultDeliver(
   params: DeliverSessionInputParams,
 ): Promise<DeliverSessionInputResult> {
-  const { deliverSystemSessionInput } = await import("./session-input/system-delivery.js");
+  const { deliverSystemSessionInput } = await import("./session-input/system-delivery.runtime.js");
   return await deliverSystemSessionInput(params);
 }
 
