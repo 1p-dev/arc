@@ -90,6 +90,7 @@ import {
 
 const DEFAULT_TIMEOUT_MS = 2000;
 const DEFAULT_FTS5_TIMEOUT_MS = 5000;
+const MAX_SESSION_RESULTS_PER_CHAT = 4;
 /**
  * Fold per-source execution deadline, measured AFTER admission by the
  * per-endpoint gate (see fold-client / request-gate). Post-admission, a
@@ -227,6 +228,22 @@ type UnifiedResult = {
   /** Zero-based query buckets which produced this canonical result. Scores
    * stay per query because one merged row may rank differently by angle. */
   queryMatches?: Array<{ angle: number; score?: number }>;
+  /** Structured coordinates for FTS session-family hits. Text output groups
+   * these by the canonical session key instead of making agents parse the
+   * human citation form. */
+  session?: SessionSearchLocator;
+};
+
+type SessionSearchLocator = {
+  sessionKey: string;
+  sessionTitle?: string;
+  agentId?: string;
+  role?: string;
+  entryId?: string;
+  entryTs?: number;
+  seq?: number;
+  lineage?: string;
+  turnNo?: number;
 };
 
 export type ProjectContextSearchScope = ProjectSearchMembership & {
@@ -925,6 +942,15 @@ export type ContextSearchHit = {
   angles?: number[];
   /** Scores supplied by scored providers, kept separate for each query. */
   query_scores?: Array<{ angle: number; score: number }>;
+  session_key?: string;
+  session_title?: string;
+  agent_id?: string;
+  message_role?: string;
+  entry_id?: string;
+  entry_ts?: number;
+  seq?: number;
+  lineage?: string;
+  turn_no?: number;
 };
 
 function collectHits(results: UnifiedResult[], multi: boolean): ContextSearchHit[] {
@@ -946,6 +972,19 @@ function collectHits(results: UnifiedResult[], multi: boolean): ContextSearchHit
       ...(multi && matches.length === 1 ? { angle: matches[0].angle } : {}),
       ...(multi && matches.length > 0 ? { angles: matches.map((match) => match.angle) } : {}),
       ...(multi && queryScores.length > 0 ? { query_scores: queryScores } : {}),
+      ...(r.session
+        ? {
+            session_key: r.session.sessionKey,
+            ...(r.session.sessionTitle ? { session_title: r.session.sessionTitle } : {}),
+            ...(r.session.agentId ? { agent_id: r.session.agentId } : {}),
+            ...(r.session.role ? { message_role: r.session.role } : {}),
+            ...(r.session.entryId ? { entry_id: r.session.entryId } : {}),
+            ...(r.session.entryTs !== undefined ? { entry_ts: r.session.entryTs } : {}),
+            ...(r.session.seq !== undefined ? { seq: r.session.seq } : {}),
+            ...(r.session.lineage ? { lineage: r.session.lineage } : {}),
+            ...(r.session.turnNo !== undefined ? { turn_no: r.session.turnNo } : {}),
+          }
+        : {}),
     };
   });
 }
@@ -1307,12 +1346,12 @@ export async function handleSearchWithHits(
     );
   for (const b of buckets) {
     const deduped = deduplicateResults(b.results);
-    b.results = interleaveAndCap(deduped, perBucketLimit);
+    b.results = interleaveAndCap(capSessionResultsPerChat(deduped), perBucketLimit);
   }
   const aggregatedResults = hasQuery2
     ? aggregateQueryBuckets(buckets.map((bucket) => bucket.results))
     : (buckets[0]?.results ?? []);
-  const results = filterFoldFallbackResults(aggregatedResults);
+  const results = capSessionResultsPerChat(filterFoldFallbackResults(aggregatedResults));
 
   const elapsed = Math.round(performance.now() - startTime);
 
@@ -1359,7 +1398,7 @@ async function searchFts5(
     {
       q: keywords,
       filter,
-      limit: projectScope ? Math.min(Math.max(limit * 4, limit), 200) : limit,
+      limit: Math.min(Math.max(limit * MAX_SESSION_RESULTS_PER_CHAT, limit), 200),
     },
     gateOpts,
   );
@@ -1375,6 +1414,7 @@ async function searchFts5(
       const docType = (hit.type as string) ?? "";
       const path = buildFts5Path(hit, docType);
       const snippet = buildFts5Snippet(hit, docType);
+      const session = buildFts5SessionLocator(hit, docType);
 
       // Skip results with no useful content
       if (!snippet) return null;
@@ -1384,6 +1424,7 @@ async function searchFts5(
         type: docType,
         path,
         snippet,
+        ...(session ? { session } : {}),
       } as UnifiedResult;
     })
     .filter((r): r is UnifiedResult => r !== null);
@@ -1775,6 +1816,44 @@ function stripHighlight(s: string): string {
   return s.replace(/<\/?mark>/g, "");
 }
 
+function nonEmptyHitString(value: unknown): string | undefined {
+  return typeof value === "string" && value.trim() ? value.trim() : undefined;
+}
+
+function finiteHitNumber(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isFinite(value) ? value : undefined;
+}
+
+function buildFts5SessionLocator(
+  hit: Record<string, unknown>,
+  docType: string,
+): SessionSearchLocator | undefined {
+  if (docType !== "session" && docType !== "session_message" && docType !== "compaction_report") {
+    return undefined;
+  }
+  const sessionKey = nonEmptyHitString(hit.session_key);
+  if (!sessionKey) return undefined;
+  const sessionTitle = nonEmptyHitString(hit.session_title) ?? nonEmptyHitString(hit.title);
+  const agentId = nonEmptyHitString(hit.agent_id);
+  const role = nonEmptyHitString(hit.message_role);
+  const entryId = nonEmptyHitString(hit.entry_id);
+  const entryTs = finiteHitNumber(hit.entry_ts);
+  const seq = finiteHitNumber(hit.seq);
+  const lineage = nonEmptyHitString(hit.lineage);
+  const turnNo = finiteHitNumber(hit.turn_no);
+  return {
+    sessionKey,
+    ...(sessionTitle ? { sessionTitle } : {}),
+    ...(agentId ? { agentId } : {}),
+    ...(role ? { role } : {}),
+    ...(entryId ? { entryId } : {}),
+    ...(entryTs !== undefined ? { entryTs } : {}),
+    ...(seq !== undefined ? { seq } : {}),
+    ...(lineage ? { lineage } : {}),
+    ...(turnNo !== undefined ? { turnNo } : {}),
+  };
+}
+
 export function buildFts5Path(hit: Record<string, unknown>, docType: string): string {
   const title = (hit.title as string) ?? "";
   const wsId = (hit.workspace_id as string) ?? "";
@@ -1906,6 +1985,9 @@ function formatResultProviderTag(
   result: UnifiedResult,
   memoryProvenanceByFoldSlug: ReadonlyMap<string, MemoryProvenance>,
 ): string {
+  if (result.provider.split("+").includes("fts5") && result.session) {
+    return "fts5:sessions";
+  }
   const base =
     result.type && result.provider === "fts5"
       ? `${result.provider}:${result.type}`
@@ -1925,6 +2007,54 @@ function formatFoldSourceTag(
   return memorySlug
     ? `fold:${foldSlug} memory-space:${memorySlug}`
     : `fold:${foldSlug}`;
+}
+
+function appendSessionResultGroups(
+  lines: string[],
+  results: UnifiedResult[],
+  multi: boolean,
+): void {
+  const groups = new Map<string, UnifiedResult[]>();
+  for (const result of results) {
+    const sessionKey = result.session?.sessionKey;
+    if (!sessionKey) continue;
+    const group = groups.get(sessionKey);
+    if (group) group.push(result);
+    else groups.set(sessionKey, [result]);
+  }
+
+  for (const [sessionKey, matches] of groups) {
+    const locator = matches.find((match) => match.session?.sessionTitle)?.session;
+    const title = truncate(locator?.sessionTitle ?? "Untitled chat", 120);
+    const agentLabel = locator?.agentId ? ` (${locator.agentId})` : "";
+    lines.push(`- ${title}${agentLabel}`);
+    lines.push(`  sessionKey: ${sessionKey}`);
+    lines.push(`  ↳ matches in this chat (${matches.length}, maximum ${MAX_SESSION_RESULTS_PER_CHAT}):`);
+    for (const match of matches) {
+      const session = match.session!;
+      const score = multi
+        ? formatQueryMatches(match.queryMatches).trim()
+        : match.score != null
+          ? match.score.toFixed(2)
+          : "";
+      const kind = session.role ?? match.type ?? "session";
+      const marker = session.entryId
+        ? [
+            `entryId=${session.entryId}`,
+            ...(session.seq === undefined ? [] : [`seq=${session.seq}`]),
+            ...(session.entryTs === undefined ? [] : [`entryTs=${session.entryTs}`]),
+            ...(session.turnNo === undefined ? [] : [`turnNo=${session.turnNo}`]),
+            ...(session.lineage ? [`lineage=${session.lineage}`] : []),
+          ].join(" ")
+        : "no entry marker (session-level result)";
+      lines.push(`    - ${score ? `${score} | ` : ""}${kind} | ${marker}`);
+      lines.push(`      ref: ${match.path}`);
+      for (const snippetLine of match.snippet.split("\n")) {
+        lines.push(snippetLine ? `      ${snippetLine}` : "");
+      }
+    }
+    lines.push("");
+  }
 }
 
 function formatResults(opts: {
@@ -2031,6 +2161,10 @@ function formatResults(opts: {
 
   for (const [providerTag, results] of resultGroups) {
     lines.push(`[${providerTag}]`);
+    if (providerTag === "fts5:sessions") {
+      appendSessionResultGroups(lines, results, multi);
+      continue;
+    }
     for (const r of results) {
       const score = multi
         ? formatQueryMatches(r.queryMatches).trim()
@@ -2393,6 +2527,18 @@ function filterFoldFallbackResults(results: UnifiedResult[]): UnifiedResult[] {
 // ---------------------------------------------------------------------------
 // Interleaving -- round-robin across providers for diversity
 // ---------------------------------------------------------------------------
+
+function capSessionResultsPerChat(results: UnifiedResult[]): UnifiedResult[] {
+  const counts = new Map<string, number>();
+  return results.filter((result) => {
+    const sessionKey = result.session?.sessionKey;
+    if (!sessionKey) return true;
+    const count = counts.get(sessionKey) ?? 0;
+    if (count >= MAX_SESSION_RESULTS_PER_CHAT) return false;
+    counts.set(sessionKey, count + 1);
+    return true;
+  });
+}
 
 function interleaveAndCap(
   results: UnifiedResult[],

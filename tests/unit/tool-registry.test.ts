@@ -11,6 +11,8 @@ describe("tool registry", () => {
     expect(entry?.description).toContain("turnRange");
     expect(entry?.description).toContain("sequence range");
     expect(entry?.description).toContain("cursor");
+    expect(entry?.description).toContain("context_search");
+    expect(entry?.description).toContain("session:...@entryId");
     expect(searchTools("aroundEntry")).toContainEqual(entry);
   });
 });

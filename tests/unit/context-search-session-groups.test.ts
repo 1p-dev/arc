@@ -1,0 +1,130 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const querySearchIndex = vi.hoisted(() => vi.fn());
+
+vi.mock("../../plugin/src/events/search-indexer.js", () => ({
+  querySearchIndex,
+  getSearchIndexerStatus: vi.fn(),
+  triggerSearchIndexerFullReindex: vi.fn(),
+}));
+
+vi.mock("../../plugin/src/subagentRuntimeFallback.js", () => ({
+  createPluginSubagentBackend: () => ({ run: async () => ({}), close: async () => undefined }),
+  createLoopbackGatewaySubagentBackend: async () => ({
+    run: async () => ({}),
+    close: async () => undefined,
+  }),
+  shouldFallbackToLoopbackSubagent: () => false,
+}));
+
+import { closeEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/database.js";
+import { closeDb, setDbPathForTests } from "../../plugin/src/db.js";
+import { handleSearchWithHits } from "../../plugin/src/tools/context-search.js";
+
+let directory: string;
+
+beforeEach(() => {
+  directory = mkdtempSync(join(tmpdir(), "context-search-session-groups-"));
+  setEasyDbPathForTests(join(directory, "easy.db"));
+  setDbPathForTests(join(directory, "orchestration.db"));
+  querySearchIndex.mockReset();
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  closeDb();
+  closeEasyDb();
+  setDbPathForTests(null);
+  setEasyDbPathForTests(null);
+  rmSync(directory, { recursive: true, force: true });
+});
+
+describe("context_search session grouping", () => {
+  it("groups hits by canonical session key and keeps at most four per chat", async () => {
+    const chatA = "agent:main:aa:chat-a";
+    const chatB = "agent:main:aa:chat-b";
+    const hits = [
+      ...Array.from({ length: 5 }, (_, index) => ({
+        type: "session_message",
+        session_key: chatA,
+        session_title: "Documentary production",
+        agent_id: "main",
+        message_role: index % 2 === 0 ? "user" : "assistant",
+        entry_id: `a-${index + 1}`,
+        entry_ts: 1_000 + index + 1,
+        seq: index + 1,
+        lineage: "lineage-a",
+        turn_no: index + 1,
+        body: `Chat A match ${index + 1}`,
+      })),
+      ...Array.from({ length: 3 }, (_, index) => ({
+        type: "session_message",
+        session_key: chatB,
+        session_title: "Export follow-up",
+        agent_id: "main",
+        message_role: "assistant",
+        entry_id: `b-${index + 1}`,
+        entry_ts: 2_000 + index + 1,
+        seq: index + 1,
+        lineage: "lineage-b",
+        turn_no: index + 1,
+        body: `Chat B match ${index + 1}`,
+      })),
+    ];
+    querySearchIndex.mockResolvedValue({
+      hits,
+      query: "documentary exports",
+      processingTimeMs: 1,
+      limit: hits.length,
+    });
+
+    const result = await handleSearchWithHits("main", {
+      keywords: "documentary exports",
+      types: ["session_message"],
+      limit: 10,
+      providers: {
+        fts5: 10,
+        fold: 0,
+        skills: 0,
+        tools: 0,
+        flows: 0,
+        triggers: 0,
+        forge_templates: 0,
+        agents: 0,
+      },
+    });
+
+    expect(querySearchIndex).toHaveBeenCalledWith(
+      {
+        q: "documentary exports",
+        filter: 'type = "session_message"',
+        limit: 40,
+      },
+      expect.objectContaining({ timeoutMs: expect.any(Number) }),
+    );
+    expect(result.text.match(/^\[fts5:sessions\]$/gm)).toHaveLength(1);
+    expect(result.text).toContain("- Documentary production (main)");
+    expect(result.text).toContain(`  sessionKey: ${chatA}`);
+    expect(result.text).toContain("entryId=a-1 seq=1 entryTs=1001 turnNo=1 lineage=lineage-a");
+    expect(result.text).toContain(`ref: session:${chatA}@a-1 (main|user)`);
+    expect(result.text).not.toContain("entryId=a-5");
+    expect(result.text).toContain("- Export follow-up (main)");
+    expect(result.text).toContain(`  sessionKey: ${chatB}`);
+
+    expect(result.hits).toHaveLength(7);
+    expect(result.hits.filter((hit) => hit.session_key === chatA)).toHaveLength(4);
+    expect(result.hits[0]).toMatchObject({
+      session_key: chatA,
+      session_title: "Documentary production",
+      entry_id: "a-1",
+      entry_ts: 1001,
+      seq: 1,
+      lineage: "lineage-a",
+      turn_no: 1,
+    });
+  });
+});

@@ -18,7 +18,10 @@ import {
 } from "./sessions-helpers.js";
 
 const SessionsHistoryToolSchema = Type.Object({
-  sessionKey: Type.String(),
+  sessionKey: Type.String({
+    description:
+      "Canonical agent:... key or a context_search reference such as session:agent:...@entryId. A reference entry marker becomes aroundEntry when no other locator mode is supplied.",
+  }),
   limit: Type.Optional(Type.Number({ minimum: 1 })),
   maxBytes: Type.Optional(
     Type.Integer({
@@ -82,6 +85,26 @@ const SessionsHistoryToolSchema = Type.Object({
 const SESSIONS_HISTORY_MAX_BYTES = 80 * 1024;
 const SESSIONS_HISTORY_MIN_BYTES = 1024;
 const SESSIONS_HISTORY_TEXT_MAX_CHARS = 100000;
+
+type NormalizedSearchSessionReference = {
+  sessionKey: string;
+  entryId?: string;
+};
+
+function normalizeSearchSessionReference(value: string): NormalizedSearchSessionReference {
+  if (!value.startsWith("session:")) {
+    return { sessionKey: value };
+  }
+  const reference = value.slice("session:".length);
+  const markerOffset = reference.lastIndexOf("@");
+  if (markerOffset <= 0 || markerOffset === reference.length - 1) {
+    return { sessionKey: reference };
+  }
+  return {
+    sessionKey: reference.slice(0, markerOffset),
+    entryId: reference.slice(markerOffset + 1),
+  };
+}
 // Per-turn agent run metadata carried on transcript messages (pi AssistantMessage
 // fields). Stripped by default to keep recall output lean; returned when the
 // caller sets includeTurnInfo.
@@ -403,14 +426,16 @@ export function createSessionsHistoryTool(opts?: {
     label: "Session History",
     name: "sessions_history",
     description:
-      "Read bounded session transcript data. Start with aroundEntry, then follow the returned older/newer cursor; use range for an inclusive sequence interval, turnRange for durable numbered turns, or limit for a bounded tail. maxBytes controls the message budget. Every returned message retains its __openclaw marker. Tool calls/results, assistant reasoning and per-turn metadata are omitted by default; opt in with includeTools, includeReasoning or includeTurnInfo.",
+      "Read bounded session transcript data. Accepts a canonical sessionKey or the session:...@entryId reference from context_search. Start with aroundEntry, then follow the returned older/newer cursor; use range for an inclusive sequence range, turnRange for durable numbered turns, or limit for a bounded tail. maxBytes controls the message budget. Every returned message retains its __openclaw marker. Tool calls/results, assistant reasoning and per-turn metadata are omitted by default; opt in with includeTools, includeReasoning or includeTurnInfo.",
     parameters: SessionsHistoryToolSchema,
     execute: async (_toolCallId, args) => {
       const params = args as Record<string, unknown>;
       const gatewayCall = opts?.callGateway ?? callGateway;
-      const sessionKeyParam = readStringParam(params, "sessionKey", {
+      const rawSessionKeyParam = readStringParam(params, "sessionKey", {
         required: true,
       });
+      const normalizedReference = normalizeSearchSessionReference(rawSessionKeyParam);
+      const sessionKeyParam = normalizedReference.sessionKey;
       const cfg = opts?.config ?? loadConfig();
       const { mainKey, alias, mainSessionKey, effectiveRequesterKey, restrictToSpawned } =
         resolveSandboxedSessionToolContext({
@@ -466,23 +491,35 @@ export function createSessionsHistoryTool(opts?: {
         });
       }
 
-      const hasAroundEntry = params.aroundEntry !== undefined;
+      const hasAroundEntryParam = params.aroundEntry !== undefined;
       const hasTurnRange = params.turnRange !== undefined;
       const hasRange = params.range !== undefined;
       const hasCursor = params.cursor !== undefined;
-      if ([hasAroundEntry, hasTurnRange, hasRange, hasCursor].filter(Boolean).length > 1) {
+      if ([hasAroundEntryParam, hasTurnRange, hasRange, hasCursor].filter(Boolean).length > 1) {
         return jsonResult({
           status: "error",
           error: "aroundEntry, turnRange, range, and cursor are mutually exclusive",
         });
       }
-      const aroundEntry = hasAroundEntry ? readAroundEntryParam(params.aroundEntry) : undefined;
+      const explicitAroundEntry = hasAroundEntryParam
+        ? readAroundEntryParam(params.aroundEntry)
+        : undefined;
       const turnRange = hasTurnRange ? readTurnRangeParam(params.turnRange) : undefined;
       const range = hasRange ? readHistoryRangeParam(params.range) : undefined;
       const cursor = hasCursor ? readHistoryCursorParam(params.cursor) : undefined;
       const maxBytes = readHistoryMaxBytes(params.maxBytes);
-      if (hasAroundEntry && !aroundEntry) {
+      if (hasAroundEntryParam && !explicitAroundEntry) {
         return jsonResult({ status: "error", error: "aroundEntry is invalid" });
+      }
+      if (
+        explicitAroundEntry &&
+        normalizedReference.entryId &&
+        explicitAroundEntry.entryId !== normalizedReference.entryId
+      ) {
+        return jsonResult({
+          status: "error",
+          error: "sessionKey reference and aroundEntry identify different entries",
+        });
       }
       if (hasTurnRange && !turnRange) {
         return jsonResult({ status: "error", error: "turnRange is invalid" });
@@ -496,6 +533,11 @@ export function createSessionsHistoryTool(opts?: {
       if (maxBytes === null) {
         return jsonResult({ status: "error", error: "maxBytes must be between 1024 and 81920" });
       }
+      const aroundEntry =
+        explicitAroundEntry ??
+        (!turnRange && !range && !cursor && normalizedReference.entryId
+          ? { entryId: normalizedReference.entryId }
+          : undefined);
       const pageMode = Boolean(aroundEntry || turnRange || range || cursor || params.maxBytes);
       const requestedLimit =
         typeof params.limit === "number" && Number.isFinite(params.limit)

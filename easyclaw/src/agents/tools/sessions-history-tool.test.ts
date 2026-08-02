@@ -212,6 +212,50 @@ describe("sessions_history locator modes", () => {
     });
   });
 
+  it("accepts a complete context_search reference and infers its entry marker", async () => {
+    const { gatewayCall, tool } = locatorTool({ messages: [] });
+    await tool.execute("call-search-ref", {
+      sessionKey: "session:agent:ops:subagent:target@entry-18",
+    });
+    expect(gatewayCall).toHaveBeenCalledWith({
+      method: "chat.history.page",
+      params: {
+        sessionKey: "agent:ops:subagent:target",
+        aroundEntryId: "entry-18",
+        maxBytes: 80 * 1024,
+      },
+    });
+  });
+
+  it("strips the context_search prefix when aroundEntry is supplied separately", async () => {
+    const { gatewayCall, tool } = locatorTool({ messages: [] });
+    await tool.execute("call-search-prefix", {
+      sessionKey: "session:agent:ops:subagent:target",
+      aroundEntry: { entryId: "entry-18" },
+    });
+    expect(gatewayCall).toHaveBeenCalledWith({
+      method: "chat.history.page",
+      params: {
+        sessionKey: "agent:ops:subagent:target",
+        aroundEntryId: "entry-18",
+        maxBytes: 80 * 1024,
+      },
+    });
+  });
+
+  it("rejects conflicting entry markers in a context_search reference", async () => {
+    const { gatewayCall, tool } = locatorTool({ messages: [] });
+    const result = await tool.execute("call-search-conflict", {
+      sessionKey: "session:agent:ops:subagent:target@entry-18",
+      aroundEntry: { entryId: "entry-19" },
+    });
+    expect(gatewayCall).not.toHaveBeenCalled();
+    expect(parseResult(result as never)).toMatchObject({
+      status: "error",
+      error: "sessionKey reference and aroundEntry identify different entries",
+    });
+  });
+
   it("passes a numbered turn range through the bounded page reader", async () => {
     const { gatewayCall, tool } = locatorTool({ messages: [] });
     await tool.execute("call-turns", {
