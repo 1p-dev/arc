@@ -29,7 +29,7 @@ export type CompactionStatusReportDiagnostics = {
 
 const COMPACTION_MARKER_TAIL_BYTES = 1024 * 1024;
 
-function readCompletedCompactionOperationId(message: unknown): string | undefined {
+export function readCompletedCompactionOperationId(message: unknown): string | undefined {
   if (!message || typeof message !== "object" || Array.isArray(message)) {
     return undefined;
   }

@@ -66,11 +66,10 @@ import {
   isEasyCompactionSafeSeamPause,
   pauseForPendingEasyCompaction,
 } from "../../compaction-scheduler.js";
-import { readLatestCompletedCompactionMarker } from "../../compaction-status.js";
 import {
-  buildCompactionWarningGeneration,
   createCompactionWarningMonitor,
   emitCompactionWarning,
+  resolveCompactionWarningRuntimeState,
 } from "../../compaction-warning.js";
 import { ensureCustomApiRegistered } from "../../custom-api-registry.js";
 import { DEFAULT_CONTEXT_TOKENS } from "../../defaults.js";
@@ -2529,16 +2528,16 @@ export async function runEmbeddedAttempt(
       const compactionWarningMonitor = compactionBoundaries
         ? (() => {
             const boundaries = compactionBoundaries;
-            const generation = warningSessionKey
-              ? buildCompactionWarningGeneration({
-                  compactionMarker: readLatestCompletedCompactionMarker({
-                    sessionManager,
-                    transcriptPath: params.sessionFile,
-                  }),
+            const warningRuntime = warningSessionKey
+              ? resolveCompactionWarningRuntimeState({
+                  sessionManager,
+                  transcriptPath: params.sessionFile,
                   provider: params.provider,
                   model: params.modelId,
+                  boundaries,
                 })
               : undefined;
+            const generation = warningRuntime?.generation;
             if (warningSessionKey && generation && boundaries.suppression) {
               log.debug(
                 `[compaction-warning] suppressed session=${warningSessionKey} mechanism=${boundaries.suppression} generation=${generation}`,
@@ -2546,6 +2545,7 @@ export async function runEmbeddedAttempt(
             }
             return createCompactionWarningMonitor({
               boundaries,
+              ...(warningRuntime ? { initialState: warningRuntime.initialState } : {}),
               onWarning: (projectedTokens) => {
                 if (!warningSessionKey || !generation) {
                   return;

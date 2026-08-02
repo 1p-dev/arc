@@ -5,6 +5,7 @@ import type { AssistantMessage } from "@earendil-works/pi-ai";
 import type { AgentSession } from "@earendil-works/pi-coding-agent";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
 import { describe, expect, it, vi } from "vitest";
+import { appendSystemEntryToSessionManager } from "../gateway/system-entry.js";
 import type { CompactionBoundaries } from "./compaction-boundaries.js";
 import {
   appendCompactionStatusToLiveSession,
@@ -14,6 +15,7 @@ import {
   buildCompactionWarningGeneration,
   createCompactionWarningMonitor,
   emitCompactionWarning,
+  resolveCompactionWarningRuntimeState,
 } from "./compaction-warning.js";
 import { SYSTEM_ENTRY_TOOLS_UNAVAILABLE_MODEL_NOTICE } from "./pi-embedded-runner/run/input-system-entry.js";
 import { runInputSystemEntryTurn } from "./pi-embedded-runner/run/input-system-entry.js";
@@ -35,6 +37,31 @@ function queuedResult(_params: DeliverSessionInputParams) {
 async function waitForMicrotasks() {
   await new Promise<void>((resolve) => queueMicrotask(resolve));
   await new Promise<void>((resolve) => queueMicrotask(resolve));
+}
+
+function appendAssistantPromptObservation(params: {
+  sessionManager: SessionManager;
+  provider: string;
+  model: string;
+  promptTokens: number;
+}) {
+  params.sessionManager.appendMessage({
+    role: "assistant",
+    content: [{ type: "text", text: "done" }],
+    api: "openai-completions",
+    provider: params.provider,
+    model: params.model,
+    stopReason: "stop",
+    timestamp: Date.now(),
+    usage: {
+      input: params.promptTokens, // secret-scan-ok -- token count
+      output: 1,
+      cacheRead: 0,
+      cacheWrite: 0,
+      totalTokens: params.promptTokens + 1, // secret-scan-ok -- token count
+      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+    },
+  } as AssistantMessage);
 }
 
 function createIdleSession(messages: unknown[] = []) {
@@ -210,6 +237,58 @@ describe("createCompactionWarningMonitor", () => {
     expect(onWarning).not.toHaveBeenCalled();
     expect(monitor.snapshot()).toMatchObject({ suppressed: true, aboveBoundary: true });
   });
+
+  it("waits for the hysteresis re-arm band after a same-model compaction", () => {
+    const sessionManager = SessionManager.inMemory();
+    appendSystemEntryToSessionManager({
+      sessionManager,
+      type: "compaction-warning",
+      text: "warning",
+      data: {
+        generation: "none:test/model-a",
+        model: "test/model-a",
+      },
+    });
+    appendCompactionStatusToLiveSession({
+      sessionManager,
+      operationId: "op-1",
+      state: "completed",
+    });
+    const { initialState } = resolveCompactionWarningRuntimeState({
+      sessionManager,
+      provider: "test",
+      model: "model-a",
+      boundaries,
+    });
+    expect(initialState).toEqual({
+      armed: false,
+      emitted: false,
+      authoritativeRearmPending: true,
+    });
+
+    const onWarning = vi.fn();
+    const monitor = createCompactionWarningMonitor({ boundaries, initialState, onWarning });
+    monitor.observeEstimatedContextChars(1_000 * 4);
+    expect(monitor.snapshot()).toMatchObject({
+      armed: false,
+      authoritativeRearmPending: true,
+    });
+    monitor.observeAssistantPromptTokens(171_000);
+    expect(onWarning).not.toHaveBeenCalled();
+    expect(monitor.snapshot()).toMatchObject({
+      armed: false,
+      aboveBoundary: true,
+      authoritativeRearmPending: false,
+    });
+
+    monitor.observeAssistantPromptTokens(160_000);
+    monitor.observeAssistantPromptTokens(171_000);
+    expect(onWarning).not.toHaveBeenCalled();
+    monitor.observeAssistantPromptTokens(159_999);
+    monitor.observeAssistantPromptTokens(171_000);
+    expect(onWarning).toHaveBeenCalledOnce();
+    expect(onWarning).toHaveBeenCalledWith(171_000);
+  });
 });
 
 describe("compaction warning monitor seams", () => {
@@ -314,6 +393,121 @@ describe("compaction warning generations", () => {
       expect(readLatestCompletedCompactionMarker({})).toBe("none");
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("keeps retries emitted and re-arms immediately after a model change", () => {
+    const sessionManager = SessionManager.inMemory();
+    appendCompactionStatusToLiveSession({
+      sessionManager,
+      operationId: "op-1",
+      state: "completed",
+    });
+    appendSystemEntryToSessionManager({
+      sessionManager,
+      type: "compaction-warning",
+      text: "warning",
+      data: {
+        generation: "op-1:test/model-a",
+        model: "test/model-a",
+      },
+    });
+
+    expect(
+      resolveCompactionWarningRuntimeState({
+        sessionManager,
+        provider: "test",
+        model: "model-a",
+        boundaries,
+      }).initialState,
+    ).toEqual({ armed: false, emitted: true, authoritativeRearmPending: false });
+    appendAssistantPromptObservation({
+      sessionManager,
+      provider: "test",
+      model: "model-b",
+      promptTokens: 100_000,
+    });
+    expect(
+      resolveCompactionWarningRuntimeState({
+        sessionManager,
+        provider: "test",
+        model: "model-a",
+        boundaries,
+      }).initialState,
+    ).toEqual({ armed: true, emitted: false, authoritativeRearmPending: false });
+  });
+
+  it("restores a durable low-water re-arm in a later attempt", () => {
+    const sessionManager = SessionManager.inMemory();
+    appendSystemEntryToSessionManager({
+      sessionManager,
+      type: "compaction-warning",
+      text: "warning",
+      data: {
+        generation: "none:test/model-a",
+        model: "test/model-a",
+      },
+    });
+    appendCompactionStatusToLiveSession({
+      sessionManager,
+      operationId: "op-1",
+      state: "completed",
+    });
+    appendAssistantPromptObservation({
+      sessionManager,
+      provider: "test",
+      model: "model-a",
+      promptTokens: 159_999,
+    });
+
+    const { initialState } = resolveCompactionWarningRuntimeState({
+      sessionManager,
+      provider: "test",
+      model: "model-a",
+      boundaries,
+    });
+    expect(initialState).toEqual({
+      armed: true,
+      emitted: false,
+      authoritativeRearmPending: false,
+    });
+
+    const onWarning = vi.fn();
+    const monitor = createCompactionWarningMonitor({ boundaries, initialState, onWarning });
+    monitor.observeAssistantPromptTokens(171_000);
+    expect(onWarning).toHaveBeenCalledOnce();
+  });
+
+  it("does not create a new generation for non-completed compaction states", () => {
+    for (const state of ["running", "failed", "skipped", "cancelled"] as const) {
+      const sessionManager = SessionManager.inMemory();
+      appendSystemEntryToSessionManager({
+        sessionManager,
+        type: "compaction-warning",
+        text: "warning",
+        data: {
+          generation: "none:test/model-a",
+          model: "test/model-a",
+        },
+      });
+      appendCompactionStatusToLiveSession({
+        sessionManager,
+        operationId: `op-${state}`,
+        state,
+      });
+
+      expect(
+        resolveCompactionWarningRuntimeState({
+          sessionManager,
+          provider: "test",
+          model: "model-a",
+          boundaries,
+        }),
+      ).toMatchObject({
+        compactionMarker: "none",
+        generation: "none:test/model-a",
+        initialState: { armed: false, emitted: true },
+      });
     }
   });
 });

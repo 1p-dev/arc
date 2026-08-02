@@ -1,10 +1,16 @@
+import type { SessionManager } from "@earendil-works/pi-coding-agent";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { WARNING_REARM_WINDOW_RATIO, type CompactionBoundaries } from "./compaction-boundaries.js";
+import {
+  readCompletedCompactionOperationId,
+  readLatestCompletedCompactionMarker,
+} from "./compaction-status.js";
 import { CHARS_PER_TOKEN_ESTIMATE } from "./pi-embedded-runner/tool-result-char-estimator.js";
 import type {
   DeliverSessionInputParams,
   DeliverSessionInputResult,
 } from "./session-input/types.js";
+import { derivePromptTokens, normalizeUsage, type UsageLike } from "./usage.js";
 
 const log = createSubsystemLogger("compaction-warning");
 
@@ -28,6 +34,162 @@ export function buildCompactionWarningGeneration(
 ): string {
   const marker = params.compactionMarker.trim() || "none";
   return `${marker}:${params.provider.trim()}/${params.model.trim()}`;
+}
+
+export type CompactionWarningMonitorInitialState = {
+  armed: boolean;
+  emitted: boolean;
+  authoritativeRearmPending: boolean;
+};
+
+type CompactionWarningHistory = {
+  generation: string;
+  model: string;
+};
+
+function readCompactionWarningHistory(message: unknown): CompactionWarningHistory | undefined {
+  if (!message || typeof message !== "object" || Array.isArray(message)) {
+    return undefined;
+  }
+  const meta = (message as { openclawSystem?: unknown }).openclawSystem;
+  if (!meta || typeof meta !== "object" || Array.isArray(meta)) {
+    return undefined;
+  }
+  const typedMeta = meta as { type?: unknown; data?: unknown };
+  if (
+    typedMeta.type !== "compaction-warning" ||
+    !typedMeta.data ||
+    typeof typedMeta.data !== "object" ||
+    Array.isArray(typedMeta.data)
+  ) {
+    return undefined;
+  }
+  const data = typedMeta.data as Record<string, unknown>;
+  const generation = typeof data.generation === "string" ? data.generation.trim() : "";
+  const model = typeof data.model === "string" ? data.model.trim() : "";
+  return generation && model ? { generation, model } : undefined;
+}
+
+function readAssistantPromptObservation(message: unknown):
+  | {
+      model?: string;
+      promptTokens?: number;
+    }
+  | undefined {
+  if (!message || typeof message !== "object" || Array.isArray(message)) {
+    return undefined;
+  }
+  const record = message as Record<string, unknown>;
+  if (record.role !== "assistant") {
+    return undefined;
+  }
+  const provider = typeof record.provider === "string" ? record.provider.trim() : "";
+  const model = typeof record.model === "string" ? record.model.trim() : "";
+  const usage =
+    record.usage && typeof record.usage === "object" && !Array.isArray(record.usage)
+      ? (record.usage as UsageLike)
+      : undefined;
+  const promptTokens = derivePromptTokens(normalizeUsage(usage)); // secret-scan-ok -- token count
+  return {
+    ...(provider && model ? { model: `${provider}/${model}` } : {}),
+    ...(promptTokens !== undefined ? { promptTokens } : {}),
+  };
+}
+
+export type CompactionWarningRuntimeState = {
+  compactionMarker: string | "none";
+  generation: string;
+  initialState: CompactionWarningMonitorInitialState;
+};
+
+export function resolveCompactionWarningRuntimeState(params: {
+  sessionManager?: Pick<SessionManager, "getEntries">;
+  transcriptPath?: string;
+  provider: string;
+  model: string;
+  boundaries: CompactionBoundaries;
+}): CompactionWarningRuntimeState {
+  const entries = params.sessionManager?.getEntries() ?? [];
+  const currentModel = `${params.provider.trim()}/${params.model.trim()}`;
+  const rearmBoundaryTokens = Math.max(
+    0,
+    params.boundaries.warningBoundaryTokens -
+      Math.floor(params.boundaries.contextWindowTokens * WARNING_REARM_WINDOW_RATIO),
+  );
+  let latest: CompactionWarningHistory | undefined;
+  let latestAssistantModel: string | undefined;
+  let observedCurrentGenerationBelowRearm = false;
+  let compactionMarker: string | undefined;
+  let scanningCurrentGeneration = true;
+  let foundCurrentGenerationStart = false;
+  for (let index = entries.length - 1; index >= 0; index--) {
+    const entry = entries[index];
+    if (entry?.type !== "message") {
+      continue;
+    }
+    const assistant =
+      scanningCurrentGeneration || latestAssistantModel === undefined
+        ? readAssistantPromptObservation(entry.message)
+        : undefined;
+    if (assistant) {
+      latestAssistantModel ??= assistant.model;
+      if (
+        scanningCurrentGeneration &&
+        assistant.model === currentModel &&
+        assistant.promptTokens !== undefined &&
+        assistant.promptTokens < rearmBoundaryTokens
+      ) {
+        observedCurrentGenerationBelowRearm = true;
+      }
+    }
+    latest ??= readCompactionWarningHistory(entry.message);
+    const completedOperationId = readCompletedCompactionOperationId(entry.message);
+    if (scanningCurrentGeneration && completedOperationId) {
+      compactionMarker = completedOperationId;
+      scanningCurrentGeneration = false;
+      foundCurrentGenerationStart = true;
+    }
+    if (!scanningCurrentGeneration && latest && latestAssistantModel !== undefined) {
+      break;
+    }
+  }
+
+  const resolvedCompactionMarker =
+    compactionMarker ??
+    readLatestCompletedCompactionMarker({ transcriptPath: params.transcriptPath });
+  if (resolvedCompactionMarker === "none") {
+    foundCurrentGenerationStart = true;
+  }
+  const generation = buildCompactionWarningGeneration({
+    compactionMarker: resolvedCompactionMarker,
+    provider: params.provider,
+    model: params.model,
+  });
+  const result = (
+    initialState: CompactionWarningMonitorInitialState,
+  ): CompactionWarningRuntimeState => ({
+    compactionMarker: resolvedCompactionMarker,
+    generation,
+    initialState,
+  });
+
+  if (latestAssistantModel && latestAssistantModel !== currentModel) {
+    return result({ armed: true, emitted: false, authoritativeRearmPending: false });
+  }
+  if (!latest) {
+    return result({ armed: true, emitted: false, authoritativeRearmPending: false });
+  }
+  if (latest.generation === generation) {
+    return result({ armed: false, emitted: true, authoritativeRearmPending: false });
+  }
+  if (latest.model === currentModel) {
+    return result(
+      foundCurrentGenerationStart && observedCurrentGenerationBelowRearm
+        ? { armed: true, emitted: false, authoritativeRearmPending: false }
+        : { armed: false, emitted: false, authoritativeRearmPending: true },
+    );
+  }
+  return result({ armed: true, emitted: false, authoritativeRearmPending: false });
 }
 
 function buildCompactionWarningText(remainingTokens: number): string {
@@ -108,6 +270,7 @@ export type CompactionWarningMonitorSnapshot = {
   armed: boolean;
   aboveBoundary: boolean;
   emitted: boolean;
+  authoritativeRearmPending: boolean;
   suppressed: boolean;
 };
 
@@ -120,14 +283,16 @@ export type CompactionWarningMonitor = {
 export function createCompactionWarningMonitor(params: {
   boundaries: CompactionBoundaries;
   onWarning: (projectedTokens: number) => void;
+  initialState?: CompactionWarningMonitorInitialState;
 }): CompactionWarningMonitor {
   let projectedTokens: number | undefined;
   let estimatedContextChars: number | undefined;
   let observedContextChars: number | undefined;
   let observedPromptTokens: number | undefined;
-  let armed = true;
+  let armed = params.initialState?.armed ?? true;
   let aboveBoundary = false;
-  let emitted = false;
+  let emitted = params.initialState?.emitted ?? false;
+  let authoritativeRearmPending = params.initialState?.authoritativeRearmPending ?? false;
   const hysteresisTokens = Math.floor(
     params.boundaries.contextWindowTokens * WARNING_REARM_WINDOW_RATIO,
   );
@@ -136,9 +301,15 @@ export function createCompactionWarningMonitor(params: {
     params.boundaries.warningBoundaryTokens - hysteresisTokens,
   );
 
-  const observeProjection = (value: number): number => {
+  const observeProjection = (value: number, authoritative: boolean): number => {
     const next = Math.max(0, Math.floor(value));
     projectedTokens = next;
+
+    if (authoritative) {
+      authoritativeRearmPending = false;
+    } else if (authoritativeRearmPending) {
+      return next;
+    }
 
     if (next < rearmBoundaryTokens) {
       armed = true;
@@ -149,12 +320,14 @@ export function createCompactionWarningMonitor(params: {
       aboveBoundary = false;
       return next;
     }
-    if (!aboveBoundary && armed) {
+    if (!aboveBoundary) {
       aboveBoundary = true;
-      armed = false;
-      if (!emitted && !params.boundaries.suppression) {
-        emitted = true;
-        params.onWarning(next);
+      if (armed) {
+        armed = false;
+        if (!emitted && !params.boundaries.suppression) {
+          emitted = true;
+          params.onWarning(next);
+        }
       }
     }
     return next;
@@ -165,17 +338,18 @@ export function createCompactionWarningMonitor(params: {
       const normalizedChars = Math.max(0, Math.floor(nextEstimatedContextChars));
       estimatedContextChars = normalizedChars;
       if (observedPromptTokens === undefined || observedContextChars === undefined) {
-        return observeProjection(Math.ceil(normalizedChars / CHARS_PER_TOKEN_ESTIMATE));
+        return observeProjection(Math.ceil(normalizedChars / CHARS_PER_TOKEN_ESTIMATE), false);
       }
       const trailingChars = normalizedChars - observedContextChars;
       return observeProjection(
         Math.max(0, observedPromptTokens + Math.ceil(trailingChars / CHARS_PER_TOKEN_ESTIMATE)),
+        false,
       );
     },
     observeAssistantPromptTokens(nextPromptTokens) {
       observedPromptTokens = Math.max(0, Math.floor(nextPromptTokens));
       observedContextChars = estimatedContextChars;
-      return observeProjection(observedPromptTokens);
+      return observeProjection(observedPromptTokens, true);
     },
     snapshot() {
       return {
@@ -185,6 +359,7 @@ export function createCompactionWarningMonitor(params: {
         armed,
         aboveBoundary,
         emitted,
+        authoritativeRearmPending,
         suppressed: params.boundaries.suppression !== undefined,
       };
     },
