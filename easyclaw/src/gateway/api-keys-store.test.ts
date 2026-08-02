@@ -132,6 +132,42 @@ describe("ensureHistoryReadServiceApiKey", () => {
     expect(ensureHistoryReadServiceApiKey({ knownToken: "ek_wrong" }).token).toBeUndefined();
   });
 
+  it("rotates an unproven dedicated row only in explicit repair mode", () => {
+    const first = ensureHistoryReadServiceApiKey();
+    expect(first.created).toBe(true);
+
+    const repaired = ensureHistoryReadServiceApiKey({
+      knownToken: "ek_stale",
+      replaceUnproven: true,
+    });
+
+    expect(repaired.created).toBe(true);
+    if (!repaired.created) throw new Error("service key was not repaired");
+    expect(repaired.record.id).not.toBe(first.record.id);
+    expect(repaired.token).toMatch(/^ek_/);
+    expect(storedRecord(first.record.id)?.revokedAt).not.toBeNull();
+    expect(resolveApiKeyByToken(repaired.token)).toMatchObject({ id: repaired.record.id });
+  });
+
+  it("keeps the proven row and retires duplicate dedicated rows in repair mode", () => {
+    const first = ensureHistoryReadServiceApiKey();
+    expect(first.created).toBe(true);
+    if (!first.created) throw new Error("service key was not created");
+    const duplicate = createApiKey({
+      name: HISTORY_READ_SERVICE_KEY_NAME,
+      scopes: ["history.read"],
+    });
+
+    const repaired = ensureHistoryReadServiceApiKey({
+      knownToken: first.token, // secret-scan-ok: generated test credential
+      replaceUnproven: true,
+    });
+
+    expect(repaired).toMatchObject({ created: false, record: { id: first.record.id } });
+    expect(storedRecord(first.record.id)?.revokedAt).toBeNull();
+    expect(storedRecord(duplicate.record.id)?.revokedAt).not.toBeNull();
+  });
+
   it("does not reuse or mutate a same-name key with broader scopes", () => {
     const mixed = createApiKey({
       name: HISTORY_READ_SERVICE_KEY_NAME,

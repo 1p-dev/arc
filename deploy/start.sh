@@ -184,17 +184,19 @@ fi
 # `chown -R <state>` after pre-flight below.
 TOOLS_ROOT="$VAULT_STATE_DIR/tools"
 GWS_STATE_DIR="$VAULT_STATE_DIR/gws"
+SERVICE_CREDENTIALS_DIR="$VAULT_STATE_DIR/service-credentials"
 mkdir -p \
   "$TOOLS_ROOT/bin" "$TOOLS_ROOT/npm" "$TOOLS_ROOT/pip" \
   "$TOOLS_ROOT/cargo" "$TOOLS_ROOT/rustup" "$TOOLS_ROOT/go" \
   "$TOOLS_ROOT/uv/tools" "$TOOLS_ROOT/uv/python" "$TOOLS_ROOT/uv/cache" \
-  "$GWS_STATE_DIR"
+  "$GWS_STATE_DIR" "$SERVICE_CREDENTIALS_DIR"
 chown node:node \
   "$TOOLS_ROOT" "$TOOLS_ROOT/uv" \
   "$TOOLS_ROOT/bin" "$TOOLS_ROOT/npm" "$TOOLS_ROOT/pip" \
   "$TOOLS_ROOT/cargo" "$TOOLS_ROOT/rustup" "$TOOLS_ROOT/go" \
   "$TOOLS_ROOT/uv/tools" "$TOOLS_ROOT/uv/python" "$TOOLS_ROOT/uv/cache" \
-  "$GWS_STATE_DIR"
+  "$GWS_STATE_DIR" "$SERVICE_CREDENTIALS_DIR"
+chmod 700 "$SERVICE_CREDENTIALS_DIR"
 
 # Make the Flowdown runtime CLI available to generated flow artifacts and
 # provider processes in both documented forms:

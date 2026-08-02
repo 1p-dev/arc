@@ -143,10 +143,11 @@ export type HistoryReadServiceApiKeyProvision =
 export function ensureHistoryReadServiceApiKey(
   input: {
     knownToken?: string;
+    replaceUnproven?: boolean;
   } = {},
 ): HistoryReadServiceApiKeyProvision {
   const now = Date.now();
-  const existing = listApiKeys().find(
+  const existing = listApiKeys().filter(
     (record) =>
       record.name === HISTORY_READ_SERVICE_KEY_NAME &&
       record.revokedAt === null &&
@@ -154,14 +155,26 @@ export function ensureHistoryReadServiceApiKey(
       record.scopes.length === 1 &&
       record.scopes[0] === "history.read",
   );
-  if (existing) {
-    const knownToken = input.knownToken?.trim(); // secret-scan-ok: caller-supplied reference only
-    const proven = knownToken ? resolveApiKeyByToken(knownToken) : null;
+  const knownToken = input.knownToken?.trim(); // secret-scan-ok: caller-supplied reference only
+  const proven = knownToken ? resolveApiKeyByToken(knownToken) : null;
+  const provenExisting = proven ? existing.find((record) => record.id === proven.id) : undefined;
+  if (provenExisting) {
+    if (input.replaceUnproven) {
+      for (const record of existing) {
+        if (record.id !== provenExisting.id) revokeApiKey(record.id);
+      }
+    }
     return {
       created: false,
-      record: existing,
-      ...(proven?.id === existing.id ? { token: knownToken } : {}),
+      record: provenExisting,
+      token: knownToken,
     };
+  }
+  if (existing.length > 0 && !input.replaceUnproven) {
+    return { created: false, record: existing[0]! };
+  }
+  if (input.replaceUnproven) {
+    for (const record of existing) revokeApiKey(record.id);
   }
   const created = createApiKey({
     name: HISTORY_READ_SERVICE_KEY_NAME,

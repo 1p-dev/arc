@@ -904,7 +904,11 @@ export async function startGatewayServer(
   }
   coreBootMark("after-plugins");
   if (!minimalTestGateway) {
-    startSessionLocatorRuntime();
+    startSessionLocatorRuntime({
+      onCredentialError: (error) => {
+        log.warn(`history reader credential provisioning failed: ${String(error)}`);
+      },
+    });
   }
   const channelLogs = Object.fromEntries(
     listChannelPlugins().map((plugin) => [plugin.id, logChannels.child(plugin.id)]),

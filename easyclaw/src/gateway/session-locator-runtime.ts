@@ -3,6 +3,7 @@ import {
   startSessionLocatorCatchupWorker,
   stopSessionLocatorCatchupWorker,
 } from "./chat-history-index.js";
+import { provisionHistoryReadServiceCredential } from "./session-locator-history-credential.js";
 
 const SURFACE_PRIORITY_BRIDGE = Symbol.for("easy.session-locator.surface-priority");
 
@@ -16,8 +17,15 @@ function runtimeGlobal(): Record<PropertyKey, unknown> {
   return globalThis as unknown as Record<PropertyKey, unknown>;
 }
 
-/** Start catch-up and expose the process-local bridge used by plugin surfaces. */
-export function startSessionLocatorRuntime(): void {
+/** Start catch-up, credential provisioning and the process-local surface bridge. */
+export function startSessionLocatorRuntime(params: {
+  onCredentialError?: (error: unknown) => void;
+} = {}): void {
+  try {
+    provisionHistoryReadServiceCredential();
+  } catch (error) {
+    params.onCredentialError?.(error);
+  }
   runtimeGlobal()[SURFACE_PRIORITY_BRIDGE] = prioritizeSurfaceSession;
   startSessionLocatorCatchupWorker();
 }
