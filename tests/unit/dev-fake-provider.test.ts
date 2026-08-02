@@ -21,7 +21,9 @@ import {
 import {
   buildProviderModelDefs,
   contextWindowFor,
+  DEV_FAKE_API_KEY,
   DEV_FAKE_MODELS,
+  DEV_FAKE_PROVIDER_ID,
   DEV_FAKE_TOOL_MODEL_ID,
   devFakeAgentId,
   devFakeAgentToolProfile,
@@ -29,9 +31,11 @@ import {
 import { applyDevFakeRoutingMutations } from "../../plugin/src/dev-fake-provider/routing-table.js";
 import { applyDevFakeMutations } from "../../plugin/src/dev-fake-provider/index.js";
 import {
+  renderProvisionalCompactionEntryMarker,
   renderCanonicalCompactionSystemInstruction,
   renderEasyCompactionRequestEnvelope,
 } from "../../easyclaw/src/agents/compaction-prompt.js";
+import { summarizeInStagesV2 } from "../../easyclaw/src/agents/compaction.js";
 
 const ISO = "2026-06-02T00:00:00Z";
 const COMPACTION_ENTRY_A =
@@ -308,6 +312,23 @@ describe("dev-fake-provider compaction fixture", () => {
         ],
       }),
     ).toEqual({ ok: true, reportOnly: false });
+    expect(
+      validateV2CompactionTransport({
+        messages: [
+          {
+            role: "system",
+            content: renderCanonicalCompactionSystemInstruction({
+              variant: "initial",
+              additionalInstructions: [
+                "Preserve exact identifiers.",
+                "Additional focus:\nKeep the active blocker.",
+              ],
+            }),
+          },
+          messages[1],
+        ],
+      }),
+    ).toEqual({ ok: true, reportOnly: false });
     expect(validateV2CompactionTransport({ messages, tools: [] })).toEqual({
       ok: false,
       reason: "tools_present",
@@ -428,6 +449,50 @@ describe("dev-fake-provider compaction fixture", () => {
       });
     },
   );
+
+  it("allows markerless source only for the canonical merge carrier", () => {
+    const markerlessEnvelope = renderEasyCompactionRequestEnvelope({
+      serializedConversation: "user: checkpoint fragment without locator metadata",
+    });
+    for (const variant of ["initial", "update", "split_turn"] as const) {
+      expect(
+        validateV2CompactionTransport({
+          messages: [
+            {
+              role: "system",
+              content: renderCanonicalCompactionSystemInstruction({ variant }),
+            },
+            { role: "user", content: markerlessEnvelope },
+          ],
+        }),
+      ).toEqual({ ok: false, reason: "invalid_request_envelope" });
+    }
+    expect(
+      validateV2CompactionTransport({
+        messages: [
+          {
+            role: "system",
+            content: renderCanonicalCompactionSystemInstruction({ variant: "merge" }),
+          },
+          { role: "user", content: markerlessEnvelope },
+        ],
+      }),
+    ).toEqual({ ok: true, reportOnly: false });
+    expect(
+      validateV2CompactionTransport({
+        messages: [
+          {
+            role: "system",
+            content: renderCanonicalCompactionSystemInstruction({
+              variant: "update",
+              reportOnly: true,
+            }),
+          },
+          { role: "user", content: markerlessEnvelope },
+        ],
+      }),
+    ).toEqual({ ok: false, reason: "invalid_request_envelope" });
+  });
 
   it("parses unique real ids through the provisional marker seam", () => {
     expect(
@@ -657,6 +722,55 @@ describe("dev-fake-provider HTTP server", () => {
     expect(json.choices[0].message.content).not.toContain("DO_NOT_COPY_V2_SOURCE");
     expect(json.choices[0].message.content).toContain(DEV_FAKE_COMPACTION_TRANSPORT_PROOF);
     expect(json.usage).toEqual(expectedUsage(messages, expected));
+  });
+
+  it("runs a multi-stage v2 compaction through the real completion adapter", async () => {
+    const url = await start();
+    const modelDefinition = buildProviderModelDefs().find((model) => model.id === "echo-64k");
+    expect(modelDefinition).toBeDefined();
+    const nonce = "loopback-multi-stage";
+    const messages = Array.from({ length: 4 }, (_, index) => {
+      const timestamp = Date.parse(`2026-08-02T10:0${index}:00.000Z`);
+      const marker = renderProvisionalCompactionEntryMarker({
+        entryId: `loopback-entry-${index}`,
+        turnNo: index + 1,
+        timestamp,
+        nonce,
+      });
+      return {
+        role: "user" as const,
+        content: `${marker}\n${`source-${index} `.repeat(1_500)}`,
+        timestamp,
+      };
+    });
+    const result = await summarizeInStagesV2({
+      messages,
+      model: {
+        ...modelDefinition!,
+        provider: DEV_FAKE_PROVIDER_ID,
+        baseUrl: url.replace(/\/chat\/completions$/u, ""),
+      } as any,
+      apiKey: DEV_FAKE_API_KEY, // secret-scan-ok -- loopback fixture placeholder
+      signal: new AbortController().signal,
+      reserveTokens: 8_192,
+      maxChunkTokens: 4_000,
+      contextWindow: 64_000,
+      expectedNonce: nonce,
+      instructionBlocks: ["Preserve exact identifiers."],
+      parts: 2,
+      minMessagesForSplit: 2,
+    });
+    expect(result.checkpoint).toContain(DEV_FAKE_COMPACTION_FIXTURE_MARKER);
+    expect(result.reportStatus).toBe("valid");
+    expect(result.reportFragments.length).toBeGreaterThan(1);
+    expect(
+      result.reportFragments.every((fragment) =>
+        fragment.report.includes(DEV_FAKE_COMPACTION_TRANSPORT_PROOF),
+      ),
+    ).toBe(true);
+    expect(result.reportFragments.flatMap((fragment) => fragment.entryIds)).toEqual(
+      messages.map((_message, index) => `loopback-entry-${index}`),
+    );
   });
 
   it.each([

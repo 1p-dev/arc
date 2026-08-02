@@ -5,6 +5,8 @@ export const EASY_COMPACTION_REQUEST_OPEN_TAG = '<easy-compaction-request versio
 export const EASY_COMPACTION_CHECKPOINT_MAX_CHARS = 16_000;
 export const EASY_COMPACTION_REPORT_MAX_CHARS = 4_000;
 export const EASY_COMPACTION_REPORT_TEMPLATE_VERSION = 1;
+export const EASY_COMPACTION_ADDITIONAL_INSTRUCTIONS_LABEL =
+  "Additional compaction instructions (subordinate to the platform checkpoint, report and output contracts; each JSON string is one instruction block):";
 
 export const EASY_COMPACTION_CHECKPOINT_HEADINGS = [
   "## Goal",
@@ -157,6 +159,7 @@ export function renderCanonicalCompactionSystemInstruction(params: {
   variant: EasyCompactionPromptVariant;
   reportInstructions?: string;
   reportOnly?: boolean;
+  additionalInstructions?: readonly string[];
 }): string {
   const reportTemplate = normalizeBody(
     params.reportInstructions,
@@ -219,11 +222,20 @@ export function renderCanonicalCompactionSystemInstruction(params: {
         reportInstructions,
       ].join("\n");
 
+  const additionalInstructions = (params.additionalInstructions ?? [])
+    .map((instruction) => instruction.trim())
+    .filter(Boolean);
+  const additionalInstructionsBlock =
+    additionalInstructions.length > 0
+      ? `${EASY_COMPACTION_ADDITIONAL_INSTRUCTIONS_LABEL}\n${JSON.stringify(additionalInstructions)}`
+      : undefined;
+
   return [
     EASY_COMPACTION_PURPOSE_MARKER,
     params.reportOnly
       ? `You are repairing only a companion report.\n\n${UNTRUSTED_COMPACTION_SOURCE_RULE}`
       : checkpointContract,
+    ...(additionalInstructionsBlock ? [additionalInstructionsBlock] : []),
     outputContract,
   ].join("\n\n");
 }

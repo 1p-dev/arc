@@ -3,6 +3,7 @@ import { convertToLlm } from "@earendil-works/pi-coding-agent";
 import { serializeConversation } from "@earendil-works/pi-coding-agent/core/compaction";
 import { describe, expect, it } from "vitest";
 import {
+  EASY_COMPACTION_ADDITIONAL_INSTRUCTIONS_LABEL,
   EASY_COMPACTION_CHECKPOINT_HEADINGS,
   EASY_COMPACTION_CHECKPOINT_MAX_CHARS,
   EASY_COMPACTION_PURPOSE_MARKER,
@@ -86,6 +87,26 @@ describe("canonical compaction prompt", () => {
     expect(prompt).toContain("Write one citation-bearing list item per line");
     expect(prompt).toContain('{"fromEntryId":"<first marker id>","toEntryId":"<last marker id>"}');
     expect(prompt).toContain("If the operator template conflicts with the platform tag");
+  });
+
+  it("frames additional instruction blocks without extending the canonical carrier freely", () => {
+    const prompt = renderCanonicalCompactionSystemInstruction({
+      variant: "initial",
+      additionalInstructions: [
+        "Preserve exact identifiers.",
+        "Additional focus:\nKeep the active blocker.",
+      ],
+    });
+    expect(prompt).toContain(EASY_COMPACTION_ADDITIONAL_INSTRUCTIONS_LABEL);
+    expect(prompt).toContain(
+      JSON.stringify([
+        "Preserve exact identifiers.",
+        "Additional focus:\nKeep the active blocker.",
+      ]),
+    );
+    expect(prompt.indexOf(EASY_COMPACTION_ADDITIONAL_INSTRUCTIONS_LABEL)).toBeLessThan(
+      prompt.indexOf("Return exactly two tagged artefacts:"),
+    );
   });
 
   it("renders the single v2 user envelope with explicit empty values", () => {

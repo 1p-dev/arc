@@ -179,6 +179,7 @@ export function buildV2CompactorRequest(params: {
     variant: params.variant,
     reportInstructions: params.reportInstructions,
     reportOnly: params.reportOnly,
+    additionalInstructions: params.instructionBlocks,
   });
   const userEnvelope = renderEasyCompactionRequestEnvelope({
     previousSummary: params.previousSummary,
@@ -192,10 +193,9 @@ export function buildV2CompactorRequest(params: {
   });
   return buildEasyCompactorRequest({
     systemInstruction,
-    instructionBlocks: params.instructionBlocks,
     userEnvelope,
     estimatedFixedInputTokens: /* secret-scan-ok: token estimate */ estimateTextTokens(
-      [systemInstruction, ...(params.instructionBlocks ?? []), fixedEnvelope].join("\n\n"),
+      [systemInstruction, fixedEnvelope].join("\n\n"),
     ),
     estimatedSourceInputTokens: estimateTextTokens(params.serializedConversation), // secret-scan-ok: token estimate
   });

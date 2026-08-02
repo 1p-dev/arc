@@ -73,12 +73,28 @@ export const DEV_FAKE_COMPACTION_TRANSPORT_ERROR_CODE = "invalid_easy_compaction
 
 const EASY_COMPACTION_V2_REQUEST_CLOSE_TAG = "</easy-compaction-request>";
 const MAX_COMPACTOR_SYSTEM_INSTRUCTION_CHARS = 16_000;
-const CANONICAL_COMPACTION_VARIANT_INSTRUCTIONS = [
-  "Create a new checkpoint from the covered source region.",
-  "Update <previous-summary> as prior task state using the newer covered source region. Preserve still-current state and replace superseded state.",
-  "Merge the supplied checkpoint fragments into one current task state. Prefer newer state when fragments conflict.",
-  "Checkpoint this prefix of a split turn, preserving the original request and the state needed to understand its retained suffix.",
+const CANONICAL_COMPACTION_VARIANTS = [
+  {
+    variant: "initial",
+    instruction: "Create a new checkpoint from the covered source region.",
+  },
+  {
+    variant: "update",
+    instruction:
+      "Update <previous-summary> as prior task state using the newer covered source region. Preserve still-current state and replace superseded state.",
+  },
+  {
+    variant: "merge",
+    instruction:
+      "Merge the supplied checkpoint fragments into one current task state. Prefer newer state when fragments conflict.",
+  },
+  {
+    variant: "split_turn",
+    instruction:
+      "Checkpoint this prefix of a split turn, preserving the original request and the state needed to understand its retained suffix.",
+  },
 ] as const;
+type CanonicalCompactionVariant = (typeof CANONICAL_COMPACTION_VARIANTS)[number]["variant"];
 const ORDINARY_BASE_PROMPT_SIGNATURES = [
   "## Skills (mandatory)",
   "<available_skills>",
@@ -112,6 +128,8 @@ const CANONICAL_REPORT_TEMPLATE_OPEN =
   "Operator-owned report content template (subordinate to the platform rules above):\n";
 const CANONICAL_REPORT_TEMPLATE_CLOSE =
   "\n\nIf the operator template conflicts with the platform tag, cap, list-item or citation rules, follow the platform rules.";
+const CANONICAL_ADDITIONAL_INSTRUCTIONS_LABEL =
+  "Additional compaction instructions (subordinate to the platform checkpoint, report and output contracts; each JSON string is one instruction block):";
 
 export type V2CompactionTransportValidation =
   | { ok: true; reportOnly: boolean }
@@ -221,7 +239,10 @@ function containsInOrder(source: string, values: readonly string[]): boolean {
   return true;
 }
 
-function hasCanonicalRequestEnvelope(requestText: string): boolean {
+function hasCanonicalRequestEnvelope(
+  requestText: string,
+  options: { requireEntryMarkers: boolean },
+): boolean {
   const tags = [
     EASY_COMPACTION_V2_REQUEST_OPEN_TAG,
     "<previous-summary>",
@@ -240,7 +261,9 @@ function hasCanonicalRequestEnvelope(requestText: string): boolean {
   ) {
     return false;
   }
-  return extractProvisionalCompactionEntryIds(requestText).length > 0;
+  return (
+    !options.requireEntryMarkers || extractProvisionalCompactionEntryIds(requestText).length > 0
+  );
 }
 
 function canonicalReportInstructionsPrefix(): string {
@@ -297,31 +320,75 @@ function canonicalOutputContractPrefix(reportOnly: boolean): string {
   return `${outputLines.join("\n")}\n\n${canonicalReportInstructionsPrefix()}`;
 }
 
-function matchesCanonicalSystemFrame(systemText: string, reportOnly: boolean): boolean {
+function matchCanonicalSystemFrame(
+  systemText: string,
+  reportOnly: boolean,
+): CanonicalCompactionVariant | "report_only" | undefined {
   const checkpointOrRepairContract = reportOnly
     ? `You are repairing only a companion report.\n\n${CANONICAL_UNTRUSTED_SOURCE_RULE}`
     : undefined;
   const variants = reportOnly
-    ? [checkpointOrRepairContract!]
-    : CANONICAL_COMPACTION_VARIANT_INSTRUCTIONS.map(canonicalCheckpointContract);
-  return variants.some((variantContract) => {
-    const prefix = [
-      EASY_COMPACTION_V2_SYSTEM_PURPOSE_MARKER,
-      variantContract,
-      canonicalOutputContractPrefix(reportOnly),
-    ].join("\n\n");
-    if (!systemText.startsWith(prefix) || !systemText.endsWith(CANONICAL_REPORT_TEMPLATE_CLOSE)) {
-      return false;
-    }
-    const reportTemplate = systemText.slice(
-      prefix.length,
-      systemText.length - CANONICAL_REPORT_TEMPLATE_CLOSE.length,
+    ? [{ variant: "report_only" as const, contract: checkpointOrRepairContract! }]
+    : CANONICAL_COMPACTION_VARIANTS.map(({ variant, instruction }) => ({
+        variant,
+        contract: canonicalCheckpointContract(instruction),
+      }));
+  for (const { variant, contract: variantContract } of variants) {
+    const variantPrefix = [EASY_COMPACTION_V2_SYSTEM_PURPOSE_MARKER, variantContract].join(
+      "\n\n",
     );
-    return reportTemplate.length > 0 && reportTemplate === reportTemplate.trim();
-  });
+    if (!systemText.startsWith(`${variantPrefix}\n\n`)) {
+      continue;
+    }
+    let remaining = systemText.slice(variantPrefix.length + 2);
+    if (remaining.startsWith(`${CANONICAL_ADDITIONAL_INSTRUCTIONS_LABEL}\n`)) {
+      const blockEnd = remaining.indexOf("\n\n");
+      if (blockEnd < 0) continue;
+      const block = remaining.slice(0, blockEnd);
+      const payload = block.slice(CANONICAL_ADDITIONAL_INSTRUCTIONS_LABEL.length + 1);
+      try {
+        const parsed = JSON.parse(payload) as unknown;
+        if (
+          !Array.isArray(parsed) ||
+          parsed.length === 0 ||
+          !parsed.every(
+            (instruction) =>
+              typeof instruction === "string" &&
+              instruction.length > 0 &&
+              instruction === instruction.trim(),
+          ) ||
+          JSON.stringify(parsed) !== payload
+        ) {
+          continue;
+        }
+      } catch {
+        continue;
+      }
+      remaining = remaining.slice(blockEnd + 2);
+    }
+    const outputPrefix = canonicalOutputContractPrefix(reportOnly);
+    if (
+      !remaining.startsWith(outputPrefix) ||
+      !remaining.endsWith(CANONICAL_REPORT_TEMPLATE_CLOSE)
+    ) {
+      continue;
+    }
+    const reportTemplate = remaining.slice(
+      outputPrefix.length,
+      remaining.length - CANONICAL_REPORT_TEMPLATE_CLOSE.length,
+    );
+    if (reportTemplate.length > 0 && reportTemplate === reportTemplate.trim()) {
+      return variant;
+    }
+  }
+  return undefined;
 }
 
-function hasCanonicalSystemInstruction(systemText: string): { ok: boolean; reportOnly: boolean } {
+function hasCanonicalSystemInstruction(
+  systemText: string,
+):
+  | { ok: true; reportOnly: boolean; variant: CanonicalCompactionVariant | "report_only" }
+  | { ok: false; reportOnly: false } {
   if (
     !systemText.startsWith(`${EASY_COMPACTION_V2_SYSTEM_PURPOSE_MARKER}\n\n`) ||
     countOccurrences(systemText, EASY_COMPACTION_V2_SYSTEM_PURPOSE_MARKER) !== 1
@@ -330,10 +397,8 @@ function hasCanonicalSystemInstruction(systemText: string): { ok: boolean; repor
   }
 
   const reportOnly = systemText.includes("You are repairing only a companion report.");
-  return {
-    ok: matchesCanonicalSystemFrame(systemText, reportOnly),
-    reportOnly,
-  };
+  const variant = matchCanonicalSystemFrame(systemText, reportOnly);
+  return variant ? { ok: true, reportOnly, variant } : { ok: false, reportOnly: false };
 }
 
 /**
@@ -378,7 +443,11 @@ export function validateV2CompactionTransport(
   if (!systemValidation.ok) {
     return { ok: false, reason: "invalid_system_instruction" };
   }
-  if (!hasCanonicalRequestEnvelope(requestText)) {
+  if (
+    !hasCanonicalRequestEnvelope(requestText, {
+      requireEntryMarkers: systemValidation.reportOnly || systemValidation.variant !== "merge",
+    })
+  ) {
     return { ok: false, reason: "invalid_request_envelope" };
   }
   return { ok: true, reportOnly: systemValidation.reportOnly };

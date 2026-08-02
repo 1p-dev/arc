@@ -240,6 +240,11 @@ describe("v2 staged compaction", () => {
       requests.every((request) => request.systemPrompt.includes("Platform split-prefix contract")),
     ).toBe(true);
     expect(
+      requests.every((request) =>
+        request.systemPrompt.includes("Additional compaction instructions (subordinate to"),
+      ),
+    ).toBe(true);
+    expect(
       requests.every(
         (request) =>
           request.systemPrompt.indexOf("Operator split focus.") <
