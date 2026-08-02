@@ -14,6 +14,12 @@ import {
   reapPassthroughSessionsOnce,
   type PassthroughReaperDependencies,
 } from "../../plugin/src/passthrough-reaper.js";
+import { closeDb, setDbPathForTests } from "../../plugin/src/db.js";
+import {
+  getCompactionReport,
+  upsertCompactionReport,
+  type CompactionReportRecord,
+} from "../../easyclaw/src/gateway/compaction-reports-store.js";
 
 const NOW = Date.parse("2026-07-18T12:00:00.000Z");
 const EXPIRED_AT = NOW - 73 * 60 * 60 * 1000;
@@ -21,9 +27,16 @@ const LIVE_AT = NOW - 2 * 60 * 60 * 1000;
 
 const temporaryDirectories: string[] = [];
 let chatCatalogOverrideActive = false;
+let orchestrationDbOverrideActive = false;
 
 afterEach(() => {
   vi.restoreAllMocks();
+  if (orchestrationDbOverrideActive) {
+    closeDb();
+    setDbPathForTests(null);
+    orchestrationDbOverrideActive = false;
+    chatCatalogOverrideActive = false;
+  }
   if (chatCatalogOverrideActive) {
     closeChatCatalogDbForTests();
     setChatCatalogDbPathForTests(null);
@@ -455,6 +468,83 @@ describe("passthrough permanent retention reaper", () => {
     expect(state.store.has(key)).toBe(true);
     expect(existsSync(live)).toBe(true);
     expect(state.metadataDeletes).toEqual([]);
+  });
+
+  it("seeds bounded report pruning before exact Trash and catalogue metadata deletion", async () => {
+    const directory = createDirectoryTree();
+    const root = path.dirname(path.dirname(path.dirname(directory)));
+    setDbPathForTests(path.join(root, "orchestration.db"));
+    orchestrationDbOverrideActive = true;
+    chatCatalogOverrideActive = true;
+    const key = "agent:passthrough:report-cleanup";
+    const sessionId = "report-cleanup-generation";
+    const snapshot = proof({ key, currentId: sessionId, lineageStatus: "current_absent" });
+    const report: CompactionReportRecord = {
+      sessionKey: key,
+      operationId: "report-cleanup-operation",
+      reportEntryId: "report-cleanup-entry",
+      compactionEntryId: "report-cleanup-compaction",
+      coveredRange: {
+        firstEntryId: "report-cleanup-first",
+        lastEntryId: "report-cleanup-last",
+        fromTs: 1_000,
+        toTs: 2_000,
+      },
+      report: "Report retained for bounded background pruning.",
+      createdAt: "2026-07-18T10:00:00.000Z",
+    };
+    const db = getChatCatalogDb();
+    const updatedAt = new Date(EXPIRED_AT).toISOString();
+    db.prepare(
+      `INSERT INTO session_index
+         (sessionKey, sessionId, agentId, createdAt, updatedAt)
+       VALUES (?, ?, 'passthrough', ?, ?)`,
+    ).run(key, sessionId, updatedAt, updatedAt);
+    db.prepare(
+      `INSERT INTO trash_index
+         (entityType, entityKey, projectId, title, deletedAt, snapshotVersion, snapshotJson)
+       VALUES ('chat', ?, 'default', NULL, ?, 1, ?)`,
+    ).run(key, updatedAt, JSON.stringify(snapshot));
+    upsertCompactionReport(report);
+    const cutoff = db
+      .prepare("SELECT MAX(rowid) AS rowId FROM compaction_reports WHERE sessionKey = ?")
+      .get(key) as { rowId: number };
+    const state = harness({
+      directory,
+      storeRows: [[key, { sessionId, updatedAt: EXPIRED_AT }]],
+      proofByKey: new Map([[key, snapshot]]),
+    });
+    const {
+      assertMetadataIdentity: _useDefaultIdentityGuard,
+      deleteMetadataExact: _useDefaultMetadataDelete,
+      ...overrides
+    } = state.dependencies;
+
+    const result = await reapPassthroughSessionsOnce(state.log, overrides);
+
+    expect(result).toMatchObject({ expiredCandidates: 1, removed: 1, deferred: 0 });
+    expect(
+      db.prepare("SELECT 1 FROM session_index WHERE sessionKey = ?").get(key),
+    ).toBeUndefined();
+    expect(
+      db
+        .prepare("SELECT 1 FROM trash_index WHERE entityType = 'chat' AND entityKey = ?")
+        .get(key),
+    ).toBeUndefined();
+    expect(
+      db.prepare("SELECT COUNT(*) AS count FROM compaction_reports WHERE sessionKey = ?").get(key),
+    ).toEqual({ count: 1 });
+    expect(
+      db.prepare(
+        `SELECT reportState, reportPruneSessionId, reportPruneThroughRowId
+           FROM session_locator_state WHERE sessionKey = ?`,
+      ).get(key),
+    ).toEqual({
+      reportState: "pruning",
+      reportPruneSessionId: sessionId,
+      reportPruneThroughRowId: cutoff.rowId,
+    });
+    expect(getCompactionReport(key, report.operationId)).toBeNull();
   });
 
   it("retries an old catalogue-backed orphan but leaves newer orphan files alone", async () => {

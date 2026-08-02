@@ -8,6 +8,15 @@ import {
   type ChatTrashLineageStatus,
   type ChatTrashProofSnapshotV1,
 } from "openclaw/plugin-sdk/chat-catalog";
+import {
+  COMPACTION_REPORT_CUSTOM_TYPE,
+  getCompactionReport,
+  repairSessionReports,
+  resetCompactionReportsStoreForTest,
+  runSessionCompactionReportRepairSliceForTests,
+  upsertCompactionReport,
+  type CompactionReportRecord,
+} from "../../easyclaw/src/gateway/compaction-reports-store.js";
 
 vi.mock("openclaw/plugin-sdk/system-entry", () => ({
   appendSystemEntry: vi.fn(() => ({ ok: true, messageId: "test-system-entry" })),
@@ -160,6 +169,7 @@ beforeEach(() => {
   sessionStoreMocks.refreshTitleCache.mockReset().mockResolvedValue(true);
   tmpDir = nodeFs.mkdtempSync(nodePath.join(nodeOs.tmpdir(), "session-index-"));
   setDbPathForTests(nodePath.join(tmpDir, "test.db"));
+  resetCompactionReportsStoreForTest();
   sessionStoreMocks.get.mockImplementation((_storePath: string, sessionKey: string) => {
     const row = getChatCatalogDb().prepare(
       `SELECT chat.sessionId,
@@ -189,6 +199,7 @@ beforeEach(() => {
 
 afterEach(() => {
   delete (globalThis as unknown as Record<PropertyKey, unknown>)[locatorSurfacePriorityBridge];
+  resetCompactionReportsStoreForTest();
   setTrashProofCaptureForTests(null);
   closeDb();
   setDbPathForTests(null);
@@ -231,6 +242,58 @@ function insertRow(params: {
   if (params.projectId && params.projectId !== DEFAULT_PROJECT_ID) {
     setSessionProjectIds([params.sessionKey], params.projectId);
   }
+}
+
+function reportRecord(
+  sessionKey: string,
+  operationId: string,
+  report = `Report for ${operationId}.`,
+): CompactionReportRecord {
+  return {
+    sessionKey,
+    operationId,
+    reportEntryId: `${operationId}-report-entry`,
+    compactionEntryId: `${operationId}-compaction-entry`,
+    coveredRange: {
+      firstEntryId: `${operationId}-first-entry`,
+      lastEntryId: `${operationId}-last-entry`,
+      fromTs: 1_000,
+      toTs: 2_000,
+    },
+    report,
+    createdAt: "2026-08-02T12:00:00.000Z",
+  };
+}
+
+function writeReportTranscript(
+  transcriptPath: string,
+  sessionId: string,
+  report: CompactionReportRecord,
+): void {
+  const reportEntry = {
+    type: "custom",
+    id: report.reportEntryId,
+    parentId: report.compactionEntryId,
+    timestamp: report.createdAt,
+    customType: COMPACTION_REPORT_CUSTOM_TYPE,
+    data: {
+      operationId: report.operationId,
+      compactionEntryId: report.compactionEntryId,
+      coveredRange: report.coveredRange,
+      report: report.report,
+    },
+  };
+  nodeFs.writeFileSync(
+    transcriptPath,
+    `${JSON.stringify({
+      type: "session",
+      version: 3,
+      id: sessionId,
+      timestamp: "2026-08-02T11:00:00.000Z",
+      cwd: tmpDir,
+    })}\n${JSON.stringify(reportEntry)}\n`,
+    "utf8",
+  );
 }
 
 describe("sessionIndexList", () => {
@@ -1186,6 +1249,198 @@ describe("verified Trash moves", () => {
     expect(trashChatCount()).toBe(0);
   });
 
+  it("seeds bounded report pruning before proof and catalogue removal", () => {
+    const sessionKey = "agent:main:aa:purged-report-cleanup";
+    const sessionId = "sid-purged-report-cleanup";
+    insertRow({ sessionKey, sessionId });
+    expect(moveIndexedChatToTrash(sessionKey)).toBe(true);
+    for (let index = 0; index <= 200; index += 1) {
+      upsertCompactionReport(reportRecord(sessionKey, `purged-report-${index}`));
+    }
+    sessionStoreMocks.get.mockReturnValue(undefined);
+
+    expect(trashChatPurgeTreeResult(sessionKey)).toEqual({
+      purgedKeys: [sessionKey],
+      deletedIndexKeys: [sessionKey],
+      preservedIndexKeys: [],
+    });
+    expect(trashChatCount()).toBe(0);
+    expect(
+      getChatCatalogDb()
+        .prepare("SELECT 1 FROM session_index WHERE sessionKey = ?")
+        .get(sessionKey),
+    ).toBeUndefined();
+    expect(
+      getChatCatalogDb()
+        .prepare("SELECT COUNT(*) AS count FROM compaction_reports WHERE sessionKey = ?")
+        .get(sessionKey),
+    ).toEqual({ count: 201 });
+    expect(
+      getChatCatalogDb()
+        .prepare(
+          `SELECT reportState, reportPruneSessionId, reportPruneThroughRowId
+             FROM session_locator_state WHERE sessionKey = ?`,
+        )
+        .get(sessionKey),
+    ).toEqual({
+      reportState: "pruning",
+      reportPruneSessionId: sessionId,
+      reportPruneThroughRowId: expect.any(Number),
+    });
+    expect(getCompactionReport(sessionKey, "purged-report-200")).toBeNull();
+
+    expect(runSessionCompactionReportRepairSliceForTests()).toMatchObject({
+      status: "indexing",
+      sessionKey,
+      bytesRead: 0,
+    });
+    expect(
+      getChatCatalogDb()
+        .prepare("SELECT COUNT(*) AS count FROM compaction_reports WHERE sessionKey = ?")
+        .get(sessionKey),
+    ).toEqual({ count: 1 });
+    resetCompactionReportsStoreForTest();
+    expect(runSessionCompactionReportRepairSliceForTests()).toMatchObject({
+      status: "ready",
+      sessionKey,
+      bytesRead: 0,
+    });
+    expect(
+      getChatCatalogDb()
+        .prepare("SELECT COUNT(*) AS count FROM compaction_reports WHERE sessionKey = ?")
+        .get(sessionKey),
+    ).toEqual({ count: 0 });
+    expect(
+      getChatCatalogDb()
+        .prepare("SELECT reportPruneSessionId FROM session_locator_state WHERE sessionKey = ?")
+        .get(sessionKey),
+    ).toEqual({ reportPruneSessionId: null });
+  });
+
+  it("keeps a preserved newer generation hidden until its authoritative report rebuild", () => {
+    const sessionKey = "agent:main:aa:preserved-report-rebuild";
+    const purgedSessionId = "sid-preserved-old";
+    const currentSessionId = "sid-preserved-current";
+    insertRow({ sessionKey, sessionId: purgedSessionId });
+    expect(moveIndexedChatToTrash(sessionKey)).toBe(true);
+    const oldReport = reportRecord(sessionKey, "preserved-old-report");
+    const currentReport = reportRecord(sessionKey, "preserved-current-report");
+    upsertCompactionReport(oldReport);
+    upsertCompactionReport(currentReport);
+    sessionStoreMocks.get.mockReturnValue({
+      sessionId: currentSessionId,
+      updatedAt: Date.parse("2026-08-02T13:00:00.000Z"),
+    });
+
+    expect(
+      trashChatPurgeTreeResult(sessionKey, undefined, undefined, {
+        forceTrashGeneration: true,
+      }),
+    ).toEqual({
+      purgedKeys: [sessionKey],
+      deletedIndexKeys: [],
+      preservedIndexKeys: [sessionKey],
+    });
+    expect(
+      getChatCatalogDb()
+        .prepare("SELECT sessionId FROM session_index WHERE sessionKey = ?")
+        .get(sessionKey),
+    ).toEqual({ sessionId: currentSessionId });
+    expect(
+      getChatCatalogDb()
+        .prepare("SELECT COUNT(*) AS count FROM compaction_reports WHERE sessionKey = ?")
+        .get(sessionKey),
+    ).toEqual({ count: 2 });
+    expect(getCompactionReport(sessionKey, oldReport.operationId)).toBeNull();
+    expect(getCompactionReport(sessionKey, currentReport.operationId)).toBeNull();
+    expect(
+      getChatCatalogDb()
+        .prepare("SELECT reportPruneSessionId FROM session_locator_state WHERE sessionKey = ?")
+        .get(sessionKey),
+    ).toEqual({ reportPruneSessionId: purgedSessionId });
+
+    const transcriptPath = nodePath.join(tmpDir, `${currentSessionId}.jsonl`);
+    writeReportTranscript(transcriptPath, currentSessionId, currentReport);
+    repairSessionReports(sessionKey, transcriptPath);
+
+    expect(getCompactionReport(sessionKey, oldReport.operationId)).toBeNull();
+    expect(getCompactionReport(sessionKey, currentReport.operationId)).toBeNull();
+    expect(
+      getChatCatalogDb()
+        .prepare("SELECT COUNT(*) AS count FROM compaction_reports WHERE sessionKey = ?")
+        .get(sessionKey),
+    ).toEqual({ count: 2 });
+    expect(
+      getChatCatalogDb()
+        .prepare(
+          `SELECT reportState, reportPruneSessionId
+             FROM session_locator_state WHERE sessionKey = ?`,
+        )
+        .get(sessionKey),
+    ).toEqual({ reportState: "pruning", reportPruneSessionId: purgedSessionId });
+
+    expect(runSessionCompactionReportRepairSliceForTests()).toMatchObject({
+      status: "indexing",
+      sessionKey,
+      bytesRead: 0,
+    });
+    expect(
+      getChatCatalogDb()
+        .prepare("SELECT COUNT(*) AS count FROM compaction_reports WHERE sessionKey = ?")
+        .get(sessionKey),
+    ).toEqual({ count: 0 });
+    expect(
+      getChatCatalogDb()
+        .prepare(
+          `SELECT reportState, reportPruneSessionId
+             FROM session_locator_state WHERE sessionKey = ?`,
+        )
+        .get(sessionKey),
+    ).toEqual({ reportState: "unindexed", reportPruneSessionId: purgedSessionId });
+
+    repairSessionReports(sessionKey, transcriptPath);
+
+    expect(getCompactionReport(sessionKey, oldReport.operationId)).toBeNull();
+    expect(getCompactionReport(sessionKey, currentReport.operationId)).toEqual(currentReport);
+    expect(
+      getChatCatalogDb()
+        .prepare("SELECT reportPruneSessionId FROM session_locator_state WHERE sessionKey = ?")
+        .get(sessionKey),
+    ).toEqual({ reportPruneSessionId: null });
+  });
+
+  it("seeds report pruning before an agent-scoped hard delete removes the catalogue row", () => {
+    const sessionKey = "agent:main:aa:hard-delete-report-cleanup";
+    const sessionId = "sid-hard-delete-report-cleanup";
+    const report = reportRecord(sessionKey, "hard-delete-report");
+    insertRow({ sessionKey, sessionId });
+    upsertCompactionReport(report);
+
+    expect(trashChatPurgeTreeResult(sessionKey, "main")).toEqual({
+      purgedKeys: [sessionKey],
+      deletedIndexKeys: [sessionKey],
+      preservedIndexKeys: [],
+    });
+    expect(
+      getChatCatalogDb()
+        .prepare("SELECT 1 FROM session_index WHERE sessionKey = ?")
+        .get(sessionKey),
+    ).toBeUndefined();
+    expect(
+      getChatCatalogDb()
+        .prepare(
+          `SELECT reportState, reportPruneSessionId, reportPruneThroughRowId
+             FROM session_locator_state WHERE sessionKey = ?`,
+        )
+        .get(sessionKey),
+    ).toEqual({
+      reportState: "pruning",
+      reportPruneSessionId: sessionId,
+      reportPruneThroughRowId: expect.any(Number),
+    });
+    expect(getCompactionReport(sessionKey, report.operationId)).toBeNull();
+  });
+
   it("refuses an agent-scoped purge when any Trash descendant belongs to another agent", () => {
     const rootKey = "agent:passthrough:scoped-root";
     const childKey = "agent:worker:subagent:scoped-child";
@@ -1395,20 +1650,47 @@ describe("verified Trash moves", () => {
 describe("sessionIndexReconcile", () => {
   it("removes stale metadata only when the transcript is authoritatively absent", () => {
     const sessionKey = "agent:main:aa:stale-absent";
-    insertRow({ sessionKey, sessionId: "sid-stale-absent" });
+    const sessionId = "sid-stale-absent";
+    const report = reportRecord(sessionKey, "stale-absent-report");
+    insertRow({ sessionKey, sessionId });
+    upsertCompactionReport(report);
+    const cutoff = getChatCatalogDb()
+      .prepare("SELECT MAX(rowid) AS rowId FROM compaction_reports WHERE sessionKey = ?")
+      .get(sessionKey) as { rowId: number };
     setTrashProofCaptureForTests((params) => testTrashProof(params, "current_absent"));
     sessionStoreMocks.get.mockReturnValue(undefined);
 
     expect(sessionIndexReconcile("main", new Set())).toBe(1);
     expect(sessionIndexList({ includeDeleted: true })).toEqual([]);
     expect(trashChatCount()).toBe(0);
+    expect(
+      getChatCatalogDb()
+        .prepare("SELECT COUNT(*) AS count FROM compaction_reports WHERE sessionKey = ?")
+        .get(sessionKey),
+    ).toEqual({ count: 1 });
+    expect(
+      getChatCatalogDb()
+        .prepare(
+          `SELECT reportState, reportPruneSessionId, reportPruneThroughRowId
+             FROM session_locator_state WHERE sessionKey = ?`,
+        )
+        .get(sessionKey),
+    ).toEqual({
+      reportState: "pruning",
+      reportPruneSessionId: sessionId,
+      reportPruneThroughRowId: cutoff.rowId,
+    });
+    expect(getCompactionReport(sessionKey, report.operationId)).toBeNull();
   });
 
   it("keeps catalogue metadata when a runtime row returns during stale cleanup", () => {
     const sessionKey = "agent:main:aa:stale-race";
+    const report = reportRecord(sessionKey, "stale-race-report");
     insertRow({ sessionKey, sessionId: "sid-stale-race" });
+    upsertCompactionReport(report);
     setTrashProofCaptureForTests((params) => testTrashProof(params, "current_absent"));
     sessionStoreMocks.get
+      .mockReturnValueOnce(undefined)
       .mockReturnValueOnce(undefined)
       .mockReturnValue({ sessionId: "sid-stale-race" });
 
@@ -1416,6 +1698,12 @@ describe("sessionIndexReconcile", () => {
     expect(sessionIndexList({ includeDeleted: true })).toEqual([
       expect.objectContaining({ sessionKey, sessionId: "sid-stale-race" }),
     ]);
+    expect(getCompactionReport(sessionKey, report.operationId)).toEqual(report);
+    expect(
+      getChatCatalogDb()
+        .prepare("SELECT 1 FROM session_locator_state WHERE sessionKey = ?")
+        .get(sessionKey),
+    ).toBeUndefined();
   });
 
   it("keeps recoverable transcripts and probe failures out of Trash", () => {

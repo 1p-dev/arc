@@ -25,6 +25,7 @@ import {
 } from "openclaw/plugin-sdk/config-runtime";
 
 import { getDb as getOrchestrationDb, sqlParams } from "./db.js";
+import { REPORT_PRUNE_SEED_SQL } from "./report-prune.js";
 
 const PASSTHROUGH_AGENT_ID = "passthrough";
 const PASSTHROUGH_SESSION_PREFIX = `agent:${PASSTHROUGH_AGENT_ID}:`;
@@ -279,9 +280,11 @@ function clearNudgeStateExact(sessionKey: string): void {
 function deleteMetadataExact(sessionKey: string, sessionId: string): void {
   clearNudgeStateExact(sessionKey);
   const db = getChatCatalogDb();
+  const seedReportPrune = db.prepare(REPORT_PRUNE_SEED_SQL);
   db.exec("BEGIN IMMEDIATE");
   try {
     assertExactMetadataIdentity(sessionKey, sessionId);
+    seedReportPrune.run(sessionKey, new Date().toISOString(), sessionId, sessionKey);
     db.prepare(
       `DELETE FROM trash_index
         WHERE entityType = 'chat' AND entityKey = ?

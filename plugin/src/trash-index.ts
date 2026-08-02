@@ -18,6 +18,7 @@ import {
 } from "openclaw/plugin-sdk/config-runtime";
 
 import { DEFAULT_PROJECT_ID, getDb as getOrchestrationDb, sqlParams } from "./db.js";
+import { REPORT_PRUNE_SEED_SQL } from "./report-prune.js";
 
 const getDb = getChatCatalogDb;
 let captureTrashProof = captureChatTrashProof;
@@ -467,9 +468,19 @@ function clearAuthoritativelyAbsentChats(
     "DELETE FROM session_index WHERE sessionKey = ? AND sessionId = ?",
   );
   const removeProject = db.prepare("DELETE FROM session_projects WHERE session_key = ?");
+  const seedReportPrune = db.prepare(REPORT_PRUNE_SEED_SQL);
   db.exec("BEGIN IMMEDIATE");
   try {
     assertStillAbsent();
+    for (const entry of prepared) {
+      const snapshot = entry.input.snapshot;
+      seedReportPrune.run(...sqlParams(
+        snapshot.sessionKey,
+        now(),
+        snapshot.currentSessionId,
+        snapshot.sessionKey,
+      ));
+    }
     for (const entry of prepared) {
       const snapshot = entry.input.snapshot;
       removeIndex.run(...sqlParams(snapshot.sessionKey, snapshot.currentSessionId));
@@ -796,12 +807,14 @@ function hardDeleteUntrashedChat(sessionKey: string, agentId: string): TrashChat
     return { purgedKeys: [], deletedIndexKeys: [], preservedIndexKeys: [] };
   }
   purgeNudgeState([sessionKey]);
+  const seedReportPrune = db.prepare(REPORT_PRUNE_SEED_SQL);
   db.exec("BEGIN IMMEDIATE");
   try {
+    seedReportPrune.run(...sqlParams(sessionKey, now(), current.sessionId, sessionKey));
     db.prepare("DELETE FROM session_projects WHERE session_key = ?").run(...sqlParams(sessionKey));
     const removed = db.prepare(
-      "DELETE FROM session_index WHERE sessionKey = ? AND agentId = ?",
-    ).run(...sqlParams(sessionKey, agentId));
+      "DELETE FROM session_index WHERE sessionKey = ? AND sessionId = ? AND agentId = ?",
+    ).run(...sqlParams(sessionKey, current.sessionId, agentId));
     if (Number(removed.changes ?? 0) !== 1 || indexedChat(sessionKey)) {
       throw new Error(`trash_chat_index_purge_unverified:${sessionKey}`);
     }
@@ -921,6 +934,7 @@ export function trashChatPurgeTreeResult(
     "DELETE FROM session_index WHERE sessionKey = ? AND (sessionId = ? OR sessionId = '')",
   );
   const removeProject = db.prepare("DELETE FROM session_projects WHERE session_key = ?");
+  const seedReportPrune = db.prepare(REPORT_PRUNE_SEED_SQL);
   const preserveRuntimeIndex = db.prepare(
     `INSERT INTO session_index
       (sessionKey, sessionId, agentId, projectId, title, createdAt, updatedAt, deletedAt)
@@ -951,6 +965,14 @@ export function trashChatPurgeTreeResult(
         loadAuthoritativeGroup,
         "before_marker_commit",
       );
+    }
+    for (const item of items) {
+      seedReportPrune.run(...sqlParams(
+        item.sessionKey,
+        now(),
+        item.sessionId,
+        item.sessionKey,
+      ));
     }
     for (const item of items) {
       const preservedRuntime = preservedRuntimeByKey.get(item.sessionKey);
@@ -1066,12 +1088,14 @@ export function reconcileChatMissingFromRuntime(
   purgeNudgeState([sessionKey]);
 
   const db = getDb();
+  const seedReportPrune = db.prepare(REPORT_PRUNE_SEED_SQL);
   db.exec("BEGIN IMMEDIATE");
   try {
     if (!remainsAuthoritativelyAbsent()) {
       db.exec("ROLLBACK");
       return "kept_unverified";
     }
+    seedReportPrune.run(...sqlParams(sessionKey, now(), indexed.sessionId, sessionKey));
     const removed = db.prepare(
       `DELETE FROM session_index
         WHERE sessionKey = ? AND sessionId = ?

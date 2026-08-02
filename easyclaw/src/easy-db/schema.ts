@@ -25,7 +25,8 @@ const SESSION_ARCHIVED_SCHEMA_VERSION = SESSION_EXTERNAL_USER_AT_SCHEMA_VERSION 
 const UI_PREFERENCES_SCHEMA_VERSION = SESSION_ARCHIVED_SCHEMA_VERSION + 1;
 const SESSION_LOCATOR_SCHEMA_VERSION = UI_PREFERENCES_SCHEMA_VERSION + 1;
 const SESSION_REPORT_REPAIR_SCHEMA_VERSION = SESSION_LOCATOR_SCHEMA_VERSION + 1;
-const EASY_DB_SCHEMA_VERSION = SESSION_REPORT_REPAIR_SCHEMA_VERSION;
+const SESSION_REPORT_PRUNE_SCHEMA_VERSION = SESSION_REPORT_REPAIR_SCHEMA_VERSION + 1;
+const EASY_DB_SCHEMA_VERSION = SESSION_REPORT_PRUNE_SCHEMA_VERSION;
 
 function normalizeFoldEndpointUrl(value: unknown): string | null {
   if (typeof value !== "string" || !value.trim()) return null;
@@ -328,6 +329,8 @@ function ensureSessionReportRepairColumns(db: DatabaseSync): void {
   ensureColumn("reportUpdatedAt", "TEXT");
   ensureColumn("reportAttempts", "INTEGER NOT NULL DEFAULT 0");
   ensureColumn("reportLastError", "TEXT");
+  ensureColumn("reportPruneSessionId", "TEXT");
+  ensureColumn("reportPruneThroughRowId", "INTEGER");
 }
 
 function ensureEngramTargetBindingColumns(db: DatabaseSync): void {
@@ -1137,7 +1140,9 @@ export function migrateEasyDb(db: DatabaseSync): void {
       reportTranscriptPath TEXT,
       reportUpdatedAt      TEXT,
       reportAttempts       INTEGER NOT NULL DEFAULT 0,
-      reportLastError      TEXT
+      reportLastError      TEXT,
+      reportPruneSessionId TEXT,
+      reportPruneThroughRowId INTEGER
     );
 
     CREATE TABLE IF NOT EXISTS compaction_reports (
