@@ -97,6 +97,7 @@ const BASE_METHODS = [
   "sessions.create",
   "sessions.send",
   "sessions.abort",
+  "sessions.title.set",
   "sessions.cache_status",
   "sessions.patch",
   "sessions.reload",
@@ -165,6 +166,7 @@ const BASE_METHODS = [
   // WebChat WebSocket-native chat methods
   "chat.history",
   "chat.history.page",
+  "chat.reports.list",
   "chat.abort",
   "chat.send",
 ];

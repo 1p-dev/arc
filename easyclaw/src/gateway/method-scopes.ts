@@ -134,6 +134,7 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     // read-only operator clients from paging history even though they can read
     // it non-paged.
     "chat.history.page",
+    "chat.reports.list",
     "config.get",
     "config.schema.lookup",
     "talk.config",
@@ -158,8 +159,6 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "context_connections.preview",
     "fold_sources.list",
     "memory_systems.global_access_get",
-    // Exact-key saved-title lookup used to enrich the read-only sessions tool.
-    "session_index.titles",
   ],
   [WRITE_SCOPE]: [
     "send",
@@ -182,6 +181,7 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "sessions.send",
     "sessions.steer",
     "sessions.abort",
+    "sessions.title.set",
     "browser.request",
     "push.test",
     // A real tool-free model request. Like ordinary dispatch it can update the
