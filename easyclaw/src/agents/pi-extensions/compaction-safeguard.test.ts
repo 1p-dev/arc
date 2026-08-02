@@ -820,6 +820,32 @@ describe("compaction-safeguard recent-turn preservation", () => {
     );
   });
 
+  it("keeps report partitions contiguous across custom messages in the preserved suffix", () => {
+    const messages = [
+      { role: "user", content: "older ask", timestamp: 1 },
+      {
+        role: "assistant",
+        content: [{ type: "text", text: "older answer" }],
+        timestamp: 2,
+      },
+      { role: "user", content: "recent ask", timestamp: 3 },
+      { role: "custom", customType: "status", content: "internal status", timestamp: 4 },
+      {
+        role: "assistant",
+        content: [{ type: "text", text: "recent answer" }],
+        timestamp: 5,
+      },
+      { role: "custom", customType: "notice", content: "internal notice", timestamp: 6 },
+    ] as AgentMessage[];
+
+    const split = splitPreservedRecentTurns({ messages, recentTurnsPreserve: 1 });
+
+    expect(split.summarizableMessages).toEqual(messages.slice(0, 2));
+    expect(split.preservedMessages).toEqual(messages.slice(2));
+    expect([...split.summarizableMessages, ...split.preservedMessages]).toEqual(messages);
+    expect(formatPreservedTurnsSection(split.preservedMessages)).not.toContain("internal status");
+  });
+
   it("drops orphaned tool results from preserved assistant turns", () => {
     const messages: AgentMessage[] = [
       { role: "user", content: "older ask", timestamp: 1 },
@@ -1037,14 +1063,14 @@ describe("compaction-safeguard recent-turn preservation", () => {
       recentTurnsPreserve: 3,
     });
 
-    // preserve target is 3 turns -> fallback should cap at 6 role messages
+    // Without enough user boundaries, preserve a bounded contiguous role-message suffix.
     expect(split.preservedMessages).toHaveLength(6);
     expect(
       split.preservedMessages.some(
         (msg) =>
           msg.role === "user" && (msg as { content?: unknown }).content === "single user prompt",
       ),
-    ).toBe(true);
+    ).toBe(false);
     expect(formatPreservedTurnsSection(split.preservedMessages)).toContain("assistant-8");
     expect(formatPreservedTurnsSection(split.preservedMessages)).not.toContain("assistant-2");
   });
@@ -2255,13 +2281,19 @@ describe("compaction-safeguard v2 artefact coverage", () => {
       { role: "user", content: `middle request ${large}`, timestamp: 4 },
       { role: "assistant", content: `middle reply ${large}`, timestamp: 5 },
       { role: "user", content: "latest request", timestamp: 6 },
-      { role: "assistant", content: "latest reply", timestamp: 7 },
+      {
+        role: "custom",
+        customType: "status",
+        content: "latest internal status",
+        timestamp: 7,
+      } as AgentMessage,
+      { role: "assistant", content: "latest reply", timestamp: 8 },
     ] as AgentMessage[];
     const event = {
       preparation: {
         messagesToSummarize: messages,
         turnPrefixMessages: [
-          { role: "user", content: "split-turn prefix", timestamp: 8 } as AgentMessage,
+          { role: "user", content: "split-turn prefix", timestamp: 9 } as AgentMessage,
         ],
         firstKeptEntryId: "kept-entry",
         tokensBefore: 100_000,
@@ -2288,14 +2320,15 @@ describe("compaction-safeguard v2 artefact coverage", () => {
       markerIdsFromMessages(params.messages, params.expectedNonce),
     );
     const allReportedIds = [...checkpointGroups, ...reportOnlyGroups].flat();
-    const expectedIds = Array.from({ length: 8 }, (_, index) => `source-entry-${index}`);
+    const expectedIds = Array.from({ length: 9 }, (_, index) => `source-entry-${index}`);
     expect([...new Set(allReportedIds)].toSorted()).toEqual(expectedIds.toSorted());
     expect(allReportedIds).toHaveLength(expectedIds.length);
     expect(checkpointGroups.flat()).toContain("source-entry-2");
     expect(checkpointGroups.flat()).not.toContain("source-entry-5");
     expect(checkpointGroups.flat()).not.toContain("source-entry-6");
-    expect(reportOnlyGroups.flat()).toEqual(["source-entry-5", "source-entry-6"]);
-    expect(checkpointGroups.flat()).toContain("source-entry-7");
+    expect(checkpointGroups.flat()).not.toContain("source-entry-7");
+    expect(reportOnlyGroups.flat()).toEqual(["source-entry-5", "source-entry-6", "source-entry-7"]);
+    expect(checkpointGroups.flat()).toContain("source-entry-8");
     expect(
       mockSummarizeInStagesV2.mock.calls.every(
         ([params]) =>
@@ -2309,7 +2342,7 @@ describe("compaction-safeguard v2 artefact coverage", () => {
     expect(handoff?.reportStatus).toBe("valid");
     expect(handoff?.coveredRange).toMatchObject({
       firstEntryId: "source-entry-0",
-      lastEntryId: "source-entry-7",
+      lastEntryId: "source-entry-8",
     });
   });
 

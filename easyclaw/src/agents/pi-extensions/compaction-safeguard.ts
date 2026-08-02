@@ -50,7 +50,6 @@ import {
 import { collectTextContentBlocks } from "../content-blocks.js";
 import { sanitizeForPromptLiteral, wrapUntrustedPromptDataBlock } from "../sanitize-for-prompt.js";
 import { repairToolUseResultPairing } from "../session-transcript-repair.js";
-import { extractToolCallsFromAssistant, extractToolResultId } from "../tool-call-id.js";
 import {
   composeSplitTurnInstructions,
   resolveCompactionInstructions,
@@ -553,74 +552,20 @@ function splitPreservedRecentTurns(params: {
     return { summarizableMessages: params.messages, preservedMessages: [] };
   }
 
-  const preservedIndexSet = new Set<number>();
+  let preservedStartIndex = -1;
   if (userIndexes.length >= preserveTurns) {
-    const boundaryStartIndex = userIndexes[userIndexes.length - preserveTurns] ?? -1;
-    if (boundaryStartIndex >= 0) {
-      for (const index of conversationIndexes) {
-        if (index >= boundaryStartIndex) {
-          preservedIndexSet.add(index);
-        }
-      }
-    }
+    preservedStartIndex = userIndexes[userIndexes.length - preserveTurns] ?? -1;
   } else {
     const fallbackMessageCount = preserveTurns * 2;
-    for (const userIndex of userIndexes) {
-      preservedIndexSet.add(userIndex);
-    }
-    for (let i = conversationIndexes.length - 1; i >= 0; i -= 1) {
-      const index = conversationIndexes[i];
-      if (index === undefined) {
-        continue;
-      }
-      preservedIndexSet.add(index);
-      if (preservedIndexSet.size >= fallbackMessageCount) {
-        break;
-      }
-    }
+    const fallbackStart = Math.max(0, conversationIndexes.length - fallbackMessageCount);
+    preservedStartIndex = conversationIndexes[fallbackStart] ?? -1;
   }
-  if (preservedIndexSet.size === 0) {
+  if (preservedStartIndex < 0) {
     return { summarizableMessages: params.messages, preservedMessages: [] };
   }
-  const preservedToolCallIds = new Set<string>();
-  for (let i = 0; i < params.messages.length; i += 1) {
-    if (!preservedIndexSet.has(i)) {
-      continue;
-    }
-    const message = params.messages[i];
-    const role = (message as { role?: unknown }).role;
-    if (role !== "assistant") {
-      continue;
-    }
-    const toolCalls = extractToolCallsFromAssistant(
-      message as Extract<AgentMessage, { role: "assistant" }>,
-    );
-    for (const toolCall of toolCalls) {
-      preservedToolCallIds.add(toolCall.id);
-    }
-  }
-  if (preservedToolCallIds.size > 0) {
-    let preservedStartIndex = -1;
-    for (let i = 0; i < params.messages.length; i += 1) {
-      if (preservedIndexSet.has(i)) {
-        preservedStartIndex = i;
-        break;
-      }
-    }
-    if (preservedStartIndex >= 0) {
-      for (let i = preservedStartIndex; i < params.messages.length; i += 1) {
-        const message = params.messages[i];
-        if ((message as { role?: unknown }).role !== "toolResult") {
-          continue;
-        }
-        const toolResultId = extractToolResultId(
-          message as Extract<AgentMessage, { role: "toolResult" }>,
-        );
-        if (toolResultId && preservedToolCallIds.has(toolResultId)) {
-          preservedIndexSet.add(i);
-        }
-      }
-    }
+  const preservedIndexSet = new Set<number>();
+  for (let index = preservedStartIndex; index < params.messages.length; index += 1) {
+    preservedIndexSet.add(index);
   }
   const summarizableMessages = params.messages.filter((_, idx) => !preservedIndexSet.has(idx));
   // Preserving recent assistant turns can orphan downstream toolResult messages.
@@ -629,12 +574,7 @@ function splitPreservedRecentTurns(params: {
     params.repairToolPairing === false
       ? summarizableMessages
       : repairToolUseResultPairing(summarizableMessages).messages;
-  const preservedMessages = params.messages
-    .filter((_, idx) => preservedIndexSet.has(idx))
-    .filter((msg) => {
-      const role = (msg as { role?: unknown }).role;
-      return role === "user" || role === "assistant" || role === "toolResult";
-    });
+  const preservedMessages = params.messages.filter((_, idx) => preservedIndexSet.has(idx));
   return { summarizableMessages: repairedSummarizableMessages, preservedMessages };
 }
 
