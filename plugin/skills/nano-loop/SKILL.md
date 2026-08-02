@@ -47,6 +47,8 @@ When `[Team chat: ...]` is paired with injected team-chat context, it is teammat
 
 **Fold paths.** A `[fold:<project> memory-space:<slug>]` hit is relative to the matching entry in the result's `Roots` block. Resolve it from that root rather than the workspace root; use only the `memory-space` slug as `save_memory.target_slug`.
 
+**Deep session inspection.** When `context_search` finds a session or session message, use `sessions_history` with its `sessionKey`: start at the hit's entry marker with `aroundEntry`, then use the returned before/after cursor or an inclusive `range`, bounded by `maxBytes`.
+
 ## 2. Do the work
 
 Before going down a diagnostic path, or handling a reasonably complex request, make absolutely sure you understand the operator, if it's ambiguous ASK THEM FIRST, confirm and clarify a bit (just don't over do it).
