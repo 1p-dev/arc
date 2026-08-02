@@ -44,6 +44,14 @@ export type AssistantUsageAccounting = {
 
 export type HiddenSyntheticInputKind = "hidden-kickoff" | "forge-bootstrap";
 
+/** Durable transcript coordinates carried by each raw record. One rendered
+ * card can contain several locators after tool-result and assistant merging. */
+export type TranscriptEntryLocator = {
+  entryId: string;
+  entryTs?: number;
+  turnNo?: number;
+};
+
 export function classifyHiddenSyntheticInput(
   text: string,
 ): HiddenSyntheticInputKind | undefined {
@@ -83,6 +91,8 @@ export type RawChatMessage = {
    * consecutive-assistant merging collapses several raw messages into one.
    */
   transcriptSeqs?: number[];
+  /** Exact entry coordinates represented by this rendered record. */
+  entryLocators?: TranscriptEntryLocator[];
   /**
    * Transcript seqs of hidden/skipped messages (e.g. the `[[oc:hidden-kickoff]]`
    * at seq 1) folded onto the nearest rendered entry. NOT used for delete/rewind
@@ -104,7 +114,7 @@ export type RawChatMessage = {
   /**
    * Set when this is a compaction boundary marker (gateway emits a system
    * message tagged `__openclaw.kind:"compaction"`). `id` is the compaction
-   * entry id, used to lazily fetch its summary via the `compaction.summary` RPC.
+   * entry id, used to lazily match its durable `chat.reports.list` report.
    */
   compaction?: { id?: string };
   /**
@@ -344,6 +354,7 @@ export interface SeedMessageMeta {
   /** Stable id (`__openclaw.id`, else `seq:<n>`) for useChatSync's merge-by-id. */
   messageId?: string;
   transcriptSeqs?: number[];
+  entryLocators?: TranscriptEntryLocator[];
   clientId?: string;
   replyToMessage?: boolean;
   model?: string;
@@ -379,6 +390,8 @@ export function extractSeedMeta(msg: Record<string, unknown>): SeedMessageMeta {
     | {
         seq?: number;
         id?: string;
+        ts?: number;
+        turnNo?: number;
         kind?: string;
         provider?: string;
         modelId?: string;
@@ -393,6 +406,8 @@ export function extractSeedMeta(msg: Record<string, unknown>): SeedMessageMeta {
     meta.transcriptSeqs = [oc.seq];
     meta.messageId = typeof oc.id === "string" ? oc.id : `seq:${oc.seq}`;
   }
+  const entryLocator = readTranscriptEntryLocator(oc);
+  if (entryLocator) meta.entryLocators = [entryLocator];
   const clientId =
     typeof oc?.clientMessageId === "string" && oc.clientMessageId.trim()
       ? oc.clientMessageId.trim()
@@ -426,6 +441,42 @@ export function extractSeedMeta(msg: Record<string, unknown>): SeedMessageMeta {
     meta.usageAccounting = readUsageLedger(oc?.usageLedger);
   }
   return meta;
+}
+
+function readTranscriptEntryLocator(
+  value: { id?: unknown; ts?: unknown; turnNo?: unknown } | undefined,
+): TranscriptEntryLocator | undefined {
+  const entryId = typeof value?.id === "string" ? value.id.trim() : "";
+  if (!entryId) return undefined;
+  const entryTs =
+    typeof value?.ts === "number" && Number.isSafeInteger(value.ts) && value.ts >= 0
+      ? value.ts
+      : undefined;
+  const turnNo =
+    typeof value?.turnNo === "number" && Number.isSafeInteger(value.turnNo) && value.turnNo > 0
+      ? value.turnNo
+      : undefined;
+  return {
+    entryId,
+    ...(entryTs === undefined ? {} : { entryTs }),
+    ...(turnNo === undefined ? {} : { turnNo }),
+  };
+}
+
+function mergeEntryLocators(
+  ...groups: Array<readonly TranscriptEntryLocator[] | undefined>
+): TranscriptEntryLocator[] {
+  const merged: TranscriptEntryLocator[] = [];
+  const seen = new Set<string>();
+  for (const group of groups) {
+    for (const locator of group ?? []) {
+      const key = `${locator.entryId}\u0000${locator.entryTs ?? ""}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      merged.push(locator);
+    }
+  }
+  return merged;
 }
 
 /** Hidden machine markers retained for legacy transcripts and site context. */
@@ -508,6 +559,8 @@ export function mapRawChatMessages(raw: Record<string, unknown>[]): RawChatMessa
       | {
           seq?: number;
           id?: string;
+          ts?: number;
+          turnNo?: number;
           kind?: string;
           system?: unknown;
           provider?: string;
@@ -631,6 +684,8 @@ export function mapRawChatMessages(raw: Record<string, unknown>[]): RawChatMessa
     if (ocSeq != null) {
       entry.transcriptSeqs = [ocSeq];
     }
+    const entryLocator = readTranscriptEntryLocator(ocMeta);
+    if (entryLocator) entry.entryLocators = [entryLocator];
     // Fold any hidden/skipped seqs that preceded this entry (e.g. the hidden
     // kickoff at seq 1) onto it, so load-older pagination sees the true oldest
     // transcript seq even though those messages are not rendered.
@@ -1361,6 +1416,14 @@ type RawSystemTimelineEntry = {
   sourceIndex: number;
 };
 
+function addTranscriptMetadata(
+  custom: Record<string, unknown>,
+  message: RawChatMessage,
+): void {
+  if (message.transcriptSeqs?.length) custom.transcriptSeqs = message.transcriptSeqs;
+  if (message.entryLocators?.length) custom.entryLocators = message.entryLocators;
+}
+
 function convertMessage(
   msg: RawChatMessage,
   index: number,
@@ -1371,7 +1434,6 @@ function convertMessage(
 
   const createdAt = resolveTimestamp(msg);
   const id = stableMessageId(msg, index);
-  const seqs = msg.transcriptSeqs;
 
   // System entry (error / limit / restart / notice): the gateway stores it as a
   // user-role message tagged with structured meta. Route it to the system-notice
@@ -1380,7 +1442,7 @@ function convertMessage(
     const raw = typeof msg.content === "string" ? msg.content : extractPlainText(msg.content);
     const text = raw.replace(/^\[system\]\s*/i, "");
     const custom: Record<string, unknown> = { system: msg.system };
-    if (seqs?.length) custom.transcriptSeqs = seqs;
+    addTranscriptMetadata(custom, msg);
     return { role: "system", content: text, id, createdAt, metadata: { custom } };
   }
 
@@ -1389,21 +1451,21 @@ function convertMessage(
   // through metadata so the divider can lazily fetch the summary.
   if (role === "system" && msg.compaction) {
     const custom: Record<string, unknown> = { compaction: { id: msg.compaction.id } };
-    if (seqs?.length) custom.transcriptSeqs = seqs;
+    addTranscriptMetadata(custom, msg);
     return { role, content: "", id, createdAt, metadata: { custom } };
   }
 
   // Mid-conversation model switch: rendered as a "Switched to <model>" divider.
   if (role === "system" && msg.modelChange) {
     const custom: Record<string, unknown> = { modelChange: msg.modelChange };
-    if (seqs?.length) custom.transcriptSeqs = seqs;
+    addTranscriptMetadata(custom, msg);
     return { role, content: "", id, createdAt, metadata: { custom } };
   }
 
   // Mid-conversation effort switch: rendered as an "Effort <level>" divider.
   if (role === "system" && msg.thinkingChange) {
     const custom: Record<string, unknown> = { thinkingChange: msg.thinkingChange };
-    if (seqs?.length) custom.transcriptSeqs = seqs;
+    addTranscriptMetadata(custom, msg);
     return { role, content: "", id, createdAt, metadata: { custom } };
   }
 
@@ -1411,7 +1473,9 @@ function convertMessage(
   if (role === "system") {
     const text = typeof msg.content === "string" ? msg.content : extractPlainText(msg.content);
     if (!text) return null;
-    const metadata = seqs?.length ? { custom: { transcriptSeqs: seqs } } : undefined;
+    const custom: Record<string, unknown> = {};
+    addTranscriptMetadata(custom, msg);
+    const metadata = Object.keys(custom).length > 0 ? { custom } : undefined;
     return { role, content: text, id, createdAt, metadata };
   }
 
@@ -1434,7 +1498,7 @@ function convertMessage(
   // User messages: preserve text and image parts
   if (role === "user") {
     const userCustom: Record<string, unknown> = {};
-    if (seqs?.length) userCustom.transcriptSeqs = seqs;
+    addTranscriptMetadata(userCustom, msg);
     if (msg.interSession) userCustom.interSession = msg.interSession;
     if (msg.teamChat) userCustom.teamChat = msg.teamChat;
     if (msg.replyToMessage) userCustom.replyToMessage = true;
@@ -1503,7 +1567,7 @@ function convertMessage(
   if (msg.usage) custom.usage = msg.usage;
   if (msg.usageAccounting) custom.usageAccounting = msg.usageAccounting;
   if (msg.teamChat) custom.teamChat = msg.teamChat;
-  if (seqs?.length) custom.transcriptSeqs = seqs;
+  addTranscriptMetadata(custom, msg);
   if (convertedTimeline?.length) custom.timelineAfter = convertedTimeline;
   const metadata = Object.keys(custom).length > 0 ? { custom } : undefined;
 
@@ -1597,6 +1661,9 @@ function fingerprint(
   // otherwise fingerprint down to little more than their content length).
   const mid = msg.messageId ?? "";
   const ts = msg.transcriptSeqs?.join(",") ?? "";
+  const locators = (msg.entryLocators ?? [])
+    .map((locator) => `${locator.entryId},${locator.entryTs ?? ""},${locator.turnNo ?? ""}`)
+    .join(";");
   // Team-chat flag participates so a message first seen without provenance
   // (rare wire races) re-converts once the flagged fetch lands.
   const team = msg.teamChat
@@ -1659,7 +1726,7 @@ function fingerprint(
   } else {
     contentSig = "0";
   }
-  return `${role}:${mid}:${ts}:${team}${reply}${provider}/${model}:${usage}:${usageAccounting}:${systemSig}:${timelineSig}:${contentSig}`;
+  return `${role}:${mid}:${ts}:${locators}:${team}${reply}${provider}/${model}:${usage}:${usageAccounting}:${systemSig}:${timelineSig}:${contentSig}`;
 }
 
 type FoldedTimelineRow = {
@@ -2051,6 +2118,7 @@ function mergeConsecutiveAssistant(messages: RawChatMessage[]): RawChatMessage[]
       // call folded into this cohesive reply.
       usageAccounting: msg.usageAccounting ?? prev.usageAccounting,
       transcriptSeqs: [...(prev.transcriptSeqs ?? []), ...(msg.transcriptSeqs ?? [])],
+      entryLocators: mergeEntryLocators(prev.entryLocators, msg.entryLocators),
       coveredSeqs: [...(prev.coveredSeqs ?? []), ...(msg.coveredSeqs ?? [])],
     };
   }
@@ -2111,6 +2179,7 @@ function pairToolResults(messages: RawChatMessage[]): RawChatMessage[] {
             ...prev,
             content: [...prev.content, resultBlock],
             transcriptSeqs: [...(prev.transcriptSeqs ?? []), ...(msg.transcriptSeqs ?? [])],
+            entryLocators: mergeEntryLocators(prev.entryLocators, msg.entryLocators),
           };
           continue;
         }
@@ -2129,6 +2198,7 @@ function pairToolResults(messages: RawChatMessage[]): RawChatMessage[] {
             ...prev,
             content: [...prev.content, ...msg.content],
             transcriptSeqs: [...(prev.transcriptSeqs ?? []), ...(msg.transcriptSeqs ?? [])],
+            entryLocators: mergeEntryLocators(prev.entryLocators, msg.entryLocators),
           };
           continue;
         }

@@ -346,6 +346,9 @@ export interface UseChatSyncResult {
   /** Fetch and prepend the next older page via chat.history.page. Resolves to
    *  the number of older messages prepended (0 if none / at start of history). */
   loadOlder: () => Promise<number>;
+  /** Install one bounded history window around an exact transcript entry.
+   * The window is render-only and never advances the authoritative pager. */
+  loadEntryWindow: (target: EntryWindowTarget) => Promise<EntryWindowResult>;
   sendMessage: (
     text: string,
     extraSystemPrompt?: string,
@@ -368,6 +371,20 @@ export interface UseChatSyncResult {
   resumeQueue: () => void;
   cancelRun: () => Promise<void>;
 }
+
+export type EntryWindowTarget = {
+  entryId: string;
+  entryTs?: number;
+};
+
+export type EntryWindowResult =
+  | { state: "found" }
+  | {
+      state: "summarised";
+      compaction: { operationId: string; compactionEntryId: string };
+    }
+  | { state: "gone"; reason?: string }
+  | { state: "unindexed"; reason?: string };
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -476,6 +493,7 @@ interface HistoryPagePayload {
   resetRequired?: unknown;
   resetReason?: unknown;
   easySessionVersion?: unknown;
+  resolution?: unknown;
 }
 
 type TranscriptDeltaResult =
@@ -505,6 +523,12 @@ interface OlderPageFlight {
   epoch: number;
   sessionKey: string;
   id: number;
+}
+
+interface EntryWindowFlight {
+  epoch: number;
+  sessionKey: string;
+  promise: Promise<EntryWindowResult>;
 }
 
 interface AutoContinuationPendingInfo {
@@ -541,6 +565,37 @@ interface AutoContinuationPendingState extends AutoContinuationPendingInfo {
 
 function finiteNumber(value: unknown): number | undefined {
   return typeof value === "number" && Number.isFinite(value) ? value : undefined;
+}
+
+function normalizeEntryWindowResolution(value: unknown): EntryWindowResult | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const resolution = value as Record<string, unknown>;
+  if (resolution.state === "summarised") {
+    const rawCompaction = resolution.compaction;
+    if (!rawCompaction || typeof rawCompaction !== "object" || Array.isArray(rawCompaction)) {
+      return { state: "unindexed", reason: "invalid_resolution" };
+    }
+    const compaction = rawCompaction as Record<string, unknown>;
+    const operationId = typeof compaction.operationId === "string"
+      ? compaction.operationId.trim()
+      : "";
+    const compactionEntryId = typeof compaction.compactionEntryId === "string"
+      ? compaction.compactionEntryId.trim()
+      : "";
+    return operationId && compactionEntryId
+      ? { state: "summarised", compaction: { operationId, compactionEntryId } }
+      : { state: "unindexed", reason: "invalid_resolution" };
+  }
+  if (resolution.state === "gone" || resolution.state === "unindexed") {
+    const reason = typeof resolution.reason === "string" && resolution.reason.trim()
+      ? resolution.reason.trim()
+      : undefined;
+    return {
+      state: resolution.state,
+      ...(reason ? { reason } : {}),
+    };
+  }
+  return { state: "unindexed", reason: "invalid_resolution" };
 }
 
 function normalizeAutoContinuationPending(raw: unknown): AutoContinuationPendingInfo | null {
@@ -1145,6 +1200,34 @@ function combineOlderServer(older: RawChatMessage[], server: RawChatMessage[]): 
   const serverIds = new Set(server.map((m) => m.messageId).filter(Boolean));
   const filtered = older.filter((m) => !m.messageId || !serverIds.has(m.messageId));
   return filtered.length > 0 ? [...filtered, ...server] : server;
+}
+
+/** Add a centred navigation window to the ordinary older+tail render path.
+ * Canonical tail rows win on overlap. New rows are inserted by transcript seq
+ * without changing either pager collection or its cursor. */
+function combineHistoryWindows(
+  older: RawChatMessage[],
+  navigation: RawChatMessage[],
+  server: RawChatMessage[],
+): RawChatMessage[] {
+  const combined = combineOlderServer(older, server);
+  if (navigation.length === 0) return combined;
+  const result = [...combined];
+  for (const candidate of navigation) {
+    if (result.some((message) => sameTranscriptMessage(message, candidate))) continue;
+    const seq = minTranscriptSeq([candidate]);
+    if (seq === null) {
+      result.push(candidate);
+      continue;
+    }
+    const insertion = result.findIndex((message) => {
+      const messageSeq = minTranscriptSeq([message]);
+      return messageSeq === null || messageSeq > seq;
+    });
+    if (insertion === -1) result.push(candidate);
+    else result.splice(insertion, 0, candidate);
+  }
+  return result;
 }
 
 function sameTeamChatMessage(left: RawChatMessage, right: RawChatMessage): boolean {
@@ -2261,6 +2344,12 @@ export function useChatSync(
   const [olderMessages, setOlderMessages] = useState<RawChatMessage[]>([]);
   const olderMessagesRef = useRef<RawChatMessage[]>([]);
   olderMessagesRef.current = olderMessages;
+  // One explicit deep-link window. It is combined only for rendering and is
+  // never consulted by cursor convergence or load-older paging.
+  const [navigationMessages, setNavigationMessages] = useState<RawChatMessage[]>([]);
+  const navigationMessagesRef = useRef<RawChatMessage[]>([]);
+  navigationMessagesRef.current = navigationMessages;
+  const entryWindowFlightsRef = useRef<Map<string, EntryWindowFlight>>(new Map());
   const serverMessagesRef = useRef<RawChatMessage[]>(serverMessages);
   serverMessagesRef.current = serverMessages;
   const pushedTranscriptMessagesRef = useRef<Map<string, PushedTranscriptMessage>>(new Map());
@@ -2857,6 +2946,9 @@ export function useChatSync(
   useLayoutEffect(() => {
     earlyChatOpenClaimRef.current = null;
     setOlderMessages([]);
+    navigationMessagesRef.current = [];
+    setNavigationMessages([]);
+    entryWindowFlightsRef.current.clear();
     setSessionModelFallback(null);
     pushedTranscriptMessagesRef.current.clear();
     liveToolFramesRef.current.clear();
@@ -3008,6 +3100,10 @@ export function useChatSync(
         // gap that loadOlder could no longer reach.
         olderMessagesRef.current = [];
         setOlderMessages([]);
+      }
+      if ((structuralReset || discardOlderPages) && navigationMessagesRef.current.length > 0) {
+        navigationMessagesRef.current = [];
+        setNavigationMessages([]);
       }
       if (result.cursor) {
         lastPushedTranscriptSeqRef.current =
@@ -5947,8 +6043,9 @@ export function useChatSync(
   stripRef.current = options?.stripAssistantText;
 
   const transformedServer = useMemo(() => {
-    // Prepend on-demand older pages; poll/stream still operate on serverMessages.
-    const base = combineOlderServer(olderMessages, serverMessages);
+    // Add render-only older and explicit navigation pages; poll/stream still
+    // operate solely on serverMessages.
+    const base = combineHistoryWindows(olderMessages, navigationMessages, serverMessages);
     const strip = stripRef.current;
     if (!strip) return base;
     return base.map((msg) => {
@@ -5975,7 +6072,7 @@ export function useChatSync(
       }
       return msg;
     });
-  }, [serverMessages, olderMessages]);
+  }, [serverMessages, olderMessages, navigationMessages]);
 
   const timelineServer = useMemo(
     () => mergeOptimisticTimelinePreviews(transformedServer, pendingSends),
@@ -6167,6 +6264,96 @@ export function useChatSync(
     [pendingSends],
   );
   const queuedCount = queuedMessages.length;
+
+  const loadEntryWindow = useCallback((target: EntryWindowTarget): Promise<EntryWindowResult> => {
+    const key = sessionKeyRef.current;
+    const epoch = transcriptSyncEpochRef.current;
+    if (!key || gateway.status !== "connected") {
+      return Promise.resolve({ state: "unindexed", reason: "history_unavailable" });
+    }
+    const flightKey = `${key}\u0000${epoch}\u0000${target.entryId}\u0000${target.entryTs ?? ""}`;
+    const active = entryWindowFlightsRef.current.get(flightKey);
+    if (active?.sessionKey === key && active.epoch === epoch) return active.promise;
+
+    navigationMessagesRef.current = [];
+    setNavigationMessages([]);
+    let promise!: Promise<EntryWindowResult>;
+    promise = (async (): Promise<EntryWindowResult> => {
+      try {
+        const cursorAtStart = historyCursorRef.current;
+        const response = await gateway.request("chat.history.page", {
+          sessionKey: key,
+          aroundEntryId: target.entryId,
+          ...(target.entryTs === undefined ? {} : { aroundTs: target.entryTs }),
+          limit: 50,
+        });
+        if (
+          !response.ok ||
+          !response.payload ||
+          !isMountedRef.current ||
+          sessionKeyRef.current !== key ||
+          transcriptSyncEpochRef.current !== epoch
+        ) {
+          return { state: "unindexed", reason: "history_unavailable" };
+        }
+
+        const payload = response.payload as HistoryPagePayload;
+        const resolution = normalizeEntryWindowResolution(payload.resolution);
+        if (resolution) return resolution;
+
+        const responseCursor = transcriptCursorFromPage(payload);
+        if (
+          responseCursor &&
+          (
+            (cursorAtStart && !cursorsShareHistory(cursorAtStart, responseCursor)) ||
+            (
+              historyCursorRef.current &&
+              !cursorsShareHistory(historyCursorRef.current, responseCursor)
+            )
+          )
+        ) {
+          return { state: "unindexed", reason: "history_changed" };
+        }
+        const rawPage = Array.isArray(payload.messages)
+          ? payload.messages.filter(
+              (message): message is Record<string, unknown> =>
+                Boolean(message) && typeof message === "object" && !Array.isArray(message),
+            )
+          : [];
+        const mapped = mapRawChatMessages(rawPage);
+        const withAttachments = await injectPersistedAttachments(mapped, gateway);
+        if (
+          !isMountedRef.current ||
+          sessionKeyRef.current !== key ||
+          transcriptSyncEpochRef.current !== epoch ||
+          (
+            responseCursor !== null &&
+            historyCursorRef.current !== null &&
+            !cursorsShareHistory(responseCursor, historyCursorRef.current)
+          )
+        ) {
+          return { state: "unindexed", reason: "history_changed" };
+        }
+        const containsTarget = withAttachments.some((message) =>
+          message.entryLocators?.some((locator) => locator.entryId === target.entryId),
+        );
+        if (!containsTarget) {
+          return { state: "unindexed", reason: "entry_not_renderable" };
+        }
+        navigationMessagesRef.current = withAttachments;
+        setNavigationMessages(withAttachments);
+        return { state: "found" };
+      } catch {
+        return { state: "unindexed", reason: "history_unavailable" };
+      }
+    })().finally(() => {
+      if (entryWindowFlightsRef.current.get(flightKey)?.promise === promise) {
+        entryWindowFlightsRef.current.delete(flightKey);
+      }
+    });
+    entryWindowFlightsRef.current.set(flightKey, { epoch, sessionKey: key, promise });
+    return promise;
+  }, [gateway]);
 
   // Server-backed load-older: fetch the page just before the oldest loaded seq
   // via chat.history.page and prepend it. No-op once seq 1 (start of history)
@@ -6387,6 +6574,7 @@ export function useChatSync(
     sessionModelFallback,
     hasMoreOlder,
     loadOlder,
+    loadEntryWindow,
     sendMessage,
     enqueueSessionSettingsChange,
     removeQueuedMessage,

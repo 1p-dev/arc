@@ -6,6 +6,7 @@ import {
   captureThreadReaderAnchor,
   deriveThreadNavigationVisibility,
   findCurrentAssistantReplyId,
+  findThreadMessageIdByEntryId,
   findThreadMessageElement,
   forwardThreadNavigationScroll,
   getThreadReaderAnchorAdjustment,
@@ -104,6 +105,39 @@ describe("thread navigation", () => {
     viewport.append(message);
 
     expect(findThreadMessageElement(viewport, message.dataset.messageId)).toBe(message);
+  });
+
+  it("resolves an exact transcript entry to its rendered card", () => {
+    expect(findThreadMessageIdByEntryId([
+      {
+        metadata: { custom: { entryLocators: [{ entryId: "entry-b", turnNo: 3 }] } },
+      },
+      {
+        id: "card-a",
+        metadata: { custom: { entryLocators: [{ entryId: "entry-a", turnNo: 2 }] } },
+      },
+      {
+        id: "card-b",
+        metadata: { custom: { entryLocators: [{ entryId: "entry-b", turnNo: 3 }] } },
+      },
+    ], "entry-b")).toBe("card-b");
+    expect(findThreadMessageIdByEntryId([], "entry-b")).toBeNull();
+  });
+
+  it("resolves a folded system divider to its host card", () => {
+    expect(findThreadMessageIdByEntryId([
+      {
+        id: "carrier",
+        metadata: {
+          custom: {
+            entryLocators: [{ entryId: "entry-user" }],
+            timelineAfter: [{
+              custom: { entryLocators: [{ entryId: "entry-compaction" }] },
+            }],
+          },
+        },
+      },
+    ], "entry-compaction")).toBe("carrier");
   });
 
   it("calculates a scroll target with a small top gap and clamps at zero", () => {

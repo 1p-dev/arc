@@ -88,6 +88,84 @@ describe("message-converter hidden input acknowledgements", () => {
   });
 });
 
+describe("message-converter transcript entry locators", () => {
+  it("threads gateway entry stamps into rendered card metadata", () => {
+    const raw = {
+      role: "user",
+      content: "Find this exact message.",
+      __openclaw: {
+        id: "entry-user-7",
+        seq: 7,
+        ts: 1_759_320_123_456,
+        turnNo: 4,
+      },
+    };
+
+    const mapped = mapRawChatMessages([raw]);
+    expect(mapped[0].entryLocators).toEqual([{
+      entryId: "entry-user-7",
+      entryTs: 1_759_320_123_456,
+      turnNo: 4,
+    }]);
+    expect(extractSeedMeta(raw).entryLocators).toEqual(mapped[0].entryLocators);
+    expect(convertToThreadMessages(mapped)[0].metadata?.custom?.entryLocators).toEqual(
+      mapped[0].entryLocators,
+    );
+  });
+
+  it("retains every exact entry when tool results and assistant continuations merge", () => {
+    const out = convertToThreadMessages([
+      {
+        role: "assistant",
+        content: [{ type: "toolCall", id: "call-1", name: "lookup", arguments: {} }],
+        messageId: "entry-assistant-1",
+        transcriptSeqs: [10],
+        entryLocators: [{ entryId: "entry-assistant-1", entryTs: 1_000, turnNo: 5 }],
+      },
+      {
+        role: "toolResult",
+        content: [{ type: "text", text: "found" }],
+        toolCallId: "call-1",
+        toolName: "lookup",
+        messageId: "entry-tool-1",
+        transcriptSeqs: [11],
+        entryLocators: [{ entryId: "entry-tool-1", entryTs: 1_100, turnNo: 5 }],
+      },
+      {
+        role: "assistant",
+        content: "Here it is.",
+        messageId: "entry-assistant-2",
+        transcriptSeqs: [12],
+        entryLocators: [{ entryId: "entry-assistant-2", entryTs: 1_200, turnNo: 5 }],
+      },
+    ]);
+
+    expect(out).toHaveLength(1);
+    expect(out[0].metadata?.custom?.entryLocators).toEqual([
+      { entryId: "entry-assistant-1", entryTs: 1_000, turnNo: 5 },
+      { entryId: "entry-tool-1", entryTs: 1_100, turnNo: 5 },
+      { entryId: "entry-assistant-2", entryTs: 1_200, turnNo: 5 },
+    ]);
+  });
+
+  it("invalidates the converter cache when locator metadata changes", () => {
+    const message: RawChatMessage = {
+      role: "assistant",
+      content: "Stable text.",
+      messageId: "locator-cache-row",
+      transcriptSeqs: [15],
+      entryLocators: [{ entryId: "locator-cache-row", entryTs: 1_500, turnNo: 6 }],
+    };
+    const first = convertToThreadMessages([message]);
+    message.entryLocators = [{ entryId: "locator-cache-row", entryTs: 1_500, turnNo: 7 }];
+    const updated = convertToThreadMessages([message]);
+
+    expect(updated).not.toBe(first);
+    expect(updated[0]).not.toBe(first[0]);
+    expect(updated[0].metadata?.custom?.entryLocators).toEqual(message.entryLocators);
+  });
+});
+
 describe("message-converter tools_load continuation grouping", () => {
   it("keeps a scheduled tools load and its automatic follow-up in one assistant group", () => {
     const out = convertToThreadMessages(toolsLoadRun());

@@ -4431,6 +4431,154 @@ describe("useChatSync", () => {
     )).toHaveLength(1);
   });
 
+  it("deduplicates one centred entry fetch without moving the older-page cursor", async () => {
+    const gateway = new MockGatewayClient();
+    const sessionKey = "agent:test:aa:entry-window";
+    gateway.historyPayload = {
+      messages: historyRows("tail", 300),
+      status: null,
+      activeRunId: null,
+    };
+    const { result } = renderHook(
+      () => useChatSync(sessionKey, { agentId: "test" }),
+      { wrapper: createWrapper(gateway) },
+    );
+    await waitFor(() => expect(result.current.isLoadingHistory).toBe(false));
+    const authoritativeFloor = Math.min(...result.current.messages.flatMap(
+      (message) => message.transcriptSeqs ?? [],
+    ));
+    expect(authoritativeFloor).toBeGreaterThan(20);
+
+    const aroundGate = deferred();
+    const originalRequest = gateway.request.getMockImplementation()!;
+    gateway.request.mockImplementation(async (method, params) => {
+      if (method === "chat.history.page" && params.aroundEntryId === "target-entry") {
+        await aroundGate.promise;
+        return {
+          ok: true,
+          payload: {
+            sessionId: `session:${sessionKey}`,
+            messages: [{
+              role: "user",
+              content: "Old exact target.",
+              __openclaw: {
+                id: "target-entry",
+                seq: 20,
+                ts: 1_759_320_123_456,
+                turnNo: 8,
+              },
+            }],
+            hasMore: true,
+            oldestSeq: 20,
+            latestSeq: 300,
+            totalCount: 300,
+            lineage: `lineage:session:${sessionKey}`,
+            throughSeq: 20,
+            rev: JSON.stringify(gateway.historyPayload.messages),
+            resetRequired: false,
+          },
+        };
+      }
+      return await originalRequest(method, params);
+    });
+
+    let first!: ReturnType<typeof result.current.loadEntryWindow>;
+    let duplicate!: ReturnType<typeof result.current.loadEntryWindow>;
+    act(() => {
+      first = result.current.loadEntryWindow({
+        entryId: "target-entry",
+        entryTs: 1_759_320_123_456,
+      });
+      duplicate = result.current.loadEntryWindow({
+        entryId: "target-entry",
+        entryTs: 1_759_320_123_456,
+      });
+    });
+    expect(duplicate).toBe(first);
+    await waitFor(() => {
+      expect(gateway.request.mock.calls.filter(([method, params]) =>
+        method === "chat.history.page" &&
+        (params as Record<string, unknown>).aroundEntryId === "target-entry",
+      )).toHaveLength(1);
+    });
+
+    let resolution: Awaited<typeof first> | undefined;
+    await act(async () => {
+      aroundGate.resolve();
+      resolution = await first;
+      await duplicate;
+    });
+    expect(resolution).toEqual({ state: "found" });
+    await waitFor(() => {
+      expect(result.current.messages.some((message) =>
+        message.entryLocators?.some((locator) => locator.entryId === "target-entry"),
+      )).toBe(true);
+      expect(result.current.messages.at(-1)?.messageId).toBe("tail-300");
+    });
+
+    await act(async () => {
+      await result.current.loadOlder();
+    });
+    expect(gateway.request.mock.calls.filter(([method, params]) =>
+      method === "chat.history.page" &&
+      (params as Record<string, unknown>).before === authoritativeFloor,
+    )).toHaveLength(1);
+  });
+
+  it("returns a summarised entry resolution without issuing a second fetch", async () => {
+    const gateway = new MockGatewayClient();
+    const sessionKey = "agent:test:aa:summarised-entry";
+    gateway.historyPayload = {
+      messages: historyRows("tail", 30),
+      status: null,
+      activeRunId: null,
+    };
+    const { result } = renderHook(
+      () => useChatSync(sessionKey, { agentId: "test" }),
+      { wrapper: createWrapper(gateway) },
+    );
+    await waitFor(() => expect(result.current.isLoadingHistory).toBe(false));
+    const before = result.current.messages;
+    const originalRequest = gateway.request.getMockImplementation()!;
+    gateway.request.mockImplementation(async (method, params) => {
+      if (method === "chat.history.page" && params.aroundEntryId === "summarised-entry") {
+        return {
+          ok: true,
+          payload: {
+            messages: [],
+            resolution: {
+              state: "summarised",
+              compaction: {
+                operationId: "operation-7",
+                compactionEntryId: "compaction-entry-7",
+              },
+            },
+          },
+        };
+      }
+      return await originalRequest(method, params);
+    });
+
+    let resolution: Awaited<ReturnType<typeof result.current.loadEntryWindow>> | undefined;
+    await act(async () => {
+      resolution = await result.current.loadEntryWindow({ entryId: "summarised-entry" });
+      await Promise.resolve();
+    });
+
+    expect(resolution).toEqual({
+      state: "summarised",
+      compaction: {
+        operationId: "operation-7",
+        compactionEntryId: "compaction-entry-7",
+      },
+    });
+    expect(result.current.messages).toBe(before);
+    expect(gateway.request.mock.calls.filter(([method, params]) =>
+      method === "chat.history.page" &&
+      (params as Record<string, unknown>).aroundEntryId === "summarised-entry",
+    )).toHaveLength(1);
+  });
+
   it("drops disconnected older pages when an oversized delta resets the recent window", async () => {
     const gateway = new MockGatewayClient();
     const sessionKey = "agent:test:aa:oversized-delta";

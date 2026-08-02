@@ -2,10 +2,11 @@
 // states, the message list, and the composer + voice orb. Wires the message
 // callbacks and streaming flags into context for the message components.
 
-import { useCallback, useEffect, useMemo, useRef, useState, type ComponentType, type ReactNode, type RefObject } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentType, type ReactNode, type RefObject } from "react";
 import { ThreadPrimitive, ComposerPrimitive, useMessage } from "@assistant-ui/react";
 import { useAuiState } from "@assistant-ui/store";
-import { ArrowDown, ArrowUp, Loader2 } from "lucide-react";
+import { Link } from "react-router-dom";
+import { AlertCircle, ArrowDown, ArrowUp, Loader2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { avatarPopClass } from "@/lib/avatarPop";
 import { useNow } from "@/hooks/useNow";
@@ -13,11 +14,14 @@ import VoiceOrb from "@/components/voice/VoiceOrb";
 import FlowingRope from "@/components/FlowingRope";
 import { OverlayScrollbar } from "@/components/OverlayScrollbar";
 import { OpenedChatLoadingState } from "@/components/chat/OpenedChatLoadingState";
+import { CompactionDivider } from "@/components/chat/CompactionDivider";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { useSidebarCollapse } from "@/contexts/SidebarCollapseContext";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { useKeyboardOpen } from "@/hooks/use-keyboard-open";
 import { BOTTOM_TAB_BAR_HEIGHT_PX } from "@/components/mobile/BottomTabBar";
-import { useMessageWindow, useChatHistoryState } from "@/components/assistant-ui/AgentRuntimeProvider";
+import { useMessageWindow, useChatComposer, useChatHistoryState } from "@/components/assistant-ui/AgentRuntimeProvider";
+import { chatRoute } from "@/components/assistant-ui/entry-navigation";
 import { findLatestTodoCallRenderKey } from "@/components/chat/todo-visibility";
 import { ArtifactStreamingContext, CompactLayoutContext, HiddenSystemNoticesContext, LatestTodoCallContext, MessageCallbacksContext, NowContext, type MessageCallbacks } from "./contexts";
 import type { PreviewUrlOpenTarget, WorkspaceOpenTarget } from "./markdown";
@@ -116,6 +120,70 @@ const readOnlyEmptySessionHint = (
     <p className="text-sm text-muted-foreground">This sleep session has no messages.</p>
   </div>
 );
+
+function EntryNavigationNotice({
+  navigation,
+  targetMissing,
+}: {
+  navigation: ReturnType<typeof useMessageWindow>["entryNavigation"];
+  targetMissing: boolean;
+}) {
+  const { sessionKey } = useChatComposer();
+  if (navigation.state === "idle" || (navigation.state === "found" && !targetMissing)) {
+    return null;
+  }
+  if (navigation.state === "loading") {
+    return (
+      <div className="mx-auto flex w-full max-w-[720px] items-center gap-2 px-4 pt-3 text-xs text-muted-foreground" role="status">
+        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+        Finding this message…
+      </div>
+    );
+  }
+
+  let title = "Message unavailable";
+  let description = "This message is no longer present in the chat.";
+  if (navigation.state === "unindexed" || targetMissing) {
+    title = "Message not indexed";
+    description = targetMissing
+      ? "The transcript entry was found, but it cannot be displayed in this chat."
+      : "This transcript entry could not be resolved from the current history index.";
+  } else if (navigation.state === "gone" && navigation.reason === "legacy_message_index") {
+    description = "This old link used a message position that is no longer safe. Search for the message again to create an exact link.";
+  } else if (navigation.state === "gone" && navigation.reason === "invalid_timestamp") {
+    description = "This link has an invalid message timestamp, so it cannot be matched safely.";
+  } else if (navigation.state === "summarised") {
+    title = "Message summarised";
+    description = "This message is inside an earlier part of the chat that was summarised during compaction.";
+  }
+
+  return (
+    <div className="mx-auto w-full max-w-[720px] px-4 pt-3">
+      <Alert className="bg-muted/20">
+        <AlertCircle className="h-4 w-4" />
+        <AlertTitle>{title}</AlertTitle>
+        <AlertDescription>{description}</AlertDescription>
+        {navigation.state === "summarised" && (
+          <div className="mt-3">
+            <CompactionDivider
+              entryId={navigation.compaction.compactionEntryId}
+              operationId={navigation.compaction.operationId}
+              initiallyExpanded
+            />
+            <Link
+              className="mt-2 inline-flex text-xs font-medium text-primary underline-offset-4 hover:underline"
+              to={chatRoute(sessionKey, {
+                entryId: navigation.compaction.compactionEntryId,
+              })}
+            >
+              Go to compaction
+            </Link>
+          </div>
+        )}
+      </Alert>
+    </div>
+  );
+}
 
 /** Stable empty default so the HiddenSystemNoticesContext provider value
  *  doesn't churn when no notices are hidden (the common case). */
@@ -569,7 +637,14 @@ const Thread = ({
   const centered = !!(centerOnEmpty && threadEmpty && !voiceMode);
 
   // Message window (progressive loading for large threads)
-  const { hasOlder, loadOlder, adjustedScrollIndex } = useMessageWindow();
+  const {
+    hasOlder,
+    loadOlder,
+    entryNavigation,
+    targetMessageId: navigationMessageId,
+  } = useMessageWindow();
+  const navigationTargetMissing = entryNavigation.state === "found" && !navigationMessageId;
+  const navigationOwnsEmptyState = entryNavigation.state !== "idle";
 
   // useChatSync is the history authority. Its message count closes a small
   // handoff race where loading had completed but assistant-ui's store still
@@ -590,19 +665,22 @@ const Thread = ({
   // delay rather than restarting when messages arrive.
   const openedChatPending =
     Boolean(voiceSessionKey) &&
+    entryNavigation.state === "idle" &&
     !centered &&
     !threadRevealed &&
     (historyPending || messageCount > 0);
   const emptyStatePending = historyPending || threadIsRunning;
 
-  // When scrolling to a specific message, suppress the viewport's default
-  // scroll-to-bottom behaviour so they don't fight each other.
-  const hasScrollTarget = adjustedScrollIndex != null;
-  const [scrollTargetDone, setScrollTargetDone] = useState(false);
-  const suppressAutoScroll = hasScrollTarget && !scrollTargetDone;
+  // A deep-link owns initial scroll only while its one fetch or exact-card
+  // scroll is pending. Typed misses are terminal and release this immediately.
+  const [completedNavigationKey, setCompletedNavigationKey] = useState("");
+  const navigationScrollPending = Boolean(
+    navigationMessageId &&
+    (entryNavigation.state === "found" || entryNavigation.state === "summarised") &&
+    completedNavigationKey !== entryNavigation.key,
+  );
+  const suppressAutoScroll = entryNavigation.state === "loading" || navigationScrollPending;
 
-  // Scroll-to-message: after messages render, find the Nth message and scroll + highlight it.
-  const scrollAttempted = useRef<number | null>(null);
   const viewportRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
 
@@ -900,28 +978,32 @@ const Thread = ({
     return () => cancelAnimationFrame(raf);
   }, [messageCount, threadRevealed, suppressAutoScroll]);
 
-  useEffect(() => {
-    if (adjustedScrollIndex == null || adjustedScrollIndex === scrollAttempted.current) return;
-    let attempts = 0;
-    const tryScroll = () => {
-      const viewport = viewportRef.current;
-      if (!viewport) { if (attempts < 20) { attempts++; setTimeout(tryScroll, 300); } return; }
-      const msgs = viewport.querySelectorAll<HTMLElement>("[data-message-id]");
-      if (adjustedScrollIndex < msgs.length) {
-        scrollAttempted.current = adjustedScrollIndex;
-        const target = msgs[adjustedScrollIndex];
-        target.scrollIntoView({ behavior: "smooth", block: "center" });
-        target.classList.add("search-highlight-msg");
-        setTimeout(() => target.classList.remove("search-highlight-msg"), 3000);
-        // Re-enable auto-scroll after the smooth scroll completes
-        setTimeout(() => setScrollTargetDone(true), 600);
-      } else if (attempts < 20) {
-        attempts++;
-        setTimeout(tryScroll, 300);
-      }
-    };
-    tryScroll();
-  }, [adjustedScrollIndex]);
+  useLayoutEffect(() => {
+    if (
+      !navigationMessageId ||
+      completedNavigationKey === entryNavigation.key ||
+      (entryNavigation.state !== "found" && entryNavigation.state !== "summarised")
+    ) {
+      return;
+    }
+    const viewport = viewportRef.current;
+    const target = viewport
+      ? findThreadMessageElement(viewport, navigationMessageId)
+      : null;
+    // One exact lookup after the fetched window commits. Success and failure
+    // are both terminal; there is no DOM retry loop and no stuck scroll latch.
+    setCompletedNavigationKey(entryNavigation.key);
+    if (!target) return;
+    lockReleasedRef.current = true;
+    stickToBottomRef.current = false;
+    readerAnchorRef.current = null;
+    target.scrollIntoView({ behavior: "smooth", block: "center" });
+    target.classList.add("search-highlight-msg");
+    window.setTimeout(
+      () => target.classList.remove("search-highlight-msg"),
+      3_000,
+    );
+  }, [completedNavigationKey, entryNavigation, navigationMessageId]);
 
   const [loadingOlder, setLoadingOlder] = useState(false);
 
@@ -986,6 +1068,10 @@ const Thread = ({
             startedAt={historyLoadingStartedAt}
           />
         )}
+        <EntryNavigationNotice
+          navigation={entryNavigation}
+          targetMissing={navigationTargetMissing}
+        />
         <ThreadPrimitive.Viewport
           ref={viewportRef}
           className={cn(
@@ -1024,7 +1110,7 @@ const Thread = ({
               stays blank while its history is unconfirmed. Its overlay shows
               the Easy loader only after one second; the empty hint waits for
               useChatSync to confirm that the message count is zero. */}
-          {!readOnly && voiceMode ? null : readOnly ? (
+          {navigationOwnsEmptyState ? null : !readOnly && voiceMode ? null : readOnly ? (
             emptyStatePending ? null : readOnlyEmptySessionHint
           ) : !centered && voiceSessionKey ? (
             emptyStatePending ? null : emptySessionHint

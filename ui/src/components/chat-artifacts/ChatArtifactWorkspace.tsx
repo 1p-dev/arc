@@ -14,6 +14,7 @@ import {
   type AutoSendMessageConfig,
 } from "@/components/assistant-ui/AgentRuntimeProvider";
 import type { ToolEventInfo, RunCompleteInfo } from "@/hooks/useChatSync";
+import type { EntryNavigationTarget } from "@/components/assistant-ui/entry-navigation";
 import { useAutoTitle } from "@/hooks/useAutoTitle";
 import { useSession, type SessionMessage } from "@/contexts/SessionContext";
 import { GatewayContext } from "@/gateway/store";
@@ -110,8 +111,8 @@ interface ChatArtifactWorkspaceProps {
   flowEditTarget?: { workspaceId: string; path: string; flowName?: string };
   /** Named workspace to show in the right panel (e.g. agent workspace). */
   namedWorkspaceId?: string;
-  /** When set, scroll to the message at this index after load and briefly highlight it. */
-  scrollToMessageIndex?: number | null;
+  /** Exact transcript entry requested by the current chat URL. */
+  entryNavigationTarget?: EntryNavigationTarget | null;
   /** Hide the file attachment button in the composer. */
   hideAttachments?: boolean;
   /** Hide the floating chat information and actions controls. */
@@ -335,7 +336,7 @@ function ChatArtifactWorkspaceView({
   namedWorkspaceId: propsNamedWorkspaceId,
   workspaceTarget,
   setWorkspaceTarget,
-  scrollToMessageIndex,
+  entryNavigationTarget,
   hideAttachments,
   hideChatHeaderControls,
   topRight,
@@ -378,7 +379,7 @@ function ChatArtifactWorkspaceView({
   namedWorkspaceId?: string;
   workspaceTarget: WorkspaceTarget | null;
   setWorkspaceTarget: (target: WorkspaceTarget | null) => void;
-  scrollToMessageIndex?: number | null;
+  entryNavigationTarget?: EntryNavigationTarget | null;
   hideAttachments?: boolean;
   hideChatHeaderControls?: boolean;
   topRight?: ReactNode;
@@ -1552,7 +1553,7 @@ function ChatArtifactWorkspaceView({
       composerDraftId={composerDraftId}
       initialMessages={hydration.messages}
       autoSendMessage={forgeAutoSend ?? autoSendMessage}
-      scrollToMessageIndex={scrollToMessageIndex}
+      entryNavigationTarget={entryNavigationTarget}
       transformUserMessage={transformUserMessage}
       transformAssistantText={transformAssistantText}
       stripAssistantText={stripAssistantText}
@@ -1798,7 +1799,7 @@ export default function ChatArtifactWorkspace({
   jobId,
   workspaces,
   namedWorkspaceId: propsNamedWorkspaceId,
-  scrollToMessageIndex,
+  entryNavigationTarget,
   hideAttachments,
   hideChatHeaderControls,
   topRight,
@@ -1927,7 +1928,7 @@ export default function ChatArtifactWorkspace({
         namedWorkspaceId={propsNamedWorkspaceId}
         workspaceTarget={workspaceTarget}
         setWorkspaceTarget={setWorkspaceTarget}
-        scrollToMessageIndex={scrollToMessageIndex}
+        entryNavigationTarget={entryNavigationTarget}
         hideAttachments={hideAttachments}
         hideChatHeaderControls={hideChatHeaderControls}
         topRight={topRight}

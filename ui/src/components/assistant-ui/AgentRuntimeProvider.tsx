@@ -14,6 +14,7 @@ import { recordAgentUsage } from "@/hooks/useAgentUsage";
 import { VoiceSendProvider, type VoiceSendFn } from "@/contexts/VoiceSendContext";
 import {
   useChatSync,
+  type EntryWindowResult,
   type ToolEventInfo,
   type RpcAttachment,
   type RunCompleteInfo,
@@ -23,6 +24,11 @@ import {
 import { convertToThreadMessages } from "@/lib/message-converter";
 import type { RawChatMessage, ThreadMessageLike } from "@/lib/message-converter";
 import { chatDebug } from "@/lib/chat-debug";
+import {
+  entryNavigationKey,
+  type EntryNavigationTarget,
+} from "@/components/assistant-ui/entry-navigation";
+import { findThreadMessageIdByEntryId } from "@/components/assistant-ui/thread/thread-navigation";
 import {
   appendAttachmentManifest,
   blobToBase64,
@@ -89,11 +95,57 @@ interface MessageWindowCtx {
   hasOlder: boolean;
   /** Resolves true when the window grew or a server page added records. */
   loadOlder: () => Promise<boolean>;
-  /** scrollToMessageIndex adjusted for the current window offset. */
-  adjustedScrollIndex: number | null | undefined;
+  entryNavigation: ChatEntryNavigationState;
+  targetMessageId: string | null;
 }
-const MessageWindowContext = createContext<MessageWindowCtx>({ hasOlder: false, loadOlder: async () => false, adjustedScrollIndex: undefined });
+export type ChatEntryNavigationState =
+  | { key: ""; state: "idle" }
+  | { key: string; state: "loading"; target: EntryNavigationTarget }
+  | { key: string; state: "found"; target: EntryNavigationTarget }
+  | {
+      key: string;
+      state: "summarised";
+      target: EntryNavigationTarget;
+      compaction: { operationId: string; compactionEntryId: string };
+    }
+  | {
+      key: string;
+      state: "gone" | "unindexed";
+      target: EntryNavigationTarget;
+      reason?: string;
+    };
+
+const IDLE_ENTRY_NAVIGATION: ChatEntryNavigationState = { key: "", state: "idle" };
+const MessageWindowContext = createContext<MessageWindowCtx>({
+  hasOlder: false,
+  loadOlder: async () => false,
+  entryNavigation: IDLE_ENTRY_NAVIGATION,
+  targetMessageId: null,
+});
 export function useMessageWindow() { return useContext(MessageWindowContext); }
+
+function initialEntryNavigationState(
+  target: EntryNavigationTarget | null | undefined,
+  key = entryNavigationKey(target ?? null),
+): ChatEntryNavigationState {
+  if (!target) return IDLE_ENTRY_NAVIGATION;
+  if (target.kind === "gone") {
+    return { key, state: "gone", target, reason: target.reason };
+  }
+  return { key, state: "loading", target };
+}
+
+function resolvedEntryNavigationState(
+  key: string,
+  target: EntryNavigationTarget,
+  result: EntryWindowResult,
+): ChatEntryNavigationState {
+  if (result.state === "found") return { key, state: "found", target };
+  if (result.state === "summarised") {
+    return { key, state: "summarised", target, compaction: result.compaction };
+  }
+  return { key, state: result.state, target, reason: result.reason };
+}
 
 // Authoritative history state for Thread's loading and confirmed-empty gates.
 // `messageCount` comes directly from useChatSync, so Thread can distinguish a
@@ -244,7 +296,7 @@ export function AgentRuntimeProvider({
   composerDraftId,
   initialMessages,
   autoSendMessage,
-  scrollToMessageIndex,
+  entryNavigationTarget,
   transformUserMessage,
   transformAssistantText,
   stripAssistantText,
@@ -265,8 +317,8 @@ export function AgentRuntimeProvider({
   initialMessages?: SessionMessage[];
   /** If set, automatically sends this message once after mount. */
   autoSendMessage?: string | AutoSendMessageConfig;
-  /** When set, ensures the message window includes this index so scroll-to works. */
-  scrollToMessageIndex?: number | null;
+  /** Exact transcript entry requested by the current chat URL. */
+  entryNavigationTarget?: EntryNavigationTarget | null;
   /** Optional user message transform before sending to gateway. */
   transformUserMessage?: TransformUserMessage;
   /** Optional streaming text transform (e.g. strip artifact blocks before rendering). May have side effects -- only called from event handlers. */
@@ -387,6 +439,7 @@ export function AgentRuntimeProvider({
     sessionModelFallback,
     hasMoreOlder,
     loadOlder,
+    loadEntryWindow,
     sendMessage,
     enqueueSessionSettingsChange,
     removeQueuedMessage,
@@ -409,6 +462,49 @@ export function AgentRuntimeProvider({
     onRunComplete: handleRunComplete,
     applyQueuedSessionSettings,
   });
+
+  const targetNavigationKey = entryNavigationKey(entryNavigationTarget ?? null);
+  const requestedNavigationKey = targetNavigationKey
+    ? `${sessionKey}\u0000${targetNavigationKey}`
+    : "";
+  const [storedEntryNavigation, setStoredEntryNavigation] = useState<ChatEntryNavigationState>(
+    () => initialEntryNavigationState(entryNavigationTarget, requestedNavigationKey),
+  );
+  let entryNavigation = storedEntryNavigation;
+  if (storedEntryNavigation.key !== requestedNavigationKey) {
+    entryNavigation = initialEntryNavigationState(entryNavigationTarget, requestedNavigationKey);
+    setStoredEntryNavigation(entryNavigation);
+  }
+  const requestedEntryId = entryNavigationTarget?.kind === "entry"
+    ? entryNavigationTarget.entryId
+    : undefined;
+  const requestedEntryTs = entryNavigationTarget?.kind === "entry"
+    ? entryNavigationTarget.entryTs
+    : undefined;
+  useEffect(() => {
+    if (!requestedEntryId) return;
+    const key = requestedNavigationKey;
+    const target: EntryNavigationTarget = {
+      kind: "entry",
+      entryId: requestedEntryId,
+      ...(requestedEntryTs === undefined ? {} : { entryTs: requestedEntryTs }),
+    };
+    let active = true;
+    void loadEntryWindow({ entryId: requestedEntryId, entryTs: requestedEntryTs }).then((result) => {
+      if (!active) return;
+      setStoredEntryNavigation((current) =>
+        current.key === key ? resolvedEntryNavigationState(key, target, result) : current,
+      );
+    });
+    return () => {
+      active = false;
+    };
+  }, [
+    loadEntryWindow,
+    requestedEntryId,
+    requestedEntryTs,
+    requestedNavigationKey,
+  ]);
 
   const submitMessage = useCallback<ChatComposerCtx["sendMessage"]>(async (
     text,
@@ -581,18 +677,6 @@ export function AgentRuntimeProvider({
   const [windowSize, setWindowSize] = useState(INITIAL_WINDOW);
   const totalMessages = messages.length;
 
-  // If scrollToMessageIndex targets a message outside the current window,
-  // expand the window to include it (with some padding).
-  useEffect(() => {
-    if (scrollToMessageIndex == null || totalMessages === 0) return;
-    const windowStart = Math.max(0, totalMessages - windowSize);
-    if (scrollToMessageIndex < windowStart) {
-      // Expand window so the target is near the top with some context
-      const needed = totalMessages - scrollToMessageIndex + 10;
-      setWindowSize((prev) => Math.max(prev, needed));
-    }
-  }, [scrollToMessageIndex, totalMessages, windowSize]);
-
   // When total messages changes (new messages arrive), keep the window at
   // least as large as it was so "load older" progress isn't lost.
   // But for brand-new sessions, reset to the initial window.
@@ -605,14 +689,40 @@ export function AgentRuntimeProvider({
     prevTotalRef.current = totalMessages;
   }, [totalMessages]);
 
+  const navigationFocusEntryId = entryNavigation.state === "found" &&
+    entryNavigation.target.kind === "entry"
+    ? entryNavigation.target.entryId
+    : entryNavigation.state === "summarised"
+      ? entryNavigation.compaction.compactionEntryId
+      : null;
+  const navigationMessageIndex = navigationFocusEntryId
+    ? messages.findIndex((message) =>
+        message.entryLocators?.some((locator) => locator.entryId === navigationFocusEntryId),
+      )
+    : -1;
+  const navigationOwnsWindow = entryNavigation.state !== "idle";
   const windowedMessages = useMemo(() => {
+    if (navigationOwnsWindow) {
+      // A typed miss is its own screen state, never an excuse to display or
+      // scroll to the unrelated tail. A resolved entry gets bounded context.
+      if (navigationMessageIndex < 0) return [];
+      const navigationWindowSize = Math.min(windowSize, INITIAL_WINDOW);
+      if (totalMessages <= navigationWindowSize) return messages;
+      const desiredStart = Math.max(
+        0,
+        navigationMessageIndex - Math.floor(navigationWindowSize / 2),
+      );
+      const start = Math.min(desiredStart, totalMessages - navigationWindowSize);
+      return messages.slice(start, start + navigationWindowSize);
+    }
     if (totalMessages <= windowSize) return messages;
     return messages.slice(totalMessages - windowSize);
-  }, [messages, totalMessages, windowSize]);
+  }, [messages, navigationMessageIndex, navigationOwnsWindow, totalMessages, windowSize]);
 
   // "Older" exists either locally (within the loaded set, beyond the window) or
   // on the server (older pages not yet fetched via chat.history.page).
-  const hasOlderMessages = windowSize < totalMessages || hasMoreOlder;
+  const hasOlderMessages = !navigationOwnsWindow &&
+    (windowSize < totalMessages || hasMoreOlder);
   const loadOlderMessages = useCallback(async (): Promise<boolean> => {
     if (windowSize < totalMessages) {
       // Reveal more already-loaded history first (no server round-trip).
@@ -631,20 +741,6 @@ export function AgentRuntimeProvider({
     return false;
   }, [windowSize, totalMessages, hasMoreOlder, loadOlder]);
 
-  // Adjust scrollToMessageIndex for the windowed offset so Thread receives
-  // an index relative to the windowed array, not the full history.
-  const adjustedScrollIndex = useMemo(() => {
-    if (scrollToMessageIndex == null || totalMessages === 0) return scrollToMessageIndex;
-    const windowStart = Math.max(0, totalMessages - windowSize);
-    if (scrollToMessageIndex < windowStart) return null; // not in window yet
-    return scrollToMessageIndex - windowStart;
-  }, [scrollToMessageIndex, totalMessages, windowSize]);
-
-  const messageWindowCtx = useMemo<MessageWindowCtx>(
-    () => ({ hasOlder: hasOlderMessages, loadOlder: loadOlderMessages, adjustedScrollIndex }),
-    [hasOlderMessages, loadOlderMessages, adjustedScrollIndex],
-  );
-
   // Convert raw messages to ThreadMessageLike for assistant-ui
   const threadMessages = useMemo(
     () => {
@@ -659,6 +755,23 @@ export function AgentRuntimeProvider({
       return out;
     },
     [windowedMessages, totalMessages],
+  );
+  const navigationTargetMessageId = navigationFocusEntryId
+    ? findThreadMessageIdByEntryId(threadMessages, navigationFocusEntryId)
+    : null;
+  const messageWindowCtx = useMemo<MessageWindowCtx>(
+    () => ({
+      hasOlder: hasOlderMessages,
+      loadOlder: loadOlderMessages,
+      entryNavigation,
+      targetMessageId: navigationTargetMessageId,
+    }),
+    [
+      entryNavigation,
+      hasOlderMessages,
+      loadOlderMessages,
+      navigationTargetMessageId,
+    ],
   );
 
   // The first authoritative snapshot is a baseline, never a playback event.

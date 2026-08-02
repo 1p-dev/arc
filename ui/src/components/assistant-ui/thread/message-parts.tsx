@@ -10,6 +10,8 @@ import {
   FileText,
   GitFork,
   Image,
+  Hash,
+  Link2,
   MoreHorizontal,
   Pencil,
   RefreshCw,
@@ -18,10 +20,12 @@ import {
 } from "lucide-react";
 import { useMessage } from "@assistant-ui/react";
 import { RowActionsDropdown, type RowAction } from "@/components/RowActionsMenu";
+import { chatRoute } from "@/components/assistant-ui/entry-navigation";
+import { useChatComposer } from "@/components/assistant-ui/AgentRuntimeProvider";
 import { cn } from "@/lib/utils";
 import { MessageCallbacksContext, NowContext } from "./contexts";
 import { ClipboardPreviewDialog } from "./clipboard";
-import { getTranscriptSeqs, toCopyableMessageText, type FileCardShape } from "./message-helpers";
+import { getEntryLocators, getTranscriptSeqs, toCopyableMessageText, type FileCardShape } from "./message-helpers";
 import { formatMessageTime } from "./utils";
 
 /** Relative message timestamp ("3m ago"). Reads the shared NowContext tick so
@@ -141,27 +145,53 @@ export const MessageEditButton = ({ text }: { text: string }) => {
 
 export const MessageOverflowMenu = () => {
   const { onForkAtMessage, onDeleteMessage, onRewindToMessage } = useContext(MessageCallbacksContext);
+  const { sessionKey } = useChatComposer();
   const message = useMessage();
   const seqs = getTranscriptSeqs(message);
-  const hasActions = Boolean(onForkAtMessage || onDeleteMessage || onRewindToMessage);
+  const locators = getEntryLocators(message);
+  const locator = locators.find((candidate) => candidate.turnNo !== undefined) ?? locators[0];
+  const [linkCopied, setLinkCopied] = useState(false);
+  const hasActions = Boolean(locator || onForkAtMessage || onDeleteMessage || onRewindToMessage);
   // No actions wired on this surface -> the menu never appears; reserve nothing.
   if (!hasActions) return null;
   // Actions exist but the message has no transcript seq yet (fresh optimistic
   // send): the menu can't act until the seq lands, but it will. Reserve its exact
   // w-7 h-7 footprint now so the action row holds its height AND width -- the
   // button then just fades into the slot, no reflow / page jump when it appears.
-  if (!seqs.length) return <span className="w-7 h-7 shrink-0" aria-hidden />;
+  if (!locator && !seqs.length) return <span className="w-7 h-7 shrink-0" aria-hidden />;
 
   // Dropdown only — chat message bodies keep native right-click (text
   // selection), so no RowActionsContextMenu here.
   const rowActions: RowAction[] = [];
-  if (onForkAtMessage) {
-    rowActions.push({ key: "fork", label: "Fork from here", icon: GitFork, onSelect: () => onForkAtMessage(seqs) });
+  if (locator?.turnNo !== undefined) {
+    rowActions.push({
+      key: "turn",
+      label: `Turn ${locator.turnNo}`,
+      icon: Hash,
+      disabled: true,
+    });
   }
-  if (onRewindToMessage && message.role !== "user") {
+  if (locator) {
+    rowActions.push({
+      key: "copy-link",
+      label: linkCopied ? "Link copied" : "Copy link",
+      icon: linkCopied ? Check : Link2,
+      onSelect: () => {
+        const link = new URL(chatRoute(sessionKey, locator), window.location.origin).toString();
+        void navigator.clipboard.writeText(link).then(() => {
+          setLinkCopied(true);
+          window.setTimeout(() => setLinkCopied(false), 1_500);
+        });
+      },
+    });
+  }
+  if (onForkAtMessage && seqs.length) {
+    rowActions.push({ key: "fork", label: "Fork from here", icon: GitFork, separatorBefore: rowActions.length > 0, onSelect: () => onForkAtMessage(seqs) });
+  }
+  if (onRewindToMessage && seqs.length && message.role !== "user") {
     rowActions.push({ key: "rewind", label: "Rewind to here", icon: RotateCcw, onSelect: () => onRewindToMessage(seqs) });
   }
-  if (onDeleteMessage) {
+  if (onDeleteMessage && seqs.length) {
     rowActions.push({
       key: "delete",
       label: "Delete message",

@@ -1,3 +1,5 @@
+import { getCardEntryLocators } from "./message-helpers";
+
 export interface ThreadNavigationMetrics {
   scrollTop: number;
   scrollHeight: number;
@@ -44,6 +46,11 @@ interface ThreadNavigationGestureForwardingOptions {
 interface ThreadNavigationMessage {
   id: string;
   role: string;
+}
+
+interface ThreadEntryNavigationMessage {
+  id?: string;
+  metadata?: { custom?: unknown };
 }
 
 /** Returns the latest assistant reply only when no newer user turn supersedes
@@ -93,6 +100,24 @@ export function findThreadMessageElement(
   const messages = viewport.querySelectorAll<HTMLElement>("[data-message-id]");
   for (const message of messages) {
     if (message.dataset.messageId === messageId) return message;
+  }
+  return null;
+}
+
+/** Resolves a durable transcript entry to the assistant-ui card that represents
+ * it. Folded system dividers are included because they share their host card's
+ * DOM element. */
+export function findThreadMessageIdByEntryId(
+  messages: readonly ThreadEntryNavigationMessage[],
+  entryId: string,
+): string | null {
+  for (const message of messages) {
+    if (
+      message.id &&
+      getCardEntryLocators(message).some((locator) => locator.entryId === entryId)
+    ) {
+      return message.id;
+    }
   }
   return null;
 }

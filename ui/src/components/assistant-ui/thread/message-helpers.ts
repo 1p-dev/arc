@@ -146,3 +146,54 @@ export function getTranscriptSeqs(message: { metadata?: { custom?: unknown } }):
   const seqs = custom?.transcriptSeqs;
   return Array.isArray(seqs) ? (seqs as number[]) : [];
 }
+
+export type MessageEntryLocator = {
+  entryId: string;
+  entryTs?: number;
+  turnNo?: number;
+};
+
+function readEntryLocators(value: unknown): MessageEntryLocator[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((candidate): MessageEntryLocator[] => {
+    if (!candidate || typeof candidate !== "object" || Array.isArray(candidate)) return [];
+    const record = candidate as Record<string, unknown>;
+    const entryId = typeof record.entryId === "string" ? record.entryId.trim() : "";
+    if (!entryId) return [];
+    const entryTs =
+      typeof record.entryTs === "number" &&
+      Number.isSafeInteger(record.entryTs) &&
+      record.entryTs >= 0
+        ? record.entryTs
+        : undefined;
+    const turnNo =
+      typeof record.turnNo === "number" && Number.isSafeInteger(record.turnNo) && record.turnNo > 0
+        ? record.turnNo
+        : undefined;
+    return [{
+      entryId,
+      ...(entryTs === undefined ? {} : { entryTs }),
+      ...(turnNo === undefined ? {} : { turnNo }),
+    }];
+  });
+}
+
+/** Exact transcript entries represented directly by this rendered card. */
+export function getEntryLocators(message: { metadata?: { custom?: unknown } }): MessageEntryLocator[] {
+  const custom = message.metadata?.custom as Record<string, unknown> | undefined;
+  return readEntryLocators(custom?.entryLocators);
+}
+
+/** Exact entries represented by the card or by system dividers folded onto it. */
+export function getCardEntryLocators(message: { metadata?: { custom?: unknown } }): MessageEntryLocator[] {
+  const direct = getEntryLocators(message);
+  const custom = message.metadata?.custom as Record<string, unknown> | undefined;
+  const timeline = Array.isArray(custom?.timelineAfter) ? custom.timelineAfter : [];
+  const folded = timeline.flatMap((entry) => {
+    if (!entry || typeof entry !== "object" || Array.isArray(entry)) return [];
+    const nested = (entry as Record<string, unknown>).custom;
+    if (!nested || typeof nested !== "object" || Array.isArray(nested)) return [];
+    return readEntryLocators((nested as Record<string, unknown>).entryLocators);
+  });
+  return [...direct, ...folded];
+}

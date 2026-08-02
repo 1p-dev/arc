@@ -22,6 +22,13 @@ import { sessionTitle, formatAge } from "@/components/session-helpers";
 import { sanitizeAssistantText } from "@/lib/sanitize-text";
 import { matchesSessionFilters, type SessionFilterMetadata } from "@/lib/search-session-filters";
 import { useProject } from "@/contexts/ProjectContext";
+import { chatRoute, type EntryNavigationLocator } from "@/components/assistant-ui/entry-navigation";
+
+type LocatorSearchHit = SearchHit & {
+  entry_id?: string | null;
+  entry_ts?: number | null;
+  turn_no?: number | null;
+};
 
 const AGENT_COLOURS = [
   { bg: "bg-sky-100 dark:bg-sky-900/40", text: "text-[hsl(var(--status-running))] dark:text-[hsl(var(--status-running))]", border: "border-t-sky-400" },
@@ -50,10 +57,11 @@ const HIT_TYPE_META: Record<string, { icon: typeof Bot; color: string; badgeBg: 
   skill: { icon: Sparkles, color: "text-[hsl(var(--status-done))]", badgeBg: "bg-emerald-100 dark:bg-emerald-900/30", label: "Skill" },
   session: { icon: MessageSquare, color: "text-[hsl(var(--status-running))]", badgeBg: "bg-sky-100 dark:bg-sky-900/30", label: "Chat" },
   session_message: { icon: MessageSquare, color: "text-warning", badgeBg: "bg-warning/15", label: "Message" },
+  compaction_report: { icon: Sparkles, color: "text-brand-icon", badgeBg: "bg-purple-100 dark:bg-purple-900/30", label: "Summary" },
 };
 
-function timeAgo(iso: string): string {
-  const diff = Date.now() - new Date(iso).getTime();
+function timeAgo(value: string | number): string {
+  const diff = Date.now() - new Date(value).getTime();
   const mins = Math.floor(diff / 60_000);
   if (mins < 1) return "just now";
   if (mins < 60) return `${mins}m ago`;
@@ -98,7 +106,20 @@ function hitAgentName(hit: SearchHit): string | undefined {
   return agentId.split(":").at(-1) ?? agentId;
 }
 
-function hitRoute(hit: SearchHit): string {
+function entryLocatorFromHit(hit: LocatorSearchHit): EntryNavigationLocator | null {
+  const entryId = typeof hit.entry_id === "string" ? hit.entry_id.trim() : "";
+  if (!entryId) return null;
+  const entryTs = typeof hit.entry_ts === "number" &&
+    Number.isSafeInteger(hit.entry_ts) && hit.entry_ts >= 0
+    ? hit.entry_ts
+    : undefined;
+  return {
+    entryId,
+    ...(entryTs === undefined ? {} : { entryTs }),
+  };
+}
+
+function hitRoute(hit: LocatorSearchHit): string | null {
   switch (hit.type) {
     case "job":
       return `/jobs/${hit.job_id ?? hit.source_id}`;
@@ -111,18 +132,19 @@ function hitRoute(hit: SearchHit): string {
     case "skill":
       return `/skills`;
     case "session":
-      return `/?session=${encodeURIComponent(hit.session_key ?? hit.source_id)}`;
-    case "session_message": {
-      const base = `/?session=${encodeURIComponent(hit.session_key ?? hit.source_id)}`;
-      return hit.message_index != null ? `${base}&msg=${hit.message_index}` : base;
+      return chatRoute(hit.session_key ?? hit.source_id);
+    case "session_message":
+    case "compaction_report": {
+      const locator = entryLocatorFromHit(hit);
+      return locator ? chatRoute(hit.session_key ?? hit.source_id, locator) : null;
     }
     default:
       return `/`;
   }
 }
 
-function hitTitle(hit: SearchHit): string {
-  if (hit.type === "session" || hit.type === "session_message") {
+function hitTitle(hit: LocatorSearchHit): string {
+  if (hit.type === "session" || hit.type === "session_message" || hit.type === "compaction_report") {
     return cleanSessionTitle(hit);
   }
   return hit._formatted?.title ?? hit.title;
@@ -154,25 +176,41 @@ function buildDateFilter(range: DateRange | undefined): string | undefined {
 
 type ChatSerpResult = {
   /** The session hit (if one matched), or a synthetic header from message hits. */
-  session: SearchHit | null;
+  session: LocatorSearchHit | null;
   sessionKey: string;
-  /** Matching message hits for this session, sorted by message_index. */
-  messages: SearchHit[];
+  /** Matching entry hits for this session, sorted by durable entry time. */
+  messages: LocatorSearchHit[];
 };
 
-function buildChatSerp(hits: SearchHit[]): ChatSerpResult[] {
-  const sessionHits = new Map<string, SearchHit>();
-  const messagesByKey = new Map<string, SearchHit[]>();
+function entryHitTime(hit: LocatorSearchHit): number {
+  if (typeof hit.entry_ts === "number" && Number.isFinite(hit.entry_ts)) return hit.entry_ts;
+  const fallback = hit.message_created_at ?? hit.created_at ?? hit.updated_at;
+  if (!fallback) return 0;
+  const parsed = new Date(fallback).getTime();
+  return Number.isFinite(parsed) ? parsed : 0;
+}
+
+function displayTurnNo(hit: LocatorSearchHit): number | null {
+  return typeof hit.turn_no === "number" &&
+    Number.isSafeInteger(hit.turn_no) && hit.turn_no > 0
+    ? hit.turn_no
+    : null;
+}
+
+function buildChatSerp(hits: LocatorSearchHit[]): ChatSerpResult[] {
+  const sessionHits = new Map<string, LocatorSearchHit>();
+  const messagesByKey = new Map<string, LocatorSearchHit[]>();
 
   for (const hit of hits) {
     const key = hit.session_key ?? hit.source_id ?? "";
     if (hit.type === "session") {
       sessionHits.set(key, hit);
-    } else if (hit.type === "session_message") {
+    } else if (hit.type === "session_message" || hit.type === "compaction_report") {
       // Legacy hidden onboarding turns and Forge bootstrap turns are persisted
       // user messages. Never surface them as search hits.
       const body = hit.body ?? "";
-      if (isHiddenKickoffMessage(body) || isForgeBootstrapMessage(body)) continue;
+      if (hit.type === "session_message" &&
+        (isHiddenKickoffMessage(body) || isForgeBootstrapMessage(body))) continue;
       const arr = messagesByKey.get(key) ?? [];
       arr.push(hit);
       messagesByKey.set(key, arr);
@@ -193,9 +231,7 @@ function buildChatSerp(hits: SearchHit[]): ChatSerpResult[] {
   return ordered.map((key) => ({
     sessionKey: key,
     session: sessionHits.get(key) ?? null,
-    messages: (messagesByKey.get(key) ?? []).sort(
-      (a, b) => (a.message_index ?? 0) - (b.message_index ?? 0),
-    ),
+    messages: (messagesByKey.get(key) ?? []).sort((a, b) => entryHitTime(a) - entryHitTime(b)),
   }));
 }
 
@@ -430,16 +466,15 @@ export default function SearchPage() {
 
   const isChatScope = scope === "sessions";
 
-  const handleHitClick = useCallback((hit: SearchHit) => {
-    if (hit.type === "session" || hit.type === "session_message") {
+  const handleHitClick = useCallback((hit: LocatorSearchHit) => {
+    const route = hitRoute(hit);
+    if (!route) return;
+    if (hit.type === "session" || hit.type === "session_message" || hit.type === "compaction_report") {
       const sessionKey = hit.session_key ?? hit.source_id;
       void continueSession(sessionKey);
-      const msgParam = hit.type === "session_message" && typeof hit.message_index === "number"
-        ? `?msg=${hit.message_index}`
-        : "";
-      navigate(`/chat/${sessionKey.replaceAll(":", "/")}${msgParam}`);
+      navigate(route);
     } else {
-      navigate(hitRoute(hit));
+      navigate(route);
     }
   }, [continueSession, navigate]);
 
@@ -477,7 +512,7 @@ export default function SearchPage() {
     unread: unreadOnly ? true : undefined,
   });
 
-  // For chat scope: fetch both session + session_message types to enable SERP grouping
+  // For chat scope, fetch sessions plus entry-anchored messages and reports.
   const chatSerpMode = isChatScope && isSearching;
   const meiliType = chatSerpMode
     ? undefined // fetch all types, we'll filter client-side
@@ -485,7 +520,9 @@ export default function SearchPage() {
   const dateFilter = buildDateFilter(dateRange);
   const agentFilterStr = effectiveAgentFilter && isChatScope ? `agent_id = "${effectiveAgentFilter}"` : undefined;
   // Combine filters
-  const chatTypeFilter = chatSerpMode ? `type = "session" OR type = "session_message"` : undefined;
+  const chatTypeFilter = chatSerpMode
+    ? `type = "session" OR type = "session_message" OR type = "compaction_report"`
+    : undefined;
   const combinedFilters = [chatTypeFilter, agentFilterStr, dateFilter].filter(Boolean);
   const meiliFilter = combinedFilters.length > 0
     ? combinedFilters.map((f) => `(${f})`).join(" AND ")
@@ -539,7 +576,7 @@ export default function SearchPage() {
     searchResults?.hits.filter((h) => h.type === "agent") ?? [],
     [searchResults],
   );
-  const otherHits = useMemo(() =>
+  const otherHits = useMemo<LocatorSearchHit[]>(() =>
     searchResults?.hits.filter((h) => h.type !== "agent") ?? [],
     [searchResults],
   );
@@ -638,14 +675,17 @@ export default function SearchPage() {
             <div className="bg-card rounded-xl border border-border divide-y divide-border overflow-hidden">
               {filteredChatSerp.map((result) => {
                 const sessionHit = result.session;
-                const firstHit = sessionHit ?? result.messages[0];
+                const firstHit = sessionHit
+                  ?? result.messages.find((hit) => entryLocatorFromHit(hit) !== null)
+                  ?? result.messages[0];
                 if (!firstHit) return null;
 
+                const mainRoute = hitRoute(firstHit);
                 const indexTitle = sessionMetadata.get(result.sessionKey)?.title;
                 const title = indexTitle
                   ?? (sessionHit ? hitTitle(sessionHit) : cleanSessionTitle(firstHit));
                 const agentName = hitAgentName(firstHit);
-                const ts = firstHit.updated_at ?? firstHit.created_at ?? firstHit.message_created_at;
+                const ts = firstHit.entry_ts ?? firstHit.updated_at ?? firstHit.created_at ?? firstHit.message_created_at;
                 const sessionBody = sessionHit ? hitBody(sessionHit) : "";
 
                 return (
@@ -653,7 +693,8 @@ export default function SearchPage() {
                     {/* Main chat link -- Google SERP style */}
                     <button
                       onClick={() => handleHitClick(firstHit)}
-                      className="w-full text-left hover:opacity-80 transition-opacity"
+                      disabled={!mainRoute}
+                      className="w-full text-left transition-opacity enabled:hover:opacity-80 disabled:cursor-default"
                     >
                       {/* URL breadcrumb line */}
                       <div className="flex items-center gap-1.5 text-xs text-muted-foreground mb-0.5">
@@ -682,12 +723,15 @@ export default function SearchPage() {
                         {result.messages.slice(0, 3).map((msg) => {
                           const rawBody = msg._formatted?.body ?? msg.body ?? "";
                           const msgBody = rawBody.slice(0, 280);
-                          const msgTs = msg.message_created_at ?? msg.updated_at;
+                          const msgTs = msg.entry_ts ?? msg.message_created_at ?? msg.updated_at;
+                          const turnNo = displayTurnNo(msg);
+                          const canNavigate = hitRoute(msg) !== null;
                           return (
                             <button
                               key={msg.id}
                               onClick={() => handleHitClick(msg)}
-                              className="w-full text-left py-1 flex items-start gap-2 hover:bg-accent/30 transition-colors rounded px-1.5 -mx-1.5"
+                              disabled={!canNavigate}
+                              className="w-full text-left py-1 flex items-start gap-2 enabled:hover:bg-accent/30 transition-colors rounded px-1.5 -mx-1.5 disabled:cursor-default"
                             >
                               <ChevronRight className="w-3.5 h-3.5 text-muted-foreground/40 mt-0.5 shrink-0" />
                               <div className="flex-1 min-w-0">
@@ -697,8 +741,13 @@ export default function SearchPage() {
                                       {msg.message_role}
                                     </span>
                                   )}
-                                  {typeof msg.message_index === "number" && (
-                                    <span className="text-[11px] text-muted-foreground/40">#{msg.message_index + 1}</span>
+                                  {msg.type === "compaction_report" && (
+                                    <span className="text-[11px] px-1.5 py-0.5 rounded bg-purple-100 text-brand-icon dark:bg-purple-900/30 font-medium shrink-0">
+                                      Summary
+                                    </span>
+                                  )}
+                                  {turnNo !== null && (
+                                    <span className="text-[11px] text-muted-foreground/50">Turn {turnNo}</span>
                                   )}
                                   {msgTs && (
                                     <span className="text-[11px] text-muted-foreground/50">{timeAgo(msgTs)}</span>
@@ -717,7 +766,8 @@ export default function SearchPage() {
                         {result.messages.length > 3 && (
                           <button
                             onClick={() => handleHitClick(firstHit)}
-                            className="text-xs text-[hsl(var(--status-running))] dark:text-[hsl(var(--status-running))] hover:underline py-1 pl-5"
+                            disabled={!mainRoute}
+                            className="text-xs text-[hsl(var(--status-running))] dark:text-[hsl(var(--status-running))] enabled:hover:underline py-1 pl-5 disabled:cursor-default disabled:text-muted-foreground"
                           >
                             +{result.messages.length - 3} more messages
                           </button>
@@ -846,15 +896,18 @@ export default function SearchPage() {
                   const Icon = meta.icon;
                   const title = hitTitle(hit);
                   const body = hitBody(hit);
-                  const ts = hit.updated_at ?? hit.created_at ?? hit.message_created_at;
-                  const agentName = (hit.type === "session" || hit.type === "session_message") ? hitAgentName(hit) : undefined;
+                  const ts = hit.entry_ts ?? hit.updated_at ?? hit.created_at ?? hit.message_created_at;
+                  const agentName = (hit.type === "session" || hit.type === "session_message" || hit.type === "compaction_report") ? hitAgentName(hit) : undefined;
                   const isMessage = hit.type === "session_message";
+                  const turnNo = displayTurnNo(hit);
+                  const canNavigate = hitRoute(hit) !== null;
 
                   return (
                     <button
                       key={hit.id}
                       onClick={() => handleHitClick(hit)}
-                      className="w-full flex items-start gap-3 px-4 py-3 text-left hover:bg-accent transition-colors"
+                      disabled={!canNavigate}
+                      className="w-full flex items-start gap-3 px-4 py-3 text-left enabled:hover:bg-accent transition-colors disabled:cursor-default"
                     >
                       <div className={`w-7 h-7 rounded-lg ${meta.badgeBg} flex items-center justify-center shrink-0 mt-0.5`}>
                         <Icon className={`w-3.5 h-3.5 ${meta.color}`} />
@@ -880,6 +933,9 @@ export default function SearchPage() {
                             <span className="text-[11px] px-1.5 py-0.5 rounded bg-muted text-muted-foreground font-medium">
                               {hit.message_role}
                             </span>
+                          )}
+                          {turnNo !== null && (
+                            <span className="text-[11px] text-muted-foreground/60">Turn {turnNo}</span>
                           )}
                           {agentName && (
                             <span className="text-[11px] text-muted-foreground/60">{agentName}</span>
@@ -924,7 +980,7 @@ export default function SearchPage() {
         infiniteSessions={infiniteSessions}
         onOpenSession={(key) => {
           void continueSession(key);
-          navigate(`/chat/${key.replaceAll(":", "/")}`);
+          navigate(chatRoute(key));
         }}
       />
     );
@@ -1122,7 +1178,7 @@ export default function SearchPage() {
                   return (
                     <button
                       key={sessionKey}
-                      onClick={() => { void continueSession(sessionKey); navigate(`/chat/${sessionKey.replaceAll(":", "/")}`); }}
+                      onClick={() => { void continueSession(sessionKey); navigate(chatRoute(sessionKey)); }}
                       className="w-full flex items-center gap-3 px-4 py-3 text-left hover:bg-accent transition-colors"
                     >
                       <div className="w-7 h-7 rounded-lg bg-sky-100 dark:bg-sky-900/30 flex items-center justify-center shrink-0">

@@ -1,27 +1,64 @@
-import { useCallback, useId, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { FoldVertical, ChevronDown, Loader2, Sparkles, Copy, Check } from "lucide-react";
 import { useGateway } from "@/gateway/hooks";
 import { useChatComposer } from "@/components/assistant-ui/AgentRuntimeProvider";
 import { MarkdownText } from "@/components/assistant-ui/thread/markdown";
 
 interface CompactionDividerProps {
-  /** Compaction entry id from the gateway marker; used to fetch its summary. */
+  /** Compaction entry id from the gateway marker; used to match its report. */
   entryId?: string;
+  /** Exact report identity returned by an entry-resolution miss. */
+  operationId?: string;
+  /** Open and fetch immediately for an explicit summarised navigation state. */
+  initiallyExpanded?: boolean;
   animateEntrance?: boolean;
 }
 
 interface CompactionData {
   summary: string;
-  tokensBefore: number | null;
-  auto: boolean;
+  firstTurnNo?: number;
+  lastTurnNo?: number;
 }
 
-/** Format a token count compactly: 195835 -> "196k", 4100 -> "4.1k". */
-function formatTokens(n: number): string {
-  if (n < 1000) return String(n);
-  if (n < 10000) return `${(n / 1000).toFixed(1)}k`;
-  if (n < 1_000_000) return `${Math.round(n / 1000)}k`;
-  return `${(n / 1_000_000).toFixed(1)}M`;
+interface CompactionReportPayload {
+  operationId: string;
+  compactionEntryId: string;
+  report: string;
+  coveredRange: {
+    firstTurnNo?: number;
+    lastTurnNo?: number;
+  };
+}
+
+function readCompactionReport(value: unknown): CompactionReportPayload | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const record = value as Record<string, unknown>;
+  const operationId = typeof record.operationId === "string" ? record.operationId.trim() : "";
+  const compactionEntryId = typeof record.compactionEntryId === "string"
+    ? record.compactionEntryId.trim()
+    : "";
+  if (!operationId || !compactionEntryId || typeof record.report !== "string") return null;
+  const rawRange = record.coveredRange;
+  const range = rawRange && typeof rawRange === "object" && !Array.isArray(rawRange)
+    ? rawRange as Record<string, unknown>
+    : {};
+  const firstTurnNo = typeof range.firstTurnNo === "number" &&
+    Number.isSafeInteger(range.firstTurnNo) && range.firstTurnNo > 0
+    ? range.firstTurnNo
+    : undefined;
+  const lastTurnNo = typeof range.lastTurnNo === "number" &&
+    Number.isSafeInteger(range.lastTurnNo) && range.lastTurnNo > 0
+    ? range.lastTurnNo
+    : undefined;
+  return {
+    operationId,
+    compactionEntryId,
+    report: record.report,
+    coveredRange: {
+      ...(firstTurnNo === undefined ? {} : { firstTurnNo }),
+      ...(lastTurnNo === undefined ? {} : { lastTurnNo }),
+    },
+  };
 }
 
 /** A thin repeating sine wave that fills its container width. Shared by the
@@ -52,18 +89,23 @@ export function Squiggle({ animate = false }: { animate?: boolean }) {
 /**
  * Visual divider drawn where the gateway compacted the conversation. The
  * gateway emits a lightweight `__openclaw.kind:"compaction"` marker (entry id
- * only); the summary is fetched lazily via the `compaction.summary` plugin RPC
- * when the user expands the divider, so we never bloat chat.history with the
- * (often 10k+ char) summary text.
+ * only); the durable report is fetched lazily from `chat.reports.list` when the
+ * user expands the divider, so the summary never bloats chat.history.
  */
-export function CompactionDivider({ entryId, animateEntrance = false }: CompactionDividerProps) {
+export function CompactionDivider({
+  entryId,
+  operationId,
+  initiallyExpanded = false,
+  animateEntrance = false,
+}: CompactionDividerProps) {
   const gw = useGateway();
   const { sessionKey } = useChatComposer();
-  const [expanded, setExpanded] = useState(false);
+  const [expanded, setExpanded] = useState(initiallyExpanded);
   const [loading, setLoading] = useState(false);
   const [data, setData] = useState<CompactionData | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const fetchingRef = useRef(false);
 
   const copySummary = useCallback(() => {
     if (!data?.summary) return;
@@ -73,28 +115,49 @@ export function CompactionDivider({ entryId, animateEntrance = false }: Compacti
   }, [data]);
 
   const fetchSummary = useCallback(async () => {
-    if (data || loading) return;
+    if (data || fetchingRef.current) return;
+    fetchingRef.current = true;
     setLoading(true);
     setError(null);
     try {
-      const res = await gw.request("compaction.summary", { sessionKey, entryId });
+      const res = await gw.request("chat.reports.list", { sessionKey });
       if (res.ok) {
-        const p = res.payload as Partial<CompactionData>;
+        const reports = res.payload && typeof res.payload === "object" &&
+          Array.isArray((res.payload as { reports?: unknown }).reports)
+          ? (res.payload as { reports: unknown[] }).reports
+              .map(readCompactionReport)
+              .filter((report): report is CompactionReportPayload => report !== null)
+          : [];
+        const report = reports.find((candidate) =>
+          operationId
+            ? candidate.operationId === operationId
+            : Boolean(entryId) && candidate.compactionEntryId === entryId,
+        );
+        if (!report) {
+          setError("No report is recorded for this compaction");
+          return;
+        }
         setData({
-          summary: typeof p.summary === "string" ? p.summary : "",
-          tokensBefore: typeof p.tokensBefore === "number" ? p.tokensBefore : null,
-          auto: p.auto === true,
+          summary: report.report,
+          firstTurnNo: report.coveredRange.firstTurnNo,
+          lastTurnNo: report.coveredRange.lastTurnNo,
         });
       } else {
-        const p = res.payload as { error?: string } | undefined;
-        setError(p?.error ?? "Could not load summary");
+        setError(res.error?.message ?? "Could not load summary");
       }
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not load summary");
     } finally {
+      fetchingRef.current = false;
       setLoading(false);
     }
-  }, [gw, sessionKey, entryId, data, loading]);
+  }, [gw, sessionKey, entryId, operationId, data]);
+
+  useEffect(() => {
+    if (!initiallyExpanded) return;
+    setExpanded(true);
+    void fetchSummary();
+  }, [fetchSummary, initiallyExpanded]);
 
   const toggle = useCallback(() => {
     setExpanded((prev) => {
@@ -104,8 +167,11 @@ export function CompactionDivider({ entryId, animateEntrance = false }: Compacti
     });
   }, [fetchSummary]);
 
-  const tokenLabel =
-    data?.tokensBefore != null ? `${formatTokens(data.tokensBefore)} tokens summarised` : null;
+  const turnLabel = data?.firstTurnNo && data.lastTurnNo
+    ? data.firstTurnNo === data.lastTurnNo
+      ? `Turn ${data.firstTurnNo}`
+      : `Turns ${data.firstTurnNo}–${data.lastTurnNo}`
+    : null;
 
   return (
     <div className="flex w-full flex-col items-center gap-1.5 py-1">
@@ -122,12 +188,7 @@ export function CompactionDivider({ entryId, animateEntrance = false }: Compacti
         >
           <FoldVertical className="h-3 w-3" />
           <span>Context compacted</span>
-          {data?.auto && (
-            <span className="rounded-full bg-muted px-1.5 py-0.5 text-[9px] uppercase tracking-wide opacity-70">
-              auto
-            </span>
-          )}
-          {tokenLabel && <span className="opacity-70">· {tokenLabel}</span>}
+          {turnLabel && <span className="opacity-70">· {turnLabel}</span>}
           <ChevronDown
             className={`h-3 w-3 transition-transform ${expanded ? "rotate-180" : ""}`}
           />

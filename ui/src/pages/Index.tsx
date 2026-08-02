@@ -34,6 +34,10 @@ import type { AgentEntry } from "@/monitors/agents";
 import { ExamplePromptBox } from "@/components/chat-home/ExamplePromptBox";
 import { ChatPageLoadingState } from "@/components/chat/OpenedChatLoadingState";
 import HomeAnnouncementModal from "@/components/HomeAnnouncementModal";
+import {
+  parseEntryNavigationTarget,
+  type EntryNavigationTarget,
+} from "@/components/assistant-ui/entry-navigation";
 
 /** Footer notice for an ENDED ACP coding-harness child chat. Live ACP chats
  *  get the ordinary composer (direct typing became a prompt turn on the named
@@ -886,8 +890,11 @@ export default function Dashboard() {
   const flowEditPath = searchParams.get("flowEdit");
   const flowEditWsId = searchParams.get("wsId");
   const flowEditName = searchParams.get("flowName");
-  const scrollToMsg = searchParams.get("msg");
-  const scrollToMessageIndex = scrollToMsg != null ? parseInt(scrollToMsg, 10) : null;
+  const legacyMessageLink = searchParams.get("msg");
+  let entryNavigationTarget: EntryNavigationTarget | null = parseEntryNavigationTarget(searchParams);
+  if (legacyMessageLink !== null) {
+    entryNavigationTarget = { kind: "gone", reason: "legacy_message_index" };
+  }
   const { activeSession, loading: sessionLoading, chatNonce, continueSession, clearSession, resetChat, selectedAgentId, setSelectedAgentId } = useSession();
   // Cross-device agent usage (recency + frequency), recorded when a chat is
   // actually started. Ranks the quick-switch row + the agent selector.
@@ -1402,7 +1409,7 @@ export default function Dashboard() {
           composerDraftId={composerDraftId}
           initialMessages={activeSession && activeSession.key === renderSessionKey ? activeSession.messages : undefined}
           namedWorkspaceId={readOnlyTranscript ? undefined : agentWorkspaceId}
-          scrollToMessageIndex={scrollToMessageIndex}
+          entryNavigationTarget={entryNavigationTarget}
           forgeGallery={isForgeSession}
           flowEditTarget={flowEditTarget}
           onNewChat={handleResetChat}
