@@ -1,602 +1,653 @@
 import fs from "node:fs";
+import http from "node:http";
 import os from "node:os";
 import path from "node:path";
-import http from "node:http";
 import { afterEach, describe, expect, it } from "vitest";
-import { ensureSchema, openDatabase, readIndexVersion, writeIndexVersion, CURRENT_INDEX_VERSION } from "../db.js";
-import type { Database } from "../db.js";
-import { createServer } from "../server.js";
-import { listDistinctScopeKeys, loadScopeMarkers, upsertDocumentRows } from "../tracking.js";
-import { stripInjectedContext } from "../sources/openclaw.js";
-import { toFtsQuery } from "../server.js";
 import type { SearchIndexerConfig } from "../config.js";
-
-type MsgSpec = string | { role: string; text: string };
+import {
+  CURRENT_INDEX_VERSION,
+  ensureSchema,
+  openDatabase,
+  readIndexVersion,
+  type Database,
+} from "../db.js";
+import type {
+  GatewayHistoryReader,
+  SessionCatalogEntry,
+  SessionCompactionReport,
+  SessionHistoryItem,
+  SessionHistoryPage,
+} from "../gateway-client.js";
+import { createServer, toFtsQuery } from "../server.js";
 
 const tempDirs = new Set<string>();
 
 afterEach(() => {
-  for (const dir of tempDirs) {
-    fs.rmSync(dir, { recursive: true, force: true });
-  }
+  for (const dir of tempDirs) fs.rmSync(dir, { recursive: true, force: true });
   tempDirs.clear();
 });
 
-// ---------------------------------------------------------------------------
-// Marker / orphan-sweep helpers
-// ---------------------------------------------------------------------------
+describe("gateway-backed streaming reindex", () => {
+  it("indexes v4 message locators and reports while skipping markers and tool output", async () => {
+    const fixture = createFixture();
+    fixture.reader.addSession("agent:main:alpha", [
+      historyItem(1, "entry-1", "user", "find the lighthouse", 1_700_000_000_001, 4),
+      historyItem(2, "entry-2", "toolResult", "large machine output", 1_700_000_000_002, 4),
+      historyItem(3, "marker-3", "system", "synthetic", 1_700_000_000_003, 4, "compaction"),
+      historyItem(4, "entry-4", "assistant", "the lighthouse is here", 1_700_000_000_004, 4),
+    ], { title: "Harbour notes" });
+    fixture.reader.setReports("agent:main:alpha", [report("agent:main:alpha", "op-1")]);
 
-describe("tracking marker helpers", () => {
-  it("loadScopeMarkers returns one staleness_key per scope for a type", async () => {
-    const { db } = makeDb();
     try {
-      await upsertDocumentRows({
-        db,
-        documents: [
-          { id: "session:a", type: "session", source_id: "a", title: "A", body: "", scope_key: "session:a", staleness_key: "10:111" },
-          { id: "session:b", type: "session", source_id: "b", title: "B", body: "", scope_key: "session:b", staleness_key: "20:222" },
-          { id: "job:1", type: "job", source_id: "1", title: "J", body: "", scope_key: "job:1", staleness_key: "x" },
-        ],
+      const result = await fixture.server.runFullReindex();
+
+      expect(result.indexed).toBeGreaterThan(0);
+      expect(readIndexVersion(fixture.db)).toBe(CURRENT_INDEX_VERSION);
+      const messages = fixture.db.prepare(
+        `SELECT doc_id, session_key, lineage, seq, entry_id, entry_ts, turn_no,
+                chunk_no, chunk_count, title
+           FROM search_documents
+          WHERE type = 'session_message'
+          ORDER BY seq`,
+      ).all();
+      expect(messages).toEqual([
+        expect.objectContaining({
+          doc_id: "session_message:agent:main:alpha:lineage-1:1:c0",
+          session_key: "agent:main:alpha",
+          lineage: "lineage-1",
+          seq: 1,
+          entry_id: "entry-1",
+          entry_ts: 1_700_000_000_001,
+          turn_no: 4,
+          chunk_no: 0,
+          chunk_count: 1,
+          title: "Harbour notes",
+        }),
+        expect.objectContaining({ seq: 4, entry_id: "entry-4" }),
+      ]);
+      const indexedReport = fixture.db.prepare(
+        `SELECT doc_id, entry_id, entry_ts, turn_no, tags
+           FROM search_documents WHERE type = 'compaction_report'`,
+      ).get();
+      expect(indexedReport).toEqual(expect.objectContaining({
+        doc_id: "compaction_report:agent:main:alpha:op-1",
+        entry_id: "compact-1",
+        entry_ts: null,
+        turn_no: 8,
+        tags: JSON.stringify(["compaction_report"]),
+      }));
+    } finally {
+      fixture.close();
+    }
+  });
+
+  it("skips unchanged history and resumes an append from the last durable seq", async () => {
+    const fixture = createFixture();
+    fixture.reader.addSession("session:a", [
+      historyItem(1, "a-1", "user", "first"),
+      historyItem(2, "a-2", "assistant", "second"),
+    ]);
+    try {
+      await fixture.server.runFullReindex();
+      const historyCallsAfterFull = fixture.reader.historyCalls.length;
+
+      const unchanged = await fixture.server.runDeltaReindex();
+      expect(unchanged.skipped).toBe(true);
+      expect(fixture.reader.historyCalls).toHaveLength(historyCallsAfterFull);
+
+      fixture.reader.append("session:a", historyItem(3, "a-3", "user", "third"));
+      await fixture.server.runDeltaReindex();
+      expect(fixture.reader.historyCalls.at(-1)).toEqual({ sessionKey: "session:a", after: 2 });
+      expect(countRows(fixture.db, "type = 'session_message'")).toBe(3);
+    } finally {
+      fixture.close();
+    }
+  });
+
+  it("refreshes every message title when the catalogue title changes without a new rev", async () => {
+    const fixture = createFixture();
+    fixture.reader.addSession("session:rename", [
+      historyItem(1, "rename-1", "user", "first"),
+      historyItem(2, "rename-2", "assistant", "second"),
+    ], { title: "Old title" });
+    try {
+      await fixture.server.runFullReindex();
+      fixture.reader.rename("session:rename", "New title");
+
+      await fixture.server.runDeltaReindex();
+
+      expect(fixture.reader.historyCalls.at(-1)).toEqual({
+        sessionKey: "session:rename",
+        after: 0,
+      });
+      expect(fixture.db.prepare(
+        `SELECT DISTINCT title, session_title
+           FROM search_documents
+          WHERE type = 'session_message' AND session_key = 'session:rename'`,
+      ).all()).toEqual([{ title: "New title", session_title: "New title" }]);
+    } finally {
+      fixture.close();
+    }
+  });
+
+  it("restarts at seq zero on a lineage rewrite and deletes the old lineage", async () => {
+    const fixture = createFixture();
+    fixture.reader.addSession("session:rewrite", [
+      historyItem(1, "old-1", "user", "old text"),
+      historyItem(2, "old-2", "assistant", "old answer"),
+    ]);
+    try {
+      await fixture.server.runFullReindex();
+      fixture.reader.rewrite(
+        "session:rewrite",
+        "lineage-2",
+        [historyItem(1, "new-1", "user", "rewritten text")],
+      );
+
+      await fixture.server.runDeltaReindex();
+
+      expect(fixture.reader.historyCalls.at(-1)).toEqual({
+        sessionKey: "session:rewrite",
+        after: 0,
+      });
+      expect(fixture.db.prepare(
+        `SELECT DISTINCT lineage FROM search_documents
+          WHERE type = 'session_message' AND session_key = 'session:rewrite'`,
+      ).all()).toEqual([{ lineage: "lineage-2" }]);
+      expect(fixture.db.prepare(
+        `SELECT entry_id FROM search_documents
+          WHERE type = 'session_message' AND session_key = 'session:rewrite'`,
+      ).all()).toEqual([{ entry_id: "new-1" }]);
+    } finally {
+      fixture.close();
+    }
+  });
+
+  it("converges excluded and disappeared catalogue scopes without a live-session set", async () => {
+    const fixture = createFixture({ catalogPageSize: 1 });
+    fixture.reader.addSession("session:excluded", [historyItem(1, "e-1", "user", "hide")]);
+    fixture.reader.addSession("session:gone", [historyItem(1, "g-1", "user", "remove")]);
+    try {
+      await fixture.server.runFullReindex();
+      fixture.reader.exclude("session:excluded");
+      fixture.reader.remove("session:gone");
+
+      const result = await fixture.server.runDeltaReindex();
+
+      expect(result.deleted).toBeGreaterThan(0);
+      expect(countRows(fixture.db, "scope_key LIKE 'session:%'")).toBe(0);
+      const excludedCursor = fixture.db.prepare(
+        "SELECT cursor_value FROM search_sync_cursors WHERE source = 'session:session:excluded'",
+      ).get();
+      expect(JSON.parse(String(excludedCursor?.cursor_value))).toEqual(
+        expect.objectContaining({ excluded: true, complete: true }),
+      );
+      expect(fixture.db.prepare(
+        "SELECT 1 FROM search_sync_cursors WHERE source = 'session:session:gone'",
+      ).get()).toBeUndefined();
+    } finally {
+      fixture.close();
+    }
+  });
+
+  it("refreshes eventually-consistent reports even when the transcript rev is unchanged", async () => {
+    const fixture = createFixture();
+    fixture.reader.addSession("session:reports", [historyItem(1, "r-1", "user", "hello")]);
+    try {
+      await fixture.server.runFullReindex();
+      expect(countRows(fixture.db, "type = 'compaction_report'")).toBe(0);
+
+      fixture.reader.setReports("session:reports", [report("session:reports", "late-op")]);
+      await fixture.server.runDeltaReindex();
+      expect(countRows(fixture.db, "type = 'compaction_report'")).toBe(1);
+
+      fixture.reader.setReports("session:reports", []);
+      await fixture.server.runDeltaReindex();
+      expect(countRows(fixture.db, "type = 'compaction_report'")).toBe(0);
+    } finally {
+      fixture.close();
+    }
+  });
+
+  it("resumes an interrupted v4 catalogue sweep from its durable cursor", async () => {
+    const fixture = createFixture({ catalogPageSize: 1 });
+    for (const key of ["session:a", "session:b", "session:c"]) {
+      fixture.reader.addSession(key, [historyItem(1, `${key}-1`, "user", key)]);
+    }
+    fixture.reader.failCatalogCursorOnce = "1";
+    try {
+      await expect(fixture.server.runFullReindex()).rejects.toThrow("catalog_interrupted");
+      expect(readIndexVersion(fixture.db)).toBe(0);
+      expect(fixture.reader.historyCalls.filter((call) => call.sessionKey === "session:a")).toHaveLength(1);
+      expect(JSON.parse(String(fixture.db.prepare(
+        "SELECT cursor_value FROM search_sync_cursors WHERE source = 'reindex:v4:sessions'",
+      ).get()?.cursor_value))).toEqual(expect.objectContaining({ nextCursor: "1" }));
+
+      const resumedServer = createServer({
+        config: fixture.config,
+        db: fixture.db,
+        gatewayReader: fixture.reader,
+      });
+      await resumedServer.runFullReindex();
+
+      expect(fixture.reader.catalogCalls.at(-2)).toBe("1");
+      expect(fixture.reader.historyCalls.filter((call) => call.sessionKey === "session:a")).toHaveLength(1);
+      expect(countRows(fixture.db, "type = 'session'")).toBe(3);
+      expect(readIndexVersion(fixture.db)).toBe(CURRENT_INDEX_VERSION);
+      expect(fixture.db.prepare(
+        "SELECT 1 FROM search_sync_cursors WHERE source = 'reindex:v4:sessions'",
+      ).get()).toBeUndefined();
+    } finally {
+      fixture.close();
+    }
+  });
+
+  it("keeps generated history reads page-bounded", async () => {
+    const fixture = createFixture();
+    const generated = new GeneratedReader(2_048, 64, 2_048);
+    const server = createServer({ config: fixture.config, db: fixture.db, gatewayReader: generated });
+    try {
+      const rssBefore = process.memoryUsage().rss;
+      await server.runFullReindex();
+      const rssGrowth = process.memoryUsage().rss - rssBefore;
+
+      expect(generated.maxItemsReturned).toBeLessThanOrEqual(64);
+      expect(generated.historyCalls).toBeGreaterThan(20);
+      expect(countRows(fixture.db, "type = 'session_message'")).toBe(2_048);
+      expect(rssGrowth).toBeLessThan(160 * 1024 * 1024);
+    } finally {
+      fixture.close();
+    }
+  }, 30_000);
+
+  it("returns snake-case locator and chunk fields from search", async () => {
+    const fixture = createFixture();
+    fixture.reader.addSession("session:search", [
+      historyItem(1, "search-entry", "user", "needle locator", 1_700_000_000_111, 9),
+    ]);
+    try {
+      await fixture.server.runFullReindex();
+      const hits = await getSearchHits(fixture.server, "needle");
+      const hit = hits.find((candidate) => candidate.type === "session_message");
+      expect(hit).toEqual(expect.objectContaining({
+        session_key: "session:search",
+        lineage: "lineage-1",
+        seq: 1,
+        entry_id: "search-entry",
+        entry_ts: 1_700_000_000_111,
+        turn_no: 9,
+        chunk_no: 0,
+        chunk_count: 1,
+      }));
+    } finally {
+      await closeServer(fixture.server);
+      fixture.close();
+    }
+  });
+
+  it("uses the exact catalogue point lookup for a live session scope request", async () => {
+    const fixture = createFixture();
+    fixture.reader.addSession("session:point", [historyItem(1, "p-1", "user", "point read")]);
+    try {
+      const response = await postJson(fixture.server, "/ingest/reindex-scope", {
+        scope: "session",
+        sessionKey: "session:point",
       });
 
-      const markers = loadScopeMarkers(db, "session");
-      expect(markers.get("session:a")).toBe("10:111");
-      expect(markers.get("session:b")).toBe("20:222");
-      expect(markers.has("job:1")).toBe(false);
+      expect(response.status).toBe(200);
+      expect(fixture.reader.exactCalls).toEqual(["session:point"]);
+      expect(fixture.reader.catalogCalls).toEqual([]);
+      expect(countRows(fixture.db, "session_key = 'session:point'")).toBeGreaterThan(0);
     } finally {
-      db.close();
-    }
-  });
-
-  it("listDistinctScopeKeys returns every distinct scope", async () => {
-    const { db } = makeDb();
-    try {
-      await upsertDocumentRows({
-        db,
-        documents: [
-          { id: "m1", type: "session_message", source_id: "a:0", title: "", body: "x", scope_key: "session:a" },
-          { id: "m2", type: "session_message", source_id: "a:1", title: "", body: "y", scope_key: "session:a" },
-          { id: "job:1", type: "job", source_id: "1", title: "J", body: "", scope_key: "job:1" },
-        ],
-      });
-      expect(new Set(listDistinctScopeKeys(db))).toEqual(new Set(["session:a", "job:1"]));
-    } finally {
-      db.close();
+      await closeServer(fixture.server);
+      fixture.close();
     }
   });
 });
 
-// ---------------------------------------------------------------------------
-// Streaming reindex: delta skip-by-rev, change detection, orphan sweep
-// ---------------------------------------------------------------------------
-
-describe("streaming reindex", () => {
-  it("full reindex stamps the transcript rev and delta skips an unchanged session", async () => {
-    const env = makeOpenClawFixture({
-      "telegram:123": ["hello there", "how can I help?"],
-    });
-    const { db } = makeDb();
-    try {
-      const server = createServer({ config: env.config, db });
-
-      const full = await server.runFullReindex();
-      expect(full.indexed).toBeGreaterThan(0);
-      expect(sessionDocCount(db)).toBe(1);
-      expect(messageDocCount(db)).toBe(2);
-
-      // The parent doc's staleness_key must equal the transcript's current rev.
-      const stored = loadScopeMarkers(db, "session").get("session:telegram:123");
-      expect(stored).toBe(env.rev("telegram:123"));
-
-      // Nothing changed -> delta sweep skips, no writes.
-      const delta = await server.runDeltaReindex();
-      expect(delta.skipped).toBe(true);
-      expect(delta.indexed).toBe(0);
-      expect(delta.deleted).toBe(0);
-    } finally {
-      db.close();
-    }
-  });
-
-  it("delta reindex re-indexes a session after its transcript changes", async () => {
-    const env = makeOpenClawFixture({ "telegram:123": ["first"] });
-    const { db } = makeDb();
-    try {
-      const server = createServer({ config: env.config, db });
-      await server.runFullReindex();
-      expect(messageDocCount(db)).toBe(1);
-
-      // Append a message: size (and mtime) change, so the rev changes.
-      env.appendMessage("telegram:123", "second");
-
-      const delta = await server.runDeltaReindex();
-      expect(delta.indexed).toBeGreaterThan(0);
-      expect(messageDocCount(db)).toBe(2);
-      expect(loadScopeMarkers(db, "session").get("session:telegram:123")).toBe(env.rev("telegram:123"));
-    } finally {
-      db.close();
-    }
-  });
-
-  it("delta reindex removes a session that disappeared from the store (orphan sweep)", async () => {
-    const env = makeOpenClawFixture({
-      "telegram:123": ["keep me"],
-      "telegram:456": ["delete me"],
-    });
-    const { db } = makeDb();
-    try {
-      const server = createServer({ config: env.config, db });
-      await server.runFullReindex();
-      expect(sessionDocCount(db)).toBe(2);
-
-      env.removeSession("telegram:456");
-
-      const delta = await server.runDeltaReindex();
-      expect(delta.deleted).toBeGreaterThan(0);
-      expect(sessionDocCount(db)).toBe(1);
-      expect(listDistinctScopeKeys(db)).toContain("session:telegram:123");
-      expect(listDistinctScopeKeys(db)).not.toContain("session:telegram:456");
-    } finally {
-      db.close();
-    }
-  });
-
-  it("full reindex excludes a current chat generation found only in easy.db Trash", async () => {
-    const env = makeOpenClawFixture({
-      "telegram:active": ["keep me"],
-      "telegram:trashed": ["hide me"],
-    });
-    env.trashSession("telegram:trashed");
-    const { db } = makeDb();
-    try {
-      await createServer({ config: env.config, db }).runFullReindex();
-
-      expect(sessionDocCount(db)).toBe(1);
-      expect(listDistinctScopeKeys(db)).toContain("session:telegram:active");
-      expect(listDistinctScopeKeys(db)).not.toContain("session:telegram:trashed");
-    } finally {
-      db.close();
-    }
-  });
-
-  it("delta removes the trashed generation without hiding a newer live generation", async () => {
-    const env = makeOpenClawFixture({
-      "telegram:trashed": ["remove me"],
-      "telegram:regenerated": ["new generation"],
-    });
-    const { db } = makeDb();
-    try {
-      const server = createServer({ config: env.config, db });
-      await server.runFullReindex();
-      expect(sessionDocCount(db)).toBe(2);
-
-      env.trashSession("telegram:trashed");
-      env.trashSession("telegram:regenerated", "older-generation");
-      env.appendMessage("telegram:regenerated", "still searchable");
-
-      const delta = await server.runDeltaReindex();
-      expect(delta.deleted).toBeGreaterThan(0);
-      expect(sessionDocCount(db)).toBe(1);
-      expect(messageDocCount(db)).toBe(2);
-      expect(listDistinctScopeKeys(db)).not.toContain("session:telegram:trashed");
-      expect(listDistinctScopeKeys(db)).toContain("session:telegram:regenerated");
-    } finally {
-      db.close();
-    }
-  });
-});
-
-// ---------------------------------------------------------------------------
-// Relevance: tool-result skipping, readable titles, OR recall fallback
-// ---------------------------------------------------------------------------
-
-describe("search relevance", () => {
-  it("does not index tool-result messages and titles message hits with the chat name", async () => {
-    const env = makeOpenClawFixture({
-      "telegram:900": [
-        { role: "user", text: "please refund the customer" },
-        { role: "toolResult", text: "refund executed refund refund refund noise" },
-        { role: "assistant", text: "done, refunded" },
-      ],
-    });
-    const { db } = makeDb();
-    try {
-      await createServer({ config: env.config, db }).runFullReindex();
-
-      const msgs = db.prepare(
-        "SELECT title, message_role FROM search_documents WHERE type='session_message' AND session_key='telegram:900'",
-      ).all() as Array<{ title: string; message_role: string }>;
-      // user + assistant only -- the toolResult message is skipped.
-      expect(msgs.length).toBe(2);
-      expect(msgs.some((m) => (m.message_role ?? "").toLowerCase() === "toolresult")).toBe(false);
-
-      const sessionTitle = (db.prepare(
-        "SELECT title FROM search_documents WHERE type='session' AND session_key='telegram:900'",
-      ).get() as { title: string }).title;
-      // Hits are titled by the chat name, not "role #n (<uuid>)".
-      expect(sessionTitle).toBe("please refund the customer");
-      expect(msgs.every((m) => m.title === sessionTitle)).toBe(true);
-    } finally {
-      db.close();
-    }
-  });
-
-  it("a full reindex re-upserts existing docs even when the staleness marker is unchanged", async () => {
-    // Regression: a document-shape change (e.g. new titles) is not reflected in the
-    // staleness_key, so a full rebuild must force re-upsert rather than skip unchanged keys.
-    const env = makeOpenClawFixture({ "telegram:902": [{ role: "user", text: "hello world" }] });
-    const { db } = makeDb();
-    const server = createServer({ config: env.config, db });
-    try {
-      await server.runFullReindex();
-      const row = db.prepare(
-        "SELECT doc_id, title FROM search_documents WHERE type='session_message' AND session_key='telegram:902'",
-      ).get() as { doc_id: string; title: string };
-      expect(row.title).toBe("hello world");
-
-      // Simulate a pre-existing row with an old title but unchanged staleness marker.
-      db.prepare("UPDATE search_documents SET title='OLD GARBAGE' WHERE doc_id=?").run(row.doc_id);
-      await server.runFullReindex();
-
-      const after = db.prepare("SELECT title FROM search_documents WHERE doc_id=?").get(row.doc_id) as { title: string };
-      expect(after.title).toBe("hello world");
-    } finally {
-      db.close();
-    }
-  });
-
-  it("finds a multi-word query via the OR recall fallback when strict AND would miss", async () => {
-    const env = makeOpenClawFixture({
-      "telegram:901": [{ role: "user", text: "the quarterly invoice was sent today" }],
-    });
-    const { db } = makeDb();
-    const server = createServer({ config: env.config, db });
-    try {
-      await server.runFullReindex();
-      // "invoice payment": AND needs both terms (doc has only "invoice") -> 0; OR finds it.
-      const hits = await searchViaHttp(server, "invoice payment");
-      expect(hits.length).toBeGreaterThan(0);
-      expect(hits.some((h) => h.session_key === "telegram:901")).toBe(true);
-    } finally {
-      await closeServer(server);
-      db.close();
-    }
-  });
-});
-
-// ---------------------------------------------------------------------------
-// Query tokenisation + injected-metadata stripping
-// ---------------------------------------------------------------------------
-
-describe("stripInjectedContext", () => {
-  it("removes injected (untrusted metadata) JSON blocks, keeping the real text", () => {
-    const raw = [
-      "Conversation info (untrusted metadata):",
-      "```json",
-      '{ "message_id": "79", "sender": "West" }',
-      "```",
-      "",
-      "Sender (untrusted metadata):",
-      "```json",
-      '{ "id": "555000123" }',
-      "```",
-      "",
-      "Test the mission",
-    ].join("\n");
-    expect(stripInjectedContext(raw)).toBe("Test the mission");
-  });
-
-  it("leaves ordinary text untouched", () => {
-    expect(stripInjectedContext("just a normal message")).toBe("just a normal message");
-  });
-});
-
-describe("toFtsQuery", () => {
-  it("does not prefix-wildcard a short/numeric trailing token (the #1 garbage fix)", () => {
-    // "#1" -> bare "1"; must be exact, never "1*" (which matches every 1-prefixed token).
+describe("query tokenisation", () => {
+  it("keeps a numeric trailing token exact", () => {
     expect(toFtsQuery("mission #1")).toBe('"mission" "1"');
   });
 
-  it("prefix-wildcards a substantial trailing token", () => {
-    expect(toFtsQuery("deploy gatewa")).toBe('"deploy" "gatewa"*');
-  });
-
-  it("ORs terms in orMode", () => {
+  it("supports the OR recall form", () => {
     expect(toFtsQuery("invoice payment", true)).toBe('"invoice" OR "payment"*');
   });
 });
 
-// ---------------------------------------------------------------------------
-// Index schema version (v2 self-healing reindex gate)
-// ---------------------------------------------------------------------------
-
-describe("index version", () => {
-  it("round-trips and starts at 0 on a fresh DB", () => {
-    const { db } = makeDb();
-    try {
-      expect(readIndexVersion(db)).toBe(0);
-      writeIndexVersion(db, CURRENT_INDEX_VERSION);
-      expect(readIndexVersion(db)).toBe(CURRENT_INDEX_VERSION);
-    } finally {
-      db.close();
-    }
-  });
-});
-
-// ---------------------------------------------------------------------------
-// Fixtures
-// ---------------------------------------------------------------------------
-
-function searchViaHttp(server: ReturnType<typeof createServer>, query: string): Promise<Array<Record<string, unknown>>> {
-  return new Promise((resolve, reject) => {
-    server.listen(0, () => {
-      const addr = server.address();
-      const port = typeof addr === "object" && addr ? addr.port : 0;
-      http.get(`http://127.0.0.1:${port}/search?q=${encodeURIComponent(query)}`, (res) => {
-        let body = "";
-        res.on("data", (d) => (body += d));
-        res.on("end", () => {
-          try {
-            resolve((JSON.parse(body).hits ?? []) as Array<Record<string, unknown>>);
-          } catch (e) {
-            reject(e);
-          }
-        });
-      }).on("error", reject);
-    });
-  });
-}
-
-function closeServer(server: ReturnType<typeof createServer>): Promise<void> {
-  return new Promise((resolve) => server.close(() => resolve()));
-}
-
-function makeDb(): { db: Database } {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "search-indexer-stream-"));
-  tempDirs.add(dir);
-  const db = openDatabase(path.join(dir, "search.db"));
-  ensureSchema(db);
-  return { db };
-}
-
-type Fixture = {
-  config: SearchIndexerConfig;
-  rev: (sessionKey: string) => string;
-  appendMessage: (sessionKey: string, text: string) => void;
-  removeSession: (sessionKey: string) => void;
-  trashSession: (sessionKey: string, sessionId?: string) => void;
+type StoredSession = {
+  catalog: SessionCatalogEntry;
+  items: SessionHistoryItem[];
+  reports: SessionCompactionReport[];
 };
 
-// ---------------------------------------------------------------------------
-// Session store backend: read the gateway's SQLite store (post-migration)
-// ---------------------------------------------------------------------------
+class FakeGatewayReader implements GatewayHistoryReader {
+  readonly sessions = new Map<string, StoredSession>();
+  readonly catalogCalls: Array<string | undefined> = [];
+  readonly exactCalls: string[] = [];
+  readonly historyCalls: Array<{ sessionKey: string; after: number }> = [];
+  readonly reportCalls: string[] = [];
+  failCatalogCursorOnce?: string;
 
-describe("session store backend (sessions.db)", () => {
-  it("full reindex enumerates sessions from sessions.db", async () => {
-    // Regression: after the gateway moved its session store to SQLite and renamed
-    // sessions.json away, the indexer (which read sessions.json) saw 0 sessions and
-    // search went blank. It must now read the live store.
-    const env = makeOpenClawFixture(
-      { "telegram:123": ["mikrotik router setup", "all sorted"] },
-      { store: "db" },
-    );
-    const { db } = makeDb();
-    try {
-      const server = createServer({ config: env.config, db });
-      const full = await server.runFullReindex();
-      expect(full.indexed).toBeGreaterThan(0);
-      expect(sessionDocCount(db)).toBe(1);
-      expect(messageDocCount(db)).toBe(2);
-      expect(loadScopeMarkers(db, "session").get("session:telegram:123")).toBe(
-        env.rev("telegram:123"),
-      );
-    } finally {
-      db.close();
+  constructor(
+    private readonly catalogPageSize = 2,
+    private readonly historyPageSize = 2,
+  ) {}
+
+  addSession(
+    sessionKey: string,
+    items: SessionHistoryItem[],
+    options: { title?: string | null; lineage?: string; rev?: string } = {},
+  ): void {
+    this.sessions.set(sessionKey, {
+      catalog: {
+        sessionKey,
+        sessionId: `id-${sessionKey}`,
+        updatedAt: 1_700_000_000_000,
+        rev: options.rev ?? "rev-1",
+        lineage: options.lineage ?? "lineage-1",
+        title: options.title ?? sessionKey,
+        excluded: false,
+      },
+      items,
+      reports: [],
+    });
+  }
+
+  append(sessionKey: string, item: SessionHistoryItem): void {
+    const session = this.required(sessionKey);
+    session.items.push(item);
+    session.catalog.rev = nextRev(session.catalog.rev);
+    session.catalog.updatedAt += 1;
+  }
+
+  rewrite(sessionKey: string, lineage: string, items: SessionHistoryItem[]): void {
+    const session = this.required(sessionKey);
+    session.items = items;
+    session.catalog.lineage = lineage;
+    session.catalog.rev = nextRev(session.catalog.rev);
+    session.catalog.updatedAt += 1;
+  }
+
+  rename(sessionKey: string, title: string): void {
+    const session = this.required(sessionKey);
+    session.catalog.title = title;
+    session.catalog.updatedAt += 1;
+  }
+
+  exclude(sessionKey: string): void {
+    const session = this.required(sessionKey);
+    session.catalog.excluded = true;
+    session.catalog.rev = nextRev(session.catalog.rev);
+  }
+
+  remove(sessionKey: string): void {
+    this.sessions.delete(sessionKey);
+  }
+
+  setReports(sessionKey: string, reports: SessionCompactionReport[]): void {
+    this.required(sessionKey).reports = reports;
+  }
+
+  async listCatalogPage(cursor?: string) {
+    this.catalogCalls.push(cursor);
+    if (this.failCatalogCursorOnce !== undefined && this.failCatalogCursorOnce === cursor) {
+      this.failCatalogCursorOnce = undefined;
+      throw new Error("catalog_interrupted");
     }
-  });
+    const offset = cursor ? Number.parseInt(cursor, 10) : 0;
+    const rows = [...this.sessions.values()]
+      .map((session) => ({ ...session.catalog }))
+      .sort((left, right) => left.sessionKey.localeCompare(right.sessionKey));
+    const sessions = rows.slice(offset, offset + this.catalogPageSize);
+    const next = offset + sessions.length;
+    return {
+      sessions,
+      ...(next < rows.length ? { nextCursor: String(next) } : {}),
+    };
+  }
 
-  it("never writes to sessions.db (read-only): file is byte-identical after reindex", async () => {
-    const env = makeOpenClawFixture({ "telegram:9": ["hi"] }, { store: "db" });
-    const { db } = makeDb();
-    try {
-      const dbFile = path.join(env.config.openclawStateDir, "sessions.db");
-      const before = fs.statSync(dbFile);
-      const server = createServer({ config: env.config, db });
-      await server.runFullReindex();
-      await server.runDeltaReindex();
-      const after = fs.statSync(dbFile);
-      expect(after.size).toBe(before.size);
-      expect(after.mtimeMs).toBe(before.mtimeMs);
-    } finally {
-      db.close();
-    }
-  });
+  async getCatalogSession(sessionKey: string) {
+    this.exactCalls.push(sessionKey);
+    const session = this.sessions.get(sessionKey);
+    return session ? { ...session.catalog } : null;
+  }
 
-  it("delta orphan-sweep drops a session removed from sessions.db", async () => {
-    const env = makeOpenClawFixture(
-      { "telegram:123": ["keep me"], "telegram:456": ["delete me"] },
-      { store: "db" },
-    );
-    const { db } = makeDb();
-    try {
-      const server = createServer({ config: env.config, db });
-      await server.runFullReindex();
-      expect(sessionDocCount(db)).toBe(2);
+  async readHistoryPage(sessionKey: string, after: number): Promise<SessionHistoryPage> {
+    this.historyCalls.push({ sessionKey, after });
+    const session = this.required(sessionKey);
+    const remaining = session.items.filter((item) => itemSeq(item) > after);
+    const items = remaining.slice(0, this.historyPageSize);
+    const latestSeq = session.items.reduce((maximum, item) => Math.max(maximum, itemSeq(item)), 0);
+    return {
+      sessionKey,
+      items,
+      hasMore: remaining.length > items.length,
+      rev: session.catalog.rev,
+      lineage: session.catalog.lineage,
+      totalCount: session.items.length,
+      latestSeq,
+    };
+  }
 
-      env.removeSession("telegram:456");
-      await server.runDeltaReindex();
-      expect(sessionDocCount(db)).toBe(1);
-    } finally {
-      db.close();
-    }
-  });
-});
+  async readReports(sessionKey: string) {
+    this.reportCalls.push(sessionKey);
+    return {
+      sessionKey,
+      reports: this.required(sessionKey).reports.map((entry) => ({ ...entry })),
+      eventuallyConsistent: true as const,
+    };
+  }
 
-/**
- * Build a minimal openclaw state dir with a `main` agent session store + transcripts.
- *
- * `opts.store` selects the store backend the indexer must read:
- *   - "json" (default): the legacy per-agent `sessions.json` blob.
- *   - "db": the post-migration shared SQLite store at `<stateDir>/sessions.db`,
- *     matching the gateway schema. Use this to exercise the live store path.
- */
-function makeOpenClawFixture(
-  sessions: Record<string, MsgSpec[]>,
-  opts?: { store?: "json" | "db" },
-): Fixture {
-  const storeKind = opts?.store ?? "json";
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), "search-indexer-oc-"));
+  private required(sessionKey: string): StoredSession {
+    const session = this.sessions.get(sessionKey);
+    if (!session) throw new Error(`missing fake session: ${sessionKey}`);
+    return session;
+  }
+}
+
+class GeneratedReader implements GatewayHistoryReader {
+  historyCalls = 0;
+  maxItemsReturned = 0;
+
+  constructor(
+    private readonly total: number,
+    private readonly pageSize: number,
+    private readonly bodySize: number,
+  ) {}
+
+  async listCatalogPage() {
+    return { sessions: [this.catalog()] };
+  }
+
+  async getCatalogSession(sessionKey: string) {
+    return sessionKey === "session:generated" ? this.catalog() : null;
+  }
+
+  async readHistoryPage(sessionKey: string, after: number): Promise<SessionHistoryPage> {
+    this.historyCalls += 1;
+    const end = Math.min(this.total, after + this.pageSize);
+    const items = Array.from({ length: Math.max(0, end - after) }, (_, index) => {
+      const seq = after + index + 1;
+      return historyItem(seq, `generated-${seq}`, "user", `${seq}:${"x".repeat(this.bodySize)}`);
+    });
+    this.maxItemsReturned = Math.max(this.maxItemsReturned, items.length);
+    return {
+      sessionKey,
+      items,
+      hasMore: end < this.total,
+      rev: "generated-rev",
+      lineage: "generated-lineage",
+      totalCount: this.total,
+      latestSeq: this.total,
+    };
+  }
+
+  async readReports(sessionKey: string) {
+    return { sessionKey, reports: [], eventuallyConsistent: true as const };
+  }
+
+  private catalog(): SessionCatalogEntry {
+    return {
+      sessionKey: "session:generated",
+      sessionId: "generated",
+      updatedAt: 1_700_000_000_000,
+      rev: "generated-rev",
+      lineage: "generated-lineage",
+      title: "Generated",
+      excluded: false,
+    };
+  }
+}
+
+function createFixture(options: { catalogPageSize?: number; historyPageSize?: number } = {}) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "search-indexer-gateway-"));
   tempDirs.add(root);
-
   const stateDir = path.join(root, "state");
-  const sessionsDir = path.join(stateDir, "agents", "main", "sessions");
-  fs.mkdirSync(sessionsDir, { recursive: true });
-
+  fs.mkdirSync(path.join(stateDir, "skills"), { recursive: true });
   const configPath = path.join(root, "openclaw.json");
   fs.writeFileSync(configPath, "{}");
-
-  const store: Record<string, { sessionId: string; updatedAt: number }> = {};
-  let sessionSeq = 0;
-  const sessionIdFor = new Map<string, string>();
-
-  const lineFor = (m: MsgSpec): string =>
-    typeof m === "string"
-      ? JSON.stringify({ message: { role: "user", content: m } })
-      : JSON.stringify({ message: { role: m.role, content: m.text } });
-
-  const writeTranscript = (sessionId: string, msgs: MsgSpec[]): void => {
-    fs.writeFileSync(path.join(sessionsDir, `${sessionId}.jsonl`), msgs.map(lineFor).join("\n") + "\n");
-  };
-
-  const jsonStorePath = path.join(sessionsDir, "sessions.json");
-  const sessionsDbPath = path.join(stateDir, "sessions.db");
-
-  // Persist the current `store` map into the selected backend. The SQLite branch
-  // mirrors the gateway schema (agent_id, session_key, updated_at, data_json).
-  const writeStore = (): void => {
-    if (storeKind === "db") {
-      const seed = openDatabase(sessionsDbPath);
-      try {
-        seed.exec(
-          `CREATE TABLE IF NOT EXISTS sessions (
-             agent_id    TEXT NOT NULL,
-             session_key TEXT NOT NULL,
-             updated_at  INTEGER NOT NULL DEFAULT 0,
-             data_json   TEXT NOT NULL,
-             PRIMARY KEY (agent_id, session_key)
-           );`,
-        );
-        seed.exec("DELETE FROM sessions");
-        const insert = seed.prepare(
-          "INSERT INTO sessions (agent_id, session_key, updated_at, data_json) VALUES (?, ?, ?, ?)",
-        );
-        for (const [sessionKey, entry] of Object.entries(store)) {
-          insert.run("main", sessionKey, entry.updatedAt, JSON.stringify(entry));
-        }
-      } finally {
-        seed.close();
-      }
-    } else {
-      fs.writeFileSync(jsonStorePath, JSON.stringify(store));
-    }
-  };
-
-  for (const [sessionKey, msgs] of Object.entries(sessions)) {
-    const sessionId = `s${sessionSeq++}`;
-    sessionIdFor.set(sessionKey, sessionId);
-    store[sessionKey] = { sessionId, updatedAt: 100 + sessionSeq };
-    writeTranscript(sessionId, msgs);
-  }
-  writeStore();
-
+  const db = openDatabase(path.join(root, "search.db"));
+  ensureSchema(db);
+  const reader = new FakeGatewayReader(options.catalogPageSize, options.historyPageSize);
   const config: SearchIndexerConfig = {
     port: 0,
     apiKey: "",
-    dbPath: path.join(root, "unused.db"),
+    dbPath: path.join(root, "search.db"),
+    gatewayUrl: "http://gateway:18789",
+    gatewayApiKeyFile: path.join(root, "history-read.token"),
+    gatewayRequestTimeoutMs: 1_000,
+    sessionPaceMs: 0,
     openclawConfigPath: configPath,
     openclawStateDir: stateDir,
-    easyDbPath: path.join(stateDir, "easy.db"),
-    pluginDbPath: path.join(root, "no-plugin.db"),
-    workspaceBasePath: path.join(root, "no-workspaces"),
+    pluginDbPath: path.join(root, "missing-plugin.db"),
+    workspaceBasePath: path.join(root, "workspaces"),
     homeDir: path.join(root, "home"),
     logLevel: "error",
     reindexIntervalMs: 0,
   };
-
+  const server = createServer({ config, db, gatewayReader: reader });
   return {
+    root,
+    db,
+    reader,
     config,
-    rev: (sessionKey) => {
-      const sessionId = sessionIdFor.get(sessionKey)!;
-      const stat = fs.statSync(path.join(sessionsDir, `${sessionId}.jsonl`));
-      return `${stat.size}:${Math.floor(stat.mtimeMs)}`;
-    },
-    appendMessage: (sessionKey, text) => {
-      const sessionId = sessionIdFor.get(sessionKey)!;
-      fs.appendFileSync(
-        path.join(sessionsDir, `${sessionId}.jsonl`),
-        JSON.stringify({ message: { role: "user", content: text } }) + "\n",
-      );
-    },
-    removeSession: (sessionKey) => {
-      delete store[sessionKey];
-      writeStore();
-    },
-    trashSession: (sessionKey, sessionId) => {
-      const generation = sessionId ?? sessionIdFor.get(sessionKey)!;
-      const trashDb = openDatabase(config.easyDbPath);
-      try {
-        trashDb.exec(`
-          CREATE TABLE IF NOT EXISTS easy_meta (
-            key TEXT PRIMARY KEY,
-            value TEXT NOT NULL
-          );
-          INSERT OR IGNORE INTO easy_meta (key, value)
-          VALUES ('chat_catalogue_trash_from_legacy_v2', '{}');
-          CREATE TABLE IF NOT EXISTS trash_index (
-            entityType TEXT NOT NULL,
-            entityKey TEXT NOT NULL,
-            parentKey TEXT,
-            parentRelation TEXT,
-            projectId TEXT NOT NULL,
-            title TEXT,
-            deletedAt TEXT NOT NULL,
-            snapshotVersion INTEGER NOT NULL,
-            snapshotJson TEXT NOT NULL,
-            PRIMARY KEY (entityType, entityKey)
-          );
-        `);
-        trashDb.prepare(
-          `INSERT OR REPLACE INTO trash_index
-             (entityType, entityKey, parentKey, parentRelation, projectId, title,
-              deletedAt, snapshotVersion, snapshotJson)
-           VALUES ('chat', ?, NULL, NULL, 'test-project', NULL, ?, 1, ?)`,
-        ).run(
-          sessionKey,
-          "2026-07-18T00:00:00.000Z",
-          JSON.stringify({
-            version: 1,
-            sessionKey,
-            agentId: "main",
-            capturedAt: "2026-07-18T00:00:00.000Z",
-            currentSessionId: generation,
-          }),
-        );
-      } finally {
-        trashDb.close();
-      }
+    server,
+    close: () => db.close(),
+  };
+}
+
+function historyItem(
+  seq: number,
+  id: string,
+  role: string,
+  content: string,
+  ts = 1_700_000_000_000 + seq,
+  turnNo?: number,
+  kind?: string,
+): SessionHistoryItem {
+  return {
+    role,
+    content,
+    __openclaw: {
+      id,
+      seq,
+      ts,
+      ...(turnNo === undefined ? {} : { turnNo }),
+      ...(kind ? { kind } : {}),
     },
   };
 }
 
-function sessionDocCount(db: Database): number {
-  return countRows(db, "SELECT COUNT(*) AS n FROM search_documents WHERE type = 'session'");
+function report(sessionKey: string, operationId: string): SessionCompactionReport {
+  return {
+    sessionKey,
+    operationId,
+    reportEntryId: `report-${operationId}`,
+    compactionEntryId: "compact-1",
+    coveredRange: {
+      firstEntryId: "entry-1",
+      lastEntryId: "entry-8",
+      firstTurnNo: 2,
+      lastTurnNo: 8,
+      fromTs: 1_700_000_000_001,
+      toTs: 1_700_000_000_008,
+    },
+    report: `Summary for ${operationId}`,
+    createdAt: "2026-08-02T12:00:00.000Z",
+  };
 }
 
-function messageDocCount(db: Database): number {
-  return countRows(db, "SELECT COUNT(*) AS n FROM search_documents WHERE type = 'session_message'");
+function itemSeq(item: SessionHistoryItem): number {
+  return Number((item.__openclaw as Record<string, unknown> | undefined)?.seq ?? 0);
 }
 
-function countRows(db: Database, sql: string): number {
-  const row = db.prepare(sql).get() as { n?: number } | undefined;
+function nextRev(value: string): string {
+  const match = /^(.*?)(\d+)$/.exec(value);
+  return match ? `${match[1]}${Number(match[2]) + 1}` : `${value}-next`;
+}
+
+function countRows(db: Database, predicate: string): number {
+  const row = db.prepare(`SELECT COUNT(*) AS n FROM search_documents WHERE ${predicate}`).get();
   return Number(row?.n ?? 0);
+}
+
+async function getSearchHits(
+  server: ReturnType<typeof createServer>,
+  query: string,
+): Promise<Array<Record<string, unknown>>> {
+  await listen(server);
+  const address = server.address();
+  const port = typeof address === "object" && address ? address.port : 0;
+  return await new Promise((resolve, reject) => {
+    http.get(`http://127.0.0.1:${port}/search?q=${encodeURIComponent(query)}`, (response) => {
+      const chunks: Buffer[] = [];
+      response.on("data", (chunk) => chunks.push(Buffer.from(chunk)));
+      response.on("end", () => {
+        try {
+          const payload = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+          resolve(payload.hits ?? []);
+        } catch (error) {
+          reject(error);
+        }
+      });
+    }).on("error", reject);
+  });
+}
+
+async function postJson(
+  server: ReturnType<typeof createServer>,
+  pathname: string,
+  body: unknown,
+): Promise<{ status: number; body: unknown }> {
+  await listen(server);
+  const address = server.address();
+  const port = typeof address === "object" && address ? address.port : 0;
+  return await new Promise((resolve, reject) => {
+    const request = http.request(
+      { host: "127.0.0.1", port, path: pathname, method: "POST", headers: { "content-type": "application/json" } },
+      (response) => {
+        const chunks: Buffer[] = [];
+        response.on("data", (chunk) => chunks.push(Buffer.from(chunk)));
+        response.on("end", () => {
+          const text = Buffer.concat(chunks).toString("utf8");
+          resolve({ status: response.statusCode ?? 0, body: text ? JSON.parse(text) : null });
+        });
+      },
+    );
+    request.on("error", reject);
+    request.end(JSON.stringify(body));
+  });
+}
+
+function listen(server: ReturnType<typeof createServer>): Promise<void> {
+  if (server.listening) return Promise.resolve();
+  return new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+}
+
+function closeServer(server: ReturnType<typeof createServer>): Promise<void> {
+  if (!server.listening) return Promise.resolve();
+  return new Promise((resolve, reject) => {
+    server.close((error) => (error ? reject(error) : resolve()));
+  });
 }

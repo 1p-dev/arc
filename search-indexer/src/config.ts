@@ -4,14 +4,19 @@ import { z } from "zod";
 // Default cadence for the periodic delta reconciliation sweep. It is cheap (only changed
 // sessions are parsed), so it runs hourly rather than the old 12h full-reindex cadence.
 const ONE_HOUR_MS = 60 * 60 * 1000;
+const DEFAULT_GATEWAY_REQUEST_TIMEOUT_MS = 30_000;
+const DEFAULT_SESSION_PACE_MS = 25;
 
 const ConfigSchema = z.object({
   port: z.coerce.number().int().positive().default(4318),
   apiKey: z.string().default(""),
   dbPath: z.string().min(1),
+  gatewayUrl: z.string().url(),
+  gatewayApiKeyFile: z.string().min(1),
+  gatewayRequestTimeoutMs: z.coerce.number().int().positive().default(DEFAULT_GATEWAY_REQUEST_TIMEOUT_MS),
+  sessionPaceMs: z.coerce.number().int().nonnegative().default(DEFAULT_SESSION_PACE_MS),
   openclawConfigPath: z.string().min(1),
   openclawStateDir: z.string().min(1),
-  easyDbPath: z.string().min(1),
   pluginDbPath: z.string().min(1),
   workspaceBasePath: z.string().min(1),
   homeDir: z.string().min(1).optional(),
@@ -33,11 +38,14 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): SearchIndexerC
     port: env.SEARCH_INDEXER_PORT,
     apiKey: env.SEARCH_INDEXER_API_KEY,
     dbPath: path.resolve(env.SEARCH_INDEXER_DB_PATH ?? ""),
+    gatewayUrl: env.SEARCH_INDEXER_GATEWAY_URL,
+    gatewayApiKeyFile: env.SEARCH_INDEXER_GATEWAY_API_KEY_FILE
+      ? path.resolve(env.SEARCH_INDEXER_GATEWAY_API_KEY_FILE)
+      : undefined,
+    gatewayRequestTimeoutMs: env.SEARCH_INDEXER_GATEWAY_REQUEST_TIMEOUT_MS,
+    sessionPaceMs: env.SEARCH_INDEXER_SESSION_PACE_MS,
     openclawConfigPath: path.resolve(env.SEARCH_INDEXER_OPENCLAW_CONFIG_PATH ?? ""),
     openclawStateDir,
-    easyDbPath: path.resolve(
-      env.SEARCH_INDEXER_EASY_DB_PATH ?? path.join(openclawStateDir, "easy.db"),
-    ),
     pluginDbPath: path.resolve(env.SEARCH_INDEXER_PLUGIN_DB_PATH ?? ""),
     workspaceBasePath: path.resolve(env.SEARCH_INDEXER_WORKSPACE_BASE_PATH ?? ""),
     homeDir: env.SEARCH_INDEXER_HOME_DIR ? path.resolve(env.SEARCH_INDEXER_HOME_DIR) : undefined,

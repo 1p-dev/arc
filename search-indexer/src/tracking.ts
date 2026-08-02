@@ -99,6 +99,77 @@ export function loadScopeMarkers(db: Database, type: string): Map<string, string
   return markers;
 }
 
+export type SearchSyncCursor = {
+  value?: string;
+  seenRunId?: string;
+  updatedAt: string;
+};
+
+export function readSyncCursor(db: Database, source: string): SearchSyncCursor | null {
+  const row = db
+    .prepare(
+      "SELECT cursor_value, seen_run_id, updated_at FROM search_sync_cursors WHERE source = ?",
+    )
+    .get(source);
+  if (!row) return null;
+  return {
+    ...(row.cursor_value == null ? {} : { value: String(row.cursor_value) }),
+    ...(row.seen_run_id == null ? {} : { seenRunId: String(row.seen_run_id) }),
+    updatedAt: String(row.updated_at),
+  };
+}
+
+export function writeSyncCursor(params: {
+  db: Database;
+  source: string;
+  value?: string;
+  seenRunId?: string;
+}): void {
+  params.db.prepare(
+    `INSERT INTO search_sync_cursors (source, cursor_value, seen_run_id, updated_at)
+     VALUES (?, ?, ?, ?)
+     ON CONFLICT(source) DO UPDATE SET
+       cursor_value = excluded.cursor_value,
+       seen_run_id = excluded.seen_run_id,
+       updated_at = excluded.updated_at`,
+  ).run(
+    params.source,
+    params.value ?? null,
+    params.seenRunId ?? null,
+    new Date().toISOString(),
+  );
+}
+
+export function deleteSyncCursor(db: Database, source: string): void {
+  db.prepare("DELETE FROM search_sync_cursors WHERE source = ?").run(source);
+}
+
+export function listSessionScopesNotSeen(params: {
+  db: Database;
+  seenRunId: string;
+  limit?: number;
+}): string[] {
+  return params.db
+    .prepare(
+      `SELECT scope_key
+       FROM (
+         SELECT source AS scope_key
+         FROM search_sync_cursors
+         WHERE source LIKE 'session:%'
+           AND COALESCE(seen_run_id, '') != ?
+         UNION
+         SELECT DISTINCT d.scope_key
+         FROM search_documents d
+         LEFT JOIN search_sync_cursors c ON c.source = d.scope_key
+         WHERE d.scope_key LIKE 'session:%'
+           AND COALESCE(c.seen_run_id, '') != ?
+       )
+       LIMIT ?`,
+    )
+    .all(params.seenRunId, params.seenRunId, params.limit ?? MAX_DELETE_BATCH_SIZE)
+    .map((row) => String(row.scope_key));
+}
+
 /** Every distinct, non-null scope_key currently in the index -- used for the orphan sweep. */
 export function listDistinctScopeKeys(db: Database): string[] {
   return db
@@ -142,6 +213,28 @@ export function loadScopeDocumentStates(
   );
 }
 
+export function loadScopeTypeDocumentStates(
+  db: Database,
+  scopeKey: string,
+  type: string,
+): Map<string, { stalenessKey?: string; contentHash?: string }> {
+  const rows = db.prepare(
+    `SELECT doc_id, staleness_key, content_hash
+     FROM search_documents
+     WHERE scope_key = ? AND type = ?`,
+  ).all(scopeKey, type);
+
+  return new Map(
+    rows.map((row) => [
+      String(row.doc_id),
+      {
+        stalenessKey: row.staleness_key != null ? String(row.staleness_key) : undefined,
+        contentHash: row.content_hash != null ? String(row.content_hash) : undefined,
+      },
+    ]),
+  );
+}
+
 export function classifyDocumentsToUpsert(params: {
   documents: SearchDocument[];
   existingStates: Map<string, { stalenessKey?: string; contentHash?: string }>;
@@ -162,7 +255,10 @@ export function classifyDocumentsToUpsert(params: {
 
     const contentHash = hashDocument(doc);
     const nextStalenessKey = resolveStalenessKey(doc, contentHash);
-    if (existing.stalenessKey ? existing.stalenessKey !== nextStalenessKey : existing.contentHash !== contentHash) {
+    if (
+      existing.stalenessKey !== nextStalenessKey ||
+      existing.contentHash !== contentHash
+    ) {
       documentsToUpsert.push(doc);
     }
   }
@@ -181,10 +277,11 @@ export async function upsertDocumentRows(params: {
       (doc_id, type, source_id, title, body, scope_key, staleness_key, content_hash,
        created_at, updated_at, job_id, run_id, task_id, agent_id,
        workspace_id, workspace_path, skill_key, session_key, session_title,
-       message_index, message_role, message_created_at,
+       lineage, seq, entry_id, entry_ts, turn_no, chunk_no, chunk_count,
+       message_role, message_created_at,
        tags, created_at_ts, updated_at_ts,
        source_updated_at, indexed_at, status, last_error)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'indexed', NULL)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'indexed', NULL)
      ON CONFLICT(doc_id) DO UPDATE SET
        type = excluded.type,
        source_id = excluded.source_id,
@@ -204,7 +301,13 @@ export async function upsertDocumentRows(params: {
        skill_key = excluded.skill_key,
        session_key = excluded.session_key,
        session_title = excluded.session_title,
-       message_index = excluded.message_index,
+       lineage = excluded.lineage,
+       seq = excluded.seq,
+       entry_id = excluded.entry_id,
+       entry_ts = excluded.entry_ts,
+       turn_no = excluded.turn_no,
+       chunk_no = excluded.chunk_no,
+       chunk_count = excluded.chunk_count,
        message_role = excluded.message_role,
        message_created_at = excluded.message_created_at,
        tags = excluded.tags,
@@ -245,7 +348,13 @@ export async function upsertDocumentRows(params: {
           doc.skill_key ?? null,
           doc.session_key ?? null,
           doc.session_title ?? null,
-          doc.message_index ?? null,
+          doc.lineage ?? null,
+          doc.seq ?? null,
+          doc.entry_id ?? null,
+          doc.entry_ts ?? null,
+          doc.turn_no ?? null,
+          doc.chunk_no ?? null,
+          doc.chunk_count ?? null,
           doc.message_role ?? null,
           doc.message_created_at ?? null,
           doc.tags ? JSON.stringify(doc.tags) : null,
@@ -352,16 +461,66 @@ export async function deleteScopeRows(params: {
   db: Database;
   scopeKey: string;
 }): Promise<number> {
-  const docIds = params.db
-    .prepare("SELECT doc_id FROM search_documents WHERE scope_key = ?")
-    .all(params.scopeKey)
-    .map((row) => String(row.doc_id));
-  await deleteDocumentIdsInBatches({
-    db: params.db,
-    docIds,
-    label: "scope",
-  });
-  return docIds.length;
+  let deleted = 0;
+  for (;;) {
+    const docIds = params.db
+      .prepare("SELECT doc_id FROM search_documents WHERE scope_key = ? LIMIT ?")
+      .all(params.scopeKey, MAX_DELETE_BATCH_SIZE)
+      .map((row) => String(row.doc_id));
+    if (docIds.length === 0) return deleted;
+    await deleteDocumentIdsInBatches({ db: params.db, docIds, label: "scope" });
+    deleted += docIds.length;
+  }
+}
+
+export async function deleteSessionMessageRowsOutsideLineage(params: {
+  db: Database;
+  scopeKey: string;
+  lineage: string;
+  latestSeq: number;
+}): Promise<number> {
+  let deleted = 0;
+  for (;;) {
+    const docIds = params.db
+      .prepare(
+        `SELECT doc_id
+         FROM search_documents
+         WHERE scope_key = ?
+           AND type = 'session_message'
+           AND (
+             lineage IS NULL OR lineage != ? OR seq IS NULL OR seq > ?
+           )
+         LIMIT ?`,
+      )
+      .all(params.scopeKey, params.lineage, params.latestSeq, MAX_DELETE_BATCH_SIZE)
+      .map((row) => String(row.doc_id));
+    if (docIds.length === 0) return deleted;
+    await deleteDocumentIdsInBatches({
+      db: params.db,
+      docIds,
+      label: "session-lineage",
+    });
+    deleted += docIds.length;
+  }
+}
+
+export async function deleteScopeRowsByType(params: {
+  db: Database;
+  scopeKey: string;
+  type: string;
+}): Promise<number> {
+  let deleted = 0;
+  for (;;) {
+    const docIds = params.db
+      .prepare(
+        "SELECT doc_id FROM search_documents WHERE scope_key = ? AND type = ? LIMIT ?",
+      )
+      .all(params.scopeKey, params.type, MAX_DELETE_BATCH_SIZE)
+      .map((row) => String(row.doc_id));
+    if (docIds.length === 0) return deleted;
+    await deleteDocumentIdsInBatches({ db: params.db, docIds, label: params.type });
+    deleted += docIds.length;
+  }
 }
 
 export async function deleteDocumentsByType(params: {
@@ -370,16 +529,18 @@ export async function deleteDocumentsByType(params: {
 }): Promise<number> {
   if (params.types.length === 0) return 0;
   const placeholders = params.types.map(() => "?").join(", ");
-  const docIds = params.db
-    .prepare(`SELECT doc_id FROM search_documents WHERE type IN (${placeholders})`)
-    .all(...params.types)
-    .map((row) => String(row.doc_id));
-  await deleteDocumentIdsInBatches({
-    db: params.db,
-    docIds,
-    label: "type",
-  });
-  return docIds.length;
+  let deleted = 0;
+  for (;;) {
+    const docIds = params.db
+      .prepare(
+        `SELECT doc_id FROM search_documents WHERE type IN (${placeholders}) LIMIT ?`,
+      )
+      .all(...params.types, MAX_DELETE_BATCH_SIZE)
+      .map((row) => String(row.doc_id));
+    if (docIds.length === 0) return deleted;
+    await deleteDocumentIdsInBatches({ db: params.db, docIds, label: "type" });
+    deleted += docIds.length;
+  }
 }
 
 function hashDocument(doc: SearchDocument): string {
@@ -391,8 +552,16 @@ function hashDocument(doc: SearchDocument): string {
         source_id: doc.source_id,
         title: doc.title,
         body: doc.body,
-        updated_at: doc.updated_at,
         tags: doc.tags ?? [],
+        session_title: doc.session_title,
+        message_role: doc.message_role,
+        lineage: doc.lineage,
+        seq: doc.seq,
+        entry_id: doc.entry_id,
+        entry_ts: doc.entry_ts,
+        turn_no: doc.turn_no,
+        chunk_no: doc.chunk_no,
+        chunk_count: doc.chunk_count,
       }),
     )
     .digest("hex");

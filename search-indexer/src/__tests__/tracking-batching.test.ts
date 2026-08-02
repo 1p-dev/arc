@@ -8,8 +8,12 @@ import {
   deleteDocumentsByType,
   deleteStaleDocumentRows,
   deleteScopeRows,
+  deleteSyncCursor,
+  listSessionScopesNotSeen,
   loadScopeDocumentStates,
+  readSyncCursor,
   upsertDocumentRows,
+  writeSyncCursor,
 } from "../tracking.js";
 import type { Database } from "../db.js";
 import type { SearchDocument } from "../types.js";
@@ -116,6 +120,124 @@ describe("batched delete helpers", () => {
       expect(staleIds).toEqual(["scope-a-2"]);
       expect(countRows(db, "SELECT COUNT(*) AS n FROM search_documents WHERE scope_key = ?", ["workspace:a"])).toBe(3);
       expect(countRows(db, "SELECT COUNT(*) AS n FROM search_documents WHERE scope_key = ?", ["workspace:b"])).toBe(1);
+    } finally {
+      db.close();
+    }
+  });
+});
+
+describe("v4 durable cursors", () => {
+  it("round-trips cursor JSON and the catalogue sweep marker", () => {
+    const db = createTestDb();
+    try {
+      writeSyncCursor({
+        db,
+        source: "session:alpha",
+        value: JSON.stringify({ version: 1, indexVersion: 4, lastSeq: 25 }),
+        seenRunId: "sweep-a",
+      });
+
+      expect(readSyncCursor(db, "session:alpha")).toEqual(expect.objectContaining({
+        value: JSON.stringify({ version: 1, indexVersion: 4, lastSeq: 25 }),
+        seenRunId: "sweep-a",
+      }));
+      deleteSyncCursor(db, "session:alpha");
+      expect(readSyncCursor(db, "session:alpha")).toBeNull();
+    } finally {
+      db.close();
+    }
+  });
+
+  it("finds session scopes not marked by the current catalogue sweep", async () => {
+    const db = createTestDb();
+    try {
+      await seedDocuments(db, [
+        ...makeDocuments(2, { prefix: "a", scope_key: "session:a", type: "session_message" }),
+        ...makeDocuments(2, { prefix: "b", scope_key: "session:b", type: "session_message" }),
+      ]);
+      writeSyncCursor({ db, source: "session:a", seenRunId: "sweep-current" });
+      writeSyncCursor({ db, source: "session:b", seenRunId: "sweep-old" });
+
+      expect(listSessionScopesNotSeen({ db, seenRunId: "sweep-current" })).toEqual([
+        "session:b",
+      ]);
+    } finally {
+      db.close();
+    }
+  });
+});
+
+describe("v4 schema upgrade", () => {
+  it("adds locator columns before creating their indexes on a v3 table", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "search-indexer-v3-"));
+    tempDirs.add(dir);
+    const db = openDatabase(path.join(dir, "search.db"));
+    try {
+      db.exec(`
+        CREATE TABLE search_documents (
+          rowid INTEGER PRIMARY KEY AUTOINCREMENT,
+          doc_id TEXT UNIQUE NOT NULL,
+          type TEXT NOT NULL,
+          source_id TEXT NOT NULL,
+          title TEXT NOT NULL DEFAULT '',
+          body TEXT NOT NULL DEFAULT '',
+          scope_key TEXT,
+          staleness_key TEXT,
+          content_hash TEXT NOT NULL,
+          created_at TEXT,
+          updated_at TEXT,
+          job_id TEXT,
+          run_id TEXT,
+          task_id TEXT,
+          agent_id TEXT,
+          workspace_id TEXT,
+          workspace_path TEXT,
+          skill_key TEXT,
+          session_key TEXT,
+          session_title TEXT,
+          message_index INTEGER,
+          message_role TEXT,
+          message_created_at TEXT,
+          tags TEXT,
+          created_at_ts INTEGER,
+          updated_at_ts INTEGER,
+          source_updated_at TEXT,
+          indexed_at TEXT NOT NULL,
+          status TEXT NOT NULL,
+          last_error TEXT
+        )
+      `);
+
+      ensureSchema(db);
+
+      const columns = db.pragma("table_info(search_documents)") as Array<{ name: string }>;
+      expect(columns.map((column) => column.name)).toEqual(expect.arrayContaining([
+        "lineage",
+        "seq",
+        "entry_id",
+        "entry_ts",
+        "turn_no",
+        "chunk_no",
+        "chunk_count",
+      ]));
+      expect(columns.map((column) => column.name)).not.toContain("message_index");
+      expect(db.prepare(
+        "SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = 'idx_search_documents_session_row_identity'",
+      ).get()).toBeDefined();
+    } finally {
+      db.close();
+    }
+  });
+
+  it("drops the legacy positional column when FTS triggers already exist", () => {
+    const db = createTestDb();
+    try {
+      db.exec("ALTER TABLE search_documents ADD COLUMN message_index INTEGER");
+
+      ensureSchema(db);
+
+      const columns = db.pragma("table_info(search_documents)") as Array<{ name: string }>;
+      expect(columns.map((column) => column.name)).not.toContain("message_index");
     } finally {
       db.close();
     }

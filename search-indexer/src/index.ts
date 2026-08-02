@@ -1,7 +1,7 @@
 import http from "node:http";
 import https from "node:https";
 import { loadConfig } from "./config.js";
-import { openDatabase, ensureSchema, readIndexVersion, writeIndexVersion, CURRENT_INDEX_VERSION } from "./db.js";
+import { openDatabase, ensureSchema, readIndexVersion, CURRENT_INDEX_VERSION } from "./db.js";
 import { createServer } from "./server.js";
 
 // Fallback startup delay used only when no gateway health URL is configured.
@@ -80,9 +80,6 @@ function runReconcile(
   const run = mode === "delta" ? srv.runDeltaReindex() : srv.runFullReindex();
   run
     .then((result) => {
-      // Stamp the index version only after a *successful* full rebuild, so an interrupted
-      // rebuild re-triggers on the next start rather than leaving the index half-migrated.
-      if (mode === "full") writeIndexVersion(db, CURRENT_INDEX_VERSION);
       if (result.skipped) {
         console.log(`[${label}] done: no changes detected`);
       } else {

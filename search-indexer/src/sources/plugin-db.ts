@@ -389,49 +389,6 @@ function valueToString(value: unknown): string | undefined {
   return typeof value === "string" && value.trim() ? value.trim() : undefined;
 }
 
-/**
- * Read rollback-era soft-delete markers from orchestration.db.
- *
- * Typed Trash lives in easy.db. This reader deliberately knows nothing about that
- * table so the plugin DB remains the jobs/workspaces authority only. A modern legacy
- * marker includes its session generation; very old schemas without sessionId remain
- * key-wide for rollback compatibility.
- */
-export function readLegacyDeletedSessionGenerations(
-  pluginDbPath: string,
-  requestedSessionKey?: string,
-): Map<string, string | null> {
-  if (!fs.existsSync(pluginDbPath)) return new Map();
-  const { DatabaseSync } = requireSqlite();
-  const db = new DatabaseSync(pluginDbPath);
-  try {
-    if (!hasTable(db, "session_index")) return new Map();
-    const hasSessionId = db
-      .prepare("PRAGMA table_info(session_index)")
-      .all()
-      .some((row) => row.name === "sessionId");
-    const rows = db
-      .prepare(hasSessionId
-        ? `SELECT sessionKey, NULLIF(TRIM(sessionId), '') AS sessionId
-           FROM session_index
-           WHERE deletedAt IS NOT NULL${requestedSessionKey ? " AND sessionKey = ?" : ""}`
-        : `SELECT sessionKey, NULL AS sessionId
-           FROM session_index
-           WHERE deletedAt IS NOT NULL${requestedSessionKey ? " AND sessionKey = ?" : ""}`)
-      .all(...(requestedSessionKey ? [requestedSessionKey] : [])) as Array<{
-        sessionKey: unknown;
-        sessionId: unknown;
-      }>;
-    return new Map(rows.flatMap((row) => {
-      const rowSessionKey = asOptionalString(row.sessionKey);
-      if (!rowSessionKey) return [];
-      return [[rowSessionKey, asOptionalString(row.sessionId) ?? null] as const];
-    }));
-  } finally {
-    db.close();
-  }
-}
-
 /** Extensions we can usefully full-text index. */
 const TEXT_EXTENSIONS = new Set([
   // prose / docs

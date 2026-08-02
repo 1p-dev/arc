@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { chunkText } from "../sources/openclaw.js";
+import { chunkText } from "../session-documents.js";
 import { deduplicateChunkHits, normalizeDocumentsInPlace } from "../server.js";
 import type { SearchDocument } from "../types.js";
 
@@ -71,22 +71,22 @@ describe("deduplicateChunkHits", () => {
     expect(deduplicateChunkHits(hits)).toEqual(hits);
   });
 
-  it("keeps the first session_message hit per message_index", () => {
+  it("keeps the first session_message hit per lineage and seq", () => {
     const hits = [
-      { type: "session_message", id: "m:k:0:c0", session_key: "k", message_index: 0 },
-      { type: "session_message", id: "m:k:0:c1", session_key: "k", message_index: 0 },
-      { type: "session_message", id: "m:k:0:c2", session_key: "k", message_index: 0 },
+      { type: "session_message", id: "m:k:0:c0", session_key: "k", lineage: "l1", seq: 1 },
+      { type: "session_message", id: "m:k:0:c1", session_key: "k", lineage: "l1", seq: 1 },
+      { type: "session_message", id: "m:k:0:c2", session_key: "k", lineage: "l1", seq: 1 },
     ];
     const result = deduplicateChunkHits(hits);
     expect(result).toHaveLength(1);
     expect(result[0].id).toBe("m:k:0:c0");
   });
 
-  it("keeps different message_index values from the same session", () => {
+  it("keeps different seq values from the same session lineage", () => {
     const hits = [
-      { type: "session_message", id: "m:k:0:c0", session_key: "k", message_index: 0 },
-      { type: "session_message", id: "m:k:1:c0", session_key: "k", message_index: 1 },
-      { type: "session_message", id: "m:k:0:c1", session_key: "k", message_index: 0 },
+      { type: "session_message", id: "m:k:0:c0", session_key: "k", lineage: "l1", seq: 1 },
+      { type: "session_message", id: "m:k:1:c0", session_key: "k", lineage: "l1", seq: 2 },
+      { type: "session_message", id: "m:k:0:c1", session_key: "k", lineage: "l1", seq: 1 },
     ];
     const result = deduplicateChunkHits(hits);
     expect(result).toHaveLength(2);
@@ -95,8 +95,8 @@ describe("deduplicateChunkHits", () => {
 
   it("keeps chunks from different sessions", () => {
     const hits = [
-      { type: "session_message", id: "m:a:0:c0", session_key: "a", message_index: 0 },
-      { type: "session_message", id: "m:b:0:c0", session_key: "b", message_index: 0 },
+      { type: "session_message", id: "m:a:0:c0", session_key: "a", lineage: "l1", seq: 1 },
+      { type: "session_message", id: "m:b:0:c0", session_key: "b", lineage: "l1", seq: 1 },
     ];
     expect(deduplicateChunkHits(hits)).toHaveLength(2);
   });
@@ -104,20 +104,28 @@ describe("deduplicateChunkHits", () => {
   it("handles mixed hit types in order", () => {
     const hits = [
       { type: "job", id: "j1" },
-      { type: "session_message", id: "m:k:5:c0", session_key: "k", message_index: 5 },
-      { type: "session_message", id: "m:k:5:c1", session_key: "k", message_index: 5 },
+      { type: "session_message", id: "m:k:5:c0", session_key: "k", lineage: "l1", seq: 6 },
+      { type: "session_message", id: "m:k:5:c1", session_key: "k", lineage: "l1", seq: 6 },
       { type: "agent", id: "a1" },
-      { type: "session_message", id: "m:k:6", session_key: "k", message_index: 6 },
+      { type: "session_message", id: "m:k:6", session_key: "k", lineage: "l1", seq: 7 },
     ];
     const result = deduplicateChunkHits(hits);
     expect(result).toHaveLength(4);
     expect(result.map((h) => h.id)).toEqual(["j1", "m:k:5:c0", "a1", "m:k:6"]);
   });
 
-  it("passes through session_message with null message_index", () => {
+  it("passes through legacy session messages without durable identity", () => {
     const hits = [
-      { type: "session_message", id: "m1", session_key: "k", message_index: null },
-      { type: "session_message", id: "m2", session_key: "k", message_index: null },
+      { type: "session_message", id: "m1", session_key: "k", lineage: null, seq: null },
+      { type: "session_message", id: "m2", session_key: "k", lineage: null, seq: null },
+    ];
+    expect(deduplicateChunkHits(hits)).toHaveLength(2);
+  });
+
+  it("keeps the same seq from different lineages", () => {
+    const hits = [
+      { type: "session_message", id: "old", session_key: "k", lineage: "old", seq: 1 },
+      { type: "session_message", id: "new", session_key: "k", lineage: "new", seq: 1 },
     ];
     expect(deduplicateChunkHits(hits)).toHaveLength(2);
   });

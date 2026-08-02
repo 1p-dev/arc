@@ -5,7 +5,8 @@ export type SearchDocumentType =
   | "agent"
   | "skill"
   | "session"
-  | "session_message";
+  | "session_message"
+  | "compaction_report";
 
 export type SearchDocument = {
   id: string;
@@ -26,7 +27,14 @@ export type SearchDocument = {
   skill_key?: string;
   session_key?: string;
   session_title?: string;
-  message_index?: number;
+  lineage?: string | null;
+  seq?: number;
+  entry_id?: string;
+  /** Epoch milliseconds, matching the session locator wire contract. */
+  entry_ts?: number;
+  turn_no?: number;
+  chunk_no?: number;
+  chunk_count?: number;
   message_role?: string;
   message_created_at?: string;
   tags?: string[];

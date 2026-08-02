@@ -161,6 +161,7 @@ const ALL_FTS5_TYPES = [
   "task",
   "session",
   "session_message",
+  "compaction_report",
   "workspace_file",
   "agent",
   "skill",
@@ -493,7 +494,7 @@ export function createContextSearchTool(
           type: "array",
           items: { type: "string" },
           description:
-            'FTS5 document types to search. Default: all. Options: "job", "task", "session", "session_message", "workspace_file", "agent", "skill".',
+            'FTS5 document types to search. Default: all. Options: "job", "task", "session", "session_message", "compaction_report", "workspace_file", "agent", "skill".',
         },
         after: {
           type: "string",
@@ -668,10 +669,10 @@ async function handleSources(agentId: string, projectId?: string): Promise<strin
   lines.push("");
   lines.push("Built-in (always active):");
   lines.push(
-    "  fts5      | Full-text keyword search: jobs, tasks, sessions, messages, files, agents, skills",
+    "  fts5      | Full-text keyword search: jobs, tasks, sessions, messages, compaction reports, files, agents, skills",
   );
   lines.push(
-    "              Types: job, task, session, session_message, workspace_file, agent, skill",
+    "              Types: job, task, session, session_message, compaction_report, workspace_file, agent, skill",
   );
   lines.push(
     "  skills    | Stemmed skill matching by capability description",
@@ -1774,7 +1775,7 @@ function stripHighlight(s: string): string {
   return s.replace(/<\/?mark>/g, "");
 }
 
-function buildFts5Path(hit: Record<string, unknown>, docType: string): string {
+export function buildFts5Path(hit: Record<string, unknown>, docType: string): string {
   const title = (hit.title as string) ?? "";
   const wsId = (hit.workspace_id as string) ?? "";
   // Full UUIDs throughout -- the consumer often needs the id verbatim for
@@ -1804,13 +1805,24 @@ function buildFts5Path(hit: Record<string, unknown>, docType: string): string {
     case "session_message": {
       const agentId = (hit.agent_id as string) ?? "";
       const sessionKey = (hit.session_key as string) ?? "";
+      const entryId = (hit.entry_id as string) ?? "";
       const role = (hit.message_role as string) ?? "";
-      const idx = hit.message_index;
-      const ref = sessionKey
-        ? `session:${sessionKey}${idx != null ? `#${idx}` : ""}`
-        : "message";
-      const labels = [agentId, role].filter(Boolean).join("|");
+      const hasLocator = Boolean(sessionKey && entryId);
+      const ref = hasLocator
+        ? `session:${sessionKey}@${entryId}`
+        : `legacy-session-message:${sessionKey || "unknown-session"}`;
+      const labels = [!hasLocator ? "no entry locator" : "", agentId, role]
+        .filter(Boolean)
+        .join("|");
       return labels ? `${ref} (${labels})` : ref;
+    }
+    case "compaction_report": {
+      const sessionKey = (hit.session_key as string) ?? "";
+      const entryId = (hit.entry_id as string) ?? "";
+      const ref = sessionKey
+        ? `session:${sessionKey}${entryId ? `@${entryId}` : ""}`
+        : "session";
+      return `${ref} (compaction_report)`;
     }
     case "workspace_file": {
       const wsPath = (hit.workspace_path as string) ?? "";
@@ -1829,7 +1841,7 @@ function buildFts5Path(hit: Record<string, unknown>, docType: string): string {
   }
 }
 
-function buildFts5Snippet(hit: Record<string, unknown>, docType: string): string {
+export function buildFts5Snippet(hit: Record<string, unknown>, docType: string): string {
   // The search-indexer returns the match-centred, highlighted snippet under `_formatted`
   // (e.g. `_formatted.body` from SQLite snippet()), NOT a top-level `hl_body`. Prefer that
   // snippet so the agent sees text AROUND the match (a couple of lines), not the first chars
@@ -1869,6 +1881,8 @@ function buildFts5Snippet(hit: Record<string, unknown>, docType: string): string
       // A couple of lines of context around the match (not just one line).
       return truncate(trimmed, 240);
     }
+    case "compaction_report":
+      return truncate(hlBody || body || title, 240);
     case "workspace_file":
       return truncate(title || hlBody || body, 160);
     case "agent":

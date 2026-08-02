@@ -49,8 +49,9 @@ export function openDatabase(dbPath: string): Database {
  *   1 - original FTS5 document shape
  *   2 - drop tool-result messages; session-title titles on message hits
  *   3 - strip injected "(untrusted metadata)" JSON blocks from message text
+ *   4 - gateway-reader identity: session_key + lineage + seq, with locator enrichment
  */
-export const CURRENT_INDEX_VERSION = 3;
+export const CURRENT_INDEX_VERSION = 4;
 
 /** Read the stored index schema version (0 on a fresh DB). */
 export function readIndexVersion(db: Database): number {
@@ -84,9 +85,11 @@ export function ensureSchema(db: Database): void {
     CREATE TABLE IF NOT EXISTS search_sync_cursors (
       source TEXT PRIMARY KEY,
       cursor_value TEXT,
+      seen_run_id TEXT,
       updated_at TEXT NOT NULL
     )
   `);
+  ensureTableColumn(db, "search_sync_cursors", "seen_run_id", "TEXT");
 
   // Check if schema needs migration (old schema had doc_id as PRIMARY KEY, no title column)
   const hasTitle = (db.pragma("table_info(search_documents)") as Array<{ name: string }>)
@@ -117,6 +120,15 @@ export function ensureSchema(db: Database): void {
   } else {
     createDocumentsTable(db);
   }
+  ensureTableColumn(db, "search_documents", "lineage", "TEXT");
+  ensureTableColumn(db, "search_documents", "seq", "INTEGER");
+  ensureTableColumn(db, "search_documents", "entry_id", "TEXT");
+  ensureTableColumn(db, "search_documents", "entry_ts", "INTEGER");
+  ensureTableColumn(db, "search_documents", "turn_no", "INTEGER");
+  ensureTableColumn(db, "search_documents", "chunk_no", "INTEGER");
+  ensureTableColumn(db, "search_documents", "chunk_count", "INTEGER");
+  dropTableColumnIfPresent(db, "search_documents", "message_index");
+  createDocumentIndexes(db);
 
   // FTS5 virtual table (external content -- no data duplication).
   // Check existence before CREATE so we know whether to do the initial rebuild.
@@ -193,7 +205,13 @@ function createDocumentsTable(db: Database): void {
       skill_key TEXT,
       session_key TEXT,
       session_title TEXT,
-      message_index INTEGER,
+      lineage TEXT,
+      seq INTEGER,
+      entry_id TEXT,
+      entry_ts INTEGER,
+      turn_no INTEGER,
+      chunk_no INTEGER,
+      chunk_count INTEGER,
       message_role TEXT,
       message_created_at TEXT,
       tags TEXT,
@@ -206,10 +224,45 @@ function createDocumentsTable(db: Database): void {
     )
   `);
 
+}
+
+function createDocumentIndexes(db: Database): void {
   db.exec("CREATE INDEX IF NOT EXISTS idx_search_documents_type ON search_documents(type)");
   db.exec("CREATE INDEX IF NOT EXISTS idx_search_documents_source_id ON search_documents(source_id)");
   db.exec("CREATE INDEX IF NOT EXISTS idx_search_documents_scope_key ON search_documents(scope_key)");
   db.exec("CREATE INDEX IF NOT EXISTS idx_search_documents_doc_id ON search_documents(doc_id)");
   db.exec("CREATE INDEX IF NOT EXISTS idx_search_documents_session_key ON search_documents(session_key)");
+  db.exec("CREATE INDEX IF NOT EXISTS idx_search_documents_entry_id ON search_documents(session_key, entry_id)");
+  db.exec("CREATE INDEX IF NOT EXISTS idx_search_documents_session_lineage_seq ON search_documents(session_key, lineage, seq)");
+  db.exec(`
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_search_documents_session_row_identity
+    ON search_documents(session_key, lineage, seq, chunk_no)
+    WHERE type = 'session_message'
+      AND session_key IS NOT NULL
+      AND lineage IS NOT NULL
+      AND seq IS NOT NULL
+      AND chunk_no IS NOT NULL
+  `);
   db.exec("CREATE INDEX IF NOT EXISTS idx_search_documents_updated_at_ts ON search_documents(updated_at_ts)");
+}
+
+function ensureTableColumn(
+  db: Database,
+  tableName: string,
+  columnName: string,
+  definition: string,
+): void {
+  const columns = db.pragma(`table_info(${tableName})`) as Array<{ name: string }>;
+  if (columns.some((column) => column.name === columnName)) return;
+  db.exec(`ALTER TABLE ${tableName} ADD COLUMN ${columnName} ${definition}`);
+}
+
+function dropTableColumnIfPresent(
+  db: Database,
+  tableName: string,
+  columnName: string,
+): void {
+  const columns = db.pragma(`table_info(${tableName})`) as Array<{ name: string }>;
+  if (!columns.some((column) => column.name === columnName)) return;
+  db.exec(`ALTER TABLE ${tableName} DROP COLUMN ${columnName}`);
 }

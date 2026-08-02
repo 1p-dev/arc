@@ -7,6 +7,8 @@ services:
     environment:
       SEARCH_INDEXER_PORT: "4318"
       SEARCH_INDEXER_DB_PATH: "/data/search-indexer.db"
+      SEARCH_INDEXER_GATEWAY_URL: "http://gateway:18789"
+      SEARCH_INDEXER_GATEWAY_API_KEY_FILE: "/run/easy-service-credentials/search-indexer-history-read.token"
       SEARCH_INDEXER_OPENCLAW_CONFIG_PATH: "/config/openclaw.json"
       SEARCH_INDEXER_OPENCLAW_STATE_DIR: "/state"
       SEARCH_INDEXER_PLUGIN_DB_PATH: "/jobs/orchestration.db"
@@ -15,7 +17,8 @@ services:
       SEARCH_INDEXER_LOG_LEVEL: "info"
     volumes:
       - /srv/openclaw/config:/config:ro
-      - /srv/openclaw/state:/state:ro
+      - /srv/openclaw/state/service-credentials:/run/easy-service-credentials:ro # secret-scan-ok: mount path, not a secret
+      - /srv/openclaw/state/skills:/state/skills:ro
       - /srv/openclaw/jobs:/jobs:ro
       - /srv/openclaw/workspaces:/workspaces:ro
       - /srv/openclaw/home:/home/openclaw:ro

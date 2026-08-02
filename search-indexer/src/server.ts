@@ -7,15 +7,17 @@ import { readJobTaskDocuments, iterateWorkspaceScopes } from "./sources/plugin-d
 import {
   readOpenClawAgentDocuments,
   readOpenClawSkillDocuments,
-  readOpenClawSingleSessionRef,
-  listSessionRefs,
-  buildSessionDocuments,
 } from "./sources/openclaw.js";
-import {
-  isSessionSearchExcluded,
-  readSessionSearchExclusions,
-} from "./sources/session-exclusions.js";
 import type { SearchIndexerConfig } from "./config.js";
+import {
+  createGatewayHistoryReader,
+  type GatewayHistoryReader,
+} from "./gateway-client.js";
+import {
+  finalizeFullSessionReindex,
+  streamGatewaySessions,
+  syncGatewaySessionByKey,
+} from "./session-sync.js";
 import {
   beginRun,
   classifyDocumentsToUpsert,
@@ -26,7 +28,6 @@ import {
   deleteStaleDocumentRows,
   listDistinctScopeKeys,
   loadScopeDocumentStates,
-  loadScopeMarkers,
   upsertDocumentRows,
 } from "./tracking.js";
 import type { SearchDocument } from "./types.js";
@@ -211,7 +212,13 @@ function formatHit(row: Record<string, unknown>): Record<string, unknown> {
     skill_key: row.skill_key ?? undefined,
     session_key: row.session_key ?? undefined,
     session_title: row.session_title ?? undefined,
-    message_index: row.message_index ?? undefined,
+    lineage: row.lineage ?? undefined,
+    seq: row.seq ?? undefined,
+    entry_id: row.entry_id ?? undefined,
+    entry_ts: row.entry_ts ?? undefined,
+    turn_no: row.turn_no ?? undefined,
+    chunk_no: row.chunk_no ?? undefined,
+    chunk_count: row.chunk_count ?? undefined,
     message_role: row.message_role ?? undefined,
     message_created_at: row.message_created_at ?? undefined,
     tags: row.tags ? JSON.parse(String(row.tags)) : undefined,
@@ -224,19 +231,18 @@ function formatHit(row: Record<string, unknown>): Record<string, unknown> {
 }
 
 /**
- * Collapse chunk hits: when multiple chunks of the same message match,
- * keep only the first (best-ranked) hit.  Keyed on session_key + message_index
- * so non-chunked docs and non-session types pass through unchanged.
+ * Collapse chunk hits: when multiple chunks of the same entry match, keep only the first
+ * best-ranked hit. The durable key is session_key + lineage + seq.
  */
 export function deduplicateChunkHits(hits: Record<string, unknown>[]): Record<string, unknown>[] {
   const seen = new Set<string>();
   const out: Record<string, unknown>[] = [];
   for (const hit of hits) {
-    if (hit.type !== "session_message" || hit.message_index == null) {
+    if (hit.type !== "session_message" || hit.lineage == null || hit.seq == null) {
       out.push(hit);
       continue;
     }
-    const key = `${hit.session_key}:${hit.message_index}`;
+    const key = JSON.stringify([hit.session_key, hit.lineage, hit.seq]);
     if (seen.has(key)) continue;
     seen.add(key);
     out.push(hit);
@@ -253,10 +259,16 @@ type ReindexResultPublic = { ok: boolean; indexed: number; deleted: number; skip
 export function createServer(params: {
   config: SearchIndexerConfig;
   db: Database;
+  gatewayReader?: GatewayHistoryReader;
 }): http.Server & {
   runFullReindex: () => Promise<ReindexResultPublic>;
   runDeltaReindex: () => Promise<ReindexResultPublic>;
 } {
+  const gatewayReader = params.gatewayReader ?? createGatewayHistoryReader({
+    baseUrl: params.config.gatewayUrl,
+    apiKeyFile: params.config.gatewayApiKeyFile,
+    timeoutMs: params.config.gatewayRequestTimeoutMs,
+  });
 
   type ReindexMode = "full" | "delta";
 
@@ -306,39 +318,16 @@ export function createServer(params: {
     await yieldEventLoop();
   }
 
-  /**
-   * Stream sessions one at a time. In delta mode a session whose transcript `rev` matches
-   * the stored marker is skipped before its transcript is ever read or parsed -- the whole
-   * point of the cheap periodic sweep. Soft-deleted sessions are left out of `live` so the
-   * orphan sweep removes their indexed rows.
-   */
-  async function streamSessions(mode: ReindexMode, counters: Counters, live: Set<string>): Promise<void> {
-    const force = mode === "full";
-    const storedMarkers = mode === "delta" ? loadScopeMarkers(params.db, "session") : null;
-    const refs = listSessionRefs({
-      configPath: params.config.openclawConfigPath,
-      stateDir: params.config.openclawStateDir,
-    });
-    const exclusions = readSessionSearchExclusions({
-      easyDbPath: params.config.easyDbPath,
-      pluginDbPath: params.config.pluginDbPath,
-    });
-    for (const ref of refs) {
-      if (exclusions.excludes(ref.sessionKey, ref.entry.sessionId)) continue;
-      const scopeKey = `session:${ref.sessionKey}`;
-      live.add(scopeKey);
-      if (storedMarkers && ref.rev) {
-        const prev = storedMarkers.get(scopeKey);
-        if (prev && prev === ref.rev) continue; // unchanged -> skip the parse
-      }
-      await applyScope(scopeKey, buildSessionDocuments(ref), counters, live, force);
-    }
-  }
-
   /** Delete whole scopes that are indexed but no longer produced by the crawl. */
-  async function sweepOrphanScopes(live: Set<string>, counters: Counters, prefix?: string): Promise<void> {
+  async function sweepOrphanScopes(
+    live: Set<string>,
+    counters: Counters,
+    prefix?: string,
+    excludedPrefix?: string,
+  ): Promise<void> {
     for (const scopeKey of listDistinctScopeKeys(params.db)) {
       if (prefix && !scopeKey.startsWith(prefix)) continue;
+      if (excludedPrefix && scopeKey.startsWith(excludedPrefix)) continue;
       if (live.has(scopeKey)) continue;
       counters.deleted += await deleteScopeRows({ db: params.db, scopeKey });
       await yieldEventLoop();
@@ -383,9 +372,17 @@ export function createServer(params: {
         await applyScope(scopeKey, docs, counters, live, force);
       }
       // Sessions: streamed per session, delta-aware (the memory-critical source).
-      await streamSessions(mode, counters, live);
-      // Whole scopes that vanished entirely.
-      await sweepOrphanScopes(live, counters);
+      await streamGatewaySessions({
+        db: params.db,
+        reader: gatewayReader,
+        mode,
+        runId,
+        paceMs: params.config.sessionPaceMs,
+        counters,
+      });
+      // Whole non-session scopes that vanished entirely. Session orphan convergence is
+      // handled by the complete catalogue sweep without keeping an O(N) in-memory set.
+      await sweepOrphanScopes(live, counters, undefined, "session:");
 
       completeRun({
         db: params.db,
@@ -393,6 +390,7 @@ export function createServer(params: {
         status: "done",
         stats: { ...counters, errors: 0 },
       });
+      if (force) finalizeFullSessionReindex(params.db);
       // Disk reclaim (FTS optimize + VACUUM) is OFF by default: it briefly spikes and holds
       // memory (~+120MB) and memory is the priority here. SQLite reuses freed pages internally
       // so the file plateaus rather than growing unbounded. Opt in with SEARCH_INDEXER_RECLAIM_ON_FULL=1
@@ -551,9 +549,7 @@ export function createServer(params: {
         }
 
         const runId = createRunId();
-        const runSource = (scope === "session" ? "session" : scope) as import("./types.js").SearchRunSource;
         let documents: SearchDocument[] = [];
-        let scopeKey = "";
         let deleted = 0;
 
         switch (scope) {
@@ -564,44 +560,76 @@ export function createServer(params: {
               res.end(JSON.stringify({ ok: false, error: "sessionKey required for scope=session" }));
               return;
             }
-            scopeKey = `session:${sessionKey}`;
-            const ref = readOpenClawSingleSessionRef({
-              configPath: params.config.openclawConfigPath,
-              stateDir: params.config.openclawStateDir,
-              sessionKey,
-              agentId: typeof body.agentId === "string" ? body.agentId.trim() : undefined,
-            });
-            // Read the Trash marker after the session ref. This keeps a delayed
-            // event from re-indexing the generation that was just moved to Trash.
-            const excluded = ref
-              ? isSessionSearchExcluded({
-                  easyDbPath: params.config.easyDbPath,
-                  pluginDbPath: params.config.pluginDbPath,
-                  sessionKey,
-                  sessionId: ref.entry.sessionId,
-                })
-              : false;
-            if (ref && !excluded) {
-              documents = buildSessionDocuments(ref);
+            beginRun({ db: params.db, runId, runType: "scope", source: "session" });
+            const counters: Counters = { processed: 0, upserted: 0, deleted: 0 };
+            try {
+              await syncGatewaySessionByKey({
+                db: params.db,
+                reader: gatewayReader,
+                sessionKey,
+                runId,
+                counters,
+              });
+              completeRun({
+                db: params.db,
+                runId,
+                status: "done",
+                stats: { ...counters, errors: 0 },
+              });
+            } catch (error) {
+              completeRun({
+                db: params.db,
+                runId,
+                status: "failed",
+                stats: { ...counters, errors: 1 },
+                errorText: error instanceof Error ? error.message : String(error),
+              });
+              throw error;
             }
-            break;
+            res.writeHead(200, { "content-type": "application/json" });
+            res.end(JSON.stringify({
+              ok: true,
+              scope,
+              scopeKey: `session:${sessionKey}`,
+              indexed: counters.upserted,
+              deleted: counters.deleted,
+            }));
+            return;
           }
           case "sessions": {
-            // Reindex every session, but streamed one at a time (force mode) so the whole
-            // transcript corpus is never materialised at once.
             beginRun({ db: params.db, runId, runType: "scope", source: "sessions" });
             const counters: Counters = { processed: 0, upserted: 0, deleted: 0 };
-            const live = new Set<string>();
-            await streamSessions("full", counters, live);
-            await sweepOrphanScopes(live, counters, "session:");
-            completeRun({ db: params.db, runId, status: "done", stats: { ...counters, errors: 0 } });
+            try {
+              await streamGatewaySessions({
+                db: params.db,
+                reader: gatewayReader,
+                mode: "full",
+                runId,
+                paceMs: params.config.sessionPaceMs,
+                counters,
+              });
+              completeRun({
+                db: params.db,
+                runId,
+                status: "done",
+                stats: { ...counters, errors: 0 },
+              });
+            } catch (error) {
+              completeRun({
+                db: params.db,
+                runId,
+                status: "failed",
+                stats: { ...counters, errors: 1 },
+                errorText: error instanceof Error ? error.message : String(error),
+              });
+              throw error;
+            }
             res.writeHead(200, { "content-type": "application/json" });
             res.end(JSON.stringify({ ok: true, scope, indexed: counters.upserted, deleted: counters.deleted }));
             return;
           }
           case "agents": {
             beginRun({ db: params.db, runId, runType: "scope", source: "agents" });
-            scopeKey = "agents:all";
             documents = readOpenClawAgentDocuments({
               configPath: params.config.openclawConfigPath,
               stateDir: params.config.openclawStateDir,
@@ -618,7 +646,6 @@ export function createServer(params: {
           }
           case "skills": {
             beginRun({ db: params.db, runId, runType: "scope", source: "skills" });
-            scopeKey = "skills:all";
             documents = readOpenClawSkillDocuments({
               configPath: params.config.openclawConfigPath,
               stateDir: params.config.openclawStateDir,
@@ -639,30 +666,6 @@ export function createServer(params: {
             res.end(JSON.stringify({ ok: false, error: `unknown scope: ${scope}` }));
             return;
         }
-
-        // Single-scope replace (used by session)
-        beginRun({ db: params.db, runId, runType: "scope", source: runSource });
-        documents = normalizeDocuments(documents);
-        for (const doc of documents) {
-          doc.scope_key = scopeKey;
-        }
-        const existingStates = loadScopeDocumentStates(params.db, scopeKey);
-        const { activeIds, documentsToUpsert } = classifyDocumentsToUpsert({
-          documents,
-          existingStates,
-        });
-        const staleIds = await deleteStaleDocumentRows({
-          db: params.db,
-          activeIds,
-          existingIds: existingStates,
-        });
-        deleted = staleIds.length;
-        if (documentsToUpsert.length > 0) {
-          await upsertDocumentRows({ db: params.db, documents: documentsToUpsert });
-        }
-        completeRun({ db: params.db, runId, status: "done", stats: { processed: documents.length, upserted: documentsToUpsert.length, deleted, errors: 0 } });
-        res.writeHead(200, { "content-type": "application/json" });
-        res.end(JSON.stringify({ ok: true, scope, scopeKey, indexed: documentsToUpsert.length, deleted }));
       } catch (error) {
         res.writeHead(500, { "content-type": "application/json" });
         res.end(JSON.stringify({ ok: false, error: error instanceof Error ? error.message : String(error) }));
@@ -718,7 +721,9 @@ export function createServer(params: {
           d.scope_key, d.created_at, d.updated_at, d.created_at_ts, d.updated_at_ts,
           d.job_id, d.run_id, d.task_id, d.agent_id,
           d.workspace_id, d.workspace_path, d.skill_key,
-          d.session_key, d.session_title, d.message_index, d.message_role, d.message_created_at, d.tags`;
+          d.session_key, d.session_title, d.lineage, d.seq,
+          d.entry_id, d.entry_ts, d.turn_no, d.chunk_no, d.chunk_count,
+          d.message_role, d.message_created_at, d.tags`;
 
       const hasFts = combinedFts.length > 0;
       // Over-fetch to absorb chunk dedup; the JS recency tiebreak runs over this set.

@@ -170,7 +170,8 @@ function loadScopeDocuments(db, scopeKey) {
       doc_id, type, source_id, title, body, scope_key, staleness_key,
       created_at, updated_at, job_id, run_id, task_id, agent_id,
       workspace_id, workspace_path, skill_key, session_key, session_title,
-      message_index, message_role, message_created_at, tags,
+      lineage, seq, entry_id, entry_ts, turn_no, chunk_no, chunk_count,
+      message_role, message_created_at, tags,
       created_at_ts, updated_at_ts
     FROM search_documents
     WHERE scope_key = ?
@@ -196,7 +197,13 @@ function loadScopeDocuments(db, scopeKey) {
     skill_key: row.skill_key ?? undefined,
     session_key: row.session_key ?? undefined,
     session_title: row.session_title ?? undefined,
-    message_index: row.message_index ?? undefined,
+    lineage: row.lineage ?? undefined,
+    seq: row.seq ?? undefined,
+    entry_id: row.entry_id ?? undefined,
+    entry_ts: row.entry_ts ?? undefined,
+    turn_no: row.turn_no ?? undefined,
+    chunk_no: row.chunk_no ?? undefined,
+    chunk_count: row.chunk_count ?? undefined,
     message_role: row.message_role ?? undefined,
     message_created_at: row.message_created_at ?? undefined,
     tags: row.tags ? JSON.parse(String(row.tags)) : undefined,

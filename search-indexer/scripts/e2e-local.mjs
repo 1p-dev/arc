@@ -328,7 +328,8 @@ async function collectProof(phase) {
   };
 
   const sessionHit = results.sessionMessage.hit;
-  assert(typeof sessionHit.message_index === "number", `${phase}: session hit missing message_index`);
+  assert(typeof sessionHit.entry_id === "string", `${phase}: session hit missing entry_id`);
+  assert(typeof sessionHit.seq === "number", `${phase}: session hit missing seq`);
   return results;
 }
 
