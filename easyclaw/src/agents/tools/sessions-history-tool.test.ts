@@ -3,6 +3,9 @@ import type { OpenClawConfig } from "../../config/config.js";
 import { createSessionsHistoryTool } from "./sessions-history-tool.js";
 
 function parseResult(result: { content: Array<{ type: string; text?: string }> }) {
+  if (result && typeof result === "object" && "details" in result) {
+    return (result as { details: Record<string, unknown> }).details;
+  }
   const text = result.content.find((block) => block.type === "text")?.text ?? "{}";
   return JSON.parse(text) as Record<string, unknown>;
 }
@@ -45,6 +48,22 @@ describe("sessions_history found flag", () => {
     const payload = parseResult(result as never);
     expect(payload.status).toBeUndefined();
     expect(payload.messages).toEqual([{ role: "assistant", content: "hello" }]);
+    expect(result.content.find((block) => block.type === "text")?.text).toContain(
+      "[Agent | unmarked]\nhello",
+    );
+  });
+
+  it("preserves the structured text payload when json format is requested", async () => {
+    const tool = historyTool({
+      found: true,
+      messages: [{ role: "assistant", content: "hello" }],
+    });
+    const result = await tool.execute("call-json", { sessionKey: "main", format: "json" });
+    const text = result.content.find((block) => block.type === "text")?.text ?? "{}";
+    expect(JSON.parse(text)).toMatchObject({
+      sessionKey: "main",
+      messages: [{ role: "assistant", content: "hello" }],
+    });
   });
 
   it("keeps legacy behavior when the gateway does not report found", async () => {

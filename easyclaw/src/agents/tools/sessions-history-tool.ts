@@ -72,7 +72,7 @@ const SessionsHistoryToolSchema = Type.Object({
   format: Type.Optional(
     Type.Union([Type.Literal("json"), Type.Literal("chat")], {
       description:
-        "Output format. Use chat for a compact User/Agent transcript with paging markers; json preserves the structured diagnostic payload. Default: json.",
+        "Output format. chat returns a compact User/Agent transcript with paging markers; json preserves the structured diagnostic payload. Default: chat.",
     }),
   ),
   includeSystem: Type.Optional(
@@ -579,7 +579,7 @@ export function createSessionsHistoryTool(opts?: {
     label: "Session History",
     name: "sessions_history",
     description:
-      "Read bounded session transcript data. Accepts a canonical sessionKey or the session:...@entryId reference from context_search. Use format='chat' for a compact User/Agent transcript and includeSystem=true for typed system events; format='json' preserves the structured diagnostic payload. Start with aroundEntry, then follow the returned older/newer cursor; use range for an inclusive sequence range, turnRange for durable numbered turns, or limit for a bounded tail. maxBytes controls the message budget. Every returned message retains its __openclaw marker. Tool calls/results, assistant reasoning and per-turn metadata are omitted by default; opt in with includeTools, includeReasoning or includeTurnInfo.",
+      "Read bounded session transcript data as a compact User/Agent chat by default. Accepts a canonical sessionKey or the session:...@entryId reference from context_search. Set includeSystem=true for typed system events or format='json' for the structured diagnostic payload. Start with aroundEntry, then follow the returned older/newer cursor; use range for an inclusive sequence range, turnRange for durable numbered turns, or limit for a bounded tail. maxBytes controls the message budget. Every returned message retains its __openclaw marker. Tool calls/results, assistant reasoning and per-turn metadata are omitted by default; opt in with includeTools, includeReasoning or includeTurnInfo.",
     parameters: SessionsHistoryToolSchema,
     execute: async (_toolCallId, args) => {
       const params = args as Record<string, unknown>;
@@ -702,7 +702,7 @@ export function createSessionsHistoryTool(opts?: {
           ? (requestedLimit ?? 500)
           : requestedLimit;
       const includeTools = Boolean(params.includeTools);
-      const outputFormat = params.format === "chat" ? "chat" : "json";
+      const outputFormat = params.format === "json" ? "json" : "chat";
       const includeSystem = Boolean(params.includeSystem);
       const sanitizeOptions: HistorySanitizeOptions = {
         includeReasoning: Boolean(params.includeReasoning),
