@@ -107,15 +107,16 @@ describe("context_search session grouping", () => {
       expect.objectContaining({ timeoutMs: expect.any(Number) }),
     );
     expect(result.text.match(/^\[fts5:sessions\]$/gm)).toHaveLength(1);
+    expect(result.text).toContain("2 chats, 7 matching messages");
     expect(result.text).toContain("- Documentary production (main)");
     expect(result.text).toContain(`  sessionKey: ${chatA}`);
-    expect(result.text).toContain("entryId=a-1 seq=1 entryTs=1001 turnNo=1 lineage=lineage-a");
-    expect(result.text).toContain(`ref: session:${chatA}@a-1 (main|user)`);
-    expect(result.text).not.toContain("entryId=a-5");
-    expect(result.text).not.toContain("entryId=a-6");
+    expect(result.text).toContain("aroundEntry=a-1 seq=1 entryTs=1001 turnNo=1 lineage=lineage-a");
+    expect(result.text).not.toContain(`ref: session:${chatA}@a-1`);
+    expect(result.text).not.toContain("aroundEntry=a-5");
+    expect(result.text).not.toContain("aroundEntry=a-6");
     expect(result.text).toContain("- Export follow-up (main)");
     expect(result.text).toContain(`  sessionKey: ${chatB}`);
-    expect(result.text).toContain("entryId=b-3 seq=3 entryTs=2003 turnNo=3 lineage=lineage-b");
+    expect(result.text).toContain("aroundEntry=b-3 seq=3 entryTs=2003 turnNo=3 lineage=lineage-b");
 
     expect(result.hits).toHaveLength(7);
     expect(result.hits.filter((hit) => hit.session_key === chatA)).toHaveLength(4);

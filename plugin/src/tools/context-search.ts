@@ -2030,7 +2030,7 @@ function appendSessionResultGroups(
     const agentLabel = locator?.agentId ? ` (${locator.agentId})` : "";
     lines.push(`- ${title}${agentLabel}`);
     lines.push(`  sessionKey: ${sessionKey}`);
-    lines.push(`  ↳ matches in this chat (${matches.length}, maximum ${MAX_SESSION_RESULTS_PER_CHAT}):`);
+    lines.push(`  matches (${matches.length}, maximum ${MAX_SESSION_RESULTS_PER_CHAT}):`);
     for (const match of matches) {
       const session = match.session!;
       const score = multi
@@ -2041,7 +2041,7 @@ function appendSessionResultGroups(
       const kind = session.role ?? match.type ?? "session";
       const marker = session.entryId
         ? [
-            `entryId=${session.entryId}`,
+            `aroundEntry=${session.entryId}`,
             ...(session.seq === undefined ? [] : [`seq=${session.seq}`]),
             ...(session.entryTs === undefined ? [] : [`entryTs=${session.entryTs}`]),
             ...(session.turnNo === undefined ? [] : [`turnNo=${session.turnNo}`]),
@@ -2049,7 +2049,6 @@ function appendSessionResultGroups(
           ].join(" ")
         : "no entry marker (session-level result)";
       lines.push(`    - ${score ? `${score} | ` : ""}${kind} | ${marker}`);
-      lines.push(`      ref: ${match.path}`);
       for (const snippetLine of match.snippet.split("\n")) {
         lines.push(snippetLine ? `      ${snippetLine}` : "");
       }
@@ -2094,12 +2093,29 @@ function formatResults(opts: {
     .join(" | ");
 
   const totalResults = opts.results.length;
+  const sessionResults = opts.results.filter((result) => result.session?.sessionKey);
+  const sessionChatCount = new Set(
+    sessionResults.map((result) => result.session!.sessionKey),
+  ).size;
   const totalErrors = opts.buckets.reduce((n, b) => n + b.errors.length, 0);
 
   const flags: string[] = [];
   flags.push(`${opts.elapsed}ms`);
   if (multi) flags.push(`${opts.buckets.length} queries`);
-  flags.push(`${totalResults} results`);
+  if (sessionResults.length === totalResults && sessionResults.length > 0) {
+    flags.push(
+      `${sessionChatCount} ${sessionChatCount === 1 ? "chat" : "chats"}, ` +
+        `${sessionResults.length} matching ${sessionResults.length === 1 ? "message" : "messages"}`,
+    );
+  } else {
+    flags.push(`${totalResults} results`);
+    if (sessionResults.length > 0) {
+      flags.push(
+        `${sessionChatCount} session ${sessionChatCount === 1 ? "chat" : "chats"}, ` +
+          `${sessionResults.length} matching ${sessionResults.length === 1 ? "message" : "messages"}`,
+      );
+    }
+  }
   if (totalErrors > 0) flags.push(`${totalErrors} error(s)`);
   if (opts.backpressureSkips) flags.push(`${opts.backpressureSkips} skipped (backpressure)`);
 
