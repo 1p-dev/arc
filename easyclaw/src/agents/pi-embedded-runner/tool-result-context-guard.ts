@@ -161,9 +161,9 @@ function enforceToolResultContextBudgetInPlace(params: {
   messages: AgentMessage[];
   contextBudgetChars: number;
   maxSingleToolResultChars: number;
+  estimateCache: MessageCharEstimateCache;
 }): void {
-  const { messages, contextBudgetChars, maxSingleToolResultChars } = params;
-  const estimateCache = createMessageCharEstimateCache();
+  const { messages, contextBudgetChars, maxSingleToolResultChars, estimateCache } = params;
 
   // Ensure each tool result has an upper bound before considering total context usage.
   for (const message of messages) {
@@ -190,6 +190,11 @@ function enforceToolResultContextBudgetInPlace(params: {
 export function installToolResultContextGuard(params: {
   agent: GuardableAgent;
   contextWindowTokens: number;
+  onContextEstimate?: (estimate: {
+    messages: AgentMessage[];
+    estimatedContextChars: number;
+    estimateCache: MessageCharEstimateCache;
+  }) => void;
 }): () => void {
   const contextWindowTokens = Math.max(1, Math.floor(params.contextWindowTokens));
   const contextBudgetChars = Math.max(
@@ -211,6 +216,7 @@ export function installToolResultContextGuard(params: {
   // narrow runtime view to keep callsites type-safe while preserving behavior.
   const mutableAgent = params.agent as GuardableAgentRecord;
   const originalTransformContext = mutableAgent.transformContext;
+  const estimateCache = createMessageCharEstimateCache();
 
   mutableAgent.transformContext = (async (messages: AgentMessage[], signal: AbortSignal) => {
     const transformed = originalTransformContext
@@ -222,16 +228,19 @@ export function installToolResultContextGuard(params: {
       messages: contextMessages,
       contextBudgetChars,
       maxSingleToolResultChars,
+      estimateCache,
     });
 
     // After tool-result compaction, check if context still exceeds the high-water mark.
     // If it does, non-tool-result content dominates and only full LLM-based session
     // compaction can reduce context size. Throwing a context overflow error triggers
     // the existing overflow recovery cascade in run.ts.
-    const postEnforcementChars = estimateContextChars(
-      contextMessages,
-      createMessageCharEstimateCache(),
-    );
+    const postEnforcementChars = estimateContextChars(contextMessages, estimateCache);
+    params.onContextEstimate?.({
+      messages: contextMessages,
+      estimatedContextChars: postEnforcementChars,
+      estimateCache,
+    });
     if (postEnforcementChars > preemptiveOverflowChars) {
       throw new Error(PREEMPTIVE_CONTEXT_OVERFLOW_MESSAGE);
     }

@@ -53,6 +53,7 @@ export const SYSTEM_ENTRY_TYPE_VALUES = [
   "model-fallback", // switched to a fallback model
   "model-refused", // requested model switch was rejected by the context-fit guard
   "compaction", // history compacted
+  "compaction-warning", // context is approaching the platform-managed compaction trigger
   "abort", // run interrupted
   "gateway-restart", // gateway went down / came back
   "mode-change", // a conversation mode was enabled or disabled

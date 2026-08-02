@@ -24,6 +24,7 @@ import {
   promoteThinkingTagsToBlocks,
 } from "./pi-embedded-utils.js";
 import { notifyMidTurnSteerDrained } from "./steering-pending.js";
+import { derivePromptTokens, normalizeUsage, type UsageLike } from "./usage.js";
 
 const stripTrailingDirective = (text: string): string => {
   const openIndex = text.lastIndexOf("[[");
@@ -346,7 +347,12 @@ export function handleMessageEnd(
 
   const assistantMessage = msg;
   ctx.noteLastAssistant(assistantMessage);
-  ctx.recordAssistantUsage((assistantMessage as { usage?: unknown }).usage);
+  const assistantUsage = (assistantMessage as { usage?: unknown }).usage;
+  ctx.recordAssistantUsage(assistantUsage);
+  const promptTokens = derivePromptTokens(normalizeUsage(assistantUsage as UsageLike)); // secret-scan-ok
+  if (promptTokens !== undefined) {
+    ctx.params.onAssistantPromptTokens?.(promptTokens);
+  }
   if (ctx.state.deterministicApprovalPromptSent) {
     return;
   }

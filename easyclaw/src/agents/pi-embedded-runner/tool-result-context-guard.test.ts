@@ -1,5 +1,5 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { castAgentMessage } from "../test-helpers/agent-message-fixtures.js";
 import {
   CONTEXT_LIMIT_TRUNCATION_NOTICE,
@@ -214,6 +214,29 @@ describe("installToolResultContextGuard", () => {
     const transformedMessages = transformed as AgentMessage[];
     const oldResultText = getToolResultText(transformedMessages[1]);
     expect(oldResultText).toBe(PREEMPTIVE_TOOL_RESULT_COMPACTION_PLACEHOLDER);
+  });
+
+  it("reports the existing pre-call estimate and reuses one cache across passes", async () => {
+    const agent = makeGuardableAgent();
+    const onContextEstimate = vi.fn();
+    installToolResultContextGuard({
+      agent,
+      contextWindowTokens: 100_000,
+      onContextEstimate,
+    });
+    const contextForNextCall = [makeUser("stable"), makeToolResult("call_1", "small")];
+
+    await agent.transformContext?.(contextForNextCall, new AbortController().signal);
+    await agent.transformContext?.(contextForNextCall, new AbortController().signal);
+
+    expect(onContextEstimate).toHaveBeenCalledTimes(2);
+    expect(onContextEstimate.mock.calls[0]?.[0]).toMatchObject({
+      messages: contextForNextCall,
+      estimatedContextChars: expect.any(Number),
+    });
+    expect(onContextEstimate.mock.calls[1]?.[0]?.estimateCache).toBe(
+      onContextEstimate.mock.calls[0]?.[0]?.estimateCache,
+    );
   });
 
   it("handles legacy role=tool string outputs when enforcing context budget", async () => {

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   formatSystemEntryText,
   normalizeSystemEntryMeta,
+  SYSTEM_ENTRY_TYPE_VALUES,
   SYSTEM_EVENT_TEXT_PREFIX,
   systemForwardingPolicy,
 } from "./system-entry.js";
@@ -91,6 +92,26 @@ describe("normalizeSystemEntryMeta", () => {
       type: "onboarding-kickoff",
       severity: "info",
       forwardToModel: true,
+    });
+  });
+
+  it("accepts the bounded compaction warning metadata", () => {
+    expect(SYSTEM_ENTRY_TYPE_VALUES).toContain("compaction-warning");
+    expect(
+      normalizeSystemEntryMeta({
+        type: "compaction-warning",
+        severity: "warn",
+        rollupKey: "compaction:warning",
+        modelContextLimit: 1,
+        data: { projectedTokens: 171_000, generation: "none:test/model" },
+      }),
+    ).toEqual({
+      type: "compaction-warning",
+      severity: "warn",
+      forwardToModel: true,
+      rollupKey: "compaction:warning",
+      modelContextLimit: 1,
+      data: { projectedTokens: 171_000, generation: "none:test/model" },
     });
   });
 

@@ -140,6 +140,7 @@ describe("Engram runtime policy", () => {
       "mode-change",
       "resource-pressure",
       "exec-approval",
+      "compaction-warning",
     ] as const) {
       expect(
         resolveSystemEntryToolDisable({
@@ -150,6 +151,16 @@ describe("Engram runtime policy", () => {
           admission: undefined,
         }),
         inputType,
+      ).toBe(true);
+      expect(
+        resolveSystemEntryToolDisable({
+          agentId: "engram",
+          lane: "engram",
+          inputType,
+          inputDataKind: undefined,
+          admission: undefined,
+        }),
+        `Engram ${inputType}`,
       ).toBe(true);
     }
   });

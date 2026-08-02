@@ -57,6 +57,13 @@ import {
   listChannelSupportedActions,
   resolveChannelMessageToolHints,
 } from "../../channel-tools.js";
+import { resolveCompactionBoundaries } from "../../compaction-boundaries.js";
+import { readLatestCompletedCompactionMarker } from "../../compaction-status.js";
+import {
+  buildCompactionWarningGeneration,
+  createCompactionWarningMonitor,
+  emitCompactionWarning,
+} from "../../compaction-warning.js";
 import { ensureCustomApiRegistered } from "../../custom-api-registry.js";
 import { DEFAULT_CONTEXT_TOKENS } from "../../defaults.js";
 import { isTimeoutError } from "../../failover-error.js";
@@ -136,7 +143,7 @@ import {
   createEmbeddedResourceLoader,
 } from "../engram-resource-loader.js";
 import { buildEmbeddedExtensionFactories } from "../extensions.js";
-import { applyExtraParamsToAgent } from "../extra-params.js";
+import { applyExtraParamsToAgent, resolveExtraParams } from "../extra-params.js";
 import {
   logToolSchemasForGoogle,
   sanitizeSessionHistory,
@@ -147,6 +154,7 @@ import { createLiveToolAttach } from "../live-tool-attach.js";
 import { log } from "../logger.js";
 import { buildEmbeddedMessageActionDiscoveryInput } from "../message-action-discovery-input.js";
 import { buildModelAliasLines } from "../model.js";
+import { shouldEnableOpenAIResponsesServerCompaction } from "../openai-stream-wrappers.js";
 import { resolveOrdinaryAgentPromptResources } from "../prompt-resource-policy.js";
 import {
   resolveProviderFirstContentTimeoutMs,
@@ -2448,6 +2456,76 @@ export async function runEmbeddedAttempt(
         settingsManager,
         contextEngineInfo: attemptContextEngine?.info,
       });
+      const effectiveContextWindowTokens = Math.max(
+        1,
+        Math.floor(
+          params.contextTokenBudget ??
+            params.model.contextWindow ??
+            params.model.maxTokens ??
+            DEFAULT_CONTEXT_TOKENS,
+        ),
+      );
+      const warningSessionKey = params.sessionKey?.trim();
+      const compactionWarningMonitor =
+        warningSessionKey && !isEngramAgentId(sessionAgentId)
+          ? (() => {
+              const configuredExtraParams = resolveExtraParams({
+                cfg: params.config,
+                provider: params.provider,
+                modelId: params.modelId,
+                agentId: sessionAgentId,
+              });
+              const attemptExtraParams = Object.fromEntries(
+                Object.entries({ ...params.streamParams, fastMode: params.fastMode }).filter(
+                  ([, value]) => value !== undefined,
+                ),
+              );
+              const openAIResponsesServerCompactionEnabled =
+                shouldEnableOpenAIResponsesServerCompaction(
+                  params.model,
+                  Object.assign({}, configuredExtraParams, attemptExtraParams),
+                );
+              const boundaries = resolveCompactionBoundaries({
+                cfg: params.config,
+                provider: params.provider,
+                model: params.modelId,
+                modelContextWindow:
+                  params.modelRegistry.find(params.provider, params.modelId)?.contextWindow ??
+                  params.model.contextWindow,
+                effectiveContextWindowTokens,
+                compactionReserveTokens: settingsManager.getCompactionReserveTokens(), // secret-scan-ok
+                automaticCompactionEnabled: settingsManager.getCompactionEnabled(),
+                openAIResponsesServerCompactionEnabled,
+              });
+              const compactionMarker = readLatestCompletedCompactionMarker({
+                sessionManager,
+                transcriptPath: params.sessionFile,
+              });
+              const generation = buildCompactionWarningGeneration({
+                compactionMarker,
+                provider: params.provider,
+                model: params.modelId,
+              });
+              if (boundaries.suppression) {
+                log.debug(
+                  `[compaction-warning] suppressed session=${warningSessionKey} mechanism=${boundaries.suppression} generation=${generation}`,
+                );
+              }
+              return createCompactionWarningMonitor({
+                boundaries,
+                onWarning: (projectedTokens) => {
+                  emitCompactionWarning({
+                    sessionKey: warningSessionKey,
+                    generation,
+                    provider: params.provider,
+                    model: params.modelId,
+                    projectedTokens,
+                    boundaries,
+                  });
+                },
+              });
+            })()
+          : undefined;
 
       // Sets compaction/pruning runtime state and returns extension factories
       // that must be passed to the resource loader for the safeguard to be active.
@@ -2642,12 +2720,14 @@ export async function runEmbeddedAttempt(
       }
       removeToolResultContextGuard = installToolResultContextGuard({
         agent: activeSession.agent,
-        contextWindowTokens: Math.max(
-          1,
-          Math.floor(
-            params.model.contextWindow ?? params.model.maxTokens ?? DEFAULT_CONTEXT_TOKENS,
-          ),
-        ),
+        contextWindowTokens: effectiveContextWindowTokens, // secret-scan-ok
+        ...(compactionWarningMonitor
+          ? {
+              onContextEstimate: ({ estimatedContextChars }) => {
+                compactionWarningMonitor.observeEstimatedContextChars(estimatedContextChars);
+              },
+            }
+          : {}),
       });
       const cacheTrace = createCacheTrace({
         cfg: params.config,
@@ -3142,6 +3222,13 @@ export async function runEmbeddedAttempt(
         onAssistantMessageStart: params.suppressAssistantDisplay
           ? undefined
           : params.onAssistantMessageStart,
+        ...(compactionWarningMonitor
+          ? {
+              onAssistantPromptTokens: /* secret-scan-ok */ (promptTokens: number) => {
+                compactionWarningMonitor.observeAssistantPromptTokens(promptTokens);
+              },
+            }
+          : {}),
         onAgentEvent: params.onAgentEvent,
         suppressAssistantDisplay: params.suppressAssistantDisplay,
         enforceFinalTag: params.enforceFinalTag,

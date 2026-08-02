@@ -1,3 +1,4 @@
+import fs from "node:fs";
 import type { Agent } from "@earendil-works/pi-agent-core";
 import type { SessionManager } from "@earendil-works/pi-coding-agent";
 import {
@@ -17,6 +18,97 @@ export const COMPACTION_STATUS_STATE_VALUES = [
 ] as const;
 
 export type CompactionStatusState = (typeof COMPACTION_STATUS_STATE_VALUES)[number];
+
+const COMPACTION_MARKER_TAIL_BYTES = 1024 * 1024;
+
+function readCompletedCompactionOperationId(message: unknown): string | undefined {
+  if (!message || typeof message !== "object" || Array.isArray(message)) {
+    return undefined;
+  }
+  const meta = (message as { openclawSystem?: unknown }).openclawSystem;
+  if (!meta || typeof meta !== "object" || Array.isArray(meta)) {
+    return undefined;
+  }
+  const typedMeta = meta as { type?: unknown; data?: unknown };
+  if (typedMeta.type !== "compaction" || !typedMeta.data || typeof typedMeta.data !== "object") {
+    return undefined;
+  }
+  const data = typedMeta.data as Record<string, unknown>;
+  const operationId = typeof data.operationId === "string" ? data.operationId.trim() : "";
+  return data.source === "compaction" &&
+    data.event === "status" &&
+    data.state === "completed" &&
+    operationId
+    ? operationId
+    : undefined;
+}
+
+function readMarkerFromTranscriptTail(transcriptPath: string): string | undefined {
+  try {
+    const size = fs.statSync(transcriptPath).size;
+    let content: string;
+    if (size <= COMPACTION_MARKER_TAIL_BYTES) {
+      content = fs.readFileSync(transcriptPath, "utf8");
+    } else {
+      const descriptor = fs.openSync(transcriptPath, "r");
+      try {
+        const buffer = Buffer.allocUnsafe(COMPACTION_MARKER_TAIL_BYTES);
+        const bytesRead = fs.readSync(
+          descriptor,
+          buffer,
+          0,
+          COMPACTION_MARKER_TAIL_BYTES,
+          size - COMPACTION_MARKER_TAIL_BYTES,
+        );
+        content = buffer.toString("utf8", 0, bytesRead);
+      } finally {
+        fs.closeSync(descriptor);
+      }
+      const firstNewline = content.indexOf("\n");
+      content = firstNewline >= 0 ? content.slice(firstNewline + 1) : "";
+    }
+
+    const lines = content.split(/\r?\n/);
+    for (let index = lines.length - 1; index >= 0; index--) {
+      const line = lines[index]?.trim();
+      if (!line) {
+        continue;
+      }
+      try {
+        const parsed = JSON.parse(line) as { message?: unknown };
+        const marker = readCompletedCompactionOperationId(parsed.message);
+        if (marker) {
+          return marker;
+        }
+      } catch {
+        // Ignore malformed and partial tail lines.
+      }
+    }
+  } catch {
+    // A missing or unreadable transcript has no known completed generation.
+  }
+  return undefined;
+}
+
+export function readLatestCompletedCompactionMarker(params: {
+  sessionManager?: Pick<SessionManager, "getEntries">;
+  transcriptPath?: string;
+}): string | "none" {
+  if (params.sessionManager) {
+    const entries = params.sessionManager.getEntries();
+    for (let index = entries.length - 1; index >= 0; index--) {
+      const entry = entries[index];
+      if (entry?.type !== "message") {
+        continue;
+      }
+      const marker = readCompletedCompactionOperationId(entry.message);
+      if (marker) {
+        return marker;
+      }
+    }
+  }
+  return (params.transcriptPath && readMarkerFromTranscriptTail(params.transcriptPath)) || "none";
+}
 
 type CompactionStatusParams = {
   operationId: string;

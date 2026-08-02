@@ -156,7 +156,7 @@ function resolveOpenAIResponsesCompactThreshold(model: { contextWindow?: unknown
   return 80_000;
 }
 
-function shouldEnableOpenAIResponsesServerCompaction(
+export function shouldEnableOpenAIResponsesServerCompaction(
   model: {
     api?: unknown;
     provider?: unknown;
