@@ -1832,6 +1832,47 @@ describe("gateway chat history index", () => {
     });
   });
 
+  it("rejects an old backward cursor after transcript replacement", () => {
+    writeTranscript([msg("one", null, "user", "one"), msg("two", "one", "assistant", "two")]);
+    const initial = readHistoryPage(SESSION, transcriptPath, { limit: 50 });
+    const replacement = nodePath.join(tmpDir, "replacement-backward.jsonl");
+    nodeFs.writeFileSync(
+      replacement,
+      `${JSON.stringify(msg("new", null, "user", "replacement"))}\n`,
+      "utf8",
+    );
+    nodeFs.renameSync(replacement, transcriptPath);
+
+    const page = readHistoryPage(SESSION, transcriptPath, {
+      limit: 50,
+      before: initial.latestSeq + 1,
+      beforeLineage: initial.lineage ?? undefined,
+    });
+    expect(page.lineage).not.toBe(initial.lineage);
+    expect(page).toMatchObject({
+      messages: [],
+      resetRequired: true,
+      resetReason: "history_rewritten",
+    });
+  });
+
+  it("applies a caller-selected byte budget before returning a forward page", () => {
+    writeTranscript([
+      msg("one", null, "user", "x".repeat(700)),
+      msg("two", "one", "assistant", "y".repeat(700)),
+      msg("three", "two", "assistant", "z".repeat(700)),
+    ]);
+
+    const page = readHistoryPage(SESSION, transcriptPath, {
+      limit: 50,
+      after: 0,
+      maxBytes: 1200,
+    });
+    expect(page.messages).toHaveLength(1);
+    expect(page).toMatchObject({ throughSeq: 1, latestSeq: 3, hasMore: true });
+    expect(Buffer.byteLength(JSON.stringify(page.messages), "utf8")).toBeLessThanOrEqual(1200);
+  });
+
   it("returns a bounded placeholder instead of reading an oversized row body", () => {
     writeTranscript([
       msg("large", null, "assistant", "x".repeat(CHAT_HISTORY_MAX_SINGLE_MESSAGE_BYTES + 1024)),

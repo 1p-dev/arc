@@ -172,6 +172,10 @@ describe("sessions_history locator modes", () => {
           __openclaw: { id: "entry-7", seq: 12, ts: 1_786_000_000_000, turnNo: 4 },
         },
       ],
+      oldestSeq: 12,
+      throughSeq: 12,
+      latestSeq: 20,
+      lineage: "lineage-1",
     });
     const result = await tool.execute("call-around", {
       sessionKey: "main",
@@ -186,14 +190,24 @@ describe("sessions_history locator modes", () => {
         aroundEntryId: "entry-7",
         aroundTs: 1_786_000_000_000,
         limit: 25,
+        maxBytes: 80 * 1024,
       },
     });
-    expect(parseResult(result as never).messages).toEqual([
+    const payload = parseResult(result as never);
+    expect(payload.messages).toEqual([
       expect.objectContaining({
         turnLabel: "Turn 4",
         __openclaw: { id: "entry-7", seq: 12, ts: 1_786_000_000_000, turnNo: 4 },
       }),
     ]);
+    expect(payload.page).toMatchObject({
+      lineage: "lineage-1",
+      firstSeq: 12,
+      lastSeq: 12,
+      firstMarker: { id: "entry-7", seq: 12, ts: 1_786_000_000_000, turnNo: 4 },
+      older: { direction: "before", seq: 12, lineage: "lineage-1" },
+      newer: { direction: "after", seq: 12, lineage: "lineage-1" },
+    });
   });
 
   it("passes a numbered turn range through the bounded page reader", async () => {
@@ -204,7 +218,147 @@ describe("sessions_history locator modes", () => {
     });
     expect(gatewayCall).toHaveBeenCalledWith({
       method: "chat.history.page",
-      params: { sessionKey: "agent:ops:main", turnRange: { from: 3, to: 5 } },
+      params: {
+        sessionKey: "agent:ops:main",
+        turnRange: { from: 3, to: 5 },
+        maxBytes: 80 * 1024,
+      },
+    });
+  });
+
+  it("reads an inclusive sequence range and returns an exact continuation", async () => {
+    const { gatewayCall, tool } = locatorTool({
+      messages: [
+        { role: "user", content: "a", __openclaw: { id: "entry-100", seq: 100, ts: 100 } },
+        {
+          role: "assistant",
+          content: "b",
+          __openclaw: { id: "entry-101", seq: 101, ts: 101 },
+        },
+      ],
+      oldestSeq: 100,
+      throughSeq: 101,
+      latestSeq: 200,
+      lineage: "lineage-range",
+    });
+    const result = await tool.execute("call-range", {
+      sessionKey: "main",
+      range: { from: 100, to: 150, lineage: "lineage-range" },
+      maxBytes: 4096,
+    });
+    expect(gatewayCall).toHaveBeenCalledWith({
+      method: "chat.history.page",
+      params: {
+        sessionKey: "agent:ops:main",
+        after: 99,
+        afterLineage: "lineage-range",
+        limit: 51,
+        maxBytes: 4096,
+      },
+    });
+    expect(parseResult(result as never).page).toMatchObject({
+      firstSeq: 100,
+      lastSeq: 101,
+      rangeContinuation: { from: 102, to: 150, lineage: "lineage-range" },
+    });
+  });
+
+  it.each([
+    {
+      cursor: { direction: "before", seq: 100, lineage: "lineage-page" },
+      expected: { before: 100, beforeLineage: "lineage-page" },
+    },
+    {
+      cursor: { direction: "after", seq: 101, lineage: "lineage-page" },
+      expected: { after: 101, afterLineage: "lineage-page" },
+    },
+  ])("passes a $cursor.direction continuation through the pager", async ({ cursor, expected }) => {
+    const { gatewayCall, tool } = locatorTool({ messages: [] });
+    await tool.execute("call-cursor", { sessionKey: "main", cursor, maxBytes: 2048 });
+    expect(gatewayCall).toHaveBeenCalledWith({
+      method: "chat.history.page",
+      params: {
+        sessionKey: "agent:ops:main",
+        ...expected,
+        limit: 500,
+        maxBytes: 2048,
+      },
+    });
+  });
+
+  it("surfaces a stale lineage cursor instead of reading the wrong records", async () => {
+    const { tool } = locatorTool({
+      messages: [],
+      resetRequired: true,
+      resetReason: "history_rewritten",
+      lineage: "replacement-lineage",
+    });
+    const result = await tool.execute("call-stale", {
+      sessionKey: "main",
+      cursor: { direction: "before", seq: 100, lineage: "old-lineage" },
+    });
+    expect(parseResult(result as never)).toMatchObject({
+      status: "stale_cursor",
+      resetReason: "history_rewritten",
+      lineage: "replacement-lineage",
+      messages: [],
+    });
+  });
+
+  it("keeps the newest bounded suffix when paging backwards", async () => {
+    const { tool } = locatorTool({
+      messages: Array.from({ length: 4 }, (_, index) => ({
+        role: "assistant",
+        content: `${index + 1}:${"x".repeat(1800)}`,
+        __openclaw: { id: `entry-${index + 1}`, seq: index + 1, ts: index + 1 },
+      })),
+      oldestSeq: 1,
+      throughSeq: 4,
+      latestSeq: 10,
+      lineage: "lineage-backward",
+    });
+    const result = await tool.execute("call-backward-cap", {
+      sessionKey: "main",
+      cursor: { direction: "before", seq: 5, lineage: "lineage-backward" },
+      maxBytes: 3000,
+    });
+    const payload = parseResult(result as never);
+    const messages = payload.messages as Array<{ __openclaw: { seq: number } }>;
+    expect(messages.at(-1)?.__openclaw.seq).toBe(4);
+    expect(payload.page).toMatchObject({
+      lastSeq: 4,
+      lastMarker: { seq: 4 },
+    });
+  });
+
+  it("continues a byte-capped range after the last message actually returned", async () => {
+    const { tool } = locatorTool({
+      messages: Array.from({ length: 4 }, (_, index) => ({
+        role: "assistant",
+        content: `${index + 10}:${"x".repeat(1800)}`,
+        __openclaw: { id: `entry-${index + 10}`, seq: index + 10, ts: index + 10 },
+      })),
+      oldestSeq: 10,
+      throughSeq: 13,
+      latestSeq: 20,
+      lineage: "lineage-capped-range",
+    });
+    const result = await tool.execute("call-capped-range", {
+      sessionKey: "main",
+      range: { from: 10, to: 20, lineage: "lineage-capped-range" },
+      maxBytes: 3000,
+    });
+    const payload = parseResult(result as never);
+    const messages = payload.messages as Array<{ __openclaw: { seq: number } }>;
+    const lastReturned = messages.at(-1)?.__openclaw.seq;
+    expect(messages[0]?.__openclaw.seq).toBe(10);
+    expect(payload.page).toMatchObject({
+      lastSeq: lastReturned,
+      rangeContinuation: {
+        from: (lastReturned ?? 0) + 1,
+        to: 20,
+        lineage: "lineage-capped-range",
+      },
     });
   });
 
@@ -241,6 +395,20 @@ describe("sessions_history locator modes", () => {
     expect(parseResult(result as never)).toMatchObject({
       status: "error",
       error: expect.stringContaining("mutually exclusive"),
+    });
+    expect(gatewayCall).not.toHaveBeenCalled();
+  });
+
+  it("rejects an invalid byte budget before calling the gateway", async () => {
+    const { gatewayCall, tool } = locatorTool({ messages: [] });
+    const result = await tool.execute("call-invalid-budget", {
+      sessionKey: "main",
+      aroundEntry: { entryId: "entry-1" },
+      maxBytes: 512,
+    });
+    expect(parseResult(result as never)).toMatchObject({
+      status: "error",
+      error: expect.stringContaining("maxBytes"),
     });
     expect(gatewayCall).not.toHaveBeenCalled();
   });

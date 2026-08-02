@@ -30,9 +30,11 @@ export type ChatHistoryPageParams = {
   sessionKey: string;
   limit?: number;
   before?: number;
+  beforeLineage?: string;
   after?: number;
   afterSessionId?: string;
   afterLineage?: string;
+  maxBytes?: number;
   aroundEntryId?: string;
   aroundTs?: number;
   turnRange?: { from: number; to: number };
@@ -144,9 +146,11 @@ export function readChatHistoryPage({
   sessionKey,
   limit = DEFAULT_PAGE_LIMIT,
   before,
+  beforeLineage,
   after,
   afterSessionId,
   afterLineage,
+  maxBytes,
   aroundEntryId,
   aroundTs,
   turnRange,
@@ -183,8 +187,10 @@ export function readChatHistoryPage({
               limit,
               sessionKey,
               ...(before !== undefined ? { before } : {}),
+              ...(beforeLineage !== undefined ? { beforeLineage } : {}),
               ...(after !== undefined ? { after } : {}),
               ...(afterLineage !== undefined ? { afterLineage } : {}),
+              ...(maxBytes !== undefined ? { maxBytes } : {}),
               ...(aroundEntryId !== undefined ? { aroundEntryId } : {}),
               ...(aroundTs !== undefined ? { aroundTs } : {}),
               ...(turnRange !== undefined ? { turnRange } : {}),

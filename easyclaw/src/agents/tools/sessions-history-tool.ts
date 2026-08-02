@@ -20,6 +20,13 @@ import {
 const SessionsHistoryToolSchema = Type.Object({
   sessionKey: Type.String(),
   limit: Type.Optional(Type.Number({ minimum: 1 })),
+  maxBytes: Type.Optional(
+    Type.Integer({
+      minimum: 1024,
+      maximum: 80 * 1024,
+      description: "Maximum JSON bytes of transcript messages to return (hard ceiling: 81920).",
+    }),
+  ),
   aroundEntry: Type.Optional(
     Type.Object(
       {
@@ -34,6 +41,26 @@ const SessionsHistoryToolSchema = Type.Object({
       {
         from: Type.Integer({ minimum: 1 }),
         to: Type.Integer({ minimum: 1 }),
+      },
+      { additionalProperties: false },
+    ),
+  ),
+  range: Type.Optional(
+    Type.Object(
+      {
+        from: Type.Integer({ minimum: 1 }),
+        to: Type.Integer({ minimum: 1 }),
+        lineage: Type.Optional(Type.String({ minLength: 1 })),
+      },
+      { additionalProperties: false },
+    ),
+  ),
+  cursor: Type.Optional(
+    Type.Object(
+      {
+        direction: Type.Union([Type.Literal("before"), Type.Literal("after")]),
+        seq: Type.Integer({ minimum: 1 }),
+        lineage: Type.String({ minLength: 1 }),
       },
       { additionalProperties: false },
     ),
@@ -53,6 +80,7 @@ const SessionsHistoryToolSchema = Type.Object({
 });
 
 const SESSIONS_HISTORY_MAX_BYTES = 80 * 1024;
+const SESSIONS_HISTORY_MIN_BYTES = 1024;
 const SESSIONS_HISTORY_TEXT_MAX_CHARS = 100000;
 // Per-turn agent run metadata carried on transcript messages (pi AssistantMessage
 // fields). Stripped by default to keep recall output lean; returned when the
@@ -72,6 +100,10 @@ type HistorySanitizeOptions = {
   includeReasoning: boolean;
   includeTurnInfo: boolean;
 };
+
+type HistoryRange = { from: number; to: number; lineage?: string };
+type HistoryCursor = { direction: "before" | "after"; seq: number; lineage: string };
+type HistoryMarker = { id?: string; seq: number; ts?: number; turnNo?: number; kind?: string };
 
 function isReasoningBlock(block: unknown): boolean {
   if (!block || typeof block !== "object") {
@@ -274,6 +306,80 @@ function readTurnRangeParam(value: unknown): { from: number; to: number } | null
   return { from: record.from as number, to: record.to as number };
 }
 
+function readHistoryRangeParam(value: unknown): HistoryRange | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const record = value as Record<string, unknown>;
+  const lineage = typeof record.lineage === "string" ? record.lineage.trim() : undefined;
+  if (
+    !Number.isSafeInteger(record.from) ||
+    !Number.isSafeInteger(record.to) ||
+    (record.from as number) < 1 ||
+    (record.to as number) < (record.from as number) ||
+    (record.lineage !== undefined && !lineage)
+  ) {
+    return null;
+  }
+  return {
+    from: record.from as number,
+    to: record.to as number,
+    ...(lineage ? { lineage } : {}),
+  };
+}
+
+function readHistoryCursorParam(value: unknown): HistoryCursor | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const record = value as Record<string, unknown>;
+  const direction = record.direction;
+  const lineage = typeof record.lineage === "string" ? record.lineage.trim() : "";
+  if (
+    (direction !== "before" && direction !== "after") ||
+    !Number.isSafeInteger(record.seq) ||
+    (record.seq as number) < 1 ||
+    !lineage
+  ) {
+    return null;
+  }
+  return { direction, seq: record.seq as number, lineage };
+}
+
+function readHistoryMaxBytes(value: unknown): number | null {
+  if (value === undefined) return SESSIONS_HISTORY_MAX_BYTES;
+  if (
+    !Number.isSafeInteger(value) ||
+    (value as number) < SESSIONS_HISTORY_MIN_BYTES ||
+    (value as number) > SESSIONS_HISTORY_MAX_BYTES
+  ) {
+    return null;
+  }
+  return value as number;
+}
+
+function readHistoryMarker(value: unknown): HistoryMarker | undefined {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
+  const meta = (value as { __openclaw?: unknown }).__openclaw;
+  if (!meta || typeof meta !== "object" || Array.isArray(meta)) return undefined;
+  const record = meta as Record<string, unknown>;
+  if (!Number.isSafeInteger(record.seq) || (record.seq as number) < 1) return undefined;
+  return {
+    ...(typeof record.id === "string" && record.id ? { id: record.id } : {}),
+    seq: record.seq as number,
+    ...(Number.isSafeInteger(record.ts) ? { ts: record.ts as number } : {}),
+    ...(Number.isSafeInteger(record.turnNo) ? { turnNo: record.turnNo as number } : {}),
+    ...(typeof record.kind === "string" && record.kind ? { kind: record.kind } : {}),
+  };
+}
+
+function capHistoryItemsByDirection<T>(
+  items: T[],
+  maxBytes: number,
+  retainOldest: boolean,
+): { items: T[]; bytes: number } {
+  if (!retainOldest) return capArrayByJsonBytes(items, maxBytes);
+  const capped = capArrayByJsonBytes([...items].reverse(), maxBytes);
+  capped.items.reverse();
+  return capped;
+}
+
 function historyResolutionText(resolution: HistoryResolution): string {
   if (resolution.state === "summarised") {
     return `The requested history was summarised. Fetch report ${resolution.compaction.operationId} and navigate from ${resolution.compaction.compactionEntryId}.`;
@@ -296,7 +402,7 @@ export function createSessionsHistoryTool(opts?: {
     label: "Session History",
     name: "sessions_history",
     description:
-      "Fetch a session tail, a window around one entry, or a numbered turn range. Tool calls/results, assistant reasoning, and per-turn agent metadata (model, token usage, stop reason) are omitted by default; set includeTools / includeReasoning / includeTurnInfo to return them.",
+      "Read bounded raw transcript data. Start with aroundEntry, then follow the returned older/newer cursor; use range for an inclusive sequence interval. maxBytes controls the transcript-message budget. Every real message retains its __openclaw entry marker. Tool calls/results, assistant reasoning, and per-turn agent metadata are omitted by default; opt in with includeTools / includeReasoning / includeTurnInfo.",
     parameters: SessionsHistoryToolSchema,
     execute: async (_toolCallId, args) => {
       const params = args as Record<string, unknown>;
@@ -361,25 +467,44 @@ export function createSessionsHistoryTool(opts?: {
 
       const hasAroundEntry = params.aroundEntry !== undefined;
       const hasTurnRange = params.turnRange !== undefined;
-      if (hasAroundEntry && hasTurnRange) {
+      const hasRange = params.range !== undefined;
+      const hasCursor = params.cursor !== undefined;
+      if ([hasAroundEntry, hasTurnRange, hasRange, hasCursor].filter(Boolean).length > 1) {
         return jsonResult({
           status: "error",
-          error: "aroundEntry and turnRange are mutually exclusive",
+          error: "aroundEntry, turnRange, range, and cursor are mutually exclusive",
         });
       }
       const aroundEntry = hasAroundEntry ? readAroundEntryParam(params.aroundEntry) : undefined;
       const turnRange = hasTurnRange ? readTurnRangeParam(params.turnRange) : undefined;
+      const range = hasRange ? readHistoryRangeParam(params.range) : undefined;
+      const cursor = hasCursor ? readHistoryCursorParam(params.cursor) : undefined;
+      const maxBytes = readHistoryMaxBytes(params.maxBytes);
       if (hasAroundEntry && !aroundEntry) {
         return jsonResult({ status: "error", error: "aroundEntry is invalid" });
       }
       if (hasTurnRange && !turnRange) {
         return jsonResult({ status: "error", error: "turnRange is invalid" });
       }
-      const locatorMode = Boolean(aroundEntry || turnRange);
-      const limit =
+      if (hasRange && !range) {
+        return jsonResult({ status: "error", error: "range is invalid" });
+      }
+      if (hasCursor && !cursor) {
+        return jsonResult({ status: "error", error: "cursor is invalid" });
+      }
+      if (maxBytes === null) {
+        return jsonResult({ status: "error", error: "maxBytes must be between 1024 and 81920" });
+      }
+      const pageMode = Boolean(aroundEntry || turnRange || range || cursor || params.maxBytes);
+      const requestedLimit =
         typeof params.limit === "number" && Number.isFinite(params.limit)
-          ? Math.min(locatorMode ? 500 : 1000, Math.max(1, Math.floor(params.limit)))
+          ? Math.min(pageMode ? 500 : 1000, Math.max(1, Math.floor(params.limit)))
           : undefined;
+      const limit = range
+        ? Math.min(requestedLimit ?? 500, range.to - range.from + 1)
+        : cursor
+          ? (requestedLimit ?? 500)
+          : requestedLimit;
       const includeTools = Boolean(params.includeTools);
       const sanitizeOptions: HistorySanitizeOptions = {
         includeReasoning: Boolean(params.includeReasoning),
@@ -389,12 +514,20 @@ export function createSessionsHistoryTool(opts?: {
         messages: Array<unknown>;
         found?: boolean;
         resolution?: HistoryResolution;
+        oldestSeq?: number | null;
+        latestSeq?: number;
+        throughSeq?: number;
+        lineage?: string | null;
+        resetRequired?: boolean;
+        resetReason?: string;
+        resolvedEntryId?: string;
       }>({
-        method: locatorMode ? "chat.history.page" : "chat.history",
-        params: locatorMode
+        method: pageMode ? "chat.history.page" : "chat.history",
+        params: pageMode
           ? {
               sessionKey: resolvedKey,
               ...(limit === undefined ? {} : { limit }),
+              maxBytes,
               ...(aroundEntry
                 ? {
                     aroundEntryId: aroundEntry.entryId,
@@ -402,6 +535,18 @@ export function createSessionsHistoryTool(opts?: {
                   }
                 : {}),
               ...(turnRange ? { turnRange } : {}),
+              ...(range
+                ? {
+                    after: range.from - 1,
+                    ...(range.lineage ? { afterLineage: range.lineage } : {}),
+                  }
+                : {}),
+              ...(cursor?.direction === "before"
+                ? { before: cursor.seq, beforeLineage: cursor.lineage }
+                : {}),
+              ...(cursor?.direction === "after"
+                ? { after: cursor.seq, afterLineage: cursor.lineage }
+                : {}),
             }
           : { sessionKey: resolvedKey, limit },
       });
@@ -416,6 +561,15 @@ export function createSessionsHistoryTool(opts?: {
           contentTruncated: false,
           contentRedacted: false,
           bytes: 2,
+        });
+      }
+      if (result?.resetRequired) {
+        return jsonResult({
+          status: "stale_cursor",
+          error: "The transcript changed while paging. Restart from a durable entry marker.",
+          resetReason: result.resetReason,
+          lineage: result.lineage ?? null,
+          messages: [],
         });
       }
       // Only exact false counts: the flag distinguishes a missing session from
@@ -436,21 +590,91 @@ export function createSessionsHistoryTool(opts?: {
         .filter((entry) => !entry.drop);
       const contentTruncated = sanitizedMessages.some((entry) => entry.truncated);
       const contentRedacted = sanitizedMessages.some((entry) => entry.redacted);
-      const cappedMessages = capArrayByJsonBytes(
-        sanitizedMessages.map((entry) => entry.message),
-        SESSIONS_HISTORY_MAX_BYTES,
+      const sanitizedItems = sanitizedMessages.map((entry) => entry.message);
+      const retainOldest = Boolean(
+        aroundEntry || turnRange || range || cursor?.direction === "after",
       );
+      let cappedMessages = capHistoryItemsByDirection(sanitizedItems, maxBytes, retainOldest);
+      const resolvedAnchorId = result.resolvedEntryId ?? aroundEntry?.entryId;
+      if (
+        resolvedAnchorId &&
+        !cappedMessages.items.some((message) => readHistoryMarker(message)?.id === resolvedAnchorId)
+      ) {
+        const anchorIndex = sanitizedItems.findIndex(
+          (message) => readHistoryMarker(message)?.id === resolvedAnchorId,
+        );
+        if (anchorIndex >= 0) {
+          cappedMessages = capHistoryItemsByDirection(
+            sanitizedItems.slice(anchorIndex),
+            maxBytes,
+            true,
+          );
+        }
+      }
       // Byte-budget drops only: reasoning-only messages excluded by the
       // includeReasoning default are a selection choice, not truncation.
       const droppedMessages = cappedMessages.items.length < sanitizedMessages.length;
       const hardened = enforceSessionsHistoryHardCap({
         items: cappedMessages.items,
         bytes: cappedMessages.bytes,
-        maxBytes: SESSIONS_HISTORY_MAX_BYTES,
+        maxBytes,
       });
+      const markers = hardened.items
+        .map((message) => readHistoryMarker(message))
+        .filter((marker): marker is HistoryMarker => marker !== undefined);
+      const firstMarker = markers[0];
+      const lastMarker = markers.at(-1);
+      const byteDropped = droppedMessages || hardened.hardCapped;
+      const firstSeq =
+        byteDropped && firstMarker
+          ? firstMarker.seq
+          : typeof result.oldestSeq === "number"
+            ? result.oldestSeq
+            : (firstMarker?.seq ?? null);
+      const lastSeq =
+        byteDropped && lastMarker
+          ? lastMarker.seq
+          : typeof result.throughSeq === "number"
+            ? result.throughSeq
+            : (lastMarker?.seq ?? null);
+      const latestSeq = typeof result.latestSeq === "number" ? result.latestSeq : lastSeq;
+      const lineage = typeof result.lineage === "string" ? result.lineage : null;
+      const hasMoreBefore = firstSeq !== null && firstSeq > 1;
+      const hasMoreAfter =
+        lastSeq !== null &&
+        latestSeq !== null &&
+        Number.isSafeInteger(latestSeq) &&
+        lastSeq < latestSeq;
+      const page = pageMode
+        ? {
+            lineage,
+            firstSeq,
+            lastSeq,
+            latestSeq,
+            hasMoreBefore,
+            hasMoreAfter,
+            ...(firstMarker ? { firstMarker } : {}),
+            ...(lastMarker ? { lastMarker } : {}),
+            ...(lineage && hasMoreBefore && firstSeq !== null
+              ? { older: { direction: "before", seq: firstSeq, lineage } }
+              : {}),
+            ...(lineage && hasMoreAfter && lastSeq !== null
+              ? { newer: { direction: "after", seq: lastSeq, lineage } }
+              : {}),
+            ...(range && lineage && lastSeq !== null && latestSeq !== null
+              ? {
+                  rangeContinuation:
+                    lastSeq < Math.min(range.to, latestSeq)
+                      ? { from: lastSeq + 1, to: range.to, lineage }
+                      : null,
+                }
+              : {}),
+          }
+        : undefined;
       return jsonResult({
         sessionKey: displayKey,
         messages: hardened.items,
+        ...(page ? { page } : {}),
         truncated: droppedMessages || contentTruncated || hardened.hardCapped,
         droppedMessages: droppedMessages || hardened.hardCapped,
         contentTruncated,

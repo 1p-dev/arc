@@ -110,6 +110,32 @@ describe("chat.history.page", () => {
     expect(mocks.loadSessionEntry).toHaveBeenCalledTimes(2);
   });
 
+  it("passes a bounded backward cursor and byte budget to the index reader", async () => {
+    const respond = vi.fn();
+
+    await chatHistoryPageHandlers["chat.history.page"](
+      handlerOptions(
+        {
+          sessionKey: "agent:main:main",
+          before: 40,
+          beforeLineage: "lineage-one",
+          limit: 30,
+          maxBytes: 16 * 1024,
+        },
+        respond,
+      ),
+    );
+
+    expect(mocks.readHistoryPage).toHaveBeenCalledWith("session-one", transcriptPath, {
+      sessionKey: "agent:main:main",
+      before: 40,
+      beforeLineage: "lineage-one",
+      limit: 30,
+      maxBytes: 16 * 1024,
+    });
+    expect(respond).toHaveBeenCalledWith(true, expect.objectContaining({ lineage: "lineage-one" }));
+  });
+
   it("passes first-class session version metadata into the index and response", async () => {
     const respond = vi.fn();
     mocks.loadSessionEntry.mockReturnValue({

@@ -34,6 +34,7 @@ export const ChatHistoryParamsSchema = Type.Object(
 const ChatHistoryPageBaseProperties = {
   sessionKey: NonEmptyString,
   limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 500 })),
+  maxBytes: Type.Optional(Type.Integer({ minimum: 1024, maximum: 6 * 1024 * 1024 })),
 };
 
 export const ChatHistoryPageParamsSchema = Type.Union([
@@ -42,6 +43,7 @@ export const ChatHistoryPageParamsSchema = Type.Union([
     {
       ...ChatHistoryPageBaseProperties,
       before: Type.Integer({ minimum: 1 }),
+      beforeLineage: Type.Optional(NonEmptyString),
     },
     { additionalProperties: false },
   ),

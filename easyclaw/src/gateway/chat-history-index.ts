@@ -2255,6 +2255,7 @@ function readSeqRange(
   startSeq: number,
   endSeq: number,
   direction: "forward" | "backward",
+  requestedMaxBytes?: number,
 ): ReadSeqRangeResult {
   const { sessionId, transcriptPath } = header;
   const rows = getEasyDb()
@@ -2278,7 +2279,11 @@ function readSeqRange(
     }
 
     const db = getEasyDb();
-    const maxPageBytes = getMaxChatHistoryMessagesBytes();
+    const configuredMaxBytes = getMaxChatHistoryMessagesBytes();
+    const maxPageBytes =
+      requestedMaxBytes === undefined
+        ? configuredMaxBytes
+        : Math.min(configuredMaxBytes, Math.max(2, Math.floor(requestedMaxBytes)));
     const maxMessageBytes = Math.min(CHAT_HISTORY_MAX_SINGLE_MESSAGE_BYTES, maxPageBytes);
     const readRowText = (row: OffsetRow): string | null => {
       if (!isValidOffsetRow(row, snapshot.size)) rejectCorruptOffsets(sessionId);
@@ -3356,8 +3361,10 @@ function centredSeqWindow(
 export type HistoryPageOptions = {
   limit: number;
   before?: number;
+  beforeLineage?: string;
   after?: number;
   afterLineage?: string;
+  maxBytes?: number;
   aroundEntryId?: string;
   aroundTs?: number;
   turnRange?: { from: number; to: number };
@@ -3406,11 +3413,11 @@ function readHistoryPageOnce(
     });
     if ("resolution" in locator) return missPage(locator.resolution);
     const window = centredSeqWindow(total, locator.row.seq, limit);
-    let result = readSeqRange(header, window.startSeq, window.endSeq, "forward");
+    let result = readSeqRange(header, window.startSeq, window.endSeq, "forward", opts.maxBytes);
     // A byte-heavy prefix must not push the requested anchor out of its own
     // bounded result. Retry from the anchor, still under the same page budget.
     if (result.budgetLimited && (result.lastSeq ?? 0) < locator.row.seq) {
-      result = readSeqRange(header, locator.row.seq, window.endSeq, "forward");
+      result = readSeqRange(header, locator.row.seq, window.endSeq, "forward", opts.maxBytes);
     }
     return {
       messages: result.messages,
@@ -3436,7 +3443,7 @@ function readHistoryPageOnce(
       );
     }
     const endSeq = Math.min(resolved.endSeq, resolved.startSeq + limit - 1);
-    const result = readSeqRange(header, resolved.startSeq, endSeq, "forward");
+    const result = readSeqRange(header, resolved.startSeq, endSeq, "forward", opts.maxBytes);
     return {
       messages: result.messages,
       hasMore: result.budgetLimited || resolved.startSeq > 1,
@@ -3446,9 +3453,9 @@ function readHistoryPageOnce(
     };
   }
 
-  if (opts.after != null) {
-    const after = Math.max(0, Math.floor(opts.after));
-    if (opts.afterLineage != null && opts.afterLineage !== header.lineage) {
+  const cursorLineage = opts.after != null ? opts.afterLineage : opts.beforeLineage;
+  if ((opts.after != null || opts.before != null) && cursorLineage != null) {
+    if (cursorLineage !== header.lineage) {
       return {
         messages: [],
         hasMore: false,
@@ -3458,6 +3465,10 @@ function readHistoryPageOnce(
         resetReason: "history_rewritten",
       };
     }
+  }
+
+  if (opts.after != null) {
+    const after = Math.max(0, Math.floor(opts.after));
     if (after > total) {
       return {
         messages: [],
@@ -3489,6 +3500,7 @@ function readHistoryPageOnce(
       startSeq,
       endSeq,
       "forward",
+      opts.maxBytes,
     );
     return {
       messages,
@@ -3505,7 +3517,13 @@ function readHistoryPageOnce(
     return { messages: [], hasMore: false, oldestSeq: null, ...meta };
   }
   let startSeq = Math.max(1, endSeq - limit + 1);
-  let { messages, firstSeq, budgetLimited } = readSeqRange(header, startSeq, endSeq, "backward");
+  let { messages, firstSeq, budgetLimited } = readSeqRange(
+    header,
+    startSeq,
+    endSeq,
+    "backward",
+    opts.maxBytes,
+  );
   // A window can render nothing while real older messages still exist below it:
   // switch markers occupy seqs but are suppressed unless they mark a change
   // (baseline/duplicate markers, and the whole session-open marker prefix,
@@ -3518,7 +3536,13 @@ function readHistoryPageOnce(
   while (messages.length === 0 && !budgetLimited && startSeq > 1) {
     endSeq = startSeq - 1;
     startSeq = Math.max(1, endSeq - limit + 1);
-    ({ messages, firstSeq, budgetLimited } = readSeqRange(header, startSeq, endSeq, "backward"));
+    ({ messages, firstSeq, budgetLimited } = readSeqRange(
+      header,
+      startSeq,
+      endSeq,
+      "backward",
+      opts.maxBytes,
+    ));
   }
   if (messages.length === 0) {
     // Reached seq 1 with nothing renderable: the true start of history.
@@ -3529,6 +3553,7 @@ function readHistoryPageOnce(
     hasMore: budgetLimited || startSeq > 1,
     oldestSeq: firstSeq,
     ...meta,
+    throughSeq: endSeq,
   };
 }
 
