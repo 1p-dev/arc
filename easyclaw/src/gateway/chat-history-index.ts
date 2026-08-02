@@ -92,6 +92,8 @@ const MAX_TRUNCATION_RANGES_PER_PATH = 16;
 const MAX_LOCATOR_ALIAS_DEPTH = 16;
 const MAX_LOCATOR_FALLBACK_ROWS = 64;
 const MAX_INDEX_HEADER_PAGE_LIMIT = 1000;
+const MAX_INDEX_HEADER_ID_LOOKUP = 4096;
+const INDEX_HEADER_ID_QUERY_CHUNK = 256;
 const ORPHAN_SWEEP_BATCH_SIZE = 16;
 const ORPHAN_SWEEP_INTERVAL_MS = 5 * 60 * 1000;
 
@@ -251,6 +253,25 @@ export type StoredIndexHeader = {
 export type StoredIndexHeaderPage = {
   headers: StoredIndexHeader[];
   nextCursor?: string;
+};
+
+export type ResolvedStoredIndexHeader = {
+  sessionId: string;
+  rev: string;
+  lineage: string;
+};
+
+type StoredIndexHeaderRow = {
+  sessionId: string;
+  lineage: string | null;
+  fileSize: number;
+  mtimeMs: number;
+  mtimeNs: string | null;
+  ctimeNs: string | null;
+  birthtimeNs: string | null;
+  fileDev: string | null;
+  fileIno: string | null;
+  prefixDigest: string | null;
 };
 
 type CoveredCompaction = { operationId: string; compactionEntryId: string };
@@ -1230,18 +1251,7 @@ export function listIndexHeaders(cursor: string | undefined, limit: number): Sto
         ORDER BY sessionId ASC
         LIMIT ?`,
     )
-    .all(...sqlParams(cursor ?? "", boundedLimit + 1)) as Array<{
-    sessionId: string;
-    lineage: string | null;
-    fileSize: number;
-    mtimeMs: number;
-    mtimeNs: string | null;
-    ctimeNs: string | null;
-    birthtimeNs: string | null;
-    fileDev: string | null;
-    fileIno: string | null;
-    prefixDigest: string | null;
-  }>;
+    .all(...sqlParams(cursor ?? "", boundedLimit + 1)) as StoredIndexHeaderRow[];
   const hasMore = rows.length > boundedLimit;
   const pageRows = hasMore ? rows.slice(0, boundedLimit) : rows;
   return {
@@ -1254,6 +1264,50 @@ export function listIndexHeaders(cursor: string | undefined, limit: number): Sto
       ? { nextCursor: pageRows[pageRows.length - 1]!.sessionId }
       : {}),
   };
+}
+
+/** Resolve stored headers for one catalog page without touching transcripts. */
+export function getIndexHeadersBySessionIds(
+  sessionIds: readonly string[],
+): ResolvedStoredIndexHeader[] {
+  const deduplicated: string[] = [];
+  const seen = new Set<string>();
+  for (const value of sessionIds) {
+    const sessionId = value.trim();
+    if (!sessionId || seen.has(sessionId)) continue;
+    seen.add(sessionId);
+    deduplicated.push(sessionId);
+    if (deduplicated.length >= MAX_INDEX_HEADER_ID_LOOKUP) break;
+  }
+  if (deduplicated.length === 0) return [];
+
+  const found = new Map<string, ResolvedStoredIndexHeader>();
+  const db = getEasyDb();
+  for (let offset = 0; offset < deduplicated.length; offset += INDEX_HEADER_ID_QUERY_CHUNK) {
+    const chunk = deduplicated.slice(offset, offset + INDEX_HEADER_ID_QUERY_CHUNK);
+    const placeholders = chunk.map(() => "?").join(", ");
+    const rows = db
+      .prepare(
+        `SELECT sessionId, lineage, fileSize, mtimeMs, mtimeNs, ctimeNs,
+                birthtimeNs, fileDev, fileIno, prefixDigest
+           FROM chat_history_index
+          WHERE sessionId IN (${placeholders})`,
+      )
+      .all(...sqlParams(...chunk)) as StoredIndexHeaderRow[];
+    for (const row of rows) {
+      if (!row.lineage) continue;
+      found.set(row.sessionId, {
+        sessionId: row.sessionId,
+        rev: historyRev(row),
+        lineage: row.lineage,
+      });
+    }
+  }
+
+  return deduplicated.flatMap((sessionId) => {
+    const header = found.get(sessionId);
+    return header ? [header] : [];
+  });
 }
 
 function writeHeader(h: IndexHeader): void {

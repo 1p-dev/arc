@@ -8,6 +8,7 @@ import { publishSessionTranscriptAppend } from "../sessions/transcript-mutations
 import {
   dropIndex,
   findRecordedTranscriptTruncation,
+  getIndexHeadersBySessionIds,
   getMessageOffsetIndexCacheStatsForTests,
   listIndexHeaders,
   readHistoryPage,
@@ -1001,6 +1002,53 @@ describe("gateway chat history locator windows", () => {
       expect.objectContaining({ sessionId: "b-session", lineage: expect.any(String) }),
     ]);
     expect(second.nextCursor).toBeUndefined();
+  });
+
+  it("resolves exact stored headers without rebuilding or reading transcripts", () => {
+    writeTranscript([msg("e1", null, "user", "one")]);
+    readHistoryPage("a-session", transcriptPath, { limit: 1 });
+    const otherPath = nodePath.join(tmpDir, "other-exact.jsonl");
+    nodeFs.writeFileSync(otherPath, `${JSON.stringify(msg("e2", null, "user", "two"))}\n`);
+    readHistoryPage("b-session", otherPath, { limit: 1 });
+    const rowsBefore = getEasyDb()
+      .prepare(
+        `SELECT sessionId, lineage, updatedAt FROM chat_history_index
+          WHERE sessionId IN ('a-session', 'b-session')
+          ORDER BY sessionId`,
+      )
+      .all();
+    nodeFs.rmSync(transcriptPath);
+    nodeFs.rmSync(otherPath);
+
+    const headers = getIndexHeadersBySessionIds([
+      "b-session",
+      "missing-session",
+      "a-session",
+      "b-session",
+      " ",
+    ]);
+
+    expect(headers).toEqual([
+      {
+        sessionId: "b-session",
+        rev: expect.any(String),
+        lineage: expect.any(String),
+      },
+      {
+        sessionId: "a-session",
+        rev: expect.any(String),
+        lineage: expect.any(String),
+      },
+    ]);
+    expect(
+      getEasyDb()
+        .prepare(
+          `SELECT sessionId, lineage, updatedAt FROM chat_history_index
+            WHERE sessionId IN ('a-session', 'b-session')
+            ORDER BY sessionId`,
+        )
+        .all(),
+    ).toEqual(rowsBefore);
   });
 });
 
