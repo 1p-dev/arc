@@ -1719,7 +1719,7 @@ export function useJobsApi() {
     },
 
     setSessionIndexTitle: async (sessionKey: string, title: string | null): Promise<boolean> => {
-      const res = await gw.request("session_index.setTitle", { sessionKey, title });
+      const res = await gw.request("sessions.title.set", { sessionKey, title });
       return res.ok === true;
     },
 

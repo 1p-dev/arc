@@ -15,12 +15,15 @@ import {
   loadSessionStore,
   mutateSessionStoreEntry,
   readSessionUpdatedAt,
+  refreshSessionTitleCache,
+  reconcileSessionStoreTitle,
   recordSessionMetaFromInbound,
+  setSessionStoreTitle,
   updateLastRoute,
   updateSessionStoreEntry,
   upsertSessionStoreEntry,
 } from "./store.js";
-import type { GroupKeyResolution, SessionEntry } from "./types.js";
+import type { GroupKeyResolution, SessionEntry, SessionTitleSource } from "./types.js";
 
 /**
  * The session-store provider: the single façade every caller goes through to
@@ -75,6 +78,29 @@ export const SessionStore = {
   /** Read just `updatedAt` for one key (indexed column, no full deserialise). */
   getUpdatedAt(storePath: string, sessionKey: string): number | undefined {
     return readSessionUpdatedAt({ storePath, sessionKey });
+  },
+
+  /** Set the saved title under positive-provenance guards (internal default: system). */
+  setTitle(
+    storePath: string,
+    sessionKey: string,
+    title: string | null,
+    source: SessionTitleSource = "system",
+  ): ReturnType<typeof setSessionStoreTitle> {
+    return setSessionStoreTitle({ storePath, sessionKey, title, source });
+  },
+
+  /** Import a pristine cache-only title once the authoritative row exists. */
+  reconcileTitle(
+    storePath: string,
+    sessionKey: string,
+  ): ReturnType<typeof reconcileSessionStoreTitle> {
+    return reconcileSessionStoreTitle(storePath, sessionKey);
+  },
+
+  /** Restore the authority projection after a disposable cache-row restore. */
+  refreshTitleCache(storePath: string, sessionKey: string): Promise<boolean> {
+    return refreshSessionTitleCache(storePath, sessionKey);
   },
 
   /** Read-modify-write one entry; returns the merged entry, or null if absent. */

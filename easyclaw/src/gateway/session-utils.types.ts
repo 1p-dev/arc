@@ -20,6 +20,9 @@ export type GatewaySessionRow = {
   spawnedBy?: string;
   kind: "direct" | "group" | "global" | "unknown";
   label?: string;
+  title?: SessionEntry["title"];
+  titleSource?: SessionEntry["titleSource"];
+  titleUpdatedAt?: SessionEntry["titleUpdatedAt"];
   displayName?: string;
   derivedTitle?: string;
   lastMessagePreview?: string;

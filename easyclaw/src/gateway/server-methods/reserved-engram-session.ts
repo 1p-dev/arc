@@ -22,6 +22,7 @@ const RESERVED_ENGRAM_MUTATION_SESSION_KEY_PARAMS: Readonly<Record<string, strin
   "session_index.setTitle": "sessionKey",
   "session_index.unpin": "sessionKey",
   "session_index.unarchive": "sessionKey",
+  "sessions.title.set": "sessionKey",
   "trash.cleanupAbsent": "key",
   "trash.move": "key",
   "trash.purge": "key",

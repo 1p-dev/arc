@@ -9,8 +9,12 @@ import {
   sessionIndexOnMessage,
   sessionIndexOnStart,
   sessionIndexSetModelProvider,
-  sessionIndexSetTitle,
 } from "../session-index.js";
+import {
+  reconcileAuthoritativeSessionTitle,
+  setAuthoritativeSessionTitle,
+} from "../session-title-authority.js";
+import { recordSessionCompactionPolicy } from "../session-context-usage.js";
 import { invalidateContextUsageCache } from "../tools/context-usage.js";
 import { loadSessionMeta, loadSessionMetaPoint } from "../tools/debug-utils.js";
 import { hasDynamicSurface } from "../surface-presence.js";
@@ -88,20 +92,29 @@ async function selfHealUsageTracking(params: {
  * so the hook chain never breaks on a session-index failure.
  */
 export function installSessionIndexHooks(api: OpenClawPluginApi): void {
-  api.on("session_start", (_event: any, ctx: any) => {
+  api.on("session_start", async (_event: any, ctx: any) => {
     const sessionKey = typeof ctx.sessionKey === "string" ? ctx.sessionKey : "";
     const sessionId = typeof _event.sessionId === "string" ? _event.sessionId : "";
     if (!sessionKey) return;
     try {
       if (loadSessionMetaPoint(sessionKey, ctx.agentId)?.sessionId !== sessionId) return;
       unsupportedUsageSessions.delete(sessionKey);
-      sessionIndexOnStart({
+      const titleCandidate = sessionIndexOnStart({
         sessionKey,
         sessionId,
         agentId: ctx.agentId,
         easySessionVersion:
           typeof _event.easySessionVersion === "number" ? _event.easySessionVersion : undefined,
       });
+      const reconciled = await reconcileAuthoritativeSessionTitle(sessionKey, ctx.agentId);
+      if (titleCandidate && !reconciled.current?.title) {
+        await setAuthoritativeSessionTitle({
+          sessionKey,
+          agentId: ctx.agentId,
+          title: titleCandidate,
+          source: "derived",
+        });
+      }
       invalidateContextUsageCache(sessionKey);
       emitSessionIndexUpdated(sessionKey, { action: "session_start", agentId: ctx.agentId });
     } catch (err) {
@@ -124,25 +137,25 @@ export function installSessionIndexHooks(api: OpenClawPluginApi): void {
     }
   });
 
-  api.on("subagent_spawned", (_event: any) => {
+  api.on("subagent_spawned", async (_event: any) => {
     const sessionKey = typeof _event.childSessionKey === "string"
       ? _event.childSessionKey
       : "";
     const label = typeof _event.label === "string" ? _event.label.trim() : "";
     if (!sessionKey || !label) return;
     try {
-      if (sessionIndexSetTitle(sessionKey, label, "system")) {
-        emitSessionIndexUpdated(sessionKey, {
-          action: "subagent_label",
-          agentId: typeof _event.agentId === "string" ? _event.agentId : undefined,
-        });
-      }
+      await setAuthoritativeSessionTitle({
+        sessionKey,
+        agentId: typeof _event.agentId === "string" ? _event.agentId : undefined,
+        title: label,
+        source: "system",
+      });
     } catch (err) {
       api.logger.warn(`session-index: subagent label failed: ${err}`);
     }
   });
 
-  api.on("before_message_write", (_event: any, ctx: any) => {
+  api.on("before_message_write", async (_event: any, ctx: any) => {
     const sessionKey = typeof ctx.sessionKey === "string" ? ctx.sessionKey : "";
     if (!sessionKey) return;
     const msg = _event.message;
@@ -170,7 +183,7 @@ export function installSessionIndexHooks(api: OpenClawPluginApi): void {
       const unread = role === "assistant"
         ? !hasDynamicSurface(sessionKey, "webchat")
         : undefined;
-      sessionIndexOnMessage({
+      const titleCandidate = sessionIndexOnMessage({
         sessionKey,
         text,
         role,
@@ -179,6 +192,14 @@ export function installSessionIndexHooks(api: OpenClawPluginApi): void {
         unread,
       });
       emitSessionIndexUpdated(sessionKey, { action: "message", agentId: ctx.agentId });
+      if (titleCandidate) {
+        await setAuthoritativeSessionTitle({
+          sessionKey,
+          agentId: ctx.agentId,
+          title: titleCandidate,
+          source: "derived",
+        });
+      }
     } catch (err) {
       api.logger.warn(`session-index: before_message_write failed: ${err}`);
     }
@@ -291,6 +312,21 @@ export function installSessionIndexHooks(api: OpenClawPluginApi): void {
         lastTurnInput,
         lastTurnCacheRead,
         lastTurnCacheWrite,
+      });
+      recordSessionCompactionPolicy({
+        sessionKey,
+        sessionId,
+        provider: typeof _event.provider === "string" ? _event.provider : undefined,
+        model: typeof _event.model === "string" ? _event.model : undefined,
+        warningBoundaryTokens:
+          typeof _event.warningBoundaryTokens === "number"
+            ? _event.warningBoundaryTokens
+            : undefined,
+        compactionTriggerTokens:
+          typeof _event.compactionTriggerTokens === "number"
+            ? _event.compactionTriggerTokens
+            : undefined,
+        suppression: _event.suppression === "openai_server" ? "openai_server" : undefined,
       });
       invalidateContextUsageCache(sessionKey);
     } catch (err) {

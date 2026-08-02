@@ -226,14 +226,11 @@ describe("sessions tools", () => {
               key: sessionKey,
               kind: "direct",
               sessionId: "project-chat-session",
+              title: "Saved project title",
               derivedTitle: "Derived from the first user message",
             },
           ],
         };
-      }
-      if (request.method === "session_index.titles") {
-        expect(request.params).toEqual({ sessionKeys: [sessionKey] });
-        return { titles: { [sessionKey]: "Saved project title" } };
       }
       return {};
     });
@@ -256,7 +253,7 @@ describe("sessions tools", () => {
     });
   });
 
-  it("sessions_list keeps derived titles when saved-title lookup is unavailable", async () => {
+  it("sessions_list keeps derived titles when the authority title is absent", async () => {
     const sessionKey = "agent:main:aa:core-only-chat";
     callGatewayMock.mockImplementation(async (opts: unknown) => {
       const request = opts as { method?: string };
@@ -272,9 +269,6 @@ describe("sessions tools", () => {
             },
           ],
         };
-      }
-      if (request.method === "session_index.titles") {
-        throw new Error("unknown method");
       }
       return {};
     });

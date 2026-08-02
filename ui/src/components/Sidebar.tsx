@@ -2238,7 +2238,7 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
   // rename opened from the row menu can no longer be blurred shut before the
   // first keystroke lands (it used to commit the unchanged title immediately).
   const rename = useInlineRename<string>((key, title) => {
-    void gw.request("session_index.setTitle", { sessionKey: key, title }).then(() => refetch());
+    void gw.request("sessions.title.set", { sessionKey: key, title }).then(() => refetch());
   });
 
   const onMenuAction = (action: SessionMenuAction, key: string, isPinned: boolean, title: string) => {

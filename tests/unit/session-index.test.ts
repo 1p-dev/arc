@@ -17,6 +17,9 @@ const sessionStoreMocks = vi.hoisted(() => ({
   get: vi.fn(),
   list: vi.fn(() => []),
   mutate: vi.fn(async () => undefined),
+  setTitle: vi.fn(async () => ({ state: "changed", current: null })),
+  reconcileTitle: vi.fn(async () => ({ state: "unchanged", current: null })),
+  refreshTitleCache: vi.fn(async () => true),
 }));
 
 vi.mock("openclaw/plugin-sdk/config-runtime", () => ({
@@ -28,6 +31,9 @@ vi.mock("openclaw/plugin-sdk/config-runtime", () => ({
     get: sessionStoreMocks.get,
     list: sessionStoreMocks.list,
     mutate: sessionStoreMocks.mutate,
+    setTitle: sessionStoreMocks.setTitle,
+    reconcileTitle: sessionStoreMocks.reconcileTitle,
+    refreshTitleCache: sessionStoreMocks.refreshTitleCache,
   },
 }));
 
@@ -52,6 +58,7 @@ import {
 import { registerSessionIndexRpcs } from "../../plugin/src/rpc/session-index.js";
 import { installSurfaceRpcs } from "../../plugin/src/rpc/surface.js";
 import {
+  sessionIndexBulkUpsert,
   sessionIndexCount,
   sessionIndexList,
   sessionIndexMarkRead,
@@ -62,7 +69,6 @@ import {
   sessionIndexRestore,
   sessionIndexSearch,
   sessionIndexSetArchived,
-  sessionIndexTitlesByKeys,
 } from "../../plugin/src/session-index.js";
 import {
   attachSurface,
@@ -148,6 +154,12 @@ function testTrashProof(
 beforeEach(() => {
   sessionStoreMocks.get.mockReset();
   sessionStoreMocks.list.mockReset().mockReturnValue([]);
+  sessionStoreMocks.setTitle.mockReset().mockResolvedValue({ state: "changed", current: null });
+  sessionStoreMocks.reconcileTitle.mockReset().mockResolvedValue({
+    state: "unchanged",
+    current: null,
+  });
+  sessionStoreMocks.refreshTitleCache.mockReset().mockResolvedValue(true);
   tmpDir = nodeFs.mkdtempSync(nodePath.join(nodeOs.tmpdir(), "session-index-"));
   setDbPathForTests(nodePath.join(tmpDir, "test.db"));
   sessionStoreMocks.get.mockImplementation((_storePath: string, sessionKey: string) => {
@@ -369,22 +381,6 @@ describe("sessionIndexList", () => {
   });
 });
 
-describe("sessionIndexTitlesByKeys", () => {
-  it("returns only non-empty saved titles for the requested exact keys", () => {
-    const titledKey = "agent:main:aa:titled";
-    const untitledKey = "agent:main:aa:untitled";
-    insertRow({ sessionKey: titledKey, title: "Saved project title" });
-    insertRow({ sessionKey: untitledKey });
-    insertRow({ sessionKey: "agent:main:aa:not-requested", title: "Do not return" });
-
-    expect(
-      sessionIndexTitlesByKeys([` ${titledKey} `, titledKey, untitledKey, "missing"]),
-    ).toEqual({
-      [titledKey]: "Saved project title",
-    });
-  });
-});
-
 describe("session title derivation", () => {
   it("does not derive a title from a wrapped worker-task payload", () => {
     const sessionKey = "agent:bay:subagent:job-job-1-run-1";
@@ -412,18 +408,42 @@ describe("session title derivation", () => {
     const sessionKey = "agent:bay:subagent:a2a-thread-1";
     sessionIndexOnStart({ sessionKey, sessionId: "team-session", agentId: "bay" });
 
-    sessionIndexOnMessage({
+    const titleCandidate = sessionIndexOnMessage({
       sessionKey,
       role: "user",
       agentId: "bay",
       text: "[Team Chat Message]: Review the customer evidence",
     });
 
+    expect(titleCandidate).toBe("Review the customer evidence");
+
     expect(sessionIndexList({ agentId: "bay" })).toMatchObject([
       {
         sessionKey,
-        title: "Review the customer evidence",
+        title: null,
       },
+    ]);
+  });
+});
+
+describe("session title cache rebuild", () => {
+  it("refills a wiped cache row exactly from sessions.list authority", () => {
+    const sessionKey = "agent:main:aa:rebuild-title";
+
+    const result = sessionIndexBulkUpsert([
+      {
+        sessionKey,
+        sessionId: "rebuild-session",
+        agentId: "main",
+        title: "1234",
+        titleSource: "user",
+        updatedAt: "2026-08-02T10:00:00.000Z",
+      },
+    ]);
+
+    expect(result).toEqual({ processed: 1, created: 1, updated: 0 });
+    expect(sessionIndexList({ agentId: "main" })).toMatchObject([
+      { sessionKey, title: "1234", titleSource: "user" },
     ]);
   });
 });
@@ -680,27 +700,32 @@ describe("session_index.setProject RPC", () => {
   });
 });
 
-describe("session_index.titles RPC", () => {
-  it("returns saved titles in one exact-key batch", async () => {
-    const sessionKey = "agent:main:aa:rpc-title";
-    insertRow({ sessionKey, title: "Saved RPC title" });
+describe("session_index.setTitle compatibility alias", () => {
+  it("delegates to the sessions.db authority with the RPC user default", async () => {
+    const sessionKey = "agent:main:aa:title-alias";
+    insertRow({ sessionKey, agentId: "main", title: "Before" });
     const methods = new Map<string, (request: any) => Promise<void>>();
     registerSessionIndexRpcs({
       registerGatewayMethod(name: string, handler: (request: any) => Promise<void>) {
         methods.set(name, handler);
       },
     } as any);
-
     let response: { ok: boolean; payload: any } | undefined;
-    await methods.get("session_index.titles")!({
-      params: { sessionKeys: [sessionKey, "missing"] },
-      respond: (ok: boolean, payload: any) => { response = { ok, payload }; },
+
+    await methods.get("session_index.setTitle")!({
+      params: { sessionKey, title: "After" },
+      respond: (ok: boolean, payload: any) => {
+        response = { ok, payload };
+      },
     });
 
-    expect(response).toEqual({
-      ok: true,
-      payload: { titles: { [sessionKey]: "Saved RPC title" } },
-    });
+    expect(sessionStoreMocks.setTitle).toHaveBeenCalledWith(
+      "C:/test-state/agents/main/sessions/sessions.json",
+      sessionKey,
+      "After",
+      "user",
+    );
+    expect(response).toEqual({ ok: true, payload: { ok: true, changed: true } });
   });
 });
 
@@ -1245,6 +1270,25 @@ describe("verified Trash moves", () => {
       respond: (ok: boolean, payload: any) => { response = { ok, payload }; },
     });
     expect(response).toEqual({ ok: true, payload: { ok: true, restored: true } });
+    expect(sessionStoreMocks.refreshTitleCache).toHaveBeenCalledWith(
+      "C:/test-state/agents/main/sessions/sessions.json",
+      sessionKey,
+    );
+
+    expect(moveIndexedChatToTrash(sessionKey)).toBe(true);
+    sessionStoreMocks.refreshTitleCache.mockClear();
+    await methods.get("trash.restore")!({
+      params: { type: "chat", key: sessionKey },
+      respond: (ok: boolean, payload: any) => { response = { ok, payload }; },
+    });
+    expect(response).toEqual({
+      ok: true,
+      payload: { ok: true, restored: true, sessionKeys: [sessionKey] },
+    });
+    expect(sessionStoreMocks.refreshTitleCache).toHaveBeenCalledWith(
+      "C:/test-state/agents/main/sessions/sessions.json",
+      sessionKey,
+    );
 
     expect(moveIndexedChatToTrash(sessionKey)).toBe(true);
     await methods.get("session_index.purge")!({

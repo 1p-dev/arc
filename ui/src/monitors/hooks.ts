@@ -814,6 +814,9 @@ export interface SessionContextUsageResult {
   pct: number | null;
   bucket: "ok" | "filling" | "near-compact" | "very-full" | "unknown";
   source: "last-turn" | "cumulative-capped" | "cumulative" | "none";
+  warningBoundaryTokens?: number;
+  compactionTriggerTokens?: number;
+  suppression?: "openai_server";
 }
 
 export function useSessionContextUsage(
@@ -1544,7 +1547,7 @@ export function useInfiniteSessions(opts: InfiniteSessionsOpts = {}): {
 }
 
 // ---------------------------------------------------------------------------
-// Session rename (via session_index.setTitle)
+// Session rename (via the sessions.db title authority)
 // ---------------------------------------------------------------------------
 
 export async function renameSession(
@@ -1552,7 +1555,7 @@ export async function renameSession(
   sessionKey: string,
   label: string,
 ): Promise<boolean> {
-  const res = await gw.request("session_index.setTitle", { sessionKey, title: label || null });
+  const res = await gw.request("sessions.title.set", { sessionKey, title: label || null });
   return !!res.ok;
 }
 

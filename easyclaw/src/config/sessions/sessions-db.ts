@@ -5,7 +5,7 @@ import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { requireNodeSqlite } from "../../memory/sqlite.js";
 import { resolveStateDir } from "../paths.js";
 import { migrateSessionEntryInPlace } from "./store-migrations.js";
-import type { SessionEntry } from "./types.js";
+import type { SessionEntry, SessionTitleSource } from "./types.js";
 
 /**
  * The gateway session-metadata store, row-addressable in SQLite.
@@ -21,9 +21,9 @@ import type { SessionEntry } from "./types.js";
  * is unavailable the gateway must keep booting (callers fall back to the legacy
  * file path). See planning/session-store-db-migration.md.
  *
- * Schema is hybrid: the one indexed column that queries sort on (`updated_at`,
- * for paginated listing + maintenance) plus the full `SessionEntry` as a
- * `data_json` blob. A write serialises ONE small entry, never the whole store.
+ * Schema is hybrid: the indexed recency column (`updated_at`), dedicated title
+ * authority columns, and the remaining `SessionEntry` in a `data_json` blob. A
+ * write serialises ONE small entry, never the whole store.
  *
  * Rows are namespaced by `agent_id` so one DB holds every agent's sessions; the
  * namespace is derived from the per-agent `storePath` the existing API passes.
@@ -31,10 +31,22 @@ import type { SessionEntry } from "./types.js";
 
 const log = createSubsystemLogger("sessions/db");
 
-const SCHEMA_VERSION = 3;
+const SCHEMA_VERSION = 4;
 
 export type SessionDbRow = { sessionKey: string; entry: SessionEntry };
 export type SessionDbNamespacedRow = SessionDbRow & { namespace: string };
+
+export type SessionTitleSnapshot = {
+  title: string | null;
+  titleSource: SessionTitleSource | null;
+  titleUpdatedAt: string | null;
+};
+
+export type SessionTitleWriteResult = {
+  state: "changed" | "unchanged" | "missing";
+  previous: SessionTitleSnapshot | null;
+  current: SessionTitleSnapshot | null;
+};
 
 type StoreState = {
   db: DatabaseSync;
@@ -120,6 +132,11 @@ function migrate(db: DatabaseSync): void {
       agent_id     TEXT NOT NULL,
       session_key  TEXT NOT NULL,
       updated_at   INTEGER NOT NULL DEFAULT 0,
+      title        TEXT,
+      titleSource  TEXT CHECK (
+        titleSource IS NULL OR titleSource IN ('user', 'auto', 'derived', 'system')
+      ),
+      titleUpdatedAt TEXT,
       data_json    TEXT NOT NULL,
       PRIMARY KEY (agent_id, session_key)
     );
@@ -158,6 +175,19 @@ function migrate(db: DatabaseSync): void {
       CREATE INDEX IF NOT EXISTS idx_sessions_parent_session_key
         ON sessions(NULLIF(TRIM(json_extract(data_json, '$.parentSessionKey')), ''), agent_id);
     `);
+  }
+  if (current < 4) {
+    const columns = db.prepare(`PRAGMA table_info(sessions)`).all() as Array<{ name: string }>;
+    const names = new Set(columns.map((column) => column.name));
+    if (!names.has("title")) {
+      db.exec(`ALTER TABLE sessions ADD COLUMN title TEXT;`);
+    }
+    if (!names.has("titleSource")) {
+      db.exec(`ALTER TABLE sessions ADD COLUMN titleSource TEXT;`);
+    }
+    if (!names.has("titleUpdatedAt")) {
+      db.exec(`ALTER TABLE sessions ADD COLUMN titleUpdatedAt TEXT;`);
+    }
   }
   if (current < SCHEMA_VERSION) {
     db.prepare(
@@ -271,7 +301,13 @@ export function sessionStoreNamespace(storePath: string): string {
 }
 
 function serializeEntry(entry: SessionEntry): string {
-  return JSON.stringify(entry);
+  const {
+    title: _title,
+    titleSource: _titleSource,
+    titleUpdatedAt: _titleUpdatedAt,
+    ...persisted
+  } = entry;
+  return JSON.stringify(persisted);
 }
 
 function deserializeEntry(raw: string): SessionEntry | undefined {
@@ -290,6 +326,28 @@ function deserializeEntry(raw: string): SessionEntry | undefined {
     // corrupt row -- skip it; the session is recreated on demand
   }
   return undefined;
+}
+
+type RawSessionDataRow = {
+  data_json: string;
+  title: string | null;
+  titleSource: string | null;
+  titleUpdatedAt: string | null;
+};
+
+function deserializeSessionRow(row: RawSessionDataRow): SessionEntry | undefined {
+  const entry = deserializeEntry(row.data_json);
+  if (!entry) {
+    return undefined;
+  }
+  entry.title = row.title;
+  entry.titleSource = isSessionTitleSource(row.titleSource) ? row.titleSource : null;
+  entry.titleUpdatedAt = row.titleUpdatedAt;
+  return entry;
+}
+
+function isSessionTitleSource(value: unknown): value is SessionTitleSource {
+  return value === "user" || value === "auto" || value === "derived" || value === "system";
 }
 
 export type SessionDbInspectionIssue = {
@@ -597,10 +655,12 @@ export function dbReadAllEntries(storePath: string): Record<string, SessionEntry
   // converted to point queries. Off unless the env var is set; never throws.
   const dbg = process.env.EASY_SESSION_READALL_DEBUG ? process.hrtime.bigint() : null;
   let count = 0;
-  for (const row of stmt(s, `SELECT session_key, data_json FROM sessions WHERE agent_id = ?`).all(
-    ns,
-  ) as Array<{ session_key: string; data_json: string }>) {
-    const entry = deserializeEntry(row.data_json);
+  for (const row of stmt(
+    s,
+    `SELECT session_key, data_json, title, titleSource, titleUpdatedAt
+       FROM sessions WHERE agent_id = ?`,
+  ).all(ns) as Array<RawSessionDataRow & { session_key: string }>) {
+    const entry = deserializeSessionRow(row);
     if (entry) {
       out[row.session_key] = entry;
       count++;
@@ -625,11 +685,12 @@ export function dbReadEntry(storePath: string, sessionKey: string): SessionEntry
     return undefined;
   }
   const ns = sessionStoreNamespace(storePath);
-  const row = stmt(s, `SELECT data_json FROM sessions WHERE agent_id = ? AND session_key = ?`).get(
-    ns,
-    sessionKey,
-  ) as { data_json: string } | undefined;
-  return row ? deserializeEntry(row.data_json) : undefined;
+  const row = stmt(
+    s,
+    `SELECT data_json, title, titleSource, titleUpdatedAt
+       FROM sessions WHERE agent_id = ? AND session_key = ?`,
+  ).get(ns, sessionKey) as RawSessionDataRow | undefined;
+  return row ? deserializeSessionRow(row) : undefined;
 }
 
 /**
@@ -651,12 +712,13 @@ export function dbReadEntryCaseInsensitive(
   const ns = sessionStoreNamespace(storePath);
   const row = stmt(
     s,
-    `SELECT session_key, data_json FROM sessions WHERE agent_id = ? AND session_key = ? COLLATE NOCASE LIMIT 1`,
-  ).get(ns, sessionKey) as { session_key: string; data_json: string } | undefined;
+    `SELECT session_key, data_json, title, titleSource, titleUpdatedAt
+       FROM sessions WHERE agent_id = ? AND session_key = ? COLLATE NOCASE LIMIT 1`,
+  ).get(ns, sessionKey) as (RawSessionDataRow & { session_key: string }) | undefined;
   if (!row) {
     return undefined;
   }
-  const entry = deserializeEntry(row.data_json);
+  const entry = deserializeSessionRow(row);
   return entry ? { key: row.session_key, entry } : undefined;
 }
 
@@ -727,9 +789,10 @@ export function dbReadEntriesByKeys(
   const placeholders = keys.map(() => "?").join(", ");
   for (const row of stmt(
     s,
-    `SELECT session_key, data_json FROM sessions WHERE agent_id = ? AND session_key IN (${placeholders})`,
-  ).all(ns, ...keys) as Array<{ session_key: string; data_json: string }>) {
-    const entry = deserializeEntry(row.data_json);
+    `SELECT session_key, data_json, title, titleSource, titleUpdatedAt
+       FROM sessions WHERE agent_id = ? AND session_key IN (${placeholders})`,
+  ).all(ns, ...keys) as Array<RawSessionDataRow & { session_key: string }>) {
+    const entry = deserializeSessionRow(row);
     if (entry) {
       out.set(row.session_key, entry);
     }
@@ -760,20 +823,19 @@ export function dbReadEntriesByParent(
     const chunk = namespaces.slice(offset, offset + namespaceChunkSize);
     const placeholders = chunk.map(() => "?").join(", ");
     const relationshipQueries = [
-      `SELECT agent_id, session_key, data_json
+      `SELECT agent_id, session_key, data_json, title, titleSource, titleUpdatedAt
        FROM sessions INDEXED BY idx_sessions_spawned_by
        WHERE NULLIF(TRIM(json_extract(data_json, '$.spawnedBy')), '') = ?
          AND agent_id IN (${placeholders})`,
-      `SELECT agent_id, session_key, data_json
+      `SELECT agent_id, session_key, data_json, title, titleSource, titleUpdatedAt
        FROM sessions INDEXED BY idx_sessions_parent_session_key
        WHERE NULLIF(TRIM(json_extract(data_json, '$.parentSessionKey')), '') = ?
          AND agent_id IN (${placeholders})`,
     ];
     for (const query of relationshipQueries) {
-      const rows = stmt(s, query).all(parentKey, ...chunk) as Array<{
+      const rows = stmt(s, query).all(parentKey, ...chunk) as Array<RawSessionDataRow & {
         agent_id: string;
         session_key: string;
-        data_json: string;
       }>;
       for (const row of rows) {
         const identity = `${row.agent_id}\u0000${row.session_key}`;
@@ -781,7 +843,7 @@ export function dbReadEntriesByParent(
           continue;
         }
         seen.add(identity);
-        const entry = deserializeEntry(row.data_json);
+        const entry = deserializeSessionRow(row);
         if (entry) {
           out.push({
             namespace: row.agent_id,
@@ -827,6 +889,209 @@ export function dbIsLabelTaken(storePath: string, label: string, exceptKey?: str
 }
 
 // ── Writes ──────────────────────────────────────────────────────────────────
+
+type RawSessionTitleRow = {
+  title: string | null;
+  titleSource: string | null;
+  titleUpdatedAt: string | null;
+};
+
+function titleSnapshot(row: RawSessionTitleRow): SessionTitleSnapshot {
+  return {
+    title: row.title,
+    titleSource: isSessionTitleSource(row.titleSource) ? row.titleSource : null,
+    titleUpdatedAt: row.titleUpdatedAt,
+  };
+}
+
+function readTitleRow(
+  s: StoreState,
+  namespace: string,
+  sessionKey: string,
+): RawSessionTitleRow | undefined {
+  return stmt(
+    s,
+    `SELECT title, titleSource, titleUpdatedAt
+       FROM sessions WHERE agent_id = ? AND session_key = ?`,
+  ).get(namespace, sessionKey) as RawSessionTitleRow | undefined;
+}
+
+/** Read only the dedicated title authority columns for one exact row. */
+export function dbReadTitle(
+  storePath: string,
+  sessionKey: string,
+): SessionTitleSnapshot | null {
+  const s = open();
+  if (!s) {
+    return null;
+  }
+  const row = readTitleRow(s, sessionStoreNamespace(storePath), sessionKey);
+  return row ? titleSnapshot(row) : null;
+}
+
+/**
+ * Apply one provenance-guarded title write. The caller holds the session-store
+ * lock, so the returned previous snapshot can be restored without racing a
+ * second title writer. This statement never touches `updated_at` or `data_json`.
+ */
+export function dbSetTitle(params: {
+  storePath: string;
+  sessionKey: string;
+  title: string | null;
+  source: SessionTitleSource;
+  timestamp?: string;
+}): SessionTitleWriteResult {
+  const s = open();
+  if (!s) {
+    return { state: "missing", previous: null, current: null };
+  }
+  const namespace = sessionStoreNamespace(params.storePath);
+  const previousRow = readTitleRow(s, namespace, params.sessionKey);
+  if (!previousRow) {
+    return { state: "missing", previous: null, current: null };
+  }
+  const previous = titleSnapshot(previousRow);
+  const blank = typeof params.title !== "string" || params.title.trim().length === 0;
+  if (params.source !== "user" && blank) {
+    return { state: "unchanged", previous, current: previous };
+  }
+  const title = blank ? null : params.title;
+  const source = blank ? null : params.source;
+  const timestamp = params.timestamp ?? new Date().toISOString();
+  const eligibility =
+    params.source === "user"
+      ? "1 = 1"
+      : "(title IS NULL OR TRIM(title) = '' OR titleSource IN ('derived', 'system'))";
+  const changed = stmt(
+    s,
+    `UPDATE sessions
+        SET title = ?, titleSource = ?, titleUpdatedAt = ?
+      WHERE agent_id = ? AND session_key = ?
+        AND ${eligibility}
+        AND (title IS NOT ? OR titleSource IS NOT ? OR (? = 'user' AND titleUpdatedAt IS NULL))`,
+  ).run(title, source, timestamp, namespace, params.sessionKey, title, source, params.source);
+  if (Number(changed.changes ?? 0) === 0) {
+    return { state: "unchanged", previous, current: previous };
+  }
+  return {
+    state: "changed",
+    previous,
+    current: { title, titleSource: source, titleUpdatedAt: timestamp },
+  };
+}
+
+/** Restore an exact title snapshot after a cross-database mirror failure. */
+export function dbRestoreTitle(
+  storePath: string,
+  sessionKey: string,
+  snapshot: SessionTitleSnapshot,
+): boolean {
+  const s = open();
+  if (!s) {
+    return false;
+  }
+  const result = stmt(
+    s,
+    `UPDATE sessions
+        SET title = ?, titleSource = ?, titleUpdatedAt = ?
+      WHERE agent_id = ? AND session_key = ?`,
+  ).run(
+    snapshot.title,
+    snapshot.titleSource,
+    snapshot.titleUpdatedAt,
+    sessionStoreNamespace(storePath),
+    sessionKey,
+  );
+  return Number(result.changes ?? 0) > 0;
+}
+
+/**
+ * Import a mirror-only seed exactly once when its runtime session row appears.
+ * Null provenance is retained as null and protected from machine replacement.
+ */
+export function dbImportTitleIfUntouched(params: {
+  storePath: string;
+  sessionKey: string;
+  title: string;
+  titleSource: SessionTitleSource | null;
+  timestamp?: string;
+}): SessionTitleWriteResult {
+  const s = open();
+  if (!s) {
+    return { state: "missing", previous: null, current: null };
+  }
+  const namespace = sessionStoreNamespace(params.storePath);
+  const previousRow = readTitleRow(s, namespace, params.sessionKey);
+  if (!previousRow) {
+    return { state: "missing", previous: null, current: null };
+  }
+  const previous = titleSnapshot(previousRow);
+  if (!params.title.trim()) {
+    return { state: "unchanged", previous, current: previous };
+  }
+  const timestamp = params.timestamp ?? new Date().toISOString();
+  const changed = stmt(
+    s,
+    `UPDATE sessions
+        SET title = ?, titleSource = ?, titleUpdatedAt = ?
+      WHERE agent_id = ? AND session_key = ?
+        AND titleUpdatedAt IS NULL
+        AND (title IS NULL OR TRIM(title) = '')
+        AND titleSource IS NULL`,
+  ).run(
+    params.title,
+    params.titleSource,
+    timestamp,
+    namespace,
+    params.sessionKey,
+  );
+  if (Number(changed.changes ?? 0) === 0) {
+    return { state: "unchanged", previous, current: previous };
+  }
+  return {
+    state: "changed",
+    previous,
+    current: {
+      title: params.title,
+      titleSource: params.titleSource,
+      titleUpdatedAt: timestamp,
+    },
+  };
+}
+
+export type SessionTitleCursorRow = SessionTitleSnapshot & {
+  cursor: number;
+  sessionKey: string;
+};
+
+/** One bounded authority page for the restart-safe cache reconciler. */
+export function dbListTitlesAfterCursor(
+  storePath: string,
+  cursor: number,
+  limit: number,
+): SessionTitleCursorRow[] {
+  const s = open();
+  if (!s) {
+    return [];
+  }
+  const rows = stmt(
+    s,
+    `SELECT rowid AS cursor, session_key, title, titleSource, titleUpdatedAt
+       FROM sessions
+      WHERE agent_id = ? AND rowid > ?
+      ORDER BY rowid ASC
+      LIMIT ?`,
+  ).all(
+    sessionStoreNamespace(storePath),
+    Math.max(0, Math.floor(cursor)),
+    Math.max(1, Math.floor(limit)),
+  ) as Array<RawSessionTitleRow & { cursor: number; session_key: string }>;
+  return rows.map((row) => ({
+    cursor: Number(row.cursor),
+    sessionKey: row.session_key,
+    ...titleSnapshot(row),
+  }));
+}
 
 const UPSERT_SQL = `
   INSERT INTO sessions (agent_id, session_key, updated_at, data_json)
@@ -946,10 +1211,11 @@ export function dbListEntries(storePath: string, opts: SessionListOptions = {}):
   const out: SessionDbRow[] = [];
   for (const row of stmt(
     s,
-    `SELECT session_key, data_json FROM sessions WHERE agent_id = ?
+    `SELECT session_key, data_json, title, titleSource, titleUpdatedAt
+       FROM sessions WHERE agent_id = ?
      ORDER BY updated_at ${dir}, session_key ${dir} LIMIT ? OFFSET ?`,
-  ).all(ns, limit, offset) as Array<{ session_key: string; data_json: string }>) {
-    const entry = deserializeEntry(row.data_json);
+  ).all(ns, limit, offset) as Array<RawSessionDataRow & { session_key: string }>) {
+    const entry = deserializeSessionRow(row);
     if (entry) {
       out.push({ sessionKey: row.session_key, entry });
     }

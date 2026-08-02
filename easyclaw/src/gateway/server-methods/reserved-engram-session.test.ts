@@ -98,6 +98,11 @@ describe("reserved Engram session mutation policy", () => {
     ["sessions.abort", sessionsHandlers["sessions.abort"], { key: ENGRAM_KEY }],
     ["sessions.patch", sessionsHandlers["sessions.patch"], { key: ENGRAM_KEY, label: "x" }],
     [
+      "sessions.title.set",
+      sessionsHandlers["sessions.title.set"],
+      { sessionKey: ENGRAM_KEY, title: "x" },
+    ],
+    [
       "sessions.repoint",
       sessionsHandlers["sessions.repoint"],
       { key: ENGRAM_KEY, sessionId: "replacement-session" },
@@ -131,6 +136,7 @@ describe("reserved Engram session mutation policy", () => {
       { sessionKeys: ["agent:main:ordinary-chat", ENGRAM_KEY], projectId: "destination" },
     ],
     ["session_index.setTitle", { sessionKey: ENGRAM_KEY }],
+    ["sessions.title.set", { sessionKey: ENGRAM_KEY }],
     ["session_index.unpin", { sessionKey: ENGRAM_KEY }],
     ["session_index.unarchive", { sessionKey: ENGRAM_KEY }],
     ["trash.cleanupAbsent", { type: "chat", key: ENGRAM_KEY }],

@@ -2,6 +2,15 @@ import fs from "node:fs";
 import path from "node:path";
 import { acquireSessionWriteLock } from "../../agents/session-write-lock.js";
 import type { MsgContext } from "../../auto-reply/templating.js";
+import {
+  listLegacySessionTitleCache,
+  publishSessionIndexUpdated,
+  readSessionTitleCache,
+  readSessionTitleReconcileState,
+  reconcileExistingSessionTitleCache,
+  writeSessionTitleCache,
+  writeSessionTitleReconcileState,
+} from "../../chat-catalog/title-cache.js";
 import { archiveSessionTranscripts } from "../../gateway/session-archive.fs.js";
 import { writeTextAtomic } from "../../infra/json-files.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
@@ -21,9 +30,12 @@ import {
   dbCountEntriesNewerThan,
   dbDeleteKeys,
   dbForEachEntry,
+  dbGetMeta,
+  dbImportTitleIfUntouched,
   dbIsLabelTaken,
   dbListEntries,
   dbListKeys,
+  dbListTitlesAfterCursor,
   dbReadAllEntries,
   dbReadEntriesByParent,
   dbReadEntriesByKeys,
@@ -31,13 +43,16 @@ import {
   dbReadEntryCaseInsensitive,
   dbReadUpdatedAt,
   dbReplaceAllEntries,
+  dbRestoreTitle,
   dbSetMeta,
+  dbSetTitle,
   dbUpsertEntry,
   inspectSessionsDbMigrationMarker,
   migrationMarkerKey,
   sessionStoreNamespace,
   type SessionDbRow,
   type SessionListOptions,
+  type SessionTitleWriteResult,
   sessionsDbReady,
 } from "./sessions-db.js";
 import {
@@ -56,6 +71,7 @@ import {
   mergeSessionEntryPreserveActivity,
   normalizeSessionRuntimeModelFields,
   type SessionEntry,
+  type SessionTitleSource,
 } from "./types.js";
 
 const log = createSubsystemLogger("sessions/store");
@@ -167,6 +183,8 @@ function normalizeSessionStore(store: Record<string, SessionEntry>): void {
 export function clearSessionStoreCacheForTest(): void {
   closeSessionsDb();
   sessionStoreMigrationOutcomes.clear();
+  titleMigrationAttempted.clear();
+  titleReconcileScheduled.clear();
   for (const queue of LOCK_QUEUES.values()) {
     for (const task of queue.pending) {
       task.reject(new Error("session store queue cleared for test"));
@@ -245,7 +263,7 @@ export function loadSessionStore(
   opts: LoadSessionStoreOptions = {},
 ): Record<string, SessionEntry> {
   void opts;
-  ensureSessionStoreMigrated(storePath);
+  dbActiveFor(storePath);
   const store = dbReadAllEntries(storePath);
   applySessionStoreMigrations(store);
   return store;
@@ -261,7 +279,7 @@ function resolveEntryFromDb(
   storePath: string,
   sessionKey: string,
 ): { normalizedKey: string; existing: SessionEntry | undefined; legacyKeys: string[] } {
-  ensureSessionStoreMigrated(storePath);
+  dbActiveFor(storePath);
   const trimmed = sessionKey.trim();
   const normalizedKey = normalizeStoreSessionKey(trimmed);
   let existing = dbReadEntry(storePath, normalizedKey);
@@ -326,6 +344,9 @@ export type SessionStoreLegacyMigrationInspection = {
 };
 
 const sessionStoreMigrationOutcomes = new Map<string, SessionStoreLegacyMigrationInspection>();
+const titleMigrationAttempted = new Set<string>();
+const titleReconcileScheduled = new Set<string>();
+const TITLE_RECONCILE_BATCH_SIZE = 32;
 
 /** Force a cold inspector to re-read DB and filesystem evidence on every pass. */
 export function invalidateSessionStoreMigrationOutcomeForInspection(storePath: string): void {
@@ -560,7 +581,130 @@ export function inspectSessionStoreLegacyMigration(
  */
 function dbActiveFor(storePath: string): boolean {
   ensureSessionStoreMigrated(storePath);
+  ensureSessionTitleAuthorityMigration(storePath);
+  scheduleSessionTitleReconcile(storePath);
   return true;
+}
+
+function titleMigrationMarkerKey(storePath: string): string {
+  return `title_authority_copy_v1:${sessionStoreNamespace(storePath)}`;
+}
+
+/**
+ * Copy the old catalog title cache once, without reading any transcript. The
+ * report itself is the marker: success and failure are both final so startup
+ * never enters a retry loop. The bounded reconciler handles later cache drift.
+ */
+function ensureSessionTitleAuthorityMigration(storePath: string): void {
+  const markerKey = titleMigrationMarkerKey(storePath);
+  if (titleMigrationAttempted.has(markerKey) || dbGetMeta(markerKey) !== undefined) {
+    return;
+  }
+  titleMigrationAttempted.add(markerKey);
+  const namespace = sessionStoreNamespace(storePath);
+  let scanned = 0;
+  let copied = 0;
+  let failed = 0;
+  let failure: string | undefined;
+  try {
+    const rows = listLegacySessionTitleCache(namespace);
+    scanned = rows.length;
+    for (const row of rows) {
+      try {
+        const result = dbImportTitleIfUntouched({
+          storePath,
+          sessionKey: row.sessionKey,
+          title: row.title ?? "",
+          titleSource: row.titleSource,
+        });
+        if (result.state === "changed") copied += 1;
+      } catch {
+        failed += 1;
+      }
+    }
+  } catch (error) {
+    failure = error instanceof Error ? error.message : String(error);
+  }
+  const status = failure || failed > 0 ? "failed" : "complete";
+  dbSetMeta(
+    markerKey,
+    JSON.stringify({ status, scanned, copied, failed, completedAt: new Date().toISOString() }),
+  );
+  const summary = `title authority copy ${status} for ${namespace}: scanned=${scanned}, copied=${copied}, failed=${failed}`;
+  if (status === "failed") {
+    log.warn(failure ? `${summary}; ${failure}` : summary);
+  } else {
+    log.info(summary);
+  }
+}
+
+export type SessionTitleReconcileBatchResult = {
+  processed: number;
+  cursor: number;
+  done: boolean;
+  failures: number;
+};
+
+/** One bounded, restart-safe authority-to-cache reconciliation slice. */
+export function reconcileSessionTitleCacheBatch(
+  storePath: string,
+  batchSize = TITLE_RECONCILE_BATCH_SIZE,
+): SessionTitleReconcileBatchResult {
+  const agentId = sessionStoreNamespace(storePath);
+  const state = readSessionTitleReconcileState(agentId);
+  const rows = dbListTitlesAfterCursor(storePath, state.cursor, batchSize);
+  let cursor = state.cursor;
+  let failures = 0;
+  let lastError: string | null = state.lastError;
+  for (const row of rows) {
+    cursor = row.cursor;
+    try {
+      reconcileExistingSessionTitleCache(row.sessionKey, {
+        title: row.title,
+        titleSource: row.titleSource,
+      });
+    } catch (error) {
+      failures += 1;
+      lastError = error instanceof Error ? error.message : String(error);
+    }
+  }
+  const done = rows.length < Math.max(1, Math.floor(batchSize));
+  writeSessionTitleReconcileState({
+    agentId,
+    state: done ? (lastError ? "failed" : "ready") : "running",
+    cursor,
+    attempts: state.attempts + rows.length,
+    lastError,
+  });
+  if (done) {
+    const summary = `title cache reconcile ${lastError ? "failed" : "complete"} for ${agentId}: cursor=${cursor}, failures=${failures}`;
+    if (lastError) log.warn(summary);
+    else log.info(summary);
+  }
+  return { processed: rows.length, cursor, done, failures };
+}
+
+function scheduleSessionTitleReconcile(storePath: string): void {
+  if (process.env.VITEST) return;
+  const agentId = sessionStoreNamespace(storePath);
+  if (titleReconcileScheduled.has(agentId)) return;
+  titleReconcileScheduled.add(agentId);
+  const hash = [...agentId].reduce((sum, char) => (sum + char.charCodeAt(0)) % 500, 0);
+  const runSlice = () => {
+    try {
+      const result = reconcileSessionTitleCacheBatch(storePath);
+      if (!result.done) {
+        setTimeout(runSlice, 250).unref();
+      }
+    } catch (error) {
+      log.warn(
+        `title cache reconcile could not run for ${agentId}: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      );
+    }
+  };
+  setTimeout(runSlice, 750 + hash).unref();
 }
 
 export function readSessionUpdatedAt(params: {
@@ -1316,6 +1460,134 @@ async function withSessionStoreLock<T>(
   });
 
   return await promise;
+}
+
+export type SetSessionStoreTitleParams = {
+  storePath: string;
+  sessionKey: string;
+  title: string | null;
+  source?: SessionTitleSource;
+};
+
+/**
+ * Provenance-guarded title authority write. The sessions.db row is written
+ * first under the store lock, then mirrored to easy.db. A mirror failure
+ * restores the exact authority snapshot before the error is returned.
+ */
+export async function setSessionStoreTitle(
+  params: SetSessionStoreTitleParams,
+): Promise<SessionTitleWriteResult> {
+  dbActiveFor(params.storePath);
+  const result = await withSessionStoreLock(params.storePath, async () => {
+    const resolved = resolveEntryFromDb(params.storePath, params.sessionKey);
+    if (!resolved.existing) {
+      return { state: "missing", previous: null, current: null } satisfies SessionTitleWriteResult;
+    }
+    const write = dbSetTitle({
+      storePath: params.storePath,
+      sessionKey: resolved.normalizedKey,
+      title: params.title,
+      source: params.source ?? "system",
+    });
+    if (write.state === "missing" || !write.current) {
+      return write;
+    }
+    if (write.state === "unchanged") {
+      writeSessionTitleCache({
+        sessionKey: resolved.normalizedKey,
+        sessionId: resolved.existing.sessionId ?? "",
+        agentId: sessionStoreNamespace(params.storePath),
+        title: write.current.title,
+        titleSource: write.current.titleSource,
+      });
+      return write;
+    }
+    if (!write.previous) return write;
+    try {
+      writeSessionTitleCache({
+        sessionKey: resolved.normalizedKey,
+        sessionId: resolved.existing.sessionId ?? "",
+        agentId: sessionStoreNamespace(params.storePath),
+        title: write.current.title,
+        titleSource: write.current.titleSource,
+      });
+    } catch (error) {
+      if (!dbRestoreTitle(params.storePath, resolved.normalizedKey, write.previous)) {
+        throw new Error("session title mirror failed and authority rollback did not apply", {
+          cause: error,
+        });
+      }
+      throw error;
+    }
+    return write;
+  });
+  if (result.state === "changed") {
+    publishSessionIndexUpdated(params.sessionKey, {
+      action: "title",
+      titleSource: result.current?.titleSource ?? null,
+    });
+  }
+  return result;
+}
+
+/**
+ * Import a pristine cache-only seed once its runtime session row exists. This
+ * is intentionally narrower than a normal machine write: unknown provenance is
+ * retained as null and becomes protected.
+ */
+export async function reconcileSessionStoreTitle(
+  storePath: string,
+  sessionKey: string,
+): Promise<SessionTitleWriteResult> {
+  dbActiveFor(storePath);
+  const result = await withSessionStoreLock(storePath, async () => {
+    const resolved = resolveEntryFromDb(storePath, sessionKey);
+    if (!resolved.existing) {
+      return { state: "missing", previous: null, current: null } satisfies SessionTitleWriteResult;
+    }
+    const cached = readSessionTitleCache(resolved.normalizedKey);
+    if (!cached?.title) {
+      const current = {
+        title: resolved.existing.title ?? null,
+        titleSource: resolved.existing.titleSource ?? null,
+        titleUpdatedAt: resolved.existing.titleUpdatedAt ?? null,
+      };
+      return { state: "unchanged", previous: current, current } satisfies SessionTitleWriteResult;
+    }
+    return dbImportTitleIfUntouched({
+      storePath,
+      sessionKey: resolved.normalizedKey,
+      title: cached.title,
+      titleSource: cached.titleSource,
+    });
+  });
+  if (result.state === "changed") {
+    publishSessionIndexUpdated(sessionKey, {
+      action: "title",
+      titleSource: result.current?.titleSource ?? null,
+    });
+  }
+  return result;
+}
+
+/** Re-apply authority to an existing cache row after Trash restore. */
+export async function refreshSessionTitleCache(
+  storePath: string,
+  sessionKey: string,
+): Promise<boolean> {
+  dbActiveFor(storePath);
+  return await withSessionStoreLock(storePath, async () => {
+    const resolved = resolveEntryFromDb(storePath, sessionKey);
+    if (!resolved.existing) return false;
+    writeSessionTitleCache({
+      sessionKey: resolved.normalizedKey,
+      sessionId: resolved.existing.sessionId ?? "",
+      agentId: sessionStoreNamespace(storePath),
+      title: resolved.existing.title ?? null,
+      titleSource: resolved.existing.titleSource ?? null,
+    });
+    return true;
+  });
 }
 
 export async function updateSessionStoreEntry(params: {

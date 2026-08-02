@@ -178,7 +178,7 @@ beforeEach(() => {
   });
   state.renameSession.mockImplementation(
     async (gateway: typeof state.gateway, sessionKey: string, title: string) => {
-      const result = await gateway.request("session_index.setTitle", { sessionKey, title });
+      const result = await gateway.request("sessions.title.set", { sessionKey, title });
       return result.ok === true;
     },
   );
@@ -367,7 +367,7 @@ describe("ChatHeaderControls", () => {
     expect(state.toggleSubagentChats).toHaveBeenCalledTimes(1);
   });
 
-  it("renames the chat through the shared session_index helper", async () => {
+  it("renames the chat through the sessions.db title authority", async () => {
     renderControls();
     await waitForSessionMeta();
     await openActions();
@@ -386,7 +386,7 @@ describe("ChatHeaderControls", () => {
         "Renamed roadmap",
       );
     });
-    expect(state.gateway.request).toHaveBeenCalledWith("session_index.setTitle", {
+    expect(state.gateway.request).toHaveBeenCalledWith("sessions.title.set", {
       sessionKey: SESSION_KEY,
       title: "Renamed roadmap",
     });

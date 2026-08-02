@@ -549,6 +549,24 @@ export type EngramSessionContextChatInput = {
   activityAtMs: number;
 };
 
+function persistEngramSessionTitleAuthority(sessionKey: string, title: string): void {
+  queueMicrotask(() => {
+    void Promise.all([import("../config/config.js"), import("../config/sessions.js")])
+      .then(async ([configModule, sessionsModule]) => {
+        const storePath = sessionsModule.resolveStorePath(configModule.loadConfig().session?.store, {
+          agentId: ENGRAM_AGENT_ID,
+        });
+        await sessionsModule.SessionStore.setTitle(
+          storePath,
+          sessionKey,
+          title,
+          "system",
+        );
+      })
+      .catch(() => undefined);
+  });
+}
+
 /**
  * Make one admitted Engram system-entry turn discoverable without copying its
  * injected Memory Space content into catalogue previews. This is intentionally
@@ -609,6 +627,8 @@ export function recordEngramSessionContextChat(input: EngramSessionContextChatIn
       activityAt,
       activityAt,
     );
+
+  persistEngramSessionTitleAuthority(sessionKey, title);
 
   const recorded = getChat(sessionKey);
   if (!recorded) throw new Error("engram_chat_record_missing_after_write");

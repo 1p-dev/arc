@@ -854,6 +854,64 @@ export const sessionsHandlers: GatewayRequestHandlers = {
     });
     respond(true, result, undefined);
   },
+  "sessions.title.set": async ({ params, respond }) => {
+    const p = params && typeof params === "object"
+      ? params as Record<string, unknown>
+      : {};
+    const sessionKey = requireSessionKey(p.sessionKey, respond);
+    if (!sessionKey) return;
+    if (p.title !== null && typeof p.title !== "string") {
+      respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, "title must be a string or null"));
+      return;
+    }
+    const source = p.source ?? "user";
+    if (source !== "user" && source !== "auto" && source !== "derived" && source !== "system") {
+      respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, "invalid title source"));
+      return;
+    }
+    const { cfg, target, storePath } = resolveGatewaySessionTargetFromKey(sessionKey);
+    if (
+      rejectReservedEngramSessionMutation({
+        sessionKey: target.canonicalKey,
+        config: cfg,
+        respond,
+      })
+    ) {
+      return;
+    }
+    try {
+      const result = await SessionStore.setTitle(
+        storePath,
+        target.canonicalKey,
+        p.title as string | null,
+        source,
+      );
+      if (result.state === "missing") {
+        respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, "session not found"));
+        return;
+      }
+      respond(
+        true,
+        {
+          changed: result.state === "changed",
+          sessionKey: target.canonicalKey,
+          title: result.current?.title ?? null,
+          titleSource: result.current?.titleSource ?? null,
+          titleUpdatedAt: result.current?.titleUpdatedAt ?? null,
+        },
+        undefined,
+      );
+    } catch (error) {
+      respond(
+        false,
+        undefined,
+        errorShape(
+          ErrorCodes.UNAVAILABLE,
+          error instanceof Error ? error.message : "session title write failed",
+        ),
+      );
+    }
+  },
   "sessions.subscribe": ({ client, context, respond }) => {
     const connId = client?.connId?.trim();
     if (connId) {

@@ -8,7 +8,9 @@ const mocks = vi.hoisted(() => ({
   sessionIndexOnMessage: vi.fn(),
   sessionIndexOnStart: vi.fn(),
   sessionIndexSetModelProvider: vi.fn(),
-  sessionIndexSetTitle: vi.fn(),
+  setAuthoritativeSessionTitle: vi.fn(async () => ({ state: "changed", current: null })),
+  reconcileAuthoritativeSessionTitle: vi.fn(async () => ({ state: "unchanged", current: null })),
+  recordSessionCompactionPolicy: vi.fn(),
   invalidateContextUsageCache: vi.fn(),
   loadSessionMeta: vi.fn(),
   loadSessionMetaPoint: vi.fn(),
@@ -23,7 +25,15 @@ vi.mock("../../plugin/src/session-index.js", () => ({
   sessionIndexOnMessage: mocks.sessionIndexOnMessage,
   sessionIndexOnStart: mocks.sessionIndexOnStart,
   sessionIndexSetModelProvider: mocks.sessionIndexSetModelProvider,
-  sessionIndexSetTitle: mocks.sessionIndexSetTitle,
+}));
+
+vi.mock("../../plugin/src/session-title-authority.js", () => ({
+  setAuthoritativeSessionTitle: mocks.setAuthoritativeSessionTitle,
+  reconcileAuthoritativeSessionTitle: mocks.reconcileAuthoritativeSessionTitle,
+}));
+
+vi.mock("../../plugin/src/session-context-usage.js", () => ({
+  recordSessionCompactionPolicy: mocks.recordSessionCompactionPolicy,
 }));
 
 vi.mock("../../plugin/src/tools/context-usage.js", () => ({
@@ -74,11 +84,10 @@ beforeEach(() => {
 });
 
 describe("session-index usage hooks", () => {
-  it("uses a spawned subagent's label instead of its synthetic task envelope", () => {
+  it("uses a spawned subagent's label instead of its synthetic task envelope", async () => {
     const handlers = installHooks();
-    mocks.sessionIndexSetTitle.mockReturnValue(true);
 
-    handlers.subagent_spawned(
+    await handlers.subagent_spawned(
       {
         childSessionKey: "agent:bay:subagent:job-1-run-1",
         agentId: "bay",
@@ -87,17 +96,18 @@ describe("session-index usage hooks", () => {
       {},
     );
 
-    expect(mocks.sessionIndexSetTitle).toHaveBeenCalledWith(
-      "agent:bay:subagent:job-1-run-1",
-      "Customer instance evidence",
-      "system",
-    );
+    expect(mocks.setAuthoritativeSessionTitle).toHaveBeenCalledWith({
+      sessionKey: "agent:bay:subagent:job-1-run-1",
+      agentId: "bay",
+      title: "Customer instance evidence",
+      source: "system",
+    });
   });
 
-  it("passes the explicit Easy session version and invalidates cached usage", () => {
+  it("passes the explicit Easy session version and invalidates cached usage", async () => {
     const handlers = installHooks();
 
-    handlers.session_start(
+    await handlers.session_start(
       { sessionId: "session-1", easySessionVersion: 1 },
       { sessionKey: "agent:main:aa:versioned", agentId: "main" },
     );
@@ -111,11 +121,35 @@ describe("session-index usage hooks", () => {
     expect(mocks.invalidateContextUsageCache).toHaveBeenCalledWith("agent:main:aa:versioned");
   });
 
-  it("ignores a delayed session_start for a replaced runtime generation", () => {
+  it("imports a pristine cache-only seed before considering a derived start title", async () => {
+    const handlers = installHooks();
+    mocks.sessionIndexOnStart.mockReturnValue("Telegram: 123");
+    mocks.reconcileAuthoritativeSessionTitle.mockResolvedValue({
+      state: "changed",
+      current: {
+        title: "New Agent",
+        titleSource: "system",
+        titleUpdatedAt: "2026-08-02T10:00:00.000Z",
+      },
+    });
+
+    await handlers.session_start(
+      { sessionId: "session-1", easySessionVersion: 1 },
+      { sessionKey: "agent:main:telegram:123", agentId: "main" },
+    );
+
+    expect(mocks.reconcileAuthoritativeSessionTitle).toHaveBeenCalledWith(
+      "agent:main:telegram:123",
+      "main",
+    );
+    expect(mocks.setAuthoritativeSessionTitle).not.toHaveBeenCalled();
+  });
+
+  it("ignores a delayed session_start for a replaced runtime generation", async () => {
     const handlers = installHooks();
     mocks.loadSessionMetaPoint.mockReturnValue({ sessionId: "session-2" });
 
-    handlers.session_start(
+    await handlers.session_start(
       { sessionId: "session-1", easySessionVersion: 1 },
       { sessionKey: "agent:main:aa:reset", agentId: "main" },
     );
@@ -132,6 +166,11 @@ describe("session-index usage hooks", () => {
         sessionId: "current-session",
         usage: { input: 100, output: 20, cacheRead: 900, cacheWrite: 10 },
         lastCallPromptTokens: 1_010,
+        provider: "dev",
+        model: "fake-32k",
+        warningBoundaryTokens: 24_000,
+        compactionTriggerTokens: 28_000,
+        suppression: "openai_server",
       },
       { sessionKey: "agent:main:aa:usage", sessionId: "current-session" },
     );
@@ -146,6 +185,15 @@ describe("session-index usage hooks", () => {
       lastTurnPromptTokens: 1_010,
     });
     expect(mocks.invalidateContextUsageCache).toHaveBeenCalledWith("agent:main:aa:usage");
+    expect(mocks.recordSessionCompactionPolicy).toHaveBeenCalledWith({
+      sessionKey: "agent:main:aa:usage",
+      sessionId: "current-session",
+      provider: "dev",
+      model: "fake-32k",
+      warningBoundaryTokens: 24_000,
+      compactionTriggerTokens: 28_000,
+      suppression: "openai_server",
+    });
     expect(mocks.loadSessionMeta).not.toHaveBeenCalled();
   });
 

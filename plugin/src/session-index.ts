@@ -51,10 +51,8 @@ export type SessionIndexRow = {
    *  open, or null. Used to offer a re-open on a fresh load. See
    *  sessionIndexSetCurrentPreview. */
   currentPreview: string | null;
-  /** Positive title provenance: 'user' | 'auto' | 'derived' | 'system', or
-   *  null = unknown/legacy. A row with a title but null source is treated as
-   *  potentially user-named and is never auto-retitled. See
-   *  sessionIndexSetTitle. */
+  /** Disposable mirror of the sessions.db title provenance. Null means
+   *  unknown or legacy and remains protected from machine replacement. */
   titleSource: string | null;
   /** True once the user has manually set the title (titleSource = 'user').
    *  Kept for compatibility; derived from titleSource. */
@@ -370,7 +368,7 @@ export function sessionIndexOnStart(params: {
   sessionId: string;
   agentId?: string;
   easySessionVersion?: number;
-}): void {
+}): string | null {
   const db = getDb();
   const ts = now();
   const agentId = params.agentId || deriveAgentId(params.sessionKey);
@@ -383,29 +381,23 @@ export function sessionIndexOnStart(params: {
     `(session_index.usageSchemaVersion <> ${SESSION_USAGE_SCHEMA_VERSION} ` +
     `AND excluded.usageSchemaVersion = ${SESSION_USAGE_SCHEMA_VERSION})`;
 
-  // Set a humanised title for channel sessions (e.g. "Telegram: 555000123")
-  // so they are readable even before the first user message arrives.
+  // Offer a humanised title for channel sessions (e.g. "Telegram: 555000123")
+  // so the authority hook can save it before the first user message arrives.
   const humanised = humaniseSessionKey(params.sessionKey);
   const initialTitle = humanised !== params.sessionKey ? humanised : null;
 
-  // The humanised channel seed is a machine title: stamp titleSource 'derived'
-  // exactly when the seed is what fills the (previously absent) title, so the
-  // LLM auto-titler may later replace it. Existing titles and their provenance
-  // are never touched here (COALESCE keeps the old title).
+  // Title ownership now lives in sessions.db. Return the humanised candidate
+  // to the hook, while this helper maintains only the disposable index row.
   // chat.appendMessage also calls this helper for an existing generation.
   // Preserve its usage segment unless the session id changes; an explicit v1
   // may only promote a same-generation provisional row that missed session_start.
   db.prepare(
     `INSERT INTO session_index
-       (sessionKey, sessionId, agentId, title, titleSource, usageSchemaVersion, createdAt, updatedAt)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+       (sessionKey, sessionId, agentId, usageSchemaVersion, createdAt, updatedAt)
+     VALUES (?, ?, ?, ?, ?, ?)
      ON CONFLICT(sessionKey) DO UPDATE SET
        sessionId = excluded.sessionId,
        agentId   = excluded.agentId,
-       title     = COALESCE(session_index.title, excluded.title),
-       titleSource = CASE
-         WHEN session_index.title IS NULL AND excluded.title IS NOT NULL THEN 'derived'
-         ELSE session_index.titleSource END,
        lastTurnPromptTokens = CASE WHEN ${resetUsageSegmentSql} THEN 0 ELSE session_index.lastTurnPromptTokens END,
        usageSchemaVersion = CASE WHEN ${resetUsageSegmentSql} THEN excluded.usageSchemaVersion ELSE session_index.usageSchemaVersion END,
        lastTurnInputTokens = CASE WHEN ${resetUsageSegmentSql} THEN 0 ELSE session_index.lastTurnInputTokens END,
@@ -423,12 +415,11 @@ export function sessionIndexOnStart(params: {
     params.sessionKey,
     params.sessionId,
     agentId,
-    initialTitle,
-    initialTitle != null ? "derived" : null,
     usageSchemaVersion,
     ts,
     ts,
   ));
+  return initialTitle;
 }
 
 /** Called on before_message_write -- updates first/last text and timestamps. */
@@ -444,9 +435,9 @@ export function sessionIndexOnMessage(params: {
    *  the current state; true increments the unattended-item count; false
    *  keeps a thread with an active webchat viewer read and resets the count. */
   unread?: boolean;
-}): void {
+}): string | null {
   const { sessionKey, text } = params;
-  if (!sessionKey || !text.trim()) return;
+  if (!sessionKey || !text.trim()) return null;
 
   const db = getDb();
   const ts = now();
@@ -469,7 +460,7 @@ export function sessionIndexOnMessage(params: {
     db.prepare(
       `UPDATE session_index SET messageCount = messageCount + 1, updatedAt = ? WHERE sessionKey = ?`,
     ).run(...sqlParams(ts, sessionKey));
-    return;
+    return null;
   }
 
   const snippet = takeLines(text, 4);
@@ -497,19 +488,16 @@ export function sessionIndexOnMessage(params: {
       ? (extractTitleFromMetadata(text) || deriveTitleFromText(text))
       : null;
 
-  // When the candidate lands it is a machine ('derived') title, replaceable by
-  // the LLM auto-titler later. Bound twice: once for the COALESCE, once for the
-  // provenance stamp.
+  // The candidate is returned to the hook for a provenance-guarded sessions.db
+  // write. This helper updates only message metadata in the disposable cache.
   if (isFirst) {
-    // First real message for this index row: set firstText, firstTextAt, and title if needed
+    // First real message for this index row: set firstText and firstTextAt.
     db.prepare(
       `UPDATE session_index SET
          firstText   = ?,
          firstTextAt = ?,
          lastText    = ?,
          lastTextAt  = ?,
-         title       = COALESCE(?, session_index.title),
-         titleSource = CASE WHEN ? IS NOT NULL THEN 'derived' ELSE titleSource END,
          agentId     = ?,
          messageCount = messageCount + 1,
          unread      = COALESCE(?, unread),
@@ -519,16 +507,13 @@ export function sessionIndexOnMessage(params: {
            ELSE unreadAgentCount END,
          updatedAt   = ?
        WHERE sessionKey = ?`,
-    ).run(...sqlParams(snippet, ts, snippet, ts, titleCandidate, titleCandidate, agentId, unread, unread, ts, sessionKey));
+    ).run(...sqlParams(snippet, ts, snippet, ts, agentId, unread, unread, ts, sessionKey));
   } else {
-    // Subsequent messages: update lastText, and fill the title in if the
-    // session still doesn't have a real one (titleCandidate is null otherwise).
+    // Subsequent messages update the preview; titleCandidate is returned below.
     db.prepare(
       `UPDATE session_index SET
          lastText     = ?,
          lastTextAt   = ?,
-         title        = COALESCE(?, session_index.title),
-         titleSource  = CASE WHEN ? IS NOT NULL THEN 'derived' ELSE titleSource END,
          messageCount = messageCount + 1,
          unread       = COALESCE(?, unread),
          unreadAgentCount = CASE ?
@@ -537,8 +522,9 @@ export function sessionIndexOnMessage(params: {
            ELSE unreadAgentCount END,
          updatedAt    = ?
        WHERE sessionKey = ?`,
-    ).run(...sqlParams(snippet, ts, titleCandidate, titleCandidate, unread, unread, ts, sessionKey));
+    ).run(...sqlParams(snippet, ts, unread, unread, ts, sessionKey));
   }
+  return titleCandidate;
 }
 
 /** Mark one session read without changing its activity timestamp or ordering. */
@@ -936,14 +922,13 @@ export function sessionIndexOnCompaction(
   return Number(result.changes) > 0;
 }
 
-/** Who is setting a session title via sessionIndexSetTitle:
+/** Who is setting a pre-authority catalogue seed via sessionIndexSetTitle:
  *  - `"user"`   -- an explicit human rename (locks the title).
  *  - `"auto"`   -- the LLM auto-titler (at-most-once).
  *  - `"system"` -- an automatic placeholder/seed ("New Agent", "Edit: <flow>",
  *    fork copy).
- *  The hooks additionally stamp `'derived'` (cheap first-message/channel
- *  titles) directly. Rows with a title but NULL provenance are legacy/unknown
- *  and only a `"user"` write may touch them. */
+ *  Rows with a title but NULL provenance are legacy/unknown and only a
+ *  `"user"` write may touch them. Live title writers use sessions.db authority. */
 export type TitleSource = "user" | "auto" | "system";
 
 /** Machine-authored title provenances -- safe for other machine writers to
@@ -952,7 +937,7 @@ export type TitleSource = "user" | "auto" | "system";
 const REPLACEABLE_TITLE_SOURCES = "('derived','system')";
 
 /**
- * Update a session's title, honouring positive provenance (`titleSource`).
+ * Seed a catalogue title before the sessions.db authority row exists.
  *
  * The safety rule: machine writers may only replace titles that are POSITIVELY
  * known to be machine-authored (`titleSource` 'derived' or 'system') or absent.
@@ -971,6 +956,8 @@ const REPLACEABLE_TITLE_SOURCES = "('derived','system')";
  *    Same eligibility as "auto"; stamps 'system' (still replaceable). DEFAULT,
  *    so a caller that forgets to pass a source can never lock a title.
  *
+ * Forge, flow-editor and the temporary fork compatibility path use this only
+ * for pristine rows. The session-start hook imports the seed into authority.
  * Returns whether a row was actually written.
  */
 export function sessionIndexSetTitle(
@@ -1372,26 +1359,6 @@ export function sessionIndexGetUsage(sessionKey: string): SessionIndexUsageRow |
   };
 }
 
-/** Return non-empty stored titles keyed by exact session key. */
-export function sessionIndexTitlesByKeys(keys: string[]): Record<string, string> {
-  const db = getDb();
-  const clean = cleanSessionIndexKeys(keys);
-  const out: Record<string, string> = {};
-  for (let offset = 0; offset < clean.length; offset += SESSION_INDEX_KEY_BATCH_SIZE) {
-    const batch = clean.slice(offset, offset + SESSION_INDEX_KEY_BATCH_SIZE);
-    const placeholders = batch.map(() => "?").join(",");
-    const rows = db.prepare(
-      `SELECT sessionKey, title FROM session_index WHERE sessionKey IN (${placeholders})`,
-    ).all(...sqlParams(...batch)) as { sessionKey: string; title: string | null }[];
-    for (const row of rows) {
-      if (typeof row.title === "string" && row.title.trim()) {
-        out[row.sessionKey] = row.title;
-      }
-    }
-  }
-  return out;
-}
-
 /**
  * Fast batch message-count lookup keyed by sessionKey. Returns only the keys
  * that have an index row; callers default missing keys to 0. Selects two
@@ -1630,7 +1597,7 @@ export type SessionIndexBulkEntry = {
   sessionKey: string;
   sessionId: string;
   agentId?: string;
-  title?: string;
+  title?: string | null;
   /** Provenance for a seed title on a newly imported row. Existing rows keep
    *  their current title and provenance. */
   titleSource?: "user" | "auto" | "derived" | "system";
@@ -1676,13 +1643,8 @@ export function sessionIndexBulkUpsert(entries: SessionIndexBulkEntry[]): BulkUp
      ON CONFLICT(sessionKey) DO UPDATE SET
        sessionId    = COALESCE(excluded.sessionId, session_index.sessionId),
        agentId      = COALESCE(excluded.agentId, session_index.agentId),
-       -- title is DELIBERATELY NOT updated here. The chat title is owned solely
-       -- by the user (manual rename) and the auto-titler, both writing through
-       -- session_index.setTitle. A bulk reindex rebuilds index rows from the
-       -- session store, which has no notion of the LLM-generated title (it lives
-       -- only in session_index), so reindex must never touch the title of an
-       -- existing row. New rows still get a seed title via the INSERT above;
-       -- rows with no title are titled by the live before_message_write hook.
+       -- Authority is copied only when a cache row is newly inserted. Existing
+       -- rows keep their live mirror until the bounded reconciler reaches them.
        kind         = COALESCE(excluded.kind, session_index.kind),
        model        = COALESCE(excluded.model, session_index.model),
        firstText    = COALESCE(session_index.firstText, excluded.firstText),
@@ -1694,10 +1656,9 @@ export function sessionIndexBulkUpsert(entries: SessionIndexBulkEntry[]): BulkUp
   );
 
   for (const entry of entries) {
-    // Only used for the INSERT (new rows); existing rows never have title
-    // touched (see the ON CONFLICT clause above). Bad incoming titles are
-    // nulled so a brand-new row starts blank rather than key-shaped.
-    const title = isBadTitle(entry.title) ? null : entry.title;
+    // Only used for INSERT. The sessions.list value is authoritative, so even a
+    // numeric or key-shaped user title must be copied exactly.
+    const title = entry.title ?? null;
     const createdAt = entry.updatedAt ?? ts;
     stmt.run(...sqlParams(
       entry.sessionKey,
@@ -1718,12 +1679,8 @@ export function sessionIndexBulkUpsert(entries: SessionIndexBulkEntry[]): BulkUp
     if (existingKeys.has(entry.sessionKey)) { updated++; } else { created++; }
   }
 
-  // NOTE: there is deliberately no firstText-derived "fix bad titles" pass here.
-  // The index does not author titles. The live before_message_write hook
-  // (sessionIndexOnMessage) already derives a metadata/firstText title for any
-  // row with a bad/null title on every user message, and titles are otherwise
-  // owned by the user (rename) and the auto-titler via session_index.setTitle.
-  // A bulk rebuild just rebuilds the cache; it must not invent titles.
+  // The index does not author titles. A bulk rebuild copies sessions.db
+  // authority into new cache rows and never derives from display metadata.
 
   return { processed: created + updated, created, updated };
 }

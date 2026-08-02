@@ -51,40 +51,6 @@ function toEpochMs(value: unknown): number | undefined {
 
 type GatewayCaller = typeof callGateway;
 
-async function loadStoredSessionTitles(
-  gatewayCall: GatewayCaller,
-  sessionKeys: string[],
-): Promise<Map<string, string>> {
-  const uniqueKeys = [...new Set(sessionKeys.map((key) => key.trim()).filter(Boolean))];
-  if (uniqueKeys.length === 0) {
-    return new Map();
-  }
-  try {
-    const result = await gatewayCall<{ titles?: Record<string, unknown> }>({
-      method: "session_index.titles",
-      params: { sessionKeys: uniqueKeys },
-    });
-    const rawTitles =
-      result?.titles && typeof result.titles === "object" && !Array.isArray(result.titles)
-        ? result.titles
-        : undefined;
-    const titles = new Map<string, string>();
-    if (!rawTitles) {
-      return titles;
-    }
-    for (const key of uniqueKeys) {
-      const title = rawTitles[key];
-      if (typeof title === "string" && title.trim()) {
-        titles.set(key, title);
-      }
-    }
-    return titles;
-  } catch {
-    // The core tool must keep working when the Easy session-index plugin is absent.
-    return new Map();
-  }
-}
-
 export function createSessionsListTool(opts?: {
   agentSessionKey?: string;
   sandboxed?: boolean;
@@ -196,7 +162,6 @@ export function createSessionsListTool(opts?: {
       });
       const rows: SessionListRow[] = [];
       const historyTargets: Array<{ row: SessionListRow; resolvedKey: string }> = [];
-      const titleTargets: Array<{ row: SessionListRow; sessionKey: string }> = [];
 
       for (const entry of sessions) {
         if (!entry || typeof entry !== "object") {
@@ -343,9 +308,6 @@ export function createSessionsListTool(opts?: {
           lastAccountId,
           transcriptPath,
         };
-        if (includeDerivedTitles) {
-          titleTargets.push({ row, sessionKey: key });
-        }
         if (messageLimit > 0) {
           const resolvedKey = resolveInternalSessionKey({
             key,
@@ -355,19 +317,6 @@ export function createSessionsListTool(opts?: {
           historyTargets.push({ row, resolvedKey });
         }
         rows.push(row);
-      }
-
-      if (titleTargets.length > 0) {
-        const storedTitles = await loadStoredSessionTitles(
-          gatewayCall,
-          titleTargets.map((target) => target.sessionKey),
-        );
-        for (const target of titleTargets) {
-          const storedTitle = storedTitles.get(target.sessionKey);
-          if (storedTitle !== undefined) {
-            target.row.title = storedTitle;
-          }
-        }
       }
 
       if (messageLimit > 0 && historyTargets.length > 0) {

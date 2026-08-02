@@ -187,6 +187,12 @@ export type SessionEntry = {
   memoryReminderReplyCount?: number;
   cliSessionIds?: Record<string, string>;
   claudeCliSessionId?: string;
+  /** Saved chat title, overlaid from the dedicated sessions.db authority column. */
+  title?: string | null;
+  /** Positive provenance for the saved title. Null means legacy or otherwise unknown. */
+  titleSource?: SessionTitleSource | null;
+  /** Independent title-write timestamp. Title changes never alter `updatedAt`. */
+  titleUpdatedAt?: string | null;
   label?: string;
   displayName?: string;
   channel?: string;
@@ -237,6 +243,8 @@ export type SessionEntry = {
     }>;
   };
 };
+
+export type SessionTitleSource = "user" | "auto" | "derived" | "system";
 
 function normalizeRuntimeField(value: string | undefined): string | undefined {
   const trimmed = value?.trim();
