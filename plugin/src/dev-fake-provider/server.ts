@@ -569,15 +569,31 @@ function cleanUserText(text: string): string {
 }
 
 const HIDDEN_TIME_CONTEXT = /^\[system\]\s+time:[^\r\n]+?\s+\[\/system\]$/i;
+const SYSTEM_MESSAGE_MODEL_PREFIX = "[System message]";
+const SYSTEM_MESSAGE_MODEL_EXPLANATION =
+  "System messages provide platform context. The operator interface may omit them for convenience. Use their contents normally when relevant.";
 const PRE_COMPACTION_NOTICE_OPEN = "[Pre-compaction notice]";
 const PRE_COMPACTION_NOTICE_CLOSE =
   "The platform controls compaction. Do not attempt to start, defer or cancel it.";
 
+function stripSystemMessageWrapper(text: string): string {
+  let body = text.trim();
+  if (!body.startsWith(SYSTEM_MESSAGE_MODEL_PREFIX)) {
+    return body;
+  }
+  body = body.slice(SYSTEM_MESSAGE_MODEL_PREFIX.length).trimStart();
+  if (body.startsWith(SYSTEM_MESSAGE_MODEL_EXPLANATION)) {
+    body = body.slice(SYSTEM_MESSAGE_MODEL_EXPLANATION.length).trimStart();
+  }
+  return body.trim();
+}
+
 function isHiddenRuntimeUserContext(text: string): boolean {
+  const body = stripSystemMessageWrapper(text);
   return (
-    HIDDEN_TIME_CONTEXT.test(text) ||
-    (text.startsWith(`${PRE_COMPACTION_NOTICE_OPEN}\n`) &&
-      text.endsWith(PRE_COMPACTION_NOTICE_CLOSE))
+    HIDDEN_TIME_CONTEXT.test(body) ||
+    (body.startsWith(`${PRE_COMPACTION_NOTICE_OPEN}\n`) &&
+      body.endsWith(PRE_COMPACTION_NOTICE_CLOSE))
   );
 }
 

@@ -8,6 +8,8 @@ import {
   renderEasyCompactionRequestEnvelope,
 } from "../../easyclaw/src/agents/compaction-prompt.js";
 import { summarizeInStagesV2 } from "../../easyclaw/src/agents/compaction.js";
+import { finalizeSystemMessagesForModel } from "../../easyclaw/src/agents/system-message-context.js";
+import { buildSystemEntryMessage } from "../../easyclaw/src/sessions/system-entry.js";
 import {
   buildProviderModelDefs,
   contextWindowFor,
@@ -52,6 +54,24 @@ If work is active, continue it and leave it in a state that can be resumed from 
 Tell the user only if compaction may interrupt a sensitive operation, requires their choice, or risks losing content that must remain exact. Do not announce routine compaction.
 
 The platform controls compaction. Do not attempt to start, defer or cancel it.`;
+
+function providerCompactionWarning(explain: boolean) {
+  const warning = buildSystemEntryMessage({
+    type: "compaction-warning",
+    text: COMPACTION_WARNING_TEXT,
+    severity: "warn",
+  });
+  const messages = explain
+    ? [warning]
+    : [
+        buildSystemEntryMessage({
+          type: "compaction-warning",
+          text: "Earlier system context.",
+        }),
+        warning,
+      ];
+  return finalizeSystemMessagesForModel(messages).at(-1);
+}
 
 function v2CompactionMessages(sourceText = "fixture source text") {
   return [
@@ -939,6 +959,7 @@ describe("dev-fake-provider HTTP server", () => {
   it("returns a standard tool call and then a deterministic tool-result reply", async () => {
     const url = await start();
     const command = 'tool exec {"command":"printf tool-ok"}';
+    const wrappedWarning = providerCompactionWarning(true);
     const tools = [
       {
         type: "function",
@@ -954,7 +975,7 @@ describe("dev-fake-provider HTTP server", () => {
       messages: [
         { role: "user", content: command },
         { role: "user", content: "[system] time: 1:30:42pm 6/Jul/2026 UTC [/system]" },
-        { role: "user", content: COMPACTION_WARNING_TEXT },
+        wrappedWarning,
       ],
       tools,
     });
@@ -973,7 +994,7 @@ describe("dev-fake-provider HTTP server", () => {
         [
           { role: "user", content: command },
           { role: "user", content: "[system] time: 1:30:42pm 6/Jul/2026 UTC [/system]" },
-          { role: "user", content: COMPACTION_WARNING_TEXT },
+          wrappedWarning,
         ],
         tools,
       ),
@@ -983,7 +1004,7 @@ describe("dev-fake-provider HTTP server", () => {
           [
             { role: "user", content: command },
             { role: "user", content: "[system] time: 1:30:42pm 6/Jul/2026 UTC [/system]" },
-            { role: "user", content: COMPACTION_WARNING_TEXT },
+            wrappedWarning,
           ],
           tools,
         ) + expectedToolOutputTokens,
@@ -996,7 +1017,7 @@ describe("dev-fake-provider HTTP server", () => {
         first.json.choices[0].message,
         { role: "tool", tool_call_id: call.id, content: "tool-ok" },
         { role: "user", content: "[system] time: 1:31:00pm 6/Jul/2026 UTC [/system]" },
-        { role: "user", content: COMPACTION_WARNING_TEXT },
+        wrappedWarning,
       ],
       tools,
     });
@@ -1010,6 +1031,8 @@ describe("dev-fake-provider HTTP server", () => {
 
   it("runs a bounded two-call chain across hidden compaction notices", async () => {
     const url = await start();
+    const explainedWarning = providerCompactionWarning(true);
+    const subsequentWarning = providerCompactionWarning(false);
     const command = `toolchain ${JSON.stringify([
       { name: "exec", arguments: { command: "printf FIRST_CHAIN_MARKER" } },
       { name: "exec", arguments: { command: "printf SECOND_CHAIN_MARKER" } },
@@ -1039,7 +1062,7 @@ describe("dev-fake-provider HTTP server", () => {
         { role: "user", content: command },
         first.json.choices[0].message,
         { role: "tool", tool_call_id: firstCall.id, content: largeFirstResult },
-        { role: "user", content: COMPACTION_WARNING_TEXT },
+        explainedWarning,
       ],
       tools,
     });
@@ -1056,7 +1079,7 @@ describe("dev-fake-provider HTTP server", () => {
         { role: "user", content: command },
         first.json.choices[0].message,
         { role: "tool", tool_call_id: firstCall.id, content: largeFirstResult },
-        { role: "user", content: COMPACTION_WARNING_TEXT },
+        subsequentWarning,
         second.json.choices[0].message,
         { role: "tool", tool_call_id: secondCall.id, content: "SECOND_CHAIN_MARKER" },
       ],
