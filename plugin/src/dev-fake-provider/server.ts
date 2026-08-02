@@ -9,10 +9,10 @@
 //   toolchain <two-call-json-array> -> two sequential calls on tool-128k
 //   <other>   -> echo the user message back verbatim
 //
-// Context-window enforcement: prompt tokens are estimated as
-// ceil(JSON.stringify(messages).length / 4). If that exceeds the requested
-// model's window the server returns HTTP 400 whose body carries the substring
-// `context_window_exceeded`, which is what openclaw's
+// Context-window enforcement: prompt tokens are estimated from the serialised
+// messages plus offered tool schemas at four characters per token. If that
+// exceeds the requested model's window the server returns HTTP 400 whose body
+// carries the substring `context_window_exceeded`, which is what openclaw's
 // isLikelyContextOverflowError matches to trigger auto-compaction.
 //
 // Pure helpers are exported for unit testing; the module imports node builtins
@@ -179,9 +179,11 @@ type ToolSimulationDecision =
   | { kind: "tool_call"; call: ChatToolCall }
   | { kind: "reply"; reply: string };
 
-/** Rough token estimate: ~4 chars per token over the serialised messages. */
-export function estimatePromptTokens(messages: unknown): number {
-  return Math.ceil(JSON.stringify(messages ?? []).length / 4);
+/** Rough token estimate: ~4 chars per token over messages and offered tools. */
+export function estimatePromptTokens(messages: unknown, tools?: unknown): number {
+  const messageChars = JSON.stringify(messages ?? []).length;
+  const toolChars = tools === undefined ? 0 : JSON.stringify(tools).length;
+  return Math.ceil((messageChars + toolChars) / 4);
 }
 
 function extractText(content: unknown): string {
@@ -1000,7 +1002,7 @@ function handleChatCompletions(
     return;
   }
 
-  const promptTokens = estimatePromptTokens(req.messages);
+  const promptTokens = estimatePromptTokens(req.messages, req.tools); // secret-scan-ok -- simulated usage count
   if (promptTokens > contextWindow) {
     logger?.info(
       `[dev-fake] overflow: model=${modelId} est=${promptTokens} > window=${contextWindow}`,

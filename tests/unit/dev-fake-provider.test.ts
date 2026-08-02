@@ -246,10 +246,13 @@ describe("dev-fake-provider catalogue", () => {
     }
   });
 
-  it("estimates ~4 chars per token over the serialised messages", () => {
+  it("estimates ~4 chars per token over serialised messages and tools", () => {
     const messages = [{ role: "user", content: "x".repeat(400) }];
-    const est = estimatePromptTokens(messages);
-    expect(est).toBe(Math.ceil(JSON.stringify(messages).length / 4));
+    const tools = [{ type: "function", function: { name: "read", description: "y".repeat(80) } }];
+    const est = estimatePromptTokens(messages, tools);
+    expect(est).toBe(
+      Math.ceil((JSON.stringify(messages).length + JSON.stringify(tools).length) / 4),
+    );
   });
 
   it("overflow error body carries the context_window_exceeded marker", () => {
@@ -683,6 +686,26 @@ describe("dev-fake-provider HTTP server", () => {
     expect(json.error.code).toBe("context_window_exceeded");
   });
 
+  it("returns 400 when offered tool schemas push an otherwise fitting prompt over the window", async () => {
+    const url = await start();
+    const messages = [{ role: "user", content: "x".repeat(60_000) }];
+    const tools = [
+      {
+        type: "function",
+        function: {
+          name: "large_schema",
+          description: "y".repeat(5_000),
+          parameters: { type: "object" },
+        },
+      },
+    ];
+    expect(estimatePromptTokens(messages)).toBeLessThanOrEqual(16_000);
+    expect(estimatePromptTokens(messages, tools)).toBeGreaterThan(16_000);
+    const { status, json } = await post(url, { model: "echo-16k", messages, tools });
+    expect(status).toBe(400);
+    expect(json.error.code).toBe("context_window_exceeded");
+  });
+
   it("enforces the context window before entering compaction fixture mode", async () => {
     const url = await start();
     const messages = v2CompactionMessages("padding ".repeat(10_000));
@@ -946,18 +969,24 @@ describe("dev-fake-provider HTTP server", () => {
       (call.function.name.length + call.function.arguments.length) / 4,
     );
     expect(first.json.usage).toEqual({
-      prompt_tokens: /* secret-scan-ok -- simulated token count */ estimatePromptTokens([
-        { role: "user", content: command },
-        { role: "user", content: "[system] time: 1:30:42pm 6/Jul/2026 UTC [/system]" },
-        { role: "user", content: COMPACTION_WARNING_TEXT },
-      ]),
-      completion_tokens: expectedToolOutputTokens, // secret-scan-ok: simulated usage count
-      total_tokens:
-        estimatePromptTokens([
+      prompt_tokens: /* secret-scan-ok -- simulated token count */ estimatePromptTokens(
+        [
           { role: "user", content: command },
           { role: "user", content: "[system] time: 1:30:42pm 6/Jul/2026 UTC [/system]" },
           { role: "user", content: COMPACTION_WARNING_TEXT },
-        ]) + expectedToolOutputTokens,
+        ],
+        tools,
+      ),
+      completion_tokens: expectedToolOutputTokens, // secret-scan-ok: simulated usage count
+      total_tokens:
+        estimatePromptTokens(
+          [
+            { role: "user", content: command },
+            { role: "user", content: "[system] time: 1:30:42pm 6/Jul/2026 UTC [/system]" },
+            { role: "user", content: COMPACTION_WARNING_TEXT },
+          ],
+          tools,
+        ) + expectedToolOutputTokens,
     });
 
     const second = await post(url, {
@@ -1042,19 +1071,21 @@ describe("dev-fake-provider HTTP server", () => {
 
   it("streams an OpenAI-compatible tool-call delta", async () => {
     const url = await start();
+    const messages = [{ role: "user", content: 'tool read {"path":"README.md"}' }];
+    const tools = [
+      {
+        type: "function",
+        function: { name: "read", parameters: { type: "object" } },
+      },
+    ];
     const res = await fetch(url, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
         model: DEV_FAKE_TOOL_MODEL_ID,
         stream: true,
-        messages: [{ role: "user", content: 'tool read {"path":"README.md"}' }],
-        tools: [
-          {
-            type: "function",
-            function: { name: "read", parameters: { type: "object" } },
-          },
-        ],
+        messages,
+        tools,
       }),
     });
     expect(res.status).toBe(200);
@@ -1063,9 +1094,10 @@ describe("dev-fake-provider HTTP server", () => {
     expect(text).toContain('"name":"read"');
     expect(text).toContain('"arguments":"{\\"path\\":\\"README.md\\"}"');
     const frames = parseSseFrames(text);
-    const promptTokens = /* secret-scan-ok -- simulated token count */ estimatePromptTokens([
-      { role: "user", content: 'tool read {"path":"README.md"}' },
-    ]);
+    const promptTokens = /* secret-scan-ok -- simulated token count */ estimatePromptTokens(
+      messages,
+      tools,
+    );
     const completionTokens = Math.ceil(("read".length + '{"path":"README.md"}'.length) / 4);
     expect(frames.find((frame) => frame.usage)?.usage).toEqual({
       prompt_tokens: promptTokens, // secret-scan-ok: simulated usage count
