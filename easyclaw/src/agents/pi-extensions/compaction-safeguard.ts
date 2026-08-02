@@ -1554,6 +1554,12 @@ export default function compactionSafeguardExtension(api: ExtensionAPI): void {
                 })
               : { ok: false as const, reason: "group_reportless" };
           const hasValidReport = assembledReport.ok;
+          if (!hasValidReport) {
+            log.warn(
+              `[compaction-report] assembly rejected reason=${assembledReport.reason} ` +
+                `fragments=${reportFragments.length} sourceEntries=${orderedEntryIds.length}.`,
+            );
+          }
           completed = {
             summary: finalAssembly.checkpoint,
             report: hasValidReport ? assembledReport.report : null,

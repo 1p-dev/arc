@@ -663,20 +663,31 @@ async function retryV2Report(params: {
       checkpointOutputAllowanceTokens: 1,
       reportOnly: true,
     });
-    if (!decoded.report.ok) return null;
+    if (!decoded.report.ok) {
+      log.warn(
+        `[compaction-report] repair decode rejected reason=${decoded.report.reason} ` +
+          `sourceEntries=${params.sourceEntryIds.length}.`,
+      );
+      return null;
+    }
     const validated = validateCompactionReport({
       report: decoded.report.text,
       serializedConversation: params.serializedConversation,
       expectedNonce: params.expectedNonce,
       coveredRange: params.sourceRange,
     });
-    return validated.ok
-      ? {
-          report: validated.report,
-          coveredRange: params.sourceRange,
-          entryIds: params.sourceEntryIds,
-        }
-      : null;
+    if (!validated.ok) {
+      log.warn(
+        `[compaction-report] repair validation rejected reasons=${validated.reasons.join(",")} ` +
+          `sourceEntries=${params.sourceEntryIds.length} citations=${validated.citations.length}.`,
+      );
+      return null;
+    }
+    return {
+      report: validated.report,
+      coveredRange: params.sourceRange,
+      entryIds: params.sourceEntryIds,
+    };
   } catch (error) {
     if (isAbortError(error)) throw error;
     return null;
@@ -912,6 +923,13 @@ async function summarizeV2SerializedConversation(params: {
       reportStatus: "valid",
     };
   }
+  log.warn(
+    decoded.report.ok
+      ? `[compaction-report] validation rejected reasons=${validatedReport?.reasons.join(",") ?? "unknown"} ` +
+          `sourceEntries=${sourceEntryIds.length} citations=${validatedReport?.citations.length ?? 0}.`
+      : `[compaction-report] decode rejected reason=${decoded.report.reason} ` +
+          `sourceEntries=${sourceEntryIds.length}.`,
+  );
 
   let retriedReport: CompactionReportFragment | null = null;
   if (params.reportRetryBudget.remaining > 0) {
