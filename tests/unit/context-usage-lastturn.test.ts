@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as nodeFs from "node:fs";
 import * as nodeOs from "node:os";
 import * as nodePath from "node:path";
+import { getChatCatalogDb } from "openclaw/plugin-sdk/chat-catalog";
 
 // getSessionContextUsage pulls the model/window from loadSessionMeta (which
 // reads the session store). Stub it so the test only exercises the index-row
@@ -14,15 +15,24 @@ vi.mock("../../plugin/src/tools/debug-utils.js", () => ({
   })),
 }));
 
-import { closeDb, getDb, setDbPathForTests } from "../../plugin/src/db.js";
-import { getSessionContextUsage } from "../../plugin/src/session-context-usage.js";
+import { closeDb, setDbPathForTests } from "../../plugin/src/db.js";
+import {
+  getSessionContextUsage,
+  recordSessionCompactionPolicy,
+} from "../../plugin/src/session-context-usage.js";
 import { derivePromptTokensFromRawUsage } from "../../plugin/src/hooks/last-call-usage.js";
+import { loadSessionMeta } from "../../plugin/src/tools/debug-utils.js";
 
 let tmpDir: string;
 
 beforeEach(() => {
   tmpDir = nodeFs.mkdtempSync(nodePath.join(nodeOs.tmpdir(), "ctx-usage-"));
   setDbPathForTests(nodePath.join(tmpDir, "test.db"));
+  vi.mocked(loadSessionMeta).mockResolvedValue({
+    model: "claude-opus-4-8",
+    modelProvider: "anthropic",
+    contextTokens: 1_000_000,
+  });
 });
 
 afterEach(() => {
@@ -48,7 +58,7 @@ function insertRow(params: {
     };
   };
 }) {
-  getDb()
+  getChatCatalogDb()
     .prepare(
       `INSERT INTO session_index
          (sessionKey, sessionId, agentId, messageCount, createdAt, updatedAt, inputTokens, lastTurnPromptTokens)
@@ -62,7 +72,7 @@ function insertRow(params: {
       params.lastTurnPromptTokens,
     );
   if (params.tracked) {
-    getDb()
+    getChatCatalogDb()
       .prepare(
         `UPDATE session_index SET
            usageSchemaVersion = 1,
@@ -189,10 +199,85 @@ describe("getSessionContextUsage detailed token accounting", () => {
   });
 });
 
+describe("getSessionContextUsage resolved compaction policy", () => {
+  it("keeps a fake model's real 32k window separate from its lower boundaries", async () => {
+    insertRow({
+      sessionKey: "agent:main:aa:fake-32k",
+      inputTokens: 20_000,
+      lastTurnPromptTokens: 20_000,
+    });
+    vi.mocked(loadSessionMeta).mockResolvedValueOnce({
+      sessionId: "sid",
+      model: "fake-32k",
+      modelProvider: "dev",
+      contextTokens: 32_000,
+    });
+    recordSessionCompactionPolicy({
+      sessionKey: "agent:main:aa:fake-32k",
+      sessionId: "sid",
+      provider: "dev",
+      model: "fake-32k",
+      warningBoundaryTokens: 24_000,
+      compactionTriggerTokens: 28_000,
+      suppression: "openai_server",
+    });
+
+    const usage = await getSessionContextUsage("agent:main:aa:fake-32k");
+
+    expect(usage).toMatchObject({
+      contextWindow: 32_000,
+      effective: 20_000,
+      warningBoundaryTokens: 24_000,
+      compactionTriggerTokens: 28_000,
+      suppression: "openai_server",
+    });
+  });
+
+  it("keeps the legacy response shape when no resolved policy was recorded", async () => {
+    insertRow({
+      sessionKey: "agent:main:aa:legacy-policy",
+      inputTokens: 20_000,
+      lastTurnPromptTokens: 20_000,
+    });
+
+    const usage = await getSessionContextUsage("agent:main:aa:legacy-policy");
+
+    expect(usage).not.toHaveProperty("warningBoundaryTokens");
+    expect(usage).not.toHaveProperty("compactionTriggerTokens");
+    expect(usage).not.toHaveProperty("suppression");
+  });
+
+  it("does not expose policy recorded for a replaced session generation", async () => {
+    insertRow({
+      sessionKey: "agent:main:aa:replaced-policy",
+      inputTokens: 20_000,
+      lastTurnPromptTokens: 20_000,
+    });
+    recordSessionCompactionPolicy({
+      sessionKey: "agent:main:aa:replaced-policy",
+      sessionId: "old-sid",
+      provider: "anthropic",
+      model: "claude-opus-4-8",
+      warningBoundaryTokens: 900_000,
+      compactionTriggerTokens: 950_000,
+    });
+
+    const usage = await getSessionContextUsage("agent:main:aa:replaced-policy");
+
+    expect(usage).not.toHaveProperty("warningBoundaryTokens");
+    expect(usage).not.toHaveProperty("compactionTriggerTokens");
+  });
+});
+
 describe("derivePromptTokensFromRawUsage (gateway-predating fallback)", () => {
   it("sums input + cacheRead + cacheWrite of a single camelCase usage", () => {
     expect(
-      derivePromptTokensFromRawUsage({ input: 2, output: 331, cacheRead: 356_323, cacheWrite: 750 }),
+      derivePromptTokensFromRawUsage({
+        input: 2,
+        output: 331,
+        cacheRead: 356_323,
+        cacheWrite: 750,
+      }),
     ).toBe(357_075);
   });
 

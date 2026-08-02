@@ -34,6 +34,90 @@ import {
 } from "./session-index.js";
 import { loadSessionMeta } from "./tools/debug-utils.js";
 
+export type CompactionPolicySuppression = "openai_server";
+
+export type RecordSessionCompactionPolicyParams = {
+  sessionKey: string;
+  sessionId: string;
+  provider?: string;
+  model?: string;
+  warningBoundaryTokens?: number;
+  compactionTriggerTokens?: number;
+  suppression?: CompactionPolicySuppression;
+};
+
+type StoredSessionCompactionPolicy = {
+  sessionId: string;
+  provider?: string;
+  model?: string;
+  warningBoundaryTokens: number;
+  compactionTriggerTokens: number;
+  suppression?: CompactionPolicySuppression;
+};
+
+const MAX_SESSION_COMPACTION_POLICIES = 512;
+const sessionCompactionPolicies = new Map<string, StoredSessionCompactionPolicy>();
+
+function normalizeBoundaryTokens(value: unknown): number | undefined {
+  if (typeof value !== "number" || !Number.isFinite(value) || value < 0) return undefined;
+  return Math.floor(value);
+}
+
+function normalizeOptionalText(value: unknown): string | undefined {
+  return typeof value === "string" && value.trim() ? value.trim() : undefined;
+}
+
+/**
+ * Keep the resolved runner policy beside the current prompt estimate without
+ * re-deriving it in the plugin. This is an optional, bounded runtime cache:
+ * older gateways and the first read after a restart simply return the legacy
+ * context-usage shape until a completed turn publishes fresh policy values.
+ */
+export function recordSessionCompactionPolicy(params: RecordSessionCompactionPolicyParams): void {
+  const sessionKey = params.sessionKey.trim();
+  const sessionId = params.sessionId.trim();
+  if (!sessionKey) return;
+
+  const warningBoundaryTokens = normalizeBoundaryTokens(params.warningBoundaryTokens); // secret-scan-ok -- token count
+  const compactionTriggerTokens = normalizeBoundaryTokens(params.compactionTriggerTokens); // secret-scan-ok -- token count
+  if (!sessionId || warningBoundaryTokens === undefined || compactionTriggerTokens === undefined) {
+    sessionCompactionPolicies.delete(sessionKey);
+    return;
+  }
+  const provider = normalizeOptionalText(params.provider);
+  const model = normalizeOptionalText(params.model);
+
+  sessionCompactionPolicies.delete(sessionKey);
+  sessionCompactionPolicies.set(sessionKey, {
+    sessionId,
+    ...(provider ? { provider } : {}),
+    ...(model ? { model } : {}),
+    warningBoundaryTokens,
+    compactionTriggerTokens,
+    ...(params.suppression === "openai_server" ? { suppression: params.suppression } : {}),
+  });
+
+  if (sessionCompactionPolicies.size <= MAX_SESSION_COMPACTION_POLICIES) return;
+  const oldestSessionKey = sessionCompactionPolicies.keys().next().value;
+  if (typeof oldestSessionKey === "string") sessionCompactionPolicies.delete(oldestSessionKey);
+}
+
+function readSessionCompactionPolicy(params: {
+  sessionKey: string;
+  sessionId: string;
+  provider: string | null;
+  model: string | null;
+}): StoredSessionCompactionPolicy | undefined {
+  const policy = sessionCompactionPolicies.get(params.sessionKey);
+  if (!policy || !params.sessionId || policy.sessionId !== params.sessionId) return undefined;
+  if (policy.provider && params.provider && policy.provider !== params.provider) return undefined;
+  if (policy.model && params.model && policy.model !== params.model) return undefined;
+
+  sessionCompactionPolicies.delete(params.sessionKey);
+  sessionCompactionPolicies.set(params.sessionKey, policy);
+  return policy;
+}
+
 export interface TokenUsageTotals {
   /** Uncached input reported by the provider across the relevant model calls. */
   input: number;
@@ -98,6 +182,12 @@ export interface SessionContextUsage {
    * pinned yet (very new sessions) or the catalogue omitted the field.
    */
   contextWindow: number | null;
+  /** Runner-resolved boundary for the one-per-generation warning. */
+  warningBoundaryTokens?: number;
+  /** Runner-resolved point at which Easy starts automatic compaction. */
+  compactionTriggerTokens?: number;
+  /** Provider mechanism that owns compaction instead of the Easy trigger. */
+  suppression?: CompactionPolicySuppression;
   /** Size of the most recent outgoing prompt (input + cacheRead + cacheWrite). */
   lastTurnPromptTokens: number;
   /** Cumulative input tokens across every turn of the session. */
@@ -207,9 +297,7 @@ export async function getSessionContextUsage(
   // back to. The UI hides the gauge in that case rather than rendering a
   // misleading 0%.
   const pct =
-    contextWindow && effective > 0
-      ? Math.min(100, (effective / contextWindow) * 100)
-      : null;
+    contextWindow && effective > 0 ? Math.min(100, (effective / contextWindow) * 100) : null;
   const bucket: SessionContextUsage["bucket"] =
     pct == null
       ? "unknown"
@@ -222,6 +310,14 @@ export async function getSessionContextUsage(
             : "ok";
 
   const tokenUsage = buildTokenUsage(row);
+  const compactionPolicy = row
+    ? readSessionCompactionPolicy({
+        sessionKey,
+        sessionId: row.sessionId,
+        provider: providerOverride ?? modelProvider,
+        model: modelOverride ?? model,
+      })
+    : undefined;
 
   return {
     sessionKey,
@@ -233,6 +329,13 @@ export async function getSessionContextUsage(
     thinkingLevel,
     fastMode,
     contextWindow,
+    ...(compactionPolicy
+      ? {
+          warningBoundaryTokens: compactionPolicy.warningBoundaryTokens, // secret-scan-ok -- token count
+          compactionTriggerTokens: compactionPolicy.compactionTriggerTokens, // secret-scan-ok -- token count
+          ...(compactionPolicy.suppression ? { suppression: compactionPolicy.suppression } : {}),
+        }
+      : {}),
     lastTurnPromptTokens: lastTurn,
     inputTokens: cumulative,
     tokenUsage,

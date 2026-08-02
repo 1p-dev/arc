@@ -9,7 +9,17 @@ const state = vi.hoisted(() => ({
     contextWindow: 128_000,
     effective: 64_000,
     model: "Claude Opus 4.1",
-  } as { contextWindow: number; effective: number; model: string } | null,
+  } as {
+    contextWindow: number;
+    effective: number;
+    model: string;
+    modelProvider?: string;
+    modelOverride?: string | null;
+    providerOverride?: string | null;
+    warningBoundaryTokens?: number;
+    compactionTriggerTokens?: number;
+    suppression?: "openai_server";
+  } | null,
   chatModel: null as {
     activeModel: string | null;
     effectiveModel: string | null;
@@ -142,7 +152,9 @@ describe("ContextUsageIndicator", () => {
       />,
     );
 
-    const trigger = screen.getByRole("button", { name: /context usage 100% of window/i });
+    const trigger = screen.getByRole("button", {
+      name: /context usage 100% of 372,000-token window/i,
+    });
     fireEvent.focus(trigger);
 
     const tooltip = await screen.findByRole("tooltip");
@@ -182,9 +194,84 @@ describe("ContextUsageIndicator", () => {
     );
 
     expect(document.querySelector("[data-composer-context-handoff]")).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /context usage 25% of window/i })).toHaveAttribute(
-      "data-context-percentage",
-      "25",
+    expect(
+      screen.getByRole("button", {
+        name: /context usage 25% of 128,000-token window/i,
+      }),
+    ).toHaveAttribute("data-context-percentage", "25");
+  });
+
+  it("keeps the real 32,000-token window while using explicit compaction boundaries", async () => {
+    state.contextUsage = {
+      contextWindow: 32_000,
+      effective: 25_000,
+      model: "fake-32k",
+      modelProvider: "dev",
+      warningBoundaryTokens: 24_000,
+      compactionTriggerTokens: 28_000,
+    };
+    state.chatModel = {
+      activeModel: "dev/fake-32k",
+      effectiveModel: "dev/fake-32k",
+      modelReady: true,
+    };
+    state.activeModelLookup = {
+      model: { contextWindow: 32_000, name: "Fake 32k" },
+      settled: true,
+    };
+
+    render(
+      <ContextUsageIndicator
+        sessionRow={undefined}
+        sessionKey="agent:main:fake-32k"
+        onCompactRequest={vi.fn()}
+      />,
     );
+
+    const trigger = screen.getByRole("button", {
+      name: /context usage 78% of 32,000-token window\. close to the compaction point/i,
+    });
+    const progressCircle = trigger.querySelectorAll("circle")[1];
+    expect(progressCircle).toHaveClass("stroke-[hsl(var(--status-warn))]");
+
+    fireEvent.focus(trigger);
+    const tooltip = await screen.findByRole("tooltip");
+    expect(within(tooltip).getByText("25k / 32k (78%)")).toBeInTheDocument();
+    expect(within(tooltip).getByText("Warning point")).toBeInTheDocument();
+    expect(within(tooltip).getByText("24k")).toBeInTheDocument();
+    expect(within(tooltip).getByText("Compaction trigger")).toBeInTheDocument();
+    expect(within(tooltip).getByText("28k")).toBeInTheDocument();
+    expect(within(tooltip).getByText("Close to the compaction point.")).toBeInTheDocument();
+  });
+
+  it("keeps the generic fullness colour and description when policy fields are absent", async () => {
+    state.contextUsage = {
+      contextWindow: 32_000,
+      effective: 25_000,
+      model: "fake-32k",
+      modelProvider: "dev",
+    };
+
+    render(
+      <ContextUsageIndicator
+        sessionRow={undefined}
+        sessionKey="agent:main:legacy-policy"
+        onCompactRequest={vi.fn()}
+      />,
+    );
+
+    const trigger = screen.getByRole("button", {
+      name: /context usage 78% of 32,000-token window\. filling up/i,
+    });
+    const progressCircle = trigger.querySelectorAll("circle")[1];
+    expect(progressCircle).toHaveClass("stroke-[hsl(var(--status-warn))]");
+
+    fireEvent.focus(trigger);
+    const tooltip = await screen.findByRole("tooltip");
+    expect(
+      within(tooltip).getByText("Filling up; compaction will trigger near 80%."),
+    ).toBeInTheDocument();
+    expect(within(tooltip).queryByText("Warning point")).not.toBeInTheDocument();
+    expect(within(tooltip).queryByText("Compaction trigger")).not.toBeInTheDocument();
   });
 });

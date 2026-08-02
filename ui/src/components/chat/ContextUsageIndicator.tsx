@@ -15,26 +15,13 @@
  * Behaviour:
  *   - Hidden when there's no usable data (no token count or no model window).
  *   - Stroke fills clockwise from 12 o'clock.
- *   - Colour ramps from muted to warn to destructive as the % grows, so the
- *     operator notices when the thread is approaching the compaction
- *     threshold (~80%) without having to read the number.
+ *   - Colour remains a generic fullness scale. Compaction status comes from
+ *     the optional runner-resolved warning and trigger fields instead.
  *
- * IMPORTANT: the gauge means different things on different providers.
- *   - Direct OpenAI (api.openai.com, openai-responses api): the gateway
- *     passes `compact_threshold: 70% * contextWindow` so OpenAI's server
- *     auto-compacts inline at ~70%. A 70-79% reading there means
- *     "server is about to / has just compacted, no action needed".
- *   - openai-codex (chatgpt.com), Anthropic, OpenRouter, xAI, Google, etc:
- *     NO proactive trigger. The runner only reacts to a
- *     `context_window_exceeded` error from the provider, which lands at
- *     ~100%. A 70-95% reading on these means "real headroom is shrinking
- *     and the next big turn could trigger a slow reactive compact".
- *   - The colour bands are deliberately conservative (destructive >=80%)
- *     because we render one gauge for all providers and the
- *     non-OpenAI-direct case dominates in practice.
- *   - See openclaw/src/agents/pi-embedded-runner/openai-stream-wrappers.ts
- *     for the server-side trigger code path, and run.ts:1075+ for the
- *     reactive fallback that covers everything else.
+ * The denominator is always the real provider-surface model window. Warning,
+ * trigger, reserve and compactor headroom values are separate policy details
+ * and never make the displayed model look smaller. Older gateways omit those
+ * details, so the existing percentage descriptions remain the fallback.
  */
 
 import { useCallback, useState } from "react";
@@ -58,7 +45,19 @@ import { ComposerActionTooltip } from "@/components/chat/ComposerActionTooltip";
 import { getSidebarChatControlsHandoff } from "@/lib/sidebar-navigation";
 
 const CONTEXT_GAUGE_TRIGGER_CLASS =
-  "shrink-0 w-8 h-8 min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 rounded-full hover:bg-accent flex items-center justify-center transition-colors text-muted-foreground hover:text-foreground";
+  "shrink-0 w-8 h-8 min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 rounded-full hover:bg-accent flex items-center justify-center transition-colors text-muted-foreground hover:text-foreground touch-manipulation focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2";
+
+type ContextUsagePolicy = {
+  warningBoundaryTokens?: number;
+  compactionTriggerTokens?: number;
+  suppression?: "openai_server";
+};
+
+function normalizePolicyBoundary(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0
+    ? Math.floor(value)
+    : undefined;
+}
 
 export function ContextUsageGaugeIcon({
   percentage,
@@ -79,21 +78,8 @@ export function ContextUsageGaugeIcon({
         : "stroke-muted-foreground";
 
   return (
-    <svg
-      width="18"
-      height="18"
-      viewBox="0 0 16 16"
-      aria-hidden="true"
-      className={className}
-    >
-      <circle
-        cx="8"
-        cy="8"
-        r={radius}
-        fill="none"
-        strokeWidth="2.25"
-        className="stroke-border"
-      />
+    <svg width="18" height="18" viewBox="0 0 16 16" aria-hidden="true" className={className}>
+      <circle cx="8" cy="8" r={radius} fill="none" strokeWidth="2.25" className="stroke-border" />
       <circle
         cx="8"
         cy="8"
@@ -104,8 +90,7 @@ export function ContextUsageGaugeIcon({
         strokeDasharray={circumference}
         strokeDashoffset={dashOffset}
         transform="rotate(-90 8 8)"
-        className={strokeClass}
-        style={{ transition: "stroke-dashoffset 250ms ease-out" }}
+        className={`${strokeClass} transition-[stroke-dashoffset] duration-200 ease-out motion-reduce:transition-none`}
       />
     </svg>
   );
@@ -121,6 +106,10 @@ function formatTokens(n: number | undefined): string {
   if (n >= 1000) return `${Math.round(n / 1000)}k`;
   return String(Math.round(n));
 }
+
+const fullTokenFormatter = new Intl.NumberFormat("en-GB", {
+  maximumFractionDigits: 0,
+});
 
 function CompactConversationDialog({
   open,
@@ -146,21 +135,18 @@ function CompactConversationDialog({
           <DialogTitle>Compact this thread now?</DialogTitle>
           <DialogDescription className="space-y-2">
             <span className="block">
-              Compacting is useful: it summarises the older parts of this
-              conversation and frees up room in the model's context window so
-              the chat can keep going without slowing down or hitting the
-              limit.
+              Compacting is useful: it summarises the older parts of this conversation and frees up
+              room in the model's context window so the chat can keep going without slowing down or
+              hitting the limit.
             </span>
             <span className="block">
-              But it isn't free. The summary <em>is</em> the new memory of
-              everything before this point. Fine detail in older messages may
-              be paraphrased or dropped, and the assistant cannot re-read the
-              originals afterwards.
+              But it isn't free. The summary <em>is</em> the new memory of everything before this
+              point. Fine detail in older messages may be paraphrased or dropped, and the assistant
+              cannot re-read the originals afterwards.
             </span>
             <span className="block">
-              Automatic compaction is active on this thread -- it will
-              trigger on its own as the context fills up. Manually
-              compacting now is only worthwhile if you want a clean break
+              Automatic compaction is active on this thread -- it will trigger on its own as the
+              context fills up. Manually compacting now is only worthwhile if you want a clean break
               or you're about to switch to a smaller model.
             </span>
             {usage ? (
@@ -193,11 +179,7 @@ function CompactConversationDialog({
           >
             Compact now
           </Button>
-          <Button
-            type="button"
-            autoFocus
-            onClick={() => onOpenChange(false)}
-          >
+          <Button type="button" autoFocus onClick={() => onOpenChange(false)}>
             Not now
           </Button>
         </DialogFooter>
@@ -300,6 +282,9 @@ export function ContextUsageIndicator({
   // Authoritative per-session usage (single source of truth). Populated once
   // the `session_index.context_usage` RPC resolves; null before that.
   const usage = useSessionContextUsage(sessionKey);
+  // The RPC additions are optional so this component remains compatible while
+  // an older gateway or a freshly restarted runtime returns the legacy shape.
+  const usageWithPolicy = usage as (NonNullable<typeof usage> & ContextUsagePolicy) | null;
 
   // The selected model owns the denominator, including between selection and
   // the first completed turn on that model. Wait for its lightweight catalogue
@@ -310,8 +295,7 @@ export function ContextUsageIndicator({
   const activeModelLookup = useSingleModelLookup(activeProvider, activeModelKey);
   const activeModel = activeModelLookup.model;
   const activeModelReady =
-    chatModel == null ||
-    (chatModel.modelReady && (!activeModelId || activeModelLookup.settled));
+    chatModel == null || (chatModel.modelReady && (!activeModelId || activeModelLookup.settled));
 
   let contextWindow: number | undefined;
   let effective: number | undefined;
@@ -331,8 +315,7 @@ export function ContextUsageIndicator({
     contextWindow = activeModel?.contextWindow;
     const picked = pickEffectiveTokens(sessionRow, contextWindow);
     if (sessionRow && contextWindow && contextWindow > 0) {
-      effective =
-        picked?.tokens ?? sessionRow.lastTurnPromptTokens ?? sessionRow.inputTokens ?? 0;
+      effective = picked?.tokens ?? sessionRow.lastTurnPromptTokens ?? sessionRow.inputTokens ?? 0;
     }
   }
   // The controlled dialog must remain available even before usage settles:
@@ -368,6 +351,26 @@ export function ContextUsageIndicator({
   const modelName = activeModel?.name ?? activeModelKey ?? usage?.model ?? null;
   const pctRounded = pct < 1 ? Math.max(1, Math.round(pct * 10) / 10) : Math.round(pct);
 
+  // A model switch changes the denominator immediately, while the recorded
+  // policy describes the model that completed the previous turn. Apply the
+  // policy only when both identities and the real window still agree.
+  const recordedProvider = usageWithPolicy?.providerOverride ?? usageWithPolicy?.modelProvider;
+  const recordedModel = usageWithPolicy?.modelOverride ?? usageWithPolicy?.model;
+  const policyMatchesActiveModel =
+    !activeModelId ||
+    ((!activeProvider || !recordedProvider || activeProvider === recordedProvider) &&
+      (!activeModelKey || !recordedModel || activeModelKey === recordedModel));
+  const policyMatchesWindow =
+    usageWithPolicy?.contextWindow == null || usageWithPolicy.contextWindow === contextWindow;
+  const useResolvedPolicy = policyMatchesActiveModel && policyMatchesWindow;
+  const warningBoundaryTokens = useResolvedPolicy // secret-scan-ok -- token count
+    ? normalizePolicyBoundary(usageWithPolicy?.warningBoundaryTokens)
+    : undefined;
+  const compactionTriggerTokens = useResolvedPolicy // secret-scan-ok -- token count
+    ? normalizePolicyBoundary(usageWithPolicy?.compactionTriggerTokens)
+    : undefined;
+  const suppression = useResolvedPolicy ? usageWithPolicy?.suppression : undefined;
+
   const barClass =
     pct >= 80
       ? "bg-destructive"
@@ -376,11 +379,19 @@ export function ContextUsageIndicator({
         : "bg-muted-foreground";
 
   const contextStatus =
-    pct >= 80
-      ? "Close to the compaction point."
-      : pct >= 50
-        ? "Filling up; compaction will trigger near 80%."
-        : "Plenty of room remains.";
+    suppression === "openai_server"
+      ? "OpenAI manages automatic compaction for this thread."
+      : compactionTriggerTokens !== undefined && effective >= compactionTriggerTokens
+        ? "At or past the compaction trigger."
+        : warningBoundaryTokens !== undefined && effective >= warningBoundaryTokens
+          ? "Close to the compaction point."
+          : warningBoundaryTokens !== undefined || compactionTriggerTokens !== undefined
+            ? "Below the compaction warning point."
+            : pct >= 80
+              ? "Close to the compaction point."
+              : pct >= 50
+                ? "Filling up; compaction will trigger near 80%."
+                : "Plenty of room remains.";
 
   const tooltipDetails = (
     <div className="space-y-2.5">
@@ -401,6 +412,31 @@ export function ContextUsageIndicator({
               </dd>
             </>
           ) : null}
+          {suppression === "openai_server" ? (
+            <>
+              <dt>Compaction</dt>
+              <dd className="text-right font-medium text-popover-foreground">Managed by OpenAI</dd>
+            </>
+          ) : (
+            <>
+              {warningBoundaryTokens !== undefined ? (
+                <>
+                  <dt>Warning point</dt>
+                  <dd className="text-right font-medium text-popover-foreground">
+                    {formatTokens(warningBoundaryTokens)}
+                  </dd>
+                </>
+              ) : null}
+              {compactionTriggerTokens !== undefined ? (
+                <>
+                  <dt>Compaction trigger</dt>
+                  <dd className="text-right font-medium text-popover-foreground">
+                    {formatTokens(compactionTriggerTokens)}
+                  </dd>
+                </>
+              ) : null}
+            </>
+          )}
         </dl>
       </section>
 
@@ -420,6 +456,7 @@ export function ContextUsageIndicator({
   );
 
   const gauge = <ContextUsageGaugeIcon percentage={pct} />;
+  const accessibleUsage = `Context usage ${pctRounded}% of ${fullTokenFormatter.format(contextWindow)}-token window. ${contextStatus}`;
 
   if (!onCompactRequest) {
     return (
@@ -434,7 +471,7 @@ export function ContextUsageIndicator({
           role="img"
           data-composer-context-indicator
           data-context-percentage={pct}
-          aria-label={`Context usage ${pctRounded}% of window`}
+          aria-label={accessibleUsage}
           className={`${CONTEXT_GAUGE_TRIGGER_CLASS} cursor-default`}
         >
           {gauge}
@@ -457,7 +494,7 @@ export function ContextUsageIndicator({
           data-composer-context-indicator
           data-context-percentage={pct}
           onClick={() => setConfirmOpen(true)}
-          aria-label={`Context usage ${pctRounded}% of window. Click to open compaction confirmation; nothing changes until you confirm.`}
+          aria-label={`${accessibleUsage} Click to open compaction confirmation; nothing changes until you confirm.`}
           className={`${CONTEXT_GAUGE_TRIGGER_CLASS} cursor-pointer`}
         >
           {gauge}
