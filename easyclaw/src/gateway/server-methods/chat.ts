@@ -535,6 +535,7 @@ function appendAssistantTranscriptMessage(params: {
 function appendUserTranscriptMessage(params: {
   message: string;
   savedImages: SavedMedia[];
+  sessionKey: string;
   sessionId: string;
   storePath: string | undefined;
   sessionFile?: string;
@@ -576,6 +577,7 @@ function appendUserTranscriptMessage(params: {
 
   return appendInjectedUserMessageToTranscript({
     transcriptPath,
+    sessionKey: params.sessionKey,
     message: params.message,
     idempotencyKey: params.idempotencyKey,
     clientMessageId: params.clientMessageId,
@@ -1624,6 +1626,7 @@ export const chatHandlers: GatewayRequestHandlers = {
         const persisted = appendUserTranscriptMessage({
           message: parsedMessage,
           savedImages: await persistedImagesPromise,
+          sessionKey,
           sessionId: resolvedSessionId,
           storePath: latestStorePath,
           sessionFile: latestEntry?.sessionFile ?? entry?.sessionFile,

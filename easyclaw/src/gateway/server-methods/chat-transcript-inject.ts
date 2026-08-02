@@ -5,6 +5,7 @@ import {
   getSessionTranscriptSeqForEntry,
   installSessionTranscriptSeqTracker,
 } from "../../sessions/transcript-seq.js";
+import { stampExternalUserMessageTurn } from "../../sessions/turn-stamping.js";
 
 type AppendMessageArg = Parameters<SessionManager["appendMessage"]>[0];
 
@@ -120,6 +121,8 @@ export function appendInjectedAssistantMessageToTranscript(params: {
  */
 export function appendInjectedUserMessageToTranscript(params: {
   transcriptPath: string;
+  /** Canonical session key for shared external-user turn stamping. */
+  sessionKey?: string;
   message: string;
   idempotencyKey?: string;
   clientMessageId?: string;
@@ -145,16 +148,21 @@ export function appendInjectedUserMessageToTranscript(params: {
   try {
     const sessionManager = SessionManager.open(params.transcriptPath);
     installSessionTranscriptSeqTracker(sessionManager);
-    const messageId = sessionManager.appendMessage(messageBody);
+    const stampedMessageBody = stampExternalUserMessageTurn({
+      sessionManager,
+      sessionKey: params.sessionKey,
+      message: messageBody,
+    }) as AppendMessageArg & Record<string, unknown>;
+    const messageId = sessionManager.appendMessage(stampedMessageBody);
     flushSessionManagerWithoutAssistant(sessionManager);
     const messageSeq = getSessionTranscriptSeqForEntry(sessionManager, messageId);
     emitSessionTranscriptUpdate({
       sessionFile: params.transcriptPath,
-      message: messageBody,
+      message: stampedMessageBody,
       messageId,
       ...(messageSeq === undefined ? {} : { messageSeq }),
     });
-    return { ok: true, messageId, message: messageBody };
+    return { ok: true, messageId, message: stampedMessageBody };
   } catch (err) {
     return { ok: false, error: err instanceof Error ? err.message : String(err) };
   }
