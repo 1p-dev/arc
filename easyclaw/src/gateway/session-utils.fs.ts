@@ -207,12 +207,13 @@ function newTranscriptParseState(): TranscriptParseState {
 }
 
 /** Resolve the first existing transcript candidate path, or undefined. */
-function resolveExistingTranscriptPath(
+export function resolveExistingSessionTranscriptPath(
   sessionId: string,
   storePath: string | undefined,
   sessionFile?: string,
+  agentId?: string,
 ): string | undefined {
-  const candidates = resolveSessionTranscriptCandidates(sessionId, storePath, sessionFile);
+  const candidates = resolveSessionTranscriptCandidates(sessionId, storePath, sessionFile, agentId);
   return candidates.find((p) => fs.existsSync(p));
 }
 
@@ -430,7 +431,7 @@ export function readSessionMessages(
   storePath: string | undefined,
   sessionFile?: string,
 ): unknown[] {
-  const filePath = resolveExistingTranscriptPath(sessionId, storePath, sessionFile);
+  const filePath = resolveExistingSessionTranscriptPath(sessionId, storePath, sessionFile);
   if (!filePath) {
     return [];
   }
@@ -462,7 +463,7 @@ export async function readSessionMessagesAsync(
   storePath: string | undefined,
   sessionFile?: string,
 ): Promise<unknown[]> {
-  const filePath = resolveExistingTranscriptPath(sessionId, storePath, sessionFile);
+  const filePath = resolveExistingSessionTranscriptPath(sessionId, storePath, sessionFile);
   if (!filePath) {
     return [];
   }

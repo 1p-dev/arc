@@ -1467,6 +1467,8 @@ export type SetSessionStoreTitleParams = {
   sessionKey: string;
   title: string | null;
   source?: SessionTitleSource;
+  /** Internal composite operations can publish their own legacy domain event. */
+  publish?: boolean;
 };
 
 /**
@@ -1521,7 +1523,7 @@ export async function setSessionStoreTitle(
     }
     return write;
   });
-  if (result.state === "changed") {
+  if (result.state === "changed" && params.publish !== false) {
     publishSessionIndexUpdated(params.sessionKey, {
       action: "title",
       titleSource: result.current?.titleSource ?? null,

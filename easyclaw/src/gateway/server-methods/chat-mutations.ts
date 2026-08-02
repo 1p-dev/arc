@@ -1,0 +1,357 @@
+import { randomUUID } from "node:crypto";
+import * as fs from "node:fs/promises";
+import * as path from "node:path";
+import { resolveSessionLane } from "../../agents/pi-embedded-runner/lanes.js";
+import { updateChat } from "../../chat-catalog/store.js";
+import { publishSessionIndexUpdated } from "../../chat-catalog/title-cache.js";
+import { CURRENT_EASY_SESSION_VERSION, SessionStore } from "../../config/sessions.js";
+import { enqueueCommandInLane } from "../../process/command-queue.js";
+import { inheritSessionProjectId } from "../../projects/store.js";
+import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
+import {
+  applyDeletePlan,
+  extractCoherentPath,
+  indexTranscript,
+  planDelete,
+  writeHeaderOnly,
+  writeRangesFromSource,
+} from "../../sessions/transcript-tree.js";
+import { resolveExistingSessionTranscriptPath } from "../session-utils.fs.js";
+import { loadSessionEntry } from "../session-utils.js";
+import type { GatewayRequestHandlers } from "./types.js";
+
+type MutationTarget = {
+  sessionKey: string;
+  agentId: string;
+  storePath: string;
+  filePath: string;
+  entry: NonNullable<ReturnType<typeof loadSessionEntry>["entry"]>;
+};
+
+function resolveMutationTarget(requestedSessionKey: string): MutationTarget | null {
+  const loaded = loadSessionEntry(requestedSessionKey);
+  const entry = loaded.entry;
+  const sessionId = entry?.sessionId?.trim();
+  if (!entry || !sessionId) return null;
+
+  const agentId = resolveAgentIdFromSessionKey(loaded.canonicalKey);
+  const filePath = resolveExistingSessionTranscriptPath(
+    sessionId,
+    loaded.storePath,
+    entry.sessionFile,
+    agentId,
+  );
+  if (!filePath) return null;
+
+  return {
+    sessionKey: loaded.canonicalKey,
+    agentId,
+    storePath: loaded.storePath,
+    filePath,
+    entry,
+  };
+}
+
+function errorMessage(error: unknown, fallback: string): string {
+  if (error && typeof error === "object" && "message" in error) {
+    const message = (error as { message?: unknown }).message;
+    if (typeof message === "string") return message;
+  }
+  return fallback;
+}
+
+export const chatMutationHandlers: GatewayRequestHandlers = {
+  "chat.fork": async ({ params, respond }) => {
+    const p = params as {
+      sourceSessionKey?: string;
+      /** Keep entries with seq <= transcriptSeq (default: all). */
+      transcriptSeq?: number;
+      /** @deprecated Legacy positional count. Use transcriptSeq instead. */
+      messageCount?: number;
+    };
+    const { sourceSessionKey } = p;
+    if (!sourceSessionKey) {
+      respond(false, { error: "missing sourceSessionKey" });
+      return;
+    }
+
+    const cutoffSeq =
+      typeof p.transcriptSeq === "number" && p.transcriptSeq > 0 ? p.transcriptSeq : Infinity;
+    const laneKey = loadSessionEntry(sourceSessionKey).canonicalKey;
+
+    try {
+      await enqueueCommandInLane(resolveSessionLane(laneKey), async () => {
+        const source = resolveMutationTarget(sourceSessionKey);
+        if (!source) {
+          respond(false, {
+            error: "source_not_found",
+            message: "Could not locate source transcript.",
+          });
+          return;
+        }
+
+        const extract = await extractCoherentPath(source.filePath, cutoffSeq);
+        if (!extract.targetFound || extract.pathRanges.length === 0) {
+          respond(false, {
+            error: "empty_transcript",
+            message: "Source transcript has no messages to fork at that point.",
+          });
+          return;
+        }
+        if (!extract.reachedRoot) {
+          respond(false, {
+            error: "incoherent_history",
+            message:
+              "Can't fork here: the history before this point is detached from the start of the conversation. This happens across a compaction or branch boundary -- pick a message that's on the main thread.",
+          });
+          return;
+        }
+
+        const newSessionId = randomUUID();
+        const newSessionKey = `agent:${source.agentId}:aa:${randomUUID()}`;
+        const sessionsDir = path.dirname(source.storePath);
+        await fs.mkdir(sessionsDir, { recursive: true });
+        const newFile = path.join(sessionsDir, `${newSessionId}.jsonl`);
+        const sourceEasySessionVersion =
+          source.entry.easySessionVersion === CURRENT_EASY_SESSION_VERSION
+            ? CURRENT_EASY_SESSION_VERSION
+            : undefined;
+        const baseHeader = (extract.header ?? {
+          type: "session",
+          version: 3,
+        }) as Record<string, unknown>;
+        const newHeader: Record<string, unknown> = {
+          ...baseHeader,
+          type: "session",
+          id: newSessionId,
+          parentSession: source.filePath,
+        };
+        if (sourceEasySessionVersion !== undefined) {
+          newHeader.easySessionVersion = sourceEasySessionVersion;
+        } else {
+          delete newHeader.easySessionVersion;
+        }
+
+        await writeRangesFromSource({
+          sourceFile: source.filePath,
+          destination: newFile,
+          headerLine: JSON.stringify(newHeader),
+          ranges: extract.pathRanges,
+          inPlace: false,
+        });
+
+        const nowMs = Date.now();
+        const now = new Date(nowMs).toISOString();
+        await SessionStore.upsert(source.storePath, newSessionKey, {
+          sessionId: newSessionId,
+          ...(sourceEasySessionVersion !== undefined
+            ? { easySessionVersion: sourceEasySessionVersion }
+            : {}),
+          sessionFile: newFile,
+          updatedAt: nowMs,
+          label: source.entry.label ? `Fork of ${source.entry.label}` : undefined,
+        });
+
+        const forkTitle = source.entry.title ? `Fork of ${source.entry.title}` : "Forked chat";
+        await SessionStore.setTitle(source.storePath, newSessionKey, forkTitle, "system", {
+          publish: false,
+        });
+        const sourceProjectId = inheritSessionProjectId(source.sessionKey, newSessionKey);
+        updateChat(newSessionKey, {
+          usageSchemaVersion:
+            sourceEasySessionVersion === CURRENT_EASY_SESSION_VERSION
+              ? CURRENT_EASY_SESSION_VERSION
+              : 0,
+          messageCount: extract.messageCount,
+          lastTextAt: now,
+          updatedAt: now,
+        });
+        publishSessionIndexUpdated(newSessionKey, {
+          action: "fork",
+          projectId: sourceProjectId,
+        });
+
+        respond(true, {
+          sessionKey: newSessionKey,
+          sessionId: newSessionId,
+          projectId: sourceProjectId,
+          title: forkTitle,
+          messagesCopied: extract.messageCount,
+        });
+      });
+    } catch (error) {
+      respond(false, { message: errorMessage(error, "Failed to fork chat") });
+    }
+  },
+
+  "chat.deleteMessage": async ({ params, respond }) => {
+    const p = params as {
+      sessionKey?: string;
+      /** Transcript seq number(s) to delete. */
+      transcriptSeqs?: number[];
+      /** @deprecated Legacy 1-based positional index. Use transcriptSeqs instead. */
+      messageIndex?: number;
+    };
+    const { sessionKey } = p;
+    const seqsToRemove = new Set(
+      Array.isArray(p.transcriptSeqs) && p.transcriptSeqs.length > 0
+        ? p.transcriptSeqs
+        : typeof p.messageIndex === "number" && p.messageIndex >= 1
+          ? [p.messageIndex]
+          : [],
+    );
+    if (!sessionKey || seqsToRemove.size === 0) {
+      respond(false, { error: "sessionKey and transcriptSeqs (non-empty) are required" });
+      return;
+    }
+
+    const laneKey = loadSessionEntry(sessionKey).canonicalKey;
+    try {
+      await enqueueCommandInLane(resolveSessionLane(laneKey), async () => {
+        const target = resolveMutationTarget(sessionKey);
+        if (!target) {
+          respond(false, {
+            error: "session_not_found",
+            message: "Could not locate transcript.",
+          });
+          return;
+        }
+
+        const plan = planDelete(await indexTranscript(target.filePath), seqsToRemove);
+        if (!plan.ok) {
+          if (plan.error === "no_match") {
+            respond(false, {
+              error: "message_not_found",
+              message: "No matching transcript entries found.",
+            });
+          } else {
+            respond(false, {
+              error: "incoherent_result",
+              message:
+                "Can't delete that here: it would detach the rest of the conversation from its start. Try deleting a different message.",
+            });
+          }
+          return;
+        }
+
+        await applyDeletePlan(target.filePath, plan);
+        const remaining = plan.totalMessageCount - plan.removedMessageCount;
+        updateChat(target.sessionKey, {
+          messageCount: remaining,
+          updatedAt: new Date().toISOString(),
+        });
+        publishSessionIndexUpdated(target.sessionKey, { action: "message_delete" });
+        respond(true, { ok: true, messagesRemaining: remaining });
+      });
+    } catch (error) {
+      respond(false, { message: errorMessage(error, "Failed to delete message") });
+    }
+  },
+
+  "chat.rewind": async ({ params, respond }) => {
+    const p = params as {
+      sessionKey?: string;
+      /** Keep entries with seq <= transcriptSeq. Zero keeps only the header. */
+      transcriptSeq?: number;
+      /** @deprecated Legacy 1-based positional index. Use transcriptSeq instead. */
+      messageIndex?: number;
+    };
+    const { sessionKey } = p;
+    const cutoffSeq =
+      typeof p.transcriptSeq === "number"
+        ? p.transcriptSeq
+        : typeof p.messageIndex === "number"
+          ? p.messageIndex
+          : -1;
+    if (!sessionKey || cutoffSeq < 0) {
+      respond(false, { error: "sessionKey and transcriptSeq (>= 0) are required" });
+      return;
+    }
+
+    const laneKey = loadSessionEntry(sessionKey).canonicalKey;
+    try {
+      await enqueueCommandInLane(resolveSessionLane(laneKey), async () => {
+        const target = resolveMutationTarget(sessionKey);
+        if (!target) {
+          respond(false, {
+            error: "session_not_found",
+            message: "Could not locate transcript.",
+          });
+          return;
+        }
+
+        const extract = await extractCoherentPath(
+          target.filePath,
+          cutoffSeq === 0 ? -1 : cutoffSeq,
+        );
+        if (!extract.headerLine) {
+          respond(false, {
+            error: "no_header",
+            message: "Transcript has no session header to rewind onto.",
+          });
+          return;
+        }
+
+        if (cutoffSeq === 0 || (!extract.targetFound && extract.steppedOffStart)) {
+          await writeHeaderOnly(target.filePath, extract.headerLine);
+          updateChat(target.sessionKey, {
+            messageCount: 0,
+            updatedAt: new Date().toISOString(),
+          });
+          publishSessionIndexUpdated(target.sessionKey, { action: "rewind" });
+          respond(true, {
+            ok: true,
+            messagesRemoved: extract.totalMessageCount,
+            messagesRemaining: 0,
+          });
+          return;
+        }
+
+        if (!extract.targetFound) {
+          respond(true, {
+            ok: true,
+            messagesRemoved: 0,
+            messagesRemaining: extract.totalMessageCount,
+          });
+          return;
+        }
+        if (!extract.reachedRoot) {
+          respond(false, {
+            error: "incoherent_history",
+            message:
+              "Can't rewind here: the history before this point is detached from the start of the conversation. This happens across a compaction or branch boundary -- pick a message that's on the main thread.",
+          });
+          return;
+        }
+
+        await writeRangesFromSource({
+          sourceFile: target.filePath,
+          destination: target.filePath,
+          headerLine: extract.headerLine,
+          ranges: extract.pathRanges,
+          inPlace: true,
+        });
+
+        const remaining = extract.messageCount;
+        const removedCount = extract.totalMessageCount - remaining;
+        if (removedCount <= 0) {
+          respond(true, { ok: true, messagesRemoved: 0, messagesRemaining: remaining });
+          return;
+        }
+
+        updateChat(target.sessionKey, {
+          messageCount: remaining,
+          updatedAt: new Date().toISOString(),
+        });
+        publishSessionIndexUpdated(target.sessionKey, { action: "rewind" });
+        respond(true, {
+          ok: true,
+          messagesRemoved: removedCount,
+          messagesRemaining: remaining,
+        });
+      });
+    } catch (error) {
+      respond(false, { message: errorMessage(error, "Failed to rewind chat") });
+    }
+  },
+};

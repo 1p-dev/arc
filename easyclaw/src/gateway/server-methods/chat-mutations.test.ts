@@ -1,0 +1,237 @@
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { resolveSessionLane } from "../../agents/pi-embedded-runner/lanes.js";
+import { getChat, updateChat } from "../../chat-catalog/store.js";
+import { clearConfigCache } from "../../config/config.js";
+import { SessionStore } from "../../config/sessions.js";
+import { closeSessionsDb, setSessionsDbPathForTests } from "../../config/sessions/sessions-db.js";
+import { closeEasyDb, setEasyDbPathForTests } from "../../easy-db/database.js";
+import { enqueueCommandInLane } from "../../process/command-queue.js";
+import { createProject, getSessionProjectId, setSessionProjectId } from "../../projects/store.js";
+import {
+  onSessionTranscriptMutation,
+  type SessionTranscriptMutation,
+} from "../../sessions/transcript-mutations.js";
+import { chatMutationHandlers } from "./chat-mutations.js";
+
+const SOURCE_KEY = "agent:main:aa:source-chat";
+const SOURCE_ID = "source-session-id";
+const PUBLISHER_KEY = Symbol.for("easy.session-index.updated.publisher");
+
+let root: string;
+let sessionsDir: string;
+let storePath: string;
+let transcriptPath: string;
+let previousStateDir: string | undefined;
+let previousPublisher: unknown;
+let publishSessionIndexUpdated: ReturnType<typeof vi.fn>;
+
+function message(id: string, parentId: string | null, role: string, text: string) {
+  return {
+    type: "message",
+    id,
+    parentId,
+    timestamp: "2026-08-02T10:00:00.000Z",
+    message: {
+      role,
+      content: [{ type: "text", text }],
+      timestamp: 1_775_296_800_000,
+    },
+  };
+}
+
+function writeSourceTranscript(): void {
+  const lines = [
+    { type: "session", version: 3, id: SOURCE_ID, easySessionVersion: 1 },
+    message("entry-1", null, "user", "one"),
+    message("entry-2", "entry-1", "assistant", "two"),
+  ];
+  writeFileSync(transcriptPath, `${lines.map((line) => JSON.stringify(line)).join("\n")}\n`);
+}
+
+async function invoke(method: keyof typeof chatMutationHandlers, params: Record<string, unknown>) {
+  let response: { ok: boolean; payload: unknown } | undefined;
+  await chatMutationHandlers[method]!({
+    params,
+    respond(ok: boolean, payload?: unknown) {
+      response = { ok, payload };
+    },
+  } as never);
+  return response;
+}
+
+beforeEach(async () => {
+  root = mkdtempSync(join(tmpdir(), "chat-mutations-"));
+  sessionsDir = join(root, "state", "agents", "main", "sessions");
+  storePath = join(sessionsDir, "sessions.json");
+  transcriptPath = join(sessionsDir, `${SOURCE_ID}.jsonl`);
+  mkdirSync(sessionsDir, { recursive: true });
+
+  previousStateDir = process.env.OPENCLAW_STATE_DIR;
+  process.env.OPENCLAW_STATE_DIR = join(root, "state");
+  clearConfigCache();
+  setSessionsDbPathForTests(join(root, "sessions.db"));
+  setEasyDbPathForTests(join(root, "easy.db"));
+
+  previousPublisher = (globalThis as Record<PropertyKey, unknown>)[PUBLISHER_KEY];
+  publishSessionIndexUpdated = vi.fn();
+  (globalThis as Record<PropertyKey, unknown>)[PUBLISHER_KEY] = publishSessionIndexUpdated;
+
+  writeSourceTranscript();
+  await SessionStore.upsert(storePath, SOURCE_KEY, {
+    sessionId: SOURCE_ID,
+    sessionFile: transcriptPath,
+    easySessionVersion: 1,
+    updatedAt: Date.now(),
+    label: "Source label",
+  });
+  await SessionStore.setTitle(storePath, SOURCE_KEY, "Original chat", "system");
+  updateChat(SOURCE_KEY, {
+    messageCount: 2,
+    lastTextAt: "2026-08-02T10:00:00.000Z",
+    updatedAt: "2026-08-02T10:00:00.000Z",
+  });
+  publishSessionIndexUpdated.mockClear();
+});
+
+afterEach(() => {
+  const registry = globalThis as Record<PropertyKey, unknown>;
+  if (previousPublisher === undefined) delete registry[PUBLISHER_KEY];
+  else registry[PUBLISHER_KEY] = previousPublisher;
+  closeEasyDb();
+  setEasyDbPathForTests(null);
+  closeSessionsDb();
+  setSessionsDbPathForTests(null);
+  if (previousStateDir === undefined) delete process.env.OPENCLAW_STATE_DIR;
+  else process.env.OPENCLAW_STATE_DIR = previousStateDir;
+  clearConfigCache();
+  rmSync(root, { recursive: true, force: true });
+});
+
+describe("native chat transcript mutations", () => {
+  it("forks through sessions.db title authority and the real Project/catalogue services", async () => {
+    const project = createProject({ name: "Fork destination" });
+    setSessionProjectId(SOURCE_KEY, project.id);
+    const mutations: SessionTranscriptMutation[] = [];
+    const unsubscribe = onSessionTranscriptMutation((mutation) => mutations.push(mutation));
+
+    const response = await invoke("chat.fork", { sourceSessionKey: SOURCE_KEY });
+    unsubscribe();
+
+    expect(response?.ok).toBe(true);
+    expect(response?.payload).toMatchObject({
+      projectId: project.id,
+      title: "Fork of Original chat",
+      messagesCopied: 2,
+    });
+    const payload = response!.payload as {
+      sessionKey: string;
+      sessionId: string;
+      projectId: string;
+      title: string;
+      messagesCopied: number;
+    };
+    expect(Object.keys(payload).sort()).toEqual(
+      ["messagesCopied", "projectId", "sessionId", "sessionKey", "title"].sort(),
+    );
+    const forkEntry = SessionStore.get(storePath, payload.sessionKey);
+    expect(forkEntry).toMatchObject({
+      sessionId: payload.sessionId,
+      title: "Fork of Original chat",
+      titleSource: "system",
+      label: "Fork of Source label",
+    });
+    expect(getSessionProjectId(payload.sessionKey)).toBe(project.id);
+    expect(getChat(payload.sessionKey)).toMatchObject({
+      projectId: project.id,
+      messageCount: 2,
+      title: "Fork of Original chat",
+    });
+    const header = JSON.parse(readFileSync(forkEntry!.sessionFile!, "utf8").split("\n")[0]!);
+    expect(header).toMatchObject({
+      id: payload.sessionId,
+      parentSession: transcriptPath,
+      easySessionVersion: 1,
+    });
+    expect(mutations).toContainEqual(
+      expect.objectContaining({
+        kind: "invalidate",
+        path: resolve(forkEntry!.sessionFile!),
+        reason: "replace",
+      }),
+    );
+    expect(publishSessionIndexUpdated).toHaveBeenCalledWith(payload.sessionKey, {
+      action: "fork",
+      projectId: project.id,
+    });
+    expect(publishSessionIndexUpdated).toHaveBeenCalledTimes(1);
+  });
+
+  it("deletes the addressed entry and preserves the existing wire response", async () => {
+    const mutations: SessionTranscriptMutation[] = [];
+    const unsubscribe = onSessionTranscriptMutation((mutation) => mutations.push(mutation));
+
+    const response = await invoke("chat.deleteMessage", {
+      sessionKey: SOURCE_KEY,
+      transcriptSeqs: [1],
+    });
+    unsubscribe();
+
+    expect(response).toEqual({
+      ok: true,
+      payload: { ok: true, messagesRemaining: 1 },
+    });
+    expect(getChat(SOURCE_KEY)?.messageCount).toBe(1);
+    expect(readFileSync(transcriptPath, "utf8")).not.toContain('"id":"entry-1"');
+    expect(mutations).toContainEqual(
+      expect.objectContaining({
+        kind: "invalidate",
+        path: resolve(transcriptPath),
+        reason: "rewrite",
+      }),
+    );
+    expect(publishSessionIndexUpdated).toHaveBeenCalledWith(SOURCE_KEY, {
+      action: "message_delete",
+    });
+  });
+
+  it("serializes rewind behind the live session lane", async () => {
+    let releaseBlocker!: () => void;
+    let blockerStarted!: () => void;
+    const started = new Promise<void>((resolveStarted) => {
+      blockerStarted = resolveStarted;
+    });
+    const release = new Promise<void>((resolveRelease) => {
+      releaseBlocker = resolveRelease;
+    });
+    const blocker = enqueueCommandInLane(resolveSessionLane(SOURCE_KEY), async () => {
+      blockerStarted();
+      await release;
+    });
+    await started;
+
+    let response: { ok: boolean; payload: unknown } | undefined;
+    const rewind = chatMutationHandlers["chat.rewind"]!({
+      params: { sessionKey: SOURCE_KEY, transcriptSeq: 1 },
+      respond(ok: boolean, payload?: unknown) {
+        response = { ok, payload };
+      },
+    } as never);
+    await new Promise<void>((resolveTick) => setImmediate(resolveTick));
+    expect(response).toBeUndefined();
+    expect(readFileSync(transcriptPath, "utf8")).toContain('"id":"entry-2"');
+
+    releaseBlocker();
+    await blocker;
+    await rewind;
+
+    expect(response).toEqual({
+      ok: true,
+      payload: { ok: true, messagesRemoved: 1, messagesRemaining: 1 },
+    });
+    expect(getChat(SOURCE_KEY)?.messageCount).toBe(1);
+    expect(readFileSync(transcriptPath, "utf8")).not.toContain('"id":"entry-2"');
+  });
+});

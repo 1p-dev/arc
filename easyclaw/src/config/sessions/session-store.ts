@@ -86,8 +86,15 @@ export const SessionStore = {
     sessionKey: string,
     title: string | null,
     source: SessionTitleSource = "system",
+    options?: { publish?: boolean },
   ): ReturnType<typeof setSessionStoreTitle> {
-    return setSessionStoreTitle({ storePath, sessionKey, title, source });
+    return setSessionStoreTitle({
+      storePath,
+      sessionKey,
+      title,
+      source,
+      publish: options?.publish,
+    });
   },
 
   /** Import a pristine cache-only title once the authoritative row exists. */

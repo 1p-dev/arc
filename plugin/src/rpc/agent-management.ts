@@ -9,8 +9,8 @@ import { emitSessionIndexUpdated } from "../events/publishers.js";
 import {
   sessionIndexGet,
   sessionIndexSetKind,
-  sessionIndexSetTitle,
 } from "../session-index.js";
+import { seedAuthoritativeSessionTitle } from "../session-title-authority.js";
 import { parseAgentIdFromKey } from "../tools/debug-utils.js";
 import { forgeActiveSessions } from "../forge-directive.js";
 import { flowEditorSessions } from "../flow-editor-directive.js";
@@ -332,7 +332,7 @@ export function registerAgentManagementRpcs(api: OpenClawPluginApi): void {
   // `forgeActiveSessions` flag still engages for this turn so current
   // prompt-build gets the forge skills, but we don't scribble over the
   // durable kind.
-  api.registerGatewayMethod("forge.session.activate", ({ params, respond }: any) => {
+  api.registerGatewayMethod("forge.session.activate", async ({ params, respond }: any) => {
     const sessionKey = params?.sessionKey as string | undefined;
     if (!sessionKey) { respond(false, { error: "missing sessionKey" }); return; }
     forgeActiveSessions.set(sessionKey, Date.now());
@@ -342,7 +342,7 @@ export function registerAgentManagementRpcs(api: OpenClawPluginApi): void {
     // session_index.currentPreview ({kind:"forge"}), not a session kind.
     const existing = sessionIndexGet(sessionKey);
     if ((!existing || existing.messageCount === 0) && !existing?.title) {
-      sessionIndexSetTitle(sessionKey, "New Agent");
+      await seedAuthoritativeSessionTitle({ sessionKey, title: "New Agent" });
     }
 
     // Failsafe: clean entries older than 1 hour
@@ -362,7 +362,7 @@ export function registerAgentManagementRpcs(api: OpenClawPluginApi): void {
   // Called by the UI when the operator clicks "Edit flow" on the Flows page.
   // Marks the session so `before_prompt_build` injects the flowdown skill
   // and a directive with the flow file path.
-  api.registerGatewayMethod("flowEditor.session.activate", ({ params, respond }: any) => {
+  api.registerGatewayMethod("flowEditor.session.activate", async ({ params, respond }: any) => {
     const sessionKey = params?.sessionKey as string | undefined;
     if (!sessionKey) { respond(false, { error: "missing sessionKey" }); return; }
     const workspaceId = params?.workspaceId as string | undefined;
@@ -382,7 +382,10 @@ export function registerAgentManagementRpcs(api: OpenClawPluginApi): void {
     if (pristine) {
       sessionIndexSetKind(sessionKey, "flow-editor");
       if (!existing?.title) {
-        sessionIndexSetTitle(sessionKey, `Edit: ${flowName || "flow"}`);
+        await seedAuthoritativeSessionTitle({
+          sessionKey,
+          title: `Edit: ${flowName || "flow"}`,
+        });
       }
       emitSessionIndexUpdated(sessionKey, {
         action: "kind",

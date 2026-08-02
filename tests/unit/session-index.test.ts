@@ -17,7 +17,6 @@ const sessionStoreMocks = vi.hoisted(() => ({
   get: vi.fn(),
   list: vi.fn(() => []),
   mutate: vi.fn(async () => undefined),
-  setTitle: vi.fn(async () => ({ state: "changed", current: null })),
   reconcileTitle: vi.fn(async () => ({ state: "unchanged", current: null })),
   refreshTitleCache: vi.fn(async () => true),
 }));
@@ -31,7 +30,6 @@ vi.mock("openclaw/plugin-sdk/config-runtime", () => ({
     get: sessionStoreMocks.get,
     list: sessionStoreMocks.list,
     mutate: sessionStoreMocks.mutate,
-    setTitle: sessionStoreMocks.setTitle,
     reconcileTitle: sessionStoreMocks.reconcileTitle,
     refreshTitleCache: sessionStoreMocks.refreshTitleCache,
   },
@@ -155,7 +153,6 @@ function testTrashProof(
 beforeEach(() => {
   sessionStoreMocks.get.mockReset();
   sessionStoreMocks.list.mockReset().mockReturnValue([]);
-  sessionStoreMocks.setTitle.mockReset().mockResolvedValue({ state: "changed", current: null });
   sessionStoreMocks.reconcileTitle.mockReset().mockResolvedValue({
     state: "unchanged",
     current: null,
@@ -703,35 +700,6 @@ describe("session_index.setProject RPC", () => {
     });
     expect(sessionIndexList({ projectId: project.id }).map((row) => row.sessionKey).sort())
       .toEqual([firstKey, secondKey].sort());
-  });
-});
-
-describe("session_index.setTitle compatibility alias", () => {
-  it("delegates to the sessions.db authority with the RPC user default", async () => {
-    const sessionKey = "agent:main:aa:title-alias";
-    insertRow({ sessionKey, agentId: "main", title: "Before" });
-    const methods = new Map<string, (request: any) => Promise<void>>();
-    registerSessionIndexRpcs({
-      registerGatewayMethod(name: string, handler: (request: any) => Promise<void>) {
-        methods.set(name, handler);
-      },
-    } as any);
-    let response: { ok: boolean; payload: any } | undefined;
-
-    await methods.get("session_index.setTitle")!({
-      params: { sessionKey, title: "After" },
-      respond: (ok: boolean, payload: any) => {
-        response = { ok, payload };
-      },
-    });
-
-    expect(sessionStoreMocks.setTitle).toHaveBeenCalledWith(
-      "C:/test-state/agents/main/sessions/sessions.json",
-      sessionKey,
-      "After",
-      "user",
-    );
-    expect(response).toEqual({ ok: true, payload: { ok: true, changed: true } });
   });
 });
 

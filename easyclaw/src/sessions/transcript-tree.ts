@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+import { once } from "node:events";
 /**
  * Tree-aware, bounded-memory operations for pi-coding-agent session JSONL.
  *
@@ -26,12 +28,8 @@
 import { createReadStream, createWriteStream } from "node:fs";
 import * as fs from "node:fs/promises";
 import * as readline from "node:readline";
-import { once } from "node:events";
-import { randomUUID } from "node:crypto";
-import {
-  classifyTranscriptSeqEntry,
-  type TranscriptSeqEntryKind,
-} from "openclaw/plugin-sdk/session-transcript";
+import { invalidateSessionTranscriptMutation } from "./transcript-mutations.js";
+import { classifyTranscriptSeqEntry, type TranscriptSeqEntryKind } from "./transcript-records.js";
 
 const NEWLINE = 0x0a;
 
@@ -119,7 +117,17 @@ export async function indexTranscript(sourceFile: string): Promise<TranscriptInd
       );
     }
     if (isMessage) totalMessageCount += 1;
-    const meta: EntryMeta = { id, parentId, role, isMessage, seqKind, isSeqEntry, hasToolCall, byteStart, byteEnd };
+    const meta: EntryMeta = {
+      id,
+      parentId,
+      role,
+      isMessage,
+      seqKind,
+      isSeqEntry,
+      hasToolCall,
+      byteStart,
+      byteEnd,
+    };
     entries.push(meta);
     if (id) byId.set(id, meta);
   };
@@ -247,7 +255,10 @@ export function resolveCoherentPath(index: TranscriptIndex, cutoffSeq: number): 
 }
 
 /** Convenience: index + resolve in one call (used by fork/rewind). */
-export async function extractCoherentPath(sourceFile: string, cutoffSeq: number): Promise<CoherentPathResult> {
+export async function extractCoherentPath(
+  sourceFile: string,
+  cutoffSeq: number,
+): Promise<CoherentPathResult> {
   const index = await indexTranscript(sourceFile);
   return resolveCoherentPath(index, cutoffSeq);
 }
@@ -293,6 +304,10 @@ export async function writeRangesFromSource(params: {
     });
     await src.close();
     if (inPlace) await fs.rename(writeTarget, destination);
+    invalidateSessionTranscriptMutation({
+      path: destination,
+      reason: inPlace ? "rewrite" : "replace",
+    });
   } catch (err) {
     try {
       out.destroy();
@@ -373,7 +388,14 @@ export function planDelete(index: TranscriptIndex, removeSeqs: Set<number>): Del
   }
 
   if (removedIds.size === 0) {
-    return { ok: false, error: "no_match", removedIds, reparent: new Map(), removedMessageCount: 0, totalMessageCount: index.totalMessageCount };
+    return {
+      ok: false,
+      error: "no_match",
+      removedIds,
+      reparent: new Map(),
+      removedMessageCount: 0,
+      totalMessageCount: index.totalMessageCount,
+    };
   }
 
   // Tool-result guard: a removed tool-calling assistant takes its toolResult
@@ -428,11 +450,24 @@ export function planDelete(index: TranscriptIndex, removeSeqs: Set<number>): Del
       cur = removedIds.has(nextParent) ? undefined : index.byId.get(nextParent);
     }
     if (!reached) {
-      return { ok: false, error: "incoherent_result", removedIds, reparent, removedMessageCount, totalMessageCount: index.totalMessageCount };
+      return {
+        ok: false,
+        error: "incoherent_result",
+        removedIds,
+        reparent,
+        removedMessageCount,
+        totalMessageCount: index.totalMessageCount,
+      };
     }
   }
 
-  return { ok: true, removedIds, reparent, removedMessageCount, totalMessageCount: index.totalMessageCount };
+  return {
+    ok: true,
+    removedIds,
+    reparent,
+    removedMessageCount,
+    totalMessageCount: index.totalMessageCount,
+  };
 }
 
 /**
@@ -476,6 +511,7 @@ export async function applyDeletePlan(file: string, plan: DeletePlan): Promise<v
       out.end((e: Error | null | undefined) => (e ? reject(e) : resolve()));
     });
     await fs.rename(writeTarget, file);
+    invalidateSessionTranscriptMutation({ path: file, reason: "rewrite" });
   } catch (err) {
     try {
       rl.close();

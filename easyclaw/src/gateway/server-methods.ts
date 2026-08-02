@@ -20,6 +20,7 @@ import { apiKeysHandlers } from "./server-methods/api-keys.js";
 import { browserHandlers } from "./server-methods/browser.js";
 import { channelsHandlers } from "./server-methods/channels.js";
 import { chatHistoryPageHandlers } from "./server-methods/chat-history-page.js";
+import { chatMutationHandlers } from "./server-methods/chat-mutations.js";
 import { chatReportsHandlers } from "./server-methods/chat-reports.js";
 import { chatHandlers } from "./server-methods/chat.js";
 import { configHandlers } from "./server-methods/config.js";
@@ -63,8 +64,11 @@ import { wizardHandlers } from "./server-methods/wizard.js";
 
 const CONTROL_PLANE_WRITE_METHODS = new Set(["config.apply", "config.patch", "update.run"]);
 const UNSHADOWABLE_CORE_METHODS = new Set([
+  "chat.deleteMessage",
+  "chat.fork",
   "chat.history.page",
   "chat.reports.list",
+  "chat.rewind",
   "sessions.messages.open",
 ]);
 function authorizeGatewayMethod(method: string, client: GatewayRequestOptions["client"]) {
@@ -114,6 +118,7 @@ export const coreGatewayHandlers: GatewayRequestHandlers = {
   ...channelsHandlers,
   ...chatHandlers,
   ...chatHistoryPageHandlers,
+  ...chatMutationHandlers,
   ...chatReportsHandlers,
   ...cronHandlers,
   ...webhookHandlers,

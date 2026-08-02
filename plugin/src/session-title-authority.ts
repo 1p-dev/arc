@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { loadConfig, resolveStorePath, SessionStore } from "openclaw/plugin-sdk/config-runtime";
 
 export type SessionTitleSource = "user" | "auto" | "derived" | "system";
@@ -12,6 +13,13 @@ export type SessionTitleWriteResult = {
 };
 
 type TitleSessionStore = {
+  mutate(
+    storePath: string,
+    sessionKey: string,
+    mutate: (
+      existing: { sessionId?: string; updatedAt?: number } | undefined,
+    ) => { sessionId: string; updatedAt: number } | undefined,
+  ): Promise<unknown>;
   setTitle(
     storePath: string,
     sessionKey: string,
@@ -41,6 +49,36 @@ export function setAuthoritativeSessionTitle(params: {
     params.sessionKey,
     params.title,
     params.source,
+  );
+}
+
+/**
+ * Seed a title for a pristine UI-created session before its first run. The
+ * provisional sessions.db row gives the seed an authority home immediately;
+ * the runtime later reuses its stable session id when it creates the transcript.
+ */
+export async function seedAuthoritativeSessionTitle(params: {
+  sessionKey: string;
+  agentId?: string;
+  title: string;
+}): Promise<SessionTitleWriteResult> {
+  const storePath = resolveTitleStorePath(params.sessionKey, params.agentId);
+  await titleSessionStore.mutate(storePath, params.sessionKey, (existing) =>
+    existing
+      ? undefined
+      : {
+          sessionId: randomUUID(),
+          updatedAt: Date.now(),
+        },
+  );
+
+  const reconciled = await titleSessionStore.reconcileTitle(storePath, params.sessionKey);
+  if (reconciled.current?.title?.trim()) return reconciled;
+  return titleSessionStore.setTitle(
+    storePath,
+    params.sessionKey,
+    params.title,
+    "system",
   );
 }
 

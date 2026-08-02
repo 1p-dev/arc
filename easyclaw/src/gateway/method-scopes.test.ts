@@ -31,6 +31,9 @@ describe("method scope resolution", () => {
     ["sessions.messages.unsubscribe", ["operator.read"]],
     ["chat.deliveryStatus", ["operator.read"]],
     ["chat.reports.list", ["operator.read"]],
+    ["chat.deleteMessage", ["operator.write"]],
+    ["chat.fork", ["operator.write"]],
+    ["chat.rewind", ["operator.write"]],
     ["system.resources.status", ["operator.read"]],
     ["system.resources.history", ["operator.read"]],
     ["system.resources.events", ["operator.read"]],
@@ -80,12 +83,9 @@ describe("method scope resolution", () => {
     "project.links.list",
     "project.members.list",
     "project.membership.get",
-  ])(
-    "classifies project read method %s",
-    (method) => {
-      expect(resolveLeastPrivilegeOperatorScopesForMethod(method)).toEqual(["operator.read"]);
-    },
-  );
+  ])("classifies project read method %s", (method) => {
+    expect(resolveLeastPrivilegeOperatorScopesForMethod(method)).toEqual(["operator.read"]);
+  });
 
   it.each([
     ["context_connections.inspect", ["operator.read"]],

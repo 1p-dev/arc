@@ -168,6 +168,9 @@ const BASE_METHODS = [
   "chat.history.page",
   "chat.reports.list",
   "chat.abort",
+  "chat.deleteMessage",
+  "chat.fork",
+  "chat.rewind",
   "chat.send",
 ];
 

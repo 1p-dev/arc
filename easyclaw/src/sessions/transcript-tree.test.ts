@@ -1,17 +1,22 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import * as nodeFs from "node:fs";
 import * as nodeOs from "node:os";
 import * as nodePath from "node:path";
-
-import { closeEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/database.js";
-import { readHistoryPage } from "../../easyclaw/src/gateway/chat-history-index.js";
-import { classifyTranscriptSeqEntry } from "openclaw/plugin-sdk/session-transcript";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { closeEasyDb, setEasyDbPathForTests } from "../easy-db/database.js";
+import { readHistoryPage } from "../gateway/chat-history-index.js";
 import {
+  onSessionTranscriptMutation,
+  type SessionTranscriptMutation,
+} from "./transcript-mutations.js";
+import { classifyTranscriptSeqEntry } from "./transcript-records.js";
+import {
+  applyDeletePlan,
   extractCoherentPath,
   indexTranscript,
   planDelete,
   resolveCoherentPath,
-} from "../../plugin/src/transcript-tree.js";
+  writeRangesFromSource,
+} from "./transcript-tree.js";
 
 // The mutation resolvers (chat.fork / chat.rewind / chat.deleteMessage) MUST
 // number `seq` with the same basis as the paged history index the UI reads
@@ -36,7 +41,11 @@ beforeEach(() => {
 afterEach(() => {
   closeEasyDb();
   setEasyDbPathForTests(null);
-  try { nodeFs.rmSync(tmpDir, { recursive: true, force: true }); } catch { /* ignore */ }
+  try {
+    nodeFs.rmSync(tmpDir, { recursive: true, force: true });
+  } catch {
+    /* ignore */
+  }
 });
 
 type Entry = Record<string, unknown>;
@@ -53,16 +62,41 @@ function msg(id: string, parentId: string | null, role: string, text: string): E
 // Marker records mirror real pi transcripts: they carry id + parentId and sit
 // ON the parent chain (children point through them).
 function piModel(id: string, parentId: string | null, modelId: string): Entry {
-  return { id, parentId, type: "model_change", provider: "anthropic", modelId, timestamp: "2026-06-01T09:59:00.000Z" };
+  return {
+    id,
+    parentId,
+    type: "model_change",
+    provider: "anthropic",
+    modelId,
+    timestamp: "2026-06-01T09:59:00.000Z",
+  };
 }
 function piThinking(id: string, parentId: string | null, thinkingLevel: string): Entry {
-  return { id, parentId, type: "thinking_level_change", thinkingLevel, timestamp: "2026-06-01T09:59:00.000Z" };
+  return {
+    id,
+    parentId,
+    type: "thinking_level_change",
+    thinkingLevel,
+    timestamp: "2026-06-01T09:59:00.000Z",
+  };
 }
 function snapModel(id: string, parentId: string | null, modelId: string): Entry {
-  return { id, parentId, type: "custom", customType: "model-snapshot", data: { timestamp: 1748772000000, provider: "xai", modelApi: "x", modelId } };
+  return {
+    id,
+    parentId,
+    type: "custom",
+    customType: "model-snapshot",
+    data: { timestamp: 1748772000000, provider: "xai", modelApi: "x", modelId },
+  };
 }
 function snapThinking(id: string, parentId: string | null, thinkingLevel: string): Entry {
-  return { id, parentId, type: "custom", customType: "thinking-snapshot", data: { timestamp: 1748772000000, thinkingLevel } };
+  return {
+    id,
+    parentId,
+    type: "custom",
+    customType: "thinking-snapshot",
+    data: { timestamp: 1748772000000, thinkingLevel },
+  };
 }
 
 function writeTranscript(entries: (Entry | string)[]): void {
@@ -76,7 +110,11 @@ function entryAtByte(byteStart: number): Entry | null {
   let offset = 0;
   for (const line of raw.split("\n")) {
     if (offset === byteStart) {
-      try { return JSON.parse(line) as Entry; } catch { return null; }
+      try {
+        return JSON.parse(line) as Entry;
+      } catch {
+        return null;
+      }
     }
     offset += Buffer.byteLength(line, "utf8") + 1;
   }
@@ -107,9 +145,26 @@ function operatorShapedTranscript(): void {
     snapModel("m2", "x1", "grok-4.3"), //             seq 5 (real switch)
     snapThinking("t2", "m2", "high"), //              seq 6 (absorbed by 5)
     msg("e3", "t2", "user", "three"), //              seq 7
-    { id: "cm1", parentId: "e3", type: "custom_message", message: undefined, data: { note: "no seq" } }, // no seq
+    {
+      id: "cm1",
+      parentId: "e3",
+      type: "custom_message",
+      message: undefined,
+      data: { note: "no seq" },
+    }, // no seq
     msg("e4", "e3", "assistant", "four"), //          seq 8 (the tail message)
   ]);
+}
+
+async function captureMutations(run: () => Promise<void>): Promise<SessionTranscriptMutation[]> {
+  const mutations: SessionTranscriptMutation[] = [];
+  const unsubscribe = onSessionTranscriptMutation((mutation) => mutations.push(mutation));
+  try {
+    await run();
+  } finally {
+    unsubscribe();
+  }
+  return mutations;
 }
 
 describe("classifyTranscriptSeqEntry", () => {
@@ -158,7 +213,9 @@ describe("seq parity between the paged history and the mutation resolver", () =>
       content?: { text?: string }[];
       __openclaw?: { seq?: number; kind?: string };
     }[];
-    const messageItems = rendered.filter((m) => !m.__openclaw?.kind || m.__openclaw.kind === "system");
+    const messageItems = rendered.filter(
+      (m) => !m.__openclaw?.kind || m.__openclaw.kind === "system",
+    );
     expect(messageItems.length).toBe(4);
 
     for (const item of messageItems) {
@@ -279,5 +336,83 @@ describe("unchanged non-marker behaviour", () => {
     expect(extract.reachedRoot).toBe(true);
     expect(extract.messageCount).toBe(2);
     expect(msgText(leafOf(extract.pathRanges))).toBe("two");
+  });
+});
+
+describe("mutation publication", () => {
+  it("registers a fork destination as a replacement after the write completes", async () => {
+    writeTranscript([
+      { type: "session", id: "s1", version: 3 },
+      msg("e1", null, "user", "one"),
+      msg("e2", "e1", "assistant", "two"),
+    ]);
+    const extract = await extractCoherentPath(transcriptPath, Infinity);
+    const forkPath = nodePath.join(tmpDir, "fork.jsonl");
+
+    const mutations = await captureMutations(() =>
+      writeRangesFromSource({
+        sourceFile: transcriptPath,
+        destination: forkPath,
+        headerLine: JSON.stringify({ type: "session", id: "fork", version: 3 }),
+        ranges: extract.pathRanges,
+        inPlace: false,
+      }),
+    );
+
+    expect(nodeFs.existsSync(forkPath)).toBe(true);
+    expect(mutations).toEqual([
+      expect.objectContaining({
+        kind: "invalidate",
+        path: nodePath.resolve(forkPath),
+        reason: "replace",
+      }),
+    ]);
+  });
+
+  it("publishes a rewrite after an in-place rewind rename", async () => {
+    writeTranscript([
+      { type: "session", id: "s1", version: 3 },
+      msg("e1", null, "user", "one"),
+      msg("e2", "e1", "assistant", "two"),
+    ]);
+    const extract = await extractCoherentPath(transcriptPath, 1);
+
+    const mutations = await captureMutations(() =>
+      writeRangesFromSource({
+        sourceFile: transcriptPath,
+        destination: transcriptPath,
+        headerLine: extract.headerLine!,
+        ranges: extract.pathRanges,
+        inPlace: true,
+      }),
+    );
+
+    expect(mutations).toEqual([
+      expect.objectContaining({
+        kind: "invalidate",
+        path: nodePath.resolve(transcriptPath),
+        reason: "rewrite",
+      }),
+    ]);
+  });
+
+  it("publishes a rewrite after a delete plan rename", async () => {
+    writeTranscript([
+      { type: "session", id: "s1", version: 3 },
+      msg("e1", null, "user", "one"),
+      msg("e2", "e1", "assistant", "two"),
+    ]);
+    const plan = planDelete(await indexTranscript(transcriptPath), new Set([1]));
+    expect(plan.ok).toBe(true);
+
+    const mutations = await captureMutations(() => applyDeletePlan(transcriptPath, plan));
+
+    expect(mutations).toEqual([
+      expect.objectContaining({
+        kind: "invalidate",
+        path: nodePath.resolve(transcriptPath),
+        reason: "rewrite",
+      }),
+    ]);
   });
 });
