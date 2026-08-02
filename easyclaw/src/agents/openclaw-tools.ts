@@ -401,6 +401,7 @@ export function createOpenClawTools(
     "timer",
     "teammate",
     "chat_folders",
+    "session_reports",
   ]);
   for (const tool of tools) {
     if (!KEEP_NAMES.has(tool.name)) {

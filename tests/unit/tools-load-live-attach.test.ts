@@ -71,6 +71,23 @@ describe("tools_load live attach", () => {
     expect(tool.description).toContain("toolsets: ['job-admin']");
   });
 
+  it("recognises the unprefixed session reports tool", async () => {
+    mockedLoadTools.mockResolvedValue({ added: ["session_reports"], alreadyPresent: [] });
+    const tool = createToolsLoadTool(undefined, undefined, "main", true);
+
+    const result = await tool.execute(
+      "call-session-reports",
+      { tools: ["session_reports"] },
+      { sessionKey: "agent:main:aa:session-reports", agentId: "main" },
+    );
+
+    expect(result).toMatchObject({
+      status: "ok",
+      loaded: ["session_reports"],
+      addedToolNames: ["session_reports"],
+    });
+  });
+
   it("no-ops an already-loaded tool without a marker", async () => {
     mockedLoadTools.mockResolvedValue({ added: [], alreadyPresent: ["web_search"] });
     const sessionKey = "agent:main:aa:live-attach-noop";

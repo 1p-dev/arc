@@ -35,6 +35,7 @@ import {
   TOOLS_COORDINATOR_ONLY,
   TOOLS_SESSIONS,
   TOOLS_ACP_HARNESS,
+  TOOLS_OC_SESSION_INSPECT,
   TOOLS_TIER_MANAGEMENT,
   TOOLS_EXEC_RECOVERY,
   TOOLS_WORKER_TASK,
@@ -272,6 +273,21 @@ describe("agent tool allowlists", () => {
       for (const t of WORKER_INSPECTION_TOOLS) {
         expect(TOOLS_SESSIONS).not.toContain(t);
       }
+    });
+  });
+
+  describe("session report inspection", () => {
+    it("is discoverable and loadable by every trusted internal role", () => {
+      expect(TOOLS_OC_SESSION_INSPECT).toContain("session_reports");
+      expect(MAIN_EXTRA_TOOLS).toContain("session_reports");
+      expect(COORDINATOR_TOOLS).toContain("session_reports");
+      expect(WORKER_TOOLS).toContain("session_reports");
+      expect(SUPPORT_TOOLS).not.toContain("session_reports");
+      expect(SANDBOX_BUILTINS).not.toContain("session_reports");
+      expect(getTool("session_reports")).toMatchObject({
+        name: "session_reports",
+        source: "openclaw",
+      });
     });
   });
 
