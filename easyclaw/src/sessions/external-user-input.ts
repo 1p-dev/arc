@@ -1,0 +1,126 @@
+import type { AgentMessage } from "@earendil-works/pi-agent-core";
+import { normalizeInputProvenance } from "./input-provenance.js";
+import { readDisplayedMidTurnText } from "./transcript-records.js";
+
+const SYNTHETIC_RUNTIME_MARKER_RE = /^\s*(?:\[Team Chat Message\]\s*:\s*)?\[\[(?:oc|e):/i;
+
+function asRecord(value: unknown): Record<string, unknown> | undefined {
+  return value && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : undefined;
+}
+
+function readTextContent(content: unknown): string {
+  if (typeof content === "string") {
+    return content;
+  }
+  if (!Array.isArray(content)) {
+    return "";
+  }
+  return content
+    .map((part) => {
+      const record = asRecord(part);
+      return record?.type === "text" && typeof record.text === "string" ? record.text : "";
+    })
+    .filter(Boolean)
+    .join("\n");
+}
+
+function hasToolResultContent(content: unknown): boolean {
+  return (
+    Array.isArray(content) &&
+    content.some((part) => {
+      const type = asRecord(part)?.type;
+      return type === "toolResult" || type === "tool_result";
+    })
+  );
+}
+
+/** Return true for runtime envelopes that are persisted as user-role text. */
+export function isSyntheticRuntimeText(text: string): boolean {
+  return SYNTHETIC_RUNTIME_MARKER_RE.test(text);
+}
+
+/**
+ * Classify one persisted agent message using the same role, provenance, text,
+ * and synthetic-record rules as the chat catalog.
+ */
+export function isExternalUserConversationalMessage(message: unknown): boolean {
+  const record = asRecord(message);
+  if (!record || record.role !== "user") {
+    return false;
+  }
+  if (normalizeInputProvenance(record.provenance)?.kind === "internal_system") {
+    return false;
+  }
+  if (asRecord(record.openclawSystem) || hasToolResultContent(record.content)) {
+    return false;
+  }
+  const text = readTextContent(record.content);
+  return Boolean(text.trim()) && !isSyntheticRuntimeText(text);
+}
+
+/** Classify a displayed Pi mid-turn custom record as conversational input. */
+export function isExternalUserConversationalCustomMessage(entry: unknown): boolean {
+  const record = asRecord(entry);
+  const details = asRecord(record?.details);
+  const text = readDisplayedMidTurnText(record);
+  if (!record || !details || !text) {
+    return false;
+  }
+  if (details.source === "runtime") {
+    return false;
+  }
+  if (normalizeInputProvenance(details.inputProvenance)?.kind === "internal_system") {
+    return false;
+  }
+  return !isSyntheticRuntimeText(text);
+}
+
+function trimNonEmptyString(value: unknown): string | undefined {
+  if (typeof value !== "string") {
+    return undefined;
+  }
+  const trimmed = value.trim();
+  return trimmed || undefined;
+}
+
+/** Read the inbound retry identity from a message or a Pi custom record. */
+export function readExternalUserIdempotencyKey(entry: unknown): string | undefined {
+  const record = asRecord(entry);
+  if (!record) {
+    return undefined;
+  }
+  const message = asRecord(record.message) ?? record;
+  const details = asRecord(record.details);
+  return (
+    trimNonEmptyString(message.idempotencyKey) ??
+    trimNonEmptyString(message.clientMessageId) ??
+    trimNonEmptyString(details?.idempotencyKey) ??
+    trimNonEmptyString(details?.clientMessageId)
+  );
+}
+
+function normalizeTurnNo(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isSafeInteger(value) && value > 0 ? value : undefined;
+}
+
+/** Read a turn stamp from an agent message or either raw transcript record shape. */
+export function readStampedTurnNo(entry: unknown): number | undefined {
+  const record = asRecord(entry);
+  if (!record) {
+    return undefined;
+  }
+  return (
+    normalizeTurnNo(record.openclawTurn) ??
+    normalizeTurnNo(asRecord(record.message)?.openclawTurn) ??
+    normalizeTurnNo(asRecord(record.details)?.openclawTurn)
+  );
+}
+
+export function stampMessageWithTurn(message: AgentMessage, turnNo: number): AgentMessage {
+  return {
+    ...(message as unknown as Record<string, unknown>),
+    openclawTurn: turnNo,
+  } as unknown as AgentMessage;
+}

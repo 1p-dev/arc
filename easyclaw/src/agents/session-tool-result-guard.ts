@@ -5,6 +5,7 @@ import type {
   PluginHookBeforeMessageWriteEvent,
   PluginHookBeforeMessageWriteResult,
 } from "../plugins/types.js";
+import { readStampedTurnNo } from "../sessions/external-user-input.js";
 import { isAssistantMessageHidden } from "../sessions/message-display.js";
 import {
   buildTeamChatTranscriptMessage,
@@ -22,6 +23,10 @@ import {
   getSessionTranscriptSeqForEntry,
   installSessionTranscriptSeqTracker,
 } from "../sessions/transcript-seq.js";
+import {
+  stampExternalUserCustomMessageTurn,
+  stampExternalUserMessageTurn,
+} from "../sessions/turn-stamping.js";
 import {
   HARD_MAX_TOOL_RESULT_CHARS,
   truncateToolResultMessage,
@@ -275,7 +280,12 @@ export function installSessionToolResultGuard(
         if (!adjacent) {
           continue;
         }
-        const adjacentResult = originalAppend(adjacent as never);
+        const stampedAdjacent = stampExternalUserMessageTurn({
+          sessionManager,
+          sessionKey: opts?.sessionKey,
+          message: adjacent,
+        });
+        const adjacentResult = originalAppend(stampedAdjacent as never);
         const sessionFile = (
           sessionManager as { getSessionFile?: () => string | null }
         ).getSessionFile?.();
@@ -287,7 +297,7 @@ export function installSessionToolResultGuard(
           emitSessionTranscriptUpdate({
             sessionFile,
             sessionKey: opts?.sessionKey,
-            message: adjacent,
+            message: stampedAdjacent,
             ...(messageId ? { messageId } : {}),
             ...(messageSeq === undefined ? {} : { messageSeq }),
           });
@@ -326,12 +336,17 @@ export function installSessionToolResultGuard(
     if (!finalMessage) {
       return undefined;
     }
-    const result = originalAppend(finalMessage as never);
+    const stampedMessage = stampExternalUserMessageTurn({
+      sessionManager,
+      sessionKey: opts?.sessionKey,
+      message: finalMessage,
+    });
+    const result = originalAppend(stampedMessage as never);
 
     const sessionFile = (
       sessionManager as { getSessionFile?: () => string | null }
     ).getSessionFile?.();
-    if (sessionFile && !isAssistantMessageHidden(finalMessage)) {
+    if (sessionFile && !isAssistantMessageHidden(stampedMessage)) {
       const messageId = typeof result === "string" ? result : undefined;
       const messageSeq = messageId
         ? getSessionTranscriptSeqForEntry(sessionManager, messageId)
@@ -339,7 +354,7 @@ export function installSessionToolResultGuard(
       emitSessionTranscriptUpdate({
         sessionFile,
         sessionKey: opts?.sessionKey,
-        message: finalMessage,
+        message: stampedMessage,
         ...(messageId ? { messageId } : {}),
         ...(messageSeq === undefined ? {} : { messageSeq }),
       });
@@ -366,13 +381,25 @@ export function installSessionToolResultGuard(
     details,
   ) => {
     const timestamp = Date.now();
-    const messageId = originalAppendCustomMessage(customType, content, display, details);
-    const customRecord = { customType, details };
+    const stampedDetails = stampExternalUserCustomMessageTurn({
+      sessionManager,
+      sessionKey: opts?.sessionKey,
+      customType,
+      details,
+    });
+    const messageId = originalAppendCustomMessage(
+      customType,
+      content,
+      display,
+      stampedDetails as never,
+    );
+    const customRecord = { customType, details: stampedDetails };
     const displayText = readDisplayedMidTurnText(customRecord);
     const clientMessageId = readMidTurnClientMessageId(customRecord);
     const inputProvenance = readMidTurnInputProvenance(customRecord);
     const replyToMessage = readMidTurnReplyToMessageFlag(customRecord);
     const teamChat = readMidTurnTeamChatRecord(customRecord);
+    const turnNo = readStampedTurnNo(customRecord);
     const sessionFile = sessionManager.getSessionFile();
     if (displayText && sessionFile) {
       const messageSeq = getSessionTranscriptSeqForEntry(sessionManager, messageId);
@@ -395,6 +422,7 @@ export function installSessionToolResultGuard(
           ...(replyToMessage ? { replyToMessage: true } : {}),
           ...(inputProvenance ? { provenance: inputProvenance } : {}),
           ...(teamChat ? { teamChat } : {}),
+          ...(turnNo === undefined ? {} : { openclawTurn: turnNo }),
         },
         messageId,
         ...(messageSeq === undefined ? {} : { messageSeq }),

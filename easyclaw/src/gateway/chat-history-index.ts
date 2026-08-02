@@ -36,6 +36,7 @@ import type { SQLInputValue } from "node:sqlite";
 import { normalizeUsage, type UsageLike } from "../agents/usage.js";
 import { getEasyDb } from "../easy-db/database.js";
 import { readClientMessageId } from "../sessions/client-message-id.js";
+import { readStampedTurnNo } from "../sessions/external-user-input.js";
 import { readReplyToMessageFlag } from "../sessions/reply-to-message.js";
 import type {
   SessionTranscriptAppendCertificate,
@@ -60,6 +61,7 @@ import {
   getMaxChatHistoryMessagesBytes,
   sanitizeChatHistoryMessages,
 } from "./chat-history-policy.js";
+import { getCoveredRangeForEntry, repairSessionReports } from "./compaction-reports-store.js";
 
 function sqlParams(...values: unknown[]): SQLInputValue[] {
   return values.map((value) => (value === undefined ? null : value)) as SQLInputValue[];
@@ -253,15 +255,6 @@ export type StoredIndexHeaderPage = {
 
 type CoveredCompaction = { operationId: string; compactionEntryId: string };
 
-// Plan 03 owns the report store. Keep chapter 2 buildable until its exact
-// module lands, then replace these null boundaries with the pinned imports.
-let getCoveredRangeForEntryBoundary: (
-  sessionKey: string,
-  entryId: string,
-  entryTs?: number,
-) => CoveredCompaction | null = () => null;
-let repairSessionReportsBoundary: (sessionKey: string, transcriptPath: string) => void = () => {};
-
 // ---------------------------------------------------------------------------
 // Scan — mirror of readSessionMessages, with byte offsets
 // ---------------------------------------------------------------------------
@@ -397,12 +390,7 @@ function classifyLine(text: string): ClassifiedLine | null {
     const projectedMidTurnText =
       parsed.type === "custom_message" ? readDisplayedMidTurnText(parsed) : null;
     if (projectedMidTurnText) {
-      const turnNo =
-        typeof parsed.openclawTurn === "number" &&
-        Number.isSafeInteger(parsed.openclawTurn) &&
-        parsed.openclawTurn > 0
-          ? parsed.openclawTurn
-          : null;
+      const turnNo = readStampedTurnNo(parsed) ?? null;
       return { kind, role: "user", timestampMs: toMs(parsed.timestamp), entryId, turnNo };
     }
     const message =
@@ -1450,7 +1438,7 @@ function repairSessionReportsAfterRebuildBestEffort(
   const sessionKey = resolveSessionKeyBestEffort(sessionId, explicitSessionKey);
   if (!sessionKey) return;
   try {
-    repairSessionReportsBoundary(sessionKey, transcriptPath);
+    repairSessionReports(sessionKey, transcriptPath);
   } catch {
     // Report rows are disposable and eventually consistent; history stays available.
   }
@@ -2468,7 +2456,7 @@ function coveredCompactionBestEffort(
 ): CoveredCompaction | null {
   if (!sessionKey) return null;
   try {
-    return getCoveredRangeForEntryBoundary(sessionKey, entryId, entryTs);
+    return getCoveredRangeForEntry(sessionKey, entryId, entryTs);
   } catch {
     return null;
   }

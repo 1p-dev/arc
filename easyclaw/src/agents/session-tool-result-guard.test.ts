@@ -1,6 +1,10 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { getEasyDb, setEasyDbPathForTests } from "../easy-db/database.js";
 import { installSessionToolResultGuard } from "./session-tool-result-guard.js";
 import { castAgentMessage } from "./test-helpers/agent-message-fixtures.js";
 
@@ -106,9 +110,7 @@ describe("installSessionToolResultGuard", () => {
         message: expect.objectContaining({ role: "toolResult" }),
       }),
     );
-    expect(getToolResultText(getPersistedMessages(sm))).toBe(
-      '{"result":{"status":"faulted"}}',
-    );
+    expect(getToolResultText(getPersistedMessages(sm))).toBe('{"result":{"status":"faulted"}}');
   });
 
   it("inserts synthetic toolResult before non-tool message when pending", () => {
@@ -563,5 +565,251 @@ describe("installSessionToolResultGuard", () => {
       (m) => (m as { toolCallId?: string }).toolCallId === "call_error",
     );
     expect(syntheticForError).toHaveLength(0);
+  });
+});
+
+describe("session turn stamping", () => {
+  beforeEach(() => {
+    setEasyDbPathForTests(":memory:");
+  });
+
+  afterEach(() => {
+    setEasyDbPathForTests(null);
+  });
+
+  it("stamps only genuine external user conversational records", () => {
+    const sm = SessionManager.inMemory();
+    installSessionToolResultGuard(sm, { sessionKey: "agent:main:turn-classifier" });
+
+    sm.appendMessage(asAppendMessage({ role: "user", content: "hello", timestamp: Date.now() }));
+    sm.appendMessage(
+      asAppendMessage({
+        role: "user",
+        content: "internal",
+        provenance: { kind: "internal_system" },
+        timestamp: Date.now(),
+      }),
+    );
+    sm.appendMessage(
+      asAppendMessage({
+        role: "user",
+        content: "typed system entry",
+        openclawSystem: { type: "gateway-restart" },
+        timestamp: Date.now(),
+      }),
+    );
+    sm.appendMessage(
+      asAppendMessage({
+        role: "user",
+        content: [{ type: "toolResult", toolCallId: "call-1", content: "result" }],
+        timestamp: Date.now(),
+      }),
+    );
+    sm.appendMessage(
+      asAppendMessage({
+        role: "user",
+        content: "[[oc:voice-warmup]] ready",
+        timestamp: Date.now(),
+      }),
+    );
+    sm.appendMessage(asAppendMessage({ role: "user", content: "/help", timestamp: Date.now() }));
+    sm.appendMessage(
+      asAppendMessage({
+        role: "user",
+        content: [
+          { type: "text", text: "merged" },
+          { type: "text", text: "record" },
+        ],
+        timestamp: Date.now(),
+      }),
+    );
+    sm.appendMessage(
+      asAppendMessage({
+        role: "user",
+        content: "teammate input",
+        provenance: { kind: "inter_session", sourceTool: "sessions_send" },
+        timestamp: Date.now(),
+      }),
+    );
+
+    expect(
+      getPersistedMessages(sm).map(
+        (message) => (message as unknown as { openclawTurn?: number }).openclawTurn,
+      ),
+    ).toEqual([1, undefined, undefined, undefined, undefined, 2, 3, 4]);
+  });
+
+  it("reuses an inbound idempotency key and never lowers the latch after rewind", () => {
+    const first = SessionManager.inMemory();
+    installSessionToolResultGuard(first, { sessionKey: "agent:main:turn-retry" });
+    first.appendMessage(
+      asAppendMessage({
+        role: "user",
+        content: "first delivery",
+        idempotencyKey: "delivery-1",
+        timestamp: Date.now(),
+      }),
+    );
+    first.appendMessage(
+      asAppendMessage({
+        role: "user",
+        content: "retried delivery",
+        idempotencyKey: "delivery-1",
+        timestamp: Date.now(),
+      }),
+    );
+    first.appendMessage(
+      asAppendMessage({
+        role: "user",
+        content: "second delivery",
+        idempotencyKey: "delivery-2",
+        timestamp: Date.now(),
+      }),
+    );
+
+    expect(
+      getPersistedMessages(first).map(
+        (message) => (message as unknown as { openclawTurn?: number }).openclawTurn,
+      ),
+    ).toEqual([1, 1, 2]);
+
+    const rewound = SessionManager.inMemory();
+    installSessionToolResultGuard(rewound, { sessionKey: "agent:main:turn-retry" });
+    rewound.appendMessage(
+      asAppendMessage({
+        role: "user",
+        content: "after rewind",
+        idempotencyKey: "delivery-3",
+        timestamp: Date.now(),
+      }),
+    );
+    expect(
+      (getPersistedMessages(rewound)[0] as unknown as { openclawTurn?: number }).openclawTurn,
+    ).toBe(3);
+  });
+
+  it("recovers a missing latch from a bounded stamped tail", () => {
+    const sm = SessionManager.inMemory();
+    sm.appendMessage(
+      asAppendMessage({
+        role: "user",
+        content: "existing",
+        openclawTurn: 7,
+        timestamp: Date.now(),
+      }),
+    );
+    installSessionToolResultGuard(sm, { sessionKey: "agent:main:turn-tail" });
+    sm.appendMessage(asAppendMessage({ role: "user", content: "next", timestamp: Date.now() }));
+
+    expect((getPersistedMessages(sm)[1] as unknown as { openclawTurn?: number }).openclawTurn).toBe(
+      8,
+    );
+  });
+
+  it("conservatively seeds above legacy user-role rows and stamps new input once", () => {
+    const db = getEasyDb();
+    const now = new Date().toISOString();
+    db.prepare(
+      `INSERT INTO session_index (sessionKey, sessionId, createdAt, updatedAt)
+       VALUES (?, ?, ?, ?)`,
+    ).run("agent:main:turn-legacy", "legacy-session", now, now);
+    const insertOffset = db.prepare(
+      `INSERT INTO chat_history_offsets
+         (sessionId, seq, byteStart, byteLen, kind, role)
+       VALUES (?, ?, ?, ?, 'message', 'user')`,
+    );
+    insertOffset.run("legacy-session", 1, 0, 10);
+    // Legacy offsets do not retain provenance. This row represents an old
+    // internal-system user-role record and deliberately raises the safe base.
+    insertOffset.run("legacy-session", 2, 10, 10);
+    insertOffset.run("legacy-session", 3, 20, 10);
+
+    const sm = SessionManager.inMemory();
+    installSessionToolResultGuard(sm, { sessionKey: "agent:main:turn-legacy" });
+    sm.appendMessage(
+      asAppendMessage({ role: "user", content: "new input", timestamp: Date.now() }),
+    );
+
+    expect((getPersistedMessages(sm)[0] as unknown as { openclawTurn?: number }).openclawTurn).toBe(
+      4,
+    );
+    expect(getPersistedMessages(sm)).toHaveLength(1);
+  });
+
+  it("stamps displayed mid-turn records in details and reuses their client identity", () => {
+    const sm = SessionManager.inMemory();
+    installSessionToolResultGuard(sm, { sessionKey: "agent:main:turn-custom" });
+
+    sm.appendCustomMessageEntry("openclaw.mid_turn_message", "model text", false, {
+      source: "user",
+      displayText: "first steer",
+      clientMessageId: "steer-1",
+    });
+    sm.appendCustomMessageEntry("openclaw.mid_turn_message", "model text", false, {
+      source: "user",
+      displayText: "retried steer",
+      clientMessageId: "steer-1",
+    });
+    sm.appendCustomMessageEntry("openclaw.mid_turn_message", "runtime", false, {
+      source: "runtime",
+      displayText: "runtime notice",
+      clientMessageId: "runtime-1",
+    });
+    sm.appendCustomMessageEntry("openclaw.mid_turn_message", "model text", false, {
+      source: "inter_session",
+      displayText: "teammate steer",
+      clientMessageId: "steer-2",
+    });
+
+    expect(
+      sm
+        .getEntries()
+        .filter((entry) => entry.type === "custom_message")
+        .map((entry) => (entry.details as { openclawTurn?: number }).openclawTurn),
+    ).toEqual([1, 1, undefined, 2]);
+  });
+
+  it("appends an unstamped user message when easy.db is unavailable", () => {
+    const blockedPath = mkdtempSync(path.join(tmpdir(), "openclaw-turn-db-failure-"));
+    try {
+      setEasyDbPathForTests(blockedPath);
+      const sm = SessionManager.inMemory();
+      installSessionToolResultGuard(sm, { sessionKey: "agent:main:turn-fail-open" });
+      expect(() =>
+        sm.appendMessage(
+          asAppendMessage({
+            role: "user",
+            content: "still persist",
+            idempotencyKey: "delivery-fail-open",
+            timestamp: Date.now(),
+          }),
+        ),
+      ).not.toThrow();
+      setEasyDbPathForTests(":memory:");
+      sm.appendMessage(
+        asAppendMessage({
+          role: "user",
+          content: "same delivery retry",
+          idempotencyKey: "delivery-fail-open",
+          timestamp: Date.now(),
+        }),
+      );
+      sm.appendMessage(
+        asAppendMessage({
+          role: "user",
+          content: "later delivery",
+          idempotencyKey: "delivery-after-failure",
+          timestamp: Date.now(),
+        }),
+      );
+      expect(
+        getPersistedMessages(sm).map(
+          (message) => (message as unknown as { openclawTurn?: number }).openclawTurn,
+        ),
+      ).toEqual([undefined, undefined, 1]);
+    } finally {
+      setEasyDbPathForTests(null);
+      rmSync(blockedPath, { recursive: true, force: true });
+    }
   });
 });

@@ -264,6 +264,7 @@ describe("gateway chat history index seq-equivalence with readSessionMessages", 
           source: "inter_session",
           displayText: "change direction",
           clientMessageId: "send-s1",
+          openclawTurn: 4,
           replyToMessage: true,
           inputProvenance: {
             kind: "inter_session",
@@ -307,6 +308,7 @@ describe("gateway chat history index seq-equivalence with readSessionMessages", 
       __openclaw: {
         id: "s1",
         seq: 2,
+        turnNo: 4,
         clientMessageId: "send-s1",
         replyToMessage: true,
       },
@@ -906,6 +908,54 @@ describe("gateway chat history locator windows", () => {
 
     expect(truncated.resolution).toEqual({ state: "gone", reason: "truncated" });
     expect(missing.resolution).toEqual({ state: "gone" });
+  });
+
+  it("repairs report coverage on rebuild and classifies an interior miss as summarised", () => {
+    writeTranscript([
+      msg("kept", null, "assistant", "kept"),
+      {
+        type: "custom",
+        id: "report-entry",
+        parentId: "compaction-entry",
+        timestamp: "2026-06-01T10:05:00.000Z",
+        customType: "openclaw.compaction_report",
+        data: {
+          operationId: "operation-1",
+          compactionEntryId: "compaction-entry",
+          coveredRange: {
+            firstEntryId: "removed-first",
+            lastEntryId: "removed-last",
+            fromTs: entryTs - 10,
+            toTs: entryTs + 10,
+          },
+          report: "The removed range was compacted.",
+        },
+      },
+    ]);
+
+    const page = readHistoryPage(SESSION, transcriptPath, {
+      limit: 3,
+      sessionKey: "agent:main:report-covered",
+      aroundEntryId: "removed-interior",
+      aroundTs: entryTs,
+    });
+
+    expect(page.messages).toEqual([]);
+    expect(page.resolution).toEqual({
+      state: "summarised",
+      compaction: {
+        operationId: "operation-1",
+        compactionEntryId: "compaction-entry",
+      },
+    });
+    expect(
+      getEasyDb()
+        .prepare(
+          `SELECT operationId FROM compaction_reports
+            WHERE sessionKey = ?`,
+        )
+        .all("agent:main:report-covered"),
+    ).toEqual([{ operationId: "operation-1" }]);
   });
 
   it("keeps centred windows byte-bounded while retaining the anchor", () => {
