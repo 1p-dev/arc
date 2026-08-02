@@ -275,6 +275,57 @@ describe("truncateSessionAfterCompaction", () => {
     expect(ctx.thinkingLevel).toBe("high");
   });
 
+  it("preserves a companion report without adding it to rebuilt model context", async () => {
+    const dir = await createTmpDir();
+    const sm = SessionManager.create(dir, dir);
+    const operationId = "run-1:compact-1";
+    const reportText = "REPORT_SENTINEL_ONLY_FOR_DURABLE_RETRIEVAL";
+
+    sm.appendMessage({ role: "user", content: "first question", timestamp: 1 });
+    sm.appendMessage(makeAssistant("first answer", 2));
+    sm.appendMessage({ role: "user", content: "second question", timestamp: 3 });
+    sm.appendMessage(makeAssistant("second answer", 4));
+    const branch = sm.getBranch();
+    const firstKeptEntryId = branch[branch.length - 1].id;
+    const compactionEntryId = sm.appendCompaction(
+      "Conversation checkpoint.",
+      firstKeptEntryId,
+      5000,
+      { operationId },
+    );
+    const reportEntryId = sm.appendCustomEntry("openclaw.compaction_report", {
+      operationId,
+      compactionEntryId,
+      coveredRange: {
+        firstEntryId: branch[0].id,
+        lastEntryId: branch[branch.length - 1].id,
+        fromTs: 1,
+        toTs: 4,
+      },
+      report: reportText,
+    });
+    sm.appendMessage({ role: "user", content: "question after compaction", timestamp: 5 });
+
+    const sessionFile = sm.getSessionFile()!;
+    const result = await truncateSessionAfterCompaction({ sessionFile });
+
+    expect(result.truncated).toBe(true);
+    const smAfter = SessionManager.open(sessionFile);
+    const reportEntry = smAfter.getEntries().find((entry) => entry.id === reportEntryId);
+    expect(reportEntry).toMatchObject({
+      type: "custom",
+      customType: "openclaw.compaction_report",
+      data: {
+        operationId,
+        compactionEntryId,
+        report: reportText,
+      },
+    });
+    const context = smAfter.buildSessionContext();
+    expect(JSON.stringify(context.messages)).not.toContain(reportText);
+    expect(JSON.stringify(context.messages)).not.toContain("openclaw.compaction_report");
+  });
+
   it("drops label entries whose target message was truncated", async () => {
     const dir = await createTmpDir();
     const sm = SessionManager.create(dir, dir);

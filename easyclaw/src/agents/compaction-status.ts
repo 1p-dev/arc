@@ -19,6 +19,14 @@ export const COMPACTION_STATUS_STATE_VALUES = [
 
 export type CompactionStatusState = (typeof COMPACTION_STATUS_STATE_VALUES)[number];
 
+export type CompactionStatusReportDiagnostics = {
+  reportStatus: "persisted" | "reportless";
+  reportWriteStatus?: "appended" | "deduplicated";
+  reportEntryId?: string;
+  reportIndexed?: boolean;
+  reportFailureReason?: string;
+};
+
 const COMPACTION_MARKER_TAIL_BYTES = 1024 * 1024;
 
 function readCompletedCompactionOperationId(message: unknown): string | undefined {
@@ -115,6 +123,7 @@ type CompactionStatusParams = {
   state: CompactionStatusState;
   runId?: string;
   trigger?: string;
+  report?: CompactionStatusReportDiagnostics;
 };
 
 function compactionStatusText(state: CompactionStatusState): string {
@@ -147,6 +156,7 @@ function buildCompactionStatusEntry(params: CompactionStatusParams) {
       operationId: params.operationId,
       ...(params.runId ? { runId: params.runId } : {}),
       ...(params.trigger ? { trigger: params.trigger } : {}),
+      ...(params.state === "completed" && params.report ? params.report : {}),
     },
   };
 }
