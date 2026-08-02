@@ -59,7 +59,15 @@ interface ScheduledThreadMessageLookupOptions {
   onResolved: (message: HTMLElement | null) => void;
 }
 
+interface ScheduledThreadMessageCenteringOptions {
+  getViewport: () => HTMLElement | null;
+  getContent: () => HTMLElement | null;
+  message: HTMLElement;
+  onSettled: () => void;
+}
+
 const THREAD_MESSAGE_COMMIT_TIMEOUT_MS = 1_000;
+const THREAD_MESSAGE_LAYOUT_SETTLE_MS = 500;
 
 /** A changed locator cycle clears its completed key. Returning to the same
  * locator after a plain-chat or different-target render starts a new scroll. */
@@ -131,6 +139,87 @@ export function scheduleThreadMessageLookup({
   return () => {
     settled = true;
     cancelAnimationFrame(frame);
+    cleanup();
+  };
+}
+
+/** Keep a freshly hydrated deep-link target centred while its thread layout
+ * settles. ResizeObserver reacts only to real layout changes; the single final
+ * frame closes the navigation latch without polling the DOM. */
+export function scheduleThreadMessageCentering({
+  getViewport,
+  getContent,
+  message,
+  onSettled,
+}: ScheduledThreadMessageCenteringOptions): () => void {
+  let frame: number | null = null;
+  let settleTimer: number | null = null;
+  let observer: ResizeObserver | null = null;
+  let settled = false;
+
+  const cleanup = () => {
+    observer?.disconnect();
+    observer = null;
+    if (frame !== null) {
+      cancelAnimationFrame(frame);
+      frame = null;
+    }
+    if (settleTimer !== null) {
+      window.clearTimeout(settleTimer);
+      settleTimer = null;
+    }
+  };
+  const finish = () => {
+    if (settled) return;
+    settled = true;
+    cleanup();
+    onSettled();
+  };
+  const center = () => {
+    frame = null;
+    if (settled) return;
+    const viewport = getViewport();
+    if (!viewport || !viewport.contains(message)) {
+      finish();
+      return;
+    }
+    const viewportRect = viewport.getBoundingClientRect();
+    const messageRect = message.getBoundingClientRect();
+    const viewportHeight = viewport.clientHeight || viewportRect.height;
+    const delta =
+      (messageRect.top + messageRect.bottom) / 2 -
+      (viewportRect.top + viewportHeight / 2);
+    if (Math.abs(delta) > 0.5) {
+      viewport.scrollTop = Math.max(0, viewport.scrollTop + delta);
+    }
+  };
+  const scheduleCenter = () => {
+    if (settled || frame !== null) return;
+    frame = requestAnimationFrame(center);
+  };
+
+  const viewport = getViewport();
+  if (!viewport || !viewport.contains(message)) {
+    finish();
+    return () => undefined;
+  }
+  observer = new ResizeObserver(scheduleCenter);
+  observer.observe(viewport);
+  const content = getContent();
+  if (content && content !== viewport) observer.observe(content);
+  observer.observe(message);
+  scheduleCenter();
+  settleTimer = window.setTimeout(() => {
+    if (frame !== null) {
+      cancelAnimationFrame(frame);
+      frame = null;
+    }
+    center();
+    finish();
+  }, THREAD_MESSAGE_LAYOUT_SETTLE_MS);
+
+  return () => {
+    settled = true;
     cleanup();
   };
 }

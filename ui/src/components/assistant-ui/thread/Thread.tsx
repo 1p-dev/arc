@@ -39,6 +39,7 @@ import {
   getThreadReaderAnchorAdjustment,
   getThreadMessageScrollTop,
   reconcileCompletedThreadNavigationKey,
+  scheduleThreadMessageCentering,
   scheduleThreadMessageLookup,
   updateThreadNewMessageCounter,
   type ThreadNewMessageCounter,
@@ -1006,27 +1007,42 @@ const Thread = ({
       return;
     }
     const navigationKey = entryNavigation.key;
-    return scheduleThreadMessageLookup({
+    let cancelCentering: (() => void) | undefined;
+    const completeNavigation = () => {
+      setCompletedNavigationKey((current) =>
+        current === navigationKey ? current : navigationKey,
+      );
+    };
+    const cancelLookup = scheduleThreadMessageLookup({
       getViewport: () => viewportRef.current,
       messageId: navigationMessageId,
       onResolved: (target) => {
-        setCompletedNavigationKey((current) =>
-          current === navigationKey ? current : navigationKey,
-        );
         // Success and failure are both terminal, so the auto-scroll latch
         // cannot remain suppressed when the card is genuinely absent.
-        if (!target) return;
+        if (!target) {
+          completeNavigation();
+          return;
+        }
         lockReleasedRef.current = true;
         stickToBottomRef.current = false;
         readerAnchorRef.current = null;
-        target.scrollIntoView({ behavior: "smooth", block: "center" });
         target.classList.add("search-highlight-msg");
+        cancelCentering = scheduleThreadMessageCentering({
+          getViewport: () => viewportRef.current,
+          getContent: () => contentRef.current,
+          message: target,
+          onSettled: completeNavigation,
+        });
         window.setTimeout(
           () => target.classList.remove("search-highlight-msg"),
           3_000,
         );
       },
     });
+    return () => {
+      cancelLookup();
+      cancelCentering?.();
+    };
   }, [
     entryNavigation.state,
     entryNavigation.key,

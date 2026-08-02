@@ -13,6 +13,7 @@ import {
   getThreadMessageScrollTop,
   getThreadNavigationWheelDelta,
   reconcileCompletedThreadNavigationKey,
+  scheduleThreadMessageCentering,
   scheduleThreadMessageLookup,
   updateThreadNewMessageCounter,
   type ThreadNavigationMetrics,
@@ -29,6 +30,7 @@ const baseMetrics: ThreadNavigationMetrics = {
 };
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 
@@ -200,6 +202,64 @@ describe("thread navigation", () => {
 
     await vi.waitFor(() => expect(onResolved).toHaveBeenCalledWith(card));
     expect(card.classList.contains("search-highlight-msg")).toBe(true);
+    cancel();
+  });
+
+  it("keeps a fresh-tab target centred across delayed thread layout", () => {
+    vi.useFakeTimers();
+    let nextFrame: FrameRequestCallback | undefined;
+    vi.stubGlobal("requestAnimationFrame", vi.fn((callback: FrameRequestCallback) => {
+      nextFrame = callback;
+      return 19;
+    }));
+    vi.stubGlobal("cancelAnimationFrame", vi.fn());
+    let notifyResize: (() => void) | undefined;
+    const disconnect = vi.fn();
+    vi.stubGlobal("ResizeObserver", class {
+      constructor(callback: ResizeObserverCallback) {
+        notifyResize = () => callback([], this as unknown as ResizeObserver);
+      }
+      observe = vi.fn();
+      unobserve = vi.fn();
+      disconnect = disconnect;
+    });
+
+    const viewport = document.createElement("div");
+    const content = document.createElement("div");
+    const card = document.createElement("article");
+    viewport.append(content);
+    content.append(card);
+    Object.defineProperty(viewport, "clientHeight", { value: 600 });
+    viewport.getBoundingClientRect = () => ({
+      top: 100,
+      bottom: 700,
+      height: 600,
+    } as DOMRect);
+    let delayedLayoutShift = 0;
+    card.getBoundingClientRect = () => {
+      const top = 100 + 32_000 + delayedLayoutShift - viewport.scrollTop;
+      return { top, bottom: top + 100, height: 100 } as DOMRect;
+    };
+    const onSettled = vi.fn();
+
+    const cancel = scheduleThreadMessageCentering({
+      getViewport: () => viewport,
+      getContent: () => content,
+      message: card,
+      onSettled,
+    });
+    nextFrame?.(0);
+    expect(viewport.scrollTop).toBe(31_750);
+    expect(onSettled).not.toHaveBeenCalled();
+
+    delayedLayoutShift = 1_200;
+    notifyResize?.();
+    nextFrame?.(16);
+    expect(viewport.scrollTop).toBe(32_950);
+
+    vi.advanceTimersByTime(500);
+    expect(onSettled).toHaveBeenCalledTimes(1);
+    expect(disconnect).toHaveBeenCalledTimes(1);
     cancel();
   });
 
