@@ -48,7 +48,7 @@ describe("context_search session grouping", () => {
     const chatA = "agent:main:aa:chat-a";
     const chatB = "agent:main:aa:chat-b";
     const hits = [
-      ...Array.from({ length: 5 }, (_, index) => ({
+      ...Array.from({ length: 6 }, (_, index) => ({
         type: "session_message",
         session_key: chatA,
         session_title: "Documentary production",
@@ -85,9 +85,9 @@ describe("context_search session grouping", () => {
     const result = await handleSearchWithHits("main", {
       keywords: "documentary exports",
       types: ["session_message"],
-      limit: 10,
+      limit: 7,
       providers: {
-        fts5: 10,
+        fts5: 7,
         fold: 0,
         skills: 0,
         tools: 0,
@@ -102,7 +102,7 @@ describe("context_search session grouping", () => {
       {
         q: "documentary exports",
         filter: 'type = "session_message"',
-        limit: 40,
+        limit: 28,
       },
       expect.objectContaining({ timeoutMs: expect.any(Number) }),
     );
@@ -112,8 +112,10 @@ describe("context_search session grouping", () => {
     expect(result.text).toContain("entryId=a-1 seq=1 entryTs=1001 turnNo=1 lineage=lineage-a");
     expect(result.text).toContain(`ref: session:${chatA}@a-1 (main|user)`);
     expect(result.text).not.toContain("entryId=a-5");
+    expect(result.text).not.toContain("entryId=a-6");
     expect(result.text).toContain("- Export follow-up (main)");
     expect(result.text).toContain(`  sessionKey: ${chatB}`);
+    expect(result.text).toContain("entryId=b-3 seq=3 entryTs=2003 turnNo=3 lineage=lineage-b");
 
     expect(result.hits).toHaveLength(7);
     expect(result.hits.filter((hit) => hit.session_key === chatA)).toHaveLength(4);

@@ -1407,9 +1407,8 @@ async function searchFts5(
     ? filterSearchHitsForProject(result.hits, projectScope)
     : result.hits;
   const unshadowedHits = filterProjectSkillShadows(projectHits, projectSkillNames);
-  const hits = unshadowedHits.slice(0, limit);
 
-  return hits
+  const mappedHits = unshadowedHits
     .map((hit) => {
       const docType = (hit.type as string) ?? "";
       const path = buildFts5Path(hit, docType);
@@ -1428,6 +1427,8 @@ async function searchFts5(
       } as UnifiedResult;
     })
     .filter((r): r is UnifiedResult => r !== null);
+
+  return capSessionResultsPerChat(mappedHits).slice(0, limit);
 }
 
 async function searchSkillsProvider(
