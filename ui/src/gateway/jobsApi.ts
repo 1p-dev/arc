@@ -1703,7 +1703,7 @@ export function useJobsApi() {
     searchQuery: async (params: SearchQueryParams): Promise<SearchQueryResult> => {
       const res = await gw.request("search.query", params);
       if (!res.ok || !res.payload) {
-        return { hits: [], query: params.q, processingTimeMs: 0 };
+        throw new Error(res.error?.message || "Search query failed.");
       }
       return res.payload as SearchQueryResult;
     },
