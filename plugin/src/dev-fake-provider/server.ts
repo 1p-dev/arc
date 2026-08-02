@@ -61,6 +61,23 @@ interface ChatCompletionRequest {
   tools?: ChatToolDefinition[];
 }
 
+export type DetectedCompactionRequest = "v2" | "legacy-pi";
+
+/** Stable v2 purpose signal that Plan 03 must include in the compactor system instruction. */
+export const EASY_COMPACTION_V2_SYSTEM_PURPOSE_MARKER = "easy-compaction-purpose:v2";
+export const EASY_COMPACTION_V2_REQUEST_OPEN_TAG = '<easy-compaction-request version="2">';
+export const DEV_FAKE_COMPACTION_FIXTURE_MARKER = "EASY_DEV_FAKE_COMPACTION_V2_FIXTURE";
+
+// Provisional until the session locator owns the final marker grammar. Keep the
+// parser behind this one constant so Plan 03 can replace the format without
+// changing compaction detection or response construction.
+export const PROVISIONAL_COMPACTION_ENTRY_MARKER_PATTERN = String.raw`<easy-entry entryId="([^"\r\n]{1,256})"(?: turnNo="\d{1,12}")? timestamp="\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})" nonce="[^"\r\n]{1,128}"\s*/>`;
+
+const LEGACY_PI_SUMMARIZATION_SYSTEM_SIGNATURE =
+  "You are a context summarization assistant.";
+const LEGACY_PI_CONVERSATION_OPEN_TAG = "<conversation>";
+const LEGACY_PI_CONVERSATION_CLOSE_TAG = "</conversation>";
+
 export type ParsedToolCallCommand =
   | { ok: true; name: string; argumentsJson: string }
   | { ok: false; error: string };
@@ -93,6 +110,110 @@ export function lastUserText(messages: ChatMessage[] | undefined): string {
     if (messages[i]?.role === "user") return extractText(messages[i]?.content);
   }
   return "";
+}
+
+function hasSystemText(messages: ChatMessage[] | undefined, signature: string): boolean {
+  return (
+    Array.isArray(messages) &&
+    messages.some(
+      (message) => message?.role === "system" && extractText(message.content).includes(signature),
+    )
+  );
+}
+
+/** Detect an internal compactor call without trusting quoted user text alone. */
+export function detectCompactionRequest(
+  messages: ChatMessage[] | undefined,
+): DetectedCompactionRequest | undefined {
+  const requestText = lastUserText(messages);
+  if (
+    requestText.includes(EASY_COMPACTION_V2_REQUEST_OPEN_TAG) &&
+    hasSystemText(messages, EASY_COMPACTION_V2_SYSTEM_PURPOSE_MARKER)
+  ) {
+    return "v2";
+  }
+
+  // TODO(compaction-v2): remove this migration branch after every managed
+  // compactor call emits the v2 Easy envelope and purpose marker.
+  if (
+    requestText.includes(LEGACY_PI_CONVERSATION_OPEN_TAG) &&
+    requestText.includes(LEGACY_PI_CONVERSATION_CLOSE_TAG) &&
+    hasSystemText(messages, LEGACY_PI_SUMMARIZATION_SYSTEM_SIGNATURE)
+  ) {
+    return "legacy-pi";
+  }
+
+  return undefined;
+}
+
+/** Extract unique entry ids from the provisional marker grammar, in source order. */
+export function extractProvisionalCompactionEntryIds(requestText: string): string[] {
+  const pattern = new RegExp(PROVISIONAL_COMPACTION_ENTRY_MARKER_PATTERN, "g");
+  const ids: string[] = [];
+  const seen = new Set<string>();
+  for (const match of requestText.matchAll(pattern)) {
+    const entryId = match[1];
+    if (entryId && !seen.has(entryId)) {
+      seen.add(entryId);
+      ids.push(entryId);
+    }
+  }
+  return ids;
+}
+
+/** Build the bounded two-artifact fixture response for a detected compactor call. */
+export function buildCompactionFixtureReply(messages: ChatMessage[] | undefined): string {
+  const entryIds = extractProvisionalCompactionEntryIds(lastUserText(messages));
+  const checkpoint = [
+    "<easy-checkpoint>",
+    "## Goal",
+    "- Prove the Easy-managed compaction transport with a deterministic development fixture.",
+    "",
+    "## Progress",
+    "- The fake provider detected an internal compactor request and returned both required artifacts.",
+    "",
+    "## Decisions",
+    "- This output is a mechanics fixture, not a semantic summary of the source conversation.",
+    "",
+    "## Constraints/Rules",
+    "- Do not use this output to assess semantic handoff quality.",
+    "- The fixture does not copy the compactor prompt, tool schemas, or conversation content.",
+    "",
+    "## Pending user asks",
+    "- None inferred because the development fixture does not inspect source meaning.",
+    "",
+    "## Next steps",
+    "- Decode and validate this checkpoint and its companion report, then continue the runtime test.",
+    "",
+    "## Critical context",
+    "- Context-window enforcement ran before compaction mode was selected.",
+    "- Streaming and non-streaming requests receive the same bounded content.",
+    "",
+    "## Exact identifiers",
+    `- Fixture marker: ${DEV_FAKE_COMPACTION_FIXTURE_MARKER}`,
+    "- Source marker ids appear only in the companion report citation.",
+    "</easy-checkpoint>",
+  ].join("\n");
+
+  const firstEntryId = entryIds[0];
+  const lastEntryId = entryIds.at(-1);
+  const reportLines = [
+    "<easy-report>",
+    "## Development fixture coverage",
+    "- This mechanics-only report is not semantic analysis of the covered conversation.",
+  ];
+  if (firstEntryId && lastEntryId) {
+    reportLines.push(
+      `- Citation: ${JSON.stringify({ fromEntryId: firstEntryId, toEntryId: lastEntryId })}`,
+    );
+  } else {
+    reportLines.push(
+      "- No provisional entry markers were available for citation in this migration fixture.",
+    );
+  }
+  reportLines.push("</easy-report>");
+
+  return `${checkpoint}\n\n${reportLines.join("\n")}`;
 }
 
 // Normalise the raw user text before command parsing. On the agent path the
@@ -482,6 +603,18 @@ function handleChatCompletions(
       `[dev-fake] overflow: model=${modelId} est=${promptTokens} > window=${contextWindow}`,
     );
     writeJson(res, 400, overflowErrorBody(promptTokens, contextWindow, modelId));
+    return;
+  }
+
+  const compactionRequest = detectCompactionRequest(req.messages);
+  if (compactionRequest) {
+    const reply = buildCompactionFixtureReply(req.messages);
+    logger?.info(`[dev-fake] compaction fixture: shape=${compactionRequest}`);
+    if (req.stream) {
+      void streamChat(res, modelId, reply, promptTokens);
+    } else {
+      writeJson(res, 200, nonStreamingBody(modelId, reply, promptTokens));
+    }
     return;
   }
 

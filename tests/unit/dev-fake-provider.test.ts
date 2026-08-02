@@ -2,9 +2,15 @@ import { describe, it, expect, afterEach } from "vitest";
 import * as http from "node:http";
 
 import {
+  buildCompactionFixtureReply,
   buildReply,
   createDevFakeServer,
+  detectCompactionRequest,
+  DEV_FAKE_COMPACTION_FIXTURE_MARKER,
+  EASY_COMPACTION_V2_REQUEST_OPEN_TAG,
+  EASY_COMPACTION_V2_SYSTEM_PURPOSE_MARKER,
   estimatePromptTokens,
+  extractProvisionalCompactionEntryIds,
   lastUserText,
   overflowErrorBody,
   parseToolCallCommand,
@@ -19,6 +25,32 @@ import {
 import { applyDevFakeRoutingMutations } from "../../plugin/src/dev-fake-provider/routing-table.js";
 
 const ISO = "2026-06-02T00:00:00Z";
+const COMPACTION_ENTRY_A =
+  '<easy-entry entryId="entry-alpha" turnNo="7" timestamp="2026-08-02T10:00:00.000Z" nonce="operation-123"/>';
+const COMPACTION_ENTRY_B =
+  '<easy-entry entryId="entry-omega" timestamp="2026-08-02T10:05:00Z" nonce="operation-123"/>';
+
+function v2CompactionMessages(sourceText = "fixture source text") {
+  return [
+    {
+      role: "system",
+      content: `Create the two artifacts. ${EASY_COMPACTION_V2_SYSTEM_PURPOSE_MARKER}`,
+    },
+    {
+      role: "user",
+      content: [
+        EASY_COMPACTION_V2_REQUEST_OPEN_TAG,
+        "<previous-summary>none</previous-summary>",
+        "<conversation>",
+        `${COMPACTION_ENTRY_A} user: ${sourceText}`,
+        `${COMPACTION_ENTRY_B} assistant: completed source text`,
+        "</conversation>",
+        "<continuity-hints>none</continuity-hints>",
+        "</easy-compaction-request>",
+      ].join("\n"),
+    },
+  ];
+}
 
 describe("dev-fake-provider command parsing", () => {
   it("extracts the last user message text (string content)", () => {
@@ -141,6 +173,80 @@ describe("dev-fake-provider catalogue", () => {
   });
 });
 
+describe("dev-fake-provider compaction fixture", () => {
+  it("requires both internal v2 signals and does not trust quoted user text", () => {
+    const envelope = v2CompactionMessages()[1].content as string;
+    expect(detectCompactionRequest(v2CompactionMessages())).toBe("v2");
+    expect(
+      detectCompactionRequest([{ role: "system", content: EASY_COMPACTION_V2_SYSTEM_PURPOSE_MARKER }]),
+    ).toBeUndefined();
+    expect(detectCompactionRequest([{ role: "user", content: envelope }])).toBeUndefined();
+    expect(
+      detectCompactionRequest([
+        {
+          role: "user",
+          content: `${EASY_COMPACTION_V2_SYSTEM_PURPOSE_MARKER}\n${envelope}`,
+        },
+      ]),
+    ).toBeUndefined();
+  });
+
+  it("recognizes Pi's current compaction wire shape only with both legacy signals", () => {
+    const legacyUser = "<conversation>\nuser: legacy source\n</conversation>\n\nUse this EXACT format:";
+    const legacySystem =
+      "You are a context summarization assistant. Your task is to read a conversation.";
+    expect(
+      detectCompactionRequest([
+        { role: "system", content: legacySystem },
+        { role: "user", content: legacyUser },
+      ]),
+    ).toBe("legacy-pi");
+    expect(detectCompactionRequest([{ role: "user", content: legacyUser }])).toBeUndefined();
+    expect(detectCompactionRequest([{ role: "system", content: legacySystem }])).toBeUndefined();
+  });
+
+  it("parses unique real ids through the provisional marker seam", () => {
+    expect(
+      extractProvisionalCompactionEntryIds(
+        `${COMPACTION_ENTRY_A}\n${COMPACTION_ENTRY_A}\n${COMPACTION_ENTRY_B}`,
+      ),
+    ).toEqual(["entry-alpha", "entry-omega"]);
+    expect(
+      extractProvisionalCompactionEntryIds(
+        '<easy-entry entryId="forged" timestamp="not-an-iso-date" nonce="operation-123"/>',
+      ),
+    ).toEqual([]);
+  });
+
+  it("builds a bounded two-artifact response with all checkpoint headings", () => {
+    const reply = buildCompactionFixtureReply(v2CompactionMessages("DO_NOT_COPY_SOURCE_BODY"));
+    const checkpoint = reply.match(/<easy-checkpoint>([\s\S]*?)<\/easy-checkpoint>/)?.[1] ?? "";
+    const report = reply.match(/<easy-report>([\s\S]*?)<\/easy-report>/)?.[1] ?? "";
+
+    expect(reply.length).toBeLessThan(2_400);
+    expect(checkpoint.length).toBeLessThanOrEqual(16_000);
+    expect(report.length).toBeLessThanOrEqual(4_000);
+    for (const heading of [
+      "## Goal",
+      "## Progress",
+      "## Decisions",
+      "## Constraints/Rules",
+      "## Pending user asks",
+      "## Next steps",
+      "## Critical context",
+      "## Exact identifiers",
+    ]) {
+      expect(checkpoint).toContain(heading);
+    }
+    expect(checkpoint).toContain(DEV_FAKE_COMPACTION_FIXTURE_MARKER);
+    expect(checkpoint).toContain("not a semantic summary");
+    expect(reply).toContain(
+      'Citation: {"fromEntryId":"entry-alpha","toEntryId":"entry-omega"}',
+    );
+    expect(reply).not.toContain("DO_NOT_COPY_SOURCE_BODY");
+  });
+});
+
 describe("dev-fake-provider model routes", () => {
   const unrelatedRule = {
     id: "voice",
@@ -249,6 +355,17 @@ describe("dev-fake-provider HTTP server", () => {
     expect(json.error.code).toBe("context_window_exceeded");
   });
 
+  it("enforces the context window before entering compaction fixture mode", async () => {
+    const url = await start();
+    const messages = v2CompactionMessages("padding ".repeat(10_000));
+    const { status, json } = await post(url, {
+      model: "echo-16k",
+      messages,
+    });
+    expect(status).toBe(400);
+    expect(json.error.code).toBe("context_window_exceeded");
+  });
+
   it("rejects an unknown model id", async () => {
     const url = await start();
     const { status, json } = await post(url, {
@@ -278,6 +395,94 @@ describe("dev-fake-provider HTTP server", () => {
     expect(text).toContain('"finish_reason":"stop"');
     expect(frames.find((frame) => frame.usage)?.usage).toEqual(expectedUsage(messages, "one two"));
     expect(text.trimEnd().endsWith("data: [DONE]")).toBe(true);
+  });
+
+  it.each([
+    [
+      "a quoted purpose marker and prompt",
+      `${EASY_COMPACTION_V2_SYSTEM_PURPOSE_MARKER}\n${v2CompactionMessages()[1].content as string}`,
+    ],
+    ["a v2 envelope without its system signal", v2CompactionMessages()[1].content as string],
+  ])("keeps %s on ordinary echo behavior", async (_label, userText) => {
+    const url = await start();
+    const { status, json } = await post(url, {
+      model: "echo-64k",
+      messages: [{ role: "user", content: userText }],
+    });
+    expect(status).toBe(200);
+    expect(json.choices[0].message.content).toBe(userText);
+  });
+
+  it("returns the bounded v2 artifacts and real citation ids without copying source content", async () => {
+    const url = await start();
+    const messages = v2CompactionMessages("DO_NOT_COPY_V2_SOURCE");
+    const expected = buildCompactionFixtureReply(messages);
+    const { status, json } = await post(url, {
+      model: "echo-64k",
+      messages,
+      tools: [
+        {
+          type: "function",
+          function: { name: "DO_NOT_COPY_TOOL_SCHEMA", parameters: { type: "object" } },
+        },
+      ],
+    });
+    expect(status).toBe(200);
+    expect(json.choices[0].message.content).toBe(expected);
+    expect(json.choices[0].message.content).not.toContain("DO_NOT_COPY_V2_SOURCE");
+    expect(json.choices[0].message.content).not.toContain("DO_NOT_COPY_TOOL_SCHEMA");
+    expect(json.usage).toEqual(expectedUsage(messages, expected));
+  });
+
+  it("streams the same bounded v2 artifacts with exact output usage", async () => {
+    const url = await start();
+    const messages = v2CompactionMessages();
+    const expected = buildCompactionFixtureReply(messages);
+    const res = await fetch(url, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        model: "echo-64k",
+        stream: true,
+        messages,
+      }),
+    });
+    expect(res.status).toBe(200);
+    const text = await res.text();
+    const frames = parseSseFrames(text);
+    const output = frames
+      .flatMap((frame) => frame.choices)
+      .map((choice) => choice?.delta?.content ?? "")
+      .join("");
+    expect(output).toBe(expected);
+    expect(frames.find((frame) => frame.usage)?.usage).toEqual(expectedUsage(messages, expected));
+    expect(text.trimEnd().endsWith("data: [DONE]")).toBe(true);
+  });
+
+  it("supports the legacy Pi compaction wire without inventing citation ids", async () => {
+    const url = await start();
+    const messages = [
+      {
+        role: "system",
+        content:
+          "You are a context summarization assistant. Your task is to read a conversation.",
+      },
+      {
+        role: "user",
+        content: "<conversation>\nuser: legacy source\n</conversation>\n\nUse this EXACT format:",
+      },
+    ];
+    const { status, json } = await post(url, {
+      model: "echo-64k",
+      messages,
+    });
+    expect(status).toBe(200);
+    expect(json.choices[0].message.content).toContain("<easy-checkpoint>");
+    expect(json.choices[0].message.content).toContain("<easy-report>");
+    expect(json.choices[0].message.content).toContain(
+      "No provisional entry markers were available for citation",
+    );
+    expect(json.choices[0].message.content).not.toContain("fromEntryId");
   });
 
   it("returns a standard tool call and then a deterministic tool-result reply", async () => {
