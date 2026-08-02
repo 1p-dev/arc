@@ -66,6 +66,7 @@ import {
 import {
   combineModelFallbackAbortSignals,
   maybeForceDevRateLimit,
+  resolveSessionActiveModelCandidate,
   runWithModelFallback,
   shouldPromoteFallback,
   type ModelFallbackTransition,
@@ -1760,6 +1761,7 @@ async function agentCommandInternalAdmitted(
         // unchanged.
         sessionInputTokens: fallbackCompaction.getProjectedInputTokens(),
         getProjectedInputTokens: fallbackCompaction.getProjectedInputTokens,
+        activeCandidate: resolveSessionActiveModelCandidate(sessionEntryForRun ?? sessionEntry),
         beforeUndersizedCandidate: fallbackCompaction.beforeUndersizedCandidate,
         run: (providerOverride, modelOverride, runOptions) => {
           // Dev-only: force a rate-limit failover for listed models so the

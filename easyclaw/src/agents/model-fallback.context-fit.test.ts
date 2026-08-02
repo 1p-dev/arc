@@ -2,7 +2,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetLogger, setLoggerOverride } from "../logging/logger.js";
 import { MODEL_CONTEXT_TOKEN_CACHE } from "./context-cache.js";
 import { FailoverError } from "./failover-error.js";
-import { runWithModelFallback, type ModelFallbackRunOptions } from "./model-fallback.js";
+import {
+  resolveSessionActiveModelCandidate,
+  runWithModelFallback,
+  type ModelFallbackRunOptions,
+} from "./model-fallback.js";
 import { makeModelFallbackCfg } from "./test-helpers/model-fallback-config-fixture.js";
 
 // Fixture chain: primary openai/gpt-4.1-mini -> fallback anthropic/claude-haiku-3-5.
@@ -32,6 +36,7 @@ describe("runWithModelFallback context-window fit gate", () => {
     MODEL_CONTEXT_TOKEN_CACHE.delete(`google/${FIT_MODEL}`);
     MODEL_CONTEXT_TOKEN_CACHE.delete(`provider-a/shared-model`);
     MODEL_CONTEXT_TOKEN_CACHE.delete(`provider-b/shared-model`);
+    MODEL_CONTEXT_TOKEN_CACHE.delete("custom/foo");
     delete process.env.OPENCLAW_FALLBACK_CANDIDATE_TIMEOUT_MS;
     setLoggerOverride(null);
     resetLogger();
@@ -131,6 +136,141 @@ describe("runWithModelFallback context-window fit gate", () => {
 
     expect(result.result).toBe("ok");
     expect(run).toHaveBeenCalledTimes(2);
+  });
+
+  it("leaves normal compaction timing to an unchanged active primary", async () => {
+    MODEL_CONTEXT_TOKEN_CACHE.set("openai/gpt-4.1-mini", 32_000);
+    const beforeUndersizedCandidate = vi.fn(async () => ({
+      compacted: true,
+      projectedInputTokens: 4_000,
+    }));
+    const run = vi.fn(async (provider: string, model: string) => `${provider}/${model}`);
+
+    const result = await runWithModelFallback({
+      cfg: makeModelFallbackCfg(),
+      provider: "openai",
+      model: "gpt-4.1-mini",
+      fallbacksOverride: [],
+      sessionInputTokens: 29_227,
+      activeCandidate: { provider: "openai", model: "gpt-4.1-mini" },
+      beforeUndersizedCandidate,
+      run,
+    });
+
+    expect(result.result).toBe("openai/gpt-4.1-mini");
+    expect(beforeUndersizedCandidate).not.toHaveBeenCalled();
+    expect(run.mock.calls.map((call) => `${call[0]}/${call[1]}`)).toEqual(["openai/gpt-4.1-mini"]);
+  });
+
+  it("keeps the switch margin for a newly selected primary", async () => {
+    MODEL_CONTEXT_TOKEN_CACHE.set("openai/gpt-4.1-mini", 32_000);
+    MODEL_CONTEXT_TOKEN_CACHE.set(`google/${FIT_MODEL}`, 64_000);
+    const cfg = makeModelFallbackCfg({
+      agents: {
+        defaults: {
+          model: {
+            primary: "openai/gpt-4.1-mini",
+            fallbacks: [`google/${FIT_MODEL}`],
+          },
+        },
+      },
+    } as never);
+    const run = vi.fn(async (provider: string, model: string) => `${provider}/${model}`);
+
+    const result = await runWithModelFallback({
+      cfg,
+      provider: "openai",
+      model: "gpt-4.1-mini",
+      sessionInputTokens: 29_227,
+      activeCandidate: { provider: "anthropic", model: "previous-large-model" },
+      run,
+    });
+
+    expect(result.result).toBe(`google/${FIT_MODEL}`);
+    expect(run.mock.calls.map((call) => `${call[0]}/${call[1]}`)).toEqual([`google/${FIT_MODEL}`]);
+  });
+
+  it("keeps the conservative margin when active identity is unknown", async () => {
+    MODEL_CONTEXT_TOKEN_CACHE.set("openai/gpt-4.1-mini", 32_000);
+    MODEL_CONTEXT_TOKEN_CACHE.set(`google/${FIT_MODEL}`, 64_000);
+    const cfg = makeModelFallbackCfg({
+      agents: {
+        defaults: {
+          model: {
+            primary: "openai/gpt-4.1-mini",
+            fallbacks: [`google/${FIT_MODEL}`],
+          },
+        },
+      },
+    } as never);
+    const run = vi.fn(async (provider: string, model: string) => `${provider}/${model}`);
+
+    const result = await runWithModelFallback({
+      cfg,
+      provider: "openai",
+      model: "gpt-4.1-mini",
+      sessionInputTokens: 29_227,
+      run,
+    });
+
+    expect(result.result).toBe(`google/${FIT_MODEL}`);
+    expect(run.mock.calls.map((call) => `${call[0]}/${call[1]}`)).toEqual([`google/${FIT_MODEL}`]);
+  });
+
+  it("recovers an unchanged active primary that no longer physically fits", async () => {
+    MODEL_CONTEXT_TOKEN_CACHE.set("openai/gpt-4.1-mini", 32_000);
+    let projected = 32_000;
+    const beforeUndersizedCandidate = vi.fn(async () => {
+      projected = 30_000;
+      return { compacted: true, projectedInputTokens: projected };
+    });
+    const run = vi.fn(async (provider: string, model: string) => `${provider}/${model}`);
+
+    const result = await runWithModelFallback({
+      cfg: makeModelFallbackCfg(),
+      provider: "openai",
+      model: "gpt-4.1-mini",
+      fallbacksOverride: [],
+      sessionInputTokens: projected,
+      getProjectedInputTokens: () => projected,
+      activeCandidate: { provider: "openai", model: "openai/gpt-4.1-mini" },
+      beforeUndersizedCandidate,
+      run,
+    });
+
+    expect(result.result).toBe("openai/gpt-4.1-mini");
+    expect(beforeUndersizedCandidate).toHaveBeenCalledOnce();
+    expect(run).toHaveBeenCalledOnce();
+  });
+
+  it("preserves and recognises a slash-bearing custom active model ID", async () => {
+    MODEL_CONTEXT_TOKEN_CACHE.set("custom/foo", 32_000);
+    const activeCandidate = resolveSessionActiveModelCandidate({
+      modelProvider: "custom",
+      model: "custom/foo",
+    });
+    const beforeUndersizedCandidate = vi.fn(async () => ({
+      compacted: true,
+      projectedInputTokens: 4_000,
+    }));
+    const run = vi.fn(async (provider: string, model: string) => `${provider}/${model}`);
+
+    expect(activeCandidate).toEqual({ provider: "custom", model: "custom/foo" });
+
+    const result = await runWithModelFallback({
+      cfg: makeModelFallbackCfg(),
+      provider: "custom",
+      model: "custom/foo",
+      fallbacksOverride: [],
+      sessionInputTokens: 29_227,
+      activeCandidate,
+      beforeUndersizedCandidate,
+      run,
+    });
+
+    expect(result.result).toBe("custom/custom/foo");
+    expect(beforeUndersizedCandidate).not.toHaveBeenCalled();
+    expect(run).toHaveBeenCalledOnce();
   });
 
   it("tries a later fitting candidate before an earlier smaller-window candidate", async () => {

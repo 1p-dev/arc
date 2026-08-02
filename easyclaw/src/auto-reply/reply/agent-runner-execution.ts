@@ -16,6 +16,7 @@ import {
 } from "../../agents/model-fallback-failure.js";
 import {
   combineModelFallbackAbortSignals,
+  resolveSessionActiveModelCandidate,
   runWithModelFallback,
 } from "../../agents/model-fallback.js";
 import { isCliProvider } from "../../agents/model-selection.js";
@@ -171,8 +172,9 @@ async function runAgentTurnWithFallbackUnchecked(
   let fallbackAttempts: RuntimeFallbackAttempt[] = [];
   let didResetAfterCompactionFailure = false;
   let didRetryTransientHttpError = false;
+  const activeSessionEntryAtStart = params.getActiveSessionEntry();
   let bootstrapPromptWarningSignaturesSeen = resolveBootstrapWarningSignaturesSeen(
-    params.getActiveSessionEntry()?.systemPromptReport,
+    activeSessionEntryAtStart?.systemPromptReport,
   );
   // This state spans the outer transient-HTTP retry as well as candidates in
   // one fallback cycle. Once the input is durable, no later retry may submit it
@@ -180,8 +182,8 @@ async function runAgentTurnWithFallbackUnchecked(
   let turnPersisted = false;
   const fallbackCompaction = createModelFallbackCompactionController({
     initialProjectedInputTokens:
-      resolveFreshSessionTotalTokens(params.getActiveSessionEntry()) ??
-      params.getActiveSessionEntry()?.inputTokens,
+      resolveFreshSessionTotalTokens(activeSessionEntryAtStart) ??
+      activeSessionEntryAtStart?.inputTokens,
     pendingInputTokens: estimateModelFallbackPendingInputTokens(
       params.commandBody,
       params.followupRun.inboundSystemContext,
@@ -328,6 +330,7 @@ async function runAgentTurnWithFallbackUnchecked(
         includeFallbackTransition: true,
         sessionInputTokens: fallbackCompaction.getProjectedInputTokens(),
         getProjectedInputTokens: fallbackCompaction.getProjectedInputTokens,
+        activeCandidate: resolveSessionActiveModelCandidate(activeSessionEntryAtStart),
         beforeUndersizedCandidate: fallbackCompaction.beforeUndersizedCandidate,
         run: (provider, model, runOptions) => {
           const resumesPersistedWholeCycle =

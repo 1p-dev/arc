@@ -415,6 +415,59 @@ function sameModelCandidate(a: ModelCandidate, b: ModelCandidate): boolean {
   return a.provider === b.provider && a.model === b.model;
 }
 
+export function resolveSessionActiveModelCandidate(
+  entry:
+    | {
+        modelProvider?: string;
+        model?: string;
+      }
+    | null
+    | undefined,
+): ModelCandidate | undefined {
+  const provider = entry?.modelProvider?.trim();
+  const model = entry?.model?.trim();
+  if (!provider || !model) {
+    return undefined;
+  }
+  return normalizeModelRef(provider, model);
+}
+
+function sameActiveModelCandidate(a: ModelCandidate, b: ModelCandidate): boolean {
+  const normalizedA = normalizeModelRef(a.provider, a.model);
+  const normalizedB = normalizeModelRef(b.provider, b.model);
+  return (
+    modelKey(normalizedA.provider, normalizedA.model) ===
+    modelKey(normalizedB.provider, normalizedB.model)
+  );
+}
+
+function candidateFitsFallbackAdmission(params: {
+  candidate: ModelCandidate;
+  activeCandidate: ModelCandidate | undefined;
+  isRequestedPrimary: boolean;
+  requiredTokens: number;
+  candidateContextWindow: number | undefined;
+}): boolean {
+  const { requiredTokens, candidateContextWindow } = params;
+  if (
+    params.isRequestedPrimary &&
+    params.activeCandidate &&
+    sameActiveModelCandidate(params.candidate, params.activeCandidate)
+  ) {
+    // The selected candidate already owns this session. Its normal compaction
+    // boundary belongs to the active runner, not the 15% switch/fallback
+    // admission margin. Keep only the physical-fit guard here so a genuinely
+    // over-window persisted thread can still enter D17 recovery.
+    if (requiredTokens <= 0) return true;
+    const contextWindow = candidateContextWindow ?? 0;
+    return contextWindow <= 0 || requiredTokens < contextWindow;
+  }
+  return candidateModelFitsThread({
+    requiredTokens,
+    candidateContextWindow,
+  });
+}
+
 function buildFallbackFailureSummaryText(params: {
   attempts: FallbackAttempt[];
   candidates: ModelCandidate[];
@@ -797,11 +850,20 @@ export async function runWithModelFallback<T>(params: {
    * candidates whose KNOWN context window can't hold the thread (with
    * MODEL_FIT_MARGIN headroom) are deferred before they're attempted -- the
    * same guard the manual `/model` switch applies
-   * (`assertSessionFitsCandidateModel`). Without it, behaviour is unchanged.
+   * (`assertSessionFitsCandidateModel`). The unchanged active primary keeps
+   * only a physical-fit check and delegates normal compaction timing to its
+   * runner. Without usage, behaviour is unchanged.
    */
   sessionInputTokens?: number;
   /** Fresh occupancy getter. Read again for every candidate and after compaction. */
   getProjectedInputTokens?: () => number | undefined;
+  /**
+   * Last candidate known to have run successfully for this session. An
+   * unchanged selected primary has already passed model admission, so its
+   * active runner owns normal compaction timing. Missing identity keeps the
+   * conservative switch/fallback fit gate.
+   */
+  activeCandidate?: ModelCandidate;
   /** Compact immediately before dispatching a deferred undersized candidate. */
   beforeUndersizedCandidate?: (
     candidate: BeforeUndersizedCandidateParams,
@@ -836,6 +898,12 @@ export async function runWithModelFallback<T>(params: {
       : 0;
   let lastDispatchedCandidate: ModelCandidate | undefined;
   let lastDispatchedAttempt: FallbackAttempt | undefined;
+  const activeCandidate = params.activeCandidate
+    ? resolveSessionActiveModelCandidate({
+        modelProvider: params.activeCandidate.provider,
+        model: params.activeCandidate.model,
+      })
+    : undefined;
 
   const readProjectedInputTokens = (): number => {
     const fresh = params.getProjectedInputTokens?.();
@@ -873,15 +941,21 @@ export async function runWithModelFallback<T>(params: {
     const requestedModel =
       params.provider === candidate.provider && params.model === candidate.model;
 
+    const isRequestedPrimary = isPrimary;
+
     // Scan the configured route first and defer every known-small candidate,
-    // including the selected primary. Unknown and fitting windows keep their
-    // route order. Only after that fit-first pass is exhausted may a deferred
-    // model compact.
+    // including a newly selected primary. The unchanged active primary keeps
+    // only a physical-fit check because the active runner owns its Easy
+    // compaction boundary. Unknown and fitting windows keep their route order.
+    // Only after that fit-first pass is exhausted may a deferred model compact.
     if (!fromDeferredQueue) {
       const requiredTokens = readProjectedInputTokens();
       const candidateContextWindow = resolveCandidateContextWindow(candidate);
       if (
-        !candidateModelFitsThread({
+        !candidateFitsFallbackAdmission({
+          candidate,
+          activeCandidate,
+          isRequestedPrimary,
           requiredTokens,
           candidateContextWindow,
         })
@@ -1005,7 +1079,10 @@ export async function runWithModelFallback<T>(params: {
     if (fromDeferredQueue) {
       let requiredTokens = readProjectedInputTokens();
       const candidateContextWindow = resolveCandidateContextWindow(candidate);
-      let fits = candidateModelFitsThread({
+      let fits = candidateFitsFallbackAdmission({
+        candidate,
+        activeCandidate,
+        isRequestedPrimary,
         requiredTokens,
         candidateContextWindow,
       });
@@ -1028,7 +1105,10 @@ export async function runWithModelFallback<T>(params: {
           requiredTokens = readProjectedInputTokens();
           fits =
             compaction.compacted &&
-            candidateModelFitsThread({
+            candidateFitsFallbackAdmission({
+              candidate,
+              activeCandidate,
+              isRequestedPrimary,
               requiredTokens,
               candidateContextWindow,
             });

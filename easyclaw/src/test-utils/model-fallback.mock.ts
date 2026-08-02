@@ -10,6 +10,20 @@ export function resetModelFallbackMockForTest(): void {
   nextRunOptions = undefined;
 }
 
+export function resolveSessionActiveModelCandidate(
+  entry:
+    | {
+        modelProvider?: string;
+        model?: string;
+      }
+    | null
+    | undefined,
+): { provider: string; model: string } | undefined {
+  const provider = entry?.modelProvider?.trim();
+  const model = entry?.model?.trim();
+  return provider && model ? { provider, model } : undefined;
+}
+
 export function combineModelFallbackAbortSignals(
   callerSignal: AbortSignal | undefined,
   candidateSignal: AbortSignal | undefined,

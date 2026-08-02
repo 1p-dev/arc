@@ -13,6 +13,7 @@ import {
 } from "../../agents/model-fallback-compaction.js";
 import {
   combineModelFallbackAbortSignals,
+  resolveSessionActiveModelCandidate,
   runWithModelFallback,
 } from "../../agents/model-fallback.js";
 import { didAgentRunAnswerSuccessfully } from "../../agents/pi-embedded-helpers.js";
@@ -275,6 +276,7 @@ export function createFollowupRunner(params: {
           }),
           sessionInputTokens: fallbackCompaction.getProjectedInputTokens(),
           getProjectedInputTokens: fallbackCompaction.getProjectedInputTokens,
+          activeCandidate: resolveSessionActiveModelCandidate(activeSessionEntry),
           beforeUndersizedCandidate: fallbackCompaction.beforeUndersizedCandidate,
           run: async (provider, model, runOptions) => {
             const isFallbackRetry =

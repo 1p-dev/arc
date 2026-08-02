@@ -22,6 +22,7 @@ import {
 } from "../../agents/model-fallback-compaction.js";
 import {
   combineModelFallbackAbortSignals,
+  resolveSessionActiveModelCandidate,
   runWithModelFallback,
 } from "../../agents/model-fallback.js";
 import { isCliProvider, resolveThinkingDefault } from "../../agents/model-selection.js";
@@ -435,6 +436,10 @@ export async function runCronIsolatedAgentTurn(params: {
     await persistSessionEntry();
   }
 
+  let activeCandidateForFallbackAdmission = resolveSessionActiveModelCandidate(
+    cronSession.sessionEntry,
+  );
+
   // Persist the intended model and systemSent before the run so that
   // sessions_list reflects the cron override even if the run fails or is
   // still in progress (#21057).  Best-effort: a filesystem error here
@@ -567,6 +572,7 @@ export async function runCronIsolatedAgentTurn(params: {
           payloadFallbacks ?? resolveAgentModelFallbacksOverride(params.cfg, agentId),
         sessionInputTokens: fallbackCompaction.getProjectedInputTokens(),
         getProjectedInputTokens: fallbackCompaction.getProjectedInputTokens,
+        activeCandidate: activeCandidateForFallbackAdmission,
         beforeUndersizedCandidate: fallbackCompaction.beforeUndersizedCandidate,
         includeFallbackTransition: true,
         run: async (providerOverride, modelOverride, runOptions) => {
@@ -693,6 +699,10 @@ export async function runCronIsolatedAgentTurn(params: {
       fallbackModel = fallbackResult.model;
       provider = fallbackResult.provider;
       model = fallbackResult.model;
+      activeCandidateForFallbackAdmission = {
+        provider: fallbackResult.provider,
+        model: fallbackResult.model,
+      };
       runEndedAt = Date.now();
     };
 

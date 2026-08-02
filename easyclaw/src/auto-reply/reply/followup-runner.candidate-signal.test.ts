@@ -6,6 +6,12 @@ const state = vi.hoisted(() => ({
 }));
 
 vi.mock("../../agents/model-fallback.js", () => ({
+  resolveSessionActiveModelCandidate: (
+    entry: { modelProvider?: string; model?: string } | null | undefined,
+  ) =>
+    entry?.modelProvider && entry.model
+      ? { provider: entry.modelProvider, model: entry.model }
+      : undefined,
   combineModelFallbackAbortSignals: (
     callerSignal: AbortSignal | undefined,
     candidateSignal: AbortSignal | undefined,

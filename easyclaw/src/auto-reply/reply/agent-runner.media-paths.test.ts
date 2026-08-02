@@ -8,6 +8,20 @@ const runEmbeddedPiAgentMock = vi.fn();
 const runWithModelFallbackMock = vi.fn();
 
 vi.mock("../../agents/model-fallback.js", () => ({
+  combineModelFallbackAbortSignals: (
+    callerSignal: AbortSignal | undefined,
+    candidateSignal: AbortSignal | undefined,
+  ) => {
+    if (!candidateSignal) return callerSignal;
+    if (!callerSignal) return candidateSignal;
+    return AbortSignal.any([callerSignal, candidateSignal]);
+  },
+  resolveSessionActiveModelCandidate: (
+    entry: { modelProvider?: string; model?: string } | null | undefined,
+  ) =>
+    entry?.modelProvider && entry.model
+      ? { provider: entry.modelProvider, model: entry.model }
+      : undefined,
   runWithModelFallback: (params: {
     provider: string;
     model: string;

@@ -7,8 +7,11 @@ import {
   countActiveDescendantRunsMock,
   listDescendantRunsForRequesterMock,
   loadRunCronIsolatedAgentTurn,
+  makeCronSession,
+  makeCronSessionEntry,
   mockRunCronFallbackPassthrough,
   pickLastNonEmptyTextFromPayloadsMock,
+  resolveCronSessionMock,
   runEmbeddedPiAgentMock,
   runWithModelFallbackMock,
 } from "./run.test-harness.js";
@@ -72,6 +75,36 @@ describe("runCronIsolatedAgentTurn — interim ack retry", () => {
 
     mockRunCronFallbackPassthrough();
     await runTurnAndExpectOk(1, 1);
+  });
+
+  it("uses the previous runtime candidate first, then the successful candidate", async () => {
+    usePayloadTextExtraction();
+    resolveCronSessionMock.mockReturnValue(
+      makeCronSession({
+        isNewSession: false,
+        sessionEntry: makeCronSessionEntry({
+          modelProvider: "anthropic",
+          model: "claude-previous",
+        }),
+      }),
+    );
+    runEmbeddedPiAgentMock
+      .mockResolvedValueOnce({
+        payloads: [{ text: "On it, I will return the final result shortly." }],
+        meta: { agentMeta: { usage: { input: 10, output: 20 } } },
+      })
+      .mockResolvedValueOnce({
+        payloads: [{ text: "The scheduled task is complete." }],
+        meta: { agentMeta: { usage: { input: 10, output: 20 } } },
+      });
+
+    mockRunCronFallbackPassthrough();
+    await runTurnAndExpectOk(2, 2);
+
+    expect(runWithModelFallbackMock.mock.calls.map((call) => call[0]?.activeCandidate)).toEqual([
+      { provider: "anthropic", model: "claude-previous" },
+      { provider: "openai", model: "gpt-4" },
+    ]);
   });
 
   it("continues a persisted cron turn when the model fallback changes provider", async () => {
