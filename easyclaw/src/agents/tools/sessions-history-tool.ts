@@ -6,7 +6,7 @@ import { jsonUtf8Bytes } from "../../infra/json-utf8-bytes.js";
 import { redactSensitiveText } from "../../logging/redact.js";
 import { truncateUtf16Safe } from "../../utils.js";
 import type { AnyAgentTool } from "./common.js";
-import { jsonResult, readStringParam } from "./common.js";
+import { jsonResult, readStringParam, textResult } from "./common.js";
 import {
   createSessionVisibilityGuard,
   createAgentToAgentPolicy,
@@ -69,6 +69,18 @@ const SessionsHistoryToolSchema = Type.Object({
     ),
   ),
   includeTools: Type.Optional(Type.Boolean()),
+  format: Type.Optional(
+    Type.Union([Type.Literal("json"), Type.Literal("chat")], {
+      description:
+        "Output format. Use chat for a compact User/Agent transcript with paging markers; json preserves the structured diagnostic payload. Default: json.",
+    }),
+  ),
+  includeSystem: Type.Optional(
+    Type.Boolean({
+      description:
+        "In chat format, include typed system events such as compaction, model changes and gateway notices (omitted by default).",
+    }),
+  ),
   includeReasoning: Type.Optional(
     Type.Boolean({
       description: "Include assistant reasoning/thinking blocks (omitted by default).",
@@ -127,6 +139,147 @@ type HistorySanitizeOptions = {
 type HistoryRange = { from: number; to: number; lineage?: string };
 type HistoryCursor = { direction: "before" | "after"; seq: number; lineage: string };
 type HistoryMarker = { id?: string; seq: number; ts?: number; turnNo?: number; kind?: string };
+
+const SYSTEM_HISTORY_KINDS = new Set([
+  "system",
+  "compaction",
+  "model_change",
+  "thinking_level_change",
+]);
+
+function historyRecord(value: unknown): Record<string, unknown> | undefined {
+  return value && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : undefined;
+}
+
+function isSystemHistoryMessage(value: unknown): boolean {
+  const message = historyRecord(value);
+  if (!message) return false;
+  if (message.role === "system") return true;
+  if (historyRecord(message.openclawSystem)) return true;
+  if (historyRecord(message.provenance)?.kind === "internal_system") return true;
+  const marker = historyRecord(message.__openclaw);
+  if (historyRecord(marker?.system)) return true;
+  return typeof marker?.kind === "string" && SYSTEM_HISTORY_KINDS.has(marker.kind);
+}
+
+function isChatHistoryMessage(
+  value: unknown,
+  opts: { includeSystem: boolean; includeTools: boolean },
+): boolean {
+  const message = historyRecord(value);
+  if (!message) return false;
+  if (isSystemHistoryMessage(message)) return opts.includeSystem;
+  if (message.role === "user" || message.role === "assistant") return true;
+  return opts.includeTools && (message.role === "tool" || message.role === "toolResult");
+}
+
+function historyBlockText(block: unknown, includeTools: boolean): string | undefined {
+  if (typeof block === "string") return block;
+  const record = historyRecord(block);
+  if (!record) return undefined;
+  if (typeof record.text === "string") return record.text;
+  if (typeof record.thinking === "string") return `[Reasoning]\n${record.thinking}`;
+  if (record.type === "image") return "[Image omitted]";
+  if (!includeTools) return undefined;
+  const toolName =
+    typeof record.name === "string"
+      ? record.name
+      : typeof record.toolName === "string"
+        ? record.toolName
+        : undefined;
+  if (record.type === "toolCall" || record.type === "tool_use") {
+    return `[Tool call${toolName ? `: ${toolName}` : ""}]`;
+  }
+  if (record.type === "toolResult" || record.type === "tool_result") {
+    return `[Tool result${toolName ? `: ${toolName}` : ""}]`;
+  }
+  return undefined;
+}
+
+function historyMessageText(value: unknown, includeTools: boolean): string {
+  const message = historyRecord(value);
+  if (!message) return "[Non-text message omitted]";
+  if (typeof message.content === "string") return message.content;
+  if (Array.isArray(message.content)) {
+    const text = message.content
+      .map((block) => historyBlockText(block, includeTools))
+      .filter((part): part is string => Boolean(part))
+      .join("\n");
+    if (text) return text;
+  }
+  if (typeof message.text === "string") return message.text;
+  return "[Non-text message omitted]";
+}
+
+function historyMessageLabel(value: unknown): string {
+  const message = historyRecord(value);
+  if (!message) return "Message";
+  if (isSystemHistoryMessage(message)) {
+    const system = historyRecord(message.openclawSystem) ?? historyRecord(historyRecord(message.__openclaw)?.system);
+    const type = typeof system?.type === "string" ? system.type : undefined;
+    return type ? `System:${type}` : "System";
+  }
+  if (message.role === "user") return "User";
+  if (message.role === "assistant") return "Agent";
+  if (message.role === "toolResult") return "Tool result";
+  if (message.role === "tool") return "Tool";
+  return typeof message.role === "string" ? message.role : "Message";
+}
+
+function formatChatHistoryPayload(payload: {
+  sessionKey: string;
+  messages: unknown[];
+  page?: Record<string, unknown>;
+  truncated: boolean;
+  droppedMessages: boolean;
+  contentTruncated: boolean;
+  contentRedacted: boolean;
+  bytes: number;
+}, includeTools: boolean): string {
+  const lines = [`Session: ${payload.sessionKey}`];
+  const page = payload.page;
+  if (page) {
+    const firstSeq = typeof page.firstSeq === "number" ? page.firstSeq : "?";
+    const lastSeq = typeof page.lastSeq === "number" ? page.lastSeq : "?";
+    const latestSeq = typeof page.latestSeq === "number" ? page.latestSeq : "?";
+    lines.push(
+      `Page: seq ${String(firstSeq)}-${String(lastSeq)} of ${String(latestSeq)} · ${payload.messages.length} messages · ${payload.bytes} bytes`,
+    );
+    if (page.older) lines.push(`Older cursor: ${JSON.stringify(page.older)}`);
+    if (page.newer) lines.push(`Newer cursor: ${JSON.stringify(page.newer)}`);
+    if (page.rangeContinuation) {
+      lines.push(`Range continuation: ${JSON.stringify(page.rangeContinuation)}`);
+    }
+  } else {
+    lines.push(`${payload.messages.length} messages · ${payload.bytes} bytes`);
+  }
+  if (payload.truncated || payload.contentRedacted) {
+    const flags = [
+      ...(payload.droppedMessages ? ["messages dropped by byte limit"] : []),
+      ...(payload.contentTruncated ? ["content truncated"] : []),
+      ...(payload.contentRedacted ? ["sensitive content redacted"] : []),
+    ];
+    if (flags.length > 0) lines.push(`Notice: ${flags.join("; ")}`);
+  }
+  lines.push("");
+  for (const message of payload.messages) {
+    const marker = readHistoryMarker(message);
+    const coordinates = marker
+      ? [
+          `seq=${marker.seq}`,
+          ...(marker.id ? [`entryId=${marker.id}`] : []),
+          ...(marker.turnNo === undefined ? [] : [`turnNo=${marker.turnNo}`]),
+          ...(marker.ts === undefined ? [] : [`ts=${marker.ts}`]),
+        ].join(" ")
+      : "unmarked";
+    lines.push(`[${historyMessageLabel(message)} | ${coordinates}]`);
+    lines.push(historyMessageText(message, includeTools));
+    lines.push("");
+  }
+  return lines.join("\n").trimEnd();
+}
 
 function isReasoningBlock(block: unknown): boolean {
   if (!block || typeof block !== "object") {
@@ -426,7 +579,7 @@ export function createSessionsHistoryTool(opts?: {
     label: "Session History",
     name: "sessions_history",
     description:
-      "Read bounded session transcript data. Accepts a canonical sessionKey or the session:...@entryId reference from context_search. Start with aroundEntry, then follow the returned older/newer cursor; use range for an inclusive sequence range, turnRange for durable numbered turns, or limit for a bounded tail. maxBytes controls the message budget. Every returned message retains its __openclaw marker. Tool calls/results, assistant reasoning and per-turn metadata are omitted by default; opt in with includeTools, includeReasoning or includeTurnInfo.",
+      "Read bounded session transcript data. Accepts a canonical sessionKey or the session:...@entryId reference from context_search. Use format='chat' for a compact User/Agent transcript and includeSystem=true for typed system events; format='json' preserves the structured diagnostic payload. Start with aroundEntry, then follow the returned older/newer cursor; use range for an inclusive sequence range, turnRange for durable numbered turns, or limit for a bounded tail. maxBytes controls the message budget. Every returned message retains its __openclaw marker. Tool calls/results, assistant reasoning and per-turn metadata are omitted by default; opt in with includeTools, includeReasoning or includeTurnInfo.",
     parameters: SessionsHistoryToolSchema,
     execute: async (_toolCallId, args) => {
       const params = args as Record<string, unknown>;
@@ -549,6 +702,8 @@ export function createSessionsHistoryTool(opts?: {
           ? (requestedLimit ?? 500)
           : requestedLimit;
       const includeTools = Boolean(params.includeTools);
+      const outputFormat = params.format === "chat" ? "chat" : "json";
+      const includeSystem = Boolean(params.includeSystem);
       const sanitizeOptions: HistorySanitizeOptions = {
         includeReasoning: Boolean(params.includeReasoning),
         includeTurnInfo: Boolean(params.includeTurnInfo),
@@ -627,7 +782,13 @@ export function createSessionsHistoryTool(opts?: {
         });
       }
       const rawMessages = Array.isArray(result?.messages) ? result.messages : [];
-      const selectedMessages = includeTools ? rawMessages : stripToolMessages(rawMessages);
+      const toolFilteredMessages = includeTools ? rawMessages : stripToolMessages(rawMessages);
+      const selectedMessages =
+        outputFormat === "chat"
+          ? toolFilteredMessages.filter((message) =>
+              isChatHistoryMessage(message, { includeSystem, includeTools }),
+            )
+          : toolFilteredMessages;
       const sanitizedMessages = selectedMessages
         .map((message) => sanitizeHistoryMessage(message, sanitizeOptions))
         .filter((entry) => !entry.drop);
@@ -714,7 +875,7 @@ export function createSessionsHistoryTool(opts?: {
               : {}),
           }
         : undefined;
-      return jsonResult({
+      const payload = {
         sessionKey: displayKey,
         messages: hardened.items,
         ...(page ? { page } : {}),
@@ -723,7 +884,10 @@ export function createSessionsHistoryTool(opts?: {
         contentTruncated,
         contentRedacted,
         bytes: hardened.bytes,
-      });
+      };
+      return outputFormat === "chat"
+        ? textResult(formatChatHistoryPayload(payload, includeTools), payload)
+        : jsonResult(payload);
     },
   };
 }

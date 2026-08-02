@@ -93,7 +93,9 @@ describe("sessions tools", () => {
       expect(schema.oneOf).toBeUndefined();
 
       const properties = schema.properties ?? {};
-      const value = properties[prop] as { type?: unknown; maximum?: unknown } | undefined;
+      const value = properties[prop] as
+        | { type?: unknown; maximum?: unknown; anyOf?: unknown }
+        | undefined;
       expect(value).toBeDefined();
       if (!value) {
         throw new Error(`missing ${toolName} schema prop: ${prop}`);
@@ -102,6 +104,11 @@ describe("sessions tools", () => {
     };
 
     expect(schemaProp("sessions_history", "limit").type).toBe("number");
+    const historyFormats = schemaProp("sessions_history", "format").anyOf as Array<unknown>;
+    expect(historyFormats).toHaveLength(2);
+    expect(historyFormats[0]).toMatchObject({ const: "json", type: "string" });
+    expect(historyFormats[1]).toMatchObject({ const: "chat", type: "string" });
+    expect(schemaProp("sessions_history", "includeSystem").type).toBe("boolean");
     expect(schemaProp("sessions_history", "includeReasoning").type).toBe("boolean");
     expect(schemaProp("sessions_history", "includeTurnInfo").type).toBe("boolean");
     expect(schemaProp("sessions_list", "limit").type).toBe("number");

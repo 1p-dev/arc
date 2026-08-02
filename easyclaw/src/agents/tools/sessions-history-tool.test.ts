@@ -212,6 +212,73 @@ describe("sessions_history locator modes", () => {
     });
   });
 
+  it("renders a compact chat transcript and includes typed system entries on request", async () => {
+    const fixture = {
+      messages: [
+        {
+          role: "user",
+          content: "[system] Gateway restarted",
+          openclawSystem: {
+            type: "gateway-restart",
+            severity: "info",
+            forwardToModel: true,
+          },
+          __openclaw: { id: "entry-system", seq: 11, ts: 1011, kind: "system" },
+        },
+        {
+          role: "user",
+          content: "Where is the export?",
+          __openclaw: { id: "entry-user", seq: 12, ts: 1012, turnNo: 4 },
+        },
+        {
+          role: "assistant",
+          content: [{ type: "text", text: "It is ready." }],
+          __openclaw: { id: "entry-agent", seq: 13, ts: 1013, turnNo: 4 },
+        },
+        {
+          role: "system",
+          content: [{ type: "text", text: "Compaction" }],
+          __openclaw: { id: "entry-compaction", seq: 14, ts: 1014, kind: "compaction" },
+        },
+      ],
+      oldestSeq: 11,
+      throughSeq: 14,
+      latestSeq: 20,
+      lineage: "lineage-chat",
+    };
+    const compact = await locatorTool(fixture).tool.execute("call-chat", {
+      sessionKey: "main",
+      aroundEntry: { entryId: "entry-user" },
+      format: "chat",
+      maxBytes: 4096,
+    });
+    const compactText = compact.content.find((block) => block.type === "text")?.text ?? "";
+    expect(compactText).toContain("Session: main");
+    expect(compactText).toContain("[User | seq=12 entryId=entry-user turnNo=4 ts=1012]");
+    expect(compactText).toContain("Where is the export?");
+    expect(compactText).toContain("[Agent | seq=13 entryId=entry-agent turnNo=4 ts=1013]");
+    expect(compactText).toContain("It is ready.");
+    expect(compactText).toContain('Older cursor: {"direction":"before","seq":11');
+    expect(compactText).toContain('Newer cursor: {"direction":"after","seq":14');
+    expect(compactText).not.toContain("Gateway restarted");
+    expect(compactText).not.toContain("Compaction");
+    expect((compact.details as { messages: unknown[] }).messages).toHaveLength(2);
+
+    const withSystem = await locatorTool(fixture).tool.execute("call-chat-system", {
+      sessionKey: "main",
+      aroundEntry: { entryId: "entry-user" },
+      format: "chat",
+      includeSystem: true,
+      maxBytes: 4096,
+    });
+    const systemText = withSystem.content.find((block) => block.type === "text")?.text ?? "";
+    expect(systemText).toContain("[System:gateway-restart | seq=11 entryId=entry-system ts=1011]");
+    expect(systemText).toContain("Gateway restarted");
+    expect(systemText).toContain("[System | seq=14 entryId=entry-compaction ts=1014]");
+    expect(systemText).toContain("Compaction");
+    expect((withSystem.details as { messages: unknown[] }).messages).toHaveLength(4);
+  });
+
   it("accepts a complete context_search reference and infers its entry marker", async () => {
     const { gatewayCall, tool } = locatorTool({ messages: [] });
     await tool.execute("call-search-ref", {
