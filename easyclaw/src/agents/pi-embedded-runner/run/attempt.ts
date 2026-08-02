@@ -2521,7 +2521,10 @@ export async function runEmbeddedAttempt(
       }
       const easyCompactionScheduler =
         managedCompactionSession && compactionBoundaries
-          ? createEasyCompactionScheduler({ boundaries: compactionBoundaries })
+          ? createEasyCompactionScheduler({
+              boundaries: compactionBoundaries,
+              enabled: !params.suppressEasyCompaction,
+            })
           : undefined;
       const compactionWarningMonitor = compactionBoundaries
         ? (() => {

@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   EasyCompactionSafeSeamPause,
+  createEasyCompactionContinuationGate,
   createEasyCompactionScheduler,
   pauseForPendingEasyCompaction,
 } from "./compaction-scheduler.js";
@@ -32,6 +33,13 @@ describe("createEasyCompactionScheduler", () => {
     expect(scheduler.observeProjectedInputTokens(128_000)).toBeUndefined();
   });
 
+  it("does not trigger during an explicit one-attempt continuation bypass", () => {
+    const scheduler = createEasyCompactionScheduler({ boundaries, enabled: false });
+
+    expect(scheduler.observeProjectedInputTokens(128_000)).toBeUndefined();
+    expect(() => pauseForPendingEasyCompaction(scheduler)).not.toThrow();
+  });
+
   it("pauses before the next provider subcall after a post-call crossing", () => {
     const scheduler = createEasyCompactionScheduler({ boundaries });
 
@@ -53,4 +61,33 @@ describe("createEasyCompactionScheduler", () => {
 
     expect(() => pauseForPendingEasyCompaction(scheduler)).not.toThrow();
   });
+});
+
+describe("createEasyCompactionContinuationGate", () => {
+  it("consumes a no-history threshold bypass exactly once", () => {
+    const gate = createEasyCompactionContinuationGate();
+
+    expect(
+      gate.resolvePausedCompaction({
+        ok: true,
+        compacted: false,
+        reason: "no_real_history",
+      }),
+    ).toEqual({ action: "retry_once_without_threshold", reason: "no_real_history" });
+    expect(gate.consumeThresholdSuppression()).toBe(true);
+    expect(gate.consumeThresholdSuppression()).toBe(false);
+  });
+
+  it.each(["base_prompt_exceeds_model_window", "newest_turn_exceeds_model_window"] as const)(
+    "preserves the typed impossible-fit outcome %s",
+    (reason) => {
+      const gate = createEasyCompactionContinuationGate();
+
+      expect(gate.resolvePausedCompaction({ ok: true, compacted: false, reason })).toEqual({
+        action: "impossible_fit",
+        reason,
+      });
+      expect(gate.consumeThresholdSuppression()).toBe(false);
+    },
+  );
 });

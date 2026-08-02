@@ -21,6 +21,19 @@ export type CompactionPolicyFailureReason =
   | "newest_turn_exceeds_model_window"
   | "summary_request_overflow";
 
+export type CompactionImpossibleFitReason = Extract<
+  CompactionPolicyFailureReason,
+  "base_prompt_exceeds_model_window" | "newest_turn_exceeds_model_window"
+>;
+
+export function isCompactionImpossibleFitReason(
+  value: unknown,
+): value is CompactionImpossibleFitReason {
+  return (
+    value === "base_prompt_exceeds_model_window" || value === "newest_turn_exceeds_model_window"
+  );
+}
+
 export type CompactionClamp = {
   field:
     | "reserveTokens"
@@ -35,8 +48,10 @@ export type CompactionClamp = {
 export type CompactableTurnSpan = {
   /** Stable caller-owned identity for diagnostics and exact cut hand-off. */
   turnId: string;
-  /** Estimated tokens for the complete turn. Partial turns are not accepted. */
+  /** Estimated tokens for this whole raw branch span. */
   tokens: number;
+  /** False while the span is an open user/tool-loop turn. Open spans are never compacted. */
+  complete: boolean;
 };
 
 export type CompactionTurnCut = {
@@ -103,25 +118,31 @@ function normalizeTurns(turns: readonly CompactableTurnSpan[]): CompactableTurnS
     .map((turn) => ({
       turnId: turn.turnId,
       tokens: nonNegativeInteger(turn.tokens),
+      complete: turn.complete === true,
     }))
     .filter((turn) => turn.turnId.length > 0 && turn.tokens > 0);
 }
 
 function selectCompleteTurnSuffix(params: {
   turns: readonly CompactableTurnSpan[];
+  protectedSuffixStartIndex: number;
   keepTargetTokens: number;
   maximumRetainedTokens: number;
   force: boolean;
 }): { retainedTurns: number; retainedTokens: number } {
-  const newestTokens = params.turns.at(-1)?.tokens ?? 0;
-  let retainedTurns = 1;
-  let retainedTokens = newestTokens;
+  let retainedTurns = params.turns.length - params.protectedSuffixStartIndex;
+  let retainedTokens = params.turns // secret-scan-ok
+    .slice(params.protectedSuffixStartIndex)
+    .reduce((sum, turn) => sum + turn.tokens, 0);
+  const hasIncompleteSuffix = params.turns.some((turn) => !turn.complete);
 
-  if (params.force) {
+  // A live user/tool-loop suffix is the exact verbatim continuation boundary.
+  // Never expand the retained target backwards and accidentally hide that cut.
+  if (params.force || hasIncompleteSuffix) {
     return { retainedTurns, retainedTokens };
   }
 
-  for (let index = params.turns.length - 2; index >= 0; index -= 1) {
+  for (let index = params.protectedSuffixStartIndex - 1; index >= 0; index -= 1) {
     const candidateTokens = params.turns[index]?.tokens ?? 0;
     if (
       retainedTokens + candidateTokens > params.keepTargetTokens ||
@@ -143,7 +164,7 @@ export function resolveCompactionPolicy(params: {
   /** Caller estimate. Observed-minus-transcript refines it when a larger observation exists. */
   immutablePromptTokens: number;
   observedContextTokens?: number;
-  /** Oldest to newest, with each span representing one complete real conversation turn. */
+  /** Oldest to newest raw branch turns. Incomplete spans form a protected verbatim suffix. */
   compactableTurns: readonly CompactableTurnSpan[];
   /** Overflow recovery may reduce the keep preference to the newest complete turn. */
   force: boolean;
@@ -227,8 +248,36 @@ export function resolveCompactionPolicy(params: {
     };
   }
 
-  if (turns.length < 2) {
-    const retainedTokens = compactableTranscriptTokens;
+  const firstIncompleteTurnIndex = turns.findIndex((turn) => !turn.complete);
+  const protectedSuffixStartIndex =
+    firstIncompleteTurnIndex >= 0 ? firstIncompleteTurnIndex : Math.max(0, turns.length - 1);
+  const protectedSuffixTokens = turns
+    .slice(protectedSuffixStartIndex)
+    .reduce((sum, turn) => sum + turn.tokens, 0);
+  const maximumRetainedTokens = availableAfterBasePrompt - minimumReplyHeadroomTokens; // secret-scan-ok
+
+  // Check the mandatory verbatim suffix before history shape. A first turn that
+  // cannot fit is an impossible-fit outcome, not a retryable no-history skip.
+  if (protectedSuffixTokens > maximumRetainedTokens) {
+    pushClamp({
+      clamps,
+      field: "keepRecentTokens",
+      configured: configuredKeepRecentTokens,
+      effective: protectedSuffixTokens,
+      reason: "newest_turn_atomicity",
+    });
+    return {
+      ok: false,
+      reason: "newest_turn_exceeds_model_window",
+      ...baseDiagnostics,
+      effectiveReserveTokens: minimumReplyHeadroomTokens, // secret-scan-ok
+      effectiveKeepRecentTokens: protectedSuffixTokens, // secret-scan-ok
+      compactablePrefixTokens: 0,
+    };
+  }
+
+  if (protectedSuffixStartIndex <= 0) {
+    const retainedTokens = compactableTranscriptTokens; // secret-scan-ok
     pushClamp({
       clamps,
       field: "keepRecentTokens",
@@ -240,33 +289,13 @@ export function resolveCompactionPolicy(params: {
       ok: false,
       reason: "no_real_history",
       ...baseDiagnostics,
-      effectiveReserveTokens: preliminaryReserveTokens,
-      effectiveKeepRecentTokens: retainedTokens,
+      effectiveReserveTokens: preliminaryReserveTokens, // secret-scan-ok
+      effectiveKeepRecentTokens: retainedTokens, // secret-scan-ok
       compactablePrefixTokens: 0,
     };
   }
 
-  const newestTurnTokens = turns.at(-1)?.tokens ?? 0;
-  const maximumRetainedTokens = availableAfterBasePrompt - minimumReplyHeadroomTokens;
-  if (newestTurnTokens > maximumRetainedTokens) {
-    pushClamp({
-      clamps,
-      field: "keepRecentTokens",
-      configured: configuredKeepRecentTokens,
-      effective: newestTurnTokens,
-      reason: "newest_turn_atomicity",
-    });
-    return {
-      ok: false,
-      reason: "newest_turn_exceeds_model_window",
-      ...baseDiagnostics,
-      effectiveReserveTokens: minimumReplyHeadroomTokens,
-      effectiveKeepRecentTokens: newestTurnTokens,
-      compactablePrefixTokens: 0,
-    };
-  }
-
-  const maximumReserveTokens = availableAfterBasePrompt - newestTurnTokens;
+  const maximumReserveTokens = availableAfterBasePrompt - protectedSuffixTokens; // secret-scan-ok
   const effectiveReserveTokens = Math.min(
     Math.max(configuredReserveTokens, minimumReplyHeadroomTokens),
     maximumReserveTokens,
@@ -290,11 +319,12 @@ export function resolveCompactionPolicy(params: {
 
   const usableHistoryTokens = availableAfterBasePrompt - effectiveReserveTokens;
   const keepTargetTokens = Math.max(
-    newestTurnTokens,
+    protectedSuffixTokens,
     Math.min(configuredKeepRecentTokens, usableHistoryTokens),
   );
   const selectedSuffix = selectCompleteTurnSuffix({
     turns,
+    protectedSuffixStartIndex,
     keepTargetTokens,
     maximumRetainedTokens: usableHistoryTokens,
     force: params.force,
@@ -305,7 +335,12 @@ export function resolveCompactionPolicy(params: {
     field: "keepRecentTokens",
     configured: configuredKeepRecentTokens,
     effective: effectiveKeepRecentTokens,
-    reason: params.force ? "forced_safe_complete_turn_prefix" : "complete_turn_boundary",
+    reason:
+      firstIncompleteTurnIndex >= 0
+        ? "protected_incomplete_turn_suffix"
+        : params.force
+          ? "forced_safe_complete_turn_prefix"
+          : "complete_turn_boundary",
   });
 
   const compactedTurns = turns.length - selectedSuffix.retainedTurns;

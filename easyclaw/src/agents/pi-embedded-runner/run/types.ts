@@ -26,6 +26,8 @@ export type EmbeddedRunAttemptParams = EmbeddedRunAttemptBase & {
   contextEngine?: ContextEngine;
   /** Resolved model context window in tokens for assemble/compact budgeting. */
   contextTokenBudget?: number;
+  /** Skip the Easy threshold scheduler for this one continuation attempt only. */
+  suppressEasyCompaction?: boolean;
   /** Auth profile resolved for this attempt's provider/model call. */
   authProfileId?: string;
   /** Credential class selected for this attempt, without account identity. */

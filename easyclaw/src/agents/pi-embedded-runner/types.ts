@@ -1,5 +1,6 @@
 import type { SessionSystemPromptReport } from "../../config/sessions/types.js";
 import type { AbortReason } from "../abort-reason.js";
+import type { CompactionImpossibleFitReason } from "../compaction-policy.js";
 import type { MessagingToolSend } from "../pi-embedded-messaging.js";
 
 export type EmbeddedPiAgentMeta = {
@@ -42,7 +43,8 @@ export type EmbeddedPiRunMeta = {
       | "compaction_failure"
       | "role_ordering"
       | "image_size"
-      | "retry_limit";
+      | "retry_limit"
+      | CompactionImpossibleFitReason;
     message: string;
   };
   /** Stop reason for the agent run (e.g., "completed", "tool_calls"). */

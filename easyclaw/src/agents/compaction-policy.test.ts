@@ -7,7 +7,11 @@ import {
 } from "./compaction-policy.js";
 
 function turns(...tokens: number[]) {
-  return tokens.map((tokenCount, index) => ({ turnId: `turn-${index + 1}`, tokens: tokenCount }));
+  return tokens.map((tokenCount, index) => ({
+    turnId: `turn-${index + 1}`,
+    tokens: tokenCount,
+    complete: true,
+  }));
 }
 
 describe("resolveCompactionPolicy", () => {
@@ -83,6 +87,57 @@ describe("resolveCompactionPolicy", () => {
     });
   });
 
+  it("compacts one complete turn before a pending user suffix", () => {
+    const result = resolveCompactionPolicy({
+      contextWindowTokens: 32_000,
+      configuredReserveTokens: 4_000,
+      configuredKeepRecentTokens: 20_000,
+      immutablePromptTokens: 4_000,
+      compactableTurns: [
+        { turnId: "complete", tokens: 3_000, complete: true },
+        { turnId: "pending", tokens: 500, complete: false },
+      ],
+      force: false,
+    });
+
+    expect(result).toMatchObject({
+      ok: true,
+      compactablePrefixTokens: 3_000,
+      effectiveKeepRecentTokens: 500,
+      cut: {
+        throughTurnId: "complete",
+        compactedTurns: 1,
+        retainedTurns: 1,
+      },
+    });
+  });
+
+  it("protects consecutive incomplete turns as one verbatim suffix", () => {
+    const result = resolveCompactionPolicy({
+      contextWindowTokens: 32_000,
+      configuredReserveTokens: 4_000,
+      configuredKeepRecentTokens: 20_000,
+      immutablePromptTokens: 4_000,
+      compactableTurns: [
+        { turnId: "complete", tokens: 4_000, complete: true },
+        { turnId: "pending-1", tokens: 400, complete: false },
+        { turnId: "pending-2", tokens: 300, complete: false },
+      ],
+      force: false,
+    });
+
+    expect(result).toMatchObject({
+      ok: true,
+      compactablePrefixTokens: 4_000,
+      effectiveKeepRecentTokens: 700,
+      cut: {
+        throughTurnId: "complete",
+        compactedTurns: 1,
+        retainedTurns: 2,
+      },
+    });
+  });
+
   it("returns base_prompt_exceeds_model_window before inspecting history", () => {
     const result = resolveCompactionPolicy({
       contextWindowTokens: 16_000,
@@ -115,6 +170,23 @@ describe("resolveCompactionPolicy", () => {
       ok: false,
       reason: "newest_turn_exceeds_model_window",
       effectiveKeepRecentTokens: 1_500,
+    });
+  });
+
+  it("classifies an oversized first pending turn before the no-history guard", () => {
+    const result = resolveCompactionPolicy({
+      contextWindowTokens: 16_000,
+      configuredReserveTokens: 4_000,
+      configuredKeepRecentTokens: 4_000,
+      immutablePromptTokens: 10_000,
+      compactableTurns: [{ turnId: "pending", tokens: 5_500, complete: false }],
+      force: false,
+    });
+
+    expect(result).toMatchObject({
+      ok: false,
+      reason: "newest_turn_exceeds_model_window",
+      effectiveKeepRecentTokens: 5_500,
     });
   });
 

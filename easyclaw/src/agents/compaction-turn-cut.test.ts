@@ -5,12 +5,16 @@ import type {
 } from "@earendil-works/pi-coding-agent/core/compaction/compaction";
 import type { SessionEntry } from "@earendil-works/pi-coding-agent/core/session-manager";
 import { describe, expect, it } from "vitest";
+import { resolveCompactionPolicy } from "./compaction-policy.js";
 import {
   applyForcedCompactionTurnCut,
   collectCompactionBranchTurns,
   estimateCompactionBranchSuffixTokens,
 } from "./compaction-turn-cut.js";
-import { makeAgentAssistantMessage } from "./test-helpers/agent-message-fixtures.js";
+import {
+  makeAgentAssistantMessage,
+  makeAgentToolResultMessage,
+} from "./test-helpers/agent-message-fixtures.js";
 
 function messageEntry(id: string, parentId: string | null, message: AgentMessage): SessionEntry {
   return {
@@ -35,7 +39,7 @@ function preparation(): CompactionPreparation {
 }
 
 describe("complete-turn compaction branch cut", () => {
-  it("collects only complete raw turns and measures the exact retained suffix", () => {
+  it("collects complete and pending raw turns and measures the exact retained suffix", () => {
     const entries: SessionEntry[] = [
       messageEntry("u-1", null, { role: "user", content: "first ask", timestamp: 1 }),
       messageEntry(
@@ -59,13 +63,100 @@ describe("complete-turn compaction branch cut", () => {
     ];
 
     const turns = collectCompactionBranchTurns(entries);
-    expect(turns.map((turn) => turn.turnId)).toEqual(["u-1", "u-2"]);
+    expect(turns.map((turn) => ({ turnId: turn.turnId, complete: turn.complete }))).toEqual([
+      { turnId: "u-1", complete: true },
+      { turnId: "u-2", complete: true },
+      { turnId: "u-3", complete: false },
+    ]);
     expect(
       estimateCompactionBranchSuffixTokens({
         entries,
         firstKeptEntryIndex: turns[1]?.startEntryIndex ?? -1,
       }),
     ).toBeGreaterThan(turns[1]?.tokens ?? 0);
+  });
+
+  it("keeps an active tool loop and later pending users in the incomplete suffix", () => {
+    const entries: SessionEntry[] = [
+      messageEntry("u-0", null, { role: "user", content: "completed ask", timestamp: 1 }),
+      messageEntry(
+        "a-0",
+        "u-0",
+        makeAgentAssistantMessage({
+          content: [{ type: "text", text: "completed answer" }],
+          timestamp: 2,
+        }),
+      ),
+      messageEntry("u-1", "a-0", { role: "user", content: "tool ask", timestamp: 3 }),
+      messageEntry(
+        "a-1",
+        "u-1",
+        makeAgentAssistantMessage({
+          content: [{ type: "toolCall", id: "call-1", name: "read", arguments: {} }],
+          stopReason: "toolUse",
+          timestamp: 4,
+        }),
+      ),
+      messageEntry(
+        "t-1",
+        "a-1",
+        makeAgentToolResultMessage({
+          toolCallId: "call-1",
+          toolName: "read",
+          content: [{ type: "text", text: "tool result" }],
+          timestamp: 5,
+        }),
+      ),
+      messageEntry("u-2", "t-1", { role: "user", content: "pending steer", timestamp: 6 }),
+    ];
+
+    const turns = collectCompactionBranchTurns(entries);
+
+    expect(turns.map((turn) => ({ turnId: turn.turnId, complete: turn.complete }))).toEqual([
+      { turnId: "u-0", complete: true },
+      { turnId: "u-1", complete: false },
+      { turnId: "u-2", complete: false },
+    ]);
+    expect(
+      resolveCompactionPolicy({
+        contextWindowTokens: 32_000,
+        configuredReserveTokens: 4_000,
+        configuredKeepRecentTokens: 20_000,
+        immutablePromptTokens: 4_000,
+        compactableTurns: turns,
+        force: false,
+      }),
+    ).toMatchObject({
+      ok: true,
+      cut: { throughTurnId: "u-0", compactedTurns: 1, retainedTurns: 2 },
+    });
+  });
+
+  it("keeps a pending user as firstKept while summarizing the completed prefix", () => {
+    const firstUser = { role: "user", content: "first ask", timestamp: 1 } as AgentMessage;
+    const firstAssistant = makeAgentAssistantMessage({
+      content: [{ type: "text", text: "first answer" }],
+      timestamp: 2,
+    });
+    const pendingUser = { role: "user", content: "pending ask", timestamp: 3 } as AgentMessage;
+    const entries: SessionEntry[] = [
+      messageEntry("u-1", null, firstUser),
+      messageEntry("a-1", "u-1", firstAssistant),
+      messageEntry("u-2", "a-1", pendingUser),
+    ];
+
+    const result = applyForcedCompactionTurnCut({
+      preparation: preparation(),
+      branchEntries: entries,
+      firstKeptEntryId: "u-2",
+    });
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) {
+      return;
+    }
+    expect(result.preparation.firstKeptEntryId).toBe("u-2");
+    expect(result.preparation.messagesToSummarize).toEqual([firstUser, firstAssistant]);
   });
 
   it("rebuilds the summarized prefix at the selected user entry without splitting a turn", () => {

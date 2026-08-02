@@ -8,6 +8,7 @@ import {
   type SessionEntry,
 } from "@earendil-works/pi-coding-agent/core/session-manager";
 import type { CompactableTurnSpan } from "./compaction-policy.js";
+import { extractToolCallsFromAssistant } from "./tool-call-id.js";
 
 export type CompactionBranchTurn = CompactableTurnSpan & {
   startEntryIndex: number;
@@ -46,17 +47,18 @@ export function collectCompactionBranchTurns(
         startEntryIndex: number;
         startEntryId: string;
         tokens: number;
-        sawAssistant: boolean;
+        complete: boolean;
       }
     | undefined;
 
   const flush = () => {
-    if (current && current.sawAssistant && current.tokens > 0) {
+    if (current && current.tokens > 0) {
       turns.push({
         turnId: current.turnId,
         startEntryIndex: current.startEntryIndex,
         startEntryId: current.startEntryId,
         tokens: current.tokens,
+        complete: current.complete,
       });
     }
   };
@@ -73,7 +75,7 @@ export function collectCompactionBranchTurns(
         startEntryIndex: entryIndex,
         startEntryId: entry.id,
         tokens: 0,
-        sawAssistant: false,
+        complete: false,
       };
     }
     if (!current) {
@@ -82,7 +84,17 @@ export function collectCompactionBranchTurns(
     for (const message of sessionEntryToContextMessages(entry)) {
       current.tokens += Math.max(0, estimateTokens(message));
       if (message.role === "assistant") {
-        current.sawAssistant = true;
+        const hasToolCallBlock =
+          extractToolCallsFromAssistant(message).length > 0 ||
+          (Array.isArray(message.content) &&
+            message.content.some((block) => {
+              if (!block || typeof block !== "object") {
+                return false;
+              }
+              const type = (block as { type?: unknown }).type;
+              return type === "toolCall" || type === "toolUse" || type === "functionCall";
+            }));
+        current.complete = message.stopReason !== "toolUse" && !hasToolCallBlock;
       }
     }
   }

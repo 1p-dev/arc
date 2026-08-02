@@ -44,6 +44,7 @@ import {
   loadAuthProfileStoreForRuntime,
   resolveAuthProfileStoreIdentityForProfile,
 } from "../auth-profiles/store.js";
+import { createEasyCompactionContinuationGate } from "../compaction-scheduler.js";
 import { appendCompactionStatusToTranscript } from "../compaction-status.js";
 import {
   CONTEXT_WINDOW_HARD_MIN_TOKENS,
@@ -1294,6 +1295,7 @@ export async function runEmbeddedPiAgent(
       }
       try {
         let authRetryPending = false;
+        const easyCompactionContinuationGate = createEasyCompactionContinuationGate();
         // Monotonic, explicit persistence state. Credential/model failures can
         // happen after the embedded session exists but before prompt submission,
         // so merely returning from an attempt is not evidence that a turn exists.
@@ -1385,6 +1387,7 @@ export async function runEmbeddedPiAgent(
             allowGatewaySubagentBinding: params.allowGatewaySubagentBinding,
             contextEngine,
             contextTokenBudget: ctxInfo.tokens,
+            suppressEasyCompaction: easyCompactionContinuationGate.consumeThresholdSuppression(),
             skillsSnapshot: params.skillsSnapshot,
             prompt,
             inputSystemEntry: params.inputSystemEntry,
@@ -2299,13 +2302,51 @@ export async function runEmbeddedPiAgent(
               }
             }
             if (attempt.easyCompactionPaused) {
-              if (compactResult.ok && compactResult.compacted) {
+              const pausedResolution =
+                easyCompactionContinuationGate.resolvePausedCompaction(compactResult);
+              if (pausedResolution.action === "resume_after_compaction") {
                 // The persisted assistant/tool batch remains the active turn.
                 // Reload it and continue before the provider subcall we paused.
                 continue;
               }
+              if (pausedResolution.action === "retry_once_without_threshold") {
+                log.info(
+                  `[compaction] mechanism=local_easy outcome=${pausedResolution.reason} ` +
+                    "continuing once without the Easy threshold scheduler",
+                );
+                continue;
+              }
+              if (pausedResolution.action === "impossible_fit") {
+                const errorText =
+                  `Context overflow: ${pausedResolution.reason}. ` +
+                  "The active model cannot fit the mandatory prompt and protected current turn.";
+                return {
+                  payloads: [
+                    {
+                      text:
+                        "Context overflow: prompt too large for the model. " +
+                        "Try /reset (or /new) to start a fresh session, or use a larger-context model.",
+                      isError: true,
+                    },
+                  ],
+                  meta: {
+                    durationMs: Date.now() - started,
+                    agentMeta: buildErrorAgentMeta({
+                      sessionId: sessionIdUsed,
+                      provider,
+                      model: model.id,
+                      usageAccumulator,
+                      lastRunPromptUsage,
+                      lastAssistant,
+                      lastTurnTotal,
+                    }),
+                    systemPromptReport: attempt.systemPromptReport,
+                    error: { kind: pausedResolution.reason, message: errorText },
+                  },
+                };
+              }
               throw new Error(
-                `Easy compaction could not resume the paused tool loop: ${compactResult.reason ?? "no_real_history"}`,
+                `Easy compaction could not resume the paused tool loop: ${pausedResolution.reason ?? "unknown"}`,
               );
             }
           }
