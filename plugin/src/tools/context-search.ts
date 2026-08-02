@@ -90,6 +90,7 @@ import {
 
 const DEFAULT_TIMEOUT_MS = 2000;
 const DEFAULT_FTS5_TIMEOUT_MS = 5000;
+const DEFAULT_SESSION_RESULTS_PER_CHAT = 2;
 const MAX_SESSION_RESULTS_PER_CHAT = 4;
 /**
  * Fold per-source execution deadline, measured AFTER admission by the
@@ -503,7 +504,9 @@ export function createContextSearchTool(
         },
         limit: {
           type: "number",
-          description: "Total result cap across all providers.",
+          description:
+            "Top-level result cap across all providers. A matching chat counts as one result and starts " +
+            "with its best two message matches; unused capacity can expand chat groups to four matches.",
         },
         timeout: {
           type: "number",
@@ -535,7 +538,8 @@ export function createContextSearchTool(
             },
             fts5: {
               type: "number",
-              description: "Max FTS5 results (0 = skip). Default: 5.",
+              description:
+                "Max top-level FTS5 results (0 = skip). A session chat group counts as one. Default: 5.",
             },
             skills: {
               type: "number",
@@ -1355,7 +1359,7 @@ export async function handleSearchWithHits(
     );
   for (const b of buckets) {
     const deduped = deduplicateResults(b.results);
-    b.results = interleaveAndCap(capSessionResultsPerChat(deduped), perBucketLimit);
+    b.results = allocateGroupedSessionResults(interleaveResults(deduped), perBucketLimit);
   }
   const aggregatedResults = hasQuery2
     ? aggregateQueryBuckets(buckets.map((bucket) => bucket.results))
@@ -1438,7 +1442,7 @@ async function searchFts5(
     })
     .filter((r): r is UnifiedResult => r !== null);
 
-  return capSessionResultsPerChat(mappedHits).slice(0, limit);
+  return allocateGroupedSessionResults(mappedHits, limit);
 }
 
 async function searchSkillsProvider(
@@ -2120,6 +2124,7 @@ function formatResults(opts: {
   const sessionChatCount = new Set(
     sessionResults.map((result) => result.session!.sessionKey),
   ).size;
+  const topLevelResults = totalResults - sessionResults.length + sessionChatCount;
   const totalErrors = opts.buckets.reduce((n, b) => n + b.errors.length, 0);
 
   const flags: string[] = [];
@@ -2131,7 +2136,7 @@ function formatResults(opts: {
         `${sessionResults.length} matching ${sessionResults.length === 1 ? "message" : "messages"}`,
     );
   } else {
-    flags.push(`${totalResults} results`);
+    flags.push(`${topLevelResults} results`);
     if (sessionResults.length > 0) {
       flags.push(
         `${sessionChatCount} session ${sessionChatCount === 1 ? "chat" : "chats"}, ` +
@@ -2182,7 +2187,7 @@ function formatResults(opts: {
   }
 
   if (multi) {
-    lines.push(`--- Aggregated results (${opts.results.length}) ---`);
+    lines.push(`--- Aggregated results (${topLevelResults}) ---`);
     lines.push("");
   }
 
@@ -2580,10 +2585,73 @@ function capSessionResultsPerChat(results: UnifiedResult[]): UnifiedResult[] {
   });
 }
 
-function interleaveAndCap(
+/** Treat a chat as one top-level result. Each selected chat receives its two
+ * best matches without consuming more result slots. Any unused top-level
+ * capacity is then shared round-robin as extra matches, up to the hard
+ * per-chat ceiling. */
+function allocateGroupedSessionResults(
   results: UnifiedResult[],
   limit: number,
 ): UnifiedResult[] {
+  const topLevelLimit = Math.max(0, Math.floor(limit));
+  if (topLevelLimit === 0) return [];
+
+  const sessionCandidates = new Map<string, UnifiedResult[]>();
+  for (const result of results) {
+    const sessionKey = result.session?.sessionKey;
+    if (!sessionKey) continue;
+    const candidates = sessionCandidates.get(sessionKey);
+    if (candidates) candidates.push(result);
+    else sessionCandidates.set(sessionKey, [result]);
+  }
+
+  const selected = new Set<UnifiedResult>();
+  const selectedSessionKeys: string[] = [];
+  const seenSessionKeys = new Set<string>();
+  let topLevelCount = 0;
+  for (const result of results) {
+    const sessionKey = result.session?.sessionKey;
+    if (sessionKey) {
+      if (seenSessionKeys.has(sessionKey)) continue;
+      seenSessionKeys.add(sessionKey);
+      if (topLevelCount >= topLevelLimit) continue;
+      selectedSessionKeys.push(sessionKey);
+      topLevelCount++;
+      continue;
+    }
+    if (topLevelCount >= topLevelLimit) continue;
+    selected.add(result);
+    topLevelCount++;
+  }
+
+  const selectedCounts = new Map<string, number>();
+  for (const sessionKey of selectedSessionKeys) {
+    const candidates = sessionCandidates.get(sessionKey) ?? [];
+    const baseCount = Math.min(DEFAULT_SESSION_RESULTS_PER_CHAT, candidates.length);
+    for (let index = 0; index < baseCount; index++) selected.add(candidates[index]);
+    selectedCounts.set(sessionKey, baseCount);
+  }
+
+  let spareCapacity = topLevelLimit - topLevelCount;
+  while (spareCapacity > 0) {
+    let expanded = false;
+    for (const sessionKey of selectedSessionKeys) {
+      if (spareCapacity <= 0) break;
+      const candidates = sessionCandidates.get(sessionKey) ?? [];
+      const count = selectedCounts.get(sessionKey) ?? 0;
+      if (count >= MAX_SESSION_RESULTS_PER_CHAT || count >= candidates.length) continue;
+      selected.add(candidates[count]);
+      selectedCounts.set(sessionKey, count + 1);
+      spareCapacity--;
+      expanded = true;
+    }
+    if (!expanded) break;
+  }
+
+  return results.filter((result) => selected.has(result));
+}
+
+function interleaveResults(results: UnifiedResult[]): UnifiedResult[] {
   // Group by base provider (fold:x -> fold, fts5:session -> fts5, etc.)
   const groups = new Map<string, UnifiedResult[]>();
   for (const r of results) {
@@ -2602,7 +2670,7 @@ function interleaveAndCap(
   const out: UnifiedResult[] = [];
   const groupArrays = [...groups.values()];
   let idx = 0;
-  while (out.length < limit && groupArrays.some((g) => g.length > 0)) {
+  while (groupArrays.some((g) => g.length > 0)) {
     const group = groupArrays[idx % groupArrays.length];
     if (group.length > 0) {
       out.push(group.shift()!);

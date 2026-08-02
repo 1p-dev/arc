@@ -150,5 +150,25 @@ describe("context_search session grouping", () => {
     });
     expect(detailed.text.match(/lineage-a/g)).toHaveLength(1);
     expect(detailed.text.match(/lineage-b/g)).toHaveLength(1);
+
+    const noSpareCapacity = await handleSearchWithHits("main", {
+      keywords: "documentary exports",
+      types: ["session_message"],
+      limit: 2,
+      providers: {
+        fts5: 2,
+        fold: 0,
+        skills: 0,
+        tools: 0,
+        flows: 0,
+        triggers: 0,
+        forge_templates: 0,
+        agents: 0,
+      },
+    });
+    expect(noSpareCapacity.text).toContain("2 chats, 4 matching messages");
+    expect(noSpareCapacity.hits).toHaveLength(4);
+    expect(noSpareCapacity.hits.filter((hit) => hit.session_key === chatA)).toHaveLength(2);
+    expect(noSpareCapacity.hits.filter((hit) => hit.session_key === chatB)).toHaveLength(2);
   });
 });
