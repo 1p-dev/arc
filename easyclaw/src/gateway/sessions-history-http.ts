@@ -43,6 +43,17 @@ type SessionCatalogCursor = {
   offset: number;
 };
 
+type SessionCatalogCandidate = {
+  sessionKey: string;
+  sessionId: string;
+  updatedAt: number;
+  title: string | null;
+  excluded: boolean;
+  storePath: string;
+  agentId: string;
+  sessionFile?: string;
+};
+
 function decodePathSegment(value: string): string {
   try {
     return decodeURIComponent(value).trim();
@@ -240,11 +251,73 @@ function isCurrentGenerationTrashed(sessionKey: string, sessionId: string): bool
   }
 }
 
+function buildSessionCatalogRows(candidates: readonly SessionCatalogCandidate[]): unknown[] {
+  const storedHeaders = new Map(
+    getIndexHeadersBySessionIds(candidates.map((candidate) => candidate.sessionId)).map(
+      (header) => [header.sessionId, header],
+    ),
+  );
+  return candidates.map((candidate) => {
+    const header = storedHeaders.get(candidate.sessionId);
+    return {
+      sessionKey: candidate.sessionKey,
+      sessionId: candidate.sessionId,
+      updatedAt: candidate.updatedAt,
+      rev:
+        header?.rev ??
+        statDerivedHistoryRev({
+          sessionId: candidate.sessionId,
+          storePath: candidate.storePath,
+          agentId: candidate.agentId,
+          ...(candidate.sessionFile ? { sessionFile: candidate.sessionFile } : {}),
+        }),
+      lineage: header?.lineage ?? null,
+      title: candidate.title,
+      excluded: candidate.excluded,
+    };
+  });
+}
+
+function readExactSessionCatalog(sessionKey: string): { sessions: unknown[] } {
+  const cfg = loadConfig();
+  const target = resolveGatewaySessionStoreTarget({
+    cfg,
+    key: sessionKey,
+    scanLegacyKeys: false,
+  });
+  const entry = target.storeKeys
+    .map((key) => SessionStore.get(target.storePath, key))
+    .find(Boolean);
+  const sessionId = entry?.sessionId?.trim();
+  if (!entry || !sessionId) return { sessions: [] };
+  const candidate: SessionCatalogCandidate = {
+    sessionKey: target.canonicalKey,
+    sessionId,
+    updatedAt: entry.updatedAt ?? 0,
+    title:
+      typeof entry.title === "string" && entry.title.trim()
+        ? entry.title.trim()
+        : null,
+    excluded: isCurrentGenerationTrashed(target.canonicalKey, sessionId),
+    storePath: target.storePath,
+    agentId: target.agentId,
+    ...(entry.sessionFile ? { sessionFile: entry.sessionFile } : {}),
+  };
+  return { sessions: buildSessionCatalogRows([candidate]) };
+}
+
 function readSessionCatalog(
   req: IncomingMessage,
 ):
   | { ok: true; payload: { sessions: unknown[]; nextCursor?: string } }
   | { ok: false; message: string } {
+  const requestUrl = getRequestUrl(req);
+  const exactSessionKey = requestUrl.searchParams.get("sessionKey");
+  if (exactSessionKey !== null) {
+    const sessionKey = exactSessionKey.trim();
+    if (!sessionKey) return { ok: false, message: "sessionKey must be a non-empty string" };
+    return { ok: true, payload: readExactSessionCatalog(sessionKey) };
+  }
   const cfg = loadConfig();
   const agentIds = listAgentIds(cfg);
   const requestedCursor = resolveCursor(req);
@@ -255,16 +328,7 @@ function readSessionCatalog(
   let offset = cursor.offset;
   const limit = resolveLimit(req, MAX_SESSION_CATALOG_LIMIT) ?? DEFAULT_SESSION_CATALOG_LIMIT;
   const maxRowsScanned = limit * MAX_SESSION_CATALOG_SCAN_MULTIPLIER;
-  const candidates: Array<{
-    sessionKey: string;
-    sessionId: string;
-    updatedAt: number;
-    title: string | null;
-    excluded: boolean;
-    storePath: string;
-    agentId: string;
-    sessionFile?: string;
-  }> = [];
+  const candidates: SessionCatalogCandidate[] = [];
   let rowsScanned = 0;
   let agentsScanned = 0;
 
@@ -315,30 +379,7 @@ function readSessionCatalog(
     agentIndex < agentIds.length
       ? encodeSessionCatalogCursor({ version: 1, agentId: agentIds[agentIndex]!, offset })
       : undefined;
-  const storedHeaders = new Map(
-    getIndexHeadersBySessionIds(candidates.map((candidate) => candidate.sessionId)).map(
-      (header) => [header.sessionId, header],
-    ),
-  );
-  const sessions = candidates.map((candidate) => {
-    const header = storedHeaders.get(candidate.sessionId);
-    return {
-      sessionKey: candidate.sessionKey,
-      sessionId: candidate.sessionId,
-      updatedAt: candidate.updatedAt,
-      rev:
-        header?.rev ??
-        statDerivedHistoryRev({
-          sessionId: candidate.sessionId,
-          storePath: candidate.storePath,
-          agentId: candidate.agentId,
-          ...(candidate.sessionFile ? { sessionFile: candidate.sessionFile } : {}),
-        }),
-      lineage: header?.lineage ?? null,
-      title: candidate.title,
-      excluded: candidate.excluded,
-    };
-  });
+  const sessions = buildSessionCatalogRows(candidates);
   return {
     ok: true,
     payload: { sessions, ...(nextCursor ? { nextCursor } : {}) },

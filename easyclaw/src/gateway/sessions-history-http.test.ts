@@ -34,12 +34,13 @@ async function createSessionStoreFile(): Promise<string> {
   return storePath;
 }
 
-async function seedSession(params?: { text?: string }) {
+async function seedSession(params?: { text?: string; sessionId?: string }) {
   const storePath = await createSessionStoreFile();
+  const sessionId = params?.sessionId ?? "sess-main";
   await writeSessionStore({
     entries: {
       main: {
-        sessionId: "sess-main",
+        sessionId,
         updatedAt: Date.now(),
       },
     },
@@ -57,7 +58,7 @@ async function seedSession(params?: { text?: string }) {
       sessionFile = appended.sessionFile;
     }
   }
-  return { storePath, sessionFile };
+  return { storePath, sessionFile, sessionId };
 }
 
 function apiKeyHeader(scope: "completions" | "history.read") {
@@ -377,6 +378,126 @@ describe("session history HTTP endpoints", () => {
           },
         ],
       });
+    } finally {
+      await harness.close();
+    }
+  });
+
+  test("serves one exact catalog hit with authority title, Trash state, and stored header", async () => {
+    const { storePath, sessionFile, sessionId } = await seedSession({
+      text: "exact catalog hit",
+      sessionId: "sess-exact-catalog",
+    });
+    expect(sessionFile).toBeTruthy();
+    expect(
+      await SessionStore.setTitle(storePath, "agent:main:main", "Exact title", "user"),
+    ).toMatchObject({ state: "changed" });
+    const indexed = readHistoryPage(sessionId, sessionFile!, { limit: 1 });
+    getEasyDb()
+      .prepare(
+        `INSERT INTO trash_index
+          (entityType, entityKey, parentKey, parentRelation, projectId, title,
+           deletedAt, snapshotVersion, snapshotJson)
+         VALUES (?, ?, NULL, NULL, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        "chat",
+        "agent:main:main",
+        "default",
+        "Exact title",
+        "2026-08-02T12:00:00.000Z",
+        1,
+        JSON.stringify({ currentSessionId: sessionId }),
+      );
+
+    const harness = await createGatewaySuiteHarness();
+    try {
+      const response = await fetch(
+        `http://127.0.0.1:${harness.port}/sessions/catalog?sessionKey=${encodeURIComponent("agent:main:main")}`,
+        { headers: apiKeyHeader("history.read") },
+      );
+      expect(response.status).toBe(200);
+      const body = (await response.json()) as {
+        sessions: Array<Record<string, unknown>>;
+        nextCursor?: string;
+      };
+      expect(body.sessions).toEqual([
+        expect.objectContaining({
+          sessionKey: "agent:main:main",
+          sessionId,
+          title: "Exact title",
+          excluded: true,
+          rev: indexed.rev,
+          lineage: indexed.lineage,
+        }),
+      ]);
+      expect(body.nextCursor).toBeUndefined();
+    } finally {
+      await harness.close();
+    }
+  });
+
+  test("returns an empty exact catalog envelope for a missing session", async () => {
+    await createSessionStoreFile();
+    const harness = await createGatewaySuiteHarness();
+    try {
+      const response = await fetch(
+        `http://127.0.0.1:${harness.port}/sessions/catalog?sessionKey=${encodeURIComponent("agent:main:missing")}`,
+        { headers: apiKeyHeader("history.read") },
+      );
+      expect(response.status).toBe(200);
+      await expect(response.json()).resolves.toEqual({ sessions: [] });
+    } finally {
+      await harness.close();
+    }
+  });
+
+  test("uses transcript stat metadata when an exact catalog hit has no stored header", async () => {
+    const { sessionFile, sessionId } = await seedSession({
+      text: "stat fallback",
+      sessionId: "sess-exact-stat",
+    });
+    expect(sessionFile).toBeTruthy();
+    const harness = await createGatewaySuiteHarness();
+    try {
+      const response = await fetch(
+        `http://127.0.0.1:${harness.port}/sessions/catalog?sessionKey=${encodeURIComponent("agent:main:main")}`,
+        { headers: apiKeyHeader("history.read") },
+      );
+      expect(response.status).toBe(200);
+      const body = (await response.json()) as {
+        sessions: Array<{ rev: string; lineage: string | null }>;
+        nextCursor?: string;
+      };
+      expect(body.sessions).toHaveLength(1);
+      expect(body.sessions[0]?.lineage).toBeNull();
+      expect(body.sessions[0]?.rev).toEqual(expect.any(String));
+      expect(body.sessions[0]?.rev).not.toBe(`missing:${sessionId}`);
+      expect(body.nextCursor).toBeUndefined();
+    } finally {
+      await harness.close();
+    }
+  });
+
+  test("keeps exact catalog lookup on history.read auth parity", async () => {
+    await seedSession({ text: "private exact catalog" });
+    const pathname = `/sessions/catalog?sessionKey=${encodeURIComponent("agent:main:main")}`;
+    const harness = await createGatewaySuiteHarness();
+    try {
+      const scoped = await fetch(`http://127.0.0.1:${harness.port}${pathname}`, {
+        headers: apiKeyHeader("history.read"),
+      });
+      expect(scoped.status).toBe(200);
+
+      const completions = await fetch(`http://127.0.0.1:${harness.port}${pathname}`, {
+        headers: apiKeyHeader("completions"),
+      });
+      expect(completions.status).toBe(401);
+
+      const operator = await fetch(`http://127.0.0.1:${harness.port}${pathname}`, {
+        headers: AUTH_HEADER,
+      });
+      expect(operator.status).toBe(401);
     } finally {
       await harness.close();
     }

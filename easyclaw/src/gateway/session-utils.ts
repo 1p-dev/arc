@@ -858,12 +858,16 @@ export function resolveGatewaySessionStoreTarget(params: {
     sessionKey: key,
   });
   const agentId = resolveSessionStoreAgentId(params.cfg, canonicalKey);
-  const { storePath, store } = resolveGatewaySessionStoreLookup({
+  const { storePath, store, match } = resolveGatewaySessionStoreLookup({
     cfg: params.cfg,
     key,
     canonicalKey,
     agentId,
     initialStore: params.store,
+    // Callers that explicitly opt out of legacy-key scanning only need the
+    // resolved store path. Keep that path scale-safe by using the same bounded
+    // exact/case-insensitive lookup as loadSessionEntry.
+    pointQuery: params.scanLegacyKeys === false,
   });
 
   if (canonicalKey === "global" || canonicalKey === "unknown") {
@@ -873,6 +877,9 @@ export function resolveGatewaySessionStoreTarget(params: {
 
   const storeKeys = new Set<string>();
   storeKeys.add(canonicalKey);
+  if (match?.key) {
+    storeKeys.add(match.key);
+  }
   if (key && key !== canonicalKey) {
     storeKeys.add(key);
   }
