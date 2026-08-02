@@ -75,6 +75,11 @@ export function devFakeAgentName(model: DevFakeModel): string {
   return `Dev Fake ${windowLabel(model.id)}`;
 }
 
+/** Keep positive-path echo agents small; preserve the deliberate 16k and tool fixtures. */
+export function devFakeAgentToolProfile(model: DevFakeModel): "minimal" | "coding" {
+  return model.id === "echo-16k" || model.id === DEV_FAKE_TOOL_MODEL_ID ? "coding" : "minimal";
+}
+
 /** Full model ref for a fake model, e.g. "easy-dev-fake/echo-16k". */
 export function devFakeModelRef(model: DevFakeModel): string {
   return `${DEV_FAKE_PROVIDER_ID}/${model.id}`;

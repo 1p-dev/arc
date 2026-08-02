@@ -24,8 +24,10 @@ import {
   DEV_FAKE_MODELS,
   DEV_FAKE_TOOL_MODEL_ID,
   devFakeAgentId,
+  devFakeAgentToolProfile,
 } from "../../plugin/src/dev-fake-provider/catalog.js";
 import { applyDevFakeRoutingMutations } from "../../plugin/src/dev-fake-provider/routing-table.js";
+import { applyDevFakeMutations } from "../../plugin/src/dev-fake-provider/index.js";
 import {
   renderCanonicalCompactionSystemInstruction,
   renderEasyCompactionRequestEnvelope,
@@ -180,6 +182,46 @@ describe("dev-fake-provider catalogue", () => {
     const model = DEV_FAKE_MODELS.find((entry) => entry.id === DEV_FAKE_TOOL_MODEL_ID);
     expect(model).toBeDefined();
     expect(devFakeAgentId(model!)).toBe("dev-fake-tool-128k");
+  });
+
+  it("keeps positive paths minimal while preserving the 16k and tool fixtures", () => {
+    const model = (id: string) => DEV_FAKE_MODELS.find((entry) => entry.id === id)!;
+
+    expect(devFakeAgentToolProfile(model("echo-16k"))).toBe("coding");
+    expect(devFakeAgentToolProfile(model("echo-32k"))).toBe("minimal");
+    expect(devFakeAgentToolProfile(model("echo-64k"))).toBe("minimal");
+    expect(devFakeAgentToolProfile(model(DEV_FAKE_TOOL_MODEL_ID))).toBe("coding");
+  });
+
+  it("reconciles an existing stale fake-agent profile without replacing unrelated fields", () => {
+    const unrelatedProvider = { baseUrl: "https://example.invalid" };
+    const config = {
+      models: { providers: { unrelated: unrelatedProvider } },
+      agents: {
+        list: [
+          { id: "ordinary-agent", name: "Keep me" },
+          {
+            id: "dev-fake-32k",
+            name: "Stale fake",
+            tools: { profile: "coding" },
+            preservedFixtureField: true,
+          },
+        ],
+      },
+    };
+
+    expect(applyDevFakeMutations(config, true)).toBe(true);
+    expect(config.models.providers.unrelated).toBe(unrelatedProvider);
+    expect(config.agents.list.find((entry) => entry.id === "ordinary-agent")).toEqual({
+      id: "ordinary-agent",
+      name: "Keep me",
+    });
+    expect(config.agents.list.find((entry) => entry.id === "dev-fake-32k")).toMatchObject({
+      id: "dev-fake-32k",
+      tools: { profile: "minimal" },
+      preservedFixtureField: true,
+    });
+    expect(applyDevFakeMutations(config, true)).toBe(false);
   });
 
   it("keeps every window at or above openclaw's 16k hard floor", () => {

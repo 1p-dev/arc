@@ -26,6 +26,7 @@ import {
   buildProviderEntry,
   devFakeAgentId,
   devFakeAgentName,
+  devFakeAgentToolProfile,
   isDevFakeAgentId,
   resolveDevFakePort,
   type DevFakeModel,
@@ -88,7 +89,7 @@ function buildAgentEntry(model: DevFakeModel): Record<string, unknown> {
     workspace: workspaceDirFor(id),
     agentDir: agentDirFor(id),
     skills: [],
-    tools: { profile: "coding" },
+    tools: { profile: devFakeAgentToolProfile(model) },
     identity: { name, emoji: "🧪" },
     subagents: { allowAgents: [] },
   };
@@ -98,7 +99,7 @@ function buildAgentEntry(model: DevFakeModel): Record<string, unknown> {
  * Apply the easy-dev-fake provider + per-window dev-fake-* agent mutations to a
  * config object. Returns true if anything changed. Touches ONLY our keys.
  */
-function applyDevFakeMutations(config: OpenClawConfig, enabled: boolean): boolean {
+export function applyDevFakeMutations(config: OpenClawConfig, enabled: boolean): boolean {
   let changed = false;
 
   if (!config.models) config.models = {};
@@ -120,9 +121,16 @@ function applyDevFakeMutations(config: OpenClawConfig, enabled: boolean): boolea
       const id = devFakeAgentId(model);
       desiredIds.add(id);
       const idx = list.findIndex((a) => a?.id === id);
+      const desired = buildAgentEntry(model);
       if (idx === -1) {
-        list.push(buildAgentEntry(model));
+        list.push(desired);
         changed = true;
+      } else {
+        const reconciled = { ...list[idx], ...desired };
+        if (JSON.stringify(list[idx]) !== JSON.stringify(reconciled)) {
+          list[idx] = reconciled;
+          changed = true;
+        }
       }
     }
     // Prune any stale dev-fake-* agent that is no longer a current window
@@ -212,16 +220,22 @@ async function bootstrapDevFakeWorkspaces(logger: Logger): Promise<void> {
         role: "worker",
       });
       if (result.filesWritten.length > 0) {
-        logger.info(`[dev-fake] bootstrapped ${id} workspace (${result.filesWritten.length} files)`);
+        logger.info(
+          `[dev-fake] bootstrapped ${id} workspace (${result.filesWritten.length} files)`,
+        );
       }
     } catch (err) {
-      logger.warn(`[dev-fake] workspace bootstrap failed for ${id}: ${err instanceof Error ? err.message : String(err)}`);
+      logger.warn(
+        `[dev-fake] workspace bootstrap failed for ${id}: ${err instanceof Error ? err.message : String(err)}`,
+      );
     }
     try {
       ensureAuthProfileSymlink(agentDir);
       ensureAuthProfileSymlink(path.join(agentDir, "agent"));
     } catch (err) {
-      logger.warn(`[dev-fake] auth-profile symlink failed for ${id}: ${err instanceof Error ? err.message : String(err)}`);
+      logger.warn(
+        `[dev-fake] auth-profile symlink failed for ${id}: ${err instanceof Error ? err.message : String(err)}`,
+      );
     }
   }
 }
@@ -237,7 +251,9 @@ function reconcileDevFakeAgentTags(enabled: boolean, logger: Logger): void {
   try {
     db = getDb();
   } catch (err) {
-    logger.warn(`[dev-fake] tag DB unavailable: ${err instanceof Error ? err.message : String(err)}`);
+    logger.warn(
+      `[dev-fake] tag DB unavailable: ${err instanceof Error ? err.message : String(err)}`,
+    );
     return;
   }
   try {
@@ -270,7 +286,9 @@ function reconcileDevFakeAgentTags(enabled: boolean, logger: Logger): void {
       }
     }
   } catch (err) {
-    logger.warn(`[dev-fake] tag reconcile failed: ${err instanceof Error ? err.message : String(err)}`);
+    logger.warn(
+      `[dev-fake] tag reconcile failed: ${err instanceof Error ? err.message : String(err)}`,
+    );
   }
 }
 
