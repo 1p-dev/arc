@@ -178,7 +178,7 @@ describe("checkAndFixModelRouting", () => {
       );
     });
 
-    it("migrates compaction.model and heartbeat.model slots", async () => {
+    it("leaves deprecated compaction.model unchanged while migrating heartbeat.model", async () => {
       writeConfig({
         agents: {
           defaults: {
@@ -189,9 +189,9 @@ describe("checkAndFixModelRouting", () => {
       });
       const logger = makeLogger();
       const result = await checkAndFixModelRouting({ stateDir: tmpDir, logger });
-      expect(result.edits).toHaveLength(2);
+      expect(result.edits).toHaveLength(1);
       const cfg = readConfig();
-      expect(cfg.agents.defaults.compaction.model).toBe(`anthropic/${ANTHROPIC_FLAGSHIP}`);
+      expect(cfg.agents.defaults.compaction.model).toBe("anthropic/claude-opus-4-5");
       expect(cfg.agents.defaults.heartbeat.model).toBe(`openai/${OPENAI_FLAGSHIP}`);
     });
   });
@@ -356,15 +356,15 @@ describe("checkAndFixModelRouting", () => {
       const result = await checkAndFixModelRouting({ stateDir: tmpDir, logger });
 
       // Stale slots: defaults.primary (replace), defaults.fallbacks[0] (drop),
-      // defaults.compaction.model (replace), list[1] writer primary (replace),
-      // list[2] coder primary (replace), channels.telegram (replace). 6 edits.
-      expect(result.edits).toHaveLength(6);
+      // list[1] writer primary (replace), list[2] coder primary (replace),
+      // channels.telegram (replace). The deprecated compaction model is ignored. 5 edits.
+      expect(result.edits).toHaveLength(5);
       expect(result.written).toBe(true);
 
       const cfg = readConfig();
       expect(cfg.agents.defaults.model.primary).toBe(`anthropic/${ANTHROPIC_FLAGSHIP}`);
       expect(cfg.agents.defaults.model.fallbacks).toEqual([`anthropic/${ANTHROPIC_FLAGSHIP}`]);
-      expect(cfg.agents.defaults.compaction.model).toBe(`openai/${OPENAI_FLAGSHIP}`);
+      expect(cfg.agents.defaults.compaction.model).toBe("openai/gpt-4o");
       expect(cfg.agents.defaults.heartbeat.model).toBe(`openai/${OPENAI_FLAGSHIP}`);
       expect(cfg.agents.list[0].model.primary).toBe(`anthropic/${ANTHROPIC_FLAGSHIP}`);
       expect(cfg.agents.list[1].model.primary).toBe(`anthropic/${ANTHROPIC_FLAGSHIP}`);
@@ -418,15 +418,15 @@ describe("checkAndFixModelRouting", () => {
       ]);
     });
 
-    it("matches a bare withdrawn id (no provider prefix)", async () => {
+    it("leaves a withdrawn id in deprecated compaction.model unchanged", async () => {
       writeConfig({
         agents: { defaults: { compaction: { model: "gpt-5.3-codex" } } },
       });
       const logger = makeLogger();
       const result = await checkAndFixModelRouting({ stateDir: tmpDir, logger });
-      expect(result.edits).toHaveLength(1);
-      expect(result.edits[0]).toMatchObject({ action: "drop", reason: "removed" });
-      expect(readConfig().agents.defaults.compaction.model).toBeUndefined();
+      expect(result.edits).toEqual([]);
+      expect(result.written).toBe(false);
+      expect(readConfig().agents.defaults.compaction.model).toBe("gpt-5.3-codex");
     });
 
     it("leaves the still-curated gpt-5.3-codex-spark to staleness (replaced, not dropped)", async () => {

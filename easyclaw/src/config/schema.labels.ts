@@ -477,7 +477,7 @@ export const FIELD_LABELS: Record<string, string> = {
   "agents.defaults.compaction.postIndexSync": "Compaction Post-Index Sync",
   "agents.defaults.compaction.postCompactionSections": "Post-Compaction Context Sections",
   "agents.defaults.compaction.timeoutSeconds": "Compaction Timeout (Seconds)",
-  "agents.defaults.compaction.model": "Compaction Model Override",
+  "agents.defaults.compaction.model": "Compaction Model (Deprecated, Ignored)",
   "agents.defaults.compaction.truncateAfterCompaction": "Truncate After Compaction",
   "agents.defaults.embeddedPi": "Embedded Pi",
   "agents.defaults.embeddedPi.projectSettingsPolicy": "Embedded Pi Project Settings Policy",

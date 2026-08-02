@@ -114,7 +114,8 @@ export const AgentDefaultsSchema = z
           .optional(),
         postIndexSync: z.enum(["off", "async", "await"]).optional(),
         postCompactionSections: z.array(z.string()).optional(),
-        model: z.string().optional(),
+        /** @deprecated Retained for configuration compatibility and ignored. */
+        model: z.string().optional().meta({ deprecated: true }),
         timeoutSeconds: z.number().int().positive().optional(),
         truncateAfterCompaction: z.boolean().optional(),
       })

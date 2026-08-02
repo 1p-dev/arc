@@ -126,6 +126,7 @@ import {
 } from "../skills.js";
 import { finalizeSystemMessagesForModel } from "../system-message-context.js";
 import { resolveTranscriptPolicy } from "../transcript-policy.js";
+import { resolveCompactionRuntimeTarget } from "./compaction-runtime-target.js";
 import {
   compactWithSafetyTimeout,
   resolveCompactionTimeoutMs,
@@ -1134,31 +1135,9 @@ export async function compactEmbeddedPiSessionDirect(
         warn: (message) => log.warn(message),
       })
     : null;
-  // Resolve compaction model: prefer config override, then fall back to caller-supplied model
-  const compactionModelOverride = params.config?.agents?.defaults?.compaction?.model?.trim();
-  let provider: string;
-  let modelId: string;
-  // When switching provider via override, drop the primary auth profile to avoid
-  // sending the wrong credentials (e.g. OpenAI profile token to OpenRouter).
-  let authProfileId: string | undefined = params.authProfileId;
-  if (compactionModelOverride) {
-    const slashIdx = compactionModelOverride.indexOf("/");
-    if (slashIdx > 0) {
-      provider = compactionModelOverride.slice(0, slashIdx).trim();
-      modelId = compactionModelOverride.slice(slashIdx + 1).trim() || DEFAULT_MODEL;
-      // Provider changed — drop primary auth profile so getApiKeyForModel
-      // falls back to provider-based key resolution for the override model.
-      if (provider !== (params.provider ?? "").trim()) {
-        authProfileId = undefined;
-      }
-    } else {
-      provider = (params.provider ?? DEFAULT_PROVIDER).trim() || DEFAULT_PROVIDER;
-      modelId = compactionModelOverride;
-    }
-  } else {
-    provider = (params.provider ?? DEFAULT_PROVIDER).trim() || DEFAULT_PROVIDER;
-    modelId = (params.model ?? DEFAULT_MODEL).trim() || DEFAULT_MODEL;
-  }
+  // Compaction uses the active candidate because its cut point and budgets were
+  // resolved against this provider, model, and context window.
+  const { provider, modelId, authProfileId } = resolveCompactionRuntimeTarget(params);
   const fail = (reason: string): EmbeddedPiCompactResult => {
     log.warn(
       `[compaction-diag] end runId=${runId} sessionKey=${params.sessionKey ?? params.sessionId} ` +

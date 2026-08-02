@@ -240,6 +240,7 @@ export function createFollowupRunner(params: {
             skillsSnapshot: queued.run.skillsSnapshot,
             provider: candidate.provider,
             model: candidate.model,
+            authProfileId: resolveRunAuthProfile(queued.run, candidate.provider).authProfileId,
             thinkLevel: queued.run.thinkLevel,
             reasoningLevel: queued.run.reasoningLevel,
             bashElevated: queued.run.bashElevated,

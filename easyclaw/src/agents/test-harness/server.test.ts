@@ -350,15 +350,39 @@ describe("test harness HTTP provider", () => {
     expect(recovered.status).toBe(200);
   });
 
-  it("keeps context-window enforcement on every transport", async () => {
+  it.each([
+    {
+      path: "/v1/chat/completions",
+      body: {
+        model: "chat-16k",
+        messages: [{ role: "user", content: "padding ".repeat(10_000) }],
+      },
+      code: "context_window_exceeded",
+    },
+    {
+      path: "/v1/responses",
+      body: {
+        model: "responses-16k",
+        input: [{ role: "user", content: "padding ".repeat(10_000) }],
+        stream: false,
+      },
+      code: "context_window_exceeded",
+    },
+    {
+      path: "/v1/messages",
+      body: {
+        model: "anthropic-16k",
+        messages: [{ role: "user", content: "padding ".repeat(10_000) }],
+        stream: false,
+      },
+    },
+  ])("keeps context-window enforcement on $path", async ({ path, body: requestBody, code }) => {
     const { origin } = await start();
-    const response = await post(`${origin}/v1/chat/completions`, {
-      model: "chat-16k",
-      messages: [{ role: "user", content: "padding ".repeat(10_000) }],
-    });
+    const response = await post(`${origin}${path}`, requestBody);
     expect(response.status).toBe(400);
     const body = (await response.json()) as any;
-    expect(body.error.code).toBe("context_window_exceeded");
+    expect(body.error.type).toBe("invalid_request_error");
+    if (code) expect(body.error.code).toBe(code);
   });
 
   it.each([

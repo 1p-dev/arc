@@ -1,10 +1,12 @@
+import { resolveAgentDir, resolveDefaultAgentId } from "../../agents/agent-scope.js";
+import { resolveSessionAuthProfileOverride } from "../../agents/auth-profiles/session-override.js";
+import { formatCompactionFailureReason } from "../../agents/pi-embedded-helpers.js";
 import {
   abortEmbeddedPiRun,
   compactEmbeddedPiSession,
   isEmbeddedPiRunActive,
   waitForEmbeddedPiRunEnd,
 } from "../../agents/pi-embedded.js";
-import { formatCompactionFailureReason } from "../../agents/pi-embedded-helpers.js";
 import type { OpenClawConfig } from "../../config/config.js";
 import {
   resolveFreshSessionTotalTokens,
@@ -86,6 +88,18 @@ export const handleCompactCommand: CommandHandler = async (params) => {
     abortEmbeddedPiRun(sessionId);
     await waitForEmbeddedPiRunEnd(sessionId, 15_000);
   }
+  const authProfileId = await resolveSessionAuthProfileOverride({
+    cfg: params.cfg,
+    provider: params.provider,
+    agentDir:
+      params.agentDir ??
+      resolveAgentDir(params.cfg, params.agentId ?? resolveDefaultAgentId(params.cfg)),
+    sessionEntry: params.sessionEntry,
+    sessionStore: params.sessionStore,
+    sessionKey: params.sessionKey,
+    storePath: params.storePath,
+    isNewSession: false,
+  });
   const customInstructions = extractCompactInstructions({
     rawBody: params.ctx.CommandBody ?? params.ctx.RawBody ?? params.ctx.Body,
     ctx: params.ctx,
@@ -116,6 +130,7 @@ export const handleCompactCommand: CommandHandler = async (params) => {
     skillsSnapshot: params.sessionEntry.skillsSnapshot,
     provider: params.provider,
     model: params.model,
+    authProfileId,
     thinkLevel: params.resolvedThinkLevel ?? (await params.resolveDefaultThinkingLevel()),
     bashElevated: {
       enabled: false,
@@ -168,9 +183,7 @@ export const handleCompactCommand: CommandHandler = async (params) => {
   // instead of leaked JSON. Benign skips ("below threshold", "nothing to
   // compact") are already clean prose, so pass those through untouched.
   const reason =
-    rawReason && !result.ok && !benignSkip
-      ? formatCompactionFailureReason(rawReason)
-      : rawReason;
+    rawReason && !result.ok && !benignSkip ? formatCompactionFailureReason(rawReason) : rawReason;
   const line = reason
     ? `${compactLabel}: ${reason} • ${contextSummary}`
     : `${compactLabel} • ${contextSummary}`;

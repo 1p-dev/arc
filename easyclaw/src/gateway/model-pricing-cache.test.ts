@@ -18,17 +18,16 @@ describe("model-pricing-cache", () => {
     __resetGatewayModelPricingCacheForTest();
   });
 
-  it("collects configured model refs across defaults, aliases, overrides, and media tools", () => {
+  it("collects configured model refs while ignoring the deprecated compaction model", () => {
     const config = {
       agents: {
         defaults: {
           model: { primary: "gpt", fallbacks: ["anthropic/claude-sonnet-4-6"] },
           imageModel: { primary: "google/gemini-3-pro" },
-          compaction: { model: "opus" },
+          compaction: { model: "legacy-provider/legacy-compactor" },
           heartbeat: { model: "xai/grok-4" },
           models: {
             "openai/gpt-5.4": { alias: "gpt" },
-            "anthropic/claude-opus-4-6": { alias: "opus" },
           },
         },
         list: [
@@ -86,6 +85,7 @@ describe("model-pricing-cache", () => {
       ]),
     );
     expect(new Set(refs).size).toBe(refs.length);
+    expect(refs).not.toContain("legacy-provider/legacy-compactor");
   });
 
   it("loads openrouter pricing and maps provider aliases, wrappers, and anthropic dotted ids", async () => {

@@ -130,7 +130,6 @@ compaction.qualityGuard.enabled / maxRetries
 compaction.postIndexSync                 -- "off" | "async" | "await"
 compaction.postCompactionSections        -- AGENTS.md H2/H3 names to re-inject
 compaction.timeoutSeconds (default 900)
-compaction.model                         -- optional provider/model for summary
 compaction.truncateAfterCompaction       -- rewrites session JSONL after compaction
 ```
 

@@ -5,7 +5,7 @@
 // the old inject-curated-models.ts is removed) are the source of truth for
 // what's currently "available". Anything pinned in
 // agents.defaults.model.*, agents.list[*].*, channels.modelByChannel.*,
-// compaction.model, heartbeat.model, etc. that references a curated
+// heartbeat.model, etc. that references a curated
 // provider but a model id not in that provider's CURATED_* list is
 // considered stale and gets rewritten to the provider's flagship -- its
 // `recommended: true` row via recommendedModelForProvider, NOT the first entry
@@ -24,8 +24,10 @@
 //  - Custom providers, openrouter, bare ids, aliases left alone.
 //  - Fallback arrays: stale entries are DROPPED, not replaced (avoids
 //    duplicating with the primary or flagship).
-//  - Scalar slots (primary, compaction.model, heartbeat.model, channel
+//  - Scalar slots (primary, heartbeat.model, channel
 //    overrides): stale value REPLACED with provider flagship.
+//  - The deprecated agents.defaults.compaction.model compatibility field is
+//    ignored by both the runtime and this scanner.
 //  - Withdrawn models (the remove list in removed-models.ts -- ids a provider
 //    has retired entirely) are always DROPPED, never replaced: there is no
 //    working substitute, so a scalar slot is deleted (resolver falls back to
@@ -39,7 +41,7 @@
 // changes. Boot-rewriting store rows would duplicate that mechanism (and a
 // rewriting scanner walking into definitions is how the gpt-5.3-codex
 // schema-corruption incident happened). This file's remaining scope is the
-// OTHER config model refs (compaction/heartbeat/channel overrides) plus any
+// OTHER config model refs (heartbeat/channel overrides) plus any
 // legacy pins on installs that have not migrated yet.
 //
 // Idempotent: subsequent runs on a fresh config are no-ops.
@@ -102,6 +104,8 @@ type Edit =
   | { path: string; before: string; after: string; action: "replace" }
   | { path: string; before: string; after: null; action: "drop"; reason: "stale" | "removed" };
 
+const IGNORED_MODEL_PIN_PATHS = new Set(["agents.defaults.compaction.model"]);
+
 function walk(node: unknown, breadcrumbs: string, edits: Edit[]): void {
   if (Array.isArray(node)) {
     // Iterate in reverse so splice indices stay valid.
@@ -130,12 +134,13 @@ function walk(node: unknown, breadcrumbs: string, edits: Edit[]): void {
     for (const key of Object.keys(obj)) {
       const v = obj[key];
       const childPath = breadcrumbs ? `${breadcrumbs}.${key}` : key;
+      if (IGNORED_MODEL_PIN_PATHS.has(childPath)) continue;
       // Never descend into models.providers: those are catalogue DEFINITIONS,
       // not routing pins. A definition's `id`/`name` string fields would
       // otherwise match a withdrawn-model pattern and get deleted, corrupting
       // the entry into a schema-invalid object (id/name: undefined). The scanner
       // only rewrites pins -- agents.defaults.model.*, agents.list[*].*,
-      // channels.modelByChannel.*, compaction.model, heartbeat.model,
+      // channels.modelByChannel.*, heartbeat.model,
       // fallbacks[] -- none of which live under models.providers.
       if (childPath === "models.providers") continue;
       if (typeof v === "string") {

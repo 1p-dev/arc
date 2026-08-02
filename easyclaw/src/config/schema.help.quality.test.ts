@@ -832,6 +832,8 @@ describe("config help copy quality", () => {
     expect(/\[\]|disable/i.test(postCompactionSections)).toBe(true);
 
     const compactionModel = FIELD_HELP["agents.defaults.compaction.model"];
-    expect(/provider\/model|different model|primary agent model/i.test(compactionModel)).toBe(true);
+    expect(/deprecated/i.test(compactionModel)).toBe(true);
+    expect(/ignored/i.test(compactionModel)).toBe(true);
+    expect(/active candidate/i.test(compactionModel)).toBe(true);
   });
 });

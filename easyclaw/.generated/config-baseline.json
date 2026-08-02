@@ -926,7 +926,7 @@
         "security"
       ],
       "label": "Compaction Checkpoint Output Allowance",
-      "help": "Output token allowance reserved for the durable compaction checkpoint (default: 4000). It is clamped with the report allowance to fit the selected compaction model.",
+      "help": "Output token allowance reserved for the durable compaction checkpoint (default: 4000). It is clamped with the report allowance to fit the active candidate's context window.",
       "hasChildren": false
     },
     {
@@ -1015,13 +1015,13 @@
       "kind": "core",
       "type": "string",
       "required": false,
-      "deprecated": false,
+      "deprecated": true,
       "sensitive": false,
       "tags": [
         "models"
       ],
-      "label": "Compaction Model Override",
-      "help": "Optional provider/model override used only for compaction summarization. Set this when you want compaction to run on a different model than the session default, and leave it unset to keep using the primary agent model.",
+      "label": "Compaction Model (Deprecated, Ignored)",
+      "help": "Deprecated compatibility key. It is accepted when loading older configs but ignored. Compaction always uses the active candidate's provider, model, and context window.",
       "hasChildren": false
     },
     {

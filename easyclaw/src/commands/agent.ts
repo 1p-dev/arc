@@ -41,6 +41,7 @@ import {
   resolveAgentWorkspaceDir,
 } from "../agents/agent-scope.js";
 import { ensureAuthProfileStore } from "../agents/auth-profiles.js";
+import { resolveProviderScopedAuthProfile } from "../agents/auth-profiles/provider-scope.js";
 import { clearSessionAuthProfileOverride } from "../agents/auth-profiles/session-override.js";
 import { resolveBootstrapWarningSignaturesSeen } from "../agents/bootstrap-budget.js";
 import { runCliAgent } from "../agents/cli-runner.js";
@@ -587,10 +588,12 @@ function runAgentAttempt(params: {
     });
   }
 
-  const authProfileId =
-    params.providerOverride === params.authProfileProvider
-      ? params.sessionEntry?.authProfileOverride
-      : undefined;
+  const authProfile = resolveProviderScopedAuthProfile({
+    provider: params.providerOverride,
+    primaryProvider: params.authProfileProvider,
+    authProfileId: params.sessionEntry?.authProfileOverride,
+    authProfileIdSource: params.sessionEntry?.authProfileOverrideSource,
+  });
   // Passive typed internal turns are deliberately LLM-only. Explicit
   // work-bearing callbacks and restart recovery keep the session's normal
   // role-scoped tools. Coordinator-admitted Engram context and health turns
@@ -641,8 +644,7 @@ function runAgentAttempt(params: {
     onProjectedInputTokens: params.onProjectedInputTokens,
     fallbackTransition: params.fallbackTransition,
     preDispatchFallbackTransition: params.preDispatchFallbackTransition,
-    authProfileId,
-    authProfileIdSource: authProfileId ? params.sessionEntry?.authProfileOverrideSource : undefined,
+    ...authProfile,
     thinkLevel: params.resolvedThinkLevel,
     verboseLevel: params.resolvedVerboseLevel,
     timeoutMs: resolveEmbeddedAgentRunTimeoutMs(
@@ -1728,6 +1730,12 @@ async function agentCommandInternalAdmitted(
             skillsSnapshot,
             provider: candidate.provider,
             model: candidate.model,
+            authProfileId: resolveProviderScopedAuthProfile({
+              provider: candidate.provider,
+              primaryProvider: authProfileProvider,
+              authProfileId: sessionEntryForRun?.authProfileOverride,
+              authProfileIdSource: sessionEntryForRun?.authProfileOverrideSource,
+            }).authProfileId,
             thinkLevel: resolvedThinkLevel,
             tokenBudget: candidate.contextWindowTokens,
             force: true,

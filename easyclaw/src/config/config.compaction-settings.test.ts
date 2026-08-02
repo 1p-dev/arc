@@ -73,6 +73,24 @@ describe("config compaction settings", () => {
     );
   });
 
+  it("accepts the deprecated compaction model field for compatibility", async () => {
+    await withTempHomeConfig(
+      {
+        agents: {
+          defaults: {
+            compaction: {
+              model: "legacy-provider/legacy-compactor",
+            },
+          },
+        },
+      },
+      async () => {
+        const cfg = loadConfig();
+        expect(cfg.agents?.defaults?.compaction?.model).toBe("legacy-provider/legacy-compactor");
+      },
+    );
+  });
+
   it("defaults compaction mode to safeguard", async () => {
     await withTempHomeConfig(
       {

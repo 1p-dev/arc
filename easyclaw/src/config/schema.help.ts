@@ -1039,7 +1039,7 @@ export const FIELD_HELP: Record<string, string> = {
   "agents.defaults.compaction.triggerTokens":
     "Optional projected-input token threshold for Easy-owned compaction. Leave unset to derive a model-relative threshold from the effective window, reserve, mandatory prompt, retained-history target, and checkpoint reduction floor. Use an explicit value only for an earlier viable trigger; Easy raises values that would compact too little history and lowers values later than the derived default.",
   "agents.defaults.compaction.checkpointOutputAllowanceTokens":
-    "Output token allowance reserved for the durable compaction checkpoint (default: 4000). It is clamped with the report allowance to fit the selected compaction model.",
+    "Output token allowance reserved for the durable compaction checkpoint (default: 4000). It is clamped with the report allowance to fit the active candidate's context window.",
   "agents.defaults.compaction.reportOutputAllowanceTokens":
     "Output token allowance reserved for the searchable compaction report (default: 1000). It is budgeted separately even when the current compactor emits a single artifact.",
   "agents.defaults.compaction.reportInstructions":
@@ -1069,7 +1069,7 @@ export const FIELD_HELP: Record<string, string> = {
   "agents.defaults.compaction.timeoutSeconds":
     "Maximum time in seconds allowed for a single compaction operation before it is aborted (default: 900). Increase this for very large sessions that need more time to summarize, or decrease it to fail faster on unresponsive models.",
   "agents.defaults.compaction.model":
-    "Optional provider/model override used only for compaction summarization. Set this when you want compaction to run on a different model than the session default, and leave it unset to keep using the primary agent model.",
+    "Deprecated compatibility key. It is accepted when loading older configs but ignored. Compaction always uses the active candidate's provider, model, and context window.",
   "agents.defaults.compaction.truncateAfterCompaction":
     "When enabled, rewrites the session JSONL file after compaction to remove entries that were summarized. Prevents unbounded file growth in long-running sessions with many compaction cycles. Default: false.",
   "agents.defaults.embeddedPi":

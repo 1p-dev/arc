@@ -1,18 +1,7 @@
+import { resolveProviderScopedAuthProfile } from "../../agents/auth-profiles/provider-scope.js";
 import type { FollowupRun } from "./queue.js";
 
-export function resolveProviderScopedAuthProfile(params: {
-  provider: string;
-  primaryProvider: string;
-  authProfileId?: string;
-  authProfileIdSource?: "auto" | "user";
-}): { authProfileId?: string; authProfileIdSource?: "auto" | "user" } {
-  const authProfileId =
-    params.provider === params.primaryProvider ? params.authProfileId : undefined;
-  return {
-    authProfileId,
-    authProfileIdSource: authProfileId ? params.authProfileIdSource : undefined,
-  };
-}
+export { resolveProviderScopedAuthProfile } from "../../agents/auth-profiles/provider-scope.js";
 
 export function resolveRunAuthProfile(run: FollowupRun["run"], provider: string) {
   return resolveProviderScopedAuthProfile({

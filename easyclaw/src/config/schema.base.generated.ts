@@ -2549,6 +2549,7 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
                     },
                   },
                   model: {
+                    deprecated: true,
                     type: "string",
                   },
                   timeoutSeconds: {
@@ -15171,7 +15172,7 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
     },
     "agents.defaults.compaction.checkpointOutputAllowanceTokens": {
       label: "Compaction Checkpoint Output Allowance",
-      help: "Output token allowance reserved for the durable compaction checkpoint (default: 4000). It is clamped with the report allowance to fit the selected compaction model.",
+      help: "Output token allowance reserved for the durable compaction checkpoint (default: 4000). It is clamped with the report allowance to fit the active candidate's context window.",
       tags: ["security", "auth", "access"],
     },
     "agents.defaults.compaction.reportOutputAllowanceTokens": {
@@ -15245,8 +15246,8 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
       tags: ["performance"],
     },
     "agents.defaults.compaction.model": {
-      label: "Compaction Model Override",
-      help: "Optional provider/model override used only for compaction summarization. Set this when you want compaction to run on a different model than the session default, and leave it unset to keep using the primary agent model.",
+      label: "Compaction Model (Deprecated, Ignored)",
+      help: "Deprecated compatibility key. It is accepted when loading older configs but ignored. Compaction always uses the active candidate's provider, model, and context window.",
       tags: ["models"],
     },
     "agents.defaults.compaction.truncateAfterCompaction": {

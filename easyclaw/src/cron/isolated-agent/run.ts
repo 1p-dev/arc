@@ -5,6 +5,7 @@ import {
   resolveAgentWorkspaceDir,
   resolveDefaultAgentId,
 } from "../../agents/agent-scope.js";
+import { resolveProviderScopedAuthProfile } from "../../agents/auth-profiles/provider-scope.js";
 import { resolveSessionAuthProfileOverride } from "../../agents/auth-profiles/session-override.js";
 import { resolveBootstrapWarningSignaturesSeen } from "../../agents/bootstrap-budget.js";
 import { runCliAgent } from "../../agents/cli-runner.js";
@@ -464,6 +465,13 @@ export async function runCronIsolatedAgentTurn(params: {
     isNewSession: cronSession.isNewSession,
   });
   const authProfileIdSource = cronSession.sessionEntry.authProfileOverrideSource;
+  const resolveCronCandidateAuthProfile = (candidateProvider: string) =>
+    resolveProviderScopedAuthProfile({
+      provider: candidateProvider,
+      primaryProvider: provider,
+      authProfileId,
+      authProfileIdSource,
+    });
 
   let runResult: Awaited<ReturnType<typeof runEmbeddedPiAgent>> | undefined;
   let fallbackProvider = provider;
@@ -532,6 +540,7 @@ export async function runCronIsolatedAgentTurn(params: {
           skillsSnapshot,
           provider: candidate.provider,
           model: candidate.model,
+          authProfileId: resolveCronCandidateAuthProfile(candidate.provider).authProfileId,
           thinkLevel,
           tokenBudget: candidate.contextWindowTokens,
           force: true,
@@ -640,8 +649,7 @@ export async function runCronIsolatedAgentTurn(params: {
             },
             onProjectedInputTokens: fallbackCompaction.observeProjectedInputTokens,
             fallbackTransition: runOptions?.fallbackTransition,
-            authProfileId,
-            authProfileIdSource,
+            ...resolveCronCandidateAuthProfile(providerOverride),
             thinkLevel,
             fastMode: resolveFastModeState({
               cfg: cfgWithAgentDefaults,
