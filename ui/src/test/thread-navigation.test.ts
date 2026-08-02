@@ -6,8 +6,10 @@ import {
   captureThreadReaderAnchor,
   deriveThreadNavigationVisibility,
   findCurrentAssistantReplyId,
+  findThreadEntryElement,
   findThreadMessageIdByEntryId,
   findThreadMessageElement,
+  findThreadNavigationTargetByEntryId,
   forwardThreadNavigationScroll,
   getThreadReaderAnchorAdjustment,
   getThreadMessageScrollTop,
@@ -15,6 +17,7 @@ import {
   reconcileCompletedThreadNavigationKey,
   scheduleThreadMessageCentering,
   scheduleThreadMessageLookup,
+  scheduleThreadNavigationTargetLookup,
   updateThreadNewMessageCounter,
   type ThreadNavigationMetrics,
 } from "@/components/assistant-ui/thread/thread-navigation";
@@ -115,6 +118,15 @@ describe("thread navigation", () => {
     expect(findThreadMessageElement(viewport, message.dataset.messageId)).toBe(message);
   });
 
+  it("finds opaque divider entry IDs without CSS escaping", () => {
+    const viewport = document.createElement("div");
+    const divider = document.createElement("div");
+    divider.dataset.entryId = 'compaction:entry/with[characters]"';
+    viewport.append(divider);
+
+    expect(findThreadEntryElement(viewport, divider.dataset.entryId)).toBe(divider);
+  });
+
   it("resolves an exact transcript entry to its rendered card", () => {
     expect(findThreadMessageIdByEntryId([
       {
@@ -146,6 +158,55 @@ describe("thread navigation", () => {
         },
       },
     ], "entry-compaction")).toBe("carrier");
+  });
+
+  it("targets a folded compaction divider by its own durable entry id", () => {
+    expect(findThreadNavigationTargetByEntryId([
+      {
+        id: "carrier",
+        metadata: {
+          custom: {
+            entryLocators: [{ entryId: "entry-user" }],
+            timelineAfter: [{
+              custom: { compaction: { id: "entry-compaction" } },
+            }],
+          },
+        },
+      },
+    ], "entry-compaction")).toEqual({ kind: "entry", id: "entry-compaction" });
+
+    expect(findThreadNavigationTargetByEntryId([
+      {
+        id: "card-user",
+        metadata: { custom: { entryLocators: [{ entryId: "entry-user" }] } },
+      },
+    ], "entry-user")).toEqual({ kind: "message", id: "card-user" });
+  });
+
+  it("looks up a divider-owned target after its DOM commit", async () => {
+    let nextFrame: FrameRequestCallback | undefined;
+    vi.stubGlobal("requestAnimationFrame", vi.fn((callback: FrameRequestCallback) => {
+      nextFrame = callback;
+      return 16;
+    }));
+    vi.stubGlobal("cancelAnimationFrame", vi.fn());
+    const viewport = document.createElement("div");
+    const onResolved = vi.fn();
+
+    const cancel = scheduleThreadNavigationTargetLookup({
+      getViewport: () => viewport,
+      target: { kind: "entry", id: "entry-compaction" },
+      onResolved,
+    });
+    nextFrame?.(0);
+    expect(onResolved).not.toHaveBeenCalled();
+
+    const divider = document.createElement("div");
+    divider.dataset.entryId = "entry-compaction";
+    viewport.append(divider);
+
+    await vi.waitFor(() => expect(onResolved).toHaveBeenCalledWith(divider));
+    cancel();
   });
 
   it("looks up the exact card after its DOM commit", () => {

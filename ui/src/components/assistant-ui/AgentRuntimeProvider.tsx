@@ -29,7 +29,10 @@ import {
   entryNavigationKey,
   type EntryNavigationTarget,
 } from "@/components/assistant-ui/entry-navigation";
-import { findThreadMessageIdByEntryId } from "@/components/assistant-ui/thread/thread-navigation";
+import {
+  findThreadNavigationTargetByEntryId,
+  type ThreadNavigationDomTarget,
+} from "@/components/assistant-ui/thread/thread-navigation";
 import {
   appendAttachmentManifest,
   blobToBase64,
@@ -97,7 +100,7 @@ interface MessageWindowCtx {
   /** Resolves true when the window grew or a server page added records. */
   loadOlder: () => Promise<boolean>;
   entryNavigation: ChatEntryNavigationState;
-  targetMessageId: string | null;
+  navigationTarget: ThreadNavigationDomTarget | null;
 }
 export type ChatEntryNavigationState =
   | { key: ""; state: "idle" }
@@ -126,7 +129,7 @@ const MessageWindowContext = createContext<MessageWindowCtx>({
   hasOlder: false,
   loadOlder: async () => false,
   entryNavigation: IDLE_ENTRY_NAVIGATION,
-  targetMessageId: null,
+  navigationTarget: null,
 });
 export function useMessageWindow() { return useContext(MessageWindowContext); }
 
@@ -711,6 +714,7 @@ export function AgentRuntimeProvider({
       : null;
   const navigationMessageIndex = navigationFocusEntryId
     ? messages.findIndex((message) =>
+        message.compaction?.id === navigationFocusEntryId ||
         message.entryLocators?.some((locator) => locator.entryId === navigationFocusEntryId),
       )
     : -1;
@@ -770,21 +774,24 @@ export function AgentRuntimeProvider({
     },
     [windowedMessages, totalMessages],
   );
-  const navigationTargetMessageId = navigationFocusEntryId
-    ? findThreadMessageIdByEntryId(threadMessages, navigationFocusEntryId)
-    : null;
+  const navigationTarget = useMemo(
+    () => navigationFocusEntryId
+      ? findThreadNavigationTargetByEntryId(threadMessages, navigationFocusEntryId)
+      : null,
+    [navigationFocusEntryId, threadMessages],
+  );
   const messageWindowCtx = useMemo<MessageWindowCtx>(
     () => ({
       hasOlder: hasOlderMessages,
       loadOlder: loadOlderMessages,
       entryNavigation,
-      targetMessageId: navigationTargetMessageId,
+      navigationTarget,
     }),
     [
       entryNavigation,
       hasOlderMessages,
       loadOlderMessages,
-      navigationTargetMessageId,
+      navigationTarget,
     ],
   );
 

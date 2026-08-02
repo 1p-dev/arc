@@ -1,8 +1,11 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const assistantUi = vi.hoisted(() => ({
   message: {} as Record<string, unknown>,
+}));
+const gateway = vi.hoisted(() => ({
+  request: vi.fn(),
 }));
 
 vi.mock("@assistant-ui/react", () => ({
@@ -14,11 +17,20 @@ vi.mock("@assistant-ui/store", () => ({
     selector({ thread: { isRunning: false } }),
 }));
 
+vi.mock("@/gateway/hooks", () => ({
+  useGateway: () => gateway,
+}));
+
+vi.mock("@/components/assistant-ui/AgentRuntimeProvider", () => ({
+  useChatComposer: () => ({ sessionKey: "agent:test:aa:compaction-target" }),
+}));
+
 import { InlineSystemTimeline } from "@/components/assistant-ui/thread/SystemMessage";
 
 describe("InlineSystemTimeline", () => {
   beforeEach(() => {
     assistantUi.message = {};
+    gateway.request.mockReset();
   });
 
   it("renders a folded model marker from its containing message row", () => {
@@ -73,6 +85,52 @@ describe("InlineSystemTimeline", () => {
     expect(
       screen.getByText("The gateway restarted mid-response, the agent is aware of the situation"),
     ).toBeInTheDocument();
+  });
+
+  it("keeps the exact compaction target while its folded divider expands", async () => {
+    gateway.request.mockResolvedValue({
+      ok: true,
+      payload: {
+        reports: [{
+          operationId: "operation-7",
+          compactionEntryId: "entry-compaction-7",
+          report: "Retained summary",
+          coveredRange: { firstTurnNo: 2, lastTurnNo: 5 },
+        }],
+      },
+    });
+    assistantUi.message = {
+      metadata: {
+        custom: {
+          timelineAfter: [{
+            id: "msg-seq-17",
+            content: "",
+            createdAt: new Date(0),
+            custom: {
+              compaction: { id: "entry-compaction-7" },
+            },
+          }],
+        },
+      },
+    };
+
+    const { container } = render(<InlineSystemTimeline />);
+    const divider = container.querySelector<HTMLElement>(
+      '[data-entry-id="entry-compaction-7"]',
+    );
+    const toggle = screen.getByRole("button", { name: /Context compacted/ });
+
+    expect(divider).not.toBeNull();
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(toggle);
+
+    expect(await screen.findByText("Retained summary")).toBeInTheDocument();
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    expect(divider).toHaveAttribute("data-entry-id", "entry-compaction-7");
+    expect(gateway.request).toHaveBeenCalledTimes(1);
+    expect(gateway.request).toHaveBeenCalledWith("chat.reports.list", {
+      sessionKey: "agent:test:aa:compaction-target",
+    });
   });
 
   it("renders nothing when the row has no folded timeline", () => {

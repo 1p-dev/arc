@@ -40,7 +40,7 @@ import {
   getThreadMessageScrollTop,
   reconcileCompletedThreadNavigationKey,
   scheduleThreadMessageCentering,
-  scheduleThreadMessageLookup,
+  scheduleThreadNavigationTargetLookup,
   updateThreadNewMessageCounter,
   type ThreadNewMessageCounter,
   type ThreadReaderAnchor,
@@ -648,9 +648,9 @@ const Thread = ({
     hasOlder,
     loadOlder,
     entryNavigation,
-    targetMessageId: navigationMessageId,
+    navigationTarget,
   } = useMessageWindow();
-  const navigationTargetMissing = entryNavigation.state === "found" && !navigationMessageId;
+  const navigationTargetMissing = entryNavigation.state === "found" && !navigationTarget;
   const navigationOwnsEmptyState = entryNavigation.state !== "idle";
 
   // useChatSync is the history authority. Its message count closes a small
@@ -695,7 +695,7 @@ const Thread = ({
     );
   }, [activeNavigationKey]);
   const navigationScrollPending = Boolean(
-    navigationMessageId &&
+    navigationTarget &&
     (entryNavigation.state === "found" || entryNavigation.state === "summarised") &&
     completedNavigationKey !== entryNavigation.key,
   );
@@ -1000,7 +1000,7 @@ const Thread = ({
 
   useLayoutEffect(() => {
     if (
-      !navigationMessageId ||
+      !navigationTarget ||
       completedNavigationKey === entryNavigation.key ||
       (entryNavigation.state !== "found" && entryNavigation.state !== "summarised")
     ) {
@@ -1013,9 +1013,9 @@ const Thread = ({
         current === navigationKey ? current : navigationKey,
       );
     };
-    const cancelLookup = scheduleThreadMessageLookup({
+    const cancelLookup = scheduleThreadNavigationTargetLookup({
       getViewport: () => viewportRef.current,
-      messageId: navigationMessageId,
+      target: navigationTarget,
       onResolved: (target) => {
         // Success and failure are both terminal, so the auto-scroll latch
         // cannot remain suppressed when the card is genuinely absent.
@@ -1047,7 +1047,7 @@ const Thread = ({
     entryNavigation.state,
     entryNavigation.key,
     completedNavigationKey,
-    navigationMessageId,
+    navigationTarget,
   ]);
 
   const [loadingOlder, setLoadingOlder] = useState(false);

@@ -53,6 +53,16 @@ interface ThreadEntryNavigationMessage {
   metadata?: { custom?: unknown };
 }
 
+export type ThreadNavigationDomTarget =
+  | { kind: "message"; id: string }
+  | { kind: "entry"; id: string };
+
+interface ScheduledThreadNavigationTargetLookupOptions {
+  getViewport: () => HTMLElement | null;
+  target: ThreadNavigationDomTarget;
+  onResolved: (message: HTMLElement | null) => void;
+}
+
 interface ScheduledThreadMessageLookupOptions {
   getViewport: () => HTMLElement | null;
   messageId: string;
@@ -82,11 +92,11 @@ export function reconcileCompletedThreadNavigationKey(
 /** Resolve the exact rendered card after assistant-ui commits the fetched
  * window. Its local runtime can commit after Thread's next frame, so observe
  * that one render boundary instead of polling the DOM. */
-export function scheduleThreadMessageLookup({
+export function scheduleThreadNavigationTargetLookup({
   getViewport,
-  messageId,
+  target,
   onResolved,
-}: ScheduledThreadMessageLookupOptions): () => void {
+}: ScheduledThreadNavigationTargetLookupOptions): () => void {
   let observer: MutationObserver | null = null;
   let timeout: number | null = null;
   let settled = false;
@@ -107,7 +117,7 @@ export function scheduleThreadMessageLookup({
   };
   const findCommittedMessage = (): HTMLElement | null => {
     const viewport = getViewport();
-    return viewport ? findThreadMessageElement(viewport, messageId) : null;
+    return viewport ? findThreadNavigationTargetElement(viewport, target) : null;
   };
 
   const frame = requestAnimationFrame(() => {
@@ -116,7 +126,7 @@ export function scheduleThreadMessageLookup({
       resolve(null);
       return;
     }
-    const committedMessage = findThreadMessageElement(viewport, messageId);
+    const committedMessage = findThreadNavigationTargetElement(viewport, target);
     if (committedMessage) {
       resolve(committedMessage);
       return;
@@ -141,6 +151,18 @@ export function scheduleThreadMessageLookup({
     cancelAnimationFrame(frame);
     cleanup();
   };
+}
+
+export function scheduleThreadMessageLookup({
+  getViewport,
+  messageId,
+  onResolved,
+}: ScheduledThreadMessageLookupOptions): () => void {
+  return scheduleThreadNavigationTargetLookup({
+    getViewport,
+    target: { kind: "message", id: messageId },
+    onResolved,
+  });
 }
 
 /** Keep a freshly hydrated deep-link target centred while its thread layout
@@ -271,6 +293,71 @@ export function findThreadMessageElement(
   const messages = viewport.querySelectorAll<HTMLElement>("[data-message-id]");
   for (const message of messages) {
     if (message.dataset.messageId === messageId) return message;
+  }
+  return null;
+}
+
+/** Find a divider-owned target without interpolating an opaque entry id into a
+ * selector. Locator ids may contain any JSONL entry-id character. */
+export function findThreadEntryElement(
+  viewport: HTMLElement,
+  entryId: string,
+): HTMLElement | null {
+  const entries = viewport.querySelectorAll<HTMLElement>("[data-entry-id]");
+  for (const entry of entries) {
+    if (entry.dataset.entryId === entryId) return entry;
+  }
+  return null;
+}
+
+export function findThreadNavigationTargetElement(
+  viewport: HTMLElement,
+  target: ThreadNavigationDomTarget,
+): HTMLElement | null {
+  return target.kind === "entry"
+    ? findThreadEntryElement(viewport, target.id)
+    : findThreadMessageElement(viewport, target.id);
+}
+
+function customCompactionEntryId(custom: unknown): string | null {
+  if (!custom || typeof custom !== "object" || Array.isArray(custom)) return null;
+  const compaction = (custom as Record<string, unknown>).compaction;
+  if (!compaction || typeof compaction !== "object" || Array.isArray(compaction)) return null;
+  const entryId = (compaction as Record<string, unknown>).id;
+  return typeof entryId === "string" && entryId ? entryId : null;
+}
+
+function cardOwnsCompactionEntry(
+  message: ThreadEntryNavigationMessage,
+  entryId: string,
+): boolean {
+  const custom = message.metadata?.custom;
+  if (!custom || typeof custom !== "object" || Array.isArray(custom)) return false;
+  if (customCompactionEntryId(custom) === entryId) return true;
+  const timeline = (custom as Record<string, unknown>).timelineAfter;
+  if (!Array.isArray(timeline)) return false;
+  return timeline.some((entry) => {
+    if (!entry || typeof entry !== "object" || Array.isArray(entry)) return false;
+    return customCompactionEntryId((entry as Record<string, unknown>).custom) === entryId;
+  });
+}
+
+/** Resolve a transcript entry to the exact DOM owner. Compaction markers keep
+ * their own target even when the converter folds them onto a neighbouring card. */
+export function findThreadNavigationTargetByEntryId(
+  messages: readonly ThreadEntryNavigationMessage[],
+  entryId: string,
+): ThreadNavigationDomTarget | null {
+  for (const message of messages) {
+    if (cardOwnsCompactionEntry(message, entryId)) {
+      return { kind: "entry", id: entryId };
+    }
+    if (
+      message.id &&
+      getCardEntryLocators(message).some((locator) => locator.entryId === entryId)
+    ) {
+      return { kind: "message", id: message.id };
+    }
   }
   return null;
 }

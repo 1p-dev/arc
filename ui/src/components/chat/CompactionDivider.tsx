@@ -174,7 +174,10 @@ export function CompactionDivider({
     : null;
 
   return (
-    <div className="flex w-full flex-col items-center gap-1.5 py-1">
+    <div
+      className="flex w-full flex-col items-center gap-1.5 py-1"
+      data-entry-id={entryId}
+    >
       <div className="flex w-full items-center gap-2 text-muted-foreground/50">
         <Squiggle animate={animateEntrance} />
         <button
