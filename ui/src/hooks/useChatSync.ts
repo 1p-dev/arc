@@ -832,6 +832,10 @@ function cursorsShareHistory(
   return left.rev !== null && left.rev === right.rev;
 }
 
+function gatewayAdvertisesHistoryPager(gw: GatewayClient): boolean {
+  return gw.features?.methods.includes("chat.history.page") === true;
+}
+
 /** Read only rows added after the server-issued raw seq cursor. The lineage
  * token makes the server, rather than the browser, decide whether a delta is
  * safe after a rewrite. Older pagers without lineage keep a conservative
@@ -924,8 +928,13 @@ async function fetchHistory(
   ]);
   const roundTripMs = Date.now() - t0;
 
-  // Paged path unavailable on an older gateway -> legacy chat.history read.
+  // Only a gateway that does not advertise the pager may need the legacy
+  // compatibility read. A failed advertised page is transient; falling back
+  // here would turn every quiet cursor heartbeat into a full-history request.
   if (!pageRes.ok || !pageRes.payload) {
+    if (gatewayAdvertisesHistoryPager(gw)) {
+      throw new Error("Advertised chat.history.page request failed");
+    }
     return fetchHistoryLegacy(gw, sessionKey);
   }
 
@@ -3412,7 +3421,10 @@ export function useChatSync(
         return null;
       }
       if (delta.mode === "unsupported") {
-        return isRunningRef.current ? serverMessagesRef.current : runFullTranscriptSync(key, epoch);
+        if (isRunningRef.current || gatewayAdvertisesHistoryPager(gateway)) {
+          return serverMessagesRef.current;
+        }
+        return runFullTranscriptSync(key, epoch);
       }
       if (delta.mode === "reset") {
         chatDebug.log("fetch", "delta-reset", { sessionKey: key, data: { reason: delta.reason } }, delta.reason);
@@ -3480,7 +3492,10 @@ export function useChatSync(
         sessionKeyRef.current !== key ||
         transcriptSyncEpochRef.current !== epoch
       ) return null;
-      return isRunningRef.current ? serverMessagesRef.current : runFullTranscriptSync(key, epoch);
+      if (isRunningRef.current || gatewayAdvertisesHistoryPager(gateway)) {
+        return serverMessagesRef.current;
+      }
+      return runFullTranscriptSync(key, epoch);
     }
   }, [acknowledgePendingSendsFromMessages, gateway, runFullTranscriptSync]);
 

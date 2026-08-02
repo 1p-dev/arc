@@ -36,6 +36,7 @@ class MockGatewayClient {
   historyPageGatesBySession = new Map<string, Promise<void>>();
   historyPageRequestsInFlight = 0;
   maxHistoryPageRequestsInFlight = 0;
+  historyPageSupported = true;
   targetedMessageSubscriptionsSupported = true;
   activitySupported = true;
   deliveryStatusPayloads = new Map<string, Record<string, unknown>>();
@@ -179,6 +180,9 @@ class MockGatewayClient {
       // same historyPayload so tests that seed history/activity exercise the real
       // path instead of getting the empty default payload.
       case "chat.history.page": {
+        if (!this.historyPageSupported) {
+          return { ok: false, error: { message: "bounded pager temporarily unavailable" } };
+        }
         this.historyPageRequestsInFlight += 1;
         this.maxHistoryPageRequestsInFlight = Math.max(
           this.maxHistoryPageRequestsInFlight,
@@ -4076,6 +4080,81 @@ describe("useChatSync", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("keeps quiet heartbeats off legacy history when the advertised pager fails", async () => {
+    vi.useFakeTimers();
+    try {
+      const gateway = new MockGatewayClient();
+      gateway.features = { methods: ["chat.history.page"], events: [] };
+      gateway.historyPayload = {
+        messages: [{
+          role: "assistant",
+          content: "Keep this bounded history window.",
+          __openclaw: { id: "bounded-history-window", seq: 1 },
+        }],
+        status: null,
+        activeRunId: null,
+      };
+      const sessionKey = "agent:test:aa:quiet-advertised-pager-failure";
+      const { result } = renderHook(
+        () => useChatSync(sessionKey, { agentId: "test" }),
+        { wrapper: createWrapper(gateway) },
+      );
+
+      await act(async () => {
+        await Promise.resolve();
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      const initialPageCount = gateway.request.mock.calls
+        .filter(([method]) => method === "chat.history.page").length;
+      expect(initialPageCount).toBe(2);
+
+      gateway.historyPageSupported = false;
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(5 * 60_000);
+      });
+
+      expect(
+        gateway.request.mock.calls.filter(([method]) => method === "chat.history.page"),
+      ).toHaveLength(initialPageCount + 5);
+      expect(
+        gateway.request.mock.calls.filter(([method]) => method === "chat.history"),
+      ).toHaveLength(0);
+      expect(JSON.stringify(result.current.messages)).toContain("Keep this bounded history window.");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("retains legacy history compatibility when the gateway does not advertise the pager", async () => {
+    const gateway = new MockGatewayClient();
+    gateway.features = { methods: [], events: [] };
+    gateway.historyPageSupported = false;
+    gateway.historyPayload = {
+      messages: [{
+        role: "assistant",
+        content: "Recovered through the old-gateway history fallback.",
+        __openclaw: { id: "legacy-history-fallback", seq: 1 },
+      }],
+      status: null,
+      activeRunId: null,
+    };
+    const sessionKey = "agent:test:aa:legacy-history-compatibility";
+    const { result } = renderHook(
+      () => useChatSync(sessionKey, { agentId: "test" }),
+      { wrapper: createWrapper(gateway) },
+    );
+
+    await waitFor(() => expect(result.current.isLoadingHistory).toBe(false));
+
+    expect(
+      gateway.request.mock.calls.filter(([method]) => method === "chat.history").length,
+    ).toBeGreaterThan(0);
+    expect(JSON.stringify(result.current.messages)).toContain(
+      "Recovered through the old-gateway history fallback.",
+    );
   });
 
   it("never aborts a quiet run from the reconciliation timer", async () => {
