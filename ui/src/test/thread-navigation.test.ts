@@ -174,6 +174,35 @@ describe("thread navigation", () => {
     expect(cancelFrame).toHaveBeenCalledWith(17);
   });
 
+  it("waits for assistant-ui to commit the exact card after the next frame", async () => {
+    let nextFrame: FrameRequestCallback | undefined;
+    vi.stubGlobal("requestAnimationFrame", vi.fn((callback: FrameRequestCallback) => {
+      nextFrame = callback;
+      return 18;
+    }));
+    vi.stubGlobal("cancelAnimationFrame", vi.fn());
+    const viewport = document.createElement("div");
+    const onResolved = vi.fn((message: HTMLElement | null) => {
+      message?.classList.add("search-highlight-msg");
+    });
+
+    const cancel = scheduleThreadMessageLookup({
+      getViewport: () => viewport,
+      messageId: "deferred-card",
+      onResolved,
+    });
+    nextFrame?.(0);
+    expect(onResolved).not.toHaveBeenCalled();
+
+    const card = document.createElement("article");
+    card.dataset.messageId = "deferred-card";
+    viewport.append(card);
+
+    await vi.waitFor(() => expect(onResolved).toHaveBeenCalledWith(card));
+    expect(card.classList.contains("search-highlight-msg")).toBe(true);
+    cancel();
+  });
+
   it("reopens the same locator after a plain-chat navigation", () => {
     const completedA = "entry:a";
     const plainChat = reconcileCompletedThreadNavigationKey(completedA, "entry:a", null);

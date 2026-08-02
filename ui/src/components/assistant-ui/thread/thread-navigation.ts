@@ -59,6 +59,8 @@ interface ScheduledThreadMessageLookupOptions {
   onResolved: (message: HTMLElement | null) => void;
 }
 
+const THREAD_MESSAGE_COMMIT_TIMEOUT_MS = 1_000;
+
 /** A changed locator cycle clears its completed key. Returning to the same
  * locator after a plain-chat or different-target render starts a new scroll. */
 export function reconcileCompletedThreadNavigationKey(
@@ -69,18 +71,68 @@ export function reconcileCompletedThreadNavigationKey(
   return previousActiveNavigationKey === nextActiveNavigationKey ? current : "";
 }
 
-/** Look up the exact rendered card on the frame after React has committed the
- * fetched window. This is one bounded lookup, not a DOM retry or poll loop. */
+/** Resolve the exact rendered card after assistant-ui commits the fetched
+ * window. Its local runtime can commit after Thread's next frame, so observe
+ * that one render boundary instead of polling the DOM. */
 export function scheduleThreadMessageLookup({
   getViewport,
   messageId,
   onResolved,
 }: ScheduledThreadMessageLookupOptions): () => void {
+  let observer: MutationObserver | null = null;
+  let timeout: number | null = null;
+  let settled = false;
+
+  const cleanup = () => {
+    observer?.disconnect();
+    observer = null;
+    if (timeout !== null) {
+      window.clearTimeout(timeout);
+      timeout = null;
+    }
+  };
+  const resolve = (message: HTMLElement | null) => {
+    if (settled) return;
+    settled = true;
+    cleanup();
+    onResolved(message);
+  };
+  const findCommittedMessage = (): HTMLElement | null => {
+    const viewport = getViewport();
+    return viewport ? findThreadMessageElement(viewport, messageId) : null;
+  };
+
   const frame = requestAnimationFrame(() => {
     const viewport = getViewport();
-    onResolved(viewport ? findThreadMessageElement(viewport, messageId) : null);
+    if (!viewport) {
+      resolve(null);
+      return;
+    }
+    const committedMessage = findThreadMessageElement(viewport, messageId);
+    if (committedMessage) {
+      resolve(committedMessage);
+      return;
+    }
+
+    observer = new MutationObserver(() => {
+      const message = findCommittedMessage();
+      if (message) resolve(message);
+    });
+    observer.observe(viewport, { childList: true, subtree: true });
+
+    // Close the gap between the first lookup and observer registration.
+    const messageAfterObserve = findCommittedMessage();
+    if (messageAfterObserve) {
+      resolve(messageAfterObserve);
+      return;
+    }
+    timeout = window.setTimeout(() => resolve(null), THREAD_MESSAGE_COMMIT_TIMEOUT_MS);
   });
-  return () => cancelAnimationFrame(frame);
+  return () => {
+    settled = true;
+    cancelAnimationFrame(frame);
+    cleanup();
+  };
 }
 
 /** Returns the latest assistant reply only when no newer user turn supersedes
