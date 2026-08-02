@@ -163,6 +163,73 @@ describe("test harness HTTP provider", () => {
     });
   }
 
+  it.each([
+    {
+      name: "OpenAI Chat Completions",
+      path: "/v1/chat/completions",
+      body: {
+        model: "chat-128k",
+        messages: [{ role: "user", content: "chat usage response" }],
+      },
+      output: "chat usage response",
+      readUsage: (body: any) => ({
+        input: body.usage.prompt_tokens,
+        output: body.usage.completion_tokens,
+        total: body.usage.total_tokens,
+      }),
+    },
+    {
+      name: "OpenAI Responses",
+      path: "/v1/responses",
+      body: {
+        model: "responses-128k",
+        stream: false,
+        input: [
+          {
+            role: "user",
+            content: [{ type: "input_text", text: "responses usage response" }],
+          },
+        ],
+      },
+      output: "responses usage response",
+      readUsage: (body: any) => ({
+        input: body.usage.input_tokens,
+        output: body.usage.output_tokens,
+        total: body.usage.total_tokens,
+      }),
+    },
+    {
+      name: "Anthropic Messages",
+      path: "/v1/messages",
+      body: {
+        model: "anthropic-128k",
+        stream: false,
+        messages: [{ role: "user", content: "anthropic usage response" }],
+      },
+      output: "anthropic usage response",
+      readUsage: (body: any) => ({
+        input: body.usage.input_tokens,
+        output: body.usage.output_tokens,
+        total: body.usage.input_tokens + body.usage.output_tokens,
+      }),
+    },
+  ])(
+    "generates exact character-based usage for $name",
+    async ({ path, body, output, readUsage }) => {
+      const { origin } = await start();
+      const response = await post(`${origin}${path}`, body);
+      expect(response.status).toBe(200);
+      const responseBody = await response.json();
+      const input = Math.ceil(JSON.stringify(body).length / 4);
+      const outputTokens = Math.ceil(output.length / 4); // secret-scan-ok: simulated usage count
+      expect(readUsage(responseBody)).toEqual({
+        input,
+        output: outputTokens,
+        total: input + outputTokens,
+      });
+    },
+  );
+
   it("scripts OpenAI Responses usage and exposes the exact captured request", async () => {
     const { origin } = await start();
     await putScenario(origin, "session:test", [
@@ -298,16 +365,16 @@ describe("test harness HTTP provider", () => {
     ["chat-128k", "openai-completions"],
     ["responses-128k", "openai-responses"],
     ["anthropic-128k", "anthropic-messages"],
-  ] as const)("is consumable by pi's %s adapter", async (modelId, api) => {
+  ] as const)("delivers generated usage through pi's %s adapter", async (modelId, api) => {
     const { handle, port } = await start();
+    const reply = `adapter-ok-${api}`;
     handle.state.setScenario(
       "pi-session",
       parseTestHarnessScenario({
         steps: [
           {
             type: "text",
-            text: `adapter-ok-${api}`,
-            usage: { inputTokens: 12, outputTokens: 5, cacheReadTokens: 3, cacheWriteTokens: 2 },
+            text: reply,
           },
         ],
       }),
@@ -335,9 +402,22 @@ describe("test harness HTTP provider", () => {
       },
     ).result();
     expect(result.content).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({ type: "text", text: `adapter-ok-${api}` }),
-      ]),
+      expect.arrayContaining([expect.objectContaining({ type: "text", text: reply })]),
     );
+    const captures = (await (
+      await fetch(
+        `${testHarnessBaseUrl(row.api, port).replace(/\/v1$/, "")}/control/requests/pi-session`,
+      )
+    ).json()) as any;
+    const requestBody = captures.requests[0].body;
+    const input = Math.ceil(JSON.stringify(requestBody).length / 4);
+    const output = Math.ceil(reply.length / 4);
+    expect(result.usage).toMatchObject({
+      input,
+      output,
+      cacheRead: 0,
+      cacheWrite: 0,
+      totalTokens: input + output,
+    });
   });
 });

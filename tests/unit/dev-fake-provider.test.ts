@@ -184,6 +184,23 @@ describe("dev-fake-provider model routes", () => {
 describe("dev-fake-provider HTTP server", () => {
   let server: http.Server | undefined;
 
+  function parseSseFrames(text: string): any[] {
+    return text
+      .split("\n")
+      .filter((line) => line.startsWith("data: ") && line !== "data: [DONE]")
+      .map((line) => JSON.parse(line.slice("data: ".length)));
+  }
+
+  function expectedUsage(messages: unknown, output: string) {
+    const promptTokens = estimatePromptTokens(messages); // secret-scan-ok: simulated usage count
+    const completionTokens = Math.ceil(output.length / 4); // secret-scan-ok: simulated usage count
+    return {
+      prompt_tokens: promptTokens, // secret-scan-ok: simulated usage count
+      completion_tokens: completionTokens, // secret-scan-ok: simulated usage count
+      total_tokens: promptTokens + completionTokens, // secret-scan-ok: simulated usage count
+    };
+  }
+
   afterEach(async () => {
     if (server) {
       await new Promise<void>((r) => server!.close(() => r()));
@@ -208,15 +225,17 @@ describe("dev-fake-provider HTTP server", () => {
     return { status: res.status, json: await res.json() };
   }
 
-  it("returns a chat-completion for an in-window prompt", async () => {
+  it.each(DEV_FAKE_MODELS)("returns exact character-based usage for $id", async ({ id }) => {
     const url = await start();
+    const reply = `usage check for ${id}`;
+    const messages = [{ role: "user", content: reply }];
     const { status, json } = await post(url, {
-      model: "echo-64k",
-      messages: [{ role: "user", content: "hello world" }],
+      model: id,
+      messages,
     });
     expect(status).toBe(200);
-    expect(json.choices[0].message.content).toBe("hello world");
-    expect(json.usage.total_tokens).toBeGreaterThan(0);
+    expect(json.choices[0].message.content).toBe(reply);
+    expect(json.usage).toEqual(expectedUsage(messages, reply));
   });
 
   it("returns 400 with context_window_exceeded when the prompt overflows", async () => {
@@ -242,19 +261,22 @@ describe("dev-fake-provider HTTP server", () => {
 
   it("streams SSE frames terminated by [DONE]", async () => {
     const url = await start();
+    const messages = [{ role: "user", content: "one two" }];
     const res = await fetch(url, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
         model: "echo-64k",
         stream: true,
-        messages: [{ role: "user", content: "one two" }],
+        messages,
       }),
     });
     expect(res.status).toBe(200);
     const text = await res.text();
+    const frames = parseSseFrames(text);
     expect(text).toContain("chat.completion.chunk");
     expect(text).toContain('"finish_reason":"stop"');
+    expect(frames.find((frame) => frame.usage)?.usage).toEqual(expectedUsage(messages, "one two"));
     expect(text.trimEnd().endsWith("data: [DONE]")).toBe(true);
   });
 
@@ -285,6 +307,21 @@ describe("dev-fake-provider HTTP server", () => {
     expect(call).toMatchObject({
       type: "function",
       function: { name: "exec", arguments: '{"command":"printf tool-ok"}' },
+    });
+    const expectedToolOutputTokens = Math.ceil(
+      (call.function.name.length + call.function.arguments.length) / 4,
+    );
+    expect(first.json.usage).toEqual({
+      prompt_tokens: estimatePromptTokens([ // secret-scan-ok: simulated usage count
+        { role: "user", content: command },
+        { role: "user", content: "[system] time: 1:30:42pm 6/Jul/2026 UTC [/system]" },
+      ]),
+      completion_tokens: expectedToolOutputTokens, // secret-scan-ok: simulated usage count
+      total_tokens:
+        estimatePromptTokens([
+          { role: "user", content: command },
+          { role: "user", content: "[system] time: 1:30:42pm 6/Jul/2026 UTC [/system]" },
+        ]) + expectedToolOutputTokens,
     });
 
     const second = await post(url, {
@@ -327,6 +364,16 @@ describe("dev-fake-provider HTTP server", () => {
     expect(text).toContain('"finish_reason":"tool_calls"');
     expect(text).toContain('"name":"read"');
     expect(text).toContain('"arguments":"{\\"path\\":\\"README.md\\"}"');
+    const frames = parseSseFrames(text);
+    const promptTokens = estimatePromptTokens([ // secret-scan-ok: simulated usage count
+      { role: "user", content: 'tool read {"path":"README.md"}' },
+    ]);
+    const completionTokens = Math.ceil(("read".length + '{"path":"README.md"}'.length) / 4);
+    expect(frames.find((frame) => frame.usage)?.usage).toEqual({
+      prompt_tokens: promptTokens, // secret-scan-ok: simulated usage count
+      completion_tokens: completionTokens, // secret-scan-ok: simulated usage count
+      total_tokens: promptTokens + completionTokens, // secret-scan-ok: simulated usage count
+    });
     expect(text.trimEnd().endsWith("data: [DONE]")).toBe(true);
   });
 
