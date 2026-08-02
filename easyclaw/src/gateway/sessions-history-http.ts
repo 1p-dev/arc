@@ -144,6 +144,7 @@ type PaginatedSessionHistory = {
   lineage: string | null;
   totalCount: number;
   latestSeq: number;
+  resolvedEntryId?: string;
 };
 
 function resolveCursorSeq(cursor: string | undefined): number | undefined {
@@ -187,6 +188,7 @@ function paginateSessionMessages(
     lineage: page.lineage,
     totalCount: page.totalCount,
     latestSeq: page.latestSeq,
+    ...(page.resolvedEntryId ? { resolvedEntryId: page.resolvedEntryId } : {}),
     ...(after === undefined && page.hasMore && page.oldestSeq !== null
       ? { nextCursor: String(page.oldestSeq) }
       : {}),
@@ -294,10 +296,7 @@ function readExactSessionCatalog(sessionKey: string): { sessions: unknown[] } {
     sessionKey: target.canonicalKey,
     sessionId,
     updatedAt: entry.updatedAt ?? 0,
-    title:
-      typeof entry.title === "string" && entry.title.trim()
-        ? entry.title.trim()
-        : null,
+    title: typeof entry.title === "string" && entry.title.trim() ? entry.title.trim() : null,
     excluded: isCurrentGenerationTrashed(target.canonicalKey, sessionId),
     storePath: target.storePath,
     agentId: target.agentId,

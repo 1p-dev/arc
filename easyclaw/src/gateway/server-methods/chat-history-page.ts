@@ -53,6 +53,7 @@ export type ChatHistoryPagePayload = {
   easySessionVersion?: number;
   resetReason?: string;
   resolution?: ReturnType<typeof readHistoryPage>["resolution"];
+  resolvedEntryId?: ReturnType<typeof readHistoryPage>["resolvedEntryId"];
 };
 
 export type ChatHistoryPageReadResult =
@@ -235,6 +236,7 @@ export function readChatHistoryPage({
         rev: page.rev,
         resetRequired: sessionChanged || page.resetRequired,
         ...(page.resolution ? { resolution: page.resolution } : {}),
+        ...(page.resolvedEntryId ? { resolvedEntryId: page.resolvedEntryId } : {}),
         ...(source.easySessionVersion !== undefined
           ? { easySessionVersion: source.easySessionVersion }
           : page.easySessionVersion !== undefined

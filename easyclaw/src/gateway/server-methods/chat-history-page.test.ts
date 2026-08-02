@@ -531,6 +531,32 @@ describe("chat.history.page", () => {
     );
   });
 
+  it("returns the replacement id after a successful alias-resolved entry window", async () => {
+    mocks.readHistoryPage.mockReturnValue(
+      historyPage({
+        messages: [{ role: "user", content: "replacement" }],
+        resolvedEntryId: "entry-7-replacement",
+      }),
+    );
+    const respond = vi.fn();
+
+    await chatHistoryPageHandlers["chat.history.page"](
+      handlerOptions(
+        {
+          sessionKey: "agent:main:main",
+          aroundEntryId: "entry-7",
+          aroundTs: 1_786_000_000_000,
+        },
+        respond,
+      ),
+    );
+
+    expect(respond).toHaveBeenCalledWith(
+      true,
+      expect.objectContaining({ resolvedEntryId: "entry-7-replacement" }),
+    );
+  });
+
   it("threads turn ranges through the RPC", async () => {
     const respond = vi.fn();
 

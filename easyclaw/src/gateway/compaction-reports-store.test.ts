@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { closeEasyDb, getEasyDb, setEasyDbPathForTests } from "../easy-db/database.js";
 import {
   invalidateSessionTranscriptMutation,
@@ -16,8 +16,10 @@ import {
   getCoveredRangeForEntry,
   listCompactionReportsPage,
   listSessionCompactionReports,
+  prioritizeSessionCompactionReportRepair,
   repairSessionReports,
   resetCompactionReportsStoreForTest,
+  runSessionCompactionReportRepairSliceForTests,
   trackSessionCompactionReportTranscript,
   upsertCompactionReport,
   type CompactionReportRecord,
@@ -201,6 +203,66 @@ describe("compaction reports store", () => {
 
     repairSessionReports(SESSION_KEY, transcriptPath);
     expect(getCompactionReport(SESSION_KEY, report.operationId)).toEqual(report);
+  });
+
+  it("restarts a tracked same-inode rewrite from byte zero before repairing", () => {
+    const transcriptPath = path.join(tempDir, "same-inode-rewrite.jsonl");
+    const original = reportRecord();
+    writeTranscript(transcriptPath, [reportEntry(original)]);
+    const originalIno = fs.statSync(transcriptPath).ino;
+    prioritizeSessionCompactionReportRepair(SESSION_KEY, transcriptPath);
+    expect(runSessionCompactionReportRepairSliceForTests()).toMatchObject({
+      status: "ready",
+      reports: 1,
+    });
+
+    const replacement = reportRecord({
+      operationId: "replacement-operation",
+      reportEntryId: "replacement-report-entry",
+      compactionEntryId: "replacement-compaction-entry",
+      report: "Replacement after a same-inode rewrite with a larger transcript.",
+    });
+    writeTranscript(transcriptPath, [
+      reportEntry(replacement),
+      {
+        type: "custom",
+        id: "rewrite-padding",
+        customType: "openclaw.unrelated",
+        data: { text: "x".repeat(4_096) },
+      },
+    ]);
+    expect(fs.statSync(transcriptPath).ino).toBe(originalIno);
+    invalidateSessionTranscriptMutation({ path: transcriptPath, reason: "rewrite" });
+
+    expect(listSessionCompactionReports(SESSION_KEY)).toEqual([]);
+    expect(
+      getEasyDb()
+        .prepare(
+          `SELECT reportState, reportCursorBytes, reportFileDev, reportFileIno, reportSkipLine
+             FROM session_locator_state WHERE sessionKey = ?`,
+        )
+        .get(SESSION_KEY),
+    ).toEqual({
+      reportState: "unindexed",
+      reportCursorBytes: 0,
+      reportFileDev: null,
+      reportFileIno: null,
+      reportSkipLine: 0,
+    });
+
+    const emitted = vi.fn();
+    const unsubscribe = onSessionTranscriptMutation(emitted);
+    try {
+      expect(runSessionCompactionReportRepairSliceForTests()).toMatchObject({
+        status: "ready",
+        reports: 1,
+      });
+    } finally {
+      unsubscribe();
+    }
+    expect(emitted).not.toHaveBeenCalled();
+    expect(getCompactionReport(SESSION_KEY, original.operationId)).toBeNull();
+    expect(getCompactionReport(SESSION_KEY, replacement.operationId)).toEqual(replacement);
   });
 
   it("fails open without deleting the last good rows when a repair cannot read its transcript", () => {

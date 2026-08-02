@@ -763,6 +763,40 @@ describe("gateway chat history locator windows", () => {
     expect(page.resolution).toEqual({ state: "gone", reason: "timestamp_mismatch" });
   });
 
+  it("keeps a found report endpoint with a mismatched timestamp gone", () => {
+    writeTranscript([
+      msg("e1", null, "user", "one"),
+      {
+        type: "custom",
+        id: "report-entry-mismatch",
+        parentId: "compaction-entry-mismatch",
+        timestamp: "2026-06-01T10:05:00.000Z",
+        customType: "openclaw.compaction_report",
+        data: {
+          operationId: "operation-mismatch",
+          compactionEntryId: "compaction-entry-mismatch",
+          coveredRange: {
+            firstEntryId: "e1",
+            lastEntryId: "removed-last",
+            fromTs: entryTs,
+            toTs: entryTs + 10,
+          },
+          report: "The endpoint is covered only for its real timestamp.",
+        },
+      },
+    ]);
+
+    const page = readHistoryPage(SESSION, transcriptPath, {
+      limit: 3,
+      sessionKey: "agent:main:report-endpoint-mismatch",
+      aroundEntryId: "e1",
+      aroundTs: entryTs + 1,
+    });
+
+    expect(page.messages).toEqual([]);
+    expect(page.resolution).toEqual({ state: "gone", reason: "timestamp_mismatch" });
+  });
+
   it("chases aliases before a direct old-id row after a full rebuild", () => {
     writeTranscript([msg("e1", null, "user", "one"), msg("e2", "e1", "assistant", "old")]);
     readHistoryPage(SESSION, transcriptPath, { limit: 100 });
@@ -791,6 +825,7 @@ describe("gateway chat history locator windows", () => {
       content: [{ type: "text", text: "rewritten" }],
       __openclaw: { id: "e2-new", seq: 3, ts: entryTs },
     });
+    expect(page.resolvedEntryId).toBe("e2-new");
   });
 
   it("uses a bounded byte-offset scan for a partially enriched row", () => {

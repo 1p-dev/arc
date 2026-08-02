@@ -1,6 +1,19 @@
-import { closeSync, fstatSync, openSync, readSync, statSync, type BigIntStats } from "node:fs";
+import {
+  closeSync,
+  existsSync,
+  fstatSync,
+  openSync,
+  readSync,
+  statSync,
+  type BigIntStats,
+} from "node:fs";
 import path from "node:path";
 import type { DatabaseSync } from "node:sqlite";
+import {
+  resolveDefaultSessionStorePath,
+  resolveSessionFilePath,
+} from "../config/sessions/paths.js";
+import { SessionStore } from "../config/sessions/session-store.js";
 import { getEasyDb } from "../easy-db/database.js";
 import { onSessionTranscriptMutation } from "../sessions/transcript-mutations.js";
 
@@ -12,6 +25,9 @@ const MAX_SESSION_REPORTS = 1_000;
 const DEFAULT_REPORT_PAGE_SIZE = 50;
 const MAX_REPORT_PAGE_SIZE = 200;
 const MAX_TRACKED_TRANSCRIPTS = 1_024;
+const MAX_PENDING_REPORT_REPAIRS = 256;
+const REPORT_REPAIR_FAILED_RETRY_MS = 5 * 60 * 1000;
+const REPORT_REPAIR_SWEEP_CURSOR_META_KEY = "compaction_report_repair_sweep_cursor";
 const LF = 0x0a;
 const CR = 0x0d;
 
@@ -80,7 +96,41 @@ type ReportCursor = {
   operationId: string;
 };
 
+type CompactionReportRepairState = "unindexed" | "indexing" | "ready" | "failed";
+
+type CompactionReportRepairCandidate = {
+  sessionKey: string;
+  sessionId?: string;
+  agentId?: string;
+  reportState?: CompactionReportRepairState | null;
+  reportCursorBytes?: number | null;
+  reportFileDev?: string | null;
+  reportFileIno?: string | null;
+  reportSkipLine?: number | null;
+  reportTranscriptPath?: string | null;
+};
+
+type CompactionReportRepairCandidateSelection = {
+  candidate: CompactionReportRepairCandidate;
+  source: "hint" | "persisted" | "sweep";
+};
+
+export type CompactionReportRepairSliceResult =
+  | { status: "idle" }
+  | {
+      status: "indexing" | "ready";
+      sessionKey: string;
+      cursorBytes: number;
+      bytesRead: number;
+      reports: number;
+    }
+  | { status: "failed"; sessionKey: string; reason: string };
+
 const SESSION_KEYS_BY_TRANSCRIPT = new Map<string, string>();
+const PENDING_REPORT_REPAIRS = new Map<
+  string,
+  { transcriptPath: string; resetFromZero: boolean }
+>();
 
 function requiredText(value: unknown): string | null {
   if (typeof value !== "string") return null;
@@ -454,11 +504,14 @@ function emitBufferLine(line: Buffer, emit: (value: unknown) => void): void {
   let end = line.length;
   if (end > 0 && line[end - 1] === CR) end -= 1;
   if (end === 0) return;
+  let value: unknown;
   try {
-    emit(JSON.parse(line.toString("utf8", 0, end)) as unknown);
+    value = JSON.parse(line.toString("utf8", 0, end)) as unknown;
   } catch {
     // Transcript readers skip malformed rows and continue with the next complete line.
+    return;
   }
+  emit(value);
 }
 
 function streamStableTranscript(transcriptPath: string, emit: (value: unknown) => void): void {
@@ -671,20 +724,515 @@ export function repairSessionReports(sessionKeyValue: string, transcriptPathValu
   }
 }
 
-function deleteTrackedSessionReportsBestEffort(transcriptPathValue: string): void {
-  const sessionKey = SESSION_KEYS_BY_TRANSCRIPT.get(path.resolve(transcriptPathValue));
-  if (!sessionKey) return;
+function trimPendingReportRepairs(): void {
+  while (PENDING_REPORT_REPAIRS.size > MAX_PENDING_REPORT_REPAIRS) {
+    const oldest = PENDING_REPORT_REPAIRS.keys().next().value as string | undefined;
+    if (oldest === undefined) return;
+    PENDING_REPORT_REPAIRS.delete(oldest);
+  }
+}
+
+/**
+ * Persist a cheap repair hint after the authoritative JSONL append. The slow
+ * catch-up worker still sweeps every catalogued session, so failure to persist
+ * this accelerator cannot strand a report.
+ */
+export function prioritizeSessionCompactionReportRepair(
+  sessionKeyValue: string,
+  transcriptPathValue: string,
+): void {
+  const sessionKey = requiredText(sessionKeyValue);
+  if (!sessionKey || typeof transcriptPathValue !== "string" || !transcriptPathValue.trim()) return;
+  const transcriptPath = path.resolve(transcriptPathValue);
+  trackSessionCompactionReportTranscript(sessionKey, transcriptPath);
+  PENDING_REPORT_REPAIRS.delete(sessionKey);
+  PENDING_REPORT_REPAIRS.set(sessionKey, { transcriptPath, resetFromZero: false });
+  trimPendingReportRepairs();
   try {
-    getEasyDb().prepare("DELETE FROM compaction_reports WHERE sessionKey = ?").run(sessionKey);
+    getEasyDb()
+      .prepare(
+        `INSERT INTO session_locator_state
+           (sessionKey, reportState, reportCursorBytes, reportSkipLine,
+            reportTranscriptPath, reportUpdatedAt, reportAttempts, reportLastError)
+         VALUES (?, 'unindexed', 0, 0, ?, ?, 0, NULL)
+         ON CONFLICT(sessionKey) DO UPDATE SET
+           reportState = 'unindexed',
+           reportTranscriptPath = excluded.reportTranscriptPath,
+           reportUpdatedAt = excluded.reportUpdatedAt,
+           reportAttempts = 0,
+           reportLastError = NULL`,
+      )
+      .run(sessionKey, transcriptPath, new Date().toISOString());
   } catch {
-    // Invalidation is best effort; a later per-session repair converges from JSONL.
+    // The in-process hint remains useful. The durable fleet cursor is the restart fallback.
+  }
+}
+
+function repairCandidateColumns(prefix: string): string {
+  return `${prefix}.reportState, ${prefix}.reportCursorBytes,
+          ${prefix}.reportFileDev, ${prefix}.reportFileIno,
+          ${prefix}.reportSkipLine, ${prefix}.reportTranscriptPath`;
+}
+
+function candidateForReportSessionKey(
+  sessionKey: string,
+  transcriptPath?: string,
+  resetFromZero = false,
+): CompactionReportRepairCandidate {
+  try {
+    const row = getEasyDb()
+      .prepare(
+        `SELECT si.sessionKey, si.sessionId, si.agentId, ${repairCandidateColumns("sl")}
+           FROM session_index si
+           LEFT JOIN session_locator_state sl ON sl.sessionKey = si.sessionKey
+          WHERE si.sessionKey = ? AND si.deletedAt IS NULL
+          LIMIT 1`,
+      )
+      .get(sessionKey) as CompactionReportRepairCandidate | undefined;
+    if (row) {
+      const candidate = transcriptPath ? { ...row, reportTranscriptPath: transcriptPath } : row;
+      return resetFromZero
+        ? {
+            ...candidate,
+            reportCursorBytes: 0,
+            reportFileDev: null,
+            reportFileIno: null,
+            reportSkipLine: 0,
+          }
+        : candidate;
+    }
+  } catch {
+    // A path-bearing hint can still be processed without catalogue enrichment.
+  }
+  return { sessionKey, ...(transcriptPath ? { reportTranscriptPath: transcriptPath } : {}) };
+}
+
+function takeHintedReportRepairCandidate(): CompactionReportRepairCandidateSelection | null {
+  for (const [sessionKey, hint] of PENDING_REPORT_REPAIRS) {
+    PENDING_REPORT_REPAIRS.delete(sessionKey);
+    return {
+      candidate: candidateForReportSessionKey(sessionKey, hint.transcriptPath, hint.resetFromZero),
+      source: "hint",
+    };
+  }
+  return null;
+}
+
+function selectPersistedReportRepairCandidate(): CompactionReportRepairCandidateSelection | null {
+  try {
+    const retryBefore = new Date(Date.now() - REPORT_REPAIR_FAILED_RETRY_MS).toISOString();
+    const candidate = getEasyDb()
+      .prepare(
+        `SELECT si.sessionKey, si.sessionId, si.agentId, ${repairCandidateColumns("sl")}
+           FROM session_locator_state sl
+           JOIN session_index si ON si.sessionKey = sl.sessionKey
+          WHERE si.deletedAt IS NULL
+            AND (
+              sl.reportState IN ('unindexed', 'indexing') OR
+              (sl.reportState = 'failed' AND sl.reportUpdatedAt <= ?)
+            )
+          ORDER BY CASE sl.reportState
+                     WHEN 'indexing' THEN 0
+                     WHEN 'unindexed' THEN 1
+                     ELSE 2
+                   END,
+                   sl.reportUpdatedAt ASC,
+                   sl.sessionKey ASC
+          LIMIT 1`,
+      )
+      .get(retryBefore) as CompactionReportRepairCandidate | undefined;
+    return candidate ? { candidate, source: "persisted" } : null;
+  } catch {
+    return null;
+  }
+}
+
+function readReportRepairSweepCursor(): string {
+  try {
+    const row = getEasyDb()
+      .prepare("SELECT value FROM easy_meta WHERE key = ?")
+      .get(REPORT_REPAIR_SWEEP_CURSOR_META_KEY) as { value?: unknown } | undefined;
+    return typeof row?.value === "string" ? row.value : "";
+  } catch {
+    return "";
+  }
+}
+
+function writeReportRepairSweepCursor(cursor: string): void {
+  getEasyDb()
+    .prepare(
+      `INSERT INTO easy_meta (key, value) VALUES (?, ?)
+       ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+    )
+    .run(REPORT_REPAIR_SWEEP_CURSOR_META_KEY, cursor);
+}
+
+function nextSweepReportRepairCandidate(
+  afterSessionKey: string,
+): CompactionReportRepairCandidate | null {
+  return (
+    (getEasyDb()
+      .prepare(
+        `SELECT si.sessionKey, si.sessionId, si.agentId, ${repairCandidateColumns("sl")}
+           FROM session_index si
+           LEFT JOIN session_locator_state sl ON sl.sessionKey = si.sessionKey
+          WHERE si.deletedAt IS NULL AND si.sessionKey > ?
+          ORDER BY si.sessionKey ASC
+          LIMIT 1`,
+      )
+      .get(afterSessionKey) as CompactionReportRepairCandidate | undefined) ?? null
+  );
+}
+
+function selectSweepReportRepairCandidate(): CompactionReportRepairCandidateSelection | null {
+  try {
+    const cursor = readReportRepairSweepCursor();
+    const candidate = nextSweepReportRepairCandidate(cursor);
+    if (candidate) return { candidate, source: "sweep" };
+    if (cursor) writeReportRepairSweepCursor("");
+  } catch {
+    // A later low-priority slice retries after the state store recovers.
+  }
+  return null;
+}
+
+function selectReportRepairCandidate(): CompactionReportRepairCandidateSelection | null {
+  return (
+    takeHintedReportRepairCandidate() ??
+    selectPersistedReportRepairCandidate() ??
+    selectSweepReportRepairCandidate()
+  );
+}
+
+function resolveReportRepairTranscriptPath(
+  candidate: CompactionReportRepairCandidate,
+): string | null {
+  const storedPath = requiredText(candidate.reportTranscriptPath);
+  if (storedPath) {
+    const resolved = path.resolve(storedPath);
+    if (existsSync(resolved)) return resolved;
+  }
+
+  const agentId = requiredText(candidate.agentId) ?? "main";
+  const storePath = resolveDefaultSessionStorePath(agentId);
+  try {
+    const entry = SessionStore.get(storePath, candidate.sessionKey);
+    const sessionId = requiredText(entry?.sessionId) ?? requiredText(candidate.sessionId);
+    if (sessionId) {
+      const resolved = resolveSessionFilePath(sessionId, entry, {
+        agentId,
+        sessionsDir: path.dirname(storePath),
+      });
+      if (existsSync(resolved)) return path.resolve(resolved);
+    }
+  } catch {
+    // Fall through to the standard path derived from the catalogue session id.
+  }
+
+  const sessionId = requiredText(candidate.sessionId);
+  if (!sessionId) return null;
+  try {
+    const resolved = resolveSessionFilePath(sessionId, undefined, { agentId });
+    return existsSync(resolved) ? path.resolve(resolved) : null;
+  } catch {
+    return null;
+  }
+}
+
+function normalizeReportRepairFailure(error: unknown): string {
+  return error instanceof Error && error.message
+    ? error.message.slice(0, 240)
+    : "compaction_report_repair_failed";
+}
+
+function markReportRepairFailed(
+  candidate: CompactionReportRepairCandidate,
+  transcriptPath: string | null,
+  error: unknown,
+): string {
+  const reason = normalizeReportRepairFailure(error);
+  try {
+    getEasyDb()
+      .prepare(
+        `INSERT INTO session_locator_state
+           (sessionKey, reportState, reportCursorBytes, reportSkipLine,
+            reportTranscriptPath, reportUpdatedAt, reportAttempts, reportLastError)
+         VALUES (?, 'failed', ?, ?, ?, ?, 1, ?)
+         ON CONFLICT(sessionKey) DO UPDATE SET
+           reportState = 'failed',
+           reportTranscriptPath = COALESCE(excluded.reportTranscriptPath,
+                                           session_locator_state.reportTranscriptPath),
+           reportUpdatedAt = excluded.reportUpdatedAt,
+           reportAttempts = COALESCE(session_locator_state.reportAttempts, 0) + 1,
+           reportLastError = excluded.reportLastError`,
+      )
+      .run(
+        candidate.sessionKey,
+        Math.max(0, Math.floor(candidate.reportCursorBytes ?? 0)),
+        candidate.reportSkipLine === 1 ? 1 : 0,
+        transcriptPath,
+        new Date().toISOString(),
+        reason,
+      );
+  } catch {
+    // JSONL remains authoritative and the fleet cursor will retry later.
+  }
+  return reason;
+}
+
+function writeReportRepairProgress(params: {
+  candidate: CompactionReportRepairCandidate;
+  transcriptPath: string;
+  snapshot: StableFileSnapshot;
+  state: "indexing" | "ready";
+  cursorBytes: number;
+  skipLine: boolean;
+}): void {
+  getEasyDb()
+    .prepare(
+      `INSERT INTO session_locator_state
+         (sessionKey, reportState, reportCursorBytes, reportFileDev, reportFileIno,
+          reportSkipLine, reportTranscriptPath, reportUpdatedAt, reportAttempts, reportLastError)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, NULL)
+       ON CONFLICT(sessionKey) DO UPDATE SET
+         reportState = excluded.reportState,
+         reportCursorBytes = excluded.reportCursorBytes,
+         reportFileDev = excluded.reportFileDev,
+         reportFileIno = excluded.reportFileIno,
+         reportSkipLine = excluded.reportSkipLine,
+         reportTranscriptPath = excluded.reportTranscriptPath,
+         reportUpdatedAt = excluded.reportUpdatedAt,
+         reportAttempts = 0,
+         reportLastError = NULL`,
+    )
+    .run(
+      params.candidate.sessionKey,
+      params.state,
+      params.cursorBytes,
+      params.snapshot.dev,
+      params.snapshot.ino,
+      params.skipLine ? 1 : 0,
+      params.transcriptPath,
+      new Date().toISOString(),
+    );
+}
+
+function readExactChunk(fd: number, buffer: Buffer, position: number): void {
+  let consumed = 0;
+  while (consumed < buffer.length) {
+    const bytesRead = readSync(fd, buffer, consumed, buffer.length - consumed, position + consumed);
+    if (bytesRead <= 0) throw new Error("transcript_ended_during_bounded_report_scan");
+    consumed += bytesRead;
+  }
+}
+
+function indexReportLines(sessionKey: string, buffer: Buffer, start: number, end: number): number {
+  let reports = 0;
+  let lineStart = start;
+  for (let index = start; index < end; index += 1) {
+    if (buffer[index] !== LF) continue;
+    emitBufferLine(buffer.subarray(lineStart, index), (entry) => {
+      const report = parseReportEntry(sessionKey, entry);
+      if (!report) return;
+      upsertCompactionReport(report);
+      reports += 1;
+    });
+    lineStart = index + 1;
+  }
+  if (lineStart < end) {
+    emitBufferLine(buffer.subarray(lineStart, end), (entry) => {
+      const report = parseReportEntry(sessionKey, entry);
+      if (!report) return;
+      upsertCompactionReport(report);
+      reports += 1;
+    });
+  }
+  return reports;
+}
+
+function scanBoundedReportChunk(params: {
+  sessionKey: string;
+  buffer: Buffer;
+  cursorBytes: number;
+  skipLine: boolean;
+  atEnd: boolean;
+}): { cursorBytes: number; skipLine: boolean; reports: number } {
+  let parseStart = 0;
+  if (params.skipLine) {
+    const boundary = params.buffer.indexOf(LF);
+    if (boundary < 0) {
+      return {
+        cursorBytes: params.cursorBytes + params.buffer.length,
+        skipLine: !params.atEnd,
+        reports: 0,
+      };
+    }
+    parseStart = boundary + 1;
+  }
+
+  if (params.atEnd) {
+    return {
+      cursorBytes: params.cursorBytes + params.buffer.length,
+      skipLine: false,
+      reports: indexReportLines(params.sessionKey, params.buffer, parseStart, params.buffer.length),
+    };
+  }
+
+  const lastBoundary = params.buffer.lastIndexOf(LF);
+  if (lastBoundary >= parseStart) {
+    return {
+      cursorBytes: params.cursorBytes + lastBoundary + 1,
+      skipLine: false,
+      reports: indexReportLines(params.sessionKey, params.buffer, parseStart, lastBoundary + 1),
+    };
+  }
+  if (parseStart > 0) {
+    return {
+      cursorBytes: params.cursorBytes + parseStart,
+      skipLine: false,
+      reports: 0,
+    };
+  }
+  return {
+    cursorBytes: params.cursorBytes + params.buffer.length,
+    skipLine: true,
+    reports: 0,
+  };
+}
+
+function repairReportCandidateSlice(
+  candidate: CompactionReportRepairCandidate,
+  transcriptPath: string,
+): CompactionReportRepairSliceResult {
+  const fd = openSync(transcriptPath, "r");
+  try {
+    const snapshot = fileSnapshot(fstatSync(fd, { bigint: true }));
+    const savedCursor = Math.max(0, Math.floor(candidate.reportCursorBytes ?? 0));
+    const savedPath = requiredText(candidate.reportTranscriptPath);
+    const identityMatches =
+      savedPath !== null &&
+      path.resolve(savedPath) === transcriptPath &&
+      requiredText(candidate.reportFileDev) === snapshot.dev &&
+      requiredText(candidate.reportFileIno) === snapshot.ino &&
+      savedCursor <= snapshot.size;
+    const cursorBytes = identityMatches ? savedCursor : 0;
+    const skipLine = identityMatches && candidate.reportSkipLine === 1;
+    const bytesRead = Math.min(
+      COMPACTION_REPORT_REPAIR_CHUNK_BYTES,
+      Math.max(0, snapshot.size - cursorBytes),
+    );
+    const buffer = Buffer.allocUnsafe(bytesRead);
+    if (bytesRead > 0) readExactChunk(fd, buffer, cursorBytes);
+    assertStableFile(fd, transcriptPath, snapshot);
+
+    const outcome = scanBoundedReportChunk({
+      sessionKey: candidate.sessionKey,
+      buffer,
+      cursorBytes,
+      skipLine,
+      atEnd: cursorBytes + bytesRead >= snapshot.size,
+    });
+    const state = outcome.cursorBytes >= snapshot.size ? "ready" : "indexing";
+    writeReportRepairProgress({
+      candidate,
+      transcriptPath,
+      snapshot,
+      state,
+      cursorBytes: outcome.cursorBytes,
+      skipLine: outcome.skipLine,
+    });
+    return {
+      status: state,
+      sessionKey: candidate.sessionKey,
+      cursorBytes: outcome.cursorBytes,
+      bytesRead,
+      reports: outcome.reports,
+    };
+  } finally {
+    closeSync(fd);
+  }
+}
+
+function advanceReportRepairSweepCursorIfNext(sessionKey: string): void {
+  try {
+    const cursor = readReportRepairSweepCursor();
+    if (nextSweepReportRepairCandidate(cursor)?.sessionKey === sessionKey) {
+      writeReportRepairSweepCursor(sessionKey);
+    }
+  } catch {
+    // A later slice repeats this cheap point in the sweep.
+  }
+}
+
+/** Process one bounded report-index repair slice for the shared slow worker. */
+export function runSessionCompactionReportRepairSlice(): CompactionReportRepairSliceResult {
+  const selection = selectReportRepairCandidate();
+  if (!selection) return { status: "idle" };
+  const { candidate } = selection;
+  const transcriptPath = resolveReportRepairTranscriptPath(candidate);
+  if (!transcriptPath) {
+    const reason = markReportRepairFailed(candidate, null, new Error("report_transcript_missing"));
+    if (selection.source === "sweep") advanceReportRepairSweepCursorIfNext(candidate.sessionKey);
+    return { status: "failed", sessionKey: candidate.sessionKey, reason };
+  }
+
+  try {
+    const result = repairReportCandidateSlice(candidate, transcriptPath);
+    if (result.status === "ready") advanceReportRepairSweepCursorIfNext(candidate.sessionKey);
+    return result;
+  } catch (error) {
+    const reason = markReportRepairFailed(candidate, transcriptPath, error);
+    if (selection.source === "sweep") advanceReportRepairSweepCursorIfNext(candidate.sessionKey);
+    return { status: "failed", sessionKey: candidate.sessionKey, reason };
+  }
+}
+
+export const runSessionCompactionReportRepairSliceForTests = runSessionCompactionReportRepairSlice;
+
+function invalidateTrackedSessionReportsBestEffort(transcriptPathValue: string): void {
+  const transcriptPath = path.resolve(transcriptPathValue);
+  const sessionKey = SESSION_KEYS_BY_TRANSCRIPT.get(transcriptPath);
+  if (!sessionKey) return;
+  PENDING_REPORT_REPAIRS.delete(sessionKey);
+  PENDING_REPORT_REPAIRS.set(sessionKey, { transcriptPath, resetFromZero: true });
+  trimPendingReportRepairs();
+  let db: DatabaseSync | null = null;
+  try {
+    db = getEasyDb();
+    db.exec("SAVEPOINT invalidate_tracked_compaction_reports");
+    db.prepare("DELETE FROM compaction_reports WHERE sessionKey = ?").run(sessionKey);
+    db.prepare(
+      `INSERT INTO session_locator_state
+         (sessionKey, reportState, reportCursorBytes, reportFileDev, reportFileIno,
+          reportSkipLine, reportTranscriptPath, reportUpdatedAt, reportAttempts, reportLastError)
+       VALUES (?, 'unindexed', 0, NULL, NULL, 0, ?, ?, 0, NULL)
+       ON CONFLICT(sessionKey) DO UPDATE SET
+         reportState = 'unindexed',
+         reportCursorBytes = 0,
+         reportFileDev = NULL,
+         reportFileIno = NULL,
+         reportSkipLine = 0,
+         reportTranscriptPath = excluded.reportTranscriptPath,
+         reportUpdatedAt = excluded.reportUpdatedAt,
+         reportAttempts = 0,
+         reportLastError = NULL`,
+    ).run(sessionKey, transcriptPath, new Date().toISOString());
+    db.exec("RELEASE SAVEPOINT invalidate_tracked_compaction_reports");
+  } catch {
+    try {
+      db?.exec("ROLLBACK TO SAVEPOINT invalidate_tracked_compaction_reports");
+      db?.exec("RELEASE SAVEPOINT invalidate_tracked_compaction_reports");
+    } catch {
+      // The database may be unavailable. The in-process zero-cursor hint remains queued.
+    }
   }
 }
 
 onSessionTranscriptMutation((mutation) => {
-  if (mutation.kind !== "append") deleteTrackedSessionReportsBestEffort(mutation.path);
+  if (mutation.kind !== "append") invalidateTrackedSessionReportsBestEffort(mutation.path);
 });
 
 export function resetCompactionReportsStoreForTest(): void {
   SESSION_KEYS_BY_TRANSCRIPT.clear();
+  PENDING_REPORT_REPAIRS.clear();
 }

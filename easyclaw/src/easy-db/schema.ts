@@ -24,7 +24,8 @@ const SESSION_EXTERNAL_USER_AT_SCHEMA_VERSION = EASY_BROWSER_PROFILE_RENAME_SCHE
 const SESSION_ARCHIVED_SCHEMA_VERSION = SESSION_EXTERNAL_USER_AT_SCHEMA_VERSION + 1;
 const UI_PREFERENCES_SCHEMA_VERSION = SESSION_ARCHIVED_SCHEMA_VERSION + 1;
 const SESSION_LOCATOR_SCHEMA_VERSION = UI_PREFERENCES_SCHEMA_VERSION + 1;
-const EASY_DB_SCHEMA_VERSION = SESSION_LOCATOR_SCHEMA_VERSION;
+const SESSION_REPORT_REPAIR_SCHEMA_VERSION = SESSION_LOCATOR_SCHEMA_VERSION + 1;
+const EASY_DB_SCHEMA_VERSION = SESSION_REPORT_REPAIR_SCHEMA_VERSION;
 
 function normalizeFoldEndpointUrl(value: unknown): string | null {
   if (typeof value !== "string" || !value.trim()) return null;
@@ -306,6 +307,27 @@ function ensureChatHistoryColumns(db: DatabaseSync): void {
     CREATE INDEX IF NOT EXISTS idx_chat_history_offsets_entry_id
       ON chat_history_offsets(sessionId, entryId)
   `);
+}
+
+function ensureSessionReportRepairColumns(db: DatabaseSync): void {
+  const columns = db.prepare("PRAGMA table_info(session_locator_state)").all() as Array<{
+    name: string;
+  }>;
+  const ensureColumn = (name: string, definition: string) => {
+    if (!columns.some((column) => column.name === name)) {
+      db.exec(`ALTER TABLE session_locator_state ADD COLUMN ${name} ${definition}`);
+    }
+  };
+
+  ensureColumn("reportState", "TEXT");
+  ensureColumn("reportCursorBytes", "INTEGER");
+  ensureColumn("reportFileDev", "TEXT");
+  ensureColumn("reportFileIno", "TEXT");
+  ensureColumn("reportSkipLine", "INTEGER NOT NULL DEFAULT 0");
+  ensureColumn("reportTranscriptPath", "TEXT");
+  ensureColumn("reportUpdatedAt", "TEXT");
+  ensureColumn("reportAttempts", "INTEGER NOT NULL DEFAULT 0");
+  ensureColumn("reportLastError", "TEXT");
 }
 
 function ensureEngramTargetBindingColumns(db: DatabaseSync): void {
@@ -1101,12 +1123,21 @@ export function migrateEasyDb(db: DatabaseSync): void {
     );
 
     CREATE TABLE IF NOT EXISTS session_locator_state (
-      sessionKey TEXT PRIMARY KEY,
-      state      TEXT,
-      cursorSeq  INTEGER,
-      updatedAt  TEXT,
-      attempts   INTEGER,
-      lastError  TEXT
+      sessionKey           TEXT PRIMARY KEY,
+      state                TEXT,
+      cursorSeq            INTEGER,
+      updatedAt            TEXT,
+      attempts             INTEGER,
+      lastError            TEXT,
+      reportState          TEXT,
+      reportCursorBytes    INTEGER,
+      reportFileDev        TEXT,
+      reportFileIno        TEXT,
+      reportSkipLine       INTEGER NOT NULL DEFAULT 0,
+      reportTranscriptPath TEXT,
+      reportUpdatedAt      TEXT,
+      reportAttempts       INTEGER NOT NULL DEFAULT 0,
+      reportLastError      TEXT
     );
 
     CREATE TABLE IF NOT EXISTS compaction_reports (
@@ -1216,6 +1247,7 @@ export function migrateEasyDb(db: DatabaseSync): void {
   ensureProjectDefaultWorkspaceColumn(db);
   ensureProjectLinkAccessColumn(db);
   ensureChatHistoryColumns(db);
+  ensureSessionReportRepairColumns(db);
   ensureSessionIndexMetadataColumns(db);
   ensureFoldSourceIdentityColumns(db);
   ensureEngramTargetBindingColumns(db);

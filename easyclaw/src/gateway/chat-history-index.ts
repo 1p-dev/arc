@@ -61,7 +61,11 @@ import {
   getMaxChatHistoryMessagesBytes,
   sanitizeChatHistoryMessages,
 } from "./chat-history-policy.js";
-import { getCoveredRangeForEntry, repairSessionReports } from "./compaction-reports-store.js";
+import {
+  getCoveredRangeForEntry,
+  repairSessionReports,
+  runSessionCompactionReportRepairSlice,
+} from "./compaction-reports-store.js";
 
 function sqlParams(...values: unknown[]): SQLInputValue[] {
   return values.map((value) => (value === undefined ? null : value)) as SQLInputValue[];
@@ -192,12 +196,17 @@ export type SessionLocatorCatchupStats = {
   stale: number;
   failed: number;
   skippedForeground: number;
+  reportSlices: number;
+  reportBytes: number;
+  reportsRepaired: number;
+  reportFailed: number;
 };
 
 interface SessionLocatorCatchupRuntime {
-  version: 1;
+  version: 2;
   started: boolean;
   timer?: ReturnType<typeof setTimeout>;
+  nextLane: "locator" | "report";
   watchedHints: Map<string, true>;
   resolverHints: Map<string, true>;
   foregroundReads: Map<string, number>;
@@ -227,10 +236,11 @@ function runtimeCache(): MessageOffsetRuntimeCache {
 
 function locatorCatchupRuntime(): SessionLocatorCatchupRuntime {
   const existing = runtimeCacheGlobal.__easyGatewaySessionLocatorCatchupRuntime;
-  if (existing?.version === 1) return existing;
+  if (existing?.version === 2) return existing;
   const created: SessionLocatorCatchupRuntime = {
-    version: 1,
+    version: 2,
     started: false,
+    nextLane: "locator",
     watchedHints: new Map(),
     resolverHints: new Map(),
     foregroundReads: new Map(),
@@ -241,6 +251,10 @@ function locatorCatchupRuntime(): SessionLocatorCatchupRuntime {
       stale: 0,
       failed: 0,
       skippedForeground: 0,
+      reportSlices: 0,
+      reportBytes: 0,
+      reportsRepaired: 0,
+      reportFailed: 0,
     },
   };
   runtimeCacheGlobal.__easyGatewaySessionLocatorCatchupRuntime = created;
@@ -284,6 +298,8 @@ export interface HistoryPage {
   rev: string;
   /** Typed locator miss. Successful window reads omit this field. */
   resolution?: HistoryResolution;
+  /** Current transcript id for a successful around-entry lookup after alias resolution. */
+  resolvedEntryId?: string;
 }
 
 export type HistoryResolution =
@@ -2975,6 +2991,33 @@ export function runSessionLocatorCatchupSliceForTests(): SessionLocatorCatchupSl
   }
 }
 
+function runReportRepairWorkerSlice(): boolean {
+  const result = runSessionCompactionReportRepairSlice();
+  if (result.status === "idle") return false;
+  const stats = locatorCatchupRuntime().stats;
+  if (result.status === "failed") {
+    stats.reportFailed += 1;
+    return true;
+  }
+  stats.reportSlices += 1;
+  stats.reportBytes += result.bytesRead;
+  stats.reportsRepaired += result.reports;
+  return true;
+}
+
+/** Alternate the two cheap derived-index lanes; fall through when one is idle. */
+export function runSessionLocatorBackgroundSliceForTests(): void {
+  const runtime = locatorCatchupRuntime();
+  const lane = runtime.nextLane;
+  runtime.nextLane = lane === "locator" ? "report" : "locator";
+  if (lane === "report") {
+    if (!runReportRepairWorkerSlice()) runSessionLocatorCatchupSliceForTests();
+    return;
+  }
+  const locator = runSessionLocatorCatchupSliceForTests();
+  if (locator.status === "idle") runReportRepairWorkerSlice();
+}
+
 function scheduleSessionLocatorCatchupSlice(): void {
   const runtime = locatorCatchupRuntime();
   if (!runtime.started || runtime.timer) return;
@@ -2982,7 +3025,7 @@ function scheduleSessionLocatorCatchupSlice(): void {
     runtime.timer = undefined;
     if (!runtime.started) return;
     try {
-      runSessionLocatorCatchupSliceForTests();
+      runSessionLocatorBackgroundSliceForTests();
     } finally {
       scheduleSessionLocatorCatchupSlice();
     }
@@ -3017,6 +3060,7 @@ export function resetSessionLocatorCatchupRuntimeForTests(): void {
   runtime.watchedHints.clear();
   runtime.resolverHints.clear();
   runtime.foregroundReads.clear();
+  runtime.nextLane = "locator";
   runtime.stats = {
     slices: 0,
     rows: 0,
@@ -3024,6 +3068,10 @@ export function resetSessionLocatorCatchupRuntimeForTests(): void {
     stale: 0,
     failed: 0,
     skippedForeground: 0,
+    reportSlices: 0,
+    reportBytes: 0,
+    reportsRepaired: 0,
+    reportFailed: 0,
   };
 }
 
@@ -3238,15 +3286,9 @@ function resolveEntryLocator(
 
   if (opts.entryTs !== undefined && fallback.row.timestampMs !== opts.entryTs) {
     return {
-      resolution: classifyLocatorMiss({
-        sessionKey: opts.sessionKey,
-        transcriptPath: header.transcriptPath,
-        entryId: opts.entryId,
-        entryTs: opts.entryTs,
-        unindexed: false,
-        goneReason: "timestamp_mismatch",
-        cursorSeq: fallback.row.seq,
-      }),
+      // A found id plus a mismatched fingerprint is proven gone. Do not let an
+      // endpoint-id report lookup reclassify the supplied wrong tuple as summarised.
+      resolution: { state: "gone", reason: "timestamp_mismatch" },
     };
   }
   return { row: fallback.row };
@@ -3376,6 +3418,7 @@ function readHistoryPageOnce(
       oldestSeq: result.messages.length > 0 ? result.firstSeq : null,
       ...meta,
       throughSeq: result.lastSeq ?? Math.max(0, window.startSeq - 1),
+      ...(locator.row.entryId ? { resolvedEntryId: locator.row.entryId } : {}),
     };
   }
 

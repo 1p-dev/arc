@@ -19,7 +19,7 @@ describe("easy.db schema", () => {
       .all();
     expect(tables).toEqual([{ name: "chat_history_index" }, { name: "chat_history_offsets" }]);
     expect(db.prepare("SELECT value FROM easy_meta WHERE key = 'schema_version'").get()).toEqual({
-      value: "32",
+      value: "33",
     });
     expect(db.prepare("PRAGMA table_info(chat_history_offsets)").all()).toEqual(
       expect.arrayContaining([
@@ -42,6 +42,19 @@ describe("easy.db schema", () => {
       { name: "session_locator_state" },
       { name: "session_turn_state" },
     ]);
+    expect(db.prepare("PRAGMA table_info(session_locator_state)").all()).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ name: "reportState", type: "TEXT" }),
+        expect.objectContaining({ name: "reportCursorBytes", type: "INTEGER" }),
+        expect.objectContaining({ name: "reportFileDev", type: "TEXT" }),
+        expect.objectContaining({ name: "reportFileIno", type: "TEXT" }),
+        expect.objectContaining({ name: "reportSkipLine", dflt_value: "0" }),
+        expect.objectContaining({ name: "reportTranscriptPath", type: "TEXT" }),
+        expect.objectContaining({ name: "reportUpdatedAt", type: "TEXT" }),
+        expect.objectContaining({ name: "reportAttempts", dflt_value: "0" }),
+        expect.objectContaining({ name: "reportLastError", type: "TEXT" }),
+      ]),
+    );
     expect(
       db
         .prepare(
@@ -64,6 +77,46 @@ describe("easy.db schema", () => {
     db.close();
   });
 
+  it("adds durable report-repair cursors to an existing locator state table", () => {
+    const { DatabaseSync } = requireNodeSqlite();
+    const db = new DatabaseSync(":memory:");
+    migrateEasyDb(db);
+    for (const column of [
+      "reportState",
+      "reportCursorBytes",
+      "reportFileDev",
+      "reportFileIno",
+      "reportSkipLine",
+      "reportTranscriptPath",
+      "reportUpdatedAt",
+      "reportAttempts",
+      "reportLastError",
+    ]) {
+      db.exec(`ALTER TABLE session_locator_state DROP COLUMN ${column}`);
+    }
+    db.prepare("UPDATE easy_meta SET value = '32' WHERE key = 'schema_version'").run();
+
+    migrateEasyDb(db);
+
+    expect(db.prepare("PRAGMA table_info(session_locator_state)").all()).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ name: "reportState" }),
+        expect.objectContaining({ name: "reportCursorBytes" }),
+        expect.objectContaining({ name: "reportFileDev" }),
+        expect.objectContaining({ name: "reportFileIno" }),
+        expect.objectContaining({ name: "reportSkipLine" }),
+        expect.objectContaining({ name: "reportTranscriptPath" }),
+        expect.objectContaining({ name: "reportUpdatedAt" }),
+        expect.objectContaining({ name: "reportAttempts" }),
+        expect.objectContaining({ name: "reportLastError" }),
+      ]),
+    );
+    expect(db.prepare("SELECT value FROM easy_meta WHERE key = 'schema_version'").get()).toEqual({
+      value: "33",
+    });
+    db.close();
+  });
+
   it("adds the external-user activity timestamp to an existing chat catalogue", () => {
     const { DatabaseSync } = requireNodeSqlite();
     const db = new DatabaseSync(":memory:");
@@ -77,7 +130,7 @@ describe("easy.db schema", () => {
       expect.arrayContaining([expect.objectContaining({ name: "lastExternalUserAt" })]),
     );
     expect(db.prepare("SELECT value FROM easy_meta WHERE key = 'schema_version'").get()).toEqual({
-      value: "32",
+      value: "33",
     });
     db.close();
   });
@@ -95,7 +148,7 @@ describe("easy.db schema", () => {
       expect.arrayContaining([expect.objectContaining({ name: "isArchived", dflt_value: "0" })]),
     );
     expect(db.prepare("SELECT value FROM easy_meta WHERE key = 'schema_version'").get()).toEqual({
-      value: "32",
+      value: "33",
     });
     db.close();
   });
@@ -544,7 +597,7 @@ describe("easy.db schema", () => {
       history_aggregated: 1,
     });
     expect(db.prepare("SELECT value FROM easy_meta WHERE key = 'schema_version'").get()).toEqual({
-      value: "32",
+      value: "33",
     });
     db.close();
   });
@@ -1145,7 +1198,7 @@ describe("easy.db schema", () => {
         .run("https://fold.example.test", "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"),
     ).toThrow();
     expect(db.prepare("SELECT value FROM easy_meta WHERE key = 'schema_version'").get()).toEqual({
-      value: "32",
+      value: "33",
     });
     db.close();
   });
