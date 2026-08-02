@@ -2304,6 +2304,7 @@ type LocatorOffsetRow = {
   byteStart: number;
   byteLen: number;
   kind: OffsetItemKind;
+  role: string | null;
   timestampMs: number | null;
   entryId: string | null;
   turnNo: number | null;
@@ -2378,7 +2379,7 @@ function findNewestLocatorRow(sessionId: string, entryId: string): LocatorOffset
     return (
       (getEasyDb()
         .prepare(
-          `SELECT seq, byteStart, byteLen, kind, timestampMs, entryId, turnNo
+          `SELECT seq, byteStart, byteLen, kind, role, timestampMs, entryId, turnNo
              FROM chat_history_offsets
             WHERE sessionId = ? AND entryId = ?
             ORDER BY seq DESC LIMIT 1`,
@@ -2399,7 +2400,7 @@ function scanUnresolvedLocatorRows(
   try {
     candidates = getEasyDb()
       .prepare(
-        `SELECT seq, byteStart, byteLen, kind, timestampMs, entryId, turnNo
+        `SELECT seq, byteStart, byteLen, kind, role, timestampMs, entryId, turnNo
            FROM chat_history_offsets
           WHERE sessionId = ? AND entryId IS NULL
           ORDER BY CASE WHEN ? IS NOT NULL AND timestampMs = ? THEN 0 ELSE 1 END,
