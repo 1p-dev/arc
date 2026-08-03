@@ -3,7 +3,7 @@
 
 import { Children, isValidElement, memo, useContext, useEffect, useMemo, useState, type ComponentPropsWithoutRef, type HTMLAttributes, type ReactNode } from "react";
 import type { Element as HastElement } from "hast";
-import { Check, Copy, FileText, Folder, ImageOff, PanelRightOpen } from "lucide-react";
+import { Check, Copy, FileText, Folder, ImageOff, MapPin, PanelRightOpen } from "lucide-react";
 import { Link } from "react-router-dom";
 import ReactMarkdown from "react-markdown";
 import rehypeRaw from "rehype-raw";
@@ -47,7 +47,12 @@ const mediaSanitizeSchema = {
   protocols: {
     ...defaultSchema.protocols,
     // Allow workspace:// and artifact:// alongside defaults for links and media
-    href: [...(defaultSchema.protocols?.href ?? []), "workspace", "artifact"],
+    href: [
+      ...(defaultSchema.protocols?.href ?? []),
+      "workspace",
+      "artifact",
+      "easy-chat-location",
+    ],
     src: ["http", "https", "workspace"],
   },
 };
@@ -145,7 +150,66 @@ const CodeBlock = ({ children, className, ...rest }: HTMLAttributes<HTMLPreEleme
 const ARTIFACT_LINK_PREFIX = "artifact://";
 const WORKSPACE_LINK_PREFIX = "workspace://";
 const PREVIEW_URL_LINK_PREFIX = "preview-url://";
-const SAFE_URL_PREFIXES = ["http://", "https://", "mailto:", "tel:", ARTIFACT_LINK_PREFIX, WORKSPACE_LINK_PREFIX, PREVIEW_URL_LINK_PREFIX];
+const CHAT_LOCATION_MARKER_URL = "easy-chat-location:";
+const SAFE_URL_PREFIXES = ["http://", "https://", "mailto:", "tel:", ARTIFACT_LINK_PREFIX, WORKSPACE_LINK_PREFIX, PREVIEW_URL_LINK_PREFIX, CHAT_LOCATION_MARKER_URL];
+
+type MarkdownAstNode = {
+  type: string;
+  value?: string;
+  url?: string;
+  children?: MarkdownAstNode[];
+};
+
+const CHAT_LOCATION_PATTERN = String.raw`\{\s*"fromEntryId"\s*:\s*"[^"\r\n]+"\s*,\s*"toEntryId"\s*:\s*"[^"\r\n]+"\s*\}`;
+const CHAT_LOCATION_SKIP_NODES = new Set(["code", "inlineCode", "link", "linkReference"]);
+
+function replaceChatLocationText(value: string): MarkdownAstNode[] | null {
+  const pattern = new RegExp(CHAT_LOCATION_PATTERN, "g");
+  const nodes: MarkdownAstNode[] = [];
+  let cursor = 0;
+  let match = pattern.exec(value);
+  if (!match) return null;
+
+  do {
+    if (match.index > cursor) {
+      nodes.push({ type: "text", value: value.slice(cursor, match.index) });
+    }
+    nodes.push({
+      type: "link",
+      url: CHAT_LOCATION_MARKER_URL,
+      children: [{ type: "text", value: "Location in this chat" }],
+    });
+    cursor = match.index + match[0].length;
+    match = pattern.exec(value);
+  } while (match);
+
+  if (cursor < value.length) {
+    nodes.push({ type: "text", value: value.slice(cursor) });
+  }
+  return nodes;
+}
+
+/** Turns compaction citations into a standard Markdown link node. The custom
+ * link renderer below displays the existing inline widget style without
+ * placing internal transcript IDs in the DOM. */
+function remarkChatLocationMarkers() {
+  return (tree: MarkdownAstNode) => {
+    const visit = (node: MarkdownAstNode) => {
+      if (!node.children || CHAT_LOCATION_SKIP_NODES.has(node.type)) return;
+      const children: MarkdownAstNode[] = [];
+      for (const child of node.children) {
+        if (child.type === "text" && typeof child.value === "string") {
+          children.push(...(replaceChatLocationText(child.value) ?? [child]));
+        } else {
+          visit(child);
+          children.push(child);
+        }
+      }
+      node.children = children;
+    };
+    visit(tree);
+  };
+}
 
 function textFromNode(node: ReactNode): string {
   return Children.toArray(node)
@@ -738,10 +802,16 @@ const MarkdownTextInner = ({
   onPreviewUrlOpen,
 }: MarkdownTextProps) => {
   const cleanText = allowHtml ? hideIncompleteHtml(text) : text;
+  const hasChatLocationMarkers =
+    cleanText.includes('"fromEntryId"') && cleanText.includes('"toEntryId"');
   return (
   <div className="prose prose-base dark:prose-invert max-w-none text-foreground prose-p:my-1 prose-p:leading-relaxed prose-headings:my-2 prose-headings:text-foreground prose-h1:text-xl prose-h2:text-lg prose-h3:text-base prose-ul:my-1 prose-ol:my-1 prose-li:my-0 prose-li:text-foreground prose-strong:text-foreground prose-pre:my-2 prose-pre:bg-muted prose-pre:text-foreground prose-code:text-sm prose-code:bg-muted prose-code:rounded prose-code:px-1.5 prose-code:py-0.5 [&>*:first-child]:mt-0 [&>*:last-child]:mb-0 leading-relaxed">
     <ReactMarkdown
-      remarkPlugins={[remarkGfm, remarkBreaks]}
+      remarkPlugins={[
+        remarkGfm,
+        remarkBreaks,
+        ...(hasChatLocationMarkers ? [remarkChatLocationMarkers] : []),
+      ]}
       rehypePlugins={
         allowHtml ? [rehypeRaw, [rehypeSanitize, mediaSanitizeSchema]] : []
       }
@@ -759,6 +829,19 @@ const MarkdownTextInner = ({
           return <InlineCode>{children}</InlineCode>;
         },
         a: ({ href, children, node: _node, ...props }: ComponentPropsWithoutRef<"a"> & { node?: unknown }) => {
+          if (href === CHAT_LOCATION_MARKER_URL) {
+            return (
+              <span
+                role="img"
+                aria-label="Location in this chat"
+                title="Location in this chat"
+                className="not-prose mx-0.5 inline-flex h-4 w-4 select-none items-center justify-center rounded-full border border-border bg-muted/50 align-middle text-muted-foreground"
+              >
+                <MapPin aria-hidden="true" className="h-2.5 w-2.5" />
+              </span>
+            );
+          }
+
           if (href?.startsWith(ARTIFACT_LINK_PREFIX)) {
             const parsed = parseArtifactHref(href);
             const artifactId = parsed.id;
