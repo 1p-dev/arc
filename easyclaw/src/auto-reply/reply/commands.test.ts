@@ -115,6 +115,8 @@ const internalHooks = await import("../../hooks/internal-hooks.js");
 const { clearPluginCommands, registerPluginCommand } = await import("../../plugins/commands.js");
 const { abortEmbeddedPiRun, compactEmbeddedPiSession } =
   await import("../../agents/pi-embedded.js");
+const { clearRuntimeConfigSnapshot, setRuntimeConfigSnapshot } =
+  await import("../../config/config.js");
 const { resetBashChatCommandForTests } = await import("./bash-command.js");
 const { handleCompactCommand } = await import("./commands-compact.js");
 const { buildCommandsPaginationKeyboard } = await import("./commands-info.js");
@@ -619,6 +621,67 @@ describe("/compact command", () => {
         agentDir,
       }),
     );
+  });
+
+  it("captures the resolved runtime config for an inherited skill snapshot", async () => {
+    const sourceConfig = {
+      commands: { text: true },
+      channels: { whatsapp: { allowFrom: ["*"] } },
+      skills: {
+        entries: {
+          goplaces: {
+            apiKey: {
+              source: "file",
+              provider: "default",
+              id: "/skills/entries/goplaces/apiKey",
+            },
+          },
+        },
+      },
+    } as OpenClawConfig;
+    const runtimeConfig = {
+      ...sourceConfig,
+      skills: {
+        entries: {
+          goplaces: {
+            apiKey: "resolved-goplaces-key", // secret-scan-ok: test fixture
+          },
+        },
+      },
+    } as OpenClawConfig;
+    const skillsSnapshot = {
+      prompt: "Inherited skill snapshot",
+      skills: [{ name: "goplaces", primaryEnv: "GOOGLE_PLACES_API_KEY" }],
+    };
+    const params = buildParams("/compact", sourceConfig);
+    setRuntimeConfigSnapshot(runtimeConfig, sourceConfig);
+    vi.mocked(compactEmbeddedPiSession).mockImplementationOnce(async (compactParams) => {
+      clearRuntimeConfigSnapshot();
+      expect(compactParams.skillsSnapshot).toBe(skillsSnapshot);
+      expect(compactParams.config?.skills?.entries?.goplaces?.apiKey).toBe(
+        "resolved-goplaces-key", // secret-scan-ok: test fixture
+      );
+      return { ok: true, compacted: false };
+    });
+
+    try {
+      const result = await handleCompactCommand(
+        {
+          ...params,
+          sessionEntry: {
+            sessionId: "forked-session-1",
+            updatedAt: Date.now(),
+            skillsSnapshot,
+          },
+        },
+        true,
+      );
+
+      expect(result?.shouldContinue).toBe(false);
+      expect(vi.mocked(compactEmbeddedPiSession)).toHaveBeenCalledOnce();
+    } finally {
+      clearRuntimeConfigSnapshot();
+    }
   });
 });
 
