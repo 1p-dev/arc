@@ -2,12 +2,14 @@ import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import { SessionManager, type AgentSession } from "@earendil-works/pi-coding-agent";
 import { describe, expect, it, vi } from "vitest";
 import type { ModelFallbackTransition } from "../../model-fallback.js";
+import { validateAnthropicTurns, validateGeminiTurns } from "../../pi-embedded-helpers.js";
 import { prepareSystemMessagesForModel } from "../../system-message-context.js";
 import {
   appendFallbackTransitionSystemEntry,
   continueFailedTurn,
   prepareFallbackTransitionContext,
   stageFallbackTransitionSystemEntriesForPrompt,
+  stripTrailingFailedAssistantMessages,
 } from "./fallback-continuation.js";
 
 function createHarness(messages: AgentMessage[]) {
@@ -350,6 +352,43 @@ describe("fallback continuation", () => {
     await continueFailedTurn(harness.session, "run-sanitized:model-fallback");
 
     expect(harness.continueRun).toHaveBeenCalledOnce();
+  });
+
+  it("keeps continuation eligibility when Anthropic merges the current turn", async () => {
+    const compactionCancelled = {
+      role: "user",
+      content: "[system] Compaction cancelled; preserving history.",
+      timestamp: 2,
+      idempotencyKey: "run-merged:compaction-cancelled",
+      provenance: { kind: "internal_system" },
+      openclawSystem: { type: "compaction", severity: "warn", forwardToModel: true },
+    } as unknown as AgentMessage;
+    const harness = createHarness([userMessage, compactionCancelled, failedAssistant]);
+    stripTrailingFailedAssistantMessages(harness.session);
+    const providerMessages = validateAnthropicTurns(
+      validateGeminiTurns(prepareSystemMessagesForModel(harness.getAgentMessages())),
+    );
+    expect(providerMessages).toHaveLength(1);
+    expect(JSON.stringify(providerMessages)).toContain("original task");
+    expect(JSON.stringify(providerMessages)).toContain("Compaction cancelled");
+    harness.session.agent.state.messages = providerMessages;
+    const entry = appendFallbackTransitionSystemEntry({
+      session: harness.session,
+      sessionManager: harness.sessionManager,
+      transition,
+      runId: "run-merged",
+      resumeFailedTurn: true,
+    });
+    expect(harness.getAgentMessages()).toHaveLength(2);
+    expect(JSON.stringify(harness.getAgentMessages())).toContain("original task");
+    expect(JSON.stringify(harness.getAgentMessages())).toContain("Compaction cancelled");
+    expect(JSON.stringify(harness.getAgentMessages())).toContain("Attempting model fallback");
+
+    await continueFailedTurn(harness.session, entry.idempotencyKey);
+
+    expect(harness.continueRun).toHaveBeenCalledOnce();
+    expect(harness.waitForRetry).toHaveBeenCalledOnce();
+    expect(harness.appendToTranscript).toHaveBeenCalledOnce();
   });
 
   it("uses a distinct idempotency key for later fallback candidates", () => {

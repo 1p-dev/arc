@@ -138,6 +138,8 @@ type PrimedCatalog = {
   /** modelKey(provider, model) for every dispatchable model. */
   known: Set<string>;
   capabilities: Map<string, Record<string, ModelCapabilityGrade>>;
+  /** Provider-qualified context windows for synchronous dispatch admission. */
+  contextWindows: Map<string, number>;
   /**
    * Implicit-default flagship per provider: the first NON-SPECIALISED
    * catalogue entry (skipping coding specialists and limited-reasoning
@@ -182,6 +184,7 @@ export async function primeRouterCatalog(cfg?: OpenClawConfig): Promise<void> {
     const catalog = await loadModelCatalog({ config: cfg });
     const known = new Set<string>();
     const capabilities = new Map<string, Record<string, ModelCapabilityGrade>>();
+    const contextWindows = new Map<string, number>();
     const firstModelByProvider = new Map<string, string>();
     // Flagship pick per provider, best tier wins: recommended (0) beats
     // generalist (1) beats specialist (2); ties keep the earlier entry.
@@ -196,6 +199,14 @@ export async function primeRouterCatalog(cfg?: OpenClawConfig): Promise<void> {
       if (entry.capabilities) {
         capabilities.set(key, entry.capabilities);
       }
+      const contextWindow = entry.contextWindow;
+      if (
+        typeof contextWindow === "number" &&
+        Number.isFinite(contextWindow) &&
+        contextWindow > 0
+      ) {
+        contextWindows.set(key, Math.floor(contextWindow));
+      }
       const tier = tierOf(entry);
       if (tier < (pickTier.get(entry.provider) ?? Number.POSITIVE_INFINITY)) {
         firstModelByProvider.set(entry.provider, entry.id);
@@ -204,7 +215,7 @@ export async function primeRouterCatalog(cfg?: OpenClawConfig): Promise<void> {
     }
     const signature = Array.from(known).sort().join(",");
     const changed = primedCatalog?.signature !== signature;
-    primedCatalog = { known, capabilities, firstModelByProvider, signature };
+    primedCatalog = { known, capabilities, contextWindows, firstModelByProvider, signature };
     if (changed) {
       const purged = purgeStaleUnavailable(signature);
       if (purged > 0) {
@@ -236,6 +247,11 @@ export function getPrimedCapabilities(
   model: string,
 ): Record<string, ModelCapabilityGrade> | undefined {
   return primedCatalog?.capabilities.get(modelKey(provider, model));
+}
+
+/** Context window for a model as primed from the catalogue (undefined = unknown). */
+export function getPrimedContextWindow(provider: string, model: string): number | undefined {
+  return primedCatalog?.contextWindows.get(modelKey(provider, model));
 }
 
 /**

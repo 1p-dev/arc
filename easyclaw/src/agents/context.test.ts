@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
+import { MODEL_CONTEXT_TOKEN_CACHE } from "./context-cache.js";
 import {
   ANTHROPIC_CONTEXT_1M_TOKENS,
   applyConfiguredContextWindows,
@@ -6,6 +7,10 @@ import {
   resolveContextTokensForModel,
 } from "./context.js";
 import { createSessionManagerRuntimeRegistry } from "./pi-extensions/session-manager-runtime-registry.js";
+
+afterEach(() => {
+  MODEL_CONTEXT_TOKEN_CACHE.clear();
+});
 
 describe("applyDiscoveredContextWindows", () => {
   it("keeps the smallest context window when the same bare model id appears under multiple providers", () => {
@@ -130,6 +135,51 @@ describe("createSessionManagerRuntimeRegistry", () => {
 });
 
 describe("resolveContextTokensForModel", () => {
+  it("uses provider-qualified catalogue windows without masking config overrides", () => {
+    MODEL_CONTEXT_TOKEN_CACHE.set("shared", 16_000);
+
+    expect(
+      resolveContextTokensForModel({
+        provider: "provider-a",
+        model: "shared",
+        catalogContextTokens: 32_000,
+      }),
+    ).toBe(32_000);
+    expect(
+      resolveContextTokensForModel({
+        provider: "provider-b",
+        model: "shared",
+        catalogContextTokens: 64_000,
+      }),
+    ).toBe(64_000);
+    expect(
+      resolveContextTokensForModel({
+        cfg: {
+          models: {
+            providers: {
+              "provider-a": {
+                models: [{ id: "shared", contextWindow: 48_000 }],
+              },
+            },
+          },
+        } as never,
+        provider: "provider-a",
+        model: "shared",
+        catalogContextTokens: 32_000,
+      }),
+    ).toBe(48_000);
+  });
+
+  it("preserves unknown-window behaviour without a catalogue value", () => {
+    expect(
+      resolveContextTokensForModel({
+        provider: "provider-a",
+        model: "absent",
+        allowAsyncLoad: false,
+      }),
+    ).toBeUndefined();
+  });
+
   it("returns 1M context when anthropic context1m is enabled for opus/sonnet", () => {
     const result = resolveContextTokensForModel({
       cfg: {
@@ -146,6 +196,7 @@ describe("resolveContextTokensForModel", () => {
       provider: "anthropic",
       model: "claude-opus-4-6",
       fallbackContextTokens: 200_000,
+      allowAsyncLoad: false,
     });
 
     expect(result).toBe(ANTHROPIC_CONTEXT_1M_TOKENS);
@@ -167,6 +218,7 @@ describe("resolveContextTokensForModel", () => {
       provider: "anthropic",
       model: "claude-opus-4-6",
       fallbackContextTokens: 200_000,
+      allowAsyncLoad: false,
     });
 
     expect(result).toBe(200_000);
@@ -188,6 +240,7 @@ describe("resolveContextTokensForModel", () => {
       provider: "anthropic",
       model: "claude-haiku-3-5",
       fallbackContextTokens: 200_000,
+      allowAsyncLoad: false,
     });
 
     expect(result).toBe(200_000);

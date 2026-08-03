@@ -11,6 +11,7 @@ import {
   runWithModelFallback,
   type ModelFallbackRunOptions,
 } from "./model-fallback.js";
+import { _routerInternals, getPrimedContextWindow } from "./routing/router.js";
 import { makeModelFallbackCfg } from "./test-helpers/model-fallback-config-fixture.js";
 
 // Fixture chain: primary openai/gpt-4.1-mini -> fallback anthropic/claude-haiku-3-5.
@@ -34,6 +35,7 @@ describe("runWithModelFallback context-window fit gate", () => {
   });
 
   afterEach(() => {
+    _routerInternals.primedCatalogForTests = null;
     MODEL_CONTEXT_TOKEN_CACHE.delete(FALLBACK_MODEL);
     MODEL_CONTEXT_TOKEN_CACHE.delete("openai/gpt-4.1-mini");
     MODEL_CONTEXT_TOKEN_CACHE.delete(`anthropic/${SMALL_MODEL}`);
@@ -309,6 +311,37 @@ describe("runWithModelFallback context-window fit gate", () => {
     expect(run.mock.calls.map((call) => `${call[0]}/${call[1]}`)).toEqual([
       "openai/gpt-4.1-mini",
       `google/${FIT_MODEL}`,
+    ]);
+  });
+
+  it("uses primed catalogue windows for runtime-only fallback candidates", async () => {
+    const cfg = makeModelFallbackCfg();
+    _routerInternals.primedCatalogForTests = {
+      known: new Set(["easy-test-harness/chat-32k", "easy-dev-fake/echo-64k"]),
+      capabilities: new Map(),
+      contextWindows: new Map([
+        ["easy-test-harness/chat-32k", 32_000],
+        ["easy-dev-fake/echo-64k", 64_000],
+      ]),
+      firstModelByProvider: new Map(),
+      signature: "runtime-only-context-windows",
+    };
+    expect(getPrimedContextWindow("easy-test-harness", "chat-32k")).toBe(32_000);
+    const run = vi.fn(async (provider: string, model: string) => `${provider}/${model}`);
+
+    const result = await runWithModelFallback({
+      cfg,
+      provider: "easy-test-harness",
+      model: "chat-32k",
+      fallbacksOverride: ["easy-dev-fake/echo-64k"],
+      sessionInputTokens: 34_000,
+      activeCandidate: { provider: "easy-dev-fake", model: "echo-128k" },
+      run,
+    });
+
+    expect(result.result).toBe("easy-dev-fake/echo-64k");
+    expect(run.mock.calls.map((call) => `${call[0]}/${call[1]}`)).toEqual([
+      "easy-dev-fake/echo-64k",
     ]);
   });
 

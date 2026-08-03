@@ -16,6 +16,7 @@ import {
   _routerInternals,
   collectRoutedModelKeys,
   flushRouterCaches,
+  getPrimedContextWindow,
   resolveRoute,
 } from "./router.js";
 import {
@@ -610,6 +611,7 @@ describe("routing store", () => {
     _routerInternals.primedCatalogForTests = {
       known: new Set(["anthropic/claude-opus-4-8", "openai/gpt-5.5"]),
       capabilities: new Map(),
+      contextWindows: new Map(),
       firstModelByProvider: new Map([
         ["anthropic", "claude-opus-4-8"],
         ["openai", "gpt-5.5"],
@@ -627,6 +629,32 @@ describe("routing store", () => {
     }
   });
 
+  it("replaces provider-qualified catalogue context windows atomically", () => {
+    _routerInternals.primedCatalogForTests = {
+      known: new Set(["provider-a/shared", "provider-b/shared", "provider-a/removed"]),
+      capabilities: new Map(),
+      contextWindows: new Map([
+        ["provider-a/shared", 32_000],
+        ["provider-b/shared", 64_000],
+        ["provider-a/removed", 24_000],
+      ]),
+      firstModelByProvider: new Map(),
+      signature: "context-windows-1",
+    };
+    expect(getPrimedContextWindow("provider-a", "shared")).toBe(32_000);
+    expect(getPrimedContextWindow("provider-b", "shared")).toBe(64_000);
+
+    _routerInternals.primedCatalogForTests = {
+      known: new Set(["provider-a/shared"]),
+      capabilities: new Map(),
+      contextWindows: new Map([["provider-a/shared", 48_000]]),
+      firstModelByProvider: new Map(),
+      signature: "context-windows-2",
+    };
+    expect(getPrimedContextWindow("provider-a", "shared")).toBe(48_000);
+    expect(getPrimedContextWindow("provider-a", "removed")).toBeUndefined();
+  });
+
   it("uses a registered OAuth provider when no connection config row exists", () => {
     freshStore();
     const cfg = {
@@ -639,6 +667,7 @@ describe("routing store", () => {
     _routerInternals.primedCatalogForTests = {
       known: new Set(["anthropic/claude-opus-4-8", "openai-codex/gpt-5.6-luna"]),
       capabilities: new Map(),
+      contextWindows: new Map(),
       firstModelByProvider: new Map([
         ["anthropic", "claude-opus-4-8"],
         ["openai-codex", "gpt-5.6-luna"],
@@ -756,6 +785,7 @@ describe("routing store", () => {
     _routerInternals.primedCatalogForTests = {
       known: new Set([SONNET]),
       capabilities: new Map(),
+      contextWindows: new Map(),
       firstModelByProvider: new Map([["anthropic", "claude-sonnet-4-6"]]),
       signature: "test",
     };

@@ -381,6 +381,7 @@ export function resolveContextTokensForModel(params: {
   provider?: string;
   model?: string;
   contextTokensOverride?: number;
+  catalogContextTokens?: number;
   fallbackContextTokens?: number;
   allowAsyncLoad?: boolean;
 }): number | undefined {
@@ -414,6 +415,13 @@ export function resolveContextTokensForModel(params: {
         return configuredWindow;
       }
     }
+  }
+
+  // Runtime catalogue rows can describe dispatchable models that do not exist
+  // in cfg.models or discovery. Explicit config remains authoritative, while
+  // the provider-qualified catalogue value wins over an ambiguous bare cache.
+  if (typeof params.catalogContextTokens === "number" && params.catalogContextTokens > 0) {
+    return params.catalogContextTokens;
   }
 
   // When provider is explicitly given and the model ID is bare (no slash),

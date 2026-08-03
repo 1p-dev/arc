@@ -52,7 +52,11 @@ import {
 import type { FailoverReason } from "./pi-embedded-helpers.js";
 import { isLikelyContextOverflowError } from "./pi-embedded-helpers.js";
 import { providerDisplayName } from "./providers/provider-issue.js";
-import { markRouteModelUnavailable, resolveRoute } from "./routing/router.js";
+import {
+  getPrimedContextWindow,
+  markRouteModelUnavailable,
+  resolveRoute,
+} from "./routing/router.js";
 
 const log = createSubsystemLogger("model-fallback");
 
@@ -918,6 +922,7 @@ export async function runWithModelFallback<T>(params: {
       cfg: params.cfg,
       provider: candidate.provider,
       model: candidate.model,
+      catalogContextTokens: getPrimedContextWindow(candidate.provider, candidate.model), // secret-scan-ok -- context size, not a credential
       allowAsyncLoad: false,
     });
 

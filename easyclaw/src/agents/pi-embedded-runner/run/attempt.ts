@@ -230,7 +230,11 @@ import {
   selectCompactionTimeoutSnapshot,
   shouldFlagCompactionTimeout,
 } from "./compaction-timeout.js";
-import { continueFailedTurn, prepareFallbackTransitionContext } from "./fallback-continuation.js";
+import {
+  continueFailedTurn,
+  prepareFallbackTransitionContext,
+  stripTrailingFailedAssistantMessages,
+} from "./fallback-continuation.js";
 import { pruneProcessedHistoryImages } from "./history-image-prune.js";
 import { detectAndLoadPromptImages } from "./images.js";
 import { resolveEngramSessionContextCatalogIdentity } from "./input-system-entry-catalog.js";
@@ -2619,15 +2623,23 @@ export async function runEmbeddedAttempt(
       });
       const activeSession = session;
       const activeSessionManager = sessionManager;
-      const fallbackSystemEntry = prepareFallbackTransitionContext({
-        session: activeSession,
-        sessionManager,
-        preDispatchFallbackTransition: params.preDispatchFallbackTransition,
-        fallbackTransition: params.fallbackTransition,
-        runId: params.runId,
-        resumeFailedTurn: params.resumeFailedTurn === true,
-        suppressModelContext: isEngramAgentId(sessionAgentId),
-      });
+      let fallbackSystemEntry = params.resumeFailedTurn
+        ? undefined
+        : prepareFallbackTransitionContext({
+            session: activeSession,
+            sessionManager,
+            preDispatchFallbackTransition: params.preDispatchFallbackTransition,
+            fallbackTransition: params.fallbackTransition,
+            runId: params.runId,
+            resumeFailedTurn: false,
+            suppressModelContext: isEngramAgentId(sessionAgentId),
+          });
+      if (params.resumeFailedTurn) {
+        // Keep the failed provider response out of all sanitisation and context
+        // assembly stages. The fallback entry is appended after those stages so
+        // provider turn merging cannot absorb the actionable current input.
+        stripTrailingFailedAssistantMessages(activeSession);
+      }
       // Drain the ENTIRE steering queue at each tool-call seam instead of one
       // message per seam (pi default "one-at-a-time"). So when several mid-turn
       // messages are queued, they all land at the first seam together rather
@@ -3777,6 +3789,15 @@ export async function runEmbeddedAttempt(
                 activeSession.agent.state.messages = retryMessages;
               }
             }
+            fallbackSystemEntry = prepareFallbackTransitionContext({
+              session: activeSession,
+              sessionManager,
+              preDispatchFallbackTransition: params.preDispatchFallbackTransition,
+              fallbackTransition: params.fallbackTransition,
+              runId: params.runId,
+              resumeFailedTurn: true,
+              suppressModelContext: isEngramAgentId(sessionAgentId),
+            });
             if (params.fallbackTransition && !fallbackSystemEntry?.idempotencyKey) {
               throw new Error("Fallback continuation is missing its typed system entry");
             }
