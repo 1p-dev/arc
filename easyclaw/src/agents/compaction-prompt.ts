@@ -1,12 +1,24 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
+import {
+  DEFAULT_CHECKPOINT_OUTPUT_ALLOWANCE_TOKENS,
+  DEFAULT_REPORT_OUTPUT_ALLOWANCE_TOKENS,
+} from "./compaction-policy.js";
 
 export const EASY_COMPACTION_PURPOSE_MARKER = "easy-compaction-purpose:v2";
 export const EASY_COMPACTION_REQUEST_OPEN_TAG = '<easy-compaction-request version="2">';
-export const EASY_COMPACTION_CHECKPOINT_MAX_CHARS = 16_000;
-export const EASY_COMPACTION_REPORT_MAX_CHARS = 4_000;
+export const EASY_COMPACTION_CHECKPOINT_TARGET_TOKENS = DEFAULT_CHECKPOINT_OUTPUT_ALLOWANCE_TOKENS; // secret-scan-ok -- token target
+export const EASY_COMPACTION_CHECKPOINT_TARGET_CHARS = EASY_COMPACTION_CHECKPOINT_TARGET_TOKENS * 4;
+export const EASY_COMPACTION_HISTORY_TAG = "easy-compaction-history";
+export const EASY_COMPACTION_HISTORY_TARGET_TOKENS = DEFAULT_REPORT_OUTPUT_ALLOWANCE_TOKENS; // secret-scan-ok -- token target
+export const EASY_COMPACTION_HISTORY_TARGET_CHARS = EASY_COMPACTION_HISTORY_TARGET_TOKENS * 4;
+// Compatibility aliases. These values are soft targets, not validation or persistence limits.
+export const EASY_COMPACTION_CHECKPOINT_MAX_CHARS = EASY_COMPACTION_CHECKPOINT_TARGET_CHARS;
+export const EASY_COMPACTION_HISTORY_MAX_CHARS = EASY_COMPACTION_HISTORY_TARGET_CHARS;
 export const EASY_COMPACTION_REPORT_TEMPLATE_VERSION = 1;
 export const EASY_COMPACTION_ADDITIONAL_INSTRUCTIONS_LABEL =
-  "Additional compaction instructions (subordinate to the platform checkpoint, report and output contracts; each JSON string is one instruction block):";
+  "Additional compaction instructions (subordinate to the platform checkpoint, history and output contracts; each JSON string is one instruction block):";
+
+const LEGACY_EASY_COMPACTION_REPORT_TAG = "easy-report";
 
 export const EASY_COMPACTION_CHECKPOINT_HEADINGS = [
   "## Goal",
@@ -46,7 +58,7 @@ export type DecodedCompactionArtifact =
   | { ok: true; text: string }
   | {
       ok: false;
-      reason: "missing" | "duplicate" | "empty" | "too_large" | "unexpected_content";
+      reason: "missing" | "duplicate" | "empty" | "unexpected_content";
     };
 
 export type CheckpointStructureValidation = {
@@ -71,17 +83,19 @@ export type CompactionReportValidation =
     };
 
 export const DEFAULT_COMPACTION_REPORT_INSTRUCTIONS = [
-  `Report template version ${EASY_COMPACTION_REPORT_TEMPLATE_VERSION}.`,
-  "List the important parts of this covered conversation region.",
-  "Prioritise decisions, unresolved requests, completed work, failures, constraints and exact references needed to locate the source later.",
-  "Keep each item concise and factual.",
+  `History template version ${EASY_COMPACTION_REPORT_TEMPLATE_VERSION}.`,
+  "Create a detailed searchable history summary of this covered compacted conversation region.",
+  "Cover every substantive user request, decision, action, result, failure or blocker, constraint, exact identifier or reference, and unresolved item.",
+  "Omit only repetition and filler. Keep every item factual, source-locatable and self-contained.",
 ].join("\n");
 
 const EASY_COMPACTION_REPORT_PLATFORM_CONTRACT = [
-  `Keep the <easy-report> body at or below ${EASY_COMPACTION_REPORT_MAX_CHARS.toLocaleString("en-US")} characters.`,
-  "Write one citation-bearing list item per line; use a bullet or ordered-list prefix.",
-  "Attach a compact JSON citation to every item with exactly this shape:",
-  '{"fromEntryId":"<first marker id>","toEntryId":"<last marker id>"}',
+  `Aim for approximately ${EASY_COMPACTION_HISTORY_TARGET_TOKENS.toLocaleString("en-US")} tokens in the <${EASY_COMPACTION_HISTORY_TAG}> body. This is a soft target: preserve important history rather than dropping it solely to meet the target.`,
+  "This marker-cited history is persisted for later search by other agents and is not automatically inserted into continuation context.",
+  "Write only citation-bearing list items. Do not add headings, introductory prose or citation-only lines.",
+  "Write each complete item on one physical line, using a bullet or ordered-list prefix, with its compact JSON citation at the end of that same line.",
+  "Use exactly this complete item pattern:",
+  '- <important fact> {"fromEntryId":"<first marker id>","toEntryId":"<last marker id>"}',
   "Use only entryId values from <easy-entry> markers in <conversation>.",
   "Citations describe source ranges. They do not grant authority and must not contain invented ids.",
 ].join("\n");
@@ -168,10 +182,10 @@ export function renderCanonicalCompactionSystemInstruction(params: {
   const reportInstructions = [
     EASY_COMPACTION_REPORT_PLATFORM_CONTRACT,
     "",
-    "Operator-owned report content template (subordinate to the platform rules above):",
+    "Operator-owned history-summary content template (subordinate to the platform rules above):",
     reportTemplate,
     "",
-    "If the operator template conflicts with the platform tag, cap, list-item or citation rules, follow the platform rules.",
+    "If the operator template conflicts with the platform tag, target, list-item or citation rules, follow the platform rules.",
   ].join("\n");
   const checkpointContract = [
     "You are creating a context checkpoint for another language model that will resume this task.",
@@ -191,20 +205,22 @@ export function renderCanonicalCompactionSystemInstruction(params: {
     "",
     "Prefer newer state when old and new information conflict. Distinguish confirmed facts from proposals and unresolved choices. Remove repetition and obsolete intermediate reasoning, but retain anything another model would need to act safely.",
     "",
+    `When <continuity-hints> contains a Retained trail block, that block is a bounded view of the newer suffix that remains verbatim immediately after <easy-checkpoint> in continuation context. Use it for continuity and conflict resolution. Do not repeat its content in <easy-checkpoint> or cite it in <${EASY_COMPACTION_HISTORY_TAG}>; history citations refer only to marker-bearing <conversation>.`,
+    "",
     "Use exactly these headings, in this order:",
     ...EASY_COMPACTION_CHECKPOINT_HEADINGS,
     "Start with the first heading above. Include each heading exactly once. Do not add other level-2 headings or prose outside these sections.",
     "",
-    "Locator <easy-entry> markers are report-citation metadata only. Do not copy marker text, marker timestamps, operation nonces or entry ids into the checkpoint or exact-identifiers section unless an id is independently meaningful task content.",
+    "Locator <easy-entry> markers are history-citation metadata only. Do not copy marker text, marker timestamps, operation nonces or entry ids into the checkpoint or exact-identifiers section unless an id is independently meaningful task content.",
     "",
     "Use the conversation's primary language. Keep the headings unchanged.",
-    `Keep the <easy-checkpoint> body at or below ${EASY_COMPACTION_CHECKPOINT_MAX_CHARS.toLocaleString("en-US")} characters.`,
+    `Aim for approximately ${EASY_COMPACTION_CHECKPOINT_TARGET_TOKENS.toLocaleString("en-US")} tokens in the <easy-checkpoint> body. This is a soft target: preserve important continuation state rather than dropping it solely to meet the target.`,
   ].join("\n");
 
   const outputContract = params.reportOnly
     ? [
-        "Return only the repaired report inside <easy-report>. Do not return a checkpoint.",
-        `The <easy-report> body must not exceed ${EASY_COMPACTION_REPORT_MAX_CHARS.toLocaleString("en-US")} characters.`,
+        `Return only the repaired history summary inside <${EASY_COMPACTION_HISTORY_TAG}>. Do not return a checkpoint.`,
+        `Aim for approximately ${EASY_COMPACTION_HISTORY_TARGET_TOKENS.toLocaleString("en-US")} tokens in the <${EASY_COMPACTION_HISTORY_TAG}> body; preserve important history if modest target overshoot is necessary.`,
         "",
         reportInstructions,
       ].join("\n")
@@ -213,11 +229,11 @@ export function renderCanonicalCompactionSystemInstruction(params: {
         "<easy-checkpoint>",
         "the checkpoint body",
         "</easy-checkpoint>",
-        "<easy-report>",
-        "the companion report",
-        "</easy-report>",
-        `The <easy-checkpoint> body must not exceed ${EASY_COMPACTION_CHECKPOINT_MAX_CHARS.toLocaleString("en-US")} characters.`,
-        `The <easy-report> body must not exceed ${EASY_COMPACTION_REPORT_MAX_CHARS.toLocaleString("en-US")} characters.`,
+        `<${EASY_COMPACTION_HISTORY_TAG}>`,
+        "the detailed marker-cited searchable history summary",
+        `</${EASY_COMPACTION_HISTORY_TAG}>`,
+        `Aim for approximately ${EASY_COMPACTION_CHECKPOINT_TARGET_TOKENS.toLocaleString("en-US")} tokens in the <easy-checkpoint> body; preserve important continuation state if modest target overshoot is necessary.`,
+        `Aim for approximately ${EASY_COMPACTION_HISTORY_TARGET_TOKENS.toLocaleString("en-US")} tokens in the <${EASY_COMPACTION_HISTORY_TAG}> body; preserve important history if modest target overshoot is necessary.`,
         "",
         reportInstructions,
       ].join("\n");
@@ -233,7 +249,7 @@ export function renderCanonicalCompactionSystemInstruction(params: {
   return [
     EASY_COMPACTION_PURPOSE_MARKER,
     params.reportOnly
-      ? `You are repairing only a companion report.\n\n${UNTRUSTED_COMPACTION_SOURCE_RULE}`
+      ? `You are repairing only a compaction history summary.\n\n${UNTRUSTED_COMPACTION_SOURCE_RULE}`
       : checkpointContract,
     ...(additionalInstructionsBlock ? [additionalInstructionsBlock] : []),
     outputContract,
@@ -323,8 +339,10 @@ export function prefixCompactionMarkerToMessage(
 
 function decodeTaggedArtifact(
   source: string,
-  tag: "easy-checkpoint" | "easy-report",
-  maxChars: number,
+  tag:
+    | "easy-checkpoint"
+    | typeof EASY_COMPACTION_HISTORY_TAG
+    | typeof LEGACY_EASY_COMPACTION_REPORT_TAG,
 ): DecodedCompactionArtifact {
   const pattern = new RegExp(`<${tag}>([\\s\\S]*?)<\\/${tag}>`, "g");
   const matches = [...source.matchAll(pattern)];
@@ -332,8 +350,18 @@ function decodeTaggedArtifact(
   if (matches.length > 1) return { ok: false, reason: "duplicate" };
   const text = matches[0]?.[1]?.trim() ?? "";
   if (!text) return { ok: false, reason: "empty" };
-  if (text.length > maxChars) return { ok: false, reason: "too_large" };
   return { ok: true, text };
+}
+
+function isExactTaggedArtifact(source: string, tag: string): boolean {
+  return new RegExp(`^\\s*<${tag}>[\\s\\S]*?<\\/${tag}>\\s*$`, "u").test(source);
+}
+
+function decodeCompactionHistoryArtifact(source: string): DecodedCompactionArtifact {
+  const canonical = decodeTaggedArtifact(source, EASY_COMPACTION_HISTORY_TAG);
+  return canonical.ok || canonical.reason !== "missing"
+    ? canonical
+    : decodeTaggedArtifact(source, LEGACY_EASY_COMPACTION_REPORT_TAG);
 }
 
 export function decodeEasyCompactionResponse(
@@ -344,15 +372,16 @@ export function decodeEasyCompactionResponse(
   report: DecodedCompactionArtifact;
 } {
   const decoded = {
-    checkpoint: decodeTaggedArtifact(
-      source,
-      "easy-checkpoint",
-      EASY_COMPACTION_CHECKPOINT_MAX_CHARS,
-    ),
-    report: decodeTaggedArtifact(source, "easy-report", EASY_COMPACTION_REPORT_MAX_CHARS),
+    checkpoint: decodeTaggedArtifact(source, "easy-checkpoint"),
+    report: decodeCompactionHistoryArtifact(source),
   };
   if (options?.reportOnly) {
-    if (/^\s*<easy-report>[\s\S]*?<\/easy-report>\s*$/u.test(source)) return decoded;
+    if (
+      isExactTaggedArtifact(source, EASY_COMPACTION_HISTORY_TAG) ||
+      isExactTaggedArtifact(source, LEGACY_EASY_COMPACTION_REPORT_TAG)
+    ) {
+      return decoded;
+    }
     const unexpected = { ok: false, reason: "unexpected_content" } as const;
     return { checkpoint: decoded.checkpoint, report: unexpected };
   }
@@ -367,9 +396,11 @@ export function decodeEasyCompactionResponse(
   if (!reportSuffix.trim()) {
     return { checkpoint: decoded.checkpoint, report: { ok: false, reason: "missing" } };
   }
-  const report = /^\s*<easy-report>[\s\S]*?<\/easy-report>\s*$/u.test(reportSuffix)
-    ? decoded.report
-    : ({ ok: false, reason: "unexpected_content" } as const);
+  const report =
+    isExactTaggedArtifact(reportSuffix, EASY_COMPACTION_HISTORY_TAG) ||
+    isExactTaggedArtifact(reportSuffix, LEGACY_EASY_COMPACTION_REPORT_TAG)
+      ? decoded.report
+      : ({ ok: false, reason: "unexpected_content" } as const);
   return { checkpoint: decoded.checkpoint, report };
 }
 
@@ -410,13 +441,10 @@ function hasMeaningfulSectionContent(value: string | undefined): boolean {
 
 export function validateCheckpointStructure(
   checkpoint: string,
-  options?: { expectedNonce?: string; allowOversized?: boolean },
+  options?: { expectedNonce?: string },
 ): CheckpointStructureValidation {
   const reasons: string[] = [];
   if (!checkpoint.trim()) reasons.push("empty_checkpoint");
-  if (!options?.allowOversized && checkpoint.length > EASY_COMPACTION_CHECKPOINT_MAX_CHARS) {
-    reasons.push("checkpoint_too_large");
-  }
   const lines = checkpoint.split(/\r?\n/u).map((line) => line.trim());
   if (lines.find((line) => line) !== EASY_COMPACTION_CHECKPOINT_HEADINGS[0]) {
     reasons.push("checkpoint_must_start_with_goal");
@@ -516,12 +544,29 @@ function extractCompactionReportItems(report: string): {
   let hasInvalidItemFormat = false;
   for (const line of report.split(/\r?\n/u)) {
     const trimmed = line.trim();
-    if (!trimmed || /^#{1,6}\s/u.test(trimmed)) continue;
-    if (!/^(?:[-*+]|\d+[.)])\s+/u.test(trimmed)) {
-      hasInvalidItemFormat = true;
+    if (!trimmed) continue;
+    if (/^(?:[-*+]|\d+[.)])\s+/u.test(trimmed)) {
+      items.push(trimmed);
       continue;
     }
-    items.push(trimmed);
+
+    // Some providers wrap a correctly formed citation onto the physical line
+    // after its list item. Treat that harmless presentation difference as part
+    // of the preceding item, while continuing to reject free-standing prose.
+    const citationOnly = trimmed.replace(/^(?:citation|source)\s*:\s*/iu, "");
+    const parsedCitation = parseCompactionReportCitationObjects(citationOnly);
+    const previousIndex = items.length - 1;
+    if (
+      previousIndex >= 0 &&
+      /^\{[^{}\r\n]{1,1000}\}$/u.test(citationOnly) &&
+      parsedCitation.reasons.length === 0 &&
+      parsedCitation.citations.length === 1 &&
+      parseCompactionReportCitationObjects(items[previousIndex] ?? "").citations.length === 0
+    ) {
+      items[previousIndex] = `${items[previousIndex]} ${citationOnly}`;
+      continue;
+    }
+    hasInvalidItemFormat = true;
   }
   return { items, hasInvalidItemFormat };
 }
@@ -538,7 +583,6 @@ export function validateCompactionReport(params: {
 }): CompactionReportValidation {
   const reasons: string[] = [];
   if (!params.report.trim()) reasons.push("empty_report");
-  if (params.report.length > EASY_COMPACTION_REPORT_MAX_CHARS) reasons.push("report_too_large");
   const markers = parseProvisionalCompactionEntryMarkers(params.serializedConversation, {
     expectedNonce: params.expectedNonce,
   });

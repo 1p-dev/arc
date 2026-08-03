@@ -15163,7 +15163,7 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
     },
     "agents.defaults.compaction.keepRecentTokens": {
       label: "Compaction Keep Recent Tokens",
-      help: "Minimum token budget preserved from the most recent conversation window during compaction. Use higher values to protect immediate context continuity and lower values to keep more long-tail history.",
+      help: "Minimum token budget preserved from the most recent conversation window during compaction (safeguard default: 5000). This retained trail remains verbatim after the checkpoint; use higher values to protect immediate continuity and lower values to keep more long-tail history.",
       tags: ["security", "auth"],
     },
     "agents.defaults.compaction.triggerTokens": {
@@ -15172,18 +15172,18 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
       tags: ["security", "auth"],
     },
     "agents.defaults.compaction.checkpointOutputAllowanceTokens": {
-      label: "Compaction Checkpoint Output Allowance",
-      help: "Output token allowance reserved for the durable compaction checkpoint (default: 4000). It is clamped with the report allowance to fit the active candidate's context window.",
+      label: "Compaction Checkpoint Output Target",
+      help: "Soft output target for the durable continuation checkpoint (default: 10000 tokens). Easy preserves a valid checkpoint that modestly exceeds this target; the combined provider output and context budget remains the hard safety bound.",
       tags: ["security", "auth", "access"],
     },
     "agents.defaults.compaction.reportOutputAllowanceTokens": {
-      label: "Compaction Report Output Allowance",
-      help: "Output token allowance reserved for the searchable compaction report (default: 1000). It is budgeted separately even when the current compactor emits a single artifact.",
+      label: "Compaction History Output Target",
+      help: "Soft output target for the searchable compaction history summary (default: 15000 tokens). Easy preserves a valid history summary that modestly exceeds this target; the combined provider output, context and storage budgets remain the hard safety bounds.",
       tags: ["security", "auth", "access"],
     },
     "agents.defaults.compaction.reportInstructions": {
-      label: "Compaction Report Instructions",
-      help: "Optional operator-owned content template for searchable compaction reports (maximum 4,000 characters). It controls which important facts are listed; Easy still enforces the report tag, size cap, one-item-per-line format and exact entry-id citation grammar.",
+      label: "Compaction History Instructions",
+      help: "Optional operator-owned content template for searchable compaction history summaries (maximum 4,000 characters). It controls which substantive facts are listed; Easy still enforces the history tag, one-item-per-line format and exact entry-id citation grammar.",
       tags: ["advanced"],
     },
     "agents.defaults.compaction.openaiServerCompaction": {

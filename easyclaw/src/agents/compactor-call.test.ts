@@ -67,7 +67,45 @@ describe("runEasyCompactorCall", () => {
     });
     expect(context).not.toHaveProperty("tools");
     expect(JSON.stringify(context)).not.toContain("AGENTS.md");
-    expect(options).toMatchObject({ maxRetries: 0, maxTokens: 5_064 });
+    expect(options).toMatchObject({ maxRetries: 0, maxTokens: 8_000 });
+  });
+
+  it("uses spare physical output capacity beyond the nominal artefact targets", async () => {
+    const complete = vi.fn<CompleteSimpleLike>(async () => response("summary"));
+    const roomyModel = {
+      ...model,
+      contextWindow: 64_000,
+      maxTokens: 40_000,
+    } as Model<"openai-responses">;
+    const request = buildEasyCompactorRequest({
+      systemInstruction: "Summarize only.",
+      userEnvelope: "<conversation>source</conversation>",
+      estimatedFixedInputTokens: 2_000,
+      estimatedSourceInputTokens: 4_000,
+    });
+
+    const result = await runEasyCompactorCall({
+      request,
+      model: roomyModel,
+      signal: new AbortController().signal,
+      contextWindowTokens: 64_000,
+      complete,
+    });
+
+    const options = complete.mock.calls[0]?.[2];
+    const nominalTargets =
+      result.budget.checkpointOutputAllowanceTokens +
+      result.budget.reportOutputAllowanceTokens +
+      result.budget.outputFramingAllowanceTokens;
+    expect(options?.maxTokens).toBe(40_000);
+    expect(options?.maxTokens).toBeGreaterThan(nominalTargets);
+    expect(options?.maxTokens).toBeLessThanOrEqual(roomyModel.maxTokens);
+    expect(
+      request.estimatedFixedInputTokens +
+        request.estimatedSourceInputTokens +
+        (options?.maxTokens ?? 0) +
+        result.budget.headroomTokens,
+    ).toBeLessThanOrEqual(result.budget.providerContractTokens);
   });
 
   it("enforces source plus both outputs plus fixed 1,000-token headroom", async () => {

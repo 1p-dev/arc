@@ -89,8 +89,8 @@ export function Squiggle({ animate = false }: { animate?: boolean }) {
 /**
  * Visual divider drawn where the gateway compacted the conversation. The
  * gateway emits a lightweight `__openclaw.kind:"compaction"` marker (entry id
- * only); the durable report is fetched lazily from `chat.reports.list` when the
- * user expands the divider, so the summary never bloats chat.history.
+ * only); the durable compaction history is fetched lazily through the compatibility
+ * `chat.reports.list` RPC when the user expands the divider, so it never bloats chat.history.
  */
 export function CompactionDivider({
   entryId,
@@ -134,7 +134,7 @@ export function CompactionDivider({
             : Boolean(entryId) && candidate.compactionEntryId === entryId,
         );
         if (!report) {
-          setError("No report is recorded for this compaction");
+          setError("No compaction history is recorded for this compaction.");
           return;
         }
         setData({
@@ -143,10 +143,10 @@ export function CompactionDivider({
           lastTurnNo: report.coveredRange.lastTurnNo,
         });
       } else {
-        setError(res.error?.message ?? "Could not load summary");
+        setError(res.error?.message ?? "Could not load compaction history");
       }
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Could not load summary");
+      setError(e instanceof Error ? e.message : "Could not load compaction history");
     } finally {
       fetchingRef.current = false;
       setLoading(false);
@@ -203,7 +203,7 @@ export function CompactionDivider({
         <div className="w-full max-w-[680px] rounded-lg border border-border bg-muted/30 px-3 py-2 text-sm">
           {loading && (
             <div className="flex items-center gap-2 text-xs text-muted-foreground">
-              <Loader2 className="h-3 w-3 animate-spin" /> Loading summary…
+              <Loader2 className="h-3 w-3 animate-spin" /> Loading compaction history…
             </div>
           )}
           {error && !loading && (
@@ -214,7 +214,7 @@ export function CompactionDivider({
               <div className="mb-1.5 flex items-center justify-between gap-2 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
                 <span className="flex items-center gap-1.5">
                   <Sparkles className="h-3 w-3" />
-                  Compaction summary
+                  Compaction history
                 </span>
                 {data.summary && (
                   <button
@@ -222,7 +222,7 @@ export function CompactionDivider({
                     onClick={copySummary}
                     className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 normal-case tracking-normal
                                text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-                    title="Copy summary"
+                    title="Copy history summary"
                   >
                     {copied ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
                     {copied ? "Copied" : "Copy"}
@@ -234,7 +234,9 @@ export function CompactionDivider({
                   <MarkdownText text={data.summary} />
                 </div>
               ) : (
-                <div className="text-xs text-muted-foreground">No summary recorded for this compaction.</div>
+                <div className="text-xs text-muted-foreground">
+                  No compaction history is recorded for this compaction.
+                </div>
               )}
             </>
           )}

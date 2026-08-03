@@ -73,7 +73,7 @@ function capReports(reports: SessionReport[]): {
     const first = reports[0]!;
     const placeholder: SessionReport = {
       ...first,
-      report: "[session_reports omitted: report too large]",
+      report: "[session_reports omitted: compaction history too large]",
     };
     return { reports: [placeholder], bytes: jsonUtf8Bytes([placeholder]), truncated: true };
   }
@@ -87,10 +87,10 @@ export function createSessionReportsTool(opts?: {
   callGateway?: GatewayCaller;
 }): AnyAgentTool {
   return {
-    label: "Session Reports",
+    label: "Compaction History",
     name: "session_reports",
     description:
-      "Fetch compaction reports for one visible session, including navigation anchors and covered entry or turn ranges. Sessions from before report rollout legitimately return no reports.",
+      "Fetch compaction history summaries for one visible session, including navigation anchors and covered entry or turn ranges. Sessions from before history rollout legitimately return no summaries.",
     parameters: SessionReportsToolSchema,
     execute: async (_toolCallId, args) => {
       const params = args as Record<string, unknown>;

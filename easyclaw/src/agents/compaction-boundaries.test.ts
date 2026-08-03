@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { OpenClawConfig } from "../config/config.js";
 import {
   COMPACTOR_HEADROOM_TOKENS,
+  DEFAULT_CHECKPOINT_OUTPUT_ALLOWANCE_TOKENS,
   estimateCompactionImmutablePromptTokens,
   MINIMUM_WARNING_GAP_TOKENS,
   resolveCompactionBoundaries,
@@ -128,7 +129,7 @@ describe("resolveCompactionBoundaries", () => {
         contextWindowTokens: 32_000,
         estimatedImmutablePromptTokens: 16_584,
         retainedHistoryTargetTokens: 20_000,
-        checkpointAllowanceTokens: 4_000,
+        checkpointAllowanceTokens: 10_000,
         replyHeadroomTokens: 1_000,
         minimumSavingsTokens: 1_000,
         compactionTriggerTokens: 31_000,
@@ -136,6 +137,28 @@ describe("resolveCompactionBoundaries", () => {
           "compaction_trigger:model_relative_viability_floor",
           "compaction_viability:latest_safe_cap_applied",
         ]),
+      },
+    });
+  });
+
+  it("uses a configured checkpoint allowance in the viability floor", () => {
+    expect(
+      resolveCompactionBoundaries({
+        cfg: undefined,
+        provider: "test",
+        model: "custom-checkpoint-allowance",
+        modelContextWindow: 64_000,
+        effectiveContextWindowTokens: 64_000,
+        compactionReserveTokens: 20_000,
+        estimatedImmutablePromptTokens: 20_000,
+        compactionKeepRecentTokens: 20_000,
+        checkpointOutputAllowanceTokens: 6_000,
+      }),
+    ).toMatchObject({
+      compactionTriggerTokens: 47_000,
+      diagnostics: {
+        checkpointAllowanceTokens: 6_000,
+        compactionTriggerTokens: 47_000,
       },
     });
   });
@@ -237,10 +260,10 @@ describe("resolveCompactionBoundaries", () => {
 
     expect(initial.compactionTriggerTokens).toBe(44_000);
     expect(afterToolLoad).toMatchObject({
-      compactionTriggerTokens: 45_000,
+      compactionTriggerTokens: 51_000,
       diagnostics: {
         estimatedImmutablePromptTokens: 20_000,
-        compactionTriggerTokens: 45_000,
+        compactionTriggerTokens: 51_000,
       },
     });
   });
@@ -254,7 +277,7 @@ describe("resolveCompactionBoundaries", () => {
         modelContextWindow: 64_000,
         effectiveContextWindowTokens: 64_000,
         compactionReserveTokens: 20_000,
-        estimatedImmutablePromptTokens: 16_000,
+        estimatedImmutablePromptTokens: 10_000,
         compactionKeepRecentTokens: 20_000,
       }),
     ).toMatchObject({
@@ -281,8 +304,8 @@ describe("resolveCompactionBoundaries", () => {
         compactionTriggerTokens: 30_000,
       }),
     ).toMatchObject({
-      compactionTriggerTokens: 50_000,
-      warningBoundaryTokens: 40_000,
+      compactionTriggerTokens: 56_000,
+      warningBoundaryTokens: 46_000,
       reasons: expect.arrayContaining([
         "compaction_trigger:configured_raised_to_model_relative_viability_floor",
       ]),
@@ -303,8 +326,8 @@ describe("resolveCompactionBoundaries", () => {
         compactionTriggerTokens: 60_000,
       }),
     ).toMatchObject({
-      compactionTriggerTokens: 50_000,
-      warningBoundaryTokens: 40_000,
+      compactionTriggerTokens: 56_000,
+      warningBoundaryTokens: 46_000,
       reasons: expect.arrayContaining([
         "compaction_trigger:configured_clamped_to_model_relative_default",
       ]),
@@ -320,7 +343,7 @@ describe("resolveCompactionBoundaries", () => {
         modelContextWindow: 64_000,
         effectiveContextWindowTokens: 64_000,
         compactionReserveTokens: 20_000,
-        estimatedImmutablePromptTokens: 16_000,
+        estimatedImmutablePromptTokens: 10_000,
         compactionKeepRecentTokens: 20_000,
         compactionTriggerTokens: 42_000,
       }),
@@ -426,5 +449,6 @@ describe("resolveCompactionBoundaries", () => {
     expect(MINIMUM_WARNING_GAP_TOKENS).toBe(10_000);
     expect(WARNING_REARM_WINDOW_RATIO).toBe(0.05);
     expect(COMPACTOR_HEADROOM_TOKENS).toBe(1_000);
+    expect(DEFAULT_CHECKPOINT_OUTPUT_ALLOWANCE_TOKENS).toBe(10_000);
   });
 });

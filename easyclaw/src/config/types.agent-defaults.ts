@@ -316,11 +316,11 @@ export type AgentCompactionConfig = {
   keepRecentTokens?: number;
   /** Earlier-only Easy trigger override, clamped to preserve a useful compaction prefix. */
   triggerTokens?: number;
-  /** Output tokens reserved for the durable checkpoint artifact. */
+  /** Soft output token target for the durable checkpoint artifact. */
   checkpointOutputAllowanceTokens?: number;
-  /** Output tokens reserved for the searchable compaction report artifact. */
+  /** Soft output token target for the searchable compaction history artifact. */
   reportOutputAllowanceTokens?: number;
-  /** Operator-owned content template for compaction reports. Platform framing and citations remain fixed. */
+  /** Operator-owned content template for compaction history. Platform framing and citations remain fixed. */
   reportInstructions?: string;
   /** Explicitly opt in to OpenAI Responses server-side compaction. Default: false. */
   openaiServerCompaction?: boolean;

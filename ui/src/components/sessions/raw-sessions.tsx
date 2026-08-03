@@ -833,8 +833,8 @@ function MessageRow({ msg, prevTimestamp }: { msg: TranscriptMessage; prevTimest
           </div>
           {msg.role === "compaction" && (
             <div className="text-[11px] text-amber-700 dark:text-amber-300 mb-2">
-              Compaction summary — the prompt the model resumes from. It replaces the
-              earlier history
+              Continuation checkpoint. The model receives it before the recent conversation
+              retained verbatim. Together they replace the older history
               {msg.tokensBefore != null && <> (~{formatNumber(msg.tokensBefore)} tokens before)</>}.
               {" "}
               {msg.fromHook ? "Auto-compaction." : "Manual /compact."}

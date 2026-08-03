@@ -110,6 +110,16 @@ export async function runEasyCompactorCall(params: {
     ],
   };
   const invoke = params.complete ?? (completeSimple as CompleteSimpleLike);
+  const requestOutputLimitTokens = Math.min(
+    budget.physicalOutputLimitTokens,
+    Math.max(
+      1,
+      budget.providerContractTokens -
+        budget.fixedInputTokens -
+        params.request.estimatedSourceInputTokens -
+        budget.headroomTokens,
+    ),
+  );
   let response: AssistantMessage;
   try {
     response = await retryAsync(
@@ -118,10 +128,7 @@ export async function runEasyCompactorCall(params: {
           apiKey: params.apiKey,
           headers: params.headers,
           signal: params.signal,
-          maxTokens:
-            budget.checkpointOutputAllowanceTokens +
-            budget.reportOutputAllowanceTokens +
-            budget.outputFramingAllowanceTokens,
+          maxTokens: requestOutputLimitTokens, // secret-scan-ok -- provider output limit
           maxRetries: 0,
           reasoning: "minimal",
         }),

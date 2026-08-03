@@ -2,7 +2,8 @@ import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
-  EASY_COMPACTION_REPORT_MAX_CHARS,
+  EASY_COMPACTION_CHECKPOINT_TARGET_CHARS,
+  EASY_COMPACTION_HISTORY_TARGET_CHARS,
   extractCompactionReportCitations,
   parseProvisionalCompactionEntryMarkers,
   prefixCompactionMarkerToMessage,
@@ -84,7 +85,7 @@ function validResponseForEnvelope(envelope: string, label = "Current state"): st
     first && last
       ? `- Important state {"fromEntryId":"${first}","toEntryId":"${last}"}`
       : "- Merge call has no source citations.";
-  return `<easy-checkpoint>${checkpoint(label)}</easy-checkpoint>\n<easy-report>${report}</easy-report>`;
+  return `<easy-checkpoint>${checkpoint(label)}</easy-checkpoint>\n<easy-compaction-history>${report}</easy-compaction-history>`;
 }
 
 function baseParams(messages: AgentMessage[]) {
@@ -123,6 +124,31 @@ describe("v2 staged compaction", () => {
         }),
       }),
     ]);
+    expect(run).toHaveBeenCalledTimes(1);
+  });
+
+  it("accepts valid artefacts above their soft targets without retrying or going reportless", async () => {
+    const oversizedCheckpoint = checkpoint(
+      `preserved checkpoint ${"x".repeat(EASY_COMPACTION_CHECKPOINT_TARGET_CHARS)}`,
+    );
+    const oversizedHistory =
+      `- Preserved history ${"y".repeat(EASY_COMPACTION_HISTORY_TARGET_CHARS)}` +
+      ' {"fromEntryId":"entry-a","toEntryId":"entry-b"}';
+    const run = vi.fn<typeof productionRunEasyCompactorCall>(async () =>
+      carrierResult(
+        `<easy-checkpoint>${oversizedCheckpoint}</easy-checkpoint>\n` +
+          `<easy-compaction-history>${oversizedHistory}</easy-compaction-history>`,
+      ),
+    );
+    __testing.setRunEasyCompactorCallForTest(run);
+
+    const result = await summarizeInStagesV2(
+      baseParams([markedUser("entry-a", 0), markedUser("entry-b", 1)]),
+    );
+
+    expect(result.checkpoint).toBe(oversizedCheckpoint);
+    expect(result.reportStatus).toBe("valid");
+    expect(result.reportFragments).toEqual([expect.objectContaining({ report: oversizedHistory })]);
     expect(run).toHaveBeenCalledTimes(1);
   });
 
@@ -209,9 +235,11 @@ describe("v2 staged compaction", () => {
       ...baseParams([markedUser("entry-a", 0)]),
       reportInstructions: "Emphasise decisions and unresolved asks.",
     });
-    expect(requests[0]?.systemPrompt).toContain("Operator-owned report content template");
+    expect(requests[0]?.systemPrompt).toContain("Operator-owned history-summary content template");
     expect(requests[0]?.systemPrompt).toContain("Emphasise decisions and unresolved asks.");
-    expect(requests[0]?.systemPrompt).toContain("Write one citation-bearing list item per line");
+    expect(requests[0]?.systemPrompt).toContain(
+      "with its compact JSON citation at the end of that same line",
+    );
   });
 
   it("keeps the split-prefix contract on independent fragments and their merge", async () => {
@@ -263,15 +291,15 @@ describe("v2 staged compaction", () => {
     ).toBe(true);
   });
 
-  it("uses one bounded report-only retry", async () => {
+  it("uses one bounded history-only retry", async () => {
     const run = vi.fn<typeof productionRunEasyCompactorCall>(async ({ request }) => {
-      if (request.systemPrompt.includes("repairing only a companion report")) {
+      if (request.systemPrompt.includes("repairing only a compaction history summary")) {
         return carrierResult(
-          '<easy-report>- Fixed {"fromEntryId":"entry-a","toEntryId":"entry-b"}</easy-report>',
+          '<easy-compaction-history>- Fixed {"fromEntryId":"entry-a","toEntryId":"entry-b"}</easy-compaction-history>',
         );
       }
       return carrierResult(
-        `<easy-checkpoint>${checkpoint()}</easy-checkpoint>\n<easy-report>- Forged {"fromEntryId":"unknown","toEntryId":"entry-b"}</easy-report>`,
+        `<easy-checkpoint>${checkpoint()}</easy-checkpoint>\n<easy-compaction-history>- Forged {"fromEntryId":"unknown","toEntryId":"entry-b"}</easy-compaction-history>`,
       );
     });
     __testing.setRunEasyCompactorCallForTest(run);
@@ -285,9 +313,9 @@ describe("v2 staged compaction", () => {
 
   it("repairs a missing report without regenerating its valid checkpoint", async () => {
     const run = vi.fn<typeof productionRunEasyCompactorCall>(async ({ request }) =>
-      request.systemPrompt.includes("repairing only a companion report")
+      request.systemPrompt.includes("repairing only a compaction history summary")
         ? carrierResult(
-            '<easy-report>- Fixed {"fromEntryId":"entry-a","toEntryId":"entry-b"}</easy-report>',
+            '<easy-compaction-history>- Fixed {"fromEntryId":"entry-a","toEntryId":"entry-b"}</easy-compaction-history>',
           )
         : carrierResult(`<easy-checkpoint>${checkpoint()}</easy-checkpoint>`),
     );
@@ -302,8 +330,8 @@ describe("v2 staged compaction", () => {
 
   it("keeps a valid checkpoint reportless when missing-report repair fails", async () => {
     const run = vi.fn<typeof productionRunEasyCompactorCall>(async ({ request }) =>
-      request.systemPrompt.includes("repairing only a companion report")
-        ? carrierResult("<easy-report>- Still uncited</easy-report>")
+      request.systemPrompt.includes("repairing only a compaction history summary")
+        ? carrierResult("<easy-compaction-history>- Still uncited</easy-compaction-history>")
         : carrierResult(`<easy-checkpoint>${checkpoint()}</easy-checkpoint>`),
     );
     __testing.setRunEasyCompactorCallForTest(run);
@@ -319,7 +347,7 @@ describe("v2 staged compaction", () => {
   it("proceeds reportless after the bounded retry remains invalid", async () => {
     const run = vi.fn<typeof productionRunEasyCompactorCall>(async () =>
       carrierResult(
-        `<easy-checkpoint>${checkpoint()}</easy-checkpoint>\n<easy-report>- No citation</easy-report>`,
+        `<easy-checkpoint>${checkpoint()}</easy-checkpoint>\n<easy-compaction-history>- No citation</easy-compaction-history>`,
       ),
     );
     __testing.setRunEasyCompactorCallForTest(run);
@@ -334,7 +362,7 @@ describe("v2 staged compaction", () => {
   it("surfaces checkpoint-invalid output only through the quality error", async () => {
     const run = vi.fn<typeof productionRunEasyCompactorCall>(async () =>
       carrierResult(
-        "<easy-checkpoint>missing headings</easy-checkpoint><easy-report>none</easy-report>",
+        "<easy-checkpoint>missing headings</easy-checkpoint><easy-compaction-history>none</easy-compaction-history>",
       ),
     );
     __testing.setRunEasyCompactorCallForTest(run);
@@ -470,7 +498,7 @@ describe("v2 staged compaction", () => {
     expect(run).toHaveBeenCalledTimes(3);
   });
 
-  it("caps assembled reports at whole citation-bearing items without narrowing metadata", () => {
+  it("preserves every assembled history fragment beyond the soft target", () => {
     const orderedEntryIds = Array.from({ length: 12 }, (_, index) => `entry-${index}`);
     const operationCoveredRange = {
       firstEntryId: orderedEntryIds[0]!,
@@ -480,7 +508,7 @@ describe("v2 staged compaction", () => {
     };
     const fragments = orderedEntryIds.map((entryId, index) => ({
       report:
-        `- ${`Important detail ${index}. `.repeat(40)}` +
+        `- ${`Important detail ${index}. `.repeat(500)}` +
         JSON.stringify({ fromEntryId: entryId, toEntryId: entryId }),
       coveredRange: {
         firstEntryId: entryId,
@@ -499,25 +527,28 @@ describe("v2 staged compaction", () => {
 
     expect(assembled.ok).toBe(true);
     if (!assembled.ok) return;
-    expect(assembled.report.length).toBeLessThanOrEqual(EASY_COMPACTION_REPORT_MAX_CHARS);
-    expect(assembled.omitted).toBe(true);
+    expect(assembled.report.length).toBeGreaterThan(EASY_COMPACTION_HISTORY_TARGET_CHARS);
+    expect(assembled.omitted).toBe(false);
     expect(assembled.coveredRange).toBe(operationCoveredRange);
+    for (let index = 0; index < fragments.length; index += 1) {
+      expect(assembled.report).toContain(`Important detail ${index}.`);
+    }
     const citedIds = extractCompactionReportCitations(assembled.report).map(
       (citation) => citation.fromEntryId,
     );
     expect(citedIds).toEqual(orderedEntryIds);
   });
 
-  it("fails reportless when required citation items alone exceed the operation cap", () => {
+  it("does not become reportless when required citation items exceed the soft target", () => {
     const orderedEntryIds = Array.from(
-      { length: 100 },
-      (_, index) => `entry-with-a-deliberately-long-identifier-${index}`,
+      { length: 140 },
+      (_, index) => `entry-${index}-${"x".repeat(220)}`,
     );
     const operationCoveredRange = {
       firstEntryId: orderedEntryIds[0]!,
       lastEntryId: orderedEntryIds.at(-1)!,
       fromTs: 1,
-      toTs: 100,
+      toTs: orderedEntryIds.length,
     };
     const assembled = assembleCompactionReportFragments({
       fragments: orderedEntryIds.map((entryId, index) => ({
@@ -534,16 +565,22 @@ describe("v2 staged compaction", () => {
       operationCoveredRange,
     });
 
-    expect(assembled).toEqual({ ok: false, reason: "report_cap_too_small_for_ranges" });
+    expect(assembled.ok).toBe(true);
+    if (!assembled.ok) return;
+    expect(assembled.omitted).toBe(false);
+    expect(assembled.report.length).toBeGreaterThan(EASY_COMPACTION_HISTORY_TARGET_CHARS);
+    expect(extractCompactionReportCitations(assembled.report)).toHaveLength(orderedEntryIds.length);
   });
 
-  it("reserves complete minimal citation coverage before upgrading an early large fragment", () => {
+  it("preserves full later fragments when an early fragment crosses the soft target", () => {
     const firstCitation = { fromEntryId: "entry-a", toEntryId: "entry-a" };
     const secondCitation = { fromEntryId: "entry-b", toEntryId: "entry-b" };
     const assembled = assembleCompactionReportFragments({
       fragments: [
         {
-          report: `- ${"x".repeat(3_900)} ${JSON.stringify(firstCitation)}`,
+          report:
+            `- ${"x".repeat(EASY_COMPACTION_HISTORY_TARGET_CHARS - 80)} ` +
+            JSON.stringify(firstCitation),
           coveredRange: {
             firstEntryId: "entry-a",
             lastEntryId: "entry-a",
@@ -573,7 +610,9 @@ describe("v2 staged compaction", () => {
     });
     expect(assembled.ok).toBe(true);
     if (!assembled.ok) return;
-    expect(assembled.omitted).toBe(true);
+    expect(assembled.omitted).toBe(false);
+    expect(assembled.report.length).toBeGreaterThan(EASY_COMPACTION_HISTORY_TARGET_CHARS);
+    expect(assembled.report).toContain("Later detail");
     expect(extractCompactionReportCitations(assembled.report)).toEqual([
       firstCitation,
       secondCitation,

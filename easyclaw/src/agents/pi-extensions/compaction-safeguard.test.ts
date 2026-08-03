@@ -52,6 +52,8 @@ const {
   capCompactionSummaryPreservingSuffix,
   formatFileOperations,
   buildMarkedCompactionSource,
+  buildRetainedTrailContinuityHint,
+  composeContinuityHints,
   buildV2CompactionInstructionBlocks,
   assembleFinalCheckpoint,
   computeAdaptiveChunkRatio,
@@ -60,8 +62,9 @@ const {
   BASE_CHUNK_RATIO,
   MIN_CHUNK_RATIO,
   SAFETY_MARGIN,
-  MAX_COMPACTION_SUMMARY_CHARS,
+  COMPACTION_SUMMARY_TARGET_CHARS,
   MAX_FILE_OPS_SECTION_CHARS,
+  MAX_RETAINED_TRAIL_HINT_CHARS,
   SUMMARY_TRUNCATED_MARKER,
 } = __testing;
 
@@ -506,11 +509,11 @@ describe("compaction-safeguard summary budgets", () => {
     expect(section.length).toBeLessThanOrEqual(MAX_FILE_OPS_SECTION_CHARS);
   });
 
-  it("caps final compaction summary with a truncation marker", () => {
-    const oversized = "x".repeat(MAX_COMPACTION_SUMMARY_CHARS + 500);
-    const capped = capCompactionSummary(oversized);
+  it("caps a caller-bounded summary section with a truncation marker", () => {
+    const oversized = "x".repeat(COMPACTION_SUMMARY_TARGET_CHARS + 500);
+    const capped = capCompactionSummary(oversized, COMPACTION_SUMMARY_TARGET_CHARS);
 
-    expect(capped.length).toBeLessThanOrEqual(MAX_COMPACTION_SUMMARY_CHARS);
+    expect(capped.length).toBeLessThanOrEqual(COMPACTION_SUMMARY_TARGET_CHARS);
     expect(capped).toContain(SUMMARY_TRUNCATED_MARKER.trim());
     expect(capped.endsWith(SUMMARY_TRUNCATED_MARKER)).toBe(true);
   });
@@ -518,11 +521,15 @@ describe("compaction-safeguard summary budgets", () => {
   it("preserves workspace critical rules suffix when capping", () => {
     const suffix =
       "\n\n<workspace-critical-rules>\n## Session Startup\nRead AGENTS.md\n</workspace-critical-rules>";
-    const body = "x".repeat(MAX_COMPACTION_SUMMARY_CHARS);
+    const body = "x".repeat(COMPACTION_SUMMARY_TARGET_CHARS);
 
-    const capped = capCompactionSummaryPreservingSuffix(body, suffix);
+    const capped = capCompactionSummaryPreservingSuffix(
+      body,
+      suffix,
+      COMPACTION_SUMMARY_TARGET_CHARS,
+    );
 
-    expect(capped.length).toBeLessThanOrEqual(MAX_COMPACTION_SUMMARY_CHARS);
+    expect(capped.length).toBeLessThanOrEqual(COMPACTION_SUMMARY_TARGET_CHARS);
     expect(capped).toContain("<workspace-critical-rules>");
     expect(capped).toContain("## Session Startup");
     expect(capped.endsWith(suffix)).toBe(true);
@@ -532,11 +539,15 @@ describe("compaction-safeguard summary budgets", () => {
     const diagnosticSuffix =
       "\n\n## Tool Failures\n- exec: failed\n\n<read-files>\nfoo.ts\n</read-files>\n\n" +
       "<workspace-critical-rules>\n## Session Startup\nRead AGENTS.md\n</workspace-critical-rules>";
-    const body = "x".repeat(MAX_COMPACTION_SUMMARY_CHARS);
+    const body = "x".repeat(COMPACTION_SUMMARY_TARGET_CHARS);
 
-    const capped = capCompactionSummaryPreservingSuffix(body, diagnosticSuffix);
+    const capped = capCompactionSummaryPreservingSuffix(
+      body,
+      diagnosticSuffix,
+      COMPACTION_SUMMARY_TARGET_CHARS,
+    );
 
-    expect(capped.length).toBeLessThanOrEqual(MAX_COMPACTION_SUMMARY_CHARS);
+    expect(capped.length).toBeLessThanOrEqual(COMPACTION_SUMMARY_TARGET_CHARS);
     expect(capped).toContain("## Tool Failures");
     expect(capped).toContain("<read-files>");
     expect(capped).toContain("<workspace-critical-rules>");
@@ -550,6 +561,7 @@ describe("compaction-safeguard summary budgets", () => {
     const capped = capCompactionSummaryPreservingSuffix(
       bodyNoNewline,
       `\n\n${suffixNoLeadingNewline}`,
+      COMPACTION_SUMMARY_TARGET_CHARS,
     );
 
     expect(capped).toContain("None.\n\n## Tool Failures");
@@ -572,12 +584,16 @@ describe("compaction-safeguard summary budgets", () => {
       "<workspace-critical-rules>\n## Session Startup\nRead AGENTS.md\n</workspace-critical-rules>";
     const preservedTurns =
       "## Recent turn excerpts\n- User: x\n- Assistant: y\n" +
-      "x".repeat(MAX_COMPACTION_SUMMARY_CHARS);
+      "x".repeat(COMPACTION_SUMMARY_TARGET_CHARS);
     const oversizedSuffix = preservedTurns + criticalTail;
 
-    const capped = capCompactionSummaryPreservingSuffix("short body", oversizedSuffix);
+    const capped = capCompactionSummaryPreservingSuffix(
+      "short body",
+      oversizedSuffix,
+      COMPACTION_SUMMARY_TARGET_CHARS,
+    );
 
-    expect(capped.length).toBeLessThanOrEqual(MAX_COMPACTION_SUMMARY_CHARS);
+    expect(capped.length).toBeLessThanOrEqual(COMPACTION_SUMMARY_TARGET_CHARS);
     expect(capped).toContain("<workspace-critical-rules>");
     expect(capped).toContain("## Tool Failures");
     expect(capped).toContain("<read-files>");
@@ -1162,11 +1178,36 @@ describe("compaction-safeguard recent-turn preservation", () => {
     expect(result.source.orderedEntryIds).toEqual(["entry-user", "entry-model", "entry-legacy"]);
     expect(JSON.stringify(result.source.preparation.messagesToSummarize)).toContain("entry-model");
     expect(JSON.stringify(userMessage)).not.toContain("easy-entry");
+    expect(result.source.retainedTrailMessages).toHaveLength(1);
+    expect(JSON.stringify(result.source.retainedTrailMessages)).toContain("retained");
     expect(
       result.source.originalMessageByMarkedMessage.get(
         result.source.preparation.messagesToSummarize[0]!,
       ),
     ).toBe(userMessage);
+  });
+
+  it("provides a bounded newest-first retained trail as untrusted continuity data", () => {
+    expect(MAX_RETAINED_TRAIL_HINT_CHARS).toBe(20_000);
+    const hint = buildRetainedTrailContinuityHint([
+      {
+        role: "user",
+        content: `oldest-${"x".repeat(MAX_RETAINED_TRAIL_HINT_CHARS)}`,
+        timestamp: 1,
+      } as AgentMessage,
+      { role: "user", content: "newest-retained-sentinel", timestamp: 2 } as AgentMessage,
+    ]);
+
+    expect(hint).toContain("Retained trail (remains verbatim after compaction)");
+    expect(hint).toContain("[Earlier retained trail omitted from this bounded view.]");
+    expect(hint).toContain("newest-retained-sentinel");
+    expect(hint).not.toContain("oldest-");
+  });
+
+  it("composes retained trail data with an existing continuity hint", () => {
+    expect(composeContinuityHints("retained trail", "preserved excerpts")).toBe(
+      "retained trail\n\npreserved excerpts",
+    );
   });
 
   it("frames v2 operator additions as bounded subordinate instructions", () => {
@@ -1198,8 +1239,8 @@ describe("compaction-safeguard recent-turn preservation", () => {
     expect(assembled?.checkpoint).not.toContain("entry-final## Recent turn excerpts");
   });
 
-  it("drops deterministic sections in exact low-to-high D15 priority order", () => {
-    const largeSection = (label: string) => `${label}\n${"x".repeat(3_300)}`;
+  it("preserves every deterministic section when the checkpoint exceeds its soft target", () => {
+    const largeSection = (label: string) => `${label}\n${"x".repeat(8_200)}`;
     const assembled = assembleFinalCheckpoint({
       checkpoint: canonicalCheckpointFixture(),
       deterministicSections: [
@@ -1211,9 +1252,10 @@ describe("compaction-safeguard recent-turn preservation", () => {
         { kind: "workspace_rules", content: largeSection("WORKSPACE-HIGHEST") },
       ],
     });
-    expect(assembled?.partial).toBe(true);
-    expect(assembled?.checkpoint).not.toContain("SPLIT-LOWEST");
-    expect(assembled?.checkpoint).not.toContain("RECENT-SECOND");
+    expect(assembled?.partial).toBe(false);
+    expect(assembled?.checkpoint.length).toBeGreaterThan(COMPACTION_SUMMARY_TARGET_CHARS);
+    expect(assembled?.checkpoint).toContain("SPLIT-LOWEST");
+    expect(assembled?.checkpoint).toContain("RECENT-SECOND");
     expect(assembled?.checkpoint).toContain("FILES-THIRD");
     expect(assembled?.checkpoint).toContain("TOOLS-FOURTH");
     expect(assembled?.checkpoint).toContain("ASK-FIFTH");
@@ -1816,10 +1858,10 @@ describe("compaction-safeguard recent-turn preservation", () => {
     expect(result.compaction?.summary).toContain("latest ask status");
   });
 
-  it("preserves split-turn and recent-turn suffixes when the checkpoint is capped", async () => {
+  it("preserves an oversized checkpoint with its split-turn and recent-turn suffixes", async () => {
     mockSummarizeInStages.mockReset();
     const oversizedHistorySummary = canonicalCheckpointFixture({
-      progress: "history detail ".repeat(1_050),
+      progress: `history detail ${"x".repeat(COMPACTION_SUMMARY_TARGET_CHARS)} tail-marker`,
     });
     const splitTurnPrefixSummary = "split-turn prefix context that must survive capping";
     mockSummarizeInStages
@@ -1878,7 +1920,8 @@ describe("compaction-safeguard recent-turn preservation", () => {
 
     expect(result.cancel).not.toBe(true);
     const summary = result.compaction?.summary ?? "";
-    expect(summary.length).toBeLessThanOrEqual(MAX_COMPACTION_SUMMARY_CHARS);
+    expect(summary.length).toBeGreaterThan(COMPACTION_SUMMARY_TARGET_CHARS);
+    expect(summary).toContain("tail-marker");
     expect(summary).toContain("**Turn Context (split turn):**");
     expect(summary).toContain(splitTurnPrefixSummary);
     expect(summary).toContain("## Recent turn excerpts");
@@ -2337,6 +2380,21 @@ describe("compaction-safeguard v2 artefact coverage", () => {
     ).toBe(true);
     expect(mockGenerateCompactionReportV2.mock.calls[0]?.[0].reportInstructions).toBe(
       "Emphasise &lt;decisions&gt; and unresolved asks.",
+    );
+    expect(
+      mockSummarizeInStagesV2.mock.calls.every(
+        ([params]) =>
+          params.continuityHints?.includes("Retained trail (remains verbatim after compaction)") ===
+            true &&
+          params.continuityHints.includes("retained") &&
+          !params.continuityHints.includes("old request"),
+      ),
+    ).toBe(true);
+    expect(mockGenerateCompactionReportV2.mock.calls[0]?.[0].continuityHints).toContain(
+      "Retained trail (remains verbatim after compaction)",
+    );
+    expect(mockGenerateCompactionReportV2.mock.calls[0]?.[0].continuityHints).toContain(
+      "preserved as deterministic excerpts",
     );
     const handoff = takeCompactionReportHandoff(sessionManager, "test-operation");
     expect(handoff?.reportStatus).toBe("valid");

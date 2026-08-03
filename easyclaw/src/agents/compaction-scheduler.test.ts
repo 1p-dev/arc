@@ -54,7 +54,7 @@ describe("createEasyCompactionScheduler", () => {
         contextWindowTokens: 128_000,
         estimatedImmutablePromptTokens: 20_000,
         retainedHistoryTargetTokens: 20_000,
-        checkpointAllowanceTokens: 4_000,
+        checkpointAllowanceTokens: 10_000,
         replyHeadroomTokens: 1_000,
         minimumSavingsTokens: 1_000,
         compactionTriggerTokens: 109_000,

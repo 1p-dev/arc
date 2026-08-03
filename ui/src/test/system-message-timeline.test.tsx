@@ -125,12 +125,41 @@ describe("InlineSystemTimeline", () => {
     fireEvent.click(toggle);
 
     expect(await screen.findByText("Retained summary")).toBeInTheDocument();
+    expect(screen.getByText("Compaction history")).toBeInTheDocument();
     expect(toggle).toHaveAttribute("aria-expanded", "true");
     expect(divider).toHaveAttribute("data-entry-id", "entry-compaction-7");
     expect(gateway.request).toHaveBeenCalledTimes(1);
     expect(gateway.request).toHaveBeenCalledWith("chat.reports.list", {
       sessionKey: "agent:test:aa:compaction-target",
     });
+  });
+
+  it("names the empty durable artefact as compaction history", async () => {
+    gateway.request.mockResolvedValue({
+      ok: true,
+      payload: { reports: [] },
+    });
+    assistantUi.message = {
+      metadata: {
+        custom: {
+          timelineAfter: [{
+            id: "msg-seq-18",
+            content: "",
+            createdAt: new Date(0),
+            custom: {
+              compaction: { id: "entry-compaction-8" },
+            },
+          }],
+        },
+      },
+    };
+
+    render(<InlineSystemTimeline />);
+    fireEvent.click(screen.getByRole("button", { name: /Context compacted/ }));
+
+    expect(
+      await screen.findByText("No compaction history is recorded for this compaction."),
+    ).toBeInTheDocument();
   });
 
   it("renders nothing when the row has no folded timeline", () => {

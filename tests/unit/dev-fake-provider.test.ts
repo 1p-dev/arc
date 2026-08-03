@@ -1,6 +1,9 @@
 import * as http from "node:http";
 import { describe, it, expect, afterEach } from "vitest";
 import {
+  EASY_COMPACTION_CHECKPOINT_TARGET_CHARS,
+  EASY_COMPACTION_HISTORY_TARGET_CHARS,
+  EASY_COMPACTION_HISTORY_TAG,
   EASY_COMPACTION_PURPOSE_MARKER,
   EASY_COMPACTION_REQUEST_OPEN_TAG,
   renderProvisionalCompactionEntryMarker,
@@ -565,11 +568,12 @@ describe("dev-fake-provider compaction fixture", () => {
       transportProof: true,
     });
     const checkpoint = reply.match(/<easy-checkpoint>([\s\S]*?)<\/easy-checkpoint>/)?.[1] ?? "";
-    const report = reply.match(/<easy-report>([\s\S]*?)<\/easy-report>/)?.[1] ?? "";
+    const history =
+      reply.match(/<easy-compaction-history>([\s\S]*?)<\/easy-compaction-history>/)?.[1] ?? "";
 
     expect(reply.length).toBeLessThan(2_400);
-    expect(checkpoint.length).toBeLessThanOrEqual(16_000);
-    expect(report.length).toBeLessThanOrEqual(4_000);
+    expect(checkpoint.length).toBeLessThanOrEqual(EASY_COMPACTION_CHECKPOINT_TARGET_CHARS);
+    expect(history.length).toBeLessThanOrEqual(EASY_COMPACTION_HISTORY_TARGET_CHARS);
     for (const heading of [
       "## Goal",
       "## Progress",
@@ -583,11 +587,11 @@ describe("dev-fake-provider compaction fixture", () => {
       expect(checkpoint).toContain(heading);
     }
     expect(checkpoint).toContain(DEV_FAKE_COMPACTION_FIXTURE_MARKER);
-    expect(report).toContain(DEV_FAKE_COMPACTION_TRANSPORT_PROOF);
-    for (const line of report.split(/\r?\n/u).filter((value) => value.trim())) {
+    expect(history).toContain(DEV_FAKE_COMPACTION_TRANSPORT_PROOF);
+    for (const line of history.split(/\r?\n/u).filter((value) => value.trim())) {
       expect(line).toMatch(/^- .*\{"fromEntryId":"entry-alpha","toEntryId":"entry-omega"\}$/u);
     }
-    expect(report).not.toContain("##");
+    expect(history).not.toContain("##");
     expect(checkpoint).toContain("not a semantic summary");
     expect(reply.match(/\{"fromEntryId":"entry-alpha","toEntryId":"entry-omega"\}/g)).toHaveLength(
       2,
@@ -929,7 +933,7 @@ describe("dev-fake-provider HTTP server", () => {
     });
     expect(status).toBe(200);
     expect(json.choices[0].message.content).toContain("<easy-checkpoint>");
-    expect(json.choices[0].message.content).toContain("<easy-report>");
+    expect(json.choices[0].message.content).toContain(`<${EASY_COMPACTION_HISTORY_TAG}>`);
     expect(json.choices[0].message.content).not.toContain("fromEntryId");
     expect(json.choices[0].message.content).not.toContain(DEV_FAKE_COMPACTION_TRANSPORT_PROOF);
   });
@@ -952,7 +956,7 @@ describe("dev-fake-provider HTTP server", () => {
     expect(status).toBe(200);
     expect(json.choices[0].message.content).toBe(expected);
     expect(json.choices[0].message.content).not.toContain("<easy-checkpoint>");
-    expect(json.choices[0].message.content).toContain("<easy-report>");
+    expect(json.choices[0].message.content).toContain(`<${EASY_COMPACTION_HISTORY_TAG}>`);
     expect(json.choices[0].message.content).toContain(DEV_FAKE_COMPACTION_TRANSPORT_PROOF);
   });
 

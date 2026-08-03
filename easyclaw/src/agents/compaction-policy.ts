@@ -1,12 +1,16 @@
 import {
   COMPACTOR_HEADROOM_TOKENS,
+  DEFAULT_CHECKPOINT_OUTPUT_ALLOWANCE_TOKENS,
   MINIMUM_REPLY_HEADROOM_TOKENS,
 } from "./compaction-boundaries.js";
 
-export { MINIMUM_REPLY_HEADROOM_TOKENS } from "./compaction-boundaries.js";
-export const DEFAULT_CHECKPOINT_OUTPUT_ALLOWANCE_TOKENS = 4_000;
-export const DEFAULT_REPORT_OUTPUT_ALLOWANCE_TOKENS = 1_000;
+export {
+  DEFAULT_CHECKPOINT_OUTPUT_ALLOWANCE_TOKENS,
+  MINIMUM_REPLY_HEADROOM_TOKENS,
+} from "./compaction-boundaries.js";
+export const DEFAULT_REPORT_OUTPUT_ALLOWANCE_TOKENS = 15_000;
 export const COMPACTOR_OUTPUT_FRAMING_ALLOWANCE_TOKENS = 64;
+export const MIN_COMPACTOR_SOURCE_INPUT_RATIO = 0.2;
 
 export const COMPACTION_MECHANISMS = [
   "local_easy",
@@ -398,6 +402,8 @@ export type CompactorInputBudgetResult =
       providerMaxOutputTokens: number;
       fixedInputTokens: number;
       inputBudgetTokens: number;
+      /** Hard provider/context output ceiling, distinct from the two soft artefact targets. */
+      physicalOutputLimitTokens: number;
       checkpointOutputAllowanceTokens: number;
       reportOutputAllowanceTokens: number;
       outputFramingAllowanceTokens: typeof COMPACTOR_OUTPUT_FRAMING_ALLOWANCE_TOKENS;
@@ -412,6 +418,8 @@ export type CompactorInputBudgetResult =
       providerMaxOutputTokens: number;
       fixedInputTokens: number;
       inputBudgetTokens: 0;
+      /** Hard provider/context output ceiling, distinct from the two soft artefact targets. */
+      physicalOutputLimitTokens: number;
       checkpointOutputAllowanceTokens: number;
       reportOutputAllowanceTokens: number;
       outputFramingAllowanceTokens: typeof COMPACTOR_OUTPUT_FRAMING_ALLOWANCE_TOKENS;
@@ -449,12 +457,20 @@ export function resolveCompactorInputBudget(params: {
   );
   const headroomTokens = COMPACTOR_HEADROOM_TOKENS;
   const outputFramingAllowanceTokens = COMPACTOR_OUTPUT_FRAMING_ALLOWANCE_TOKENS; // secret-scan-ok: token budget
+  const minimumSourceInputTokens = Math.max(
+    1,
+    Math.floor(providerContractTokens * MIN_COMPACTOR_SOURCE_INPUT_RATIO),
+  );
+  const physicalOutputLimitTokens = Math.min(
+    providerMaxOutputTokens,
+    Math.max(
+      0,
+      providerContractTokens - headroomTokens - fixedInputTokens - minimumSourceInputTokens,
+    ),
+  );
   const clamps: CompactionClamp[] = [];
 
-  const maximumOutputs = Math.min(
-    providerMaxOutputTokens - outputFramingAllowanceTokens,
-    providerContractTokens - headroomTokens - fixedInputTokens - outputFramingAllowanceTokens - 1,
-  );
+  const maximumOutputs = physicalOutputLimitTokens - outputFramingAllowanceTokens;
   if (maximumOutputs < 2) {
     return {
       ok: false,
@@ -464,6 +480,7 @@ export function resolveCompactorInputBudget(params: {
       providerMaxOutputTokens,
       fixedInputTokens,
       inputBudgetTokens: 0,
+      physicalOutputLimitTokens,
       checkpointOutputAllowanceTokens: 1,
       reportOutputAllowanceTokens: 1,
       outputFramingAllowanceTokens,
@@ -514,6 +531,7 @@ export function resolveCompactorInputBudget(params: {
       providerMaxOutputTokens,
       fixedInputTokens,
       inputBudgetTokens: 0,
+      physicalOutputLimitTokens,
       checkpointOutputAllowanceTokens,
       reportOutputAllowanceTokens,
       outputFramingAllowanceTokens,
@@ -529,6 +547,7 @@ export function resolveCompactorInputBudget(params: {
     providerMaxOutputTokens,
     fixedInputTokens,
     inputBudgetTokens,
+    physicalOutputLimitTokens,
     checkpointOutputAllowanceTokens,
     reportOutputAllowanceTokens,
     outputFramingAllowanceTokens,

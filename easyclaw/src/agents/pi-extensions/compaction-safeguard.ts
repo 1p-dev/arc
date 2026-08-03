@@ -1,7 +1,12 @@
 import fs from "node:fs";
 import path from "node:path";
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
-import type { ExtensionAPI, FileOperations } from "@earendil-works/pi-coding-agent";
+import {
+  convertToLlm,
+  type ExtensionAPI,
+  type FileOperations,
+} from "@earendil-works/pi-coding-agent";
+import { serializeConversation } from "@earendil-works/pi-coding-agent/core/compaction";
 import type { CompactionPreparation } from "@earendil-works/pi-coding-agent/core/compaction/compaction";
 import {
   sessionEntryToContextMessages,
@@ -14,6 +19,9 @@ import { extractKeywords, isQueryStopWordToken } from "../../memory/query-expans
 import { readStampedTurnNo } from "../../sessions/external-user-input.js";
 import {
   EASY_COMPACTION_CHECKPOINT_HEADINGS,
+  EASY_COMPACTION_CHECKPOINT_TARGET_CHARS,
+  EASY_COMPACTION_CHECKPOINT_TARGET_TOKENS,
+  EASY_COMPACTION_HISTORY_TARGET_TOKENS,
   prefixCompactionMarkerToMessage,
   renderProvisionalCompactionEntryMarker,
   validateCheckpointStructure,
@@ -46,10 +54,14 @@ import {
   resolveContextWindowTokens,
   summarizeInStages,
   summarizeInStagesV2,
+  warnIfCompactionArtifactExceedsSoftTarget,
 } from "../compaction.js";
 import { collectTextContentBlocks } from "../content-blocks.js";
 import { sanitizeForPromptLiteral, wrapUntrustedPromptDataBlock } from "../sanitize-for-prompt.js";
-import { repairToolUseResultPairing } from "../session-transcript-repair.js";
+import {
+  repairToolUseResultPairing,
+  stripToolResultDetails,
+} from "../session-transcript-repair.js";
 import {
   composeSplitTurnInstructions,
   resolveCompactionInstructions,
@@ -68,7 +80,7 @@ const TURN_PREFIX_INSTRUCTIONS =
   " early progress, and any details needed to understand the retained suffix.";
 const MAX_TOOL_FAILURES = 8;
 const MAX_TOOL_FAILURE_CHARS = 240;
-const MAX_COMPACTION_SUMMARY_CHARS = 16_000;
+const COMPACTION_SUMMARY_TARGET_CHARS = EASY_COMPACTION_CHECKPOINT_TARGET_CHARS;
 const MAX_FILE_OPS_SECTION_CHARS = 2_000;
 const MAX_FILE_OPS_LIST_CHARS = 900;
 const SUMMARY_TRUNCATED_MARKER = "\n\n[Compaction summary truncated to fit budget]";
@@ -79,6 +91,8 @@ const MAX_QUALITY_GUARD_MAX_RETRIES = 3;
 const MAX_RECENT_TURN_TEXT_CHARS = 600;
 const MAX_EXTRACTED_IDENTIFIERS = 12;
 const MAX_UNTRUSTED_INSTRUCTION_CHARS = 4000;
+const MAX_RETAINED_TRAIL_HINT_CHARS = 20_000;
+const RETAINED_TRAIL_OMISSION_MARKER = "[Earlier retained trail omitted from this bounded view.]\n";
 const MAX_ASK_OVERLAP_TOKENS = 12;
 const MIN_ASK_OVERLAP_TOKENS_FOR_DOUBLE_MATCH = 3;
 const REQUIRED_SUMMARY_SECTIONS = EASY_COMPACTION_CHECKPOINT_HEADINGS;
@@ -104,6 +118,7 @@ type MarkedCompactionSource = {
   coveredRange: CompactionCoveredRange;
   orderedEntryIds: string[];
   originalMessageByMarkedMessage: Map<AgentMessage, AgentMessage>;
+  retainedTrailMessages: AgentMessage[];
 };
 
 type MarkedCompactionSourceResult =
@@ -137,6 +152,14 @@ function buildMarkedCompactionSource(params: {
   if (firstKeptEntryIndex < 0) return { ok: false, reason: "first_kept_entry_missing" };
   const discardedEntries = params.branchEntries.slice(boundaryStart, firstKeptEntryIndex);
   if (discardedEntries.length === 0) return { ok: false, reason: "empty_discarded_range" };
+  let retainedTrailMessages: AgentMessage[];
+  try {
+    retainedTrailMessages = params.branchEntries
+      .slice(firstKeptEntryIndex)
+      .flatMap((entry) => sessionEntryToContextMessages(entry));
+  } catch {
+    return { ok: false, reason: "preparation_entry_identity_mismatch" };
+  }
   const orderedEntryIds = discardedEntries.map((entry) => entry.id);
   if (new Set(orderedEntryIds).size !== orderedEntryIds.length) {
     return { ok: false, reason: "duplicate_entry_id" };
@@ -253,8 +276,35 @@ function buildMarkedCompactionSource(params: {
       coveredRange,
       orderedEntryIds,
       originalMessageByMarkedMessage,
+      retainedTrailMessages,
     },
   };
+}
+
+function buildRetainedTrailContinuityHint(
+  retainedTrailMessages: readonly AgentMessage[],
+): string | undefined {
+  if (retainedTrailMessages.length === 0) return undefined;
+  const serialized = serializeConversation(
+    convertToLlm(stripToolResultDetails([...retainedTrailMessages])),
+  ).trim();
+  if (!serialized) return undefined;
+  const body =
+    serialized.length <= MAX_RETAINED_TRAIL_HINT_CHARS
+      ? serialized
+      : `${RETAINED_TRAIL_OMISSION_MARKER}${serialized.slice(
+          -(MAX_RETAINED_TRAIL_HINT_CHARS - RETAINED_TRAIL_OMISSION_MARKER.length),
+        )}`;
+  return wrapUntrustedPromptDataBlock({
+    label: "Retained trail (remains verbatim after compaction)",
+    text: body,
+    maxChars: MAX_RETAINED_TRAIL_HINT_CHARS,
+  });
+}
+
+function composeContinuityHints(...hints: Array<string | undefined>): string | undefined {
+  const present = hints.map((hint) => hint?.trim()).filter((hint): hint is string => Boolean(hint));
+  return present.length > 0 ? present.join("\n\n") : undefined;
 }
 
 function clampNonNegativeInt(value: unknown, fallback: number): number {
@@ -440,7 +490,7 @@ function formatFileOperations(readFiles: string[], modifiedFiles: string[]): str
   return capCompactionSummary(combined, MAX_FILE_OPS_SECTION_CHARS);
 }
 
-function capCompactionSummary(summary: string, maxChars = MAX_COMPACTION_SUMMARY_CHARS): string {
+function capCompactionSummary(summary: string, maxChars: number): string {
   if (maxChars <= 0 || summary.length <= maxChars) {
     return summary;
   }
@@ -456,7 +506,7 @@ function capCompactionSummary(summary: string, maxChars = MAX_COMPACTION_SUMMARY
 function capCompactionSummaryPreservingSuffix(
   summaryBody: string,
   suffix: string,
-  maxChars = MAX_COMPACTION_SUMMARY_CHARS,
+  maxChars: number,
 ): string {
   if (!suffix) {
     return capCompactionSummary(summaryBody, maxChars);
@@ -807,50 +857,6 @@ function formatLatestPendingAskSection(latestAsk: string | null): string {
   return `\n\n## Latest pending user ask\n- ${capped}`;
 }
 
-function truncateCheckpointSection(value: string, maxChars: number): string {
-  if (value.length <= maxChars) return value;
-  if (maxChars <= 3) return value.slice(0, maxChars);
-  return `${value.slice(0, maxChars - 3)}...`;
-}
-
-function capCanonicalCheckpoint(checkpoint: string, maxChars: number): string | null {
-  const validation = validateCheckpointStructure(checkpoint, { allowOversized: true });
-  if (!validation.ok) return null;
-  if (checkpoint.length <= maxChars) return checkpoint;
-  const contents = EASY_COMPACTION_CHECKPOINT_HEADINGS.map(
-    (heading) => validation.sections[heading]?.trim() || "- None captured.",
-  );
-  const headingChars = EASY_COMPACTION_CHECKPOINT_HEADINGS.reduce(
-    (sum, heading) => sum + heading.length,
-    0,
-  );
-  const separatorChars = EASY_COMPACTION_CHECKPOINT_HEADINGS.length * 2 - 1;
-  let remaining = maxChars - headingChars - separatorChars;
-  if (remaining < EASY_COMPACTION_CHECKPOINT_HEADINGS.length * 8) return null;
-
-  const budgets = new Array<number>(contents.length).fill(0);
-  let open = contents.map((_content, index) => index);
-  while (open.length > 0 && remaining > 0) {
-    const share = Math.max(1, Math.floor(remaining / open.length));
-    const nextOpen: number[] = [];
-    for (const index of open) {
-      const needed = Math.max(0, (contents[index]?.length ?? 0) - (budgets[index] ?? 0));
-      const allocation = Math.min(share, needed);
-      budgets[index] = (budgets[index] ?? 0) + allocation;
-      remaining -= allocation;
-      if (allocation < needed) nextOpen.push(index);
-    }
-    if (nextOpen.length === open.length && share <= 0) break;
-    open = nextOpen;
-  }
-  const capped = EASY_COMPACTION_CHECKPOINT_HEADINGS.map((heading, index) => {
-    const budget = budgets[index] ?? 0;
-    const content = truncateCheckpointSection(contents[index] ?? "", budget);
-    return `${heading}\n${content}`;
-  }).join("\n");
-  return validateCheckpointStructure(capped).ok ? capped : null;
-}
-
 function assembleFinalCheckpoint(params: {
   checkpoint: string;
   deterministicSections: readonly DeterministicCheckpointSection[];
@@ -868,28 +874,9 @@ function assembleFinalCheckpoint(params: {
       (left, right) =>
         DETERMINISTIC_SECTION_PRIORITY[left.kind] - DETERMINISTIC_SECTION_PRIORITY[right.kind],
     );
-  let selected = [...sections];
-  let suffix = renderSuffix(selected);
-  const minimumCheckpointBudget = 1_000;
-  let partial = false;
-  while (
-    suffix.length > MAX_COMPACTION_SUMMARY_CHARS - minimumCheckpointBudget &&
-    selected.length > 1
-  ) {
-    selected.shift();
-    partial = true;
-    suffix = renderSuffix(selected);
-  }
-  if (suffix.length > MAX_COMPACTION_SUMMARY_CHARS - minimumCheckpointBudget) return null;
-  const checkpointBudget = MAX_COMPACTION_SUMMARY_CHARS - suffix.length;
-  const cappedCheckpoint = capCanonicalCheckpoint(params.checkpoint, checkpointBudget);
-  if (!cappedCheckpoint) return null;
-  if (!validateCheckpointStructure(cappedCheckpoint).safeToDiscard) return null;
-  if (cappedCheckpoint !== params.checkpoint) partial = true;
-  const finalCheckpoint = appendSummarySection(cappedCheckpoint, suffix);
-  return finalCheckpoint.length <= MAX_COMPACTION_SUMMARY_CHARS
-    ? { checkpoint: finalCheckpoint, partial }
-    : null;
+  if (!validateCheckpointStructure(params.checkpoint).safeToDiscard) return null;
+  const finalCheckpoint = appendSummarySection(params.checkpoint, renderSuffix(sections));
+  return { checkpoint: finalCheckpoint, partial: false };
 }
 
 function sanitizeExtractedIdentifier(value: string): string {
@@ -1262,6 +1249,9 @@ export default function compactionSafeguardExtension(api: ExtensionAPI): void {
       const managedTurnPrefixMessages = preparation.turnPrefixMessages;
       const operationCoveredRange = markedSource.source.coveredRange;
       const orderedEntryIds = markedSource.source.orderedEntryIds;
+      const retainedTrailContinuityHint = buildRetainedTrailContinuityHint(
+        markedSource.source.retainedTrailMessages,
+      );
       const managedAdaptiveRatio = computeAdaptiveChunkRatio(
         [...messagesToSummarize, ...managedTurnPrefixMessages],
         contextWindowTokens,
@@ -1376,6 +1366,7 @@ export default function compactionSafeguardExtension(api: ExtensionAPI): void {
               previousSummary,
               instructionBlocks,
               reportInstructions,
+              continuityHints: retainedTrailContinuityHint,
               expectedNonce: operationId,
               reportRetryBudget,
             });
@@ -1397,6 +1388,7 @@ export default function compactionSafeguardExtension(api: ExtensionAPI): void {
               previousSummary,
               instructionBlocks,
               reportInstructions,
+              continuityHints: retainedTrailContinuityHint,
               expectedNonce: operationId,
               reportRetryBudget,
             });
@@ -1420,8 +1412,10 @@ export default function compactionSafeguardExtension(api: ExtensionAPI): void {
                 signal,
                 reportOutputAllowanceTokens: runtime?.reportOutputAllowanceTokens, // secret-scan-ok: token budget
                 maxChunkTokens: managedMaxChunkTokens, // secret-scan-ok: token budget
-                continuityHints:
+                continuityHints: composeContinuityHints(
+                  retainedTrailContinuityHint,
                   "These messages are preserved as deterministic excerpts outside the checkpoint.",
+                ),
                 instructionBlocks,
                 reportInstructions,
                 expectedNonce: operationId,
@@ -1444,6 +1438,7 @@ export default function compactionSafeguardExtension(api: ExtensionAPI): void {
               instructionBlocks,
               reportInstructions,
               variant: "split_turn",
+              continuityHints: retainedTrailContinuityHint,
               expectedNonce: operationId,
               reportRetryBudget,
             });
@@ -1464,10 +1459,18 @@ export default function compactionSafeguardExtension(api: ExtensionAPI): void {
               { kind: "workspace_rules", content: workspaceContext },
             ],
           });
-          const structural =
-            finalAssembly && finalAssembly.checkpoint.length <= MAX_COMPACTION_SUMMARY_CHARS
-              ? { ok: true, reasons: [] as string[] }
-              : { ok: false, reasons: ["final_checkpoint_assembly_failed"] };
+          const structural = finalAssembly
+            ? { ok: true, reasons: [] as string[] }
+            : { ok: false, reasons: ["final_checkpoint_assembly_failed"] };
+          if (finalAssembly) {
+            warnIfCompactionArtifactExceedsSoftTarget({
+              artifact: "checkpoint",
+              text: finalAssembly.checkpoint,
+              targetTokens:
+                runtime?.checkpointOutputAllowanceTokens ??
+                EASY_COMPACTION_CHECKPOINT_TARGET_TOKENS,
+            });
+          }
           const guardedQuality =
             finalAssembly && qualityGuardEnabled
               ? auditSummaryQuality({
@@ -1491,6 +1494,8 @@ export default function compactionSafeguardExtension(api: ExtensionAPI): void {
                   fragments: reportFragments,
                   orderedEntryIds,
                   operationCoveredRange,
+                  historyTargetTokens:
+                    runtime?.reportOutputAllowanceTokens ?? EASY_COMPACTION_HISTORY_TARGET_TOKENS,
                 })
               : { ok: false as const, reason: "group_reportless" };
           const hasValidReport = assembledReport.ok;
@@ -1574,6 +1579,8 @@ export const __testing = {
     compactionSafeguardDeps.generateCompactionReportV2 = next ?? generateCompactionReportV2;
   },
   buildMarkedCompactionSource,
+  buildRetainedTrailContinuityHint,
+  composeContinuityHints,
   buildV2CompactionInstructionBlocks,
   assembleFinalCheckpoint,
   collectToolFailures,
@@ -1600,8 +1607,9 @@ export const __testing = {
   BASE_CHUNK_RATIO,
   MIN_CHUNK_RATIO,
   SAFETY_MARGIN,
-  MAX_COMPACTION_SUMMARY_CHARS,
+  COMPACTION_SUMMARY_TARGET_CHARS,
   MAX_FILE_OPS_SECTION_CHARS,
+  MAX_RETAINED_TRAIL_HINT_CHARS,
   MAX_FILE_OPS_LIST_CHARS,
   SUMMARY_TRUNCATED_MARKER,
 } as const;

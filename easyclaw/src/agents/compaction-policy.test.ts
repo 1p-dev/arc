@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   DEFAULT_CHECKPOINT_OUTPUT_ALLOWANCE_TOKENS,
   DEFAULT_REPORT_OUTPUT_ALLOWANCE_TOKENS,
+  MIN_COMPACTOR_SOURCE_INPUT_RATIO,
   resolveCompactionPolicy,
   resolveCompactorInputBudget,
 } from "./compaction-policy.js";
@@ -228,7 +229,7 @@ describe("resolveCompactionPolicy", () => {
 describe("resolveCompactorInputBudget", () => {
   it("reserves both output allowances and the fixed estimation headroom", () => {
     const result = resolveCompactorInputBudget({
-      contextWindowTokens: 32_000,
+      contextWindowTokens: 64_000,
       fixedInputTokens: 2_000,
     });
 
@@ -238,7 +239,43 @@ describe("resolveCompactorInputBudget", () => {
       reportOutputAllowanceTokens: DEFAULT_REPORT_OUTPUT_ALLOWANCE_TOKENS,
       outputFramingAllowanceTokens: 64,
       headroomTokens: 1_000,
-      inputBudgetTokens: 23_936,
+      inputBudgetTokens: 35_936,
+      physicalOutputLimitTokens: 48_200,
+    });
+  });
+
+  it("separates soft artefact targets from the physical request-output limit", () => {
+    const result = resolveCompactorInputBudget({
+      contextWindowTokens: 64_000,
+      providerMaxOutputTokens: 40_000,
+      fixedInputTokens: 2_000,
+    });
+
+    expect(result).toMatchObject({
+      ok: true,
+      checkpointOutputAllowanceTokens: 10_000,
+      reportOutputAllowanceTokens: 15_000,
+      physicalOutputLimitTokens: 40_000,
+    });
+    expect(result.physicalOutputLimitTokens).toBeGreaterThan(
+      result.checkpointOutputAllowanceTokens +
+        result.reportOutputAllowanceTokens +
+        result.outputFramingAllowanceTokens,
+    );
+  });
+
+  it("reserves a 15k history allowance when the model contract permits it", () => {
+    expect(DEFAULT_REPORT_OUTPUT_ALLOWANCE_TOKENS).toBe(15_000);
+    expect(
+      resolveCompactorInputBudget({
+        contextWindowTokens: 64_000,
+        providerMaxOutputTokens: 32_000,
+        fixedInputTokens: 2_000,
+      }),
+    ).toMatchObject({
+      ok: true,
+      checkpointOutputAllowanceTokens: 10_000,
+      reportOutputAllowanceTokens: 15_000,
     });
   });
 
@@ -254,6 +291,31 @@ describe("resolveCompactorInputBudget", () => {
     expect(
       result.checkpointOutputAllowanceTokens + result.reportOutputAllowanceTokens,
     ).toBeLessThanOrEqual(2_000);
+    expect(
+      result.fixedInputTokens +
+        result.inputBudgetTokens +
+        result.checkpointOutputAllowanceTokens +
+        result.reportOutputAllowanceTokens +
+        result.outputFramingAllowanceTokens +
+        result.headroomTokens,
+    ).toBeLessThanOrEqual(result.providerContractTokens);
+  });
+
+  it("keeps a useful source chunk for a 32k compactor with 10k of fixed input", () => {
+    const result = resolveCompactorInputBudget({
+      contextWindowTokens: 32_000,
+      fixedInputTokens: 10_000,
+    });
+
+    expect(result.ok).toBe(true);
+    expect(result.inputBudgetTokens).toBeGreaterThanOrEqual(
+      32_000 * MIN_COMPACTOR_SOURCE_INPUT_RATIO,
+    );
+    expect(result.reportOutputAllowanceTokens).toBeLessThan(DEFAULT_REPORT_OUTPUT_ALLOWANCE_TOKENS);
+    expect(result.checkpointOutputAllowanceTokens / result.reportOutputAllowanceTokens).toBeCloseTo(
+      DEFAULT_CHECKPOINT_OUTPUT_ALLOWANCE_TOKENS / DEFAULT_REPORT_OUTPUT_ALLOWANCE_TOKENS,
+      3,
+    );
     expect(
       result.fixedInputTokens +
         result.inputBudgetTokens +

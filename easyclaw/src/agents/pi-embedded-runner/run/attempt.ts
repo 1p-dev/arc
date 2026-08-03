@@ -3552,6 +3552,8 @@ export async function runEmbeddedAttempt(
                     estimatedImmutablePromptTokens:
                       /* secret-scan-ok -- token count */ nextEstimatedImmutablePromptTokens,
                     compactionKeepRecentTokens,
+                    checkpointOutputAllowanceTokens:
+                      params.config?.agents?.defaults?.compaction?.checkpointOutputAllowanceTokens,
                   }
                 : {}),
               compactionTriggerTokens:

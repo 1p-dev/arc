@@ -1035,15 +1035,15 @@ export const FIELD_HELP: Record<string, string> = {
   "agents.defaults.compaction.reserveTokens":
     "Token headroom reserved for reply generation and tool output after compaction runs. Use higher reserves for verbose/tool-heavy sessions, and lower reserves when maximizing retained history matters more.",
   "agents.defaults.compaction.keepRecentTokens":
-    "Minimum token budget preserved from the most recent conversation window during compaction. Use higher values to protect immediate context continuity and lower values to keep more long-tail history.",
+    "Minimum token budget preserved from the most recent conversation window during compaction (safeguard default: 5000). This retained trail remains verbatim after the checkpoint; use higher values to protect immediate continuity and lower values to keep more long-tail history.",
   "agents.defaults.compaction.triggerTokens":
     "Optional projected-input token threshold for Easy-owned compaction. Leave unset to derive a model-relative threshold from the effective window, reserve, mandatory prompt, retained-history target, and checkpoint reduction floor. Use an explicit value only for an earlier viable trigger; Easy raises values that would compact too little history and lowers values later than the derived default.",
   "agents.defaults.compaction.checkpointOutputAllowanceTokens":
-    "Output token allowance reserved for the durable compaction checkpoint (default: 4000). It is clamped with the report allowance to fit the active candidate's context window.",
+    "Soft output target for the durable continuation checkpoint (default: 10000 tokens). Easy preserves a valid checkpoint that modestly exceeds this target; the combined provider output and context budget remains the hard safety bound.",
   "agents.defaults.compaction.reportOutputAllowanceTokens":
-    "Output token allowance reserved for the searchable compaction report (default: 1000). It is budgeted separately even when the current compactor emits a single artifact.",
+    "Soft output target for the searchable compaction history summary (default: 15000 tokens). Easy preserves a valid history summary that modestly exceeds this target; the combined provider output, context and storage budgets remain the hard safety bounds.",
   "agents.defaults.compaction.reportInstructions":
-    "Optional operator-owned content template for searchable compaction reports (maximum 4,000 characters). It controls which important facts are listed; Easy still enforces the report tag, size cap, one-item-per-line format and exact entry-id citation grammar.",
+    "Optional operator-owned content template for searchable compaction history summaries (maximum 4,000 characters). It controls which substantive facts are listed; Easy still enforces the history tag, one-item-per-line format and exact entry-id citation grammar.",
   "agents.defaults.compaction.openaiServerCompaction":
     "Explicitly enables OpenAI Responses server-side compaction for managed sessions (default: false). Leave disabled to use Easy-owned warning, scheduling and persistence semantics.",
   "agents.defaults.compaction.reserveTokensFloor":

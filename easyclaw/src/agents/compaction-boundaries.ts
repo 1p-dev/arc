@@ -7,7 +7,7 @@ export const MINIMUM_WARNING_GAP_TOKENS = 10_000;
 export const WARNING_REARM_WINDOW_RATIO = 0.05;
 export const COMPACTOR_HEADROOM_TOKENS = 1_000;
 export const MINIMUM_REPLY_HEADROOM_TOKENS = 1_000;
-export const MAX_CHECKPOINT_CONTEXT_TOKENS = 4_000;
+export const DEFAULT_CHECKPOINT_OUTPUT_ALLOWANCE_TOKENS = 10_000;
 export const MINIMUM_COMPACTION_SAVINGS_TOKENS = 1_000;
 
 export type CompactionBoundarySuppression = "openai_server";
@@ -48,6 +48,8 @@ export type ResolveCompactionBoundariesParams = {
   estimatedImmutablePromptTokens?: number;
   /** Configured recent-history preference used to avoid a non-reductive cut. */
   compactionKeepRecentTokens?: number;
+  /** Soft checkpoint output target used to keep the replacement reductive. */
+  checkpointOutputAllowanceTokens?: number;
   /** An Easy-owned trigger may request an earlier viable threshold. */
   compactionTriggerTokens?: number;
   automaticCompactionEnabled?: boolean;
@@ -124,6 +126,10 @@ export function resolveCompactionBoundaries(
     );
   const compactionKeepRecentTokens =
     /* secret-scan-ok -- token count */ normalizePositiveInteger(params.compactionKeepRecentTokens);
+  const checkpointOutputAllowanceTokens =
+    /* secret-scan-ok -- token count */
+    normalizePositiveInteger(params.checkpointOutputAllowanceTokens) ??
+    DEFAULT_CHECKPOINT_OUTPUT_ALLOWANCE_TOKENS;
   const managedViabilityInputsAvailable =
     estimatedImmutablePromptTokens !== undefined && compactionKeepRecentTokens !== undefined;
   const minimumReplyHeadroomTokens = Math.min(
@@ -147,7 +153,7 @@ export function resolveCompactionBoundaries(
       ? undefined
       : estimatedImmutablePromptTokens! +
         compactionKeepRecentTokens! +
-        MAX_CHECKPOINT_CONTEXT_TOKENS +
+        checkpointOutputAllowanceTokens +
         MINIMUM_COMPACTION_SAVINGS_TOKENS;
   const impossibleFitReason =
     managedViabilityInputsAvailable &&
@@ -222,7 +228,7 @@ export function resolveCompactionBoundaries(
             retainedHistoryTargetTokens:
               /* secret-scan-ok -- token count */ compactionKeepRecentTokens,
             checkpointAllowanceTokens:
-              /* secret-scan-ok -- token count */ MAX_CHECKPOINT_CONTEXT_TOKENS,
+              /* secret-scan-ok -- token count */ checkpointOutputAllowanceTokens,
             replyHeadroomTokens: /* secret-scan-ok -- token count */ minimumReplyHeadroomTokens,
             minimumSavingsTokens:
               /* secret-scan-ok -- token count */ MINIMUM_COMPACTION_SAVINGS_TOKENS,

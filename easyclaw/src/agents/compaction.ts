@@ -9,7 +9,8 @@ import {
 import type { AgentCompactionIdentifierPolicy } from "../config/types.agent-defaults.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import {
-  EASY_COMPACTION_REPORT_MAX_CHARS,
+  EASY_COMPACTION_CHECKPOINT_TARGET_TOKENS,
+  EASY_COMPACTION_HISTORY_TARGET_TOKENS,
   PROVISIONAL_EASY_ENTRY_MARKER_PATTERN,
   decodeEasyCompactionResponse,
   parseProvisionalCompactionEntryMarkers,
@@ -33,6 +34,29 @@ const log = createSubsystemLogger("compaction");
 const compactionDeps = {
   runEasyCompactorCall,
 };
+
+export function warnIfCompactionArtifactExceedsSoftTarget(params: {
+  artifact: "checkpoint" | "history";
+  text: string;
+  targetTokens: number;
+}): boolean {
+  const defaultTargetTokens =
+    params.artifact === "checkpoint"
+      ? EASY_COMPACTION_CHECKPOINT_TARGET_TOKENS
+      : EASY_COMPACTION_HISTORY_TARGET_TOKENS;
+  const targetTokens =
+    Number.isFinite(params.targetTokens) && params.targetTokens > 0
+      ? Math.floor(params.targetTokens)
+      : defaultTargetTokens;
+  const estimatedTokens = Math.ceil(params.text.length / 4); // secret-scan-ok -- token estimate
+  if (estimatedTokens <= targetTokens) return false;
+  log.warn(
+    `[compaction-soft-target] artifact=${params.artifact} actualChars=${params.text.length} ` +
+      `estimatedTokens=${estimatedTokens} targetTokens=${targetTokens} ` +
+      `action=preserved.`,
+  );
+  return true;
+}
 
 export const BASE_CHUNK_RATIO = 0.4;
 export const MIN_CHUNK_RATIO = 0.15;
@@ -482,6 +506,7 @@ export function assembleCompactionReportFragments(params: {
   fragments: readonly CompactionReportFragment[];
   orderedEntryIds: readonly string[];
   operationCoveredRange: CompactionCoveredRange;
+  historyTargetTokens?: number;
 }):
   | {
       ok: true;
@@ -542,41 +567,15 @@ export function assembleCompactionReportFragments(params: {
   if (orderedFragments.length === 0) return { ok: false, reason: "missing_report_fragments" };
 
   const joined = orderedFragments.map((item) => item.fragment.report.trim()).join("\n\n");
-  if (joined.length <= EASY_COMPACTION_REPORT_MAX_CHARS) {
-    return {
-      ok: true,
-      report: joined,
-      omitted: false,
-      coveredRange: params.operationCoveredRange,
-    };
-  }
-
-  const reportChoices = orderedFragments.map(({ fragment }) => {
-    const citation = JSON.stringify({
-      fromEntryId: fragment.coveredRange.firstEntryId,
-      toEntryId: fragment.coveredRange.lastEntryId,
-    });
-    return {
-      full: fragment.report.trim(),
-      minimal: `- Covered source range. ${citation}`,
-    };
+  warnIfCompactionArtifactExceedsSoftTarget({
+    artifact: "history",
+    text: joined,
+    targetTokens: params.historyTargetTokens ?? EASY_COMPACTION_HISTORY_TARGET_TOKENS, // secret-scan-ok -- token target
   });
-  const selected = reportChoices.map((choice) => choice.minimal);
-  let usedChars = selected.reduce((total, value) => total + value.length, 0);
-  usedChars += Math.max(0, selected.length - 1) * 2;
-  if (usedChars > EASY_COMPACTION_REPORT_MAX_CHARS) {
-    return { ok: false, reason: "report_cap_too_small_for_ranges" };
-  }
-  for (const [index, choice] of reportChoices.entries()) {
-    const upgradedChars = usedChars - choice.minimal.length + choice.full.length;
-    if (upgradedChars > EASY_COMPACTION_REPORT_MAX_CHARS) continue;
-    selected[index] = choice.full;
-    usedChars = upgradedChars;
-  }
   return {
     ok: true,
-    report: selected.join("\n\n"),
-    omitted: true,
+    report: joined,
+    omitted: false,
     coveredRange: params.operationCoveredRange,
   };
 }

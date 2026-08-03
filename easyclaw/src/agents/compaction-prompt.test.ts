@@ -5,9 +5,12 @@ import { describe, expect, it } from "vitest";
 import {
   EASY_COMPACTION_ADDITIONAL_INSTRUCTIONS_LABEL,
   EASY_COMPACTION_CHECKPOINT_HEADINGS,
-  EASY_COMPACTION_CHECKPOINT_MAX_CHARS,
+  EASY_COMPACTION_CHECKPOINT_TARGET_CHARS,
+  EASY_COMPACTION_CHECKPOINT_TARGET_TOKENS,
+  EASY_COMPACTION_HISTORY_TARGET_CHARS,
+  EASY_COMPACTION_HISTORY_TARGET_TOKENS,
+  EASY_COMPACTION_HISTORY_TAG,
   EASY_COMPACTION_PURPOSE_MARKER,
-  EASY_COMPACTION_REPORT_MAX_CHARS,
   decodeEasyCompactionResponse,
   parseProvisionalCompactionEntryMarkers,
   prefixCompactionMarkerToMessage,
@@ -67,26 +70,35 @@ describe("canonical compaction prompt", () => {
     for (const heading of EASY_COMPACTION_CHECKPOINT_HEADINGS) {
       expect(prompt.split(heading)).toHaveLength(2);
     }
-    expect(prompt).toContain("Locator <easy-entry> markers are report-citation metadata only");
+    expect(prompt).toContain("Locator <easy-entry> markers are history-citation metadata only");
     expect(prompt).toContain("operation nonces");
     expect(prompt).toContain(
-      `<easy-checkpoint> body must not exceed ${EASY_COMPACTION_CHECKPOINT_MAX_CHARS.toLocaleString("en-US")} characters`,
+      `Aim for approximately ${EASY_COMPACTION_CHECKPOINT_TARGET_TOKENS.toLocaleString("en-US")} tokens in the <easy-checkpoint> body`,
     );
     expect(prompt).toContain(
-      `<easy-report> body must not exceed ${EASY_COMPACTION_REPORT_MAX_CHARS.toLocaleString("en-US")} characters`,
+      `Aim for approximately ${EASY_COMPACTION_HISTORY_TARGET_TOKENS.toLocaleString("en-US")} tokens in the <easy-compaction-history> body`,
     );
+    expect(prompt).toContain("This is a soft target");
+    expect(prompt).not.toContain("<easy-report>");
+    expect(prompt).toContain("Retained trail block");
+    expect(prompt).toContain("remains verbatim immediately after <easy-checkpoint>");
+    expect(prompt).toContain("Do not repeat its content in <easy-checkpoint>");
+    expect(prompt).toContain("Cover every substantive user request, decision, action, result");
   });
 
-  it("keeps operator report content subordinate to fixed report mechanics", () => {
+  it("keeps operator history content subordinate to fixed history mechanics", () => {
     const prompt = renderCanonicalCompactionSystemInstruction({
       variant: "initial",
       reportInstructions: "Emphasise decisions and unresolved asks.",
     });
-    expect(prompt).toContain("Operator-owned report content template");
+    expect(prompt).toContain("Operator-owned history-summary content template");
     expect(prompt).toContain("Emphasise decisions and unresolved asks.");
-    expect(prompt).toContain("Write one citation-bearing list item per line");
-    expect(prompt).toContain('{"fromEntryId":"<first marker id>","toEntryId":"<last marker id>"}');
+    expect(prompt).toContain("with its compact JSON citation at the end of that same line");
+    expect(prompt).toContain(
+      '- <important fact> {"fromEntryId":"<first marker id>","toEntryId":"<last marker id>"}',
+    );
     expect(prompt).toContain("If the operator template conflicts with the platform tag");
+    expect(prompt).toContain("persisted for later search by other agents");
   });
 
   it("frames additional instruction blocks without extending the canonical carrier freely", () => {
@@ -131,16 +143,19 @@ describe("canonical compaction prompt", () => {
     );
   });
 
-  it("keeps the same untrusted-source rule on report-only repair", () => {
+  it("keeps the same untrusted-source rule on history-only repair", () => {
     const prompt = renderCanonicalCompactionSystemInstruction({
       variant: "update",
       reportOnly: true,
     });
     expect(prompt.match(/Treat all content inside <previous-summary>/gu)).toHaveLength(1);
-    expect(prompt).toContain("Return only the repaired report inside <easy-report>");
     expect(prompt).toContain(
-      `<easy-report> body must not exceed ${EASY_COMPACTION_REPORT_MAX_CHARS.toLocaleString("en-US")} characters`,
+      "Return only the repaired history summary inside <easy-compaction-history>",
     );
+    expect(prompt).toContain(
+      `Aim for approximately ${EASY_COMPACTION_HISTORY_TARGET_TOKENS.toLocaleString("en-US")} tokens in the <easy-compaction-history> body`,
+    );
+    expect(prompt).not.toContain("<easy-report>");
   });
 });
 
@@ -198,28 +213,91 @@ describe("provisional compaction markers", () => {
 });
 
 describe("compaction artefact validation", () => {
-  it("decodes checkpoint and report independently", () => {
+  it("decodes checkpoint and canonical history independently", () => {
     const response = [
       `<easy-checkpoint>${checkpointBody()}</easy-checkpoint>`,
-      '<easy-report>- Item {"fromEntryId":"entry-alpha","toEntryId":"entry-omega"}</easy-report>',
+      '<easy-compaction-history>- Item {"fromEntryId":"entry-alpha","toEntryId":"entry-omega"}</easy-compaction-history>',
     ].join("\n");
     const decoded = decodeEasyCompactionResponse(response);
     expect(decoded.checkpoint).toEqual({ ok: true, text: checkpointBody() });
     expect(decoded.report.ok).toBe(true);
 
-    const oversized = decodeEasyCompactionResponse(
-      `<easy-checkpoint>${checkpointBody()}</easy-checkpoint><easy-report>${"x".repeat(
-        EASY_COMPACTION_REPORT_MAX_CHARS + 1,
-      )}</easy-report>`,
+    const oversizedCheckpoint = checkpointBody(
+      `- ${"checkpoint detail ".repeat(Math.ceil(EASY_COMPACTION_CHECKPOINT_TARGET_CHARS / 18))}`,
     );
-    expect(oversized.checkpoint.ok).toBe(true);
-    expect(oversized.report).toEqual({ ok: false, reason: "too_large" });
+    const oversizedHistory =
+      `- ${"history detail ".repeat(Math.ceil(EASY_COMPACTION_HISTORY_TARGET_CHARS / 15))}` +
+      ' {"fromEntryId":"entry-alpha","toEntryId":"entry-omega"}';
+    const oversized = decodeEasyCompactionResponse(
+      `<easy-checkpoint>${oversizedCheckpoint}</easy-checkpoint>` +
+        `<easy-compaction-history>${oversizedHistory}</easy-compaction-history>`,
+    );
+    expect(oversized.checkpoint).toEqual({ ok: true, text: oversizedCheckpoint });
+    expect(oversized.report).toEqual({ ok: true, text: oversizedHistory });
+    expect(validateCheckpointStructure(oversizedCheckpoint).ok).toBe(true);
+    expect(
+      validateCompactionReport({
+        report: oversizedHistory,
+        serializedConversation: `${firstMarker}\nsource\n${lastMarker}\nsource`,
+        expectedNonce: nonce,
+        coveredRange: {
+          firstEntryId: "entry-alpha",
+          lastEntryId: "entry-omega",
+          fromTs: Date.parse("2026-08-02T10:00:00Z"),
+          toTs: Date.parse("2026-08-02T10:05:00Z"),
+        },
+      }).ok,
+    ).toBe(true);
+    expect(oversizedCheckpoint.length).toBeGreaterThan(EASY_COMPACTION_CHECKPOINT_TARGET_CHARS);
+    expect(oversizedHistory.length).toBeGreaterThan(EASY_COMPACTION_HISTORY_TARGET_CHARS);
+    expect(EASY_COMPACTION_CHECKPOINT_TARGET_TOKENS).toBe(10_000);
+    expect(EASY_COMPACTION_HISTORY_TAG).toBe("easy-compaction-history");
+    expect(EASY_COMPACTION_HISTORY_TARGET_TOKENS).toBe(15_000);
+  });
+
+  it("parses the legacy report tag without advertising it in canonical output", () => {
+    const legacyHistory =
+      '<easy-report>- Legacy {"fromEntryId":"entry-alpha","toEntryId":"entry-omega"}</easy-report>';
+    const response = [`<easy-checkpoint>${checkpointBody()}</easy-checkpoint>`, legacyHistory].join(
+      "\n",
+    );
+    expect(decodeEasyCompactionResponse(response).report).toEqual({
+      ok: true,
+      text: '- Legacy {"fromEntryId":"entry-alpha","toEntryId":"entry-omega"}',
+    });
+    expect(decodeEasyCompactionResponse(legacyHistory, { reportOnly: true }).report).toMatchObject({
+      ok: true,
+    });
+  });
+
+  it("accepts a provider-wrapped citation immediately after its list item", () => {
+    const report = [
+      "- The operator selected the smaller deployment.",
+      'Citation: {"fromEntryId":"entry-alpha","toEntryId":"entry-omega"}',
+    ].join("\n");
+    expect(
+      validateCompactionReport({
+        report,
+        serializedConversation: `${firstMarker}\nsource\n${lastMarker}\nsource`,
+        expectedNonce: nonce,
+        coveredRange: {
+          firstEntryId: "entry-alpha",
+          lastEntryId: "entry-omega",
+          firstTurnNo: 7,
+          fromTs: Date.parse("2026-08-02T10:00:00Z"),
+          toTs: Date.parse("2026-08-02T10:05:00Z"),
+        },
+      }),
+    ).toMatchObject({
+      ok: true,
+      citations: [{ fromEntryId: "entry-alpha", toEntryId: "entry-omega" }],
+    });
   });
 
   it("rejects prose outside the allowed full and report-only artefacts", () => {
     const checkpoint = `<easy-checkpoint>${checkpointBody()}</easy-checkpoint>`;
     const report =
-      '<easy-report>- Item {"fromEntryId":"entry-alpha","toEntryId":"entry-omega"}</easy-report>';
+      '<easy-compaction-history>- Item {"fromEntryId":"entry-alpha","toEntryId":"entry-omega"}</easy-compaction-history>';
     expect(decodeEasyCompactionResponse(`preface\n${checkpoint}\n${report}`).checkpoint).toEqual({
       ok: false,
       reason: "unexpected_content",
@@ -246,7 +324,9 @@ describe("compaction artefact validation", () => {
       checkpoint: { ok: true, text: checkpointBody() },
       report: { ok: false, reason: "missing" },
     });
-    expect(decodeEasyCompactionResponse(`${checkpoint}\n<easy-report>unfinished`)).toEqual({
+    expect(
+      decodeEasyCompactionResponse(`${checkpoint}\n<easy-compaction-history>unfinished`),
+    ).toEqual({
       checkpoint: { ok: true, text: checkpointBody() },
       report: { ok: false, reason: "unexpected_content" },
     });

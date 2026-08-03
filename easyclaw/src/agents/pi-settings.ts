@@ -2,6 +2,7 @@ import type { OpenClawConfig } from "../config/config.js";
 import type { ContextEngineInfo } from "../context-engine/types.js";
 
 export const DEFAULT_PI_COMPACTION_RESERVE_TOKENS_FLOOR = 20_000;
+export const DEFAULT_EASY_MANAGED_KEEP_RECENT_TOKENS = 5_000;
 
 type PiSettingsManagerLike = {
   getCompactionReserveTokens: () => number;
@@ -74,7 +75,11 @@ export function applyPiCompactionSettingsFromConfig(params: {
     configuredReserveTokens ?? currentReserveTokens,
     reserveTokensFloor,
   );
-  const targetKeepRecentTokens = configuredKeepRecentTokens ?? currentKeepRecentTokens;
+  const targetKeepRecentTokens =
+    configuredKeepRecentTokens ??
+    (isEasyManagedCompactionMode(compactionCfg?.mode)
+      ? DEFAULT_EASY_MANAGED_KEEP_RECENT_TOKENS
+      : currentKeepRecentTokens);
 
   const overrides: { reserveTokens?: number; keepRecentTokens?: number } = {};
   if (targetReserveTokens !== currentReserveTokens) {

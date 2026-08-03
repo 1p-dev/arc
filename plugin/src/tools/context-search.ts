@@ -699,7 +699,7 @@ async function handleSources(agentId: string, projectId?: string): Promise<strin
   lines.push("");
   lines.push("Built-in (always active):");
   lines.push(
-    "  fts5      | Full-text keyword search: jobs, tasks, sessions, messages, compaction reports, files, agents, skills",
+    "  fts5      | Full-text keyword search: jobs, tasks, sessions, messages, compaction histories, files, agents, skills",
   );
   lines.push(
     "              Types: job, task, session, session_message, compaction_report, workspace_file, agent, skill",
@@ -2422,8 +2422,8 @@ function deduplicateResults(results: UnifiedResult[]): UnifiedResult[] {
     // Normalise path for dedup (strip line ranges)
     const normPath = r.path.replace(/:\d+(-\d+)?$/, "").trim();
     // Normalise snippet for content-based dedup (first 60 chars, lowercase, no whitespace variance).
-    // Compaction reports are distinct operation records addressed by their
-    // compaction-entry paths; repeated report prose must not collapse them.
+    // Compaction histories are distinct operation records addressed by their
+    // compaction-entry paths; repeated history prose must not collapse them.
     const snippetKey =
       r.type === "compaction_report"
         ? ""

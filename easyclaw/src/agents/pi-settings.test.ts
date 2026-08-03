@@ -3,6 +3,7 @@ import {
   applyPiCompactionSettingsFromConfig,
   applyPiAutoCompactionGuard,
   applyPiRetryDefaults,
+  DEFAULT_EASY_MANAGED_KEEP_RECENT_TOKENS,
   DEFAULT_EMBEDDED_PI_MAX_RETRIES,
   DEFAULT_PI_COMPACTION_RESERVE_TOKENS_FLOOR,
   isEasyManagedCompactionMode,
@@ -93,7 +94,8 @@ describe("applyPiCompactionSettingsFromConfig", () => {
     });
   });
 
-  it("preserves current keepRecentTokens when safeguard mode leaves it unset", () => {
+  it("uses the smaller Easy-managed recent-history target when safeguard mode leaves it unset", () => {
+    expect(DEFAULT_EASY_MANAGED_KEEP_RECENT_TOKENS).toBe(5_000);
     const settingsManager = {
       getCompactionReserveTokens: () => 25_000,
       getCompactionKeepRecentTokens: () => 20_000,
@@ -105,11 +107,13 @@ describe("applyPiCompactionSettingsFromConfig", () => {
       cfg: { agents: { defaults: { compaction: { mode: "safeguard" } } } },
     });
 
-    expect(result.compaction.keepRecentTokens).toBe(20_000);
-    expect(settingsManager.applyOverrides).not.toHaveBeenCalled();
+    expect(result.compaction.keepRecentTokens).toBe(DEFAULT_EASY_MANAGED_KEEP_RECENT_TOKENS);
+    expect(settingsManager.applyOverrides).toHaveBeenCalledWith({
+      compaction: { keepRecentTokens: DEFAULT_EASY_MANAGED_KEEP_RECENT_TOKENS }, // secret-scan-ok -- token target
+    });
   });
 
-  it("treats keepRecentTokens=0 as invalid and keeps the current setting", () => {
+  it("treats keepRecentTokens=0 as invalid and uses the managed default", () => {
     const settingsManager = {
       getCompactionReserveTokens: () => 25_000,
       getCompactionKeepRecentTokens: () => 20_000,
@@ -121,8 +125,10 @@ describe("applyPiCompactionSettingsFromConfig", () => {
       cfg: { agents: { defaults: { compaction: { mode: "safeguard", keepRecentTokens: 0 } } } },
     });
 
-    expect(result.compaction.keepRecentTokens).toBe(20_000);
-    expect(settingsManager.applyOverrides).not.toHaveBeenCalled();
+    expect(result.compaction.keepRecentTokens).toBe(DEFAULT_EASY_MANAGED_KEEP_RECENT_TOKENS);
+    expect(settingsManager.applyOverrides).toHaveBeenCalledWith({
+      compaction: { keepRecentTokens: DEFAULT_EASY_MANAGED_KEEP_RECENT_TOKENS }, // secret-scan-ok -- token target
+    });
   });
 });
 
