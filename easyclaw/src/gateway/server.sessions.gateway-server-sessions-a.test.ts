@@ -522,6 +522,7 @@ describe("gateway server sessions", () => {
       outputTokens: 0,
       totalTokens: 0,
       lastTurnPromptTokens: repointed?.inputTokens,
+      contextProjectionSource: null,
       usageSchemaVersion: 0,
     });
 

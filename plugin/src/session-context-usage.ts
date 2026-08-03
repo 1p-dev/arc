@@ -300,10 +300,19 @@ export async function getSessionContextUsage(
 
   const lastTurn = row?.lastTurnPromptTokens || 0;
   const cumulative = row?.inputTokens || 0;
+  const hasAuthoritativeProjection =
+    row?.contextProjectionSource === "transcript-path" ||
+    row?.contextProjectionSource === "compaction";
 
   let effective = 0;
   let source: SessionContextUsage["source"] = "none";
-  if (lastTurn > 0) {
+  if (hasAuthoritativeProjection) {
+    // Transcript rewrites and completed compactions explicitly measure the
+    // active path. Zero is therefore known-empty rather than a reason to use
+    // lifetime input, and an over-window path is a real model-fit condition.
+    effective = lastTurn;
+    source = "last-turn";
+  } else if (lastTurn > 0) {
     // We HAVE a per-turn figure. Use it when it physically fits the window
     // (+5% slack for system-prompt/overhead drift). If it EXCEEDS the window it
     // is stale or wrong (a row from an older build, or a pre-fix cache-summed
@@ -324,12 +333,10 @@ export async function getSessionContextUsage(
     source = contextWindow ? "cumulative-capped" : "cumulative";
   }
 
-  // pct is null (=> bucket "unknown") when there is no usable figure: either no
-  // window, or we rejected an over-window last-turn and had nothing to fall
-  // back to. The UI hides the gauge in that case rather than rendering a
-  // misleading 0%.
+  // pct is null (=> bucket "unknown") when there is no usable figure or no
+  // window. An authoritative zero is a usable 0%, not an unknown value.
   const pct =
-    contextWindow && effective > 0 ? Math.min(100, (effective / contextWindow) * 100) : null;
+    contextWindow && source !== "none" ? Math.min(100, (effective / contextWindow) * 100) : null;
   const bucket: SessionContextUsage["bucket"] =
     pct == null
       ? "unknown"

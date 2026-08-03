@@ -50,12 +50,23 @@ afterEach(() => {
 
 type Entry = Record<string, unknown>;
 
-function msg(id: string, parentId: string | null, role: string, text: string): Entry {
+function msg(
+  id: string,
+  parentId: string | null,
+  role: string,
+  text: string,
+  usage?: Record<string, unknown>,
+): Entry {
   return {
     id,
     parentId,
     type: "message",
-    message: { role, content: [{ type: "text", text }], timestamp: "2026-06-01T10:00:00.000Z" },
+    message: {
+      role,
+      content: [{ type: "text", text }],
+      timestamp: "2026-06-01T10:00:00.000Z",
+      ...(usage ? { usage } : {}),
+    },
   };
 }
 
@@ -293,6 +304,31 @@ describe("marker-landing cutoffs", () => {
     expect(extract.pathRanges).toHaveLength(0);
   });
 
+  it("reports a marker with a missing parent as incoherent instead of wiping to the header", async () => {
+    writeTranscript([
+      { type: "session", id: "s1", version: 3 },
+      piModel("missing-marker", "missing-parent", "grok-4.3"),
+    ]);
+
+    const extract = await extractCoherentPath(transcriptPath, 1);
+    expect(extract.targetFound).toBe(true);
+    expect(extract.steppedOffStart).toBe(false);
+    expect(extract.reachedRoot).toBe(false);
+  });
+
+  it("reports a marker parent cycle as incoherent without hanging", async () => {
+    writeTranscript([
+      { type: "session", id: "s1", version: 3 },
+      piModel("marker-a", "marker-b", "grok-4.3"),
+      piThinking("marker-b", "marker-a", "high"),
+    ]);
+
+    const extract = await extractCoherentPath(transcriptPath, 2);
+    expect(extract.targetFound).toBe(true);
+    expect(extract.steppedOffStart).toBe(false);
+    expect(extract.reachedRoot).toBe(false);
+  });
+
   it("steps a whole-session fork back past a trailing marker", async () => {
     writeTranscript([
       { type: "session", id: "s1", version: 3 },
@@ -304,6 +340,31 @@ describe("marker-landing cutoffs", () => {
     expect(extract.targetFound).toBe(true);
     expect(extract.reachedRoot).toBe(true);
     expect(msgText(leafOf(extract.pathRanges))).toBe("two");
+  });
+
+  it("uses trailing non-seq context as the physical whole-session leaf", async () => {
+    writeTranscript([
+      { type: "session", id: "s1", version: 3 },
+      msg("measured", null, "assistant", "measured", {
+        input: 1_000,
+        output: 100,
+        cacheRead: 0,
+        cacheWrite: 0,
+      }),
+      {
+        type: "branch_summary",
+        id: "summary",
+        parentId: "measured",
+        fromId: "measured",
+        summary: "branch ".repeat(400),
+      },
+      snapModel("trailing-model", "summary", "grok-4.3"),
+    ]);
+
+    const extract = await extractCoherentPath(transcriptPath, Infinity);
+    expect(extract.targetFound).toBe(true);
+    expect(leafOf(extract.pathRanges)?.id).toBe("summary");
+    expect(extract.projectedInputTokens).toBeGreaterThan(1_500);
   });
 });
 
@@ -336,6 +397,150 @@ describe("unchanged non-marker behaviour", () => {
     expect(extract.reachedRoot).toBe(true);
     expect(extract.messageCount).toBe(2);
     expect(msgText(leafOf(extract.pathRanges))).toBe("two");
+  });
+});
+
+describe("selected-path usage projection", () => {
+  it("restores the provider measurement from a larger pre-compaction sibling path", async () => {
+    writeTranscript([
+      { type: "session", id: "s1", version: 3 },
+      msg("root", null, "user", "opening"), // seq 1
+      msg("large", "root", "assistant", "large branch", {
+        input: 3,
+        output: 8,
+        cacheRead: 149_635,
+        cacheWrite: 4_211,
+      }), // seq 2: projected next turn = 153,857
+      { type: "compaction", id: "compact", parentId: "root", summary: "checkpoint" }, // seq 3
+      msg("small", "compact", "assistant", "small branch", {
+        input: 27_384,
+        output: 13,
+        cacheRead: 0,
+        cacheWrite: 0,
+      }), // seq 4: current projected next turn = 27,397
+    ]);
+
+    const index = await indexTranscript(transcriptPath);
+    expect(resolveCoherentPath(index, Infinity).projectedInputTokens).toBe(27_397);
+    expect(resolveCoherentPath(index, 2).projectedInputTokens).toBe(153_857);
+  });
+
+  it("adds only an estimated unmeasured tail after the latest provider snapshot", async () => {
+    writeTranscript([
+      { type: "session", id: "s1", version: 3 },
+      msg("measured", null, "assistant", "measured", {
+        input: 1_000,
+        output: 100,
+        cacheRead: 0,
+        cacheWrite: 0,
+      }),
+      msg("tail", "measured", "user", "x".repeat(1_000)),
+    ]);
+
+    const projection = (await extractCoherentPath(transcriptPath, 2)).projectedInputTokens;
+    expect(projection).toBeGreaterThan(1_100);
+    expect(projection).toBeLessThan(1_500);
+    const conservative = (await extractCoherentPath(transcriptPath, 2))
+      .conservativeProjectedInputTokens;
+    expect(conservative).toBeGreaterThan(projection!);
+  });
+
+  it("rebuilds from the checkpoint instead of carrying a stale pre-compaction measurement", async () => {
+    writeTranscript([
+      { type: "session", id: "s1", version: 3 },
+      msg("measured", null, "assistant", "measured", {
+        input: 50_000,
+        output: 100,
+        cacheRead: 0,
+        cacheWrite: 0,
+      }),
+      { type: "compaction", id: "compact", parentId: "measured", summary: "checkpoint" },
+    ]);
+
+    const projection = await extractCoherentPath(transcriptPath, 2);
+    expect(projection.projectedInputTokens).toBeGreaterThan(0);
+    expect(projection.projectedInputTokens).toBeLessThan(50_000);
+    expect(projection.conservativeProjectedInputTokens).toBeGreaterThanOrEqual(
+      projection.projectedInputTokens!,
+    );
+  });
+
+  it("mirrors Pi's retained-trail ordering after compaction", async () => {
+    writeTranscript([
+      { type: "session", id: "s1", version: 3 },
+      msg("discarded", null, "user", "old prefix ".repeat(2_000)),
+      msg("kept", "discarded", "user", "retained trail ".repeat(200)),
+      {
+        type: "compaction",
+        id: "compact",
+        parentId: "kept",
+        firstKeptEntryId: "kept",
+        summary: "checkpoint",
+      },
+    ]);
+
+    const projection = await extractCoherentPath(transcriptPath, 3);
+    expect(projection.projectedInputTokens).toBeGreaterThan(500);
+    expect(projection.projectedInputTokens).toBeLessThan(5_000);
+    expect(projection.conservativeProjectedInputTokens).toBeGreaterThan(
+      projection.projectedInputTokens!,
+    );
+  });
+
+  it("estimates custom messages and branch summaries after a provider measurement", async () => {
+    writeTranscript([
+      { type: "session", id: "s1", version: 3 },
+      msg("measured", null, "assistant", "measured", {
+        input: 1_000,
+        output: 100,
+        cacheRead: 0,
+        cacheWrite: 0,
+      }),
+      {
+        type: "branch_summary",
+        id: "summary",
+        parentId: "measured",
+        fromId: "measured",
+        summary: "branch ".repeat(400),
+      },
+      {
+        type: "custom_message",
+        id: "steer",
+        parentId: "summary",
+        customType: "openclaw.mid_turn_message",
+        content: "steer ".repeat(400),
+        display: true,
+        details: { displayText: "visible steer" },
+      },
+    ]);
+
+    const projection = resolveCoherentPath(await indexTranscript(transcriptPath), Infinity);
+    expect(projection.projectedInputTokens).toBeGreaterThan(1_500);
+    expect(projection.conservativeProjectedInputTokens).toBeGreaterThan(
+      projection.projectedInputTokens!,
+    );
+  });
+});
+
+describe("compaction boundary deletion", () => {
+  it("protects the retained-trail entry referenced by a surviving compaction", async () => {
+    writeTranscript([
+      { type: "session", id: "s1", version: 3 },
+      msg("discarded", null, "user", "old prefix"),
+      msg("kept", "discarded", "user", "retained trail"),
+      {
+        type: "compaction",
+        id: "compact",
+        parentId: "kept",
+        firstKeptEntryId: "kept",
+        summary: "checkpoint",
+      },
+      msg("after", "compact", "assistant", "after compaction"),
+    ]);
+
+    const plan = planDelete(await indexTranscript(transcriptPath), new Set([2]));
+    expect(plan).toMatchObject({ ok: false, error: "compaction_protected" });
+    expect(plan.removedIds.size).toBe(0);
   });
 });
 

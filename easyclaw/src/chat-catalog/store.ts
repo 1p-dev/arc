@@ -4,7 +4,9 @@ import { MEMORY_SPACE_SLUG_RE } from "../memory-spaces/provider.js";
 import { DEFAULT_PROJECT_ID, ENGRAM_AGENT_ID } from "../projects/types.js";
 import { CHAT_TRASH_TYPE } from "../trash/types.js";
 import {
+  CHAT_CONTEXT_PROJECTION_SOURCES,
   CHAT_TITLE_SOURCES,
+  type ChatContextProjectionSource,
   type ChatImportEntry,
   type ChatImportResult,
   type ChatListOptions,
@@ -37,6 +39,7 @@ type ChatRow = {
   outputTokens: number;
   totalTokens: number;
   lastTurnPromptTokens: number;
+  contextProjectionSource: string | null;
   usageSchemaVersion: number;
   lastTurnInputTokens: number;
   lastTurnOutputTokens: number;
@@ -86,6 +89,7 @@ const CHAT_COLUMNS = [
   "outputTokens",
   "totalTokens",
   "lastTurnPromptTokens",
+  "contextProjectionSource",
   "usageSchemaVersion",
   "lastTurnInputTokens",
   "lastTurnOutputTokens",
@@ -158,6 +162,17 @@ function normalizeTitleSource(value: unknown): ChatTitleSource | null {
   return value as ChatTitleSource;
 }
 
+function normalizeContextProjectionSource(value: unknown): ChatContextProjectionSource | null {
+  if (value === undefined || value === null) return null;
+  if (
+    typeof value !== "string" ||
+    !(CHAT_CONTEXT_PROJECTION_SOURCES as readonly string[]).includes(value)
+  ) {
+    throw new Error("chat_context_projection_source_invalid");
+  }
+  return value as ChatContextProjectionSource;
+}
+
 function normalizeCurrentPreview(value: unknown): string | null {
   const preview = nullableText(value, "chat_current_preview_invalid");
   if (preview === null) return null;
@@ -201,6 +216,7 @@ function normalizeChat(entry: ChatImportEntry): NormalizedChatEntry {
       0,
       "chat_last_turn_prompt_tokens_invalid",
     ),
+    contextProjectionSource: normalizeContextProjectionSource(entry.contextProjectionSource),
     usageSchemaVersion: nonNegativeInteger(
       entry.usageSchemaVersion,
       0,
@@ -291,6 +307,7 @@ function chatValues(entry: NormalizedChatEntry, projectId: string): SqlValue[] {
     entry.outputTokens,
     entry.totalTokens,
     entry.lastTurnPromptTokens,
+    entry.contextProjectionSource,
     entry.usageSchemaVersion,
     entry.lastTurnInputTokens,
     entry.lastTurnOutputTokens,
@@ -313,12 +330,14 @@ function chatValues(entry: NormalizedChatEntry, projectId: string): SqlValue[] {
 
 function rowToChat(row: ChatRow): ChatRecord {
   const titleSource = normalizeTitleSource(row.titleSource);
+  const contextProjectionSource = normalizeContextProjectionSource(row.contextProjectionSource);
   return {
     ...row,
     isPinned: row.isPinned === 1,
     isArchived: row.isArchived === 1,
     unread: row.unreadAgentCount > 0,
     titleSource,
+    contextProjectionSource,
     titleSetByUser: titleSource === "user",
     titleSetByAuto: titleSource === "auto",
   };
@@ -331,7 +350,8 @@ function selectChatsSql(): string {
                  chat.pinLabel, chat.kind, chat.model, chat.modelProvider,
                  chat.messageCount, chat.durationMs, chat.firstText, chat.lastText,
                  chat.firstTextAt, chat.lastTextAt, chat.inputTokens, chat.outputTokens,
-                 chat.totalTokens, chat.lastTurnPromptTokens, chat.usageSchemaVersion,
+                 chat.totalTokens, chat.lastTurnPromptTokens, chat.contextProjectionSource,
+                 chat.usageSchemaVersion,
                  chat.lastTurnInputTokens, chat.lastTurnOutputTokens,
                  chat.lastTurnCacheReadTokens, chat.lastTurnCacheWriteTokens,
                  chat.sinceCompactionInputTokens, chat.sinceCompactionOutputTokens,
@@ -553,15 +573,13 @@ function persistEngramSessionTitleAuthority(sessionKey: string, title: string): 
   queueMicrotask(() => {
     void Promise.all([import("../config/config.js"), import("../config/sessions.js")])
       .then(async ([configModule, sessionsModule]) => {
-        const storePath = sessionsModule.resolveStorePath(configModule.loadConfig().session?.store, {
-          agentId: ENGRAM_AGENT_ID,
-        });
-        await sessionsModule.SessionStore.setTitle(
-          storePath,
-          sessionKey,
-          title,
-          "system",
+        const storePath = sessionsModule.resolveStorePath(
+          configModule.loadConfig().session?.store,
+          {
+            agentId: ENGRAM_AGENT_ID,
+          },
         );
+        await sessionsModule.SessionStore.setTitle(storePath, sessionKey, title, "system");
       })
       .catch(() => undefined);
   });

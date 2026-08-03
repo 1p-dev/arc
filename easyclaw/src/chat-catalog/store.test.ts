@@ -21,7 +21,12 @@ import {
   setChatCatalogDbPathForTests,
   updateChat,
 } from "./store.js";
-import type { ChatImportEntry } from "./types.js";
+import {
+  createChatCompactionUsagePatch,
+  createChatTranscriptPathUsagePatch,
+  createChatUsageResetPatch,
+  type ChatImportEntry,
+} from "./types.js";
 
 let directory = "";
 
@@ -80,6 +85,27 @@ function trashItem(sessionKey: string, sessionId: string): TrashItemInput<"chat"
 }
 
 describe("gateway chat catalogue", () => {
+  it("persists explicit context-projection provenance through full-row updates", () => {
+    const sessionKey = "agent:general:aa:projection-source";
+    importChats([chat(sessionKey, "generation-one")]);
+
+    expect(updateChat(sessionKey, createChatTranscriptPathUsagePatch(153_857))).toMatchObject({
+      lastTurnPromptTokens: 153_857,
+      contextProjectionSource: "transcript-path",
+    });
+    expect(updateChat(sessionKey, { title: "Still projected" })).toMatchObject({
+      lastTurnPromptTokens: 153_857,
+      contextProjectionSource: "transcript-path",
+    });
+    expect(updateChat(sessionKey, createChatCompactionUsagePatch(15_000))).toMatchObject({
+      lastTurnPromptTokens: 15_000,
+      contextProjectionSource: "compaction",
+    });
+    expect(updateChat(sessionKey, createChatUsageResetPatch())).toMatchObject({
+      contextProjectionSource: null,
+    });
+  });
+
   it("records external-user activity on only the exact canonical session", () => {
     const targetKey = "agent:main:aa:target";
     const otherKey = "agent:main:aa:other";

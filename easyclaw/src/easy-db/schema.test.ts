@@ -19,7 +19,7 @@ describe("easy.db schema", () => {
       .all();
     expect(tables).toEqual([{ name: "chat_history_index" }, { name: "chat_history_offsets" }]);
     expect(db.prepare("SELECT value FROM easy_meta WHERE key = 'schema_version'").get()).toEqual({
-      value: "34",
+      value: "35",
     });
     expect(db.prepare("PRAGMA table_info(chat_history_offsets)").all()).toEqual(
       expect.arrayContaining([
@@ -74,6 +74,7 @@ describe("easy.db schema", () => {
       expect.arrayContaining([
         expect.objectContaining({ name: "lastExternalUserAt" }),
         expect.objectContaining({ name: "isArchived", dflt_value: "0" }),
+        expect.objectContaining({ name: "contextProjectionSource", dflt_value: null }),
       ]),
     );
     db.close();
@@ -118,7 +119,7 @@ describe("easy.db schema", () => {
       ]),
     );
     expect(db.prepare("SELECT value FROM easy_meta WHERE key = 'schema_version'").get()).toEqual({
-      value: "34",
+      value: "35",
     });
     db.close();
   });
@@ -136,7 +137,7 @@ describe("easy.db schema", () => {
       expect.arrayContaining([expect.objectContaining({ name: "lastExternalUserAt" })]),
     );
     expect(db.prepare("SELECT value FROM easy_meta WHERE key = 'schema_version'").get()).toEqual({
-      value: "34",
+      value: "35",
     });
     db.close();
   });
@@ -154,7 +155,27 @@ describe("easy.db schema", () => {
       expect.arrayContaining([expect.objectContaining({ name: "isArchived", dflt_value: "0" })]),
     );
     expect(db.prepare("SELECT value FROM easy_meta WHERE key = 'schema_version'").get()).toEqual({
-      value: "34",
+      value: "35",
+    });
+    db.close();
+  });
+
+  it("adds context-projection provenance to an existing chat catalogue", () => {
+    const { DatabaseSync } = requireNodeSqlite();
+    const db = new DatabaseSync(":memory:");
+    migrateEasyDb(db);
+    db.exec("ALTER TABLE session_index DROP COLUMN contextProjectionSource");
+    db.prepare("UPDATE easy_meta SET value = '34' WHERE key = 'schema_version'").run();
+
+    migrateEasyDb(db);
+
+    expect(db.prepare("PRAGMA table_info(session_index)").all()).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ name: "contextProjectionSource", dflt_value: null }),
+      ]),
+    );
+    expect(db.prepare("SELECT value FROM easy_meta WHERE key = 'schema_version'").get()).toEqual({
+      value: "35",
     });
     db.close();
   });
@@ -603,7 +624,7 @@ describe("easy.db schema", () => {
       history_aggregated: 1,
     });
     expect(db.prepare("SELECT value FROM easy_meta WHERE key = 'schema_version'").get()).toEqual({
-      value: "34",
+      value: "35",
     });
     db.close();
   });
@@ -1204,7 +1225,7 @@ describe("easy.db schema", () => {
         .run("https://fold.example.test", "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"),
     ).toThrow();
     expect(db.prepare("SELECT value FROM easy_meta WHERE key = 'schema_version'").get()).toEqual({
-      value: "34",
+      value: "35",
     });
     db.close();
   });

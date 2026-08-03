@@ -15,7 +15,7 @@ import {
 import { clearSessionQueues } from "../../auto-reply/reply/queue/cleanup.js";
 import { getChat, updateChat } from "../../chat-catalog/store.js";
 import {
-  createChatContextUsagePatch,
+  createChatCompactionUsagePatch,
   createChatUsageResetPatch,
 } from "../../chat-catalog/types.js";
 import { loadConfig } from "../../config/config.js";
@@ -1629,7 +1629,8 @@ export const sessionsHandlers: GatewayRequestHandlers = {
       sessionId: newSessionId,
       usageSchemaVersion: targetEasySessionVersion ?? 0,
       ...(conversationChanged ? createChatUsageResetPatch() : {}),
-      ...createChatContextUsagePatch(projectedTokens),
+      lastTurnPromptTokens: projectedTokens, // secret-scan-ok -- numeric token projection
+      contextProjectionSource: null,
       updatedAt: new Date().toISOString(),
     });
     if (previousParentKey && previousParentKey !== restoredParentKey) {
@@ -2721,7 +2722,7 @@ export const sessionsHandlers: GatewayRequestHandlers = {
     );
     if (compactedEntry) {
       updateChat(target.canonicalKey, {
-        ...createChatContextUsagePatch(resolveSessionProjectedInputTokens(compactedEntry)),
+        ...createChatCompactionUsagePatch(resolveSessionProjectedInputTokens(compactedEntry)),
         updatedAt: new Date().toISOString(),
       });
     }

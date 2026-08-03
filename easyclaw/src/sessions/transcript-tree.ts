@@ -28,10 +28,77 @@ import { once } from "node:events";
 import { createReadStream, createWriteStream } from "node:fs";
 import * as fs from "node:fs/promises";
 import * as readline from "node:readline";
+import { estimateTokens } from "@earendil-works/pi-coding-agent/core/compaction/compaction";
+import {
+  sessionEntryToContextMessages,
+  type SessionEntry,
+} from "@earendil-works/pi-coding-agent/core/session-manager";
+import {
+  deriveLastCallOutputTokens,
+  deriveSessionTotalTokens,
+  normalizeUsage,
+} from "../agents/usage.js";
 import { invalidateSessionTranscriptMutation } from "./transcript-mutations.js";
 import { classifyTranscriptSeqEntry, type TranscriptSeqEntryKind } from "./transcript-records.js";
 
 const NEWLINE = 0x0a;
+function addProjectedTokens(left: number, right: number): number {
+  if (right >= Number.MAX_SAFE_INTEGER - left) {
+    return Number.MAX_SAFE_INTEGER;
+  }
+  return left + right;
+}
+
+type EntryContextEstimate = {
+  displayTokens: number;
+  conservativeTokens: number;
+};
+
+function estimateEntryContextTokens(parsed: unknown): EntryContextEstimate {
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    return { displayTokens: 0, conservativeTokens: 0 };
+  }
+  try {
+    let displayTokens = 0;
+    let conservativeTokens = 0;
+    for (const message of sessionEntryToContextMessages(parsed as SessionEntry)) {
+      displayTokens = addProjectedTokens(displayTokens, Math.max(0, estimateTokens(message))); // secret-scan-ok -- numeric token estimate
+      conservativeTokens = /* secret-scan-ok -- numeric byte bound */ addProjectedTokens(
+        conservativeTokens,
+        Buffer.byteLength(JSON.stringify(message), "utf8"),
+      );
+    }
+    return { displayTokens, conservativeTokens };
+  } catch {
+    return { displayTokens: 0, conservativeTokens: 0 };
+  }
+}
+
+function resolveMeasuredProjectedInputTokens(parsed: unknown): number | null {
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    return null;
+  }
+  const record = parsed as Record<string, unknown>;
+  const message =
+    record.message && typeof record.message === "object" && !Array.isArray(record.message)
+      ? (record.message as Record<string, unknown>)
+      : undefined;
+  if (message?.role !== "assistant") {
+    return null;
+  }
+  const usageRaw =
+    message.usage && typeof message.usage === "object" && !Array.isArray(message.usage)
+      ? message.usage
+      : record.usage && typeof record.usage === "object" && !Array.isArray(record.usage)
+        ? record.usage
+        : undefined;
+  const usage = normalizeUsage(usageRaw);
+  const promptTokens = deriveSessionTotalTokens({ usage }); // secret-scan-ok -- numeric token count
+  if (promptTokens === undefined) {
+    return null;
+  }
+  return addProjectedTokens(promptTokens, deriveLastCallOutputTokens(usage) ?? 0);
+}
 
 export interface EntryMeta {
   /** Entry id, or null for unparseable / id-less lines. */
@@ -50,6 +117,16 @@ export interface EntryMeta {
   isSeqEntry: boolean;
   /** Assistant entry carrying at least one toolCall block. */
   hasToolCall: boolean;
+  /** Raw Pi entry type needed to mirror compaction-aware context ordering. */
+  entryType: string | null;
+  /** Retained-trail start recorded by a compaction entry. */
+  firstKeptEntryId: string | null;
+  /** Provider-measured occupancy at the next-turn seam after this assistant. */
+  measuredProjectedInputTokens: number | null;
+  /** Token estimate used for the context meter after the last measurement. */
+  estimatedContextTokens: number;
+  /** UTF-8 byte bound used by admission after the last measurement. */
+  conservativeContextTokens: number;
   /** Byte range of the raw line in the source file (excludes the trailing newline). */
   byteStart: number;
   byteEnd: number;
@@ -117,6 +194,7 @@ export async function indexTranscript(sourceFile: string): Promise<TranscriptInd
       );
     }
     if (isMessage) totalMessageCount += 1;
+    const contextEstimate = estimateEntryContextTokens(parsed);
     const meta: EntryMeta = {
       id,
       parentId,
@@ -125,6 +203,12 @@ export async function indexTranscript(sourceFile: string): Promise<TranscriptInd
       seqKind,
       isSeqEntry,
       hasToolCall,
+      entryType: typeof parsed?.type === "string" ? parsed.type : null,
+      firstKeptEntryId:
+        typeof parsed?.firstKeptEntryId === "string" ? parsed.firstKeptEntryId : null,
+      measuredProjectedInputTokens: resolveMeasuredProjectedInputTokens(parsed), // secret-scan-ok -- numeric token count
+      estimatedContextTokens: contextEstimate.displayTokens, // secret-scan-ok -- numeric token estimate
+      conservativeContextTokens: contextEstimate.conservativeTokens, // secret-scan-ok -- numeric byte bound
       byteStart,
       byteEnd,
     };
@@ -171,6 +255,91 @@ export interface CoherentPathResult {
   pathRanges: { byteStart: number; byteEnd: number }[];
   messageCount: number;
   totalMessageCount: number;
+  /** Best display projection for the selected path, independent of the current leaf. */
+  projectedInputTokens?: number;
+  /** UTF-8-byte upper bound used by model-fit and compaction admission. */
+  conservativeProjectedInputTokens?: number;
+  /** Whether the selected context contains an absolute post-boundary provider measurement. */
+  hasMeasuredProjection: boolean;
+}
+
+type PathProjection = {
+  displayTokens: number;
+  conservativeTokens: number;
+  hasMeasurement: boolean;
+};
+
+function addEntryEstimate(projection: PathProjection, entry: EntryMeta): void {
+  projection.displayTokens = /* secret-scan-ok -- numeric token estimate */ addProjectedTokens(
+    projection.displayTokens,
+    entry.estimatedContextTokens,
+  );
+  projection.conservativeTokens = /* secret-scan-ok -- numeric byte bound */ addProjectedTokens(
+    projection.conservativeTokens,
+    entry.conservativeContextTokens,
+  );
+}
+
+/** Mirror Pi's buildContextEntries ordering for the selected root-to-leaf path. */
+function resolvePathProjection(path: readonly EntryMeta[]): PathProjection | undefined {
+  if (path.length === 0) return undefined;
+
+  let latestCompactionIndex = -1;
+  for (let index = 0; index < path.length; index += 1) {
+    if (path[index]?.entryType === "compaction") latestCompactionIndex = index;
+  }
+
+  const projection: PathProjection = {
+    displayTokens: 0,
+    conservativeTokens: 0,
+    hasMeasurement: false,
+  };
+  if (latestCompactionIndex >= 0) {
+    const compaction = path[latestCompactionIndex];
+    if (!compaction) return projection;
+
+    // The checkpoint and retained pre-compaction trail form a new prompt. Old
+    // provider measurements inside that trail described the pre-compaction
+    // prompt, so estimate those entries rather than treating them as absolutes.
+    addEntryEstimate(projection, compaction);
+    const firstKeptIndex = compaction.firstKeptEntryId
+      ? path.findIndex(
+          (entry, index) =>
+            index < latestCompactionIndex && entry.id === compaction.firstKeptEntryId,
+        )
+      : -1;
+    if (firstKeptIndex >= 0) {
+      for (let index = firstKeptIndex; index < latestCompactionIndex; index += 1) {
+        const entry = path[index];
+        if (entry) addEntryEstimate(projection, entry);
+      }
+    }
+
+    // A provider measurement after the latest compaction is absolute again.
+    for (let index = latestCompactionIndex + 1; index < path.length; index += 1) {
+      const entry = path[index];
+      if (!entry) continue;
+      if (entry.measuredProjectedInputTokens !== null) {
+        projection.displayTokens = entry.measuredProjectedInputTokens; // secret-scan-ok -- numeric token count
+        projection.conservativeTokens = entry.measuredProjectedInputTokens; // secret-scan-ok -- numeric token count
+        projection.hasMeasurement = true;
+      } else {
+        addEntryEstimate(projection, entry);
+      }
+    }
+    return projection;
+  }
+
+  for (const entry of path) {
+    if (entry.measuredProjectedInputTokens !== null) {
+      projection.displayTokens = entry.measuredProjectedInputTokens; // secret-scan-ok -- numeric token count
+      projection.conservativeTokens = entry.measuredProjectedInputTokens; // secret-scan-ok -- numeric token count
+      projection.hasMeasurement = true;
+    } else {
+      addEntryEstimate(projection, entry);
+    }
+  }
+  return projection;
 }
 
 /**
@@ -182,35 +351,64 @@ export interface CoherentPathResult {
 export function resolveCoherentPath(index: TranscriptIndex, cutoffSeq: number): CoherentPathResult {
   let seq = 0;
   let target: EntryMeta | null = null;
-  let lastSeqEntry: EntryMeta | null = null;
   for (const e of index.entries) {
     if (e.isSeqEntry) {
       seq += 1;
-      lastSeqEntry = e;
       if (seq === cutoffSeq) target = e;
     }
   }
-  if (!target && cutoffSeq === Infinity) target = lastSeqEntry;
-
-  // A cutoff can land on a model/effort switch marker (a divider the paged
-  // history numbers like any item). A marker is not a conversation leaf --
-  // resolve to the nearest preceding message/compaction in file order, so the
-  // cut lands just before the divider rather than on it. When nothing
-  // conversational precedes it (the session-open baseline marker prefix),
-  // report steppedOffStart so rewind can distinguish "cut before everything"
-  // from a past-the-end no-op.
-  let steppedOffStart = false;
-  if (target && target.seqKind !== "message" && target.seqKind !== "compaction") {
-    const at = index.entries.indexOf(target);
-    target = null;
-    for (let i = at - 1; i >= 0; i--) {
-      const e = index.entries[i];
-      if (e.seqKind === "message" || e.seqKind === "compaction") {
-        target = e;
+  if (!target && cutoffSeq === Infinity) {
+    // Pi restores the final valid entry in physical file order as its leaf,
+    // including non-seq context such as branch summaries and hidden custom
+    // messages. Mirror that leaf so delete/fork projections do not stop at the
+    // last UI-addressable message and omit trailing model context.
+    for (let entryIndex = index.entries.length - 1; entryIndex >= 0; entryIndex -= 1) {
+      const entry = index.entries[entryIndex];
+      if (entry?.id) {
+        target = entry;
         break;
       }
     }
-    steppedOffStart = target === null;
+  }
+
+  // A cutoff can land on a model/effort switch marker (a divider the paged
+  // history numbers like any item). Markers and context-free custom links add
+  // no model context, so step through their actual parent chain rather than
+  // selecting an unrelated entry that merely precedes them in file order.
+  // This retains a context-bearing branch summary immediately before a
+  // trailing marker. A missing parent or cycle remains on the original marker
+  // for the path walker below to report as incoherent.
+  let steppedOffStart = false;
+  const landedOnMarker =
+    target?.seqKind === "model_change" || target?.seqKind === "thinking_change";
+  if (landedOnMarker && target) {
+    const markerTarget = target;
+    const seenMarkerChain = new Set<EntryMeta>();
+    while (
+      target &&
+      (target.seqKind === "model_change" ||
+        target.seqKind === "thinking_change" ||
+        (target.seqKind === null &&
+          target.estimatedContextTokens === 0 &&
+          target.conservativeContextTokens === 0))
+    ) {
+      if (seenMarkerChain.has(target)) {
+        target = markerTarget;
+        break;
+      }
+      seenMarkerChain.add(target);
+      if (target.parentId === null) {
+        target = null;
+        steppedOffStart = true;
+        break;
+      }
+      const parent = index.byId.get(target.parentId);
+      if (!parent) {
+        target = markerTarget;
+        break;
+      }
+      target = parent;
+    }
   }
 
   if (!target) {
@@ -223,6 +421,9 @@ export function resolveCoherentPath(index: TranscriptIndex, cutoffSeq: number): 
       pathRanges: [],
       messageCount: 0,
       totalMessageCount: index.totalMessageCount,
+      projectedInputTokens: undefined,
+      conservativeProjectedInputTokens: undefined,
+      hasMeasuredProjection: false,
     };
   }
 
@@ -242,6 +443,7 @@ export function resolveCoherentPath(index: TranscriptIndex, cutoffSeq: number): 
   }
 
   pathMeta.reverse(); // root -> leaf, so the LAST written line is the chosen leaf
+  const projection = resolvePathProjection(pathMeta);
   return {
     headerLine: index.headerLine,
     header: index.header,
@@ -251,6 +453,9 @@ export function resolveCoherentPath(index: TranscriptIndex, cutoffSeq: number): 
     pathRanges: pathMeta.map((m) => ({ byteStart: m.byteStart, byteEnd: m.byteEnd })),
     messageCount: pathMeta.reduce((n, m) => n + (m.isMessage ? 1 : 0), 0),
     totalMessageCount: index.totalMessageCount,
+    projectedInputTokens: projection?.displayTokens, // secret-scan-ok -- numeric token estimate
+    conservativeProjectedInputTokens: projection?.conservativeTokens, // secret-scan-ok -- numeric byte bound
+    hasMeasuredProjection: projection?.hasMeasurement ?? false,
   };
 }
 
@@ -382,6 +587,16 @@ export function planDelete(index: TranscriptIndex, removeSeqs: Set<number>): Del
     if (!e.isSeqEntry) continue;
     seq += 1;
     if (removeSeqs.has(seq) && e.id) {
+      if (e.entryType === "compaction") {
+        return {
+          ok: false,
+          error: "compaction_protected",
+          removedIds: new Set(),
+          reparent: new Map(),
+          removedMessageCount: 0,
+          totalMessageCount: index.totalMessageCount,
+        };
+      }
       removedIds.add(e.id);
       if (e.isMessage) removedMessageCount += 1;
     }
@@ -411,6 +626,28 @@ export function planDelete(index: TranscriptIndex, removeSeqs: Set<number>): Del
           }
         }
       }
+    }
+  }
+
+  // A compaction's firstKeptEntryId is part of the boundary contract. Pi uses
+  // it to find the retained trail; deleting that referenced entry would leave
+  // a stale pointer and silently omit the whole trail from subsequent prompts.
+  // Protect the boundary entry just like the compaction entry itself.
+  for (const entry of index.entries) {
+    if (
+      entry.entryType === "compaction" &&
+      entry.firstKeptEntryId &&
+      !removedIds.has(entry.id ?? "") &&
+      removedIds.has(entry.firstKeptEntryId)
+    ) {
+      return {
+        ok: false,
+        error: "compaction_protected",
+        removedIds: new Set(),
+        reparent: new Map(),
+        removedMessageCount: 0,
+        totalMessageCount: index.totalMessageCount,
+      };
     }
   }
 

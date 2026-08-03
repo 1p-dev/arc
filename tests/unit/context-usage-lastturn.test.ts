@@ -2,7 +2,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as nodeFs from "node:fs";
 import * as nodeOs from "node:os";
 import * as nodePath from "node:path";
-import { getChatCatalogDb } from "openclaw/plugin-sdk/chat-catalog";
+import {
+  closeChatCatalogDbForTests,
+  getChatCatalogDb,
+  setChatCatalogDbPathForTests,
+} from "openclaw/plugin-sdk/chat-catalog";
 
 // getSessionContextUsage pulls the model/window from loadSessionMeta (which
 // reads the session store). Stub it so the test only exercises the index-row
@@ -27,7 +31,8 @@ let tmpDir: string;
 
 beforeEach(() => {
   tmpDir = nodeFs.mkdtempSync(nodePath.join(nodeOs.tmpdir(), "ctx-usage-"));
-  setDbPathForTests(nodePath.join(tmpDir, "test.db"));
+  setDbPathForTests(nodePath.join(tmpDir, "orchestration.db"));
+  setChatCatalogDbPathForTests(nodePath.join(tmpDir, "easy.db"));
   vi.mocked(loadSessionMeta).mockResolvedValue({
     model: "claude-opus-4-8",
     modelProvider: "anthropic",
@@ -36,6 +41,8 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  closeChatCatalogDbForTests();
+  setChatCatalogDbPathForTests(null);
   closeDb();
   setDbPathForTests(null);
   try {
@@ -47,6 +54,7 @@ function insertRow(params: {
   sessionKey: string;
   inputTokens: number;
   lastTurnPromptTokens: number;
+  contextProjectionSource?: "transcript-path" | "compaction";
   tracked?: {
     lastTurn: { input: number; output: number; cacheRead: number; cacheWrite: number };
     sinceCompaction: {
@@ -61,8 +69,9 @@ function insertRow(params: {
   getChatCatalogDb()
     .prepare(
       `INSERT INTO session_index
-         (sessionKey, sessionId, agentId, messageCount, createdAt, updatedAt, inputTokens, lastTurnPromptTokens)
-       VALUES (?, 'sid', 'main', 10, ?, ?, ?, ?)`,
+         (sessionKey, sessionId, agentId, messageCount, createdAt, updatedAt, inputTokens,
+          lastTurnPromptTokens, contextProjectionSource)
+       VALUES (?, 'sid', 'main', 10, ?, ?, ?, ?, ?)`,
     )
     .run(
       params.sessionKey,
@@ -70,6 +79,7 @@ function insertRow(params: {
       "2026-06-22T00:00:00.000Z",
       params.inputTokens,
       params.lastTurnPromptTokens,
+      params.contextProjectionSource ?? null,
     );
   if (params.tracked) {
     getChatCatalogDb()
@@ -136,6 +146,40 @@ describe("getSessionContextUsage over-window guard", () => {
     expect(usage!.effective).toBe(357_075);
     expect(usage!.pct).toBeCloseTo(35.7, 1);
     expect(usage!.bucket).toBe("ok");
+  });
+
+  it("trusts an explicit transcript-path projection above the selected model window", async () => {
+    insertRow({
+      sessionKey: "agent:main:aa:rewound-over-window",
+      inputTokens: 2_243_210,
+      lastTurnPromptTokens: 1_068_381,
+      contextProjectionSource: "transcript-path",
+    });
+
+    const usage = await getSessionContextUsage("agent:main:aa:rewound-over-window");
+    expect(usage).toMatchObject({
+      source: "last-turn",
+      effective: 1_068_381,
+      pct: 100,
+      bucket: "very-full",
+    });
+  });
+
+  it("treats an explicit zero projection as a known empty context", async () => {
+    insertRow({
+      sessionKey: "agent:main:aa:rewound-empty",
+      inputTokens: 2_243_210,
+      lastTurnPromptTokens: 0,
+      contextProjectionSource: "transcript-path",
+    });
+
+    const usage = await getSessionContextUsage("agent:main:aa:rewound-empty");
+    expect(usage).toMatchObject({
+      source: "last-turn",
+      effective: 0,
+      pct: 0,
+      bucket: "ok",
+    });
   });
 
   it("still uses cumulative-capped when there is NO per-turn figure at all", async () => {

@@ -64,6 +64,8 @@ export type SessionIndexRow = {
 
 export const SESSION_USAGE_SCHEMA_VERSION = 1 as const;
 
+export type ContextProjectionSource = "transcript-path" | "compaction";
+
 const ACTIVE_SESSION_INDEX_WHERE = `session_index.deletedAt IS NULL AND NOT EXISTS (
   SELECT 1 FROM trash_index
    WHERE trash_index.entityType = '${CHAT_TRASH_TYPE}'
@@ -78,6 +80,7 @@ export type SessionIndexUsageRow = {
   sessionId: string;
   inputTokens: number;
   lastTurnPromptTokens: number;
+  contextProjectionSource: ContextProjectionSource | null;
   usageSchemaVersion: number;
   lastTurnInputTokens: number;
   lastTurnOutputTokens: number;
@@ -399,6 +402,7 @@ export function sessionIndexOnStart(params: {
        sessionId = excluded.sessionId,
        agentId   = excluded.agentId,
        lastTurnPromptTokens = CASE WHEN ${resetUsageSegmentSql} THEN 0 ELSE session_index.lastTurnPromptTokens END,
+       contextProjectionSource = CASE WHEN ${resetUsageSegmentSql} THEN NULL ELSE session_index.contextProjectionSource END,
        usageSchemaVersion = CASE WHEN ${resetUsageSegmentSql} THEN excluded.usageSchemaVersion ELSE session_index.usageSchemaVersion END,
        lastTurnInputTokens = CASE WHEN ${resetUsageSegmentSql} THEN 0 ELSE session_index.lastTurnInputTokens END,
        lastTurnOutputTokens = CASE WHEN ${resetUsageSegmentSql} THEN 0 ELSE session_index.lastTurnOutputTokens END,
@@ -872,7 +876,7 @@ export function sessionIndexSetLastTurnPromptTokens(sessionKey: string, tokens: 
   if (typeof tokens !== "number" || !Number.isFinite(tokens) || tokens < 0) return;
   const db = getDb();
   db.prepare(
-    "UPDATE session_index SET lastTurnPromptTokens = ?, updatedAt = ? WHERE sessionKey = ?",
+    "UPDATE session_index SET lastTurnPromptTokens = ?, contextProjectionSource = 'compaction', updatedAt = ? WHERE sessionKey = ?",
   ).run(...sqlParams(Math.floor(tokens), now(), sessionKey));
 }
 
@@ -893,6 +897,7 @@ export function sessionIndexOnCompaction(
     ? db.prepare(
       `UPDATE session_index SET
          lastTurnPromptTokens = ?,
+         contextProjectionSource = 'compaction',
          lastTurnInputTokens = CASE WHEN usageSchemaVersion = ${SESSION_USAGE_SCHEMA_VERSION} THEN 0 ELSE lastTurnInputTokens END,
          lastTurnOutputTokens = CASE WHEN usageSchemaVersion = ${SESSION_USAGE_SCHEMA_VERSION} THEN 0 ELSE lastTurnOutputTokens END,
          lastTurnCacheReadTokens = CASE WHEN usageSchemaVersion = ${SESSION_USAGE_SCHEMA_VERSION} THEN 0 ELSE lastTurnCacheReadTokens END,
@@ -907,17 +912,18 @@ export function sessionIndexOnCompaction(
     ).run(...sqlParams(promptTokens, now(), sessionKey))
     : db.prepare(
       `UPDATE session_index SET
-         lastTurnInputTokens = 0,
-         lastTurnOutputTokens = 0,
-         lastTurnCacheReadTokens = 0,
-         lastTurnCacheWriteTokens = 0,
-         sinceCompactionInputTokens = 0,
-         sinceCompactionOutputTokens = 0,
-         sinceCompactionCacheReadTokens = 0,
-         sinceCompactionCacheWriteTokens = 0,
-         sinceCompactionTurnCount = 0,
+         contextProjectionSource = NULL,
+         lastTurnInputTokens = CASE WHEN usageSchemaVersion = ${SESSION_USAGE_SCHEMA_VERSION} THEN 0 ELSE lastTurnInputTokens END,
+         lastTurnOutputTokens = CASE WHEN usageSchemaVersion = ${SESSION_USAGE_SCHEMA_VERSION} THEN 0 ELSE lastTurnOutputTokens END,
+         lastTurnCacheReadTokens = CASE WHEN usageSchemaVersion = ${SESSION_USAGE_SCHEMA_VERSION} THEN 0 ELSE lastTurnCacheReadTokens END,
+         lastTurnCacheWriteTokens = CASE WHEN usageSchemaVersion = ${SESSION_USAGE_SCHEMA_VERSION} THEN 0 ELSE lastTurnCacheWriteTokens END,
+         sinceCompactionInputTokens = CASE WHEN usageSchemaVersion = ${SESSION_USAGE_SCHEMA_VERSION} THEN 0 ELSE sinceCompactionInputTokens END,
+         sinceCompactionOutputTokens = CASE WHEN usageSchemaVersion = ${SESSION_USAGE_SCHEMA_VERSION} THEN 0 ELSE sinceCompactionOutputTokens END,
+         sinceCompactionCacheReadTokens = CASE WHEN usageSchemaVersion = ${SESSION_USAGE_SCHEMA_VERSION} THEN 0 ELSE sinceCompactionCacheReadTokens END,
+         sinceCompactionCacheWriteTokens = CASE WHEN usageSchemaVersion = ${SESSION_USAGE_SCHEMA_VERSION} THEN 0 ELSE sinceCompactionCacheWriteTokens END,
+         sinceCompactionTurnCount = CASE WHEN usageSchemaVersion = ${SESSION_USAGE_SCHEMA_VERSION} THEN 0 ELSE sinceCompactionTurnCount END,
          updatedAt = ?
-       WHERE sessionKey = ? AND usageSchemaVersion = ${SESSION_USAGE_SCHEMA_VERSION}`,
+       WHERE sessionKey = ?`,
     ).run(...sqlParams(now(), sessionKey));
   return Number(result.changes) > 0;
 }
@@ -1039,6 +1045,7 @@ export function sessionIndexAddTokens(params: {
        outputTokens = outputTokens + ?, -- secret-scan-ok: numeric usage count
        totalTokens = totalTokens + ? + ?,
        lastTurnPromptTokens = CASE WHEN ? > 0 THEN ? ELSE lastTurnPromptTokens END,
+       contextProjectionSource = NULL,
        lastTurnInputTokens = CASE WHEN usageSchemaVersion = ${SESSION_USAGE_SCHEMA_VERSION} THEN ? ELSE lastTurnInputTokens END,
        lastTurnOutputTokens = CASE WHEN usageSchemaVersion = ${SESSION_USAGE_SCHEMA_VERSION} THEN ? ELSE lastTurnOutputTokens END,
        lastTurnCacheReadTokens = CASE WHEN usageSchemaVersion = ${SESSION_USAGE_SCHEMA_VERSION} THEN ? ELSE lastTurnCacheReadTokens END,
@@ -1244,6 +1251,7 @@ export function sessionIndexGetUsage(sessionKey: string): SessionIndexUsageRow |
        sessionId,
        inputTokens,
        lastTurnPromptTokens,
+       contextProjectionSource,
        usageSchemaVersion,
        lastTurnInputTokens,
        lastTurnOutputTokens,
@@ -1262,6 +1270,11 @@ export function sessionIndexGetUsage(sessionKey: string): SessionIndexUsageRow |
     sessionId: row.sessionId != null ? String(row.sessionId) : "",
     inputTokens: normalizeTokenCount(row.inputTokens), // secret-scan-ok -- numeric usage count
     lastTurnPromptTokens: normalizeTokenCount(row.lastTurnPromptTokens), // secret-scan-ok -- numeric usage count
+    contextProjectionSource:
+      row.contextProjectionSource === "transcript-path" ||
+      row.contextProjectionSource === "compaction"
+        ? row.contextProjectionSource
+        : null,
     usageSchemaVersion: normalizeTokenCount(row.usageSchemaVersion),
     lastTurnInputTokens: normalizeTokenCount(row.lastTurnInputTokens), // secret-scan-ok -- numeric usage count
     lastTurnOutputTokens: normalizeTokenCount(row.lastTurnOutputTokens), // secret-scan-ok -- numeric usage count

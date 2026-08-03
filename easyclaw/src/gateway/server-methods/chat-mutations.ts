@@ -5,7 +5,7 @@ import { resolveSessionLane } from "../../agents/pi-embedded-runner/lanes.js";
 import { updateChat } from "../../chat-catalog/store.js";
 import { publishSessionIndexUpdated } from "../../chat-catalog/title-cache.js";
 import {
-  createChatContextUsagePatch,
+  createChatTranscriptPathUsagePatch,
   createChatUsageResetPatch,
 } from "../../chat-catalog/types.js";
 import {
@@ -75,20 +75,36 @@ function errorMessage(error: unknown, fallback: string): string {
 async function createRewrittenTranscriptUsage(
   entry: SessionEntry,
   filePath: string,
+  selectedPathConservativeInputTokens?: number,
 ): Promise<Partial<SessionEntry>> {
-  // Rewind/delete/fork can only shrink the source context. A known pre-rewrite
-  // projection is therefore already a safe upper bound. Adding the retained
-  // JSONL byte length double-counts the surviving context (and treats every
-  // byte as a token), so repeated rewrites make the context gauge ratchet up.
-  // Keep the byte bound only for legacy rows with no usable usage snapshot.
+  // Rewind and finite fork can select an older sibling path across a compaction,
+  // so the current leaf's post-compaction snapshot is not a safe bound. Prefer
+  // the selected path's compaction-aware bound. Delete is shrink-only because
+  // compaction entries are protected; legacy paths without a measurement retain
+  // the conservative current projection. Never add retained bytes to a known
+  // projection.
+  if (
+    typeof selectedPathConservativeInputTokens === "number" &&
+    Number.isFinite(selectedPathConservativeInputTokens) &&
+    selectedPathConservativeInputTokens >= 0
+  ) {
+    return createConservativeSessionTokenUsage({}, Math.floor(selectedPathConservativeInputTokens));
+  }
   const transcriptBytes = hasKnownSessionProjectedInputTokens(entry)
     ? 0
     : (await fs.stat(filePath)).size;
   return createConservativeSessionTokenUsage(entry, transcriptBytes);
 }
 
-async function persistRewrittenTranscriptUsage(target: MutationTarget): Promise<number> {
-  const usage = await createRewrittenTranscriptUsage(target.entry, target.filePath);
+async function persistRewrittenTranscriptUsage(
+  target: MutationTarget,
+  selectedPathConservativeInputTokens?: number,
+): Promise<number> {
+  const usage = await createRewrittenTranscriptUsage(
+    target.entry,
+    target.filePath,
+    selectedPathConservativeInputTokens,
+  );
   await SessionStore.mutate(target.storePath, target.sessionKey, (existing) =>
     existing ? { ...existing, ...usage } : undefined,
   );
@@ -178,10 +194,21 @@ export const chatMutationHandlers: GatewayRequestHandlers = {
         const nowMs = Date.now();
         const now = new Date(nowMs).toISOString();
         const sourceProjectedTokens = resolveSessionProjectedInputTokens(source.entry);
-        const forkUsage =
-          cutoffSeq === Infinity && hasKnownSessionProjectedInputTokens(source.entry)
-            ? copySessionTokenUsage(source.entry)
-            : await createRewrittenTranscriptUsage(source.entry, newFile);
+        const selectedPathMatchesSource =
+          !extract.hasMeasuredProjection ||
+          extract.conservativeProjectedInputTokens === undefined ||
+          extract.conservativeProjectedInputTokens === sourceProjectedTokens;
+        const copiesSourceUsage =
+          cutoffSeq === Infinity &&
+          hasKnownSessionProjectedInputTokens(source.entry) &&
+          selectedPathMatchesSource;
+        const forkUsage = copiesSourceUsage
+          ? copySessionTokenUsage(source.entry)
+          : await createRewrittenTranscriptUsage(
+              source.entry,
+              newFile,
+              extract.conservativeProjectedInputTokens,
+            );
         const forkProjectedTokens = resolveSessionProjectedInputTokens({
           ...source.entry,
           ...forkUsage,
@@ -209,7 +236,11 @@ export const chatMutationHandlers: GatewayRequestHandlers = {
               : 0,
           messageCount: extract.messageCount,
           ...createChatUsageResetPatch(),
-          ...createChatContextUsagePatch(forkProjectedTokens),
+          ...createChatTranscriptPathUsagePatch(
+            copiesSourceUsage
+              ? forkProjectedTokens
+              : (extract.projectedInputTokens ?? forkProjectedTokens),
+          ),
           lastTextAt: now,
           updatedAt: now,
         });
@@ -271,6 +302,12 @@ export const chatMutationHandlers: GatewayRequestHandlers = {
               error: "message_not_found",
               message: "No matching transcript entries found.",
             });
+          } else if (plan.error === "compaction_protected") {
+            respond(false, {
+              error: "compaction_protected",
+              message:
+                "A compaction boundary or the start of its retained trail can't be deleted because the remaining conversation depends on it. Rewind to an earlier message instead.",
+            });
           } else {
             respond(false, {
               error: "incoherent_result",
@@ -283,10 +320,20 @@ export const chatMutationHandlers: GatewayRequestHandlers = {
 
         await applyDeletePlan(target.filePath, plan);
         const remaining = plan.totalMessageCount - plan.removedMessageCount;
-        const projectedTokens = await persistRewrittenTranscriptUsage(target);
+        const selectedPath = await extractCoherentPath(target.filePath, Infinity);
+        const selectedDisplayTokens = selectedPath.targetFound // secret-scan-ok -- numeric token projection
+          ? selectedPath.projectedInputTokens
+          : 0;
+        const selectedConservativeTokens = selectedPath.targetFound // secret-scan-ok -- numeric token projection
+          ? selectedPath.conservativeProjectedInputTokens
+          : 0;
+        const projectedTokens = await persistRewrittenTranscriptUsage(
+          target,
+          selectedConservativeTokens,
+        );
         updateChat(target.sessionKey, {
           messageCount: remaining,
-          ...createChatContextUsagePatch(projectedTokens),
+          ...createChatTranscriptPathUsagePatch(selectedDisplayTokens ?? projectedTokens),
           updatedAt: new Date().toISOString(),
         });
         publishSessionIndexUpdated(target.sessionKey, { action: "message_delete" });
@@ -343,10 +390,10 @@ export const chatMutationHandlers: GatewayRequestHandlers = {
 
         if (cutoffSeq === 0 || (!extract.targetFound && extract.steppedOffStart)) {
           await writeHeaderOnly(target.filePath, extract.headerLine);
-          const projectedTokens = await persistRewrittenTranscriptUsage(target);
+          const projectedTokens = await persistRewrittenTranscriptUsage(target, 0);
           updateChat(target.sessionKey, {
             messageCount: 0,
-            ...createChatContextUsagePatch(projectedTokens),
+            ...createChatTranscriptPathUsagePatch(projectedTokens),
             updatedAt: new Date().toISOString(),
           });
           publishSessionIndexUpdated(target.sessionKey, { action: "rewind" });
@@ -384,16 +431,14 @@ export const chatMutationHandlers: GatewayRequestHandlers = {
         });
 
         const remaining = extract.messageCount;
-        const removedCount = extract.totalMessageCount - remaining;
-        if (removedCount <= 0) {
-          respond(true, { ok: true, messagesRemoved: 0, messagesRemaining: remaining });
-          return;
-        }
-
-        const projectedTokens = await persistRewrittenTranscriptUsage(target);
+        const removedCount = Math.max(0, extract.totalMessageCount - remaining);
+        const projectedTokens = await persistRewrittenTranscriptUsage(
+          target,
+          extract.conservativeProjectedInputTokens,
+        );
         updateChat(target.sessionKey, {
           messageCount: remaining,
-          ...createChatContextUsagePatch(projectedTokens),
+          ...createChatTranscriptPathUsagePatch(extract.projectedInputTokens ?? projectedTokens),
           updatedAt: new Date().toISOString(),
         });
         publishSessionIndexUpdated(target.sessionKey, { action: "rewind" });

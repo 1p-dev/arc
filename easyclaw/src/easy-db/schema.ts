@@ -26,7 +26,8 @@ const UI_PREFERENCES_SCHEMA_VERSION = SESSION_ARCHIVED_SCHEMA_VERSION + 1;
 const SESSION_LOCATOR_SCHEMA_VERSION = UI_PREFERENCES_SCHEMA_VERSION + 1;
 const SESSION_REPORT_REPAIR_SCHEMA_VERSION = SESSION_LOCATOR_SCHEMA_VERSION + 1;
 const SESSION_REPORT_PRUNE_SCHEMA_VERSION = SESSION_REPORT_REPAIR_SCHEMA_VERSION + 1;
-const EASY_DB_SCHEMA_VERSION = SESSION_REPORT_PRUNE_SCHEMA_VERSION;
+const SESSION_CONTEXT_PROJECTION_SOURCE_SCHEMA_VERSION = SESSION_REPORT_PRUNE_SCHEMA_VERSION + 1;
+const EASY_DB_SCHEMA_VERSION = SESSION_CONTEXT_PROJECTION_SOURCE_SCHEMA_VERSION;
 
 function normalizeFoldEndpointUrl(value: unknown): string | null {
   if (typeof value !== "string" || !value.trim()) return null;
@@ -82,6 +83,11 @@ function ensureSessionIndexMetadataColumns(db: DatabaseSync): void {
   if (!columns.some((column) => column.name === "isArchived")) {
     db.exec(
       "ALTER TABLE session_index ADD COLUMN isArchived INTEGER NOT NULL DEFAULT 0 CHECK (isArchived IN (0, 1))",
+    );
+  }
+  if (!columns.some((column) => column.name === "contextProjectionSource")) {
+    db.exec(
+      "ALTER TABLE session_index ADD COLUMN contextProjectionSource TEXT CHECK (contextProjectionSource IS NULL OR contextProjectionSource IN ('transcript-path', 'compaction'))",
     );
   }
 }
@@ -931,6 +937,9 @@ export function migrateEasyDb(db: DatabaseSync): void {
       outputTokens  INTEGER NOT NULL DEFAULT 0 CHECK (outputTokens >= 0),
       totalTokens   INTEGER NOT NULL DEFAULT 0 CHECK (totalTokens >= 0),
       lastTurnPromptTokens INTEGER NOT NULL DEFAULT 0 CHECK (lastTurnPromptTokens >= 0),
+      contextProjectionSource TEXT CHECK (
+        contextProjectionSource IS NULL OR contextProjectionSource IN ('transcript-path', 'compaction')
+      ),
       usageSchemaVersion INTEGER NOT NULL DEFAULT 0 CHECK (usageSchemaVersion >= 0),
       lastTurnInputTokens INTEGER NOT NULL DEFAULT 0 CHECK (lastTurnInputTokens >= 0),
       lastTurnOutputTokens INTEGER NOT NULL DEFAULT 0 CHECK (lastTurnOutputTokens >= 0),

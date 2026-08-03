@@ -2,8 +2,12 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import * as nodeFs from "node:fs";
 import * as nodeOs from "node:os";
 import * as nodePath from "node:path";
+import {
+  closeChatCatalogDbForTests,
+  getChatCatalogDb,
+  setChatCatalogDbPathForTests,
+} from "openclaw/plugin-sdk/chat-catalog";
 
-import { closeDb, getDb, setDbPathForTests } from "../../plugin/src/db.js";
 import {
   SESSION_USAGE_SCHEMA_VERSION,
   sessionIndexAddTokens,
@@ -16,19 +20,19 @@ let tmpDir: string;
 
 beforeEach(() => {
   tmpDir = nodeFs.mkdtempSync(nodePath.join(nodeOs.tmpdir(), "session-usage-"));
-  setDbPathForTests(nodePath.join(tmpDir, "test.db"));
+  setChatCatalogDbPathForTests(nodePath.join(tmpDir, "easy.db"));
 });
 
 afterEach(() => {
-  closeDb();
-  setDbPathForTests(null);
+  closeChatCatalogDbForTests();
+  setChatCatalogDbPathForTests(null);
   try {
     nodeFs.rmSync(tmpDir, { recursive: true, force: true });
   } catch {}
 });
 
 function insertLegacy(sessionKey: string, sessionId: string): void {
-  getDb()
+  getChatCatalogDb()
     .prepare(
       `INSERT INTO session_index (sessionKey, sessionId, agentId, createdAt, updatedAt)
        VALUES (?, ?, 'main', ?, ?)`,
@@ -176,6 +180,12 @@ describe("version-gated session usage accounting", () => {
       sinceCompactionTurnCount: 2,
     });
 
+    getChatCatalogDb()
+      .prepare(
+        "UPDATE session_index SET contextProjectionSource = 'transcript-path' WHERE sessionKey = ?",
+      )
+      .run(sessionKey);
+
     sessionIndexOnStart({
       sessionKey,
       sessionId: "session-2",
@@ -186,6 +196,7 @@ describe("version-gated session usage accounting", () => {
       sessionId: "session-2",
       inputTokens: 300,
       lastTurnPromptTokens: 0,
+      contextProjectionSource: null,
       lastTurnInputTokens: 0,
       sinceCompactionInputTokens: 0,
       sinceCompactionTurnCount: 0,
@@ -212,6 +223,7 @@ describe("version-gated session usage accounting", () => {
     expect(sessionIndexOnCompaction(sessionKey)).toBe(true);
     expect(sessionIndexGetUsage(sessionKey)).toMatchObject({
       lastTurnPromptTokens: 500,
+      contextProjectionSource: null,
       lastTurnInputTokens: 0,
       lastTurnCacheReadTokens: 0,
       sinceCompactionInputTokens: 0,
@@ -230,9 +242,22 @@ describe("version-gated session usage accounting", () => {
     expect(sessionIndexOnCompaction(sessionKey, 42)).toBe(true);
     expect(sessionIndexGetUsage(sessionKey)).toMatchObject({
       lastTurnPromptTokens: 42,
+      contextProjectionSource: "compaction",
       lastTurnInputTokens: 0,
       sinceCompactionInputTokens: 0,
       sinceCompactionTurnCount: 0,
+    });
+
+    sessionIndexAddTokens({
+      sessionKey,
+      sessionId: "session-1",
+      input: 3,
+      output: 1,
+      cacheRead: 47,
+    });
+    expect(sessionIndexGetUsage(sessionKey)).toMatchObject({
+      lastTurnPromptTokens: 42,
+      contextProjectionSource: null,
     });
 
     const legacyKey = "agent:main:aa:legacy-compaction";
@@ -244,11 +269,18 @@ describe("version-gated session usage accounting", () => {
       output: 1,
       lastTurnPromptTokens: 9,
     });
-    expect(sessionIndexOnCompaction(legacyKey)).toBe(false);
+    getChatCatalogDb()
+      .prepare(
+        "UPDATE session_index SET contextProjectionSource = 'transcript-path' WHERE sessionKey = ?",
+      )
+      .run(legacyKey);
+    expect(sessionIndexOnCompaction(legacyKey)).toBe(true);
+    expect(sessionIndexGetUsage(legacyKey)?.contextProjectionSource).toBeNull();
     expect(sessionIndexOnCompaction(legacyKey, 4)).toBe(true);
     expect(sessionIndexGetUsage(legacyKey)).toMatchObject({
       usageSchemaVersion: 0,
       lastTurnPromptTokens: 4,
+      contextProjectionSource: "compaction",
       lastTurnInputTokens: 0,
       sinceCompactionTurnCount: 0,
     });

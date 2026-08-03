@@ -2,6 +2,10 @@ export const CHAT_TITLE_SOURCES = ["user", "auto", "derived", "system"] as const
 
 export type ChatTitleSource = (typeof CHAT_TITLE_SOURCES)[number];
 
+export const CHAT_CONTEXT_PROJECTION_SOURCES = ["transcript-path", "compaction"] as const;
+
+export type ChatContextProjectionSource = (typeof CHAT_CONTEXT_PROJECTION_SOURCES)[number];
+
 /** Fully materialized chat catalogue row with authoritative Project membership. */
 export type ChatRecord = {
   sessionKey: string;
@@ -28,6 +32,7 @@ export type ChatRecord = {
   outputTokens: number;
   totalTokens: number;
   lastTurnPromptTokens: number;
+  contextProjectionSource: ChatContextProjectionSource | null;
   usageSchemaVersion: number;
   lastTurnInputTokens: number;
   lastTurnOutputTokens: number;
@@ -78,6 +83,7 @@ export type ChatImportEntry = {
   outputTokens?: number;
   totalTokens?: number;
   lastTurnPromptTokens?: number;
+  contextProjectionSource?: ChatContextProjectionSource | null;
   usageSchemaVersion?: number;
   lastTurnInputTokens?: number;
   lastTurnOutputTokens?: number;
@@ -99,14 +105,27 @@ export type ChatImportEntry = {
 
 export type ChatUpdate = Partial<Omit<ChatImportEntry, "sessionKey" | "createdAt">>;
 
-/** Replace only the current context projection after a transcript rewrite. */
-export function createChatContextUsagePatch(projectedTokens: number): ChatUpdate {
+/** Replace the current context projection after selecting one exact transcript path. */
+export function createChatTranscriptPathUsagePatch(projectedTokens: number): ChatUpdate {
   const tokens =
     typeof projectedTokens === "number" && Number.isFinite(projectedTokens)
       ? Math.max(0, Math.floor(projectedTokens))
       : 0;
   return {
     lastTurnPromptTokens: tokens,
+    contextProjectionSource: "transcript-path",
+  };
+}
+
+/** Replace the current context projection with a post-compaction measurement. */
+export function createChatCompactionUsagePatch(projectedTokens: number): ChatUpdate {
+  const tokens =
+    typeof projectedTokens === "number" && Number.isFinite(projectedTokens)
+      ? Math.max(0, Math.floor(projectedTokens))
+      : 0;
+  return {
+    lastTurnPromptTokens: tokens,
+    contextProjectionSource: "compaction",
   };
 }
 
@@ -116,6 +135,7 @@ export function createChatUsageResetPatch(): ChatUpdate {
     inputTokens: 0,
     outputTokens: 0,
     totalTokens: 0,
+    contextProjectionSource: null,
     lastTurnInputTokens: 0,
     lastTurnOutputTokens: 0,
     lastTurnCacheReadTokens: 0,
