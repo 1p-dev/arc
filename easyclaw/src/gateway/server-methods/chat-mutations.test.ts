@@ -210,7 +210,7 @@ describe("native chat transcript mutations", () => {
     const forkEntry = SessionStore.get(storePath, payload.sessionKey);
     expect(forkEntry?.totalTokens).toBeUndefined();
     expect(forkEntry?.totalTokensFresh).toBe(false);
-    expect(forkEntry?.inputTokens).toBeGreaterThan(30_750);
+    expect(forkEntry?.inputTokens).toBe(30_750);
     expect(forkEntry?.lastCallOutputTokens).toBeUndefined();
     expect(getChat(payload.sessionKey)?.lastTurnPromptTokens).toBe(forkEntry?.inputTokens);
   });
@@ -233,7 +233,7 @@ describe("native chat transcript mutations", () => {
     const entry = SessionStore.get(storePath, SOURCE_KEY);
     expect(entry?.totalTokens).toBeUndefined();
     expect(entry?.totalTokensFresh).toBe(false);
-    expect(entry?.inputTokens).toBeGreaterThan(30_750);
+    expect(entry?.inputTokens).toBe(30_750);
     expect(getChat(SOURCE_KEY)).toMatchObject({
       inputTokens: 35_000,
       outputTokens: 2_000,
@@ -293,7 +293,7 @@ describe("native chat transcript mutations", () => {
     const entry = SessionStore.get(storePath, SOURCE_KEY);
     expect(entry?.totalTokens).toBeUndefined();
     expect(entry?.totalTokensFresh).toBe(false);
-    expect(entry?.inputTokens).toBeGreaterThan(30_750);
+    expect(entry?.inputTokens).toBe(30_750);
     expect(getChat(SOURCE_KEY)).toMatchObject({
       inputTokens: 35_000,
       outputTokens: 2_000,
@@ -315,7 +315,7 @@ describe("native chat transcript mutations", () => {
     const entry = SessionStore.get(storePath, SOURCE_KEY);
     expect(entry?.totalTokens).toBeUndefined();
     expect(entry?.totalTokensFresh).toBe(false);
-    expect(entry?.inputTokens).toBeGreaterThan(30_750);
+    expect(entry?.inputTokens).toBe(30_750);
     expect(getChat(SOURCE_KEY)).toMatchObject({
       inputTokens: 35_000,
       outputTokens: 2_000,
@@ -325,5 +325,51 @@ describe("native chat transcript mutations", () => {
       sinceCompactionInputTokens: 8_000,
       sinceCompactionTurnCount: 3,
     });
+  });
+
+  it("does not ratchet the prompt projection across repeated rewinds", async () => {
+    const first = await invoke("chat.rewind", {
+      sessionKey: SOURCE_KEY,
+      transcriptSeq: 1,
+    });
+    expect(first?.ok).toBe(true);
+    expect(SessionStore.get(storePath, SOURCE_KEY)?.inputTokens).toBe(30_750);
+    expect(getChat(SOURCE_KEY)?.lastTurnPromptTokens).toBe(30_750);
+
+    const second = await invoke("chat.rewind", {
+      sessionKey: SOURCE_KEY,
+      transcriptSeq: 0,
+    });
+    expect(second?.ok).toBe(true);
+    expect(SessionStore.get(storePath, SOURCE_KEY)?.inputTokens).toBe(30_750);
+    expect(getChat(SOURCE_KEY)?.lastTurnPromptTokens).toBe(30_750);
+  });
+
+  it("uses retained transcript bytes only when no prior projection exists", async () => {
+    await SessionStore.mutate(storePath, SOURCE_KEY, (entry) =>
+      entry
+        ? {
+            ...entry,
+            inputTokens: undefined,
+            outputTokens: undefined,
+            lastCallOutputTokens: undefined,
+            totalTokens: undefined,
+            totalTokensFresh: false,
+            cacheRead: undefined,
+            cacheWrite: undefined,
+          }
+        : undefined,
+    );
+
+    const response = await invoke("chat.rewind", {
+      sessionKey: SOURCE_KEY,
+      transcriptSeq: 1,
+    });
+    expect(response?.ok).toBe(true);
+
+    const retainedBytes = Buffer.byteLength(readFileSync(transcriptPath, "utf8"));
+    const entry = SessionStore.get(storePath, SOURCE_KEY);
+    expect(entry?.inputTokens).toBe(retainedBytes);
+    expect(getChat(SOURCE_KEY)?.lastTurnPromptTokens).toBe(retainedBytes);
   });
 });

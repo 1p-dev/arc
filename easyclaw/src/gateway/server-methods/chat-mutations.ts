@@ -76,8 +76,15 @@ async function createRewrittenTranscriptUsage(
   entry: SessionEntry,
   filePath: string,
 ): Promise<Partial<SessionEntry>> {
-  const fileBytes = (await fs.stat(filePath)).size;
-  return createConservativeSessionTokenUsage(entry, fileBytes);
+  // Rewind/delete/fork can only shrink the source context. A known pre-rewrite
+  // projection is therefore already a safe upper bound. Adding the retained
+  // JSONL byte length double-counts the surviving context (and treats every
+  // byte as a token), so repeated rewrites make the context gauge ratchet up.
+  // Keep the byte bound only for legacy rows with no usable usage snapshot.
+  const transcriptBytes = hasKnownSessionProjectedInputTokens(entry)
+    ? 0
+    : (await fs.stat(filePath)).size;
+  return createConservativeSessionTokenUsage(entry, transcriptBytes);
 }
 
 async function persistRewrittenTranscriptUsage(target: MutationTarget): Promise<number> {
