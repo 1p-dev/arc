@@ -498,6 +498,17 @@ export function validateCheckpointStructure(
   };
 }
 
+export function sanitizeCheckpointLocatorMetadata(
+  checkpoint: string,
+  expectedNonce: string,
+): string {
+  const withoutMarkers = checkpoint.replace(
+    new RegExp(PROVISIONAL_EASY_ENTRY_MARKER_PATTERN, "gu"),
+    "",
+  );
+  return expectedNonce ? withoutMarkers.replaceAll(expectedNonce, "") : withoutMarkers;
+}
+
 function parseCompactionReportCitationObjects(report: string): {
   citations: CompactionReportCitation[];
   reasons: string[];
@@ -590,9 +601,7 @@ function collectCompactionCitationRangeReasons(params: {
   const fromIndex = params.markerIndex.get(params.citation.fromEntryId);
   const toIndex = params.markerIndex.get(params.citation.toEntryId);
   if (fromIndex === undefined || toIndex === undefined) {
-    reasons.push(
-      `unknown_citation:${params.citation.fromEntryId}:${params.citation.toEntryId}`,
-    );
+    reasons.push(`unknown_citation:${params.citation.fromEntryId}:${params.citation.toEntryId}`);
     return reasons;
   }
   if (fromIndex > toIndex) reasons.push("citation_range_reversed");

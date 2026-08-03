@@ -127,6 +127,29 @@ describe("v2 staged compaction", () => {
     expect(run).toHaveBeenCalledTimes(1);
   });
 
+  it("removes model-echoed internal locator metadata without discarding the checkpoint", async () => {
+    const echoedCheckpoint = checkpoint(
+      `Current state ${nonce} ${marker("entry-a", 0)} remains available`,
+    );
+    const run = vi.fn<typeof productionRunEasyCompactorCall>(async ({ request }) =>
+      carrierResult(
+        validResponseForEnvelope(request.userMessage).replace(checkpoint(), echoedCheckpoint),
+      ),
+    );
+    __testing.setRunEasyCompactorCallForTest(run);
+
+    const result = await summarizeInStagesV2(
+      baseParams([markedUser("entry-a", 0), markedUser("entry-b", 1)]),
+    );
+
+    expect(result.checkpoint).toContain("Current state");
+    expect(result.checkpoint).toContain("remains available");
+    expect(result.checkpoint).not.toContain(nonce);
+    expect(result.checkpoint).not.toContain("<easy-entry");
+    expect(result.reportStatus).toBe("valid");
+    expect(run).toHaveBeenCalledTimes(1);
+  });
+
   it("accepts valid artefacts above their soft targets without retrying or going reportless", async () => {
     const oversizedCheckpoint = checkpoint(
       `preserved checkpoint ${"x".repeat(EASY_COMPACTION_CHECKPOINT_TARGET_CHARS)}`,
@@ -363,9 +386,7 @@ describe("v2 staged compaction", () => {
     expect(result.reportFragments).toEqual([
       expect.objectContaining({
         partial: true,
-        report: expect.stringContaining(
-          '{"fromEntryId":"entry-a","toEntryId":"entry-b"}',
-        ),
+        report: expect.stringContaining('{"fromEntryId":"entry-a","toEntryId":"entry-b"}'),
       }),
     ]);
     expect(result.reportFragments[0]?.report).not.toContain("No citation");
@@ -557,9 +578,7 @@ describe("v2 staged compaction", () => {
     expect(result.reportFragments).toEqual([
       expect.objectContaining({
         partial: true,
-        report: expect.stringContaining(
-          '{"fromEntryId":"entry-a","toEntryId":"entry-a"}',
-        ),
+        report: expect.stringContaining('{"fromEntryId":"entry-a","toEntryId":"entry-a"}'),
       }),
     ]);
     expect(retryBudget.remaining).toBe(0);
@@ -621,9 +640,7 @@ describe("v2 staged compaction", () => {
     expect(assembled.report).toContain("Earlier detail");
     expect(assembled.report).toContain("Later detail");
     expect(assembled.report).toContain("Semantic history is incomplete");
-    expect(assembled.report).toContain(
-      '{"fromEntryId":"entry-b","toEntryId":"entry-b"}',
-    );
+    expect(assembled.report).toContain('{"fromEntryId":"entry-b","toEntryId":"entry-b"}');
     expect(assembled.report.indexOf("Earlier detail")).toBeLessThan(
       assembled.report.indexOf("Semantic history is incomplete"),
     );

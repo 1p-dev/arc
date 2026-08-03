@@ -18,6 +18,7 @@ import {
   renderEasyCompactionRequestEnvelope,
   renderProvisionalCompactionEntryMarker,
   salvageCompactionReport,
+  sanitizeCheckpointLocatorMetadata,
   validateCheckpointStructure,
   validateCompactionReport,
   type CompactionCoveredRange,
@@ -636,8 +637,7 @@ export function assembleCompactionReportFragments(params: {
       }),
     })),
   ].toSorted(
-    (left, right) =>
-      left.fromIndex - right.fromIndex || left.sourceIndex - right.sourceIndex,
+    (left, right) => left.fromIndex - right.fromIndex || left.sourceIndex - right.sourceIndex,
   );
   const joined = reportChunks.map((item) => item.report).join("\n\n");
   warnIfCompactionArtifactExceedsSoftTarget({
@@ -994,12 +994,19 @@ async function summarizeV2SerializedConversation(params: {
   if (!decoded.checkpoint.ok) {
     throw new CompactionCheckpointInvalidError([`checkpoint_decode_${decoded.checkpoint.reason}`]);
   }
-  const structure = validateCheckpointStructure(decoded.checkpoint.text, {
+  const checkpoint = sanitizeCheckpointLocatorMetadata(
+    decoded.checkpoint.text,
+    params.expectedNonce,
+  );
+  if (checkpoint !== decoded.checkpoint.text) {
+    log.warn("[compaction] removed model-echoed internal locator metadata from checkpoint.");
+  }
+  const structure = validateCheckpointStructure(checkpoint, {
     expectedNonce: params.expectedNonce,
   });
   if (!structure.ok) throw new CompactionCheckpointInvalidError(structure.reasons);
   if (!params.collectReport) {
-    return { checkpoint: decoded.checkpoint.text, reportFragments: [], reportStatus: "valid" };
+    return { checkpoint, reportFragments: [], reportStatus: "valid" };
   }
 
   const sourceRange = resolveSerializedCompactionCoveredRange({
@@ -1008,7 +1015,7 @@ async function summarizeV2SerializedConversation(params: {
   });
   if (!sourceRange) {
     return {
-      checkpoint: decoded.checkpoint.text,
+      checkpoint,
       reportFragments: [],
       reportStatus: "reportless",
     };
@@ -1030,7 +1037,7 @@ async function summarizeV2SerializedConversation(params: {
     : null;
   if (validatedReport?.ok) {
     return {
-      checkpoint: decoded.checkpoint.text,
+      checkpoint,
       reportFragments: [
         { report: validatedReport.report, coveredRange: sourceRange, entryIds: sourceEntryIds },
       ],
@@ -1052,7 +1059,7 @@ async function summarizeV2SerializedConversation(params: {
       ...params,
       sourceRange,
       sourceEntryIds,
-      checkpoint: decoded.checkpoint.text,
+      checkpoint,
     });
   }
   const reportFragment = resolveRetriedOrPartialReportFragment({
@@ -1064,7 +1071,7 @@ async function summarizeV2SerializedConversation(params: {
     expectedNonce: params.expectedNonce,
   });
   return {
-    checkpoint: decoded.checkpoint.text,
+    checkpoint,
     reportFragments: [reportFragment],
     reportStatus: "valid",
   };
@@ -1301,8 +1308,7 @@ export async function summarizeInStagesV2(params: {
     checkpoint: merged.checkpoint,
     reportFragments,
     reportStatus:
-      reportFragments.length > 0 ||
-      partials.every((partial) => partial.reportStatus === "valid")
+      reportFragments.length > 0 || partials.every((partial) => partial.reportStatus === "valid")
         ? "valid"
         : "reportless",
   };
