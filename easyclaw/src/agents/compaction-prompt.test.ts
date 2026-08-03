@@ -17,6 +17,7 @@ import {
   renderCanonicalCompactionSystemInstruction,
   renderEasyCompactionRequestEnvelope,
   renderProvisionalCompactionEntryMarker,
+  salvageCompactionReport,
   validateCheckpointStructure,
   validateCompactionReport,
   type EasyCompactionPromptVariant,
@@ -556,5 +557,39 @@ describe("compaction artefact validation", () => {
     });
     expect(invalid.ok).toBe(false);
     if (!invalid.ok) expect(invalid.reasons).toContain("citation_outside_report_item");
+  });
+
+  it("salvages only independently valid marker-backed history items", () => {
+    const salvage = salvageCompactionReport({
+      report: [
+        '- Keep this item {"fromEntryId":"entry-alpha","toEntryId":"entry-alpha"}',
+        "- Drop this uncited item",
+        '- Drop this forged item {"fromEntryId":"unknown","toEntryId":"entry-omega"}',
+        '- Drop the whole mixed item {"fromEntryId":"entry-alpha","toEntryId":"entry-alpha"} {"fromEntryId":"unknown","toEntryId":"entry-omega"}',
+        "Unprefixed generated prose",
+      ].join("\n"),
+      serializedConversation: `${firstMarker}\n${lastMarker}`,
+      expectedNonce: nonce,
+      coveredRange: {
+        firstEntryId: "entry-alpha",
+        lastEntryId: "entry-omega",
+        fromTs: Date.parse("2026-08-02T10:00:00Z"),
+        toTs: Date.parse("2026-08-02T10:05:00Z"),
+      },
+    });
+
+    expect(salvage.report).toBe(
+      '- Keep this item {"fromEntryId":"entry-alpha","toEntryId":"entry-alpha"}',
+    );
+    expect(salvage.citations).toEqual([
+      { fromEntryId: "entry-alpha", toEntryId: "entry-alpha" },
+    ]);
+    expect(salvage.validItemCount).toBe(1);
+    expect(salvage.rejectedItemCount).toBe(4);
+    expect(salvage.reasons).toContain("uncited_report_item");
+    expect(salvage.reasons).toContain("unknown_citation:unknown:entry-omega");
+    expect(salvage.reasons).toContain("invalid_report_item_format");
+    expect(salvage.report).not.toContain("forged");
+    expect(salvage.report).not.toContain("mixed");
   });
 });

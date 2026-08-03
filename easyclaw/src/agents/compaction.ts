@@ -17,6 +17,7 @@ import {
   renderCanonicalCompactionSystemInstruction,
   renderEasyCompactionRequestEnvelope,
   renderProvisionalCompactionEntryMarker,
+  salvageCompactionReport,
   validateCheckpointStructure,
   validateCompactionReport,
   type CompactionCoveredRange,
@@ -95,6 +96,7 @@ export type CompactionReportFragment = {
   report: string;
   coveredRange: CompactionCoveredRange;
   entryIds: string[];
+  partial?: boolean;
 };
 
 export type EasyCompactionArtifacts = {
@@ -502,6 +504,54 @@ export function resolveSerializedCompactionCoveredRange(params: {
   };
 }
 
+function renderPartialCompactionHistoryDiagnostic(params: {
+  firstEntryId: string;
+  lastEntryId: string;
+}): string {
+  return (
+    "- Semantic history is incomplete for this source range because no validated summary " +
+    "was available; inspect the cited transcript range for full detail. " +
+    JSON.stringify({ fromEntryId: params.firstEntryId, toEntryId: params.lastEntryId })
+  );
+}
+
+function buildPartialCompactionReportFragment(params: {
+  candidateReports: readonly string[];
+  serializedConversation: string;
+  sourceRange: CompactionCoveredRange;
+  sourceEntryIds: string[];
+  expectedNonce: string;
+}): CompactionReportFragment {
+  const candidates = params.candidateReports.map((report) =>
+    salvageCompactionReport({
+      report,
+      serializedConversation: params.serializedConversation,
+      expectedNonce: params.expectedNonce,
+      coveredRange: params.sourceRange,
+    }),
+  );
+  const best = candidates.toSorted(
+    (left, right) =>
+      right.validItemCount - left.validItemCount ||
+      left.rejectedItemCount - right.rejectedItemCount,
+  )[0];
+  const diagnostic = renderPartialCompactionHistoryDiagnostic({
+    firstEntryId: params.sourceRange.firstEntryId,
+    lastEntryId: params.sourceRange.lastEntryId,
+  });
+  log.warn(
+    `[compaction-report] partial history preserved validItems=${best?.validItemCount ?? 0} ` +
+      `rejectedItems=${best?.rejectedItemCount ?? 0} sourceEntries=${params.sourceEntryIds.length} ` +
+      `action=gap_marker_added.`,
+  );
+  return {
+    report: [best?.report.trim(), diagnostic].filter(Boolean).join("\n"),
+    coveredRange: params.sourceRange,
+    entryIds: params.sourceEntryIds,
+    partial: true,
+  };
+}
+
 export function assembleCompactionReportFragments(params: {
   fragments: readonly CompactionReportFragment[];
   orderedEntryIds: readonly string[];
@@ -559,14 +609,37 @@ export function assembleCompactionReportFragments(params: {
     ) {
       return { ok: false, reason: "fragment_entry_ids_invalid" };
     }
+    if (!item.fragment.report.trim()) return { ok: false, reason: "fragment_report_empty" };
     for (const index of fragmentIndexes) {
       if (index !== undefined) covered[index] = true;
     }
   }
-  if (covered.some((value) => !value)) return { ok: false, reason: "fragment_range_gap" };
-  if (orderedFragments.length === 0) return { ok: false, reason: "missing_report_fragments" };
-
-  const joined = orderedFragments.map((item) => item.fragment.report.trim()).join("\n\n");
+  const missingRanges: Array<{ fromIndex: number; toIndex: number }> = [];
+  for (let index = 0; index < covered.length; index += 1) {
+    if (covered[index]) continue;
+    const fromIndex = index;
+    while (index + 1 < covered.length && !covered[index + 1]) index += 1;
+    missingRanges.push({ fromIndex, toIndex: index });
+  }
+  const reportChunks = [
+    ...orderedFragments.map((item) => ({
+      fromIndex: item.fromIndex!,
+      sourceIndex: item.sourceIndex,
+      report: item.fragment.report.trim(),
+    })),
+    ...missingRanges.map((range, index) => ({
+      fromIndex: range.fromIndex,
+      sourceIndex: params.fragments.length + index,
+      report: renderPartialCompactionHistoryDiagnostic({
+        firstEntryId: orderedEntryIds[range.fromIndex]!,
+        lastEntryId: orderedEntryIds[range.toIndex]!,
+      }),
+    })),
+  ].toSorted(
+    (left, right) =>
+      left.fromIndex - right.fromIndex || left.sourceIndex - right.sourceIndex,
+  );
+  const joined = reportChunks.map((item) => item.report).join("\n\n");
   warnIfCompactionArtifactExceedsSoftTarget({
     artifact: "history",
     text: joined,
@@ -575,7 +648,7 @@ export function assembleCompactionReportFragments(params: {
   return {
     ok: true,
     report: joined,
-    omitted: false,
+    omitted: missingRanges.length > 0 || params.fragments.some((fragment) => fragment.partial),
     coveredRange: params.operationCoveredRange,
   };
 }
@@ -584,11 +657,15 @@ function mergeEasyCompactionArtifacts(
   older: EasyCompactionArtifacts,
   newer: EasyCompactionArtifacts,
 ): EasyCompactionArtifacts {
+  const reportFragments = [...older.reportFragments, ...newer.reportFragments];
   return {
     checkpoint: newer.checkpoint,
-    reportFragments: [...older.reportFragments, ...newer.reportFragments],
+    reportFragments,
     reportStatus:
-      older.reportStatus === "valid" && newer.reportStatus === "valid" ? "valid" : "reportless",
+      reportFragments.length > 0 ||
+      (older.reportStatus === "valid" && newer.reportStatus === "valid")
+        ? "valid"
+        : "reportless",
   };
 }
 
@@ -639,6 +716,10 @@ function isAbortError(error: unknown): boolean {
   return error instanceof Error && error.name === "AbortError";
 }
 
+type CompactionReportRetryResult =
+  | { ok: true; fragment: CompactionReportFragment }
+  | { ok: false; candidateReport?: string };
+
 async function retryV2Report(params: {
   serializedConversation: string;
   sourceRange: CompactionCoveredRange;
@@ -654,7 +735,7 @@ async function retryV2Report(params: {
   reportInstructions?: string;
   variant: EasyCompactionPromptVariant;
   reportOutputAllowanceTokens?: number;
-}): Promise<CompactionReportFragment | null> {
+}): Promise<CompactionReportRetryResult> {
   try {
     const decoded = await runV2CompactorRequest({
       ...params,
@@ -667,7 +748,7 @@ async function retryV2Report(params: {
         `[compaction-report] repair decode rejected reason=${decoded.report.reason} ` +
           `sourceEntries=${params.sourceEntryIds.length}.`,
       );
-      return null;
+      return { ok: false };
     }
     const validated = validateCompactionReport({
       report: decoded.report.text,
@@ -680,17 +761,36 @@ async function retryV2Report(params: {
         `[compaction-report] repair validation rejected reasons=${validated.reasons.join(",")} ` +
           `sourceEntries=${params.sourceEntryIds.length} citations=${validated.citations.length}.`,
       );
-      return null;
+      return { ok: false, candidateReport: decoded.report.text };
     }
     return {
-      report: validated.report,
-      coveredRange: params.sourceRange,
-      entryIds: params.sourceEntryIds,
+      ok: true,
+      fragment: {
+        report: validated.report,
+        coveredRange: params.sourceRange,
+        entryIds: params.sourceEntryIds,
+      },
     };
   } catch (error) {
     if (isAbortError(error)) throw error;
-    return null;
+    return { ok: false };
   }
+}
+
+function resolveRetriedOrPartialReportFragment(params: {
+  retryResult: CompactionReportRetryResult | undefined;
+  initialReport?: string;
+  serializedConversation: string;
+  sourceRange: CompactionCoveredRange;
+  sourceEntryIds: string[];
+  expectedNonce: string;
+}): CompactionReportFragment {
+  if (params.retryResult?.ok) return params.retryResult.fragment;
+  const candidateReports = [
+    params.initialReport,
+    params.retryResult?.ok === false ? params.retryResult.candidateReport : undefined,
+  ].filter((value): value is string => typeof value === "string");
+  return buildPartialCompactionReportFragment({ ...params, candidateReports });
 }
 
 async function generateV2ReportOnlySerialized(params: {
@@ -731,20 +831,27 @@ async function generateV2ReportOnlySerialized(params: {
     });
   } catch (error) {
     if (isAbortError(error) || error instanceof SummaryRequestOverflowError) throw error;
-    let retriedReport: CompactionReportFragment | null = null;
+    let retryResult: CompactionReportRetryResult | undefined;
     if (params.reportRetryBudget.remaining > 0) {
       params.reportRetryBudget.remaining -= 1;
-      retriedReport = await retryV2Report({
+      retryResult = await retryV2Report({
         ...params,
         sourceRange,
         sourceEntryIds,
         variant: "update",
       });
     }
+    const reportFragment = resolveRetriedOrPartialReportFragment({
+      retryResult,
+      serializedConversation: params.serializedConversation,
+      sourceRange,
+      sourceEntryIds,
+      expectedNonce: params.expectedNonce,
+    });
     return {
       checkpoint: params.checkpoint,
-      reportFragments: retriedReport ? [retriedReport] : [],
-      reportStatus: retriedReport ? "valid" : "reportless",
+      reportFragments: [reportFragment],
+      reportStatus: "valid",
     };
   }
   const validated = decoded.report.ok
@@ -764,20 +871,28 @@ async function generateV2ReportOnlySerialized(params: {
       reportStatus: "valid",
     };
   }
-  let retriedReport: CompactionReportFragment | null = null;
+  let retryResult: CompactionReportRetryResult | undefined;
   if (params.reportRetryBudget.remaining > 0) {
     params.reportRetryBudget.remaining -= 1;
-    retriedReport = await retryV2Report({
+    retryResult = await retryV2Report({
       ...params,
       sourceRange,
       sourceEntryIds,
       variant: "update",
     });
   }
+  const reportFragment = resolveRetriedOrPartialReportFragment({
+    retryResult,
+    ...(decoded.report.ok ? { initialReport: decoded.report.text } : {}),
+    serializedConversation: params.serializedConversation,
+    sourceRange,
+    sourceEntryIds,
+    expectedNonce: params.expectedNonce,
+  });
   return {
     checkpoint: params.checkpoint,
-    reportFragments: retriedReport ? [retriedReport] : [],
-    reportStatus: retriedReport ? "valid" : "reportless",
+    reportFragments: [reportFragment],
+    reportStatus: "valid",
   };
 }
 
@@ -930,20 +1045,28 @@ async function summarizeV2SerializedConversation(params: {
           `sourceEntries=${sourceEntryIds.length}.`,
   );
 
-  let retriedReport: CompactionReportFragment | null = null;
+  let retryResult: CompactionReportRetryResult | undefined;
   if (params.reportRetryBudget.remaining > 0) {
     params.reportRetryBudget.remaining -= 1;
-    retriedReport = await retryV2Report({
+    retryResult = await retryV2Report({
       ...params,
       sourceRange,
       sourceEntryIds,
       checkpoint: decoded.checkpoint.text,
     });
   }
+  const reportFragment = resolveRetriedOrPartialReportFragment({
+    retryResult,
+    ...(decoded.report.ok ? { initialReport: decoded.report.text } : {}),
+    serializedConversation: params.serializedConversation,
+    sourceRange,
+    sourceEntryIds,
+    expectedNonce: params.expectedNonce,
+  });
   return {
     checkpoint: decoded.checkpoint.text,
-    reportFragments: retriedReport ? [retriedReport] : [],
-    reportStatus: retriedReport ? "valid" : "reportless",
+    reportFragments: [reportFragment],
+    reportStatus: "valid",
   };
 }
 
@@ -1177,9 +1300,11 @@ export async function summarizeInStagesV2(params: {
   return {
     checkpoint: merged.checkpoint,
     reportFragments,
-    reportStatus: partials.every((partial) => partial.reportStatus === "valid")
-      ? "valid"
-      : "reportless",
+    reportStatus:
+      reportFragments.length > 0 ||
+      partials.every((partial) => partial.reportStatus === "valid")
+        ? "valid"
+        : "reportless",
   };
 }
 

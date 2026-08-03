@@ -2404,7 +2404,7 @@ describe("compaction-safeguard v2 artefact coverage", () => {
     });
   });
 
-  it("keeps reportless as a companion axis while marking overall quality partial", async () => {
+  it("persists an explicit partial-history diagnostic when a group is reportless", async () => {
     mockSummarizeInStagesV2.mockReset();
     mockSummarizeInStagesV2.mockImplementation(async () => ({
       checkpoint: canonicalCheckpointFixture(),
@@ -2439,8 +2439,8 @@ describe("compaction-safeguard v2 artefact coverage", () => {
     });
     expectCompactionResult(result);
     expect(takeCompactionReportHandoff(sessionManager, "test-operation")).toMatchObject({
-      report: null,
-      reportStatus: "reportless",
+      report: expect.stringContaining("Semantic history is incomplete"),
+      reportStatus: "valid",
       quality: "partial",
     });
   });

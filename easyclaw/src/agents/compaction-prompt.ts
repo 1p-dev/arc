@@ -82,6 +82,15 @@ export type CompactionReportValidation =
       markerIds: string[];
     };
 
+export type CompactionReportSalvage = {
+  report: string;
+  citations: CompactionReportCitation[];
+  markerIds: string[];
+  validItemCount: number;
+  rejectedItemCount: number;
+  reasons: string[];
+};
+
 export const DEFAULT_COMPACTION_REPORT_INSTRUCTIONS = [
   `History template version ${EASY_COMPACTION_REPORT_TEMPLATE_VERSION}.`,
   "Create a detailed searchable history summary of this covered compacted conversation region.",
@@ -538,10 +547,10 @@ function parseCompactionReportCitationObjects(report: string): {
 
 function extractCompactionReportItems(report: string): {
   items: string[];
-  hasInvalidItemFormat: boolean;
+  invalidLineCount: number;
 } {
   const items: string[] = [];
-  let hasInvalidItemFormat = false;
+  let invalidLineCount = 0;
   for (const line of report.split(/\r?\n/u)) {
     const trimmed = line.trim();
     if (!trimmed) continue;
@@ -566,9 +575,35 @@ function extractCompactionReportItems(report: string): {
       items[previousIndex] = `${items[previousIndex]} ${citationOnly}`;
       continue;
     }
-    hasInvalidItemFormat = true;
+    invalidLineCount += 1;
   }
-  return { items, hasInvalidItemFormat };
+  return { items, invalidLineCount };
+}
+
+function collectCompactionCitationRangeReasons(params: {
+  citation: CompactionReportCitation;
+  markerIndex: ReadonlyMap<string, number>;
+  coveredStart: number | undefined;
+  coveredEnd: number | undefined;
+}): string[] {
+  const reasons: string[] = [];
+  const fromIndex = params.markerIndex.get(params.citation.fromEntryId);
+  const toIndex = params.markerIndex.get(params.citation.toEntryId);
+  if (fromIndex === undefined || toIndex === undefined) {
+    reasons.push(
+      `unknown_citation:${params.citation.fromEntryId}:${params.citation.toEntryId}`,
+    );
+    return reasons;
+  }
+  if (fromIndex > toIndex) reasons.push("citation_range_reversed");
+  if (
+    params.coveredStart !== undefined &&
+    params.coveredEnd !== undefined &&
+    (fromIndex < params.coveredStart || toIndex > params.coveredEnd)
+  ) {
+    reasons.push("citation_outside_covered_range");
+  }
+  return reasons;
 }
 
 export function extractCompactionReportCitations(report: string): CompactionReportCitation[] {
@@ -594,7 +629,7 @@ export function validateCompactionReport(params: {
   if (citations.length === 0) reasons.push("missing_citations");
   const reportItems = extractCompactionReportItems(params.report);
   if (reportItems.items.length === 0) reasons.push("missing_report_items");
-  if (reportItems.hasInvalidItemFormat) reasons.push("invalid_report_item_format");
+  if (reportItems.invalidLineCount > 0) reasons.push("invalid_report_item_format");
   const itemCitationCount = reportItems.items.reduce(
     (count, item) => count + parseCompactionReportCitationObjects(item).citations.length,
     0,
@@ -613,23 +648,77 @@ export function validateCompactionReport(params: {
     reasons.push("covered_range_not_serialized");
   }
   for (const citation of citations) {
-    const fromIndex = markerIndex.get(citation.fromEntryId);
-    const toIndex = markerIndex.get(citation.toEntryId);
-    if (fromIndex === undefined || toIndex === undefined) {
-      reasons.push(`unknown_citation:${citation.fromEntryId}:${citation.toEntryId}`);
-      continue;
-    }
-    if (fromIndex > toIndex) reasons.push("citation_range_reversed");
-    if (
-      coveredStart !== undefined &&
-      coveredEnd !== undefined &&
-      (fromIndex < coveredStart || toIndex > coveredEnd)
-    ) {
-      reasons.push("citation_outside_covered_range");
-    }
+    reasons.push(
+      ...collectCompactionCitationRangeReasons({
+        citation,
+        markerIndex,
+        coveredStart,
+        coveredEnd,
+      }),
+    );
   }
   const uniqueReasons = [...new Set(reasons)];
   return uniqueReasons.length === 0
     ? { ok: true, report: params.report.trim(), citations, markerIds }
     : { ok: false, reasons: uniqueReasons, citations, markerIds };
+}
+
+export function salvageCompactionReport(params: {
+  report: string;
+  serializedConversation: string;
+  expectedNonce: string;
+  coveredRange: CompactionCoveredRange;
+}): CompactionReportSalvage {
+  const markers = parseProvisionalCompactionEntryMarkers(params.serializedConversation, {
+    expectedNonce: params.expectedNonce,
+  });
+  const markerIds = [...new Set(markers.map((marker) => marker.entryId))];
+  const markerIndex = new Map(markerIds.map((entryId, index) => [entryId, index]));
+  const coveredStart = markerIndex.get(params.coveredRange.firstEntryId);
+  const coveredEnd = markerIndex.get(params.coveredRange.lastEntryId);
+  const reportItems = extractCompactionReportItems(params.report);
+  const acceptedItems: string[] = [];
+  const acceptedCitations: CompactionReportCitation[] = [];
+  const reasons: string[] = [];
+  if (!params.report.trim()) reasons.push("empty_report");
+  if (reportItems.invalidLineCount > 0) reasons.push("invalid_report_item_format");
+  const coveredRangeIsValid =
+    coveredStart !== undefined && coveredEnd !== undefined && coveredStart <= coveredEnd;
+  if (!coveredRangeIsValid) reasons.push("covered_range_not_serialized");
+
+  for (const item of reportItems.items) {
+    const parsed = parseCompactionReportCitationObjects(item);
+    const itemReasons = [...parsed.reasons];
+    if (parsed.citations.length === 0) itemReasons.push("uncited_report_item");
+    if (!coveredRangeIsValid) {
+      itemReasons.push("covered_range_not_serialized");
+    } else {
+      for (const citation of parsed.citations) {
+        itemReasons.push(
+          ...collectCompactionCitationRangeReasons({
+            citation,
+            markerIndex,
+            coveredStart,
+            coveredEnd,
+          }),
+        );
+      }
+    }
+    if (itemReasons.length > 0) {
+      reasons.push(...itemReasons);
+      continue;
+    }
+    acceptedItems.push(item);
+    acceptedCitations.push(...parsed.citations);
+  }
+
+  return {
+    report: acceptedItems.join("\n"),
+    citations: acceptedCitations,
+    markerIds,
+    validItemCount: acceptedItems.length,
+    rejectedItemCount:
+      reportItems.items.length - acceptedItems.length + reportItems.invalidLineCount,
+    reasons: [...new Set(reasons)],
+  };
 }

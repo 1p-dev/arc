@@ -298,6 +298,276 @@ describe("sessions_history locator modes", () => {
     expect((withSystem.details as { messages: unknown[] }).messages).toHaveLength(4);
   });
 
+  it("summarises turns and typed system state with bounded excerpts and expansion hints", async () => {
+    const longUserText = "Where is the export? ".repeat(40);
+    const sourceBytes = 151_234;
+    const { tool } = locatorTool({
+      messages: [
+        {
+          role: "user",
+          content: longUserText,
+          __openclaw: { id: "entry-user", seq: 11, ts: 1011, turnNo: 4 },
+        },
+        {
+          role: "user",
+          content: "Conversation compaction completed.",
+          openclawSystem: {
+            type: "compaction",
+            severity: "info",
+            data: { state: "completed", operationId: "operation-1" },
+          },
+          __openclaw: { id: "entry-compaction", seq: 12, ts: 1012, kind: "compaction" },
+        },
+        {
+          role: "assistant",
+          content: [{ text: "[chat.history omitted: message too large]" }],
+          __openclaw: {
+            id: "entry-oversized",
+            seq: 13,
+            ts: 1013,
+            truncated: true,
+            reason: "oversized",
+            bytes: sourceBytes,
+          },
+        },
+        {
+          role: "toolResult",
+          content: [{ type: "text", text: "tool-body-must-not-appear" }],
+          __openclaw: { id: "entry-tool", seq: 14, ts: 1014 },
+        },
+        {
+          role: "assistant",
+          content: [{ type: "thinking", thinking: "reasoning-must-not-appear" }],
+          __openclaw: { id: "entry-reasoning", seq: 15, ts: 1015 },
+        },
+      ],
+      oldestSeq: 11,
+      throughSeq: 15,
+      latestSeq: 20,
+      lineage: "lineage-summary",
+      resolvedEntryId: "entry-compaction",
+    });
+    const result = await tool.execute("call-summary", {
+      sessionKey: "main",
+      aroundEntry: { entryId: "entry-compaction" },
+      format: "summary",
+      maxBytes: 4096,
+    });
+    const payload = parseResult(result as never);
+    const rows = payload.rows as Array<Record<string, unknown>>;
+
+    expect(payload).toMatchObject({
+      format: "summary",
+      excerptLimitChars: 320,
+      excerptsTruncated: true,
+    });
+    expect(rows).toHaveLength(3);
+    expect(JSON.stringify(rows)).not.toContain("tool-body-must-not-appear");
+    expect(JSON.stringify(rows)).not.toContain("reasoning-must-not-appear");
+    expect(rows[0]).toMatchObject({
+      kind: "turn",
+      role: "user",
+      seq: 11,
+      entryId: "entry-user",
+      turn: 4,
+      timestamp: 1011,
+      excerptChars: 319,
+      originalChars: longUserText.length,
+      omittedChars: longUserText.length - 319,
+      omitted: true,
+      omissionReason: "excerpt_limit",
+      expand: {
+        tool: "sessions_history",
+        arguments: {
+          sessionKey: "main",
+          aroundEntry: { entryId: "entry-user", ts: 1011 },
+          format: "chat",
+        },
+      },
+    });
+    expect(rows[1]).toMatchObject({
+      kind: "system",
+      role: "system",
+      eventType: "compaction",
+      eventState: "completed",
+      eventSeverity: "info",
+      operationId: "operation-1",
+      expand: {
+        arguments: expect.objectContaining({ includeSystem: true }),
+      },
+    });
+    expect(rows[2]).toMatchObject({
+      seq: 13,
+      entryId: "entry-oversized",
+      originalChars: null,
+      omittedChars: null,
+      omitted: true,
+      omissionReason: "source_oversized",
+      sourceBytes,
+      sourceTruncated: true,
+    });
+    const text = result.content.find((block) => block.type === "text")?.text ?? "";
+    expect(text).toContain("Expand: sessions_history");
+    expect(text).toContain("System:compaction | type=compaction state=completed");
+    expect(text).toContain("omission=source_oversized");
+  });
+
+  it.each([
+    {
+      name: "backward",
+      cursor: { direction: "before" as const, seq: 7, lineage: "lineage-summary-page" },
+      seqOffset: 0,
+      latestSeq: 10,
+      expectedGatewayCursor: {
+        before: 7,
+        beforeLineage: "lineage-summary-page",
+      },
+      expectedBoundary: { edge: "last" as const, seq: 6 },
+    },
+    {
+      name: "forward",
+      cursor: { direction: "after" as const, seq: 20, lineage: "lineage-summary-page" },
+      seqOffset: 20,
+      latestSeq: 30,
+      expectedGatewayCursor: {
+        after: 20,
+        afterLineage: "lineage-summary-page",
+      },
+      expectedBoundary: { edge: "first" as const, seq: 21 },
+    },
+  ])(
+    "keeps $name summary paging directional and emits byte-bounded lineage continuations",
+    async (fixture) => {
+      const messages = Array.from({ length: 6 }, (_, index) => {
+        const seq = fixture.seqOffset + index + 1;
+        return {
+          role: index % 2 === 0 ? "user" : "assistant",
+          content: `${seq}:${"x".repeat(1200)}`,
+          __openclaw: { id: `entry-${seq}`, seq, ts: seq, turnNo: index + 1 },
+        };
+      });
+      const maxBytes = 1800;
+      const { gatewayCall, tool } = locatorTool({
+        messages,
+        oldestSeq: fixture.seqOffset + 1,
+        throughSeq: fixture.seqOffset + 6,
+        latestSeq: fixture.latestSeq,
+        lineage: "lineage-summary-page",
+      });
+      const result = await tool.execute(`call-summary-${fixture.name}`, {
+        sessionKey: "main",
+        cursor: fixture.cursor,
+        format: "summary",
+        limit: 6,
+        maxBytes,
+      });
+      expect(gatewayCall).toHaveBeenCalledWith({
+        method: "chat.history.page",
+        params: {
+          sessionKey: "agent:ops:main",
+          ...fixture.expectedGatewayCursor,
+          limit: 6,
+          maxBytes,
+        },
+      });
+
+      const payload = parseResult(result as never);
+      const rows = payload.rows as Array<{ seq: number }>;
+      expect(rows.length).toBeGreaterThan(0);
+      expect(rows.length).toBeLessThan(messages.length);
+      expect(Buffer.byteLength(JSON.stringify(rows))).toBe(payload.bytes);
+      expect(payload.bytes).toBeLessThanOrEqual(maxBytes);
+      expect(fixture.expectedBoundary.edge === "first" ? rows[0]?.seq : rows.at(-1)?.seq).toBe(
+        fixture.expectedBoundary.seq,
+      );
+      expect(payload.page).toMatchObject({
+        lineage: "lineage-summary-page",
+        firstSeq: rows[0]?.seq,
+        lastSeq: rows.at(-1)?.seq,
+      });
+      expect(payload.actions).toMatchObject({
+        older: {
+          tool: "sessions_history",
+          arguments: {
+            sessionKey: "main",
+            format: "summary",
+            maxBytes,
+            limit: 6,
+            cursor: {
+              direction: "before",
+              seq: rows[0]?.seq,
+              lineage: "lineage-summary-page",
+            },
+          },
+        },
+        newer: {
+          tool: "sessions_history",
+          arguments: {
+            sessionKey: "main",
+            format: "summary",
+            maxBytes,
+            limit: 6,
+            cursor: {
+              direction: "after",
+              seq: rows.at(-1)?.seq,
+              lineage: "lineage-summary-page",
+            },
+          },
+        },
+      });
+    },
+  );
+
+  it("uses cursor-capable paging for a summary tail without an explicit byte limit", async () => {
+    const { gatewayCall, tool } = locatorTool({
+      messages: [
+        {
+          role: "assistant",
+          content: "latest",
+          __openclaw: { id: "entry-8", seq: 8, ts: 1008, turnNo: 4 },
+        },
+      ],
+      oldestSeq: 8,
+      throughSeq: 8,
+      latestSeq: 12,
+      lineage: "lineage-summary-tail",
+    });
+
+    const result = await tool.execute("call-summary-tail", {
+      sessionKey: "main",
+      format: "summary",
+      limit: 20,
+    });
+
+    expect(gatewayCall).toHaveBeenCalledWith({
+      method: "chat.history.page",
+      params: {
+        sessionKey: "agent:ops:main",
+        limit: 20,
+        maxBytes: 80 * 1024,
+      },
+    });
+    expect(parseResult(result as never)).toMatchObject({
+      page: {
+        lineage: "lineage-summary-tail",
+        firstSeq: 8,
+        lastSeq: 8,
+        hasMoreAfter: true,
+      },
+      actions: {
+        newer: {
+          arguments: {
+            cursor: {
+              direction: "after",
+              seq: 8,
+              lineage: "lineage-summary-tail",
+            },
+          },
+        },
+      },
+    });
+  });
+
   it("accepts a complete context_search reference and infers its entry marker", async () => {
     const { gatewayCall, tool } = locatorTool({ messages: [] });
     await tool.execute("call-search-ref", {

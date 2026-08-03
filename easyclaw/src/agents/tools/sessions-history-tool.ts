@@ -70,15 +70,15 @@ const SessionsHistoryToolSchema = Type.Object({
   ),
   includeTools: Type.Optional(Type.Boolean()),
   format: Type.Optional(
-    Type.Union([Type.Literal("json"), Type.Literal("chat")], {
+    Type.Union([Type.Literal("json"), Type.Literal("chat"), Type.Literal("summary")], {
       description:
-        "Output format. chat returns a compact User/Agent transcript with paging markers; json preserves the structured diagnostic payload. Default: chat.",
+        "Output format. chat returns a compact User/Agent transcript; summary returns bounded excerpts, typed system events and exact paging/expansion hints; json preserves the structured diagnostic payload. Default: chat.",
     }),
   ),
   includeSystem: Type.Optional(
     Type.Boolean({
       description:
-        "In chat format, include typed system events such as compaction, model changes and gateway notices (omitted by default).",
+        "In chat format, include typed system events such as compaction, model changes and gateway notices (omitted by default). Summary format always includes typed system events.",
     }),
   ),
   includeReasoning: Type.Optional(
@@ -97,6 +97,7 @@ const SessionsHistoryToolSchema = Type.Object({
 const SESSIONS_HISTORY_MAX_BYTES = 80 * 1024;
 const SESSIONS_HISTORY_MIN_BYTES = 1024;
 const SESSIONS_HISTORY_TEXT_MAX_CHARS = 100000;
+const SESSIONS_HISTORY_SUMMARY_EXCERPT_CHARS = 320;
 
 type NormalizedSearchSessionReference = {
   sessionKey: string;
@@ -139,6 +140,35 @@ type HistorySanitizeOptions = {
 type HistoryRange = { from: number; to: number; lineage?: string };
 type HistoryCursor = { direction: "before" | "after"; seq: number; lineage: string };
 type HistoryMarker = { id?: string; seq: number; ts?: number; turnNo?: number; kind?: string };
+type HistoryOutputFormat = "json" | "chat" | "summary";
+
+type HistoryToolInvocation = {
+  tool: "sessions_history";
+  arguments: Record<string, unknown>;
+};
+
+type HistorySummaryRow = {
+  kind: "turn" | "system" | "tool";
+  role: string;
+  excerpt: string;
+  excerptChars: number;
+  originalChars: number | null;
+  omittedChars: number | null;
+  omitted: boolean;
+  omissionReason?: string;
+  sourceBytes?: number;
+  sourceTruncated?: boolean;
+  seq?: number;
+  entryId?: string;
+  turn?: number;
+  timestamp?: number;
+  eventType?: string;
+  eventState?: string;
+  eventSeverity?: string;
+  eventReason?: string;
+  operationId?: string;
+  expand: HistoryToolInvocation;
+};
 
 const SYSTEM_HISTORY_KINDS = new Set([
   "system",
@@ -217,7 +247,9 @@ function historyMessageLabel(value: unknown): string {
   const message = historyRecord(value);
   if (!message) return "Message";
   if (isSystemHistoryMessage(message)) {
-    const system = historyRecord(message.openclawSystem) ?? historyRecord(historyRecord(message.__openclaw)?.system);
+    const system =
+      historyRecord(message.openclawSystem) ??
+      historyRecord(historyRecord(message.__openclaw)?.system);
     const type = typeof system?.type === "string" ? system.type : undefined;
     return type ? `System:${type}` : "System";
   }
@@ -228,16 +260,183 @@ function historyMessageLabel(value: unknown): string {
   return typeof message.role === "string" ? message.role : "Message";
 }
 
-function formatChatHistoryPayload(payload: {
+function historySummaryInvocation(args: Record<string, unknown>): HistoryToolInvocation {
+  return { tool: "sessions_history", arguments: args };
+}
+
+function historySummaryExpandArguments(params: {
   sessionKey: string;
-  messages: unknown[];
-  page?: Record<string, unknown>;
-  truncated: boolean;
-  droppedMessages: boolean;
-  contentTruncated: boolean;
-  contentRedacted: boolean;
-  bytes: number;
-}, includeTools: boolean): string {
+  marker?: HistoryMarker;
+  system: boolean;
+  tool: boolean;
+}): Record<string, unknown> {
+  const marker = params.marker;
+  return {
+    sessionKey: params.sessionKey,
+    ...(marker?.id
+      ? {
+          aroundEntry: {
+            entryId: marker.id,
+            ...(marker.ts === undefined ? {} : { ts: marker.ts }),
+          },
+        }
+      : marker
+        ? { range: { from: marker.seq, to: marker.seq } }
+        : { limit: 1 }),
+    format: "chat",
+    ...(params.system ? { includeSystem: true } : {}),
+    ...(params.tool ? { includeTools: true } : {}),
+  };
+}
+
+function readHistorySourceOmission(value: unknown): {
+  omitted: boolean;
+  reason?: string;
+  bytes?: number;
+} {
+  const marker = historyRecord(historyRecord(value)?.__openclaw);
+  return {
+    omitted: marker?.truncated === true,
+    ...(typeof marker?.reason === "string" && marker.reason ? { reason: marker.reason } : {}),
+    ...(Number.isSafeInteger(marker?.bytes) && (marker?.bytes as number) >= 0
+      ? { bytes: marker?.bytes as number }
+      : {}),
+  };
+}
+
+function readHistorySystemFields(
+  value: unknown,
+): Pick<
+  HistorySummaryRow,
+  "eventType" | "eventState" | "eventSeverity" | "eventReason" | "operationId"
+> {
+  const message = historyRecord(value);
+  const marker = historyRecord(message?.__openclaw);
+  const system =
+    historyRecord(message?.openclawSystem) ?? historyRecord(historyRecord(marker)?.system);
+  const data = historyRecord(system?.data);
+  const eventType =
+    typeof system?.type === "string" && system.type
+      ? system.type
+      : typeof marker?.kind === "string" && marker.kind
+        ? marker.kind
+        : "system";
+  const eventState =
+    typeof data?.state === "string"
+      ? data.state
+      : typeof system?.state === "string"
+        ? system.state
+        : undefined;
+  const eventReason =
+    typeof data?.reason === "string"
+      ? data.reason
+      : typeof system?.reason === "string"
+        ? system.reason
+        : undefined;
+  const operationId =
+    typeof data?.operationId === "string"
+      ? data.operationId
+      : typeof system?.operationId === "string"
+        ? system.operationId
+        : undefined;
+  return {
+    eventType,
+    ...(eventState ? { eventState } : {}),
+    ...(typeof system?.severity === "string" ? { eventSeverity: system.severity } : {}),
+    ...(eventReason ? { eventReason } : {}),
+    ...(operationId ? { operationId } : {}),
+  };
+}
+
+function buildHistorySummaryRow(params: {
+  message: unknown;
+  sessionKey: string;
+  includeTools: boolean;
+}): HistorySummaryRow {
+  const message = historyRecord(params.message);
+  const marker = readHistoryMarker(message);
+  const system = isSystemHistoryMessage(message);
+  const tool = message?.role === "tool" || message?.role === "toolResult";
+  const sourceOmission = readHistorySourceOmission(message);
+  const text = historyMessageText(message, params.includeTools);
+  const nonText = text === "[Non-text message omitted]";
+  const needsExcerpt = text.length > SESSIONS_HISTORY_SUMMARY_EXCERPT_CHARS;
+  const excerptText = needsExcerpt
+    ? truncateUtf16Safe(text, SESSIONS_HISTORY_SUMMARY_EXCERPT_CHARS - 1)
+    : text;
+  const excerpt = needsExcerpt ? `${excerptText}…` : excerptText;
+  const sourceUnavailable = sourceOmission.reason === "oversized" || nonText;
+  const omitted = sourceOmission.omitted || needsExcerpt || nonText;
+  const timestamp =
+    marker?.ts ??
+    (Number.isSafeInteger(message?.timestamp) ? (message?.timestamp as number) : undefined);
+  const role = system
+    ? "system"
+    : message?.role === "assistant"
+      ? "agent"
+      : typeof message?.role === "string"
+        ? message.role
+        : "message";
+  return {
+    kind: system ? "system" : tool ? "tool" : "turn",
+    role,
+    excerpt,
+    excerptChars: excerptText.length,
+    originalChars: sourceUnavailable ? null : text.length,
+    omittedChars: sourceUnavailable ? null : Math.max(0, text.length - excerptText.length),
+    omitted,
+    ...(sourceOmission.reason === "oversized"
+      ? { omissionReason: "source_oversized" }
+      : nonText
+        ? { omissionReason: "non_text" }
+        : needsExcerpt
+          ? { omissionReason: "excerpt_limit" }
+          : sourceOmission.omitted
+            ? { omissionReason: sourceOmission.reason ?? "source_truncated" }
+            : {}),
+    ...(sourceOmission.bytes === undefined ? {} : { sourceBytes: sourceOmission.bytes }),
+    ...(sourceOmission.omitted ? { sourceTruncated: true } : {}),
+    ...(marker ? { seq: marker.seq } : {}),
+    ...(marker?.id ? { entryId: marker.id } : {}),
+    ...(marker?.turnNo === undefined ? {} : { turn: marker.turnNo }),
+    ...(timestamp === undefined ? {} : { timestamp }),
+    ...(system ? readHistorySystemFields(message) : {}),
+    expand: historySummaryInvocation(
+      historySummaryExpandArguments({
+        sessionKey: params.sessionKey,
+        marker,
+        system,
+        tool,
+      }),
+    ),
+  };
+}
+
+function readHistorySummaryMarker(value: unknown): HistoryMarker | undefined {
+  const row = historyRecord(value);
+  if (!row || !Number.isSafeInteger(row.seq) || (row.seq as number) < 1) return undefined;
+  return {
+    ...(typeof row.entryId === "string" && row.entryId ? { id: row.entryId } : {}),
+    seq: row.seq as number,
+    ...(Number.isSafeInteger(row.timestamp) ? { ts: row.timestamp as number } : {}),
+    ...(Number.isSafeInteger(row.turn) ? { turnNo: row.turn as number } : {}),
+    ...(typeof row.kind === "string" && row.kind ? { kind: row.kind } : {}),
+  };
+}
+
+function formatChatHistoryPayload(
+  payload: {
+    sessionKey: string;
+    messages: unknown[];
+    page?: Record<string, unknown>;
+    truncated: boolean;
+    droppedMessages: boolean;
+    contentTruncated: boolean;
+    contentRedacted: boolean;
+    bytes: number;
+  },
+  includeTools: boolean,
+): string {
   const lines = [`Session: ${payload.sessionKey}`];
   const page = payload.page;
   if (page) {
@@ -276,6 +475,132 @@ function formatChatHistoryPayload(payload: {
       : "unmarked";
     lines.push(`[${historyMessageLabel(message)} | ${coordinates}]`);
     lines.push(historyMessageText(message, includeTools));
+    lines.push("");
+  }
+  return lines.join("\n").trimEnd();
+}
+
+function buildHistorySummaryActions(params: {
+  sessionKey: string;
+  page?: Record<string, unknown>;
+  limit?: number;
+  maxBytes: number;
+  includeTools: boolean;
+  includeReasoning: boolean;
+  includeTurnInfo: boolean;
+}): Record<string, HistoryToolInvocation> {
+  const baseArguments = {
+    sessionKey: params.sessionKey,
+    format: "summary",
+    maxBytes: params.maxBytes,
+    ...(params.limit === undefined ? {} : { limit: params.limit }),
+    ...(params.includeTools ? { includeTools: true } : {}),
+    ...(params.includeReasoning ? { includeReasoning: true } : {}),
+    ...(params.includeTurnInfo ? { includeTurnInfo: true } : {}),
+  };
+  const older = historyRecord(params.page?.older);
+  const newer = historyRecord(params.page?.newer);
+  const rangeContinuation = historyRecord(params.page?.rangeContinuation);
+  return {
+    ...(older
+      ? {
+          older: historySummaryInvocation({ ...baseArguments, cursor: older }),
+        }
+      : {}),
+    ...(newer
+      ? {
+          newer: historySummaryInvocation({ ...baseArguments, cursor: newer }),
+        }
+      : {}),
+    ...(rangeContinuation
+      ? {
+          rangeContinuation: historySummaryInvocation({
+            ...baseArguments,
+            range: rangeContinuation,
+          }),
+        }
+      : {}),
+  };
+}
+
+function historySummaryActionText(action: HistoryToolInvocation): string {
+  return `${action.tool} ${JSON.stringify(action.arguments)}`;
+}
+
+function historySummaryRowLabel(row: HistorySummaryRow): string {
+  if (row.kind === "system") return row.eventType ? `System:${row.eventType}` : "System";
+  if (row.role === "user") return "User";
+  if (row.role === "agent") return "Agent";
+  if (row.role === "toolResult") return "Tool result";
+  if (row.role === "tool") return "Tool";
+  return row.role;
+}
+
+function formatSummaryHistoryPayload(payload: {
+  sessionKey: string;
+  rows: HistorySummaryRow[];
+  page?: Record<string, unknown>;
+  actions: Record<string, HistoryToolInvocation>;
+  truncated: boolean;
+  droppedMessages: boolean;
+  contentTruncated: boolean;
+  contentRedacted: boolean;
+  excerptsTruncated: boolean;
+  bytes: number;
+}): string {
+  const lines = [
+    `Session summary: ${payload.sessionKey}`,
+    `${payload.rows.length} rows · ${payload.bytes} bytes · excerpts up to ${SESSIONS_HISTORY_SUMMARY_EXCERPT_CHARS} characters`,
+    "Expand any row with the exact sessions_history invocation shown beneath it.",
+  ];
+  const page = payload.page;
+  if (page) {
+    const firstSeq = typeof page.firstSeq === "number" ? page.firstSeq : "?";
+    const lastSeq = typeof page.lastSeq === "number" ? page.lastSeq : "?";
+    const latestSeq = typeof page.latestSeq === "number" ? page.latestSeq : "?";
+    lines.push(`Page: seq ${String(firstSeq)}-${String(lastSeq)} of ${String(latestSeq)}`);
+  }
+  if (payload.truncated || payload.contentRedacted) {
+    const flags = [
+      ...(payload.droppedMessages ? ["rows dropped by byte limit"] : []),
+      ...(payload.excerptsTruncated ? ["long content excerpted"] : []),
+      ...(payload.contentTruncated ? ["source content truncated"] : []),
+      ...(payload.contentRedacted ? ["sensitive content redacted"] : []),
+    ];
+    if (flags.length > 0) lines.push(`Notice: ${flags.join("; ")}`);
+  }
+  for (const [label, action] of Object.entries(payload.actions)) {
+    const actionLabel = label === "rangeContinuation" ? "Continue range" : `Continue ${label}`;
+    lines.push(`${actionLabel}: ${historySummaryActionText(action)}`);
+  }
+  lines.push("");
+  for (const row of payload.rows) {
+    const coordinates = [
+      ...(row.seq === undefined ? [] : [`seq=${row.seq}`]),
+      ...(row.entryId ? [`entryId=${row.entryId}`] : []),
+      ...(row.turn === undefined ? [] : [`turn=${row.turn}`]),
+      ...(row.timestamp === undefined ? [] : [`timestamp=${row.timestamp}`]),
+    ];
+    const event = [
+      ...(row.eventType ? [`type=${row.eventType}`] : []),
+      ...(row.eventState ? [`state=${row.eventState}`] : []),
+    ];
+    const size =
+      row.originalChars === null
+        ? row.sourceBytes === undefined
+          ? "original size unavailable"
+          : `sourceBytes=${row.sourceBytes}`
+        : `chars=${row.excerptChars}/${row.originalChars}`;
+    lines.push(
+      `[${historySummaryRowLabel(row)} | ${[
+        ...event,
+        ...coordinates,
+        size,
+        ...(row.omissionReason ? [`omission=${row.omissionReason}`] : []),
+      ].join(" ")}]`,
+    );
+    lines.push(row.excerpt);
+    lines.push(`Expand: ${historySummaryActionText(row.expand)}`);
     lines.push("");
   }
   return lines.join("\n").trimEnd();
@@ -434,6 +759,7 @@ function enforceSessionsHistoryHardCap(params: {
   items: unknown[];
   bytes: number;
   maxBytes: number;
+  placeholder?: unknown[];
 }): { items: unknown[]; bytes: number; hardCapped: boolean } {
   if (params.bytes <= params.maxBytes) {
     return { items: params.items, bytes: params.bytes, hardCapped: false };
@@ -446,7 +772,7 @@ function enforceSessionsHistoryHardCap(params: {
     return { items: lastOnly, bytes: lastBytes, hardCapped: true };
   }
 
-  const placeholder = [
+  const placeholder = params.placeholder ?? [
     {
       role: "assistant",
       content: "[sessions_history omitted: message too large]",
@@ -579,7 +905,7 @@ export function createSessionsHistoryTool(opts?: {
     label: "Session History",
     name: "sessions_history",
     description:
-      "Read bounded session transcript data as a compact User/Agent chat by default. Accepts a canonical sessionKey or the session:...@entryId reference from context_search. Set includeSystem=true for typed system events or format='json' for the structured diagnostic payload. Start with aroundEntry, then follow the returned older/newer cursor; use range for an inclusive sequence range, turnRange for durable numbered turns, or limit for a bounded tail. maxBytes controls the message budget. Every returned message retains its __openclaw marker. Tool calls/results, assistant reasoning and per-turn metadata are omitted by default; opt in with includeTools, includeReasoning or includeTurnInfo.",
+      "Read bounded session transcript data as a compact User/Agent chat by default. Accepts a canonical sessionKey or the session:...@entryId reference from context_search. Use format='summary' for bounded excerpts, typed system-event state, source omission metadata and ready-to-call expansion/continuation hints; use format='json' for the structured diagnostic payload. Start with aroundEntry, then follow the returned older/newer cursor; use range for an inclusive sequence range, turnRange for durable numbered turns, or limit for a bounded tail. maxBytes controls the returned message or summary-row budget. Every chat/json message retains its __openclaw marker. Tool calls/results, assistant reasoning and per-turn metadata are omitted by default; opt in with includeTools, includeReasoning or includeTurnInfo.",
     parameters: SessionsHistoryToolSchema,
     execute: async (_toolCallId, args) => {
       const params = args as Record<string, unknown>;
@@ -691,7 +1017,9 @@ export function createSessionsHistoryTool(opts?: {
         (!turnRange && !range && !cursor && normalizedReference.entryId
           ? { entryId: normalizedReference.entryId }
           : undefined);
-      const pageMode = Boolean(aroundEntry || turnRange || range || cursor || params.maxBytes);
+      const pageMode = Boolean(
+        aroundEntry || turnRange || range || cursor || params.maxBytes || params.format === "summary",
+      );
       const requestedLimit =
         typeof params.limit === "number" && Number.isFinite(params.limit)
           ? Math.min(pageMode ? 500 : 1000, Math.max(1, Math.floor(params.limit)))
@@ -702,7 +1030,8 @@ export function createSessionsHistoryTool(opts?: {
           ? (requestedLimit ?? 500)
           : requestedLimit;
       const includeTools = Boolean(params.includeTools);
-      const outputFormat = params.format === "json" ? "json" : "chat";
+      const outputFormat: HistoryOutputFormat =
+        params.format === "json" || params.format === "summary" ? params.format : "chat";
       const includeSystem = Boolean(params.includeSystem);
       const sanitizeOptions: HistorySanitizeOptions = {
         includeReasoning: Boolean(params.includeReasoning),
@@ -784,32 +1113,43 @@ export function createSessionsHistoryTool(opts?: {
       const rawMessages = Array.isArray(result?.messages) ? result.messages : [];
       const toolFilteredMessages = includeTools ? rawMessages : stripToolMessages(rawMessages);
       const selectedMessages =
-        outputFormat === "chat"
-          ? toolFilteredMessages.filter((message) =>
-              isChatHistoryMessage(message, { includeSystem, includeTools }),
-            )
-          : toolFilteredMessages;
+        outputFormat === "json"
+          ? toolFilteredMessages
+          : toolFilteredMessages.filter((message) =>
+              isChatHistoryMessage(message, {
+                includeSystem: outputFormat === "summary" || includeSystem,
+                includeTools,
+              }),
+            );
       const sanitizedMessages = selectedMessages
         .map((message) => sanitizeHistoryMessage(message, sanitizeOptions))
         .filter((entry) => !entry.drop);
       const contentTruncated = sanitizedMessages.some((entry) => entry.truncated);
       const contentRedacted = sanitizedMessages.some((entry) => entry.redacted);
       const sanitizedItems = sanitizedMessages.map((entry) => entry.message);
+      const projectedItems =
+        outputFormat === "summary"
+          ? sanitizedItems.map((message) =>
+              buildHistorySummaryRow({ message, sessionKey: displayKey, includeTools }),
+            )
+          : sanitizedItems;
+      const readOutputMarker =
+        outputFormat === "summary" ? readHistorySummaryMarker : readHistoryMarker;
       const retainOldest = Boolean(
         aroundEntry || turnRange || range || cursor?.direction === "after",
       );
-      let cappedMessages = capHistoryItemsByDirection(sanitizedItems, maxBytes, retainOldest);
+      let cappedMessages = capHistoryItemsByDirection(projectedItems, maxBytes, retainOldest);
       const resolvedAnchorId = result.resolvedEntryId ?? aroundEntry?.entryId;
       if (
         resolvedAnchorId &&
-        !cappedMessages.items.some((message) => readHistoryMarker(message)?.id === resolvedAnchorId)
+        !cappedMessages.items.some((message) => readOutputMarker(message)?.id === resolvedAnchorId)
       ) {
-        const anchorIndex = sanitizedItems.findIndex(
-          (message) => readHistoryMarker(message)?.id === resolvedAnchorId,
+        const anchorIndex = projectedItems.findIndex(
+          (message) => readOutputMarker(message)?.id === resolvedAnchorId,
         );
         if (anchorIndex >= 0) {
           cappedMessages = capHistoryItemsByDirection(
-            sanitizedItems.slice(anchorIndex),
+            projectedItems.slice(anchorIndex),
             maxBytes,
             true,
           );
@@ -822,9 +1162,26 @@ export function createSessionsHistoryTool(opts?: {
         items: cappedMessages.items,
         bytes: cappedMessages.bytes,
         maxBytes,
+        ...(outputFormat === "summary"
+          ? {
+              placeholder: [
+                {
+                  kind: "turn",
+                  role: "agent",
+                  excerpt: "[sessions_history summary omitted: row too large]",
+                  excerptChars: 49,
+                  originalChars: null,
+                  omittedChars: null,
+                  omitted: true,
+                  omissionReason: "summary_row_too_large",
+                  expand: historySummaryInvocation({ sessionKey: displayKey, format: "chat" }),
+                },
+              ],
+            }
+          : {}),
       });
       const markers = hardened.items
-        .map((message) => readHistoryMarker(message))
+        .map((message) => readOutputMarker(message))
         .filter((marker): marker is HistoryMarker => marker !== undefined);
       const firstMarker = markers[0];
       const lastMarker = markers.at(-1);
@@ -875,6 +1232,36 @@ export function createSessionsHistoryTool(opts?: {
               : {}),
           }
         : undefined;
+      const excerptsTruncated =
+        outputFormat === "summary" &&
+        projectedItems.some((item) => historyRecord(item)?.omitted === true);
+      if (outputFormat === "summary") {
+        const actions = buildHistorySummaryActions({
+          sessionKey: displayKey,
+          ...(page ? { page } : {}),
+          ...(limit === undefined ? {} : { limit }),
+          maxBytes,
+          includeTools,
+          includeReasoning: sanitizeOptions.includeReasoning,
+          includeTurnInfo: sanitizeOptions.includeTurnInfo,
+        });
+        const payload = {
+          sessionKey: displayKey,
+          format: "summary" as const,
+          excerptLimitChars: SESSIONS_HISTORY_SUMMARY_EXCERPT_CHARS,
+          rows: hardened.items as HistorySummaryRow[],
+          ...(page ? { page } : {}),
+          actions,
+          truncated:
+            droppedMessages || contentTruncated || excerptsTruncated || hardened.hardCapped,
+          droppedMessages: droppedMessages || hardened.hardCapped,
+          contentTruncated,
+          contentRedacted,
+          excerptsTruncated,
+          bytes: hardened.bytes,
+        };
+        return textResult(formatSummaryHistoryPayload(payload), payload);
+      }
       const payload = {
         sessionKey: displayKey,
         messages: hardened.items,

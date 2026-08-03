@@ -328,7 +328,7 @@ describe("v2 staged compaction", () => {
     expect(run).toHaveBeenCalledTimes(2);
   });
 
-  it("keeps a valid checkpoint reportless when missing-report repair fails", async () => {
+  it("keeps a valid checkpoint with an explicit partial history when repair fails", async () => {
     const run = vi.fn<typeof productionRunEasyCompactorCall>(async ({ request }) =>
       request.systemPrompt.includes("repairing only a compaction history summary")
         ? carrierResult("<easy-compaction-history>- Still uncited</easy-compaction-history>")
@@ -339,12 +339,17 @@ describe("v2 staged compaction", () => {
       baseParams([markedUser("entry-a", 0), markedUser("entry-b", 1)]),
     );
     expect(result.checkpoint).toBe(checkpoint());
-    expect(result.reportStatus).toBe("reportless");
-    expect(result.reportFragments).toEqual([]);
+    expect(result.reportStatus).toBe("valid");
+    expect(result.reportFragments).toEqual([
+      expect.objectContaining({
+        partial: true,
+        report: expect.stringContaining("Semantic history is incomplete"),
+      }),
+    ]);
     expect(run).toHaveBeenCalledTimes(2);
   });
 
-  it("proceeds reportless after the bounded retry remains invalid", async () => {
+  it("drops invalid history after the bounded retry and records its cited gap", async () => {
     const run = vi.fn<typeof productionRunEasyCompactorCall>(async () =>
       carrierResult(
         `<easy-checkpoint>${checkpoint()}</easy-checkpoint>\n<easy-compaction-history>- No citation</easy-compaction-history>`,
@@ -354,9 +359,83 @@ describe("v2 staged compaction", () => {
     const result = await summarizeInStagesV2(
       baseParams([markedUser("entry-a", 0), markedUser("entry-b", 1)]),
     );
-    expect(result.reportStatus).toBe("reportless");
-    expect(result.reportFragments).toEqual([]);
+    expect(result.reportStatus).toBe("valid");
+    expect(result.reportFragments).toEqual([
+      expect.objectContaining({
+        partial: true,
+        report: expect.stringContaining(
+          '{"fromEntryId":"entry-a","toEntryId":"entry-b"}',
+        ),
+      }),
+    ]);
+    expect(result.reportFragments[0]?.report).not.toContain("No citation");
     expect(run).toHaveBeenCalledTimes(2);
+  });
+
+  it("preserves valid history across three groups when one repair fails", async () => {
+    let middleCalls = 0;
+    const run = vi.fn<typeof productionRunEasyCompactorCall>(async ({ request }) => {
+      const ids = parseProvisionalCompactionEntryMarkers(request.userMessage, {
+        expectedNonce: nonce,
+      }).map((entry) => entry.entryId);
+      const entryId = ids[0]!;
+      if (entryId === "entry-b") middleCalls += 1;
+      if (entryId === "entry-b" && middleCalls === 2) {
+        return carrierResult(
+          "<easy-compaction-history>Repair heading without a list item</easy-compaction-history>",
+        );
+      }
+      if (entryId === "entry-b") {
+        return carrierResult(
+          '<easy-compaction-history>- Preserve middle detail {"fromEntryId":"entry-b","toEntryId":"entry-b"}\n' +
+            '- Drop forged detail {"fromEntryId":"unknown","toEntryId":"entry-b"}</easy-compaction-history>',
+        );
+      }
+      return carrierResult(
+        `<easy-compaction-history>- Preserve ${entryId} detail {"fromEntryId":"${entryId}","toEntryId":"${entryId}"}</easy-compaction-history>`,
+      );
+    });
+    __testing.setRunEasyCompactorCallForTest(run);
+    const messages = [
+      markedUser("entry-a", 0, "natural source detail ".repeat(40)),
+      markedUser("entry-b", 1, "natural source detail ".repeat(40)),
+      markedUser("entry-c", 2, "natural source detail ".repeat(40)),
+    ];
+    const retryBudget = { remaining: 1 };
+    const result = await generateCompactionReportV2({
+      ...baseParams(messages),
+      checkpoint: checkpoint(),
+      maxChunkTokens: 1,
+      reportRetryBudget: retryBudget,
+    });
+
+    expect(result.reportStatus).toBe("valid");
+    expect(result.reportFragments).toHaveLength(3);
+    expect(result.reportFragments.map((fragment) => fragment.partial ?? false)).toEqual([
+      false,
+      true,
+      false,
+    ]);
+    const assembled = assembleCompactionReportFragments({
+      fragments: result.reportFragments,
+      orderedEntryIds: ["entry-a", "entry-b", "entry-c"],
+      operationCoveredRange: {
+        firstEntryId: "entry-a",
+        lastEntryId: "entry-c",
+        fromTs: Date.parse("2026-08-02T10:00:00Z"),
+        toTs: Date.parse("2026-08-02T10:02:00Z"),
+      },
+    });
+    expect(assembled.ok).toBe(true);
+    if (!assembled.ok) return;
+    expect(assembled.omitted).toBe(true);
+    expect(assembled.report).toContain("Preserve entry-a detail");
+    expect(assembled.report).toContain("Preserve middle detail");
+    expect(assembled.report).toContain("Semantic history is incomplete");
+    expect(assembled.report).toContain("Preserve entry-c detail");
+    expect(assembled.report).not.toContain("Drop forged detail");
+    expect(retryBudget.remaining).toBe(0);
+    expect(run).toHaveBeenCalledTimes(4);
   });
 
   it("surfaces checkpoint-invalid output only through the quality error", async () => {
@@ -462,7 +541,7 @@ describe("v2 staged compaction", () => {
     }
   });
 
-  it("fails open when preserved-group report generation errors after its shared retry", async () => {
+  it("fails open with a cited partial marker when preserved-group generation errors", async () => {
     const run = vi.fn<typeof productionRunEasyCompactorCall>(async () => {
       throw new Error("provider unavailable");
     });
@@ -473,11 +552,16 @@ describe("v2 staged compaction", () => {
       checkpoint: checkpoint(),
       reportRetryBudget: retryBudget,
     });
-    expect(result).toEqual({
-      checkpoint: checkpoint(),
-      reportFragments: [],
-      reportStatus: "reportless",
-    });
+    expect(result.checkpoint).toBe(checkpoint());
+    expect(result.reportStatus).toBe("valid");
+    expect(result.reportFragments).toEqual([
+      expect.objectContaining({
+        partial: true,
+        report: expect.stringContaining(
+          '{"fromEntryId":"entry-a","toEntryId":"entry-a"}',
+        ),
+      }),
+    ]);
     expect(retryBudget.remaining).toBe(0);
     expect(run).toHaveBeenCalledTimes(2);
   });
@@ -496,6 +580,56 @@ describe("v2 staged compaction", () => {
     expect(result.checkpoint).toBe(checkpoint("Call 3"));
     expect(result.reportFragments).toHaveLength(2);
     expect(run).toHaveBeenCalledTimes(3);
+  });
+
+  it("fills a missing middle fragment without discarding valid neighbouring history", () => {
+    const assembled = assembleCompactionReportFragments({
+      fragments: [
+        {
+          report: '- Earlier detail {"fromEntryId":"entry-a","toEntryId":"entry-a"}',
+          coveredRange: {
+            firstEntryId: "entry-a",
+            lastEntryId: "entry-a",
+            fromTs: 1,
+            toTs: 1,
+          },
+          entryIds: ["entry-a"],
+        },
+        {
+          report: '- Later detail {"fromEntryId":"entry-c","toEntryId":"entry-c"}',
+          coveredRange: {
+            firstEntryId: "entry-c",
+            lastEntryId: "entry-c",
+            fromTs: 3,
+            toTs: 3,
+          },
+          entryIds: ["entry-c"],
+        },
+      ],
+      orderedEntryIds: ["entry-a", "entry-b", "entry-c"],
+      operationCoveredRange: {
+        firstEntryId: "entry-a",
+        lastEntryId: "entry-c",
+        fromTs: 1,
+        toTs: 3,
+      },
+    });
+
+    expect(assembled.ok).toBe(true);
+    if (!assembled.ok) return;
+    expect(assembled.omitted).toBe(true);
+    expect(assembled.report).toContain("Earlier detail");
+    expect(assembled.report).toContain("Later detail");
+    expect(assembled.report).toContain("Semantic history is incomplete");
+    expect(assembled.report).toContain(
+      '{"fromEntryId":"entry-b","toEntryId":"entry-b"}',
+    );
+    expect(assembled.report.indexOf("Earlier detail")).toBeLessThan(
+      assembled.report.indexOf("Semantic history is incomplete"),
+    );
+    expect(assembled.report.indexOf("Semantic history is incomplete")).toBeLessThan(
+      assembled.report.indexOf("Later detail"),
+    );
   });
 
   it("preserves every assembled history fragment beyond the soft target", () => {

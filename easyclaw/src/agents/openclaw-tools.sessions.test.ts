@@ -105,9 +105,10 @@ describe("sessions tools", () => {
 
     expect(schemaProp("sessions_history", "limit").type).toBe("number");
     const historyFormats = schemaProp("sessions_history", "format").anyOf as Array<unknown>;
-    expect(historyFormats).toHaveLength(2);
+    expect(historyFormats).toHaveLength(3);
     expect(historyFormats[0]).toMatchObject({ const: "json", type: "string" });
     expect(historyFormats[1]).toMatchObject({ const: "chat", type: "string" });
+    expect(historyFormats[2]).toMatchObject({ const: "summary", type: "string" });
     expect(schemaProp("sessions_history", "includeSystem").type).toBe("boolean");
     expect(schemaProp("sessions_history", "includeReasoning").type).toBe("boolean");
     expect(schemaProp("sessions_history", "includeTurnInfo").type).toBe("boolean");

@@ -1336,13 +1336,13 @@ export default function compactionSafeguardExtension(api: ExtensionAPI): void {
           let historyCheckpoint = "";
           let splitTurnSection = "";
           const reportFragments: CompactionReportFragment[] = [];
-          let reportStatus: "valid" | "reportless" = "valid";
+          let hadReportlessGroup = false;
           const collectArtifacts = (artifacts: {
             reportFragments: CompactionReportFragment[];
             reportStatus: "valid" | "reportless";
           }) => {
             reportFragments.push(...artifacts.reportFragments);
-            if (artifacts.reportStatus === "reportless") reportStatus = "reportless";
+            if (artifacts.reportStatus === "reportless") hadReportlessGroup = true;
           };
 
           if (droppedMessages.length > 0) {
@@ -1488,21 +1488,23 @@ export default function compactionSafeguardExtension(api: ExtensionAPI): void {
             throw new CompactionCheckpointInvalidError(qualityReasons);
           }
 
-          const assembledReport =
-            reportStatus === "valid"
-              ? assembleCompactionReportFragments({
-                  fragments: reportFragments,
-                  orderedEntryIds,
-                  operationCoveredRange,
-                  historyTargetTokens:
-                    runtime?.reportOutputAllowanceTokens ?? EASY_COMPACTION_HISTORY_TARGET_TOKENS,
-                })
-              : { ok: false as const, reason: "group_reportless" };
+          const assembledReport = assembleCompactionReportFragments({
+            fragments: reportFragments,
+            orderedEntryIds,
+            operationCoveredRange,
+            historyTargetTokens:
+              runtime?.reportOutputAllowanceTokens ?? EASY_COMPACTION_HISTORY_TARGET_TOKENS,
+          });
           const hasValidReport = assembledReport.ok;
           if (!hasValidReport) {
             log.warn(
               `[compaction-report] assembly rejected reason=${assembledReport.reason} ` +
                 `fragments=${reportFragments.length} sourceEntries=${orderedEntryIds.length}.`,
+            );
+          } else if (assembledReport.omitted || hadReportlessGroup) {
+            log.warn(
+              `[compaction-report] partial history assembled fragments=${reportFragments.length} ` +
+                `sourceEntries=${orderedEntryIds.length} gapMarkers=${assembledReport.omitted}.`,
             );
           }
           completed = {
@@ -1510,7 +1512,10 @@ export default function compactionSafeguardExtension(api: ExtensionAPI): void {
             report: hasValidReport ? assembledReport.report : null,
             reportStatus: hasValidReport ? "valid" : "reportless",
             quality:
-              finalAssembly.partial || !hasValidReport || assembledReport.omitted
+              finalAssembly.partial ||
+              !hasValidReport ||
+              assembledReport.omitted ||
+              hadReportlessGroup
                 ? "partial"
                 : "complete",
           };
