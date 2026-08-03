@@ -7,6 +7,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ActivityGroup } from "@/components/assistant-ui/thread/activity";
 import { expandedStore } from "@/components/assistant-ui/thread/disclosure";
 import { UserMessage } from "@/components/assistant-ui/thread/UserMessage";
+import { isCompactionRequestText } from "@/components/chat/CompactionRunningIndicator";
 import { parseToolsLoadResult } from "@/components/chat/ToolsLoadedCard";
 import { parseWorkerRuntimeNotice } from "@/components/chat/WorkerRuntimeNoticeCard";
 import { parseWorkerTaskInitMarker } from "@/components/chat/WorkerTaskInitCard";
@@ -192,6 +193,31 @@ describe("internal runtime message widgets", () => {
     expect(
       parseUserPromptResponse("<!-- user_prompt_response:prompt-1 not-json -->"),
     ).toBeNull();
+  });
+
+  it("recognises compact commands without matching similarly named text", () => {
+    expect(isCompactionRequestText("/compact")).toBe(true);
+    expect(isCompactionRequestText("/compact Preserve the current plan")).toBe(true);
+    expect(isCompactionRequestText("/compacted notes")).toBe(false);
+    expect(isCompactionRequestText("Please /compact this")).toBe(false);
+  });
+
+  it("fully replaces a compact command and its instructions with the request widget", () => {
+    testState.message = {
+      content: "/compact Preserve the current plan and pending work",
+      createdAt: new Date("2026-08-03T12:00:00Z"),
+      metadata: { custom: {} },
+    };
+
+    render(
+      <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+        <UserMessage />
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByText("Compaction requested")).toBeInTheDocument();
+    expect(document.body).not.toHaveTextContent("/compact");
+    expect(document.body).not.toHaveTextContent("Preserve the current plan");
   });
 
   it("renders a user-prompt response as a card instead of raw markdown or metadata", () => {

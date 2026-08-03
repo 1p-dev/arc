@@ -26,6 +26,10 @@ import {
   parseUserPromptResponse,
 } from "@/components/chat/UserPromptResponseCard";
 import { AudioMessagePart } from "@/components/chat/AudioMessagePart";
+import {
+  CompactionRequestedIndicator,
+  isCompactionRequestText,
+} from "@/components/chat/CompactionRunningIndicator";
 import { useChatComposer } from "@/components/assistant-ui/AgentRuntimeProvider";
 import { useSiteSettings } from "@/contexts/SiteSettingsContext";
 import { getAgentAvatarUrl, handleAvatarError } from "@/lib/agentAvatar";
@@ -116,6 +120,14 @@ export const UserMessage = memo(function UserMessage() {
   const workerNotice = parseWorkerRuntimeNotice(rawText);
   const userPromptResponse = parseUserPromptResponse(rawText);
   const taskEventJobAttention = useJobAttentionState(taskEvent?.jobId ?? null);
+
+  if (isCompactionRequestText(rawText)) {
+    return (
+      <MessagePrimitive.Root className="flex w-full justify-end">
+        <CompactionRequestedIndicator />
+      </MessagePrimitive.Root>
+    );
+  }
 
   if (userPromptResponse) {
     return (
