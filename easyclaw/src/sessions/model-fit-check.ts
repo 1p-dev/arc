@@ -12,14 +12,18 @@
 import { resolveSessionProjectedInputTokens, type SessionEntry } from "../config/sessions/types.js";
 
 /**
- * Safety multiplier on the candidate model's window. Refuse the switch when
- * `required * MODEL_FIT_MARGIN >= contextWindow`. The 15% headroom leaves
- * room for one reply + system-prompt additions per run.
+ * Estimate-error cushion for moves to a smaller or unknown-current window.
+ * Equal-or-larger-window moves keep only the physical-fit guard because they
+ * make the session no worse than its current admitted state; normal growth is
+ * handled by the destination model's compaction boundary. The original 15%
+ * refusal margin predated Easy-owned compaction and is no longer needed to
+ * protect sessions from an unrecoverable overflow.
  *
  * Keep in sync with the UI mirror in
- * `agency-agent/ui/src/components/ModelPickerModal.tsx` (`MODEL_FIT_MARGIN`).
+ * `agency-agent/ui/src/components/ModelPickerModal.tsx`
+ * (`MODEL_FIT_DOWNSIZE_MARGIN`).
  */
-export const MODEL_FIT_MARGIN = 1.15;
+export const MODEL_FIT_DOWNSIZE_MARGIN = 1.05;
 
 export interface ModelFitRefusal {
   kind: "MODEL_TOO_SMALL";
@@ -45,19 +49,26 @@ export type ModelFitResult = { ok: true } | { ok: false; refusal: ModelFitRefusa
  *    populates lazily and refusing on a cache miss would block routing to
  *    never-profiled models; the actual LLM call surfaces a clearer error if the
  *    window really is too small, OR
- *  - the known window holds the thread with `MODEL_FIT_MARGIN` headroom.
+ *  - the destination is at least as large as the known current window and
+ *    physically holds the thread, OR
+ *  - a smaller destination holds the thread with the estimate-error cushion.
  *
  * Returns `false` only when a KNOWN window can't hold the current thread.
  */
 export function candidateModelFitsThread(params: {
   requiredTokens: number;
   candidateContextWindow: number | undefined;
+  currentContextWindow?: number | undefined;
 }): boolean {
   const required = params.requiredTokens;
   if (required <= 0) return true;
   const ctx = params.candidateContextWindow ?? 0;
   if (ctx <= 0) return true;
-  return required * MODEL_FIT_MARGIN < ctx;
+  const currentContextWindow = params.currentContextWindow ?? 0;
+  if (currentContextWindow > 0 && ctx >= currentContextWindow) {
+    return required < ctx;
+  }
+  return required * MODEL_FIT_DOWNSIZE_MARGIN < ctx;
 }
 
 /**
@@ -75,8 +86,8 @@ export function formatContextFit(requiredTokens: number, candidateContextWindow:
  *
  * Returns `ok: true` when:
  *  - The session has no recorded prompt/context usage (fresh / no prior run), OR
- *  - The candidate's context window is known and large enough to hold the
- *    current thread with `MODEL_FIT_MARGIN` headroom.
+ *  - The candidate's context window is known and satisfies the shared
+ *    equal-or-larger or downsize rule.
  *
  * Returns `ok: false` with a structured refusal when the known window can't
  * hold the current thread. Unknown windows (`undefined` / `<= 0`) are
@@ -89,10 +100,17 @@ export function assertSessionFitsCandidateModel(params: {
   candidateProvider: string;
   candidateModel: string;
   candidateContextWindow: number | undefined;
+  currentContextWindow?: number | undefined;
 }): ModelFitResult {
   const required = resolveSessionProjectedInputTokens(params.entry);
   const ctx = params.candidateContextWindow ?? 0;
-  if (candidateModelFitsThread({ requiredTokens: required, candidateContextWindow: ctx })) {
+  if (
+    candidateModelFitsThread({
+      requiredTokens: required,
+      candidateContextWindow: ctx,
+      currentContextWindow: params.currentContextWindow,
+    })
+  ) {
     return { ok: true };
   }
   return {

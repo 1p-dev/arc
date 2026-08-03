@@ -451,6 +451,7 @@ function candidateFitsFallbackAdmission(params: {
   isRequestedPrimary: boolean;
   requiredTokens: number;
   candidateContextWindow: number | undefined;
+  currentContextWindow: number | undefined;
 }): boolean {
   const { requiredTokens, candidateContextWindow } = params;
   if (
@@ -459,8 +460,8 @@ function candidateFitsFallbackAdmission(params: {
     sameActiveModelCandidate(params.candidate, params.activeCandidate)
   ) {
     // The selected candidate already owns this session. Its normal compaction
-    // boundary belongs to the active runner, not the 15% switch/fallback
-    // admission margin. Keep only the physical-fit guard here so a genuinely
+    // boundary belongs to the active runner, not switch/fallback admission.
+    // Keep only the physical-fit guard here so a genuinely
     // over-window persisted thread can still enter D17 recovery.
     if (requiredTokens <= 0) return true;
     const contextWindow = candidateContextWindow ?? 0;
@@ -469,6 +470,7 @@ function candidateFitsFallbackAdmission(params: {
   return candidateModelFitsThread({
     requiredTokens,
     candidateContextWindow,
+    currentContextWindow: params.currentContextWindow,
   });
 }
 
@@ -851,9 +853,9 @@ export async function runWithModelFallback<T>(params: {
   fallbacksOverride?: string[];
   /**
    * Current thread's accumulated input-token usage. When provided (> 0),
-   * candidates whose KNOWN context window can't hold the thread (with
-   * MODEL_FIT_MARGIN headroom) are deferred before they're attempted -- the
-   * same guard the manual `/model` switch applies
+   * candidates whose KNOWN context window can't hold the thread under the
+   * shared equal-or-larger/downsize policy are deferred before they're
+   * attempted -- the same guard the manual `/model` switch applies
    * (`assertSessionFitsCandidateModel`). The unchanged active primary keeps
    * only a physical-fit check and delegates normal compaction timing to its
    * runner. Without usage, behaviour is unchanged.
@@ -925,6 +927,9 @@ export async function runWithModelFallback<T>(params: {
       catalogContextTokens: getPrimedContextWindow(candidate.provider, candidate.model), // secret-scan-ok -- context size, not a credential
       allowAsyncLoad: false,
     });
+  const currentContextWindow = activeCandidate
+    ? resolveCandidateContextWindow(activeCandidate)
+    : undefined;
 
   const hasFallbackCandidates = candidates.length > 1;
 
@@ -963,6 +968,7 @@ export async function runWithModelFallback<T>(params: {
           isRequestedPrimary,
           requiredTokens,
           candidateContextWindow,
+          currentContextWindow,
         })
       ) {
         deferredUndersizedCandidates.push({ candidate, originalIndex });
@@ -1090,6 +1096,7 @@ export async function runWithModelFallback<T>(params: {
         isRequestedPrimary,
         requiredTokens,
         candidateContextWindow,
+        currentContextWindow,
       });
       let compactionError: unknown;
       if (!fits && params.beforeUndersizedCandidate && candidateContextWindow) {
@@ -1116,6 +1123,7 @@ export async function runWithModelFallback<T>(params: {
               isRequestedPrimary,
               requiredTokens,
               candidateContextWindow,
+              currentContextWindow,
             });
         } catch (error) {
           compactionError = error;

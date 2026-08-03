@@ -43,6 +43,7 @@ describe("runWithModelFallback context-window fit gate", () => {
     MODEL_CONTEXT_TOKEN_CACHE.delete(`provider-a/shared-model`);
     MODEL_CONTEXT_TOKEN_CACHE.delete(`provider-b/shared-model`);
     MODEL_CONTEXT_TOKEN_CACHE.delete("custom/foo");
+    MODEL_CONTEXT_TOKEN_CACHE.delete("anthropic/previous-large-model");
     delete process.env.OPENCLAW_FALLBACK_CANDIDATE_TIMEOUT_MS;
     setLoggerOverride(null);
     resetLogger();
@@ -168,9 +169,10 @@ describe("runWithModelFallback context-window fit gate", () => {
     expect(run.mock.calls.map((call) => `${call[0]}/${call[1]}`)).toEqual(["openai/gpt-4.1-mini"]);
   });
 
-  it("keeps the switch margin for a newly selected primary", async () => {
-    MODEL_CONTEXT_TOKEN_CACHE.set("openai/gpt-4.1-mini", 32_000);
-    MODEL_CONTEXT_TOKEN_CACHE.set(`google/${FIT_MODEL}`, 64_000);
+  it("defers a downsize beyond the 5% cushion", async () => {
+    MODEL_CONTEXT_TOKEN_CACHE.set("anthropic/previous-large-model", 250_000);
+    MODEL_CONTEXT_TOKEN_CACHE.set("openai/gpt-4.1-mini", 200_000);
+    MODEL_CONTEXT_TOKEN_CACHE.set(`google/${FIT_MODEL}`, 250_000);
     const cfg = makeModelFallbackCfg({
       agents: {
         defaults: {
@@ -187,13 +189,70 @@ describe("runWithModelFallback context-window fit gate", () => {
       cfg,
       provider: "openai",
       model: "gpt-4.1-mini",
-      sessionInputTokens: 29_227,
+      sessionInputTokens: 191_000,
       activeCandidate: { provider: "anthropic", model: "previous-large-model" },
       run,
     });
 
     expect(result.result).toBe(`google/${FIT_MODEL}`);
     expect(run.mock.calls.map((call) => `${call[0]}/${call[1]}`)).toEqual([`google/${FIT_MODEL}`]);
+  });
+
+  it("allows an equal-window candidate at high occupancy", async () => {
+    MODEL_CONTEXT_TOKEN_CACHE.set("anthropic/previous-large-model", 200_000);
+    MODEL_CONTEXT_TOKEN_CACHE.set("openai/gpt-4.1-mini", 200_000);
+    const run = vi.fn(async (provider: string, model: string) => `${provider}/${model}`);
+
+    const result = await runWithModelFallback({
+      cfg: makeModelFallbackCfg(),
+      provider: "openai",
+      model: "gpt-4.1-mini",
+      fallbacksOverride: [],
+      sessionInputTokens: 195_000,
+      activeCandidate: { provider: "anthropic", model: "previous-large-model" },
+      run,
+    });
+
+    expect(result.result).toBe("openai/gpt-4.1-mini");
+    expect(run).toHaveBeenCalledOnce();
+  });
+
+  it("allows a larger-window candidate at high occupancy", async () => {
+    MODEL_CONTEXT_TOKEN_CACHE.set("anthropic/previous-large-model", 200_000);
+    MODEL_CONTEXT_TOKEN_CACHE.set("openai/gpt-4.1-mini", 250_000);
+    const run = vi.fn(async (provider: string, model: string) => `${provider}/${model}`);
+
+    const result = await runWithModelFallback({
+      cfg: makeModelFallbackCfg(),
+      provider: "openai",
+      model: "gpt-4.1-mini",
+      fallbacksOverride: [],
+      sessionInputTokens: 240_000,
+      activeCandidate: { provider: "anthropic", model: "previous-large-model" },
+      run,
+    });
+
+    expect(result.result).toBe("openai/gpt-4.1-mini");
+    expect(run).toHaveBeenCalledOnce();
+  });
+
+  it("allows a downsize within the 5% cushion", async () => {
+    MODEL_CONTEXT_TOKEN_CACHE.set("anthropic/previous-large-model", 250_000);
+    MODEL_CONTEXT_TOKEN_CACHE.set("openai/gpt-4.1-mini", 200_000);
+    const run = vi.fn(async (provider: string, model: string) => `${provider}/${model}`);
+
+    const result = await runWithModelFallback({
+      cfg: makeModelFallbackCfg(),
+      provider: "openai",
+      model: "gpt-4.1-mini",
+      fallbacksOverride: [],
+      sessionInputTokens: 190_000,
+      activeCandidate: { provider: "anthropic", model: "previous-large-model" },
+      run,
+    });
+
+    expect(result.result).toBe("openai/gpt-4.1-mini");
+    expect(run).toHaveBeenCalledOnce();
   });
 
   it("keeps the conservative margin when active identity is unknown", async () => {
@@ -215,7 +274,7 @@ describe("runWithModelFallback context-window fit gate", () => {
       cfg,
       provider: "openai",
       model: "gpt-4.1-mini",
-      sessionInputTokens: 29_227,
+      sessionInputTokens: 30_500,
       run,
     });
 
@@ -400,7 +459,7 @@ describe("runWithModelFallback context-window fit gate", () => {
     const compact = vi.fn(async () => ({ compacted: true, result: { tokensAfter: 4_000 } }));
     const controller = createModelFallbackCompactionController({
       initialProjectedInputTokens: resolveModelFallbackInitialInputTokens({
-        totalTokens: 27_000,
+        totalTokens: 30_000,
         totalTokensFresh: true,
         outputTokens: 6_000,
         lastCallOutputTokens: 1_000,

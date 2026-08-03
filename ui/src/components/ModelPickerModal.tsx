@@ -72,13 +72,11 @@ export function getRecommendation(
 // ---------------------------------------------------------------------------
 
 /**
- * Multiplier applied on top of the candidate model's published context window
- * before comparing to the current thread's input-token usage. Matches the
- * server-side guard in `assertSessionFitsCandidateModel`: a switch is refused
- * when `effective * MODEL_FIT_MARGIN >= contextWindow`. The 15% headroom
- * leaves room for one reply + system prompt additions per run.
+ * Estimate-error cushion for moves to a smaller or unknown-current window.
+ * Equal-or-larger-window moves use physical fit only. Keep this value in
+ * lockstep with `MODEL_FIT_DOWNSIZE_MARGIN` in the gateway model-fit guard.
  */
-const MODEL_FIT_MARGIN = 1.15;
+const MODEL_FIT_DOWNSIZE_MARGIN = 1.05;
 
 export type ModelFitStatus = "fits" | "too-small" | "unknown";
 
@@ -114,7 +112,10 @@ export function getModelFitStatus(
     sourceContextWindow && sourceContextWindow > 0
       ? Math.min(currentSessionTokens, sourceContextWindow)
       : currentSessionTokens;
-  return ctx >= effective * MODEL_FIT_MARGIN ? "fits" : "too-small";
+  if (sourceContextWindow && sourceContextWindow > 0 && ctx >= sourceContextWindow) {
+    return effective < ctx ? "fits" : "too-small";
+  }
+  return effective * MODEL_FIT_DOWNSIZE_MARGIN < ctx ? "fits" : "too-small";
 }
 
 /** Human-readable context window: "1M", "200k", or "?" when missing. */

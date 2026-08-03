@@ -484,11 +484,24 @@ export async function applySessionsPatchToStore(params: {
         const candidateEntry = catalog.find(
           (entry) => entry.provider === resolved.ref.provider && entry.id === resolved.ref.model,
         );
+        const currentProvider =
+          existing.modelProvider?.trim() ||
+          existing.providerOverride?.trim() ||
+          resolvedDefault.provider;
+        const currentModel =
+          existing.model?.trim() ||
+          existing.modelOverride?.trim() ||
+          subagentModelHint ||
+          resolvedDefault.model;
+        const currentEntry = catalog.find(
+          (entry) => entry.provider === currentProvider && entry.id === currentModel,
+        );
         const fit = assertSessionFitsCandidateModel({
           entry: existing,
           candidateProvider: resolved.ref.provider,
           candidateModel: resolved.ref.model,
           candidateContextWindow: candidateEntry?.contextWindow,
+          currentContextWindow: currentEntry?.contextWindow,
         });
         if (!fit.ok) {
           modelRefused = fit.refusal;

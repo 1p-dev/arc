@@ -5,7 +5,7 @@ import {
   candidateModelFitsThread,
   formatContextFit,
   formatModelFitRefusal,
-  MODEL_FIT_MARGIN,
+  MODEL_FIT_DOWNSIZE_MARGIN,
 } from "./model-fit-check.js";
 
 function entry(inputTokens?: number): SessionEntry {
@@ -54,7 +54,7 @@ describe("assertSessionFitsCandidateModel", () => {
         ...entry(27_000),
         totalTokens: 27_000,
         totalTokensFresh: true,
-        lastCallOutputTokens: 1_000,
+        lastCallOutputTokens: 4_000,
       },
       candidateProvider: "anthropic",
       candidateModel: "claude-haiku",
@@ -63,7 +63,7 @@ describe("assertSessionFitsCandidateModel", () => {
 
     expect(result.ok).toBe(false);
     if (!result.ok) {
-      expect(result.refusal.required).toBe(28_000);
+      expect(result.refusal.required).toBe(31_000);
     }
   });
 
@@ -102,16 +102,39 @@ describe("assertSessionFitsCandidateModel", () => {
     }
   });
 
-  it("refuses at the margin boundary (required * 1.15 == window)", () => {
+  it("refuses at the downsize margin boundary", () => {
     const window = 128_000;
-    const required = Math.ceil(window / MODEL_FIT_MARGIN); // smallest required that fails
+    const required = Math.ceil(window / MODEL_FIT_DOWNSIZE_MARGIN); // smallest required that fails
     const result = assertSessionFitsCandidateModel({
       entry: entry(required),
       candidateProvider: "openai-codex",
       candidateModel: "gpt-5.4",
       candidateContextWindow: window,
+      currentContextWindow: 200_000,
     });
     expect(result.ok).toBe(false);
+  });
+
+  it("allows an equal-window switch at high occupancy", () => {
+    const result = assertSessionFitsCandidateModel({
+      entry: entry(195_000),
+      candidateProvider: "anthropic",
+      candidateModel: "claude-haiku-next",
+      candidateContextWindow: 200_000,
+      currentContextWindow: 200_000,
+    });
+    expect(result.ok).toBe(true);
+  });
+
+  it("allows a larger-window switch at high occupancy", () => {
+    const result = assertSessionFitsCandidateModel({
+      entry: entry(195_000),
+      candidateProvider: "anthropic",
+      candidateModel: "claude-sonnet-next",
+      candidateContextWindow: 250_000,
+      currentContextWindow: 200_000,
+    });
+    expect(result.ok).toBe(true);
   });
 
   it("allows the switch when window is unknown (cache miss on never-used model)", () => {
@@ -151,6 +174,46 @@ describe("candidateModelFitsThread", () => {
     ).toBe(true);
   });
 
+  it("uses physical fit for an equal-window move", () => {
+    expect(
+      candidateModelFitsThread({
+        requiredTokens: 195_000,
+        candidateContextWindow: 200_000,
+        currentContextWindow: 200_000,
+      }),
+    ).toBe(true);
+  });
+
+  it("uses physical fit for a larger-window move", () => {
+    expect(
+      candidateModelFitsThread({
+        requiredTokens: 195_000,
+        candidateContextWindow: 250_000,
+        currentContextWindow: 200_000,
+      }),
+    ).toBe(true);
+  });
+
+  it("allows a downsize within the 5% estimate cushion", () => {
+    expect(
+      candidateModelFitsThread({
+        requiredTokens: 190_000,
+        candidateContextWindow: 200_000,
+        currentContextWindow: 250_000,
+      }),
+    ).toBe(true);
+  });
+
+  it("refuses a downsize beyond the 5% estimate cushion", () => {
+    expect(
+      candidateModelFitsThread({
+        requiredTokens: 191_000,
+        candidateContextWindow: 200_000,
+        currentContextWindow: 250_000,
+      }),
+    ).toBe(false);
+  });
+
   it("does not fit when required * margin >= known window", () => {
     expect(
       candidateModelFitsThread({ requiredTokens: 180_000, candidateContextWindow: 128_000 }),
@@ -159,9 +222,22 @@ describe("candidateModelFitsThread", () => {
 
   it("does not fit at the margin boundary", () => {
     const window = 128_000;
-    const required = Math.ceil(window / MODEL_FIT_MARGIN);
+    const required = Math.ceil(window / MODEL_FIT_DOWNSIZE_MARGIN);
     expect(
-      candidateModelFitsThread({ requiredTokens: required, candidateContextWindow: window }),
+      candidateModelFitsThread({
+        requiredTokens: required,
+        candidateContextWindow: window,
+        currentContextWindow: 200_000,
+      }),
+    ).toBe(false);
+  });
+
+  it("uses the downsize cushion when the current window is unknown", () => {
+    expect(
+      candidateModelFitsThread({
+        requiredTokens: 191_000,
+        candidateContextWindow: 200_000,
+      }),
     ).toBe(false);
   });
 

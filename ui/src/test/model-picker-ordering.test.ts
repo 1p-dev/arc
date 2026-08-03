@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { getRecommendation, sortModels, modelVersion } from "@/components/ModelPickerModal";
+import {
+  getModelFitStatus,
+  getRecommendation,
+  sortModels,
+  modelVersion,
+} from "@/components/ModelPickerModal";
 import type { ModelChoice } from "@/monitors/hooks";
 
 // Regression: a newer Claude flagship whose id carries a single-segment version
@@ -64,5 +69,24 @@ describe("modelVersion", () => {
     expect(modelVersion({ id: "claude-opus-5" })).toBeGreaterThan(
       modelVersion({ id: "claude-opus-4-8" }),
     );
+  });
+});
+
+describe("getModelFitStatus", () => {
+  it("allows a high-occupancy equal-window move on physical fit", () => {
+    expect(getModelFitStatus({ contextWindow: 200_000 }, 195_000, 200_000)).toBe("fits");
+  });
+
+  it("allows a high-occupancy move to a larger window on physical fit", () => {
+    expect(getModelFitStatus({ contextWindow: 250_000 }, 195_000, 200_000)).toBe("fits");
+  });
+
+  it("uses the 5% cushion only when downsizing", () => {
+    expect(getModelFitStatus({ contextWindow: 200_000 }, 190_000, 250_000)).toBe("fits");
+    expect(getModelFitStatus({ contextWindow: 200_000 }, 191_000, 250_000)).toBe("too-small");
+  });
+
+  it("keeps unknown destination windows lenient", () => {
+    expect(getModelFitStatus({}, 191_000, 250_000)).toBe("unknown");
   });
 });

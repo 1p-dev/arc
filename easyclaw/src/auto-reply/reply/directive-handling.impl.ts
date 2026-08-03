@@ -147,6 +147,7 @@ export async function handleDirectiveOnly(
       candidateProvider: modelSelection.provider,
       candidateModel: modelSelection.model,
       candidateContextWindow: lookupCachedContextTokens(modelSelection.model),
+      currentContextWindow: lookupCachedContextTokens(model),
     });
     if (!fitCheck.ok) {
       const appended = await appendModelFitRefusalSystemEntry({

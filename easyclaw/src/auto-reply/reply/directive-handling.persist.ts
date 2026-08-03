@@ -165,9 +165,7 @@ export async function persistInlineDirectives(params: {
       });
       if (modelResolution.modelSelection) {
         // Guard: refuse the switch when the candidate's known context window
-        // can't hold the current thread (with a 15% safety margin). Prevents
-        // the runtime overflow + multi-surface session-state recovery
-        // cascade tracked in agency-agent#67 / agency-agent#66.
+        // can't hold the current thread under the shared model-fit policy.
         //
         // candidateContextWindow uses the live runtime cache; unknown windows
         // (cache miss on first touch) are allowed -- see model-fit-check.ts.
@@ -178,6 +176,7 @@ export async function persistInlineDirectives(params: {
           candidateProvider,
           candidateModel,
           candidateContextWindow: lookupCachedContextTokens(candidateModel),
+          currentContextWindow: lookupCachedContextTokens(model),
         });
         if (!fitCheck.ok) {
           const appended = await appendModelFitRefusalSystemEntry({

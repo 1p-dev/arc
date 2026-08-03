@@ -974,11 +974,17 @@ async function agentCommandInternalAdmitted(
     }
 
     if (resolvedModelDirective && sessionEntry && sessionKey) {
+      const activeModel = resolveSessionActiveModelCandidate(sessionEntry);
       const fitCheck = assertSessionFitsCandidateModel({
         entry: sessionEntry,
         candidateProvider: resolvedModelDirective.ref.provider,
         candidateModel: resolvedModelDirective.ref.model,
         candidateContextWindow: lookupCachedContextTokens(resolvedModelDirective.ref.model),
+        currentContextWindow: activeModel
+          ? lookupCachedContextTokens(activeModel.model)
+          : sessionEntry.modelOverride
+            ? lookupCachedContextTokens(sessionEntry.modelOverride)
+            : undefined,
       });
       if (!fitCheck.ok) {
         const appended = await appendModelFitRefusalSystemEntry({
