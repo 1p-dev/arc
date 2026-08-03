@@ -136,10 +136,11 @@ describe("createModelFallbackCompactionController", () => {
   });
 
   it("keeps pending input additive after pre-dispatch compaction", async () => {
+    const compact = vi.fn(async () => ({ compacted: true, result: { tokensAfter: 4_000 } }));
     const controller = createModelFallbackCompactionController({
       initialProjectedInputTokens: 20_000,
       pendingInputTokens: 2_000,
-      compact: vi.fn(async () => ({ compacted: true, result: { tokensAfter: 4_000 } })),
+      compact,
     });
 
     await expect(
@@ -150,6 +151,13 @@ describe("createModelFallbackCompactionController", () => {
         contextWindowTokens: 8_000,
       }),
     ).resolves.toEqual({ compacted: true, projectedInputTokens: 6_000 });
+    expect(compact).toHaveBeenCalledWith({
+      provider: "test",
+      model: "small",
+      projectedInputTokens: 22_000,
+      contextWindowTokens: 8_000,
+      persistedInputTokens: 20_000,
+    });
     expect(controller.getProjectedInputTokens()).toBe(6_000);
 
     controller.observeProjectedInputTokens(6_500);

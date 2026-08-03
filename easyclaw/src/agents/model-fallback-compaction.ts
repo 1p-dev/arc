@@ -9,6 +9,11 @@ type FallbackCompactionResult = {
   result?: { tokensAfter?: number };
 };
 
+type FallbackCompactionCandidate = BeforeUndersizedCandidateParams & {
+  /** Persisted prompt occupancy only; queued input is not yet compactable. */
+  persistedInputTokens: number;
+};
+
 function normalizeTokenCount(value: unknown): number {
   return typeof value === "number" && Number.isFinite(value) && value >= 0
     ? Math.min(Number.MAX_SAFE_INTEGER, Math.floor(value))
@@ -67,7 +72,7 @@ export function createModelFallbackCompactionController(params: {
   initialProjectedInputTokens?: number;
   /** Input queued for this turn but absent from the persisted prompt snapshot. */
   pendingInputTokens?: number;
-  compact: (candidate: BeforeUndersizedCandidateParams) => Promise<FallbackCompactionResult>;
+  compact: (candidate: FallbackCompactionCandidate) => Promise<FallbackCompactionResult>;
 }) {
   let persistedInputTokens = normalizeTokenCount(params.initialProjectedInputTokens);
   let pendingInputTokens = normalizeTokenCount(params.pendingInputTokens);
@@ -114,7 +119,10 @@ export function createModelFallbackCompactionController(params: {
     async beforeUndersizedCandidate(
       candidate: BeforeUndersizedCandidateParams,
     ): Promise<BeforeUndersizedCandidateResult> {
-      const result = await params.compact(candidate);
+      const result = await params.compact({
+        ...candidate,
+        persistedInputTokens,
+      });
       const tokensAfter = result.result?.tokensAfter;
       if (typeof tokensAfter === "number" && Number.isFinite(tokensAfter) && tokensAfter >= 0) {
         // Compaction reads persisted history before the queued input is

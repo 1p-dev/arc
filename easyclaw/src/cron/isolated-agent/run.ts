@@ -541,7 +541,7 @@ export async function runCronIsolatedAgentTurn(params: {
           agentAccountId: resolvedDelivery.accountId,
           senderIsOwner: true,
           sessionFile,
-          currentTokenCount: candidate.projectedInputTokens,
+          currentTokenCount: candidate.persistedInputTokens,
           workspaceDir,
           agentDir,
           config: cfgWithAgentDefaults,

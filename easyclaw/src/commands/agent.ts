@@ -1737,7 +1737,7 @@ async function agentCommandInternalAdmitted(
             spawnedBy,
             senderIsOwner: opts.senderIsOwner,
             sessionFile,
-            currentTokenCount: candidate.projectedInputTokens,
+            currentTokenCount: candidate.persistedInputTokens,
             workspaceDir,
             agentDir,
             config: cfg,

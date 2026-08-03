@@ -238,7 +238,7 @@ export function createFollowupRunner(params: {
             senderId: queued.run.senderId,
             senderIsOwner: queued.run.senderIsOwner,
             sessionFile: queued.run.sessionFile,
-            currentTokenCount: candidate.projectedInputTokens,
+            currentTokenCount: candidate.persistedInputTokens,
             workspaceDir: queued.run.workspaceDir,
             agentDir: queued.run.agentDir,
             config: queued.run.config,

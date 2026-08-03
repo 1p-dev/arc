@@ -204,7 +204,7 @@ async function runAgentTurnWithFallbackUnchecked(
           params.sessionCtx.GroupChannel?.trim() ?? params.sessionCtx.GroupSubject?.trim(),
         groupSpace: params.sessionCtx.GroupSpace?.trim() ?? undefined,
         sessionFile: params.followupRun.run.sessionFile,
-        currentTokenCount: candidate.projectedInputTokens,
+        currentTokenCount: candidate.persistedInputTokens,
         workspaceDir: params.followupRun.run.workspaceDir,
         tokenBudget: candidate.contextWindowTokens,
         force: true,
