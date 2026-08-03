@@ -1,6 +1,6 @@
 import { setCliSessionId } from "../../agents/cli-session.js";
 import {
-  deriveSessionTotalTokens,
+  deriveSessionTokenUsageSnapshot,
   hasNonzeroUsage,
   type NormalizedUsage,
 } from "../../agents/usage.js";
@@ -89,7 +89,7 @@ export async function persistSessionUsageUpdate(params: {
   logLabel?: string;
   /** Coalesce the successful-reply activity counter into this existing point write. */
   incrementMemoryReminderReply?: boolean;
-}): Promise<void> {
+}): Promise<SessionEntry | undefined> {
   const { storePath, sessionKey } = params;
   if (!storePath || !sessionKey) {
     return;
@@ -97,32 +97,20 @@ export async function persistSessionUsageUpdate(params: {
 
   const label = params.logLabel ? `${params.logLabel} ` : "";
   const cfg = params.cfg ?? loadConfig();
-  const hasUsage = hasNonzeroUsage(params.usage);
-  const hasPromptTokens =
-    typeof params.promptTokens === "number" &&
-    Number.isFinite(params.promptTokens) &&
-    params.promptTokens > 0;
-  const hasFreshContextSnapshot = Boolean(params.lastCallUsage) || hasPromptTokens;
+  const tokenSnapshot = deriveSessionTokenUsageSnapshot({
+    usage: params.usage,
+    lastCallUsage: params.lastCallUsage,
+    promptTokens: params.promptTokens,
+    contextTokens: params.contextTokensUsed,
+  });
 
-  if (hasUsage || hasFreshContextSnapshot) {
+  if (tokenSnapshot) {
     try {
-      await updateSessionStoreEntry({
+      const updated = await updateSessionStoreEntry({
         storePath,
         sessionKey,
         update: async (entry) => {
           const resolvedContextTokens = params.contextTokensUsed ?? entry.contextTokens;
-          // Use last-call usage for totalTokens when available. The accumulated
-          // `usage.input` sums input tokens from every API call in the run
-          // (tool-use loops, compaction retries), overstating actual context.
-          // `lastCallUsage` reflects only the final API call — the true context.
-          const usageForContext = params.lastCallUsage ?? (hasUsage ? params.usage : undefined);
-          const totalTokens = hasFreshContextSnapshot
-            ? deriveSessionTotalTokens({
-                usage: usageForContext,
-                contextTokens: resolvedContextTokens,
-                promptTokens: params.promptTokens,
-              })
-            : undefined;
           const runEstimatedCostUsd = estimateSessionRunCostUsd({
             cfg,
             usage: params.usage,
@@ -136,38 +124,27 @@ export async function persistSessionUsageUpdate(params: {
             contextTokens: resolvedContextTokens,
             systemPromptReport: params.systemPromptReport ?? entry.systemPromptReport,
             updatedAt: Date.now(),
+            ...tokenSnapshot,
           };
-          if (hasUsage) {
-            patch.inputTokens = params.usage?.input ?? 0;
-            patch.outputTokens = params.usage?.output ?? 0;
-            // Cache counters should reflect the latest context snapshot when
-            // available, not accumulated per-call totals across a whole run.
-            const cacheUsage = params.lastCallUsage ?? params.usage;
-            patch.cacheRead = cacheUsage?.cacheRead ?? 0;
-            patch.cacheWrite = cacheUsage?.cacheWrite ?? 0;
-          }
           if (runEstimatedCostUsd !== undefined) {
             patch.estimatedCostUsd = existingEstimatedCostUsd + runEstimatedCostUsd;
           } else if (entry.estimatedCostUsd !== undefined) {
             patch.estimatedCostUsd = entry.estimatedCostUsd;
           }
-          // Missing a last-call snapshot (and promptTokens fallback) means
-          // context utilization is stale/unknown.
-          patch.totalTokens = totalTokens;
-          patch.totalTokensFresh = typeof totalTokens === "number";
           applyMemoryReminderReplyIncrement(params.incrementMemoryReminderReply, entry, patch);
           return applyCliSessionIdToSessionPatch(params, entry, patch);
         },
       });
+      return updated ?? undefined;
     } catch (err) {
       logVerbose(`failed to persist ${label}usage update: ${String(err)}`);
     }
-    return;
+    return undefined;
   }
 
   if (params.modelUsed || params.contextTokensUsed || params.incrementMemoryReminderReply) {
     try {
-      await updateSessionStoreEntry({
+      const updated = await updateSessionStoreEntry({
         storePath,
         sessionKey,
         update: async (entry) => {
@@ -182,8 +159,10 @@ export async function persistSessionUsageUpdate(params: {
           return applyCliSessionIdToSessionPatch(params, entry, patch);
         },
       });
+      return updated ?? undefined;
     } catch (err) {
       logVerbose(`failed to persist ${label}model/context update: ${String(err)}`);
     }
   }
+  return undefined;
 }

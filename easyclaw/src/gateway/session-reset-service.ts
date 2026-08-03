@@ -355,6 +355,7 @@ export async function performGatewaySessionReset(params: {
       skillsSnapshot: currentEntry?.skillsSnapshot,
       inputTokens: 0,
       outputTokens: 0,
+      lastCallOutputTokens: 0,
       totalTokens: 0,
       totalTokensFresh: true,
     };

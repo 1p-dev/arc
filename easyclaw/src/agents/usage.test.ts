@@ -3,7 +3,9 @@ import {
   normalizeUsage,
   hasNonzeroUsage,
   derivePromptTokens,
+  deriveLastCallOutputTokens,
   deriveSessionTotalTokens,
+  deriveSessionTokenUsageSnapshot,
 } from "./usage.js";
 
 describe("normalizeUsage", () => {
@@ -178,6 +180,102 @@ describe("derivePromptTokens", () => {
   it("returns undefined for empty usage", () => {
     const promptTokens = derivePromptTokens({});
     expect(promptTokens).toBeUndefined();
+  });
+
+  it("ignores negative cache counters and saturates oversized totals", () => {
+    expect(derivePromptTokens({ input: 100, cacheRead: -50 })).toBe(100);
+    expect(derivePromptTokens({ input: Number.MAX_VALUE, cacheRead: Number.MAX_VALUE })).toBe(
+      Number.MAX_SAFE_INTEGER,
+    );
+  });
+});
+
+describe("deriveLastCallOutputTokens", () => {
+  it("normalises the final call without using accumulated run output", () => {
+    expect(deriveLastCallOutputTokens({ output: 750.9 })).toBe(750);
+    expect(deriveLastCallOutputTokens({ output: 0 })).toBe(0);
+    expect(deriveLastCallOutputTokens({ output: -1 })).toBeUndefined();
+    expect(deriveLastCallOutputTokens({})).toBeUndefined();
+    expect(deriveLastCallOutputTokens(undefined)).toBeUndefined();
+  });
+});
+
+describe("deriveSessionTokenUsageSnapshot", () => {
+  it("uses accumulated prompt buckets when final-call telemetry is output-only", () => {
+    expect(
+      deriveSessionTokenUsageSnapshot({
+        usage: { input: 5_000, output: 900, cacheRead: 100_000, cacheWrite: 2_000 },
+        lastCallUsage: { output: 250 },
+      }),
+    ).toEqual({
+      inputTokens: 5_000,
+      outputTokens: 900,
+      lastCallOutputTokens: 250,
+      totalTokens: undefined,
+      totalTokensFresh: false,
+      cacheRead: 100_000,
+      cacheWrite: 2_000,
+    });
+  });
+
+  it("blocks admission when completion-only telemetry has no prompt bound", () => {
+    expect(deriveSessionTokenUsageSnapshot({ lastCallUsage: { output: 250 } })).toMatchObject({
+      inputTokens: Number.MAX_SAFE_INTEGER,
+      outputTokens: 250,
+      lastCallOutputTokens: 250,
+      totalTokensFresh: false,
+    });
+  });
+
+  it("blocks admission when a known prompt has no valid completion bound", () => {
+    expect(
+      deriveSessionTokenUsageSnapshot({
+        usage: { input: 100, output: -1 },
+        lastCallUsage: { input: 100, output: -1 },
+      }),
+    ).toEqual({
+      inputTokens: Number.MAX_SAFE_INTEGER,
+      outputTokens: undefined,
+      lastCallOutputTokens: undefined,
+      totalTokens: undefined,
+      totalTokensFresh: false,
+      cacheRead: undefined,
+      cacheWrite: undefined,
+    });
+    expect(deriveSessionTokenUsageSnapshot({ promptTokens: 100 })).toMatchObject({
+      inputTokens: Number.MAX_SAFE_INTEGER,
+      totalTokensFresh: false,
+    });
+  });
+
+  it("blocks admission when a present final call has invalid completion telemetry", () => {
+    expect(
+      deriveSessionTokenUsageSnapshot({
+        usage: { input: 5_000, output: 900 },
+        lastCallUsage: { input: 4_000, output: -1 },
+      }),
+    ).toMatchObject({
+      inputTokens: Number.MAX_SAFE_INTEGER,
+      outputTokens: 900,
+      lastCallOutputTokens: undefined,
+      totalTokens: undefined,
+      totalTokensFresh: false,
+    });
+  });
+
+  it("uses complete aggregate output when no final-call record exists", () => {
+    expect(
+      deriveSessionTokenUsageSnapshot({
+        usage: { input: 5_000, output: 900 },
+        promptTokens: 4_000,
+      }),
+    ).toMatchObject({
+      inputTokens: 5_000,
+      outputTokens: 900,
+      lastCallOutputTokens: undefined,
+      totalTokens: 4_000,
+      totalTokensFresh: true,
+    });
   });
 });
 

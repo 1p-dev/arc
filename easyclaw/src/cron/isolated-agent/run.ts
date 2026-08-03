@@ -19,6 +19,7 @@ import { loadModelCatalog } from "../../agents/model-catalog.js";
 import {
   createModelFallbackCompactionController,
   estimateModelFallbackPendingInputTokens,
+  resolveModelFallbackInitialInputTokens,
 } from "../../agents/model-fallback-compaction.js";
 import {
   combineModelFallbackAbortSignals,
@@ -34,7 +35,12 @@ import {
   listDescendantRunsForRequester,
 } from "../../agents/subagent-registry.js";
 import { resolveAgentTimeoutMs } from "../../agents/timeout.js";
-import { deriveSessionTotalTokens, hasNonzeroUsage } from "../../agents/usage.js";
+import {
+  deriveLastCallOutputTokens,
+  deriveSessionTotalTokens,
+  deriveSessionTokenUsageSnapshot,
+  hasNonzeroUsage,
+} from "../../agents/usage.js";
 import { ensureAgentWorkspace } from "../../agents/workspace.js";
 import {
   normalizeThinkLevel,
@@ -44,7 +50,6 @@ import {
 import type { CliDeps } from "../../cli/outbound-send-deps.js";
 import type { OpenClawConfig } from "../../config/config.js";
 import {
-  resolveFreshSessionTotalTokens,
   resolveSessionTranscriptPath,
   setSessionRuntimeModel,
   upsertSessionStoreEntry,
@@ -526,9 +531,7 @@ export async function runCronIsolatedAgentTurn(params: {
       cronSession.sessionEntry.systemPromptReport,
     );
     const fallbackCompaction = createModelFallbackCompactionController({
-      initialProjectedInputTokens:
-        resolveFreshSessionTotalTokens(cronSession.sessionEntry) ??
-        cronSession.sessionEntry.inputTokens,
+      initialProjectedInputTokens: resolveModelFallbackInitialInputTokens(cronSession.sessionEntry),
       compact: async (candidate) =>
         await compactEmbeddedPiSession({
           sessionId: cronSession.sessionEntry.sessionId,
@@ -695,6 +698,16 @@ export async function runCronIsolatedAgentTurn(params: {
         },
       });
       runResult = fallbackResult.result;
+      const completedLastCallUsage = runResult.meta?.agentMeta?.lastCallUsage;
+      const completedAccumulatedUsage = runResult.meta?.agentMeta?.usage;
+      fallbackCompaction.completeTurn({
+        promptTokens: deriveSessionTotalTokens({
+          usage: completedLastCallUsage,
+          promptTokens: runResult.meta?.agentMeta?.promptTokens,
+        }),
+        outputTokens:
+          deriveLastCallOutputTokens(completedLastCallUsage) ?? completedAccumulatedUsage?.output,
+      });
       fallbackProvider = fallbackResult.provider;
       fallbackModel = fallbackResult.model;
       provider = fallbackResult.provider;
@@ -795,6 +808,7 @@ export async function runCronIsolatedAgentTurn(params: {
       cronSession.sessionEntry.systemPromptReport = finalRunResult.meta.systemPromptReport;
     }
     const usage = finalRunResult.meta?.agentMeta?.usage;
+    const lastCallUsage = finalRunResult.meta?.agentMeta?.lastCallUsage;
     const promptTokens = finalRunResult.meta?.agentMeta?.promptTokens;
     const modelUsed = finalRunResult.meta?.agentMeta?.model ?? fallbackModel ?? model;
     const providerUsed = finalRunResult.meta?.agentMeta?.provider ?? fallbackProvider ?? provider;
@@ -814,14 +828,18 @@ export async function runCronIsolatedAgentTurn(params: {
         setCliSessionId(cronSession.sessionEntry, providerUsed, cliSessionId);
       }
     }
+    const tokenSnapshot = deriveSessionTokenUsageSnapshot({
+      usage,
+      lastCallUsage,
+      promptTokens,
+      contextTokens,
+    });
+    if (tokenSnapshot) {
+      Object.assign(cronSession.sessionEntry, tokenSnapshot);
+    }
     if (hasNonzeroUsage(usage)) {
       const input = usage.input ?? 0;
       const output = usage.output ?? 0;
-      const totalTokens = deriveSessionTotalTokens({
-        usage,
-        contextTokens,
-        promptTokens,
-      });
       const runEstimatedCostUsd = resolveNonNegativeNumber(
         estimateUsageCost({
           usage,
@@ -832,22 +850,13 @@ export async function runCronIsolatedAgentTurn(params: {
           }),
         }),
       );
-      cronSession.sessionEntry.inputTokens = input;
-      cronSession.sessionEntry.outputTokens = output;
       const telemetryUsage: NonNullable<CronRunTelemetry["usage"]> = {
         input_tokens: input,
         output_tokens: output,
       };
-      if (typeof totalTokens === "number" && Number.isFinite(totalTokens) && totalTokens > 0) {
-        cronSession.sessionEntry.totalTokens = totalTokens;
-        cronSession.sessionEntry.totalTokensFresh = true;
-        telemetryUsage.total_tokens = totalTokens;
-      } else {
-        cronSession.sessionEntry.totalTokens = undefined;
-        cronSession.sessionEntry.totalTokensFresh = false;
+      if (tokenSnapshot?.totalTokens !== undefined) {
+        telemetryUsage.total_tokens = tokenSnapshot.totalTokens;
       }
-      cronSession.sessionEntry.cacheRead = usage.cacheRead ?? 0;
-      cronSession.sessionEntry.cacheWrite = usage.cacheWrite ?? 0;
       if (runEstimatedCostUsd !== undefined) {
         cronSession.sessionEntry.estimatedCostUsd =
           (resolveNonNegativeNumber(cronSession.sessionEntry.estimatedCostUsd) ?? 0) +

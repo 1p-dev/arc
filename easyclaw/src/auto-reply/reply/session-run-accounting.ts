@@ -1,4 +1,8 @@
-import { deriveSessionTotalTokens, type NormalizedUsage } from "../../agents/usage.js";
+import {
+  deriveLastCallOutputTokens,
+  deriveSessionTotalTokens,
+  type NormalizedUsage,
+} from "../../agents/usage.js";
 import type { SessionEntry } from "../../config/sessions.js";
 import { incrementCompactionCount } from "./session-updates.js";
 import { persistSessionUsageUpdate } from "./session-usage.js";
@@ -15,8 +19,30 @@ type IncrementRunCompactionCountParams = Omit<
   newSessionId?: string;
 };
 
-export async function persistRunSessionUsage(params: PersistRunSessionUsageParams): Promise<void> {
-  await persistSessionUsageUpdate(params);
+export async function persistRunSessionUsage(
+  params: PersistRunSessionUsageParams,
+): Promise<SessionEntry | undefined> {
+  return await persistSessionUsageUpdate(params);
+}
+
+/** Refresh every same-lifecycle view after the point write returns its live row. */
+export function applyPersistedSessionUsage(params: {
+  persistedEntry?: SessionEntry;
+  capturedEntry?: SessionEntry;
+  sessionStore?: Record<string, SessionEntry>;
+  sessionKey?: string;
+}): SessionEntry | undefined {
+  const persistedEntry = params.persistedEntry;
+  if (!persistedEntry) {
+    return undefined;
+  }
+  if (params.capturedEntry) {
+    Object.assign(params.capturedEntry, persistedEntry);
+  }
+  if (params.sessionStore && params.sessionKey) {
+    params.sessionStore[params.sessionKey] = persistedEntry;
+  }
+  return persistedEntry;
 }
 
 export async function incrementRunCompactionCount(
@@ -35,6 +61,7 @@ export async function incrementRunCompactionCount(
     storePath: params.storePath,
     amount: params.amount,
     tokensAfter: tokensAfterCompaction,
+    outputTokensAfterSnapshot: deriveLastCallOutputTokens(params.lastCallUsage),
     newSessionId: params.newSessionId,
   });
 }

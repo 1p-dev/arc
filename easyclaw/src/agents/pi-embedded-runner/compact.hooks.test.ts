@@ -439,6 +439,18 @@ describe("compactEmbeddedPiSessionDirect hooks", () => {
     expect(tokensAfter).toBe(30);
   });
 
+  it("includes immutable prompt occupancy in tokensAfter", () => {
+    estimateTokensMock.mockReturnValue(30);
+    const tokensAfter = compactTesting.estimateTokensAfterCompaction({
+      messagesAfter: [{ role: "user", content: "kept ask" }] as AgentMessage[],
+      immutablePromptTokens: 25,
+      fullSessionTokensBefore: 100,
+      estimateTokensFn: estimateTokensMock as (message: AgentMessage) => number,
+    });
+
+    expect(tokensAfter).toBe(55);
+  });
+
   it("treats pre-compaction token estimation failures as a no-op sanity check", async () => {
     estimateTokensMock.mockImplementation((message: unknown) => {
       const role = (message as { role?: string }).role;

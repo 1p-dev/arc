@@ -13,11 +13,19 @@ import {
   purgeSubagentRunsForSession,
 } from "../../agents/subagent-registry.js";
 import { clearSessionQueues } from "../../auto-reply/reply/queue/cleanup.js";
-import { getChat } from "../../chat-catalog/store.js";
+import { getChat, updateChat } from "../../chat-catalog/store.js";
+import {
+  createChatContextUsagePatch,
+  createChatUsageResetPatch,
+} from "../../chat-catalog/types.js";
 import { loadConfig } from "../../config/config.js";
 import {
   loadSessionStore,
+  createConservativeSessionTokenUsage,
+  hasKnownSessionProjectedInputTokens,
   resolveMainSessionKey,
+  resolveSessionProjectedInputTokens,
+  resetSessionConversationAccounting,
   resolveSessionFilePath,
   resolveSessionFilePathOptions,
   type SessionEntry,
@@ -855,13 +863,15 @@ export const sessionsHandlers: GatewayRequestHandlers = {
     respond(true, result, undefined);
   },
   "sessions.title.set": async ({ params, respond }) => {
-    const p = params && typeof params === "object"
-      ? params as Record<string, unknown>
-      : {};
+    const p = params && typeof params === "object" ? (params as Record<string, unknown>) : {};
     const sessionKey = requireSessionKey(p.sessionKey, respond);
     if (!sessionKey) return;
     if (p.title !== null && typeof p.title !== "string") {
-      respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, "title must be a string or null"));
+      respond(
+        false,
+        undefined,
+        errorShape(ErrorCodes.INVALID_REQUEST, "title must be a string or null"),
+      );
       return;
     }
     const source = p.source ?? "user";
@@ -1491,11 +1501,21 @@ export const sessionsHandlers: GatewayRequestHandlers = {
       }
     }
     const targetEasySessionVersion = readTranscriptEasySessionVersion(targetTranscriptPath);
+    let targetTranscriptBytes = Number.MAX_SAFE_INTEGER;
+    if (targetTranscriptPath) {
+      try {
+        targetTranscriptBytes = fs.statSync(targetTranscriptPath).size;
+      } catch {
+        // The target can disappear between discovery and adoption. Keep the
+        // admission bound closed until a successful turn measures it.
+      }
+    }
 
     let previousSessionId: string | undefined;
     let previousParentKey: string | undefined;
     let entryAfter: SessionEntry | undefined;
     let created = false;
+    let repointedConversationChanged = false;
     const applied = await updateSessionStore(storePath, async (store) => {
       const { primaryKey } = migrateAndPruneGatewaySessionStoreKey({ cfg, key, store });
       const existing = store[primaryKey];
@@ -1530,8 +1550,34 @@ export const sessionsHandlers: GatewayRequestHandlers = {
       }
       previousSessionId = existing?.sessionId;
       previousParentKey = existing?.spawnedBy ?? existing?.parentSessionKey;
+      const sourceTranscriptPath = existing
+        ? resolveSessionTranscriptCandidates(
+            existing.sessionId,
+            storePath,
+            existing.sessionFile,
+            sessionAgentId,
+          ).find((candidate) => {
+            try {
+              return fs.statSync(candidate).isFile();
+            } catch {
+              return false;
+            }
+          })
+        : undefined;
+      const effectiveTargetTranscriptPath = targetTranscriptPath ?? candidates[0];
+      const transcriptIdentityChanged =
+        existing !== undefined &&
+        (sourceTranscriptPath === undefined ||
+          effectiveTargetTranscriptPath === undefined ||
+          path.resolve(sourceTranscriptPath) !== path.resolve(effectiveTargetTranscriptPath));
+      const conversationChanged = existing?.sessionId !== newSessionId || transcriptIdentityChanged;
+      repointedConversationChanged = conversationChanged;
+      const transcriptUsage = !conversationChanged
+        ? {}
+        : createConservativeSessionTokenUsage(existing ?? {}, targetTranscriptBytes);
       const next: SessionEntry = {
-        ...existing,
+        ...(conversationChanged ? resetSessionConversationAccounting(existing ?? {}) : existing),
+        ...transcriptUsage,
         sessionId: newSessionId,
         updatedAt: Date.now(),
       };
@@ -1551,9 +1597,10 @@ export const sessionsHandlers: GatewayRequestHandlers = {
       // sessionId on the next read. This is the single most common drift
       // vector from #66.
       delete next.sessionFile;
-      // Clear cached context tokens; they were measured against the prior
-      // transcript and don't apply after repointing.
-      delete next.contextTokens;
+      if (conversationChanged) {
+        // Cached context size was measured against the prior transcript.
+        delete next.contextTokens;
+      }
       store[primaryKey] = next;
       entryAfter = next;
       return { ok: true, entry: next } as const;
@@ -1565,7 +1612,7 @@ export const sessionsHandlers: GatewayRequestHandlers = {
 
     // Drop the binding cache so the next session-key lookup re-derives.
     clearSessionTranscriptKeyCache();
-    if (previousSessionId !== newSessionId) {
+    if (repointedConversationChanged && previousSessionId) {
       dropIndexBestEffort(previousSessionId);
     }
 
@@ -1576,6 +1623,15 @@ export const sessionsHandlers: GatewayRequestHandlers = {
           ? p.parentSessionKey.trim()
           : undefined;
     const childKey = target.canonicalKey ?? key;
+    const projectedTokens = resolveSessionProjectedInputTokens(entryAfter);
+    const conversationChanged = created || repointedConversationChanged;
+    updateChat(childKey, {
+      sessionId: newSessionId,
+      usageSchemaVersion: targetEasySessionVersion ?? 0,
+      ...(conversationChanged ? createChatUsageResetPatch() : {}),
+      ...createChatContextUsagePatch(projectedTokens),
+      updatedAt: new Date().toISOString(),
+    });
     if (previousParentKey && previousParentKey !== restoredParentKey) {
       const removed = await removeChildBacklink({
         parentKey: previousParentKey,
@@ -2639,19 +2695,36 @@ export const sessionsHandlers: GatewayRequestHandlers = {
     const keptLines = lines.slice(-maxLines);
     fs.writeFileSync(filePath, `${keptLines.join("\n")}\n`, "utf-8");
 
-    // Point write that DROPS the token fields. mutate replaces the row with the
-    // returned entry (no merge), so the omitted fields are genuinely cleared.
-    await SessionStore.mutate(storePath, compactTarget.primaryKey, (entry) => {
-      if (!entry) {
-        return undefined;
-      }
-      const { inputTokens, outputTokens, totalTokens, totalTokensFresh, ...rest } = entry;
-      void inputTokens;
-      void outputTokens;
-      void totalTokens;
-      void totalTokensFresh;
-      return { ...rest, updatedAt: Date.now() };
-    });
+    // The legacy compactor does not return an estimate. Preserve the previous
+    // projection as a safe upper bound for the shortened transcript.
+    const compactedEntry = await SessionStore.mutate(
+      storePath,
+      compactTarget.primaryKey,
+      (entry) => {
+        if (!entry) {
+          return undefined;
+        }
+        let transcriptBytes = 0;
+        if (!hasKnownSessionProjectedInputTokens(entry)) {
+          try {
+            transcriptBytes = fs.statSync(filePath).size;
+          } catch {
+            transcriptBytes = Number.MAX_SAFE_INTEGER;
+          }
+        }
+        return {
+          ...entry,
+          ...createConservativeSessionTokenUsage(entry, transcriptBytes),
+          updatedAt: Date.now(),
+        };
+      },
+    );
+    if (compactedEntry) {
+      updateChat(target.canonicalKey, {
+        ...createChatContextUsagePatch(resolveSessionProjectedInputTokens(compactedEntry)),
+        updatedAt: new Date().toISOString(),
+      });
+    }
 
     respond(
       true,

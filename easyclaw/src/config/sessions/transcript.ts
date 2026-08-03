@@ -104,6 +104,7 @@ export async function resolveSessionTranscriptFile(params: {
   storePath?: string;
   agentId: string;
   threadId?: string | number;
+  expectedSessionId?: string | null;
 }): Promise<{ sessionFile: string; sessionEntry: SessionEntry | undefined }> {
   const sessionPathOpts = resolveSessionFilePathOptions({
     agentId: params.agentId,
@@ -130,6 +131,7 @@ export async function resolveSessionTranscriptFile(params: {
       agentId: sessionPathOpts?.agentId,
       sessionsDir: sessionPathOpts?.sessionsDir,
       fallbackSessionFile,
+      expectedSessionId: params.expectedSessionId,
     });
     sessionFile = resolvedSessionFile.sessionFile;
     sessionEntry = resolvedSessionFile.sessionEntry;

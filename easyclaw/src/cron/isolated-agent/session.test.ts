@@ -8,6 +8,21 @@ vi.mock("../../config/sessions.js", () => ({
   resolveStorePath: vi.fn().mockReturnValue("/tmp/test-store.json"),
   evaluateSessionFreshness: vi.fn().mockReturnValue({ fresh: true }),
   resolveSessionResetPolicy: vi.fn().mockReturnValue({ mode: "idle", idleMinutes: 60 }),
+  resetSessionConversationAccounting: vi.fn((entry) => ({
+    ...entry,
+    inputTokens: undefined,
+    outputTokens: undefined,
+    lastCallOutputTokens: undefined,
+    totalTokens: undefined,
+    totalTokensFresh: false,
+    cacheRead: undefined,
+    cacheWrite: undefined,
+    estimatedCostUsd: undefined,
+    contextTokens: undefined,
+    compactionCount: 0,
+    memoryReminderNextAt: undefined,
+    memoryReminderReplyCount: undefined,
+  })),
 }));
 
 vi.mock("../../agents/bootstrap-cache.js", () => ({
@@ -128,11 +143,22 @@ describe("resolveCronSession", () => {
       const result = resolveWithStoredEntry({
         entry: {
           sessionId: "old-session-id",
+          sessionFile: "old-session-id.jsonl",
           updatedAt: NOW_MS - 86_400_000, // 1 day ago
           systemSent: true,
           modelOverride: "gpt-4.1-mini",
           providerOverride: "openai",
           sendPolicy: "allow",
+          totalTokens: 40_000,
+          totalTokensFresh: true,
+          inputTokens: 42_000,
+          outputTokens: 2_000,
+          lastCallOutputTokens: 500,
+          cacheRead: 20_000,
+          cacheWrite: 1_000,
+          estimatedCostUsd: 1.5,
+          contextTokens: 64_000,
+          compactionCount: 3,
         },
         fresh: false,
       });
@@ -144,6 +170,17 @@ describe("resolveCronSession", () => {
       expect(result.sessionEntry.modelOverride).toBe("gpt-4.1-mini");
       expect(result.sessionEntry.providerOverride).toBe("openai");
       expect(result.sessionEntry.sendPolicy).toBe("allow");
+      expect(result.sessionEntry.totalTokens).toBeUndefined();
+      expect(result.sessionEntry.totalTokensFresh).toBe(false);
+      expect(result.sessionEntry.inputTokens).toBeUndefined();
+      expect(result.sessionEntry.outputTokens).toBeUndefined();
+      expect(result.sessionEntry.lastCallOutputTokens).toBeUndefined();
+      expect(result.sessionEntry.cacheRead).toBeUndefined();
+      expect(result.sessionEntry.cacheWrite).toBeUndefined();
+      expect(result.sessionEntry.estimatedCostUsd).toBeUndefined();
+      expect(result.sessionEntry.contextTokens).toBeUndefined();
+      expect(result.sessionEntry.compactionCount).toBe(0);
+      expect(result.sessionEntry.sessionFile).toBeUndefined();
       expect(clearBootstrapSnapshot).toHaveBeenCalledWith("webhook:stable-key");
     });
 
@@ -155,6 +192,9 @@ describe("resolveCronSession", () => {
           systemSent: true,
           modelOverride: "sonnet-4",
           providerOverride: "anthropic",
+          totalTokens: 20_000,
+          totalTokensFresh: true,
+          lastCallOutputTokens: 500,
         },
         fresh: true,
         forceNew: true,
@@ -165,6 +205,9 @@ describe("resolveCronSession", () => {
       expect(result.systemSent).toBe(false);
       expect(result.sessionEntry.modelOverride).toBe("sonnet-4");
       expect(result.sessionEntry.providerOverride).toBe("anthropic");
+      expect(result.sessionEntry.totalTokens).toBeUndefined();
+      expect(result.sessionEntry.totalTokensFresh).toBe(false);
+      expect(result.sessionEntry.lastCallOutputTokens).toBeUndefined();
       expect(clearBootstrapSnapshot).toHaveBeenCalledWith("webhook:stable-key");
     });
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { SessionEntry } from "./types.js";
-import { mergeSessionEntry } from "./types.js";
+import { mergeSessionEntry, resetSessionConversationAccounting } from "./types.js";
 
 describe("SessionEntry cache fields", () => {
   it("supports cacheRead and cacheWrite fields", () => {
@@ -64,5 +64,37 @@ describe("SessionEntry cache fields", () => {
 
     expect(merged.cacheRead).toBeUndefined();
     expect(merged.cacheWrite).toBeUndefined();
+  });
+
+  it("clears transcript-scoped accounting and dynamic load state on reset", () => {
+    const reset = resetSessionConversationAccounting({
+      inputTokens: 1_000,
+      outputTokens: 200,
+      lastCallOutputTokens: 50,
+      totalTokens: 900,
+      totalTokensFresh: true,
+      cacheRead: 700,
+      cacheWrite: 100,
+      estimatedCostUsd: 1.5,
+      compactionCount: 2,
+      memoryReminderReplyCount: 4,
+      loadedTools: ["context_search"],
+      loadedSkills: ["nano-loop"],
+    });
+
+    expect(reset).toMatchObject({
+      inputTokens: undefined,
+      outputTokens: undefined,
+      lastCallOutputTokens: undefined,
+      totalTokens: undefined,
+      totalTokensFresh: false,
+      cacheRead: undefined,
+      cacheWrite: undefined,
+      estimatedCostUsd: undefined,
+      compactionCount: 0,
+      memoryReminderReplyCount: undefined,
+      loadedTools: undefined,
+      loadedSkills: undefined,
+    });
   });
 });

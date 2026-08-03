@@ -86,12 +86,33 @@ beforeEach(async () => {
     easySessionVersion: 1,
     updatedAt: Date.now(),
     label: "Source label",
+    inputTokens: 35_000,
+    outputTokens: 2_000,
+    lastCallOutputTokens: 750,
+    totalTokens: 30_000,
+    totalTokensFresh: true,
+    cacheRead: 20_000,
+    cacheWrite: 1_000,
+    estimatedCostUsd: 1.25,
   });
   await SessionStore.setTitle(storePath, SOURCE_KEY, "Original chat", "system");
   updateChat(SOURCE_KEY, {
     messageCount: 2,
     lastTextAt: "2026-08-02T10:00:00.000Z",
     updatedAt: "2026-08-02T10:00:00.000Z",
+    inputTokens: 35_000,
+    outputTokens: 2_000,
+    totalTokens: 37_000,
+    lastTurnPromptTokens: 30_000,
+    lastTurnInputTokens: 9_000,
+    lastTurnOutputTokens: 750,
+    lastTurnCacheReadTokens: 20_000,
+    lastTurnCacheWriteTokens: 1_000,
+    sinceCompactionInputTokens: 8_000,
+    sinceCompactionOutputTokens: 700,
+    sinceCompactionCacheReadTokens: 18_000,
+    sinceCompactionCacheWriteTokens: 900,
+    sinceCompactionTurnCount: 3,
   });
   publishSessionIndexUpdated.mockClear();
 });
@@ -142,12 +163,21 @@ describe("native chat transcript mutations", () => {
       title: "Fork of Original chat",
       titleSource: "system",
       label: "Fork of Source label",
+      totalTokens: 30_000,
+      totalTokensFresh: true,
+      lastCallOutputTokens: 750,
+      cacheRead: 20_000,
+      cacheWrite: 1_000,
     });
+    expect(forkEntry?.estimatedCostUsd).toBeUndefined();
     expect(getSessionProjectId(payload.sessionKey)).toBe(project.id);
     expect(getChat(payload.sessionKey)).toMatchObject({
       projectId: project.id,
       messageCount: 2,
       title: "Fork of Original chat",
+      inputTokens: 0,
+      outputTokens: 0,
+      lastTurnPromptTokens: 30_750,
     });
     const header = JSON.parse(readFileSync(forkEntry!.sessionFile!, "utf8").split("\n")[0]!);
     expect(header).toMatchObject({
@@ -169,6 +199,22 @@ describe("native chat transcript mutations", () => {
     expect(publishSessionIndexUpdated).toHaveBeenCalledTimes(1);
   });
 
+  it("uses a conservative, non-fresh snapshot for a finite fork", async () => {
+    const response = await invoke("chat.fork", {
+      sourceSessionKey: SOURCE_KEY,
+      transcriptSeq: 1,
+    });
+
+    expect(response?.ok).toBe(true);
+    const payload = response!.payload as { sessionKey: string };
+    const forkEntry = SessionStore.get(storePath, payload.sessionKey);
+    expect(forkEntry?.totalTokens).toBeUndefined();
+    expect(forkEntry?.totalTokensFresh).toBe(false);
+    expect(forkEntry?.inputTokens).toBeGreaterThan(30_750);
+    expect(forkEntry?.lastCallOutputTokens).toBeUndefined();
+    expect(getChat(payload.sessionKey)?.lastTurnPromptTokens).toBe(forkEntry?.inputTokens);
+  });
+
   it("deletes the addressed entry and preserves the existing wire response", async () => {
     const mutations: SessionTranscriptMutation[] = [];
     const unsubscribe = onSessionTranscriptMutation((mutation) => mutations.push(mutation));
@@ -184,6 +230,18 @@ describe("native chat transcript mutations", () => {
       payload: { ok: true, messagesRemaining: 1 },
     });
     expect(getChat(SOURCE_KEY)?.messageCount).toBe(1);
+    const entry = SessionStore.get(storePath, SOURCE_KEY);
+    expect(entry?.totalTokens).toBeUndefined();
+    expect(entry?.totalTokensFresh).toBe(false);
+    expect(entry?.inputTokens).toBeGreaterThan(30_750);
+    expect(getChat(SOURCE_KEY)).toMatchObject({
+      inputTokens: 35_000,
+      outputTokens: 2_000,
+      lastTurnPromptTokens: entry?.inputTokens,
+      lastTurnInputTokens: 9_000,
+      sinceCompactionInputTokens: 8_000,
+      sinceCompactionTurnCount: 3,
+    });
     expect(readFileSync(transcriptPath, "utf8")).not.toContain('"id":"entry-1"');
     expect(mutations).toContainEqual(
       expect.objectContaining({
@@ -232,6 +290,40 @@ describe("native chat transcript mutations", () => {
       payload: { ok: true, messagesRemoved: 1, messagesRemaining: 1 },
     });
     expect(getChat(SOURCE_KEY)?.messageCount).toBe(1);
+    const entry = SessionStore.get(storePath, SOURCE_KEY);
+    expect(entry?.totalTokens).toBeUndefined();
+    expect(entry?.totalTokensFresh).toBe(false);
+    expect(entry?.inputTokens).toBeGreaterThan(30_750);
+    expect(getChat(SOURCE_KEY)).toMatchObject({
+      inputTokens: 35_000,
+      outputTokens: 2_000,
+      lastTurnPromptTokens: entry?.inputTokens,
+      lastTurnInputTokens: 9_000,
+      sinceCompactionInputTokens: 8_000,
+      sinceCompactionTurnCount: 3,
+    });
     expect(readFileSync(transcriptPath, "utf8")).not.toContain('"id":"entry-2"');
+  });
+
+  it("retains a conservative projection when rewinding to the header", async () => {
+    const response = await invoke("chat.rewind", {
+      sessionKey: SOURCE_KEY,
+      transcriptSeq: 0,
+    });
+
+    expect(response?.ok).toBe(true);
+    const entry = SessionStore.get(storePath, SOURCE_KEY);
+    expect(entry?.totalTokens).toBeUndefined();
+    expect(entry?.totalTokensFresh).toBe(false);
+    expect(entry?.inputTokens).toBeGreaterThan(30_750);
+    expect(getChat(SOURCE_KEY)).toMatchObject({
+      inputTokens: 35_000,
+      outputTokens: 2_000,
+      totalTokens: 37_000,
+      lastTurnPromptTokens: entry?.inputTokens,
+      lastTurnInputTokens: 9_000,
+      sinceCompactionInputTokens: 8_000,
+      sinceCompactionTurnCount: 3,
+    });
   });
 });

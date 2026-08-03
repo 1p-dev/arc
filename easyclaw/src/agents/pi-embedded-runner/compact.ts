@@ -1008,6 +1008,7 @@ function resolveCompactionSystemPrompt(params: {
 
 function estimateTokensAfterCompaction(params: {
   messagesAfter: AgentMessage[];
+  immutablePromptTokens?: number;
   observedTokenCount?: number;
   fullSessionTokensBefore: number;
   estimateTokensFn: (message: AgentMessage) => number;
@@ -1024,7 +1025,10 @@ function estimateTokensAfterCompaction(params: {
   ) {
     return undefined;
   }
-  return tokensAfter;
+  return Math.min(
+    Number.MAX_SAFE_INTEGER,
+    tokensAfter + Math.max(0, Math.floor(params.immutablePromptTokens ?? 0)),
+  );
 }
 
 async function runAfterCompactionHooks(params: {
@@ -1704,6 +1708,11 @@ export async function compactEmbeddedPiSessionDirect(
         }
 
         let forcedFirstKeptEntryId: string | undefined;
+        const immutablePromptTokens = Math.min(
+          Number.MAX_SAFE_INTEGER,
+          Buffer.byteLength(systemPromptOverride(), "utf8"),
+        );
+        let effectiveImmutablePromptTokens = immutablePromptTokens;
         // The public /compact path reaches this function with force=true. Apply
         // Easy's model-relative cut there as well, otherwise Pi falls back to
         // its fixed keepRecentTokens default and small-window manual compaction
@@ -1713,7 +1722,6 @@ export async function compactEmbeddedPiSessionDirect(
           const compactableTurns = collectCompactionBranchTurns(compactionBranchEntries);
           const configuredReserveTokens = settingsManager.getCompactionReserveTokens(); // secret-scan-ok
           const configuredKeepRecentTokens = settingsManager.getCompactionKeepRecentTokens(); // secret-scan-ok
-          const immutablePromptTokens = Math.max(0, Math.ceil(systemPromptOverride().length / 4));
           const policy = resolveCompactionPolicy({
             contextWindowTokens: params.tokenBudget ?? ctxInfo.tokens,
             configuredReserveTokens,
@@ -1743,6 +1751,7 @@ export async function compactEmbeddedPiSessionDirect(
               reason: policy.reason,
             };
           }
+          effectiveImmutablePromptTokens = policy.immutablePromptTokens;
           const firstRetainedTurn = compactableTurns[policy.cut.compactedTurns];
           if (!firstRetainedTurn) {
             if (durableCompactionStarted) {
@@ -1925,6 +1934,7 @@ export async function compactEmbeddedPiSessionDirect(
             // Estimate tokens after compaction by summing token estimates for remaining messages.
             tokensAfter = estimateTokensAfterCompaction({
               messagesAfter: session.messages,
+              immutablePromptTokens: effectiveImmutablePromptTokens,
               observedTokenCount,
               fullSessionTokensBefore,
               estimateTokensFn: estimateTokens,

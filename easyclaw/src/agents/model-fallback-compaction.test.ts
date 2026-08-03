@@ -2,7 +2,94 @@ import { describe, expect, it, vi } from "vitest";
 import {
   createModelFallbackCompactionController,
   estimateModelFallbackPendingInputTokens,
+  resolveModelFallbackInitialInputTokens,
 } from "./model-fallback-compaction.js";
+
+describe("resolveModelFallbackInitialInputTokens", () => {
+  it("adds only the final call output to a fresh prompt snapshot", () => {
+    expect(
+      resolveModelFallbackInitialInputTokens({
+        totalTokens: 20_000,
+        totalTokensFresh: true,
+        inputTokens: 45_000,
+        outputTokens: 6_000,
+        lastCallOutputTokens: 750,
+      }),
+    ).toBe(20_750);
+  });
+
+  it("uses accumulated output as a conservative legacy upper bound", () => {
+    expect(
+      resolveModelFallbackInitialInputTokens({
+        totalTokens: 20_000,
+        totalTokensFresh: true,
+        inputTokens: 45_000,
+        outputTokens: 6_000,
+      }),
+    ).toBe(26_000);
+  });
+
+  it("uses accumulated output when the exact completion is invalid, but honours exact zero", () => {
+    expect(
+      resolveModelFallbackInitialInputTokens({
+        totalTokens: 20_000,
+        totalTokensFresh: true,
+        outputTokens: 6_000,
+        lastCallOutputTokens: Number.NaN,
+      }),
+    ).toBe(26_000);
+    expect(
+      resolveModelFallbackInitialInputTokens({
+        totalTokens: 20_000,
+        totalTokensFresh: true,
+        outputTokens: 6_000,
+        lastCallOutputTokens: 0,
+      }),
+    ).toBe(20_000);
+  });
+
+  it("does not add an old completion after a compaction snapshot clears it", () => {
+    expect(
+      resolveModelFallbackInitialInputTokens({
+        totalTokens: 4_000,
+        totalTokensFresh: true,
+      }),
+    ).toBe(4_000);
+  });
+
+  it("falls back to accumulated input when the prompt snapshot is stale", () => {
+    expect(
+      resolveModelFallbackInitialInputTokens({
+        totalTokens: 20_000,
+        totalTokensFresh: false,
+        inputTokens: 12_000,
+        outputTokens: 4_000,
+        lastCallOutputTokens: 500,
+        cacheRead: 4_000,
+        cacheWrite: 1_000,
+      }),
+    ).toBe(17_500);
+  });
+
+  it("clamps corrupt oversized counters instead of wrapping admission to zero", () => {
+    expect(
+      resolveModelFallbackInitialInputTokens({
+        totalTokens: Number.MAX_VALUE,
+        totalTokensFresh: true,
+        outputTokens: Number.MAX_VALUE,
+      }),
+    ).toBe(Number.MAX_SAFE_INTEGER);
+  });
+
+  it("blocks legacy output-only rows whose prompt occupancy is unknown", () => {
+    expect(
+      resolveModelFallbackInitialInputTokens({
+        inputTokens: 0,
+        outputTokens: 500,
+      }),
+    ).toBe(Number.MAX_SAFE_INTEGER);
+  });
+});
 
 describe("createModelFallbackCompactionController", () => {
   it("publishes fresh attempt observations and post-compaction occupancy", async () => {
@@ -32,13 +119,20 @@ describe("createModelFallbackCompactionController", () => {
       compact: vi.fn(),
     });
 
-    expect(controller.getProjectedInputTokens()).toBe(10_002);
+    expect(controller.getProjectedInputTokens()).toBe(10_008);
 
     controller.observeProjectedInputTokens(12_000);
     expect(controller.getProjectedInputTokens()).toBe(12_000);
 
     controller.includePendingInputTokens(estimateModelFallbackPendingInputTokens("1234"));
-    expect(controller.getProjectedInputTokens()).toBe(12_001);
+    expect(controller.getProjectedInputTokens()).toBe(12_004);
+  });
+
+  it("uses UTF-8 bytes as a conservative pending-input bound", () => {
+    expect(estimateModelFallbackPendingInputTokens("plain", "漢字", "😀")).toBe(
+      Buffer.byteLength("plain漢字😀", "utf8"),
+    );
+    expect(estimateModelFallbackPendingInputTokens("", undefined, null)).toBe(0);
   });
 
   it("keeps pending input additive after pre-dispatch compaction", async () => {
@@ -60,5 +154,72 @@ describe("createModelFallbackCompactionController", () => {
 
     controller.observeProjectedInputTokens(6_500);
     expect(controller.getProjectedInputTokens()).toBe(6_500);
+  });
+
+  it("carries the completed prompt and final output into a second turn", () => {
+    const controller = createModelFallbackCompactionController({
+      initialProjectedInputTokens: 10_000,
+      pendingInputTokens: 500,
+      compact: vi.fn(),
+    });
+
+    controller.completeTurn({ promptTokens: 12_000, outputTokens: 750 });
+    expect(controller.getProjectedInputTokens()).toBe(12_750);
+
+    controller.includePendingInputTokens(250);
+    expect(controller.getProjectedInputTokens()).toBe(13_000);
+  });
+
+  it("blocks a second turn when completed output telemetry is missing or invalid", () => {
+    const missing = createModelFallbackCompactionController({
+      initialProjectedInputTokens: 10_000,
+      compact: vi.fn(),
+    });
+    missing.completeTurn({ promptTokens: 12_000 });
+    expect(missing.getProjectedInputTokens()).toBe(Number.MAX_SAFE_INTEGER);
+
+    const invalid = createModelFallbackCompactionController({
+      initialProjectedInputTokens: 10_000,
+      compact: vi.fn(),
+    });
+    invalid.completeTurn({ promptTokens: 12_000, outputTokens: -1 });
+    expect(invalid.getProjectedInputTokens()).toBe(Number.MAX_SAFE_INTEGER);
+
+    const missingPrompt = createModelFallbackCompactionController({
+      initialProjectedInputTokens: 10_000,
+      compact: vi.fn(),
+    });
+    missingPrompt.completeTurn({ outputTokens: 750 });
+    expect(missingPrompt.getProjectedInputTokens()).toBe(Number.MAX_SAFE_INTEGER);
+
+    const exactZero = createModelFallbackCompactionController({
+      initialProjectedInputTokens: 10_000,
+      compact: vi.fn(),
+    });
+    exactZero.completeTurn({ promptTokens: 12_000, outputTokens: 0 });
+    expect(exactZero.getProjectedInputTokens()).toBe(12_000);
+  });
+
+  it("uses an absolute provider observation when completed prompt telemetry is absent", () => {
+    const controller = createModelFallbackCompactionController({
+      initialProjectedInputTokens: 10_000,
+      pendingInputTokens: 500,
+      compact: vi.fn(),
+    });
+    controller.observeProjectedInputTokens(12_000);
+    controller.completeTurn({ outputTokens: 750 });
+    expect(controller.getProjectedInputTokens()).toBe(12_750);
+  });
+
+  it("saturates accumulated projections at the safe-integer ceiling", () => {
+    const controller = createModelFallbackCompactionController({
+      initialProjectedInputTokens: Number.MAX_VALUE,
+      pendingInputTokens: Number.MAX_VALUE,
+      compact: vi.fn(),
+    });
+
+    expect(controller.getProjectedInputTokens()).toBe(Number.MAX_SAFE_INTEGER);
+    controller.completeTurn({ outputTokens: Number.MAX_VALUE });
+    expect(controller.getProjectedInputTokens()).toBe(Number.MAX_SAFE_INTEGER);
   });
 });

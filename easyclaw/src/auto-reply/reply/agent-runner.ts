@@ -12,6 +12,7 @@ import {
   resolveSessionFilePath,
   resolveSessionFilePathOptions,
   resolveSessionTranscriptPath,
+  resetSessionConversationAccounting,
   type SessionEntry,
   updateSessionStoreEntry,
   upsertSessionStoreEntry,
@@ -67,7 +68,11 @@ import {
 } from "./queue.js";
 import { createReplyMediaPathNormalizer } from "./reply-media-paths.js";
 import { createReplyToModeFilterForChannel, resolveReplyToMode } from "./reply-threading.js";
-import { incrementRunCompactionCount, persistRunSessionUsage } from "./session-run-accounting.js";
+import {
+  applyPersistedSessionUsage,
+  incrementRunCompactionCount,
+  persistRunSessionUsage,
+} from "./session-run-accounting.js";
 import { createTypingSignaler } from "./typing-mode.js";
 import type { TypingController } from "./typing.js";
 
@@ -449,7 +454,7 @@ export async function runReplyAgent(params: {
     const prevSessionId = cleanupTranscripts ? prevEntry.sessionId : undefined;
     const nextSessionId = generateSecureUuid();
     const nextEntry: SessionEntry = {
-      ...prevEntry,
+      ...resetSessionConversationAccounting(prevEntry),
       sessionId: nextSessionId,
       easySessionVersion: CURRENT_EASY_SESSION_VERSION,
       updatedAt: Date.now(),
@@ -457,14 +462,6 @@ export async function runReplyAgent(params: {
       abortedLastRun: false,
       modelProvider: undefined,
       model: undefined,
-      inputTokens: undefined,
-      outputTokens: undefined,
-      totalTokens: undefined,
-      totalTokensFresh: false,
-      estimatedCostUsd: undefined,
-      cacheRead: undefined,
-      cacheWrite: undefined,
-      contextTokens: undefined,
       systemPromptReport: undefined,
       fallbackNoticeSelectedModel: undefined,
       fallbackNoticeActiveModel: undefined,
@@ -725,7 +722,7 @@ export async function runReplyAgent(params: {
       activeSessionEntry?.contextTokens ??
       DEFAULT_CONTEXT_TOKENS;
 
-    await persistRunSessionUsage({
+    const persistedUsageEntry = await persistRunSessionUsage({
       storePath,
       sessionKey,
       cfg,
@@ -739,6 +736,13 @@ export async function runReplyAgent(params: {
       cliSessionId,
       incrementMemoryReminderReply: trackMemoryReminderReply,
     });
+    activeSessionEntry =
+      applyPersistedSessionUsage({
+        persistedEntry: persistedUsageEntry,
+        capturedEntry: sessionEntry,
+        sessionStore: activeSessionStore,
+        sessionKey,
+      }) ?? activeSessionEntry;
 
     // Drain any late tool/block deliveries before deciding there's "nothing to send".
     // Otherwise, a late typing trigger (e.g. from a tool callback) can outlive the run and

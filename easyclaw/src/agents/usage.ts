@@ -77,6 +77,17 @@ const asFiniteNumber = (value: unknown): number | undefined => {
   return value;
 };
 
+/** Output missing from the final provider prompt snapshot, or undefined without a final call. */
+export function deriveLastCallOutputTokens(
+  usage?: Pick<NormalizedUsage, "output"> | null,
+): number | undefined {
+  if (!usage) {
+    return undefined;
+  }
+  const output = asFiniteNumber(usage.output);
+  return output === undefined || output < 0 ? undefined : Math.floor(output);
+}
+
 export function hasNonzeroUsage(usage?: NormalizedUsage | null): usage is NormalizedUsage {
   if (!usage) {
     return false;
@@ -167,10 +178,10 @@ export function derivePromptTokens(usage?: {
   if (!usage) {
     return undefined;
   }
-  const input = usage.input ?? 0;
-  const cacheRead = usage.cacheRead ?? 0;
-  const cacheWrite = usage.cacheWrite ?? 0;
-  const sum = input + cacheRead + cacheWrite;
+  const input = normalizeOptionalUsageTokenCount(usage.input) ?? 0;
+  const cacheRead = normalizeOptionalUsageTokenCount(usage.cacheRead) ?? 0;
+  const cacheWrite = normalizeOptionalUsageTokenCount(usage.cacheWrite) ?? 0;
+  const sum = Math.min(Number.MAX_SAFE_INTEGER, input + cacheRead + cacheWrite);
   return sum > 0 ? sum : undefined;
 }
 
@@ -211,4 +222,88 @@ export function deriveSessionTotalTokens(params: {
   // Keep this value unclamped; display layers are responsible for capping
   // percentages for terminal output.
   return promptTokens;
+}
+
+export type SessionTokenUsageSnapshot = {
+  inputTokens?: number;
+  outputTokens?: number;
+  lastCallOutputTokens?: number;
+  totalTokens?: number;
+  totalTokensFresh: boolean;
+  cacheRead?: number;
+  cacheWrite?: number;
+};
+
+function normalizeOptionalUsageTokenCount(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0
+    ? Math.min(Number.MAX_SAFE_INTEGER, Math.floor(value))
+    : undefined;
+}
+
+/** Build one safe persisted snapshot from accumulated and final-call telemetry. */
+export function deriveSessionTokenUsageSnapshot(params: {
+  usage?: NormalizedUsage | null;
+  lastCallUsage?: NormalizedUsage | null;
+  promptTokens?: number;
+  contextTokens?: number;
+}): SessionTokenUsageSnapshot | undefined {
+  const hasAccumulatedUsage = hasNonzeroUsage(params.usage);
+  const accumulatedPromptTokens = derivePromptTokens(params.usage ?? undefined);
+  const finalPromptTokens = derivePromptTokens(params.lastCallUsage ?? undefined);
+  const finalOutputTokens = deriveLastCallOutputTokens(params.lastCallUsage);
+  const accumulatedOutputTokens = normalizeOptionalUsageTokenCount(params.usage?.output);
+  const hasPromptOverride =
+    typeof params.promptTokens === "number" &&
+    Number.isFinite(params.promptTokens) &&
+    params.promptTokens > 0;
+  if (
+    !hasAccumulatedUsage &&
+    finalPromptTokens === undefined &&
+    finalOutputTokens === undefined &&
+    !hasPromptOverride
+  ) {
+    return undefined;
+  }
+
+  const promptUsage =
+    finalPromptTokens !== undefined
+      ? params.lastCallUsage
+      : hasAccumulatedUsage
+        ? params.usage
+        : undefined;
+  const hasFreshContextSnapshot = finalPromptTokens !== undefined || hasPromptOverride;
+  const promptOccupancyUnknown = !hasFreshContextSnapshot && accumulatedPromptTokens === undefined;
+  const completionOccupancyUnknown =
+    finalOutputTokens === undefined &&
+    (params.lastCallUsage != null || accumulatedOutputTokens === undefined);
+  const occupancyUnknown = promptOccupancyUnknown || completionOccupancyUnknown;
+  const totalTokens =
+    !occupancyUnknown && hasFreshContextSnapshot
+      ? deriveSessionTotalTokens({
+          usage: promptUsage ?? undefined,
+          contextTokens: params.contextTokens,
+          promptTokens: params.promptTokens,
+        })
+      : undefined;
+
+  // Incomplete final-call telemetry cannot be repaired from an aggregate: the
+  // missing completion may be larger than every earlier completion. Force the
+  // next admission through compaction instead of inventing an exact zero.
+  return {
+    inputTokens: occupancyUnknown
+      ? Number.MAX_SAFE_INTEGER
+      : hasAccumulatedUsage
+        ? (normalizeOptionalUsageTokenCount(params.usage?.input) ?? 0)
+        : normalizeOptionalUsageTokenCount(promptUsage?.input),
+    outputTokens: accumulatedOutputTokens ?? finalOutputTokens,
+    lastCallOutputTokens: finalOutputTokens,
+    totalTokens,
+    totalTokensFresh: totalTokens !== undefined,
+    cacheRead: occupancyUnknown
+      ? undefined
+      : (normalizeOptionalUsageTokenCount(promptUsage?.cacheRead) ?? 0),
+    cacheWrite: occupancyUnknown
+      ? undefined
+      : (normalizeOptionalUsageTokenCount(promptUsage?.cacheWrite) ?? 0),
+  };
 }

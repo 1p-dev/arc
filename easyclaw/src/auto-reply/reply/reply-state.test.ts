@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import type { SessionEntry } from "../../config/sessions.js";
-import { loadSessionStore } from "../../config/sessions.js";
+import { loadSessionStore, SessionStore } from "../../config/sessions.js";
 import {
   appendHistoryEntry,
   buildHistoryContext,
@@ -289,6 +289,7 @@ describe("incrementCompactionCount", () => {
       totalTokens: 180_000,
       inputTokens: 170_000,
       outputTokens: 10_000,
+      lastCallOutputTokens: 2_000,
     } as SessionEntry;
     const { storePath, sessionKey, sessionStore } = await createCompactionSessionFixture(entry);
 
@@ -306,6 +307,85 @@ describe("incrementCompactionCount", () => {
     // input/output cleared since we only have the total estimate
     expect(stored[sessionKey].inputTokens).toBeUndefined();
     expect(stored[sessionKey].outputTokens).toBeUndefined();
+    expect(stored[sessionKey].lastCallOutputTokens).toBeUndefined();
+  });
+
+  it("keeps the final completion after an in-run compaction snapshot", async () => {
+    const entry = {
+      sessionId: "s1",
+      updatedAt: Date.now(),
+      compactionCount: 0,
+      totalTokens: 180_000,
+      outputTokens: 10_000,
+      lastCallOutputTokens: 2_000,
+    } as SessionEntry;
+    const { storePath, sessionKey, sessionStore } = await createCompactionSessionFixture(entry);
+
+    await incrementCompactionCount({
+      sessionEntry: entry,
+      sessionStore,
+      sessionKey,
+      storePath,
+      tokensAfter: 12_000,
+      outputTokensAfterSnapshot: 500,
+    });
+
+    const stored = loadSessionStore(storePath);
+    expect(stored[sessionKey].totalTokens).toBe(12_000);
+    expect(stored[sessionKey].lastCallOutputTokens).toBe(500);
+  });
+
+  it("returns merge-aware fields added after the caller captured its map", async () => {
+    const entry = {
+      sessionId: "s1",
+      updatedAt: Date.now(),
+      totalTokens: 12_000,
+      totalTokensFresh: true,
+    } as SessionEntry;
+    const { storePath, sessionKey, sessionStore } = await createCompactionSessionFixture(entry);
+    loadSessionStore(storePath);
+    await SessionStore.mutate(storePath, sessionKey, (existing) => ({
+      ...(existing ?? entry),
+      loadedTools: ["context_search"],
+    }));
+
+    const result = await incrementCompactionCount({
+      sessionEntry: entry,
+      sessionStore,
+      sessionKey,
+      storePath,
+      tokensAfter: 4_000,
+    });
+
+    expect(result?.entry.loadedTools).toEqual(["context_search"]);
+    expect(sessionStore[sessionKey]?.loadedTools).toEqual(["context_search"]);
+  });
+
+  it("accepts zero as a known post-compaction snapshot", async () => {
+    const entry = {
+      sessionId: "s1",
+      updatedAt: Date.now(),
+      totalTokens: 180_000,
+      totalTokensFresh: true,
+      inputTokens: 170_000,
+      outputTokens: 10_000,
+      lastCallOutputTokens: 2_000,
+    } as SessionEntry;
+    const { storePath, sessionKey, sessionStore } = await createCompactionSessionFixture(entry);
+
+    await incrementCompactionCount({
+      sessionEntry: entry,
+      sessionStore,
+      sessionKey,
+      storePath,
+      tokensAfter: 0,
+    });
+
+    const stored = loadSessionStore(storePath);
+    expect(stored[sessionKey].totalTokens).toBe(0);
+    expect(stored[sessionKey].totalTokensFresh).toBe(true);
+    expect(stored[sessionKey].inputTokens).toBeUndefined();
+    expect(stored[sessionKey].lastCallOutputTokens).toBeUndefined();
   });
 
   it("updates sessionId and sessionFile when compaction rotated transcripts", async () => {
@@ -461,12 +541,18 @@ describe("incrementCompactionCount", () => {
     expect(stored[sessionKey].compactionCount).toBe(1);
   });
 
-  it("does not update totalTokens when tokensAfter is not provided", async () => {
+  it("retains a conservative projection when tokensAfter is not provided", async () => {
     const entry = {
       sessionId: "s1",
       updatedAt: Date.now(),
       compactionCount: 0,
       totalTokens: 180_000,
+      totalTokensFresh: true,
+      inputTokens: 200_000,
+      outputTokens: 10_000,
+      lastCallOutputTokens: 2_000,
+      cacheRead: 100_000,
+      cacheWrite: 5_000,
     } as SessionEntry;
     const { storePath, sessionKey, sessionStore } = await createCompactionSessionFixture(entry);
 
@@ -479,7 +565,12 @@ describe("incrementCompactionCount", () => {
 
     const stored = loadSessionStore(storePath);
     expect(stored[sessionKey].compactionCount).toBe(1);
-    // totalTokens unchanged
-    expect(stored[sessionKey].totalTokens).toBe(180_000);
+    expect(stored[sessionKey].totalTokens).toBeUndefined();
+    expect(stored[sessionKey].totalTokensFresh).toBe(false);
+    expect(stored[sessionKey].inputTokens).toBe(182_000);
+    expect(stored[sessionKey].outputTokens).toBeUndefined();
+    expect(stored[sessionKey].lastCallOutputTokens).toBeUndefined();
+    expect(stored[sessionKey].cacheRead).toBeUndefined();
+    expect(stored[sessionKey].cacheWrite).toBeUndefined();
   });
 });

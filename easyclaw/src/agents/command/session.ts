@@ -17,6 +17,7 @@ import {
   resolveExplicitAgentSessionKey,
   resolveSessionResetPolicy,
   resolveSessionResetType,
+  resetSessionConversationAccounting,
   resolveSessionKey,
   resolveStorePath,
   type SessionEntry,
@@ -34,6 +35,7 @@ export type SessionResolution = {
   isNewSession: boolean;
   persistedThinking?: ThinkLevel;
   persistedVerbose?: VerboseLevel;
+  expectedSessionId: string | null;
 };
 
 type SessionKeyResolution = {
@@ -145,6 +147,7 @@ export function resolveSession(opts: {
   const now = Date.now();
 
   const sessionEntry = sessionKey ? sessionStore[sessionKey] : undefined;
+  const expectedSessionId = sessionEntry?.sessionId ?? null;
 
   const resetType = resolveSessionResetType({ sessionKey });
   const channelReset = resolveChannelResetConfig({
@@ -164,14 +167,19 @@ export function resolveSession(opts: {
     opts.sessionId?.trim() || (fresh ? sessionEntry?.sessionId : undefined) || crypto.randomUUID();
   const isNewSession = !fresh && !opts.sessionId;
   const resolvedSessionEntry = isNewSession
-    ? {
+    ? resetSessionConversationAccounting({
         ...sessionEntry,
         sessionId,
+        sessionFile: undefined,
         easySessionVersion: CURRENT_EASY_SESSION_VERSION,
         updatedAt: now,
         systemSent: false,
-      }
+      })
     : sessionEntry;
+
+  if (isNewSession && sessionKey && resolvedSessionEntry) {
+    sessionStore[sessionKey] = resolvedSessionEntry;
+  }
 
   clearBootstrapSnapshotOnSessionRollover({
     sessionKey,
@@ -196,5 +204,6 @@ export function resolveSession(opts: {
     isNewSession,
     persistedThinking,
     persistedVerbose,
+    expectedSessionId,
   };
 }

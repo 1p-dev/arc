@@ -10,6 +10,7 @@ import { DEFAULT_CONTEXT_TOKENS } from "../../agents/defaults.js";
 import {
   createModelFallbackCompactionController,
   estimateModelFallbackPendingInputTokens,
+  resolveModelFallbackInitialInputTokens,
 } from "../../agents/model-fallback-compaction.js";
 import {
   combineModelFallbackAbortSignals,
@@ -19,7 +20,7 @@ import {
 import { didAgentRunAnswerSuccessfully } from "../../agents/pi-embedded-helpers.js";
 import { compactEmbeddedPiSession } from "../../agents/pi-embedded-runner/compact.js";
 import { runEmbeddedPiAgent } from "../../agents/pi-embedded.js";
-import { resolveFreshSessionTotalTokens, type SessionEntry } from "../../config/sessions.js";
+import type { SessionEntry } from "../../config/sessions.js";
 import type { TypingMode } from "../../config/types.js";
 import { logVerbose } from "../../globals.js";
 import {
@@ -54,7 +55,11 @@ import {
 } from "./reply-payloads.js";
 import { resolveReplyToMode } from "./reply-threading.js";
 import { isRoutableChannel, routeReply } from "./route-reply.js";
-import { incrementRunCompactionCount, persistRunSessionUsage } from "./session-run-accounting.js";
+import {
+  applyPersistedSessionUsage,
+  incrementRunCompactionCount,
+  persistRunSessionUsage,
+} from "./session-run-accounting.js";
 import { createTypingSignaler } from "./typing-mode.js";
 import type { TypingController } from "./typing.js";
 
@@ -211,8 +216,7 @@ export function createFollowupRunner(params: {
         activeSessionEntry?.systemPromptReport,
       );
       const fallbackCompaction = createModelFallbackCompactionController({
-        initialProjectedInputTokens:
-          resolveFreshSessionTotalTokens(activeSessionEntry) ?? activeSessionEntry?.inputTokens,
+        initialProjectedInputTokens: resolveModelFallbackInitialInputTokens(activeSessionEntry),
         pendingInputTokens: estimateModelFallbackPendingInputTokens(
           queued.prompt,
           queued.inboundSystemContext,
@@ -440,7 +444,7 @@ export function createFollowupRunner(params: {
         DEFAULT_CONTEXT_TOKENS;
 
       if (storePath && sessionKey) {
-        await persistRunSessionUsage({
+        const persistedUsageEntry = await persistRunSessionUsage({
           storePath,
           sessionKey,
           cfg: queued.run.config,
@@ -454,6 +458,13 @@ export function createFollowupRunner(params: {
           logLabel: "followup",
           incrementMemoryReminderReply: trackMemoryReminderReply,
         });
+        activeSessionEntry =
+          applyPersistedSessionUsage({
+            persistedEntry: persistedUsageEntry,
+            capturedEntry: sessionEntry,
+            sessionStore,
+            sessionKey,
+          }) ?? activeSessionEntry;
       }
 
       const payloadArray = runResult.payloads ?? [];

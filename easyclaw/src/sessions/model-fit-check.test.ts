@@ -48,6 +48,25 @@ describe("assertSessionFitsCandidateModel", () => {
     expect(result.ok).toBe(true);
   });
 
+  it("includes the final completion missing from the prompt snapshot", () => {
+    const result = assertSessionFitsCandidateModel({
+      entry: {
+        ...entry(27_000),
+        totalTokens: 27_000,
+        totalTokensFresh: true,
+        lastCallOutputTokens: 1_000,
+      },
+      candidateProvider: "anthropic",
+      candidateModel: "claude-haiku",
+      candidateContextWindow: 32_000,
+    });
+
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.refusal.required).toBe(28_000);
+    }
+  });
+
   it("falls back to cumulative input usage when the prompt snapshot is stale", () => {
     const result = assertSessionFitsCandidateModel({
       entry: {

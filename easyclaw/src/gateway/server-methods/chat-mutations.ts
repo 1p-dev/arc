@@ -4,7 +4,19 @@ import * as path from "node:path";
 import { resolveSessionLane } from "../../agents/pi-embedded-runner/lanes.js";
 import { updateChat } from "../../chat-catalog/store.js";
 import { publishSessionIndexUpdated } from "../../chat-catalog/title-cache.js";
-import { CURRENT_EASY_SESSION_VERSION, SessionStore } from "../../config/sessions.js";
+import {
+  createChatContextUsagePatch,
+  createChatUsageResetPatch,
+} from "../../chat-catalog/types.js";
+import {
+  copySessionTokenUsage,
+  createConservativeSessionTokenUsage,
+  CURRENT_EASY_SESSION_VERSION,
+  hasKnownSessionProjectedInputTokens,
+  resolveSessionProjectedInputTokens,
+  SessionStore,
+  type SessionEntry,
+} from "../../config/sessions.js";
 import { enqueueCommandInLane } from "../../process/command-queue.js";
 import { inheritSessionProjectId } from "../../projects/store.js";
 import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
@@ -58,6 +70,22 @@ function errorMessage(error: unknown, fallback: string): string {
     if (typeof message === "string") return message;
   }
   return fallback;
+}
+
+async function createRewrittenTranscriptUsage(
+  entry: SessionEntry,
+  filePath: string,
+): Promise<Partial<SessionEntry>> {
+  const fileBytes = (await fs.stat(filePath)).size;
+  return createConservativeSessionTokenUsage(entry, fileBytes);
+}
+
+async function persistRewrittenTranscriptUsage(target: MutationTarget): Promise<number> {
+  const usage = await createRewrittenTranscriptUsage(target.entry, target.filePath);
+  await SessionStore.mutate(target.storePath, target.sessionKey, (existing) =>
+    existing ? { ...existing, ...usage } : undefined,
+  );
+  return resolveSessionProjectedInputTokens({ ...target.entry, ...usage });
 }
 
 export const chatMutationHandlers: GatewayRequestHandlers = {
@@ -142,6 +170,15 @@ export const chatMutationHandlers: GatewayRequestHandlers = {
 
         const nowMs = Date.now();
         const now = new Date(nowMs).toISOString();
+        const sourceProjectedTokens = resolveSessionProjectedInputTokens(source.entry);
+        const forkUsage =
+          cutoffSeq === Infinity && hasKnownSessionProjectedInputTokens(source.entry)
+            ? copySessionTokenUsage(source.entry)
+            : await createRewrittenTranscriptUsage(source.entry, newFile);
+        const forkProjectedTokens = resolveSessionProjectedInputTokens({
+          ...source.entry,
+          ...forkUsage,
+        });
         await SessionStore.upsert(source.storePath, newSessionKey, {
           sessionId: newSessionId,
           ...(sourceEasySessionVersion !== undefined
@@ -150,6 +187,7 @@ export const chatMutationHandlers: GatewayRequestHandlers = {
           sessionFile: newFile,
           updatedAt: nowMs,
           label: source.entry.label ? `Fork of ${source.entry.label}` : undefined,
+          ...forkUsage,
         });
 
         const forkTitle = source.entry.title ? `Fork of ${source.entry.title}` : "Forked chat";
@@ -163,6 +201,8 @@ export const chatMutationHandlers: GatewayRequestHandlers = {
               ? CURRENT_EASY_SESSION_VERSION
               : 0,
           messageCount: extract.messageCount,
+          ...createChatUsageResetPatch(),
+          ...createChatContextUsagePatch(forkProjectedTokens),
           lastTextAt: now,
           updatedAt: now,
         });
@@ -236,8 +276,10 @@ export const chatMutationHandlers: GatewayRequestHandlers = {
 
         await applyDeletePlan(target.filePath, plan);
         const remaining = plan.totalMessageCount - plan.removedMessageCount;
+        const projectedTokens = await persistRewrittenTranscriptUsage(target);
         updateChat(target.sessionKey, {
           messageCount: remaining,
+          ...createChatContextUsagePatch(projectedTokens),
           updatedAt: new Date().toISOString(),
         });
         publishSessionIndexUpdated(target.sessionKey, { action: "message_delete" });
@@ -294,8 +336,10 @@ export const chatMutationHandlers: GatewayRequestHandlers = {
 
         if (cutoffSeq === 0 || (!extract.targetFound && extract.steppedOffStart)) {
           await writeHeaderOnly(target.filePath, extract.headerLine);
+          const projectedTokens = await persistRewrittenTranscriptUsage(target);
           updateChat(target.sessionKey, {
             messageCount: 0,
+            ...createChatContextUsagePatch(projectedTokens),
             updatedAt: new Date().toISOString(),
           });
           publishSessionIndexUpdated(target.sessionKey, { action: "rewind" });
@@ -339,8 +383,10 @@ export const chatMutationHandlers: GatewayRequestHandlers = {
           return;
         }
 
+        const projectedTokens = await persistRewrittenTranscriptUsage(target);
         updateChat(target.sessionKey, {
           messageCount: remaining,
+          ...createChatContextUsagePatch(projectedTokens),
           updatedAt: new Date().toISOString(),
         });
         publishSessionIndexUpdated(target.sessionKey, { action: "rewind" });

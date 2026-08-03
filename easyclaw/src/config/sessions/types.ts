@@ -160,6 +160,13 @@ export type SessionEntry = {
   queueDrop?: "old" | "new" | "summarize";
   inputTokens?: number;
   outputTokens?: number;
+  /**
+   * Output tokens from the final provider call whose prompt is stored in
+   * `totalTokens`. Unlike `outputTokens`, this is not accumulated across a
+   * tool loop. Fallback admission adds it to the previous prompt snapshot to
+   * project the persisted transcript at the start of the next turn.
+   */
+  lastCallOutputTokens?: number;
   totalTokens?: number;
   /**
    * Whether totalTokens reflects a fresh context snapshot for the latest run.
@@ -379,6 +386,144 @@ export function resolveFreshSessionTotalTokens(
     return undefined;
   }
   return total;
+}
+
+type SessionProjectedUsage = Pick<
+  SessionEntry,
+  | "totalTokens"
+  | "totalTokensFresh"
+  | "inputTokens"
+  | "outputTokens"
+  | "lastCallOutputTokens"
+  | "cacheRead"
+  | "cacheWrite"
+>;
+
+function normalizeOptionalSessionTokenCount(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0
+    ? Math.min(Number.MAX_SAFE_INTEGER, Math.floor(value))
+    : undefined;
+}
+
+function normalizeSessionTokenCount(value: unknown): number {
+  return normalizeOptionalSessionTokenCount(value) ?? 0;
+}
+
+function addSessionTokenCounts(...values: unknown[]): number {
+  let total = 0;
+  for (const value of values) {
+    const next = normalizeSessionTokenCount(value);
+    if (next >= Number.MAX_SAFE_INTEGER - total) {
+      return Number.MAX_SAFE_INTEGER;
+    }
+    total += next;
+  }
+  return total;
+}
+
+/** Project the persisted transcript at the start of its next provider turn. */
+export function resolveSessionProjectedInputTokens(entry?: SessionProjectedUsage | null): number {
+  const freshPromptTokens = resolveFreshSessionTotalTokens(entry);
+  const legacyPromptTokens = addSessionTokenCounts(
+    entry?.inputTokens,
+    entry?.cacheRead,
+    entry?.cacheWrite,
+  );
+  const lastPromptTokens = freshPromptTokens ?? legacyPromptTokens;
+  // totalTokens is the previous outgoing prompt and deliberately excludes its
+  // completion. Add only the final call's output: outputTokens is accumulated
+  // across tool-loop calls, whose earlier outputs are already in totalTokens.
+  // Rows written before lastCallOutputTokens existed use that accumulated value
+  // as a conservative upper bound until their next successful turn rewrites it.
+  const lastCompletionTokens =
+    normalizeOptionalSessionTokenCount(entry?.lastCallOutputTokens) ??
+    normalizeSessionTokenCount(entry?.outputTokens);
+  if (freshPromptTokens === undefined && legacyPromptTokens === 0 && lastCompletionTokens > 0) {
+    return Number.MAX_SAFE_INTEGER;
+  }
+  return addSessionTokenCounts(lastPromptTokens, lastCompletionTokens);
+}
+
+/** Whether a zero projection is measured rather than merely absent metadata. */
+export function hasKnownSessionProjectedInputTokens(entry?: SessionProjectedUsage | null): boolean {
+  return (
+    resolveFreshSessionTotalTokens(entry) !== undefined ||
+    normalizeSessionTokenCount(entry?.inputTokens) > 0 ||
+    normalizeSessionTokenCount(entry?.cacheRead) > 0 ||
+    normalizeSessionTokenCount(entry?.cacheWrite) > 0
+  );
+}
+
+/** Clear transcript occupancy while preserving cost, model and routing metadata. */
+export function invalidateSessionTokenUsage<T extends Partial<SessionEntry>>(
+  entry: T,
+): T & Partial<SessionEntry> {
+  return {
+    ...entry,
+    inputTokens: undefined,
+    outputTokens: undefined,
+    lastCallOutputTokens: undefined,
+    totalTokens: undefined,
+    totalTokensFresh: false,
+    cacheRead: undefined,
+    cacheWrite: undefined,
+  };
+}
+
+/** Reset fields that belong to one conversation while preserving user overrides. */
+export function resetSessionConversationAccounting<T extends Partial<SessionEntry>>(
+  entry: T,
+): T & Partial<SessionEntry> {
+  return {
+    ...invalidateSessionTokenUsage(entry),
+    estimatedCostUsd: undefined,
+    contextTokens: undefined,
+    compactionCount: 0,
+    memoryReminderNextAt: undefined,
+    memoryReminderReplyCount: undefined,
+    loadedTools: undefined,
+    loadedSkills: undefined,
+  };
+}
+
+/** Retain a safe upper bound after an operation that can only shrink context. */
+export function createConservativeSessionTokenUsage(
+  entry: SessionProjectedUsage,
+  additionalTokens = 0,
+): Partial<SessionEntry> {
+  return {
+    inputTokens: addSessionTokenCounts(resolveSessionProjectedInputTokens(entry), additionalTokens),
+    outputTokens: undefined,
+    lastCallOutputTokens: undefined,
+    totalTokens: undefined,
+    totalTokensFresh: false,
+    cacheRead: undefined,
+    cacheWrite: undefined,
+  };
+}
+
+/** Copy the occupancy snapshot for a transcript-preserving fork. */
+export function copySessionTokenUsage(
+  entry: SessionEntry,
+): Pick<
+  SessionEntry,
+  | "inputTokens"
+  | "outputTokens"
+  | "lastCallOutputTokens"
+  | "totalTokens"
+  | "totalTokensFresh"
+  | "cacheRead"
+  | "cacheWrite"
+> {
+  return {
+    inputTokens: entry.inputTokens,
+    outputTokens: entry.outputTokens,
+    lastCallOutputTokens: entry.lastCallOutputTokens,
+    totalTokens: entry.totalTokens,
+    totalTokensFresh: entry.totalTokensFresh,
+    cacheRead: entry.cacheRead,
+    cacheWrite: entry.cacheWrite,
+  };
 }
 
 export function isSessionTotalTokensFresh(

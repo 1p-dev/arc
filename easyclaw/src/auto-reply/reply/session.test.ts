@@ -105,6 +105,13 @@ describe("initSessionState thread forking", () => {
         sessionId: parentSessionId,
         sessionFile: parentSessionFile,
         updatedAt: Date.now(),
+        inputTokens: 35_000,
+        outputTokens: 2_000,
+        lastCallOutputTokens: 750,
+        totalTokens: 30_000,
+        totalTokensFresh: true,
+        cacheRead: 20_000,
+        cacheWrite: 1_000,
       },
     });
 
@@ -129,6 +136,11 @@ describe("initSessionState thread forking", () => {
     expect(result.sessionEntry.sessionId).not.toBe(parentSessionId);
     expect(result.sessionEntry.sessionFile).toBeTruthy();
     expect(result.sessionEntry.displayName).toBe(threadLabel);
+    expect(result.sessionEntry.totalTokens).toBe(30_000);
+    expect(result.sessionEntry.totalTokensFresh).toBe(true);
+    expect(result.sessionEntry.lastCallOutputTokens).toBe(750);
+    expect(result.sessionEntry.cacheRead).toBe(20_000);
+    expect(result.sessionEntry.cacheWrite).toBe(1_000);
 
     const newSessionFile = result.sessionEntry.sessionFile;
     if (!newSessionFile) {
@@ -195,6 +207,9 @@ describe("initSessionState thread forking", () => {
       [threadSessionKey]: {
         sessionId: "preseed-thread-session",
         updatedAt: Date.now(),
+        compactionCount: 4,
+        memoryReminderReplyCount: 9,
+        inputTokens: 99_000,
       },
     });
 
@@ -214,6 +229,11 @@ describe("initSessionState thread forking", () => {
 
     expect(first.sessionEntry.sessionId).not.toBe("preseed-thread-session");
     expect(first.sessionEntry.forkedFromParent).toBe(true);
+    expect(first.sessionEntry.compactionCount).toBe(0);
+    expect(first.sessionEntry.memoryReminderReplyCount).toBeUndefined();
+    expect(first.sessionEntry.totalTokensFresh).toBe(false);
+    expect(first.sessionEntry.inputTokens).toBeGreaterThan(0);
+    expect(first.sessionEntry.inputTokens).toBeLessThan(99_000);
 
     const second = await initSessionState({
       ctx: {
@@ -227,6 +247,7 @@ describe("initSessionState thread forking", () => {
 
     expect(second.sessionEntry.sessionId).toBe(first.sessionEntry.sessionId);
     expect(second.sessionEntry.forkedFromParent).toBe(true);
+    expect(second.sessionEntry.inputTokens).toBe(first.sessionEntry.inputTokens);
     warn.mockRestore();
   });
 
@@ -266,13 +287,15 @@ describe("initSessionState thread forking", () => {
 
     const storePath = path.join(root, "sessions.json");
     const parentSessionKey = "agent:main:slack:channel:c1";
-    // Set totalTokens well above PARENT_FORK_MAX_TOKENS (100_000)
+    // The prompt alone fits, but its persisted completion crosses the 100k cap.
     await writeSessionStoreFast(storePath, {
       [parentSessionKey]: {
         sessionId: parentSessionId,
         sessionFile: parentSessionFile,
         updatedAt: Date.now(),
-        totalTokens: 170_000,
+        totalTokens: 90_000,
+        totalTokensFresh: true,
+        lastCallOutputTokens: 11_000,
       },
     });
 
@@ -1650,6 +1673,7 @@ describe("persistSessionUsageUpdate", () => {
     expect(stored[sessionKey].totalTokensFresh).toBe(true);
     expect(stored[sessionKey].inputTokens).toBe(180_000);
     expect(stored[sessionKey].outputTokens).toBe(10_000);
+    expect(stored[sessionKey].lastCallOutputTokens).toBe(2_000);
   });
 
   it("uses lastCallUsage cache counters when available", async () => {
@@ -1682,6 +1706,7 @@ describe("persistSessionUsageUpdate", () => {
     const stored = loadSessionStore(storePath);
     expect(stored[sessionKey].inputTokens).toBe(100_000);
     expect(stored[sessionKey].outputTokens).toBe(8_000);
+    expect(stored[sessionKey].lastCallOutputTokens).toBe(1_000);
     expect(stored[sessionKey].cacheRead).toBe(18_000);
     expect(stored[sessionKey].cacheWrite).toBe(4_000);
   });
@@ -1692,10 +1717,10 @@ describe("persistSessionUsageUpdate", () => {
     await seedSessionStore({
       storePath,
       sessionKey,
-      entry: { sessionId: "s1", updatedAt: Date.now() },
+      entry: { sessionId: "s1", updatedAt: Date.now(), lastCallOutputTokens: 900 },
     });
 
-    await persistSessionUsageUpdate({
+    const updated = await persistSessionUsageUpdate({
       storePath,
       sessionKey,
       usage: { input: 50_000, output: 5_000, total: 55_000 },
@@ -1705,6 +1730,9 @@ describe("persistSessionUsageUpdate", () => {
     const stored = loadSessionStore(storePath);
     expect(stored[sessionKey].totalTokens).toBeUndefined();
     expect(stored[sessionKey].totalTokensFresh).toBe(false);
+    expect(stored[sessionKey].lastCallOutputTokens).toBeUndefined();
+    expect(updated?.outputTokens).toBe(5_000);
+    expect(updated?.lastCallOutputTokens).toBeUndefined();
   });
 
   it("uses promptTokens when available without lastCallUsage", async () => {
@@ -1729,7 +1757,7 @@ describe("persistSessionUsageUpdate", () => {
     expect(stored[sessionKey].totalTokensFresh).toBe(true);
   });
 
-  it("persists totalTokens from promptTokens when usage is unavailable", async () => {
+  it("persists conservative occupancy when prompt usage lacks completion usage", async () => {
     const storePath = await createStorePath("openclaw-usage-");
     const sessionKey = "main";
     await seedSessionStore({
@@ -1740,6 +1768,7 @@ describe("persistSessionUsageUpdate", () => {
         updatedAt: Date.now(),
         inputTokens: 1_234,
         outputTokens: 456,
+        lastCallOutputTokens: 123,
       },
     });
 
@@ -1752,10 +1781,11 @@ describe("persistSessionUsageUpdate", () => {
     });
 
     const stored = loadSessionStore(storePath);
-    expect(stored[sessionKey].totalTokens).toBe(39_000);
-    expect(stored[sessionKey].totalTokensFresh).toBe(true);
-    expect(stored[sessionKey].inputTokens).toBe(1_234);
-    expect(stored[sessionKey].outputTokens).toBe(456);
+    expect(stored[sessionKey].totalTokens).toBeUndefined();
+    expect(stored[sessionKey].totalTokensFresh).toBe(false);
+    expect(stored[sessionKey].inputTokens).toBe(Number.MAX_SAFE_INTEGER);
+    expect(stored[sessionKey].outputTokens).toBeUndefined();
+    expect(stored[sessionKey].lastCallOutputTokens).toBeUndefined();
   });
 
   it("keeps non-clamped lastCallUsage totalTokens when exceeding context window", async () => {

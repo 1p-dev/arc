@@ -144,33 +144,34 @@ async function touchSessionStore(params: {
 }) {
   const { storePath } = params;
   if (!storePath) {
-    return;
+    return undefined;
   }
-  await updateSessionStore(storePath, (store) => {
+  return await updateSessionStore(storePath, (store) => {
     const { primaryKey } = migrateAndPruneGatewaySessionStoreKey({
       cfg: params.cfg,
       key: params.sessionKey,
       store,
     });
-    store[primaryKey] = {
+    const persisted = store[primaryKey];
+    if (!persisted && params.entry) {
+      return undefined;
+    }
+    if (persisted?.sessionId && persisted.sessionId !== params.sessionId) {
+      return persisted;
+    }
+    const current = persisted ?? params.entry;
+    const next = {
+      ...current,
       sessionId: params.sessionId,
-      easySessionVersion: params.entry
-        ? params.entry.easySessionVersion
-        : CURRENT_EASY_SESSION_VERSION,
+      easySessionVersion: current ? current.easySessionVersion : CURRENT_EASY_SESSION_VERSION,
       updatedAt: params.now,
-      thinkingLevel: params.entry?.thinkingLevel,
-      fastMode: params.entry?.fastMode,
-      verboseLevel: params.entry?.verboseLevel,
-      reasoningLevel: params.entry?.reasoningLevel,
-      systemSent: params.entry?.systemSent,
-      sendPolicy: params.entry?.sendPolicy,
-      lastChannel: params.entry?.lastChannel,
-      lastTo: params.entry?.lastTo,
     };
+    store[primaryKey] = next;
+    return next;
   });
 }
 
-function queueSessionStoreTouch(params: {
+async function touchSessionStoreSafely(params: {
   ctx: NodeEventContext;
   cfg: ReturnType<typeof loadConfig>;
   sessionKey: string;
@@ -180,17 +181,20 @@ function queueSessionStoreTouch(params: {
   sessionId: string;
   now: number;
 }) {
-  void touchSessionStore({
-    cfg: params.cfg,
-    sessionKey: params.sessionKey,
-    storePath: params.storePath,
-    canonicalKey: params.canonicalKey,
-    entry: params.entry,
-    sessionId: params.sessionId,
-    now: params.now,
-  }).catch((err) => {
+  try {
+    return await touchSessionStore({
+      cfg: params.cfg,
+      sessionKey: params.sessionKey,
+      storePath: params.storePath,
+      canonicalKey: params.canonicalKey,
+      entry: params.entry,
+      sessionId: params.sessionId,
+      now: params.now,
+    });
+  } catch (err) {
     params.ctx.logGateway.warn("voice session-store update failed: " + formatForLog(err));
-  });
+    return undefined;
+  }
 }
 
 function parseSessionKeyFromPayloadJSON(payloadJSON: string): string | null {
@@ -279,15 +283,15 @@ export const handleNodeEvent = async (ctx: NodeEventContext, nodeId: string, evt
       if (shouldDropDuplicateVoiceTranscript({ sessionKey: canonicalKey, fingerprint, now })) {
         return;
       }
-      const sessionId = entry?.sessionId ?? randomUUID();
-      queueSessionStoreTouch({
+      const proposedSessionId = entry?.sessionId ?? randomUUID();
+      await touchSessionStoreSafely({
         ctx,
         cfg,
         sessionKey,
         storePath,
         canonicalKey,
         entry,
-        sessionId,
+        sessionId: proposedSessionId,
         now,
       });
       const runId = randomUUID();
@@ -303,7 +307,6 @@ export const handleNodeEvent = async (ctx: NodeEventContext, nodeId: string, evt
         {
           runId,
           message: text,
-          sessionId,
           sessionKey: canonicalKey,
           thinking: "low",
           deliver: false,
@@ -389,15 +392,24 @@ export const handleNodeEvent = async (ctx: NodeEventContext, nodeId: string, evt
       const cfg = loadConfig();
       const { storePath, entry, canonicalKey } = loadSessionEntry(sessionKey);
       const now = Date.now();
-      const sessionId = entry?.sessionId ?? randomUUID();
-      await touchSessionStore({ cfg, sessionKey, storePath, canonicalKey, entry, sessionId, now });
+      const proposedSessionId = entry?.sessionId ?? randomUUID();
+      const liveEntry = await touchSessionStore({
+        cfg,
+        sessionKey,
+        storePath,
+        canonicalKey,
+        entry,
+        sessionId: proposedSessionId,
+        now,
+      });
+      const sessionId = liveEntry?.sessionId;
 
       if (deliverRequested && (!channel || !to)) {
         const entryChannel =
-          typeof entry?.lastChannel === "string"
-            ? normalizeChannelId(entry.lastChannel)
+          typeof liveEntry?.lastChannel === "string"
+            ? normalizeChannelId(liveEntry.lastChannel)
             : undefined;
-        const entryTo = typeof entry?.lastTo === "string" ? entry.lastTo.trim() : "";
+        const entryTo = typeof liveEntry?.lastTo === "string" ? liveEntry.lastTo.trim() : "";
         if (!channel && entryChannel) {
           channel = entryChannel;
         }
@@ -433,10 +445,9 @@ export const handleNodeEvent = async (ctx: NodeEventContext, nodeId: string, evt
 
       void agentCommandFromIngress(
         {
-          runId: sessionId,
+          runId: sessionId ?? randomUUID(),
           message,
           images,
-          sessionId,
           sessionKey: canonicalKey,
           thinking: link?.thinking ?? undefined,
           deliver,

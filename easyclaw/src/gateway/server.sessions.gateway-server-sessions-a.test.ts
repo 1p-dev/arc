@@ -462,9 +462,34 @@ describe("gateway server sessions", () => {
           sessionId: "supported-before-repoint",
           easySessionVersion: 1,
           updatedAt: Date.now(),
+          inputTokens: 30_000,
+          outputTokens: 2_000,
+          lastCallOutputTokens: 500,
+          totalTokens: 28_000,
+          totalTokensFresh: true,
+          cacheRead: 20_000,
+          cacheWrite: 1_000,
+          estimatedCostUsd: 1.5,
+          compactionCount: 3,
+          memoryReminderReplyCount: 7,
         },
       },
     });
+    const now = new Date().toISOString();
+    importChats([
+      {
+        sessionKey: key,
+        sessionId: "supported-before-repoint",
+        agentId: "main",
+        inputTokens: 30_000,
+        outputTokens: 2_000,
+        totalTokens: 32_000,
+        lastTurnPromptTokens: 28_000,
+        usageSchemaVersion: 1,
+        createdAt: now,
+        updatedAt: now,
+      },
+    ]);
     await fs.writeFile(
       path.join(dir, "legacy-target.jsonl"),
       `${JSON.stringify({ type: "session", version: 3, id: "legacy-target" })}\n`,
@@ -479,7 +504,26 @@ describe("gateway server sessions", () => {
     );
     expect(legacy.ok).toBe(true);
     expect(legacy.payload?.entry?.easySessionVersion).toBeUndefined();
-    expect(loadSessionStore(storePath)[key]?.easySessionVersion).toBeUndefined();
+    const repointed = loadSessionStore(storePath)[key];
+    expect(repointed?.easySessionVersion).toBeUndefined();
+    expect(repointed?.inputTokens).toBeGreaterThan(28_500);
+    expect(repointed?.outputTokens).toBeUndefined();
+    expect(repointed?.lastCallOutputTokens).toBeUndefined();
+    expect(repointed?.totalTokens).toBeUndefined();
+    expect(repointed?.totalTokensFresh).toBe(false);
+    expect(repointed?.cacheRead).toBeUndefined();
+    expect(repointed?.cacheWrite).toBeUndefined();
+    expect(repointed?.estimatedCostUsd).toBeUndefined();
+    expect(repointed?.compactionCount).toBe(0);
+    expect(repointed?.memoryReminderReplyCount).toBeUndefined();
+    expect(getChat(key)).toMatchObject({
+      sessionId: "legacy-target",
+      inputTokens: 0,
+      outputTokens: 0,
+      totalTokens: 0,
+      lastTurnPromptTokens: repointed?.inputTokens,
+      usageSchemaVersion: 0,
+    });
 
     ws.close();
   });
@@ -515,6 +559,92 @@ describe("gateway server sessions", () => {
     expect(supported.ok).toBe(true);
     expect(supported.payload?.entry?.easySessionVersion).toBe(1);
     expect(loadSessionStore(storePath)[key]?.easySessionVersion).toBe(1);
+
+    ws.close();
+  });
+
+  test("sessions.repoint resets accounting when the same ID changes transcript files", async () => {
+    const { dir, storePath } = await createSessionStoreDir();
+    const key = "agent:main:dashboard:repoint-same-id-file";
+    const sessionId = "same-id-new-file";
+    await fs.writeFile(
+      path.join(dir, "custom-same-id.jsonl"),
+      `${JSON.stringify({ type: "session", version: 3, id: sessionId })}\n`,
+      "utf-8",
+    );
+    await fs.writeFile(
+      path.join(dir, `${sessionId}.jsonl`),
+      `${JSON.stringify({ type: "session", version: 3, id: sessionId })}\n`,
+      "utf-8",
+    );
+    await writeSessionStore({
+      entries: {
+        [key]: {
+          sessionId,
+          sessionFile: "custom-same-id.jsonl",
+          updatedAt: Date.now(),
+          inputTokens: 100,
+          outputTokens: 20,
+          lastCallOutputTokens: 5,
+          totalTokens: 80,
+          totalTokensFresh: true,
+          estimatedCostUsd: 2,
+          compactionCount: 3,
+          loadedTools: ["context_search"],
+          loadedSkills: ["nano-loop"],
+        },
+      },
+    });
+    const now = new Date().toISOString();
+    importChats([
+      {
+        sessionKey: key,
+        sessionId,
+        agentId: "main",
+        inputTokens: 100,
+        outputTokens: 20,
+        totalTokens: 120,
+        lastTurnPromptTokens: 80,
+        createdAt: now,
+        updatedAt: now,
+      },
+    ]);
+    const { ws } = await openClient();
+
+    const result = await rpcReq(ws, "sessions.repoint", { key, sessionId });
+
+    expect(result.ok).toBe(true);
+    const repointed = loadSessionStore(storePath)[key];
+    expect(repointed?.sessionFile).toBeUndefined();
+    expect(repointed?.totalTokens).toBeUndefined();
+    expect(repointed?.totalTokensFresh).toBe(false);
+    expect(repointed?.estimatedCostUsd).toBeUndefined();
+    expect(repointed?.compactionCount).toBe(0);
+    expect(repointed?.loadedTools).toBeUndefined();
+    expect(repointed?.loadedSkills).toBeUndefined();
+    expect(getChat(key)).toMatchObject({ inputTokens: 0, outputTokens: 0, totalTokens: 0 });
+
+    ws.close();
+  });
+
+  test("sessions.repoint blocks admission when a skipped target is absent", async () => {
+    const { storePath } = await createSessionStoreDir();
+    const key = "agent:main:dashboard:repoint-missing-target";
+    await writeSessionStore({
+      entries: {
+        [key]: { sessionId: "before-missing-target", updatedAt: Date.now(), totalTokens: 50 },
+      },
+    });
+    const { ws } = await openClient();
+
+    const result = await rpcReq(ws, "sessions.repoint", {
+      key,
+      sessionId: "missing-target",
+      skipExistenceCheck: true,
+    });
+
+    expect(result.ok).toBe(true);
+    expect(loadSessionStore(storePath)[key]?.inputTokens).toBe(Number.MAX_SAFE_INTEGER);
 
     ws.close();
   });
@@ -907,6 +1037,7 @@ describe("gateway server sessions", () => {
           model: "claude-sonnet-4-6",
           inputTokens: 10,
           outputTokens: 20,
+          lastCallOutputTokens: 5,
           thinkingLevel: "low",
           verboseLevel: "on",
           lastChannel: "whatsapp",
@@ -1176,6 +1307,18 @@ describe("gateway server sessions", () => {
     );
     expect(mainAfterModelPatch?.modelProvider).toBe("openai");
     expect(mainAfterModelPatch?.model).toBe("gpt-test-a");
+    expect(loadSessionStore(storePath)["agent:main:main"]?.lastCallOutputTokens).toBe(5);
+    const chatTimestamp = new Date(now).toISOString();
+    importChats([
+      {
+        sessionKey: "agent:main:main",
+        sessionId: "sess-main",
+        agentId: "main",
+        lastTurnPromptTokens: 1,
+        createdAt: chatTimestamp,
+        updatedAt: chatTimestamp,
+      },
+    ]);
 
     const compacted = await rpcReq<{ ok: true; compacted: boolean }>(ws, "sessions.compact", {
       key: "agent:main:main",
@@ -1189,6 +1332,13 @@ describe("gateway server sessions", () => {
     expect(compactedLines).toHaveLength(3);
     const filesAfterCompact = await fs.readdir(dir);
     expect(filesAfterCompact.some((f) => f.startsWith("sess-main.jsonl.bak."))).toBe(true);
+    const entryAfterCompact = loadSessionStore(storePath)["agent:main:main"];
+    expect(entryAfterCompact?.inputTokens).toBe(15);
+    expect(entryAfterCompact?.outputTokens).toBeUndefined();
+    expect(entryAfterCompact?.lastCallOutputTokens).toBeUndefined();
+    expect(entryAfterCompact?.totalTokens).toBeUndefined();
+    expect(entryAfterCompact?.totalTokensFresh).toBe(false);
+    expect(getChat("agent:main:main")?.lastTurnPromptTokens).toBe(15);
 
     const internal = await openInternalClient();
     const deleted = await rpcReq<{ ok: true; deleted: boolean }>(internal.ws, "sessions.delete", {

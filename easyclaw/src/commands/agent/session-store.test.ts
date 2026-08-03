@@ -23,6 +23,45 @@ function acpMeta() {
 }
 
 describe("updateSessionStoreAfterAgentRun", () => {
+  it("persists final-call output separately from accumulated tool-loop output", async () => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-session-usage-"));
+    const storePath = path.join(dir, "sessions.json");
+    const sessionKey = `agent:main:aa:${randomUUID()}`;
+    const sessionId = randomUUID();
+    const entry: SessionEntry = { sessionId, updatedAt: Date.now() };
+    await fs.writeFile(storePath, JSON.stringify({ [sessionKey]: entry }, null, 2), "utf8");
+    const sessionStore = { [sessionKey]: entry };
+
+    await updateSessionStoreAfterAgentRun({
+      cfg: {} as never,
+      sessionId,
+      sessionKey,
+      storePath,
+      sessionStore,
+      expectedSelection: captureSessionSelectionSnapshot(entry),
+      defaultProvider: "openai",
+      defaultModel: "gpt-5.4",
+      result: {
+        payloads: [{ text: "done" }],
+        meta: {
+          agentMeta: {
+            provider: "openai",
+            model: "gpt-5.4",
+            usage: { input: 45_000, output: 6_000 },
+            lastCallUsage: { input: 20_000, output: 750 },
+          },
+          stopReason: "end_turn",
+        },
+      } as never,
+    });
+
+    expect(loadSessionStore(storePath, { skipCache: true })[sessionKey]).toMatchObject({
+      totalTokens: 20_000,
+      outputTokens: 6_000,
+      lastCallOutputTokens: 750,
+    });
+  });
+
   it("increments the memory reminder reply count from the live session row", async () => {
     const dir = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-session-store-"));
     const storePath = path.join(dir, "sessions.json");

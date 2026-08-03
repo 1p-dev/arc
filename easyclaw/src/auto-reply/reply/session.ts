@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import fs from "node:fs";
 import path from "node:path";
 import {
   buildTelegramTopicConversationId,
@@ -12,7 +13,11 @@ import type { OpenClawConfig } from "../../config/config.js";
 import { resolveGroupSessionKey } from "../../config/sessions/group.js";
 import { mergeSessionEntryPreservingLoadState } from "../../config/sessions/merge-load-state.js";
 import { deriveSessionMetaPatch } from "../../config/sessions/metadata.js";
-import { resolveSessionTranscriptPath, resolveStorePath } from "../../config/sessions/paths.js";
+import {
+  resolveSessionFilePath,
+  resolveSessionTranscriptPath,
+  resolveStorePath,
+} from "../../config/sessions/paths.js";
 import {
   evaluateSessionFreshness,
   resolveChannelResetConfig,
@@ -29,8 +34,13 @@ import {
   resolveMaintenanceConfig,
 } from "../../config/sessions/store.js";
 import {
+  copySessionTokenUsage,
+  createConservativeSessionTokenUsage,
   CURRENT_EASY_SESSION_VERSION,
   DEFAULT_RESET_TRIGGERS,
+  hasKnownSessionProjectedInputTokens,
+  resetSessionConversationAccounting,
+  resolveSessionProjectedInputTokens,
   type GroupKeyResolution,
   type SessionEntry,
   type SessionScope,
@@ -58,6 +68,27 @@ import { forkSessionFromParent, resolveParentForkMaxTokens } from "./session-for
 import { buildSessionEndHookPayload, buildSessionStartHookPayload } from "./session-hooks.js";
 
 const log = createSubsystemLogger("session-init");
+
+function resolveParentForkTokenUsage(params: {
+  parentEntry: SessionEntry;
+  agentId: string;
+  sessionsDir: string;
+}): Partial<SessionEntry> {
+  if (hasKnownSessionProjectedInputTokens(params.parentEntry)) {
+    return copySessionTokenUsage(params.parentEntry);
+  }
+  let transcriptBytes = Number.MAX_SAFE_INTEGER;
+  try {
+    const parentFile = resolveSessionFilePath(params.parentEntry.sessionId, params.parentEntry, {
+      agentId: params.agentId,
+      sessionsDir: params.sessionsDir,
+    });
+    transcriptBytes = fs.statSync(parentFile).size;
+  } catch {
+    // An unknown transcript without a readable size must fail the fork cap.
+  }
+  return createConservativeSessionTokenUsage(params.parentEntry, transcriptBytes);
+}
 
 export type SessionInitResult = {
   sessionCtx: TemplateContext;
@@ -351,9 +382,9 @@ export async function initSessionState(params: {
   // makes "start a new chat" an explicit action and stops any accidental reset
   // path (a misconfigured reset policy, a model_change-rooted transcript, future
   // regressions) from blanking a persistent webchat/UI conversation. Content is
-  // inferred from recorded usage (totalTokens/inputTokens), which stays 0 for a
-  // fresh session or a directive-only stub. See plugin/patches/no-daily-session-reset.md.
-  const entryHasContent = !!entry && ((entry.totalTokens ?? 0) > 0 || (entry.inputTokens ?? 0) > 0);
+  // inferred from the complete recorded context projection, which stays 0 for
+  // a fresh session or a directive-only stub. See plugin/patches/no-daily-session-reset.md.
+  const entryHasContent = !!entry && resolveSessionProjectedInputTokens(entry) > 0;
   const keepStaleContentSession = !resetTriggered && !freshEntry && entryHasContent;
   if (keepStaleContentSession) {
     log.warn(
@@ -500,6 +531,7 @@ export async function initSessionState(params: {
   }
   const parentSessionKey = ctx.ParentSessionKey?.trim();
   const alreadyForked = sessionEntry.forkedFromParent === true;
+  let forkedParentTokenUsage: Partial<SessionEntry> | undefined;
   // Point-read the parent (a different session this turn does not mutate) rather
   // than indexing the whole map.
   const parentEntry =
@@ -507,7 +539,15 @@ export async function initSessionState(params: {
       ? SessionStore.get(storePath, parentSessionKey)
       : undefined;
   if (parentEntry) {
-    const parentTokens = parentEntry.totalTokens ?? 0;
+    const parentTokenUsage = resolveParentForkTokenUsage({
+      parentEntry,
+      agentId,
+      sessionsDir: path.dirname(storePath),
+    });
+    const parentTokens = resolveSessionProjectedInputTokens({
+      ...parentEntry,
+      ...parentTokenUsage,
+    });
     if (parentForkMaxTokens > 0 && parentTokens > parentForkMaxTokens) {
       // Parent context is too large — forking would create a thread session
       // that immediately overflows the model's context window. Start fresh
@@ -536,6 +576,7 @@ export async function initSessionState(params: {
         // provider usage appear newly supported.
         sessionEntry.easySessionVersion = parentEntry.easySessionVersion;
         sessionEntry.forkedFromParent = true;
+        forkedParentTokenUsage = parentTokenUsage;
         log.warn(`forked session created: file=${forked.sessionFile}`);
       }
     }
@@ -543,6 +584,12 @@ export async function initSessionState(params: {
   const fallbackSessionFile = !sessionEntry.sessionFile
     ? resolveSessionTranscriptPath(sessionEntry.sessionId, agentId, ctx.MessageThreadId)
     : undefined;
+  if (isNewSession || forkedParentTokenUsage) {
+    sessionEntry = resetSessionConversationAccounting(sessionEntry);
+    if (forkedParentTokenUsage) {
+      sessionEntry = { ...sessionEntry, ...forkedParentTokenUsage };
+    }
+  }
   const resolvedSessionFile = await resolveAndPersistSessionFile({
     sessionId: sessionEntry.sessionId,
     sessionKey,
@@ -553,30 +600,23 @@ export async function initSessionState(params: {
     sessionsDir: path.dirname(storePath),
     fallbackSessionFile,
     activeSessionKey: sessionKey,
+    expectedSessionId: entry?.sessionId ?? null,
   });
   sessionEntry = resolvedSessionFile.sessionEntry;
-  if (isNewSession) {
-    sessionEntry.compactionCount = 0;
-    sessionEntry.memoryReminderNextAt = undefined;
-    sessionEntry.memoryReminderReplyCount = undefined;
-    // Clear stale token metrics from previous session so /status doesn't
-    // display the old session's context usage after /new or /reset.
-    sessionEntry.totalTokens = undefined;
-    sessionEntry.inputTokens = undefined;
-    sessionEntry.outputTokens = undefined;
-    sessionEntry.estimatedCostUsd = undefined;
-    sessionEntry.contextTokens = undefined;
-  }
-  // Preserve per-session overrides while resetting compaction state on /new.
-  sessionStore[sessionKey] = { ...sessionStore[sessionKey], ...sessionEntry };
   // Persist as O(1) point writes rather than a whole-store reconcile -- this
   // runs per message, so a dbReplaceAllEntries here would be O(total sessions).
   // Preserve plugin-owned loadedTools/loadedSkills: this snapshot is captured at
   // run start, so spreading it raw would revert a tool/skill loaded mid-run (see
   // merge-load-state.ts).
-  await SessionStore.mutate(storePath, sessionKey, (existing) =>
-    mergeSessionEntryPreservingLoadState(existing, sessionEntry),
-  );
+  const savedSessionEntry = await SessionStore.mutate(storePath, sessionKey, (existing) => {
+    if (existing?.sessionId !== sessionEntry.sessionId) {
+      throw new Error("session generation changed before session initialisation persistence");
+    }
+    return mergeSessionEntryPreservingLoadState(existing, sessionEntry);
+  });
+  sessionEntry = savedSessionEntry ?? sessionEntry;
+  // Preserve per-session overrides while resetting compaction state on /new.
+  sessionStore[sessionKey] = { ...sessionStore[sessionKey], ...sessionEntry };
   if (isNewSession) {
     // TODOs belong to one conversation. The merge helper deliberately protects
     // live mid-run TODO edits from stale lifecycle snapshots, so reset them via

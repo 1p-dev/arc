@@ -35,7 +35,21 @@ describe("resolveSession Easy metadata", () => {
     fs.writeFileSync(
       storePath,
       JSON.stringify({
-        [sessionKey]: { sessionId: "legacy-session", updatedAt: 0 },
+        [sessionKey]: {
+          sessionId: "legacy-session",
+          sessionFile: "legacy-session.jsonl",
+          updatedAt: 0,
+          inputTokens: 30_000,
+          outputTokens: 2_000,
+          lastCallOutputTokens: 500,
+          totalTokens: 28_000,
+          totalTokensFresh: true,
+          cacheRead: 20_000,
+          cacheWrite: 1_000,
+          estimatedCostUsd: 1.25,
+          contextTokens: 64_000,
+          compactionCount: 2,
+        },
       }),
       "utf-8",
     );
@@ -48,7 +62,19 @@ describe("resolveSession Easy metadata", () => {
       sessionId: result.sessionId,
       easySessionVersion: CURRENT_EASY_SESSION_VERSION,
       systemSent: false,
+      totalTokensFresh: false,
+      compactionCount: 0,
     });
+    expect(result.sessionEntry?.inputTokens).toBeUndefined();
+    expect(result.sessionEntry?.outputTokens).toBeUndefined();
+    expect(result.sessionEntry?.lastCallOutputTokens).toBeUndefined();
+    expect(result.sessionEntry?.totalTokens).toBeUndefined();
+    expect(result.sessionEntry?.cacheRead).toBeUndefined();
+    expect(result.sessionEntry?.cacheWrite).toBeUndefined();
+    expect(result.sessionEntry?.estimatedCostUsd).toBeUndefined();
+    expect(result.sessionEntry?.contextTokens).toBeUndefined();
+    expect(result.sessionEntry?.sessionFile).toBeUndefined();
+    expect(result.sessionStore?.[sessionKey]).toBe(result.sessionEntry);
   });
 
   it("does not upgrade a fresh legacy conversation", () => {

@@ -9,7 +9,7 @@
 // in agency-agent/agency-agent#66. Guarding the entry door prevents most of
 // the recovery work from ever being needed (see #67).
 
-import { resolveFreshSessionTotalTokens, type SessionEntry } from "../config/sessions/types.js";
+import { resolveSessionProjectedInputTokens, type SessionEntry } from "../config/sessions/types.js";
 
 /**
  * Safety multiplier on the candidate model's window. Refuse the switch when
@@ -90,12 +90,7 @@ export function assertSessionFitsCandidateModel(params: {
   candidateModel: string;
   candidateContextWindow: number | undefined;
 }): ModelFitResult {
-  // totalTokens is deliberately the latest prompt/context snapshot. inputTokens
-  // can be accumulated across every model call in a tool-heavy run, so using it
-  // when a fresh snapshot exists falsely rejects models that can hold the thread.
-  // Keep inputTokens only as a compatibility fallback for legacy sessions that
-  // predate fresh context snapshots.
-  const required = resolveFreshSessionTotalTokens(params.entry) ?? params.entry.inputTokens ?? 0;
+  const required = resolveSessionProjectedInputTokens(params.entry);
   const ctx = params.candidateContextWindow ?? 0;
   if (candidateModelFitsThread({ requiredTokens: required, candidateContextWindow: ctx })) {
     return { ok: true };

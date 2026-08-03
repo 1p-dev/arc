@@ -603,6 +603,11 @@ describe("createFollowupRunner messaging tool dedupe", () => {
     // Accumulated usage is still stored for usage/cost tracking.
     expect(store[sessionKey]?.inputTokens).toBe(1_000);
     expect(store[sessionKey]?.outputTokens).toBe(50);
+    // The captured one-entry map feeds any later followup in this lifecycle.
+    expect(sessionStore[sessionKey]?.totalTokens).toBe(400);
+    expect(sessionStore[sessionKey]?.lastCallOutputTokens).toBe(20);
+    expect(sessionEntry.totalTokens).toBe(400);
+    expect(sessionEntry.lastCallOutputTokens).toBe(20);
   });
 
   it("passes queued config into usage persistence during drained followups", async () => {

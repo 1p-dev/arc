@@ -6,6 +6,8 @@ import { buildWorkspaceSkillSnapshot } from "../../agents/skills.js";
 import { ensureSkillsWatcher, getSkillsSnapshotVersion } from "../../agents/skills/refresh.js";
 import type { OpenClawConfig } from "../../config/config.js";
 import {
+  createConservativeSessionTokenUsage,
+  hasKnownSessionProjectedInputTokens,
   resolveSessionFilePath,
   resolveSessionFilePathOptions,
   SessionStore,
@@ -20,8 +22,8 @@ import {
 } from "../../infra/format-time/format-datetime.ts";
 import { getRemoteSkillEligibility } from "../../infra/skills-remote.js";
 import { drainSystemEventEntries } from "../../infra/system-events.js";
-import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
 import { resolveSessionProjectSkillsContext } from "../../projects/skill-context.js";
+import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
 
 /** Drain queued system events, format as `System:` lines, return the block (or undefined). */
 export async function drainFormattedSystemEvents(params: {
@@ -275,6 +277,8 @@ export async function incrementCompactionCount(params: {
   amount?: number;
   /** Token count after compaction - if provided, updates session token counts */
   tokensAfter?: number;
+  /** Completion persisted after tokensAfter was measured, for in-run compaction. */
+  outputTokensAfterSnapshot?: number;
   /** Session id after compaction, when the runtime rotated transcripts. */
   newSessionId?: string;
 }): Promise<{ count: number; entry: SessionEntry } | undefined> {
@@ -286,6 +290,7 @@ export async function incrementCompactionCount(params: {
     now = Date.now(),
     amount = 1,
     tokensAfter,
+    outputTokensAfterSnapshot,
     newSessionId,
   } = params;
   if (!sessionStore || !sessionKey) {
@@ -311,33 +316,64 @@ export async function incrementCompactionCount(params: {
       newSessionId,
     });
   }
-  // If tokensAfter is provided, update the cached token counts to reflect post-compaction state
-  if (tokensAfter != null && tokensAfter > 0) {
-    updates.totalTokens = tokensAfter;
+  const hasTokensAfter =
+    typeof tokensAfter === "number" && Number.isFinite(tokensAfter) && tokensAfter >= 0;
+  if (hasTokensAfter) {
+    updates.totalTokens = Math.floor(tokensAfter);
     updates.totalTokensFresh = true;
     // Clear input/output breakdown since we only have the total estimate after compaction
     updates.inputTokens = undefined;
     updates.outputTokens = undefined;
+    updates.lastCallOutputTokens =
+      typeof outputTokensAfterSnapshot === "number" &&
+      Number.isFinite(outputTokensAfterSnapshot) &&
+      outputTokensAfterSnapshot >= 0
+        ? Math.floor(outputTokensAfterSnapshot)
+        : undefined;
     updates.cacheRead = undefined;
     updates.cacheWrite = undefined;
+  } else {
+    // Compaction can succeed without returning an estimate. Preserve the
+    // pre-compaction projection as a safe upper bound rather than presenting
+    // the still-nonempty transcript as zero occupancy.
+    let transcriptBytes = 0;
+    if (!hasKnownSessionProjectedInputTokens(entry)) {
+      const compactedEntry = { ...entry, ...updates };
+      const agentId = resolveAgentIdFromSessionKey(sessionKey);
+      const sessionFile = resolveSessionFilePath(
+        compactedEntry.sessionId,
+        compactedEntry,
+        resolveSessionFilePathOptions({ agentId, storePath }),
+      );
+      try {
+        transcriptBytes = fs.statSync(sessionFile).size;
+      } catch {
+        transcriptBytes = Number.MAX_SAFE_INTEGER;
+      }
+    }
+    Object.assign(updates, createConservativeSessionTokenUsage(entry, transcriptBytes));
   }
   const merged: SessionEntry = {
     ...entry,
     ...updates,
   };
-  // Keep the in-memory map consistent for any same-turn reader still on the map.
-  sessionStore[sessionKey] = merged;
+  let persistedEntry = merged;
   if (storePath) {
     // Point write (merge-aware, O(1)) instead of a whole-store read-modify-write.
-    await SessionStore.mutate(storePath, sessionKey, (existing) => ({
+    const persisted = await SessionStore.mutate(storePath, sessionKey, (existing) => ({
       ...(existing ?? entry),
       ...updates,
     }));
+    if (persisted) {
+      persistedEntry = persisted;
+    }
   }
+  // Keep the in-memory map consistent with the merge-aware point write.
+  sessionStore[sessionKey] = persistedEntry;
   // B3: return the merged entry so the three callers consume it directly instead of
   // re-reading the shared map (sessionStore[sessionKey]) -- the highest-risk
   // same-turn read-after-write coupling in the turn pipeline.
-  return { count: nextCount, entry: merged };
+  return { count: nextCount, entry: persistedEntry };
 }
 
 function resolveCompactionSessionFile(params: {

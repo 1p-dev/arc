@@ -7,6 +7,7 @@ import {
   getSessionEntry,
   resolveSessionResetPolicy,
   resolveStorePath,
+  resetSessionConversationAccounting,
   type SessionEntry,
 } from "../../config/sessions.js";
 
@@ -67,7 +68,7 @@ export function resolveCronSession(params: {
     previousSessionId: isNewSession ? entry?.sessionId : undefined,
   });
 
-  const sessionEntry: SessionEntry = {
+  const resolvedEntry: SessionEntry = {
     // Preserve existing per-session overrides even when rolling to a new sessionId.
     ...entry,
     // Always update these core fields
@@ -82,6 +83,7 @@ export function resolveCronSession(params: {
     // deliveryContext must also be cleared because normalizeSessionEntryDelivery
     // repopulates lastThreadId from deliveryContext.threadId on store writes.
     ...(isNewSession && {
+      sessionFile: undefined,
       lastChannel: undefined,
       lastTo: undefined,
       lastAccountId: undefined,
@@ -89,5 +91,8 @@ export function resolveCronSession(params: {
       deliveryContext: undefined,
     }),
   };
+  const sessionEntry = isNewSession
+    ? resetSessionConversationAccounting(resolvedEntry)
+    : resolvedEntry;
   return { storePath, sessionEntry, systemSent, isNewSession };
 }

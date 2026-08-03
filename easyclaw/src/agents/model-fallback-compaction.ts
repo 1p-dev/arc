@@ -1,3 +1,4 @@
+import { resolveSessionProjectedInputTokens, type SessionEntry } from "../config/sessions/types.js";
 import type {
   BeforeUndersizedCandidateParams,
   BeforeUndersizedCandidateResult,
@@ -8,21 +9,58 @@ type FallbackCompactionResult = {
   result?: { tokensAfter?: number };
 };
 
-const MODEL_FALLBACK_CHARS_PER_TOKEN_ESTIMATE = 4;
-
 function normalizeTokenCount(value: unknown): number {
-  return typeof value === "number" && Number.isFinite(value) && value >= 0 ? Math.floor(value) : 0;
+  return typeof value === "number" && Number.isFinite(value) && value >= 0
+    ? Math.min(Number.MAX_SAFE_INTEGER, Math.floor(value))
+    : 0;
 }
 
-/** Estimate pending text that is not present in the last persisted prompt snapshot yet. */
+function normalizeOptionalTokenCount(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0
+    ? Math.min(Number.MAX_SAFE_INTEGER, Math.floor(value))
+    : undefined;
+}
+
+function addTokenCounts(left: unknown, right: unknown): number {
+  const leftTokens = normalizeTokenCount(left);
+  const rightTokens = normalizeTokenCount(right);
+  return leftTokens >= Number.MAX_SAFE_INTEGER - rightTokens
+    ? Number.MAX_SAFE_INTEGER
+    : leftTokens + rightTokens;
+}
+
+type ModelFallbackSessionUsage = Pick<
+  SessionEntry,
+  | "totalTokens"
+  | "totalTokensFresh"
+  | "inputTokens"
+  | "outputTokens"
+  | "lastCallOutputTokens"
+  | "cacheRead"
+  | "cacheWrite"
+>;
+
+/** Project the persisted transcript at the start of its next provider turn. */
+export function resolveModelFallbackInitialInputTokens(
+  entry: ModelFallbackSessionUsage | null | undefined,
+): number {
+  return resolveSessionProjectedInputTokens(entry);
+}
+
+/** Bound pending text that is not present in the last persisted prompt snapshot yet. */
 export function estimateModelFallbackPendingInputTokens(
   ...segments: Array<string | null | undefined>
 ): number {
-  const chars = segments.reduce(
-    (total, segment) => total + (typeof segment === "string" ? segment.length : 0),
-    0,
-  );
-  return chars > 0 ? Math.max(1, Math.ceil(chars / MODEL_FALLBACK_CHARS_PER_TOKEN_ESTIMATE)) : 0;
+  let bytes = 0;
+  for (const segment of segments) {
+    if (typeof segment !== "string") {
+      continue;
+    }
+    bytes = addTokenCounts(bytes, Buffer.byteLength(segment, "utf8"));
+  }
+  // A tokenizer cannot emit more byte-level tokens than the UTF-8 payload has
+  // bytes. This deliberately favours safe admission over an average /4 guess.
+  return bytes;
 }
 
 export function createModelFallbackCompactionController(params: {
@@ -33,13 +71,15 @@ export function createModelFallbackCompactionController(params: {
 }) {
   let persistedInputTokens = normalizeTokenCount(params.initialProjectedInputTokens);
   let pendingInputTokens = normalizeTokenCount(params.pendingInputTokens);
+  let hasAbsolutePromptObservation = false;
 
-  const getProjectedInputTokens = (): number => persistedInputTokens + pendingInputTokens;
+  const getProjectedInputTokens = (): number =>
+    addTokenCounts(persistedInputTokens, pendingInputTokens);
 
   return {
     /** Add one newly queued turn before its first provider attempt. */
     includePendingInputTokens(next: number): void {
-      pendingInputTokens += normalizeTokenCount(next);
+      pendingInputTokens = addTokenCounts(pendingInputTokens, next);
     },
     observeProjectedInputTokens(next: number): void {
       if (typeof next === "number" && Number.isFinite(next) && next >= 0) {
@@ -47,7 +87,28 @@ export function createModelFallbackCompactionController(params: {
         // includes the queued turn, so they supersede both tracked parts.
         persistedInputTokens = Math.floor(next);
         pendingInputTokens = 0;
+        hasAbsolutePromptObservation = true;
       }
+    },
+    /** Carry one completed turn into another turn using the same controller. */
+    completeTurn(params: { promptTokens?: number; outputTokens?: number }): void {
+      const promptTokens = normalizeOptionalTokenCount(params.promptTokens);
+      const outputTokens = normalizeOptionalTokenCount(params.outputTokens);
+      if (
+        outputTokens === undefined ||
+        (promptTokens === undefined && !hasAbsolutePromptObservation)
+      ) {
+        persistedInputTokens = Number.MAX_SAFE_INTEGER;
+        pendingInputTokens = 0;
+        hasAbsolutePromptObservation = false;
+        return;
+      }
+      persistedInputTokens = addTokenCounts(
+        promptTokens ?? getProjectedInputTokens(),
+        outputTokens,
+      );
+      pendingInputTokens = 0;
+      hasAbsolutePromptObservation = false;
     },
     getProjectedInputTokens,
     async beforeUndersizedCandidate(

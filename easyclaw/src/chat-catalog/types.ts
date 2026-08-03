@@ -99,6 +99,35 @@ export type ChatImportEntry = {
 
 export type ChatUpdate = Partial<Omit<ChatImportEntry, "sessionKey" | "createdAt">>;
 
+/** Replace only the current context projection after a transcript rewrite. */
+export function createChatContextUsagePatch(projectedTokens: number): ChatUpdate {
+  const tokens =
+    typeof projectedTokens === "number" && Number.isFinite(projectedTokens)
+      ? Math.max(0, Math.floor(projectedTokens))
+      : 0;
+  return {
+    lastTurnPromptTokens: tokens,
+  };
+}
+
+/** Reset provider-usage counters when a catalogue row adopts a new conversation. */
+export function createChatUsageResetPatch(): ChatUpdate {
+  return {
+    inputTokens: 0,
+    outputTokens: 0,
+    totalTokens: 0,
+    lastTurnInputTokens: 0,
+    lastTurnOutputTokens: 0,
+    lastTurnCacheReadTokens: 0,
+    lastTurnCacheWriteTokens: 0,
+    sinceCompactionInputTokens: 0,
+    sinceCompactionOutputTokens: 0,
+    sinceCompactionCacheReadTokens: 0,
+    sinceCompactionCacheWriteTokens: 0,
+    sinceCompactionTurnCount: 0,
+  };
+}
+
 export type ChatListOptions = {
   agentId?: string;
   projectId?: string;

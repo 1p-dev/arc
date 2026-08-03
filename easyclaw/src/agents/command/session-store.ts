@@ -10,7 +10,7 @@ import { setCliSessionId } from "../cli-session.js";
 import { resolveContextTokensForModel } from "../context.js";
 import { DEFAULT_CONTEXT_TOKENS } from "../defaults.js";
 import { isCliProvider } from "../model-selection.js";
-import { deriveSessionTotalTokens, hasNonzeroUsage } from "../usage.js";
+import { deriveSessionTokenUsageSnapshot, hasNonzeroUsage } from "../usage.js";
 
 type RunResult = Awaited<ReturnType<(typeof import("../pi-embedded.js"))["runEmbeddedPiAgent"]>>;
 
@@ -124,6 +124,7 @@ export async function updateSessionStoreAfterAgentRun(params: {
   } = params;
 
   const usage = result.meta.agentMeta?.usage;
+  const lastCallUsage = result.meta.agentMeta?.lastCallUsage;
   const promptTokens = result.meta.agentMeta?.promptTokens;
   const compactionsThisRun = Math.max(0, result.meta.agentMeta?.compactionCount ?? 0);
   const modelUsed = result.meta.agentMeta?.model ?? fallbackModel ?? defaultModel;
@@ -141,21 +142,14 @@ export async function updateSessionStoreAfterAgentRun(params: {
   const cliSessionId = isCliProvider(providerUsed, cfg)
     ? result.meta.agentMeta?.sessionId?.trim()
     : undefined;
-  let input: number | undefined;
-  let output: number | undefined;
-  let totalTokens: number | undefined;
-  let totalTokensFresh: boolean | undefined;
-  let cacheRead: number | undefined;
-  let cacheWrite: number | undefined;
+  const tokenSnapshot = deriveSessionTokenUsageSnapshot({
+    usage,
+    lastCallUsage,
+    promptTokens,
+    contextTokens,
+  });
   let runEstimatedCostUsd: number | undefined;
   if (hasNonzeroUsage(usage)) {
-    input = usage.input ?? 0;
-    output = usage.output ?? 0;
-    const derivedTotalTokens = /* secret-scan-ok */ deriveSessionTotalTokens({
-      usage,
-      contextTokens,
-      promptTokens,
-    });
     runEstimatedCostUsd = resolveNonNegativeNumber(
       estimateUsageCost({
         usage,
@@ -166,19 +160,6 @@ export async function updateSessionStoreAfterAgentRun(params: {
         }),
       }),
     );
-    if (
-      typeof derivedTotalTokens === "number" &&
-      Number.isFinite(derivedTotalTokens) &&
-      derivedTotalTokens > 0
-    ) {
-      totalTokens = derivedTotalTokens; // secret-scan-ok: token count, not a credential
-      totalTokensFresh = true;
-    } else {
-      totalTokens = undefined;
-      totalTokensFresh = false;
-    }
-    cacheRead = usage.cacheRead ?? 0;
-    cacheWrite = usage.cacheWrite ?? 0;
   }
   // Point write (O(1)): the post-run persist only ever touches this one session's
   // row. Previously a whole-store read-modify-write (updateSessionStore) that
@@ -214,13 +195,8 @@ export async function updateSessionStoreAfterAgentRun(params: {
       if (result.meta.systemPromptReport) {
         next.systemPromptReport = result.meta.systemPromptReport;
       }
-      if (hasNonzeroUsage(usage)) {
-        next.inputTokens = input;
-        next.outputTokens = output;
-        next.totalTokens = totalTokens; // secret-scan-ok: token count, not a credential
-        next.totalTokensFresh = totalTokensFresh;
-        next.cacheRead = cacheRead;
-        next.cacheWrite = cacheWrite;
+      if (tokenSnapshot) {
+        Object.assign(next, tokenSnapshot);
         if (runEstimatedCostUsd !== undefined) {
           next.estimatedCostUsd =
             (resolveNonNegativeNumber(base.estimatedCostUsd) ?? 0) + runEstimatedCostUsd;

@@ -62,6 +62,7 @@ import { loadModelCatalog } from "../agents/model-catalog.js";
 import {
   createModelFallbackCompactionController,
   estimateModelFallbackPendingInputTokens,
+  resolveModelFallbackInitialInputTokens,
 } from "../agents/model-fallback-compaction.js";
 import {
   combineModelFallbackAbortSignals,
@@ -125,7 +126,6 @@ import {
 } from "../config/config.js";
 import {
   mutateSessionStoreEntry,
-  resolveFreshSessionTotalTokens,
   resolveAgentIdFromSessionKey,
   type SessionEntry,
 } from "../config/sessions.js";
@@ -304,6 +304,7 @@ async function persistExternalTurnTranscript(params: {
   teamChat?: AgentCommandOpts["teamChat"];
   assistantProvider?: string;
   assistantModel?: string;
+  expectedSessionId?: string | null;
 }): Promise<SessionEntry | undefined> {
   const promptText = params.body;
   const replyText = params.finalText;
@@ -319,6 +320,7 @@ async function persistExternalTurnTranscript(params: {
     storePath: params.storePath,
     agentId: params.sessionAgentId,
     threadId: params.threadId,
+    expectedSessionId: params.expectedSessionId,
   });
   const hadSessionFile = await fs
     .access(sessionFile)
@@ -825,6 +827,7 @@ async function prepareAgentCommandExecution(
     isNewSession,
     persistedThinking,
     persistedVerbose,
+    expectedSessionId,
   } = sessionResolution;
   const sessionAgentId =
     agentIdOverride ??
@@ -884,6 +887,7 @@ async function prepareAgentCommandExecution(
     isNewSession,
     persistedThinking,
     persistedVerbose,
+    expectedSessionId,
     sessionAgentId,
     outboundSession,
     workspaceDir,
@@ -930,6 +934,7 @@ async function agentCommandInternalAdmitted(
     isNewSession,
     persistedThinking,
     persistedVerbose,
+    expectedSessionId,
     sessionAgentId,
     outboundSession,
     workspaceDir,
@@ -1159,6 +1164,7 @@ async function agentCommandInternalAdmitted(
             storePath,
             agentId: sessionAgentId,
             threadId: opts.threadId,
+            expectedSessionId,
           });
           sessionEntry = resolved.sessionEntry;
           await persistFailedUserTurn({
@@ -1208,6 +1214,7 @@ async function agentCommandInternalAdmitted(
           clientMessageId: opts.clientMessageId,
           inputProvenance: opts.inputProvenance,
           teamChat: opts.teamChat,
+          expectedSessionId,
         });
       } catch (error) {
         log.warn(
@@ -1622,6 +1629,7 @@ async function agentCommandInternalAdmitted(
         sessionEntry,
         agentId: sessionAgentId,
         threadId: opts.threadId,
+        expectedSessionId,
       });
       sessionFile = resolvedSessionFile.sessionFile;
       sessionEntry = resolvedSessionFile.sessionEntry;
@@ -1700,10 +1708,9 @@ async function agentCommandInternalAdmitted(
       // SessionManager. Error classes cannot reveal whether prompt submission
       // happened (OAuth refresh can fail before it with the same auth reason).
       const fallbackCompaction = createModelFallbackCompactionController({
-        initialProjectedInputTokens:
-          resolveFreshSessionTotalTokens(sessionEntryForRun ?? sessionEntry) ??
-          sessionEntryForRun?.inputTokens ??
-          sessionEntry?.inputTokens,
+        initialProjectedInputTokens: resolveModelFallbackInitialInputTokens(
+          sessionEntryForRun ?? sessionEntry,
+        ),
         pendingInputTokens: estimateModelFallbackPendingInputTokens(
           requestSystemContext,
           ...(opts.inputSystemEntries?.map((entry) => entry.text) ??

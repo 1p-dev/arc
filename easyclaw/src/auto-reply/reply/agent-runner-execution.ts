@@ -8,6 +8,7 @@ import { buildAgentTurnPromptWithTimeContext } from "../../agents/current-time.j
 import {
   createModelFallbackCompactionController,
   estimateModelFallbackPendingInputTokens,
+  resolveModelFallbackInitialInputTokens,
 } from "../../agents/model-fallback-compaction.js";
 import {
   formatTerminalModelFailureForUser,
@@ -34,7 +35,6 @@ import { compactEmbeddedPiSession } from "../../agents/pi-embedded-runner/compac
 import { runEmbeddedPiAgent } from "../../agents/pi-embedded.js";
 import {
   deleteSessionStoreEntries,
-  resolveFreshSessionTotalTokens,
   resolveGroupSessionKey,
   resolveSessionTranscriptPath,
   type SessionEntry,
@@ -181,9 +181,7 @@ async function runAgentTurnWithFallbackUnchecked(
   // again, even when the whole primary-to-fallback chain restarts.
   let turnPersisted = false;
   const fallbackCompaction = createModelFallbackCompactionController({
-    initialProjectedInputTokens:
-      resolveFreshSessionTotalTokens(activeSessionEntryAtStart) ??
-      activeSessionEntryAtStart?.inputTokens,
+    initialProjectedInputTokens: resolveModelFallbackInitialInputTokens(activeSessionEntryAtStart),
     pendingInputTokens: estimateModelFallbackPendingInputTokens(
       params.commandBody,
       params.followupRun.inboundSystemContext,

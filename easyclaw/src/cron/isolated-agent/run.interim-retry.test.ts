@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { estimateModelFallbackPendingInputTokens } from "../../agents/model-fallback-compaction.js";
 import {
   makeIsolatedAgentTurnParams,
   setupRunCronIsolatedAgentTurnSuite,
@@ -52,7 +53,12 @@ describe("runCronIsolatedAgentTurn — interim ack retry", () => {
             text: "On it, grabbing current SF and SD weather now and I will summarize right after both come back.",
           },
         ],
-        meta: { agentMeta: { usage: { input: 10, output: 20 } } },
+        meta: {
+          agentMeta: {
+            usage: { input: 30_000, output: 2_500 },
+            lastCallUsage: { input: 30_000, output: 2_000 },
+          },
+        },
       })
       .mockResolvedValueOnce({
         payloads: [{ text: "SF is 62F and SD is 67F. SD is warmer by 5F." }],
@@ -63,6 +69,12 @@ describe("runCronIsolatedAgentTurn — interim ack retry", () => {
     await runTurnAndExpectOk(2, 2);
     expect(runEmbeddedPiAgentMock.mock.calls[1]?.[0]?.prompt).toContain(
       "previous response was only an acknowledgement",
+    );
+    const continuationPrompt = runEmbeddedPiAgentMock.mock.calls[1]?.[0]?.prompt ?? "";
+    // The shared cron harness fixes deriveSessionTotalTokens() at 30 tokens;
+    // the final call contributes another 2,000 completion tokens.
+    expect(runWithModelFallbackMock.mock.calls[1]?.[0]?.sessionInputTokens).toBe(
+      2_030 + estimateModelFallbackPendingInputTokens(continuationPrompt),
     );
   });
 

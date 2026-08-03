@@ -3,6 +3,10 @@ import { resetLogger, setLoggerOverride } from "../logging/logger.js";
 import { MODEL_CONTEXT_TOKEN_CACHE } from "./context-cache.js";
 import { FailoverError } from "./failover-error.js";
 import {
+  createModelFallbackCompactionController,
+  resolveModelFallbackInitialInputTokens,
+} from "./model-fallback-compaction.js";
+import {
   resolveSessionActiveModelCandidate,
   runWithModelFallback,
   type ModelFallbackRunOptions,
@@ -345,6 +349,47 @@ describe("runWithModelFallback context-window fit gate", () => {
       reason: "selected model context too small",
       attempt: 1,
     });
+  });
+
+  it("includes the final persisted completion before fit-first candidate ordering", async () => {
+    MODEL_CONTEXT_TOKEN_CACHE.set(`anthropic/${SMALL_MODEL}`, 32_000);
+    MODEL_CONTEXT_TOKEN_CACHE.set(`google/${FIT_MODEL}`, 64_000);
+    const cfg = makeModelFallbackCfg({
+      agents: {
+        defaults: {
+          model: {
+            primary: `anthropic/${SMALL_MODEL}`,
+            fallbacks: [`google/${FIT_MODEL}`],
+          },
+        },
+      },
+    } as never);
+    const compact = vi.fn(async () => ({ compacted: true, result: { tokensAfter: 4_000 } }));
+    const controller = createModelFallbackCompactionController({
+      initialProjectedInputTokens: resolveModelFallbackInitialInputTokens({
+        totalTokens: 27_000,
+        totalTokensFresh: true,
+        outputTokens: 6_000,
+        lastCallOutputTokens: 1_000,
+      }),
+      compact,
+    });
+    const run = vi.fn(async (provider: string, model: string) => `${provider}/${model}`);
+
+    const result = await runWithModelFallback({
+      cfg,
+      provider: "anthropic",
+      model: SMALL_MODEL,
+      sessionInputTokens: controller.getProjectedInputTokens(),
+      getProjectedInputTokens: () => controller.getProjectedInputTokens(),
+      activeCandidate: { provider: "easy-dev-fake", model: "echo-128k" },
+      beforeUndersizedCandidate: (candidate) => controller.beforeUndersizedCandidate(candidate),
+      run,
+    });
+
+    expect(result.result).toBe(`google/${FIT_MODEL}`);
+    expect(run.mock.calls.map((call) => `${call[0]}/${call[1]}`)).toEqual([`google/${FIT_MODEL}`]);
+    expect(compact).not.toHaveBeenCalled();
   });
 
   it("compacts and dispatches the selected primary when every candidate is undersized", async () => {

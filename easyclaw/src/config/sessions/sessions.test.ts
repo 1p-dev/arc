@@ -665,4 +665,90 @@ describe("resolveAndPersistSessionFile", () => {
     expect(saved[sessionKey]?.sessionFile).toBe(fallbackSessionFile);
     expect(saved[sessionKey]?.easySessionVersion).toBe(CURRENT_EASY_SESSION_VERSION);
   });
+
+  it("rejects a stale generation instead of replacing a concurrent reset", async () => {
+    const sessionKey = "agent:main:main";
+    const replacement = { sessionId: "replacement", updatedAt: Date.now() };
+    fs.writeFileSync(fixture.storePath(), JSON.stringify({ [sessionKey]: replacement }), "utf-8");
+    const staleEntry = { sessionId: "superseded", updatedAt: Date.now() - 1 };
+
+    await expect(
+      resolveAndPersistSessionFile({
+        sessionId: "superseded",
+        sessionKey,
+        sessionStore: { [sessionKey]: staleEntry },
+        storePath: fixture.storePath(),
+        sessionEntry: staleEntry,
+        fallbackSessionFile: resolveSessionTranscriptPathInDir("superseded", fixture.sessionsDir()),
+        expectedSessionId: "superseded",
+      }),
+    ).rejects.toThrow("session generation changed before transcript binding");
+    expect(loadSessionStore(fixture.storePath(), { skipCache: true })[sessionKey]?.sessionId).toBe(
+      "replacement",
+    );
+  });
+
+  it("allows an intentional rollover when the expected generation still owns the key", async () => {
+    const sessionKey = "agent:main:main";
+    const previousSessionFile = resolveSessionTranscriptPathInDir(
+      "previous",
+      fixture.sessionsDir(),
+    );
+    fs.writeFileSync(
+      fixture.storePath(),
+      JSON.stringify({
+        [sessionKey]: {
+          sessionId: "previous",
+          sessionFile: previousSessionFile,
+          updatedAt: Date.now() - 1,
+        },
+      }),
+      "utf-8",
+    );
+    const nextEntry = { sessionId: "next", updatedAt: Date.now() };
+    const sessionFile = resolveSessionTranscriptPathInDir("next", fixture.sessionsDir());
+
+    const result = await resolveAndPersistSessionFile({
+      sessionId: "next",
+      sessionKey,
+      sessionStore: { [sessionKey]: nextEntry },
+      storePath: fixture.storePath(),
+      sessionEntry: nextEntry,
+      fallbackSessionFile: sessionFile,
+      expectedSessionId: "previous",
+    });
+
+    expect(result.sessionEntry.sessionId).toBe("next");
+    expect(loadSessionStore(fixture.storePath(), { skipCache: true })[sessionKey]).toMatchObject({
+      sessionId: "next",
+      sessionFile,
+    });
+  });
+
+  it("allows an identical transcript binding that another caller already applied", async () => {
+    const sessionId = "shared";
+    const sessionKey = "agent:main:main";
+    const sessionFile = resolveSessionTranscriptPathInDir(sessionId, fixture.sessionsDir());
+    fs.writeFileSync(
+      fixture.storePath(),
+      JSON.stringify({
+        [sessionKey]: { sessionId, sessionFile, updatedAt: Date.now() },
+      }),
+      "utf-8",
+    );
+    const staleEntry = { sessionId, updatedAt: Date.now() - 1 };
+
+    const result = await resolveAndPersistSessionFile({
+      sessionId,
+      sessionKey,
+      sessionStore: { [sessionKey]: staleEntry },
+      storePath: fixture.storePath(),
+      sessionEntry: staleEntry,
+      fallbackSessionFile: sessionFile,
+      expectedSessionId: sessionId,
+    });
+
+    expect(result.sessionFile).toBe(sessionFile);
+    expect(result.sessionEntry.sessionId).toBe(sessionId);
+  });
 });

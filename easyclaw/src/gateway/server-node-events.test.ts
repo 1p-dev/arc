@@ -1,21 +1,17 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { OpenClawConfig } from "../config/config.js";
+import type { SessionEntry } from "../config/sessions.js";
 import type { loadSessionEntry as loadSessionEntryType } from "./session-utils.js";
 
 const buildSessionLookup = (
   sessionKey: string,
-  entry: {
-    sessionId?: string;
-    easySessionVersion?: number;
-    lastChannel?: string;
-    lastTo?: string;
-    updatedAt?: number;
-  } = {},
+  entry: Partial<SessionEntry> = {},
 ): ReturnType<typeof loadSessionEntryType> => ({
   cfg: { session: { mainKey: "agent:main:main" } } as OpenClawConfig,
   storePath: "/tmp/sessions.json",
   store: {} as ReturnType<typeof loadSessionEntryType>["store"],
   entry: {
+    ...entry,
     sessionId: entry.sessionId ?? `sid-${sessionKey}`,
     easySessionVersion: entry.easySessionVersion,
     updatedAt: entry.updatedAt ?? Date.now(),
@@ -358,7 +354,7 @@ describe("voice transcript events", () => {
     updateSessionStoreMock.mockClear();
     agentCommandMock.mockResolvedValue({ status: "ok" } as never);
     updateSessionStoreMock.mockImplementation(async (_storePath, update) => {
-      update({});
+      return await update({});
     });
   });
 
@@ -445,8 +441,25 @@ describe("voice transcript events", () => {
 
   it("preserves supported session metadata and versions genuinely new sessions", async () => {
     const written: Array<Record<string, unknown>> = [];
+    const stores: Array<Record<string, any>> = [
+      {
+        "voice-versioned": {
+          sessionId: "existing-versioned",
+          easySessionVersion: 1,
+          inputTokens: 30_000,
+          outputTokens: 2_000,
+          lastCallOutputTokens: 500,
+          totalTokens: 28_000,
+          totalTokensFresh: true,
+          estimatedCostUsd: 1.25,
+          compactionCount: 2,
+        },
+      },
+      {},
+      { "voice-legacy": { sessionId: "legacy" } },
+    ];
     updateSessionStoreMock.mockImplementation(async (_storePath, update) => {
-      const store: Record<string, any> = {};
+      const store = stores.shift() ?? {};
       await update(store);
       written.push(...Object.values(store));
     });
@@ -455,6 +468,13 @@ describe("voice transcript events", () => {
         buildSessionLookup("voice-versioned", {
           sessionId: "existing-versioned",
           easySessionVersion: 1,
+          inputTokens: 30_000,
+          outputTokens: 2_000,
+          lastCallOutputTokens: 500,
+          totalTokens: 28_000,
+          totalTokensFresh: true,
+          estimatedCostUsd: 1.25,
+          compactionCount: 2,
         }),
       )
       .mockReturnValueOnce({
@@ -478,8 +498,118 @@ describe("voice transcript events", () => {
     await vi.waitFor(() => expect(written).toHaveLength(3));
 
     expect(written[0]?.easySessionVersion).toBe(1);
+    expect(written[0]).toMatchObject({
+      inputTokens: 30_000,
+      outputTokens: 2_000,
+      lastCallOutputTokens: 500,
+      totalTokens: 28_000,
+      totalTokensFresh: true,
+      estimatedCostUsd: 1.25,
+      compactionCount: 2,
+    });
     expect(written[1]?.easySessionVersion).toBe(1);
     expect(written[2]?.easySessionVersion).toBeUndefined();
+  });
+
+  it("does not let a stale voice touch restore an earlier session ID", async () => {
+    const persisted = {
+      sessionId: "replacement-session",
+      inputTokens: 4_000,
+      outputTokens: 300,
+      totalTokens: 4_300,
+      updatedAt: 200,
+    };
+    const store = { "voice-reset": persisted };
+    loadSessionEntryMock.mockReturnValueOnce(
+      buildSessionLookup("voice-reset", { sessionId: "superseded-session", updatedAt: 100 }),
+    );
+    updateSessionStoreMock.mockImplementationOnce(async (_storePath, update) => {
+      return await update(store);
+    });
+
+    await handleNodeEvent(buildCtx(), "node-v2", {
+      event: "voice.transcript",
+      payloadJSON: JSON.stringify({ text: "arrived before reset", sessionKey: "voice-reset" }),
+    });
+    await vi.waitFor(() => expect(updateSessionStoreMock).toHaveBeenCalledTimes(1));
+
+    expect(store["voice-reset"]).toEqual(persisted);
+    expect(agentCommandMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        sessionKey: "voice-reset",
+      }),
+      expect.anything(),
+      expect.anything(),
+    );
+    const [opts] = agentCommandMock.mock.calls[0] ?? [];
+    expect(opts?.sessionId).toBeUndefined();
+  });
+
+  it("does not resurrect a session deleted after the node event was read", async () => {
+    const store: Record<string, any> = {};
+    loadSessionEntryMock.mockReturnValueOnce(
+      buildSessionLookup("voice-deleted", { sessionId: "deleted-session" }),
+    );
+    updateSessionStoreMock.mockImplementationOnce(async (_storePath, update) => {
+      return await update(store);
+    });
+
+    await handleNodeEvent(buildCtx(), "node-v2", {
+      event: "voice.transcript",
+      payloadJSON: JSON.stringify({ text: "arrived before delete", sessionKey: "voice-deleted" }),
+    });
+
+    expect(store).toEqual({});
+    expect(agentCommandMock).toHaveBeenCalledWith(
+      expect.objectContaining({ sessionKey: "voice-deleted" }),
+      expect.anything(),
+      expect.anything(),
+    );
+    const [opts] = agentCommandMock.mock.calls[0] ?? [];
+    expect(opts?.sessionId).toBeUndefined();
+  });
+
+  it("uses the live replacement session and route for an iOS request", async () => {
+    const store = {
+      "ios-repointed": {
+        sessionId: "replacement-session",
+        lastChannel: "telegram",
+        lastTo: "new-target",
+        updatedAt: 200,
+      },
+    };
+    loadSessionEntryMock.mockReturnValueOnce(
+      buildSessionLookup("ios-repointed", {
+        sessionId: "superseded-session",
+        lastChannel: "whatsapp",
+        lastTo: "old-target",
+        updatedAt: 100,
+      }),
+    );
+    updateSessionStoreMock.mockImplementationOnce(async (_storePath, update) => {
+      return await update(store);
+    });
+
+    await handleNodeEvent(buildCtx(), "node-ios", {
+      event: "agent.request",
+      payloadJSON: JSON.stringify({
+        message: "use the current route",
+        sessionKey: "ios-repointed",
+        deliver: true,
+      }),
+    });
+
+    expect(agentCommandMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        sessionKey: "ios-repointed",
+        channel: "telegram",
+        to: "new-target",
+      }),
+      expect.anything(),
+      expect.anything(),
+    );
+    const [opts] = agentCommandMock.mock.calls[0] ?? [];
+    expect(opts?.sessionId).toBeUndefined();
   });
 
   it("does not block agent dispatch when session-store touch fails", async () => {
@@ -693,13 +823,18 @@ describe("agent request events", () => {
 
   it("reuses the current session route when delivery target is omitted", async () => {
     const ctx = buildCtx();
+    const liveEntry = {
+      sessionId: "sid-current",
+      lastChannel: "telegram",
+      lastTo: "123",
+      updatedAt: Date.now(),
+    };
     loadSessionEntryMock.mockReturnValueOnce({
-      ...buildSessionLookup("agent:main:main", {
-        sessionId: "sid-current",
-        lastChannel: "telegram",
-        lastTo: "123",
-      }),
+      ...buildSessionLookup("agent:main:main", liveEntry),
       canonicalKey: "agent:main:main",
+    });
+    updateSessionStoreMock.mockImplementationOnce(async (_storePath, update) => {
+      return await update({ "agent:main:main": liveEntry });
     });
 
     await handleNodeEvent(ctx, "node-route-hit", {
@@ -720,6 +855,7 @@ describe("agent request events", () => {
       channel: "telegram",
       to: "123",
     });
-    expect(opts.runId).toBe(opts.sessionId);
+    expect(opts.runId).toBe("sid-current");
+    expect(opts.sessionId).toBeUndefined();
   });
 });
