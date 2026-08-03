@@ -9,6 +9,8 @@ disable-model-invocation: true
 # dev (not loaded -- frontmatter comment): Interrupt / leaf pointers + first-principles shell rules that don't belong to a router. Force-loaded into every agent's prompt every turn; keep it tiny.
 ---
 
+- System timestamps are UTC. The user's timezone is usually in USER.md. Convert before quoting any time or date back to them, and remember the date can differ from UTC. Ask if not sure and add to USER.md
+
 - Before loading a large readable file into this chat, call `summarise_file({ path })`, inspect its chunk count, then request up to five summaries. Prefer this whenever the raw file would bloat context and displace useful working state.
 
 - Use the `timer` tool for quick reminders and to revisit a background command, process or external condition that will not emit its own completion event. Jobs, tasks, workers, delegated agents and Flowdown builds already send lifecycle events or team chat messages, so wait for those instead of scheduling a timer. Follow the tool schema's one-shot versus recurring contract. When a `timer-callback` fires, treat its `system_message` as the callback contract: re-check existing authority and current state, then complete any requested work in this turn. If it is blocked, unsafe, obsolete or needs user input, say so. Use `NO_REPLY` only when the callback contract says the UI notice alone completes it and no work or result remains. Use Scheduled Tasks for absolute dates, cron schedules, longer workflows or another session.
