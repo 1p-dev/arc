@@ -11,11 +11,13 @@ import { useMessage } from "@assistant-ui/react";
 import { useAuiState } from "@assistant-ui/store";
 import { avatarPopClass } from "@/lib/avatarPop";
 import { CompactionDivider } from "@/components/chat/CompactionDivider";
+import { ChatHistoryOmissionNotice } from "@/components/chat/ChatHistoryOmissionNotice";
 import { EngramSessionContextCard } from "@/components/chat/EngramSessionContextCard";
 import { EffortSwitchDivider, ModelSwitchDivider } from "@/components/chat/ModelSwitchDivider";
 import { SystemNoticeCard } from "./cards";
 import { HiddenSystemNoticesContext } from "./contexts";
 import type { UiSystemTimelineEntry } from "@/lib/message-converter";
+import { isChatHistoryOmission } from "@/lib/chat-history-omission";
 
 type SystemEntryRendererProps = {
   content: unknown;
@@ -31,6 +33,18 @@ const SystemEntryRenderer = memo(function SystemEntryRenderer({
   const hiddenNotices = useContext(HiddenSystemNoticesContext);
   const threadIsRunning = useAuiState((state) => state.thread.isRunning);
   const [animateEntrance] = useState(() => avatarPopClass(createdAt) !== "");
+  const historyOmission = custom?.historyOmission;
+
+  if (isChatHistoryOmission(historyOmission)) {
+    return (
+      <ChatHistoryOmissionNotice
+        subject="message"
+        bytes={historyOmission.bytes}
+        className="my-2"
+      />
+    );
+  }
+
   const compaction = custom?.compaction as { id?: string } | undefined;
 
   if (compaction) {

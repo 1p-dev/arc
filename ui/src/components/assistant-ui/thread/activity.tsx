@@ -33,8 +33,8 @@ import {
 import { useChatComposer } from "@/components/assistant-ui/AgentRuntimeProvider";
 import { useProject } from "@/contexts/ProjectContext";
 import { useGateway } from "@/gateway/hooks";
-import { formatBytes } from "@/lib/bytes";
-import { isToolResultOmission, type ToolResultOmission } from "@/lib/tool-result-omission";
+import { isToolResultOmission } from "@/lib/tool-result-omission";
+import { ChatHistoryOmissionNotice } from "@/components/chat/ChatHistoryOmissionNotice";
 import { CopyablePre, expandedStore } from "./disclosure";
 import { ActivityDetail } from "./ActivityDetail";
 import { InlineTurnUsage } from "./AssistantMessageFooterMetadata";
@@ -256,26 +256,6 @@ const ClawConsole = ({
   );
 };
 
-const ToolResultOmissionNotice = ({ omission }: { omission: ToolResultOmission }) => {
-  const size = omission.bytes === undefined ? "" : formatBytes(omission.bytes);
-  return (
-    <div
-      role="note"
-      className="mt-1 flex items-start gap-2 rounded-md border border-border bg-muted/50 px-2.5 py-2 text-muted-foreground"
-    >
-      <FileWarning aria-hidden="true" className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-      <div className="min-w-0">
-        <p className="text-xs font-medium text-foreground">Large result not displayed</p>
-        <p className="mt-0.5 text-[11px] leading-relaxed">
-          {size
-            ? `The complete ${size} result is still stored in the session transcript. It was not loaded here to keep this chat responsive.`
-            : "The complete result is still stored in the session transcript. It was not loaded here to keep this chat responsive."}
-        </p>
-      </div>
-    </div>
-  );
-};
-
 /** Inline tool call detail (shown inside the expanded activity group). */
 const ToolCallDetail = ({
   toolName,
@@ -353,7 +333,11 @@ const ToolCallDetail = ({
               </span>
             </summary>
             {omission ? (
-              <ToolResultOmissionNotice omission={omission} />
+              <ChatHistoryOmissionNotice
+                subject="result"
+                bytes={omission.bytes}
+                className="mt-1"
+              />
             ) : (
               <CopyablePre
                 text={resultText}
@@ -711,7 +695,11 @@ const ToolCallPart: ToolCallMessagePartComponent = ({ toolName, args, result, st
               </span>
             </summary>
             {omission ? (
-              <ToolResultOmissionNotice omission={omission} />
+              <ChatHistoryOmissionNotice
+                subject="result"
+                bytes={omission.bytes}
+                className="mt-1"
+              />
             ) : (
               <CopyablePre
                 text={typeof result === "string" ? result : JSON.stringify(result, null, 2)}

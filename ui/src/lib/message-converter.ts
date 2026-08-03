@@ -10,6 +10,10 @@ import { isForgeBootstrapMessage } from "./forgeBootstrap";
 import { isHiddenKickoffMessage } from "./hiddenKickoff";
 import { isScheduledToolsLoadResult, isValidToolsLoadedMarker } from "./tools-loaded";
 import { isToolResultOmission, type ToolResultOmission } from "./tool-result-omission";
+import {
+  isChatHistoryOversizedPlaceholder,
+  type ChatHistoryOmission,
+} from "./chat-history-omission";
 
 // ---------------------------------------------------------------------------
 // Gateway types (matches the shapes returned by `chat.history`)
@@ -77,6 +81,8 @@ export type RawChatMessage = {
   isError?: boolean;
   /** Structured display state for a tool result omitted from bounded history. */
   toolResultOmission?: ToolResultOmission;
+  /** Structured display state for a non-tool message omitted from bounded history. */
+  historyOmission?: ChatHistoryOmission;
   /** Model name used for this assistant message (e.g. "claude-opus-4-6"). */
   model?: string;
   /** Provider used for this assistant message (e.g. "anthropic", "openai-codex"). */
@@ -625,6 +631,21 @@ export function mapRawChatMessages(raw: Record<string, unknown>[]): RawChatMessa
       continue;
     }
 
+    const historyOmission = role !== "toolResult" &&
+      ((ocMeta?.truncated === true && ocMeta.reason === "oversized") ||
+        isChatHistoryOversizedPlaceholder(rawContentStr))
+      ? {
+          type: "chat-history-omission" as const,
+          reason: "oversized" as const,
+          originalRole: role as ChatHistoryOmission["originalRole"],
+          ...(typeof ocMeta?.bytes === "number" &&
+          Number.isFinite(ocMeta.bytes) &&
+          ocMeta.bytes >= 0
+            ? { bytes: ocMeta.bytes }
+            : {}),
+        }
+      : undefined;
+
     // Strip markers from legacy transcripts and site-assist context comments
     // so neither reaches display.
     let content: string | ChatContentBlock[];
@@ -644,9 +665,10 @@ export function mapRawChatMessages(raw: Record<string, unknown>[]): RawChatMessa
     }
 
     const entry: RawChatMessage = {
-      role: role as RawChatMessage["role"],
+      role: historyOmission ? "system" : (role as RawChatMessage["role"]),
       content,
       createdAt,
+      ...(historyOmission ? { historyOmission } : {}),
     };
     if (role === "user" && (ocMeta?.replyToMessage === true || msg.replyToMessage === true)) {
       entry.replyToMessage = true;
@@ -1435,6 +1457,12 @@ function convertMessage(
   const createdAt = resolveTimestamp(msg);
   const id = stableMessageId(msg, index);
 
+  if (msg.historyOmission) {
+    const custom: Record<string, unknown> = { historyOmission: msg.historyOmission };
+    addTranscriptMetadata(custom, msg);
+    return { role: "system", content: "", id, createdAt, metadata: { custom } };
+  }
+
   // System entry (error / limit / restart / notice): the gateway stores it as a
   // user-role message tagged with structured meta. Route it to the system-notice
   // card regardless of the stored role, so it never renders as a user bubble.
@@ -1688,7 +1716,9 @@ function fingerprint(
         ? `effort:${msg.thinkingChange.level ?? ""}`
         : msg.system
           ? `system:${msg.system.type}:${msg.system.severity}:${msg.system.rollupKey ?? ""}:${JSON.stringify(msg.system.data ?? {})}`
-          : "";
+          : msg.historyOmission
+            ? `history-omission:${msg.historyOmission.originalRole}:${msg.historyOmission.bytes ?? ""}`
+            : "";
   const timelineSig =
     timelineAfter.length > 0
       ? timelineAfter
@@ -1741,6 +1771,7 @@ type FoldedTimelineRow = {
  * cannot accidentally merge replies across a real transcript boundary. */
 function isVisibleSystemTimelineEntry(message: RawChatMessage): boolean {
   return Boolean(
+    message.historyOmission ||
     message.system ||
     (message.role === "system" &&
       (message.compaction || message.modelChange || message.thinkingChange)),

@@ -266,7 +266,7 @@ describe("message-converter tools_load continuation grouping", () => {
   });
 });
 
-describe("message-converter oversized tool results", () => {
+describe("message-converter oversized history", () => {
   it("keeps an omitted history result attached to its tool call as structured state", () => {
     const mapped = mapRawChatMessages([
       {
@@ -321,6 +321,70 @@ describe("message-converter oversized tool results", () => {
     expect(JSON.stringify(converted[0].content)).not.toContain(
       "[chat.history omitted: message too large]",
     );
+  });
+
+  it("routes an oversized assistant row to a structured system widget", () => {
+    const mapped = mapRawChatMessages([
+      {
+        role: "assistant",
+        content: [{ type: "text", text: "[chat.history omitted: message too large]" }],
+        __openclaw: {
+          id: "large-assistant-message",
+          seq: 512,
+          truncated: true,
+          reason: "oversized",
+          bytes: 180_000,
+        },
+      },
+    ]);
+
+    expect(mapped[0]).toMatchObject({
+      role: "system",
+      historyOmission: {
+        type: "chat-history-omission",
+        reason: "oversized",
+        originalRole: "assistant",
+        bytes: 180_000,
+      },
+    });
+
+    const converted = convertToThreadMessages(mapped);
+    expect(converted).toHaveLength(1);
+    expect(converted[0]).toMatchObject({
+      role: "system",
+      content: "",
+      metadata: {
+        custom: {
+          historyOmission: {
+            type: "chat-history-omission",
+            reason: "oversized",
+            originalRole: "assistant",
+            bytes: 180_000,
+          },
+        },
+      },
+    });
+    expect(JSON.stringify(converted[0])).not.toContain(
+      "[chat.history omitted: message too large]",
+    );
+  });
+
+  it("recognises the exact legacy placeholder without structured metadata", () => {
+    const mapped = mapRawChatMessages([
+      {
+        role: "user",
+        content: "[chat.history omitted: message too large]",
+      },
+    ]);
+
+    expect(mapped[0]).toMatchObject({
+      role: "system",
+      historyOmission: {
+        type: "chat-history-omission",
+        reason: "oversized",
+        originalRole: "user",
+      },
+    });
   });
 });
 

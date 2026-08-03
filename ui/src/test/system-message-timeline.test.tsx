@@ -87,6 +87,37 @@ describe("InlineSystemTimeline", () => {
     ).toBeInTheDocument();
   });
 
+  it("renders a folded oversized-history widget without the raw marker", () => {
+    assistantUi.message = {
+      metadata: {
+        custom: {
+          timelineAfter: [
+            {
+              id: "msg-seq-13",
+              content: "",
+              createdAt: new Date(0),
+              custom: {
+                historyOmission: {
+                  type: "chat-history-omission",
+                  reason: "oversized",
+                  originalRole: "assistant",
+                  bytes: 180_000,
+                },
+              },
+            },
+          ],
+        },
+      },
+    };
+
+    render(<InlineSystemTimeline />);
+
+    const note = screen.getByRole("note");
+    expect(note).toHaveTextContent("Large message not displayed");
+    expect(note).toHaveTextContent("175.8 KB");
+    expect(note).not.toHaveTextContent("[chat.history omitted: message too large]");
+  });
+
   it("keeps the exact compaction target while its folded divider expands", async () => {
     gateway.request.mockResolvedValue({
       ok: true,
