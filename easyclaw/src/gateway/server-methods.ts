@@ -10,6 +10,7 @@ import {
   consumeControlPlaneWriteBudget,
   CONTROL_PLANE_WRITE_RATE_LIMIT,
 } from "./control-plane-rate-limit.js";
+import { getInlineUserTurnRejection } from "./inline-user-turn-limit.js";
 import { authorizeLocalRuntimeGatewayCapabilityMethod } from "./local-runtime-capability.js";
 import { ADMIN_SCOPE, authorizeOperatorScopesForMethod } from "./method-scopes.js";
 import { ErrorCodes, errorShape } from "./protocol/index.js";
@@ -231,10 +232,22 @@ export async function handleGatewayRequest(
     ) {
       return undefined;
     }
+    const refusalDetails =
+      error.details && typeof error.details === "object" && !Array.isArray(error.details)
+        ? (error.details as Record<string, unknown>)
+        : undefined;
+    // The inline-turn guard already queued its dedicated passive warning. Never
+    // route the rejected user text through generic failure persistence.
+    if (refusalDetails?.inlineUserTurnRejected === true) {
+      return undefined;
+    }
     const sessionKey = requestParams.sessionKey;
     const message = requestParams.message;
     const idempotencyKey = requestParams.idempotencyKey;
     const rawError = error.message;
+    if (typeof message === "string" && getInlineUserTurnRejection(message)) {
+      return undefined;
+    }
     if (
       typeof sessionKey !== "string" ||
       typeof message !== "string" ||

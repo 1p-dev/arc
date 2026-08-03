@@ -1037,7 +1037,7 @@ export const FIELD_HELP: Record<string, string> = {
   "agents.defaults.compaction.keepRecentTokens":
     "Minimum token budget preserved from the most recent conversation window during compaction (safeguard default: 5000). This retained trail remains verbatim after the checkpoint; use higher values to protect immediate continuity and lower values to keep more long-tail history.",
   "agents.defaults.compaction.triggerTokens":
-    "Optional projected-input token threshold for Easy-owned compaction. Leave unset to derive a model-relative threshold from the effective window, reserve, mandatory prompt, retained-history target, and checkpoint reduction floor. Use an explicit value only for an earlier viable trigger; Easy raises values that would compact too little history and lowers values later than the derived default.",
+    "Optional projected-input token threshold for Easy-owned compaction. Managed safeguard mode leaves it unset by default and waits for the provider output-allowance guard at the physical context boundary. Set a lower threshold only when earlier compaction is worth the added latency; Easy raises values that would compact too little history and clamps values beyond the physical window.",
   "agents.defaults.compaction.checkpointOutputAllowanceTokens":
     "Soft output target for the durable continuation checkpoint (default: 10000 tokens). Easy preserves a valid checkpoint that modestly exceeds this target; the combined provider output and context budget remains the hard safety bound.",
   "agents.defaults.compaction.reportOutputAllowanceTokens":

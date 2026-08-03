@@ -181,7 +181,7 @@ describe("Engram durable health input admission", () => {
       runFromStoredAuthority: (params) => run(params),
     });
 
-    const receipt = service.deliver({
+    const receipt = await service.deliver({
       sessionKey: health.sessionKey,
       idempotencyKey: health.idempotencyKey,
       consumeOnClaim: true,
@@ -277,12 +277,14 @@ describe("Engram summarise_file continuation admission", () => {
     });
 
     expect(
-      service.deliver({
+      (
+        await service.deliver({
         sessionKey: active.sessionKey,
         idempotencyKey,
         engramAdmission: capability,
         input,
-      }).status,
+        })
+      ).status,
     ).toBe("queued");
 
     service.start();

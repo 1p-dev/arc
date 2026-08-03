@@ -5,6 +5,24 @@ import type { GatewayRequestContext } from "./types.js";
 const state = vi.hoisted(() => ({
   dispatchInboundMessage: vi.fn(),
   persistChatRequestFailureInSessionLane: vi.fn(),
+  appendInlineUserTurnRejectionSystemEntry: vi.fn(
+    async (_params: { sessionEntry?: { sessionId?: string } }) => ({ ok: true }),
+  ),
+  loadSessionEntry: vi.fn((rawKey: string) => ({
+    cfg: { session: { mainKey: "main" } },
+    storePath: "/tmp/sessions.json",
+    entry: { sessionId: "session-1" } as { sessionId: string } | undefined,
+    canonicalKey: rawKey,
+  })),
+  migrateAndPruneGatewaySessionStoreKey: vi.fn(({ key }: { key: string }) => ({
+    primaryKey: key,
+  })),
+  updateSessionStore: vi.fn(
+    async (
+      _storePath: string,
+      update: (store: Record<string, unknown>) => Promise<unknown> | unknown,
+    ) => update({}),
+  ),
 }));
 
 vi.mock("../../auto-reply/dispatch.js", () => ({
@@ -15,12 +33,16 @@ vi.mock("../session-utils.js", async (importOriginal) => {
   const original = await importOriginal<typeof import("../session-utils.js")>();
   return {
     ...original,
-    loadSessionEntry: (rawKey: string) => ({
-      cfg: { session: { mainKey: "main" } },
-      storePath: "/tmp/sessions.json",
-      entry: { sessionId: "session-1" },
-      canonicalKey: rawKey,
-    }),
+    loadSessionEntry: state.loadSessionEntry,
+    migrateAndPruneGatewaySessionStoreKey: state.migrateAndPruneGatewaySessionStoreKey,
+  };
+});
+
+vi.mock("../../config/sessions.js", async (importOriginal) => {
+  const original = await importOriginal<typeof import("../../config/sessions.js")>();
+  return {
+    ...original,
+    updateSessionStore: state.updateSessionStore,
   };
 });
 
@@ -29,6 +51,14 @@ vi.mock("../chat-request-failure.js", async (importOriginal) => {
   return {
     ...original,
     persistChatRequestFailureInSessionLane: state.persistChatRequestFailureInSessionLane,
+  };
+});
+
+vi.mock("../inline-user-turn-limit.js", async (importOriginal) => {
+  const original = await importOriginal<typeof import("../inline-user-turn-limit.js")>();
+  return {
+    ...original,
+    appendInlineUserTurnRejectionSystemEntry: state.appendInlineUserTurnRejectionSystemEntry,
   };
 });
 
@@ -66,11 +96,12 @@ function invokeChatSend(params: {
   runId: string;
   context: GatewayRequestContext;
   respond: ReturnType<typeof vi.fn>;
+  message?: string;
 }) {
   return chatHandlers["chat.send"]({
     params: {
       sessionKey: "main",
-      message: "Review this",
+      message: params.message ?? "Review this",
       idempotencyKey: params.runId,
     },
     respond: params.respond as never,
@@ -96,6 +127,126 @@ describe("chat.send server failure persistence", () => {
   beforeEach(() => {
     state.dispatchInboundMessage.mockReset();
     state.persistChatRequestFailureInSessionLane.mockReset();
+    state.appendInlineUserTurnRejectionSystemEntry.mockClear();
+    state.loadSessionEntry.mockReset();
+    state.loadSessionEntry.mockImplementation((rawKey: string) => ({
+      cfg: { session: { mainKey: "main" } },
+      storePath: "/tmp/sessions.json",
+      entry: { sessionId: "session-1" },
+      canonicalKey: rawKey,
+    }));
+    state.migrateAndPruneGatewaySessionStoreKey.mockClear();
+    state.updateSessionStore.mockClear();
+  });
+
+  it("rejects oversized inline text before dispatch without passing the body to persistence", async () => {
+    const context = createContext(() => undefined);
+    const respond = vi.fn();
+    const rejectedText = "private".repeat(5_000);
+
+    await invokeChatSend({
+      runId: "chat-inline-too-large",
+      context,
+      respond,
+      message: rejectedText,
+    });
+
+    expect(state.dispatchInboundMessage).not.toHaveBeenCalled();
+    expect(state.persistChatRequestFailureInSessionLane).not.toHaveBeenCalled();
+    expect(state.appendInlineUserTurnRejectionSystemEntry).toHaveBeenCalledWith({
+      sessionKey: "main",
+      rejection: {
+        attemptedBytes: Buffer.byteLength(rejectedText, "utf8"),
+        limitBytes: 30_720,
+      },
+      idempotencyKey: "chat-inline-too-large:inline-user-turn-rejected",
+      sessionEntry: { sessionId: "session-1" },
+      storePath: "/tmp/sessions.json",
+      agentId: "main",
+    });
+    expect(JSON.stringify(state.appendInlineUserTurnRejectionSystemEntry.mock.calls)).not.toContain(
+      rejectedText,
+    );
+    expect(respond).toHaveBeenCalledWith(
+      false,
+      undefined,
+      expect.objectContaining({
+        code: "INVALID_REQUEST",
+        details: expect.objectContaining({
+          inlineUserTurnRejected: true,
+          attemptedBytes: Buffer.byteLength(rejectedText, "utf8"),
+          limitBytes: 30_720,
+        }),
+      }),
+    );
+  });
+
+  it("materialises a new session before persisting an oversized-turn warning", async () => {
+    state.loadSessionEntry.mockImplementationOnce((rawKey: string) => ({
+      cfg: { session: { mainKey: "main" } },
+      storePath: "/tmp/sessions.json",
+      entry: undefined,
+      canonicalKey: rawKey,
+    }));
+    const context = createContext(() => undefined);
+    const respond = vi.fn();
+
+    await invokeChatSend({
+      runId: "chat-first-turn-too-large",
+      context,
+      respond,
+      message: "x".repeat(30_721),
+    });
+
+    expect(state.updateSessionStore).toHaveBeenCalledOnce();
+    expect(state.appendInlineUserTurnRejectionSystemEntry).toHaveBeenCalledWith(
+      expect.objectContaining({
+        sessionKey: "main",
+        sessionEntry: expect.objectContaining({ sessionId: expect.any(String) }),
+      }),
+    );
+    expect(state.dispatchInboundMessage).not.toHaveBeenCalled();
+    expect(respond).toHaveBeenCalledWith(
+      false,
+      undefined,
+      expect.objectContaining({
+        code: "INVALID_REQUEST",
+        details: expect.objectContaining({ inlineUserTurnRejected: true }),
+      }),
+    );
+  });
+
+  it("reuses one new session lineage for concurrent oversized first turns", async () => {
+    const store: Record<string, unknown> = {};
+    state.loadSessionEntry.mockImplementation((rawKey: string) => ({
+      cfg: { session: { mainKey: "main" } },
+      storePath: "/tmp/sessions.json",
+      entry: undefined,
+      canonicalKey: rawKey,
+    }));
+    state.updateSessionStore.mockImplementation(async (_storePath, update) => update(store));
+    const context = createContext(() => undefined);
+
+    await Promise.all([
+      invokeChatSend({
+        runId: "chat-concurrent-too-large-1",
+        context,
+        respond: vi.fn(),
+        message: "x".repeat(30_721),
+      }),
+      invokeChatSend({
+        runId: "chat-concurrent-too-large-2",
+        context,
+        respond: vi.fn(),
+        message: "y".repeat(30_721),
+      }),
+    ]);
+
+    const sessionIds = state.appendInlineUserTurnRejectionSystemEntry.mock.calls.map(
+      ([params]) => params.sessionEntry?.sessionId,
+    );
+    expect(sessionIds).toHaveLength(2);
+    expect(new Set(sessionIds).size).toBe(1);
   });
 
   it("waits for persistence before broadcasting an asynchronous dispatch rejection", async () => {

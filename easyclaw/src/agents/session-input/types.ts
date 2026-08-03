@@ -20,6 +20,8 @@ export type SessionInputOrigin = {
 export type SessionUserInput = {
   kind: "user";
   text: string;
+  /** Trusted pre-transformation inline byte count. Native attachment pipelines use this so derived attachment text does not consume the inline-input allowance. */
+  inlineTextBytes?: number;
   /** Session settings applied atomically before this queued turn starts. */
   sessionOverrides?: SessionOverrides;
   inputProvenance?: InputProvenance;

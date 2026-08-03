@@ -4,15 +4,22 @@ import {
   type CompactionImpossibleFitReason,
 } from "./compaction-policy.js";
 
+export type EasyCompactionRequestCause = "estimated_threshold" | "output_allowance_exhausted";
+
 export type EasyCompactionRequest = {
   mechanism: "local_easy";
-  projectedInputTokens: number;
+  cause: EasyCompactionRequestCause;
+  projectedInputTokens?: number;
   boundaries: CompactionBoundaries;
 };
 
 export type EasyCompactionScheduler = {
   observeProjectedInputTokens: (
     projectedInputTokens: number,
+    boundaries?: CompactionBoundaries,
+  ) => EasyCompactionRequest | undefined;
+  requestImmediateCompaction: (
+    cause: Extract<EasyCompactionRequestCause, "output_allowance_exhausted">,
     boundaries?: CompactionBoundaries,
   ) => EasyCompactionRequest | undefined;
   getPendingRequest: () => EasyCompactionRequest | undefined;
@@ -29,6 +36,7 @@ export type EasyCompactionContinuationGate = {
     ok: boolean;
     compacted: boolean;
     reason?: string;
+    cause?: EasyCompactionRequestCause;
   }) => EasyCompactionPausedResolution;
   consumeThresholdSuppression: () => boolean;
 };
@@ -44,7 +52,11 @@ export function createEasyCompactionContinuationGate(): EasyCompactionContinuati
       if (result.ok && result.compacted) {
         return { action: "resume_after_compaction" };
       }
-      if (result.ok && result.reason === "no_real_history") {
+      if (
+        result.ok &&
+        result.reason === "no_real_history" &&
+        result.cause !== "output_allowance_exhausted"
+      ) {
         thresholdSuppressionPending = true;
         return { action: "retry_once_without_threshold", reason: "no_real_history" };
       }
@@ -92,10 +104,21 @@ export function isEasyCompactionSafeSeamPause(
 export function createEasyCompactionScheduler(params: {
   boundaries: CompactionBoundaries;
   enabled?: boolean;
+  thresholdEnabled?: boolean;
   onTrigger?: (request: EasyCompactionRequest) => void;
 }): EasyCompactionScheduler {
   let pendingRequest: EasyCompactionRequest | undefined;
   const enabled = params.enabled !== false;
+  const thresholdEnabled = params.thresholdEnabled === true;
+
+  const setPendingRequest = (request: EasyCompactionRequest): EasyCompactionRequest => {
+    const wasPending = pendingRequest !== undefined;
+    pendingRequest = request;
+    if (!wasPending) {
+      params.onTrigger?.(request);
+    }
+    return request;
+  };
 
   return {
     observeProjectedInputTokens(projectedInputTokens, nextBoundaries) {
@@ -104,8 +127,15 @@ export function createEasyCompactionScheduler(params: {
         typeof projectedInputTokens === "number" && Number.isFinite(projectedInputTokens)
           ? Math.max(0, Math.floor(projectedInputTokens))
           : 0;
+      if (pendingRequest?.cause === "output_allowance_exhausted") {
+        if (pendingRequest.boundaries !== boundaries) {
+          pendingRequest = { ...pendingRequest, boundaries };
+        }
+        return pendingRequest;
+      }
       if (
         !enabled ||
+        !thresholdEnabled ||
         boundaries.suppression !== undefined ||
         boundaries.impossibleFitReason !== undefined ||
         normalized < boundaries.compactionTriggerTokens
@@ -122,16 +152,30 @@ export function createEasyCompactionScheduler(params: {
         }
         return pendingRequest;
       }
-      const wasPending = pendingRequest !== undefined;
-      pendingRequest = {
+      return setPendingRequest({
         mechanism: "local_easy",
+        cause: "estimated_threshold",
         projectedInputTokens: normalized,
         boundaries,
-      };
-      if (!wasPending) {
-        params.onTrigger?.(pendingRequest);
+      });
+    },
+    requestImmediateCompaction(cause, nextBoundaries) {
+      const boundaries = nextBoundaries ?? params.boundaries;
+      if (
+        !enabled ||
+        boundaries.suppression !== undefined ||
+        boundaries.impossibleFitReason !== undefined
+      ) {
+        return undefined;
       }
-      return pendingRequest;
+      if (pendingRequest?.cause === cause && pendingRequest.boundaries === boundaries) {
+        return pendingRequest;
+      }
+      return setPendingRequest({
+        mechanism: "local_easy",
+        cause,
+        boundaries,
+      });
     },
     getPendingRequest() {
       return pendingRequest;

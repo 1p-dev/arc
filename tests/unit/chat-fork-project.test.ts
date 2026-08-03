@@ -10,17 +10,23 @@ const mocks = vi.hoisted(() => ({
   deliverSessionInput: vi.fn(),
   ensureAppendableSession: vi.fn(),
   emitSessionIndexUpdated: vi.fn(),
+  extractAttachmentManifestFromText: vi.fn((text: string) => ({ text, attachments: [] })),
+  appendSystemEntryInSessionLane: vi.fn(async () => ({ ok: true })),
 }));
 
 vi.mock("openclaw/plugin-sdk/session-transcript", () => ({
   appendTranscriptMessage: mocks.appendTranscriptMessage,
 }));
 
+vi.mock("openclaw/plugin-sdk/system-entry", () => ({
+  appendSystemEntryInSessionLane: mocks.appendSystemEntryInSessionLane,
+}));
+
 vi.mock("../../plugin/src/chat-attachments.js", () => ({
   appendAttachmentManifestToText: vi.fn((text: string) => text),
   buildAppendedTranscriptMessage: vi.fn(),
   ensureAppendableSession: mocks.ensureAppendableSession,
-  extractAttachmentManifestFromText: vi.fn(() => ({ text: "", attachments: [] })),
+  extractAttachmentManifestFromText: mocks.extractAttachmentManifestFromText,
   transcribeAudioAttachmentRefs: vi.fn(async () => []),
 }));
 
@@ -45,6 +51,12 @@ beforeEach(() => {
   mocks.deliverSessionInput.mockReset();
   mocks.ensureAppendableSession.mockReset();
   mocks.emitSessionIndexUpdated.mockClear();
+  mocks.extractAttachmentManifestFromText.mockReset();
+  mocks.extractAttachmentManifestFromText.mockImplementation((text: string) => ({
+    text,
+    attachments: [],
+  }));
+  mocks.appendSystemEntryInSessionLane.mockClear();
 });
 
 afterEach(() => {
@@ -217,6 +229,7 @@ describe("chat.appendMessage persistence failure", () => {
       input: {
         kind: "user",
         text: "Final voice transcript",
+        inlineTextBytes: Buffer.byteLength("Final voice transcript", "utf8"),
         sessionOverrides: {
           model: "openai/gpt-5.2",
           thinkingLevel: "high",
@@ -235,6 +248,67 @@ describe("chat.appendMessage persistence failure", () => {
         sessionId: "header-only-session",
         createdSession: true,
       },
+    });
+  });
+
+  it("counts malformed attachment blocks as inline text even beside a valid block", async () => {
+    const attachment = {
+      workspaceId: "workspace-1",
+      path: "uploads/voice.webm",
+      fileName: "voice.webm",
+      mimeType: "audio/webm",
+      size: 42,
+    };
+    const validManifest = `<chat-attachments>${JSON.stringify([attachment])}</chat-attachments>`;
+    const malformedManifest = `<chat-attachments>${"x".repeat(30_721)}</chat-attachments>`;
+    const message = `Voice note\n\n${validManifest}\n\n${malformedManifest}`;
+    mocks.extractAttachmentManifestFromText.mockReturnValueOnce({
+      text: "Voice note",
+      attachments: [attachment],
+    });
+    mocks.ensureAppendableSession.mockResolvedValue({
+      agentId: "main",
+      sessionId: "existing-session",
+      filePath: join(directory, "existing.jsonl"),
+      created: false,
+      easySessionVersion: 1,
+    });
+
+    let response: { ok: boolean; payload: any } | undefined;
+    await appendHandler()({
+      params: {
+        sessionKey: "agent:main:aa:voice-chat",
+        message,
+        role: "user",
+        idempotencyKey: "audio-chunk:oversized-malformed",
+        startTurn: true,
+      },
+      respond: (ok: boolean, payload: any) => {
+        response = { ok, payload };
+      },
+    });
+
+    expect(mocks.deliverSessionInput).not.toHaveBeenCalled();
+    expect(mocks.appendTranscriptMessage).not.toHaveBeenCalled();
+    expect(mocks.appendSystemEntryInSessionLane).toHaveBeenCalledWith(
+      expect.objectContaining({
+        sessionKey: "agent:main:aa:voice-chat",
+        type: "inline-user-turn-rejected",
+        data: expect.objectContaining({
+          attemptedBytes: expect.any(Number),
+          limitBytes: 30_720,
+        }),
+      }),
+    );
+    expect(response).toEqual({
+      ok: false,
+      payload: expect.objectContaining({
+        error: "inline_user_turn_rejected",
+        details: expect.objectContaining({
+          inlineUserTurnRejected: true,
+          limitBytes: 30_720,
+        }),
+      }),
     });
   });
 

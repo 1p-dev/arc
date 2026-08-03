@@ -314,7 +314,7 @@ export type AgentCompactionConfig = {
   reserveTokens?: number;
   /** Pi keepRecentTokens budget used for cut-point selection. */
   keepRecentTokens?: number;
-  /** Earlier-only Easy trigger override, clamped to preserve a useful compaction prefix. */
+  /** Optional Easy trigger override, raised when needed to preserve a useful compaction prefix. */
   triggerTokens?: number;
   /** Soft output token target for the durable checkpoint artifact. */
   checkpointOutputAllowanceTokens?: number;

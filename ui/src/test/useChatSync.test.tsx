@@ -1271,6 +1271,162 @@ describe("useChatSync", () => {
     await waitFor(() => expect(result.current.queuedCount).toBe(0));
   });
 
+  it("restores an oversized rejected turn to the composer callback", async () => {
+    const gateway = new MockGatewayClient();
+    const originalRequest = gateway.request.getMockImplementation()!;
+    gateway.request.mockImplementation(async (method, params) => {
+      if (method === "agent") {
+        return {
+          ok: false,
+          error: {
+            code: "INVALID_REQUEST",
+            message: "Inline user text is too large.",
+            details: {
+              inlineUserTurnRejected: true,
+              code: "inline_user_turn_rejected",
+              attemptedBytes: 30_721,
+              limitBytes: 30_720,
+            },
+          },
+        };
+      }
+      return originalRequest(method, params);
+    });
+    const sessionKey = "agent:test:aa:inline-turn-rejected";
+    const onInlineUserTurnRejected = vi.fn();
+    const { result } = renderHook(
+      () =>
+        useChatSync(sessionKey, {
+          agentId: "test",
+          onInlineUserTurnRejected,
+        }),
+      { wrapper: createWrapper(gateway) },
+    );
+    await waitFor(() => expect(result.current.isLoadingHistory).toBe(false));
+
+    await act(async () => {
+      await result.current.sendMessage("restore this exact draft");
+    });
+
+    expect(onInlineUserTurnRejected).toHaveBeenCalledOnce();
+    expect(onInlineUserTurnRejected).toHaveBeenCalledWith("restore this exact draft");
+    expect(result.current.queuedCount).toBe(0);
+    expect(result.current.isQueuePaused).toBe(false);
+    expect(JSON.stringify(result.current.messages)).not.toContain("restore this exact draft");
+    expect(mocks.toastError).not.toHaveBeenCalled();
+    const stored = window.localStorage.getItem(`agency-agent:chat-queue:${sessionKey}`);
+    expect(stored === null || JSON.parse(stored).pending?.length === 0).toBe(true);
+  });
+
+  it("keeps attachments recoverable when an oversized turn is rejected", async () => {
+    const gateway = new MockGatewayClient();
+    const originalRequest = gateway.request.getMockImplementation()!;
+    gateway.request.mockImplementation(async (method, params) => {
+      if (method === "agent") {
+        return {
+          ok: false,
+          error: {
+            code: "INVALID_REQUEST",
+            message: "Inline user text is too large.",
+            details: {
+              inlineUserTurnRejected: true,
+              code: "inline_user_turn_rejected",
+              attemptedBytes: 30_721,
+              limitBytes: 30_720,
+            },
+          },
+        };
+      }
+      return originalRequest(method, params);
+    });
+    const sessionKey = "agent:test:aa:inline-turn-attachment-rejected";
+    const onInlineUserTurnRejected = vi.fn();
+    const { result } = renderHook(
+      () =>
+        useChatSync(sessionKey, {
+          agentId: "test",
+          onInlineUserTurnRejected,
+        }),
+      { wrapper: createWrapper(gateway) },
+    );
+    await waitFor(() => expect(result.current.isLoadingHistory).toBe(false));
+
+    await act(async () => {
+      await result.current.sendMessage("edit this retained draft", undefined, [
+        {
+          mimeType: "image/png",
+          fileName: "retained-image.png",
+          workspaceId: "workspace-1",
+          path: "uploads/retained-image.png",
+          size: 42,
+          url: "https://localhost/files/retained-image.png",
+        },
+      ]);
+    });
+
+    expect(onInlineUserTurnRejected).not.toHaveBeenCalled();
+    expect(result.current.queuedCount).toBe(1);
+    expect(result.current.isQueuePaused).toBe(true);
+    expect(JSON.stringify(result.current.queuedMessages)).toContain("retained-image.png");
+    expect(JSON.stringify(result.current.queuedMessages)).toContain("edit this retained draft");
+    expect(mocks.toastError).not.toHaveBeenCalled();
+  });
+
+  it("parks a late oversized rejection under its origin chat after navigation", async () => {
+    const gateway = new MockGatewayClient();
+    const rejectionGate = deferred();
+    const originalRequest = gateway.request.getMockImplementation()!;
+    gateway.request.mockImplementation(async (method, params) => {
+      if (method === "agent") {
+        await rejectionGate.promise;
+        return {
+          ok: false,
+          error: {
+            code: "INVALID_REQUEST",
+            message: "Inline user text is too large.",
+            details: {
+              inlineUserTurnRejected: true,
+              code: "inline_user_turn_rejected",
+              attemptedBytes: 30_721,
+              limitBytes: 30_720,
+            },
+          },
+        };
+      }
+      return originalRequest(method, params);
+    });
+    const chatA = "agent:test:aa:inline-rejection-origin-a";
+    const chatB = "agent:test:aa:inline-rejection-current-b";
+    const onInlineUserTurnRejected = vi.fn();
+    const { result, rerender } = renderHook(
+      ({ sessionKey }: { sessionKey: string }) =>
+        useChatSync(sessionKey, {
+          agentId: "test",
+          onInlineUserTurnRejected,
+        }),
+      { wrapper: createWrapper(gateway), initialProps: { sessionKey: chatA } },
+    );
+    await waitFor(() => expect(result.current.isLoadingHistory).toBe(false));
+
+    let send: Promise<void> | undefined;
+    await act(async () => {
+      send = result.current.sendMessage("private oversized text from chat A");
+      await Promise.resolve();
+    });
+    rerender({ sessionKey: chatB });
+    await act(async () => {
+      rejectionGate.resolve();
+      await send;
+    });
+
+    expect(onInlineUserTurnRejected).not.toHaveBeenCalled();
+    const storedA = window.localStorage.getItem(`agency-agent:chat-queue:${chatA}`) ?? "";
+    const storedB = window.localStorage.getItem(`agency-agent:chat-queue:${chatB}`) ?? "";
+    expect(storedA).toContain("private oversized text from chat A");
+    expect(JSON.parse(storedA)).toMatchObject({ paused: true });
+    expect(storedB).not.toContain("private oversized text from chat A");
+  });
+
   it("parks an unpersisted server rejection and shows a local toast", async () => {
     const gateway = new MockGatewayClient();
     const originalRequest = gateway.request.getMockImplementation()!;

@@ -113,6 +113,51 @@ describe("chat request rejection persistence", () => {
     });
   });
 
+  it("never sends an inline-turn rejection through generic body persistence", async () => {
+    const respond = vi.fn();
+    const options = requestOptions(respond);
+    options.extraHandlers.agent = ({ respond: reject }) => {
+      reject(false, undefined, {
+        code: "INVALID_REQUEST",
+        message: "Inline user text is too large.",
+        details: {
+          inlineUserTurnRejected: true,
+          code: "inline_user_turn_rejected",
+          attemptedBytes: 30_721,
+          limitBytes: 30_720,
+        },
+      });
+    };
+
+    await handleGatewayRequest(options);
+
+    expect(state.persist).not.toHaveBeenCalled();
+    expect(respond).toHaveBeenCalledWith(
+      false,
+      undefined,
+      expect.objectContaining({
+        details: expect.objectContaining({ inlineUserTurnRejected: true }),
+      }),
+      undefined,
+    );
+  });
+
+  it("never persists an oversized body even when an earlier failure is untyped", async () => {
+    const respond = vi.fn();
+    const options = requestOptions(respond);
+    (options.req.params as { message: string }).message = "private".repeat(5_000);
+
+    await handleGatewayRequest(options);
+
+    expect(state.persist).not.toHaveBeenCalled();
+    expect(respond).toHaveBeenCalledWith(
+      false,
+      undefined,
+      expect.objectContaining({ message: "request rejected" }),
+      undefined,
+    );
+  });
+
   it("persists a valid chat handler throw before responding", async () => {
     const gate = deferred<{ ok: true; recorded: true }>();
     state.persist.mockReturnValueOnce(gate.promise);

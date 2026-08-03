@@ -48,6 +48,7 @@ export const SYSTEM_ENTRY_TYPE_VALUES = [
   "auth", // auth / permission failure
   "timeout", // request timed out
   "context-overflow", // context window exceeded
+  "inline-user-turn-rejected", // inline user text exceeded the gateway byte limit
   "transport", // econnreset / socket hang up / cloudflare html, etc.
   "run-incomplete", // run ended failed but no detailed error was captured (UI offers "continue")
   "model-fallback", // switched to a fallback model

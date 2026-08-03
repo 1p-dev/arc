@@ -114,15 +114,16 @@ describe("resolveCompactionBoundaries", () => {
         modelContextWindow: 32_000,
         effectiveContextWindowTokens: 32_000,
         compactionReserveTokens: 16_384,
+        managedCompaction: true,
         estimatedImmutablePromptTokens: 16_584,
         compactionKeepRecentTokens: 20_000,
       }),
     ).toMatchObject({
-      compactionTriggerTokens: 31_000,
-      warningBoundaryTokens: 21_000,
+      compactionTriggerTokens: 32_000,
+      warningBoundaryTokens: 22_000,
       reasons: expect.arrayContaining([
-        "compaction_trigger:model_relative_viability_floor",
-        "compaction_viability:checkpoint_reduction_floor_applied",
+        "compaction_trigger:managed_physical_window",
+        "compaction_viability:provider_output_allowance_guard",
         "compaction_viability:latest_safe_cap_applied",
       ]),
       diagnostics: {
@@ -130,11 +131,11 @@ describe("resolveCompactionBoundaries", () => {
         estimatedImmutablePromptTokens: 16_584,
         retainedHistoryTargetTokens: 20_000,
         checkpointAllowanceTokens: 10_000,
-        replyHeadroomTokens: 1_000,
+        replyHeadroomTokens: 0,
         minimumSavingsTokens: 1_000,
-        compactionTriggerTokens: 31_000,
+        compactionTriggerTokens: 32_000,
         reasons: expect.arrayContaining([
-          "compaction_trigger:model_relative_viability_floor",
+          "compaction_trigger:managed_physical_window",
           "compaction_viability:latest_safe_cap_applied",
         ]),
       },
@@ -150,9 +151,11 @@ describe("resolveCompactionBoundaries", () => {
         modelContextWindow: 64_000,
         effectiveContextWindowTokens: 64_000,
         compactionReserveTokens: 20_000,
+        managedCompaction: true,
         estimatedImmutablePromptTokens: 20_000,
         compactionKeepRecentTokens: 20_000,
         checkpointOutputAllowanceTokens: 6_000,
+        compactionTriggerTokens: 40_000,
       }),
     ).toMatchObject({
       compactionTriggerTokens: 47_000,
@@ -219,7 +222,9 @@ describe("resolveCompactionBoundaries", () => {
       modelContextWindow: 32_000,
       effectiveContextWindowTokens: 32_000,
       compactionReserveTokens: 16_384,
+      managedCompaction: true,
       compactionKeepRecentTokens: 10_000,
+      compactionTriggerTokens: 0,
     };
     const finalBoundaries = resolveCompactionBoundaries({
       ...commonBoundaryParams,
@@ -246,7 +251,9 @@ describe("resolveCompactionBoundaries", () => {
       modelContextWindow: 64_000,
       effectiveContextWindowTokens: 64_000,
       compactionReserveTokens: 20_000,
+      managedCompaction: true,
       compactionKeepRecentTokens: 20_000,
+      compactionTriggerTokens: 1,
     };
 
     const initial = resolveCompactionBoundaries({
@@ -258,7 +265,7 @@ describe("resolveCompactionBoundaries", () => {
       estimatedImmutablePromptTokens: 20_000,
     });
 
-    expect(initial.compactionTriggerTokens).toBe(44_000);
+    expect(initial.compactionTriggerTokens).toBe(41_000);
     expect(afterToolLoad).toMatchObject({
       compactionTriggerTokens: 51_000,
       diagnostics: {
@@ -268,7 +275,7 @@ describe("resolveCompactionBoundaries", () => {
     });
   });
 
-  it("keeps the reserve-derived trigger when it already leaves a reductive prefix", () => {
+  it("ignores the Pi reserve for the default managed trigger", () => {
     expect(
       resolveCompactionBoundaries({
         cfg: undefined,
@@ -277,15 +284,16 @@ describe("resolveCompactionBoundaries", () => {
         modelContextWindow: 64_000,
         effectiveContextWindowTokens: 64_000,
         compactionReserveTokens: 20_000,
+        managedCompaction: true,
         estimatedImmutablePromptTokens: 10_000,
         compactionKeepRecentTokens: 20_000,
       }),
     ).toMatchObject({
-      compactionTriggerTokens: 44_000,
-      warningBoundaryTokens: 34_000,
+      compactionTriggerTokens: 64_000,
+      warningBoundaryTokens: 54_000,
       reasons: expect.arrayContaining([
-        "compaction_trigger:effective_window_minus_reserve",
-        "compaction_viability:reserve_trigger_sufficient",
+        "compaction_trigger:managed_physical_window",
+        "compaction_viability:provider_output_allowance_guard",
       ]),
     });
   });
@@ -299,6 +307,7 @@ describe("resolveCompactionBoundaries", () => {
         modelContextWindow: 64_000,
         effectiveContextWindowTokens: 64_000,
         compactionReserveTokens: 20_000,
+        managedCompaction: true,
         estimatedImmutablePromptTokens: 25_000,
         compactionKeepRecentTokens: 20_000,
         compactionTriggerTokens: 30_000,
@@ -312,7 +321,7 @@ describe("resolveCompactionBoundaries", () => {
     });
   });
 
-  it("clamps an explicitly late trigger to the model-relative default", () => {
+  it("honors an explicitly late trigger when it remains viable", () => {
     expect(
       resolveCompactionBoundaries({
         cfg: undefined,
@@ -321,16 +330,15 @@ describe("resolveCompactionBoundaries", () => {
         modelContextWindow: 64_000,
         effectiveContextWindowTokens: 64_000,
         compactionReserveTokens: 20_000,
+        managedCompaction: true,
         estimatedImmutablePromptTokens: 25_000,
         compactionKeepRecentTokens: 20_000,
         compactionTriggerTokens: 60_000,
       }),
     ).toMatchObject({
-      compactionTriggerTokens: 56_000,
-      warningBoundaryTokens: 46_000,
-      reasons: expect.arrayContaining([
-        "compaction_trigger:configured_clamped_to_model_relative_default",
-      ]),
+      compactionTriggerTokens: 60_000,
+      warningBoundaryTokens: 50_000,
+      reasons: expect.arrayContaining(["compaction_trigger:configured"]),
     });
   });
 
@@ -343,6 +351,7 @@ describe("resolveCompactionBoundaries", () => {
         modelContextWindow: 64_000,
         effectiveContextWindowTokens: 64_000,
         compactionReserveTokens: 20_000,
+        managedCompaction: true,
         estimatedImmutablePromptTokens: 10_000,
         compactionKeepRecentTokens: 20_000,
         compactionTriggerTokens: 42_000,
@@ -354,7 +363,7 @@ describe("resolveCompactionBoundaries", () => {
     });
   });
 
-  it("preserves minimum reply headroom for a managed trigger when reserve is below it", () => {
+  it("does not impose reply headroom on the managed physical trigger", () => {
     expect(
       resolveCompactionBoundaries({
         cfg: undefined,
@@ -363,12 +372,13 @@ describe("resolveCompactionBoundaries", () => {
         modelContextWindow: 32_000,
         effectiveContextWindowTokens: 32_000,
         compactionReserveTokens: 100,
+        managedCompaction: true,
         estimatedImmutablePromptTokens: 10_000,
         compactionKeepRecentTokens: 10_000,
       }),
     ).toMatchObject({
-      compactionTriggerTokens: 31_000,
-      warningBoundaryTokens: 21_000,
+      compactionTriggerTokens: 32_000,
+      warningBoundaryTokens: 22_000,
     });
   });
 
@@ -389,7 +399,7 @@ describe("resolveCompactionBoundaries", () => {
     expect(resolved.diagnostics).toBeUndefined();
   });
 
-  it("marks a managed mandatory prompt that cannot leave reply headroom", () => {
+  it("lets the provider confirm a mandatory prompt that still fits physically", () => {
     expect(
       resolveCompactionBoundaries({
         cfg: undefined,
@@ -398,12 +408,34 @@ describe("resolveCompactionBoundaries", () => {
         modelContextWindow: 16_000,
         effectiveContextWindowTokens: 16_000,
         compactionReserveTokens: 16_384,
+        managedCompaction: true,
         estimatedImmutablePromptTokens: 15_000,
         compactionKeepRecentTokens: 20_000,
       }),
     ).toMatchObject({
-      compactionTriggerTokens: 15_000,
-      warningBoundaryTokens: 5_000,
+      compactionTriggerTokens: 16_000,
+      warningBoundaryTokens: 6_000,
+      reasons: expect.not.arrayContaining([
+        "compaction_viability:base_prompt_exceeds_model_window",
+      ]),
+    });
+  });
+
+  it("marks a managed mandatory prompt that fills the physical window", () => {
+    expect(
+      resolveCompactionBoundaries({
+        cfg: undefined,
+        provider: "test",
+        model: "impossible-16k",
+        modelContextWindow: 16_000,
+        effectiveContextWindowTokens: 16_000,
+        compactionReserveTokens: 16_384,
+        managedCompaction: true,
+        estimatedImmutablePromptTokens: 16_000,
+        compactionKeepRecentTokens: 20_000,
+      }),
+    ).toMatchObject({
+      compactionTriggerTokens: 16_000,
       impossibleFitReason: "base_prompt_exceeds_model_window",
       reasons: expect.arrayContaining(["compaction_viability:base_prompt_exceeds_model_window"]),
     });

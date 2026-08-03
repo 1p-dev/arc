@@ -14,6 +14,7 @@ const mocks = vi.hoisted(() => ({
   steerSystemEntryIntoActiveRun: vi.fn(() => false),
   steerIntoActiveRun: vi.fn(() => false),
   appendSystemEntryInSessionLane: vi.fn(async () => ({ ok: true })),
+  appendInlineUserTurnRejectionSystemEntry: vi.fn(async () => ({ ok: true })),
 }));
 
 vi.mock("../../gateway/session-utils.js", () => ({
@@ -25,9 +26,21 @@ vi.mock("../steering.js", () => ({
   steerIntoActiveRun: mocks.steerIntoActiveRun,
 }));
 
-vi.mock("../../gateway/system-entry.js", () => ({
-  appendSystemEntryInSessionLane: mocks.appendSystemEntryInSessionLane,
-}));
+vi.mock("../../gateway/system-entry.js", async (importOriginal) => {
+  const original = await importOriginal<typeof import("../../gateway/system-entry.js")>();
+  return {
+    ...original,
+    appendSystemEntryInSessionLane: mocks.appendSystemEntryInSessionLane,
+  };
+});
+
+vi.mock("../../gateway/inline-user-turn-limit.js", async (importOriginal) => {
+  const original = await importOriginal<typeof import("../../gateway/inline-user-turn-limit.js")>();
+  return {
+    ...original,
+    appendInlineUserTurnRejectionSystemEntry: mocks.appendInlineUserTurnRejectionSystemEntry,
+  };
+});
 
 import { createGatewaySessionInputDeliveryService } from "./gateway.js";
 
@@ -38,11 +51,140 @@ afterEach(() => {
   mocks.steerSystemEntryIntoActiveRun.mockClear();
   mocks.steerIntoActiveRun.mockClear();
   mocks.appendSystemEntryInSessionLane.mockClear();
+  mocks.appendInlineUserTurnRejectionSystemEntry.mockClear();
   for (const db of databases.splice(0)) db.close();
 });
 
 describe("trusted session input run authority", () => {
-  it("reconciles aliases against the canonical queued chat and scopes missing results", () => {
+  it("rejects oversized user text before SQLite enqueue and queues only the warning", async () => {
+    const db = new (requireNodeSqlite().DatabaseSync)(":memory:");
+    databases.push(db);
+    migrateEasyDb(db);
+    const service = createGatewaySessionInputDeliveryService({
+      store: createSessionInputQueueStore(db),
+      logger: { warn: vi.fn() },
+      subagent: {
+        waitForRun: vi.fn(async () => ({ status: "ok" as const })),
+      },
+      runFromStoredAuthority: vi.fn(async () => ({ runId: "unused" })),
+    });
+    await expect(
+      service.deliver({
+        sessionKey: "agent:main:main",
+        idempotencyKey: "oversized-turn-1",
+        input: { kind: "user", text: "x".repeat(30_721) },
+      }),
+    ).rejects.toMatchObject({
+      code: "inline_user_turn_rejected",
+      details: {
+        inlineUserTurnRejected: true,
+        attemptedBytes: 30_721,
+        limitBytes: 30_720,
+      },
+    });
+    expect(db.prepare("SELECT COUNT(*) AS count FROM session_input_queue").get()).toMatchObject({
+      count: 0,
+    });
+    expect(mocks.appendInlineUserTurnRejectionSystemEntry).toHaveBeenCalledWith({
+      sessionKey: "agent:main:main",
+      rejection: { attemptedBytes: 30_721, limitBytes: 30_720 },
+      idempotencyKey: "oversized-turn-1:inline-user-turn-rejected",
+      sessionEntry: { sessionId: "main-session" },
+      storePath: "missing-sessions.db",
+      agentId: "main",
+    });
+  });
+
+  it("does not count a validated pasted-text attachment manifest as inline text", async () => {
+    const db = new (requireNodeSqlite().DatabaseSync)(":memory:");
+    databases.push(db);
+    migrateEasyDb(db);
+    const service = createGatewaySessionInputDeliveryService({
+      store: createSessionInputQueueStore(db),
+      logger: { warn: vi.fn() },
+      subagent: {
+        waitForRun: vi.fn(async () => ({ status: "ok" as const })),
+      },
+      runFromStoredAuthority: vi.fn(async () => ({ runId: "unused" })),
+    });
+    const manifest = `<chat-attachments>${JSON.stringify([
+      {
+        workspaceId: "workspace-1",
+        path: "uploads/pasted-text.txt",
+        fileName: "pasted-text.txt",
+        mimeType: "text/plain",
+        size: 900_000,
+      },
+    ])}</chat-attachments>`;
+
+    const receipt = await service.deliver({
+      sessionKey: "agent:main:main",
+      idempotencyKey: "attachment-turn-1",
+      input: { kind: "user", text: `${"x".repeat(30_720)}\n\n${manifest}` },
+    });
+
+    expect(receipt.status).toBe("queued");
+    expect(mocks.appendInlineUserTurnRejectionSystemEntry).not.toHaveBeenCalled();
+  });
+
+  it("uses the trusted pre-transformation byte count for attachment-derived text", async () => {
+    const db = new (requireNodeSqlite().DatabaseSync)(":memory:");
+    databases.push(db);
+    migrateEasyDb(db);
+    const service = createGatewaySessionInputDeliveryService({
+      store: createSessionInputQueueStore(db),
+      logger: { warn: vi.fn() },
+      subagent: {
+        waitForRun: vi.fn(async () => ({ status: "ok" as const })),
+      },
+      runFromStoredAuthority: vi.fn(async () => ({ runId: "unused" })),
+    });
+
+    const receipt = await service.deliver({
+      sessionKey: "agent:main:main",
+      idempotencyKey: "attachment-transcript-1",
+      input: {
+        kind: "user",
+        text: "derived transcript ".repeat(2_000),
+        inlineTextBytes: 14,
+      },
+    });
+
+    expect(receipt.status).toBe("queued");
+    expect(db.prepare("SELECT COUNT(*) AS count FROM session_input_queue").get()).toMatchObject({
+      count: 1,
+    });
+    expect(mocks.appendInlineUserTurnRejectionSystemEntry).not.toHaveBeenCalled();
+  });
+
+  it("keeps accepted system-input delivery synchronous", () => {
+    const db = new (requireNodeSqlite().DatabaseSync)(":memory:");
+    databases.push(db);
+    migrateEasyDb(db);
+    const service = createGatewaySessionInputDeliveryService({
+      store: createSessionInputQueueStore(db),
+      logger: { warn: vi.fn() },
+      subagent: {
+        waitForRun: vi.fn(async () => ({ status: "ok" as const })),
+      },
+      runFromStoredAuthority: vi.fn(async () => ({ runId: "unused" })),
+    });
+
+    const receipt = service.deliver({
+      sessionKey: "agent:main:main",
+      idempotencyKey: "system-input-1",
+      input: {
+        kind: "system",
+        type: "tool-call-recovery",
+        text: "Recover the malformed tool call.",
+      },
+    });
+
+    expect(receipt).not.toBeInstanceOf(Promise);
+    expect(receipt).toMatchObject({ status: "queued" });
+  });
+
+  it("reconciles aliases against the canonical queued chat and scopes missing results", async () => {
     const db = new (requireNodeSqlite().DatabaseSync)(":memory:");
     databases.push(db);
     migrateEasyDb(db);
@@ -63,7 +205,7 @@ describe("trusted session input run authority", () => {
     };
     mocks.loadSessionEntry.mockReturnValueOnce(canonical).mockReturnValueOnce(canonical);
 
-    service.deliver({
+    await service.deliver({
       sessionKey: "agent:main:voice-chat-alias",
       idempotencyKey: "voice-message-1",
       input: { kind: "user", text: "Voice transcript" },
@@ -112,7 +254,7 @@ describe("trusted session input run authority", () => {
         runAuthority === "owner" ? ownerRun(params) : ordinaryRun(params),
     });
 
-    const receipt = service.deliverWithRunAuthority(
+    const receipt = await service.deliverWithRunAuthority(
       {
         sessionKey: "agent:main:main",
         idempotencyKey: "connection-status:connected",
@@ -174,7 +316,7 @@ describe("trusted session input run authority", () => {
       },
       runFromStoredAuthority: (params) => ordinaryRun(params),
     });
-    const receipt = service.deliver({
+    const receipt = await service.deliver({
       sessionKey: "agent:main:main",
       idempotencyKey: "legacy-callback-key",
       input: {
@@ -230,7 +372,7 @@ describe("trusted session input run authority", () => {
       runFromStoredAuthority: storedAuthorization,
     });
 
-    const receipt = service.deliverWithModelOverrideAuthorization({
+    const receipt = await service.deliverWithModelOverrideAuthorization({
       sessionKey: "agent:main:main",
       idempotencyKey: "voice-message:model-override",
       input: {

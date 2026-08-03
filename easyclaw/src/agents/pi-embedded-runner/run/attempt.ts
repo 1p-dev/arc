@@ -67,6 +67,7 @@ import {
   isEasyCompactionSafeSeamPause,
   pauseForPendingEasyCompaction,
   type EasyCompactionRequest,
+  type EasyCompactionSafeSeamPause,
 } from "../../compaction-scheduler.js";
 import {
   createCompactionWarningMonitor,
@@ -164,6 +165,7 @@ import { log } from "../logger.js";
 import { buildEmbeddedMessageActionDiscoveryInput } from "../message-action-discovery-input.js";
 import { buildModelAliasLines } from "../model.js";
 import { shouldEnableOpenAIResponsesServerCompaction } from "../openai-stream-wrappers.js";
+import { wrapStreamFnOutputAllowanceGuard } from "../output-allowance-guard.js";
 import { resolveOrdinaryAgentPromptResources } from "../prompt-resource-policy.js";
 import {
   resolveProviderFirstContentTimeoutMs,
@@ -2623,6 +2625,14 @@ export async function runEmbeddedAttempt(
       });
       const activeSession = session;
       const activeSessionManager = sessionManager;
+      const captureEasyCompactionPause = (pause: EasyCompactionSafeSeamPause) => {
+        easyCompactionPausedRequest = pause.request;
+        easyCompactionPaused = true;
+        easyCompactionSafeSeamSnapshot = captureEasyCompactionSafeSeamSnapshot({
+          session: activeSession,
+          sessionManager: activeSessionManager,
+        });
+      };
       let fallbackSystemEntry = params.resumeFailedTurn
         ? undefined
         : prepareFallbackTransitionContext({
@@ -2742,12 +2752,7 @@ export async function runEmbeddedAttempt(
                   // zero-usage assistant error. Capture the control signal at
                   // its source so the later message_end observation cannot
                   // erase the pending request before run.ts receives it.
-                  easyCompactionPausedRequest = pause.request;
-                  easyCompactionPaused = true;
-                  easyCompactionSafeSeamSnapshot = captureEasyCompactionSafeSeamSnapshot({
-                    session: activeSession,
-                    sessionManager: activeSessionManager,
-                  });
+                  captureEasyCompactionPause(pause);
                 });
               },
             }
@@ -2838,6 +2843,19 @@ export async function runEmbeddedAttempt(
         activeSession.agent.streamFunction = wrapOllamaCompatNumCtx(
           activeSession.agent.streamFunction,
           numCtx,
+        );
+      }
+
+      // Install this next to the provider transport. Every wrapper added below
+      // can still modify the context before the public Pi allowance clamp sees it.
+      if (managedCompactionSession) {
+        activeSession.agent.streamFunction = wrapStreamFnOutputAllowanceGuard(
+          activeSession.agent.streamFunction,
+          {
+            getScheduler: () => easyCompactionScheduler,
+            getBoundaries: () => compactionBoundaries,
+            onPause: captureEasyCompactionPause,
+          },
         );
       }
 
@@ -3547,6 +3565,7 @@ export async function runEmbeddedAttempt(
               modelContextWindow,
               effectiveContextWindowTokens,
               compactionReserveTokens,
+              managedCompaction: managedCompactionSession,
               ...(managedCompactionSession && compactionKeepRecentTokens !== undefined
                 ? {
                     estimatedImmutablePromptTokens:
@@ -3560,8 +3579,9 @@ export async function runEmbeddedAttempt(
                 /* secret-scan-ok -- token count */ managedCompactionSession
                   ? params.config?.agents?.defaults?.compaction?.triggerTokens
                   : undefined,
-              // Safeguard mode disables Pi's threshold and gives the trigger to Easy.
-              // Explicit default mode keeps Pi-native threshold behavior.
+              // Safeguard mode disables Pi's reserve threshold. Easy observes
+              // only an explicit early trigger and the precise output guard.
+              // Explicit default mode keeps Pi-native reserve behavior.
               automaticCompactionEnabled: managedCompactionSession
                 ? true
                 : settingsManager.getCompactionEnabled(),
@@ -3603,7 +3623,9 @@ export async function runEmbeddedAttempt(
             managedCompactionSession && !preflightImpossibleFitReason
               ? createEasyCompactionScheduler({
                   boundaries,
-                  enabled: !params.suppressEasyCompaction,
+                  thresholdEnabled:
+                    params.config?.agents?.defaults?.compaction?.triggerTokens !== undefined &&
+                    !params.suppressEasyCompaction,
                 })
               : undefined;
 

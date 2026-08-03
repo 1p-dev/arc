@@ -625,8 +625,8 @@ export async function runEmbeddedPiAgent(
         modelContextWindow: runtimeModel.contextWindow,
         defaultTokens: DEFAULT_CONTEXT_TOKENS,
       });
-      // Apply contextTokens cap to model so pi-coding-agent's auto-compaction
-      // threshold uses the effective limit, not the native context window.
+      // Apply the contextTokens cap to Pi's model so native compaction and the
+      // provider output-allowance clamp use the effective physical window.
       let effectiveModel =
         ctxInfo.tokens < (runtimeModel.contextWindow ?? Infinity)
           ? { ...runtimeModel, contextWindow: ctxInfo.tokens }
@@ -1557,28 +1557,13 @@ export async function runEmbeddedPiAgent(
               })()
             : null;
 
-          // REACTIVE overflow-recovery path. This block is the ONLY auto-
-          // compaction trigger for sessions whose model does NOT pass
-          // `shouldEnableOpenAIResponsesServerCompaction` -- i.e. everything
-          // except direct OpenAI on api.openai.com with `openai-responses`
-          // api. For those, OpenAI's server has already compacted around 70%
-          // of catalog (openai-stream-wrappers.ts:resolveOpenAIResponsesCompactThreshold)
-          // and we'd only land here if their server pass failed too.
-          //
-          // For openai-codex / chatgpt.com, anthropic, openrouter, xai,
-          // google, mistral, etc.: there is NO proactive trigger. The agent
-          // hits the wall (~100% of provider-enforced window), the provider
-          // returns a `context_window_exceeded`-style error,
-          // isLikelyContextOverflowError matches, and we compact + retry
-          // here. Up to MAX_OVERFLOW_COMPACTION_ATTEMPTS (= 3) per run.
-          //
-          // Operator-visible cost: the failed model call must round-trip
-          // before we react, so the user sees a stutter; then we compact a
-          // near-full transcript which is the SLOW case. A future
-          // near-compaction-threshold hook (engram/inbox/2026-06-02-todo-
-          // pre-compaction-hook.md) would fire a client-side compact earlier
-          // so this block becomes the last-resort safety net rather than the
-          // primary path for non-OpenAI-direct providers.
+          // Provider-confirmed overflow is the last-resort recovery path.
+          // Ordinarily the transport guard pauses before dispatch when Pi's
+          // available output collapses to its one-token floor. If provider
+          // accounting still rejects the request, compact the older completed
+          // history here and retry the protected current turn. Direct OpenAI
+          // Responses requests may already have passed through server-side
+          // compaction before reaching this fallback.
           if (contextOverflowError) {
             const providerConfirmedOverflow =
               contextOverflowError.source === "assistantError" ||
@@ -2228,6 +2213,7 @@ export async function runEmbeddedPiAgent(
             (attempt.easyCompactionPaused || lastAssistant?.stopReason !== "error")
           ) {
             const request = attempt.easyCompactionRequest;
+            const outputAllowanceExhausted = request.cause === "output_allowance_exhausted";
             const localCompactionDiagId = createCompactionDiagId();
             const localRuntimeContext = {
               ...buildEmbeddedCompactionRuntimeContext({
@@ -2257,15 +2243,18 @@ export async function runEmbeddedPiAgent(
               diagId: localCompactionDiagId,
               trigger: "local_easy",
               mechanism: request.mechanism,
-              currentTokenCount: request.projectedInputTokens,
+              ...(request.projectedInputTokens !== undefined
+                ? { currentTokenCount: request.projectedInputTokens }
+                : {}),
               triggerPolicy: request.boundaries.diagnostics,
             };
             log.info(
               `[compaction] mechanism=local_easy provider=${provider}/${modelId} ` +
+                `cause=${request.cause} ` +
                 `contextWindow=${request.boundaries.contextWindowTokens} ` +
                 `warningBoundary=${request.boundaries.warningBoundaryTokens} ` +
                 `trigger=${request.boundaries.compactionTriggerTokens} ` +
-                `observedContext=${request.projectedInputTokens}`,
+                `observedContext=${request.projectedInputTokens ?? "provider_output_floor"}`,
             );
             const localEngineOwnsCompaction = contextEngine.info.ownsCompaction === true;
             const localCompactionOperationId = `${params.runId}:${localCompactionDiagId}`;
@@ -2309,9 +2298,11 @@ export async function runEmbeddedPiAgent(
                 sessionKey: params.sessionKey,
                 sessionFile: params.sessionFile,
                 tokenBudget: ctxInfo.tokens,
-                currentTokenCount: request.projectedInputTokens,
-                force: false,
-                compactionTarget: "threshold",
+                ...(request.projectedInputTokens !== undefined
+                  ? { currentTokenCount: request.projectedInputTokens }
+                  : {}),
+                force: outputAllowanceExhausted,
+                compactionTarget: outputAllowanceExhausted ? "budget" : "threshold",
                 runtimeContext: localRuntimeContext,
               });
               if (compactResult.ok && compactResult.compacted) {
@@ -2369,8 +2360,10 @@ export async function runEmbeddedPiAgent(
               }
             }
             if (attempt.easyCompactionPaused) {
-              const pausedResolution =
-                easyCompactionContinuationGate.resolvePausedCompaction(compactResult);
+              const pausedResolution = easyCompactionContinuationGate.resolvePausedCompaction({
+                ...compactResult,
+                cause: request.cause,
+              });
               if (pausedResolution.action === "resume_after_compaction") {
                 // The persisted assistant/tool batch remains the active turn.
                 // Reload it and continue before the provider subcall we paused.

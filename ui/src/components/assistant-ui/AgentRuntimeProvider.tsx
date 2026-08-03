@@ -25,6 +25,7 @@ import {
 import { convertToThreadMessages } from "@/lib/message-converter";
 import type { RawChatMessage, ThreadMessageLike } from "@/lib/message-converter";
 import { chatDebug } from "@/lib/chat-debug";
+import { writeComposerDraft } from "@/lib/composer-drafts";
 import {
   entryNavigationKey,
   type EntryNavigationTarget,
@@ -434,6 +435,10 @@ export function AgentRuntimeProvider({
     setReplyCompletionRevision((revision) => revision + 1);
     onRunComplete?.(info);
   }, [onRunComplete]);
+  const rejectedDraftRestoreRef = useRef<(text: string) => void>(() => {});
+  const handleInlineUserTurnRejected = useCallback((text: string) => {
+    rejectedDraftRestoreRef.current(text);
+  }, []);
 
   const {
     messages,
@@ -472,6 +477,7 @@ export function AgentRuntimeProvider({
     stripAssistantText,
     onToolComplete,
     onRunComplete: handleRunComplete,
+    onInlineUserTurnRejected: handleInlineUserTurnRejected,
     applyQueuedSessionSettings,
   });
 
@@ -1060,6 +1066,12 @@ export function AgentRuntimeProvider({
       }
     },
   });
+  rejectedDraftRestoreRef.current = (text) => {
+    const currentText = runtime.thread.composer.getState().text;
+    const restoredText = currentText ? `${currentText}\n\n${text}` : text;
+    writeComposerDraft(draftId, restoredText);
+    runtime.thread.composer.setText(restoredText);
+  };
 
   // Audio recording: hand a small IndexedDB job reference to the durable chat
   // outbox. The outbox owns upload, ordering and server delivery from here.

@@ -7,16 +7,12 @@ import {
   estimateContextChars,
   estimateMessageCharsCached,
   getToolResultText,
-  invalidateMessageCharsCacheEntry,
   isToolResultMessage,
 } from "./tool-result-char-estimator.js";
 
 // Keep a conservative input budget to absorb tokenizer variance and provider framing overhead.
 const CONTEXT_INPUT_HEADROOM_RATIO = 0.75;
 const SINGLE_TOOL_RESULT_CONTEXT_SHARE = 0.5;
-// High-water mark: if context exceeds this ratio after tool-result compaction,
-// trigger full session compaction via the existing overflow recovery cascade.
-const PREEMPTIVE_OVERFLOW_RATIO = 0.9;
 
 export const CONTEXT_LIMIT_TRUNCATION_NOTICE = "[truncated: output exceeded context limit]";
 const CONTEXT_LIMIT_TRUNCATION_SUFFIX = `\n${CONTEXT_LIMIT_TRUNCATION_NOTICE}`;
@@ -94,6 +90,12 @@ function replaceToolResultText(msg: AgentMessage, text: string): AgentMessage {
   } as AgentMessage;
 }
 
+function copyMessageForProviderContext(msg: AgentMessage): AgentMessage {
+  return {
+    ...(msg as unknown as Record<string, unknown>),
+  } as unknown as AgentMessage;
+}
+
 function truncateToolResultToChars(
   msg: AgentMessage,
   maxChars: number,
@@ -117,7 +119,7 @@ function truncateToolResultToChars(
   return replaceToolResultText(msg, truncatedText);
 }
 
-function compactExistingToolResultsInPlace(params: {
+function compactExistingToolResults(params: {
   messages: AgentMessage[];
   charsNeeded: number;
   cache: MessageCharEstimateCache;
@@ -140,12 +142,12 @@ function compactExistingToolResultsInPlace(params: {
     }
 
     const compacted = replaceToolResultText(msg, PREEMPTIVE_TOOL_RESULT_COMPACTION_PLACEHOLDER);
-    applyMessageMutationInPlace(msg, compacted, cache);
-    const after = estimateMessageCharsCached(msg, cache);
+    const after = estimateMessageCharsCached(compacted, cache);
     if (after >= before) {
       continue;
     }
 
+    messages[i] = compacted;
     reduced += before - after;
     if (reduced >= charsNeeded) {
       break;
@@ -155,61 +157,43 @@ function compactExistingToolResultsInPlace(params: {
   return reduced;
 }
 
-function applyMessageMutationInPlace(
-  target: AgentMessage,
-  source: AgentMessage,
-  cache?: MessageCharEstimateCache,
-): void {
-  if (target === source) {
-    return;
-  }
-
-  const targetRecord = target as unknown as Record<string, unknown>;
-  const sourceRecord = source as unknown as Record<string, unknown>;
-  for (const key of Object.keys(targetRecord)) {
-    if (!(key in sourceRecord)) {
-      delete targetRecord[key];
-    }
-  }
-  Object.assign(targetRecord, sourceRecord);
-  if (cache) {
-    invalidateMessageCharsCacheEntry(cache, target);
-  }
-}
-
-function enforceToolResultContextBudgetInPlace(params: {
+function createBoundedProviderContext(params: {
   messages: AgentMessage[];
   contextBudgetChars: number;
   maxSingleToolResultChars: number;
   estimateCache: MessageCharEstimateCache;
-}): void {
-  const { messages, contextBudgetChars, maxSingleToolResultChars, estimateCache } = params;
+}): AgentMessage[] {
+  const { contextBudgetChars, maxSingleToolResultChars, estimateCache } = params;
+  const messages = params.messages.map(copyMessageForProviderContext);
 
   // Ensure each tool result has an upper bound before considering total context usage.
-  for (const message of messages) {
+  for (let i = 0; i < messages.length; i++) {
+    const message = messages[i];
     if (!isToolResultMessage(message)) {
       continue;
     }
     const truncated = truncateToolResultToChars(message, maxSingleToolResultChars, estimateCache);
-    applyMessageMutationInPlace(message, truncated, estimateCache);
+    messages[i] = truncated;
   }
 
-  let currentChars = estimateContextChars(messages, estimateCache);
+  const currentChars = estimateContextChars(messages, estimateCache);
   if (currentChars <= contextBudgetChars) {
-    return;
+    return messages;
   }
 
   // Compact oldest tool outputs first until the context is back under budget.
-  compactExistingToolResultsInPlace({
+  compactExistingToolResults({
     messages,
     charsNeeded: currentChars - contextBudgetChars,
     cache: estimateCache,
   });
+  return messages;
 }
 
 export function installToolResultContextGuard(params: {
   agent: GuardableAgent;
   contextWindowTokens: number;
+  /** Compatibility only. This guard no longer preempts provider overflow confirmation. */
   allowProviderOverflowConfirmation?: () => boolean;
   onContextEstimate?: (estimate: {
     messages: AgentMessage[];
@@ -228,11 +212,6 @@ export function installToolResultContextGuard(params: {
       contextWindowTokens * TOOL_RESULT_CHARS_PER_TOKEN_ESTIMATE * SINGLE_TOOL_RESULT_CONTEXT_SHARE,
     ),
   );
-  const preemptiveOverflowChars = Math.max(
-    contextBudgetChars,
-    Math.floor(contextWindowTokens * CHARS_PER_TOKEN_ESTIMATE * PREEMPTIVE_OVERFLOW_RATIO),
-  );
-
   // Agent.transformContext is private in pi-coding-agent, so access it via a
   // narrow runtime view to keep callsites type-safe while preserving behavior.
   const mutableAgent = params.agent as GuardableAgentRecord;
@@ -244,30 +223,20 @@ export function installToolResultContextGuard(params: {
       ? await originalTransformContext.call(mutableAgent, messages, signal)
       : messages;
 
-    const contextMessages = Array.isArray(transformed) ? transformed : messages;
-    enforceToolResultContextBudgetInPlace({
-      messages: contextMessages,
+    const transformedMessages = Array.isArray(transformed) ? transformed : messages;
+    const contextMessages = createBoundedProviderContext({
+      messages: transformedMessages,
       contextBudgetChars,
       maxSingleToolResultChars,
       estimateCache,
     });
 
-    // After tool-result compaction, check if context still exceeds the high-water mark.
-    // If it does, non-tool-result content dominates and only full LLM-based session
-    // compaction can reduce context size. Throwing a context overflow error triggers
-    // the existing overflow recovery cascade in run.ts.
-    const postEnforcementChars = estimateContextChars(contextMessages, estimateCache);
+    const estimatedContextChars = estimateContextChars(contextMessages, estimateCache);
     params.onContextEstimate?.({
       messages: contextMessages,
-      estimatedContextChars: postEnforcementChars,
+      estimatedContextChars,
       estimateCache,
     });
-    if (
-      postEnforcementChars > preemptiveOverflowChars &&
-      params.allowProviderOverflowConfirmation?.() !== true
-    ) {
-      throw new PreemptiveContextOverflowError();
-    }
 
     return contextMessages;
   }) as GuardableTransformContext;

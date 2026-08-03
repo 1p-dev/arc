@@ -39,6 +39,7 @@ vi.mock("./session-utils.js", async (importOriginal) => {
 
 let appendSystemEntryInSessionLane: (typeof import("./system-entry.js"))["appendSystemEntryInSessionLane"];
 let appendModelFitRefusalSystemEntry: (typeof import("./system-entry.js"))["appendModelFitRefusalSystemEntry"];
+let appendInlineUserTurnRejectionSystemEntry: (typeof import("./inline-user-turn-limit.js"))["appendInlineUserTurnRejectionSystemEntry"];
 
 type TranscriptMessageEntry = {
   type?: string;
@@ -98,6 +99,7 @@ describe("appendSystemEntryInSessionLane", () => {
     vi.resetModules();
     ({ appendModelFitRefusalSystemEntry, appendSystemEntryInSessionLane } =
       await import("./system-entry.js"));
+    ({ appendInlineUserTurnRejectionSystemEntry } = await import("./inline-user-turn-limit.js"));
   });
 
   function createTranscript(sessionKey: string) {
@@ -252,6 +254,35 @@ describe("appendSystemEntryInSessionLane", () => {
             candidateContextWindow: 128_000,
             required: 180_000,
           },
+        },
+      },
+    });
+  });
+
+  it("persists an inline-turn refusal without the rejected text", async () => {
+    const sessionKey = `agent:main:inline-turn-rejected-${Date.now()}`;
+    const { transcriptPath } = createTranscript(sessionKey);
+    const rejectedText = "private rejected body";
+
+    const result = await appendInlineUserTurnRejectionSystemEntry({
+      sessionKey,
+      rejection: { attemptedBytes: 30_721, limitBytes: 30_720 },
+      idempotencyKey: "turn-1:inline-user-turn-rejected",
+    });
+
+    expect(result).toMatchObject({ ok: true, messageId: expect.any(String) });
+    const serialized = fs.readFileSync(transcriptPath, "utf8");
+    expect(serialized).not.toContain(rejectedText);
+    expect(readMessageEntries(transcriptPath).at(-1)).toMatchObject({
+      message: {
+        role: "user",
+        content:
+          "[system] Attempted inline text: 30721 UTF-8 bytes. Limit: 30720 bytes. Cut the long text, then paste it into the composer again so Easy adds it as a pasted-text attachment.",
+        idempotencyKey: "turn-1:inline-user-turn-rejected",
+        openclawSystem: {
+          type: "inline-user-turn-rejected",
+          severity: "warn",
+          data: { attemptedBytes: 30_721, limitBytes: 30_720 },
         },
       },
     });

@@ -59,6 +59,12 @@ import { classifyToolsLoadContinuation } from "../auto-continuation.js";
 import { parseMessageWithAttachments } from "../chat-attachments.js";
 import { persistChatRequestFailureInSessionLane } from "../chat-request-failure.js";
 import { resolveAssistantAvatarUrl } from "../control-ui-shared.js";
+import {
+  appendInlineUserTurnRejectionSystemEntry,
+  buildInlineUserTurnRejectionDetails,
+  formatInlineUserTurnRejection,
+  getInlineUserTurnRejection,
+} from "../inline-user-turn-limit.js";
 import { ADMIN_SCOPE } from "../method-scopes.js";
 import {
   GATEWAY_CLIENT_CAPS,
@@ -509,6 +515,9 @@ export const agentHandlers: GatewayRequestHandlers = {
         }
       }
     }
+    const inlineUserTurnRejection = inputSystemEntry
+      ? null
+      : getInlineUserTurnRejection(request.message);
     const cfg = loadConfig();
     const idem = request.idempotencyKey;
     const chatUiClient = isChatUiClient(client?.connect?.client);
@@ -550,7 +559,9 @@ export const agentHandlers: GatewayRequestHandlers = {
       });
       return;
     }
-    const rawAttachments = normalizeRpcAttachmentsToChatAttachments(request.attachments);
+    const rawAttachments = inlineUserTurnRejection
+      ? []
+      : normalizeRpcAttachmentsToChatAttachments(request.attachments);
     let message = (request.message ?? "").trim();
     let normalizedAttachments = rawAttachments;
     let images: Array<{ type: "image"; data: string; mimeType: string }> = [];
@@ -681,39 +692,41 @@ export const agentHandlers: GatewayRequestHandlers = {
     // Webchat recordings arrive as base64 RPC attachments. Route them through
     // the same provider-aware media-understanding service used by channels and
     // extensions, then let the ordinary attachment parser handle images.
-    const transcriptionAgentId = agentId ?? resolveAgentIdFromSessionKey(requestedSessionKey);
-    const audioResult = await transcribeAudioAttachments({
-      message,
-      attachments: rawAttachments,
-      cfg,
-      agentId: transcriptionAgentId,
-      log: context.logGateway,
-    });
-    if (audioResult.voiceTranscriptionFailed) {
-      respond(
-        false,
-        undefined,
-        errorShape(
-          ErrorCodes.UNAVAILABLE,
-          "Voice transcription failed. Record the message again, then check the Groq speech-to-text connection if it continues.",
-        ),
-      );
-      return;
-    }
-    message = audioResult.message;
-    normalizedAttachments = audioResult.nonAudioAttachments;
-
-    if (normalizedAttachments.length > 0) {
-      try {
-        const parsed = await parseMessageWithAttachments(message, normalizedAttachments, {
-          maxBytes: 5_000_000,
-          log: context.logGateway,
-        });
-        message = parsed.message.trim();
-        images = parsed.images;
-      } catch (err) {
-        respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, String(err)));
+    if (!inlineUserTurnRejection) {
+      const transcriptionAgentId = agentId ?? resolveAgentIdFromSessionKey(requestedSessionKey);
+      const audioResult = await transcribeAudioAttachments({
+        message,
+        attachments: rawAttachments,
+        cfg,
+        agentId: transcriptionAgentId,
+        log: context.logGateway,
+      });
+      if (audioResult.voiceTranscriptionFailed) {
+        respond(
+          false,
+          undefined,
+          errorShape(
+            ErrorCodes.UNAVAILABLE,
+            "Voice transcription failed. Record the message again, then check the Groq speech-to-text connection if it continues.",
+          ),
+        );
         return;
+      }
+      message = audioResult.message;
+      normalizedAttachments = audioResult.nonAudioAttachments;
+
+      if (normalizedAttachments.length > 0) {
+        try {
+          const parsed = await parseMessageWithAttachments(message, normalizedAttachments, {
+            maxBytes: 5_000_000,
+            log: context.logGateway,
+          });
+          message = parsed.message.trim();
+          images = parsed.images;
+        } catch (err) {
+          respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, String(err)));
+          return;
+        }
       }
     }
 
@@ -728,7 +741,7 @@ export const agentHandlers: GatewayRequestHandlers = {
     let isNewSession = false;
     let skipTimestampInjection = false;
 
-    const resetCommandMatch = message.match(RESET_COMMAND_RE);
+    const resetCommandMatch = inlineUserTurnRejection ? null : message.match(RESET_COMMAND_RE);
     if (resetCommandMatch && requestedSessionKey) {
       if (!canResetSession) {
         respond(
@@ -766,7 +779,7 @@ export const agentHandlers: GatewayRequestHandlers = {
     // Channel messages (Discord, Telegram, etc.) get timestamps via envelope
     // formatting in a separate code path — they never reach this handler.
     // See: https://github.com/moltbot/moltbot/issues/3658
-    if (!skipTimestampInjection) {
+    if (!inlineUserTurnRejection && !skipTimestampInjection) {
       message = injectTimestamp(message, timestampOptsFromConfig(cfg));
     }
 
@@ -854,7 +867,7 @@ export const agentHandlers: GatewayRequestHandlers = {
       // before any dedupe entry, so a retry after pressure clears
       // re-evaluates cleanly. (ACP spawns pre-create their session and are
       // gated in spawnAcpDirect instead.)
-      {
+      if (!inlineUserTurnRejection) {
         const hasRegisteredRun =
           request.lane === CommandLane.Subagent &&
           Boolean(getSubagentRunByChildSessionKey(canonicalKey));
@@ -910,7 +923,9 @@ export const agentHandlers: GatewayRequestHandlers = {
       // turn's "stopped" during this window.) Every respond(false) early-return
       // below clears it so a rejected send leaves no marker; it is also cleared
       // on lifecycle:start/end, with a TTL backstop. See accept-pending.ts.
-      markAcceptPending({ sessionKey: canonicalSessionKey, runId: idem });
+      if (!inlineUserTurnRejection) {
+        markAcceptPending({ sessionKey: canonicalSessionKey, runId: idem });
+      }
       const agentId = resolveAgentIdFromSessionKey(canonicalSessionKey);
       const mainSessionKey = resolveAgentMainSessionKey({ cfg, agentId });
       if (storePath) {
@@ -927,7 +942,7 @@ export const agentHandlers: GatewayRequestHandlers = {
           // first turn -- and every later turn -- runs in the chosen mode. No
           // /model command turn, no second round-trip. On a bad value we leave
           // the merged entry and surface the error after persistence.
-          if (sessionOverridesPatch) {
+          if (sessionOverridesPatch && !inlineUserTurnRejection) {
             const applied = await applySessionsPatchToStore({
               cfg,
               store,
@@ -951,6 +966,48 @@ export const agentHandlers: GatewayRequestHandlers = {
           return merged;
         });
         sessionEntry = persisted;
+      }
+      if (inlineUserTurnRejection) {
+        try {
+          const result = await appendInlineUserTurnRejectionSystemEntry({
+            sessionKey: canonicalSessionKey,
+            rejection: inlineUserTurnRejection,
+            idempotencyKey: `${idem}:inline-user-turn-rejected`,
+            ...(sessionEntry ? { sessionEntry } : {}),
+            ...(storePath ? { storePath } : {}),
+            agentId,
+          });
+          if (!result.ok) {
+            context.logGateway.warn(
+              `inline user-turn rejection persistence failed: ${result.error ?? "unknown error"}`,
+            );
+          } else {
+            if (isNewSession) {
+              emitSessionsChanged(context, {
+                sessionKey: canonicalSessionKey,
+                reason: "create",
+              });
+            }
+            emitSessionsChanged(context, {
+              sessionKey: canonicalSessionKey,
+              reason: "send",
+            });
+          }
+        } catch (error) {
+          context.logGateway.warn(
+            `inline user-turn rejection persistence failed: ${formatForLog(error)}`,
+          );
+        }
+        respond(
+          false,
+          undefined,
+          errorShape(
+            ErrorCodes.INVALID_REQUEST,
+            formatInlineUserTurnRejection(inlineUserTurnRejection),
+            { details: buildInlineUserTurnRejectionDetails(inlineUserTurnRejection) },
+          ),
+        );
+        return;
       }
       if (sessionOverridesError) {
         clearAcceptPending({ sessionKey: canonicalSessionKey, runId: idem });

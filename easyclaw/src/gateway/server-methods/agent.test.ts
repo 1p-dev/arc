@@ -18,6 +18,7 @@ const mocks = vi.hoisted(() => ({
   updateSessionStore: vi.fn(),
   agentCommand: vi.fn(),
   persistChatRequestFailureInSessionLane: vi.fn(),
+  appendInlineUserTurnRejectionSystemEntry: vi.fn(async () => ({ ok: true })),
   registerAgentRunContext: vi.fn(),
   emitAgentEvent: vi.fn(),
   onAgentEvent: vi.fn(() => vi.fn()),
@@ -77,6 +78,14 @@ vi.mock("../chat-request-failure.js", async (importOriginal) => {
   return {
     ...original,
     persistChatRequestFailureInSessionLane: mocks.persistChatRequestFailureInSessionLane,
+  };
+});
+
+vi.mock("../inline-user-turn-limit.js", async (importOriginal) => {
+  const original = await importOriginal<typeof import("../inline-user-turn-limit.js")>();
+  return {
+    ...original,
+    appendInlineUserTurnRejectionSystemEntry: mocks.appendInlineUserTurnRejectionSystemEntry,
   };
 });
 
@@ -348,6 +357,54 @@ async function invokeAgentIdentityGet(
 }
 
 describe("gateway agent handler", () => {
+  it("rejects oversized inline text before dispatch and persists only the typed warning", async () => {
+    const rejectedText = "private".repeat(5_000);
+    mockMainSessionEntry({ sessionId: "existing-session-id" });
+    mocks.updateSessionStore.mockImplementation(async (_path, updater) => {
+      const store = {
+        "agent:main:main": buildExistingMainStoreEntry(),
+      };
+      return await updater(store);
+    });
+    mocks.agentCommand.mockClear();
+    mocks.appendInlineUserTurnRejectionSystemEntry.mockClear();
+
+    const respond = await invokeAgent({
+      message: rejectedText,
+      agentId: "main",
+      sessionKey: "agent:main:main",
+      idempotencyKey: "agent-inline-too-large",
+    });
+
+    expect(mocks.agentCommand).not.toHaveBeenCalled();
+    expect(mocks.appendInlineUserTurnRejectionSystemEntry).toHaveBeenCalledWith(
+      expect.objectContaining({
+        sessionKey: "agent:main:main",
+        rejection: {
+          attemptedBytes: Buffer.byteLength(rejectedText, "utf8"),
+          limitBytes: 30_720,
+        },
+        idempotencyKey: "agent-inline-too-large:inline-user-turn-rejected",
+        agentId: "main",
+      }),
+    );
+    expect(JSON.stringify(mocks.appendInlineUserTurnRejectionSystemEntry.mock.calls)).not.toContain(
+      rejectedText,
+    );
+    expect(respond).toHaveBeenCalledWith(
+      false,
+      undefined,
+      expect.objectContaining({
+        code: "INVALID_REQUEST",
+        details: expect.objectContaining({
+          inlineUserTurnRejected: true,
+          attemptedBytes: Buffer.byteLength(rejectedText, "utf8"),
+          limitBytes: 30_720,
+        }),
+      }),
+    );
+  });
+
   it("rejects an ordinary RPC run targeting the reserved Engram agent", async () => {
     mocks.resolveAgentIdFromSessionKey.mockReturnValue("engram");
     mocks.listAgentIds.mockReturnValue(["engram"]);

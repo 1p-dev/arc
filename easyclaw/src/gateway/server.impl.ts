@@ -178,10 +178,6 @@ import { logoutChannelAccount } from "./server-methods/channels.js";
 import { createExecApprovalHandlers } from "./server-methods/exec-approval.js";
 import { safeParseJson } from "./server-methods/nodes.helpers.js";
 import { createSecretsHandlers } from "./server-methods/secrets.js";
-import {
-  startSessionLocatorRuntime,
-  stopSessionLocatorRuntime,
-} from "./session-locator-runtime.js";
 import { hasConnectedMobileNode } from "./server-mobile-nodes.js";
 import { loadGatewayModelCatalog } from "./server-model-catalog.js";
 import { createNodeSubscriptionManager } from "./server-node-subscriptions.js";
@@ -212,6 +208,10 @@ import { createReadinessChecker } from "./server/readiness.js";
 import { loadGatewayTlsRuntime } from "./server/tls.js";
 import { createGatewayBoundSessionInputRuntime } from "./session-input-runtime.js";
 import { LiveSessionUsageTracker } from "./session-live-usage.js";
+import {
+  startSessionLocatorRuntime,
+  stopSessionLocatorRuntime,
+} from "./session-locator-runtime.js";
 import { resolveSessionKeyForTranscriptFile } from "./session-transcript-key.js";
 import { attachOpenClawTranscriptMeta, loadGatewaySessionRow } from "./session-utils.js";
 import {
@@ -1284,6 +1284,14 @@ export async function startGatewayServer(
               return false;
             }
             const result = sessionInputService.deliver(delivery);
+            if (result instanceof Promise) {
+              void result.catch((error) => {
+                logSessionInput.warn(
+                  `tool-call recovery queue failed: runId=${runId} sessionKey=${sessionKey} error=${error instanceof Error ? error.message : String(error)}`,
+                );
+              });
+              return false;
+            }
             const accepted = result.status !== "dropped";
             if (accepted) {
               logSessionInput.info(

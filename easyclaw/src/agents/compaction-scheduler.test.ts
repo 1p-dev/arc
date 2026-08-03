@@ -28,11 +28,19 @@ const boundaries = {
 describe("createEasyCompactionScheduler", () => {
   it("starts exactly one local operation at the Easy trigger", () => {
     const onTrigger = vi.fn();
-    const scheduler = createEasyCompactionScheduler({ boundaries, onTrigger });
+    const scheduler = createEasyCompactionScheduler({
+      boundaries,
+      thresholdEnabled: true,
+      onTrigger,
+    });
 
     expect(scheduler.observeProjectedInputTokens(107_999)).toBeUndefined();
     const request = scheduler.observeProjectedInputTokens(108_000);
-    expect(request).toMatchObject({ mechanism: "local_easy", projectedInputTokens: 108_000 });
+    expect(request).toMatchObject({
+      mechanism: "local_easy",
+      cause: "estimated_threshold",
+      projectedInputTokens: 108_000,
+    });
     const refreshedRequest = scheduler.observeProjectedInputTokens(120_000);
     expect(refreshedRequest).not.toBe(request);
     expect(refreshedRequest).toMatchObject({
@@ -45,7 +53,11 @@ describe("createEasyCompactionScheduler", () => {
 
   it("refreshes pending diagnostics and clears a request made stale by tool growth", () => {
     const onTrigger = vi.fn();
-    const scheduler = createEasyCompactionScheduler({ boundaries, onTrigger });
+    const scheduler = createEasyCompactionScheduler({
+      boundaries,
+      thresholdEnabled: true,
+      onTrigger,
+    });
     const initialRequest = scheduler.observeProjectedInputTokens(110_000);
     const refreshedBoundaries = {
       ...boundaries,
@@ -98,20 +110,53 @@ describe("createEasyCompactionScheduler", () => {
   it("does not trigger while OpenAI server compaction owns the boundary", () => {
     const scheduler = createEasyCompactionScheduler({
       boundaries: { ...boundaries, suppression: "openai_server" },
+      thresholdEnabled: true,
     });
 
     expect(scheduler.observeProjectedInputTokens(128_000)).toBeUndefined();
+    expect(
+      scheduler.requestImmediateCompaction("output_allowance_exhausted"),
+    ).toBeUndefined();
   });
 
   it("does not trigger during an explicit one-attempt continuation bypass", () => {
-    const scheduler = createEasyCompactionScheduler({ boundaries, enabled: false });
+    const scheduler = createEasyCompactionScheduler({
+      boundaries,
+      enabled: false,
+      thresholdEnabled: true,
+    });
 
     expect(scheduler.observeProjectedInputTokens(128_000)).toBeUndefined();
     expect(() => pauseForPendingEasyCompaction(scheduler)).not.toThrow();
   });
 
-  it("pauses before the next provider subcall after a post-call crossing", () => {
+  it("does not observe estimated thresholds unless the policy is explicitly enabled", () => {
     const scheduler = createEasyCompactionScheduler({ boundaries });
+
+    expect(scheduler.observeProjectedInputTokens(128_000)).toBeUndefined();
+    expect(scheduler.getPendingRequest()).toBeUndefined();
+  });
+
+  it("requests immediate compaction when provider output allowance is exhausted", () => {
+    const onTrigger = vi.fn();
+    const scheduler = createEasyCompactionScheduler({ boundaries, onTrigger });
+
+    expect(scheduler.requestImmediateCompaction("output_allowance_exhausted")).toMatchObject({
+      mechanism: "local_easy",
+      cause: "output_allowance_exhausted",
+      boundaries,
+    });
+    expect(scheduler.observeProjectedInputTokens(0)).toMatchObject({
+      cause: "output_allowance_exhausted",
+    });
+    expect(() => pauseForPendingEasyCompaction(scheduler)).toThrowError(
+      EasyCompactionSafeSeamPause,
+    );
+    expect(onTrigger).toHaveBeenCalledOnce();
+  });
+
+  it("pauses before the next provider subcall after a post-call crossing", () => {
+    const scheduler = createEasyCompactionScheduler({ boundaries, thresholdEnabled: true });
 
     // message_end is authoritative, but tools from that assistant message must
     // finish before compaction. The following pre-call transform is the safe seam.
@@ -122,13 +167,14 @@ describe("createEasyCompactionScheduler", () => {
     );
     expect(scheduler.getPendingRequest()).toMatchObject({
       mechanism: "local_easy",
+      cause: "estimated_threshold",
       projectedInputTokens: 108_000,
     });
   });
 
   it("keeps the pause request when Pi swallows the transform error and reports zero usage", async () => {
     const sessionDir = mkdtempSync(path.join(tmpdir(), "easy-compaction-safe-seam-"));
-    const scheduler = createEasyCompactionScheduler({ boundaries });
+    const scheduler = createEasyCompactionScheduler({ boundaries, thresholdEnabled: true });
     scheduler.observeProjectedInputTokens(108_000);
 
     const model = {
@@ -186,6 +232,7 @@ describe("createEasyCompactionScheduler", () => {
       expect(scheduler.getPendingRequest()).toBeUndefined();
       expect(pausedRequest).toMatchObject({
         mechanism: "local_easy",
+        cause: "estimated_threshold",
         projectedInputTokens: 108_000,
         boundaries,
       });
@@ -224,7 +271,7 @@ describe("createEasyCompactionScheduler", () => {
   });
 
   it("does not remove a same-text assistant error with the wrong Pi shape", () => {
-    const scheduler = createEasyCompactionScheduler({ boundaries });
+    const scheduler = createEasyCompactionScheduler({ boundaries, thresholdEnabled: true });
     const request = scheduler.observeProjectedInputTokens(108_000);
     const sessionManager = SessionManager.inMemory("unrelated-error");
     sessionManager.appendMessage({ role: "user", content: "continue", timestamp: 1 });
@@ -276,6 +323,20 @@ describe("createEasyCompactionScheduler", () => {
     const scheduler = createEasyCompactionScheduler({ boundaries });
 
     expect(() => pauseForPendingEasyCompaction(scheduler)).not.toThrow();
+  });
+
+  it("does not apply a threshold-only retry bypass to output exhaustion", () => {
+    const gate = createEasyCompactionContinuationGate();
+
+    expect(
+      gate.resolvePausedCompaction({
+        ok: true,
+        compacted: false,
+        reason: "no_real_history",
+        cause: "output_allowance_exhausted",
+      }),
+    ).toEqual({ action: "failed", reason: "no_real_history" });
+    expect(gate.consumeThresholdSuppression()).toBe(false);
   });
 });
 

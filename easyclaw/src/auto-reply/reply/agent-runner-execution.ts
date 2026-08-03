@@ -95,6 +95,9 @@ export type AgentRunLoopResult =
     }
   | { kind: "final"; payload: ReplyPayload };
 
+const CONTEXT_RECOVERY_PRESERVED_TEXT =
+  "⚠️ Context recovery failed, but your conversation was preserved. Try /compact or switch to a model with a larger context window.";
+
 type AgentTurnTerminalScope = {
   release: (error: unknown) => void;
   cancel: () => void;
@@ -120,7 +123,6 @@ async function runAgentTurnWithFallbackUnchecked(
     shouldEmitToolResult: () => boolean;
     shouldEmitToolOutput: () => boolean;
     pendingToolTasks: Set<Promise<void>>;
-    resetSessionAfterCompactionFailure: (reason: string) => Promise<boolean>;
     resetSessionAfterRoleOrderingConflict: (reason: string) => Promise<boolean>;
     isSentry: boolean;
     sessionKey?: string;
@@ -170,7 +172,6 @@ async function runAgentTurnWithFallbackUnchecked(
   let fallbackProvider = params.followupRun.run.provider;
   let fallbackModel = params.followupRun.run.model;
   let fallbackAttempts: RuntimeFallbackAttempt[] = [];
-  let didResetAfterCompactionFailure = false;
   let didRetryTransientHttpError = false;
   const activeSessionEntryAtStart = params.getActiveSessionEntry();
   let bootstrapPromptWarningSignaturesSeen = resolveBootstrapWarningSignaturesSeen(
@@ -665,20 +666,14 @@ async function runAgentTurnWithFallbackUnchecked(
         : [];
 
       // Some embedded runs surface context overflow as an error payload instead of throwing.
-      // Treat those as a session-level failure and auto-recover by starting a fresh session.
+      // Preserve the session so the operator can retry compaction or select a larger model.
       const embeddedError = runResult.meta?.error;
-      if (
-        embeddedError &&
-        isContextOverflowError(embeddedError.message) &&
-        !didResetAfterCompactionFailure &&
-        (await params.resetSessionAfterCompactionFailure(embeddedError.message))
-      ) {
-        didResetAfterCompactionFailure = true;
+      if (embeddedError && isContextOverflowError(embeddedError.message)) {
         releaseTerminalFailure(embeddedError.message);
         return {
           kind: "final",
           payload: {
-            text: "⚠️ Context limit exceeded. I've reset our conversation to start fresh - please try again.\n\nTo prevent this, increase your compaction buffer by setting `agents.defaults.compaction.reserveTokensFloor` to 20000 or higher in your config.",
+            text: CONTEXT_RECOVERY_PRESERVED_TEXT,
           },
         };
       }
@@ -705,17 +700,12 @@ async function runAgentTurnWithFallbackUnchecked(
       const isRoleOrderingError = /incorrect role information|roles must alternate/i.test(message);
       const isTransientHttp = isTransientHttpError(message);
 
-      if (
-        isCompactionFailure &&
-        !didResetAfterCompactionFailure &&
-        (await params.resetSessionAfterCompactionFailure(message))
-      ) {
-        didResetAfterCompactionFailure = true;
+      if (isCompactionFailure || isContextOverflow) {
         releaseTerminalFailure(err);
         return {
           kind: "final",
           payload: {
-            text: "⚠️ Context limit exceeded during compaction. I've reset our conversation to start fresh - please try again.\n\nTo prevent this, increase your compaction buffer by setting `agents.defaults.compaction.reserveTokensFloor` to 20000 or higher in your config.",
+            text: CONTEXT_RECOVERY_PRESERVED_TEXT,
           },
         };
       }
@@ -809,11 +799,9 @@ async function runAgentTurnWithFallbackUnchecked(
         ? formatTerminalModelFailureForUser(err)
         : isBilling
           ? BILLING_ERROR_USER_MESSAGE
-          : isContextOverflow
-            ? "⚠️ Context overflow — prompt too large for this model. Try a shorter message or a larger-context model."
-            : isRoleOrderingError
-              ? "⚠️ Message ordering conflict - please try again. If this persists, use /new to start a fresh session."
-              : `⚠️ Agent failed before reply: ${trimmedMessage}.\nLogs: openclaw logs --follow`;
+          : isRoleOrderingError
+            ? "⚠️ Message ordering conflict - please try again. If this persists, use /new to start a fresh session."
+            : `⚠️ Agent failed before reply: ${trimmedMessage}.\nLogs: openclaw logs --follow`;
 
       releaseTerminalFailure(err);
       return {
@@ -823,23 +811,6 @@ async function runAgentTurnWithFallbackUnchecked(
         },
       };
     }
-  }
-
-  // If the run completed but with an embedded context overflow error that
-  // wasn't recovered from (e.g. compaction reset already attempted), surface
-  // the error to the user instead of silently returning an empty response.
-  // See #26905: Slack DM sessions silently swallowed messages when context
-  // overflow errors were returned as embedded error payloads.
-  const finalEmbeddedError = runResult?.meta?.error;
-  const hasPayloadText = runResult?.payloads?.some((p) => p.text?.trim());
-  if (finalEmbeddedError && isContextOverflowError(finalEmbeddedError.message) && !hasPayloadText) {
-    releaseTerminalFailure(finalEmbeddedError.message);
-    return {
-      kind: "final",
-      payload: {
-        text: "⚠️ Context overflow — this conversation is too large for the model. Use /new to start a fresh session.",
-      },
-    };
   }
 
   if (!didAgentRunAnswerSuccessfully(runResult)) {

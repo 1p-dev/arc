@@ -75,9 +75,9 @@ export type EmbeddedRunAttemptResult = {
   cloudCodeAssistFormatError: boolean;
   attemptUsage?: NormalizedUsage;
   compactionCount?: number;
-  /** Easy-owned proactive compaction queued at a safe post-call seam. */
+  /** Easy-owned threshold or exhausted-output compaction queued at a safe seam. */
   easyCompactionRequest?: EasyCompactionRequest;
-  /** Provider dispatch paused at transformContext so Easy can compact between tool-loop subcalls. */
+  /** Provider dispatch paused before a subcall so Easy can compact, then resume. */
   easyCompactionPaused?: boolean;
   /** Conservative pre-call fit warning, confirmed only if the provider rejects the prompt. */
   preflightImpossibleFitReason?: "base_prompt_exceeds_model_window";

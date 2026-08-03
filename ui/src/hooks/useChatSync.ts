@@ -138,6 +138,8 @@ export interface UseChatSyncOptions {
   onToolComplete?: (info: ToolEventInfo) => void;
   /** Fires when a run completes (lifecycle:end). */
   onRunComplete?: (info: RunCompleteInfo) => void;
+  /** Restores user-visible text after the gateway rejects an oversized inline turn. */
+  onInlineUserTurnRejected?: (text: string) => void;
   /** Applies a typed settings control after the active run has ended and
    *  before the queue dispatches the following message. */
   applyQueuedSessionSettings?: (
@@ -2271,7 +2273,10 @@ function persistQueueBeforeTransport(
  * (the restore effect pumps non-empty restored queues). Appends without
  * disturbing the origin queue's paused/editing state; dedupes by id.
  */
-function rehomePendingToOrigin(pending: PendingQueueItem): void {
+function rehomePendingToOrigin(
+  pending: PendingQueueItem,
+  options?: { pause?: boolean },
+): void {
   if (typeof window === "undefined" || !pending.sessionKey) return;
   try {
     const existing = readStoredQueueState(pending.sessionKey);
@@ -2281,7 +2286,7 @@ function rehomePendingToOrigin(pending: PendingQueueItem): void {
     }
     const payload: StoredQueueState = {
       version: QUEUE_STORAGE_VERSION,
-      paused: existing?.paused ?? false,
+      paused: options?.pause ?? existing?.paused ?? false,
       pending: entries,
       editingId: existing?.editingId ?? undefined,
     };
@@ -2314,6 +2319,44 @@ function responseHasPersistedChatFailure(response: { error?: unknown }): boolean
     typeof details === "object" &&
     (details as { chatFailurePersisted?: unknown }).chatFailurePersisted === true,
   );
+}
+
+type InlineUserTurnRejection = {
+  attemptedBytes: number;
+  limitBytes: number;
+};
+
+function readInlineUserTurnRejection(response: {
+  error?: unknown;
+  payload?: unknown;
+}): InlineUserTurnRejection | null {
+  const candidates = [response.error, response.payload];
+  for (const candidate of candidates) {
+    if (!candidate || typeof candidate !== "object" || Array.isArray(candidate)) continue;
+    const record = candidate as Record<string, unknown>;
+    const details =
+      record.details && typeof record.details === "object" && !Array.isArray(record.details)
+        ? (record.details as Record<string, unknown>)
+        : record;
+    const typed =
+      details.inlineUserTurnRejected === true ||
+      details.code === "inline_user_turn_rejected" ||
+      record.error === "inline_user_turn_rejected";
+    if (!typed) continue;
+    const attemptedBytes = details.attemptedBytes;
+    const limitBytes = details.limitBytes;
+    if (
+      typeof attemptedBytes === "number" &&
+      Number.isSafeInteger(attemptedBytes) &&
+      attemptedBytes >= 0 &&
+      typeof limitBytes === "number" &&
+      Number.isSafeInteger(limitBytes) &&
+      limitBytes >= 0
+    ) {
+      return { attemptedBytes, limitBytes };
+    }
+  }
+  return null;
 }
 
 function recoverableSendToast(error: unknown): string {
@@ -2353,6 +2396,8 @@ export function useChatSync(
   onToolCompleteRef.current = options?.onToolComplete;
   const onRunCompleteRef = useRef(options?.onRunComplete);
   onRunCompleteRef.current = options?.onRunComplete;
+  const onInlineUserTurnRejectedRef = useRef(options?.onInlineUserTurnRejected);
+  onInlineUserTurnRejectedRef.current = options?.onInlineUserTurnRejected;
   const applyQueuedSessionSettings = options?.applyQueuedSessionSettings;
 
   // Canonical messages from server
@@ -5036,6 +5081,45 @@ export function useChatSync(
     return unsub;
   }, [sessionKey, gateway, clearAutoContinuationPending, resetStreamState, setIsRunning, setQueuePaused, syncPendingSends, syncTranscriptDelta]);
 
+  const handleInlineUserTurnRejection = useCallback((
+    pending: PendingSend,
+    response: { error?: unknown; payload?: unknown },
+  ): boolean => {
+    if (!readInlineUserTurnRejection(response)) return false;
+    const visibleText = pending.displayText ?? extractAttachmentManifest(pending.text).text;
+    const recoverable = {
+      ...pending,
+      status: undefined,
+      previewPlacement: undefined,
+      previewAfterSeq: undefined,
+      previewAfterMessageId: undefined,
+      previewStartsTimeline: undefined,
+      previewAnchorPending: undefined,
+      steerTargetRunId: undefined,
+      steerTargetGeneration: undefined,
+      deliveryIssue: "Inline text is too large. Edit this message before sending it again.",
+    } satisfies PendingSend;
+    if (pending.sessionKey !== sessionKeyRef.current) {
+      syncPendingSends(
+        pendingSendsRef.current.filter((candidate) => candidate.id !== pending.id),
+      );
+      rehomePendingToOrigin(recoverable, { pause: true });
+    } else if (pending.attachments?.length) {
+      syncPendingSends([
+        recoverable,
+        ...pendingSendsRef.current.filter((candidate) => candidate.id !== pending.id),
+      ]);
+      setQueuePaused(true);
+    } else {
+      syncPendingSends(
+        pendingSendsRef.current.filter((candidate) => candidate.id !== pending.id),
+      );
+      onInlineUserTurnRejectedRef.current?.(visibleText);
+    }
+    void syncTranscriptDelta("inline-user-turn-rejected");
+    return true;
+  }, [setQueuePaused, syncPendingSends, syncTranscriptDelta]);
+
   // Slash commands have no command layer on the `agent` gateway method, so we
   // route them through `chat.send`: it intercepts the command server-side and
   // keeps the stored body raw (no injected timestamp). There is no streaming
@@ -5069,6 +5153,9 @@ export function useChatSync(
         ...(attachments?.length ? { attachments } : {}),
       });
       if (!res.ok) {
+        if (handleInlineUserTurnRejection(pending, res)) {
+          return;
+        }
         if (!responseHasPersistedChatFailure(res)) {
           restoreUnpersistedSend(pending, res.error);
         }
@@ -5115,6 +5202,7 @@ export function useChatSync(
     }
   }, [
     gateway,
+    handleInlineUserTurnRejection,
     resetStreamState,
     restoreUnpersistedSend,
     setIsRunning,
@@ -5307,6 +5395,9 @@ export function useChatSync(
           ...(pending.sessionOverrides ? { sessionOverrides: pending.sessionOverrides } : {}),
         });
         if (!response.ok) {
+          if (handleInlineUserTurnRejection(pending, response)) {
+            return;
+          }
           restoreUnpersistedSend(pending, response.error ?? response.payload);
           return;
         }
@@ -5408,6 +5499,9 @@ export function useChatSync(
 
       if (!res.ok) {
         settleFailedSend();
+        if (handleInlineUserTurnRejection(pending, res)) {
+          return;
+        }
         if (responseHasPersistedChatFailure(res)) {
           void syncTranscriptDelta("agent-send-rejected");
         } else {
@@ -5439,6 +5533,7 @@ export function useChatSync(
     }
   }, [
     gateway,
+    handleInlineUserTurnRejection,
     options?.agentId,
     parkFailedServerDeliveries,
     prepareVoiceMediaPending,
@@ -5604,6 +5699,9 @@ export function useChatSync(
         }
         const res = outcome.response;
         if (!res.ok) {
+          if (handleInlineUserTurnRejection(outcome.pending, res)) {
+            continue;
+          }
           if (responseHasPersistedChatFailure(res)) {
             // The gateway says it wrote the failure, but the browser still
             // needs to observe that sequenced transcript row before retiring
@@ -5654,6 +5752,7 @@ export function useChatSync(
     }
   }, [
     gateway,
+    handleInlineUserTurnRejection,
     restoreUnpersistedSend,
     setQueuePaused,
     syncPendingSends,

@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { SessionManager } from "@earendil-works/pi-coding-agent/core/session-manager";
@@ -26,7 +27,12 @@ import type { MsgContext } from "../../auto-reply/templating.js";
 import type { ReplyPayload } from "../../auto-reply/types.js";
 import { recordExternalUserActivity } from "../../chat-catalog/store.js";
 import { loadConfig } from "../../config/config.js";
-import { createSessionTranscriptHeader, resolveSessionFilePath } from "../../config/sessions.js";
+import {
+  createSessionTranscriptHeader,
+  mergeSessionEntry,
+  resolveSessionFilePath,
+  updateSessionStore,
+} from "../../config/sessions.js";
 import { isEngramAgentId } from "../../engram/runtime-policy.js";
 import { traceChat } from "../../logging/chat-trace.js";
 import { type SavedMedia, saveMediaBuffer } from "../../media/store.js";
@@ -60,6 +66,12 @@ import {
   persistChatRequestFailureInSessionLane,
 } from "../chat-request-failure.js";
 import { stripEnvelopeFromMessage } from "../chat-sanitize.js";
+import {
+  appendInlineUserTurnRejectionSystemEntry,
+  buildInlineUserTurnRejectionDetails,
+  formatInlineUserTurnRejection,
+  getInlineUserTurnRejection,
+} from "../inline-user-turn-limit.js";
 import { ADMIN_SCOPE } from "../method-scopes.js";
 import {
   GATEWAY_CLIENT_CAPS,
@@ -81,6 +93,7 @@ import { CHAT_SEND_SESSION_KEY_MAX_LENGTH } from "../protocol/schema/primitives.
 import { resolveSessionActivity } from "../session-activity.js";
 import {
   loadSessionEntry,
+  migrateAndPruneGatewaySessionStoreKey,
   resolveSessionThinkingState,
   resolveSessionTranscriptCandidates,
 } from "../session-utils.js";
@@ -1327,6 +1340,82 @@ export const chatHandlers: GatewayRequestHandlers = {
       );
       return;
     }
+    const rawSessionKey = p.sessionKey;
+    const { cfg, storePath, entry, canonicalKey: sessionKey } = loadSessionEntry(rawSessionKey);
+    const sessionAgentId = resolveSessionAgentId({ sessionKey, config: cfg });
+    if (isEngramAgentId(sessionAgentId)) {
+      respond(
+        false,
+        undefined,
+        errorShape(ErrorCodes.INVALID_REQUEST, "engram_coordinator_admission_required"),
+      );
+      return;
+    }
+    aliasGatewayEntry(rawSessionKey, sessionKey);
+    const sendPolicy = resolveSendPolicy({
+      cfg,
+      entry,
+      sessionKey,
+      channel: entry?.channel,
+      chatType: entry?.chatType,
+    });
+    if (sendPolicy === "deny") {
+      respond(
+        false,
+        undefined,
+        errorShape(ErrorCodes.INVALID_REQUEST, "send blocked by session policy"),
+      );
+      return;
+    }
+    const inlineUserTurnRejection = getInlineUserTurnRejection(p.message);
+    if (inlineUserTurnRejection) {
+      let rejectionSessionEntry = entry;
+      if (!rejectionSessionEntry?.sessionId && storePath) {
+        rejectionSessionEntry = await updateSessionStore(storePath, async (store) => {
+          const { primaryKey } = migrateAndPruneGatewaySessionStoreKey({
+            cfg,
+            key: rawSessionKey,
+            store,
+          });
+          const existing = store[primaryKey];
+          const merged = mergeSessionEntry(existing, {
+            sessionId: existing?.sessionId ?? randomUUID(),
+            updatedAt: Date.now(),
+          });
+          store[primaryKey] = merged;
+          return merged;
+        });
+      }
+      try {
+        const result = await appendInlineUserTurnRejectionSystemEntry({
+          sessionKey,
+          rejection: inlineUserTurnRejection,
+          idempotencyKey: `${p.idempotencyKey}:inline-user-turn-rejected`,
+          ...(rejectionSessionEntry ? { sessionEntry: rejectionSessionEntry } : {}),
+          ...(storePath ? { storePath } : {}),
+          agentId: sessionAgentId,
+        });
+        if (!result.ok) {
+          context.logGateway.warn(
+            `inline user-turn rejection persistence failed: ${result.error ?? "unknown error"}`,
+          );
+        }
+      } catch (error) {
+        context.logGateway.warn(
+          `inline user-turn rejection persistence failed: ${formatForLog(error)}`,
+        );
+      }
+      respond(
+        false,
+        undefined,
+        errorShape(
+          ErrorCodes.INVALID_REQUEST,
+          formatInlineUserTurnRejection(inlineUserTurnRejection),
+          { details: buildInlineUserTurnRejectionDetails(inlineUserTurnRejection) },
+        ),
+      );
+      return;
+    }
     const sanitizedMessageResult = sanitizeChatSendMessageInput(p.message);
     if (!sanitizedMessageResult.ok) {
       respond(
@@ -1373,18 +1462,6 @@ export const chatHandlers: GatewayRequestHandlers = {
         return;
       }
     }
-    const rawSessionKey = p.sessionKey;
-    const { cfg, entry, canonicalKey: sessionKey } = loadSessionEntry(rawSessionKey);
-    const sessionAgentId = resolveSessionAgentId({ sessionKey, config: cfg });
-    if (isEngramAgentId(sessionAgentId)) {
-      respond(
-        false,
-        undefined,
-        errorShape(ErrorCodes.INVALID_REQUEST, "engram_coordinator_admission_required"),
-      );
-      return;
-    }
-    aliasGatewayEntry(rawSessionKey, sessionKey);
     // Surface a restart-interrupted previous run BEFORE this run is dispatched:
     // the embedded runner snapshots the transcript when it starts, so the
     // gateway-restart notice must be appended now to land on the leaf path the
@@ -1411,22 +1488,6 @@ export const chatHandlers: GatewayRequestHandlers = {
       messageChars: inboundMessage.length,
       attachmentCount: normalizedAttachments.length,
     });
-
-    const sendPolicy = resolveSendPolicy({
-      cfg,
-      entry,
-      sessionKey,
-      channel: entry?.channel,
-      chatType: entry?.chatType,
-    });
-    if (sendPolicy === "deny") {
-      respond(
-        false,
-        undefined,
-        errorShape(ErrorCodes.INVALID_REQUEST, "send blocked by session policy"),
-      );
-      return;
-    }
 
     if (stopCommand) {
       const res = abortChatRunsForSessionKeyWithPartials({

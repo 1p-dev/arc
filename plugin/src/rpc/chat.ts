@@ -1,8 +1,9 @@
+import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
 import {
   appendTranscriptMessage,
   type TranscriptAppendableMessage,
 } from "openclaw/plugin-sdk/session-transcript";
-import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
+import { appendSystemEntryInSessionLane } from "openclaw/plugin-sdk/system-entry";
 import {
   appendAttachmentManifestToText,
   buildAppendedTranscriptMessage,
@@ -10,9 +11,9 @@ import {
   extractAttachmentManifestFromText,
   transcribeAudioAttachmentRefs,
 } from "../chat-attachments.js";
+import { emitSessionIndexUpdated } from "../events/publishers.js";
 import { sessionIndexOnMessage, sessionIndexOnStart } from "../session-index.js";
 import { hasDynamicSurface } from "../surface-presence.js";
-import { emitSessionIndexUpdated } from "../events/publishers.js";
 
 type ChatSessionOverrides = {
   model?: string | null;
@@ -33,6 +34,100 @@ const CHAT_SESSION_OVERRIDE_KEYS = new Set<keyof ChatSessionOverrides>([
   "responseUsage",
   "elevatedLevel",
 ]);
+
+const INLINE_USER_TURN_REJECTED_CODE = "inline_user_turn_rejected";
+const INLINE_USER_TURN_LIMIT_BYTES = 30 * 1024;
+
+type InlineUserTurnRejection = {
+  attemptedBytes: number;
+  limitBytes: number;
+};
+
+function isValidAttachmentManifestBody(raw: string): boolean {
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    return (
+      Array.isArray(parsed) &&
+      parsed.every(
+        (item) =>
+          item !== null &&
+          typeof item === "object" &&
+          !Array.isArray(item) &&
+          typeof (item as Record<string, unknown>).workspaceId === "string" &&
+          typeof (item as Record<string, unknown>).path === "string" &&
+          typeof (item as Record<string, unknown>).fileName === "string" &&
+          typeof (item as Record<string, unknown>).mimeType === "string" &&
+          typeof (item as Record<string, unknown>).size === "number",
+      )
+    );
+  } catch {
+    return false;
+  }
+}
+
+function extractInlineUserTextForLimit(text: string): string {
+  const manifestPattern = /\s*<chat-attachments>([\s\S]*?)<\/chat-attachments>\s*/g;
+  return text.replace(manifestPattern, (match, body: string) =>
+    isValidAttachmentManifestBody(body.trim()) ? "" : match,
+  );
+}
+
+function getInlineUserTurnRejection(text: string): InlineUserTurnRejection | undefined {
+  const attemptedBytes = Buffer.byteLength(text, "utf8");
+  return attemptedBytes > INLINE_USER_TURN_LIMIT_BYTES
+    ? { attemptedBytes, limitBytes: INLINE_USER_TURN_LIMIT_BYTES }
+    : undefined;
+}
+
+function formatInlineUserTurnRejection(rejection: InlineUserTurnRejection): string {
+  return `Attempted inline text: ${rejection.attemptedBytes} UTF-8 bytes. Limit: ${rejection.limitBytes} bytes. Cut the long text, then paste it into the composer again so Easy adds it as a pasted-text attachment.`;
+}
+
+function respondInlineUserTurnRejection(
+  respond: (ok: boolean, payload: Record<string, unknown>) => void,
+  rejection: InlineUserTurnRejection,
+): void {
+  respond(false, {
+    error: INLINE_USER_TURN_REJECTED_CODE,
+    message: formatInlineUserTurnRejection(rejection),
+    details: {
+      inlineUserTurnRejected: true,
+      code: INLINE_USER_TURN_REJECTED_CODE,
+      attemptedBytes: rejection.attemptedBytes,
+      limitBytes: rejection.limitBytes,
+    },
+  });
+}
+
+function readInlineUserTurnRejection(
+  error: unknown,
+): { message: string; attemptedBytes: number; limitBytes: number } | undefined {
+  if (!error || typeof error !== "object" || Array.isArray(error)) return undefined;
+  const record = error as Record<string, unknown>;
+  if (record.code !== INLINE_USER_TURN_REJECTED_CODE) return undefined;
+  const details = record.details;
+  if (!details || typeof details !== "object" || Array.isArray(details)) return undefined;
+  const attemptedBytes = (details as Record<string, unknown>).attemptedBytes;
+  const limitBytes = (details as Record<string, unknown>).limitBytes;
+  if (
+    typeof attemptedBytes !== "number" ||
+    !Number.isSafeInteger(attemptedBytes) ||
+    attemptedBytes < 0 ||
+    typeof limitBytes !== "number" ||
+    !Number.isSafeInteger(limitBytes) ||
+    limitBytes < 0
+  ) {
+    return undefined;
+  }
+  return {
+    message:
+      typeof record.message === "string" && record.message.trim()
+        ? record.message
+        : "Inline user text is too large.",
+    attemptedBytes,
+    limitBytes,
+  };
+}
 
 function parseChatSessionOverrides(
   raw: unknown,
@@ -80,8 +175,7 @@ export function registerChatRpcs(api: OpenClawPluginApi): void {
   api.registerGatewayMethod("chat.deliveryStatus", async ({ params, respond }: any) => {
     const p = (params ?? {}) as { sessionKey?: unknown; idempotencyKey?: unknown };
     const sessionKey = typeof p.sessionKey === "string" ? p.sessionKey.trim() : "";
-    const idempotencyKey =
-      typeof p.idempotencyKey === "string" ? p.idempotencyKey.trim() : "";
+    const idempotencyKey = typeof p.idempotencyKey === "string" ? p.idempotencyKey.trim() : "";
     if (!sessionKey || !idempotencyKey) {
       respond(false, {
         error: "invalid_params",
@@ -162,12 +256,40 @@ export function registerChatRpcs(api: OpenClawPluginApi): void {
     }
 
     try {
+      const extractedUserMessage =
+        role === "user" ? extractAttachmentManifestFromText(message) : undefined;
+      const inlineUserText = role === "user" ? extractInlineUserTextForLimit(message) : undefined;
+      const inlineUserTurnRejection = inlineUserText
+        ? getInlineUserTurnRejection(inlineUserText)
+        : undefined;
       const { agentId, sessionId, filePath, created, easySessionVersion } =
         await ensureAppendableSession(sessionKey);
+      if (inlineUserTurnRejection) {
+        const warning = await appendSystemEntryInSessionLane({
+          sessionKey,
+          type: "inline-user-turn-rejected",
+          severity: "warn",
+          text: formatInlineUserTurnRejection(inlineUserTurnRejection),
+          data: {
+            attemptedBytes: inlineUserTurnRejection.attemptedBytes,
+            limitBytes: inlineUserTurnRejection.limitBytes,
+          },
+          ...(idempotencyKey
+            ? { idempotencyKey: `${idempotencyKey}:inline-user-turn-rejected` }
+            : {}),
+        });
+        if (!warning.ok) {
+          api.logger.warn?.(
+            `chat.appendMessage: inline user-turn warning persistence failed: ${warning.error ?? "unknown error"}`,
+          );
+        }
+        respondInlineUserTurnRejection(respond, inlineUserTurnRejection);
+        return;
+      }
       let finalMessage = message;
       let effectiveDisplayText = displayText;
-      if (role === "user") {
-        const extracted = extractAttachmentManifestFromText(message);
+      if (extractedUserMessage) {
+        const extracted = extractedUserMessage;
         if (extracted.attachments.length > 0) {
           const hasAudioAttachment = extracted.attachments.some((attachment) =>
             attachment.mimeType.startsWith("audio/"),
@@ -207,6 +329,7 @@ export function registerChatRpcs(api: OpenClawPluginApi): void {
           input: {
             kind: "user",
             text: finalMessage,
+            inlineTextBytes: Buffer.byteLength(inlineUserText ?? message, "utf8"),
             ...(parsedSessionOverrides.value
               ? { sessionOverrides: parsedSessionOverrides.value }
               : {}),
@@ -259,6 +382,20 @@ export function registerChatRpcs(api: OpenClawPluginApi): void {
         createdSession: created,
       });
     } catch (err: any) {
+      const inlineUserTurnRejection = readInlineUserTurnRejection(err);
+      if (inlineUserTurnRejection) {
+        respond(false, {
+          error: INLINE_USER_TURN_REJECTED_CODE,
+          message: inlineUserTurnRejection.message,
+          details: {
+            inlineUserTurnRejected: true,
+            code: INLINE_USER_TURN_REJECTED_CODE,
+            attemptedBytes: inlineUserTurnRejection.attemptedBytes,
+            limitBytes: inlineUserTurnRejection.limitBytes,
+          },
+        });
+        return;
+      }
       respond(false, {
         error: "append_failed",
         message: err?.message ?? "Failed to append message to session transcript",

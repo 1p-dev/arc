@@ -8,6 +8,12 @@ import {
   reserveEngramSessionInputAdmission,
 } from "../../engram/admission.js";
 import { getEngramCoordinator } from "../../engram/coordinator.js";
+import {
+  appendInlineUserTurnRejectionSystemEntry,
+  getInlineUserTurnRejection,
+  INLINE_USER_TURN_LIMIT_BYTES,
+  InlineUserTurnRejectedError,
+} from "../../gateway/inline-user-turn-limit.js";
 import { loadSessionEntry } from "../../gateway/session-utils.js";
 import { appendSystemEntryInSessionLane } from "../../gateway/system-entry.js";
 import type { PluginRuntime } from "../../plugins/runtime/types.js";
@@ -434,6 +440,50 @@ export function createGatewaySessionInputDeliveryService(params: {
       sessionKey: loaded.canonicalKey,
       config: loaded.cfg,
     });
+    const trustedInlineTextBytes =
+      delivery.input.kind === "user" &&
+      typeof delivery.input.inlineTextBytes === "number" &&
+      Number.isSafeInteger(delivery.input.inlineTextBytes) &&
+      delivery.input.inlineTextBytes >= 0
+        ? delivery.input.inlineTextBytes
+        : undefined;
+    const inlineUserTurnRejection =
+      delivery.input.kind !== "user"
+        ? null
+        : trustedInlineTextBytes !== undefined
+          ? trustedInlineTextBytes > INLINE_USER_TURN_LIMIT_BYTES
+            ? {
+                attemptedBytes: trustedInlineTextBytes,
+                limitBytes: INLINE_USER_TURN_LIMIT_BYTES,
+              }
+            : null
+          : getInlineUserTurnRejection(delivery.input.text, {
+              stripAttachmentManifests: true,
+            });
+    if (inlineUserTurnRejection) {
+      return (async () => {
+        try {
+          const result = await appendInlineUserTurnRejectionSystemEntry({
+            sessionKey: loaded.canonicalKey,
+            rejection: inlineUserTurnRejection,
+            idempotencyKey: `${delivery.idempotencyKey}:inline-user-turn-rejected`,
+            ...(loaded.entry ? { sessionEntry: loaded.entry } : {}),
+            ...(loaded.storePath ? { storePath: loaded.storePath } : {}),
+            agentId,
+          });
+          if (!result.ok) {
+            params.logger.warn(
+              `inline user-turn rejection persistence failed: ${result.error ?? "unknown error"}`,
+            );
+          }
+        } catch (error) {
+          params.logger.warn(
+            `inline user-turn rejection persistence failed: ${error instanceof Error ? error.message : String(error)}`,
+          );
+        }
+        throw new InlineUserTurnRejectedError(inlineUserTurnRejection);
+      })();
+    }
     const admission = delivery.engramAdmission;
     preflightEngramRunAdmission({
       agentId,

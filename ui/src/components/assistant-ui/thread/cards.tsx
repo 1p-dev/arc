@@ -1172,6 +1172,45 @@ const ConnectionStatusCard = ({ text, data }: { text: string; data?: Record<stri
   );
 };
 
+function InlineUserTurnRejectedCard({ data }: { data?: Record<string, unknown> }) {
+  const attemptedBytes = data?.attemptedBytes;
+  const limitBytes = data?.limitBytes;
+  if (
+    typeof attemptedBytes !== "number" ||
+    !Number.isSafeInteger(attemptedBytes) ||
+    attemptedBytes < 0 ||
+    typeof limitBytes !== "number" ||
+    !Number.isSafeInteger(limitBytes) ||
+    limitBytes < 0
+  ) {
+    return null;
+  }
+  const formattedLimit =
+    limitBytes % 1024 === 0
+      ? `${(limitBytes / 1024).toLocaleString()} KiB (${limitBytes.toLocaleString()} bytes)`
+      : `${limitBytes.toLocaleString()} bytes`;
+
+  return (
+    <div
+      className="my-2 flex items-start gap-2.5 rounded-lg border border-border border-l-4 border-l-amber-400 bg-amber-50/60 px-3 py-2 text-xs dark:border-l-amber-500 dark:bg-amber-950/15"
+      role="alert"
+      data-inline-user-turn-rejected="true"
+    >
+      <WarningSign className="mt-0.5 h-5 w-5 shrink-0" />
+      <div className="min-w-0">
+        <div className="font-medium text-foreground/90">Message not sent</div>
+        <div className="mt-0.5 text-muted-foreground">
+          Inline text was {attemptedBytes.toLocaleString()} bytes. The limit is {formattedLimit}.
+        </div>
+        <div className="mt-1 text-foreground/80">
+          Cut the long text, then paste it into the composer again. Easy will add it as a
+          pasted-text attachment.
+        </div>
+      </div>
+    </div>
+  );
+}
+
 /** Render a structured system entry (gateway `__openclaw.kind:"system"`) only
  *  when that type has an explicit UI treatment. Model-only and unknown entries
  *  stay in transcript context without appearing in the chat. */
@@ -1181,6 +1220,9 @@ export function SystemNoticeCard({ system, text }: { system: SystemNoticeMeta; t
   // entry here; the gateway model-context adapter omits that same duplicate.
   if (system.data?.source === "voice" && system.data?.event === "interrupted") {
     return null;
+  }
+  if (system.type === "inline-user-turn-rejected") {
+    return <InlineUserTurnRejectedCard data={system.data} />;
   }
   if (system.type === "compaction" && system.data?.state === "running") {
     return <CompactionRunningIndicator />;

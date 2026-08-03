@@ -3,9 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { castAgentMessage } from "../test-helpers/agent-message-fixtures.js";
 import {
   CONTEXT_LIMIT_TRUNCATION_NOTICE,
-  PREEMPTIVE_CONTEXT_OVERFLOW_MESSAGE,
   PREEMPTIVE_TOOL_RESULT_COMPACTION_PLACEHOLDER,
-  isPreemptiveContextOverflowError,
   installToolResultContextGuard,
 } from "./tool-result-context-guard.js";
 
@@ -86,12 +84,19 @@ function makeTwoToolResultOverflowContext(): AgentMessage[] {
 async function applyGuardToContext(
   agent: { transformContext?: (messages: AgentMessage[], signal: AbortSignal) => unknown },
   contextForNextCall: AgentMessage[],
-) {
+): Promise<AgentMessage[]> {
   installToolResultContextGuard({
     agent,
     contextWindowTokens: 1_000,
   });
-  return await agent.transformContext?.(contextForNextCall, new AbortController().signal);
+  const transformed = await agent.transformContext?.(
+    contextForNextCall,
+    new AbortController().signal,
+  );
+  if (!Array.isArray(transformed)) {
+    throw new Error("expected transformed provider context");
+  }
+  return transformed as AgentMessage[];
 }
 
 function expectCompactedToolResultsWithoutContextNotice(
@@ -112,8 +117,11 @@ describe("installToolResultContextGuard", () => {
     const contextForNextCall = makeTwoToolResultOverflowContext();
     const transformed = await applyGuardToContext(agent, contextForNextCall);
 
-    expect(transformed).toBe(contextForNextCall);
-    expectCompactedToolResultsWithoutContextNotice(contextForNextCall, 1, 2);
+    expect(transformed).not.toBe(contextForNextCall);
+    expect(transformed[1]).not.toBe(contextForNextCall[1]);
+    expectCompactedToolResultsWithoutContextNotice(transformed, 1, 2);
+    expect(getToolResultText(contextForNextCall[1])).toBe("x".repeat(1_000));
+    expect(getToolResultText(contextForNextCall[2])).toBe("y".repeat(1_000));
   });
 
   it("keeps compacting oldest-first until context is back under budget", async () => {
@@ -131,15 +139,21 @@ describe("installToolResultContextGuard", () => {
       makeToolResult("call_3", "c".repeat(800)),
     ];
 
-    await agent.transformContext?.(contextForNextCall, new AbortController().signal);
+    const transformed = (await agent.transformContext?.(
+      contextForNextCall,
+      new AbortController().signal,
+    )) as AgentMessage[];
 
-    const first = getToolResultText(contextForNextCall[1]);
-    const second = getToolResultText(contextForNextCall[2]);
-    const third = getToolResultText(contextForNextCall[3]);
+    const first = getToolResultText(transformed[1]);
+    const second = getToolResultText(transformed[2]);
+    const third = getToolResultText(transformed[3]);
 
     expect(first).toBe(PREEMPTIVE_TOOL_RESULT_COMPACTION_PLACEHOLDER);
     expect(second).toBe(PREEMPTIVE_TOOL_RESULT_COMPACTION_PLACEHOLDER);
     expect(third).toBe(PREEMPTIVE_TOOL_RESULT_COMPACTION_PLACEHOLDER);
+    expect(getToolResultText(contextForNextCall[1])).toBe("a".repeat(800));
+    expect(getToolResultText(contextForNextCall[2])).toBe("b".repeat(800));
+    expect(getToolResultText(contextForNextCall[3])).toBe("c".repeat(800));
   });
 
   it("survives repeated large tool results by compacting older outputs before later turns", async () => {
@@ -151,18 +165,28 @@ describe("installToolResultContextGuard", () => {
     });
 
     const contextForNextCall: AgentMessage[] = [makeUser("stress")];
+    let providerContext: AgentMessage[] = [];
     for (let i = 1; i <= 4; i++) {
       contextForNextCall.push(makeToolResult(`call_${i}`, String(i).repeat(95_000)));
-      await agent.transformContext?.(contextForNextCall, new AbortController().signal);
+      providerContext = (await agent.transformContext?.(
+        contextForNextCall,
+        new AbortController().signal,
+      )) as AgentMessage[];
     }
 
-    const toolResultTexts = contextForNextCall
+    const toolResultTexts = providerContext
+      .filter((msg) => msg.role === "toolResult")
+      .map((msg) => getToolResultText(msg as AgentMessage));
+    const sourceToolResultTexts = contextForNextCall
       .filter((msg) => msg.role === "toolResult")
       .map((msg) => getToolResultText(msg as AgentMessage));
 
     expect(toolResultTexts[0]).toBe(PREEMPTIVE_TOOL_RESULT_COMPACTION_PLACEHOLDER);
     expect(toolResultTexts[3]?.length).toBe(95_000);
     expect(toolResultTexts.join("\n")).not.toContain(CONTEXT_LIMIT_TRUNCATION_NOTICE);
+    expect(sourceToolResultTexts.map((text) => text.length)).toEqual([
+      95_000, 95_000, 95_000, 95_000,
+    ]);
   });
 
   it("truncates an individually oversized tool result with a context-limit notice", async () => {
@@ -175,11 +199,15 @@ describe("installToolResultContextGuard", () => {
 
     const contextForNextCall = [makeToolResult("call_big", "z".repeat(5_000))];
 
-    await agent.transformContext?.(contextForNextCall, new AbortController().signal);
+    const transformed = (await agent.transformContext?.(
+      contextForNextCall,
+      new AbortController().signal,
+    )) as AgentMessage[];
 
-    const newResultText = getToolResultText(contextForNextCall[0]);
+    const newResultText = getToolResultText(transformed[0]);
     expect(newResultText.length).toBeLessThan(5_000);
     expect(newResultText).toContain(CONTEXT_LIMIT_TRUNCATION_NOTICE);
+    expect(getToolResultText(contextForNextCall[0])).toBe("z".repeat(5_000));
   });
 
   it("keeps compacting oldest-first until overflow clears, including the newest tool result when needed", async () => {
@@ -196,8 +224,13 @@ describe("installToolResultContextGuard", () => {
       makeToolResult("call_new", "y".repeat(1_000)),
     ];
 
-    await agent.transformContext?.(contextForNextCall, new AbortController().signal);
-    expectCompactedToolResultsWithoutContextNotice(contextForNextCall, 1, 2);
+    const transformed = (await agent.transformContext?.(
+      contextForNextCall,
+      new AbortController().signal,
+    )) as AgentMessage[];
+    expectCompactedToolResultsWithoutContextNotice(transformed, 1, 2);
+    expect(getToolResultText(contextForNextCall[1])).toBe("x".repeat(700));
+    expect(getToolResultText(contextForNextCall[2])).toBe("y".repeat(1_000));
   });
 
   it("wraps an existing transformContext and guards the transformed output", async () => {
@@ -215,6 +248,7 @@ describe("installToolResultContextGuard", () => {
     const transformedMessages = transformed as AgentMessage[];
     const oldResultText = getToolResultText(transformedMessages[1]);
     expect(oldResultText).toBe(PREEMPTIVE_TOOL_RESULT_COMPACTION_PLACEHOLDER);
+    expect(getToolResultText(contextForNextCall[1])).toBe("x".repeat(1_000));
   });
 
   it("reports the existing pre-call estimate and reuses one cache across passes", async () => {
@@ -227,14 +261,19 @@ describe("installToolResultContextGuard", () => {
     });
     const contextForNextCall = [makeUser("stable"), makeToolResult("call_1", "small")];
 
-    await agent.transformContext?.(contextForNextCall, new AbortController().signal);
+    const firstProviderContext = (await agent.transformContext?.(
+      contextForNextCall,
+      new AbortController().signal,
+    )) as AgentMessage[];
     await agent.transformContext?.(contextForNextCall, new AbortController().signal);
 
     expect(onContextEstimate).toHaveBeenCalledTimes(2);
     expect(onContextEstimate.mock.calls[0]?.[0]).toMatchObject({
-      messages: contextForNextCall,
+      messages: firstProviderContext,
       estimatedContextChars: expect.any(Number),
     });
+    expect(firstProviderContext).not.toBe(contextForNextCall);
+    expect(firstProviderContext[1]).not.toBe(contextForNextCall[1]);
     expect(onContextEstimate.mock.calls[1]?.[0]?.estimateCache).toBe(
       onContextEstimate.mock.calls[0]?.[0]?.estimateCache,
     );
@@ -254,16 +293,21 @@ describe("installToolResultContextGuard", () => {
       makeLegacyToolResult("call_new", "y".repeat(1_000)),
     ];
 
-    await agent.transformContext?.(contextForNextCall, new AbortController().signal);
+    const transformed = (await agent.transformContext?.(
+      contextForNextCall,
+      new AbortController().signal,
+    )) as AgentMessage[];
 
-    const oldResultText = (contextForNextCall[1] as { content?: unknown }).content;
-    const newResultText = (contextForNextCall[2] as { content?: unknown }).content;
+    const oldResultText = (transformed[1] as { content?: unknown }).content;
+    const newResultText = (transformed[2] as { content?: unknown }).content;
 
     expect(oldResultText).toBe(PREEMPTIVE_TOOL_RESULT_COMPACTION_PLACEHOLDER);
     expect(newResultText).toBe(PREEMPTIVE_TOOL_RESULT_COMPACTION_PLACEHOLDER);
+    expect((contextForNextCall[1] as { content?: unknown }).content).toBe("x".repeat(1_000));
+    expect((contextForNextCall[2] as { content?: unknown }).content).toBe("y".repeat(1_000));
   });
 
-  it("drops oversized read-tool details payloads when compacting tool results", async () => {
+  it("drops details only from the bounded provider copy", async () => {
     const agent = makeGuardableAgent();
 
     installToolResultContextGuard({
@@ -276,61 +320,36 @@ describe("installToolResultContextGuard", () => {
       makeToolResultWithDetails("call_old", "x".repeat(900), "d".repeat(8_000)),
       makeToolResultWithDetails("call_new", "y".repeat(900), "d".repeat(8_000)),
     ];
+    const sourceOldDetails = (contextForNextCall[1] as { details?: unknown }).details;
+    const sourceNewDetails = (contextForNextCall[2] as { details?: unknown }).details;
 
-    await agent.transformContext?.(contextForNextCall, new AbortController().signal);
+    const transformed = (await agent.transformContext?.(
+      contextForNextCall,
+      new AbortController().signal,
+    )) as AgentMessage[];
 
-    const oldResult = contextForNextCall[1] as {
+    const oldResult = transformed[1] as {
       details?: unknown;
     };
-    const newResult = contextForNextCall[2] as {
+    const newResult = transformed[2] as {
       details?: unknown;
     };
-    const oldResultText = getToolResultText(contextForNextCall[1]);
-    const newResultText = getToolResultText(contextForNextCall[2]);
+    const oldResultText = getToolResultText(transformed[1]);
+    const newResultText = getToolResultText(transformed[2]);
 
     expect(oldResultText).toBe(PREEMPTIVE_TOOL_RESULT_COMPACTION_PLACEHOLDER);
     expect(newResultText).toBe(PREEMPTIVE_TOOL_RESULT_COMPACTION_PLACEHOLDER);
     expect(oldResult.details).toBeUndefined();
     expect(newResult.details).toBeUndefined();
+    expect(getToolResultText(contextForNextCall[1])).toBe("x".repeat(900));
+    expect(getToolResultText(contextForNextCall[2])).toBe("y".repeat(900));
+    expect((contextForNextCall[1] as { details?: unknown }).details).toBe(sourceOldDetails);
+    expect((contextForNextCall[2] as { details?: unknown }).details).toBe(sourceNewDetails);
   });
 
-  it("throws preemptive context overflow when context exceeds 90% after tool-result compaction", async () => {
+  it("does not preempt an ordinary provider call when non-tool context exceeds 90 percent", async () => {
     const agent = makeGuardableAgent();
-
-    installToolResultContextGuard({
-      agent,
-      // contextBudgetChars = 1000 * 4 * 0.75 = 3000
-      // preemptiveOverflowChars = 1000 * 4 * 0.9 = 3600
-      contextWindowTokens: 1_000,
-    });
-
-    // Large user message (non-compactable) pushes context past 90% threshold.
-    const contextForNextCall = [makeUser("u".repeat(3_700)), makeToolResult("call_1", "small")];
-
-    await expect(
-      agent.transformContext?.(contextForNextCall, new AbortController().signal),
-    ).rejects.toThrow(PREEMPTIVE_CONTEXT_OVERFLOW_MESSAGE);
-  });
-
-  it("does not throw when context is under 90% after tool-result compaction", async () => {
-    const agent = makeGuardableAgent();
-
-    installToolResultContextGuard({
-      agent,
-      contextWindowTokens: 1_000,
-    });
-
-    // Context well under the 3600-char preemptive threshold.
-    const contextForNextCall = [makeUser("u".repeat(1_000)), makeToolResult("call_1", "small")];
-
-    await expect(
-      agent.transformContext?.(contextForNextCall, new AbortController().signal),
-    ).resolves.not.toThrow();
-  });
-
-  it("allows one provider overflow confirmation for a preflight impossible fit", async () => {
-    const agent = makeGuardableAgent();
-    const allowProviderOverflowConfirmation = vi.fn(() => true);
+    const allowProviderOverflowConfirmation = vi.fn(() => false);
 
     installToolResultContextGuard({
       agent,
@@ -339,27 +358,16 @@ describe("installToolResultContextGuard", () => {
     });
 
     const contextForNextCall = [makeUser("u".repeat(3_700)), makeToolResult("call_1", "small")];
-    await expect(
-      agent.transformContext?.(contextForNextCall, new AbortController().signal),
-    ).resolves.toBe(contextForNextCall);
-    expect(allowProviderOverflowConfirmation).toHaveBeenCalledOnce();
+    const transformed = await agent.transformContext?.(
+      contextForNextCall,
+      new AbortController().signal,
+    );
+
+    expect(transformed).not.toBe(contextForNextCall);
+    expect(allowProviderOverflowConfirmation).not.toHaveBeenCalled();
   });
 
-  it("marks locally generated preemptive overflow errors", async () => {
-    const agent = makeGuardableAgent();
-    installToolResultContextGuard({ agent, contextWindowTokens: 1_000 });
-
-    const contextForNextCall = [makeUser("u".repeat(3_700))];
-    let thrown: unknown;
-    try {
-      await agent.transformContext?.(contextForNextCall, new AbortController().signal);
-    } catch (error) {
-      thrown = error;
-    }
-    expect(isPreemptiveContextOverflowError(thrown)).toBe(true);
-  });
-
-  it("compacts tool results before checking the preemptive overflow threshold", async () => {
+  it("bounds tool results without preempting the provider call when other context dominates", async () => {
     const agent = makeGuardableAgent();
 
     installToolResultContextGuard({
@@ -367,20 +375,18 @@ describe("installToolResultContextGuard", () => {
       contextWindowTokens: 1_000,
     });
 
-    // Large user message + large tool result. The guard should compact the tool
-    // result first, then check the overflow threshold. Even after compaction the
-    // user content alone pushes past 90%, so the overflow error fires.
     const contextForNextCall = [
       makeUser("u".repeat(3_700)),
       makeToolResult("call_old", "x".repeat(2_000)),
     ];
 
-    await expect(
-      agent.transformContext?.(contextForNextCall, new AbortController().signal),
-    ).rejects.toThrow(PREEMPTIVE_CONTEXT_OVERFLOW_MESSAGE);
+    const transformed = (await agent.transformContext?.(
+      contextForNextCall,
+      new AbortController().signal,
+    )) as AgentMessage[];
 
-    // Tool result should have been compacted before the overflow check.
-    const toolResultText = getToolResultText(contextForNextCall[1]);
+    const toolResultText = getToolResultText(transformed[1]);
     expect(toolResultText).toBe(PREEMPTIVE_TOOL_RESULT_COMPACTION_PLACEHOLDER);
+    expect(getToolResultText(contextForNextCall[1])).toBe("x".repeat(2_000));
   });
 });
