@@ -2743,7 +2743,6 @@ export async function runEmbeddedAttempt(
                   projectedTokens,
                   compactionBoundaries,
                 );
-                params.onProjectedInputTokens?.(projectedTokens);
                 // transformContext runs after the preceding tool batch is
                 // durable and before the next provider subcall. Pause here so
                 // Easy can compact outside the active Pi session, then resume.
@@ -3281,7 +3280,7 @@ export async function runEmbeddedAttempt(
                   projectedTokens,
                   compactionBoundaries,
                 );
-                params.onProjectedInputTokens?.(projectedTokens);
+                params.onProviderPromptTokens?.(projectedTokens);
               },
             }
           : {}),

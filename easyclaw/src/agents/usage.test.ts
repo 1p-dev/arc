@@ -74,7 +74,7 @@ describe("normalizeUsage", () => {
   });
 
   it("handles Kimi K2 prompt_tokens_details.cached_tokens field", () => {
-    // Kimi K2 uses automatic prefix caching and returns cached_tokens in prompt_tokens_details
+    // Kimi K2 reports an inclusive prompt total; normalisation separates the cached prefix.
     const usage = normalizeUsage({
       prompt_tokens: 1113,
       completion_tokens: 5,
@@ -82,7 +82,7 @@ describe("normalizeUsage", () => {
       prompt_tokens_details: { cached_tokens: 1024 },
     });
     expect(usage).toEqual({
-      input: 1113,
+      input: 89,
       output: 5,
       cacheRead: 1024,
       cacheWrite: undefined,
@@ -201,6 +201,15 @@ describe("deriveLastCallOutputTokens", () => {
 });
 
 describe("deriveSessionTokenUsageSnapshot", () => {
+  it("ignores an all-zero synthetic completion instead of replacing provider usage", () => {
+    expect(
+      deriveSessionTokenUsageSnapshot({
+        usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+        lastCallUsage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+      }),
+    ).toBeUndefined();
+  });
+
   it("uses accumulated prompt buckets when final-call telemetry is output-only", () => {
     expect(
       deriveSessionTokenUsageSnapshot({

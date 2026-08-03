@@ -410,7 +410,7 @@ function runAgentAttempt(params: {
    */
   resumeFailedTurn: boolean;
   onTurnPersisted?: () => void;
-  onProjectedInputTokens?: (projectedInputTokens: number) => void;
+  onProviderPromptTokens?: (promptTokens: number) => void;
   /** Requested model replaced before provider dispatch (routing/catalogue validation). */
   preDispatchFallbackTransition?: ModelFallbackTransition;
   fallbackTransition?: ModelFallbackTransition;
@@ -644,7 +644,7 @@ function runAgentAttempt(params: {
     isFallbackRetry: params.isFallbackRetry,
     resumeFailedTurn: params.resumeFailedTurn,
     onTurnPersisted: params.onTurnPersisted,
-    onProjectedInputTokens: params.onProjectedInputTokens,
+    onProviderPromptTokens: params.onProviderPromptTokens, // secret-scan-ok -- token callback
     fallbackTransition: params.fallbackTransition,
     preDispatchFallbackTransition: params.preDispatchFallbackTransition,
     ...authProfile,
@@ -1804,7 +1804,7 @@ async function agentCommandInternalAdmitted(
             onTurnPersisted: () => {
               turnPersisted = true;
             },
-            onProjectedInputTokens: fallbackCompaction.observeProjectedInputTokens,
+            onProviderPromptTokens: fallbackCompaction.observeProviderPromptTokens, // secret-scan-ok -- token callback
             preDispatchFallbackTransition: isFirstDispatchedCandidate
               ? preDispatchFallbackTransition
               : undefined,

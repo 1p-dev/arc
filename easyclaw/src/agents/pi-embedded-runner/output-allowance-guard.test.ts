@@ -33,6 +33,11 @@ const exhaustedContext: Context = {
   messages: [],
 };
 
+const contextInsidePhysicalWindow: Context = {
+  systemPrompt: "x".repeat(16_000),
+  messages: [],
+};
+
 function createHarness() {
   const scheduler = createEasyCompactionScheduler({ boundaries });
   const providerCall = vi.fn<StreamFn>(() => createAssistantMessageEventStream());
@@ -46,7 +51,7 @@ function createHarness() {
 }
 
 describe("output allowance guard", () => {
-  it("pauses before the provider call when Pi reaches its one-token floor", () => {
+  it("pauses before the provider call at the physical context boundary", () => {
     const harness = createHarness();
 
     expect(() => harness.wrapped(model, exhaustedContext, { maxTokens: 2_048 })).toThrowError(
@@ -59,6 +64,16 @@ describe("output allowance guard", () => {
       cause: "output_allowance_exhausted",
       boundaries,
     });
+  });
+
+  it("does not compact at Pi's former 4,096-token reserve boundary", () => {
+    const harness = createHarness();
+
+    expect(() =>
+      harness.wrapped(model, contextInsidePhysicalWindow, { maxTokens: 2_048 }),
+    ).not.toThrow();
+    expect(harness.providerCall).toHaveBeenCalledOnce();
+    expect(harness.scheduler.getPendingRequest()).toBeUndefined();
   });
 
   it("calls the provider when Pi still has usable output allowance", () => {

@@ -468,7 +468,7 @@ async function runAgentTurnWithFallbackUnchecked(
                 onTurnPersisted: () => {
                   turnPersisted = true;
                 },
-                onProjectedInputTokens: fallbackCompaction.observeProjectedInputTokens,
+                onProviderPromptTokens: fallbackCompaction.observeProviderPromptTokens, // secret-scan-ok -- token callback
                 fallbackTransition: runOptions?.fallbackTransition,
                 allowGatewaySubagentBinding: true,
                 trigger: params.isSentry ? "heartbeat" : "user",

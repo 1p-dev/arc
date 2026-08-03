@@ -86,9 +86,10 @@ export function createModelFallbackCompactionController(params: {
     includePendingInputTokens(next: number): void {
       pendingInputTokens = addTokenCounts(pendingInputTokens, next);
     },
-    observeProjectedInputTokens(next: number): void {
-      if (typeof next === "number" && Number.isFinite(next) && next >= 0) {
-        // Monitor observations are absolute prompt occupancy that already
+    /** Replace the baseline only with prompt usage reported by a real provider call. */
+    observeProviderPromptTokens(next: number): void {
+      if (typeof next === "number" && Number.isFinite(next) && next > 0) {
+        // Provider observations are absolute prompt occupancy that already
         // includes the queued turn, so they supersede both tracked parts.
         persistedInputTokens = Math.floor(next);
         pendingInputTokens = 0;

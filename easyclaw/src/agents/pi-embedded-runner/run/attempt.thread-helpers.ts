@@ -50,6 +50,10 @@ function isZero(value: unknown): boolean {
   return value === 0;
 }
 
+function isAbsentOrZero(value: unknown): boolean {
+  return value === undefined || isZero(value);
+}
+
 function isPiEasyCompactionSafeSeamAssistant(params: {
   message: unknown;
   api: string;
@@ -62,10 +66,13 @@ function isPiEasyCompactionSafeSeamAssistant(params: {
   const message = params.message as Record<string, unknown>;
   const content = message.content;
   const usage = message.usage;
-  if (!Array.isArray(content) || content.length !== 1 || !usage || typeof usage !== "object") {
+  if (!Array.isArray(content) || !usage || typeof usage !== "object") {
     return false;
   }
   const textBlock = content[0] as Record<string, unknown> | undefined;
+  const hasExpectedContent =
+    content.length === 0 ||
+    (content.length === 1 && textBlock?.type === "text" && textBlock.text === "");
   const usageRecord = usage as Record<string, unknown>;
   const cost = usageRecord.cost;
   if (!cost || typeof cost !== "object") {
@@ -80,17 +87,16 @@ function isPiEasyCompactionSafeSeamAssistant(params: {
     message.provider === params.provider &&
     message.model === params.model &&
     typeof message.timestamp === "number" &&
-    textBlock?.type === "text" &&
-    textBlock.text === "" &&
+    hasExpectedContent &&
     isZero(usageRecord.input) &&
     isZero(usageRecord.output) &&
     isZero(usageRecord.cacheRead) &&
     isZero(usageRecord.cacheWrite) &&
     isZero(usageRecord.totalTokens) &&
-    isZero(costRecord.input) &&
-    isZero(costRecord.output) &&
-    isZero(costRecord.cacheRead) &&
-    isZero(costRecord.cacheWrite) &&
+    isAbsentOrZero(costRecord.input) &&
+    isAbsentOrZero(costRecord.output) &&
+    isAbsentOrZero(costRecord.cacheRead) &&
+    isAbsentOrZero(costRecord.cacheWrite) &&
     isZero(costRecord.total)
   );
 }

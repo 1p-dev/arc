@@ -1676,6 +1676,39 @@ describe("persistSessionUsageUpdate", () => {
     expect(stored[sessionKey].lastCallOutputTokens).toBe(2_000);
   });
 
+  it("preserves the last provider measurement across an all-zero synthetic completion", async () => {
+    const storePath = await createStorePath("openclaw-usage-zero-synthetic-");
+    const sessionKey = "main";
+    await seedSessionStore({
+      storePath,
+      sessionKey,
+      entry: {
+        sessionId: "s1",
+        updatedAt: Date.now(),
+        totalTokens: 191_212,
+        totalTokensFresh: true,
+        lastCallOutputTokens: 4_709,
+        modelProvider: "anthropic",
+        model: "claude-haiku",
+      },
+    });
+
+    await persistSessionUsageUpdate({
+      storePath,
+      sessionKey,
+      usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+      lastCallUsage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+      providerUsed: "anthropic",
+      modelUsed: "claude-haiku",
+      contextTokensUsed: 200_000,
+    });
+
+    const stored = loadSessionStore(storePath);
+    expect(stored[sessionKey].totalTokens).toBe(191_212);
+    expect(stored[sessionKey].totalTokensFresh).toBe(true);
+    expect(stored[sessionKey].lastCallOutputTokens).toBe(4_709);
+  });
+
   it("uses lastCallUsage cache counters when available", async () => {
     const storePath = await createStorePath("openclaw-usage-cache-");
     const sessionKey = "main";

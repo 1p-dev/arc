@@ -92,13 +92,13 @@ describe("resolveModelFallbackInitialInputTokens", () => {
 });
 
 describe("createModelFallbackCompactionController", () => {
-  it("publishes fresh attempt observations and post-compaction occupancy", async () => {
+  it("publishes provider prompt observations and post-compaction occupancy", async () => {
     const compact = vi.fn(async () => ({ compacted: true, result: { tokensAfter: 4_000 } }));
     const controller = createModelFallbackCompactionController({
       initialProjectedInputTokens: 20_000,
       compact,
     });
-    controller.observeProjectedInputTokens(22_000);
+    controller.observeProviderPromptTokens(22_000);
 
     expect(controller.getProjectedInputTokens()).toBe(22_000);
     await expect(
@@ -112,7 +112,7 @@ describe("createModelFallbackCompactionController", () => {
     expect(controller.getProjectedInputTokens()).toBe(4_000);
   });
 
-  it("seeds pending input once and replaces it with absolute monitor observations", () => {
+  it("seeds pending input once and replaces it with absolute provider usage", () => {
     const controller = createModelFallbackCompactionController({
       initialProjectedInputTokens: 10_000,
       pendingInputTokens: estimateModelFallbackPendingInputTokens("12345678"),
@@ -121,11 +121,22 @@ describe("createModelFallbackCompactionController", () => {
 
     expect(controller.getProjectedInputTokens()).toBe(10_008);
 
-    controller.observeProjectedInputTokens(12_000);
+    controller.observeProviderPromptTokens(12_000);
     expect(controller.getProjectedInputTokens()).toBe(12_000);
 
     controller.includePendingInputTokens(estimateModelFallbackPendingInputTokens("1234"));
     expect(controller.getProjectedInputTokens()).toBe(12_004);
+  });
+
+  it("does not replace provider occupancy with a zero synthetic observation", () => {
+    const controller = createModelFallbackCompactionController({
+      initialProjectedInputTokens: 10_000,
+      pendingInputTokens: 500,
+      compact: vi.fn(),
+    });
+
+    controller.observeProviderPromptTokens(0);
+    expect(controller.getProjectedInputTokens()).toBe(10_500);
   });
 
   it("uses UTF-8 bytes as a conservative pending-input bound", () => {
@@ -160,7 +171,7 @@ describe("createModelFallbackCompactionController", () => {
     });
     expect(controller.getProjectedInputTokens()).toBe(6_000);
 
-    controller.observeProjectedInputTokens(6_500);
+    controller.observeProviderPromptTokens(6_500);
     expect(controller.getProjectedInputTokens()).toBe(6_500);
   });
 
@@ -214,7 +225,7 @@ describe("createModelFallbackCompactionController", () => {
       pendingInputTokens: 500,
       compact: vi.fn(),
     });
-    controller.observeProjectedInputTokens(12_000);
+    controller.observeProviderPromptTokens(12_000);
     controller.completeTurn({ outputTokens: 750 });
     expect(controller.getProjectedInputTokens()).toBe(12_750);
   });

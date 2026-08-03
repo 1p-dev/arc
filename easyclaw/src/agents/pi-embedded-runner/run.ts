@@ -1421,7 +1421,7 @@ export async function runEmbeddedPiAgent(
             isFallbackRetry: params.isFallbackRetry,
             resumeFailedTurn: turnPersisted,
             onTurnPersisted: markTurnPersisted,
-            onProjectedInputTokens: params.onProjectedInputTokens,
+            onProviderPromptTokens: params.onProviderPromptTokens, // secret-scan-ok -- token callback
             preDispatchFallbackTransition: params.preDispatchFallbackTransition,
             fallbackTransition: params.fallbackTransition,
             currentChannelId: params.currentChannelId,

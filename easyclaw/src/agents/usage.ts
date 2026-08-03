@@ -256,6 +256,17 @@ export function deriveSessionTokenUsageSnapshot(params: {
     typeof params.promptTokens === "number" &&
     Number.isFinite(params.promptTokens) &&
     params.promptTokens > 0;
+  // Pi can persist internal pre-call control flow as a synthetic assistant
+  // error with an all-zero usage object. That is not a provider completion and
+  // must not replace the last real provider measurement on the session.
+  if (
+    !hasAccumulatedUsage &&
+    finalPromptTokens === undefined &&
+    finalOutputTokens === 0 &&
+    !hasPromptOverride
+  ) {
+    return undefined;
+  }
   if (
     !hasAccumulatedUsage &&
     finalPromptTokens === undefined &&

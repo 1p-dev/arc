@@ -319,6 +319,54 @@ describe("createEasyCompactionScheduler", () => {
     });
   });
 
+  it("removes the live Anthropic Pi empty-content safe-seam sentinel", () => {
+    const scheduler = createEasyCompactionScheduler({ boundaries, thresholdEnabled: true });
+    const request = scheduler.observeProjectedInputTokens(108_000);
+    const sessionManager = SessionManager.inMemory("anthropic-safe-seam");
+    sessionManager.appendMessage({ role: "user", content: "continue", timestamp: 1 });
+    const session = {
+      agent: { state: { messages: sessionManager.buildSessionContext().messages } },
+    };
+    const snapshot = captureEasyCompactionSafeSeamSnapshot({ session, sessionManager });
+    sessionManager.appendMessage({
+      role: "assistant",
+      content: [],
+      stopReason: "error",
+      errorMessage: "Easy compaction is pending at the next pre-call safe seam",
+      api: "anthropic-messages",
+      provider: "anthropic",
+      model: "claude-haiku-4-5-20251001",
+      usage: {
+        input: 0,
+        output: 0,
+        cacheRead: 0,
+        cacheWrite: 0,
+        totalTokens: 0,
+        cost: { total: 0 } as never,
+      },
+      timestamp: 2,
+    });
+    session.agent.state.messages = sessionManager.buildSessionContext().messages;
+
+    expect(
+      removeEasyCompactionSafeSeamSyntheticTail({
+        request,
+        snapshot,
+        session,
+        sessionManager,
+        api: "anthropic-messages",
+        provider: "anthropic",
+        model: "claude-haiku-4-5-20251001",
+      }),
+    ).toBe(true);
+    expect(session.agent.state.messages).toEqual([
+      expect.objectContaining({ role: "user", timestamp: 1 }),
+    ]);
+    expect(sessionManager.buildSessionContext().messages).toEqual([
+      expect.objectContaining({ role: "user", timestamp: 1 }),
+    ]);
+  });
+
   it("continues through a pre-call seam while no compaction is pending", () => {
     const scheduler = createEasyCompactionScheduler({ boundaries });
 

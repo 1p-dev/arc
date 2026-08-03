@@ -656,7 +656,7 @@ export async function runCronIsolatedAgentTurn(params: {
             onTurnPersisted: () => {
               turnPersisted = true;
             },
-            onProjectedInputTokens: fallbackCompaction.observeProjectedInputTokens,
+            onProviderPromptTokens: fallbackCompaction.observeProviderPromptTokens, // secret-scan-ok -- token callback
             fallbackTransition: runOptions?.fallbackTransition,
             ...resolveCronCandidateAuthProfile(providerOverride),
             thinkLevel,
