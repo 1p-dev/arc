@@ -123,8 +123,8 @@ function readSessionCompactionPolicy(params: {
 }): StoredSessionCompactionPolicy | undefined {
   const policy = sessionCompactionPolicies.get(params.sessionKey);
   if (!policy || !params.sessionId || policy.sessionId !== params.sessionId) return undefined;
-  if (policy.provider && params.provider && policy.provider !== params.provider) return undefined;
-  if (policy.model && params.model && policy.model !== params.model) return undefined;
+  if (policy.provider && policy.provider !== params.provider) return undefined;
+  if (policy.model && policy.model !== params.model) return undefined;
 
   sessionCompactionPolicies.delete(params.sessionKey);
   sessionCompactionPolicies.set(params.sessionKey, policy);
@@ -265,7 +265,14 @@ export async function getSessionContextUsage(
       thinkingLevel =
         typeof meta.thinkingLevel === "string" && meta.thinkingLevel ? meta.thinkingLevel : null;
       fastMode = typeof meta.fastMode === "boolean" ? meta.fastMode : null;
-      if (typeof meta.contextTokens === "number" && meta.contextTokens > 0) {
+      const hasResolvedModelIdentity = Boolean(
+        modelOverride ?? providerOverride ?? model ?? modelProvider,
+      );
+      if (
+        hasResolvedModelIdentity &&
+        typeof meta.contextTokens === "number" &&
+        meta.contextTokens > 0
+      ) {
         contextWindow = meta.contextTokens;
       }
     }

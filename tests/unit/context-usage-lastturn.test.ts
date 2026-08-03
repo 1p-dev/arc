@@ -310,6 +310,39 @@ describe("getSessionContextUsage resolved compaction policy", () => {
     expect(usage).not.toHaveProperty("warningBoundaryTokens");
     expect(usage).not.toHaveProperty("compactionTriggerTokens");
   });
+
+  it("does not reuse a previous model's policy or window after its identity is cleared", async () => {
+    insertRow({
+      sessionKey: "agent:main:aa:restored-route",
+      inputTokens: 195_342,
+      lastTurnPromptTokens: 150_711,
+    });
+    vi.mocked(loadSessionMeta).mockResolvedValueOnce({
+      sessionId: "sid",
+      contextTokens: 200_000,
+    });
+    recordSessionCompactionPolicy({
+      sessionKey: "agent:main:aa:restored-route",
+      sessionId: "sid",
+      provider: "anthropic",
+      model: "claude-haiku-4-5-20251001",
+      contextWindowTokens: 200_000,
+      warningBoundaryTokens: 173_616,
+      compactionTriggerTokens: 183_616,
+    });
+
+    const usage = await getSessionContextUsage("agent:main:aa:restored-route");
+
+    expect(usage).toMatchObject({
+      contextWindow: null,
+      effective: 150_711,
+      pct: null,
+      bucket: "unknown",
+      source: "last-turn",
+    });
+    expect(usage).not.toHaveProperty("warningBoundaryTokens");
+    expect(usage).not.toHaveProperty("compactionTriggerTokens");
+  });
 });
 
 describe("derivePromptTokensFromRawUsage (gateway-predating fallback)", () => {

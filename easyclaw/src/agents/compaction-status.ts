@@ -143,10 +143,28 @@ type CompactionStatusParams = {
   state: CompactionStatusState;
   runId?: string;
   trigger?: string;
+  reason?: string;
   report?: CompactionStatusCompletedDiagnostics;
 };
 
-function compactionStatusText(state: CompactionStatusState): string {
+function skippedCompactionStatusText(reason?: string): string {
+  switch (reason) {
+    case "base_prompt_exceeds_model_window":
+      return "Conversation cannot be compacted enough for this model because the required prompt is too large.";
+    case "newest_turn_exceeds_model_window":
+      return "Conversation cannot be compacted enough for this model because the newest turn must remain intact.";
+    case "keep_recent_consumed_history":
+      return "Conversation compaction could not reduce the thread any further.";
+    case "no real conversation messages":
+    case "no_real_history":
+    case undefined:
+      return "Conversation compaction was not needed.";
+    default:
+      return "Conversation compaction did not reduce the thread.";
+  }
+}
+
+function compactionStatusText(state: CompactionStatusState, reason?: string): string {
   switch (state) {
     case "running":
       return "Conversation compaction is in progress.";
@@ -157,15 +175,18 @@ function compactionStatusText(state: CompactionStatusState): string {
     case "failed":
       return "Conversation compaction failed.";
     case "skipped":
-      return "Conversation compaction was not needed.";
+      return skippedCompactionStatusText(reason);
   }
 }
 
 function buildCompactionStatusEntry(params: CompactionStatusParams) {
   return {
     type: "compaction" as const,
-    text: compactionStatusText(params.state),
-    severity: params.state === "failed" ? ("warn" as const) : ("info" as const),
+    text: compactionStatusText(params.state, params.reason),
+    severity:
+      params.state === "failed" || (params.state === "skipped" && params.reason)
+        ? ("warn" as const)
+        : ("info" as const),
     rollupKey: COMPACTION_STATUS_ROLLUP_KEY,
     modelContextLimit: 1,
     idempotencyKey: `compaction-status:${params.operationId}:${params.state}`,
@@ -176,6 +197,7 @@ function buildCompactionStatusEntry(params: CompactionStatusParams) {
       operationId: params.operationId,
       ...(params.runId ? { runId: params.runId } : {}),
       ...(params.trigger ? { trigger: params.trigger } : {}),
+      ...(params.reason ? { reason: params.reason } : {}),
       ...(params.state === "completed" && params.report ? params.report : {}),
     },
   };

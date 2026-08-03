@@ -218,6 +218,18 @@ export function presentTerminalModelFailure(params: {
     };
   }
 
+  if (reason === "context_too_small") {
+    return {
+      reason,
+      provider,
+      title: "Conversation does not fit the configured models",
+      message: "Compact the conversation, or choose a model with a larger context window.",
+      action: { label: "Choose a larger model", path: "/settings/models" },
+      attempts,
+      availableProviders,
+    };
+  }
+
   return {
     reason,
     provider,

@@ -11,7 +11,12 @@ import { resolveSentryPrompt } from "../../auto-reply/sentry.js";
 import type { ReasoningLevel, ThinkLevel } from "../../auto-reply/thinking.js";
 import { resolveChannelCapabilities } from "../../config/channel-capabilities.js";
 import type { OpenClawConfig } from "../../config/config.js";
-import { getSessionEntry, resolveStorePath } from "../../config/sessions.js";
+import {
+  getSessionEntry,
+  invalidateSessionTokenUsage,
+  mutateSessionStoreEntry,
+  resolveStorePath,
+} from "../../config/sessions.js";
 import type { ModelCompatConfig } from "../../config/types.models.js";
 import { assertEngramExecutionAdmission } from "../../engram/admission.js";
 import {
@@ -847,14 +852,88 @@ function syncPostCompactionSessionMemory(params: {
   return Promise.resolve();
 }
 
+type PostCompactionSessionUsageDeps = {
+  mutateSessionStoreEntry: typeof mutateSessionStoreEntry;
+};
+
+const postCompactionSessionUsageDeps: PostCompactionSessionUsageDeps = {
+  mutateSessionStoreEntry,
+};
+
+async function syncPostCompactionSessionUsage(
+  params: {
+    storePath: string;
+    sessionKey: string;
+    sessionId: string;
+    tokensAfter?: number;
+  },
+  deps: PostCompactionSessionUsageDeps = postCompactionSessionUsageDeps,
+): Promise<void> {
+  const sessionKey = params.sessionKey.trim();
+  if (!sessionKey) return;
+  const measuredTokens =
+    typeof params.tokensAfter === "number" &&
+    Number.isFinite(params.tokensAfter) &&
+    params.tokensAfter >= 0
+      ? Math.min(Number.MAX_SAFE_INTEGER, Math.floor(params.tokensAfter))
+      : undefined;
+
+  await deps.mutateSessionStoreEntry({
+    storePath: params.storePath,
+    sessionKey,
+    mutate: (existing) => {
+      if (!existing || existing.sessionId !== params.sessionId) {
+        return undefined;
+      }
+      const next =
+        measuredTokens === undefined
+          ? invalidateSessionTokenUsage(existing)
+          : {
+              ...existing,
+              inputTokens: undefined,
+              outputTokens: undefined,
+              lastCallOutputTokens: 0,
+              totalTokens: measuredTokens, // secret-scan-ok -- measured runtime occupancy
+              totalTokensFresh: true,
+              cacheRead: undefined,
+              cacheWrite: undefined,
+            };
+      return {
+        ...next,
+        updatedAt: Date.now(),
+      };
+    },
+  });
+}
+
 async function runPostCompactionSideEffects(params: {
   config?: OpenClawConfig;
+  sessionAgentId?: string;
+  sessionId?: string;
   sessionKey?: string;
   sessionFile: string;
+  tokensAfter?: number;
 }): Promise<void> {
   const sessionFile = params.sessionFile.trim();
   if (!sessionFile) {
     return;
+  }
+  const sessionKey = params.sessionKey?.trim();
+  if (sessionKey && params.sessionAgentId && params.sessionId) {
+    try {
+      await syncPostCompactionSessionUsage({
+        storePath: resolveStorePath(params.config?.session?.store, {
+          agentId: params.sessionAgentId,
+        }),
+        sessionKey,
+        sessionId: params.sessionId,
+        tokensAfter: params.tokensAfter,
+      });
+    } catch (err) {
+      log.warn("post-compaction session usage sync failed", {
+        errorMessage: err instanceof Error ? err.message : String(err),
+      });
+    }
   }
   emitSessionTranscriptUpdate(sessionFile);
   await syncPostCompactionSessionMemory({
@@ -1596,6 +1675,7 @@ export async function compactEmbeddedPiSessionDirect(
       const writeDurableCompactionStatus = (
         state: CompactionStatusState,
         report?: CompactionStatusCompletedDiagnostics,
+        reason?: string,
       ): boolean => {
         const statusResult = appendCompactionStatusToLiveSession({
           sessionManager,
@@ -1604,6 +1684,7 @@ export async function compactEmbeddedPiSessionDirect(
           state,
           runId,
           trigger,
+          ...(reason ? { reason } : {}),
           ...(report ? { report } : {}),
         });
         if (!statusResult.ok) {
@@ -1698,7 +1779,7 @@ export async function compactEmbeddedPiSessionDirect(
           );
           if (durableCompactionStarted) {
             durableCompactionClosed = true;
-            writeDurableCompactionStatus("skipped");
+            writeDurableCompactionStatus("skipped", undefined, "no real conversation messages");
           }
           return {
             ok: true,
@@ -1743,7 +1824,7 @@ export async function compactEmbeddedPiSessionDirect(
           if (!policy.ok) {
             if (durableCompactionStarted) {
               durableCompactionClosed = true;
-              writeDurableCompactionStatus("skipped");
+              writeDurableCompactionStatus("skipped", undefined, policy.reason);
             }
             return {
               ok: true,
@@ -1756,7 +1837,7 @@ export async function compactEmbeddedPiSessionDirect(
           if (!firstRetainedTurn) {
             if (durableCompactionStarted) {
               durableCompactionClosed = true;
-              writeDurableCompactionStatus("skipped");
+              writeDurableCompactionStatus("skipped", undefined, "keep_recent_consumed_history");
             }
             return {
               ok: true,
@@ -1771,7 +1852,7 @@ export async function compactEmbeddedPiSessionDirect(
           if (exactKeepRecentTokens <= 0) {
             if (durableCompactionStarted) {
               durableCompactionClosed = true;
-              writeDurableCompactionStatus("skipped");
+              writeDurableCompactionStatus("skipped", undefined, "keep_recent_consumed_history");
             }
             return {
               ok: true,
@@ -1926,11 +2007,6 @@ export async function compactEmbeddedPiSessionDirect(
                 });
               }
             }
-            await runPostCompactionSideEffects({
-              config: params.config,
-              sessionKey: params.sessionKey,
-              sessionFile: params.sessionFile,
-            });
             // Estimate tokens after compaction by summing token estimates for remaining messages.
             tokensAfter = estimateTokensAfterCompaction({
               messagesAfter: session.messages,
@@ -1938,6 +2014,14 @@ export async function compactEmbeddedPiSessionDirect(
               observedTokenCount,
               fullSessionTokensBefore,
               estimateTokensFn: estimateTokens,
+            });
+            await runPostCompactionSideEffects({
+              config: params.config,
+              sessionAgentId,
+              sessionId: params.sessionId,
+              sessionKey: params.sessionKey,
+              sessionFile: params.sessionFile,
+              tokensAfter,
             });
             messageCountAfter = session.messages.length;
             compactedCount = Math.max(0, messageCountCompactionInput - messageCountAfter);
@@ -2062,13 +2146,17 @@ export async function compactEmbeddedPiSession(
       }`;
       let durableEngineCompactionStarted = false;
       let durableEngineCompactionClosed = false;
-      const writeDurableEngineCompactionStatus = (state: CompactionStatusState): boolean => {
+      const writeDurableEngineCompactionStatus = (
+        state: CompactionStatusState,
+        reason?: string,
+      ): boolean => {
         const statusResult = appendCompactionStatusToTranscript({
           transcriptPath: params.sessionFile,
           operationId: engineCompactionOperationId,
           state,
           runId: params.runId ?? params.sessionId,
           trigger: params.trigger ?? "manual",
+          ...(reason ? { reason } : {}),
         });
         if (!statusResult.ok) {
           log.warn("context-engine compaction status entry not written", {
@@ -2164,20 +2252,25 @@ export async function compactEmbeddedPiSession(
         if (engineOwnsCompaction && result.ok && result.compacted) {
           await runPostCompactionSideEffects({
             config: params.config,
+            sessionAgentId,
+            sessionId: params.sessionId,
             sessionKey: params.sessionKey,
             sessionFile: params.sessionFile,
+            tokensAfter: result.result?.tokensAfter,
           });
         }
         if (durableEngineCompactionStarted) {
           durableEngineCompactionClosed = true;
+          const terminalState = params.abortSignal?.aborted
+            ? "cancelled"
+            : result.ok && result.compacted
+              ? "completed"
+              : result.ok
+                ? "skipped"
+                : "failed";
           writeDurableEngineCompactionStatus(
-            params.abortSignal?.aborted
-              ? "cancelled"
-              : result.ok && result.compacted
-                ? "completed"
-                : result.ok
-                  ? "skipped"
-                  : "failed",
+            terminalState,
+            terminalState === "skipped" ? result.reason : undefined,
           );
         }
         if (
@@ -2262,4 +2355,5 @@ export const __testing = {
   runBeforeCompactionHooks,
   runAfterCompactionHooks,
   runPostCompactionSideEffects,
+  syncPostCompactionSessionUsage,
 } as const;

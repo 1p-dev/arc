@@ -620,6 +620,30 @@ describe("compaction warning generations", () => {
     }
   });
 
+  it("distinguishes a capacity-limited skip from compaction not being needed", () => {
+    const sessionManager = SessionManager.inMemory();
+    appendCompactionStatusToLiveSession({
+      sessionManager,
+      operationId: "op-capacity",
+      state: "skipped",
+      reason: "base_prompt_exceeds_model_window",
+    });
+
+    const entry = sessionManager.getEntries().at(-1);
+    expect(entry?.type).toBe("message");
+    if (entry?.type !== "message") return;
+    const message = entry.message as {
+      content: string;
+      openclawSystem?: { data?: Record<string, unknown> };
+    };
+    expect(message.content).toContain("cannot be compacted enough for this model");
+    expect(message.content).not.toContain("was not needed");
+    expect(message.openclawSystem?.data).toMatchObject({
+      state: "skipped",
+      reason: "base_prompt_exceeds_model_window",
+    });
+  });
+
   it("keeps retries emitted and re-arms immediately after a model change", () => {
     const sessionManager = SessionManager.inMemory();
     appendCompactionStatusToLiveSession({
