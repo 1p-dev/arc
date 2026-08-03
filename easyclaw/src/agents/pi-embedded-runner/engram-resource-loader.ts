@@ -1,6 +1,13 @@
+import { createEventBus } from "@earendil-works/pi-coding-agent";
 import type { AgentSession } from "@earendil-works/pi-coding-agent/core/agent-session";
-import { createExtensionRuntime } from "@earendil-works/pi-coding-agent/core/extensions/loader";
-import type { ExtensionFactory } from "@earendil-works/pi-coding-agent/core/extensions/types";
+import {
+  createExtensionRuntime,
+  loadExtensionFromFactory,
+} from "@earendil-works/pi-coding-agent/core/extensions/loader";
+import type {
+  ExtensionFactory,
+  LoadExtensionsResult,
+} from "@earendil-works/pi-coding-agent/core/extensions/types";
 import type { PathMetadata } from "@earendil-works/pi-coding-agent/core/package-manager";
 import {
   DefaultResourceLoader,
@@ -9,16 +16,14 @@ import {
 import type { SettingsManager } from "@earendil-works/pi-coding-agent/core/settings-manager";
 import { isEngramAgentId } from "../../engram/runtime-policy.js";
 
-class EngramResourceLoader implements ResourceLoader {
-  private readonly extensions = {
-    extensions: [],
-    errors: [],
-    runtime: createExtensionRuntime(),
-  };
+class IsolatedResourceLoader implements ResourceLoader {
   private readonly emptyDiagnostics = { diagnostics: [] };
   private readonly pathMetadata = new Map();
 
-  constructor(private readonly systemPrompt: string) {}
+  constructor(
+    private readonly systemPrompt: string,
+    private readonly extensions: LoadExtensionsResult,
+  ) {}
 
   getExtensions(): ReturnType<ResourceLoader["getExtensions"]> {
     return this.extensions;
@@ -59,6 +64,28 @@ class EngramResourceLoader implements ResourceLoader {
   async reload(): Promise<void> {}
 }
 
+async function loadIsolatedExtensions(params: {
+  cwd: string;
+  extensionFactories: ExtensionFactory[];
+}): Promise<LoadExtensionsResult> {
+  const runtime = createExtensionRuntime();
+  const eventBus = createEventBus();
+  const extensions: LoadExtensionsResult["extensions"] = [];
+  const errors: LoadExtensionsResult["errors"] = [];
+  for (const [index, factory] of params.extensionFactories.entries()) {
+    const path = `<inline:isolated-${index + 1}>`;
+    try {
+      extensions.push(await loadExtensionFromFactory(factory, params.cwd, eventBus, runtime, path));
+    } catch (error) {
+      errors.push({
+        path,
+        error: error instanceof Error ? error.message : "failed to load isolated extension",
+      });
+    }
+  }
+  return { extensions, errors, runtime };
+}
+
 export async function createEmbeddedResourceLoader(params: {
   agentId: string | undefined;
   cwd: string;
@@ -66,9 +93,10 @@ export async function createEmbeddedResourceLoader(params: {
   settingsManager: SettingsManager;
   extensionFactories: ExtensionFactory[];
   systemPrompt: string;
+  isolateResources?: boolean;
 }): Promise<ResourceLoader | undefined> {
   const isEngram = isEngramAgentId(params.agentId);
-  if (!isEngram && params.extensionFactories.length === 0) {
+  if (!isEngram && !params.isolateResources && params.extensionFactories.length === 0) {
     return undefined;
   }
   if (isEngram && !params.systemPrompt.trim()) {
@@ -76,7 +104,21 @@ export async function createEmbeddedResourceLoader(params: {
   }
 
   if (isEngram) {
-    return new EngramResourceLoader(params.systemPrompt);
+    return new IsolatedResourceLoader(params.systemPrompt, {
+      extensions: [],
+      errors: [],
+      runtime: createExtensionRuntime(),
+    });
+  }
+
+  if (params.isolateResources) {
+    return new IsolatedResourceLoader(
+      params.systemPrompt,
+      await loadIsolatedExtensions({
+        cwd: params.cwd,
+        extensionFactories: params.extensionFactories,
+      }),
+    );
   }
 
   const loader = new DefaultResourceLoader({

@@ -111,6 +111,7 @@ import {
   type DiscoveredModelRegistry,
 } from "../pi-model-discovery.js";
 import { createPreparedEmbeddedPiSettingsManager } from "../pi-project-settings.js";
+import { isEasyManagedCompactionMode } from "../pi-settings.js";
 import { installToolResultErrorAlignment } from "../pi-tool-result-error.js";
 import { createOpenClawCodingTools } from "../pi-tools.js";
 import { ensureRuntimePluginsLoaded } from "../runtime-plugins.js";
@@ -1190,21 +1191,26 @@ export async function compactEmbeddedPiSessionDirect(
     sessionKey: params.sessionKey,
     config: params.config,
   });
+  const usesStandaloneCompactor =
+    !isEngramAgentId(headerAgentId) &&
+    isEasyManagedCompactionMode(params.config?.agents?.defaults?.compaction?.mode);
   assertEngramExecutionAdmission({
     agentId: headerAgentId,
     sessionKey: params.sessionKey,
   });
-  ensureRuntimePluginsLoadedForAgent({
-    agentId: headerAgentId,
-    load: () =>
-      ensureRuntimePluginsLoaded({
-        config: params.config,
-        workspaceDir: resolvedWorkspace,
-        ...(params.allowGatewaySubagentBinding === undefined
-          ? {}
-          : { allowGatewaySubagentBinding: params.allowGatewaySubagentBinding }),
-      }),
-  });
+  if (!usesStandaloneCompactor) {
+    ensureRuntimePluginsLoadedForAgent({
+      agentId: headerAgentId,
+      load: () =>
+        ensureRuntimePluginsLoaded({
+          config: params.config,
+          workspaceDir: resolvedWorkspace,
+          ...(params.allowGatewaySubagentBinding === undefined
+            ? {}
+            : { allowGatewaySubagentBinding: params.allowGatewaySubagentBinding }),
+        }),
+    });
+  }
   const engramPromptBuild = isEngramAgentId(headerAgentId)
     ? await resolveEngramPromptBuildResult({
         warn: (message) => log.warn(message),
@@ -1319,42 +1325,44 @@ export async function compactEmbeddedPiSessionDirect(
   let restoreSkillEnv: (() => void) | undefined;
   try {
     const resolvedMessageProvider = params.messageChannel ?? params.messageProvider;
-    const promptResources = await resolveOrdinaryAgentPromptResources({
-      agentId: headerAgentId,
-      resolveSkills: () => {
-        const { shouldLoadSkillEntries, skillEntries } = resolveEmbeddedRunSkillEntries({
-          workspaceDir: effectiveWorkspace,
-          config: params.config,
-          skillsSnapshot: params.skillsSnapshot,
-        });
-        restoreSkillEnv = params.skillsSnapshot
-          ? applySkillEnvOverridesFromSnapshot({
-              snapshot: params.skillsSnapshot,
+    const promptResources = usesStandaloneCompactor
+      ? null
+      : await resolveOrdinaryAgentPromptResources({
+          agentId: headerAgentId,
+          resolveSkills: () => {
+            const { shouldLoadSkillEntries, skillEntries } = resolveEmbeddedRunSkillEntries({
+              workspaceDir: effectiveWorkspace,
               config: params.config,
-            })
-          : applySkillEnvOverrides({
-              skills: skillEntries ?? [],
-              config: params.config,
+              skillsSnapshot: params.skillsSnapshot,
             });
-        return resolveSkillsPromptForRun({
-          skillsSnapshot: params.skillsSnapshot,
-          entries: shouldLoadSkillEntries ? skillEntries : undefined,
-          config: params.config,
-          workspaceDir: effectiveWorkspace,
+            restoreSkillEnv = params.skillsSnapshot
+              ? applySkillEnvOverridesFromSnapshot({
+                  snapshot: params.skillsSnapshot,
+                  config: params.config,
+                })
+              : applySkillEnvOverrides({
+                  skills: skillEntries ?? [],
+                  config: params.config,
+                });
+            return resolveSkillsPromptForRun({
+              skillsSnapshot: params.skillsSnapshot,
+              entries: shouldLoadSkillEntries ? skillEntries : undefined,
+              config: params.config,
+              workspaceDir: effectiveWorkspace,
+            });
+          },
+          resolveBootstrap: async () => {
+            const sessionLabel = params.sessionKey ?? params.sessionId;
+            const { contextFiles } = await resolveBootstrapContextForRun({
+              workspaceDir: effectiveWorkspace,
+              config: params.config,
+              sessionKey: params.sessionKey,
+              sessionId: params.sessionId,
+              warn: makeBootstrapWarn({ sessionLabel, warn: (message) => log.warn(message) }),
+            });
+            return contextFiles;
+          },
         });
-      },
-      resolveBootstrap: async () => {
-        const sessionLabel = params.sessionKey ?? params.sessionId;
-        const { contextFiles } = await resolveBootstrapContextForRun({
-          workspaceDir: effectiveWorkspace,
-          config: params.config,
-          sessionKey: params.sessionKey,
-          sessionId: params.sessionId,
-          warn: makeBootstrapWarn({ sessionLabel, warn: (message) => log.warn(message) }),
-        });
-        return contextFiles;
-      },
-    });
     const skillsPrompt = promptResources?.skills ?? "";
     const contextFiles = promptResources?.bootstrap ?? [];
     // Apply contextTokens cap to model so pi-coding-agent's auto-compaction
@@ -1374,33 +1382,35 @@ export async function compactEmbeddedPiSessionDirect(
     );
 
     const runAbortController = new AbortController();
-    const toolsRaw = createOpenClawCodingTools({
-      exec: {
-        elevated: params.bashElevated,
-      },
-      sandbox,
-      messageProvider: resolvedMessageProvider,
-      agentAccountId: params.agentAccountId,
-      sessionKey: sandboxSessionKey,
-      sessionId: params.sessionId,
-      runId: params.runId,
-      groupId: params.groupId,
-      groupChannel: params.groupChannel,
-      groupSpace: params.groupSpace,
-      spawnedBy: params.spawnedBy,
-      senderIsOwner: params.senderIsOwner,
-      allowGatewaySubagentBinding: params.allowGatewaySubagentBinding,
-      agentDir,
-      workspaceDir: effectiveWorkspace,
-      config: params.config,
-      abortSignal: runAbortController.signal,
-      modelProvider: model.provider,
-      modelId,
-      modelCompat: effectiveModel.compat as ModelCompatConfig | undefined,
-      modelContextWindowTokens: ctxInfo.tokens,
-      modelAuthMode: resolveModelAuthMode(model.provider, params.config),
-    });
-    const toolsEnabled = supportsModelTools(runtimeModel);
+    const toolsRaw = usesStandaloneCompactor
+      ? []
+      : createOpenClawCodingTools({
+          exec: {
+            elevated: params.bashElevated,
+          },
+          sandbox,
+          messageProvider: resolvedMessageProvider,
+          agentAccountId: params.agentAccountId,
+          sessionKey: sandboxSessionKey,
+          sessionId: params.sessionId,
+          runId: params.runId,
+          groupId: params.groupId,
+          groupChannel: params.groupChannel,
+          groupSpace: params.groupSpace,
+          spawnedBy: params.spawnedBy,
+          senderIsOwner: params.senderIsOwner,
+          allowGatewaySubagentBinding: params.allowGatewaySubagentBinding,
+          agentDir,
+          workspaceDir: effectiveWorkspace,
+          config: params.config,
+          abortSignal: runAbortController.signal,
+          modelProvider: model.provider,
+          modelId,
+          modelCompat: effectiveModel.compat as ModelCompatConfig | undefined,
+          modelContextWindowTokens: ctxInfo.tokens, // secret-scan-ok: model capacity, not a credential
+          modelAuthMode: resolveModelAuthMode(model.provider, params.config),
+        });
+    const toolsEnabled = !usesStandaloneCompactor && supportsModelTools(runtimeModel);
     const tools = sanitizeToolsForGoogle({
       tools: toolsEnabled ? toolsRaw : [],
       provider,
@@ -1426,11 +1436,13 @@ export async function compactEmbeddedPiSessionDirect(
             ],
           })
         : undefined;
-    const effectiveTools = clampEngramTools({
-      agentId: headerAgentId,
-      tools: [...tools, ...(bundleMcpRuntime?.tools ?? []), ...(bundleLspRuntime?.tools ?? [])],
-      canonicalPromptAvailable: engramPromptBuild?.canonicalPromptAvailable ?? true,
-    });
+    const effectiveTools = usesStandaloneCompactor
+      ? []
+      : clampEngramTools({
+          agentId: headerAgentId,
+          tools: [...tools, ...(bundleMcpRuntime?.tools ?? []), ...(bundleLspRuntime?.tools ?? [])],
+          canonicalPromptAvailable: engramPromptBuild?.canonicalPromptAvailable ?? true,
+        });
     logToolSchemasForGoogle({ tools: effectiveTools, provider });
     const machineName = await getMachineDisplayName();
     const runtimeChannel = normalizeMessageChannel(params.messageChannel ?? params.messageProvider);
@@ -1531,42 +1543,44 @@ export async function compactEmbeddedPiSessionDirect(
         : "full";
     const ttsHint = params.config ? buildTtsSystemPromptHint(params.config) : undefined;
     const ownerDisplay = resolveOwnerDisplaySetting(params.config);
-    const appendPrompt = resolveCompactionSystemPrompt({
-      engramPromptBuild,
-      buildOrdinary: () =>
-        buildEmbeddedSystemPrompt({
-          workspaceDir: effectiveWorkspace,
-          defaultThinkLevel: params.thinkLevel,
-          reasoningLevel: params.reasoningLevel ?? "off",
-          extraSystemPrompt: params.extraSystemPrompt,
-          ownerNumbers: params.ownerNumbers,
-          ownerDisplay: ownerDisplay.ownerDisplay,
-          ownerDisplaySecret: ownerDisplay.ownerDisplaySecret, // secret-scan-ok
-          reasoningTagHint,
-          heartbeatPrompt: isDefaultAgent
-            ? resolveSentryPrompt(params.config?.agents?.defaults?.sentry?.prompt)
-            : undefined,
-          skillsPrompt,
-          ttsHint,
-          promptMode,
-          acpEnabled: params.config?.acp?.enabled !== false,
-          runtimeInfo,
-          reactionGuidance,
-          messageToolHints,
-          sandboxInfo,
-          tools: effectiveTools,
-          // Must mirror attempt.ts: the compaction prompt has to stay
-          // byte-identical to the run prompt or compaction requests miss cache.
-          sessionLoadedToolNames:
-            (headerSessionEntry as { loadedTools?: string[] } | undefined)?.loadedTools ?? [],
-          modelAliasLines: buildModelAliasLines(params.config),
-          userTimezone,
-          userTime,
-          userTimeFormat,
-          contextFiles,
-          memoryCitationsMode: params.config?.memory?.citations,
-        }),
-    });
+    const appendPrompt = usesStandaloneCompactor
+      ? ""
+      : resolveCompactionSystemPrompt({
+          engramPromptBuild,
+          buildOrdinary: () =>
+            buildEmbeddedSystemPrompt({
+              workspaceDir: effectiveWorkspace,
+              defaultThinkLevel: params.thinkLevel,
+              reasoningLevel: params.reasoningLevel ?? "off",
+              extraSystemPrompt: params.extraSystemPrompt,
+              ownerNumbers: params.ownerNumbers,
+              ownerDisplay: ownerDisplay.ownerDisplay,
+              ownerDisplaySecret: ownerDisplay.ownerDisplaySecret, // secret-scan-ok
+              reasoningTagHint,
+              heartbeatPrompt: isDefaultAgent
+                ? resolveSentryPrompt(params.config?.agents?.defaults?.sentry?.prompt)
+                : undefined,
+              skillsPrompt,
+              ttsHint,
+              promptMode,
+              acpEnabled: params.config?.acp?.enabled !== false,
+              runtimeInfo,
+              reactionGuidance,
+              messageToolHints,
+              sandboxInfo,
+              tools: effectiveTools,
+              // Must mirror attempt.ts: the compaction prompt has to stay
+              // byte-identical to the run prompt or compaction requests miss cache.
+              sessionLoadedToolNames:
+                (headerSessionEntry as { loadedTools?: string[] } | undefined)?.loadedTools ?? [],
+              modelAliasLines: buildModelAliasLines(params.config),
+              userTimezone,
+              userTime,
+              userTimeFormat,
+              contextFiles,
+              memoryCitationsMode: params.config?.memory?.citations,
+            }),
+        });
     const systemPromptOverride = createSystemPromptOverride(appendPrompt);
 
     const compactionTimeoutMs = resolveCompactionTimeoutMs(params.config);
@@ -1616,6 +1630,7 @@ export async function compactEmbeddedPiSessionDirect(
         settingsManager,
         extensionFactories,
         systemPrompt: systemPromptOverride(),
+        isolateResources: usesStandaloneCompactor,
       });
 
       const { customTools } = splitSdkTools({

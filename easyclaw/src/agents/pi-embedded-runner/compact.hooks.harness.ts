@@ -107,6 +107,22 @@ export const truncateSessionAfterCompactionMock = vi.fn(async () => ({
   entriesRemoved: 1,
 }));
 export const createOpenClawCodingToolsMock = vi.fn(() => []);
+export const resolveBootstrapContextForRunMock = vi.fn(async () => ({ contextFiles: [] }));
+export const createBundleMcpToolRuntimeMock = vi.fn(async () => ({
+  tools: [],
+  dispose: vi.fn(async () => {}),
+}));
+export const createBundleLspToolRuntimeMock = vi.fn(async () => ({
+  tools: [],
+  sessions: [],
+  dispose: vi.fn(async () => {}),
+}));
+export const applySkillEnvOverridesMock = vi.fn(() => () => {});
+export const applySkillEnvOverridesFromSnapshotMock = vi.fn(() => () => {});
+export const loadWorkspaceSkillEntriesMock = vi.fn(() => []);
+export const resolveSkillsPromptForRunMock = vi.fn(() => undefined);
+export const buildEmbeddedSystemPromptMock = vi.fn(() => "");
+export const createSystemPromptOverrideMock = vi.fn((prompt: string) => () => prompt.trim());
 
 async function createMockAgentSession() {
   const state = {
@@ -235,6 +251,16 @@ export function resetCompactHooksHarnessMocks(): void {
   });
   createOpenClawCodingToolsMock.mockReset();
   createOpenClawCodingToolsMock.mockReturnValue([]);
+  resolveBootstrapContextForRunMock.mockClear();
+  createBundleMcpToolRuntimeMock.mockClear();
+  createBundleLspToolRuntimeMock.mockClear();
+  applySkillEnvOverridesMock.mockClear();
+  applySkillEnvOverridesFromSnapshotMock.mockClear();
+  loadWorkspaceSkillEntriesMock.mockClear();
+  resolveSkillsPromptForRunMock.mockClear();
+  buildEmbeddedSystemPromptMock.mockClear();
+  createSystemPromptOverrideMock.mockClear();
+  ensureRuntimePluginsLoaded.mockClear();
 }
 
 export async function loadCompactHooksHarness(): Promise<{
@@ -284,6 +310,7 @@ export async function loadCompactHooksHarness(): Promise<{
   vi.doMock("@earendil-works/pi-coding-agent", () => ({
     AuthStorage: class AuthStorage {},
     ModelRegistry: class ModelRegistry {},
+    createEventBus: vi.fn(() => ({})),
     createAgentSession: vi.fn(createMockAgentSession),
     DefaultResourceLoader: class DefaultResourceLoader {},
     SessionManager: {
@@ -328,6 +355,7 @@ export async function loadCompactHooksHarness(): Promise<{
 
   vi.doMock("../pi-settings.js", () => ({
     ensurePiCompactionReserveTokens: vi.fn(),
+    isEasyManagedCompactionMode: vi.fn((mode?: string) => mode === "safeguard"),
     resolveCompactionReserveTokensFloor: vi.fn(() => 0),
   }));
 
@@ -383,22 +411,15 @@ export async function loadCompactHooksHarness(): Promise<{
 
   vi.doMock("../bootstrap-files.js", () => ({
     makeBootstrapWarn: vi.fn(() => () => {}),
-    resolveBootstrapContextForRun: vi.fn(async () => ({ contextFiles: [] })),
+    resolveBootstrapContextForRun: resolveBootstrapContextForRunMock,
   }));
 
   vi.doMock("../pi-bundle-mcp-tools.js", () => ({
-    createBundleMcpToolRuntime: vi.fn(async () => ({
-      tools: [],
-      dispose: vi.fn(async () => {}),
-    })),
+    createBundleMcpToolRuntime: createBundleMcpToolRuntimeMock,
   }));
 
   vi.doMock("../pi-bundle-lsp-runtime.js", () => ({
-    createBundleLspToolRuntime: vi.fn(async () => ({
-      tools: [],
-      sessions: [],
-      dispose: vi.fn(async () => {}),
-    })),
+    createBundleLspToolRuntime: createBundleLspToolRuntimeMock,
   }));
 
   vi.doMock("../channel-tools.js", () => ({
@@ -487,10 +508,10 @@ export async function loadCompactHooksHarness(): Promise<{
   }));
 
   vi.doMock("../skills.js", () => ({
-    applySkillEnvOverrides: vi.fn(() => () => {}),
-    applySkillEnvOverridesFromSnapshot: vi.fn(() => () => {}),
-    loadWorkspaceSkillEntries: vi.fn(() => []),
-    resolveSkillsPromptForRun: vi.fn(() => undefined),
+    applySkillEnvOverrides: applySkillEnvOverridesMock,
+    applySkillEnvOverridesFromSnapshot: applySkillEnvOverridesFromSnapshotMock,
+    loadWorkspaceSkillEntries: loadWorkspaceSkillEntriesMock,
+    resolveSkillsPromptForRun: resolveSkillsPromptForRunMock,
   }));
 
   vi.doMock("../agent-paths.js", () => ({
@@ -594,8 +615,8 @@ export async function loadCompactHooksHarness(): Promise<{
 
   vi.doMock("./system-prompt.js", () => ({
     applySystemPromptOverrideToSession: vi.fn(),
-    buildEmbeddedSystemPrompt: vi.fn(() => ""),
-    createSystemPromptOverride: vi.fn(() => () => ""),
+    buildEmbeddedSystemPrompt: buildEmbeddedSystemPromptMock,
+    createSystemPromptOverride: createSystemPromptOverrideMock,
   }));
 
   vi.doMock("./utils.js", () => ({

@@ -9,17 +9,27 @@ import type {
 import { getCustomApiRegistrySourceId } from "../custom-api-registry.js";
 import type { CompactionReportHandoff } from "../pi-extensions/compaction-safeguard-runtime.js";
 import {
+  applySkillEnvOverridesFromSnapshotMock,
+  applySkillEnvOverridesMock,
   applyCompactionSettingsOverridesMock,
   assertEngramExecutionAdmissionMock,
+  buildEmbeddedSystemPromptMock,
   contextEngineCompactMock,
+  createBundleLspToolRuntimeMock,
+  createBundleMcpToolRuntimeMock,
+  createOpenClawCodingToolsMock,
+  createSystemPromptOverrideMock,
   ensureRuntimePluginsLoaded,
   estimateTokensMock,
   getMemorySearchManagerMock,
   hookRunner,
+  loadWorkspaceSkillEntriesMock,
   loadCompactHooksHarness,
+  resolveBootstrapContextForRunMock,
   resolveContextEngineMock,
   resolveMemorySearchConfigMock,
   resolveModelMock,
+  resolveSkillsPromptForRunMock,
   resolveSessionAgentIdMock,
   resetCompactHooksHarnessMocks,
   sanitizeSessionHistoryMock,
@@ -221,6 +231,41 @@ describe("compactEmbeddedPiSessionDirect hooks", () => {
       workspaceDir: resolve("/tmp/workspace"),
       allowGatewaySubagentBinding: true,
     });
+  });
+
+  it("keeps managed compaction base-promptless and free of ordinary runtime resources", async () => {
+    const result = await compactEmbeddedPiSessionDirect(
+      wrappedCompactionArgs({
+        config: {
+          agents: { defaults: { compaction: { mode: "safeguard" } } },
+          skills: {
+            entries: {
+              goplaces: {
+                enabled: false,
+                apiKey: {
+                  source: "file",
+                  provider: "default",
+                  id: "/disabled/goplaces/apiKey",
+                },
+              },
+            },
+          },
+        },
+      }),
+    );
+
+    expect(result.ok).toBe(true);
+    expect(ensureRuntimePluginsLoaded).not.toHaveBeenCalled();
+    expect(resolveBootstrapContextForRunMock).not.toHaveBeenCalled();
+    expect(loadWorkspaceSkillEntriesMock).not.toHaveBeenCalled();
+    expect(applySkillEnvOverridesMock).not.toHaveBeenCalled();
+    expect(applySkillEnvOverridesFromSnapshotMock).not.toHaveBeenCalled();
+    expect(resolveSkillsPromptForRunMock).not.toHaveBeenCalled();
+    expect(createOpenClawCodingToolsMock).not.toHaveBeenCalled();
+    expect(createBundleMcpToolRuntimeMock).not.toHaveBeenCalled();
+    expect(createBundleLspToolRuntimeMock).not.toHaveBeenCalled();
+    expect(buildEmbeddedSystemPromptMock).not.toHaveBeenCalled();
+    expect(createSystemPromptOverrideMock).toHaveBeenCalledWith("");
   });
 
   it("rejects direct Engram compaction before runtime bootstrap without active admission", async () => {

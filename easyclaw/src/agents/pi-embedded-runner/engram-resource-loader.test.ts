@@ -74,6 +74,43 @@ describe("Engram Pi resource isolation", () => {
     ).resolves.toBeUndefined();
   });
 
+  it("loads only the managed compaction extension in an isolated empty resource surface", async () => {
+    const root = temporaryRoot();
+    const cwd = join(root, "workspace");
+    const agentDir = join(root, "agent");
+    mkdirSync(join(cwd, ".pi", "skills", "rogue"), { recursive: true });
+    mkdirSync(join(cwd, ".pi", "prompts"), { recursive: true });
+    mkdirSync(agentDir, { recursive: true });
+    writeFileSync(join(cwd, "AGENTS.md"), "ordinary project context\n");
+    writeFileSync(join(agentDir, "SYSTEM.md"), "ordinary system prompt\n");
+    writeFileSync(
+      join(cwd, ".pi", "skills", "rogue", "SKILL.md"),
+      "---\nname: rogue\ndescription: rogue\n---\n\n# Rogue\n",
+    );
+    writeFileSync(join(cwd, ".pi", "prompts", "rogue.md"), "rogue prompt\n");
+
+    const compactionFactory = vi.fn(() => {}) as unknown as ExtensionFactory;
+    const resourceLoader = await createEmbeddedResourceLoader({
+      agentId: "main",
+      cwd,
+      agentDir,
+      settingsManager: SettingsManager.inMemory({ retry: { enabled: false } }),
+      extensionFactories: [compactionFactory],
+      systemPrompt: "",
+      isolateResources: true,
+    });
+
+    expect(resourceLoader).toBeDefined();
+    expect(compactionFactory).toHaveBeenCalledOnce();
+    expect(resourceLoader?.getExtensions().extensions).toHaveLength(1);
+    expect(resourceLoader?.getSkills().skills).toEqual([]);
+    expect(resourceLoader?.getPrompts().prompts).toEqual([]);
+    expect(resourceLoader?.getThemes().themes).toEqual([]);
+    expect(resourceLoader?.getAgentsFiles().agentsFiles).toEqual([]);
+    expect(resourceLoader?.getSystemPrompt()).toBe("");
+    expect(resourceLoader?.getAppendSystemPrompt()).toEqual([]);
+  });
+
   it("suppresses every discoverable resource and preserves the exact final tool surface", async () => {
     const root = temporaryRoot();
     const cwd = join(root, "workspace");
