@@ -3,12 +3,16 @@ import { FoldVertical, ChevronDown, Loader2, Sparkles, Copy, Check } from "lucid
 import { useGateway } from "@/gateway/hooks";
 import { useChatComposer } from "@/components/assistant-ui/AgentRuntimeProvider";
 import { MarkdownText } from "@/components/assistant-ui/thread/markdown";
+import { formatTokenCount } from "@/components/assistant-ui/thread/utils";
+import type { UiCompactionCompletion } from "@/lib/message-converter";
 
 interface CompactionDividerProps {
   /** Compaction entry id from the gateway marker; used to match its report. */
   entryId?: string;
   /** Exact report identity returned by an entry-resolution miss. */
   operationId?: string;
+  /** Durable outcome diagnostics carried by the completed lifecycle entry. */
+  completion?: UiCompactionCompletion;
   /** Open and fetch immediately for an explicit summarised navigation state. */
   initiallyExpanded?: boolean;
   animateEntrance?: boolean;
@@ -28,6 +32,22 @@ interface CompactionReportPayload {
     firstTurnNo?: number;
     lastTurnNo?: number;
   };
+}
+
+const exactTokenFormatter = new Intl.NumberFormat("en-GB", {
+  maximumFractionDigits: 0,
+});
+
+function formatExactTokens(value: number): string {
+  return exactTokenFormatter.format(value);
+}
+
+function describeHistoryStatus(completion: UiCompactionCompletion): string | null {
+  if (completion.reportStatus === "reportless") return "Not recorded";
+  if (completion.reportStatus !== "persisted") return null;
+  if (completion.reportIndexed === true) return "Saved and searchable";
+  if (completion.reportIndexed === false) return "Saved; search indexing not confirmed";
+  return "Saved";
 }
 
 function readCompactionReport(value: unknown): CompactionReportPayload | null {
@@ -95,6 +115,7 @@ export function Squiggle({ animate = false }: { animate?: boolean }) {
 export function CompactionDivider({
   entryId,
   operationId,
+  completion,
   initiallyExpanded = false,
   animateEntrance = false,
 }: CompactionDividerProps) {
@@ -172,6 +193,12 @@ export function CompactionDivider({
       ? `Turn ${data.firstTurnNo}`
       : `Turns ${data.firstTurnNo}–${data.lastTurnNo}`
     : null;
+  const reduction = completion?.reduction;
+  const historyStatus = completion ? describeHistoryStatus(completion) : null;
+  const compactSaving = reduction
+    ? `~${formatTokenCount(reduction.savingsTokens)} tokens saved`
+    : null;
+  const hasResultDetails = Boolean(reduction || historyStatus);
 
   return (
     <div
@@ -187,10 +214,13 @@ export function CompactionDivider({
           className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-border
                      bg-card px-2.5 py-1 text-[11px] font-medium text-muted-foreground
                      transition-colors hover:bg-accent hover:text-foreground"
-          title="Conversation history was compacted here"
+          title={reduction
+            ? `Older context was compacted here; approximately ${formatExactTokens(reduction.savingsTokens)} tokens saved`
+            : "Conversation history was compacted here"}
         >
           <FoldVertical className="h-3 w-3" />
           <span>Context compacted</span>
+          {compactSaving && <span className="opacity-70">· {compactSaving}</span>}
           {turnLabel && <span className="opacity-70">· {turnLabel}</span>}
           <ChevronDown
             className={`h-3 w-3 transition-transform ${expanded ? "rotate-180" : ""}`}
@@ -201,6 +231,47 @@ export function CompactionDivider({
 
       {expanded && (
         <div className="w-full max-w-[680px] rounded-lg border border-border bg-muted/30 px-3 py-2 text-sm">
+          {hasResultDetails && (
+            <section
+              aria-label="Compaction result"
+              className="mb-2 border-b border-border/70 pb-2"
+            >
+              <div className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+                Compaction result
+              </div>
+              <dl className="mt-1.5 grid gap-x-4 gap-y-1.5 text-xs sm:grid-cols-3">
+                {reduction && (
+                  <>
+                    <div>
+                      <dt className="text-muted-foreground">Older context</dt>
+                      <dd className="font-medium tabular-nums text-foreground">
+                        {`~${formatExactTokens(reduction.sourcePrefixTokens)} → ~${formatExactTokens(reduction.replacementTokens)} tokens`}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="text-muted-foreground">Saved</dt>
+                      <dd className="font-medium tabular-nums text-foreground">
+                        ~{formatExactTokens(reduction.savingsTokens)} tokens
+                      </dd>
+                    </div>
+                  </>
+                )}
+                {historyStatus && (
+                  <div>
+                    <dt className="text-muted-foreground">History summary</dt>
+                    <dd className="font-medium text-foreground">{historyStatus}</dd>
+                  </div>
+                )}
+              </dl>
+              {reduction && (
+                <p className="mt-1.5 text-[11px] leading-relaxed text-muted-foreground">
+                  Estimated figures compare only the older context replaced by the continuation
+                  checkpoint. The retained recent conversation and base prompt are outside this
+                  comparison.
+                </p>
+              )}
+            </section>
+          )}
           {loading && (
             <div className="flex items-center gap-2 text-xs text-muted-foreground">
               <Loader2 className="h-3 w-3 animate-spin" /> Loading compaction history…

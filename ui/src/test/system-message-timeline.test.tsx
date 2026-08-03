@@ -138,7 +138,19 @@ describe("InlineSystemTimeline", () => {
             content: "",
             createdAt: new Date(0),
             custom: {
-              compaction: { id: "entry-compaction-7" },
+              compaction: {
+                id: "entry-compaction-7",
+                completion: {
+                  operationId: "operation-7",
+                  reduction: {
+                    sourcePrefixTokens: 12_343,
+                    replacementTokens: 1_046,
+                    savingsTokens: 11_297,
+                  },
+                  reportStatus: "persisted",
+                  reportIndexed: true,
+                },
+              },
             },
           }],
         },
@@ -153,10 +165,20 @@ describe("InlineSystemTimeline", () => {
 
     expect(divider).not.toBeNull();
     expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(toggle).toHaveTextContent(/Context compacted.*~11\.3k tokens saved/);
     fireEvent.click(toggle);
 
     expect(await screen.findByText("Retained summary")).toBeInTheDocument();
-    expect(screen.getByText("Compaction history")).toBeInTheDocument();
+    const resultHeading = screen.getByText("Compaction result");
+    const historyHeading = screen.getByText("Compaction history");
+    expect(resultHeading).toBeInTheDocument();
+    expect(screen.getByText("~12,343 → ~1,046 tokens")).toBeInTheDocument();
+    expect(screen.getByText("~11,297 tokens")).toBeInTheDocument();
+    expect(screen.getByText("Saved and searchable")).toBeInTheDocument();
+    expect(screen.getByText(/retained recent conversation and base prompt/i)).toBeInTheDocument();
+    expect(
+      resultHeading.compareDocumentPosition(historyHeading) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
     expect(toggle).toHaveAttribute("aria-expanded", "true");
     expect(divider).toHaveAttribute("data-entry-id", "entry-compaction-7");
     expect(gateway.request).toHaveBeenCalledTimes(1);
@@ -186,11 +208,14 @@ describe("InlineSystemTimeline", () => {
     };
 
     render(<InlineSystemTimeline />);
-    fireEvent.click(screen.getByRole("button", { name: /Context compacted/ }));
+    const toggle = screen.getByRole("button", { name: /^Context compacted$/ });
+    fireEvent.click(toggle);
 
     expect(
       await screen.findByText("No compaction history is recorded for this compaction."),
     ).toBeInTheDocument();
+    expect(toggle).not.toHaveTextContent(/tokens saved/);
+    expect(screen.queryByText("Compaction result")).not.toBeInTheDocument();
   });
 
   it("renders nothing when the row has no folded timeline", () => {

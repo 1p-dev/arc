@@ -16,7 +16,7 @@ import { EngramSessionContextCard } from "@/components/chat/EngramSessionContext
 import { EffortSwitchDivider, ModelSwitchDivider } from "@/components/chat/ModelSwitchDivider";
 import { SystemNoticeCard } from "./cards";
 import { HiddenSystemNoticesContext } from "./contexts";
-import type { UiSystemTimelineEntry } from "@/lib/message-converter";
+import type { UiCompactionMarker, UiSystemTimelineEntry } from "@/lib/message-converter";
 import { isChatHistoryOmission } from "@/lib/chat-history-omission";
 
 type SystemEntryRendererProps = {
@@ -45,10 +45,17 @@ const SystemEntryRenderer = memo(function SystemEntryRenderer({
     );
   }
 
-  const compaction = custom?.compaction as { id?: string } | undefined;
+  const compaction = custom?.compaction as UiCompactionMarker | undefined;
 
   if (compaction) {
-    return <CompactionDivider entryId={compaction.id} animateEntrance={animateEntrance} />;
+    return (
+      <CompactionDivider
+        entryId={compaction.id}
+        operationId={compaction.completion?.operationId}
+        completion={compaction.completion}
+        animateEntrance={animateEntrance}
+      />
+    );
   }
 
   const modelChange = custom?.modelChange as

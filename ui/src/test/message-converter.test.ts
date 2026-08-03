@@ -1160,7 +1160,12 @@ describe("message-converter system entries", () => {
         system: {
           type: "compaction",
           severity: "info",
-          data: { source: "compaction", event: "status", state: "running" },
+          data: {
+            source: "compaction",
+            event: "status",
+            state: "running",
+            operationId: "operation-2",
+          },
         },
       },
     ]);
@@ -1190,7 +1195,12 @@ describe("message-converter system entries", () => {
         system: {
           type: "compaction",
           severity: "info",
-          data: { source: "compaction", event: "status", state: "running" },
+          data: {
+            source: "compaction",
+            event: "status",
+            state: "running",
+            operationId: "operation-2",
+          },
         },
       },
       {
@@ -1208,7 +1218,22 @@ describe("message-converter system entries", () => {
         system: {
           type: "compaction",
           severity: "info",
-          data: { source: "compaction", event: "status", state: "completed" },
+          data: {
+            source: "compaction",
+            event: "status",
+            state: "completed",
+            operationId: "operation-2",
+            reportStatus: "persisted",
+            reportIndexed: true,
+            details: {
+              reductiveness: {
+                sourcePrefixTokens: 12_343,
+                replacementTokens: 1_046,
+                minimumSavingsTokens: 1_000,
+                savingsTokens: 11_297,
+              },
+            },
+          },
         },
       },
       { role: "assistant", content: "Done", messageId: "a-after", transcriptSeqs: [66] },
@@ -1217,9 +1242,200 @@ describe("message-converter system entries", () => {
     expect(out.map((message) => message.role)).toEqual(["user", "assistant"]);
     const timeline = out[0].metadata?.custom?.timelineAfter as UiSystemTimelineEntry[] | undefined;
     expect(timeline).toHaveLength(1);
-    expect(timeline?.[0].custom?.compaction).toEqual({ id: "native-compaction" });
+    expect(timeline?.[0].custom?.compaction).toEqual({
+      id: "native-compaction",
+      completion: {
+        operationId: "operation-2",
+        reduction: {
+          sourcePrefixTokens: 12_343,
+          replacementTokens: 1_046,
+          savingsTokens: 11_297,
+        },
+        reportStatus: "persisted",
+        reportIndexed: true,
+      },
+    });
     expect(JSON.stringify(out)).not.toContain('"state":"running"');
     expect(JSON.stringify(out)).not.toContain('"state":"completed"');
+  });
+
+  it("refreshes a cached divider when completed diagnostics arrive", () => {
+    const initial = convertToThreadMessages([
+      { role: "user", content: "Start", messageId: "u-cache", transcriptSeqs: [67] },
+      {
+        role: "system",
+        content: "Compaction",
+        compaction: { id: "native-cache-compaction" },
+        messageId: "native-cache-compaction",
+        transcriptSeqs: [68],
+      },
+    ]);
+    const completed = convertToThreadMessages([
+      { role: "user", content: "Start", messageId: "u-cache", transcriptSeqs: [67] },
+      {
+        role: "system",
+        content: "Compaction",
+        compaction: { id: "native-cache-compaction" },
+        messageId: "native-cache-compaction",
+        transcriptSeqs: [68],
+      },
+      {
+        role: "user",
+        content: "[system] Conversation compaction completed.",
+        messageId: "compact-cache-completed",
+        transcriptSeqs: [69],
+        system: {
+          type: "compaction",
+          severity: "info",
+          data: {
+            source: "compaction",
+            event: "status",
+            state: "completed",
+            operationId: "operation-cache",
+            details: {
+              reductiveness: {
+                sourcePrefixTokens: 8_000,
+                replacementTokens: 2_000,
+                savingsTokens: 6_000,
+              },
+            },
+          },
+        },
+      },
+    ]);
+
+    expect(completed).not.toBe(initial);
+    const timeline = completed[0].metadata?.custom?.timelineAfter as
+      | UiSystemTimelineEntry[]
+      | undefined;
+    expect(timeline?.[0].custom?.compaction).toMatchObject({
+      id: "native-cache-compaction",
+      completion: {
+        operationId: "operation-cache",
+        reduction: { savingsTokens: 6_000 },
+      },
+    });
+  });
+
+  it("joins overlapping completed operations to their own dividers", () => {
+    const out = convertToThreadMessages([
+      { role: "user", content: "Start", messageId: "u-overlap", transcriptSeqs: [80] },
+      {
+        role: "user",
+        content: "[system] Compaction A is running.",
+        transcriptSeqs: [81],
+        system: {
+          type: "compaction",
+          severity: "info",
+          data: {
+            source: "compaction",
+            event: "status",
+            state: "running",
+            operationId: "operation-a",
+          },
+        },
+      },
+      {
+        role: "system",
+        content: "Compaction",
+        compaction: { id: "divider-a" },
+        transcriptSeqs: [82],
+      },
+      {
+        role: "user",
+        content: "[system] Compaction B is running.",
+        transcriptSeqs: [83],
+        system: {
+          type: "compaction",
+          severity: "info",
+          data: {
+            source: "compaction",
+            event: "status",
+            state: "running",
+            operationId: "operation-b",
+          },
+        },
+      },
+      {
+        role: "system",
+        content: "Compaction",
+        compaction: { id: "divider-b" },
+        transcriptSeqs: [84],
+      },
+      {
+        role: "user",
+        content: "[system] Compaction A completed.",
+        transcriptSeqs: [85],
+        system: {
+          type: "compaction",
+          severity: "info",
+          data: {
+            source: "compaction",
+            event: "status",
+            state: "completed",
+            operationId: "operation-a",
+            details: {
+              reductiveness: {
+                sourcePrefixTokens: 8_000,
+                replacementTokens: 2_000,
+                savingsTokens: 6_000,
+              },
+            },
+          },
+        },
+      },
+      {
+        role: "user",
+        content: "[system] Compaction B completed.",
+        transcriptSeqs: [86],
+        system: {
+          type: "compaction",
+          severity: "info",
+          data: {
+            source: "compaction",
+            event: "status",
+            state: "completed",
+            operationId: "operation-b",
+            details: {
+              reductiveness: {
+                sourcePrefixTokens: 9_000,
+                replacementTokens: 2_000,
+                savingsTokens: 7_000,
+              },
+            },
+          },
+        },
+      },
+      { role: "assistant", content: "Done", messageId: "a-overlap", transcriptSeqs: [87] },
+    ]);
+
+    const timeline = out[0].metadata?.custom?.timelineAfter as
+      | UiSystemTimelineEntry[]
+      | undefined;
+    expect(timeline?.map((entry) => entry.custom?.compaction)).toEqual([
+      {
+        id: "divider-a",
+        completion: {
+          operationId: "operation-a",
+          reduction: {
+            sourcePrefixTokens: 8_000,
+            replacementTokens: 2_000,
+            savingsTokens: 6_000,
+          },
+        },
+      },
+      {
+        id: "divider-b",
+        completion: {
+          operationId: "operation-b",
+          reduction: {
+            sourcePrefixTokens: 9_000,
+            replacementTokens: 2_000,
+            savingsTokens: 7_000,
+          },
+        },
+      },
+    ]);
   });
 
   it("folds a visible system card without shifting the following message id", () => {

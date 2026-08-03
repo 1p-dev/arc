@@ -48,6 +48,22 @@ export type AssistantUsageAccounting = {
 
 export type HiddenSyntheticInputKind = "hidden-kickoff" | "forge-bootstrap";
 
+export type UiCompactionCompletion = {
+  operationId?: string;
+  reduction?: {
+    sourcePrefixTokens: number;
+    replacementTokens: number;
+    savingsTokens: number;
+  };
+  reportStatus?: "persisted" | "reportless";
+  reportIndexed?: boolean;
+};
+
+export type UiCompactionMarker = {
+  id?: string;
+  completion?: UiCompactionCompletion;
+};
+
 /** Durable transcript coordinates carried by each raw record. One rendered
  * card can contain several locators after tool-result and assistant merging. */
 export type TranscriptEntryLocator = {
@@ -122,7 +138,7 @@ export type RawChatMessage = {
    * message tagged `__openclaw.kind:"compaction"`). `id` is the compaction
    * entry id, used to lazily match its durable `chat.reports.list` report.
    */
-  compaction?: { id?: string };
+  compaction?: UiCompactionMarker;
   /**
    * Set when this is a system entry (error / limit / restart / notice) the
    * gateway tagged `__openclaw.kind:"system"`. Carries the typed metadata so the
@@ -369,7 +385,7 @@ export interface SeedMessageMeta {
   usageAccounting?: AssistantUsageAccounting;
   /** Compaction boundary marker, so a seeded `system` row renders the divider
    *  from the first paint instead of popping in on the later fetch. */
-  compaction?: { id?: string };
+  compaction?: UiCompactionMarker;
   /** Model-switch marker, same first-paint rationale as `compaction`. */
   modelChange?: {
     provider?: string;
@@ -1478,7 +1494,7 @@ function convertMessage(
   // Rendered as a divider by SystemMessage, not as text -- carry the entry id
   // through metadata so the divider can lazily fetch the summary.
   if (role === "system" && msg.compaction) {
-    const custom: Record<string, unknown> = { compaction: { id: msg.compaction.id } };
+    const custom: Record<string, unknown> = { compaction: msg.compaction };
     addTranscriptMetadata(custom, msg);
     return { role, content: "", id, createdAt, metadata: { custom } };
   }
@@ -1709,7 +1725,7 @@ function fingerprint(
     ? `${msg.usageAccounting.version},${msg.usageAccounting.epoch},${msg.usageAccounting.sinceCompaction.input},${msg.usageAccounting.sinceCompaction.output},${msg.usageAccounting.sinceCompaction.cacheRead},${msg.usageAccounting.sinceCompaction.cacheWrite}`
     : "";
   const systemSig = msg.compaction
-    ? `compaction:${msg.compaction.id ?? ts}`
+    ? `compaction:${msg.compaction.id ?? ts}:${JSON.stringify(msg.compaction.completion ?? {})}`
     : msg.modelChange
       ? `model:${msg.modelChange.provider ?? ""}/${msg.modelChange.modelId ?? ""}:${msg.modelChange.credentialType ?? ""}:${msg.modelChange.thinkingLevel ?? ""}`
       : msg.thinkingChange
@@ -1835,6 +1851,127 @@ function readCompactionStatus(message: RawChatMessage): string | undefined {
   return typeof state === "string" && COMPACTION_STATUS_STATES.has(state) ? state : undefined;
 }
 
+function readCompactionOperationId(message: RawChatMessage): string | undefined {
+  const operationId = message.system?.data?.operationId;
+  return typeof operationId === "string" && operationId.trim()
+    ? operationId.trim()
+    : undefined;
+}
+
+function readNonNegativeInteger(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0
+    ? value
+    : undefined;
+}
+
+function readCompactionCompletion(
+  message: RawChatMessage,
+): UiCompactionCompletion | undefined {
+  if (readCompactionStatus(message) !== "completed") return undefined;
+  const data = message.system?.data;
+  if (!data) return undefined;
+
+  const operationId = readCompactionOperationId(message);
+  const reportStatus = data.reportStatus === "persisted" || data.reportStatus === "reportless"
+    ? data.reportStatus
+    : undefined;
+  const reportIndexed = typeof data.reportIndexed === "boolean" ? data.reportIndexed : undefined;
+  const details = data.details && typeof data.details === "object" && !Array.isArray(data.details)
+    ? data.details as Record<string, unknown>
+    : undefined;
+  const rawReduction = details?.reductiveness && typeof details.reductiveness === "object" &&
+      !Array.isArray(details.reductiveness)
+    ? details.reductiveness as Record<string, unknown>
+    : undefined;
+  const sourcePrefixTokens = /* secret-scan-ok -- token count */ readNonNegativeInteger(
+    rawReduction?.sourcePrefixTokens,
+  );
+  const replacementTokens = /* secret-scan-ok -- token count */ readNonNegativeInteger(
+    rawReduction?.replacementTokens,
+  );
+  const savingsTokens = /* secret-scan-ok -- token count */ readNonNegativeInteger(
+    rawReduction?.savingsTokens,
+  );
+  const reduction = sourcePrefixTokens !== undefined &&
+      replacementTokens !== undefined &&
+      savingsTokens !== undefined &&
+      sourcePrefixTokens - replacementTokens === savingsTokens
+    ? { sourcePrefixTokens, replacementTokens, savingsTokens }
+    : undefined;
+
+  if (!operationId && !reduction && !reportStatus && reportIndexed === undefined) return undefined;
+  return {
+    ...(operationId ? { operationId } : {}),
+    ...(reduction ? { reduction } : {}),
+    ...(reportStatus ? { reportStatus } : {}),
+    ...(reportIndexed === undefined ? {} : { reportIndexed }),
+  };
+}
+
+function attachCompactionCompletions(messages: RawChatMessage[]): RawChatMessage[] {
+  let result = messages;
+  const pendingByOperation = new Map<string, { runningIndex: number; dividerIndex?: number }>();
+  const unassignedDividers: number[] = [];
+  let latestStatusIndex = -1;
+
+  for (let index = 0; index < messages.length; index++) {
+    const message = messages[index];
+    const status = readCompactionStatus(message);
+    const operationId = readCompactionOperationId(message);
+
+    if (message.compaction) {
+      const pending = [...pendingByOperation.values()]
+        .filter((candidate) => candidate.dividerIndex === undefined)
+        .sort((left, right) => right.runningIndex - left.runningIndex)[0];
+      if (pending) {
+        pending.dividerIndex = index;
+      } else {
+        unassignedDividers.push(index);
+      }
+      continue;
+    }
+
+    if (!status) continue;
+    if (status === "running" && operationId) {
+      pendingByOperation.set(operationId, { runningIndex: index });
+      latestStatusIndex = index;
+      continue;
+    }
+
+    if (status === "completed") {
+      const completion = readCompactionCompletion(message);
+      if (completion) {
+        const pending = operationId ? pendingByOperation.get(operationId) : undefined;
+        let dividerIndex = pending?.dividerIndex;
+        if (dividerIndex === undefined) {
+          const lowerBound = pending?.runningIndex ?? latestStatusIndex;
+          for (let candidate = unassignedDividers.length - 1; candidate >= 0; candidate--) {
+            if (unassignedDividers[candidate] <= lowerBound) break;
+            dividerIndex = unassignedDividers[candidate];
+            unassignedDividers.splice(candidate, 1);
+            break;
+          }
+        }
+        if (dividerIndex !== undefined) {
+          const marker = messages[dividerIndex].compaction;
+          if (marker) {
+            if (result === messages) result = [...messages];
+            result[dividerIndex] = {
+              ...result[dividerIndex],
+              compaction: { ...marker, completion },
+            };
+          }
+        }
+      }
+    }
+
+    if (operationId) pendingByOperation.delete(operationId);
+    latestStatusIndex = index;
+  }
+
+  return result;
+}
+
 /**
  * Compaction status entries are an append-only lifecycle in the transcript.
  * Render only its latest live edge. Terminal entries close the indicator but
@@ -1842,31 +1979,32 @@ function readCompactionStatus(message: RawChatMessage): string | undefined {
  * neighbour so history pagination keeps its exact floor.
  */
 function foldCompactionStatusLifecycle(messages: RawChatMessage[]): RawChatMessage[] {
+  const annotatedMessages = attachCompactionCompletions(messages);
   let latestStatusIndex = -1;
   let latestStatus: string | undefined;
-  for (let index = 0; index < messages.length; index++) {
-    const status = readCompactionStatus(messages[index]);
+  for (let index = 0; index < annotatedMessages.length; index++) {
+    const status = readCompactionStatus(annotatedMessages[index]);
     if (status) {
       latestStatusIndex = index;
       latestStatus = status;
     }
   }
   if (latestStatusIndex < 0) {
-    return messages;
+    return annotatedMessages;
   }
 
   // A later durable row proves that an unclosed running marker is stale (for
   // example after a process restart). Optimistic queued rows have no sequence
   // and do not hide a genuinely active compaction.
-  const hasLaterDurableRow = messages
+  const hasLaterDurableRow = annotatedMessages
     .slice(latestStatusIndex + 1)
     .some((message) => (message.transcriptSeqs?.length ?? 0) > 0);
   const keepLatestRunning = latestStatus === "running" && !hasLaterDurableRow;
   const result: RawChatMessage[] = [];
   let coveredSeqs: number[] = [];
 
-  for (let index = 0; index < messages.length; index++) {
-    const message = messages[index];
+  for (let index = 0; index < annotatedMessages.length; index++) {
+    const message = annotatedMessages[index];
     const status = readCompactionStatus(message);
     const keep = index === latestStatusIndex && status === "running" && keepLatestRunning;
     if (status && !keep) {
