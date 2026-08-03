@@ -22,6 +22,8 @@
 
 import {
   getDefaultConfig,
+  getDefaultForceLoadedTools,
+  getDefaultHintedTools,
   inferPromptConfigRoleHint,
   readPromptConfig,
   writePromptConfig,
@@ -73,7 +75,7 @@ export function createToolsManageTool(workspaceDir?: string, agentId?: string) {
     name: "tools_manage",
     label: "Tools Manage",
     description:
-      "Persist a change to your tool visibility config (survives sessions and restarts). Use 'force' for tools you need every turn, 'hint' for tools you want to know about, 'remove' to drop a tool back to discoverable, or 'reset' to clear all overrides. Pass `tool` or `toolset`. For a session-only change use tools_load instead. Read your current config with tools_list.",
+      "Persist a change to your tool visibility config (survives sessions and restarts). The first change starts from your role defaults. Use 'force' for tools you need every turn, 'hint' for tools you want to know about, 'remove' to drop a tool back to discoverable, or 'reset' to clear all overrides. Pass `tool` or `toolset`. For a session-only change use tools_load instead. Read your current config with tools_list.",
     parameters: {
       type: "object",
       required: ["action"],
@@ -145,8 +147,19 @@ export function createToolsManageTool(workspaceDir?: string, agentId?: string) {
           }
         }
 
-        const force = new Set(tools.forceLoaded);
-        const hint = new Set(tools.hinted);
+        // Empty lists mean "use role defaults". Materialise those effective
+        // defaults before the first mutation so adding one tool does not
+        // replace the agent's discovery kernel with that single tool.
+        const force = new Set(
+          tools.forceLoaded.length > 0
+            ? tools.forceLoaded
+            : getDefaultForceLoadedTools(aid),
+        );
+        const hint = new Set(
+          tools.hinted.length > 0
+            ? tools.hinted
+            : getDefaultHintedTools(aid),
+        );
 
         if (action === "force") {
           for (const n of targets.names) {
