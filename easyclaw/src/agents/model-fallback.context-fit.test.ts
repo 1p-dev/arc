@@ -282,6 +282,26 @@ describe("runWithModelFallback context-window fit gate", () => {
     expect(run.mock.calls.map((call) => `${call[0]}/${call[1]}`)).toEqual([`google/${FIT_MODEL}`]);
   });
 
+  it("dispatches a last-resort candidate that physically fits but misses the cushion", async () => {
+    // 2026-08-04: a 198,073-token thread on its own 200k model was unsendable.
+    // Nothing else was routed, so the cushion (198,073 * 1.05 > 200,000) turned
+    // a tight-but-valid fit into "All models failed (1) ... context_too_small".
+    MODEL_CONTEXT_TOKEN_CACHE.set("anthropic/claude-haiku-4-5-20251001", 200_000);
+    const run = vi.fn(async (provider: string, model: string) => `${provider}/${model}`);
+
+    const result = await runWithModelFallback({
+      cfg: makeModelFallbackCfg(),
+      provider: "anthropic",
+      model: "claude-haiku-4-5-20251001",
+      fallbacksOverride: [],
+      sessionInputTokens: 198_073,
+      run,
+    });
+
+    expect(result.result).toBe("anthropic/claude-haiku-4-5-20251001");
+    expect(run).toHaveBeenCalledOnce();
+  });
+
   it("recovers an unchanged active primary that no longer physically fits", async () => {
     MODEL_CONTEXT_TOKEN_CACHE.set("openai/gpt-4.1-mini", 32_000);
     let projected = 32_000;

@@ -474,6 +474,26 @@ function candidateFitsFallbackAdmission(params: {
   });
 }
 
+/**
+ * Last-resort admission: does the thread physically fit this window at all?
+ *
+ * The estimate cushion in `candidateFitsFallbackAdmission` orders the route --
+ * it defers smaller-window candidates so a comfortably fitting one runs first.
+ * Once the deferred queue is reached that ordering job is done, so re-applying
+ * the cushion as a hard refusal only turns "tight" into "no model at all".
+ * A 198k thread on its own 200k model was rejected this way and left unsendable
+ * (~198k * 1.05 exceeds 200k) even though it physically fits. Compaction still
+ * runs first for anything that does not fit here.
+ */
+function candidatePhysicallyFits(params: {
+  requiredTokens: number;
+  candidateContextWindow: number | undefined;
+}): boolean {
+  if (params.requiredTokens <= 0) return true;
+  const contextWindow = params.candidateContextWindow ?? 0;
+  return contextWindow <= 0 || params.requiredTokens < contextWindow;
+}
+
 function buildFallbackFailureSummaryText(params: {
   attempts: FallbackAttempt[];
   candidates: ModelCandidate[];
@@ -1090,14 +1110,7 @@ export async function runWithModelFallback<T>(params: {
     if (fromDeferredQueue) {
       let requiredTokens = readProjectedInputTokens();
       const candidateContextWindow = resolveCandidateContextWindow(candidate);
-      let fits = candidateFitsFallbackAdmission({
-        candidate,
-        activeCandidate,
-        isRequestedPrimary,
-        requiredTokens,
-        candidateContextWindow,
-        currentContextWindow,
-      });
+      let fits = candidatePhysicallyFits({ requiredTokens, candidateContextWindow });
       let compactionError: unknown;
       if (!fits && params.beforeUndersizedCandidate && candidateContextWindow) {
         try {
@@ -1117,14 +1130,7 @@ export async function runWithModelFallback<T>(params: {
           requiredTokens = readProjectedInputTokens();
           fits =
             compaction.compacted &&
-            candidateFitsFallbackAdmission({
-              candidate,
-              activeCandidate,
-              isRequestedPrimary,
-              requiredTokens,
-              candidateContextWindow,
-              currentContextWindow,
-            });
+            candidatePhysicallyFits({ requiredTokens, candidateContextWindow });
         } catch (error) {
           compactionError = error;
           lastError = error;
