@@ -30,6 +30,7 @@ import {
 } from "../../plugin/src/prompt-config";
 import {
   ensureOrdinaryAgentToolLoader,
+  migrateOrdinaryAgentToolLoaders,
 } from "../../plugin/src/agent-provision";
 
 const COORD_ONLY = ["task_spawn_worker", "task_approve_plan", "task_reject_plan", "job_request_input"];
@@ -206,5 +207,22 @@ describe("ordinary-agent tools_load policy floor", () => {
     expect(ensureOrdinaryAgentToolLoader(policy, "scout", true)).toBe(policy);
     expect(ensureOrdinaryAgentToolLoader(policy, "passthrough", false)).toBe(policy);
     expect(ensureOrdinaryAgentToolLoader(policy, "engram", false)).toBe(policy);
+  });
+
+  it("repairs every ordinary stored policy while excluding system-only agents", () => {
+    const agents = [
+      { id: "scout", tools: { profile: "minimal", alsoAllow: ["web_search"] } },
+      { id: "support", tools: { allow: ["read"] } },
+      { id: "jailed", sandbox: { mode: "all" }, tools: { allow: ["read"] } },
+      { id: "passthrough", tools: { deny: ["*"] } },
+      { id: "engram", tools: { allow: [] } },
+    ];
+
+    expect(migrateOrdinaryAgentToolLoaders(agents)).toEqual(["scout", "support"]);
+    expect(agents[0]?.tools.alsoAllow).toEqual(["web_search", "tools_load"]);
+    expect(agents[1]?.tools.allow).toEqual(["read", "tools_load"]);
+    expect(agents[2]?.tools.allow).toEqual(["read"]);
+    expect(agents[3]?.tools.deny).toEqual(["*"]);
+    expect(agents[4]?.tools.allow).toEqual([]);
   });
 });

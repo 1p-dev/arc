@@ -45,6 +45,8 @@ import { persistAgentProfile } from "./tools/debug-utils.js";
 
 const AVATAR_FILENAME = "avatar.webp";
 const FLOWDOWN_COMPILER_AGENT_ID = "flowdown-compiler";
+/** Bump the suffix only when a new fleet-wide repair must run. */
+const TOOLS_LOAD_POLICY_MIGRATION_MARKER = ".tools-load-policy-migrated-v1";
 const ENGRAM_AGENT_ENTRY_KEYS = new Set([
   "id",
   "name",
@@ -183,6 +185,50 @@ export function ensureOrdinaryAgentToolLoader(
     [key]: next,
     ...(nextDeny ? { deny: nextDeny } : {}),
   };
+}
+
+/**
+ * One-time persisted-policy repair for every ordinary existing agent. The
+ * runtime guard remains permanent; this only brings stored configuration into
+ * line once so inspection and future tooling report the same surface.
+ */
+export function migrateOrdinaryAgentToolLoaders(
+  agents: Array<Record<string, any>>,
+): string[] {
+  const repaired: string[] = [];
+  for (const agent of agents) {
+    if (typeof agent.id !== "string" || !agent.id) continue;
+    const current: ResolvedToolConfig = agent.tools ?? {};
+    const target = ensureOrdinaryAgentToolLoader(
+      current,
+      agent.id,
+      isActiveSandboxMode(agent.sandbox),
+    );
+    if (!sameResolvedConfig(current, target)) {
+      agent.tools = target;
+      repaired.push(agent.id);
+    }
+  }
+  return repaired;
+}
+
+function toolsLoadPolicyMigrationMarkerPath(): string {
+  return statePath("agents", TOOLS_LOAD_POLICY_MIGRATION_MARKER);
+}
+
+async function shouldMigrateToolsLoadPolicy(): Promise<boolean> {
+  try {
+    await fs.access(toolsLoadPolicyMigrationMarkerPath());
+    return false;
+  } catch {
+    return true;
+  }
+}
+
+async function markToolsLoadPolicyMigrated(): Promise<void> {
+  const marker = toolsLoadPolicyMigrationMarkerPath();
+  await fs.mkdir(path.dirname(marker), { recursive: true });
+  await fs.writeFile(marker, `migrated ${new Date().toISOString()}\n`, "utf-8");
 }
 
 /**
@@ -567,6 +613,7 @@ export async function ensureCoreAgents(
   if (!Array.isArray(config.agents.list)) config.agents.list = [];
 
   let configChanged = false;
+  const toolsLoadPolicyMigrationPending = await shouldMigrateToolsLoadPolicy();
 
   for (const def of CORE_AGENTS) {
     const existing = findAgent(config, def.id);
@@ -782,6 +829,14 @@ export async function ensureCoreAgents(
     }
   }
 
+  if (toolsLoadPolicyMigrationPending) {
+    const repaired = migrateOrdinaryAgentToolLoaders(config.agents.list);
+    if (repaired.length > 0) {
+      configChanged = true;
+      log.info(`agent-provision: restored tools_load for ${repaired.length} ordinary agent(s)`);
+    }
+  }
+
   // Sweep non-core agents: resolve each one's tool config from its stored
   // group + overrides. Main agent (default: true) is resolved like any other
   // -- the `main` group is explicit and no longer special-cased.
@@ -805,15 +860,11 @@ export async function ensureCoreAgents(
     const storedRole: AgentRole = agent.tools?.profile === "messaging" ? "coordinator" : "worker";
     const current: ResolvedToolConfig = agent.tools ?? {};
     // `minimal` is not emitted by any group template. It represents an
-    // intentionally restricted, hand-authored role, so repair only the
-    // required loader instead of replacing its policy with worker defaults.
-    const target = ensureOrdinaryAgentToolLoader(
-      current.profile === "minimal"
-        ? current
-        : resolveAgentTools(agent.id, storedRole, !!agent.default, isSandbox),
-      agent.id,
-      isSandbox,
-    );
+    // intentionally restricted, hand-authored role, so never replace it with
+    // worker defaults during the ordinary provisioning sweep.
+    const target = current.profile === "minimal"
+      ? current
+      : resolveAgentTools(agent.id, storedRole, !!agent.default, isSandbox);
     if (!sameResolvedConfig(current, target)) {
       agent.tools = target;
       configChanged = true;
@@ -880,6 +931,7 @@ export async function ensureCoreAgents(
     }
   }
 
+  let configWriteSucceeded = !configChanged;
   if (configChanged) {
     // Under the shared config lock with a fresh in-lock read and a runtime
     // snapshot refresh (#139). This replaces a hand-rolled fresh-re-read merge
@@ -910,8 +962,18 @@ export async function ensureCoreAgents(
         // Generous lock budget: boot writers queue on the shared config lock.
       }, { lockTimeoutMs: 60_000 });
       log.info("agent-provision: updated openclaw.json with core agents");
+      configWriteSucceeded = true;
     } catch (err) {
       log.warn(`agent-provision: failed to write openclaw.json: ${err}`);
+    }
+  }
+
+  if (toolsLoadPolicyMigrationPending && configWriteSucceeded) {
+    try {
+      await markToolsLoadPolicyMigrated();
+      log.info("agent-provision: tools_load policy migration complete (won't re-run)");
+    } catch (err) {
+      log.warn(`agent-provision: could not mark tools_load policy migration complete: ${err}`);
     }
   }
 
