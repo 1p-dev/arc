@@ -69,13 +69,35 @@ export function candidateModelFitsThread(params: {
   requiredTokens: number;
   candidateContextWindow: number | undefined;
   currentContextWindow?: number | undefined;
+  /**
+   * Only meaningful when `currentContextWindow` is unknown. Manual switches set
+   * it so an unknown window does not masquerade as a downsize; fallback
+   * ordering leaves it unset to keep deferring tight candidates.
+   */
+  lenientOnUnknownCurrentWindow?: boolean;
 }): boolean {
   const required = params.requiredTokens;
   if (required <= 0) return true;
   const ctx = params.candidateContextWindow ?? 0;
   if (ctx <= 0) return true;
   const currentContextWindow = params.currentContextWindow ?? 0;
-  if (currentContextWindow > 0 && ctx >= currentContextWindow) {
+  if (currentContextWindow <= 0) {
+    // Unknown current window: we cannot tell whether this is a downsize.
+    //
+    // The two callers want opposite things here, so this is a choice, not a
+    // default. Fallback ORDERING wants the cushion: deferring a tight candidate
+    // so a roomier one runs first is useful, and deferral is not refusal -- the
+    // deferred pass admits on physical fit if nothing else fits.
+    //
+    // A manual switch wants leniency: the operator picked this model, and
+    // guessing "downsize" refuses the model the thread already runs on. Live
+    // 2026-08-04: a 191,646-token thread on its own 200k model was refused,
+    // because 191,646 * 1.05 exceeds 200,000.
+    return params.lenientOnUnknownCurrentWindow === true
+      ? required < ctx
+      : required * MODEL_FIT_DOWNSIZE_MARGIN < ctx;
+  }
+  if (ctx >= currentContextWindow) {
     return true;
   }
   return required * MODEL_FIT_DOWNSIZE_MARGIN < ctx;
@@ -119,6 +141,7 @@ export function assertSessionFitsCandidateModel(params: {
       requiredTokens: required,
       candidateContextWindow: ctx,
       currentContextWindow: params.currentContextWindow,
+      lenientOnUnknownCurrentWindow: true,
     })
   ) {
     return { ok: true };

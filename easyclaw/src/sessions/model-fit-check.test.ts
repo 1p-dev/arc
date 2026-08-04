@@ -61,9 +61,29 @@ describe("assertSessionFitsCandidateModel", () => {
       candidateContextWindow: 32_000,
     });
 
+    // The point of this case is that `required` folds in the last completion
+    // (27,000 prompt + 4,000 output). With no current window supplied we cannot
+    // tell this is a downsize, so admission is by physical fit: 31,000 < 32,000.
+    expect(result.ok).toBe(true);
+  });
+
+  it("reports the completion-inclusive required size when it refuses", () => {
+    const result = assertSessionFitsCandidateModel({
+      entry: {
+        ...entry(30_000),
+        totalTokens: 30_000,
+        totalTokensFresh: true,
+        lastCallOutputTokens: 4_000,
+      },
+      candidateProvider: "anthropic",
+      candidateModel: "claude-haiku",
+      candidateContextWindow: 32_000,
+      currentContextWindow: 200_000,
+    });
+
     expect(result.ok).toBe(false);
     if (!result.ok) {
-      expect(result.refusal.required).toBe(31_000);
+      expect(result.refusal.required).toBe(34_000);
     }
   });
 
@@ -269,11 +289,35 @@ describe("candidateModelFitsThread", () => {
     ).toBe(false);
   });
 
-  it("uses the downsize cushion when the current window is unknown", () => {
+  it("keeps the cushion on an unknown current window for fallback ordering", () => {
+    // Ordering wants a tight candidate deferred so a roomier one runs first.
+    // Deferral is not refusal: the deferred pass admits on physical fit.
     expect(
       candidateModelFitsThread({
         requiredTokens: 191_000,
         candidateContextWindow: 200_000,
+      }),
+    ).toBe(false);
+  });
+
+  it("stays lenient when the current window is unknown and the caller asks", () => {
+    // Observed live 2026-08-04: a 191,646-token thread already running on a 200k
+    // model was refused its own model, because an unknown current window made us
+    // assume a downsize and apply the cushion (191,646 * 1.05 > 200,000).
+    // Without a current window we cannot know the direction of the move, so
+    // physical fit decides.
+    expect(
+      candidateModelFitsThread({
+        requiredTokens: 191_000,
+        candidateContextWindow: 200_000,
+        lenientOnUnknownCurrentWindow: true,
+      }),
+    ).toBe(true);
+    expect(
+      candidateModelFitsThread({
+        requiredTokens: 201_000,
+        candidateContextWindow: 200_000,
+        lenientOnUnknownCurrentWindow: true,
       }),
     ).toBe(false);
   });

@@ -112,7 +112,12 @@ export function getModelFitStatus(
     sourceContextWindow && sourceContextWindow > 0
       ? Math.min(currentSessionTokens, sourceContextWindow)
       : currentSessionTokens;
-  if (sourceContextWindow && sourceContextWindow > 0 && ctx >= sourceContextWindow) {
+  if (!sourceContextWindow || sourceContextWindow <= 0) {
+    // Unknown current window: we cannot tell this is a downsize, so do not
+    // apply the cushion. Guessing refuses the model the thread already runs on.
+    return effective < ctx ? "fits" : "too-small";
+  }
+  if (ctx >= sourceContextWindow) {
     // Equal-or-larger destinations are never flagged: the move cannot make the
     // session worse, and refusing would strand it on the smaller model.
     return "fits";
