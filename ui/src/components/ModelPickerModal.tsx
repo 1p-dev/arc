@@ -113,7 +113,9 @@ export function getModelFitStatus(
       ? Math.min(currentSessionTokens, sourceContextWindow)
       : currentSessionTokens;
   if (sourceContextWindow && sourceContextWindow > 0 && ctx >= sourceContextWindow) {
-    return effective < ctx ? "fits" : "too-small";
+    // Equal-or-larger destinations are never flagged: the move cannot make the
+    // session worse, and refusing would strand it on the smaller model.
+    return "fits";
   }
   return effective * MODEL_FIT_DOWNSIZE_MARGIN < ctx ? "fits" : "too-small";
 }

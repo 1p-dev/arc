@@ -49,11 +49,18 @@ export type ModelFitResult = { ok: true } | { ok: false; refusal: ModelFitRefusa
  *    populates lazily and refusing on a cache miss would block routing to
  *    never-profiled models; the actual LLM call surfaces a clearer error if the
  *    window really is too small, OR
- *  - the destination is at least as large as the known current window and
- *    physically holds the thread, OR
+ *  - the destination is at least as large as the known current window, OR
  *  - a smaller destination holds the thread with the estimate-error cushion.
  *
- * Returns `false` only when a KNOWN window can't hold the current thread.
+ * Returns `false` only when a KNOWN smaller window can't hold the current thread.
+ *
+ * An equal-or-larger destination is never refused, even when the thread already
+ * exceeds both windows. Refusing there would strand the session on a model that
+ * fits it no better, which is the deadlock a 199k thread hit on 2026-08-03:
+ * the switch was rejected, so compaction kept running against the old (smaller)
+ * window it was trying to escape. The destination's own compaction boundary
+ * owns growth on arrival -- the same reasoning that exempts the active
+ * candidate in `model-fallback.ts`.
  */
 export function candidateModelFitsThread(params: {
   requiredTokens: number;
@@ -66,7 +73,7 @@ export function candidateModelFitsThread(params: {
   if (ctx <= 0) return true;
   const currentContextWindow = params.currentContextWindow ?? 0;
   if (currentContextWindow > 0 && ctx >= currentContextWindow) {
-    return required < ctx;
+    return true;
   }
   return required * MODEL_FIT_DOWNSIZE_MARGIN < ctx;
 }

@@ -73,12 +73,19 @@ describe("modelVersion", () => {
 });
 
 describe("getModelFitStatus", () => {
-  it("allows a high-occupancy equal-window move on physical fit", () => {
+  it("allows a high-occupancy equal-window move", () => {
     expect(getModelFitStatus({ contextWindow: 200_000 }, 195_000, 200_000)).toBe("fits");
   });
 
-  it("allows a high-occupancy move to a larger window on physical fit", () => {
+  it("allows a high-occupancy move to a larger window", () => {
     expect(getModelFitStatus({ contextWindow: 250_000 }, 195_000, 200_000)).toBe("fits");
+  });
+
+  it("allows an equal-or-larger move when the thread exceeds both windows", () => {
+    // Mirrors the gateway guard: never strand an over-window thread on the
+    // model it is trying to leave (2026-08-03 deadlock).
+    expect(getModelFitStatus({ contextWindow: 200_000 }, 219_000, 200_000)).toBe("fits");
+    expect(getModelFitStatus({ contextWindow: 1_000_000 }, 219_000, 200_000)).toBe("fits");
   });
 
   it("uses the 5% cushion only when downsizing", () => {

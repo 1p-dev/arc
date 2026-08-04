@@ -137,6 +137,20 @@ describe("assertSessionFitsCandidateModel", () => {
     expect(result.ok).toBe(true);
   });
 
+  it("allows an equal-or-larger switch when the thread already exceeds the current window", () => {
+    // Never strand an over-window thread on the model it is trying to leave.
+    for (const candidateContextWindow of [200_000, 1_000_000]) {
+      const result = assertSessionFitsCandidateModel({
+        entry: entry(219_000),
+        candidateProvider: "anthropic",
+        candidateModel: "claude-opus-next",
+        candidateContextWindow,
+        currentContextWindow: 200_000,
+      });
+      expect(result.ok).toBe(true);
+    }
+  });
+
   it("allows the switch when window is unknown (cache miss on never-used model)", () => {
     // Lenient on unknown: refusing first-touch would block legit switches
     // to models whose window hasn't been cached yet. The LLM call surfaces
@@ -174,7 +188,7 @@ describe("candidateModelFitsThread", () => {
     ).toBe(true);
   });
 
-  it("uses physical fit for an equal-window move", () => {
+  it("allows an equal-window move", () => {
     expect(
       candidateModelFitsThread({
         requiredTokens: 195_000,
@@ -184,11 +198,34 @@ describe("candidateModelFitsThread", () => {
     ).toBe(true);
   });
 
-  it("uses physical fit for a larger-window move", () => {
+  it("allows a larger-window move", () => {
     expect(
       candidateModelFitsThread({
         requiredTokens: 195_000,
         candidateContextWindow: 250_000,
+        currentContextWindow: 200_000,
+      }),
+    ).toBe(true);
+  });
+
+  it("allows an equal-window move even when the thread exceeds both windows", () => {
+    // The 2026-08-03 deadlock: an over-window (or over-estimated) thread was
+    // refused every sideways move, stranding it on the model it was trying to
+    // leave while compaction kept running against that smaller window.
+    expect(
+      candidateModelFitsThread({
+        requiredTokens: 219_000,
+        candidateContextWindow: 200_000,
+        currentContextWindow: 200_000,
+      }),
+    ).toBe(true);
+  });
+
+  it("allows an upgrade to a much larger window when the thread exceeds the current one", () => {
+    expect(
+      candidateModelFitsThread({
+        requiredTokens: 219_000,
+        candidateContextWindow: 1_000_000,
         currentContextWindow: 200_000,
       }),
     ).toBe(true);
