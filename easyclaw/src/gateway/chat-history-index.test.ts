@@ -15,6 +15,7 @@ import {
   recordSessionTranscriptMutation,
 } from "./chat-history-index.js";
 import { CHAT_HISTORY_MAX_SINGLE_MESSAGE_BYTES } from "./chat-history-policy.js";
+import { getCompactionReport } from "./compaction-reports-store.js";
 import { __setMaxChatHistoryMessagesBytesForTest } from "./server-constants.js";
 
 // The byte-offset reader and mutation resolver share transcript-records.ts as
@@ -185,6 +186,71 @@ describe("gateway chat history index seq-equivalence with readSessionMessages", 
     expect(compaction.__openclaw?.id).toBe("c1");
     expect(page.hasMore).toBe(false);
     expect(page.oldestSeq).toBe(1);
+  });
+
+  it("captures a native compaction report via write-through during a full rebuild", () => {
+    writeTranscript([
+      msg("e1", null, "user", "hello"),
+      msg("e2", "e1", "assistant", "hi"),
+      {
+        type: "compaction",
+        id: "c-full",
+        timestamp: "2026-06-01T10:01:00.000Z",
+        summary: "Full-build report text.",
+        details: {
+          operationId: "op-full",
+          coveredRange: {
+            firstEntryId: "e1",
+            lastEntryId: "e2",
+            firstTurnNo: 1,
+            lastTurnNo: 1,
+            fromTs: 1_000,
+            toTs: 2_000,
+          },
+        },
+      },
+      msg("e4", "c-full", "assistant", "after compaction"),
+    ]);
+
+    readHistoryPage(SESSION, transcriptPath, {
+      limit: 100,
+      sessionKey: "agent:main:write-through-full",
+    });
+
+    expect(getCompactionReport("agent:main:write-through-full", "op-full")).toMatchObject({
+      operationId: "op-full",
+      compactionEntryId: "c-full",
+      report: "Full-build report text.",
+      coveredRange: expect.objectContaining({ firstEntryId: "e1", lastEntryId: "e2" }),
+    });
+  });
+
+  it("captures a native compaction report via write-through during an append-extend", () => {
+    const sessionKey = "agent:main:write-through-append";
+    writeTranscript([msg("e1", null, "user", "hello"), msg("e2", "e1", "assistant", "hi")]);
+    readHistoryPage(SESSION, transcriptPath, { limit: 100, sessionKey });
+
+    appendWithCertificate(
+      {
+        type: "compaction",
+        id: "c-append",
+        timestamp: "2026-06-01T10:02:00.000Z",
+        summary: "Append-extend report text.",
+        details: {
+          operationId: "op-append",
+          coveredRange: { firstEntryId: "e1", lastEntryId: "e2", fromTs: 1_000, toTs: 2_000 },
+        },
+      },
+      1,
+    );
+
+    readHistoryPage(SESSION, transcriptPath, { limit: 1, sessionKey });
+
+    expect(getCompactionReport(sessionKey, "op-append")).toMatchObject({
+      operationId: "op-append",
+      compactionEntryId: "c-append",
+      report: "Append-extend report text.",
+    });
   });
 
   it("paginates backward by `before` cursor", () => {
@@ -994,21 +1060,18 @@ describe("gateway chat history locator windows", () => {
     writeTranscript([
       msg("kept", null, "assistant", "kept"),
       {
-        type: "custom",
-        id: "report-entry",
-        parentId: "compaction-entry",
+        type: "compaction",
+        id: "compaction-entry",
         timestamp: "2026-06-01T10:05:00.000Z",
-        customType: "openclaw.compaction_report",
-        data: {
+        summary: "The removed range was compacted.",
+        details: {
           operationId: "operation-1",
-          compactionEntryId: "compaction-entry",
           coveredRange: {
             firstEntryId: "removed-first",
             lastEntryId: "removed-last",
             fromTs: entryTs - 10,
             toTs: entryTs + 10,
           },
-          report: "The removed range was compacted.",
         },
       },
     ]);

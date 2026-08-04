@@ -65,6 +65,7 @@ import {
   getCoveredRangeForEntry,
   repairSessionReports,
   runSessionCompactionReportRepairSlice,
+  upsertCompactionReportFromEntry,
 } from "./compaction-reports-store.js";
 
 function sqlParams(...values: unknown[]): SQLInputValue[] {
@@ -520,6 +521,20 @@ function classifyLine(text: string): ClassifiedLine | null {
     entryId,
     turnNo: null,
   };
+}
+
+/** Write-through: keep the disposable compaction_reports cache current as
+ *  compaction lines are parsed, instead of waiting for a later repair pass.
+ *  Re-parses the line only for the rare "compaction" kind. Fail-open, no
+ *  events -- a missed write here is caught by the next rebuild, append, or
+ *  background sweep slice. */
+function writeThroughCompactionReportBestEffort(sessionKey: string | undefined, text: string): void {
+  if (!sessionKey) return;
+  try {
+    upsertCompactionReportFromEntry(sessionKey, JSON.parse(text) as unknown);
+  } catch {
+    // Fail open; the row is re-derived from the offsets index later.
+  }
 }
 
 interface BigIntStatLike {
@@ -1637,6 +1652,7 @@ function buildFull(
       }
       const info = classifyLine(text);
       if (!info) return;
+      if (info.kind === "compaction") writeThroughCompactionReportBestEffort(sessionKey, text);
       if (easySessionVersion === 1) advanceUsageLedger(usageState, info);
       itemCount += 1;
       insertStmt.run(
@@ -1710,7 +1726,12 @@ function buildFull(
   return header;
 }
 
-function appendExtend(header: IndexHeader, fd: number, snapshot: FileSnapshot): IndexHeader | null {
+function appendExtend(
+  header: IndexHeader,
+  fd: number,
+  snapshot: FileSnapshot,
+  sessionKey?: string,
+): IndexHeader | null {
   if (header.prefixDigest === null || snapshot.size <= header.fileSize) return null;
 
   // The normal writer path presents a strict snapshot/range/hash certificate
@@ -1782,6 +1803,7 @@ function appendExtend(header: IndexHeader, fd: number, snapshot: FileSnapshot): 
       }
       const info = classifyLine(text);
       if (!info) return;
+      if (info.kind === "compaction") writeThroughCompactionReportBestEffort(sessionKey, text);
       if (easySessionVersion === 1) advanceUsageLedger(usageState, info);
       itemCount += 1;
       insertStmt.run(
@@ -1930,7 +1952,7 @@ function ensureFresh(
           header.easySessionVersion === authoritativeEasySessionVersion) &&
         snapshot.size > header.fileSize
       ) {
-        const extended = appendExtend(header, fd, snapshot);
+        const extended = appendExtend(header, fd, snapshot, locatorSessionKey);
         if (extended) {
           markLocatorReadyBestEffort(locatorSessionKey, extended.itemCount);
           return extended;
