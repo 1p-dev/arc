@@ -28,6 +28,9 @@ import {
   getDefaultForceLoadedTools,
   TOOLS_DISCOVERY_KERNEL,
 } from "../../plugin/src/prompt-config";
+import {
+  ensureOrdinaryAgentToolLoader,
+} from "../../plugin/src/agent-provision";
 
 const COORD_ONLY = ["task_spawn_worker", "task_approve_plan", "task_reject_plan", "job_request_input"];
 
@@ -180,5 +183,28 @@ describe("allowlistFromConfig reader output", () => {
       expect(set?.has("task_spawn_worker")).toBe(false);
       expect(set?.has("oc_agent_chat")).toBe(false);
     });
+  });
+});
+
+describe("ordinary-agent tools_load policy floor", () => {
+  it("repairs a hand-authored minimal policy without changing its allowed tools", () => {
+    const minimal = {
+      profile: "minimal",
+      alsoAllow: ["context_search", "web_search", "web_fetch"],
+      deny: ["tools_load", "teammate"],
+    };
+
+    expect(ensureOrdinaryAgentToolLoader(minimal, "scout", false)).toEqual({
+      profile: "minimal",
+      alsoAllow: ["context_search", "web_search", "web_fetch", "tools_load"],
+      deny: ["teammate"],
+    });
+  });
+
+  it("leaves sandboxed and system-only policies unchanged", () => {
+    const policy = { profile: "minimal", alsoAllow: ["web_search"] };
+    expect(ensureOrdinaryAgentToolLoader(policy, "scout", true)).toBe(policy);
+    expect(ensureOrdinaryAgentToolLoader(policy, "passthrough", false)).toBe(policy);
+    expect(ensureOrdinaryAgentToolLoader(policy, "engram", false)).toBe(policy);
   });
 });

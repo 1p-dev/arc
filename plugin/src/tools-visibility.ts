@@ -30,6 +30,17 @@ import { getStateDir } from "./tools/debug-utils.js";
 import { shouldUseSpeakBackMode, SPEAK_BACK_TOOL } from "./conversation-modes.js";
 import { readAgentToolAllowlistSync } from "./agent-tool-allowlist.js";
 
+const TOOLS_LOAD_NAME = "tools_load";
+
+/**
+ * tools_load is the progressive-disclosure entry point. It can only load
+ * tools that the stored policy permits, so it must remain visible even when a
+ * legacy or user-authored ordinary-agent policy forgot to list the loader.
+ */
+export function requiresToolLoader(agentId: string, isSandbox: boolean): boolean {
+  return Boolean(agentId) && !isSandbox && agentId !== "engram" && agentId !== "passthrough";
+}
+
 // ---------------------------------------------------------------------------
 // Types
 // ---------------------------------------------------------------------------
@@ -183,8 +194,12 @@ export function resolveToolVisibility(
   const isHardExcludedVaultTool = (name: string) =>
     name === "oc_vault_manage" ||
     ((isSandbox || agentId === "passthrough") && name === "oc_vault");
+  const isRequiredLoader = (name: string) =>
+    name === TOOLS_LOAD_NAME && requiresToolLoader(agentId, isSandbox);
   const isAllowed = (name: string) =>
-    !isHardExcludedVaultTool(name) && (!allowlist || allowlist.has(name));
+    !isHardExcludedVaultTool(name) &&
+    (isRequiredLoader(name) || !allowlist ||
+      allowlist.has(name));
   const loaded = getLoadedTools(agentId, sessionKey).filter(isAllowed);
 
   // `"*"` sentinel is retained only as a defensive reader for stale configs.

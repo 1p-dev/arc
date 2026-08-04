@@ -83,6 +83,31 @@ describe("createOpenClawTools plugin context", () => {
     );
   });
 
+  it("constructs tools_load for an ordinary minimal agent in an a2a session", () => {
+    createOpenClawCodingTools({
+      config: {
+        agents: {
+          list: [
+            {
+              id: "scout",
+              tools: {
+                profile: "minimal",
+                alsoAllow: ["context_search", "web_search", "web_fetch"],
+              },
+            },
+          ],
+        },
+      } as never,
+      sessionKey: "agent:scout:subagent:a2a-test",
+    });
+
+    expect(resolvePluginToolsMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        toolAllowlist: expect.arrayContaining(["tools_load"]),
+      }),
+    );
+  });
+
   it("forwards the current model attempt through coding tools", () => {
     createOpenClawCodingTools({
       config: {} as never,

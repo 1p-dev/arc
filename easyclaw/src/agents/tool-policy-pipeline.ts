@@ -68,6 +68,11 @@ export function applyToolPolicyPipeline(params: {
   toolMeta: (tool: AnyAgentTool) => { pluginId: string } | undefined;
   warn: (message: string) => void;
   steps: ToolPolicyPipelineStep[];
+  /**
+   * Tool names that are runtime invariants for this agent. They are restored
+   * after every policy intersection, but only if construction produced them.
+   */
+  protectedToolNames?: readonly string[];
 }): AnyAgentTool[] {
   const coreToolNames = new Set(
     params.tools
@@ -110,6 +115,21 @@ export function applyToolPolicyPipeline(params: {
 
     const expanded = expandPolicyWithPluginGroups(policy, pluginGroups);
     filtered = expanded ? filterToolsByPolicy(filtered, expanded) : filtered;
+  }
+
+  // A protected name never creates a tool or bypasses owner/provider gates:
+  // it only prevents an ordinary agent's policy intersections from dropping
+  // an already-constructed runtime invariant. Preserve original order so this
+  // floor does not disturb the stable tool prefix used for prompt caching.
+  const protectedNames = new Set(
+    (params.protectedToolNames ?? []).map(normalizeToolName).filter(Boolean),
+  );
+  if (protectedNames.size > 0) {
+    const retainedNames = new Set(filtered.map((tool) => normalizeToolName(tool.name)));
+    filtered = params.tools.filter((tool) => {
+      const name = normalizeToolName(tool.name);
+      return retainedNames.has(name) || protectedNames.has(name);
+    });
   }
   return filtered;
 }

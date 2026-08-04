@@ -72,6 +72,18 @@ const TOOL_DENY_BY_MESSAGE_PROVIDER: Readonly<Record<string, readonly string[]>>
   voice: ["tts"],
 };
 const TOOL_DENY_FOR_XAI_PROVIDERS = new Set(["web_search"]);
+const TOOLS_LOAD_NAME = "tools_load";
+
+function requiredRuntimeToolNames(agentId: string | undefined, sandboxed: boolean): string[] {
+  // tools_load only exposes tools already permitted by the agent policy. It is
+  // the progressive-disclosure entry point, so ordinary agents must retain it
+  // even when a hand-written policy omits it. Sandboxed and system-only agents
+  // intentionally keep their dedicated, fixed tool surfaces.
+  if (!agentId || sandboxed || agentId === "passthrough" || isEngramAgentId(agentId)) {
+    return [];
+  }
+  return [TOOLS_LOAD_NAME];
+}
 
 function normalizeMessageProvider(messageProvider?: string): string | undefined {
   const normalized = messageProvider?.trim().toLowerCase();
@@ -327,6 +339,7 @@ export function createOpenClawCodingTools(options?: {
     providerProfilePolicy,
     providerProfileAlsoAllow,
   );
+  const requiredToolNames = requiredRuntimeToolNames(agentId, !!sandbox);
   // Prefer sessionKey for process isolation scope to prevent cross-session process visibility/killing.
   // Fallback to agentId if no sessionKey is available (e.g. legacy or global contexts).
   const scopeKey =
@@ -560,17 +573,20 @@ export function createOpenClawCodingTools(options?: {
         : undefined,
       sandboxed: !!sandbox,
       config: options?.config,
-      pluginToolAllowlist: collectExplicitAllowlist([
-        profilePolicy,
-        providerProfilePolicy,
-        globalPolicy,
-        globalProviderPolicy,
-        agentPolicy,
-        agentProviderPolicy,
-        groupPolicy,
-        sandbox?.tools,
-        subagentPolicy,
-      ]),
+      pluginToolAllowlist: [
+        ...collectExplicitAllowlist([
+          profilePolicy,
+          providerProfilePolicy,
+          globalPolicy,
+          globalProviderPolicy,
+          agentPolicy,
+          agentProviderPolicy,
+          groupPolicy,
+          sandbox?.tools,
+          subagentPolicy,
+        ]),
+        ...requiredToolNames,
+      ],
       currentChannelId: options?.currentChannelId,
       currentThreadTs: options?.currentThreadTs,
       currentMessageId: options?.currentMessageId,
@@ -614,6 +630,7 @@ export function createOpenClawCodingTools(options?: {
       { policy: sandbox?.tools, label: "sandbox tools.allow" },
       { policy: subagentPolicy, label: "subagent tools.allow" },
     ],
+    protectedToolNames: requiredToolNames,
   });
   // Always normalize tool JSON Schemas before handing them to pi-agent/pi-ai.
   // Without this, some providers (notably OpenAI) will reject root-level union schemas.

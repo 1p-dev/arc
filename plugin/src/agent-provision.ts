@@ -158,6 +158,34 @@ export function resolveAgentTools(
 }
 
 /**
+ * Restore the progressive-disclosure entry point without changing a
+ * hand-authored agent contract. In particular, `profile: "minimal"` is an
+ * explicit restricted policy, not a stale worker profile to replace.
+ */
+export function ensureOrdinaryAgentToolLoader(
+  tools: ResolvedToolConfig,
+  agentId: string,
+  isSandbox: boolean,
+): ResolvedToolConfig {
+  if (!agentId || isSandbox || agentId === "passthrough" || agentId === ENGRAM_AGENT_ID) {
+    return tools;
+  }
+
+  const key = Array.isArray(tools.allow) ? "allow" : "alsoAllow";
+  const current = tools[key] ?? [];
+  const next = current.includes("tools_load") ? current : [...current, "tools_load"];
+  const nextDeny = tools.deny?.filter((name) => name !== "tools_load");
+  const changed = next !== current || nextDeny?.length !== tools.deny?.length;
+  if (!changed) return tools;
+
+  return {
+    ...tools,
+    [key]: next,
+    ...(nextDeny ? { deny: nextDeny } : {}),
+  };
+}
+
+/**
  * Provisioning view over `BUILTIN_PROFILES` — the subset that needs an
  * on-disk workspace + openclaw.json entry spun up at plugin boot.
  *
@@ -775,8 +803,17 @@ export async function ensureCoreAgents(
     // every boot because of a vestigial `sandbox: {mode: "off"}` entry).
     const isSandbox = isActiveSandboxMode(agent.sandbox);
     const storedRole: AgentRole = agent.tools?.profile === "messaging" ? "coordinator" : "worker";
-    const target = resolveAgentTools(agent.id, storedRole, !!agent.default, isSandbox);
     const current: ResolvedToolConfig = agent.tools ?? {};
+    // `minimal` is not emitted by any group template. It represents an
+    // intentionally restricted, hand-authored role, so repair only the
+    // required loader instead of replacing its policy with worker defaults.
+    const target = ensureOrdinaryAgentToolLoader(
+      current.profile === "minimal"
+        ? current
+        : resolveAgentTools(agent.id, storedRole, !!agent.default, isSandbox),
+      agent.id,
+      isSandbox,
+    );
     if (!sameResolvedConfig(current, target)) {
       agent.tools = target;
       configChanged = true;

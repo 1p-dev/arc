@@ -88,4 +88,31 @@ describe("tool-policy-pipeline", () => {
     });
     expect(filtered.map((t) => (t as unknown as DummyTool).name)).toEqual(["exec"]);
   });
+
+  test("retains a protected runtime loader after restrictive policy intersections", () => {
+    const tools = [
+      { name: "tools_load" },
+      { name: "web_search" },
+      { name: "exec" },
+    ] as unknown as DummyTool[];
+    const filtered = applyToolPolicyPipeline({
+      // oxlint-disable-next-line typescript/no-explicit-any
+      tools: tools as any,
+      // oxlint-disable-next-line typescript/no-explicit-any
+      toolMeta: () => undefined,
+      warn: () => {},
+      steps: [
+        {
+          policy: { allow: ["web_search"] },
+          label: "agents.scout.tools.allow",
+          stripPluginOnlyAllowlist: true,
+        },
+      ],
+      protectedToolNames: ["tools_load"],
+    });
+    expect(filtered.map((t) => (t as unknown as DummyTool).name)).toEqual([
+      "tools_load",
+      "web_search",
+    ]);
+  });
 });
