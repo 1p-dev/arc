@@ -23,7 +23,10 @@ vi.mock("./chat.js", () => ({
   resolveChatActivitySnapshot: mocks.resolveChatActivitySnapshot,
 }));
 
-import { sessionMessagesOpenHandlers } from "./session-messages-open.js";
+import {
+  CHAT_OPEN_MAX_HISTORY_BYTES,
+  sessionMessagesOpenHandlers,
+} from "./session-messages-open.js";
 
 beforeEach(() => {
   mocks.loadSessionEntry.mockReset();
@@ -102,6 +105,7 @@ describe("sessions.messages.open", () => {
     expect(mocks.readChatHistoryPage).toHaveBeenCalledWith({
       sessionKey: "agent:main:main",
       limit: 175,
+      maxBytes: CHAT_OPEN_MAX_HISTORY_BYTES,
     });
     expect(mocks.resolveChatActivitySnapshot).toHaveBeenCalledWith(
       "agent:main:main",

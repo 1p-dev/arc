@@ -1980,6 +1980,22 @@ describe("gateway chat history index", () => {
     expect(Buffer.byteLength(JSON.stringify(page.messages), "utf8")).toBeLessThanOrEqual(1200);
   });
 
+  // The chat-open path is a backward page: its byte budget must spend itself on
+  // the NEWEST messages and drop the oldest, leaving load-older a cursor.
+  it("keeps the newest messages when a byte budget truncates a backward page", () => {
+    writeTranscript([
+      msg("one", null, "user", "x".repeat(700)),
+      msg("two", "one", "assistant", "y".repeat(700)),
+      msg("three", "two", "assistant", "z".repeat(700)),
+    ]);
+
+    const page = readHistoryPage(SESSION, transcriptPath, { limit: 50, maxBytes: 1200 });
+    expect(page.messages).toHaveLength(1);
+    expect(page.messages[0]).toMatchObject({ __openclaw: { seq: 3 } });
+    expect(page).toMatchObject({ hasMore: true, oldestSeq: 3, latestSeq: 3 });
+    expect(Buffer.byteLength(JSON.stringify(page.messages), "utf8")).toBeLessThanOrEqual(1200);
+  });
+
   it("returns a bounded placeholder instead of reading an oversized row body", () => {
     writeTranscript([
       msg("large", null, "assistant", "x".repeat(CHAT_HISTORY_MAX_SINGLE_MESSAGE_BYTES + 1024)),
