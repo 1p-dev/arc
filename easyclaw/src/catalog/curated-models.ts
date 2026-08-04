@@ -133,6 +133,15 @@ export type CuratedModelApi =
 export type TokenUsageTier = "low" | "average" | "high";
 
 /**
+ * Anthropic's two tokenizer generations. The split is at Opus 4.7: 4.7 and
+ * later count the same text materially higher than the 4.6/4.5 line, so a
+ * prompt measurement taken on one side is invalid on the other. See the
+ * `tokenizerFamily` field doc on CuratedModel.
+ */
+export const ANTHROPIC_TOKENIZER_PRE_4_7 = "anthropic-pre-4.7";
+export const ANTHROPIC_TOKENIZER_4_7_PLUS = "anthropic-4.7+";
+
+/**
  * Effort/thinking levels in the platform's unified vocabulary. Structurally
  * identical to auto-reply's ThinkLevel (kept separate so the catalog — which is
  * re-exported through the plugin SDK — stays dependency-free).
@@ -265,6 +274,28 @@ export interface CuratedModel extends CuratedModelMeta {
    * system entries to the system role only when this is set.
    */
   systemRoleMessages?: boolean;
+  /**
+   * Tokenizer identity. Two models share a family if and only if a
+   * prompt-token measurement taken on one is exact for the other. Thread size
+   * is a function of (thread, model), not a scalar: the SAME bytes cost
+   * different token counts on different families, so a measurement must never
+   * cross a family boundary into a window check, a budget or a gauge.
+   *
+   * Anthropic split at Opus 4.7. Everything from 4.7 onward counts the same
+   * text roughly 30% higher than the 4.6/4.5 line (vendor-documented range
+   * 1.0x-1.35x; one Easy thread measured 1.44x). Anthropic's own migration
+   * guidance says counts from a pre-4.7 model must not be reused to estimate
+   * cost or context-window fit.
+   *
+   * Read via curatedTokenizerFamily, which defaults an absent value to the
+   * provider id. That default fails SAFE: an unrecognized row shares a family
+   * with nothing it has not been measured against. Set it explicitly on every
+   * provider that ships more than one tokenizer, so a newly added row cannot
+   * silently inherit a sibling's ratio.
+   *
+   * Background and consequences: planning/compaction/10-token-accounting.md.
+   */
+  tokenizerFamily?: string;
 }
 
 /** Display projection (provider catalog hooks / picker metadata). */
@@ -395,6 +426,7 @@ const ANTHROPIC: CuratedModel[] = [
     name: "Claude Opus 5",
     recommended: true,
     provider: "anthropic",
+    tokenizerFamily: ANTHROPIC_TOKENIZER_4_7_PLUS,
     api: "anthropic-messages",
     params: { cache_control: { type: "ephemeral", ttl: "1h" } },
     reasoning: true,
@@ -427,6 +459,7 @@ const ANTHROPIC: CuratedModel[] = [
     id: "claude-fable-5",
     name: "Claude Fable 5",
     provider: "anthropic",
+    tokenizerFamily: ANTHROPIC_TOKENIZER_4_7_PLUS,
     api: "anthropic-messages",
     params: { cache_control: { type: "ephemeral", ttl: "1h" } },
     reasoning: true,
@@ -459,6 +492,7 @@ const ANTHROPIC: CuratedModel[] = [
     id: "claude-opus-4-8",
     name: "Claude Opus 4.8",
     provider: "anthropic",
+    tokenizerFamily: ANTHROPIC_TOKENIZER_4_7_PLUS,
     api: "anthropic-messages",
     params: { cache_control: { type: "ephemeral", ttl: "1h" } },
     reasoning: true,
@@ -496,6 +530,7 @@ const ANTHROPIC: CuratedModel[] = [
     id: "claude-sonnet-5",
     name: "Claude Sonnet 5",
     provider: "anthropic",
+    tokenizerFamily: ANTHROPIC_TOKENIZER_4_7_PLUS,
     api: "anthropic-messages",
     params: { cache_control: { type: "ephemeral", ttl: "1h" } },
     reasoning: true,
@@ -532,6 +567,7 @@ const ANTHROPIC: CuratedModel[] = [
     id: "claude-sonnet-4-6",
     name: "Claude Sonnet 4.6",
     provider: "anthropic",
+    tokenizerFamily: ANTHROPIC_TOKENIZER_PRE_4_7,
     api: "anthropic-messages",
     params: { cache_control: { type: "ephemeral", ttl: "1h" } },
     reasoning: true,
@@ -559,6 +595,7 @@ const ANTHROPIC: CuratedModel[] = [
     id: "claude-haiku-4-5-20251001",
     name: "Claude Haiku 4.5",
     provider: "anthropic",
+    tokenizerFamily: ANTHROPIC_TOKENIZER_PRE_4_7,
     api: "anthropic-messages",
     params: { cache_control: { type: "ephemeral", ttl: "1h" } },
     reasoning: true,
@@ -2387,6 +2424,29 @@ export function curatedEffortSpec(provider: string, id: string): EffortSpec | un
  */
 export function curatedSystemRoleMessages(provider: string, id: string): boolean {
   return findCuratedRowFuzzy(provider, id)?.systemRoleMessages === true;
+}
+
+/**
+ * The tokenizer family a model belongs to (dated snapshot ids resolve to their
+ * row). An absent or uncurated row falls back to the PROVIDER id, which is the
+ * conservative reading: a token measurement transfers within that provider's
+ * default family and nowhere else. Callers compare two families for equality;
+ * they must never interpret the string itself.
+ */
+export function curatedTokenizerFamily(provider: string, id: string): string {
+  return findCuratedRowFuzzy(provider, id)?.tokenizerFamily ?? provider;
+}
+
+/**
+ * True when a prompt-token measurement taken on one model is exact for the
+ * other. This is the ONLY sanctioned way to decide whether a stored size may
+ * be reused across a model change; everything else must treat it as unknown.
+ */
+export function sharesTokenizerFamily(
+  a: { provider: string; id: string },
+  b: { provider: string; id: string },
+): boolean {
+  return curatedTokenizerFamily(a.provider, a.id) === curatedTokenizerFamily(b.provider, b.id);
 }
 
 /**
