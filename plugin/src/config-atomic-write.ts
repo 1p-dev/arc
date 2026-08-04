@@ -1,6 +1,7 @@
 import * as fs from "node:fs/promises";
 import * as fsSync from "node:fs";
 import * as path from "node:path";
+import { uniqueTempPath } from "./atomic-write.js";
 import { agentFilesMode } from "./config-write.js";
 import { statePath } from "./openclaw-paths.js";
 
@@ -61,7 +62,7 @@ function mirrorAgentEntryFilesSync(config: unknown): void {
       }
       if (current === next) continue;
       fsSync.mkdirSync(path.dirname(file), { recursive: true });
-      const tmp = `${file}.${process.pid}.${Date.now()}.tmp`;
+      const tmp = uniqueTempPath(file);
       fsSync.writeFileSync(tmp, next, "utf-8");
       fsSync.renameSync(tmp, file);
     } catch {
@@ -104,9 +105,10 @@ export async function writeConfigAtomic(configPath: string, config: unknown): Pr
   // strip the list when files are the sole store ("only" mode).
   mirrorAgentEntryFilesSync(config);
   const diskConfig = stripAgentsListForDisk(config);
-  // pid + timestamp keeps the temp unique across the concurrent writers so they
-  // never collide on the same temp file.
-  const tmp = `${target}.${process.pid}.${Date.now()}.tmp`;
+  // A per-write UUID keeps the temp unique across concurrent writers -- including
+  // two inside this process in the same millisecond -- so they never collide on
+  // the same temp file and lose it out from under each other's rename.
+  const tmp = uniqueTempPath(target);
   await fs.writeFile(tmp, `${JSON.stringify(diskConfig, null, 2)}\n`, "utf-8");
   try {
     await fs.rename(tmp, target);
@@ -133,7 +135,7 @@ export function writeConfigAtomicSync(configPath: string, config: unknown): void
   }
   mirrorAgentEntryFilesSync(config);
   const diskConfig = stripAgentsListForDisk(config);
-  const tmp = `${target}.${process.pid}.${Date.now()}.tmp`;
+  const tmp = uniqueTempPath(target);
   fsSync.writeFileSync(tmp, `${JSON.stringify(diskConfig, null, 2)}\n`, "utf-8");
   try {
     fsSync.renameSync(tmp, target);

@@ -198,7 +198,13 @@ async function spawnAndWire(
     pushLog(entry, `[supervisor] child error: ${err.message}`);
   });
   child.on("exit", (code, signal) => {
-    void handleExit(mount, deps, entry, code, signal);
+    // Nothing awaits an exit handler, so its failures have to be caught here or
+    // they surface as process-level unhandled rejections.
+    void handleExit(mount, deps, entry, code, signal).catch((err) => {
+      const message = err instanceof Error ? err.message : String(err);
+      pushLog(entry, `[supervisor] exit handling failed: ${message}`);
+      deps.log?.(`[host-app] exit handling failed for ${mount.id}: ${message}`);
+    });
   });
 
   await deps.persistAppState(mount.id, {

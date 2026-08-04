@@ -32,6 +32,7 @@ import * as fs from "fs/promises";
 import * as path from "path";
 import * as crypto from "crypto";
 
+import { writeFileAtomic } from "../atomic-write.js";
 import { workspaceGet } from "./workspace-manager.js";
 import type { AppSpec, AppState, AppUrlBinding, SiteKind } from "./host-app/types.js";
 import { DEFAULT_RESPAWN_POLICY } from "./host-app/types.js";
@@ -105,6 +106,8 @@ interface GlobalState {
   __hostSiteMounts?: Map<string, SiteMount>;
   /** OpenClawPluginApi captured at boot so the POST handler can wake agents. */
   __hostSiteApi?: any;
+  /** Tail of the registry write queue; see persistMounts. */
+  __hostSiteWriteChain?: Promise<void>;
 }
 
 function g(): GlobalState {
@@ -140,14 +143,28 @@ async function loadMounts(): Promise<Map<string, SiteMount>> {
   return map;
 }
 
+/**
+ * Write the registry to disk, serialised behind a single queue.
+ *
+ * Concurrent callers are the normal case, not the edge case: every managed app's
+ * exit handler persists its own appState, so a gateway shutdown or a restart sweep
+ * fires several of these into the same tick, and a TTL eviction can land mid-request
+ * on top. Queueing keeps each write whole and ordered -- unserialised writers would
+ * interleave into a lost update instead. Rejections propagate to awaiting callers;
+ * the stored tail is neutralised so one failure can't poison later writes.
+ */
 async function persistMounts(map: Map<string, SiteMount>): Promise<void> {
-  const obj: Record<string, SiteMount> = {};
-  for (const [k, v] of map) obj[k] = v;
-  const filePath = statePath();
-  await fs.mkdir(path.dirname(filePath), { recursive: true });
-  const tmp = `${filePath}.${process.pid}.${Date.now()}.tmp`;
-  await fs.writeFile(tmp, JSON.stringify(obj, null, 2) + "\n", "utf-8");
-  await fs.rename(tmp, filePath);
+  const gs = g();
+  const run = (gs.__hostSiteWriteChain ?? Promise.resolve()).then(async () => {
+    const obj: Record<string, SiteMount> = {};
+    for (const [k, v] of map) obj[k] = v;
+    await writeFileAtomic(statePath(), JSON.stringify(obj, null, 2) + "\n");
+  });
+  gs.__hostSiteWriteChain = run.then(
+    () => undefined,
+    () => undefined,
+  );
+  return run;
 }
 
 /** Call once during plugin register() so the first HTTP request doesn't race the file load. */
@@ -181,12 +198,8 @@ async function migrationMarkerExists(): Promise<boolean> {
 }
 
 async function writeMigrationMarker(note: string): Promise<void> {
-  const filePath = migrationMarkerPath();
-  await fs.mkdir(path.dirname(filePath), { recursive: true });
   const body = JSON.stringify({ migratedAt: new Date().toISOString(), note }, null, 2) + "\n";
-  const tmp = `${filePath}.${process.pid}.${Date.now()}.tmp`;
-  await fs.writeFile(tmp, body, "utf-8");
-  await fs.rename(tmp, filePath);
+  await writeFileAtomic(migrationMarkerPath(), body);
 }
 
 export interface MigrationStatus {
@@ -252,7 +265,11 @@ async function getMount(id: string): Promise<SiteMount | undefined> {
   if (!mount) return undefined;
   if (mount.expiresAt && mount.expiresAt < Date.now()) {
     map.delete(id);
-    void persistMounts(map);
+    // Fire-and-forget: the eviction already applies in memory, and a request
+    // must not fail because the registry write did. Next persist re-tries it.
+    void persistMounts(map).catch((err) => {
+      console.warn(`[easy] host_site: failed to persist expiry of ${id}: ${String(err)}`);
+    });
     return undefined;
   }
   return mount;
