@@ -101,7 +101,7 @@ export type ModelFitStatus = "fits" | "too-small" | "unknown" | "cross-family";
  * and behaviour reduces to the previous shape.
  */
 export function getModelFitStatus(
-  model: { contextWindow?: number; tokenizerFamily?: string },
+  model: { contextWindow?: number; tokenizerFamily?: string; provider?: string },
   currentSessionTokens: number | undefined,
   sourceContextWindow?: number,
   activeTokenizerFamily?: string,
@@ -114,11 +114,12 @@ export function getModelFitStatus(
   // This outranks the numeric verdict rather than adjusting it, because there
   // is no correction factor we trust. The gateway admits the switch and the
   // provider decides; the picker's job is to warn, not to block.
-  if (
-    activeTokenizerFamily &&
-    model.tokenizerFamily &&
-    activeTokenizerFamily !== model.tokenizerFamily
-  ) {
+  // Mirror the gateway's curatedTokenizerFamily fallback: an absent family
+  // means "this provider's own", so a cross-PROVIDER switch is cross-family
+  // too. Without this, only the Anthropic 4.7 split would ever warn, and
+  // Anthropic to OpenAI -- a genuine tokeniser change -- would sail through.
+  const candidateFamily = model.tokenizerFamily ?? model.provider;
+  if (activeTokenizerFamily && candidateFamily && activeTokenizerFamily !== candidateFamily) {
     return "cross-family";
   }
   const ctx = model.contextWindow;
@@ -430,7 +431,7 @@ export function ModelPickerModal({
     );
   }, [currentModel, models]);
   const sourceContextWindow = activeModel?.contextWindow;
-  const activeTokenizerFamily = activeModel?.tokenizerFamily;
+  const activeTokenizerFamily = activeModel?.tokenizerFamily ?? activeModel?.provider;
   // Armed cross-family row: the first click warns, the second commits.
   const [armedCrossFamilyId, setArmedCrossFamilyId] = useState<string | null>(null);
 

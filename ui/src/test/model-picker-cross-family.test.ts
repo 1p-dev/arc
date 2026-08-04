@@ -27,14 +27,30 @@ describe("getModelFitStatus across tokeniser families", () => {
     expect(getModelFitStatus(SONNET_4_6, 199_000, 1_000_000, "anthropic-pre-4.7")).toBe("too-small");
   });
 
-  it("falls back to the numeric verdict when either family is unknown", () => {
-    // Uncurated rows carry no family. Absent evidence must not manufacture a
-    // cross-family warning on every row.
-    expect(getModelFitStatus({ contextWindow: 128_000 }, 180_000, 200_000, "anthropic-4.7+")).toBe(
-      "too-small",
-    );
+  it("treats a cross-provider switch as cross-family too", () => {
+    // An absent family means "this provider's own", mirroring the gateway's
+    // curatedTokenizerFamily fallback. Anthropic to OpenAI is a real tokeniser
+    // change and must warn, not just the Anthropic 4.7 split.
+    expect(
+      getModelFitStatus(
+        { contextWindow: 400_000, provider: "openai-codex" },
+        288_090,
+        1_000_000,
+        "anthropic-4.7+",
+      ),
+    ).toBe("cross-family");
+  });
+
+  it("falls back to the numeric verdict when the active family is unknown", () => {
+    // No active family means no comparison to make; do not manufacture a
+    // warning on every row.
     const SMALL_PRE_47 = { contextWindow: 128_000, tokenizerFamily: "anthropic-pre-4.7" };
     expect(getModelFitStatus(SMALL_PRE_47, 180_000, 200_000, undefined)).toBe("too-small");
+  });
+
+  it("does not warn within one provider that has no explicit family", () => {
+    const A = { contextWindow: 400_000, provider: "openai-codex" };
+    expect(getModelFitStatus(A, 100_000, 400_000, "openai-codex")).toBe("fits");
   });
 
   it("still short-circuits on a fresh thread", () => {
