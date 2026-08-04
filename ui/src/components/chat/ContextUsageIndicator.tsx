@@ -370,6 +370,10 @@ export function ContextUsageIndicator({
     ? normalizePolicyBoundary(usageWithPolicy?.compactionTriggerTokens)
     : undefined;
   const suppression = useResolvedPolicy ? usageWithPolicy?.suppression : undefined;
+  const tokensUntilCompaction =
+    compactionTriggerTokens === undefined
+      ? undefined
+      : Math.max(0, compactionTriggerTokens - effective);
 
   const barClass =
     pct >= 80
@@ -384,13 +388,15 @@ export function ContextUsageIndicator({
       : compactionTriggerTokens !== undefined && effective >= compactionTriggerTokens
         ? "At or past the compaction trigger."
         : warningBoundaryTokens !== undefined && effective >= warningBoundaryTokens
-          ? "Close to the compaction point."
+          ? tokensUntilCompaction !== undefined
+            ? `About ${formatTokens(tokensUntilCompaction)} tokens remain before compaction.`
+            : "Close to the compaction point."
           : warningBoundaryTokens !== undefined || compactionTriggerTokens !== undefined
             ? "Below the compaction warning point."
             : pct >= 80
-              ? "Close to the compaction point."
+              ? "Context is nearly full."
               : pct >= 50
-                ? "Filling up; compaction will trigger near 80%."
+                ? "Context is filling up."
                 : "Plenty of room remains.";
 
   const tooltipDetails = (

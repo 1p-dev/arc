@@ -2,8 +2,7 @@ import type { AgentTool } from "@earendil-works/pi-agent-core";
 import type { OpenClawConfig } from "../config/config.js";
 import { CHARS_PER_TOKEN_ESTIMATE } from "./pi-embedded-runner/tool-result-char-estimator.js";
 
-export const WARNING_WINDOW_RATIO = 0.9;
-export const MINIMUM_WARNING_GAP_TOKENS = 10_000;
+export const COMPACTION_WARNING_LEAD_TOKENS = 5_000;
 export const WARNING_REARM_WINDOW_RATIO = 0.05;
 export const COMPACTOR_HEADROOM_TOKENS = 1_000;
 export const MINIMUM_REPLY_HEADROOM_TOKENS = 1_000;
@@ -177,14 +176,10 @@ export function resolveCompactionBoundaries(
     ? managedTriggerTokens
     : nativeConfiguredTriggerTokens;
   const automaticCompactionEnabled = params.automaticCompactionEnabled !== false;
-  const ratioBoundaryTokens = Math.floor(contextWindowTokens * WARNING_WINDOW_RATIO); // secret-scan-ok
-  const triggerLeadBoundaryTokens = compactionTriggerTokens - MINIMUM_WARNING_GAP_TOKENS; // secret-scan-ok
-  const warningBoundaryTokens = Math.max(
-    0,
-    automaticCompactionEnabled
-      ? Math.min(ratioBoundaryTokens, triggerLeadBoundaryTokens)
-      : ratioBoundaryTokens,
-  );
+  const warningTargetTokens = automaticCompactionEnabled // secret-scan-ok -- boolean policy
+    ? compactionTriggerTokens
+    : contextWindowTokens;
+  const warningBoundaryTokens = Math.max(0, warningTargetTokens - COMPACTION_WARNING_LEAD_TOKENS);
 
   const reasons = [
     configuredContextWindowTokens
@@ -225,8 +220,8 @@ export function resolveCompactionBoundaries(
       : []),
     ...(impossibleFitReason ? ["compaction_viability:base_prompt_exceeds_model_window"] : []),
     automaticCompactionEnabled
-      ? "warning:ratio_and_trigger_gap"
-      : "warning:ratio_only_auto_compaction_disabled",
+      ? "warning:fixed_trigger_lead"
+      : "warning:fixed_physical_window_lead_auto_compaction_disabled",
   ];
 
   return {

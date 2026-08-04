@@ -207,7 +207,7 @@ describe("ContextUsageIndicator", () => {
       effective: 25_000,
       model: "fake-32k",
       modelProvider: "dev",
-      warningBoundaryTokens: 24_000,
+      warningBoundaryTokens: 23_000,
       compactionTriggerTokens: 28_000,
     };
     state.chatModel = {
@@ -229,7 +229,7 @@ describe("ContextUsageIndicator", () => {
     );
 
     const trigger = screen.getByRole("button", {
-      name: /context usage 78% of 32,000-token window\. close to the compaction point/i,
+      name: /context usage 78% of 32,000-token window\. about 3k tokens remain before compaction/i,
     });
     const progressCircle = trigger.querySelectorAll("circle")[1];
     expect(progressCircle).toHaveClass("stroke-[hsl(var(--status-warn))]");
@@ -238,20 +238,22 @@ describe("ContextUsageIndicator", () => {
     const tooltip = await screen.findByRole("tooltip");
     expect(within(tooltip).getByText("25k / 32k (78%)")).toBeInTheDocument();
     expect(within(tooltip).getByText("Warning point")).toBeInTheDocument();
-    expect(within(tooltip).getByText("24k")).toBeInTheDocument();
+    expect(within(tooltip).getByText("23k")).toBeInTheDocument();
     expect(within(tooltip).getByText("Compaction trigger")).toBeInTheDocument();
     expect(within(tooltip).getByText("28k")).toBeInTheDocument();
-    expect(within(tooltip).getByText("Close to the compaction point.")).toBeInTheDocument();
+    expect(
+      within(tooltip).getByText("About 3k tokens remain before compaction."),
+    ).toBeInTheDocument();
   });
 
   it("keeps policy visible after a lower 128k effective cap is resolved to a real 200k window", async () => {
     state.contextUsage = {
       // The server replaces the persisted effective cap with the runner's real window.
       contextWindow: 200_000,
-      effective: 100_000,
+      effective: 104_000,
       model: "wide-model",
       modelProvider: "dev",
-      warningBoundaryTokens: 98_000,
+      warningBoundaryTokens: 103_000,
       compactionTriggerTokens: 108_000,
     };
     state.chatModel = {
@@ -273,13 +275,13 @@ describe("ContextUsageIndicator", () => {
     );
 
     const trigger = screen.getByRole("button", {
-      name: /context usage 50% of 200,000-token window\. close to the compaction point/i,
+      name: /context usage 52% of 200,000-token window\. about 4k tokens remain before compaction/i,
     });
     fireEvent.focus(trigger);
 
     const tooltip = await screen.findByRole("tooltip");
-    expect(within(tooltip).getByText("100k / 200k (50%)")).toBeInTheDocument();
-    expect(within(tooltip).getByText("98k")).toBeInTheDocument();
+    expect(within(tooltip).getByText("104k / 200k (52%)")).toBeInTheDocument();
+    expect(within(tooltip).getByText("103k")).toBeInTheDocument();
     expect(within(tooltip).getByText("108k")).toBeInTheDocument();
   });
 
@@ -300,16 +302,14 @@ describe("ContextUsageIndicator", () => {
     );
 
     const trigger = screen.getByRole("button", {
-      name: /context usage 78% of 32,000-token window\. filling up/i,
+      name: /context usage 78% of 32,000-token window\. context is filling up/i,
     });
     const progressCircle = trigger.querySelectorAll("circle")[1];
     expect(progressCircle).toHaveClass("stroke-[hsl(var(--status-warn))]");
 
     fireEvent.focus(trigger);
     const tooltip = await screen.findByRole("tooltip");
-    expect(
-      within(tooltip).getByText("Filling up; compaction will trigger near 80%."),
-    ).toBeInTheDocument();
+    expect(within(tooltip).getByText("Context is filling up.")).toBeInTheDocument();
     expect(within(tooltip).queryByText("Warning point")).not.toBeInTheDocument();
     expect(within(tooltip).queryByText("Compaction trigger")).not.toBeInTheDocument();
   });
