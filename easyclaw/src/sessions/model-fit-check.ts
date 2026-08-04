@@ -9,7 +9,11 @@
 // in agency-agent/agency-agent#66. Guarding the entry door prevents most of
 // the recovery work from ever being needed (see #67).
 
-import { resolveSessionProjectedInputTokens, type SessionEntry } from "../config/sessions/types.js";
+import {
+  resolveSessionThreadMeasurement,
+  type SessionEntry,
+} from "../config/sessions/types.js";
+import { admissionTokens, resolveThreadSize, type ThreadSize } from "./thread-size.js";
 
 /**
  * Estimate-error cushion for moves to a smaller or unknown-current window.
@@ -38,7 +42,19 @@ export interface ModelFitRefusal {
   required: number;
 }
 
-export type ModelFitResult = { ok: true } | { ok: false; refusal: ModelFitRefusal };
+export type ModelFitResult =
+  | {
+      ok: true;
+      /**
+       * How the thread's size resolved for this candidate. An `unknown` size
+       * with reason `tokenizer_family_mismatch` means the switch was admitted
+       * because the stored measurement does not transfer, not because the
+       * thread was checked and found to fit -- that is the signal the picker
+       * uses to warn before a cross-family switch.
+       */
+      threadSize: ThreadSize;
+    }
+  | { ok: false; refusal: ModelFitRefusal };
 
 /**
  * Core numeric fit test, shared by the manual `/model` switch guard
@@ -116,16 +132,29 @@ export function formatContextFit(requiredTokens: number, candidateContextWindow:
 /**
  * Decide whether a session can safely switch to a candidate model.
  *
- * Returns `ok: true` when:
- *  - The session has no recorded prompt/context usage (fresh / no prior run), OR
- *  - The candidate's context window is known and satisfies the shared
- *    equal-or-larger or downsize rule.
+ * ADMISSION, not ordering. The two have different evidence bars, and this is
+ * the strict one: a refusal is only permitted against an exact measurement
+ * taken inside the candidate's own tokenizer family. A wrong ordering costs
+ * one retry; a wrong refusal strands the operator on the model they were
+ * trying to leave, which is the failure this guard produced twice on
+ * 2026-08-03/04.
  *
- * Returns `ok: false` with a structured refusal when the known window can't
- * hold the current thread. Unknown windows (`undefined` / `<= 0`) are
- * **allowed**: the cache populates lazily and refusing on first-touch would
- * block legitimate switches to never-used-before models. The actual LLM call
- * surfaces a clearer error if the window really is too small.
+ * So the size comes from `resolveThreadSize`, and anything short of `measured`
+ * admits. That covers a fresh thread, a session whose snapshot predates
+ * provenance, a snapshot that is only a derived bound, and -- the case this
+ * exists for -- a measurement taken on a model that counts tokens differently.
+ * A Sonnet 5 measurement says nothing about Haiku 4.5, so it may not refuse
+ * one: the stored 288,090 exceeded Haiku's 200,000 window while Haiku itself
+ * would have measured roughly 199k and fit.
+ *
+ * Where the size IS measured, the existing numeric rule is unchanged, including
+ * its lenient handling of unknown windows: the cache populates lazily and
+ * refusing on first touch would block switches to never-used-before models.
+ *
+ * When admission passes on weak evidence the caller still learns why, through
+ * `threadSize` on the result. A genuinely oversized thread is caught by the
+ * provider and recovered by demand-driven compaction, which is the designed
+ * remedy rather than a regression.
  */
 export function assertSessionFitsCandidateModel(params: {
   entry: SessionEntry;
@@ -134,7 +163,14 @@ export function assertSessionFitsCandidateModel(params: {
   candidateContextWindow: number | undefined;
   currentContextWindow?: number | undefined;
 }): ModelFitResult {
-  const required = resolveSessionProjectedInputTokens(params.entry);
+  const threadSize = resolveThreadSize({
+    measurement: resolveSessionThreadMeasurement(params.entry),
+    target: { provider: params.candidateProvider, model: params.candidateModel },
+  });
+  const required = admissionTokens(threadSize);
+  if (required === undefined) {
+    return { ok: true, threadSize };
+  }
   const ctx = params.candidateContextWindow ?? 0;
   if (
     candidateModelFitsThread({
@@ -144,7 +180,7 @@ export function assertSessionFitsCandidateModel(params: {
       lenientOnUnknownCurrentWindow: true,
     })
   ) {
-    return { ok: true };
+    return { ok: true, threadSize };
   }
   return {
     ok: false,

@@ -8,7 +8,34 @@ import {
   MODEL_FIT_DOWNSIZE_MARGIN,
 } from "./model-fit-check.js";
 
-function entry(inputTokens?: number): SessionEntry {
+const CODEX = { provider: "openai-codex", model: "gpt-5.4" };
+const ANTHROPIC = { provider: "anthropic", model: "claude-haiku" };
+const CUSTOM = { provider: "custom-provider", model: "unknown-model" };
+
+/**
+ * A session measured on `measuredOn` -- the normal state after one turn.
+ *
+ * Admission only refuses against a measurement taken inside the candidate's
+ * own tokenizer family, so a fixture that means to exercise the numeric rule
+ * must be measured on the same provider it is switching within. Otherwise the
+ * case would pass for the wrong reason: admitted because the number does not
+ * transfer, rather than because the thread fits.
+ */
+function entry(
+  inputTokens?: number,
+  measuredOn: { provider: string; model: string } = CODEX,
+): SessionEntry {
+  return {
+    sessionId: "sess-1",
+    updatedAt: Date.now(),
+    inputTokens,
+    usageModelProvider: measuredOn.provider,
+    usageModel: measuredOn.model,
+  };
+}
+
+/** A session whose snapshot was written before provenance existed. */
+function legacyEntry(inputTokens?: number): SessionEntry {
   return { sessionId: "sess-1", updatedAt: Date.now(), inputTokens };
 }
 
@@ -51,7 +78,7 @@ describe("assertSessionFitsCandidateModel", () => {
   it("includes the final completion missing from the prompt snapshot", () => {
     const result = assertSessionFitsCandidateModel({
       entry: {
-        ...entry(27_000),
+        ...entry(27_000, ANTHROPIC),
         totalTokens: 27_000,
         totalTokensFresh: true,
         lastCallOutputTokens: 4_000,
@@ -70,7 +97,7 @@ describe("assertSessionFitsCandidateModel", () => {
   it("reports the completion-inclusive required size when it refuses", () => {
     const result = assertSessionFitsCandidateModel({
       entry: {
-        ...entry(30_000),
+        ...entry(30_000, ANTHROPIC),
         totalTokens: 30_000,
         totalTokensFresh: true,
         lastCallOutputTokens: 4_000,
@@ -137,7 +164,7 @@ describe("assertSessionFitsCandidateModel", () => {
 
   it("allows an equal-window switch at high occupancy", () => {
     const result = assertSessionFitsCandidateModel({
-      entry: entry(195_000),
+      entry: entry(195_000, ANTHROPIC),
       candidateProvider: "anthropic",
       candidateModel: "claude-haiku-next",
       candidateContextWindow: 200_000,
@@ -148,7 +175,7 @@ describe("assertSessionFitsCandidateModel", () => {
 
   it("allows a larger-window switch at high occupancy", () => {
     const result = assertSessionFitsCandidateModel({
-      entry: entry(195_000),
+      entry: entry(195_000, ANTHROPIC),
       candidateProvider: "anthropic",
       candidateModel: "claude-sonnet-next",
       candidateContextWindow: 250_000,
@@ -161,7 +188,7 @@ describe("assertSessionFitsCandidateModel", () => {
     // Never strand an over-window thread on the model it is trying to leave.
     for (const candidateContextWindow of [200_000, 1_000_000]) {
       const result = assertSessionFitsCandidateModel({
-        entry: entry(219_000),
+        entry: entry(219_000, ANTHROPIC),
         candidateProvider: "anthropic",
         candidateModel: "claude-opus-next",
         candidateContextWindow,
@@ -176,7 +203,7 @@ describe("assertSessionFitsCandidateModel", () => {
     // to models whose window hasn't been cached yet. The LLM call surfaces
     // a clearer error if it really is too small.
     const result = assertSessionFitsCandidateModel({
-      entry: entry(180_000),
+      entry: entry(180_000, CUSTOM),
       candidateProvider: "custom-provider",
       candidateModel: "unknown-model",
       candidateContextWindow: undefined,
@@ -184,9 +211,74 @@ describe("assertSessionFitsCandidateModel", () => {
     expect(result.ok).toBe(true);
   });
 
+  it("admits a cross-family switch instead of refusing on a number that does not transfer", () => {
+    // The live defect. A Sonnet 5 measurement of 288,090 exceeds Haiku 4.5's
+    // 200,000 window, but Anthropic changed tokenizer at Opus 4.7 and Haiku
+    // would measure the same thread at roughly 199k. Refusing here strands the
+    // operator; admitting lets the provider be the authority.
+    const result = assertSessionFitsCandidateModel({
+      entry: entry(288_090, { provider: "anthropic", model: "claude-sonnet-5" }),
+      candidateProvider: "anthropic",
+      candidateModel: "claude-haiku-4-5-20251001",
+      candidateContextWindow: 200_000,
+      currentContextWindow: 1_000_000,
+    });
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.threadSize).toMatchObject({
+        kind: "unknown",
+        reason: "tokenizer_family_mismatch",
+      });
+    }
+  });
+
+  it("still refuses an oversized thread within one tokenizer family", () => {
+    // Leniency is scoped to evidence that does not transfer, not to every
+    // downsize: a same-family measurement keeps the numeric rule intact.
+    const result = assertSessionFitsCandidateModel({
+      entry: entry(288_090, { provider: "anthropic", model: "claude-opus-5" }),
+      candidateProvider: "anthropic",
+      candidateModel: "claude-sonnet-5",
+      candidateContextWindow: 200_000,
+      currentContextWindow: 1_000_000,
+    });
+    expect(result.ok).toBe(false);
+  });
+
+  it("admits a session written before provenance existed", () => {
+    // An old chat cannot prove which model measured it, so no guard may refuse
+    // on its number. It self-heals: the next turn stamps provenance.
+    const result = assertSessionFitsCandidateModel({
+      entry: legacyEntry(180_000),
+      candidateProvider: "openai-codex",
+      candidateModel: "gpt-5.4",
+      candidateContextWindow: 128_000,
+    });
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.threadSize).toMatchObject({
+        kind: "unknown",
+        reason: "no_measurement_provenance",
+      });
+    }
+  });
+
+  it("reports a measured size on the allow path so callers can tell why", () => {
+    const result = assertSessionFitsCandidateModel({
+      entry: entry(40_000),
+      candidateProvider: "openai-codex",
+      candidateModel: "gpt-5.4",
+      candidateContextWindow: 128_000,
+    });
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.threadSize).toMatchObject({ kind: "measured", tokens: 40_000 });
+    }
+  });
+
   it("allows the switch when window is 0 (treated as unknown)", () => {
     const result = assertSessionFitsCandidateModel({
-      entry: entry(180_000),
+      entry: entry(180_000, CUSTOM),
       candidateProvider: "custom-provider",
       candidateModel: "broken-model",
       candidateContextWindow: 0,

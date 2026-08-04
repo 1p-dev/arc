@@ -609,6 +609,8 @@ describe("persistInlineDirectives /model context-window guard (agency-agent#67)"
       sessionId: "s1",
       updatedAt: Date.now(),
       inputTokens: 180_000,
+      usageModelProvider: "openai-codex",
+      usageModel: "gpt-5.4",
     };
     const sessionStore = { "agent:main:dm:1": sessionEntry };
 
@@ -662,6 +664,8 @@ describe("persistInlineDirectives /model context-window guard (agency-agent#67)"
       sessionId: "s1",
       updatedAt: Date.now(),
       inputTokens: 180_000,
+      usageModelProvider: "anthropic",
+      usageModel: "claude-opus-4-7",
     };
     const sessionStore = { "agent:main:dm:1": sessionEntry };
 
@@ -733,6 +737,8 @@ describe("persistInlineDirectives /model context-window guard (agency-agent#67)"
       sessionId: "s1",
       updatedAt: Date.now(),
       inputTokens: 180_000,
+      usageModelProvider: "openai-codex",
+      usageModel: "gpt-5.4",
     };
     const sessionStore = { "agent:main:dm:1": sessionEntry };
 
@@ -832,6 +838,8 @@ describe("handleDirectiveOnly model persist behavior (fixes #1435)", () => {
     const directives = parseInlineDirectives("/model openai/gpt-small");
     const sessionEntry = createSessionEntry({
       inputTokens: 180_000,
+      usageModelProvider: "openai",
+      usageModel: "gpt-small",
       providerOverride: "anthropic",
       modelOverride: "claude-opus-4-5",
     });
@@ -867,6 +875,8 @@ describe("handleDirectiveOnly model persist behavior (fixes #1435)", () => {
     const directives = parseInlineDirectives("/model openai/gpt-small Continue here");
     const sessionEntry = createSessionEntry({
       inputTokens: 180_000,
+      usageModelProvider: "openai",
+      usageModel: "gpt-small",
       providerOverride: "anthropic",
       modelOverride: "claude-opus-4-5",
     });
