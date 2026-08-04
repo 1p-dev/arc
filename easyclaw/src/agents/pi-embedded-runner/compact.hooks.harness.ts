@@ -123,6 +123,9 @@ export const loadWorkspaceSkillEntriesMock = vi.fn(() => []);
 export const resolveSkillsPromptForRunMock = vi.fn(() => undefined);
 export const buildEmbeddedSystemPromptMock = vi.fn(() => "");
 export const createSystemPromptOverrideMock = vi.fn((prompt: string) => () => prompt.trim());
+export const createTestHarnessContextWrapperMock = vi.fn(
+  (baseStreamFn: unknown) => baseStreamFn ?? vi.fn(),
+);
 
 async function createMockAgentSession() {
   const state = {
@@ -142,6 +145,7 @@ async function createMockAgentSession() {
       replaceMessages: vi.fn((messages: unknown[]) => {
         state.messages = [...messages];
       }),
+      streamFunction: vi.fn(),
       streamFn: vi.fn(),
     },
     compact: vi.fn(async () => {
@@ -260,6 +264,7 @@ export function resetCompactHooksHarnessMocks(): void {
   resolveSkillsPromptForRunMock.mockClear();
   buildEmbeddedSystemPromptMock.mockClear();
   createSystemPromptOverrideMock.mockClear();
+  createTestHarnessContextWrapperMock.mockClear();
   ensureRuntimePluginsLoaded.mockClear();
 }
 
@@ -343,6 +348,10 @@ export async function loadCompactHooksHarness(): Promise<{
 
   vi.doMock("../pi-agent-session.runtime.js", () => ({
     createHeadlessAgentSession: vi.fn(createMockAgentSession),
+  }));
+
+  vi.doMock("../test-harness/stream-wrapper.js", () => ({
+    createTestHarnessContextWrapper: createTestHarnessContextWrapperMock,
   }));
 
   vi.doMock("../session-tool-result-guard-wrapper.js", () => ({

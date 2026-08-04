@@ -131,6 +131,7 @@ import {
   type SkillSnapshot,
 } from "../skills.js";
 import { finalizeSystemMessagesForModel } from "../system-message-context.js";
+import { createTestHarnessContextWrapper } from "../test-harness/stream-wrapper.js";
 import { resolveTranscriptPolicy } from "../transcript-policy.js";
 import { resolveCompactionRuntimeTarget } from "./compaction-runtime-target.js";
 import {
@@ -1657,6 +1658,12 @@ export async function compactEmbeddedPiSessionDirect(
         sessionManager,
         settingsManager,
         resourceLoader,
+      });
+      // The isolated compactor is a separate provider call, so it must carry
+      // the same out-of-band test identity as the ordinary embedded run.
+      session.agent.streamFunction = createTestHarnessContextWrapper(session.agent.streamFunction, {
+        sessionKey: params.sessionKey,
+        runId,
       });
       installToolResultErrorAlignment(session.agent);
       // pi 0.82: per-call api keys reach a custom streamFunction only through

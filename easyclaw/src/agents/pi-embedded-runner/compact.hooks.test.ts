@@ -19,6 +19,7 @@ import {
   createBundleMcpToolRuntimeMock,
   createOpenClawCodingToolsMock,
   createSystemPromptOverrideMock,
+  createTestHarnessContextWrapperMock,
   ensureRuntimePluginsLoaded,
   estimateTokensMock,
   getMemorySearchManagerMock,
@@ -770,6 +771,32 @@ describe("compactEmbeddedPiSessionDirect hooks", () => {
     } finally {
       compactTesting.setActiveCompactionOperationIdForTest();
     }
+  });
+
+  it("attaches the isolated compactor call to the harness session and run", async () => {
+    sessionCompactImpl.mockImplementation(async () => {
+      expect(createTestHarnessContextWrapperMock).toHaveBeenCalledWith(expect.any(Function), {
+        sessionKey: TEST_SESSION_KEY,
+        runId: "run-1",
+      });
+      return {
+        summary: "summary",
+        firstKeptEntryId: "entry-1",
+        tokensBefore: 120,
+        details: { ok: true },
+      };
+    });
+
+    const result = await compactEmbeddedPiSessionDirect({
+      sessionId: TEST_SESSION_ID,
+      runId: "run-1",
+      sessionKey: TEST_SESSION_KEY,
+      sessionFile: TEST_SESSION_FILE,
+      workspaceDir: TEST_WORKSPACE_DIR,
+    });
+
+    expect(result.ok, JSON.stringify(result)).toBe(true);
+    expect(createTestHarnessContextWrapperMock).toHaveBeenCalledOnce();
   });
 
   it("applies the Easy turn cut to forced manual compaction", async () => {
