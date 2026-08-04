@@ -44,12 +44,17 @@ import {
   loadAuthProfileStoreForRuntime,
   resolveAuthProfileStoreIdentityForProfile,
 } from "../auth-profiles/store.js";
+import { MINIMUM_COMPACTION_SAVINGS_TOKENS } from "../compaction-boundaries.js";
 import {
   isCompactionImpossibleFitReason,
   type CompactionImpossibleFitReason,
 } from "../compaction-policy.js";
 import { createEasyCompactionContinuationGate } from "../compaction-scheduler.js";
 import { appendCompactionStatusToTranscript } from "../compaction-status.js";
+import {
+  describeUnknownOverflowShape,
+  detectContextOverflow,
+} from "../context-overflow-detection.js";
 import {
   CONTEXT_WINDOW_HARD_MIN_TOKENS,
   CONTEXT_WINDOW_WARN_BELOW_TOKENS,
@@ -1585,15 +1590,31 @@ export async function runEmbeddedPiAgent(
             const overflowDiagId = createCompactionDiagId();
             const errorText = contextOverflowError.text;
             const msgCount = attempt.messagesSnapshot?.length ?? 0;
-            const observedOverflowTokens = extractObservedOverflowTokenCount(errorText);
+            // Typed classification: the provider's own numbers beat our
+            // estimates, and recording which detector matched is how unknown
+            // provider shapes get learned from live traffic rather than guessed.
+            const overflowVerdict = detectContextOverflow({ provider, errorMessage: errorText });
+            const observedOverflowTokens =
+              /* secret-scan-ok -- token count */ overflowVerdict.observedTokens ??
+              extractObservedOverflowTokenCount(errorText);
             log.warn(
               `[context-overflow-diag] sessionKey=${params.sessionKey ?? params.sessionId} ` +
                 `provider=${provider}/${modelId} source=${contextOverflowError.source} ` +
                 `messages=${msgCount} sessionFile=${params.sessionFile} ` +
                 `diagId=${overflowDiagId} compactionAttempts=${overflowCompactionAttempts} ` +
                 `observedTokens=${observedOverflowTokens ?? "unknown"} ` +
+                `limitTokens=${overflowVerdict.limitTokens ?? "unknown"} ` +
+                `detector=${overflowVerdict.detector} confidence=${overflowVerdict.confidence} ` +
                 `error=${errorText.slice(0, 200)}`,
             );
+            if (overflowVerdict.overflow && overflowVerdict.confidence === "heuristic") {
+              // No exact detector owns this shape yet. Record a digit-masked
+              // signature so the provider can be added from a real payload.
+              log.warn(
+                `[context-overflow-shape] unrecognised provider shape; ` +
+                  `signature=${describeUnknownOverflowShape({ provider, errorMessage: errorText })}`,
+              );
+            }
             const isCompactionFailure = isCompactionFailureError(errorText);
             const hadAttemptLevelCompaction = attemptCompactionCount > 0;
             // If this attempt already compacted (SDK auto-compaction), avoid immediately
@@ -1764,6 +1785,30 @@ export async function runEmbeddedPiAgent(
               }
               if (compactResult.compacted) {
                 autoCompactionCount += 1;
+                // Loop-breaker. Compaction is not guaranteed to free space: a
+                // small compactable prefix can be replaced by a checkpoint of
+                // comparable size (observed on the 32k fixture -- a 457-token
+                // prefix became an ~11,700-character checkpoint). Under
+                // demand-driven compaction that would be overflow -> compact ->
+                // overflow forever, so a non-reductive result retires the
+                // compaction remedy and leaves the other remedies (tool-result
+                // truncation, terminal capacity failure) to run.
+                const reductionBefore =
+                  /* secret-scan-ok -- token count */ compactResult.result?.tokensBefore;
+                const reductionAfter =
+                  /* secret-scan-ok -- token count */ compactResult.result?.tokensAfter;
+                if (
+                  typeof reductionBefore === "number" &&
+                  typeof reductionAfter === "number" &&
+                  reductionBefore - reductionAfter < MINIMUM_COMPACTION_SAVINGS_TOKENS &&
+                  overflowCompactionAttempts < MAX_OVERFLOW_COMPACTION_ATTEMPTS
+                ) {
+                  log.warn(
+                    `auto-compaction freed no material space for ${provider}/${modelId} ` +
+                      `(${reductionBefore} -> ${reductionAfter}); retiring compaction for this run`,
+                  );
+                  overflowCompactionAttempts = MAX_OVERFLOW_COMPACTION_ATTEMPTS;
+                }
                 log.info(`auto-compaction succeeded for ${provider}/${modelId}; retrying prompt`);
                 // Bubble the same "Compacted" line the manual /compact handler
                 // emits, so the chat shows a "⚙️ Auto-compacted (X → Y) •
