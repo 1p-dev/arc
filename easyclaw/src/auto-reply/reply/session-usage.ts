@@ -102,6 +102,7 @@ export async function persistSessionUsageUpdate(params: {
     lastCallUsage: params.lastCallUsage,
     promptTokens: params.promptTokens,
     contextTokens: params.contextTokensUsed,
+    measuredOn: { provider: params.providerUsed, model: params.modelUsed },
   });
 
   if (tokenSnapshot) {

@@ -833,6 +833,7 @@ export async function runCronIsolatedAgentTurn(params: {
       lastCallUsage,
       promptTokens,
       contextTokens,
+      measuredOn: { provider: providerUsed, model: modelUsed },
     });
     if (tokenSnapshot) {
       Object.assign(cronSession.sessionEntry, tokenSnapshot);

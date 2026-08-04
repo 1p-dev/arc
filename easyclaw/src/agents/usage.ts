@@ -232,6 +232,13 @@ export type SessionTokenUsageSnapshot = {
   totalTokensFresh: boolean;
   cacheRead?: number;
   cacheWrite?: number;
+  /**
+   * The provider/model pair that produced this snapshot. Token counts do not
+   * transfer across tokenizer families, so a stored number without its own
+   * provenance cannot be validated against a target model.
+   */
+  usageModelProvider?: string;
+  usageModel?: string;
 };
 
 function normalizeOptionalUsageTokenCount(value: unknown): number | undefined {
@@ -246,6 +253,13 @@ export function deriveSessionTokenUsageSnapshot(params: {
   lastCallUsage?: NormalizedUsage | null;
   promptTokens?: number;
   contextTokens?: number;
+  /**
+   * The model that produced this telemetry. Stamped onto the snapshot so a
+   * later fit check can tell whether the number is valid for the model it is
+   * about to be compared against. Callers already hold it: this is the model
+   * the run actually used, not the session's current selection.
+   */
+  measuredOn?: { provider?: string; model?: string };
 }): SessionTokenUsageSnapshot | undefined {
   const hasAccumulatedUsage = hasNonzeroUsage(params.usage);
   const accumulatedPromptTokens = derivePromptTokens(params.usage ?? undefined);
@@ -316,5 +330,15 @@ export function deriveSessionTokenUsageSnapshot(params: {
     cacheWrite: occupancyUnknown
       ? undefined
       : (normalizeOptionalUsageTokenCount(promptUsage?.cacheWrite) ?? 0),
+    usageModelProvider: normalizeUsageModelField(params.measuredOn?.provider),
+    usageModel: normalizeUsageModelField(params.measuredOn?.model),
   };
+}
+
+function normalizeUsageModelField(value: unknown): string | undefined {
+  if (typeof value !== "string") {
+    return undefined;
+  }
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : undefined;
 }

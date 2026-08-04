@@ -177,6 +177,20 @@ export type SessionEntry = {
   estimatedCostUsd?: number;
   cacheRead?: number;
   cacheWrite?: number;
+  /**
+   * The provider/model pair that PRODUCED the usage snapshot above.
+   *
+   * Distinct from `modelProvider`/`model`, which are the session's CURRENT
+   * runtime selection. The two diverge the moment a `/model` switch lands with
+   * no intervening turn, leaving the old measurement beside a new model.
+   *
+   * Token counts do not transfer across tokenizer families (Anthropic changed
+   * tokenizer at Opus 4.7), so a measurement without its own provenance cannot
+   * be validated against a target model and must be treated as unknown. See
+   * resolveThreadSize in ../../sessions/thread-size.ts.
+   */
+  usageModelProvider?: string;
+  usageModel?: string;
   modelProvider?: string;
   model?: string;
   /**
@@ -454,6 +468,24 @@ export function hasKnownSessionProjectedInputTokens(entry?: SessionProjectedUsag
   );
 }
 
+/**
+ * The stored prompt measurement together with the model that produced it, in
+ * the shape `resolveThreadSize` consumes.
+ *
+ * `measuredOn` is omitted when the snapshot predates provenance or was written
+ * by an operation that only derives a bound. That omission is the honest
+ * answer, not a gap to paper over: the resolver reports it and consumers stay
+ * lenient rather than validating the number against the wrong model.
+ */
+export function resolveSessionThreadMeasurement(
+  entry?: (SessionProjectedUsage & Pick<SessionEntry, "usageModelProvider" | "usageModel">) | null,
+): { tokens: number; measuredOn?: { provider: string; model: string } } {
+  const tokens = resolveSessionProjectedInputTokens(entry); // secret-scan-ok
+  const provider = normalizeRuntimeField(entry?.usageModelProvider);
+  const model = normalizeRuntimeField(entry?.usageModel);
+  return provider && model ? { tokens, measuredOn: { provider, model } } : { tokens };
+}
+
 /** Clear transcript occupancy while preserving cost, model and routing metadata. */
 export function invalidateSessionTokenUsage<T extends Partial<SessionEntry>>(
   entry: T,
@@ -467,6 +499,8 @@ export function invalidateSessionTokenUsage<T extends Partial<SessionEntry>>(
     totalTokensFresh: false,
     cacheRead: undefined,
     cacheWrite: undefined,
+    usageModelProvider: undefined,
+    usageModel: undefined,
   };
 }
 
@@ -499,6 +533,14 @@ export function createConservativeSessionTokenUsage(
     totalTokensFresh: false,
     cacheRead: undefined,
     cacheWrite: undefined,
+    // Provenance is deliberately DROPPED here. What this writes is a derived
+    // upper bound, not a provider measurement, so stamping a model would let a
+    // consumer treat a bound as exact and refuse a switch on it. Without
+    // provenance the thread size resolves to unknown, admission stays lenient
+    // and the provider decides -- which is the intended behavior after a
+    // rewind or fork until the snapshot is recalculated for real.
+    usageModelProvider: undefined,
+    usageModel: undefined,
   };
 }
 
@@ -514,6 +556,8 @@ export function copySessionTokenUsage(
   | "totalTokensFresh"
   | "cacheRead"
   | "cacheWrite"
+  | "usageModelProvider"
+  | "usageModel"
 > {
   return {
     inputTokens: entry.inputTokens,
@@ -523,6 +567,10 @@ export function copySessionTokenUsage(
     totalTokensFresh: entry.totalTokensFresh,
     cacheRead: entry.cacheRead,
     cacheWrite: entry.cacheWrite,
+    // A full fork copies the transcript verbatim, so the measurement stays
+    // valid and must keep the model that took it.
+    usageModelProvider: entry.usageModelProvider,
+    usageModel: entry.usageModel,
   };
 }
 

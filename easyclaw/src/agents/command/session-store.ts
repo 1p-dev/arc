@@ -147,6 +147,7 @@ export async function updateSessionStoreAfterAgentRun(params: {
     lastCallUsage,
     promptTokens,
     contextTokens,
+    measuredOn: { provider: providerUsed, model: modelUsed },
   });
   let runEstimatedCostUsd: number | undefined;
   if (hasNonzeroUsage(usage)) {
