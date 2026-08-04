@@ -85,6 +85,35 @@ describe("output allowance guard", () => {
     expect(harness.scheduler.getPendingRequest()).toBeUndefined();
   });
 
+  it("compacts when the clamp would leave an invalid thinking budget", () => {
+    // Dead band: a clamped allowance of 1025-2047 makes the Anthropic adapter
+    // derive budget_tokens = maxTokens - 1024, i.e. 1-1023, which the provider
+    // rejects outright. Compact instead of sending a malformed request.
+    const harness = createHarness();
+    const nearlyFull: Context = { systemPrompt: "x".repeat(26_000), messages: [] };
+
+    expect(() => harness.wrapped(model, nearlyFull, { maxTokens: 2_048 })).toThrowError(
+      EasyCompactionSafeSeamPause,
+    );
+    expect(harness.providerCall).not.toHaveBeenCalled();
+    expect(harness.scheduler.getPendingRequest()).toMatchObject({
+      cause: "output_allowance_exhausted",
+    });
+  });
+
+  it("does not compact merely because the allowance was reduced", () => {
+    // Guards the demand-driven contract: compacting on ANY reduction would fire
+    // at roughly `window - maxTokens - safety` and reintroduce an early
+    // occupancy trigger. Only an unusable allowance may compact.
+    const harness = createHarness();
+
+    expect(() =>
+      harness.wrapped(model, contextInsidePhysicalWindow, { maxTokens: 8_000 }),
+    ).not.toThrow();
+    expect(harness.providerCall).toHaveBeenCalledOnce();
+    expect(harness.scheduler.getPendingRequest()).toBeUndefined();
+  });
+
   it("honors a caller that deliberately requests one output token", () => {
     const harness = createHarness();
 
