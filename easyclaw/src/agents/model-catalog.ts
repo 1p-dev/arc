@@ -488,6 +488,7 @@ export async function loadModelCatalog(params?: {
           recommended: curated?.recommended,
           tokenUsage: curated?.tokenUsage,
           cost: curated?.cost,
+          tokenizerFamily: curated?.tokenizerFamily,
         });
       }
       // The curated catalogue is the single list of sanctioned models, but the
