@@ -13,11 +13,14 @@ import { resolveSessionProjectedInputTokens, type SessionEntry } from "../config
 
 /**
  * Estimate-error cushion for moves to a smaller or unknown-current window.
- * Equal-or-larger-window moves keep only the physical-fit guard because they
- * make the session no worse than its current admitted state; normal growth is
- * handled by the destination model's compaction boundary. The original 15%
- * refusal margin predated Easy-owned compaction and is no longer needed to
- * protect sessions from an unrecoverable overflow.
+ * It absorbs token-estimate error only -- our prompt sizes are estimates, and a
+ * downsize admitted at exactly 100% would overflow on the first reply.
+ *
+ * Equal-or-larger-window moves are allowed outright, with no cushion and no
+ * physical-fit check: they make the session no worse than its current admitted
+ * state, and growth on arrival is the destination model's compaction boundary
+ * to handle. The original 15% refusal margin predated Easy-owned compaction and
+ * is no longer needed to protect sessions from an unrecoverable overflow.
  *
  * Keep in sync with the UI mirror in
  * `agency-agent/ui/src/components/ModelPickerModal.tsx`
