@@ -13,6 +13,7 @@ import {
   EASY_COMPACTION_HISTORY_TARGET_TOKENS,
   PROVISIONAL_EASY_ENTRY_MARKER_PATTERN,
   decodeEasyCompactionResponse,
+  extractCompactionReportCitations,
   parseProvisionalCompactionEntryMarkers,
   renderCanonicalCompactionSystemInstruction,
   renderEasyCompactionRequestEnvelope,
@@ -205,7 +206,6 @@ export function buildV2CompactorRequest(params: {
   const systemInstruction = renderCanonicalCompactionSystemInstruction({
     variant: params.variant,
     reportInstructions: params.reportInstructions,
-    reportOnly: params.reportOnly,
     additionalInstructions: params.instructionBlocks,
   });
   const userEnvelope = renderEasyCompactionRequestEnvelope({
@@ -709,7 +709,7 @@ async function runV2CompactorRequest(params: {
         `output=${result.outputTokens}.`,
     );
   }
-  return decodeEasyCompactionResponse(result.text, { reportOnly: params.reportOnly });
+  return decodeEasyCompactionResponse(result.text);
 }
 
 function isAbortError(error: unknown): boolean {
@@ -1005,74 +1005,29 @@ async function summarizeV2SerializedConversation(params: {
     expectedNonce: params.expectedNonce,
   });
   if (!structure.ok) throw new CompactionCheckpointInvalidError(structure.reasons);
-  if (!params.collectReport) {
-    return { checkpoint, reportFragments: [], reportStatus: "valid" };
-  }
-
   const sourceRange = resolveSerializedCompactionCoveredRange({
     serializedConversation: params.serializedConversation,
     expectedNonce: params.expectedNonce,
   });
   if (!sourceRange) {
-    return {
-      checkpoint,
-      reportFragments: [],
-      reportStatus: "reportless",
-    };
+    throw new CompactionCheckpointInvalidError(["covered_range_not_serialized"]);
   }
-  const sourceEntryIds = [
-    ...new Set(
-      parseProvisionalCompactionEntryMarkers(params.serializedConversation, {
-        expectedNonce: params.expectedNonce,
-      }).map((marker) => marker.entryId),
-    ),
-  ];
-  const validatedReport = decoded.report.ok
-    ? validateCompactionReport({
-        report: decoded.report.text,
-        serializedConversation: params.serializedConversation,
-        expectedNonce: params.expectedNonce,
-        coveredRange: sourceRange,
-      })
-    : null;
-  if (validatedReport?.ok) {
-    return {
-      checkpoint,
-      reportFragments: [
-        { report: validatedReport.report, coveredRange: sourceRange, entryIds: sourceEntryIds },
-      ],
-      reportStatus: "valid",
-    };
-  }
-  log.warn(
-    decoded.report.ok
-      ? `[compaction-report] validation rejected reasons=${validatedReport?.reasons.join(",") ?? "unknown"} ` +
-          `sourceEntries=${sourceEntryIds.length} citations=${validatedReport?.citations.length ?? 0}.`
-      : `[compaction-report] decode rejected reason=${decoded.report.reason} ` +
-          `sourceEntries=${sourceEntryIds.length}.`,
-  );
-
-  let retryResult: CompactionReportRetryResult | undefined;
-  if (params.reportRetryBudget.remaining > 0) {
-    params.reportRetryBudget.remaining -= 1;
-    retryResult = await retryV2Report({
-      ...params,
-      sourceRange,
-      sourceEntryIds,
-      checkpoint,
-    });
-  }
-  const reportFragment = resolveRetriedOrPartialReportFragment({
-    retryResult,
-    ...(decoded.report.ok ? { initialReport: decoded.report.text } : {}),
+  const citationValidation = validateCompactionReport({
+    report: checkpoint,
     serializedConversation: params.serializedConversation,
-    sourceRange,
-    sourceEntryIds,
     expectedNonce: params.expectedNonce,
+    coveredRange: sourceRange,
+    allowedInheritedCitations: params.previousSummary
+      ? extractCompactionReportCitations(params.previousSummary)
+      : [],
+    requireCurrentCitation: true,
   });
+  if (!citationValidation.ok) {
+    throw new CompactionCheckpointInvalidError(citationValidation.reasons);
+  }
   return {
     checkpoint,
-    reportFragments: [reportFragment],
+    reportFragments: [],
     reportStatus: "valid",
   };
 }
@@ -1252,66 +1207,28 @@ export async function summarizeInStagesV2(params: {
   parts?: number;
   minMessagesForSplit?: number;
 }): Promise<EasyCompactionArtifacts> {
-  const reportRetryBudget = params.reportRetryBudget ?? { remaining: 1 };
   const variant = params.variant ?? (params.previousSummary ? "update" : "initial");
   const instructionBlocks =
     variant === "split_turn"
       ? [...(params.instructionBlocks ?? []), SPLIT_TURN_STAGING_INSTRUCTIONS]
       : (params.instructionBlocks ?? []);
-  const minMessagesForSplit = Math.max(2, params.minMessagesForSplit ?? 4);
-  const parts = normalizeParts(params.parts ?? DEFAULT_PARTS, params.messages.length);
-  const totalTokens = estimateMessagesTokens(params.messages); // secret-scan-ok: token estimate
-  const common = {
+  if (params.messages.length === 0) {
+    return {
+      checkpoint: params.previousSummary ?? DEFAULT_SUMMARY_FALLBACK,
+      reportFragments: [],
+      reportStatus: "valid",
+    };
+  }
+  const safeMessages = stripToolResultDetails(params.messages);
+  const serializedConversation = serializeConversation(convertToLlm(safeMessages));
+  return summarizeV2SerializedConversation({
     ...params,
+    serializedConversation,
     instructionBlocks,
     variant,
-    reportRetryBudget,
-    collectReport: true,
-  };
-  if (
-    parts <= 1 ||
-    params.messages.length < minMessagesForSplit ||
-    totalTokens <= params.maxChunkTokens
-  ) {
-    return summarizeV2Chunks(common);
-  }
-
-  const splits = splitMessagesByTokenShare(params.messages, parts).filter(
-    (chunk) => chunk.length > 0,
-  );
-  if (splits.length <= 1) return summarizeV2Chunks(common);
-  const partials: EasyCompactionArtifacts[] = [];
-  for (const chunk of splits) {
-    partials.push(
-      await summarizeV2Chunks({
-        ...common,
-        messages: chunk,
-        previousSummary: undefined,
-        variant: variant === "split_turn" ? "split_turn" : "initial",
-      }),
-    );
-  }
-  const partialMessages: AgentMessage[] = partials.map((partial) => ({
-    role: "user",
-    content: partial.checkpoint,
-    timestamp: Date.now(),
-  }));
-  const merged = await summarizeV2Chunks({
-    ...common,
-    messages: partialMessages,
-    previousSummary: params.previousSummary,
-    variant: "merge",
     collectReport: false,
+    reportRetryBudget: { remaining: 0 },
   });
-  const reportFragments = partials.flatMap((partial) => partial.reportFragments);
-  return {
-    checkpoint: merged.checkpoint,
-    reportFragments,
-    reportStatus:
-      reportFragments.length > 0 || partials.every((partial) => partial.reportStatus === "valid")
-        ? "valid"
-        : "reportless",
-  };
 }
 
 /**

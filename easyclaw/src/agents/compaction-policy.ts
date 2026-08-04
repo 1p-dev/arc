@@ -402,7 +402,7 @@ export type CompactorInputBudgetResult =
       providerMaxOutputTokens: number;
       fixedInputTokens: number;
       inputBudgetTokens: number;
-      /** Hard provider/context output ceiling, distinct from the two soft artefact targets. */
+      /** Hard provider/context output ceiling, distinct from the soft summary target. */
       physicalOutputLimitTokens: number;
       checkpointOutputAllowanceTokens: number;
       reportOutputAllowanceTokens: number;
@@ -418,7 +418,7 @@ export type CompactorInputBudgetResult =
       providerMaxOutputTokens: number;
       fixedInputTokens: number;
       inputBudgetTokens: 0;
-      /** Hard provider/context output ceiling, distinct from the two soft artefact targets. */
+      /** Hard provider/context output ceiling, distinct from the soft summary target. */
       physicalOutputLimitTokens: number;
       checkpointOutputAllowanceTokens: number;
       reportOutputAllowanceTokens: number;
@@ -451,10 +451,9 @@ export function resolveCompactorInputBudget(params: {
     params.checkpointOutputAllowanceTokens,
     DEFAULT_CHECKPOINT_OUTPUT_ALLOWANCE_TOKENS,
   );
-  const configuredReport = positiveInteger(
-    params.reportOutputAllowanceTokens,
-    DEFAULT_REPORT_OUTPUT_ALLOWANCE_TOKENS,
-  );
+  // New compactions produce one native summary. Keep the field in this internal
+  // result temporarily so older callers and diagnostics remain source-compatible.
+  const configuredReport = 0;
   const headroomTokens = COMPACTOR_HEADROOM_TOKENS;
   const outputFramingAllowanceTokens = COMPACTOR_OUTPUT_FRAMING_ALLOWANCE_TOKENS; // secret-scan-ok: token budget
   const minimumSourceInputTokens = Math.max(
@@ -471,7 +470,7 @@ export function resolveCompactorInputBudget(params: {
   const clamps: CompactionClamp[] = [];
 
   const maximumOutputs = physicalOutputLimitTokens - outputFramingAllowanceTokens;
-  if (maximumOutputs < 2) {
+  if (maximumOutputs < 1) {
     return {
       ok: false,
       reason: "summary_request_overflow",
@@ -482,7 +481,7 @@ export function resolveCompactorInputBudget(params: {
       inputBudgetTokens: 0,
       physicalOutputLimitTokens,
       checkpointOutputAllowanceTokens: 1,
-      reportOutputAllowanceTokens: 1,
+      reportOutputAllowanceTokens: 0,
       outputFramingAllowanceTokens,
       headroomTokens,
       clamps,
@@ -492,13 +491,9 @@ export function resolveCompactorInputBudget(params: {
   const configuredOutputs = configuredCheckpoint + configuredReport;
   const outputScale = configuredOutputs > maximumOutputs ? maximumOutputs / configuredOutputs : 1;
   let checkpointOutputAllowanceTokens = Math.max(1, Math.floor(configuredCheckpoint * outputScale));
-  let reportOutputAllowanceTokens = Math.max(1, Math.floor(configuredReport * outputScale));
+  const reportOutputAllowanceTokens = 0;
   while (checkpointOutputAllowanceTokens + reportOutputAllowanceTokens > maximumOutputs) {
-    if (checkpointOutputAllowanceTokens >= reportOutputAllowanceTokens) {
-      checkpointOutputAllowanceTokens -= 1;
-    } else {
-      reportOutputAllowanceTokens -= 1;
-    }
+    checkpointOutputAllowanceTokens -= 1;
   }
   pushClamp({
     clamps,
@@ -507,14 +502,6 @@ export function resolveCompactorInputBudget(params: {
     effective: checkpointOutputAllowanceTokens,
     reason: "provider_output_contract",
   });
-  pushClamp({
-    clamps,
-    field: "reportOutputAllowanceTokens",
-    configured: configuredReport,
-    effective: reportOutputAllowanceTokens,
-    reason: "provider_output_contract",
-  });
-
   const inputBudgetTokens =
     providerContractTokens -
     fixedInputTokens -

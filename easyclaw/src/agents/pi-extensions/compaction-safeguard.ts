@@ -21,7 +21,6 @@ import {
   EASY_COMPACTION_CHECKPOINT_HEADINGS,
   EASY_COMPACTION_CHECKPOINT_TARGET_CHARS,
   EASY_COMPACTION_CHECKPOINT_TARGET_TOKENS,
-  EASY_COMPACTION_HISTORY_TARGET_TOKENS,
   prefixCompactionMarkerToMessage,
   renderProvisionalCompactionEntryMarker,
   validateCheckpointStructure,
@@ -39,16 +38,12 @@ import {
   BASE_CHUNK_RATIO,
   CompactionCheckpointInvalidError,
   type CompactionSummarizationInstructions,
-  type CompactionReportFragment,
-  type CompactionReportRetryBudget,
   type CompactionQuality,
   MIN_CHUNK_RATIO,
   SAFETY_MARGIN,
   SUMMARIZATION_OVERHEAD_TOKENS,
-  assembleCompactionReportFragments,
   computeAdaptiveChunkRatio,
   estimateMessagesTokens,
-  generateCompactionReportV2,
   isOversizedForSummary,
   pruneHistoryForContextShare,
   resolveContextWindowTokens,
@@ -66,10 +61,7 @@ import {
   composeSplitTurnInstructions,
   resolveCompactionInstructions,
 } from "./compaction-instructions.js";
-import {
-  getCompactionSafeguardRuntime,
-  setCompactionReportHandoff,
-} from "./compaction-safeguard-runtime.js";
+import { getCompactionSafeguardRuntime } from "./compaction-safeguard-runtime.js";
 
 const log = createSubsystemLogger("compaction-safeguard");
 
@@ -103,7 +95,6 @@ const POLICY_OFF_EXACT_IDENTIFIERS_INSTRUCTION =
 const compactionSafeguardDeps = {
   summarizeInStages,
   summarizeInStagesV2,
-  generateCompactionReportV2,
 };
 
 type ToolFailure = {
@@ -1111,12 +1102,6 @@ export default function compactionSafeguardExtension(api: ExtensionAPI): void {
       };
     }
     const { readFiles, modifiedFiles } = computeFileLists(preparation.fileOps);
-    const fileOpsSummary = formatFileOperations(readFiles, modifiedFiles);
-    const toolFailures = collectToolFailures([
-      ...preparation.messagesToSummarize,
-      ...preparation.turnPrefixMessages,
-    ]);
-    const toolFailureSection = formatToolFailuresSection(toolFailures);
 
     // Model resolution: ctx.model is undefined in compact.ts workflow (extensionRunner.initialize() is never called).
     // Fall back to runtime.model which is explicitly passed when building extension paths.
@@ -1160,7 +1145,6 @@ export default function compactionSafeguardExtension(api: ExtensionAPI): void {
       let messagesToSummarize = preparation.messagesToSummarize;
       const compactorOutputAllowances = {
         checkpointOutputAllowanceTokens: runtime?.checkpointOutputAllowanceTokens,
-        reportOutputAllowanceTokens: runtime?.reportOutputAllowanceTokens,
       };
       const reserveTokens = Math.max(1, Math.floor(preparation.settings.reserveTokens));
       const allMessages = [...messagesToSummarize, ...turnPrefixMessages];
@@ -1220,7 +1204,6 @@ export default function compactionSafeguardExtension(api: ExtensionAPI): void {
         log.warn("Compaction safeguard: missing active operation id; retaining history.");
         return { cancel: true };
       }
-      setCompactionReportHandoff(ctx.sessionManager, null);
       const originalMessages = [
         ...preparation.messagesToSummarize,
         ...preparation.turnPrefixMessages,
@@ -1248,302 +1231,56 @@ export default function compactionSafeguardExtension(api: ExtensionAPI): void {
       messagesToSummarize = preparation.messagesToSummarize;
       const managedTurnPrefixMessages = preparation.turnPrefixMessages;
       const operationCoveredRange = markedSource.source.coveredRange;
-      const orderedEntryIds = markedSource.source.orderedEntryIds;
       const retainedTrailContinuityHint = buildRetainedTrailContinuityHint(
         markedSource.source.retainedTrailMessages,
       );
-      const managedAdaptiveRatio = computeAdaptiveChunkRatio(
-        [...messagesToSummarize, ...managedTurnPrefixMessages],
-        contextWindowTokens,
-      );
-      const managedMaxChunkTokens = Math.max(
-        1,
-        Math.floor(contextWindowTokens * managedAdaptiveRatio) - SUMMARIZATION_OVERHEAD_TOKENS,
-      );
-      const maxHistoryShare = runtime?.maxHistoryShare ?? 0.5;
-      const tokensBefore =
-        typeof preparation.tokensBefore === "number" && Number.isFinite(preparation.tokensBefore)
-          ? preparation.tokensBefore
-          : undefined;
-      let droppedMessages: AgentMessage[] = [];
-      if (tokensBefore !== undefined) {
-        const rawSummarizableTokens = estimateMessagesTokens(originalMessages); // secret-scan-ok: token estimate
-        const newContentTokens = Math.max(0, Math.floor(tokensBefore - rawSummarizableTokens));
-        const maxHistoryTokens = Math.floor(contextWindowTokens * maxHistoryShare * SAFETY_MARGIN);
-        if (newContentTokens > maxHistoryTokens) {
-          const pruned = pruneHistoryForContextShare({
-            messages: messagesToSummarize,
-            maxContextTokens: contextWindowTokens,
-            maxHistoryShare,
-            parts: 2,
-            repairToolPairing: false,
-          });
-          if (pruned.droppedChunks > 0) {
-            const newContentRatio = (newContentTokens / contextWindowTokens) * 100;
-            log.warn(
-              `Compaction safeguard: new content uses ${newContentRatio.toFixed(1)}% of context; ` +
-                `staging ${pruned.droppedChunks} older chunk(s) (${pruned.droppedMessages} messages).`,
-            );
-            droppedMessages = pruned.droppedMessagesList;
-            messagesToSummarize = pruned.messages;
-          }
-        }
-      }
-
-      const recentTurnsPreserve = resolveRecentTurnsPreserve(runtime?.recentTurnsPreserve);
-      const {
-        summarizableMessages: summaryTargetMessages,
-        preservedMessages: preservedRecentMarkedMessages,
-      } = splitPreservedRecentTurns({
-        messages: messagesToSummarize,
-        recentTurnsPreserve,
-        repairToolPairing: false,
-      });
-      messagesToSummarize = summaryTargetMessages;
-      const preservedRecentMessages = preservedRecentMarkedMessages.flatMap((message) => {
-        const original = markedSource.source.originalMessageByMarkedMessage.get(message);
-        return original ? [original] : [];
-      });
-      const preservedTurnsSection = formatPreservedTurnsSection(preservedRecentMessages);
-      const workspaceContext = await readWorkspaceContextForSummary();
       const qualityGuardEnabled = runtime?.qualityGuardEnabled ?? false;
-      const qualityGuardMaxRetries = resolveQualityGuardMaxRetries(runtime?.qualityGuardMaxRetries);
-      const totalAttempts = qualityGuardEnabled ? Math.max(2, qualityGuardMaxRetries + 1) : 2;
-      const baseInstructionBlocks = buildV2CompactionInstructionBlocks(
+      const instructionBlocks = buildV2CompactionInstructionBlocks(
         customInstructions,
         summarizationInstructions,
       );
-      const reportInstructions = runtime?.reportInstructions
+      const summaryInstructions = runtime?.reportInstructions
         ? sanitizeOperatorCompactionInstruction(runtime.reportInstructions)
         : undefined;
-      const reportRetryBudget: CompactionReportRetryBudget = { remaining: 1 };
-      let qualityFeedbackBlock: string | undefined;
-      let completed:
-        | {
-            summary: string;
-            report: string | null;
-            reportStatus: "valid" | "reportless";
-            quality: Exclude<CompactionQuality, "unsafe_to_discard">;
-          }
-        | undefined;
-
-      for (let attempt = 0; attempt < totalAttempts; attempt += 1) {
-        const instructionBlocks = qualityFeedbackBlock
-          ? [...baseInstructionBlocks, qualityFeedbackBlock]
-          : baseInstructionBlocks;
-        try {
-          let previousSummary = preparation.previousSummary;
-          let historyCheckpoint = "";
-          let splitTurnSection = "";
-          const reportFragments: CompactionReportFragment[] = [];
-          let hadReportlessGroup = false;
-          const collectArtifacts = (artifacts: {
-            reportFragments: CompactionReportFragment[];
-            reportStatus: "valid" | "reportless";
-          }) => {
-            reportFragments.push(...artifacts.reportFragments);
-            if (artifacts.reportStatus === "reportless") hadReportlessGroup = true;
-          };
-
-          if (droppedMessages.length > 0) {
-            const droppedChunkRatio = computeAdaptiveChunkRatio(
-              droppedMessages,
-              contextWindowTokens,
-            );
-            const droppedArtifacts = await compactionSafeguardDeps.summarizeInStagesV2({
-              messages: droppedMessages,
-              model,
-              apiKey,
-              headers: auth.ok ? auth.headers : undefined,
-              signal,
-              ...compactorOutputAllowances,
-              reserveTokens,
-              maxChunkTokens: Math.max(
-                1,
-                Math.floor(contextWindowTokens * droppedChunkRatio) - SUMMARIZATION_OVERHEAD_TOKENS,
-              ),
-              contextWindow: contextWindowTokens,
-              previousSummary,
-              instructionBlocks,
-              reportInstructions,
-              continuityHints: retainedTrailContinuityHint,
-              expectedNonce: operationId,
-              reportRetryBudget,
-            });
-            previousSummary = droppedArtifacts.checkpoint;
-            collectArtifacts(droppedArtifacts);
-          }
-
-          if (messagesToSummarize.length > 0) {
-            const historyArtifacts = await compactionSafeguardDeps.summarizeInStagesV2({
-              messages: messagesToSummarize,
-              model,
-              apiKey,
-              headers: auth.ok ? auth.headers : undefined,
-              signal,
-              ...compactorOutputAllowances,
-              reserveTokens,
-              maxChunkTokens: managedMaxChunkTokens, // secret-scan-ok: token budget
-              contextWindow: contextWindowTokens,
-              previousSummary,
-              instructionBlocks,
-              reportInstructions,
-              continuityHints: retainedTrailContinuityHint,
-              expectedNonce: operationId,
-              reportRetryBudget,
-            });
-            historyCheckpoint = historyArtifacts.checkpoint;
-            collectArtifacts(historyArtifacts);
-          } else {
-            historyCheckpoint = buildStructuredFallbackSummary(
-              previousSummary,
-              summarizationInstructions,
-            );
-          }
-
-          if (preservedRecentMarkedMessages.length > 0) {
-            const preservedReportArtifacts =
-              await compactionSafeguardDeps.generateCompactionReportV2({
-                messages: preservedRecentMarkedMessages,
-                checkpoint: historyCheckpoint,
-                model,
-                apiKey,
-                headers: auth.ok ? auth.headers : undefined,
-                signal,
-                reportOutputAllowanceTokens: runtime?.reportOutputAllowanceTokens, // secret-scan-ok: token budget
-                maxChunkTokens: managedMaxChunkTokens, // secret-scan-ok: token budget
-                continuityHints: composeContinuityHints(
-                  retainedTrailContinuityHint,
-                  "These messages are preserved as deterministic excerpts outside the checkpoint.",
-                ),
-                instructionBlocks,
-                reportInstructions,
-                expectedNonce: operationId,
-                reportRetryBudget,
-              });
-            collectArtifacts(preservedReportArtifacts);
-          }
-
-          if (preparation.isSplitTurn && managedTurnPrefixMessages.length > 0) {
-            const prefixArtifacts = await compactionSafeguardDeps.summarizeInStagesV2({
-              messages: managedTurnPrefixMessages,
-              model,
-              apiKey,
-              headers: auth.ok ? auth.headers : undefined,
-              signal,
-              ...compactorOutputAllowances,
-              reserveTokens,
-              maxChunkTokens: managedMaxChunkTokens, // secret-scan-ok: token budget
-              contextWindow: contextWindowTokens,
-              instructionBlocks,
-              reportInstructions,
-              variant: "split_turn",
-              continuityHints: retainedTrailContinuityHint,
-              expectedNonce: operationId,
-              reportRetryBudget,
-            });
-            collectArtifacts(prefixArtifacts);
-            const cappedPrefix = capCompactionSummary(prefixArtifacts.checkpoint, 2_000);
-            const nestedPrefix = sanitizeDeterministicSuffixPayload(cappedPrefix);
-            splitTurnSection = `\n\n**Turn Context (split turn):**\n\n${nestedPrefix}`;
-          }
-
-          const finalAssembly = assembleFinalCheckpoint({
-            checkpoint: historyCheckpoint,
-            deterministicSections: [
-              { kind: "split_turn", content: splitTurnSection },
-              { kind: "recent_turns", content: preservedTurnsSection },
-              { kind: "file_operations", content: fileOpsSummary },
-              { kind: "tool_failures", content: toolFailureSection },
-              { kind: "latest_ask", content: formatLatestPendingAskSection(latestUserAsk) },
-              { kind: "workspace_rules", content: workspaceContext },
-            ],
-          });
-          const structural = finalAssembly
-            ? { ok: true, reasons: [] as string[] }
-            : { ok: false, reasons: ["final_checkpoint_assembly_failed"] };
-          if (finalAssembly) {
-            warnIfCompactionArtifactExceedsSoftTarget({
-              artifact: "checkpoint",
-              text: finalAssembly.checkpoint,
-              targetTokens:
-                runtime?.checkpointOutputAllowanceTokens ??
-                EASY_COMPACTION_CHECKPOINT_TARGET_TOKENS,
-            });
-          }
-          const guardedQuality =
-            finalAssembly && qualityGuardEnabled
-              ? auditSummaryQuality({
-                  summary: finalAssembly.checkpoint,
-                  identifiers,
-                  latestAsk: latestUserAsk,
-                  identifierPolicy,
-                })
-              : { ok: true, reasons: [] as string[] };
-          const qualityReasons = [
-            ...(structural.ok ? [] : structural.reasons),
-            ...(guardedQuality.ok ? [] : guardedQuality.reasons),
-          ];
-          if (!finalAssembly || qualityReasons.length > 0) {
-            throw new CompactionCheckpointInvalidError(qualityReasons);
-          }
-
-          const assembledReport = assembleCompactionReportFragments({
-            fragments: reportFragments,
-            orderedEntryIds,
-            operationCoveredRange,
-            historyTargetTokens:
-              runtime?.reportOutputAllowanceTokens ?? EASY_COMPACTION_HISTORY_TARGET_TOKENS,
-          });
-          const hasValidReport = assembledReport.ok;
-          if (!hasValidReport) {
-            log.warn(
-              `[compaction-report] assembly rejected reason=${assembledReport.reason} ` +
-                `fragments=${reportFragments.length} sourceEntries=${orderedEntryIds.length}.`,
-            );
-          } else if (assembledReport.omitted || hadReportlessGroup) {
-            log.warn(
-              `[compaction-report] partial history assembled fragments=${reportFragments.length} ` +
-                `sourceEntries=${orderedEntryIds.length} gapMarkers=${assembledReport.omitted}.`,
-            );
-          }
-          completed = {
-            summary: finalAssembly.checkpoint,
-            report: hasValidReport ? assembledReport.report : null,
-            reportStatus: hasValidReport ? "valid" : "reportless",
-            quality:
-              finalAssembly.partial ||
-              !hasValidReport ||
-              assembledReport.omitted ||
-              hadReportlessGroup
-                ? "partial"
-                : "complete",
-          };
-          break;
-        } catch (attemptError) {
-          if (!(attemptError instanceof CompactionCheckpointInvalidError)) throw attemptError;
-          if (attempt >= totalAttempts - 1) throw attemptError;
-          const reasons = attemptError.reasons.join(", ");
-          const sanitizedReasons = sanitizeOperatorCompactionInstruction(reasons);
-          qualityFeedbackBlock =
-            `Quality regeneration requirement: regenerate both artefacts and correct these ` +
-            `checkpoint defects without replacing the canonical contract: ${sanitizedReasons}`;
+      const summaryMessages = [...messagesToSummarize, ...managedTurnPrefixMessages];
+      const summaryArtifacts = await compactionSafeguardDeps.summarizeInStagesV2({
+        messages: summaryMessages,
+        model,
+        apiKey,
+        headers: auth.ok ? auth.headers : undefined,
+        signal,
+        ...compactorOutputAllowances,
+        reserveTokens,
+        maxChunkTokens,
+        contextWindow: contextWindowTokens,
+        previousSummary: preparation.previousSummary,
+        instructionBlocks,
+        reportInstructions: summaryInstructions,
+        variant: preparation.isSplitTurn ? "split_turn" : undefined,
+        continuityHints: retainedTrailContinuityHint,
+        expectedNonce: operationId,
+      });
+      const summary = summaryArtifacts.checkpoint;
+      warnIfCompactionArtifactExceedsSoftTarget({
+        artifact: "checkpoint",
+        text: summary,
+        targetTokens:
+          runtime?.checkpointOutputAllowanceTokens ?? EASY_COMPACTION_CHECKPOINT_TARGET_TOKENS,
+      });
+      if (qualityGuardEnabled) {
+        const guardedQuality = auditSummaryQuality({
+          summary,
+          identifiers,
+          latestAsk: latestUserAsk,
+          identifierPolicy,
+        });
+        if (!guardedQuality.ok) {
+          throw new CompactionCheckpointInvalidError(guardedQuality.reasons);
         }
       }
-
-      if (!completed) {
-        throw new CompactionCheckpointInvalidError(["quality_retry_exhausted"]);
-      }
-      setCompactionReportHandoff(ctx.sessionManager, {
-        operationId,
-        coveredRange: operationCoveredRange,
-        report: completed.report,
-        reportStatus: completed.reportStatus,
-        quality: completed.quality,
-      });
       return {
         compaction: {
-          summary: completed.summary,
+          summary,
           firstKeptEntryId: preparation.firstKeptEntryId,
           tokensBefore: preparation.tokensBefore,
           details: {
@@ -1558,8 +1295,7 @@ export default function compactionSafeguardExtension(api: ExtensionAPI): void {
       const message = error instanceof Error ? error.message : String(error);
       if (error instanceof CompactionCheckpointInvalidError) {
         log.warn(
-          `Compaction outcome=${error.outcome} reportStatus=reportless; ` +
-            `cancelling compaction to preserve history: ${message}`,
+          `Compaction outcome=${error.outcome}; cancelling compaction to preserve history: ${message}`,
         );
       } else if (error instanceof Error && error.name === "AbortError") {
         log.warn(`Compaction cancelled; preserving history: ${message}`);
@@ -1579,9 +1315,6 @@ export const __testing = {
   },
   setSummarizeInStagesV2ForTest(next?: typeof summarizeInStagesV2) {
     compactionSafeguardDeps.summarizeInStagesV2 = next ?? summarizeInStagesV2;
-  },
-  setGenerateCompactionReportV2ForTest(next?: typeof generateCompactionReportV2) {
-    compactionSafeguardDeps.generateCompactionReportV2 = next ?? generateCompactionReportV2;
   },
   buildMarkedCompactionSource,
   buildRetainedTrailContinuityHint,

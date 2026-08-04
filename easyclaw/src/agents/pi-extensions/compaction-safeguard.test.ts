@@ -16,7 +16,6 @@ import { castAgentMessage } from "../test-helpers/agent-message-fixtures.js";
 import {
   getCompactionSafeguardRuntime,
   setCompactionSafeguardRuntime,
-  takeCompactionReportHandoff,
 } from "./compaction-safeguard-runtime.js";
 import compactionSafeguardExtension, { __testing } from "./compaction-safeguard.js";
 
@@ -26,13 +25,11 @@ vi.mock("../compaction.js", async (importOriginal) => {
     ...actual,
     summarizeInStages: vi.fn(actual.summarizeInStages),
     summarizeInStagesV2: vi.fn(actual.summarizeInStagesV2),
-    generateCompactionReportV2: vi.fn(actual.generateCompactionReportV2),
   };
 });
 
 const mockSummarizeInStages = vi.mocked(compactionModule.summarizeInStages);
 const mockSummarizeInStagesV2 = vi.mocked(compactionModule.summarizeInStagesV2);
-const mockGenerateCompactionReportV2 = vi.mocked(compactionModule.generateCompactionReportV2);
 
 const {
   collectToolFailures,
@@ -123,18 +120,12 @@ beforeEach(() => {
     };
   });
   __testing.setSummarizeInStagesV2ForTest(mockSummarizeInStagesV2);
-  mockGenerateCompactionReportV2.mockImplementation(async (params) =>
-    buildTestReportArtifacts(params.messages, params.expectedNonce, params.checkpoint),
-  );
-  __testing.setGenerateCompactionReportV2ForTest(mockGenerateCompactionReportV2);
 });
 
 afterEach(() => {
   __testing.setSummarizeInStagesForTest();
   __testing.setSummarizeInStagesV2ForTest();
-  __testing.setGenerateCompactionReportV2ForTest();
   mockSummarizeInStagesV2.mockReset();
-  mockGenerateCompactionReportV2.mockReset();
 });
 
 function stubSessionManager(): ExtensionContext["sessionManager"] {
@@ -203,48 +194,6 @@ function canonicalCheckpointFixture(
     "## Exact identifiers",
     overrides.identifiers ?? "None captured.",
   ].join("\n");
-}
-
-function buildTestReportArtifacts(
-  messages: AgentMessage[],
-  expectedNonce: string,
-  checkpoint: string,
-) {
-  const source = messages
-    .flatMap((message) => {
-      const content = (message as { content?: unknown }).content;
-      if (typeof content === "string") return [content];
-      if (!Array.isArray(content)) return [];
-      return content.flatMap((part) => {
-        const text = part && typeof part === "object" ? (part as { text?: unknown }).text : null;
-        return typeof text === "string" ? [text] : [];
-      });
-    })
-    .join("\n");
-  const markers = parseProvisionalCompactionEntryMarkers(source, { expectedNonce });
-  const first = markers[0];
-  const last = markers.at(-1);
-  if (!first || !last) {
-    return { checkpoint, reportFragments: [], reportStatus: "reportless" as const };
-  }
-  return {
-    checkpoint,
-    reportFragments: [
-      {
-        report:
-          `- Test report ` +
-          JSON.stringify({ fromEntryId: first.entryId, toEntryId: last.entryId }),
-        coveredRange: {
-          firstEntryId: first.entryId,
-          lastEntryId: last.entryId,
-          fromTs: Date.parse(first.timestamp),
-          toTs: Date.parse(last.timestamp),
-        },
-        entryIds: markers.map((marker) => marker.entryId),
-      },
-    ],
-    reportStatus: "valid" as const,
-  };
 }
 
 function markerIdsFromMessages(messages: AgentMessage[], expectedNonce: string): string[] {
@@ -1671,7 +1620,7 @@ describe("compaction-safeguard recent-turn preservation", () => {
     expect(droppedCall?.customInstructions).not.toContain("Additional focus:");
   });
 
-  it("retries structurally invalid checkpoints even without the optional quality guard", async () => {
+  it("does not add a second semantic retry around the summary generator", async () => {
     mockSummarizeInStages.mockReset();
     mockSummarizeInStages
       .mockResolvedValueOnce("summary missing headings")
@@ -1718,10 +1667,10 @@ describe("compaction-safeguard recent-turn preservation", () => {
     };
 
     expect(result.cancel).not.toBe(true);
-    expect(mockSummarizeInStages).toHaveBeenCalledTimes(2);
+    expect(mockSummarizeInStages).toHaveBeenCalledTimes(1);
   });
 
-  it("retries when generated summary misses headings even if preserved turns contain them", async () => {
+  it("cancels instead of regenerating when quality validation rejects the summary", async () => {
     mockSummarizeInStages.mockReset();
     mockSummarizeInStages
       .mockResolvedValueOnce("latest ask status")
@@ -1791,14 +1740,11 @@ describe("compaction-safeguard recent-turn preservation", () => {
       compaction?: { summary?: string };
     };
 
-    expect(result.cancel).not.toBe(true);
-    expect(mockSummarizeInStages).toHaveBeenCalledTimes(2);
-    const secondCall = mockSummarizeInStages.mock.calls[1]?.[0];
-    expect(secondCall?.customInstructions).toContain("Quality regeneration requirement");
-    expect(secondCall?.customInstructions).toContain("final_checkpoint_assembly_failed");
+    expect(result.cancel).toBe(true);
+    expect(mockSummarizeInStages).toHaveBeenCalledTimes(1);
   });
 
-  it("audits the original latest ask through the deterministic final suffix", async () => {
+  it("requires the generated summary itself to preserve the latest ask", async () => {
     mockSummarizeInStages.mockReset();
     mockSummarizeInStages.mockResolvedValueOnce(
       canonicalCheckpointFixture({ pending: "older context" }),
@@ -1852,13 +1798,11 @@ describe("compaction-safeguard recent-turn preservation", () => {
       compaction?: { summary?: string };
     };
 
-    expect(result.cancel).not.toBe(true);
+    expect(result.cancel).toBe(true);
     expect(mockSummarizeInStages).toHaveBeenCalledTimes(1);
-    expect(result.compaction?.summary).toContain("## Latest pending user ask");
-    expect(result.compaction?.summary).toContain("latest ask status");
   });
 
-  it("preserves an oversized checkpoint with its split-turn and recent-turn suffixes", async () => {
+  it("does not make a second split-turn summary when the one summary fails quality checks", async () => {
     mockSummarizeInStages.mockReset();
     const oversizedHistorySummary = canonicalCheckpointFixture({
       progress: `history detail ${"x".repeat(COMPACTION_SUMMARY_TARGET_CHARS)} tail-marker`,
@@ -1918,35 +1862,11 @@ describe("compaction-safeguard recent-turn preservation", () => {
       compaction?: { summary?: string };
     };
 
-    expect(result.cancel).not.toBe(true);
-    const summary = result.compaction?.summary ?? "";
-    expect(summary.length).toBeGreaterThan(COMPACTION_SUMMARY_TARGET_CHARS);
-    expect(summary).toContain("tail-marker");
-    expect(summary).toContain("**Turn Context (split turn):**");
-    expect(summary).toContain(splitTurnPrefixSummary);
-    expect(summary).toContain("## Recent turn excerpts");
-    expect(summary).toContain("latest ask status");
-    expect(summary).toContain("latest assistant reply");
-    for (const heading of [
-      "## Goal",
-      "## Progress",
-      "## Decisions",
-      "## Constraints/Rules",
-      "## Pending user asks",
-      "## Next steps",
-      "## Critical context",
-      "## Exact identifiers",
-    ]) {
-      const exactHeading = new RegExp(
-        `^${heading.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&")}$`,
-        "gmu",
-      );
-      expect(summary.match(exactHeading)).toHaveLength(1);
-    }
-    expect(mockSummarizeInStages).toHaveBeenCalledTimes(2);
+    expect(result.cancel).toBe(true);
+    expect(mockSummarizeInStages).toHaveBeenCalledTimes(1);
   });
 
-  it("keeps required headings when all turns are preserved and history is carried forward", async () => {
+  it("passes prior native summary state into the one summary call", async () => {
     mockSummarizeInStages.mockReset();
 
     const sessionManager = stubSessionManager();
@@ -1994,20 +1914,10 @@ describe("compaction-safeguard recent-turn preservation", () => {
     };
 
     expect(result.cancel).not.toBe(true);
-    expect(mockSummarizeInStages).not.toHaveBeenCalled();
-    const summary = result.compaction?.summary ?? "";
-    expect(summary).toContain("## Goal");
-    expect(summary).toContain("## Progress");
-    expect(summary).toContain("## Decisions");
-    expect(summary).toContain("## Constraints/Rules");
-    expect(summary).toContain("## Pending user asks");
-    expect(summary).toContain("## Next steps");
-    expect(summary).toContain("## Critical context");
-    expect(summary).toContain("## Exact identifiers");
-    expect(summary).toContain("## Recent turn excerpts");
-    expect(summary).toContain("legacy summary without headings");
-    expect(summary).not.toContain("<easy-entry");
-    expect(summary).not.toContain("test-operation");
+    expect(mockSummarizeInStages).toHaveBeenCalledTimes(1);
+    expect(mockSummarizeInStages.mock.calls[0]?.[0].previousSummary).toBe(
+      "legacy summary without headings",
+    );
   });
 });
 
@@ -2296,8 +2206,8 @@ describe("compaction-safeguard double-compaction guard", () => {
   });
 });
 
-describe("compaction-safeguard v2 artefact coverage", () => {
-  it("covers dropped, retained, preserved, split-prefix and orphan-tool entries exactly once by group", async () => {
+describe("compaction-safeguard native summary coverage", () => {
+  it("summarizes the complete removed prefix once and supplies the retained trail as knowledge", async () => {
     mockSummarizeInStages.mockReset();
     mockSummarizeInStages.mockResolvedValue(canonicalCheckpointFixture());
     const sessionManager = stubSessionManager();
@@ -2356,68 +2266,48 @@ describe("compaction-safeguard v2 artefact coverage", () => {
     });
     expectCompactionResult(result);
 
-    const checkpointGroups = mockSummarizeInStagesV2.mock.calls.map(([params]) =>
-      markerIdsFromMessages(params.messages, params.expectedNonce),
+    expect(mockSummarizeInStagesV2).toHaveBeenCalledTimes(1);
+    const params = mockSummarizeInStagesV2.mock.calls[0]?.[0];
+    expect(params).toBeDefined();
+    if (!params) return;
+    const summarizedIds = markerIdsFromMessages(params.messages, params.expectedNonce);
+    expect(summarizedIds).toEqual(
+      Array.from({ length: 9 }, (_, index) => `source-entry-${index}`),
     );
-    const reportOnlyGroups = mockGenerateCompactionReportV2.mock.calls.map(([params]) =>
-      markerIdsFromMessages(params.messages, params.expectedNonce),
-    );
-    const allReportedIds = [...checkpointGroups, ...reportOnlyGroups].flat();
-    const expectedIds = Array.from({ length: 9 }, (_, index) => `source-entry-${index}`);
-    expect([...new Set(allReportedIds)].toSorted()).toEqual(expectedIds.toSorted());
-    expect(allReportedIds).toHaveLength(expectedIds.length);
-    expect(checkpointGroups.flat()).toContain("source-entry-2");
-    expect(checkpointGroups.flat()).not.toContain("source-entry-5");
-    expect(checkpointGroups.flat()).not.toContain("source-entry-6");
-    expect(checkpointGroups.flat()).not.toContain("source-entry-7");
-    expect(reportOnlyGroups.flat()).toEqual(["source-entry-5", "source-entry-6", "source-entry-7"]);
-    expect(checkpointGroups.flat()).toContain("source-entry-8");
-    expect(
-      mockSummarizeInStagesV2.mock.calls.every(
-        ([params]) =>
-          params.reportInstructions === "Emphasise &lt;decisions&gt; and unresolved asks.",
-      ),
-    ).toBe(true);
-    expect(mockGenerateCompactionReportV2.mock.calls[0]?.[0].reportInstructions).toBe(
+    expect(params.variant).toBe("split_turn");
+    expect(params.reportInstructions).toBe(
       "Emphasise &lt;decisions&gt; and unresolved asks.",
     );
-    expect(
-      mockSummarizeInStagesV2.mock.calls.every(
-        ([params]) =>
-          params.continuityHints?.includes("Retained trail (remains verbatim after compaction)") ===
-            true &&
-          params.continuityHints.includes("retained") &&
-          !params.continuityHints.includes("old request"),
-      ),
-    ).toBe(true);
-    expect(mockGenerateCompactionReportV2.mock.calls[0]?.[0].continuityHints).toContain(
+    expect(params.continuityHints).toContain(
       "Retained trail (remains verbatim after compaction)",
     );
-    expect(mockGenerateCompactionReportV2.mock.calls[0]?.[0].continuityHints).toContain(
-      "preserved as deterministic excerpts",
-    );
-    const handoff = takeCompactionReportHandoff(sessionManager, "test-operation");
-    expect(handoff?.reportStatus).toBe("valid");
-    expect(handoff?.coveredRange).toMatchObject({
-      firstEntryId: "source-entry-0",
-      lastEntryId: "source-entry-8",
+    expect(params.continuityHints).toContain("retained");
+    expect(params.continuityHints).not.toContain("old request");
+    expect(result).toMatchObject({
+      compaction: {
+        details: {
+          operationId: "test-operation",
+          coveredRange: {
+            firstEntryId: "source-entry-0",
+            lastEntryId: "source-entry-8",
+          },
+        },
+      },
     });
   });
 
-  it("persists an explicit partial-history diagnostic when a group is reportless", async () => {
+  it("cancels without another semantic call when the single summary is invalid", async () => {
     mockSummarizeInStagesV2.mockReset();
-    mockSummarizeInStagesV2.mockImplementation(async () => ({
-      checkpoint: canonicalCheckpointFixture(),
-      reportFragments: [],
-      reportStatus: "reportless",
-    }));
+    mockSummarizeInStagesV2.mockRejectedValue(
+      new compactionModule.CompactionCheckpointInvalidError(["summary_invalid"]),
+    );
     const sessionManager = stubSessionManager();
     setCompactionSafeguardRuntime(sessionManager, {
       model: createAnthropicModelFixture(),
-      recentTurnsPreserve: 0,
     });
     const { result } = await runCompactionScenario({
       sessionManager,
+      apiKey: "test-key",
       event: {
         preparation: {
           messagesToSummarize: [
@@ -2435,108 +2325,10 @@ describe("compaction-safeguard v2 artefact coverage", () => {
         customInstructions: "",
         signal: new AbortController().signal,
       },
-      apiKey: "test-key",
     });
-    expectCompactionResult(result);
-    expect(takeCompactionReportHandoff(sessionManager, "test-operation")).toMatchObject({
-      report: expect.stringContaining("Semantic history is incomplete"),
-      reportStatus: "valid",
-      quality: "partial",
-    });
-  });
 
-  it("retries the full history and split-prefix operation after one invalid split checkpoint", async () => {
-    mockSummarizeInStagesV2.mockReset();
-    let splitAttempts = 0;
-    mockSummarizeInStagesV2.mockImplementation(async (params) => {
-      if (params.variant === "split_turn") {
-        splitAttempts += 1;
-        if (splitAttempts === 1) {
-          throw new compactionModule.CompactionCheckpointInvalidError(["split_invalid"]);
-        }
-      }
-      return buildTestReportArtifacts(
-        params.messages,
-        params.expectedNonce,
-        canonicalCheckpointFixture(),
-      );
-    });
-    const sessionManager = stubSessionManager();
-    setCompactionSafeguardRuntime(sessionManager, {
-      model: createAnthropicModelFixture(),
-      recentTurnsPreserve: 0,
-    });
-    const { result } = await runCompactionScenario({
-      sessionManager,
-      apiKey: "test-key",
-      event: {
-        preparation: {
-          messagesToSummarize: [
-            { role: "user", content: "history", timestamp: 1 },
-            { role: "assistant", content: "reply", timestamp: 2 } as unknown as AgentMessage,
-          ],
-          turnPrefixMessages: [
-            { role: "user", content: "split prefix", timestamp: 3 } as AgentMessage,
-          ],
-          firstKeptEntryId: "kept-entry",
-          tokensBefore: 1_500,
-          fileOps: { read: [], edited: [], written: [] },
-          settings: { reserveTokens: 4_000 },
-          previousSummary: undefined,
-          isSplitTurn: true,
-        },
-        customInstructions: "",
-        signal: new AbortController().signal,
-      },
-    });
-    expectCompactionResult(result);
-    expect(mockSummarizeInStagesV2).toHaveBeenCalledTimes(4);
-    expect(splitAttempts).toBe(2);
-  });
-
-  it("retains history and publishes no report when split checkpoints stay invalid", async () => {
-    mockSummarizeInStagesV2.mockReset();
-    mockSummarizeInStagesV2.mockImplementation(async (params) => {
-      if (params.variant === "split_turn") {
-        throw new compactionModule.CompactionCheckpointInvalidError(["split_invalid"]);
-      }
-      return buildTestReportArtifacts(
-        params.messages,
-        params.expectedNonce,
-        canonicalCheckpointFixture(),
-      );
-    });
-    const sessionManager = stubSessionManager();
-    setCompactionSafeguardRuntime(sessionManager, {
-      model: createAnthropicModelFixture(),
-      recentTurnsPreserve: 0,
-    });
-    const { result } = await runCompactionScenario({
-      sessionManager,
-      apiKey: "test-key",
-      event: {
-        preparation: {
-          messagesToSummarize: [
-            { role: "user", content: "history", timestamp: 1 },
-            { role: "assistant", content: "reply", timestamp: 2 } as unknown as AgentMessage,
-          ],
-          turnPrefixMessages: [
-            { role: "user", content: "split prefix", timestamp: 3 } as AgentMessage,
-          ],
-          firstKeptEntryId: "kept-entry",
-          tokensBefore: 1_500,
-          fileOps: { read: [], edited: [], written: [] },
-          settings: { reserveTokens: 4_000 },
-          previousSummary: undefined,
-          isSplitTurn: true,
-        },
-        customInstructions: "",
-        signal: new AbortController().signal,
-      },
-    });
     expect(result.cancel).toBe(true);
-    expect(mockSummarizeInStagesV2).toHaveBeenCalledTimes(4);
-    expect(takeCompactionReportHandoff(sessionManager, "test-operation")).toBeNull();
+    expect(mockSummarizeInStagesV2).toHaveBeenCalledTimes(1);
   });
 });
 

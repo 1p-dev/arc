@@ -59,11 +59,6 @@ import {
   isRealConversationMessage,
 } from "../compaction-real-conversation.js";
 import {
-  appendCompactionReport,
-  type AppendCompactionReportFailureReason,
-  type AppendCompactionReportResult,
-} from "../compaction-report.js";
-import {
   appendCompactionStatusToLiveSession,
   appendCompactionStatusToTranscript,
   type CompactionStatusCompletedDiagnostics,
@@ -99,10 +94,7 @@ import {
   validateGeminiTurns,
 } from "../pi-embedded-helpers.js";
 import {
-  getCompactionSafeguardRuntime,
   setActiveCompactionOperationId,
-  takeCompactionReportHandoff,
-  type CompactionReportHandoff,
 } from "../pi-extensions/compaction-safeguard-runtime.js";
 import {
   ensureRuntimeAuthForModel,
@@ -170,273 +162,8 @@ import { describeUnknownError, mapThinkingLevel } from "./utils.js";
 import { flushPendingToolResultsAfterIdle } from "./wait-for-idle-before-flush.js";
 
 const compactionRuntimeDeps = {
-  appendCompactionReport,
-  getCompactionSafeguardRuntime,
   setActiveCompactionOperationId,
-  takeCompactionReportHandoff,
 };
-
-type CompactionReportPersistenceFailureReason =
-  | AppendCompactionReportFailureReason
-  | "compaction_entry_read_failed"
-  | "handoff_read_failed"
-  | "missing_compaction_entry"
-  | "missing_handoff"
-  | "handoff_operation_mismatch"
-  | "operation_mismatch"
-  | "reportless_handoff"
-  | "result_details_mismatch";
-
-type CompactionReportPersistenceOutcome =
-  | {
-      applicable: false;
-      persisted: false;
-      status: "not_applicable";
-    }
-  | {
-      applicable: true;
-      persisted: true;
-      status: Extract<AppendCompactionReportResult, { ok: true }>["status"];
-      reportEntryId: string;
-      compactionEntryId: string;
-      indexed: boolean;
-      coveredRange: CompactionReportHandoff["coveredRange"];
-    }
-  | {
-      applicable: true;
-      persisted: false;
-      status: "reportless";
-      reason: CompactionReportPersistenceFailureReason;
-      coveredRange?: CompactionReportHandoff["coveredRange"];
-    };
-
-type CompactionReportPersistenceDeps = Pick<
-  typeof compactionRuntimeDeps,
-  "appendCompactionReport" | "takeCompactionReportHandoff"
->;
-
-function hasOwnProperty(value: object, key: PropertyKey): boolean {
-  return Object.prototype.hasOwnProperty.call(value, key);
-}
-
-function hasExactCompactionCoveredRange(
-  value: unknown,
-  expected: CompactionReportHandoff["coveredRange"],
-): boolean {
-  if (!value || typeof value !== "object" || Array.isArray(value)) {
-    return false;
-  }
-  const range = value as Record<string, unknown>;
-  if (
-    range.firstEntryId !== expected.firstEntryId ||
-    range.lastEntryId !== expected.lastEntryId ||
-    range.fromTs !== expected.fromTs ||
-    range.toTs !== expected.toTs
-  ) {
-    return false;
-  }
-
-  for (const key of ["firstTurnNo", "lastTurnNo"] as const) {
-    const valueHasKey = hasOwnProperty(range, key);
-    const expectedHasKey = hasOwnProperty(expected, key);
-    if (valueHasKey !== expectedHasKey || (valueHasKey && range[key] !== expected[key])) {
-      return false;
-    }
-  }
-  return true;
-}
-
-function compactionResultDetailsMatchHandoff(params: {
-  details: unknown;
-  operationId: string;
-  handoff: CompactionReportHandoff;
-}): boolean {
-  const details = params.details;
-  if (!details || typeof details !== "object" || Array.isArray(details)) {
-    return false;
-  }
-  const candidate = details as { operationId?: unknown; coveredRange?: unknown };
-  return (
-    candidate.operationId === params.operationId &&
-    hasExactCompactionCoveredRange(candidate.coveredRange, params.handoff.coveredRange)
-  );
-}
-
-function readCompactionEntryIdentity(entry: unknown):
-  | {
-      entryId: string;
-      operationId: string | undefined;
-    }
-  | undefined {
-  if (!entry || typeof entry !== "object" || Array.isArray(entry)) {
-    return undefined;
-  }
-  const candidate = entry as { id?: unknown; type?: unknown; details?: unknown };
-  if (candidate.type !== "compaction" || typeof candidate.id !== "string" || !candidate.id) {
-    return undefined;
-  }
-  const details = candidate.details;
-  const operationId =
-    details && typeof details === "object" && !Array.isArray(details)
-      ? (details as { operationId?: unknown }).operationId
-      : undefined;
-  return {
-    entryId: candidate.id,
-    operationId: typeof operationId === "string" && operationId ? operationId : undefined,
-  };
-}
-
-function resolveCompactionEntryIdentity(
-  sessionManager: SessionManager,
-  operationId: string,
-): {
-  identity?: { entryId: string; operationId: string | undefined };
-  failureReason?: "missing_compaction_entry" | "operation_mismatch";
-} {
-  const leafIdentity = readCompactionEntryIdentity(sessionManager.getLeafEntry());
-  if (leafIdentity?.operationId === operationId) {
-    return { identity: leafIdentity };
-  }
-
-  const branch = sessionManager.getBranch();
-  for (let index = branch.length - 1; index >= 0; index--) {
-    const identity = readCompactionEntryIdentity(branch[index]);
-    if (identity?.operationId === operationId) {
-      return { identity };
-    }
-  }
-  return {
-    failureReason: leafIdentity ? "operation_mismatch" : "missing_compaction_entry",
-  };
-}
-
-function persistCompletedCompactionReport(
-  params: {
-    sessionManager: SessionManager;
-    sessionKey: string;
-    operationId: string;
-    reportsApplicable: boolean;
-    details: unknown;
-  },
-  deps: CompactionReportPersistenceDeps = compactionRuntimeDeps,
-): CompactionReportPersistenceOutcome {
-  if (!params.reportsApplicable) {
-    return { applicable: false, persisted: false, status: "not_applicable" };
-  }
-
-  let entryResolution: ReturnType<typeof resolveCompactionEntryIdentity> | undefined;
-  let entryReadFailed = false;
-  try {
-    entryResolution = resolveCompactionEntryIdentity(params.sessionManager, params.operationId);
-  } catch {
-    entryReadFailed = true;
-  }
-
-  let handoff: CompactionReportHandoff | null;
-  try {
-    handoff = deps.takeCompactionReportHandoff(params.sessionManager, params.operationId);
-  } catch {
-    return {
-      applicable: true,
-      persisted: false,
-      status: "reportless",
-      reason: "handoff_read_failed",
-    };
-  }
-
-  if (entryReadFailed) {
-    return {
-      applicable: true,
-      persisted: false,
-      status: "reportless",
-      reason: "compaction_entry_read_failed",
-      ...(handoff ? { coveredRange: handoff.coveredRange } : {}),
-    };
-  }
-  const entryIdentity = entryResolution?.identity;
-  if (!entryIdentity) {
-    return {
-      applicable: true,
-      persisted: false,
-      status: "reportless",
-      reason: entryResolution?.failureReason ?? "missing_compaction_entry",
-      ...(handoff ? { coveredRange: handoff.coveredRange } : {}),
-    };
-  }
-  if (!handoff) {
-    return {
-      applicable: true,
-      persisted: false,
-      status: "reportless",
-      reason: "missing_handoff",
-    };
-  }
-  if (handoff.operationId !== params.operationId) {
-    return {
-      applicable: true,
-      persisted: false,
-      status: "reportless",
-      reason: "handoff_operation_mismatch",
-      coveredRange: handoff.coveredRange,
-    };
-  }
-  if (
-    !compactionResultDetailsMatchHandoff({
-      details: params.details,
-      operationId: params.operationId,
-      handoff,
-    })
-  ) {
-    return {
-      applicable: true,
-      persisted: false,
-      status: "reportless",
-      reason: "result_details_mismatch",
-      coveredRange: handoff.coveredRange,
-    };
-  }
-  if (handoff.reportStatus !== "valid" || !handoff.report?.trim()) {
-    return {
-      applicable: true,
-      persisted: false,
-      status: "reportless",
-      reason: "reportless_handoff",
-      coveredRange: handoff.coveredRange,
-    };
-  }
-
-  let appendResult: AppendCompactionReportResult;
-  try {
-    appendResult = deps.appendCompactionReport({
-      sessionManager: params.sessionManager,
-      sessionKey: params.sessionKey,
-      operationId: params.operationId,
-      compactionEntryId: entryIdentity.entryId,
-      coveredRange: handoff.coveredRange,
-      report: handoff.report,
-    });
-  } catch {
-    appendResult = { ok: false, status: "reportless", reason: "append_failed" };
-  }
-  if (!appendResult.ok) {
-    return {
-      applicable: true,
-      persisted: false,
-      status: "reportless",
-      reason: appendResult.reason,
-      coveredRange: handoff.coveredRange,
-    };
-  }
-  return {
-    applicable: true,
-    persisted: true,
-    status: appendResult.status,
-    reportEntryId: appendResult.reportEntryId,
-    compactionEntryId: entryIdentity.entryId,
-    indexed: appendResult.indexed,
-    coveredRange: handoff.coveredRange,
-  };
-}
 
 type CompactionReductivenessMeasurement = {
   diagnostics: CompactionStatusReductivenessDiagnostics;
@@ -554,42 +281,6 @@ function measureCompactionReductiveness(params: {
     replacementContextTokens,
     retainedSuffixTokens,
   };
-}
-
-function buildCompactionReportStatusDiagnostics(
-  outcome: CompactionReportPersistenceOutcome,
-  details?: CompactionStatusDetails,
-): CompactionStatusCompletedDiagnostics | undefined {
-  const completedDetails =
-    details?.triggerPolicy || details?.reductiveness ? { details } : undefined;
-  if (!outcome.applicable) {
-    return completedDetails;
-  }
-  if (!outcome.persisted) {
-    return {
-      reportStatus: "reportless",
-      reportFailureReason: outcome.reason,
-      ...completedDetails,
-    };
-  }
-  return {
-    reportStatus: "persisted",
-    reportWriteStatus: outcome.status,
-    reportEntryId: outcome.reportEntryId,
-    reportIndexed: outcome.indexed,
-    ...completedDetails,
-  };
-}
-
-async function runCompletedCompactionReportSequence(params: {
-  persistReport: () => CompactionReportPersistenceOutcome;
-  runAfterReport: (outcome: CompactionReportPersistenceOutcome) => Promise<void>;
-  appendCompletedStatus: (outcome: CompactionReportPersistenceOutcome) => void;
-}): Promise<CompactionReportPersistenceOutcome> {
-  const outcome = params.persistReport();
-  await params.runAfterReport(outcome);
-  params.appendCompletedStatus(outcome);
-  return outcome;
 }
 
 export type CompactEmbeddedPiSessionParams = {
@@ -1989,92 +1680,48 @@ export async function compactEmbeddedPiSessionDirect(
         let tokensAfter: number | undefined;
         let messageCountAfter = 0;
         let compactedCount = 0;
-        const reportOutcome = await runCompletedCompactionReportSequence({
-          persistReport: () => {
-            const reportsApplicable =
-              compactionRuntimeDeps.getCompactionSafeguardRuntime(sessionManager)
-                ?.safeguardEnabled === true;
-            return persistCompletedCompactionReport({
-              sessionManager,
-              sessionKey: hookSessionKey,
-              operationId: compactionOperationId,
-              reportsApplicable,
-              details: result.details,
-            });
-          },
-          runAfterReport: async (outcome) => {
-            if (outcome.applicable) {
-              if (outcome.persisted) {
-                const range = outcome.coveredRange;
-                log.info("[compaction-report] persisted", {
-                  operationId: compactionOperationId,
-                  compactionEntryId: outcome.compactionEntryId,
-                  reportEntryId: outcome.reportEntryId,
-                  writeStatus: outcome.status,
-                  indexed: outcome.indexed,
-                  firstEntryId: range.firstEntryId,
-                  lastEntryId: range.lastEntryId,
-                });
-              } else {
-                const range = outcome.coveredRange;
-                log.warn("[compaction-report] reportless", {
-                  operationId: compactionOperationId,
-                  reason: outcome.reason,
-                  ...(range
-                    ? {
-                        firstEntryId: range.firstEntryId,
-                        lastEntryId: range.lastEntryId,
-                      }
-                    : {}),
-                });
-              }
-            }
-            // Estimate tokens after compaction by summing token estimates for remaining messages.
-            tokensAfter = estimateTokensAfterCompaction({
-              messagesAfter: session.messages,
-              immutablePromptTokens: effectiveImmutablePromptTokens,
-              observedTokenCount,
-              fullSessionTokensBefore,
-              estimateTokensFn: estimateTokens,
-            });
-            await runPostCompactionSideEffects({
-              config: params.config,
-              sessionAgentId,
-              sessionId: params.sessionId,
-              sessionKey: params.sessionKey,
-              sessionFile: params.sessionFile,
-              tokensAfter,
-            });
-            messageCountAfter = session.messages.length;
-            compactedCount = Math.max(0, messageCountCompactionInput - messageCountAfter);
-            const postMetrics = diagEnabled
-              ? summarizeCompactionMessages(session.messages)
-              : undefined;
-            if (diagEnabled && preMetrics && postMetrics) {
-              log.debug(
-                `[compaction-diag] end runId=${runId} sessionKey=${params.sessionKey ?? params.sessionId} ` +
-                  `diagId=${diagId} trigger=${trigger} mechanism=${mechanism} provider=${provider}/${modelId} ` +
-                  `attempt=${attempt} maxAttempts=${maxAttempts} outcome=compacted reason=none ` +
-                  `durationMs=${Date.now() - compactStartedAt} retrying=false ` +
-                  `post.messages=${postMetrics.messages} post.historyTextChars=${postMetrics.historyTextChars} ` +
-                  `post.toolResultChars=${postMetrics.toolResultChars} post.estTokens=${postMetrics.estTokens ?? "unknown"} ` +
-                  `delta.messages=${postMetrics.messages - preMetrics.messages} ` +
-                  `delta.historyTextChars=${postMetrics.historyTextChars - preMetrics.historyTextChars} ` +
-                  `delta.toolResultChars=${postMetrics.toolResultChars - preMetrics.toolResultChars} ` +
-                  `delta.estTokens=${typeof preMetrics.estTokens === "number" && typeof postMetrics.estTokens === "number" ? postMetrics.estTokens - preMetrics.estTokens : "unknown"}`,
-              );
-            }
-          },
-          appendCompletedStatus: (outcome) => {
-            if (durableCompactionStarted) {
-              durableCompactionClosed = true;
-              writeDurableCompactionStatus(
-                "completed",
-                buildCompactionReportStatusDiagnostics(outcome, completedStatusDetails),
-              );
-            }
-          },
+        // Estimate tokens after compaction by summing token estimates for remaining messages.
+        tokensAfter = estimateTokensAfterCompaction({
+          messagesAfter: session.messages,
+          immutablePromptTokens: effectiveImmutablePromptTokens, // secret-scan-ok -- token count
+          observedTokenCount,
+          fullSessionTokensBefore,
+          estimateTokensFn: estimateTokens,
         });
+        await runPostCompactionSideEffects({
+          config: params.config,
+          sessionAgentId,
+          sessionId: params.sessionId,
+          sessionKey: params.sessionKey,
+          sessionFile: params.sessionFile,
+          tokensAfter,
+        });
+        messageCountAfter = session.messages.length;
+        compactedCount = Math.max(0, messageCountCompactionInput - messageCountAfter);
+        const postMetrics = diagEnabled ? summarizeCompactionMessages(session.messages) : undefined;
+        if (diagEnabled && preMetrics && postMetrics) {
+          log.debug(
+            `[compaction-diag] end runId=${runId} sessionKey=${params.sessionKey ?? params.sessionId} ` +
+              `diagId=${diagId} trigger=${trigger} mechanism=${mechanism} provider=${provider}/${modelId} ` +
+              `attempt=${attempt} maxAttempts=${maxAttempts} outcome=compacted reason=none ` +
+              `durationMs=${Date.now() - compactStartedAt} retrying=false ` +
+              `post.messages=${postMetrics.messages} post.historyTextChars=${postMetrics.historyTextChars} ` +
+              `post.toolResultChars=${postMetrics.toolResultChars} post.estTokens=${postMetrics.estTokens ?? "unknown"} ` +
+              `delta.messages=${postMetrics.messages - preMetrics.messages} ` +
+              `delta.historyTextChars=${postMetrics.historyTextChars - preMetrics.historyTextChars} ` +
+              `delta.toolResultChars=${postMetrics.toolResultChars - preMetrics.toolResultChars} ` +
+              `delta.estTokens=${typeof preMetrics.estTokens === "number" && typeof postMetrics.estTokens === "number" ? postMetrics.estTokens - preMetrics.estTokens : "unknown"}`,
+          );
+        }
+        if (durableCompactionStarted) {
+          durableCompactionClosed = true;
+          writeDurableCompactionStatus(
+            "completed",
+            completedStatusDetails.triggerPolicy || completedStatusDetails.reductiveness
+              ? { details: completedStatusDetails }
+              : undefined,
+          );
+        }
         await runAfterCompactionHooks({
           hookRunner,
           sessionId: params.sessionId,
@@ -2345,21 +1992,6 @@ export async function compactEmbeddedPiSession(
 }
 
 export const __testing = {
-  setCompactionReportRuntimeForTest(
-    next?: Partial<
-      Pick<
-        typeof compactionRuntimeDeps,
-        "appendCompactionReport" | "getCompactionSafeguardRuntime" | "takeCompactionReportHandoff"
-      >
-    >,
-  ): void {
-    compactionRuntimeDeps.appendCompactionReport =
-      next?.appendCompactionReport ?? appendCompactionReport;
-    compactionRuntimeDeps.getCompactionSafeguardRuntime =
-      next?.getCompactionSafeguardRuntime ?? getCompactionSafeguardRuntime;
-    compactionRuntimeDeps.takeCompactionReportHandoff =
-      next?.takeCompactionReportHandoff ?? takeCompactionReportHandoff;
-  },
   setActiveCompactionOperationIdForTest(next?: typeof setActiveCompactionOperationId): void {
     compactionRuntimeDeps.setActiveCompactionOperationId = next ?? setActiveCompactionOperationId;
   },
@@ -2369,9 +2001,6 @@ export const __testing = {
   estimateTokensAfterCompaction,
   readPersistedCompactionProjection,
   measureCompactionReductiveness,
-  persistCompletedCompactionReport,
-  buildCompactionReportStatusDiagnostics,
-  runCompletedCompactionReportSequence,
   resolveCompactionSystemPrompt,
   buildBeforeCompactionHookMetrics,
   runBeforeCompactionHooks,

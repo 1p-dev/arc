@@ -2,9 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   getCompactionSafeguardRuntime,
   setActiveCompactionOperationId,
-  setCompactionReportHandoff,
   setCompactionSafeguardRuntime,
-  takeCompactionReportHandoff,
 } from "./compaction-safeguard-runtime.js";
 
 describe("compaction safeguard runtime", () => {
@@ -47,32 +45,5 @@ describe("compaction safeguard runtime", () => {
     expect(getCompactionSafeguardRuntime(sessionManager)?.activeOperationId).toBe("operation-1");
     clearFirst();
     expect(getCompactionSafeguardRuntime(sessionManager)).toBeNull();
-  });
-
-  it("survives active-operation cleanup and is consumed once by the matching operation", () => {
-    const sessionManager = {};
-    setCompactionSafeguardRuntime(sessionManager, { contextWindowTokens: 32_000 });
-    const cleanup = setActiveCompactionOperationId(sessionManager, "run-1:compact-1");
-    setCompactionReportHandoff(sessionManager, {
-      operationId: "run-1:compact-1",
-      coveredRange: {
-        firstEntryId: "entry-a",
-        lastEntryId: "entry-b",
-        fromTs: 1,
-        toTs: 2,
-      },
-      report: "report",
-      reportStatus: "valid",
-      quality: "complete",
-    });
-
-    cleanup();
-
-    expect(takeCompactionReportHandoff(sessionManager, "another-operation")).toBeNull();
-    expect(takeCompactionReportHandoff(sessionManager, "run-1:compact-1")).toMatchObject({
-      operationId: "run-1:compact-1",
-      report: "report",
-    });
-    expect(takeCompactionReportHandoff(sessionManager, "run-1:compact-1")).toBeNull();
   });
 });

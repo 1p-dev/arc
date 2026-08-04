@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
   DEFAULT_CHECKPOINT_OUTPUT_ALLOWANCE_TOKENS,
-  DEFAULT_REPORT_OUTPUT_ALLOWANCE_TOKENS,
   MIN_COMPACTOR_SOURCE_INPUT_RATIO,
   resolveCompactionPolicy,
   resolveCompactorInputBudget,
@@ -227,7 +226,7 @@ describe("resolveCompactionPolicy", () => {
 });
 
 describe("resolveCompactorInputBudget", () => {
-  it("reserves both output allowances and the fixed estimation headroom", () => {
+  it("reserves one summary allowance and the fixed estimation headroom", () => {
     const result = resolveCompactorInputBudget({
       contextWindowTokens: 64_000,
       fixedInputTokens: 2_000,
@@ -236,15 +235,15 @@ describe("resolveCompactorInputBudget", () => {
     expect(result).toMatchObject({
       ok: true,
       checkpointOutputAllowanceTokens: DEFAULT_CHECKPOINT_OUTPUT_ALLOWANCE_TOKENS,
-      reportOutputAllowanceTokens: DEFAULT_REPORT_OUTPUT_ALLOWANCE_TOKENS,
+      reportOutputAllowanceTokens: 0,
       outputFramingAllowanceTokens: 64,
       headroomTokens: 1_000,
-      inputBudgetTokens: 35_936,
+      inputBudgetTokens: 50_936,
       physicalOutputLimitTokens: 48_200,
     });
   });
 
-  it("separates soft artefact targets from the physical request-output limit", () => {
+  it("separates the soft summary target from the physical request-output limit", () => {
     const result = resolveCompactorInputBudget({
       contextWindowTokens: 64_000,
       providerMaxOutputTokens: 40_000,
@@ -254,7 +253,7 @@ describe("resolveCompactorInputBudget", () => {
     expect(result).toMatchObject({
       ok: true,
       checkpointOutputAllowanceTokens: 10_000,
-      reportOutputAllowanceTokens: 15_000,
+      reportOutputAllowanceTokens: 0,
       physicalOutputLimitTokens: 40_000,
     });
     expect(result.physicalOutputLimitTokens).toBeGreaterThan(
@@ -264,8 +263,7 @@ describe("resolveCompactorInputBudget", () => {
     );
   });
 
-  it("reserves a 15k history allowance when the model contract permits it", () => {
-    expect(DEFAULT_REPORT_OUTPUT_ALLOWANCE_TOKENS).toBe(15_000);
+  it("does not reserve output for a removed companion artefact", () => {
     expect(
       resolveCompactorInputBudget({
         contextWindowTokens: 64_000,
@@ -275,7 +273,7 @@ describe("resolveCompactorInputBudget", () => {
     ).toMatchObject({
       ok: true,
       checkpointOutputAllowanceTokens: 10_000,
-      reportOutputAllowanceTokens: 15_000,
+      reportOutputAllowanceTokens: 0,
     });
   });
 
@@ -311,11 +309,8 @@ describe("resolveCompactorInputBudget", () => {
     expect(result.inputBudgetTokens).toBeGreaterThanOrEqual(
       32_000 * MIN_COMPACTOR_SOURCE_INPUT_RATIO,
     );
-    expect(result.reportOutputAllowanceTokens).toBeLessThan(DEFAULT_REPORT_OUTPUT_ALLOWANCE_TOKENS);
-    expect(result.checkpointOutputAllowanceTokens / result.reportOutputAllowanceTokens).toBeCloseTo(
-      DEFAULT_CHECKPOINT_OUTPUT_ALLOWANCE_TOKENS / DEFAULT_REPORT_OUTPUT_ALLOWANCE_TOKENS,
-      3,
-    );
+    expect(result.reportOutputAllowanceTokens).toBe(0);
+    expect(result.checkpointOutputAllowanceTokens).toBeGreaterThan(0);
     expect(
       result.fixedInputTokens +
         result.inputBudgetTokens +

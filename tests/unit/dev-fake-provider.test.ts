@@ -2,8 +2,6 @@ import * as http from "node:http";
 import { describe, it, expect, afterEach } from "vitest";
 import {
   EASY_COMPACTION_CHECKPOINT_TARGET_CHARS,
-  EASY_COMPACTION_HISTORY_TARGET_CHARS,
-  EASY_COMPACTION_HISTORY_TAG,
   EASY_COMPACTION_PURPOSE_MARKER,
   EASY_COMPACTION_REQUEST_OPEN_TAG,
   renderProvisionalCompactionEntryMarker,
@@ -286,21 +284,14 @@ describe("dev-fake-provider catalogue", () => {
 });
 
 describe("dev-fake-provider compaction fixture", () => {
-  it.each([
-    { variant: "initial", reportOnly: false },
-    { variant: "update", reportOnly: false },
-    { variant: "merge", reportOnly: false },
-    { variant: "split_turn", reportOnly: false },
-    { variant: "initial", reportOnly: true },
-  ] as const)(
-    "keeps the Easy $variant frame in parity with the fake parser (reportOnly=$reportOnly)",
-    ({ variant, reportOnly }) => {
+  it.each(["initial", "update", "merge", "split_turn"] as const)(
+    "keeps the Easy %s single-summary frame in parity with the fake parser",
+    (variant) => {
       const messages = v2CompactionMessages();
       messages[0] = {
         role: "system",
         content: renderCanonicalCompactionSystemInstruction({
           variant,
-          reportOnly,
           additionalInstructions: ["Preserve the parity sentinel exactly."],
         }),
       };
@@ -309,7 +300,7 @@ describe("dev-fake-provider compaction fixture", () => {
       expect(EASY_COMPACTION_V2_REQUEST_OPEN_TAG).toBe(EASY_COMPACTION_REQUEST_OPEN_TAG);
       expect(validateV2CompactionTransport({ messages })).toEqual({
         ok: true,
-        reportOnly,
+        reportOnly: false,
       });
     },
   );
@@ -476,21 +467,6 @@ describe("dev-fake-provider compaction fixture", () => {
     ).toEqual({ ok: false, reason: "invalid_request_envelope" });
   });
 
-  it("accepts the canonical report-only repair carrier", () => {
-    const messages = v2CompactionMessages();
-    messages[0] = {
-      role: "system",
-      content: renderCanonicalCompactionSystemInstruction({
-        variant: "initial",
-        reportOnly: true,
-      }),
-    };
-    expect(validateV2CompactionTransport({ messages })).toEqual({
-      ok: true,
-      reportOnly: true,
-    });
-  });
-
   it.each(["initial", "update", "merge", "split_turn"] as const)(
     "accepts the canonical %s prompt variant",
     (variant) => {
@@ -534,20 +510,6 @@ describe("dev-fake-provider compaction fixture", () => {
         ],
       }),
     ).toEqual({ ok: true, reportOnly: false });
-    expect(
-      validateV2CompactionTransport({
-        messages: [
-          {
-            role: "system",
-            content: renderCanonicalCompactionSystemInstruction({
-              variant: "update",
-              reportOnly: true,
-            }),
-          },
-          { role: "user", content: markerlessEnvelope },
-        ],
-      }),
-    ).toEqual({ ok: false, reason: "invalid_request_envelope" });
   });
 
   it("parses unique real ids through the provisional marker seam", () => {
@@ -563,17 +525,14 @@ describe("dev-fake-provider compaction fixture", () => {
     ).toEqual([]);
   });
 
-  it("builds a bounded two-artifact response with all checkpoint headings", () => {
+  it("builds one bounded marker-cited summary with all checkpoint headings", () => {
     const reply = buildCompactionFixtureReply(v2CompactionMessages("DO_NOT_COPY_SOURCE_BODY"), {
       transportProof: true,
     });
     const checkpoint = reply.match(/<easy-checkpoint>([\s\S]*?)<\/easy-checkpoint>/)?.[1] ?? "";
-    const history =
-      reply.match(/<easy-compaction-history>([\s\S]*?)<\/easy-compaction-history>/)?.[1] ?? "";
 
     expect(reply.length).toBeLessThan(2_400);
     expect(checkpoint.length).toBeLessThanOrEqual(EASY_COMPACTION_CHECKPOINT_TARGET_CHARS);
-    expect(history.length).toBeLessThanOrEqual(EASY_COMPACTION_HISTORY_TARGET_CHARS);
     for (const heading of [
       "## Goal",
       "## Progress",
@@ -587,15 +546,12 @@ describe("dev-fake-provider compaction fixture", () => {
       expect(checkpoint).toContain(heading);
     }
     expect(checkpoint).toContain(DEV_FAKE_COMPACTION_FIXTURE_MARKER);
-    expect(history).toContain(DEV_FAKE_COMPACTION_TRANSPORT_PROOF);
-    for (const line of history.split(/\r?\n/u).filter((value) => value.trim())) {
-      expect(line).toMatch(/^- .*\{"fromEntryId":"entry-alpha","toEntryId":"entry-omega"\}$/u);
+    expect(checkpoint).toContain(DEV_FAKE_COMPACTION_TRANSPORT_PROOF);
+    for (const line of checkpoint.split(/\r?\n/u).filter((value) => /^- /u.test(value))) {
+      expect(line).toMatch(/\{"fromEntryId":"entry-alpha","toEntryId":"entry-omega"\}$/u);
     }
-    expect(history).not.toContain("##");
     expect(checkpoint).toContain("not a semantic summary");
-    expect(reply.match(/\{"fromEntryId":"entry-alpha","toEntryId":"entry-omega"\}/g)).toHaveLength(
-      2,
-    );
+    expect(reply).not.toContain("<easy-compaction-history>");
     expect(reply).not.toContain("DO_NOT_COPY_SOURCE_BODY");
   });
 });
@@ -803,7 +759,7 @@ describe("dev-fake-provider HTTP server", () => {
     expect(json.usage).toEqual(expectedUsage(messages, expected));
   });
 
-  it("runs a multi-stage v2 compaction through the real completion adapter", async () => {
+  it("runs one v2 compaction through the real completion adapter", async () => {
     const url = await start();
     const modelDefinition = buildProviderModelDefs().find((model) => model.id === "echo-64k");
     expect(modelDefinition).toBeDefined();
@@ -841,15 +797,10 @@ describe("dev-fake-provider HTTP server", () => {
     });
     expect(result.checkpoint).toContain(DEV_FAKE_COMPACTION_FIXTURE_MARKER);
     expect(result.reportStatus).toBe("valid");
-    expect(result.reportFragments.length).toBeGreaterThan(1);
-    expect(
-      result.reportFragments.every((fragment) =>
-        fragment.report.includes(DEV_FAKE_COMPACTION_TRANSPORT_PROOF),
-      ),
-    ).toBe(true);
-    expect(result.reportFragments.flatMap((fragment) => fragment.entryIds)).toEqual(
-      messages.map((_message, index) => `loopback-entry-${index}`),
-    );
+    expect(result.reportFragments).toEqual([]);
+    expect(result.checkpoint).toContain(DEV_FAKE_COMPACTION_TRANSPORT_PROOF);
+    expect(result.checkpoint).toContain('"fromEntryId":"loopback-entry-0"');
+    expect(result.checkpoint).toContain('"toEntryId":"loopback-entry-3"');
   });
 
   it.each([
@@ -889,7 +840,7 @@ describe("dev-fake-provider HTTP server", () => {
     expect(json.error.message).toContain(reason);
   });
 
-  it("streams the same bounded v2 artifacts with exact output usage", async () => {
+  it("streams the same bounded native summary with exact output usage", async () => {
     const url = await start();
     const messages = v2CompactionMessages();
     const expected = buildCompactionFixtureReply(messages, { transportProof: true });
@@ -933,31 +884,9 @@ describe("dev-fake-provider HTTP server", () => {
     });
     expect(status).toBe(200);
     expect(json.choices[0].message.content).toContain("<easy-checkpoint>");
-    expect(json.choices[0].message.content).toContain(`<${EASY_COMPACTION_HISTORY_TAG}>`);
+    expect(json.choices[0].message.content).not.toContain("<easy-compaction-history>");
     expect(json.choices[0].message.content).not.toContain("fromEntryId");
     expect(json.choices[0].message.content).not.toContain(DEV_FAKE_COMPACTION_TRANSPORT_PROOF);
-  });
-
-  it("returns only a proven report for the canonical report repair carrier", async () => {
-    const url = await start();
-    const messages = v2CompactionMessages();
-    messages[0] = {
-      role: "system",
-      content: renderCanonicalCompactionSystemInstruction({
-        variant: "initial",
-        reportOnly: true,
-      }),
-    };
-    const expected = buildCompactionFixtureReply(messages, {
-      transportProof: true,
-      reportOnly: true,
-    });
-    const { status, json } = await post(url, { model: "echo-64k", messages });
-    expect(status).toBe(200);
-    expect(json.choices[0].message.content).toBe(expected);
-    expect(json.choices[0].message.content).not.toContain("<easy-checkpoint>");
-    expect(json.choices[0].message.content).toContain(`<${EASY_COMPACTION_HISTORY_TAG}>`);
-    expect(json.choices[0].message.content).toContain(DEV_FAKE_COMPACTION_TRANSPORT_PROOF);
   });
 
   it("returns a standard tool call and then a deterministic tool-result reply", async () => {
