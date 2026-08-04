@@ -313,6 +313,13 @@ export interface CuratedModelEntry extends CuratedModelMeta {
   effort?: EffortSpec;
   /** Standard USD price per million tokens for the provider surface. */
   cost?: { input: number; output: number; cacheRead: number; cacheWrite: number };
+  /**
+   * Tokenizer identity (see CuratedModel.tokenizerFamily). Carried on the
+   * DISPLAY projection because the picker needs it: a switch between families
+   * cannot be size-checked in advance, so the UI warns instead of pretending
+   * to know. Compare for equality only.
+   */
+  tokenizerFamily?: string;
 }
 
 /** Dispatch projection used by provider setup and per-run registry construction. */
@@ -387,6 +394,7 @@ export function toModelEntry(m: CuratedModel): CuratedModelEntry {
     tagline: m.tagline,
     description: m.description,
     tokenUsage: m.tokenUsage,
+    tokenizerFamily: m.tokenizerFamily,
   };
 }
 

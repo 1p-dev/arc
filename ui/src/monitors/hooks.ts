@@ -427,6 +427,11 @@ export interface ModelChoice {
   recommended?: boolean;
   /** Relative token cost within the provider (low/average/high). */
   tokenUsage?: "low" | "average" | "high";
+  /** Tokeniser identity from the curated catalogue. Models sharing a family
+   *  count tokens identically; across families a measurement taken on one says
+   *  nothing about the other, so the picker cannot size-check the switch in
+   *  advance and warns instead. Compare for equality only — never parse it. */
+  tokenizerFamily?: string;
   /** Per-model effort surface from the curated catalogue (UI mirror of the
    *  gateway EffortSpec). Absent on uncurated models — treat as a generic
    *  binary surface derived from `reasoning`. */

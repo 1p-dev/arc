@@ -78,7 +78,7 @@ export function getRecommendation(
  */
 const MODEL_FIT_DOWNSIZE_MARGIN = 1.05;
 
-export type ModelFitStatus = "fits" | "too-small" | "unknown";
+export type ModelFitStatus = "fits" | "too-small" | "unknown" | "cross-family";
 
 /**
  * `currentSessionTokens` is the session_index `inputTokens` column, which is
@@ -101,11 +101,26 @@ export type ModelFitStatus = "fits" | "too-small" | "unknown";
  * and behaviour reduces to the previous shape.
  */
 export function getModelFitStatus(
-  model: { contextWindow?: number },
+  model: { contextWindow?: number; tokenizerFamily?: string },
   currentSessionTokens: number | undefined,
   sourceContextWindow?: number,
+  activeTokenizerFamily?: string,
 ): ModelFitStatus {
   if (currentSessionTokens === undefined || currentSessionTokens <= 0) return "fits";
+  // A size comparison across tokeniser families is meaningless, so refuse to
+  // make one. Anthropic changed tokeniser at Opus 4.7 and the same thread
+  // measures roughly 44% larger on the newer side; a thread sized on one side
+  // would be flagged "too small" for a model that would hold it comfortably.
+  // This outranks the numeric verdict rather than adjusting it, because there
+  // is no correction factor we trust. The gateway admits the switch and the
+  // provider decides; the picker's job is to warn, not to block.
+  if (
+    activeTokenizerFamily &&
+    model.tokenizerFamily &&
+    activeTokenizerFamily !== model.tokenizerFamily
+  ) {
+    return "cross-family";
+  }
   const ctx = model.contextWindow;
   if (!ctx || ctx <= 0) return "unknown";
   const effective =
@@ -415,6 +430,9 @@ export function ModelPickerModal({
     );
   }, [currentModel, models]);
   const sourceContextWindow = activeModel?.contextWindow;
+  const activeTokenizerFamily = activeModel?.tokenizerFamily;
+  // Armed cross-family row: the first click warns, the second commits.
+  const [armedCrossFamilyId, setArmedCrossFamilyId] = useState<string | null>(null);
 
   // Group filtered models into families via the shared open-fallback grouping
   // (same module the chat popover uses), sorted within each group. When a
@@ -432,7 +450,11 @@ export function ModelPickerModal({
       const fits: ModelChoice[] = [];
       const tooSmall: ModelChoice[] = [];
       for (const m of tierSorted) {
-        if (getModelFitStatus(m, currentSessionTokens, sourceContextWindow) === "too-small") tooSmall.push(m);
+        if (
+          getModelFitStatus(m, currentSessionTokens, sourceContextWindow, activeTokenizerFamily) ===
+          "too-small"
+        )
+          tooSmall.push(m);
         else fits.push(m);
       }
       return { family, models: [...fits, ...tooSmall] };
@@ -678,7 +700,16 @@ export function ModelPickerModal({
                         currentModel === qualifiedId ||
                         currentModel === m.id;
                       const recommendation = getRecommendation(m);
-                      const fit = getModelFitStatus(m, currentSessionTokens, sourceContextWindow);
+                      const fit = getModelFitStatus(
+                        m,
+                        currentSessionTokens,
+                        sourceContextWindow,
+                        activeTokenizerFamily,
+                      );
+                      // Never blocked: we cannot size-check across families,
+                      // so the row stays live and asks for a confirmation.
+                      const crossFamily = fit === "cross-family" && !selected;
+                      const armed = crossFamily && armedCrossFamilyId === qualifiedId;
                       // Never disable the currently-active model: if the
                       // thread grew past its window after selection, the user
                       // still needs the row clickable to switch away or clear.
@@ -719,13 +750,22 @@ export function ModelPickerModal({
                                 return;
                               }
                               if (tooSmall) return;
+                              // Cross-family: warn once, then honour the choice.
+                              // Never refuse -- only the provider knows whether
+                              // the thread fits, and compaction handles it if not.
+                              if (crossFamily && !armed) {
+                                setArmedCrossFamilyId(qualifiedId);
+                                return;
+                              }
                               if (selected && onClear) onClear();
                               else onSelect(qualifiedId);
                             }}
                             title={
                               notChat
                                 ? `${displayModelName(m)} is a specialist (image/translate) — it cannot run chats or agents, so it can't be selected here.`
-                                : tooSmall && effectiveTokens
+                                : crossFamily
+                                  ? `${displayModelName(m)} counts tokens differently from your current model, so this thread's size can't be checked in advance — it may need compacting on the next turn.${armed ? " Click again to switch." : " Click to continue."}`
+                                  : tooSmall && effectiveTokens
                                   ? `Compaction needed: this thread is ~${formatContextWindow(effectiveTokens)}; ${displayModelName(m)}'s window is ${formatContextWindow(m.contextWindow)}.${showCompactCta ? " Click to compact this thread." : ""}`
                                   : selected
                                     ? onClear

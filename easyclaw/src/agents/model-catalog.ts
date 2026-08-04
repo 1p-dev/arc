@@ -24,6 +24,13 @@ export type ModelCatalogEntry = {
   contextWindow?: number;
   reasoning?: boolean;
   input?: ModelInputType[];
+  /**
+   * Tokenizer identity from the curated catalogue. Models sharing a family
+   * count tokens identically; across families a stored prompt measurement does
+   * not transfer, so a switch cannot be size-checked in advance. Absent means
+   * "this provider's own family" -- see curatedTokenizerFamily.
+   */
+  tokenizerFamily?: string;
   /** Role suitability grades from the curated catalogue (see routing/roles.ts). */
   capabilities?: Record<string, ModelCapabilityGrade>;
   /** Public release date (ISO YYYY-MM-DD) from the curated catalogue; display only. */
@@ -433,6 +440,7 @@ export async function loadModelCatalog(params?: {
             recommended: projected.recommended,
             tokenUsage: projected.tokenUsage,
             cost: projected.cost,
+            tokenizerFamily: projected.tokenizerFamily,
           });
         }
       }
