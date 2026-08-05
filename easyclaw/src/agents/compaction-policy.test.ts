@@ -386,3 +386,54 @@ describe("compactor input budget clamp", () => {
     if (clamped.ok) expect(clamped.compactablePrefixTokens).toBeGreaterThan(0);
   });
 });
+
+describe("compactor budget floor with an open trailing turn", () => {
+  // The live 2026-08-05 shape: an incomplete final turn pins the retained
+  // suffix, and the budget floor was discarded exactly when it mattered.
+  const turns = [
+    ...Array.from({ length: 20 }, (_, i) => ({
+      turnId: `t${i}`,
+      tokens: 10_000, // secret-scan-ok -- token count
+      complete: true,
+    })),
+    { turnId: "open", tokens: 180, complete: false }, // secret-scan-ok -- token count
+  ];
+
+  function run(compactorInputBudgetTokens?: number) {
+    return resolveCompactionPolicy({
+      contextWindowTokens: 1_000_000, // secret-scan-ok -- token count
+      configuredReserveTokens: 20_000, // secret-scan-ok -- token count
+      configuredKeepRecentTokens: 5_000, // secret-scan-ok -- token count
+      immutablePromptTokens: 1_000, // secret-scan-ok -- token count
+      compactableTurns: turns,
+      force: false,
+      compactorInputBudgetTokens,
+    });
+  }
+
+  it("honours the floor even though the suffix is pinned", () => {
+    const clamped = run(120_000);
+    expect(clamped.ok).toBe(true);
+    if (clamped.ok) {
+      expect(clamped.compactablePrefixTokens).toBeLessThanOrEqual(120_000);
+    }
+  });
+
+  it("reports the clamp from what selection actually did", () => {
+    const clamped = run(120_000);
+    if (clamped.ok) {
+      const clamp = clamped.clamps.find((c) => c.field === "compactablePrefixTokens");
+      expect(clamp?.reason).toBe("compactor_input_budget");
+      // The reported effective figure must equal the real prefix, not the ask.
+      expect(clamp?.effective).toBe(clamped.compactablePrefixTokens);
+    }
+  });
+
+  it("leaves a pinned suffix alone when no floor is required", () => {
+    const unclamped = run();
+    expect(unclamped.ok).toBe(true);
+    if (unclamped.ok) {
+      expect(unclamped.clamps.some((c) => c.field === "compactablePrefixTokens")).toBe(false);
+    }
+  });
+});
