@@ -59,6 +59,7 @@ import {
   type CompactionMechanism,
 } from "../compaction-policy.js";
 import { EASY_COMPACTION_CHECKPOINT_TARGET_TOKENS } from "../compaction-prompt.js";
+import { resolveCompactorSourceTrust } from "../compaction-source-trust.js";
 
 /**
  * The compactor's own instruction block, which is not visible from here.
@@ -1629,11 +1630,34 @@ export async function compactEmbeddedPiSessionDirect(
           // the sanity check below becomes a no-op instead of crashing compaction.
         }
         const sourceContextMessages = readCompactionContextMessages(sessionManager);
+        // Two hardcoded catalogue facts decide whether the compactor has to
+        // check its own source size: the tokeniser family the thread was last
+        // measured on, and whether this window is smaller than that one. The
+        // measuring model is stamped on the session entry by
+        // `deriveSessionTokenUsageSnapshot`; an absent one resolves to trusted,
+        // which costs at most a round trip through the compactor's halving.
+        const sourceTrust = resolveCompactorSourceTrust({
+          previous:
+            headerSessionEntry?.usageModelProvider && headerSessionEntry.usageModel
+              ? {
+                  provider: headerSessionEntry.usageModelProvider,
+                  id: headerSessionEntry.usageModel,
+                }
+              : undefined,
+          compactor: { provider, id: modelId },
+        });
+        if (!sourceTrust.trusted) {
+          log.info(
+            `[compaction] source untrusted (${sourceTrust.reason}); the compactor will size ` +
+              `its own work. measuredOn=${headerSessionEntry?.usageModelProvider}/` +
+              `${headerSessionEntry?.usageModel} compactor=${provider}/${modelId}`,
+          );
+        }
         const clearActiveCompactionOperationId =
           compactionRuntimeDeps.setActiveCompactionOperationId(
             sessionManager,
             compactionOperationId,
-            { forcedFirstKeptEntryId },
+            { forcedFirstKeptEntryId, compactorSourceUntrusted: !sourceTrust.trusted },
           );
         const result = await (async () => {
           try {

@@ -50,10 +50,15 @@ export const getCompactionSafeguardRuntime = registry.get;
 export function setActiveCompactionOperationId(
   sessionManager: unknown,
   operationId: string,
-  options?: { forcedFirstKeptEntryId?: string },
+  options?: { forcedFirstKeptEntryId?: string; compactorSourceUntrusted?: boolean },
 ): () => void {
   const previous = registry.get(sessionManager);
   const next = { ...(previous ?? {}), activeOperationId: operationId };
+  if (options?.compactorSourceUntrusted === true) {
+    next.compactorSourceUntrusted = true;
+  } else {
+    delete next.compactorSourceUntrusted;
+  }
   if (options?.forcedFirstKeptEntryId) {
     next.forcedFirstKeptEntryId = options.forcedFirstKeptEntryId;
   } else {
