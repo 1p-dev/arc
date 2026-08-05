@@ -1004,6 +1004,7 @@ export function sessionIndexAddTokens(params: {
    * are stored as the turn's prompt-side truth instead.
    */
   lastTurnInput?: number;
+  lastTurnOutput?: number;
   lastTurnCacheRead?: number;
   lastTurnCacheWrite?: number;
 }): boolean {
@@ -1020,6 +1021,10 @@ export function sessionIndexAddTokens(params: {
   const lastTurnPromptTokens = normalizeTokenCount(params.lastTurnPromptTokens); // secret-scan-ok -- numeric usage count
   const lastTurnInput =
     params.lastTurnInput !== undefined ? normalizeTokenCount(params.lastTurnInput) : input;
+  // Falls back to the summed output only for gateways that predate the
+  // last-call figure; newer ones supply the final sub-call's completion.
+  const lastTurnOutput =
+    params.lastTurnOutput !== undefined ? normalizeTokenCount(params.lastTurnOutput) : output;
   const lastTurnCacheRead =
     params.lastTurnCacheRead !== undefined
       ? normalizeTokenCount(params.lastTurnCacheRead)
@@ -1065,7 +1070,7 @@ export function sessionIndexAddTokens(params: {
     lastTurnPromptTokens,
     lastTurnPromptTokens,
     lastTurnInput,
-    output,
+    lastTurnOutput,
     lastTurnCacheRead,
     lastTurnCacheWrite,
     input,

@@ -279,9 +279,16 @@ export function installSessionIndexHooks(api: OpenClawPluginApi): void {
     // Newer gateways ship it as `lastCallUsage`; absent that, the summed
     // figures remain the (legacy, inflated) fallback below.
     const lastCall = _event.lastCallUsage as
-      | { input?: number; cacheRead?: number; cacheWrite?: number }
+      | { input?: number; output?: number; cacheRead?: number; cacheWrite?: number }
       | undefined;
     const lastTurnInput = typeof lastCall?.input === "number" ? lastCall.input : undefined;
+    // Output joins its three siblings on the last call rather than the summed
+    // turn. It was the odd one out, which left the per-turn quartet mixing two
+    // different quantities, and it is also what the context gauge needs: the
+    // stored prompt is the FINAL sub-call's, so only that call's completion is
+    // missing from current occupancy. Adding the summed output instead would
+    // re-count every earlier sub-call reply, which the prompt already contains.
+    const lastTurnOutput = typeof lastCall?.output === "number" ? lastCall.output : undefined;
     const lastTurnCacheRead =
       typeof lastCall?.cacheRead === "number" ? lastCall.cacheRead : undefined;
     const lastTurnCacheWrite =
@@ -310,6 +317,7 @@ export function installSessionIndexHooks(api: OpenClawPluginApi): void {
         cacheWrite,
         lastTurnPromptTokens: lastTurnPromptTokens || undefined, // secret-scan-ok -- numeric usage count
         lastTurnInput,
+        lastTurnOutput,
         lastTurnCacheRead,
         lastTurnCacheWrite,
       });

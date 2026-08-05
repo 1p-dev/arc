@@ -299,6 +299,13 @@ export async function getSessionContextUsage(
   }
 
   const lastTurn = row?.lastTurnPromptTokens || 0;
+  // Current OCCUPANCY is the last outgoing prompt plus that call's reply. The
+  // stored prompt necessarily predates the completion it produced, which is
+  // why the gauge sat a turn behind and walls were hit with no warning. Only
+  // the FINAL sub-call's output is added -- every earlier reply in a tool loop
+  // is already inside that prompt. Reported separately from lastTurn so the
+  // response field keeps meaning exactly what its name says.
+  const lastTurnOccupancy = lastTurn > 0 ? lastTurn + (row?.lastTurnOutputTokens || 0) : 0;
   const cumulative = row?.inputTokens || 0;
   const hasAuthoritativeProjection =
     row?.contextProjectionSource === "transcript-path" ||
@@ -310,7 +317,7 @@ export async function getSessionContextUsage(
     // Transcript rewrites and completed compactions explicitly measure the
     // active path. Zero is therefore known-empty rather than a reason to use
     // lifetime input, and an over-window path is a real model-fit condition.
-    effective = lastTurn;
+    effective = lastTurnOccupancy;
     source = "last-turn";
   } else if (lastTurn > 0) {
     // We HAVE a per-turn figure. Use it when it physically fits the window
@@ -322,7 +329,7 @@ export async function getSessionContextUsage(
     // different question and, capped at the window, would falsely pin the gauge
     // to 100%. (The value self-heals on the next turn's llm_output.)
     if (!contextWindow || lastTurn <= contextWindow * 1.05) {
-      effective = lastTurn;
+      effective = lastTurnOccupancy;
       source = "last-turn";
     }
   } else if (cumulative > 0) {
