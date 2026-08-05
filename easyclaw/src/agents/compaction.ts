@@ -19,6 +19,7 @@ import {
   renderCanonicalCompactionSystemInstruction,
   renderEasyCompactionRequestEnvelope,
   sanitizeCheckpointLocatorMetadata,
+  isFatalCheckpointStructureReason,
   validateCheckpointStructure,
   validateCompactionReport,
   type CompactionCoveredRange,
@@ -26,6 +27,7 @@ import {
 } from "./compaction-prompt.js";
 import { summariseSource } from "./compaction-summariser.js";
 import {
+  CompactorEmptyResponseError,
   SummaryRequestOverflowError,
   buildEasyCompactorRequest,
   runEasyCompactorCall,
@@ -319,7 +321,20 @@ function finaliseV2Checkpoint(params: {
   const structure = validateCheckpointStructure(checkpoint, {
     expectedNonce: params.expectedNonce,
   });
-  if (!structure.ok) throw new CompactionCheckpointInvalidError(structure.reasons);
+  // Structure is not tested, only safety. Operator decision 2026-08-05: the
+  // heading grammar is a shape preference, and enforcing it discards usable
+  // summaries -- live that day a 7,423-character checkpoint was thrown away for
+  // omitting four headings, cancelling a compaction the session needed. Shape
+  // problems stay visible as diagnostics so drift is noticeable, but they no
+  // longer strand a thread.
+  const fatalReasons = structure.reasons.filter(isFatalCheckpointStructureReason);
+  if (fatalReasons.length > 0) throw new CompactionCheckpointInvalidError(fatalReasons);
+  if (structure.reasons.length > 0) {
+    log.warn(
+      `[compaction] checkpoint shape differs from the requested grammar ` +
+        `(${structure.reasons.join(", ")}); preserved.`,
+    );
+  }
   const sourceRange = resolveSerializedCompactionCoveredRange({
     serializedConversation: params.serializedConversation,
     expectedNonce: params.expectedNonce,
@@ -485,7 +500,11 @@ export async function summarizeInStagesV2(params: {
       // skills, so history that just overflowed an agent turn normally fits
       // here whole -- and the carrier preflights locally, so an attempt that
       // does not fit is refused without ever reaching the provider.
-      isOverflow: (error) => error instanceof SummaryRequestOverflowError,
+      // Both mean "this chunk was too much to handle": an explicit refusal, or
+      // an answer that came back empty. Dividing can clear either.
+      isOverflow: (error) =>
+        error instanceof SummaryRequestOverflowError ||
+        error instanceof CompactorEmptyResponseError,
       conservativeChunkChars,
       onOverflow: ({ units: overflowUnits, unitChars, reason }) => {
         // Warn, not info: dividing means the source genuinely did not fit one
@@ -531,9 +550,11 @@ export async function summarizeInStagesV2(params: {
     const kind =
       error instanceof SummaryRequestOverflowError
         ? `summary_request_overflow:${error.phase}`
-        : error instanceof CompactionCheckpointInvalidError
-          ? "checkpoint_invalid"
-          : "unknown";
+        : error instanceof CompactorEmptyResponseError
+          ? "empty_summary"
+          : error instanceof CompactionCheckpointInvalidError
+            ? "checkpoint_invalid"
+            : "unknown";
     log.error(
       `[compaction] FAILED after ${Date.now() - startedAt}ms outcome=${kind}: ` +
         `${error instanceof Error ? error.message : String(error)}. ${sizingContext}`,

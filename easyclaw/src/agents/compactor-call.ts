@@ -54,6 +54,23 @@ export class SummaryRequestOverflowError extends Error {
   }
 }
 
+/**
+ * The provider answered, but with nothing.
+ *
+ * Typed because dividing can clear it. Live 2026-08-05: an oversized source was
+ * correctly refused and halved, then one half came back empty -- a plain Error,
+ * which the summariser could not recognise as divisible, so halving stopped and
+ * the whole compaction died on a job it was one more split away from doing.
+ */
+export class CompactorEmptyResponseError extends Error {
+  readonly reason = "empty_summary" as const;
+
+  constructor() {
+    super("Compactor returned an empty summary.");
+    this.name = "CompactorEmptyResponseError";
+  }
+}
+
 export type EasyCompactorCallResult = {
   text: string;
   inputTokens: number;
@@ -186,7 +203,7 @@ export async function runEasyCompactorCall(params: {
   }
   const text = extractAssistantText(response).trim();
   if (!text) {
-    throw new Error("Compactor returned an empty summary.");
+    throw new CompactorEmptyResponseError();
   }
   const inputTokens = Math.max(
     0,

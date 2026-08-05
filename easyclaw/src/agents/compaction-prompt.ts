@@ -347,6 +347,30 @@ function hasMeaningfulSectionContent(value: string | undefined): boolean {
     .some((line) => !PLACEHOLDER_SECTION_VALUES.has(line));
 }
 
+/**
+ * Structure reasons that still refuse a checkpoint.
+ *
+ * Operator decision 2026-08-05: we do not structure-test the summary. Headings,
+ * their order, duplicates and placeholder sections are shape preferences, and
+ * enforcing them throws away good work -- live that day, Haiku returned a
+ * perfectly usable 7,423-character summary that was discarded for omitting four
+ * headings, cancelling a compaction the session needed.
+ *
+ * What survives is not typography. An EMPTY checkpoint would have us delete
+ * history in exchange for nothing, and leaked locator markers or operation
+ * nonces are internal metadata escaping into durable content. Both are safety,
+ * so both still refuse. Everything else is recorded and passed.
+ */
+const FATAL_CHECKPOINT_STRUCTURE_REASONS = new Set([
+  "empty_checkpoint",
+  "contains_locator_marker",
+  "contains_operation_nonce",
+]);
+
+export function isFatalCheckpointStructureReason(reason: string): boolean {
+  return FATAL_CHECKPOINT_STRUCTURE_REASONS.has(reason);
+}
+
 export function validateCheckpointStructure(
   checkpoint: string,
   options?: { expectedNonce?: string },

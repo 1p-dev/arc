@@ -10,6 +10,7 @@ import {
 } from "./compaction-prompt.js";
 import { CompactionCheckpointInvalidError, __testing, summarizeInStagesV2 } from "./compaction.js";
 import {
+  CompactorEmptyResponseError,
   runEasyCompactorCall as productionRunEasyCompactorCall,
   SummaryRequestOverflowError,
 } from "./compactor-call.js";
@@ -263,6 +264,64 @@ describe("single-pass v2 compaction", () => {
   // fabricated summary when the provider will not answer. Halving a refused
   // chunk is an internal division whose partials never leave the function, so
   // it does not violate that; giving up and persisting something anyway would.
+  // Operator decision 2026-08-05: we do not structure-test the summary. Live
+  // that day Haiku returned a usable 7,423-character checkpoint that was
+  // discarded for omitting four headings, cancelling a compaction the session
+  // needed.
+  it("keeps a summary that ignores the heading grammar", async () => {
+    const run = vi.fn<typeof productionRunEasyCompactorCall>(async ({ request }) => {
+      const citation =
+        summaryForEnvelope(request.userMessage).match(/\{"fromEntryId[^}]*\}/u)?.[0] ?? "";
+      return carrierResult(
+        `<easy-checkpoint>Worked on the carrier and landed it. ${citation}</easy-checkpoint>`,
+      );
+    });
+    __testing.setRunEasyCompactorCallForTest(run);
+
+    const result = await summarizeInStagesV2(
+      baseParams([markedUser("entry-a", 0), markedUser("entry-b", 1)]),
+    );
+
+    expect(result.checkpoint).toContain("Worked on the carrier");
+  });
+
+  it("still refuses an empty checkpoint, which would delete history for nothing", async () => {
+    const run = vi.fn<typeof productionRunEasyCompactorCall>(async () =>
+      carrierResult("<easy-checkpoint>   </easy-checkpoint>"),
+    );
+    __testing.setRunEasyCompactorCallForTest(run);
+
+    await expect(
+      summarizeInStagesV2(baseParams([markedUser("entry-a", 0), markedUser("entry-b", 1)])),
+    ).rejects.toBeInstanceOf(CompactionCheckpointInvalidError);
+  });
+
+  it("divides when a response comes back empty rather than giving up", async () => {
+    let emptied = false;
+    let firstEnvelope = "";
+    const run = vi.fn<typeof productionRunEasyCompactorCall>(async ({ request }) => {
+      if (!emptied) {
+        emptied = true;
+        firstEnvelope = request.userMessage;
+        // What the real carrier now throws for an empty body. Live 2026-08-05
+        // it was a plain Error, so halving could not recognise it and the whole
+        // compaction died one split away from succeeding.
+        throw new CompactorEmptyResponseError();
+      }
+      return carrierResult(
+        `<easy-checkpoint>${summaryForEnvelope(firstEnvelope)}</easy-checkpoint>`,
+      );
+    });
+    __testing.setRunEasyCompactorCallForTest(run);
+
+    const result = await summarizeInStagesV2(
+      baseParams([markedUser("entry-a", 0), markedUser("entry-b", 1)]),
+    );
+
+    expect(run.mock.calls.length).toBeGreaterThan(1);
+    expect(result.checkpoint).toContain("## Goal");
+  });
+
   it("fails rather than persisting a summary when every attempt overflows", async () => {
     const run = vi.fn<typeof productionRunEasyCompactorCall>(async () => {
       throw new SummaryRequestOverflowError("provider window exceeded", "provider");
