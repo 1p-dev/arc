@@ -14,6 +14,7 @@ import type { Run } from "../types.js";
 import {
   STANDARD_BOOTSTRAP_FILES,
   FORCE_DISABLED_FILES,
+  arePromptCataloguesHidden,
   getPromptConfigCached,
   getEnabledCustomFiles,
   isBootstrapFileEnabled,
@@ -590,7 +591,8 @@ export function installPromptBuilderHook(api: OpenClawPluginApi): void {
     // is noise -- pass isSandbox so the sandbox branch (hinted: []) applies.
     const toolsVisibility = resolveToolVisibility(promptConfig, agentId, sessionKey, sandboxed);
     console.log(
-      `[tools-visibility] agent=${agentId} force=${toolsVisibility.forceLoaded.length} hinted=${toolsVisibility.hinted.length} discoverable=${toolsVisibility.discoverable.length}`,
+      `[tools-visibility] agent=${agentId} force=${toolsVisibility.forceLoaded.length} hinted=${toolsVisibility.hinted.length} discoverable=${toolsVisibility.discoverable.length}` +
+        (arePromptCataloguesHidden() ? " catalogues=hidden" : ""),
     );
     // Sandboxed agents receive their callable schemas through the API tools
     // field, but must not see the host's broader tool or toolset catalogue in

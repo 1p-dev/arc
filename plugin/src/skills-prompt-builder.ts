@@ -13,7 +13,7 @@
  */
 
 import * as nodePath from "node:path";
-import { getCacheSharedSkillNames } from "./prompt-config.js";
+import { arePromptCataloguesHidden, getCacheSharedSkillNames } from "./prompt-config.js";
 import type { ResolvedSkillVisibility } from "./skills-visibility.js";
 
 /**
@@ -55,6 +55,8 @@ export function buildHintedSection(
   skills: ResolvedSkillVisibility["hinted"],
   heading = "## Available Skills",
 ): string {
+  // Temporary experiment: catalogue tables off, discovery via search only.
+  if (arePromptCataloguesHidden()) return "";
   if (skills.length === 0) return "";
 
   const rows = skills.map((s) => {

@@ -484,6 +484,28 @@ export function getCacheSharedSkillNames(): CacheSharedSkillNames {
   return CACHE_SHARED_SKILL_NAMES;
 }
 
+/**
+ * TEMPORARY experiment switch: drop the catalogue tables from the base prompt.
+ *
+ * Set `OPENCLAW_HIDE_PROMPT_CATALOGUES=1` and the hinted-skills tables
+ * (`## Available Skills` / `## Additional Skills` / `## Agent Skills`), the
+ * hinted-tools table (`## Available Tools`) and the toolsets table all render
+ * empty. Nothing else changes: force-loaded skills and tools are untouched,
+ * and every catalogued entry stays reachable through `context_search`,
+ * `skills_load`, `tools_search` and `tools_load`.
+ *
+ * The point is to measure what those tables are actually buying. They are the
+ * largest variable block in the prompt, and the same ground is covered by the
+ * search tools; if agents cope without them, the tables should be replaced by
+ * feeding the list into `context_search` rather than into every prompt.
+ *
+ * Env-only and read per call, so it flips with a gateway restart and no
+ * deploy. Delete this switch once the question is settled.
+ */
+export function arePromptCataloguesHidden(): boolean {
+  return /^(1|true|yes|on)$/i.test((process.env.OPENCLAW_HIDE_PROMPT_CATALOGUES ?? "").trim());
+}
+
 // ---------------------------------------------------------------------------
 // Tiered tools defaults (mirrors the skills tier model -- see
 // planning/tiered-tools-visibility/README.md). Force-loaded = full schema on

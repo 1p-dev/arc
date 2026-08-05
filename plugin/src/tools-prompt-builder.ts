@@ -12,6 +12,7 @@
  * prompt.
  */
 
+import { arePromptCataloguesHidden } from "./prompt-config.js";
 import type { ResolvedToolVisibility } from "./tools-visibility.js";
 import { listToolsets } from "./toolsets.js";
 
@@ -22,6 +23,8 @@ import { listToolsets } from "./toolsets.js";
 export function buildHintedToolsSection(
   tools: ResolvedToolVisibility["hinted"],
 ): string {
+  // Temporary experiment: catalogue tables off, discovery via search only.
+  if (arePromptCataloguesHidden()) return "";
   if (tools.length === 0) return "";
 
   const rows = tools
@@ -49,6 +52,8 @@ export function buildHintedToolsSection(
  * promotes a whole group with one `tools_load` call.
  */
 export function buildToolsetsSection(): string {
+  // Temporary experiment: catalogue tables off, discovery via search only.
+  if (arePromptCataloguesHidden()) return "";
   const sets = listToolsets();
   if (sets.length === 0) return "";
 

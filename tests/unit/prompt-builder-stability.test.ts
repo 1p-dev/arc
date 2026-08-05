@@ -46,6 +46,7 @@ vi.mock("../../plugin/src/prompt-config.js", () => ({
   isBootstrapFileEnabled: () => false,
   shouldSuppressBasePrompt: () => false,
   getCustomBasePrompt: () => promptState.customBase,
+  arePromptCataloguesHidden: () => false,
   getCacheSharedSkillNames: () => ({
     forceLoaded: new Set(["nano-loop", "nano-saving-memory", "nano-agent-security"]),
     hinted: new Set(),
