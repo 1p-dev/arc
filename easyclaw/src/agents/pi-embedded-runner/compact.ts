@@ -61,11 +61,21 @@ import {
 import { EASY_COMPACTION_CHECKPOINT_TARGET_TOKENS } from "../compaction-prompt.js";
 
 /**
- * Generous stand-in for the compactor's own instruction block, which is not
- * visible from here. Over-stating it only costs an extra compaction pass;
- * under-stating it leaves a thread uncompactable while looking fixed.
+ * The compactor's own instruction block, which is not visible from here.
+ *
+ * Measured 2026-08-05: `assets/compaction/checkpoint-instructions.md` renders to
+ * roughly 800 tokens on Haiku. 1,500 leaves room for the operator-owned focus
+ * and additional-instruction slots to grow without anyone re-measuring.
+ *
+ * The previous value was a deliberately generous 8,000 placed before the real
+ * figure was known, because the error directions are not symmetric:
+ * over-stating lowers the budget and costs at most an extra compaction pass,
+ * while under-stating raises it, clamps too little, and leaves a thread
+ * uncompactable while appearing fixed. Now that it is measured the slack is
+ * returned to the source budget -- about 6,500 tokens more compacted per pass,
+ * and a correspondingly smaller retained trail.
  */
-const COMPACTOR_FIXED_INPUT_ALLOWANCE_TOKENS = 8_000; // secret-scan-ok -- token allowance
+const COMPACTOR_FIXED_INPUT_ALLOWANCE_TOKENS = 1_500; // secret-scan-ok -- token allowance
 import {
   hasMeaningfulConversationContent,
   isRealConversationMessage,
