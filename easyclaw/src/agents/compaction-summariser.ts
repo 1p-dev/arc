@@ -73,9 +73,42 @@ export type SummariseParams = {
   isOverflow?: (error: unknown) => boolean;
   /** Notified on every refusal that causes a split, before the split happens. */
   onOverflow?: (info: { units: number; unitChars: number; reason: string }) => void;
+  /**
+   * Divide up front instead of attempting the whole source.
+   *
+   * Supplied ONLY when a hardcoded catalogue fact changed -- a different
+   * tokeniser family, or a smaller context window -- so the earlier fit no
+   * longer proves anything. There, and only there, an estimate earns its place,
+   * and it is deliberately over-safe: `chunkChars` should sit well under what
+   * the caller believes a request can carry, because we have just established
+   * the estimate is untrustworthy in exactly this case.
+   *
+   * Over-division costs a combine pass. Under-division costs a round trip on a
+   * payload we already suspect. Absent means attempt the whole thing.
+   */
+  conservativeChunkChars?: number;
   signal: AbortSignal;
   call: SummariseCall;
 };
+
+/** Pack units into groups no larger than `chunkChars`, never splitting one. */
+function packUnits(units: readonly string[], chunkChars: number): string[][] {
+  const limit = Math.max(1, Math.floor(chunkChars));
+  const chunks: string[][] = [];
+  let current: string[] = [];
+  let currentChars = 0;
+  for (const unit of units) {
+    if (current.length > 0 && currentChars + unit.length > limit) {
+      chunks.push(current);
+      current = [];
+      currentChars = 0;
+    }
+    current.push(unit);
+    currentChars += unit.length;
+  }
+  if (current.length > 0) chunks.push(current);
+  return chunks;
+}
 
 /**
  * Summarise `source`, whatever its size.
@@ -135,7 +168,17 @@ export async function summariseSource(params: SummariseParams): Promise<Summaris
     }
   };
 
-  const partials = await summarise([...units]);
+  // Normally ONE group holding everything: nothing divides work the provider
+  // has not refused. A conservative plan appears only when a changed catalogue
+  // fact means the earlier fit no longer proves anything.
+  const groups = params.conservativeChunkChars
+    ? packUnits(units, params.conservativeChunkChars)
+    : [[...units]];
+
+  const partials: string[] = [];
+  for (const group of groups) {
+    partials.push(...(await summarise(group)));
+  }
   const finish = (summary: string): SummariseResult => ({
     summary,
     passes,

@@ -253,6 +253,7 @@ async function runV2CompactorPass(params: {
   contextWindowTokens: number;
   checkpointOutputAllowanceTokens?: number;
   reportOutputAllowanceTokens?: number;
+  enforceSourcePreflight?: boolean;
 }) {
   const userEnvelope = renderEasyCompactionRequestEnvelope({
     previousSummary: params.previousSummary,
@@ -285,6 +286,7 @@ async function runV2CompactorPass(params: {
     contextWindowTokens: params.contextWindowTokens, // secret-scan-ok: token budget
     checkpointOutputAllowanceTokens: params.checkpointOutputAllowanceTokens, // secret-scan-ok: token budget
     reportOutputAllowanceTokens: params.reportOutputAllowanceTokens, // secret-scan-ok: token budget
+    enforceSourcePreflight: params.enforceSourcePreflight,
   });
   if (result.summaryNotSmaller) {
     log.warn(
@@ -370,6 +372,12 @@ export async function summarizeInStagesV2(params: {
   reportInstructions?: string;
   variant?: EasyCompactionPromptVariant;
   expectedNonce: string;
+  /**
+   * A hardcoded catalogue fact changed since the thread was measured, so the
+   * earlier fit no longer proves the source will fit one request. Turns on the
+   * carrier's own size check and a deliberately over-safe up-front division.
+   */
+  sourceUntrusted?: boolean;
   checkpointOutputAllowanceTokens?: number;
   reportOutputAllowanceTokens?: number;
   parts?: number;
@@ -450,7 +458,21 @@ export async function summarizeInStagesV2(params: {
     `target=${targetTokens} fixedEnvelopeChars=${fixedEnvelope.length} ` +
     `instructionChars=${chunkInstructions.length}`;
 
-  log.info(`[compaction] start: one attempt over ${units.length} unit(s). ${sizingContext}`);
+  // Estimates live HERE and nowhere else on this path: only a changed
+  // catalogue fact admits one, and then it is deliberately over-safe.
+  const untrusted = params.sourceUntrusted === true;
+  const conservativeChunkChars = untrusted
+    ? Math.max(
+        1,
+        Math.floor(Math.max(1, contextWindowTokens - targetTokens - 1_000) * charsPerToken * 0.5),
+      )
+    : undefined;
+  log.info(
+    untrusted
+      ? `[compaction] start: source untrusted, dividing ${units.length} unit(s) ` +
+          `at ${conservativeChunkChars} chars per pass. ${sizingContext}`
+      : `[compaction] start: one attempt over ${units.length} unit(s). ${sizingContext}`,
+  );
 
   const summarise = async () =>
     summariseSource({
@@ -464,6 +486,7 @@ export async function summarizeInStagesV2(params: {
       // here whole -- and the carrier preflights locally, so an attempt that
       // does not fit is refused without ever reaching the provider.
       isOverflow: (error) => error instanceof SummaryRequestOverflowError,
+      conservativeChunkChars,
       onOverflow: ({ units: overflowUnits, unitChars, reason }) => {
         // Warn, not info: dividing means the source genuinely did not fit one
         // request. It recovers, but it is the signal that this thread is past
@@ -488,6 +511,7 @@ export async function summarizeInStagesV2(params: {
           signal,
           checkpointOutputAllowanceTokens: maxOutputTokens, // secret-scan-ok -- token budget
           reportOutputAllowanceTokens: params.reportOutputAllowanceTokens, // secret-scan-ok -- token budget
+          enforceSourcePreflight: untrusted,
         });
         if (!decoded.ok) {
           throw new CompactionCheckpointInvalidError([`checkpoint_decode_${decoded.reason}`]);

@@ -2446,6 +2446,17 @@ export function curatedTokenizerFamily(provider: string, id: string): string {
 }
 
 /**
+ * The curated context window for a model, if we hold a row for it.
+ *
+ * A hardcoded catalogue fact, not a measurement. `undefined` means we have no
+ * row and therefore no fact -- callers must not substitute a guess.
+ */
+export function curatedContextWindow(provider: string, id: string): number | undefined {
+  const window = findCuratedRowFuzzy(provider, id)?.contextWindow;
+  return typeof window === "number" && Number.isFinite(window) && window > 0 ? window : undefined;
+}
+
+/**
  * True when a prompt-token measurement taken on one model is exact for the
  * other. This is the ONLY sanctioned way to decide whether a stored size may
  * be reused across a model change; everything else must treat it as unknown.

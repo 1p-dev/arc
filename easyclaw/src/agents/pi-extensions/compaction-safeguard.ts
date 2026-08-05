@@ -1198,6 +1198,7 @@ export default function compactionSafeguardExtension(api: ExtensionAPI): void {
         variant: preparation.isSplitTurn ? "split_turn" : undefined,
         continuityHints: retainedTrailContinuityHint,
         expectedNonce: operationId,
+        sourceUntrusted: runtime?.compactorSourceUntrusted === true,
       });
       const summary = summaryArtifacts.checkpoint;
       warnIfCompactionArtifactExceedsSoftTarget({

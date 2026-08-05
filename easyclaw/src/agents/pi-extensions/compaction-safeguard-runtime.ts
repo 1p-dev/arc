@@ -8,6 +8,15 @@ export type CompactionSafeguardRuntimeValue = {
   /** Exact raw user-entry turn start selected by Easy's complete-turn policy. */
   forcedFirstKeptEntryId?: string;
   safeguardEnabled?: boolean;
+  /**
+   * The compactor may check its own source size before sending.
+   *
+   * Set only when a hardcoded catalogue fact changed since the thread was
+   * measured -- a different tokeniser family, or a smaller context window.
+   * Absent means the earlier fit still holds and the compactor sends the whole
+   * source, letting the provider be the only authority.
+   */
+  compactorSourceUntrusted?: boolean;
   maxHistoryShare?: number;
   contextWindowTokens?: number;
   identifierPolicy?: AgentCompactionIdentifierPolicy;
