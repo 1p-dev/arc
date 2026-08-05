@@ -83,6 +83,13 @@ easyclaw/vendor/
 !easyclaw/assets/engram/
 !easyclaw/assets/engram/**
 
+# The compactor's instruction text, likewise copied into dist during the build.
+# Without these the image builds clean and compaction fails only at runtime,
+# because the bare-metal dev hosts build from a source checkout and never see
+# this file.
+!easyclaw/assets/compaction/
+!easyclaw/assets/compaction/**
+
 # Needed for building the Canvas A2UI bundle during image builds.
 # Keep the rest of apps/ and vendor/ excluded to avoid a large build context.
 !easyclaw/apps/shared/
