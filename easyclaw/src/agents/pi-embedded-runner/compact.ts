@@ -115,9 +115,7 @@ import {
   validateAnthropicTurns,
   validateGeminiTurns,
 } from "../pi-embedded-helpers.js";
-import {
-  setActiveCompactionOperationId,
-} from "../pi-extensions/compaction-safeguard-runtime.js";
+import { setActiveCompactionOperationId } from "../pi-extensions/compaction-safeguard-runtime.js";
 import {
   ensureRuntimeAuthForModel,
   installRuntimeApiKeyResolver,
@@ -1538,22 +1536,13 @@ export async function compactEmbeddedPiSessionDirect(
           const compactableTurns = collectCompactionBranchTurns(compactionBranchEntries);
           const configuredReserveTokens = settingsManager.getCompactionReserveTokens(); // secret-scan-ok
           const configuredKeepRecentTokens = settingsManager.getCompactionKeepRecentTokens(); // secret-scan-ok
-          // What one compactor request can carry, so the policy cannot select
-          // more source than the compactor is able to accept. Without this the
-          // compactor rejects the selection at preflight and nothing tells the
-          // policy its choice was impossible, so every retry repeats it.
-          //
-          // COMPACTOR_FIXED_INPUT_ALLOWANCE_TOKENS is deliberately generous.
-          // The compactor's real instruction block is not visible here, and the
-          // error directions are not symmetric: over-stating it lowers the
-          // budget, clamps harder and costs at most an extra pass, while
-          // under-stating it raises the budget, clamps too little and leaves the
-          // original failure reachable while appearing fixed.
-          const compactorBudget = resolveCompactorInputBudget({
-            contextWindowTokens: params.tokenBudget ?? ctxInfo.tokens, // secret-scan-ok -- token budget
-            fixedInputTokens: COMPACTOR_FIXED_INPUT_ALLOWANCE_TOKENS, // secret-scan-ok -- token budget
-            checkpointOutputAllowanceTokens: EASY_COMPACTION_CHECKPOINT_TARGET_TOKENS, // secret-scan-ok -- token budget
-          });
+          // The policy picks a CUT POINT and nothing else. It used to also
+          // predict what one compactor request could carry and shrink the prefix
+          // to fit, using a deliberately generous guess at an instruction block
+          // it cannot see. That is gone: the compactor sizes its own work and
+          // divides when it has to, so nothing out here needs to model its
+          // capacity. A prefix larger than one request is now the compactor's
+          // problem to solve, not the caller's to pre-empt.
           const policy = resolveCompactionPolicy({
             contextWindowTokens: params.tokenBudget ?? ctxInfo.tokens,
             configuredReserveTokens,
@@ -1562,9 +1551,6 @@ export async function compactEmbeddedPiSessionDirect(
             observedContextTokens: observedTokenCount,
             compactableTurns,
             force: mechanism === "overflow_recovery" || params.force === true,
-            compactorInputBudgetTokens: compactorBudget.ok // secret-scan-ok -- token budget
-              ? compactorBudget.inputBudgetTokens
-              : undefined,
           });
           log.info(
             `[compaction-policy] mechanism=${mechanism} outcome=${policy.ok ? "compact" : policy.reason} ` +

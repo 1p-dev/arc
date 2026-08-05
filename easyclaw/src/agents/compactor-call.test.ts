@@ -70,45 +70,55 @@ describe("runEasyCompactorCall", () => {
     expect(options).toMatchObject({ maxRetries: 0, maxTokens: 8_000 });
   });
 
-  it("uses spare physical output capacity beyond the nominal artefact targets", async () => {
+  it("asks for the target, bounded only by what the model can emit", async () => {
     const complete = vi.fn<CompleteSimpleLike>(async () => response("summary"));
     const roomyModel = {
       ...model,
       contextWindow: 64_000,
       maxTokens: 40_000,
     } as Model<"openai-responses">;
-    const request = buildEasyCompactorRequest({
-      systemInstruction: "Summarize only.",
-      userEnvelope: "<conversation>source</conversation>",
-      estimatedFixedInputTokens: 2_000,
-      estimatedSourceInputTokens: 4_000,
-    });
 
-    const result = await runEasyCompactorCall({
-      request,
+    await runEasyCompactorCall({
+      request: buildEasyCompactorRequest({
+        systemInstruction: "Summarize only.",
+        userEnvelope: "<conversation>source</conversation>",
+        estimatedFixedInputTokens: 2_000,
+        estimatedSourceInputTokens: 4_000,
+      }),
       model: roomyModel,
       signal: new AbortController().signal,
       contextWindowTokens: 64_000,
+      checkpointOutputAllowanceTokens: 9_000,
       complete,
     });
 
-    const options = complete.mock.calls[0]?.[2];
-    const nominalTargets =
-      result.budget.checkpointOutputAllowanceTokens +
-      result.budget.reportOutputAllowanceTokens +
-      result.budget.outputFramingAllowanceTokens;
-    expect(options?.maxTokens).toBe(40_000);
-    expect(options?.maxTokens).toBeGreaterThan(nominalTargets);
-    expect(options?.maxTokens).toBeLessThanOrEqual(roomyModel.maxTokens);
-    expect(
-      request.estimatedFixedInputTokens +
-        request.estimatedSourceInputTokens +
-        (options?.maxTokens ?? 0) +
-        result.budget.headroomTokens,
-    ).toBeLessThanOrEqual(result.budget.providerContractTokens);
+    // The ask used to be derived by subtracting our ESTIMATE of the source from
+    // the window, which shrank the answer exactly when the source was large.
+    // It is now just the target: no estimate reaches the output allowance.
+    expect(complete.mock.calls[0]?.[2]?.maxTokens).toBe(9_000);
   });
 
-  it("enforces source plus both outputs plus fixed 1,000-token headroom", async () => {
+  it("sends an oversized request rather than refusing it on our own estimate", async () => {
+    const complete = vi.fn<CompleteSimpleLike>(async () => response("summary"));
+    await runEasyCompactorCall({
+      request: buildEasyCompactorRequest({
+        systemInstruction: "Summarize.",
+        userEnvelope: "source",
+        estimatedFixedInputTokens: 2_000,
+        estimatedSourceInputTokens: 24_001,
+      }),
+      model,
+      signal: new AbortController().signal,
+      contextWindowTokens: 32_000,
+      complete,
+    });
+
+    // The compactor request sheds the base prompt, tools and skills, so an
+    // estimate that says "too big" is normally wrong. The provider decides.
+    expect(complete).toHaveBeenCalledTimes(1);
+  });
+
+  it("refuses on the estimate only when the caller asks it to", async () => {
     const complete = vi.fn<CompleteSimpleLike>(async () => response("summary"));
     await expect(
       runEasyCompactorCall({
@@ -121,6 +131,7 @@ describe("runEasyCompactorCall", () => {
         model,
         signal: new AbortController().signal,
         contextWindowTokens: 32_000,
+        enforceSourcePreflight: true,
         complete,
       }),
     ).rejects.toMatchObject({ reason: "summary_request_overflow", phase: "preflight" });

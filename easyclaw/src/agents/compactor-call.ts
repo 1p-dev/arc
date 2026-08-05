@@ -6,12 +6,15 @@ import type {
   ProviderHeaders,
   SimpleStreamOptions,
 } from "@earendil-works/pi-ai";
-import { retryAsync } from "../infra/retry.js";
-import { resolveCompactorInputBudget } from "./compaction-policy.js";
-import { completeSimple } from "./pi-api-registry.js";
 import { curatedTokenizerFamily } from "../catalog/curated-models.js";
-import { isLikelyContextOverflowError } from "./pi-embedded-helpers.js";
+import { retryAsync } from "../infra/retry.js";
 import { recordCalibrationObservation } from "../sessions/tokenizer-calibration.js";
+import {
+  DEFAULT_CHECKPOINT_OUTPUT_ALLOWANCE_TOKENS,
+  resolveCompactorInputBudget,
+} from "./compaction-policy.js";
+import { completeSimple } from "./pi-api-registry.js";
+import { isLikelyContextOverflowError } from "./pi-embedded-helpers.js";
 import { extractAssistantText } from "./pi-embedded-utils.js";
 
 export type EasyCompactorRequest = {
@@ -56,7 +59,8 @@ export type EasyCompactorCallResult = {
   inputTokens: number;
   outputTokens: number;
   summaryNotSmaller: boolean;
-  budget: Extract<ReturnType<typeof resolveCompactorInputBudget>, { ok: true }>;
+  /** Diagnostics only. The call no longer refuses on it unless asked to. */
+  budget: ReturnType<typeof resolveCompactorInputBudget>;
 };
 
 export type CompleteSimpleLike = (
@@ -83,6 +87,20 @@ export async function runEasyCompactorCall(params: {
   providerInputAllowanceTokens?: number;
   checkpointOutputAllowanceTokens?: number;
   reportOutputAllowanceTokens?: number;
+  /**
+   * Let our own estimate refuse this request before it is sent.
+   *
+   * OFF by default, and that is the point. A compactor request carries no base
+   * prompt, no tools and no skills, so when the model and its window have not
+   * changed the source demonstrably fits and an estimate can only be wrongly
+   * pessimistic. On 2026-08-05 it was: 228,437 estimated against a 187,667
+   * budget refused a job the model would have done, in 76ms, every time.
+   *
+   * The caller turns it on only when a hardcoded catalogue fact changed --
+   * a different tokeniser family, or a smaller context window -- because that
+   * is when the earlier fit stops proving anything.
+   */
+  enforceSourcePreflight?: boolean;
   complete?: CompleteSimpleLike;
 }): Promise<EasyCompactorCallResult> {
   const budget = resolveCompactorInputBudget({
@@ -93,7 +111,10 @@ export async function runEasyCompactorCall(params: {
     checkpointOutputAllowanceTokens: params.checkpointOutputAllowanceTokens,
     reportOutputAllowanceTokens: params.reportOutputAllowanceTokens,
   });
-  if (!budget.ok || params.request.estimatedSourceInputTokens > budget.inputBudgetTokens) {
+  if (
+    params.enforceSourcePreflight === true &&
+    (!budget.ok || params.request.estimatedSourceInputTokens > budget.inputBudgetTokens)
+  ) {
     throw new SummaryRequestOverflowError(
       `Compactor request needs ${params.request.estimatedSourceInputTokens} source tokens; ` +
         `budget is ${budget.inputBudgetTokens}.`,
@@ -112,14 +133,19 @@ export async function runEasyCompactorCall(params: {
     ],
   };
   const invoke = params.complete ?? (completeSimple as CompleteSimpleLike);
-  const requestOutputLimitTokens = Math.min(
-    budget.physicalOutputLimitTokens,
-    Math.max(
-      1,
-      budget.providerContractTokens -
-        budget.fixedInputTokens -
-        params.request.estimatedSourceInputTokens -
-        budget.headroomTokens,
+  // Ask for the target, bounded only by what the model can physically emit.
+  //
+  // This used to shrink the answer by subtracting our ESTIMATE of the source
+  // from the window, which put a guess in the main path and made the reply
+  // smaller exactly when the source was large -- the opposite of useful. The
+  // provider rejects an impossible combination itself, and a rejection is
+  // recoverable where a silently truncated checkpoint is not.
+  const requestOutputLimitTokens = Math.max(
+    // secret-scan-ok -- provider output limit
+    1,
+    Math.min(
+      params.checkpointOutputAllowanceTokens ?? DEFAULT_CHECKPOINT_OUTPUT_ALLOWANCE_TOKENS,
+      params.model.maxTokens ?? Number.MAX_SAFE_INTEGER,
     ),
   );
   let response: AssistantMessage;

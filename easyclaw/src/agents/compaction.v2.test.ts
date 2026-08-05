@@ -239,33 +239,23 @@ describe("single-pass v2 compaction", () => {
     expect(run).toHaveBeenCalledTimes(1);
   });
 
-  it("divides a source too large for one pass and still returns one checkpoint", async () => {
-    const requests: string[] = [];
-    const run = vi.fn<typeof productionRunEasyCompactorCall>(async ({ request }) => {
-      requests.push(request.userMessage);
-      // Every pass answers with a checkpoint citing the real source range, so the
-      // final validation has something legitimate to check against.
-      return carrierResult(
-        `<easy-checkpoint>\n${summaryForEnvelope(requests[0] ?? "")}\n</easy-checkpoint>`,
-      );
-    });
+  it("sends a large source whole rather than dividing it up front", async () => {
+    const run = vi.fn<typeof productionRunEasyCompactorCall>(async ({ request }) =>
+      carrierResult(
+        `<easy-checkpoint>${summaryForEnvelope(request.userMessage)}</easy-checkpoint>`,
+      ),
+    );
     __testing.setRunEasyCompactorCallForTest(run);
 
-    // Comfortably past what one request can carry on the 32k fixture window.
+    // Far past any estimate of what the 32k fixture window could carry. It is
+    // still one request: nothing divides work the provider has not refused.
     const bulk = "x".repeat(40_000);
     const result = await summarizeInStagesV2(
       baseParams([markedUser("entry-a", 0, bulk), markedUser("entry-b", 1, bulk)]),
     );
 
-    // Divided by calculation, not by failing a request first.
-    expect(run.mock.calls.length).toBeGreaterThan(1);
-    // Nothing is dropped on the way: every source entry reached the provider.
-    const everythingSent = requests.join("\n");
-    expect(everythingSent).toContain("entry-a");
-    expect(everythingSent).toContain("entry-b");
-    // Whatever the pass count, exactly one checkpoint survives.
+    expect(run).toHaveBeenCalledTimes(1);
     expect(result.checkpoint).toContain("## Goal");
-    expect(result.checkpoint).not.toContain("<easy-checkpoint>");
   });
 
   // D11, restated for the summariser. The ban was never on retrying -- it is on

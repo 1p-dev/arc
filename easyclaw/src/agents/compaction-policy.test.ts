@@ -331,65 +331,12 @@ describe("resolveCompactorInputBudget", () => {
   });
 });
 
-describe("compactor input budget clamp", () => {
-  const turns = Array.from({ length: 20 }, (_, i) => ({
-    turnId: `t${i}`,
-    tokens: 10_000, // secret-scan-ok -- token count
-    complete: true,
-  }));
-
-  function run(compactorInputBudgetTokens?: number) {
-    return resolveCompactionPolicy({
-      contextWindowTokens: 1_000_000, // secret-scan-ok -- token count
-      configuredReserveTokens: 20_000, // secret-scan-ok -- token count
-      configuredKeepRecentTokens: 5_000, // secret-scan-ok -- token count
-      immutablePromptTokens: 1_000, // secret-scan-ok -- token count
-      compactableTurns: turns,
-      force: false,
-      compactorInputBudgetTokens,
-    });
-  }
-
-  it("leaves the prefix alone when it already fits one request", () => {
-    const unclamped = run();
-    const roomy = run(1_000_000);
-    expect(roomy.ok).toBe(true);
-    if (roomy.ok && unclamped.ok) {
-      expect(roomy.compactablePrefixTokens).toBe(unclamped.compactablePrefixTokens);
-    }
-  });
-
-  it("shrinks the prefix to what one request can carry", () => {
-    // 200,000 tokens of transcript against a 120,000-token compactor budget.
-    // Without this the policy hands over more than the compactor can accept and
-    // the request dies at preflight, unrecoverably.
-    const clamped = run(120_000);
-    expect(clamped.ok).toBe(true);
-    if (clamped.ok) {
-      expect(clamped.compactablePrefixTokens).toBeLessThanOrEqual(120_000);
-      expect(clamped.clamps.some((c) => c.field === "compactablePrefixTokens")).toBe(true);
-    }
-  });
-
-  it("keeps the cut on a complete turn boundary", () => {
-    const clamped = run(115_000);
-    expect(clamped.ok).toBe(true);
-    if (clamped.ok) {
-      // Turns are 10,000 each, so any honest cut is a multiple of that.
-      expect(clamped.compactablePrefixTokens % 10_000).toBe(0);
-    }
-  });
-
-  it("still frees something rather than clamping down to nothing", () => {
-    const clamped = run(120_000);
-    expect(clamped.ok).toBe(true);
-    if (clamped.ok) expect(clamped.compactablePrefixTokens).toBeGreaterThan(0);
-  });
-});
-
-describe("compactor budget floor with an open trailing turn", () => {
-  // The live 2026-08-05 shape: an incomplete final turn pins the retained
-  // suffix, and the budget floor was discarded exactly when it mattered.
+describe("open trailing turn pins the retained suffix", () => {
+  // The compactor budget floor used to live here, forcing a larger retained
+  // suffix so the prefix fitted one request. It is gone: nothing outside the
+  // compactor models its capacity, and the compactor divides its own work.
+  // What must remain is the pin itself -- an incomplete final turn is the exact
+  // verbatim continuation boundary and cannot be moved for preference.
   const turns = [
     ...Array.from({ length: 20 }, (_, i) => ({
       turnId: `t${i}`,
@@ -399,41 +346,21 @@ describe("compactor budget floor with an open trailing turn", () => {
     { turnId: "open", tokens: 180, complete: false }, // secret-scan-ok -- token count
   ];
 
-  function run(compactorInputBudgetTokens?: number) {
-    return resolveCompactionPolicy({
+  it("retains only the open suffix and compacts everything before it", () => {
+    const policy = resolveCompactionPolicy({
       contextWindowTokens: 1_000_000, // secret-scan-ok -- token count
       configuredReserveTokens: 20_000, // secret-scan-ok -- token count
       configuredKeepRecentTokens: 5_000, // secret-scan-ok -- token count
       immutablePromptTokens: 1_000, // secret-scan-ok -- token count
       compactableTurns: turns,
       force: false,
-      compactorInputBudgetTokens,
     });
-  }
-
-  it("honours the floor even though the suffix is pinned", () => {
-    const clamped = run(120_000);
-    expect(clamped.ok).toBe(true);
-    if (clamped.ok) {
-      expect(clamped.compactablePrefixTokens).toBeLessThanOrEqual(120_000);
-    }
-  });
-
-  it("reports the clamp from what selection actually did", () => {
-    const clamped = run(120_000);
-    if (clamped.ok) {
-      const clamp = clamped.clamps.find((c) => c.field === "compactablePrefixTokens");
-      expect(clamp?.reason).toBe("compactor_input_budget");
-      // The reported effective figure must equal the real prefix, not the ask.
-      expect(clamp?.effective).toBe(clamped.compactablePrefixTokens);
-    }
-  });
-
-  it("leaves a pinned suffix alone when no floor is required", () => {
-    const unclamped = run();
-    expect(unclamped.ok).toBe(true);
-    if (unclamped.ok) {
-      expect(unclamped.clamps.some((c) => c.field === "compactablePrefixTokens")).toBe(false);
+    expect(policy.ok).toBe(true);
+    if (policy.ok) {
+      expect(policy.effectiveKeepRecentTokens).toBe(180);
+      expect(policy.compactablePrefixTokens).toBe(200_000);
+      // No prefix clamp exists any more, whatever the size.
+      expect(policy.clamps.some((c) => c.field === "compactablePrefixTokens")).toBe(false);
     }
   });
 });

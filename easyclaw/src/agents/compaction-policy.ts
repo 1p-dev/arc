@@ -136,13 +136,6 @@ function selectCompleteTurnSuffix(params: {
   protectedSuffixStartIndex: number;
   keepTargetTokens: number;
   maximumRetainedTokens: number;
-  /**
-   * Retention the caller REQUIRES, as opposed to the amount it prefers. The
-   * compactor budget floor lives here: keeping more recent history is the only
-   * lever that shrinks the compactable prefix, and it has to outrank the early
-   * return below or it is silently discarded.
-   */
-  minimumRetainedTokens?: number;
   force: boolean;
 }): { retainedTurns: number; retainedTokens: number } {
   let retainedTurns = params.turns.length - params.protectedSuffixStartIndex;
@@ -151,44 +144,24 @@ function selectCompleteTurnSuffix(params: {
     .reduce((sum, turn) => sum + turn.tokens, 0);
   const hasIncompleteSuffix = params.turns.some((turn) => !turn.complete);
 
-  const minimumRetainedTokens = Math.max(0, Math.floor(params.minimumRetainedTokens ?? 0));
   const pinnedToProtectedSuffix = params.force || hasIncompleteSuffix;
 
   // A live user/tool-loop suffix is the exact verbatim continuation boundary,
-  // so the retained target is normally pinned to it: expanding for preference
-  // would move the cut and hide it.
-  //
-  // A REQUIRED minimum is different and must still be honoured. Retaining more
-  // keeps that suffix intact and adds whole completed turns in front of it, so
-  // the continuation boundary survives either way. Without this the compactor
-  // budget floor is discarded exactly when it matters, on a session with an
-  // open trailing turn. Live 2026-08-05: the floor was computed, logged, and
-  // thrown away here, leaving the prefix at 231,158 against a 187,667 budget.
-  if (pinnedToProtectedSuffix && retainedTokens >= minimumRetainedTokens) {
+  // so the retained target is pinned to it: expanding for preference would move
+  // the cut and hide it.
+  if (pinnedToProtectedSuffix) {
     return { retainedTurns, retainedTokens };
   }
 
-  const expansionTarget = pinnedToProtectedSuffix
-    ? minimumRetainedTokens
-    : Math.max(params.keepTargetTokens, minimumRetainedTokens);
-
   for (let index = params.protectedSuffixStartIndex - 1; index >= 0; index -= 1) {
     const candidateTokens = params.turns[index]?.tokens ?? 0;
-    const wouldExceedTarget = retainedTokens + candidateTokens > expansionTarget;
+    const wouldExceedTarget = retainedTokens + candidateTokens > params.keepTargetTokens;
     const wouldExceedMaximum = retainedTokens + candidateTokens > params.maximumRetainedTokens;
-    if (wouldExceedMaximum) {
-      break;
-    }
-    // Overshooting the target is allowed only while still under a REQUIRED
-    // floor: stopping short of it leaves a prefix the compactor cannot accept.
-    if (wouldExceedTarget && retainedTokens >= minimumRetainedTokens) {
+    if (wouldExceedMaximum || wouldExceedTarget) {
       break;
     }
     retainedTokens += candidateTokens;
     retainedTurns += 1;
-    if (pinnedToProtectedSuffix && retainedTokens >= minimumRetainedTokens) {
-      break;
-    }
   }
 
   return { retainedTurns, retainedTokens };
@@ -203,19 +176,6 @@ export function resolveCompactionPolicy(params: {
   observedContextTokens?: number;
   /** Oldest to newest raw branch turns. Incomplete spans form a protected verbatim suffix. */
   compactableTurns: readonly CompactableTurnSpan[];
-  /**
-   * What ONE compactor request can carry as source, in the same tokens as
-   * `compactableTurns`.
-   *
-   * Without this the policy can select a prefix larger than the compactor is
-   * able to accept, which the compactor then rejects at preflight. That is not
-   * recoverable: nothing tells the policy its choice was impossible, so the
-   * next attempt makes the identical one. Live on 2026-08-05, a 230,447-token
-   * prefix against a 187,223-token budget failed in 76ms, every time, forever.
-   *
-   * Omit it to keep the previous behaviour exactly.
-   */
-  compactorInputBudgetTokens?: number;
   /** Overflow recovery may reduce the keep preference to the newest complete turn. */
   force: boolean;
   minimumReplyHeadroomTokens?: number;
@@ -372,46 +332,24 @@ export function resolveCompactionPolicy(params: {
     protectedSuffixTokens,
     Math.min(configuredKeepRecentTokens, usableHistoryTokens),
   );
-  // Never select more source than one compactor request can carry. The lever is
-  // the RETAINED suffix: keeping more recent history shrinks the prefix, and
-  // routing it through keepTargetTokens means selectCompleteTurnSuffix still
-  // lands the cut on a complete turn boundary, so turn atomicity is preserved
-  // for free rather than re-implemented here.
+  // This resolver picks a CUT POINT. It does not model the compactor.
   //
-  // A thread too large for one pass therefore compacts over several, each one
-  // reductive, instead of failing outright. That is slower and finite; the
-  // alternative is a user who cannot continue without changing model.
-  const compactorInputBudgetTokens = nonNegativeInteger(params.compactorInputBudgetTokens); // secret-scan-ok -- token count
-  const budgetKeepTokens =
-    compactorInputBudgetTokens > 0
-      ? Math.max(0, compactableTranscriptTokens - compactorInputBudgetTokens)
-      : 0;
-  const keepTargetTokens = Math.max(preferredKeepTokens, budgetKeepTokens); // secret-scan-ok -- token count
+  // It used to also shrink the prefix to whatever one compactor request could
+  // carry, computed from a generous guess at an instruction block it cannot
+  // see. That was a second opinion about the compactor's capacity held outside
+  // the compactor, and on 2026-08-05 the two disagreed and a live thread became
+  // uncompactable. The compactor now measures its own work and divides when the
+  // provider refuses, so a prefix larger than one request is its problem to
+  // solve rather than this function's to pre-empt.
+  const keepTargetTokens = preferredKeepTokens; // secret-scan-ok -- token count
   const selectedSuffix = selectCompleteTurnSuffix({
     turns,
     protectedSuffixStartIndex,
     keepTargetTokens,
     maximumRetainedTokens: usableHistoryTokens,
-    minimumRetainedTokens: budgetKeepTokens, // secret-scan-ok -- token count
     force: params.force,
   });
   const effectiveKeepRecentTokens = selectedSuffix.retainedTokens;
-  // Reported from what selection ACTUALLY did, never from what was asked for.
-  // The first cut of this clamp logged the requested reduction while the
-  // selector discarded it, so the diagnostic asserted a shrink that never
-  // happened -- worse than no clamp, because it reads as working.
-  if (budgetKeepTokens > preferredKeepTokens) {
-    pushClamp({
-      clamps,
-      field: "compactablePrefixTokens",
-      configured: compactableTranscriptTokens - preferredKeepTokens,
-      effective: compactableTranscriptTokens - effectiveKeepRecentTokens,
-      reason:
-        effectiveKeepRecentTokens >= budgetKeepTokens
-          ? "compactor_input_budget"
-          : "compactor_input_budget_unmet",
-    });
-  }
   pushClamp({
     clamps,
     field: "keepRecentTokens",

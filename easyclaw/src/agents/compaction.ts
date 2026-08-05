@@ -24,7 +24,7 @@ import {
   type CompactionCoveredRange,
   type EasyCompactionPromptVariant,
 } from "./compaction-prompt.js";
-import { SourceUnitTooLargeError, summariseSource } from "./compaction-summariser.js";
+import { summariseSource } from "./compaction-summariser.js";
 import {
   SummaryRequestOverflowError,
   buildEasyCompactorRequest,
@@ -450,32 +450,27 @@ export async function summarizeInStagesV2(params: {
     `target=${targetTokens} fixedEnvelopeChars=${fixedEnvelope.length} ` +
     `instructionChars=${chunkInstructions.length}`;
 
+  log.info(`[compaction] start: one attempt over ${units.length} unit(s). ${sizingContext}`);
+
   const summarise = async () =>
     summariseSource({
       source: units,
-      model: params.model,
       instructions: chunkInstructions,
       combineInstructions: renderInstructions("merge"),
       targetTokens, // secret-scan-ok -- token target
-      fixedOverheadChars: fixedEnvelope.length,
-      contextWindowTokens, // secret-scan-ok -- token budget
-      // The provider's own refusal is authoritative and outranks our arithmetic:
-      // when it rejects a chunk, halve that chunk rather than failing the whole
-      // compaction. A wrong estimate then costs a round trip, not a dead end.
+      // The refusal is authoritative and is the ONLY thing that divides the
+      // work. A compactor request carries no base prompt, no tools and no
+      // skills, so history that just overflowed an agent turn normally fits
+      // here whole -- and the carrier preflights locally, so an attempt that
+      // does not fit is refused without ever reaching the provider.
       isOverflow: (error) => error instanceof SummaryRequestOverflowError,
       onOverflow: ({ units: overflowUnits, unitChars, reason }) => {
-        // Warn, not info: this means the calibrated ratio over-filled a chunk.
-        // It recovers, but it is the signal that the seed for this family is
-        // running optimistic, and it is invisible otherwise.
+        // Warn, not info: dividing means the source genuinely did not fit one
+        // request. It recovers, but it is the signal that this thread is past
+        // what a single compactor pass can carry, and it is invisible otherwise.
         log.warn(
-          `[compaction] chunk refused, halving ${overflowUnits} unit(s) ` +
+          `[compaction] refused, halving ${overflowUnits} unit(s) ` +
             `(${unitChars} chars): ${reason}. ${sizingContext}`,
-        );
-      },
-      onPlan: ({ units: planUnits, chunks, passBudgetTokens }) => {
-        log.info(
-          `[compaction] start: dividing ${planUnits} unit(s) into ${chunks} chunk(s) ` +
-            `at ${passBudgetTokens} tokens per pass. ${sizingContext}`,
         );
       },
       signal: params.signal,
@@ -510,13 +505,11 @@ export async function summarizeInStagesV2(params: {
     // impossible source from a mis-sized budget is local to this call, and once
     // the exception leaves here the numbers are gone.
     const kind =
-      error instanceof SourceUnitTooLargeError
-        ? "source_unit_too_large"
-        : error instanceof SummaryRequestOverflowError
-          ? `summary_request_overflow:${error.phase}`
-          : error instanceof CompactionCheckpointInvalidError
-            ? "checkpoint_invalid"
-            : "unknown";
+      error instanceof SummaryRequestOverflowError
+        ? `summary_request_overflow:${error.phase}`
+        : error instanceof CompactionCheckpointInvalidError
+          ? "checkpoint_invalid"
+          : "unknown";
     log.error(
       `[compaction] FAILED after ${Date.now() - startedAt}ms outcome=${kind}: ` +
         `${error instanceof Error ? error.message : String(error)}. ${sizingContext}`,
@@ -524,17 +517,18 @@ export async function summarizeInStagesV2(params: {
     throw error;
   }
 
+  const summaryTokens = Math.ceil(result.summaryChars / charsPerToken); // secret-scan-ok -- token estimate
   log.info(
-    `[compaction] done in ${Date.now() - startedAt}ms: ${result.passes} pass(es) over ` +
-      `${result.chunks} chunk(s); summaryTokens=${result.summaryTokens} ` +
-      `target=${targetTokens} overTarget=${result.overTarget}.`,
+    `[compaction] done in ${Date.now() - startedAt}ms: ${result.passes} pass(es), ` +
+      `${result.chunks} piece(s); summaryChars=${result.summaryChars} ` +
+      `summaryTokens=${summaryTokens} target=${targetTokens}.`,
   );
-  if (result.overTarget) {
+  if (summaryTokens > targetTokens) {
     // Never a failure -- recorded because an answer that keeps coming back long
     // means the target is wrong for this workload, not that the run went badly.
     log.warn(
       `[compaction] summary exceeded its soft target: ` +
-        `${result.summaryTokens} > ${targetTokens}. Preserved.`,
+        `${summaryTokens} > ${targetTokens}. Preserved.`,
     );
   }
 
