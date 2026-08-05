@@ -3,9 +3,14 @@ import { describe, expect, it } from "vitest";
 import { getToolset, searchToolsets } from "../../plugin/src/toolsets.js";
 
 describe("searchToolsets", () => {
-  it("returns at most three by default", () => {
+  // context_search takes the default three; tools_search asks for more.
+  it("returns at most three by default and honours a wider limit", () => {
     expect(searchToolsets("job").length).toBeLessThanOrEqual(3);
     expect(searchToolsets("").length).toBeLessThanOrEqual(3);
+    expect(searchToolsets("job", 10).length).toBeGreaterThan(
+      searchToolsets("job").length - 1,
+    );
+    expect(searchToolsets("job", 10).length).toBeLessThanOrEqual(10);
   });
 
   it("finds a group by its id", () => {

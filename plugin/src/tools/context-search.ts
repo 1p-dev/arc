@@ -36,6 +36,7 @@ import { formatSearchableSkillLocation } from "../skill-output.js";
 import { resolveAgentSkillRole } from "../agent-role.js";
 import { resolveEffectiveHintedSkills } from "../prompt-config.js";
 import { searchTools } from "../tool-registry.js";
+import { searchToolsets } from "../toolsets.js";
 import { searchFlows, type SearchableFlow } from "../flowSearch.js";
 import {
   searchFlowRuntime,
@@ -1473,17 +1474,48 @@ async function searchSkillsProvider(
   }));
 }
 
+/**
+ * Toolset rows appended to the tools provider, capped at three.
+ *
+ * Named groups used to be listed in full in every base prompt. Searching for
+ * them instead means the group has to be findable from the same query that
+ * finds its members, so `searchToolsets` matches member tool names too.
+ *
+ * Three, and last in the bucket, because a toolset attaches EVERY schema it
+ * holds. The snippet says so: the common case is one tool, and an agent that
+ * loads a 20-tool group to call one of them has made the prompt worse, not
+ * better.
+ */
+function toolsetResults(keywords: string): UnifiedResult[] {
+  return searchToolsets(keywords, 3).map((set, i) => ({
+    provider: "tools",
+    type: "toolset",
+    path: `tools_load({ toolsets: ["${set.id}"] })`,
+    // The caveat rides the first row only. Repeating it under every group
+    // triples its cost and reads as boilerplate, which is how instructions
+    // get skimmed past.
+    snippet:
+      `TOOLSET ${set.id}, ${set.tools.length} tools -- ${truncate(set.description, 180)}` +
+      (i === 0
+        ? " (A toolset attaches every schema it holds. Need one tool? Load that tool by name instead.)"
+        : ""),
+  }));
+}
+
 async function searchToolsProvider(
   keywords: string,
   limit: number,
 ): Promise<UnifiedResult[]> {
   const results = searchTools(keywords, limit);
-  return results.map((t) => ({
-    provider: "tools",
-    type: t.source, // "plugin" | "openclaw"
-    path: t.name,
-    snippet: truncate(t.description, 200),
-  }));
+  return [
+    ...results.map((t) => ({
+      provider: "tools",
+      type: t.source, // "plugin" | "openclaw"
+      path: t.name,
+      snippet: truncate(t.description, 200),
+    })),
+    ...toolsetResults(keywords),
+  ];
 }
 
 async function searchFlowsProvider(

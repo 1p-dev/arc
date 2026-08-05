@@ -22,8 +22,12 @@ function err(code: string, message: string) {
 }
 
 /**
- * Toolsets worth offering for this query: at most three, each carrying at
- * least one tool the agent can actually load right now.
+ * Toolsets worth offering for this query: at most ten, each carrying at least
+ * one tool the agent can actually load right now.
+ *
+ * Ten here, three in context_search: this tool is the deliberate hunt for a
+ * capability, where a wider list is the point, while context_search is the
+ * broad fan-out where toolsets are one bucket among many.
  *
  * A toolset whose tools are all out of policy or already attached is a dead
  * load, so it is dropped rather than shown and refused. `loadable` is the
@@ -31,13 +35,13 @@ function err(code: string, message: string) {
  * that before it decides the group is worth the schemas.
  */
 function matchingToolsets(query: string, isLoadable: (name: string) => boolean, attached: Set<string>) {
-  return searchToolsets(query, 6)
+  return searchToolsets(query, 20)
     .map((set) => {
       const loadable = set.tools.filter((name) => isLoadable(name) && !attached.has(name));
       return { set, loadable };
     })
     .filter(({ loadable }) => loadable.length > 0)
-    .slice(0, 3)
+    .slice(0, 10)
     .map(({ set, loadable }) => ({
       id: set.id,
       label: set.label,
@@ -93,7 +97,7 @@ export function createToolsSearchTool(
     description:
       "Search the live tool catalogue for tools you can load. Use when you suspect a tool exists for a task but cannot recall its exact name. Pass `name` for the exact status of one known tool.\n\n" +
       "Query/list results are scoped to tools you can ACTUALLY load: anything already attached to this session is hidden (it's callable now -- just call it, don't re-load), and tools outside your role's policy are hidden (you can't load them). So every result is safe to `tools_load`.\n\n" +
-      "A query also returns up to 3 matching `toolsets` -- named groups for when a task needs several related tools at once. A toolset attaches EVERY schema it holds, so prefer loading a single tool by name unless you genuinely need the group.\n\n" +
+      "A query also returns matching `toolsets` -- named groups for when a task needs several related tools at once. A toolset attaches EVERY schema it holds, so prefer loading a single tool by name unless you genuinely need the group.\n\n" +
       "`name=` never hides the tool -- it returns the honest status: already attached (call it directly, do not re-load), loadable (tools_load it), or not in your role's policy (with how to get it).",
     parameters: {
       type: "object",

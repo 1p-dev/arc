@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
   searchForgeTemplates: vi.fn(),
   searchSkills: vi.fn(),
   searchTools: vi.fn(),
+  searchToolsets: vi.fn(),
 }));
 
 vi.mock("../../plugin/src/subagentRuntimeFallback.js", () => ({
@@ -22,6 +23,15 @@ vi.mock("../../plugin/src/subagentRuntimeFallback.js", () => ({
 vi.mock("../../plugin/src/tool-registry.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../plugin/src/tool-registry.js")>()),
   searchTools: mocks.searchTools,
+}));
+
+// The tools provider also emits toolset rows. They come from the real
+// catalogue, so leaving them live would tie these aggregation assertions to
+// whichever groups happen to mention "model" -- stub them, and drive them
+// explicitly in the toolset test below.
+vi.mock("../../plugin/src/toolsets.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../plugin/src/toolsets.js")>()),
+  searchToolsets: mocks.searchToolsets,
 }));
 
 vi.mock("../../plugin/src/skills-sync.js", async (importOriginal) => ({
@@ -55,6 +65,7 @@ beforeEach(() => {
       description: "The live model catalogue and this session's model switch.",
     },
   ]);
+  mocks.searchToolsets.mockReset().mockReturnValue([]);
   mocks.searchSkills.mockReset().mockImplementation((_query: string, limit: number) =>
     Array.from({ length: limit }, (_, index) => ({
       name: `skill-${index}`,
@@ -154,5 +165,36 @@ describe("context_search query aggregation", () => {
         { angle: 1, score: 1.75 },
       ],
     });
+  });
+
+  it("offers matching toolsets as loadable groups, with the caveat once", async () => {
+    mocks.searchToolsets.mockReturnValue([
+      { id: "job-admin", label: "Job admin", description: "Create and inspect jobs.", tools: ["a", "b", "c"] },
+      { id: "job-manage", label: "Job task management", description: "Task lifecycle.", tools: ["d", "e"] },
+    ]);
+
+    const result = await handleSearchWithHits("main", {
+      query: "run a background job",
+      limit: 6,
+      providers: {
+        fold: 0,
+        fts5: 0,
+        skills: 0,
+        tools: 2,
+        flows: 0,
+        triggers: 0,
+        forge_templates: 0,
+        agents: 0,
+      },
+    });
+
+    // The row IS the call the agent should make next.
+    expect(result.text).toContain('tools_load({ toolsets: ["job-admin"] })');
+    expect(result.text).toContain("TOOLSET job-admin, 3 tools -- Create and inspect jobs.");
+    expect(result.text).toContain("TOOLSET job-manage, 2 tools");
+    // Once, on the first group only -- not under every row.
+    expect(result.text.match(/Need one tool\? Load that tool by name instead\./g)).toHaveLength(1);
+    // Three tools capped at 3 by the provider limit above, plus both groups.
+    expect(mocks.searchToolsets).toHaveBeenCalledWith("run a background job", 3);
   });
 });
