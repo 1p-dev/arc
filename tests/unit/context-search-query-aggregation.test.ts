@@ -91,6 +91,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  delete process.env.OPENCLAW_HIDE_PROMPT_CATALOGUES;
   vi.restoreAllMocks();
   closeDb();
   closeEasyDb();
@@ -168,6 +169,9 @@ describe("context_search query aggregation", () => {
   });
 
   it("offers matching toolsets as loadable groups, with the caveat once", async () => {
+    // Toolset rows replace the base-prompt table, so they only appear once
+    // that table is hidden.
+    process.env.OPENCLAW_HIDE_PROMPT_CATALOGUES = "1";
     mocks.searchToolsets.mockReturnValue([
       { id: "job-admin", label: "Job admin", description: "Create and inspect jobs.", tools: ["a", "b", "c"] },
       { id: "job-manage", label: "Job task management", description: "Task lifecycle.", tools: ["d", "e"] },
@@ -196,5 +200,29 @@ describe("context_search query aggregation", () => {
     expect(result.text.match(/Need one tool\? Load that tool by name instead\./g)).toHaveLength(1);
     // Three tools capped at 3 by the provider limit above, plus both groups.
     expect(mocks.searchToolsets).toHaveBeenCalledWith("run a background job", 3);
+  });
+
+  it("stays out of the results while the base-prompt tables are still shown", async () => {
+    mocks.searchToolsets.mockReturnValue([
+      { id: "job-admin", label: "Job admin", description: "Create and inspect jobs.", tools: ["a", "b", "c"] },
+    ]);
+
+    const result = await handleSearchWithHits("main", {
+      query: "run a background job",
+      limit: 6,
+      providers: {
+        fold: 0,
+        fts5: 0,
+        skills: 0,
+        tools: 2,
+        flows: 0,
+        triggers: 0,
+        forge_templates: 0,
+        agents: 0,
+      },
+    });
+
+    expect(result.text).not.toContain("TOOLSET");
+    expect(mocks.searchToolsets).not.toHaveBeenCalled();
   });
 });

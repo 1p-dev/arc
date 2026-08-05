@@ -34,7 +34,7 @@ import {
 import { searchSkills, type SearchableSkill } from "../skills-sync.js";
 import { formatSearchableSkillLocation } from "../skill-output.js";
 import { resolveAgentSkillRole } from "../agent-role.js";
-import { resolveEffectiveHintedSkills } from "../prompt-config.js";
+import { arePromptCataloguesHidden, resolveEffectiveHintedSkills } from "../prompt-config.js";
 import { searchTools } from "../tool-registry.js";
 import { searchToolsets } from "../toolsets.js";
 import { searchFlows, type SearchableFlow } from "../flowSearch.js";
@@ -1487,6 +1487,11 @@ async function searchSkillsProvider(
  * better.
  */
 function toolsetResults(keywords: string): UnifiedResult[] {
+  // Only when the base-prompt tables are hidden. While the toolsets table is
+  // in every prompt, repeating the same groups in every search result is pure
+  // duplication -- the agent already has the full list in front of it. These
+  // rows exist to replace that table, not to sit alongside it.
+  if (!arePromptCataloguesHidden()) return [];
   return searchToolsets(keywords, 3).map((set, i) => ({
     provider: "tools",
     type: "toolset",
