@@ -25,6 +25,11 @@ export type SessionIndexRow = {
   outputTokens: number;
   totalTokens: number;
   lastTurnPromptTokens?: number;
+  /** Completion tokens of the FINAL sub-call of that turn. Added to the prompt
+   *  above to get current occupancy: the stored prompt predates the reply it
+   *  produced, so without this the gauge sits a turn behind. Earlier tool-loop
+   *  replies are already inside the prompt and must not be added again. */
+  lastTurnOutputTokens?: number;
   createdAt: string;
   updatedAt: string;
   deletedAt: string | null;
