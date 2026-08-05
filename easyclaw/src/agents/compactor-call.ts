@@ -9,7 +9,9 @@ import type {
 import { retryAsync } from "../infra/retry.js";
 import { resolveCompactorInputBudget } from "./compaction-policy.js";
 import { completeSimple } from "./pi-api-registry.js";
+import { curatedTokenizerFamily } from "../catalog/curated-models.js";
 import { isLikelyContextOverflowError } from "./pi-embedded-helpers.js";
+import { recordCalibrationObservation } from "../sessions/tokenizer-calibration.js";
 import { extractAssistantText } from "./pi-embedded-utils.js";
 
 export type EasyCompactorRequest = {
@@ -166,6 +168,21 @@ export async function runEasyCompactorCall(params: {
       params.request.estimatedFixedInputTokens + params.request.estimatedSourceInputTokens,
   );
   const outputTokens = Math.max(0, response.usage?.output ?? 0);
+  // One free calibration sample per compactor call: we know exactly how many
+  // characters went out and the provider just told us what it charged.
+  //
+  // ONLY on a real provider figure. `inputTokens` above falls back to our own
+  // estimate when usage is missing, and feeding that back would calibrate the
+  // estimator against itself -- a loop that silently locks in the seed and
+  // looks like convergence.
+  const measuredInputTokens = response.usage?.input; // secret-scan-ok -- token count
+  if (typeof measuredInputTokens === "number" && measuredInputTokens > 0) {
+    recordCalibrationObservation({
+      family: curatedTokenizerFamily(params.model.provider, params.model.id),
+      chars: params.request.systemPrompt.length + params.request.userMessage.length,
+      tokens: measuredInputTokens, // secret-scan-ok -- token count
+    });
+  }
   return {
     text,
     inputTokens,
