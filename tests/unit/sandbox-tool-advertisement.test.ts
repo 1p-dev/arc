@@ -1,8 +1,15 @@
 import { afterEach, describe, expect, it } from "vitest";
 
+import { SANDBOX_BUILTINS } from "../../plugin/src/agent-groups-access.js";
 import { setCatalogue } from "../../plugin/src/dynamic-tools/catalogue.js";
 import type { DynamicToolDefinition } from "../../plugin/src/dynamic-tools/schema.js";
-import { getEffectiveToolsConfig, type PromptConfig } from "../../plugin/src/prompt-config.js";
+import {
+  getDefaultForceLoadedTools,
+  getEffectiveToolsConfig,
+  TOOLS_DISCOVERY_KERNEL,
+  TOOLS_JAILED_KERNEL,
+  type PromptConfig,
+} from "../../plugin/src/prompt-config.js";
 
 // Minimal defs -- only the fields the catalogue's targeting reads.
 function def(name: string, extra: Partial<DynamicToolDefinition>): DynamicToolDefinition {
@@ -58,5 +65,22 @@ describe("sandbox dynamic-tool advertisement (getEffectiveToolsConfig)", () => {
     setCatalogue([def("sandbox_calendar_freebusy", { availableToAgents: ["worker-1"] })]);
     const eff = getEffectiveToolsConfig(emptyConfig, "worker-1", false);
     expect(eff.forceLoaded).not.toContain("sandbox_calendar_freebusy");
+  });
+});
+
+describe("jailed load list (TOOLS_JAILED_KERNEL)", () => {
+  it("is the whole jail-safe floor, so nothing is reachable but unadvertised", () => {
+    for (const tool of SANDBOX_BUILTINS) {
+      expect(TOOLS_JAILED_KERNEL).toContain(tool);
+    }
+    expect(getDefaultForceLoadedTools("sandbox")).toEqual(TOOLS_JAILED_KERNEL);
+  });
+
+  it("is independent of the discovery kernel -- a jail has no loader to follow", () => {
+    for (const loader of ["tools_load", "tools_search", "skills_load", "context_search"]) {
+      expect(TOOLS_JAILED_KERNEL).not.toContain(loader);
+    }
+    // Changing one list must never move the other.
+    expect(TOOLS_JAILED_KERNEL).not.toEqual(TOOLS_DISCOVERY_KERNEL);
   });
 });

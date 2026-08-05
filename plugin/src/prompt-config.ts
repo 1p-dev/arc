@@ -15,6 +15,7 @@
 import * as fs from "fs/promises";
 import * as path from "path";
 import { listToolsForAgent } from "./dynamic-tools/catalogue.js";
+import { SANDBOX_BUILTINS } from "./agent-groups-access.js";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -504,10 +505,10 @@ export function getCacheSharedSkillNames(): CacheSharedSkillNames {
  * stay in the role allowlists (TOOLS_ANY_ACTIVE / TOOLS_SEARCH), so they are
  * hinted in `## Available Tools` and attach through `tools_load`.
  *
- * They REMAIN force-loaded in the sandbox kernel below (alongside
- * `user_prompt`): jailed agents have no `tools_load` (see requiresToolLoader
- * in tools-visibility.ts) and their hints are suppressed, so a tool missing
- * from their kernel is unreachable, not deferred.
+ * Jailed agents are a separate story and have their own list below
+ * (TOOLS_JAILED_KERNEL): they have no `tools_load` (see requiresToolLoader in
+ * tools-visibility.ts) and their hints are suppressed, so a tool missing from
+ * their list is unreachable, not deferred.
  */
 export const TOOLS_DISCOVERY_KERNEL = [
   // Every agent must be able to answer an incoming teammate message without
@@ -534,6 +535,31 @@ export const TOOLS_DISCOVERY_KERNEL = [
   "save_memory",
   "todo",
 ];
+
+/**
+ * Load list for JAILED (sandboxed) agents. Deliberately separate from
+ * TOOLS_DISCOVERY_KERNEL: a jailed agent has no `tools_load` and its hint rows
+ * are suppressed, so nothing can be attached later. Its load list IS its whole
+ * tool surface, which makes "force-loaded" the wrong axis to reason about here
+ * -- the only question is what the jail may reach at all.
+ *
+ * So the list is the jail-safe floor itself (`SANDBOX_BUILTINS`), not a
+ * hand-picked subset of it. The old subset advertised 7 of those tools and
+ * left the rest -- `sandbox_search`, `sandbox_skills_load`,
+ * `sandbox_memory_search`, `sandbox_search_get_file`, `timer`,
+ * `suggestion_record`, `onboarding_complete` -- reachable but unadvertised
+ * unless the persisted jail allowlist happened to be readable. It also carried
+ * `tools_search`, which is dead weight in a jail: there is no loader to follow
+ * it with.
+ *
+ * This is the FALLBACK floor. When the agent's persisted jail allowlist can be
+ * read, that list is the authority and this one is clamped to it
+ * (plugin/src/hooks/prompt-builder.ts, tools phase), so a narrowed jail never
+ * advertises a tool the fail-closed invoke gate would then refuse.
+ * Enforcement never depends on this list: dispatch is gated by
+ * `isToolReachableBySandboxAgent`.
+ */
+export const TOOLS_JAILED_KERNEL: string[] = [...SANDBOX_BUILTINS];
 
 /**
  * Worker / general kernel, extracted so the two roles can share it.
@@ -620,15 +646,7 @@ export const ROLE_TOOL_FORCE_DEFAULTS: Record<string, string[]> = {
   // it on every turn. Mirrors the same agent's skill kernel at line ~308.
   // See engram/inbox/2026-05-15-phase9-live-e2e-on-mai.md.
   "flowdown-compiler": [...WORKER_TOOL_KERNEL, "flow_build"],
-  sandbox: [
-    "read",
-    "summarise_file",
-    "user_prompt",
-    "operator_notify",
-    "tools_search",
-    "save_memory",
-    "oc_context_usage",
-  ],
+  sandbox: TOOLS_JAILED_KERNEL,
   engram: [],
   passthrough: [],
 };

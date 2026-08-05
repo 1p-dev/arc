@@ -231,16 +231,32 @@ export function installPromptBuilderHook(api: OpenClawPluginApi): void {
           }
           const persistedAllow = (sb.allow && sb.allow.length > 0 ? sb.allow : globalAllow) ?? [];
           const deny = new Set(sb.deny ?? []);
-          // Guaranteed base + targeted sandbox_ dynamics via the (now-live)
-          // sandbox branch of getEffectiveToolsConfig, so a jailed agent always
-          // has a usable floor even if the persisted allowlist can't be read;
-          // union the persisted jail allow on top for onboarding_complete /
-          // suggestion_record / sandbox_search etc. EasyClaw's baseTools
-          // intersection then keeps only names in the jail-filtered constructed
-          // array, so any non-jail names in the kernel (tools_search, ...) are
-          // dropped and this stays fail-closed.
+          // Jailed load list + targeted sandbox_ dynamics via the (now-live)
+          // sandbox branch of getEffectiveToolsConfig (TOOLS_JAILED_KERNEL),
+          // so a jailed agent always has a usable floor even if the persisted
+          // allowlist can't be read.
+          //
+          // When the persisted jail allowlist IS readable it is the authority:
+          // clamp the list to it, keeping only the agent's own sandbox_ tools
+          // (dynamics registered for this agent, which never appear in a
+          // persisted allowlist), then union the persisted list back on for
+          // onboarding_complete / suggestion_record / sandbox_search etc.
+          // Without the clamp, an operator who narrowed one agent's allowlist
+          // would still see the full floor advertised and the model would pick
+          // a tool the fail-closed invoke gate then refuses. EasyClaw's
+          // baseTools intersection is the backstop -- it keeps only names in
+          // the jail-filtered constructed array, so this can never widen the
+          // jail.
           const sandboxVisibility = resolveToolVisibility(promptConfig, agentId, sessionKey, true);
-          const kernel = sandboxVisibility.forceLoaded.map((t) => t.name);
+          const persistedAllowSet = new Set(persistedAllow);
+          const kernel = sandboxVisibility.forceLoaded
+            .map((t) => t.name)
+            .filter(
+              (n) =>
+                persistedAllowSet.size === 0 ||
+                persistedAllowSet.has(n) ||
+                n.startsWith("sandbox_"),
+            );
           // Stable order keeps the prompt-prefix cache hot across sessions.
           allow = [...new Set([...kernel, ...persistedAllow])].filter((n) => !deny.has(n));
         } else {
