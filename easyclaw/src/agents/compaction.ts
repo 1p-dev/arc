@@ -7,7 +7,9 @@ import {
   SUMMARIZATION_SYSTEM_PROMPT,
 } from "@earendil-works/pi-coding-agent/core/compaction";
 import type { AgentCompactionIdentifierPolicy } from "../config/types.agent-defaults.js";
+import { curatedTokenizerFamily } from "../catalog/curated-models.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
+import { charsPerTokenForFamily } from "../sessions/tokenizer-calibration.js";
 import {
   EASY_COMPACTION_CHECKPOINT_TARGET_TOKENS,
   EASY_COMPACTION_HISTORY_TARGET_TOKENS,
@@ -154,13 +156,47 @@ export function buildCompactionSummarizationInstructions(
   return `${identifierPreservation}\n\nAdditional focus:\n${custom}`;
 }
 
-export function estimateMessagesTokens(messages: AgentMessage[]): number {
-  // SECURITY: toolResult.details can contain untrusted/verbose payloads; never include in LLM-facing compaction.
-  const safe = stripToolResultDetails(messages);
-  return safe.reduce((sum, message) => sum + estimateTokens(message), 0);
+/**
+ * Characters per token for the model this compaction is running against.
+ *
+ * The compactor used to assume `chars / 4` with a 1.2 safety margin for every
+ * model -- an effective 3.33 -- which measured 41% too conservative on
+ * Anthropic's pre-4.7 tokenizer and 6% too optimistic on 4.7+. Over-estimating
+ * buys an unnecessary chunk; under-estimating buys a rejected request that
+ * falls through to the halving path. One constant cannot serve both.
+ *
+ * The ratio is resolved ONCE per operation and threaded, rather than read
+ * ambiently at each estimate site: two sessions can compact concurrently
+ * against different models, and a mid-operation change would size one chunk
+ * against one tokenizer and the next against another.
+ */
+export function resolveCompactionCharsPerToken(model?: ExtensionContext["model"]): number {
+  const provider = model?.provider;
+  const id = model?.id;
+  if (!provider || !id) {
+    return charsPerTokenForFamily("");
+  }
+  return charsPerTokenForFamily(curatedTokenizerFamily(provider, id));
 }
 
-function estimateTextTokens(text: string): number {
+export function estimateMessagesTokens(messages: AgentMessage[], charsPerToken?: number): number {
+  // SECURITY: toolResult.details can contain untrusted/verbose payloads; never include in LLM-facing compaction.
+  const safe = stripToolResultDetails(messages);
+  if (charsPerToken === undefined) {
+    return safe.reduce((sum, message) => sum + estimateTokens(message), 0);
+  }
+  // Pi's estimateTokens bakes in its own ratio, so a calibrated run measures
+  // the serialized text directly instead.
+  return safe.reduce(
+    (sum, message) => sum + estimateTextTokens(JSON.stringify(message), charsPerToken),
+    0,
+  );
+}
+
+function estimateTextTokens(text: string, charsPerToken?: number): number {
+  if (charsPerToken !== undefined && charsPerToken > 0) {
+    return Math.max(1, Math.ceil(text.length / charsPerToken));
+  }
   return Math.max(1, Math.ceil((text.length / 4) * SAFETY_MARGIN));
 }
 
@@ -168,6 +204,7 @@ export function buildV1CompactorRequest(params: {
   serializedConversation: string;
   previousSummary?: string;
   instructionBlocks?: readonly string[];
+  charsPerToken?: number;
 }) {
   const previousSummary = params.previousSummary?.trim();
   const beforeSource = "<conversation>\n";
@@ -189,8 +226,11 @@ export function buildV1CompactorRequest(params: {
     systemInstruction: SUMMARIZATION_SYSTEM_PROMPT,
     instructionBlocks: params.instructionBlocks,
     userEnvelope,
-    estimatedFixedInputTokens: estimateTextTokens(fixedText),
-    estimatedSourceInputTokens: estimateTextTokens(params.serializedConversation),
+    estimatedFixedInputTokens: estimateTextTokens(fixedText, params.charsPerToken), // secret-scan-ok -- token estimate
+    estimatedSourceInputTokens: estimateTextTokens( // secret-scan-ok -- token estimate
+      params.serializedConversation,
+      params.charsPerToken,
+    ),
   });
 }
 
@@ -202,6 +242,7 @@ export function buildV2CompactorRequest(params: {
   instructionBlocks?: readonly string[];
   reportInstructions?: string;
   reportOnly?: boolean;
+  charsPerToken?: number;
 }) {
   const systemInstruction = renderCanonicalCompactionSystemInstruction({
     variant: params.variant,
@@ -223,13 +264,14 @@ export function buildV2CompactorRequest(params: {
     userEnvelope,
     estimatedFixedInputTokens: /* secret-scan-ok: token estimate */ estimateTextTokens(
       [systemInstruction, fixedEnvelope].join("\n\n"),
+      params.charsPerToken,
     ),
-    estimatedSourceInputTokens: estimateTextTokens(params.serializedConversation), // secret-scan-ok: token estimate
+    estimatedSourceInputTokens: estimateTextTokens(params.serializedConversation, params.charsPerToken), // secret-scan-ok: token estimate
   });
 }
 
-function estimateCompactionMessageTokens(message: AgentMessage): number {
-  return estimateMessagesTokens([message]);
+function estimateCompactionMessageTokens(message: AgentMessage, charsPerToken?: number): number {
+  return estimateMessagesTokens([message], charsPerToken);
 }
 
 function normalizeParts(parts: number, messageCount: number): number {
@@ -251,6 +293,8 @@ export function splitMessagesByTokenShare(
     return [messages];
   }
 
+  // A proportional split: every term is divided by the same ratio, so the
+  // calibration cancels out and this stays on the uncalibrated estimate.
   const totalTokens = estimateMessagesTokens(messages);
   const targetTokens = totalTokens / normalizedParts;
   const chunks: AgentMessage[][] = [];
@@ -288,21 +332,27 @@ export const SUMMARIZATION_OVERHEAD_TOKENS = 4096;
 export function chunkMessagesByMaxTokens(
   messages: AgentMessage[],
   maxTokens: number,
+  charsPerToken?: number,
 ): AgentMessage[][] {
   if (messages.length === 0) {
     return [];
   }
 
-  // Apply safety margin to compensate for estimateTokens() underestimation
-  // (chars/4 heuristic misses multi-byte chars, special tokens, code tokens, etc.)
-  const effectiveMax = Math.max(1, Math.floor(maxTokens / SAFETY_MARGIN));
+  // The blanket safety margin only applies to the uncalibrated estimate. A
+  // calibrated ratio already carries its own conservatism (the seeds sit below
+  // measurement on purpose), and compounding the two is what made the old
+  // estimate 41% too conservative on the pre-4.7 tokenizer.
+  const effectiveMax =
+    charsPerToken !== undefined
+      ? Math.max(1, Math.floor(maxTokens))
+      : Math.max(1, Math.floor(maxTokens / SAFETY_MARGIN));
 
   const chunks: AgentMessage[][] = [];
   let currentChunk: AgentMessage[] = [];
   let currentTokens = 0;
 
   for (const message of messages) {
-    const messageTokens = estimateCompactionMessageTokens(message);
+    const messageTokens = estimateCompactionMessageTokens(message, charsPerToken); // secret-scan-ok -- token estimate
     if (currentChunk.length > 0 && currentTokens + messageTokens > effectiveMax) {
       chunks.push(currentChunk);
       currentChunk = [];
@@ -331,12 +381,16 @@ export function chunkMessagesByMaxTokens(
  * Compute adaptive chunk ratio based on average message size.
  * When messages are large, we use smaller chunks to avoid exceeding model limits.
  */
-export function computeAdaptiveChunkRatio(messages: AgentMessage[], contextWindow: number): number {
+export function computeAdaptiveChunkRatio(
+  messages: AgentMessage[],
+  contextWindow: number,
+  charsPerToken?: number,
+): number {
   if (messages.length === 0) {
     return BASE_CHUNK_RATIO;
   }
 
-  const totalTokens = estimateMessagesTokens(messages);
+  const totalTokens = estimateMessagesTokens(messages, charsPerToken); // secret-scan-ok -- token estimate
   const avgTokens = totalTokens / messages.length;
 
   // Apply safety margin to account for estimation inaccuracy
@@ -380,7 +434,11 @@ async function summarizeChunks(params: {
 
   // SECURITY: never feed toolResult.details into summarization prompts.
   const safeMessages = stripToolResultDetails(params.messages);
-  const chunks = chunkMessagesByMaxTokens(safeMessages, params.maxChunkTokens);
+  const chunks = chunkMessagesByMaxTokens(
+    safeMessages,
+    params.maxChunkTokens,
+    resolveCompactionCharsPerToken(params.model),
+  );
   let summary = params.previousSummary;
   const effectiveInstructions = buildCompactionSummarizationInstructions(
     params.customInstructions,
@@ -433,6 +491,7 @@ async function summarizeSerializedConversation(params: {
   reportOutputAllowanceTokens?: number;
 }): Promise<string> {
   const request = buildV1CompactorRequest({
+    charsPerToken: resolveCompactionCharsPerToken(params.model), // secret-scan-ok -- token estimate
     serializedConversation: params.serializedConversation,
     previousSummary: params.previousSummary,
     instructionBlocks: params.instructionBlocks,
@@ -685,6 +744,7 @@ async function runV2CompactorRequest(params: {
   reportOnly?: boolean;
 }) {
   const request = buildV2CompactorRequest({
+    charsPerToken: resolveCompactionCharsPerToken(params.model), // secret-scan-ok -- token estimate
     serializedConversation: params.serializedConversation,
     previousSummary: params.previousSummary,
     continuityHints: params.continuityHints,
@@ -954,7 +1014,11 @@ export async function generateCompactionReportV2(params: {
   reportRetryBudget: CompactionReportRetryBudget;
   reportOutputAllowanceTokens?: number;
 }): Promise<EasyCompactionArtifacts> {
-  const chunks = chunkMessagesByMaxTokens(params.messages, params.maxChunkTokens);
+  const chunks = chunkMessagesByMaxTokens(
+    params.messages,
+    params.maxChunkTokens,
+    resolveCompactionCharsPerToken(params.model),
+  );
   let artifacts: EasyCompactionArtifacts | undefined;
   for (const chunk of chunks) {
     const next = await generateV2ReportOnlyMessageGroup({
@@ -1162,7 +1226,11 @@ async function summarizeV2Chunks(params: {
       reportStatus: params.collectReport ? "reportless" : "valid",
     };
   }
-  const chunks = chunkMessagesByMaxTokens(params.messages, params.maxChunkTokens);
+  const chunks = chunkMessagesByMaxTokens(
+    params.messages,
+    params.maxChunkTokens,
+    resolveCompactionCharsPerToken(params.model),
+  );
   let artifacts: EasyCompactionArtifacts | undefined;
   let previousSummary = params.previousSummary;
   let hasProcessedChunk = false;

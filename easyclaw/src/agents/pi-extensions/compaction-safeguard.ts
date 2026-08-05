@@ -43,6 +43,7 @@ import {
   SAFETY_MARGIN,
   SUMMARIZATION_OVERHEAD_TOKENS,
   computeAdaptiveChunkRatio,
+  resolveCompactionCharsPerToken,
   estimateMessagesTokens,
   isOversizedForSummary,
   pruneHistoryForContextShare,
@@ -1148,7 +1149,11 @@ export default function compactionSafeguardExtension(api: ExtensionAPI): void {
       };
       const reserveTokens = Math.max(1, Math.floor(preparation.settings.reserveTokens));
       const allMessages = [...messagesToSummarize, ...turnPrefixMessages];
-      const adaptiveRatio = computeAdaptiveChunkRatio(allMessages, contextWindowTokens);
+      const adaptiveRatio = computeAdaptiveChunkRatio(
+        allMessages,
+        contextWindowTokens,
+        resolveCompactionCharsPerToken(model),
+      );
       const maxChunkTokens = Math.max(
         1,
         Math.floor(contextWindowTokens * adaptiveRatio) - SUMMARIZATION_OVERHEAD_TOKENS,
