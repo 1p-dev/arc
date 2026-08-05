@@ -1,5 +1,6 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
-import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { convertToLlm, type ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { serializeConversation } from "@earendil-works/pi-coding-agent/core/compaction";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   EASY_COMPACTION_CHECKPOINT_TARGET_CHARS,
@@ -85,6 +86,43 @@ function baseParams(messages: AgentMessage[]) {
     expectedNonce: nonce,
   };
 }
+
+describe("source unit construction", () => {
+  // summarizeInStagesV2 serialises ONE MESSAGE PER UNIT so the summariser can
+  // divide at a boundary it never has to understand, then validates the joined
+  // result against the whole source. That only holds while per-message
+  // serialisation joined with a blank line reproduces whole-array
+  // serialisation exactly -- if Pi ever adds cross-message framing, the string
+  // the model sees and the string validation reads would drift apart.
+  it("per-message serialisation joins back to the whole-array form", () => {
+    const messages = [
+      { role: "user", content: "please list tabs", timestamp: 1 },
+      {
+        role: "assistant",
+        content: [
+          { type: "toolCall", id: "call_1", name: "browser", arguments: { action: "tabs" } },
+        ],
+        model: "m",
+        stopReason: "toolUse",
+        timestamp: 2,
+      },
+      {
+        role: "toolResult",
+        toolCallId: "call_1",
+        toolName: "browser",
+        isError: false,
+        content: [{ type: "text", text: "TAB-RESULT-PAYLOAD" }],
+        timestamp: 3,
+      },
+    ] as unknown as AgentMessage[];
+
+    const whole = serializeConversation(convertToLlm(messages));
+    const joined = messages
+      .map((message) => serializeConversation(convertToLlm([message])))
+      .join("\n\n");
+    expect(joined).toBe(whole);
+  });
+});
 
 describe("single-pass v2 compaction", () => {
   afterEach(() => {
