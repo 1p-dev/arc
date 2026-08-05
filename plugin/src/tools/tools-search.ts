@@ -8,6 +8,7 @@
  */
 
 import { searchTools, getTool, listTools, type ToolEntry } from "../tool-registry.js";
+import { searchToolsets } from "../toolsets.js";
 import { getEffectiveToolsConfig, readPromptConfig, getDefaultConfig, inferPromptConfigRoleHint, type PromptConfig } from "../prompt-config.js";
 import { getLoadedTools } from "../tools-visibility.js";
 import { readAgentToolAllowlist, policyDeniedRemedy } from "../agent-tool-allowlist.js";
@@ -18,6 +19,33 @@ function ok(data: Record<string, unknown>) {
 
 function err(code: string, message: string) {
   return { status: "error", error: code, message };
+}
+
+/**
+ * Toolsets worth offering for this query: at most three, each carrying at
+ * least one tool the agent can actually load right now.
+ *
+ * A toolset whose tools are all out of policy or already attached is a dead
+ * load, so it is dropped rather than shown and refused. `loadable` is the
+ * honest count -- `tools_load` clamps the rest out, and the agent should know
+ * that before it decides the group is worth the schemas.
+ */
+function matchingToolsets(query: string, isLoadable: (name: string) => boolean, attached: Set<string>) {
+  return searchToolsets(query, 6)
+    .map((set) => {
+      const loadable = set.tools.filter((name) => isLoadable(name) && !attached.has(name));
+      return { set, loadable };
+    })
+    .filter(({ loadable }) => loadable.length > 0)
+    .slice(0, 3)
+    .map(({ set, loadable }) => ({
+      id: set.id,
+      label: set.label,
+      description: set.description,
+      tools: set.tools.length,
+      loadable: loadable.length,
+      load: `tools_load({ toolsets: ["${set.id}"] })`,
+    }));
 }
 
 function trimEntry(entry: ToolEntry, includeSchema: boolean, attached: Set<string>) {
@@ -65,6 +93,7 @@ export function createToolsSearchTool(
     description:
       "Search the live tool catalogue for tools you can load. Use when you suspect a tool exists for a task but cannot recall its exact name. Pass `name` for the exact status of one known tool.\n\n" +
       "Query/list results are scoped to tools you can ACTUALLY load: anything already attached to this session is hidden (it's callable now -- just call it, don't re-load), and tools outside your role's policy are hidden (you can't load them). So every result is safe to `tools_load`.\n\n" +
+      "A query also returns up to 3 matching `toolsets` -- named groups for when a task needs several related tools at once. A toolset attaches EVERY schema it holds, so prefer loading a single tool by name unless you genuinely need the group.\n\n" +
       "`name=` never hides the tool -- it returns the honest status: already attached (call it directly, do not re-load), loadable (tools_load it), or not in your role's policy (with how to get it).",
     parameters: {
       type: "object",
@@ -160,15 +189,25 @@ export function createToolsSearchTool(
         // the result below `limit` when the top matches are hidden.
         const matches = searchTools(query, 60).filter((e) => visible(e.name));
         const shown = matches.slice(0, limit);
+        const toolsets = matchingToolsets(query, isLoadable, attached);
+        const toolsetNote = toolsets.length
+          ? ` Related toolset(s) listed under \`toolsets\` -- each attaches EVERY tool it holds, so load one only when the task needs several. Need one tool? Load that tool by name instead.`
+          : "";
         if (shown.length === 0) {
           return ok({
             results: [],
-            message: `No loadable tools matched "${query}" (already-attached and out-of-policy tools are hidden). Try rephrasing, or pass query="" for the full loadable list.`,
+            ...(toolsets.length ? { toolsets } : {}),
+            message:
+              `No loadable tools matched "${query}" (already-attached and out-of-policy tools are hidden). Try rephrasing, or pass query="" for the full loadable list.` +
+              toolsetNote,
           });
         }
         return ok({
           results: shown.map((e) => trimEntry(e, includeSchema, attached)),
-          message: `Found ${shown.length} loadable tool(s) matching "${query}". Use name= for the full schema, then tools_load to attach.`,
+          ...(toolsets.length ? { toolsets } : {}),
+          message:
+            `Found ${shown.length} loadable tool(s) matching "${query}". Use name= for the full schema, then tools_load to attach.` +
+            toolsetNote,
         });
       } catch (error) {
         return err("search_failed", (error as Error).message);
