@@ -563,9 +563,19 @@ export const TOOLS_JAILED_KERNEL: string[] = [...SANDBOX_BUILTINS];
 
 /**
  * Worker / general kernel, extracted so the two roles can share it.
- * Any agent that can be assigned a task needs the full task lifecycle.
- * Splitting these in the past dropped task_claim/complete/fail from
- * `general` and broke job execution.
+ *
+ * The task lifecycle (task_claim / task_link_session / task_complete /
+ * task_fail / task_submit_plan / task_log / task_attach) is DEFERRED, not
+ * removed: every one of those tools stays in the worker allowlist via
+ * TOOLS_WORKER_TASK, so the worker attaches them with a single
+ * `tools_load({ toolset: "job-manage" })` at the top of a task. A worker only
+ * needs them when it is actually running a task, and the job-worker skill
+ * already starts with a verb (`task_link_session`) that was never in this
+ * kernel -- so the first-call load is the existing path, not a new one.
+ *
+ * Do NOT confuse this with dropping them from the role's tool policy. That
+ * happened once for `general` and broke job execution outright: the tools were
+ * unreachable, not deferred.
  */
 const WORKER_TOOL_KERNEL: string[] = [
   ...TOOLS_DISCOVERY_KERNEL,
@@ -573,31 +583,27 @@ const WORKER_TOOL_KERNEL: string[] = [
   "write",
   "edit",
   "exec",
-  "task_claim",
-  "task_complete",
-  "task_fail",
-  "task_submit_plan",
-  "task_log",
-  "task_attach"
 ];
 
 /**
  * Default force-loaded tools per role. Every role inherits the discovery
  * kernel; role-specific tools cover the calls the agent makes constantly
- * (file ops for active agents, task lifecycle for workers, orchestration
- * for coordinators, channel + workspace for main).
+ * (file ops for active agents, run control for coordinators). Anything a role
+ * needs only while doing a particular kind of work -- the task lifecycle for
+ * workers included -- is deferred to `tools_load`.
  *
  * These defaults take effect when `tools.forceLoaded` is empty in the
  * agent's prompt-config.json. Per-agent overrides win.
  */
 export const ROLE_TOOL_FORCE_DEFAULTS: Record<string, string[]> = {
-  // main = discovery kernel + exec. Everything else (read/write/edit,
+  // main = discovery kernel + read + exec. Everything else (write/edit,
   // workspace_*, jobs, session inspection, web, etc.) loads on demand
   // via tools_load. Frank's intent: keep the base prompt minimal; the
-  // agent has the search + load + run primitives and pulls in whatever
-  // it needs for the current task.
+  // agent has the search + read + load + run primitives and pulls in
+  // whatever it needs for the current task.
   main: [
     ...TOOLS_DISCOVERY_KERNEL,
+    "read",
     "exec",
   ],
   // Coordinator kernel: enough to manage a run, delegate workers, inspect the

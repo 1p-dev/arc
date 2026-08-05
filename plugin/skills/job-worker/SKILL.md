@@ -45,7 +45,10 @@ coordinator that spawned you is not reading your messages turn by turn. So:
 
 ## The five steps
 
-1. **Link / claim.** Your FIRST tool call is whichever verb your spawn header
+1. **Link / claim.** The task lifecycle is not attached by default, so open
+   with `tools_load({ toolset: "job-manage" })` -- one call, and it brings the
+   link/claim, log, attach, plan, complete and fail verbs together.
+   Then call whichever verb your spawn header
    names. Normal coordinator spawns use `task_link_session(taskId, jobId)`.
    Older/manual spawns may say `task_claim(taskId, jobId)`. Follow the header.
    - The response includes the task and a `plan` object.
