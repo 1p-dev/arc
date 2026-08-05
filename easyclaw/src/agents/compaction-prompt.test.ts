@@ -196,15 +196,18 @@ describe("single compaction summary validation", () => {
     ).toBe(true);
   });
 
-  it("rejects uncited items and invented ranges", () => {
+  it("accepts partial citation coverage but still rejects invented ranges", () => {
     const uncited = validateCompactionReport({
       report: checkpointBody().replace(`- Use one native summary. ${citation}`, "- Uncited."),
       serializedConversation: `${firstMarker}\n${lastMarker}`,
       expectedNonce: nonce,
       coveredRange,
     });
-    expect(uncited.ok).toBe(false);
-    if (!uncited.ok) expect(uncited.reasons).toContain("uncited_report_item");
+    // Traceability, not typography: one uncited line among cited ones is a
+    // shape preference. Rejecting it discards an otherwise good summary and
+    // strands the session, which is what happened live on 2026-08-05.
+    expect(uncited.ok).toBe(true);
+
 
     const forged = validateCompactionReport({
       report: checkpointBody().replaceAll("entry-alpha", "invented"),

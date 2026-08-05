@@ -186,11 +186,15 @@ describe("single-pass v2 compaction", () => {
     expect(run).toHaveBeenCalledTimes(1);
   });
 
-  it("rejects an uncited summary without a report-only repair call", async () => {
+  it("rejects a wholly uncited summary without a report-only repair call", async () => {
+    // Strips EVERY citation, not just one. Partial coverage is now accepted --
+    // the bar is traceability, not typography -- so the fixture has to remove
+    // all of them to exercise the rejection that still matters: we are about to
+    // delete the source, and a checkpoint nothing traces back to is not safe.
     const run = vi.fn<typeof productionRunEasyCompactorCall>(async ({ request }) =>
       carrierResult(
-        `<easy-checkpoint>${summaryForEnvelope(request.userMessage).replace(
-          / \{"fromEntryId":"entry-a","toEntryId":"entry-b"\}/u,
+        `<easy-checkpoint>${summaryForEnvelope(request.userMessage).replaceAll(
+          / \{"fromEntryId":"[^"]*","toEntryId":"[^"]*"\}/gu,
           "",
         )}</easy-checkpoint>`,
       ),
