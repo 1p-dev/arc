@@ -781,7 +781,14 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, started, on
     chatModel?.modelReady === true && (!fitModelId || activeModelLookup.settled);
   const currentSessionTokens = useMemo(() => {
     if (!currentSessionRow) return undefined;
-    const lastTurn = currentSessionRow.lastTurnPromptTokens ?? 0;
+    // The stored prompt predates the reply it produced, so occupancy must add
+    // that call's completion or the gauge sits a turn behind. Only the final
+    // sub-call's output: earlier tool-loop replies are already in the prompt.
+    const lastTurnPrompt = currentSessionRow.lastTurnPromptTokens ?? 0;
+    const lastTurn =
+      lastTurnPrompt > 0
+        ? lastTurnPrompt + (currentSessionRow.lastTurnOutputTokens ?? 0)
+        : 0;
     const cumulative = currentSessionRow.inputTokens ?? 0;
     const win = activeModelForFit?.contextWindow;
     if (lastTurn > 0 && (!win || lastTurn <= win)) return lastTurn;
