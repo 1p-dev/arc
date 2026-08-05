@@ -576,11 +576,16 @@ export const TOOLS_JAILED_KERNEL: string[] = [...SANDBOX_BUILTINS];
  * Do NOT confuse this with dropping them from the role's tool policy. That
  * happened once for `general` and broke job execution outright: the tools were
  * unreachable, not deferred.
+ *
+ * `write` is deferred alongside them: `edit` covers changes to a file that
+ * already exists, which is most of the work, and creating a new file is a
+ * deliberate enough act to be worth a load. This currently leaves the worker
+ * kernel identical to main's -- intentional for now, but they stay separate
+ * lists because the roles are free to diverge again.
  */
 const WORKER_TOOL_KERNEL: string[] = [
   ...TOOLS_DISCOVERY_KERNEL,
   "read",
-  "write",
   "edit",
   "exec",
 ];
@@ -596,14 +601,16 @@ const WORKER_TOOL_KERNEL: string[] = [
  * agent's prompt-config.json. Per-agent overrides win.
  */
 export const ROLE_TOOL_FORCE_DEFAULTS: Record<string, string[]> = {
-  // main = discovery kernel + read + exec. Everything else (write/edit,
+  // main = discovery kernel + read/edit/exec. Everything else (write,
   // workspace_*, jobs, session inspection, web, etc.) loads on demand
   // via tools_load. Frank's intent: keep the base prompt minimal; the
-  // agent has the search + read + load + run primitives and pulls in
-  // whatever it needs for the current task.
+  // agent has the search + read + change + load + run primitives and
+  // pulls in whatever it needs for the current task. Same shape as the
+  // worker kernel today -- see the note there.
   main: [
     ...TOOLS_DISCOVERY_KERNEL,
     "read",
+    "edit",
     "exec",
   ],
   // Coordinator kernel: enough to manage a run, delegate workers, inspect the
