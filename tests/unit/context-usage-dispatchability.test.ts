@@ -4,7 +4,7 @@ import { resolveTools } from "../../plugin/src/agent-groups";
 import { getDefaultForceLoadedTools } from "../../plugin/src/prompt-config";
 
 describe("oc_context_usage dispatchability", () => {
-  it("aligns force-loaded visibility with every ordinary active role policy", () => {
+  it("keeps the tool loadable for every ordinary active role policy", () => {
     const cases = [
       ["main", "main"],
       ["coordinator", "coordinator"],
@@ -14,16 +14,25 @@ describe("oc_context_usage dispatchability", () => {
     ] as const;
 
     for (const [promptRole, toolGroup] of cases) {
-      expect(getDefaultForceLoadedTools(promptRole)).toContain("oc_context_usage");
       const resolved = resolveTools(toolGroup);
       expect([...(resolved.allow ?? []), ...(resolved.alsoAllow ?? [])]).toContain(
         "oc_context_usage",
       );
+      // Loader-capable roles now attach it through tools_load; the sandbox
+      // kernel keeps it force-loaded because jailed agents have no loader.
+      const forced = getDefaultForceLoadedTools(promptRole);
+      if (promptRole === "sandbox") {
+        expect(forced).toContain("oc_context_usage");
+      } else {
+        expect(forced).not.toContain("oc_context_usage");
+      }
     }
 
     expect(resolveTools("support").sandbox?.tools?.allow).toContain("oc_context_usage");
     expect(getDefaultForceLoadedTools("engram")).not.toContain("oc_context_usage");
-    expect(resolveTools("engram").allow).not.toContain("oc_context_usage");
+    // Engram's group is `allow: []` -- EasyClaw owns and clamps its native
+    // surface, so resolveTools emits no allowlist at all for it.
+    expect(resolveTools("engram").allow ?? []).not.toContain("oc_context_usage");
     expect(getDefaultForceLoadedTools("passthrough")).toEqual([]);
     expect(resolveTools("passthrough").deny).toContain("*");
   });

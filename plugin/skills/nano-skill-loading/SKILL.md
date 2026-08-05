@@ -45,8 +45,11 @@ minus a tool call". It is a strictly worse load that misses content.
 - Know the skill name(s) → `skills_load` by name. When you need more than
   one skill, batch them in a single call (`skills: ["a", "b"]`) instead of
   loading sequentially.
-- Need to discover a skill → `skills_search`, then `skills_load` by name on
-  the result. Do not pass the returned path to the file-reading tool.
+- Need to discover a skill → `context_search` (always attached; it covers
+  skills), then `skills_load` by name on the result. `skills_search` is the
+  narrower skills-only search and is no longer attached by default -- reach
+  for it via `tools_load` when the unified search is too broad. Do not pass a
+  returned path to the file-reading tool.
 - Editing a skill's source → use the file-reading/edit tool on the path
   returned by `skills_load` or `skills_search`. Source edits are the only
   exception.
@@ -62,7 +65,7 @@ that file. Call `skills_load({ skill: "foo" })` instead — or
 
 A missing guessed path is not evidence the skill is unavailable. Some skills
 are intentionally hidden from the visible skills folder. Always retry with
-`skills_load` by name (or `skills_search` if the name is unknown) before
+`skills_load` by name (or `context_search` if the name is unknown) before
 concluding a capability is missing.
 
 Do not write environment-specific skill lookup failures into project files,

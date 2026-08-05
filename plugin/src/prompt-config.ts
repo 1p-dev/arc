@@ -497,14 +497,27 @@ export function getCacheSharedSkillNames(): CacheSharedSkillNames {
  * Lets any agent search for skills/tools/context and load what it needs.
  * `context_search` is the unified Fold + FTS + skills + flows + tools fan-out
  * (see plugin/src/tools/context-search.ts).
+ *
+ * Retired from the kernel (2026-08-05, operator directive): `summarise_file`,
+ * `skills_search` and `oc_context_usage`. They are now progressively loaded
+ * for every loader-capable agent, like the rest of the catalogue. All three
+ * stay in the role allowlists (TOOLS_ANY_ACTIVE / TOOLS_SEARCH), so they are
+ * hinted in `## Available Tools` and attach through `tools_load`.
+ *
+ * They REMAIN force-loaded in the sandbox kernel below (alongside
+ * `user_prompt`): jailed agents have no `tools_load` (see requiresToolLoader
+ * in tools-visibility.ts) and their hints are suppressed, so a tool missing
+ * from their kernel is unreachable, not deferred.
  */
 export const TOOLS_DISCOVERY_KERNEL = [
   // Every agent must be able to answer an incoming teammate message without
   // loading another tool first.
   "teammate",
+  // The one search primitive in the kernel: a unified Fold + FTS + skills +
+  // flows + tools fan-out, so skill and tool discovery both start here.
+  // `skills_search` is deliberately NOT in the kernel -- it is a narrower
+  // second-pass search that the agent loads on demand like any other tool.
   "context_search",
-  "summarise_file",
-  "skills_search",
   "skills_load",
   "tools_search",
   "tools_load",
@@ -519,12 +532,6 @@ export const TOOLS_DISCOVERY_KERNEL = [
   // (memory_systems.access_json) still gate WHICH systems an agent can
   // write into.
   "save_memory",
-  // oc_context_usage is force-loaded for every non-passthrough agent.
-  // No-param self-check that returns the current prompt size + the active
-  // model's window so the LLM can decide whether to compact / hand off /
-  // change model BEFORE hitting the wall. Tool body is throttled to 60s
-  // per session, schema is empty `properties`.
-  "oc_context_usage",
   "todo",
 ];
 
