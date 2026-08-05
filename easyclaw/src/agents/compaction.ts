@@ -66,9 +66,6 @@ export const MIN_CHUNK_RATIO = 0.15;
 export const SAFETY_MARGIN = 1.2; // 20% buffer for estimateTokens() inaccuracy
 const DEFAULT_SUMMARY_FALLBACK = "No prior history.";
 const DEFAULT_PARTS = 2;
-const IDENTIFIER_PRESERVATION_INSTRUCTIONS =
-  "Preserve all opaque identifiers exactly as written (no shortening or reconstruction), " +
-  "including UUIDs, hashes, IDs, tokens, API keys, hostnames, IPs, ports, URLs, and file names.";
 const SPLIT_TURN_STAGING_INSTRUCTIONS =
   "Platform split-prefix contract: every source fragment is from the discarded prefix of one split turn. Preserve the original request, early progress and context required to understand the retained suffix. Apply this contract to partial checkpoints and their final merge.";
 
@@ -101,38 +98,6 @@ export class CompactionCheckpointInvalidError extends Error {
     this.name = "CompactionCheckpointInvalidError";
     this.reasons = [...reasons];
   }
-}
-
-function resolveIdentifierPreservationInstructions(
-  instructions?: CompactionSummarizationInstructions,
-): string | undefined {
-  const policy = instructions?.identifierPolicy ?? "strict";
-  if (policy === "off") {
-    return undefined;
-  }
-  if (policy === "custom") {
-    const custom = instructions?.identifierInstructions?.trim();
-    return custom && custom.length > 0 ? custom : IDENTIFIER_PRESERVATION_INSTRUCTIONS;
-  }
-  return IDENTIFIER_PRESERVATION_INSTRUCTIONS;
-}
-
-export function buildCompactionSummarizationInstructions(
-  customInstructions?: string,
-  instructions?: CompactionSummarizationInstructions,
-): string | undefined {
-  const custom = customInstructions?.trim();
-  const identifierPreservation = resolveIdentifierPreservationInstructions(instructions);
-  if (!identifierPreservation && !custom) {
-    return undefined;
-  }
-  if (!custom) {
-    return identifierPreservation;
-  }
-  if (!identifierPreservation) {
-    return `Additional focus:\n${custom}`;
-  }
-  return `${identifierPreservation}\n\nAdditional focus:\n${custom}`;
 }
 
 /**
@@ -177,45 +142,6 @@ function estimateTextTokens(text: string, charsPerToken?: number): number {
     return Math.max(1, Math.ceil(text.length / charsPerToken));
   }
   return Math.max(1, Math.ceil((text.length / 4) * SAFETY_MARGIN));
-}
-
-export function buildV2CompactorRequest(params: {
-  serializedConversation: string;
-  previousSummary?: string;
-  continuityHints?: string;
-  variant: EasyCompactionPromptVariant;
-  instructionBlocks?: readonly string[];
-  reportInstructions?: string;
-  reportOnly?: boolean;
-  charsPerToken?: number;
-}) {
-  const systemInstruction = renderCanonicalCompactionSystemInstruction({
-    variant: params.variant,
-    reportInstructions: params.reportInstructions,
-    additionalInstructions: params.instructionBlocks,
-  });
-  const userEnvelope = renderEasyCompactionRequestEnvelope({
-    previousSummary: params.previousSummary,
-    serializedConversation: params.serializedConversation,
-    continuityHints: params.continuityHints,
-  });
-  const fixedEnvelope = renderEasyCompactionRequestEnvelope({
-    previousSummary: params.previousSummary,
-    serializedConversation: "",
-    continuityHints: params.continuityHints,
-  });
-  return buildEasyCompactorRequest({
-    systemInstruction,
-    userEnvelope,
-    estimatedFixedInputTokens: /* secret-scan-ok: token estimate */ estimateTextTokens(
-      [systemInstruction, fixedEnvelope].join("\n\n"),
-      params.charsPerToken,
-    ),
-    estimatedSourceInputTokens: /* secret-scan-ok: token estimate */ estimateTextTokens(
-      params.serializedConversation,
-      params.charsPerToken,
-    ),
-  });
 }
 
 function estimateCompactionMessageTokens(message: AgentMessage, charsPerToken?: number): number {
