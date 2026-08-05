@@ -949,6 +949,18 @@ async function summarizeV2SerializedConversation(params: {
     requireCurrentCitation: true,
   });
   if (!citationValidation.ok) {
+    // Log a bounded excerpt of what was REJECTED, not just why. Without this a
+    // validation failure is undiagnosable: the checkpoint is discarded with the
+    // compaction, so the only record is a list of reason codes and the text
+    // that produced them is gone. Live 2026-08-05 this left a stuck session
+    // with no way to tell a formatting quirk from a wrong covered range.
+    log.warn(
+      `Compactor checkpoint rejected (${citationValidation.reasons.join(", ")}); ` +
+        `checkpointChars=${checkpoint.length} ` +
+        `coveredRange=${sourceRange.firstEntryId}..${sourceRange.lastEntryId} ` +
+        `head=${JSON.stringify(checkpoint.slice(0, 600))} ` +
+        `tail=${JSON.stringify(checkpoint.slice(-600))}`,
+    );
     throw new CompactionCheckpointInvalidError(citationValidation.reasons);
   }
   return {
