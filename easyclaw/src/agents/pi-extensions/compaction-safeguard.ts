@@ -48,7 +48,6 @@ import {
   isOversizedForSummary,
   pruneHistoryForContextShare,
   resolveContextWindowTokens,
-  summarizeInStages,
   summarizeInStagesV2,
   warnIfCompactionArtifactExceedsSoftTarget,
 } from "../compaction.js";
@@ -94,7 +93,6 @@ const STRICT_EXACT_IDENTIFIERS_INSTRUCTION =
 const POLICY_OFF_EXACT_IDENTIFIERS_INSTRUCTION =
   "For ## Exact identifiers, include identifiers only when needed for continuity; do not enforce literal-preservation rules.";
 const compactionSafeguardDeps = {
-  summarizeInStages,
   summarizeInStagesV2,
 };
 
@@ -1159,51 +1157,6 @@ export default function compactionSafeguardExtension(api: ExtensionAPI): void {
         Math.floor(contextWindowTokens * adaptiveRatio) - SUMMARIZATION_OVERHEAD_TOKENS,
       );
 
-      if (runtime?.safeguardEnabled === false) {
-        let summary = messagesToSummarize.length
-          ? await compactionSafeguardDeps.summarizeInStages({
-              messages: messagesToSummarize,
-              model,
-              apiKey,
-              signal,
-              ...compactorOutputAllowances,
-              reserveTokens,
-              maxChunkTokens,
-              contextWindow: contextWindowTokens,
-              customInstructions,
-              previousSummary: preparation.previousSummary,
-            })
-          : (preparation.previousSummary ?? "");
-        if (preparation.isSplitTurn && turnPrefixMessages.length > 0) {
-          const prefixSummary = await compactionSafeguardDeps.summarizeInStages({
-            messages: turnPrefixMessages,
-            model,
-            apiKey,
-            signal,
-            ...compactorOutputAllowances,
-            reserveTokens,
-            maxChunkTokens,
-            contextWindow: contextWindowTokens,
-            customInstructions: composeSplitTurnInstructions(
-              TURN_PREFIX_INSTRUCTIONS,
-              customInstructions,
-            ),
-          });
-          const splitTurnSection =
-            `**Turn Context (split turn):**\n\n` +
-            sanitizeDeterministicSuffixPayload(prefixSummary);
-          summary = summary.trim() ? `${summary}\n\n---\n\n${splitTurnSection}` : splitTurnSection;
-        }
-        return {
-          compaction: {
-            summary,
-            firstKeptEntryId: preparation.firstKeptEntryId,
-            tokensBefore: preparation.tokensBefore,
-            details: { readFiles, modifiedFiles },
-          },
-        };
-      }
-
       const operationId = runtime?.activeOperationId;
       if (!operationId) {
         log.warn("Compaction safeguard: missing active operation id; retaining history.");
@@ -1315,9 +1268,6 @@ export default function compactionSafeguardExtension(api: ExtensionAPI): void {
 }
 
 export const __testing = {
-  setSummarizeInStagesForTest(next?: typeof summarizeInStages) {
-    compactionSafeguardDeps.summarizeInStages = next ?? summarizeInStages;
-  },
   setSummarizeInStagesV2ForTest(next?: typeof summarizeInStagesV2) {
     compactionSafeguardDeps.summarizeInStagesV2 = next ?? summarizeInStagesV2;
   },

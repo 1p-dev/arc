@@ -89,6 +89,10 @@ export type SummariseParams = {
   combineInstructions?: string;
   /** Soft target for the summary. Tried for, never enforced. */
   targetTokens: number;
+  /** Per-request characters the caller adds beyond instructions and source. */
+  fixedOverheadChars?: number;
+  /** Overrides `model.contextWindow` when the caller resolved a window itself. */
+  contextWindowTokens?: number;
   signal: AbortSignal;
   call: SummariseCall;
 };
@@ -108,10 +112,27 @@ export function resolvePassBudgetTokens(params: {
   model: NonNullable<ExtensionContext["model"]>;
   instructionsChars: number;
   targetTokens: number;
+  /**
+   * Characters the caller will add to every request that are not the
+   * instructions and not the source -- an envelope, a previous summary, a
+   * retained trail.
+   *
+   * This exists because the thing that actually sends the request counts them
+   * as fixed input. Leaving them out here would size chunks against a budget
+   * the carrier does not have, and every pass would be rejected before it left
+   * the machine. Note it is CHARACTERS, not tokens: this module still measures.
+   */
+  fixedOverheadChars?: number;
+  /** Overrides `model.contextWindow` when the caller resolved a window itself. */
+  contextWindowTokens?: number;
 }): number {
   const charsPerToken = summariserCharsPerToken(params.model); // secret-scan-ok -- token count
-  const window = Math.max(1, Math.floor(params.model.contextWindow ?? 0));
-  const instructionTokens = Math.ceil(params.instructionsChars / charsPerToken); // secret-scan-ok -- token count
+  const window = Math.max(
+    1,
+    Math.floor(params.contextWindowTokens ?? params.model.contextWindow ?? 0),
+  );
+  const fixedChars = params.instructionsChars + Math.max(0, params.fixedOverheadChars ?? 0);
+  const instructionTokens = Math.ceil(fixedChars / charsPerToken); // secret-scan-ok -- token count
   const budget =
     window - instructionTokens - Math.max(0, params.targetTokens) - REQUEST_HEADROOM_TOKENS;
   return Math.max(0, budget);
@@ -192,7 +213,9 @@ export async function summariseSource(params: SummariseParams): Promise<Summaris
   const passBudgetTokens = resolvePassBudgetTokens({ // secret-scan-ok -- token count
     model: params.model,
     instructionsChars: params.instructions.length,
-    targetTokens,
+    targetTokens, // secret-scan-ok -- token target
+    fixedOverheadChars: params.fixedOverheadChars,
+    contextWindowTokens: params.contextWindowTokens, // secret-scan-ok -- token budget
   });
   const chunks = planChunks({ source: units, charsPerToken, passBudgetTokens });
   if (chunks.length > MAX_CHUNKS) {

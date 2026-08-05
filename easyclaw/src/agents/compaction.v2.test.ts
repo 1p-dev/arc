@@ -7,11 +7,7 @@ import {
   prefixCompactionMarkerToMessage,
   renderProvisionalCompactionEntryMarker,
 } from "./compaction-prompt.js";
-import {
-  CompactionCheckpointInvalidError,
-  __testing,
-  summarizeInStagesV2,
-} from "./compaction.js";
+import { CompactionCheckpointInvalidError, __testing, summarizeInStagesV2 } from "./compaction.js";
 import {
   runEasyCompactorCall as productionRunEasyCompactorCall,
   SummaryRequestOverflowError,
@@ -121,9 +117,7 @@ describe("single-pass v2 compaction", () => {
     expect(run.mock.calls[0]?.[0].request.systemPrompt).toContain(
       "Return exactly one tagged artefact",
     );
-    expect(run.mock.calls[0]?.[0].request.systemPrompt).not.toContain(
-      "<easy-compaction-history>",
-    );
+    expect(run.mock.calls[0]?.[0].request.systemPrompt).not.toContain("<easy-compaction-history>");
   });
 
   it("supplies the retained trail for interpretation without requiring it in output", async () => {
@@ -207,6 +201,39 @@ describe("single-pass v2 compaction", () => {
     expect(run).toHaveBeenCalledTimes(1);
   });
 
+  it("divides a source too large for one pass and still returns one checkpoint", async () => {
+    const requests: string[] = [];
+    const run = vi.fn<typeof productionRunEasyCompactorCall>(async ({ request }) => {
+      requests.push(request.userMessage);
+      // Every pass answers with a checkpoint citing the real source range, so the
+      // final validation has something legitimate to check against.
+      return carrierResult(
+        `<easy-checkpoint>\n${summaryForEnvelope(requests[0] ?? "")}\n</easy-checkpoint>`,
+      );
+    });
+    __testing.setRunEasyCompactorCallForTest(run);
+
+    // Comfortably past what one request can carry on the 32k fixture window.
+    const bulk = "x".repeat(40_000);
+    const result = await summarizeInStagesV2(
+      baseParams([markedUser("entry-a", 0, bulk), markedUser("entry-b", 1, bulk)]),
+    );
+
+    // Divided by calculation, not by failing a request first.
+    expect(run.mock.calls.length).toBeGreaterThan(1);
+    // Nothing is dropped on the way: every source entry reached the provider.
+    const everythingSent = requests.join("\n");
+    expect(everythingSent).toContain("entry-a");
+    expect(everythingSent).toContain("entry-b");
+    // Whatever the pass count, exactly one checkpoint survives.
+    expect(result.checkpoint).toContain("## Goal");
+    expect(result.checkpoint).not.toContain("<easy-checkpoint>");
+  });
+
+  // Guards the PERSISTED output contract: one checkpoint, no companion artefact,
+  // and a provider overflow is never answered by producing a second summary.
+  // The summariser's internal map-reduce is not that -- it divides up front by
+  // calculation and its partials never leave the function.
   it("does not split and retry a provider overflow as another semantic summary", async () => {
     const run = vi.fn<typeof productionRunEasyCompactorCall>(async () => {
       throw new SummaryRequestOverflowError("provider window exceeded", "provider");

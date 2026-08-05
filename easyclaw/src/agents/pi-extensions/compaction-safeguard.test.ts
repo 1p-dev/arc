@@ -23,13 +23,20 @@ vi.mock("../compaction.js", async (importOriginal) => {
   const actual = await importOriginal<typeof compactionModule>();
   return {
     ...actual,
-    summarizeInStages: vi.fn(actual.summarizeInStages),
     summarizeInStagesV2: vi.fn(actual.summarizeInStagesV2),
   };
 });
 
-const mockSummarizeInStages = vi.mocked(compactionModule.summarizeInStages);
 const mockSummarizeInStagesV2 = vi.mocked(compactionModule.summarizeInStagesV2);
+// Local harness stub standing in for the summariser inside the mocked V2 entry
+// point. It shadowed the V1 export before that path was deleted; the tests only
+// ever used it to script a checkpoint, so it is now just a stub.
+// Constructed WITH the default implementation rather than set in beforeEach:
+// several cases call mockReset() themselves, and vi.fn(impl) restores impl on
+// reset where a bare stub would start returning undefined.
+const mockSummarizeInStages = vi.fn<(params: Record<string, unknown>) => Promise<string>>(
+  async () => canonicalCheckpointFixture(),
+);
 
 const {
   collectToolFailures,
@@ -66,7 +73,6 @@ const {
 } = __testing;
 
 beforeEach(() => {
-  __testing.setSummarizeInStagesForTest(mockSummarizeInStages);
   mockSummarizeInStagesV2.mockImplementation(async (params) => {
     const checkpoint = await mockSummarizeInStages({
       messages: params.messages,
@@ -123,7 +129,6 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  __testing.setSummarizeInStagesForTest();
   __testing.setSummarizeInStagesV2ForTest();
   mockSummarizeInStagesV2.mockReset();
 });
@@ -2271,16 +2276,10 @@ describe("compaction-safeguard native summary coverage", () => {
     expect(params).toBeDefined();
     if (!params) return;
     const summarizedIds = markerIdsFromMessages(params.messages, params.expectedNonce);
-    expect(summarizedIds).toEqual(
-      Array.from({ length: 9 }, (_, index) => `source-entry-${index}`),
-    );
+    expect(summarizedIds).toEqual(Array.from({ length: 9 }, (_, index) => `source-entry-${index}`));
     expect(params.variant).toBe("split_turn");
-    expect(params.reportInstructions).toBe(
-      "Emphasise &lt;decisions&gt; and unresolved asks.",
-    );
-    expect(params.continuityHints).toContain(
-      "Retained trail (remains verbatim after compaction)",
-    );
+    expect(params.reportInstructions).toBe("Emphasise &lt;decisions&gt; and unresolved asks.");
+    expect(params.continuityHints).toContain("Retained trail (remains verbatim after compaction)");
     expect(params.continuityHints).toContain("retained");
     expect(params.continuityHints).not.toContain("old request");
     expect(result).toMatchObject({

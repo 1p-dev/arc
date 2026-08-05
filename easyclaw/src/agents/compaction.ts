@@ -4,29 +4,27 @@ import { convertToLlm, type ExtensionContext } from "@earendil-works/pi-coding-a
 import {
   estimateTokens,
   serializeConversation,
-  SUMMARIZATION_SYSTEM_PROMPT,
 } from "@earendil-works/pi-coding-agent/core/compaction";
-import type { AgentCompactionIdentifierPolicy } from "../config/types.agent-defaults.js";
 import { curatedTokenizerFamily } from "../catalog/curated-models.js";
+import type { AgentCompactionIdentifierPolicy } from "../config/types.agent-defaults.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { charsPerTokenForFamily } from "../sessions/tokenizer-calibration.js";
+import { resolveCompactorInputBudget } from "./compaction-policy.js";
 import {
   EASY_COMPACTION_CHECKPOINT_TARGET_TOKENS,
   EASY_COMPACTION_HISTORY_TARGET_TOKENS,
-  PROVISIONAL_EASY_ENTRY_MARKER_PATTERN,
   decodeEasyCompactionResponse,
   extractCompactionReportCitations,
   parseProvisionalCompactionEntryMarkers,
   renderCanonicalCompactionSystemInstruction,
   renderEasyCompactionRequestEnvelope,
-  renderProvisionalCompactionEntryMarker,
-  salvageCompactionReport,
   sanitizeCheckpointLocatorMetadata,
   validateCheckpointStructure,
   validateCompactionReport,
   type CompactionCoveredRange,
   type EasyCompactionPromptVariant,
 } from "./compaction-prompt.js";
+import { summariseSource } from "./compaction-summariser.js";
 import {
   SummaryRequestOverflowError,
   buildEasyCompactorRequest,
@@ -68,26 +66,9 @@ export const MIN_CHUNK_RATIO = 0.15;
 export const SAFETY_MARGIN = 1.2; // 20% buffer for estimateTokens() inaccuracy
 const DEFAULT_SUMMARY_FALLBACK = "No prior history.";
 const DEFAULT_PARTS = 2;
-const MERGE_SUMMARIES_INSTRUCTIONS = [
-  "Merge these partial summaries into a single cohesive summary.",
-  "",
-  "MUST PRESERVE:",
-  "- Active tasks and their current status (in-progress, blocked, pending)",
-  "- Batch operation progress (e.g., '5/17 items completed')",
-  "- The last thing the user requested and what was being done about it",
-  "- Decisions made and their rationale",
-  "- TODOs, open questions, and constraints",
-  "- Any commitments or follow-ups promised",
-  "",
-  "PRIORITIZE recent context over older history. The agent needs to know",
-  "what it was doing, not just what was discussed.",
-].join("\n");
 const IDENTIFIER_PRESERVATION_INSTRUCTIONS =
   "Preserve all opaque identifiers exactly as written (no shortening or reconstruction), " +
   "including UUIDs, hashes, IDs, tokens, API keys, hostnames, IPs, ports, URLs, and file names.";
-const V1_SUMMARY_TASK =
-  "Summarize the conversation into a compact factual checkpoint for a continuing agent. " +
-  "Do not answer the conversation or add facts that are not present.";
 const SPLIT_TURN_STAGING_INSTRUCTIONS =
   "Platform split-prefix contract: every source fragment is from the discarded prefix of one split turn. Preserve the original request, early progress and context required to understand the retained suffix. Apply this contract to partial checkpoints and their final merge.";
 
@@ -121,8 +102,6 @@ export class CompactionCheckpointInvalidError extends Error {
     this.reasons = [...reasons];
   }
 }
-
-export type CompactionReportRetryBudget = { remaining: number };
 
 function resolveIdentifierPreservationInstructions(
   instructions?: CompactionSummarizationInstructions,
@@ -200,40 +179,6 @@ function estimateTextTokens(text: string, charsPerToken?: number): number {
   return Math.max(1, Math.ceil((text.length / 4) * SAFETY_MARGIN));
 }
 
-export function buildV1CompactorRequest(params: {
-  serializedConversation: string;
-  previousSummary?: string;
-  instructionBlocks?: readonly string[];
-  charsPerToken?: number;
-}) {
-  const previousSummary = params.previousSummary?.trim();
-  const beforeSource = "<conversation>\n";
-  const afterSource = [
-    "\n</conversation>",
-    previousSummary ? `<previous-summary>\n${previousSummary}\n</previous-summary>` : "",
-    `<task>\n${V1_SUMMARY_TASK}\n</task>`,
-  ]
-    .filter(Boolean)
-    .join("\n\n");
-  const userEnvelope = `${beforeSource}${params.serializedConversation}${afterSource}`;
-  const fixedText = [
-    SUMMARIZATION_SYSTEM_PROMPT,
-    ...(params.instructionBlocks ?? []),
-    beforeSource,
-    afterSource,
-  ].join("\n\n");
-  return buildEasyCompactorRequest({
-    systemInstruction: SUMMARIZATION_SYSTEM_PROMPT,
-    instructionBlocks: params.instructionBlocks,
-    userEnvelope,
-    estimatedFixedInputTokens: estimateTextTokens(fixedText, params.charsPerToken), // secret-scan-ok -- token estimate
-    estimatedSourceInputTokens: estimateTextTokens( // secret-scan-ok -- token estimate
-      params.serializedConversation,
-      params.charsPerToken,
-    ),
-  });
-}
-
 export function buildV2CompactorRequest(params: {
   serializedConversation: string;
   previousSummary?: string;
@@ -266,7 +211,10 @@ export function buildV2CompactorRequest(params: {
       [systemInstruction, fixedEnvelope].join("\n\n"),
       params.charsPerToken,
     ),
-    estimatedSourceInputTokens: estimateTextTokens(params.serializedConversation, params.charsPerToken), // secret-scan-ok: token estimate
+    estimatedSourceInputTokens: /* secret-scan-ok: token estimate */ estimateTextTokens(
+      params.serializedConversation,
+      params.charsPerToken,
+    ),
   });
 }
 
@@ -415,128 +363,6 @@ export function isOversizedForSummary(msg: AgentMessage, contextWindow: number):
   return tokens > contextWindow * 0.5;
 }
 
-async function summarizeChunks(params: {
-  messages: AgentMessage[];
-  model: NonNullable<ExtensionContext["model"]>;
-  apiKey: string;
-  signal: AbortSignal;
-  reserveTokens: number;
-  maxChunkTokens: number;
-  customInstructions?: string;
-  summarizationInstructions?: CompactionSummarizationInstructions;
-  previousSummary?: string;
-  checkpointOutputAllowanceTokens?: number;
-  reportOutputAllowanceTokens?: number;
-}): Promise<string> {
-  if (params.messages.length === 0) {
-    return params.previousSummary ?? DEFAULT_SUMMARY_FALLBACK;
-  }
-
-  // SECURITY: never feed toolResult.details into summarization prompts.
-  const safeMessages = stripToolResultDetails(params.messages);
-  const chunks = chunkMessagesByMaxTokens(
-    safeMessages,
-    params.maxChunkTokens,
-    resolveCompactionCharsPerToken(params.model),
-  );
-  let summary = params.previousSummary;
-  const effectiveInstructions = buildCompactionSummarizationInstructions(
-    params.customInstructions,
-    params.summarizationInstructions,
-  );
-  for (const chunk of chunks) {
-    const serializedConversation = serializeConversation(convertToLlm(chunk));
-    summary = await summarizeSerializedConversation({
-      serializedConversation,
-      model: params.model,
-      apiKey: params.apiKey,
-      signal: params.signal,
-      previousSummary: summary,
-      instructionBlocks: effectiveInstructions ? [effectiveInstructions] : [],
-      checkpointOutputAllowanceTokens: params.checkpointOutputAllowanceTokens,
-      reportOutputAllowanceTokens: params.reportOutputAllowanceTokens,
-    });
-  }
-
-  return summary ?? DEFAULT_SUMMARY_FALLBACK;
-}
-
-function splitSerializedConversation(source: string): [string, string] | undefined {
-  if (source.length < 2) {
-    return undefined;
-  }
-  const midpoint = Math.floor(source.length / 2);
-  const newlineAfter = source.indexOf("\n", midpoint);
-  const newlineBefore = source.lastIndexOf("\n", midpoint);
-  const candidates = [newlineAfter, newlineBefore].filter(
-    (index) => index > 0 && index < source.length - 1,
-  );
-  const cut = candidates.sort(
-    (left, right) => Math.abs(left - midpoint) - Math.abs(right - midpoint),
-  )[0];
-  const splitAt = cut ?? midpoint;
-  const first = source.slice(0, splitAt);
-  const second = source.slice(splitAt);
-  return first.length > 0 && second.length > 0 ? [first, second] : undefined;
-}
-
-async function summarizeSerializedConversation(params: {
-  serializedConversation: string;
-  model: NonNullable<ExtensionContext["model"]>;
-  apiKey: string;
-  signal: AbortSignal;
-  previousSummary?: string;
-  instructionBlocks: readonly string[];
-  checkpointOutputAllowanceTokens?: number;
-  reportOutputAllowanceTokens?: number;
-}): Promise<string> {
-  const request = buildV1CompactorRequest({
-    charsPerToken: resolveCompactionCharsPerToken(params.model), // secret-scan-ok -- token estimate
-    serializedConversation: params.serializedConversation,
-    previousSummary: params.previousSummary,
-    instructionBlocks: params.instructionBlocks,
-  });
-  try {
-    const result = await compactionDeps.runEasyCompactorCall({
-      request,
-      model: params.model,
-      apiKey: params.apiKey,
-      signal: params.signal,
-      contextWindowTokens: resolveContextWindowTokens(params.model),
-      checkpointOutputAllowanceTokens: params.checkpointOutputAllowanceTokens,
-      reportOutputAllowanceTokens: params.reportOutputAllowanceTokens,
-    });
-    if (result.summaryNotSmaller) {
-      log.warn(
-        `Compaction outcome summary_not_smaller: source=${request.estimatedSourceInputTokens} ` +
-          `output=${result.outputTokens}.`,
-      );
-    }
-    return result.text;
-  } catch (error) {
-    if (!(error instanceof SummaryRequestOverflowError)) {
-      throw error;
-    }
-    const split = splitSerializedConversation(params.serializedConversation);
-    if (!split) {
-      throw error;
-    }
-    log.warn(
-      `Compaction outcome summary_request_overflow (${error.phase}); reducing source chunk ` +
-        `from ${request.estimatedSourceInputTokens} estimated tokens.`,
-    );
-    const firstSummary = await summarizeSerializedConversation({
-      ...params,
-      serializedConversation: split[0],
-    });
-    return await summarizeSerializedConversation({
-      ...params,
-      serializedConversation: split[1],
-      previousSummary: firstSummary,
-    });
-  }
-}
-
 export function resolveSerializedCompactionCoveredRange(params: {
   serializedConversation: string;
   expectedNonce: string;
@@ -564,71 +390,15 @@ export function resolveSerializedCompactionCoveredRange(params: {
   };
 }
 
-function renderPartialCompactionHistoryDiagnostic(params: {
-  firstEntryId: string;
-  lastEntryId: string;
-}): string {
-  return (
-    "- Semantic history is incomplete for this source range because no validated summary " +
-    "was available; inspect the cited transcript range for full detail. " +
-    JSON.stringify({ fromEntryId: params.firstEntryId, toEntryId: params.lastEntryId })
-  );
-}
-
-function buildPartialCompactionReportFragment(params: {
-  candidateReports: readonly string[];
-  serializedConversation: string;
-  sourceRange: CompactionCoveredRange;
-  sourceEntryIds: string[];
-  expectedNonce: string;
-}): CompactionReportFragment {
-  const candidates = params.candidateReports.map((report) =>
-    salvageCompactionReport({
-      report,
-      serializedConversation: params.serializedConversation,
-      expectedNonce: params.expectedNonce,
-      coveredRange: params.sourceRange,
-    }),
-  );
-  const best = candidates.toSorted(
-    (left, right) =>
-      right.validItemCount - left.validItemCount ||
-      left.rejectedItemCount - right.rejectedItemCount,
-  )[0];
-  const diagnostic = renderPartialCompactionHistoryDiagnostic({
-    firstEntryId: params.sourceRange.firstEntryId,
-    lastEntryId: params.sourceRange.lastEntryId,
-  });
-  log.warn(
-    `[compaction-report] partial history preserved validItems=${best?.validItemCount ?? 0} ` +
-      `rejectedItems=${best?.rejectedItemCount ?? 0} sourceEntries=${params.sourceEntryIds.length} ` +
-      `action=gap_marker_added.`,
-  );
-  return {
-    report: [best?.report.trim(), diagnostic].filter(Boolean).join("\n"),
-    coveredRange: params.sourceRange,
-    entryIds: params.sourceEntryIds,
-    partial: true,
-  };
-}
-
-function mergeEasyCompactionArtifacts(
-  older: EasyCompactionArtifacts,
-  newer: EasyCompactionArtifacts,
-): EasyCompactionArtifacts {
-  const reportFragments = [...older.reportFragments, ...newer.reportFragments];
-  return {
-    checkpoint: newer.checkpoint,
-    reportFragments,
-    reportStatus:
-      reportFragments.length > 0 ||
-      (older.reportStatus === "valid" && newer.reportStatus === "valid")
-        ? "valid"
-        : "reportless",
-  };
-}
-
-async function runV2CompactorRequest(params: {
+/**
+ * One compactor request, from instruction text the summariser hands down.
+ *
+ * Takes an already-rendered system instruction rather than a variant, because
+ * the summariser decides which of the two instruction sets a given pass needs
+ * (per-chunk or combine) and this only has to send it.
+ */
+async function runV2CompactorPass(params: {
+  systemInstruction: string;
   serializedConversation: string;
   model: NonNullable<ExtensionContext["model"]>;
   apiKey: string;
@@ -636,22 +406,32 @@ async function runV2CompactorRequest(params: {
   signal: AbortSignal;
   previousSummary?: string;
   continuityHints?: string;
-  instructionBlocks: readonly string[];
-  reportInstructions?: string;
-  variant: EasyCompactionPromptVariant;
+  charsPerToken: number;
+  contextWindowTokens: number;
   checkpointOutputAllowanceTokens?: number;
   reportOutputAllowanceTokens?: number;
-  reportOnly?: boolean;
 }) {
-  const request = buildV2CompactorRequest({
-    charsPerToken: resolveCompactionCharsPerToken(params.model), // secret-scan-ok -- token estimate
-    serializedConversation: params.serializedConversation,
+  const userEnvelope = renderEasyCompactionRequestEnvelope({
     previousSummary: params.previousSummary,
+    serializedConversation: params.serializedConversation,
     continuityHints: params.continuityHints,
-    instructionBlocks: params.instructionBlocks,
-    reportInstructions: params.reportInstructions,
-    variant: params.variant,
-    reportOnly: params.reportOnly,
+  });
+  const fixedEnvelope = renderEasyCompactionRequestEnvelope({
+    previousSummary: params.previousSummary,
+    serializedConversation: "",
+    continuityHints: params.continuityHints,
+  });
+  const request = buildEasyCompactorRequest({
+    systemInstruction: params.systemInstruction,
+    userEnvelope,
+    estimatedFixedInputTokens: /* secret-scan-ok: token estimate */ estimateTextTokens(
+      [params.systemInstruction, fixedEnvelope].join("\n\n"),
+      params.charsPerToken,
+    ),
+    estimatedSourceInputTokens: /* secret-scan-ok: token estimate */ estimateTextTokens(
+      params.serializedConversation,
+      params.charsPerToken,
+    ),
   });
   const result = await compactionDeps.runEasyCompactorCall({
     request,
@@ -659,8 +439,8 @@ async function runV2CompactorRequest(params: {
     apiKey: params.apiKey, // secret-scan-ok: runtime credential reference
     headers: params.headers,
     signal: params.signal,
-    contextWindowTokens: resolveContextWindowTokens(params.model), // secret-scan-ok: token budget
-    checkpointOutputAllowanceTokens: params.reportOnly ? 1 : params.checkpointOutputAllowanceTokens, // secret-scan-ok: token budget
+    contextWindowTokens: params.contextWindowTokens, // secret-scan-ok: token budget
+    checkpointOutputAllowanceTokens: params.checkpointOutputAllowanceTokens, // secret-scan-ok: token budget
     reportOutputAllowanceTokens: params.reportOutputAllowanceTokens, // secret-scan-ok: token budget
   });
   if (result.summaryNotSmaller) {
@@ -669,262 +449,26 @@ async function runV2CompactorRequest(params: {
         `output=${result.outputTokens}.`,
     );
   }
-  return decodeEasyCompactionResponse(result.text);
+  return decodeEasyCompactionResponse(result.text).checkpoint;
 }
 
-function isAbortError(error: unknown): boolean {
-  return error instanceof Error && error.name === "AbortError";
-}
-
-type CompactionReportRetryResult =
-  | { ok: true; fragment: CompactionReportFragment }
-  | { ok: false; candidateReport?: string };
-
-async function retryV2Report(params: {
+/**
+ * Validate one finished checkpoint against the source it claims to cover.
+ *
+ * Split out from the request path so it runs ONCE, on the single summary that
+ * survives, against the WHOLE source -- regardless of how many passes produced
+ * it. That is what lets the summariser divide the work without touching the
+ * citation contract: a citation raised in any chunk still resolves, because the
+ * marker index is built from the entire serialized conversation.
+ */
+function finaliseV2Checkpoint(params: {
+  rawCheckpoint: string;
   serializedConversation: string;
-  sourceRange: CompactionCoveredRange;
-  sourceEntryIds: string[];
   expectedNonce: string;
-  checkpoint: string;
-  model: NonNullable<ExtensionContext["model"]>;
-  apiKey: string;
-  headers?: ProviderHeaders;
-  signal: AbortSignal;
-  continuityHints?: string;
-  instructionBlocks: readonly string[];
-  reportInstructions?: string;
-  variant: EasyCompactionPromptVariant;
-  reportOutputAllowanceTokens?: number;
-}): Promise<CompactionReportRetryResult> {
-  try {
-    const decoded = await runV2CompactorRequest({
-      ...params,
-      previousSummary: params.checkpoint,
-      checkpointOutputAllowanceTokens: 1,
-      reportOnly: true,
-    });
-    if (!decoded.report.ok) {
-      log.warn(
-        `[compaction-report] repair decode rejected reason=${decoded.report.reason} ` +
-          `sourceEntries=${params.sourceEntryIds.length}.`,
-      );
-      return { ok: false };
-    }
-    const validated = validateCompactionReport({
-      report: decoded.report.text,
-      serializedConversation: params.serializedConversation,
-      expectedNonce: params.expectedNonce,
-      coveredRange: params.sourceRange,
-    });
-    if (!validated.ok) {
-      log.warn(
-        `[compaction-report] repair validation rejected reasons=${validated.reasons.join(",")} ` +
-          `sourceEntries=${params.sourceEntryIds.length} citations=${validated.citations.length}.`,
-      );
-      return { ok: false, candidateReport: decoded.report.text };
-    }
-    return {
-      ok: true,
-      fragment: {
-        report: validated.report,
-        coveredRange: params.sourceRange,
-        entryIds: params.sourceEntryIds,
-      },
-    };
-  } catch (error) {
-    if (isAbortError(error)) throw error;
-    return { ok: false };
-  }
-}
-
-function resolveRetriedOrPartialReportFragment(params: {
-  retryResult: CompactionReportRetryResult | undefined;
-  initialReport?: string;
-  serializedConversation: string;
-  sourceRange: CompactionCoveredRange;
-  sourceEntryIds: string[];
-  expectedNonce: string;
-}): CompactionReportFragment {
-  if (params.retryResult?.ok) return params.retryResult.fragment;
-  const candidateReports = [
-    params.initialReport,
-    params.retryResult?.ok === false ? params.retryResult.candidateReport : undefined,
-  ].filter((value): value is string => typeof value === "string");
-  return buildPartialCompactionReportFragment({ ...params, candidateReports });
-}
-
-async function generateV2ReportOnlySerialized(params: {
-  serializedConversation: string;
-  checkpoint: string;
-  model: NonNullable<ExtensionContext["model"]>;
-  apiKey: string;
-  headers?: ProviderHeaders;
-  signal: AbortSignal;
-  continuityHints?: string;
-  instructionBlocks: readonly string[];
-  reportInstructions?: string;
-  expectedNonce: string;
-  reportRetryBudget: CompactionReportRetryBudget;
-  reportOutputAllowanceTokens?: number;
-}): Promise<EasyCompactionArtifacts> {
-  const sourceRange = resolveSerializedCompactionCoveredRange({
-    serializedConversation: params.serializedConversation,
-    expectedNonce: params.expectedNonce,
-  });
-  if (!sourceRange) {
-    return { checkpoint: params.checkpoint, reportFragments: [], reportStatus: "reportless" };
-  }
-  const sourceEntryIds = [
-    ...new Set(
-      parseProvisionalCompactionEntryMarkers(params.serializedConversation, {
-        expectedNonce: params.expectedNonce,
-      }).map((marker) => marker.entryId),
-    ),
-  ];
-  let decoded: Awaited<ReturnType<typeof runV2CompactorRequest>>;
-  try {
-    decoded = await runV2CompactorRequest({
-      ...params,
-      previousSummary: params.checkpoint,
-      variant: "update",
-      reportOnly: true,
-    });
-  } catch (error) {
-    if (isAbortError(error) || error instanceof SummaryRequestOverflowError) throw error;
-    let retryResult: CompactionReportRetryResult | undefined;
-    if (params.reportRetryBudget.remaining > 0) {
-      params.reportRetryBudget.remaining -= 1;
-      retryResult = await retryV2Report({
-        ...params,
-        sourceRange,
-        sourceEntryIds,
-        variant: "update",
-      });
-    }
-    const reportFragment = resolveRetriedOrPartialReportFragment({
-      retryResult,
-      serializedConversation: params.serializedConversation,
-      sourceRange,
-      sourceEntryIds,
-      expectedNonce: params.expectedNonce,
-    });
-    return {
-      checkpoint: params.checkpoint,
-      reportFragments: [reportFragment],
-      reportStatus: "valid",
-    };
-  }
-  const validated = decoded.report.ok
-    ? validateCompactionReport({
-        report: decoded.report.text,
-        serializedConversation: params.serializedConversation,
-        expectedNonce: params.expectedNonce,
-        coveredRange: sourceRange,
-      })
-    : null;
-  if (validated?.ok) {
-    return {
-      checkpoint: params.checkpoint,
-      reportFragments: [
-        { report: validated.report, coveredRange: sourceRange, entryIds: sourceEntryIds },
-      ],
-      reportStatus: "valid",
-    };
-  }
-  let retryResult: CompactionReportRetryResult | undefined;
-  if (params.reportRetryBudget.remaining > 0) {
-    params.reportRetryBudget.remaining -= 1;
-    retryResult = await retryV2Report({
-      ...params,
-      sourceRange,
-      sourceEntryIds,
-      variant: "update",
-    });
-  }
-  const reportFragment = resolveRetriedOrPartialReportFragment({
-    retryResult,
-    ...(decoded.report.ok ? { initialReport: decoded.report.text } : {}),
-    serializedConversation: params.serializedConversation,
-    sourceRange,
-    sourceEntryIds,
-    expectedNonce: params.expectedNonce,
-  });
-  return {
-    checkpoint: params.checkpoint,
-    reportFragments: [reportFragment],
-    reportStatus: "valid",
-  };
-}
-
-async function generateV2ReportOnlyMessageGroup(params: {
-  messages: AgentMessage[];
-  checkpoint: string;
-  model: NonNullable<ExtensionContext["model"]>;
-  apiKey: string;
-  headers?: ProviderHeaders;
-  signal: AbortSignal;
-  continuityHints?: string;
-  instructionBlocks: readonly string[];
-  reportInstructions?: string;
-  expectedNonce: string;
-  reportRetryBudget: CompactionReportRetryBudget;
-  reportOutputAllowanceTokens?: number;
-}): Promise<EasyCompactionArtifacts> {
-  const safeMessages = stripToolResultDetails(params.messages);
-  const serializedConversation = serializeConversation(convertToLlm(safeMessages));
-  try {
-    return await generateV2ReportOnlySerialized({ ...params, serializedConversation });
-  } catch (error) {
-    if (!(error instanceof SummaryRequestOverflowError)) throw error;
-    const midpoint = Math.floor(safeMessages.length / 2);
-    const split: [AgentMessage[], AgentMessage[]] | undefined =
-      safeMessages.length > 1
-        ? [safeMessages.slice(0, midpoint), safeMessages.slice(midpoint)]
-        : safeMessages[0]
-          ? (() => {
-              const single = splitOversizedMarkedMessage(safeMessages[0], params.expectedNonce);
-              return single ? [[single[0]], [single[1]]] : undefined;
-            })()
-          : undefined;
-    if (!split || split[0].length === 0 || split[1].length === 0) {
-      return {
-        checkpoint: params.checkpoint,
-        reportFragments: [],
-        reportStatus: "reportless",
-      };
-    }
-    const first = await generateV2ReportOnlyMessageGroup({ ...params, messages: split[0] });
-    const second = await generateV2ReportOnlyMessageGroup({ ...params, messages: split[1] });
-    return mergeEasyCompactionArtifacts(first, second);
-  }
-}
-
-async function summarizeV2SerializedConversation(params: {
-  serializedConversation: string;
-  model: NonNullable<ExtensionContext["model"]>;
-  apiKey: string;
-  headers?: ProviderHeaders;
-  signal: AbortSignal;
   previousSummary?: string;
-  continuityHints?: string;
-  instructionBlocks: readonly string[];
-  reportInstructions?: string;
-  variant: EasyCompactionPromptVariant;
-  expectedNonce: string;
-  collectReport: boolean;
-  reportRetryBudget: CompactionReportRetryBudget;
-  checkpointOutputAllowanceTokens?: number;
-  reportOutputAllowanceTokens?: number;
-}): Promise<EasyCompactionArtifacts> {
-  const decoded = await runV2CompactorRequest(params);
-  if (!decoded.checkpoint.ok) {
-    throw new CompactionCheckpointInvalidError([`checkpoint_decode_${decoded.checkpoint.reason}`]);
-  }
-  const checkpoint = sanitizeCheckpointLocatorMetadata(
-    decoded.checkpoint.text,
-    params.expectedNonce,
-  );
-  if (checkpoint !== decoded.checkpoint.text) {
+}): EasyCompactionArtifacts {
+  const checkpoint = sanitizeCheckpointLocatorMetadata(params.rawCheckpoint, params.expectedNonce);
+  if (checkpoint !== params.rawCheckpoint) {
     log.warn("[compaction] removed model-echoed internal locator metadata from checkpoint.");
   }
   const structure = validateCheckpointStructure(checkpoint, {
@@ -969,112 +513,6 @@ async function summarizeV2SerializedConversation(params: {
     reportStatus: "valid",
   };
 }
-
-function splitOversizedMarkedMessage(
-  message: AgentMessage,
-  expectedNonce: string,
-): [AgentMessage, AgentMessage] | undefined {
-  const content = (message as { content?: unknown }).content;
-  const combinedText =
-    typeof content === "string"
-      ? content
-      : Array.isArray(content)
-        ? content
-            .flatMap((part) => {
-              if (!part || typeof part !== "object") return [];
-              const value = (part as { text?: unknown }).text;
-              return typeof value === "string" ? [value] : [];
-            })
-            .join("\n")
-        : "";
-  const markerPattern = new RegExp(`^${PROVISIONAL_EASY_ENTRY_MARKER_PATTERN}`, "u");
-  const markers: string[] = [];
-  let text = combinedText.trimStart();
-  while (text) {
-    const match = markerPattern.exec(text);
-    if (!match) break;
-    const parsed = parseProvisionalCompactionEntryMarkers(match[0], { expectedNonce });
-    const marker = parsed[0];
-    if (!marker) break;
-    markers.push(renderProvisionalCompactionEntryMarker(marker));
-    text = text.slice(match[0].length).trimStart();
-  }
-  if (markers.length === 0) return undefined;
-  const renderedMarkerBlock = markers.join("\n");
-  const split = splitSerializedConversation(text.trim());
-  if (!split) return undefined;
-  const nonTextParts = Array.isArray(content)
-    ? content.filter(
-        (part) =>
-          !part ||
-          typeof part !== "object" ||
-          typeof (part as { text?: unknown }).text !== "string",
-      )
-    : [];
-  const cloneWithText = (fragment: string, includeNonText: boolean): AgentMessage => {
-    const cloned = { ...message } as Record<string, unknown>;
-    cloned.content =
-      typeof content === "string"
-        ? `${renderedMarkerBlock}\n${fragment}`
-        : [
-            { type: "text", text: renderedMarkerBlock },
-            { type: "text", text: fragment },
-            ...(includeNonText ? nonTextParts : []),
-          ];
-    return cloned as unknown as AgentMessage;
-  };
-  return [cloneWithText(split[0], true), cloneWithText(split[1], false)];
-}
-
-async function summarizeV2MessageGroup(params: {
-  messages: AgentMessage[];
-  model: NonNullable<ExtensionContext["model"]>;
-  apiKey: string;
-  headers?: ProviderHeaders;
-  signal: AbortSignal;
-  previousSummary?: string;
-  continuityHints?: string;
-  instructionBlocks: readonly string[];
-  reportInstructions?: string;
-  variant: EasyCompactionPromptVariant;
-  expectedNonce: string;
-  collectReport: boolean;
-  reportRetryBudget: CompactionReportRetryBudget;
-  checkpointOutputAllowanceTokens?: number;
-  reportOutputAllowanceTokens?: number;
-}): Promise<EasyCompactionArtifacts> {
-  const safeMessages = stripToolResultDetails(params.messages);
-  const serializedConversation = serializeConversation(convertToLlm(safeMessages));
-  try {
-    return await summarizeV2SerializedConversation({ ...params, serializedConversation });
-  } catch (error) {
-    if (!(error instanceof SummaryRequestOverflowError)) throw error;
-    const midpoint = Math.floor(safeMessages.length / 2);
-    const split: [AgentMessage[], AgentMessage[]] | undefined =
-      safeMessages.length > 1
-        ? [safeMessages.slice(0, midpoint), safeMessages.slice(midpoint)]
-        : safeMessages[0]
-          ? (() => {
-              const single = splitOversizedMarkedMessage(safeMessages[0], params.expectedNonce);
-              return single ? [[single[0]], [single[1]]] : undefined;
-            })()
-          : undefined;
-    if (!split || split[0].length === 0 || split[1].length === 0) throw error;
-    log.warn(
-      `Compaction outcome summary_request_overflow (${error.phase}); reducing a marker-safe ` +
-        `source group of ${safeMessages.length} message(s).`,
-    );
-    const first = await summarizeV2MessageGroup({ ...params, messages: split[0] });
-    const second = await summarizeV2MessageGroup({
-      ...params,
-      messages: split[1],
-      previousSummary: first.checkpoint,
-      variant: "update",
-    });
-    return mergeEasyCompactionArtifacts(first, second);
-  }
-}
-
 export async function summarizeInStagesV2(params: {
   messages: AgentMessage[];
   model: NonNullable<ExtensionContext["model"]>;
@@ -1090,7 +528,6 @@ export async function summarizeInStagesV2(params: {
   reportInstructions?: string;
   variant?: EasyCompactionPromptVariant;
   expectedNonce: string;
-  reportRetryBudget?: CompactionReportRetryBudget;
   checkpointOutputAllowanceTokens?: number;
   reportOutputAllowanceTokens?: number;
   parts?: number;
@@ -1109,159 +546,94 @@ export async function summarizeInStagesV2(params: {
     };
   }
   const safeMessages = stripToolResultDetails(params.messages);
-  const serializedConversation = serializeConversation(convertToLlm(safeMessages));
-  return summarizeV2SerializedConversation({
-    ...params,
-    serializedConversation,
-    instructionBlocks,
-    variant,
-    collectReport: false,
-    reportRetryBudget: { remaining: 0 },
+  // One unit per message, so the summariser can divide at a boundary it never
+  // has to understand. The joined units ARE the source of record: validation
+  // and the covered range read exactly the string the model was shown, so a
+  // chunked run and a single-pass run are checked against the same text.
+  const units = safeMessages.map((message) => serializeConversation(convertToLlm([message])));
+  const serializedConversation = units.join("\n\n");
+
+  const charsPerToken = resolveCompactionCharsPerToken(params.model); // secret-scan-ok -- token estimate
+  const contextWindowTokens = resolveContextWindowTokens(params.model); // secret-scan-ok -- token budget
+  const renderInstructions = (forVariant: EasyCompactionPromptVariant): string =>
+    renderCanonicalCompactionSystemInstruction({
+      variant: forVariant,
+      reportInstructions: params.reportInstructions,
+      additionalInstructions: instructionBlocks,
+    });
+  const chunkInstructions = renderInstructions(variant);
+  // What every request carries besides the instructions and the source. The
+  // retained trail lives here and can be tens of thousands of tokens, so the
+  // summariser has to know about it or it will size chunks against a budget
+  // the carrier does not have.
+  const fixedEnvelope = renderEasyCompactionRequestEnvelope({
+    previousSummary: params.previousSummary,
+    serializedConversation: "",
+    continuityHints: params.continuityHints,
   });
-}
 
-/**
- * Summarize with progressive fallback for handling oversized messages.
- * If full summarization fails, tries partial summarization excluding oversized messages.
- */
-export async function summarizeWithFallback(params: {
-  messages: AgentMessage[];
-  model: NonNullable<ExtensionContext["model"]>;
-  apiKey: string;
-  signal: AbortSignal;
-  reserveTokens: number;
-  maxChunkTokens: number;
-  contextWindow: number;
-  customInstructions?: string;
-  summarizationInstructions?: CompactionSummarizationInstructions;
-  previousSummary?: string;
-  checkpointOutputAllowanceTokens?: number;
-  reportOutputAllowanceTokens?: number;
-}): Promise<string> {
-  const { messages, contextWindow } = params;
+  // Resolve the answer size through the CARRIER'S own budget resolver rather
+  // than taking the nominal target at face value. On a small window the nominal
+  // 10,000-token checkpoint is most of the context, which would leave the
+  // summariser no room for source and fail every pass before it was sent. The
+  // carrier clamps that and reserves a minimum source share; borrowing its
+  // answer is what keeps the two sides from disagreeing.
+  const carrierBudget = resolveCompactorInputBudget({
+    contextWindowTokens, // secret-scan-ok -- token budget
+    providerMaxOutputTokens: params.model.maxTokens, // secret-scan-ok -- token budget
+    fixedInputTokens: /* secret-scan-ok -- token estimate */ estimateTextTokens(
+      [chunkInstructions, fixedEnvelope].join("\n\n"),
+      charsPerToken,
+    ),
+    checkpointOutputAllowanceTokens: params.checkpointOutputAllowanceTokens, // secret-scan-ok -- token budget
+  });
+  const targetTokens = carrierBudget.ok // secret-scan-ok -- token budget
+    ? carrierBudget.checkpointOutputAllowanceTokens
+    : (params.checkpointOutputAllowanceTokens ?? EASY_COMPACTION_CHECKPOINT_TARGET_TOKENS);
 
-  if (messages.length === 0) {
-    return params.previousSummary ?? DEFAULT_SUMMARY_FALLBACK;
-  }
-
-  // Try full summarization first
-  try {
-    return await summarizeChunks(params);
-  } catch (fullError) {
-    if (fullError instanceof SummaryRequestOverflowError) {
-      throw fullError;
-    }
-    log.warn(
-      `Full summarization failed, trying partial: ${
-        fullError instanceof Error ? fullError.message : String(fullError)
-      }`,
-    );
-  }
-
-  // Fallback 1: Summarize only small messages, note oversized ones
-  const smallMessages: AgentMessage[] = [];
-  const oversizedNotes: string[] = [];
-
-  for (const msg of messages) {
-    if (isOversizedForSummary(msg, contextWindow)) {
-      const role = (msg as { role?: string }).role ?? "message";
-      const tokens = estimateCompactionMessageTokens(msg);
-      oversizedNotes.push(
-        `[Large ${role} (~${Math.round(tokens / 1000)}K tokens) omitted from summary]`,
-      );
-    } else {
-      smallMessages.push(msg);
-    }
-  }
-
-  if (smallMessages.length > 0) {
-    try {
-      const partialSummary = await summarizeChunks({
-        ...params,
-        messages: smallMessages,
+  const result = await summariseSource({
+    source: units,
+    model: params.model,
+    instructions: chunkInstructions,
+    combineInstructions: renderInstructions("merge"),
+    targetTokens, // secret-scan-ok -- token target
+    fixedOverheadChars: fixedEnvelope.length,
+    contextWindowTokens, // secret-scan-ok -- token budget
+    signal: params.signal,
+    call: async ({ instructions, text, maxOutputTokens, signal }) => {
+      const decoded = await runV2CompactorPass({
+        systemInstruction: instructions,
+        serializedConversation: text,
+        previousSummary: params.previousSummary,
+        continuityHints: params.continuityHints,
+        charsPerToken, // secret-scan-ok -- token estimate
+        contextWindowTokens, // secret-scan-ok -- token budget
+        model: params.model,
+        apiKey: params.apiKey, // secret-scan-ok: runtime credential reference
+        headers: params.headers,
+        signal,
+        checkpointOutputAllowanceTokens: maxOutputTokens, // secret-scan-ok -- token budget
+        reportOutputAllowanceTokens: params.reportOutputAllowanceTokens, // secret-scan-ok -- token budget
       });
-      const notes = oversizedNotes.length > 0 ? `\n\n${oversizedNotes.join("\n")}` : "";
-      return partialSummary + notes;
-    } catch (partialError) {
-      log.warn(
-        `Partial summarization also failed: ${
-          partialError instanceof Error ? partialError.message : String(partialError)
-        }`,
-      );
-    }
-  }
+      if (!decoded.ok) {
+        throw new CompactionCheckpointInvalidError([`checkpoint_decode_${decoded.reason}`]);
+      }
+      return decoded.text;
+    },
+  });
 
-  // Final fallback: Just note what was there
-  return (
-    `Context contained ${messages.length} messages (${oversizedNotes.length} oversized). ` +
-    `Summary unavailable due to size limits.`
-  );
-}
-
-export async function summarizeInStages(params: {
-  messages: AgentMessage[];
-  model: NonNullable<ExtensionContext["model"]>;
-  apiKey: string;
-  signal: AbortSignal;
-  reserveTokens: number;
-  maxChunkTokens: number;
-  contextWindow: number;
-  customInstructions?: string;
-  summarizationInstructions?: CompactionSummarizationInstructions;
-  previousSummary?: string;
-  checkpointOutputAllowanceTokens?: number;
-  reportOutputAllowanceTokens?: number;
-  parts?: number;
-  minMessagesForSplit?: number;
-}): Promise<string> {
-  const { messages } = params;
-  if (messages.length === 0) {
-    return params.previousSummary ?? DEFAULT_SUMMARY_FALLBACK;
-  }
-
-  const minMessagesForSplit = Math.max(2, params.minMessagesForSplit ?? 4);
-  const parts = normalizeParts(params.parts ?? DEFAULT_PARTS, messages.length);
-  const totalTokens = estimateMessagesTokens(messages);
-
-  if (parts <= 1 || messages.length < minMessagesForSplit || totalTokens <= params.maxChunkTokens) {
-    return summarizeWithFallback(params);
-  }
-
-  const splits = splitMessagesByTokenShare(messages, parts).filter((chunk) => chunk.length > 0);
-  if (splits.length <= 1) {
-    return summarizeWithFallback(params);
-  }
-
-  const partialSummaries: string[] = [];
-  for (const chunk of splits) {
-    partialSummaries.push(
-      await summarizeWithFallback({
-        ...params,
-        messages: chunk,
-        previousSummary: undefined,
-      }),
+  if (result.chunks > 1 || result.overTarget) {
+    log.info(
+      `[compaction] summarised in ${result.passes} pass(es) over ${result.chunks} chunk(s); ` +
+        `summaryTokens=${result.summaryTokens} target=${targetTokens} overTarget=${result.overTarget}.`,
     );
   }
 
-  if (partialSummaries.length === 1) {
-    return partialSummaries[0];
-  }
-
-  const summaryMessages: AgentMessage[] = partialSummaries.map((summary) => ({
-    role: "user",
-    content: summary,
-    timestamp: Date.now(),
-  }));
-
-  const custom = params.customInstructions?.trim();
-  const mergeInstructions = custom
-    ? `${MERGE_SUMMARIES_INSTRUCTIONS}\n\n${custom}`
-    : MERGE_SUMMARIES_INSTRUCTIONS;
-
-  return summarizeWithFallback({
-    ...params,
-    messages: summaryMessages,
-    customInstructions: mergeInstructions,
+  return finaliseV2Checkpoint({
+    rawCheckpoint: result.summary,
+    serializedConversation,
+    expectedNonce: params.expectedNonce,
+    previousSummary: params.previousSummary,
   });
 }
 
@@ -1339,5 +711,4 @@ export const __testing = {
   setRunEasyCompactorCallForTest(next?: typeof runEasyCompactorCall): void {
     compactionDeps.runEasyCompactorCall = next ?? runEasyCompactorCall;
   },
-  splitOversizedMarkedMessage,
 };

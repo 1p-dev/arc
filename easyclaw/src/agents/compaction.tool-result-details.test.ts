@@ -17,7 +17,7 @@ vi.mock("@earendil-works/pi-coding-agent/core/compaction/compaction", async () =
   };
 });
 
-import { __testing, isOversizedForSummary, summarizeWithFallback } from "./compaction.js";
+import { __testing, isOversizedForSummary, summarizeInStagesV2 } from "./compaction.js";
 import { runEasyCompactorCall as productionRunEasyCompactorCall } from "./compactor-call.js";
 
 const runEasyCompactorCall = vi.fn<typeof productionRunEasyCompactorCall>(async () => ({
@@ -62,18 +62,23 @@ describe("compaction toolResult details stripping", () => {
   it("does not pass toolResult.details into the Easy compactor request", async () => {
     const messages: AgentMessage[] = [makeAssistantToolCall(1), makeToolResultWithDetails(2)];
 
-    const summary = await summarizeWithFallback({
-      messages,
-      // Minimal shape; compaction only uses the model's context window in this test.
-      model: { id: "mock", name: "mock", contextWindow: 10000, maxTokens: 1000 } as never,
-      apiKey: "test", // pragma: allowlist secret
-      signal: new AbortController().signal,
-      reserveTokens: 100,
-      maxChunkTokens: 5000,
-      contextWindow: 10000,
-    });
+    // The stub answers with untagged text, so the checkpoint is rejected. That is
+    // deliberate: what matters here is what left the machine, and asserting on
+    // the request proves details never reach the provider whatever the outcome.
+    await expect(
+      summarizeInStagesV2({
+        messages,
+        // Minimal shape; compaction only uses the model's context window in this test.
+        model: { id: "mock", name: "mock", contextWindow: 10000, maxTokens: 1000 } as never,
+        apiKey: "test", // pragma: allowlist secret
+        signal: new AbortController().signal,
+        reserveTokens: 100,
+        maxChunkTokens: 5000,
+        contextWindow: 10000,
+        expectedNonce: "test-nonce",
+      }),
+    ).rejects.toThrow();
 
-    expect(summary).toBe("summary");
     expect(runEasyCompactorCall).toHaveBeenCalled();
 
     const request = runEasyCompactorCall.mock.calls[0]?.[0]?.request;

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  buildV1CompactorRequest,
+  buildV2CompactorRequest,
   chunkMessagesByMaxTokens,
   resolveCompactionCharsPerToken,
   SAFETY_MARGIN,
@@ -35,12 +35,14 @@ describe("compactor source budgeting", () => {
   const source = "x".repeat(100_000);
 
   it("sizes the same source differently per family", () => {
-    const pre = buildV1CompactorRequest({
+    const pre = buildV2CompactorRequest({
       serializedConversation: source,
+      variant: "initial",
       charsPerToken: resolveCompactionCharsPerToken(HAIKU_4_5), // secret-scan-ok -- token estimate
     });
-    const post = buildV1CompactorRequest({
+    const post = buildV2CompactorRequest({
       serializedConversation: source,
+      variant: "initial",
       charsPerToken: resolveCompactionCharsPerToken(SONNET_5), // secret-scan-ok -- token estimate
     });
     expect(pre.estimatedSourceInputTokens).toBe(Math.ceil(100_000 / 4.2));
@@ -50,7 +52,10 @@ describe("compactor source budgeting", () => {
   });
 
   it("keeps the legacy estimate when no ratio is supplied", () => {
-    const legacy = buildV1CompactorRequest({ serializedConversation: source });
+    const legacy = buildV2CompactorRequest({
+      serializedConversation: source,
+      variant: "initial",
+    });
     expect(legacy.estimatedSourceInputTokens).toBe(Math.ceil((100_000 / 4) * SAFETY_MARGIN));
   });
 });
