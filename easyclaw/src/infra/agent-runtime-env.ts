@@ -76,6 +76,13 @@ const WINDOWS_ALLOWED_ENV_KEYS = new Set([
 const POSIX_LOCALE_ENV_KEY =
   /^LC_(?:ALL|ADDRESS|COLLATE|CTYPE|IDENTIFICATION|MEASUREMENT|MESSAGES|MONETARY|NAME|NUMERIC|PAPER|TELEPHONE|TIME)$/u;
 
+// Directory overrides that decide WHERE managed installs keep their data. These are
+// paths, not credentials, and they must reach child processes: a CLI that inherits
+// HOME but not these resolves the default ~/.openclaw and can initialise a second,
+// empty state tree beside the real one. Under `legacy-compatible` the whole env is
+// forwarded anyway, so this only changes behaviour for strict (vault-native) installs.
+const OPENCLAW_PATH_ENV_KEYS = new Set(["OPENCLAW_STATE_DIR", "OPENCLAW_WORKSPACE_DIR"]);
+
 export type AgentRuntimePrincipalEnv = {
   username: string;
   homeDir: string;
@@ -84,7 +91,7 @@ export type AgentRuntimePrincipalEnv = {
 
 function isAllowedEnvironmentKey(key: string, platform: NodeJS.Platform): boolean {
   const normalized = key.toUpperCase();
-  if (COMMON_ALLOWED_ENV_KEYS.has(normalized)) {
+  if (COMMON_ALLOWED_ENV_KEYS.has(normalized) || OPENCLAW_PATH_ENV_KEYS.has(normalized)) {
     return true;
   }
   if (platform === "win32") {
