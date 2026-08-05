@@ -1091,6 +1091,11 @@ export interface SessionRow {
   outputTokens?: number;
   /** Size of the most recent outgoing prompt (input + cacheRead + cacheWrite). Used by the model picker fit check; falls back to inputTokens when missing. */
   lastTurnPromptTokens?: number;
+  /** Completion tokens of the FINAL sub-call of that turn. Added to the prompt
+   *  above to get current occupancy: the stored prompt predates the reply it
+   *  produced, so without this the gauge sits a turn behind. Earlier tool-loop
+   *  replies are already inside the prompt and must not be added again. */
+  lastTurnOutputTokens?: number;
   isPinned?: boolean;
   unread?: boolean;
   unreadAgentCount?: number;
