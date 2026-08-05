@@ -24,7 +24,7 @@ import {
   type CompactionCoveredRange,
   type EasyCompactionPromptVariant,
 } from "./compaction-prompt.js";
-import { summariseSource } from "./compaction-summariser.js";
+import { SourceUnitTooLargeError, summariseSource } from "./compaction-summariser.js";
 import {
   SummaryRequestOverflowError,
   buildEasyCompactorRequest,
@@ -271,89 +271,6 @@ export function splitMessagesByTokenShare(
 
   return chunks;
 }
-
-// Conservative chunk budget retained for the prompt, previous summary, and
-// serialization wrappers. The carrier enforces its own exact output allowances
-// and fixed estimation headroom before making the one-shot request.
-export const SUMMARIZATION_OVERHEAD_TOKENS = 4096;
-
-export function chunkMessagesByMaxTokens(
-  messages: AgentMessage[],
-  maxTokens: number,
-  charsPerToken?: number,
-): AgentMessage[][] {
-  if (messages.length === 0) {
-    return [];
-  }
-
-  // The blanket safety margin only applies to the uncalibrated estimate. A
-  // calibrated ratio already carries its own conservatism (the seeds sit below
-  // measurement on purpose), and compounding the two is what made the old
-  // estimate 41% too conservative on the pre-4.7 tokenizer.
-  const effectiveMax =
-    charsPerToken !== undefined
-      ? Math.max(1, Math.floor(maxTokens))
-      : Math.max(1, Math.floor(maxTokens / SAFETY_MARGIN));
-
-  const chunks: AgentMessage[][] = [];
-  let currentChunk: AgentMessage[] = [];
-  let currentTokens = 0;
-
-  for (const message of messages) {
-    const messageTokens = estimateCompactionMessageTokens(message, charsPerToken); // secret-scan-ok -- token estimate
-    if (currentChunk.length > 0 && currentTokens + messageTokens > effectiveMax) {
-      chunks.push(currentChunk);
-      currentChunk = [];
-      currentTokens = 0;
-    }
-
-    currentChunk.push(message);
-    currentTokens += messageTokens;
-
-    if (messageTokens > effectiveMax) {
-      // Split oversized messages to avoid unbounded chunk growth.
-      chunks.push(currentChunk);
-      currentChunk = [];
-      currentTokens = 0;
-    }
-  }
-
-  if (currentChunk.length > 0) {
-    chunks.push(currentChunk);
-  }
-
-  return chunks;
-}
-
-/**
- * Compute adaptive chunk ratio based on average message size.
- * When messages are large, we use smaller chunks to avoid exceeding model limits.
- */
-export function computeAdaptiveChunkRatio(
-  messages: AgentMessage[],
-  contextWindow: number,
-  charsPerToken?: number,
-): number {
-  if (messages.length === 0) {
-    return BASE_CHUNK_RATIO;
-  }
-
-  const totalTokens = estimateMessagesTokens(messages, charsPerToken); // secret-scan-ok -- token estimate
-  const avgTokens = totalTokens / messages.length;
-
-  // Apply safety margin to account for estimation inaccuracy
-  const safeAvgTokens = avgTokens * SAFETY_MARGIN;
-  const avgRatio = safeAvgTokens / contextWindow;
-
-  // If average message is > 10% of context, reduce chunk ratio
-  if (avgRatio > 0.1) {
-    const reduction = Math.min(avgRatio * 2, BASE_CHUNK_RATIO - MIN_CHUNK_RATIO);
-    return Math.max(MIN_CHUNK_RATIO, BASE_CHUNK_RATIO - reduction);
-  }
-
-  return BASE_CHUNK_RATIO;
-}
-
 /**
  * Check if a single message is too large to summarize.
  * If single message > 50% of context, it can't be summarized safely.
@@ -519,9 +436,8 @@ export async function summarizeInStagesV2(params: {
   apiKey: string;
   headers?: ProviderHeaders;
   signal: AbortSignal;
-  reserveTokens: number;
-  maxChunkTokens: number;
-  contextWindow: number;
+  /** Resolved context window; falls back to the model's advertised one. */
+  contextWindow?: number;
   previousSummary?: string;
   continuityHints?: string;
   instructionBlocks?: readonly string[];
@@ -554,7 +470,13 @@ export async function summarizeInStagesV2(params: {
   const serializedConversation = units.join("\n\n");
 
   const charsPerToken = resolveCompactionCharsPerToken(params.model); // secret-scan-ok -- token estimate
-  const contextWindowTokens = resolveContextWindowTokens(params.model); // secret-scan-ok -- token budget
+  // The caller's resolved window when it has one, because that honours the
+  // configured cap; the model's advertised window otherwise. Both the division
+  // below and the carrier's preflight read this same number.
+  const contextWindowTokens = // secret-scan-ok -- token budget
+    params.contextWindow && params.contextWindow > 0
+      ? Math.floor(params.contextWindow)
+      : resolveContextWindowTokens(params.model);
   const renderInstructions = (forVariant: EasyCompactionPromptVariant): string =>
     renderCanonicalCompactionSystemInstruction({
       variant: forVariant,
@@ -591,41 +513,102 @@ export async function summarizeInStagesV2(params: {
     ? carrierBudget.checkpointOutputAllowanceTokens
     : (params.checkpointOutputAllowanceTokens ?? EASY_COMPACTION_CHECKPOINT_TARGET_TOKENS);
 
-  const result = await summariseSource({
-    source: units,
-    model: params.model,
-    instructions: chunkInstructions,
-    combineInstructions: renderInstructions("merge"),
-    targetTokens, // secret-scan-ok -- token target
-    fixedOverheadChars: fixedEnvelope.length,
-    contextWindowTokens, // secret-scan-ok -- token budget
-    signal: params.signal,
-    call: async ({ instructions, text, maxOutputTokens, signal }) => {
-      const decoded = await runV2CompactorPass({
-        systemInstruction: instructions,
-        serializedConversation: text,
-        previousSummary: params.previousSummary,
-        continuityHints: params.continuityHints,
-        charsPerToken, // secret-scan-ok -- token estimate
-        contextWindowTokens, // secret-scan-ok -- token budget
-        model: params.model,
-        apiKey: params.apiKey, // secret-scan-ok: runtime credential reference
-        headers: params.headers,
-        signal,
-        checkpointOutputAllowanceTokens: maxOutputTokens, // secret-scan-ok -- token budget
-        reportOutputAllowanceTokens: params.reportOutputAllowanceTokens, // secret-scan-ok -- token budget
-      });
-      if (!decoded.ok) {
-        throw new CompactionCheckpointInvalidError([`checkpoint_decode_${decoded.reason}`]);
-      }
-      return decoded.text;
-    },
-  });
+  // Everything needed to explain an overflow after the fact. A compaction that
+  // dies on a size refusal is the failure that strands a session, and the
+  // numbers that would diagnose it are all local to this call.
+  const sourceChars = serializedConversation.length;
+  const sizingContext =
+    `model=${params.model.provider}/${params.model.id} window=${contextWindowTokens} ` +
+    `charsPerToken=${charsPerToken} units=${units.length} sourceChars=${sourceChars} ` +
+    `estimatedSourceTokens=${Math.ceil(sourceChars / charsPerToken)} ` + // secret-scan-ok -- token estimate
+    `target=${targetTokens} fixedEnvelopeChars=${fixedEnvelope.length} ` +
+    `instructionChars=${chunkInstructions.length}`;
 
-  if (result.chunks > 1 || result.overTarget) {
-    log.info(
-      `[compaction] summarised in ${result.passes} pass(es) over ${result.chunks} chunk(s); ` +
-        `summaryTokens=${result.summaryTokens} target=${targetTokens} overTarget=${result.overTarget}.`,
+  const summarise = async () =>
+    summariseSource({
+      source: units,
+      model: params.model,
+      instructions: chunkInstructions,
+      combineInstructions: renderInstructions("merge"),
+      targetTokens, // secret-scan-ok -- token target
+      fixedOverheadChars: fixedEnvelope.length,
+      contextWindowTokens, // secret-scan-ok -- token budget
+      // The provider's own refusal is authoritative and outranks our arithmetic:
+      // when it rejects a chunk, halve that chunk rather than failing the whole
+      // compaction. A wrong estimate then costs a round trip, not a dead end.
+      isOverflow: (error) => error instanceof SummaryRequestOverflowError,
+      onOverflow: ({ units: overflowUnits, unitChars, reason }) => {
+        // Warn, not info: this means the calibrated ratio over-filled a chunk.
+        // It recovers, but it is the signal that the seed for this family is
+        // running optimistic, and it is invisible otherwise.
+        log.warn(
+          `[compaction] chunk refused, halving ${overflowUnits} unit(s) ` +
+            `(${unitChars} chars): ${reason}. ${sizingContext}`,
+        );
+      },
+      onPlan: ({ units: planUnits, chunks, passBudgetTokens }) => {
+        log.info(
+          `[compaction] start: dividing ${planUnits} unit(s) into ${chunks} chunk(s) ` +
+            `at ${passBudgetTokens} tokens per pass. ${sizingContext}`,
+        );
+      },
+      signal: params.signal,
+      call: async ({ instructions, text, maxOutputTokens, signal }) => {
+        const decoded = await runV2CompactorPass({
+          systemInstruction: instructions,
+          serializedConversation: text,
+          previousSummary: params.previousSummary,
+          continuityHints: params.continuityHints,
+          charsPerToken, // secret-scan-ok -- token estimate
+          contextWindowTokens, // secret-scan-ok -- token budget
+          model: params.model,
+          apiKey: params.apiKey, // secret-scan-ok: runtime credential reference
+          headers: params.headers,
+          signal,
+          checkpointOutputAllowanceTokens: maxOutputTokens, // secret-scan-ok -- token budget
+          reportOutputAllowanceTokens: params.reportOutputAllowanceTokens, // secret-scan-ok -- token budget
+        });
+        if (!decoded.ok) {
+          throw new CompactionCheckpointInvalidError([`checkpoint_decode_${decoded.reason}`]);
+        }
+        return decoded.text;
+      },
+    });
+
+  const startedAt = Date.now();
+  let result: Awaited<ReturnType<typeof summariseSource>>;
+  try {
+    result = await summarise();
+  } catch (error) {
+    // The one failure that strands a session. Everything needed to tell an
+    // impossible source from a mis-sized budget is local to this call, and once
+    // the exception leaves here the numbers are gone.
+    const kind =
+      error instanceof SourceUnitTooLargeError
+        ? "source_unit_too_large"
+        : error instanceof SummaryRequestOverflowError
+          ? `summary_request_overflow:${error.phase}`
+          : error instanceof CompactionCheckpointInvalidError
+            ? "checkpoint_invalid"
+            : "unknown";
+    log.error(
+      `[compaction] FAILED after ${Date.now() - startedAt}ms outcome=${kind}: ` +
+        `${error instanceof Error ? error.message : String(error)}. ${sizingContext}`,
+    );
+    throw error;
+  }
+
+  log.info(
+    `[compaction] done in ${Date.now() - startedAt}ms: ${result.passes} pass(es) over ` +
+      `${result.chunks} chunk(s); summaryTokens=${result.summaryTokens} ` +
+      `target=${targetTokens} overTarget=${result.overTarget}.`,
+  );
+  if (result.overTarget) {
+    // Never a failure -- recorded because an answer that keeps coming back long
+    // means the target is wrong for this workload, not that the run went badly.
+    log.warn(
+      `[compaction] summary exceeded its soft target: ` +
+        `${result.summaryTokens} > ${targetTokens}. Preserved.`,
     );
   }
 

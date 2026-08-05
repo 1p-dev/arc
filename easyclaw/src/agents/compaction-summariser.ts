@@ -93,6 +93,30 @@ export type SummariseParams = {
   fixedOverheadChars?: number;
   /** Overrides `model.contextWindow` when the caller resolved a window itself. */
   contextWindowTokens?: number;
+  /**
+   * Recognises a provider refusal that halving this chunk could clear.
+   *
+   * Supplied by the caller because the error type belongs to whatever sends the
+   * request, and this module deliberately knows nothing about that. Omitted
+   * means never halve, so an unwired caller behaves exactly as before.
+   */
+  isOverflow?: (error: unknown) => boolean;
+  /**
+   * Notified whenever a provider refusal forces a chunk to be halved.
+   *
+   * A silent halving is an invisible cost and an invisible signal: it means the
+   * calibrated ratio over-filled, which is exactly what the calibration table
+   * wants to know about. Reported rather than logged here so this module keeps
+   * no logger of its own.
+   */
+  onOverflow?: (info: { units: number; unitChars: number; reason: string }) => void;
+  /**
+   * Notified once, with the division worked out before the first call.
+   *
+   * The whole point of dividing by calculation is that the cost is knowable up
+   * front; reporting it is what makes that visible rather than merely true.
+   */
+  onPlan?: (info: { units: number; chunks: number; passBudgetTokens: number }) => void;
   signal: AbortSignal;
   call: SummariseCall;
 };
@@ -211,6 +235,7 @@ export async function summariseSource(params: SummariseParams): Promise<Summaris
   }
 
   const passBudgetTokens = resolvePassBudgetTokens({ // secret-scan-ok -- token count
+    // secret-scan-ok -- token count
     model: params.model,
     instructionsChars: params.instructions.length,
     targetTokens, // secret-scan-ok -- token target
@@ -218,6 +243,11 @@ export async function summariseSource(params: SummariseParams): Promise<Summaris
     contextWindowTokens: params.contextWindowTokens, // secret-scan-ok -- token budget
   });
   const chunks = planChunks({ source: units, charsPerToken, passBudgetTokens });
+  params.onPlan?.({
+    units: units.length,
+    chunks: chunks.length,
+    passBudgetTokens, // secret-scan-ok -- token budget
+  });
   if (chunks.length > MAX_CHUNKS) {
     throw new SourceUnitTooLargeError({
       unitIndex: -1,
@@ -226,38 +256,64 @@ export async function summariseSource(params: SummariseParams): Promise<Summaris
     });
   }
 
-  const finish = (summary: string, passes: number): SummariseResult => {
+  let passes = 0;
+  const finish = (summary: string, pieces: number): SummariseResult => {
     const summaryTokens = summary ? tokensOf(summary) : 0;
     return {
       summary,
       passes,
-      chunks: chunks.length,
+      chunks: pieces,
       summaryTokens,
       overTarget: summaryTokens > targetTokens,
     };
   };
 
-  if (chunks.length === 1) {
-    const summary = await params.call({
-      instructions: params.instructions,
-      text: chunks[0]!.join("\n\n"),
-      maxOutputTokens: targetTokens, // secret-scan-ok -- token count
-      signal: params.signal,
-    });
-    return finish(summary.trim(), 1);
-  }
+  /**
+   * Summarise one chunk, halving it if the provider refuses.
+   *
+   * The exchange rate decides the division; the provider only ever corrects one
+   * that was already close, so this is the fallback and not the mechanism. It
+   * terminates on its own: each level halves, and a chunk of one unit that
+   * still will not fit is the single genuine impossibility here.
+   *
+   * Returns the partials it produced, so a chunk that had to split contributes
+   * several and the combine pass below still folds everything into one summary.
+   * Returning a joined string instead would smuggle two checkpoints out as one.
+   */
+  const summariseChunk = async (chunkUnits: string[]): Promise<string[]> => {
+    passes += 1;
+    try {
+      const text = await params.call({
+        instructions: params.instructions,
+        text: chunkUnits.join("\n\n"),
+        maxOutputTokens: targetTokens, // secret-scan-ok -- token count
+        signal: params.signal,
+      });
+      return [text.trim()];
+    } catch (error) {
+      if (!params.isOverflow?.(error) || chunkUnits.length < 2) throw error;
+      params.onOverflow?.({
+        units: chunkUnits.length,
+        unitChars: chunkUnits.reduce((sum, unit) => sum + unit.length, 0),
+        reason: error instanceof Error ? error.message : String(error),
+      });
+      const midpoint = Math.floor(chunkUnits.length / 2);
+      return [
+        ...(await summariseChunk(chunkUnits.slice(0, midpoint))),
+        ...(await summariseChunk(chunkUnits.slice(midpoint))),
+      ];
+    }
+  };
 
-  // Map: one partial per chunk. Each gets the full target so a chunk is never
+  // Map: partials per chunk. Each gets the full target so a chunk is never
   // starved -- the combine pass is what brings the total back to target.
   const partials: string[] = [];
   for (const chunk of chunks) {
-    const partial = await params.call({
-      instructions: params.instructions,
-      text: chunk.join("\n\n"),
-      maxOutputTokens: targetTokens, // secret-scan-ok -- token count
-      signal: params.signal,
-    });
-    partials.push(partial.trim());
+    partials.push(...(await summariseChunk(chunk)));
+  }
+
+  if (partials.length === 1) {
+    return finish(partials[0] ?? "", 1);
   }
 
   // Reduce: one final summary. If the partials somehow do not fit a request,
@@ -265,13 +321,14 @@ export async function summariseSource(params: SummariseParams): Promise<Summaris
   // warning, an absent one loses the conversation.
   const combined = partials.join("\n\n");
   if (tokensOf(combined) > passBudgetTokens) {
-    return finish(combined, chunks.length);
+    return finish(combined, partials.length);
   }
+  passes += 1;
   const summary = await params.call({
     instructions: params.combineInstructions ?? params.instructions,
     text: combined,
     maxOutputTokens: targetTokens, // secret-scan-ok -- token count
     signal: params.signal,
   });
-  return finish(summary.trim(), chunks.length + 1);
+  return finish(summary.trim(), partials.length);
 }

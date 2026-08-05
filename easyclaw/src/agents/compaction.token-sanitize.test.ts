@@ -17,7 +17,7 @@ vi.mock("@earendil-works/pi-coding-agent/core/compaction/compaction", async () =
   };
 });
 
-import { chunkMessagesByMaxTokens, splitMessagesByTokenShare } from "./compaction.js";
+import { splitMessagesByTokenShare } from "./compaction.js";
 
 describe("compaction token accounting sanitization", () => {
   it("does not pass toolResult.details into per-message token estimates", () => {
@@ -40,7 +40,6 @@ describe("compaction token accounting sanitization", () => {
     ];
 
     splitMessagesByTokenShare(messages, 2);
-    chunkMessagesByMaxTokens(messages, 16);
 
     const calledWithDetails = piCodingAgentMocks.estimateTokens.mock.calls.some((call) => {
       const message = call[0] as { details?: unknown } | undefined;

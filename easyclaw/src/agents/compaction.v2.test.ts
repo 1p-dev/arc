@@ -268,11 +268,12 @@ describe("single-pass v2 compaction", () => {
     expect(result.checkpoint).not.toContain("<easy-checkpoint>");
   });
 
-  // Guards the PERSISTED output contract: one checkpoint, no companion artefact,
-  // and a provider overflow is never answered by producing a second summary.
-  // The summariser's internal map-reduce is not that -- it divides up front by
-  // calculation and its partials never leave the function.
-  it("does not split and retry a provider overflow as another semantic summary", async () => {
+  // D11, restated for the summariser. The ban was never on retrying -- it is on
+  // the PERSISTED output: one checkpoint, no companion artefact, and no
+  // fabricated summary when the provider will not answer. Halving a refused
+  // chunk is an internal division whose partials never leave the function, so
+  // it does not violate that; giving up and persisting something anyway would.
+  it("fails rather than persisting a summary when every attempt overflows", async () => {
     const run = vi.fn<typeof productionRunEasyCompactorCall>(async () => {
       throw new SummaryRequestOverflowError("provider window exceeded", "provider");
     });
@@ -281,6 +282,46 @@ describe("single-pass v2 compaction", () => {
     await expect(
       summarizeInStagesV2(baseParams([markedUser("entry-a", 0), markedUser("entry-b", 1)])),
     ).rejects.toBeInstanceOf(SummaryRequestOverflowError);
+  });
+
+  it("halves a refused chunk instead of failing the whole compaction", async () => {
+    let refusals = 0;
+    let firstEnvelope = "";
+    const run = vi.fn<typeof productionRunEasyCompactorCall>(async ({ request }) => {
+      // Refuse only the first, whole-source attempt. The halves then succeed,
+      // which is the round trip the design trades a dead end for.
+      if (refusals === 0) {
+        refusals += 1;
+        firstEnvelope = request.userMessage;
+        throw new SummaryRequestOverflowError("provider window exceeded", "provider");
+      }
+      // Cite the real source range on every pass: the combine pass is handed
+      // partials, which carry citations but no markers of their own.
+      return carrierResult(
+        `<easy-checkpoint>${summaryForEnvelope(firstEnvelope)}</easy-checkpoint>`,
+      );
+    });
+    __testing.setRunEasyCompactorCallForTest(run);
+
+    const result = await summarizeInStagesV2(
+      baseParams([markedUser("entry-a", 0), markedUser("entry-b", 1)]),
+    );
+
+    expect(result.checkpoint).toContain("## Goal");
+    // One refusal, two halves, one combine.
+    expect(run.mock.calls.length).toBeGreaterThan(1);
+  });
+
+  it("gives up on a single unit that cannot be divided further", async () => {
+    const run = vi.fn<typeof productionRunEasyCompactorCall>(async () => {
+      throw new SummaryRequestOverflowError("provider window exceeded", "provider");
+    });
+    __testing.setRunEasyCompactorCallForTest(run);
+
+    await expect(
+      summarizeInStagesV2(baseParams([markedUser("entry-a", 0)])),
+    ).rejects.toBeInstanceOf(SummaryRequestOverflowError);
+    // Nothing to halve, so it must not retry the identical request.
     expect(run).toHaveBeenCalledTimes(1);
   });
 });

@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
   buildV2CompactorRequest,
-  chunkMessagesByMaxTokens,
   resolveCompactionCharsPerToken,
   SAFETY_MARGIN,
 } from "./compaction.js";
@@ -57,38 +56,5 @@ describe("compactor source budgeting", () => {
       variant: "initial",
     });
     expect(legacy.estimatedSourceInputTokens).toBe(Math.ceil((100_000 / 4) * SAFETY_MARGIN));
-  });
-});
-
-describe("chunkMessagesByMaxTokens", () => {
-  const messages = Array.from({ length: 40 }, (_, i) => ({
-    role: "user" as const,
-    content: `message ${i} ${"y".repeat(4_000)}`,
-  })) as unknown as Parameters<typeof chunkMessagesByMaxTokens>[0];
-
-  it("does not compound the blanket safety margin onto a calibrated ratio", () => {
-    // A calibrated seed already sits below measurement on purpose. Applying
-    // the 1.2 margin on top is what made the old estimate 41% too
-    // conservative, so a calibrated run must produce no more chunks than the
-    // uncalibrated one at the same nominal budget.
-    const calibrated = chunkMessagesByMaxTokens(messages, 20_000, 4.2);
-    const legacy = chunkMessagesByMaxTokens(messages, 20_000);
-    expect(calibrated.length).toBeLessThanOrEqual(legacy.length);
-  });
-
-  it("still returns every message exactly once", () => {
-    for (const chunks of [
-      chunkMessagesByMaxTokens(messages, 20_000, 2.9),
-      chunkMessagesByMaxTokens(messages, 20_000, 4.2),
-      chunkMessagesByMaxTokens(messages, 20_000),
-    ]) {
-      expect(chunks.flat()).toHaveLength(messages.length);
-    }
-  });
-
-  it("splits a denser family into at least as many chunks", () => {
-    const dense = chunkMessagesByMaxTokens(messages, 20_000, 2.9);
-    const sparse = chunkMessagesByMaxTokens(messages, 20_000, 4.2);
-    expect(dense.length).toBeGreaterThanOrEqual(sparse.length);
   });
 });

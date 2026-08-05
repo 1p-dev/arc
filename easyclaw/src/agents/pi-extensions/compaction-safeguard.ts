@@ -35,15 +35,10 @@ import {
   resolveCompactionBranchBoundaryStart,
 } from "../compaction-turn-cut.js";
 import {
-  BASE_CHUNK_RATIO,
   CompactionCheckpointInvalidError,
   type CompactionSummarizationInstructions,
   type CompactionQuality,
-  MIN_CHUNK_RATIO,
   SAFETY_MARGIN,
-  SUMMARIZATION_OVERHEAD_TOKENS,
-  computeAdaptiveChunkRatio,
-  resolveCompactionCharsPerToken,
   estimateMessagesTokens,
   isOversizedForSummary,
   pruneHistoryForContextShare,
@@ -1145,18 +1140,6 @@ export default function compactionSafeguardExtension(api: ExtensionAPI): void {
       const compactorOutputAllowances = {
         checkpointOutputAllowanceTokens: runtime?.checkpointOutputAllowanceTokens,
       };
-      const reserveTokens = Math.max(1, Math.floor(preparation.settings.reserveTokens));
-      const allMessages = [...messagesToSummarize, ...turnPrefixMessages];
-      const adaptiveRatio = computeAdaptiveChunkRatio(
-        allMessages,
-        contextWindowTokens,
-        resolveCompactionCharsPerToken(model),
-      );
-      const maxChunkTokens = Math.max(
-        1,
-        Math.floor(contextWindowTokens * adaptiveRatio) - SUMMARIZATION_OVERHEAD_TOKENS,
-      );
-
       const operationId = runtime?.activeOperationId;
       if (!operationId) {
         log.warn("Compaction safeguard: missing active operation id; retaining history.");
@@ -1208,8 +1191,6 @@ export default function compactionSafeguardExtension(api: ExtensionAPI): void {
         headers: auth.ok ? auth.headers : undefined,
         signal,
         ...compactorOutputAllowances,
-        reserveTokens,
-        maxChunkTokens,
         contextWindow: contextWindowTokens,
         previousSummary: preparation.previousSummary,
         instructionBlocks,
@@ -1292,13 +1273,10 @@ export const __testing = {
   capCompactionSummary,
   capCompactionSummaryPreservingSuffix,
   formatFileOperations,
-  computeAdaptiveChunkRatio,
   isOversizedForSummary,
   readWorkspaceContextForSummary,
   hasMeaningfulConversationContent,
   isRealConversationMessage,
-  BASE_CHUNK_RATIO,
-  MIN_CHUNK_RATIO,
   SAFETY_MARGIN,
   COMPACTION_SUMMARY_TARGET_CHARS,
   MAX_FILE_OPS_SECTION_CHARS,
