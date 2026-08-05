@@ -330,3 +330,59 @@ describe("resolveCompactorInputBudget", () => {
     ).toMatchObject({ ok: false, reason: "summary_request_overflow" });
   });
 });
+
+describe("compactor input budget clamp", () => {
+  const turns = Array.from({ length: 20 }, (_, i) => ({
+    turnId: `t${i}`,
+    tokens: 10_000, // secret-scan-ok -- token count
+    complete: true,
+  }));
+
+  function run(compactorInputBudgetTokens?: number) {
+    return resolveCompactionPolicy({
+      contextWindowTokens: 1_000_000, // secret-scan-ok -- token count
+      configuredReserveTokens: 20_000, // secret-scan-ok -- token count
+      configuredKeepRecentTokens: 5_000, // secret-scan-ok -- token count
+      immutablePromptTokens: 1_000, // secret-scan-ok -- token count
+      compactableTurns: turns,
+      force: false,
+      compactorInputBudgetTokens,
+    });
+  }
+
+  it("leaves the prefix alone when it already fits one request", () => {
+    const unclamped = run();
+    const roomy = run(1_000_000);
+    expect(roomy.ok).toBe(true);
+    if (roomy.ok && unclamped.ok) {
+      expect(roomy.compactablePrefixTokens).toBe(unclamped.compactablePrefixTokens);
+    }
+  });
+
+  it("shrinks the prefix to what one request can carry", () => {
+    // 200,000 tokens of transcript against a 120,000-token compactor budget.
+    // Without this the policy hands over more than the compactor can accept and
+    // the request dies at preflight, unrecoverably.
+    const clamped = run(120_000);
+    expect(clamped.ok).toBe(true);
+    if (clamped.ok) {
+      expect(clamped.compactablePrefixTokens).toBeLessThanOrEqual(120_000);
+      expect(clamped.clamps.some((c) => c.field === "compactablePrefixTokens")).toBe(true);
+    }
+  });
+
+  it("keeps the cut on a complete turn boundary", () => {
+    const clamped = run(115_000);
+    expect(clamped.ok).toBe(true);
+    if (clamped.ok) {
+      // Turns are 10,000 each, so any honest cut is a multiple of that.
+      expect(clamped.compactablePrefixTokens % 10_000).toBe(0);
+    }
+  });
+
+  it("still frees something rather than clamping down to nothing", () => {
+    const clamped = run(120_000);
+    expect(clamped.ok).toBe(true);
+    if (clamped.ok) expect(clamped.compactablePrefixTokens).toBeGreaterThan(0);
+  });
+});

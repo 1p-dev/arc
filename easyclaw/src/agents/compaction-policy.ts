@@ -46,7 +46,8 @@ export type CompactionClamp = {
     | "reserveTokens"
     | "keepRecentTokens"
     | "checkpointOutputAllowanceTokens"
-    | "reportOutputAllowanceTokens";
+    | "reportOutputAllowanceTokens"
+    | "compactablePrefixTokens";
   configured: number;
   effective: number;
   reason: string;
@@ -173,6 +174,19 @@ export function resolveCompactionPolicy(params: {
   observedContextTokens?: number;
   /** Oldest to newest raw branch turns. Incomplete spans form a protected verbatim suffix. */
   compactableTurns: readonly CompactableTurnSpan[];
+  /**
+   * What ONE compactor request can carry as source, in the same tokens as
+   * `compactableTurns`.
+   *
+   * Without this the policy can select a prefix larger than the compactor is
+   * able to accept, which the compactor then rejects at preflight. That is not
+   * recoverable: nothing tells the policy its choice was impossible, so the
+   * next attempt makes the identical one. Live on 2026-08-05, a 230,447-token
+   * prefix against a 187,223-token budget failed in 76ms, every time, forever.
+   *
+   * Omit it to keep the previous behaviour exactly.
+   */
+  compactorInputBudgetTokens?: number;
   /** Overflow recovery may reduce the keep preference to the newest complete turn. */
   force: boolean;
   minimumReplyHeadroomTokens?: number;
@@ -325,10 +339,34 @@ export function resolveCompactionPolicy(params: {
   }
 
   const usableHistoryTokens = availableAfterBasePrompt - effectiveReserveTokens;
-  const keepTargetTokens = Math.max(
+  const preferredKeepTokens = Math.max(
     protectedSuffixTokens,
     Math.min(configuredKeepRecentTokens, usableHistoryTokens),
   );
+  // Never select more source than one compactor request can carry. The lever is
+  // the RETAINED suffix: keeping more recent history shrinks the prefix, and
+  // routing it through keepTargetTokens means selectCompleteTurnSuffix still
+  // lands the cut on a complete turn boundary, so turn atomicity is preserved
+  // for free rather than re-implemented here.
+  //
+  // A thread too large for one pass therefore compacts over several, each one
+  // reductive, instead of failing outright. That is slower and finite; the
+  // alternative is a user who cannot continue without changing model.
+  const compactorInputBudgetTokens = nonNegativeInteger(params.compactorInputBudgetTokens); // secret-scan-ok -- token count
+  const budgetKeepTokens =
+    compactorInputBudgetTokens > 0
+      ? Math.max(0, compactableTranscriptTokens - compactorInputBudgetTokens)
+      : 0;
+  const keepTargetTokens = Math.max(preferredKeepTokens, budgetKeepTokens); // secret-scan-ok -- token count
+  if (keepTargetTokens > preferredKeepTokens) {
+    pushClamp({
+      clamps,
+      field: "compactablePrefixTokens",
+      configured: compactableTranscriptTokens - preferredKeepTokens,
+      effective: compactableTranscriptTokens - keepTargetTokens,
+      reason: "compactor_input_budget",
+    });
+  }
   const selectedSuffix = selectCompleteTurnSuffix({
     turns,
     protectedSuffixStartIndex,
