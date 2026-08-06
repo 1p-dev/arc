@@ -364,7 +364,7 @@ export async function runConfigureWizard(
       }
       if (!snapshot.valid) {
         outro(
-          `Config invalid. Run \`${formatCliCommand("openclaw doctor")}\` to repair it, then re-run configure.`,
+          "Config invalid. Fix the reported issues, then re-run configure.",
         );
         runtime.exit(1);
         return;

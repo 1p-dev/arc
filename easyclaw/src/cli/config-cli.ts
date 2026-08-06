@@ -178,7 +178,7 @@ function hasOwnPathKey(value: Record<string, unknown>, key: string): boolean {
 }
 
 function formatDoctorHint(message: string): string {
-  return `Run \`${formatCliCommand("openclaw doctor")}\` ${message}`;
+  return `Fix the config ${message}`;
 }
 
 function validatePathSegments(path: PathSegment[]): void {

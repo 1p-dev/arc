@@ -14,7 +14,7 @@ export async function runNonInteractiveSetup(
   const snapshot = await readConfigFileSnapshot();
   if (snapshot.exists && !snapshot.valid) {
     runtime.error(
-      `Config invalid. Run \`${formatCliCommand("openclaw doctor")}\` to repair it, then re-run setup.`,
+      "Config invalid. Fix the reported issues, then re-run setup.",
     );
     runtime.exit(1);
     return;
