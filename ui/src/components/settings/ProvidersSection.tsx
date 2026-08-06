@@ -950,19 +950,24 @@ export function ProvidersSection({
         ? "space-y-4"
         : "space-y-4 rounded-xl border border-border bg-card p-6"}
     >
-      {/* Two ROWS on phones, one row from `sm` up. The actions are a fixed
-          ~250px (the nowrap "Watch: adding a provider" pill plus the tip
-          button), so keeping them beside the heading on a narrow screen
-          starved the title column down to a single-word vertical strip. */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
-        <div className="min-w-0">
+      {/* The actions are a fixed ~250px (the nowrap "Watch: adding a provider"
+          pill plus the tip button) and never shrink, so on a narrow row the
+          title column absorbed the whole deficit and wrapped one word per
+          line. `flex-wrap` plus a text basis drops the actions onto a second
+          ROW as soon as both no longer fit.
+
+          This keys off the CONTAINER, not the viewport: a `sm:` breakpoint
+          missed the case that actually bit us, since this card is also narrow
+          on a wide screen (embedded in the gate + provider modals). */}
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
+        <div className="min-w-0 flex-1 basis-72">
           <h2 className="text-base font-semibold text-foreground mb-0.5">Model Providers</h2>
           <p className="text-xs text-muted-foreground">
             Providers may expire; use the refresh button if you have problems. Drag to reorder —
             when no model selections are made, providers are chosen in this order.
           </p>
         </div>
-        <div className="flex items-center gap-2 sm:shrink-0">
+        <div className="flex items-center gap-2 shrink-0">
           {/* Cost tip — tucked behind a subtle lightbulb so it's available
               without a loud amber banner dominating the page. */}
           <Popover>
@@ -1067,20 +1072,13 @@ export function ProvidersSection({
             return (
               <div
                 key={p.id}
-                draggable
-                onDragStart={() => {
-                  dragProviderRef.current = i;
-                }}
+                data-provider-card
                 onDragOver={(e) => {
                   e.preventDefault();
                   setDragOverProvider(i);
                 }}
                 onDrop={() => void handleProviderDrop(i)}
-                onDragEnd={() => {
-                  dragProviderRef.current = null;
-                  setDragOverProvider(null);
-                }}
-                className={`overflow-hidden border transition-all cursor-grab active:cursor-grabbing hover:shadow-sm ${
+                className={`overflow-hidden border transition-all hover:shadow-sm ${
                   groupedWithPrev ? "!mt-0 rounded-t-none border-t-0" : "rounded-t-xl"
                 } ${groupedWithNext ? "rounded-b-none border-b-0" : "rounded-b-xl"} ${
                   dragOverProvider === i && dragProviderRef.current !== null && dragProviderRef.current !== i
@@ -1099,7 +1097,42 @@ export function ProvidersSection({
                     </div>
                   )}
                   <div className="flex min-h-[4rem] items-center gap-2 sm:gap-3 pl-1 pr-2 sm:pr-3 py-2.5">
-                    <div className="shrink-0 pl-1.5 text-muted-foreground/40">
+                    {/* The GRIP is the drag source, not the whole card. A
+                        `draggable` card covers the entire list, and on iOS
+                        Safari touching one starts a drag lift instead of
+                        scrolling the page -- which left the providers list
+                        (and the buttons below it) unreachable on a phone.
+                        Confining `draggable` to the handle leaves the rest of
+                        the card as ordinary scrollable surface.
+                        Note HTML5 drag-and-drop is mouse-only, so reordering
+                        stays a desktop gesture either way; this is about not
+                        breaking scrolling for everyone else. */}
+                    <div
+                      draggable
+                      onDragStart={(e) => {
+                        dragProviderRef.current = i;
+                        // Preview the whole ROW being moved, not the 16px grip.
+                        const card = e.currentTarget.closest("[data-provider-card]");
+                        if (card instanceof HTMLElement) {
+                          const rect = card.getBoundingClientRect();
+                          e.dataTransfer.setDragImage(
+                            card,
+                            e.clientX - rect.left,
+                            e.clientY - rect.top,
+                          );
+                        }
+                        // Firefox refuses to start a drag with no payload.
+                        e.dataTransfer.effectAllowed = "move";
+                        e.dataTransfer.setData("text/plain", p.id);
+                      }}
+                      onDragEnd={() => {
+                        dragProviderRef.current = null;
+                        setDragOverProvider(null);
+                      }}
+                      title="Drag to reorder"
+                      aria-label={`Reorder ${providerName}`}
+                      className="shrink-0 self-stretch flex items-center pl-1.5 pr-0.5 cursor-grab active:cursor-grabbing text-muted-foreground/40 hover:text-muted-foreground"
+                    >
                       <GripVertical className="w-4 h-4" />
                     </div>
                     {/* Logo + identity open the full-detail modal; the action
