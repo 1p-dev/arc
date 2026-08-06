@@ -11,6 +11,8 @@ export type DoctorOptions = {
   repair?: boolean;
   force?: boolean;
   generateGatewayToken?: boolean;
+  /** Explicit consent to migrate legacy state. `nonInteractive` alone no longer implies it. */
+  migrateState?: boolean;
 };
 
 export type DoctorPrompter = {

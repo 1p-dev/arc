@@ -943,7 +943,20 @@ async function migrateLegacyTelegramPairingAllowFrom(
 export async function runLegacyStateMigrations(params: {
   detected: LegacyStateDetection;
   now?: () => number;
+  env?: NodeJS.ProcessEnv;
 }): Promise<{ changes: string[]; warnings: string[] }> {
+  const env = params.env ?? process.env;
+  // Refuse to write state unless the target directory was chosen deliberately. Without
+  // the override this falls back to $HOME/.openclaw, which in a managed container is not
+  // where state lives -- migrating there silently builds a second, empty state tree
+  // beside the real one. Failing loudly beats writing to the wrong disk.
+  if (!env.OPENCLAW_STATE_DIR?.trim()) {
+    throw new Error(
+      "Refusing to migrate legacy state: OPENCLAW_STATE_DIR is not set, so the target " +
+        "would default to $HOME/.openclaw. Set OPENCLAW_STATE_DIR to the intended state " +
+        "directory and re-run.",
+    );
+  }
   const now = params.now ?? (() => Date.now());
   const detected = params.detected;
   const sessions = await migrateLegacySessions(detected, now);
