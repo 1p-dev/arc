@@ -1,4 +1,4 @@
-import { useState, useCallback, useRef } from "react";
+import { useState, useCallback } from "react";
 import {
   Loader2, Plus, Trash2, Check, GripVertical, RotateCcw,
   ArrowUp, ArrowDown, TriangleAlert,
@@ -16,6 +16,7 @@ import { displayModelName, resolveProviderFamily } from "@/components/modelProvi
 import type { ModelChoice, ProviderMeta } from "@/monitors/hooks";
 import type { ModelConfig } from "@/components/model-routing";
 import type { RoutingUnavailableModel } from "@/gateway/routing";
+import { useReorderDrag } from "@/hooks/useReorderDrag";
 
 // ---------------------------------------------------------------------------
 // Component
@@ -84,9 +85,9 @@ export function ModelRoutingEditor({
   const [infoModelId, setInfoModelId] = useState<string | null>(null);
 
   // --- Drag state ---
-  const [dragging, setDragging] = useState<number | null>(null);
-  const [overIdx, setOverIdx] = useState<number | null>(null);
-  const dragSrc = useRef<number | null>(null);
+  // Pointer-driven, so reordering works by finger as well as mouse, and the
+  // rows stay scrollable on touch (a `draggable` row swallows touch scroll on
+  // iOS Safari). Only the grip is wired up. See useReorderDrag.
 
   const handlePickerSelect = useCallback((modelId: string) => {
     // Uniqueness by RESOLVED model, not raw string: "provider/id" and a bare
@@ -105,38 +106,14 @@ export function ModelRoutingEditor({
     onChange(modelList.filter((id) => id !== modelId));
   }, [modelList, onChange]);
 
-  // Drag handlers
-  const handleDragStart = useCallback((idx: number) => {
-    dragSrc.current = idx;
-    setDragging(idx);
-  }, []);
-
-  const handleDragOver = useCallback((idx: number) => {
-    setOverIdx(idx);
-  }, []);
-
-  const handleDrop = useCallback((targetIdx: number) => {
-    const srcIdx = dragSrc.current;
-    if (srcIdx === null || srcIdx === targetIdx) {
-      dragSrc.current = null;
-      setDragging(null);
-      setOverIdx(null);
-      return;
-    }
+  const handleReorder = useCallback((srcIdx: number, targetIdx: number) => {
     const next = [...modelList];
     const [moved] = next.splice(srcIdx, 1);
     next.splice(targetIdx, 0, moved);
     onChange(next);
-    dragSrc.current = null;
-    setDragging(null);
-    setOverIdx(null);
   }, [modelList, onChange]);
 
-  const handleDragEnd = useCallback(() => {
-    dragSrc.current = null;
-    setDragging(null);
-    setOverIdx(null);
-  }, []);
+  const reorder = useReorderDrag(handleReorder);
 
   // Label resolver
   const resolveLabel = (id: string): string => {
@@ -220,8 +197,9 @@ export function ModelRoutingEditor({
           <div className="space-y-1.5">
             {modelList.map((modelId, i) => {
               const isPrimary = i === 0;
-              const isDraggingThis = dragging === i;
-              const isOver = overIdx === i && dragging !== null && dragging !== i;
+              const isDraggingThis = reorder.activeIndex === i;
+              const isOver =
+                reorder.overIndex === i && reorder.activeIndex !== null && reorder.activeIndex !== i;
               const provider = resolveProvider(modelId) ?? resolveModel(modelId)?.provider;
               const roleGrade = resolveRoleGrade(modelId);
               const ignoredTitle = resolveIgnoredTitle(modelId);
@@ -229,11 +207,7 @@ export function ModelRoutingEditor({
               return (
                 <div
                   key={modelId}
-                  draggable
-                  onDragStart={() => handleDragStart(i)}
-                  onDragOver={(e) => { e.preventDefault(); handleDragOver(i); }}
-                  onDrop={() => handleDrop(i)}
-                  onDragEnd={handleDragEnd}
+                  {...reorder.itemProps(i)}
                   className={`group flex items-center gap-2 px-3 ${py} rounded-xl border transition-all ${
                     isDraggingThis
                       ? "opacity-40 border-border bg-muted/30"
@@ -242,9 +216,16 @@ export function ModelRoutingEditor({
                         : isPrimary
                           ? "border-primary/30 bg-primary/[0.06] hover:shadow-sm"
                           : "border-border bg-muted/30 hover:shadow-sm"
-                  } ${!isDraggingThis ? "cursor-grab active:cursor-grabbing" : ""}`}
+                  }`}
                 >
-                  <div className="shrink-0 text-muted-foreground/40 hover:text-muted-foreground transition-colors">
+                  {/* Grip is the drag source; the rest of the row stays
+                      scrollable on touch. Sized as a real touch target. */}
+                  <div
+                    {...reorder.handleProps(i)}
+                    title="Drag to reorder"
+                    aria-label={`Reorder ${resolveLabel(modelId)}`}
+                    className="shrink-0 -ml-1.5 flex h-9 w-7 items-center justify-center cursor-grab active:cursor-grabbing text-muted-foreground/40 hover:text-muted-foreground transition-colors"
+                  >
                     <GripVertical className="w-4 h-4" />
                   </div>
 

@@ -24,6 +24,7 @@ import {
 } from "@/components/ui/dialog";
 import { defineAssist } from "@/site-assist/schema";
 import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
+import { useReorderDrag } from "@/hooks/useReorderDrag";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -414,8 +415,6 @@ export function ProvidersSection({
   // The same order resolveAuthProfileOrder + the model-fallback engine consume,
   // so reordering accounts here changes which account the engine tries first.
   const [accountOrder, setAccountOrder] = useState<Record<string, string[]>>({});
-  const dragProviderRef = useRef<number | null>(null);
-  const [dragOverProvider, setDragOverProvider] = useState<number | null>(null);
 
   // Each provider's default pick (THE RULE: its recommended row, else its
   // first agentic model) -- shown on the card so the drag order reads as
@@ -570,12 +569,8 @@ export function ProvidersSection({
     });
   })();
 
-  const handleProviderDrop = useCallback(
-    async (targetIdx: number) => {
-      const srcIdx = dragProviderRef.current;
-      dragProviderRef.current = null;
-      setDragOverProvider(null);
-      if (srcIdx === null || srcIdx === targetIdx) return;
+  const handleProviderReorder = useCallback(
+    async (srcIdx: number, targetIdx: number) => {
       const src = orderedProviders[srcIdx];
       const tgt = orderedProviders[targetIdx];
       if (!src || !tgt) return;
@@ -623,6 +618,10 @@ export function ProvidersSection({
     },
     [orderedProviders, routingApi, gw],
   );
+
+  // Pointer-driven reorder: one path for mouse, finger and pen. Only the grip
+  // is wired, so the rest of the card stays scrollable on touch.
+  const reorder = useReorderDrag((from, to) => void handleProviderReorder(from, to));
 
   useEffect(() => {
     if (status !== "connected") return;
@@ -1072,19 +1071,14 @@ export function ProvidersSection({
             return (
               <div
                 key={p.id}
-                data-provider-card
-                onDragOver={(e) => {
-                  e.preventDefault();
-                  setDragOverProvider(i);
-                }}
-                onDrop={() => void handleProviderDrop(i)}
+                {...reorder.itemProps(i)}
                 className={`overflow-hidden border transition-all hover:shadow-sm ${
                   groupedWithPrev ? "!mt-0 rounded-t-none border-t-0" : "rounded-t-xl"
                 } ${groupedWithNext ? "rounded-b-none border-b-0" : "rounded-b-xl"} ${
-                  dragOverProvider === i && dragProviderRef.current !== null && dragProviderRef.current !== i
+                  reorder.overIndex === i && reorder.activeIndex !== null && reorder.activeIndex !== i
                     ? "border-primary/40 bg-primary/5"
                     : "border-border"
-                } ${p.migratable ? "opacity-70" : ""}`}
+                } ${reorder.activeIndex === i ? "opacity-40" : ""} ${p.migratable ? "opacity-70" : ""}`}
               >
                   {/* Internal divider between linked accounts of one provider:
                       a hairline with a chain link, so the group visibly reads
@@ -1100,38 +1094,15 @@ export function ProvidersSection({
                     {/* The GRIP is the drag source, not the whole card. A
                         `draggable` card covers the entire list, and on iOS
                         Safari touching one starts a drag lift instead of
-                        scrolling the page -- which left the providers list
-                        (and the buttons below it) unreachable on a phone.
-                        Confining `draggable` to the handle leaves the rest of
-                        the card as ordinary scrollable surface.
-                        Note HTML5 drag-and-drop is mouse-only, so reordering
-                        stays a desktop gesture either way; this is about not
-                        breaking scrolling for everyone else. */}
+                        scrolling -- which left the list, and the buttons below
+                        it, unreachable on a phone. Confining the gesture to the
+                        handle leaves the rest of the card scrollable.
+                        Wide enough to be a real touch target. */}
                     <div
-                      draggable
-                      onDragStart={(e) => {
-                        dragProviderRef.current = i;
-                        // Preview the whole ROW being moved, not the 16px grip.
-                        const card = e.currentTarget.closest("[data-provider-card]");
-                        if (card instanceof HTMLElement) {
-                          const rect = card.getBoundingClientRect();
-                          e.dataTransfer.setDragImage(
-                            card,
-                            e.clientX - rect.left,
-                            e.clientY - rect.top,
-                          );
-                        }
-                        // Firefox refuses to start a drag with no payload.
-                        e.dataTransfer.effectAllowed = "move";
-                        e.dataTransfer.setData("text/plain", p.id);
-                      }}
-                      onDragEnd={() => {
-                        dragProviderRef.current = null;
-                        setDragOverProvider(null);
-                      }}
+                      {...reorder.handleProps(i)}
                       title="Drag to reorder"
                       aria-label={`Reorder ${providerName}`}
-                      className="shrink-0 self-stretch flex items-center pl-1.5 pr-0.5 cursor-grab active:cursor-grabbing text-muted-foreground/40 hover:text-muted-foreground"
+                      className="shrink-0 self-stretch flex items-center justify-center w-8 -mr-1.5 cursor-grab active:cursor-grabbing text-muted-foreground/40 hover:text-muted-foreground"
                     >
                       <GripVertical className="w-4 h-4" />
                     </div>
