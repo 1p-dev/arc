@@ -212,7 +212,7 @@ Once you have the sessionKey from the run log, the rest of the inspection is the
 
 **Did the schedule actually fire? — cron service logs (group 1):**
 
-Look in the gateway logs for entries tagged `cron:` (or `[cron]`). The service emits at arm time ("scheduled", with next fire), at fire time, and on completion. Absence of fire-time entries near the expected timestamp means the schedule itself did not arm — typical causes are a parse error in the cron expression (`openclaw doctor --fix` will surface this) or `enabled: false` on the job. The schedule's `staggerMs` (up to 5 min for top-of-hour patterns) shifts fires deterministically — don't conclude the timer is broken until you've accounted for that.
+Look in the gateway logs for entries tagged `cron:` (or `[cron]`). The service emits at arm time ("scheduled", with next fire), at fire time, and on completion. Absence of fire-time entries near the expected timestamp means the schedule itself did not arm — typical causes are a parse error in the cron expression or `enabled: false` on the job. The schedule's `staggerMs` (up to 5 min for top-of-hour patterns) shifts fires deterministically — don't conclude the timer is broken until you've accounted for that.
 
 **Did the right agent run with the right skills/tools?**
 
@@ -285,7 +285,7 @@ A rough router — pick the smallest surface that can answer the question, then 
 | "Fold not indexing" | fold log + `/providers/embedding` (group 1 + 5) |
 | "Session spawn fails 1006 but other RPCs work" | workspace attachments size (group 3); event-loop blockage during the spawn (group 1 + 2) |
 | "Skill list is stale after a deploy" | `sessions.data_json.skillsSnapshot` in `$OPENCLAW_STATE_DIR/sessions.db` (group 3). See dev-skills/operations/SKILL.md ‘stale skill snapshots’. |
-| "Scheduled task didn't fire" | `jobs.json` (enabled? next fire? stagger?) + cron service log lines (group 1). Cross-check `openclaw doctor --fix` parse output if the cron expression is suspect. |
+| "Scheduled task didn't fire" | `jobs.json` (enabled? next fire? stagger?) + cron service log lines (group 1). Re-read the cron expression directly if it is suspect. |
 | "Scheduled task fired but ran wrong / no answer / wrong tools" | `runs/<jobId>.jsonl` for `sessionKey` and `status` / `error`; then `debug_session_read(sessionKey: ...)` for the actual transcript and `.prompt-capture.json` for the literal prompt + tool list. See `cron-scheduling`. |
 | "Scheduled task ran as a 'limited' / generic agent" | `jobs.json[<jobId>].agentId` (correct? exists in `openclaw.json`?) and `payload.lightContext` (true skips workspace bootstrap). |
 | "Scheduled task delivered nothing / wrong channel" | `runs/<jobId>.jsonl` `deliveryStatus` + `deliveryError`; `jobs.json[<jobId>].delivery`. Multi-channel gateways require an explicit `delivery.channel`. See `cron-scheduling`. |
