@@ -634,6 +634,7 @@
     "check:no-conflict-markers": "node scripts/check-no-conflict-markers.mjs",
     "config:docs:check": "node --import tsx scripts/generate-config-doc-baseline.ts --check",
     "config:docs:gen": "node --import tsx scripts/generate-config-doc-baseline.ts --write",
+    "config:strip-unknown": "node --import tsx scripts/strip-unknown-config-keys.ts",
     "config:schema:check": "node --import tsx scripts/generate-base-config-schema.ts --check",
     "config:schema:gen": "node --import tsx scripts/generate-base-config-schema.ts --write",
     "deadcode:ci": "pnpm deadcode:report:ci:knip",
