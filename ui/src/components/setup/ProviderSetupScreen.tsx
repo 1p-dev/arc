@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import { ProviderLogo } from "@/components/ProviderLogo";
 import { ProviderHelpVideo } from "@/components/setup/ProviderHelpVideo";
+import { GateScreen } from "@/components/setup/GateScreen";
 import {
   Dialog,
   DialogContent,
@@ -1446,30 +1447,28 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, onSelectedNa
   }
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-background p-4">
-      <div className="w-full max-w-lg">
-        <div className="bg-card border border-border rounded-xl p-8 space-y-6">
-          {/* Icon */}
-          <div className="flex justify-center">
-            <div className="w-16 h-16 rounded-lg bg-brand-icon/12 flex items-center justify-center">
-              <Sparkles className="w-8 h-8 text-brand-icon" />
-            </div>
+    <GateScreen contentClassName="max-w-lg">
+      <div className="bg-card border border-border rounded-xl p-8 space-y-6">
+        {/* Icon */}
+        <div className="flex justify-center">
+          <div className="w-16 h-16 rounded-lg bg-brand-icon/12 flex items-center justify-center">
+            <Sparkles className="w-8 h-8 text-brand-icon" />
           </div>
-
-          {/* Title */}
-          <div className="text-center">
-            <h2 className="text-lg font-semibold text-foreground">
-              {selected ? `Add ${selected.name}` : "Add a provider"}
-            </h2>
-            <p className="text-sm text-muted-foreground mt-1">
-              Your gateway needs an LLM provider to power agents.
-            </p>
-          </div>
-
-          {phaseContent}
         </div>
+
+        {/* Title */}
+        <div className="text-center">
+          <h2 className="text-lg font-semibold text-foreground">
+            {selected ? `Add ${selected.name}` : "Add a provider"}
+          </h2>
+          <p className="text-sm text-muted-foreground mt-1">
+            Your gateway needs an LLM provider to power agents.
+          </p>
+        </div>
+
+        {phaseContent}
       </div>
-    </div>
+    </GateScreen>
   );
 }
 

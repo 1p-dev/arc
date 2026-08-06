@@ -950,7 +950,11 @@ export function ProvidersSection({
         ? "space-y-4"
         : "space-y-4 rounded-xl border border-border bg-card p-6"}
     >
-      <div className="flex items-center justify-between gap-4">
+      {/* Two ROWS on phones, one row from `sm` up. The actions are a fixed
+          ~250px (the nowrap "Watch: adding a provider" pill plus the tip
+          button), so keeping them beside the heading on a narrow screen
+          starved the title column down to a single-word vertical strip. */}
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
         <div className="min-w-0">
           <h2 className="text-base font-semibold text-foreground mb-0.5">Model Providers</h2>
           <p className="text-xs text-muted-foreground">
@@ -958,7 +962,7 @@ export function ProvidersSection({
             when no model selections are made, providers are chosen in this order.
           </p>
         </div>
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex items-center gap-2 sm:shrink-0">
           {/* Cost tip — tucked behind a subtle lightbulb so it's available
               without a loud amber banner dominating the page. */}
           <Popover>
