@@ -2,6 +2,7 @@
 import { createContext, Suspense, useContext, type ReactNode } from "react";
 import { useGatewayReadiness, type GatewayReadiness } from "@/gateway/useGatewayReadiness";
 import { lazyWithRetry } from "@/lib/lazyWithRetry";
+import { GateScreen } from "@/components/setup/GateScreen";
 
 const ProvidersSection = lazyWithRetry(() =>
   import("@/components/settings/ProvidersSection").then((module) => ({
@@ -52,13 +53,11 @@ export function OnboardingGate({ children }: { children: ReactNode }) {
   // No credentials configured -- block with the same provider manager Settings uses.
   if (hasModels === false) {
     return (
-      <div className="min-h-screen bg-background p-4 flex items-center justify-center">
-        <div className="w-full max-w-4xl">
-          <Suspense fallback={null}>
-            <ProvidersSection onProviderAdded={readiness.recheck} />
-          </Suspense>
-        </div>
-      </div>
+      <GateScreen contentClassName="max-w-4xl">
+        <Suspense fallback={null}>
+          <ProvidersSection onProviderAdded={readiness.recheck} />
+        </Suspense>
+      </GateScreen>
     );
   }
 

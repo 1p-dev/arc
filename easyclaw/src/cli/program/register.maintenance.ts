@@ -1,6 +1,5 @@
 import type { Command } from "commander";
 import { dashboardCommand } from "../../commands/dashboard.js";
-import { doctorCommand } from "../../commands/doctor.js";
 import { resetCommand } from "../../commands/reset.js";
 import { uninstallCommand } from "../../commands/uninstall.js";
 import { defaultRuntime } from "../../runtime.js";
@@ -9,34 +8,27 @@ import { theme } from "../../terminal/theme.js";
 import { runCommandWithRuntime } from "../cli-utils.js";
 
 export function registerMaintenanceCommands(program: Command) {
+  // DISABLED. Doctor's checks and repairs assume a self-hosted single-tenant machine and
+  // rewrite config, service units, cron storage and state layout on that assumption. Those
+  // assumptions no longer describe this system, so its repairs damage instances rather than
+  // fix them: one unattended `doctor --non-interactive` built a second, empty state tree
+  // beside a live tenant's real one, taking the instance down. The command stays registered
+  // so it reports why rather than looking like a broken install. Do not re-wire it to
+  // `doctorCommand` without re-auditing every write path that command still performs.
   program
     .command("doctor")
-    .description("Health checks + quick fixes for the gateway and channels")
-    .addHelpText(
-      "after",
-      () =>
-        `\n${theme.muted("Docs:")} ${formatDocsLink("/cli/doctor", "docs.openclaw.ai/cli/doctor")}\n`,
-    )
-    .option("--no-workspace-suggestions", "Disable workspace memory system suggestions", false)
-    .option("--yes", "Accept defaults without prompting", false)
-    .option("--repair", "Apply recommended repairs without prompting", false)
-    .option("--fix", "Apply recommended repairs (alias for --repair)", false)
-    .option("--force", "Apply aggressive repairs (overwrites custom service config)", false)
-    .option("--non-interactive", "Run without prompts (safe migrations only)", false)
-    .option("--generate-gateway-token", "Generate and configure a gateway token", false)
-    .option("--deep", "Scan system services for extra gateway installs", false)
-    .action(async (opts) => {
-      await runCommandWithRuntime(defaultRuntime, async () => {
-        await doctorCommand(defaultRuntime, {
-          workspaceSuggestions: opts.workspaceSuggestions,
-          yes: Boolean(opts.yes),
-          repair: Boolean(opts.repair) || Boolean(opts.fix),
-          force: Boolean(opts.force),
-          nonInteractive: Boolean(opts.nonInteractive),
-          generateGatewayToken: Boolean(opts.generateGatewayToken),
-          deep: Boolean(opts.deep),
-        });
-        defaultRuntime.exit(0);
+    .description("Disabled: health checks are handled by the platform")
+    .action(() => {
+      runCommandWithRuntime(defaultRuntime, async () => {
+        defaultRuntime.log(
+          theme.warn(
+            "openclaw doctor is disabled.\n" +
+              "Its checks and repairs assume a self-hosted single-tenant install and are " +
+              "out of date with how this system manages config, state and services. " +
+              "Running them can damage an instance.\n" +
+              "Use the platform's own tooling, or report the problem to support.",
+          ),
+        );
       });
     });
 

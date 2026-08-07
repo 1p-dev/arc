@@ -24,6 +24,7 @@ import {
 } from "@/components/ui/dialog";
 import { defineAssist } from "@/site-assist/schema";
 import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
+import { useReorderDrag } from "@/hooks/useReorderDrag";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -414,8 +415,6 @@ export function ProvidersSection({
   // The same order resolveAuthProfileOrder + the model-fallback engine consume,
   // so reordering accounts here changes which account the engine tries first.
   const [accountOrder, setAccountOrder] = useState<Record<string, string[]>>({});
-  const dragProviderRef = useRef<number | null>(null);
-  const [dragOverProvider, setDragOverProvider] = useState<number | null>(null);
 
   // Each provider's default pick (THE RULE: its recommended row, else its
   // first agentic model) -- shown on the card so the drag order reads as
@@ -570,12 +569,8 @@ export function ProvidersSection({
     });
   })();
 
-  const handleProviderDrop = useCallback(
-    async (targetIdx: number) => {
-      const srcIdx = dragProviderRef.current;
-      dragProviderRef.current = null;
-      setDragOverProvider(null);
-      if (srcIdx === null || srcIdx === targetIdx) return;
+  const handleProviderReorder = useCallback(
+    async (srcIdx: number, targetIdx: number) => {
       const src = orderedProviders[srcIdx];
       const tgt = orderedProviders[targetIdx];
       if (!src || !tgt) return;
@@ -623,6 +618,10 @@ export function ProvidersSection({
     },
     [orderedProviders, routingApi, gw],
   );
+
+  // Pointer-driven reorder: one path for mouse, finger and pen. Only the grip
+  // is wired, so the rest of the card stays scrollable on touch.
+  const reorder = useReorderDrag((from, to) => void handleProviderReorder(from, to));
 
   useEffect(() => {
     if (status !== "connected") return;
@@ -950,8 +949,17 @@ export function ProvidersSection({
         ? "space-y-4"
         : "space-y-4 rounded-xl border border-border bg-card p-6"}
     >
-      <div className="flex items-center justify-between gap-4">
-        <div className="min-w-0">
+      {/* The actions are a fixed ~250px (the nowrap "Watch: adding a provider"
+          pill plus the tip button) and never shrink, so on a narrow row the
+          title column absorbed the whole deficit and wrapped one word per
+          line. `flex-wrap` plus a text basis drops the actions onto a second
+          ROW as soon as both no longer fit.
+
+          This keys off the CONTAINER, not the viewport: a `sm:` breakpoint
+          missed the case that actually bit us, since this card is also narrow
+          on a wide screen (embedded in the gate + provider modals). */}
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
+        <div className="min-w-0 flex-1 basis-72">
           <h2 className="text-base font-semibold text-foreground mb-0.5">Model Providers</h2>
           <p className="text-xs text-muted-foreground">
             Providers may expire; use the refresh button if you have problems. Drag to reorder —
@@ -1063,26 +1071,14 @@ export function ProvidersSection({
             return (
               <div
                 key={p.id}
-                draggable
-                onDragStart={() => {
-                  dragProviderRef.current = i;
-                }}
-                onDragOver={(e) => {
-                  e.preventDefault();
-                  setDragOverProvider(i);
-                }}
-                onDrop={() => void handleProviderDrop(i)}
-                onDragEnd={() => {
-                  dragProviderRef.current = null;
-                  setDragOverProvider(null);
-                }}
-                className={`overflow-hidden border transition-all cursor-grab active:cursor-grabbing hover:shadow-sm ${
+                {...reorder.itemProps(i)}
+                className={`overflow-hidden border transition-all hover:shadow-sm ${
                   groupedWithPrev ? "!mt-0 rounded-t-none border-t-0" : "rounded-t-xl"
                 } ${groupedWithNext ? "rounded-b-none border-b-0" : "rounded-b-xl"} ${
-                  dragOverProvider === i && dragProviderRef.current !== null && dragProviderRef.current !== i
+                  reorder.overIndex === i && reorder.activeIndex !== null && reorder.activeIndex !== i
                     ? "border-primary/40 bg-primary/5"
                     : "border-border"
-                } ${p.migratable ? "opacity-70" : ""}`}
+                } ${reorder.activeIndex === i ? "opacity-40" : ""} ${p.migratable ? "opacity-70" : ""}`}
               >
                   {/* Internal divider between linked accounts of one provider:
                       a hairline with a chain link, so the group visibly reads
@@ -1095,7 +1091,19 @@ export function ProvidersSection({
                     </div>
                   )}
                   <div className="flex min-h-[4rem] items-center gap-2 sm:gap-3 pl-1 pr-2 sm:pr-3 py-2.5">
-                    <div className="shrink-0 pl-1.5 text-muted-foreground/40">
+                    {/* The GRIP is the drag source, not the whole card. A
+                        `draggable` card covers the entire list, and on iOS
+                        Safari touching one starts a drag lift instead of
+                        scrolling -- which left the list, and the buttons below
+                        it, unreachable on a phone. Confining the gesture to the
+                        handle leaves the rest of the card scrollable.
+                        Wide enough to be a real touch target. */}
+                    <div
+                      {...reorder.handleProps(i)}
+                      title="Drag to reorder"
+                      aria-label={`Reorder ${providerName}`}
+                      className="shrink-0 self-stretch flex items-center justify-center w-8 -mr-1.5 cursor-grab active:cursor-grabbing text-muted-foreground/40 hover:text-muted-foreground"
+                    >
                       <GripVertical className="w-4 h-4" />
                     </div>
                     {/* Logo + identity open the full-detail modal; the action

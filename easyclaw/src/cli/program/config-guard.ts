@@ -114,7 +114,11 @@ export async function ensureConfigReady(params: {
   }
   params.runtime.error("");
   params.runtime.error(
-    `${muted("Run:")} ${commandText(formatCliCommand("openclaw doctor --fix"))}`,
+    muted(
+      "If these are keys an upgrade stopped recognising, list them with:\n" +
+        "  node --import tsx scripts/strip-unknown-config-keys.ts\n" +
+        "and re-run it with --write to remove them. Otherwise fix the file by hand.",
+    ),
   );
   if (!allowInvalid) {
     params.runtime.exit(1);

@@ -100,7 +100,7 @@ export async function runSetupWizard(
       );
     }
     await prompter.outro(
-      `Config invalid. Run \`${formatCliCommand("openclaw doctor")}\` to repair it, then re-run setup.`,
+      "Config invalid. Fix the reported issues, then re-run setup.",
     );
     runtime.exit(1);
     return;
@@ -120,7 +120,7 @@ export async function runSetupWizard(
           ? [`- ... +${compatibilityNotices.length - 4} more`]
           : []),
         "",
-        `Review: ${formatCliCommand("openclaw doctor")}`,
+        "Review the reported config issues above.",
         `Inspect: ${formatCliCommand("openclaw plugins inspect --all")}`,
       ].join("\n"),
       "Plugin compatibility",

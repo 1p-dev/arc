@@ -35,6 +35,31 @@ describe("agent runtime environment", () => {
     });
   });
 
+  it("forwards state and workspace directory overrides to children", () => {
+    // A child that inherits HOME but not OPENCLAW_STATE_DIR resolves the default
+    // ~/.openclaw. In a managed container that is the wrong disk, and a CLI run there
+    // will initialise a second, empty state tree beside the real one. These are paths,
+    // not credentials, so they must survive the scrub.
+    const env = buildAgentRuntimeBaseEnv({
+      installationProfile: "vault-native",
+      platform: "linux",
+      sourceEnv: {
+        PATH: "/usr/bin",
+        HOME: "/home/node",
+        OPENCLAW_STATE_DIR: "/data/state",
+        OPENCLAW_WORKSPACE_DIR: "/data/workspaces",
+        OPENCLAW_GATEWAY_TOKEN: "not-for-children", // secret-scan-ok: fixture asserting the token is withheld
+        OPENCLAW_PUBLIC_URL: "https://tenant.example",
+      },
+    });
+
+    expect(env.OPENCLAW_STATE_DIR).toBe("/data/state");
+    expect(env.OPENCLAW_WORKSPACE_DIR).toBe("/data/workspaces");
+    // Widening the allowlist must not become a general OPENCLAW_* passthrough.
+    expect(env.OPENCLAW_GATEWAY_TOKEN).toBeUndefined();
+    expect(env.OPENCLAW_PUBLIC_URL).toBeUndefined();
+  });
+
   it("pins identity-bearing variables to the isolated principal", () => {
     const env = applyAgentRuntimePrincipalEnv(
       {
