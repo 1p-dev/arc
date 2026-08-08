@@ -112,11 +112,15 @@ describe("sidebarAgentIdForPath", () => {
   it("does not continuously override the selector on an existing chat", () => {
     expect(sidebarAgentIdForPath("/chat/agent/main/aa/session-id", "travel"))
       .toBe("travel");
+    expect(sidebarAgentIdForPath("/chat/agent/main/aa/session-id", null))
+      .toBeNull();
   });
 
   it("keeps the stored selection on routes without an agent", () => {
     expect(sidebarAgentIdForPath("/dashboard", "main")).toBe("main");
     expect(sidebarAgentIdForPath("/agents", "engram")).toBe("engram");
+    expect(sidebarAgentIdForPath("/dashboard", null)).toBeNull();
+    expect(sidebarAgentIdForPath("/chat", null)).toBeNull();
   });
 
   it("falls back safely when a route segment cannot be decoded", () => {
@@ -128,6 +132,11 @@ describe("initialSidebarAgentIdForPath", () => {
   it("seeds from an existing chat only during initialisation", () => {
     expect(initialSidebarAgentIdForPath("/chat/agent/main/aa/session-id", "engram"))
       .toBe("main");
+  });
+
+  it("keeps an intentional all-agents scope on an existing chat reload", () => {
+    expect(initialSidebarAgentIdForPath("/chat/agent/main/aa/session-id", null))
+      .toBeNull();
   });
 
   it("seeds the shared selector from an Engram session", () => {

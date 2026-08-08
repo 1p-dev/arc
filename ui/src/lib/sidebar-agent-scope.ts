@@ -102,7 +102,9 @@ export function initialSidebarAgentIdForPath(
   storedAgentId: string | null,
 ): string | null {
   const sessionMatch = /^\/chat\/agent\/([^/]+)(?:\/|$)/.exec(pathname);
-  if (!sessionMatch) return sidebarAgentIdForPath(pathname, storedAgentId);
+  if (!sessionMatch || storedAgentId === null) {
+    return sidebarAgentIdForPath(pathname, storedAgentId);
+  }
   try {
     const sessionAgentId = decodeURIComponent(sessionMatch[1]);
     return canBrowseAgentSessions(sessionAgentId)

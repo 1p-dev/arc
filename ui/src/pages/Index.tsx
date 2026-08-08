@@ -1151,26 +1151,18 @@ export default function Dashboard() {
   const selected = safeIndex >= 0 ? agents[safeIndex] : undefined;
   const name = selected ? agentDisplayName(selected) : "Agent";
 
-  // Publish the selected agent into the session context so the global Sidebar
-  // scopes its pinned + recent lists (and shows the agent-name chip) to whoever
-  // we're composing for. Persisted across navigation -- not cleared on unmount --
-  // so the scope + name follow you onto other pages, not just the chat surface.
-  //
-  // Only publish once the positional `selectedIndex` has settled onto the agent
-  // we actually intend to compose for. On a fresh load `selectedIndex` is 0 --
-  // whatever agent the gateway listed first (often the coordinator) -- before
-  // the shared-selection / deep-link / realign effects move it into place. The
-  // old unconditional publish broadcast that transient first, so the Sidebar
-  // fetched the coordinator's chats and then snapped to main's: the "wrong set
-  // of chats" flash on first load. `intendedAgentIdRef` is the source of truth
-  // for who we mean; gating on it keeps the Sidebar scoped to one agent only.
-  // (The ref doesn't re-run this effect, but `selected?.id` changes when the
-  // index realigns, which re-fires it at the settled value.)
+  // Keep a specific sidebar scope aligned with the chat's actual agent. The
+  // intentional all-agents scope is the exception: it remains global while
+  // the composer or open session still uses its required concrete agent.
   const settledAgentId = selected?.id;
   useEffect(() => {
-    if (!settledAgentId || settledAgentId !== intendedAgentIdRef.current) return;
+    if (
+      selectedAgentId === null
+      || !settledAgentId
+      || settledAgentId !== intendedAgentIdRef.current
+    ) return;
     setSelectedAgentId(settledAgentId);
-  }, [settledAgentId, setSelectedAgentId]);
+  }, [selectedAgentId, settledAgentId, setSelectedAgentId]);
 
   // Quick-switch row: the best agents by usage (main pinned first), minus the
   // current agent -- so the one you're on is the one that "jumped" into the

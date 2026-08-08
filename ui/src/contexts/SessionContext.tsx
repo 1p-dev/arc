@@ -89,8 +89,8 @@ interface SessionContextValue {
   /** Clear the active session entirely. */
   clearSession: () => void;
   /** Clear the session AND bump chatNonce so the chat runtime remounts with a
-   * fresh key. Pass an agentId to start the fresh chat scoped to that agent;
-   * defaults to main. */
+   * fresh key. Pass an agentId to select a specific agent; otherwise default
+   * to main unless the sidebar is intentionally showing all agents. */
   resetChat: (agentId?: string) => void;
   /** Fork a session: copy transcript up to the given transcript seq and return the new session key. */
   forkSession: (sourceSessionKey: string, transcriptSeq?: number) => Promise<ForkResult>;
@@ -101,7 +101,7 @@ interface SessionContextValue {
   /**
    * The shared sidebar agent selection. Agent pages and the new-chat surface
    * synchronise their URL and pickers with it; other pages retain it as their
-   * sidebar scope. Null means "no scope" (show every agent's chats). The
+   * sidebar scope. Null means "all agents". The
    * selection is stored independently for each project across reloads.
    */
   selectedAgentId: string | null;
@@ -210,13 +210,17 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const resetChat = useCallback((agentId?: string) => {
     clearSession();
     setChatActive(false);
-    // A fresh chat starts scoped to the given agent, defaulting to main --
-    // without this the surface keeps whatever agent was last scoped (e.g. a
-    // coordinator from a job chat). The typeof guard keeps a future
-    // `onClick={resetChat}` from smuggling an event object in as the id.
-    setSelectedAgentId(typeof agentId === "string" ? agentId : "main");
+    // Keep the established default-to-main reset, except when null represents
+    // the operator's intentional all-agents scope. A blank chat can compose
+    // with main without replacing that scope. The typeof guard also ignores
+    // an accidental event object.
+    if (typeof agentId === "string") {
+      setSelectedAgentId(agentId);
+    } else if (selectedAgentId !== null) {
+      setSelectedAgentId("main");
+    }
     setChatNonce((n) => n + 1);
-  }, [clearSession, setSelectedAgentId]);
+  }, [clearSession, selectedAgentId, setSelectedAgentId]);
 
   const forkSession = useCallback(
     async (sourceSessionKey: string, transcriptSeq?: number): Promise<ForkResult> => {
