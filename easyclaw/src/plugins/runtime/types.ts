@@ -1,4 +1,6 @@
 import type {
+  CancelSessionInputParams,
+  CancelSessionInputResult,
   DeliverSessionInputParams,
   DeliverSessionInputResult,
   SessionInputDeliveryStatusParams,
@@ -32,6 +34,12 @@ export type { RuntimeLogger };
 export type SubagentRunParams = {
   sessionKey: string;
   message: string;
+  /** Prepared RPC attachments for a durable multimodal user turn. */
+  attachments?: Array<{
+    mimeType: string;
+    fileName?: string;
+    content: string;
+  }>;
   agentId?: string;
   provider?: string;
   model?: string;
@@ -266,6 +274,8 @@ export type PluginRuntime = PluginRuntimeCore & {
     deliveryStatus: (
       params: SessionInputDeliveryStatusParams,
     ) => Promise<SessionInputDeliveryStatusResult>;
+    /** Cancel a queued or preprocessing delivery before its agent turn starts. */
+    cancel: (params: CancelSessionInputParams) => Promise<CancelSessionInputResult>;
   };
   preparedAgentTask: PluginRuntimePreparedAgentTask;
   subagent: {

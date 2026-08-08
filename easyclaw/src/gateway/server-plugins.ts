@@ -548,6 +548,7 @@ function createGatewaySubagentRuntime(options?: {
         {
           sessionKey: params.sessionKey,
           message: params.message,
+          ...(params.attachments?.length ? { attachments: params.attachments } : {}),
           deliver: params.deliver ?? false,
           ...(params.channel && { channel: params.channel }),
           ...(params.accountId && { accountId: params.accountId }),
@@ -596,13 +597,10 @@ function createGatewaySubagentRuntime(options?: {
         status?: string;
         error?: string;
         waitExpired?: boolean;
-      }>(
-        "agent.wait",
-        {
-          runId: params.runId,
-          ...(params.timeoutMs != null && { timeoutMs: params.timeoutMs }),
-        },
-      );
+      }>("agent.wait", {
+        runId: params.runId,
+        ...(params.timeoutMs != null && { timeoutMs: params.timeoutMs }),
+      });
       const status = payload?.status;
       if (status !== "ok" && status !== "error" && status !== "timeout") {
         throw new Error(`Gateway agent.wait returned unexpected status: ${status}`);

@@ -157,6 +157,139 @@ describe("trusted session input run authority", () => {
     expect(mocks.appendInlineUserTurnRejectionSystemEntry).not.toHaveBeenCalled();
   });
 
+  it("prepares workspace media before dispatch and preserves run options", async () => {
+    const db = new (requireNodeSqlite().DatabaseSync)(":memory:");
+    databases.push(db);
+    migrateEasyDb(db);
+    const prepareAttachments = vi.fn(async () => ({
+      agentId: "main",
+      message: "Prepared transcript\n\nOriginal request",
+      attachments: [
+        {
+          type: "image" as const,
+          mimeType: "image/png",
+          fileName: "diagram.png",
+          content: "aW1hZ2U=",
+        },
+      ],
+    }));
+    const completeAttachmentPreparation = vi.fn(async () => undefined);
+    const run = vi.fn(async (_params: SubagentRunParams) => ({ runId: "attachment-run" }));
+    const service = createGatewaySessionInputDeliveryService({
+      store: createSessionInputQueueStore(db),
+      logger: { warn: vi.fn() },
+      subagent: {
+        waitForRun: vi.fn(async () => ({ status: "ok" as const })),
+      },
+      runFromStoredAuthority: (params) => run(params),
+      prepareAttachments,
+      completeAttachmentPreparation,
+    });
+    const attachment = {
+      workspaceId: "workspace-1",
+      path: "attachments/interview.m4a",
+      fileName: "interview.m4a",
+      mimeType: "audio/mp4",
+      size: 2_000_000,
+    };
+
+    const receipt = await service.deliver({
+      sessionKey: "agent:main:main",
+      idempotencyKey: "attachment-turn-2",
+      steerMode: "defer",
+      input: {
+        kind: "user",
+        text: "Original request",
+        attachments: [attachment],
+        extraSystemPrompt: "Keep speaker labels.",
+        sessionOverrides: { thinkingLevel: "high" },
+      },
+    });
+    service.start();
+    await service.drainNow();
+    await service.waitForIdle();
+    service.stop();
+
+    expect(prepareAttachments).toHaveBeenCalledWith(
+      expect.objectContaining({
+        deliveryId: receipt.deliveryId,
+        sessionKey: "agent:main:main",
+        message: "Original request",
+        attachments: [attachment],
+        signal: expect.any(AbortSignal),
+      }),
+    );
+    expect(run).toHaveBeenCalledWith(
+      expect.objectContaining({
+        message: "Prepared transcript\n\nOriginal request",
+        attachments: [
+          {
+            mimeType: "image/png",
+            fileName: "diagram.png",
+            content: "aW1hZ2U=",
+          },
+        ],
+        extraSystemPrompt: "Keep speaker labels.",
+        sessionOverrides: { thinkingLevel: "high" },
+        clientMessageId: "attachment-turn-2",
+      }),
+    );
+    expect(completeAttachmentPreparation).toHaveBeenCalledWith({
+      deliveryId: receipt.deliveryId,
+    });
+    expect(mocks.steerIntoActiveRun).not.toHaveBeenCalled();
+  });
+
+  it("cleans attachment checkpoints when a queued delivery is cancelled", async () => {
+    const db = new (requireNodeSqlite().DatabaseSync)(":memory:");
+    databases.push(db);
+    migrateEasyDb(db);
+    const failAttachmentPreparation = vi.fn(async () => undefined);
+    const service = createGatewaySessionInputDeliveryService({
+      store: createSessionInputQueueStore(db),
+      logger: { warn: vi.fn() },
+      subagent: {
+        waitForRun: vi.fn(async () => ({ status: "ok" as const })),
+      },
+      runFromStoredAuthority: vi.fn(async () => ({ runId: "unused" })),
+      failAttachmentPreparation,
+    });
+    const receipt = await service.deliver({
+      sessionKey: "agent:main:main",
+      idempotencyKey: "attachment-cancel-1",
+      steerMode: "defer",
+      input: {
+        kind: "user",
+        text: "Transcribe this",
+        attachments: [
+          {
+            workspaceId: "workspace-1",
+            path: "attachments/interview.m4a",
+            fileName: "interview.m4a",
+            mimeType: "audio/mp4",
+            size: 2_000_000,
+          },
+        ],
+      },
+    });
+
+    await expect(
+      service.cancel({
+        sessionKey: "agent:main:main",
+        idempotencyKey: "attachment-cancel-1",
+      }),
+    ).resolves.toEqual({ cancelled: true, deliveryId: receipt.deliveryId });
+    expect(failAttachmentPreparation).toHaveBeenCalledWith({
+      deliveryId: receipt.deliveryId,
+    });
+    expect(
+      service.deliveryStatus({
+        sessionKey: "agent:main:main",
+        idempotencyKey: "attachment-cancel-1",
+      }),
+    ).toEqual({ status: "dropped", deliveryId: receipt.deliveryId });
+  });
+
   it("keeps accepted system-input delivery synchronous", () => {
     const db = new (requireNodeSqlite().DatabaseSync)(":memory:");
     databases.push(db);

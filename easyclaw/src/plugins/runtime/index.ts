@@ -1,4 +1,5 @@
 import { createRequire } from "node:module";
+import { createPreparedAgentTaskRuntime } from "../../agents/prepared-agent-task.js";
 import { resolveStateDir } from "../../config/paths.js";
 import { createPluginScopedEngramRuntime } from "../../engram/adapter-registry.js";
 import {
@@ -14,7 +15,6 @@ import {
 } from "../../shared/lazy-runtime.js";
 import { listWebSearchProviders, runWebSearch } from "../../web-search/runtime.js";
 import { createRuntimeAgent } from "./runtime-agent.js";
-import { createPreparedAgentTaskRuntime } from "../../agents/prepared-agent-task.js";
 import { createRuntimeChannel } from "./runtime-channel.js";
 import { createRuntimeConfig } from "./runtime-config.js";
 import { createRuntimeEvents } from "./runtime-events.js";
@@ -135,6 +135,11 @@ function createUnavailableSubagentRuntime(): PluginRuntime["subagent"] {
 
 function createUnavailableSessionInputRuntime(): PluginRuntime["sessionInput"] {
   return {
+    cancel: async () => {
+      throw new Error(
+        "Plugin runtime session input is only available while the gateway is running.",
+      );
+    },
     deliveryStatus: async () => {
       throw new Error(
         "Plugin runtime session input is only available while the gateway is running.",

@@ -27,7 +27,9 @@ const SESSION_LOCATOR_SCHEMA_VERSION = UI_PREFERENCES_SCHEMA_VERSION + 1;
 const SESSION_REPORT_REPAIR_SCHEMA_VERSION = SESSION_LOCATOR_SCHEMA_VERSION + 1;
 const SESSION_REPORT_PRUNE_SCHEMA_VERSION = SESSION_REPORT_REPAIR_SCHEMA_VERSION + 1;
 const SESSION_CONTEXT_PROJECTION_SOURCE_SCHEMA_VERSION = SESSION_REPORT_PRUNE_SCHEMA_VERSION + 1;
-const EASY_DB_SCHEMA_VERSION = SESSION_CONTEXT_PROJECTION_SOURCE_SCHEMA_VERSION;
+const AUDIO_TRANSCRIPT_CHECKPOINT_SCHEMA_VERSION =
+  SESSION_CONTEXT_PROJECTION_SOURCE_SCHEMA_VERSION + 1;
+const EASY_DB_SCHEMA_VERSION = AUDIO_TRANSCRIPT_CHECKPOINT_SCHEMA_VERSION;
 
 function normalizeFoldEndpointUrl(value: unknown): string | null {
   if (typeof value !== "string" || !value.trim()) return null;
@@ -1206,6 +1208,21 @@ export function migrateEasyDb(db: DatabaseSync): void {
 
     CREATE INDEX IF NOT EXISTS idx_session_input_receipts_completed
       ON session_input_receipts(completed_at);
+
+    CREATE TABLE IF NOT EXISTS media_audio_transcript_checkpoints (
+      delivery_id        TEXT NOT NULL,
+      attachment_index   INTEGER NOT NULL,
+      source_fingerprint TEXT NOT NULL,
+      segment_index      INTEGER NOT NULL,
+      start_ms           INTEGER NOT NULL,
+      end_ms             INTEGER NOT NULL,
+      transcript         TEXT NOT NULL,
+      updated_at         INTEGER NOT NULL,
+      PRIMARY KEY (delivery_id, attachment_index, source_fingerprint, segment_index)
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_media_audio_transcript_checkpoints_delivery
+      ON media_audio_transcript_checkpoints(delivery_id);
 
     -- Gateway-owned OAuth connection state. The opaque state token is the row
     -- identity. Codes, client material and access or refresh tokens never enter

@@ -1,5 +1,7 @@
 import {
   requestsSessionModelOverride,
+  type CancelSessionInputParams,
+  type CancelSessionInputResult,
   type DeliverSessionInputParams,
   type DeliverSessionInputResult,
   type SessionInputDeliveryStatusParams,
@@ -11,6 +13,9 @@ import type { PluginRuntime } from "../plugins/runtime/types.js";
 import { ADMIN_SCOPE } from "./method-scopes.js";
 
 type GatewaySessionInputDeliveryTarget = {
+  cancel(
+    params: CancelSessionInputParams,
+  ): CancelSessionInputResult | Promise<CancelSessionInputResult>;
   deliveryStatus(
     params: SessionInputDeliveryStatusParams,
   ): SessionInputDeliveryStatusResult | Promise<SessionInputDeliveryStatusResult>;
@@ -54,6 +59,9 @@ export function createGatewayBoundSessionInputRuntime(
   target: GatewaySessionInputDeliveryTarget,
 ): PluginRuntime["sessionInput"] {
   return {
+    async cancel(params) {
+      return await target.cancel(params);
+    },
     async deliveryStatus(params) {
       return await target.deliveryStatus(params);
     },

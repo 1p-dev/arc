@@ -2,6 +2,8 @@ import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { hasTrustedModelOverrideAuthorization, hasTrustedOwnerRunAuthority } from "./types.js";
 import type {
+  CancelSessionInputParams,
+  CancelSessionInputResult,
   DeliverSessionInputParams,
   DeliverSessionInputResult,
   QueuedSessionInput,
@@ -157,6 +159,51 @@ export function createSessionInputQueueStore(db: DatabaseSync) {
         attempts: Number(row.attempts ?? 0),
         ...(row.last_error !== null ? { lastError: row.last_error } : {}),
       };
+    },
+
+    cancel(
+      params: CancelSessionInputParams,
+      options: { now?: number } = {},
+    ): CancelSessionInputResult {
+      const now = options.now ?? Date.now();
+      db.exec("BEGIN IMMEDIATE");
+      try {
+        const receipt = findReceipt.get(params.sessionKey, params.idempotencyKey) as
+          | ReceiptRow
+          | undefined;
+        if (receipt) {
+          db.exec("COMMIT");
+          return {
+            cancelled: false,
+            deliveryId: receipt.delivery_id,
+            reason: receipt.outcome,
+          };
+        }
+        const queued = findQueued.get(params.sessionKey, params.idempotencyKey) as
+          | QueueRow
+          | undefined;
+        if (!queued) {
+          db.exec("COMMIT");
+          return { cancelled: false, reason: "missing" };
+        }
+        upsertReceipt.run(
+          queued.session_key,
+          queued.idempotency_key,
+          queued.delivery_id,
+          "dropped",
+          now,
+        );
+        const deleted = db
+          .prepare("DELETE FROM session_input_queue WHERE delivery_id = ?")
+          .run(queued.delivery_id);
+        if (Number(deleted.changes ?? 0) !== 1) {
+          throw new Error(`Session input cancellation lost its row: ${queued.delivery_id}`);
+        }
+        db.exec("COMMIT");
+        return { cancelled: true, deliveryId: queued.delivery_id };
+      } catch (error) {
+        rollback(db, error);
+      }
     },
 
     enqueue(

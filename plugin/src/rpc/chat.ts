@@ -7,8 +7,10 @@ import { appendSystemEntryInSessionLane } from "openclaw/plugin-sdk/system-entry
 import {
   appendAttachmentManifestToText,
   buildAppendedTranscriptMessage,
+  type ChatAttachmentManifestRef,
   ensureAppendableSession,
   extractAttachmentManifestFromText,
+  requireChatAttachmentRefsAccess,
   transcribeAudioAttachmentRefs,
 } from "../chat-attachments.js";
 import { emitSessionIndexUpdated } from "../events/publishers.js";
@@ -24,6 +26,8 @@ type ChatSessionOverrides = {
   responseUsage?: "off" | "tokens" | "full" | "on" | null;
   elevatedLevel?: string | null;
 };
+
+type DurableChatAttachmentRef = Omit<ChatAttachmentManifestRef, "origin">;
 
 const CHAT_SESSION_OVERRIDE_KEYS = new Set<keyof ChatSessionOverrides>([
   "model",
@@ -197,6 +201,31 @@ export function registerChatRpcs(api: OpenClawPluginApi): void {
     }
   });
 
+  api.registerGatewayMethod("chat.deliveryCancel", async ({ params, respond }: any) => {
+    const p = (params ?? {}) as { sessionKey?: unknown; idempotencyKey?: unknown };
+    const sessionKey = typeof p.sessionKey === "string" ? p.sessionKey.trim() : "";
+    const idempotencyKey = typeof p.idempotencyKey === "string" ? p.idempotencyKey.trim() : "";
+    if (!sessionKey || !idempotencyKey) {
+      respond(false, {
+        error: "invalid_params",
+        message: "sessionKey and idempotencyKey are required",
+      });
+      return;
+    }
+    try {
+      const result = await api.runtime.sessionInput.cancel({
+        sessionKey,
+        idempotencyKey,
+      });
+      respond(true, result);
+    } catch (error) {
+      respond(false, {
+        error: "delivery_cancel_failed",
+        message: error instanceof Error ? error.message : "Could not cancel message delivery",
+      });
+    }
+  });
+
   api.registerGatewayMethod("chat.appendMessage", async ({ params, respond }: any) => {
     const p = (params ?? {}) as {
       sessionKey?: string;
@@ -206,6 +235,7 @@ export function registerChatRpcs(api: OpenClawPluginApi): void {
       idempotencyKey?: string;
       startTurn?: boolean;
       sessionOverrides?: unknown;
+      extraSystemPrompt?: unknown;
     };
     const sessionKey = typeof p.sessionKey === "string" ? p.sessionKey.trim() : "";
     const message = typeof p.message === "string" ? p.message : "";
@@ -225,6 +255,10 @@ export function registerChatRpcs(api: OpenClawPluginApi): void {
         : undefined;
     const startTurn = p.startTurn === true;
     const parsedSessionOverrides = parseChatSessionOverrides(p.sessionOverrides);
+    const extraSystemPrompt =
+      typeof p.extraSystemPrompt === "string" && p.extraSystemPrompt.trim().length > 0
+        ? p.extraSystemPrompt
+        : undefined;
 
     if (!sessionKey || !message.trim() || !role) {
       respond(false, {
@@ -251,6 +285,20 @@ export function registerChatRpcs(api: OpenClawPluginApi): void {
       respond(false, {
         error: "invalid_params",
         message: "sessionOverrides can only be used when startTurn is true",
+      });
+      return;
+    }
+    if (p.extraSystemPrompt !== undefined && typeof p.extraSystemPrompt !== "string") {
+      respond(false, {
+        error: "invalid_params",
+        message: "extraSystemPrompt must be a string",
+      });
+      return;
+    }
+    if (p.extraSystemPrompt !== undefined && !startTurn) {
+      respond(false, {
+        error: "invalid_params",
+        message: "extraSystemPrompt can only be used when startTurn is true",
       });
       return;
     }
@@ -288,36 +336,56 @@ export function registerChatRpcs(api: OpenClawPluginApi): void {
       }
       let finalMessage = message;
       let effectiveDisplayText = displayText;
+      let forwardedAttachments: DurableChatAttachmentRef[] | undefined;
       if (extractedUserMessage) {
         const extracted = extractedUserMessage;
         if (extracted.attachments.length > 0) {
-          const hasAudioAttachment = extracted.attachments.some((attachment) =>
-            attachment.mimeType.startsWith("audio/"),
+          const hasGenericAudioAttachment = extracted.attachments.some(
+            (attachment) =>
+              attachment.mimeType.startsWith("audio/") &&
+              attachment.origin !== "voice-recorder",
           );
-          const transcripts = await transcribeAudioAttachmentRefs(extracted.attachments, {
-            config: api.config ?? {},
-            agentId,
-            logger: api.logger,
-          });
-          if (hasAudioAttachment && transcripts.length === 0) {
-            respond(false, {
-              error: "transcription_failed",
-              message:
-                "Voice transcription failed. Record the message again, then check the Groq speech-to-text connection if it continues.",
+          if (hasGenericAudioAttachment && startTurn) {
+            await requireChatAttachmentRefsAccess(extracted.attachments, {
+              agentId,
+              sessionKey,
             });
-            return;
-          }
-          if (transcripts.length > 0) {
-            const cleanedText = extracted.text
-              .replace(/^\[Audio message\]\s*/i, "")
-              .replace(/^voice note\s*/i, "")
-              .trim();
-            const transcriptText = transcripts.join("\n\n");
-            const resolvedText = cleanedText
-              ? `${transcriptText}\n\n${cleanedText}`
-              : transcriptText;
-            finalMessage = appendAttachmentManifestToText(resolvedText, extracted.attachments);
-            effectiveDisplayText = resolvedText;
+            forwardedAttachments = extracted.attachments.map((attachment) => ({
+              workspaceId: attachment.workspaceId,
+              path: attachment.path,
+              fileName: attachment.fileName,
+              mimeType: attachment.mimeType,
+              size: attachment.size,
+            }));
+          } else {
+            const hasAudioAttachment = extracted.attachments.some((attachment) =>
+              attachment.mimeType.startsWith("audio/"),
+            );
+            const transcripts = await transcribeAudioAttachmentRefs(extracted.attachments, {
+              config: api.config ?? {},
+              agentId,
+              logger: api.logger,
+            });
+            if (hasAudioAttachment && transcripts.length === 0) {
+              respond(false, {
+                error: "transcription_failed",
+                message:
+                  "Voice transcription failed. Record the message again, then check the Groq speech-to-text connection if it continues.",
+              });
+              return;
+            }
+            if (transcripts.length > 0) {
+              const cleanedText = extracted.text
+                .replace(/^\[Audio message\]\s*/i, "")
+                .replace(/^voice note\s*/i, "")
+                .trim();
+              const transcriptText = transcripts.join("\n\n");
+              const resolvedText = cleanedText
+                ? `${transcriptText}\n\n${cleanedText}`
+                : transcriptText;
+              finalMessage = appendAttachmentManifestToText(resolvedText, extracted.attachments);
+              effectiveDisplayText = resolvedText;
+            }
           }
         }
       }
@@ -333,6 +401,8 @@ export function registerChatRpcs(api: OpenClawPluginApi): void {
             ...(parsedSessionOverrides.value
               ? { sessionOverrides: parsedSessionOverrides.value }
               : {}),
+            ...(forwardedAttachments ? { attachments: forwardedAttachments } : {}),
+            ...(extraSystemPrompt ? { extraSystemPrompt } : {}),
           },
           steerMode: "defer",
         });

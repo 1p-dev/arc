@@ -232,6 +232,7 @@ export const QueuedMessagesPanel = ({
             ? text.split(/\r?\n/, 1)[0]?.trim() || text
             : "Attachment-only message";
         const deliveryIssue = queued.kind === "message" ? queued.deliveryIssue : undefined;
+        const cancellable = queued.kind === "message" && queued.cancellable === true;
         const isDragging = dragState?.id === queued.id;
 
         // Compute visual offset for non-dragged items that need to shift
@@ -375,15 +376,17 @@ export const QueuedMessagesPanel = ({
                 <button
                   type="button"
                   onClick={() => removeQueuedMessage(queued.id)}
-                  disabled={queued.status === "delivering" && !deliveryIssue}
+                  disabled={queued.status === "delivering" && !deliveryIssue && !cancellable}
                   className={cn(
                     "inline-flex h-5 w-5 shrink-0 items-center justify-center rounded text-muted-foreground/50 transition-colors hover:bg-accent hover:text-foreground",
-                    queued.status === "delivering" && !deliveryIssue && "pointer-events-none opacity-40",
+                    queued.status === "delivering" && !deliveryIssue && !cancellable && "pointer-events-none opacity-40",
                   )}
                   title={queued.status === "delivering"
                     ? deliveryIssue
                       ? "Remove from the next turn"
-                      : "Already delivering into the current run"
+                      : cancellable
+                        ? "Cancel attachment processing"
+                        : "Already delivering into the current run"
                     : "Remove"}
                 >
                   <X className="h-3 w-3" />

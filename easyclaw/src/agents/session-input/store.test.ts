@@ -16,6 +16,34 @@ afterEach(() => {
 });
 
 describe("session input queue store", () => {
+  it("cancels queued and claimed deliveries with a durable dropped receipt", () => {
+    const { db, store } = createStore();
+    openDatabases.push(db);
+    const request = {
+      sessionKey: "agent:main:audio-upload",
+      idempotencyKey: "audio-upload-1",
+      input: { kind: "user" as const, text: "Transcribe this audio" },
+    };
+    store.enqueue(request, { now: 1, deliveryId: "delivery-audio" });
+    expect(store.claimReadyHeads({ owner: "worker", now: 2, leaseMs: 100, limit: 1 })).toHaveLength(
+      1,
+    );
+
+    expect(store.cancel(request, { now: 3 })).toEqual({
+      cancelled: true,
+      deliveryId: "delivery-audio",
+    });
+    expect(store.deliveryStatus(request, { now: 3 })).toEqual({
+      status: "dropped",
+      deliveryId: "delivery-audio",
+    });
+    expect(store.cancel(request, { now: 4 })).toEqual({
+      cancelled: false,
+      deliveryId: "delivery-audio",
+      reason: "dropped",
+    });
+  });
+
   it("reconciles queue and receipt state by exact session and idempotency key", () => {
     const { db, store } = createStore();
     openDatabases.push(db);

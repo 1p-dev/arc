@@ -17,6 +17,14 @@ export type SessionInputOrigin = {
   threadId?: string | number;
 };
 
+export type SessionInputAttachmentReference = {
+  workspaceId: string;
+  path: string;
+  fileName: string;
+  mimeType: string;
+  size: number;
+};
+
 export type SessionUserInput = {
   kind: "user";
   text: string;
@@ -24,6 +32,10 @@ export type SessionUserInput = {
   inlineTextBytes?: number;
   /** Session settings applied atomically before this queued turn starts. */
   sessionOverrides?: SessionOverrides;
+  /** Workspace-backed media prepared by the gateway before this turn starts. */
+  attachments?: SessionInputAttachmentReference[];
+  /** Trusted per-run instructions preserved across durable preprocessing. */
+  extraSystemPrompt?: string;
   inputProvenance?: InputProvenance;
   teamChat?: TeamChatRunContext;
 };
@@ -111,6 +123,14 @@ export type SessionInputDeliveryStatusResult =
       deliveryId: string;
     }
   | { status: Extract<SessionInputDeliveryState, "missing"> };
+
+export type CancelSessionInputParams = SessionInputDeliveryStatusParams;
+
+export type CancelSessionInputResult = {
+  cancelled: boolean;
+  deliveryId?: string;
+  reason?: "missing" | "processed" | "dropped" | "started";
+};
 
 /** Permanent delivery failure: the target no longer has a session record. */
 export class SessionInputTargetNotFoundError extends Error {

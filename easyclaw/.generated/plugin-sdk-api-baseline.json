@@ -442,7 +442,7 @@
           "exportName": "PluginRuntime",
           "kind": "type",
           "source": {
-            "line": 258,
+            "line": 266,
             "path": "src/plugins/runtime/types.ts"
           }
         },
@@ -577,7 +577,7 @@
           "exportName": "SubagentRunParams",
           "kind": "type",
           "source": {
-            "line": 32,
+            "line": 34,
             "path": "src/plugins/runtime/types.ts"
           }
         },
@@ -586,7 +586,7 @@
           "exportName": "SubagentRunResult",
           "kind": "type",
           "source": {
-            "line": 79,
+            "line": 87,
             "path": "src/plugins/runtime/types.ts"
           }
         },
@@ -3531,7 +3531,7 @@
           "exportName": "PluginRuntime",
           "kind": "type",
           "source": {
-            "line": 258,
+            "line": 266,
             "path": "src/plugins/runtime/types.ts"
           }
         },
@@ -3774,7 +3774,7 @@
           "exportName": "ProviderUsageSnapshot",
           "kind": "type",
           "source": {
-            "line": 9,
+            "line": 19,
             "path": "src/infra/provider-usage.types.ts"
           }
         },
@@ -3855,7 +3855,7 @@
           "exportName": "UsageProviderId",
           "kind": "type",
           "source": {
-            "line": 39,
+            "line": 61,
             "path": "src/infra/provider-usage.types.ts"
           }
         },
@@ -3929,7 +3929,7 @@
           "exportName": "EngramPluginRuntime",
           "kind": "type",
           "source": {
-            "line": 248,
+            "line": 256,
             "path": "src/plugins/runtime/types.ts"
           }
         },
@@ -5109,7 +5109,7 @@
           "exportName": "PluginRuntime",
           "kind": "type",
           "source": {
-            "line": 258,
+            "line": 266,
             "path": "src/plugins/runtime/types.ts"
           }
         }
@@ -5275,7 +5275,7 @@
           "exportName": "PluginRuntime",
           "kind": "type",
           "source": {
-            "line": 258,
+            "line": 266,
             "path": "src/plugins/runtime/types.ts"
           }
         },

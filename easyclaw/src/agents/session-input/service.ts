@@ -9,6 +9,8 @@ import {
   requestsSessionModelOverride,
 } from "./types.js";
 import type {
+  CancelSessionInputParams,
+  CancelSessionInputResult,
   DeliverSessionInputParams,
   DeliverSessionInputResult,
   QueuedSessionInput,
@@ -26,6 +28,7 @@ const DEFAULT_MAX_ATTEMPTS = 3;
 const DEFAULT_RECEIPT_RETENTION_MS = 90 * 24 * 60 * 60_000;
 const DEFAULT_DEAD_LETTER_TIMEOUT_MS = 10_000;
 const RECEIPT_PRUNE_INTERVAL_MS = 24 * 60 * 60_000;
+const MAX_USER_ATTACHMENTS = 20;
 
 type Logger = {
   debug?: (message: string) => void;
@@ -45,7 +48,11 @@ export type SessionInputDeliveryDeps = {
   /** Active-run fast path. The callbacks settle the durable queue lease. */
   trySteer: (item: QueuedSessionInput, callbacks: SessionInputSteerCallbacks) => boolean;
   /** Idle/busy fallback. This must wait for the queued agent run to finish. */
-  runTurn: (item: QueuedSessionInput, signal: AbortSignal) => Promise<void>;
+  runTurn: (
+    item: QueuedSessionInput,
+    signal: AbortSignal,
+    onDispatchStart: () => void,
+  ) => Promise<void>;
   /** Best-effort visible warning before a terminal item is discarded. */
   appendFailureNotice: (item: QueuedSessionInput, attempts: number) => Promise<void>;
   logger: Logger;
@@ -88,6 +95,35 @@ function assertInput(input: unknown): asserts input is SessionInput {
       throw new Error(
         `session input sessionOverrides are invalid: ${formatValidationErrors(validateSessionOverrides.errors)}`,
       );
+    }
+    if (input.attachments !== undefined) {
+      if (!Array.isArray(input.attachments) || input.attachments.length > MAX_USER_ATTACHMENTS) {
+        throw new Error(
+          `session input attachments must contain at most ${MAX_USER_ATTACHMENTS} items`,
+        );
+      }
+      for (const [index, attachment] of input.attachments.entries()) {
+        if (!isPlainObject(attachment)) {
+          throw new Error(`session input attachment ${index + 1} must be an object`);
+        }
+        cleanRequiredString(
+          attachment.workspaceId,
+          `session input attachment ${index + 1} workspaceId`,
+        );
+        cleanRequiredString(attachment.path, `session input attachment ${index + 1} path`);
+        cleanRequiredString(attachment.fileName, `session input attachment ${index + 1} fileName`);
+        cleanRequiredString(attachment.mimeType, `session input attachment ${index + 1} mimeType`);
+        if (
+          typeof attachment.size !== "number" ||
+          !Number.isSafeInteger(attachment.size) ||
+          attachment.size <= 0
+        ) {
+          throw new Error(`session input attachment ${index + 1} size must be a positive integer`);
+        }
+      }
+    }
+    if (input.extraSystemPrompt !== undefined) {
+      cleanRequiredString(input.extraSystemPrompt, "session input extraSystemPrompt");
     }
     if (input.inputProvenance !== undefined && !isPlainObject(input.inputProvenance)) {
       throw new Error("session input provenance must be an object");
@@ -300,6 +336,7 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
   const inFlightInterrupts = new Map<string, Promise<void>>();
   const heartbeatTimers = new Map<string, NodeJS.Timeout>();
   const deliveryControllers = new Map<string, AbortController>();
+  const dispatchedDeliveries = new Set<string>();
   const inFlightSessions = new Set<string>();
 
   const deliver = (
@@ -480,7 +517,11 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
                     onDrained: () => settle("drained"),
                     onLost: (reason) => settle(reason),
                   });
-                  if (!accepted) settle("not-active");
+                  if (accepted) {
+                    dispatchedDeliveries.add(item.deliveryId);
+                  } else {
+                    settle("not-active");
+                  }
                 } catch (error) {
                   deps.logger.debug?.(
                     `session input active steer failed; falling back to a queued turn: deliveryId=${item.deliveryId} ${errorText(error)}`,
@@ -501,7 +542,9 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
       }
 
       try {
-        await deps.runTurn(item, controller.signal);
+        await deps.runTurn(item, controller.signal, () => {
+          dispatchedDeliveries.add(item.deliveryId);
+        });
         finish(item, "processed");
       } catch (error) {
         try {
@@ -526,6 +569,7 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
       }
       heartbeatTimers.delete(item.deliveryId);
       deliveryControllers.delete(item.deliveryId);
+      dispatchedDeliveries.delete(item.deliveryId);
     }
   };
 
@@ -615,7 +659,11 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
               onDrained: () => settle("drained"),
               onLost: (reason) => settle(reason),
             });
-            if (!accepted) settle("not-active");
+            if (accepted) {
+              dispatchedDeliveries.add(item.deliveryId);
+            } else {
+              settle("not-active");
+            }
           } catch (error) {
             deps.logger.debug?.(
               `session input interrupt steer failed; preserving FIFO fallback: deliveryId=${item.deliveryId} ${errorText(error)}`,
@@ -636,6 +684,7 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
       clearInterval(heartbeat);
       heartbeatTimers.delete(item.deliveryId);
       deliveryControllers.delete(item.deliveryId);
+      dispatchedDeliveries.delete(item.deliveryId);
     }
   };
 
@@ -704,6 +753,29 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
   };
 
   return {
+    cancel(params: CancelSessionInputParams): CancelSessionInputResult {
+      const normalized = {
+        sessionKey: cleanRequiredString(params.sessionKey, "session input sessionKey"),
+        idempotencyKey: cleanRequiredString(params.idempotencyKey, "session input idempotencyKey"),
+      };
+      const status = deps.store.deliveryStatus(normalized, { now: now() });
+      if (status.status === "missing") return { cancelled: false, reason: "missing" };
+      if (status.status === "processed" || status.status === "dropped") {
+        return {
+          cancelled: false,
+          deliveryId: status.deliveryId,
+          reason: status.status,
+        };
+      }
+      if (dispatchedDeliveries.has(status.deliveryId)) {
+        return { cancelled: false, deliveryId: status.deliveryId, reason: "started" };
+      }
+      deliveryControllers
+        .get(status.deliveryId)
+        ?.abort(new Error("session input delivery cancelled"));
+      return deps.store.cancel(normalized, { now: now() });
+    },
+
     deliveryStatus(params: SessionInputDeliveryStatusParams): SessionInputDeliveryStatusResult {
       return deps.store.deliveryStatus(
         {

@@ -1,0 +1,646 @@
+import { createHash } from "node:crypto";
+import { createReadStream } from "node:fs";
+import fs from "node:fs/promises";
+import path from "node:path";
+import { resolveAgentDir } from "../agents/agent-scope.js";
+import { resolveRunWorkspaceDir } from "../agents/workspace-run.js";
+import type { OpenClawConfig } from "../config/config.js";
+import { createManagedTempDir } from "../infra/managed-temp.js";
+import {
+  getAudioTranscriptCheckpointStore,
+  type AudioTranscriptCheckpointStore,
+} from "./audio-transcript-checkpoints.js";
+import { DEFAULT_MAX_BYTES } from "./defaults.js";
+import {
+  createLongAudioSegment,
+  LONG_AUDIO_OVERLAP_MS,
+  LONG_AUDIO_SEGMENT_MS,
+  mergeOverlappingTranscripts,
+  planLongAudioSegments,
+  probeAudioSource,
+  type AudioSourceProbe,
+  type LongAudioSegment,
+} from "./long-audio.js";
+import { transcribeAudioFileWithProvider } from "./runtime.js";
+
+export const WORKSPACE_ATTACHMENT_MAX_SOURCE_BYTES = 1_000_000_000;
+export const WORKSPACE_ATTACHMENT_MAX_AUDIO_DURATION_MS = 12 * 60 * 60_000;
+export const NATIVE_IMAGE_ATTACHMENT_MAX_BYTES = 5_000_000;
+
+const AUDIO_CHECKPOINT_FINGERPRINT_VERSION = "audio-reference-v1";
+
+export type WorkspaceAttachmentReference = {
+  workspaceId: string;
+  path: string;
+  fileName: string;
+  mimeType: string;
+  size: number;
+};
+
+export type PreparedWorkspaceImageAttachment = {
+  type: "image";
+  mimeType: string;
+  fileName: string;
+  content: string;
+};
+
+export type PreparedWorkspaceAttachmentInput = {
+  agentId: string;
+  message: string;
+  attachments: PreparedWorkspaceImageAttachment[];
+};
+
+export type ResolvedWorkspaceAttachment = {
+  reference: WorkspaceAttachmentReference;
+  filePath: string;
+  workspaceRoot: string;
+  size: number;
+  mtimeMs: number;
+  ctimeMs: number;
+  dev: number;
+  ino: number;
+};
+
+export type WorkspaceAttachmentPreparationErrorCode =
+  | "invalid_reference"
+  | "workspace_escape"
+  | "source_changed"
+  | "source_too_large"
+  | "image_too_large"
+  | "malformed_audio"
+  | "audio_too_long"
+  | "transcription_failed";
+
+export class WorkspaceAttachmentPreparationError extends Error {
+  constructor(
+    public readonly code: WorkspaceAttachmentPreparationErrorCode,
+    message: string,
+    options?: ErrorOptions,
+  ) {
+    super(message, options);
+    this.name = "WorkspaceAttachmentPreparationError";
+  }
+}
+
+type AudioTranscriber = (params: {
+  filePath: string;
+  cfg: OpenClawConfig;
+  agentDir: string;
+  mime: string;
+  signal?: AbortSignal;
+}) => Promise<{ text?: string }>;
+
+export type WorkspaceAttachmentPreprocessorDependencies = {
+  resolveAuthorizedWorkspaceRoot: (params: {
+    reference: WorkspaceAttachmentReference;
+    sessionKey: string;
+    agentId: string;
+    defaultWorkspaceRoot: string;
+    cfg: OpenClawConfig;
+  }) => Promise<string> | string;
+  probeAudio: (params: { filePath: string; signal?: AbortSignal }) => Promise<AudioSourceProbe>;
+  transcribeAudio: AudioTranscriber;
+  fingerprintAudio: (params: {
+    source: ResolvedWorkspaceAttachment;
+    signal?: AbortSignal;
+  }) => Promise<string>;
+  createAudioSegment: (params: {
+    sourcePath: string;
+    outputPath: string;
+    segment: LongAudioSegment;
+    signal?: AbortSignal;
+  }) => Promise<void>;
+  checkpointStore?: AudioTranscriptCheckpointStore;
+  createScratchDir: (prefix: string) => Promise<string>;
+  removeScratchDir: (directory: string) => Promise<void>;
+};
+
+type ScratchRegistration = {
+  directory: string;
+  remove: (directory: string) => Promise<void>;
+};
+
+const scratchByDelivery = new Map<string, Set<ScratchRegistration>>();
+
+function createAbortError(signal: AbortSignal): Error {
+  if (signal.reason instanceof Error) {
+    return signal.reason;
+  }
+  const error = new Error("Workspace attachment preparation aborted");
+  error.name = "AbortError";
+  return error;
+}
+
+function throwIfAborted(signal?: AbortSignal): void {
+  if (signal?.aborted) {
+    throw createAbortError(signal);
+  }
+}
+
+function isAbortError(error: unknown): boolean {
+  return error instanceof Error && error.name === "AbortError";
+}
+
+function normalizeMime(mimeType: string): string {
+  return mimeType.split(";", 1)[0]?.trim().toLowerCase() ?? "";
+}
+
+function isPathWithinRoot(candidate: string, root: string): boolean {
+  const relative = path.relative(root, candidate);
+  return relative === "" || (!relative.startsWith("..") && !path.isAbsolute(relative));
+}
+
+function validateReference(reference: WorkspaceAttachmentReference): void {
+  if (
+    !reference.workspaceId.trim() ||
+    !reference.path.trim() ||
+    !reference.fileName.trim() ||
+    !reference.mimeType.trim()
+  ) {
+    throw new WorkspaceAttachmentPreparationError(
+      "invalid_reference",
+      "Workspace attachment reference has a blank required field",
+    );
+  }
+  if (!Number.isSafeInteger(reference.size) || reference.size < 0) {
+    throw new WorkspaceAttachmentPreparationError(
+      "invalid_reference",
+      "Workspace attachment reference has an invalid recorded size",
+    );
+  }
+  if (reference.size > WORKSPACE_ATTACHMENT_MAX_SOURCE_BYTES) {
+    throw new WorkspaceAttachmentPreparationError(
+      "source_too_large",
+      `Workspace attachment exceeds ${WORKSPACE_ATTACHMENT_MAX_SOURCE_BYTES} bytes`,
+    );
+  }
+
+  const normalizedPath = reference.path.replace(/\\/g, "/");
+  if (
+    normalizedPath.includes("\0") ||
+    path.posix.isAbsolute(normalizedPath) ||
+    path.win32.isAbsolute(reference.path) ||
+    /^[a-zA-Z]:/.test(reference.path) ||
+    normalizedPath.split("/").some((part) => part === "..")
+  ) {
+    throw new WorkspaceAttachmentPreparationError(
+      "workspace_escape",
+      "Workspace attachment path is not a safe relative path",
+    );
+  }
+}
+
+export async function resolveWorkspaceAttachmentReference(params: {
+  reference: WorkspaceAttachmentReference;
+  workspaceRoot: string;
+}): Promise<ResolvedWorkspaceAttachment> {
+  validateReference(params.reference);
+  let canonicalRoot: string;
+  let canonicalFile: string;
+  try {
+    canonicalRoot = await fs.realpath(path.resolve(params.workspaceRoot));
+    const candidate = path.resolve(canonicalRoot, params.reference.path);
+    if (!isPathWithinRoot(candidate, canonicalRoot)) {
+      throw new WorkspaceAttachmentPreparationError(
+        "workspace_escape",
+        "Workspace attachment escaped its owning workspace",
+      );
+    }
+    canonicalFile = await fs.realpath(candidate);
+  } catch (error) {
+    if (error instanceof WorkspaceAttachmentPreparationError) {
+      throw error;
+    }
+    throw new WorkspaceAttachmentPreparationError(
+      "invalid_reference",
+      "Workspace attachment could not be resolved",
+      { cause: error },
+    );
+  }
+
+  if (!isPathWithinRoot(canonicalFile, canonicalRoot)) {
+    throw new WorkspaceAttachmentPreparationError(
+      "workspace_escape",
+      "Workspace attachment resolved outside its owning workspace",
+    );
+  }
+
+  const stats = await fs.stat(canonicalFile);
+  if (!stats.isFile()) {
+    throw new WorkspaceAttachmentPreparationError(
+      "invalid_reference",
+      "Workspace attachment is not a regular file",
+    );
+  }
+  if (stats.size !== params.reference.size) {
+    throw new WorkspaceAttachmentPreparationError(
+      "source_changed",
+      `Workspace attachment size changed (${params.reference.size} -> ${stats.size})`,
+    );
+  }
+  return {
+    reference: params.reference,
+    filePath: canonicalFile,
+    workspaceRoot: canonicalRoot,
+    size: stats.size,
+    mtimeMs: stats.mtimeMs,
+    ctimeMs: stats.ctimeMs,
+    dev: stats.dev,
+    ino: stats.ino,
+  };
+}
+
+async function assertSourceUnchanged(source: ResolvedWorkspaceAttachment): Promise<void> {
+  const [currentPath, stats] = await Promise.all([
+    fs.realpath(source.filePath),
+    fs.stat(source.filePath),
+  ]);
+  if (
+    currentPath !== source.filePath ||
+    !stats.isFile() ||
+    stats.size !== source.size ||
+    stats.mtimeMs !== source.mtimeMs ||
+    stats.ctimeMs !== source.ctimeMs ||
+    stats.dev !== source.dev ||
+    stats.ino !== source.ino
+  ) {
+    throw new WorkspaceAttachmentPreparationError(
+      "source_changed",
+      "Workspace attachment changed during preprocessing",
+    );
+  }
+}
+
+export async function fingerprintWorkspaceAudioSource(params: {
+  source: ResolvedWorkspaceAttachment;
+  signal?: AbortSignal;
+}): Promise<string> {
+  throwIfAborted(params.signal);
+  const hash = createHash("sha256");
+  const stream = createReadStream(params.source.filePath, { signal: params.signal });
+  for await (const chunk of stream) {
+    throwIfAborted(params.signal);
+    hash.update(chunk);
+  }
+  await assertSourceUnchanged(params.source);
+  return [
+    AUDIO_CHECKPOINT_FINGERPRINT_VERSION,
+    LONG_AUDIO_SEGMENT_MS,
+    LONG_AUDIO_OVERLAP_MS,
+    params.source.size,
+    hash.digest("hex"),
+  ].join(":");
+}
+
+async function defaultTranscribeAudio(params: {
+  filePath: string;
+  cfg: OpenClawConfig;
+  agentDir: string;
+  mime: string;
+}): Promise<{ text?: string }> {
+  return await transcribeAudioFileWithProvider({
+    filePath: params.filePath,
+    cfg: params.cfg,
+    agentDir: params.agentDir,
+    mime: params.mime,
+    provider: "groq",
+    model: "whisper-large-v3-turbo",
+  });
+}
+
+function defaultDependencies(): WorkspaceAttachmentPreprocessorDependencies {
+  return {
+    // The plugin has already checked the opaque workspace ID against the target
+    // session. The gateway re-anchors the physical path to that session's agent
+    // workspace instead of trusting a caller-supplied local root.
+    resolveAuthorizedWorkspaceRoot: ({ defaultWorkspaceRoot }) => defaultWorkspaceRoot,
+    probeAudio: probeAudioSource,
+    transcribeAudio: defaultTranscribeAudio,
+    fingerprintAudio: fingerprintWorkspaceAudioSource,
+    createAudioSegment: createLongAudioSegment,
+    createScratchDir: createManagedTempDir,
+    removeScratchDir: async (directory) => {
+      await fs.rm(directory, { recursive: true, force: true, maxRetries: 2, retryDelay: 50 });
+    },
+  };
+}
+
+function resolveDependencies(
+  overrides: Partial<WorkspaceAttachmentPreprocessorDependencies> | undefined,
+): WorkspaceAttachmentPreprocessorDependencies {
+  return { ...defaultDependencies(), ...overrides };
+}
+
+function registerScratch(
+  deliveryId: string,
+  directory: string,
+  remove: (directory: string) => Promise<void>,
+): void {
+  const registrations = scratchByDelivery.get(deliveryId) ?? new Set<ScratchRegistration>();
+  registrations.add({ directory, remove });
+  scratchByDelivery.set(deliveryId, registrations);
+}
+
+async function removeRegisteredScratch(deliveryId: string): Promise<void> {
+  const registrations = scratchByDelivery.get(deliveryId);
+  scratchByDelivery.delete(deliveryId);
+  if (!registrations) return;
+  await Promise.all([...registrations].map((entry) => entry.remove(entry.directory)));
+}
+
+async function transcribeOrThrow(
+  transcribe: AudioTranscriber,
+  params: Parameters<AudioTranscriber>[0],
+): Promise<string> {
+  throwIfAborted(params.signal);
+  const result = await transcribe(params);
+  throwIfAborted(params.signal);
+  const transcript = result.text?.trim();
+  if (!transcript) {
+    throw new WorkspaceAttachmentPreparationError(
+      "transcription_failed",
+      "Audio transcription returned no text",
+    );
+  }
+  return transcript;
+}
+
+async function probeAudioOrThrow(
+  probeAudio: WorkspaceAttachmentPreprocessorDependencies["probeAudio"],
+  params: { filePath: string; signal?: AbortSignal },
+): Promise<AudioSourceProbe> {
+  try {
+    return await probeAudio(params);
+  } catch (error) {
+    if (isAbortError(error)) throw error;
+    throw new WorkspaceAttachmentPreparationError(
+      "malformed_audio",
+      "Workspace attachment is not valid audio",
+      { cause: error },
+    );
+  }
+}
+
+async function prepareDirectAudio(params: {
+  source: ResolvedWorkspaceAttachment;
+  cfg: OpenClawConfig;
+  agentDir: string;
+  signal?: AbortSignal;
+  dependencies: WorkspaceAttachmentPreprocessorDependencies;
+}): Promise<string> {
+  await assertSourceUnchanged(params.source);
+  const transcript = await transcribeOrThrow(params.dependencies.transcribeAudio, {
+    filePath: params.source.filePath,
+    cfg: params.cfg,
+    agentDir: params.agentDir,
+    mime: normalizeMime(params.source.reference.mimeType),
+    signal: params.signal,
+  });
+  await assertSourceUnchanged(params.source);
+  return transcript;
+}
+
+async function prepareLongAudio(params: {
+  deliveryId: string;
+  attachmentIndex: number;
+  source: ResolvedWorkspaceAttachment;
+  probe: AudioSourceProbe;
+  cfg: OpenClawConfig;
+  agentDir: string;
+  scratchDir: string;
+  signal?: AbortSignal;
+  dependencies: WorkspaceAttachmentPreprocessorDependencies;
+}): Promise<string> {
+  const sourceFingerprint = await params.dependencies.fingerprintAudio({
+    source: params.source,
+    signal: params.signal,
+  });
+  const checkpointStore =
+    params.dependencies.checkpointStore ?? getAudioTranscriptCheckpointStore();
+  checkpointStore.beginAttachment({
+    deliveryId: params.deliveryId,
+    attachmentIndex: params.attachmentIndex,
+    sourceFingerprint,
+  });
+  const segments = planLongAudioSegments(params.probe.durationMs);
+  const transcripts: string[] = [];
+
+  for (const segment of segments) {
+    throwIfAborted(params.signal);
+    await assertSourceUnchanged(params.source);
+    const key = {
+      deliveryId: params.deliveryId,
+      attachmentIndex: params.attachmentIndex,
+      sourceFingerprint,
+      segmentIndex: segment.index,
+    };
+    const completed = checkpointStore.getCompletedSegment(key);
+    if (
+      completed &&
+      completed.startMs === segment.startMs &&
+      completed.endMs === segment.endMs &&
+      completed.transcript.trim()
+    ) {
+      transcripts.push(completed.transcript.trim());
+      continue;
+    }
+
+    const segmentPath = path.join(
+      params.scratchDir,
+      `attachment-${params.attachmentIndex}-segment-${segment.index}.flac`,
+    );
+    try {
+      await params.dependencies.createAudioSegment({
+        sourcePath: params.source.filePath,
+        outputPath: segmentPath,
+        segment,
+        signal: params.signal,
+      });
+      await assertSourceUnchanged(params.source);
+      const transcript = await transcribeOrThrow(params.dependencies.transcribeAudio, {
+        filePath: segmentPath,
+        cfg: params.cfg,
+        agentDir: params.agentDir,
+        mime: "audio/flac",
+        signal: params.signal,
+      });
+      await assertSourceUnchanged(params.source);
+      checkpointStore.saveCompletedSegment({
+        ...key,
+        startMs: segment.startMs,
+        endMs: segment.endMs,
+        transcript,
+      });
+      transcripts.push(transcript);
+    } finally {
+      await fs.rm(segmentPath, { force: true }).catch(() => undefined);
+    }
+  }
+  return mergeOverlappingTranscripts(transcripts);
+}
+
+async function loadImageAttachment(
+  source: ResolvedWorkspaceAttachment,
+): Promise<PreparedWorkspaceImageAttachment> {
+  if (source.size > NATIVE_IMAGE_ATTACHMENT_MAX_BYTES) {
+    throw new WorkspaceAttachmentPreparationError(
+      "image_too_large",
+      `Image attachment exceeds ${NATIVE_IMAGE_ATTACHMENT_MAX_BYTES} bytes`,
+    );
+  }
+  const buffer = await fs.readFile(source.filePath);
+  await assertSourceUnchanged(source);
+  if (buffer.length !== source.size) {
+    throw new WorkspaceAttachmentPreparationError(
+      "source_changed",
+      "Image attachment changed while it was being loaded",
+    );
+  }
+  return {
+    type: "image",
+    mimeType: normalizeMime(source.reference.mimeType),
+    fileName: source.reference.fileName,
+    content: buffer.toString("base64"),
+  };
+}
+
+export async function prepareWorkspaceAttachmentInput(params: {
+  deliveryId: string;
+  sessionKey: string;
+  message: string;
+  attachments: readonly WorkspaceAttachmentReference[];
+  cfg: OpenClawConfig;
+  signal?: AbortSignal;
+  dependencies?: Partial<WorkspaceAttachmentPreprocessorDependencies>;
+}): Promise<PreparedWorkspaceAttachmentInput> {
+  if (!params.deliveryId.trim()) {
+    throw new WorkspaceAttachmentPreparationError(
+      "invalid_reference",
+      "Attachment preprocessing requires a delivery ID",
+    );
+  }
+  throwIfAborted(params.signal);
+  await removeRegisteredScratch(params.deliveryId);
+  const dependencies = resolveDependencies(params.dependencies);
+  const runWorkspace = resolveRunWorkspaceDir({
+    workspaceDir: undefined,
+    sessionKey: params.sessionKey,
+    config: params.cfg,
+  });
+  const agentDir = resolveAgentDir(params.cfg, runWorkspace.agentId);
+  const transcripts: Array<{ attachmentIndex: number; text: string }> = [];
+  const imageAttachments: PreparedWorkspaceImageAttachment[] = [];
+  let scratchDir: string | undefined;
+
+  try {
+    for (const [attachmentIndex, reference] of params.attachments.entries()) {
+      throwIfAborted(params.signal);
+      const workspaceRoot = await dependencies.resolveAuthorizedWorkspaceRoot({
+        reference,
+        sessionKey: params.sessionKey,
+        agentId: runWorkspace.agentId,
+        defaultWorkspaceRoot: runWorkspace.workspaceDir,
+        cfg: params.cfg,
+      });
+      const source = await resolveWorkspaceAttachmentReference({ reference, workspaceRoot });
+      const mime = normalizeMime(reference.mimeType);
+      if (mime.startsWith("image/")) {
+        imageAttachments.push(await loadImageAttachment(source));
+        continue;
+      }
+      if (!mime.startsWith("audio/")) {
+        continue;
+      }
+
+      const probe = await probeAudioOrThrow(dependencies.probeAudio, {
+        filePath: source.filePath,
+        signal: params.signal,
+      });
+      if (probe.durationMs > WORKSPACE_ATTACHMENT_MAX_AUDIO_DURATION_MS) {
+        throw new WorkspaceAttachmentPreparationError(
+          "audio_too_long",
+          `Audio attachment exceeds ${WORKSPACE_ATTACHMENT_MAX_AUDIO_DURATION_MS} ms`,
+        );
+      }
+
+      let transcript: string;
+      if (source.size <= DEFAULT_MAX_BYTES.audio) {
+        transcript = await prepareDirectAudio({
+          source,
+          cfg: params.cfg,
+          agentDir,
+          signal: params.signal,
+          dependencies,
+        });
+      } else {
+        if (!scratchDir) {
+          scratchDir = await dependencies.createScratchDir("audio-reference");
+          registerScratch(params.deliveryId, scratchDir, dependencies.removeScratchDir);
+        }
+        transcript = await prepareLongAudio({
+          deliveryId: params.deliveryId,
+          attachmentIndex,
+          source,
+          probe,
+          cfg: params.cfg,
+          agentDir,
+          scratchDir,
+          signal: params.signal,
+          dependencies,
+        });
+      }
+      transcripts.push({ attachmentIndex, text: transcript });
+    }
+
+    const transcriptText = transcripts
+      .toSorted((left, right) => left.attachmentIndex - right.attachmentIndex)
+      .map((entry) => entry.text.trim())
+      .filter(Boolean)
+      .join("\n\n");
+    const message = [transcriptText, params.message.trim()].filter(Boolean).join("\n\n");
+    return {
+      agentId: runWorkspace.agentId,
+      message,
+      attachments: imageAttachments,
+    };
+  } catch (error) {
+    await removeRegisteredScratch(params.deliveryId).catch(() => undefined);
+    throw error;
+  }
+}
+
+async function finalizeWorkspaceAttachmentPreparation(params: {
+  deliveryId: string;
+  checkpointStore?: AudioTranscriptCheckpointStore;
+}): Promise<void> {
+  let cleanupError: unknown;
+  try {
+    await removeRegisteredScratch(params.deliveryId);
+  } catch (error) {
+    cleanupError = error;
+  }
+  try {
+    (params.checkpointStore ?? getAudioTranscriptCheckpointStore()).deleteDelivery(
+      params.deliveryId,
+    );
+  } catch (error) {
+    cleanupError ??= error;
+  }
+  if (cleanupError) throw cleanupError;
+}
+
+/** Call after the prepared agent turn has been accepted. */
+export async function completeWorkspaceAttachmentPreparation(params: {
+  deliveryId: string;
+  checkpointStore?: AudioTranscriptCheckpointStore;
+}): Promise<void> {
+  await finalizeWorkspaceAttachmentPreparation(params);
+}
+
+/** Call when a queued or preprocessing delivery is terminally failed or cancelled. */
+export async function failWorkspaceAttachmentPreparation(params: {
+  deliveryId: string;
+  checkpointStore?: AudioTranscriptCheckpointStore;
+}): Promise<void> {
+  await finalizeWorkspaceAttachmentPreparation(params);
+}

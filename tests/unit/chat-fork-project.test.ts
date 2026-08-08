@@ -6,11 +6,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   appendTranscriptMessage: vi.fn(),
+  appendAttachmentManifestToText: vi.fn((text: string) => text),
+  cancelDelivery: vi.fn(),
   deliveryStatus: vi.fn(),
   deliverSessionInput: vi.fn(),
   ensureAppendableSession: vi.fn(),
   emitSessionIndexUpdated: vi.fn(),
   extractAttachmentManifestFromText: vi.fn((text: string) => ({ text, attachments: [] })),
+  requireChatAttachmentRefsAccess: vi.fn(async () => undefined),
+  transcribeAudioAttachmentRefs: vi.fn(async () => []),
   appendSystemEntryInSessionLane: vi.fn(async () => ({ ok: true })),
 }));
 
@@ -23,11 +27,12 @@ vi.mock("openclaw/plugin-sdk/system-entry", () => ({
 }));
 
 vi.mock("../../plugin/src/chat-attachments.js", () => ({
-  appendAttachmentManifestToText: vi.fn((text: string) => text),
+  appendAttachmentManifestToText: mocks.appendAttachmentManifestToText,
   buildAppendedTranscriptMessage: vi.fn(),
   ensureAppendableSession: mocks.ensureAppendableSession,
   extractAttachmentManifestFromText: mocks.extractAttachmentManifestFromText,
-  transcribeAudioAttachmentRefs: vi.fn(async () => []),
+  requireChatAttachmentRefsAccess: mocks.requireChatAttachmentRefsAccess,
+  transcribeAudioAttachmentRefs: mocks.transcribeAudioAttachmentRefs,
 }));
 
 vi.mock("../../plugin/src/surface-presence.js", () => ({
@@ -47,6 +52,9 @@ beforeEach(() => {
   directory = mkdtempSync(join(tmpdir(), "chat-fork-project-"));
   setDbPathForTests(join(directory, "orchestration.db"));
   mocks.appendTranscriptMessage.mockReset();
+  mocks.appendAttachmentManifestToText.mockReset();
+  mocks.appendAttachmentManifestToText.mockImplementation((text: string) => text);
+  mocks.cancelDelivery.mockReset();
   mocks.deliveryStatus.mockReset();
   mocks.deliverSessionInput.mockReset();
   mocks.ensureAppendableSession.mockReset();
@@ -56,6 +64,10 @@ beforeEach(() => {
     text,
     attachments: [],
   }));
+  mocks.requireChatAttachmentRefsAccess.mockReset();
+  mocks.requireChatAttachmentRefsAccess.mockResolvedValue(undefined);
+  mocks.transcribeAudioAttachmentRefs.mockReset();
+  mocks.transcribeAudioAttachmentRefs.mockResolvedValue([]);
   mocks.appendSystemEntryInSessionLane.mockClear();
 });
 
@@ -75,6 +87,7 @@ function appendHandler(): (request: any) => Promise<void> {
     logger: { warn: vi.fn() },
     runtime: {
       sessionInput: {
+        cancel: mocks.cancelDelivery,
         deliveryStatus: mocks.deliveryStatus,
         deliver: mocks.deliverSessionInput,
       },
@@ -93,12 +106,32 @@ function deliveryStatusHandler(): (request: any) => Promise<void> {
     logger: { warn: vi.fn() },
     runtime: {
       sessionInput: {
+        cancel: mocks.cancelDelivery,
         deliveryStatus: mocks.deliveryStatus,
         deliver: mocks.deliverSessionInput,
       },
     },
   } as any);
   return methods.get("chat.deliveryStatus")!;
+}
+
+function deliveryCancelHandler(): (request: any) => Promise<void> {
+  const methods = new Map<string, (request: any) => Promise<void>>();
+  registerChatRpcs({
+    registerGatewayMethod(name: string, handler: (request: any) => Promise<void>) {
+      methods.set(name, handler);
+    },
+    config: {},
+    logger: { warn: vi.fn() },
+    runtime: {
+      sessionInput: {
+        cancel: mocks.cancelDelivery,
+        deliveryStatus: mocks.deliveryStatus,
+        deliver: mocks.deliverSessionInput,
+      },
+    },
+  } as any);
+  return methods.get("chat.deliveryCancel")!;
 }
 
 describe("chat.deliveryStatus reconciliation", () => {
@@ -146,6 +179,57 @@ describe("chat.deliveryStatus reconciliation", () => {
     });
 
     expect(mocks.deliveryStatus).not.toHaveBeenCalled();
+    expect(response).toEqual({
+      ok: false,
+      payload: {
+        error: "invalid_params",
+        message: "sessionKey and idempotencyKey are required",
+      },
+    });
+  });
+});
+
+describe("chat.deliveryCancel", () => {
+  it("returns the durable cancellation receipt for the exact caller identity", async () => {
+    mocks.cancelDelivery.mockResolvedValue({
+      cancelled: true,
+      deliveryId: "audio-delivery-id",
+    });
+
+    let response: { ok: boolean; payload: any } | undefined;
+    await deliveryCancelHandler()({
+      params: {
+        sessionKey: " agent:main:aa:audio-chat ",
+        idempotencyKey: " audio-upload:message-1 ",
+      },
+      respond: (ok: boolean, payload: any) => {
+        response = { ok, payload };
+      },
+    });
+
+    expect(mocks.cancelDelivery).toHaveBeenCalledWith({
+      sessionKey: "agent:main:aa:audio-chat",
+      idempotencyKey: "audio-upload:message-1",
+    });
+    expect(response).toEqual({
+      ok: true,
+      payload: {
+        cancelled: true,
+        deliveryId: "audio-delivery-id",
+      },
+    });
+  });
+
+  it("rejects an unscoped cancellation before calling the runtime", async () => {
+    let response: { ok: boolean; payload: any } | undefined;
+    await deliveryCancelHandler()({
+      params: { sessionKey: "agent:main:aa:audio-chat" },
+      respond: (ok: boolean, payload: any) => {
+        response = { ok, payload };
+      },
+    });
+
+    expect(mocks.cancelDelivery).not.toHaveBeenCalled();
     expect(response).toEqual({
       ok: false,
       payload: {
@@ -249,6 +333,194 @@ describe("chat.appendMessage persistence failure", () => {
         createdSession: true,
       },
     });
+  });
+
+  it("forwards generic audio and mixed image references without plugin media processing", async () => {
+    const attachments = [
+      {
+        workspaceId: "agent-workspace-main",
+        path: "attachments/audio/interview.m4a",
+        fileName: "interview.m4a",
+        mimeType: "audio/mp4",
+        size: 140_000_000,
+      },
+      {
+        workspaceId: "agent-workspace-main",
+        path: "attachments/images/notes.png",
+        fileName: "notes.png",
+        mimeType: "image/png",
+        size: 1_024,
+      },
+    ];
+    const message = `Please compare the recording with the image.\n\n<chat-attachments>${JSON.stringify(attachments)}</chat-attachments>`;
+    mocks.extractAttachmentManifestFromText.mockReturnValueOnce({
+      text: "Please compare the recording with the image.",
+      attachments,
+    });
+    mocks.ensureAppendableSession.mockResolvedValue({
+      agentId: "main",
+      sessionId: "audio-session",
+      filePath: join(directory, "audio.jsonl"),
+      created: false,
+      easySessionVersion: 1,
+    });
+    mocks.deliverSessionInput.mockResolvedValue({
+      deliveryId: "audio-delivery-id",
+      status: "queued",
+    });
+
+    let response: { ok: boolean; payload: any } | undefined;
+    await appendHandler()({
+      params: {
+        sessionKey: "agent:main:aa:audio-chat",
+        message,
+        displayText: "Please compare the recording with the image.",
+        role: "user",
+        idempotencyKey: "audio-upload:message-1",
+        startTurn: true,
+        extraSystemPrompt: "Use the open comparison panel as context.",
+        sessionOverrides: { thinkingLevel: "high" },
+      },
+      respond: (ok: boolean, payload: any) => {
+        response = { ok, payload };
+      },
+    });
+
+    expect(mocks.requireChatAttachmentRefsAccess).toHaveBeenCalledWith(attachments, {
+      agentId: "main",
+      sessionKey: "agent:main:aa:audio-chat",
+    });
+    expect(mocks.transcribeAudioAttachmentRefs).not.toHaveBeenCalled();
+    expect(mocks.deliverSessionInput).toHaveBeenCalledWith({
+      sessionKey: "agent:main:aa:audio-chat",
+      idempotencyKey: "audio-upload:message-1",
+      input: {
+        kind: "user",
+        text: message,
+        inlineTextBytes: Buffer.byteLength(
+          "Please compare the recording with the image.",
+          "utf8",
+        ),
+        attachments,
+        extraSystemPrompt: "Use the open comparison panel as context.",
+        sessionOverrides: { thinkingLevel: "high" },
+      },
+      steerMode: "defer",
+    });
+    expect(response).toEqual({
+      ok: true,
+      payload: {
+        ok: true,
+        deliveryId: "audio-delivery-id",
+        deliveryStatus: "queued",
+        sessionId: "audio-session",
+        createdSession: false,
+      },
+    });
+  });
+
+  it("rejects inaccessible generic attachment references before queueing", async () => {
+    const attachment = {
+      workspaceId: "another-agent-workspace",
+      path: "attachments/audio/private.m4a",
+      fileName: "private.m4a",
+      mimeType: "audio/mp4",
+      size: 2_048,
+    };
+    const message = `<chat-attachments>${JSON.stringify([attachment])}</chat-attachments>`;
+    mocks.extractAttachmentManifestFromText.mockReturnValueOnce({
+      text: "",
+      attachments: [attachment],
+    });
+    mocks.ensureAppendableSession.mockResolvedValue({
+      agentId: "main",
+      sessionId: "audio-session",
+      filePath: join(directory, "audio.jsonl"),
+      created: false,
+      easySessionVersion: 1,
+    });
+    mocks.requireChatAttachmentRefsAccess.mockRejectedValueOnce(
+      new Error("workspace_not_found_or_inaccessible"),
+    );
+
+    let response: { ok: boolean; payload: any } | undefined;
+    await appendHandler()({
+      params: {
+        sessionKey: "agent:main:aa:audio-chat",
+        message,
+        role: "user",
+        idempotencyKey: "audio-upload:denied",
+        startTurn: true,
+      },
+      respond: (ok: boolean, payload: any) => {
+        response = { ok, payload };
+      },
+    });
+
+    expect(mocks.transcribeAudioAttachmentRefs).not.toHaveBeenCalled();
+    expect(mocks.deliverSessionInput).not.toHaveBeenCalled();
+    expect(response).toEqual({
+      ok: false,
+      payload: {
+        error: "append_failed",
+        message: "workspace_not_found_or_inaccessible",
+      },
+    });
+  });
+
+  it("keeps voice-recorder audio on synchronous plugin transcription", async () => {
+    const attachment = {
+      workspaceId: "agent-workspace-main",
+      path: "attachments/audio/voice.webm",
+      fileName: "voice.webm",
+      mimeType: "audio/webm",
+      size: 4_096,
+      origin: "voice-recorder" as const,
+    };
+    const message = `[Audio message]\n\n<chat-attachments>${JSON.stringify([attachment])}</chat-attachments>`;
+    mocks.extractAttachmentManifestFromText.mockReturnValueOnce({
+      text: "[Audio message]",
+      attachments: [attachment],
+    });
+    mocks.ensureAppendableSession.mockResolvedValue({
+      agentId: "main",
+      sessionId: "voice-session",
+      filePath: join(directory, "voice.jsonl"),
+      created: false,
+      easySessionVersion: 1,
+    });
+    mocks.transcribeAudioAttachmentRefs.mockResolvedValueOnce(["Recorded words"]);
+    mocks.appendAttachmentManifestToText.mockReturnValueOnce("Recorded words with manifest");
+    mocks.deliverSessionInput.mockResolvedValue({
+      deliveryId: "voice-delivery-id",
+      status: "queued",
+    });
+
+    await appendHandler()({
+      params: {
+        sessionKey: "agent:main:aa:voice-chat",
+        message,
+        role: "user",
+        idempotencyKey: "voice-note:message-1",
+        startTurn: true,
+      },
+      respond: vi.fn(),
+    });
+
+    expect(mocks.requireChatAttachmentRefsAccess).not.toHaveBeenCalled();
+    expect(mocks.transcribeAudioAttachmentRefs).toHaveBeenCalledWith([attachment], {
+      config: {},
+      agentId: "main",
+      logger: expect.any(Object),
+    });
+    expect(mocks.deliverSessionInput).toHaveBeenCalledWith(
+      expect.objectContaining({
+        input: expect.objectContaining({
+          text: "Recorded words with manifest",
+        }),
+      }),
+    );
+    expect(mocks.deliverSessionInput.mock.calls[0]?.[0].input).not.toHaveProperty("attachments");
   });
 
   it("counts malformed attachment blocks as inline text even beside a valid block", async () => {

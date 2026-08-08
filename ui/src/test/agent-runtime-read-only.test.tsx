@@ -6,12 +6,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const state = vi.hoisted(() => ({
   cancelRun: vi.fn(),
+  buildSignedWorkspaceFileUrl: vi.fn(),
   enqueueSessionSettingsChange: vi.fn(),
   gateway: { request: vi.fn() },
   runtimeOptions: null as null | { onNew?: (message: unknown) => Promise<void> },
   sendMessage: vi.fn(),
   sendNowFromQueue: vi.fn(),
   setChatActive: vi.fn(),
+  uploadChatAttachment: vi.fn(),
 }));
 
 vi.mock("@assistant-ui/react", () => ({
@@ -79,6 +81,12 @@ vi.mock("@/lib/chat-attachment-adapter", () => ({
   ChatAttachmentAdapter: class {},
 }));
 
+vi.mock("@/lib/chat-attachment-store", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/chat-attachment-store")>()),
+  buildSignedWorkspaceFileUrl: state.buildSignedWorkspaceFileUrl,
+  uploadChatAttachment: state.uploadChatAttachment,
+}));
+
 vi.mock("@/contexts/ChatModelContext", () => ({
   useChatModelSendRef: () => ({ current: null }),
   useChatModelChatStartedRef: () => ({ current: false }),
@@ -130,8 +138,16 @@ function ProgrammaticSubmitProbe() {
 beforeEach(() => {
   vi.clearAllMocks();
   state.runtimeOptions = null;
+  state.buildSignedWorkspaceFileUrl.mockResolvedValue("https://example.test/signed/interview.m4a");
   state.sendMessage.mockResolvedValue(undefined);
   state.sendNowFromQueue.mockResolvedValue(undefined);
+  state.uploadChatAttachment.mockResolvedValue({
+    workspaceId: "workspace-test",
+    path: "attachments/interview.m4a",
+    fileName: "interview.m4a",
+    mimeType: "audio/mp4",
+    size: 12,
+  });
 });
 
 afterEach(() => {
@@ -158,5 +174,52 @@ describe("AgentRuntimeProvider read-only policy", () => {
     expect(state.sendMessage).not.toHaveBeenCalled();
     expect(state.sendNowFromQueue).not.toHaveBeenCalled();
     expect(state.cancelRun).not.toHaveBeenCalled();
+  });
+});
+
+describe("AgentRuntimeProvider audio attachment transport", () => {
+  it("uploads generic audio once and submits only its workspace reference", async () => {
+    render(
+      <AgentRuntimeProvider
+        agentName="engram"
+        sessionKey="agent:engram:aa:audio-reference"
+      >
+        <div />
+      </AgentRuntimeProvider>,
+    );
+
+    await waitFor(() => expect(state.runtimeOptions?.onNew).toBeTypeOf("function"));
+    const file = new File(["audio bytes"], "interview.m4a", { type: "audio/mp4" });
+    await act(async () => {
+      await state.runtimeOptions?.onNew?.({
+        content: [{ type: "text", text: "Transcribe this" }],
+        attachments: [{
+          file,
+          name: "interview.m4a",
+          contentType: "audio/mp4",
+          content: [],
+        }],
+      });
+    });
+
+    expect(state.uploadChatAttachment).toHaveBeenCalledWith(
+      state.gateway,
+      "engram",
+      expect.objectContaining({ file, fileName: "interview.m4a", mimeType: "audio/mp4" }),
+    );
+    expect(state.sendMessage).toHaveBeenCalledWith(
+      expect.stringContaining("<chat-attachments>"),
+      undefined,
+      [expect.objectContaining({
+        mimeType: "audio/mp4",
+        fileName: "interview.m4a",
+        workspaceId: "workspace-test",
+        path: "attachments/interview.m4a",
+      })],
+      "Transcribe this",
+      { requireDurableOutbox: true },
+    );
+    const submittedAttachment = state.sendMessage.mock.calls[0]?.[2]?.[0];
+    expect(submittedAttachment).not.toHaveProperty("content");
   });
 });

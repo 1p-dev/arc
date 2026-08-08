@@ -37,6 +37,10 @@ function connectionSetup(): DeliverSessionInputParams {
 }
 
 function createHarness() {
+  const cancel = vi.fn(async () => ({
+    cancelled: true,
+    deliveryId: "ordinary-delivery",
+  }));
   const deliveryStatus = vi.fn(async () => ({
     deliveryId: "ordinary-delivery",
     status: "queued" as const,
@@ -55,11 +59,13 @@ function createHarness() {
     status: "queued" as const,
   }));
   return {
+    cancel,
     deliveryStatus,
     deliver,
     deliverWithRunAuthority,
     deliverWithModelOverrideAuthorization,
     runtime: createGatewayBoundSessionInputRuntime({
+      cancel,
       deliveryStatus,
       deliver,
       deliverWithRunAuthority,
@@ -69,6 +75,20 @@ function createHarness() {
 }
 
 describe("gateway-bound session input authority", () => {
+  it("passes a cancellation query through without mutation", async () => {
+    const harness = createHarness();
+    const params = {
+      sessionKey: "agent:main:voice-chat",
+      idempotencyKey: "voice-message-1",
+    };
+
+    await expect(harness.runtime.cancel(params)).resolves.toEqual({
+      cancelled: true,
+      deliveryId: "ordinary-delivery",
+    });
+    expect(harness.cancel).toHaveBeenCalledWith(params);
+  });
+
   it("passes an exact delivery status query through without mutation", async () => {
     const harness = createHarness();
     const params = {

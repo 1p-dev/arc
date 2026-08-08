@@ -22,6 +22,7 @@ import { workspaceGet } from "./tools/workspace-manager.js";
 import { SessionStore } from "openclaw/plugin-sdk/config-runtime";
 import { resolveAgentDir } from "openclaw/plugin-sdk/agent-runtime";
 import { transcribeAudioFileWithProvider } from "openclaw/plugin-sdk/media-understanding-runtime";
+import { requireWorkspaceFileAccess } from "./workspace-access.js";
 
 export type ChatAppendRole = "user" | "assistant";
 
@@ -174,6 +175,21 @@ export function extractAttachmentManifestFromText(text: string): {
 
   if (attachments.length === 0) return { text, attachments: [] };
   return { text: remaining, attachments };
+}
+
+export async function requireChatAttachmentRefsAccess(
+  refs: readonly ChatAttachmentManifestRef[],
+  options: { agentId: string; sessionKey: string },
+): Promise<void> {
+  for (const ref of refs) {
+    await requireWorkspaceFileAccess(
+      ref.workspaceId,
+      undefined,
+      ref.path,
+      { agentId: options.agentId, sessionKey: options.sessionKey },
+      "use",
+    );
+  }
 }
 
 export async function transcribeAudioAttachmentRefs(

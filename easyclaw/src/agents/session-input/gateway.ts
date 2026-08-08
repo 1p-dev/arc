@@ -16,6 +16,11 @@ import {
 } from "../../gateway/inline-user-turn-limit.js";
 import { loadSessionEntry } from "../../gateway/session-utils.js";
 import { appendSystemEntryInSessionLane } from "../../gateway/system-entry.js";
+import {
+  completeWorkspaceAttachmentPreparation,
+  failWorkspaceAttachmentPreparation,
+  prepareWorkspaceAttachmentInput,
+} from "../../media-understanding/workspace-attachment-preprocessor.js";
 import type { PluginRuntime } from "../../plugins/runtime/types.js";
 import { readClientMessageId } from "../../sessions/client-message-id.js";
 import { isToolsLoadContinuationInputProvenance } from "../../sessions/input-provenance.js";
@@ -250,6 +255,9 @@ export function createGatewaySessionInputDeliveryService(params: {
   logger: Logger;
   store?: SessionInputQueueStore;
   beforeRunTurn?: (item: QueuedSessionInput) => (() => void) | undefined;
+  prepareAttachments?: typeof prepareWorkspaceAttachmentInput;
+  completeAttachmentPreparation?: typeof completeWorkspaceAttachmentPreparation;
+  failAttachmentPreparation?: typeof failWorkspaceAttachmentPreparation;
 }) {
   const store = params.store ?? createSessionInputQueueStore(getEasyDb());
   const engramAdmissions = new Map<string, object>();
@@ -270,6 +278,9 @@ export function createGatewaySessionInputDeliveryService(params: {
       return persisted;
     },
     trySteer: (item, callbacks) => {
+      if (item.payload.input.kind === "user" && item.payload.input.attachments?.length) {
+        return false;
+      }
       const sessionId = loadSessionEntry(item.sessionKey).entry?.sessionId;
       if (!sessionId) return false;
       const admission = engramAdmissions.get(item.deliveryId);
@@ -291,8 +302,9 @@ export function createGatewaySessionInputDeliveryService(params: {
         callbacks: guardedCallbacks,
       });
     },
-    runTurn: async (item, signal) => {
-      if (!loadSessionEntry(item.sessionKey).entry?.sessionId) {
+    runTurn: async (item, signal, onDispatchStart) => {
+      const loaded = loadSessionEntry(item.sessionKey);
+      if (!loaded.entry?.sessionId) {
         throw new SessionInputTargetNotFoundError("target chat no longer exists");
       }
       const input = item.payload.input;
@@ -301,10 +313,30 @@ export function createGatewaySessionInputDeliveryService(params: {
       engramAdmissions.delete(item.deliveryId);
       const finishRunRegistration = params.beforeRunTurn?.(item);
       try {
+        const prepared =
+          input.kind === "user" && input.attachments?.length
+            ? await (params.prepareAttachments ?? prepareWorkspaceAttachmentInput)({
+                deliveryId: item.deliveryId,
+                sessionKey: item.sessionKey,
+                message: input.text,
+                attachments: input.attachments,
+                cfg: loaded.cfg,
+                signal,
+              })
+            : undefined;
         const runDispatchId = resolveSessionInputRunDispatchId(item);
         const runParams: Parameters<RunSessionInputTurn>[0] = {
           sessionKey: item.sessionKey,
-          message: input.text,
+          message: prepared?.message ?? input.text,
+          ...(prepared?.attachments.length
+            ? {
+                attachments: prepared.attachments.map(({ mimeType, fileName, content }) => ({
+                  mimeType,
+                  fileName,
+                  content,
+                })),
+              }
+            : {}),
           deliver: delivery?.deliver ?? false,
           ...(delivery?.channel ? { channel: delivery.channel } : {}),
           ...(delivery?.accountId ? { accountId: delivery.accountId } : {}),
@@ -323,6 +355,9 @@ export function createGatewaySessionInputDeliveryService(params: {
           ...(input.kind === "user" && input.sessionOverrides
             ? { sessionOverrides: input.sessionOverrides }
             : {}),
+          ...(input.kind === "user" && input.extraSystemPrompt
+            ? { extraSystemPrompt: input.extraSystemPrompt }
+            : {}),
           ...(input.kind === "user" && input.teamChat ? { teamChat: input.teamChat } : {}),
           ...(input.kind === "system"
             ? {
@@ -334,12 +369,27 @@ export function createGatewaySessionInputDeliveryService(params: {
             : {}),
           ...(engramAdmission ? { engramAdmission } : {}),
         };
+        if (signal.aborted) {
+          throw signal.reason instanceof Error
+            ? signal.reason
+            : new Error("session input service stopped");
+        }
+        onDispatchStart();
         const startedPromise = params.runFromStoredAuthority(
           runParams,
           item.payload.runAuthority,
           item.payload.modelOverrideAuthorized,
         );
         const started = await abortable(startedPromise, signal);
+        if (prepared) {
+          await (params.completeAttachmentPreparation ?? completeWorkspaceAttachmentPreparation)({
+            deliveryId: item.deliveryId,
+          }).catch((error) => {
+            params.logger.warn(
+              `workspace attachment cleanup failed after dispatch: deliveryId=${item.deliveryId} ${error instanceof Error ? error.message : String(error)}`,
+            );
+          });
+        }
         if (
           engramAdmission &&
           ((input.kind === "user" && input.inputProvenance?.sourceTool === "summarise_file") ||
@@ -378,20 +428,28 @@ export function createGatewaySessionInputDeliveryService(params: {
       }
     },
     appendFailureNotice: async (item, attempts) => {
-      const result = await appendSystemEntryInSessionLane({
-        sessionKey: item.sessionKey,
-        type: "session-input-failed",
-        severity: "warn",
-        text: "An automatic update could not be processed and was skipped so later updates can continue.",
-        data: {
-          source: "session-input",
-          deliveryId: item.deliveryId,
-          inputKind: item.inputKind,
-          attempts,
-        },
-        idempotencyKey: `${item.deliveryId}:delivery-failed`,
-      });
-      if (!result.ok) throw new Error(result.error || "failure notice was not appended");
+      try {
+        const result = await appendSystemEntryInSessionLane({
+          sessionKey: item.sessionKey,
+          type: "session-input-failed",
+          severity: "warn",
+          text: "An automatic update could not be processed and was skipped so later updates can continue.",
+          data: {
+            source: "session-input",
+            deliveryId: item.deliveryId,
+            inputKind: item.inputKind,
+            attempts,
+          },
+          idempotencyKey: `${item.deliveryId}:delivery-failed`,
+        });
+        if (!result.ok) throw new Error(result.error || "failure notice was not appended");
+      } finally {
+        if (item.payload.input.kind === "user" && item.payload.input.attachments?.length) {
+          await (params.failAttachmentPreparation ?? failWorkspaceAttachmentPreparation)({
+            deliveryId: item.deliveryId,
+          });
+        }
+      }
     },
   });
   return {
@@ -408,6 +466,34 @@ export function createGatewaySessionInputDeliveryService(params: {
         ...statusParams,
         sessionKey: loaded.canonicalKey,
       });
+    },
+    async cancel(cancelParams: SessionInputDeliveryStatusParams) {
+      const loaded = loadSessionEntry(cancelParams.sessionKey);
+      const canonicalParams = {
+        ...cancelParams,
+        sessionKey: loaded.canonicalKey,
+      };
+      const status = service.deliveryStatus(canonicalParams);
+      const pending =
+        status.status === "queued" || status.status === "processing"
+          ? store.get(status.deliveryId)
+          : undefined;
+      const result = service.cancel(canonicalParams);
+      if (
+        result.cancelled &&
+        result.deliveryId &&
+        pending?.payload.input.kind === "user" &&
+        pending.payload.input.attachments?.length
+      ) {
+        await (params.failAttachmentPreparation ?? failWorkspaceAttachmentPreparation)({
+          deliveryId: result.deliveryId,
+        }).catch((error) => {
+          params.logger.warn(
+            `workspace attachment cleanup failed after cancellation: deliveryId=${result.deliveryId} ${error instanceof Error ? error.message : String(error)}`,
+          );
+        });
+      }
+      return result;
     },
     deliver(delivery: DeliverSessionInputParams) {
       return deliver(delivery);

@@ -62,6 +62,86 @@ afterEach(() => {
 });
 
 describe("session input delivery service", () => {
+  it("cancels preprocessing and refuses cancellation after dispatch starts", async () => {
+    const preprocessingStarted = deferred();
+    const preprocessingRun = vi.fn(
+      async (_item: unknown, signal: AbortSignal) =>
+        await new Promise<void>((_resolve, reject) => {
+          preprocessingStarted.resolve();
+          signal.addEventListener("abort", () => reject(signal.reason ?? new Error("cancelled")), {
+            once: true,
+          });
+        }),
+    );
+    const preprocessing = createHarness({
+      runTurn: preprocessingRun as Parameters<
+        typeof createSessionInputDeliveryService
+      >[0]["runTurn"],
+    });
+    harnesses.push(preprocessing);
+    const request = {
+      sessionKey: "agent:main:audio-preprocessing",
+      idempotencyKey: "audio-preprocessing-1",
+      steerMode: "defer" as const,
+      input: { kind: "user" as const, text: "Transcribe this audio" },
+    };
+    preprocessing.service.deliver(request);
+    await preprocessing.service.drainNow();
+    await preprocessingStarted.promise;
+
+    expect(preprocessing.service.cancel(request)).toMatchObject({ cancelled: true });
+    await preprocessing.service.waitForIdle();
+    expect(preprocessing.service.deliveryStatus(request).status).toBe("dropped");
+
+    const dispatchedRun = deferred();
+    const dispatched = createHarness({
+      runTurn: vi.fn(async (_item, _signal, onDispatchStart) => {
+        onDispatchStart();
+        await dispatchedRun.promise;
+      }),
+    });
+    harnesses.push(dispatched);
+    dispatched.service.deliver({ ...request, idempotencyKey: "audio-dispatched-1" });
+    await dispatched.service.drainNow();
+    await vi.waitFor(() => expect(dispatched.deps.runTurn).toHaveBeenCalledOnce());
+    expect(
+      dispatched.service.cancel({
+        sessionKey: request.sessionKey,
+        idempotencyKey: "audio-dispatched-1",
+      }),
+    ).toMatchObject({ cancelled: false, reason: "started" });
+    dispatchedRun.resolve();
+    await dispatched.service.waitForIdle();
+  });
+
+  it("refuses cancellation after an active-run steer is accepted", async () => {
+    const steerStarted = deferred();
+    let onDrained: (() => void) | undefined;
+    const harness = createHarness({
+      trySteer: vi.fn((_item, callbacks) => {
+        onDrained = callbacks.onDrained;
+        steerStarted.resolve();
+        return true;
+      }),
+    });
+    harnesses.push(harness);
+    const request = {
+      sessionKey: "agent:main:active-steer",
+      idempotencyKey: "active-steer-1",
+      input: { kind: "user" as const, text: "Continue this run" },
+    };
+    harness.service.deliver(request);
+    await harness.service.drainNow();
+    await steerStarted.promise;
+
+    expect(harness.service.cancel(request)).toMatchObject({
+      cancelled: false,
+      reason: "started",
+    });
+    onDrained?.();
+    await harness.service.waitForIdle();
+  });
+
   it("durably accepts an owner callback before queue draining starts", async () => {
     const harness = createHarness({}, { start: false });
     harnesses.push(harness);
@@ -347,6 +427,7 @@ describe("session input delivery service", () => {
         }),
       }),
       expect.any(AbortSignal),
+      expect.any(Function),
     );
   });
 

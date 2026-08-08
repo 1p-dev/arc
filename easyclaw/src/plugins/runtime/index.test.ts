@@ -179,11 +179,12 @@ describe("plugin runtime command execution", () => {
   });
 
   it("late-binds durable session input only when explicitly enabled", async () => {
+    const cancel = vi.fn().mockResolvedValue({ cancelled: false, reason: "missing" });
     const deliveryStatus = vi.fn().mockResolvedValue({ status: "missing" });
     const deliver = vi.fn().mockResolvedValue({ deliveryId: "delivery-1", status: "queued" });
     const ordinary = createPluginRuntime();
     const gatewayBound = createPluginRuntime({ allowGatewaySessionInputBinding: true });
-    setGatewaySessionInputRuntime({ deliveryStatus, deliver });
+    setGatewaySessionInputRuntime({ cancel, deliveryStatus, deliver });
     const request = {
       sessionKey: "agent:main:chat",
       idempotencyKey: "callback-1",

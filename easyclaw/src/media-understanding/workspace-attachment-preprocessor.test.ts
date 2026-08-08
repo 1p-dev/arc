@@ -1,0 +1,397 @@
+import fs from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { SqliteAudioTranscriptCheckpointStore } from "./audio-transcript-checkpoints.js";
+import {
+  completeWorkspaceAttachmentPreparation,
+  failWorkspaceAttachmentPreparation,
+  prepareWorkspaceAttachmentInput,
+  resolveWorkspaceAttachmentReference,
+  WorkspaceAttachmentPreparationError,
+  type WorkspaceAttachmentPreprocessorDependencies,
+  type WorkspaceAttachmentReference,
+} from "./workspace-attachment-preprocessor.js";
+
+let testRoot: string;
+let workspaceRoot: string;
+const databases: DatabaseSync[] = [];
+
+beforeEach(async () => {
+  testRoot = await fs.mkdtemp(path.join(os.tmpdir(), "easy-audio-reference-test-"));
+  workspaceRoot = path.join(testRoot, "workspace");
+  await fs.mkdir(workspaceRoot);
+});
+
+afterEach(async () => {
+  for (const db of databases.splice(0)) db.close();
+  await fs.rm(testRoot, { recursive: true, force: true, maxRetries: 5, retryDelay: 10 });
+});
+
+async function writeWorkspaceFile(relativePath: string, content: string | Buffer): Promise<number> {
+  const filePath = path.join(workspaceRoot, relativePath);
+  await fs.mkdir(path.dirname(filePath), { recursive: true });
+  await fs.writeFile(filePath, content);
+  return (await fs.stat(filePath)).size;
+}
+
+async function createSparseWorkspaceFile(relativePath: string, size: number): Promise<void> {
+  const filePath = path.join(workspaceRoot, relativePath);
+  const handle = await fs.open(filePath, "w");
+  try {
+    await handle.truncate(size);
+  } finally {
+    await handle.close();
+  }
+}
+
+function reference(
+  relativePath: string,
+  size: number,
+  mimeType: string,
+): WorkspaceAttachmentReference {
+  return {
+    workspaceId: "workspace-1",
+    path: relativePath,
+    fileName: path.basename(relativePath),
+    mimeType,
+    size,
+  };
+}
+
+function createCheckpointStore(): SqliteAudioTranscriptCheckpointStore {
+  const db = new DatabaseSync(":memory:");
+  databases.push(db);
+  return new SqliteAudioTranscriptCheckpointStore(db);
+}
+
+function dependencies(
+  overrides: Partial<WorkspaceAttachmentPreprocessorDependencies> = {},
+): Partial<WorkspaceAttachmentPreprocessorDependencies> {
+  return {
+    resolveAuthorizedWorkspaceRoot: () => workspaceRoot,
+    probeAudio: async () => ({ durationMs: 60_000 }),
+    transcribeAudio: async ({ filePath }) => ({ text: path.basename(filePath) }),
+    checkpointStore: createCheckpointStore(),
+    ...overrides,
+  };
+}
+
+describe("resolveWorkspaceAttachmentReference", () => {
+  it("rejects traversal and changed recorded size", async () => {
+    await writeWorkspaceFile("inside.txt", "inside");
+    await expect(
+      resolveWorkspaceAttachmentReference({
+        workspaceRoot,
+        reference: reference("../outside.txt", 1, "text/plain"),
+      }),
+    ).rejects.toMatchObject({ code: "workspace_escape" });
+    await expect(
+      resolveWorkspaceAttachmentReference({
+        workspaceRoot,
+        reference: reference("inside.txt", 999, "text/plain"),
+      }),
+    ).rejects.toMatchObject({ code: "source_changed" });
+  });
+
+  it("rejects a symlink that resolves outside the agent workspace", async () => {
+    const outsideRoot = path.join(testRoot, "outside");
+    await fs.mkdir(outsideRoot);
+    await fs.writeFile(path.join(outsideRoot, "audio.wav"), "outside");
+    await fs.symlink(
+      outsideRoot,
+      path.join(workspaceRoot, "linked"),
+      process.platform === "win32" ? "junction" : "dir",
+    );
+
+    await expect(
+      resolveWorkspaceAttachmentReference({
+        workspaceRoot,
+        reference: reference("linked/audio.wav", 7, "audio/wav"),
+      }),
+    ).rejects.toMatchObject({ code: "workspace_escape" });
+  });
+});
+
+describe("prepareWorkspaceAttachmentInput", () => {
+  it("anchors default resolution to the workspace configured for the session agent", async () => {
+    const size = await writeWorkspaceFile("agent.wav", "agent audio");
+    const transcribeAudio = vi.fn(async () => ({ text: "agent transcript" }));
+
+    const result = await prepareWorkspaceAttachmentInput({
+      deliveryId: "delivery-agent-root",
+      sessionKey: "agent:test:main",
+      message: "",
+      attachments: [reference("agent.wav", size, "audio/wav")],
+      cfg: { agents: { list: [{ id: "test", workspace: workspaceRoot }] } },
+      dependencies: {
+        probeAudio: async () => ({ durationMs: 1_000 }),
+        transcribeAudio,
+        checkpointStore: createCheckpointStore(),
+      },
+    });
+
+    expect(result).toMatchObject({ agentId: "test", message: "agent transcript" });
+    const canonicalFile = await fs.realpath(path.join(workspaceRoot, "agent.wav"));
+    expect(transcribeAudio).toHaveBeenCalledWith(
+      expect.objectContaining({ filePath: canonicalFile }),
+    );
+  });
+
+  it("uses direct transcription at 20 MiB and segments one byte above it", async () => {
+    const threshold = 20 * 1024 * 1024;
+    await createSparseWorkspaceFile("direct.m4a", threshold);
+    await createSparseWorkspaceFile("long.m4a", threshold + 1);
+    const createAudioSegment = vi.fn(async ({ outputPath }: { outputPath: string }) => {
+      await fs.writeFile(outputPath, "segment");
+    });
+    const transcribeAudio = vi.fn(async ({ filePath }: { filePath: string }) => ({
+      text: path.basename(filePath) === "direct.m4a" ? "direct" : "long",
+    }));
+
+    const result = await prepareWorkspaceAttachmentInput({
+      deliveryId: "delivery-threshold",
+      sessionKey: "agent:test:main",
+      message: "",
+      attachments: [
+        reference("direct.m4a", threshold, "audio/mp4"),
+        reference("long.m4a", threshold + 1, "audio/mp4"),
+      ],
+      cfg: {},
+      dependencies: dependencies({
+        fingerprintAudio: async () => "threshold-source",
+        createAudioSegment,
+        transcribeAudio,
+        createScratchDir: async () => await fs.mkdtemp(path.join(testRoot, "threshold-scratch-")),
+        removeScratchDir: async (directory) => {
+          await fs.rm(directory, { recursive: true, force: true });
+        },
+      }),
+    });
+
+    expect(result.message).toBe("direct\n\nlong");
+    expect(createAudioSegment).toHaveBeenCalledOnce();
+    expect(transcribeAudio).toHaveBeenCalledTimes(2);
+    const canonicalDirectFile = await fs.realpath(path.join(workspaceRoot, "direct.m4a"));
+    expect(transcribeAudio.mock.calls[0]?.[0]).toMatchObject({
+      filePath: canonicalDirectFile,
+      mime: "audio/mp4",
+    });
+    expect(transcribeAudio.mock.calls[1]?.[0]).toMatchObject({ mime: "audio/flac" });
+  });
+
+  it("transcribes audio in attachment order and returns bounded image bytes", async () => {
+    const firstSize = await writeWorkspaceFile("first.wav", "first audio");
+    const imageSize = await writeWorkspaceFile("photo.png", Buffer.from([0x89, 0x50, 0x4e, 0x47]));
+    const secondSize = await writeWorkspaceFile("second.wav", "second audio");
+    const transcribeAudio = vi.fn(async ({ filePath }: { filePath: string }) => ({
+      text: path.basename(filePath) === "first.wav" ? "first transcript" : "second transcript",
+    }));
+
+    const result = await prepareWorkspaceAttachmentInput({
+      deliveryId: "delivery-order",
+      sessionKey: "agent:test:main",
+      message: "original message",
+      attachments: [
+        reference("first.wav", firstSize, "audio/wav"),
+        reference("photo.png", imageSize, "image/png"),
+        reference("second.wav", secondSize, "audio/wav"),
+      ],
+      cfg: {},
+      dependencies: dependencies({ transcribeAudio }),
+    });
+
+    expect(result).toEqual({
+      agentId: "test",
+      message: "first transcript\n\nsecond transcript\n\noriginal message",
+      attachments: [
+        {
+          type: "image",
+          mimeType: "image/png",
+          fileName: "photo.png",
+          content: Buffer.from([0x89, 0x50, 0x4e, 0x47]).toString("base64"),
+        },
+      ],
+    });
+    expect(transcribeAudio).toHaveBeenCalledTimes(2);
+  });
+
+  it("rejects malformed audio before provider work", async () => {
+    const size = await writeWorkspaceFile("broken.wav", "not audio");
+    const transcribeAudio = vi.fn(async () => ({ text: "should not run" }));
+
+    await expect(
+      prepareWorkspaceAttachmentInput({
+        deliveryId: "delivery-malformed",
+        sessionKey: "agent:test:main",
+        message: "",
+        attachments: [reference("broken.wav", size, "audio/wav")],
+        cfg: {},
+        dependencies: dependencies({
+          probeAudio: async () => {
+            throw new Error("ffprobe failed");
+          },
+          transcribeAudio,
+        }),
+      }),
+    ).rejects.toMatchObject({ code: "malformed_audio" });
+    expect(transcribeAudio).not.toHaveBeenCalled();
+  });
+
+  it("enforces the one-gigabyte and twelve-hour source limits before transcription", async () => {
+    const transcribeAudio = vi.fn(async () => ({ text: "should not run" }));
+    await expect(
+      prepareWorkspaceAttachmentInput({
+        deliveryId: "delivery-oversize",
+        sessionKey: "agent:test:main",
+        message: "",
+        attachments: [reference("too-large.m4a", 1_000_000_001, "audio/mp4")],
+        cfg: {},
+        dependencies: dependencies({ transcribeAudio }),
+      }),
+    ).rejects.toMatchObject({ code: "source_too_large" });
+
+    const size = await writeWorkspaceFile("too-long.m4a", "audio");
+    await expect(
+      prepareWorkspaceAttachmentInput({
+        deliveryId: "delivery-overduration",
+        sessionKey: "agent:test:main",
+        message: "",
+        attachments: [reference("too-long.m4a", size, "audio/mp4")],
+        cfg: {},
+        dependencies: dependencies({
+          probeAudio: async () => ({ durationMs: 12 * 60 * 60_000 + 1 }),
+          transcribeAudio,
+        }),
+      }),
+    ).rejects.toMatchObject({ code: "audio_too_long" });
+    expect(transcribeAudio).not.toHaveBeenCalled();
+  });
+
+  it("reuses completed long-audio chunks after a failed attempt", async () => {
+    const sourceSize = 20 * 1024 * 1024 + 1;
+    await createSparseWorkspaceFile("long.m4a", sourceSize);
+    const checkpointStore = createCheckpointStore();
+    const firstTranscribe = vi
+      .fn()
+      .mockResolvedValueOnce({ text: "opening shared phrase" })
+      .mockRejectedValueOnce(new Error("provider unavailable"));
+    const firstCreateSegment = vi.fn(async ({ outputPath }: { outputPath: string }) => {
+      await fs.writeFile(outputPath, "segment");
+    });
+    const shared = {
+      resolveAuthorizedWorkspaceRoot: () => workspaceRoot,
+      probeAudio: async () => ({ durationMs: 601_000 }),
+      fingerprintAudio: async () => "stable-source",
+      checkpointStore,
+      createScratchDir: async () => await fs.mkdtemp(path.join(testRoot, "scratch-")),
+      removeScratchDir: async (directory: string) => {
+        await fs.rm(directory, { recursive: true, force: true });
+      },
+    } satisfies Partial<WorkspaceAttachmentPreprocessorDependencies>;
+
+    await expect(
+      prepareWorkspaceAttachmentInput({
+        deliveryId: "delivery-resume",
+        sessionKey: "agent:test:main",
+        message: "original",
+        attachments: [reference("long.m4a", sourceSize, "audio/mp4")],
+        cfg: {},
+        dependencies: {
+          ...shared,
+          transcribeAudio: firstTranscribe,
+          createAudioSegment: firstCreateSegment,
+        },
+      }),
+    ).rejects.toThrow("provider unavailable");
+
+    const resumedTranscribe = vi.fn(async () => ({ text: "Shared phrase continues" }));
+    const resumedCreateSegment = vi.fn(async ({ outputPath }: { outputPath: string }) => {
+      await fs.writeFile(outputPath, "segment");
+    });
+    const result = await prepareWorkspaceAttachmentInput({
+      deliveryId: "delivery-resume",
+      sessionKey: "agent:test:main",
+      message: "original",
+      attachments: [reference("long.m4a", sourceSize, "audio/mp4")],
+      cfg: {},
+      dependencies: {
+        ...shared,
+        transcribeAudio: resumedTranscribe,
+        createAudioSegment: resumedCreateSegment,
+      },
+    });
+
+    expect(result.message).toBe("opening shared phrase continues\n\noriginal");
+    expect(resumedCreateSegment).toHaveBeenCalledOnce();
+    expect(resumedTranscribe).toHaveBeenCalledOnce();
+    await completeWorkspaceAttachmentPreparation({
+      deliveryId: "delivery-resume",
+      checkpointStore,
+    });
+    expect(
+      checkpointStore.getCompletedSegment({
+        deliveryId: "delivery-resume",
+        attachmentIndex: 0,
+        sourceFingerprint: "stable-source",
+        segmentIndex: 0,
+      }),
+    ).toBeUndefined();
+  });
+
+  it("stops between provider calls and removes scratch on cancellation", async () => {
+    const sourceSize = 20 * 1024 * 1024 + 1;
+    await createSparseWorkspaceFile("cancel.m4a", sourceSize);
+    const controller = new AbortController();
+    let scratchDir = "";
+    const checkpointStore = createCheckpointStore();
+    const transcribeAudio = vi.fn(async () => {
+      controller.abort();
+      return { text: "first segment" };
+    });
+
+    await expect(
+      prepareWorkspaceAttachmentInput({
+        deliveryId: "delivery-cancel",
+        sessionKey: "agent:test:main",
+        message: "",
+        attachments: [reference("cancel.m4a", sourceSize, "audio/mp4")],
+        cfg: {},
+        signal: controller.signal,
+        dependencies: dependencies({
+          checkpointStore,
+          probeAudio: async () => ({ durationMs: 601_000 }),
+          fingerprintAudio: async () => "cancel-source",
+          createScratchDir: async () => {
+            scratchDir = await fs.mkdtemp(path.join(testRoot, "cancel-scratch-"));
+            return scratchDir;
+          },
+          removeScratchDir: async (directory) => {
+            await fs.rm(directory, { recursive: true, force: true });
+          },
+          createAudioSegment: async ({ outputPath }) => {
+            await fs.writeFile(outputPath, "segment");
+          },
+          transcribeAudio,
+        }),
+      }),
+    ).rejects.toMatchObject({ name: "AbortError" });
+
+    expect(transcribeAudio).toHaveBeenCalledOnce();
+    await expect(fs.stat(scratchDir)).rejects.toMatchObject({ code: "ENOENT" });
+    await failWorkspaceAttachmentPreparation({
+      deliveryId: "delivery-cancel",
+      checkpointStore,
+    });
+  });
+});
+
+describe("WorkspaceAttachmentPreparationError", () => {
+  it("keeps a stable machine-readable code", () => {
+    expect(new WorkspaceAttachmentPreparationError("source_changed", "changed")).toMatchObject({
+      name: "WorkspaceAttachmentPreparationError",
+      code: "source_changed",
+    });
+  });
+});

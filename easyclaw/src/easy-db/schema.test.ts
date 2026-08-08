@@ -19,7 +19,7 @@ describe("easy.db schema", () => {
       .all();
     expect(tables).toEqual([{ name: "chat_history_index" }, { name: "chat_history_offsets" }]);
     expect(db.prepare("SELECT value FROM easy_meta WHERE key = 'schema_version'").get()).toEqual({
-      value: "35",
+      value: "36",
     });
     expect(db.prepare("PRAGMA table_info(chat_history_offsets)").all()).toEqual(
       expect.arrayContaining([
@@ -119,7 +119,7 @@ describe("easy.db schema", () => {
       ]),
     );
     expect(db.prepare("SELECT value FROM easy_meta WHERE key = 'schema_version'").get()).toEqual({
-      value: "35",
+      value: "36",
     });
     db.close();
   });
@@ -137,7 +137,7 @@ describe("easy.db schema", () => {
       expect.arrayContaining([expect.objectContaining({ name: "lastExternalUserAt" })]),
     );
     expect(db.prepare("SELECT value FROM easy_meta WHERE key = 'schema_version'").get()).toEqual({
-      value: "35",
+      value: "36",
     });
     db.close();
   });
@@ -155,7 +155,7 @@ describe("easy.db schema", () => {
       expect.arrayContaining([expect.objectContaining({ name: "isArchived", dflt_value: "0" })]),
     );
     expect(db.prepare("SELECT value FROM easy_meta WHERE key = 'schema_version'").get()).toEqual({
-      value: "35",
+      value: "36",
     });
     db.close();
   });
@@ -175,7 +175,7 @@ describe("easy.db schema", () => {
       ]),
     );
     expect(db.prepare("SELECT value FROM easy_meta WHERE key = 'schema_version'").get()).toEqual({
-      value: "35",
+      value: "36",
     });
     db.close();
   });
@@ -624,7 +624,7 @@ describe("easy.db schema", () => {
       history_aggregated: 1,
     });
     expect(db.prepare("SELECT value FROM easy_meta WHERE key = 'schema_version'").get()).toEqual({
-      value: "35",
+      value: "36",
     });
     db.close();
   });
@@ -732,6 +732,13 @@ describe("easy.db schema", () => {
       )
       .all();
     expect(tables).toEqual([{ name: "session_input_queue" }, { name: "session_input_receipts" }]);
+    expect(
+      db
+        .prepare(
+          "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'media_audio_transcript_checkpoints'",
+        )
+        .get(),
+    ).toEqual({ name: "media_audio_transcript_checkpoints" });
     expect(db.prepare("PRAGMA table_info(session_input_queue)").all()).toEqual(
       expect.arrayContaining([
         expect.objectContaining({ name: "session_key", notnull: 1 }),
@@ -1225,7 +1232,7 @@ describe("easy.db schema", () => {
         .run("https://fold.example.test", "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"),
     ).toThrow();
     expect(db.prepare("SELECT value FROM easy_meta WHERE key = 'schema_version'").get()).toEqual({
-      value: "35",
+      value: "36",
     });
     db.close();
   });
