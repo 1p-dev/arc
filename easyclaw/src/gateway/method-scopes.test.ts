@@ -281,3 +281,51 @@ describe("core gateway method classification", () => {
     expect(listGatewayMethods()).toContain("webhook.create");
   });
 });
+
+describe("operator diagnostics scope split", () => {
+  const READ_ONLY_DEBUG = [
+    "debug.meminfo",
+    "debug.eventloop",
+    "debug.forge_search",
+    "debug.session.list",
+    "debug.session.read",
+    "debug.session.tokenUsage",
+  ] as const;
+
+  const SIDE_EFFECTING_DEBUG = [
+    "debug.heapsnapshot",
+    "debug.profile.start",
+    "debug.profile.stop",
+  ] as const;
+
+  it.each(READ_ONLY_DEBUG)("allows %s with only operator.read", (method) => {
+    expect(authorizeOperatorScopesForMethod(method, ["operator.read"])).toEqual({ allowed: true });
+    expect(resolveLeastPrivilegeOperatorScopesForMethod(method)).toEqual(["operator.read"]);
+  });
+
+  it.each(SIDE_EFFECTING_DEBUG)("still requires write for %s", (method) => {
+    expect(authorizeOperatorScopesForMethod(method, ["operator.read"])).toEqual({
+      allowed: false,
+      missingScope: "operator.write",
+    });
+  });
+
+  it("keeps a heap snapshot from riding along with the memory read", () => {
+    // The reason the split is explicit: shared-token CLI auth grants read, and
+    // writing a multi-GB snapshot on an instance already near its limit can
+    // itself trigger the OOM kill it was meant to diagnose.
+    expect(authorizeOperatorScopesForMethod("debug.meminfo", ["operator.read"])).toEqual({
+      allowed: true,
+    });
+    expect(authorizeOperatorScopesForMethod("debug.heapsnapshot", ["operator.read"])).toEqual({
+      allowed: false,
+      missingScope: "operator.write",
+    });
+  });
+
+  it("classifies every debug gateway method explicitly", () => {
+    for (const method of [...READ_ONLY_DEBUG, ...SIDE_EFFECTING_DEBUG]) {
+      expect(isGatewayMethodClassified(method)).toBe(true);
+    }
+  });
+});

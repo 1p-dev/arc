@@ -159,6 +159,20 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "context_connections.preview",
     "fold_sources.list",
     "memory_systems.global_access_get",
+    // Operator diagnostics (plugin-registered). These only measure or read, so
+    // they belong with the other reads rather than falling through to the
+    // WRITE_SCOPE default. That default made the memory diagnostics unreachable
+    // over shared-token CLI auth, which grants read and cannot grant write --
+    // so the one tool that attributes a runaway gateway RSS could not be run on
+    // a hosted tenant at all while it was happening (#269). The side-effecting
+    // members of the same family stay WRITE below.
+    "debug.eventloop",
+    "debug.meminfo",
+    "debug.forge_search",
+    // Transcript reads, consistent with sessions.get / chat.history above.
+    "debug.session.list",
+    "debug.session.read",
+    "debug.session.tokenUsage",
   ],
   [WRITE_SCOPE]: [
     "send",
@@ -239,6 +253,15 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "webhook.endpoint.revoke",
     "webhook.consumer.revoke",
     "webhook.list",
+    // The side-effecting half of the debug family. These already resolved to
+    // WRITE via the unclassified default; classify them so the split within
+    // `debug.*` is deliberate and cannot be widened by accident alongside the
+    // reads above. heapsnapshot writes a file and blocks the event loop for
+    // seconds on a large heap; the profiler pair mutates process-wide inspector
+    // state and writes a profile.
+    "debug.heapsnapshot",
+    "debug.profile.start",
+    "debug.profile.stop",
   ],
   [ADMIN_SCOPE]: [
     "channels.logout",
