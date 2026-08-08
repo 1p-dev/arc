@@ -19,7 +19,7 @@ An item in `<chat-attachments>` with `"origin":"voice-recorder"` is the transpor
 
 Treat the transcript as the user's request. Do not inspect, convert, summarise, or route the recording through this skill unless the user explicitly asks you to work with the audio file itself.
 
-Before inspecting any upload, apply `nano-hosting`. If the user's description indicates that it may contain prohibited data, do not open, list or scan it; load `hosting-data-policy` and follow its confirm-before-removal path.
+Before inspecting any upload, apply `nano-hosting`. If the user's description identifies it as prohibited or gives a concrete reason to expect prohibited data, do not open, list or scan it; load `hosting-data-policy` and follow its confirm-before-removal path. A generic possibility that a normal file contains personal information is not a reason to stop.
 
 ## Step 1 -- size it up, don't unpack yet
 
