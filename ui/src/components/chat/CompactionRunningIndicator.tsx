@@ -1,5 +1,15 @@
 import { FoldVertical } from "lucide-react";
 
+/**
+ * Compaction notices are centred, not aligned to either speaker.
+ *
+ * Compaction is the platform acting on the conversation rather than either
+ * side of it saying something, so it reads as a divider-style notice. The
+ * centring lives here rather than at each call site because the same pill is
+ * rendered from three places (the live banner above the composer, the durable
+ * transcript entry, and the `/compact` request row) -- centring it once keeps
+ * them from drifting apart.
+ */
 function CompactionStatusIndicator({
   label,
   running = false,
@@ -8,19 +18,21 @@ function CompactionStatusIndicator({
   running?: boolean;
 }) {
   return (
-    <div className="my-1 inline-flex items-center gap-2 rounded-lg border border-border bg-muted/40 px-3 py-2">
-      <FoldVertical
-        aria-hidden="true"
-        className={`h-4 w-4 shrink-0 text-muted-foreground ${running ? "animate-pulse" : ""}`}
-      />
-      <span className="text-sm text-muted-foreground">{label}</span>
-      {running ? (
-        <span className="flex items-center gap-1" aria-hidden="true">
-          <span className="block h-1 w-1 rounded-full bg-muted-foreground/60 animate-thinking-1" />
-          <span className="block h-1 w-1 rounded-full bg-muted-foreground/60 animate-thinking-2" />
-          <span className="block h-1 w-1 rounded-full bg-muted-foreground/60 animate-thinking-3" />
-        </span>
-      ) : null}
+    <div className="flex w-full justify-center">
+      <div className="my-1 inline-flex items-center gap-2 rounded-lg border border-border bg-muted/40 px-3 py-2">
+        <FoldVertical
+          aria-hidden="true"
+          className={`h-4 w-4 shrink-0 text-muted-foreground ${running ? "animate-pulse" : ""}`}
+        />
+        <span className="text-sm text-muted-foreground">{label}</span>
+        {running ? (
+          <span className="flex items-center gap-1" aria-hidden="true">
+            <span className="block h-1 w-1 rounded-full bg-muted-foreground/60 animate-thinking-1" />
+            <span className="block h-1 w-1 rounded-full bg-muted-foreground/60 animate-thinking-2" />
+            <span className="block h-1 w-1 rounded-full bg-muted-foreground/60 animate-thinking-3" />
+          </span>
+        ) : null}
+      </div>
     </div>
   );
 }

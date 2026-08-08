@@ -123,7 +123,7 @@ export const UserMessage = memo(function UserMessage() {
 
   if (isCompactionRequestText(rawText)) {
     return (
-      <MessagePrimitive.Root className="flex w-full justify-end">
+      <MessagePrimitive.Root className="flex w-full justify-center">
         <CompactionRequestedIndicator />
       </MessagePrimitive.Root>
     );
