@@ -1427,6 +1427,15 @@ function stableMessageId(msg: RawChatMessage, index: number): string {
     ];
     return `msg-team-${parts.map(encodeURIComponent).join(":")}`;
   }
+  // Same problem, same answer, for an ordinary send. The optimistic bubble and
+  // its durable transcript row are different storage objects with different
+  // ids, so correlate on the client id both of them carry. Keying the preview
+  // on `client:<uuid>` and the durable row on its seq made assistant-ui unmount
+  // one card and mount another as the send settled, replaying the entrance
+  // animations -- the operator avatar popped on send and again about a second
+  // later when the transcript row arrived. Server-originated rows have no
+  // clientId and still fall through to the seq below.
+  if (msg.clientId) return `msg-client-${encodeURIComponent(msg.clientId)}`;
   const seqs = msg.transcriptSeqs;
   // One visible assistant card can absorb later transcript rows as tool
   // results and continuation turns arrive. Its identity must belong to the

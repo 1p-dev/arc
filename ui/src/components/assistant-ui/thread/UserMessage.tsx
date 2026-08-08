@@ -1,7 +1,7 @@
 // User (and system-originated) message rendering: marker cards, attachments,
 // text bubbles, and the action row.
 
-import { memo, useContext, useMemo } from "react";
+import { memo, useContext, useMemo, useState } from "react";
 import { AudioLines, Reply } from "lucide-react";
 import { MessagePrimitive, useMessage } from "@assistant-ui/react";
 import { ToolsLoadedCard, parseToolsLoadedMarker } from "@/components/chat/ToolsLoadedCard";
@@ -106,6 +106,16 @@ export const UserMessage = memo(function UserMessage() {
   const replyToMessage = (
     message.metadata?.custom as Record<string, unknown> | undefined
   )?.replyToMessage === true;
+
+  // Decide the avatar entrance ONCE, at mount. `createdAt` is not stable for a
+  // user message: the optimistic row is written with a client timestamp and
+  // then reconciled against the durable transcript row, which carries the
+  // gateway's. Recomputing the class on every render re-added it when that
+  // second timestamp landed, so writing a message popped the avatar, then
+  // popped it again about a second later. Same latch, and same reason, as
+  // AssistantMessage's senderAvatarPopClass and Thread's withBounceIn.
+  // Hoisted above the early-return cascade to keep the hook unconditional.
+  const [operatorAvatarPopClass] = useState(() => avatarPopClass(message.createdAt));
 
   // Hoisted ABOVE the early-return cascade so the hook fires
   // unconditionally on every render (Rules of Hooks). The same parsed
@@ -386,7 +396,7 @@ export const UserMessage = memo(function UserMessage() {
       src={operatorAvatarUrl}
       alt={operatorName}
       onError={handleAvatarError({ name: operatorName })}
-      className={`w-8 h-8 rounded-full object-cover shrink-0 ring-2 ring-card shadow-sm ${avatarPopClass(message.createdAt)} ${className}`}
+      className={`w-8 h-8 rounded-full object-cover shrink-0 ring-2 ring-card shadow-sm ${operatorAvatarPopClass} ${className}`}
       draggable={false}
     />
   );

@@ -1986,4 +1986,52 @@ describe("message-converter model-change account metadata", () => {
       },
     });
   });
+
+  // The optimistic bubble and the durable transcript row are separate storage
+  // objects. If they convert to different ids, assistant-ui unmounts one card
+  // and mounts another as the send settles, replaying the entrance animations
+  // -- which popped the operator avatar twice, about a second apart.
+  describe("optimistic send identity", () => {
+    const clientId = "b6f1c0d2-0000-4000-8000-000000000001";
+
+    it("keeps one id across the optimistic-to-durable handover", () => {
+      const optimistic = convertToThreadMessages([
+        {
+          role: "user",
+          content: "hello",
+          messageId: `client:${clientId}`,
+          clientId,
+        },
+      ]);
+      const durable = convertToThreadMessages([
+        {
+          role: "user",
+          content: "hello",
+          messageId: "entry-9001",
+          clientId,
+          transcriptSeqs: [9001],
+        },
+      ]);
+
+      expect(optimistic[0].id).toBe(`msg-client-${clientId}`);
+      expect(durable[0].id).toBe(optimistic[0].id);
+    });
+
+    it("still keys server-originated rows on their transcript seq", () => {
+      const out = convertToThreadMessages([
+        { role: "user", content: "from a channel", messageId: "entry-9002", transcriptSeqs: [9002] },
+      ]);
+
+      expect(out[0].id).toBe("msg-seq-9002");
+    });
+
+    it("gives two different sends two different ids", () => {
+      const out = convertToThreadMessages([
+        { role: "user", content: "first", messageId: "client:a", clientId: "a" },
+        { role: "user", content: "second", messageId: "client:b", clientId: "b" },
+      ]);
+
+      expect(out.map((message) => message.id)).toEqual(["msg-client-a", "msg-client-b"]);
+    });
+  });
 });
