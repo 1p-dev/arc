@@ -39,6 +39,7 @@ function tenantGateway(overrides: Partial<GatewayMemory> = {}): GatewayMemory {
     externalBytes: Math.round(58.6 * MIB),
     arrayBuffersBytes: Math.round(31.5 * MIB),
     heapLimitBytes: 2592 * MIB,
+    uptimeSeconds: 7096,
     ...overrides,
   };
 }
@@ -138,6 +139,7 @@ describe("gateway memory diagnosis", () => {
         externalBytes: 40 * MIB,
         arrayBuffersBytes: 12 * MIB,
         heapLimitBytes: 2592 * MIB,
+        uptimeSeconds: 7096,
       },
       native: null,
       containerLimitBytes: 4096 * MIB,
@@ -156,5 +158,30 @@ describe("gateway memory diagnosis", () => {
 
     expect(diagnosis.verdict).toBe("unknown");
     expect(diagnosis.shedableByAgent).toBe(false);
+  });
+
+  it("caveats a young process instead of escalating boot high-water", () => {
+    // Measured on a dev host 75 seconds after a restart: 1,710 MiB resident
+    // against 946 MiB once settled. Escalating on that is a false alarm.
+    const diagnosis = diagnoseGatewayMemory({
+      gateway: tenantGateway({ rssBytes: 1710 * MIB, uptimeSeconds: 75 }),
+      native: TENANT_NATIVE,
+      containerLimitBytes: 4096 * MIB,
+    });
+
+    expect(diagnosis.nextStep).toContain("boot high-water");
+    // The verdict itself must not soften, or a genuinely fast leak hides.
+    expect(diagnosis.verdict).toBe("native-arena");
+    expect(diagnosis.shedableByAgent).toBe(false);
+  });
+
+  it("drops the caveat once the process has been up a while", () => {
+    const diagnosis = diagnoseGatewayMemory({
+      gateway: tenantGateway({ uptimeSeconds: 7096 }),
+      native: TENANT_NATIVE,
+      containerLimitBytes: 4096 * MIB,
+    });
+
+    expect(diagnosis.nextStep).not.toContain("boot high-water");
   });
 });

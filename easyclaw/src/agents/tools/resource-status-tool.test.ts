@@ -83,6 +83,7 @@ function withGateway(gateway: Partial<ResourceSnapshot["gateway"]> = {}): Resour
       externalBytes: 40 * MIB,
       arrayBuffersBytes: 10 * MIB,
       heapLimitBytes: 4096 * MIB,
+      uptimeSeconds: 7096,
       ...gateway,
     },
   };

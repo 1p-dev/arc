@@ -128,6 +128,16 @@ export function diagnoseGatewayMemory(params: {
 }): MemoryDiagnosis {
   const { gateway, native } = params;
   const rss = gateway.rssBytes;
+  // Boot allocates transiently and heavily, so an early reading can look like a
+  // leak while being high-water that settles. Measured on a dev host: 1,710 MiB
+  // seventy-five seconds after a restart, 946 MiB once settled. Escalating on
+  // that is a false alarm, so a young process gets the caveat rather than a
+  // softened verdict, which would hide a genuinely fast leak.
+  const young = gateway.uptimeSeconds > 0 && gateway.uptimeSeconds < 600;
+  const bootCaveat = young
+    ? ` This process has only been up ${Math.round(gateway.uptimeSeconds / 60)} minute(s), so some` +
+      " of this may be boot high-water that settles. Re-check once it has been up longer before escalating."
+    : "";
   if (rss <= 0) {
     return {
       verdict: "unknown",
@@ -170,7 +180,8 @@ export function diagnoseGatewayMemory(params: {
       nextStep:
         "Capture debug.heapsnapshot and attribute the retainer offline. Report it; shedding " +
         "agent work will not release retained objects." +
-        nearCeiling,
+        nearCeiling +
+        bootCaveat,
       shedableByAgent: false,
     };
   }
@@ -187,7 +198,8 @@ export function diagnoseGatewayMemory(params: {
         "Do not take a heap snapshot and do not shed agent work: neither can reach this. The " +
         "arena is only released when the process is replaced, and on a hosted instance an " +
         "in-product gateway restart does not replace the process. Report it and escalate for a " +
-        "full instance restart.",
+        "full instance restart." +
+        bootCaveat,
       shedableByAgent: false,
     };
   }
@@ -199,7 +211,8 @@ export function diagnoseGatewayMemory(params: {
       `so ${mib(offHeap)} MiB is native, buffers or code rather than the JS heap.`,
     nextStep:
       "A JS heap snapshot will not show this. Report the split and escalate rather than shedding " +
-      "agent work, which cannot reach the gateway's own memory.",
+      "agent work, which cannot reach the gateway's own memory." +
+      bootCaveat,
     shedableByAgent: false,
   };
 }

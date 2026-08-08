@@ -105,6 +105,13 @@ export interface GatewayMemory {
   arrayBuffersBytes: number;
   /** V8's old-space ceiling: `--max-old-space-size`, or the Node default. */
   heapLimitBytes: number;
+  /**
+   * Seconds since this process started. Boot allocates transiently and heavily,
+   * so a reading taken minutes after a restart can look like a leak while being
+   * high-water that settles: measured on a dev host at 1,710 MiB seventy-five
+   * seconds in, against 946 MiB once settled.
+   */
+  uptimeSeconds: number;
 }
 
 /**
@@ -120,6 +127,7 @@ export function readGatewayMemory(): GatewayMemory {
     externalBytes: usage.external,
     arrayBuffersBytes: usage.arrayBuffers,
     heapLimitBytes: v8.getHeapStatistics().heap_size_limit,
+    uptimeSeconds: Math.max(0, Math.round(process.uptime())),
   };
 }
 
