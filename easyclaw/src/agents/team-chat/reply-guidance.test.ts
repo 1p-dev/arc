@@ -8,7 +8,10 @@ import {
 describe("team-chat reply guidance cadence", () => {
   beforeEach(() => __testing.reset());
 
-  it("attaches on the first and every fifth teammate turn per recipient", () => {
+  // The interval rations the etiquette only. The reply route ships on every
+  // delivery, so this cadence never decides whether a worker knows where to
+  // send its answer.
+  it("attaches on the first and every third teammate turn per recipient", () => {
     const decisions = Array.from({ length: 10 }, () =>
       decideTeamChatReplyGuidance({
         threadId: "thread-a",
@@ -17,7 +20,7 @@ describe("team-chat reply guidance cadence", () => {
       }),
     );
 
-    expect(decisions).toEqual([true, false, false, false, true, false, false, false, false, true]);
+    expect(decisions).toEqual([true, false, true, false, false, true, false, false, true, false]);
   });
 
   it("keeps recipients independent", () => {

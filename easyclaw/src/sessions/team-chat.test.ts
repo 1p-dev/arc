@@ -258,12 +258,26 @@ describe("team chat transcript metadata", () => {
     expect(context).not.toContain("[Team chat:");
     expect(context).not.toContain("This marker applies");
     expect(context).not.toContain("NO_REPLY");
+    expect(context).toContain("These rules govern every team-chat message you receive");
+    expect(context).toContain("repeated only every few messages to save tokens");
     expect(
       buildTeamChatInboundSystemContext({ ...incoming, direction: "outgoing" }),
     ).toBeUndefined();
-    expect(
-      buildTeamChatInboundSystemContext({ ...incoming, replyGuidance: false }),
-    ).toBeUndefined();
+  });
+
+  // Cadence rations the etiquette. It must never ration the route, or a worker
+  // on its second message has nothing telling it where the answer goes.
+  it("keeps the route but drops the etiquette when guidance is suppressed", () => {
+    const context = buildTeamChatInboundSystemContext({ ...incoming, replyGuidance: false });
+    expect(context).toContain(
+      'teammate(action="send", sessionKey="agent:main:main", message="<reply>")',
+    );
+    expect(context).toContain(
+      "when I ask a question, request work, or you have important new information",
+    );
+    expect(context).toContain('Optional correlation: replyId="reply-1"');
+    expect(context).not.toContain("Do not send acknowledgements");
+    expect(context).not.toContain("These rules govern every team-chat message");
   });
 
   it("keeps job-task completion on task lifecycle tools", () => {
@@ -299,12 +313,12 @@ describe("team chat transcript metadata", () => {
     expect(entry?.content).toContain("Use teammate");
     expect(entry?.content).toContain('"Reply exactly" changes the message');
     expect(entry?.content).not.toContain("[Team chat:");
-    expect(
-      buildTeamChatGuidanceSystemEntry({
-        teamChat: { ...incoming, replyGuidance: false },
-        idempotencyKey: "delivery-2:team-chat-guidance",
-      }),
-    ).toBeUndefined();
+    const suppressed = buildTeamChatGuidanceSystemEntry({
+      teamChat: { ...incoming, replyGuidance: false },
+      idempotencyKey: "delivery-2:team-chat-guidance",
+    });
+    expect(suppressed?.content).toContain("Use teammate");
+    expect(suppressed?.content).not.toContain('"Reply exactly" changes the message');
   });
 
   it("strips a legacy copied route footer without removing substantive assistant text", () => {

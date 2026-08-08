@@ -87,16 +87,21 @@ describe("trailing team-chat guidance", () => {
     expect(content).not.toContain("[Team chat:");
   });
 
-  it("does not queue guidance when cadence suppresses it", () => {
+  // Cadence suppresses the etiquette, never the route. A suppressed delivery
+  // still queues an entry so the worker always knows where its answer goes.
+  it("still queues the route when cadence suppresses the etiquette", () => {
     const steer = vi.fn<(message: AgentMessage) => void>();
 
-    expect(
-      queueTrailingTeamChatGuidance(steer, {
-        teamChat: { ...incoming, replyGuidance: false },
-        idempotencyKey: "delivery-2:team-chat-guidance",
-      }),
-    ).toBeUndefined();
-    expect(steer).not.toHaveBeenCalled();
+    const queued = queueTrailingTeamChatGuidance(steer, {
+      teamChat: { ...incoming, replyGuidance: false },
+      idempotencyKey: "delivery-2:team-chat-guidance",
+    });
+
+    expect(queued).toBeDefined();
+    expect(steer).toHaveBeenCalledTimes(1);
+    const text = JSON.stringify(steer.mock.calls[0]?.[0]);
+    expect(text).toContain('teammate(action=\\"send\\"');
+    expect(text).not.toContain("Do not send acknowledgements");
   });
 
   it("keeps the visible message and rendered typed guidance in one Pi turn", async () => {

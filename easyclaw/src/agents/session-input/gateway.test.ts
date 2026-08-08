@@ -285,12 +285,14 @@ describe("session input transcript identity", () => {
     expect(appendGuidance).toHaveBeenCalledOnce();
   });
 
-  it("keeps ordinary and cadence-suppressed deliveries on single-key recovery", async () => {
+  it("repairs the route entry for a cadence-suppressed delivery, and skips it for non-team-chat", async () => {
     const transcript = writeTranscript([
       { message: { role: "user", content: "visible", clientMessageId: "reply-3" } },
     ]);
     const appendGuidance = vi.fn<AppendGuidance>(async () => ({ ok: true }));
 
+    // Suppressing the etiquette no longer drops the entry, so recovery has to
+    // restore it: the route is what tells a woken worker where to reply.
     await expect(
       gatewayTesting.hasOrRepairPersistedSessionInput({
         item: queuedTeamChatInput({ idempotencyKey: "reply-3", replyGuidance: false }),
@@ -298,7 +300,8 @@ describe("session input transcript identity", () => {
         appendGuidance,
       }),
     ).resolves.toBe(true);
-    expect(appendGuidance).not.toHaveBeenCalled();
+    expect(appendGuidance).toHaveBeenCalledOnce();
+    appendGuidance.mockClear();
 
     const ordinary = queuedTeamChatInput({ idempotencyKey: "reply-3" });
     if (ordinary.payload.input.kind === "user") {

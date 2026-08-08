@@ -234,12 +234,21 @@ describe("mid-turn steering", () => {
     ).toBe(true);
 
     expect(steerCustom).toHaveBeenCalledOnce();
-    expect(steerMessage).not.toHaveBeenCalled();
     expect(steerCustom.mock.calls[0]?.[0].content).toContain(
       '[Team chat: message from agent "researcher", not the operator]',
     );
+
+    // Cadence suppresses the etiquette, never the route: the trailing entry
+    // still ships so a mid-run worker knows where its answer goes.
+    expect(steerMessage).toHaveBeenCalledOnce();
+    const guidance = steerMessage.mock.calls[0]?.[0];
+    expect(guidance.content).toContain(
+      'teammate(action="send", sessionKey="agent:researcher:main", message="<reply>")',
+    );
+    expect(guidance.content).not.toContain('"Reply exactly" changes the message');
     expect(__testingPendingSteers.size()).toBe(1);
-    expect(notifyMidTurnSteerDrained(steerCustom.mock.results[0]?.value as object)).toBe(true);
+    expect(notifyMidTurnSteerDrained(steerCustom.mock.results[0]?.value as object)).toBe(false);
+    expect(notifyMidTurnSteerDrained(steerMessage.mock.results[0]?.value as object)).toBe(true);
   });
 
   it("steers a typed system entry without losing its transcript metadata", () => {

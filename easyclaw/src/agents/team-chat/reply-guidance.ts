@@ -31,13 +31,19 @@ function createPolicy(
 
 // Chat classes intentionally choose policy in code. They share today's default,
 // but can diverge without changing the delivery or hidden-context machinery.
+//
+// This interval rations the etiquette half of the inbound context only. The
+// reply route ships on every delivery regardless (see
+// buildTeamChatInboundSystemContext), so this number trades context cost
+// against how often the standing rules are restated, never against a worker
+// knowing where to send its answer.
 const POLICIES: Record<
   TeamChatReplyGuidanceClass,
   InboundTurnCadencePolicy<TeamChatReplyGuidanceContext>
 > = {
-  pair: createPolicy("pair", 5),
-  explicit: createPolicy("explicit", 5),
-  "job-task": createPolicy("job-task", 5),
+  pair: createPolicy("pair", 3),
+  explicit: createPolicy("explicit", 3),
+  "job-task": createPolicy("job-task", 3),
 };
 
 export function resolveTeamChatReplyGuidanceClass(

@@ -3090,8 +3090,7 @@ export async function runEmbeddedAttempt(
       if (
         !params.resumeFailedTurn &&
         !isToolsLoadContinuationInputProvenance(params.inputProvenance) &&
-        params.teamChat?.record.direction === "incoming" &&
-        params.teamChat.record.replyGuidance !== false
+        params.teamChat?.record.direction === "incoming"
       ) {
         const teamChat = params.teamChat.record;
         const guidanceIdempotencyKey = `${params.clientMessageId?.trim() || params.runId}:team-chat-guidance`;
