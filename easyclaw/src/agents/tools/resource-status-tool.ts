@@ -83,25 +83,11 @@ function gatewayMemoryPayload(
   );
   const offHeapDominates = gateway.rssBytes > 0 && offHeapBytes / gateway.rssBytes >= 0.5;
   const native = offHeapDominates || snapshot.state !== "ok" ? readNative() : null;
-  const liveShare = gateway.rssBytes > 0 ? gateway.heapUsedBytes / gateway.rssBytes : null;
-  const nearHeapLimit =
-    gateway.heapLimitBytes > 0 && gateway.rssBytes / gateway.heapLimitBytes >= 0.85;
-  const notes: string[] = [];
-  if (liveShare !== null && liveShare >= 0.6) {
-    notes.push(
-      "Most of this is live JS objects, so it is retention: debug.heapsnapshot will name the retainer.",
-    );
-  } else if (liveShare !== null) {
-    notes.push(
-      "Most of this sits outside the live JS heap (native, buffers, code or V8/allocator " +
-        "reservation), so a JS heap snapshot will not show it.",
-    );
-  }
-  if (nearHeapLimit) {
-    notes.push(
-      "Resident memory is close to V8's heap ceiling, which points at heap sizing rather than a leak.",
-    );
-  }
+  // `diagnosis` is the only voice that gives advice. An earlier version also
+  // emitted a composition note, which on a healthy gateway read "most of this
+  // is live JS objects, so it is retention: debug.heapsnapshot will name the
+  // retainer" beside a verdict of "no action needed" -- two contradictory
+  // instructions, one of them the exact trap the diagnosis exists to prevent.
   const diagnosis = diagnoseGatewayMemory({
     gateway,
     native,
@@ -132,7 +118,6 @@ function gatewayMemoryPayload(
       typeof snapshot.memory.limitBytes === "number" && snapshot.memory.limitBytes > 0
         ? Math.round((gateway.rssBytes / snapshot.memory.limitBytes) * 100)
         : null,
-    note: notes.join(" ") || undefined,
   };
 }
 

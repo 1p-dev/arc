@@ -70,7 +70,7 @@ type GatewayMemoryPayload = {
   heapUsedMiB: number;
   heapLimitMiB: number;
   percentOfContainerLimit: number | null;
-  note?: string;
+  diagnosis?: { verdict: string; headline: string; nextStep: string; shedableByAgent: boolean };
 };
 
 function withGateway(gateway: Partial<ResourceSnapshot["gateway"]> = {}): ResourceSnapshot {
@@ -107,26 +107,31 @@ describe("resource status gateway memory attribution", () => {
     });
   });
 
-  it("calls a low live-heap share off-heap rather than retention", () => {
+  it("gives advice in exactly one place", () => {
     setResourceMonitorSnapshotForTests(withGateway());
 
-    expect(readGatewayMemoryPayload()?.note).toContain("outside the live JS heap");
+    // A composition note used to sit beside the diagnosis and could contradict
+    // it: on a healthy gateway it said "this is retention: debug.heapsnapshot
+    // will name the retainer" next to a verdict of "no action needed".
+    expect(readGatewayMemoryPayload()).not.toHaveProperty("note");
   });
 
-  it("names a heap snapshot as the next step when live JS dominates", () => {
+  it("does not send a healthy gateway for a heap snapshot", () => {
+    // The reading that caught this on a live host: 946 MiB resident, 633 MiB
+    // of it live JS, at 23% of the container.
     setResourceMonitorSnapshotForTests(
-      withGateway({ heapUsedBytes: 1800 * MIB, heapTotalBytes: 2000 * MIB }),
+      withGateway({
+        rssBytes: 946 * MIB,
+        heapUsedBytes: 633 * MIB,
+        heapTotalBytes: 671 * MIB,
+        externalBytes: 8 * MIB,
+        heapLimitBytes: 1998 * MIB,
+      }),
     );
 
-    const note = readGatewayMemoryPayload()?.note ?? "";
-    expect(note).toContain("live JS objects");
-    expect(note).toContain("debug.heapsnapshot");
-  });
-
-  it("points at heap sizing when resident memory nears V8's ceiling", () => {
-    setResourceMonitorSnapshotForTests(withGateway({ heapLimitBytes: 2400 * MIB }));
-
-    expect(readGatewayMemoryPayload()?.note).toContain("heap ceiling");
+    const gatewayMemory = readGatewayMemoryPayload();
+    expect(gatewayMemory?.diagnosis?.verdict).toBe("healthy");
+    expect(JSON.stringify(gatewayMemory)).not.toContain("heapsnapshot");
   });
 
   it("omits the section for snapshots written before the field existed", () => {

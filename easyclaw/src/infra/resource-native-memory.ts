@@ -155,6 +155,13 @@ export function diagnoseGatewayMemory(params: {
   }
 
   if (liveShare >= 0.6) {
+    // Near V8's ceiling the heap is sized rather than leaking, and a snapshot
+    // of a heap doing exactly what it was configured to do wastes the window.
+    const nearCeiling =
+      gateway.heapLimitBytes > 0 && rss / gateway.heapLimitBytes >= 0.85
+        ? " Resident memory is also close to V8's heap ceiling, so check heap sizing before " +
+          "treating this as a leak."
+        : "";
     return {
       verdict: "js-heap",
       headline:
@@ -162,7 +169,8 @@ export function diagnoseGatewayMemory(params: {
         "JS objects, so this is genuine retention.",
       nextStep:
         "Capture debug.heapsnapshot and attribute the retainer offline. Report it; shedding " +
-        "agent work will not release retained objects.",
+        "agent work will not release retained objects." +
+        nearCeiling,
       shedableByAgent: false,
     };
   }

@@ -161,11 +161,12 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "memory_systems.global_access_get",
     // Operator diagnostics (plugin-registered). These only measure or read, so
     // they belong with the other reads rather than falling through to the
-    // WRITE_SCOPE default. That default made the memory diagnostics unreachable
-    // over shared-token CLI auth, which grants read and cannot grant write --
-    // so the one tool that attributes a runaway gateway RSS could not be run on
-    // a hosted tenant at all while it was happening (#269). The side-effecting
-    // members of the same family stay WRITE below.
+    // WRITE_SCOPE default, which had them demanding write to answer a question
+    // (#269). This lets a read-only operator client run them; note it does NOT
+    // help shared-token CLI auth, which carries no device identity and so has
+    // its scopes cleared entirely -- verified on a live host, where every
+    // READ-scoped method refuses that path too. The side-effecting members of
+    // the same family stay WRITE below.
     "debug.eventloop",
     "debug.meminfo",
     "debug.forge_search",
