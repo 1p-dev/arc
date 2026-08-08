@@ -398,6 +398,27 @@ describe("test harness HTTP provider", () => {
     });
   });
 
+  it("emits Anthropic tool arguments inline when the step asks for it", async () => {
+    const { origin } = await start();
+    await putScenario(origin, "session:test", [
+      {
+        type: "tool_call",
+        name: "read",
+        arguments: { path: "README.md" },
+        argumentsDelivery: "inline",
+      },
+    ]);
+    const response = await post(`${origin}/v1/messages`, {
+      model: "anthropic-128k",
+      stream: true,
+      messages: [{ role: "user", content: [{ type: "text", text: "ordinary user text" }] }],
+      tools: [{ name: "read", input_schema: { type: "object" } }],
+    });
+    const sse = await response.text();
+    expect(sse).toContain('"input":{"path":"README.md"}');
+    expect(sse).not.toContain("input_json_delta");
+  });
+
   it.each([
     ["chat-128k", "openai-completions"],
     ["responses-128k", "openai-responses"],
@@ -457,4 +478,58 @@ describe("test harness HTTP provider", () => {
       totalTokens: input + output,
     });
   });
+
+  // Regression: agency-agent#334. pi's anthropic-messages adapter overwrites the
+  // tool call's arguments at content_block_stop with whatever the input_json_delta
+  // buffer accumulated. A relay that ships the whole input on content_block_start
+  // and streams no delta leaves that buffer empty, so every parameterised call
+  // reached the gateway as `{}`.
+  it.each(["delta" as const, "inline" as const])(
+    "preserves Anthropic tool arguments delivered as %s",
+    async (delivery) => {
+      const { handle, port } = await start();
+      handle.state.setScenario(
+        "pi-session",
+        parseTestHarnessScenario({
+          steps: [
+            {
+              type: "tool_call",
+              name: "read",
+              arguments: { path: "README.md", limit: 10 },
+              argumentsDelivery: delivery,
+            },
+          ],
+        }),
+      );
+      const row = TEST_HARNESS_MODELS.find((entry) => entry.id === "anthropic-128k")!;
+      const model: Model<any> = {
+        id: row.id,
+        name: row.name,
+        api: row.api,
+        provider: TEST_HARNESS_PROVIDER_ID,
+        baseUrl: testHarnessBaseUrl(row.api, port),
+        reasoning: false,
+        input: ["text"],
+        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+        contextWindow: row.contextWindow,
+        maxTokens: row.maxTokens, // secret-scan-ok: model output limit
+        compat: row.compat,
+      };
+      const result = await streamSimple(
+        model,
+        { messages: [{ role: "user", content: "normal prompt", timestamp: Date.now() }] },
+        { apiKey: "test", headers: { "x-easy-harness-session": "pi-session" } },
+      ).result();
+
+      expect(result.content).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            type: "toolCall",
+            name: "read",
+            arguments: { path: "README.md", limit: 10 },
+          }),
+        ]),
+      );
+    },
+  );
 });

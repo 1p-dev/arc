@@ -400,6 +400,21 @@ function toolArguments(
   return JSON.stringify(step.arguments ?? {});
 }
 
+/** Object form of the arguments, for the inline (non-streamed) Anthropic shape. */
+function inlineToolArguments(
+  step: Extract<TestHarnessStep, { type: "tool_call" }>,
+): Record<string, unknown> {
+  if (typeof step.arguments !== "string") return step.arguments ?? {};
+  try {
+    const parsed = JSON.parse(step.arguments) as unknown;
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)
+      : {};
+  } catch {
+    return {};
+  }
+}
+
 function chatUsage(usage: ResolvedUsage) {
   return {
     prompt_tokens: usage.inputTokens, // secret-scan-ok: protocol usage count
@@ -756,6 +771,10 @@ async function streamAnthropic(
       usage: { output_tokens: usage.outputTokens }, // secret-scan-ok: protocol usage count
     });
   } else if (step.type === "tool_call" || step.type === "malformed_tool_call") {
+    // Relays that do not stream tool arguments put the whole object on
+    // content_block_start and emit no input_json_delta. Reproduce that shape
+    // verbatim so the runtime's handling of it stays covered.
+    const inline = step.type === "tool_call" && step.argumentsDelivery === "inline";
     writeAnthropicEvent(res, "content_block_start", {
       type: "content_block_start",
       index: 0,
@@ -763,14 +782,16 @@ async function streamAnthropic(
         type: "tool_use",
         id: step.id ?? randomId("toolu"),
         name: step.name,
-        input: {},
+        input: inline ? inlineToolArguments(step) : {},
       },
     });
-    writeAnthropicEvent(res, "content_block_delta", {
-      type: "content_block_delta",
-      index: 0,
-      delta: { type: "input_json_delta", partial_json: toolArguments(step) },
-    });
+    if (!inline) {
+      writeAnthropicEvent(res, "content_block_delta", {
+        type: "content_block_delta",
+        index: 0,
+        delta: { type: "input_json_delta", partial_json: toolArguments(step) },
+      });
+    }
     writeAnthropicEvent(res, "content_block_stop", { type: "content_block_stop", index: 0 });
     writeAnthropicEvent(res, "message_delta", {
       type: "message_delta",

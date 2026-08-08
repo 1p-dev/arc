@@ -20,6 +20,15 @@ export type TestHarnessStep =
       name: string;
       arguments?: Record<string, unknown> | string;
       id?: string;
+      /**
+       * How Anthropic Messages delivers the arguments. `delta` (the default) is
+       * the conforming shape: an empty `input` on `content_block_start` followed
+       * by `input_json_delta` chunks. `inline` is the non-streaming shape some
+       * Anthropic-compatible relays emit instead -- the complete `input` on
+       * `content_block_start` and no delta at all. Ignored by the OpenAI paths,
+       * which have no inline slot for arguments.
+       */
+      argumentsDelivery?: "delta" | "inline";
     })
   | (TimedStep & {
       type: "malformed_tool_call";
@@ -140,11 +149,19 @@ function normalizeStep(value: unknown, index: number): TestHarnessStep {
       if (args !== undefined && typeof args !== "string" && !isRecord(args)) {
         throw new Error(`steps[${index}].arguments must be an object or string`);
       }
+      if (
+        value.argumentsDelivery !== undefined &&
+        value.argumentsDelivery !== "delta" &&
+        value.argumentsDelivery !== "inline"
+      ) {
+        throw new Error(`steps[${index}].argumentsDelivery must be "delta" or "inline"`);
+      }
       return {
         type,
         name: requiredString(value.name, `steps[${index}].name`),
         ...(args === undefined ? {} : { arguments: args }),
         ...(typeof value.id === "string" && value.id ? { id: value.id } : {}),
+        ...(value.argumentsDelivery === "inline" ? { argumentsDelivery: "inline" as const } : {}),
         ...timed,
       };
     }
