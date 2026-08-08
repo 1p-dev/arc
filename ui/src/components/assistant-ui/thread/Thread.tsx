@@ -20,7 +20,8 @@ import { useSidebarCollapse } from "@/contexts/SidebarCollapseContext";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { useKeyboardOpen } from "@/hooks/use-keyboard-open";
 import { BOTTOM_TAB_BAR_HEIGHT_PX } from "@/components/mobile/BottomTabBar";
-import { useMessageWindow, useChatComposer, useChatHistoryState } from "@/components/assistant-ui/AgentRuntimeProvider";
+import { useMessageWindow, useChatComposer, useChatHistoryState, useChatIsCompacting } from "@/components/assistant-ui/AgentRuntimeProvider";
+import { CompactionRunningIndicator } from "@/components/chat/CompactionRunningIndicator";
 import { chatRoute } from "@/components/assistant-ui/entry-navigation";
 import { findLatestTodoCallRenderKey } from "@/components/chat/todo-visibility";
 import { ArtifactStreamingContext, CompactLayoutContext, HiddenSystemNoticesContext, LatestTodoCallContext, MessageCallbacksContext, NowContext, type MessageCallbacks } from "./contexts";
@@ -592,6 +593,7 @@ const Thread = ({
   // Share it with the composer below so this thread adds no duplicate listener.
   const keyboardOpen = useKeyboardOpen();
   const threadIsRunning = useAuiState((s) => s.thread.isRunning);
+  const isCompacting = useChatIsCompacting();
   const [voiceResponseActive, setVoiceResponseActive] = useState(false);
 
   // Open reveal (see the settle-then-reveal effect below, after the viewport
@@ -1243,6 +1245,22 @@ const Thread = ({
             hero. NOT `centered`: that's forced off on mobile (Index passes
             centerOnEmpty={...&& !isMobile}) so the phone uses the top-aligned
             layout, which would hide the row exactly where we want it. */}
+        {/* Live compaction banner. Sits above the composer rather than in the
+            transcript because compaction can take minutes with no assistant
+            output at all -- the operator otherwise sees a chat that looks
+            frozen, which is exactly how the 79-second run read. */}
+        {!readOnly && isCompacting && (
+          <div
+            className={cn(
+              "mx-auto w-full px-3 pb-1",
+              compact ? "max-w-full" : "max-w-[795px]",
+            )}
+            role="status"
+            aria-live="polite"
+          >
+            <CompactionRunningIndicator />
+          </div>
+        )}
         {readOnly ? (
           <div className="mx-auto w-full max-w-[795px] px-3 pb-3 text-center text-xs text-muted-foreground" role="note">
             {readOnlyNotice ?? "This Engram sleep session is read-only."}

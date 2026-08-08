@@ -36,7 +36,6 @@ import {
 } from "@/components/assistant-ui/thread/thread-navigation";
 import {
   appendAttachmentManifest,
-  blobToBase64,
   buildSignedWorkspaceFileUrl,
   describeChatAttachmentUploadError,
   type ChatAttachmentRef,
@@ -175,6 +174,17 @@ const ChatHistoryContext = createContext<ChatHistoryState>({
 });
 export function useChatHistoryState() { return useContext(ChatHistoryContext); }
 export function useChatLoadingHistory() { return useChatHistoryState().loading; }
+
+/**
+ * True while a compaction is running for this session.
+ *
+ * Deliberately separate from the durable `compaction` system entry: that entry
+ * reaches the browser in a transcript snapshot, which during a run generally
+ * arrives only after the run ends -- so a compaction that took over a minute
+ * showed the operator nothing at all. This comes off the live gateway stream.
+ */
+const ChatCompactionContext = createContext<boolean>(false);
+export function useChatIsCompacting() { return useContext(ChatCompactionContext); }
 
 interface ChatComposerCtx {
   sessionKey: string;
@@ -445,6 +455,7 @@ export function AgentRuntimeProvider({
     queuedMessages,
     queuedCount,
     isRunning,
+    isCompacting,
     isLoadingHistory,
     initialHistoryReady,
     isQueuePaused,
@@ -969,7 +980,6 @@ export function AgentRuntimeProvider({
 
             const fileName = att.name || file.name || `attachment-${Date.now()}`;
             const mimeType = file.type || att.contentType || "application/octet-stream";
-            let fileBase64: string | undefined;
             const ref = await uploadChatAttachment(gateway, agentName, {
               fileName,
               mimeType,
@@ -1004,9 +1014,6 @@ export function AgentRuntimeProvider({
                 const commaIdx = imagePart.image.indexOf(",");
                 rpcAttachment.content = commaIdx >= 0 ? imagePart.image.slice(commaIdx + 1) : imagePart.image;
               }
-            } else if (mimeType.startsWith("audio/")) {
-              fileBase64 = await blobToBase64(file);
-              rpcAttachment.content = fileBase64;
             }
 
             attachments.push(rpcAttachment);
@@ -1014,6 +1021,18 @@ export function AgentRuntimeProvider({
 
           updateProgress(totalBytes, false);
         }
+
+        const requiresDurableOutbox = attachments.some((attachment) =>
+          attachment.mimeType.startsWith("audio/") &&
+          attachment.origin !== "voice-recorder" &&
+          Boolean(attachment.workspaceId && attachment.path)
+        );
+        const sendOptions = firstTurnOverrides || requiresDurableOutbox
+          ? {
+              ...(firstTurnOverrides ? { sessionOverrides: firstTurnOverrides } : {}),
+              ...(requiresDurableOutbox ? { requireDurableOutbox: true } : {}),
+            }
+          : undefined;
 
         if (transformUserMessage) {
           const transformed = transformUserMessage({
@@ -1043,7 +1062,7 @@ export function AgentRuntimeProvider({
             extraSystemPrompt,
             attachments.length > 0 ? attachments : undefined,
             displayText,
-            firstTurnOverrides ? { sessionOverrides: firstTurnOverrides } : undefined,
+            sendOptions,
           );
         } else {
           await submitMessage(
@@ -1051,7 +1070,7 @@ export function AgentRuntimeProvider({
             undefined,
             attachments.length > 0 ? attachments : undefined,
             rawText,
-            firstTurnOverrides ? { sessionOverrides: firstTurnOverrides } : undefined,
+            sendOptions,
           );
         }
       } catch (error) {
@@ -1288,6 +1307,7 @@ export function AgentRuntimeProvider({
       <ChatComposerContext.Provider value={chatComposerCtx}>
       <MessageWindowContext.Provider value={messageWindowCtx}>
       <ChatHistoryContext.Provider value={chatHistoryState}>
+      <ChatCompactionContext.Provider value={isCompacting}>
       <ChatAudioAutoplayTargetsContext.Provider value={audioAutoplayTargets}>
       <ChatAudioPlaybackEventsContext.Provider value={audioPlaybackEvents}>
         <AssistantRuntimeProvider runtime={runtime}>
@@ -1295,6 +1315,7 @@ export function AgentRuntimeProvider({
         </AssistantRuntimeProvider>
       </ChatAudioPlaybackEventsContext.Provider>
       </ChatAudioAutoplayTargetsContext.Provider>
+      </ChatCompactionContext.Provider>
       </ChatHistoryContext.Provider>
       </MessageWindowContext.Provider>
       </ChatComposerContext.Provider>

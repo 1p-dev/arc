@@ -6,9 +6,39 @@ import {
   appendSystemEntryToTranscript,
   type AppendSystemEntryResult,
 } from "../gateway/system-entry.js";
+import { emitAgentEvent } from "../infra/agent-events.js";
 import type { CompactionTriggerPolicyDiagnostics } from "./compaction-boundaries.js";
 
 export const COMPACTION_STATUS_ROLLUP_KEY = "compaction:status";
+
+/**
+ * Tell attached clients a compaction is starting or finishing, right now.
+ *
+ * The durable status entry is the RECORD; this is the LIVE signal, and the two
+ * are not interchangeable. A browser reads the durable entry out of a
+ * transcript snapshot, which during a run generally arrives only once the run
+ * is over -- so a compaction lasting a minute or more rendered as a chat that
+ * sat doing nothing, then jumped. Every compaction path must emit this,
+ * including the ones that skip the durable write because another layer owns it.
+ *
+ * Kept beside the durable writer on purpose: adding a compaction path and
+ * remembering only one of the two is the mistake this pairing exists to make
+ * obvious.
+ */
+export function emitCompactionActivity(params: {
+  runId: string;
+  phase: "start" | "end";
+  completed?: boolean;
+}): void {
+  emitAgentEvent({
+    runId: params.runId,
+    stream: "compaction",
+    data: {
+      phase: params.phase,
+      ...(params.phase === "end" ? { completed: params.completed === true } : {}),
+    },
+  });
+}
 
 export const COMPACTION_STATUS_STATE_VALUES = [
   "running",

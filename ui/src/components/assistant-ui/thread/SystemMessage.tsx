@@ -18,6 +18,7 @@ import { SystemNoticeCard } from "./cards";
 import { HiddenSystemNoticesContext } from "./contexts";
 import type { UiCompactionMarker, UiSystemTimelineEntry } from "@/lib/message-converter";
 import { isChatHistoryOmission } from "@/lib/chat-history-omission";
+import { useChatIsCompacting } from "@/components/assistant-ui/AgentRuntimeProvider";
 
 type SystemEntryRendererProps = {
   content: unknown;
@@ -32,6 +33,7 @@ const SystemEntryRenderer = memo(function SystemEntryRenderer({
 }: SystemEntryRendererProps) {
   const hiddenNotices = useContext(HiddenSystemNoticesContext);
   const threadIsRunning = useAuiState((state) => state.thread.isRunning);
+  const isCompacting = useChatIsCompacting();
   const [animateEntrance] = useState(() => avatarPopClass(createdAt) !== "");
   const historyOmission = custom?.historyOmission;
 
@@ -121,10 +123,16 @@ const SystemEntryRenderer = memo(function SystemEntryRenderer({
       .replace(/\[e:INSTRUCTIONS\][\s\S]*?(\[\/e:INSTRUCTIONS\]|$)/g, "")
       .replace(/\s{2,}/g, " ")
       .trim();
+    // A durable "running" entry outlives the compaction it describes: the
+    // terminal entry that retires it can be lost to a crash or a torn-down
+    // subscription, and on reload the stale row would claim a compaction is
+    // still going. So it renders only while something says one actually is --
+    // the live gateway flag, or a running thread.
     if (
       system.type === "compaction" &&
       system.data?.state === "running" &&
-      !threadIsRunning
+      !threadIsRunning &&
+      !isCompacting
     ) {
       return null;
     }

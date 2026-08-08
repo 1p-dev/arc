@@ -23,6 +23,7 @@ vi.mock("@/gateway/hooks", () => ({
 
 vi.mock("@/components/assistant-ui/AgentRuntimeProvider", () => ({
   useChatComposer: () => ({ sessionKey: "agent:test:aa:compaction-target" }),
+  useChatIsCompacting: () => false,
 }));
 
 import { InlineSystemTimeline } from "@/components/assistant-ui/thread/SystemMessage";

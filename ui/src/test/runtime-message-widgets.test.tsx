@@ -39,6 +39,7 @@ vi.mock("@/hooks/useJobAttentionState", () => ({
 
 vi.mock("@/components/assistant-ui/AgentRuntimeProvider", () => ({
   useChatComposer: () => ({ agentName: "main", sendMessage: vi.fn() }),
+  useChatIsCompacting: () => false,
 }));
 
 vi.mock("@/monitors/hooks", () => ({

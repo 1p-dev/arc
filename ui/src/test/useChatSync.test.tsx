@@ -255,6 +255,8 @@ class MockGatewayClient {
           },
         };
       }
+      case "chat.deliveryCancel":
+        return { ok: true, payload: { cancelled: true } };
       default:
         return { ok: true, payload: params };
     }
@@ -1642,6 +1644,141 @@ describe("useChatSync", () => {
     expect(gateway.request).not.toHaveBeenCalledWith("agent", expect.anything());
   });
 
+  it("routes generic and mixed audio references through durable session input", async () => {
+    const gateway = new MockGatewayClient();
+    const sessionKey = "agent:test:aa:generic-audio-reference";
+    const audioRef = {
+      workspaceId: "workspace-test",
+      path: "attachments/interview.m4a",
+      fileName: "interview.m4a",
+      mimeType: "audio/mp4",
+      size: 140_000_000,
+    };
+    const imageRef = {
+      workspaceId: "workspace-test",
+      path: "attachments/cover.png",
+      fileName: "cover.png",
+      mimeType: "image/png",
+      size: 256,
+    };
+    const message = appendAttachmentManifest("Analyse both files", [audioRef, imageRef]);
+    const { result } = renderHook(
+      () => useChatSync(sessionKey, { agentId: "test" }),
+      { wrapper: createWrapper(gateway) },
+    );
+    await waitFor(() => expect(result.current.isLoadingHistory).toBe(false));
+
+    await act(async () => {
+      await result.current.sendMessage(
+        message,
+        "Keep the answer concise.",
+        [
+          {
+            ...audioRef,
+            content: "YXVkaW8tbXVzdC1ub3QtZW50ZXItdGhlLWFnZW50LWZyYW1l",
+            url: "https://example.test/signed/interview.m4a",
+          },
+          { ...imageRef, content: "image-bytes" },
+        ],
+        "Analyse both files",
+        { sessionOverrides: { model: "test/model" } },
+      );
+    });
+
+    expect(gateway.request).toHaveBeenCalledWith(
+      "chat.appendMessage",
+      expect.objectContaining({
+        sessionKey,
+        message,
+        displayText: "Analyse both files",
+        extraSystemPrompt: "Keep the answer concise.",
+        sessionOverrides: { model: "test/model" },
+        idempotencyKey: expect.any(String),
+        startTurn: true,
+      }),
+    );
+    expect(gateway.request).not.toHaveBeenCalledWith("agent", expect.anything());
+  });
+
+  it("keeps image-only attachments on the inline agent transport", async () => {
+    const gateway = new MockGatewayClient();
+    const sessionKey = "agent:test:aa:image-only-inline";
+    const { result } = renderHook(
+      () => useChatSync(sessionKey, { agentId: "test" }),
+      { wrapper: createWrapper(gateway) },
+    );
+    await waitFor(() => expect(result.current.isLoadingHistory).toBe(false));
+
+    await act(async () => {
+      await result.current.sendMessage("Describe this image", undefined, [{
+        mimeType: "image/png",
+        fileName: "diagram.png",
+        content: "image-base64",
+        workspaceId: "workspace-test",
+        path: "attachments/diagram.png",
+      }]);
+    });
+
+    expect(gateway.request).toHaveBeenCalledWith(
+      "agent",
+      expect.objectContaining({
+        attachments: [{
+          mimeType: "image/png",
+          fileName: "diagram.png",
+          content: "image-base64",
+        }],
+      }),
+    );
+    expect(gateway.request).not.toHaveBeenCalledWith("chat.appendMessage", expect.anything());
+  });
+
+  it("cancels a generic audio delivery through the durable delivery method", async () => {
+    const gateway = new MockGatewayClient();
+    const sessionKey = "agent:test:aa:cancel-generic-audio";
+    const clientId = "generic-audio-browser-row";
+    const audioRef = {
+      workspaceId: "workspace-test",
+      path: "attachments/long-recording.m4a",
+      fileName: "long-recording.m4a",
+      mimeType: "audio/mp4",
+      size: 140_000_000,
+    };
+    window.localStorage.setItem(
+      `agency-agent:chat-queue:${sessionKey}`,
+      JSON.stringify({
+        version: 1,
+        paused: true,
+        pending: [{
+          kind: "message",
+          id: clientId,
+          createdAt: Date.now(),
+          sessionKey,
+          text: appendAttachmentManifest("", [audioRef]),
+          displayText: "Long recording",
+          attachments: [audioRef],
+        }],
+      }),
+    );
+    const { result } = renderHook(
+      () => useChatSync(sessionKey, { agentId: "test" }),
+      { wrapper: createWrapper(gateway) },
+    );
+    await waitFor(() => expect(result.current.queuedCount).toBe(1));
+
+    await act(async () => {
+      await result.current.sendNowFromQueue(clientId);
+    });
+    await waitFor(() => expect(result.current.queuedMessages[0]?.status).toBe("delivering"));
+
+    act(() => result.current.removeQueuedMessage(clientId));
+
+    expect(gateway.request).toHaveBeenCalledWith("chat.deliveryCancel", {
+      sessionKey,
+      idempotencyKey: clientId,
+    });
+    await waitFor(() => expect(result.current.queuedCount).toBe(0));
+  });
+
   it("keeps a server-receipted voice delivery owned across a gateway restart", async () => {
     const gateway = new MockGatewayClient();
     gateway.snapshot = { bootedAtMs: 10_000 };
@@ -2258,6 +2395,82 @@ describe("useChatSync", () => {
 
     await waitFor(() => expect(result.current.queuedCount).toBe(0));
     expect(JSON.stringify(result.current.messages)).toContain("replacement reply survives");
+  });
+
+  it("reports a compaction as live activity even with no tracked run", async () => {
+    // Compaction can start without this client tracking a run (a manual
+    // /compact, or another tab's run). The untracked-run guard drops every
+    // other stream in that case, which is why compaction "often seems to miss"
+    // showing as activity.
+    const gateway = new MockGatewayClient();
+    const sessionKey = "agent:test:aa:compaction-activity";
+    const { result } = renderHook(
+      () => useChatSync(sessionKey, { agentId: "test" }),
+      { wrapper: createWrapper(gateway) },
+    );
+    await waitFor(() => expect(result.current.isLoadingHistory).toBe(false));
+    expect(result.current.isCompacting).toBe(false);
+
+    act(() => {
+      gateway.emit("agent", {
+        sessionKey,
+        runId: "untracked-compaction-run",
+        stream: "compaction",
+        data: { phase: "start" },
+      });
+    });
+
+    await waitFor(() => expect(result.current.isCompacting).toBe(true));
+    expect(result.current.isRunning).toBe(true);
+
+    act(() => {
+      gateway.emit("agent", {
+        sessionKey,
+        runId: "untracked-compaction-run",
+        stream: "compaction",
+        data: { phase: "end", completed: true },
+      });
+    });
+
+    await waitFor(() => expect(result.current.isCompacting).toBe(false));
+  });
+
+  it("clears a compaction flag when the run ends without a compaction end event", async () => {
+    // A dropped end event must not latch the indicator on forever.
+    const gateway = new MockGatewayClient();
+    const sessionKey = "agent:test:aa:compaction-latch";
+    const { result } = renderHook(
+      () => useChatSync(sessionKey, { agentId: "test" }),
+      { wrapper: createWrapper(gateway) },
+    );
+    await waitFor(() => expect(result.current.isLoadingHistory).toBe(false));
+
+    act(() => {
+      gateway.emit("agent", {
+        sessionKey,
+        runId: "run-1",
+        stream: "lifecycle",
+        data: { phase: "start" },
+      });
+      gateway.emit("agent", {
+        sessionKey,
+        runId: "run-1",
+        stream: "compaction",
+        data: { phase: "start" },
+      });
+    });
+    await waitFor(() => expect(result.current.isCompacting).toBe(true));
+
+    act(() => {
+      gateway.emit("agent", {
+        sessionKey,
+        runId: "run-1",
+        stream: "lifecycle",
+        data: { phase: "end" },
+      });
+    });
+
+    await waitFor(() => expect(result.current.isCompacting).toBe(false));
   });
 
   it("does not bind batch siblings to a final-seam replacement run", async () => {

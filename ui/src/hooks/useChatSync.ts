@@ -243,6 +243,8 @@ export type QueuedChatMessagePreview = {
   status?: "delivering";
   /** Visible explanation when delivery needs explanation or user action. */
   deliveryIssue?: string;
+  /** The server still owns a cancellable queued or preprocessing delivery. */
+  cancellable?: boolean;
 } | {
   kind: "session-settings";
   id: string;
@@ -323,6 +325,17 @@ export interface UseChatSyncResult {
   queuedMessages: QueuedChatMessagePreview[];
   queuedCount: number;
   isRunning: boolean;
+  /**
+   * A compaction is in flight for this session RIGHT NOW.
+   *
+   * Driven by the gateway's live `compaction` stream rather than by the durable
+   * status entry. The durable entry is written to the transcript when
+   * compaction starts, but the browser typically only sees it in the post-run
+   * snapshot -- by which time its terminal pair has arrived too, so a
+   * compaction that took 79 seconds rendered as though it never happened. This
+   * flag is the live signal.
+   */
+  isCompacting: boolean;
   /** True until the first history fetch for this session resolves. Lets the
    *  Thread drive its open skeleton off the single authoritative loader instead
    *  of a separate seed fetch in SessionContext. */
@@ -1975,13 +1988,21 @@ function isPendingSendInFlight(pending: PendingQueueItem): boolean {
     (pending.status === "sending" || pending.status === "delivering");
 }
 
-function isDurableVoiceReferenceSend(pending: PendingSend): boolean {
-  const voiceAttachments = pending.attachments?.filter(
-    (attachment) => attachment.origin === "voice-recorder",
+function isDurableAttachmentReferenceSend(pending: PendingSend): boolean {
+  const audioAttachments = pending.attachments?.filter(
+    (attachment) => attachment.mimeType.startsWith("audio/"),
   ) ?? [];
-  return voiceAttachments.length > 0 && voiceAttachments.every(
+  return audioAttachments.length > 0 && audioAttachments.every(
     (attachment) => Boolean(attachment.workspaceId && attachment.path),
   );
+}
+
+function hasGenericAudioReference(attachments: RpcAttachment[] | undefined): boolean {
+  return attachments?.some((attachment) =>
+    attachment.origin !== "voice-recorder" &&
+    attachment.mimeType.startsWith("audio/") &&
+    Boolean(attachment.workspaceId && attachment.path)
+  ) ?? false;
 }
 
 function deleteLocalVoiceJobs(items: PendingQueueItem[]): void {
@@ -2475,6 +2496,17 @@ export function useChatSync(
   const [sessionModelFallback, setSessionModelFallback] = useState<SessionModelFallback | null>(
     null,
   );
+  // Live compaction flag. Set from the gateway's `compaction` stream and
+  // cleared both on its end phase and whenever the run stops, so a missed end
+  // event can never latch a permanent "compacting" indicator. Declared before
+  // setIsRunning because that is where the clear happens.
+  const [isCompacting, _setIsCompacting] = useState(false);
+  const isCompactingRef = useRef(false);
+  const setIsCompacting = useCallback((v: boolean) => {
+    if (isCompactingRef.current === v) return;
+    isCompactingRef.current = v;
+    _setIsCompacting(v);
+  }, []);
   // Streaming state
   const [isRunning, _setIsRunning] = useState(false);
   const isRunningRef = useRef(false);
@@ -2482,8 +2514,9 @@ export function useChatSync(
     const wasRunning = isRunningRef.current;
     isRunningRef.current = v;
     if (v && !wasRunning) runAdoptedAtRef.current = Date.now();
+    if (!v) setIsCompacting(false);
     _setIsRunning(v);
-  }, []);
+  }, [setIsCompacting]);
   const streamTextRef = useRef("");           // Full target text from gateway
   const displayedTextRef = useRef("");        // Currently displayed (animated) text
   const streamToolsRef = useRef<ActiveTool[]>([]);
@@ -4373,6 +4406,36 @@ export function useChatSync(
         return;
       }
 
+      // Compaction is handled ABOVE the run-tracking guard on purpose.
+      //
+      // Compaction can run without this client tracking a run -- a manual
+      // /compact, or a compaction adopted from another tab -- and the guard
+      // below drops every event for an untracked run. Handling it here is what
+      // makes compaction count as activity rather than looking like a frozen
+      // chat: the operator reported it "often seems to miss that".
+      if (p.stream === "compaction") {
+        const phase = p.data?.phase;
+        if (phase === "start") {
+          setIsCompacting(true);
+          if (!isRunningRef.current) {
+            streamGenRef.current += 1;
+            setIsRunning(true);
+            setStreamingMessage((prev) => prev ?? {
+              role: "assistant",
+              content: [],
+              createdAt: new Date(),
+            });
+          }
+          chatDebug.log("state", "compaction-start", { sessionKey, runId: p.runId },
+            `gen=${streamGenRef.current}`);
+        } else if (phase === "end") {
+          setIsCompacting(false);
+          chatDebug.log("state", "compaction-end", { sessionKey, runId: p.runId },
+            `completed=${String(p.data?.completed)}`);
+        }
+        return;
+      }
+
       // Ignore events from runs we're not tracking
       if (!activeRunIdRef.current || p.runId !== activeRunIdRef.current) {
         chatDebug.log("state", "event-ignored", { sessionKey, runId: p.runId },
@@ -5361,6 +5424,7 @@ export function useChatSync(
       return;
     }
 
+    const durableReferenceSend = isDurableAttachmentReferenceSend(pending);
     chatDebug.log(
       "ui",
       "send-message",
@@ -5369,7 +5433,7 @@ export function useChatSync(
         runId: pending.id,
         data: {
           clientId: pending.id,
-          transport: isDurableVoiceReferenceSend(pending) ? "session-input" : "agent",
+          transport: durableReferenceSend ? "session-input" : "agent",
           messageChars: pending.text.length,
           attachmentCount: pending.attachments?.length ?? 0,
         },
@@ -5377,21 +5441,26 @@ export function useChatSync(
       `text=${pending.text.length} attachments=${pending.attachments?.length ?? 0}`,
     );
 
-    if (pending.text.trimStart().startsWith("/")) {
+    if (pending.text.trimStart().startsWith("/") && !durableReferenceSend) {
       await sendSlashCommand(pending);
       return;
     }
 
-    if (isDurableVoiceReferenceSend(pending)) {
+    if (durableReferenceSend) {
       const attemptId = pending.serverAttemptId ?? pending.id;
+      const voiceRecorderOnly = pending.attachments?.every(
+        (attachment) =>
+          !attachment.mimeType.startsWith("audio/") || attachment.origin === "voice-recorder",
+      ) ?? false;
       try {
         const response = await gateway.request("chat.appendMessage", {
           sessionKey: key,
           role: "user",
           message: pending.text,
-          displayText: pending.displayText?.trim() || "Voice note",
+          displayText: pending.displayText?.trim() || (voiceRecorderOnly ? "Voice note" : "Audio attachment"),
           idempotencyKey: attemptId,
           startTurn: true,
+          ...(pending.extraSystemPrompt ? { extraSystemPrompt: pending.extraSystemPrompt } : {}),
           ...(pending.sessionOverrides ? { sessionOverrides: pending.sessionOverrides } : {}),
         });
         if (!response.ok) {
@@ -5432,11 +5501,11 @@ export function useChatSync(
           isQueuePausedRef.current,
           editingQueuedIdRef.current,
         )) {
-          toast.error("The voice note was accepted, but this tab couldn’t save its delivery receipt. Keep this chat open while it appears.");
+          toast.error("The attachment was accepted, but this tab couldn’t save its delivery receipt. Keep this chat open while it appears.");
         }
         chatDebug.log(
           "ui",
-          "voice-send-accepted",
+          "reference-send-accepted",
           {
             sessionKey: key,
             runId: attemptId,
@@ -5444,7 +5513,7 @@ export function useChatSync(
           },
           `deliveryId=${deliveryId}`,
         );
-        void syncTranscriptDelta("voice-send-accepted");
+        void syncTranscriptDelta("reference-send-accepted");
       } catch (error) {
         restoreUnpersistedSend(pending, error);
       }
@@ -5966,8 +6035,9 @@ export function useChatSync(
       ...pendingSendsRef.current,
       pending,
     ];
+    const genericAudioReference = hasGenericAudioReference(attachments);
     if (
-      options?.requireDurableOutbox &&
+      (options?.requireDurableOutbox || genericAudioReference) &&
       !persistQueueBeforeTransport(
         key,
         nextPending,
@@ -5976,7 +6046,9 @@ export function useChatSync(
       )
     ) {
       throw new Error(
-        "This browser couldn’t save the voice note in Delivery. It is still available in the recorder.",
+        genericAudioReference
+          ? "This browser couldn’t save the attachment in Delivery, so it was not sent."
+          : "This browser couldn’t save the voice note in Delivery. It is still available in the recorder.",
       );
     }
     syncPendingSends(nextPending);
@@ -6022,9 +6094,9 @@ export function useChatSync(
     return true;
   }, [syncPendingSends]);
 
-  // A delivering row without a delivery issue was already accepted into the
-  // running turn and cannot be retracted. A "Next turn" row is still pending in
-  // the server follow-up queue and can be cancelled by its stable run id.
+  // A durable attachment delivery can be cancelled while it is queued or
+  // preprocessing. Other delivering rows are already owned by the running turn;
+  // only a reported next-turn delivery can still be retracted.
   const isInFlight = (id: string) => {
     const pending = pendingSendsRef.current.find((candidate) => candidate.id === id);
     return pending ? isPendingSendInFlight(pending) : false;
@@ -6034,11 +6106,19 @@ export function useChatSync(
     const item = pendingSendsRef.current.find((pending) => pending.id === id);
     if (!item || !isPendingSend(item)) return;
     if (isInFlight(id)) {
-      if (!item.deliveryIssue) return;
-      void gateway.request("chat.abort", {
-        sessionKey: item.sessionKey,
-        runId: item.id,
-      }).then((response) => {
+      const isDurableDelivery = Boolean(item.serverDeliveryId);
+      if (!isDurableDelivery && !item.deliveryIssue) return;
+      const method = isDurableDelivery ? "chat.deliveryCancel" : "chat.abort";
+      const params = isDurableDelivery
+        ? {
+            sessionKey: item.sessionKey,
+            idempotencyKey: item.serverAttemptId ?? item.id,
+          }
+        : {
+            sessionKey: item.sessionKey,
+            runId: item.id,
+          };
+      void gateway.request(method, params).then((response) => {
         const cancelled =
           response.ok &&
           (response.payload as { cancelled?: boolean } | undefined)?.cancelled === true;
@@ -6049,6 +6129,7 @@ export function useChatSync(
         syncPendingSends(
           pendingSendsRef.current.filter((pending) => pending.id !== item.id),
         );
+        deleteLocalVoiceJobs([item]);
       }).catch(() => {
         toast.error("Couldn’t remove this message. Please try again.");
       });
@@ -6407,6 +6488,7 @@ export function useChatSync(
           ? "delivering"
           : undefined,
         deliveryIssue: pending.deliveryIssue,
+        cancellable: Boolean(pending.serverDeliveryId),
       }];
     }),
     [pendingSends],
@@ -6721,6 +6803,7 @@ export function useChatSync(
     queuedMessages,
     queuedCount,
     isRunning,
+    isCompacting,
     isLoadingHistory,
     initialHistoryReady,
     isQueuePaused,

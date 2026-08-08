@@ -48,7 +48,10 @@ import {
   type CompactionImpossibleFitReason,
 } from "../compaction-policy.js";
 import { createEasyCompactionContinuationGate } from "../compaction-scheduler.js";
-import { appendCompactionStatusToTranscript } from "../compaction-status.js";
+import {
+  appendCompactionStatusToTranscript,
+  emitCompactionActivity,
+} from "../compaction-status.js";
 import {
   describeUnknownOverflowShape,
   detectContextOverflow,
@@ -1664,6 +1667,9 @@ export async function runEmbeddedPiAgent(
               if (overflowEngineOwnsCompaction) {
                 durableOverflowCompactionStarted = writeDurableOverflowCompactionStatus("running");
               }
+              // See the local_easy path: attached clients need a live signal,
+              // not only the durable entry they may not read until afterwards.
+              emitCompactionActivity({ runId: params.runId, phase: "start" });
               if (overflowHookRunner?.hasHooks("before_compaction")) {
                 try {
                   await overflowHookRunner.runBeforeCompaction(
@@ -1738,6 +1744,11 @@ export async function runEmbeddedPiAgent(
                 );
                 compactResult = { ok: false, compacted: false, reason: String(compactErr) };
               }
+              emitCompactionActivity({
+                runId: params.runId,
+                phase: "end",
+                completed: compactResult.ok && compactResult.compacted,
+              });
               if (durableOverflowCompactionStarted) {
                 writeDurableOverflowCompactionStatus(
                   params.abortSignal?.aborted
@@ -2293,6 +2304,16 @@ export async function runEmbeddedPiAgent(
             if (localEngineOwnsCompaction) {
               durableLocalCompactionStarted = writeDurableLocalCompactionStatus("running");
             }
+            // Live "we are compacting" signal for attached clients.
+            //
+            // Emitted for EVERY local compaction, not only when the engine owns
+            // it: the durable status entry above reaches a browser in a
+            // transcript snapshot, which during a run generally arrives after
+            // the run has finished, so a compaction lasting minutes showed the
+            // operator a chat that simply sat there. Only the pi auto-compaction
+            // subscriber emitted this stream before, which is why the Easy path
+            // -- the one that actually runs here -- was invisible.
+            emitCompactionActivity({ runId: params.runId, phase: "start" });
             if (localEngineOwnsCompaction && hookRunner?.hasHooks("before_compaction")) {
               try {
                 await hookRunner.runBeforeCompaction(
@@ -2340,6 +2361,11 @@ export async function runEmbeddedPiAgent(
                 `[compaction] mechanism=local_easy outcome=failed error=${describeUnknownError(error)}`,
               );
             }
+            emitCompactionActivity({
+              runId: params.runId,
+              phase: "end",
+              completed: compactResult.ok && compactResult.compacted,
+            });
             if (durableLocalCompactionStarted) {
               writeDurableLocalCompactionStatus(
                 params.abortSignal?.aborted
