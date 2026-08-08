@@ -1,4 +1,5 @@
 import type { Api, Model } from "@earendil-works/pi-ai";
+import type { OpenClawConfig } from "../../config/config.js";
 import type { AgentCompactionIdentifierPolicy } from "../../config/types.agent-defaults.js";
 import { createSessionManagerRuntimeRegistry } from "./session-manager-runtime-registry.js";
 
@@ -28,6 +29,20 @@ export type CompactionSafeguardRuntimeValue = {
    * (extensionRunner.initialize() is never called in that path).
    */
   model?: Model<Api>;
+  /**
+   * What the compactor needs to rotate accounts within its own provider.
+   *
+   * The compactor dispatches directly (safeguard -> summarizeInStagesV2), never
+   * through the runner, so it never inherited the runner's account failover.
+   * These carry the inputs `selectAuthProfile` and `getApiKeyForModel` need;
+   * absent, the compactor falls back to the single pre-resolved binding, which
+   * is what it did before rotation existed.
+   */
+  cfg?: OpenClawConfig;
+  agentDir?: string;
+  workspaceDir?: string;
+  /** The active candidate's account. A preference, never a lock. */
+  authProfileId?: string;
   recentTurnsPreserve?: number;
   qualityGuardEnabled?: boolean;
   qualityGuardMaxRetries?: number;

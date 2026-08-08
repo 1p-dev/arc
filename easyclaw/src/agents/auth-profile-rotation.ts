@@ -1,0 +1,387 @@
+// Run an operation across a provider's accounts, rotating when one of them is
+// the thing that failed.
+//
+// The runner has always done this, but as closures inside `runEmbeddedPiSession`
+// that capture a dozen mutable locals -- so every OTHER dispatch path in the
+// gateway silently got "one account, never rotate". The compactor is where that
+// surfaced: it dispatches directly, so an operator with several Anthropic
+// accounts (two expired) saw `403 terminated` on every compaction while normal
+// turns rotated to the healthy account and carried on.
+//
+// This is the extracted loop, deliberately free of any caller's vocabulary.
+// It decides NOTHING on its own: order, cooldowns and the "a pin is a
+// preference, not a lock" rule all come from `selectAuthProfile`; credential
+// resolution from `getApiKeyForModel`; failure classification from
+// `resolveAuthProfileFailureReason`; benching from `markAuthProfileFailure`.
+// The only thing added here is the loop itself.
+//
+// Rotation is always PROVIDER-SCOPED: candidates come from
+// `listProfilesForProvider` for the model's own provider, so this can never
+// send one provider's credential to another (the F5 2026-08-02 guard).
+//
+// NOT to be confused with `api-key-rotation.ts`, which rotates a list of raw
+// environment API keys for a provider (media understanding, Gemini
+// embeddings). That one knows nothing about the auth-profile store, cooldowns,
+// OAuth or benching, and is right for what it does. This is the store-backed
+// account rotation. Pick by whether the credentials are env vars or profiles.
+
+import type { Api, Model } from "@earendil-works/pi-ai";
+import type { OpenClawConfig } from "../config/config.js";
+import { prepareProviderRuntimeAuth } from "../plugins/provider-runtime.runtime.js";
+import {
+  type AuthProfileStore,
+  listProfilesForProvider,
+  loadAuthProfileStoreForRuntime,
+  markAuthProfileFailure,
+  selectAuthProfile,
+} from "./auth-profiles.js";
+import { resolveAuthProfileFailureReason } from "./cooldown/failure-signal.js";
+import { describeFailoverError } from "./failover-error.js";
+import { getApiKeyForModel } from "./model-auth.js";
+
+// Injected rather than imported directly at each call site, matching
+// auth-profiles/usage.ts: the store read and the credential resolution both
+// touch the filesystem and the keychain, which a unit test must not.
+const rotationDeps = {
+  loadAuthProfileStoreForRuntime,
+  getApiKeyForModel,
+  prepareProviderRuntimeAuth,
+  markAuthProfileFailure,
+};
+
+export const __testing = {
+  setDepsForTest(overrides: Partial<typeof rotationDeps> | null) {
+    rotationDeps.loadAuthProfileStoreForRuntime =
+      overrides?.loadAuthProfileStoreForRuntime ?? loadAuthProfileStoreForRuntime;
+    rotationDeps.getApiKeyForModel = overrides?.getApiKeyForModel ?? getApiKeyForModel;
+    rotationDeps.prepareProviderRuntimeAuth =
+      overrides?.prepareProviderRuntimeAuth ?? prepareProviderRuntimeAuth;
+    rotationDeps.markAuthProfileFailure =
+      overrides?.markAuthProfileFailure ?? markAuthProfileFailure;
+  },
+};
+
+/**
+ * The credential one attempt runs on. `profileId` is absent on the env-key
+ * path, where there is exactly one binding and nothing to rotate to.
+ */
+export type AuthProfileBinding = {
+  profileId?: string;
+  apiKey?: string;
+  /** Set only when the provider plugin rewrites it for this account. */
+  baseUrl?: string;
+  /**
+   * Request headers to send WITH this binding. Never assemble these yourself
+   * from a value resolved before rotation -- see `inheritedHeaders`.
+   */
+  headers?: Record<string, string>;
+  /** True once this is not the account the caller started on. */
+  rotated: boolean;
+};
+
+/**
+ * Headers that carry a credential rather than describing the request.
+ *
+ * These are dropped the moment we move to a different account, because a
+ * provider client merges caller headers OVER the auth it derives from the api
+ * key (pi-ai's `mergeHeaders(..., optionsHeaders)` puts them last). Carrying
+ * the original account's `authorization` alongside the new account's key would
+ * send the dead credential and make rotation look like it ran while changing
+ * nothing -- the exact failure this module exists to fix, one layer down.
+ */
+const CREDENTIAL_HEADER_NAMES = new Set([
+  "authorization",
+  "x-api-key",
+  "api-key",
+  "cf-aig-authorization",
+]);
+
+/**
+ * Drop credential headers resolved for a DIFFERENT account, keeping everything
+ * else (beta flags, routing and identity headers) intact.
+ */
+export function stripCredentialHeaders(
+  headers: Record<string, string> | undefined,
+): Record<string, string> | undefined {
+  if (!headers) {
+    return undefined;
+  }
+  const kept = Object.entries(headers).filter(
+    ([name]) => !CREDENTIAL_HEADER_NAMES.has(name.toLowerCase()),
+  );
+  return kept.length === Object.keys(headers).length ? headers : Object.fromEntries(kept);
+}
+
+export type AuthProfileRotationEvent =
+  | { kind: "rotate"; from: string; to: string; reason: string; message: string }
+  | { kind: "probe"; profileId: string }
+  | { kind: "exhausted"; tried: number; message: string }
+  | { kind: "resolve_failed"; profileId: string; message: string };
+
+export type AuthProfileRotationParams<T> = {
+  model: Model<Api>;
+  cfg?: OpenClawConfig;
+  agentDir?: string;
+  workspaceDir?: string;
+  /** The caller's pinned/active account. A preference, never a lock. */
+  preferredProfileId?: string;
+  /**
+   * The binding the caller would have used on its own. Used verbatim when the
+   * provider has no auth profiles, and as the fallback when the store cannot be
+   * read -- so a provider on an env key behaves exactly as it did before
+   * rotation was introduced.
+   */
+  fallback: Omit<AuthProfileBinding, "rotated" | "headers">;
+  /**
+   * Headers already resolved for `preferredProfileId`. Passed straight through
+   * on the caller's own account and stripped of credentials on any other, so
+   * `attempt` can use `binding.headers` without knowing rotation happened.
+   */
+  inheritedHeaders?: Record<string, string>;
+  attempt: (binding: AuthProfileBinding) => Promise<T>;
+  /**
+   * Allow ONE last-resort attempt on a cooled account when every candidate is
+   * benched. Right for callers where giving up is worse than a likely-doomed
+   * request (compaction: the thread cannot continue without it); wrong for
+   * callers that have somewhere better to fail over to.
+   */
+  allowCooldownProbe?: boolean;
+  onEvent?: (event: AuthProfileRotationEvent) => void;
+  now?: () => number;
+};
+
+/**
+ * Failures that mean THIS ACCOUNT cannot serve the request, so trying the next
+ * one is worth a round trip.
+ *
+ * A whitelist, deliberately, rather than the excludes-list
+ * `resolveAuthProfileFailureReason` applies on its own. Rotation costs a live
+ * provider call per account and benches the account it moves off, so anything
+ * not positively identified as account-specific -- an overflow, a malformed
+ * request, an empty response, a bug in the caller -- must surface as itself
+ * instead of quietly burning the operator's remaining accounts.
+ */
+const ROTATE_WORTHY_REASONS = new Set(["auth", "auth_permanent", "billing", "rate_limit"]);
+
+/**
+ * Should this error move the work to a different account?
+ *
+ * Runs the failure through the SAME classifier the runner uses, so a transient
+ * provider throttle (Anthropic's bare "Rate limited") or a provider-wide 529
+ * resolves to "do not bench this account" here exactly as it does there.
+ */
+export function isAuthProfileRotationWorthy(error: unknown): {
+  rotate: boolean;
+  reason: string;
+  message: string;
+} {
+  const { reason, message } = describeFailoverError(error);
+  const profileReason = resolveAuthProfileFailureReason(reason ?? null, message);
+  if (!profileReason || !ROTATE_WORTHY_REASONS.has(profileReason)) {
+    return { rotate: false, reason: profileReason ?? reason ?? "unclassified", message };
+  }
+  return { rotate: true, reason: profileReason, message };
+}
+
+function loadStore(agentDir?: string): AuthProfileStore | null {
+  try {
+    return rotationDeps.loadAuthProfileStoreForRuntime(agentDir, {
+      readOnly: true,
+      allowKeychainPrompt: false,
+      mode: "canonical-no-external-sync",
+    });
+  } catch {
+    return null;
+  }
+}
+
+async function resolveBinding(params: {
+  model: Model<Api>;
+  cfg?: OpenClawConfig;
+  agentDir?: string;
+  workspaceDir?: string;
+  store: AuthProfileStore;
+  profileId: string;
+  rotated: boolean;
+  inheritedHeaders?: Record<string, string>;
+}): Promise<AuthProfileBinding> {
+  const headers = params.rotated
+    ? stripCredentialHeaders(params.inheritedHeaders)
+    : params.inheritedHeaders;
+  const resolved = await rotationDeps.getApiKeyForModel({
+    model: params.model,
+    cfg: params.cfg,
+    profileId: params.profileId,
+    store: params.store,
+    agentDir: params.agentDir,
+  });
+  if (!resolved.apiKey) {
+    if (resolved.mode !== "aws-sdk") {
+      throw new Error(
+        `No API key resolved for provider "${params.model.provider}" (auth mode: ${resolved.mode}).`,
+      );
+    }
+    return { profileId: resolved.profileId ?? params.profileId, headers, rotated: params.rotated };
+  }
+  // A provider plugin may rewrite the base URL or swap in a per-account runtime
+  // token. Skipping it would send one account's credential to another account's
+  // endpoint.
+  const prepared = await rotationDeps.prepareProviderRuntimeAuth({
+    provider: params.model.provider,
+    config: params.cfg,
+    workspaceDir: params.workspaceDir,
+    env: process.env,
+    context: {
+      config: params.cfg,
+      agentDir: params.agentDir,
+      workspaceDir: params.workspaceDir,
+      env: process.env,
+      provider: params.model.provider,
+      modelId: params.model.id,
+      model: params.model,
+      apiKey: resolved.apiKey, // secret-scan-ok -- resolved credential handed to the provider plugin
+      authMode: resolved.mode,
+      profileId: resolved.profileId,
+    },
+  });
+  return {
+    profileId: resolved.profileId ?? params.profileId,
+    apiKey: prepared?.apiKey ?? resolved.apiKey, // secret-scan-ok -- resolved provider credential, not a literal
+    baseUrl: prepared?.baseUrl,
+    headers,
+    rotated: params.rotated,
+  };
+}
+
+/**
+ * Run `attempt` once per usable account of the model's provider until one
+ * succeeds.
+ *
+ * A failure that is not account-specific propagates from the first attempt --
+ * rotating on it would burn healthy accounts on a problem no account can fix.
+ */
+export async function runWithAuthProfileRotation<T>(
+  params: AuthProfileRotationParams<T>,
+): Promise<T> {
+  const provider = params.model.provider;
+  const attemptFallback = () =>
+    params.attempt({ ...params.fallback, headers: params.inheritedHeaders, rotated: false });
+  const store = loadStore(params.agentDir);
+  const candidates = store ? listProfilesForProvider(store, provider) : [];
+  if (!store || candidates.length === 0) {
+    // Env key, inline key, or an unreadable store: one binding, no rotation.
+    return attemptFallback();
+  }
+
+  const tried = new Set<string>();
+  // One-shot, mirroring the runner: three benched accounts should cost one
+  // hopeful request, not three guaranteed failures.
+  let probeAvailable = params.allowCooldownProbe ?? true;
+  let lastError: unknown;
+
+  for (;;) {
+    const selection = selectAuthProfile({
+      cfg: params.cfg,
+      store,
+      provider,
+      preferredProfile: params.preferredProfileId,
+      exclude: tried,
+      allowCooldownProbe: probeAvailable,
+      now: params.now?.(),
+    });
+    const profileId = selection.profileId;
+    if (!profileId || (selection.allInCooldown && !selection.isProbe)) {
+      break;
+    }
+    if (selection.isProbe) {
+      probeAvailable = false;
+      params.onEvent?.({ kind: "probe", profileId });
+    }
+
+    let binding: AuthProfileBinding;
+    try {
+      binding = await resolveBinding({
+        model: params.model,
+        cfg: params.cfg,
+        agentDir: params.agentDir,
+        workspaceDir: params.workspaceDir,
+        store,
+        profileId,
+        // The inherited headers were resolved for the caller's own account, so
+        // they are only safe to reuse verbatim on that same account. That is
+        // the first attempt -- unless the caller named an account and the
+        // selector already yielded off it (a cooled pin), in which case attempt
+        // one is ALREADY somewhere else. Without a named account we cannot tell
+        // the two apart, so the first attempt keeps its headers: a provider
+        // whose credential lives only in a header (a gateway's
+        // `cf-aig-authorization`) must not lose it to a rotation that has not
+        // happened yet.
+        rotated:
+          tried.size > 0 ||
+          (params.preferredProfileId !== undefined && profileId !== params.preferredProfileId),
+        inheritedHeaders: params.inheritedHeaders,
+      });
+    } catch (error) {
+      tried.add(profileId);
+      lastError = error;
+      params.onEvent?.({
+        kind: "resolve_failed",
+        profileId,
+        message: describeFailoverError(error).message,
+      });
+      continue;
+    }
+
+    try {
+      return await params.attempt(binding);
+    } catch (error) {
+      const verdict = isAuthProfileRotationWorthy(error);
+      if (!verdict.rotate) {
+        throw error;
+      }
+      lastError = error;
+      tried.add(profileId);
+      await rotationDeps
+        .markAuthProfileFailure({
+          store,
+          profileId,
+          reason: verdict.reason as Parameters<typeof markAuthProfileFailure>[0]["reason"],
+          cfg: params.cfg,
+          agentDir: params.agentDir,
+        })
+        .catch(() => {
+          // Benching is best-effort bookkeeping; never let it mask the failure
+          // that triggered it or stop us reaching the next account.
+        });
+      const peek = selectAuthProfile({
+        cfg: params.cfg,
+        store,
+        provider,
+        preferredProfile: params.preferredProfileId,
+        exclude: tried,
+        allowCooldownProbe: probeAvailable,
+        now: params.now?.(),
+      });
+      params.onEvent?.({
+        kind: "rotate",
+        from: profileId,
+        to: peek.profileId ?? "none",
+        reason: verdict.reason,
+        message: verdict.message,
+      });
+    }
+  }
+
+  params.onEvent?.({
+    kind: "exhausted",
+    tried: tried.size,
+    message: describeFailoverError(lastError).message,
+  });
+  if (lastError !== undefined) {
+    throw lastError;
+  }
+  // Nothing was ever attempted (every account excluded, or all cooled with no
+  // probe allowed). Fall back to the caller's own binding rather than failing
+  // without having asked the provider anything at all.
+  return attemptFallback();
+}

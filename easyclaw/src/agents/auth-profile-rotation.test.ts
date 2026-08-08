@@ -1,0 +1,295 @@
+import type { Api, Model } from "@earendil-works/pi-ai";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { AuthProfileBinding } from "./auth-profile-rotation.js";
+import {
+  __testing,
+  isAuthProfileRotationWorthy,
+  runWithAuthProfileRotation,
+  stripCredentialHeaders,
+} from "./auth-profile-rotation.js";
+import type { AuthProfileStore } from "./auth-profiles/types.js";
+
+const loadAuthProfileStoreForRuntime = vi.fn();
+const markAuthProfileFailure = vi.fn(async (_params: { profileId: string; reason: string }) => {});
+const getApiKeyForModel = vi.fn();
+const prepareProviderRuntimeAuth = vi.fn(async () => undefined);
+
+const MODEL = {
+  provider: "anthropic",
+  id: "claude-haiku-4-5-20251001",
+  api: "anthropic-messages",
+} as unknown as Model<Api>;
+
+/** Two anthropic accounts in an explicit order, neither cooled. */
+function makeStore(): AuthProfileStore {
+  return {
+    version: 1,
+    profiles: {
+      "anthropic:one": { type: "api_key", provider: "anthropic", key: "sk-one" },
+      "anthropic:two": { type: "api_key", provider: "anthropic", key: "sk-two" },
+    },
+    order: { anthropic: ["anthropic:one", "anthropic:two"] },
+    usageStats: {},
+  } as AuthProfileStore;
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  loadAuthProfileStoreForRuntime.mockReturnValue(makeStore());
+  prepareProviderRuntimeAuth.mockResolvedValue(undefined);
+  getApiKeyForModel.mockImplementation(async (params: { profileId?: string }) => ({
+    apiKey: `key-for-${params.profileId}`, // secret-scan-ok -- test fixture, not a credential
+    profileId: params.profileId,
+    source: `profile:${params.profileId}`,
+    mode: "api-key" as const,
+  }));
+  __testing.setDepsForTest({
+    loadAuthProfileStoreForRuntime,
+    getApiKeyForModel,
+    prepareProviderRuntimeAuth,
+    markAuthProfileFailure,
+  } as unknown as Parameters<typeof __testing.setDepsForTest>[0]);
+});
+
+afterEach(() => {
+  __testing.setDepsForTest(null);
+});
+
+describe("runWithAuthProfileRotation", () => {
+  it("moves to the next account when the first one's credential is rejected", async () => {
+    const seen: (string | undefined)[] = [];
+    const result = await runWithAuthProfileRotation({
+      model: MODEL,
+      preferredProfileId: "anthropic:one",
+      fallback: { apiKey: "inherited" },
+      attempt: async (binding) => {
+        seen.push(binding.profileId);
+        if (binding.profileId === "anthropic:one") {
+          throw new Error("403 terminated");
+        }
+        return "summary";
+      },
+    });
+
+    expect(result).toBe("summary");
+    expect(seen).toEqual(["anthropic:one", "anthropic:two"]);
+    expect(markAuthProfileFailure).toHaveBeenCalledTimes(1);
+    expect(markAuthProfileFailure.mock.calls[0]?.[0]).toMatchObject({
+      profileId: "anthropic:one",
+      reason: "auth",
+    });
+  });
+
+  it("propagates a non-auth failure from the first attempt without burning accounts", async () => {
+    const attempt = vi.fn(async () => {
+      throw new Error("prompt is too long: 219281 tokens > 200000 maximum");
+    });
+
+    await expect(
+      runWithAuthProfileRotation({
+        model: MODEL,
+        preferredProfileId: "anthropic:one",
+        fallback: { apiKey: "inherited" },
+        attempt,
+      }),
+    ).rejects.toThrow(/prompt is too long/);
+
+    expect(attempt).toHaveBeenCalledTimes(1);
+    expect(markAuthProfileFailure).not.toHaveBeenCalled();
+  });
+
+  it("does not rotate on a transient provider throttle", async () => {
+    const attempt = vi.fn(async () => {
+      throw new Error("Rate limited");
+    });
+
+    await expect(
+      runWithAuthProfileRotation({
+        model: MODEL,
+        preferredProfileId: "anthropic:one",
+        fallback: { apiKey: "inherited" },
+        attempt,
+      }),
+    ).rejects.toThrow(/Rate limited/);
+
+    expect(attempt).toHaveBeenCalledTimes(1);
+    expect(markAuthProfileFailure).not.toHaveBeenCalled();
+  });
+
+  it("throws the last auth failure once every account is exhausted", async () => {
+    const events: string[] = [];
+    await expect(
+      runWithAuthProfileRotation({
+        model: MODEL,
+        preferredProfileId: "anthropic:one",
+        fallback: { apiKey: "inherited" },
+        onEvent: (event) => events.push(event.kind),
+        attempt: async () => {
+          throw new Error("401 unauthorized");
+        },
+      }),
+    ).rejects.toThrow(/401 unauthorized/);
+
+    expect(markAuthProfileFailure).toHaveBeenCalledTimes(2);
+    expect(events).toContain("exhausted");
+  });
+
+  it("uses the caller's own binding verbatim when the provider has no profiles", async () => {
+    loadAuthProfileStoreForRuntime.mockReturnValue({
+      version: 1,
+      profiles: {},
+      order: {},
+      usageStats: {},
+    } as AuthProfileStore);
+    const attempt = vi.fn(async (_binding: AuthProfileBinding) => "summary");
+
+    await runWithAuthProfileRotation({
+      model: MODEL,
+      fallback: { apiKey: "env-key" },
+      inheritedHeaders: { authorization: "Bearer inherited", "anthropic-beta": "oauth" },
+      attempt,
+    });
+
+    expect(attempt).toHaveBeenCalledTimes(1);
+    expect(attempt.mock.calls[0]?.[0]).toMatchObject({
+      apiKey: "env-key",
+      rotated: false,
+      // Untouched: nothing rotated, so the gateway credential still belongs.
+      headers: { authorization: "Bearer inherited", "anthropic-beta": "oauth" },
+    });
+  });
+
+  it("drops the previous account's credential headers once it rotates", async () => {
+    const bindings: { rotated: boolean; headers?: Record<string, string> }[] = [];
+    await runWithAuthProfileRotation({
+      model: MODEL,
+      preferredProfileId: "anthropic:one",
+      fallback: { apiKey: "inherited" },
+      inheritedHeaders: { authorization: "Bearer one", "anthropic-beta": "oauth-2025-04-20" },
+      attempt: async (binding) => {
+        bindings.push({ rotated: binding.rotated, headers: binding.headers });
+        if (binding.profileId === "anthropic:one") {
+          throw new Error("403 terminated");
+        }
+        return "summary";
+      },
+    });
+
+    expect(bindings[0]).toEqual({
+      rotated: false,
+      headers: { authorization: "Bearer one", "anthropic-beta": "oauth-2025-04-20" },
+    });
+    // The stale bearer would have overridden the rotated key and silently
+    // re-sent the dead account: rotation that changes nothing.
+    expect(bindings[1]).toEqual({
+      rotated: true,
+      headers: { "anthropic-beta": "oauth-2025-04-20" },
+    });
+  });
+
+  it("skips an account whose credential cannot be resolved and keeps going", async () => {
+    getApiKeyForModel.mockImplementation(async (params: { profileId?: string }) => {
+      if (params.profileId === "anthropic:one") {
+        throw new Error("keychain unavailable");
+      }
+      return {
+        apiKey: "key-for-two",
+        profileId: params.profileId,
+        source: "profile:two",
+        mode: "api-key" as const,
+      };
+    });
+    const events: string[] = [];
+
+    const result = await runWithAuthProfileRotation({
+      model: MODEL,
+      preferredProfileId: "anthropic:one",
+      fallback: { apiKey: "inherited" },
+      onEvent: (event) => events.push(event.kind),
+      attempt: async () => "summary",
+    });
+
+    expect(result).toBe("summary");
+    expect(events).toContain("resolve_failed");
+    expect(markAuthProfileFailure).not.toHaveBeenCalled();
+  });
+
+  it("keeps header credentials on the first attempt when no account was named", async () => {
+    // A gateway credential can live only in a header. Stripping it because the
+    // caller had no pin would break a provider that never rotated at all.
+    const attempt = vi.fn(async (_binding: AuthProfileBinding) => "summary");
+    await runWithAuthProfileRotation({
+      model: MODEL,
+      fallback: { apiKey: "inherited" },
+      inheritedHeaders: { "cf-aig-authorization": "Bearer gateway" },
+      attempt,
+    });
+
+    expect(attempt.mock.calls[0]?.[0]).toMatchObject({
+      rotated: false,
+      headers: { "cf-aig-authorization": "Bearer gateway" },
+    });
+  });
+
+  it("carries a provider plugin's rewritten base url onto the binding", async () => {
+    prepareProviderRuntimeAuth.mockResolvedValue({
+      baseUrl: "https://gateway.example/anthropic",
+    } as never);
+    const attempt = vi.fn(async (_binding: AuthProfileBinding) => "summary");
+
+    await runWithAuthProfileRotation({
+      model: MODEL,
+      preferredProfileId: "anthropic:one",
+      fallback: { apiKey: "inherited" },
+      attempt,
+    });
+
+    expect(attempt.mock.calls[0]?.[0]).toMatchObject({
+      baseUrl: "https://gateway.example/anthropic",
+    });
+  });
+});
+
+describe("isAuthProfileRotationWorthy", () => {
+  it.each([
+    ["403 terminated", "auth"],
+    ["401 unauthorized", "auth"],
+    ["invalid_api_key", "auth_permanent"],
+    ["payment required", "billing"],
+  ])("rotates on %s", (message, reason) => {
+    const verdict = isAuthProfileRotationWorthy(new Error(message));
+    expect(verdict.rotate).toBe(true);
+    expect(verdict.reason).toBe(reason);
+  });
+
+  it.each([
+    "prompt is too long: 219281 tokens > 200000 maximum",
+    "Rate limited",
+    "overloaded_error",
+    "fetch failed",
+  ])("does not rotate on %s", (message) => {
+    expect(isAuthProfileRotationWorthy(new Error(message)).rotate).toBe(false);
+  });
+});
+
+describe("stripCredentialHeaders", () => {
+  it("removes credential headers case-insensitively and keeps the rest", () => {
+    expect(
+      stripCredentialHeaders({
+        Authorization: "Bearer x",
+        "X-Api-Key": "k",
+        "cf-aig-authorization": "g",
+        "anthropic-beta": "oauth",
+      }),
+    ).toEqual({ "anthropic-beta": "oauth" });
+  });
+
+  it("returns the same object when there is nothing to strip", () => {
+    const headers = { "anthropic-beta": "oauth" };
+    expect(stripCredentialHeaders(headers)).toBe(headers);
+  });
+
+  it("passes undefined through", () => {
+    expect(stripCredentialHeaders(undefined)).toBeUndefined();
+  });
+});

@@ -67,6 +67,10 @@ export function buildEmbeddedExtensionFactories(params: {
   provider: string;
   modelId: string;
   model: Model<Api> | undefined;
+  /** Compactor account rotation inputs; see CompactionSafeguardRuntimeValue. */
+  agentDir?: string;
+  workspaceDir?: string;
+  authProfileId?: string;
 }): ExtensionFactory[] {
   const factories: ExtensionFactory[] = [];
   const compactionMode = resolveCompactionMode(params.cfg);
@@ -90,6 +94,10 @@ export function buildEmbeddedExtensionFactories(params: {
       qualityGuardEnabled: qualityGuardCfg?.enabled ?? false,
       qualityGuardMaxRetries: qualityGuardCfg?.maxRetries,
       model: params.model,
+      cfg: params.cfg,
+      agentDir: params.agentDir,
+      workspaceDir: params.workspaceDir,
+      authProfileId: params.authProfileId,
       recentTurnsPreserve: compactionCfg?.recentTurnsPreserve,
       checkpointOutputAllowanceTokens: compactionCfg?.checkpointOutputAllowanceTokens,
       reportOutputAllowanceTokens: compactionCfg?.reportOutputAllowanceTokens,

@@ -9,6 +9,7 @@ import { curatedTokenizerFamily } from "../catalog/curated-models.js";
 import type { AgentCompactionIdentifierPolicy } from "../config/types.agent-defaults.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { charsPerTokenForFamily } from "../sessions/tokenizer-calibration.js";
+import { isAuthProfileRotationWorthy } from "./auth-profile-rotation.js";
 import { resolveCompactorInputBudget } from "./compaction-policy.js";
 import {
   EASY_COMPACTION_CHECKPOINT_TARGET_TOKENS,
@@ -32,6 +33,18 @@ import { DEFAULT_CONTEXT_TOKENS } from "./defaults.js";
 import { repairToolUseResultPairing, stripToolResultDetails } from "./session-transcript-repair.js";
 
 const log = createSubsystemLogger("compaction");
+
+/**
+ * Name an account-level failure so it stops reading as a compactor bug.
+ *
+ * Reuses the rotation classifier rather than pattern-matching status codes
+ * again here: whatever counts as "this account cannot serve the request" for
+ * failover is exactly what should be named as such in the log.
+ */
+function classifyCompactionAuthOutcome(error: unknown): string {
+  const verdict = isAuthProfileRotationWorthy(error);
+  return verdict.rotate ? `auth_${verdict.reason}` : "unknown";
+}
 const compactionDeps = {
   runEasyCompactorCall,
 };
@@ -508,7 +521,11 @@ export async function summarizeInStagesV2(params: {
           ? "empty_summary"
           : error instanceof CompactionCheckpointInvalidError
             ? "checkpoint_invalid"
-            : "unknown";
+            : // A dead credential logged as `outcome=unknown` alongside the
+              // sizing numbers reads as a compactor bug, and did: a 403 sent
+              // the 2026-08-07 investigation after the source size for a day.
+              // Name it, so the log says which account to fix.
+              classifyCompactionAuthOutcome(error);
     log.error(
       `[compaction] FAILED after ${Date.now() - startedAt}ms outcome=${kind}: ` +
         `${error instanceof Error ? error.message : String(error)}. ${sizingContext}`,

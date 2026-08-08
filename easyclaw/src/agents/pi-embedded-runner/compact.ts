@@ -1335,6 +1335,9 @@ export async function compactEmbeddedPiSessionDirect(
             provider,
             modelId,
             model,
+            agentDir,
+            workspaceDir: resolvedWorkspace,
+            authProfileId: apiKeyInfo?.profileId ?? authProfileId,
           });
       const resourceLoader = await createEmbeddedResourceLoader({
         agentId: sessionAgentId,

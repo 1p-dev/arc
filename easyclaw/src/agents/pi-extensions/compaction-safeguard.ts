@@ -17,6 +17,7 @@ import { openBoundaryFile } from "../../infra/boundary-file-read.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { extractKeywords, isQueryStopWordToken } from "../../memory/query-expansion.js";
 import { readStampedTurnNo } from "../../sessions/external-user-input.js";
+import { runWithAuthProfileRotation } from "../auth-profile-rotation.js";
 import {
   EASY_COMPACTION_CHECKPOINT_HEADINGS,
   EASY_COMPACTION_CHECKPOINT_TARGET_CHARS,
@@ -1184,21 +1185,63 @@ export default function compactionSafeguardExtension(api: ExtensionAPI): void {
         ? sanitizeOperatorCompactionInstruction(runtime.reportInstructions)
         : undefined;
       const summaryMessages = [...messagesToSummarize, ...managedTurnPrefixMessages];
-      const summaryArtifacts = await compactionSafeguardDeps.summarizeInStagesV2({
-        messages: summaryMessages,
+      // Compaction dispatches directly, so it never inherited the runner's
+      // account failover: one dead credential meant every compaction on the
+      // session failed while ordinary turns rotated past it. Each candidate
+      // account gets one full attempt; a non-auth failure (an overflow, say)
+      // still propagates from the first.
+      const summaryArtifacts = await runWithAuthProfileRotation({
         model,
-        apiKey,
-        headers: auth.ok ? auth.headers : undefined,
-        signal,
-        ...compactorOutputAllowances,
-        contextWindow: contextWindowTokens,
-        previousSummary: preparation.previousSummary,
-        instructionBlocks,
-        reportInstructions: summaryInstructions,
-        variant: preparation.isSplitTurn ? "split_turn" : undefined,
-        continuityHints: retainedTrailContinuityHint,
-        expectedNonce: operationId,
-        sourceUntrusted: runtime?.compactorSourceUntrusted === true,
+        cfg: runtime?.cfg,
+        agentDir: runtime?.agentDir,
+        workspaceDir: runtime?.workspaceDir,
+        preferredProfileId: runtime?.authProfileId,
+        fallback: { apiKey },
+        inheritedHeaders: auth.ok ? auth.headers : undefined,
+        onEvent: (event) => {
+          if (event.kind === "rotate") {
+            log.warn(
+              `[compaction] auth profile "${event.from}" failed (${event.reason}); ` +
+                `rotating to "${event.to}": ${event.message}`,
+            );
+            return;
+          }
+          if (event.kind === "probe") {
+            log.warn(
+              `[compaction] every auth profile for ${model.provider} is in cooldown; ` +
+                `probing "${event.profileId}" rather than abandoning the compaction`,
+            );
+            return;
+          }
+          if (event.kind === "resolve_failed") {
+            log.warn(
+              `[compaction] could not resolve a credential for auth profile ` +
+                `"${event.profileId}": ${event.message}`,
+            );
+            return;
+          }
+          log.warn(
+            `[compaction] no usable ${model.provider} account left after ${event.tried} ` +
+              `attempt(s); last failure: ${event.message}`,
+          );
+        },
+        attempt: (binding) =>
+          compactionSafeguardDeps.summarizeInStagesV2({
+            messages: summaryMessages,
+            model: binding.baseUrl ? { ...model, baseUrl: binding.baseUrl } : model,
+            apiKey: binding.apiKey ?? apiKey, // secret-scan-ok -- rotated credential for this attempt
+            headers: binding.headers,
+            signal,
+            ...compactorOutputAllowances,
+            contextWindow: contextWindowTokens,
+            previousSummary: preparation.previousSummary,
+            instructionBlocks,
+            reportInstructions: summaryInstructions,
+            variant: preparation.isSplitTurn ? "split_turn" : undefined,
+            continuityHints: retainedTrailContinuityHint,
+            expectedNonce: operationId,
+            sourceUntrusted: runtime?.compactorSourceUntrusted === true,
+          }),
       });
       const summary = summaryArtifacts.checkpoint;
       warnIfCompactionArtifactExceedsSoftTarget({
