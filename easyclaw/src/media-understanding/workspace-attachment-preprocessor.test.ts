@@ -218,7 +218,7 @@ describe("prepareWorkspaceAttachmentInput", () => {
     expect(transcribeAudio).toHaveBeenCalledTimes(2);
   });
 
-  it("saves transcripts over 10 KiB and gives the agent a bounded workspace reference", async () => {
+  it("saves transcripts over 10 KiB and returns a typed system hand-off", async () => {
     const size = await writeWorkspaceFile("interview.m4a", "audio");
     const transcript = "é".repeat(AUDIO_TRANSCRIPT_INLINE_MAX_BYTES / 2 + 1);
 
@@ -234,16 +234,63 @@ describe("prepareWorkspaceAttachmentInput", () => {
     });
 
     const relativePath = "attachments/transcripts/audio-transcript-delivery-large-transcript.txt";
-    expect(result.message).toContain("Summarise the main claims.");
-    expect(result.message).toContain(`\`${relativePath}\``);
-    expect(result.message).toContain("`summarise_file`");
-    expect(result.message).not.toContain(transcript.slice(0, 100));
-    expect(Buffer.byteLength(result.message, "utf8")).toBeLessThan(
+    expect(result.message).toBe("Summarise the main claims.");
+    expect(result.systemEntry).toMatchObject({
+      type: "audio-transcript-ready",
+      severity: "info",
+      data: {
+        source: "audio-transcript",
+        path: relativePath,
+        bytes: Buffer.byteLength(transcript, "utf8"),
+        audioCount: 1,
+      },
+    });
+    expect(result.systemEntry?.text).toContain("Summarise the main claims.");
+    expect(result.systemEntry?.text).toContain(`\`${relativePath}\``);
+    expect(result.systemEntry?.text).toContain("`summarise_file`");
+    expect(result.systemEntry?.text).not.toContain(transcript.slice(0, 100));
+    expect(Buffer.byteLength(result.systemEntry?.text ?? "", "utf8")).toBeLessThan(
       AUDIO_TRANSCRIPT_INLINE_MAX_BYTES,
     );
     expect(
       (await fs.readFile(path.join(workspaceRoot, ...relativePath.split("/")), "utf8")).trimEnd(),
     ).toBe(transcript);
+  });
+
+  it("keeps large audio transcripts on the ordinary prompt path when the turn includes an image", async () => {
+    const audioSize = await writeWorkspaceFile("interview.m4a", "audio");
+    const image = Buffer.from([0x89, 0x50, 0x4e, 0x47]);
+    const imageSize = await writeWorkspaceFile("photo.png", image);
+    const transcript = "é".repeat(AUDIO_TRANSCRIPT_INLINE_MAX_BYTES / 2 + 1);
+
+    const result = await prepareWorkspaceAttachmentInput({
+      deliveryId: "delivery-large-transcript-with-image",
+      sessionKey: "agent:test:main",
+      message: "Compare the recording with the image.",
+      attachments: [
+        reference("interview.m4a", audioSize, "audio/mp4"),
+        reference("photo.png", imageSize, "image/png"),
+      ],
+      cfg: { agents: { list: [{ id: "test", workspace: workspaceRoot }] } },
+      dependencies: dependencies({
+        transcribeAudio: async () => ({ text: transcript }),
+      }),
+    });
+
+    expect(result.systemEntry).toBeUndefined();
+    expect(result.message).toContain("Compare the recording with the image.");
+    expect(result.message).toContain(
+      "attachments/transcripts/audio-transcript-delivery-large-transcript-with-image.txt",
+    );
+    expect(result.message).not.toContain(transcript.slice(0, 100));
+    expect(result.attachments).toEqual([
+      {
+        type: "image",
+        mimeType: "image/png",
+        fileName: "photo.png",
+        content: image.toString("base64"),
+      },
+    ]);
   });
 
   it("rejects malformed audio before provider work", async () => {

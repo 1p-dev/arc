@@ -49,6 +49,7 @@ export const SYSTEM_ENTRY_TYPE_VALUES = [
   "timeout", // request timed out
   "context-overflow", // context window exceeded
   "inline-user-turn-rejected", // inline user text exceeded the gateway byte limit
+  "audio-transcript-ready", // a large uploaded audio transcript was saved for agent processing
   "transport", // econnreset / socket hang up / cloudflare html, etc.
   "run-incomplete", // run ended failed but no detailed error was captured (UI offers "continue")
   "model-fallback", // switched to a fallback model

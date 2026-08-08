@@ -17,6 +17,7 @@ describe("systemForwardingPolicy", () => {
     expect(systemForwardingPolicy("mode-change").forwardToModel).toBe(true);
     expect(systemForwardingPolicy("engram-session-context").forwardToModel).toBe(true);
     expect(systemForwardingPolicy("onboarding-kickoff").forwardToModel).toBe(true);
+    expect(systemForwardingPolicy("audio-transcript-ready").forwardToModel).toBe(true);
   });
 });
 
@@ -90,6 +91,24 @@ describe("normalizeSystemEntryMeta", () => {
   it("accepts the onboarding kickoff turn", () => {
     expect(normalizeSystemEntryMeta({ type: "onboarding-kickoff" })).toMatchObject({
       type: "onboarding-kickoff",
+      severity: "info",
+      forwardToModel: true,
+    });
+  });
+
+  it("accepts the audio transcript hand-off turn", () => {
+    expect(SYSTEM_ENTRY_TYPE_VALUES).toContain("audio-transcript-ready");
+    expect(
+      normalizeSystemEntryMeta({
+        type: "audio-transcript-ready",
+        data: {
+          source: "audio-transcript",
+          path: "attachments/transcripts/audio-transcript-example.txt",
+          bytes: 142_271,
+        },
+      }),
+    ).toMatchObject({
+      type: "audio-transcript-ready",
       severity: "info",
       forwardToModel: true,
     });

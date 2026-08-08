@@ -88,6 +88,7 @@ describe("Engram runtime policy", () => {
 
   it("keeps ordinary role-scoped tools for trusted work-bearing callbacks", () => {
     for (const inputType of [
+      "audio-transcript-ready",
       "timer-callback",
       "browser-handback",
       "browser-control-request",

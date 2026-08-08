@@ -1116,6 +1116,49 @@ const OnboardingKickoffCard = () => (
   </div>
 );
 
+function AudioTranscriptReadyCard({ data }: { data?: Record<string, unknown> }) {
+  const transcriptPath = typeof data?.path === "string" ? data.path.trim() : "";
+  const bytes = data?.bytes;
+  if (
+    !transcriptPath ||
+    typeof bytes !== "number" ||
+    !Number.isSafeInteger(bytes) ||
+    bytes < 0
+  ) {
+    return null;
+  }
+  const audioCount =
+    typeof data?.audioCount === "number" &&
+    Number.isSafeInteger(data.audioCount) &&
+    data.audioCount > 0
+      ? data.audioCount
+      : 1;
+  const size =
+    bytes < 1024
+      ? `${bytes.toLocaleString()} bytes`
+      : `${Math.ceil(bytes / 1024).toLocaleString()} KiB`;
+
+  return (
+    <div
+      className="my-2 flex items-start gap-2.5 rounded-lg border border-border border-l-4 border-l-blue-400 bg-card px-3 py-2 text-xs dark:border-l-blue-500"
+      role="status"
+      data-audio-transcript-ready="true"
+    >
+      <AudioLines className="mt-0.5 h-4 w-4 shrink-0 text-brand-icon" aria-hidden="true" />
+      <div className="min-w-0 flex-1">
+        <div className="font-medium text-foreground/90">Audio transcript ready</div>
+        <div className="mt-0.5 text-muted-foreground">
+          {audioCount > 1 ? `${audioCount} recordings, ` : ""}
+          {size} saved for the agent
+        </div>
+        <div className="mt-1 break-all font-mono text-[11px] text-foreground/70">
+          {transcriptPath}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 /** A calm adapter/account status card. OAuth callbacks use this typed entry so
  *  connection state is visible without pretending that the system was a user. */
 const ConnectionStatusCard = ({ text, data }: { text: string; data?: Record<string, unknown> }) => {
@@ -1223,6 +1266,9 @@ export function SystemNoticeCard({ system, text }: { system: SystemNoticeMeta; t
   }
   if (system.type === "inline-user-turn-rejected") {
     return <InlineUserTurnRejectedCard data={system.data} />;
+  }
+  if (system.type === "audio-transcript-ready") {
+    return <AudioTranscriptReadyCard data={system.data} />;
   }
   if (system.type === "compaction" && system.data?.state === "running") {
     return <CompactionRunningIndicator />;

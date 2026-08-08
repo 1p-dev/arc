@@ -1572,6 +1572,47 @@ describe("message-converter system entries", () => {
     expect(custom?.system?.type).toBe("system-notice");
   });
 
+  it("routes a large audio transcript hand-off to the system slot instead of a user bubble", () => {
+    const out = convertToThreadMessages(
+      mapRawChatMessages([
+        {
+          role: "user",
+          content:
+            "[system] The operator's audio transcript is ready for agent processing.",
+          openclawSystem: {
+            type: "audio-transcript-ready",
+            severity: "info",
+            data: {
+              source: "audio-transcript",
+              path: "attachments/transcripts/audio-transcript-example.txt",
+              bytes: 142_271,
+              audioCount: 1,
+            },
+          },
+          __openclaw: { seq: 8 },
+        },
+      ]),
+    );
+
+    expect(out).toHaveLength(1);
+    expect(out[0]).toMatchObject({
+      role: "system",
+      content: "The operator's audio transcript is ready for agent processing.",
+      metadata: {
+        custom: {
+          system: {
+            type: "audio-transcript-ready",
+            severity: "info",
+            data: {
+              path: "attachments/transcripts/audio-transcript-example.txt",
+              bytes: 142_271,
+            },
+          },
+        },
+      },
+    });
+  });
+
   it("routes via the surfaced __openclaw.kind:'system' envelope when present", () => {
     const raw = [
       {

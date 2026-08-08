@@ -240,6 +240,82 @@ describe("trusted session input run authority", () => {
     expect(mocks.steerIntoActiveRun).not.toHaveBeenCalled();
   });
 
+  it("dispatches a prepared large audio transcript as a typed system turn", async () => {
+    const db = new (requireNodeSqlite().DatabaseSync)(":memory:");
+    databases.push(db);
+    migrateEasyDb(db);
+    const prepareAttachments = vi.fn(async () => ({
+      agentId: "main",
+      message: "",
+      attachments: [],
+      systemEntry: {
+        type: "audio-transcript-ready" as const,
+        severity: "info" as const,
+        text: "The operator's audio transcript is ready.",
+        data: {
+          source: "audio-transcript",
+          path: "attachments/transcripts/audio-transcript-delivery.txt",
+          bytes: 142_271,
+          audioCount: 1,
+        },
+      },
+    }));
+    const completeAttachmentPreparation = vi.fn(async () => undefined);
+    const run = vi.fn(async (_params: SubagentRunParams) => ({ runId: "audio-run" }));
+    const service = createGatewaySessionInputDeliveryService({
+      store: createSessionInputQueueStore(db),
+      logger: { warn: vi.fn() },
+      subagent: {
+        waitForRun: vi.fn(async () => ({ status: "ok" as const })),
+      },
+      runFromStoredAuthority: (params) => run(params),
+      prepareAttachments,
+      completeAttachmentPreparation,
+    });
+
+    await service.deliver({
+      sessionKey: "agent:main:main",
+      idempotencyKey: "audio-transcript-turn-1",
+      steerMode: "defer",
+      input: {
+        kind: "user",
+        text: "Audio attachment",
+        attachments: [
+          {
+            workspaceId: "workspace-1",
+            path: "attachments/interview.m4a",
+            fileName: "interview.m4a",
+            mimeType: "audio/mp4",
+            size: 2_000_000,
+          },
+        ],
+      },
+    });
+    service.start();
+    await service.drainNow();
+    await service.waitForIdle();
+    service.stop();
+
+    expect(run).toHaveBeenCalledWith(
+      expect.objectContaining({
+        message: "",
+        clientMessageId: "audio-transcript-turn-1",
+        inputSystemEntry: {
+          type: "audio-transcript-ready",
+          severity: "info",
+          text: "The operator's audio transcript is ready.",
+          data: expect.objectContaining({
+            path: "attachments/transcripts/audio-transcript-delivery.txt",
+            bytes: 142_271,
+          }),
+          idempotencyKey: "audio-transcript-turn-1",
+        },
+      }),
+    );
+    expect(mocks.steerIntoActiveRun).not.toHaveBeenCalled();
+    expect(completeAttachmentPreparation).toHaveBeenCalledOnce();
+  });
+
   it("cleans attachment checkpoints when a queued delivery is cancelled", async () => {
     const db = new (requireNodeSqlite().DatabaseSync)(":memory:");
     databases.push(db);

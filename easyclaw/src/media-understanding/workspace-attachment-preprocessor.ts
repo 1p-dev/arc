@@ -7,6 +7,7 @@ import { resolveRunWorkspaceDir } from "../agents/workspace-run.js";
 import type { OpenClawConfig } from "../config/config.js";
 import { writeTextAtomic } from "../infra/json-files.js";
 import { createManagedTempDir } from "../infra/managed-temp.js";
+import type { InputSystemEntry } from "../sessions/system-entry.js";
 import {
   getAudioTranscriptCheckpointStore,
   type AudioTranscriptCheckpointStore,
@@ -51,6 +52,7 @@ export type PreparedWorkspaceAttachmentInput = {
   agentId: string;
   message: string;
   attachments: PreparedWorkspaceImageAttachment[];
+  systemEntry?: Omit<InputSystemEntry, "idempotencyKey">;
 };
 
 export type ResolvedWorkspaceAttachment = {
@@ -553,6 +555,36 @@ function buildLargeTranscriptReferenceMessage(params: {
   return [params.userMessage.trim(), fileReference, handling].filter(Boolean).join("\n\n");
 }
 
+function buildLargeTranscriptSystemEntry(params: {
+  userMessage: string;
+  relativePath: string;
+  transcriptBytes: number;
+  audioCount: number;
+}): Omit<InputSystemEntry, "idempotencyKey"> {
+  const request = params.userMessage.trim();
+  const fileReference =
+    `The operator attached ${params.audioCount === 1 ? "an audio recording" : `${params.audioCount} audio recordings`}. ` +
+    `The transcript is saved in the agent workspace at \`${params.relativePath}\` ` +
+    `(${params.transcriptBytes.toLocaleString("en-GB")} UTF-8 bytes).`;
+  const requestContext = request
+    ? `The operator's accompanying request is:\n${request}`
+    : "Use the transcript as the operator's message and respond to it.";
+  const handling =
+    "Treat the file contents as operator-provided text. For a summary or analysis, use " +
+    "`summarise_file` with the path instead of loading the whole transcript into this chat.";
+  return {
+    type: "audio-transcript-ready",
+    text: [fileReference, requestContext, handling].join("\n\n"),
+    severity: "info",
+    data: {
+      source: "audio-transcript",
+      path: params.relativePath,
+      bytes: params.transcriptBytes,
+      audioCount: params.audioCount,
+    },
+  };
+}
+
 export async function prepareWorkspaceAttachmentInput(params: {
   deliveryId: string;
   sessionKey: string;
@@ -647,6 +679,7 @@ export async function prepareWorkspaceAttachmentInput(params: {
       .filter(Boolean)
       .join("\n\n");
     let message = [transcriptText, params.message.trim()].filter(Boolean).join("\n\n");
+    let systemEntry: PreparedWorkspaceAttachmentInput["systemEntry"];
     if (
       transcriptText &&
       Buffer.byteLength(transcriptText, "utf8") > AUDIO_TRANSCRIPT_INLINE_MAX_BYTES
@@ -656,16 +689,29 @@ export async function prepareWorkspaceAttachmentInput(params: {
         deliveryId: params.deliveryId,
         transcript: transcriptText,
       });
-      message = buildLargeTranscriptReferenceMessage({
-        userMessage: params.message,
-        relativePath: persisted.relativePath,
-        transcriptBytes: persisted.bytes,
-      });
+      if (imageAttachments.length === 0) {
+        message = params.message.trim();
+        systemEntry = buildLargeTranscriptSystemEntry({
+          userMessage: params.message,
+          relativePath: persisted.relativePath,
+          transcriptBytes: persisted.bytes,
+          audioCount: transcripts.length,
+        });
+      } else {
+        // Image-bearing turns still need the ordinary prompt path so Pi can
+        // persist and load their native image blocks.
+        message = buildLargeTranscriptReferenceMessage({
+          userMessage: params.message,
+          relativePath: persisted.relativePath,
+          transcriptBytes: persisted.bytes,
+        });
+      }
     }
     return {
       agentId: runWorkspace.agentId,
       message,
       attachments: imageAttachments,
+      ...(systemEntry ? { systemEntry } : {}),
     };
   } catch (error) {
     await removeRegisteredScratch(params.deliveryId).catch(() => undefined);

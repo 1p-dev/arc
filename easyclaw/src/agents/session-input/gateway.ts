@@ -324,6 +324,12 @@ export function createGatewaySessionInputDeliveryService(params: {
               })
             : undefined;
         const runDispatchId = resolveSessionInputRunDispatchId(item);
+        const preparedSystemEntry = prepared?.systemEntry
+          ? {
+              ...prepared.systemEntry,
+              idempotencyKey: item.idempotencyKey,
+            }
+          : undefined;
         const runParams: Parameters<RunSessionInputTurn>[0] = {
           sessionKey: item.sessionKey,
           message: prepared?.message ?? input.text,
@@ -358,14 +364,16 @@ export function createGatewaySessionInputDeliveryService(params: {
             ? { extraSystemPrompt: input.extraSystemPrompt }
             : {}),
           ...(input.kind === "user" && input.teamChat ? { teamChat: input.teamChat } : {}),
-          ...(input.kind === "system"
-            ? {
-                inputSystemEntry: toInputSystemEntry(input, item.idempotencyKey),
-                ...(input.suppressAssistantDisplay !== undefined
-                  ? { suppressAssistantDisplay: input.suppressAssistantDisplay }
-                  : {}),
-              }
-            : {}),
+          ...(preparedSystemEntry
+            ? { inputSystemEntry: preparedSystemEntry }
+            : input.kind === "system"
+              ? {
+                  inputSystemEntry: toInputSystemEntry(input, item.idempotencyKey),
+                  ...(input.suppressAssistantDisplay !== undefined
+                    ? { suppressAssistantDisplay: input.suppressAssistantDisplay }
+                    : {}),
+                }
+              : {}),
           ...(engramAdmission ? { engramAdmission } : {}),
         };
         if (signal.aborted) {
