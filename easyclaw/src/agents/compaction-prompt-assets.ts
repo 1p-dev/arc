@@ -30,7 +30,6 @@ export const COMPACTION_PROMPT_ASSET_FILENAMES = [
   "checkpoint-instructions.md",
   "variant-initial.md",
   "variant-update.md",
-  "variant-merge.md",
   "variant-split-turn.md",
   "summary-focus.md",
 ] as const;

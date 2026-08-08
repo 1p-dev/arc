@@ -284,7 +284,7 @@ describe("dev-fake-provider catalogue", () => {
 });
 
 describe("dev-fake-provider compaction fixture", () => {
-  it.each(["initial", "update", "merge", "split_turn"] as const)(
+  it.each(["initial", "update", "split_turn"] as const)(
     "keeps the Easy %s single-summary frame in parity with the fake parser",
     (variant) => {
       const messages = v2CompactionMessages();
@@ -467,7 +467,7 @@ describe("dev-fake-provider compaction fixture", () => {
     ).toEqual({ ok: false, reason: "invalid_request_envelope" });
   });
 
-  it.each(["initial", "update", "merge", "split_turn"] as const)(
+  it.each(["initial", "update", "split_turn"] as const)(
     "accepts the canonical %s prompt variant",
     (variant) => {
       const messages = v2CompactionMessages();
@@ -482,7 +482,10 @@ describe("dev-fake-provider compaction fixture", () => {
     },
   );
 
-  it("allows markerless source only for the canonical merge carrier", () => {
+  // The markerless allowance existed for the combine pass, which is gone:
+  // divided compactions concatenate their pieces instead of re-summarising
+  // them, so no carrier is ever handed markerless partials.
+  it("requires marked-up source on every carrier", () => {
     const markerlessEnvelope = renderEasyCompactionRequestEnvelope({
       serializedConversation: "user: checkpoint fragment without locator metadata",
     });
@@ -499,17 +502,6 @@ describe("dev-fake-provider compaction fixture", () => {
         }),
       ).toEqual({ ok: false, reason: "invalid_request_envelope" });
     }
-    expect(
-      validateV2CompactionTransport({
-        messages: [
-          {
-            role: "system",
-            content: renderCanonicalCompactionSystemInstruction({ variant: "merge" }),
-          },
-          { role: "user", content: markerlessEnvelope },
-        ],
-      }),
-    ).toEqual({ ok: true, reportOnly: false });
   });
 
   it("parses unique real ids through the provisional marker seam", () => {

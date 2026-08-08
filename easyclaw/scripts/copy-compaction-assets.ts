@@ -15,7 +15,6 @@ const COMPACTION_ASSET_NAMES = [
   "checkpoint-instructions.md",
   "variant-initial.md",
   "variant-update.md",
-  "variant-merge.md",
   "variant-split-turn.md",
   "summary-focus.md",
 ];

@@ -35,7 +35,7 @@ export const EASY_COMPACTION_CHECKPOINT_HEADINGS = [
   "## Exact identifiers",
 ] as const;
 
-export type EasyCompactionPromptVariant = "initial" | "update" | "merge" | "split_turn";
+export type EasyCompactionPromptVariant = "initial" | "update" | "split_turn";
 
 export type CompactionCoveredRange = {
   firstEntryId: string;
@@ -102,7 +102,6 @@ const SUMMARY_FOCUS_ASSET: CompactionPromptAssetFilename = "summary-focus.md";
 const PROMPT_VARIANT_ASSETS: Record<EasyCompactionPromptVariant, CompactionPromptAssetFilename> = {
   initial: "variant-initial.md",
   update: "variant-update.md",
-  merge: "variant-merge.md",
   split_turn: "variant-split-turn.md",
 };
 
@@ -293,23 +292,26 @@ function decodeTaggedArtifact(source: string, tag: "easy-checkpoint"): DecodedCo
   return { ok: true, text };
 }
 
-function isExactTaggedArtifact(source: string, tag: string): boolean {
-  return new RegExp(`^\\s*<${tag}>[\\s\\S]*?<\\/${tag}>\\s*$`, "u").test(source);
-}
-
+/**
+ * Pull the checkpoint out of a response.
+ *
+ * Text AROUND the tag is ignored rather than fatal. This used to be a
+ * whole-string match, so a model that emitted a perfect checkpoint and put
+ * "Here's the summary:" in front of it failed the entire compaction --
+ * `checkpoint_decode_unexpected_content`, live on 2026-08-04. That is a
+ * complete structure hit with chatter attached, not a miss.
+ *
+ * A response with NO tag still fails, and should: the model did not produce a
+ * checkpoint at all, as opposed to producing one and talking around it.
+ */
 export function decodeEasyCompactionResponse(source: string): {
   checkpoint: DecodedCompactionArtifact;
   report: DecodedCompactionArtifact;
 } {
-  const checkpoint = decodeTaggedArtifact(source, "easy-checkpoint");
-  const missingReport = { ok: false, reason: "missing" } as const;
-  if (!isExactTaggedArtifact(source, "easy-checkpoint")) {
-    return {
-      checkpoint: source.trim() ? { ok: false, reason: "unexpected_content" } : checkpoint,
-      report: missingReport,
-    };
-  }
-  return { checkpoint, report: missingReport };
+  return {
+    checkpoint: decodeTaggedArtifact(source, "easy-checkpoint"),
+    report: { ok: false, reason: "missing" },
+  };
 }
 
 function checkpointSections(

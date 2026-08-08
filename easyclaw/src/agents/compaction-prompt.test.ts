@@ -20,7 +20,7 @@ import {
 } from "./compaction-prompt.js";
 import { stripToolResultDetails } from "./session-transcript-repair.js";
 
-const variants: EasyCompactionPromptVariant[] = ["initial", "update", "merge", "split_turn"];
+const variants: EasyCompactionPromptVariant[] = ["initial", "update", "split_turn"];
 const nonce = "operation-123";
 const firstMarker = renderProvisionalCompactionEntryMarker({
   entryId: "entry-alpha",
@@ -147,25 +147,42 @@ describe("provisional compaction markers", () => {
 describe("single compaction summary validation", () => {
   it("accepts exactly one checkpoint and modest soft-target overshoot", () => {
     const oversized = checkpointBody(`Preserve ${"detail ".repeat(7_000)}`);
-    const decoded = decodeEasyCompactionResponse(
-      `<easy-checkpoint>${oversized}</easy-checkpoint>`,
-    );
+    const decoded = decodeEasyCompactionResponse(`<easy-checkpoint>${oversized}</easy-checkpoint>`);
     expect(decoded.checkpoint).toEqual({ ok: true, text: oversized });
     expect(decoded.report).toEqual({ ok: false, reason: "missing" });
     expect(oversized.length).toBeGreaterThan(EASY_COMPACTION_CHECKPOINT_TARGET_CHARS);
     expect(validateCheckpointStructure(oversized).ok).toBe(true);
   });
 
-  it("rejects prose or a second artefact outside the checkpoint", () => {
+  // Text around the tag is ignored rather than fatal. This was a whole-string
+  // match, so a model that emitted a perfect checkpoint and put "Here's the
+  // summary:" in front of it failed the whole compaction -- live on 2026-08-04
+  // as checkpoint_decode_unexpected_content. That is a structure hit with
+  // chatter attached, not a miss.
+  it("extracts the checkpoint despite prose around it", () => {
     const tagged = `<easy-checkpoint>${checkpointBody()}</easy-checkpoint>`;
-    expect(decodeEasyCompactionResponse(`preface\n${tagged}`).checkpoint).toEqual({
-      ok: false,
-      reason: "unexpected_content",
+    expect(
+      decodeEasyCompactionResponse(`preface
+${tagged}`).checkpoint,
+    ).toEqual({
+      ok: true,
+      text: checkpointBody(),
     });
     expect(
-      decodeEasyCompactionResponse(`${tagged}\n<easy-compaction-history>old</easy-compaction-history>`)
-        .checkpoint,
-    ).toEqual({ ok: false, reason: "unexpected_content" });
+      decodeEasyCompactionResponse(
+        `${tagged}
+<easy-compaction-history>old</easy-compaction-history>`,
+      ).checkpoint,
+    ).toEqual({ ok: true, text: checkpointBody() });
+  });
+
+  // Still a valid failure: the model did not produce a checkpoint at all, as
+  // opposed to producing one and talking around it.
+  it("fails a response with no checkpoint tag", () => {
+    expect(decodeEasyCompactionResponse("just some prose").checkpoint).toEqual({
+      ok: false,
+      reason: "missing",
+    });
   });
 
   it("validates current marker citations inside the structured summary", () => {
@@ -207,7 +224,6 @@ describe("single compaction summary validation", () => {
     // shape preference. Rejecting it discards an otherwise good summary and
     // strands the session, which is what happened live on 2026-08-05.
     expect(uncited.ok).toBe(true);
-
 
     const forged = validateCompactionReport({
       report: checkpointBody().replaceAll("entry-alpha", "invented"),

@@ -85,11 +85,6 @@ const CANONICAL_COMPACTION_VARIANTS = [
       "Update <previous-summary> as prior task state using the newer covered source region. Preserve still-current state and replace superseded state.",
   },
   {
-    variant: "merge",
-    instruction:
-      "Merge the supplied checkpoint fragments into one current task state. Prefer newer state when fragments conflict.",
-  },
-  {
     variant: "split_turn",
     instruction:
       "Checkpoint this prefix of a split turn, preserving the original request and the state needed to understand its retained suffix.",
@@ -335,11 +330,10 @@ export function validateV2CompactionTransport(
   if (!systemValidation.ok) {
     return { ok: false, reason: "invalid_system_instruction" };
   }
-  if (
-    !hasCanonicalRequestEnvelope(requestText, {
-      requireEntryMarkers: systemValidation.variant !== "merge",
-    })
-  ) {
+  // Every carrier now sends marked-up source. The markerless allowance existed
+  // for the combine pass, which is gone: divided compactions concatenate their
+  // pieces instead of re-summarising them, so nothing is ever handed partials.
+  if (!hasCanonicalRequestEnvelope(requestText, { requireEntryMarkers: true })) {
     return { ok: false, reason: "invalid_request_envelope" };
   }
   return { ok: true, reportOnly: systemValidation.reportOnly };

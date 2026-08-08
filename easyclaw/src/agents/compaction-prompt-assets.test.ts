@@ -174,9 +174,6 @@ describe("rendered prompt still matches the validated contract", () => {
     expect(renderCanonicalCompactionSystemInstruction({ variant: "update" })).toContain(
       "Update <previous-summary> as prior task state",
     );
-    expect(renderCanonicalCompactionSystemInstruction({ variant: "merge" })).toContain(
-      "Merge the supplied checkpoint fragments",
-    );
     expect(renderCanonicalCompactionSystemInstruction({ variant: "split_turn" })).toContain(
       "Checkpoint this prefix of a split turn",
     );
